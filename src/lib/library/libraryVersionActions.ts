@@ -101,14 +101,28 @@ function sortVersionsChronological(versions: readonly LibraryDocumentVersion[]):
 }
 
 /**
+ * Whether saving one more unpinned version would exceed `maxVersions`.
+ * Pinned (“keep forever”) versions never consume slots, and an active head that
+ * came from a pinned version (`headPinned`) archives pinned too.
+ */
+export function isVersionShelfFull(
+  ref: Pick<LibraryDocumentRef, 'versions' | 'headPinned'>,
+  maxVersions: number,
+): boolean {
+  if (ref.headPinned) return false;
+  return (ref.versions ?? []).filter((version) => !version.pinned).length >= maxVersions;
+}
+
+/**
  * Returns the oldest unpinned version that saving one new version would evict
  * once unpinned versions exceed `maxVersions`, or `null` when nothing drops.
  * Pinned versions are never eligible for automatic removal.
  */
 export function findVersionToEvictOnSave(
-  ref: Pick<LibraryDocumentRef, 'versions'>,
+  ref: Pick<LibraryDocumentRef, 'versions' | 'headPinned'>,
   maxVersions: number,
 ): LibraryDocumentVersion | null {
+  if (ref.headPinned) return null;
   const unpinned = sortVersionsChronological(ref.versions ?? []).filter((version) => !version.pinned);
   return unpinned.length + 1 > maxVersions ? (unpinned[0] ?? null) : null;
 }
@@ -143,11 +157,17 @@ export function planProjectDocumentVersionV1(
     width: ref.width,
     height: ref.height,
     layerCount: ref.layerCount,
+    ...(ref.headPinned ? { pinned: true } : {}),
     ...(ref.sourceByteHash !== undefined ? { sourceByteHash: ref.sourceByteHash } : {}),
   };
   const combined = sortVersionsChronological([...priorVersions, archivedHead]);
-  const unpinned = combined.filter((version) => !version.pinned);
-  const evictCount = Math.max(0, unpinned.length - maxVersions);
+  // Restoring or unpinning a pinned version can leave more unpinned ones than `maxVersions`. Such a shelf only may
+  // not grow: asking for its whole surplus would refuse every save, since the person confirms one version at a time.
+  const limit = Math.max(maxVersions, (ref.versions ?? []).filter((version) => !version.pinned).length);
+  // Chosen among the earlier versions, as `findVersionToEvictOnSave` does: after the clock was set back, the head
+  // archived just now would sort as the oldest.
+  const unpinned = sortVersionsChronological(priorVersions).filter((version) => !version.pinned);
+  const evictCount = archivedHead.pinned ? 0 : Math.max(0, unpinned.length + 1 - limit);
   const evictedIds = new Set(unpinned.slice(0, evictCount).map((version) => version.id));
   // A version is only ever removed by name: no confirmed id, no eviction.
   // A named version that would not be the one to go is a stale choice: refuse it too.
@@ -159,7 +179,7 @@ export function planProjectDocumentVersionV1(
   const retainedVersions = evictedIds.size === 0
     ? combined
     : combined.filter((version) => version.pinned || !evictedIds.has(version.id));
-  const { sourceByteHash: _priorHash, importedSnapshot: _priorImportedSnapshot, ...refWithoutHash } = ref;
+  const { sourceByteHash: _priorHash, importedSnapshot: _priorImportedSnapshot, headPinned: _priorHeadPinned, ...refWithoutHash } = ref;
   const updatedRef: LibraryDocumentRef = {
     ...refWithoutHash,
     source: {
@@ -236,7 +256,7 @@ export function planCapacitySafeProjectDocumentVersionV1(
     if (!reserved || reserved.tileDocumentId !== ref.source.tileDocumentId) {
       return { project: null, refusal: 'reserved-version-missing' };
     }
-    const { sourceByteHash: _priorInstallHash, importedSnapshot: _priorInstallImportedSnapshot, ...refWithoutInstallHash } = ref;
+    const { sourceByteHash: _priorInstallHash, importedSnapshot: _priorInstallImportedSnapshot, headPinned: _priorInstallHeadPinned, ...refWithoutInstallHash } = ref;
     const installedRef: LibraryDocumentRef = {
       ...refWithoutInstallHash,
       source: {
@@ -275,6 +295,7 @@ export function planCapacitySafeProjectDocumentVersionV1(
     width: ref.width,
     height: ref.height,
     layerCount: ref.layerCount,
+    ...(ref.headPinned ? { pinned: true } : {}),
     ...(ref.sourceByteHash !== undefined ? { sourceByteHash: ref.sourceByteHash } : {}),
   };
   if (mode === 'preserve-head' && retained.some((version) => version.id === versionId)) {
@@ -299,7 +320,7 @@ export function planCapacitySafeProjectDocumentVersionV1(
     };
   }
 
-  const { sourceByteHash: _priorHeadHash, importedSnapshot: _priorHeadImportedSnapshot, ...refWithoutHeadHash } = ref;
+  const { sourceByteHash: _priorHeadHash, importedSnapshot: _priorHeadImportedSnapshot, headPinned: _priorHeadPinned, ...refWithoutHeadHash } = ref;
   const updatedRef: LibraryDocumentRef = {
     ...refWithoutHeadHash,
     source: {
@@ -331,7 +352,7 @@ export interface RestoreProjectDocumentVersionExpectationV1 {
   readonly expectedProjectIncarnation?: string;
   readonly expectedProjectUpdatedAt?: number;
   readonly expectedProjectCreatedAt?: number;
-  readonly expectedHeadTileDocumentId: string;
+  readonly expectedHeadTileDocumentId: string | null;
   readonly expectedHeadRevisionAtAdd: number | undefined;
   readonly expectedVersionTileDocumentId: string;
   readonly expectedVersionRevisionAtSave: number;
@@ -347,7 +368,8 @@ export type RestoreProjectDocumentVersionConflictV1 =
   | 'head-moved'
   | 'version-missing'
   | 'version-moved'
-  | 'archive-id-conflict';
+  | 'archive-id-conflict'
+  | 'version-picture-missing';
 
 interface RestoreProjectDocumentVersionPlanV1 {
   readonly project: LibraryProject | null;
@@ -433,6 +455,7 @@ export function planRestoreProjectDocumentVersionV1(
   restoredThumbnail?: string | null,
 ): RestoreProjectDocumentVersionPlanV1 {
   const ref = project.documents.find((document) => document.id === refId);
+  const isLinked = ref?.source.kind === 'handle' || ref?.source.kind === 'folder';
   if (expected) {
     if (assertMayRestore && !assertMayRestore()) return { project: null, conflict: 'open-in-editor' };
     if (project.deletedAt !== undefined
@@ -443,13 +466,15 @@ export function planRestoreProjectDocumentVersionV1(
       return { project: null, conflict: 'project-chain-moved' };
     }
     if (!ref) return { project: null, conflict: 'ref-missing' };
-    if (ref.source.kind !== 'snapshot') return { project: null, conflict: 'ref-not-snapshot' };
+    if (ref.source.kind !== 'snapshot' && !(isLinked && expected.expectedHeadTileDocumentId === null)) {
+      return { project: null, conflict: 'ref-not-snapshot' };
+    }
     if (!matchesProjectPhotoHead(ref, { tileDocumentId: expected.expectedHeadTileDocumentId,
       revisionAtAdd: expected.expectedHeadRevisionAtAdd ?? null })) {
       return { project: null, conflict: 'head-moved' };
     }
   }
-  if (!ref || ref.source.kind !== 'snapshot') return { project: null, conflict: null };
+  if (!ref || (ref.source.kind !== 'snapshot' && !isLinked)) return { project: null, conflict: null };
 
   const target = (ref.versions ?? []).find((version) => version.id === versionId);
   if (expected) {
@@ -459,11 +484,50 @@ export function planRestoreProjectDocumentVersionV1(
       || target.savedAt !== expected.expectedVersionSavedAt) {
       return { project: null, conflict: 'version-moved' };
     }
-    if (!archivedHeadId || (ref.versions ?? []).some((version) => version.id === archivedHeadId)) {
+    if (ref.source.kind === 'snapshot' && (!archivedHeadId || (ref.versions ?? []).some((version) => version.id === archivedHeadId))) {
       return { project: null, conflict: 'archive-id-conflict' };
     }
   }
   if (!target) return { project: null, conflict: null };
+
+  if (ref.source.kind === 'handle' || ref.source.kind === 'folder') {
+    const {
+      replacedSource: _clearedReplacement,
+      sourceByteHash: _clearedHash,
+      importedSnapshot: _clearedImportedSnapshot,
+      headPinned: _clearedHeadPinned,
+      ...restoredBase
+    } = ref;
+    const original = ref.source.kind === 'handle'
+      ? { originalHandle: ref.source.handle }
+      : { originalFolder: { grantId: ref.source.grantId, path: ref.source.path } };
+    const versions = (ref.versions ?? []).filter((version) => version !== target);
+    const updatedRef: LibraryDocumentRef = {
+      ...restoredBase,
+      ...original,
+      ...(restoredThumbnail !== undefined ? { thumbnail: restoredThumbnail } : { thumbnail: null }),
+      ...(target.sourceByteHash !== undefined ? { sourceByteHash: target.sourceByteHash } : {}),
+      ...(target.pinned ? { headPinned: true as const } : {}),
+      // The photo keeps the name it has now; bringing back older pixels must not overwrite a later rename.
+      title: ref.title,
+      width: target.width ?? ref.width,
+      height: target.height ?? ref.height,
+      layerCount: target.layerCount ?? ref.layerCount,
+      source: { kind: 'snapshot', tileDocumentId: target.tileDocumentId, fidelity: target.fidelity },
+      storageBytes: target.estimatedBytes,
+      revisionAtAdd: target.revisionAtSave,
+      versions,
+    };
+    return {
+      conflict: null,
+      project: {
+        ...project,
+        updatedAt: Math.max(savedAt, project.updatedAt + 1),
+        documents: project.documents.map((document) => document.id === refId ? updatedRef : document),
+      },
+    };
+  }
+  if (ref.source.kind !== 'snapshot') return { project: null, conflict: null };
 
   const archivedHead: LibraryDocumentVersion = {
     id: archivedHeadId,
@@ -476,22 +540,29 @@ export function planRestoreProjectDocumentVersionV1(
     width: ref.width,
     height: ref.height,
     layerCount: ref.layerCount,
+    ...(ref.headPinned ? { pinned: true } : {}),
     ...(ref.sourceByteHash !== undefined ? { sourceByteHash: ref.sourceByteHash } : {}),
   };
-  const versions = (ref.versions ?? []).map((version) => version.id === versionId ? archivedHead : version);
+  // By entry, not by id: in a damaged row that holds one id twice, the other entry is a version of its own.
+  const versions = (ref.versions ?? []).map((version) => version === target ? archivedHead : version);
   const nextReplacedSource = restorePhotoReplacement(ref, target, archivedHeadId, versions);
   const {
     replacedSource: _clearedReplacement,
     sourceByteHash: _clearedHash,
     importedSnapshot: _clearedImportedSnapshot,
+    headPinned: _clearedHeadPinned,
     ...restoredBase
   } = ref;
   const updatedRef: LibraryDocumentRef = {
     ...restoredBase,
     ...(nextReplacedSource !== undefined ? { replacedSource: nextReplacedSource } : {}),
-    ...(restoredThumbnail !== undefined ? { thumbnail: restoredThumbnail } : {}),
+    // Without a picture of the restored version the photo shows none: the one it has is of the head put away.
+    ...(restoredThumbnail !== undefined ? { thumbnail: restoredThumbnail }
+      : target.tileDocumentId !== ref.source.tileDocumentId ? { thumbnail: null } : {}),
     ...(target.sourceByteHash !== undefined ? { sourceByteHash: target.sourceByteHash } : {}),
-    title: target.title ?? ref.title,
+    ...(target.pinned ? { headPinned: true as const } : {}),
+    // The photo keeps the name it has now; bringing back older pixels must not overwrite a later rename.
+    title: ref.title,
     width: target.width ?? ref.width,
     height: target.height ?? ref.height,
     layerCount: target.layerCount ?? ref.layerCount,

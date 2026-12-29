@@ -43,6 +43,11 @@ import {
 const deleteProjectDocumentSnapshot = vi.fn(async (_id: string) => {});
 vi.mock('@/lib/library/projectDocuments', () => ({
   deleteProjectDocumentSnapshot: (id: string) => deleteProjectDocumentSnapshot(id),
+  loadProjectDocumentFittedComposite: vi.fn(async () => ({
+    pixels: { width: 1, height: 1, data: new Uint8Array([12, 34, 56, 255]) },
+    sourceWidth: 1,
+    sourceHeight: 1,
+  })),
   reconcileProjectDocumentTileIntegrity: vi.fn(async () => ({
     report: { referencedTileIds: [], missingReferencedTileIds: [], orphanTileIds: [], corruptMaintenanceRecords: 0 },
     deletedTileIds: [],

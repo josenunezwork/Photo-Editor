@@ -1,5 +1,6 @@
 import type { LibraryDocumentRef, SnapshotFidelity } from '@/lib/library/types';
 import { MAX_DOCUMENT_VERSIONS } from '@/lib/library/libraryDb';
+import { isVersionShelfFull } from '@/lib/library/libraryVersionActions';
 
 export interface AskSetStorageTarget {
   readonly ref: LibraryDocumentRef | null;
@@ -13,7 +14,7 @@ export function askSetStorageFit(targets: readonly AskSetStorageTarget[], fideli
   let fits = 0;
   for (const { ref, backgroundFill, hasOperations } of targets) {
     if (!ref) { fits += 1; continue; }
-    if (ref.source.kind === 'placeholder' || (ref.source.kind === 'snapshot' && (ref.versions?.length ?? 0) >= MAX_DOCUMENT_VERSIONS)) continue;
+    if (ref.source.kind === 'placeholder' || (ref.source.kind === 'snapshot' && isVersionShelfFull(ref, MAX_DOCUMENT_VERSIONS))) continue;
     const { width, height } = ref;
     if (!width || !height || width < 1 || height < 1) continue;
     // A flattened capture has one composite. Editable captures can also need a new raster;

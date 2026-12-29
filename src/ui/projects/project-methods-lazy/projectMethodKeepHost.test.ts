@@ -249,3 +249,28 @@ it('chunks priorThumbnails prefetch in slices of 256 for 300+ photos during bulk
     vi.unstubAllGlobals();
   }
 });
+
+it('does not treat pinned versions as full slots when estimating Keep capacity', async () => {
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(950 * MiB);
+  const versions = Array.from({ length: libraryDb.MAX_DOCUMENT_VERSIONS }, (_, i) => ({
+    id: `v-${i}`, tileDocumentId: `tile-v-${i}`, savedAt: i + 1, estimatedBytes: 100, revisionAtSave: 1,
+    ...(i < 5 ? { pinned: true } : {}),
+  }));
+  const pinnedProject: LibraryProject = {
+    ...project,
+    documents: [{
+      id: handleTarget.documentRefId, title: 'Photo', width: 8495, height: 5663, layerCount: 1,
+      thumbnail: null, addedAt: 1, source: { kind: 'handle', handle: { kind: 'file', name: 'p.jpg' } as FileSystemFileHandle },
+      versions,
+    }],
+  };
+  const ports = projectMethodKeepPorts(actions);
+  const output = await profile();
+  const targetWith20Total = { ...handleTarget, versionCount: libraryDb.MAX_DOCUMENT_VERSIONS };
+  expect(await ports.refusePublication?.(pinnedProject, targetWith20Total, output, false)).toBeNull();
+  const unpinnedProject: LibraryProject = {
+    ...pinnedProject,
+    documents: [{ ...pinnedProject.documents[0]!, versions: versions.map(({ pinned: _p, ...rest }) => rest) }],
+  };
+  expect(await ports.refusePublication?.(unpinnedProject, targetWith20Total, output, false)).toBe('versions-full');
+});

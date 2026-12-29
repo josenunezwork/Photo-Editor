@@ -22,7 +22,7 @@ const DOCUMENT_FIELDS: Readonly<Record<keyof StoredLibraryDocumentRef | 'shot', 
   id: 'own', title: 'own', width: 'own', height: 'own', layerCount: 'own', thumbnail: 'own', source: 'own', addedAt: 'own', rating: 'own', flag: 'own',
   product: 'own', productFamily: 'own', revisionAtAdd: 'own', storageBytes: 'own',
   originalHandle: 'never', originalFolder: 'never', lastOpenedAt: 'never', openCount: 'never', versions: 'never', capture: 'never',
-  photoMeasurements: 'never', replacedSource: 'never', sourceByteHash: 'never', importedSnapshot: 'never', thumbnailRev: 'never',
+  photoMeasurements: 'never', replacedSource: 'never', sourceByteHash: 'never', importedSnapshot: 'never', thumbnailRev: 'never', headPinned: 'never',
   shot: 'raw',
 };
 

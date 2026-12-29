@@ -80,6 +80,13 @@ export interface LibraryDocumentRef {
    */
   versions?: readonly LibraryDocumentVersion[];
   /**
+   * Local-only: true when the current snapshot head was restored from a pinned
+   * (“keep forever”) version, so the next save or restore archives it pinned
+   * again instead of dropping its pin. Optional so existing records load
+   * unchanged; excluded from Cloud backup (`toSyncableProject`) and archives.
+   */
+  headPinned?: true;
+  /**
    * Camera capture facts read off the ingested file's EXIF block (IMP17). Present
    * only for photos that carried readable metadata; absent for every record
    * written before this field existed, which is why it is additive/optional.

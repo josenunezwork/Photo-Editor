@@ -12,6 +12,7 @@ import { PROJECT_METHOD_APPLY_CHUNK_SIZE, ProjectMethodEditorConflictError, Proj
 import { PROJECT_METHOD_COPY as COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
 import { createCurrentProjectReader } from '@/lib/library/currentProjectReader';
 import { loadProjectStrict, MAX_DOCUMENT_VERSIONS, readLibraryThumbnailRecords } from '@/lib/library/libraryDb';
+import { isVersionShelfFull } from '@/lib/library/libraryVersionActions';
 import { parseLibraryThumbnailReference, storedThumbnailDataUrl } from '@/lib/library/documentThumbnailStore';
 import { estimateProjectSnapshotBytes, loadProjectDocumentSnapshotHeader, loadProjectDocumentSnapshotHeaders, MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES,
   projectSnapshotStorageHeadroom, type ProjectSnapshotReadMode } from '@/lib/library/projectDocuments';
@@ -116,10 +117,11 @@ function openProjectMethodSession(projectId: string, documentRefId: string): Pro
 
 /** The one estimate arithmetic; the single and batch callers differ only in how they read tabs and headers. */
 async function estimateWithContext(target: ProjectMethodTarget, profile: ProjectMethodTargetProfile, limit: number | null,
-  openSession: () => ProjectMethodOpenSession, readHeader: (tileDocumentId: string) => Promise<ProjectMethodSnapshotHeader>): Promise<ProjectMethodKeepEstimate> {
+  openSession: () => ProjectMethodOpenSession, readHeader: (tileDocumentId: string) => Promise<ProjectMethodSnapshotHeader>,
+  ref?: LibraryDocumentRef): Promise<ProjectMethodKeepEstimate> {
   const source = projectMethodSource(target);
   if (limit && Math.max(source.width, source.height, profile.width, profile.height) > limit) return 'cannot-open';
-  if (target.versionCount >= MAX_DOCUMENT_VERSIONS) return 'versions-full';
+  if (ref ? isVersionShelfFull(ref, MAX_DOCUMENT_VERSIONS) : target.versionCount >= MAX_DOCUMENT_VERSIONS) return 'versions-full';
   if (!limit) return null;
   const open = openSession();
   const original = (open && open.document.revision === (target.revisionAtAdd ?? open.revisionAtOpen) ? open.document : null) ?? (target.headTileDocumentId
@@ -137,11 +139,12 @@ async function estimateWithContext(target: ProjectMethodTarget, profile: Project
 }
 
 async function estimatePublication(projectId: string, target: ProjectMethodTarget,
-  profile: ProjectMethodTargetProfile, snapshotReadMode?: ProjectSnapshotReadMode): Promise<ProjectMethodKeepEstimate> {
+  profile: ProjectMethodTargetProfile, snapshotReadMode?: ProjectSnapshotReadMode, ref?: LibraryDocumentRef): Promise<ProjectMethodKeepEstimate> {
   try {
+    const liveRef = ref ?? useLibraryStore.getState().projects.find(project => project.id === projectId)?.documents.find(row => row.id === target.documentRefId);
     return await estimateWithContext(target, profile, projectMethodTextureLimit(),
       () => openProjectMethodSession(projectId, target.documentRefId),
-      tileDocumentId => loadProjectDocumentSnapshotHeader(tileDocumentId, snapshotReadMode));
+      tileDocumentId => loadProjectDocumentSnapshotHeader(tileDocumentId, snapshotReadMode), liveRef);
   } catch {
     return null;
   }
@@ -175,11 +178,13 @@ async function estimatePublications(projectId: string, entries: readonly Project
   const headers = headerIds.length > 0
     ? await loadProjectDocumentSnapshotHeaders(headerIds, snapshotReadMode).catch(() => new Map<string, ProjectMethodSnapshotHeader>())
     : new Map<string, ProjectMethodSnapshotHeader>();
+  const project = useLibraryStore.getState().projects.find(item => item.id === projectId);
   for (const { ordinal, target, profile } of entries) {
     try {
       estimates.set(ordinal, await estimateWithContext(target, profile, limit,
         () => projectEditorSession(projectId, target.documentRefId, tabs.tabs, tabs.activeTabId, editorDocument),
-        async tileDocumentId => headers.get(tileDocumentId) ?? null));
+        async tileDocumentId => headers.get(tileDocumentId) ?? null,
+        project?.documents.find(row => row.id === target.documentRefId)));
     } catch {
       estimates.set(ordinal, null);
     }
@@ -190,7 +195,8 @@ async function estimatePublications(projectId: string, entries: readonly Project
 async function refusePublication(project: LibraryProject, target: ProjectMethodTarget,
   profile: GeneralImageMethodRecipeArtifact['targetProfile'], requireKnownCapacity: boolean,
   snapshotReadMode?: ProjectSnapshotReadMode): Promise<ProjectMethodKeepRefusal | null> {
-  const required = await estimatePublication(project.id, target, profile, snapshotReadMode);
+  const required = await estimatePublication(project.id, target, profile, snapshotReadMode,
+    project.documents.find(row => row.id === target.documentRefId));
   if (typeof required !== 'number') return required ?? (requireKnownCapacity ? 'keep-check-unavailable' : null);
   const free = await projectSnapshotStorageHeadroom(snapshotReadMode);
   if (free === null && requireKnownCapacity) return 'keep-check-unavailable';
