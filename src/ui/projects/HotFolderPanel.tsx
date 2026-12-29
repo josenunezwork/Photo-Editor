@@ -105,10 +105,11 @@ const storage = (): Storage | null => { try { return globalThis.localStorage ?? 
 const currentProject = (projectId: string): LibraryProject | null => useLibraryStore.getState().projects.find(p => p.id === projectId) ?? null;
 const projectDeleted = (projectId: string): boolean => { const project = currentProject(projectId); return !project || project.deletedAt !== undefined; };
 
+const headKey = (tile: string, revision: number | null | undefined) => `${tile}:${revision ?? ''}`;
 /** A kept result changes the photo's head; the hot folder compares this key to the one it saw on add. */
 function headOf(ref: LibraryDocumentRef): string {
   const head = projectPhotoHead(ref);
-  return `${head?.tileDocumentId ?? ref.source.kind}:${head?.revisionAtAdd ?? ''}`;
+  return headKey(head?.tileDocumentId ?? ref.source.kind, head?.revisionAtAdd);
 }
 
 /**
@@ -256,6 +257,8 @@ export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string
       const ref = indexed.byId.get(documentId);
       return ref ? headOf(ref) : null;
     },
+    earlierHeads: documentId => currentProject(projectId)?.documents.find(ref => ref.id === documentId)?.versions
+      ?.map(version => headKey(version.tileDocumentId, version.revisionAtSave)) ?? [],
     async exportPhoto(documentId) {
       const ref = currentProject(projectId)?.documents.find(candidate => candidate.id === documentId);
       if (!ref) return null;

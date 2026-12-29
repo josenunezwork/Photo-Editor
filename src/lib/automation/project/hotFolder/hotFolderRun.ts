@@ -242,6 +242,11 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
     return null;
   };
 
+  const settledAt = (documentId: string, added: string | undefined, head: string): Pick<HotFolderLedgerEntry, 'keptHead' | 'earlierHeads'> => ({
+    keptHead: head,
+    earlierHeads: [...new Set([...(added ? [added] : []), ...deps.earlierHeads(documentId)])].filter(earlier => earlier !== head),
+  });
+
   const collectKeptNow = async () => {
     let written: HotFolderWritten[] = [];
     let flushedAt = now();
@@ -262,11 +267,17 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
       for (const [key, entry] of Object.entries(ledger.entries)) {
         if (!stillWatching()) return;
         // A `failed` entry whose Look started is a photo that left the project; one that came back waits for its Keep again.
-        if (entry.state === 'done' || !entry.submitted || !entry.documentId || holding.has(entry.documentId)) continue;
+        if (!entry.submitted || !entry.documentId || holding.has(entry.documentId)) continue;
         const path = hotFolderSourcePath(key, entry);
         const head = deps.photoHead(entry.documentId);
         if (head === null) { if (entry.state === 'queued') record(key, { ...entry, state: 'failed' }); continue; }
-        if (head === entry.head) { if (entry.state === 'failed') record(key, { ...entry, state: 'queued' }); continue; }
+        const settled = settledAt(entry.documentId, entry.head, head);
+        if (entry.state === 'done') {
+          if (head === entry.keptHead || entry.earlierHeads?.includes(head)) continue;
+          // Written before the head was recorded: whether its file is this version cannot be told, and writing them all
+          // again would bring back files the person moved out. Only a Keep from here on is written.
+          if (entry.keptHead === undefined) { record(key, { ...entry, ...settled }); continue; }
+        } else if (head === entry.head) { if (entry.state === 'failed') record(key, { ...entry, state: 'queued' }); continue; }
         let file = null as File | null;
         try { file = await deps.exportPhoto(entry.documentId); } catch { file = null; }
         if (!stillWatching()) return;
@@ -275,7 +286,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
         if (saved) {
           // Saved with each file, also when a pause arrived meanwhile: a written result the saved ledger does not name is
           // somebody else's file to the next start, which would write it again under a second name.
-          record(key, { ...entry, state: 'done', ...saved });
+          record(key, { ...entry, state: 'done', ...saved, ...settled });
           written.push({ path, documentId: entry.documentId, output: saved.output, head });
           await saveLedger();
         }
@@ -365,9 +376,9 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
       seen.delete(entry.path);
       // Refused only because the project was deleted: not the photo's failure, so it is new again after a Resume.
       if (added.kind === 'failed' && deletedMeanwhile()) break;
-      // An `add` leaves the earlier photo as it was: one still waiting for its Look or its Keep moves to a second key,
-      // so its result is still written. Its stored entry is copied, never rewritten.
-      if (answer === 'add' && earlier?.documentId && earlier.state === 'queued'
+      // An `add` leaves the earlier photo as it was: it moves to a second key, so its next Keep is still written.
+      // Its stored entry is copied, never rewritten.
+      if (answer === 'add' && earlier?.documentId && earlier.state !== 'failed'
         && (added.kind === 'failed' || added.documentId !== earlier.documentId)) {
         const earlierKey = hotFolderEarlierKey(entry.path, earlier.documentId);
         if (earlierKey && !ledger.entries[earlierKey]) record(earlierKey, earlier);
@@ -533,7 +544,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
     pendingKeptIds() {
       const ids = new Set<string>();
       for (const entry of Object.values(ledger.entries)) {
-        if (entry.state === 'queued' && entry.submitted && entry.documentId) ids.add(entry.documentId);
+        if (entry.state !== 'failed' && entry.submitted && entry.documentId) ids.add(entry.documentId);
       }
       return ids;
     },
@@ -545,9 +556,11 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
       } finally {
         let changed = false;
         for (const [key, entry] of Object.entries(ledger.entries)) {
-          if (entry.state !== 'queued' || !entry.documentId || !ids.includes(entry.documentId)) continue;
+          if (entry.state === 'failed' || !entry.documentId || !ids.includes(entry.documentId)) continue;
           const head = deps.photoHead(entry.documentId);
-          if (head !== null && head !== entry.head) { record(key, { ...entry, head }); changed = true; }
+          if (head === null || head === (entry.state === 'done' ? entry.keptHead : entry.head)) continue;
+          record(key, { ...entry, ...(entry.state === 'done' ? settledAt(entry.documentId, entry.head, head) : { head }) });
+          changed = true;
         }
         for (const id of ids) {
           const left = (holding.get(id) ?? 1) - 1;

@@ -21,6 +21,13 @@ export interface HotFolderLedgerEntry {
   readonly output?: string;
   /** SHA-256 of what was written there. Without it, or when the file no longer matches, the file is not replaced. */
   readonly outputSha256?: string;
+  /**
+   * On a `done` entry, the head last answered for: the one its file was written from, or one a move that is no Keep left.
+   * Absent on entries written before this was recorded; which version their file holds is not known.
+   */
+  readonly keptHead?: string;
+  /** The heads the photo had before `keptHead`. A photo back at one of them was put back by Undo or a restored version, not kept. */
+  readonly earlierHeads?: readonly string[];
   readonly updatedAt: number;
 }
 
@@ -46,6 +53,8 @@ function readEntry(value: unknown): HotFolderLedgerEntry | null {
   if (raw.head !== undefined && !isShortString(raw.head)) return null;
   if (raw.output !== undefined && !isShortString(raw.output)) return null;
   if (raw.outputSha256 !== undefined && !isShortString(raw.outputSha256)) return null;
+  if (raw.keptHead !== undefined && !isShortString(raw.keptHead)) return null;
+  if (raw.earlierHeads !== undefined && !(Array.isArray(raw.earlierHeads) && raw.earlierHeads.every(isShortString))) return null;
   if (raw.submitted !== undefined && raw.submitted !== true) return null;
   return {
     size: raw.size, modified: raw.modified, state: raw.state as HotFolderLedgerState, updatedAt: raw.updatedAt,
@@ -54,6 +63,8 @@ function readEntry(value: unknown): HotFolderLedgerEntry | null {
     ...(raw.submitted === true ? { submitted: true as const } : {}),
     ...(raw.output !== undefined ? { output: raw.output as string } : {}),
     ...(raw.outputSha256 !== undefined ? { outputSha256: raw.outputSha256 as string } : {}),
+    ...(raw.keptHead !== undefined ? { keptHead: raw.keptHead as string } : {}),
+    ...(raw.earlierHeads !== undefined ? { earlierHeads: raw.earlierHeads as string[] } : {}),
   };
 }
 

@@ -110,6 +110,8 @@ export interface HotFolderDeps {
   runLook(documentIds: readonly string[], watching: () => boolean): Promise<HotFolderRunResult>;
   /** The photo's current head; `null` when it is no longer in the project. Asked for every photo at each status, so it must be cheap. */
   photoHead(documentId: string): string | null;
+  /** The heads of the versions the photo still has beside its current one, in the form `photoHead` gives them. */
+  earlierHeads(documentId: string): readonly string[];
   /** The kept result as a file to write, or null when it cannot be read. */
   exportPhoto(documentId: string): Promise<File | null>;
   /** Whether a project uses this file of the output subfolder as an original; then it is never replaced. */
@@ -142,11 +144,11 @@ export interface HotFolder {
   collectKept(): Promise<void>;
   /** Looks at the folder again on the next tick; during a pass it runs after that pass. */
   recheck(): void;
-  /** Project photos whose Look was started and whose kept result is not written yet. */
+  /** Project photos whose Look was started: the next Keep of each is written, also when an earlier one was. */
   pendingKeptIds(): ReadonlySet<string>;
   /**
    * Runs `run` (a move that changes these photos without a Keep, such as undoing a Replace) with their writes held,
-   * then re-bases each one still waiting for its Keep on its head now, so only a later Keep is written.
+   * then re-bases each one on its head now, so only a later Keep is written.
    */
   holdWhile<T>(documentIds: readonly string[], run: () => Promise<T>): Promise<T>;
   status(): HotFolderStatus;
