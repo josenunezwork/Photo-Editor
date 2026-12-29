@@ -23,6 +23,12 @@ export const CHAIN_COPY = {
   changed: 'The photo was changed meanwhile, so this cannot be kept on it. Undo that change to see it again.',
   layers: (names: readonly string[]) => `${names.length === 1 ? 'One new layer' : `${names.length.toString()} new layers`} over your photo: ${names.join(', ')}.`,
   kept: 'Kept.', undone: 'Undone.',
+  live: {
+    who: 'Claude', place: 'This place', cuts: (thing: string) => `Cutting out ${thing}`, outlines: (thing: string) => `Drawing around ${thing}`, fills: 'Filling the place with the ground around it',
+    paints: 'An image model paints this place anew', draws: 'An image model draws the change, and only what you asked for is kept', puts: 'Putting it together',
+    looks: { mask: 'Looking whether the cut-out is right', changes: 'Looking which changes you asked for', result: 'Comparing it with your photo', hunt: 'Hunting for faults in the close-ups' },
+    failed: 'That did not work. Trying another way.', wrong: (what: string) => `Not right yet: ${what}`,
+  },
   draft: {
     title: 'Ask: Done in Steps', shown: 'The result is shown on the photo', changed: 'The photo was changed meanwhile, so this cannot be kept on it. Undo that change to see it again.',
     failed: 'The result could not be shown on the photo.', occupied: 'Turn off Before/After to see the result.',
@@ -50,7 +56,7 @@ export function stepWords(state: State): string | null {
 }
 
 /** Without line numbers and places: those are for the model that mends it. */
-export const wrongWords = ({ wrong }: ChainEnd): string[] => [...new Set(wrong.map((one) => {
+export const wrongWords = ({ wrong }: Pick<ChainEnd, 'wrong'>): string[] => [...new Set(wrong.map((one) => {
   const plain = one.replace(/^(?:Line \d+ is not true yet|The person would send it back): /u, '').replace(/, at \[[\d, ]+\]$/u, '').trim();
   return plain ? `${plain[0]!.toUpperCase()}${plain.slice(1)}` : 'Nobody could tell whether it is right.';
 }))];

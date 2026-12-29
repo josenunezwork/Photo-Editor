@@ -115,6 +115,18 @@ export interface ProgramAsk { readonly program: string; readonly pictures: Reado
 export interface ProgramLayer { readonly name: string; readonly left: number; readonly top: number; readonly pixels: Pixels }
 export interface ProgramMade { readonly made: (Size & { /** From the bottom up. */ readonly layers: readonly ProgramLayer[] }) | null; /** What it printed, or why it made nothing. */ readonly say: string; /** It only looked, and nothing went wrong. */ readonly isLook: boolean; /** The names of what it read. */ readonly read: readonly string[] }
 
+/** What happens in a job, told when it does. Whoever shows it says it in words for a person. */
+export type ChainEvent =
+  | { readonly kind: 'thinks' }
+  /** A step was admitted and begins. `at`: the place it names in the picture `of`, when it names one. */
+  | { readonly kind: 'step'; readonly step: Step; readonly at: Box | null; readonly frame: Size | null }
+  | { readonly kind: 'looks'; readonly for: Exclude<AskFor, 'steer'> }
+  | { readonly kind: 'made'; readonly state: State }
+  /** A step was begun and came to nothing. */
+  | { readonly kind: 'failed'; readonly step: Step }
+  /** Somebody looked at a picture that was to be the end, and it is not right. */
+  | { readonly kind: 'not right'; readonly wrong: readonly string[] };
+
 /** What the conductor may call. A part takes values and gives values; none knows another, and none sees a state. */
 export interface ChainPorts {
   ask(ask: ModelAsk, signal: AbortSignal): Promise<ModelAnswer>;

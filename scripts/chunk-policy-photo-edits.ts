@@ -646,6 +646,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/automation/agentRun/chain/chainCopy.ts',
     'src/ui/automation/agentRun/chain/chainDesk.ts',
     'src/ui/automation/agentRun/chain/chainJob.ts',
+    'src/ui/automation/agentRun/chain/chainLive.ts',
     'src/ui/automation/agentRun/chain/chainMemory.ts',
   ],
   'menu-rare-ask-object-finder': [

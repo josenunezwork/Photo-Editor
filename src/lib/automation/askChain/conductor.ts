@@ -17,7 +17,7 @@ import { belowPatches, laidOver } from './source';
 import { groundSaid, sizeSaid } from './measured';
 import { readChanges, readMaskLook, readReply, readHunt, readResultLook, type FindView, type Seen } from './reply';
 import { closeUps, EDGE, MOST_EDGE, outlined, placeIn, roomy, tokensOf, told, boxAt, view, wholeBy, type View } from './shown';
-import { crossed, NoAnswer, refused, type Box, type ChainPorts, type ChainStore, type Crossed, type GoalLine, type Mask, type ModelAsk, type Picture, type Piece, type Pixels, type Refused, type State, type Step } from './types';
+import { crossed, NoAnswer, refused, type Box, type ChainEvent, type ChainPorts, type ChainStore, type Crossed, type GoalLine, type Mask, type ModelAsk, type Picture, type Piece, type Pixels, type Refused, type State, type Step } from './types';
 import { CHANGES_PAGE, fileWords, goalWords, HUNT_NEW_PAGE, HUNT_PAGE, MASK_PAGE, maskWords, drawWords, keyWords, NEW_PAGE, paintWords, RESULT_PAGE, statesWords, steerPage } from './words';
 
 export interface ChainLimits { readonly answers: number; readonly steps: number; /** Paid pictures. */ readonly paints: number; readonly usd: number; readonly ms: number; /** For one answer. */ readonly askMs: number }
@@ -48,13 +48,13 @@ const SHADOW_REACH = 0.1, MOST_FILLED = 0.6, MOST_ROUGH = 0.12, SMALL = 0.004, M
 /** Not a fault: a program only wanted to see something. */
 const LOOKED = 'program looked';
 
-export async function runChain(job: ChainJob, ports: ChainPorts, store: ChainStore, { limits = CHAIN_LIMITS, onState, signal, steer = 'small' }: { readonly limits?: ChainLimits; readonly signal: AbortSignal; readonly onState?: (state: State) => void; /** Who says what comes next. The looks are always the small model's. */ readonly steer?: ModelAsk['model'] }): Promise<ChainEnd> {
+export async function runChain(job: ChainJob, ports: ChainPorts, store: ChainStore, { limits = CHAIN_LIMITS, onEvent, signal, steer = 'small' }: { readonly limits?: ChainLimits; readonly signal: AbortSignal; readonly onEvent?: (event: ChainEvent) => void; /** Who says what comes next. The looks are always the small model's. */ readonly steer?: ModelAsk['model'] }): Promise<ChainEnd> {
   const began = Date.now(), states: State[] = [], refusals: Record<string, number> = {}, tried = new Set<string>(), failed = new Map<string, number>();
-  let usd = 0, goals: readonly GoalLine[] = [], best: { picture: Picture; wrong: Wrong[] } | null = null, ran = false, painted = 0, before = '', isStuck = false;
+  let usd = 0, goals: readonly GoalLine[] = [], best: { picture: Picture; wrong: Wrong[] } | null = null, ran = false, /** Tells that the step really begins. */ begun: () => void = () => undefined, painted = 0, before = '', isStuck = false;
   /** Places in which an image model that was told to mend them found nothing to change. */
   const settled: { of: string; box: Box }[] = [], isSettled = (picture: Picture, at: Box | null): boolean => at !== null && settled.some(({ box, of }) => { const both = (Math.min(at.right, box.right) - Math.max(at.left, box.left)) * (at.bottom > box.top && box.bottom > at.top ? Math.min(at.bottom, box.bottom) - Math.max(at.top, box.top) : 0); return of === picture.name && both > (at.right - at.left) * (at.bottom - at.top) * 0.5; });
 
-  const add = async (state: Omit<State, 'number'>): Promise<State> => { const one: State = { ...state, number: states.length }; await store.save(one); states.push(one); onState?.(one); return one; };
+  const add = async (state: Omit<State, 'number'>): Promise<State> => { const one: State = { ...state, number: states.length }; await store.save(one); states.push(one); if (one.parent !== null) onEvent?.({ kind: 'made', state: one }); return one; };
   /** What did not cross a joint goes back in words. The same words twice in a row: it does not understand them, and would not the third time. */
   const back = async (said: Refused): Promise<string> => { isStuck = said.say === before; before = said.say; refusals[said.joint] = (refusals[said.joint] ?? 0) + 1; await store.note({ refused: said.joint, say: said.say }); return said.say; };
   /** Nothing is sent once a job has spent its money or its time. */
@@ -64,6 +64,7 @@ export async function runChain(job: ChainJob, ports: ChainPorts, store: ChainSto
     const large = one.pictures.find(({ height, width }) => Math.max(width, height) > MOST_EDGE);
     if (large) throw new Error(`A picture of ${large.width.toString()}x${large.height.toString()} was about to go to a model.`);
     gate();
+    onEvent?.(one.for === 'steer' ? { kind: 'thinks' } : { kind: 'looks', for: one.for });
     const going = ports.ask(one, signal);
     for (let again = 0; ; again += 1) {
       const late = AbortSignal.timeout(limits.askMs), either = AbortSignal.any([signal, late]);
@@ -156,6 +157,7 @@ export async function runChain(job: ChainJob, ports: ChainPorts, store: ChainSto
 
   async function doStep(state: State, step: Step, note: string): Promise<Crossed<State>> {
     ran = false;
+    begun = () => { const of = state.pictures.get(step.of), box = step.do === 'cutout' ? step.box : 'outlines' in step && step.outlines.length ? around(step.outlines.flat()) : 'masks' in step ? state.masks.get(step.masks[0] ?? '')?.report.box ?? null : null; onEvent?.({ kind: 'step', step, at: box, frame: of ? { width: of.width, height: of.height } : null }); };
     if (step.do === 'program') return program(state, step, note);
     if (step.do === 'draw') return draw(state, step, note);
     const picture = state.pictures.get(step.of);
@@ -165,7 +167,7 @@ export async function runChain(job: ChainJob, ports: ChainPorts, store: ChainSto
     const photo = flat(picture), covers = 'masks' in step ? [...step.masks, ...step.keep] : step.do === 'mask' ? [...step.plus, ...step.minus] : [], print = JSON.stringify([step, printOf(photo.data), covers.map((name) => printOf(state.masks.get(name)?.cover ?? []))], (key, value: unknown) => (key === 'as' ? undefined : value));
     if (tried.has(print)) return refused('model to step', 'Just this step was done on just this picture before, and comes out the same. Try another way.');
     /** From here on it is done, not only asked for. */
-    const runs = (): void => { ran = true; tried.add(print); };
+    const runs = (): void => { ran = true; begun(); tried.add(print); };
     if (step.do === 'cutout') {
       const box = boxIn(step.box, photo);
       if (!box.ok) return box;
@@ -233,7 +235,7 @@ export async function runChain(job: ChainJob, ports: ChainPorts, store: ChainSto
     if (usd + MOST_PAINT > limits.usd) return refused('state to image model', 'What is left of the money for this job is not enough for another painted picture. Take another way, or stop.');
     // An image model redraws what stands at the edge of the hole, lettering and all. When nobody said what stays, that does.
     // Earlier patches come off first: the hole grows by them, and may then touch what it did not.
-    const { gone: before, hole: holeAll, picture: ground } = belowPatches(picture, asked), under = opaque(flat(ground)), gone = masks.map(({ of, report }) => ({ what: of, box: report.box })), aside = keep.length ? null : standsBeside(holeAll, await standsAround(under, holeAll), photo.width);
+    const { gone: before, hole: holeAll, picture: ground } = belowPatches(picture, asked), under = opaque(flat(ground)), gone = masks.map(({ of, report }) => ({ what: of, box: report.box })), stands = keep.length ? null : standsBeside(holeAll, await standsAround(under, holeAll), photo.width), /** A place most of which lies on a thing is about that thing. */ aside = stands && holeAll.reduce((on, is, p) => on + (is && stands[p]! >= 128 ? 1 : 0), 0) < holeAll.reduce((all, is) => all + (is ? 1 : 0), 0) * 0.5 ? stands : null;
     // Found together with what it holds or touches, it has a piece of that in it.
     if (aside) for (const { cover, shadow } of masks) for (const own of [grown(cover, photo.width, OWN), shadow]) own?.forEach((value, p) => { if (value >= 40) aside[p] = 0; });
     const hole = holeAll.slice(), stays = new Uint8Array(hole.length);
@@ -289,7 +291,7 @@ export async function runChain(job: ChainJob, ports: ChainPorts, store: ChainSto
     const fits = wholePart(photo);
     if (!fits) return refused('state to image model', 'The picture is too long and narrow for the image model. "paint" one place after the other.');
     const { by, shape } = fits, box = whole(photo), part = sized(photo, fits.size), keep = stays;
-    ran = true; tried.add(print); painted += 1;
+    ran = true; begun(); tried.add(print); painted += 1;
     let made;
     try { made = await ports.paint({ part, hole: new Uint8Array(part.width * part.height).fill(1), whole: true, others: step.see.map((name) => scaled(opaque(flat(state.pictures.get(name)!)), MOST_EDGE)), words: drawWords(picture.stack.length > 1 || picture.stack[0]!.origin !== 'photo' ? '' : job.wish, step.words, step.see.length > 0), attempt: 1, shape }, signal); } catch (error) {
       if (isRecord(error) && typeof error.usd === 'number') usd += error.usd;
@@ -334,7 +336,7 @@ export async function runChain(job: ChainJob, ports: ChainPorts, store: ChainSto
     const taken = nameTaken(state, step);
     if (taken) return taken;
     if (tried.has(print)) return refused('model to step', 'Just this program ran on just this state before, and comes out the same.');
-    ran = true; tried.add(print);
+    ran = true; begun(); tried.add(print);
     const things = [...state.masks.values()].filter(({ picture, seen }) => seen === 'right' && state.pictures.has(picture)), own = (name: string) => (): Pixels => flat(state.pictures.get(name)!);
     const { isLook, made, read, say } = await ports.program({ program: step.program, texts: state.texts, pictures: new Map([...state.pictures.keys()].map((name) => [name, own(name)])), things: things.map(({ cover, name, picture, report, ...size }) => ({ name, cover, box: within({ left: report.box.left - 2, top: report.box.top - 2, right: report.box.right + 2, bottom: report.box.bottom + 2 }, size), from: own(picture) })) }, signal);
     signal.throwIfAborted();
@@ -475,6 +477,7 @@ export async function runChain(job: ChainJob, ports: ChainPorts, store: ChainSto
         const kind: string = `${step.do} ${'thing' in step ? step.thing : step.do === 'program' || step.do === 'draw' ? step.of : `${step.of} ${step.masks.join('+') || placeOf(step, state!.pictures.get(step.of))}`}`, result: Crossed<State> = steps > limits.steps ? refused('model to step', 'That is one step too many for one job.') : (failed.get(kind) ?? 0) >= (step.do === 'program' ? MOST_PROGRAMS : MOST_TRIES) ? refused('model to step', `${step.do} failed ${step.do === 'program' ? 'four times' : 'twice'} for this. Take another way.`) : await doStep(state!, step, reply.note);
         // Only what was really done can have failed: a wrong name says nothing about the way.
         if (!result.ok && result.joint === LOOKED) { said.push(result.say); await store.note({ looked: result.say }); isDone = false; break; }
+        if (!result.ok && ran) onEvent?.({ kind: 'failed', step });
         if (!result.ok) { if (ran) failed.set(kind, (failed.get(kind) ?? 0) + 1); said.push(`${step.do} “${step.as}” was not done: ${await back(result)}`); isDone = false; break; }
         state = result.value;
         where = state;
@@ -493,6 +496,7 @@ export async function runChain(job: ChainJob, ports: ChainPorts, store: ChainSto
       if (wrong === 'as given') { news = await back(refused('picture to looker', `“${picture.name}” is as it was given: nothing was done to it.`)); continue; }
       // Of two that are equally wrong the one with less done to it.
       if (!best || wrong.length < best.wrong.length) best = { picture, wrong };
+      if (wrong.length) onEvent?.({ kind: 'not right', wrong: wrong.map(({ say: one }) => one) });
       if (!wrong.length) return end('done', how === 'finish' ? say : 'It is done as you asked.', picture);
       news = `${news}\n${how === 'finish' ? 'You said it is finished.' : 'You have made something already.'} Somebody else looked at “${picture.name}” and says:\n- ${wrong.map(({ say: one }) => one).join('\n- ')}\nMend these places in that picture ("of": "${picture.name}") and touch no other.`;
       // The places that were named, sharp: whoever is to mend them must see them.

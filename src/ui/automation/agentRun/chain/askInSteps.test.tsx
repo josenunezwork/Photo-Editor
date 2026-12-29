@@ -152,3 +152,15 @@ it('puts the answer to a question into the sentence and goes on', async () => {
   await screen.findByRole('button', { name: 'Keep' });
   expect(asked.filter((one) => one.for === 'steer').at(-1)!.words).toContain('the left one');
 });
+
+it('says what happens in the words and events every work of Ask is shown by', async () => {
+  const { liveEnd, liveOf } = await import('./chainLive'), { readAskLive } = await import('@/lib/automation/askLive/askLiveEvents');
+  const step = { do: 'cutout', of: 'photo', box: { left: 10, top: 20, right: 40, bottom: 60 }, thing: 'the jar', as: 'jar' } as const, size = { width: 100, height: 80 };
+  expect(liveOf({ kind: 'step', step, at: step.box, frame: size }, size)).toEqual([{ kind: 'saying', words: 'Cutting out the jar' }, { kind: 'touching', places: [{ box: { left: 10, top: 20, width: 30, height: 40 }, name: 'the jar' }] }]);
+  // A place in a picture of another size is none on the photo.
+  expect(liveOf({ kind: 'step', step, at: step.box, frame: { width: 200, height: 80 } }, size)).toHaveLength(1);
+  const now = readAskLive([{ kind: 'started', who: 'Claude' }, ...liveOf({ kind: 'thinks' }, size), ...liveOf({ kind: 'looks', for: 'hunt' }, size), ...liveOf({ kind: 'not right', wrong: ['Line 1 is not true yet: a rest of the hand, at [1, 2, 3, 4]'] }, size)]);
+  expect([now.line, now.steps.map(({ words }) => words)]).toEqual(['Not right yet: A rest of the hand', ['Claude reads your wish', 'Thinking about the next step', 'Hunting for faults in the close-ups']]);
+  const end = { did: 'limit', say: '', picture: null, wrong: [], states: [], usd: 0, refusals: {} } as const;
+  expect([liveEnd({ ...end, did: 'ask', say: 'Which one?' }), liveEnd(end).kind, liveEnd({ ...end, did: 'stopped' })]).toEqual([{ kind: 'asks', question: 'Which one?' }, 'done', { kind: 'done', how: 'stopped', words: 'Stopped.' }]);
+});

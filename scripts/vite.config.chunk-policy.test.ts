@@ -1117,6 +1117,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/chain/chainCopy.ts': ['menu-rare-ask-steps', 'agent-run'],
   'src/ui/automation/agentRun/chain/chainDesk.ts': ['menu-rare-ask-steps', 'agent-run'],
   'src/ui/automation/agentRun/chain/chainJob.ts': ['menu-rare-ask-steps', 'agent-run'],
+  'src/ui/automation/agentRun/chain/chainLive.ts': ['menu-rare-ask-steps', 'agent-run'],
   'src/ui/automation/agentRun/chain/chainMemory.ts': ['menu-rare-ask-steps', 'agent-run'],
   'src/automationRuntime/generalImage/askTurnMemory.ts': ['agent-image-core', 'agent-image-task'],
   'src/automationRuntime/generalImage/catalogueFramePlacement.ts': ['agent-image-program', 'agent-image-task'],

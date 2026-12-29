@@ -6,12 +6,14 @@ import { looksAs } from '@/lib/automation/askChain/layers';
 import { remembered } from '@/lib/automation/askChain/memory';
 import { flat, printOf, scaled } from '@/lib/automation/askChain/picture';
 import type { ChainPorts, Picture, Pixels, State } from '@/lib/automation/askChain/types';
+import type { AskLiveEvent } from '@/lib/automation/askLive/askLiveEvents';
 import { isRecord } from '@/lib/guards';
 import type { Document } from '@/model/Document';
 import { createId } from '@/model/Layer';
 import type { Command } from '@/state/history';
 
 import { CHAIN_COPY as COPY, stepWords } from './chainCopy';
+import { liveEnd, liveOf } from './chainLive';
 import { forgetJob, rememberAnswers, saveJob, type ChainRecord } from './chainMemory';
 
 export interface OpenPhoto { readonly document: Document; readonly pixels: Pixels }
@@ -28,6 +30,8 @@ export interface ChainView {
   /** It was sent before a reload: the card offers to go on. */
   readonly isUnderWay: boolean;
   readonly steps: readonly ChainStep[];
+  /** All that happened since Send, for whoever shows Ask at work. */
+  readonly live: readonly AskLiveEvent[];
   /** Of the whole job. */
   readonly usd: number;
   readonly began: number;
@@ -52,7 +56,7 @@ export interface ChainJobStart { readonly document: Document; readonly words: st
 export function createChainJob({ canPaint, document: { height, id: documentId, name, width }, stored, words }: ChainJobStart, tools: () => Promise<ChainTools>, onGone: () => void) {
   let record: ChainRecord = stored ?? { id: createId('ask-steps'), photo: { name, width, height }, print: null, words, wish: words, isSent: false, spent: { usd: 0, paints: 0 }, at: Date.now() };
   let answers = rememberAnswers(record.id), stop = new AbortController(), round = { usd: 0, paints: 0 }, isOver = false;
-  const useView = create<ChainView>(() => ({ show: 'card', isUnderWay: record.isSent, steps: [], usd: 0, began: 0, photo: null, end: null, trouble: null, kept: null }));
+  const useView = create<ChainView>(() => ({ show: 'card', isUnderWay: record.isSent, steps: [], live: [], usd: 0, began: 0, photo: null, end: null, trouble: null, kept: null }));
   const set = useView.setState, view = useView.getState;
   if (!stored) void saveJob(record);
 
@@ -76,7 +80,7 @@ export function createChainJob({ canPaint, document: { height, id: documentId, n
   async function run(photo: OpenPhoto): Promise<void> {
     const mine = stop = new AbortController(), { signal } = mine, { spent, wish } = record, saved: State[] = [];
     round = { usd: 0, paints: 0 };
-    set({ show: 'working', photo, steps: [], usd: spent.usd, began: Date.now(), end: null, trouble: null, isUnderWay: false });
+    set({ show: 'working', photo, steps: [], live: [{ kind: 'started', who: COPY.live.who }], usd: spent.usd, began: Date.now(), end: null, trouble: null, isUnderWay: false });
     let end: ChainEnd;
     try {
       const { appPorts } = await tools();
@@ -85,9 +89,12 @@ export function createChainJob({ canPaint, document: { height, id: documentId, n
         save: (state) => { saved.push(state); return Promise.resolve(); },
       }, {
         signal, limits: { ...CHAIN_LIMITS, usd: CHAIN_LIMITS.usd - spent.usd, paints: CHAIN_LIMITS.paints - spent.paints },
-        onState: (state) => {
-          const said = stepWords(state), picture = state.shows === null ? undefined : state.pictures.get(state.shows);
-          if (said && mine === stop && !signal.aborted) set({ steps: [...view().steps, { number: state.number, words: said, picture: picture ? small(picture) : null }] });
+        onEvent: (event) => {
+          if (mine !== stop || signal.aborted) return;
+          set({ live: [...view().live, ...liveOf(event, photo.pixels)] });
+          if (event.kind !== 'made') return;
+          const { state } = event, said = stepWords(state), picture = state.shows === null ? undefined : state.pictures.get(state.shows);
+          if (said) set({ steps: [...view().steps, { number: state.number, words: said, picture: picture ? small(picture) : null }] });
         },
       });
     } catch {
@@ -96,7 +103,7 @@ export function createChainJob({ canPaint, document: { height, id: documentId, n
     }
     if (isOver || mine !== stop) return;
     // The states hold every picture in full size; what is shown and kept is only the last.
-    set({ show: 'ended', end: { ...end, states: [] } });
+    set({ show: 'ended', end: { ...end, states: [] }, live: [...view().live, liveEnd(end)] });
     if (!end.picture && (end.did === 'stop' || end.did === 'limit')) void forgetJob(record.id);
   }
 

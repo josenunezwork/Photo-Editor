@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { CHAIN_LIMITS, runChain, type ChainEnd, type ChainJob } from './conductor';
 import { apart, blank, flat } from './picture';
 import { remembered, type AnswerMemory } from './memory';
-import { NoAnswer, type ChainPorts, type ModelAnswer, type ModelAsk, type PaintAsk, type Painted, type Pixels, type State } from './types';
+import { NoAnswer, type ChainEvent, type ChainPorts, type ModelAnswer, type ModelAsk, type PaintAsk, type Painted, type Pixels, type State } from './types';
 
 const W = 160, H = 120, inThing = (x: number, y: number): boolean => x >= 60 && x < 90 && y >= 40 && y < 70;
 /** Ground that gets lighter step by step, so that a shift shows, and a dark thing on it. */
@@ -272,4 +272,19 @@ it('takes a place as right in which the image model finds nothing to change', as
   const SMUDGE = { pairs: [''], faults: [{ see: 'a smudge', on: 2, box: [60, 40, 90, 70], shows: true }] }, again = { do: 'paint', of: 'without', outline: [[[56, 36], [94, 36], [94, 74], [56, 74]]], words: 'Remove the smudge.', as: 'mended' };
   const done = await run([CUT, PAINT, FINISH, again, FINISH], { ports: { paint }, hunts: [SMUDGE, SMUDGE] });
   expect([done.end.did, paints, done.end.refusals]).toEqual(['done', 2, { 'image model to piece': 1 }]);
+});
+
+it('tells each thing when it has happened: a step that is not admitted never began', async () => {
+  const events: ChainEvent[] = [], told = (one: ChainEvent): string => (one.kind === 'step' ? `step ${one.step.do}${one.at ? ` at ${one.at.left.toString()}` : ''}` : one.kind === 'looks' ? `looks ${one.for}` : one.kind === 'made' ? `made ${one.state.number.toString()}` : one.kind);
+  const steers = [CUT, { ...FILL, of: 'nowhere' }, FILL, FINISH], looks: unknown[] = [{ ...PASSED, lines: [{ is: 'no', see: 'a rest', shows: true }] }];
+  await runChain({ wish: 'x', pictures: [{ name: 'photo', pixels: photo() }], texts: new Map() }, {
+    ask: (one) => Promise.resolve({ usd: 0, ms: 0, text: JSON.stringify(one.for === 'steer' ? steers.shift() ?? { do: 'stop', say: 'No.' } : one.for === 'mask' ? { see: '', whole: true, only: true, solid: true, shadow: 'none' } : one.for === 'hunt' ? { faults: [] } : looks.shift() ?? PASSED) }),
+    cutout: (part) => Promise.resolve(new Uint8Array(part.width * part.height).map((_, p) => (part.data[p * 4]! < 100 ? 255 : 0))), fill: (part, roles) => Promise.resolve({ ...part, data: part.data.map((value, at) => (roles[at >> 2] === 1 ? [200, 180, 150, 255][at & 3]! : value)) }),
+  }, { save: () => Promise.resolve(), note: () => Promise.resolve() }, { signal: new AbortController().signal, onEvent: (event) => { events.push(event); } });
+  expect(events.map(told)).toEqual(['thinks', expect.stringMatching(/^step cutout at \d+$/u), 'looks mask', 'made 1', 'thinks', 'thinks', expect.stringMatching(/^step fill/u), 'made 2', 'thinks', 'looks result', 'not right', 'thinks']);
+});
+
+it('mends a place that lies on a thing, though the thing stands out there', async () => {
+  const done = await run([{ doneWhen: CUT.doneWhen, do: 'paint', of: 'photo', outline: [[62, 42], [78, 42], [78, 58], [62, 58]], words: 'Remove the scratch.', as: 'mended' }], { ports: { paint: painted() } });
+  expect([done.end.refusals, done.saved.length]).toEqual([{}, 2]);
 });
