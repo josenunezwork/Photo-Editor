@@ -35,8 +35,6 @@ export {
   rankLayerCompetitionFinalists,
   rastersIdenticalInRoi,
   runLayerCompetition,
-  selectGeneratedOverLocalDraft,
-  type CompeteGeneratedWithLocalInput,
   type CompetitionKindCalibrationEntry,
   type LayerCompetitionConfig,
   type LayerCompetitionFinalists,

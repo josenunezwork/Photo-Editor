@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
 import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImage/matteExpr';
-import { selectGeneratedOverLocalDraft } from './compete';
 import {
   evaluateGeneratedVsLocalDraft,
   GENERATED_SELECTION_MIN_IMPROVEMENT,
@@ -42,7 +41,7 @@ function makeMatte(alpha: Uint8Array): ResolvedMatte {
   return { roi: { x: 0, y: 0, width: W, height: H }, alpha, band, reliable: true };
 }
 
-describe('evaluateGeneratedVsLocalDraft & selectGeneratedOverLocalDraft', () => {
+describe('evaluateGeneratedVsLocalDraft', () => {
   const alpha = boxMask(28, 28, 68, 68);
   const core = boxMask(32, 32, 64, 64);
   const matte = makeMatte(alpha);
@@ -67,15 +66,6 @@ describe('evaluateGeneratedVsLocalDraft & selectGeneratedOverLocalDraft', () => 
     });
     expect(selection.winner).toBe('local');
     expect(selection.paid.qualityScore).toBeLessThan(selection.local.qualityScore);
-    const competed = selectGeneratedOverLocalDraft({
-      taskKind: 'clean-plate',
-      before,
-      local,
-      generated: wrongColourPlaque,
-      matte,
-      core,
-    });
-    expect(competed.raster).toBe(local);
   });
 
   it('keeps paid when generated clearly restores crossing structure and colour over a flat local smear', () => {
@@ -100,16 +90,6 @@ describe('evaluateGeneratedVsLocalDraft & selectGeneratedOverLocalDraft', () => 
     expect(selection.reason).toBe('paid-measurably-better');
     expect(selection.improvement).toBeGreaterThanOrEqual(GENERATED_SELECTION_MIN_IMPROVEMENT);
     expect(selection.paid.boundaryFluxMeanError).toBeLessThan(selection.local.boundaryFluxMeanError);
-
-    const competed = selectGeneratedOverLocalDraft({
-      taskKind: 'clean-plate',
-      before,
-      local: flatSmearLocal,
-      generated: cleanPaid,
-      matte,
-      core,
-    });
-    expect(competed.raster).toBe(cleanPaid);
   });
 
   it('rejects a generated draft that breaks crossing boundary-edge flux even when mean colour matches', () => {

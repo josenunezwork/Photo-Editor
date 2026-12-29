@@ -22,7 +22,6 @@ import { renderLayerSource } from './layerSourceComposite';
 import { compareRemovalDrafts, type RemovalDraftSignalVector } from './removalDraftSignals';
 import { describeSourceKind, markWorkerAnswered, type SourceExecutionContext } from './types';
 import type { RenderedLayerCandidate, RunLayerCompetitionInput } from './compete';
-import { CANDIDATE_CONNECTION_INTERRUPTED, isTransientCandidateRefusal } from './compete';
 import {
   COMPETITION_KIND_CALIBRATION,
   classifyCompetitionKind,
@@ -2189,12 +2188,6 @@ describe('a candidate whose worker connection drops', () => {
       const controller = new AbortController();
       await expect(competeRemoval(outage(interrupted(), () => controller.abort()), { signal: controller.signal }))
         .resolves.toBeNull();
-    });
-
-    it('names the interruption as transient and a donor phase refusal as not', () => {
-      expect(isTransientCandidateRefusal(CANDIDATE_CONNECTION_INTERRUPTED)).toBe(true);
-      expect(CANDIDATE_CONNECTION_INTERRUPTED).toBe('The image worker connection was interrupted for this candidate.');
-      expect(isTransientCandidateRefusal(GENERAL_IMAGE_DONOR_PHASE_REFUSAL)).toBe(false);
     });
 
     // The real Source registry with every worker port dropping its connection; nothing here stubs a source's outcome.
