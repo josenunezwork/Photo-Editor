@@ -33,7 +33,7 @@ const isIngestable = (name: string) => /\.(jpe?g|png)$/iu.test(name);
 class FakeFolder {
   files = new Map<string, { bytes: Uint8Array; modified: number }>();
   dirs = new Set<string>([OUT]);
-  listener: ((change: { grantId: string; paths: readonly string[] }) => void) | null = null;
+  listeners = new Set<(change: { grantId: string; paths: readonly string[] }) => void>();
   gone = false;
   extraEntries = 0;
   reads: string[] = [];
@@ -41,7 +41,7 @@ class FakeFolder {
   watching = false;
 
   put(path: string, text: string, modified = 1) { this.files.set(path, { bytes: new TextEncoder().encode(text), modified }); }
-  emit(paths: string[]) { this.listener?.({ grantId: GRANT, paths }); }
+  emit(paths: string[]) { for (const listener of this.listeners) listener({ grantId: GRANT, paths }); }
 
   section: HotFolderDeps['folders'] = {
     entries: async ({ maxFiles, exclude }) => {
@@ -69,7 +69,7 @@ class FakeFolder {
     },
     read: async ({ path }) => {
       if (this.gone) return fail('gone');
-      if (path !== LEDGER) this.reads.push(path);
+      if (!path.startsWith(LEDGER.replace('.json', ''))) this.reads.push(path);
       const file = this.files.get(path);
       return file ? ok(file.bytes) : fail('not-found');
     },
@@ -86,7 +86,7 @@ class FakeFolder {
     },
     watch: async () => { this.watching = true; return ok(null); },
     unwatch: async () => { this.watching = false; return ok(null); },
-    onChanged: (listener) => { this.listener = listener; return () => { this.listener = null; }; },
+    onChanged: (listener) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; },
   };
 }
 
@@ -101,6 +101,7 @@ function harness(folder = new FakeFolder(), opts: { run?: () => HotFolderRunResu
     isIngestable,
     projectDeleted: () => false,
     isOriginal: async () => false,
+    projectCreatedAt: 1,
     earlierHeads: () => [],
     addPhoto: async (file) => {
       if (opts.add) return opts.add(file);
@@ -385,6 +386,69 @@ describe('hot folder', () => {
     expect(h.hot.status()).toMatchObject({ queued: 0, done: 1 });
     expect(h.hot.status()).not.toHaveProperty('unsaved');
     expect([...h.folder.files.keys()].filter(path => path.endsWith('.png'))).toEqual([`${OUT}/a.png`]);
+  });
+
+  describe('two projects on one folder', () => {
+    /** A project keeps its photos while the app is closed; `open` is the app started again. */
+    function project(folder: FakeFolder, projectId: string) {
+      const heads = new Map<string, string>();
+      const runs: string[][] = [];
+      return { heads, runs, open: async () => {
+        const timers: (() => void)[] = [];
+        const hot = createHotFolder({ ...CONFIG, projectId }, { ...harness(folder).deps,
+          addPhoto: async () => { const documentId = `${projectId}-${heads.size + 1}`; heads.set(documentId, 'h0'); return { kind: 'added', documentId, head: 'h0' }; },
+          runLook: async (ids) => { runs.push([...ids]); return 'started'; },
+          photoHead: id => heads.get(id) ?? null,
+          schedule: (run) => { timers.push(run); return () => { timers.splice(0); }; },
+        });
+        await hot.start();
+        const tick = async () => { for (const run of timers.splice(0)) run(); await hot.idle(); };
+        await tick();
+        return { hot, tick };
+      } };
+    }
+
+    it('gives the next project all photos and leaves the first one\'s record alone, also one from before records had a name', async () => {
+      for (const version of [2, 1]) {
+        const folder = new FakeFolder();
+        folder.put('a.jpg', 'aaa');
+        const one = project(folder, 'p1');
+        await (await one.open()).hot.pause();
+        if (version === 1) folder.put(LEDGER, JSON.stringify({ version, entries: ledgerOf(folder).entries }));
+        const before = folder.files.get(LEDGER)!.bytes;
+        const two = project(folder, 'p2');
+        const opened = await two.open();
+        expect(opened.hot.status()).toMatchObject({ kind: 'watching', queued: 1, removed: 0 });
+        expect(folder.files.get(LEDGER)!.bytes).toEqual(before);
+        await opened.hot.pause();
+        const again = await one.open();
+        expect(again.hot.status()).toMatchObject({ queued: 1, removed: 0 });
+        expect([one.heads.size, one.runs.length, two.heads.size, two.runs.length]).toEqual([1, 1, 1, 1]);
+      }
+    });
+
+    it('keeps both records when both watch at once, so a restart adds, runs and writes nothing twice', async () => {
+      const folder = new FakeFolder();
+      const one = project(folder, 'p1');
+      const two = project(folder, 'p2');
+      const first = [await one.open(), await two.open()];
+      folder.put('a.jpg', 'aaa');
+      folder.emit(['a.jpg']);
+      for (let passes = 0; passes < 2; passes += 1) for (const { tick } of first) await tick();
+      for (const [index, { heads }] of [one, two].entries()) {
+        for (const id of heads.keys()) heads.set(id, 'kept');
+        await first[index]!.hot.collectKept();
+        await first[index]!.hot.pause();
+      }
+      const written = folder.writes.filter(write => write.path.endsWith('.png')).length;
+      for (const next of [await one.open(), await two.open()]) {
+        await next.hot.collectKept();
+        expect(next.hot.status()).toMatchObject({ done: 1, queued: 0, removed: 0 });
+      }
+      expect([one.heads.size, one.runs.length, two.heads.size, two.runs.length]).toEqual([1, 1, 1, 1]);
+      expect(folder.writes.filter(write => write.path.endsWith('.png'))).toHaveLength(written);
+      expect([...folder.files.keys()].filter(path => path.endsWith('.png')).sort()).toEqual([`${OUT}/a (2).png`, `${OUT}/a.png`]);
+    });
   });
 
   describe('a photo kept again after its file was written', () => {
@@ -1258,6 +1322,7 @@ describe('hotFolder.races', () => {
         isIngestable: (name) => name.endsWith('.jpg'),
         projectDeleted: () => false,
         isOriginal: async () => false,
+        projectCreatedAt: 1,
         earlierHeads: () => [],
         addPhoto: async () => ({ kind: 'added', documentId: 'doc-1', head: 'h1' }),
         runLook: async () => 'started',
@@ -1300,6 +1365,7 @@ describe('hotFolder.races', () => {
         isIngestable: (name) => name.endsWith('.jpg'),
         projectDeleted: () => false,
         isOriginal: async () => false,
+        projectCreatedAt: 1,
         earlierHeads: () => [],
         addPhoto: async () => ({ kind: 'added', documentId: 'doc-1', head: 'h1' }),
         runLook: async (ids) => {
@@ -1358,6 +1424,7 @@ describe('hotFolder.races', () => {
         isIngestable: name => name.endsWith('.jpg'),
         projectDeleted: () => false,
         isOriginal: async () => false,
+        projectCreatedAt: 1,
         earlierHeads: () => [],
         addPhoto: async (file) => { added.push(file.name); return { kind: 'added', documentId: `doc-${file.name}`, head: 'h1' }; },
         runLook: async () => 'not-turned-on',

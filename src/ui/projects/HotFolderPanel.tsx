@@ -158,6 +158,7 @@ export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string
     folders,
     isIngestable: name => (ingestable ? ingestable(name) : /\.(jpe?g|png|webp|tiff?|heic)$/iu.test(name)),
     projectDeleted: () => projectDeleted(projectId),
+    projectCreatedAt: currentProject(projectId)?.createdAt ?? 0,
     addPhoto,
     async isOriginal(path, file) {
       const { loadKnownOriginals } = await import('@/lib/library/knownOriginals');
@@ -579,7 +580,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
                     </div>
                     {status.kind === 'paused' ? (
                       <p className="text-[12px] leading-5 text-secondary">
-                        {COPY.paused(status.reason, active.grantName, active.outputSubfolder)}
+                        {COPY.paused(status.reason, active.grantName, active.outputSubfolder, status.record)}
                       </p>
                     ) : runningLookName && tick.on ? (
                       // With the tick on this is the only line naming the Look that runs by itself; keep it.

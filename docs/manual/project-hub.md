@@ -225,7 +225,8 @@ Firefox, need **Back Up Project** from time to time.
 
 - **Project options ▸ Watch Folder…** adds every photo you put into a folder to the project while the app is open. If you
   tick it, your look runs on new photos too, as drafts. Keep a photo again and its file in the results folder is
-  replaced, unless you changed that file yourself: then the new one goes beside it.
+  replaced, unless you changed that file yourself: then the new one goes beside it. Several
+  projects can watch the same folder: each gets all its photos.
 - **Project options ▸ Schedule…** runs a saved look at a time you choose, on photos that do not have it yet.
 
 ## When something is not right

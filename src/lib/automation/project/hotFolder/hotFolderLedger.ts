@@ -1,4 +1,17 @@
-export const HOT_FOLDER_LEDGER_VERSION = 1 as const;
+import { HOT_FOLDER_LEDGER_FILE } from './hotFolderLedgerFile';
+
+/** Version 2 names the project whose record it is; a build from before refuses it as damaged instead of taking it for its own. */
+export const HOT_FOLDER_LEDGER_VERSION = 2 as const;
+
+/** The project a record belongs to. The time tells a project apart from another one with its id. */
+export interface HotFolderLedgerProject {
+  readonly id: string;
+  readonly createdAt: number;
+}
+
+/** Where a project keeps its record when the folder's first one, `HOT_FOLDER_LEDGER_FILE`, belongs to another project. */
+export const hotFolderOwnLedgerFile = ({ id, createdAt }: HotFolderLedgerProject): string =>
+  HOT_FOLDER_LEDGER_FILE.replace(/\.json$/u, `-${id.replace(/[^\w-]/gu, '-').slice(0, 100)}-${createdAt}.json`);
 
 /**
  * `queued`: added to the project, waiting for (or in) a Method run, or waiting for its result to be kept.
@@ -32,13 +45,14 @@ export interface HotFolderLedgerEntry {
 }
 
 export interface HotFolderLedger {
-  readonly version: typeof HOT_FOLDER_LEDGER_VERSION;
+  /** Absent on a version-1 record, which does not say whose it is. */
+  readonly project?: HotFolderLedgerProject;
   readonly entries: Readonly<Record<string, HotFolderLedgerEntry>>;
   /** Malformed entries as they were stored, by key; absent when there are none. */
   readonly unreadable?: Readonly<Record<string, unknown>>;
 }
 
-export const emptyHotFolderLedger = (): HotFolderLedger => ({ version: HOT_FOLDER_LEDGER_VERSION, entries: {} });
+export const emptyHotFolderLedger = (): HotFolderLedger => ({ entries: {} });
 
 const STATES: readonly HotFolderLedgerState[] = ['queued', 'done', 'failed'];
 const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
@@ -68,7 +82,23 @@ function readEntry(value: unknown): HotFolderLedgerEntry | null {
   };
 }
 
-/** The saved ledger exists but is not a version-1 ledger in the documented shape. */
+function readProject(value: unknown): HotFolderLedgerProject | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { id, createdAt } = value as Record<string, unknown>;
+  return isShortString(id) && isCount(createdAt) ? { id, createdAt } : null;
+}
+
+/**
+ * Whether a record is this project's. One without a project (version 1) is when it names one of the project's photos,
+ * or no photo at all: every photo of another project's record would count as removed here, and none be added.
+ */
+export function isHotFolderLedgerOf(ledger: HotFolderLedger, project: HotFolderLedgerProject, inProject: (documentId: string) => boolean): boolean {
+  if (ledger.project) return ledger.project.id === project.id && ledger.project.createdAt === project.createdAt;
+  const photos = Object.values(ledger.entries).flatMap(entry => entry.documentId ?? []);
+  return photos.length === 0 || photos.some(inProject);
+}
+
+/** The saved ledger exists but is not a version 1 or 2 ledger in the documented shape. */
 export class HotFolderLedgerDamagedError extends Error {
   constructor(detail: string) {
     super(`The hot folder's ledger is damaged: ${detail}`);
@@ -83,7 +113,9 @@ export function parseHotFolderLedger(bytes: Uint8Array | null): HotFolderLedger 
   try { parsed = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new HotFolderLedgerDamagedError('not JSON'); }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new HotFolderLedgerDamagedError('not an object');
   const raw = parsed as Record<string, unknown>;
-  if (raw.version !== HOT_FOLDER_LEDGER_VERSION) throw new HotFolderLedgerDamagedError('unsupported version');
+  if (raw.version !== 1 && raw.version !== HOT_FOLDER_LEDGER_VERSION) throw new HotFolderLedgerDamagedError('unsupported version');
+  const project = raw.version === HOT_FOLDER_LEDGER_VERSION ? readProject(raw.project) : null;
+  if (raw.version === HOT_FOLDER_LEDGER_VERSION && !project) throw new HotFolderLedgerDamagedError('no project');
   if (typeof raw.entries !== 'object' || raw.entries === null || Array.isArray(raw.entries)) throw new HotFolderLedgerDamagedError('no entries');
   const entries: [string, HotFolderLedgerEntry][] = [];
   const unreadable: [string, unknown][] = [];
@@ -94,13 +126,13 @@ export function parseHotFolderLedger(bytes: Uint8Array | null): HotFolderLedger 
   }
   if (unreadable.length && !entries.length) throw new HotFolderLedgerDamagedError('no readable entry');
   return {
-    version: HOT_FOLDER_LEDGER_VERSION, entries: Object.fromEntries(entries),
+    ...(project ? { project } : {}), entries: Object.fromEntries(entries),
     ...(unreadable.length ? { unreadable: Object.fromEntries(unreadable) } : {}),
   };
 }
 
 export function serializeHotFolderLedger(ledger: HotFolderLedger): Uint8Array {
-  return new TextEncoder().encode(`${JSON.stringify({ version: ledger.version, entries: { ...ledger.unreadable, ...ledger.entries } })}\n`);
+  return new TextEncoder().encode(`${JSON.stringify({ ...(ledger.project ? { version: HOT_FOLDER_LEDGER_VERSION, project: ledger.project } : { version: 1 }), entries: { ...ledger.unreadable, ...ledger.entries } })}\n`);
 }
 
 /**

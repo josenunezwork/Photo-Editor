@@ -32,6 +32,8 @@ export type HotFolderStatus =
   | {
     readonly kind: 'watching' | 'paused';
     readonly reason?: HotFolderPauseReason;
+    /** With `ledger-damaged`: the name of the file that could not be understood. */
+    readonly record?: string;
     readonly queued: number;
     readonly done: number;
     /** Could not be read or added: not in the project. */
@@ -98,6 +100,8 @@ export interface HotFolderWritten {
 export interface HotFolderDeps {
   readonly folders: Pick<PlatformFoldersSection, 'entries' | 'read' | 'write' | 'watch' | 'unwatch' | 'onChanged'>;
   isIngestable(name: string): boolean;
+  /** With the config's project id, says whose record in the output subfolder is this project's. */
+  readonly projectCreatedAt: number;
   /**
    * True while the project is in Recently deleted or gone. Nothing is then read, added, run or written, the ledger
    * included. Asked at every step, so it must be cheap.

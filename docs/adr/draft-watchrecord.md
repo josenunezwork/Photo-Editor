@@ -1,0 +1,27 @@
+# One Watch Folder record per project
+
+- Status: Accepted. Decided by the lane watchrecord on 28 December 2026.
+
+## Context
+
+Watch Folder keeps a record of what it did with each photo in the results folder. It did not say whose record it was. A
+second project on the same folder read the first one's record, took every photo for one the person had removed, and got
+none. Two projects at once wrote over each other's record.
+
+## Decision
+
+- The record is version 2 and names its project: id and time of creation. The first project on a folder has
+  `.gimpshop-hotfolder.json`; every further one has its own file beside it, named by the project. A new first record is
+  only created, never written over, so two projects starting together cannot both take it.
+- A version 1 record goes on, and becomes version 2 with its next save, when it names a photo of this project or no
+  photo at all. Otherwise it is another project's: it stays as it is.
+- A build from before refuses a version 2 record as damaged and runs nothing.
+- `done` entries also hold the version their file was written from and the versions before it. A later Keep writes the
+  file again, only while nobody changed it. Undo and restored versions write nothing. Entries without these fields take
+  the version they find as their start and write nothing until the next Keep.
+
+## Consequences
+
+- Somebody who goes back to an older build has to move the record out and start the folder over.
+- Of two projects that had shared one version 1 record, only the one it names goes on; the other starts a new one.
+- A project whose photos were all removed before the change counts as new to the folder and gets them again, once.

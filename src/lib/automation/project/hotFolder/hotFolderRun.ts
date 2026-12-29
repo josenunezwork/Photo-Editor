@@ -1,6 +1,6 @@
 import { type HotFolderConfig, type HotFolderDeps, type HotFolder, active, listeners, type StorageLike, type Pending, type HotFolderWritten, type HotFolderStatus, type HotFolderRunResult, type HotFolderReshotAnswer, type HotFolderPauseReason, type HotFolderAddResult } from '@/lib/automation/project/hotFolder/hotFolder';
 import type { DESKTOP_MAX_PATH_LENGTH as CONTRACT_MAX_PATH, DESKTOP_MAX_FILES as CONTRACT_MAX_FILES, DesktopErrorCode } from '@/lib/platform/host/desktopBridgeContract';
-import { type HotFolderLedger, emptyHotFolderLedger, type HotFolderLedgerEntry, withHotFolderLedgerEntry, serializeHotFolderLedger, parseHotFolderLedger, HotFolderLedgerDamagedError, hotFolderSourcePath, hotFolderOutputMarks, isNewToHotFolderLedger, hotFolderEarlierKey } from '@/lib/automation/project/hotFolder/hotFolderLedger';
+import { type HotFolderLedger, type HotFolderLedgerProject, emptyHotFolderLedger, hotFolderOwnLedgerFile, isHotFolderLedgerOf, type HotFolderLedgerEntry, withHotFolderLedgerEntry, serializeHotFolderLedger, parseHotFolderLedger, HotFolderLedgerDamagedError, hotFolderSourcePath, hotFolderOutputMarks, isNewToHotFolderLedger, hotFolderEarlierKey } from '@/lib/automation/project/hotFolder/hotFolderLedger';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { APP_SHORT_NAME } from '@/lib/brand';
 import { HOT_FOLDER_LEDGER_FILE } from './hotFolderLedgerFile';
@@ -76,7 +76,9 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
   const { folders } = deps;
   const grantId = config.grantId;
   const sub = config.outputSubfolder;
-  const ledgerPath = `${sub}/${HOT_FOLDER_LEDGER_FILE}`;
+  const project: HotFolderLedgerProject = { id: config.projectId, createdAt: deps.projectCreatedAt };
+  const firstLedgerPath = `${sub}/${HOT_FOLDER_LEDGER_FILE}`;
+  const ownLedgerPath = `${sub}/${hotFolderOwnLedgerFile(project)}`;
   const now = deps.now ?? (() => Date.now());
   const timeout = (run: () => void, ms: number) => {
     const timer = setTimeout(run, ms);
@@ -87,6 +89,10 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
 
   let ledger: HotFolderLedger = emptyHotFolderLedger();
   let ledgerLoaded = false;
+  let ledgerPath = firstLedgerPath;
+  /** No record was there: the first save may only create it, since another project may have done so meanwhile. */
+  let claiming = false;
+  let damagedRecord = undefined as string | undefined;
   let dirty = false;
   let running = false;
   let startEpoch = 0;
@@ -131,7 +137,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
   };
   const status = (): HotFolderStatus => {
     if (!started) return { kind: 'off' };
-    return running ? { kind: 'watching', ...counts() } : { kind: 'paused', reason: pauseReason ?? 'person', ...counts() };
+    return running ? { kind: 'watching', ...counts() } : { kind: 'paused', reason: pauseReason ?? 'person', ...(pauseReason === 'ledger-damaged' && damagedRecord ? { record: damagedRecord } : {}), ...counts() };
   };
   const report = () => deps.onStatus?.(status());
 
@@ -178,27 +184,51 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
     if (!dirty) return true;
     // Kept in memory instead: a Resume after the project is restored saves it.
     if (deps.projectDeleted()) { stillWatching(); return false; }
-    const written = await folders.write({ grantId, path: ledgerPath, bytes: serializeHotFolderLedger(ledger), replace: true });
-    if (written.ok) { dirty = false; return true; }
+    const bytes = serializeHotFolderLedger(ledger);
+    let written = await folders.write(claiming ? { grantId, path: ledgerPath, bytes } : { grantId, path: ledgerPath, bytes, replace: true });
+    if (!written.ok && claiming && written.code === 'exists') {
+      ledgerPath = ownLedgerPath;
+      claiming = false;
+      written = await folders.write({ grantId, path: ledgerPath, bytes, replace: true });
+    }
+    if (written.ok) { dirty = false; claiming = false; return true; }
     await pauseFor(written.code === 'not-found' ? 'no-output-folder' : reasonFor(written.code));
     return false;
   };
 
-  const loadLedger = async (): Promise<boolean> => {
-    if (ledgerLoaded) return true;
-    const read = await folders.read({ grantId, path: ledgerPath });
-    if (read.ok) {
-      try { ledger = parseHotFolderLedger(read.value); } catch (error) {
-        // A damaged ledger is never replaced or read as empty: the person sees why it paused.
-        if (!(error instanceof HotFolderLedgerDamagedError)) throw error;
-        await pauseFor('ledger-damaged');
-        return false;
-      }
-    } else if (read.code === 'not-found') ledger = emptyHotFolderLedger();
-    else {
+  /** Null when there is no such file; `paused` when it is there and cannot be read or understood. */
+  const readRecord = async (path: string): Promise<HotFolderLedger | null | 'paused'> => {
+    const read = await folders.read({ grantId, path });
+    if (!read.ok) {
+      if (read.code === 'not-found') return null;
       // Never start from an empty ledger when the saved one could not be read: that would run finished photos again.
       await pauseFor(reasonFor(read.code));
-      return false;
+      return 'paused';
+    }
+    try {
+      const record = parseHotFolderLedger(read.value);
+      if (path !== ownLedgerPath || isHotFolderLedgerOf(record, project, () => false)) return record;
+    } catch (error) { if (!(error instanceof HotFolderLedgerDamagedError)) throw error; }
+    // A damaged ledger is never replaced or read as empty: the person sees why it paused.
+    damagedRecord = baseName(path);
+    await pauseFor('ledger-damaged');
+    return 'paused';
+  };
+
+  const loadLedger = async (): Promise<boolean> => {
+    if (ledgerLoaded) return true;
+    const own = await readRecord(ownLedgerPath);
+    if (own === 'paused') return false;
+    if (own) ledgerPath = ownLedgerPath;
+    const first = own ? null : await readRecord(firstLedgerPath);
+    if (first === 'paused') return false;
+    if (first && !isHotFolderLedgerOf(first, project, id => deps.photoHead(id) !== null)) {
+      // Another project's record stays as it is.
+      ledgerPath = ownLedgerPath;
+      ledger = { ...emptyHotFolderLedger(), project };
+    } else {
+      ledger = { ...(own ?? first ?? emptyHotFolderLedger()), project };
+      claiming = !own && !first;
     }
     ledgerLoaded = true;
     return true;
