@@ -170,12 +170,14 @@ export function capturePhotoAtSave(
   };
   const read = isTooLarge ? null : isWhole ? readNow() : readLater();
   read?.catch(() => undefined);
+  // Without its small picture the save would end before `store` can say that the photo is too large.
+  const pictureOfTooLarge = isTooLarge ? readThumbnail(compositor, document) : null;
   void warmPhotoReads(compositor).catch(() => undefined);
 
   return {
     document,
     thumbnail: async () => {
-      const pixels = (await read)?.thumbnail;
+      const pixels = read ? (await read).thumbnail : pictureOfTooLarge;
       return pixels ? encodeStoredPicture(prepareBoundedPngSource(pixels)) : null;
     },
     store: async () => {
