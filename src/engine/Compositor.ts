@@ -1854,6 +1854,11 @@ export class Compositor {
     this.destroyPrefixComposite();
     this.displayPyramid?.releaseLevels();
     this.cachedComposite = null;
+    this.forgetEntryLists();
+  }
+
+  /** Neither accumulator is known to hold a list of entries any more, so the next composite starts from none of them. */
+  private forgetEntryLists(): void {
     this.cachedRootScopeKey = null;
     this.cachedRootEntryKeys = null;
     this.penultimateComposite = null;
@@ -2626,10 +2631,7 @@ export class Compositor {
       this.gl.clear(this.gl.COLOR_BUFFER_BIT);
       read = this.renderLayerSequence(roots, document, read, write, variant);
       this.cachedComposite = read;
-      this.cachedRootScopeKey = null;
-      this.cachedRootEntryKeys = null;
-      this.penultimateComposite = null;
-      this.penultimateEntryKeys = null;
+      this.forgetEntryLists();
       this.invalidatePrefixCompositeKey();
       this.cachedDocumentId = document.id;
       this.cachedLayers = document.layers;
@@ -2750,10 +2752,7 @@ export class Compositor {
     }
 
     // The starting picture is chosen; the drawing below overwrites both accumulators, so no entry list names them now.
-    this.cachedRootScopeKey = null;
-    this.cachedRootEntryKeys = null;
-    this.penultimateComposite = null;
-    this.penultimateEntryKeys = null;
+    this.forgetEntryLists();
 
     if (startIndex === 0) {
       read.bind();
@@ -2868,10 +2867,7 @@ export class Compositor {
     }
 
     const other = cached === a ? b : a;
-    this.cachedRootScopeKey = null;
-    this.cachedRootEntryKeys = null;
-    this.penultimateComposite = null;
-    this.penultimateEntryKeys = null;
+    this.forgetEntryLists();
     this.invalidatePrefixCompositeKey();
     // docRect is top-left-origin document space; the GL scissor origin is bottom-left.
     const scissorY = document.height - (docRect.y + docRect.h);
@@ -3389,10 +3385,7 @@ export class Compositor {
     this.cachedDocumentId = null;
     this.cachedLayers = null;
     this.cachedSelection = null;
-    this.cachedRootScopeKey = null;
-    this.cachedRootEntryKeys = null;
-    this.penultimateComposite = null;
-    this.penultimateEntryKeys = null;
+    this.forgetEntryLists();
     this.invalidatePrefixCompositeKey();
     this.displayPyramid?.releaseLevels();
     this.invalidateComparisonCapture();
@@ -4113,10 +4106,7 @@ export class Compositor {
       wrap: this.gl.CLAMP_TO_EDGE,
     });
     this.cachedComposite = fb;
-    this.cachedRootScopeKey = null;
-    this.cachedRootEntryKeys = null;
-    this.penultimateComposite = null;
-    this.penultimateEntryKeys = null;
+    this.forgetEntryLists();
     this.invalidatePrefixCompositeKey();
     this.cachedDocumentId = document.id;
     this.cachedLayers = document.layers;
@@ -8214,10 +8204,7 @@ export class Compositor {
       wrap: this.gl.CLAMP_TO_EDGE,
     });
     this.cachedComposite = null;
-    this.cachedRootScopeKey = null;
-    this.cachedRootEntryKeys = null;
-    this.penultimateComposite = null;
-    this.penultimateEntryKeys = null;
+    this.forgetEntryLists();
     this.invalidatePrefixCompositeKey();
     this.cachedDocumentId = null;
     this.cachedLayers = null;
