@@ -331,4 +331,16 @@ describe('Bringing back a version', () => {
     expect(restore()).toBeNull();
     expect(restore('data:image/png;base64,b2xkZXI=')).toBe('data:image/png;base64,b2xkZXI=');
   });
+
+  it('keeps every stored picture of a damaged row that holds one version id twice', async () => {
+    const { planRestoreProjectDocumentVersionV1 } = await import('./libraryVersionActions');
+    const project = projectFixture();
+    const [target, example] = project.documents;
+    const older = target!.versions![0]!;
+    const damaged = { ...project, documents: [{ ...target!, versions: [older, { ...older, tileDocumentId: 'library/twin' }] }, example!] };
+
+    const restored = planRestoreProjectDocumentVersionV1(damaged, 'target', 'older', 'out', 30).project!.documents[0]!;
+    expect(restored.source).toMatchObject({ tileDocumentId: 'library/older' });
+    expect(restored.versions!.map(version => version.tileDocumentId)).toEqual(['library/head', 'library/twin']);
+  });
 });

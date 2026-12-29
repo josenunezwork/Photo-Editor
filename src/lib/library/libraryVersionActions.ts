@@ -483,7 +483,8 @@ export function planRestoreProjectDocumentVersionV1(
     layerCount: ref.layerCount,
     ...(ref.sourceByteHash !== undefined ? { sourceByteHash: ref.sourceByteHash } : {}),
   };
-  const versions = (ref.versions ?? []).map((version) => version.id === versionId ? archivedHead : version);
+  // By entry, not by id: in a damaged row that holds one id twice, the other entry is a version of its own.
+  const versions = (ref.versions ?? []).map((version) => version === target ? archivedHead : version);
   const nextReplacedSource = restorePhotoReplacement(ref, target, archivedHeadId, versions);
   const {
     replacedSource: _clearedReplacement,
