@@ -176,6 +176,7 @@ import { ASK_HOST_WIRE_COPY } from './askHostWireCopy';
 import { splitKeepUndoPrefix } from './askKeepUndoWords';
 import { goBackInHistory, hasDraftOnPhoto, isOnDeviceFollowUp, tryAskTakeBackTurn } from './askTakeBackAction';
 import { NAMED_TAKE_BACK_COPY } from '@/lib/command/steps/namedTakeBack';
+import { answerAskWork } from './askWorkState';
 import { isWayBack } from '@/ui/automation/agentRun/creative/partner/askNamedStep';
 import { ASK_TAKE_BACK_COPY } from '@/lib/command/steps/takeBackFollowUp';
 import type { Command } from '@/state/history';
@@ -2353,6 +2354,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         return;
       }
       if (isHoldWhy(input.text)) { answerHoldWhy(input.text); return; }
+      if (!liveEngineKeep && !(askSet.view.open && setBusyNow()) && answerAskWork(input.text, { projectId: projectWorkspace ? projectScopeId ?? currentAskProject()?.id ?? null : null, documentId: projectWorkspace?.thread ? null : currentDocumentId, drafts: askSet.view.open && !askSet.view.settled ? askSet.draftCounts().drafts : 0 }, recordSetSubmission, () => mounted.current)) return { code: 'accepted' as const };
       if (projectWorkspace && askProjectExportRequest(input.text)) { requestProjectExport(input.text); return; }
       if (input.type === 'submit' && projectWorkspace?.thread && reviseProjectLook(input.text)) return { code: 'accepted' as const };
       if (isNonPhotoRequest(input.text)) return onInput(input, scopeSettled, expectedSession);

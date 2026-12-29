@@ -135,6 +135,7 @@ export function readWorkTakeBack(text: string): WorkTakeBack | null {
   const whole = plainSentence(text), said = whole.replace(/^not (?:that|this)(?: one)?, (?=\S)/u, '');
   if (REDO.test(said)) return { kind: 'redo' };
   if (LESS.test(said)) return { kind: 'less' };
+  if (/\bundid\b/u.test(said)) return null;
   const keep = KEEP_THESE.exec(said)?.groups?.photos, kept = keep ? photosNamed(keep) : null;
   if (kept) return { kind: 'undo', steps: 1, only: false, photos: 'all', except: kept };
   const except = EXCEPT.exec(said)?.groups, spared = except?.photos ? photosNamed(except.photos) : null, exceptHead = except?.head ? stepsNamed(except.head) : null;

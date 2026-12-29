@@ -23,6 +23,8 @@ export interface ProjectWorkStep {
   readonly asked: string | null;
   /** The photos the step still holds. */
   readonly photoIds: readonly string[];
+  /** All photos it was made on, in its own order: "the third" stays the third after one has gone back. */
+  readonly numberedIds: readonly string[];
   readonly canUndo: boolean;
   /** Undo can take single photos of it back and leave the rest. */
   readonly canUndoPart: boolean;
@@ -57,8 +59,9 @@ export interface ProjectWorkState {
 
 async function workStep(change: ProjectChange): Promise<ProjectWorkStep> {
   const { kept, changes, cannot } = change;
-  return { name: projectChangeName(change), asked: kept?.asked ?? null, canUndo: !cannot, canUndoPart: kept?.still !== undefined,
-    photoIds: kept?.still ? await kept.still() : changes.map(({ id }) => id).filter(id => id !== change.projectId) };
+  const numberedIds = changes.map(({ id }) => id).filter(id => id !== change.projectId);
+  return { name: projectChangeName(change), asked: kept?.asked || null, canUndo: !cannot, canUndoPart: kept?.still !== undefined,
+    photoIds: kept?.still ? await kept.still() : numberedIds, numberedIds };
 }
 
 /** Null when the project is not stored on this device. */
