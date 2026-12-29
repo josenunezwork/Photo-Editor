@@ -15,7 +15,7 @@ to let Ask reach for code where code helps. It goes live only if lane askcode fi
 - No model, agent, recipe or command line can start a program: there is no command id. A model may write one, after a press
   on the button that shows what is sent (draft-askdoor.md).
 - A program reaches no network, disk, key, other project or state of the app. It cannot outlast its time (60 s, 5 s more
-  for each file or result that passes, 15 minutes at most, not counting the app's own reading,
+  for each file or layer it is handed for the first time, 15 minutes at most, not counting the app's own reading,
   which it may ask for 100 times and four times more for each file or layer) or its memory (6 GB, at most a quarter of the Mac's).
 - Words in a file (layer names, texts) are data. They reach the program as values, never as code. What a
   model may be told of a run: draft-askharness.md. A line it is told must exist in the program: a free number could carry words out of the file.
@@ -33,7 +33,11 @@ to let Ask reach for code where code helps. It goes live only if lane askcode fi
   and two programs took 8 GB. All processes of the window are counted and ended now.
 - Memory was counted only while the app waited for an answer. A program in short steps was never seen. One watch runs
   for the whole file now.
-- The memory limit is looked at ten times a second, so a program can pass it by about 1 GB before it is ended.
+- The memory limit is looked at ten times a second, so a program can pass it by about 1 GB before it is ended. A program that
+  computes without a pause answers nobody, so twice a second the system itself is asked as well, from outside.
+- A program went on computing after its last word. Now each program has a process of its own that ends with it (60 ms).
+- Pieces of one byte bought more time. Every piece but the last must be full now, and only new files bring time.
+- Code in the box can change its own names, so the ending of a renamed file is checked in the app: it stays what it was.
 - The clock stands still while the app reads a layer, so a program that only asked for layers never ended. A second
   attacker found it. The number of questions is limited now.
 - Two questions at once gave the second one the pixels of the first, without a word. Questions wait for each other now.
