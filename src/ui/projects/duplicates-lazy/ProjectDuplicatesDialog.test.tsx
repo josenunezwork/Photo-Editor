@@ -73,6 +73,17 @@ it('preselects only the same-size copy and lets the user opt into removing a siz
   expect(onRemove).toHaveBeenCalledWith([expect.objectContaining({ id: 'copy' }), expect.objectContaining({ id: 'variant' })]);
 });
 
+it('never preselects a photo that only looks alike, or an exact copy with product work the keeper lacks', async () => {
+  const keeper = photo('keeper'), alike = { ...photo('alike'), exact: 'retouched' }, unread = { ...photo('unread'), exact: null };
+  const plain = photo('front'), front = { ...plain, ref: { ...plain.ref, shot: 'front' } };
+  const project: LibraryProject = { id: 'p', name: 'Catalogue', createdAt: 1, updatedAt: 1,
+    documents: [keeper.ref, alike.ref, unread.ref, front.ref] };
+  vi.mocked(scanProjectDuplicates).mockResolvedValue({ groups: [[keeper, alike, unread, front]], unavailable: 0 });
+  render(<TooltipProvider><ProjectDuplicatesDialog project={project} busy={false} onClose={vi.fn()} onRemove={vi.fn()} /></TooltipProvider>);
+  const boxes = await screen.findAllByRole<HTMLInputElement>('checkbox');
+  expect(boxes.map(box => box.checked)).toEqual([false, false, false]);
+});
+
 it('offers Try Again after a failed check and shows the groups when the retry succeeds', async () => {
   const keeper = photo('keeper'), copy = photo('copy');
   const project: LibraryProject = { id: 'p', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [keeper.ref, copy.ref] };
