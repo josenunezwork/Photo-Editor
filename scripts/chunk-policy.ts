@@ -634,7 +634,6 @@ export const EDITOR_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/pictureRest.ts',
   'src/lib/shell/photoKeyboard.ts',
   'src/lib/shell/toolOptionControls.ts',
-  'src/lib/text/fontPresence.ts',
   'src/model/Histogram.ts',
   'src/tools/paint/brush.ts',
   'src/tools/paint/quickMaskStroke.ts',

@@ -121,6 +121,7 @@ export const EDITOR_BOOT_COLOCATION_DOMAIN_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/viewportZoom.ts',
   'src/lib/shell/viewportZoomNavigation.ts',
   'src/lib/text/activePenDraft.ts',
+  'src/lib/text/fontPresence.ts',
   'src/lib/text/pointTextSourcePlan.ts',
   'src/lib/text/readableText.ts',
   'src/lib/text/text.ts',
