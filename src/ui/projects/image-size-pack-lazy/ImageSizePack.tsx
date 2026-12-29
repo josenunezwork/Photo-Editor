@@ -18,7 +18,7 @@ import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { useThrottledLiveAnnouncement } from '@/ui/hooks/useThrottledLiveAnnouncement';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { COPY, heldReason } from './copy';
-import { outputKey, readyRows, resultBinding, selectedOutputs, targetErrors, toTargets, type Selection, type TargetDraft, type TargetField } from './model';
+import { copiesWithRoom, outputKey, readyRows, resultBinding, selectedOutputs, targetErrors, toTargets, type Selection, type TargetDraft, type TargetField } from './model';
 
 const secondary = BUTTON_SECONDARY_LARGE;
 const quiet = 'btn btn-ghost focus-ring mo-press min-h-8 rounded px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11';
@@ -344,7 +344,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
         <div role="status" aria-live="polite" className="space-y-1">
           {state.running && !busy ? <CountLine className="tabular-nums" done={done} text={COPY.progress(done, state.outcomes.length)} total={state.outcomes.length} />
             : locked || settled ? <p className="tabular-nums">{busy ? (delivery.current?.active ? COPY.delivering : COPY.closedDelivery) : selectedRows.length ? COPY.selected(selectedRows.length, selectedBytes, held) : COPY.counts(ready.length, held)}</p>
-            : blocked ? null : <p className="tabular-nums">{COPY.plan(files.length * targets.length)}</p>}
+            : blocked ? null : <p className="tabular-nums">{COPY.plan(files.length * targets.length, errors.some(error => Object.keys(error).length > 0) ? undefined : copiesWithRoom(files.length, toTargets(targets)))}</p>}
           {notice ? <p className="text-secondary">{notice}</p> : null}
         </div>
         {state.running ? <>
