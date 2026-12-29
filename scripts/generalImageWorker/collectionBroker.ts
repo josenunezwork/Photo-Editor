@@ -84,6 +84,7 @@ export class GeneralImageCollectionBroker {
   private healthy=true;
   constructor(private readonly journal:CollectionJournal,private readonly capacity:GeneralImageChildCapacity) {this.refresh();}
   get ready():boolean{return this.healthy;}
+  get full():boolean{return this.healthy&&this.journal.isFull?.()===true;}
   /** Sets this run admitted that nobody stopped: a paused or finished one counts too, since it can still be continued. */
   get openSets():number{return[...this.sessions.values()].filter(session=>!session.revoked).length;}
   private refresh():void {

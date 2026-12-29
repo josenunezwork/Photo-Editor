@@ -3,14 +3,27 @@
  * Every acknowledged record is fsynced; corrupt or uncertain writes close admission.
  */
 import { constants } from 'node:fs';
-import { mkdir, open, readFile, readdir, lstat, unlink, rmdir, type FileHandle } from 'node:fs/promises';
+import { lstat, open, type FileHandle } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { dirname, isAbsolute } from 'node:path';
 import { ensureDurableJournalDirectory } from './durableJournalDirectory';
+import {
+  acquireJournalLease,
+  COLLECTION_JOURNAL_MAX_SEGMENTS,
+  CollectionJournalError,
+  collectionJournalErrorReason,
+  discoverJournalSegments,
+  journalFault,
+  moveDamagedJournalFilesAside,
+  readLease,
+  syncDirectory,
+} from './collectionJournalLease';
 import { parseGeneralImageModelReceipt } from '@/lib/automation/generalImage/modelRouting';
 import { parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
 import type { GeneralImageImageReceipt, GeneralImageModelReceipt } from '@/lib/automation/generalImage/types';
 import { isRecord } from '@/lib/guards';
+
+export { CollectionJournalError, collectionJournalErrorReason };
 
 interface Identity { readonly eventId: string; readonly collectionId: string }
 export type CollectionJournalEvent = Identity & (
@@ -40,6 +53,8 @@ export interface CollectionJournal {
   reserveCapacity(collectionId: string, memberCount: number): Promise<void>;
   record(event: CollectionJournalEvent): Promise<void>;
   close(): Promise<void>;
+  /** True when no new 1-photo set can currently fit without finishing open sets. */
+  readonly isFull?: () => boolean;
 }
 export interface CollectionJournalOptions { readonly maxBytes?: number; readonly maxEvents?: number; readonly maxCollections?: number }
 export const COLLECTION_JOURNAL_MAX_RECORD_BYTES = 2048;
@@ -52,8 +67,7 @@ const opaque = (value: unknown): value is string => typeof value === 'string' &&
 const digest = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const integer = (value: unknown, maximum = Number.MAX_SAFE_INTEGER): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= maximum;
 const keys = (value: Record<string, unknown>, expected: readonly string[]) => Object.keys(value).length === expected.length && expected.every(key => Object.hasOwn(value, key));
-const fault = () => new Error('Collection journal is unavailable or invalid.');
-function errorCode(error: unknown): string | undefined { return isRecord(error) && typeof error.code === 'string' ? error.code : undefined; }
+const fault = () => journalFault('damaged');
 
 /** Capacity covers bounded member lifecycles and reserves the four parent selection records in its fixed overhead. */
 export function collectionJournalCapacityForMembers(memberCount: number): Readonly<{ events: number; bytes: number }> {
@@ -136,76 +150,28 @@ function parseEvent(value: unknown): CollectionJournalEvent {
   throw fault();
 }
 
-interface Lease { readonly pid: number; readonly token: string }
-async function syncDirectory(path: string): Promise<void> {
-  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-  try { await handle.sync(); } finally { await handle.close(); }
-}
-function alive(pid: number): boolean {
-  try { process.kill(pid, 0); return true; } catch (error) { if (errorCode(error) === 'ESRCH') return false; throw fault(); }
-}
-async function readLease(path: string): Promise<Lease> {
-  const stat = await lstat(path);
-  if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 256) throw fault();
-  const value: unknown = JSON.parse(await readFile(path, 'utf8'));
-  if (!isRecord(value) || !keys(value, ['pid', 'token']) || !integer(value.pid) || value.pid < 1 || !opaque(value.token)) throw fault();
-  return { pid: value.pid, token: value.token };
-}
-async function acquireLease(path: string): Promise<() => Promise<void>> {
-  const ownerPath = `${path}/owner`;
-  let ownerlessDirectory: { readonly dev: number; readonly ino: number } | null = null;
-  try { await mkdir(path, { mode: 0o700 }); }
-  catch (error) {
-    if (errorCode(error) !== 'EEXIST') throw error;
-    const stat = await lstat(path);
-    if (!stat.isDirectory() || stat.isSymbolicLink()) throw fault();
-    const entries = await readdir(path);
-    // An empty directory has no lease; contenders still compete through exclusive owner creation.
-    if (entries.length === 0) {
-      try { await lstat(ownerPath); throw fault(); } catch (error) { if (errorCode(error) !== 'ENOENT') throw error; }
-      ownerlessDirectory = stat;
-    } else {
-      if (entries.length !== 1 || entries[0] !== 'owner') throw fault();
-      const owner = await readLease(ownerPath);
-      if (alive(owner.pid)) throw fault();
-      const reclaimPath = `${path}/reclaim`;
-      const reclaim = await open(reclaimPath, 'wx', 0o600);
-      try {
-        const current = await readLease(ownerPath);
-        if (current.token !== owner.token || current.pid !== owner.pid || alive(current.pid)) throw fault();
-        await unlink(ownerPath);
-      } catch (error) { await reclaim.close(); await unlink(reclaimPath); throw error; }
-      await reclaim.close(); await unlink(reclaimPath); await rmdir(path); await mkdir(path, { mode: 0o700 });
-    }
-  }
-  const verifyOwnerlessDirectory = async () => {
-    if (!ownerlessDirectory) return;
-    const current = await lstat(path);
-    if (!current.isDirectory() || current.isSymbolicLink() || current.dev !== ownerlessDirectory.dev || current.ino !== ownerlessDirectory.ino) throw fault();
-  };
-  await verifyOwnerlessDirectory();
-  const lease = { pid: process.pid, token: randomUUID() };
-  const handle = await open(ownerPath, 'wx', 0o600);
-  try { await handle.writeFile(JSON.stringify(lease)); await handle.sync(); } finally { await handle.close(); }
-  await syncDirectory(path); await syncDirectory(dirname(path));
-  await verifyOwnerlessDirectory();
-  if (ownerlessDirectory) {
-    const entries = await readdir(path);
-    if (entries.length !== 1 || entries[0] !== 'owner') throw fault();
-    const current = await readLease(ownerPath);
-    if (current.token !== lease.token || current.pid !== lease.pid) throw fault();
-  }
-  return async () => {
-    const current = await readLease(ownerPath);
-    if (current.token !== lease.token || current.pid !== lease.pid) throw fault();
-    await unlink(ownerPath); await rmdir(path); await syncDirectory(dirname(path));
-  };
+interface Segment {
+  readonly index: number;
+  readonly path: string;
+  readonly dev: number;
+  readonly ino: number;
+  readonly uid: number;
+  byteLength: number;
+  previous: string;
+  eventCount: number;
+  jobCount: number;
+  pendingCount: number;
+  reservedEvents: number;
+  reservedBytes: number;
+  handle: FileHandle | null;
 }
 
 interface Job {
+  readonly segment: Segment;
   readonly admission: Extract<CollectionJournalEvent, { kind: 'admission' }>;
   selectionStart: Extract<CollectionJournalEvent, { kind: 'selection-start' }> | null; selectionDispatched: boolean; selectionSettlement: Extract<CollectionJournalEvent, { kind: 'selection-settlement' }> | null; selectionChoice: Extract<CollectionJournalEvent, { kind: 'selection-choice' }> | null;
   admissionId: string | null; epoch: number; stopped: boolean; continued: boolean; overBudget: boolean; eventCount: number; bytes: number;
+  countedEvents: number; countedBytes: number; settled: boolean;
   readonly members: Set<string>; readonly indexes: Set<number>; readonly attempts: Map<string, Attempt>;
 }
 interface Attempt {
@@ -220,38 +186,129 @@ function totals(job: Job): Readonly<{ model: number; image: number }> {
   return { model, image };
 }
 
-/** The caller configures the operator-owned journal path; no model or wire payload selects it. */
-export async function openCollectionJournal(operatorFilePath: string, options: CollectionJournalOptions = {}): Promise<CollectionJournal> {
-  if (!isAbsolute(operatorFilePath)) throw fault();
+const chosenMember = (job: Job) => job.admission.canaryMemberId ?? job.selectionChoice?.chosenMemberId ?? null;
+
+function canaryAttempt(job: Job): Attempt | null {
+  const id = chosenMember(job);
+  if (!id) return null;
+  for (const attempt of job.attempts.values()) if (attempt.event.memberId === id) return attempt;
+  return null;
+}
+
+/** True when no photo of this set can still be attempted or charged, so unused worst-case room returns to the journal. */
+function isJobSettled(job: Job): boolean {
+  for (const attempt of job.attempts.values()) if (!attempt.terminal) return false;
+  if (job.members.size === job.admission.memberCount) return true;
+  if (job.overBudget) return true;
+  if (job.admission.canaryMemberId === null && !job.selectionChoice) {
+    if (job.selectionSettlement !== null && !job.selectionSettlement.conclusive) return true;
+    if (job.epoch > 0 && job.stopped) return true;
+  }
+  if (!job.continued) {
+    const canary = canaryAttempt(job);
+    if (canary?.terminal && (canary.terminal.outcome !== 'ready' || !canary.terminal.conclusive)) return true;
+  }
+  return false;
+}
+
+/** Exact upper bound on remaining late records (`retire`, `image-overage`, `stop`, `epoch`, `continue`, `selection-settlement`) for a settled set. */
+function jobRemainingLateEvents(job: Job): number {
+  let late = 0;
+  if (job.selectionStart !== null && job.selectionSettlement === null) late += 1;
+  if (!job.continued && !job.overBudget) {
+    const canary = canaryAttempt(job);
+    if (canary?.terminal?.outcome === 'ready' && canary.terminal.conclusive) late += 1;
+  }
+  for (const attempt of job.attempts.values()) {
+    if (!attempt.retired) late += 1;
+    if (attempt.imageReservation !== null && !attempt.imageSettled) late += 1;
+  }
+  if (job.epoch > 0 && !job.stopped) late += 1;
+  const canAddEpoch = !job.overBudget && !(job.epoch > 0 && job.admission.canaryMemberId === null && !job.selectionChoice);
+  if (canAddEpoch) late += Math.max(0, job.admission.memberCount + 1 - job.epoch) * 2;
+  return late;
+}
+
+function computeJobReservation(job: Job): Readonly<{ settled: boolean; events: number; bytes: number }> {
+  if (!isJobSettled(job)) return { settled: false, events: job.admission.reservedEvents, bytes: job.admission.reservedBytes };
+  const late = jobRemainingLateEvents(job);
+  return {
+    settled: true,
+    events: Math.min(job.admission.reservedEvents, job.eventCount + late),
+    bytes: Math.min(job.admission.reservedBytes, job.bytes + late * COLLECTION_JOURNAL_MAX_RECORD_BYTES),
+  };
+}
+
+function resolveLimits(options: CollectionJournalOptions): Readonly<{ maxBytes: number; maxEvents: number; maxCollections: number }> {
   const maxBytes = options.maxBytes ?? MAX_BYTES, maxEvents = options.maxEvents ?? MAX_EVENTS, maxCollections = options.maxCollections ?? MAX_COLLECTIONS;
   if (![maxBytes, maxEvents, maxCollections].every(value => Number.isSafeInteger(value) && value > 0) || maxBytes > MAX_BYTES || maxEvents > MAX_EVENTS || maxCollections > MAX_COLLECTIONS) throw fault();
+  return { maxBytes, maxEvents, maxCollections };
+}
+
+async function prepareDirectory(operatorFilePath: string) {
+  if (!isAbsolute(operatorFilePath)) throw fault();
   const directory = dirname(operatorFilePath);
   await ensureDurableJournalDirectory(directory);
   const directoryStat = await lstat(directory);
   if (!directoryStat.isDirectory() || directoryStat.isSymbolicLink() || (directoryStat.mode & 0o777) !== 0o700 || process.getuid && directoryStat.uid !== process.getuid()) throw fault();
-  const release = await acquireLease(`${operatorFilePath}.lock`);
-  let handle: FileHandle | undefined;
+  return { directory, directoryStat };
+}
+
+async function openCollectionJournalUnderLease(
+  operatorFilePath: string,
+  directory: string,
+  directoryStat: Awaited<ReturnType<typeof lstat>>,
+  limits: Readonly<{ maxBytes: number; maxEvents: number; maxCollections: number }>,
+  release: () => Promise<void>,
+  probeOnly: boolean,
+): Promise<CollectionJournal | null> {
+  const { maxBytes, maxEvents, maxCollections } = limits;
+  const segments: Segment[] = [];
+  let activeSegment: Segment | undefined;
   try {
-    handle = await open(operatorFilePath, constants.O_CREAT | constants.O_RDWR | constants.O_APPEND | constants.O_NOFOLLOW, 0o600);
     const lease = await readLease(`${operatorFilePath}.lock/owner`);
-    const stat = await handle.stat();
-    if (!stat.isFile() || stat.nlink !== 1 || (stat.mode & 0o777) !== 0o600 || process.getuid && stat.uid !== process.getuid() || stat.size > maxBytes) throw fault();
-    await handle.sync(); await syncDirectory(directory);
-    let byteLength = stat.size, previous = GENESIS, reservedEvents = 0, reservedBytes = 0;
+    const segmentPaths = await discoverJournalSegments(operatorFilePath);
     const events: CollectionJournalEvent[] = [], seen = new Map<string, string>(), jobs = new Map<string, Job>();
-    const pendingCapacity = new Map<string, Readonly<{ memberCount: number; events: number; bytes: number }>>();
+    const pendingCapacity = new Map<string, Readonly<{ segment: Segment; memberCount: number; events: number; bytes: number }>>();
+    let pendingEvents = 0, pendingBytes = 0;
+    let unsettledJobCount = 0, unsettledReservedEvents = 0, unsettledReservedBytes = 0;
     const selectionIds = new Set<string>();
     const recoveredAttempts = new Set<string>();
     const ledgerIds = new Set<string>(), admissionIds = new Set<string>(), attemptIds = new Set<string>(), taskIds = new Set<string>(), reservationIds = new Set<string>(), repairIds = new Set<string>(), variantIds = new Set<string>();
-    const chosenMember = (job: Job) => job.admission.canaryMemberId ?? job.selectionChoice?.chosenMemberId ?? null;
-    function validate(event: CollectionJournalEvent, replay: boolean): void {
+
+    function syncJobReservation(job: Job): void {
+      const next = computeJobReservation(job);
+      job.segment.reservedEvents += next.events - job.countedEvents;
+      job.segment.reservedBytes += next.bytes - job.countedBytes;
+      if (!job.settled) {
+        unsettledJobCount -= 1;
+        unsettledReservedEvents -= job.countedEvents;
+        unsettledReservedBytes -= job.countedBytes;
+      }
+      job.settled = next.settled;
+      job.countedEvents = next.events;
+      job.countedBytes = next.bytes;
+      if (!job.settled) {
+        unsettledJobCount += 1;
+        unsettledReservedEvents += job.countedEvents;
+        unsettledReservedBytes += job.countedBytes;
+      }
+    }
+
+    function validate(event: CollectionJournalEvent, replay: boolean, segment: Segment): void {
       if (event.kind === 'admission') {
         const pending = pendingCapacity.get(event.collectionId);
-        if (jobs.has(event.collectionId) || ledgerIds.has(event.ledgerId) || jobs.size >= maxCollections || !replay && (!pending || pending.memberCount !== event.memberCount) || reservedEvents + (pending ? 0 : event.reservedEvents) > maxEvents || reservedBytes + (pending ? 0 : event.reservedBytes) > maxBytes) throw fault();
+        if (jobs.has(event.collectionId) || ledgerIds.has(event.ledgerId) || segment.jobCount >= maxCollections
+          || !replay && (!pending || pending.memberCount !== event.memberCount || pending.segment !== segment)
+          || segment.reservedEvents + (pending ? 0 : event.reservedEvents) > maxEvents
+          || segment.reservedBytes + (pending ? 0 : event.reservedBytes) > maxBytes
+          || replay && (unsettledJobCount >= maxCollections || unsettledReservedEvents + event.reservedEvents > maxEvents || unsettledReservedBytes + event.reservedBytes > maxBytes)) {
+          throw fault();
+        }
         return;
       }
       const job = jobs.get(event.collectionId);
-      if (!job) throw fault();
+      if (!job || job.segment !== segment) throw fault();
       if (event.kind === 'selection-start') {
         const a = job.admission;
         if (event.executionEpoch !== job.epoch || event.admissionId !== job.admissionId || a.canaryMemberId !== null || selectionIds.has(event.selectionId) || job.selectionStart || job.stopped || job.overBudget || job.attempts.size || event.heldMicros > a.modelMicros || event.heldMicros > a.totalMicros) throw fault();
@@ -323,18 +380,35 @@ export async function openCollectionJournal(operatorFilePath: string, options: C
         if (job.stopped || job.continued || job.overBudget || attempt.event.memberId !== chosenMember(job) || !terminal || terminal.outcome !== 'ready' || !terminal.conclusive || terminal.candidatePixelDigest !== event.candidatePixelDigest || terminal.reviewReceiptId !== event.reviewReceiptId) throw fault();
       }
     }
-    function capacity(event: CollectionJournalEvent, bytes: number): void {
-      if (bytes > COLLECTION_JOURNAL_MAX_RECORD_BYTES || events.length >= maxEvents) throw fault();
+    function capacity(segment: Segment, event: CollectionJournalEvent, bytes: number): void {
+      if (bytes > COLLECTION_JOURNAL_MAX_RECORD_BYTES || segment.eventCount >= maxEvents) throw fault();
       const job = jobs.get(event.collectionId);
       if (job && (job.eventCount + 1 > job.admission.reservedEvents || job.bytes + bytes > job.admission.reservedBytes)) throw fault();
+      if (job?.settled && event.kind === 'image-overage') {
+        const attempt = job.attempts.get(event.attemptId);
+        if (attempt?.imageSettled && (segment.reservedEvents + 1 > maxEvents || segment.reservedBytes + bytes > maxBytes)) throw journalFault('full');
+      }
     }
-    function apply(event: CollectionJournalEvent, serialized: string, bytes: number): void {
+    function apply(segment: Segment, event: CollectionJournalEvent, serialized: string, bytes: number): void {
       if(event.kind === 'selection-settlement' && event.modelReceipt){if(event.modelReceipt.usage)Object.freeze(event.modelReceipt.usage);Object.freeze(event.modelReceipt);}
       events.push(Object.freeze(event)); seen.set(event.eventId, serialized);
       if (event.kind === 'admission') {
-        if (!pendingCapacity.delete(event.collectionId)) { reservedEvents += event.reservedEvents; reservedBytes += event.reservedBytes; }
+        const pending = pendingCapacity.get(event.collectionId);
+        if (pending) {
+          pendingCapacity.delete(event.collectionId);
+          segment.pendingCount -= 1;
+          pendingEvents -= pending.events;
+          pendingBytes -= pending.bytes;
+        } else {
+          segment.reservedEvents += event.reservedEvents;
+          segment.reservedBytes += event.reservedBytes;
+        }
+        segment.jobCount += 1;
+        unsettledJobCount += 1;
+        unsettledReservedEvents += event.reservedEvents;
+        unsettledReservedBytes += event.reservedBytes;
         ledgerIds.add(event.ledgerId);
-        jobs.set(event.collectionId, { admission: event, selectionStart: null, selectionDispatched: false, selectionSettlement: null, selectionChoice: null, admissionId: null, epoch: 0, stopped: true, continued: false, overBudget: false, eventCount: 1, bytes, members: new Set(), indexes: new Set(), attempts: new Map() });
+        jobs.set(event.collectionId, { segment, admission: event, selectionStart: null, selectionDispatched: false, selectionSettlement: null, selectionChoice: null, admissionId: null, epoch: 0, stopped: true, continued: false, overBudget: false, eventCount: 1, bytes, countedEvents: event.reservedEvents, countedBytes: event.reservedBytes, settled: false, members: new Set(), indexes: new Set(), attempts: new Map() });
         return;
       }
       const job = jobs.get(event.collectionId)!; job.eventCount += 1; job.bytes += bytes;
@@ -361,68 +435,180 @@ export async function openCollectionJournal(operatorFilePath: string, options: C
       }
       const retained = totals(job), a = job.admission;
       job.overBudget ||= retained.model > a.modelMicros || retained.image > a.imageMicros || retained.model + retained.image > a.totalMicros;
+      syncJobReservation(job);
     }
-    const source = await handle.readFile('utf8');
-    if (Buffer.byteLength(source) !== byteLength || source && !source.endsWith('\n')) throw fault();
-    for (const line of source ? source.slice(0, -1).split('\n') : []) {
-      const bytes = Buffer.byteLength(line) + 1;
-      const value: unknown = JSON.parse(line);
-      if (!isRecord(value) || !keys(value, ['version', 'sequence', 'previous', 'event', 'hash']) || value.version !== 1 || value.sequence !== events.length + 1 || value.previous !== previous || !digest(value.hash)) throw fault();
-      const event = parseEvent(value.event), serialized = JSON.stringify(event), payload = JSON.stringify({ version: 1, sequence: value.sequence, previous, event });
-      if (createHash('sha256').update(payload).digest('hex') !== value.hash || seen.has(event.eventId)) throw fault();
-      validate(event, true); capacity(event, bytes); apply(event, serialized, bytes); previous = value.hash;
+
+    for (let i = 0; i < segmentPaths.length; i += 1) {
+      const segmentPath = segmentPaths[i]!;
+      const isLast = i === segmentPaths.length - 1;
+      const flags = probeOnly
+        ? constants.O_RDONLY | constants.O_NOFOLLOW
+        : isLast
+          ? constants.O_CREAT | constants.O_RDWR | constants.O_APPEND | constants.O_NOFOLLOW
+          : constants.O_RDONLY | constants.O_NOFOLLOW;
+      const segHandle = await open(segmentPath, flags, 0o600);
+      try {
+        const stat = await segHandle.stat();
+        if (!stat.isFile() || stat.nlink !== 1 || (stat.mode & 0o777) !== 0o600 || process.getuid && stat.uid !== process.getuid() || stat.size > maxBytes) throw fault();
+        if (!probeOnly && isLast) { await segHandle.sync(); await syncDirectory(directory); }
+        const segment: Segment = { index: i + 1, path: segmentPath, dev: stat.dev, ino: stat.ino, uid: stat.uid, byteLength: stat.size, previous: GENESIS, eventCount: 0, jobCount: 0, pendingCount: 0, reservedEvents: 0, reservedBytes: 0, handle: !probeOnly && isLast ? segHandle : null };
+        segments.push(segment);
+        if (isLast) activeSegment = segment;
+        const source = await segHandle.readFile('utf8');
+        if (Buffer.byteLength(source) !== stat.size) throw fault();
+        if (source && !source.endsWith('\n')) throw journalFault('damaged', true);
+        for (const line of source ? source.slice(0, -1).split('\n') : []) {
+          const bytes = Buffer.byteLength(line) + 1;
+          let value: unknown;
+          try { value = JSON.parse(line); } catch { throw fault(); }
+          if (!isRecord(value) || !keys(value, ['version', 'sequence', 'previous', 'event', 'hash']) || value.version !== 1 || value.sequence !== segment.eventCount + 1 || value.previous !== segment.previous || !digest(value.hash)) throw fault();
+          // The hash covers the record as it was written: restart stops from earlier versions carry their fields in another order.
+          const event = parseEvent(value.event), serialized = JSON.stringify(event), payload = JSON.stringify({ version: 1, sequence: value.sequence, previous: segment.previous, event: value.event });
+          if (createHash('sha256').update(payload).digest('hex') !== value.hash || seen.has(event.eventId)) throw fault();
+          validate(event, true, segment); capacity(segment, event, bytes); apply(segment, event, serialized, bytes); segment.previous = value.hash; segment.eventCount += 1;
+        }
+        if (probeOnly || !isLast) await segHandle.close();
+      } catch (error) {
+        if (!activeSegment || activeSegment.handle !== segHandle) await segHandle.close().catch(() => undefined);
+        throw error;
+      }
     }
+    if (probeOnly) return null;
+
     for (const job of jobs.values()) for (const attempt of job.attempts.values()) if (!attempt.terminal) recoveredAttempts.add(attempt.event.attemptId);
     let closed = false, closing = false, poisoned = false;
     let queue = Promise.resolve(), closePromise: Promise<void> | undefined;
-    const journalHandle = handle;
     // The descriptor alone can survive unlink or replacement; acknowledgments
     // require the operator path, private directory and lease to remain bound.
-    async function verifyStorage(expectedBytes: number): Promise<void> {
+    async function verifySegmentStorage(segment: Segment, segHandle: FileHandle, expectedBytes: number): Promise<void> {
       try {
-        const current = await journalHandle.stat();
-        const pathStat = await lstat(operatorFilePath);
+        const current = await segHandle.stat();
+        const pathStat = await lstat(segment.path);
         const parentStat = await lstat(directory);
         const owner = await readLease(`${operatorFilePath}.lock/owner`);
-        if (!current.isFile() || current.dev !== stat.dev || current.ino !== stat.ino || current.nlink !== 1 || current.size !== expectedBytes || (current.mode & 0o777) !== 0o600 || current.uid !== stat.uid ||
-            !pathStat.isFile() || pathStat.isSymbolicLink() || pathStat.dev !== stat.dev || pathStat.ino !== stat.ino || pathStat.size !== expectedBytes ||
+        if (!current.isFile() || current.dev !== segment.dev || current.ino !== segment.ino || current.nlink !== 1 || current.size !== expectedBytes || (current.mode & 0o777) !== 0o600 || current.uid !== segment.uid ||
+            !pathStat.isFile() || pathStat.isSymbolicLink() || pathStat.dev !== segment.dev || pathStat.ino !== segment.ino || pathStat.size !== expectedBytes ||
             !parentStat.isDirectory() || parentStat.isSymbolicLink() || parentStat.dev !== directoryStat.dev || parentStat.ino !== directoryStat.ino || (parentStat.mode & 0o777) !== 0o700 || parentStat.uid !== directoryStat.uid ||
             owner.pid !== lease.pid || owner.token !== lease.token) throw fault();
       } catch { poisoned = true; throw fault(); }
     }
-    await verifyStorage(byteLength);
+    await verifySegmentStorage(activeSegment!, activeSegment!.handle!, activeSegment!.byteLength);
+
+    async function rotateActiveSegment(): Promise<Segment> {
+      const prior = activeSegment!;
+      await verifySegmentStorage(prior, prior.handle!, prior.byteLength);
+      const nextIndex = segments.length + 1;
+      const nextPath = `${operatorFilePath}.${nextIndex}`;
+      let nextHandle: FileHandle | undefined;
+      try {
+        await prior.handle!.close();
+        prior.handle = null;
+        nextHandle = await open(nextPath, constants.O_CREAT | constants.O_EXCL | constants.O_RDWR | constants.O_APPEND | constants.O_NOFOLLOW, 0o600);
+        const stat = await nextHandle.stat();
+        if (!stat.isFile() || stat.nlink !== 1 || (stat.mode & 0o777) !== 0o600 || process.getuid && stat.uid !== process.getuid() || stat.size !== 0) throw fault();
+        await nextHandle.sync(); await syncDirectory(directory);
+        const nextSegment: Segment = { index: nextIndex, path: nextPath, dev: stat.dev, ino: stat.ino, uid: stat.uid, byteLength: 0, previous: GENESIS, eventCount: 0, jobCount: 0, pendingCount: 0, reservedEvents: 0, reservedBytes: 0, handle: nextHandle };
+        segments.push(nextSegment);
+        activeSegment = nextSegment;
+        await verifySegmentStorage(nextSegment, nextHandle, 0);
+        return nextSegment;
+      } catch {
+        poisoned = true;
+        await nextHandle?.close().catch(() => undefined);
+        throw fault();
+      }
+    }
+
     async function append(event: CollectionJournalEvent): Promise<void> {
       if (closed || poisoned) throw fault();
-      await verifyStorage(byteLength);
       const serialized = JSON.stringify(event), prior = seen.get(event.eventId);
-      if (prior !== undefined) { if (prior !== serialized) throw fault(); return; }
-      validate(event, false);
-      const payload = { version: 1, sequence: events.length + 1, previous, event }, hash = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
-      const bytes = Buffer.from(`${JSON.stringify({ ...payload, hash })}\n`);
-      capacity(event, bytes.length);
-      if (byteLength + bytes.length > maxBytes) throw fault();
+      if (prior !== undefined) {
+        await verifySegmentStorage(activeSegment!, activeSegment!.handle!, activeSegment!.byteLength);
+        if (prior !== serialized) throw fault();
+        return;
+      }
+      const targetSegment = event.kind === 'admission'
+        ? pendingCapacity.get(event.collectionId)?.segment ?? activeSegment!
+        : jobs.get(event.collectionId)?.segment ?? activeSegment!;
+      const openedTemporary = targetSegment.handle === null;
+      const segHandle = openedTemporary
+        ? await open(targetSegment.path, constants.O_RDWR | constants.O_APPEND | constants.O_NOFOLLOW, 0o600).catch(() => { poisoned = true; throw fault(); })
+        : targetSegment.handle!;
       try {
-        let offset = 0;
-        while (offset < bytes.length) { const result = await journalHandle.write(bytes, offset, bytes.length - offset); if (!result.bytesWritten) throw fault(); offset += result.bytesWritten; }
-        await journalHandle.sync();
-        await verifyStorage(byteLength + bytes.length);
-      } catch { poisoned = true; throw fault(); }
-      byteLength += bytes.length; previous = hash; apply(event, serialized, bytes.length);
+        await verifySegmentStorage(targetSegment, segHandle, targetSegment.byteLength);
+        validate(event, false, targetSegment);
+        const payload = { version: 1, sequence: targetSegment.eventCount + 1, previous: targetSegment.previous, event };
+        const hash = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+        const bytes = Buffer.from(`${JSON.stringify({ ...payload, hash })}\n`);
+        capacity(targetSegment, event, bytes.length);
+        if (targetSegment.byteLength + bytes.length > maxBytes) throw fault();
+        try {
+          let offset = 0;
+          try { while (offset < bytes.length) { const result = await segHandle.write(bytes, offset, bytes.length - offset); if (!result.bytesWritten) throw fault(); offset += result.bytesWritten; } }
+          catch (error) {
+            // A full disk leaves half a line nobody was told about; it would refuse every later start. Only our own bytes go.
+            if (offset > 0 && (await segHandle.stat()).size === targetSegment.byteLength + offset) { await segHandle.truncate(targetSegment.byteLength); await segHandle.sync(); }
+            throw error;
+          }
+          await segHandle.sync();
+          await verifySegmentStorage(targetSegment, segHandle, targetSegment.byteLength + bytes.length);
+        } catch { poisoned = true; throw fault(); }
+        targetSegment.byteLength += bytes.length; targetSegment.previous = hash; targetSegment.eventCount += 1;
+        apply(targetSegment, event, serialized, bytes.length);
+      } finally {
+        if (openedTemporary) await segHandle.close().catch(() => undefined);
+      }
     }
+
+    const canReserveMembers = (memberCount: number): boolean => {
+      const cap = collectionJournalCapacityForMembers(memberCount);
+      if (unsettledJobCount + pendingCapacity.size >= maxCollections
+        || unsettledReservedEvents + pendingEvents + cap.events > maxEvents
+        || unsettledReservedBytes + pendingBytes + cap.bytes > maxBytes) {
+        return false;
+      }
+      const fitsActive = activeSegment!.jobCount + activeSegment!.pendingCount < maxCollections
+        && activeSegment!.reservedEvents + cap.events <= maxEvents
+        && activeSegment!.reservedBytes + cap.bytes <= maxBytes;
+      if (fitsActive) return true;
+      return (activeSegment!.jobCount > 0 || activeSegment!.pendingCount > 0) && segments.length < COLLECTION_JOURNAL_MAX_SEGMENTS;
+    };
+
     // Restart stops every prior epoch; its retained holds and attempted-member tombstones remain unchanged.
-    for (const [collectionId, job] of jobs) if (job.epoch > 0 && !job.stopped) await append({ kind: 'stop', eventId: randomUUID(), collectionId, executionEpoch: job.epoch });
+    for (const [collectionId, job] of jobs) if (job.epoch > 0 && !job.stopped) await append(parseEvent({ kind: 'stop', eventId: randomUUID(), collectionId, executionEpoch: job.epoch }));
     return {
       status: 'ready', events: () => Object.freeze([...events]),
       eventsSince: after => { if (!integer(after, events.length)) throw fault(); return Object.freeze(events.slice(after)); },
+      isFull: () => !closed && !poisoned && !canReserveMembers(1),
       reserveCapacity: (collectionId, memberCount) => {
         if (closing || closed) return Promise.reject(fault());
-        const result = queue.then(() => {
+        const result = queue.then(async () => {
           if (closed || poisoned || !opaque(collectionId)) throw fault();
-          const capacity = collectionJournalCapacityForMembers(memberCount), job = jobs.get(collectionId), prior = pendingCapacity.get(collectionId);
+          const cap = collectionJournalCapacityForMembers(memberCount), job = jobs.get(collectionId), prior = pendingCapacity.get(collectionId);
           if (job) { if (job.admission.memberCount !== memberCount) throw fault(); return; }
           if (prior) { if (prior.memberCount !== memberCount) throw fault(); return; }
-          if (jobs.size + pendingCapacity.size >= maxCollections || reservedEvents + capacity.events > maxEvents || reservedBytes + capacity.bytes > maxBytes) throw fault();
-          pendingCapacity.set(collectionId, { memberCount, ...capacity }); reservedEvents += capacity.events; reservedBytes += capacity.bytes;
+          if (unsettledJobCount + pendingCapacity.size >= maxCollections
+            || unsettledReservedEvents + pendingEvents + cap.events > maxEvents
+            || unsettledReservedBytes + pendingBytes + cap.bytes > maxBytes) {
+            throw journalFault('full');
+          }
+          const fitsActive = activeSegment!.jobCount + activeSegment!.pendingCount < maxCollections
+            && activeSegment!.reservedEvents + cap.events <= maxEvents
+            && activeSegment!.reservedBytes + cap.bytes <= maxBytes;
+          if (!fitsActive) {
+            if ((activeSegment!.jobCount === 0 && activeSegment!.pendingCount === 0) || segments.length >= COLLECTION_JOURNAL_MAX_SEGMENTS) {
+              throw journalFault('full');
+            }
+            await rotateActiveSegment();
+          }
+          const target = activeSegment!;
+          if (target.jobCount + target.pendingCount >= maxCollections || target.reservedEvents + cap.events > maxEvents || target.reservedBytes + cap.bytes > maxBytes) {
+            throw journalFault('full');
+          }
+          pendingCapacity.set(collectionId, { segment: target, memberCount, ...cap });
+          target.pendingCount += 1;
+          target.reservedEvents += cap.events; target.reservedBytes += cap.bytes;
+          pendingEvents += cap.events; pendingBytes += cap.bytes;
         });
         queue = result.catch(() => undefined); return result;
       },
@@ -435,9 +621,58 @@ export async function openCollectionJournal(operatorFilePath: string, options: C
       close: () => {
         if (closePromise) return closePromise;
         closing = true;
-        closePromise = (async () => { await queue; closed = true; await journalHandle.close(); await release(); })();
+        closePromise = (async () => { await queue; closed = true; await activeSegment?.handle?.close(); if (activeSegment) activeSegment.handle = null; await release(); })();
         return closePromise;
       },
     };
-  } catch (error) { await handle?.close(); await release(); throw error; }
+  } catch (error) {
+    await activeSegment?.handle?.close().catch(() => undefined);
+    if (!probeOnly) await release().catch(() => undefined);
+    throw error instanceof CollectionJournalError ? error : fault();
+  }
+}
+
+/** The caller configures the operator-owned journal path; no model or wire payload selects it. */
+export async function openCollectionJournal(operatorFilePath: string, options: CollectionJournalOptions = {}): Promise<CollectionJournal> {
+  const limits = resolveLimits(options);
+  const { directory, directoryStat } = await prepareDirectory(operatorFilePath);
+  const release = await acquireJournalLease(`${operatorFilePath}.lock`);
+  const journal = await openCollectionJournalUnderLease(operatorFilePath, directory, directoryStat, limits, release, false);
+  return journal!;
+}
+
+/**
+ * Moves a damaged journal (and any numbered segments) aside unchanged, then opens a fresh journal under the same lease.
+ * Refuses to move a healthy journal or one held by another live engine.
+ */
+export async function setAsideDamagedCollectionJournal(
+  operatorFilePath: string,
+  options: CollectionJournalOptions = {},
+): Promise<Readonly<{ journal: CollectionJournal; archivedFiles: readonly string[] }>> {
+  const limits = resolveLimits(options);
+  const { directory, directoryStat } = await prepareDirectory(operatorFilePath);
+  const release = await acquireJournalLease(`${operatorFilePath}.lock`);
+  let probeError: unknown = null;
+  try {
+    await openCollectionJournalUnderLease(operatorFilePath, directory, directoryStat, limits, release, true);
+  } catch (error) {
+    probeError = error;
+  }
+  if (!probeError) {
+    await release();
+    throw new Error('Collection journal is not damaged.');
+  }
+  if (collectionJournalErrorReason(probeError) !== 'damaged') {
+    await release().catch(() => undefined);
+    throw probeError;
+  }
+  let archivedFiles: readonly string[];
+  try {
+    archivedFiles = await moveDamagedJournalFilesAside(operatorFilePath);
+  } catch (error) {
+    await release().catch(() => undefined);
+    throw error;
+  }
+  const journal = await openCollectionJournalUnderLease(operatorFilePath, directory, directoryStat, limits, release, false);
+  return Object.freeze({ journal: journal!, archivedFiles });
 }
