@@ -7,7 +7,7 @@
 import { sha256Text, type Sha256Hex } from '@/lib/automation/core/digest';
 import type { ProjectRecordDb } from '@/lib/automation/project/record/projectRecordDb';
 import type { ProjectKeyV1 } from '@/lib/automation/project/record/recordPrimitives';
-import { photoDeliveryHeadWitness } from '@/lib/library/projectDeliveryLedger';
+import { photoDeliveredWitness } from '@/lib/library/projectDeliveryLedger';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { exportAccount, type SettledExportResult } from './exportAccount';
 import type { ExportTee, TeeFile } from './exportTee';
@@ -43,7 +43,7 @@ const CONTENT_KEY_DOMAIN = 'gimpshop.record.export-content-key.v2';
 
 /**
  * A photo's key stands for the file an export would write from it: its kept result's output digest bound to the
- * photo's head as it is now (`photoDeliveryHeadWitness`). A hand retouch, a re-keep, a replacement or an export of the
+ * photo's head as it is now (`photoDeliveredWitness`). A hand retouch, a re-keep, a replacement or an export of the
  * original all move the head, so the key differs and the photo stays "changed"; only a photo whose head is the one
  * last written can match. Null when exactly one kept row with a digest cannot be found, or any row in the read is
  * unreadable: what would be written is then unknown, and an unknown key never matches.
@@ -65,7 +65,7 @@ export function exportContentKeysFromRecord(db: () => Promise<Pick<ProjectRecord
       if (signal?.aborted) return keys;
       const found = digests.get(ref.id);
       if (found?.length !== 1) continue;
-      keys.set(ref.id, await sha256Text(`${found[0]!}\u0000${photoDeliveryHeadWitness(ref)}`, { domain: CONTENT_KEY_DOMAIN }));
+      keys.set(ref.id, await sha256Text(`${found[0]!}\u0000${photoDeliveredWitness(ref)}`, { domain: CONTENT_KEY_DOMAIN }));
     }
     return keys;
   };

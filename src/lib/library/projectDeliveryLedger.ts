@@ -6,9 +6,9 @@
  * head identity at export time.
  *
  * The witness hashes non-sensitive head fields (source kind, tile id, add time
- * and revision, replacement epoch, version count, dimensions, and the photo's
- * title and product number so renames and renumbering mark it changed since the
- * last export). The store holds only the short hash — never pixels, titles,
+ * and revision, replacement epoch, version count, dimensions), and for the
+ * ledger also the photo's title and product number, so that a rename marks it
+ * changed since the last export. The store holds only the short hash — never pixels, titles,
  * SKUs, file or folder names, paths, handles or error text. It is strictly local
  * (kept rule 2): nothing here is synced, archived or reported. The envelope is versioned; a record with any field
  * outside the schema is dropped rather than repaired. Retention: the
@@ -67,10 +67,9 @@ function hash(text: string, seed: number): number {
   return value >>> 0;
 }
 
-/** A short, stable hash of the photo's exported identity (head, name and product number). Editorial metadata (rating, flag, notes, opens) is not part of it. */
-export function photoDeliveryHeadWitness(ref: LibraryDocumentRef): string {
+function headIdentity(ref: LibraryDocumentRef): readonly (string | number)[] {
   const { source } = ref;
-  const identity = [
+  return [
     source.kind,
     source.kind === 'snapshot' ? `${source.tileDocumentId}|${source.fidelity ?? ''}` : source.kind === 'placeholder' ? source.reason : '',
     ref.addedAt,
@@ -78,14 +77,34 @@ export function photoDeliveryHeadWitness(ref: LibraryDocumentRef): string {
     photoReplacementEpoch(ref),
     ref.versions?.length ?? 0,
     `${ref.width}:${ref.height}`,
-    ref.title,
-    ref.product?.sku ?? '',
-  ].join('\u0000');
+  ];
+}
+
+function witnessOf(parts: readonly (string | number)[]): string {
+  const identity = parts.join('\u0000');
   return hash(identity, 0x811c9dc5).toString(36) + hash(identity, 0x9e3779b9).toString(36);
 }
 
+/** A short, stable hash of the photo's head identity. Editorial metadata (name, product, rating, flag, notes, opens) is not part of it. */
+export function photoDeliveryHeadWitness(ref: LibraryDocumentRef): string {
+  return witnessOf(headIdentity(ref));
+}
+
+/** The same with what a file is named by: the photo's title and product number. */
+export function photoDeliveredWitness(ref: LibraryDocumentRef): string {
+  return witnessOf([...headIdentity(ref), ref.title, ref.product?.sku ?? '']);
+}
+
+/**
+ * Whether the photo is still as it was delivered. An entry from before names counted holds only the head: it stays
+ * good, so no project looks changed because the app was updated.
+ */
+export function isAsDelivered(ref: LibraryDocumentRef, delivered: string | undefined): boolean {
+  return delivered !== undefined && (delivered === photoDeliveredWitness(ref) || delivered === photoDeliveryHeadWitness(ref));
+}
+
 export function captureDeliveryHeads(refs: readonly LibraryDocumentRef[]): Map<string, string> {
-  return new Map(refs.map(ref => [ref.id, photoDeliveryHeadWitness(ref)]));
+  return new Map(refs.map(ref => [ref.id, photoDeliveredWitness(ref)]));
 }
 
 type SettledExport = Pick<ControlledProjectExportResult, 'termination' | 'unrequested' | 'summary' | 'delivery'>;
@@ -201,7 +220,7 @@ export function diffProjectDeliveryState(
     if (delivered === undefined) {
       neverExportedCount += 1;
       changedOrNew.push(ref);
-    } else if (delivered !== photoDeliveryHeadWitness(ref)) {
+    } else if (!isAsDelivered(ref, delivered)) {
       changedOrNew.push(ref);
     } else {
       unchangedExportedCount += 1;

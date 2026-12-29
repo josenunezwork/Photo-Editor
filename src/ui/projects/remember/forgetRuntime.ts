@@ -11,7 +11,7 @@ import {
   forgetRememberedFix, planForget, type ForgetOutcome, type ForgetPlan, type ForgetPorts, type ForgetTouch, type PutBackRefusal,
 } from '@/lib/automation/project/record/forgetRememberedFix';
 import { projectRecord } from '@/lib/automation/project/record/projectRecordHandle';
-import { photoDeliveryHeadWitness, readProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
+import { isAsDelivered, readProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { withBulkProjectMethodKeepPorts } from '@/ui/projects/project-methods-lazy/projectMethodKeepHost';
@@ -42,7 +42,7 @@ export function putBackRefusalOf(outcome: ProjectMethodUndoOutcome): PutBackRefu
 export function exportedRefIds(project: Pick<LibraryProject, 'id' | 'createdAt'>, refs: readonly LibraryDocumentRef[]): ReadonlySet<string> {
   const ledger = readProjectDeliveryHeads(project.id, project.createdAt);
   if (!ledger) return new Set();
-  return new Set(refs.filter(ref => ledger.heads[ref.id] === photoDeliveryHeadWitness(ref)).map(ref => ref.id));
+  return new Set(refs.filter(ref => isAsDelivered(ref, ledger.heads[ref.id])).map(ref => ref.id));
 }
 
 export function forgetPorts(project: LibraryProject, actions: CanvasActions): ForgetPorts {

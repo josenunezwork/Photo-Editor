@@ -7,7 +7,7 @@ import type { ProjectMethodFixKind, ProjectPhotoResolvedLookState } from '@/lib/
 import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { photoStanding } from '@/lib/library/deliverables/photoStanding';
 import { withoutSameContent } from '@/lib/library/exportRecord/exportChanged';
-import { diffProjectDeliveryState, photoDeliveryHeadWitness, type ProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
+import { diffProjectDeliveryState, isAsDelivered, type ProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
 import { projectExportReceiptStatus, type ProjectExportReceipt } from '@/lib/library/projectExportActivity';
 import { photoReplacementEpoch, readPhotoReplacement, versionEpochInReplacement } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -98,7 +98,7 @@ export function projectOverview(input: ProjectOverviewInput): ProjectOverview {
     ? new Set<string>([
       ...(input.interruptedDelivered ?? []),
       ...(heads && receipt && heads.receiptId === receipt.id
-        ? documents.filter(ref => heads.heads[ref.id] === photoDeliveryHeadWitness(ref)).map(ref => ref.id)
+        ? documents.filter(ref => isAsDelivered(ref, heads.heads[ref.id])).map(ref => ref.id)
         : []),
     ])
     : null;
@@ -136,7 +136,7 @@ export function projectOverview(input: ProjectOverviewInput): ProjectOverview {
     }
     const isDelivered = hasInterruptedRecord
       ? inInterrupted
-      : hasDeliveredHead && (heads!.heads[id] === photoDeliveryHeadWitness(ref) || sameContent.has(id));
+      : hasDeliveredHead && (isAsDelivered(ref, heads!.heads[id]) || sameContent.has(id));
     if (isDelivered) ids.delivered.add(id);
     if (!isEdited && !decided && !isDelivered && !isBlocked && !isDraft && state !== 'needs-check' && photoStanding(id, input) !== 'undecided') {
       ids.todo.add(id);

@@ -10,7 +10,7 @@ import { photoStanding, type PhotoDecisions } from '@/lib/library/deliverables/p
 import {
   captureDeliveryHeads,
   diffProjectDeliveryState,
-  photoDeliveryHeadWitness,
+  isAsDelivered,
   readProjectDeliveryHeads,
   recordProjectDeliveryHeads,
   subscribeProjectDeliveryLedger,
@@ -153,7 +153,7 @@ export function useCatalogueDelivery(
     const writtenIds = new Set<string>(exportRecord.writtenByReceipt.get(rawReceipt.id) ?? []);
     if (heads && heads.receiptId === rawReceipt.id) {
       for (const ref of documents) {
-        if (heads.heads[ref.id] === photoDeliveryHeadWitness(ref)) writtenIds.add(ref.id);
+        if (isAsDelivered(ref, heads.heads[ref.id])) writtenIds.add(ref.id);
       }
     }
     const deliverable = withoutCulledRejects(projectDeliverableDocuments(documents, decisions)).documents;

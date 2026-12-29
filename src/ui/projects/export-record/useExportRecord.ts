@@ -10,7 +10,7 @@ import type { ProjectRecordDb } from '@/lib/automation/project/record/projectRec
 import type { ProjectKeyV1 } from '@/lib/automation/project/record/recordPrimitives';
 import { exportedIdsByReceipt, lastExportOf, lastWrittenNamesOf, sameContentIds, type ExportWrittenNames, type LastExport } from '@/lib/library/exportRecord/exportChanged';
 import { exportContentKeysFromRecord, subscribeExportRecord } from '@/lib/library/exportRecord/exportRecordWriter';
-import { photoDeliveryHeadWitness, subscribeProjectDeliveryLedger } from '@/lib/library/projectDeliveryLedger';
+import { photoDeliveredWitness, subscribeProjectDeliveryLedger } from '@/lib/library/projectDeliveryLedger';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 
 export interface ExportRecordView {
@@ -98,7 +98,7 @@ async function readExportRecord(
  */
 export function useExportRecord(project: Pick<LibraryProject, 'id' | 'createdAt'>, documents: readonly LibraryDocumentRef[]): ExportRecordView {
   const [view, setView] = useState<{ readonly key: string; readonly view: ExportRecordView } | null>(null);
-  const heads = useMemo(() => documents.map(ref => `${ref.id}\u0000${photoDeliveryHeadWitness(ref)}`).join('\n'), [documents]);
+  const heads = useMemo(() => documents.map(ref => `${ref.id}\u0000${photoDeliveredWitness(ref)}`).join('\n'), [documents]);
   const latest = useRef(documents);
   latest.current = documents;
   const projectKey = `${project.createdAt}:${project.id}`;
