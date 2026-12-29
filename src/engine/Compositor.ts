@@ -3487,6 +3487,7 @@ export class Compositor {
 
   async prepareBoundedDocumentGeometry(): Promise<import('./boundedDocumentGeometry').BoundedDocumentGeometry> {
     const { BoundedDocumentGeometry } = await import('./boundedDocumentGeometry');
+    if (!globalThis.document?.hidden) await whenGpuCaughtUp(this.gl); // What the caller asks the card next is answered at once.
     return this.createBoundedDocumentGeometry((gl, formats, resources) => new BoundedDocumentGeometry(gl, formats, resources));
   }
 
