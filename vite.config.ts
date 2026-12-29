@@ -2355,7 +2355,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // install-precached assets chunk.
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/trust/agentAutopilotTaskGrant.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/trust/agentAutopilotCallDomain.ts' },
-  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/run/agentAutopilotSettlement.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/run/agentAutopilotLimits.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/execution/agentCanonicalDocumentAfter.ts' },
   // AX5: the whole `agentBrief*` sibling family (record, inbox, pump, copy —

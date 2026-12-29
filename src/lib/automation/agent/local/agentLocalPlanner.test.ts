@@ -25,7 +25,6 @@ import {
   parseAgentOutcomeExpectationV1,
 } from '@/lib/automation/agent/agentOutcomeAssertion';
 import { classifyAgentExecutionCall } from '@/lib/automation/agent/agentExecutionPolicy';
-import { createAgentRunTelemetry } from '@/lib/automation/agent/run/agentRunTelemetry';
 import {
   AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1,
   AGENT_LOCAL_PLANNER_INTENTS_V1,
@@ -1644,23 +1643,6 @@ describe('run source resolution and telemetry facts', () => {
     // it is deliberately NOT one of these.
     expect(isAgentBrowserProviderSourceV1('gemini')).toBe(false);
     expect(isAgentBrowserProviderSourceV1(AGENT_LOCAL_PLANNER_SOURCE)).toBe(false);
-  });
-
-  it('records zero provider requests and zero latency samples for a run that never dispatches', () => {
-    // The workspace only calls providerRequestStarted/Settled on the Gemini
-    // dispatch path; a local-planner run never does, so its telemetry summary
-    // must show zero provider requests and no latency samples.
-    const recorder = createAgentRunTelemetry({ now: () => 1_000 });
-    recorder.observeJournal([
-      { turn: 1, outcome: 'ok', sideEffect: 'none' },
-      { turn: 2, outcome: 'ok', sideEffect: 'mutation' },
-      { turn: 3, outcome: 'ok', sideEffect: 'visual-observation' },
-    ]);
-    const summary = recorder.summary();
-    expect(summary.provider.requestCount).toBe(0);
-    expect(summary.provider.recentLatenciesMs).toEqual([]);
-    expect(summary.provider.lastLatencyMs).toBeNull();
-    expect(summary.provider.totalLatencyMs).toBe(0);
   });
 });
 

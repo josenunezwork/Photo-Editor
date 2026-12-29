@@ -37,7 +37,7 @@ export const LOCAL_STORES = [
   { kind: 'indexeddb', name: 'gimpshop-automation-jobs', holds: 'runs, their prepared photos and project activity', label: 'runs and activity' },
   { kind: 'indexeddb', name: 'gimpshop-batch-result-previews', holds: 'before and after previews of batch runs', label: 'runs and activity' },
   { kind: 'indexeddb', name: 'gimpshop-automation-memory', holds: 'automation choices and examples', label: 'automation memory' },
-  { kind: 'indexeddb', name: 'gimpshop-agent-run-history', holds: 'earlier Agent Run entries, with typed requests', label: 'runs and activity' },
+  { kind: 'indexeddb', name: 'gimpshop-agent-run-history', holds: 'earlier Agent Run entries, with typed requests', label: 'runs and activity', retired: true },
   { kind: 'indexeddb', name: 'gimpshop-agent-project-fanout', holds: 'earlier multi-photo Agent Run records', label: 'runs and activity', retired: true },
   { kind: 'indexeddb', name: 'gimpshop-spatial-masks', holds: 'reviewed area masks', label: 'area masks' },
   { kind: 'indexeddb', name: 'gimpshop-generated-references', holds: 'generated reference pictures', label: 'reference pictures', retired: true },
