@@ -2,7 +2,8 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import type { ProgramBoxGiven, ProgramBoxOutcome } from '@/lib/automation/generalImage/capability/programBox';
+import type { ProgramBoxFacts, ProgramBoxGiven, ProgramBoxOutcome } from '@/lib/automation/generalImage/capability/programBox';
+import { readProgramBoxFacts } from '@/lib/automation/generalImage/capability/programBoxFacts';
 
 import { loadHandImage, saveHandImage } from '../../../scripts/hand/io';
 import { makeCommands } from '../../src/codeBox/kit/commands';
@@ -23,6 +24,8 @@ export function readGiven(folder: string, name: string): ProgramBoxGiven | null 
     return { width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };
   } catch { return null; }
 }
+
+export const factsOf = (folder: string, name: string): Promise<ProgramBoxFacts> => readProgramBoxFacts(new Blob([readFileSync(join(folder, name))]), name, () => Promise.resolve(readGiven(folder, name)));
 
 /** The kit itself, outside the box, for the short lists: the runner's own code calls it, never a program. */
 export async function openHere(name: string, read: () => Uint8Array): Promise<Doc> {
