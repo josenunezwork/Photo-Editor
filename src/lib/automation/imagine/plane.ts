@@ -52,8 +52,16 @@ export function sharply(of: ArrayLike<number>, width: number, height: number, st
 /** The mean of all within `by` pixels to every side. At the edge, of those that are there. */
 export function soft({ height, of, width }: Plane, by: number): Plane {
   if (by < 1) return { width, height, of };
-  const mid = new Float32Array(of.length), out = new Float32Array(of.length);
-  for (let y = 0; y < height; y += 1) { const at = y * width; let sum = 0, n = 0; for (let x = 0; x < Math.min(width, by); x += 1) { sum += of[at + x]!; n += 1; } for (let x = 0; x < width; x += 1) { if (x + by < width) { sum += of[at + x + by]!; n += 1; } if (x - by - 1 >= 0) { sum -= of[at + x - by - 1]!; n -= 1; } mid[at + x] = sum / n; } }
+  const mid = new Float32Array(of.length), out = new Float32Array(of.length), all = by * 2 + 1;
+  for (let y = 0; y < height; y += 1) {
+    const at = y * width, end = at + width;
+    let sum = 0, n = 0, p = at;
+    for (let q = at; q < Math.min(end, at + by); q += 1) { sum += of[q]!; n += 1; }
+    for (; p < end && p - at <= by; p += 1) { if (p + by < end) { sum += of[p + by]!; n += 1; } mid[p] = sum / n; }
+    // In the middle as many come as go.
+    for (; p + by < end; p += 1) { sum += of[p + by]! - of[p - by - 1]!; mid[p] = sum / all; }
+    for (n = end - p + by; p < end; p += 1) { sum -= of[p - by - 1]!; mid[p] = sum / n; n -= 1; }
+  }
   const sums = new Float64Array(width);
   let n = 0;
   for (let y = 0; y < Math.min(height, by); y += 1) { n += 1; for (let x = 0; x < width; x += 1) sums[x]! += mid[y * width + x]!; }

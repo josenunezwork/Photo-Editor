@@ -7,10 +7,10 @@ import type { Box, Pixels, Size } from '@/lib/automation/askChain/types';
 import { isRecord } from '@/lib/guards';
 import { away, planesOf } from './plane';
 
-export const SORT_PAGE = `An image model was asked to change a photo, and it often changes more than it was asked to. You see close pairs, one for each place where it changed something, each with its number: on the left the photo as it was, on the right what the model drew. A thin red line runs around the changed place in both; only what lies inside of it is asked about, not what else looks different beside it, and the line itself is not in the photo.
-For each number say whether the person wants this change.
-Wanted: what was asked for, all of it, and what goes with it: the shadow and the mirror image of a thing that goes, the ground that was behind it, the light of a new lamp, a crumb or a leftover of what was to be taken away.
-Not wanted: another thing that should have stayed looks different, its lettering, its form, its color; something was made up that nobody asked for; something the person said stays as it is. That place is then given back as it was, so say false only when the photo as it was fits there.
+export const SORT_PAGE = `An image model was asked to change a photo, and it often changes more than it was asked to. You see close pairs, one for each place where it changed something, each with its number: on the left the photo as it was, on the right what the model drew. A thin red line runs around the changed place in both; only what lies inside of it is asked about, not what else looks different beside it, which is paler here to show where it belongs. The line itself is not in the photo.
+For each number say whether this change belongs to what the person asked for.
+true: it was asked for, or it goes with it: the thing that goes, any piece of it that sticks out or shows behind something else, its shadow, its blurred mirror image, a crumb or a leftover of it; the light of a new lamp; the ground behind a thing that is gone. Nobody can know what stood behind it, so whatever was drawn there is right, also when you would have expected something else.
+false: only when you are sure that it has nothing to do with what was asked for: another thing that should have stayed got another form, color or lettering; words or things were added that nobody asked for. That place is then given back as it was.
 Answer with one JSON object and nothing else: {"places": [{"n": 1, "see": "in a few words what was there and what is there now", "wanted": true or false}, …]}, one for each number.`;
 
 /** The question about these places: the words and one picture, at most 1000 pixels long. `at`: the number of the place at each pixel. */
@@ -36,10 +36,10 @@ export function readSorted(answer: string, asked: readonly number[]): ReadonlyMa
 }
 
 const GAP = 8, RED = [255, 0, 60, 255];
-/** A line two pixels wide around the changed pixels of place `n`, a little outside of them. `area` of the photo is what `on` shows. */
+/** A line two pixels wide around the changed pixels of place `n`, a little outside of them, and what lies outside of it paler. `area` of the photo is what `on` shows. */
 function outlined(on: Pixels, n: number, at: Uint8Array, width: number, area: Box): void {
   const kx = (area.right - area.left) / on.width, ky = (area.bottom - area.top) / on.height, far = away((p) => { const x = p % on.width; return at[(area.top + Math.floor(((p - x) / on.width + 0.5) * ky)) * width + area.left + Math.floor((x + 0.5) * kx)] === n; }, on.width, on.height, 9);
-  far.forEach((by, p) => { if (by > 4 && by <= 6) on.data.set(RED, p * 4); });
+  far.forEach((by, p) => { if (by > 6) for (let c = 0; c < 3; c += 1) on.data[p * 4 + c] = on.data[p * 4 + c]! * 0.45 + 90; else if (by > 4) on.data.set(RED, p * 4); });
 }
 /** A square around the place with room, so that one sees what it belongs to; around a small one, a good piece of the picture. */
 function squared(box: Box, size: Size): Box {

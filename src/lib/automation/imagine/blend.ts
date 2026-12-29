@@ -4,19 +4,30 @@
  * light is still a little another one. It does not fade across a thing that was drawn beside its place, or that would
  * show twice.
  */
-import { away, made, soft, softer, type Plane, type Planes } from './plane';
+import { made, soft, softer, type Plane, type Planes } from './plane';
 import type { Change } from './changed';
 
 /** At this much of what counts as a change, two pictures of one thing laid over each other show. */
 const DOUBLE = 0.55;
 /** The way out: the fewest pixels, and how many for each step of 255 the light differs, for a long edge of 1400. */
 const LEAST = 2.5, FOR_A_STEP = 9;
-/** The rim of a thing is half its own color and half what is behind it: too little to count, and yet it shows. */
-const RIM = 1.5;
+/** The rim of a thing is half its own color and half what is behind it: too little to count, and yet it shows. So a place reaches so many pixels further, as long as they differ by so much. */
+const RIM = 5, SEEN = 9;
+function rimmed(taken: Uint8Array, was: Planes, now: Planes, width: number, most: number): Uint8Array {
+  const out = taken.slice();
+  let edge: number[] = [];
+  taken.forEach((is, p) => { if (is) edge.push(p); });
+  for (let n = 0; n < most && edge.length; n += 1) {
+    const next: number[] = [];
+    for (const p of edge) { const x = p % width; for (const q of [x ? p - 1 : -1, x < width - 1 ? p + 1 : -1, p - width, p + width]) if (q >= 0 && q < out.length && !out[q] && (n === 0 || was.some(({ of }, c) => Math.abs(of[q]! - now[c]!.of[q]!) > SEEN))) { out[q] = 1; next.push(q); } }
+    edge = next;
+  }
+  return out;
+}
 
 /** 0 to 1 for each pixel. `isKept`: nothing is laid on there, whatever changed. */
 export function coverOf(taken: Uint8Array, was: Planes, now: Planes, { hair, nearLimit }: Change, isKept: (p: number) => boolean): Plane {
-  const { height, width } = hair, long = Math.max(width, height), scale = long / 1400, rim = away((p) => taken[p] === 1, width, height, 4), wanted = taken.map((_, p) => (rim[p]! <= RIM * scale ? 1 : 0)), cost = new Float32Array(wanted.length), far = new Float32Array(wanted.length).fill(9), light = made(hair, () => 0), odd = made(hair, () => 0);
+  const { height, width } = hair, long = Math.max(width, height), scale = long / 1400, wanted = rimmed(taken, was, now, width, Math.max(2, Math.round(RIM * scale))), cost = new Float32Array(wanted.length), far = new Float32Array(wanted.length).fill(9), light = made(hair, () => 0), odd = made(hair, () => 0);
   // Only what lies beside the wanted places is compared: a dark lamp that is gone would else speak for the wall beside it.
   const fine = Math.max(1, Math.round(long / 800)), wide = Math.max(5, Math.round(long / 110)), beside = made(hair, (p) => (wanted[p] ? 0 : 1)), few = soft(beside, fine), many = softer(beside, wide);
   was.forEach((of, c) => {

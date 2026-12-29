@@ -16,9 +16,11 @@ export interface Places { readonly at: Uint8Array; readonly all: readonly Place[
 /** A place needs something in it that is this much clearer than what just counts, or it must be this large (of the picture). */
 const CLEAR = 1.4, LARGE = 0.0006, LEAST = 0.00002;
 /** Closer than this, in shares of the long edge, a small place belongs to the next one. */
-const NEAR = 0.03, SMALL = 0.0015;
+const NEAR = 0.02, SMALL = 0.0015;
 /** Above this it is another color and not the same thing drawn anew, however well its lines fit. */
 const RECOLORED = 26, SPECK = 0.0004;
+/** A pixel that is so much another one is no drift, and some of them together are a thing that is gone, however faint the rest of the place is. */
+const STRONG = 45;
 
 interface Bit { at: number[]; box: { left: number; top: number; right: number; bottom: number }; size: number; isRedrawn: boolean }
 
@@ -28,17 +30,18 @@ export function placesIn(change: Change, was: Pixels, now: Pixels, most: number)
   for (let start = 0; start < count; start += 1) {
     if (seen[start] || much[start]! <= 1) continue;
     const place = [start], box = { left: width, top: height, right: 0, bottom: 0 };
-    let clear = 0, near = 0;
+    let clear = 0, near = 0, strong = 0;
     seen[start] = 1;
     for (let n = 0; n < place.length; n += 1) {
       const p = place[n]!, x = p % width, y = (p - x) / width;
       if (much[p]! > CLEAR) clear += 1;
       near += change.near.of[p]!;
+      if (change.near.of[p]! > STRONG) strong += 1;
       box.left = Math.min(box.left, x); box.right = Math.max(box.right, x + 1); box.top = Math.min(box.top, y); box.bottom = Math.max(box.bottom, y + 1);
       for (const q of [x ? p - 1 : -1, x < width - 1 ? p + 1 : -1, p - width, p + width]) if (q >= 0 && q < count && !seen[q] && much[q]! > 1) { seen[q] = 1; place.push(q); }
     }
     if (place.length < count * LEAST || clear < count * LEAST / 2 && place.length < count * LARGE) continue;
-    const room = within(wider(box, Math.max(10, Math.round((box.right - box.left + box.bottom - box.top) * 0.2))), { width, height }), isFaint = near / place.length < RECOLORED;
+    const room = within(wider(box, Math.max(10, Math.round((box.right - box.left + box.bottom - box.top) * 0.2))), { width, height }), isFaint = near / place.length < RECOLORED && strong < Math.max(count * LEAST, place.length * 0.03);
     bits.push({ at: place, box, size: place.length, isRedrawn: isFaint && (place.length < count * SPECK ? (sameDrawing(was, now, room) ?? 0) > 0.6 : sameDrawing(was, now, box) !== null && liesThere(was, now, box)) });
   }
   joined(bits, width, height);
