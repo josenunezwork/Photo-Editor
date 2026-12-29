@@ -159,8 +159,6 @@ import { HUB_FOLDER_MATCH_COPY } from '@/ui/hub/hubFolderMatchCopy';
 import { dropFolderScanOptions, hubDropRoutesToProject, requestDropProject } from '@/ui/hub/hubDropProject';
 import {
   liveSessionIsTransientDocument,
-} from '@/ui/canvas/pixelOps/spatialContentAwareFill';
-import {
   transientRecoveryCheckpointDisposition,
   transientSourceRestorationHolds,
 } from '@/ui/canvas/transientDocumentLifecycle';

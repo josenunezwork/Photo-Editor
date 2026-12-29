@@ -6,7 +6,7 @@
  * the surrounding destination so the patch has no visible seam. This is the same
  * math GIMP's heal tool and Photoshop's healing brush use.
  *
- * The membrane is the harmonic function of `solveLaplaceFill` in `@/lib/poisson`:
+ * The membrane is a harmonic function:
  *
  *   result = source + membrane
  *
@@ -16,7 +16,7 @@
  * ∇²source) untouched while forcing the boundary to match the destination
  * (result = source + (dest − source) = dest at the seam).
  *
- * The sRGB membrane keeps that solver's byte semantics: the boundary
+ * The sRGB membrane works in bytes: the boundary
  * correction is `dest − source` clamped to −128..127 (the `128 + d` byte
  * encoding), and the solved membrane rounds to whole levels; a multigrid
  * solve reaches it in a few cycles. Corrections beyond ±127
@@ -50,9 +50,8 @@ export interface HealOptions {
 /**
  * Solve the harmonic correction membrane (dest − source) over the hole.
  *
- * Same system and byte semantics as the plain `solveLaplaceFill` route (the
- * correction clamps to −128..127, the result rounds to whole levels and
- * clamps the same way), solved with {@link solveByteHealMembrane} so a wide
+ * The correction clamps to −128..127 and the result rounds to whole levels and
+ * clamps the same way. Solved with {@link solveByteHealMembrane} so a wide
  * brush dab settles in a few multigrid cycles instead of hundreds of sweeps.
  */
 function solveMembrane(
