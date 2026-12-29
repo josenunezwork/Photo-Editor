@@ -22,6 +22,7 @@ import {
   type ChunkPolicyModuleInfo,
   type GetChunkPolicyModuleInfo,
   isEagerReachable,
+  createCanvasChunkRule,
   createIconChunkRule,
   iconFilesNamedBy,
   startupIconFiles,
@@ -289,6 +290,24 @@ describe('startupIconFiles', () => {
     expect(place('search', ['hub', 'panel'])).toBe('icons');
     expect(place('curves', [])).toBe('icons-lazy');
     expect(place('curves', ['panel'])).toBe('menu-rare-icons');
+  });
+});
+
+describe('the canvas file', () => {
+  it('holds what only the canvas reads, and nothing recovery reads as well', () => {
+    const graph: Record<string, { imports?: string[]; later?: string[] }> = {
+      main: { imports: ['shell'], later: ['/src/ui/canvas/CanvasView.tsx', 'recovery'] },
+      shell: {},
+      recovery: { later: ['restore'] },
+      restore: { imports: ['/src/shared.ts'] },
+      '/src/ui/canvas/CanvasView.tsx': { imports: ['shell', '/src/shared.ts', '/src/paint.ts'], later: ['/src/dialog.ts'] },
+      '/src/shared.ts': {}, '/src/paint.ts': { imports: ['/src/brush.ts'] }, '/src/brush.ts': {}, '/src/dialog.ts': {},
+    };
+    const lookup: GetChunkPolicyModuleInfo = (id) => graph[id] ? {
+      isEntry: id === 'main', importers: [], dynamicImporters: [], importedIds: graph[id].imports ?? [], dynamicallyImportedIds: graph[id].later ?? [],
+    } : null;
+    const isCanvasOnly = createCanvasChunkRule();
+    expect(Object.keys(graph).filter((id) => isCanvasOnly(id, lookup, () => Object.keys(graph)))).toEqual(['/src/ui/canvas/CanvasView.tsx', '/src/paint.ts', '/src/brush.ts']);
   });
 });
 

@@ -1090,14 +1090,15 @@ describe('manualChunks dispatches every source pin through the shared resolver',
   // this source-level assertion independent of the pin registry so a future
   // per-root arm or a second resolver call cannot silently change precedence.
   it('calls the resolver once and returns its first matching pin before vendor routing', () => {
-    const manualChunksStart = viteConfigSource.indexOf('manualChunks(id, { getModuleInfo }) {');
+    const manualChunksStart = viteConfigSource.indexOf('manualChunks(id, { getModuleIds, getModuleInfo }) {');
     const manualChunksEnd = viteConfigSource.indexOf('\n        },', manualChunksStart);
     expect(manualChunksStart).toBeGreaterThan(-1);
     expect(manualChunksEnd).toBeGreaterThan(manualChunksStart);
 
     const manualChunksSource = viteConfigSource.slice(manualChunksStart, manualChunksEnd);
-    expect(manualChunksSource).toContain(
-      'const pinnedChunk = manualChunkForPinnedSource(id, cspBuildMode);\n          if (pinnedChunk !== undefined) return pinnedChunk;',
+    // Only the canvas's own file comes between the two, and only for the pins of the start.
+    expect(manualChunksSource).toMatch(
+      /const pinnedChunk = manualChunkForPinnedSource\(id, cspBuildMode\);\n(?: *\/\/.*\n)* *if \(\(pinnedChunk === undefined \|\| pinnedChunk === 'editor-core' \|\| pinnedChunk === 'start-up-shared'\) && isCanvasOnly\(.*\)\) return 'canvas-core';\n *if \(pinnedChunk !== undefined\) return pinnedChunk;/,
     );
     expect(manualChunksSource.match(/manualChunkForPinnedSource\(id, cspBuildMode\)/g)).toHaveLength(1);
     expect(manualChunksSource.indexOf('if (pinnedChunk !== undefined) return pinnedChunk;'))

@@ -28,8 +28,8 @@ vi.stubGlobal(
   },
 );
 
-vi.mock('@/ui/canvas/CanvasView', () => ({
-  CanvasView: () => <div id="canvas-workspace" />,
+vi.mock('@/ui/hub/EditorStage', () => ({
+  EditorStage: () => <div id="canvas-workspace" />,
 }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
   useOptionalCanvasActions: () => null,

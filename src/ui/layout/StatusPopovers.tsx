@@ -3,9 +3,9 @@ import type { ReactNode } from 'react';
 import { getLayerChildren } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import { TOOL_LABELS, type ToolId } from '@/model/toolRegistry';
-import { formatDpi, formatMegapixels } from '@/lib/document/documentStats';
-import { documentMemoryStatusMeta, documentStructureStatusMeta } from '@/lib/document/documentStatusCopy';
+import { documentStructureStatusText, estimateDocumentMemoryBytes, formatDpi, formatMegapixels } from '@/lib/document/documentStats';
 import { groupContentBounds } from '@/lib/layer/groupContentBounds';
+import { byteSizeText } from '@/lib/shell/byteFormat';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { currentPlatformLabel, SHORTCUTS, shortcutGlyphLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
 import { statusBarColorPipelineMeta, statusBarTargetMeta } from '@/lib/shell/statusBar';
@@ -107,8 +107,8 @@ export function DocumentFactsCard({ onImageSize }: { onImageSize: () => void }) 
       <Fact name="Size" value={dimensionText(document.width, document.height)} detail={formatMegapixels(document.width * document.height)} />
       <Fact name="Print resolution" value={formatDpi(document.dpi) + ' ppi'} />
       <Fact name="Color" value={color!} detail={profile.join(' · ')} />
-      <Fact name="Contents" value={documentStructureStatusMeta(document).label} />
-      <Fact name="Memory in use" value={documentMemoryStatusMeta(document, history).label} />
+      <Fact name="Contents" value={documentStructureStatusText(document)} />
+      <Fact name="Memory in use" value={byteSizeText(estimateDocumentMemoryBytes(document, history))} />
     </dl>
     <div className="h-px bg-hairline" />
     <h2 className={HEADING}>Active layer</h2>

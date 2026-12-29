@@ -35,8 +35,3 @@ export function guideLayoutLines(size: GuideBounds, layout: GuideLayout): GuideL
   const line = (orientation: GuideOrientation) => (position: number): GuideLine => ({ orientation, position });
   return [...across.map(line('vertical')), ...down.map(line('horizontal'))];
 }
-
-/** The lines no guide already marks, so laying the same grid twice never stacks guides. */
-export function newGuideLines(lines: readonly GuideLine[], guides: readonly GuideLine[]): GuideLine[] {
-  return lines.filter((line) => !guides.some((guide) => guide.orientation === line.orientation && Math.abs(guide.position - line.position) < 1e-6));
-}

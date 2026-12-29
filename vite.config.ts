@@ -32,6 +32,7 @@ import {
   AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS,
   AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS,
   isEagerReachable,
+  createCanvasChunkRule,
   createIconChunkRule,
   isLutPickerOnDemandChunkName,
   isPixelProvenanceOnDemandChunkName,
@@ -2844,6 +2845,7 @@ export default defineConfig(({ command }) => {
   const agentRunFlags = resolveAgentRunBuildFlags(command, process.env);
   // One reachability memo per build (see scripts/chunk-policy.ts).
   const chunkPolicyCache = new Map<string, boolean>();
+  const isCanvasOnly = createCanvasChunkRule();
   const iconChunk = createIconChunkRule(chunkPolicyCache, source => isBackgroundSource(source, cspBuildMode));
   const sharedLazyWasmState = createSharedLazyWasmBuildState();
   const speed = buildSpeedOptions(process.env);
@@ -2916,7 +2918,7 @@ export default defineConfig(({ command }) => {
         // bust them. React and the rest stay in `vendor` — splitting React out
         // too creates a vendor<->react import cycle for no caching win. PSD
         // parsing stays isolated so its on-demand import does not inflate startup.
-        manualChunks(id, { getModuleInfo }) {
+        manualChunks(id, { getModuleIds, getModuleInfo }) {
           if (id === exportJpegEncoderPath) return 'export-jpeg-encoder';
           // Workers also decode images; the interop helper must not pull the DOM-owning vendor bundle into them.
           if (id === '\0commonjsHelpers.js') return 'worker-codec-core';
@@ -2924,6 +2926,8 @@ export default defineConfig(({ command }) => {
           // first matching exact or prefix pin, preserving every root's routing
           // without duplicating that ordered dispatch here.
           const pinnedChunk = manualChunkForPinnedSource(id, cspBuildMode);
+          // These two are part of the start: what only the canvas needs of them goes with the canvas, or the start would import its file.
+          if ((pinnedChunk === undefined || pinnedChunk === 'editor-core' || pinnedChunk === 'start-up-shared') && isCanvasOnly(id, getModuleInfo, getModuleIds)) return 'canvas-core';
           if (pinnedChunk !== undefined) return pinnedChunk;
           // The generated helper depends on the core preload guard and has no source map of its own.
           if (id === '\0vite/preload-helper.js') return 'worker-codec-core';
