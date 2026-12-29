@@ -27,7 +27,7 @@ const noStraightLine: NonNullable<CanvasInteractionPorts['straightPaintGesture']
   prepare: () => null, move: vi.fn(), publishing: vi.fn(), settle: vi.fn(), retire: () => false, leave: vi.fn(), shift: vi.fn(),
 };
 
-function Canvas({ beginInlineTextPlacement, compositor = null, cropCompletion, geometry = vi.fn(), guides = false, initialInteraction = null, openImage = async () => undefined, rulers = guides, snap = false, showToast = vi.fn() }: {
+function Canvas({ beginInlineTextPlacement, compositor = null, cropCompletion, geometry = vi.fn(), guides = false, initialInteraction = null, openImage = async () => undefined, openFiles, rulers = guides, snap = false, showToast = vi.fn() }: {
   readonly beginInlineTextPlacement?: CanvasInteractionPorts['beginInlineTextPlacement'];
   readonly compositor?: Compositor | null;
   readonly cropCompletion?: CanvasInteractionPorts['cropPreviewCompletionRef'];
@@ -36,6 +36,7 @@ function Canvas({ beginInlineTextPlacement, compositor = null, cropCompletion, g
   readonly guides?: boolean;
   readonly initialInteraction?: CanvasInteraction | null;
   readonly openImage?: CanvasInteractionPorts['openImageInDocumentTab'];
+  readonly openFiles?: CanvasInteractionPorts['handleCanvasDrop'];
   readonly rulers?: boolean;
   readonly snap?: boolean;
   readonly showToast?: CanvasInteractionPorts['showToast'];
@@ -52,7 +53,7 @@ function Canvas({ beginInlineTextPlacement, compositor = null, cropCompletion, g
     activeEditTarget: editor.activeEditTarget, toolOptions: editor.toolOptions,
     foregroundColor: editor.foregroundColor, backgroundColor: editor.backgroundColor,
     showRulers: rulers, showGuides: guides, snapToGuides: snap,
-    openImageInDocumentTab: openImage, showToast, setCursor: editor.setCursor,
+    openImageInDocumentTab: openImage, handleCanvasDrop: openFiles, showToast, setCursor: editor.setCursor,
     beginInlineTextEdit: () => false, commitInlineTextEdit: () => ({ kind: 'settled', status: 'inactive' }),
     beginInlineTextPlacement,
     inlineTextEdit: null, showZoomReadout: vi.fn(), setViewport: editor.setViewport,
@@ -563,6 +564,22 @@ describe('Cmd/Ctrl+V on the canvas', () => {
     paste({ files: [new File([new Uint8Array(4)], 'shot.png', { type: 'image/png' })] });
     expect(openImage).toHaveBeenCalledExactlyOnceWith(expect.any(File), 'place', { recordRecent: false, pasted: true });
     await vi.waitFor(() => expect(showToast).toHaveBeenCalledExactlyOnceWith('Finish the active edit first.', 'error'));
+  });
+
+  it('hands over every one of several copied files, and one picture in two formats as one', () => {
+    const openImage = vi.fn(async () => undefined);
+    const openFiles = vi.fn(async () => undefined);
+    useEditorStore.getState().setDocument(createBlankDocument(100, 100, 'Paste'));
+    useEditorStore.setState({ activeTool: 'move', hubOpen: false });
+    render(<Canvas openFiles={openFiles} openImage={openImage} />);
+    const file = (name: string, type: string) => new File([new Uint8Array(4)], name, { type });
+    const copied = [file('mug.jpg', 'image/jpeg'), file('lamp.png', 'image/png'), file('prices.pdf', 'application/pdf')];
+    paste({ files: copied });
+    expect(openFiles).toHaveBeenCalledExactlyOnceWith(copied, []);
+    expect(openImage).not.toHaveBeenCalled();
+    paste({ files: [file('image.jpg', 'image/jpeg'), file('image.png', 'image/png')] });
+    expect(openFiles).toHaveBeenCalledOnce();
+    expect(openImage).toHaveBeenCalledOnce();
   });
 
   it('opens a pasted image without the notice', () => {

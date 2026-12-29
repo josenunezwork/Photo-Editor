@@ -75,7 +75,7 @@ function evaluate(seed: Seed) {
 }
 
 describe('catalogueStage: a change kept in the editor and not saved in the project', () => {
-  const base = { photoCount: 24, run: null, importStatus: null, importResult: null, exportRun: null, waiting: null, secondaryWaiting: null, cullWaiting: null,
+  const base = { photoCount: 24, run: null, importing: null, importResult: null, exportRun: null, waiting: null, secondaryWaiting: null, cullWaiting: null,
     keptCount: 23, originals: 0, leftOut: 0, canChooseLook: true } as const;
   it('never says there are no changes, and names it beside the ones that are saved', () => {
     const line = (changed: number, unsaved?: number) => catalogueStage({ ...base,

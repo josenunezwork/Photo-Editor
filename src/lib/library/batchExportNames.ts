@@ -18,13 +18,16 @@ export function exportNameKey(name: string): string {
 const UNSAFE_FILENAME_CHARS = /[\u0000-\u001f\u007f-\u009f\\/:*?"<>|]+/g;
 const EDGE_UNSAFE_OR_DOT_SPACE = /^[\u0000-\u001f\u007f-\u009f\\/:*?"<>|.\s]+|[\u0000-\u001f\u007f-\u009f\\/:*?"<>|.\s]+$/g;
 
-/** A trailing `.ext` with at least one letter; an all-digit suffix (`Look 1.5`) is a version and stays. */
-const TRAILING_EXTENSION = /\.(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{1,16}$/;
+/**
+ * The ending of a file, by the kinds that are opened or made here. Only these: a title often has its ending taken off
+ * already, and what is left of `lamp.black` and `lamp.white` tells the two apart.
+ */
+const TRAILING_EXTENSION = /\.(?:jpe?g|jpe|jfif|png|webp|gif|bmp|tiff?|avif|jxl|hei[cf]|hif|psd|psb|ora|xcf|gates|gimpshop|dng|nef|nrw|arw|cr[23]|raf|orf|rw2|pef|srw|svg|pdf|mp4|m4v|mov|webm|zip|gz)$/i;
 const WINDOWS_RESERVED_STEM = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\s*\..*)?$/i;
 
 /**
  * Sanitize a document title into a safe base filename (no extension). Strips a
- * trailing extension (not an all-digit suffix such as `2.0`), keeps valid filename characters (including hyphens,
+ * file ending (not what else follows a dot, such as `2.0` or `lamp.black`), keeps valid filename characters (including hyphens,
  * underscores, and internal spaces) intact, replaces only characters a file
  * system cannot hold with `_`, and falls back to `document` when empty.
  */

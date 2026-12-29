@@ -37,6 +37,8 @@ export interface CanvasKeyboardInteractionPorts {
   readonly ownsActiveCanvasDrag?: () => boolean;
   /** A pasted image has no file to reopen, so paste always asks for `recordRecent: false`. */
   readonly openImage: (file: File, mode: 'open' | 'place', options: { recordRecent: false }) => Promise<void>;
+  /** Several files copied in Finder take the way of a drop: tabs, or a project from the start screen. */
+  readonly openPastedFiles?: (files: File[]) => Promise<void>;
   readonly showError: (error: unknown) => void;
   /** Cmd/Ctrl+V reached the canvas but the clipboard holds no image. */
   readonly showNoImage?: () => void;
@@ -278,6 +280,12 @@ export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPor
           if (image) return ports.openImage(image, intent, { recordRecent: false });
           ports.showNoImage?.();
         }).catch(ports.showError);
+        return;
+      }
+      // One copied picture can come in several formats, all named `image.*`; anything else is that many files.
+      if (ports.openPastedFiles && files.length > 1 && !files.every(({ name }) => /^image\.[a-z0-9]+$/iu.test(name))) {
+        event.preventDefault();
+        ports.openPastedFiles(files).catch(ports.showError);
         return;
       }
       if (!pastedFile) {

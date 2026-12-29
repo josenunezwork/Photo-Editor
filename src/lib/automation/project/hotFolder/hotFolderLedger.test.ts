@@ -4,7 +4,7 @@ import {
   HotFolderLedgerDamagedError,
   hotFolderEarlierKey,
   hotFolderSourcePath,
-  isHotFolderOwnOutput,
+  hotFolderOutputMarks,
   isNewToHotFolderLedger,
   parseHotFolderLedger,
   serializeHotFolderLedger,
@@ -58,7 +58,7 @@ describe('hot folder ledger', () => {
     expect(isNewToHotFolderLedger(ledger, 'bad.jpg', 1, 2)).toBe(false);
     expect(isNewToHotFolderLedger(ledger, 'bad.jpg', 7, 8)).toBe(false);
     expect(isNewToHotFolderLedger(ledger, 'new.jpg', 1, 2)).toBe(true);
-    expect(isHotFolderOwnOutput(ledger, 'o/bad.png')).toBe(false);
+    expect(hotFolderOutputMarks(ledger, 'o/bad.png').size).toBe(0);
     const later = withHotFolderLedgerEntry(ledger, 'new.jpg', { size: 1, modified: 2, state: 'queued', updatedAt: 4 });
     const saved = JSON.parse(new TextDecoder().decode(serializeHotFolderLedger(later))) as { entries: Record<string, unknown> };
     expect(saved.entries['bad.jpg']).toEqual(bad);
@@ -74,9 +74,9 @@ describe('hot folder ledger', () => {
   });
 
   it('knows which outputs are its own', () => {
-    const ledger = withHotFolderLedgerEntry(emptyHotFolderLedger(), 'a.jpg', { size: 3, modified: 10, state: 'done', output: 'o/a.png', updatedAt: 1 });
-    expect(isHotFolderOwnOutput(ledger, 'o/a.png')).toBe(true);
-    expect(isHotFolderOwnOutput(ledger, 'o/b.png')).toBe(false);
+    const ledger = withHotFolderLedgerEntry(emptyHotFolderLedger(), 'a.jpg', { size: 3, modified: 10, state: 'done', output: 'o/a.png', outputSha256: 'ab', updatedAt: 1 });
+    expect([...hotFolderOutputMarks(parseHotFolderLedger(serializeHotFolderLedger(ledger)), 'o/a.png')]).toEqual(['ab']);
+    expect(hotFolderOutputMarks(ledger, 'o/b.png').size).toBe(0);
   });
 
   it('an earlier photo\'s second key names its watched file, and a version-1 ledger with it still parses', () => {

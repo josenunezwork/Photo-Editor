@@ -34,6 +34,7 @@ function setup(opts: { run?: HotFolderRunResult; reshot?: HotFolderDeps['reshot'
     },
     isIngestable: name => name.endsWith('.jpg'),
     projectDeleted: opts.deleted ?? (() => false),
+    isOriginal: async () => false,
     addPhoto: async () => { const documentId = `doc${++ids}`; heads.set(documentId, 'h0'); return { kind: 'added', documentId, head: 'h0' }; },
     runLook: async () => opts.run ?? 'started',
     photoHead: id => heads.get(id) ?? null,

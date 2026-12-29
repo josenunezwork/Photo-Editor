@@ -53,6 +53,7 @@ import { localMethodWorkingSource, resampleAlphaArea } from '@/lib/automation/ge
 import { planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
 import type { BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import type { LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
+import { outlineAtFullSize } from '@/lib/marketplace/outlineAtFullSize';
 import { mendOutline } from '@/lib/marketplace/outlineFromPhoto';
 import { solidSourceAlpha } from '@/lib/selection/sourceAlphaCoverage';
 import { cutoutDoubt, flattenStraightAlphaOverColor, isCutoutPhoto, preparePixels, readTransparentBitmap, type PreparePixels } from './sourceAlpha';
@@ -596,6 +597,12 @@ async function postRenderedOutput(url: string, parts: readonly ArrayBufferView[]
   if (!res.ok) throw new Error(`Failed posting binary output (${res.status})`);
 }
 
+/** A mask as large as it stands in the output, for checks that count output pixels. */
+function atScale(mask: Uint8Array, from: Size, scale: number): { alpha: Float32Array; size: Size } {
+  const size = { width: Math.max(1, Math.round(from.width * scale)), height: Math.max(1, Math.round(from.height * scale)) };
+  return { alpha: Float32Array.from(resampleAlphaArea(mask, from.width, from.height, size.width, size.height), v => v / 255), size };
+}
+
 export async function renderCandidateInBrowser(request: RenderCandidateRequest): Promise<RenderCandidateResponse> {
   const compositor = ensureCompositor();
   const controller = new AbortController();
@@ -673,7 +680,7 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
     // An outline that took in old backdrop, or left product out, is redrawn where the photo's own edge runs.
     const outline = cached.cutoutMethod === 'none' || cached.cutoutMethod === 'alpha-input' ? null
       : mendOutline({ width, height, rgba: fullRgba }, fullAlpha, backgroundRgb);
-    if (outline) fullAlpha = outline.mask;
+    if (outline) fullAlpha = outlineAtFullSize({ width, height, rgba: fullRgba }, outline.mask) ?? outline.mask;
     // On the photo as it came, before any tone change. A photo with its own transparency is trimmed to its product on purpose.
     const renderNotes = cached.cutoutMethod === 'none' || cached.cutoutMethod === 'alpha-input' ? []
       : prepareRenderNotes(findProductCuts({ width, height, rgba: fullRgba }, fullAlpha, cached.sweep));
@@ -840,7 +847,7 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
 
       const renderHolds = prepareRenderHolds(outlineRenderHolds({ cutoutMethod: cached.cutoutMethod, framedBySourceBounds: !linked,
         speck: () => (sourceSpeck ??= speckSetsFraming(fullAlpha, { width, height })),
-        output: { width: framed.width, height: framed.height }, outputAlpha: framed.alpha }), { ...framed, outlineHeld: outline?.held });
+        output: { width: framed.width, height: framed.height }, outputAlpha: framed.alpha, undrawn: outline && outline.mask !== fullAlpha ? atScale(outline.mask, { width, height }, framed.transform.scale) : null }), { ...framed, outlineHeld: outline?.held });
       renderedSizes.push({
         name: target.name,
         ...(renderHolds.length ? { renderHolds } : {}),

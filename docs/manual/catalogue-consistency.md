@@ -48,7 +48,7 @@ Every photo ends with one word in `manifest.json` and on the sheet:
 
 A command ends with `0` when nothing needs you, `2` when some photos do, and `1` when it could not run. The same command
 again continues an interrupted run and makes only what changed. `--resume` goes on with other settings, `--fresh` makes
-everything again; a picture that is replaced is kept in `.replaced-outputs`.
+everything again; a picture that is replaced, or whose photo you took out of the folder, is kept in `.replaced-outputs`.
 
 ## Never change light or color
 

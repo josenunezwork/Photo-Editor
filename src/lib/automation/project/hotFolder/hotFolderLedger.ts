@@ -19,6 +19,8 @@ export interface HotFolderLedgerEntry {
   readonly submitted?: true;
   /** The relative path of the result this hot folder wrote. */
   readonly output?: string;
+  /** SHA-256 of what was written there. Without it, or when the file no longer matches, the file is not replaced. */
+  readonly outputSha256?: string;
   readonly updatedAt: number;
 }
 
@@ -43,6 +45,7 @@ function readEntry(value: unknown): HotFolderLedgerEntry | null {
   if (raw.documentId !== undefined && !isShortString(raw.documentId)) return null;
   if (raw.head !== undefined && !isShortString(raw.head)) return null;
   if (raw.output !== undefined && !isShortString(raw.output)) return null;
+  if (raw.outputSha256 !== undefined && !isShortString(raw.outputSha256)) return null;
   if (raw.submitted !== undefined && raw.submitted !== true) return null;
   return {
     size: raw.size, modified: raw.modified, state: raw.state as HotFolderLedgerState, updatedAt: raw.updatedAt,
@@ -50,6 +53,7 @@ function readEntry(value: unknown): HotFolderLedgerEntry | null {
     ...(raw.head !== undefined ? { head: raw.head as string } : {}),
     ...(raw.submitted === true ? { submitted: true as const } : {}),
     ...(raw.output !== undefined ? { output: raw.output as string } : {}),
+    ...(raw.outputSha256 !== undefined ? { outputSha256: raw.outputSha256 as string } : {}),
   };
 }
 
@@ -98,9 +102,9 @@ export function isNewToHotFolderLedger(ledger: HotFolderLedger, path: string, si
   return !entry || entry.size !== size || entry.modified !== modified;
 }
 
-/** True when `output` is a path this hot folder wrote itself, so it may replace it. */
-export function isHotFolderOwnOutput(ledger: HotFolderLedger, output: string): boolean {
-  return Object.values(ledger.entries).some(entry => entry.output === output);
+/** SHA-256 of what this hot folder wrote at `output`, by its entries; empty when it wrote nothing there. */
+export function hotFolderOutputMarks(ledger: HotFolderLedger, output: string): ReadonlySet<string> {
+  return new Set(Object.values(ledger.entries).flatMap(entry => (entry.output === output && entry.outputSha256 ? [entry.outputSha256] : [])));
 }
 
 /**
