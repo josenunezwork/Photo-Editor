@@ -42,3 +42,8 @@ on the owner's order to measure any model on the same wishes.
   encoded outside the box by the app's own code, so a program works on pixels only.
 - **The app itself says what a person must know of a copy** (old words in a picture, a finished picture that could not be drawn
   anew), so it does not depend on the program passing it on.
+- **Places in a picture count from its own corner.** A cut part used to keep its place on the canvas, and programs that counted
+  from 0 painted nothing. The price: a program that counted from the canvas now stops with a sentence that says so.
+- **A program's own names win over commands**, so a new command can never break a program that uses its name.
+- **A group cannot be removed with a layer in it that the same program made.** Programs lost their own work that way unseen.
+- **Our code says what a look misses:** words that run off the page, and changed words in a hidden group.
