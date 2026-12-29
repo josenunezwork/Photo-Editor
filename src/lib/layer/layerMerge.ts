@@ -51,7 +51,8 @@ export function mergeDownMayLookDifferent(document: Document, activeLayer: Layer
   return (lowerLayer.type === 'adjustment' && lowerDraws)
     || (activeDraws && !activeClipsToLower && (activeLayer.type === 'adjustment'
       || (lowerDraws && (mixesWithBackdrop(activeLayer) || mixesWithBackdrop(lowerLayer)))))
-    || (lowerLayer.clipToBelow && !activeLayer.clipToBelow && activeDraws)
+    // Two clipped layers cover a see-through base a little more than the one that takes their place.
+    || (lowerLayer.clipToBelow && activeDraws && (lowerDraws || !activeLayer.clipToBelow))
     || Boolean(above?.clipToBelow && !activeLayer.clipToBelow && layerCanBeClippingBase(activeLayer) && lowerDraws);
 }
 

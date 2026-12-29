@@ -46,4 +46,7 @@ export function tiePointMove(command: Command): void {
   if (publishing && !moves.has(command)) moves.set(command, publishing);
 }
 
+/** Whether the step being published now moves every point of the picture. */
+export const isPublishingPointMove = (): boolean => publishing !== null;
+
 export const canvasPointMoveOf = (command: Command): CanvasPointMove | null => moves.get(command) ?? null;
