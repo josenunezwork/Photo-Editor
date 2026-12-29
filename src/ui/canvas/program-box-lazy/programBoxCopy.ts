@@ -29,7 +29,7 @@ export function sentWords(writer: ProgramWriter, files: readonly { readonly name
   const { look } = gearOf(writer.id), name = writerName(writer);
   const why = look === 'never' ? 'If the program has to look closer, has a mistake, or its result looks wrong to the app' : `So that ${name} can check the result`;
   const back = ['what it printed (this can hold words, sizes and dates from your files)', 'the layers and words of what it made', ...(hasPicture ? ['small pictures of it, with the changed part close up'] : [])];
-  return `${name} gets ${what}, with your own sign-in. The ${files ? 'files themselves stay' : 'photo itself stays'} on this Mac. ${why}, this goes back, too, at most ${String(turnsFor(look) - 1)} times: ${back.slice(0, -1).join(', ')} and ${back.at(-1)!}.`;
+  return `${name} gets ${what}, with your own sign-in. The ${files ? 'files themselves stay' : 'photo itself stays'} on this Mac.\n${why}, this goes back, too, at most ${String(turnsFor(look) - 1)} times: ${back.slice(0, -1).join(', ')} and ${back.at(-1)!}.`;
 }
 
 const WRITER_TROUBLES: Readonly<Record<WriterTrouble, string>> = {

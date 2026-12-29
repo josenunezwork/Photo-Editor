@@ -28,7 +28,7 @@ export function WishCard({ busy, files, glance, label, onSend, onWriter, prompt,
   return (
     <div className="flex flex-col gap-2 rounded-floating bg-panel-raised p-3">
       {writers.length > 1 ? <div className="flex items-center gap-2 text-[12px] text-secondary"><span className="shrink-0">{COPY.writer}</span><Select className="min-w-0 flex-1" disabled={busy} label={COPY.writer} onChange={onWriter} options={options} value={writer.id} /></div> : null}
-      <p className="text-[12px] leading-4 text-secondary">{sentWords(writer, files, sends)}</p>
+      <p className="whitespace-pre-line text-[12px] leading-4 text-secondary">{sentWords(writer, files, sends)}</p>
       {url ? <img alt="" className={`max-h-32 self-start rounded border border-border ${sends ? '' : 'opacity-40'}`} src={url} /> : null}
       {picture ? <Checkbox checked={ticked} disabled={busy} label={<span className="text-[12px] text-primary">{COPY.picture}</span>} onChange={event => setTicked(event.currentTarget.checked)} /> : null}
       <details className="text-[12px] text-secondary">
