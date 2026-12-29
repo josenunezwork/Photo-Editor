@@ -46,8 +46,8 @@ export function realIn(was: Planes, now: Planes, isThere: (p: number) => boolean
   }
   settled(was, now, weight, lights, raw);
   light = lightsOf(asked, weight, by);
-  const lit = [0, 1, 2].map(() => made(a, () => 0)), full = shrunk(made(weight, (p) => weight.of[p]! + 0.0005));
-  for (let p = 0; p < weight.of.length; p += 1) if (weight.of[p]! > 0) { relit(OUT, was[0].of[p]!, was[1].of[p]!, was[2].of[p]!, light.was[0].of[p]!, light.was[1].of[p]!, light.was[2].of[p]!, light.now[0].of[p]!, light.now[1].of[p]!, light.now[2].of[p]!); for (let c = 0; c < 3; c += 1) lit[c]!.of[p] = (now[c]!.of[p]! - OUT[c]!) * weight.of[p]!; }
+  const calm = made(weight, (p) => (Math.abs(a.of[p]!) + Math.abs(b.of[p]!) < CALM ? weight.of[p]! : 0)), lit = [0, 1, 2].map(() => made(a, () => 0)), full = shrunk(made(calm, (p) => calm.of[p]! + 0.0005));
+  for (let p = 0; p < calm.of.length; p += 1) if (calm.of[p]! > 0) { relit(OUT, was[0].of[p]!, was[1].of[p]!, was[2].of[p]!, light.was[0].of[p]!, light.was[1].of[p]!, light.was[2].of[p]!, light.now[0].of[p]!, light.now[1].of[p]!, light.now[2].of[p]!); for (let c = 0; c < 3; c += 1) lit[c]!.of[p] = (now[c]!.of[p]! - OUT[c]!) * calm.of[p]!; }
   const near = Math.max(2, Math.round(by / 4)), all = softer(full, near), rest = lit.map((one) => { const sum = softer(shrunk(one), near); return grown(made(sum, (p) => held(sum.of[p]! / all.of[p]!, -MOST_REST, MOST_REST)), weight); }) as unknown as Planes;
   // A soft rim to the inside: one step further out lies what was refused.
   const rim = Math.max(2, Math.round(by / 3)), eased = softer(made(weight, (p) => (weight.of[p]! > 0.5 ? 1 : 0)), rim);
@@ -84,7 +84,8 @@ function settled(was: Planes, now: Planes, weight: Plane, lights: readonly [Plan
   } }
 }
 
-const OUT = [0, 0, 0], MOST_REST = 12;
+/** On lines it says nothing: a stroke drawn bolder than it is would leave a gray haze around the real one. */
+const OUT = [0, 0, 0], MOST_REST = 12, CALM = 7;
 const brightness = (r: number, g: number, b: number): number => r * 0.3 + g * 0.59 + b * 0.11 + 4;
 const held = (v: number, least: number, most: number): number => (v < least ? least : v > most ? most : v);
 /** Into `out`: the photo's color `r g b` under the drawing's light; `w…` and `n…` are the slow light of photo and drawing there. */
