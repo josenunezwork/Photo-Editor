@@ -73,10 +73,11 @@ export const linesOf = (light: Plane, by: number): Plane => { const far = softer
 
 /** The value that `share` of them stay under; of a sample when there are many. */
 export function under(of: ArrayLike<number>, share: number, is?: (p: number) => boolean): number {
-  const step = Math.max(1, Math.floor(of.length / 60_000)), some: number[] = [];
-  for (let p = 0; p < of.length; p += step) if (!is || is(p)) some.push(of[p]!);
-  some.sort((one, other) => one - other);
-  return some[Math.min(some.length - 1, Math.floor(some.length * share))] ?? 0;
+  const step = Math.max(1, Math.floor(of.length / 40_000)), some = new Float32Array(Math.ceil(of.length / step));
+  let n = 0;
+  for (let p = 0; p < of.length; p += step) if (!is || is(p)) some[n++] = of[p]!;
+  const all = some.subarray(0, n).sort();
+  return all[Math.min(n - 1, Math.floor(n * share))] ?? 0;
 }
 
 /** How far each pixel is from the nearest one that `is`, in pixels (chamfer 3-4), at most `most`. */
