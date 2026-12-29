@@ -790,7 +790,6 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/lib/command/steps/namedTakeBack.ts',
   'src/lib/command/steps/plainFollowUp.ts',
   'src/lib/command/steps/plainWish.ts',
-  'src/lib/command/steps/productInFrame.ts',
   'src/lib/command/steps/sayFollowUpInFull.ts',
   'src/lib/command/steps/takeBackFollowUp.ts',
   'src/lib/command/steps/splitWishes.ts',
