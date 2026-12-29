@@ -28,6 +28,8 @@ export interface HistoryReplayQueuePorts {
     resume: (releaseUnreplayed: () => void) => void,
     onAborted?: (cause: 'superseded' | 'load-failed') => void,
   ) => () => boolean;
+  /** The steps are still on disk and nothing moved: without a word the press would look ignored. */
+  readonly tellStepsUnread: (direction: HistoryDirection | 'jump') => void;
 }
 
 /**
@@ -132,9 +134,10 @@ export function createHistoryReplayQueue(ports: HistoryReplayQueuePorts) {
         queuedHistorySteps = null;
         runQueued(steps, releaseUnreplayed);
       },
-      () => {
+      (cause) => {
         if (queuedHistorySteps === queue) queuedHistorySteps = null;
         reportDropped(steps);
+        if (cause === 'load-failed') ports.tellStepsUnread(typeof entry === 'string' ? entry : 'direction' in entry ? entry.direction : 'jump');
       },
     );
     queue = { steps, isCurrent };

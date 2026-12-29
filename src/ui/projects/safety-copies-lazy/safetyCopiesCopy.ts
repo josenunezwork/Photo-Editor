@@ -37,6 +37,7 @@ export const SAFETY_COPIES_COPY = {
   stopping: 'Stopping…',
   stopped: 'You stopped before this photo.',
   mended: 'The file that marks this folder was damaged or missing. It was written again, and the copies in the folder are still in use.',
+  folderLost: 'This browser no longer knows the folder for your safety copies, so nothing is copied now. Choose the same folder again to go on.',
   bringTitle: 'Bring Back Projects',
   chooseCopies: 'Choose the folder that holds your safety copies. This works on another Mac too, and after the browser’s data was cleared.',
   looking: 'Looking for copies…',
@@ -71,6 +72,9 @@ export function copiedText(folder: string, copiedAt: number | null, uncopied: re
   const but = [others > 0 ? `${countNoun(others, 'photo')} could not be copied` : null, unread > 0 ? `${countNoun(unread, 'photo')} could not be checked` : null];
   return uncopied.length === 0 ? text : `${text}, but ${but.filter(Boolean).join(' and ')}`;
 }
+
+export const renewedText = (projects: readonly string[]): string =>
+  `What this browser remembered about the ${projects.length === 1 ? 'copy' : 'copies'} of ${projects.join(', ')} was damaged, so ${projects.length === 1 ? 'it was' : 'they were'} checked and copied again.`;
 
 export const lookingText = (folder: string): string => `Looking at ${folder}…`;
 

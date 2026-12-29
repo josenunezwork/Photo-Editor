@@ -2,6 +2,7 @@ import { StorageFullError } from '@/lib/platform/storageFullCopy';
 import { EXPORT_DELIVERY_COPY, isWebpRefusal } from './exportDeliveryCopy';
 import { ExportEncodeStalledError } from './exportEncodePool';
 import { ExportSourceChangedError } from './exportSource';
+import { DownloadNotSavedError } from './saveToDownloads';
 
 export { EXPORT_DELIVERY_COPY, isWebpRefusal } from './exportDeliveryCopy';
 
@@ -34,6 +35,7 @@ export function assertExportByteLimit(byteLength: number, maxBytes: number | und
 
 export function exportDeliveryReason(error: unknown, status?: ExportDeliveryOutcome['status']): string {
   if (status === 'download-requested') return EXPORT_DELIVERY_COPY.publicationWarning;
+  if (error instanceof DownloadNotSavedError) return error.message;
   if (status === 'request-unconfirmed') return EXPORT_DELIVERY_COPY.unconfirmed;
   if (error instanceof ExportEncodeStalledError) return EXPORT_DELIVERY_COPY.stalled;
   if (error instanceof ExportRefusal || error instanceof StorageFullError || isWebpRefusal(error)) return error.message;

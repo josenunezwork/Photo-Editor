@@ -39,7 +39,7 @@ export function collectionDestinationIsLocal(project: LibraryProject, values: re
 }
 export function projectCollectionChoices(projects: readonly LibraryProject[], values: readonly unknown[], sourceId: string): ProjectCollectionChoice[] {
   const cloudProjects = new Set(values.map(cloudSidecarProjectId));
-  return projects.filter(project => project.id !== sourceId).map(project => ({ id: project.id,
+  return projects.filter(project => project.id !== sourceId && project.deletedAt === undefined).map(project => ({ id: project.id,
     name: project.name, count: project.documents.length, createdAt: project.createdAt,
     updatedAt: project.updatedAt, eligible: project.sync === undefined && !cloudProjects.has(project.id) }));
 }
@@ -82,7 +82,8 @@ export async function appendProjectCollection(request: ProjectCollectionAppendRe
       const source = projects.find(project => project.id === request.sourceProjectId);
       if (!source || incarnation(source.id) !== request.sourceIncarnation) return { status: 'refused', reason: 'source-changed' };
       const target = projects.find(project => project.id === destination.id);
-      if (!target || incarnation(target.id) !== destination.incarnation || target.createdAt !== destination.createdAt
+      // Moving a project to Recently deleted leaves its date and photos as they were, so it is asked by itself.
+      if (!target || target.deletedAt !== undefined || incarnation(target.id) !== destination.incarnation || target.createdAt !== destination.createdAt
         || target.updatedAt !== destination.updatedAt || target.documents.length !== destination.documentIds.length
         || !destination.documentIds.every((id, index) => target.documents[index]?.id === id)) return { status: 'refused', reason: 'destination-changed' };
       if (!collectionDestinationIsLocal(target, values)) return { status: 'refused', reason: 'cloud-history' };
