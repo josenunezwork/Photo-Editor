@@ -62,6 +62,7 @@ export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/project/jobs/batchResultPreviews.ts',
   'src/lib/automation/project/jobs/database.ts',
   'src/lib/automation/project/jobs/goalEnvelope.ts',
+  'src/lib/automation/project/jobs/newerVersionJobRow.ts',
   'src/lib/automation/project/jobs/projectBatchReport.ts',
   'src/lib/automation/project/jobs/projectMethodTypes.ts',
   'src/lib/automation/project/jobs/types.ts',
