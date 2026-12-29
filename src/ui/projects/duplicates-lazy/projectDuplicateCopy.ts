@@ -34,7 +34,7 @@ export const PROJECT_DUPLICATE_COPY = {
   flag: 'a different flag',
   notes: 'notes',
   looks: 'a kept look',
-  edits: 'saved edits',
+  edits: 'edits',
   product: 'product details',
   shot: 'a place in its product',
   hasExtras: (extras: readonly string[]) => `Has ${new Intl.ListFormat('en', { type: 'conjunction' }).format(extras)} to review.`,

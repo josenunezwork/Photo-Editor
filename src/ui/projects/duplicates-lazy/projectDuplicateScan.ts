@@ -9,6 +9,9 @@ import { isAnyLinkedSource, readLinkedFile } from '@/lib/library/linkedSource';
 import { loadProjectDocumentSnapshotHeader } from '@/lib/library/projectDocuments';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { useEditorStore } from '@/state/editorStore';
+import { projectUnsavedPhotoIds } from '@/ui/projects/projectEditorSession';
 import { groupDuplicates, type DuplicatePhoto } from './duplicateGroups';
 import { duplicateSignature, SIGNATURE_INPUT_EDGE, type DuplicateSignature } from './duplicateSignatures';
 
@@ -146,6 +149,9 @@ export async function scanProjectDuplicates(project: LibraryProject, signal: Abo
   progress(done, project.documents.length);
   await pauseUntilIdle(signal);
   const kept = await readProjectKeptLooks(project, automationJobsDatabase, signal);
+  // Work in an open tab is in no stored record yet, but the photo carries it all the same.
+  const tabs = useDocumentTabsStore.getState(), editor = useEditorStore.getState();
+  const unsaved = projectUnsavedPhotoIds(project, tabs.tabs, tabs.activeTabId, editor.document, editor.dirty);
   for (let start = 0; start < refs.length; start += 8) {
     await pauseUntilIdle(signal);
     const batch = refs.slice(start, start + 8);
@@ -164,7 +170,7 @@ export async function scanProjectDuplicates(project: LibraryProject, signal: Abo
         exact: details.exact,
         fileBytes: details.fileBytes,
         notes: details.notes,
-        edits: details.edits,
+        edits: details.edits || unsaved.has(ref.id),
         looks: kept.get(ref.id) ?? [],
         hashableHandleFile: details.hashableHandleFile,
         hashableLinked: details.hashableLinked,
