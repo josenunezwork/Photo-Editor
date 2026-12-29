@@ -811,7 +811,7 @@ async function deleteWithPreviewRoom<T>(remove: () => Promise<T>): Promise<T> {
   try { return await remove(); }
   catch (error) {
     if (!isQuotaExceededError(error)) throw error;
-    const { clearGridDerivatives } = await import('@/lib/library/projectGridDerivativeStore');
+    const { clearGridDerivatives } = await import('@/lib/library/projectDocuments');
     if (await clearGridDerivatives() === 0) throw error;
     return remove();
   }

@@ -5,7 +5,7 @@ import { captureLayerStylePreset, detachLayerStylePreset } from '@/lib/layer/lay
 import { captureTextStylePreset, detachTextStylePreset } from '@/lib/text/textStylePresetCapture';
 import { loadCustomTextStylePresets, TEXT_STYLE_PRESETS, type TextStylePreset } from '@/lib/text/textStylePresets';
 import { createTextContent, type LayerStyle } from '@/model/Layer';
-import { createLayerStylePresetSlice, createTextStylePresetSlice, type PresetSliceState, type StylePresetSaveResult } from './presetSlices';
+import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice, type PresetSliceState, type StylePresetSaveResult } from './presetSlices';
 
 type Preset = LayerStylePreset | TextStylePreset;
 type Family = 'fx' | 'type';
@@ -30,10 +30,6 @@ function harness(family: Family) {
   return {
     candidate,
     list: (): Preset[] => family === 'fx' ? state.customLayerStylePresets : state.customTextStylePresets,
-    replace: (presets: Preset[]) => {
-      if (family === 'fx') state = { ...state, customLayerStylePresets: presets.filter((preset): preset is LayerStylePreset => 'styles' in preset) };
-      else state = { ...state, customTextStylePresets: presets.filter((preset): preset is TextStylePreset => 'patch' in preset) };
-    },
     notify: (callback: () => void) => { notification = callback; },
     save: (preset: Preset): StylePresetSaveResult<Preset> => 'styles' in preset ? fx.saveLayerStylePreset(preset) : type.saveTextStylePreset(preset),
     delete: (id: string) => family === 'fx' ? fx.deleteCustomLayerStylePreset(id) : type.deleteCustomTextStylePreset(id),
@@ -122,27 +118,6 @@ for (const family of ['fx', 'type'] as const) describe(`${family} native snapsho
     expect(editor.list()).toEqual([editor.candidate]);
   });
 
-  it('preserves a newer reentrant list when storage returns', () => {
-    const editor = harness(family);
-    const newer = [{ ...editor.candidate, id: 'newer' }];
-    const nativeWrite = localStorage.setItem;
-    vi.spyOn(localStorage, 'setItem').mockImplementation(function (key, value) {
-      nativeWrite.call(localStorage, key, value);
-      editor.replace(newer);
-    });
-    expect(editor.save(editor.candidate)).toMatchObject({ code: 'uncertain', reason: 'publication-changed' });
-    expect(editor.list()).toEqual(newer);
-    expect(editor.reload()).toEqual([editor.candidate]);
-  });
-
-  it('retains uncertainty when notification replaces the attempted list', () => {
-    const editor = harness(family);
-    editor.notify(() => { editor.replace([{ ...editor.candidate, id: 'newer' }]); throw new Error('subscriber'); });
-    expect(editor.save(editor.candidate)).toMatchObject({ code: 'uncertain', reason: 'publication-changed' });
-    expect(editor.list()[0]!.id).toBe('newer');
-    expect(editor.reload()[0]!.id).toBe('candidate');
-  });
-
   it('refuses missing deletion and keeps a failed deletion available for an exact retry', () => {
     const editor = harness(family);
     expect(editor.delete('missing')).toEqual({ code: 'refused', reason: 'unavailable' });
@@ -155,4 +130,29 @@ for (const family of ['fx', 'type'] as const) describe(`${family} native snapsho
     expect(editor.reload()).toEqual([]);
     expect(editor.delete(editor.candidate.id)).toEqual({ code: 'refused', reason: 'unavailable' });
   });
+});
+
+it('keeps the looks another window saved, renamed and deleted', () => {
+  const openWindow = () => {
+    let state: PresetSliceState = { document: null, customPresets: [], customLayerStylePresets: [], customTextStylePresets: [] };
+    const slice = createOperationPresetSlice({
+      get: () => state, createId: () => 'look', customPresetLabel: (label) => label ?? 'Look', applyPreset: () => {},
+      set: (partial) => { state = { ...state, ...(typeof partial === 'function' ? partial(state) : partial) }; },
+    });
+    return { ...slice, labels: () => state.customPresets.map((preset) => preset.label) };
+  };
+  const look = (id: string) => ({ id, label: id, nodes: [{ type: 'vibrance' as const, params: { vibrance: 0.2 } }] });
+  const [a, b] = [openWindow(), openWindow()];
+  // No storage event until the last step: each change must hold before the window has heard of the other's.
+  expect(a.saveLookPreset(look('Morning')).code).toBe('stored');
+  expect(b.saveLookPreset(look('Evening')).code).toBe('stored');
+  expect(b.labels()).toEqual(['Morning', 'Evening']);
+  expect(a.renameCustomPreset('Morning', 'Dawn').code).toBe('renamed');
+  expect(b.updateCustomPreset('Morning', [{ type: 'vibrance', params: { vibrance: 0.9 } }]).code).toBe('updated');
+  expect(b.labels()).toEqual(['Dawn', 'Evening']);
+  expect(a.deleteCustomPreset('Evening').code).toBe('deleted');
+  expect(b.updateCustomPreset('Evening', look('Evening').nodes)).toEqual({ code: 'refused', reason: 'publication-changed' });
+  expect(b.renameCustomPreset('Evening', 'Night')).toEqual({ code: 'refused', reason: 'publication-changed' });
+  window.dispatchEvent(new StorageEvent('storage', { key: 'gimpshop:customPresets' }));
+  expect(b.labels()).toEqual(['Dawn']);
 });

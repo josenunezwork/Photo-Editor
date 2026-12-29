@@ -4,7 +4,6 @@ import { TEXT_FONT_OPTIONS } from './textOptions';
 import {
   getTextStylePreset,
   loadCustomTextStylePresets,
-  persistCustomTextStylePresets,
   TEXT_STYLE_PRESETS,
   type TextStylePreset,
   textStylePresetButtonMeta,
@@ -263,35 +262,5 @@ describe('custom text style presets', () => {
     withStorageMock(createStorageMock(() => JSON.stringify(stored), () => undefined), () => {
       expect(loadCustomTextStylePresets()).toEqual([stored[0]]);
     });
-  });
-
-  it('persists custom presets when storage is available', () => {
-    const writes: string[] = [];
-    const preset: TextStylePreset = {
-      id: 'custom-1',
-      label: 'Deck Label',
-      patch: {
-        align: 'left',
-        bold: true,
-        color: '#ffffff',
-        fontFamily: 'Inter, system-ui, sans-serif',
-        fontSize: 28,
-        italic: false,
-        letterSpacing: 0,
-        lineHeight: 1.1,
-      },
-    };
-
-    withStorageMock(
-      createStorageMock(
-        () => null,
-        (_key: string, value: string) => {
-        writes.push(value);
-        },
-      ),
-      () => persistCustomTextStylePresets([preset]),
-    );
-
-    expect(JSON.parse(writes[0] ?? '[]')).toEqual([preset]);
   });
 });

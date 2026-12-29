@@ -1,0 +1,8 @@
+{
+  "lane": "mb-u5-sharedlists",
+  "files": [
+    "src/engine/ops/presets.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Only how saved looks are read from and written to browser storage changed. The built-in looks, their nodes, getPreset, instantiateOpPresetNodes and the row check parseStoredPreset are untouched, so a saved Look renders as before; presets.test.ts passes."
+}

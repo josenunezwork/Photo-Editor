@@ -73,11 +73,15 @@ export interface FilesDeps {
 export const MAX_REMEMBERED_SAVES = 64;
 /** How long `files.reveal` waits for a download of that name that is still in progress. */
 export const REVEAL_WAIT_MS = 15_000;
+/** How long `files.arrived` waits for a download it was asked about to begin, and then for it to end. */
+export const ARRIVAL_START_MS = 10_000;
+export const ARRIVAL_END_MS = 120_000;
 
 /** The part of Electron's `DownloadItem` the reveal list reads. */
 export interface RevealDownloadItem {
   getFilename(): string;
   getSavePath(): string;
+  getURL(): string;
   once(event: 'done', listener: (event: unknown, state: string) => void): unknown;
 }
 
@@ -87,6 +91,8 @@ export interface RevealDeps {
   readonly showItemInFolder: (absolute: string) => void;
   readonly fileExists: (absolute: string) => boolean;
   readonly revealWaitMs: number;
+  /** The size of a regular file; null when there is none. */
+  readonly fileSize: (absolute: string) => number | null;
 }
 
 interface SavedDownload { readonly name: string; readonly path: string }
@@ -161,6 +167,48 @@ export function createSavedDownloads(deps: Pick<RevealDeps, 'fileExists' | 'reve
   return { track, find, clear };
 }
 
+type Arrival = 'saved' | 'stopped' | 'missing' | 'incomplete' | 'unknown';
+
+/** What became of each download, by its own address: two files of one name are never taken for each other. */
+export function createDownloadArrivals(fileSize: RevealDeps['fileSize']) {
+  const ends = new Map<string, Promise<string | null>>();
+  const begun = new Map<string, () => void>();
+
+  const track = (item: RevealDownloadItem): void => {
+    let url: string;
+    try { url = item.getURL(); } catch { return; }
+    ends.set(url, new Promise((resolve) => {
+      item.once('done', (_event, state) => {
+        try { resolve(state === 'completed' ? item.getSavePath() : null); } catch { resolve(null); }
+      });
+    }));
+    while (ends.size > MAX_REMEMBERED_SAVES) ends.delete(ends.keys().next().value!);
+    begun.get(url)?.();
+  };
+
+  const within = <T>(work: Promise<T>, ms: number): Promise<T | 'late'> => new Promise((resolve) => {
+    const timer = setTimeout(() => resolve('late'), ms);
+    void work.then((value) => { clearTimeout(timer); resolve(value); });
+  });
+
+  /** The page asks right after its click, which can be before the download begins here. */
+  const find = async (url: string, bytes: number): Promise<Arrival> => {
+    if (!ends.has(url)) {
+      await within(new Promise<void>((resolve) => { begun.set(url, resolve); }), ARRIVAL_START_MS);
+      begun.delete(url);
+    }
+    const end = ends.get(url);
+    if (end === undefined) return 'unknown';
+    const path = await within(end.then(value => ({ value })), ARRIVAL_END_MS);
+    if (path === 'late') return 'unknown';
+    if (path.value === null) return 'stopped';
+    const size = fileSize(path.value);
+    return size === null ? 'missing' : size === bytes ? 'saved' : 'incomplete';
+  };
+
+  return { track, find };
+}
+
 /** Reads one path the OS handed over: a regular, image-named, size-capped file, else null. Never throws. */
 export async function readOpenedFile(path: string, maxBytes: number): Promise<DesktopNamedFile | null> {
   if (typeof path !== 'string' || !nodePath.isAbsolute(path)) return null;
@@ -202,6 +250,7 @@ function realDeps(context: SectionContext): FilesDeps & RevealDeps {
     },
     showItemInFolder: absolute => shell.showItemInFolder(absolute),
     fileExists: (absolute) => { try { return statSync(absolute).isFile(); } catch { return false; } },
+    fileSize: (absolute) => { try { const stat = statSync(absolute); return stat.isFile() ? stat.size : null; } catch { return null; } },
     revealWaitMs: REVEAL_WAIT_MS,
     onOpenPaths: (listener) => {
       const wrapped = (paths: unknown) => { if (Array.isArray(paths)) listener(paths.filter((p): p is string => typeof p === 'string')); };
@@ -252,6 +301,7 @@ export function refusedFilesMessage(names: readonly string[], tooMany = false): 
 export function createSection(context: SectionContext, injected?: Partial<FilesDeps & RevealDeps>): DesktopSection {
   const deps: FilesDeps & RevealDeps = { ...realDeps(context), ...injected };
   const savedDownloads = createSavedDownloads(deps);
+  const arrivals = createDownloadArrivals(deps.fileSize);
   let stopDownloads = null as (() => void) | null;
   const queue: DesktopNamedFile[] = [];
   let queuedBytes = 0;
@@ -337,6 +387,7 @@ export function createSection(context: SectionContext, injected?: Partial<FilesD
         }
         return null;
       },
+      'files.arrived': async ({ url, bytes }) => ({ state: await arrivals.find(url, bytes) }),
       'files.reopen': ({ name }) => {
         const path = opened.find(name);
         if (path === null || !deps.fileExists(path)) throw new DesktopSectionError('not-found');
@@ -365,7 +416,7 @@ export function createSection(context: SectionContext, injected?: Partial<FilesD
     },
     start: () => {
       sweepStaleTempFolders(deps.tempRoot(), DRAG_OUT_PREFIX);
-      try { stopDownloads = deps.onDownload(item => { savedDownloads.track(item); }); } catch { stopDownloads = null; }
+      try { stopDownloads = deps.onDownload(item => { savedDownloads.track(item); arrivals.track(item); }); } catch { stopDownloads = null; }
       const stopPaths = deps.onOpenPaths((paths) => { chain = chain.then(() => accept(paths)).catch(() => undefined); });
       const stopPictures = deps.onOpenPicture((picture) => {
         if (enqueue(picture)) context.emit('files.opened', { count: queue.length });

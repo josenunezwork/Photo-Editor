@@ -93,7 +93,7 @@ describe('teeProjectExport', () => {
 
   it('counts a handed-off file of no known photo as unhashed', async () => {
     const tee = teeProjectExport({ resolveFile: async () => null, download: () => {} });
-    tee.deps.download!(new File(['x'], 'x'), 'x.png');
+    await tee.deps.download!(new File(['x'], 'x'), 'x.png');
     expect(await tee.settle()).toEqual({ files: [], unhashed: 1, handedOff: [] });
   });
 

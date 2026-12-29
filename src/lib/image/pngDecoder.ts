@@ -126,7 +126,7 @@ export function isRgba8Png(bytes: Uint8Array): boolean {
  */
 export async function decodeRgba8Png(bytes: Uint8Array): Promise<Rgba8Pixels> {
   if (!isRgba8Png(bytes)) throw new PngDecodeError('Expected a non-interlaced RGBA8 PNG image.');
-  return decodePngPixels(bytes);
+  return decodeParsedPng(bytes, parsePngStructure(bytes, { exactEnd: true }));
 }
 
 /**
@@ -140,7 +140,10 @@ export async function decodeRgba8Png(bytes: Uint8Array): Promise<Rgba8Pixels> {
  * that declares none. `canDecodePngWithoutColorConversion` is that gate.
  */
 export async function decodePngPixels(bytes: Uint8Array): Promise<Rgba8Pixels> {
-  const parsed = parsePngStructure(bytes);
+  return decodeParsedPng(bytes, parsePngStructure(bytes));
+}
+
+async function decodeParsedPng(bytes: Uint8Array, parsed: ParsedPng): Promise<Rgba8Pixels> {
   const { header, palette, transparency } = parsed;
   const { width, height, bitDepth, colorType, interlace } = header;
   const byteLength = checkedRgba8BufferByteLength(width, height, 'PNG image');
@@ -188,8 +191,9 @@ export function canDecodePng16WithoutColorConversion(bytes: Uint8Array): boolean
   for (let offset = 8; offset + 12 <= bytes.length;) {
     const length = view.getUint32(offset);
     const type = String.fromCharCode(...bytes.subarray(offset + 4, offset + 8));
+    if (type === 'IEND') break;
     if (['iCCP', 'gAMA', 'cHRM', 'cICP', 'eXIf', 'acTL'].includes(type)) return false;
-    if (type !== 'IHDR' && type !== 'IDAT' && type !== 'IEND' && type !== 'PLTE'
+    if (type !== 'IHDR' && type !== 'IDAT' && type !== 'PLTE'
       && (bytes[offset + 4]! & 32) === 0) return false;
     offset += length + 12;
   }
@@ -202,7 +206,7 @@ export function canDecodePng16WithoutColorConversion(bytes: Uint8Array): boolean
  * 16-bit RGBA (`Uint16Array`, 0..65535) without reducing to 8 bits.
  */
 export async function decodePngPixels16(bytes: Uint8Array): Promise<Rgba16Pixels> {
-  const parsed = parsePngStructure(bytes, true);
+  const parsed = parsePngStructure(bytes, { only16Bit: true });
   const { header, transparency } = parsed;
   const { width, height, bitDepth, colorType, interlace } = header;
   if (bitDepth !== 16) throw new PngDecodeError('Expected a 16-bit PNG image.');
@@ -245,18 +249,22 @@ export function canDecodePngWithoutColorConversion(bytes: Uint8Array): boolean {
   for (let offset = 8; offset + 12 <= bytes.length;) {
     const length = view.getUint32(offset);
     const type = String.fromCharCode(...bytes.subarray(offset + 4, offset + 8));
+    if (type === 'IEND') break;
     if (['iCCP', 'gAMA', 'cHRM', 'cICP', 'eXIf', 'acTL'].includes(type)) return false;
     // An unknown critical chunk changes the pixels in a way this module cannot
     // model; `decodePngPixels` rejects it, so do not route the file here.
-    if (type !== 'IHDR' && type !== 'IDAT' && type !== 'IEND' && type !== 'PLTE'
+    if (type !== 'IHDR' && type !== 'IDAT' && type !== 'PLTE'
       && (bytes[offset + 4]! & 32) === 0) return false;
     offset += length + 12;
   }
   return true;
 }
 
-/** Walk and validate every chunk once, collecting what the pixel pass needs. */
-function parsePngStructure(bytes: Uint8Array, only16Bit = false): ParsedPng {
+/**
+ * Walk and validate every chunk once, collecting what the pixel pass needs. A picture ends at `IEND`: screenshot
+ * croppers and web pages leave bytes behind it, and every viewer ignores them. `exactEnd` refuses them.
+ */
+function parsePngStructure(bytes: Uint8Array, { only16Bit = false, exactEnd = false } = {}): ParsedPng {
   if (bytes.length < 33 || !SIGNATURE.every((byte, index) => bytes[index] === byte)) {
     throw new PngDecodeError('Expected a PNG image.');
   }
@@ -290,8 +298,9 @@ function parsePngStructure(bytes: Uint8Array, only16Bit = false): ParsedPng {
     } else {
       if (firstDataOffset !== 0) endedData = true;
       if (type === 'IEND') {
-        if (length !== 0 || end !== bytes.length) throw new PngDecodeError('Invalid PNG end chunk.');
+        if (length !== 0 || (exactEnd && end !== bytes.length)) throw new PngDecodeError('Invalid PNG end chunk.');
         sawEnd = true;
+        break;
       } else if (type === 'PLTE') {
         if (palette || length === 0 || length % 3 !== 0) throw new PngDecodeError('Invalid PNG palette.');
         palette = bytes.subarray(offset + 8, end - 4);

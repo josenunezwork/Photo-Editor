@@ -7369,11 +7369,11 @@ export function CanvasView() {
     fileToWrite: () => canSaveCurrentDocumentInHub() ? undefined : documentFileHandlesRef.current.get(activeDocumentTabIdRef.current),
     save: () => saveCurrentDocument(projectSavePorts, projectSaveReady), say: (message) => contextRestoreNoticeRef.current?.(message, PRESS_REFUSED_POLICY) });
   saveCurrentDocumentRef.current = requestDocumentSave;
-  const revertDocumentToSaved = useCallback(async () => {
+  const revertDocumentToSaved = useCallback(async (follow?: import('./hooks/revertToSaved').FollowedProjectPhoto) => {
     try {
       await countAsWork(import('./hooks/revertToSaved').then(({ revertToSaved }) => revertToSaved({ compositorRef, deferHeavyWork, editorReady: projectSaveReady,
-        editIsActive: () => sourceDocumentEditIsActive() || tabOperationBusyRef.current, showToast })));
-    } catch { showToast(REVERT_COPY.failed, 'error'); }
+        editIsActive: () => sourceDocumentEditIsActive() || tabOperationBusyRef.current, showToast, follow })));
+    } catch { if (!follow) showToast(REVERT_COPY.failed, 'error'); }
   }, [compositorRef, deferHeavyWork, projectSaveReady, showToast, sourceDocumentEditIsActive, tabOperationBusyRef]);
   const otherPhotoPorts = { isChangingTab: () => tabTransitionRef.current, readRenderer: () => compositorRef.current, refreshTabBytes: refreshPagedTabBytes };
   const { fileDrag, frameDropEvents, framesUnderDrag, openFrameAt, photoLayouts } = usePhotoFrames({
@@ -7664,7 +7664,7 @@ export function CanvasView() {
       saveProject: projectSaveFeedback.save,
       canSaveCurrentDocumentInHub,
       saveCurrentDocument: requestDocumentSave,
-      revertToSaved: revertDocumentToSaved,
+      revertToSaved: revertDocumentToSaved, holdsCanvasWork: () => guideWorkflowEditIsActive() || cutoutMendIsOpen(),
       leaveEditorForProjectHub,
       readProjectSaveDestination,
       readProjectSaveAttempt: projectSaveFeedback.readAttempt,
@@ -7806,7 +7806,7 @@ export function CanvasView() {
     foregroundColor,
     inlineTextEdit,
     moveGuide,
-    openImageInDocumentTab: openPastedImageInDocumentTab,
+    openImageInDocumentTab: openPastedImageInDocumentTab, handleCanvasDrop,
     presentPaintFrameNow,
     previewDocument,
     previewSelectionOverlay,
