@@ -44,7 +44,7 @@ import { NEXT_STEPS_STRIP_PORTAL_ID } from '@/ui/canvas/overlay/canvasCornerSeat
 import { ProjectEditorPhotoConflictNotice, ProjectPhotoConflictCanvasContext } from '@/ui/projects/projectPhotoConflictPlacement';
 import { dismissAskSeatForSendingRun, hasLiveGroupEngineRun, useAskSeatForSendingRun } from '@/ui/projects/group-engine/groupEngineBoard';
 import { CanvasActionsProvider, useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { earlyCanvasActions } from '@/ui/canvas/earlyCanvasActions';
+import { OnceCanvasIsHere } from '@/ui/canvas/OnceCanvasIsHere';
 import { HelpWindows } from '@/ui/manual/HelpWindows';
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
 import type {
@@ -193,14 +193,6 @@ const StatusBar = retryableSurface(async () => ({
 const PanelDock = retryableSurface(async () => ({
   default: (await importEditorChrome()).PanelDock,
 }), 'Panels', 'inline', false, { group: editingTools });
-/** A browser client starts as soon as the bridge's global appears, so the bridge comes only once the canvas can answer it. */
-function AutomationWithCanvas() {
-  const hasCanvas = useOptionalCanvasActions() !== earlyCanvasActions;
-  const [mounts, setMounts] = useState(hasCanvas);
-  if (hasCanvas && !mounts) setMounts(true);
-  return mounts ? <Suspense fallback={null}><AutomationRoot /></Suspense> : null;
-}
-
 const warmEditorChrome = (): void => {
   void Promise.all([
     ToolOptionsBar.preload(),
@@ -1314,7 +1306,7 @@ export function AppShell() {
     <LazyBoundary>
       <CanvasActionsProvider>
         <EditorCommandRegistryProvider>
-          {automationRootReady ? <AutomationWithCanvas /> : null}
+          {automationRootReady ? <OnceCanvasIsHere><Suspense fallback={null}><AutomationRoot /></Suspense></OnceCanvasIsHere> : null}
           <ScheduledRunsSeat />
           <GiveEditSeat />
           <HistoryRecordingSeat />

@@ -65,6 +65,15 @@ describe('findOfflineDeadCode', () => {
     expect(dead(artifacts, { startedByWorkerCode: ['worker-lazy/pack'] })).toEqual([]);
   });
 
+  it('counts a generated worker starter under its chunk, not under the source written before it', () => {
+    const shared = 'function e(){}function w(o){return new Worker(""+new URL("../worker-lazy/a.worker-DDDDDDDD.js",import.meta.url).href)}export{e as u,w as v};';
+    const found = findOfflineDeadCode({
+      artifacts: { [ENTRY]: 'import"./shared-BBBBBBBB.js";', [SHARED]: shared }, precached: [ENTRY, SHARED], indexHtml: INDEX_HTML, startedByWorkerCode: [],
+      sourceMap: (path) => path === SHARED ? JSON.stringify({ sources: ['src/before.ts'], names: [], mappings: 'AAAA' }) : null,
+    });
+    expect(found.map(({ source, names }) => [source, ...names]).sort()).toEqual([[SHARED, 'w'], ['src/before.ts', 'e']]);
+  });
+
   it('does not let a display name keep a component in use', () => {
     expect(dead({ [ENTRY]: 'import"./shared-BBBBBBBB.js";', [SHARED]: 'const a=()=>1;a.displayName="Panel";export{a as x};' })).toEqual(['a', 'a']);
   });

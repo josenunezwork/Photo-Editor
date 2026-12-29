@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 
-import { guideLayoutLines, newGuideLines } from './guideLayout';
+import { guideLayoutLines } from './guideLayout';
+import { newGuideLines } from './guides';
 
 const size = { height: 600, width: 1000 };
 const layout = { columns: 1, gutter: 0, margin: 0, rows: 1 };

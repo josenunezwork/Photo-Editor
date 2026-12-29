@@ -2940,8 +2940,8 @@ export default defineConfig(({ command }) => {
           // first matching exact or prefix pin, preserving every root's routing
           // without duplicating that ordered dispatch here.
           const pinnedChunk = manualChunkForPinnedSource(id, cspBuildMode);
-          // `editor-core` is part of the start: what only the canvas needs of it goes with the canvas.
-          if ((pinnedChunk === undefined || pinnedChunk === 'editor-core') && isCanvasOnly(id, getModuleInfo, getModuleIds)) return 'canvas-core';
+          // These two are part of the start: what only the canvas needs of them goes with the canvas, or the start would import its file.
+          if ((pinnedChunk === undefined || pinnedChunk === 'editor-core' || pinnedChunk === 'start-up-shared') && isCanvasOnly(id, getModuleInfo, getModuleIds)) return 'canvas-core';
           if (pinnedChunk !== undefined) return pinnedChunk;
           // The generated helper depends on the core preload guard and has no source map of its own.
           if (id === '\0vite/preload-helper.js') return 'worker-codec-core';
