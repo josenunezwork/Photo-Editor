@@ -302,7 +302,7 @@ export async function runChain(job: ChainJob, ports: ChainPorts, store: ChainSto
       // Of two that are equally wrong the one with less done to it.
       if (!best || wrong.length < best.wrong.length) best = { picture, wrong };
       if (!wrong.length) return end('done', say, picture);
-      news = `${news}\nYou said it is finished. Somebody else looked at “${picture.name}” and says:\n- ${wrong.map(({ say: one }) => one).join('\n- ')}\nMend these places and touch no other.`;
+      news = `${news}\nYou said it is finished. Somebody else looked at “${picture.name}” and says:\n- ${wrong.map(({ say: one }) => one).join('\n- ')}\nMend these places in that picture ("of": "${picture.name}") and touch no other.`;
       // The places that were named, sharp: whoever is to mend them must see them.
       if (!show.length) show = wrong.flatMap(({ at }) => (at ? [{ file: picture.name, box: roomy(at, picture, 0.6), of: picture }] : [])).slice(0, 2);
     }

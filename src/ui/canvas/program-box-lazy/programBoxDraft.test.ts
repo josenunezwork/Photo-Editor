@@ -40,6 +40,18 @@ it('shows a finished job without changing the photo, keeps it as named layers in
   expect([useEditorStore.getState().document!.layers.map(({ name }) => name), held.size]).toEqual([['mug'], 0]);
 });
 
+it('gives the picture another size and hides the photo in the same one step, and Undo brings both back', async () => {
+  const { document } = open(), draft = await openProgramBoxDraft(actions, document, made(), new AbortController().signal, vi.fn(), { frame: { width: 30, height: 16 }, hidesPhoto: true }), steps = useEditorStore.getState().history.undoStack.length;
+  if (typeof draft === 'string') throw new Error(draft);
+  draft.show(true);
+  expect(useEditorStore.getState().document).toBe(document);
+  expect(draft.keep()).toBeNull();
+  const seen = () => { const { document: now } = useEditorStore.getState(); return [now!.width, now!.height, now!.layers.map(({ name, visible }) => [name, visible])]; };
+  expect([seen(), useEditorStore.getState().history.undoStack.length - steps]).toEqual([[30, 16, [['mug', false], ['Without the spoon', true], ['Without the crumbs', true]]], 1]);
+  useEditorStore.getState().undo();
+  expect(seen()).toEqual([20, 10, [['mug', true]]]);
+});
+
 it('keeps nothing when the photo was changed meanwhile', async () => {
   const { document, held } = open(), draft = await openProgramBoxDraft(actions, document, made(), new AbortController().signal, vi.fn());
   if (typeof draft === 'string') throw new Error(draft);
