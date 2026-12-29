@@ -3,7 +3,6 @@ import { grown, holds, stepsTo } from './maskReport';
 import { apart, isEmpty, whole, within } from './picture';
 import { crossed, refused, type Box, type Crossed, type Mask, type Pixels, type Size, type State } from './types';
 
-const says = ({ bottom, left, right, top }: Box): string => `[${[left, top, right, bottom].join(', ')}]`;
 const all = (names: Iterable<string>): string => [...names].join(', ') || 'none';
 
 /** Bytes and size belong together, whoever hands them over. */
@@ -17,7 +16,7 @@ export function asPixels(joint: string, given: { readonly width: number; readonl
 export function boxIn(box: Box | null, size: Size): Crossed<Box> {
   if (!box) return crossed(whole(size));
   const cut = within(box, size);
-  return isEmpty(cut) || cut.right - cut.left < 16 || cut.bottom - cut.top < 16 ? refused('step', `The box ${says(box)} holds nothing of the picture, which is ${size.width.toString()} wide and ${size.height.toString()} high. A box is [left, top, right, bottom] in its pixels.`) : crossed(cut);
+  return isEmpty(cut) || cut.right - cut.left < 16 || cut.bottom - cut.top < 16 ? refused('step', 'The box holds nothing of the picture. A box is [left, top, right, bottom].') : crossed(cut);
 }
 
 /** A mask from a finder: one byte for each pixel of what the finder was given, light somewhere, not everywhere. */
@@ -41,7 +40,8 @@ export function maskFor(joint: string, state: State, name: string, photo: Pixels
 const RIM = 6;
 /** Thing and shadow together, larger by a rim, without what is to stay. */
 export function holeFor(masks: readonly Mask[], keep: readonly Mask[], photo: Pixels, grow: number, most: number): Crossed<Uint8Array> {
-  const unknown = masks.find(({ report }) => report.shadow === 'unknown' || report.shadow === 'longer');
+  // More than one mask: the shadow was drawn, or it is one of them. One alone is the thing without it.
+  const unknown = masks.length > 1 ? undefined : masks.find(({ report }) => report.shadow === 'unknown' || report.shadow === 'longer');
   if (unknown) return refused('mask to fill', `Whether “${unknown.name}” has a shadow is not known, and a shadow left behind shows. Draw the shadow with "mask" and give both masks.`);
   const hole = new Uint8Array(photo.width * photo.height);
   let kept = 0, size = 0;

@@ -1,6 +1,7 @@
 /** Reads what a model answered. Whatever does not have the asked form is a sentence back to it, never a guess. */
 import { isRecord } from '@/lib/guards';
 
+import { placeIn, type View } from './shown';
 import { crossed, refused, type Box, type Crossed, type GoalLine, type Step } from './types';
 
 export interface Reply {
@@ -27,34 +28,55 @@ export function jsonIn(answer: string): unknown {
   return null;
 }
 
+/** Which of the pictures a place was read in: the one it names, else the first that shows all of `of`. */
+export type FindView = (on: number | null, of: string) => View | string;
+/** Corners, or an outline, in pixels of the frame. */
+function placed(raw: Record<string, unknown>, of: string, find: FindView, points: readonly (readonly [number, number])[]): [number, number][] | string {
+  const seen = find(typeof raw.on === 'number' ? raw.on : null, of);
+  return typeof seen === 'string' ? seen : placeIn(seen, points) ?? `That place lies outside of the picture you name, which is ${seen.pixels.width.toString()}x${seen.pixels.height.toString()} as you see it. Give pixels of the picture as you see it, and its number as "on".`;
+}
+function placedBox(raw: Record<string, unknown>, of: string, find: FindView): Box | null | string {
+  if (raw.box === undefined || raw.box === null) return null;
+  const box = boxFrom(raw.box);
+  if (!box) return 'A box is four numbers: [left, top, right, bottom].';
+  const at = placed(raw, of, find, [[box.left, box.top], [box.right, box.bottom]]);
+  return typeof at === 'string' ? at : { left: at[0]![0], top: at[0]![1], right: at[1]![0], bottom: at[1]![1] };
+}
+
 const NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,40}$/u, KINDS = ['gone', 'there', 'unchanged', 'text', 'size', 'look'] as const;
-function stepFrom(raw: unknown): Step | string {
+function stepFrom(raw: unknown, find: FindView): Step | string {
   if (!isRecord(raw)) return 'A step is a JSON object with "do".';
-  const kind = text(raw.do), of = text(raw.of), as = text(raw.as), box = boxFrom(raw.box);
+  const kind = text(raw.do), of = text(raw.of), as = text(raw.as);
   if (kind !== 'cutout' && kind !== 'mask' && kind !== 'fill') return `There is no step "${kind}". There are cutout, mask, fill, and the ends finish, ask, stop.`;
   if (!of) return `"${kind}" needs "of": the name of a picture.`;
   if (!NAME.test(as)) return `"${kind}" needs "as": a new name of letters and digits.`;
-  if (kind === 'cutout') return raw.box !== undefined && raw.box !== null && !box ? 'A box is four numbers: [left, top, right, bottom].' : { do: kind, of, box, thing: text(raw.thing) || as, as };
-  if (kind === 'mask') { const outlines = outlinesFrom(raw.outline), plus = names(raw.plus); return outlines.length || plus.length ? { do: kind, of, thing: text(raw.thing) || as, as, outlines, plus, minus: names(raw.minus) } : '"mask" needs "outline", a list of at least three points [x, y], or "plus", names of masks.'; }
+  if (kind === 'cutout') { const box = placedBox(raw, of, find); return typeof box === 'string' ? box : { do: kind, of, box, thing: text(raw.thing) || as, as }; }
+  if (kind === 'mask') {
+    const outlines: [number, number][][] = [], plus = names(raw.plus);
+    for (const line of outlinesFrom(raw.outline)) { const at = placed(raw, of, find, line); if (typeof at === 'string') return at; outlines.push(at); }
+    return outlines.length || plus.length ? { do: kind, of, thing: text(raw.thing) || as, as, outlines, plus, minus: names(raw.minus) } : '"mask" needs "outline", a list of at least three points [x, y], or "plus", names of masks.';
+  }
   const masks = names(raw.masks ?? raw.mask);
   return masks.length ? { do: kind, of, masks, keep: names(raw.keep), grow: Math.min(40, Math.max(0, typeof raw.grow === 'number' ? Math.round(raw.grow) : 6)), as } : '"fill" needs "masks": the names of what goes.';
 }
 
-export function readReply(answer: string): Crossed<Reply> {
-  const raw = jsonIn(answer), back = (say: string): Crossed<never> => refused('model to step', say);
+/** A step put as an object into "do" is that step: there is only one thing it can mean. */
+const unwrapped = (raw: unknown): unknown => (isRecord(raw) && isRecord(raw.do) ? { ...raw, ...raw.do } : raw);
+export function readReply(answer: string, find: FindView): Crossed<Reply> {
+  const raw = unwrapped(jsonIn(answer)), back = (say: string): Crossed<never> => refused('model to step', say);
   if (!isRecord(raw)) return back('Answer with one JSON object, as the page says.');
   const lines = Array.isArray(raw.doneWhen) ? raw.doneWhen.flatMap((one: unknown): GoalLine[] => {
     const words = isRecord(one) ? text(one.words) : text(one), kind = isRecord(one) ? KINDS.find((known) => known === text(one.kind)) : undefined;
     return words ? [{ kind: kind ?? 'look', words }] : [];
   }).slice(0, 8) : [];
   const kind = text(raw.do), given = kind === 'several' ? (Array.isArray(raw.steps) ? raw.steps as unknown[] : []) : [raw], steps: Step[] = [], isEnd = kind === 'finish' || kind === 'ask' || kind === 'stop';
-  if (!isEnd) for (const one of given.slice(0, 10)) { const step = stepFrom(one); if (typeof step === 'string') return back(step); steps.push(step); }
+  if (!isEnd) for (const one of given.slice(0, 10)) { const step = stepFrom(unwrapped(one), find); if (typeof step === 'string') return back(step); steps.push(step); }
   if (!isEnd && !steps.length) return back('"several" needs "steps", a list of steps.');
   const say = text(raw.say), from = /\d+/u.exec(text(raw.from) || String(typeof raw.from === 'number' ? raw.from : ''))?.[0];
   if ((kind === 'ask' || kind === 'stop') && !say) return back(`"${kind}" needs "say": what the person reads.`);
   return crossed({
     doneWhen: lines.length ? lines : null, from: from === undefined ? null : Number(from), note: text(raw.note).slice(0, 300), steps, end: isEnd ? { do: kind, picture: text(raw.picture) || null, say } : null,
-    show: (Array.isArray(raw.show) ? raw.show as unknown[] : []).flatMap((one) => (isRecord(one) && text(one.file) ? [{ file: text(one.file), box: boxFrom(one.box) }] : [])).slice(0, 3),
+    show: (Array.isArray(raw.show) ? raw.show as unknown[] : []).flatMap((one) => { const file = isRecord(one) ? text(one.picture) || text(one.file) : '', box = file ? placedBox(one as Record<string, unknown>, file, find) : null; return file && typeof box !== 'string' ? [{ file, box }] : []; }).slice(0, 2),
   });
 }
 

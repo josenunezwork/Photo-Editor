@@ -1,15 +1,28 @@
-/** What a model is shown: small pictures with a ruler in pixels of the whole frame, outlines of masks, and the places that changed. */
+/** What a model is shown: small pictures and sharp parts of them, outlines of masks, and the places that changed; and where a place it names lies. */
 import { blank, boxOf, cut, isEmpty, scaled, wider, whole, within } from './picture';
 import { stepsTo } from './maskReport';
-import type { Box, Pixels } from './types';
+import type { Box, Pixels, Size } from './types';
 
-/** Digits of three by five dots, a row in each figure. */
-const DIGITS = ['75557', '26227', '71747', '71717', '55711', '74717', '74757', '71222', '75757', '75717'] as const, DOT = 2, BAND = 16;
-const INK = [20, 20, 20, 255], MARK = [255, 0, 200, 255];
+/** One place sets how large a picture goes to a model: a whole one small, a part of it sharp, none ever over `MOST_EDGE`. */
+export const EDGE = 640, MOST_EDGE = 1000;
+const MARK = [255, 0, 200, 255];
+/** What a picture costs, in tokens. */
+export const tokensOf = ({ height, width }: Size): number => Math.ceil(width / 28) * Math.ceil(height / 28);
 
-function digits(on: Pixels, text: string, left: number, top: number): void {
-  [...text].forEach((digit, n) => { [...DIGITS[Number(digit)]!].forEach((row, y) => { for (let x = 0; x < 3; x += 1) if (Number(row) & (4 >> x)) for (let k = 0; k < DOT * DOT; k += 1) { const px = left + (n * 4 + x) * DOT + k % DOT, py = top + y * DOT + Math.floor(k / DOT); if (px < on.width && py < on.height) on.data.set(INK, (py * on.width + px) * 4); } }); });
+/** What a model saw, and where that lies: `by` pixels of it for one of the frame. */
+export interface View { readonly pixels: Pixels; readonly of: string; readonly frame: Size; readonly box: Box; readonly by: number }
+export const wholeBy = ({ height, width }: Size): number => Math.min(1, EDGE / Math.max(width, height));
+export function view(from: Pixels, of: string, box: Box = whole(from), edge = EDGE, isPart = box.right - box.left < from.width || box.bottom - box.top < from.height): View {
+  const pixels = onSquares(scaled(cut(from, box), edge, isPart ? 2 : 1));
+  return { pixels, of, frame: { width: from.width, height: from.height }, box, by: pixels.width / (box.right - box.left) };
 }
+/** From pixels of what was seen to pixels of the frame. Null when it lies outside of what was seen: then it was meant in other pixels. */
+export function placeIn({ box: { left, top }, by, pixels: { height, width } }: View, points: readonly (readonly [number, number])[]): [number, number][] | null {
+  const over = 0.03;
+  return points.every(([x, y]) => x >= -width * over && y >= -height * over && x <= width * (1 + over) && y <= height * (1 + over)) ? points.map(([x, y]) => [left + x / by, top + y / by]) : null;
+}
+/** A place in the words of a model: pixels of the whole picture as it is shown. */
+export const told = ({ bottom, left, right, top }: Box, frame: Size): string => { const by = wholeBy(frame); return `[${[left, top, right, bottom].map((at) => Math.round(at * by)).join(', ')}]`; };
 
 /** Light squares where a picture is clear, as everywhere in the app. */
 function onSquares(from: Pixels): Pixels {
@@ -19,17 +32,6 @@ function onSquares(from: Pixels): Pixels {
     for (let c = 0; c < 3; c += 1) out.data[p * 4 + c] = from.data[p * 4 + c]! * a + ground * (1 - a);
     out.data[p * 4 + 3] = 255;
   }
-  return out;
-}
-
-/** The part `box` of a picture, `edge` long at most, with numbers along its top and left side: pixels of the whole frame. */
-export function ruled(from: Pixels, box: Box = whole(from), edge = 1000): Pixels {
-  const small = onSquares(scaled(cut(from, box), edge, 3)), by = small.width / (box.right - box.left), out = blank(small.width + BAND * 2, small.height + BAND);
-  out.data.fill(255);
-  for (let y = 0; y < small.height; y += 1) out.data.set(small.data.subarray(y * small.width * 4, (y + 1) * small.width * 4), ((y + BAND) * out.width + BAND * 2) * 4);
-  const step = [10, 20, 50, 100, 200, 500, 1000, 2000].find((one) => one * by >= 70) ?? 5000;
-  for (let v = Math.ceil(box.left / step) * step; v < box.right; v += step) { const x = Math.round((v - box.left) * by) + BAND * 2; for (let y = BAND - 5; y < BAND + 5; y += 1) out.data.set(INK, (y * out.width + x) * 4); digits(out, v.toString(), Math.min(x + 2, out.width - v.toString().length * 4 * DOT), 0); }
-  for (let v = Math.ceil(box.top / step) * step; v < box.bottom; v += step) { const y = Math.round((v - box.top) * by) + BAND; for (let x = BAND * 2 - 5; x < BAND * 2 + 5; x += 1) out.data.set(INK, (y * out.width + x) * 4); digits(out, v.toString(), 0, Math.min(y + 2, out.height - 5 * DOT)); }
   return out;
 }
 

@@ -1,8 +1,9 @@
 import { expect, it } from 'vitest';
 
-import { runChain, type ChainEnd, type ChainJob } from './conductor';
+import { CHAIN_LIMITS, runChain, type ChainEnd, type ChainJob } from './conductor';
 import { apart, blank, flat } from './picture';
-import type { ChainPorts, ModelAsk, Pixels, State } from './types';
+import { remembered, type AnswerMemory } from './memory';
+import { NoAnswer, type ChainPorts, type ModelAnswer, type ModelAsk, type Pixels, type State } from './types';
 
 const W = 160, H = 120, inThing = (x: number, y: number): boolean => x >= 60 && x < 90 && y >= 40 && y < 70;
 /** Ground with a grain, so that a shift shows, and a dark thing on it. */
@@ -20,7 +21,7 @@ async function run(steers: readonly unknown[], { looks = [], masks = [], ports =
   const end = await runChain({ wish: 'Take the thing away', pictures: [{ name: 'photo', pixels: given }], texts: new Map(), ...job }, {
     ask: (one) => { asked.push(one); const said = left[one.for].shift() ?? { steer: { do: 'stop', say: 'no more' }, mask: RIGHT, result: PASSED }[one.for]; return Promise.resolve({ text: typeof said === 'string' ? said : JSON.stringify(said), usd: 0.001, ms: 1 }); },
     cutout: (part) => Promise.resolve(cutout(part)), fill: (whole, hole) => Promise.resolve(fill(whole, hole)), ...ports,
-  }, { save: (state) => { saved.push(state); return Promise.resolve(); }, note: () => Promise.resolve() }, { signal });
+  }, { save: (state) => { saved.push(state); return Promise.resolve(); }, note: () => Promise.resolve() }, { signal, limits: { ...CHAIN_LIMITS, askMs: 60 } });
   return { end, asked, saved, given };
 }
 const news = ({ asked }: Run, n: number): string => asked.filter((one) => one.for === 'steer')[n]!.words;
@@ -53,8 +54,9 @@ it('uses no mask that a fresh look found wrong, and no mask of a place that has 
 it('fills nothing while nobody knows whether there is a shadow, and fills the shadow with the thing', async () => {
   const unknown = await run([CUT, FILL], { masks: [{ ...RIGHT, shadow: 'cannot tell' }] });
   expect(news(unknown, 2)).toContain('shadow');
-  const shaded = await run([CUT, FILL, FINISH], { masks: [{ ...RIGHT, shadow: [[88, 60], [120, 60], [120, 72], [88, 72]] }] });
-  expect(shaded.end.picture!.stack[1]!.pixels.width).toBeGreaterThan(60);
+  const shaded = await run([CUT, FILL, FINISH], { masks: [{ ...RIGHT, shadow: [[136, 120], [200, 120], [200, 144], [136, 144]] }] }), { left, pixels: { width } } = shaded.end.picture!.stack[1]!;
+  // The look saw 20 to 130 twice as large: its shadow runs from 88 to 120 here, and 6 more are taken.
+  expect([left, left + width]).toEqual([54, 126]);
 });
 
 it('makes a solid thing that came out half see-through solid, and keeps its edge', async () => {
@@ -100,4 +102,59 @@ it('keeps the last good state when it is stopped in the middle, and takes nothin
 it('ends when it goes round in circles', async () => {
   const done = await run(Array.from({ length: 40 }, () => ({ ...CUT, of: 'nowhere' })));
   expect([done.end.did, done.asked.length]).toEqual(['limit', 14]);
+});
+
+/** What the runs above ask, answered from a list; `at` breaks one answer. */
+const ANSWERS = { steer: [CUT, FILL, FINISH], mask: [RIGHT], result: [PASSED] };
+function listed(at = -1, breaks: (signal: AbortSignal) => Promise<ModelAnswer> = () => Promise.reject(new Error('killed'))): { readonly ask: ChainPorts['ask']; readonly count: () => number } {
+  const left = { steer: [...ANSWERS.steer], mask: [...ANSWERS.mask], result: [...ANSWERS.result] };
+  let n = 0;
+  return { count: () => n, ask: (one, signal) => { n += 1; return n - 1 === at ? breaks(signal) : Promise.resolve({ text: JSON.stringify(left[one.for].shift()), usd: 0.001, ms: 1 }); } };
+}
+const kept = (): AnswerMemory & { readonly size: () => number } => { const all = new Map<string, ModelAnswer>(); return { size: () => all.size, get: (key) => Promise.resolve(all.get(key) ?? null), put: (key, answer) => { all.set(key, answer); return Promise.resolve(); } }; };
+
+it.each([0, 1, 2, 3, 4])('killed at question %i, it goes on where it was, asks nothing twice and comes to the same end', async (at) => {
+  const memory = kept(), first = listed(at);
+  await expect(run([], { ports: { ask: remembered(first.ask, memory) } })).rejects.toThrow('killed');
+  const rest: string[] = [], left = [...ANSWERS.steer.map((said) => ['steer', said] as const).slice(0, 1), ['mask', RIGHT] as const, ['steer', FILL] as const, ['steer', FINISH] as const, ['result', PASSED] as const].slice(at);
+  const again = await run([], { ports: { ask: remembered((one) => { rest.push(one.for); const [what, said] = left.shift()!; expect(one.for).toBe(what); return Promise.resolve({ text: JSON.stringify(said), usd: 0.001, ms: 1 }); }, memory) } });
+  expect([again.end.did, rest.length, memory.size()]).toEqual(['done', 5 - at, 5]);
+  const recorded = await run([], { ports: { ask: remembered(null, memory) } });
+  expect(flat(recorded.end.picture!).data).toEqual(flat(again.end.picture!).data);
+});
+
+it('asks once more when an answer is late, takes nothing that comes too late, and pauses when none comes', async () => {
+  const slow = (signal: AbortSignal): Promise<ModelAnswer> => new Promise((resolve) => { signal.addEventListener('abort', () => { setTimeout(() => { resolve({ text: JSON.stringify({ do: 'stop', say: 'too late' }), usd: 1, ms: 1 }); }, 5); }); });
+  const late = await run([], { ports: { ask: listed(0, slow).ask } });
+  expect([late.end.did, late.end.usd < 0.01]).toEqual(['done', true]);
+  const never = await run([], { ports: { ask: () => new Promise(() => undefined) } });
+  expect([never.end.did, never.end.say]).toEqual(['paused', 'The model does not answer.']);
+});
+
+it('pauses with what it has when the credit is used up', async () => {
+  const done = await run([], { ports: { ask: listed(3, () => Promise.reject(new NoAnswer('The credit is used up.'))).ask } });
+  expect([done.end.did, done.end.say, done.end.picture?.name, done.end.wrong]).toEqual(['paused', 'The credit is used up.', 'without', ['Nobody has looked at it yet.']]);
+});
+
+it('asks again for a look that was cut off, and uses nothing when it stays unreadable', async () => {
+  const cutOff = JSON.stringify(RIGHT).slice(0, 25), once = await run([CUT, FILL, FINISH], { masks: [cutOff, RIGHT] }), twice = await run([CUT, FILL], { masks: [cutOff, ''] });
+  expect([once.end.did, twice.saved.length, news(twice, 2).includes('is not right')]).toEqual(['done', 2, true]);
+});
+
+it('puts a place read in a small picture, or in a close-up, where it lies on the large one', async () => {
+  const large = blank(1280, 960);
+  large.data.fill(200);
+  for (let p = 0; p < 1280 * 960; p += 1) if (p % 1280 >= 800 && p % 1280 < 900 && p >= 500 * 1280 && p < 600 * 1280) large.data.set([30, 30, 40, 255], p * 4);
+  const boxes: number[][] = [], see = { ports: { cutout: (part: Pixels) => { boxes.push([part.width, part.height]); return Promise.resolve(cutout(part)); } }, job: { pictures: [{ name: 'photo', pixels: large }] } };
+  const done = await run([{ ...CUT, box: [380, 230, 470, 320], show: [{ picture: 'photo', box: [350, 200, 510, 320] }] }, { ...CUT, box: [100, 60, 460, 420], on: 2, as: 'again' }, { ...CUT, box: [700, 460, 1000, 660], as: 'wrong' }, { ...CUT, on: 7, as: 'none' }], see);
+  expect(boxes).toEqual([[180, 180], [180, 180]]);
+  expect([1, 2].map((n) => done.saved[n]!.masks.get(n === 1 ? 'thing' : 'again')!.report.box)).toEqual(Array(2).fill({ left: 800, top: 500, right: 900, bottom: 600 }));
+  expect([news(done, 3), news(done, 4)]).toEqual([expect.stringContaining('outside of the picture'), expect.stringContaining('no picture number 7')]);
+  expect(done.asked.filter((one) => one.for === 'mask').every(({ pictures: [one, other] }) => one!.width === other!.width && one!.height === other!.height)).toBe(true);
+  expect(Math.max(...done.asked.flatMap(({ pictures }) => pictures.flatMap(({ height, width }) => [width, height])))).toBeLessThanOrEqual(1000);
+});
+
+it('takes a step that was put into “do” as an object', async () => {
+  const { doneWhen, from, ...step } = CUT, done = await run([{ from, doneWhen, note: 'first', do: step }, FILL, FINISH]);
+  expect([done.end.did, done.end.refusals]).toEqual(['done', {}]);
 });

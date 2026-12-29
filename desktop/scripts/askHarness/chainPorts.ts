@@ -1,9 +1,10 @@
-/** What a chain may call, outside the app: the cut-out model and the fill of this tree, and Claude over the API or the signed-in command. */
+/** What a chain may call, outside the app: the cut-out model and the fill of this tree, and Claude through a command. */
 import { spawn } from 'node:child_process';
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import type { ChainPorts, ChainStore, ModelAsk, ModelAnswer, Pixels, State } from '@/lib/automation/askChain/types';
+import type { AnswerMemory } from '@/lib/automation/askChain/memory';
+import { NoAnswer, type ChainPorts, type ChainStore, type ModelAsk, type ModelAnswer, type Pixels, type State } from '@/lib/automation/askChain/types';
 import { flat } from '@/lib/automation/askChain/picture';
 import { fillContentAware } from '@/lib/fill/contentAwareFill';
 import { FILL_HOLE } from '@/lib/fill/textureFill';
@@ -16,57 +17,67 @@ import { resize } from '../../src/codeBox/kit/pictures';
 const MODELS = { small: { name: 'claude-haiku-5-5', in: 0.1, out: 0.5 }, large: { name: 'claude-sonnet-5-6', in: 2, out: 10 } } as const;
 interface Usage { readonly input_tokens: number; readonly output_tokens: number; readonly cache_read_input_tokens?: number; readonly cache_creation_input_tokens?: number }
 
-/** The keys leave the environment at once, so that nothing started later (the program box, Python) can see them. */
-export function takeKeys(): { readonly claude: string | null; readonly gemini: string | null } {
-  const claude = process.env.ANTHROPIC_API_KEY ?? null, gemini = process.env.GEMINI_API_KEY ?? null;
-  for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'OPENAI_API_KEY']) delete process.env[name];
-  return { claude, gemini };
+/** Everything secret leaves the environment at once and goes only to the one command that asks; what is started later (the program box, Python) cannot see it. */
+export function takeSecrets(): NodeJS.ProcessEnv {
+  const all = { ...process.env };
+  for (const name of Object.keys(process.env)) if (/KEY|TOKEN|SECRET/u.test(name)) Reflect.deleteProperty(process.env, name);
+  return all;
 }
 
-async function jpeg(desk: string, name: string, pixels: Pixels): Promise<string> {
-  const { readFile } = await import('node:fs/promises'), path = join(desk, `${name}.jpg`);
-  await saveHandImage(path, pixels.width, pixels.height, pixels.data, { quality: 90 });
-  return (await readFile(path)).toString('base64');
+async function jpeg({ data, height, width }: Pixels, path: string): Promise<string> {
+  await saveHandImage(path, width, height, data, { quality: 90 });
+  return readFileSync(path).toString('base64');
 }
 
-export interface AskOptions { readonly key: string | null; readonly desk: string; readonly effort: string; readonly small: keyof typeof MODELS; readonly spent: (usd: number) => void }
-export function askClaude({ desk, effort, key, small, spent }: AskOptions): ChainPorts['ask'] {
+/** `asker`: a command that takes the request on stdin and gives {text, usage} or {none}; null for the signed-in `claude` command. */
+export interface AskOptions { readonly asker: string | null; readonly env: NodeJS.ProcessEnv; readonly desk: string; readonly effort: string; readonly small: keyof typeof MODELS; readonly spent: (line: { readonly usd: number } & Readonly<Record<string, unknown>>) => void }
+export function askClaude({ asker, desk, effort, env, small, spent }: AskOptions): ChainPorts['ask'] {
   let count = 0;
   mkdirSync(desk, { recursive: true });
   return async ({ for: what, model, page, pictures, words }: ModelAsk, signal): Promise<ModelAnswer> => {
     const from = Date.now(), n = (count += 1), { in: inPrice, name, out: outPrice } = MODELS[model === 'small' ? small : model];
-    const content = [...await Promise.all(pictures.map(async (one, k) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await jpeg(desk, `${n.toString().padStart(2, '0')}-${what}-${(k + 1).toString()}`, one) } }))), { type: 'text', text: words }];
+    const content = [...await Promise.all(pictures.map(async (one, k) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await jpeg(one, join(desk, `${n.toString().padStart(2, '0')}-${what}-${(k + 1).toString()}.jpg`)) } }))), { type: 'text', text: words }];
     writeFileSync(join(desk, `${n.toString().padStart(2, '0')}-${what}.txt`), words);
-    if (key === null) return byCommand(name, page, content, effort, from, signal);
-    for (let again = 0; ; again += 1) {
-      const response = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST', signal, headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-        body: JSON.stringify({ model: name, max_tokens: 12_000, system: [{ type: 'text', text: page, cache_control: { type: 'ephemeral' } }], output_config: { effort }, messages: [{ role: 'user', content }] }),
-      });
-      const answer = await response.json() as { content?: { type: string; text?: string }[]; usage?: Usage; error?: { message?: string } };
-      if (response.ok && answer.usage) {
-        const { cache_creation_input_tokens: written = 0, cache_read_input_tokens: read = 0, input_tokens: fresh, output_tokens: said } = answer.usage, usd = ((fresh + written * 1.25 + read * 0.1) * inPrice + said * outPrice) / 1e6;
-        spent(usd);
-        return { text: (answer.content ?? []).map((one) => one.text ?? '').join(''), usd, ms: Date.now() - from };
-      }
-      if (again >= 3 || ![429, 500, 502, 503, 529].includes(response.status)) throw new Error(`Claude gave no answer: ${response.status.toString()} ${answer.error?.message ?? ''}`);
-      await new Promise((resolve) => { setTimeout(resolve, 2000 * 2 ** again); });
-    }
+    if (asker === null) return byCommand(name, page, content, effort, from, signal);
+    const said = JSON.parse(await commandSays('node', [asker], JSON.stringify({ model: name, effort, page, content }), signal, env)) as { text?: string; stop?: string; usage?: Usage; none?: string };
+    if (said.text === undefined || !said.usage) throw new NoAnswer(said.none ?? 'Claude gave no answer.');
+    const { cache_creation_input_tokens: written = 0, cache_read_input_tokens: read = 0, input_tokens: fresh, output_tokens: out } = said.usage, usd = ((fresh + written * 1.25 + read * 0.1) * inPrice + out * outPrice) / 1e6;
+    spent({ for: what, model: name, usd, ...said.usage });
+    return { text: said.text, usd, ms: Date.now() - from };
   };
 }
 
-function byCommand(model: string, page: string, content: unknown, effort: string, from: number, signal: AbortSignal): Promise<ModelAnswer> {
+function commandSays(command: string, args: readonly string[], given: string, signal: AbortSignal, env = process.env): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn('claude', ['-p', '--model', model, '--effort', effort, '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--system-prompt', page, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], { stdio: ['pipe', 'pipe', 'inherit'], signal });
+    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'inherit'], signal, env });
     let out = '';
     child.stdout.setEncoding('utf8').on('data', (piece: string) => { out += piece; });
     child.once('error', reject);
-    child.once('close', () => {
-      const last = out.split('\n').filter((line) => line.includes('"type":"result"')).map((line) => JSON.parse(line) as { is_error?: boolean; result?: string; total_cost_usd?: number }).at(-1);
-      if (!last || last.is_error || typeof last.result !== 'string') reject(new Error(`claude gave no answer${last?.result ? `: ${last.result.slice(0, 200)}` : ''}.`)); else resolve({ text: last.result, usd: last.total_cost_usd ?? 0, ms: Date.now() - from });
-    });
-    child.stdin.on('error', () => undefined).end(`${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`);
+    child.once('close', () => { resolve(out); });
+    child.stdin.on('error', () => undefined).end(given);
   });
+}
+
+async function byCommand(model: string, page: string, content: unknown, effort: string, from: number, signal: AbortSignal): Promise<ModelAnswer> {
+  const out = await commandSays('claude', ['-p', '--model', model, '--effort', effort, '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--system-prompt', page, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], `${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`, signal);
+  const last = out.split('\n').filter((line) => line.includes('"type":"result"')).map((line) => JSON.parse(line) as { is_error?: boolean; result?: string; total_cost_usd?: number }).at(-1);
+  if (!last || last.is_error || typeof last.result !== 'string') throw new NoAnswer(`claude gave no answer${last?.result ? `: ${last.result.slice(0, 200)}` : ''}.`);
+  return { text: last.result, usd: last.total_cost_usd ?? 0, ms: Date.now() - from };
+}
+
+/** Answers in a folder, one file each under the print of what was asked. Shared by all runs, so that a change of the code is tried on what was answered before. */
+export function answersIn(folder: string): AnswerMemory {
+  mkdirSync(folder, { recursive: true });
+  return {
+    get: (key) => { const path = join(folder, `${key}.json`); return Promise.resolve(existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as { answer: ModelAnswer }).answer : null); },
+    put: (key, answer, { for: what, model, words }) => { writeFileSync(join(folder, `${key}.json`), JSON.stringify({ for: what, model, answer, words })); return Promise.resolve(); },
+  };
+}
+
+/** Stands in for a model, for nothing: the answers of a list, in their order for each kind of question. After the last it is content with everything, and stops. */
+export function madeUp(answers: Readonly<Partial<Record<ModelAsk['for'], readonly unknown[]>>>): ChainPorts['ask'] {
+  const at: Partial<Record<ModelAsk['for'], number>> = {}, last = { steer: { do: 'stop', say: 'No more answers on the list.' }, mask: { whole: true, only: true, solid: true, shadow: 'none', see: '' }, result: { lines: Array.from({ length: 8 }, () => ({ is: 'yes', see: '' })), other: '' } };
+  return ({ for: what }) => { const n = at[what] ?? 0, said = answers[what]?.[n] ?? last[what]; at[what] = n + 1; return Promise.resolve({ text: typeof said === 'string' ? said : JSON.stringify(said), usd: 0, ms: 0 }); };
 }
 
 /** No model is fetched: what is not on this Mac is not there. */

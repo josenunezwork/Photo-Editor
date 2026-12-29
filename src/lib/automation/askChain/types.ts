@@ -83,6 +83,9 @@ export type AskFor = 'steer' | 'mask' | 'result';
 export interface ModelAsk { readonly for: AskFor; readonly model: 'small' | 'large'; readonly page: string; readonly words: string; readonly pictures: readonly Pixels[] }
 export interface ModelAnswer { readonly text: string; readonly usd: number; readonly ms: number }
 
+/** No answer can come for now: the credit is used up, the key is refused, the net is gone. What was done is kept. */
+export class NoAnswer extends Error {}
+
 /** What the conductor may call. A part takes values and gives values; none knows another, and none sees a state. */
 export interface ChainPorts {
   ask(ask: ModelAsk, signal: AbortSignal): Promise<ModelAnswer>;
