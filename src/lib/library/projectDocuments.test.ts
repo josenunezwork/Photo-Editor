@@ -1467,14 +1467,14 @@ describe('preallocated fresh project snapshots', () => {
       readMaskPixels: (layer: ReturnType<typeof createRasterLayer>) => source.masks.get(layer.id) ?? null };
   }
 
-  it('reserves the linked archive and prepared result in one Library scan', async () => {
+  it('reserves the linked archive and prepared result without reading a project', async () => {
     const original = prepareProjectDocumentSnapshot(input(), new Set());
     const result = prepareProjectDocumentSnapshot(input(), new Set(original.casWrites.map(write => write.contentHash)));
     const scan = vi.spyOn(IDBObjectStore.prototype, 'getAll');
     try {
       const saved = await savePreparedLinkedProjectDocumentSnapshots(original, result, () => true);
       expect(saved?.original.tileDocumentId).not.toBe(saved?.result.tileDocumentId);
-      expect(scan.mock.contexts.filter(store => (store as IDBObjectStore).name === 'projects')).toHaveLength(1);
+      expect(scan.mock.contexts.filter(store => (store as IDBObjectStore).name === 'projects')).toHaveLength(0);
       const tiles = new IndexedDbTileStore({ databaseName: PROJECT_SNAPSHOT_TILE_DATABASE });
       expect(await tiles.loadDocuments()).toHaveLength(2);
       expect(await loadTileMaintenanceRecords()).toHaveLength(2);
