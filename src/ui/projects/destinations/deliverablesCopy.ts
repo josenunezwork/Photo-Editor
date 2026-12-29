@@ -18,6 +18,7 @@ export const DELIVERABLES_COPY = {
     held: (count: number) => `${count.toString()} waiting for you`,
     waitingName: (name: string, count: number) => `Show the ${photos(count)} ${name} still needs`,
     upToDate: 'Up to date',
+    overCap: (count: number, maxFileKb: number) => `${count.toLocaleString('en-US')} over ${maxFileKb.toLocaleString('en-US')} KB`,
     none: 'Nothing to export',
     exportAll: 'Export All…',
     exportOne: 'Export…',
@@ -56,6 +57,8 @@ export const DELIVERABLES_COPY = {
   lastExport: (when: string) => `Last export ${when}`,
   neverExported: 'Never exported',
   settingsChanged: (count: number) => `${photos(count)} ${one(count, 'was', 'were')} exported with earlier settings.`,
+  overCapLine: (count: number, maxFileKb: number) => `${photos(count)} exported ${one(count, 'is', 'are')} over ${maxFileKb.toLocaleString('en-US')} KB.`,
+  overCapBadge: (maxFileKb: number) => `Over ${maxFileKb.toLocaleString('en-US')} KB`,
   edit: 'Edit',
   back: 'Back',
   choiceFailed: 'That choice could not be saved on this device. Try again.',
@@ -69,6 +72,9 @@ export const DELIVERABLES_COPY = {
     showName: (line: string) => `Show these photos: ${line}`,
     skip: 'Skip these this time',
     smallAny: (count: number) => `${photos(count)} ${one(count, 'is', 'are')} smaller than a destination asks for. ${one(count, 'It is', 'They are')} not enlarged.`,
+    edgeBandAny: (count: number, allWhite: boolean) => allWhite
+      ? `${photos(count)} ${one(count, 'is', 'are')} not pure white at the edge, so the added background will show.`
+      : `${photos(count)} ${one(count, 'does', 'do')} not match the chosen background at the edge, so the added background will show.`,
     line: (id: PreflightCheckId, count: number, recipe: DestinationRecipe): string => {
       switch (id) {
         case 'draft': return `${photos(count)} ${one(count, 'has a result', 'have results')} you have not kept or put back. ${one(count, 'It stays', 'They stay')} out of this export.`;
@@ -76,8 +82,14 @@ export const DELIVERABLES_COPY = {
         case 'unreadable': return `${countNoun(count, 'linked file')} could not be opened, so ${one(count, 'it stays', 'they stay')} out.`;
         case 'permission': return `${countNoun(count, 'linked file')} ${one(count, 'needs', 'need')} your permission. The browser asks when the export starts.`;
         case 'unsaved': return `${photos(count)} ${one(count, 'was', 'were')} edited but not saved. The saved version is exported.`;
-        case 'small': return `${photos(count)} ${one(count, 'is', 'are')} smaller than ${recipe.shape === 'canvas' ? dimensionText(recipe.width, recipe.height) : `${recipe.longEdge.toString()} px`}. ${one(count, 'It is', 'They are')} not enlarged.`;
+        case 'small': return `${photos(count)} ${one(count, 'is', 'are')} ${recipe.shape === 'fit' && recipe.fitBy === 'width' ? `narrower than ${recipe.longEdge.toString()} px` : `smaller than ${recipe.shape === 'canvas' ? dimensionText(recipe.width, recipe.height) : `${recipe.longEdge.toString()} px`}`}. ${one(count, 'It is', 'They are')} not enlarged.`;
         case 'padded': return `${photos(count)} ${one(count, 'has', 'have')} another shape. Background is added at the sides; nothing is cropped.`;
+        case 'edge-band': {
+          const bg = recipe.background ?? (recipe.format === 'jpeg' ? '#ffffff' : null);
+          return bg === '#ffffff'
+            ? `${photos(count)} ${one(count, 'is', 'are')} not pure white at the edge, so the added background will show.`
+            : `${photos(count)} ${one(count, 'does', 'do')} not match the chosen background at the edge, so the added background will show.`;
+        }
       }
     },
     clash: (count: number, name: string) => `${photos(count)} would share a name such as “${name}”. A number is added to tell them apart.`,
@@ -117,12 +129,15 @@ export const DELIVERABLES_COPY = {
     nameNeeded: 'Give this destination a name.',
     nameTaken: 'Another destination has this name.',
     shape: 'Size',
-    shapes: { canvas: 'Exact Size', fit: 'Longest Side', original: 'Own Size' },
+    shapes: { canvas: 'Exact Size', fit: 'Fit to Side', original: 'Own Size' },
+    fitBy: 'Which side',
+    fitByChoices: { 'long-edge': 'Longest Side', width: 'Width' },
     shapeHelp: {
       canvas: 'Every file has exactly this size. The whole photo is kept, with background beside it.',
       fit: 'Each photo keeps its shape. Its longest side becomes this long; a smaller photo is not enlarged.',
       original: 'Each photo keeps its own size.',
     },
+    shapeHelpFitWidth: 'Each photo keeps its shape. Its width becomes this wide; a narrower photo is not enlarged.',
     width: 'Width', height: 'Height', longEdge: 'Side',
     background: 'Background',
     transparent: 'Keep see-through areas',
@@ -162,6 +177,9 @@ export const DELIVERABLES_COPY = {
     elsewhere: (count: number) => `${photos(count)} on another device`,
     held: { draft: 'Has a result you have not kept or put back', unreadable: 'The linked file could not be opened', reject: 'Rejected' },
     overCap: 'Larger than the file size limit',
+    overCapHeading: (count: number, maxFileKb?: number) => maxFileKb !== undefined
+      ? `${count.toLocaleString('en-US')} ${one(count, 'is', 'are')} over ${maxFileKb.toLocaleString('en-US')} KB`
+      : `${count.toLocaleString('en-US')} ${one(count, 'is', 'are')} over the file size limit`,
     stopped: 'The export ended before this photo.',
     zipLost: 'The ZIP was not saved.',
     leftOutByChoice: 'Left out by you',
@@ -177,8 +195,10 @@ export const DELIVERABLES_COPY = {
 } as const;
 
 /** "2048 × 2048 px · JPEG 85 · under 500 KB": the recipe on one line. */
-export function recipeSummary({ shape, width, height, longEdge, format, quality, maxFileKb }: DestinationRecipe): string {
-  const size = shape === 'canvas' ? dimensionText(width, height) : shape === 'fit' ? `Longest side ${longEdge.toString()} px` : 'Own size';
+export function recipeSummary({ shape, fitBy, width, height, longEdge, format, quality, maxFileKb }: DestinationRecipe): string {
+  const size = shape === 'canvas' ? dimensionText(width, height)
+    : shape === 'fit' ? (fitBy === 'width' ? `Width ${longEdge.toString()} px` : `Longest side ${longEdge.toString()} px`)
+    : 'Own size';
   return [size, format === 'png' ? 'PNG' : `${DELIVERABLES_COPY.editor.formats[format]} ${quality.toString()}`,
     ...(maxFileKb !== null && format !== 'png' ? [`under ${maxFileKb.toLocaleString('en-US')} KB`] : [])].join(' · ');
 }

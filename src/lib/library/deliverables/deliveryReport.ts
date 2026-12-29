@@ -16,12 +16,16 @@ export interface ReportRow {
   /** The written file name, with its folder when the run made one per destination. */
   readonly file?: string;
   readonly reason?: string;
+  /** True when exported despite exceeding the destination's file-size limit. */
+  readonly overCap?: true;
 }
 
 export interface ReportSection {
   readonly destinationId: string;
   readonly name: string;
   readonly recipe: string;
+  /** The destination's file-size limit in KB when active (non-PNG), for over-limit summaries. */
+  readonly maxFileKb?: number;
   /** One more line about the section, such as how many photos were already up to date. */
   readonly note?: string;
   readonly rows: readonly ReportRow[];

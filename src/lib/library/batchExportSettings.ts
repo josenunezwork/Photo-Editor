@@ -93,6 +93,11 @@ export interface BatchExportSettings {
    * `customLongEdgePx` is ignored. The export dialog never sets it. Absent means the long-edge choice, as before.
    */
   readonly canvas?: BatchExportCanvas;
+  /**
+   * A project destination's width target: the photo scales to `customLongEdgePx` wide (never enlarged), with height
+   * keeping its shape. The export dialog never sets it. Absent means the long-edge choice, as before.
+   */
+  readonly fitBy?: 'width';
   /** `#rrggbb` a project destination fills behind the photo with; wins over `background`. The dialog never sets it. */
   readonly backgroundColor?: string;
 }
@@ -205,6 +210,7 @@ export function normalizeBatchExportSettings(candidate: unknown): BatchExportSet
   const conflictPolicy = batchExportConflictPolicy(raw);
   const maxFileKb = normalizeBatchExportMaxFileKb(raw.maxFileKb);
   const canvas = normalizeBatchExportCanvas(raw.canvas);
+  const fitBy = raw.fitBy === 'width' && !canvas && longEdgePreset !== 'full' && longEdgePreset !== 'square' ? 'width' as const : undefined;
   const enlargeToSquare = raw.enlargeToSquare === true && longEdgePreset === 'square' && !canvas;
   const backgroundColor = typeof raw.backgroundColor === 'string' && /^#[0-9a-f]{6}$/.test(raw.backgroundColor) ? raw.backgroundColor : undefined;
   const fileAuthor = normalizeBatchExportFileText(raw.fileAuthor, MAX_BATCH_EXPORT_FILE_AUTHOR_LENGTH);
@@ -231,6 +237,7 @@ export function normalizeBatchExportSettings(candidate: unknown): BatchExportSet
     ...(fileAuthor ? { fileAuthor } : {}),
     ...(fileCopyright ? { fileCopyright } : {}),
     ...(canvas ? { canvas } : {}),
+    ...(fitBy ? { fitBy } : {}),
     ...(backgroundColor ? { backgroundColor } : {}),
   });
 }

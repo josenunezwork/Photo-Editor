@@ -3,7 +3,7 @@
  * line appears once the project has a destination; before that the window opens from the ⋯ menu.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Send } from 'lucide-react';
+import { Check, CircleAlert, Send } from 'lucide-react';
 
 import { photosToDeliver } from '@/lib/library/deliverables/deliveryState';
 import type { PhotoDecisions } from '@/lib/library/deliverables/photoStanding';
@@ -77,8 +77,9 @@ export function ProjectDeliverables(props: ProjectDeliverablesProps) {
       className="mt-2 flex min-h-9 items-center gap-3 rounded-panel bg-control-fill py-1 pl-3 pr-1.5 text-[12px]">
       <span className="flex shrink-0 items-center gap-1.5 font-medium text-secondary"><Send aria-hidden="true" className="h-3.5 w-3.5" />{COPY.strip.label}</span>
       <ul className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-        {destinations.map(({ destination, counts }) => {
+        {destinations.map(({ destination, counts, overCap }) => {
           const count = waiting.get(destination.id)?.size ?? 0;
+          const capKb = destination.recipe.format !== 'png' ? destination.recipe.maxFileKb : null;
           return <li key={destination.id} className="flex min-w-0 items-center gap-0.5" data-destination={destination.id}>
             <button type="button" className={BUTTON_CHIP_GHOST + ' !text-primary'} aria-label={COPY.strip.open(destination.name)}
               onClick={event => openAt({ at: 'one', id: destination.id }, event.currentTarget)}>
@@ -87,7 +88,11 @@ export function ProjectDeliverables(props: ProjectDeliverablesProps) {
               aria-label={COPY.strip.waitingName(destination.name, count)} title={[COPY.split(counts.changed, counts.never), counts.held > 0 ? COPY.strip.held(counts.held) : ''].filter(Boolean).join(', ')}
               onClick={() => { if (shownId === destination.id) { setShownId(null); onShow(null); } else setShownId(destination.id); }}>
               {COPY.strip.waiting(count)}</button>
-              : counts.held > 0 ? <span className="px-1 text-[11px] text-muted">{COPY.strip.held(counts.held)}</span> : <span className="flex items-center gap-1 px-1 text-[11px] text-muted">
+              : counts.held > 0 ? <span className="px-1 text-[11px] text-muted">{COPY.strip.held(counts.held)}</span>
+              : counts.current > 0 && overCap > 0 && capKb !== null ? <button type="button" className={BUTTON_CHIP_GHOST + ' gap-1 tabular-nums text-primary'}
+                onClick={event => openAt({ at: 'one', id: destination.id }, event.currentTarget)}>
+                <CircleAlert aria-hidden="true" className="h-3 w-3 text-warn" />{COPY.strip.overCap(overCap, capKb)}</button>
+              : <span className="flex items-center gap-1 px-1 text-[11px] text-muted">
                 {counts.current > 0 ? <Check aria-hidden="true" className="h-3 w-3 text-success" /> : null}{counts.current > 0 ? COPY.strip.upToDate : COPY.strip.none}</span>}
           </li>;
         })}

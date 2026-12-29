@@ -96,7 +96,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
   const abort = useRef(new AbortController());
   const intake = useRef(new AbortController());
   useEffect(() => { mounted.current = true; intake.current = new AbortController(); return () => { mounted.current = false; abort.current.abort(); intake.current.abort(); }; }, []);
-  useEffect(() => { if (!result) { setUrls({}); return; } const next: Record<string, string> = {}; result.files.forEach((blob, path) => { next[path] = URL.createObjectURL(blob); }); setUrls(next); return () => { Object.values(next).forEach(url => URL.revokeObjectURL(url)); }; }, [result]);
+  useEffect(() => { if (!result) { setUrls({}); return; } const next: Record<string, string> = {}; (result.previews ?? result.files).forEach((blob, path) => { next[path] = URL.createObjectURL(blob); }); setUrls(next); return () => { Object.values(next).forEach(url => URL.revokeObjectURL(url)); }; }, [result]);
   useEffect(() => {
     const next = Object.fromEntries(items.filter(entry => entry.preview).map(entry => [entry.item.id, URL.createObjectURL(entry.preview!)]));
     setSourceUrls(next);
