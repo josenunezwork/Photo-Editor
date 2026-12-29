@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEventHandler, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEventHandler, type ReactNode } from 'react';
 import { clsx } from 'clsx';
 
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
@@ -56,22 +56,40 @@ function hasTransparentAreas({ data, height, width }: ScopeSourceData): boolean 
   return false;
 }
 
-/** Whether the photo has see-through areas; undefined while that is still being looked at. */
-export function useSeeThroughLook(document: Document | null): boolean | undefined {
+/**
+ * Whether the photo has see-through areas; undefined while that is still being looked at. A look that takes too long
+ * counts as no at first. `takeCorrection` is true once when it then says yes and nobody has pressed anything since.
+ */
+export function useSeeThroughLook(document: Document | null): { seeThrough: boolean | undefined; takeCorrection: () => boolean } {
   const read = useEditorStore((state) => state.resourceBridge?.captureCompositeSampleAsync);
   const [look, setLook] = useState<{ document: Document; seeThrough: boolean } | null>(null);
+  const correctionRef = useRef(false);
+  const takeCorrection = useCallback(() => {
+    const corrects = correctionRef.current;
+    correctionRef.current = false;
+    return corrects;
+  }, []);
   useLayoutEffect(() => {
+    correctionRef.current = false;
     if (!document || !read) return;
-    const looking = new AbortController();
-    const answer = (seeThrough: boolean) => { if (!looking.signal.aborted) setLook({ document, seeThrough }); };
-    const timer = window.setTimeout(answer, TRANSPARENCY_LOOK_MS, false);
-    void read(TRANSPARENCY_LOOK_EDGE, looking.signal)
-      .then((small) => answer(small !== null && hasTransparentAreas(small)), () => answer(false))
-      .finally(() => window.clearTimeout(timer));
+    const looking = new AbortController(), { signal } = looking;
+    let untouched = false;
+    const touch = () => { untouched = false; };
+    const timer = window.setTimeout(() => {
+      untouched = true;
+      for (const press of ['pointerdown', 'keydown']) window.addEventListener(press, touch, { capture: true, signal });
+      setLook({ document, seeThrough: false });
+    }, TRANSPARENCY_LOOK_MS);
+    const answer = (seeThrough: boolean) => {
+      if (signal.aborted) return;
+      window.clearTimeout(timer);
+      correctionRef.current = seeThrough && untouched;
+      setLook({ document, seeThrough });
+    };
+    void read(TRANSPARENCY_LOOK_EDGE, signal).then((small) => answer(small !== null && hasTransparentAreas(small)), () => answer(false));
     return () => { window.clearTimeout(timer); looking.abort(); };
   }, [document, read]);
-  if (!document || !read) return false;
-  return look?.document === document ? look.seeThrough : undefined;
+  return { seeThrough: !document || !read ? false : look?.document === document ? look.seeThrough : undefined, takeCorrection };
 }
 
 /** Says that a JPEG fills the transparent areas, with the way to keep them. When there is nothing to say, it shows the note it holds. */

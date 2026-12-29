@@ -378,6 +378,28 @@ it('opens a see-through photo on PNG, whatever ordinary photos went out as, unti
   }
 });
 
+it.each([['untouched', 'png'], ['already in use', 'jpeg']])('a late look at a see-through photo leaves a window that is %s on %s', async (state, format) => {
+  const bridge = useEditorStore.getState().resourceBridge;
+  let answer!: (small: { width: number; height: number; data: Uint8Array }) => void;
+  const small = new Promise((resolve) => { answer = resolve; });
+  useEditorStore.setState({ resourceBridge: { ...bridge, captureCompositeSampleAsync: () => small } as unknown as typeof bridge });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    renderExportDialog({ firstExport: true, documentId: 'slow-cutout' });
+    expect(document.querySelector('[data-export-format-cards]')).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+    expect(chosenFormat()).toBe('jpeg');
+    if (state === 'already in use') fireEvent.pointerDown(formatCard('jpeg'));
+    await act(async () => { answer({ width: 4, height: 4, data: new Uint8Array(64) }); await vi.advanceTimersByTimeAsync(0); });
+    expect(chosenFormat()).toBe(format);
+    expect(screen.queryByText(EXPORT_CODEC_COPY.transparentFilled('white')) !== null).toBe(format === 'jpeg');
+  } finally {
+    vi.useRealTimers();
+    useEditorStore.setState({ resourceBridge: bridge });
+    localStorage.clear();
+  }
+});
+
 it('says that a JPEG fills transparent areas and keeps them with PNG', async () => {
   const user = userEvent.setup({ delay: null });
   const onBackgroundChange = vi.fn();

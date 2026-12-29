@@ -325,7 +325,8 @@ export function ExportDialog({
   const sourceReview = useExportSourceReview(open, visit, retirePreview);
   const { review, isCurrent: sourceIsCurrent } = sourceReview;
   const shownDocument = review?.expectation.document.deref();
-  const seeThrough = useSeeThroughLook(shownDocument ?? null);
+  const { seeThrough, takeCorrection } = useSeeThroughLook(shownDocument ?? null);
+  const openedReviewRef = useRef<typeof review>(null);
   const sourceCurrent = sourceIsCurrent(review);
   const source = review?.summary;
   const documentId = source?.documentId ?? null;
@@ -980,7 +981,10 @@ export function ExportDialog({
       setInitializedVisit(null);
       return;
     }
-    if (!openingSettingsPending || !sourceIsCurrent(review) || seeThrough === undefined) return;
+    if (!sourceIsCurrent(review) || seeThrough === undefined) return;
+    // Opened before the photo was looked through, and still as it opened: it opens on the right settings after all.
+    if (!openingSettingsPending && !(openedReviewRef.current === review && takeCorrection() && !exportAbortRef.current)) return;
+    openedReviewRef.current = review;
 
     // Only an explicit preset save or a requested download can carry output settings across visits.
     formatDraftsRef.current = {};
@@ -1014,7 +1018,7 @@ export function ExportDialog({
     } else if (opening) applyQuickPreset(opening.id === 'last-used' ? opening : { ...opening, background: exportBackground });
     setInitializedVisit(visit);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Seed opening settings once per visit after the source is current; a later refresh preserves the person's edits.
-  }, [open, openingSettingsPending, review, seeThrough, sourceIsCurrent, visit]);
+  }, [open, openingSettingsPending, review, seeThrough, sourceIsCurrent, takeCorrection, visit]);
 
   useEffect(() => {
     if (!open) {

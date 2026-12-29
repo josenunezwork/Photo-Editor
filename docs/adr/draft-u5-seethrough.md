@@ -14,5 +14,8 @@ The person's own choice comes first: how this photo went out last, else how the 
 - The last export of an ordinary photo opens a see-through one only when it keeps the areas see-through (PNG or WebP, say).
 - A cutout that went out as PNG does not make the next ordinary photo a PNG. That one opens as the last ordinary photo went
   out, else as JPEG.
+- The look took under a tenth of a second once a photo had been drawn, and seconds on a very busy Mac. When it takes longer than 0.6 seconds, the window opens without
+  the answer, and goes over to PNG by itself if nobody has pressed anything in the meantime. After a press it stays as it is, and
+  says that a JPEG fills the areas.
 - Two more settings are stored on the device: the last export of each kind of photo. Erasing local data removes them.
 - An opaque PNG opens as before. Quick Export still repeats the last export, whatever the photo. Nothing leaves the device.
