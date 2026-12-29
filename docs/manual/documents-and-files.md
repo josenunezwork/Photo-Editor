@@ -50,7 +50,8 @@ what is needed for reading it; HEIC photos do too.
 Layers, groups, masks, clipping, blend modes and the common layer styles come in and can be changed. Text stays text if it is simple.
 Some things come in as a picture of what they looked like, among them Smart Objects, shapes and color fills. Most adjustment layers
 are left out. See-through layers get a **Legacy** blend mode, which mixes colors as Photoshop does. The message after opening lists
-what was changed. Colors above 8 bits become 8 bits. Files with dozens of large layers open too, up to 512 MB. If a file needs more
+what was changed. Colors above 8 bits become 8 bits. Files in CMYK, Lab,
+Duotone or Indexed color open as RGB; at 16 bits, CMYK and Lab can’t be read. Files with dozens of large layers open too, up to 512 MB. If a file needs more
 memory than there is, the app says so and leaves your open photos as they are.
 
 ## Start with an empty canvas

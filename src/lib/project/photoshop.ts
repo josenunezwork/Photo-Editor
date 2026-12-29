@@ -3,6 +3,7 @@ import { photoshopSourceRegistry } from './photoshopEmbeddedSources';
 import { importPhotoshopLevels, photoshopAdjustmentImportCopy } from './photoshopAdjustmentImport';
 import { beginPsdInflate } from './psdCompressionAdapter';
 import { photoshopExportCopy, photoshopImportCopy } from './photoshopCopy';
+import { assertReadableColorMode, colorModeNote, isCmykMode, readPhotoshopFile } from './photoshopColorModes';
 import { paintFill, plainFillColor } from './photoshopFillLayer';
 import { photoshopDocumentLossWarnings, photoshopLayerExtraLossWarnings } from './interchangeLossWarnings';
 import { photoshopTextImportLosses } from './photoshopTextImportFidelity';
@@ -18,7 +19,6 @@ import { drawShownPhotoshopLayer, hasNonDefaultMaskProperties, photoshopLayerFra
 import { exportPhotoshopPointText, importPhotoshopPointTextAnchor, photoshopPointTextFontFamily } from './photoshopTextExport';
 import { warningSummaryLine } from '@/lib/project/warningSummaryLine';
 import {
-  readPsd,
   writePsdUint8Array,
   type BlendMode as PsdBlendMode,
   type Color as PsdColor,
@@ -121,7 +121,6 @@ const PSB_VERSION = 2;
 const MAX_LAYER_COORDINATE = 1_000_000;
 const MAX_GROUP_NESTING_DEPTH = MAX_FILE_GROUP_NESTING;
 const PHOTOSHOP_EXPORT_METADATA_RESERVE_BYTES = 16 * 1024 * 1024;
-const SUPPORTED_COLOR_MODES = new Set([0, 1, 3, 4]);
 
 export type PhotoshopFidelity = 'full' | 'lossy';
 export type PhotoshopWarningSeverity = 'compatibility' | 'lossy';
@@ -340,13 +339,7 @@ export function readPhotoshopHeader(bytes: Uint8Array): PhotoshopHeader {
     throw new Error(`PSD bit depth ${header.bitsPerChannel.toString()} is not supported.`);
   }
 
-  if (header.colorMode === 4 && header.bitsPerChannel !== 8) {
-    throw new Error(`PSD color mode CMYK is only supported at 8 bits per channel, not ${header.bitsPerChannel.toString()}.`);
-  }
-
-  if (!SUPPORTED_COLOR_MODES.has(header.colorMode)) {
-    throw new Error(`PSD color mode ${photoshopColorModeName(header.colorMode)} is not supported by the browser interchange library.`);
-  }
+  assertReadableColorMode(header.colorMode, header.bitsPerChannel);
 
   validateProjectDimension(header.width, 'PSD document width');
   validateProjectDimension(header.height, 'PSD document height');
@@ -429,7 +422,8 @@ function readPsdIccResource(
 }
 
 function psdProfileChannels(colorMode: number): 'rgb' | 'grey' | 'other' {
-  if (colorMode === 3) {
+  // The table of an Indexed file (2) holds RGB colors.
+  if (colorMode === 3 || colorMode === 2) {
     return 'rgb';
   }
 
@@ -668,23 +662,21 @@ export async function readPhotoshopHandleSummary(
 
   const header = readPhotoshopHeader(bytes);
   const iccResolution = resolvePsdIccProfile(bytes, header);
-  const cmykComposite = header.colorMode === 4 ? decodeCmykComposite(bytes, header, maxDecodedBytes) : null;
   let psd: Psd;
 
   try {
-    psd = cmykComposite
-      ? ({ width: header.width, height: header.height, imageData: cmykComposite } as unknown as Psd)
-      : readPsd(bytes, {
-        logMissingFeatures: false,
-        skipLayerImageData: true,
-        skipLinkedFilesData: true,
-        skipThumbnail: true,
-        totalMemoryLimit: maxDecodedBytes,
-        useImageData: true,
-      });
+    psd = readPhotoshopFile(bytes, {
+      logMissingFeatures: false,
+      skipLayerImageData: true,
+      skipLinkedFilesData: true,
+      skipThumbnail: true,
+      totalMemoryLimit: maxDecodedBytes,
+      useImageData: true,
+    });
   } catch (error) {
     throw readPsdFailure(error);
   }
+  if (isCmykMode(header.colorMode)) psd.imageData = decodeCmykComposite(bytes, header, maxDecodedBytes);
 
   const context: ImportContext = {
     colorProfile: iccResolution.profile,
@@ -775,6 +767,16 @@ export function parsePhotoshopBuffer(
   bytes: Uint8Array,
   options: ParsePhotoshopOptions = {},
 ): ParsedPhotoshopDocument {
+  try {
+    return readPhotoshopDocument(bytes, options, false);
+  } catch (error) {
+    // The flattened picture of a CMYK file is read without its layers, so it can still open when they cannot.
+    if (bytes.length > 25 && isCmykMode(bytes[25]!)) return readPhotoshopDocument(bytes, options, true);
+    throw error;
+  }
+}
+
+function readPhotoshopDocument(bytes: Uint8Array, options: ParsePhotoshopOptions, isFlat: boolean): ParsedPhotoshopDocument {
   const maxFileBytes = positiveLimit(options.maxFileBytes, MAX_PHOTOSHOP_FILE_BYTES, 'PSD file byte limit');
   const maxDecodedBytes = positiveLimit(options.maxDecodedBytes, MAX_PHOTOSHOP_DECODED_BYTES, 'PSD decoded-memory limit');
   beginPsdInflate();
@@ -786,22 +788,17 @@ export function parsePhotoshopBuffer(
   const header = readPhotoshopHeader(bytes);
   const iccResolution = resolvePsdIccProfile(bytes, header);
   let psd: Psd;
-  // ag-psd's reader refuses CMYK documents outright (its admitted-mode list omits CMYK and the list is
-  // not reachable from the package index), so CMYK is imported composite-only: the flattened image is
-  // decoded here and the layers are not read. A warning says so.
-  const cmykComposite = header.colorMode === 4 ? decodeCmykComposite(bytes, header, maxDecodedBytes) : null;
+  const readComposite = isCmykMode(header.colorMode) ? () => decodeCmykComposite(bytes, header, maxDecodedBytes) : () => readPackedComposite(bytes, maxDecodedBytes);
 
   try {
-    psd = cmykComposite
-      ? ({ width: header.width, height: header.height, imageData: cmykComposite } as unknown as Psd)
-      : readPsd(bytes, {
-        logMissingFeatures: false,
-        skipLinkedFilesData: true,
-        skipThumbnail: true,
-        totalMemoryLimit: maxDecodedBytes,
-        useImageData: true,
-        useRawData: true,
-      });
+    psd = isFlat ? { width: header.width, height: header.height } : readPhotoshopFile(bytes, {
+      logMissingFeatures: false,
+      skipLinkedFilesData: true,
+      skipThumbnail: true,
+      totalMemoryLimit: maxDecodedBytes,
+      useImageData: true,
+      useRawData: true,
+    });
   } catch (error) {
     throw readPsdFailure(error);
   }
@@ -836,10 +833,10 @@ export function parsePhotoshopBuffer(
 
   // Unpacked once here although nobody may look at it: a file that was cut off has no whole picture at its end, and its
   // layers would come out empty without a word.
-  const compositeData = psd.imageData ?? readPackedComposite(bytes, maxDecodedBytes);
+  const compositeData = psd.imageData ?? readComposite();
   const composite = compositeData ? normalizePixelData(compositeData, 'PSD composite', header.bitsPerChannel, context) : null;
   const compositeAsset = composite && !psd.imageData
-    ? unpackedOnDemand(composite, 'PSD composite', context, () => readPackedComposite(bytes, maxDecodedBytes)!)
+    ? unpackedOnDemand(composite, 'PSD composite', context, () => readComposite()!)
     : composite;
   importPendingMasks(context);
 
@@ -847,12 +844,13 @@ export function parsePhotoshopBuffer(
     addWarning(warnings, 'artboards-flattened-to-canvas', 'PSD artboard metadata is not represented; layer positions remain in the shared document canvas.', 'lossy');
   }
 
-  if (cmykComposite) {
-    addWarning(warnings, 'cmyk-composite-only', 'CMYK PSDs import as one flattened image: layers, masks and effects were not read, and CMYK was converted to RGB without an ICC profile (R = (255-C)(255-K)/255), so colors are approximate.', 'lossy', undefined, 'part');
+  if (isFlat) {
+    addWarning(warnings, 'cmyk-composite-only', 'The layers of this file could not be read, so it came in as one picture.', 'lossy', undefined, 'part');
   }
 
-  if (header.colorMode !== 3) {
-    addWarning(warnings, 'color-mode-converted', `${photoshopColorModeName(header.colorMode)} pixels were converted to RGB.`, 'lossy');
+  const modeNote = colorModeNote(header.colorMode);
+  if (modeNote) {
+    addWarning(warnings, 'color-mode-converted', modeNote.message, 'lossy', undefined, modeNote.loses);
   }
 
   if (header.bitsPerChannel !== 8) {
@@ -914,7 +912,7 @@ export function parsePhotoshopBuffer(
       input = needsSourceInputCopy ? new Uint8Array(bytes) : bytes;
       context.outputBytes += sourceInputCopyBytes;
       sourceProofs = photoshopEmbeddedSourceProofs(input);
-      sourceFiles = readPsd(input, {
+      sourceFiles = readPhotoshopFile(input, {
         strict: true,
         skipLayerImageData: true,
         skipCompositeImageData: true,
@@ -3478,20 +3476,6 @@ function positiveLimit(value: number | undefined, fallback: number, label: strin
   }
 
   return limit;
-}
-
-function photoshopColorModeName(value: number): string {
-  const names: Record<number, string> = {
-    0: 'Bitmap',
-    1: 'Grayscale',
-    2: 'Indexed',
-    3: 'RGB',
-    4: 'CMYK',
-    7: 'Multichannel',
-    8: 'Duotone',
-    9: 'Lab',
-  };
-  return names[value] ?? value.toString();
 }
 
 function addWarning(

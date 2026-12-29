@@ -1,6 +1,7 @@
 import { initializeCanvas, readPsd, writePsdUint8Array, type Layer as PsdLayer, type Psd } from 'ag-psd';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { writeLayeredPsd } from '@/../scripts/bench/compat/writers';
 import { createAdjustmentNode } from '@/engine/ops/registry';
 import type { ReadbackPixels } from '@/engine/Compositor';
 import { createDocument } from '@/model/Document';
@@ -1867,6 +1868,54 @@ function flatPsd(width: number, height: number, mode: number, planes: number[][]
   return out;
 }
 
+describe('PSD files that are not RGB', () => {
+  /** One value per channel as the file stores it: a ground of 3 by 1 and a box on its middle pixel. */
+  const inMode = (mode: number, under: number[], over: number[], colorModeData?: Uint8Array): Uint8Array => {
+    const isLayered = mode !== 2;
+    return writeLayeredPsd({
+      width: 3, height: 1, depth: 8, mode, colorModeData, picture: under.map((value, channel) => [value, over[channel]!, value]),
+      layers: isLayered ? [
+        { name: 'Ground', left: 0, top: 0, width: 3, height: 1, planes: [...under, 255].map((value) => [value, value, value]) },
+        { name: 'Box', left: 1, top: 0, width: 1, height: 1, planes: [...over, 128].map((value) => [value]) },
+      ] : [],
+    });
+  };
+  const table = Uint8Array.from({ length: 768 }, (_, at) => (at % 256 === 1 ? [200, 90, 40][Math.floor(at / 256)]! : 194));
+
+  it.each([
+    ['CMYK', 4, [200, 200, 200, 255], [250, 90, 40, 255], [200, 200, 200], [250, 90, 40]],
+    ['Duotone', 8, [200], [60], [200, 200, 200], [60, 60, 60]],
+    ['Lab', 9, [200, 128, 128], [130, 170, 170], [194, 194, 194], [195, 88, 51]],
+  ] as const)('opens %s with its layers', (_name, mode, under, over, ground, box) => {
+    const bytes = inMode(mode, [...under], [...over]);
+    const before = bytes.slice();
+    const { document, layerAssets, warnings } = parsePhotoshopBuffer(bytes);
+    expect(document.layers.map(({ name, offset }) => [name, offset.x])).toEqual([['Ground', 0], ['Box', 1]]);
+    expect(Array.from(layerAssets[document.layers[0]!.id]!.data.subarray(0, 4))).toEqual([...ground, 255]);
+    expect(Array.from(layerAssets[document.layers[1]!.id]!.data)).toEqual([...box, 128]);
+    expect(warnings.map(({ code, loses }) => `${code} ${loses ?? ''}`)).toEqual(['color-mode-converted look']);
+    // The header is changed for a moment while it is read.
+    expect(bytes).toEqual(before);
+  });
+
+  it('opens Indexed with the colors of its table', () => {
+    const { document, layerAssets } = parsePhotoshopBuffer(inMode(2, [0], [1], table));
+    expect(Array.from(layerAssets[document.layers[0]!.id]!.data)).toEqual([194, 194, 194, 255, 200, 90, 40, 255, 194, 194, 194, 255]);
+  });
+
+  it('opens a CMYK file as one picture when its layers cannot be read', () => {
+    const bytes = inMode(4, [200, 200, 200, 255], [250, 90, 40, 255]);
+    bytes[Buffer.from(bytes).indexOf('8BIMnorm')] = 0;
+    const { document, warnings } = parsePhotoshopBuffer(bytes);
+    expect(document.layers).toHaveLength(1);
+    expect(warnings.find(({ code }) => code === 'cmyk-composite-only')?.loses).toBe('part');
+  });
+
+  it('refuses Multichannel in plain words', () => {
+    expect(() => parsePhotoshopBuffer(inMode(7, [1, 2, 3], [4, 5, 6]))).toThrow('Save it as RGB in the program it came from.');
+  });
+});
+
 describe('CMYK and PSB import (compat corpus classes)', () => {
   it('imports a raw 8-bit CMYK composite with the naive conversion', () => {
     // Stored inverted: 255 = no ink. Pixels: paper white, solid K, cyan 100%, half K.
@@ -1891,7 +1940,7 @@ describe('CMYK and PSB import (compat corpus classes)', () => {
     expect(Array.from(parsed.layerAssets[layer!.id]!.data)).toEqual([255, 255, 255, 0, 128, 128, 128, 200]);
   });
 
-  it('imports a PackBits-compressed CMYK PSB composite and reports it as composite-only', () => {
+  it('imports a PackBits-compressed CMYK PSB composite', () => {
     // 3x2 image. Row 0 of each plane is a repeat run (control -2 = 3 copies), row 1 a literal run.
     const width = 3;
     const height = 2;
@@ -1930,7 +1979,7 @@ describe('CMYK and PSB import (compat corpus classes)', () => {
     expect(data.slice(0, 12)).toEqual([255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255]);
     // Row 1: K stored 255, 0, 51 -> R = C*K/255 = 10, 0, 6 ; G,B = 255*K/255.
     expect(data.slice(12)).toEqual([10, 255, 255, 255, 0, 0, 0, 255, 6, 51, 51, 255]);
-    expect(warningCodes(parsed.warnings)).toContain('cmyk-composite-only');
+    expect(warningCodes(parsed.warnings)).toContain('composite-fallback');
   });
 
   it('imports a version 2 (PSB) file under the PSD guards', () => {
