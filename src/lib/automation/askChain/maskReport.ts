@@ -46,22 +46,24 @@ export function shadowOf(photo: Pixels, cover: Uint8Array): { readonly state: Ma
   return { state: 'found', cover: found.mask };
 }
 
-/** `looked`: the part of the picture the thing was looked for in. */
-export function reportOn(photo: Pixels, cover: Uint8Array, looked: Box): { readonly report: MaskReport; readonly shadow: Uint8Array | null } | null {
-  const { height, width } = photo, box = boxOf(cover, width, SOLID);
+/** What can be measured of an outline alone. `looked`: the part of the picture the thing was looked for in. */
+export function outlineOn({ height, width }: Size, cover: Uint8Array, looked: Box): Omit<MaskReport, 'shadow'> | null {
+  const box = boxOf(cover, width, SOLID);
   if (!box) return null;
-  const area = within(wider(box, 2), photo), part = cutCover(cover, width, area), wide = area.right - area.left, high = area.bottom - area.top;
+  const area = within(wider(box, 2), { height, width }), part = cutCover(cover, width, area), wide = area.right - area.left, high = area.bottom - area.top;
   const deep = Math.max(5, Math.round(Math.max(wide, high) / 90)), far = stepsTo((p) => part[p]! < CLEAR, wide, high, deep + 1);
   let solid = 0, inside = 0, unsure = 0;
   for (let p = 0; p < part.length; p += 1) { if (part[p]! >= SOLID) solid += 1; if (far[p]! > deep) { inside += 1; if (part[p]! < FULL) unsure += 1; } }
-  const { cover: shadow, state } = shadowOf(photo, cover);
   return {
-    shadow,
-    report: {
-      box, share: solid / (width * height), pieces: piecesIn(part, wide, Math.max(20, solid * 0.01)), unsureInside: inside ? unsure / inside : 0, shadow: state,
-      touches: [box.left <= looked.left && 'left' as const, box.top <= looked.top && 'top' as const, box.right >= looked.right && 'right' as const, box.bottom >= looked.bottom && 'bottom' as const].filter((side) => side !== false),
-    },
+    box, share: solid / (width * height), pieces: piecesIn(part, wide, Math.max(20, solid * 0.01)), unsureInside: inside ? unsure / inside : 0,
+    touches: [box.left <= looked.left && 'left' as const, box.top <= looked.top && 'top' as const, box.right >= looked.right && 'right' as const, box.bottom >= looked.bottom && 'bottom' as const].filter((side) => side !== false),
   };
+}
+export function reportOn(photo: Pixels, cover: Uint8Array, looked: Box): { readonly report: MaskReport; readonly shadow: Uint8Array | null } | null {
+  const outline = outlineOn(photo, cover, looked);
+  if (!outline) return null;
+  const { cover: shadow, state } = shadowOf(photo, cover);
+  return { shadow, report: { ...outline, shadow: state } };
 }
 
 /** So far inside of what stays an image model may still draw: the edge of a mask is off by some pixels, and light from what goes lies on it. */

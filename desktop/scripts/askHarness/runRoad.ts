@@ -7,7 +7,8 @@
  * job, and so on; answers of eyes come from <out>/../answers when they were given before. Without `--asker` nobody is asked
  * anew, without `--painter` nothing is drawn anew.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -40,6 +41,16 @@ function drawingsOf(id: string): (() => Promise<Painted>) | null {
 
 const tools = localTools(), box = await openBox(), asker = args.asker ? askClaude({ asker: resolve(args.asker), env, desk: join(out, 'asked'), effort: 'low', purse }) : null, painter = args.painter ? paintBy(resolve(args.painter), join(beside, 'paid'), env, purse) : null;
 const only = args.only?.split(','), list = readdirSync(programs).flatMap((name) => { const id = /^(J\d+)\.js$/u.exec(name)?.[1]; return id && (!only || only.includes(id)) ? [id] : []; });
+/** The model on this Mac gives the same outline for the same pixels, and takes long on a busy Mac: what it found once lies in <out>/../covers. */
+const covers = join(beside, 'covers');
+mkdirSync(covers, { recursive: true });
+const cutout: typeof tools.cutout = async (photo, signal) => {
+  const path = join(covers, `${createHash('sha256').update(`${photo.width.toString()} ${photo.height.toString()} `).update(photo.data).digest('hex')}.cover`), size = photo.width * photo.height;
+  if (existsSync(path)) { const known = new Uint8Array(readFileSync(path)); if (known.length === size) return known; }
+  const found = await tools.cutout(photo, signal);
+  writeFileSync(`${path}.${process.pid.toString()}`, found); renameSync(`${path}.${process.pid.toString()}`, path);
+  return found;
+};
 let isFree: Promise<unknown> = Promise.resolve();
 /** One box: jobs beside each other wait for it, not for each other's tools. */
 const inTurn = <T,>(work: () => Promise<T>): Promise<T> => { const mine = isFree.then(work); isFree = mine.catch(() => undefined); return mine; };
@@ -53,7 +64,7 @@ await Promise.all(list.map(async (id) => {
   try {
     const outcome = await runInPasses(program, {
       wish, photo, memory, cutOut, imagine, signal: AbortSignal.timeout(5 * 60_000), onStep: ({ ms, of, said, state, tool, words }) => { log.push(`${((Date.now() - from) / 1000).toFixed(1)} s ${state} ${tool} “${words.slice(0, 60)}” of ${of}${state === 'doing' || state === 'noted' ? '' : ` in ${(ms / 1000).toFixed(1)} s: ${said}`}`); },
-      ports: { cutout: tools.cutout, ask: remembered(asker, answersIn(join(beside, 'answers'))), ...(drawn ? { paint: () => drawn() } : painter ? { paint: painter } : {}) },
+      ports: { cutout, ask: remembered(asker, answersIn(join(beside, 'answers'))), ...(drawn ? { paint: () => drawn() } : painter ? { paint: painter } : {}) },
       run: (text, still) => { passes += 1; return inTurn(() => runProgramInBox(box.port, { folder: { files, open: null }, program: text, tools: still, readFile: async (name) => { const own = await photo(name); return own ? { width: own.width, height: own.height, data: new Uint8Array(own.data.buffer, own.data.byteOffset, own.data.byteLength) } : { bytes: new Uint8Array(readFileSync(join(home, 'in', name))) }; } })); },
     });
     for (const one of outcome.results) if (one.kind === 'picture') await saveHandImage(join(desk, one.name.replaceAll('/', '_').replace(/\.\w+$/u, '.png')), one.width, one.height, new Uint8ClampedArray(one.bytes.buffer as ArrayBuffer, one.bytes.byteOffset, one.bytes.byteLength)); else if (one.kind !== 'move') writeFileSync(join(desk, one.name.replaceAll('/', '_')), one.bytes);

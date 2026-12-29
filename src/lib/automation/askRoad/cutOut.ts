@@ -4,7 +4,7 @@
  */
 import { boxIn, asCover } from '@/lib/automation/askChain/joints';
 import { coverFrom, keyFor } from '@/lib/automation/askChain/keyed';
-import { reportOn, stepsTo } from '@/lib/automation/askChain/maskReport';
+import { outlineOn, stepsTo } from '@/lib/automation/askChain/maskReport';
 import { wholePart } from '@/lib/automation/askChain/part';
 import { boxOf, cut, cutCover, sized, whole, within } from '@/lib/automation/askChain/picture';
 import { readMaskLook } from '@/lib/automation/askChain/reply';
@@ -74,7 +74,7 @@ export const cutOut: CutOut = async ({ box, photo, words }, ports, signal) => {
   for (const exact of [false, true]) {
     const found = exact ? await exactCover(photo, words, free.area, ports, signal) : { cover: free.cover, say: free.say, usd: 0 };
     usd += found.usd;
-    const report = found.cover && reportOn(photo, found.cover, free.area)?.report;
+    const report = found.cover && outlineOn(photo, found.cover, free.area);
     if (!found.cover || !report) { why = [why, found.say].filter(Boolean).join('; then '); continue; }
     const area = roomy(report.box, photo, 0.5), here = cut(photo, area), seen = view(photo, '', area, EDGE, true), marked = outlined(here, cutCover(found.cover, photo.width, area));
     const look = await askTwice(ports, { for: 'mask', model: 'small', page: MASK_PAGE, words: `The thing: ${words}. Its shadow does not matter: say "none".`, pictures: [seen.pixels, view(marked, '', whole(marked), EDGE, true).pixels] }, readMaskLook, signal);

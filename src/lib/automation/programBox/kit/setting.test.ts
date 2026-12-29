@@ -1,0 +1,84 @@
+import { expect, it } from 'vitest';
+
+import { makeCommands } from './commands';
+import type { KitFolder } from './folder';
+import type { Picture } from './pictures';
+
+type Rgb = readonly [number, number, number];
+interface Doc { width: number; add(picture: Picture, how?: { name?: string; left?: number; top?: number }): unknown; draw(): Picture }
+interface Names {
+  newFile(size: { width: number; height: number }): Doc;
+  turn(picture: Picture, degrees: number): Picture;
+  stand(thing: Picture, how: { centerX: number; foot: number; height?: number }): Picture;
+  shadow(thing: Picture, how?: { on?: 'wall' }): Picture;
+  arrange(things: readonly Picture[], how: Record<string, unknown>): Picture[];
+  straight(photo: Picture, corners: readonly (readonly [number, number])[], size: { width: number; height: number }): Picture;
+  recolor(thing: Picture, color: string): Picture;
+  recolor(photo: Picture, thing: Picture, color: string): Picture;
+}
+const kit = (): Names => makeCommands({ names: [], open: null, results: [], letters: () => null, print: () => undefined, read: () => Promise.resolve(null), readLayer: () => Promise.reject(new Error('none')) } as KitFolder).names as unknown as Names;
+/** A picture painted by a rule: a color with its cover, 0 to 1. */
+const painted = (width: number, height: number, at: (x: number, y: number) => readonly [...Rgb, number], place = { left: 0, top: 0 }): Picture => {
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) { const [r, g, b, a] = at(x, y); data.set([r, g, b, a * 255], (y * width + x) * 4); }
+  return { width, height, ...place, data };
+};
+const box = (width: number, height: number, color: Rgb = [200, 40, 40]): Picture => painted(width, height, () => [...color, 1]);
+const pixel = ({ data, width }: Picture, x: number, y: number): number[] => [...data.subarray((y * width + x) * 4, (y * width + x) * 4 + 4)];
+const near = (one: readonly number[], other: readonly number[], by: number): boolean => one.slice(0, 3).every((value, n) => Math.abs(value - other[n]!) <= by);
+
+it('arranges things on one line, as tall as they really are to each other, none touching and none outside', () => {
+  const [a, b, c] = kit().arrange([box(100, 300), box(200, 100), box(120, 200)], { left: 50, top: 40, right: 1150, bottom: 640, heights: [30, 10, 20] }) as [Picture, Picture, Picture], feet = [a, b, c].map((one) => one.top + one.height);
+  expect(Math.max(...feet) - Math.min(...feet)).toBeLessThanOrEqual(1);
+  expect([a.height / b.height, a.height / c.height].map((one) => Math.round(one * 10) / 10)).toEqual([3, 1.5]);
+  expect([a.left + a.width < b.left, b.left + b.width < c.left, a.left >= 50, c.left + c.width <= 1150, a.top >= 40]).toEqual([true, true, true, true, true]);
+});
+
+it('arranges in rows, all equally tall, and takes nothing larger than 1.3 times', () => {
+  const things = Array.from({ length: 4 }, () => box(100, 100)), set = kit().arrange(things, { left: 0, top: 0, right: 2000, bottom: 2000, columns: 2, same: true });
+  expect(set.map(({ height }) => Math.abs(height - 130) <= 1)).toEqual([true, true, true, true]);
+  expect([set[0]!.top === set[1]!.top, set[2]!.top >= set[0]!.top + set[0]!.height, set[0]!.left === set[2]!.left]).toEqual([true, true, true]);
+});
+
+it('takes something flat out by its corners, upright and without its ground', () => {
+  // A card, red above and blue below, leaning over: its sides fall to the right.
+  const lean = (y: number): number => 60 + (y - 50) * 0.2, photo = painted(300, 260, (x, y) => (y >= 50 && y < 210 && x >= lean(y) && x < lean(y) + 150 ? (y < 130 ? [200, 30, 30, 1] : [30, 30, 200, 1]) : [240, 240, 230, 1]));
+  const card = kit().straight(photo, [[60, 50], [210, 50], [242, 210], [92, 210]], { width: 150, height: 160 });
+  expect([card.width, card.height]).toEqual([150, 160]);
+  for (const [x, y, color] of [[3, 3, [200, 30, 30]], [146, 3, [200, 30, 30]], [3, 156, [30, 30, 200]], [146, 156, [30, 30, 200]], [75, 40, [200, 30, 30]]] as const) expect([x, y, near(pixel(card, x, y), color, 12)]).toEqual([x, y, true]);
+  expect(() => kit().straight(photo, [[60, 50], [210, 50]], { width: 10, height: 10 })).toThrow(/four corners/u);
+});
+
+it('colors a thing in its photo without a rim of the old color, and leaves the ground as it is', () => {
+  const soft = (x: number, y: number): number => Math.min(1, Math.max(0, 40.5 - Math.hypot(x - 60, y - 60))), clay: Rgb = [190, 90, 60], wall: Rgb = [230, 230, 235];
+  const photo = painted(120, 120, (x, y) => { const a = soft(x, y); return [...clay.map((one, n) => one * a + wall[n]! * (1 - a)) as unknown as Rgb, 1]; }), thing = painted(120, 120, (x, y) => [...clay, soft(x, y)]);
+  const green = kit().recolor(photo, thing, '#7d8c5a');
+  expect([green.width, near(pixel(green, 60, 60), [125, 140, 90], 14), pixel(green, 2, 2)]).toEqual([120, true, pixel(photo, 2, 2)]);
+  // Along the edge no pixel is redder than both the wall and the new color are.
+  for (let x = 0; x < 120; x += 1) { const [r, g] = pixel(green, x, 60) as [number, number]; expect([x, r - g < 20]).toEqual([x, true]); }
+  const alone = kit().recolor(thing, '#7d8c5a');
+  expect([near(pixel(alone, 60, 60), [125, 140, 90], 14), pixel(alone, 2, 2)[3]]).toEqual([true, 0]);
+});
+
+it('turns by any angle about the middle, and by quarters to the pixel', () => {
+  const bar = { ...box(100, 20), left: 10, top: 50 }, turned = kit().turn(bar, 45), quarter = kit().turn(bar, 90);
+  expect([quarter.width, quarter.height]).toEqual([20, 100]);
+  expect(turned.width).toBeGreaterThan(80);
+  expect([turned.left + turned.width / 2, turned.top + turned.height / 2].map(Math.round)).toEqual([60, 60]);
+  expect([pixel(turned, 1, turned.height - 2)[3], pixel(turned, Math.round(turned.width / 2), Math.round(turned.height / 2))[3]]).toEqual([0, 255]);
+});
+
+it('gives a thing on a wall a shadow of its own shape, and not one on the floor', () => {
+  const frame = { ...box(200, 300), left: 100, top: 100 }, shade = kit().shadow(frame, { on: 'wall' }), alpha = (x: number, y: number): number => pixel(shade, x - shade.left, y - shade.top)[3]!;
+  // Below and to the right it shows, beside the frame, all along; far away there is none.
+  expect([alpha(200, 404) > 20, alpha(304, 250) > 20, alpha(304, 390) > 20, alpha(200, 460) < 6]).toEqual([true, true, true, true]);
+});
+
+it('stands no thing free that the photo itself cuts off, and says what is to be done', () => {
+  const names = kit(), doc = names.newFile({ width: 400, height: 400 }), pouch = { ...box(100, 200), name: 'the pouch', cutOff: ['bottom'] };
+  doc.add(names.stand(pouch, { centerX: 200, foot: 300 }), { name: 'Pouch' });
+  expect(() => doc.draw()).toThrow(/bottom.*imagine/su);
+  const other = names.newFile({ width: 400, height: 400 });
+  other.add(names.stand(pouch, { centerX: 200, foot: 400 }), { name: 'Pouch' });
+  expect(other.draw().width).toBe(400);
+});
