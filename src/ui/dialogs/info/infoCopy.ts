@@ -4,8 +4,8 @@ import { arrowText } from '@/lib/shell/copyFormat';
 /**
  * Words of Photo Info and Document Info. The privacy lines state what the export code does. Every image encoder starts
  * from pixels, so no source metadata reaches those files. A photo's own Export button (`projectEditExportFile`,
- * "originals"), the Project panel's export (`ProjectPanel.tsx`) and a project backup (`projectArchive.ts`) hand over a
- * linked file's own bytes instead, so a linked photo is never promised a clean copy there.
+ * "originals") and a project backup (`projectArchive.ts`) hand over a linked file's own bytes instead, so a linked photo
+ * is never promised a clean copy there.
  */
 export const INFO_COPY = {
   photo: 'Photo Info',
