@@ -12,14 +12,16 @@ const CUT = { from: 's0', doneWhen: [{ kind: 'gone', words: 'The thing is gone' 
 const FILL = { do: 'fill', of: 'photo', masks: ['thing'], as: 'without' }, FINISH = { do: 'finish', picture: 'without', say: 'It is gone.' };
 const RIGHT = { whole: true, only: true, solid: true, shadow: 'none', see: '' }, PASSED = { lines: [{ is: 'yes', see: '' }, { is: 'yes', see: '' }], other: '' };
 
+const NONE = { pairs: ['wood'], faults: [] };
+
 const cutout = (part: Pixels): Uint8Array => { const cover = new Uint8Array(part.width * part.height); for (let p = 0; p < cover.length; p += 1) cover[p] = part.data[p * 4]! < 100 ? 255 : 0; return cover; };
 const fill = (whole: Pixels, hole: Uint8Array): Pixels => { const out = { ...whole, data: new Uint8ClampedArray(whole.data) }; hole.forEach((is, p) => { if (is) out.data.set([200, 180, 150, 255], p * 4); }); return out; };
 
 interface Run { readonly end: ChainEnd; readonly asked: ModelAsk[]; readonly saved: State[]; readonly given: Pixels }
-async function run(steers: readonly unknown[], { looks = [], masks = [], ports = {}, signal = new AbortController().signal, job }: { looks?: unknown[]; masks?: unknown[]; ports?: Partial<ChainPorts>; signal?: AbortSignal; job?: Partial<ChainJob> } = {}): Promise<Run> {
-  const asked: ModelAsk[] = [], saved: State[] = [], left = { steer: [...steers], mask: [...masks], result: [...looks] }, given = photo();
+async function run(steers: readonly unknown[], { hunts = [], looks = [], masks = [], ports = {}, signal = new AbortController().signal, job }: { hunts?: unknown[]; looks?: unknown[]; masks?: unknown[]; ports?: Partial<ChainPorts>; signal?: AbortSignal; job?: Partial<ChainJob> } = {}): Promise<Run> {
+  const asked: ModelAsk[] = [], saved: State[] = [], left = { steer: [...steers], mask: [...masks], result: [...looks], hunt: [...hunts] }, given = photo();
   const end = await runChain({ wish: 'Take the thing away', pictures: [{ name: 'photo', pixels: given }], texts: new Map(), ...job }, {
-    ask: (one) => { asked.push(one); const said = left[one.for].shift() ?? { steer: { do: 'stop', say: 'no more' }, mask: RIGHT, result: PASSED }[one.for]; return Promise.resolve({ text: typeof said === 'string' ? said : JSON.stringify(said), usd: 0.001, ms: 1 }); },
+    ask: (one) => { asked.push(one); const said = left[one.for].shift() ?? { steer: { do: 'stop', say: 'no more' }, mask: RIGHT, result: PASSED, hunt: NONE }[one.for]; return Promise.resolve({ text: typeof said === 'string' ? said : JSON.stringify(said), usd: 0.001, ms: 1 }); },
     cutout: (part) => Promise.resolve(cutout(part)), fill: (whole, hole) => Promise.resolve(fill(whole, hole)), ...ports,
   }, { save: (state) => { saved.push(state); return Promise.resolve(); }, note: () => Promise.resolve() }, { signal, limits: { ...CHAIN_LIMITS, askMs: 60 } });
   return { end, asked, saved, given };
@@ -125,12 +127,12 @@ it('asks for the shadow of each thing, not only for a second mask', async () => 
 
 it('takes a row of steps with its end in one answer, and “None” for no complaint', async () => {
   const done = await run([{ from: 's0', doneWhen: CUT.doneWhen, do: 'several', steps: [CUT, FILL, { ...CUT, of: 'without', box: [0, 0, 60, 40], as: 'rest' }, FINISH] }], { looks: [{ ...PASSED, other: 'None.' }], ports: { cutout: (part) => Promise.resolve(part.width === 60 ? new Uint8Array(2400).map((_, p) => (p % 60 > 20 && p % 60 < 40 && p > 600 && p < 1800 ? 255 : 0)) : cutout(part)) } });
-  expect([done.end.did, done.asked.length]).toEqual(['done', 4]);
+  expect([done.end.did, done.asked.length]).toEqual(['done', 5]);
 });
 
 it('looks at what was made last when the answers run out, and never offers the photo as it was', async () => {
   const last = await run([...Array.from({ length: 12 }, (_, n) => ({ ...CUT, of: n % 2 ? 'nowhere' : 'elsewhere' })), CUT, FILL]);
-  expect([last.end.did, last.asked.length]).toEqual(['done', 16]);
+  expect([last.end.did, last.asked.length]).toEqual(['done', 17]);
   const none = await run([{ ...FINISH, from: 's0', doneWhen: CUT.doneWhen, picture: 'photo' }, { do: 'stop', say: 'No.' }]);
   expect([none.end.did, none.end.picture]).toEqual(['stop', null]);
 });
@@ -142,20 +144,20 @@ it('shows next the picture it works on, and a list as far as it says', async () 
 });
 
 /** What the runs above ask, answered from a list; `at` breaks one answer. */
-const ANSWERS = { steer: [CUT, FILL, FINISH], mask: [RIGHT], result: [PASSED] };
+const ANSWERS = { steer: [CUT, FILL, FINISH], mask: [RIGHT], result: [PASSED], hunt: [NONE] };
 function listed(at = -1, breaks: (signal: AbortSignal) => Promise<ModelAnswer> = () => Promise.reject(new Error('killed'))): { readonly ask: ChainPorts['ask']; readonly count: () => number } {
-  const left = { steer: [...ANSWERS.steer], mask: [...ANSWERS.mask], result: [...ANSWERS.result] };
+  const left = { steer: [...ANSWERS.steer], mask: [...ANSWERS.mask], result: [...ANSWERS.result], hunt: [...ANSWERS.hunt] };
   let n = 0;
   return { count: () => n, ask: (one, signal) => { n += 1; return n - 1 === at ? breaks(signal) : Promise.resolve({ text: JSON.stringify(left[one.for].shift()), usd: 0.001, ms: 1 }); } };
 }
 const kept = (): AnswerMemory & { readonly size: () => number } => { const all = new Map<string, ModelAnswer>(); return { size: () => all.size, get: (key) => Promise.resolve(all.get(key) ?? null), put: (key, answer) => { all.set(key, answer); return Promise.resolve(); } }; };
 
-it.each([0, 1, 2, 3, 4])('killed at question %i, it goes on where it was, asks nothing twice and comes to the same end', async (at) => {
+it.each([0, 1, 2, 3, 4, 5])('killed at question %i, it goes on where it was, asks nothing twice and comes to the same end', async (at) => {
   const memory = kept(), first = listed(at);
   await expect(run([], { ports: { ask: remembered(first.ask, memory) } })).rejects.toThrow('killed');
-  const rest: string[] = [], left = [...ANSWERS.steer.map((said) => ['steer', said] as const).slice(0, 1), ['mask', RIGHT] as const, ['steer', FILL] as const, ['steer', FINISH] as const, ['result', PASSED] as const].slice(at);
+  const rest: string[] = [], left = [...ANSWERS.steer.map((said) => ['steer', said] as const).slice(0, 1), ['mask', RIGHT] as const, ['steer', FILL] as const, ['steer', FINISH] as const, ['result', PASSED] as const, ['hunt', NONE] as const].slice(at);
   const again = await run([], { ports: { ask: remembered((one) => { rest.push(one.for); const [what, said] = left.shift()!; expect(one.for).toBe(what); return Promise.resolve({ text: JSON.stringify(said), usd: 0.001, ms: 1 }); }, memory) } });
-  expect([again.end.did, rest.length, memory.size()]).toEqual(['done', 5 - at, 5]);
+  expect([again.end.did, rest.length, memory.size()]).toEqual(['done', 6 - at, 6]);
   const recorded = await run([], { ports: { ask: remembered(null, memory) } });
   expect(flat(recorded.end.picture!).data).toEqual(flat(again.end.picture!).data);
 });
@@ -198,7 +200,7 @@ it('takes a step that was put into “do” as an object', async () => {
 
 it('fills bits by their outline without a mask or a look', async () => {
   const done = await run([{ from: 's0', doneWhen: CUT.doneWhen, do: 'several', steps: [{ do: 'fill', of: 'photo', outline: [[56, 36], [94, 36], [94, 74], [56, 74]], as: 'without' }, FINISH] }]);
-  expect([done.end.did, done.asked.map((one) => one.for), flat(done.end.picture!).data[(50 * W + 70) * 4]]).toEqual(['done', ['steer', 'result'], 200]);
+  expect([done.end.did, done.asked.map((one) => one.for), flat(done.end.picture!).data[(50 * W + 70) * 4]]).toEqual(['done', ['steer', 'result', 'hunt'], 200]);
 });
 
 /** What an image model gives back, already laid over its part. */
@@ -227,4 +229,27 @@ it.each(paintedWrong)('notices %s', async (_, paint, words) => {
 it('offers no painting where there is no image model', async () => {
   const without = await run([CUT, PAINT]), having = await run([CUT], { ports: { paint: painted() } });
   expect([without.asked[0]!.page.includes('"paint"'), having.asked[0]!.page.includes('"paint"'), news(without, 2).includes('no "paint" here')]).toEqual([false, true, true]);
+});
+
+it('calls nothing done while somebody who hunts for faults finds one', async () => {
+  const fault = { pairs: [''], faults: [{ see: 'a sliver of the thing', on: 3, box: [20, 20, 40, 40], shows: true }] }, done = await run([CUT, FILL, FINISH, { do: 'stop', say: 'No.' }], { hunts: [fault] });
+  expect([done.end.did, done.end.wrong]).toEqual(['stop', [expect.stringMatching(/hunted for faults found: a sliver of the thing, at \[/u)]]);
+  const small = await run([CUT, FILL, FINISH], { hunts: [{ pairs: [''], faults: [{ see: 'a speck', shows: false }] }] });
+  expect(small.end.did).toBe('done');
+});
+
+it('paints a place from the photo, not over the fill that was there, and says again what goes', async () => {
+  const asks: PaintAsk[] = [], paint = (one: PaintAsk): Promise<Painted> => { asks.push(one); return painted()(one); };
+  const done = await run([CUT, FILL, { do: 'paint', of: 'without', outline: [[60, 40], [80, 40], [80, 60], [60, 60]], words: 'Mend the smear.', as: 'mended' }, { do: 'finish', picture: 'mended', say: 'Done.' }], { ports: { paint } });
+  // The part shows the thing again, all of the fill is in the hole, and the words name the thing.
+  expect([asks[0]!.part.data.some((value, at) => (at & 3) === 0 && value === 30), asks[0]!.words.includes('Also take away: the thing'), done.end.picture!.stack.map(({ origin }) => origin)]).toEqual([true, true, ['photo', 'painted']]);
+  expect(asks[0]!.hole.reduce((sum, is) => sum + is, 0)).toBeGreaterThan(30 * 30);
+});
+
+it('asks once what stays when something stands at the edge of what is painted, and keeps it from then on', async () => {
+  const beside = { do: 'paint', of: 'photo', outline: [[92, 30], [130, 30], [130, 80], [92, 80]], words: 'Remove the hand.', as: 'one' }, seen: PaintAsk[] = [], paint = (one: PaintAsk): Promise<Painted> => { seen.push(one); return painted()(one); };
+  const done = await run([{ from: 's0', doneWhen: CUT.doneWhen, ...beside }, CUT, { ...beside, keep: ['thing'], outline: [[80, 30], [130, 30], [130, 80], [80, 80]] }, { do: 'fill', of: 'one', outline: [[50, 60], [80, 60], [80, 100], [50, 100]], as: 'two' }], { ports: { paint } });
+  expect([done.end.refusals, seen.length]).toEqual([{ 'mask to image model': 1 }, 1]);
+  const last = flat(done.saved.at(-1)!.pictures.get('two')!).data;
+  expect(photo().data.every((value, at) => !inThing((at >> 2) % W, Math.floor((at >> 2) / W)) || value === last[at])).toBe(true);
 });

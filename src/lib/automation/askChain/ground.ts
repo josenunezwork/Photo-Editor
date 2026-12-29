@@ -7,7 +7,7 @@ const SOLID = 128, NEAR = 4, FAR = 14;
 export type Roles = Uint8Array;
 
 /** Which separate patch of `cover` each pixel belongs to, from 1; 0 for none. */
-function patches(cover: Uint8Array, width: number): { readonly at: Uint32Array; readonly count: number } {
+export function patches(cover: Uint8Array, width: number): { readonly at: Uint32Array; readonly count: number } {
   const at = new Uint32Array(cover.length);
   let count = 0;
   for (let start = 0; start < cover.length; start += 1) {
@@ -26,6 +26,13 @@ export function roughness({ data, height, width }: Pixels, roles: Roles): number
   let sum = 0, count = 0;
   for (let y = 1; y < height - 1; y += 1) for (let x = 1; x < width - 1; x += 1) { const p = y * width + x; if (roles[p] || far[p]! < 5 || far[p]! >= 40) continue; sum += Math.abs(4 * light(p) - light(p - 1) - light(p + 1) - light(p - width) - light(p + width)); count += 1; }
   return count ? sum / count : 0;
+}
+
+/** Whether a thing that is not itself what goes reaches to the edge of a hole or into it. */
+export function touchesOther(hole: Uint8Array, stands: Uint8Array, width: number): boolean {
+  const { at, count } = patches(stands, width), all = new Uint32Array(count + 1), inside = new Uint32Array(count + 1), near = new Uint32Array(count + 1), far = stepsTo((p) => hole[p] === 1, width, hole.length / width, NEAR + 1);
+  at.forEach((n, p) => { if (!n) return; all[n]! += 1; if (hole[p]) inside[n]! += 1; if (far[p]! <= NEAR) near[n]! += 1; });
+  return all.some((size, n) => n > 0 && inside[n]! < size / 2 && near[n]! > 40);
 }
 
 /**

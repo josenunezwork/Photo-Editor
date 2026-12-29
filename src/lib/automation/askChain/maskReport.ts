@@ -1,7 +1,7 @@
 /** What a program can say about a mask before anybody uses it, and whether it still holds. */
 import { detectAttachedObjectShadow, measureAttachedShadowConfidence } from '@/lib/automation/generalImage/objectShadowGrounding';
 
-import { boxOf, cut, cutCover, printOf, wider, within } from './picture';
+import { boxOf, cutCover, printOf, wider, within } from './picture';
 import type { Box, Mask, MaskReport, Pixels } from './types';
 
 const SOLID = 128, CLEAR = 25, FULL = 230;
@@ -64,10 +64,12 @@ export function reportOn(photo: Pixels, cover: Uint8Array, looked: Box): { reado
   };
 }
 
-const RING = 12;
-export function underOf(photo: Pixels, box: Box): string {
-  const area = within(wider(box, RING), photo);
-  return printOf([area.left, area.top, area.right, area.bottom], cut(photo, area).data);
+/** The pixels a mask lies on. What lies beside it may change: the thing is still there, and the mask still shows where. */
+export function underOf(photo: Pixels, cover: Uint8Array): string {
+  const under = new Uint32Array(cover.length), whole = new Uint32Array(photo.data.buffer, photo.data.byteOffset, cover.length);
+  let count = 0;
+  for (let p = 0; p < cover.length; p += 1) if (cover[p]! >= SOLID) under[count++] = whole[p]!;
+  return printOf([count], under.subarray(0, count));
 }
-/** The one rule whether a mask still counts: what lies under it and around it is as it was. */
-export const holds = (mask: Mask, photo: Pixels): boolean => mask.width === photo.width && mask.height === photo.height && underOf(photo, mask.report.box) === mask.under;
+/** The one rule whether a mask still counts: what lies under it is as it was. */
+export const holds = (mask: Mask, photo: Pixels): boolean => mask.width === photo.width && mask.height === photo.height && underOf(photo, mask.cover) === mask.under;

@@ -18,6 +18,8 @@ export interface Piece {
   readonly top: number;
   /** The one step from a photo to here: what lies in `box` there, `scale` times as large. Null for what no photo holds. */
   readonly source: { readonly picture: string; readonly box: Box; readonly scale: number } | null;
+  /** What went where this piece lies, in words: whoever does the place over must take it away again. */
+  readonly gone?: readonly string[];
 }
 /** A frame and what lies in it, the lowest first. */
 export interface Picture extends Size { readonly name: string; readonly stack: readonly Piece[] }
@@ -45,7 +47,7 @@ export interface Mask extends Size {
   readonly report: MaskReport;
   /** What a fresh look at its outline said. Only `right` may be used. */
   readonly seen: 'not yet' | 'right' | 'wrong';
-  /** The picture under it and in a ring around it, when it was made. */
+  /** A print of the pixels under it, when it was made. */
   readonly under: string;
 }
 
@@ -57,6 +59,8 @@ export interface State {
   readonly pictures: ReadonlyMap<string, Picture>;
   readonly masks: ReadonlyMap<string, Mask>;
   readonly texts: ReadonlyMap<string, string>;
+  /** Masks of what was once named as staying: from then on nothing touches it. */
+  readonly kept: readonly string[];
   readonly facts: readonly string[];
   /** The picture this step made or changed, if any. */
   readonly shows: string | null;
@@ -86,7 +90,7 @@ export type Crossed<T> = { readonly ok: true; readonly value: T; readonly say?: 
 export const refused = (joint: string, say: string): Refused => ({ ok: false, joint, say });
 export const crossed = <T>(value: T, say?: string): Crossed<T> => ({ ok: true, value, ...(say ? { say } : {}) });
 
-export type AskFor = 'steer' | 'mask' | 'result';
+export type AskFor = 'steer' | 'mask' | 'result' | 'hunt';
 export interface ModelAsk { readonly for: AskFor; readonly model: 'small' | 'large'; readonly page: string; readonly words: string; readonly pictures: readonly Pixels[] }
 export interface ModelAnswer { readonly text: string; readonly usd: number; readonly ms: number }
 

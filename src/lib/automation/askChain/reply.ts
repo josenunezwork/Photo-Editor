@@ -119,6 +119,12 @@ export function readMaskLook(answer: string): MaskLook | null {
 export interface Seen { readonly see: string; readonly at: { readonly on: number; readonly box: Box } | null }
 export interface ResultLook { readonly lines: readonly (Seen & { readonly passed: boolean })[]; readonly other: Seen | null }
 const seenAt = (raw: Record<string, unknown>): Seen['at'] => { const box = boxFrom(raw.box); return box && typeof raw.on === 'number' ? { on: raw.on, box } : null; };
+/** The faults of a hunt; an empty list when it found none, null when it did not answer that. */
+export function readHunt(answer: string): Seen[] | null {
+  const raw = jsonIn(answer);
+  if (!isRecord(raw) || !Array.isArray(raw.faults)) return null;
+  return (raw.faults as unknown[]).flatMap((one) => { const see = isRecord(one) ? complaint(one.see) : ''; return isRecord(one) && see && isYes(one.shows) !== false ? [{ see, at: seenAt(one) }] : []; }).slice(0, 3);
+}
 /** A line that was not answered, or answered with a doubt, did not pass. */
 export function readResultLook(answer: string, asked: number): ResultLook | null {
   const raw = jsonIn(answer);

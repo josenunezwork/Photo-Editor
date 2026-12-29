@@ -76,7 +76,7 @@ export function answersIn(folder: string): AnswerMemory {
 
 /** Stands in for a model, for nothing: the answers of a list, in their order for each kind of question. After the last it is content with everything, and stops. */
 export function madeUp(answers: Readonly<Partial<Record<ModelAsk['for'], readonly unknown[]>>>): ChainPorts['ask'] {
-  const at: Partial<Record<ModelAsk['for'], number>> = {}, last = { steer: { do: 'stop', say: 'No more answers on the list.' }, mask: { whole: true, only: true, solid: true, shadow: 'none', see: '' }, result: { lines: Array.from({ length: 8 }, () => ({ is: 'yes', see: '' })), other: '' } };
+  const at: Partial<Record<ModelAsk['for'], number>> = {}, last = { steer: { do: 'stop', say: 'No more answers on the list.' }, mask: { whole: true, only: true, solid: true, shadow: 'none', see: '' }, result: { lines: Array.from({ length: 8 }, () => ({ is: 'yes', see: '' })), other: '' }, hunt: { pairs: [], faults: [] } };
   return ({ for: what }) => { const n = at[what] ?? 0, said = answers[what]?.[n] ?? last[what]; at[what] = n + 1; return Promise.resolve({ text: typeof said === 'string' ? said : JSON.stringify(said), usd: 0, ms: 0 }); };
 }
 
