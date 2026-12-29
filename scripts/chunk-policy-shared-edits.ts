@@ -9,6 +9,8 @@ export const SHARED_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/pasteAdjustmentsCopy.ts',
     'src/ui/dialogs/putOnPhoto.ts',
   ],
+  // By itself: the badges read its currencies, and must not load the paste group for them.
+  'menu-rare-price-words': ['src/lib/badge/priceWords.ts'],
   // Uses the paste group's code, so it is stored for offline use at the same time as that group.
   'menu-rare-give-edit': ['src/ui/projects/give-edit-lazy/GiveEditDialog.tsx', 'src/ui/projects/give-edit-lazy/giveEdit.ts',
     'src/ui/projects/give-edit-lazy/offscreenGiveEdit.ts', 'src/ui/projects/give-edit-lazy/PhotoChoice.tsx', 'src/ui/projects/give-edit-lazy/tellPhotosEdited.ts'],
