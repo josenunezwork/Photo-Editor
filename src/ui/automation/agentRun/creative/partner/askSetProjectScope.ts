@@ -23,8 +23,9 @@ export const MAX_ASK_SET_PHOTOS = 300;
  * has its own first photo, with its own approval.
  */
 export function showsThreeFirst(request: AskSetCompiledIntent, count: number): boolean {
-  return count >= SHOW_THREE_FROM && request.engineStepWords === null && request.toneMatch === 'none' && !request.reuseCurrentLook
-    && !(request.referenceLook?.target === 'current');
+  // Words left over for the engine change nothing here: the rest of the wish is still drafted on every photo.
+  const drafts = request.backgroundFill || request.photoFills || request.directAdjustmentWords || request.photoOperations || request.referenceLook || request.reusedOperations;
+  return count >= SHOW_THREE_FROM && Boolean(drafts) && request.toneMatch === 'none' && !request.reuseCurrentLook && request.referenceLook?.target !== 'current';
 }
 
 /** While a set is live its words change the drafts; words that name photos, a background or a match start a new set. */

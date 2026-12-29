@@ -6,6 +6,7 @@ import type { AskProjectRepeatPlan } from './askProjectRepeatFix';
 import type { AskSetReviewSurfaceProps } from './AskSetReviewSurface';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { readNamedPhotos, readWhichAnswer, type NamedPhotos } from '@/lib/automation/agent/creativePartner/photoSet/namedPhotos';
+import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
 import { resolveAskSetTargets } from './askSetTargets';
 import { readAskSetBindingFacts } from './scope/askScopeFacts';
@@ -13,13 +14,15 @@ import type { AskSetSampleView } from './askSetTypes';
 import { WHICH_PHOTOS_COPY } from './whichPhotosCopy';
 import type { useAskSetController } from './useAskSetController';
 
-export interface AskWhichQuestion { readonly named: NamedPhotos; readonly projectId: string; readonly intent: AskSetCompiledIntent; readonly onReply: AskSetReplyHandler; readonly firstOnly?: boolean | undefined }
+export interface AskWhichQuestion { readonly named: NamedPhotos; readonly projectId: string; readonly intent: AskSetCompiledIntent; readonly onReply: AskSetReplyHandler }
 
-/** The photos this wish covers by the set's own rule, when its words name only some of them. */
-function whichPhotosAreMeant(intent: AskSetCompiledIntent, remembered: Parameters<typeof resolveAskSetTargets>[0]['remembered']): Pick<AskWhichQuestion, 'named' | 'projectId'> | null {
-  const { project, photos, scope } = resolveAskSetTargets({ words: intent.scope, onDevice: true, facts: readAskSetBindingFacts(), via: 'typed', remembered, excludeCurrentPhoto: intent.excludeCurrentPhoto });
-  const named = project && scope !== 'tabs' ? readNamedPhotos(intent.originalText, photos.map(({ id, title }) => ({ id, name: title })), scope === 'selection') : null;
-  return project && named && { named, projectId: project.id };
+/** The photos a wish covers by the set's own rule, when its words name only some of them and this device can do the wish. */
+function whichPhotosAreMeant(text: string, remembered: Parameters<typeof resolveAskSetTargets>[0]['remembered']): Omit<AskWhichQuestion, 'onReply'> | null {
+  const facts = readAskSetBindingFacts(), { project, photos, scope } = resolveAskSetTargets({ words: 'auto', onDevice: true, facts, via: 'typed', remembered });
+  if (!project || scope === 'tabs') return null;
+  const named = readNamedPhotos(text, photos.map(({ id, title }) => ({ id, name: title })), { chosen: scope === 'selection', besidePhoto: facts.shown.kind === 'photo' && !facts.hubOpen });
+  const intent = named?.said.map(said => readAskSetRequest(said, { hasOpenDocument: false, availableSetCount: Math.max(2, photos.length) })).find(read => read && read.engineStepWords === null);
+  return named && intent ? { named, projectId: project.id, intent: { ...intent, originalText: text } } : null;
 }
 
 const loadRuntime = () => import('./AskSetRuntime');
@@ -67,15 +70,8 @@ export function useDeferredAskSet(options: {
   const [sample, setSample] = useState<AskSetSampleView | null>(null);
   /** `firstOnly` drafts one photo of the set, which `finishSample` then carries to the rest. */
   const [which, setWhich] = useState<AskWhichQuestion | null>(null);
-  const startSetDraft = useCallback((intent: AskSetCompiledIntent, onReply?: AskSetReplyHandler, firstOnly?: boolean, answered = false) => {
+  const startSetDraft = useCallback((intent: AskSetCompiledIntent, onReply?: AskSetReplyHandler, firstOnly?: boolean) => {
     setWhich(null);
-    // A wish that names some of the photos starts nothing until the person has said which are meant.
-    const question = answered || !onReply || intent.engineStepWords !== null ? null : whichPhotosAreMeant(intent, controllerRef.current?.rememberedScope() ?? null);
-    if (question && onReply) {
-      setWhich({ ...question, intent, onReply, firstOnly });
-      onReply(WHICH_PHOTOS_COPY.question(question.named), false);
-      return;
-    }
     setState({ open: true, onGrid: false, settled: false });
     setProgress(null);
     setScopeLabel(null);
@@ -87,13 +83,23 @@ export function useDeferredAskSet(options: {
     const onReply = reply ?? which.onReply;
     if (answer === 'stop') { setWhich(null); onReply(WHICH_PHOTOS_COPY.stopped, false); return; }
     if (answer === 'named') { selectProjectReviewPhotos(which.projectId, [...which.named.ids]); controllerRef.current?.forgetScope(); }
-    startSetDraft(answer === 'named' ? { ...which.intent, scope: 'selection' } : which.intent, onReply, which.firstOnly, true);
+    startSetDraft({ ...which.intent, scope: answer === 'named' ? 'selection' : 'auto' }, onReply);
   }, [startSetDraft, which]);
-  /** The same answer said in the box; false where the words are another wish. */
+  /**
+   * Hears what is said in the box first: an answer to the question which photos are meant, or a wish that names some of
+   * them, which starts nothing until the person has answered. False for every other wish.
+   */
   const hearWhich = (text: string, record: () => AskSetReplyHandler): boolean => {
     const answer = which && readWhichAnswer(text, which.named);
-    if (answer) answerWhich(answer, record());
-    return Boolean(answer);
+    if (answer) { answerWhich(answer, record()); return true; }
+    setWhich(null);
+    if (controllerRef.current?.takesWords(text)) return false;
+    const question = whichPhotosAreMeant(text, controllerRef.current?.rememberedScope() ?? null);
+    if (!question) return false;
+    const onReply = record();
+    setWhich({ ...question, onReply });
+    onReply(WHICH_PHOTOS_COPY.question(question.named), false);
+    return true;
   };
   /**
    * The person pressed the repeat offer under a kept project photo; an engine plan still waits at the group card's

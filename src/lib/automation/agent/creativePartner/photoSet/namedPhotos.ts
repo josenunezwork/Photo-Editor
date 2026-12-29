@@ -11,6 +11,8 @@ export interface NamedPhotos {
   /** The photos the wish is then for, in the set's order; empty where no name says. */
   readonly ids: readonly string[];
   readonly total: number;
+  /** The wish as it is said of them alone, the likeliest reading first: "put them on a white background". */
+  readonly said: readonly string[];
 }
 
 /** What names no thing in the photos: the photos themselves, their parts and their light. */
@@ -41,20 +43,28 @@ const isNamed = (title: string, things: readonly string[]): boolean => {
 };
 
 /** The photos a wish names, where that is neither all of them nor none meant; null where the wish names no things. */
-export function readNamedPhotos(text: string, photos: readonly { readonly id: string; readonly name: string }[], chosenByPerson: boolean): NamedPhotos | null {
+export function readNamedPhotos(text: string, photos: readonly { readonly id: string; readonly name: string }[], { chosen = false, besidePhoto = false }: {
+  /** The person selected these photos themselves: a name nobody finds is then no reason to ask. */
+  readonly chosen?: boolean;
+  /** One photo is open: "the leaves" are then in it, unless "all the …" are photos of the project by name. */
+  readonly besidePhoto?: boolean;
+} = {}): NamedPhotos | null {
   const read = (pattern: RegExp, except: boolean, sure: boolean): NamedPhotos | null => {
     for (const match of text.matchAll(pattern)) {
       const words = nameAfter(text, match.index + match[0].length), head = words.at(-1);
       if (!head || NO_THING.test(single(head))) continue;
       const named = photos.filter(({ name }) => isNamed(name, words));
       if (named.length === photos.length && !except) return null;
-      if (named.length === 0 && (!sure || chosenByPerson)) continue;
+      if (named.length === 0 && (!sure || chosen || besidePhoto)) continue;
       const ids = (except && named.length > 0 ? photos.filter(photo => !named.includes(photo)) : named).map(({ id }) => id);
-      return { things: words.join(' '), except, ids, total: photos.length };
+      const last = text.slice(match.index).toLowerCase().indexOf(head.toLowerCase(), match[0].length) + head.length;
+      const before = text.slice(0, match.index), after = text.slice(match.index + last).replace(/^[\s,:]+/u, ' ').trimEnd(), them = `${before}them${after}`;
+      const said = [...(before.trim() ? [] : [`put ${them}`, `make ${them}`]), them, `${before}${after}`.trim().replace(/[,\s]+$/u, '')];
+      return { things: words.join(' '), except, ids, total: photos.length, said };
     }
     return null;
   };
-  return read(LEFT_OUT, true, true) ?? read(QUANTIFIED, false, true) ?? read(PLAIN, false, false);
+  return read(LEFT_OUT, true, true) ?? read(QUANTIFIED, false, true) ?? (besidePhoto ? null : read(PLAIN, false, false));
 }
 
 /** What was said to the question which photos are meant; null where it is another wish. */
