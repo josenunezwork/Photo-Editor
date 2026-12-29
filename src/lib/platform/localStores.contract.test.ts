@@ -25,6 +25,22 @@ const NAME_FROM_CALLER: Readonly<Record<string, string>> = {
   'src/ui/projects/project-methods-lazy/ProjectRoleMethods.tsx: .getDirectoryHandle(folderName': 'a folder the person picked on disk',
 };
 
+/**
+ * The files that still write `localStorage` past `storedList.ts`, each with its reason. A write of its own forgets another window's change, a newer
+ * version's rows or a refusal, one store at a time. The list only gets shorter: a name the main branch does not have fails.
+ */
+const WRITES_ITSELF: Readonly<Record<string, string>> = {
+  'src/lib/platform/storedList.ts': 'the one writer',
+  'src/lib/automation/generalImage/roleProgramMemory.ts': 'a whole snapshot from memory; two windows need a merge of their own first',
+  'src/ui/automation/agentRun/generalImage/GeneralImageTaskHost.tsx': 'the port of that snapshot, closed when its project is deleted',
+  'src/lib/library/askPhotoConversations.ts': 'moves to a row for each photo in a database, on a branch of its own',
+  'src/lib/library/askPhotoEditMemory.ts': 'drops its oldest photos until the browser takes the rest, so it needs the kind of refusal',
+  'src/lib/library/brandKitStore.ts': 'lays single changes on the stored kit, on a branch of its own',
+  'src/lib/library/projectLeftovers.ts': 'takes a deleted project out of every store, whatever its form',
+  'src/ui/projects/away/keptFileRecords.ts': 'changes on a branch of its own',
+  'src/ui/projects/away/objectModelAsk.ts': 'the yes to a download: a test of consent holds it to this one write',
+};
+
 const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 28 }).split('\0').filter(Boolean);
 const sources = git('ls-files', '-z', '--cached', '--others', '--exclude-standard', 'src')
   .filter(file => /\.tsx?$/.test(file) && !/\.test\.|\.harness\.|[Ff]ixture|^src\/(?:test|driver)\//.test(file))
@@ -105,5 +121,24 @@ describe('the registry of local stores', () => {
     expect(bad("root.getDirectoryHandle('gimpshop-new', { create: true })")).toBe(1);
     expect(bad("caches.open('gimpshop-new')")).toBe(1);
     expect(bad("indexedDB.open('gimpshop-recovery', 1)")).toBe(0);
+  });
+
+  /** Code that writes `localStorage` itself, also through a storage it was handed; `sessionStorage` named at the call is this window's own. */
+  const writesItself = (text: string) => /(?<!sessionStorage\??)\.setItem\(|\blocalStorage(?:\[[^\]]+\]|\.(?!length\b)\w+)\s*=(?!=)/.test(text.replace(/\bsession\??\.setItem\(/g, ''));
+
+  it('has one place that writes localStorage, and a list of the rest that only gets shorter', () => {
+    const found = sources.filter(({ text }) => writesItself(text)).map(({ file }) => file);
+    // Red with a new name: use `storeText`, `storedRows`, `storedEntries` or `storedSettings`. Red with a missing one: take its line out here.
+    expect(found.sort()).toEqual(Object.keys(WRITES_ITSELF).sort());
+
+    const file = 'src/lib/platform/localStores.contract.test.ts';
+    let before = '';
+    try { before = git('show', `${git('merge-base', 'HEAD', 'origin/main').join('').trim()}:${file}`).join(''); } catch { /* No main branch here. */ }
+    if (before.includes('const WRITES_ITSELF')) expect(found.filter(name => !before.includes(`'${name}'`))).toEqual([]);
+  });
+
+  it('sees a write in each form', () => {
+    for (const text of ["localStorage.setItem('gimpshop:x', '1')", 'window.localStorage?.setItem(KEY, v)', 'storage.setItem(KEY, v)', "localStorage['gimpshop:x'] = '1'", "localStorage.x = '1'"]) expect(writesItself(text), text).toBe(true);
+    for (const text of ["sessionStorage.setItem('gimpshop:x', '1')", "storeText('gimpshop:x', '1')", "if (localStorage.length === 0) go()"]) expect(writesItself(text), text).toBe(false);
   });
 });
