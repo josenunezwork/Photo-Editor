@@ -86,7 +86,8 @@ export function AskProjectSave({ actions, active, otherwise = null }: Readonly<{
   const dirtyInProject = !(tabId !== null && savedProjectTabIds.has(tabId))
     && documentTabHasUnsavedWork({ dirty: editorDirty, session: { document } }, projects);
   const stale = isProjectPhotoConflictMessage(notice) || projectPhotoIsStale(document, project, ref);
-  if (followingId === document.id || !dirtyInProject && !stale && !notice) return otherwise;
+  // Stale with nothing unsaved here: the notice on the canvas says it, and there is no save to review.
+  if (followingId === document.id || !dirtyInProject && !notice) return otherwise;
   const openNextPhoto = async (projectId: string, fromRefId: string, nextRefId: string) => {
     const latestProject = useLibraryStore.getState().projects.find(item => item.id === projectId);
     const latestNext = latestProject?.documents.find(item => item.id === nextRefId);

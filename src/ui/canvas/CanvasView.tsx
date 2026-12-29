@@ -59,7 +59,7 @@ import { createRecoveryDeferredCleanup, type DeferredRecoveryCleanupEntry } from
 import { useRecoveryReview, type RecoveryRestoreReviewResult } from '@/ui/canvas/hooks/useRecoveryReview';
 import { useDocumentTabPreview } from '@/ui/canvas/hooks/useDocumentTabPreview';
 import { createRecoveryStorageRetry } from './recoveryStorageRetry';
-import { recoveryRestoreRefusal, restoreRecoveryBatch, type RecoveryRestoreBatchControls } from './recoveryRestoreBatch';
+import { recoveryCopyIsGone, recoveryRestoreRefusal, restoreRecoveryBatch, type RecoveryRestoreBatchControls } from './recoveryRestoreBatch';
 import {
   recoveryCleanupFailureMessage,
   recoveryCleanupRetryLabel,
@@ -5000,6 +5000,7 @@ export function CanvasView() {
     const result = await restoreRecoveryBatch(sessions, async (session) => {
       const refusal = recoveryRestoreRefusal(session, documentTabsRef.current, activeDocumentTabIdRef.current, useEditorStore.getState().document !== null);
       if (refusal) return refusal;
+      if (await recoveryCopyIsGone(session)) return 'elsewhere';
       const cleanupWitness = recoveryCheckpointWitnessFromOffer(session);
       let keepCheckpoint = false;
       let restoredTabId = null as string | null;
