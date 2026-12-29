@@ -45,8 +45,8 @@ function CopyFacts({ summary, age, savedAt, mayMissLatestEdits, newerThanSave, l
     <span className="block break-words text-[13px] font-medium leading-5 text-primary">{name}</span>
     <span className="mt-0.5 block text-[11px] leading-4 tabular-nums text-muted" title={savedAt}>{copy.autosave(age)}{size ? ' · ' + size : ''}</span>
     {[...recoveryReviewNotes(mayMissLatestEdits, newerThanSave), ...(limit ? [{ text: limit, warn: true }] : [])].map((note) => (
-      <span className={'mt-0.5 flex items-center gap-1 text-[11px] leading-4 ' + (note.warn ? 'text-primary' : 'text-secondary')} key={note.text}>
-        {note.warn ? <TriangleAlert aria-hidden="true" className="h-3 w-3 shrink-0 text-warn" /> : null}
+      <span className={'mt-0.5 flex items-start gap-1 text-[11px] leading-4 ' + (note.warn ? 'text-primary' : 'text-secondary')} key={note.text}>
+        {note.warn ? <TriangleAlert aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0 text-warn" /> : null}
         <span className="min-w-0">{note.text}</span>
       </span>
     ))}
