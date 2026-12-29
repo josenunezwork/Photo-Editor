@@ -1,6 +1,6 @@
 /** The sizes and dates of the files in a granted desktop folder: the shell's own read of a file gives no date. */
 import type { LibraryDocumentFolderSource, LinkedFileDate } from '@/lib/library/types';
-import type { DESKTOP_MAX_DEPTH, DESKTOP_MAX_FILES } from '@/lib/platform/host/desktopBridgeContract';
+import type { DESKTOP_MAX_DEPTH, DESKTOP_MAX_FILES, DesktopFolderEntry } from '@/lib/platform/host/desktopBridgeContract';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 
 // The contract's caps, held equal by their types: its code belongs to the desktop app alone.
@@ -11,8 +11,8 @@ export type FolderDates = ReadonlyMap<string, LinkedFileDate>;
 
 export async function datesInFolder(grantId: string): Promise<FolderDates> {
   const listed = await getPlatformHost().folders?.entries({ grantId, maxDepth: MAX_DEPTH, maxFiles: MAX_FILES });
-  const listing = listed?.ok ? listed.value : [];
-  const entries = 'truncated' in listing ? listing.entries : listing;
+  // A bare list: the shell sends its report form only to a caller that asks for it.
+  const entries = listed?.ok ? listed.value as readonly DesktopFolderEntry[] : [];
   return new Map(entries.flatMap((entry) => (entry.kind === 'folder' ? [] : [[entry.path, { size: entry.size, modified: entry.modified }] as const])));
 }
 
