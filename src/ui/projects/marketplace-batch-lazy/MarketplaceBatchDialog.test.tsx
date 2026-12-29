@@ -154,6 +154,22 @@ it('announces the result limit and unfinished count in the single status', async
   expect(screen.getByRole('status').textContent).toContain(COPY.resultLimit);
   expect(screen.getByRole('status').textContent).toContain(COPY.unfinished(7));
 });
+it('goes on with the photos a full run did not reach, and starts over once other rules are chosen', async () => {
+  const full = stubResult(); full.completion = { state: 'result-limit', planned: 3, completed: 1, skipped: 0, unfinished: 2 };
+  const last = stubResult(); last.completion = { state: 'complete', planned: 2, completed: 2, skipped: 0, unfinished: 0 };
+  vi.mocked(runMarketplaceBatchInBrowser).mockResolvedValueOnce(full).mockResolvedValueOnce(last);
+  const names = () => vi.mocked(runMarketplaceBatchInBrowser).mock.lastCall![0].map(item => item.name);
+  render(<MarketplaceBatchDialog onClose={() => {}} />);
+  fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [pngFile('one.png'), pngFile('two.png'), pngFile('three.png')] } });
+  fireEvent.click(await screen.findByRole('button', { name: COPY.run(3) }));
+  const rest = await screen.findByRole('button', { name: COPY.runRest(2) });
+  fireEvent.click(screen.getByRole('checkbox', { name: /Shopify/ }));
+  expect(screen.getByRole('button', { name: COPY.run(3) })).toBeTruthy();
+  fireEvent.click(screen.getByRole('checkbox', { name: /Shopify/ }));
+  fireEvent.click(rest);
+  await screen.findByRole('button', { name: COPY.run(3) });
+  expect(names()).toEqual(['two.png', 'three.png']);
+});
 
 it('seeds the open photo without reading pixels, allows files and removal', async () => {
   const source = createDocument({ name: 'Current.png', width: 1200, height: 800 });

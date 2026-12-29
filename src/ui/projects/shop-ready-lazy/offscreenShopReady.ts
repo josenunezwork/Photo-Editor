@@ -181,7 +181,8 @@ export function createOffscreenShopReady() {
     if (!plan) throw new HeldBack(COPY.reasons.failed);
     try {
       installShopReady(plan, facts.cutout?.coverage ?? null, layer, bridge);
-      return captureOffscreenPhoto(bumpRevision(plan.after), renderer, savedSelections);
+      return captureOffscreenPhoto(bumpRevision(plan.after), renderer, savedSelections?.length && plan.move
+        ? plan.move.moveSavedSelections(savedSelections, { w: document.width, h: document.height }, plan.move.selectionOperation) : savedSelections);
     } finally {
       // The photo's own layer goes with `release`.
       if (plan.backdrop) renderer.disposeLayerResource(plan.backdrop.id);

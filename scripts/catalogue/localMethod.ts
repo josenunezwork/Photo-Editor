@@ -40,7 +40,7 @@ import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubjec
 import { openLocalObjectModel } from '../marketplaceBatch/localObjectModel';
 import { readPng } from '../marketplaceBatch/sourceGuard';
 import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
-import { hasLifestyleSceneEvidence, LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
+import { isLoosePiece, LIFESTYLE_SOURCE_HOLD, LOOSE_PIECE_HOLD, sceneHoldReason, type CatalogueHoldReason } from './lifestyleSource';
 import { decodeSourceSrgbOrRaw } from './rawSource';
 import { OWN_PROCESS_GROUP } from './sharedObjectModel';
 
@@ -155,7 +155,7 @@ export async function resolveCatalogueSubject(
 }
 
 type CatalogueMethodResult = LocalMethodResult & {
-  readonly holdReason?: typeof LIFESTYLE_SOURCE_HOLD;
+  readonly holdReason?: CatalogueHoldReason;
   readonly receipt: LocalMethodResult['receipt'] & { readonly subjectAdmission?: SubjectAdmissionRecord };
   readonly framingFallback?: { readonly kind: SmallPhotoFraming; readonly method: GeneralImageMethodDefinition };
 };
@@ -201,10 +201,10 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
       ...(input.onProgramRendered ? { onProgramRendered: input.onProgramRendered } : {}),
       ...(input.releaseRetryOfRemoveLook ? { releaseRetryOfRemoveLook: true } : {}),
     };
-    let lifestyleSource = false;
+    let scene: CatalogueHoldReason | undefined;
     const subject = input.subject
       ? await resolveCatalogueSubject(input.method, sourceWithMark, originalByteDigest, input.subject, input.subjectOverride, capabilityOptions,
-        (scene, hasPerson, frameContact) => { lifestyleSource = hasLifestyleSceneEvidence(scene, hasPerson, frameContact); })
+        (busy, hasPerson, frameContact) => { scene = sceneHoldReason(busy, hasPerson, frameContact); })
       : null;
     const methodSource: LocalMethodSource = { width: source.width, height: source.height, rgba: source.rgba, identity: originalByteDigest,
       revision: originalByteDigest, originalByteDigest, originalByteLength: bytes.byteLength,
@@ -264,8 +264,11 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
       }
     }
     if (!subject) return result;
-    const holdReason = lifestyleSource && result.status === 'needs-check' && subject.evidence.refusalReason
-      && result.receipt.failures.includes(subject.evidence.refusalReason) ? LIFESTYLE_SOURCE_HOLD : undefined;
+    const { refusalReason } = subject.evidence;
+    // `hasPerson` is SAM's answer only; the device's own finder of people says it in the refusal.
+    const holdReason = result.status !== 'needs-check' || !refusalReason || !result.receipt.failures.includes(refusalReason) ? undefined
+      : isLoosePiece(subject.record.secondPieceShare) ? LOOSE_PIECE_HOLD
+      : scene && refusalReason.includes('person-or-animal') ? LIFESTYLE_SOURCE_HOLD : scene;
     return { ...result, ...(holdReason ? { holdReason } : {}), receipt: { ...result.receipt, subjectAdmission: subject.record } };
   } finally {
     await ownedSessions?.close();

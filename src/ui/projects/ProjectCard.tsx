@@ -703,8 +703,8 @@ export function ProjectCard({
           </p>
           {/* The seat is held before the counts are read, so the card never grows. */}
           {hubStatus && documentCount > 0 ? <span className="mt-0.5 block h-1" data-project-card-stages={project.id}
-            {...(standing ? { role: 'img', 'aria-label': PROJECT_OVERVIEW_COPY.bar(standing.counts), title: PROJECT_OVERVIEW_COPY.bar(standing.counts) } : {})}>
-            {standing ? <ProjectStageBar parts={standing.parts} /> : null}
+            {...(standing?.parts ? { role: 'img', 'aria-label': PROJECT_OVERVIEW_COPY.bar(standing.counts), title: PROJECT_OVERVIEW_COPY.bar(standing.counts) } : {})}>
+            {standing?.parts ? <ProjectStageBar parts={standing.parts} /> : null}
           </span> : null}
         </div></>}
       </button>

@@ -6,7 +6,7 @@ import {
   type HistoryState,
 } from '@/state/history';
 import { isRecord } from '@/lib/guards';
-import { listJsonKeepingUnreadable } from '@/lib/platform/storedList';
+import { listJsonKeepingUnreadable, storeText, withRowsOfOtherWindows } from '@/lib/platform/storedList';
 import { HISTORY_BASELINE_LABEL } from './historyBaselineCopy';
 
 export const MAX_HISTORY_BOOKMARKS = 24;
@@ -270,6 +270,14 @@ function browserStorage(): Storage | null {
   }
 }
 
+/** Per photo, the bookmarks this window last read or stored: they tell its own removals from another window's new ones. */
+const seenByStorage = new WeakMap<Storage, Map<string, readonly string[]>>();
+function seenFor(storage: Storage): Map<string, readonly string[]> {
+  const seen = seenByStorage.get(storage) ?? new Map<string, readonly string[]>();
+  seenByStorage.set(storage, seen);
+  return seen;
+}
+
 function runtimeBookmarksFor(storage: Storage | null): Map<string, RuntimeBookmarkCache> {
   if (!storage) return runtimeBookmarksWithoutStorage;
   const existing = runtimeBookmarksByStorage.get(storage);
@@ -326,6 +334,7 @@ export function loadHistoryBookmarksWithStatus(
   try {
     bookmarks = readableDocuments(parseEnvelope(raw)).find((entry) => entry.documentId === documentId)?.bookmarks ?? [];
   } catch { /* Nothing readable to show; `persistHistoryBookmarks` leaves the value alone. */ }
+  seenFor(storage).set(documentId, bookmarks.map((bookmark) => bookmark.id));
   return { bookmarks, storageState: 'persistent' };
 }
 
@@ -360,9 +369,10 @@ export function persistHistoryBookmarks(
     const envelope = parseEnvelope(storage.getItem(HISTORY_BOOKMARKS_STORAGE_KEY));
     const own = envelope.documents.find((entry) => normalizeStoredDocument(entry)?.documentId === documentId);
     // The document's own bookmarks are written beside those of it that this version cannot read.
-    const ownBookmarks = JSON.parse(listJsonKeepingUnreadable(
-      normalizedBookmarks, isRecord(own) ? JSON.stringify(own.bookmarks) : null, normalizeBookmark,
-    )) as unknown[];
+    // Another window may have this photo open too: its new bookmarks stay.
+    const storedBookmarks = isRecord(own) && Array.isArray(own.bookmarks) ? own.bookmarks : [];
+    const kept = normalizeBookmarkList(withRowsOfOtherWindows(normalizedBookmarks, normalizeBookmarkList(storedBookmarks), seenFor(storage).get(documentId) ?? [], (bookmark) => bookmark.id));
+    const ownBookmarks = JSON.parse(listJsonKeepingUnreadable(kept, JSON.stringify(storedBookmarks), normalizeBookmark)) as unknown[];
     const documents: { documentId: string; updatedAt: number; bookmarks: unknown[] }[] = readableDocuments(envelope)
       .filter((entry) => entry.documentId !== documentId);
 
@@ -387,8 +397,9 @@ export function persistHistoryBookmarks(
       return { storageState: cacheRuntimeOnlyBookmarks(documentId, normalizedBookmarks, storage).storageState };
     }
 
-    storage.setItem(HISTORY_BOOKMARKS_STORAGE_KEY, serialized);
+    if (!storeText(HISTORY_BOOKMARKS_STORAGE_KEY, serialized, true, storage)) throw new Error('The bookmarks could not be stored.');
     runtimeBookmarksFor(storage).delete(documentId);
+    seenFor(storage).set(documentId, normalizedBookmarks.map((bookmark) => bookmark.id));
     return { storageState: 'persistent' };
   } catch {
     return { storageState: cacheRuntimeOnlyBookmarks(documentId, normalizedBookmarks, storage).storageState };

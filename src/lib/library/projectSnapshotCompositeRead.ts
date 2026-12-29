@@ -121,8 +121,10 @@ export async function loadSnapshotFittedComposite(
           ? await options.decodeResource(loaded)
           : decodeRecoveryPixelResource(loaded);
         if (!decoded) {
+          store.markResourceCorrupt(ref.contentHash);
           return null;
         }
+        store.markResourceVerified(ref.contentHash);
         const rgba = decoded.format === 'mask8' ? expandMask8ToRgba8(decoded.data) : decoded.data;
         composite = { width: decoded.width, height: decoded.height, data: rgba };
         cache?.remember(ref.contentHash, composite);

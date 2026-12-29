@@ -6,6 +6,7 @@
  * One bounded row per project, read look by look. `removeProjectDeviceLeftovers` deletes it with its project.
  */
 
+import { storeText } from '@/lib/platform/storedList';
 import { isRecord } from '@/lib/guards';
 import { looksWithinArchiveLimits, type ProjectArchiveLook } from '@/lib/project/projectArchiveDetails';
 
@@ -25,10 +26,5 @@ export function readProjectBackupLooks(projectId: string): readonly ProjectArchi
 
 /** False when the browser refused the write. */
 export function writeProjectBackupLooks(projectId: string, looks: readonly ProjectArchiveLook[]): boolean {
-  try {
-    localStorage.setItem(PROJECT_BACKUP_LOOKS_PREFIX + projectId, JSON.stringify({ schema: SCHEMA, looks }));
-    return true;
-  } catch {
-    return false;
-  }
+  return storeText(PROJECT_BACKUP_LOOKS_PREFIX + projectId, JSON.stringify({ schema: SCHEMA, looks }), true);
 }

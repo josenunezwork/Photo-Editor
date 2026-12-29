@@ -19,6 +19,7 @@ import {
 } from '@/engine/documentGeometryResources';
 import { rawTileGlY } from '@/engine/gl/rasterTileRects';
 import { publishPointMove } from '@/lib/document/canvasPointMoves';
+import { prepareSavedSelectionMove } from '@/lib/selection/savedSelectionMoveWorker';
 import { materializeDocumentGeometryPlan, type DocumentGeometryPlan } from '@/lib/document/documentGeometry';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
@@ -157,7 +158,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
   }
   // A size this device can make is made: without Detail when Detail alone is too much for it.
   const detailLayers = host.precision === 'float16' && predicted + detailWorkingBytes(detailWanted) <= budget ? detailWanted : [];
-  const adapter = await host.runtime.prepareBoundedDocumentGeometry();
+  const [adapter] = await Promise.all([host.runtime.prepareBoundedDocumentGeometry(), prepareSavedSelectionMove(host.plan, initial.savedSelections[before.id])]);
   if (useEditorStore.getState().document !== before || useEditorStore.getState().history !== initial.history || host.isEditing()
     || host.currentRuntime() !== host.runtime) return;
   try { adapter.validateTargets([...work.afterPlan, { layerId: 'geometry-composite-probe', source: true, mask: false, width: host.plan.outputSize.w, height: host.plan.outputSize.h }]); }

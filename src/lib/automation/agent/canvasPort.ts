@@ -13,15 +13,12 @@ import type { CanvasAnchor } from '@/model/EditorValueTypes';
 import type { DocumentIsolationToken } from '@/state/editorStore';
 import type { AutomationExecutionAlreadyExclusive } from '@/lib/automation/recipe/executionGate';
 
-import type { ExactAgentResourceCommandResult } from './execution/agentExactResourceCommand';
 import type {
   AgentImageInspectionMetric,
   AgentImageInspectionRect,
   AgentImageInspectionScope,
   AgentImageInspectionV1,
 } from './agentImageInspection';
-import type { AgentLayerBindingV1 } from './agentDocumentGraph';
-import type { AgentRasterTransformV1 } from './agentRasterTransform';
 import type { AgentDocumentGeometryV1 } from './recipe/agentRecipeActions';
 import type { AgentDocumentGeometryExecutionResult } from './execution/agentExactDocumentGeometryCommand';
 import type { AgentColorRangeSelectionV1 } from './selection/agentColorRangeSelectionContract';
@@ -272,10 +269,6 @@ export interface AutomationCanvasActions extends Partial<AutomationPhotoActionPo
 export interface AgentLocalToolCanvasActions extends AutomationCanvasActions {
   /** Computes a color-range selection locally; it never returns raw pixels or sampling metadata. */
   computeAgentColorRangeSelection: (request: AgentColorRangeSelectionV1, options: Readonly<{ expectedDocument: Document; expectedRevision: number }>) => Promise<Selection | null>;
-  executeAgentRasterTransform: (
-    request: AgentRasterTransformV1,
-    options: Readonly<{ expectedDocument: Document; binding: AgentLayerBindingV1; signal?: AbortSignal; assertActive?: () => boolean; onCheckedDocumentSuccessor?: (successor: Document) => void }>,
-  ) => Promise<ExactAgentResourceCommandResult>;
   executeAgentDocumentGeometry: (
     request: AgentDocumentGeometryV1,
     options: Readonly<{

@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import { useLayoutEffect, useRef, useState } from 'react';
 
 import type { ExportBackground } from '@/lib/export/summary';
@@ -23,11 +24,7 @@ function loadExportMoreOptions(): boolean {
 }
 
 function saveExportMoreOptions(open: boolean): void {
-  try {
-    localStorage.setItem(KEY, String(open));
-  } catch {
-    // Best effort: the form still follows the click for this session.
-  }
+  storeText(KEY, String(open));
 }
 
 export const EXPORT_MORE_OPTIONS_LABEL = 'More options';

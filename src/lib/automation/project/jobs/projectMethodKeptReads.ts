@@ -17,23 +17,24 @@ export async function readProjectHeldPhotoRun(
   documentRefId: string,
   database: Pick<AutomationJobsDatabase, 'list' | 'listItems'>
 ): Promise<ProjectHeldPhotoRun | null> {
-  let best = 0;
-  let held: (ProjectHeldPhotoRun & { readonly createdAt: number }) | null = null;
+  const open: { readonly rank: number; readonly isUndone: boolean; readonly createdAt: number; readonly held: ProjectHeldPhotoRun | null }[] = [];
+  let newest = -Infinity;
   await visitProjectItemRanks(project, database, undefined, (job, item, target, rank) => {
     if (item.documentRefId !== documentRefId) return;
-    best = Math.max(best, rank);
-    if (rank !== LOOK_STATE_RANK['needs-check'] || (held && held.createdAt >= job.createdAt)) return;
+    if (item.startedAt !== null) newest = Math.max(newest, job.createdAt);
+    if (rank !== LOOK_STATE_RANK.ready && rank !== LOOK_STATE_RANK['needs-check']) return;
     const head = item.methodResult?.sourceHead ?? item.methodFailureSourceHead;
     const recordedHead = head
       ? { tileDocumentId: head.headTileDocumentId, revisionAtAdd: head.revisionAtAdd, versionCount: head.versionCount }
       : target?.headTileDocumentId !== undefined
         ? { tileDocumentId: target.headTileDocumentId, revisionAtAdd: target.revisionAtAdd ?? null, versionCount: target.versionCount ?? 0 }
         : null;
-    if (recordedHead) held = { jobId: job.id, ordinal: item.ordinal, recordedHead, createdAt: job.createdAt };
+    open.push({ rank, isUndone: item.methodKeep?.state === 'undone', createdAt: job.createdAt,
+      held: rank === LOOK_STATE_RANK['needs-check'] && recordedHead ? { jobId: job.id, ordinal: item.ordinal, recordedHead } : null });
   });
-  const found = held as (ProjectHeldPhotoRun & { readonly createdAt: number }) | null;
-  return best === LOOK_STATE_RANK['needs-check'] && found
-    ? { jobId: found.jobId, ordinal: found.ordinal, recordedHead: found.recordedHead } : null;
+  // The page's rule (`readProjectPhotoLooks`): a ready result goes before a check, but an undone Keep's gives way to a later run.
+  if (open.some(({ rank, isUndone, createdAt }) => rank === LOOK_STATE_RANK.ready && !(isUndone && newest > createdAt))) return null;
+  return open.filter(({ held }) => held).sort((left, right) => right.createdAt - left.createdAt)[0]?.held ?? null;
 }
 
 export async function readProjectMethodKeptPhotoIds(

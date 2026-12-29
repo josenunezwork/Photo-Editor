@@ -104,7 +104,7 @@ export interface CatalogueStageInputs {
   /** The newest import result for this project, while it is still on show. */
   readonly importResult: { readonly needsLook: boolean } | null;
   /** The photo export started from this page: pending, or finished and not yet dismissed. */
-  readonly exportRun: { readonly pending: boolean; readonly stopping: boolean; readonly label: string; readonly problem: boolean; readonly canRetryRemaining?: boolean } | null;
+  readonly exportRun: { readonly pending: boolean; readonly stopping: boolean; readonly label: string; readonly problem: boolean; readonly canRetryRemaining?: boolean; readonly skippedExisting?: number } | null;
   /** The resolved waiting pair (`resolveProjectWaitingPair`); its priority rules are kept as they are. */
   readonly waiting: ProjectWaiting | null;
   readonly secondaryWaiting: ProjectWaiting | null;
@@ -125,8 +125,12 @@ export interface CatalogueStageInputs {
   readonly exportCount?: number;
   /** The newest export receipt on this device; `changed` is null while the ledger is unread. */
   readonly delivery: { readonly when: string; readonly summary: string; readonly changed: number | null;
+    /** True when the newest export ended by closing the browser or crashing and photos remain to export. */
+    readonly interrupted?: boolean;
     /** Of `changed`, the originals the person chose that no export has sent yet. */
     readonly originalsToSend?: number;
+    /** With `changed` 0: what to say of folders written before the last export, in place of "No changes since". */
+    readonly foldersNote?: string;
     /** Of `changed`, untouched `todo` photos left out on purpose when the last export sent finished photos. */
     readonly untouched?: number;
     /** Chosen photos changed in the editor and not saved here yet, so no other count holds the change. */
@@ -394,8 +398,15 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
     return result('sorting', cullWaiting.label, 'quiet', { kind: 'waiting', label: catalogueWaitingAction(cullWaiting), waiting: cullWaiting },
       importNote ?? deliveryNote(delivery));
   }
+  if (exportRun && !exportRun.pending && !exportRun.problem && exportRun.skippedExisting && exportRun.label) {
+    return result('delivered', exportRun.label, 'quiet', { kind: 'export', label: COPY.exportAgain }, importNote);
+  }
   if (delivery) {
     const last = COPY.lastExport(delivery.when, delivery.summary);
+    if (delivery.interrupted) {
+      return result('export-problem', last, 'attention',
+        { kind: 'export', label: PROJECT_BATCH_EXPORT_COPY.resume, retryRemaining: true }, importNote);
+    }
     if (delivery.changed !== null && delivery.changed > 0) {
       const untouched = Math.min(delivery.changed, Math.max(0, delivery.untouched ?? 0));
       const ready = delivery.changed - untouched;
@@ -414,7 +425,7 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
         delivery.originalsToSend && !originalsOnly ? COPY.originalsAmong(delivery.originalsToSend) : null, last].filter(Boolean).join(' · '));
     }
     return result('delivered', last, 'quiet', { kind: 'export', label: COPY.exportAgain },
-      importNote ?? (delivery.unsaved ? COPY.unsavedSince(delivery.unsaved) : delivery.changed === 0 ? COPY.upToDate : undefined));
+      importNote ?? (delivery.unsaved ? COPY.unsavedSince(delivery.unsaved) : delivery.changed === 0 ? delivery.foldersNote ?? COPY.upToDate : undefined));
   }
   const allSettled = photoCount > 0 && (inputs.setAside ?? 0) === 0 && leftAlone === 0 && settledTotal >= photoCount;
   if (allSettled) {

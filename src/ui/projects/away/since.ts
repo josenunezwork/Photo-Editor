@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import { useLayoutEffect, useState } from 'react';
 import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -24,11 +25,7 @@ type LookStates = ReadonlyMap<string, ProjectPhotoResolvedLookState>;
 /** Records that the person left this project now. Storage that cannot be written leaves no stamp, and so no "since". */
 export function noteLeft(projectId: string, now: number): void {
   if (!Number.isFinite(now) || now <= 0) return;
-  try {
-    localStorage.setItem(KEY_PREFIX + projectId, Math.floor(now).toString());
-  } catch {
-    // Without a stamp the page's own line shows, which is true.
-  }
+  storeText(KEY_PREFIX + projectId, Math.floor(now).toString());
 }
 
 /** When the person last left this project on this device; null when never, or when storage cannot be read. */
@@ -49,11 +46,7 @@ export function readLeftAt(projectId: string): number | null {
  * added by hand as new.
  */
 function forgetLeft(projectId: string): void {
-  try {
-    localStorage.removeItem(KEY_PREFIX + projectId);
-  } catch {
-    // The next leave overwrites it.
-  }
+  storeText(KEY_PREFIX + projectId, null);
 }
 
 /**

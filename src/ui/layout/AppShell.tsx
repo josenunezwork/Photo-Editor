@@ -36,14 +36,15 @@ import {
 } from 'react';
 
 import { conditionNotificationPolicy } from '@/lib/platform/notifications';
+import { EditorStage } from '@/ui/hub/EditorStage';
 import { LazySurfaceBoundary, retryableSurface } from './LazySurfaceBoundary';
 import { editingTools, importEditorChrome } from './editorChromeImport';
 import { LazyBoundary } from '@/ui/LazyBoundary';
-import { CanvasView } from '@/ui/canvas/CanvasView';
 import { NEXT_STEPS_STRIP_PORTAL_ID } from '@/ui/canvas/overlay/canvasCornerSeats';
 import { ProjectEditorPhotoConflictNotice, ProjectPhotoConflictCanvasContext } from '@/ui/projects/projectPhotoConflictPlacement';
 import { dismissAskSeatForSendingRun, hasLiveGroupEngineRun, useAskSeatForSendingRun } from '@/ui/projects/group-engine/groupEngineBoard';
 import { CanvasActionsProvider, useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { atIdleAfterCanvas } from '@/ui/canvas/earlyCanvasActions';
 import { HelpWindows } from '@/ui/manual/HelpWindows';
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
 import type {
@@ -212,17 +213,14 @@ function editorWarmupShouldSkip(): boolean {
 }
 
 /**
- * After the Hub's first painted frame, one idle callback runs the registered
+ * After the Hub's first painted frame and the canvas, one idle callback runs the registered
  * editor-entry warm-ups. Returns a canceller; `onSettled` fires once the run
  * happened or was skipped (Save-Data, 2G, hidden page).
  */
 function scheduleIdleEditorEntryWarmup(onSettled: () => void): () => void {
   let frame = null as number | null;
-  let idle = null as number | null;
-  let timer = null as number | null;
+  let cancelIdle = (): void => undefined;
   const run = () => {
-    idle = null;
-    timer = null;
     onSettled();
     if (!editorWarmupShouldSkip()) warmEditorEntry();
   };
@@ -232,16 +230,11 @@ function scheduleIdleEditorEntryWarmup(onSettled: () => void): () => void {
   }
   frame = window.requestAnimationFrame(() => {
     frame = null;
-    if (typeof window.requestIdleCallback === 'function') {
-      idle = window.requestIdleCallback(run, { timeout: IDLE_EDITOR_WARMUP_TIMEOUT_MS });
-    } else {
-      timer = window.setTimeout(run, 1000);
-    }
+    cancelIdle = atIdleAfterCanvas(run, IDLE_EDITOR_WARMUP_TIMEOUT_MS);
   });
   return () => {
     if (frame !== null) window.cancelAnimationFrame(frame);
-    if (idle !== null) window.cancelIdleCallback(idle);
-    if (timer !== null) window.clearTimeout(timer);
+    cancelIdle();
   };
 }
 
@@ -1435,7 +1428,7 @@ export function AppShell() {
                     </>
                   )}
                   {hubOpen || creativeStudioOpen || agentWorkspaceModalActive ? null : <CanvasProjectPhotoConflict />}
-                  <TwoUpStage seat={zenMode || hubOpen ? null : <TwoUpSeat />}><CanvasView /></TwoUpStage>
+                  <TwoUpStage seat={zenMode || hubOpen ? null : <TwoUpSeat />}><EditorStage /></TwoUpStage>
                 </div>
                 <div
                   className="pointer-events-none absolute inset-0 z-20"

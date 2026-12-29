@@ -1,5 +1,6 @@
 import { useCallback, type MutableRefObject } from 'react';
 import { showMemoryLimit } from '@/ui/canvas/memoryLimitToast';
+import { publishUnevenMove } from '@/lib/document/unevenMove';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import { aiMadeIn } from '@/lib/layer/aiMade';
@@ -171,7 +172,7 @@ export function useContentAwareScale({
           }
           const pixels = new Uint8Array(finalImage.data.buffer, finalImage.data.byteOffset, finalImage.data.byteLength);
           compositor.uploadPixelsToLayer(layer.id, safeWidth, safeHeight, pixels);
-          const witness = commitCompletedDocumentResourceCommand(
+          const witness = publishUnevenMove({ w: safeWidth, h: safeHeight }, () => commitCompletedDocumentResourceCommand(
             contentAwareScaleBusyLabel,
             currentDocument,
             after,
@@ -180,7 +181,7 @@ export function useContentAwareScale({
             undefined,
             pixels.byteLength,
             { fitViewportOnSizeChange: true },
-          );
+          ));
           if (!witness) {
             compositor.disposeLayerResource(layer.id);
             showToast(pixelFailureReason(contentAwareScalePublicationFailedMessage), 'error');

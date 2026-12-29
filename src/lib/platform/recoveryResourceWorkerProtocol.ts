@@ -32,6 +32,8 @@ export type RecoveryResourceWorkerRequest =
       readonly buffer: ArrayBuffer;
       readonly byteOffset: number;
       readonly byteLength: number;
+      /** When true, verify content integrity only and omit transferring decoded pixels back. */
+      readonly verifyOnly?: boolean;
     };
 
 export type RecoveryResourceWorkerResponse =

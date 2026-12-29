@@ -5,6 +5,7 @@ import { webcrypto } from 'node:crypto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ImageSizePack } from './ImageSizePack';
 import { COPY } from './copy';
+import { copiesWithRoom } from './model';
 import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { createPackWorker, createZipWorker } from '@/lib/export/pngSizePack/session';
 import { hashBytes, type RunRequest, type WorkerReply } from '@/lib/export/pngSizePack/contract';
@@ -354,4 +355,9 @@ it('hands focus from Prepare to Stop and on to the results, and shows progress a
   expect(document.activeElement).toBe(screen.getByRole('region', { name: COPY.preview }));
   expect(screen.getByText(COPY.noneReady)).toBeTruthy();
   expect(screen.queryByRole('button', { name: COPY.allReady(0) })).toBeNull();
+});
+it('says how many copies one run has room for', () => {
+  // Measured in the app on 28 December 2026: 17 photos at 1200 x 1500 gave 6 copies, the others were held for want of room.
+  expect(copiesWithRoom(17, [{ name: 'B', width: 1200, height: 1500 }])).toBe(6);
+  expect(copiesWithRoom(24, [{ name: 'Square', width: 600, height: 600 }])).toBe(24);
 });

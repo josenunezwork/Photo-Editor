@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
-import { deliverDirectory, makeIntent, type Directory, type WritableFile } from './delivery';
+import { deliverDirectory, makeIntent, streamPackToDirectory, type Directory, type WritableFile } from './delivery';
 import { hashBytes, type Outcome } from './contract';
+import type { PackWorker } from './session';
 
 async function intent() {
   const bytes = new Uint8Array([1, 2, 3]);
@@ -75,4 +76,80 @@ it('aborts the refused file and gives the destination and byte count on export q
   expect(fs.writtenBytes()).toBe(0);
   expect(result.files.map(file => file.state)).toEqual(['uncertain', 'unwritten']);
   expect(result.error).toMatch(/this file was not exported\..*destination drive.*about 3 B needed/u);
+});
+
+it('streams more copies to a folder than fit in 64 MB in memory, verifying each file and freeing bytes immediately', async () => {
+  const savedFiles = new Map<string, Uint8Array>();
+  const child: Directory = {
+    async *values() {},
+    getDirectoryHandle: vi.fn(),
+    getFileHandle: vi.fn(async (name, options) => {
+      if (!options?.create) {
+        if (savedFiles.has(name)) return {} as WritableFile;
+        throw new DOMException('absent', 'NotFoundError');
+      }
+      let buf = new Uint8Array(new ArrayBuffer(0));
+      return {
+        createWritable: async () => ({
+          write: async (bytes: Uint8Array<ArrayBuffer>) => { buf = bytes.slice(); },
+          close: async () => { savedFiles.set(name, buf); },
+          abort: async () => { savedFiles.delete(name); },
+        }),
+        getFile: async () => {
+          const data = savedFiles.get(name) ?? new Uint8Array(new ArrayBuffer(0));
+          return { size: data.length, arrayBuffer: async () => data.buffer as ArrayBuffer };
+        },
+      };
+    }),
+  };
+  let created = false;
+  const parent: Directory = {
+    async *values() {},
+    getFileHandle: vi.fn(),
+    getDirectoryHandle: vi.fn(async (_name, options) => {
+      if (created) return child;
+      if (options?.create) { created = true; return child; }
+      throw new DOMException('absent', 'NotFoundError');
+    }),
+  };
+  const files = Array.from({ length: 10 }, (_, i) => new File([`photo-${i}`], `photo-${i}.png`));
+  const targets = [{ name: 'Full HD', width: 1920, height: 1080 }];
+  const outcomes: Outcome[] = [];
+  const createWorker = (): PackWorker => {
+    const worker: PackWorker = {
+      onmessage: null,
+      onerror: null,
+      terminate: vi.fn(),
+      postMessage(req) {
+        void (async () => {
+          const bytes = new Uint8Array([1, 2, 3, req.files[0]!.name.length]);
+          const hash = await hashBytes(bytes);
+          worker.onmessage?.({
+            data: {
+              generation: req.generation,
+              outcome: {
+                id: '0:0', sourceIndex: 0, targetIndex: 0, sourceName: req.files[0]!.name, target: req.targets[0]!,
+                state: 'ready', sourceHash: hash, hash, filename: 'placeholder.png', bytes,
+              },
+            },
+          } as MessageEvent);
+          worker.onmessage?.({ data: { generation: req.generation, done: true } } as MessageEvent);
+        })();
+      },
+    };
+    return worker;
+  };
+  const receipt = await streamPackToDirectory({
+    files, targets, parent, createWorker, isLive: () => true,
+    onOutcome: outcome => outcomes.push(outcome),
+    onReceipt: () => {},
+  });
+  expect(receipt.error).toBeUndefined();
+  expect(receipt.files).toHaveLength(10);
+  expect(receipt.files.every(file => file.state === 'saved')).toBe(true);
+  expect(savedFiles.size).toBe(10);
+  expect(outcomes).toHaveLength(10);
+  // Every emitted outcome dropped its pixel buffer after verified disk write.
+  expect(outcomes.every(row => row.state === 'ready' && row.bytes === undefined && row.byteLength === 4)).toBe(true);
+  expect(outcomes.map(row => row.id)).toEqual(Array.from({ length: 10 }, (_, i) => `${i}:0`));
 });

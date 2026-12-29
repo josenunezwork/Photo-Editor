@@ -99,9 +99,9 @@ it('asks once in plain words, then puts back every kept photo in order, each thr
   expect(footer.getByText(COPY.keptCount(0, 4))).toBeTruthy();
   expect(screen.queryByRole('button', { name: COPY.undoAllShowThose })).toBeNull();
   expect(footer.queryByRole('button', { name: /^Undo Every Keep/ })).toBeNull();
-  // Ready and repeat Keep have separate selections. Only two drafts fit in the available space.
+  // Ready and repeat Keep have separate selections. All individually affordable drafts are included.
   expect(footer.queryByRole('button', { name: COPY.keepPassing(0) })).toBeNull();
-  expect(await footer.findByRole('button', { name: COPY.keepAgain(2) })).toBeTruthy();
+  expect(await footer.findByRole('button', { name: COPY.keepAgain(4) })).toBeTruthy();
   expect(await card('Photo a').findByRole('button', { name: COPY.keep })).toBeTruthy();
   expect(keep).not.toHaveBeenCalled();
 });

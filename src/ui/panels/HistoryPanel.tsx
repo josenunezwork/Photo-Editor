@@ -86,7 +86,7 @@ import {
   historyPanelSearchMeta,
   historyStepTimeLabel,
 } from '@/lib/history/historyPanelView';
-import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useCanvasActionsRegistry } from '@/ui/canvas/CanvasActionsContext';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import { MOTION_EASE, MOTION_MS, motionStill, watchMotionVisibility } from '@/ui/primitives/motion';
@@ -418,7 +418,8 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
   // Subscribe to cache completion/eviction without making encoded image bytes
   // part of React state; the cache itself belongs to the active document store.
   useEditorStore((state) => state.historyThumbnailVersion);
-  const actions = useCanvasActions();
+  // Null without a canvas: what waits for one is for a page with no photo open.
+  const { actions } = useCanvasActionsRegistry();
   // Re-render when the row-annotation slot is installed or released. The
   // version integer is the whole snapshot: the projection itself is read per
   // row during render, from a source that mints nothing.

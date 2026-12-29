@@ -35,8 +35,4 @@ export function agentBrowserProviderSpendSentenceV1({
   return `This run can send at most ${countNoun(maxProviderRequests, 'request')} to ${recipientLabel} — up to ${countNoun(maxTurns, 'turn')}, and up to ${countNoun(maxProviderRequestsPerTurn, 'request')} in a turn when a reply has to be corrected. Each request can carry the goal, a bounded observation, and the consented preview images. These are request counts, never a cost or a price: ${APP_NAME} cannot see what your provider charges for them.`;
 }
 
-export const AGENT_CANVAS_REPLY_FALLBACK_TITLE = 'this edit';
-
-export const AGENT_CANVAS_REPLY_FALLBACK_TARGET = 'the current document';
-
 export const AGENT_CANVAS_REPLY_PEEK_REGION_LABEL_COPY = 'Agent Preview Controls';

@@ -28,6 +28,7 @@ export const ROOM_COPY = Object.freeze({
   },
   makeRoom: 'Make Room…',
   makeRoomHelp: 'In Review you can clear the results of runs that were stopped. Nothing kept is touched.',
+  computerFull: 'Free space on this computer, then resume. Projects you no longer need take space too.',
   others: (largestProjectName: string | null, projectCount: number, totalBytes: number) => {
     const size = formatRoomBytes(totalBytes);
     const safeCount = Number.isFinite(projectCount) ? Math.max(1, Math.floor(projectCount)) : 1;

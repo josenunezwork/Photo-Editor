@@ -2,15 +2,15 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { renderMarketplaceProfile, type RenderedProfile } from '@/lib/marketplace/render';
 import { validateMarketplaceReport } from '@/lib/marketplace/report';
-import { classifyMarketplaceInput, downloadableMarketplaceReport, MAX_RESULT_BYTES, prepareMarketplaceInput, runMarketplaceBatchInBrowser, type LoadedInput, type MarketplaceInputItem } from './marketplaceRun';
+import { classifyMarketplaceInput, downloadableMarketplaceReport, MARKETPLACE_PREVIEW_MAX_EDGE, MAX_RESULT_BYTES, prepareMarketplaceInput, runMarketplaceBatchInBrowser, type LoadedInput, type MarketplaceInputItem } from './marketplaceRun';
 
 vi.mock('@/lib/marketplace/render', async original => ({
   ...await original<typeof import('@/lib/marketplace/render')>(), renderMarketplaceProfile: vi.fn(),
 }));
 const options = { profileIds: ['amazon-main'], walmartMin: null, shadow: 'none' as const };
 const control = () => ({ signal: new AbortController().signal, progress: () => {} });
-function rendered(profileId: string, side = 16): RenderedProfile {
-  return { bytes: new Uint8Array([1, 2, 3]), format: 'png',
+function rendered(profileId: string, side = 16, byteLength = 3): RenderedProfile {
+  return { bytes: new Uint8Array(byteLength), format: 'png',
     canvasChoice: { width: side, height: side, reason: 'full', fullScale: 1, scale: 1 },
     metrics: { width: side, height: side, bgExact255Fraction: 1, fillLongest: .8, fillArea: .5, components: 1, drift: { p99: 0, max: 0 }, centreOffset: { x: 0, y: 0 }, groundline: null },
     verdict: { profileId, overall: 'pass', driftOverride: false, rules: [], notChecked: ['text', 'props', 'packaging-claims'] },
@@ -64,17 +64,36 @@ it('reclassifies mutable sources and refuses changed content, dimensions, or acc
   bytes.bytes = encodeRgba8Png({ width: 2, height: 2, data: opaque });
   expect(await classifyMarketplaceInput(bytes, false)).toEqual({ route: 'skip', reason: 'opaque' });
 });
-it.each([1, 2])('bounds encoded files plus decoded previews and discards partial images (%s profiles)', async profileCount => {
-  vi.mocked(renderMarketplaceProfile).mockImplementation(async ({ profile }) => rendered(profile.id, 2048));
+it.each([1, 2])('bounds encoded files plus small decoded previews and discards partial images (%s profiles)', async profileCount => {
+  const encodedBytes = 12 * 1024 * 1024;
+  vi.mocked(renderMarketplaceProfile).mockImplementation(async ({ profile }) => rendered(profile.id, 2048, encodedBytes));
   const tracked = trackedInputs(10);
   const result = await runMarketplaceBatchInBrowser(tracked.items, { ...options, profileIds: ['amazon-main', 'shopify'].slice(0, profileCount) }, {}, control());
-  const admitted = Math.floor(MAX_RESULT_BYTES / (2048 * 2048 * 4 + 3) / profileCount);
+  const previewDecoded = MARKETPLACE_PREVIEW_MAX_EDGE * MARKETPLACE_PREVIEW_MAX_EDGE * 4;
+  const admitted = Math.floor(MAX_RESULT_BYTES / (encodedBytes + previewDecoded) / profileCount);
   expect(result.completion).toEqual({ state: 'result-limit', planned: 10, completed: admitted, skipped: 0, unfinished: 10 - admitted });
   expect(result.files.size).toBe(admitted * profileCount);
+  expect(result.previews.size).toBe(admitted * profileCount);
   expect(result.report.images.every(image => image.outputs.length === profileCount)).toBe(true);
   expect(tracked.containers).toHaveLength(admitted + 1);
   tracked.assertReleased();
   expect(validateMarketplaceReport(JSON.parse(JSON.stringify(downloadableMarketplaceReport(result)))).ok).toBe(true);
+});
+
+it('fits 30 full-size 2000x2000 outputs within MAX_RESULT_BYTES by keeping small previews instead of full decoded bitmaps', async () => {
+  const checked = { width: 320, height: 320, rgba: new Uint8Array(320 * 320 * 4).fill(255) };
+  vi.mocked(renderMarketplaceProfile).mockImplementation(async ({ profile }) => ({
+    ...rendered(profile.id, 2000, 1024 * 1024), checked,
+  }));
+  const tracked = trackedInputs(30);
+  const result = await runMarketplaceBatchInBrowser(tracked.items, options, {}, control());
+  expect(result.completion).toEqual({ state: 'complete', planned: 30, completed: 30, skipped: 0, unfinished: 0 });
+  expect(result.files.size).toBe(30);
+  expect(result.previews.size).toBe(30);
+  const firstPreview = [...result.previews.values()][0]!;
+  const view = new DataView(await firstPreview.arrayBuffer());
+  expect([view.getUint32(16), view.getUint32(20)]).toEqual([MARKETPLACE_PREVIEW_MAX_EDGE, MARKETPLACE_PREVIEW_MAX_EDGE]);
+  tracked.assertReleased();
 });
 it('downloads truthful v1 counts after stopping ten inputs with three completed', async () => {
   const tracked = trackedInputs(10), abort = new AbortController();

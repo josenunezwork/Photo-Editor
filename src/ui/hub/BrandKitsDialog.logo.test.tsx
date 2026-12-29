@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { createBrandKitLogoStore, type BrandKitLogoStore } from '@/lib/library/brandKitLogoStore';
 import { BRAND_KITS_STORAGE_KEY, deleteBrandKit, readBrandKits, saveBrandKit, saveBrandKitChange, type BrandKitV1 } from '@/lib/library/brandKitStore';
+import { projectStartKey } from '@/lib/library/projectsHomePrefs';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { BrandKitsDialog } from './BrandKitsDialog';
 import { BRAND_KITS_COPY as COPY } from './brandKitsCopy';
@@ -205,4 +206,50 @@ it('asks again before deleting a kit that changed while the question was open', 
   expect(kit().name).toBe('Shop 2027');
   fireEvent.click(within(question).getByRole('button', { name: COPY.deleteConfirm }));
   await waitFor(() => expect(readBrandKits(storage)).toMatchObject({ kits: [] }));
+});
+
+it('remembers the kit whose logo was placed in a project and puts it first with a label for that project only', async () => {
+  const written = await logos.save(png(180));
+  if (written.status !== 'saved') throw new Error(written.status);
+  const alder = saveBrandKit({ name: 'Alder', swatches: ['#111111'], logo: written.ref }, storage, 1_000);
+  const birch = saveBrandKit({ name: 'Birch', swatches: ['#222222'], logo: written.ref }, storage, 2_000);
+  const elm = saveBrandKit({ name: 'Elm', swatches: ['#333333'], logo: written.ref }, storage, 3_000);
+  if (alder.status !== 'saved' || birch.status !== 'saved' || elm.status !== 'saved') throw new Error('save failed');
+
+  const rowIds = () => [...document.querySelectorAll<HTMLElement>('[data-brand-kit-id]')].map(node => node.dataset.brandKitId);
+
+  // A project started from a template with Birch shows Birch first before any logo is placed.
+  storage.setItem(projectStartKey({ id: 'p-elm', createdAt: 50 }), JSON.stringify({
+    v: 1, from: 'Template', looks: [], brandKit: { id: birch.kit.id, name: birch.kit.name },
+  }));
+  const onPlaceLogo = vi.fn(async () => true);
+  show({ projectId: 'p-elm', projectCreatedAt: 50, onPlaceLogo });
+  expect(rowIds()).toEqual([birch.kit.id, elm.kit.id, alder.kit.id]);
+  expect(document.querySelector('[data-brand-kit-used-in-project]')?.textContent).toBe(COPY.usedInProject);
+
+  // Placing Alder's logo makes Alder stand first for p-elm on the next open.
+  fireEvent.click(screen.getByRole('button', { name: COPY.placeLogoFor('Alder') }));
+  await waitFor(() => expect(onPlaceLogo).toHaveBeenCalledTimes(1));
+  cleanup();
+
+  show({ projectId: 'p-elm', projectCreatedAt: 50, onPlaceLogo });
+  expect(rowIds()).toEqual([alder.kit.id, elm.kit.id, birch.kit.id]);
+  const firstRow = document.querySelector<HTMLElement>('[data-brand-kit-id]')!;
+  expect(firstRow.dataset.brandKitId).toBe(alder.kit.id);
+  expect(within(firstRow).getByText(COPY.usedInProject)).toBeTruthy();
+  cleanup();
+
+  // Another project (e.g. a second window on another customer) keeps newest-first order and no label.
+  show({ projectId: 'p-other', projectCreatedAt: 99, onPlaceLogo });
+  expect(rowIds()).toEqual([elm.kit.id, birch.kit.id, alder.kit.id]);
+  expect(document.querySelector('[data-brand-kit-used-in-project]')).toBeNull();
+  cleanup();
+
+  // A failed placement does not overwrite the project's remembered kit.
+  show({ projectId: 'p-elm', projectCreatedAt: 50, onPlaceLogo: async () => false });
+  fireEvent.click(screen.getByRole('button', { name: COPY.placeLogoFor('Elm') }));
+  await screen.findByRole('alert');
+  cleanup();
+  show({ projectId: 'p-elm', projectCreatedAt: 50, onPlaceLogo });
+  expect(rowIds()[0]).toBe(alder.kit.id);
 });

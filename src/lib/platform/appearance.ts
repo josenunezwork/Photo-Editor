@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import { hexToRgba, srgbToLinearChannel } from '@/lib/color/color';
 
 /**
@@ -87,20 +88,7 @@ export function loadAppearance(): AppearanceState {
 }
 
 export function saveAppearance(state: AppearanceState): void {
-  try {
-    if (typeof localStorage === 'undefined') {
-      return;
-    }
-
-    const normalized = normalizeAppearance(state);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({
-      version: APPEARANCE_STORAGE_VERSION,
-      theme: normalized.theme,
-      accent: STORED_ACCENT,
-    }));
-  } catch {
-    /* storage may be full or disabled; appearance is a progressive enhancement */
-  }
+  storeText(STORAGE_KEY, JSON.stringify({ version: APPEARANCE_STORAGE_VERSION, theme: normalizeAppearance(state).theme, accent: STORED_ACCENT }));
 }
 
 /**
