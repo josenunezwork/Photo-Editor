@@ -185,10 +185,6 @@ async function folderGrantStillListed(folders: PlatformFoldersSection, grantId: 
   }
 }
 
-const GRANTS_DAMAGED = 'The saved list of linked folders is damaged. Choose the folder again.';
-
-const folderNotGranted = (message: string): LinkedReadResult => ({ ok: false, reason: 'no-access', error: new DOMException(message, 'NotAllowedError') });
-
 /**
  * A folder-granted file, read through the host's `folders.read`. No browser permission check
  * applies (the grant is the permission), so `prompt` and `permission` are ignored. With `opened`
@@ -212,10 +208,21 @@ async function readFolderLinkedFile(source: LibraryDocumentFolderSource, options
     if (grantState === 'known') {
       return { ok: false, reason: 'missing', error: new DOMException('The linked file is gone from its folder.', 'NotFoundError') };
     }
-    return folderNotGranted(grantState === 'damaged' ? GRANTS_DAMAGED : 'The linked folder is no longer granted.');
+    return {
+      ok: false,
+      reason: 'no-access',
+      error: new DOMException(
+        grantState === 'damaged' ? 'The saved list of linked folders is damaged. Choose the folder again.' : 'The linked folder is no longer granted.',
+        'NotAllowedError',
+      ),
+    };
   }
-  if (read.code === 'damaged') return folderNotGranted(GRANTS_DAMAGED);
-  if (read.code === 'gone' || read.code === 'denied') return folderNotGranted('The linked folder was moved or refused.');
+  if (read.code === 'damaged') {
+    return { ok: false, reason: 'no-access', error: new DOMException('The saved list of linked folders is damaged. Choose the folder again.', 'NotAllowedError') };
+  }
+  if (read.code === 'gone' || read.code === 'denied') {
+    return { ok: false, reason: 'no-access', error: new DOMException('The linked folder was moved or refused.', 'NotAllowedError') };
+  }
   if (read.code === 'unavailable') return { ok: false, reason: 'unavailable' };
   throw new FolderLinkedReadError(read.code);
 }
