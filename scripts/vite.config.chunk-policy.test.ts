@@ -3328,4 +3328,11 @@ describe('the project page sections of waves 3 and 4', () => {
     expect(emittedChunkFileName('menu-rare-match-color-cube')).toBe('menu-rare-lazy/[name]-[hash].js');
     expect(emittedChunkFileName('menu-rare-read-strips')).toBe('menu-rare-lazy/[name]-[hash].js');
   });
+
+  it('keeps the slow Undo/Redo replay notice out of the boot chunk', () => {
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      expect(manualChunkForPinnedSource('/project/src/ui/layout/HistoryReplayNotice.tsx', mode)).toBe('menu-rare-history-replay-notice');
+    }
+    expect(emittedChunkFileName('menu-rare-history-replay-notice')).toBe('menu-rare-lazy/[name]-[hash].js');
+  });
 });

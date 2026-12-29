@@ -646,4 +646,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-read-strips': [
     'src/ui/canvas/readCompositeStrips.ts',
   ],
+  // Quiet status line shown only when a disk-backed Undo/Redo takes over half a second or queues an older step.
+  'menu-rare-history-replay-notice': [
+    'src/ui/layout/HistoryReplayNotice.tsx',
+  ],
 } as const;

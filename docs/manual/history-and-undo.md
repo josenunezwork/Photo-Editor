@@ -1,6 +1,6 @@
 # Undo and history
 
-`⌘Z` takes back the last thing you did, `⇧⌘Z` brings it back. The **History** panel shows every step, so you can go back many
+`⌘Z` takes back the last thing you did, `⇧⌘Z` brings it back. Large changes take a moment to load back from this device and show **Undoing…** or **Redoing…** while they work; another press waits its turn instead of being dropped. The **History** panel shows every step, so you can go back many
 at once, look at an earlier moment, or take out one single step.
 
 ## Go back
