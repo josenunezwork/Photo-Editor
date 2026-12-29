@@ -145,4 +145,44 @@ describe('production import fidelity for transparent interchange formats', () =>
       await page.close();
     }
   }, 60_000);
+
+  it('opens a JPEG that lacks only its end mark exactly like the whole one, says so, and still refuses it in a batch', async () => {
+    const page = await session.browser.newPage();
+    try {
+      await page.goto(session.url);
+      const result = await page.evaluate(async () => {
+        const { decodeToDocument } = await (0, eval)('import("/src/lib/image/open.ts")') as typeof import('./open');
+        const canvas = new OffscreenCanvas(96, 64);
+        const context = canvas.getContext('2d')!;
+        for (let at = 0; at < 24; at += 1) {
+          context.fillStyle = `hsl(${(at * 15).toString()} 70% 50%)`;
+          context.fillRect((at % 6) * 16, Math.floor(at / 6) * 16, 16, 16);
+        }
+        const whole = new File([await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.9 })], 'photo.jpg', { type: 'image/jpeg' });
+        const cut = new File([whole.slice(0, -2)], 'photo.jpg', { type: 'image/jpeg' });
+        const resources = { createLayerSourceTexture: () => undefined, dispose: () => undefined, disposeAll: () => undefined } as unknown as Parameters<typeof decodeToDocument>[1];
+        const open = async (file: File, progressive: boolean) => {
+          let pixels = '';
+          const upload = (_layerId: string, source: TexImageSource) => {
+            const read = new OffscreenCanvas(96, 64).getContext('2d')!;
+            read.drawImage(source as CanvasImageSource, 0, 0);
+            pixels = read.getImageData(0, 0, 96, 64).data.join();
+          };
+          const { warning } = await decodeToDocument(file, resources, upload, { progressive, uploadPreviewToLayer: upload });
+          return { pixels, warning };
+        };
+        const inBatch = await open(cut, false).then(() => 'opened', () => 'refused');
+        const [wholePhoto, cutPhoto] = [await open(whole, true), await open(cut, true)];
+        // Revert and a lost graphics context read the same file again, without asking for it.
+        const again = await open(cut, false);
+        return {
+          inBatch, sameAsWhole: cutPhoto.pixels === wholePhoto.pixels, sameAgain: again.pixels === cutPhoto.pixels,
+          wholeSaysNothing: wholePhoto.warning === null, cutSaysSo: Boolean(cutPhoto.warning),
+        };
+      });
+      expect(result).toEqual({ inBatch: 'refused', sameAsWhole: true, sameAgain: true, wholeSaysNothing: true, cutSaysSo: true });
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
 });
