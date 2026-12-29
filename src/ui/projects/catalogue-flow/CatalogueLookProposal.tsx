@@ -702,7 +702,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
             {...busyRefusal(holdAdjust, () => proposal.marginWhy?.smallerSize?.choose(), adjustReason)} type="button">
             {COPY.smallerSize(sizeChipLabel(proposal.marginWhy.smallerSize.choice))}</button> : null}
         </p> : null}
-        {otherSizes ? <p>{COPY.otherSizes(otherSizes)}</p> : null}
+        {otherSizes && lookSize ? <p>{COPY.otherSizes(otherSizes, lookSize.width, lookSize.height)}</p> : null}
         {/* The way out sits after its own reason, so the quiet row under the primary keeps to one line. */}
         {logoUncertain ? <p data-catalogue-look-proposal-logo-why>{COPY.keepLogosWhy}{' '}
           <button className={TEXT_LINK} data-catalogue-look-proposal-keep-logos {...busyRefusal(holdAdjust, keepLogos, adjustReason)} type="button">
