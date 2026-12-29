@@ -32,6 +32,7 @@ import {
   AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS,
   AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS,
   isEagerReachable,
+  createCanvasChunkRule,
   createIconChunkRule,
   isLutPickerOnDemandChunkName,
   isPixelProvenanceOnDemandChunkName,
@@ -651,7 +652,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ...IMAGE_FILE_HEADER_SOURCE_PATHS.map(path => ({ chunk: 'image-file-headers' as const, match: 'exact' as const, path })),
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/layer/layerTransform.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/layer/layerQuad.ts' },
-  { chunk: 'worker-codec-core', match: 'exact', path: 'src/tools/cropOutput.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/homography.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/automation/core/digest.ts' },
   { chunk: 'menu-rare-request-words', match: 'exact', path: 'src/lib/command/requestNormalizer.ts' },
@@ -1781,18 +1781,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-photo-review', match: 'exact', path: 'src/lib/library/projectPhotoMeasurements.ts' },
   { chunk: 'project-photo-review', match: 'exact', path: 'src/lib/library/photoMeasurementCache.ts' },
   { chunk: 'project-photo-review', match: 'exact', path: 'src/lib/library/projectTriageFlags.ts' },
-  // Designer delivery is explicit first-use work. Exact paths ensure a future
-  // import lands in its reviewed root instead of minting an `assets/` chunk.
-  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/index.ts' },
-  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/deliverableCatalogue.ts' },
-  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/reflowSpecV2.ts' },
-  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/reflowV2.ts' },
-  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/deliveryPlan.ts' },
-  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/productionManifest.ts' },
-  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/deliveryPublication.ts' },
-  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/deliveryExport.ts' },
-  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/svgHandoff.ts' },
-  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/tokensHandoff.ts' },
   // Creative Studio remains exact-path first-use work; similarly named future
   // modules stay install-cached until their source and authority are reviewed.
   { chunk: 'creative-studio-root', match: 'exact', path: 'src/ui/creativeStudio/CreativeStudioRoot.tsx' },
@@ -1914,7 +1902,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/run/agentMutationCheckpoint.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/local/agentLocalPlannerPresetRouting.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/core/agentPositiveGoalGrammar.ts' },
-  { chunk: 'agent-review', match: 'exact', path: 'src/ui/automation/agentRun/proposal/agentProposalStrengthSession.ts' },
   { chunk: 'agent-review', match: 'exact', path: 'src/ui/canvas/agent/agentDisplayedTransientFrameInspection.ts' },
   // CR6: the Look feature behind the reserved `agent-look` root.
   // Only a human Look
@@ -2876,6 +2863,7 @@ export default defineConfig(({ command }) => {
   const agentRunFlags = resolveAgentRunBuildFlags(command, process.env);
   // One reachability memo per build (see scripts/chunk-policy.ts).
   const chunkPolicyCache = new Map<string, boolean>();
+  const isCanvasOnly = createCanvasChunkRule();
   const iconChunk = createIconChunkRule(chunkPolicyCache, source => isBackgroundSource(source, cspBuildMode));
   const sharedLazyWasmState = createSharedLazyWasmBuildState();
   const speed = buildSpeedOptions(process.env);
@@ -2948,7 +2936,7 @@ export default defineConfig(({ command }) => {
         // bust them. React and the rest stay in `vendor` — splitting React out
         // too creates a vendor<->react import cycle for no caching win. PSD
         // parsing stays isolated so its on-demand import does not inflate startup.
-        manualChunks(id, { getModuleInfo }) {
+        manualChunks(id, { getModuleIds, getModuleInfo }) {
           if (id === exportJpegEncoderPath) return 'export-jpeg-encoder';
           // Workers also decode images; the interop helper must not pull the DOM-owning vendor bundle into them.
           if (id === '\0commonjsHelpers.js') return 'worker-codec-core';
@@ -2956,6 +2944,8 @@ export default defineConfig(({ command }) => {
           // first matching exact or prefix pin, preserving every root's routing
           // without duplicating that ordered dispatch here.
           const pinnedChunk = manualChunkForPinnedSource(id, cspBuildMode);
+          // These two are part of the start: what only the canvas needs of them goes with the canvas, or the start would import its file.
+          if ((pinnedChunk === undefined || pinnedChunk === 'editor-core' || pinnedChunk === 'start-up-shared') && isCanvasOnly(id, getModuleInfo, getModuleIds)) return 'canvas-core';
           if (pinnedChunk !== undefined) return pinnedChunk;
           // The generated helper depends on the core preload guard and has no source map of its own.
           if (id === '\0vite/preload-helper.js') return 'worker-codec-core';

@@ -6,7 +6,6 @@ import { LOCAL_STORES, localStoreNamed, type LocalStoreKind } from './localStore
 /** The opens with no literal name to read, each checked by hand. A new one fails until it is added here with a reason. */
 const NAME_FROM_CALLER: Readonly<Record<string, string>> = {
   'src/engine/documentResourcePage.ts: .open(name': 'the registered `gimpshop-resource-pages-` family',
-  'src/lib/automation/studio/storage/studioStorageIntegrity.ts: .open(name': 'the studio database name plus `-integrity`, registered',
   'src/lib/automation/spatial/spatialMaskStore.ts: .open(name': 'a factory; `databaseName` is scanned',
   'src/lib/platform/indexedDb.ts: .open(name': 'the shared opener; `databaseName` is scanned at each caller',
   'src/lib/platform/tileStore.ts: .open(databaseName': 'the tile store opener; its default and callers are scanned',
@@ -99,7 +98,7 @@ describe('the registry of local stores', () => {
 
   it('has no entry that nothing opens, so the list cannot rot', () => {
     const text = sources.filter(({ file }) => file !== 'src/lib/platform/localStores.ts').map(source => source.text).join('\n') + readFileSync('public/sw.js', 'utf8');
-    const unopened = LOCAL_STORES.filter(store => !('retired' in store) && store.kind !== 'library-table' && store.name !== 'gimpshop-creative-studio-integrity'
+    const unopened = LOCAL_STORES.filter(store => !('retired' in store) && store.kind !== 'library-table'
       && !text.includes(store.name));
     expect(unopened).toEqual([]);
   });

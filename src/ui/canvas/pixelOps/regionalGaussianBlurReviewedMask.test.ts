@@ -4,9 +4,28 @@ import { createRasterLayer } from '@/model/Layer';
 import { Compositor } from '@/engine/Compositor';
 import { OpExecutor } from '@/engine/ops/executor';
 import { regionalGaussianBlurMixFragmentShader } from '@/engine/shaders/ops/regionalGaussianBlur';
+import { installPrototypePoison } from '@/test/prototypePoison';
+import { createCanvasActionOutcome } from '@/ui/canvas/CanvasActionsContext';
 
-// The renderer's blur of a reviewed mask has no caller in the app; these cases go when it goes.
-describe('blur of a reviewed mask in the renderer', () => {
+describe('the blur inside a reviewed mask', () => {
+  it('cannot assimilate a polluted inherited then for every reviewed async outcome boundary', async () => {
+    const poison = installPrototypePoison();
+    const contentAware = async () => createCanvasActionOutcome({ documentRevisionAfter: 1, documentRevisionBefore: 1, reason: 'no-op', sideEffect: 'document', status: 'no-op' });
+    const opaqueCover = async () => createCanvasActionOutcome({ documentRevisionAfter: 2, documentRevisionBefore: 2, reason: 'no-op', sideEffect: 'document', status: 'no-op' });
+    const regionalBlur = async () => createCanvasActionOutcome({ documentRevisionAfter: 3, documentRevisionBefore: 3, reason: 'no-op', sideEffect: 'document', status: 'no-op' });
+    try {
+      for (const boundary of [contentAware, opaqueCover, regionalBlur]) {
+        const outcome = await boundary();
+        expect(outcome.status).toBe('no-op');
+        expect(Object.getPrototypeOf(outcome)).toBeNull();
+        expect(Object.isFrozen(outcome)).toBe(true);
+      }
+      expect(poison.productThenReads()).toHaveLength(0);
+    } finally {
+      poison.restore();
+    }
+  });
+
   it('releases every acquired blur framebuffer when a pass or fixed-mix program faults', () => {
     const direct = (OpExecutor.prototype as unknown as {
       applyGaussianBlurDirect: (source: unknown, width: number, height: number, sx: number, sy: number, premultiply: boolean, unpremultiply: boolean) => unknown;

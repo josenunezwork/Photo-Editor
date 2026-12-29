@@ -1,5 +1,5 @@
-import { newGuideLines, type GuideLine } from '@/lib/shell/guideLayout';
-import { normalizeGuide, normalizeGuidePosition } from '@/lib/shell/guides';
+import type { GuideLine } from '@/lib/shell/guideLayout';
+import { newGuideLines, normalizeGuide, normalizeGuidePosition } from '@/lib/shell/guides';
 import { bumpRevision, type Document } from '@/model/Document';
 import type { Guide, GuideOrientation } from '@/model/Guide';
 import { createId } from '@/model/Layer';

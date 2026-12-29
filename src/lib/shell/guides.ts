@@ -1,6 +1,8 @@
 import type { Guide, GuideOrientation } from '@/model/Guide';
 import type { Point } from '@/model/types';
 
+import type { GuideLine } from './guideLayout';
+
 export interface GuideBounds {
   width: number;
   height: number;
@@ -412,4 +414,9 @@ export function rotateGuides90(
   });
 
   return guidesWithinBounds(transformed, { width: sourceBounds.height, height: sourceBounds.width });
+}
+
+/** The lines no guide already marks, so laying the same grid twice never stacks guides. */
+export function newGuideLines(lines: readonly GuideLine[], guides: readonly GuideLine[]): GuideLine[] {
+  return lines.filter((line) => !guides.some((guide) => guide.orientation === line.orientation && Math.abs(guide.position - line.position) < 1e-6));
 }

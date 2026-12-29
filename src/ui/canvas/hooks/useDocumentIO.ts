@@ -122,6 +122,7 @@ import { readDroppedFiles } from './readDroppedFiles';
 import { reviewedLayeredExportLimitBytes, type LayeredExportDetails, type LayeredExportMode, type LayeredExportOptions, type LayeredExportResult, type LayeredExportWarning } from '@/lib/project/layeredExportWorkflow';
 
 export { OPEN_FILE_ACCEPT_TYPES, OPEN_FILE_INPUT_ACCEPT } from './openImportCopy';
+import type { ChosenFile } from '@/ui/canvas/earlyCanvasActions';
 import type { RecentFileEntry, RecentFileKind } from '@/lib/recent/recentFiles';
 import { recentAssetId } from '@/lib/library/libraryDb';
 import {
@@ -151,7 +152,6 @@ import { activeLayerOf, createId, createRasterLayer, layerSourceSize, type Layer
 import { showMissingAreaNotice } from './missingAreaNotice';
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import type { SavedSelection } from '@/model/SavedSelection';
-import type { EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
 import { hydratedSnapshotDocument, uploadSnapshotLayers } from '@/ui/canvas/snapshot/snapshotLayerHydration';
 import { folderScanDepthNotice, folderScanLimitNotice, folderScanUnreadableSubfoldersNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
 import { HUB_FOLDER_MATCH_COPY } from '@/ui/hub/hubFolderMatchCopy';
@@ -2939,20 +2939,6 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `saveProject` is declared below this callback, so listing it here would read it in the temporal dead zone during hook construction; every other dependency is listed.
   }, [acquireTabBusy, activeDocumentTabIdRef, cancelDeferredPaging, captureFileLossState, commitDocumentTabState, compositorRef, confirmCloseDocumentTab, deferHeavyWorkRef, dirtyRef, documentFileHandleDocumentsRef, documentFileHandlesRef, reasonToStayOnPhoto, documentTabsRef, hydratePagedDocument, pageSourceForTransition, releaseTabBusy, reportRecoveryCleanupFailure, restoreLiveDocumentTab, saveInFlightRef, saveLinkedProject, setHubOpen, showToast, sourceDocumentEditIsActive, switchDocumentTab, tabOperationBusyRef, tabTransitionRef, waitForFileChecks, waitForSavesOf]);
 
-  const openSampleTour = useCallback(async (item: EmptyCanvasSampleTourItem) => {
-    const opened = await createSampleInTab();
-
-    if (!opened) {
-      return;
-    }
-
-    const state = useEditorStore.getState();
-    if (!state.showPanels) {
-      state.togglePanels();
-    }
-    state.focusPanel(item.targetPanel);
-  }, [createSampleInTab]);
-
   const placeFilePicker = useCallback(() => {
     filePickerModeRef.current = 'place';
     fileInputRef.current?.click();
@@ -3849,7 +3835,6 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     openProjectInDocumentTab,
     commitSmartObjectContents,
     editSmartObjectContents,
-    openSampleTour,
     placeFilePicker,
     replaceContentsFilePicker,
     restoreLiveDocumentTab,
@@ -4162,16 +4147,10 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   // Import every supported image in a chosen folder. Uses the File System Access
   // directory picker where available; otherwise falls back to the multi-file
   // picker so Safari/Firefox still get a bulk-open flow.
-  const openFolderPicker = useCallback(async (): Promise<void> => {
-    if (refuseAtTabLimit()) return;
-    if (!supportsDirectoryPicker()) {
-      filePickerModeRef.current = 'open';
-      fileInputRef.current?.click();
-      return;
-    }
-
+  /** Opens the photos of a folder the person has chosen; `earlyCanvasActions` asks for one before the canvas is there. */
+  const openChosenFolder = useCallback(async (choice: Promise<FileSystemDirectoryHandle | null>): Promise<void> => {
     try {
-      const directory = await pickDirectory();
+      const directory = await choice;
 
       if (!directory) {
         return;
@@ -4208,7 +4187,37 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     } catch {
       showToast(IO_COPY.openFolder, 'error');
     }
-  }, [fileInputRef, filePickerModeRef, isOpenableFileName, openFileList, refuseAtTabLimit, showToast]);
+  }, [isOpenableFileName, openFileList, showToast]);
+
+  const openFolderPicker = useCallback(async (): Promise<void> => {
+    if (refuseAtTabLimit()) return;
+    if (!supportsDirectoryPicker()) {
+      filePickerModeRef.current = 'open';
+      fileInputRef.current?.click();
+      return;
+    }
+    await openChosenFolder(pickDirectory());
+  }, [fileInputRef, filePickerModeRef, openChosenFolder, refuseAtTabLimit]);
+
+  /** Opens the files the person has chosen in a file window; `earlyCanvasActions` asks for them before the canvas is there. */
+  const openChosenFiles = useCallback(async (choice: Promise<readonly ChosenFile[] | null>): Promise<void> => {
+    try {
+      const picked = await choice;
+      const [first] = picked ?? [];
+
+      if (picked && first && picked.length === 1) {
+        await inOpeningTurn(() => withHubPhotoOpen([first.file], () => openFileByMode(first.file, 'open', { goToOpenTab: true, openingTurnOwned: true }, first.handle ?? undefined)));
+      } else if (picked && picked.length > 1) {
+        if (!picked.some(({ file }) => isOpenableFile(file))) {
+          showOpenFailure(showToast, nothingOpenableMessage(picked.map(({ file }) => file)));
+        } else {
+          await openFileList(picked.map(({ file }) => file), {}, picked.map(({ handle }) => handle));
+        }
+      }
+    } catch {
+      showOpenFailure(showToast, IO_COPY.openPickedFile);
+    }
+  }, [isOpenableFile, openFileByMode, openFileList, showToast]);
 
   // Open one or more files. On Chromium the File System Access picker captures a
   // re-grantable handle per file (carried through one opaque open token to its
@@ -4217,30 +4226,11 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   // open into tabs exactly as openPickedFiles opens them, keeping each handle.
   const openFilePicker = useCallback(async () => {
     if (refuseAtTabLimit()) return;
-    if (supportsFileSystemAccess()) {
-      try {
-        const picked = await pickOpenFiles(OPEN_FILE_ACCEPT_TYPES);
-        const [first] = picked ?? [];
-
-        if (picked && first && picked.length === 1) {
-          await inOpeningTurn(() => withHubPhotoOpen([first.file], () => openFileByMode(first.file, 'open', { goToOpenTab: true, openingTurnOwned: true }, first.handle)));
-        } else if (picked && picked.length > 1) {
-          if (!picked.some(({ file }) => isOpenableFile(file))) {
-            showOpenFailure(showToast, nothingOpenableMessage(picked.map(({ file }) => file)));
-          } else {
-            await openFileList(picked.map(({ file }) => file), {}, picked.map(({ handle }) => handle));
-          }
-        }
-      } catch {
-        showOpenFailure(showToast, IO_COPY.openPickedFile);
-      }
-
-      return;
-    }
+    if (supportsFileSystemAccess()) return openChosenFiles(pickOpenFiles(OPEN_FILE_ACCEPT_TYPES));
 
     filePickerModeRef.current = 'open';
     fileInputRef.current?.click();
-  }, [fileInputRef, filePickerModeRef, isOpenableFile, openFileByMode, openFileList, refuseAtTabLimit, showToast]);
+  }, [fileInputRef, filePickerModeRef, openChosenFiles, refuseAtTabLimit]);
 
   // Reopen a recent entry. When a re-grantable handle was captured (Chromium),
   // re-request read permission and open it losslessly; otherwise fall back to the
@@ -4754,6 +4744,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     openDocumentInTab,
     openFileByMode,
     openFileList,
+    openChosenFiles,
+    openChosenFolder,
     openFilePicker,
     openFolderPicker,
     openLibrarySnapshotInTab,

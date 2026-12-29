@@ -124,6 +124,7 @@ import { pickerLastPickMeta } from '@/lib/shell/pickerLastPickMeta';
 import { workspaceResetSummary, type WorkspaceResetSummary } from '@/lib/shell/workspaceReset';
 import { includeAutomationInWorkspaceReset } from '@/ui/layout/menuBar/workspaceResetWithAutomation';
 import { createOpenFileResult, useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { atIdleAfterCanvas } from '@/ui/canvas/earlyCanvasActions';
 import { NextStepsStripMount } from '@/ui/canvas/overlay/lazyPhotoControls';
 import { useSizeNews } from '@/lib/shell/anotherSizeState';
 import { useBadgePanelStore } from '@/ui/badges/badgePanelStore';
@@ -677,13 +678,8 @@ export function MenuBar() {
       return () => { cancelled = true; };
     }
 
-    if (typeof window.requestIdleCallback === 'function') {
-      const handle = window.requestIdleCallback(load, { timeout: 2000 });
-      return () => { cancelled = true; window.cancelIdleCallback(handle); };
-    }
-
-    const handle = window.setTimeout(load, 300);
-    return () => { cancelled = true; window.clearTimeout(handle); };
+    const cancelLoad = atIdleAfterCanvas(load, 2000);
+    return () => { cancelled = true; cancelLoad(); };
   }, [commandAliasKeywords, commandPaletteOpen]);
 
   useEffect(() => {
