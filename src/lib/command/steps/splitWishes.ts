@@ -162,7 +162,7 @@ export function sayEachWishInFull(message: string): string | null {
   if (wishes.length > 1 && wishes.every(wish => TAKES_BACK.test(wish)) && !/\s[&+]\s/u.test(message)) return null;
   const isPlain = wishes.every(wish => typed.includes(wish.toLowerCase()));
   // "Keeping the handles silver" says how the wish before it is to be done, and stays with it.
-  if (isPlain && !JOINED_OWN_WAY.test(message.trim()) || /\b(?:keeping|leaving|but keep|but leave)\b/iu.test(message)) return null;
+  if (isPlain && !JOINED_OWN_WAY.test(message.trim()) || /\b(?:keeping|but keep|but leave)\b/iu.test(message)) return null;
   return wishes.length > 1 && wishes.every(wish => hasOwnVerb(wish) || !/^(?:the|my|our|his|her|their|an?|it|them)\b/iu.test(wish)) ? wishes.join(' and ') : null;
 }
 
