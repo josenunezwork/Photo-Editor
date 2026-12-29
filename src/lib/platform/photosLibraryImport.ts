@@ -15,7 +15,10 @@ import { getPlatformHost, type PlatformHost } from '@/lib/platform/host/platform
 export const PHOTOS_IMPORT_MAX = 100;
 
 export type PhotosImportResult =
-  | { readonly status: 'imported'; readonly count: number }
+  /** `missing` names the picked pictures that did not come in, `unnamed` counts more of them. */
+  | { readonly status: 'imported'; readonly count: number; readonly missing: readonly string[]; readonly unnamed: number }
+  /** Not one picked picture could be handed over. */
+  | { readonly status: 'none'; readonly missing: readonly string[] }
   /** The editor did not take the drop, even after the retries (or the caller's target is gone). */
   | { readonly status: 'not-taken'; readonly count: number }
   | { readonly status: 'cancelled' | 'denied' | 'unavailable' | 'too-large' | 'timeout' | 'failed' | 'refused' };
@@ -60,8 +63,21 @@ export async function importFromPhotos(trigger: PersonEvent, deps: Partial<Photo
           return { status: 'failed' };
       }
     }
-    const files = reply.value.items.map(item => new File([item.bytes as BlobPart], item.name, { type: mimeForName(item.name) }));
-    if (files.length === 0) return { status: 'cancelled' };
+    const files: File[] = [];
+    const missing: string[] = [];
+    let unnamed = 0;
+    // One reply is capped, so a large pick comes in several; the editor still gets it as one drop.
+    for (let part = reply.value; ;) {
+      for (const item of part.items) files.push(new File([item.bytes as BlobPart], item.name, { type: mimeForName(item.name) }));
+      missing.push(...part.left ?? []);
+      unnamed = part.waiting ?? 0;
+      if (unnamed === 0) break;
+      const next = await photos.next({});
+      // A shell that hands over nothing more is not asked for ever.
+      if (!next.ok || (next.value.waiting ?? 0) >= unnamed) break;
+      part = next.value;
+    }
+    if (files.length === 0) return missing.length === 0 ? { status: 'cancelled' } : { status: 'none', missing };
     const retry = deps.retry ?? deps.drop === undefined;
     const setTimer = deps.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
     let taken = false;
@@ -70,7 +86,7 @@ export async function importFromPhotos(trigger: PersonEvent, deps: Partial<Photo
       try { taken = drop(files); } catch { taken = false; }
       if (taken) break;
     }
-    return { status: taken ? 'imported' : 'not-taken', count: files.length };
+    return taken ? { status: 'imported', count: files.length, missing, unnamed } : { status: 'not-taken', count: files.length };
   } catch {
     return { status: 'failed' };
   }

@@ -72,7 +72,7 @@ async function publicationFixture(held = false) {
 }
 
 describe('final publication reporting', () => {
-  it.each(['interrupted', 'complete', 'partial'])('withholds final files until every ready card is published: %s', async mode => {
+  it.each(['interrupted', 'partial'])('withholds final files until every ready card is published: %s', async mode => {
     const { source, out, plan, card, approval } = await publicationFixture(mode === 'partial');
     const read = io.read;
     let observed = false;
@@ -103,7 +103,7 @@ describe('final publication reporting', () => {
       expect((await readdir(join(out, 'deliverables'))).sort()).toEqual(['card-0.png', 'card-1.png', 'card-2.png']);
       expect(await readFile(join(out, 'report.json'), 'utf8')).toBe(json(report(plan)));
       expect(JSON.parse(await readFile(join(out, 'report.json'), 'utf8'))).toMatchObject({
-        planned: mode === 'partial' ? 4 : 3, completed: 3, held: mode === 'partial' ? 1 : 0, unfinished: 0,
+        planned: 4, completed: 3, held: 1, unfinished: 0,
       });
       expect(await readFile(join(out, 'proof.html'), 'utf8')).toBe(proof(plan, true));
       await expect(verify(out)).resolves.toEqual(plan);

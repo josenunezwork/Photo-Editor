@@ -1,4 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { publishProjectExportTwin } from '@/lib/command/projectCommandTwins';
+import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import type { CatalogueStage, CatalogueStageInputs } from './catalogue-flow/catalogueStage';
 import type { HandBuiltMethodSettings } from './project-methods-lazy/projectMethodHandBuilt';
 import type { ProjectWaiting } from './projectWaitingModel';
@@ -143,6 +145,14 @@ export function useProvideAskProjectStanding(projectId: string, band: CatalogueS
       onStopKeep: () => now().onStopKeep?.(),
     } });
   }, [projectId, key]);
+  // Ask's and Search's Export open this page's own window; the counts are read when they are asked for.
+  useEffect(() => publishProjectExportTwin({
+    projectId,
+    get changedCount() { const sent = latest.current.band.delivery; return (sent?.changed ?? 0) - (sent?.untouched ?? 0); },
+    get selectedCount() { return projectPhotoSelection(projectId).length; },
+    get totalCount() { return latest.current.band.photoCount; },
+    openExport: scope => { const { onExport, onExportChanged } = latest.current.actions; (scope === 'changed' ? onExportChanged : onExport)?.(); },
+  }), [projectId]);
   const needYouKey = needYou.join('\n');
   useEffect(() => { publishAskProjectStandingNeedYou(projectId, needYouKey ? needYouKey.split('\n') : []); }, [projectId, needYouKey]);
   useEffect(() => () => { publishAskProjectStandingPage(projectId, null); publishAskProjectStandingNeedYou(projectId, []); }, [projectId]);

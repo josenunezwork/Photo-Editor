@@ -10,6 +10,7 @@ import {
 } from '@/ui/projects/refusedProjectControlCopy';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
+import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -24,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   projectDocumentToFile: vi.fn(),
   readLinkedFile: vi.fn(),
   rememberLink: vi.fn(),
+  runConfiguredBatchExport: vi.fn(),
 }));
 
 function TestDialog({
@@ -60,6 +62,13 @@ vi.mock('@/ui/primitives', async () => ({
   ),
   Tooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
+vi.mock('@/ui/projects/batch-export-review-lazy/ProjectBatchExportReviewDialog', () => ({
+  ProjectBatchExportReviewDialog: ({ documents, onCancel, onConfirm }: { documents: unknown; onCancel: () => void; onConfirm: (review: unknown) => void }) => <>
+    <button onClick={onCancel} type="button">Cancel export</button>
+    <button onClick={() => onConfirm({ documents, settings: { format: 'jpeg' } })} type="button">Confirm export</button>
+  </>,
+}));
+vi.mock('@/ui/projects/batch-export-review-lazy/batchExportDelivery', () => ({ runConfiguredBatchExport: mocks.runConfiguredBatchExport }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
   useCanvasActions: () => mocks.actions.current,
 }));
@@ -237,16 +246,18 @@ describe('ProjectPanel Delete project while busy', () => {
   it('refuses Delete while Export all runs, keeps it focusable, and allows it once the export settles', async () => {
     const campaign = project({ documents: [snapshotRef(), snapshotRef({ id: 'second-ref', title: 'Second.psd' })] });
     const actions = makeActions();
-    let settleFile: ((file: File) => void) | undefined;
+    let settleExport: (() => void) | undefined;
     mocks.actions.current = actions;
-    mocks.projectDocumentToFile.mockImplementation(() => new Promise<File>((resolve) => { settleFile = resolve; }));
+    mocks.runConfiguredBatchExport.mockImplementation(() => new Promise<void>(resolve => { settleExport = resolve; }));
+    useAutomationJobsStore.setState({ jobs: [], hydrationState: 'ready' });
     useLibraryStore.setState({ projects: [campaign] });
     const user = userEvent.setup();
     render(<ProjectPanel />);
     const trigger = screen.getByRole('button', { name: 'More actions for Campaign' });
 
     await chooseFromMenu(user, 'Export all photos in Campaign');
-    await waitFor(() => expect(mocks.projectDocumentToFile).toHaveBeenCalledTimes(1));
+    await user.click(await screen.findByRole('button', { name: 'Confirm export' }));
+    await waitFor(() => expect(mocks.runConfiguredBatchExport).toHaveBeenCalledTimes(1));
 
     await user.click(trigger);
     const busyDelete = await screen.findByRole('menuitem', { name: 'Delete project Campaign, unavailable: ' + PROJECT_BUSY_REFUSAL });
@@ -257,14 +268,7 @@ describe('ProjectPanel Delete project while busy', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => expect(window.document.activeElement).toBe(trigger));
 
-    let pending = 2;
-    while (pending > 0) {
-      await waitFor(() => expect(settleFile).toBeDefined());
-      const settle = settleFile;
-      settleFile = undefined;
-      act(() => settle?.(new File(['x'], 'out.png', { type: 'image/png' })));
-      pending -= 1;
-    }
+    await act(async () => settleExport?.());
     await chooseFromMenu(user, 'Delete project Campaign');
     expect(screen.getByRole('alertdialog', { name: 'Delete Project' })).toBeTruthy();
   });

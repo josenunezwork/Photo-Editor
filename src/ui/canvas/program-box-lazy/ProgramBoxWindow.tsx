@@ -3,6 +3,7 @@ import { SquareCode } from 'lucide-react';
 
 import { PROGRAM_BOX_LIMITS, ProgramBoxError, type ProgramBoxResult } from '@/lib/automation/generalImage/capability/programBox';
 import { programBoxPort, runProgramInBox } from '@/lib/automation/generalImage/capability/programBoxRun';
+import { readProgramBoxFacts } from '@/lib/automation/generalImage/capability/programBoxFacts';
 import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -58,6 +59,7 @@ function ProgramBoxSheet() {
           setProgress(`${String(reads += 1)} of ${String(chosen.size)}`);
           return file && file.size <= PROGRAM_BOX_LIMITS.itemBytes ? readForProgram(file) : null;
         },
+        readFacts: async (name) => { const file = chosen.get(name); return file ? readProgramBoxFacts(file, name, () => readForProgram(file)) : null; },
         readLayer: async (id) => {
           const layer = at.get(id), read = document && layer ? await readLayerPixels(document, { ...layer, visible: true }, (reads += 1), stop.signal) : null;
           return read ? new Uint8Array(read.data.buffer, read.data.byteOffset, read.data.byteLength) : null;

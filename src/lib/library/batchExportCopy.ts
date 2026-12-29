@@ -1,5 +1,5 @@
 /**
- * Copy for summarizeProjectExport's first retained failure. Only closed authored
+ * Copy for an export's first retained failure. Only closed authored
  * refusals and known producer sentences pass into user-facing copy; arbitrary
  * exceptions stay out of the UI and fall back to destination-honest wording.
  */

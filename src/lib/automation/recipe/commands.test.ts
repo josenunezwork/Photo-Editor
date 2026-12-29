@@ -108,6 +108,23 @@ describe('automation agent commands', () => {
     expect(parsed.command).toMatchObject({ command: 'run-project-batch', idempotencyKey: 'retry-identity-123' });
   });
 
+  it('refuses a recipe run whose photo choice, words or retry key it would not read', () => {
+    const recipe = { id: 'sale', name: 'Sale', description: 'Sale', loop: 'social-variants', tags: [], steps: [{ type: 'fit-to-window' }] };
+    const variables = { headline: 'New' };
+    const refused = (value: unknown) => { const parsed = parseAutomationCommand(value); expect(parsed.command).toBeNull(); return parsed.errors.join(' '); };
+
+    expect(refused({ command: 'run-project-batch', payload: { projectId: 'p', recipe, documentIds: ['photo-3'] } })).toContain('run-project-selection');
+    expect(refused({ command: 'run-project-batch', payload: { projectId: 'p', recipe, idempotencyKey: 20261228 } })).toContain('idempotencyKey');
+    expect(refused({ command: 'run-project-batch', payload: { projectId: 'p', recipe }, variables })).toContain('variables must be inside payload');
+    expect(refused({ command: 'run-recipe-json', payload: recipe, variables })).toContain('variables must be inside payload');
+    expect(refused({ command: 'run-recipe-by-id', payload: { id: 'sale' }, variables })).toContain('variables must be inside payload');
+    expect(refused({ command: 'run-recipe-json-variants', payload: { json: recipe, jobs: [{ variables, headline: 'New' }] } })).toContain('jobs[0].headline');
+
+    // Read today, so still accepted: words beside a bare id, a request id, and an absent optional field.
+    expect(parseAutomationCommand({ command: 'run-recipe-by-id', id: 'request-1', payload: 'sale', variables }).command).toMatchObject({ variables });
+    expect(parseAutomationCommand({ command: 'run-project-batch', payload: { projectId: 'p', recipe, idempotencyKey: undefined } }).errors).toEqual([]);
+  });
+
   it('parses read-only and by-id commands for every agent transport', () => {
     expect(parseAutomationCommand({ command: 'get-status' })).toEqual({
       command: { command: 'get-status' },

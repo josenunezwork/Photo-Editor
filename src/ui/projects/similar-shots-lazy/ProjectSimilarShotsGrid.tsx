@@ -7,6 +7,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useProjectSteps } from '@/state/projectUndoStack';
 import { Checkbox, Tooltip } from '@/ui/primitives';
 import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
+import { refusedChangeWords } from '@/ui/primitives/confirmDialogCopy';
 import { documentFlag, documentRating } from '@/ui/projects/browserModel';
 import { flagBadge, ratingLabel } from '@/ui/projects/detailModel';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
@@ -138,7 +139,7 @@ export function ProjectSimilarShotsGrid(props: ProjectSimilarShotsGridProps) {
         setNotice({ error: false, message: onChanged(res.picked, res.rejected), change: res.change });
       } else if (res.status === 'unchanged' && !inReview) setNotice({ error: false, message: 'Every stack already has your choice.' });
       else if (res.status !== 'unchanged') setNotice({ error: true, message: 'Could not save photo flags. Try again.' });
-    } catch { if (turn.current()) setNotice({ error: true, message: 'Could not save photo flags. Try again.' }); }
+    } catch (error) { if (turn.current()) setNotice({ error: true, message: refusedChangeWords(error, 'Could not save photo flags. Try again.') }); }
     finally { setSaving(false); turn.finish(); }
   }, [projectCreatedAt, projectId, reserveTurn, saving, working]);
 
@@ -157,7 +158,7 @@ export function ProjectSimilarShotsGrid(props: ProjectSimilarShotsGridProps) {
       } else if (res.status === 'missing') {
         setNotice({ error: true, message: 'Could not save photo flag. Try again.' });
       }
-    } catch { if (turn.current()) setNotice({ error: true, message: 'Could not save photo flag. Try again.' }); }
+    } catch (error) { if (turn.current()) setNotice({ error: true, message: refusedChangeWords(error, 'Could not save photo flag. Try again.') }); }
     finally { setSaving(false); turn.finish(); }
   }, [projectId, reserveTurn, saving, working]);
 

@@ -24,7 +24,7 @@ const mocks = vi.hoisted(() => ({
   setVersion: vi.fn(),
   resetProof: vi.fn(),
   pinSamples: vi.fn(),
-  tryOnSamples: vi.fn(async () => undefined),
+  tryOnSamples: vi.fn(async (_override?: unknown) => undefined),
   handSettingsEdited: { current: false },
 }));
 vi.mock('./useProjectLookApply', () => ({
@@ -212,4 +212,110 @@ it('a size too large for the products offers Fill More and a smaller size, not o
   expect(mocks.revise).toHaveBeenLastCalledWith({ margin: 0.17, size: { width: 2000, height: 2000 }, maxEnlargement: 1.5 }, false);
   act(() => hook.result.current.marginWhy!.smallerSize!.choose());
   expect(mocks.revise).toHaveBeenLastCalledWith({ margin: 0.17, size: { width: 1600, height: 1600 } }, false);
+});
+
+describe('keepable suggested size and oversized typed sizes', () => {
+  const photoDoc = (id: string, width: number, height: number): LibraryDocumentRef => ({
+    id, title: `${id}.jpg`, width, height, layerCount: 1, thumbnail: null, addedAt: 1,
+    source: { kind: 'snapshot', tileDocumentId: `t-${id}` },
+  });
+
+  afterEach(() => {
+  });
+
+  it('caps a 24-photo 12–24 MP set before trying on web and names the largest keepable size', async () => {
+    const docs24 = [
+      ...Array.from({ length: 19 }, (_, i) => photoDoc(`m12-${i}`, 4000, 3000)),
+      ...Array.from({ length: 5 }, (_, i) => photoDoc(`m24-${i}`, 4919, 4919)),
+    ];
+    const project24 = { id: 'p24', name: 'Set24', createdAt: 1, updatedAt: 1, documents: docs24 } as unknown as LibraryProject;
+    mocks.adjusted = false;
+    mocks.step = { kind: 'try' };
+    mocks.settings = { name: '', request: '', margin: 0.075, background: '#ffffff', shadow: 'keep', size: { width: 4919, height: 4919 } };
+
+    const webHook = renderHook(() => useCatalogueLookProposal({ project: project24, onStarted: vi.fn() }));
+    await waitFor(() => expect(mocks.tryOnSamples).toHaveBeenCalledTimes(1));
+    const suggested = (mocks.tryOnSamples.mock.calls[0]?.[0] as { size?: { width: number; height: number } } | undefined)?.size;
+    expect(suggested).toBeDefined();
+    expect(suggested!.width).toBe(suggested!.height);
+    expect(suggested!.width).toBeLessThan(4919);
+    // Once authoring adopts the capped size, the proposal names it verbatim and is ready.
+    mocks.settings = { ...mocks.settings, size: suggested };
+    mocks.step = { kind: 'ready' };
+    webHook.rerender();
+    expect(webHook.result.current.ready).toBe(true);
+    expect(webHook.result.current.message).toContain(`${suggested!.width} px, the largest this device can keep`);
+  });
+
+  it('caps a set containing a 50 MP photo on web, leaves small photos untouched, and refuses oversized typed sizes with the working size beside it', async () => {
+    // 1. Single 50 MP photo in a set on web: capped and explained.
+    const project50 = {
+      id: 'p50', name: 'Fifty', createdAt: 1, updatedAt: 1,
+      documents: [photoDoc('big', 8192, 6144), photoDoc('s1', 2000, 2000), photoDoc('s2', 2000, 2000)],
+    } as unknown as LibraryProject;
+    mocks.adjusted = false;
+    mocks.step = { kind: 'try' };
+    mocks.settings = { name: '', request: '', margin: 0.075, background: '#ffffff', shadow: 'keep', size: { width: 8192, height: 6144 } };
+    renderHook(() => useCatalogueLookProposal({ project: project50, onStarted: vi.fn() }));
+    await waitFor(() => expect(mocks.tryOnSamples).toHaveBeenCalledTimes(1));
+    const capped50 = (mocks.tryOnSamples.mock.calls[0]?.[0] as { size?: { width: number; height: number } } | undefined)?.size;
+    expect(capped50).toBeDefined();
+    expect(capped50!.width).toBeLessThan(8192);
+    expect(capped50!.height).toBeLessThan(6144);
+
+    // 2. Small photos: nothing changes on web.
+    vi.clearAllMocks();
+    const smallProject = {
+      id: 'psmall', name: 'Small', createdAt: 1, updatedAt: 1,
+      documents: [photoDoc('a', 1600, 1600), photoDoc('b', 1600, 1600), photoDoc('c', 1600, 1600)],
+    } as unknown as LibraryProject;
+    mocks.step = { kind: 'try' };
+    mocks.settings = { name: '', request: '', margin: 0.075, background: '#ffffff', shadow: 'keep', size: { width: 1600, height: 1600 } };
+    const smallHook = renderHook(() => useCatalogueLookProposal({ project: smallProject, onStarted: vi.fn() }));
+    await waitFor(() => expect(mocks.tryOnSamples).toHaveBeenCalledTimes(1));
+    expect(mocks.tryOnSamples).toHaveBeenCalledWith();
+    mocks.step = { kind: 'ready' };
+    smallHook.rerender();
+    expect(smallHook.result.current.message).toBeNull();
+
+    // 3. A person who types a size that is too large gets an immediate refusal with the working size beside it,
+    // and an unkeepable active look is never counted as ready.
+    vi.clearAllMocks();
+    const project24 = {
+      id: 'ptyped', name: 'Typed', createdAt: 1, updatedAt: 1,
+      documents: [photoDoc('big1', 4919, 4919), photoDoc('big2', 4919, 4919), photoDoc('big3', 4919, 4919)],
+    } as unknown as LibraryProject;
+    mocks.samples = ['big1', 'big2', 'big3'];
+    mocks.adjusted = true;
+    mocks.step = { kind: 'ready' };
+    mocks.settings = { name: '', request: '', margin: 0.075, background: '#ffffff', shadow: 'keep', size: { width: 2000, height: 2000 } };
+    const typedHook = renderHook(() => useCatalogueLookProposal({ project: project24, onStarted: vi.fn() }));
+    await waitFor(() => expect(typedHook.result.current.ready).toBe(true));
+
+    const typed5000 = { current: null as ReturnType<typeof typedHook.result.current.reviseByWords> };
+    act(() => { typed5000.current = typedHook.result.current.reviseByWords('5000 x 5000'); });
+    expect(typed5000.current).toMatchObject({ kind: 'refusal' });
+    if (typed5000.current?.kind === 'refusal') {
+      expect(typed5000.current.reply).toContain('5000 px');
+      expect(typed5000.current.reply).toContain('largest this device can keep');
+      expect(typed5000.current.suggestions[0]).toMatch(/^\d+ px square$/);
+    }
+    expect(mocks.revise).not.toHaveBeenCalled();
+
+    // Even a size past handBuiltSizeIssue (10000 x 10000) reports the working size beside it.
+    const typed10000 = { current: null as ReturnType<typeof typedHook.result.current.reviseByWords> };
+    act(() => { typed10000.current = typedHook.result.current.reviseByWords('10000 x 10000'); });
+    expect(typed10000.current).toMatchObject({ kind: 'refusal' });
+    if (typed10000.current?.kind === 'refusal') {
+      expect(typed10000.current.reply).toContain('10000 px');
+      expect(typed10000.current.reply).toContain('largest this device can keep');
+    }
+
+    // Whoever chose an unkeepable size: never ready, and says so at once with the working size.
+    mocks.settings = { name: '', request: '', margin: 0.075, background: '#ffffff', shadow: 'keep', size: { width: 4919, height: 4919 } };
+    typedHook.rerender();
+    expect(typedHook.result.current.ready).toBe(false);
+    expect(typedHook.result.current.message).toContain('4919 px is too large to keep on this device.');
+    expect(typedHook.result.current.message).toContain('largest this device can keep');
+  });
 });

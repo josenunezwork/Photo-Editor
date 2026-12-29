@@ -125,6 +125,7 @@ A list of what will change appears before the file is made.
 - **Many photo files in exact sizes:** **File ▸ Make from Photos ▸ Prepare Image Sizes…** takes JPEG and PNG files and puts white around them where
   the shape differs, without cutting anything off. It makes copies.
 - **All photos of a project:** **Export Photos…** in the project, see [Projects](project-hub.md#export).
+- **A linked photo's own file, unchanged:** open its Photo details and press **Save Original File…**. Its place and camera details stay in it.
 - **Thousands of files, or files from a price list:** [Batch tools](../BATCH_TOOLS.md).
 
 ## If something does not work

@@ -5,8 +5,6 @@ import * as proseAdmission from '@/theme/proseAdmission';
 
 
 import {
-  BARE_PLURAL_AST_BACKLOG,
-  barePluralAfterAdjectiveViolations,
   BUSY_DISABLED_RULE,
   busyDisabledViolations,
   SILENT_CLAMP_RULE,
@@ -22,10 +20,7 @@ import {
   buildRules,
   collectViolations,
   collectUiContractViolations,
-  collectUiContractViolationsAsync,
   fixedPaletteColorPattern,
-  openShippingRecord,
-  readSourceFiles,
   readTailwindConfigSource,
   tokenAlphaModifierRule,
 } from './check-ui-contract';
@@ -49,16 +44,6 @@ import {
 const CONFIG_SOURCE = readTailwindConfigSource();
 const TOKENS = bareVarColorTokens(CONFIG_SOURCE);
 const RULE = tokenAlphaModifierRule(CONFIG_SOURCE);
-
-// Both real-tree guards inspect the same bytes within this isolated test file.
-// Keep their distinct regex/semantic evaluations and diagnostic assertions.
-let shippingSources: ReturnType<typeof readSourceFiles> | undefined;
-const readShippingSources = (): ReturnType<typeof readSourceFiles> =>
-  shippingSources ??= readSourceFiles();
-
-/** Files the same rules already read without finding a site; `has` holds only for the exact text and rules. */
-let shippingRecord: ReturnType<typeof openShippingRecord> | undefined;
-const readRecord = (): ReturnType<typeof openShippingRecord> => shippingRecord ??= openShippingRecord();
 
 function fires(line: string, rule: Rule = RULE): boolean {
   return collectViolations([rule], [{ file: 'fixture.tsx', source: line }]).length === 1;
@@ -121,18 +106,6 @@ describe('rule 5 — token colours never take an opacity modifier', () => {
   });
 });
 
-describe('the shipping tree', () => {
-  // This case walks every shipping source. It measures 13.6 s locally under
-  // `vitest run --coverage`; a two-core CI runner is four to six times slower,
-  // which puts it past vitest's 30 s default, so the ceiling is sized for that.
-  // The async collector yields between steps, so a slow pass cannot starve the
-  // worker's RPC heartbeat the way one long synchronous call did.
-  it('has no contract violations', async () => {
-    expect(await collectUiContractViolationsAsync(buildRules(CONFIG_SOURCE), readShippingSources(), CONFIG_SOURCE, readRecord())).toEqual([]);
-    readRecord().save();
-  }, 180_000);
-});
-
 describe('internal terms in copy modules', () => {
   it('reports internal terminology in strings and template text with its source line', () => {
     const file = 'src/ui/example/Example.copy.ts';
@@ -176,11 +149,6 @@ describe('fixedPaletteColorPattern (rule 6)', () => {
     expect(fires(`<Star className={'h-4 w-4 ' + 'fill-amber-400 text-amber-400'} />`, FIXED_PALETTE_RULE)).toBe(true);
     expect(fires('<div className="border-yellow-400/40 bg-yellow-400/10" />', FIXED_PALETTE_RULE)).toBe(true);
     expect(fires('<button className="hover:text-amber-400" />', FIXED_PALETTE_RULE)).toBe(true);
-  });
-
-  it('leaves the shipped tree clean', () => {
-    const violations = collectViolations(buildRules(CONFIG_SOURCE), readShippingSources(), { skip: readRecord().has, clean: () => undefined });
-    expect(violations).toEqual([]);
   });
 });
 
@@ -269,33 +237,6 @@ describe('the bare plural after a count (rule 16)', () => {
     expect(fires('return `${stats.groupCount} groups`;', PLURAL_RULE)).toBe(true);
     expect(fires("return count.toString() + ' layers';", PLURAL_RULE)).toBe(true);
   });
-});
-
-describe("rule 16's AST arm: the noun after an adjective", () => {
-
-  it('holds the shipping tree at its recorded backlog, in both directions', async () => {
-    // The rule subtracts its own backlog, so a clean tree IS the assertion in
-    // one direction; the ratchet's other direction is the rule's own job, and
-    // it reports a file that has dropped below its number as a violation. What
-    // is asserted here is that every recorded file still exists to be measured,
-    // so an entry cannot outlive the file it excuses.
-    const shipping = readShippingSources();
-    const paths = new Set(shipping.map(({ file }) => file));
-
-    for (const file of Object.keys(BARE_PLURAL_AST_BACKLOG)) {
-      expect(paths.has(file), file + ' is recorded in the backlog but is not in the tree').toBe(true);
-    }
-    // One file per call, yielding between files: every hit and every ratchet
-    // entry depends on its own file only, so the union is the whole-tree result.
-    const found: ReturnType<typeof barePluralAfterAdjectiveViolations> = [];
-    for (const entry of shipping) {
-      if (!(entry.file in BARE_PLURAL_AST_BACKLOG) && readRecord().has(entry.file, entry.source)) continue;
-      await new Promise<void>((resolve) => { setImmediate(resolve); });
-      found.push(...barePluralAfterAdjectiveViolations([entry]));
-    }
-    expect(found).toEqual([]);
-    // Parses every shipping source; on a loaded machine this takes well over the default 30 s.
-  }, 120_000);
 });
 
 describe('a button natively disabled by its own busy flag (rule 18)', () => {

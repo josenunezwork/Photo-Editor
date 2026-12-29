@@ -18,7 +18,7 @@ export type LinkedFileFacts =
   | { readonly state: 'ready'; readonly type: string; readonly byteSize: number; readonly modified: number }
   | { readonly state: 'no-access' | 'missing' | 'unavailable' };
 
-/** The file this photo's own Export hands over unchanged, which is also the file whose size and type the sheet shows. */
+/** The file this photo's own Export reads for the original, which is also the file whose size and type the sheet shows. */
 export function photoInfoFileSource(ref: LibraryDocumentRef): AnyLinkedSource | undefined {
   return projectExportOriginalSource(ref);
 }

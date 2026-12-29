@@ -271,6 +271,8 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       expect(manualChunkForPinnedSource('/project/src/lib/shell/toneAdjustmentEntry.ts', mode)).toBe('editor-core');
       expect(manualChunkForPinnedSource('/project/src/lib/layer/lutEffect.ts', mode)).toBe('editor-core');
+      expect(manualChunkForPinnedSource('/project/src/lib/layer/repairLayerNames.ts', mode)).toBe('editor-core');
+      expect(manualChunkForPinnedSource('/project/src/lib/layer/repairLayers.ts', mode)).toBe('editor-core');
       expect(manualChunkForPinnedSource('/project/src/lib/effect/untouchedEffect.ts', mode)).toBe('editor-core');
       expect(manualChunkForPinnedSource('/project/src/lib/text/textLinePlace.ts', mode)).toBe('editor-core');
       expect(manualChunkForPinnedSource('/project/src/lib/shell/canvasDraftUndo.ts', mode)).toBe('editor-core');
@@ -1275,6 +1277,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/capability/capabilityProof.ts': ['project-method-capability', 'agent-image-core'],
   'src/lib/automation/generalImage/capability/capabilityProtocol.ts': ['project-method-capability', 'agent-image-core'],
   'src/lib/automation/generalImage/capability/programBox.ts': ['menu-rare-program-box', 'agent-image-core'],
+  'src/lib/automation/generalImage/capability/programBoxFacts.ts': ['menu-rare-program-box', 'agent-image-core'],
   'src/lib/automation/generalImage/capability/programBoxRun.ts': ['menu-rare-program-box', 'agent-image-core'],
   'src/lib/automation/generalImage/capability/capabilityRuntimeManifest.ts': ['project-method-catalog', 'agent-image-core'],
   'src/lib/automation/generalImage/capability/capabilityScoring.ts': ['project-method-capability', 'agent-image-core'],
@@ -2304,6 +2307,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportNamePlanner.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportPresets.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportNameTemplate.ts' },
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/ui/projects/ProjectPanelExport.tsx' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/export/folderConflictWriter.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/export/replaceRule.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/exportReceipts.ts' },
@@ -2910,6 +2914,7 @@ const IMAGE_TASK_METHOD_ENGINE_SOURCES: readonly string[] = [
 const CULL_PREVIEW_SOURCES: readonly string[] = [
   'src/ui/projects/CullPreviewCanvas.tsx',
   'src/ui/projects/CullPreviewPane.tsx',
+  'src/ui/projects/CullRejectOthersButton.tsx',
   'src/ui/projects/cullModeCopy.ts',
   'src/ui/projects/cullPersistenceCopy.ts',
   'src/ui/projects/cullPreviewCache.ts',

@@ -20,6 +20,7 @@ import { automationJobsHealth, type AutomationJobsHealth } from '@/ui/automation
 import { AiTreatmentRunOverlay } from '@/ui/automation/aiTreatment/AiTreatmentRunOverlay';
 import { automationJobDisplayName, automationJobEndedAt, automationJobSections, automationJobStatCounts } from '@/ui/automation/jobs/automationJobsViewModel';
 import { ACTIVITY_COPY, activityRunSummary } from '@/ui/automation/jobs/automationJobsCopy';
+import { usePhotosBeingRedone } from '@/state/photosBeingRedone';
 import { useLookRunOpenChecks } from '@/ui/automation/jobs/useLookRunOpenChecks';
 import { ACTIVITY_EXPORT_WINDOW_MS } from '@/ui/automation/jobs/activityExportWindow';
 import { readRunningProjectExports, subscribeRunningProjectExports, type RunningProjectExport } from '@/ui/projects/runningProjectExports';
@@ -165,6 +166,8 @@ export function hubActivityLine(
   exports: readonly RunningProjectExport[] = [],
   /** Checks of the finished Look still open, once read. */
   openChecks?: number,
+  /** Held photos the look is on again with an outline the person gave: work in progress that no job lists. */
+  redoing = 0,
 ): string | null {
   const sections = automationJobSections(jobs).filter(section => section.id !== 'history' && section.jobs.length > 0);
   const progress = (job: AutomationJobRecord, name: boolean) => ACTIVITY_COPY.progress(job.status,
@@ -187,6 +190,7 @@ export function hubActivityLine(
       inSection('saved').length ? ACTIVITY_COPY.pausedCount(inSection('saved').length) : null,
     ].filter(Boolean).join(' · ');
   }
+  if (redoing > 0) return ACTIVITY_COPY.redoing(redoing);
   const finished = hubFinishedLook(jobs, now);
   if (!finished) return null;
   const { batchSummary } = finished;
@@ -308,7 +312,8 @@ export function AutomationWorkspaceHost() {
   const finishedLook = useMemo(() => hubOpen ? hubFinishedLook(jobs, hubNow) : null, [hubNow, hubOpen, jobs]);
   const finishedLooks = useMemo(() => finishedLook ? [finishedLook] : [], [finishedLook]);
   const openChecks = useLookRunOpenChecks(finishedLooks, useLibraryStore((state) => state.projects));
-  const hubLine = hubOpen ? hubActivityLine(jobs, hubNow, runningExports, finishedLook ? openChecks.get(finishedLook.id) : undefined) : null;
+  const redoing = usePhotosBeingRedone((state) => state.ids.size);
+  const hubLine = hubOpen ? hubActivityLine(jobs, hubNow, runningExports, finishedLook ? openChecks.get(finishedLook.id) : undefined, redoing) : null;
   // An export leaves no run: without this, the only way to its row in Activity went missing in the Hub.
   const launcherVisible = hubOpen ? hubLine !== null || jobs.length > 0
       || exportReceipts.some(receipt => hubNow - receipt.at < ACTIVITY_EXPORT_WINDOW_MS)

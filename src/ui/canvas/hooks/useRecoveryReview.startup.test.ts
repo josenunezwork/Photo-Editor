@@ -80,6 +80,29 @@ describe('startup recovery tells, it does not open the review', () => {
     expect(result.current.open).toBe(false);
   });
 
+  it('restores what it can, and lists a newer and an empty copy with the reason and Delete only', async () => {
+    const newer = { ...offer('newer', 'Two'), kind: 'tiled-v2', checkpointId: 'n', tileDocumentId: 'recovery-v2/newer', needsNewerVersion: true } as unknown as StoredSession;
+    const empty = { reason: 'empty' as const, name: '', savedAt: 1, witness: { tabId: 'empty', checkpointId: 'stored-at-1', tileDocumentId: 'recovery-v2/empty' } };
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [offer('a', 'One'), newer], unreadable: [empty] });
+    const restoreSessions = vi.fn(restored);
+    const { result } = renderHook(() => useRecoveryReview(restoreSessions));
+    await waitFor(() => expect(result.current.startupNotice).not.toBeNull());
+    expect(result.current.startupNotice).toMatchObject({ actionLabel: copy.restore, lost: expect.stringContaining('2 recovery copies') as string });
+    act(() => { result.current.startupNotice!.onRestore(); });
+    await waitFor(() => expect(result.current.startupNotice).toBeNull());
+    expect(restoreSessions.mock.calls.map(([sessions]) => sessions.map(({ name }) => name))).toEqual([['One']]);
+
+    act(() => { result.current.restoreCopy('newer'); });
+    await waitFor(() => expect(result.current.open && result.current.phase === 'ready').toBe(true));
+    expect(restoreSessions).toHaveBeenCalledTimes(1);
+    const held = result.current.rows.filter((row) => row.cannotRestore);
+    expect(held).toHaveLength(2);
+    expect(held.every((row) => row.limit)).toBe(true);
+    act(() => { result.current.select([held[1]!.key]); });
+    act(() => { result.current.reviewDeletion(); });
+    expect(result.current.deletion?.rows).toMatchObject([{ witness: empty.witness, outcome: 'ready' }]);
+  });
+
   it('tells nothing and opens nothing when no checkpoint waits', async () => {
     readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [] });
     const { result } = renderHook(() => useRecoveryReview(vi.fn(restored)));
@@ -339,5 +362,18 @@ describe('startup recovery tells, it does not open the review', () => {
     readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [] });
     act(() => { for (const listener of inventoryListeners) listener(); });
     await waitFor(() => expect(result.current.startupNotice).toBeNull());
+  });
+
+  it('stops offering copies another window opened, once the person is back, and never calls them lost', async () => {
+    const [a, b] = [offer('a', 'One'), offer('b', 'Two')];
+    recordRecoveryDeparture([['a', []], ['b', []]]);
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [a, b] });
+    const { result } = renderHook(() => useRecoveryReview(vi.fn(restored)));
+    await waitFor(() => expect(result.current.startupNotice?.message).toContain(copy.waiting(2)));
+
+    readRecoveryInventory.mockResolvedValue({ status: 'read', sessions: [] });
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => expect(result.current.startupNotice).toBeNull());
+    expect(readRecoveryDeparture().size).toBe(0);
   });
 });

@@ -60,6 +60,15 @@ function adaptiveProjectPlan(overrides: Record<string, unknown> = {}): Record<st
   };
 }
 
+it('stores a project plan with every export field a recipe may carry', () => {
+  for (const resize of [{ mode: 'long-edge', value: 2000 }, { mode: 'pixels', width: 800, height: 600 }]) {
+    const plan = adaptiveProjectPlan();
+    const recipe = plan.recipeSnapshot as Record<string, unknown>;
+    recipe.steps = [{ type: 'export', export: { fileSuffix: 'web', format: 'jpeg', background: 'white', quality: 0.8, scale: 1, resize, preset: 'web', metadataPolicy: 'strip-location' } }];
+    expect(decodeAutomationJobPlan(plan)?.recipeSnapshot).toEqual(recipe);
+  }
+});
+
 describe('automation job metadata safety', () => {
   it('reuses exact accepted string checks across reads and still refuses changed or durable-only violations', () => {
     const inspect = vi.spyOn(portableStringSafety, 'inspectPortableStringSafety');

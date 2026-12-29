@@ -307,10 +307,10 @@ const SPLIT_BASELINE_DIGEST = 'ef0ef382e9a6c59a230786efa11e31ea5629392a9b73bf16d
  */
 const SAME_LOOK_CODE_DIGESTS = ['68db006600507d1f11cd82c89d893e5d1a01aa1ac1dd419b539dc8e1b2f73785'] as const;
 // Written only by `scripts/methodLocalDigest/cli.ts --settle`; scripts/methodLocalDigest/codeParts.ts says what each covers.
-const LOCAL_METHOD_LOOK_DIGEST: string = '39acf437c29f22b3559b278f9b6debdc93b26defaeaf9f4822637ae124b9cc0a';
-const LOCAL_METHOD_TONE_DIGEST: string = 'b030e729160e4688ffe77f5dba1088538eba49802b05dea983d5a0b72c29905d';
+const LOCAL_METHOD_LOOK_DIGEST: string = 'eeef86b3fee6339428e7461b0e8db986a6843b266b0533421e79c40bb911d2c1';
+const LOCAL_METHOD_TONE_DIGEST: string = '04059c47d3d55ed204bf8daeed3c2341dc5fdef6604d64f5488de7ab071b1948';
 /** For what is stored per photo file (prepared photos, result basis): the code any Look binds. */
-export const LOCAL_METHOD_IMPLEMENTATION_DIGEST: string = 'b030e729160e4688ffe77f5dba1088538eba49802b05dea983d5a0b72c29905d';
+export const LOCAL_METHOD_IMPLEMENTATION_DIGEST: string = '04059c47d3d55ed204bf8daeed3c2341dc5fdef6604d64f5488de7ab071b1948';
 const LEGACY_IMPLEMENTATION_DIGEST = 'a67441a9fa44cdf9e23867eec8d1cf1ac85ffff0b5dbcdd0ee4fa5862f1cb679';
 const LEGACY_REFERENCE_TONE_DESCRIPTION = 'Frozen comparable-product or neutral-reference target, source-bound evidence, bounded EV and native effect nodes.';
 const LEGACY_SHADOW_DESCRIPTION = 'Retain grounded contact shadow or remove it; no invented shadow.';

@@ -2,7 +2,7 @@
 import { getPlatformHost, type PlatformProgramBoxSection } from '@/lib/platform/host/platformHost';
 import type { ProgramBoxFailureCode } from '@/lib/platform/host/programBoxFailures';
 
-import { checkAnswer, packBoxFrame, plainBoxWords, PROGRAM_BOX_LIMITS, ProgramBoxError, ProgramBoxResults, readBoxFrame, type ProgramBoxFolder, type ProgramBoxGiven, type ProgramBoxOutcome } from './programBox';
+import { checkAnswer, packBoxFrame, plainBoxWords, PROGRAM_BOX_LIMITS, ProgramBoxError, ProgramBoxResults, readBoxFrame, type ProgramBoxFacts, type ProgramBoxFolder, type ProgramBoxGiven, type ProgramBoxOutcome } from './programBox';
 
 type Answer = { readonly frame: Uint8Array; readonly failed: null } | { readonly frame: null; readonly failed: ProgramBoxFailureCode };
 export interface ProgramBoxPort { start(frame: Uint8Array): Promise<Answer>; step(frame: Uint8Array): Promise<Answer>; end(): void }
@@ -12,6 +12,8 @@ export interface ProgramBoxJob {
   readonly program: string;
   /** One of `folder.files`, when the program asks for it; null when it cannot be read. */
   readonly readFile: (name: string) => Promise<ProgramBoxGiven | null>;
+  /** Size, date and kind of one of `folder.files` (programBoxFacts.ts). */
+  readonly readFacts?: (name: string) => Promise<ProgramBoxFacts | null>;
   /** The pixels of one layer of the open picture as RGBA, or null when they can no longer be read. */
   readonly readLayer?: (id: number) => Promise<Uint8Array | null>;
 }
@@ -28,7 +30,7 @@ export function programBoxPort(section: PlatformProgramBoxSection | null = getPl
 
 const isFull = ({ width, height, data }: { readonly width: number; readonly height: number; readonly data: Uint8Array }): boolean => data.byteLength === width * height * 4;
 
-export async function runProgramInBox(port: ProgramBoxPort, { folder, program, readFile, readLayer }: ProgramBoxJob, signal?: AbortSignal): Promise<ProgramBoxOutcome> {
+export async function runProgramInBox(port: ProgramBoxPort, { folder, program, readFacts, readFile, readLayer }: ProgramBoxJob, signal?: AbortSignal): Promise<ProgramBoxOutcome> {
   if (new TextEncoder().encode(program).byteLength > PROGRAM_BOX_LIMITS.programBytes || folder.files.length > PROGRAM_BOX_LIMITS.files) throw new ProgramBoxError('input', 'too large');
   if (signal?.aborted) throw new ProgramBoxError('cancelled');
   const cancel = (): void => port.end();
@@ -41,8 +43,15 @@ export async function runProgramInBox(port: ProgramBoxPort, { folder, program, r
       if (!layer || !data || !isFull({ ...layer, data })) throw new ProgramBoxError(layer ? 'input' : 'reply', 'layer');
       return packBoxFrame({ op: 'give', width: layer.width, height: layer.height }, data);
     }
-    const name = folder.files.find(one => one === header.file);
+    const name = folder.files.find(one => one === (header.facts ?? header.file));
     if (name === undefined) throw new ProgramBoxError('reply', 'file');
+    if (header.facts !== undefined) {
+      const known = await readFacts?.(name);
+      if (!known) return packBoxFrame({ op: 'give', unread: true });
+      // Named one by one: nothing else that a reader may know of the photo goes into the box.
+      const { bytes, height, kind, taken, width } = known;
+      return packBoxFrame({ op: 'give', facts: { bytes, taken, width, height, kind } });
+    }
     const given = await readFile(name);
     // A file that cannot be read is the program's to deal with: the others may still be fine.
     if (!given || ('data' in given && !isFull(given)) || ('data' in given ? given.data : given.bytes).byteLength > PROGRAM_BOX_LIMITS.itemBytes) return packBoxFrame({ op: 'give', unread: true });

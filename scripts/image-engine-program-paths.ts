@@ -69,6 +69,8 @@ export const IMAGE_ENGINE_PROGRAM_SOURCE_PATHS = Object.freeze([
   'src/ui/canvas/agent/generalImage/generalImageNativeStageResources.ts',
   // On the page only the engine's patch fills call it; Smooth Fill reads its random numbers inside a worker.
   'src/lib/patchMatch.ts',
+  // On the page only the engine cleans specks; Find Specks does it in its worker.
+  'src/lib/specks/cleanSpecks.ts',
 ] as const);
 
 /**

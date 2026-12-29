@@ -1951,7 +1951,7 @@ export function ProjectLooksDialog({ project, fixKinds = NO_FIX_KINDS, selectedI
           </p> : null}
           {importedLook ? <ProjectMethodImportedBanner canShowActions={!keptTrials.length && scopeIds.length >= 3}
             canTry={Boolean(selection?.canTry) && !startingTrial} canTryDirectly={canTryImportedDirectly}
-            lightingLeftOut={importedLook.lightingLeftOut} maxEnlargementDefaulted={importedLook.maxEnlargementDefaulted} name={importedLook.name}
+            lightingLeftOut={importedLook.lightingLeftOut} partsLeftOut={importedLook.partsLeftOut} maxEnlargementDefaulted={importedLook.maxEnlargementDefaulted} name={importedLook.name}
             onChangeSettings={() => { pinSamples(); setImportedLook({ ...importedLook, editedSettings: true }); setView('request'); }}
             onTry={continueFromSamples} settingsSummary={projectMethodSettingsSummary(settings)}
             sourceProjectName={importedLook.sourceProjectName} /> : null}

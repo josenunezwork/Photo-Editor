@@ -14,8 +14,8 @@ import { EXPORT_RECORD_COPY as GAP } from './batch-export-review-lazy/export-rec
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { useProjectBatchExportReview } from './useProjectBatchExportReview';
 
-const { saveAllPhotos } = vi.hoisted(() => ({ saveAllPhotos: vi.fn() }));
-vi.mock('./saveAllPhotos', () => ({ saveAllPhotos }));
+const { saveOpenProjectPhotos } = vi.hoisted(() => ({ saveOpenProjectPhotos: vi.fn() }));
+vi.mock('./saveAllPhotos', () => ({ saveOpenProjectPhotos }));
 
 const initialJobs = useAutomationJobsStore.getState();
 
@@ -123,7 +123,7 @@ it('asks about unsaved edits before an export, and goes on only once none are le
   }));
   const project: LibraryProject = { id: 'p', name: 'Catalogue', createdAt: 100, updatedAt: 100, documents };
   useLibraryStore.setState({ projects: [project] });
-  saveAllPhotos.mockResolvedValueOnce({ saved: [], left: [{ title: 'open.png', reason: 'Storage is full.' }] });
+  saveOpenProjectPhotos.mockResolvedValueOnce({ saved: [], left: [{ title: 'open.png', reason: 'Storage is full.' }] });
   function ExportChanged() {
     const { review, dialog } = useProjectBatchExportReview(project.id, project.name);
     // The unsaved photo is in the project, not among the changed ones the button counts.

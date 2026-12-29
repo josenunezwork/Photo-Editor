@@ -29,7 +29,7 @@ import { runProgramInBox } from '@/lib/automation/generalImage/capability/progra
 
 import { openBox } from './boxPort';
 import { whatCameOut } from './whatCameOut';
-import { filesIn, glanceAt, isFolder, leaveFolder, readGiven } from './wishFolder';
+import { factsOf, filesIn, glanceAt, isFolder, leaveFolder, readGiven } from './wishFolder';
 import { askWriter, picturesFor, promptFor, type EarlierTry } from './writer';
 
 const TREE = resolve(dirname(fileURLToPath(import.meta.url)), '../../..'), KIT = join(TREE, 'desktop/src/codeBox/kit'), PROGRAMS = 3, AGAIN = 2;
@@ -94,7 +94,7 @@ async function runWish(id: string, number: number, desk: string): Promise<Row> {
       row.tries += 1; left -= 1;
       const { failed, ran } = await inBox(async () => {
         const from = Date.now();
-        try { return { failed: null, ran: await runProgramInBox(port, { folder: { files: filesIn(given), open: null }, program: written.program, readFile: (name) => Promise.resolve(readGiven(given, name)) }) }; }
+        try { return { failed: null, ran: await runProgramInBox(port, { folder: { files: filesIn(given), open: null }, program: written.program, readFile: (name) => Promise.resolve(readGiven(given, name)), readFacts: (name) => factsOf(given, name) }) }; }
         catch (error) { if (!(error instanceof ProgramBoxError)) throw error; return { failed: error, ran: null }; }
         finally { row.boxMs += Date.now() - from; }
       });

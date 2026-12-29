@@ -3,14 +3,11 @@ import { TriangleAlert } from 'lucide-react';
 
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
-import { useDocumentTabsStore } from '@/state/documentTabsStore';
-import { useEditorStore } from '@/state/editorStore';
 import { Dialog } from '@/ui/primitives';
 import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DialogChecklist, type DialogFact } from '@/ui/primitives/dialogParts';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
-import { projectEditorSession } from '@/ui/projects/projectEditorSession';
 
 const COPY = {
   title: (count: number) => `${countNoun(count, 'photo')} ${count === 1 ? 'has' : 'have'} unsaved changes`,
@@ -43,11 +40,8 @@ export function UnsavedExportQuestion({ projectId, photos, onCancel, onContinue 
     setSaving(true);
     setFailed(false);
     try {
-      const { saveAllPhotos } = await import('@/ui/projects/saveAllPhotos');
-      const { tabs, activeTabId } = useDocumentTabsStore.getState();
-      const live = useEditorStore.getState().document;
-      const open = photos.flatMap(({ id }) => projectEditorSession(projectId, id, tabs, activeTabId, live)?.document.id ?? []);
-      const outcome = await saveAllPhotos(new Set(open));
+      const { saveOpenProjectPhotos } = await import('@/ui/projects/saveAllPhotos');
+      const outcome = await saveOpenProjectPhotos(projectId, photos.map(({ id }) => id));
       if (outcome.left.length === 0) { onContinue(); return; }
       setLeft(outcome.left.map(({ title, reason }) => ({ label: `“${title}”: ${reason}`, tone: 'warn' })));
     } catch { setFailed(true); }

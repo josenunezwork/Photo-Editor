@@ -39,14 +39,14 @@ interface RecoveryReviewDialogProps {
 }
 
 /** One copy's facts, the same in the list, the restore progress and the Delete step: name, then age and size, then notes. */
-function CopyFacts({ summary, age, savedAt, mayMissLatestEdits, newerThanSave }: Pick<RecoveryReviewRow, 'summary' | 'age'> & Partial<Pick<RecoveryReviewRow, 'savedAt' | 'mayMissLatestEdits' | 'newerThanSave'>>) {
+function CopyFacts({ summary, age, savedAt, mayMissLatestEdits, newerThanSave, limit }: Pick<RecoveryReviewRow, 'summary' | 'age'> & Partial<Pick<RecoveryReviewRow, 'savedAt' | 'mayMissLatestEdits' | 'newerThanSave' | 'limit'>>) {
   const { name, size } = recoverySummaryParts(summary);
   return <>
     <span className="block break-words text-[13px] font-medium leading-5 text-primary">{name}</span>
     <span className="mt-0.5 block text-[11px] leading-4 tabular-nums text-muted" title={savedAt}>{copy.autosave(age)}{size ? ' · ' + size : ''}</span>
-    {recoveryReviewNotes(mayMissLatestEdits, newerThanSave).map((note) => (
-      <span className={'mt-0.5 flex items-center gap-1 text-[11px] leading-4 ' + (note.warn ? 'text-primary' : 'text-secondary')} key={note.text}>
-        {note.warn ? <TriangleAlert aria-hidden="true" className="h-3 w-3 shrink-0 text-warn" /> : null}
+    {[...recoveryReviewNotes(mayMissLatestEdits, newerThanSave), ...(limit ? [{ text: limit, warn: true }] : [])].map((note) => (
+      <span className={'mt-0.5 flex items-start gap-1 text-[11px] leading-4 ' + (note.warn ? 'text-primary' : 'text-secondary')} key={note.text}>
+        {note.warn ? <TriangleAlert aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0 text-warn" /> : null}
         <span className="min-w-0">{note.text}</span>
       </span>
     ))}
@@ -67,6 +67,10 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
   const actionable = !busy && inventory === 'read';
   const previousResults = rows.length > 0 && (phase === 'loading' || inventory !== 'read');
   const selectedCount = rows.filter((row) => row.selected).length;
+  const restorable = rows.filter((row) => !row.cannotRestore);
+  const selectedRestorable = restorable.filter((row) => row.selected).length;
+  // Restore acts on the checked rows it can bring back, else on every such row; Delete… acts on all of them.
+  const canRestoreNow = actionable && (selectedCount > 0 ? selectedRestorable : restorable.length) > 0;
   // One row needs no choosing: Restore and Delete… already name it as their whole scope.
   const choosing = rows.length > 1;
   // Controls that stop applying stay focusable (aria-disabled + guard): a native disable drops focus to <body>.
@@ -113,7 +117,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
     {/* No checked row means every offered row, exactly as the former Delete All Offered… and Restore All. */}
     <button aria-disabled={!actionable} className={DIALOG_CANCEL_BUTTON_CLASS + guardedClass + ' mr-auto'} disabled={nothingOffered} onClick={() => { if (!actionable || nothingOffered) return; if (selectedCount > 0) onReviewDeletion(); else onReviewAllDeletion(); }} ref={deleteTriggerRef} type="button">{deleteCopy.openAll}</button>
     <button aria-describedby={dismissalId} className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{copy.notNow}</button>
-    <button aria-disabled={!actionable || Boolean(seatHeld)} data-swap-held={seatHeld && actionable ? 'true' : undefined} className={DIALOG_SUBMIT_BUTTON_CLASS + guardedClass} disabled={nothingOffered} onClick={() => { if (!actionable || nothingOffered || seatHeld) return; if (selectedCount > 0) onRestoreSelected(); else onRestore(); }} type="button">{copy.restoreLabel(selectedCount, rows.length)}</button>
+    <button aria-disabled={!canRestoreNow || Boolean(seatHeld)} data-swap-held={seatHeld && canRestoreNow ? 'true' : undefined} className={DIALOG_SUBMIT_BUTTON_CLASS + guardedClass} disabled={restorable.length === 0 && !busy} onClick={() => { if (!canRestoreNow || seatHeld) return; if (selectedCount > 0) onRestoreSelected(); else onRestore(); }} type="button">{copy.restoreLabel(selectedRestorable, selectedCount > 0 ? 0 : restorable.length)}</button>
   </>;
   return (
     <Dialog footer={footer} icon={deletion ? Trash2 : History} onOpenChange={(next) => { if (!next) onClose(); }} open={open} subtitle={deletion ? deleteCopy.subtitle : copy.subtitle} title={deletion ? deleteCopy.title : copy.label} tone={deletion ? 'danger' : 'tool'}>
@@ -126,7 +130,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
             {deletion.rows.map((row) => <li className="flex items-start gap-3 rounded-floating bg-control-fill px-3 py-2" key={row.key}>
               <CopyPicture picture={row.picture} />
               <div className="min-w-0">
-                <CopyFacts age={row.age} summary={row.summary} />
+                <CopyFacts age={row.age} limit={rows.find((listed) => listed.key === row.key)?.limit} summary={row.summary} />
                 <p className="mt-1 text-[12px] leading-5 text-secondary">{phase === 'deleting' && canRetryRecoveryDeletion(row) ? deleteCopy.pending : deleteCopy[row.outcome]}</p>
               </div>
             </li>)}
@@ -174,7 +178,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
                     <>
                       <CopyPicture picture={row.picture} />
                       <span className="min-w-0">
-                        <CopyFacts age={row.age} savedAt={row.savedAt} mayMissLatestEdits={row.mayMissLatestEdits} newerThanSave={row.newerThanSave} summary={row.summary} />
+                        <CopyFacts age={row.age} savedAt={row.savedAt} mayMissLatestEdits={row.mayMissLatestEdits} newerThanSave={row.newerThanSave} limit={row.limit} summary={row.summary} />
                       </span>
                     </>
                   );
@@ -183,7 +187,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
                       {choosing ? (
                         <Checkbox
                           aria-disabled={!actionable}
-                          aria-label={copy.selectionLabel(row.summary, row.age, row.mayMissLatestEdits, row.newerThanSave)}
+                          aria-label={copy.selectionLabel(row.summary, row.age, row.mayMissLatestEdits, row.newerThanSave) + (row.limit ? '. ' + row.limit : '')}
                           checked={row.selected}
                           className="w-full"
                           label={<span className="flex min-w-0 items-center gap-3">{rowContent}</span>}

@@ -12,6 +12,7 @@ const NAME_FROM_CALLER: Readonly<Record<string, string>> = {
   'src/lib/platform/tileStore.ts: .open(databaseName': 'the tile store opener; its default and callers are scanned',
   'src/lib/platform/tileStore.ts: databaseName = this.databaseName': 'as above',
   'src/lib/hosted/localPrivacy.ts: .getDirectoryHandle(store.name': 'the erase, from the registry',
+  'src/ui/canvas/pixelOps/regionTileSpillFile.worker.ts: .getDirectoryHandle(directory': 'the registered `gimpshop-undo-spill` folder, which `regionTileSpillStorage.ts` alone names',
   'src/lib/image/libheifWasm.ts: caches.open(name': 'drops one bad file from caches that exist',
   'src/lib/automation/generalImage/collection/collectionEditionDelivery.ts: .getDirectoryHandle(write.groupDirectoryName': 'a folder the person picked on disk',
   'src/lib/automation/generalImage/collection/collectionFilesystem.ts: .getDirectoryHandle(name': 'a folder the person picked on disk',

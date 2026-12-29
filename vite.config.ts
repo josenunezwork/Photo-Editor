@@ -104,6 +104,7 @@ import { stripShaderComments } from './scripts/strip-shader-comments';
 import { isSharedLazyWasmSource, JSQUASH_IMPORT_META_URL_POLYFILL } from './scripts/shared-lazy-wasm-sources';
 import { workerBuildGate } from './scripts/worker-build-gate';
 import { compositorPageOnlyInWorkerPass } from './scripts/compositor-page-only';
+import { convertPhotosWorkerPass } from './scripts/convert-photos-worker-pass';
 import {
   exportJpegEncoderPath,
   exportJpegEncoderPlugin,
@@ -922,6 +923,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'editor-core', match: 'exact', path: 'src/model/AdjustmentArea.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/layer/layerDuplicateRequest.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/layer/lutEffect.ts' },
+  { chunk: 'editor-core', match: 'exact', path: 'src/lib/layer/repairLayerNames.ts' },
+  { chunk: 'editor-core', match: 'exact', path: 'src/lib/layer/repairLayers.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/shell/toneAdjustmentEntry.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/shell/repeatLastFilter.ts' },
   // Quota feedback uses documentStats and errorLog. A shared shell chunk would import back into editor-core.
@@ -1081,6 +1084,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/projects/projectSubsetCopy.ts',
     'src/ui/projects/projectVersionInspectionRequest.ts',
     'src/ui/projects/refusedProjectControlCopy.ts',
+    'src/lib/shell/runProgressTitle.ts',
     'src/ui/projects/runningProjectExports.ts',
     'src/ui/projects/useProjectSavedLookLabel.ts',
   ] as const).map((path) => ({ chunk: 'project-shared-parts' as const, match: 'exact' as const, path })),
@@ -1139,10 +1143,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ...([
     'src/ui/canvas/hooks/layerMergeRun.ts',
     'src/ui/canvas/manualGeometryTransaction.ts',
-    'src/ui/canvas/pixelOps/reviewedMaskFillRun.ts',
-    'src/ui/canvas/pixelOps/selectionRegionFill.ts',
-    'src/ui/canvas/pixelOps/spatialContentAwareFillCommit.ts',
-    'src/ui/canvas/pixelOps/spatialOpaqueCover.ts',
   ] as const).map((path) => ({ chunk: 'canvas-edit-runs' as const, match: 'exact' as const, path })),
   { chunk: 'crop-controls', match: 'exact', path: 'src/ui/canvas/overlay/CropActionStrip.tsx' },
   { chunk: 'text-format', match: 'exact', path: 'src/ui/panels/text-format-lazy/SelectedTextFormatEditor.tsx' },
@@ -1294,6 +1294,32 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-hand', match: 'prefix', path: 'src/ui/canvas/hand/hand.worker.ts' },
   { chunk: 'agent-hand', match: 'prefix', path: 'src/ui/canvas/color-old-photo-lazy/colorOldPhoto.worker.ts' },
   { chunk: 'menu-rare-paint-by-numbers', match: 'prefix', path: 'src/lib/paintByNumbers/paintByNumbers.worker.ts' },
+  // The addresses of workers that only first-use parts start: one small file, stored after start-up like those parts.
+  ...([
+    'src/lib/combineGroup/combineGroupPhotos.worker.ts',
+    'src/lib/export/printRender.worker.ts',
+    'src/lib/image/photoMosaic/photoMosaic.worker.ts',
+    'src/lib/movingPicture/movingPictureEncode.worker.ts',
+    'src/lib/panorama/panorama.worker.ts',
+    'src/lib/photoMap/photoMap.worker.ts',
+    'src/lib/sky/skyMask.worker.ts',
+    'src/lib/vector/traceShapes.worker.ts',
+    'src/ui/canvas/change-words-lazy/changeWords.worker.ts',
+    'src/ui/canvas/find-cables-lazy/findCables.worker.ts',
+    'src/ui/canvas/find-specks-lazy/findSpecks.worker.ts',
+    'src/ui/canvas/hand/handLook.worker.ts',
+    'src/ui/canvas/hand/handLight.worker.ts',
+    'src/ui/canvas/pixelOps/photoNoiseFilter.worker.ts',
+    'src/ui/canvas/pixelOps/detailUpscale.worker.ts',
+    'src/ui/canvas/pixelOps/multiLayerMerge.worker.ts',
+    'src/ui/canvas/pixelOps/wholeLayerFilter.worker.ts',
+    'src/ui/canvas/restore-old-photo-lazy/restoreOldPhoto.worker.ts',
+    'src/ui/canvas/segmentation-lazy/upscale.worker.ts',
+    'src/ui/canvas/touch-up-portrait-lazy/touchUpPortrait.worker.ts',
+    'src/ui/dialogs/add-from-photo-lazy/otherPhoto.worker.ts',
+    'src/ui/dialogs/learn-from-pair-lazy/learnFromPair.worker.ts',
+    'src/ui/panels/adjust/look-from-photos-lazy/lookFromPhotos.worker.ts',
+  ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'menu-rare-worker-addresses', match: 'prefix', path })),
   // The Pro panel and the review interfaces load at their own triggers. Shared write guards stay installed.
   { chunk: 'automation-panel', match: 'exact', path: 'src/lib/automation/recipe/recipeRunFeedback.ts' },
   { chunk: 'automation-panel', match: 'exact', path: 'src/ui/panels/AutomationPanel.tsx' },
@@ -1395,6 +1421,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Only first-use chunks read it; unpinned it was a precached chunk of its own that nothing precached reached.
   { chunk: 'upright-image-source', match: 'exact', path: 'src/lib/image/uprightImageSource.ts' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitStore.ts' },
+  { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitMerge.ts' },
+  { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/brandKitForm.ts' },
+  { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/BrandKitOvertaken.tsx' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitLogoStore.ts' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/BrandKitColors.tsx' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitLogoImport.ts' },
@@ -1467,6 +1496,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportPresets.ts' },
   // w-precachetrim: read only by the batch export review; unpinned they shared an install-precached chunk.
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportNameTemplate.ts' },
+  // The Projects panel's door to that window: it loads when Export is pressed there, and only to open it.
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/ui/projects/ProjectPanelExport.tsx' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/export/folderConflictWriter.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/export/replaceRule.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/exportReceipts.ts' },
@@ -1521,7 +1552,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'lookProposalLayout.ts', 'catalogueLookPreviewCopy.ts', 'NeedYouRow.tsx', 'needYouGroups.ts', 'needYouCopy.ts', 'lookRequestRoute.ts',
     // Details' run sections and the left-alone line: reached through `import()` or from files already in this chunk.
     'RunDetails.tsx', 'runDetailsModel.ts', 'runDetailsCopy.ts', 'LeftAloneLine.tsx', 'leftAloneCopy.ts',
-    'CatalogueNeedYouRuns.tsx', 'FoundOutlinesLine.tsx', 'useSampleOutlines.tsx',
+    'CatalogueNeedYouRuns.tsx', 'FoundOutlinesLine.tsx', 'useSampleOutlines.tsx', 'keepableLookSize.ts',
   ].map(file => ({ chunk: 'project-methods' as const, match: 'exact' as const, path: `src/ui/projects/catalogue-flow/${file}` as const })),
   // The first row, the look-through and Details' spot-check counts: reached through `import()` from the project page.
   // The hooks, the walk order and the copy they share stay unpinned: the page imports them statically.
@@ -1609,6 +1640,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ...([
     'src/ui/projects/CullPreviewCanvas.tsx',
     'src/ui/projects/CullPreviewPane.tsx',
+    'src/ui/projects/CullRejectOthersButton.tsx',
     'src/ui/projects/cullModeCopy.ts',
     'src/ui/projects/cullPersistenceCopy.ts',
     'src/ui/projects/cullPreviewCache.ts',
@@ -3011,7 +3043,7 @@ export default defineConfig(({ command }) => {
   // routes are in place and gated either way.
   worker: {
     // A worker graph that reaches a reviewed photo worker must not build its own unreferenced IIFE copy of it.
-    plugins: () => [stripShaderComments(), exportJpegEncoderPlugin(), sharedCodecWorkersInWorkerPass(resolve(import.meta.dirname)), libheifFromPageChunk(), compositorPageOnlyInWorkerPass(), sharedLazyWasmWorkerPlugin(resolve(import.meta.dirname), sharedLazyWasmState), buildCache(import.meta.dirname)],
+    plugins: () => [stripShaderComments(), exportJpegEncoderPlugin(), sharedCodecWorkersInWorkerPass(resolve(import.meta.dirname)), libheifFromPageChunk(), compositorPageOnlyInWorkerPass(), convertPhotosWorkerPass(), sharedLazyWasmWorkerPlugin(resolve(import.meta.dirname), sharedLazyWasmState), buildCache(import.meta.dirname)],
     rollupOptions: {
       output: {
         // Worker builds use a separate Rollup pass, so they must independently

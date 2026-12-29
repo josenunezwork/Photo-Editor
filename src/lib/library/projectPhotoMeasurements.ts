@@ -2,7 +2,7 @@ import { currentFaceEvidence, photoMeasurementSourceKey, photoMeasurementFileKey
 import type { LibraryDocumentRef, LibraryProject } from './types';
 import type { CachedPhotoMeasurements, PhotoMeasurements } from './photoMeasurements';
 import type { PhotoMeasurementWorkerRequest } from './photoMeasurementWorker';
-import type { MeasuredProjectPhoto } from './projectPhotoTriage';
+import type { MeasuredProjectPhoto, PhotoUnmeasured } from './projectPhotoTriage';
 import { loadProjectStrict, mutateProject } from './libraryDb';
 import { projectPhotoPreviewFile } from './projectGridThumbnails';
 
@@ -31,6 +31,11 @@ function workerPoolSize(subject: boolean, uncachedCount: number): number {
   const cores = typeof navigator === 'object' && Number.isFinite(navigator.hardwareConcurrency) && navigator.hardwareConcurrency > 0
     ? navigator.hardwareConcurrency : 4;
   return Math.min(subject ? SUBJECT_WORKER_CAP : PLAIN_WORKER_CAP, Math.max(1, Math.floor(cores / 2)), uncachedCount);
+}
+
+/** A photo that was not measured, with the reason a person is told. An error without one comes from reading its file. */
+class UnmeasuredError extends Error {
+  constructor(readonly reason: PhotoUnmeasured, message: string) { super(message); }
 }
 
 const projectQueues = new Map<string, Promise<unknown>>();
@@ -112,19 +117,19 @@ async function measureProjectPhotos(projectId: string, options: MeasurementOptio
           finish();
           activeWorker.terminate();
           if (slot.worker === activeWorker) slot.worker = null;
-          reject(new Error('Measurement timed out.'));
+          reject(new UnmeasuredError('too-slow', 'Measurement timed out.'));
         }, WORKER_TIMEOUT_MS);
         activeCancels.add(abort);
         activeWorker.onmessage = (event: MessageEvent<{ evidence?: PhotoMeasurements }>) => {
           finish();
           if (event.data.evidence) resolve(event.data.evidence);
-          else reject(new Error('Photo could not be decoded.'));
+          else reject(new UnmeasuredError('not-readable', 'Photo could not be decoded.'));
         };
         activeWorker.onerror = () => {
           finish();
           activeWorker.terminate();
           if (slot.worker === activeWorker) slot.worker = null;
-          reject(new Error('Measurement worker failed.'));
+          reject(new UnmeasuredError('failed', 'Measurement worker failed.'));
         };
         const request: PhotoMeasurementWorkerRequest = {
           kind: 'photo-measurement', file, width: ref.width, height: ref.height, wasmUrl: options.wasmUrl, subject: options.subject === true,
@@ -172,7 +177,7 @@ async function measureProjectPhotos(projectId: string, options: MeasurementOptio
       for (const item of batch) {
         const live = liveById?.get(item.ref.id);
         if (!live || photoMeasurementSourceKey(live) !== item.sourceKey) {
-          results[item.index] = { id: item.ref.id, title: item.ref.title, evidence: null, unavailable: 'Photo changed during review.' };
+          results[item.index] = { id: item.ref.id, title: item.ref.title, evidence: null, unavailable: 'Photo changed during review.', unmeasured: 'changed' };
         } else {
           results[item.index] = { id: item.ref.id, title: live.title, evidence: item.evidence, sourceKey: item.sourceKey, fileKey: item.fileKey };
         }
@@ -181,7 +186,7 @@ async function measureProjectPhotos(projectId: string, options: MeasurementOptio
       if (aborting) return;
       const message = error instanceof Error ? error.message : 'Measurement unavailable.';
       for (const item of batch) {
-        results[item.index] = { id: item.ref.id, title: item.ref.title, evidence: null, unavailable: message };
+        results[item.index] = { id: item.ref.id, title: item.ref.title, evidence: null, unavailable: message, unmeasured: 'failed' };
       }
     }
   };
@@ -237,11 +242,11 @@ async function measureProjectPhotos(projectId: string, options: MeasurementOptio
       const loadErrorMessage = loadError instanceof Error ? loadError.message : 'Measurement unavailable.';
       for (const hit of preparedHits) {
         if (loadError) {
-          results[hit.index] = { id: hit.ref.id, title: hit.ref.title, evidence: null, unavailable: loadErrorMessage };
+          results[hit.index] = { id: hit.ref.id, title: hit.ref.title, evidence: null, unavailable: loadErrorMessage, unmeasured: 'failed' };
         } else {
           const live = liveById?.get(hit.ref.id);
           if (!live || photoMeasurementSourceKey(live) !== hit.sourceKey || live.sourceByteHash !== hit.ref.sourceByteHash) {
-            results[hit.index] = { id: hit.ref.id, title: hit.ref.title, evidence: null, unavailable: 'Photo changed during review.' };
+            results[hit.index] = { id: hit.ref.id, title: hit.ref.title, evidence: null, unavailable: 'Photo changed during review.', unmeasured: 'changed' };
           } else {
             results[hit.index] = { id: hit.ref.id, title: live.title, evidence: hit.evidence, sourceKey: hit.sourceKey, fileKey: hit.fileKey };
           }
@@ -267,7 +272,7 @@ async function measureProjectPhotos(projectId: string, options: MeasurementOptio
           options.signal?.throwIfAborted();
           const file = await projectPhotoPreviewFile(ref);
           options.signal?.throwIfAborted();
-          if (!file) throw new Error('Local photo is unavailable.');
+          if (!file) throw new UnmeasuredError('not-reached', 'Local photo is unavailable.');
           // Snapshot export creates a fresh File timestamp; its immutable tile id supplies freshness instead.
           const fileKey = ref.source.kind === 'snapshot' ? sourceKey : photoMeasurementFileKey(file);
           const cachedRef = reusableForRun(ref.photoMeasurements, sourceKey, fileKey, options.subject) ? ref.photoMeasurements : null;
@@ -286,7 +291,7 @@ async function measureProjectPhotos(projectId: string, options: MeasurementOptio
           if (pendingWrites >= FLUSH_BATCH_SIZE) void scheduleFlush(false);
         } catch (error) {
           if (options.signal?.aborted) return;
-          results[index] = { id: ref.id, title: ref.title, evidence: null, unavailable: error instanceof Error ? error.message : 'Measurement unavailable.' };
+          results[index] = { id: ref.id, title: ref.title, evidence: null, unavailable: error instanceof Error ? error.message : 'Measurement unavailable.', unmeasured: error instanceof UnmeasuredError ? error.reason : 'not-reached' };
           reportProgress();
         }
       };

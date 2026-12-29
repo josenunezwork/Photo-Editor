@@ -3,12 +3,16 @@ import { ASK_SET_REVIEW_THREAD_COPY as ASK_SET_REVIEW_COPY } from '@/ui/automati
 import { useCallback, useSyncExternalStore } from 'react';
 import type { AskMessage } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { isRecord } from '@/lib/guards';
+import { listJsonKeepingUnreadable } from '@/lib/platform/storedList';
+import { withRowsOfOtherWindows } from '@/lib/shell/savedColors';
 import { ASK_PROJECT_COPY } from './askProjectCopy';
 
 const PREFIX = 'gimpshop:ask-project-conversation:v1:';
 const LIMIT = 100;
 const EMPTY: readonly AskMessage[] = [];
 const cache = new Map<string, readonly AskProjectThreadLine[]>();
+/** Per thread, the lines this window last read or stored: they tell its own removals from another window's new lines. */
+const seenIds = new Map<string, readonly string[]>();
 const listeners = new Set<() => void>();
 export const askProjectConversationKey = (id: string, createdAt: number) => `${PREFIX}${encodeURIComponent(id)}:${createdAt}`;
 
@@ -56,34 +60,49 @@ export function projectConversationWords(messages: readonly AskProjectThreadLine
     ...(isAskProjectKeptFix(message) ? { keptPhotoId: message.keptPhotoId.slice(0, 160) } : {}),
   }));
 }
+/** Null for a stored line this version cannot read. */
+function parseLine(entry: unknown): AskProjectThreadLine | null {
+  return isRecord(entry)
+    && typeof entry.id === 'string' && (entry.role === 'user' || entry.role === 'assistant') && typeof entry.text === 'string'
+    && (entry.savedPhotos === undefined || isStoredAskSavedPhotos(entry.savedPhotos))
+    && (entry.reply === undefined || typeof entry.reply === 'string')
+    && (entry.requestOrdinal === undefined || Number.isSafeInteger(entry.requestOrdinal))
+    && (entry.photoIds === undefined || Array.isArray(entry.photoIds) && entry.photoIds.every(id => typeof id === 'string'))
+    && (entry.keptPhotoId === undefined || typeof entry.keptPhotoId === 'string')
+    ? projectConversationWords([entry as unknown as AskProjectThreadLine])[0]! : null;
+}
+function storedLines(encoded: string | null): readonly AskProjectThreadLine[] {
+  const raw: unknown = encoded ? JSON.parse(encoded) : [];
+  return Array.isArray(raw) ? raw.map(parseLine).filter(line => line !== null) : EMPTY;
+}
 export function readAskProjectConversation(key: string): readonly AskProjectThreadLine[] {
   const current = cache.get(key);
   if (current) return current;
   let messages: readonly AskProjectThreadLine[] = EMPTY;
-  try {
-    const raw: unknown = JSON.parse(localStorage.getItem(key) ?? 'null');
-    if (Array.isArray(raw) && raw.length <= LIMIT && raw.every(entry => isRecord(entry)
-      && typeof entry.id === 'string' && (entry.role === 'user' || entry.role === 'assistant') && typeof entry.text === 'string'
-      && (entry.savedPhotos === undefined || isStoredAskSavedPhotos(entry.savedPhotos))
-      && (entry.reply === undefined || typeof entry.reply === 'string')
-      && (entry.requestOrdinal === undefined || Number.isSafeInteger(entry.requestOrdinal))
-      && (entry.photoIds === undefined || Array.isArray(entry.photoIds) && entry.photoIds.every(id => typeof id === 'string'))
-      && (entry.keptPhotoId === undefined || typeof entry.keptPhotoId === 'string'))) {
-      messages = projectConversationWords(raw as unknown as readonly AskProjectThreadLine[]);
-    }
-  } catch { /* Unavailable storage leaves the current conversation usable. */ }
+  try { messages = storedLines(localStorage.getItem(key)).slice(-LIMIT); } catch { /* Unavailable storage leaves the current conversation usable. */ }
   cache.set(key, messages);
+  seenIds.set(key, messages.map(line => line.id));
   return messages;
 }
+/**
+ * Stores this window's thread. Lines another window stored since this one last read or wrote the thread stay, and so
+ * do lines this version cannot read. False when storage holds something other than a list.
+ */
 export function writeAskProjectConversation(key: string, messages: readonly AskProjectThreadLine[]): boolean {
   cache.set(key, messages);
   let saved = true;
-  try { localStorage.setItem(key, JSON.stringify(projectConversationWords(messages))); } catch { saved = false; }
+  try {
+    const encoded = localStorage.getItem(key);
+    const lines = withRowsOfOtherWindows(messages, storedLines(encoded), seenIds.get(key) ?? [], line => line.id);
+    localStorage.setItem(key, listJsonKeepingUnreadable(projectConversationWords(lines), encoded, parseLine));
+    seenIds.set(key, messages.map(line => line.id));
+  } catch { saved = false; }
   for (const listener of listeners) listener();
   return saved;
 }
 export function clearAskProjectConversation(key: string): boolean {
   cache.set(key, EMPTY);
+  seenIds.delete(key);
   let cleared = true;
   try { localStorage.removeItem(key); } catch { cleared = false; }
   for (const listener of listeners) listener();

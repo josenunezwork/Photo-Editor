@@ -37,6 +37,7 @@ import { closeChangeWords, useChangeWordsOpen } from './changeWordsState';
 import { announceAreaWhenAskIsReady, announceAskArea, CANVAS_ASK_COMMAND_ID } from './canvasContextMenu';
 import { isCanvasToolTarget, useCanvasPointerBoundary } from './hooks/useCanvasPointerBoundary';
 import { refuseWithoutPixelLayer } from './lockRefusal';
+import { refuseRedrawnLayer } from './hooks/paintRefusal';
 import { activeUnlockedRasterLayer } from './hooks/toolPressBlock';
 import { redoFromCopy } from './hooks/useDrawableTarget';
 import { installGraphicsRefusalNet } from './graphicsRefusalNet';
@@ -58,7 +59,7 @@ import { createRecoveryDeferredCleanup, type DeferredRecoveryCleanupEntry } from
 import { useRecoveryReview, type RecoveryRestoreReviewResult } from '@/ui/canvas/hooks/useRecoveryReview';
 import { useDocumentTabPreview } from '@/ui/canvas/hooks/useDocumentTabPreview';
 import { createRecoveryStorageRetry } from './recoveryStorageRetry';
-import { recoveryRestoreRefusal, restoreRecoveryBatch, type RecoveryRestoreBatchControls } from './recoveryRestoreBatch';
+import { recoveryCopyIsGone, recoveryRestoreRefusal, restoreRecoveryBatch, type RecoveryRestoreBatchControls } from './recoveryRestoreBatch';
 import {
   recoveryCleanupFailureMessage,
   recoveryCleanupRetryLabel,
@@ -77,7 +78,7 @@ import { editorSurfaceKeysSuspended, isEditableTarget } from '@/lib/shell/keymap
 import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';
-import { askSpotPointActive, markAskSpot } from './agent/askSpotPointPort';
+import { askSpotPointActive, askSpotStroke, markAskSpot, type AskClickCanvasPort } from './agent/askSpotPointPort';
 import { useHandCanvasPort } from './hand/handCanvasPort';
 import { useCanvasFitInsets } from './hooks/useCanvasFitInsets';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type SetStateAction } from 'react';
@@ -147,6 +148,7 @@ import {
 } from './engineErrorCopy';
 import type { ContextReopenOutcome, ContextReopenRequest } from './contextRestoreApply';
 import { checkpointAsResumed, copiesNewestFirst, dropLostSteps } from './contextRestoreLostSteps';
+import { createLostCardSessionHolder } from './lostCardSession';
 import { noteContextLost, noteContextPagesMoved, settleContextRestore, type ContextRestoreRefs } from './contextRestoreSettle';
 import { contextReopenSourceFor, forgetContextReopenSources, installPreparedReopen, prepareContextReopen, pruneContextReopenSources, releasePreparedContextReopen } from './hooks/contextReopenSources';
 import type { PreparedContextReopen } from './hooks/contextRestoreSource';
@@ -231,7 +233,7 @@ import { photoFrameTarget } from './photoFrameTarget';
 import { textMoveMarks } from './textMoveMarks';
 import { drawPhotoFrames } from './overlay/photoFramePainter';
 import { usePhotoFrames } from './hooks/usePhotoFrames';
-import { shouldPublishCanvasSizeDuringRecovery } from './transientDocumentLifecycle';
+import { shouldPublishCanvasSizeDuringRecovery, sourceDocumentDraftBlocksTransientDocument, sourceRasterEditSessionBlocksTransientDocument } from './transientDocumentLifecycle';
 import { MAX_LIBRARY_THUMBNAIL_BYTES, recentAssetId } from '@/lib/library/libraryDb';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import type { RecentFileKind } from '@/lib/recent/recentFiles';
@@ -431,7 +433,6 @@ import { showCutoutMend, useBackgroundReplacement } from './hooks/useBackgroundR
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { thumbnailImageBytes } from './snapshot/photoThumbnailEncode';
-import { sourceRasterEditSessionBlocksTransientDocument, sourceDocumentDraftBlocksTransientDocument } from './pixelOps/spatialContentAwareFill';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { shouldEvaluatePixelProvenance } from './overlay/pixelProvenancePlacement';
 import { NotificationCenterHost } from './overlay/NotificationCenterHost';
@@ -519,7 +520,7 @@ import { useCompositeSnapshot } from './hooks/useCompositeSnapshot';
 //   4. Active targets and chrome helpers        — Layer lookup and shell-state helpers keep target and document-tab presentation aligned.
 //   5. Mutation fences                          — Cancellation checks fail closed before raster work begins.
 //   6. Canvas coordinator                       — One closure owns refs and rAF loops, I/O, exports, spatial and whole-image ops, gateway input, and JSX (export and merge families: hooks/useCompositeExport.ts, hooks/useLayerMergeActions.ts).
-// Search for "── N." to jump. Readers that parse this file as text: documentByteAdmissionWiring.test.ts, recoverySessionDismissal.test.ts, pixelOps/spatialContentAwareFill.test.ts.
+// Search for "── N." to jump. Readers that parse this file as text: documentByteAdmissionWiring.test.ts, recoverySessionDismissal.test.ts, transientDocumentLifecycle.test.ts.
 // 2026-09-15 (ADR 0068 §2 addendum): the bottom-right view bar is overlay/CanvasViewBar.tsx and
 // the corner's four seat insets are overlay/canvasCornerSeats.ts, which also declares
 // CANVAS_PEEK_INSET_VARIABLE (re-exported here). A chmod-000 probe of this file failed 52 suites —
@@ -1032,18 +1033,7 @@ export function CanvasView() {
   const transientGpuTrimControllerRef = useRef<TransientGpuTrimController | null>(null);
   const contextRestorePendingRef = useRef(false);
   const contextResourceOwnerRef = useRef<ResourceManager | null>(null);
-  const resourceCheckpointRef = useRef<{
-    capturedAt: number;
-    signature: string;
-    pagedSignature: string;
-    snapshot: ResourceManagerSnapshot;
-    /** The tabs the snapshot was captured under, so a stale checkpoint can still be resumed. */
-    tabs: readonly DocumentTabSession[];
-    activeTabId: string;
-    savedSelections: unknown;
-  } | null>(null);
-  /** The checkpoint above while a newer copy lands; back in its place if the copy is refused. */
-  const setAsideCheckpointRef = useRef<typeof resourceCheckpointRef.current>(null);
+  const [resourceCheckpointRef] = useState(createLostCardSessionHolder);
   const contextRestoreNoticeRef = useRef<((message: string, policy?: NotificationPolicy) => void) | null>(null);
   const maskViewOpen = useMaskViewStore((state) => state.mode !== null);
   useEffect(() => useMaskViewStore.subscribe(() => { dirtyRef.current = true; }), []);
@@ -1428,16 +1418,17 @@ export function CanvasView() {
     editRef: inlineTextEditRef, inputRef: inlineTextAreaRef, sessionRef: inlineTextDraftSessionRef, setEdit: setInlineTextEdit,
     onStyleRefused: refuseInlineTextStyle, onUndoPlaced: () => undoPlacedWordsRef.current(), readUnder: readUnderNewText, words: wordsInShape,
   });
-  const sourceDocumentDraftIsActive = useCallback((): boolean => {
+  const sourceDocumentDraftIsActive = useCallback((forCopy = false): boolean => {
     const state = useEditorStore.getState();
-    return inlineTextEditRef.current !== null || sourceDocumentDraftBlocksTransientDocument({
+    return sourceDocumentDraftBlocksTransientDocument({
+      openText: inlineTextEditRef.current !== null,
       move: moveRef.current !== null,
       transform: interactionRef.current?.type === 'transform',
       opacityDraft: state.opacityDraft !== null,
       effectDraft: state.effectDraft !== null,
-    });
+    }, forCopy);
   }, [interactionRef, moveRef]);
-  const photoEditIsActive = useCallback((goingToAnotherPhoto: boolean): boolean => (
+  const photoEditIsActive = useCallback((goingToAnotherPhoto: boolean, forCopy = false): boolean => (
     sourceRasterEditSessionBlocksTransientDocument(strokeRef.current, cloneRef.current, liquifyRef.current)
     || healStrokeRef.current !== null
     || convolveRef.current !== null
@@ -1451,7 +1442,7 @@ export function CanvasView() {
     || (interactionRef.current !== null && !cropFrameAtRest(interactionRef.current)
       && !(goingToAnotherPhoto && draftWaitsForItsPhoto(interactionRef.current)))
     || moveRef.current !== null
-    || sourceDocumentDraftIsActive()
+    || sourceDocumentDraftIsActive(forCopy)
   ), [healStrokeRef, cloneRef, convolveRef, guideDragRef, interactionRef, liquifyRef, moveRef, quickMaskStrokeRef, smudgeRef, sourceDocumentDraftIsActive, strokeRef]);
   const sourceDocumentEditIsActive = useCallback((): boolean => photoEditIsActive(false), [photoEditIsActive]);
 
@@ -2795,7 +2786,7 @@ export function CanvasView() {
       compositorRef.current = null;
       setRenderPrecision(null);
     };
-  }, [activeDocumentTabIdRef, canvasGeneration, clearActiveTransientDocumentPreview, restoreWaitsForPhotoChange, healStrokeRef, cloneRef, convolveRef, documentTabsRef, liquifyRef, moveRef, pinchRef, revokeAllDisplayedTransientFrames, setInteraction, setResourceBridge, smudgeRef, sourceDocumentEditIsActive, strokeRef, tabTransitionRef, touchGesturePointerIdsRef, touchPointersRef, tabOperationBusyRef]);
+  }, [activeDocumentTabIdRef, canvasGeneration, clearActiveTransientDocumentPreview, restoreWaitsForPhotoChange, healStrokeRef, cloneRef, convolveRef, documentTabsRef, liquifyRef, moveRef, pinchRef, revokeAllDisplayedTransientFrames, setInteraction, setResourceBridge, smudgeRef, sourceDocumentEditIsActive, strokeRef, tabTransitionRef, touchGesturePointerIdsRef, touchPointersRef, tabOperationBusyRef, resourceCheckpointRef]);
 
   const applyCanvasStageSize = useCallback(() => {
     const container = containerRef.current;
@@ -4837,18 +4828,12 @@ export function CanvasView() {
     activeDocumentTabIdRef, compositorRef, documentTabsRef, tabTransitionRef, lastViewportActivityAtRef, syncLiveDocumentTab, refreshPagedTabBytes, showToast,
     rendererIsWhole: () => !!compositorRef.current && !compositorRef.current.isContextLost() && !renderHaltedRef.current && !contextRestorePendingRef.current,
     viewIsHeld: () => canvasInteractionState.panRef.current !== null || pinchRef.current !== null,
-    editIsHeld: () => sourceDocumentEditIsActive() || hasPendingRasterCommit() || hasActiveMaskPropertiesDraft(),
-    // A session resumed from an older checkpoint would overwrite the copy, or clear it. Without one a reload brings the copy back.
-    beforeLanding: (document) => {
-      const held = resourceCheckpointRef.current;
-      if (!held || held.tabs.some((tab) => tab.session?.document === document)) return;
-      setAsideCheckpointRef.current = held;
-      resourceCheckpointRef.current = null;
-    },
-    // Refused after all (the disk is full): the older session is still the best there is.
+    editIsHeld: () => photoEditIsActive(false, true) || hasPendingRasterCommit() || hasActiveMaskPropertiesDraft(),
+    beforeLanding: resourceCheckpointRef.beforeLanding,
     afterLanding: (landed) => {
-      if (!landed) resourceCheckpointRef.current ??= setAsideCheckpointRef.current;
-      setAsideCheckpointRef.current = null;
+      // The display may have come back while the session was set aside. That restore found none, and the browser does not tell again.
+      if (resourceCheckpointRef.afterLanding(landed) && contextRestorePendingRef.current
+        && canvasRef.current?.getContext('webgl2')?.isContextLost() === false) setCanvasGeneration((generation) => generation + 1);
     },
     onTabsSaved: (tabIds) => { deferredRecoveryCleanupRef.current.drainTabs(tabIds, runDeferredRecoveryCleanup); },
   });
@@ -4946,7 +4931,7 @@ export function CanvasView() {
           const captureStartedAt = performance.now();
           const snapshot = typeof compositor.captureResidentResourceSnapshotAsync === 'function'
             // The last checkpoint stays restorable until this capture is about to rewrite its pixel arrays.
-            ? await compositor.captureResidentResourceSnapshotAsync(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES, photoChange.signal, () => { resourceCheckpointRef.current = null; setAsideCheckpointRef.current = null; })
+            ? await compositor.captureResidentResourceSnapshotAsync(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES, photoChange.signal, resourceCheckpointRef.drop)
             : compositor.captureResidentResourceSnapshot(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES);
 
           if (captureStillCurrent()) {
@@ -4983,7 +4968,7 @@ export function CanvasView() {
     // only from the context and tab list this run started from.
     if (!captureStillAllowed()) return refused();
     return writeCopies();
-  }, [activeDocumentTabIdRef, documentTabsRef, sourceDocumentEditIsActive, syncLiveDocumentTab, tabTransitionRef, writeCopies]);
+  }, [activeDocumentTabIdRef, documentTabsRef, sourceDocumentEditIsActive, syncLiveDocumentTab, tabTransitionRef, writeCopies, resourceCheckpointRef]);
 
   useEffect(() => registerRecoveryCheckpointWriter(autosaveRecovery), [autosaveRecovery]);
 
@@ -5015,6 +5000,7 @@ export function CanvasView() {
     const result = await restoreRecoveryBatch(sessions, async (session) => {
       const refusal = recoveryRestoreRefusal(session, documentTabsRef.current, activeDocumentTabIdRef.current, useEditorStore.getState().document !== null);
       if (refusal) return refusal;
+      if (await recoveryCopyIsGone(session)) return 'elsewhere';
       const cleanupWitness = recoveryCheckpointWitnessFromOffer(session);
       let keepCheckpoint = false;
       let restoredTabId = null as string | null;
@@ -5066,6 +5052,7 @@ export function CanvasView() {
       lastViewportActivityAt: lastViewportActivityAtRef.current,
       gestureActive: canvasInteractionState.panRef.current !== null
         || pinchRef.current !== null
+        // Also for an open text: its session is refused while it is open, and Cancel would start no other autosave.
         || sourceDocumentEditIsActive()
         || hasPendingRasterCommit()
         || hasActiveMaskPropertiesDraft()
@@ -5113,7 +5100,7 @@ export function CanvasView() {
 
     return () => window.clearTimeout(timer);
   // A photo change ends the autosave it finds running, also one that comes back to this photo: `documentTabsBusy` arms the next.
-  }, [autosaveDeferMs, autosaveRecovery, dirty, document, documentTabsBusy, history]);
+  }, [autosaveDeferMs, autosaveRecovery, dirty, document, documentTabsBusy, history, resourceCheckpointRef]);
 
   const hasInlineTextDraft = useCallback((documentId: string) => inlineTextEditRef.current?.documentId === documentId, []);
   const {
@@ -5728,6 +5715,7 @@ export function CanvasView() {
       refuseWithoutPixelLayer(showToast, 'Select a pixel layer to cut pixels.');
       return;
     }
+    if (refuseRedrawnLayer(showToast, currentDocument, layer)) return;
     const blocked = fullResolutionBlockReason(currentDocument.id);
     if (blocked) {
       showToast(blocked, 'info');
@@ -5971,6 +5959,8 @@ export function CanvasView() {
       if (!compositor || !currentDocument || !resourceBridge || !layer) {
         return canvasActionNoOp(refuseWithoutPixelLayer(showToast, messages.noLayer), revisionBefore);
       }
+      const redrawn = refuseRedrawnLayer(showToast, currentDocument, layer);
+      if (redrawn) return canvasActionNoOp(redrawn, revisionBefore);
       if (!layerHasVisibleAncestry(currentDocument, layer)) {
         showToast(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');
         return canvasActionNoOp(HIDDEN_DRAWABLE_EDIT_NOTICE, revisionBefore);
@@ -6186,6 +6176,8 @@ export function CanvasView() {
       || !bridge.applyImageRegion || !document.selection) {
       return canvasActionNoOp(refuseWithoutPixelLayer(showToast, 'Select a pixel layer and the area around the eye first.'), document?.revision ?? null);
     }
+    const redrawn = refuseRedrawnLayer(showToast, document, layer);
+    if (redrawn) return canvasActionNoOp(redrawn, document.revision);
     if (!layerHasVisibleAncestry(document, layer)) {
       showToast(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');
       return canvasActionNoOp(HIDDEN_DRAWABLE_EDIT_NOTICE, document.revision);
@@ -7600,6 +7592,7 @@ export function CanvasView() {
           uploadMaskDataTopDown: (id, width, height, data) => renderer.uploadMaskDataTopDown(id, width, height, data),
           readCompositePixelsSrgb: document => renderer.readCompositePixelsSrgb(document),
           readEarlierCompositePixelsSrgb: (...args) => renderer.readEarlierCompositePixelsSrgb(...args),
+          readStoredPicture: async (...args) => (await import('./snapshot/storedLayersPicture')).readStoredPicture(renderer, ...args),
           maxTextureSize: renderer.caps.maxTextureSize,
         } : null;
       },
@@ -7772,15 +7765,19 @@ export function CanvasView() {
     (file: File, mode?: FilePickerMode) => openImageInDocumentTab(file, mode, { recordRecent: false, pasted: true }),
     [openImageInDocumentTab],
   );
+  const askClickPort = (): AskClickCanvasPort | null => {
+    const renderer = compositorRef.current;
+    return renderer ? {
+      renderer, redraw: () => { dirtyRef.current = true; }, preview: previewTransientDocument,
+      awaitDisplayed: (owner, lease) => awaitDisplayedTransientFrame(owner, lease).then(Boolean),
+    } : null;
+  };
   const canvasInteractionHandlers = useCanvasInteraction({
     askSpotPointActive,
-    markAskSpot: point => {
-      const renderer = compositorRef.current;
-      return markAskSpot(point, renderer ? {
-        renderer, redraw: () => { dirtyRef.current = true; }, preview: previewTransientDocument,
-        awaitDisplayed: (owner, lease) => awaitDisplayedTransientFrame(owner, lease).then(Boolean),
-      } : null);
-    },
+    markAskSpot: point => markAskSpot(point, askClickPort()),
+    askTakesStroke: () => askSpotStroke() !== null,
+    drawAskStroke: (host, points) => askSpotStroke()?.draw(host, points),
+    endAskStroke: points => askSpotStroke()?.end(points, askClickPort()),
     straightPaintGesture: straightPaintGesture.gesture,
     zoomRegionGesture: zoomRegionGesture.gesture,
     activeEditTarget,

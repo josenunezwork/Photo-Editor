@@ -76,7 +76,9 @@ On a person, **Recolor** takes the garment you clicked and leaves skin and hair 
 part that finds objects (97 MB, once). It runs on your computer. With **Not Now** you can still use the brush.
 
 "Take the lamp out" is done with a click: Ask says "Click the lamp", you click it, and Ask fills the place from what is
-around it. For "the lamp and the mug" you click each. If a piece stays, press **Click What Is Left**; **Undo** brings it
+around it. You can also paint over the thing, or draw a ring around it: then just that goes, and no download is needed
+to find it. For "the lamp and the mug" you do this for each. If a piece stays, click or paint over that too, and press
+**Done** at the end; **Undo** brings it
 back. This works on your computer, best with the part that finds objects: Ask offers that download at your first click.
 With **Not Now** Ask goes by color and edges, and changes nothing where it cannot tell the thing from what is around it.
 Thin or see-through things often need the brush.

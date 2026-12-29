@@ -33,7 +33,9 @@ import { isAskKeepConfirmation } from '@/lib/automation/agent/creativePartner/st
 import { askEngineOpenRoute, askEngineOpenTarget, allowsPaidImages, type AskEngineOpenRoute, type AskEngineOpenTarget } from '@/ui/automation/agentRun/creative/partner/askEngineOpenRoute';
 import { askProjectLookPort, askProjectLookRevision } from './askProjectLookPort';
 import { ASK_PROJECT_STORAGE_CLEAR, askProjectStorageFailed, recordAskProjectStorage, type AskProjectStorageFlag } from './askProjectStorageFlag';
+import { sureCommands } from '@/lib/command/askEditorCommands';
 import { askProjectExportRequest, askProjectExportPhotos } from '@/lib/command/askProjectExport';
+import { isSwitchedProjectCommandTwin } from '@/lib/command/projectCommandTwins';
 import { isAskHoldWhyQuestion } from '@/ui/automation/agentRun/creative/partner/askProjectHoldWhy';
 import { readAskHoldWhyAnswer } from '@/ui/automation/agentRun/creative/partner/useAskProjectEarlierChoices';
 import { imageEngineFallbackKind } from '@/lib/command/imageEngineFallbackKind';
@@ -2444,6 +2446,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         if (compiled) { void askSet.startSetDraft(compiled, recordSetSubmission(input.text, compiled.engineStepWords === null)); return { code: 'accepted' as const }; }
         if (rawCompiled) return replyWithoutEdit(input, ASK_UNREADABLE_REPLY);
       }
+      // "Download the photos" on a project page: the turn is recorded, and its button opens the project's own Export.
+      if (projectWorkspace && currentDocumentId === null && sureCommands(commandCatalog.getCommands(), input.text).some(isSwitchedProjectCommandTwin)) return replyWithoutEdit(input, ASK_UNREADABLE_REPLY);
       if (askSet.view.open && askSet.view.settled) askSet.close();
       if (generalImageTasksAvailable && !generalImageOpen && currentDocumentId && (isExplicitImageEngineRequest(input.text) || isGlassRealismEdit(input.text))) {
         retireInitialRequest();

@@ -3,8 +3,6 @@ import { type Layer } from '@/model/Layer';
 import type { RectShape, Selection } from '@/model/Selection';
 import type { RgbaColor } from '@/lib/color/color';
 import { integerSourceToDocumentOffset, prepareSourceToDocumentPoint, tryDocumentToSourcePoint } from '@/lib/layer/layerTransform';
-import { type CarveImage } from '@/lib/bilinearResample';
-import type { ToastTone } from '@/ui/canvas/CanvasActionsContext';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 
 export interface DrawableTarget {
@@ -199,25 +197,6 @@ export function coverageFromSelection(
   return pixels;
 }
 
-/** Fills a region's hole pixels in place at a (possibly downscaled) resolution. */
-type RegionFillFn = (region: CarveImage, holeMask: Uint8Array) => CarveImage;
-
-interface RegionFillConfig {
-  /** Source margin (px) added around the selection's bounding box, from the hole size. */
-  margin: (holeW: number, holeH: number) => number;
-  /** Working-resolution cap (long edge) the fill runs at; results upscale to exact. */
-  cap: number;
-}
-
-type RegionFillResult =
-  /**
-   * `rect` is the exact bounding box (layer pixel space) of the selected pixels
-   * the fill may have rewritten; every texel outside it is byte-identical to
-   * `sourcePixels`. Callers use it to scope the upload and the retained history.
-   */
-  | { output: Uint8Array; rect: { x: number; y: number; w: number; h: number } }
-  | { skip: { message: string; tone: ToastTone } };
-
 /**
  * The average colour of the sample box. Each pixel counts by its own alpha, so
  * the empty pixels beside a cut-out edge do not darken the colour picked there.
@@ -297,5 +276,3 @@ export function intersectRects(a: RectShape, b: RectShape): RectShape | null {
     h: y1 - y0,
   };
 }
-
-export type { RegionFillConfig, RegionFillFn, RegionFillResult };

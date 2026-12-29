@@ -671,12 +671,17 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
   'photos.pick': {
     good: { max: 100 },
     badRequests: [{ max: 0 }, { max: 101 }, { max: 1.5 }, { max: '3' }, {}, { max: 3, album: 'All' }],
-    goodReply: { items: [{ name: 'IMG_0001.HEIC', bytes: BYTES, width: 4032, height: 3024 }, { name: 'b.jpg', bytes: BYTES }] },
+    goodReply: { items: [{ name: 'IMG_0001.HEIC', bytes: BYTES, width: 4032, height: 3024 }, { name: 'b.jpg', bytes: BYTES }], left: ['IMG_0002.cr2'] },
     badReplies: [
-      { items: [{ name: 'a.jpg', bytes: BYTES, assetId: 'x' }] }, { items: [{ name: '../a.jpg', bytes: BYTES }] },
+      { items: [], waiting: 0 }, { items: [], waiting: 101 }, { items: [], left: ['../a.jpg'] }, { items: [], left: 1 }, { items: [{ name: 'a.jpg', bytes: BYTES, assetId: 'x' }] }, { items: [{ name: '../a.jpg', bytes: BYTES }] },
       { items: [{ name: 'a.jpg', bytes: new Uint8Array(0) }] }, { items: [{ name: 'a.jpg', bytes: BYTES, width: 0 }] },
       { items: new Array(101).fill({ name: 'a.jpg', bytes: BYTES }) }, { items: [], ok: false },
     ],
+  },
+  'photos.next': {
+    good: {}, badRequests: [{ max: 3 }],
+    goodReply: { items: [{ name: 'c.jpg', bytes: BYTES }], left: [], waiting: 3 },
+    badReplies: [{ items: [{ name: '../a.jpg', bytes: BYTES }] }, { waiting: 1 }],
   },
   'login.get': { good: {}, badRequests: [{ openAtLogin: true }], goodReply: { openAtLogin: false }, badReplies: [{ openAtLogin: 'yes' }, {}, { openAtLogin: true, hidden: true }] },
   'login.set': {

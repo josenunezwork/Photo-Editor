@@ -7,6 +7,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+import { refusedChangeWords } from '@/ui/primitives/confirmDialogCopy';
 import { ProjectCard } from './ProjectCard';
 import { ProjectDuplicateDialog } from './ProjectDuplicateDialog';
 import { PROJECT_CARD_COPY as COPY } from './projectCardCopy';
@@ -131,6 +132,15 @@ describe('parent-owned project duplication', () => {
     expect(screen.queryByText('x'.repeat(1024))).toBeNull();
     expect(screen.queryByRole('button', { name: COPY.duplicateOpen })).toBeNull();
     expect(duplicateProject).toHaveBeenCalledTimes(1);
+  });
+
+  it('says why when a full device certainly made no copy', async () => {
+    const full = Object.assign(new Error('full'), { name: 'QuotaExceededError' });
+    useLibraryStore.setState({ duplicateProject: vi.fn(async () => { throw full; }) });
+    render(<Harness />);
+    await begin();
+    expect(await screen.findByText(refusedChangeWords(full, ''))).toBeTruthy();
+    expect(screen.queryByText(COPY.duplicateUnconfirmed)).toBeNull();
   });
 
   it('retains created history when the exact copy disappears instead of opening an identically named project', async () => {

@@ -2,6 +2,7 @@
 // the node-environment vitest suite can cover the command-title, hub-scope, and
 // requires-input rules directly.
 
+import { isProjectPageActive, isSwitchedProjectCommandTwin } from '@/lib/command/projectCommandTwins';
 import { menuCommandsCopy } from './menuCommandsCopy';
 
 /**
@@ -72,6 +73,7 @@ export interface HubPaletteCommandAvailabilityInput {
   readonly disabledReason?: string;
   readonly enabled: boolean;
   readonly group: string;
+  readonly id?: string;
   readonly title: string;
 }
 
@@ -83,13 +85,20 @@ export interface HubPaletteCommandAvailability {
 /**
  * Share the menu's Hub allowlist and keep the workspace switch and navigation
  * commands available in search. Editor commands stay discoverable while the Hub
- * covers the editor, without targeting an obscured document.
+ * covers the editor, without targeting an obscured document. Commands with an
+ * active project twin (currently export) stay available on an open project page
+ * instead of refusing with "Return to the editor first".
  */
 export function hubPaletteCommandAvailability(
   command: HubPaletteCommandAvailabilityInput,
   hubOpen: boolean,
   hasDocument = true,
+  onProjectPage = isProjectPageActive(),
 ): HubPaletteCommandAvailability {
+  if (hubOpen && onProjectPage && isSwitchedProjectCommandTwin(command)) {
+    return { enabled: true };
+  }
+
   const isHubSafe = isHubMenuCommandTitle(command.group, command.title)
     || (command.group === 'File' && HUB_FILE_PALETTE_COMMAND_TITLES.includes(command.title))
     || (command.group === 'Edit' && HUB_EDIT_PALETTE_COMMAND_TITLES.includes(command.title))

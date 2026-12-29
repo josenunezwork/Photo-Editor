@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { refusedChangeWords } from '@/ui/primitives/confirmDialogCopy';
 
 interface DuplicateSource { readonly id: string; readonly name: string; }
 export type ProjectDuplicateView =
@@ -75,8 +76,9 @@ export function useProjectDuplicateWorkflow() {
       const next: ProjectDuplicateView = copy ? { source: request.view.source, phase: 'created',
         copy: { id: copy.id, name: copy.name, count: copy.documents.length } } : { source: request.view.source, phase: 'unavailable' };
       publish(request, next);
-    } catch {
-      publish(request, { source: request.view.source, phase: 'unconfirmed' });
+    } catch (error) {
+      const reason = refusedChangeWords(error, '');
+      publish(request, { source: request.view.source, phase: 'unconfirmed', ...(reason ? { reason } : {}) });
     } finally {
       request.pending = false;
       if (owner.current === request) {

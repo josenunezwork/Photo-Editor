@@ -69,6 +69,7 @@ export function loadHandImage(filePath: string): LoadedHandImage {
   const bytes = new Uint8Array(readFileSync(filePath));
   const rawCamera = readCameraData(bytes);
   const cameraData = rawCamera instanceof Uint8Array ? rawCamera : null;
+  if (rawCamera === 'left-out') console.error('The camera data of this photo could not be carried over: the new file has no place, date or camera in it.');
 
   if (isTiffSignature(bytes)) {
     const dims = readTiffDimensions(bytes);

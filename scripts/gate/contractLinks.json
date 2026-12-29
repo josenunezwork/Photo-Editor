@@ -273,6 +273,25 @@
       "scopes": ["fast", "gate"]
     },
     {
+      "test": "src/ui/canvas/contextRefusedCapture.test.ts",
+      "reason": "Runs the autosave cut from CanvasView's source, so a change there cannot bring back an older photo after a lost display.",
+      "include": ["^src/ui/canvas/CanvasView\\.tsx$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
+      "test": "src/ui/canvas/everyRecoveryBreak.test.ts",
+      "reason": "Runs the autosave cut from CanvasView's source, so a change there cannot lose stored work when something breaks.",
+      "include": ["^src/ui/canvas/CanvasView\\.tsx$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
+      "test": "src/ui/canvas/everyRecoveryBreak.heavy.test.ts",
+      "reason": "Tries every order of breaks on the recovery copies, so a change to any of their parts cannot lose stored work.",
+      "include": ["^src/ui/canvas/(?:CanvasView\\.tsx|lostCardSession\\.ts|contextRestore(?:Apply|Plan)\\.ts|recovery(?:CheckpointWriter|CopySchedule|DeferredCleanup)\\.ts)$", "^src/lib/platform/(?:sessionRecovery|recovery[^/]*|storageOutlivesWindow|workspaceErasedElsewhere)\\.ts$"],
+      "exclude": ["\\.test\\.ts$"],
+      "scopes": ["gate"]
+    },
+    {
       "test": "src/ui/dialogs/accounts/desktopAccountsActions.test.ts",
       "reason": "Runs git grep across src/ so desktop account and engine channels are called only via desktopAccountsActions.",
       "include": ["^src/.*\\.tsx?$"],

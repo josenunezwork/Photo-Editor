@@ -14,7 +14,6 @@ const WIDE_BLUR = /^clarity: wide \(long\)/;
 const LAST_BIT: Readonly<Record<string, number>> = {
   'color-balance, hue-saturation (swatches)': 1,
   'shadows-highlights, hue-saturation (swatches)': 1,
-  'vignette, shadows-highlights (swatches)': 1,
   'temperature, exposure, shadows-highlights (scene)': 4,
 };
 

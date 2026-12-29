@@ -156,7 +156,7 @@ import { noteMeasuredOnPhoto } from '@/lib/effect/measuredOnPhoto';
 import type { CloneSource } from '@/lib/shell/cloneSource';
 import { adjustmentUnavailable, type AdjustmentNode, type AdjustmentOpType, type AdjustmentParamValue } from '@/model/AdjustmentNode';
 import type { Homography } from '@/lib/homography';
-import { addAdjustments, layerUnitMap, moveAdjustmentArea, rebaseAdjustmentAreas, remapAdjustmentAreas } from '@/model/AdjustmentArea';
+import { layerUnitMap, moveAdjustmentArea, rebaseAdjustmentAreas, remapAdjustmentAreas } from '@/model/AdjustmentArea';
 import { normalizeLayoutFrames, type LayoutFrame } from '@/model/LayoutFrame';
 import {
   bumpRevision,
@@ -171,7 +171,8 @@ import {
 import { lutAssetByteLength, type LutAsset } from '@/model/LutAsset';
 import { buildLutEffect } from '@/lib/layer/lutEffect';
 import { activeLayerOf, createAdjustmentLayer, createGroupLayer, createId, createRasterLayer, createSmartObjectContent, createTextContent, findLayerById, isTextBendActive, layerSourceSize, normalizeBlendIf, normalizeTextRuns, parseTextBend, parseTextTypographyDefaults, type AdjustmentScope, type BlendIf, type Layer, type TextContent } from '@/model/Layer';
-import { canLayerClipToBelow } from '@/model/LayerClipping';
+import { canLayerClipToBelow, insertionIndexAboveClippingRun } from '@/model/LayerClipping';
+import { addAdjustmentsOverRepairs, topRepairOver } from '@/lib/layer/repairLayers';
 import { applyTextSplices, type TextSplice, type TextSpliceFailureReason } from '@/lib/text/textSplice';
 import { keepTextLinesInPlace } from '@/lib/text/textLinePlace';
 import { calmSpotAndShadeForNewText, type ReadableText } from '@/lib/text/readableText';
@@ -4225,6 +4226,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     return true;
   };
 
+  /** What is chosen after an adjustment was added, and after its Undo: the layer it was given over the repairs of a photo, if any, alone. */
+  const chosenByAdding = (before: Document, after: Document) => after.activeLayerId === before.activeLayerId || !after.activeLayerId
+    ? { done: undefined, undone: undefined }
+    : { done: [after.activeLayerId], undone: [...get().selectedLayerIds] };
+
   const appendConfiguredNode = (node: AdjustmentNode, label: string) => {
     settleRasterEditsBeforeHistoryMoves();
     const before = get().document;
@@ -4234,18 +4240,18 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       return;
     }
 
-    const added = addAdjustments(before, layer.id, [node]);
+    const added = addAdjustmentsOverRepairs(before, layer, [node], label);
     if (!added.ok) return tellRefusedEdit(added.message);
-    const after = added.document;
+    const after = added.document, chosen = chosenByAdding(before, after);
 
     executeCommand({
       label,
       do: () => {
-        setDocumentFromCommand(after);
+        setDocumentFromCommand(after, undefined, chosen.done);
         set({ effectSoloTarget: null, selectedEffectId: node.id });
       },
       undo: () => {
-        setDocumentFromCommand(before);
+        setDocumentFromCommand(before, undefined, chosen.undone);
         set({ effectSoloTarget: null, selectedEffectId: null });
       },
     });
@@ -7029,23 +7035,23 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
       const node = newNodeForPhoto(type, before, settings);
       const label = opDisplayLabel(type);
-      const added = addAdjustments(before, layer.id, [node]);
+      const added = addAdjustmentsOverRepairs(before, layer, [node], label);
       if (!added.ok) return tellRefusedEdit(added.message);
-      const after = maskRoom.give(before, added.document);
+      const after = maskRoom.give(before, added.document), chosen = chosenByAdding(before, after);
       const command: Command = {
         icon: 'adjustment',
         label: 'Add ' + label,
         do: () => {
-          setDocumentFromCommand(after);
+          setDocumentFromCommand(after, undefined, chosen.done);
           set({ effectSoloTarget: null, selectedEffectId: node.id });
         },
         undo: () => {
-          setDocumentFromCommand(before);
+          setDocumentFromCommand(before, undefined, chosen.undone);
           set({ effectSoloTarget: null, selectedEffectId: null });
         },
       };
       maskRoom.follow(command, before, after);
-      attachOperatorHistoryRecipeMintWitnessV1(command, before, after, operatorNodeRecipeMintV1(node, false));
+      attachOperatorHistoryRecipeMintWitnessV1(command, before, after, operatorNodeRecipeMintV1(node, after.activeLayerId !== layer.id));
       executeCommand(command);
     },
     addLutEffect: (asset, expected, review) => {
@@ -7086,18 +7092,18 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       );
       if (nodes.length === 0) return;
 
-      const added = addAdjustments(before, layer.id, nodes);
+      const added = addAdjustmentsOverRepairs(before, layer, nodes, captured.label);
       if (!added.ok) return tellRefusedEdit(added.message);
-      const after = added.document;
+      const after = added.document, chosen = chosenByAdding(before, after);
       const lastId = nodes[nodes.length - 1]?.id ?? null;
       executeCommand({
         label: 'Apply ' + captured.label,
         do: () => {
-          setDocumentFromCommand(after, options?.isolationToken);
+          setDocumentFromCommand(after, options?.isolationToken, chosen.done);
           set({ effectSoloTarget: null, selectedEffectId: lastId });
         },
         undo: () => {
-          setDocumentFromCommand(before, options?.isolationToken);
+          setDocumentFromCommand(before, options?.isolationToken, chosen.undone);
           set({ effectSoloTarget: null, selectedEffectId: null });
         },
       }, options);
@@ -7202,6 +7208,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (autoReadable) layer = layerWithReadableText(layer, autoReadable);
       if (get().document !== before || get().history !== beforeState.history
         || get().documentReplacementEpoch !== beforeState.documentReplacementEpoch || get().resourceBridge !== beforeState.resourceBridge) return;
+      if (Math.max(layer.sourceSize.w, layer.sourceSize.h) > (beforeState.resourceBridge?.maxTextureSize ?? Infinity)) { tellRefusedEdit(TEXT_SOURCE_GROWTH_REFUSAL); return; }
       const index = insertionIndexForWords(before, layer.parentId);
       if (!admitDocumentGrowthOrWarn(before, insertLayer(before, layer, index))) return;
 
@@ -7949,14 +7956,15 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const beforeSelectedEffectId = get().selectedEffectId;
       const node = newNodeForPhoto(type, before, settings);
       const label = opDisplayLabel(type);
+      const repair = topRepairOver(before, activeLayerOf(before));
       const layer = createAdjustmentLayer({
         name: label,
         width: before.width,
         height: before.height,
         effects: [node],
-        parentId: parentForNewLayer(before),
+        parentId: repair ? repair.parentId : parentForNewLayer(before),
       });
-      const index = insertionIndexAboveActive(before, layer.parentId);
+      const index = repair ? insertionIndexAboveClippingRun(before.layers, repair.id, repair.parentId) : insertionIndexAboveActive(before, layer.parentId);
       // The selection becomes the layer's mask and is cleared: left live it would multiply the soft edges twice,
       // and without the mask the adjustment would flood the photo on Deselect.
       // Agents get the same clearing as people. One revision step, not setDocumentSelection's second one: recordings

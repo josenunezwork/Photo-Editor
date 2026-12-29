@@ -4,10 +4,11 @@ import { canvasPointMoveOf, tiePointMove, type CanvasPointMove } from '@/lib/doc
 import { followPixelMoves } from '@/lib/document/layerPixelRecord';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { carryDraftPointTime } from '@/lib/shell/canvasDraftUndo';
+import { moveCloneSource } from '@/lib/shell/cloneSource';
 import { penDraftToVectorPath } from '@/lib/shell/penDraft';
 import { publishActivePenDraft } from '@/lib/text/activePenDraft';
 import type { ToolId } from '@/model/toolRegistry';
-import type { Size } from '@/model/types';
+import type { Point, Size } from '@/model/types';
 import { historyBaselineToken, type HistoryState } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
 import { penPathLeftBehindMessage } from '@/ui/canvas/textEditCopy';
@@ -65,16 +66,19 @@ function pointStepsBetween(before: HistoryState, after: HistoryState): PointStep
     });
 }
 
+/** Whether the steps, one after the other, lead a photo of the size `at` to the size `now`. */
+function stepsLeadTo(at: Size, steps: readonly PointStep[], now: Size): boolean {
+  for (const { move, way } of steps) {
+    if (!sameSize(at, way === 'forward' ? move.from : move.to)) return false;
+    at = way === 'forward' ? move.to : move.from;
+  }
+  return sameSize(at, now);
+}
+
 /** The path where the steps took the picture, or `null` when they do not account for the photo's new size. */
 function followPhoto({ path, size }: KeptPath, steps: readonly PointStep[], now: Size): KeptPath | null {
-  let at = size;
-  let { anchors } = path;
-  for (const step of steps) {
-    if (!sameSize(at, step.way === 'forward' ? step.move.from : step.move.to)) return null;
-    anchors = movedAnchors(anchors, step);
-    at = step.way === 'forward' ? step.move.to : step.move.from;
-  }
-  if (!sameSize(at, now)) return null;
+  if (!stepsLeadTo(size, steps, now)) return null;
+  const anchors = steps.reduce(movedAnchors, path.anchors);
   return { path: anchors === path.anchors ? path : { ...path, anchors, cursor: null, drag: undefined }, size: now };
 }
 
@@ -82,10 +86,11 @@ function followPhoto({ path, size }: KeptPath, steps: readonly PointStep[], now:
  * Puts an unfinished Pen path away when another tool or photo takes the canvas, and brings it back when the Pen
  * returns to the photo it was drawn on. The anchor array is handed back unchanged: Undo and Redo know each point
  * by its anchor object, so a copy would lose their place. A crop, a resize or a turn of the photo moves the path
- * with the picture, shown or put away, and Undo of it moves the path back.
+ * with the picture, shown or put away, and Undo of it moves the path back. The source of Clone and Healing goes along.
  */
-export function usePenPutAway({ activeTool, containerRef, documentId, interactionRef, setInteraction, showToast }: {
+export function usePenPutAway({ activeTool, cloneAlignedOffsetRef, containerRef, documentId, interactionRef, setInteraction, showToast }: {
   activeTool: ToolId;
+  cloneAlignedOffsetRef: MutableRefObject<Point | null>;
   containerRef: MutableRefObject<HTMLElement | null>;
   documentId: string | null;
   interactionRef: MutableRefObject<CanvasInteraction>;
@@ -116,6 +121,12 @@ export function usePenPutAway({ activeTool, containerRef, documentId, interactio
     photoRef.current = now;
     const steps = pointStepsBetween(previous.history, state.history);
     if (steps.length === 0 && sameSize(photo.size, now.size)) return;
+    if (state.cloneSource?.documentId === now.id) {
+      const moved = stepsLeadTo(photo.size, steps, now.size)
+        ? moveCloneSource(state.cloneSource, cloneAlignedOffsetRef.current, steps.map(({ move, way }) => move[way])) : null;
+      cloneAlignedOffsetRef.current = moved?.alignedOffset ?? null;
+      state.setCloneSource(moved?.source ?? null);
+    }
     const open = interactionRef.current;
     const live = open?.type === 'pen' && drawnOnRef.current === now.id ? open : null;
     const kept = live ? { path: live, size: photo.size } : keptRef.current.get(now.id);
@@ -127,7 +138,7 @@ export function usePenPutAway({ activeTool, containerRef, documentId, interactio
     } else if (followed) keptRef.current.set(now.id, followed);
     else keptRef.current.delete(now.id);
     if (!followed) showToastRef.current(penPathLeftBehindMessage, 'info');
-  }), [interactionRef, setInteraction]);
+  }), [cloneAlignedOffsetRef, interactionRef, setInteraction]);
 
   useEffect(() => {
     const drawnOn = drawnOnRef.current;

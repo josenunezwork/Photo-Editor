@@ -20,6 +20,7 @@ import {
   assertAdaptiveEnvelopeFingerprint,
   validateProjectBatchSubmissionReview,
   type AutomationJobControlAction,
+  type AutoResumeBlocker,
   type AutomationJobHeartbeatTimer,
   type AutomationJobMutationResult,
   type AutomationJobRecord,
@@ -677,35 +678,35 @@ export async function queryOnlyReadPermission(handle: FileSystemFileHandle): Pro
 }
 
 /**
- * Whether a Look run orphaned by a closed tab may continue here without a
- * person: the project is the one the run was made for, every remaining photo
- * still exists, and each on-disk photo is readable now. Only
+ * What keeps a Look run orphaned by a closed tab from continuing here without a
+ * person, or `null`: the project must be the one the run was made for, every remaining
+ * photo must still exist, and each on-disk photo must be readable now. Only
  * `queryPermission` is asked; a prompt needs the person's click, and a run
  * that cannot read its photos would mark them all skipped.
  */
-export async function canAutoResumeProjectMethod(
+export async function findProjectMethodAutoResumeBlocker(
   job: AutomationJobRecord,
   loadProject: (projectId: string) => Promise<LibraryProject | null>,
   readable: (handle: FileSystemFileHandle) => Promise<boolean> = queryOnlyReadPermission,
-): Promise<boolean> {
+): Promise<AutoResumeBlocker | null> {
   const { plan, batchSummary } = job;
   const scope = plan.projectMethod;
-  if (plan.kind !== 'project-method-v1' || plan.target.kind !== 'project' || !scope || !batchSummary) return false;
+  if (plan.kind !== 'project-method-v1' || plan.target.kind !== 'project' || !scope || !batchSummary) return 'uncertain-ledger';
   const { nextOrdinal } = batchSummary;
-  if (!Number.isInteger(nextOrdinal) || nextOrdinal < 0 || nextOrdinal > scope.targets.length) return false;
+  if (!Number.isInteger(nextOrdinal) || nextOrdinal < 0 || nextOrdinal > scope.targets.length) return 'uncertain-ledger';
   let project: LibraryProject | null;
   try {
     project = await loadProject(plan.target.projectId);
   } catch {
-    return false;
+    return 'library-unreadable';
   }
-  if (!project || project.createdAt !== scope.projectCreatedAt) return false;
+  if (!project || project.createdAt !== scope.projectCreatedAt) return 'project-gone';
   for (const target of scope.targets.slice(nextOrdinal)) {
     const ref = project.documents.find((document) => document.id === target.documentRefId);
-    if (!ref || ref.source.kind === 'placeholder') return false;
-    if (ref.source.kind === 'handle' && !await readable(ref.source.handle)) return false;
+    if (!ref || ref.source.kind === 'placeholder') return 'photo-gone';
+    if (ref.source.kind === 'handle' && !await readable(ref.source.handle)) return 'photos-need-access';
   }
-  return true;
+  return null;
 }
 
 type CaptureLibrarySnapshot = NonNullable<Parameters<typeof createProjectLookRolloutGateV1>[0]['captureLibrarySnapshot']>;
@@ -864,7 +865,7 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
         return false;
       },
       materialization: { ensureReadPermission: queryOnlyReadPermission },
-      canAutoResume: (job) => canAutoResumeProjectMethod(job, loadProjectStrict),
+      findAutoResumeBlocker: (job) => findProjectMethodAutoResumeBlocker(job, loadProjectStrict),
       stoppedByQuit: (job) => runStoppedByQuit(job.id),
       resolveLookPreset: resolveCurrentLookPreset,
       runProjectBatch: runAutomationProjectBatchWhileExclusive,

@@ -10,6 +10,8 @@ export const USAGE = `Usage: npm run marketplace:batch -- --in <dir> --out <dir>
   [--subject-policy auto|opaque|thin|transparent|reflective] [--hole-policy background|preserve]
   [--size N|WxH] [--no-upscale|--upscale] [--mask-feather PX] [--keep-tone]
   [--concurrency 2] [--limit N] [--include-webp] [--resume | --fresh] [--on-error report-and-continue|fail] [--json] [-h]
+Cuts a product out of a plain backdrop only. For photos taken in a room run catalogue:release first, and give this command its finished pictures.
+Takes the JPEG and PNG photos of the folder itself, and WebP with --include-webp. Anything else in it is named under "Left out".
 Running the same command again continues the run in --out: finished photos are kept, the others are made.
 --resume also continues with changed settings; --fresh makes every photo again and deletes nothing.
 --mask-dir takes your own cut-out masks: gray PNGs, white = product, at the photo's size, named <photo name>.png or <SHA-256>.png.

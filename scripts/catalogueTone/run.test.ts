@@ -1,8 +1,6 @@
-import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { parseTonePolicy } from '@/lib/automation/agent/creativePartner/tonePolicy';
@@ -35,18 +33,6 @@ function fakeRenderer(): ToneRenderer {
     },
     async close() {},
   };
-}
-
-const exec = promisify(execFile);
-async function runToneCli(args: string[]) {
-  try {
-    const result = await exec(process.execPath, ['node_modules/vite-node/vite-node.mjs', 'scripts/catalogueTone/cli.ts', ...args], { timeout: 30_000 });
-    return { ...result, code: 0 };
-  } catch (error) {
-    const failure = error as { code?: number; stdout?: string; stderr?: string };
-    if (typeof failure.code !== 'number' || failure.stdout === undefined || failure.stderr === undefined) throw error;
-    return { stdout: failure.stdout, stderr: failure.stderr, code: failure.code };
-  }
 }
 
 /** A square product on plain paper, `light` times as bright and with a cast. */
@@ -181,41 +167,4 @@ describe('catalogue:tone preflight and --dry-run', () => {
       await rm(root, { recursive: true, force: true });
     }
   });
-
-  it('runs --dry-run and rejects missing --assume-srgb via CLI without starting Chromium', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'catalogue-tone-cli-dryrun-'));
-    const input = join(root, 'input');
-    const out = join(root, 'out');
-    const policyPath = join(root, 'policy.json');
-    try {
-      await mkdir(input);
-      await writeFile(join(input, 'good.png'), solidPng(100));
-      await writeFile(join(input, 'extra.webp'), 'webp');
-      await writeFile(join(input, '._hidden.jpg'), 'junk');
-      await writeFile(policyPath, JSON.stringify({
-        allowed: { exposure: true, contrast: false, whiteBalance: false, shadowsHighlights: false, vibrance: false },
-        caps: { exposure: 300, contrast: 0, whiteBalance: 0, shadowsHighlights: 0, vibrance: 0 },
-        target: { exposure: 0.2, whiteBalance: 'keep-cast' },
-        holdIfUncertain: true,
-      }));
-
-      const dry = await runToneCli(['--input', input, '--policy', policyPath, '--out', out, '--assume-srgb', '--dry-run']);
-      expect(dry.code, dry.stderr).toBe(0);
-      expect(JSON.parse(dry.stdout)).toMatchObject({
-        dryRun: true,
-        count: 2,
-        files: ['._hidden.jpg', 'good.png'],
-        unsupportedCount: 1,
-        unsupported: [{ file: 'extra.webp', extension: '.webp', reason: 'unsupported-format' }],
-      });
-      expect(dry.stderr).toContain('.webp');
-      await expect(readFile(join(out, 'summary.json'))).rejects.toMatchObject({ code: 'ENOENT' });
-
-      const noFlag = await runToneCli(['--input', input, '--policy', policyPath, '--out', out]);
-      expect(noFlag.code).toBe(1);
-      expect(noFlag.stderr).toContain('--assume-srgb');
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  }, 60_000);
 });

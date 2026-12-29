@@ -1,9 +1,9 @@
 # Working on photos and Photoshop files in code
 
-Write the body of an async JavaScript function with these names; import nothing. Places are pixels from the top left of the canvas, opacity 0 to 1, colors '#rrggbb', layers listed **top first**. A wrong call throws a sentence with what to do. Given files never change; save under new names. End with `answer`.
+Write the body of an async JavaScript function with these names; import nothing. Places are pixels from the top left of the canvas, opacity 0 to 1, colors '#rrggbb', layers listed **top first**. Given files never change; save under new names. End with `answer`.
 
 **Files**
-`files` → names, like 'old/b.jpg'
+`files` → names, like 'old/b.jpg' · `await fileFacts(name)` → `{bytes, taken, width, height, kind}` as shown; `taken` '2026-03-09 14:05:33' by the camera, or null
 `await openFile(name)` .psd .psb, or a photo as one layer → doc · `await readPicture(name)` a photo, upright → picture · `await readText(name)`
 `newFile({width, height})` → empty doc · `doc.saveCopy(name)` · `savePicture(picture, name, {quality: 90})` .png .jpg .webp .tif · `saveFile(text, name)` .csv .txt .json
 `rename(name, newName)` 'folder/name' puts it in a folder
@@ -11,7 +11,7 @@ Write the body of an async JavaScript function with these names; import nothing.
 `console.log(…)` To look first, leave out `answer`: you see what you printed and the pictures you saved (a part cut out and enlarged), and write again.
 
 **A doc**
-`doc.width` `doc.height` `doc.dpi` `doc.layers` (outermost) · `doc.all()` every layer, all depths
+`doc.width` `doc.height` `doc.dpi` `doc.layers` (outermost) · `doc.all()` every layer
 `doc.find(what)` → list · `doc.one(what)` exactly one, or it throws. `what`: a whole name or path ('Prices/Old'), a RegExp on the name, `{kind, text, color, hidden, …}` or a function(layer)
 `doc.list({show, where})` → text, a line for each layer. `show`: any of 'place','text','fonts','color','look','effects'
 `doc.add(picture, {name, left, top})` → layer on top · `doc.group(layers, name)` · `doc.crop({left, top, right, bottom})` also larger

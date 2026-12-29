@@ -174,6 +174,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   // 2026-12-27: dedicated worker for finding number plates and writing (with covered-picture self-attack), split out of hidePrivateDetails.worker so it loads only on Find.
   'worker-lazy/hidePrivateFind.worker': 18 * KB,
   'worker-lazy/changeWords.worker': 18 * KB,
+  // 2026-12-28: dedicated worker for the files of large Undo steps, loaded with the first of them.
+  'worker-lazy/regionTileSpillFile.worker': 1 * KB,
   'worker-lazy/lightField.worker': 6 * KB,
   // 2026-12-27: the numbered map of a photo and what a sum over it selects (15.4 kB esbuild gzip-9).
   'worker-lazy/photoMap.worker': 20 * KB,

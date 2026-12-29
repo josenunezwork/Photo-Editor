@@ -1,6 +1,9 @@
 // Pinned command-palette commands. Mirrors recentCommands but favorites are an
 // explicit, user-curated set (toggled with a star) rather than usage-evicted.
 
+import { listJsonKeepingUnreadable } from '@/lib/platform/storedList';
+import { withRowsOfOtherWindows } from './savedColors';
+
 export const MAX_FAVORITE_COMMANDS = 24;
 export const FAVORITE_COMMANDS_STORAGE_KEY = 'gimpshop.favoriteCommands.v1';
 
@@ -57,32 +60,26 @@ export function toggleFavoriteCommand(ids: readonly string[], id: string): strin
   return normalizedCommandIds([trimmed, ...ids]);
 }
 
-export function loadFavoriteCommands(): string[] {
-  const storage = browserStorage();
+const readableCommandId = (item: unknown): string | null => typeof item === 'string' && item.trim() ? item.trim() : null;
 
-  if (!storage) {
-    return [];
-  }
-
-  try {
-    const raw = storage.getItem(FAVORITE_COMMANDS_STORAGE_KEY);
-
-    if (!raw) {
-      return [];
-    }
-
-    const parsed: unknown = JSON.parse(raw);
-
-    if (!Array.isArray(parsed)) {
-      return [];
-    }
-
-    return normalizedCommandIds(parsed.filter((item): item is string => typeof item === 'string'));
-  } catch {
-    return [];
-  }
+function storedCommandIds(raw: string | null | undefined): string[] {
+  const parsed: unknown = raw ? JSON.parse(raw) : [];
+  return Array.isArray(parsed) ? parsed.map(readableCommandId).filter((id) => id !== null) : [];
 }
 
+/** The pins as this window last read or stored them, which tells its own unpinning from another window's new pin. */
+let seenCommandIds: readonly string[] = [];
+
+export function loadFavoriteCommands(): string[] {
+  let ids: string[] = [];
+  try {
+    ids = normalizedCommandIds(storedCommandIds(browserStorage()?.getItem(FAVORITE_COMMANDS_STORAGE_KEY)));
+  } catch { /* Blocked or damaged storage reads as no pins. */ }
+  seenCommandIds = ids;
+  return ids;
+}
+
+/** Entries this version cannot read stay stored; a value that is not a list is left alone. */
 export function persistFavoriteCommands(ids: readonly string[]): void {
   const storage = browserStorage();
 
@@ -91,7 +88,11 @@ export function persistFavoriteCommands(ids: readonly string[]): void {
   }
 
   try {
-    storage.setItem(FAVORITE_COMMANDS_STORAGE_KEY, JSON.stringify(normalizedCommandIds(ids)));
+    const raw = storage.getItem(FAVORITE_COMMANDS_STORAGE_KEY);
+    const next = normalizedCommandIds(ids);
+    const merged = normalizedCommandIds(withRowsOfOtherWindows(next, storedCommandIds(raw), seenCommandIds, String));
+    storage.setItem(FAVORITE_COMMANDS_STORAGE_KEY, listJsonKeepingUnreadable(merged, raw, readableCommandId));
+    seenCommandIds = next;
   } catch {
     // Best effort only: running a command must never fail because pinning could not persist.
   }

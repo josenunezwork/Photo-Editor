@@ -24,7 +24,7 @@ function handlers(): { [K in keyof ProjectStatusBandHandlers]-?: ReturnType<type
 describe('ProjectStatusBand: export where the work ends', () => {
   it.each([
     ['all settled and not exported', {}, COPY.exportNow(12), 'onExport'],
-    ['exported and current', { delivery: current }, COPY.exportAgainNow, 'onExport'],
+    ['exported and current', { delivery: current }, COPY.exportAgainNow(12), 'onExport'],
     ['exported with changes since', { delivery: { ...current, changed: 3 } }, COPY.exportChangedNow(3), 'onExportChanged'],
   ] as const)('%s: one click exports with the remembered settings; Change… opens the dialog', (_name, patch, label, dialog) => {
     const spy = handlers();
@@ -33,6 +33,8 @@ describe('ProjectStatusBand: export where the work ends', () => {
     render(<ProjectStatusBand model={catalogueStage({ ...base, ...patch })} details={{}} quickExport={{ ...quick, count }} handlers={spy} />);
     const button = screen.getByRole('button', { name: COPY.exportNowLabel(label, quick.summary) });
     expect(button.textContent).toBe(label);
+    // The last export may have sent fewer: one click says how many it sends.
+    expect(button.textContent).toContain(count.toString());
     expect(document.querySelectorAll('[data-catalogue-band-primary]')).toHaveLength(1);
     expect(screen.getByText(quick.summary).hasAttribute('data-catalogue-band-export-summary')).toBe(true);
     fireEvent.click(button);

@@ -4,6 +4,8 @@ import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { readLayerCommandId } from '@/lib/command/layerNames';
 import { isCableRemovalRequest } from '@/lib/command/cableRemovalRequest';
+import { getProjectExportTwin, isProjectPageActive, isSwitchedProjectCommandTwin } from '@/lib/command/projectCommandTwins';
+import { readProjectExportScope } from '@/lib/command/projectExportWish';
 import { SPOT_HEAL_MAX_POINTS } from '@/lib/automation/generalImage/markedSpotHealContract';
 import { rememberMadeStep, rememberPressedCommand } from '@/lib/command/commandFollowUp';
 import { persistRecentCommands, loadRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
@@ -29,6 +31,8 @@ import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 
 const AskTakeOutByClick = retryableSurface(async () => ({ default: (await import('./AskTakeOutByClick')).AskTakeOutByClick }), 'Click a thing to take it out', 'inline');
 const TAKES_OUT = 'editor.edit.content-aware-fill';
+const NOTHING_CHANGED = 'No photo has changed since an export. To send them all, say “export the photos”.';
+const SELECT_FIRST = 'Select the photos first, then press Export in the bar that appears.';
 
 export interface AskEditorToolsProps {
   readonly commands: readonly PaletteCommand[];
@@ -77,6 +81,8 @@ export function AskEditorTools({
   const [selected, setSelected] = useState<{ command: Command; title: string } | null>(null);
   const isAboveSelection = useEditorStore(state => selected !== null && state.history.undoStack.at(-2) === selected.command);
   const [failed, setFailed] = useState(false);
+  /** Why the project's Export did not open its window: never a window with other photos than were asked for. */
+  const [exportNote, setExportNote] = useState<string | null>(null);
   const [spotDraft, setSpotDraft] = useState<AskSpotDraftStatus | null>(null);
   const [spotReceipt, setSpotReceipt] = useState<{ command: Command; count: number } | null>(null);
   const [cablePhase, setCablePhase] = useState<null | { kind: 'probing' } | { kind: 'found'; count: number } | { kind: 'cancelled' } | { kind: 'removed'; count: number; command: Command }>(null);
@@ -128,6 +134,14 @@ export function AskEditorTools({
   }, [cablesOpen, cablePhase]);
   const run = ({ command: { id, title }, values }: AskTool, wish: string | undefined) => {
     const { commandId, layerId: named } = readLayerCommandId(id);
+    const twin = isProjectPageActive() && isSwitchedProjectCommandTwin({ id: commandId }) ? getProjectExportTwin() : null;
+    if (twin) {
+      const scope = readProjectExportScope(commandWords?.get(id) ?? wish ?? '');
+      const note = scope === 'chosen' ? SELECT_FIRST : scope === 'changed' && twin.changedCount === 0 ? NOTHING_CHANGED : null;
+      setExportNote(note);
+      if (!note) twin.openExport(scope);
+      return;
+    }
     if (named) {
       // The menu's commands work on the active layer: it is chosen first, and the menu has read it before one runs.
       flushSync(() => useEditorStore.getState().setActiveLayer(named));
@@ -292,6 +306,7 @@ export function AskEditorTools({
           offerSelectionUndo(); composerRef.current?.focus({ preventScroll: true });
         }}>{ASK_COPY.undoKeep}</button> : null}
     </p> : null}
+    {exportNote ? <p role="status" className="text-[12px] text-primary">{exportNote}</p> : null}
     {failed ? <p role="alert" className="text-[12px] text-primary">{ASK_COPY.failedAction}</p> : null}
   </div>;
 }

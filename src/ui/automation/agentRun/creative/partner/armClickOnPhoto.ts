@@ -2,7 +2,7 @@ import { growSelectionRound } from '@/lib/selection/roundSelectionResize';
 import type { Document } from '@/model/Document';
 import type { Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
-import { bindAskSpotPoint, type AskClickCanvasPort } from '@/ui/canvas/agent/askSpotPointPort';
+import { bindAskSpotPoint, type AskClickCanvasPort, type AskSpotStroke } from '@/ui/canvas/agent/askSpotPointPort';
 
 /** A thing that covers more of the photo than this is the ground around the thing that was meant. */
 export const MOST_OF_THE_PHOTO = 0.4;
@@ -67,12 +67,12 @@ export async function wholeToTakeOut(port: AskClickCanvasPort, document: Documen
 
 /**
  * The next clicks on the photo go to `onPoint`. The Healing Brush lends its press, as it does for Ask's spots; another
- * tool or another photo ends it. Null while the photo cannot be edited.
+ * tool or another photo ends it. `drag` takes what is painted over instead. Null while the photo cannot be edited.
  */
-export function armClickOnPhoto(onPoint: (point: Readonly<{ x: number; y: number }>, port: AskClickCanvasPort | null) => void, onEnded: () => void): (() => boolean) | null {
+export function armClickOnPhoto(onPoint: (point: Readonly<{ x: number; y: number }>, port: AskClickCanvasPort | null) => void, onEnded: () => void, drag: AskSpotStroke | null = null): (() => boolean) | null {
   const { document: photo, activeTool: toolBefore } = useEditorStore.getState();
   if (!photo) return null;
-  const unbind = bindAskSpotPoint(onPoint);
+  const unbind = bindAskSpotPoint(onPoint, drag);
   if (!unbind) return null;
   const { setActiveTool, updateToolOptions } = useEditorStore.getState();
   if (toolBefore !== 'heal') setActiveTool('heal');

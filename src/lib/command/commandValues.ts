@@ -4,6 +4,8 @@ import { stripConversationalEdgesV1 } from './requestNormalizer';
 import type { AskedValues } from './askedValues';
 import type { PaletteCommand } from './commandPaletteCore';
 import { readLayerCommandId } from './layerNames';
+import { isProjectPageActive, type ProjectExportScope } from './projectCommandTwins';
+import { readProjectExportScope, switchCommandsToProjectTwins } from './projectExportWish';
 import { commandForAmounts, CUT_OFF } from './values/figureCommands';
 import { pixelsOf, readPlace, type Place } from './values/places';
 import { readSaidWords } from './values/spokenWords';
@@ -29,6 +31,8 @@ export interface CommandValues {
   readonly said: Readonly<Record<string, string | number>>;
   readonly window?: AskedValues;
   readonly export?: AskedExport;
+  /** Chosen scope when an export wish resolves to the open project page's export twin. */
+  readonly projectExport?: Readonly<{ scope: ProjectExportScope }>;
   /** Clockwise. */
   readonly turn?: number;
   /** 2 is 200%. */
@@ -307,7 +311,16 @@ function valuesOf(command: PaletteCommand, sentence: string, photo: PhotoSize, c
   const text = plain(sentence), id = readLayerCommandId(command.id).commandId;
   if (id === 'editor.image.image-size') return imageSize(text, photo, commands);
   if (id === 'editor.image.canvas-size') return canvasSize(text, photo);
-  if (id === 'editor.file.export-as') return exportAs(text, photo);
+  if (id === 'editor.file.export-as') {
+    const values = exportAs(text, photo);
+    if (!isProjectPageActive()) return values;
+    const scope = readProjectExportScope(sentence);
+    return {
+      ...values,
+      said: { ...values?.said, scope },
+      projectExport: { scope },
+    };
+  }
   if (id === 'tool-options:crop:straighten') return straighten(text);
   if (id.startsWith('tool-options:crop:') || id === 'tool:crop') {
     const pair = pairOf(text) ?? pairOf(text.replace(':', ' by ').replace(/(\d) to (?=\d)/u, '$1 by '));
@@ -395,5 +408,9 @@ export function commandForFigures(commands: readonly PaletteCommand[], sentence:
   if (Math.abs(turn) <= 45) return command('tool-options:crop:straighten');
   const selection = SELECTION_WORDS.find(([words]) => words.test(text));
   if (selection) return command(selection[1]);
-  return EXPORT_WORDS.test(text) ? command('editor.file.export-as') : commandForAmounts(commands, text, sentence);
+  if (EXPORT_WORDS.test(text)) {
+    const matched = command('editor.file.export-as');
+    return matched ? (switchCommandsToProjectTwins([matched], commands, sentence)[0] ?? matched) : null;
+  }
+  return commandForAmounts(commands, text, sentence);
 }

@@ -1,4 +1,6 @@
 /** The names a program finds, besides those of files and layers (kit.ts). `PAGE.md` is all a writer is told of them. */
+import type { ProgramBoxFacts } from '../../../../src/lib/automation/generalImage/capability/programBox';
+
 import { Doc } from './kit';
 import { findName, giveResult, quoted, type KitFolder } from './folder';
 import { areas, blankPicture, change, checkedPicture, cut, fill, inRange, measure, readColor, resize, turn, type Picture } from './pictures';
@@ -80,6 +82,13 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     return new TextDecoder().decode(given).replace(/^\ufeff/u, '');
   };
 
+  const fileFacts = async (path: string): Promise<ProgramBoxFacts> => {
+    if (typeof path === 'string' && findName(folder.results.flatMap((one) => (one.kind === 'layer' ? [] : [one.name])), path)) throw new Error(`“${path}” is written when the program has ended: how many bytes it takes is not known before. fileFacts is for the given files.`);
+    const name = nameOf(path), facts = await folder.facts?.(name);
+    if (!facts) throw new Error(`“${name}” cannot be read.`);
+    return facts;
+  };
+
   /** By the ending of the name. A .jpg gets white where the picture is clear. */
   const savePicture = (picture: Picture, path: string, { quality }: { quality?: number } = {}): void => {
     const { data, height, width } = checkedPicture(picture), bytes = new Uint8Array(data);
@@ -134,6 +143,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     said: () => said,
     names: {
       files: Object.freeze([...folder.names]), console: Object.freeze({ log: print, info: print, warn: print, error: print, debug: print }),
+      fileFacts: (path: string) => awaited(fileFacts(path), 'fileFacts'),
       openFile: (path?: string) => awaited(openFile(path), 'openFile'), readPicture: (path: string) => awaited(readPicture(path), 'readPicture'), readText: (path: string) => awaited(readText(path), 'readText'),
       newFile, savePicture, saveFile, rename, answer, words, areas, change, cut, fill, measure, resize, turn,
     },

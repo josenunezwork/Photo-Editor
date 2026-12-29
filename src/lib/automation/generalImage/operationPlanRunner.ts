@@ -248,8 +248,9 @@ export function applyRetainedMaskedPatch(
   const recolor = step.nativeReplay?.kind === 'recolor';
   const structural = step.nativeReplay?.kind === 'seam' || step.nativeReplay?.kind === 'rail';
   const stepReplay = sameGrid && !studioShadow ? undefined : step.nativeReplay;
-  if (stepReplay?.kind === 'component-local' && stepReplay.donorRegion && stepReplay.declined) {
-    // A mixed patch: the donor's own replay answers for its region; the specks heal natively (or resample) elsewhere.
+  if (stepReplay?.kind === 'component-local' && stepReplay.donorRegion) {
+    // A mixed patch: the donor's own replay answers for its region (without one it resamples); the specks heal natively
+    // (or resample) elsewhere.
     // Donor writes outside its region are dropped, as in the preview. Both calls ask protection for the same native
     // rectangle, so a protection that cannot answer leaves the whole step unwritten.
     const { donorRegion, donorDetail, declined, seed, excluded } = stepReplay;

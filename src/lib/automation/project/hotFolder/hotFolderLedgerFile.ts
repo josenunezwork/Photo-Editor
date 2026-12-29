@@ -6,5 +6,6 @@
 // is not the documented shape, or holds no entry in it, is refused as damaged and never read as an empty
 // ledger (that would forget finished photos and run them again). One malformed entry among good ones is set
 // aside in `unreadable`: nothing in it is trusted, its file is never run, and every save writes it back.
+// The first project to watch the folder has this file; each further one its own beside it (`hotFolderOwnLedgerFile`).
 
 export const HOT_FOLDER_LEDGER_FILE = '.gimpshop-hotfolder.json';

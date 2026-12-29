@@ -20,6 +20,7 @@ import {
   decodeAutomationJobRecord,
   type AutomationJobCriticReceipt,
   type AutomationJobPlan,
+  type AutomationJobRecord,
   type AutomationJobSubmission,
 } from './types';
 import * as libraryDb from '@/lib/library/libraryDb';
@@ -125,6 +126,17 @@ async function putRaw(factory: IDBFactory, name: string, storeName: string, valu
     tx.onerror = () => reject(tx.error ?? new Error('raw put failed'));
   });
   db.close();
+}
+
+async function getRaw(factory: IDBFactory, name: string, storeName: string, key: IDBValidKey): Promise<unknown> {
+  const db = await openRaw(factory, name);
+  try {
+    return await new Promise((resolve, reject) => {
+      const request = db.transaction(storeName).objectStore(storeName).get(key);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error ?? new Error('raw get failed'));
+    });
+  } finally { db.close(); }
 }
 
 async function deleteRaw(factory: IDBFactory, name: string, storeName: string, key: IDBValidKey): Promise<void> {
@@ -1558,6 +1570,25 @@ describe('AutomationJobsDatabase', () => {
     });
     expect(raw).toMatchObject({ id: 'corrupt-running', status: 'corrupt-quarantined' });
     expect((await database.list()).corruptCount).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ['record', (job: AutomationJobRecord) => ({ ...job, schemaVersion: 2, addedLater: true })],
+    ['plan', (job: AutomationJobRecord) => ({ ...job, plan: { ...job.plan, schemaVersion: 2, addedLater: true } })],
+  ])('leaves a running job whose %s says a newer version wrote it exactly as stored', async (_part, asNewer) => {
+    await database.submit(submission('newer'));
+    await database.submit(submission('mine'));
+    const claimed = await database.claim('job-newer', 'newer-window', 1_000);
+    if (claimed.status !== 'claimed') throw new Error('expected a claimed job');
+    const newer = asNewer(claimed.job);
+    await putRaw(factory, name, AUTOMATION_JOBS_STORE, newer);
+
+    expect(await database.claim('job-mine', 'worker', 1_000)).toMatchObject({ status: 'blocked', blockingJobId: 'job-newer' });
+    expect(await getRaw(factory, name, AUTOMATION_JOBS_STORE, 'job-newer')).toEqual(newer);
+    now += 1_001;
+    expect((await database.claim('job-mine', 'worker', 1_000)).status).toBe('claimed');
+    expect(await getRaw(factory, name, AUTOMATION_JOBS_STORE, 'job-newer')).toEqual(newer);
+    expect(await database.list()).toMatchObject({ corruptCount: 1, newerVersionJobIds: ['job-newer'] });
   });
 
   it('treats cross-field attempt, step, and artifact tampering as corrupt', async () => {
