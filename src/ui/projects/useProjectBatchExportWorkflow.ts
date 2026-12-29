@@ -23,6 +23,7 @@ import { openProjectHub } from '@/lib/shell/projectHub';
 import type { ProjectDocumentBatchResult } from './projectDocumentBatch';
 import { PROJECT_BATCH_EXPORT_COPY as COPY, projectBatchExportUnconfirmedDetail } from './projectBatchExportCopy';
 import { addExportPaceSample, exportPace, isExportFinishing, type ExportFinishing, type ExportPace, type ExportPaceSample } from './projectBatchExportPace';
+import { sayIfMarksAreNotSaved } from '@/ui/projects/deliveredMarksNotice';
 
 type Destination = 'detail' | 'dock' | 'ask';
 export interface ProjectExportReservation { current: () => boolean; }
@@ -438,7 +439,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
         const delivered = deliveredPhotoIds(documents, result);
         if (delivered.length > 0) {
           const heads = { projectId: targetId, projectCreatedAt: createdAt, receiptId, at: Date.now(), heads: deliveryHeads, delivered };
-          record(() => { void recordProjectDeliveryHeads(heads); });
+          record(() => { sayIfMarksAreNotSaved(recordProjectDeliveryHeads(heads)); });
         }
         writeRecord(result.termination, result);
       }

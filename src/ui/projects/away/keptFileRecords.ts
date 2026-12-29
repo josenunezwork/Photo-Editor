@@ -2,6 +2,7 @@ import { localStorageOrNull } from '@/lib/library/localRecordList';
 import { recordWatchedFolderDelivery } from '@/lib/library/projectDeliveryLedger';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { keyFor, VERSION, listeners, type KeptFilesProject, type KeptFileWritten, ID, isOutput, readKeptFiles } from '@/ui/projects/away/keptFiles';
+import { sayIfMarksAreNotSaved } from '@/ui/projects/deliveredMarksNotice';
 
 export const KEPT_FILES_LIMIT = 5000;
 
@@ -38,7 +39,7 @@ export function recordKeptFiles(project: KeptFilesProject, written: readonly Kep
     const ref = byId.get(item.documentId);
     if (ref) refs.push(ref);
   }
-  if (refs.length > 0) void recordWatchedFolderDelivery({ projectId: project.id, projectCreatedAt: project.createdAt, refs, at: Date.now() });
+  if (refs.length > 0) sayIfMarksAreNotSaved(recordWatchedFolderDelivery({ projectId: project.id, projectCreatedAt: project.createdAt, refs, at: Date.now() }));
 }
 
 /**

@@ -4,6 +4,7 @@ import type { SettledExportResult } from '@/lib/library/exportRecord/exportAccou
 import type { ControlledProjectExportResult } from '@/lib/library/batchExport';
 import { recordProjectExportReceipt, type ProjectExportInFlight, type ProjectExportReceipt, type ProjectExportActivityOutcome } from '@/lib/library/projectExportActivity';
 import { type HeldPresetExportSettlement, type ProjectExportRecordHold } from '@/ui/projects/useProjectBatchExportWorkflow';
+import { sayIfMarksAreNotSaved } from '@/ui/projects/deliveredMarksNotice';
 
 export function createProjectExportRecordHold(): ProjectExportRecordHold {
   let pending: (() => void)[] = [];
@@ -76,14 +77,14 @@ export function recordAggregatePresetExport(
     outcome: options.outcome,
   });
   if (options.filesSaved && options.delivered.length > 0) {
-    void recordProjectDeliveryHeads({
+    sayIfMarksAreNotSaved(recordProjectDeliveryHeads({
       projectId: first.receipt.projectId,
       projectCreatedAt: first.receipt.projectCreatedAt,
       receiptId,
       at,
       heads: askedIds ? new Map(captured.flatMap(entry => [...entry.deliveryHeads])) : first.deliveryHeads,
       delivered: options.delivered,
-    });
+    }));
   }
   if (options.filesSaved) {
     const mergedForRecord: SettledExportResult | null = options.merged

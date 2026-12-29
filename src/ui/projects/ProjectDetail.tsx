@@ -39,6 +39,7 @@ import { projectCullWaiting, projectWaitingCullQuery, projectWaitingMethodsFlow,
 import { useProjectWaiting, type ProjectWaitingInputs } from './useProjectWaiting';
 import { projectMethodRunEndedAt } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { reviewedExportKeepsRequest } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
+import { useDeliveredMarksNotice } from '@/ui/projects/deliveredMarksNotice';
 import { isLibraryThumbnailReference } from '@/lib/library/documentThumbnailStore';
 import { holdLibraryThumbnailUrl, peekLibraryThumbnailUrl } from '@/lib/library/libraryThumbnailUrls';
 import { projectPhotoSelection, rememberProjectPhotoSelection, selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
@@ -730,6 +731,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const touchProjectOpened = useLibraryStore((state) => state.touchProjectOpened);
 
   const actions = useCanvasActions();
+  useDeliveredMarksNotice(actions?.showToast);
   const unreadableRefusal = unreadablePhotosRefusal(project);
   const activeDocument = useEditorStore((state) => state.document);
   // A run or a Keep may open a set photo behind this page for a moment: it is not the person's open photo, so Add waits.
