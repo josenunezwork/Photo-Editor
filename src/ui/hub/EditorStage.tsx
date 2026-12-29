@@ -20,24 +20,30 @@ import { LazySurfaceBoundary, retryableSurface } from '@/ui/layout/LazySurfaceBo
 import { ProjectHub } from './ProjectHub';
 import { ProjectsLoading } from './ProjectsLoading';
 
-const importCanvas = async () => ({ default: (await import('@/ui/canvas/CanvasView')).CanvasView });
-const CanvasView = retryableSurface(importCanvas, 'Editor', 'page', false, { catches: 'loads' });
+let hasCanvasCode = false;
+const CanvasView = retryableSurface(async () => {
+  const module = await import('@/ui/canvas/CanvasView');
+  hasCanvasCode = true;
+  return { default: module.CanvasView };
+}, 'Editor', 'page', false, { catches: 'loads' });
 const ProjectsSection = retryableSurface(async () => ({ default: (await import('./ProjectsSection')).ProjectsSection }), 'Projects', 'inline');
 const CullMode = retryableSurface(async () => ({ default: (await import('@/ui/projects/CullMode')).CullMode }), 'Cull', 'page');
 
 const QUICK_CANVAS_REQUEST: NewDocumentRequest = { width: 1600, height: 1000, dpi: 72, fill: 'transparent' };
 
 /**
- * True once the canvas may mount: its code has come (asked for right after the first picture), or somebody needs it now.
- * A load that fails while nobody needs it stays quiet and is tried again with the connection; a needed one says so and
- * offers Try Again, because then `CanvasView` mounts and its own boundary speaks.
+ * True once the canvas may mount: its code has come, asked for right after the first picture. Mounted sooner it would
+ * suspend, and React then keeps its place empty for up to half a second after the code is there. A load that fails while
+ * nobody needs the canvas stays quiet and is tried again with the connection; a needed one says so and offers Try Again,
+ * because then `CanvasView` mounts and its own boundary speaks.
  */
 function useCanvasMounts(isNeeded: boolean): boolean {
-  const [hasCome, setHasCome] = useState(false);
+  const [state, setState] = useState<'coming' | 'here' | 'failed'>('coming');
+  const isHere = state === 'here';
   useEffect(() => {
-    if (hasCome) return undefined;
+    if (isHere) return undefined;
     let isWanted = true;
-    const load = () => { void importCanvas().then(() => { if (isWanted) setHasCome(true); }, () => undefined); };
+    const load = () => { void CanvasView.preload().then(() => { if (isWanted) setState(hasCanvasCode ? 'here' : 'failed'); }); };
     let timer = 0;
     // A timeout queued inside a frame runs after that frame is painted; a hidden tab paints none and loads all the same.
     const frame = window.requestAnimationFrame(() => { window.clearTimeout(timer); timer = window.setTimeout(load, 0); });
@@ -49,9 +55,10 @@ function useCanvasMounts(isNeeded: boolean): boolean {
       window.clearTimeout(timer);
       window.removeEventListener('online', load);
     };
-  }, [hasCome]);
+  }, [isHere]);
   const isAsked = useSyncExternalStore(subscribeCanvasAsked, canvasIsAsked, canvasIsAsked);
-  return hasCome || isNeeded || isAsked;
+  // Once Try Again has brought it, it stays, on the start page too.
+  return isHere || (state === 'failed' && (hasCanvasCode || isNeeded || isAsked));
 }
 
 /** Files dropped or pasted on the start page before the canvas listens; it opens them when it comes. */
@@ -134,6 +141,7 @@ export function EditorStage() {
   const hubOpen = useEditorStore((state) => state.hubOpen);
   const cullRequest = useLibraryStore((state) => state.cullRequest);
   const canvasMounts = useCanvasMounts(!hubOpen);
+  const waiting = <><EarlyFiles />{hubOpen ? null : <div className="grid min-h-0 flex-1 place-items-center"><WaitLine long={WAITING_COPY.longLoad('the editor')} /></div>}</>;
   // Read once at the start, so that Recents show pictures and open from kept handles. A failure leaves the plain list.
   useEffect(() => {
     void useLibraryStore.getState().hydrateLibrary();
@@ -141,9 +149,7 @@ export function EditorStage() {
   }, []);
   return (
     <RecoveryReviewHost>
-      <Suspense fallback={<><EarlyFiles />{hubOpen ? null : <div className="grid min-h-0 flex-1 place-items-center"><WaitLine long={WAITING_COPY.longLoad('the editor')} /></div>}</>}>
-        {canvasMounts ? <CanvasView /> : <EarlyFiles />}
-      </Suspense>
+      {canvasMounts ? <Suspense fallback={waiting}><CanvasView /></Suspense> : waiting}
       {hubOpen ? <StartPage /> : null}
       {/* Cull shares the start page's place and reads its target from the store. */}
       {hubOpen && cullRequest ? (
