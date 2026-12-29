@@ -61,7 +61,6 @@ import { EditorNotice, EditorNoticeContentContext, EditorNoticeSeatContext } fro
 import { KeysWithoutMenuBar } from './KeysWithoutMenuBar';
 import { NarrowPanelDockOpenButton, PanelDockRestoreButton } from './PanelDockOpenButtons';
 import { isNarrowPanelOwnedFocus } from './narrowPanelFocus';
-import { useStorageFullNotice } from './useStorageFullNotice';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { IconButton } from '@/ui/primitives/IconButton';
@@ -1941,7 +1940,6 @@ function ServiceWorkerUpdateBanner() {
   requestReloadRef.current = requestReload;
 
   useEffect(() => registerServiceWorkerUpdateReload(requestReload), [requestReload]);
-  useStorageFullNotice(actionsRef);
 
   useEffect(() => {
     if (!updateReady || noticeDismissed || raised.current || !actions) return;

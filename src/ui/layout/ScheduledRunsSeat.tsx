@@ -4,6 +4,7 @@ import { useAutomationJobCoordinatorPublished } from '@/automationRuntime/automa
 import type { RUN_SCHEDULE_STORAGE_KEY } from '@/lib/automation/project/schedule/runSchedule';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { useLibraryStore } from '@/state/libraryStore';
+import { useStorageFullNotice } from './useStorageFullNotice';
 
 // The type keeps it equal to the schedule's own key; a value import would put automation code in the boot files.
 const SCHEDULE_KEY: typeof RUN_SCHEDULE_STORAGE_KEY = 'gimpshop.runSchedule.v1';
@@ -18,6 +19,8 @@ const hasSchedule = (): boolean => {
  * schedule saved it loads nothing; the schedule dialog starts the scheduler with the first one.
  */
 export function ScheduledRunsSeat() {
+  // Here because this seat is on every screen; a full disk is told on all of them.
+  useStorageFullNotice();
   const runnerReady = useAutomationJobCoordinatorPublished();
   const projectsRead = useLibraryStore(state => state.hydrationStatus === 'ready');
   const ready = runnerReady && projectsRead;
