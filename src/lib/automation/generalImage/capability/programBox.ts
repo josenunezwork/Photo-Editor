@@ -22,6 +22,8 @@ export const PROGRAM_BOX_LIMITS = Object.freeze({
   /** Files handed to one program, and results it may give back. */
   files: 1000,
   results: 1000,
+  /** How often a program may ask for a file or a layer: the clock stands still while the app reads one. */
+  reads: (pieces: number): number => 100 + 4 * pieces,
   pixels: 120_000_000,
   edge: 30_000,
   nameLength: 120,
@@ -130,7 +132,7 @@ export function readBoxFrame(frame: Uint8Array): { readonly header: Rec; readonl
 /** One line a person can read: no control or direction characters, no path, no markup sign, a fixed length. */
 export function plainBoxText(value: unknown, length: number = PROGRAM_BOX_LIMITS.nameLength): string {
   return (typeof value === 'string' ? value : '')
-    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]+/gu, ' ').replace(/ {2,}/gu, ' ').trim().slice(0, length).trim();
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]+/gu, ' ').replace(/ {2,}/gu, ' ').trim().slice(0, length).replace(/\p{Cs}$/u, '').trim();
 }
 
 /** The same for words of several lines. */

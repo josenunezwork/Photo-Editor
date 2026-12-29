@@ -1,51 +1,43 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 
-import { layersOf } from '@/lib/automation/askChain/layers';
-import { blank } from '@/lib/automation/askChain/picture';
-import { createDocument, type Document } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
-import { useEditorStore } from '@/state/editorStore';
-import type { LayerResourceBridge } from '@/state/layerResourceBridge';
+import { createDocument } from '@/model/Document';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
+const store = vi.hoisted(() => ({ document: null as unknown, resourceBridge: {} }));
+const pixels = vi.hoisted(() => ({ commit: vi.fn(() => true), drop: vi.fn() }));
+vi.mock('@/state/editorStore', () => ({ useEditorStore: { getState: () => store } }));
+vi.mock('@/ui/canvas/restore-old-photo-lazy/keptPixels', () => ({
+  commitWithPixels: pixels.commit, dropPixels: pixels.drop, installPixels: () => Promise.resolve(true), noRoomFor: () => null,
+}));
+
+import { PROGRAM_BOX_COPY } from './programBoxCopy';
 import { openProgramBoxDraft } from './programBoxDraft';
 
-const before = useEditorStore.getState();
-afterEach(() => { useEditorStore.setState(before, true); });
+const layer = { kind: 'layer', name: 'New', left: 0, top: 0, width: 1, height: 1, bytes: new Uint8Array(4) } as const;
+const actions = { previewTransientDocument: () => ({ code: 'shown', leaseToken: 'a' }) } as unknown as CanvasActions;
+const photo = () => createDocument({ name: 'a', width: 2, height: 2 });
+beforeEach(() => { pixels.commit.mockClear(); pixels.drop.mockClear(); });
 
-function open(): { readonly document: Document; readonly held: Map<string, Uint8Array> } {
-  const photo = createRasterLayer({ name: 'mug', width: 20, height: 10, sourceSize: { w: 20, h: 10 }, offset: { x: 0, y: 0 } }), held = new Map<string, Uint8Array>();
-  const document: Document = { ...createDocument({ name: 'mug', width: 20, height: 10 }), layers: [photo], activeLayerId: photo.id }, take = ({ id }: { id: string }, _w: number, _h: number, bytes: Uint8Array): boolean => { held.set(id, bytes); return true; };
-  const bridge = { installLayerPixelsChecked: take, installLayerPixelsCheckedAsync: (...given: Parameters<typeof take>) => Promise.resolve(take(...given)), disposeLayer: (id: string) => { held.delete(id); } } as unknown as LayerResourceBridge;
-  useEditorStore.setState({ document, resourceBridge: bridge });
-  return { document, held };
-}
-const actions = { previewTransientDocument: vi.fn(() => ({ code: 'shown', leaseToken: 'one' })) } as unknown as CanvasActions;
-function made(): Parameters<typeof openProgramBoxDraft>[2] {
-  const photo = blank(20, 10), piece = { ...blank(4, 3), data: new Uint8ClampedArray(48).fill(90) }, box = { left: 0, top: 0, right: 20, bottom: 10 };
-  const layers = layersOf({ name: 'clean', width: 20, height: 10, stack: [{ name: 'mug', origin: 'photo', pixels: photo, left: 0, top: 0, source: { picture: 'mug', box, scale: 1 } }, { name: 'Without the spoon', origin: 'filled', pixels: piece, left: 5, top: 6, source: null }, { name: 'Without the crumbs', origin: 'filled', pixels: piece, left: 1, top: 1, source: null }] }, photo);
-  if (!layers.ok) throw new Error(layers.say);
-  return layers.value.layers;
-}
-
-it('shows a finished job without changing the photo, keeps it as named layers in one step, and one Undo takes all of it back', async () => {
-  const { document, held } = open(), draft = await openProgramBoxDraft(actions, document, made(), new AbortController().signal, vi.fn()), steps = useEditorStore.getState().history.undoStack.length;
+it('keeps nothing on a photo that has changed since the program ran, and lets its pixels go', async () => {
+  const before = photo();
+  store.document = before;
+  const draft = await openProgramBoxDraft(actions, before, [layer], new AbortController().signal, () => undefined);
   if (typeof draft === 'string') throw new Error(draft);
-  draft.show(true);
-  expect(useEditorStore.getState().document).toBe(document);
-  expect(draft.keep()).toBeNull();
-  const after = useEditorStore.getState();
-  expect([after.document!.layers.map(({ name }) => name), after.history.undoStack.length - steps, held.size]).toEqual([['mug', 'Without the spoon', 'Without the crumbs'], 1, 2]);
-  after.undo();
-  expect([useEditorStore.getState().document!.layers.map(({ name }) => name), held.size]).toEqual([['mug'], 0]);
+  store.document = photo();
+  expect(draft.keep()).toBe(PROGRAM_BOX_COPY.changed);
+  expect(pixels.commit).not.toHaveBeenCalled();
+  draft.drop();
+  expect(pixels.drop).toHaveBeenCalledTimes(1);
+  expect(await openProgramBoxDraft(actions, before, [layer], new AbortController().signal, () => undefined)).toBe(PROGRAM_BOX_COPY.changed);
 });
 
-it('keeps nothing when the photo was changed meanwhile', async () => {
-  const { document, held } = open(), draft = await openProgramBoxDraft(actions, document, made(), new AbortController().signal, vi.fn());
+it('keeps once: a second press adds no second step', async () => {
+  const before = photo();
+  store.document = before;
+  const draft = await openProgramBoxDraft(actions, before, [layer], new AbortController().signal, () => undefined);
   if (typeof draft === 'string') throw new Error(draft);
-  useEditorStore.setState({ document: { ...document, name: 'other', revision: document.revision + 1 } });
-  expect(typeof draft.keep()).toBe('string');
-  expect(useEditorStore.getState().document!.layers).toHaveLength(1);
+  expect([draft.keep(), draft.keep()]).toEqual([null, PROGRAM_BOX_COPY.changed]);
   draft.drop();
-  expect(held.size).toBe(0);
+  expect(pixels.commit).toHaveBeenCalledTimes(1);
+  expect(pixels.drop).not.toHaveBeenCalled();
 });

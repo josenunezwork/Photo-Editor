@@ -8,13 +8,13 @@ import { join } from 'node:path';
 import { doneNote, doubtsOf, type DoneNote, type MadeFile } from '@/lib/automation/askLook/done';
 import { lookAt, type Looked } from '@/lib/automation/askLook/look';
 import type { ProgramBoxOutcome } from '@/lib/automation/generalImage/capability/programBox';
+import { sourceOf } from '@/lib/automation/program/programLook';
 
 import { saveHandImage } from '../../../scripts/hand/io';
 import type { Picture } from '../../src/codeBox/kit/pictures';
 import { askClaude } from './chainPorts';
 import { finishedOf } from './finished';
-import { sourceOf } from './whatCameOut';
-import { asPicture, filesIn } from './wishFolder';
+import { filesIn } from './wishFolder';
 
 interface Seen { readonly outcome: ProgramBoxOutcome; readonly looks: readonly Looked[]; readonly made: readonly MadeFile[]; readonly inDoubt: number }
 interface Asked {
@@ -45,7 +45,7 @@ export async function secondLook({ anew, asker, desk, env, first, given, opened,
   };
   let best = await seeAll(first), madeAnew = false;
   if (best.inDoubt) {
-    const place = best.looks.flatMap(({ doubts }) => doubts ?? []).find((one) => one.place)?.place, pair = place?.picture, second = await anew(sayAgain(best.looks), pair ? asPicture(pair.width, pair.height, new Uint8Array(pair.data.buffer, pair.data.byteOffset, pair.data.byteLength)) : null);
+    const place = best.looks.flatMap(({ doubts }) => doubts ?? []).find((one) => one.place)?.place, pair = place?.picture, second = await anew(sayAgain(best.looks), pair ? { width: pair.width, height: pair.height, left: 0, top: 0, data: new Uint8ClampedArray(pair.data) } : null);
     // Refused or asked instead: what it made first is more use to the person, with the doubt beside it.
     if (second?.answer?.did === 'done') { const now = await seeAll(second); if (now.inDoubt < best.inDoubt) { best = now; madeAnew = true; } }
   }

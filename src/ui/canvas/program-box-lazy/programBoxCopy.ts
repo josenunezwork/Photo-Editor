@@ -1,21 +1,54 @@
 import type { ProgramBoxError } from '@/lib/automation/generalImage/capability/programBox';
+import { turnsFor } from '@/lib/automation/program/programTask';
+import type { ProgramWriter, WriterTrouble } from '@/lib/automation/program/writeProgram';
+import { gearOf } from '@/lib/automation/program/writerGears';
 
 export const PROGRAM_BOX_COPY = {
   title: 'Run a Program', cancel: 'Cancel', keep: 'Keep', run: 'Run', stop: 'Stop', save: 'Save', saveAll: 'Save All',
   about: 'The program runs in a closed box on this Mac. It sees only what you hand it, and nothing changes until you keep it.',
-  program: 'Program', photo: 'This Photo', running: 'Working', files: 'Files…', unsaved: 'This file could not be saved. Try again.', results: 'Results', shown: 'New layers shown',
-  changed: 'The photo has changed. Run the program again.', failed: 'The new layers could not be shown. Run the program again.',
-  occupied: 'Turn off Before/After to see the new layers.', nothing: 'The program finished and gave nothing back.',
+  program: 'Program', photo: 'This Photo', running: 'Working', files: 'Files…', results: 'Results', shown: 'New layers shown',
+  wish: 'What should happen?', on: 'Use on', someFiles: (count: number) => (count === 1 ? '1 File' : `${String(count)} Files`), writer: 'Written by', write: 'Send and Try', picture: 'Send this small picture, too', showSent: 'Show All That Is Sent', adds: 'Claude’s own program on this Mac adds the e-mail address of your account and which system this Mac runs, as it does with everything you ask it.',
+  looking: 'Looking at the result', writing: 'Writing the program', mending: 'Mending the program', showProgram: 'Show the Program', ownProgram: 'Write a Program Yourself',
+  three: (all: number) => `These are the first three of ${String(all)}. Do they look right?`, doAll: (all: number) => `Do All ${String(all)}`,
+  answer: 'Your answer', sendAnswer: 'Send Answer and Try', buttons: 'Your Buttons', keepButton: 'Save as a Button', buttonName: 'Name of the button', saveButton: 'Save', buttonKept: (name: string) => `“${name}” is one of your buttons now. It runs without asking a model.`,
+  buttonFull: 'There is no room for one more button. Remove one first.', removeButton: (name: string) => `Remove “${name}”`, buttonGone: (name: string) => `“${name}” is removed.`, undo: 'Undo', before: 'Before', after: 'After',
+  notYet: 'Not saved yet.', saved: 'Saved in Downloads.', savedInFront: 'Saved in Downloads. The name of its folder stands at the front of each file name.', notSaved: 'This could not be saved. Try again.', saving: (at: number, of: number) => `Saving ${String(at + 1)} of ${String(of)}`,
+  changed: 'The photo has changed. Run the program again.', runAgain: 'Run Again', failed: 'The new layers could not be shown. They may be too large.',
+  occupied: 'Turn off Before/After to see the new layers.', nothing: 'The program finished and gave nothing back.', unreadable: (count: number) => (count === 1 ? 'This file cannot be read here. It may be damaged.' : 'None of these files can be read here. They may be damaged.'), notMended: 'It did not work, and mending it did not help. Nothing has changed. Say it in other words, then try again.',
 } as const;
 
+const SHORT_NAMES: Readonly<Record<string, string>> = { codex: 'Codex', agy: 'Antigravity' };
+export const writerName = ({ id, label }: ProgramWriter): string => gearOf(id).name ?? SHORT_NAMES[id] ?? label;
+
+/** The sentence over the button that sends. */
+export function sentWords(writer: ProgramWriter, files: readonly { readonly name: string }[] | null, hasPicture: boolean): string {
+  const has = (kind: RegExp): boolean => files?.some(({ name }) => kind.test(name)) ?? false;
+  const parts = ['your words', files ? `the ${files.length === 1 ? 'name' : 'names'} and size of the ${files.length === 1 ? 'file' : 'files'}` : 'the names of the layers', ...(has(/\.ps[db]$/iu) ? ['the layers, with their places, colors and words'] : []), ...(has(/\.(?:csv|txt|json|md)$/iu) ? ['the beginning of your lists, up to 60 lines each'] : []), ...(hasPicture ? ['the small picture below'] : [])];
+  const what = `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)!}`;
+  if (writer.kind === 'local') return `${writerName(writer)} reads ${what}. All of it stays on this Mac.`;
+  const { look } = gearOf(writer.id), name = writerName(writer);
+  const why = look === 'never' ? 'If the program has to look closer, has a mistake, or its result looks wrong to the app' : `So that ${name} can check the result`;
+  const back = `what it printed, which can hold words, sizes and dates out of your files, and a list of what it made, with layers and words${hasPicture ? ', and small pictures of it, the changed part close up,' : ''}`;
+  return `${name} gets ${what}, with your own sign-in. The ${files ? 'files themselves stay' : 'photo itself stays'} on this Mac. ${why}, this goes back, too, at most ${String(turnsFor(look) - 1)} times: ${back.replace(/,$/u, '')}.`;
+}
+
+const WRITER_TROUBLES: Readonly<Record<WriterTrouble, string>> = {
+  consent: 'Nothing was sent. Press the button again.', 'too-long': 'This is too much to send at once. Choose fewer files or use fewer words.',
+  timeout: 'No answer came in two minutes. Nothing has changed.', cancelled: 'Stopped.', 'no-program': 'No program came back. Say it in other words, then try again.', 'not-kept': PROGRAM_BOX_COPY.notMended, changed: PROGRAM_BOX_COPY.changed,
+  failed: 'There was no answer. You may be signed out, or your plan may have no room left right now. Look in Accounts, then try again.',
+};
+export const writerTrouble = (code: WriterTrouble): string => WRITER_TROUBLES[code];
+
+/** The sentence of a command stands alone; what JavaScript puts before it is no help. */
+const plain = (detail: string): string => detail.replace(/^(?:Uncaught )?Error: /u, '');
 const FAILURES: Readonly<Record<ProgramBoxError['code'], string>> = {
   program: 'The program has a mistake', time: 'The program took too long and was stopped.', memory: 'The program needed too much memory and was stopped.',
   crashed: 'The box closed unexpectedly. Nothing has changed.', reply: 'The box closed unexpectedly. Nothing has changed.',
-  result: 'The program gave back something that does not fit, so it was not used', input: 'This is too large for the box, or cannot be read.',
+  result: 'The program gave back something that does not fit, so it was not used', input: 'This is too much for the box, or cannot be read.',
   cancelled: 'Stopped.', busy: 'The box is still working.', unavailable: 'The box could not be opened.',
 };
 
 export function failureWords({ code, detail, line }: ProgramBoxError): string {
   if (code !== 'program' && code !== 'result') return FAILURES[code];
-  return `${FAILURES[code]}${line ? ` in line ${String(line)}` : ''}${detail ? `: ${detail}` : '.'}`;
+  return `${FAILURES[code]}${line ? ` in line ${String(line)}` : ''}${detail ? `: ${plain(detail)}` : '.'}`;
 }

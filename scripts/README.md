@@ -307,6 +307,7 @@ folder of product photos: [Product photos for a shop](../docs/manual/catalogue.m
 | `webDelivery/cli.ts` | `web:delivery` | Prepare native-size web derivatives, compare them offline and verify the selected delivery. |
 | `featureProjects/workingSet/cli.mjs` | `studio:working-files` | Prepare and verify up to four selected editable native projects through the supervised local runtime. |
 | `featureProjects/cli.ts` | `studio:feature-projects` | Historical single-target native project route with its original qualified editor binding. |
+| `find-named-thing.ts` | `photos:find` | Finds a thing in a photo by its name on this computer ("the bottle on the left"), with the rule Ask uses; prints where, how sure and how many fit. |
 | `run/runFolder.ts` | *(imported)* | Keeps the [`run-v1`](../docs/run-contract.md) files of a run on disk: whole-file replacement, synced appends, and the last five records that a newer run replaced. |
 | `run/request.ts` | *(imported)* | Saves the command behind a [`run-v1`](../docs/run-contract.md#running-again) record, with copies of the small files it read. |
 | `run/live.ts` | *(imported)* | Keeps how far a batch run is beside its record, and stops the run cleanly at Ctrl+C or SIGTERM. |

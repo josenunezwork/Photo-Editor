@@ -6,6 +6,7 @@ import { packBoxFrame, readBoxFrame } from '../../../../src/lib/automation/gener
 import { makeCommands } from './commands';
 import { joinPsd, splitPsd, type LayerRecord } from './container';
 import type { KitFolder } from './folder';
+import { widen } from './ground';
 import type { Doc } from './kit';
 import { row } from './layout';
 import { areas, change, cut, fill, measure, resize, turn, type Picture } from './pictures';
@@ -177,12 +178,32 @@ it('says so when a program does not wait for a file', () => {
   expect(() => (kit.openFile('a.psd') as unknown as Doc).layers).toThrow('await openFile');
 });
 
+it('goes on with even ground past the edges, and refuses an edge that a thing reaches', () => {
+  // Light that falls off to the right, with grain, and a dark thing in the middle.
+  const ground = change(fill(200, 120, '#ffffff'), (_r, _g, _b, a, x, y) => { const light = 230 - x / 5 + (x * 7 + y * 13) % 5; return [light, light, light - 6, a]; });
+  const photo = change(ground, (r, g, b, a, x, y) => (x > 80 && x < 120 && y > 40 && y < 80 ? [20, 20, 20, a] : [r, g, b, a]));
+  const wide = widen(photo, { left: 60, bottom: 40 }), at = (x: number, y: number): number => wide.data[((y - wide.top) * wide.width + x - wide.left) * 4]!;
+  expect([wide.width, wide.height, wide.left, wide.top]).toEqual([260, 160, -60, 0]);
+  expect([at(100, 60), at(5, 5), at(199, 119)]).toEqual([20, photo.data[(5 * 200 + 5) * 4], photo.data[(119 * 200 + 199) * 4]]);
+  for (const [x, y] of [[-1, 60], [-60, 10], [-30, 150]] as const) expect(Math.abs(at(x, y) - (232 - x / 5))).toBeLessThan(6);
+  for (const x of [10, 190]) expect(Math.abs(at(x, 155) - (232 - x / 5))).toBeLessThan(10);
+  // A thing near the edge does not come again beside the photo.
+  const near = widen(change(ground, (r, g, b, a, x, y) => (x > 25 && x < 60 && y > 40 && y < 80 ? [20, 20, 20, a] : [r, g, b, a])), { left: 60 });
+  expect(measure(cut(near, { left: -60, top: 0, right: 0, bottom: 120 })).brightness).toBeGreaterThan(0.88);
+  expect(areas(cut(near, { left: -60, top: 0, right: 0, bottom: 120 }), r => r < 215)).toEqual([]);
+  expect(() => widen(change(photo, (r, g, b, a, x, y) => (y > 90 && x > 90 && x < 130 ? [20, 20, 20, a] : [r, g, b, a])), { bottom: 40 })).toThrow('Something reaches the bottom edge');
+});
+
 it('turns clockwise, and finds separate patches with their places', () => {
   const picture = change(fill(6, 4, '#ffffff'), (r, g, b, a, x, y) => ((x === 0 && y === 0) || (x > 3 && y > 1) ? [0, 0, 0, a] : [r, g, b, a]));
   const dark = (one: Picture) => areas(one, (r) => r < 128, { min: 1 }).map(({ left, pixels: count, top }) => [left, top, count]);
   expect(dark(picture)).toEqual([[4, 2, 4], [0, 0, 1]]);
   expect(dark(turn(picture, 90))).toEqual([[0, 4, 4], [3, 0, 1]]);
   expect(turn(turn(picture, 90), 270).data).toEqual(picture.data);
+  // A photo that came with a message starts at any byte.
+  const odd = new Uint8ClampedArray(picture.data.length + 1);
+  odd.set(picture.data, 1);
+  expect(turn({ ...picture, data: odd.subarray(1) }, 180).data).toEqual(turn(picture, 180).data);
   expect(measure(picture).brightness).toBeCloseTo(19 / 24);
 });
 

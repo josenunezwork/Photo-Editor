@@ -342,6 +342,7 @@ Everything under `src/`. A new folder needs its place here and in [DIRECTORY_LAY
 | --- | --- |
 | `core/`, `src/lib/automation/provider/` | Strict parsing, digests, limits; talking to model providers |
 | `src/lib/automation/recipe/`, `recorded/`, `procedure/` | Recipes and the list of commands, recorded steps, reviewed procedures |
+| `src/lib/automation/program/` | A wish turned into a small program for the Mac app's closed box: the task, the consent, the mends |
 | `src/lib/automation/project/` | Plans for projects, saved looks, long runs |
 | `src/lib/automation/generalImage/`, `sources/` | The app's half of the image engine, and where its new pixels come from |
 | `spatial/`, `studio/` | Drafts of areas; the formats of Creative Studio |

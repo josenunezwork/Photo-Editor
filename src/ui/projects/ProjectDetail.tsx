@@ -102,7 +102,7 @@ import { ProjectGridTile, projectMenuMarkRoute, type ProjectGridTileHost } from 
 import { ProjectQuickLook } from './ProjectQuickLook';
 import { useProjectGridMetadata } from './useProjectGridMetadata';
 import { useProjectGridUndo, type ProductFamilyUndoPort } from './useProjectGridUndo';
-import { publishProjectUndoMenu } from './projectUndoMenu';
+import { publishProjectUndoMenu, type ProjectUndoMenu } from './projectUndoMenu';
 import { useProjectGridInteraction } from './useProjectGridInteraction';
 import { useProjectGridMarquee } from './useProjectGridMarquee';
 import { useProjectPhotoRename } from './ProjectPhotoRename';
@@ -1492,10 +1492,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       return true;
     },
   });
-  const undoPorts = useRef({ undo: () => undefined as void, redo: () => undefined as void });
-  undoPorts.current = { undo: () => void selection.undoMarks(), redo: () => void selection.redoMarks() };
+  const undoPorts = useRef<Pick<ProjectUndoMenu, 'undo' | 'redo'>>({ undo: async () => false, redo: async () => false });
+  undoPorts.current = { undo: words => selection.undoMarks(undefined, words), redo: words => selection.redoMarks(words) };
   // Edit's Undo and Redo for this page; Cull covers the page and has its own.
-  useEffect(() => (culling ? undefined : publishProjectUndoMenu({ projectId: project.id, createdAt: project.createdAt, busy: undoCovered, undo: () => undoPorts.current.undo(), redo: () => undoPorts.current.redo() })),
+  useEffect(() => (culling ? undefined : publishProjectUndoMenu({ projectId: project.id, createdAt: project.createdAt, busy: undoCovered, undo: words => undoPorts.current.undo(words), redo: words => undoPorts.current.redo(words) })),
     [culling, project.createdAt, project.id, undoCovered]);
   const idlePhotoPrep = useRef<import('@/lib/library/projectPhotoPrepScheduler').ProjectIdlePrep | null>(null);
   const latestPrepView = useRef({ project, visible: grid.window.items });

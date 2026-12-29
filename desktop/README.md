@@ -149,6 +149,9 @@ downloaded and nothing leaves the device. Every path must be absolute:
   offered. The engine's script checks the checkpoint's SHA-256.
 - `sam31CodeRoot`: the folder holding the SAM 3.1 Python code the engine's script imports.
 
+With SAM 3.1 set up, Ask finds a thing by its name (`text`, up to 120 characters, alone): the reply's `named` holds
+everything the words fit, up to twelve masks, or none. `src/lib/segmentation/findNamedThing.ts` decides from them.
+
 `models.segment` takes points and an optional pixel `box` (`x0 < x1 <= width`, `y0 < y1 <= height`,
 SAM 3.1 only; IS-Net refuses a box). A SAM 3.1 reply carries the best mask as `alpha` and SAM's
 alternatives (up to four) as `masks`. At the largest frame the transfer cap allows (16,384 by 8,192),

@@ -2,12 +2,17 @@ import { useEffect, useRef, useState } from 'react';
 import { useModelQuestion } from '@/lib/shell/modelQuestion';
 import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import { rememberMadeStep, type AnsweredMessage } from '@/lib/command/commandFollowUp';
-import type { Selection } from '@/model/Selection';
+import { isSeveral } from '@/lib/automation/agent/creativePartner/tapWish';
+import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ASK_CONTROL_CLASS, ASK_COPY } from './askCopy';
-import { armTakeOutByClick, type TakeOutStage } from './armTakeOutByClick';
+import { armTakeOutByClick, takeOutFound, type TakeOutStage } from './armTakeOutByClick';
+import type { AskAreaThing } from './area/askAreaThings';
+import { AskThingNumbers } from './AskThingNumbers';
+import { readOpenPhoto } from './namedThingOnPhoto';
+import { useNamedThing } from './useNamedThing';
 import { useAskAreaFinderQuestion } from './area/askAreaFinderQuestion';
 
 const the = (thing: string | undefined): string => (thing ? `the ${thing}` : 'what should go');
@@ -26,6 +31,13 @@ const COPY = {
   draw: 'Draw Around It',
   cancel: 'Cancel',
   done: 'Done',
+  finding: (thing: string) => `Looking for ${the(thing)}…`,
+  found: (thing: string) => `Found ${the(thing)}.`,
+  isIt: (thing: string) => (isSeveral(thing) ? `Are these ${the(thing)}?` : `Is this ${the(thing)}?`),
+  which: (thing: string) => `More than one could be ${the(thing)}. Click the one you mean, or press its number.`,
+  none: (thing: string) => `I can’t find ${the(thing)} in the photo. Click it, or paint over it.`,
+  take: (thing: string) => (isSeveral(thing) ? 'Take Them Out' : 'Take It Out'),
+  other: 'No, I’ll Click It',
 };
 
 /** One click's step. `left`: the things still to click before it. */
@@ -57,17 +69,43 @@ export function AskTakeOutByClick({ messageKey, things, words, answers, onChange
   const changed = useRef(onChanged); changed.current = onChanged;
   const go = (to: Progress) => { latest = { key: messageKey, progress: to }; setProgress(to); };
   const goRef = useRef(go); goRef.current = go;
+  const name = next === 'thing' ? left[0] ?? '' : '', named = useNamedThing(name, true, next === 'thing' && actions !== null), namedRef = useRef(named); namedRef.current = named;
+  const taking = useRef<AbortController | null>(null), took = useRef<(step: Command, place: Selection) => void>(() => undefined);
+  useEffect(() => () => { taking.current?.abort(); }, []);
+  /** What was found by its name goes, once the person says so: with the button, its number, or a click on it. */
+  const take = async (thing: AskAreaThing) => {
+    const { document } = useEditorStore.getState();
+    if (!document || !actions || taking.current) return;
+    const own = taking.current = new AbortController();
+    setStage('filling');
+    try {
+      const mark = await namedRef.current.markOf(thing, own.signal);
+      const done = mark && await takeOutFound(actions, document, createSelectionFromNormalizedMask(document.width, document.height, mark), readOpenPhoto(document), own.signal, (step, place) => { took.current(step, place); });
+      if (!done && !own.signal.aborted) { namedRef.current.leave(); setStage('refused'); }
+    } catch {
+      if (!own.signal.aborted) { namedRef.current.leave(); setStage('unclear'); }
+    } finally {
+      if (taking.current === own) taking.current = null;
+    }
+  };
+  const takeRef = useRef(take); takeRef.current = take;
   useEffect(() => {
     if (next === null || !actions) return undefined;
     setStage('aim');
     const rests = () => goRef.current({ ...progress, next: null });
-    const release = armTakeOutByClick(actions, next === 'rest' ? last?.place ?? null : null, setStage, (step, place) => {
+    const onTaken = took.current = (step: Command, place: Selection) => {
       const open = next === 'rest' ? left : left.slice(1);
       // `words` and `answers` are the message's, as `messageKey` is: they do not change while this stands.
       if (answers) rememberMadeStep(step, words, answers, (next === 'rest' ? last?.left : left)?.[0] || undefined);
       goRef.current({ left: open, taken: [...taken, { step, place, left }], next: open.length > 0 ? 'thing' : 'rest' });
       changed.current?.();
-    }, rests);
+    };
+    const onFound = (point: Readonly<{ x: number; y: number }>): boolean => {
+      const { document } = useEditorStore.getState(), known = document && namedRef.current.at(point.x / document.width, point.y / document.height);
+      if (known) void takeRef.current(known); else if (taking.current === null) namedRef.current.leave();
+      return known !== null || taking.current !== null;
+    };
+    const release = armTakeOutByClick(actions, next === 'rest' ? last?.place ?? null : null, setStage, onTaken, rests, onFound);
     if (!release) rests();
     return release ?? undefined;
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `last`, `left` and `taken` are parts of `progress`.
@@ -84,9 +122,12 @@ export function AskTakeOutByClick({ messageKey, things, words, answers, onChange
   const waits = next !== null, busy = waits && (stage === 'looking' || stage === 'filling');
   return <div className="grid min-w-0 gap-2" data-ask-take-out={waits ? stage : 'rests'}>
     {waits ? <p role="status" className="text-[13px] leading-5 text-primary">
-      {stage === 'looking' ? (asksFinder ? COPY.asksFinder : COPY.looking) : stage === 'filling' ? (asks ? COPY.asks : COPY.filling) : stage === 'unclear' ? COPY.unclear : stage === 'refused' ? COPY.refused : next === 'rest' ? (isNewestStep ? COPY.taken : COPY.clickRest) : COPY.click(left[0])}
+      {stage === 'looking' ? (asksFinder ? COPY.asksFinder : COPY.looking) : stage === 'filling' ? (asks ? COPY.asks : COPY.filling) : stage === 'unclear' ? COPY.unclear : stage === 'refused' ? COPY.refused : named.stage === 'finding' ? COPY.finding(name) : named.stage === 'sure' ? COPY.found(name) : named.stage === 'unsure' ? COPY.isIt(name) : named.stage === 'several' ? COPY.which(name) : named.stage === 'none' ? COPY.none(name) : next === 'rest' ? (isNewestStep ? COPY.taken : COPY.clickRest) : COPY.click(left[0])}
     </p> : isNewestStep ? <p role="status" className="text-[13px] leading-5 text-primary">{COPY.taken}</p> : null}
+    {waits && stage === 'aim' && named.stage === 'several' ? <AskThingNumbers list={named.things} rest={named.all} onPick={thing => { void take(thing); }} /> : null}
     <div className="flex min-w-0 flex-wrap gap-2">
+      {waits && stage === 'aim' && (named.stage === 'sure' || named.stage === 'unsure') ? <button type="button" className={ASK_CONTROL_CLASS} data-ask-take-found="true" onClick={() => { void take(named.things[0]!); }}>{COPY.take(name)}</button> : null}
+      {waits && stage === 'aim' && named.stage === 'unsure' ? <button type="button" className={ASK_CONTROL_CLASS} onClick={named.leave}>{COPY.other}</button> : null}
       {waits && stage === 'unclear' ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => useEditorStore.getState().setActiveTool('lasso')}>{COPY.draw}</button> : null}
       {isNewestStep && !busy ? <button type="button" className={ASK_CONTROL_CLASS} onClick={undo}>{ASK_COPY.undoKeep}</button> : null}
       {isNewestStep && next !== 'rest' && !busy ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => go({ ...progress, next: 'rest' })}>{COPY.rest}</button> : null}

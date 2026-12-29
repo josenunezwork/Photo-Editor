@@ -17,7 +17,7 @@ import { requestProjectVersionInspection } from '@/ui/projects/projectVersionIns
 import { requestProjectInstructions, requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
 import { useProjectSavedLookLabel } from '@/ui/projects/useProjectSavedLookLabel';
 import { createId } from '@/model/Layer';
-import { ASK_FIX_TURN, retainAskSetRequestReply, retainAskSetActionReply, type AskSetReplyHandler, withAskSetGridProgress } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
+import { ASK_FIX_TURN, ASK_WORK_TURN, retainAskSetRequestReply, retainAskSetActionReply, type AskSetReplyHandler, withAskSetGridProgress } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
 import { markAskPhotoKeepTakenOff, recordAskPhotoKeep } from '@/lib/library/askPhotoEditMemory';
 import { readCreativeAssignmentEarlierReferenceV1 } from '@/lib/automation/agent/creativePartner/earlierKeepWords';
 import { askTriageProjectForDocument } from '@/lib/library/askProjectTriageContext';
@@ -151,6 +151,7 @@ import { askOnDeviceGraphV1, askOnDeviceHasOwnWayV1, askOnDeviceServesV1, create
 import { scheduleAskFirstRequestWarmupV1 } from '@/ui/automation/agentRun/creative/partner/askWordReaderWarmup';
 import { hasFreeToolBeforeCard, hasNamedLayerAskOffer } from '@/ui/automation/agentRun/creative/partner/useAskToolOffer';
 import { useGeneralImageKeptUndo } from '@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo';
+import { useLooksForThing, wordsAtPlaceV1 } from '@/ui/automation/agentRun/creative/partner/askNamedWish';
 import type { CreativePartnerCanvasSessionWithProgressiveV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasHost';
 import { peekSeriesReviewController } from '@/ui/automation/agentRun/creative/partner/series/seriesReviewControllers';
 import { SERIES_COPY } from '@/ui/automation/agentRun/creative/partner/series/seriesCopy';
@@ -176,6 +177,7 @@ import { ASK_HOST_WIRE_COPY } from './askHostWireCopy';
 import { splitKeepUndoPrefix } from './askKeepUndoWords';
 import { goBackInHistory, hasDraftOnPhoto, isOnDeviceFollowUp, tryAskTakeBackTurn } from './askTakeBackAction';
 import { NAMED_TAKE_BACK_COPY } from '@/lib/command/steps/namedTakeBack';
+import { answerAskWork, askWorkPlace, readAskWorkWords, wasAnsweredFromWork } from './askWorkState';
 import { isWayBack } from '@/ui/automation/agentRun/creative/partner/askNamedStep';
 import { ASK_TAKE_BACK_COPY } from '@/lib/command/steps/takeBackFollowUp';
 import type { Command } from '@/state/history';
@@ -744,22 +746,21 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   };
   // The project repeat offer under a kept photo is on screen (reported by AskProjectNextStep).
   const [repeatOfferShown, setRepeatOfferShown] = useState(false);
-  // "Why was this held?" on a photo opened from a project is answered from its held note, read on the device and
-  // appended to the photo's thread; nothing reaches the runtime or the engine. A photo change mid-read drops it.
+  // "Why was this held?" on a project's photo is answered from its held note, on the device. A photo change mid-read drops it.
   const holdWhyLinked = currentDocumentId !== null && getProjectDocumentLink(currentDocumentId) !== undefined;
   const isHoldWhy = (text: string) => holdWhyLinked && isAskHoldWhyQuestion(text);
   const answerHoldWhy = (text: string) => {
-    changeDraft({ text: '', context: null });
     const documentId = currentDocumentId;
-    if (!documentId) return;
+    if (documentId) changeDraft({ text: '', context: null }); else return;
     void readAskHoldWhyAnswer(documentId).then(reply => {
       if (!mounted.current || useEditorStore.getState().document?.id !== documentId) return;
       setMessages(current => [...current, { id: nextAskMessageId(current), role: 'user', text, reply, replyDrafted: false }]);
     });
   };
-  const projectRequest = projectWorkspace || holdWhyLinked ? {
-    matches: (text: string) => isHoldWhy(text) || (projectWorkspace !== null && askProjectExportRequest(text) !== null),
-    submit: (text: string) => (isHoldWhy(text) ? answerHoldWhy(text) : requestProjectExport(text)),
+  const workWords = (text: string) => liveEngineKeep || askSet.view.open && setBusyNow() ? null : readAskWorkWords(text, askWorkPlace(projectWorkspace, projectScopeId, currentDocumentId, askSet));
+  const projectRequest = projectWorkspace || currentDocumentId ? {
+    matches: (text: string) => isHoldWhy(text) || workWords(text) !== null || wasAnsweredFromWork(messages, text) || (projectWorkspace !== null && askProjectExportRequest(text) !== null),
+    submit: (text: string) => (isHoldWhy(text) ? answerHoldWhy(text) : answerWork(text) || requestProjectExport(text)),
   } : undefined;
   const projectThreadVisible = projectWorkspace?.thread != null;
   useLayoutEffect(() => {
@@ -2009,7 +2010,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if ((input.type === 'submit' || input.type === 'steer') && takeOffEarlierKeep(live, input)) return { code: 'accepted' as const };
     if ((input.type === 'submit' || input.type === 'steer') && tryAskTakeBackTurn(
       { text: input.text, hasOpenDraft: hasDraftOnPhoto(live.client.getView(), messages), openDraftPendingSteps: conversation.pending,
-        keptUndoAvailable: keptUndo.available, hasEarlierKeep: readEarlierKeep() !== null, hasBuriedAskKeep: askKeepInHistory(useEditorStore.getState().history.undoStack) && !keptUndo.available,
+        keptUndoAvailable: keptUndo.available, hasEarlierKeep: readEarlierKeep() !== null,
         newestKeep: refersToKeepWord(live, 'undo') ? live.peekRestorableKeep?.() ?? null : null },
       { isMounted: () => mounted.current, dropDraft: () => dropOpenDraft(live), redraft: (requests, reply) => { retireInitialRequest(); changeDraft({ text: '', context: null }); void preparePhotoRequests(requests, true, input.text, { replyOverride: reply }); },
         startKeepUndo: () => { setEngineKeepState(null); return keptUndo.undoOutcome(); },
@@ -2135,7 +2136,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   // goes to the engine with that same setup. Everything else is the ordinary Ask input.
   const onePicture = askOnePicture(connection.worker, paidImageChoice !== false, currentDocumentId);
   /** A draft on the photo that nobody kept. A kept look stays in the session too: "a bit less" starts from it. */
-  const draftWaits = view !== null && view.currentDraft !== null && view.publication !== 'committed' && view.sourceStatus === 'current';
+  const draftWaits = view !== null && view.currentDraft !== null && view.publication !== 'committed' && view.sourceStatus === 'current', looksForThing = useLooksForThing();
   // Ask reads a compound request locally whenever it can serve a step or needs a person's answer.
   const onDeviceServes = (text: string): boolean => {
     if (askPhotoReuseRequest(text) !== null || isMatchPhotoToOthersRequest(text) || projectSetWords(text)) return true;
@@ -2147,7 +2148,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const activeArea = resolveActiveAskArea(document);
     return document !== null && (generalImageTasksAvailable && (generalImageUpscaleRequestForSource(text, document) !== null
       || askPerspectiveServedOnDevice(text, activeArea.hasArea))
-      || askOnDeviceHasOwnWayV1(text) || askCutoutServedOnDevice(text)
+      || askOnDeviceHasOwnWayV1(text) || askCutoutServedOnDevice(text) || !activeArea.hasArea && looksForThing(text)
       // The Healing Brush and Find Cables and Wires are free: they are offered before anything is sent.
       || !activeArea.hasArea && (isSpotHealRequest(text) || hasCableProbe() && isCableRemovalRequest(text))
       || hasNamedLayerAskOffer(document, commandCatalog.getCommands(), text)
@@ -2167,10 +2168,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       if (!mounted.current || !live || !openDoc) return;
       askOwnMark.current = getAskAreaRawState().entry?.featheredMask ?? null;
       const dispatchMarkedRequest = () => {
-        const liveView = live.client.getView();
+        const liveView = live.client.getView(), text = wordsAtPlaceV1(completed.text);
         const input: CreativeAssignmentInputV1 = liveView.actions.steer.enabled && liveView.inputContext !== null
-          ? { type: 'steer', text: completed.text, context: liveView.inputContext }
-          : { type: 'submit', text: completed.text, context: liveView.inputContext };
+          ? { type: 'steer', text, context: liveView.inputContext } : { type: 'submit', text, context: liveView.inputContext };
         endAudition();
         dropHeldHandOff(completed.text);
         setSubjectSourceFailure(null);
@@ -2216,13 +2216,14 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   }, []);
   /** The set request whose turn may say it stayed here: this device's words only, and only while the set confirms it. */
   const [deviceSetTurn, setDeviceSetTurn] = useState<string | null>(null); useAskCutoutFinder({ active, documentId: currentDocumentId, mounted, sessionRef, admitSource, setMessages, clearFailure: () => { setSubjectSourceFailure(null); setFailure(null); } });
-  const recordSetSubmission = (text: string, onDevice = false): AskSetReplyHandler => {
-    const reply = recordSetRequest(text, onDevice);
+  const recordSetSubmission = (text: string, onDevice = false, turn?: string): AskSetReplyHandler => {
+    const reply = recordSetRequest(text, onDevice, turn);
     const next = { text: '', context: null };
     publishDraft(next);
     setAskWorkspaceComposerOccupied(false);
     return reply;
   };
+  const answerWork = (text: string) => answerAskWork(workWords(text), () => recordSetSubmission(text, true, ASK_WORK_TURN), () => mounted.current);
   const recordSetRequest = (text: string, onDevice = false, turn = 'ask-set'): AskSetReplyHandler => {
     conversation.generation++;
     conversation.strength = null;
@@ -2340,6 +2341,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         if (view?.currentDraft == null || view.publication === 'committed') { recordSetSubmission(input.text)(NOTHING_TO_DROP, false); return { code: 'accepted' as const }; }
         changeDraft({ text: '', context: null }); return askInput({ type: 'dismiss-preview' });
       }
+      if (answerWork(input.text)) return { code: 'accepted' as const };
       const triage = parsePhotoTriageRequest(input.text);
       if (triage) {
         const projectId = projectForTriage();

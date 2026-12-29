@@ -17,12 +17,25 @@ export class DownloadNotSavedError extends Error {
   }
 }
 
+/** Chromium drops every download after the tenth that a page starts within a second, and tells nobody. */
+const MOST_STARTS = 9, WITHIN_MS = 1_050;
+let starts: readonly number[] = [];
+function takeTurn(): boolean {
+  const now = Date.now();
+  // A clock set back must not hold the next save for longer than that.
+  starts = starts.filter(at => at <= now && now - at < WITHIN_MS);
+  if (starts.length >= MOST_STARTS) return false;
+  starts = [...starts, now];
+  return true;
+}
+
 /**
  * Hands a file to Downloads. In the Mac app it settles once the whole file lies there, and throws
  * {@link DownloadNotSavedError} otherwise, so only code that awaited it may say "saved". A browser tells nobody what became
  * of a download: there it settles as soon as the browser was asked.
  */
 export async function saveToDownloads(blob: Blob, fileName: string): Promise<void> {
+  while (!takeTurn()) await new Promise((resolve) => { setTimeout(resolve, 100); });
   const url = downloadBlob(blob, fileName);
   const arrived = getPlatformHost().files?.arrived;
   if (typeof url !== 'string' || typeof arrived !== 'function') return;

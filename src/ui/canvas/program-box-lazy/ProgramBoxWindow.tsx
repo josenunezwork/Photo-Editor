@@ -1,9 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
-import { SquareCode } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { SquareCode, X } from 'lucide-react';
 
-import { PROGRAM_BOX_LIMITS, ProgramBoxError, type ProgramBoxResult } from '@/lib/automation/generalImage/capability/programBox';
-import { programBoxPort, runProgramInBox } from '@/lib/automation/generalImage/capability/programBoxRun';
 import { readProgramBoxFacts } from '@/lib/automation/generalImage/capability/programBoxFacts';
+import { PROGRAM_BOX_LIMITS, ProgramBoxError, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/generalImage/capability/programBox';
+import { programBoxPort, runProgramInBox, type ProgramBoxPort } from '@/lib/automation/generalImage/capability/programBoxRun';
+import type { Look } from '@/lib/automation/program/programLook';
+import { firstThree, PROGRAMS_FOR_A_WISH, promptFor, WRITER_SYSTEM, type ProgramTask, type SeenPicture } from '@/lib/automation/program/programTask';
+import { askConnected, consentToWrite, programWriters, writeProgram, WriterError, type ProgramWriter } from '@/lib/automation/program/writeProgram';
+import { gearOf } from '@/lib/automation/program/writerGears';
+import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -13,107 +18,229 @@ import { PhotoSheetFooter } from '@/ui/dialogs/PhotoSheetParts';
 import { usePhotoSheetPreviewHold } from '@/ui/dialogs/usePhotoSheetPreviewHold';
 import { Dialog } from '@/ui/primitives';
 import { BusyMark } from '@/ui/primitives/BusyMark';
-import { BUTTON_CHIP, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
-import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
+import { BUTTON_CHIP, BUTTON_ICON, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
+import { TEXT_AREA_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
-import { failureWords, PROGRAM_BOX_COPY as COPY } from './programBoxCopy';
+import { failureWords, PROGRAM_BOX_COPY as COPY, writerTrouble } from './programBoxCopy';
 import { describeForProgram, openProgramBoxDraft, type ProgramBoxDraft } from './programBoxDraft';
-import { nameOfResult, notesOf, PROGRAM_BOX_FILES, readForProgram, saveResult } from './programBoxResults';
+import { inFolder, leavingOutUnread, nameOfResult, notesOf, PROGRAM_BOX_FILES, readForProgram, recordOf, saveResults } from './programBoxResults';
+import { changeProgramButtons, programButtons, type ProgramButton } from './programButtons';
+import { glanceAtFiles, glanceAtOpen, glanceAtOutcome } from './programGlance';
+import { ResultPictures } from './ResultPictures';
+import { WishCard } from './WishCard';
 
 export function ProgramBoxWindow() {
   return useProgramBoxWindow(state => state.open) ? <ProgramBoxSheet /> : null;
 }
 
+/** The page the kit is written against, so a writer never reads of a command that is not there. */
+const page = Object.values(import.meta.glob<string>('/desktop/src/codeBox/kit/PAGE.md', { eager: true, query: '?raw', import: 'default' }))[0] ?? '';
 const close = (): void => useProgramBoxWindow.setState({ open: false });
 type LayerResult = Extract<ProgramBoxResult, { readonly kind: 'layer' }>;
+/** What a run left: its results, what is said about them, and the program, which may still run on all files or become a button. */
+interface Ended { readonly run: number; readonly over: readonly File[]; readonly program: string; readonly results: readonly ProgramBoxResult[]; readonly said: readonly string[]; readonly asks: string | null; readonly isFirstThree: boolean; readonly isRight: boolean; /** The wish it answers: other words may be sent again. */ readonly wish: string }
+
+const SMALL = 'text-[12px] leading-4';
 
 function ProgramBoxSheet() {
   usePhotoSheetPreviewHold();
-  const actions = useCanvasActions(), surfaceStyle = usePhotoSheetOverPanels(true), textRef = useRef<HTMLTextAreaElement>(null), filesRef = useRef<HTMLInputElement>(null);
-  const [program, setProgram] = useState(''), [progress, setProgress] = useState<string | null>(null), [trouble, setTrouble] = useState<string | null>(null);
-  const [results, setResults] = useState<readonly ProgramBoxResult[]>([]), [draft, setDraft] = useState<ProgramBoxDraft | null>(null), [showsBefore, setShowsBefore] = useState(false);
-  /** What the program said to the person, and what the kit says about a copy. */
-  const [said, setSaid] = useState<readonly string[]>([]);
-  const chosenRef = useRef<ReadonlyMap<string, File>>(new Map());
-  const runRef = useRef<AbortController | null>(null);
+  const actions = useCanvasActions(), surfaceStyle = usePhotoSheetOverPanels(true), wishRef = useRef<HTMLTextAreaElement>(null), filesRef = useRef<HTMLInputElement>(null);
+  const document = useEditorStore(state => state.document);
+  const [writers, setWriters] = useState<readonly ProgramWriter[] | null>(null), [writerId, setWriterId] = useState('');
+  const [wish, setWish] = useState(() => useProgramBoxWindow.getState().wish), [answers, setAnswers] = useState<NonNullable<ProgramTask['answers']>>([]), [reply, setReply] = useState('');
+  /** Null: the open photo. */
+  const [files, setFiles] = useState<readonly File[] | null>(null), [glance, setGlance] = useState<Look | null>(null);
+  const [program, setProgram] = useState(''), [progress, setProgress] = useState<string | null>(null), [trouble, setTrouble] = useState<string | null>(null), [mistake, setMistake] = useState<string | null>(null);
+  const [ended, setEnded] = useState<Ended | null>(null), [draft, setDraft] = useState<ProgramBoxDraft | null>(null), [showsBefore, setShowsBefore] = useState(false);
+  const [saving, setSaving] = useState<string | null>(null), [saved, setSaved] = useState<string | null>(null);
+  const [buttons, setButtons] = useState(programButtons), [naming, setNaming] = useState<string | null>(null), [gone, setGone] = useState<ProgramButton | null>(null);
+  const runRef = useRef<AbortController | null>(null), runs = useRef(0);
+  const three = useMemo(() => (files ? firstThree(files) : null), [files]), writer = writers?.find(({ id }) => id === writerId) ?? null, busy = progress !== null;
+  /** A question belongs to the wish it was asked about: with other words there is nothing to answer. */
+  const asks = ended?.wish === wish ? ended.asks : null;
 
   useEffect(() => () => runRef.current?.abort(), []);
   useEffect(() => { draft?.show(!showsBefore); }, [draft, showsBefore]);
   useEffect(() => () => draft?.drop(), [draft]);
+  useEffect(() => { if (draft && draft.document !== document) { setDraft(null); setEnded(null); setTrouble(COPY.changed); } }, [document, draft]);
+  useEffect(() => {
+    let live = true;
+    void programWriters(getPlatformHost().ai).then((found) => { if (live) { setWriters(found); setWriterId(found[0]?.id ?? ''); } });
+    return () => { live = false; };
+  }, []);
 
-  const run = async (files: readonly File[] | null) => {
-    const port = programBoxPort(), document = useEditorStore.getState().document;
-    if (!port || !actions || (!files && !document)) return;
-    const stop = new AbortController(), chosen = new Map((files ?? []).map(file => [file.name, file]));
-    let found: readonly ProgramBoxResult[] = [];
+  // What would be sent of the photo or the files is read before the button that sends it is on.
+  const hasWriter = writer !== null;
+  useEffect(() => {
+    setGlance(null);
+    const port = programBoxPort(), stop = new AbortController();
+    if (!hasWriter || !port || (!files && !document)) return undefined;
+    const looking = files ? glanceAtFiles(three ?? files, port, stop.signal) : glanceAtOpen(document!);
+    void looking.then((seen) => { if (!stop.signal.aborted) setGlance(seen); }, () => { if (!stop.signal.aborted) setGlance({ words: 'Nothing could be read.', picture: null }); })
+      // The next run has the box from its start.
+      .finally(() => { if (files && !stop.signal.aborted) port.end(); });
+    return () => stop.abort();
+  }, [document, files, hasWriter, three]);
+
+  const task = (hasPicture: boolean): ProgramTask => ({ words: wish.trim(), about: glance?.words ?? '', hasPicture, answers, ...(three && files ? { allFiles: files.length } : {}) });
+
+  /** One program over the open photo (`over` null) or over files; what it looked at is written down by the app. */
+  const runOver = async (port: ProgramBoxPort, text: string, over: readonly File[] | null, signal: AbortSignal, looked: Set<string>, unread: Set<string>): Promise<ProgramBoxOutcome> => {
+    const chosen = new Map((over ?? []).map(file => [file.name, file])), { open, at } = !over && document ? describeForProgram(document) : { open: null, at: new Map<number, never>() };
+    let reads = 0;
+    looked.clear(); unread.clear();
+    return leavingOutUnread([...chosen.keys()], unread, names => runProgramInBox(port, {
+      folder: { files: names, open }, program: text,
+      readFile: async (name) => {
+        const file = chosen.get(name);
+        looked.add(name);
+        setProgress(`${String(looked.size)} of ${String(chosen.size)}`);
+        const given = file && file.size <= PROGRAM_BOX_LIMITS.itemBytes ? await readForProgram(file) : null;
+        if (!given) unread.add(name);
+        return given;
+      },
+      readFacts: async (name) => { const file = chosen.get(name); return file ? readProgramBoxFacts(file, name, () => readForProgram(file)) : null; },
+      readLayer: async (id) => {
+        const layer = at.get(id), read = document && layer ? await readLayerPixels(document, { ...layer, visible: true }, (reads += 1), signal) : null;
+        return read ? new Uint8Array(read.data.buffer, read.data.byteOffset, read.data.byteLength) : null;
+      },
+    }, signal));
+  };
+
+  /** `work` gives the program that ended and what came of it; all it leaves is shown here. */
+  const begin = async (over: readonly File[] | null, isFirstThree: boolean, isWish: boolean, work: (port: ProgramBoxPort, stop: AbortSignal, runIt: (text: string) => Promise<ProgramBoxOutcome>) => Promise<{ readonly program: string; readonly outcome: ProgramBoxOutcome }>) => {
+    const port = programBoxPort();
+    if (!port || !actions || busy || (!over && !document)) return;
+    const stop = new AbortController(), looked = new Set<string>(), unread = new Set<string>();
     runRef.current = stop;
-    chosenRef.current = chosen;
-    setDraft(null); setResults([]); setSaid([]); setTrouble(null); setShowsBefore(false); setProgress(COPY.running);
+    // Here and not at the end: by then another run may have the box.
+    stop.signal.addEventListener('abort', () => port.end(), { once: true });
+    setDraft(null); setSaved(null); setEnded(null); setTrouble(null); setMistake(null); setShowsBefore(false); setNaming(null); setGone(null); setProgress(COPY.running);
     try {
-      let reads = 0;
-      const { open, at } = !files && document ? describeForProgram(document) : { open: null, at: new Map<number, never>() };
-      const outcome = await runProgramInBox(port, {
-        folder: { files: [...chosen.keys()], open }, program,
-        readFile: async (name) => {
-          const file = chosen.get(name);
-          setProgress(`${String(reads += 1)} of ${String(chosen.size)}`);
-          return file && file.size <= PROGRAM_BOX_LIMITS.itemBytes ? readForProgram(file) : null;
-        },
-        readFacts: async (name) => { const file = chosen.get(name); return file ? readProgramBoxFacts(file, name, () => readForProgram(file)) : null; },
-        readLayer: async (id) => {
-          const layer = at.get(id), read = document && layer ? await readLayerPixels(document, { ...layer, visible: true }, (reads += 1), stop.signal) : null;
-          return read ? new Uint8Array(read.data.buffer, read.data.byteOffset, read.data.byteLength) : null;
-        },
-      }, stop.signal);
-      found = outcome.results;
-      const words = [outcome.answer?.say ?? outcome.printed, ...notesOf(found)].filter(Boolean);
-      setSaid(words);
-      const layers = found.filter((one): one is LayerResult => one.kind === 'layer');
+      const { outcome, program: text } = await work(port, stop.signal, one => runOver(port, one, over, stop.signal, looked, unread));
+      setProgram(text);
+      const { answer, printed } = outcome, results = answer && answer.did !== 'done' ? [] : outcome.results, layers = results.filter((one): one is LayerResult => one.kind === 'layer');
+      const said = [answer?.say ?? printed, ...notesOf(results), ...(answer && answer.did !== 'done' ? [] : recordOf(over ?? [], looked, unread, results))].filter(Boolean);
       const opened = document && layers.length > 0 ? await openProgramBoxDraft(actions, document, layers, stop.signal, setTrouble) : null;
       if (stop.signal.aborted) { if (opened && typeof opened !== 'string') opened.drop(); return; }
+      if (opened === COPY.changed) { setTrouble(opened); return; }
       if (typeof opened === 'string') setTrouble(opened); else setDraft(opened);
-      if (found.length === 0 && words.length === 0) setTrouble(COPY.nothing);
+      if (results.length === 0 && said.length === 0) setTrouble(COPY.nothing);
+      setEnded({ run: (runs.current += 1), over: over ?? [], program: text, results, said: answer?.did === 'ask' ? said.slice(1) : said, asks: answer?.did === 'ask' ? answer.say : null, isFirstThree, isRight: answer?.did !== 'ask' && answer?.did !== 'refuse', wish });
     } catch (error) {
-      if (!stop.signal.aborted) setTrouble(failureWords(error instanceof ProgramBoxError ? error : new ProgramBoxError('crashed')));
+      if (stop.signal.aborted) return;
+      const failure = error instanceof ProgramBoxError ? error : new ProgramBoxError('crashed'), isMistake = failure.code === 'program' || failure.code === 'result';
+      // The person did not write it, so where it stopped is said beside the program and not to them.
+      if (isWish && isMistake) setMistake(failureWords(failure));
+      setTrouble(error instanceof WriterError ? writerTrouble(error.code) : over && unread.size === over.length ? COPY.unreadable(over.length) : isWish && isMistake ? COPY.notMended : failureWords(failure));
     } finally {
-      port.end();
-      if (runRef.current === stop) { setResults(found); setProgress(null); }
+      if (!stop.signal.aborted) port.end();
+      if (runRef.current === stop) setProgress(null);
     }
   };
 
-  const keep = () => { const refusal = draft?.keep(); if (refusal) setTrouble(refusal); else close(); };
-  const busy = progress !== null, canRun = !busy && program.trim() !== '', files = results.filter(({ kind }) => kind !== 'layer');
-  const save = (result: ProgramBoxResult) => void saveResult(result, name => chosenRef.current.get(name)).catch(() => setTrouble(COPY.unsaved));
+  const play = (text: string, over: readonly File[] | null, isAll = false) => {
+    const first = over && !isAll ? firstThree(over) : null;
+    void begin(first ?? over, first !== null, false, async (_port, _stop, runIt) => ({ program: text, outcome: await runIt(text) }));
+  };
+  const send = (picture: SeenPicture | null) => {
+    const { ai } = getPlatformHost();
+    if (!ai || !writer || !glance) return;
+    const said = asks && reply.trim() !== '' ? [...answers, { asked: asks, said: reply.trim() }] : answers;
+    // In the click itself: the consent is for these words, this writer and this photo.
+    const consent = consentToWrite(writer, document?.id ?? 'files');
+    setAnswers(said); setReply('');
+    void begin(three ?? files, three !== null, true, (port, signal, runIt) => writeProgram({
+      ask: askConnected(ai, consent), look: gearOf(writer.id).look, lookAt: outcome => glanceAtOutcome(outcome, files ? null : document, three ?? files ?? [], port, signal), page, picture, signal, task: { ...task(picture !== null), answers: said }, run: (text) => {
+        setProgram(text);
+        // Another photo is open now: no mend can help, and the same program may run on this one without a model.
+        if (!files && useEditorStore.getState().document !== document) throw new WriterError('changed');
+        return runIt(text);
+      },
+      onStep: step => setProgress(COPY[step]),
+    }));
+  };
+
+  const save = async (wanted: readonly ProgramBoxResult[]) => {
+    if (saving !== null) return;
+    const given = new Map((ended?.over ?? []).map(file => [file.name, file]));
+    setSaved(null);
+    try { await saveResults(wanted, name => given.get(name), at => setSaving(COPY.saving(at, wanted.length))); setSaved(wanted.some(inFolder) ? COPY.savedInFront : COPY.saved); }
+    catch (error) { setSaved(error instanceof Error ? error.message : COPY.notSaved); }
+    finally { setSaving(null); }
+  };
+  const keepButton = () => {
+    const name = naming?.trim() ?? '';
+    if (!ended || name === '') return;
+    if (!changeProgramButtons(kept => [...kept, { id: crypto.randomUUID(), name: name.slice(0, 60), program: ended.program }])) { setSaved(COPY.buttonFull); return; }
+    setButtons(programButtons()); setNaming(null); setSaved(COPY.buttonKept(name));
+  };
+  const changeButtons = (change: Parameters<typeof changeProgramButtons>[0], removed: ProgramButton | null) => { if (changeProgramButtons(change)) { setButtons(programButtons()); setGone(removed); } };
+  const keep = () => { const refusal = draft?.keep(); if (refusal) { setTrouble(refusal); return; } useProgramBoxWindow.setState(({ wish: asked }) => ({ open: false, kept: asked && document ? { wish: asked, documentId: document.id } : null })); };
+  // The box may be reading the files for the card right now.
+  const canRun = !busy && saving === null && !(hasWriter && files !== null && glance === null), saves = ended?.results.filter(({ kind }) => kind !== 'layer') ?? [], hasChanged = trouble === COPY.changed;
 
   return (
     <Dialog footer={<PhotoSheetFooter canKeep={draft !== null && !busy} copy={COPY} onBefore={setShowsBefore} onCancel={close} onKeep={keep} showsBefore={showsBefore} />}
-      icon={SquareCode} initialFocusRef={textRef} onOpenChange={(next) => { if (!next) close(); }} open overlayClassName={PHOTO_SHEET_OVERLAY_CLASS}
+      icon={SquareCode} initialFocusRef={wishRef} onOpenChange={(next) => { if (!next) close(); }} open overlayClassName={PHOTO_SHEET_OVERLAY_CLASS}
       surfaceClassName="!z-[51]" surfaceStyle={surfaceStyle} surfaceWidthClass="w-[min(420px,calc(100vw-24px))]" title={COPY.title} tone="tool">
       <div aria-busy={busy} className="flex flex-col gap-3">
-        <p className="text-[12px] leading-4 text-secondary">{COPY.about}</p>
-        <textarea aria-label={COPY.program} className={`${TEXT_AREA_CLASS.panel} min-h-[176px] resize-y font-mono`} onChange={event => setProgram(event.target.value)}
-          placeholder={COPY.program} readOnly={busy} ref={textRef} spellCheck={false} value={program} />
+        <p className={`${SMALL} text-secondary`}>{COPY.about}</p>
         <div className="flex items-center gap-2">
-          {busy ? <button className={BUTTON_SECONDARY} onClick={() => runRef.current?.abort()} type="button">{COPY.stop}</button> : <>
-            <button className={BUTTON_PRIMARY} disabled={!canRun} onClick={() => void run(null)} type="button">{COPY.run}</button>
-            <button className={BUTTON_SECONDARY} disabled={!canRun} onClick={() => filesRef.current?.click()} type="button">{COPY.files}</button>
-          </>}
-          {busy ? <span className="flex items-center gap-2 text-[12px] text-secondary" role="status"><BusyMark />{progress}</span> : null}
-          <input accept={PROGRAM_BOX_FILES} className="hidden" multiple onChange={(event) => { const chosen = [...event.target.files ?? []].slice(0, 200); event.target.value = ''; if (chosen.length > 0) void run(chosen); }} ref={filesRef} type="file" />
+          <span className={`${SMALL} text-secondary`}>{COPY.on}</span>
+          <button aria-pressed={files === null} className={files === null ? BUTTON_PRIMARY : BUTTON_SECONDARY} disabled={!canRun} onClick={() => { setFiles(null); setEnded(null); setDraft(null); }} type="button">{COPY.photo}</button>
+          <button aria-pressed={files !== null} className={files === null ? BUTTON_SECONDARY : BUTTON_PRIMARY} disabled={!canRun} onClick={() => filesRef.current?.click()} type="button">{files ? COPY.someFiles(files.length) : COPY.files}</button>
+          <input accept={PROGRAM_BOX_FILES} className="hidden" multiple onChange={(event) => { const chosen = [...event.target.files ?? []]; event.target.value = ''; if (chosen.length > 0) { setFiles(chosen); setEnded(null); setDraft(null); } }} ref={filesRef} type="file" />
         </div>
-        {trouble ? <p className="text-[12px] leading-4 text-primary [overflow-wrap:anywhere]" role="alert">{trouble}</p> : null}
-        {said.length > 0 ? <div className="flex max-h-40 flex-col gap-1 overflow-y-auto whitespace-pre-wrap text-[12px] leading-4 text-primary [overflow-wrap:anywhere]" role="status">{said.map((words, index) => <p key={index}>{words}</p>)}</div> : null}
-        {results.length > 0 ? (
-          <ul aria-label={COPY.results} className="flex max-h-48 flex-col gap-1 overflow-y-auto text-[12px] leading-4 text-primary">
-            {results.map((result, index) => (
-              <li className="flex min-h-7 items-center justify-between gap-2" key={index}>
-                <span className="min-w-0 truncate">{nameOfResult(result)}</span>
-                {result.kind === 'layer' ? null : <button className={BUTTON_CHIP} onClick={() => save(result)} type="button">{COPY.save}</button>}
+        {buttons.length > 0 ? (
+          <ul aria-label={COPY.buttons} className="flex flex-wrap gap-2">
+            {buttons.map(button => (
+              <li className="flex min-w-0 items-center" key={button.id}>
+                <button className={`${BUTTON_CHIP} max-w-56 truncate`} disabled={!canRun} onClick={() => play(button.program, files)} type="button">{button.name}</button>
+                <button aria-label={COPY.removeButton(button.name)} className={BUTTON_ICON} disabled={!canRun} onClick={() => changeButtons(kept => kept.filter(({ id }) => id !== button.id), button)} type="button"><X aria-hidden="true" className="h-3.5 w-3.5" /></button>
               </li>
             ))}
           </ul>
         ) : null}
-        {files.length > 1 ? <button className={`${BUTTON_SECONDARY} self-start`} onClick={() => { files.forEach(save); }} type="button">{COPY.saveAll}</button> : null}
+        {gone ? <p className={`${SMALL} flex items-center gap-2 text-secondary`} role="status">{COPY.buttonGone(gone.name)}<button className={BUTTON_CHIP} onClick={() => changeButtons(kept => [...kept.filter(({ id }) => id !== gone.id), gone], null)} type="button">{COPY.undo}</button></p> : null}
+        {hasChanged ? <div className="flex flex-wrap items-center gap-2"><p className={`${SMALL} text-primary`} role="alert">{trouble}</p>{program === '' ? null : <button className={BUTTON_SECONDARY} disabled={!canRun} onClick={() => play(program, files)} type="button">{COPY.runAgain}</button>}</div> : null}
+        {writer && writers ? <>
+          <textarea aria-label={COPY.wish} className={`${TEXT_AREA_CLASS.panel} min-h-[56px] resize-y`} maxLength={2_000} onChange={(event) => { setWish(event.target.value); setAnswers([]); }} placeholder={COPY.wish} readOnly={busy} ref={wishRef} value={wish} />
+          {asks ? <label className={`${SMALL} grid gap-1 text-primary`}>{asks}<input aria-label={COPY.answer} className={TEXT_FIELD_CLASS.panel} maxLength={500} onChange={event => setReply(event.target.value)} value={reply} /></label> : null}
+          {ended && !asks && ended.wish === wish ? null : <WishCard busy={busy} files={files ? three ?? files : null} glance={glance} label={asks ? COPY.sendAnswer : COPY.write} onSend={send} onWriter={setWriterId} prompt={hasPicture => `${writer.id === 'claude' ? `${WRITER_SYSTEM}\n\n` : ''}${promptFor(page, task(hasPicture), [], PROGRAMS_FOR_A_WISH)}`}
+            ready={canRun && wish.trim() !== '' && (!asks || reply.trim() !== '')} writer={writer} writers={writers} />}
+        </> : null}
+        {busy ? <div className="flex items-center gap-2"><button className={BUTTON_SECONDARY} onClick={() => runRef.current?.abort()} type="button">{COPY.stop}</button><span className={`${SMALL} flex items-center gap-2 text-secondary`} role="status"><BusyMark />{progress}</span></div> : null}
+        {trouble && !hasChanged ? <p className={`${SMALL} text-primary [overflow-wrap:anywhere]`} role="alert">{trouble}</p> : null}
+        {ended && ended.said.length > 0 ? <div className={`${SMALL} flex max-h-40 flex-col gap-1 overflow-y-auto whitespace-pre-wrap text-primary [overflow-wrap:anywhere]`} role="status">{ended.said.map((words, index) => <p key={index}>{words}</p>)}</div> : null}
+        {ended ? <ResultPictures files={ended.over} key={ended.run} results={ended.results} /> : null}
+        {ended?.isFirstThree && files && ended.isRight ? <div className="flex flex-wrap items-center gap-2"><p className={`${SMALL} text-primary`}>{COPY.three(files.length)}</p><button className={BUTTON_PRIMARY} disabled={!canRun} onClick={() => play(ended.program, files, true)} type="button">{COPY.doAll(files.length)}</button></div> : null}
+        {ended && ended.results.length > 0 && !ended.isFirstThree ? (
+          <ul aria-label={COPY.results} className={`${SMALL} flex max-h-48 flex-col gap-1 overflow-y-auto text-primary`}>
+            {ended.results.map((result, index) => (
+              <li className="flex min-h-7 items-center justify-between gap-2" key={index}>
+                <span className="min-w-0 truncate">{nameOfResult(result)}</span>
+                {result.kind === 'layer' ? null : <button className={BUTTON_CHIP} aria-disabled={saving !== null || undefined} onClick={() => void save([result])} type="button">{COPY.save}</button>}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <div className="flex flex-wrap items-center gap-2">
+          {saves.length > 1 && !ended?.isFirstThree ? <button className={BUTTON_SECONDARY} aria-disabled={saving !== null || undefined} onClick={() => void save(saves)} type="button">{COPY.saveAll}</button> : null}
+          {ended?.isRight && naming === null && !buttons.some(one => one.program === ended.program) ? <button className={BUTTON_SECONDARY} disabled={!canRun} onClick={() => setNaming(wish.trim().slice(0, 40))} type="button">{COPY.keepButton}</button> : null}
+          <span className={`${SMALL} flex min-w-0 items-center gap-2 text-secondary [overflow-wrap:anywhere]`} role="status">{saving ? <><BusyMark />{saving}</> : saved ?? (saves.length > 0 && !ended?.isFirstThree ? COPY.notYet : null)}</span>
+        </div>
+        {naming === null ? null : <form className="flex items-center gap-2" onSubmit={(event) => { event.preventDefault(); keepButton(); }}><input aria-label={COPY.buttonName} autoFocus className={`${TEXT_FIELD_CLASS.panel} min-w-0 flex-1`} maxLength={60} onChange={event => setNaming(event.target.value)} placeholder={COPY.buttonName} value={naming} /><button className={BUTTON_SECONDARY} disabled={naming.trim() === ''} type="submit">{COPY.saveButton}</button></form>}
+        {writers ? (
+          <details className={`${SMALL} text-secondary`} open={writers.length === 0 || undefined}>
+            <summary className="focus-ring cursor-pointer rounded hover:text-primary">{program ? COPY.showProgram : COPY.ownProgram}</summary>
+            <div className="mt-2 flex flex-col gap-2">
+              {mistake ? <p className="[overflow-wrap:anywhere]">{mistake}</p> : null}
+              <textarea aria-label={COPY.program} className={`${TEXT_AREA_CLASS.panel} min-h-[176px] resize-y font-mono`} onChange={event => setProgram(event.target.value)} placeholder={COPY.program} readOnly={busy} spellCheck={false} value={program} />
+              <button className={`${BUTTON_SECONDARY} self-start`} disabled={!canRun || program.trim() === ''} onClick={() => play(program, files)} type="button">{COPY.run}</button>
+            </div>
+          </details>
+        ) : null}
       </div>
     </Dialog>
   );

@@ -3,7 +3,7 @@ import { readAskSetRequest, type AskSetCompiledIntent } from '@/lib/automation/a
 import { readSetMatchRequest, type SetMatchRequest } from '@/lib/automation/agent/creativePartner/setMatchWords';
 import { setWordsReshapePhotos } from '@/lib/automation/agent/creativePartner/setDirectWords';
 import type { AskMessage } from './askPresentationTypes';
-import { ASK_FIX_TURN } from './askSetReplies';
+import { ASK_FIX_TURN, ASK_WORK_TURN } from './askSetReplies';
 import { ASK_SET_REVIEW_THREAD_COPY } from './askSetCopy';
 
 /**
@@ -28,7 +28,7 @@ export function readAskProjectSetWords(text: string, messages: readonly AskMessa
       // A change to drafts already made ("a bit warmer") is not the request those drafts came from.
       if (message.role !== 'user' || !message.reply || message.discarded || ASK_SET_REVIEW_THREAD_COPY.isAdjustedTiles(message.reply)) continue;
       // A Check Consistency fix was measured for its photos; its title read as a request is another change.
-      if (message.id.startsWith(ASK_FIX_TURN) || borrowsItsWords(message.text)) continue;
+      if (message.id.startsWith(ASK_FIX_TURN) || message.id.startsWith(ASK_WORK_TURN) || borrowsItsWords(message.text)) continue;
       if (readSetMatchRequest(message.text)) { const again = readAskProjectSetWords(message.text, [], availableSetCount); if (again?.kind === 'match') return again; }
       const request = read(message.text);
       // "The selected ones" were last time's; this time it is the photos the scope line names.

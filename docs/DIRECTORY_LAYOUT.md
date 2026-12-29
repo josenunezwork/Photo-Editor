@@ -119,6 +119,7 @@ src/
         sources/      # closed LayerProgram Source plugins and matte-clamped execution seam
       core/           # shared parsers, canonical data/digests, budgets, witnesses
       procedure/      # reviewed V1/V2/V3 procedure parsing and local execution policy
+      program/        # a wish turned into a small program: the task a writer reads, its consent, and the mends
       project/        # project planning and durable jobs/
       provider/       # browser-safe protocol types and Node/loopback provider transports
                       #   (+ the ADR 0046 agentic-only browser responder, BYO key)

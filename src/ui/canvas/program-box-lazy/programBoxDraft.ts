@@ -30,6 +30,8 @@ export function describeForProgram(document: Document): { readonly open: Program
 }
 
 export interface ProgramBoxDraft {
+  /** The photo it was made for. Any change to that photo ends the draft. */
+  readonly document: Document;
   show(shows: boolean): void;
   /** Null when the layers are one step of History now; otherwise why not. */
   keep(): string | null;
@@ -55,6 +57,7 @@ export async function openProgramBoxDraft(actions: CanvasActions, document: Docu
   let lease: string | null = null, turn = 0, over = false;
   const clear = (): void => { const token = lease; turn += 1; lease = null; if (token) actions.previewTransientDocument({ kind: 'clear', ownerToken, leaseToken: token }); };
   return {
+    document,
     show(shows) {
       if (over || !shows) { clear(); return; }
       const mine = (turn += 1);

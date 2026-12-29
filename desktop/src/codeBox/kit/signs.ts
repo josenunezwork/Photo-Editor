@@ -2,10 +2,8 @@
  * Signs that a program did something else than it says, told by our own code from the files it made, for no tokens. A sign is
  * no verdict: its writer is shown it and decides, because a complete set, a hidden price or an emptied file can be wanted.
  */
+import { CAREFUL } from '../../../../src/lib/automation/program/seenWords';
 import type { Doc, Layer } from './kit';
-
-/** How each sign begins: a runner that goes without a look takes one when it finds this at the start of a line. */
-export const CAREFUL = 'Careful: ';
 
 export interface Signs {
   /** Copies in which nothing is changed. The person would get these files twice. */
@@ -14,8 +12,6 @@ export interface Signs {
   readonly made: number;
   readonly inFiles: readonly string[];
 }
-
-export const isSameBytes = (one: Uint8Array, other: Uint8Array): boolean => one.byteLength === other.byteLength && one.every((byte, at) => byte === other[at]);
 
 const some = (names: readonly string[]): string => `${names.slice(0, 40).join(', ')}${names.length > 40 ? ` and ${(names.length - 40).toString()} more` : ''}`;
 const seenIn = (doc: Doc): Layer[] => doc.all().filter(({ height, kind, shown, width }) => shown && width > 0 && height > 0 && kind !== 'group' && kind !== 'adjustment');

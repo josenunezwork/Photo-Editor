@@ -5,9 +5,12 @@ import { Doc } from './kit';
 import { checkNames, findName, giveResult, movesOf, quoted, type KitFolder } from './folder';
 import { blankPicture, checkedPicture, cut, fill, inRange, readColor, resize, turn, type Picture } from './pictures';
 import { row } from './layout';
+import { widen } from './ground';
+import { showCameOut, showGiven, type CameOutRow } from './looks';
 import * as records from './records';
 import * as own from './ownPlaces';
 import { splitPsd } from './container';
+import { startsAsPhotoshopFile } from '../../../../src/lib/automation/generalImage/capability/programBox';
 import { readPhotoshopFile } from '@/lib/project/photoshopColorModes';
 
 /** Reading takes a moment. Whoever forgets to wait for it is told so, instead of finding nothing in it. */
@@ -77,6 +80,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     const given = await read(path);
     if (!(given instanceof Uint8Array)) { const doc = newFile(given); doc.add(given, { name: 'Background' }); return doc; }
     if (!PHOTOSHOP.test(path)) throw new Error(`“${path}” is no picture. Read words with await readText(path).`);
+    if (!startsAsPhotoshopFile(given)) throw new Error(`“${path}” is no Photoshop file, whatever its name says.`);
     const doc = new Doc(splitPsd(given), path, folder);
     const flat = !doc.layers.length && doc.file.depth === 8 && doc.file.mode === 3 ? readPhotoshopFile(given, { useImageData: true, skipThumbnail: true }).imageData : undefined;
     // A file without layers is its finished picture, which Photoshop calls Background too.
@@ -152,13 +156,15 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     } catch { return String(value); }
   };
   const print = (...values: unknown[]): void => { folder.print(values.map(shown).join(' ')); };
+  const tools = { names: folder.names, openFile, print: folder.print, readPicture, readText, savePicture };
   return {
     said: () => { checkNames(folder); return said; },
     names: {
+      showGiven: () => showGiven(tools), showCameOut: (rows: readonly CameOutRow[]) => showCameOut(tools, rows),
       files: Object.freeze([...folder.names]), console: Object.freeze({ log: print, info: print, warn: print, error: print, debug: print }),
       fileFacts: (path: string) => awaited(fileFacts(path), 'fileFacts'),
       openFile: (path?: string) => awaited(openFile(path), 'openFile'), readPicture: (path: string) => awaited(readPicture(path), 'readPicture'), readText: (path: string) => awaited(readText(path), 'readText'),
-      newFile, savePicture, saveFile, rename, answer, words, fill, resize, turn, row, ...own,
+      newFile, savePicture, saveFile, rename, answer, words, fill, resize, turn, row, widen, ...own,
     },
   };
 }

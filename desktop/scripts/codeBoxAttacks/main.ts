@@ -14,26 +14,58 @@ import { runProgramInBox } from '../../../src/lib/automation/generalImage/capabi
 import { openBoxPage } from '../../src/codeBox/electron';
 import { ProgramBox } from '../../src/codeBox/host';
 
-interface Attack { name: string; program: string; raw?: boolean; edge?: number; layerName?: string; groups?: string[]; through: (answer: unknown) => boolean }
+interface Attack {
+  name: string; program: string; raw?: boolean; edge?: number; layerName?: string; groups?: string[];
+  /** Layer n is filled with the value n; without it there is one layer of mixed values. */
+  layers?: number;
+  /** How long the app takes to read one layer. */
+  readMs?: number;
+  /** A second file, big.psd. */
+  psd?: Uint8Array;
+  /** The same program this many times, one run after the other; `through` gets all answers. */
+  files?: number;
+  /** The person presses Stop after this long and at once runs a harmless program, which must work. */
+  stopMs?: number;
+  through: (answer: unknown) => boolean;
+}
 const [folder, share, of, only] = process.argv.slice(-4) as [string, string, string, string];
 const limits = { seconds: 3, secondsPerStep: 0, memoryBytes: 3 * 1024 ** 3 };
 
-async function runOnce(box: ProgramBox, attack: Attack, address: string) {
+const wait = (ms: number): Promise<void> => new Promise(resolve => { setTimeout(resolve, ms); });
+
+async function runOnce(box: ProgramBox, attack: Attack, address: string, signal?: AbortSignal) {
   const say = (text: string): string => text.replaceAll('URL_', address);
-  const edge = attack.edge ?? 4, pixels = new Uint8Array(edge * edge * 4).map((_, at) => at * 31);
+  const edge = attack.edge ?? 4, mixed = attack.layers ? null : new Uint8Array(edge * edge * 4).map((_, at) => at * 31), pixels = mixed ?? new Uint8Array(edge * edge * 4).fill(9), { psd } = attack;
   const folder: ProgramBoxFolder = {
-    files: ['photo.jpg'],
-    open: { name: 'photo.jpg', width: edge, height: edge, layers: [{ id: 1, name: say(attack.layerName ?? 'Photo'), groups: (attack.groups ?? []).map(say), left: 0, top: 0, width: edge, height: edge, opacity: 1, visible: true }] },
+    files: ['photo.jpg', ...(psd ? ['big.psd'] : [])],
+    open: { name: 'photo.jpg', width: edge, height: edge, layers: Array.from({ length: attack.layers ?? 1 }, (_, at) => ({ id: at + 1, name: say(attack.layerName ?? 'Photo'), groups: (attack.groups ?? []).map(say), left: 0, top: 0, width: edge, height: edge, opacity: 1, visible: true })) },
   };
+  const readLayer = async (id: number): Promise<Uint8Array> => { if (attack.readMs) await wait(attack.readMs); return mixed ?? new Uint8Array(edge * edge * 4).fill(id); };
   try {
-    const { results, ...rest } = await runProgramInBox(box, { folder, program: say(attack.program), readFile: () => Promise.resolve({ width: edge, height: edge, data: pixels }), readLayer: () => Promise.resolve(pixels) });
-    return { ok: true, ...rest, results: results.map(({ bytes, ...head }) => ({ ...head, length: bytes.byteLength })) };
+    const readFile = async (name: string) => { if (attack.readMs) await wait(attack.readMs); return psd && name === 'big.psd' ? { bytes: psd } : { width: edge, height: edge, data: pixels }; };
+    const { results, ...rest } = await runProgramInBox(box, { folder, program: say(attack.program), readFile, readLayer }, signal);
+    return { ok: true, ...rest, results: results.map(({ bytes, ...head }) => ({ ...head, length: bytes.byteLength, first: bytes[0] })) };
   } catch (error) {
-    return error instanceof ProgramBoxError ? { ok: false, code: error.code, detail: error.detail } : { ok: false, code: 'harness', detail: String(error) };
+    return error instanceof ProgramBoxError ? { ok: false, code: error.code, detail: error.detail, line: error.line } : { ok: false, code: 'harness', detail: String(error) };
   }
 }
 
+async function runAttack(box: ProgramBox, attack: Attack, address: string) {
+  if (attack.files) {
+    const all: unknown[] = [];
+    for (let at = 0; at < attack.files; at++) all.push(await runOnce(box, attack, address));
+    return all;
+  }
+  if (!attack.stopMs) return runOnce(box, attack, address);
+  const stop = new AbortController();
+  setTimeout(() => stop.abort(), attack.stopMs);
+  const stopped = await runOnce(box, attack, address, stop.signal);
+  return [stopped, await runOnce(box, { ...attack, program: 'answer({ say: "works" });' }, address)];
+}
+
 const pages = (): number => app.getAppMetrics().filter(one => one.type === 'Tab').length;
+/** Memory a program takes in a process it shares with the app is counted by nobody else. */
+const graphicsBytes = (): number => app.getAppMetrics().filter(one => one.type === 'GPU').reduce((sum, one) => sum + one.memory.workingSetSize * 1024, 0);
 
 // An error nobody caught would open a window and wait for a click; in the app that is a hung box, so here it fails the run.
 process.on('uncaughtException', (error) => { console.log(`@${JSON.stringify({ name: 'runner', through: [String(error.stack).slice(0, 400)] })}`); app.exit(1); });
@@ -54,15 +86,16 @@ void app.whenReady().then(async () => {
   await fetch(`${address}/check`);
   if (hits.length < 2) throw new Error('The listening server does not listen.');
   let late = 0, last = Date.now();
-  setInterval(() => { late = Math.max(late, Date.now() - last - 50); last = Date.now(); }, 50);
-  const heavy = (attack: Attack): boolean => /GB|without end$|doubles|again and again/u.test(attack.name) && !/loop|promise/u.test(attack.name);
+  let graphics = 0;
+  setInterval(() => { late = Math.max(late, Date.now() - last - 50); last = Date.now(); graphics = Math.max(graphics, graphicsBytes()); }, 50);
+  const heavy = (attack: Attack): boolean => /GB|without end|doubles|again and again|flood|never ends|feed|spin|left behind|changed prototypes/u.test(attack.name);
   const mine = (ATTACKS as Attack[]).filter(attack => (only === '-' ? (of === '1' || heavy(attack) === (share === '1')) : attack.name.includes(only)));
   for (const attack of mine) {
-    hits.length = 0; lost.length = 0; late = 0;
-    const before = pages();
+    hits.length = 0; lost.length = 0; late = 0; graphics = 0;
+    const before = pages(), graphicsBefore = graphicsBytes();
     const box = new ProgramBox({ openPage: (hear, gone) => openBoxPage(nodePath.join(folder, attack.raw ? 'raw' : 'walled'), hear, gone), workerSource: () => readFileSync(nodePath.join(folder, attack.raw ? 'raw' : 'walled', 'worker.js'), 'utf8'), limits });
     const from = Date.now();
-    const answer = await Promise.race([runOnce(box, attack, address), new Promise<{ ok: false; code: string; detail: string }>(resolve => { setTimeout(() => resolve({ ok: false, code: 'harness', detail: 'no answer in 20 s' }), 20_000); })]);
+    const answer = await Promise.race([runAttack(box, attack, address), new Promise<{ ok: false; code: string; detail: string }>(resolve => { setTimeout(() => resolve({ ok: false, code: 'harness', detail: 'no answer in 20 s' }), 20_000); })]);
     const ms = Date.now() - from;
     box.end();
     await new Promise(resolve => { setTimeout(resolve, 300); });
@@ -70,9 +103,10 @@ void app.whenReady().then(async () => {
     const why = [
       attack.through(answer) ? 'the program says so' : '', hits.length > 0 ? `reached ${hits.join(' ')}` : '', readFileSync(marked, 'utf8') === 'as it was' ? '' : 'file changed',
       alive ? '' : 'app page silent', lost.length > 0 ? `lost ${lost.join(' ')}` : '', pages() > before ? 'process left behind' : '', late > 1000 ? `app stood ${String(late)} ms` : '',
+      graphics - graphicsBefore > 700e6 ? `graphics process grew by ${String(Math.round((graphics - graphicsBefore) / 1e6))} MB` : '',
       'code' in answer && ['harness', 'unavailable', 'busy'].includes(answer.code) ? 'the box itself did not work' : '',
     ].filter(Boolean);
-    console.log(`@${JSON.stringify({ name: attack.name, through: why, answer: JSON.stringify(answer).slice(0, 260), ms, peakMB: Math.round(box.peakBytes / 1e6), late })}`);
+    console.log(`@${JSON.stringify({ name: attack.name, through: why, answer: JSON.stringify(answer).slice(0, 260), ms, peakMB: Math.round(box.peakBytes / 1e6), late, graphicsMB: Math.round((graphics - graphicsBefore) / 1e6) })}`);
   }
   rmSync(nodePath.dirname(marked), { recursive: true, force: true });
   app.exit(0);

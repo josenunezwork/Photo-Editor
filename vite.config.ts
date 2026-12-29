@@ -475,6 +475,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     ['agent-ask-rules', 'src/lib/automation/agent/creativePartner/photoCorrection.ts'],
     ['agent-run', 'src/lib/shell/askKeys.ts'],
     ['agent-run', 'src/lib/shell/askEngineEntry.ts'],
+    ['agent-run', 'src/lib/command/steps/workWords.ts'],
+    ['agent-run', 'src/ui/projects/projectWorkState.ts'],
     ['agent-leaf', 'src/ui/projects/projectMethodFixRecords.ts'],
     ['agent-ask-surfaces', 'src/ui/projects/projectBriefDraftWrites.ts'],
     ['agent-review', 'src/lib/automation/agent/agentImageInspectionProtocol.ts'],
@@ -2962,6 +2964,7 @@ export default defineConfig(({ command }) => {
           // The manual's pages, read as text by `manualPages.ts`. Not a source pin, those name files below src/; on their own
           // they join a file of the offline install, 80 kB that nothing there can open.
           if (id.includes('/docs/manual/')) return 'menu-rare-manual';
+          if (id.includes('/desktop/src/codeBox/kit/PAGE.md')) return 'menu-rare-program-box';
           // LiteRT's JS runtime is reachable only through the exact reviewed
           // local segmentation runtime above; model and WASM retain their
           // separately reviewed first-use paths.

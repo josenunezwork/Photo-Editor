@@ -9,6 +9,7 @@ import { pushCommand } from '@/state/history';
 import { decideAskEnginePrompt } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { askTurnSummary } from '@/ui/automation/agentRun/creative/partner/askTurnSummary';
 import { askRequestParts } from '@/ui/automation/agentRun/creative/partner/askRequestParts';
+import { recordAskKeepCommand } from './askDocumentConversations';
 import { goBackInHistory, hasDraftOnPhoto, runAskTakeBackAction, tryAskTakeBackTurn } from './askTakeBackAction';
 
 const store = () => useEditorStore.getState();
@@ -37,7 +38,6 @@ describe('askTakeBackAction', () => {
       openDraftPendingSteps: [],
       keptUndoAvailable: false,
       hasEarlierKeep: false,
-      hasBuriedAskKeep: false,
     });
     expect(single).toEqual({
       kind: 'history-undo',
@@ -57,13 +57,40 @@ describe('askTakeBackAction', () => {
       openDraftPendingSteps: [],
       keptUndoAvailable: false,
       hasEarlierKeep: false,
-      hasBuriedAskKeep: false,
     });
     expect(multi).toEqual({
       kind: 'history-undo',
       reply: 'Took back Sepia.',
       showUndoHistory: true,
     });
+    expect(store().history.undoStack).toHaveLength(1);
+  });
+
+  it('answers "undo that" over a step made by hand above a Keep, takes neither, and leaves a Keep on top to its own Undo', () => {
+    store().setDocument(createBlankDocument(40, 30, 'Photo'));
+    store().clearHistory();
+    store().addEffectToActiveLayer('sepia');
+    recordAskKeepCommand(store().history.undoStack.at(-1)!);
+    // The photo's own memory of a Keep holds this visit's too.
+    const say = () => runAskTakeBackAction({ text: 'undo that', hasOpenDraft: false, openDraftPendingSteps: [], keptUndoAvailable: false, hasEarlierKeep: true });
+    expect(say()).toBeNull();
+    store().addEffectToActiveLayer('vignette');
+    expect(say()).toEqual({ kind: 'plain-reply', reply: 'Nothing was undone. The newest step, Vignette, was made by hand after the Keep. Choose Edit > Undo to take it back, or pick a step in History.' });
+    expect(store().history.undoStack).toHaveLength(2);
+  });
+
+  it('takes back a named step only when the one that must stay is not above it', () => {
+    store().setDocument(createBlankDocument(40, 30, 'Photo'));
+    store().clearHistory();
+    store().addEffectToActiveLayer('vignette');
+    store().addEffectToActiveLayer('sepia');
+    const say = (text: string) => runAskTakeBackAction({ text, hasOpenDraft: false, openDraftPendingSteps: [], keptUndoAvailable: false, hasEarlierKeep: false });
+    expect(say('undo the vignette but keep the sepia')).toEqual({ kind: 'plain-reply',
+      reply: 'Nothing was undone. Sepia came after Vignette, and Undo goes back in order, so it would go too. To lose only Vignette, go back to before it in History, then do Sepia again.' });
+    // A thing in the photo is no step: Ask does not promise that it stays.
+    expect(say('undo the sepia but keep the face')).toBeNull();
+    expect(store().history.undoStack).toHaveLength(2);
+    expect(say('undo the sepia but keep the vignette')).toMatchObject({ kind: 'history-undo', reply: 'Took back Sepia.' });
     expect(store().history.undoStack).toHaveLength(1);
   });
 
@@ -77,7 +104,7 @@ describe('askTakeBackAction', () => {
   it('goes back to a step under others only by its own press, and never once the photo has changed since', () => {
     store().setDocument(createBlankDocument(40, 30, 'Photo'));
     store().clearHistory();
-    const input = { text: 'put the stranger back', hasOpenDraft: false, openDraftPendingSteps: [], keptUndoAvailable: false, hasEarlierKeep: false, hasBuriedAskKeep: false };
+    const input = { text: 'put the stranger back', hasOpenDraft: false, openDraftPendingSteps: [], keptUndoAvailable: false, hasEarlierKeep: false };
     const steps = () => store().history.undoStack.length;
     store().addEffectToActiveLayer('black-white');
     expect(runAskTakeBackAction(input)).toBeNull();
@@ -103,7 +130,7 @@ describe('askTakeBackAction', () => {
     store().setDocument(createBlankDocument(40, 30, 'Photo'));
     store().clearHistory();
     const ask = (openDraftPendingSteps: readonly string[], text = 'put the old background back') =>
-      runAskTakeBackAction({ text, hasOpenDraft: openDraftPendingSteps.length > 0, openDraftPendingSteps, keptUndoAvailable: false, hasEarlierKeep: false, hasBuriedAskKeep: false });
+      runAskTakeBackAction({ text, hasOpenDraft: openDraftPendingSteps.length > 0, openDraftPendingSteps, keptUndoAvailable: false, hasEarlierKeep: false });
     expect(ask(['make the background blue', 'make it warmer'])).toMatchObject({ kind: 'redraft', requests: ['make it warmer'] });
     expect(ask(['make it warmer', 'make the background blue'])).toMatchObject({ kind: 'redraft', requests: ['make it warmer'] });
     expect(ask(['make the background blue'])).toMatchObject({ kind: 'drop-draft' });
@@ -126,7 +153,6 @@ describe('askTakeBackAction', () => {
       openDraftPendingSteps: ['make it warmer'],
       keptUndoAvailable: false,
       hasEarlierKeep: false,
-      hasBuriedAskKeep: false,
     });
     expect(dropped).toEqual({ kind: 'drop-draft', reply: ASK_TAKE_BACK_COPY.droppedDraft });
     expect(store().history.undoStack).toHaveLength(1);
@@ -135,7 +161,7 @@ describe('askTakeBackAction', () => {
     const recordTurn = vi.fn();
     const attachReply = vi.fn();
     expect(tryAskTakeBackTurn(
-      { text: 'I liked it before', hasOpenDraft: true, openDraftPendingSteps: ['make it warmer'], keptUndoAvailable: false, hasEarlierKeep: false, hasBuriedAskKeep: false },
+      { text: 'I liked it before', hasOpenDraft: true, openDraftPendingSteps: ['make it warmer'], keptUndoAvailable: false, hasEarlierKeep: false },
       { isMounted: () => true, dropDraft: () => true, redraft: () => undefined, startKeepUndo: () => null, onKeepUndone: () => undefined, setFailure: () => undefined, recordTurn, attachReply },
     )).toBe(true);
     expect(recordTurn).toHaveBeenCalledWith(true);
@@ -143,7 +169,7 @@ describe('askTakeBackAction', () => {
 
     attachReply.mockClear();
     expect(tryAskTakeBackTurn(
-      { text: 'I liked it before', hasOpenDraft: true, openDraftPendingSteps: ['make it warmer'], keptUndoAvailable: false, hasEarlierKeep: false, hasBuriedAskKeep: false },
+      { text: 'I liked it before', hasOpenDraft: true, openDraftPendingSteps: ['make it warmer'], keptUndoAvailable: false, hasEarlierKeep: false },
       { isMounted: () => true, dropDraft: () => false, redraft: () => undefined, startKeepUndo: () => null, onKeepUndone: () => undefined, setFailure: () => undefined, recordTurn: () => undefined, attachReply },
     )).toBe(true);
     expect(attachReply).toHaveBeenCalledWith(ASK_TAKE_BACK_COPY.dropDraftFailed, false, 'no-change');
@@ -154,7 +180,6 @@ describe('askTakeBackAction', () => {
       openDraftPendingSteps: ['make it warmer'],
       keptUndoAvailable: false,
       hasEarlierKeep: false,
-      hasBuriedAskKeep: false,
     });
     expect(twoWishDraft).toEqual({
       kind: 'drop-draft',
@@ -167,7 +192,6 @@ describe('askTakeBackAction', () => {
       openDraftPendingSteps: [],
       keptUndoAvailable: false,
       hasEarlierKeep: false,
-      hasBuriedAskKeep: false,
     });
     expect(twoWishButton).toEqual({
       kind: 'history-undo',
@@ -181,7 +205,7 @@ describe('askTakeBackAction', () => {
     store().setDocument(createBlankDocument(40, 30, 'Photo'));
     store().clearHistory();
     const after = (words: string) => runAskTakeBackAction({
-      text: 'way too much, bring it back a bit', hasOpenDraft: false, openDraftPendingSteps: [], keptUndoAvailable: false, hasEarlierKeep: false, hasBuriedAskKeep: false,
+      text: 'way too much, bring it back a bit', hasOpenDraft: false, openDraftPendingSteps: [], keptUndoAvailable: false, hasEarlierKeep: false,
       lastPressed: { id: 'editor.filter.brightness-contrast', title: 'Brightness-Contrast', group: 'Filter', words, offeredUnder: 'message' },
     });
     expect(after('a third brighter')).toBeNull();
@@ -200,7 +224,6 @@ describe('askTakeBackAction', () => {
       openDraftPendingSteps: [],
       keptUndoAvailable: true,
       hasEarlierKeep: false,
-      hasBuriedAskKeep: false,
     });
     expect(keepOutcome).toEqual({ kind: 'undo-keep', name: 'Black & White', showUndoHistory: false, keepOpen: null });
     // Direct store.undo() was NOT called; the host's keptUndo.undoOutcome() owns it.
@@ -209,7 +232,7 @@ describe('askTakeBackAction', () => {
     const onKeepUndone = vi.fn();
     const attachReply = vi.fn();
     expect(tryAskTakeBackTurn(
-      { text: 'no wait, the blue was right', hasOpenDraft: false, openDraftPendingSteps: [], keptUndoAvailable: true, hasEarlierKeep: false, hasBuriedAskKeep: false },
+      { text: 'no wait, the blue was right', hasOpenDraft: false, openDraftPendingSteps: [], keptUndoAvailable: true, hasEarlierKeep: false },
       {
         isMounted: () => true,
         dropDraft: () => false, redraft: () => undefined,
@@ -245,7 +268,6 @@ describe('askTakeBackAction', () => {
       openDraftPendingSteps: [],
       keptUndoAvailable: false,
       hasEarlierKeep: false,
-      hasBuriedAskKeep: false,
     });
     expect(spilled).toEqual({ kind: 'plain-reply', reply: ASK_TAKE_BACK_COPY.undoFailed });
     expect(store().history.undoStack).toHaveLength(1);
@@ -261,11 +283,10 @@ describe('askTakeBackAction', () => {
       openDraftPendingSteps: [],
       keptUndoAvailable: false,
       hasEarlierKeep: false,
-      hasBuriedAskKeep: false,
     });
     expect(empty).toEqual({ kind: 'plain-reply', reply: ASK_TAKE_BACK_COPY.nothingToTakeBack });
 
-    const calm = runAskTakeBackAction({ text: 'never mind', hasOpenDraft: false, openDraftPendingSteps: [], keptUndoAvailable: false, hasEarlierKeep: false, hasBuriedAskKeep: false });
+    const calm = runAskTakeBackAction({ text: 'never mind', hasOpenDraft: false, openDraftPendingSteps: [], keptUndoAvailable: false, hasEarlierKeep: false });
     expect(calm).toEqual({ kind: 'plain-reply', reply: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.leftAsIs });
 
     // Remember a numeric Ask button, then add Black & White + Vignette and select Black & White.
@@ -283,7 +304,6 @@ describe('askTakeBackAction', () => {
       openDraftPendingSteps: [],
       keptUndoAvailable: false,
       hasEarlierKeep: false,
-      hasBuriedAskKeep: false,
     });
     expect(firstHalf).toEqual({ kind: 'halve-effect', reply: 'Lowered Vignette to 50%.' });
     expect(store().document?.layers[0]?.effects.find(e => e.id === bwId)?.opacity ?? 1).toBeCloseTo(1, 2);
@@ -296,7 +316,6 @@ describe('askTakeBackAction', () => {
       openDraftPendingSteps: [],
       keptUndoAvailable: false,
       hasEarlierKeep: false,
-      hasBuriedAskKeep: false,
     });
     expect(secondHalf).toEqual({ kind: 'halve-effect', reply: 'Lowered Vignette to 25%.' });
     expect(store().document?.layers[0]?.effects.find(e => e.id === vigId)?.opacity).toBeCloseTo(0.25, 2);
@@ -315,7 +334,6 @@ describe('askTakeBackAction', () => {
       openDraftPendingSteps: [],
       keptUndoAvailable: false,
       hasEarlierKeep: false,
-      hasBuriedAskKeep: false,
     });
     expect(lookHalf).toEqual({ kind: 'halve-effect', reply: `Lowered ${preset.label} to 50%.` });
     const afterOpacities = store().document!.layers[0]!.effects.slice(-preset.nodes.length).map(node => node.opacity ?? 1);
@@ -332,7 +350,6 @@ describe('askTakeBackAction', () => {
       openDraftPendingSteps: [],
       keptUndoAvailable: false,
       hasEarlierKeep: false,
-      hasBuriedAskKeep: false,
     });
     expect(noStrength).toEqual({ kind: 'plain-reply', reply: ASK_TAKE_BACK_COPY.noStrengthToLower });
     expect(store().history.undoStack).toHaveLength(depth);

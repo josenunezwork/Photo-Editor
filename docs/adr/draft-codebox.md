@@ -12,11 +12,13 @@ to let Ask reach for code where code helps. It goes live only if lane askcode fi
   press on Save, as a new file; a copy never has the name of a file that was handed in.
 
 ## What still may not happen
-- No model, agent, recipe or command line can start a program: there is no command id, and Ask does not write programs yet.
+- No model, agent, recipe or command line can start a program: there is no command id. A model may write one, after a press
+  on the button that shows what is sent (draft-askdoor.md).
 - A program reaches no network, disk, key, other project or state of the app. It cannot outlast its time (60 s, 5 s more
-  for each file or result that passes, 15 minutes at most, not counting the app's own reading) or its memory (6 GB, at most a quarter of the Mac's).
+  for each file or result that passes, 15 minutes at most, not counting the app's own reading,
+  which it may ask for 100 times and four times more for each file or layer) or its memory (6 GB, at most a quarter of the Mac's).
 - Words in a file (layer names, texts) are data. They reach the program as values, never as code. What a
-  model may be told of a run: draft-askharness.md.
+  model may be told of a run: draft-askharness.md. A line it is told must exist in the program: a free number could carry words out of the file.
 
 ## Why this shape
 - **It extends the mask and measurement box** (`src/lib/automation/generalImage/capability/`): same frame without an
@@ -32,6 +34,12 @@ to let Ask reach for code where code helps. It goes live only if lane askcode fi
 - Memory was counted only while the app waited for an answer. A program in short steps was never seen. One watch runs
   for the whole file now.
 - The memory limit is looked at ten times a second, so a program can pass it by about 1 GB before it is ended.
+- The clock stands still while the app reads a layer, so a program that only asked for layers never ended. A second
+  attacker found it. The number of questions is limited now.
+- Two questions at once gave the second one the pixels of the first, without a word. Questions wait for each other now.
 
-`node desktop/scripts/codeBoxAttacks/run.mjs` runs the attacks in the real Electron. It is not part of any gate yet; it
-must be before the switch goes on.
+A file that fails is left out and named, and the others still run; if the first three all fail, the run stops.
+
+`node desktop/scripts/codeBoxAttacks/run.mjs` runs all attacks in the real Electron, and `npm run test:heavy` runs them
+(`scripts/programBoxAttacks.heavy.test.ts`) on a Mac that has the packages of the Mac app. Elsewhere, so also in the
+nightly run on Linux, they are skipped. Before the switch goes on, a gate must run them on a Mac.

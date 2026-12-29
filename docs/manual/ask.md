@@ -75,6 +75,10 @@ On a person, **Recolor** takes the garment you clicked and leaves skin and hair 
 **Brush** beside the box is for things Ask does not find: paint over the part. The first time, Ask wants to download the
 part that finds objects (97 MB, once). It runs on your computer. With **Not Now** you can still use the brush.
 
+In the Mac app with SAM 3.1 set up, Ask looks for the thing you name itself: "make the lamp darker" goes straight to a
+draft, and "take the lamp out" outlines the lamp and waits for **Take It Out**. Where two things fit, or Ask is not sure, it
+shows them and asks. Where it finds nothing it says so, and you click the thing as described below. All of it stays on your Mac.
+
 "Take the lamp out" is done with a click: Ask says "Click the lamp", you click it, and Ask fills the place from what is
 around it. You can also paint over the thing, or draw a ring around it: then just that goes, and no download is needed
 to find it. For "the lamp and the mug" you do this for each. If a piece stays, click or paint over that too, and press
@@ -106,6 +110,7 @@ which.
 - "make #2 cooler" and "skip #3" change single ones.
 - Untick what you do not want, then **Keep 3 Selected**. **Before** shows the photos without the drafts. If a photo cannot be kept, Ask names it and says why, and its tile shows the reason.
 - After a Keep All, **Undo All** takes the whole set back in one press (even after closing and opening the project); any photo edited since stays as it is and is named.
+- Ask also knows its own work: "what did you do", "what is left", "is everything saved" or "which ones changed since the export" is answered on your computer, and "undo that on photo 3" takes back only that photo.
 - Once a set is kept, undone or discarded, the next request starts fresh; when one photo is open in the editor, Ask changes only that photo unless you say "all of them", "the whole set" or "now the others too".
 
 For something slower, such as a new background, Ask first tries it on three photos and goes on when you say so. One

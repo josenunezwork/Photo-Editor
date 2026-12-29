@@ -2,6 +2,7 @@ import { isStoredAskSavedPhotos, storedAskSavedPhotos } from '@/lib/library/askP
 import { ASK_SET_REVIEW_THREAD_COPY as ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 import { useCallback, useSyncExternalStore } from 'react';
 import type { AskMessage } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
+import { ASK_WORK_UNDO_UNFINISHED, ASK_WORK_UNDOING } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
 import { isRecord } from '@/lib/guards';
 import { listJsonKeepingUnreadable } from '@/lib/platform/storedList';
 import { withRowsOfOtherWindows } from '@/lib/shell/savedColors';
@@ -53,7 +54,7 @@ export function askProjectThreadForDisplay(lines: readonly AskProjectThreadLine[
 /** Persist only a bounded transcript of words and saved-photo navigation references, never a draft, source, review, grant, or native frame. */
 export function projectConversationWords(messages: readonly AskProjectThreadLine[]): readonly AskProjectThreadLine[] {
   return messages.slice(-LIMIT).map(message => ({ id: message.id.slice(0, 160), role: message.role, text: (message.role === 'assistant' ? message.text.replace(ASK_SET_REVIEW_COPY.legacyUndoHint, '') : message.text).slice(0, 8000),
-    ...(message.reply === undefined ? {} : { reply: message.reply.replace(ASK_SET_REVIEW_COPY.legacyUndoHint, '').slice(0, 8000) }),
+    ...(message.reply === undefined ? {} : { reply: (message.reply === ASK_WORK_UNDOING ? ASK_WORK_UNDO_UNFINISHED : message.reply).replace(ASK_SET_REVIEW_COPY.legacyUndoHint, '').slice(0, 8000) }),
     ...(message.requestOrdinal === undefined ? {} : { requestOrdinal: message.requestOrdinal }),
     ...(message.savedPhotos ? { savedPhotos: storedAskSavedPhotos(message.savedPhotos) } : {}),
     ...(message.photoIds ? { photoIds: message.photoIds.slice(0, 1000).map(id => id.slice(0, 160)) } : {}),

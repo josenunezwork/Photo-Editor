@@ -35,7 +35,8 @@ export async function runProgramInBox(port: ProgramBoxPort, { folder, program, r
   if (signal?.aborted) throw new ProgramBoxError('cancelled');
   const cancel = (): void => port.end();
   signal?.addEventListener('abort', cancel, { once: true });
-  const results = new ProgramBoxResults(folder.files);
+  const results = new ProgramBoxResults(folder.files), lines = program.split('\n').length, most = PROGRAM_BOX_LIMITS.reads(folder.files.length + (folder.open?.layers.length ?? 0));
+  let reads = 0;
   /** The frame that answers what the program asked for. It can ask only for what `folder` names. */
   const giveFor = async (header: Record<string, unknown>): Promise<Uint8Array> => {
     if (typeof header.layer === 'number') {
@@ -65,20 +66,23 @@ export async function runProgramInBox(port: ProgramBoxPort, { folder, program, r
       const { header, payload } = readBoxFrame(answer.frame), printed = plainBoxWords(header.printed, PROGRAM_BOX_LIMITS.printedLength);
       if (header.say === 'done') return { results: results.finish(), answer: checkAnswer(header.answer), printed };
       if (header.say === 'failed') {
-        throw new ProgramBoxError('program', plainBoxWords(header.detail, 1000), typeof header.line === 'number' && Number.isInteger(header.line) ? header.line : null, printed);
+        // The program can write both: a line that does not exist could carry words out of a file.
+        const line = typeof header.line === 'number' && Number.isInteger(header.line) && header.line >= 1 && header.line <= lines ? header.line : null;
+        throw new ProgramBoxError('program', plainBoxWords(header.detail, 1000).trim(), line, printed);
       }
       if (header.say === 'result') {
         results.add(header, payload);
         answer = await port.step(packBoxFrame({ op: 'next' }));
       } else if (header.say === 'want') {
+        if ((reads += 1) > most) throw new ProgramBoxError('program', 'It asks for files or layers without end');
         const give = await giveFor(header);
         if (signal?.aborted) throw new ProgramBoxError('cancelled');
         answer = await port.step(give);
       } else throw new ProgramBoxError('reply');
     }
   } catch (error) {
-    // A program that failed may still be working in there.
-    port.end();
+    // A program that failed may still be working in there. After a cancel the box has ended already, and may be another run's.
+    if (!signal?.aborted) port.end();
     throw error;
   } finally {
     signal?.removeEventListener('abort', cancel);

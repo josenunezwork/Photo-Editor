@@ -84,6 +84,17 @@ describe('the program box', () => {
     expect(state.kills).toBeGreaterThan(0);
   });
 
+  it('does not count a night with the lid closed', async () => {
+    const { box, state } = fakePage(['silence']);
+    const answer = box.start(packBoxFrame({ op: 'start' }));
+    await vi.advanceTimersByTimeAsync(500);
+    vi.setSystemTime(Date.now() + 8 * 3_600_000);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(state.kills).toBe(0);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(await answer).toEqual({ frame: null, failed: 'time' });
+  });
+
   it('opens nothing while its switch is off', () => {
     const open = vi.fn();
     const { handlers } = createSection({} as never, { on: () => false, box: open });

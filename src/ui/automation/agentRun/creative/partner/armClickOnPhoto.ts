@@ -41,20 +41,27 @@ export async function surfaceUnderClick(port: AskClickCanvasPort, document: Docu
   return photo && !signal.aborted ? surfaceAtClick(photo, { x: x / document.width, y: y / document.height }, await foundThings(document), document.width, document.height) : null;
 }
 
-/** A place with the soft fade of its shadow, read from a small picture of the photo. */
-export async function fadeAround(port: AskClickCanvasPort, document: Document, place: Selection, signal: AbortSignal): Promise<Selection> {
-  const { FADE_EDGE, withFadeAround } = await import('@/ui/canvas/segmentation-lazy/fadeAroundThing');
-  const small = await port.renderer.captureCompositeSampleAsync({ ...document, selection: null }, FADE_EDGE, signal, undefined, true);
+/** The photo at most `edge` pixels long; null where it cannot be read any more. */
+export type ReadPhoto = (edge: number, signal: AbortSignal) => Promise<{ readonly width: number; readonly height: number; readonly data: Uint8Array } | null>;
+export const readThrough = (port: AskClickCanvasPort, document: Document): ReadPhoto => async (edge, signal) => {
+  const read = await port.renderer.captureCompositeSampleAsync({ ...document, selection: null }, edge, signal, undefined, true);
   port.redraw();
+  return read;
+};
+
+/** A place with the soft fade of its shadow, read from a small picture of the photo. */
+export async function fadeAround(read: ReadPhoto, place: Selection, signal: AbortSignal): Promise<Selection> {
+  const { FADE_EDGE, withFadeAround } = await import('@/ui/canvas/segmentation-lazy/fadeAroundThing');
+  const small = await read(FADE_EDGE, signal);
   return small && !signal.aborted ? withFadeAround(place, small) : place;
 }
 
 /** A thing with its soft rim, its fade and the dark line where it touches the ground: all of it that has to go, but nothing of what stands beside it. */
-export async function wholeToTakeOut(port: AskClickCanvasPort, document: Document, thing: Selection, signal: AbortSignal): Promise<Float32Array> {
+export async function wholeToTakeOut(read: ReadPhoto, document: Document, thing: Selection, signal: AbortSignal): Promise<Float32Array> {
   const { withSoftRim } = await import('@/ui/canvas/segmentation-lazy/fadeAroundThing');
   const { width, height } = document, wide = growSelectionRound(thing, Math.max(2, Math.round(Math.max(width, height) * WIDE_RIM))).data;
   // The fade is read from the narrow rim: a wide one may touch what stands behind, and all of that would count as fade.
-  const place = Float32Array.from((await fadeAround(port, document, withSoftRim(thing), signal)).data, (value, at) => Math.max(value, wide[at]!)), things = await foundThings(document);
+  const place = Float32Array.from((await fadeAround(read, withSoftRim(thing), signal)).data, (value, at) => Math.max(value, wide[at]!)), things = await foundThings(document);
   if (!things) return place;
   const covers = things.alphas.map(alpha => { let own = 0, all = 0; for (let i = 0; i < alpha.length; i += 1) if (alpha[i]) { all += 1; own += Number(thing.data[Math.floor((Math.floor(i / things.width) + 0.5) * height / things.height) * width + Math.floor((i % things.width + 0.5) * width / things.width)]! >= 0.5); } return own / all; });
   const others = things.alphas.filter((_, at) => covers[at]! < 0.1);

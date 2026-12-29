@@ -14,7 +14,7 @@ Write the body of an async JavaScript function with these names; import nothing.
 `doc.width` `doc.height` `doc.dpi` `doc.layers` (outermost) · `doc.all()` every layer
 `doc.find(what)` → list · `doc.one(what)` exactly one, or it throws. `what`: a whole name or path ('Prices/Old'), a RegExp on the name, `{kind, text, color, hidden, …}` or a function(layer)
 `doc.list({show, where})` → text, a line for each layer. `show`: any of 'place','text','fonts','color','look','effects'
-`doc.add(picture, {name, left, top})` → layer on top · `doc.group(layers, name)` → where the topmost of them lies, inside its group, too · `doc.crop({left, top, right, bottom})` also larger
+`doc.add(picture, {name, left, top})` → layer on top · `doc.group(layers, name)` → where the topmost lies, also inside a group · `doc.crop({left, top, right, bottom})` also larger
 `doc.draw()` → the finished picture; it refuses effects, adjustment layers and gradients
 
 **A layer**
@@ -30,8 +30,9 @@ Read: `kind` ('group' 'picture' 'text' 'shape' 'fill' 'smart object' 'adjustment
 `setEffects(effects)` all of them, in ag-psd's words: `{...layer.effects, dropShadow: [{color: '#000000', opacity: 0.4, angle: 90, distance: 8, size: 12}]}`; null for none
 
 **Pictures** are `{width, height, left, top, data}`, RGBA bytes. Places in one count from its own corner; `left top` are for `doc.add`. These give new ones:
-`fill(width, height, color)` · `words(text, {size, color, font, bold})` · `turn(picture, 90 | 180 | 270)` clockwise
+`fill(width, height, color)`, or 'transparent' · `words(text, {size, color, font, bold})` · `turn(picture, 90 | 180 | 270)` clockwise
 `cut(picture, {left, top, right, bottom})`; no box: trims clear edges; `cut(picture, box, {round: 'inside' | 'around'})` a circle in or around the box · `resize(picture, {width, height, fit})` fit 'inside', 'cover', 'stretch'; one side is enough
+`widen(picture, {left, top, right, bottom})` more pixels on each side, its even ground going on; refused where a thing reaches that edge
 `change(picture, (r, g, b, a, x, y) => [r, g, b, a])` for each pixel not clear
 `measure(picture)` → `{box, filled, color, name, brightness}`: painted box or null, painted share 0–1, average color, its `name` ('dark gray'), 0 black–1 white. Photos differ in light: compare a thing with its surroundings, not with another photo
 `areas(picture, (r, g, b, a, x, y) => true or false, {min: 20})` → separate patches, largest first: boxes with `pixels color name`
