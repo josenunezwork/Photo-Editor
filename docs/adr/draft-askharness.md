@@ -12,9 +12,10 @@ on the owner's order to measure any model on the same wishes.
   the sentence of the kit, the line, and what its own program printed, at most twice. This replaces the rule of
   draft-codebox.md that a model is told a code and a line and no words: the sentence can repeat names out of the file, but the
   writer was given those names with the task, and without the sentence it cannot mend anything.
-- What came out goes back to the writer once before it counts (lane haikubet, 29 December): its own answer, what changed,
+- What came out goes back to the writer before it counts (lane haikubet, 29 December): its own answer, what changed,
   compared by program (`whatCameOut.ts`), and one sheet with at most six results beside what they were made of, 560 pixels
-  each or smaller, and the changed part close. It answers KEEP or writes again, at most twice. A program that only looked may
+  each or smaller, and the changed part close. It keeps it, or writes again, at most twice, and then sees all its results and
+  keeps the best: a last program nobody looked at spoiled good results. A program that only looked may
   save pictures; at most six of them go to the writer the same way, and nothing of them is kept. So a model can now see a part
   of a photo larger than on the first small picture: whatever asks a person before sending must say so.
 - What the writer reads goes wherever that command sends it, at the cost of whoever starts it. The wishes are made-up files.
