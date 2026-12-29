@@ -16,12 +16,12 @@ const place = { projectId: 'shop', documentId: null, drafts: 0 };
 /** Photos that do not go back, as one does that is open with unsaved changes. */
 let open: ReadonlySet<string>;
 let pressed: number;
-/** What the newest Keep holds once Undo has run. */
+/** What the Keep on top holds once Undo has run. */
 let held: readonly string[] | null;
 
 function keep(asked: string, ids: readonly string[]) {
   recordNewest({ projectId: 'shop', createdAt: 1, field: 'photos', changes: ids.map(id => ({ id, before: null, after: 'kept' })),
-    kept: { name: 'Keep', asked, undo: vi.fn(), redo: () => null, still: () => pressed && held ? held : ids } } as unknown as ProjectChange);
+    kept: { name: 'Keep', asked, undo: vi.fn(), redo: () => null, still: () => pressed && held && asked === 'sharper' ? held : ids } } as unknown as ProjectChange);
 }
 const rate = (id: string) => recordNewest({ projectId: 'shop', createdAt: 1, field: 'rating', changes: [{ id, before: 0, after: 4 }] } as unknown as ProjectChange);
 
@@ -45,7 +45,7 @@ beforeEach(() => {
     pressed += 1;
     const [step] = projectChangesOf('shop');
     const stays = step!.changes.some(({ id }) => open.has(id));
-    if (!stays && !words?.only) retireProjectChange(step!);
+    if (!stays && (!words?.only || held?.length === 0)) retireProjectChange(step!);
     words?.answer(stays ? 'One photo is open.' : step!.kept ? 'Keep undone.' : 'Rating undone.');
     return !stays;
   } });
@@ -62,6 +62,19 @@ it('names the photos that went back, and none where Undo refused', async () => {
   expect(await say('undo that on photo 2')).toBe('“sharper” undone. Photo: Photo b.');
   held = ['a', 'b'];
   expect(await say('undo that on photo 2')).toBe('“sharper” undone.');
+});
+
+it('names them also when nothing is left of the Keep and an older one holds the same photos', async () => {
+  held = [];
+  expect(await say('undo that on photos 1 and 2')).toBe('“sharper” undone. Photos: Photo a and Photo b.');
+  expect(left()).toEqual(['brighter', 'Rating']);
+});
+
+it('knows no photo 0, and never takes the last one for it', async () => {
+  expect(await say('undo that on photo 0')).toBe('Nothing was undone: that step did not change these photos.');
+  expect(readAskWorkWords('undo that on photo 0', { ...place, drafts: 1 })).toBeNull();
+  expect(await say('what did you do to photo 0')).toBe('There is no photo 0 here. The project has 3 photos.');
+  expect(pressed).toBe(0);
 });
 
 it('answers a count of none, and presses nothing', async () => {

@@ -37,6 +37,9 @@ export function placeOfNamedStep(named: NamedTakeBack, steps: readonly { readonl
   return at < 0 ? -1 : steps.length - 1 - at;
 }
 
+/** Numbers count from 1 and -1 is the last. There is no photo 0. */
+export const photoAt = <T,>(order: readonly T[], at: number): T | undefined => at === 0 ? undefined : order.at(at < 0 ? at : at - 1);
+
 /** What one open photo can answer by itself; everything else is about a project. */
 const OF_ONE_PHOTO: ReadonlySet<WorkQuestion['about']> = new Set(['last-step', 'steps', 'unsaved', 'before', 'undoable', 'one-photo', 'opened', 'dated']);
 
@@ -44,7 +47,7 @@ const OF_ONE_PHOTO: ReadonlySet<WorkQuestion['about']> = new Set(['last-step', '
 function isForKept(takeBack: WorkTakeBack, newest: ProjectChange | undefined): boolean {
   if (takeBack.kind !== 'undo' || takeBack.except !== null || typeof takeBack.photos === 'string') return false;
   const still = newest?.kept?.still?.();
-  return Array.isArray(still) && takeBack.photos.some(at => still.includes(newest!.changes.at(at < 0 ? at : at - 1)?.id));
+  return Array.isArray(still) && takeBack.photos.some(at => still.includes(photoAt(newest!.changes, at)?.id));
 }
 
 /**
@@ -64,7 +67,6 @@ export function readAskWorkWords(text: string, place: AskWorkPlace): AskWorkWord
   if (takeBack.kind === 'undo' && typeof takeBack.steps === 'object' && placeOfNamedStep(takeBack.steps, steps) < 0 && !takeBack.only && !/\b(?:undo|revert)\b/iu.test(text)) return null;
   return { place, takeBack };
 }
-
 
 /** Records the turn and answers it in the thread. False, with nothing recorded, when the words were not read as Ask's own work. */
 export function answerAskWork(words: AskWorkWords | null, record: () => (reply: string, drafted: boolean) => void, isMounted: () => boolean): boolean {

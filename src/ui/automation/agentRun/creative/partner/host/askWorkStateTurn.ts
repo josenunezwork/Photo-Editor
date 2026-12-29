@@ -3,6 +3,7 @@ import { findNamedStep } from '@/lib/command/steps/namedTakeBack';
 import { splitWishes } from '@/lib/command/steps/splitWishes';
 import { takeBackStepName } from '@/lib/command/steps/takeBackFollowUp';
 import type { NamedPhotos, WorkQuestion, WorkTakeBack } from '@/lib/command/steps/workWords';
+import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { useEditorStore } from '@/state/editorStore';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
@@ -10,7 +11,7 @@ import { getProjectUndoMenu } from '@/ui/projects/projectUndoMenu';
 import { readProjectWorkState, type ProjectWorkState, type ProjectWorkStep } from '@/ui/projects/projectWorkState';
 import { ASK_WORK_UNDO_UNFINISHED, ASK_WORK_UNDOING } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
 import { askKeepReceipt } from './askDocumentConversations';
-import { placeOfNamedStep, projectChangesOf, type AskWorkWords } from './askWorkState';
+import { photoAt, placeOfNamedStep, projectChangesOf, type AskWorkWords } from './askWorkState';
 
 /** Every line Ask says about its own work. Each number and name in it comes from `readProjectWorkState` or History. */
 const COPY = {
@@ -70,7 +71,7 @@ function photosMeant(photos: NamedPhotos, state: ProjectWorkState, step: Project
   if (photos === 'all') return step?.photoIds ?? [];
   if (photos === 'selected') return state.selectedIds;
   const order = step?.numberedIds ?? state.photos.map(({ id }) => id);
-  return photos.flatMap(at => order.at(at < 0 ? at : at - 1) ?? []);
+  return photos.flatMap(at => photoAt(order, at) ?? []);
 }
 
 function lastExport({ delivery: { last } }: ProjectWorkState): string {
@@ -221,6 +222,7 @@ async function takeWorkBack(wish: WorkTakeBack, state: ProjectWorkState, progres
     only = new Set(chosen);
   }
   const said: string[] = [];
+  let part: ProjectChange | undefined;
   progress(ASK_WORK_UNDOING);
   for (let taken = 0; taken < count;) {
     const order = projectChangesOf(state.projectId), before = order[0];
@@ -228,12 +230,12 @@ async function takeWorkBack(wish: WorkTakeBack, state: ProjectWorkState, progres
     await menu.undo({ answer, ...(only && !before?.cannot ? { only } : {}) });
     // A step stands, whole or for the photos that could not go back: the order is no shorter.
     const stands = projectChangesOf(state.projectId).length >= order.length;
-    if (!before?.cannot) { said.push(saidOf(can[taken]!, heard.join(' ') || ASK_WORK_UNDO_UNFINISHED)); taken += 1; }
+    if (!before?.cannot) { part = before; said.push(saidOf(can[taken]!, heard.join(' ') || ASK_WORK_UNDO_UNFINISHED)); taken += 1; }
     // A step that stands, or an answer that never came, ends it: the next press would take back something nobody named.
     if (stands || !heard.length) break;
   }
-  // Named are the photos the Keep let go of, never those it was only asked to.
-  const stays = only ? await projectChangesOf(state.projectId)[0]?.kept?.still?.() ?? [] : [], gone = [...only ?? []].filter(id => !stays.includes(id));
+  // Named are the photos this very Keep let go of, never those it was only asked to.
+  const stays = only ? await part?.kept?.still?.() ?? [] : [], gone = [...only ?? []].filter(id => !stays.includes(id));
   return sentence([...said, gone.length ? `${gone.length === 1 ? 'Photo' : 'Photos'}: ${titlesOf(state, gone)}.` : '', said.length < count ? COPY.notReached(count - said.length) : typeof wish.steps === 'number' && wish.steps > can.length ? COPY.onlySoMany(can.length) : '']);
 }
 
