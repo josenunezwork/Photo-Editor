@@ -58,6 +58,7 @@ export function forgetPorts(project: LibraryProject, actions: CanvasActions): Fo
       const report = await withBulkProjectMethodKeepPorts(actions, ports => undoProjectMethodResults(jobId, ordinals, ports, {
         onProgress: done => onProgress(done),
       }));
+      void import('@/ui/projects/catalogue-flow/keepUndoStep').then(({ retireUndoneKeeps }) => retireUndoneKeeps(jobId)).catch(() => undefined);
       // The report, not progress: a batched journal can turn an early 'undone' into 'uncertain' when it settles.
       return report.results.map(({ ordinal, outcome }) => {
         const refusal = putBackRefusalOf(outcome);

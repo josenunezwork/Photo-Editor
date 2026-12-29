@@ -47,8 +47,8 @@ export const PROJECT_CARD_COPY = {
   leftToSort: (count: number, allPhotos: boolean) => `${countNoun(count, allPhotos ? 'photo' : 'document')} left to sort`,
   preparing: (done: number, total: number) => `Preparing ${done} of ${total}…`,
   /** A Keep All Ready still running for this project: the band's own words. */
-  keeping: (done: number, total: number, stopping: boolean) =>
-    stopping ? PROJECT_STATUS_BAND_COPY.stoppingKeep : PROJECT_STATUS_BAND_COPY.keeping(done, total),
+  keeping: (done: number, total: number, stopping: boolean, undoing = false) =>
+    stopping ? PROJECT_STATUS_BAND_COPY.stoppingKeep : undoing ? PROJECT_STATUS_BAND_COPY.undoingKeep(done, total) : PROJECT_STATUS_BAND_COPY.keeping(done, total),
   ready: (count: number) => `${countText(count)} ready to keep`,
   cardReady: (count: number) => `${countText(count)} ready`,
   held: (count: number) => `${countText(count)} set aside`,

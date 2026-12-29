@@ -4,9 +4,15 @@ import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTes
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { projectMethodRunLookRefusal, type ProjectMethodKeepPorts } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { lookWithBackground, tenPhotoKeepProject } from '@/lib/automation/project/jobs/projectMethodKeepTestFixtures';
+import { undoProjectMethodResults } from '@/lib/automation/project/jobs/projectMethodUndoAll';
+import { loadProjectStrict } from '@/lib/library/libraryDb';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { clearProjectChanges, newestProjectChange, newestTakenBackChange, recordedWrite, takeBackProjectChange } from '@/state/projectUndoStack';
 import { readSavedProjectMethods, saveProvenProjectMethod } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
+import { redoProjectGridChange, undoProjectGridChange } from '@/ui/projects/projectGridUndo';
+import { stopCatalogueKeepAll } from './catalogueKeepAllState';
+import { retireUndoneKeeps } from './keepUndoStep';
+import { KEEP_UNDO_COPY } from './keepUndoStepCopy';
 
 // Keep All Ready from the page with the real Keep and the real saved-look library; only the page's surroundings
 // (store, Review rows, Holds, the editor-backed ports) are stand-ins.
@@ -34,6 +40,9 @@ vi.mock('@/lib/automation/generalImage/methodLocalCompatibility', async importOr
 });
 vi.mock('@/lib/automation/project/jobs/database', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/automation/project/jobs/database')>(), automationJobsDatabase: {},
+}));
+vi.mock('@/lib/library/libraryDb', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/library/libraryDb')>(), loadProjectStrict: vi.fn(),
 }));
 vi.mock('@/state/automationJobsStore', () => ({ useAutomationJobsStore: { getState: () => ({
   jobs: page.jobs, refresh: async () => undefined,
@@ -81,7 +90,7 @@ it('keeps 6 and counts the 4 drafts made before the look changed, through the re
   expect(s.commands()).toBe(6);
 });
 
-it('Keep and Keep All leave the project’s Undo and Redo exactly as they were', async () => {
+async function keptBetweenRatings() {
   const { keepAllReadyOnPage } = await import('./catalogueKeepAllReady');
   const s = await tenPhotoKeepProject(saveProvenProjectMethod);
   const version = await sampleTestVersion();
@@ -91,14 +100,87 @@ it('Keep and Keep All leave the project’s Undo and Redo exactly as they were',
   const { id, createdAt } = s.project;
   const rate = async (after: number) => (await recordedWrite(id, async () => null, () => ({ projectId: id, createdAt, field: 'rating' as const,
     changes: [{ id: s.project.documents[0]!.id, before: null, after }] }))).change!;
+  const keep = (...ordinals: number[]) => keepAllReadyOnPage(actions, s.project, 'run', { onlyOrdinals: new Set(ordinals) });
+  const states = async () => (await s.database.listItems('run')).items.slice(0, 3).map(item => item.methodKeep?.state);
+  vi.mocked(loadProjectStrict).mockImplementation(async projectId => s.ports.getProject(projectId));
+  return { createdAt, id, keep, newest: () => newestProjectChange(id, createdAt), rate, s, states };
+}
+
+it('one Keep is one step of the project’s Undo, in its order with ratings, and takes back no earlier Keep', async () => {
+  const { createdAt, id, keep, newest, rate, states } = await keptBetweenRatings();
   try {
-    const rated = await rate(2), undone = await rate(3);
-    takeBackProjectChange(undone);
-    expect(await keepAllReadyOnPage(actions, s.project, 'run', { onlyOrdinals: new Set([0]) })).toMatchObject({ requested: 1, kept: 1 });
-    expect(await keepAllReadyOnPage(actions, s.project, 'run', { onlyOrdinals: new Set([1, 2]) })).toMatchObject({ requested: 2, kept: 2 });
-    expect(s.commands()).toBe(3);
-    expect(newestProjectChange(id, createdAt)).toBe(rated);
-    expect(newestTakenBackChange(id, createdAt)).toBe(undone);
+    const before = await rate(2);
+    expect(await keep(0)).toMatchObject({ kept: 1 });
+    const first = newest();
+    expect(await keep(1, 2)).toMatchObject({ kept: 2 });
+    const second = newest()!;
+    const after = await rate(3);
+    expect(newest()).toBe(after);
+    takeBackProjectChange(after);
+    expect(newest()).toBe(second);
+    expect(await undoProjectGridChange(second)).toBe(KEEP_UNDO_COPY.undone(2));
+    expect(await states()).toEqual(['kept', 'undone', 'undone']);
+    expect(newest()).toBe(first);
+    expect(await redoProjectGridChange(newestTakenBackChange(id, createdAt)!)).toBe(KEEP_UNDO_COPY.noRedo);
+    expect(await states()).toEqual(['kept', 'undone', 'undone']);
+    expect(await undoProjectGridChange(first!)).toBe(KEEP_UNDO_COPY.undone(1));
+    expect(newest()).toBe(before);
+  } finally {
+    clearProjectChanges(id);
+  }
+});
+
+it('Undo of a Keep leaves a photo edited since alone and names it, and stays the next step while a refusal may pass', async () => {
+  const { id, keep, newest, s, states } = await keptBetweenRatings();
+  const undo = page.ports!.undo;
+  const answer = (refusal: 'edited' | 'close-editor') => { page.ports = { ...page.ports!,
+    undo: async (request, start) => request.documentRefId === s.project.documents[1]!.id ? refusal : undo(request, start) }; };
+  const { title } = s.project.documents[1]!;
+  try {
+    await keep(0, 1, 2);
+    const step = newest()!;
+    answer('close-editor');
+    expect(await undoProjectGridChange(step)).toContain(title);
+    expect(await states()).toEqual(['undone', 'kept', 'undone']);
+    expect(newest()).toBe(step);
+    answer('edited');
+    expect(await undoProjectGridChange(step)).toBe(`${KEEP_UNDO_COPY.changedSince([title])} ${KEEP_UNDO_COPY.undoneFor(0)}`);
+    expect(await states()).toEqual(['undone', 'kept', 'undone']);
+    expect(newest()).toBeNull();
+  } finally {
+    clearProjectChanges(id);
+  }
+});
+
+it('Stop leaves the rest of the Keep for the next Undo', async () => {
+  const { id, keep, newest, states } = await keptBetweenRatings();
+  const undo = page.ports!.undo;
+  try {
+    await keep(0, 1, 2);
+    const step = newest()!;
+    page.ports = { ...page.ports!, undo: async (request, start) => { stopCatalogueKeepAll(id); return undo(request, start); } };
+    expect(await undoProjectGridChange(step)).toBe(KEEP_UNDO_COPY.stopped(1, 3));
+    expect(newest()).toBe(step);
+    page.ports = { ...page.ports, undo };
+    expect(await undoProjectGridChange(step)).toBe(KEEP_UNDO_COPY.undone(2));
+    expect(await states()).toEqual(['undone', 'undone', 'undone']);
+    expect(newest()).toBeNull();
+  } finally {
+    clearProjectChanges(id);
+  }
+});
+
+it('a Keep undone in Review is no step any more: the next Undo is the change before it', async () => {
+  const { id, keep, newest, rate } = await keptBetweenRatings();
+  try {
+    const rated = await rate(2);
+    await keep(0, 1);
+    await undoProjectMethodResults('run', [0], page.ports!);
+    await retireUndoneKeeps('run');
+    expect(newest()).not.toBe(rated);
+    await undoProjectMethodResults('run', [1], page.ports!);
+    await retireUndoneKeeps('run');
+    expect(newest()).toBe(rated);
   } finally {
     clearProjectChanges(id);
   }

@@ -26,6 +26,8 @@ export interface ProjectChange {
     readonly undo: () => ProjectChangeUndo | Promise<ProjectChangeUndo>;
     /** Makes the same change again and returns it as a new one; null, writing nothing, when anything it rests on moved. */
     readonly redo: () => ProjectChange | null | Promise<ProjectChange | null>;
+    /** What Redo says when this step can never be made again. */
+    readonly noRedo?: string;
   };
 }
 
@@ -42,6 +44,10 @@ export interface ProjectChangeUndo {
   readonly changedSince: number;
   /** Photos no longer in the project. */
   readonly missing: number;
+  /** The step's own words for what happened. */
+  readonly said?: string;
+  /** Part of the step is left for the next Undo, so it stays the newest. */
+  readonly staysNewest?: true;
 }
 
 export function sameChangeValue(a: ProjectChangeValue | undefined, b: ProjectChangeValue | undefined): boolean {
