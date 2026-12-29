@@ -153,10 +153,10 @@ export function AskFace({ firstWish, onClose, road }: { readonly road: AskRoad; 
         </div>
         {field(COPY.still, COPY.send, () => still(reply))}
         {trouble ? <p className="text-[13px] leading-[18px]" role="alert">{trouble}</p> : null}
-        <div className={`${SMALL} flex items-start gap-3 text-secondary`}>
+        {now.spentUsd > 0 || reply.trim() !== '' || live.text !== '' ? <div className={`${SMALL} flex items-start gap-3 text-secondary`}>
           <p className="numeric flex-1">{[now.spentUsd > 0 ? COPY.paid(now.spentUsd) : '', reply.trim() === '' ? '' : COPY.goesAlong].filter(Boolean).join(' ')}</p>
           {live.text === '' ? null : <details className="max-w-full open:w-full"><summary className="focus-ring cursor-pointer rounded text-right hover:text-primary">{COPY.program}</summary><pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-inset p-2 font-mono text-[11px] [overflow-wrap:anywhere]">{live.text}</pre></details>}
-        </div>
+        </div> : null}
       </> : null}
     </section>
   </>, host)}</div>;
