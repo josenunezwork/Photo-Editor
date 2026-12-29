@@ -31,6 +31,22 @@ describe('taking out what a click guessed, without the object finder', () => {
     expect((await click(rasterizeRectangle({ x: 15, y: 20, w: 10, h: 25 }, { width: 100, height: 80 }))).filled).toBe(1);
   });
 
+  it('asks before the whole mug goes where only its sticker was named, and never fills it unasked', async () => {
+    const mug = rasterizeRectangle({ x: 30, y: 20, w: 30, h: 40 }, { width: 100, height: 80 }), port = { renderer: { captureCompositeSampleAsync: async () => null }, redraw: () => undefined } as unknown as AskClickCanvasPort;
+    const say = async (thing: string, answer: 'part' | 'whole') => {
+      guess.thing = mug;
+      const contentAwareFill = vi.fn(async () => undefined), stages: TakeOutStage[] = [], ask = vi.fn(async () => answer);
+      const release = armTakeOutByClick({ contentAwareFill } as unknown as CanvasActions, null, stage => { stages.push(stage); }, () => undefined, () => undefined, { thing, ask });
+      markAskSpot({ x: 40, y: 30 }, port);
+      await vi.waitFor(() => expect(['paint', 'refused']).toContain(stages.at(-1)));
+      release?.();
+      return [ask.mock.calls.length, contentAwareFill.mock.calls.length];
+    };
+    expect(await say('sticker', 'part')).toEqual([1, 0]);
+    expect(await say('sticker on the mug', 'whole')).toEqual([1, 1]);
+    expect(await say('mug', 'part')).toEqual([0, 1]);
+  });
+
   it('fills the photo when a text layer is chosen, whose own pixels its next edit draws anew', async () => {
     const document = useEditorStore.getState().document!, photo = document.layers[0] ?? createRasterLayer({ name: 'Photo', width: 100, height: 80 });
     const text = { ...createRasterLayer({ name: 'Sale', width: 100, height: 80 }), text: createTextContent(100, 80) };

@@ -1,6 +1,7 @@
 import { useCallback, useRef } from 'react';
 import {
   appendSetFollowUpWords,
+  keepsTheRest,
   newestLiveSetFollowUp,
   resolveSetFollowUp,
   undoNewestSetFollowUp,
@@ -17,6 +18,7 @@ import type {
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { isAskKeepConfirmation } from '@/lib/automation/agent/creativePartner/steeringPhrases';
+import { FIRST_THREE_COPY } from './pickFirstThree';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { canKeepSetTile, canKeepSetTileInBatch } from './askSetProgress';
 import { askSetInstructionsBlockWords } from './askSetInstructions';
@@ -43,6 +45,8 @@ const EXPLICIT_SET_WHOLE_RE = /\b(?:all(?: of (?:them|these|those|the (?:photos|
 const SINGLE_PHOTO_TARGET_RE = /^(?:that|this)(?:\s+(?:one|photo|tile|image|draft))?$/iu;
 
 interface AskSetFollowUpsNeeds {
+  /** What words mean while the review asks whether to go on after the first three; null otherwise. */
+  readonly answerFirstThree: (text: string) => { readonly answer: 'go-on' | 'stop'; readonly act: () => void } | null;
   readonly tilesRef: MutableRefObject<readonly AskSetTileView[]>;
   readonly internalMapRef: MutableRefObject<Map<string, InternalTileData>>;
   readonly engineRunActiveRef: MutableRefObject<boolean>;
@@ -90,7 +94,7 @@ function wholeSetChange(text: string, intent: AskSetCompiledIntent): SetFollowUp
 }
 
 export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
-  const { tilesRef, internalMapRef, engineRunActiveRef, unskipTiles, recordSkipToggle, isTileFrozen, commitTiles, skipTogglesRef, reviewRevisionRef, preparingRef, pendingReferenceRef, followUpStateRef, followUpLogRef, undoSingleTileInternal, syncTileWords, setWordsReach, scope, runPreparation, open, keepAllNow, isAwaitingRetry, intent, engineStarted, engineHeld, draftNote, followUpTurnRef, followUpSeqRef, setBusy, refuseWhileBusy, captureReply, isSettled } = needs;
+  const { answerFirstThree, tilesRef, internalMapRef, engineRunActiveRef, unskipTiles, recordSkipToggle, isTileFrozen, commitTiles, skipTogglesRef, reviewRevisionRef, preparingRef, pendingReferenceRef, followUpStateRef, followUpLogRef, undoSingleTileInternal, syncTileWords, setWordsReach, scope, runPreparation, open, keepAllNow, isAwaitingRetry, intent, engineStarted, engineHeld, draftNote, followUpTurnRef, followUpSeqRef, setBusy, refuseWhileBusy, captureReply, isSettled } = needs;
   const isEngineLockedTile = useCallback(
     (tile: AskSetTileView) =>
       tile.status === 'needs-engine' && (engineRunActiveRef.current || Boolean(internalMapRef.current.get(tile.id)?.engineController)),
@@ -132,6 +136,7 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
         const parts = [
           ...(mutable.length > 0 ? [COPY.replySkippedTiles(mutable)] : []),
           ...(held.length > 0 ? [COPY.replyKeptUnchanged(held)] : []),
+          ...(answerFirstThree('go on') ? [FIRST_THREE_COPY.restWaits] : []),
         ];
         reply?.(parts.join(' '), mutable.length > 0);
         return;
@@ -155,7 +160,7 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
       ];
       reply?.(parts.join(' '), mutable.length > 0);
     },
-    [commitTiles, isEngineLockedTile, isTileFrozen, recordSkipToggle, unskipTiles, internalMapRef, tilesRef],
+    [answerFirstThree, commitTiles, isEngineLockedTile, isTileFrozen, recordSkipToggle, unskipTiles, internalMapRef, tilesRef],
   );
 
   /** The skip state a message saw when it was sent: a toggle sent after it does not change what it reads. */
@@ -356,6 +361,8 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
 
       if (action.type === 'skip' || action.type === 'include') {
         applySkipInclude(resolved.ordinals, action, reply, seq);
+        // While the review asks about the first three, the others only stay in: nothing is kept yet.
+        if (action.type === 'skip' && keepsTheRest(text) && !answerFirstThree('go on')) await keepAllNow();
         return;
       }
 
@@ -517,7 +524,7 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
       }
 
     },
-    [applySkipInclude, commitTiles, describeTiles, draftNote, engineHeld, engineStarted, intent, isAwaitingRetry, isEngineLockedTile, isTileFrozen, keepAllNow, open, runPreparation, scope, setWordsReach, skippedAsSent,
+    [answerFirstThree, applySkipInclude, commitTiles, describeTiles, draftNote, engineHeld, engineStarted, intent, isAwaitingRetry, isEngineLockedTile, isTileFrozen, keepAllNow, open, runPreparation, scope, setWordsReach, skippedAsSent,
       syncTileWords, toggledSince, undoSingleTileInternal, unskipTiles, followUpLogRef, followUpStateRef, internalMapRef, pendingReferenceRef, preparingRef, reviewRevisionRef, tilesRef],
   );
   /**
@@ -527,6 +534,7 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
   const classifyFollowUp = useCallback(
     (text: string, singlePhotoOpen = false): 'unhandled' | 'silent' | 'run' => {
       if (!open || !intent || tilesRef.current.length === 0) return 'unhandled';
+      if (answerFirstThree(text)) return 'run';
       const settled = isSettled();
       if (isSetKeepConfirmation(text, singlePhotoOpen)) return settled ? 'unhandled' : 'run';
       if (pendingReferenceRef.current?.referenceLook) return REFERENCE_ORDINAL_REPLY.test(text.trim()) ? 'run' : 'silent';
@@ -553,7 +561,7 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
       if ((isEngineOnlySetIntent(intent) || !hasReadyDrafts) && resolved.kind === 'whole-set-adjust' && creativeAssignmentFollowUpV1(resolved.words) === null) return 'unhandled';
       return 'run';
     },
-    [describeTiles, intent, isSettled, open, followUpStateRef, pendingReferenceRef, tilesRef],
+    [answerFirstThree, describeTiles, intent, isSettled, open, followUpStateRef, pendingReferenceRef, tilesRef],
   );
   const runFollowUpRef = useRef(runFollowUp);
   runFollowUpRef.current = runFollowUp;
@@ -576,6 +584,9 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
       if (sorted === 'silent') return Promise.resolve(true);
       if (refuseWhileBusy()) return Promise.resolve(true);
       const reply = onAccepted?.() ?? captureReply();
+      // Going on starts the whole set and stopping ends it: neither is a change that runs inside this one.
+      const answered = answerFirstThree(text);
+      if (answered) { reply?.(FIRST_THREE_COPY.answered[answered.answer], false); answered.act(); return Promise.resolve(true); }
       const seq = ++followUpSeqRef.current;
       const turn = new AbortController();
       followUpTurnRef.current = turn;
@@ -590,7 +601,7 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
         throw error;
       });
     },
-    [captureReply, refuseWhileBusy, setBusy, followUpSeqRef, followUpTurnRef],
+    [answerFirstThree, captureReply, refuseWhileBusy, setBusy, followUpSeqRef, followUpTurnRef],
   );
   /** Whether words change this set's drafts; false for words the host would start a new set from. */
   const takesWords = useCallback((text: string, singlePhotoOpen = false) => classifyFollowUpRef.current(text, singlePhotoOpen) !== 'unhandled', []);

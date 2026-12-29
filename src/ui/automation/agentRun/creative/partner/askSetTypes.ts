@@ -1,3 +1,4 @@
+import type { FirstThreePhoto } from '@/lib/automation/agent/creativePartner/chooseFirstThree';
 import type { SetCropPlacement } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
 import type { AskSetTileAnalyzeOutput } from '@/ui/canvas/agent/partner/askSetWorkerOps';
 import type { AskSetReplyHandler } from './askSetReplies';
@@ -23,9 +24,12 @@ export type AskSetResolvedScope = 'project' | 'selection' | 'tabs';
 
 /** A request tried on the first photo it covers. The whole set it stands for was resolved then and does not move with the grid's selection. */
 export interface AskSetSample {
-  readonly projectId: string;
+  /** Null for the open photos; `refIds` are then their tabs. */
+  readonly projectId: string | null;
   readonly scope: AskSetResolvedScope;
-  /** Every photo the request covers, the sample first. */
+  /** The three a large set is shown on first; without it the sample is the first of `refIds`. */
+  readonly three?: readonly FirstThreePhoto[];
+  /** Every photo the request covers, the sample first unless `three` names it. */
   readonly refIds: readonly string[];
   readonly intent: AskSetCompiledIntent;
   /** The request's own reply line: finishing the sample is the same turn, so its result replaces the sample's words. */
@@ -42,6 +46,8 @@ export interface AskSetSampleView {
   readonly ready: boolean;
   /** The person picked the product by hand and has not kept it: drafting the set again would lose the pick. */
   readonly keepFirst: boolean;
+  /** Set where three were chosen and the review asks whether to go on. */
+  readonly three?: { readonly photos: readonly FirstThreePhoto[]; readonly rest: number };
 }
 
 export type AskSetTileStatus = 'preparing' | 'ready' | 'needs-engine' | 'kept' | 'undone' | 'error';

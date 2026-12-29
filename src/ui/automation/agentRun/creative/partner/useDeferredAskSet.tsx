@@ -5,15 +5,36 @@ import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import type { AskProjectRepeatPlan } from './askProjectRepeatFix';
 import type { AskSetReviewSurfaceProps } from './AskSetReviewSurface';
 import type { AskSetReplyHandler } from './askSetReplies';
+import { readNamedPhotos, readWhichAnswer, type NamedPhotos } from '@/lib/automation/agent/creativePartner/namedPhotos';
+import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
+import { resolveAskSetTargets, type AskSetExactPhotos } from './askSetTargets';
+import { readAskSetBindingFacts, useAskScopeFacts } from './scope/askScopeFacts';
+import { bindAskSet } from './scope/askSetScope';
 import type { AskSetSampleView } from './askSetTypes';
+import { WHICH_PHOTOS_COPY } from './whichPhotosCopy';
 import type { useAskSetController } from './useAskSetController';
+
+export interface AskWhichQuestion { readonly named: NamedPhotos; readonly projectId: string; readonly intent: AskSetCompiledIntent; readonly onReply: AskSetReplyHandler }
+
+/** The photos a wish names among those it covers by the set's own rule, where this device can do the wish. */
+function whichPhotosAreMeant(text: string, remembered: Parameters<typeof resolveAskSetTargets>[0]['remembered']): Omit<AskWhichQuestion, 'onReply'> | null {
+  const read = (said: string) => readAskSetRequest(said, { hasOpenDocument: false, availableSetCount: 2 });
+  const facts = readAskSetBindingFacts(), words = read(text)?.scope ?? 'auto';
+  const { project, photos, scope } = resolveAskSetTargets({ words, onDevice: true, facts, via: 'typed', remembered });
+  if (!project || scope === 'tabs') return null;
+  const among = (refs: typeof photos, chosen: boolean) => readNamedPhotos(text, refs.map(({ id, title }) => ({ id, name: title })), { chosen, besidePhoto: facts.shown.kind === 'photo' && !facts.hubOpen });
+  // "All the lamps" while the mugs of the last wish are still selected: the lamps are looked for in the whole project.
+  const inChosen = among(photos, scope === 'selection'), named = inChosen ?? (scope === 'selection' ? among(project.documents.filter(ref => ref.source.kind !== 'placeholder'), true) : null);
+  const intent = named?.said.map(read).find(found => found && found.engineStepWords === null);
+  return named && intent ? { named, projectId: project.id, intent: { ...intent, originalText: text, scope: inChosen ? words : 'project' } } : null;
+}
 
 const loadRuntime = () => import('./AskSetRuntime');
 const AskSetRuntime = retryableSurface(async () => ({ default: (await loadRuntime()).AskSetRuntime }), 'Set Review', 'inline');
 type Controller = ReturnType<typeof useAskSetController>;
 /** A set from Ask's words (`intent`), or Ask's after-Keep repeat on a project's held photos (`repeat`). */
 export type AskSetRequest = { readonly id: number; readonly onReply?: AskSetReplyHandler; readonly settle?: (started: boolean) => void }
-  & ({ readonly intent: AskSetCompiledIntent; readonly firstOnly?: boolean; readonly repeat?: never } | { readonly repeat: AskProjectRepeatPlan; readonly intent?: never });
+  & ({ readonly intent: AskSetCompiledIntent; readonly firstOnly?: boolean; readonly only?: AskSetExactPhotos; readonly repeat?: never } | { readonly repeat: AskProjectRepeatPlan; readonly intent?: never });
 
 const takenRequests = new WeakSet<AskSetRequest>();
 /**
@@ -34,6 +55,7 @@ export function useDeferredAskSet(options: {
   readonly visible: boolean;
   readonly inline?: boolean;
   readonly onReply: AskSetReplyHandler;
+  readonly onChangeWish?: (words: string) => void;
   readonly getReplyHandler?: () => AskSetReplyHandler | undefined;
   readonly engineCost: AskSetReviewSurfaceProps['engineCost'];
 }) {
@@ -51,12 +73,44 @@ export function useDeferredAskSet(options: {
   const [ranOnDevice, setRanOnDevice] = useState<boolean | null>(null);
   const [sample, setSample] = useState<AskSetSampleView | null>(null);
   /** `firstOnly` drafts one photo of the set, which `finishSample` then carries to the rest. */
-  const startSetDraft = useCallback((intent: AskSetCompiledIntent, onReply?: AskSetReplyHandler, firstOnly?: boolean) => {
+  const [asked, setWhich] = useState<AskWhichQuestion | null>(null);
+  // The question stands on its own project only: on another page its answer would change photos nobody sees.
+  const here = bindAskSet(useAskScopeFacts(), { via: 'typed', scope: 'project' });
+  const which = asked && here.kind === 'project' && here.projectId === asked.projectId ? asked : null;
+  const startSetDraft = useCallback((intent: AskSetCompiledIntent, onReply?: AskSetReplyHandler, firstOnly?: boolean, only?: AskSetExactPhotos) => {
+    setWhich(null);
     setState({ open: true, onGrid: false, settled: false });
     setProgress(null);
     setScopeLabel(null);
-    setRequest(previous => ({ id: (previous?.id ?? 0) + 1, intent, onReply, ...(firstOnly ? { firstOnly } : {}) }));
+    setRequest(previous => ({ id: (previous?.id ?? 0) + 1, intent, onReply, ...(firstOnly ? { firstOnly } : {}), ...(only ? { only } : {}) }));
   }, []);
+  /** The person's one answer: only the named photos, all of them, or none. `reply` is the answer's own line where it was said and not pressed. */
+  const answerWhich = useCallback((answer: 'named' | 'all' | 'stop', reply?: AskSetReplyHandler) => {
+    if (!which) return;
+    const onReply = reply ?? which.onReply;
+    if (answer === 'stop') { setWhich(null); onReply(WHICH_PHOTOS_COPY.stopped, false); return; }
+    // The named photos are this one wish's: the page's own selection stays as the person left it.
+    if (answer === 'named') startSetDraft({ ...which.intent, scope: 'selection' }, onReply, false, { projectId: which.projectId, refIds: which.named.ids });
+    else startSetDraft(which.intent, onReply);
+  }, [startSetDraft, which]);
+  /**
+   * Hears what is said in the box first: an answer to the question which photos are meant, or a wish that names some of
+   * them, which starts nothing until the person has answered. False for every other wish.
+   */
+  const hearWhich = (text: string, record: () => AskSetReplyHandler): boolean => {
+    const answer = which && readWhichAnswer(text, which.named);
+    if (answer) { answerWhich(answer, record()); return true; }
+    setWhich(null);
+    if (controllerRef.current?.takesWords(text)) return false;
+    const question = whichPhotosAreMeant(text, controllerRef.current?.rememberedScope() ?? null);
+    if (!question) return false;
+    const onReply = record();
+    if (question.named.ids.length === question.named.total) { startSetDraft(question.intent, onReply); return true; }
+    setWhich({ ...question, onReply });
+    const { drafts } = controllerRef.current?.draftCounts() ?? { drafts: 0 };
+    onReply([WHICH_PHOTOS_COPY.question(question.named), ...(drafts > 0 ? [WHICH_PHOTOS_COPY.discards(drafts)] : [])].join(' '), false);
+    return true;
+  };
   /**
    * The person pressed the repeat offer under a kept project photo; an engine plan still waits at the group card's
    * approval. Resolves false when the press started nothing (the set says why), so the offer can be pressed again.
@@ -80,7 +134,7 @@ export function useDeferredAskSet(options: {
   const finishSample = useCallback(() => { controllerRef.current?.finishSample(); }, []);
   return {
     askSet: { view: { open, onGrid, settled }, status: progress?.status ?? null, preparing: progress?.preparing ?? false, scopeLabel,
-      sample, ranOnDevice, takesWords, draftCounts, startSetDraft, finishSample, rememberedScope, forgetScope, repeatKeptFix, handleFollowUp, close: () => controllerRef.current?.close() },
+      which, answerWhich, hearWhich, sample, ranOnDevice, takesWords, draftCounts, startSetDraft, finishSample, rememberedScope, forgetScope, repeatKeptFix, handleFollowUp, close: () => controllerRef.current?.close() },
     surface: request ? <Suspense fallback={null}><AskSetRuntime {...options} request={request} bind={bind} onOpenChange={onOpenChange} onStatusChange={onStatusChange} onScopeLabelChange={setScopeLabel} onSampleChange={setSample} onRanOnDeviceChange={setRanOnDevice} /></Suspense> : null,
   };
 }

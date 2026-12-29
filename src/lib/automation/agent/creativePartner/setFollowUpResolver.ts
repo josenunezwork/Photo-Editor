@@ -133,6 +133,15 @@ const HUE_WORD_TO_SEXTANT: Readonly<Record<string, number>> = {
 
 /** A change told to go everywhere ("a bit less on all"): the words without it are the whole-set change they name. */
 const WHOLE_SET_TAIL = /\s+(?:on|for|to|in|across)\s+(?:all(?:\s+of\s+(?:them|these|those|the\s+(?:photos|drafts)))?|all\s+(?:the\s+)?(?:photos|drafts|images)|everything|every\s?one|every\s+(?:photo|draft|image)|each(?:\s+(?:one|photo|draft))?|them(?:\s+all)?|these|the\s+(?:whole\s+)?(?:set|lot))$/iu;
+const THE_REST = '(?:all\\s+)?(?:the\\s+)?(?:rest|others?|other\\s+(?:ones|photos|two|drafts))(?:\\s+(?:as\\s+(?:they\\s+are|it\\s+is)))?';
+/** "…, keep the rest": said beside a photo that goes back. */
+const AND_THE_REST = new RegExp(`(?:^(?:keep|leave)\\s+${THE_REST}[,;]?\\s+(?:(?:but|and|only|just)\\s+)*|(?:[,;]\\s*|\\s+)(?:(?:but|and)\\s+)?(?:keep|leave)\\s+${THE_REST}$)`, 'iu');
+const KEEPS_THE_REST = new RegExp(`\\bkeep\\s+${THE_REST}`, 'iu');
+const GOES_BACK = /^(?:(?:put|take|bring|turn|change|set|get)\s+)?(.+?)\s+back(?:\s+(?:to|as|how|the\s+way)\b.*)?$/iu;
+
+/** "The third one back, keep the rest" also says that the others are to be kept. */
+export const keepsTheRest = (text: string): boolean => KEEPS_THE_REST.test(text) && AND_THE_REST.test(stripConversationalEdgesV1(text));
+
 /** Leaving a photo out in passing: "not this one", "all but #3", "leave the mug alone". */
 const LEAVE_OUT = /^(?:(?:but\s+|just\s+)?not|except(?:\s+for)?|(?:all|everything|every\s?one)\s+(?:but|except(?:\s+for)?)|leave|don't\s+(?:change|touch|do|edit)|do\s+not\s+(?:change|touch|do|edit))\s+(.+?)(?:\s+(?:alone|out|be|as\s+(?:it\s+is|is|it\s+was|they\s+are)))?$/iu;
 
@@ -377,6 +386,12 @@ export function resolveSetFollowUp(
   const text = spoken.replace(WHOLE_SET_TAIL, '') || spoken;
   if (!text) return null;
   const maxOrdinal = tiles.length;
+
+  // "The third one back, keep the rest": a kept photo is undone, a draft is left out. What is kept besides is the caller's.
+  const alone = text.replace(AND_THE_REST, '').trim(), back = extractExplicitOrdinals(GOES_BACK.exec(alone)?.[1] ?? '', maxOrdinal);
+  if (back?.outOfRange !== undefined) return { kind: 'out-of-range', requestedOrdinal: back.outOfRange, maxOrdinal };
+  if (back) return { kind: 'resolved', ordinals: back.ordinals, action: { type: tiles.some(tile => tile.kept && back.ordinals.includes(tile.ordinal)) ? 'undo' : 'skip' }, focusOrdinals: back.ordinals, targetedBy: 'ordinal' };
+  if (alone && alone !== text) return resolveSetFollowUp(alone, tiles, state);
 
   // 0. If answering a single-turn clarification with a tile number or ordinal, complete the pending action.
   if (state.pendingClarification) {
