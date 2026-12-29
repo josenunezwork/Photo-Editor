@@ -25,6 +25,8 @@ import type { EditorState } from './gesturePolicies';
 export interface CanvasInteractionPorts {
   readonly askSpotPointActive?: () => boolean;
   readonly markAskSpot?: (point: LocalPoint) => boolean;
+  readonly drawAskStroke?: (host: Element, points: readonly LocalPoint[]) => void;
+  readonly endAskStroke?: (points: readonly LocalPoint[] | null) => void;
   readonly straightPaintGesture?: StraightPaintGesturePort;
   readonly zoomRegionGesture?: ZoomRegionGesturePort;
   readonly state: CanvasInteractionState;

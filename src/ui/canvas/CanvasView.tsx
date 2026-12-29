@@ -77,7 +77,7 @@ import { editorSurfaceKeysSuspended, isEditableTarget } from '@/lib/shell/keymap
 import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';
-import { askSpotPointActive, markAskSpot } from './agent/askSpotPointPort';
+import { askSpotPointActive, askSpotStroke, markAskSpot, type AskClickCanvasPort } from './agent/askSpotPointPort';
 import { useHandCanvasPort } from './hand/handCanvasPort';
 import { useCanvasFitInsets } from './hooks/useCanvasFitInsets';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type SetStateAction } from 'react';
@@ -7765,15 +7765,18 @@ export function CanvasView() {
     (file: File, mode?: FilePickerMode) => openImageInDocumentTab(file, mode, { recordRecent: false, pasted: true }),
     [openImageInDocumentTab],
   );
+  const askClickPort = (): AskClickCanvasPort | null => {
+    const renderer = compositorRef.current;
+    return renderer ? {
+      renderer, redraw: () => { dirtyRef.current = true; }, preview: previewTransientDocument,
+      awaitDisplayed: (owner, lease) => awaitDisplayedTransientFrame(owner, lease).then(Boolean),
+    } : null;
+  };
   const canvasInteractionHandlers = useCanvasInteraction({
     askSpotPointActive,
-    markAskSpot: point => {
-      const renderer = compositorRef.current;
-      return markAskSpot(point, renderer ? {
-        renderer, redraw: () => { dirtyRef.current = true; }, preview: previewTransientDocument,
-        awaitDisplayed: (owner, lease) => awaitDisplayedTransientFrame(owner, lease).then(Boolean),
-      } : null);
-    },
+    markAskSpot: point => markAskSpot(point, askClickPort()),
+    drawAskStroke: (host, points) => askSpotStroke()?.draw(host, points),
+    endAskStroke: points => askSpotStroke()?.end(points, askClickPort()),
     straightPaintGesture: straightPaintGesture.gesture,
     zoomRegionGesture: zoomRegionGesture.gesture,
     activeEditTarget,

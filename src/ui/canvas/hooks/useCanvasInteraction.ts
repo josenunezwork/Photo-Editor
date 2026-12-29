@@ -445,7 +445,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const circleItRingRef = useRef<CircleItRingPortV1 | undefined>(circleItRing);
   circleItRingRef.current = circleItRing;
   const pendingAsyncCommitRef = useRef<PendingAsyncTileCommit | null>(null);
-  const askSpotPressRef = useRef<{ pointerId: number; document: EditorDocument; start: LocalPoint; mark: LocalPoint; dragged: boolean } | null>(null);
+  const askSpotPressRef = useRef<{ pointerId: number; document: EditorDocument; start: LocalPoint; mark: LocalPoint; dragged: boolean; trail: LocalPoint[] } | null>(null);
   const paintFrameFlushPortRef = useRef<PaintFrameFlushPort>({
     dirtyRef,
     schedulePaintFrameFlush,
@@ -5251,7 +5251,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       if (activeTool === 'heal' && !event.altKey && !sourceArmed && ports.askSpotPointActive?.()) {
         if (event.isPrimary && event.button === 0 && !askSpotPressRef.current) {
-          askSpotPressRef.current = { pointerId: event.pointerId, document, start: point, mark: docPoint, dragged: false };
+          askSpotPressRef.current = { pointerId: event.pointerId, document, start: point, mark: docPoint, dragged: false, trail: [docPoint] };
           event.currentTarget.setPointerCapture(event.pointerId);
         }
         event.preventDefault();
@@ -5863,6 +5863,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const spotPress = askSpotPressRef.current;
     if (spotPress?.pointerId === event.pointerId && Math.hypot(point.x - spotPress.start.x, point.y - spotPress.start.y) > 6) {
       spotPress.dragged = true;
+    }
+    if (spotPress?.pointerId === event.pointerId) {
+      spotPress.trail.push(screenToDocument(point));
+      if (spotPress.dragged) ports.drawAskStroke?.(event.currentTarget, spotPress.trail);
     }
 
     if (event.pointerType === 'touch' && touchPointersRef.current.has(event.pointerId)) {
@@ -6560,6 +6564,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         && useEditorStore.getState().document === askSpotPress.document
         && Math.hypot(point.x - askSpotPress.start.x, point.y - askSpotPress.start.y) <= 6) {
         ports.markAskSpot?.(askSpotPress.mark);
+      } else if (askSpotPress.dragged) {
+        ports.endAskStroke?.(!cancelledBecauseHidden && event.type === 'pointerup' && useEditorStore.getState().document === askSpotPress.document ? askSpotPress.trail : null);
       }
       if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
       event.preventDefault();
