@@ -81,7 +81,9 @@ export function readFirstThreeAnswer(text: string): 'go-on' | 'stop' | null {
 const WHY: Readonly<Record<FirstThreeReason, string>> = {
   'unread': 'No small picture to judge it by',
   'busy-background': 'Busy background',
-  'like-background': 'Close to its background in color',
+  'dark-background': 'Its background is far from white',
+  'near-white': 'Almost white already',
+  'like-background': 'Much like its background',
   'fine-parts': 'Thin or loose parts',
   'runs-off': 'Runs off the edge',
   'darkest': 'Among the darkest',
@@ -95,7 +97,7 @@ const WHY: Readonly<Record<FirstThreeReason, string>> = {
 export const FIRST_THREE_COPY = {
   title: (count: number, total: number) => `First ${count} of ${total} photos`,
   chosen: 'The hardest one, and two that differ most from it. The other photos are untouched.',
-  why: ({ reason, hardest }: FirstThreePhoto) => hardest ? `Likely the hardest: ${WHY[reason].charAt(0).toLowerCase()}${WHY[reason].slice(1)}` : WHY[reason],
+  why: ({ reason, hardest }: FirstThreePhoto) => hardest ? `Hardest: ${WHY[reason].charAt(0).toLowerCase()}${WHY[reason].slice(1)}` : WHY[reason],
   before: 'Before',
   after: 'After',
   out: 'Left Out',

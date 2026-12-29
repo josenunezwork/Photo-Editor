@@ -7,7 +7,7 @@ import type { AskSetSampleView, AskSetTileView } from './askSetTypes';
 
 type Three = NonNullable<AskSetSampleView['three']>;
 
-const PICTURE = 'relative block h-[clamp(84px,15vh,150px)] w-full overflow-hidden rounded bg-canvas';
+const PICTURE = 'relative block h-[clamp(72px,12vh,140px)] w-full overflow-hidden rounded bg-panel-raised';
 const TAG = 'pointer-events-none absolute left-1 top-1 rounded bg-black/70 px-1.5 py-0.5 text-[11px] font-medium text-white';
 
 /** The photos the wish is tried on before the rest, each beside how it was. It stands in the set's own review, in place of the cards. */

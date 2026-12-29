@@ -20,7 +20,7 @@ export interface SmallPicture {
 
 /** Why a photo is among the three; `FIRST_THREE_COPY` says each in words. */
 export type FirstThreeReason =
-  | 'unread' | 'busy-background' | 'like-background' | 'fine-parts' | 'runs-off'
+  | 'unread' | 'busy-background' | 'dark-background' | 'near-white' | 'like-background' | 'fine-parts' | 'runs-off'
   | 'darkest' | 'brightest' | 'most-color' | 'least-color' | 'other-shape' | 'unlike-others';
 
 export interface FirstThreePhoto {
@@ -31,7 +31,7 @@ export interface FirstThreePhoto {
 
 interface Traits {
   readonly light: number;
-  /** Share of the picture that is already almost white, the background aside. */
+  /** Share of the picture just short of white: that is what burns out when it is made brighter. What is white already cannot. */
   readonly bright: number;
   readonly dark: number;
   readonly color: number;
@@ -43,18 +43,21 @@ interface Traits {
   /** Outline length over area: spokes, chains, loose pieces. */
   readonly fine: number;
   readonly runsOff: number;
+  /** How far the backdrop is from white: a new ground shows every trace of a dark or colored one. */
+  readonly ground: number;
 }
 
 const clamp = (value: number): number => Math.max(0, Math.min(1, value));
 const NEAR = 10, FAR = 34;
 
 function readTraits({ width, height, rgba }: SmallPicture & { readonly rgba: NonNullable<SmallPicture['rgba']> }): Traits {
-  const count = width * height, light = new Float32Array(count);
-  let sum = 0, color = 0, dark = 0;
+  const count = width * height;
+  let sum = 0, color = 0, dark = 0, bright = 0;
   for (let i = 0; i < count; i += 1) {
     const r = rgba[i * 4]!, g = rgba[i * 4 + 1]!, b = rgba[i * 4 + 2]!, y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    light[i] = y; sum += y; color += Math.max(r, g, b) - Math.min(r, g, b);
+    sum += y; color += Math.max(r, g, b) - Math.min(r, g, b);
     if (y < 40) dark += 1;
+    if (y > 185 && y < 248) bright += 1;
   }
   const edge: number[] = [];
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) if (x < 2 || y < 2 || x >= width - 2 || y >= height - 2) edge.push(y * width + x);
@@ -63,13 +66,12 @@ function readTraits({ width, height, rgba }: SmallPicture & { readonly rgba: Non
   const away = (i: number): number => Math.max(Math.abs(rgba[i * 4]! - back[0]), Math.abs(rgba[i * 4 + 1]! - back[1]), Math.abs(rgba[i * 4 + 2]! - back[2]));
   const busy = edge.filter(i => away(i) > NEAR * 2).length / edge.length;
   // The box around what clearly is not backdrop; inside it, what is nearly backdrop is a faint part of the product.
-  let left = width, right = -1, top = height, bottom = -1, solid = 0, outline = 0, bright = 0;
+  let left = width, right = -1, top = height, bottom = -1, solid = 0, outline = 0;
   const isSolid = new Uint8Array(count);
   for (let i = 0; i < count; i += 1) {
     if (away(i) <= FAR) continue;
     const x = i % width, y = (i - x) / width;
     isSolid[i] = 1; solid += 1;
-    if (light[i]! > 225) bright += 1;
     left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
   }
   let faint = 0;
@@ -80,17 +82,17 @@ function readTraits({ width, height, rgba }: SmallPicture & { readonly rgba: Non
   }
   const sides = edge.filter(i => isSolid[i]).length / edge.length;
   return {
-    light: sum / count / 255, bright: solid ? bright / solid : 0, dark: dark / count, color: color / count / 255, shape: Math.log2(width / height),
-    busy, faint: solid < count * 0.004 ? 1 : faint / (faint + solid), fine: solid ? outline / solid : 1, runsOff: clamp(sides * 4),
+    light: sum / count / 255, bright: bright / count, dark: dark / count, color: color / count / 255, shape: Math.log2(width / height),
+    busy, faint: solid < count * 0.004 ? 1 : faint / (faint + solid), fine: solid ? outline / solid : 1, runsOff: clamp(sides * 4), ground: 1 - Math.min(...back) / 255,
   };
 }
 
 function hardness(kind: SetWishKind, own: Traits, typical: Traits): readonly (readonly [FirstThreeReason, number])[] {
   switch (kind) {
-    case 'background': return [['busy-background', own.busy], ['like-background', clamp(own.faint * 1.6)], ['fine-parts', clamp((own.fine - 0.2) * 1.1)], ['runs-off', own.runsOff * 0.6]];
+    case 'background': return [['busy-background', own.busy], ['runs-off', own.runsOff * 0.9], ['dark-background', own.ground * 0.6], ['like-background', own.faint * 0.4], ['fine-parts', clamp((own.fine - 0.2) * 0.5)]];
     case 'frame': return [['other-shape', clamp(Math.abs(own.shape - typical.shape))], ['runs-off', own.runsOff], ['like-background', own.faint * 0.6]];
     case 'match': return [[own.light < typical.light ? 'darkest' : 'brightest', clamp(Math.abs(own.light - typical.light) * 2)], [own.color < typical.color ? 'least-color' : 'most-color', clamp(Math.abs(own.color - typical.color) * 2.5)]];
-    case 'brighter': return [['brightest', clamp(own.light * 0.7 + own.bright * 0.5)]];
+    case 'brighter': return [['near-white', own.bright]];
     case 'darker': return [['darkest', clamp((1 - own.light) * 0.7 + own.dark * 0.5)]];
     case 'other': return [['darkest', clamp((typical.light - own.light) * 1.6)], ['brightest', clamp((own.light - typical.light) * 1.6)], ['most-color', clamp((own.color - typical.color) * 2)]];
   }
@@ -123,7 +125,7 @@ export function chooseFirstThree(pictures: readonly SmallPicture[], kind: SetWis
   const chosen: FirstThreePhoto[] = [];
   if (read.length > 0) {
     const usual = (trait: keyof Traits): number => read.map(({ own }) => own[trait]).sort((a, b) => a - b)[read.length >> 1]!;
-    const typical: Traits = { light: usual('light'), bright: usual('bright'), dark: usual('dark'), color: usual('color'), shape: usual('shape'), busy: usual('busy'), faint: usual('faint'), fine: usual('fine'), runsOff: usual('runsOff') };
+    const typical: Traits = { light: usual('light'), bright: usual('bright'), dark: usual('dark'), color: usual('color'), shape: usual('shape'), busy: usual('busy'), faint: usual('faint'), fine: usual('fine'), runsOff: usual('runsOff'), ground: usual('ground') };
     const rated = read.map(({ id, own }) => {
       const reasons = [...hardness(kind, own, typical)].sort((a, b) => b[1] - a[1]);
       // The worst trouble counts, the others add a little: one is enough to spoil a result.
@@ -132,7 +134,7 @@ export function chooseFirstThree(pictures: readonly SmallPicture[], kind: SetWis
     const taken: typeof rated = [];
     while (taken.length < Math.min(3, rated.length)) {
       const left = rated.filter(one => !taken.includes(one));
-      const worth = (one: (typeof rated)[number]): number => taken.length === 0 ? one.hard : Math.min(...taken.map(other => apart(one.own, other.own))) * (0.35 + one.hard);
+      const worth = (one: (typeof rated)[number]): number => taken.length === 0 ? one.hard : Math.min(...taken.map(other => apart(one.own, other.own))) * (0.15 + one.hard);
       const next = left.reduce((best, one) => worth(one) > worth(best) ? one : best);
       taken.push(next);
       const reason = taken.length === 1 ? next.reason : standsOut(next.own, typical);
