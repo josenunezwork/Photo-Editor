@@ -23,6 +23,6 @@ it('cleans up a photo of a set as it would the open one: a good photo stays as i
   const dark = await measured(photo(0.5, 0.75)), first = compileMeasuredDirectWordsForPhoto('enhance', SIZE, dark);
   expect(first).not.toEqual([]);
   expect(first).toEqual(enhancePhoto(measureWholePhoto({ ...SIZE, data: photo(0.5, 0.75) })!, 'all'));
-  // The same wish said again is already fulfilled by the draft.
-  expect(appendSetPhotoFollowUpWords(first, 'clean them up', SIZE, dark, { words: ['enhance'], undo: [[]] })).toEqual(first);
+  // The same wish given to the draft again is already fulfilled by it.
+  expect(appendSetPhotoFollowUpWords(first, 'enhance', SIZE, dark, { words: ['enhance'], undo: [[]] })).toEqual(first);
 });
