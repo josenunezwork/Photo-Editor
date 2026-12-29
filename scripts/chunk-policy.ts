@@ -874,12 +874,6 @@ export const AGENT_PROJECT_CONTRACT_SOURCE_PATHS = Object.freeze([
  */
 export const AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/library/creativeContinuityDb.ts',
-  'src/lib/automation/agent/layer/agentLayerTransform.ts',
-  'src/lib/automation/agent/recipe/agentRecipeActions.ts',
-  'src/lib/automation/agent/agentExportRequest.ts',
-  'src/lib/automation/agent/agentPolicyFeedback.ts',
-  'src/lib/automation/agent/agentToolSurface.ts',
-  'src/lib/automation/agent/agentRunProtocol.ts',
   'src/lib/automation/agent/delegation/agentAssignmentRecord.ts',
   'src/lib/automation/agent/delegation/agentAssignmentStore.ts',
   'src/lib/library/providerKeyStore.ts',
@@ -887,10 +881,6 @@ export const AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/execution/agentExactDocumentGeometryCommand.ts',
   'src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts',
   'src/lib/automation/agent/layer/agentReviewedSelectionMaskExecution.ts',
-  'src/lib/automation/agent/layer/agentAdjustmentDocumentMutation.ts',
-  'src/lib/automation/agent/layer/agentEffectDocumentMutation.ts',
-  'src/lib/automation/agent/layer/agentLayerPropertiesDocumentMutation.ts',
-  'src/lib/automation/agent/review/agentProposalPreviewDocument.ts',
   'src/ui/canvas/creativePartner/series/seriesNativeHost.ts',
   'src/automationRuntime/creativePartnerSeriesRuntime.ts',
   'src/lib/automation/agent/operation/agentOperationAllowlist.ts',
@@ -901,10 +891,6 @@ export const AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/capability/agentStepExplanation.ts',
   'src/lib/automation/agent/run/agentRunPlan.ts',
   'src/lib/automation/agent/run/agentPolicyFeedbackCopy.ts',
-  'src/lib/automation/provider/boundedJsonResponse.ts',
-  'src/lib/automation/core/agentTurnWireBudget.ts',
-  'src/lib/automation/provider/hostedAgentTurnLimits.ts',
-  'src/lib/automation/provider/agentBrowserProviderTurn.ts',
   'src/lib/automation/provider/agentCompanion.ts',
   'src/lib/automation/provider/hostedAgentTransport.ts',
   'src/lib/automation/agent/recipe/agentPhotoAction.ts',
@@ -955,7 +941,6 @@ export const AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/project/memory/procedureSkillInstantiation.ts',
   'src/state/automationMemoryStore.ts',
   'src/lib/automation/agent/run/agentRunSpendDisclosure.ts',
-  'src/lib/automation/agent/trust/agentExportAuthority.ts',
   'src/lib/automation/core/reviewFence.ts',
   'src/lib/automation/agent/plan/agentPlanEdit.ts',
 ] as const);
@@ -970,8 +955,6 @@ export const AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS = Object.freeze(
 /** Agentic-only Node provider/retry sources observed in the frozen mode map. */
 export const AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/run/agentRetryRegistry.ts',
-  'src/lib/automation/provider/geminiNodeTransport.ts',
-  'src/lib/automation/provider/openaiNodeTransport.ts',
 ] as const);
 
 /** The reviewed, human-gesture-only local `.cube` picker/parser boundary. */
