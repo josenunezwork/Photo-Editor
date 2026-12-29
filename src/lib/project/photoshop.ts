@@ -7,6 +7,7 @@ import { photoshopDocumentLossWarnings, photoshopLayerExtraLossWarnings } from '
 import { photoshopTextImportLosses } from './photoshopTextImportFidelity';
 import type { SavedSelection } from '@/model/SavedSelection';
 import type { ReadingLoss } from './layersLeftOut';
+import { EDITOR_TO_PSD_BLEND, isOpaque, isPhotoshopMixing, PhotoshopBackdrop, photoshopMixing, PSD_TO_EDITOR_BLEND, type MixingLoss } from './photoshopMixing';
 import { effectsLoss, maskLoss, maskSettingsLoss } from './photoshopReadingLoss';
 import { drawShownPhotoshopLayer, hasNonDefaultMaskProperties, photoshopLayerFrame, type DrawPhotoshopLayer } from './photoshopShownLayers';
 import { exportPhotoshopPointText, importPhotoshopPointTextAnchor, photoshopPointTextFontFamily } from './photoshopTextExport';
@@ -276,42 +277,6 @@ interface ExportContext {
   readMaskPixels?: (layer: Layer) => ReadbackPixels | null;
   warnings: PhotoshopWarning[];
 }
-
-const PSD_TO_EDITOR_BLEND = new Map<PsdBlendMode, BlendMode>([
-  ['pass through', 'pass-through'],
-  ['normal', 'normal'],
-  ['dissolve', 'dissolve'],
-  ['darken', 'darken'],
-  ['multiply', 'multiply'],
-  ['color burn', 'color-burn'],
-  ['linear burn', 'linear-burn'],
-  ['lighten', 'lighten'],
-  ['screen', 'screen'],
-  ['color dodge', 'color-dodge'],
-  ['linear dodge', 'addition'],
-  ['overlay', 'overlay'],
-  ['soft light', 'soft-light'],
-  ['hard light', 'hard-light'],
-  ['vivid light', 'vivid-light'],
-  ['linear light', 'linear-light'],
-  ['pin light', 'pin-light'],
-  ['hard mix', 'hard-mix'],
-  ['difference', 'difference'],
-  ['exclusion', 'exclusion'],
-  ['subtract', 'subtract'],
-  ['subtraction', 'subtract'],
-  ['divide', 'divide'],
-  ['hue', 'hue'],
-  ['saturation', 'saturation'],
-  ['color', 'color'],
-  ['luminosity', 'luminosity'],
-]);
-
-const EDITOR_TO_PSD_BLEND = new Map<BlendMode, PsdBlendMode>(
-  [...PSD_TO_EDITOR_BLEND.entries()]
-    .filter(([psd]) => psd !== 'subtraction')
-    .map(([psd, editor]) => [editor, psd]),
-);
 
 export function photoshopCapabilityReport(): PhotoshopCapabilityReport {
   return PHOTOSHOP_CAPABILITY_REPORT;
@@ -875,7 +840,7 @@ export function parsePhotoshopBuffer(
   const documentName = sanitizeBaseName(sourceName.replace(/\.(?:psd|psb)$/i, ''));
   const children = psd.children ?? [];
 
-  appendImportedSiblings(children, null, header.width, header.height, context, layers, 'children');
+  appendImportedSiblings(children, null, header.width, header.height, context, layers, 'children', new PhotoshopBackdrop());
 
   const compositeAsset = psd.imageData
     ? normalizePixelData(psd.imageData, 'PSD composite', header.bitsPerChannel, context)
@@ -1280,6 +1245,7 @@ function appendImportedSiblings(
   context: ImportContext,
   output: Layer[],
   path: string,
+  backdrop: PhotoshopBackdrop,
   depth = 0,
 ): void {
   if (depth > MAX_GROUP_NESTING_DEPTH) {
@@ -1327,8 +1293,14 @@ function appendImportedSiblings(
       noteMaskLosses(source, context.warnings, group);
 
       noteUnsupportedLayerMetadata(source, context.warnings, group, true);
+      mixAsPhotoshop(group, photoshopMixing(group.blendMode, group.opacity, null, null), context.warnings);
+      const isPassThrough = group.blendMode === 'pass-through';
+      if (!isPassThrough) {
+        mixAsPhotoshop(group, backdrop.add(group, { width: documentWidth, height: documentHeight }, () => false), context.warnings);
+      }
       output.push(group);
-      appendImportedSiblings(source.children, group.id, documentWidth, documentHeight, context, output, `${layerPath}.children`, depth + 1);
+      appendImportedSiblings(source.children, group.id, documentWidth, documentHeight, context, output, `${layerPath}.children`,
+        isPassThrough && group.visible ? backdrop : new PhotoshopBackdrop(), depth + 1);
       continue;
     }
 
@@ -1439,6 +1411,8 @@ function appendImportedSiblings(
     noteMaskLosses(source, context.warnings, raster);
 
     noteUnsupportedLayerMetadata(source, context.warnings, raster, false);
+    mixAsPhotoshop(raster, photoshopMixing(raster.blendMode, raster.opacity, pixels, raster.maskEnabled ? mask?.data ?? null : null), context.warnings);
+    mixAsPhotoshop(raster, backdrop.add(raster, pixels, () => !maskSource && isOpaque(pixels)), context.warnings);
     output.push(raster);
     context.layerAssets[raster.id] = pixels;
 
@@ -2822,6 +2796,11 @@ function exportLayerEffects(
 
 // ── 7. Layer Metadata and Hierarchy ───────────────────────────────────────────
 
+function mixAsPhotoshop(layer: Layer, { loss, mode }: { mode: BlendMode; loss?: MixingLoss }, warnings: PhotoshopWarning[]): void {
+  layer.blendMode = mode;
+  if (loss) addWarning(warnings, loss.code, loss.message, 'lossy', layer, loss.loses);
+}
+
 function noteUnsupportedLayerMetadata(
   source: PsdLayer,
   warnings: PhotoshopWarning[],
@@ -2895,6 +2874,7 @@ function exportBlendMode(layer: Layer, warnings: PhotoshopWarning[]): PsdBlendMo
     const modern = layer.blendMode.slice('legacy-'.length) as BlendMode;
     const mapped = EDITOR_TO_PSD_BLEND.get(modern);
 
+    if (mapped && isPhotoshopMixing(layer.blendMode)) return mapped;
     if (mapped) {
       addWarning(warnings, 'legacy-blend-family-approximated', `Legacy blend mode "${layer.blendMode}" was exported as Photoshop ${mapped}.`, 'lossy', layer);
       return mapped;
@@ -3017,6 +2997,11 @@ function exportSiblings(parentId: string | null, context: ExportContext): PsdLay
     const left = exportedCoordinate(written.offset.x, 'left', context.warnings, layer);
     const top = exportedCoordinate(written.offset.y, 'top', context.warnings, layer);
     const exported: PsdLayer = { ...common, imageData, left, top };
+
+    const mixing = isPhotoshopMixing(layer.blendMode) ? null : photoshopMixing(layer.blendMode, layer.opacity, pixels, null);
+    if (mixing && (mixing.loss || mixing.mode !== layer.blendMode)) {
+      addWarning(context.warnings, 'layer-mixed-otherwise', photoshopExportCopy.mixedOtherwise, 'lossy', layer);
+    }
 
     if (shown) {
       addWarning(context.warnings, 'layer-drawn-as-shown', photoshopExportCopy.drawnAsShown, 'lossy', layer);

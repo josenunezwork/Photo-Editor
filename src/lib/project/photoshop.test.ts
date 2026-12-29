@@ -411,7 +411,7 @@ describe('Photoshop PSD import', () => {
 
     const [base, clipped, group, groupBase, title] = parsed.document.layers;
     expect(base).toMatchObject({ colorLabel: 'purple', hasMask: true, locked: true, parentId: null });
-    expect(clipped).toMatchObject({ blendMode: 'multiply', clipToBelow: true });
+    expect(clipped).toMatchObject({ blendMode: 'legacy-multiply', clipToBelow: true });
     expect(clipped?.opacity).toBeCloseTo(0.5, 2);
     expect(group).toMatchObject({ collapsed: true, type: 'group', blendMode: 'pass-through' });
     expect(groupBase?.parentId).toBe(group?.id);
@@ -1351,7 +1351,34 @@ describe('Photoshop PSD common-subset export', () => {
 
     const imported = parsePhotoshopBuffer(result.data, { documentName: 'Round trip' });
     expect(imported.document.layers.map((layer) => layer.name)).toEqual(['Bottom', 'Clipped', 'Group', 'Title']);
-    expect(imported.document.layers[1]).toMatchObject({ clipToBelow: true, blendMode: 'multiply' });
+    expect(imported.document.layers[1]).toMatchObject({ clipToBelow: true, blendMode: 'legacy-multiply' });
+  });
+
+  it('mixes see-through layers as Photoshop does, and writes them back as they were', () => {
+    const solid = (alpha: number): ReturnType<typeof pixels> => ({ width: 2, height: 2, data: new Uint8Array(16).map((_, index) => (index % 4 === 3 ? alpha : 40)) }) as ReturnType<typeof pixels>;
+    const bytes = writePsdUint8Array({
+      width: 2, height: 2,
+      children: [
+        { name: 'Paper', imageData: solid(255) },
+        { name: 'Shadow', imageData: solid(128) },
+        { name: 'Light', blendMode: 'linear dodge', imageData: solid(255) },
+        { name: 'Alone', blendMode: 'normal', opened: true, children: [{ name: 'Shade', blendMode: 'multiply', imageData: solid(255) }, { name: 'Vivid', blendMode: 'vivid light', opacity: 0.5, imageData: solid(255) }] },
+      ],
+    } as Psd, { noBackground: true });
+    const read = parsePhotoshopBuffer(bytes);
+    const modes = (document: typeof read.document) => document.layers.map(({ blendMode, name }) => [name, blendMode]);
+
+    // Everyday Normal mixes in linear light: this shadow would come out at 188 on white instead of Photoshop's 127.
+    expect(modes(read.document)).toEqual([['Paper', 'normal'], ['Shadow', 'legacy-normal'], ['Light', 'legacy-addition'], ['Alone', 'normal'], ['Shade', 'legacy-normal'], ['Vivid', 'vivid-light']]);
+    expect(read.warnings.map(({ code, layerName, loses }) => [layerName, code, loses])).toEqual([
+      // A mode that needs something below it would make the lowest layer of a group vanish.
+      ['Shade', 'blend-without-backdrop', 'editing'],
+      ['Vivid', 'see-through-blend-approximated', 'look'],
+    ]);
+
+    const saved = createPhotoshopDocument({ document: read.document, readLayerPixels: ({ id }) => read.layerAssets[id] ?? null });
+    expect(readPsd(saved.data, { useImageData: true }).children?.slice(0, 3).map(({ blendMode }) => blendMode)).toEqual(['normal', 'normal', 'linear dodge']);
+    expect(saved.warnings.filter(({ code }) => code === 'layer-mixed-otherwise').map(({ layerName }) => layerName)).toEqual(['Vivid']);
   });
 
   it('refuses mismatched source pixels instead of silently scaling them', () => {
@@ -1424,7 +1451,7 @@ describe('Photoshop PSD common-subset export', () => {
 
   it('reports every material export approximation, repairs invalid hierarchy, and writes safe metadata', () => {
     const legacy = createRasterLayer({
-      blendMode: 'legacy-multiply',
+      blendMode: 'legacy-overlay',
       hasMask: true,
       height: 1,
       id: 'legacy',

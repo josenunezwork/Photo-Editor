@@ -316,7 +316,8 @@ export function layersMatchComposite(
       if (layer.hasMask || layer.effects.length > 0 || layer.styles.length > 0 || layer.clipToBelow) return false;
       continue;
     }
-    if (layer.type !== 'raster' || layer.blendMode !== 'normal') return false;
+    // Both are drawn alike: a see-through layer mixes in the picture's own values, as below.
+    if (layer.type !== 'raster' || (layer.blendMode !== 'normal' && layer.blendMode !== 'legacy-normal')) return false;
     if (layer.hasMask || layer.clipToBelow || layer.blendIf || layer.quad || layer.rotation !== 0) return false;
     if (layer.effects.length > 0 || layer.styles.length > 0) return false;
     const asset = parsed.layerAssets[layer.id];
