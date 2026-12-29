@@ -2,7 +2,7 @@
  * A folder run whose --out holds the results and nothing else: one photo that goes away never costs the others their
  * results, and the same command goes on after a stop. Its journal (`batchContinue.ts`) lies beside --out, in `<out>-run`.
  */
-import { mkdir, open, readFile, readdir, rename, rm, stat, unlink, utimes } from 'node:fs/promises';
+import { mkdir, open, readFile, readdir, rename, rm, stat, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { basename, dirname, join, parse } from 'node:path';
 import { exists } from '../run/replaced';
@@ -49,7 +49,7 @@ export async function photoFolder(path: string): Promise<string> {
 interface Made<T> {
   readonly result: T;
   /** The picture, by its path in --out. */
-  readonly picture?: { readonly file: string; readonly bytes: Uint8Array; /** Keeps the date of this file. */ readonly copyOf?: string };
+  readonly picture?: { readonly file: string; readonly bytes: Uint8Array };
   /** Nothing was settled about the photo: the next run tries it again. */
   readonly again?: boolean;
 }
@@ -74,7 +74,6 @@ export class FolderRun {
         if (picture) {
           pending = join(this.beside, '.batch-pending', randomUUID());
           await writeWholePhoto(pending, picture.bytes);
-          if (picture.copyOf) { const { atime, mtime } = await stat(picture.copyOf); await utimes(pending, atime, mtime); }
         }
         const same = earlier?.file === picture?.file && earlier?.sha256 === made;
         if (earlier?.file && stands && !same && !this.placed.has(earlier.file)) await this.setAside(earlier.file);

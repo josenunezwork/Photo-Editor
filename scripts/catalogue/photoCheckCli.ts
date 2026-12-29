@@ -123,7 +123,7 @@ async function checkPhotos(wanted: Wanted, input: string, images: readonly strin
           const file = `photos/${photo}${/^\.(?:jpe?g|jfif|png|webp)$/iu.test(extname(photo)) ? '' : '.jpg'}`;
           return { result: { file, lean: turn.lean, size: turned.size!, ...asText(turned.thumb) }, picture: { file, bytes: turned.made } };
         }
-        return { result: { file: `photos/${photo}` }, picture: { file: `photos/${photo}`, bytes, copyOf: source }, again: turn !== undefined };
+        return { result: { file: `photos/${photo}` }, picture: { file: `photos/${photo}`, bytes }, again: turn !== undefined };
       })).result;
     };
     const rows = await superviseBatch(images, count, async (photo, i, slot): Promise<Row> => {
