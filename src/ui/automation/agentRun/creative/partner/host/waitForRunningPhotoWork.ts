@@ -24,7 +24,8 @@ export const PHOTO_WORK_WAIT_COPY = Object.freeze({
   fillUnclear: 'Not saved. Could not tell what to remove.',
   fillFailed: 'Not saved. The fill could not finish.',
   editCanceled: 'Not saved. The current edit was canceled.',
-  editFailed: 'Not saved. The current edit could not finish.',
+  fillStillRunning: 'Not saved yet. The fill is still running.',
+  editStillRunning: 'Not saved yet. The current edit is still running.',
   notSavedWithReason: (reason: string) => (reason.startsWith('Not saved.') ? reason : `Not saved. ${reason}`),
   nextMissing: 'The original file could not be found.',
   nextNoAccess: PROJECT_LINKED_COPY.exportReadDenied,
@@ -181,10 +182,8 @@ export function waitForRunningPhotoWork(
         finish({ status: 'failed', reason: PHOTO_WORK_WAIT_COPY.fillUnclear });
         return;
       }
-      finish({
-        status: 'failed',
-        reason: kind === 'fill' ? PHOTO_WORK_WAIT_COPY.fillFailed : PHOTO_WORK_WAIT_COPY.editFailed,
-      });
+      // A click that changed nothing, a queued save or a tab that settled leaves no new step and no notice: nothing failed.
+      finish(kind === 'fill' ? { status: 'failed', reason: PHOTO_WORK_WAIT_COPY.fillFailed } : { status: 'completed' });
     };
 
     const check = () => {
@@ -231,7 +230,7 @@ export function waitForRunningPhotoWork(
     maxTimer = setTimeout(() => {
       finish({
         status: 'failed',
-        reason: kind === 'fill' ? PHOTO_WORK_WAIT_COPY.fillFailed : PHOTO_WORK_WAIT_COPY.editFailed,
+        reason: kind === 'fill' ? PHOTO_WORK_WAIT_COPY.fillStillRunning : PHOTO_WORK_WAIT_COPY.editStillRunning,
       });
     }, MAX_WAIT_MS);
     check();

@@ -728,6 +728,18 @@ it('waits for a running fill before saving the post-fill photo and opening the n
   }
 });
 
+it('saves when what was running ends without a change and without a notice', async () => {
+  const { container } = render(<>
+    <section id="canvas-workspace" aria-busy="true" />
+    <AskProjectSave actions={{} as CanvasActions} active />
+  </>);
+  fireEvent.click(screen.getByRole('button', { name: COPY.saveToProject('Mugs') }));
+  expect(await screen.findByText(PHOTO_WORK_WAIT_COPY.waitingForEdit)).toBeTruthy();
+  expect(mocks.save).not.toHaveBeenCalled();
+  act(() => container.querySelector('#canvas-workspace')!.setAttribute('aria-busy', 'false'));
+  await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce());
+});
+
 it('stays on the photo and says why without saving when a running fill is canceled or fails', async () => {
   const multiProject: LibraryProject = {
     ...project,
