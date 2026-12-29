@@ -201,7 +201,8 @@ An archived project is only out of the way: **Archived** on the Projects screen 
    in `.gimpshoproj`, open the same way.
 
 The file holds the photos with their layers, your original files where they can be read, ratings, products, notes and
-looks. It does not hold earlier versions, export history, brand kits or conversations with Ask. If a photo could not be
+looks. It does not hold earlier versions, export history, brand kits, looks from Adjust, text styles, layer styles,
+export presets or conversations with Ask. If a photo could not be
 read, the app says so before it saves. Whoever gets the file can read everything in it.
 
 ## Keep safety copies in a folder
@@ -214,10 +215,12 @@ copy stays, and the line says so. Several computers can use one folder; each kee
 A photo changed in another app is copied when this app may read it. If the app is closed in the middle, copying goes on later where
 it stopped. If the drive does not answer, the line says so after a few seconds, and copying is tried again later.
 
-**Bring Back Projects…** in the same window adds the projects from that folder again, also on another Mac or after the browser's
-data was cleared. They come in beside the projects you have; nothing is replaced. A deleted project's copy stays in the folder until
-you delete it there. Copies hold the same things as a backup file. Browsers that cannot write into a folder, such as Safari and
-Firefox, need **Back Up Project** from time to time.
+**Bring Back Projects…** in the same window adds the projects—and your brand kits with logos, looks from Adjust, text styles,
+layer styles and export presets—from that folder again, also on another Mac or after the browser's data was cleared. They come in
+beside the projects you have; when another computer changed a project you already have, the list says what differs and lets you
+take over only those changes as one step of Undo. A deleted project's copy stays in the folder until you delete it there. Unsaved
+edits in open tabs are not copied until you save them, and the line says how many open photos still have unsaved changes. Browsers
+that cannot write into a folder, such as Safari and Firefox, need **Back Up Project** from time to time.
 
 **Storage** also shows how much the projects take, and can ask the browser not to clear them.
 

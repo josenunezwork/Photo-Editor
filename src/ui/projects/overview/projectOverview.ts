@@ -9,7 +9,7 @@ import { photoStanding } from '@/lib/library/deliverables/photoStanding';
 import { withoutSameContent } from '@/lib/library/exportRecord/exportChanged';
 import { diffProjectDeliveryState, photoDeliveryHeadWitness, type ProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
 import { projectExportReceiptStatus, type ProjectExportReceipt } from '@/lib/library/projectExportActivity';
-import { photoReplacementEpoch, readPhotoReplacement, versionEpochInReplacement } from '@/lib/library/projectPhotoHead';
+import { photoHasOwnEdit } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { projectDeliverableDocuments, projectDeliveryDiffDocuments, withoutCulledRejects } from '@/ui/projects/projectDeliverableDocuments';
 import type { ProjectWaiting } from '@/ui/projects/projectWaitingModel';
@@ -75,16 +75,7 @@ export function partitionChangedDelivery<T extends { readonly id: string }>(
  * of a photo linked to a file shelves none: that file stays its original.
  */
 export function hasOwnEdit(ref: LibraryDocumentRef): boolean {
-  const { source } = ref;
-  // An Undo shelves the edit it took back: what counts is the photo as it is now, and this one is its original again.
-  if (source.kind === 'handle' || source.kind === 'folder') return false;
-  if (source.kind === 'snapshot' && source.tileDocumentId === ref.importedSnapshot?.tileDocumentId) return false;
-  if (source.kind === 'snapshot' && (ref.originalHandle || ref.originalFolder) && photoReplacementEpoch(ref) === 0) return true;
-  const versions = ref.versions ?? [];
-  const replacement = readPhotoReplacement(ref);
-  if (!replacement) return versions.length > 0;
-  const epoch = photoReplacementEpoch(ref);
-  return versions.some(version => versionEpochInReplacement(replacement, version.id) === epoch);
+  return photoHasOwnEdit(ref);
 }
 
 export function projectOverview(input: ProjectOverviewInput): ProjectOverview {

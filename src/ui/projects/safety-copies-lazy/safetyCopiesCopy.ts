@@ -11,8 +11,9 @@ export const SAFETY_COPIES_COPY = {
   open: 'Safety copies',
   intro: 'Projects live in this browser, and clearing its data deletes them. Pick a folder once, and every changed project is copied there by itself while the app is open.',
   where: 'A folder on another drive is safest. If a service such as iCloud syncs the folder, the copies go there too.',
-  holds: 'Copies hold photos with their layers, original files, names, ratings and notes. They do not hold earlier versions or conversations with Ask. Anyone who can open the folder can open them.',
+  holds: 'Copies hold projects with their photos, layers, original files, names, ratings and notes, plus brand kits with logos, looks from Adjust, text styles, layer styles and export presets. Anyone who can open the folder can open them.',
   stays: 'A deleted project’s copy stays in the folder.',
+  outsideSummary: 'What safety copies leave out',
   folder: 'Folder',
   copyNow: 'Copy Now',
   changeFolder: 'Change Folder…',
@@ -45,12 +46,26 @@ export const SAFETY_COPIES_COPY = {
   unnamed: 'A project whose name cannot be read',
   photoGone: 'Its copy is missing from the folder.',
   otherFolder: 'Choose Another Folder…',
-  beside: 'They are added beside the projects that are here. Nothing here is replaced.',
-  bringButton: (count: number) => count === 0 ? 'Bring Back' : `Bring Back ${countNoun(count, 'Project')}`,
+  beside: 'Checked projects are added beside the ones that are here. Nothing here is replaced unless you choose Take Over Changes.',
+  workspaceLabel: 'Brand kits, looks, styles and export presets',
+  workspaceAlreadyHere: 'Already here',
+  workspaceUnreadable: 'Brand kits, looks, styles and export presets in this folder could not be read.',
+  workspaceNewer: `Brand kits, looks, styles and export presets in this folder need a newer version of ${APP_SHORT_NAME}.`,
+  bringButton: (count: number, includeWorkspace = false) => {
+    if (count === 0) return includeWorkspace ? 'Bring Back Presets' : 'Bring Back';
+    return includeWorkspace ? `Bring Back ${countNoun(count, 'Project')} and Presets` : `Bring Back ${countNoun(count, 'Project')}`;
+  },
+  takeOverChanges: 'Take Over Changes',
+  takingOverProgress: (name: string, done: number, total: number) =>
+    total > 0 ? `Updating ${name}: ${done.toString()} of ${countNoun(total, 'photo')}` : `Updating ${name}…`,
+  tookOver: (name: string, summary: string) => summary ? `Updated ${name}: ${summary}.` : `Updated ${name}.`,
+  undoChanges: 'Undo',
+  undoneChanges: (name: string) => `Restored ${name} to how it was before.`,
   progressLabel: 'Bringing projects back',
   progress: (name: string, project: number, projects: number, done: number, total: number) =>
     `${projects > 1 ? `Project ${(project + 1).toString()} of ${projects.toString()}, ` : ''}${name}: ${done.toString()} of ${countNoun(total, 'photo')}`,
   broughtBack: (projects: number, photos: number) => `${countNoun(projects, 'project')} brought back, with ${countNoun(photos, 'photo')}.`,
+  workspaceBroughtBack: 'Brand kits, looks, styles and export presets brought back.',
   noneBroughtBack: 'No project could be brought back.',
   notAll: 'Not everything came back',
   projectFailed: 'This project could not be added.',
@@ -60,17 +75,21 @@ export const SAFETY_COPIES_COPY = {
 
 To bring them back, open ${APP_SHORT_NAME}, go to Projects, choose Storage, then Safety Copies, then Bring Back Projects, and pick this folder.
 
-Projects holds one file for each project and computer. Photos holds the photos. Please do not rename or move single files, and keep safety-copies.json: it marks this folder.
+Projects holds one file for each project and computer. Photos holds the photos. workspace.json holds brand kits with logos, looks from Adjust, text styles, layer styles and export presets. Please do not rename or move single files, and keep safety-copies.json: it marks this folder.
 `,
 } as const;
 
-export function copiedText(folder: string, copiedAt: number | null, uncopied: readonly UncopiedHere[]): string {
+export function copiedText(folder: string, copiedAt: number | null, uncopied: readonly UncopiedHere[], unsavedOpenPhotos = 0): string {
   if (copiedAt === null) return `Nothing copied to ${folder} yet`;
   const text = `Copied to ${folder} ${whenFragment(whenText(copiedAt))}`;
   const unread = uncopied.filter(photo => photo.copy === 'unread').length;
   const others = uncopied.length - unread;
-  const but = [others > 0 ? `${countNoun(others, 'photo')} could not be copied` : null, unread > 0 ? `${countNoun(unread, 'photo')} could not be checked` : null];
-  return uncopied.length === 0 ? text : `${text}, but ${but.filter(Boolean).join(' and ')}`;
+  const but = [
+    others > 0 ? `${countNoun(others, 'photo')} could not be copied` : null,
+    unread > 0 ? `${countNoun(unread, 'photo')} could not be checked` : null,
+    unsavedOpenPhotos > 0 ? `${countNoun(unsavedOpenPhotos, 'photo')} ${unsavedOpenPhotos === 1 ? 'has' : 'have'} unsaved changes` : null,
+  ].filter(Boolean);
+  return but.length === 0 ? text : `${text}, but ${but.join(' and ')}`;
 }
 
 export const renewedText = (projects: readonly string[]): string =>
@@ -102,5 +121,7 @@ export const uncopiedText = ({ project, title, why, copy }: UncopiedHere): strin
 export function foundCopyNote(found: FoundCopy): string | null {
   if (found.copy === null) return { damaged: 'Damaged, cannot be brought back', newer: `Needs a newer version of ${APP_SHORT_NAME}`, unread: 'Cannot be read right now' }[found.state];
   const place = { away: null, here: 'Already here', 'here-other': 'Another version is here', deleted: 'Deleted here', earlier: 'An earlier version' }[found.state];
-  return [found.missing > 0 ? `${countNoun(found.missing, 'photo')} missing` : null, place].filter(Boolean).join(' · ') || null;
+  const from = found.state === 'here-other' && found.fromComputer ? `From ${found.fromComputer}` : null;
+  const diff = found.state === 'here-other' && found.diffSummary ? found.diffSummary : null;
+  return [found.missing > 0 ? `${countNoun(found.missing, 'photo')} missing` : null, place, from, diff].filter(Boolean).join(' · ') || null;
 }

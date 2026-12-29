@@ -476,10 +476,14 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-safety-copies-run': [
     'src/lib/library/safetyCopies/copyProject.ts',
     'src/lib/library/safetyCopies/safetyCopyFolder.ts',
+    'src/lib/library/safetyCopies/workspaceCopy.ts',
+    'src/ui/projects/safety-copies-lazy/applySafetyCopyChanges.ts',
     'src/ui/projects/safety-copies-lazy/bringBackProject.ts',
+    'src/ui/projects/safety-copies-lazy/workspaceCopyIo.ts',
   ],
   // Its line on the Projects page and its window.
   'menu-rare-safety-copies': [
+    'src/lib/library/safetyCopies/safetyCopyDiff.ts',
     'src/ui/projects/safety-copies-lazy/SafetyCopies.tsx',
     'src/ui/projects/safety-copies-lazy/SafetyCopiesDialog.tsx',
     'src/ui/projects/safety-copies-lazy/safetyCopiesCopy.ts',

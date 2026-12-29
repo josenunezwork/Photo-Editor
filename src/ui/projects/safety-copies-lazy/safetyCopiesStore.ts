@@ -6,20 +6,36 @@
 import { create } from 'zustand';
 
 import type { CopiedProject, UncopiedPhoto } from '@/lib/library/safetyCopies/copyProject';
+import {
+  copyContentSignature, describeSafetyCopyDiff, diffSafetyCopyAgainstProject, hasSafetyCopyChanges, localProjectContentSignature, type SafetyCopyDiff,
+} from '@/lib/library/safetyCopies/safetyCopyDiff';
 import type { SafetyCopy, SafetyCopyFolder } from '@/lib/library/safetyCopies/safetyCopyFolder';
+import type { MergedWorkspaceItems } from '@/lib/library/safetyCopies/workspaceCopy';
 import type { LibraryProject } from '@/lib/library/types';
 import { isLinkedSource } from '@/lib/library/linkedSource';
+import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { rememberSafetyCopiesOn } from '@/lib/platform/safetyCopiesStart';
 import { useLibraryStore } from '@/state/libraryStore';
+import type { AppliedSafetyCopyChanges } from './applySafetyCopyChanges';
 import type { BroughtBack } from './bringBackProject';
 import { SAFETY_COPIES_COPY as COPY } from './safetyCopiesCopy';
 import {
   loadCopiedProjects, loadCopyRecords, loadDeviceId, loadRememberedFolder, loadSeenFiles, saveCopiedAt, saveCopiedProject, saveRememberedFolder, saveSeenFiles,
   type RememberedFolder,
 } from './safetyCopiesDb';
+import type { WorkspaceItemCounts, WorkspaceRestoreResult } from './workspaceCopyIo';
 
 // The page that shows the line loads this file for everyone; what copies and brings back loads when a folder is in use.
 const loadFolder = () => import('@/lib/library/safetyCopies/safetyCopyFolder');
+
+function currentDeviceName(): string {
+  if (getPlatformHost().folders !== null) return 'Mac app';
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const platform = /Macintosh|Mac OS/iu.test(ua) ? 'Mac' : /Windows/iu.test(ua) ? 'Windows' : /Linux/iu.test(ua) ? 'Linux' : '';
+  const browser = /Edg\//u.test(ua) ? 'Edge' : /Chrome\//u.test(ua) ? 'Chrome' : /Safari\//u.test(ua) ? 'Safari' : /Firefox\//u.test(ua) ? 'Firefox' : '';
+  if (browser && platform) return `${browser} on ${platform}`;
+  return browser || platform || 'This computer';
+}
 
 const LOCK = 'gimpshop-safety-copies';
 /** Copies start this long after the last change, so a photo being worked on is copied once. */
@@ -229,7 +245,7 @@ async function copyRound(signal: AbortSignal): Promise<number | null> {
         // Linked originals are looked at in every round: another app can change them without the project knowing.
         if (isQuiet && !project.documents.some(ref => isLinkedSource(ref.source))) continue;
         const next = await copyProject(folder, project, row, stamp, {
-          details, signal, deviceId, seen, remember, opens: photoOpens,
+          details, signal, deviceId, deviceName: currentDeviceName(), seen, remember, opens: photoOpens,
           countedOn: () => new Set([...byProject.values()].flatMap(other => other.projectId === project.id ? [] : Object.values(other.photos).map(photo => photo.file))),
           readSnapshot: async id => {
             const snapshot = await loadProjectDocumentSnapshot(id, Infinity);
@@ -246,6 +262,22 @@ async function copyRound(signal: AbortSignal): Promise<number | null> {
         failure = problemOf(error);
         // Only one project's own trouble lets the others go on.
         if (failure !== 'failed') break;
+      }
+    }
+    if (failure === null && !signal.aborted && folder.root) {
+      try {
+        const [{ writeSafetyWorkspace }, { readLocalWorkspaceSnapshot }] = await Promise.all([
+          import('@/lib/library/safetyCopies/workspaceCopy'),
+          import('./workspaceCopyIo'),
+        ]);
+        const snapshot = await readLocalWorkspaceSnapshot(deviceId, currentDeviceName());
+        await writeSafetyWorkspace(folder, snapshot);
+      } catch (error) {
+        if (signal.aborted) return null;
+        const workspaceProblem = problemOf(error);
+        if (workspaceProblem === 'silent' || workspaceProblem === 'full' || workspaceProblem === 'permission' || workspaceProblem === 'unreachable') {
+          failure = workspaceProblem;
+        }
       }
     }
   } finally {
@@ -320,41 +352,125 @@ export async function turnOffSafetyCopies(): Promise<void> {
   set({ problem: null, copying: null, looking: false });
 }
 
+export type FoundWorkspace =
+  | { readonly status: 'ok'; readonly items: MergedWorkspaceItems; readonly all: WorkspaceItemCounts; readonly missing: WorkspaceItemCounts; readonly summaryLines: readonly string[] }
+  | { readonly status: 'damaged' | 'newer' | 'unread' };
+
 /**
  * `here`: this very state is on this device. `here-other`: another state of a project that is here. `deleted`: it was here,
  * and was deleted. `earlier`: another copy in the folder went on from this one.
  */
 export type FoundCopy =
-  | { readonly id: string; readonly copy: SafetyCopy; readonly photos: number; readonly missing: number; readonly state: 'away' | 'here' | 'here-other' | 'deleted' | 'earlier' }
+  | {
+    readonly id: string;
+    readonly copy: SafetyCopy;
+    readonly photos: number;
+    readonly missing: number;
+    readonly state: 'away' | 'here' | 'here-other' | 'deleted' | 'earlier';
+    readonly fromComputer?: string;
+    readonly localProjectId?: string;
+    readonly localProjectName?: string;
+    readonly diff?: SafetyCopyDiff;
+    readonly diffSummary?: string;
+  }
   | { readonly id: string; readonly copy: null; readonly state: 'damaged' | 'newer' | 'unread' };
 
-const contentOf = ({ manifest, photos }: SafetyCopy): string => JSON.stringify([manifest.project.name, Object.values(photos).map(photo => photo.file).sort()]);
+function sameCopyAsLocal(
+  copy: SafetyCopy,
+  row: CopiedProject,
+  all: readonly SafetyCopy[],
+  projects: readonly LibraryProject[],
+): boolean {
+  const own = row.copyId ? all.find(entry => entry.id === row.copyId) : undefined;
+  const project = projects.find(entry => entry.id === row.projectId && isCopied(entry));
+  const copySig = copyContentSignature(copy);
+  if (project) {
+    const liveSig = localProjectContentSignature(project, row.photos, own);
+    if (liveSig !== null) return liveSig === copySig;
+  }
+  return own ? copyContentSignature(own) === copySig : false;
+}
 
-function stateOf(copy: SafetyCopy, all: readonly SafetyCopy[], known: readonly CopiedProject[], projects: readonly LibraryProject[]): Exclude<FoundCopy['state'], 'damaged' | 'newer' | 'unread'> {
+interface CopyMatch {
+  readonly state: Exclude<FoundCopy['state'], 'damaged' | 'newer' | 'unread'>;
+  readonly localProject?: LibraryProject;
+  readonly localRow?: CopiedProject;
+  readonly ownCopy?: SafetyCopy;
+}
+
+function classifyCopy(copy: SafetyCopy, all: readonly SafetyCopy[], known: readonly CopiedProject[], projects: readonly LibraryProject[]): CopyMatch {
   const isHere = (id: string) => projects.some(project => project.id === id && isCopied(project));
   const here = known.filter(row => isHere(row.projectId));
   // Brought back and not changed since: its own copy, once there is one, holds the same.
   const stillHolds = (row: CopiedProject) => {
     const own = all.find(entry => entry.id === row.copyId);
-    return !own || contentOf(own) === contentOf(copy);
+    const project = projects.find(entry => entry.id === row.projectId && isCopied(entry));
+    if (project) {
+      const liveSig = localProjectContentSignature(project, row.photos, own);
+      if (liveSig !== null) return liveSig === copyContentSignature(copy);
+    }
+    return !own || copyContentSignature(own) === copyContentSignature(copy);
   };
-  if (here.some(row => (row.copyId === copy.id && row.writeId === copy.writeId) || (row.cameFrom?.writeId === copy.writeId && stillHolds(row)))) return 'here';
+  if (here.some(row => (row.copyId === copy.id && row.writeId === copy.writeId) || (row.cameFrom?.writeId === copy.writeId && stillHolds(row)))) {
+    return { state: 'here' };
+  }
   const isCopyOf = (row: CopiedProject) => row.copyId === copy.id || row.cameFrom?.copyId === copy.id;
-  if (here.some(row => isCopyOf(row) || (row.copyId !== null && row.copyId === copy.cameFrom?.copyId))) return 'here-other';
+  const relatedRow = here.find(row => isCopyOf(row) || (row.copyId !== null && row.copyId === copy.cameFrom?.copyId));
+  if (relatedRow) {
+    if (sameCopyAsLocal(copy, relatedRow, all, projects)) return { state: 'here' };
+    const localProject = projects.find(entry => entry.id === relatedRow.projectId && isCopied(entry));
+    const ownCopy = relatedRow.copyId ? all.find(entry => entry.id === relatedRow.copyId) : undefined;
+    return { state: 'here-other', ...(localProject ? { localProject } : {}), localRow: relatedRow, ...(ownCopy ? { ownCopy } : {}) };
+  }
   const project = projects.find(entry => entry.id === copy.projectId);
-  if (project && isCopied(project)) return copy.manifest.project.updatedAt === project.updatedAt ? 'here' : 'here-other';
-  if (all.some(other => other.cameFrom?.writeId === copy.writeId)) return 'earlier';
-  return project || known.some(isCopyOf) ? 'deleted' : 'away';
+  if (project && isCopied(project)) {
+    const localRow = known.find(row => row.projectId === project.id);
+    if (copy.manifest.project.updatedAt === project.updatedAt || (localRow && sameCopyAsLocal(copy, localRow, all, projects))) {
+      return { state: 'here' };
+    }
+    const ownCopy = localRow?.copyId ? all.find(entry => entry.id === localRow.copyId) : undefined;
+    return { state: 'here-other', localProject: project, ...(localRow ? { localRow } : {}), ...(ownCopy ? { ownCopy } : {}) };
+  }
+  if (all.some(other => other.cameFrom?.writeId === copy.writeId)) return { state: 'earlier' };
+  return { state: project || known.some(isCopyOf) ? 'deleted' : 'away' };
 }
 
-export async function findCopies(handle: FileSystemDirectoryHandle): Promise<{ folder: SafetyCopyFolder; copies: FoundCopy[] } | null> {
+function computerLabelsOf(all: readonly SafetyCopy[], localDeviceId: string, localDeviceName: string): Map<string, string> {
+  const labels = new Map<string, string>();
+  const otherDevices = [...new Set(all.map(copy => copy.deviceId).filter(id => id !== localDeviceId))].sort();
+  const otherNames = new Map<string, string>();
+  for (const copy of all) {
+    if (copy.deviceId !== localDeviceId && copy.deviceName && !otherNames.has(copy.deviceId)) {
+      otherNames.set(copy.deviceId, copy.deviceName);
+    }
+  }
+  const nameCounts = new Map<string, number>();
+  for (const name of otherNames.values()) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+  let otherIndex = 2;
+  for (const id of otherDevices) {
+    const named = otherNames.get(id);
+    if (named && named !== localDeviceName && nameCounts.get(named) === 1) {
+      labels.set(id, named);
+    } else if (otherDevices.length === 1) {
+      labels.set(id, 'Another computer');
+    } else {
+      labels.set(id, `Computer ${otherIndex.toString()}`);
+      otherIndex += 1;
+    }
+  }
+  if (localDeviceId) labels.set(localDeviceId, 'This computer');
+  return labels;
+}
+
+export async function findCopies(handle: FileSystemDirectoryHandle): Promise<{ folder: SafetyCopyFolder; copies: FoundCopy[]; workspace: FoundWorkspace | null } | null> {
   const { findSafetyCopyFolder, isWholeCopy, photoIsThere, readSafetyCopy, safetyCopyIds } = await loadFolder();
   const folder = await findSafetyCopyFolder(handle);
   if (!folder) return null;
   const { projects } = useLibraryStore.getState();
-  const known = await loadCopiedProjects();
+  const [known, localDeviceId] = await Promise.all([loadCopiedProjects(), loadDeviceId().catch(() => '')]);
   const read = await Promise.all((await safetyCopyIds(folder)).map(async id => ({ id, copy: await readSafetyCopy(folder, id) })));
   const all = read.flatMap(({ copy }) => isWholeCopy(copy) ? [copy] : []);
+  const computerLabels = computerLabelsOf(all, localDeviceId, currentDeviceName());
   const copies: FoundCopy[] = [];
   for (const { id, copy } of read) {
     if (copy === null) continue;
@@ -362,10 +478,90 @@ export async function findCopies(handle: FileSystemDirectoryHandle): Promise<{ f
     const stored = Object.values(copy.photos);
     let missing = copy.manifest.excluded.length;
     for (const photo of stored) if (!await photoIsThere(folder, photo)) missing += 1;
-    copies.push({ id, copy, photos: stored.length + copy.manifest.excluded.length, missing, state: stateOf(copy, all, known, projects) });
+    const match = classifyCopy(copy, all, known, projects);
+    let state = match.state;
+    let diff: SafetyCopyDiff | undefined;
+    let diffSummary: string | undefined;
+    if (state === 'here-other' && match.localProject) {
+      const candidateDiff = diffSafetyCopyAgainstProject(copy, match.localProject, match.localRow?.photos ?? {}, match.ownCopy);
+      if (!hasSafetyCopyChanges(candidateDiff) && match.localRow && match.localProject.documents.every(ref => match.localRow!.photos[ref.id] !== undefined)) {
+        state = 'here';
+      } else {
+        diff = candidateDiff;
+        diffSummary = describeSafetyCopyDiff(candidateDiff);
+      }
+    }
+    const fromComputer = computerLabels.get(copy.deviceId) ?? 'Another computer';
+    copies.push({
+      id,
+      copy,
+      photos: stored.length + copy.manifest.excluded.length,
+      missing,
+      state,
+      fromComputer,
+      ...(state === 'here-other' && match.localProject ? { localProjectId: match.localProject.id, localProjectName: match.localProject.name } : {}),
+      ...(diff ? { diff } : {}),
+      ...(diffSummary ? { diffSummary } : {}),
+    });
   }
   copies.sort((a, b) => (b.copy?.manifest.project.updatedAt ?? 0) - (a.copy?.manifest.project.updatedAt ?? 0));
-  return { folder, copies };
+
+  let workspace: FoundWorkspace | null = null;
+  if (folder.root) {
+    try {
+      const [{ mergeWorkspaceSnapshots, readSafetyWorkspace }, { inspectWorkspaceItems, workspaceCountLines }] = await Promise.all([
+        import('@/lib/library/safetyCopies/workspaceCopy'),
+        import('./workspaceCopyIo'),
+      ]);
+      const foundWorkspace = await readSafetyWorkspace(folder);
+      if (typeof foundWorkspace === 'string') {
+        workspace = { status: foundWorkspace };
+      } else if (foundWorkspace !== null) {
+        const items = mergeWorkspaceSnapshots(foundWorkspace);
+        const { all: allCounts, missing } = inspectWorkspaceItems(items);
+        if (allCounts.total > 0) {
+          workspace = { status: 'ok', items, all: allCounts, missing, summaryLines: workspaceCountLines(allCounts) };
+        }
+      }
+    } catch { /* Workspace file is optional; never blocks project copies. */ }
+  }
+  return { folder, copies, workspace };
+}
+
+/** Restores brand kits with logos, looks from Adjust, text styles, layer styles and export presets from the folder. */
+export async function bringBackWorkspace(items: MergedWorkspaceItems): Promise<WorkspaceRestoreResult> {
+  const { restoreWorkspaceItems } = await import('./workspaceCopyIo');
+  return restoreWorkspaceItems(items);
+}
+
+/** Applies only the changed photos and metadata from another computer's copy into the matching local project, with Undo. */
+export async function takeOverCopyChanges(
+  handle: FileSystemDirectoryHandle,
+  folder: SafetyCopyFolder,
+  copy: SafetyCopy,
+  localProjectId: string,
+  diff: SafetyCopyDiff,
+  signal: AbortSignal,
+  onPhoto: (done: number, total: number) => void,
+): Promise<AppliedSafetyCopyChanges | null> {
+  const { applySafetyCopyChanges } = await import('./applySafetyCopyChanges');
+  windows?.postMessage(LET_GO);
+  await endRound();
+  let applied: AppliedSafetyCopyChanges | null = null;
+  await withFolder(signal, async () => {
+    const localProject = useLibraryStore.getState().projects.find(project => project.id === localProjectId && isCopied(project));
+    if (!localProject) return;
+    const inUse = await folderInUse();
+    const same = inUse ? await inUse.handle.isSameEntry(handle).catch(() => false) : false;
+    const belongs = same || !inUse?.on;
+    const pick = same && inUse ? inUse.pick : crypto.randomUUID();
+    const known = await loadCopiedProjects();
+    const localKnown = known.find(row => row.projectId === localProjectId) ?? null;
+    applied = await applySafetyCopyChanges(folder, copy, localProject, localKnown, diff, onPhoto, signal);
+    if (applied.known && belongs && same) await saveCopiedProject(applied.known, pick);
+  });
+  if (get().folder?.on) copyAfterChange();
+  return applied;
 }
 
 export interface BringBackProgress { readonly name: string; readonly project: number; readonly projects: number; readonly done: number; readonly total: number }

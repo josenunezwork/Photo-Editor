@@ -86,6 +86,17 @@ describe('projectOverview', () => {
     expect([...overview.ids.checked]).toEqual([]);
   });
 
+  it('counts a photo brought back with saved edits as edited, unless replaced later', () => {
+    const replacedSource = { tileDocumentId: 'tile-1', archivedVersionId: 'v1', priorVersionIds: ['v1'] };
+    const documents = [
+      photo(0, { edited: true }),
+      photo(1, { edited: true, replacedSource } as Partial<LibraryDocumentRef>),
+      photo(2, { edited: true, source: { kind: 'handle', handle: { kind: 'file', name: 'a.jpg' } as FileSystemFileHandle } }),
+    ];
+    const overview = overviewOf({ documents });
+    expect([...overview.ids.edited]).toEqual(['p0']);
+  });
+
   it('a new draft over a saved edit is waiting, so the photo is not checked', () => {
     const overview = overviewOf({ documents: [photo(0, { versions: [version('v0')] })], states: { p0: 'ready' } });
     expect(counts(overview)).toEqual([1, 1, 1, 0, 0]);

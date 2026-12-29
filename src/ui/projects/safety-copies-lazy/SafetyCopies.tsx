@@ -1,7 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { pickDirectory, supportsDirectoryPicker } from '@/lib/platform/fsAccess';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { getProjectDocumentLink, linkedProjectPhoto, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
 import { BUTTON_GHOST, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { showSafetyCopies, useSafetyCopiesView } from '@/lib/shell/safetyCopiesOpen';
 import { SAFETY_COPIES_COPY as COPY, copiedText, copyingText, lookingText, problemText } from './safetyCopiesCopy';
@@ -24,9 +27,38 @@ export async function chooseCopiesFolder(): Promise<void> {
   if (handle) await keepCopiesIn(handle);
 }
 
+/** Counts open tabs with unsaved edits that belong to active projects (so the copied line never hides unsaved work). */
+function useUnsavedProjectPhotosCount(): number {
+  const tabs = useDocumentTabsStore(state => state.tabs);
+  const activeTabId = useDocumentTabsStore(state => state.activeTabId);
+  const activeDocument = useEditorStore(state => state.document);
+  const activeDirty = useEditorStore(state => state.dirty);
+  const linkEpoch = useProjectDocumentLinkStore(state => state.epoch);
+  const projects = useLibraryStore(state => state.projects);
+  return useMemo(() => {
+    void linkEpoch;
+    const byId = new Map(projects.map(project => [project.id, project]));
+    const unsaved = new Set<string>();
+    const check = (documentId: string | undefined, dirty: boolean) => {
+      if (!documentId || !dirty) return;
+      const link = getProjectDocumentLink(documentId);
+      if (!link) return;
+      const project = byId.get(link.projectId);
+      if (linkedProjectPhoto(project, link)) unsaved.add(`${link.projectId}:${link.refId}`);
+    };
+    check(activeDocument?.id, activeDirty);
+    for (const tab of tabs) {
+      if (tab.id === activeTabId) continue;
+      check(tab.session?.document?.id, tab.dirty || tab.session?.dirty === true);
+    }
+    return unsaved.size;
+  }, [tabs, activeTabId, activeDocument, activeDirty, linkEpoch, projects]);
+}
+
 /** The state in one line, with the one thing to do about it. */
 export function useSafetyCopiesLine(): { text: string; action: { label: string; run: () => Promise<void> } | null; problem: boolean } | null {
   const { folder, folderLost, copying, looking, problem, uncopied } = useSafetyCopies();
+  const unsavedOpenPhotos = useUnsavedProjectPhotosCount();
   const [, setMinute] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => setMinute(minute => minute + 1), 60_000);
@@ -37,7 +69,7 @@ export function useSafetyCopiesLine(): { text: string; action: { label: string; 
   const { name } = folder.handle;
   if (copying) return { text: copyingText(name, copying.name, copying.done, copying.total), action: null, problem: false };
   if (looking) return { text: lookingText(name), action: null, problem: false };
-  if (problem === null) return { text: copiedText(name, folder.copiedAt, uncopied), action: null, problem: false };
+  if (problem === null) return { text: copiedText(name, folder.copiedAt, uncopied, unsavedOpenPhotos), action: null, problem: false };
   const action = problem === 'permission' ? { label: COPY.allow, run: allowFolderAgain }
     : problem === 'unreachable' ? { label: COPY.changeFolder, run: chooseCopiesFolder } : { label: COPY.tryAgain, run: copyNowForPerson };
   return { text: problemText(problem, name), action, problem: true };

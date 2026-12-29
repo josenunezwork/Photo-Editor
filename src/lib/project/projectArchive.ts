@@ -55,6 +55,7 @@ import {
   MAX_ARCHIVE_TIME,
   parseDocumentDetails,
   parseProjectDetails,
+  photoHasOwnEdit,
   PROJECT_ARCHIVE_DETAILS_VERSION,
   projectDetailsForArchive,
   remapProductFamily,
@@ -151,6 +152,8 @@ export interface ProjectArchiveDocumentEntry extends ProjectArchiveDocumentDetai
   rating?: number;
   /** Cull flag; omitted when unflagged. */
   flag?: 'pick' | 'reject';
+  /** True when the photo already had saved edits on the device that made the copy. */
+  edited?: boolean;
   sourceKind: ProjectArchiveSourceKind;
   /** ZIP entry path holding this document's bytes. */
   entry: string;
@@ -716,6 +719,7 @@ async function importSnapshotDocument(
     ...documentDetails,
     ...(entry.rating !== undefined ? { rating: entry.rating } : {}),
     ...(entry.flag !== undefined ? { flag: entry.flag } : {}),
+    ...(entry.edited ? { edited: true } : {}),
   };
 
   try {
@@ -771,6 +775,7 @@ function documentEntry(
     addedAt: ref.addedAt,
     ...(ref.rating !== undefined ? { rating: ref.rating } : {}),
     ...(ref.flag !== undefined ? { flag: ref.flag } : {}),
+    ...(photoHasOwnEdit(ref) ? { edited: true } : {}),
     sourceKind,
     entry,
   };
@@ -922,6 +927,7 @@ function parseDocumentEntry(value: unknown, unread: ProjectArchiveUnread): Proje
     addedAt: archiveTime(value.addedAt, 'document.addedAt'),
     ...(isRating(value.rating) ? { rating: value.rating } : {}),
     ...(value.flag === 'pick' || value.flag === 'reject' ? { flag: value.flag } : {}),
+    ...(value.edited === true ? { edited: true } : {}),
     ...parseDocumentDetails(value, unread),
     sourceKind,
     entry: safeArchiveEntryPath(requiredString(value.entry, 'document.entry'), 'document.entry'),

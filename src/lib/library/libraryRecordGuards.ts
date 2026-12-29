@@ -14,7 +14,8 @@
 import { isRecord } from '@/lib/guards';
 import { PROJECT_COLOR_TAG_SET } from '@/model/projectColorTags';
 import { hasStoredFileHandleSlot } from './projectFileHandles';
-import { isValidImportedSnapshotProvenance, isValidPhotoReplacement } from './projectPhotoHead';
+import { isValidImportedSnapshotProvenance, isValidPhotoReplacement, photoHasOwnEdit } from './projectPhotoHead';
+export { photoHasOwnEdit };
 import { MAX_LIBRARY_THUMBNAIL_BYTES } from './thumbnailBudget';
 import { isReservedLibraryProjectId } from './tileIntegrity';
 import type {
@@ -551,6 +552,7 @@ function isLibraryDocumentRef(value: unknown, stored: boolean): value is Library
     // Optional IMP9 cull fields: rating is an integer 1..5, flag is pick/reject.
     && isOptionalRating(ref.rating)
     && isOptionalFlag(ref.flag)
+    && (ref.edited === undefined || typeof ref.edited === 'boolean')
     // Optional IMP9 version history: an array of well-shaped entries when present.
     && isOptionalVersions(ref.versions)
     // Optional IMP17 EXIF capture metadata: absent on every pre-IMP17 record.
