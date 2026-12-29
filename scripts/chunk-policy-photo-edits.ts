@@ -1,5 +1,7 @@
 /** Edits of one photo that are stored just after the install: a part of `BACKGROUND_FEATURE_SOURCE_PATHS` in `chunk-policy.ts`. */
 export const LATER_EDIT_SOURCE_PATHS = {
+  // The Text tool's Bend: most texts stay straight.
+  'menu-rare-text-bend': ['src/lib/text/textOnPath.ts', 'src/ui/canvas/overlay/TextBendHandle.tsx', 'src/ui/layout/TextBendMenu.tsx'],
   // Ask working by hand: it loads with the first wish for it. `handWords.ts`, which says what leads there, loads with Ask.
   'agent-ask-hand': [
     'src/lib/automation/agent/creativePartner/hand/handAgreement.ts',
