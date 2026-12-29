@@ -117,7 +117,7 @@ const smallLayer = (id: string) => createRasterLayer({ id, name: id, width: 2, h
 const smallPhoto = (ids: string[]) => createDocument({ name: 'Photo', width: 2, height: 2, layers: ids.map(smallLayer), activeLayerId: ids[0]! });
 const newCompositor = () => ({
   readLayerPixelsSrgbAsync: async () => ({ width: 2, height: 2, data: new Uint8Array(16).fill(200) }), readMaskPixelsSrgbAsync: async () => null,
-  getLayerPixelRevisionToken: () => '1:2x2:0:1', getMaskPixelRevisionToken: () => null, getLayerDirtyRectSince: () => null,
+  getLayerPixelRevisionToken: () => 'pixels-1', getMaskPixelRevisionToken: () => null, getLayerDirtyRectSince: () => null,
   maskIsGone: () => false, reinstallMask: () => {}, maskGeometryToken: () => '0', isContextLost: () => false,
   resources: { pagedResourceSignature: () => '', isLayerResourcePaged: () => false },
   captureResidentResourceSnapshotAsync: async (_bytes: number, _signal: AbortSignal, onRewrite: () => void) => { onRewrite(); return {}; },
@@ -273,7 +273,9 @@ const BREAKS: Record<string, (photo: Photo) => Promise<void>> = {
     await otherRecovery.clearRecoverySession(tabId);
   }),
   'copy cut short': async ({ edit }) => { world.cutsNextWrite = true; await edit(1100); world.cutsNextWrite = false; },
-  'copy refused at its end': async ({ edit }) => { world.refusesRecords = true; await edit(1100); },
+  // The second edit comes just after the app kept a session for the card with the first (2.5 s), and just before it tries the
+  // refused copy again (3 s): at the end that session alone holds the first edit, and it was set aside for the refused copy.
+  'copy refused at its end': async ({ edit }) => { world.refusesRecords = true; await edit(2600); await edit(600); },
 };
 /** A window is private from its first moment on, so this one only comes first. */
 const PRIVATE = 'private window';

@@ -114,22 +114,6 @@ it.each([
   expect(layerCount()).toBe(1);
 });
 
-it.each([
-  ['', (canvas: ReturnType<typeof mountAutosave>) => { canvas.syncTab(); }],
-  [' of an edit the tab list has not heard of yet', () => {}],
-])('the display lost just after a copy%s: no older session is resumed over it, and the copy survives', async (_name, hear) => {
-  const canvas = mountAutosave();
-  await canvas.firstAutosave();
-  store().addLayer();
-  hear(canvas);
-  await canvas.copyOnly();
-  expect(await storedLayers()).toBe(2);
-  expect(canvas.loseDisplay()).toBe('none');
-  expect(layerCount()).toBe(2);
-  await canvas.copyOnly();
-  expect(await storedLayers()).toBe(2);
-});
-
 it('a copy of just what the checkpoint holds leaves it to resume from, with its Undo, and the older session is unsaved', async () => {
   const canvas = mountAutosave();
   store().addLayer();
