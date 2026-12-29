@@ -13,6 +13,10 @@ export interface HotFolderLedgerProject {
 export const hotFolderOwnLedgerFile = ({ id, createdAt }: HotFolderLedgerProject): string =>
   HOT_FOLDER_LEDGER_FILE.replace(/\.json$/u, `-${id.replace(/[^\w-]/gu, '-').slice(0, 100)}-${createdAt}.json`);
 
+/** Whether a file name is a record's, the folder's first one or a further project's own. */
+export const isHotFolderLedgerFile = (name: string): boolean =>
+  name === HOT_FOLDER_LEDGER_FILE || (name.startsWith(HOT_FOLDER_LEDGER_FILE.replace(/\.json$/u, '-')) && name.endsWith('.json'));
+
 /**
  * `queued`: added to the project, waiting for (or in) a Method run, or waiting for its result to be kept.
  * `done`: its kept result was written to the output subfolder.

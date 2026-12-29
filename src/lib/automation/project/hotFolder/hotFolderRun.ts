@@ -1,6 +1,6 @@
 import { type HotFolderConfig, type HotFolderDeps, type HotFolder, active, listeners, type StorageLike, type Pending, type HotFolderWritten, type HotFolderStatus, type HotFolderRunResult, type HotFolderReshotAnswer, type HotFolderPauseReason, type HotFolderAddResult } from '@/lib/automation/project/hotFolder/hotFolder';
 import type { DESKTOP_MAX_PATH_LENGTH as CONTRACT_MAX_PATH, DESKTOP_MAX_FILES as CONTRACT_MAX_FILES, DesktopErrorCode, DesktopFolderEntriesReport } from '@/lib/platform/host/desktopBridgeContract';
-import { type HotFolderLedger, type HotFolderLedgerProject, emptyHotFolderLedger, hotFolderOwnLedgerFile, isHotFolderLedgerOf, type HotFolderLedgerEntry, withHotFolderLedgerEntry, serializeHotFolderLedger, parseHotFolderLedger, HotFolderLedgerDamagedError, hotFolderSourcePath, hotFolderOutputMarks, isNewToHotFolderLedger, hotFolderEarlierKey } from '@/lib/automation/project/hotFolder/hotFolderLedger';
+import { type HotFolderLedger, type HotFolderLedgerProject, emptyHotFolderLedger, hotFolderOwnLedgerFile, isHotFolderLedgerFile, isHotFolderLedgerOf, type HotFolderLedgerEntry, withHotFolderLedgerEntry, serializeHotFolderLedger, parseHotFolderLedger, HotFolderLedgerDamagedError, hotFolderSourcePath, hotFolderOutputMarks, isNewToHotFolderLedger, hotFolderEarlierKey } from '@/lib/automation/project/hotFolder/hotFolderLedger';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { APP_SHORT_NAME } from '@/lib/brand';
 import { HOT_FOLDER_LEDGER_FILE } from './hotFolderLedgerFile';
@@ -244,9 +244,12 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
     return true;
   };
 
-  /** True when `output` is another photo's result, also when both watched files have the same name. */
+  /**
+   * True when `output` is another photo's result, also when both watched files have the same name. Two watched copies of
+   * one file are one photo with one result: taken for another's, each further Keep would leave one more file.
+   */
   const isAnothersOutput = (key: string, output: string) => Object.entries(ledger.entries)
-    .some(([other, entry]) => other !== key && entry.output === output);
+    .some(([other, entry]) => other !== key && entry.output === output && entry.documentId !== ledger.entries[key]?.documentId);
 
   const isOwnOutput = async (path: string): Promise<boolean> => {
     const marks = hotFolderOutputMarks(ledger, path);
@@ -388,7 +391,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
     if (truncated) { await pauseFor('too-many'); return; }
     const hasOutputFolder = entries.some(entry => entry.kind === 'folder' && entry.path === sub);
 
-    const earlierOutputs = entries.flatMap(({ path }) => (path.endsWith(`/${HOT_FOLDER_LEDGER_FILE}`) ? [path.slice(0, -HOT_FOLDER_LEDGER_FILE.length - 1)] : []));
+    const earlierOutputs = entries.flatMap(({ path }) => (path.includes('/') && isHotFolderLedgerFile(baseName(path)) ? [path.slice(0, path.lastIndexOf('/'))] : []));
     const candidates = entries.filter(entry => entry.kind === 'file'
       && isHotFolderCandidate(entry.path, sub, deps.isIngestable, earlierOutputs)
       && (isNewToHotFolderLedger(ledger, entry.path, entry.size, entry.modified) || tryAgain.has(entry.path)));

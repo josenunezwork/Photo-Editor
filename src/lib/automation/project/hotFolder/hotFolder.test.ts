@@ -18,7 +18,7 @@ import {
   readSavedHotFolder,
   saveHotFolder,
 } from './hotFolderRun';
-import { parseHotFolderLedger } from './hotFolderLedger';
+import { hotFolderOwnLedgerFile, parseHotFolderLedger } from './hotFolderLedger';
 import { HOT_FOLDER_LEDGER_FILE } from './hotFolderLedgerFile';
 
 const GRANT = '0123456789abcdef0123456789abcdef';
@@ -1166,6 +1166,38 @@ describe('hot folder: closing, pausing and trying again', () => {
     for (let pass = 0; pass < 3; pass += 1) { await h.tick(); await renamed.idle(); }
     expect(h.added).toContain('a.jpg');
     expect(h.added.filter(name => name.endsWith('.png'))).toEqual([]);
+  });
+
+  it('an earlier output folder that holds only a further project\'s record is known by that one too', async () => {
+    const h = harness();
+    h.folder.dirs.add('Old');
+    h.folder.put('Old/a.png', 'written before');
+    h.folder.put(`Old/${hotFolderOwnLedgerFile({ id: 'p2', createdAt: 7 })}`, '{}');
+    h.folder.put('b.jpg', 'b');
+    await h.hot.start();
+    await h.tick();
+    expect(h.added).toEqual(['b.jpg']);
+  });
+
+  it('one photo in two watched folders keeps one file, also when it is kept again or the app stopped between the two records', async () => {
+    let head = 'h0';
+    const h = harness(undefined, { add: () => ({ kind: 'already-in-project', documentId: 'doc1', head: 'h0' }),
+      extra: { photoHead: () => head, exportPhoto: async () => new File([head], 'out.png') } });
+    for (const name of ['100/a.jpg', '101/a.jpg']) h.folder.put(name, 'same');
+    await h.hot.start();
+    await h.tick();
+    for (head of ['kept', 'kept again', 'kept a third time']) {
+      await h.hot.collectKept();
+      expect(results(h.folder)).toEqual([RESULTS[0]]);
+      expect(new TextDecoder().decode(h.folder.files.get(RESULTS[0]!)!.bytes)).toBe(head);
+    }
+    // The app was gone after the first of the two entries was saved as done.
+    const stored = JSON.parse(new TextDecoder().decode(h.folder.files.get(LEDGER)!.bytes));
+    const { size, modified, documentId, submitted, updatedAt } = stored.entries['101/a.jpg'];
+    stored.entries['101/a.jpg'] = { size, modified, documentId, submitted, updatedAt, state: 'queued', head: 'h0' };
+    h.folder.put(LEDGER, JSON.stringify(stored));
+    await createHotFolder(CONFIG, h.deps).start();
+    expect(results(h.folder)).toEqual([RESULTS[0]]);
   });
 
   it('paused during a write, then closed: that result is not written a second time', async () => {
