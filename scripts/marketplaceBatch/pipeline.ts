@@ -110,6 +110,8 @@ interface ImageWork {
   readonly image: MarketplaceReportImage;
   readonly outputs: readonly OutputWork[];
   readonly hold?: PhotoHold;
+  /** The original, small, for the contact sheet: only when no picture was made. */
+  readonly original?: SheetRaster;
 }
 
 function sha256Hex(bytes: Uint8Array | string): string { return createHash('sha256').update(bytes).digest('hex'); }
@@ -330,6 +332,8 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
   const getBrowserDecoder = () => (colorDecoderPromise ??= startBrowserColorDecoder());
   const toolRevisions: Record<string, string> = { cli: MARKETPLACE_BATCH_CLI_REVISION, decoder: 'jpeg-js 0.4.4 + pngjs 7 + icc-srgb', jpegEncoder: 'jpeg-js 0.4.4 (4:4:4)', pngEncoder: 'encodeRgba8Png' };
   if (!deps.nested) { toolRevisions.holdCheck = HOLD_CHECK_REVISION; toolRevisions.plainCut = PLAIN_CUT_REVISION; }
+  // Joins the resume key: what an earlier run passed with the shadow over the damage is judged again. Runs without a shadow keep their photos.
+  if (!deps.nested && preset.id !== 'none') toolRevisions.shadowCheck = 'cut-out-alone-v1';
   const works: (ImageWork | undefined)[] = new Array(files.length);
   const duration = new Map<string, number>();
 
@@ -457,16 +461,15 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
   if (recorded) {
     const omitted: TriagePhoto[] = skippedWebp.map(photo => ({
       photo, before: join(args.inDir, photo), status: 'abstained', stage: 'intake',
-      action: 'Skipped at intake', reasons: ['WebP extension requires --include-webp'], severity: [],
+      action: 'Not read', reasons: ['WebP photos are left out: add --include-webp to take them'], severity: [],
     }));
     // One list for the tally, the triage page and exceptions, so a held photo is never counted as finished.
     const judged = images.map((image, index): TriagePhoto => {
-      const photo = marketplaceTriage(image, outDir, duration.get(files[index]!));
-      return works[index]!.hold ? { ...photo, status: 'review', action: 'Held · ' + photo.action, reasons: [image.reason!, ...photo.reasons] }
-        : image.verdict === 'pass' ? { ...photo, status: 'completed' } : photo;
+      return marketplaceTriage(image, outDir, duration.get(files[index]!));
     });
     recorded.run.judge(judged);
-    await writeBatchTriage(outDir, 'Marketplace Batch', [...judged, ...omitted]);
+    await writeBatchTriage(outDir, 'Marketplace Batch', [...judged, ...omitted], { providerRequests: 0, providerSpend: 0,
+      names: { review: 'Needs a look', held: 'Held: do not use', abstained: 'Not read', completed: 'Ready to use' } });
     const kept = new Map([...recorded.journal.rows()].map(row => [row.key, row]));
     for (const [index, image] of images.entries()) {
       const key = files[index]!, digests = new Map(kept.get(key)?.outputs.map(file => [file.path, file.sha256]));
@@ -485,7 +488,7 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
 const VERDICT_ORDER: Record<string, number> = { fail: 0, warn: 1, pass: 2 };
 
 function sheetCell(work: ImageWork): SheetCell {
-  if (work.hold) return { stem: work.image.stem, verdict: 'held', worst: work.hold.reason, image: work.outputs[0]?.thumb ?? null };
+  if (work.hold) return { stem: work.image.stem, verdict: 'held', worst: work.hold.reason, image: work.outputs[0]?.thumb ?? work.original ?? null };
   if (work.image.error !== null || work.outputs.length === 0) return { stem: work.image.stem, verdict: 'error', worst: work.image.error ?? 'no outputs', image: null };
   const worst = [...work.outputs].sort((a, b) => VERDICT_ORDER[a.output.verdict.overall]! - VERDICT_ORDER[b.output.verdict.overall]!)[0]!;
   const verdict: SheetVerdict = worst.output.verdict.overall;
@@ -621,7 +624,7 @@ async function processImage(input: ProcessInput): Promise<ImageWork> {
   );
   const render = async ({ rgba, foreground, alpha, bbox, subject, segmentation }: MarketplaceSeparationCheckpoint): Promise<Rendered> => {
     if (!input.deps.nested && wouldFramePhoto(segmentation.route, { ...sourceSize, rgba })) return { pictures: [], work: {
-      image: { stem, source: sourceRecord(), segmentation, outputs: [], error: null, timingsMs: timings }, outputs: [],
+      image: { stem, source: sourceRecord(), segmentation, outputs: [], error: null, timingsMs: timings }, outputs: [], original: thumbnail({ ...sourceSize, rgba }, CELL_IMAGE_BOX),
       hold: { reason: 'Could not cut the product out, so no picture was made: the whole photo would have been framed', damage: [] },
     } };
     const outputs: OutputWork[] = [];
