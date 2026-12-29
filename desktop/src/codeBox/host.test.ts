@@ -52,6 +52,14 @@ describe('the program box', () => {
     expect(state.kills).toBe(0);
   });
 
+  it('counts memory between short steps, too, and says so at the next one', async () => {
+    const { box, state } = fakePage([packBoxFrame({ say: 'want', layer: 7 })]);
+    const run = runProgramInBox(box, { file, bytes: null, program: '', readLayer: () => new Promise(resolve => { state.resident = () => 6000; setTimeout(() => resolve(new Uint8Array(8)), 500); }) }).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await run).toMatchObject({ code: 'memory' });
+    expect(state.kills).toBe(1);
+  });
+
   it('ends the box when the person cancels', async () => {
     const { box, state } = fakePage(['silence']);
     const abort = new AbortController();

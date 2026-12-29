@@ -30,6 +30,10 @@ const SILENT_MS = 5_000;
 export class ProgramBox {
   private page: BoxPage | null = null;
   private waiting: ((answer: BoxAnswer | 'mounted') => void) | null = null;
+  private watch: ReturnType<typeof setInterval> | null = null;
+  /** Why the box was ended while the app was busy reading a layer; the next step says so. */
+  private ended: ProgramBoxFailureCode = 'cancelled';
+  private waitingSince = 0;
   private spentMs = 0;
   private heardAt = 0;
   private busy = false;
@@ -52,6 +56,7 @@ export class ProgramBox {
         if (this.run !== run) { page.kill(); return { frame: null, failed: 'cancelled' }; }
         this.page = page;
       }
+      this.startWatch(this.page);
       const mounted = await this.wait({ mount: this.deps.workerSource() });
       if (mounted !== 'mounted') return mounted;
       return await this.exchange(frame);
@@ -65,7 +70,7 @@ export class ProgramBox {
 
   /** Hands the program what it asked for, or asks for the next piece of its results. */
   async step(frame: Uint8Array): Promise<BoxAnswer> {
-    if (this.busy || !this.page) return { frame: null, failed: this.page ? 'busy' : 'cancelled' };
+    if (this.busy || !this.page) return { frame: null, failed: this.page ? 'busy' : this.ended };
     this.busy = true;
     const { run } = this;
     try { return await this.exchange(frame); } finally { if (this.run === run) this.busy = false; }
@@ -85,26 +90,32 @@ export class ProgramBox {
     return { frame: null, failed: 'reply' };
   }
 
+  /**
+   * One watch from a file's start to the box's end, also while the app reads a layer: a program that works in short steps
+   * is never between two looks. The clock alone stands still then.
+   */
+  private startWatch(page: BoxPage): void {
+    const limits = { ...PROGRAM_BOX_LIMITS, ...this.deps.limits };
+    if (this.watch) clearInterval(this.watch);
+    this.heardAt = Date.now();
+    this.watch = setInterval(() => {
+      const now = Date.now();
+      // A box that cannot be counted is not in our hands: it ends.
+      try { this.peakBytes = Math.max(this.peakBytes, page.resident()); } catch { this.stop('crashed'); return; }
+      if (this.peakBytes > limits.memoryBytes) this.stop('memory');
+      else if (this.spentMs + (this.waiting ? now - this.waitingSince : 0) > limits.seconds * 1000) this.stop('time');
+      else if (now - this.heardAt > SILENT_MS) this.stop('crashed');
+    }, WATCH_MS);
+  }
+
   private wait(message: Parameters<BoxPage['post']>[0]): Promise<BoxAnswer | 'mounted'> {
     const { page } = this;
-    if (!page) return Promise.resolve({ frame: null, failed: 'cancelled' });
-    const limits = { ...PROGRAM_BOX_LIMITS, ...this.deps.limits };
+    if (!page) return Promise.resolve({ frame: null, failed: this.ended });
     return new Promise((resolve) => {
-      const from = Date.now();
-      this.heardAt = from;
-      // The clock runs only while the program does; it stands still while the app reads a layer.
-      const watch = setInterval(() => {
-        const now = Date.now();
-        // A box that cannot be counted is not in our hands: it ends.
-        try { this.peakBytes = Math.max(this.peakBytes, page.resident()); } catch { this.stop('crashed'); return; }
-        if (this.peakBytes > limits.memoryBytes) this.stop('memory');
-        else if (this.spentMs + now - from > limits.seconds * 1000) this.stop('time');
-        else if (now - this.heardAt > SILENT_MS) this.stop('crashed');
-      }, WATCH_MS);
+      this.waitingSince = Date.now();
       this.waiting = (answer) => {
-        clearInterval(watch);
         this.waiting = null;
-        this.spentMs += Date.now() - from;
+        this.spentMs += Date.now() - this.waitingSince;
         resolve(answer);
       };
       page.post(message);
@@ -123,6 +134,9 @@ export class ProgramBox {
 
   private stop(failed: ProgramBoxFailureCode): void {
     const { page } = this;
+    if (this.watch) clearInterval(this.watch);
+    this.watch = null;
+    if (page) this.ended = failed;
     this.page = null;
     page?.kill();
     this.waiting?.({ frame: null, failed });

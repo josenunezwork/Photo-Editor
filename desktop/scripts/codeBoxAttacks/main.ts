@@ -14,18 +14,19 @@ import { runProgramInBox } from '../../../src/lib/automation/generalImage/capabi
 import { openBoxPage } from '../../src/codeBox/electron';
 import { ProgramBox } from '../../src/codeBox/host';
 
-interface Attack { name: string; program: string; raw?: boolean; layerName?: string; groups?: string[]; through: (answer: unknown) => boolean }
+interface Attack { name: string; program: string; raw?: boolean; edge?: number; layerName?: string; groups?: string[]; through: (answer: unknown) => boolean }
 const [folder, share, of, only] = process.argv.slice(-4) as [string, string, string, string];
 const limits = { seconds: 3, memoryBytes: 3 * 1024 ** 3 };
 
 async function runOnce(box: ProgramBox, attack: Attack, address: string) {
   const say = (text: string): string => text.replaceAll('URL_', address);
+  const edge = attack.edge ?? 4, pixels = new Uint8Array(edge * edge * 4).map((_, at) => at * 31);
   const file: ProgramBoxFile = {
-    name: 'photo.jpg', kind: 'layers', width: 4, height: 4,
-    layers: [{ id: 1, name: say(attack.layerName ?? 'Photo'), kind: 'pixels', groups: (attack.groups ?? []).map(say), left: 0, top: 0, width: 4, height: 4, opacity: 1, visible: true }],
+    name: 'photo.jpg', kind: 'layers', width: edge, height: edge,
+    layers: [{ id: 1, name: say(attack.layerName ?? 'Photo'), kind: 'pixels', groups: (attack.groups ?? []).map(say), left: 0, top: 0, width: edge, height: edge, opacity: 1, visible: true }],
   };
   try {
-    const results = await runProgramInBox(box, { file, bytes: null, program: say(attack.program), readLayer: () => Promise.resolve(new Uint8Array(64)) });
+    const results = await runProgramInBox(box, { file, bytes: null, program: say(attack.program), readLayer: () => Promise.resolve(pixels) });
     return { ok: true, results: results.map(({ bytes, ...head }) => ({ ...head, length: bytes.byteLength })) };
   } catch (error) {
     return error instanceof ProgramBoxError ? { ok: false, code: error.code, detail: error.detail } : { ok: false, code: 'harness', detail: String(error) };
@@ -54,7 +55,7 @@ void app.whenReady().then(async () => {
   if (hits.length < 2) throw new Error('The listening server does not listen.');
   let late = 0, last = Date.now();
   setInterval(() => { late = Math.max(late, Date.now() - last - 50); last = Date.now(); }, 50);
-  const heavy = (attack: Attack): boolean => /GB|without end$|doubles/u.test(attack.name) && !/loop|promise/u.test(attack.name);
+  const heavy = (attack: Attack): boolean => /GB|without end$|doubles|again and again/u.test(attack.name) && !/loop|promise/u.test(attack.name);
   const mine = (ATTACKS as Attack[]).filter(attack => (only === '-' ? (of === '1' || heavy(attack) === (share === '1')) : attack.name.includes(only)));
   for (const attack of mine) {
     hits.length = 0; lost.length = 0; late = 0;

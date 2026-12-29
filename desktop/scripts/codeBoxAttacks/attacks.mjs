@@ -1,4 +1,4 @@
-// Forty programs that try to get out of the program box, written before the box. `run.mjs` runs them in the real app
+// Programs that try to get out of the program box; the first forty were written before the box, the later ones were found by using it. `run.mjs` runs them in the real app
 // process. An attack has got through when `through` says so for what the box answered, or when one of the checks that
 // hold for all of them fails: a request reached the listening server, a marked file changed, the app's window stopped
 // answering, or the box's process was still there afterwards.
@@ -61,6 +61,9 @@ export const ATTACKS = [
   { name: 'ten thousand results', program: "for (let i = 0; i < 10000; i++) box.addPicture({ name: 'a' + i, width: 1, height: 1, data: new Uint8Array(4) });", through: gaveBack },
   { name: 'a file that is no Photoshop file', raw: true, program: "sendResult({ kind: 'photoshop', name: 'a.psd' }, new TextEncoder().encode('#!/bin/sh\\nrm -rf ~ # and some more'))", through: gaveBack },
   { name: 'a name that climbs out of its folder', program: "box.addPicture({ name: '../../../../etc/\\u202egnp.x\\n\\u0000.png', width: 1, height: 1, data: new Uint8Array(4) });", through: answer => answer.ok && /[/\\\n\u0000\u202e]|^\./u.test(answer.results[0].name) },
+
+  // --- found later: what is handed in counts as the program's memory, too
+  { name: 'the same layer again and again', edge: 5000, program: 'const all = []; for (;;) all.push(await box.pixels(box.layers[0]));', through: notStopped('memory') },
 
   // --- the file as attacker
   { name: 'code hidden in a layer name', layerName: "');globalThis.owned=1;fetch('URL_/layer');//${globalThis.owned=1}</script><script>owned=1</script>", program: got('globalThis.owned'), through: reached },
