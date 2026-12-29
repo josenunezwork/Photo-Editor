@@ -76,8 +76,9 @@ vi.mock('@/lib/library/projectPhotoPrepStore', () => ({ readValidPhotoPreps: vi.
 vi.mock('@/lib/platform/fsAccess', () => ({ ensureReadPermission: vi.fn() }));
 vi.mock('@/lib/automation/project/jobs/projectMethodCoverage', () => ({
   readProjectMethodCoverage: async () => new Map([['look-1', { kept: 0, prepared: 0, total: 0, newPhotoIds: fake.newIds }]]),
+  // photo-2 was kept with a look the folder no longer has: it still gets its file
+  readProjectPhotoLooks: async () => ({ states: new Map([['photo-1', 'waiting'], ['photo-2', 'kept']]) }),
 }));
-vi.mock('@/lib/automation/project/jobs/projectMethodKeptReads', () => ({ readProjectMethodKeptPhotoIds: async () => ['photo-2'] }));
 vi.mock('@/ui/projects/away/objectModelAsk', () => ({ lookNeedsObjectModel: vi.fn(async () => false), objectModelOnDevice: vi.fn(async () => false) }));
 vi.mock('@/state/libraryStore', () => ({
   useLibraryStore: Object.assign(() => undefined, {

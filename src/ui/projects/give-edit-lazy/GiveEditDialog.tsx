@@ -17,6 +17,7 @@ import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBMIT_R
 import { PhotoArches } from '@/ui/primitives/PhotoArches';
 import { isProjectShopReadyRunning, SHOP_READY_RUNNING_REFUSAL, subscribeProjectShopReady } from '@/ui/projects/shop-ready-lazy/shopReadyRunState';
 import type { PutOnEffect } from '@/ui/dialogs/putOnPhoto';
+import { photosByReason } from '@/ui/projects/photosByReason';
 import { giveEditToPhotos, photoRefusal, effectsOfPutOn } from './giveEdit';
 import { GIVE_EDIT_COPY as COPY } from './giveEditCopy';
 import { forgetGivenEdit, rememberGivenEdit } from './givenEdits';
@@ -61,7 +62,7 @@ function GiveEditBody({ onClose, open, project, request }: { onClose: () => void
       .then((found) => { if (isLatest) setEffects(found); });
     return () => { isLatest = false; };
   }, [copied.putOn, leftOn, rows]);
-  const warnings = COPY.byPhoto(rows.flatMap(({ photo: { id, title } }) => {
+  const warnings = photosByReason(rows.flatMap(({ photo: { id, title } }) => {
     const effect = ticked.has(id) ? effects?.get(id) : undefined;
     return effect ? COPY.putOnWill(effect).map((reason) => ({ title, reason })) : [];
   }));
