@@ -1,7 +1,5 @@
 // @vitest-environment jsdom
 import { Blob as NodeBlob } from 'node:buffer';
-import { setFlagsFromString } from 'node:v8';
-import { runInNewContext } from 'node:vm';
 import { renderHook } from '@testing-library/react';
 import { unzipSync } from 'fflate';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
@@ -19,6 +17,7 @@ import { createRasterLayer } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { isLetGo } from '@/test/isLetGo';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { clearProjectDocumentLinks } from '@/ui/projects/projectDocumentLinkage';
 import { PROJECT_LINKED_COPY as COPY } from '@/ui/projects/projectLinkedCopy';
@@ -231,17 +230,6 @@ it('defers reading 50 MP layered photos on a >= 16 GB Mac instead of reading all
     resetDeviceMemoryForTests();
   }
 });
-
-/** True once nothing holds `target` any more. */
-async function isLetGo(target: WeakRef<object>): Promise<boolean> {
-  setFlagsFromString('--expose-gc');
-  const collect = runInNewContext('gc') as () => void;
-  for (let turn = 0; turn < 10 && target.deref(); turn += 1) {
-    await new Promise((resolve) => { setTimeout(resolve, 0); });
-    collect();
-  }
-  return !target.deref();
-}
 
 it('keeps the pixels of a photo through a refused store, and lets them go once they are stored', async () => {
   const held: WeakRef<object>[] = [];
