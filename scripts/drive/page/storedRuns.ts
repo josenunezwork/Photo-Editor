@@ -126,15 +126,27 @@ async function partway(db: AutomationJobsDatabase, jobId: string, fence: Automat
 }
 
 async function askRun(db: AutomationJobsDatabase): Promise<string> {
-  const { buildInteractiveRunCheckpointV1 } = await import('@/lib/automation/project/jobs/interactiveRunCheckpoint');
+  const { digestCanonicalJson } = await import('@/lib/automation/core');
+  const {
+    INTERACTIVE_RUN_CHECKPOINT_KIND,
+    INTERACTIVE_RUN_CHECKPOINT_VERSION,
+    MAX_INTERACTIVE_RUN_CHECKPOINT_BYTES,
+  } = await import('@/lib/automation/project/jobs/interactiveRunCheckpoint');
   const digest = (digit: string) => digit.repeat(64);
-  const checkpoint = await buildInteractiveRunCheckpointV1({
+  const body = {
+    version: INTERACTIVE_RUN_CHECKPOINT_VERSION,
+    kind: INTERACTIVE_RUN_CHECKPOINT_KIND,
     digests: { plan: digest('1'), source: digest('2'), catalog: digest('3'), engine: digest('4') },
-    cursor: { nextTurn: 1, nextPlanStep: 0 },
-    counters: { turns: 0, mutationAuthorityConsumed: 0, visualObservations: 0, externalEffectsInitiated: 0 },
-    reloadPhase: 'needs-source-reopen', journal: [],
-  });
-  const created = await db.createInteractiveRunJob(checkpoint);
+    cursor: { nextTurn: 1, nextPlanStep: 0, nextJournalSequence: 0 },
+    counters: { turns: 0, mutationAuthorityConsumed: 0, provenMutations: 0, visualObservations: 0, externalEffectsInitiated: 0 },
+    mutationSettlement: { proofClass: 'no-mutation-recorded' as const, settledMutations: 0, lastKnownRevision: null, proofDigest: null },
+    reload: { phase: 'needs-source-reopen' as const, executionAuthority: 'none' as const, uncertainQuarantine: false },
+    journal: [] as const,
+  };
+  const checkpointDigest = await digestCanonicalJson(body, {
+    maxDepth: 6, maxNodes: 512, maxStringCodeUnits: 16_384, maxUtf8Bytes: MAX_INTERACTIVE_RUN_CHECKPOINT_BYTES,
+  }, { domain: 'gimpshop/interactive-run-checkpoint/v1' });
+  const created = await db.createInteractiveRunJob({ ...body, checkpointDigest });
   if (created.status !== 'created') throw new Error(`seedStoredRun: the Ask run was ${created.status}.`);
   return created.run.job.id;
 }

@@ -7,7 +7,10 @@ import {
   AutomationJobsDatabase, automationJobsDatabase,
   type InteractiveRunJobLoadResult, type InteractiveRunJobSnapshot,
 } from '@/lib/automation/project/jobs/database';
-import { buildInteractiveRunCheckpointV1, buildInteractiveRunJournalProjectionV1 } from '@/lib/automation/project/jobs/interactiveRunCheckpoint';
+import {
+  buildTestInteractiveRunCheckpointV1,
+  signTestInteractiveRunJournalProjectionV1,
+} from '@/lib/automation/project/jobs/interactiveRunCheckpointTestFixtures';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 
 import { projectInteractiveRunCheckpointReview } from './interactiveRunCheckpointReview';
@@ -21,13 +24,12 @@ function held<T>() {
   return { promise, resolve };
 }
 async function seed(digit = '1', uncertain = false): Promise<InteractiveRunJobSnapshot> {
-  const journal = uncertain ? [await buildInteractiveRunJournalProjectionV1({
+  const journal = uncertain ? [await signTestInteractiveRunJournalProjectionV1({
     sequence: 0, turn: 1, kind: 'execution', operationCode: 'gimpshop.set_layer_properties',
     sideEffect: 'mutation', outcome: 'uncertain', revisionBefore: 4, revisionAfter: 4,
     summaryCode: 'failed', errorCode: 'commit-state-uncertain', settlement: 'outcome-uncertain',
   })] : [];
-  if (journal.some((entry) => entry === null)) throw new Error('Invalid fixture journal.');
-  const checkpoint = await buildInteractiveRunCheckpointV1({
+  const checkpoint = await buildTestInteractiveRunCheckpointV1({
     digests: { plan: digit.repeat(64), source: '2'.repeat(64), catalog: '3'.repeat(64), engine: '4'.repeat(64) },
     cursor: { nextTurn: uncertain ? 2 : 1, nextPlanStep: 0 },
     counters: { turns: uncertain ? 1 : 0, mutationAuthorityConsumed: uncertain ? 1 : 0,
@@ -77,7 +79,7 @@ describe('explicit Jobs recovery checkpoint review', () => {
     const h = harness([run.job]);
     act(() => { h.result.current.openReview(run.job.id, h.trigger); });
     await waitFor(() => { expect(h.result.current.review?.loading).toBe(false); });
-    const changed = await buildInteractiveRunCheckpointV1({
+    const changed = await buildTestInteractiveRunCheckpointV1({
       digests: run.checkpoint.digests, cursor: { nextTurn: 1, nextPlanStep: 0 },
       counters: { turns: 0, mutationAuthorityConsumed: 0, visualObservations: 0, externalEffectsInitiated: 0 },
       reloadPhase: 'needs-role-rebind', journal: [],
