@@ -2363,6 +2363,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportNamePlanner.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportPresets.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportNameTemplate.ts' },
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/ui/projects/ProjectPanelExport.tsx' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/export/folderConflictWriter.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/export/replaceRule.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/exportReceipts.ts' },
