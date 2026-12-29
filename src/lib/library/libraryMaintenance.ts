@@ -780,42 +780,45 @@ export function createLibraryMaintenance(port: MaintenancePort) {
    * Best-effort post-commit drain for an explicit project deletion. The metadata
    * transaction above is already authoritative, so a physical-store or chunk
    * failure must leave retryable maintenance rather than reject a deletion that
-   * durably happened. Hydration reconciliation remains the crash-recovery path.
+   * durably happened. Hydration reconciliation remains the crash-recovery path. Returns how many are deleted.
    */
   async function drainProjectTileDeletions(
     claims: readonly TileDeletionClaim[],
     deleteSnapshotNow: (tileDocumentId: string) => Promise<void>,
-  ): Promise<void> {
+  ): Promise<number> {
+    let deleted = 0;
     let pending = [...claims];
     while (pending.length > 0) {
       let renewed: TileDeletionClaim[];
       try {
         renewed = await renewTileDeletionClaims(pending, Date.now());
       } catch {
-        return;
+        return deleted;
       }
       const claim = renewed[0];
-      if (!claim) return;
+      if (!claim) return deleted;
       pending = renewed.slice(1);
       try {
         await deleteSnapshotNow(claim.tileDocumentId);
+        deleted += 1;
       } catch {
         try {
           await failTileDeletion(claim.tileDocumentId, claim.fence, Date.now());
         } catch {
-          return;
+          return deleted;
         }
         continue;
       }
       try {
         await completeTileDeletion(claim.tileDocumentId, claim.fence);
       } catch {
-        return;
+        return deleted;
       }
     }
+    return deleted;
   }
 
-  /** Frees what a person took away before its time: all of it, or only these tiles. Returns how many it took on. */
+  /** Frees what a person took away before its time: all of it, or only these tiles. Returns how many are deleted: a caller may ask again until none is. */
   async function releaseRemovedTiles(
     deleteSnapshotNow: (tileDocumentId: string) => Promise<void>,
     only?: ReadonlySet<string>,
@@ -830,8 +833,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
       now,
       'document-remove',
     ));
-    await drainProjectTileDeletions(claims, deleteSnapshotNow);
-    return claims.length;
+    return drainProjectTileDeletions(claims, deleteSnapshotNow);
   }
 
   /**

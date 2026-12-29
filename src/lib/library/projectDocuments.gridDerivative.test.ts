@@ -54,6 +54,17 @@ describe('photos taken out by Undo', () => {
     await expect(saveProjectDocumentSnapshotAtIdV1(photo(), 'library-doc-next')).resolves.toMatchObject({ tileDocumentId: 'library-doc-next' });
   });
 
+  it('are refused as room, not asked for again and again, when they cannot be deleted', async () => {
+    const { ProjectSnapshotCapacityError, assessProjectSnapshotCapacity, saveProjectDocumentSnapshotAtIdV1 } = await takenOut();
+    estimate.mockResolvedValue({ quotaBytes: 10 * GiB, usageBytes: 10 * GiB });
+    const { IndexedDbTileStore } = await import('@/lib/platform/tileStore');
+    const remove = vi.spyOn(IndexedDbTileStore.prototype, 'deleteDocument').mockRejectedValue(new Error('Busy.'));
+    expect((await assessProjectSnapshotCapacity(photo().document, 'editable')).decision).toBe('blocked');
+    await expect(saveProjectDocumentSnapshotAtIdV1(photo(), 'library-doc-next')).rejects.toBeInstanceOf(ProjectSnapshotCapacityError);
+    expect(remove).toHaveBeenCalledTimes(2);
+    remove.mockRestore();
+  });
+
   it('go when the app starts, but not while another window can still bring them back', async () => {
     const { holdRedoPhotos, reconcileProjectDocumentTileIntegrity, stored } = await takenOut();
     const held: { name: string }[] = [];
