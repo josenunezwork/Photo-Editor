@@ -1,7 +1,7 @@
 /** Runs a program over a folder of files, or the open picture, in a program box and gives back its checked results. It changes nothing. */
 import type { ProgramBoxFailureCode } from '@/lib/platform/host/programBoxFailures';
 
-import { checkAnswer, packBoxFrame, plainBoxWords, PROGRAM_BOX_LIMITS, ProgramBoxError, ProgramBoxResults, readBoxFrame, type ProgramBoxFacts, type ProgramBoxFolder, type ProgramBoxGiven, type ProgramBoxOutcome } from './programBox';
+import { checkAnswer, packBoxFrame, plainBoxWords, PROGRAM_BOX_LIMITS, ProgramBoxError, ProgramBoxResults, readBoxFrame, type ProgramBoxFacts, type ProgramBoxFolder, type ProgramBoxGiven, type ProgramBoxOutcome, type ProgramBoxResult } from './programBox';
 
 export type Answer = { readonly frame: Uint8Array; readonly failed: null } | { readonly frame: null; readonly failed: ProgramBoxFailureCode };
 export interface ProgramBoxPort { start(frame: Uint8Array): Promise<Answer>; step(frame: Uint8Array): Promise<Answer>; end(): void }
@@ -15,11 +15,13 @@ export interface ProgramBoxJob {
   readonly readFacts?: (name: string) => Promise<ProgramBoxFacts | null>;
   /** The pixels of one layer of the open picture as RGBA, or null when they can no longer be read. */
   readonly readLayer?: (id: number) => Promise<Uint8Array | null>;
+  /** Holds a finished result in a smaller way, before the next one comes. */
+  readonly pack?: (result: ProgramBoxResult) => Promise<ProgramBoxResult>;
 }
 
 const isFull = ({ width, height, data }: { readonly width: number; readonly height: number; readonly data: Uint8Array }): boolean => data.byteLength === width * height * 4;
 
-export async function runProgramInBox(port: ProgramBoxPort, { folder, program, readFacts, readFile, readLayer }: ProgramBoxJob, signal?: AbortSignal): Promise<ProgramBoxOutcome> {
+export async function runProgramInBox(port: ProgramBoxPort, { folder, pack, program, readFacts, readFile, readLayer }: ProgramBoxJob, signal?: AbortSignal): Promise<ProgramBoxOutcome> {
   if (new TextEncoder().encode(program).byteLength > PROGRAM_BOX_LIMITS.programBytes || folder.files.length > PROGRAM_BOX_LIMITS.files) throw new ProgramBoxError('input', 'too large');
   if (signal?.aborted) throw new ProgramBoxError('cancelled');
   const cancel = (): void => port.end();
@@ -63,7 +65,9 @@ export async function runProgramInBox(port: ProgramBoxPort, { folder, program, r
         throw new ProgramBoxError('program', plainBoxWords(header.detail, 1000).trim(), line, printed);
       }
       if (header.say === 'result') {
-        results.add(header, payload);
+        const whole = results.add(header, payload);
+        if (whole && pack) results.pack(await pack(whole));
+        if (signal?.aborted) throw new ProgramBoxError('cancelled');
         answer = await port.step(packBoxFrame({ op: 'next' }));
       } else if (header.say === 'want') {
         if ((reads += 1) > most) throw new ProgramBoxError('program', 'It asks for files or layers without end');

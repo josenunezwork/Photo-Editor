@@ -32,6 +32,11 @@ let turn = 0;
 let answered: ((given: Given) => void) | null = null;
 let outgoing: KitResult[] = [];
 let sending: { item: KitResult; at: number } | null = null;
+/** Results that have left the box: only their names stay in it. */
+const gone = new Set<KitResult>();
+/** Said when nothing waits to leave any more: the program's next question, or that it is done. */
+let whenSent: () => void = () => undefined;
+let isOver = false;
 let ending: { readonly printed: string; readonly answer: unknown } = { printed: '', answer: null };
 
 function reply(header: unknown, payload?: Uint8Array): void {
@@ -46,20 +51,22 @@ let answers = true;
 const ask = (what: Record<string, unknown>): Promise<Given> => {
   const answer = asking.then(() => new Promise<Given>((resolve, refuse) => {
     if (!answers) { refuse(new Error('The program has ended')); return; }
-    answered = resolve;
-    reply({ say: 'want', ...what });
+    whenSent = () => { answered = resolve; reply({ say: 'want', ...what }); };
+    if (outgoing.reduce((sum, { bytes }) => sum + bytes.byteLength, 0) > PROGRAM_BOX_LIMITS.waitingBytes) sendNext(); else whenSent();
   }));
   asking = answer.catch(() => undefined);
   return answer;
 };
 
-/** The next piece of the results, or the end. The app asks for each piece, so the box never holds a queue of copies. */
+/** The next piece of the results, or what follows them. The app asks for each piece, so the box never holds a queue of copies. New names go last: until the end a program may change them. */
 function sendNext(): void {
-  sending ??= outgoing.length > 0 ? { item: outgoing.shift()!, at: 0 } : null;
-  if (!sending) { reply({ say: 'done', ...ending }); return; }
+  const next = sending ? undefined : outgoing.find(one => !gone.has(one) && (isOver || one.kind !== 'move'));
+  if (next) sending = { item: next, at: 0 };
+  if (!sending) { whenSent(); return; }
   const { item, at } = sending, { bytes, ...result } = item;
   const piece = bytes.subarray(at, at + PROGRAM_BOX_LIMITS.pieceBytes);
   sending = at + piece.byteLength >= bytes.byteLength ? null : { item, at: at + piece.byteLength };
+  if (!sending) { const left = { ...item, bytes: new Uint8Array() }; gone.add(left); outgoing[outgoing.indexOf(item)] = left; }
   reply({ say: 'result', at, length: bytes.byteLength, ...(at === 0 ? { result } : {}) }, piece);
 }
 
@@ -141,6 +148,8 @@ async function start(header: Record<string, unknown>): Promise<void> {
     answers = false;
     await asking;
     ending = { printed: printed.join('\n'), answer: said() };
+    isOver = true;
+    whenSent = () => reply({ say: 'done', ...ending });
     sendNext();
   } catch (error) {
     answers = false;

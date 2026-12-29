@@ -1,10 +1,11 @@
 /** What a program is handed of the chosen files, and its results that are no layers: named by `ProgramBoxResults`, never like a file that was handed in, and saved by a press. */
 import { leftAlone } from '@/lib/automation/programBox/manyNames';
 import { PROGRAM_BOX_LIMITS, ProgramBoxError, type ProgramBoxGiven, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
-import { decodeBlobToImageData, type ExportFormat } from '@/lib/export/exportFormats';
+import { decodeBlobToImageData } from '@/lib/export/exportFormats';
 import { loadImageElement } from '@/lib/export/browserRaster';
-import { encodeInWorker } from '@/lib/export/encoderWorker';
 import { saveToDownloads } from '@/lib/export/saveToDownloads';
+
+import { fileOf } from './packedPictures';
 
 export const PROGRAM_BOX_FILES = '.psd,.psb,.png,.jpg,.jpeg,.webp,.csv,.txt';
 export const isPhotoFile = ({ name }: File): boolean => /\.(?:png|jpe?g|webp)$/iu.test(name);
@@ -53,7 +54,6 @@ export function smallPhoto(file: File): Promise<ImageBitmap> {
   return mine;
 }
 
-const FORMATS: Readonly<Record<string, ExportFormat>> = { png: 'png', jpg: 'jpeg', jpeg: 'jpeg', webp: 'webp', tif: 'tiff', tiff: 'tiff' };
 
 /** A press saves files, not folders: the folder a program named stands at the front, so that what it sorted stays together. */
 export const inFolder = ({ name }: ProgramBoxResult): boolean => name.includes('/');
@@ -62,9 +62,9 @@ const nameInDownloads = ({ name }: ProgramBoxResult): string => name.split('/').
 /** Settles when the file lies in Downloads; throws words for the person when it does not. `given` finds the file behind a new name. */
 async function saveResult(result: ProgramBoxResult, given: (name: string) => File | undefined): Promise<void> {
   if (result.kind === 'layer') return;
-  const name = nameInDownloads(result), format = FORMATS[/[^.]*$/u.exec(name)![0].toLowerCase()];
+  const name = nameInDownloads(result);
   if (result.kind === 'move') { const file = given(result.from); if (file) await saveToDownloads(file, name); }
-  else if (result.kind === 'picture') await saveToDownloads(await encodeInWorker({ width: result.width, height: result.height, data: result.bytes }, { format: format ?? 'png', quality: (result.quality ?? 92) / 100 }), name);
+  else if (result.kind === 'picture') await saveToDownloads(await fileOf(result), name);
   else await saveToDownloads(new Blob([result.bytes as Uint8Array<ArrayBuffer>], { type: 'application/octet-stream' }), name);
 }
 

@@ -45,6 +45,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
   };
   const read = async (path: string): Promise<Picture | Uint8Array<ArrayBuffer>> => {
     const own = typeof path === 'string' ? folder.results.find((one) => one.kind !== 'layer' && one.kind !== 'move' && findName([one.name], path)) : undefined;
+    if (own?.kind === 'picture' && own.bytes.length === 0) throw new Error(`“${path}” has left the box already, to make room for more. Keep a picture you need again in a name of your own, small if you can.`);
     if (own?.kind === 'picture') return { width: own.width, height: own.height, left: 0, top: 0, data: new Uint8ClampedArray(own.bytes) };
     if (own) return new Uint8Array(own.bytes);
     const name = nameOf(path), given = await folder.read(name);

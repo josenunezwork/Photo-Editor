@@ -9,7 +9,7 @@ import * as nodePath from 'node:path';
 import { app, BrowserWindow } from 'electron';
 
 import { ATTACKS } from './attacks.mjs';
-import { ProgramBoxError, type ProgramBoxFolder } from '@/lib/automation/programBox/programBox';
+import { ProgramBoxError, type ProgramBoxFolder, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import { runProgramInBox } from '@/lib/automation/programBox/programBoxRun';
 import { readProgramBoxFacts } from '@/lib/automation/generalImage/capability/programBoxFacts';
 import { openBoxPage } from '../../src/codeBox/electron';
@@ -52,8 +52,10 @@ async function runOnce(box: ProgramBox, attack: Attack, address: string, signal?
   try {
     const readFile = async (name: string) => { if (attack.readMs) await wait(attack.readMs); return psd && name === 'big.psd' ? { bytes: psd } : { width: edge, height: edge, data: pixels }; };
     const readFacts = async (name: string) => (attack.sparse ? readProgramBoxFacts(await openAsBlob(sparseFile), name, () => Promise.resolve(null)) : null);
-    const { results, ...rest } = await runProgramInBox(box, { folder, program: say(attack.program), readFacts, readFile, readLayer }, signal);
-    return { ok: true, ...rest, results: results.map(({ bytes, ...head }) => ({ ...head, length: bytes.byteLength, first: bytes[0] })) };
+    // As in the Mac app, a large picture is held in a smaller way as soon as it is there.
+    const lengths = new Map<string, number>(), pack = async (one: ProgramBoxResult): Promise<ProgramBoxResult> => { if (one.bytes.byteLength < 1e6) return Promise.resolve(one); lengths.set(one.name, one.bytes.byteLength); return Promise.resolve({ ...one, bytes: one.bytes.slice(0, 1) }); };
+    const { results, ...rest } = await runProgramInBox(box, { folder, pack, program: say(attack.program), readFacts, readFile, readLayer }, signal);
+    return { ok: true, ...rest, results: results.map(({ bytes, ...head }) => ({ ...head, length: lengths.get(head.name) ?? bytes.byteLength, first: bytes[0] })) };
   } catch (error) {
     return error instanceof ProgramBoxError ? { ok: false, code: error.code, detail: error.detail, line: error.line } : { ok: false, code: 'harness', detail: String(error) };
   }

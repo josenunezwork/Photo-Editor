@@ -17,8 +17,10 @@ export const PROGRAM_BOX_LIMITS = Object.freeze({
   headerBytes: 1024 * 1024,
   /** Bytes of one picture, layer or file going in, and of one result coming out. */
   itemBytes: 480 * 1024 * 1024,
-  /** Bytes of all results of one program together. */
+  /** Bytes of all results of one program together: as the app holds them, and in the box of those that have not left it yet. */
   resultBytes: 2 * 1024 * 1024 * 1024,
+  /** Results wait in the box until they are more than this; then they leave it before the program gets its next file. */
+  waitingBytes: 256 * 1024 * 1024,
   /** One reply; the bridge of the shared frame carries at most 64 MiB. */
   chunkBytes: 32 * 1024 * 1024,
   /** Bytes of a result in one reply, beside its header. Every piece but the last is as large as this. */
@@ -99,7 +101,11 @@ export type ProgramBoxResultHead =
   /** A given file under another name. The app decides whether that is a rename or a copy. */
   | { readonly kind: 'move'; readonly from: string; readonly name: string };
 
-export type ProgramBoxResult = ProgramBoxResultHead & { readonly bytes: Uint8Array };
+/**
+ * `packed`: a picture the app holds as the file it will be saved as, because a hundred photos do not fit into the memory as
+ * pixels; then `bytes` is empty. `same`: the given photo whose pixels it has, one for one.
+ */
+export type ProgramBoxResult = ProgramBoxResultHead & { readonly bytes: Uint8Array; readonly packed?: { readonly file: Blob; readonly same: string | null } };
 
 /** What a program says at its end. `value` is the bare answer to a question, whatever JSON it is. */
 export interface ProgramBoxAnswer { readonly did: 'done' | 'ask' | 'refuse'; readonly say: string; readonly value: unknown }
@@ -208,7 +214,8 @@ export class ProgramBoxResults {
 
   constructor(private readonly given: readonly string[]) {}
 
-  add(header: Rec, payload: Uint8Array): void {
+  /** The result, when this was its last piece. */
+  add(header: Rec, payload: Uint8Array): ProgramBoxResult | null {
     if (!this.open) {
       if (this.done.length >= PROGRAM_BOX_LIMITS.results) refuse(`more than ${PROGRAM_BOX_LIMITS.results.toString()} results`);
       const length = header.length;
@@ -223,10 +230,19 @@ export class ProgramBoxResults {
     if (header.at !== open.at || payload.byteLength !== Math.min(PROGRAM_BOX_LIMITS.pieceBytes, open.bytes.byteLength - open.at)) refuse('pieces');
     open.bytes.set(payload, open.at);
     open.at += payload.byteLength;
-    if (open.at < open.bytes.byteLength) return;
+    if (open.at < open.bytes.byteLength) return null;
     if (open.head.kind === 'photoshop' && !startsAsPhotoshopFile(open.bytes)) refuse('no Photoshop file');
-    this.done.push({ ...open.head, bytes: open.bytes });
+    const whole = { ...open.head, bytes: open.bytes };
+    this.done.push(whole);
     this.open = null;
+    return whole;
+  }
+
+  /** The app holds the last result in another way. */
+  pack(packed: ProgramBoxResult): void {
+    const size = (one: ProgramBoxResult): number => one.bytes.byteLength + (one.packed?.file.size ?? 0);
+    this.total += size(packed) - size(this.done.pop()!);
+    this.done.push(packed);
   }
 
   /** The files as they would lie afterwards must all have a place of their own: nothing is written over anything. */

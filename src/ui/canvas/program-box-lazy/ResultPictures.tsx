@@ -2,10 +2,11 @@ import { useEffect, useRef } from 'react';
 
 import type { ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 
+import { bitmapOf, type PictureResult } from './packedPictures';
 import { PROGRAM_BOX_COPY as COPY } from './programBoxCopy';
 import { isPhotoFile, smallPhoto } from './programBoxResults';
 
-type PictureResult = Extract<ProgramBoxResult, { readonly kind: 'picture' }>;
+
 const EDGE = 320, MOST = 6;
 
 const stem = (name: string): string => name.split('/').at(-1)!.replace(/\.[^.]*$/u, '').toLowerCase();
@@ -37,12 +38,12 @@ export function ResultPictures({ files, results }: { readonly files: readonly Fi
   return (
     <ul className="grid gap-2">
       {pictures.map((picture) => {
-        const source = sourceOf(picture, files), { bytes, height, name, width } = picture;
+        const source = sourceOf(picture, files), { name } = picture;
         return (
           <li className="grid min-w-0 gap-1" key={name}>
             <div className={source ? 'grid grid-cols-2 gap-1' : 'grid'}>
               {source ? <Small label={`${COPY.before}: ${source.name}`} load={() => smallPhoto(source)} /> : null}
-              <Small label={`${COPY.after}: ${name}`} load={() => createImageBitmap(new ImageData(new Uint8ClampedArray(bytes.buffer as ArrayBuffer, bytes.byteOffset, bytes.byteLength), width, height))} />
+              <Small label={`${COPY.after}: ${name}`} load={() => bitmapOf(picture)} />
             </div>
           </li>
         );

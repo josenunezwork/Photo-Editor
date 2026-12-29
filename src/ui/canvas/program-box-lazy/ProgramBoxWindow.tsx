@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Sparkle, X } from 'lucide-react';
 
 import { readProgramBoxFacts } from '@/lib/automation/generalImage/capability/programBoxFacts';
-import { ProgramBoxError, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import { PROGRAM_BOX_LIMITS, ProgramBoxError, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
 import { programBoxPort } from '@/lib/automation/program/programBoxPort';
 import type { Look } from '@/lib/automation/program/programLook';
@@ -25,6 +25,7 @@ import { BusyMark } from '@/ui/primitives/BusyMark';
 import { BUTTON_CHIP, BUTTON_ICON, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { TEXT_AREA_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
+import { picturePacker } from './packedPictures';
 import { failureWords, plainSay, PROGRAM_BOX_COPY as COPY, writerName, writerTrouble } from './programBoxCopy';
 import { describeForProgram, openProgramBoxDraft, type ProgramBoxDraft } from './programBoxDraft';
 import { inFolder, leavingOutUnread, isPhotoFile, namedApart, nameOfResult, notesOf, PROGRAM_BOX_FILES, readForProgram, recordOf, saveResults, smallPhoto } from './programBoxResults';
@@ -98,14 +99,14 @@ function ProgramBoxSheet() {
     const chosen = new Map((over ?? []).map(file => [file.name, file])), { open, at } = !over && document ? describeForProgram(document) : { open: null, at: new Map<number, never>() };
     let reads = 0;
     looked.clear(); unread.clear();
-    return leavingOutUnread([...chosen.keys()], unread, names => runProgramInBox(port, {
-      folder: { files: names, open }, program: text,
+    return leavingOutUnread([...chosen.keys()], unread, (names) => { const pictures = picturePacker(); return runProgramInBox(port, {
+      folder: { files: names, open }, program: text, pack: pictures.pack,
       readFile: async (name) => {
         const file = chosen.get(name);
         looked.add(name);
         liveRef.current?.reads({ file: name });
         const given = file ? await readForProgram(file) : null;
-        if (!given) unread.add(name);
+        if (given) await pictures.given(name, given); else unread.add(name);
         return given;
       },
       readFacts: async (name) => { const file = chosen.get(name); return file ? readProgramBoxFacts(file, name, () => readForProgram(file)) : null; },
@@ -115,7 +116,7 @@ function ProgramBoxSheet() {
         const read = document && layer ? await readLayerPixels(document, { ...layer, visible: true, opacity: 1 }, (reads += 1), signal) : null;
         return read ? new Uint8Array(read.data.buffer, read.data.byteOffset, read.data.byteLength) : null;
       },
-    }, signal));
+    }, signal); });
   };
 
   /** `work` gives the program that ended and what came of it; all it leaves is shown here. */
@@ -210,7 +211,7 @@ function ProgramBoxSheet() {
           <span className={`${SMALL} text-secondary`}>{COPY.on}</span>
           <button aria-pressed={files === null} className={files === null ? BUTTON_PRIMARY : BUTTON_SECONDARY} disabled={!canRun} onClick={() => { setFiles(null); setRenamed([]); setEnded(null); setDraft(null); }} type="button">{COPY.photo}</button>
           <button aria-pressed={files !== null} className={files === null ? BUTTON_SECONDARY : BUTTON_PRIMARY} disabled={!canRun} onClick={() => filesRef.current?.click()} type="button">{files ? COPY.someFiles(files.length) : COPY.files}</button>
-          <input accept={PROGRAM_BOX_FILES} className="hidden" multiple onChange={(event) => { const chosen = [...event.target.files ?? []]; event.target.value = ''; if (chosen.length > 0) { const apart = namedApart(chosen); setFiles(apart.files); setRenamed(apart.renamed); setEnded(null); setDraft(null); } }} ref={filesRef} type="file" />
+          <input accept={PROGRAM_BOX_FILES} className="hidden" multiple onChange={(event) => { const chosen = [...event.target.files ?? []]; event.target.value = ''; if (chosen.length > PROGRAM_BOX_LIMITS.files) setTrouble(COPY.tooMany(PROGRAM_BOX_LIMITS.files)); else if (chosen.length > 0) { setTrouble(null); const apart = namedApart(chosen); setFiles(apart.files); setRenamed(apart.renamed); setEnded(null); setDraft(null); } }} ref={filesRef} type="file" />
         </div>
         {renamed.length > 0 ? <p className={`${SMALL} text-secondary [overflow-wrap:anywhere]`}>{COPY.sameNames(renamed)}</p> : null}
         {buttons.length > 0 ? (

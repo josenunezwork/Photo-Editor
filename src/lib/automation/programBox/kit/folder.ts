@@ -52,6 +52,6 @@ export function giveResult(folder: KitFolder, result: KitResult, endings: RegExp
     if (findName(folder.results.flatMap((one) => (one.kind === 'layer' ? [] : [one.name])), name)) throw new Error(`This program has made “${name}” before. Give each file a name of its own.`);
   }
   const held = folder.results.reduce((sum, { bytes }) => sum + bytes.byteLength, result.bytes.byteLength);
-  if (held > PROGRAM_BOX_LIMITS.resultBytes) throw new Error(`All results of one program may hold 2 GB together, and a picture counts as it lies in memory, four bytes a pixel: there is room for ${folder.results.length.toString()} like these. Make them smaller, or do some of the files and tell the person which are left.`);
+  if (held > PROGRAM_BOX_LIMITS.resultBytes) throw new Error(`Results that wait in the box may hold 2 GB together, and a picture counts as it lies in memory, four bytes a pixel: there is room for ${folder.results.filter(({ bytes }) => bytes.length > 0).length.toString()} like these at once. Read one file, save its result, then read the next: what is saved leaves the box before a file is read. Or make them smaller.`);
   folder.results.push(result);
 }

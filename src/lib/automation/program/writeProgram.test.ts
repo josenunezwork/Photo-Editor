@@ -83,3 +83,11 @@ it('hears only its own answer while it is written, and nothing after Stop', asyn
   await expect(askConnected(ai, consentToWrite(writer, 'photo'), piece => heard.push(piece))('words', [], stop.signal)).rejects.toMatchObject({ code: 'cancelled' });
   expect([heard, isDeaf]).toEqual([['one'], true]);
 });
+
+it('says so when our own look at a result did not work, instead of calling it sound', async () => {
+  const { doubts } = await writeProgram({
+    ask: askConnected(aiThatSays(block('one()')), consentToWrite(writer, 'photo')), look: 'never', lookAt: () => Promise.reject(new ProgramBoxError('memory')), page: 'PAGE', task: { words: 'Blue, please', about: 'a.psd', pictures: 0 }, pictures: [],
+    run: () => Promise.resolve(answered), onStep: () => undefined, signal: new AbortController().signal,
+  });
+  expect(doubts).toEqual([expect.stringMatching(/could not be compared/u)]);
+});

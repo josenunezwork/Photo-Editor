@@ -186,7 +186,7 @@ it('hands a new layer over as it looks: its mask in the picture, opacity and ble
   expect(folder.results).toMatchObject([{ kind: 'layer', name: 'Mark', opacity: 0.25, blendMode: 'multiply' }]);
   expect([...folder.results[0]!.bytes].filter((_, at) => at % 4 === 3)).toEqual([255, 255, 0, 0, 255, 255, 0, 0]);
   const glow = open.add(fill(4, 2, '#ff0000'), { name: 'Glow', left: 8, top: 8 });
-  glow.setEffects({ dropShadow: [{ opacity: 0.5, distance: 2, size: 2 }] });
+  glow.setEffects({ dropShadow: [{ opacity: 0.5, size: { units: 'Pixels', value: 2 } }] });
   expect(() => open.saveCopy()).toThrow(/“Glow”: it has layer effects/u);
 });
 

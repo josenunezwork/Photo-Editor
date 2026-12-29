@@ -78,6 +78,8 @@ export interface WrittenProgram { readonly program: string; readonly outcome: Pr
 /** Text without a program: nothing of it runs, and its writer is told so. */
 const NO_PROGRAM = 'Nothing ran: your answer held no whole ```js block. Answer with the program alone; to refuse or ask, let the program say it with `answer`.';
 
+const NOT_COMPARED = 'The result could not be compared with what you gave, so nobody has looked for mistakes in it.';
+
 /** The program that counts, with what it gave. Throws the last program's `ProgramBoxError` when none came to an answer, or a `WriterError`. */
 export async function writeProgram({ ask, look, lookAt, onStep, page, pictures, run, signal, task }: WishJob): Promise<WrittenProgram> {
   const doubtsIn = (signs: readonly string[]): string[] => signs.map(signForPerson), earlier: EarlierTry[] = [], answered = new Map<number, WrittenProgram>();
@@ -102,7 +104,7 @@ export async function writeProgram({ ask, look, lookAt, onStep, page, pictures, 
             const seenByUs = await lookAt(outcome).catch(() => null), signs = signsOf(seenByUs?.words ?? '');
             if (signal.aborted) throw new WriterError('cancelled');
             // The one mend after a sign is the last: it counts when it comes to an answer, and what is odd about it is the person's to see.
-            if (!seenByUs || signs.length === 0 || answered.size > 0) return { program, outcome, doubts: doubtsIn(signs) };
+            if (!seenByUs || signs.length === 0 || answered.size > 0) return { program, outcome, doubts: seenByUs ? doubtsIn(signs) : [NOT_COMPARED] };
             answered.set(number, { program, outcome, doubts: [] });
             unsettled = doubtsIn(signs);
             left = 1;

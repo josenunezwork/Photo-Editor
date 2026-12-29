@@ -7,6 +7,7 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 
+import { unpacked } from './packedPictures';
 import { describeForProgram } from './programBoxDraft';
 import { readForProgram } from './programBoxResults';
 
@@ -16,7 +17,7 @@ const jpeg: LookTools['jpeg'] = async ({ bytes, height, width }) => new Uint8Arr
 function toolsFor(port: ProgramBoxPort, files: readonly File[], signal: AbortSignal): LookTools {
   const given = new Map(files.map(file => [file.name, file]));
   return {
-    port, signal, jpeg,
+    port, signal, jpeg, unpack: unpacked,
     readFile: async (name) => { const file = given.get(name); return file ? readForProgram(file) : null; },
   };
 }

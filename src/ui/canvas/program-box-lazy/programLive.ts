@@ -5,6 +5,8 @@ import type { ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/progr
 import type { WishJob } from '@/lib/automation/program/writeProgram';
 import { countNoun } from '@/lib/shell/copyFormat';
 
+import { bitmapOf } from './packedPictures';
+
 type LayerResult = Extract<ProgramBoxResult, { readonly kind: 'layer' }>;
 const COPY = {
   plans: 'Working out the steps', plansAgain: 'Working out another way', works: 'Working on your photo', worksFiles: (count: number) => (count === 1 ? 'Working on your file' : `Working on ${countNoun(count, 'file')}`), tries: 'Trying it on your photo', triesFiles: (count: number) => (count === 1 ? 'Trying it on your file' : `Trying it on ${countNoun(count, 'file')}`), triesThree: (all: number) => `Trying it on the first three of ${String(all)}`,
@@ -64,7 +66,7 @@ export function programLive(send: (event: AskLiveEvent) => void, { allFiles, fil
         if (one.kind === 'layer') { const box = paintedBox(one); send({ kind: 'made', name: one.name, ...(box ? { box } : {}) }); continue; }
         // A new name repeats the name of the photo it was made of. A file of its own, like a list, stands under Results.
         const stem = (name: string): string => name.split('/').at(-1)!.replace(/\.[^.]*$/u, '').toLowerCase(), from = one.kind === 'move' ? one.from : files?.filter(name => stem(one.name).includes(stem(name))).sort((a, b) => b.length - a.length)[0];
-        if (from) send({ kind: 'made', name: one.name, from, ...(one.kind === 'picture' ? { picture: () => createImageBitmap(new ImageData(new Uint8ClampedArray(one.bytes.buffer as ArrayBuffer, one.bytes.byteOffset, one.bytes.byteLength), one.width, one.height)) } : {}) });
+        if (from) send({ kind: 'made', name: one.name, from, ...(one.kind === 'picture' ? { picture: () => bitmapOf(one) } : {}) });
       }
     },
   };

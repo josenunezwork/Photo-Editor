@@ -119,3 +119,11 @@ it('does not bring results of one photo back to another when it is stopped there
   await settle();
   expect(screen.queryByText('Three lamps are lit.')).toBeNull();
 });
+
+it('says at once when there are too many files, before anything is sent', async () => {
+  const box = new Box({});
+  open(box, Array.from({ length: 1001 }, (_, at) => file(`${String(at)}.jpg`)));
+  expect(await screen.findByText(/1,?000 files at most/u)).toBeTruthy();
+  await settle();
+  expect(box.ran).toEqual([]);
+});
