@@ -1939,6 +1939,12 @@ describe('the finished picture at the end of a PSD', () => {
       for (let end = 1; end < whole.length; end += 1) expect(() => parsePhotoshopBuffer(whole.slice(0, end))).toThrow();
     });
 
+  it('refuses a cut-off photo that has only an empty layer beside its picture', () => {
+    const whole = writePsdUint8Array({ width: 4, height: 4, imageData: psdPixels(4, 4) }, { noBackground: true });
+    expect(parsePhotoshopBuffer(whole).document.layers).toHaveLength(1);
+    expect(() => parsePhotoshopBuffer(whole.slice(0, -9))).toThrow('This file ends too early.');
+  });
+
   it('opens a file that was cut off after its layers with them, and says so', () => {
     const whole = file(3, 3, true, false);
     const { canCompareLayers, compositeAsset, document, warnings } = parsePhotoshopBuffer(whole.slice(0, -7));

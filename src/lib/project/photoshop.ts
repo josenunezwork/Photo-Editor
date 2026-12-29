@@ -857,6 +857,8 @@ function readPhotoshopDocument(bytes: Uint8Array, options: ParsePhotoshopOptions
     addWarning(warnings, 'cmyk-composite-only', 'The layers of this file could not be read, so it came in as one picture.', 'lossy', undefined, 'part');
   }
   if (!composite && hasRasterLayer) {
+    // Some programs put one empty layer beside a photo without layers: its picture was all there was.
+    if (!layers.some((layer) => layer.type === 'raster' && showsSomething(context.layerAssets[layer.id]))) throw readPsdFailure(new PhotoshopPictureCutOffError());
     addWarning(warnings, 'finished-picture-cut-off', 'This file ends too early. Its layers are complete.', 'compatibility');
   }
 
@@ -1449,6 +1451,12 @@ function appendImportedSiblings(
       context.maskAssets[raster.id] = mask;
     }
   }
+}
+
+function showsSomething(asset: PhotoshopPixelAsset | undefined): boolean {
+  const data = asset?.data ?? [];
+  for (let at = 3; at < data.length; at += 4) if (data[at] !== 0) return true;
+  return false;
 }
 
 /** The finished picture. Null when a file that `hasLayers` was cut off after them. */
