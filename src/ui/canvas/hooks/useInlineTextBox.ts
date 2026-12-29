@@ -5,6 +5,7 @@ import { textFontSizeOnPhoto } from '@/state/textFontSizeOnPhoto';
 import { createRasterLayer, createTextContent, findLayerById, type Layer, type ResolvedRunStyle, type TextContent } from '@/model/Layer';
 import type { RectShape } from '@/model/Selection';
 import { trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
+import { operationNotificationPolicy } from '@/lib/platform/notifications';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { publishCanvasDraftHistory } from '@/lib/shell/canvasDraftHistory';
 import { dropCanvasDrag } from '@/lib/shell/canvasDraftUndo';
@@ -410,9 +411,45 @@ export function useInlineTextStylePublication({ edit, inputRef, publish }: {
   useEffect(() => () => publish(null), [publish]);
 }
 
+type InlineTextDraftStoreModule = typeof import('./inlineTextDraftStore');
+let cachedDraftStore: InlineTextDraftStoreModule | null = null;
+function loadInlineTextDraftStore(): Promise<InlineTextDraftStoreModule> {
+  return cachedDraftStore ? Promise.resolve(cachedDraftStore) : import('./inlineTextDraftStore').then((mod) => {
+    cachedDraftStore = mod;
+    return mod;
+  });
+}
+
+const GENERIC_FONT_FALLBACK_NAMES: Readonly<Record<string, string>> = {
+  'sans-serif': 'the default sans serif font',
+  serif: 'the default serif font',
+  monospace: 'the default monospace font',
+  cursive: 'the default handwriting font',
+  fantasy: 'the default display font',
+  'system-ui': 'the system font',
+  '-apple-system': 'the system font',
+  'ui-sans-serif': 'the default sans serif font',
+  'ui-serif': 'the default serif font',
+  'ui-monospace': 'the default monospace font',
+  'ui-rounded': 'the system font',
+};
+
+function readLiveInlineSelection(session: TextDraftSession) {
+  const focused = globalThis.document?.activeElement;
+  if (
+    focused instanceof HTMLTextAreaElement
+    && focused.dataset.inlineTextInput === 'true'
+    && focused.value === session.current.currentText.content
+  ) {
+    return { start: focused.selectionStart, end: focused.selectionEnd, direction: focused.selectionDirection };
+  }
+  return session.current.selection;
+}
+
 /**
  * Edit ▸ Undo and the History panel step the draft too. Undoing the document instead would replace the
  * one the draft must commit against, and the words could then not be applied.
+ * While open, the draft is also kept in local crash-recovery storage and cleared when editing ends.
  */
 export function useInlineTextHistoryPublication({ edit, sessionRef, showToast, stepHistory }: {
   edit: InlineTextEditState | null;
@@ -430,6 +467,83 @@ export function useInlineTextHistoryPublication({ edit, sessionRef, showToast, s
     ? publishCanvasDraftHistory({ stepLabel: 'Text edit', canUndo, canRedo, step: stepHistory,
       refuseDocumentUndo: () => { inlineTextDraftAdmission({ hasInlineTextDraft: () => true, showToast }).admitEdit(); } })
     : undefined, [canRedo, canUndo, open, showToast, stepHistory]);
+
+  const activeDraftRef = useRef<{ readonly documentId: string; readonly layerId: string } | null>(null);
+  const saveGenRef = useRef(0);
+  useEffect(() => {
+    const previous = activeDraftRef.current;
+    if (!edit) {
+      saveGenRef.current += 1;
+      if (previous) {
+        activeDraftRef.current = null;
+        if (cachedDraftStore) void cachedDraftStore.clearInlineTextDraft(previous.documentId, previous.layerId);
+        else void loadInlineTextDraftStore().then((store) => store.clearInlineTextDraft(previous.documentId, previous.layerId));
+      }
+      return;
+    }
+    if (previous && (previous.documentId !== edit.documentId || previous.layerId !== edit.layerId)) {
+      const stale = previous;
+      if (cachedDraftStore) void cachedDraftStore.clearInlineTextDraft(stale.documentId, stale.layerId);
+      else void loadInlineTextDraftStore().then((store) => store.clearInlineTextDraft(stale.documentId, stale.layerId));
+    }
+    activeDraftRef.current = { documentId: edit.documentId, layerId: edit.layerId };
+    const currentSession = sessionRef.current;
+    const liveDocument = useEditorStore.getState().document;
+    if (!currentSession || !liveDocument || liveDocument.id !== edit.documentId) return;
+    const selection = readLiveInlineSelection(currentSession);
+    const generation = ++saveGenRef.current;
+    const persist = (store: InlineTextDraftStoreModule) => {
+      if (saveGenRef.current !== generation) return;
+      const snapshot = store.buildStoredInlineTextDraft(edit, currentSession, liveDocument, selection);
+      if (snapshot) store.scheduleInlineTextDraftSave(snapshot);
+      else void store.clearInlineTextDraft(edit.documentId, edit.layerId);
+    };
+    if (cachedDraftStore) persist(cachedDraftStore);
+    else void loadInlineTextDraftStore().then(persist);
+  }, [edit, sessionRef]);
+
+  // Tell the person once when the open text asks for a font this device does not have, in the font list's own sentence.
+  const noticedMissingFontRef = useRef<string | null>(null);
+  const fontFamiliesKey = edit
+    ? [edit.currentText.fontFamily, ...(edit.currentText.runs ?? []).flatMap((run) => run.style.fontFamily ? [run.style.fontFamily] : [])].join('\0')
+    : '';
+  const editDocumentId = edit?.documentId ?? null;
+  const editLayerId = edit?.layerId ?? null;
+  useEffect(() => {
+    if (!editDocumentId || !editLayerId || !fontFamiliesKey) {
+      noticedMissingFontRef.current = null;
+      return undefined;
+    }
+    const families = [...new Set(fontFamiliesKey.split('\0').filter(Boolean))];
+    let cancelled = false;
+    void Promise.all([import('@/lib/text/fontPresence'), import('@/lib/shell/fontCatalog')]).then(
+      ([{ missingFontSubstitute }, { FALLBACK_FONT_CATALOG, primaryFontFamily }]) => {
+        if (cancelled) return;
+        for (const family of families) {
+          if (FALLBACK_FONT_CATALOG.some((entry) => entry.value === family)) continue;
+          const substitute = missingFontSubstitute(family);
+          if (substitute === null) continue;
+          const noticeKey = `${editDocumentId}:${editLayerId}:${family}`;
+          if (noticedMissingFontRef.current === noticeKey) return;
+          noticedMissingFontRef.current = noticeKey;
+          const drawn = substitute
+            ? GENERIC_FONT_FALLBACK_NAMES[substitute.toLowerCase()] ?? primaryFontFamily(substitute)
+            : "the browser's default font";
+          showToast(
+            `${primaryFontFamily(family)} is not on this device. The text is drawn in ${drawn}.`,
+            'info',
+            undefined,
+            undefined,
+            { ...operationNotificationPolicy(editDocumentId, 'info'), replaceKey: 'inline-text-missing-font' },
+          );
+          return;
+        }
+        noticedMissingFontRef.current = null;
+      },
+      () => undefined,
+    );
+    return () => { cancelled = true; };
+  }, [editDocumentId, editLayerId, fontFamiliesKey, showToast]);
 }
 
 /**
