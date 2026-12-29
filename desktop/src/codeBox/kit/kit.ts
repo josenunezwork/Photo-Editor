@@ -328,18 +328,22 @@ export class Layer {
     const stored = records.readPixels(this.doc.file, this.record);
     return stored?.data.length ? wordsDrawnAnew(this.doc.letters, stored, { old, now, font: fonts[0]!, size: this.fontSize!, color: colors[0]!, align }) : null;
   }
-  /** Of words, a fill or a shape. Words in several colors need `from`: which of them, or 'all'. */
-  setColor(color: string, { from }: { from?: string } = {}): this {
-    const { colors, kind } = this, [r, g, b] = readColor(color);
+  /** Of words, a fill or a shape. Words in several colors need `from`: which of them, or 'all'; or `words`: only these of the text. */
+  setColor(color: string, { from, words }: { from?: string; words?: string } = {}): this {
+    const { colors, kind, text } = this, [r, g, b] = readColor(color);
     if (kind !== 'text' && kind !== 'fill' && kind !== 'shape') throw new Error(`“${this.name}” is a ${kind} and has no color of its own. Change its pixels: layer.setPicture(change(layer.picture(), (r, g, b) => […])).`);
-    if (from === undefined ? colors.length > 1 : from !== 'all' && !colors.includes(from.toLowerCase())) throw new Error(`“${this.name}” has ${colors.length > 1 ? 'words in several colors' : 'the color'}: ${colors.join(', ')}. Say which one to change: setColor('${color}', { from: '${colors[0] ?? 'all'}' })${colors.length > 1 ? ", or from: 'all'" : ''}.`);
+    if (words !== undefined) {
+      const found = kind === 'text' && words ? text!.split(words).length - 1 : 0;
+      if (found !== 1) throw new Error(kind === 'text' ? `“${words}” stands ${found ? `${found.toString()} times` : 'nowhere'} in “${text!}”. Give words that stand there once, in the same capitals.` : `“${this.name}” is a ${kind} and has no words.`);
+    }
+    if (words !== undefined ? from !== undefined && from !== 'all' && !colors.includes(from.toLowerCase()) : from === undefined ? colors.length > 1 : from !== 'all' && !colors.includes(from.toLowerCase())) throw new Error(`“${this.name}” has ${colors.length > 1 ? 'words in several colors' : 'the color'}: ${colors.join(', ')}. Say which one to change: setColor('${color}', { from: '${colors[0] ?? 'all'}' })${colors.length > 1 ? ", or from: 'all'" : ''}${kind === 'text' ? ", or words: 'only these'" : ''}.`);
     this.doc.assertCanWritePixels('setColor');
     this.doc.noteColors();
     const pixels = records.readPixels(this.doc.file, this.record), only = pixels && records.onlyColor(pixels), one = from === undefined || from === 'all' ? null : from.toLowerCase();
-    let next = kind === 'text' ? records.withTextColor(this.record, color, one) : records.withFillColor(this.doc.file, this.record, color);
+    let next = kind === 'text' ? records.withTextColor(this.record, color, one, words ?? null) : records.withFillColor(this.doc.file, this.record, color);
     if (kind === 'text') this.doc.forgetTextIndex();
     // The stored picture has one color with soft edges, so it can take the new one exactly.
-    const takesIt = pixels && only && (colors.length < 2 || one === null);
+    const takesIt = pixels && only && (words === undefined || words === text) && (colors.length < 2 || one === null);
     if (takesIt) {
       for (let at = 0; at < pixels.data.length; at += 4) { pixels.data[at] = r; pixels.data[at + 1] = g; pixels.data[at + 2] = b; }
       next = { ...records.withPixels(this.doc.file, next, pixels, false), flags: next.flags };

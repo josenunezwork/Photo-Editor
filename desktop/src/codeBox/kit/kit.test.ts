@@ -74,6 +74,14 @@ it('finds words by any of their colors, and changes one color only when told whi
   expect(doc.one('Words').setColor('#ff0000', { from: '#00ff00' }).colors).toEqual(['#000000', '#ff0000']);
 });
 
+it('colors only the words that are named, and leaves the others in their style', () => {
+  doc.one('Words').setColor('#ff0000', { words: 'w SALE' });
+  doc.saveCopy('red.psd');
+  const { styleRuns } = readPsd(savedAs('red.psd'), { useImageData: true }).children![1]!.text!;
+  expect(styleRuns!.map(({ length, style: { fillColor, font } }) => [length, font!.name, Math.round((fillColor as { r: number }).r)])).toEqual([[2, 'Helvetica', 0], [2, 'Helvetica', 255], [4, 'Helvetica-Bold', 255], [4, 'Helvetica-Bold', 0]]);
+  expect(() => doc.one('Words').setColor('#ff0000', { words: 'sale' })).toThrow('nowhere');
+});
+
 it('refuses numbers out of their range instead of bending them', () => {
   expect(() => { kit.savePicture(fill(2, 2, '#ffffff'), 'a.jpg', { quality: 0.9 }); }).toThrow('quality goes from 1 to 100');
   expect(() => doc.one('Dot').setEffects({ dropShadow: [{ opacity: 40 }] })).toThrow("dropShadow's opacity goes from 0 to 1");

@@ -246,11 +246,24 @@ export function withWords(record: LayerRecord, text: string): { record: LayerRec
   return { record: withEngine(record, found, now.replace(/\r$/u, '')), losesStyle: [...hadShown].some((run) => !shown.has(run)) };
 }
 
-/** Fill colors of the words, one per style: of every style, or only of those that have the color `from`. */
-export function withTextColor(record: LayerRecord, color: string, from: string | null): LayerRecord {
+/** Fill colors of the words, one per style: of every style, or only of those that have the color `from`; `words` takes only these letters out of their styles. */
+export function withTextColor(record: LayerRecord, color: string, from: string | null, words: string | null = null): LayerRecord {
   interface Run { StyleSheet?: { StyleSheetData?: { FillColor?: { Values?: number[] } } } }
   const found = textBlock(record), colorOf = (run: Run): string => colorText((run.StyleSheet?.StyleSheetData?.FillColor?.Values ?? [1, 0, 0, 0]).slice(1).map((value) => value * 255));
-  found.engine.EngineDict.StyleRun.RunArray = (found.engine.EngineDict.StyleRun.RunArray as Run[]).map((run) => (from !== null && colorOf(run) !== from ? run : {
+  const { Editor, StyleRun } = found.engine.EngineDict, first = words === null ? 0 : Editor.Text.indexOf(words.replaceAll('\n', '\r')), end = words === null ? Infinity : first + words.length;
+  if (words !== null) {
+    // A style that the words begin or end in is parted there, so that each part takes its own color.
+    let at = 0;
+    const parts = StyleRun.RunLengthArray.flatMap((count, run) => {
+      const from = at, cuts = [from, ...[first, end].filter((cut) => cut > from && cut < from + count), from + count];
+      at += count;
+      return cuts.slice(1).map((cut, index) => ({ count: cut - cuts[index]!, sheet: StyleRun.RunArray[run]! }));
+    });
+    StyleRun.RunLengthArray = parts.map(({ count }) => count);
+    StyleRun.RunArray = parts.map(({ sheet }) => sheet);
+  }
+  const starts = StyleRun.RunLengthArray.map((_, run) => StyleRun.RunLengthArray.slice(0, run).reduce((sum, count) => sum + count, 0));
+  StyleRun.RunArray = (StyleRun.RunArray as Run[]).map((run, index) => ((words !== null && (starts[index]! < first || starts[index]! >= end)) || (from !== null && colorOf(run) !== from) ? run : {
     ...run, StyleSheet: { ...run.StyleSheet, StyleSheetData: { ...run.StyleSheet?.StyleSheetData, FillColor: { Type: 1, Values: [1, ...readColor(color).map((value) => value / 255)] } } },
   }));
   return withEngine(record, found);
