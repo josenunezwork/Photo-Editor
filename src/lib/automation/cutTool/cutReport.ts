@@ -19,11 +19,13 @@ export interface CutReport {
   readonly unsureInside: number;
   /** Shares of the rim, 0 to 1: ground of the photo still inside, a bit of the thing left outside, and no edge to see at all. */
   readonly rim: { readonly ground: number; readonly bitten: number; readonly faint: number };
-  /** How much of the rim has something else beside it than the ground that is around most of it: a hand that holds it, a neighbor. */
+  /** How much of the rim has something else beside it than the two grounds, a table and a wall, that are around most of it: a hand that holds it, a neighbor. */
   readonly beside: number;
   /** The side at which most of the box it was asked in stayed empty, and how much of the box: then only a part of it was found. */
   readonly empty: { readonly side: Side; readonly share: number };
-  /** How far two looks at different parts of the photo said the same; null for an exact cut. */
+  /** How far it reaches past the box it was asked in, as a share of the box: a thing in front of it came along, or the box was too small. */
+  readonly past: { readonly side: Side; readonly share: number };
+  /** How far another look at the photo said the same; null for an exact cut. */
   readonly agrees: number | null;
   readonly shadow: MaskReport['shadow'];
   /** Where it touched the ground, in pixels of the photo; `tilt` in degrees, clockwise. */
@@ -55,16 +57,17 @@ export function readCut({ agrees, area, asked, byModel, clean, cover: full, ends
   const box: Box = first ? { left: Math.round(area.left + first.report.box.left * by), top: Math.round(area.top + first.report.box.top * by), right: Math.round(area.left + first.report.box.right * by), bottom: Math.round(area.top + first.report.box.bottom * by) } : area;
   const holes = labelComponents(cover.map((value) => Number(value < 128)), photo.width, photo.height, 4).components.filter(({ touchesFrame }) => !touchesFrame).length;
   const stands = footOf(cover, photo.width), report: Omit<CutReport, 'doubt'> = {
-    box, cutOff: ends, touches, pieces: first?.report.pieces ?? 0, loose, holes, unsureInside: first?.report.unsureInside ?? 1, ...rimOf(photo, scaled(clean, EDGE), cover), empty: emptyIn(asked, box), agrees, shadow: first?.report.shadow ?? 'unknown',
+    box, cutOff: ends, touches, pieces: first?.report.pieces ?? 0, loose, holes, unsureInside: first?.report.unsureInside ?? 1, ...rimOf(photo, scaled(clean, EDGE), cover), empty: mostOf(asked, box, 1), past: mostOf(asked, box, -1), agrees, shadow: first?.report.shadow ?? 'unknown',
     foot: stands && { y: Math.round(area.top + stands.y * by), left: Math.round(area.left + stands.left * by), right: Math.round(area.left + stands.right * by), tilt: stands.tilt },
   };
   const { doubt, say, use } = judged(report, thing, byModel);
   return { report: { ...report, doubt }, use, say };
 }
 
-function emptyIn(asked: Box, box: Box): CutReport['empty'] {
+/** The side at which most of the box is empty (1), or past which it reaches farthest (-1). */
+function mostOf(asked: Box, box: Box, way: 1 | -1): CutReport['empty'] {
   const wide = asked.right - asked.left, high = asked.bottom - asked.top;
-  return ([['left', (box.left - asked.left) / wide], ['top', (box.top - asked.top) / high], ['right', (asked.right - box.right) / wide], ['bottom', (asked.bottom - box.bottom) / high]] as const).map(([side, share]) => ({ side, share: Math.max(0, share) })).reduce((most, one) => (one.share > most.share ? one : most));
+  return ([['left', (box.left - asked.left) / wide], ['top', (box.top - asked.top) / high], ['right', (asked.right - box.right) / wide], ['bottom', (asked.bottom - box.bottom) / high]] as const).map(([side, share]) => ({ side, share: Math.max(0, share * way) })).reduce((most, one) => (one.share > most.share ? one : most));
 }
 
 /** Along the rim: where between the colors inside and outside does the photo change over? */
@@ -97,12 +100,16 @@ function rimOf(photo: Pixels, clean: Pixels, cover: Uint8Array): Pick<CutReport,
   return all ? { rim: { ground: ground / all, bitten: bitten / all, faint: faint / all }, beside: strangers(around) } : { rim: { ground: 0, bitten: 0, faint: 1 }, beside: 0 };
 }
 
-/** The share of colors that are unlike the most common one, light left out of account: ground in shade is still ground. */
+type Hue = readonly [number, number, number];
+/** The share of colors that are unlike the two most common ones, light left out of account: ground in shade is still ground. */
 function strangers(colors: readonly (readonly number[])[]): number {
-  const hue = colors.map(([r, g, b]) => { const sum = Math.max(24, r! + g! + b!); return [r! / sum, g! / sum, (r! + g! + b!) / 765] as const; }), few = hue.filter((_, n) => n % Math.max(1, Math.floor(hue.length / 200)) === 0);
-  const far = (a: readonly [number, number, number], b: readonly [number, number, number]): number => Math.hypot(a[0] - b[0], a[1] - b[1]) / 0.035 + Math.abs(a[2] - b[2]) / 0.3;
-  const near = (one: readonly [number, number, number], of: typeof few): number => of.reduce((n, other) => n + Number(far(one, other) < 1), 0), most = few.reduce<{ n: number; one: readonly [number, number, number] }>((best, one) => { const n = near(one, few); return n > best.n ? { n, one } : best; }, { n: -1, one: [0, 0, 0] });
-  return hue.length ? 1 - near(most.one, hue) / hue.length : 0;
+  const far = (a: Hue, b: Hue): number => Math.hypot(a[0] - b[0], a[1] - b[1]) / 0.035 + Math.abs(a[2] - b[2]) / 0.3;
+  let left = colors.map(([r, g, b]): Hue => { const sum = Math.max(24, r! + g! + b!); return [r! / sum, g! / sum, (r! + g! + b!) / 765]; });
+  for (let ground = 0; ground < 2 && left.length; ground += 1) {
+    const few = left.filter((_, n) => n % Math.max(1, Math.floor(left.length / 200)) === 0), near = few.map((one) => few.reduce((n, other) => n + Number(far(one, other) < 1), 0)), most = few[near.indexOf(Math.max(...near))]!;
+    left = left.filter((one) => far(one, most) >= 1);
+  }
+  return colors.length ? left.length / colors.length : 0;
 }
 
 /** The line it stands on: through the lowest points of its columns, where they lie near the lowest of all. */
@@ -120,16 +127,19 @@ function footOf(cover: Uint8Array, width: number): { readonly y: number; readonl
 }
 
 /** Each kind of doubt: how large it is before somebody has to look, and from where on the cut cannot be used. Read off 23 real cuts; those that are clean keep a wide distance. */
-const LOOK = { agrees: 0.975, unsure: 0.02, empty: 0.13, beside: 0.35 }, REFUSE = { agrees: 0.72, unsure: 0.12, empty: 0.25 };
+export const SURE = 0.975;
+const LOOK = { agrees: SURE, past: 0.07, pieces: 3, unsure: 0.02, empty: 0.13, beside: 0.35 }, REFUSE = { agrees: 0.72, unsure: 0.12, empty: 0.25 };
 const share = (value: number): string => `${Math.round(value * 100).toString()} %`;
 
 function judged(report: Omit<CutReport, 'doubt'>, thing: string, byModel: boolean): { readonly doubt: number; readonly use: 'yes' | 'look' | 'no'; readonly say: readonly string[] } {
-  const { agrees, beside, cutOff, empty, touches, unsureInside } = report, say: string[] = [];
+  const { agrees, beside, cutOff, empty, past, pieces, touches, unsureInside } = report, say: string[] = [];
   let doubt = byModel ? 0 : 0.2, isBad = false;
   const tell = (by: number, tooMuch: boolean, words: string): void => { doubt += by; isBad ||= tooMuch; say.push(words); };
   if (empty.share > LOOK.empty) tell(empty.share * 2, empty.share > REFUSE.empty, `Only a part of “${thing}” was found: ${share(empty.share)} of the box stays empty at the ${empty.side}. Give a box close around all of it.`);
   if (unsureInside > LOOK.unsure) tell(unsureInside * 3, unsureInside > REFUSE.unsure, `It is half see-through in ${share(unsureInside)} of its inside: glass, or a part that was not told from the ground.`);
   if (agrees !== null && agrees < LOOK.agrees) tell((1 - agrees) * 1.5, agrees < REFUSE.agrees, `Two looks at it agree on only ${share(agrees)}: something beside it was taken for a part of it, or a part is missing.`);
+  if (past.share > LOOK.past) tell(past.share, false, `It reaches ${share(past.share)} past the ${past.side} of the box: something in front of it or beside it may have come along.`);
+  if (pieces >= LOOK.pieces) tell(0.1, false, `It lies there in ${pieces.toString()} pieces: something between them was not found.`);
   if (touches.length) tell(0.3, false, `It runs into something beside it at the ${touches.join(' and the ')}.`);
   if (beside > LOOK.beside) tell(0.1, false, `Other things lie against ${share(beside)} of its outline: one of them may hide a part of it.`);
   if (!byModel && !say.length) say.push('It was found by its colors alone.');
