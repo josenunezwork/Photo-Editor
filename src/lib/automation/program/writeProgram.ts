@@ -20,7 +20,7 @@ import { gearOf } from './writerGears';
 
 export { desktopCliProviderSourcesV1 as programWriters, type DesktopCliSourceV1 as ProgramWriter };
 
-export type WriterTrouble = 'consent' | 'too-long' | 'timeout' | 'cancelled' | 'no-program' | 'not-kept' | 'failed';
+export type WriterTrouble = 'consent' | 'too-long' | 'timeout' | 'cancelled' | 'no-program' | 'not-kept' | 'changed' | 'failed';
 export class WriterError extends Error {
   constructor(readonly code: WriterTrouble) { super(`program-writer:${code}`); this.name = 'WriterError'; }
 }
@@ -98,7 +98,7 @@ export async function writeProgram({ ask, look, lookAt, onStep, page, picture, r
           if (look === 'never') return { program, outcome };
           if (answered.size === 0) left = PROGRAMS_AFTER_A_LOOK;
           answered.set(number, { program, outcome });
-        } else if (left === 0 && answered.size === 0) return { program, outcome };
+        } else failure = new WriterError('not-kept');
         ({ picture: seen, words: happened } = await lookAt(outcome));
       } catch (error) {
         if (!(error instanceof ProgramBoxError) || signal.aborted || ['cancelled', 'busy', 'unavailable'].includes(error.code)) throw error;

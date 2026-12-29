@@ -59,6 +59,8 @@ function ProgramBoxSheet() {
   const [buttons, setButtons] = useState(programButtons), [naming, setNaming] = useState<string | null>(null), [gone, setGone] = useState<ProgramButton | null>(null);
   const runRef = useRef<AbortController | null>(null), runs = useRef(0);
   const three = useMemo(() => (files ? firstThree(files) : null), [files]), writer = writers?.find(({ id }) => id === writerId) ?? null, busy = progress !== null;
+  /** A question belongs to the wish it was asked about: with other words there is nothing to answer. */
+  const asks = ended?.wish === wish ? ended.asks : null;
 
   useEffect(() => () => runRef.current?.abort(), []);
   useEffect(() => { draft?.show(!showsBefore); }, [draft, showsBefore]);
@@ -146,12 +148,17 @@ function ProgramBoxSheet() {
   const send = (picture: SeenPicture | null) => {
     const { ai } = getPlatformHost();
     if (!ai || !writer || !glance) return;
-    const said = ended?.asks && reply.trim() !== '' ? [...answers, { asked: ended.asks, said: reply.trim() }] : answers;
+    const said = asks && reply.trim() !== '' ? [...answers, { asked: asks, said: reply.trim() }] : answers;
     // In the click itself: the consent is for these words, this writer and this photo.
     const consent = consentToWrite(writer, document?.id ?? 'files');
     setAnswers(said); setReply('');
     void begin(three ?? files, three !== null, true, (port, signal, runIt) => writeProgram({
-      ask: askConnected(ai, consent), look: gearOf(writer.id).look, lookAt: outcome => glanceAtOutcome(outcome, files ? null : document, three ?? files ?? [], port, signal), page, picture, signal, task: { ...task(picture !== null), answers: said }, run: (text) => { setProgram(text); return runIt(text); },
+      ask: askConnected(ai, consent), look: gearOf(writer.id).look, lookAt: outcome => glanceAtOutcome(outcome, files ? null : document, three ?? files ?? [], port, signal), page, picture, signal, task: { ...task(picture !== null), answers: said }, run: (text) => {
+        setProgram(text);
+        // Another photo is open now: no mend can help, and the same program may run on this one without a model.
+        if (!files && useEditorStore.getState().document !== document) throw new WriterError('changed');
+        return runIt(text);
+      },
       onStep: step => setProgress(COPY[step]),
     }));
   };
@@ -201,9 +208,9 @@ function ProgramBoxSheet() {
         {hasChanged ? <div className="flex flex-wrap items-center gap-2"><p className={`${SMALL} text-primary`} role="alert">{trouble}</p>{program === '' ? null : <button className={BUTTON_SECONDARY} disabled={!canRun} onClick={() => play(program, files)} type="button">{COPY.runAgain}</button>}</div> : null}
         {writer && writers ? <>
           <textarea aria-label={COPY.wish} className={`${TEXT_AREA_CLASS.panel} min-h-[56px] resize-y`} maxLength={2_000} onChange={(event) => { setWish(event.target.value); setAnswers([]); }} placeholder={COPY.wish} readOnly={busy} ref={wishRef} value={wish} />
-          {ended?.asks ? <label className={`${SMALL} grid gap-1 text-primary`}>{ended.asks}<input aria-label={COPY.answer} className={TEXT_FIELD_CLASS.panel} maxLength={500} onChange={event => setReply(event.target.value)} value={reply} /></label> : null}
-          {ended && !ended.asks && ended.wish === wish ? null : <WishCard busy={busy} files={files ? three ?? files : null} glance={glance} label={ended?.asks ? COPY.sendAnswer : COPY.write} onSend={send} onWriter={setWriterId} prompt={hasPicture => `${writer.id === 'claude' ? `${WRITER_SYSTEM}\n\n` : ''}${promptFor(page, task(hasPicture), [], PROGRAMS_FOR_A_WISH)}`}
-            ready={canRun && wish.trim() !== '' && (!ended?.asks || reply.trim() !== '')} writer={writer} writers={writers} />}
+          {asks ? <label className={`${SMALL} grid gap-1 text-primary`}>{asks}<input aria-label={COPY.answer} className={TEXT_FIELD_CLASS.panel} maxLength={500} onChange={event => setReply(event.target.value)} value={reply} /></label> : null}
+          {ended && !asks && ended.wish === wish ? null : <WishCard busy={busy} files={files ? three ?? files : null} glance={glance} label={asks ? COPY.sendAnswer : COPY.write} onSend={send} onWriter={setWriterId} prompt={hasPicture => `${writer.id === 'claude' ? `${WRITER_SYSTEM}\n\n` : ''}${promptFor(page, task(hasPicture), [], PROGRAMS_FOR_A_WISH)}`}
+            ready={canRun && wish.trim() !== '' && (!asks || reply.trim() !== '')} writer={writer} writers={writers} />}
         </> : null}
         {busy ? <div className="flex items-center gap-2"><button className={BUTTON_SECONDARY} onClick={() => runRef.current?.abort()} type="button">{COPY.stop}</button><span className={`${SMALL} flex items-center gap-2 text-secondary`} role="status"><BusyMark />{progress}</span></div> : null}
         {trouble && !hasChanged ? <p className={`${SMALL} text-primary [overflow-wrap:anywhere]`} role="alert">{trouble}</p> : null}
