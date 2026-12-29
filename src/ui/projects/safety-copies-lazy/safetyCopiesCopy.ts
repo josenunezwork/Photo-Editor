@@ -16,6 +16,7 @@ export const SAFETY_COPIES_COPY = {
   staysTitle: 'What stays on this computer',
   staysThere: 'What stays on the other computer',
   staysVersions: 'Earlier versions of photos and conversations with Ask are not copied.',
+  same: (count: number) => `${countNoun(count, 'project')} in this folder ${count === 1 ? 'is' : 'are'} here already, just as copied.`,
   own: 'Your own things',
   ownNone: 'Nothing else yet',
   ownUnread: 'One file with looks, styles and presets in this folder cannot be read.',
@@ -64,7 +65,7 @@ export const SAFETY_COPIES_COPY = {
   broughtBack: (projects: number, photos: number) => `${countNoun(projects, 'project')} brought back, with ${countNoun(photos, 'photo')}.`,
   noneBroughtBack: 'No project could be brought back.',
   notAll: 'Not everything came back',
-  broughtBeside: 'It changed here meanwhile or has unsaved edits, so both versions stay.',
+  broughtBeside: 'It changed here meanwhile or is open, so both versions stay.',
   replaced: (count: number) => `${countNoun(count, 'project')} took the place of an older version, which is in Recently Deleted.`,
   projectFailed: 'This project could not be added.',
   keepHere: (folder: string) => `Keep copying changes into ${folder}?`,
@@ -114,6 +115,6 @@ export const uncopiedText = ({ project, title, why, copy }: UncopiedHere): strin
 /** What is said behind a copy's name, or null when it is whole and not here. */
 export function foundCopyNote(found: FoundCopy): string | null {
   if (found.copy === null) return { damaged: 'Damaged, cannot be brought back', newer: `Needs a newer version of ${APP_SHORT_NAME}`, unread: 'Cannot be read right now' }[found.state];
-  const place = { away: null, here: 'Already here', newer: 'Newer than here', older: 'The one here is newer', 'here-other': 'Another version is here', deleted: 'Deleted here', earlier: 'An earlier version' }[found.state];
+  const place = { away: null, here: null, newer: 'Newer than here', older: 'The one here is newer', 'here-other': 'Another version is here', deleted: 'Deleted here', earlier: 'An earlier version' }[found.state];
   return [found.missing > 0 ? `${countNoun(found.missing, 'photo')} missing` : null, found.difference ? `${place ?? ''}: ${found.difference}` : place].filter(Boolean).join(' · ') || null;
 }

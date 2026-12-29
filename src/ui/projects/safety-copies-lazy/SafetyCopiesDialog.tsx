@@ -181,13 +181,14 @@ function BringBack({ onBack, onClose }: { onBack: (() => void) | null; onClose: 
       {failed ? <p className="text-[12px] leading-5 text-danger" role="alert">{failed}</p> : null}
       {step.kind === 'looking' ? <p aria-live="polite" className={TEXT}>{COPY.looking}</p> : null}
       {step.kind === 'list' ? <>
-        <ul aria-label={COPY.bringTitle} className="max-h-[46vh] divide-y divide-hairline overflow-y-auto rounded-floating bg-control-fill px-3">
-          {step.copies.map(found => <li key={found.id}><CopyRow found={found} on={chosen.has(found.id)} onToggle={() => setChosen(before => {
+        {step.copies.some(found => found.state !== 'here') ? <ul aria-label={COPY.bringTitle} className="max-h-[40vh] divide-y divide-hairline overflow-y-auto rounded-floating bg-control-fill px-3">
+          {step.copies.filter(found => found.state !== 'here').map(found => <li key={found.id}><CopyRow found={found} on={chosen.has(found.id)} onToggle={() => setChosen(before => {
             const next = new Set(before);
             if (!next.delete(found.id)) next.add(found.id);
             return next;
           })} /></li>)}
-        </ul>
+        </ul> : null}
+        {step.copies.some(found => found.state === 'here') ? <p className={TEXT} data-safety-copies-same="true">{COPY.same(new Set(step.copies.flatMap(found => found.state === 'here' ? [found.copy.manifest.project.name] : [])).size)}</p> : null}
         {step.own.length > 0 ? <div className="rounded-floating bg-control-fill px-3" data-safety-copies-own="true">
           <Checkbox checked={withOwn} description={ownText(step.own)} label={COPY.own} onChange={() => setWithOwn(on => !on)} />
         </div> : null}
@@ -222,5 +223,5 @@ function CopyRow({ found, on, onToggle }: { found: FoundCopy; on: boolean; onTog
   if (!found.copy) return <div className="flex min-h-10 items-center justify-between gap-3 py-2 text-[12px] text-secondary"><span className="truncate">{COPY.unnamed}</span><span className="shrink-0">{note}</span></div>;
   const { manifest, copiedAt } = found.copy;
   return <Checkbox checked={on} description={[countNoun(found.photos, 'photo'), `Copied ${whenFragment(whenText(copiedAt))}`, note].filter(Boolean).join(' · ')}
-    disabled={found.state === 'here'} label={manifest.project.name} onChange={onToggle} />;
+    label={manifest.project.name} onChange={onToggle} />;
 }

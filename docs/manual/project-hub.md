@@ -214,10 +214,14 @@ copy stays, and the line says so. Several computers can use one folder; each kee
 A photo changed in another app is copied when this app may read it. If the app is closed in the middle, copying goes on later where
 it stopped. If the drive does not answer, the line says so after a few seconds, and copying is tried again later.
 
-**Bring Back Projects…** in the same window adds the projects from that folder again, also on another Mac or after the browser's
-data was cleared. They come in beside the projects you have; nothing is replaced. A deleted project's copy stays in the folder until
-you delete it there. Copies hold the same things as a backup file. Browsers that cannot write into a folder, such as Safari and
-Firefox, need **Back Up Project** from time to time.
+Beside the projects, the folder holds your looks, styles, recipes, presets, templates, colors, brush tips, brand kits with their logos,
+and edits you have not saved yet. The window lists them, and **What stays on this computer** says what is left out and why.
+
+**Bring Back Projects…** in the same window adds the projects and these things again, also on another Mac or after the browser's
+data was cleared. Nothing newer here is written over. A project that you changed on the other computer only is marked **Newer than
+here**: it takes the place of the one here, which goes to **Recently Deleted**. If it was changed on both, both stay, and the list
+says what differs. Unsaved edits wait under **Recovery Copies…**. A deleted project's copy stays in the folder until you delete it
+there. Browsers that cannot write into a folder, such as Safari and Firefox, need **Back Up Project** from time to time.
 
 **Storage** also shows how much the projects take, and can ask the browser not to clear them.
 

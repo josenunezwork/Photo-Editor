@@ -21,7 +21,8 @@ const textOf = (value: unknown): string => JSON.stringify(ordered(value)) ?? '';
 
 function projectFacts({ manifest }: Content) {
   const { createdAt: _createdAt, updatedAt: _updatedAt, looks, view: _view, ...facts } = manifest.project;
-  return { ...facts, looks: [...looks ?? []].sort((a, b) => a.name < b.name ? -1 : 1) };
+  // Bringing back numbers a name that is taken. That is no change of the person's.
+  return { ...facts, name: facts.name.replace(/ \(\d+\)$/u, ''), looks: [...looks ?? []].sort((a, b) => a.name < b.name ? -1 : 1) };
 }
 function photoFacts(entry: Entry, { photos }: Content) {
   const { id, entry: _entry, thumbnail: _thumbnail, addedAt: _addedAt, layerCount: _layerCount, sourceKind: _sourceKind, ...facts } = entry;

@@ -213,9 +213,10 @@ async function copyRound(signal: AbortSignal): Promise<number | null> {
   if (!await canWrite(folderNow.handle)) { set({ problem: 'permission' }); return null; }
   const { pick } = folderNow;
   const [{ copyIsWhole, openSafetyCopyFolder, sha256Hex }, { copyProject }, { readProjectBackupExtras },
-    { loadProjectDocumentSnapshot }, { snapshotToSyncArchive }, { encodeExactPngInWorker }] = await Promise.all([
+    { loadProjectDocumentSnapshot }, { snapshotToSyncArchive }, { encodeExactPngInWorker }, { hasOwnEdit }] = await Promise.all([
     loadFolder(), import('@/lib/library/safetyCopies/copyProject'), import('@/ui/projects/projectBackupDetails'),
-    import('@/lib/library/projectDocuments'), import('@/lib/library/syncArchive'), import('@/lib/export/encoderWorker')]);
+    import('@/lib/library/projectDocuments'), import('@/lib/library/syncArchive'), import('@/lib/export/encoderWorker'),
+    import('@/ui/projects/overview/projectOverview')]);
   const folder = await openSafetyCopyFolder(folderNow.handle, COPY.readMe, signal);
   if (folder.mended) set({ mended: true });
   const [{ known, damaged }, seen, deviceId] = await remembered(Promise.all([loadCopyRecords(), loadSeenFiles(), loadDeviceId()]));
@@ -240,7 +241,7 @@ async function copyRound(signal: AbortSignal): Promise<number | null> {
         // Linked originals are looked at in every round: another app can change them without the project knowing.
         if (isQuiet && !project.documents.some(ref => isLinkedSource(ref.source))) continue;
         const next = await copyProject(folder, project, row, stamp, {
-          details, signal, deviceId, seen, remember, opens: photoOpens,
+          details, signal, deviceId, seen, remember, opens: photoOpens, isEdited: hasOwnEdit,
           countedOn: () => new Set([...byProject.values()].flatMap(other => other.projectId === project.id ? [] : Object.values(other.photos).map(photo => photo.file))),
           readSnapshot: async id => {
             const snapshot = await loadProjectDocumentSnapshot(id, Infinity);
@@ -456,13 +457,22 @@ async function withFolder<T>(signal: AbortSignal, work: () => Promise<T>): Promi
   }
 }
 
-/** Whether the project is still as it was compared, with no unsaved edits open in one of its photos. */
+/**
+ * Whether the project is still as it was compared, with none of its photos open. Unsaved edits that wait to be restored
+ * do not count: they stay, and open on their own.
+ */
 async function mayBeReplaced({ projectId, stamp }: ReplacedProject): Promise<boolean> {
   const project = useLibraryStore.getState().projects.find(entry => entry.id === projectId && isCopied(entry));
   if (!project || await presentStamp(project) !== stamp) return false;
-  const { isTiledRecoverySession, readRecoveryInventory } = await import('@/lib/platform/lazySessionRecovery');
-  const read = await readRecoveryInventory({ lockManager: null });
-  return read.status === 'read' && !read.sessions.some(session => isTiledRecoverySession(session) && session.projectLink?.projectId === projectId);
+  const [{ isTiledRecoverySession, readRecoveryInventory }, { getProjectDocumentLink }, { useDocumentTabsStore }, { useEditorStore }] = await Promise.all([
+    import('@/lib/platform/lazySessionRecovery'), import('@/ui/projects/projectDocumentLinkState'), import('@/state/documentTabsStore'), import('@/state/editorStore')]);
+  const openHere = [...useDocumentTabsStore.getState().tabs.map(tab => tab.session?.document), useEditorStore.getState().document];
+  if (openHere.some(document => document && getProjectDocumentLink(document.id)?.projectId === projectId)) return false;
+  const [everywhere, waiting] = await Promise.all([readRecoveryInventory({ lockManager: null }), readRecoveryInventory()]);
+  if (everywhere.status !== 'read' || waiting.status !== 'read') return false;
+  // What is not waiting is open in another window.
+  const free = new Set(waiting.sessions.map(session => session.tabId));
+  return !everywhere.sessions.some(session => isTiledRecoverySession(session) && session.projectLink?.projectId === projectId && !free.has(session.tabId));
 }
 
 export interface BroughtCopy { readonly name: string; readonly back: BroughtBack | null; readonly replaced: boolean; /** It was to take the place of the project here, and stands beside it. */ readonly beside: boolean }

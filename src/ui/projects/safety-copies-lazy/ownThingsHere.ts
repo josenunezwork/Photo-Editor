@@ -11,6 +11,7 @@ import {
 import type { SafetyCopyFolder } from '@/lib/library/safetyCopies/safetyCopyFolder';
 import { readRecoveryInventory, type StoredSession } from '@/lib/platform/lazySessionRecovery';
 import { nameSavedColor } from '@/lib/shell/savedColorNames';
+import { countNoun } from '@/lib/shell/copyFormat';
 import { getFontShelf, toggleFavoriteFont } from '@/lib/shell/fontShelf';
 
 /** Ids of things that were here once, so that one the person deleted does not come back from another computer's file. */
@@ -165,7 +166,8 @@ export async function bringBackOwnThings(folder: SafetyCopyFolder, all: readonly
         if (merged.next === null) continue;
         store(key, key === BRAND_KITS_STORAGE_KEY ? await withLogos(folder, things, merged.next, merged.came, stayed) : merged.next, merged.came);
         if (key === BRAND_KITS_STORAGE_KEY) notifyBrandKitsChanged();
-        came.set(label, [...came.get(label) ?? [], ...merged.came.map(row => row.name)]);
+        // A favorite is stored as an id, which says nothing to a person.
+        came.set(label, [...came.get(label) ?? [], ...shape.rows === 'words' ? [countNoun(merged.came.length, 'entry', 'entries')] : merged.came.map(row => row.name)]);
         learned.push(...merged.came.map(row => idIn(key, row.id)));
       } catch { stayed.push(`${label.charAt(0).toUpperCase()}${label.slice(1)} could not be saved in this browser`); }
     }

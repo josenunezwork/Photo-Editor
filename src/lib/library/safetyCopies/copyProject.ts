@@ -56,6 +56,8 @@ export interface CopyProjectDeps {
   /** The photo with its layers, as the bytes of a project file; null when its pixels are not on this device. */
   readonly readSnapshot: (tileDocumentId: string) => Promise<Uint8Array | null>;
   readonly details: Pick<ProjectArchiveProjectDetails, 'view' | 'looks'> & { readonly looksLeftOut?: boolean };
+  /** Whether the person edited this photo. The copy says so, because the original and the versions that show it stay here. */
+  readonly isEdited?: (ref: LibraryDocumentRef) => boolean;
   readonly onPhoto?: (done: number, total: number) => void;
   readonly signal?: AbortSignal;
   readonly now?: () => number;
@@ -137,7 +139,7 @@ export async function copyProject(
   });
   const keep = (ref: LibraryDocumentRef, photo: SafetyCopyPhoto) => {
     photos[ref.id] = photo;
-    rows.push({ ref, sourceKind: photo.entry.startsWith('documents/') ? 'snapshot' : 'handle', entry: photo.entry });
+    rows.push({ ref: deps.isEdited?.(ref) ? { ...ref, editedBefore: true } : ref, sourceKind: photo.entry.startsWith('documents/') ? 'snapshot' : 'handle', entry: photo.entry });
   };
   for (const [index, ref] of project.documents.entries()) {
     signal?.throwIfAborted();

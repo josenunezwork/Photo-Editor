@@ -23,7 +23,7 @@ const DOCUMENT_FIELDS: Readonly<Record<keyof StoredLibraryDocumentRef | 'shot', 
   product: 'own', productFamily: 'own', revisionAtAdd: 'own', storageBytes: 'own',
   originalHandle: 'never', originalFolder: 'never', lastOpenedAt: 'never', openCount: 'never', versions: 'never', capture: 'never',
   photoMeasurements: 'never', replacedSource: 'never', sourceByteHash: 'never', importedSnapshot: 'never', thumbnailRev: 'never',
-  shot: 'raw',
+  shot: 'raw', editedBefore: 'raw',
 };
 
 /** Dropped at any depth inside a `raw` field: an account, a key, money, consent, a link to this device, or a prototype. */
