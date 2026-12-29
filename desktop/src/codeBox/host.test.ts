@@ -60,6 +60,17 @@ describe('the program box', () => {
     expect(state.kills).toBe(1);
   });
 
+  it('gives the next file a new process when the files before it left much behind', async () => {
+    const { box, state } = fakePage([packBoxFrame({ say: 'done' }), packBoxFrame({ say: 'done' }), packBoxFrame({ say: 'done' })]);
+    const one = async () => { const run = runProgramInBox(box, { file, bytes: null, program: '', readLayer: () => Promise.resolve(null) }); await vi.advanceTimersByTimeAsync(10); return run; };
+    await one();
+    await one();
+    expect(state.kills).toBe(0);
+    state.resident = () => 2000;
+    expect(await one()).toEqual([]);
+    expect(state.kills).toBe(1);
+  });
+
   it('ends the box when the person cancels', async () => {
     const { box, state } = fakePage(['silence']);
     const abort = new AbortController();

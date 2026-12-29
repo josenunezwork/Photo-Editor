@@ -51,6 +51,8 @@ export class ProgramBox {
     this.spentMs = 0;
     this.peakBytes = 0;
     try {
+      // What earlier files left in the process is not this file's: past a quarter of the limit it gets a new one.
+      if (this.page && this.page.resident() > (this.deps.limits?.memoryBytes ?? PROGRAM_BOX_LIMITS.memoryBytes) / 4) this.stop('cancelled');
       if (!this.page) {
         const page = await this.deps.openPage(message => { if (this.run === run || this.page === page) this.hear(message); }, () => { if (this.page === page) this.stop('crashed'); });
         if (this.run !== run) { page.kill(); return { frame: null, failed: 'cancelled' }; }
