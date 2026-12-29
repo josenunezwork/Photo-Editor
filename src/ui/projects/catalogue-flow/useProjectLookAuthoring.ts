@@ -20,6 +20,7 @@ import { documentContentVersionKey, learnProjectBrandMarks } from '@/ui/projects
 import { projectMethodSettingsName, projectMethodSettingsSummary } from '@/ui/projects/project-methods-lazy/ProjectMethodRequest';
 import { createProjectMethodLivePreview, type ProjectMethodLivePreview } from '@/ui/projects/project-methods-lazy/projectMethodLivePreview';
 import { browserProjectMethodSubjectEvidence } from '@/ui/projects/project-methods-lazy/projectMethodBrowserSubject';
+import { lookFramePhotos } from './lookFramePhotos';
 import { findPassingSamples, nextSampleCandidates, samplePassed } from './findPassingSamples';
 import { shouldWarmLookObjectModel, warmLookObjectModel } from '@/ui/projects/project-methods-lazy/projectMethodSampleTrialClient';
 import type { prepareProjectLookReproof } from '@/ui/projects/project-methods-lazy/projectMethodReproof';
@@ -73,7 +74,7 @@ export function sizeMixText(photos: readonly Size[]): string | undefined {
   return mix && COPY.includedSizeMix(mix.modalCount, mix.otherCount, mix.size.width, mix.size.height);
 }
 
-async function thumbnailPixels(dataUrl: string | null): Promise<ThumbnailPixels | null> {
+export async function thumbnailPixels(dataUrl: string | null): Promise<ThumbnailPixels | null> {
   if (!dataUrl) return null;
   try {
     const image = new Image();
@@ -616,7 +617,7 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
     && currentInventory?.pending.length === 0;
   const checkedSubstitute = substituteId && exactSubjects?.has(substituteId) ? substituteId : undefined;
   const photoDefaults = useMemo(() => projectMethodDefaults(
-    sourcePhotos,
+    lookFramePhotos(sourcePhotos),
     allChosenChecked ? samples.flatMap(id => exactSubjects?.get(id)?.framing ?? []) : [],
     samples.length,
   ), [sourcePhotos, allChosenChecked, samples, exactSubjects]);
