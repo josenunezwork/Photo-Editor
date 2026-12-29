@@ -343,6 +343,7 @@ Everything under `src/`. A new folder needs its place here and in [DIRECTORY_LAY
 | --- | --- |
 | `core/`, `src/lib/automation/provider/` | Strict parsing, digests, limits; talking to model providers |
 | `src/lib/automation/recipe/`, `recorded/`, `procedure/` | Recipes and the list of commands, recorded steps, reviewed procedures |
+| `src/lib/automation/askFace/` | Ask as one place: what a person says, sees, pays and answers, and what the work behind it owes them |
 | `src/lib/automation/askLive/` | What a person sees while Ask works: one stream of events for a program, a job in steps and a batch |
 | `src/lib/automation/program/` | A wish turned into a small program for the Mac app's closed box: the task, the consent, the mends |
 | `src/lib/automation/programBox/` | The program box's contract and kit: the one part of `src/` that `desktop/` reads besides the bridge contract; it reaches no window, page, store or platform |

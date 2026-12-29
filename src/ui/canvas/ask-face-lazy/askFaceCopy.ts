@@ -1,0 +1,20 @@
+import type { AskPlan } from '@/lib/automation/askFace/askFace';
+import { moneyText } from '@/lib/automation/askFace/askFace';
+import { countNoun } from '@/lib/shell/copyFormat';
+
+export const ASK_FACE_COPY = {
+  name: 'Ask', wish: 'What should happen?', ask: 'Ask', close: 'Close', files: 'Files…', someFiles: (count: number) => countNoun(count, 'File'), photo: 'This Photo',
+  priceFirst: 'If it costs money, you see the price first.', looking: 'Looking at what you have', nobody: 'Nobody is connected who could do this. Connect one in Accounts.', showSent: 'See What Is Sent', pictures: 'Send the small pictures, too',
+  back: 'Back', send: 'Send', stop: 'Stop', keep: 'Keep', keepAnyway: 'Keep Anyway', before: 'Before', now: 'Now', still: 'Still wrong? Say what', answer: 'Your answer',
+  fine: 'Fine', mend: 'Mend This', mendFor: (usd: number) => `Mend This, about ${moneyText(usd)}`, leaveOut: 'Leave Out', takeBack: 'Take It Back In', leave: (name: string) => `Leave “${name}” as it is`, stays: (name: string) => `${name}: this stays as it is.`,
+  paid: (usd: number) => `Paid so far: ${moneyText(usd)}.`, goesAlong: 'These words go to the same place as your wish, with small pictures of the result.',
+  save: (count: number) => (count === 1 ? 'Save 1 File' : `Save ${String(count)} Files`), saved: (count: number) => `${countNoun(count, 'file')} saved in Downloads.`, look: (count: number) => (count === 1 ? 'Please look at this one before you save' : `Please look at these ${String(count)} before you save`),
+  notKept: 'Nothing is kept yet.', throwAway: 'Throw Away', doAll: (count: number) => `Do All ${String(count)}`, again: 'Try Again', program: 'Show the Program', kept: 'done', tile: { waiting: 'waiting', read: 'in hand', made: 'done' }, yourFiles: 'Your files',
+  didNothing: 'Nothing had to be changed.',
+} as const;
+
+/** “About 12 cents, never more than 50 cents. Google gets the photo.” */
+export function priceLine({ aboutUsd, gets, mostUsd }: AskPlan): string {
+  const price = mostUsd <= 0 ? '' : aboutUsd >= mostUsd ? `Never more than ${moneyText(mostUsd)}.` : `About ${moneyText(aboutUsd)}, never more than ${moneyText(mostUsd)}.`;
+  return [price, gets].filter(Boolean).join(' ');
+}
