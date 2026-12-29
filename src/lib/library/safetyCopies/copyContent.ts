@@ -40,11 +40,15 @@ export const pastWith = (past: readonly string[], hash: string): string[] => [..
 
 export type CopyRelation = 'same' | 'newer' | 'older' | 'both' | 'none';
 
-/** How `copy` stands to what is here. `newer`: it went on from exactly this. `both`: they have a common past, and each went on. */
+/**
+ * How `copy` stands to what is here. `newer`: it went on from exactly this. `both`: they have a common past, and each went on.
+ * A state that was there, went and came again is in both pasts. Nobody can say then which is later, so neither replaces the other.
+ */
 export function relationOf(copy: { hash: string; past: readonly string[] }, here: { hash: string; past: readonly string[] }): CopyRelation {
   if (copy.hash === here.hash) return 'same';
-  if (copy.past.includes(here.hash)) return 'newer';
-  if (here.past.includes(copy.hash)) return 'older';
+  const [wentOn, isBehind] = [copy.past.includes(here.hash), here.past.includes(copy.hash)];
+  if (wentOn !== isBehind) return wentOn ? 'newer' : 'older';
+  if (wentOn) return 'both';
   return copy.past.some(hash => here.past.includes(hash)) ? 'both' : 'none';
 }
 

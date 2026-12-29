@@ -22,6 +22,7 @@ export const SAFETY_COPIES_COPY = {
   ownNone: 'Nothing else yet',
   ownUnread: 'One file with looks, styles and presets in this folder cannot be read.',
   ownCame: 'Also brought back',
+  ownUpdated: 'Also brought up to date',
   ownSame: 'Your looks, styles, presets and kits are all here already.',
   ownOnly: 'Your own things were looked through.',
   ownStayed: 'Not brought back',
@@ -58,7 +59,10 @@ export const SAFETY_COPIES_COPY = {
   unnamed: 'A project whose name cannot be read',
   photoGone: 'Its copy is missing from the folder.',
   otherFolder: 'Choose Another Folder…',
-  beside: 'They are added beside the projects that are here. A newer version takes the place of the one here, which goes to Recently Deleted.',
+  newTitle: 'New here',
+  updatesTitle: 'Brought up to date here',
+  beside: 'They are added beside the projects that are here.',
+  updates: 'A project that is brought up to date keeps its film, pin, versions and exports. A changed photo keeps the one before it, and no photo is taken out.',
   bringButton: (count: number) => count === 0 ? 'Bring Back' : `Bring Back ${countNoun(count, 'Project')}`,
   progressLabel: 'Bringing projects back',
   progress: (name: string, project: number, projects: number, done: number, total: number) =>
@@ -66,8 +70,11 @@ export const SAFETY_COPIES_COPY = {
   broughtBack: (projects: number, photos: number) => `${countNoun(projects, 'project')} brought back, with ${countNoun(photos, 'photo')}.`,
   noneBroughtBack: 'No project could be brought back.',
   notAll: 'Not everything came back',
-  broughtBeside: 'It changed here meanwhile or is open, so both versions stay.',
-  replaced: (count: number) => `${countNoun(count, 'project')} took the place of an older version, which is in Recently Deleted.`,
+  broughtBeside: 'The one here is open, has changed or could not take the changes, so both versions stay.',
+  unchanged: 'Not every photo could be read, so the project here stays as it was.',
+  updated: (names: readonly string[]) => `Brought up to date here: ${names.join(', ')}.`,
+  onlyHere: 'is no longer in the later version. It stays here.',
+  wentOn: (names: readonly string[]) => `Went on where it stopped: ${names.join(', ')}.`,
   projectFailed: 'This project could not be added.',
   keepHere: (folder: string) => `Keep copying changes into ${folder}?`,
   keepHereButton: 'Keep Copying',
@@ -116,6 +123,6 @@ export const uncopiedText = ({ project, title, why, copy }: UncopiedHere): strin
 /** What is said behind a copy's name, or null when it is whole and not here. */
 export function foundCopyNote(found: FoundCopy): string | null {
   if (found.copy === null) return { damaged: 'Damaged, cannot be brought back', newer: `Needs a newer version of ${APP_SHORT_NAME}`, unread: 'Cannot be read right now' }[found.state];
-  const place = { away: null, here: null, newer: 'Newer than here', older: 'The one here is newer', 'here-other': 'Another version is here', deleted: 'Deleted here', earlier: 'An earlier version' }[found.state];
+  const place = { away: null, here: null, half: 'Stopped before, goes on where it stopped', newer: 'Newer than here', older: 'The one here is newer', 'here-other': 'Another version is here', deleted: 'Deleted here', earlier: 'An earlier version' }[found.state];
   return [found.missing > 0 ? `${countNoun(found.missing, 'photo')} missing` : null, found.difference ? `${place ?? ''}: ${found.difference}` : place].filter(Boolean).join(' · ') || null;
 }

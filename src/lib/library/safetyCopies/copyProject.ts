@@ -64,6 +64,7 @@ export interface CopyProjectDeps {
 }
 
 const READ_WAIT_MS = 60_000;
+const MOST_PAST_FILES = 20;
 
 interface ReadPhoto { readonly key: string; readonly kind: ProjectArchiveSourceKind; readonly name: string; readonly bytes: () => Promise<Uint8Array | null> }
 
@@ -170,7 +171,8 @@ export async function copyProject(
     await storePhoto(folder, file, bytes, seen);
     // A photo that came back from a copy lies here under a made-up name; the copy keeps the one it had.
     const entry = last?.file === file ? last.entry : projectArchiveEntryPath(ref.id, now.kind, now.name);
-    keep(ref, { file, bytes: bytes.byteLength, key: now.key, entry });
+    const past = last && last.file !== file ? [...(last.past ?? []).filter(earlier => earlier !== file), last.file].slice(-MOST_PAST_FILES) : last?.past;
+    keep(ref, { file, bytes: bytes.byteLength, key: now.key, entry, ...(past ? { past } : {}) });
     if (last && last.file !== file) replaced.add(last.file);
     await deps.remember(soFar());
   }

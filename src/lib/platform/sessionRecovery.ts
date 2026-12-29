@@ -90,6 +90,7 @@ export interface SessionRecoveryMeta {
 export interface LegacyStoredSession extends SessionRecoveryMeta {
   archive: Uint8Array;
   tabId?: string;
+  projectLink?: RecoveryProjectLink; // Only on one that a safety copy brought.
 }
 
 export interface RecoverySelectionMetadata {
@@ -621,14 +622,13 @@ function selectionResourceId(): string {
 
 // ── 3. Checkpoint writing ─────────────────────────────────────────
 
-/** Legacy v1 writer retained for migration tests and backwards compatibility. */
-export async function saveRecoverySession(archive: Uint8Array, meta: SessionRecoveryMeta, tabId = KEY): Promise<void> {
+/** Stores a whole project file as a recovery copy: what safety copies bring from another computer. */
+export async function saveRecoverySession(archive: Uint8Array, meta: Omit<LegacyStoredSession, 'archive' | 'tabId'>, tabId = KEY): Promise<void> {
   if (!idbAvailable() || archive.byteLength === 0 || archive.byteLength > MAX_LEGACY_RECOVERY_RECORD_BYTES) {
     return;
   }
 
   const record: LegacyStoredSession = tabId === KEY ? { ...meta, archive } : { ...meta, archive, tabId };
-
   try {
     await enqueueRecoveryMutation(() => runStore('readwrite', (store) => store.put(record, tabId)));
   } catch {

@@ -23,7 +23,18 @@ export interface UnsavedPhoto extends OwnPart {
   readonly height: number;
   readonly layerCount: number;
   readonly savedAt: number;
+  /** The project photo it was opened from, as the computer that copied it names it. */
+  readonly photo?: PhotoOfProject;
 }
+export interface PhotoOfProject {
+  readonly projectId: string;
+  readonly project: string;
+  readonly refId: string;
+  /** The photo's file in the folder that the edits began from; absent when the photo has changed since. */
+  readonly file?: string;
+}
+/** What lies beside a project and not in it. Every field may be missing. */
+export interface BesideProject { readonly name: string; readonly isPinned?: boolean; /** By the start of the storage key, exactly as stored. */ readonly settings?: Readonly<Record<string, string>> }
 export interface OwnThings {
   readonly deviceId: string;
   readonly writeId: string;
@@ -32,6 +43,10 @@ export interface OwnThings {
   readonly lists: Readonly<Record<string, string>>;
   readonly logos: readonly OwnLogo[];
   readonly unsaved: readonly UnsavedPhoto[];
+  /** By row, the fingerprints of its earlier states, oldest first: they tell a computer which of two states is the later one. */
+  readonly past?: Readonly<Record<string, readonly string[]>>;
+  /** By the id that projects have on that computer. */
+  readonly projects?: Readonly<Record<string, BesideProject>>;
   /** What could not be put in, by name. */
   readonly leftOut: readonly string[];
 }
@@ -47,7 +62,12 @@ function parse(body: unknown, deviceId: string): OwnThings | null {
     || !Array.isArray(body.logos) || !Array.isArray(body.unsaved) || !Array.isArray(body.leftOut)) return null;
   if (!Object.values(body.lists).every(value => typeof value === 'string') || !body.logos.every(isPart)
     || !body.unsaved.every(row => isPart(row) && typeof row.name === 'string' && typeof row.layerCount === 'number' && typeof row.savedAt === 'number')) return null;
-  return body as unknown as OwnThings;
+  // Both came later than the format, and are left out rather than trusted when they are not what they should be.
+  const { past, projects, ...rest } = body;
+  const isPast = isRecord(past) && Object.values(past).every(states => Array.isArray(states) && states.every(state => typeof state === 'string'));
+  const isBeside = isRecord(projects) && Object.values(projects).every(row => isRecord(row) && typeof row.name === 'string'
+    && (row.settings === undefined || (isRecord(row.settings) && Object.values(row.settings).every(value => typeof value === 'string'))));
+  return { ...rest, ...(isPast ? { past } : {}), ...(isBeside ? { projects } : {}) } as unknown as OwnThings;
 }
 
 /** `newer`: a later version of the app wrote it. `damaged`: its checksum does not fit. Null when there is none. */
@@ -93,12 +113,12 @@ export async function storeOwnPart(folder: SafetyCopyFolder, deviceId: string, b
 
 /** Writes this computer's file unless it says the same already, then removes the parts of its own that nothing names any more. */
 export async function writeOwnThings(folder: SafetyCopyFolder, things: Omit<OwnThings, 'writeId' | 'copiedAt'>, now = Date.now()): Promise<OwnThings> {
-  const { deviceId, lists, logos, unsaved, leftOut } = things;
+  const { deviceId, logos, unsaved } = things;
   const before = await readOwnThings(folder, deviceId);
   if (before === 'newer') throw new Error('A newer version of the app wrote this file.');
-  const facts = (value: Omit<OwnThings, 'writeId' | 'copiedAt'>) => JSON.stringify([value.lists, value.logos, value.unsaved, value.leftOut]);
+  const facts = (value: Omit<OwnThings, 'writeId' | 'copiedAt'>) => JSON.stringify([value.lists, value.logos, value.unsaved, value.past, value.projects, value.leftOut]);
   if (before && before !== 'damaged' && facts(before) === facts(things)) return before;
-  const next: OwnThings = { deviceId, writeId: createId('write'), copiedAt: now, lists, logos, unsaved, leftOut };
+  const next: OwnThings = { ...things, writeId: createId('write'), copiedAt: now };
   const body = JSON.stringify(next);
   const head = JSON.stringify({ format: FORMAT, version: VERSION, sha256: await sha256Hex(new TextEncoder().encode(body)) });
   const own = (await directory(folder, true))!;

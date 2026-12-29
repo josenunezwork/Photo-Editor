@@ -69,14 +69,14 @@ it('tells a damaged folder from none, and goes on without damaged side notes', a
 });
 
 it('knows after a crash which projects were only begun from a copy, also with a damaged note', async () => {
-  await db.rememberStarted('half', 'copy');
-  await db.rememberStarted('other', 'another-copy');
+  const [half, other] = [{ copyId: 'copy', photos: { a: ['here-a', 'f.gates'] as const } }, { copyId: 'another-copy', photos: {} }];
+  await db.rememberStarted('half', half);
+  await db.rememberStarted('other', other);
   vi.resetModules();
   db = await import('./safetyCopiesDb');
-  expect(await db.startedFrom('copy')).toEqual(['half']);
-  await db.forgetStarted(['half']);
-  expect(await db.startedFrom('copy')).toEqual([]);
-  expect(await db.startedFrom('another-copy')).toEqual(['other']);
+  expect(await db.loadStarted()).toEqual({ half, other });
+  await db.forgetStarted('half');
+  expect(await db.loadStarted()).toEqual({ other });
   await put('folder', 7, 'started');
-  expect(await db.startedFrom('another-copy')).toEqual([]);
+  expect(await db.loadStarted()).toEqual({});
 });

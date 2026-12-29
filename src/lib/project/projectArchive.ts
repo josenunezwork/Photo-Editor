@@ -466,6 +466,8 @@ export async function openProjectArchive(
 export interface ImportProjectArchiveDeps {
   /** Names of projects already in the Library, for ` (2)` de-collision. */
   existingProjectNames: readonly string[];
+  /** The new id of each photo of the whole project, when the caller brings only some of them or goes on where it stopped. */
+  newIds?: ReadonlyMap<string, string>;
   /** Creates a fresh Local project (mints its own id; sync meta absent) and returns it. */
   createProject: (input: CreateImportedProjectInput) => Promise<LibraryProject>;
   /** Saves the project's details; answers the parts this device could not save. Without it, none of them count as restored. */
@@ -564,7 +566,7 @@ export async function importProjectArchive(
   });
 
   // Minted before any photo is read: a photo's product group can be named after a later photo.
-  const newIds = new Map(manifest.documents.map((entry) => [entry.id, createId('library-doc-ref')]));
+  const newIds = deps.newIds ?? new Map(manifest.documents.map((entry) => [entry.id, createId('library-doc-ref')]));
   const { brief, decisions, view, looks } = manifest.project;
   const record = manifest.project.record && remapArchiveRecord(manifest.project.record, newIds);
   const wanted: ProjectArchiveProjectDetails = {

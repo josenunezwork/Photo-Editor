@@ -27,7 +27,7 @@ vi.mock('./safetyCopiesDb', () => {
     loadSeenFiles: async () => new Map(shared.seen),
     saveSeenFiles: async (seen: Map<string, string>) => { shared.seen = seen; },
     loadDeviceId: async () => 'here',
-    startedFrom: async () => [], rememberStarted: async () => undefined, forgetStarted: async () => undefined,
+    loadStarted: async () => ({}), rememberStarted: async () => undefined, forgetStarted: async () => undefined,
   };
 });
 vi.mock('@/ui/projects/projectBackupDetails', () => ({ readProjectBackupExtras: async () => ({ details: shared.details }), saveRestoredProjectDetails: async () => ({}) }));
@@ -134,7 +134,7 @@ describe('safety copies in open windows', () => {
     expect(one.useSafetyCopies.getState().problem).toBe('silent');
     // Bring Back in another window does not wait for the round that hangs, and ends with the drive's silence.
     await hang();
-    const back = two.bringBackCopies(folder, found, copies.flatMap(({ copy }) => copy ? [{ copy }] : []), [], new AbortController().signal, () => undefined);
+    const back = two.bringBackCopies(folder, found, copies.flatMap(({ copy }) => copy ? [{ copy }] : []), [], new Map(), new AbortController().signal, () => undefined);
     await vi.advanceTimersByTimeAsync(9_000);
     expect((await back).projects).toHaveLength(1);
     await hang();

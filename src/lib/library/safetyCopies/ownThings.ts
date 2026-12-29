@@ -12,6 +12,10 @@ export interface OwnList { readonly key: string; readonly label: string; readonl
 export const OWN_LISTS: readonly OwnList[] = (LOCAL_STORES as readonly LocalStore[])
   .flatMap(({ name, label, list }) => list ? [{ key: name, label, shape: list }] : []);
 
+/** Settings kept for each project, by the start of their storage key. */
+export const PROJECT_SETTINGS: readonly { readonly start: string; readonly label: string }[] = (LOCAL_STORES as readonly LocalStore[])
+  .flatMap(({ name, label, ofProject }) => ofProject ? [{ start: name, label }] : []);
+
 export interface OwnRow { readonly id: string; readonly name: string; readonly value: unknown }
 
 /** The rows of a stored list, or null when it is not one this version can read. */
@@ -31,65 +35,69 @@ export function ownRows(raw: string | null, { rows: kind, field }: OwnListShape)
   });
 }
 
+/** `new`: nothing here has this id. `deleted`: it was here once, and the person took it away. */
+export type RowRelation = 'same' | 'newer' | 'older' | 'both' | 'new' | 'deleted';
+
 export interface MergedList {
   /** The value to store; null when nothing changes. */
   readonly next: string | null;
+  /** Rows that were not here. */
   readonly came: readonly OwnRow[];
-  readonly stayed: readonly { readonly name: string; readonly why: 'differs' | 'deleted' | 'full' | 'refused' }[];
+  /** Rows here that take over what the other computer changed; `what` says which parts when it is not the whole. */
+  readonly updated: readonly { readonly row: OwnRow; readonly what: string | null }[];
+  readonly stayed: readonly { readonly name: string; readonly why: 'differs' | 'deleted' | 'full' | 'refused'; readonly what?: string }[];
 }
 
-const timeOf = (value: unknown): number | null => isRecord(value) && typeof value.updatedAt === 'number' ? value.updatedAt : null;
+export interface MergeRules {
+  readonly relationOf: (id: string) => RowRelation;
+  readonly admit?: (row: OwnRow) => boolean;
+  /** Lays two states together that both changed; null when it cannot. */
+  readonly blend?: (mine: unknown, theirs: unknown) => { readonly value: unknown; readonly changed: readonly string[]; readonly left: readonly string[] } | null;
+}
 
-/**
- * Adds what is not here. A row that is here stays, unless both say when they were changed and the other is newer.
- * `wasHere` says that a missing row was here once: then the person deleted it, and it stays deleted.
- */
-export function mergeOwnList(
-  hereRaw: string | null, thereRaw: string, shape: OwnListShape, wasHere: (id: string) => boolean = () => false, admit: (row: OwnRow) => boolean = () => true,
-): MergedList {
+/** Adds what is not here. A row that is here is written over only by a later state of itself. */
+export function mergeOwnList(hereRaw: string | null, thereRaw: string, shape: OwnListShape, { relationOf, admit = () => true, blend }: MergeRules): MergedList {
   const here = ownRows(hereRaw, shape);
-  const there = ownRows(thereRaw, shape);
-  if (!here) return { next: null, came: [], stayed: (there ?? []).map(({ name }) => ({ name, why: 'refused' })) };
+  const there = ownRows(thereRaw, shape) ?? [];
+  if (!here) return { next: null, came: [], updated: [], stayed: there.map(({ name }) => ({ name, why: 'refused' })) };
   const came: OwnRow[] = [];
-  const stayed: { name: string; why: 'differs' | 'deleted' | 'full' | 'refused' }[] = [];
-  const at = new Map(here.map((row, index) => [row.id, index]));
-  const replaced = new Map<string, unknown>();
-  let count = here.length;
-  for (const row of there ?? []) {
-    const index = at.get(row.id);
-    if (index === -1) continue;
-    const mine = index === undefined ? undefined : here[index]?.value;
-    if (mine !== undefined) {
-      if (JSON.stringify(mine) === JSON.stringify(row.value)) continue;
-      const [ours, theirs] = [timeOf(mine), timeOf(row.value)];
-      if (ours !== null && theirs !== null) {
-        if (theirs <= ours) continue;
-        if (!admit(row)) { stayed.push({ name: row.name, why: 'refused' }); continue; }
-        replaced.set(row.id, row.value);
-        came.push(row);
-      } else stayed.push({ name: row.name, why: 'differs' });
-      continue;
-    }
-    if (wasHere(row.id)) { stayed.push({ name: row.name, why: 'deleted' }); continue; }
-    if (shape.most !== undefined && count >= shape.most) { stayed.push({ name: row.name, why: 'full' }); continue; }
+  const updated: { row: OwnRow; what: string | null }[] = [];
+  const stayed: { name: string; why: 'differs' | 'deleted' | 'full' | 'refused'; what?: string }[] = [];
+  const mine = new Map(here.map(row => [row.id, row]));
+  const seen = new Set<string>();
+  for (const row of there) {
+    if (seen.has(row.id)) continue;
+    seen.add(row.id);
+    const relation = relationOf(row.id);
+    if (relation === 'same' || relation === 'older') continue;
+    if (relation === 'deleted') { stayed.push({ name: row.name, why: 'deleted' }); continue; }
     if (!admit(row)) { stayed.push({ name: row.name, why: 'refused' }); continue; }
-    at.set(row.id, -1);
-    came.push(row);
-    count += 1;
+    const ours = mine.get(row.id);
+    if (!ours) {
+      if (shape.most !== undefined && here.length + came.length >= shape.most) stayed.push({ name: row.name, why: 'full' });
+      else came.push(row);
+    } else if (relation === 'newer') updated.push({ row, what: null });
+    else {
+      const both = blend?.(ours.value, row.value);
+      if (!both) { stayed.push({ name: row.name, why: 'differs' }); continue; }
+      const name = isRecord(both.value) && typeof both.value.name === 'string' ? both.value.name : ours.name;
+      if (both.changed.length > 0) updated.push({ row: { id: row.id, name, value: both.value }, what: both.changed.join(', ') });
+      for (const what of both.left) stayed.push({ name, why: 'differs', what });
+    }
   }
-  if (came.length === 0) return { next: null, came, stayed };
+  if (came.length + updated.length === 0) return { next: null, came, updated, stayed };
+  const replaced = new Map(updated.map(({ row }) => [row.id, row.value]));
   // Rows this version cannot read are kept where they are.
   const stored: unknown = hereRaw === null ? null : JSON.parse(hereRaw);
-  const fresh = came.filter(row => !replaced.has(row.id));
-  if (shape.rows === 'names') return { next: JSON.stringify({ ...(stored as object | null), ...Object.fromEntries(fresh.map(row => [row.id, row.value])) }), came, stayed };
+  if (shape.rows === 'names') return { next: JSON.stringify({ ...(stored as object | null), ...Object.fromEntries([...replaced, ...came.map(row => [row.id, row.value] as const)]) }), came, updated, stayed };
   const field = shape.field;
   const envelope = field === undefined ? null : (stored ?? JSON.parse(thereRaw)) as Record<string, unknown>;
   const list = stored === null ? [] : (field === undefined ? stored : envelope![field]) as unknown[];
   const next = [...list.map(value => {
     const id = isRecord(value) ? shape.rows === 'by-name' ? value.name : value.id : value;
     return typeof id === 'string' && replaced.has(id) ? replaced.get(id) : value;
-  }), ...fresh.map(row => row.value)];
-  return { next: JSON.stringify(field === undefined ? next : { ...envelope, [field]: next }), came, stayed };
+  }), ...came.map(row => row.value)];
+  return { next: JSON.stringify(field === undefined ? next : { ...envelope, [field]: next }), came, updated, stayed };
 }
 
 /** The reasons for what stays, each with what it is about, for the person to read on both computers. */

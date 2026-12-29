@@ -36,6 +36,8 @@ export interface LocalStore {
   /** Not optional: a store nobody decided about is left behind without a word when a person changes computers. */
   readonly move: LocalStoreMove;
   readonly list?: OwnListShape;
+  /** The name is the start of one key for each project, and its id follows. The safety copies carry it to the project there. */
+  readonly ofProject?: true;
   /** No code opens it any more; an earlier version may have left it. */
   readonly retired?: true;
 }
@@ -49,6 +51,9 @@ const HISTORY = { way: 'stays', why: 'Runs, conversations, exports and recent ph
 const HERE_ONLY = { way: 'stays', why: 'Keys, permissions and access to folders are given on each computer.' } as const;
 const WINDOW = { way: 'stays', why: 'Each computer keeps its own window layout and settings.' } as const;
 const NOT_COPIED = { way: 'stays', why: 'These are not in the copies yet. Save what you need of them as photos or files.' } as const;
+
+const OF_RUNS = { way: 'stays', why: 'They belong to runs, and runs are the history of this computer.' } as const;
+const STARTS_HERE = { way: 'stays', why: 'What starts by itself starts on one computer only. Set it up again where it should run.' } as const;
 
 export const LOCAL_STORES = [
   { kind: 'indexeddb', name: 'gimpshop-library', holds: 'saved projects: names, notes, photo records, small previews, links to files', label: 'saved projects', move: ALONG, kept: PROJECTS_KEPT },
@@ -100,6 +105,18 @@ export const LOCAL_STORES = [
   { kind: 'key', name: 'gimpshop:', family: true, holds: 'preferences, presets, Ask conversations and choices', label: 'preferences and Ask conversations', move: WINDOW },
   { kind: 'key', name: 'gimpshop.', family: true, holds: 'preferences, recents, brand kits and per-project choices', label: 'preferences and Ask conversations', move: WINDOW },
   { kind: 'key', name: 'gimpshop-', family: true, holds: 'reload and storage-permission markers', label: 'preferences and Ask conversations', move: WINDOW },
+
+  // Choices about one project that lie beside it. Those with `ofProject` are carried to the same project there; the others are named as staying.
+  { kind: 'key', name: 'gimpshop.projectPins.v1', holds: 'which projects are pinned', label: 'pins of projects', move: ALONG },
+  { kind: 'key', name: 'gimpshop.projectExportSettings.v1:', family: true, holds: 'what each project was last exported with', label: 'export settings of projects', move: ALONG, ofProject: true },
+  { kind: 'key', name: 'gimpshop.projectPhotoExport.v1:', family: true, holds: 'what the photos of each project were last exported with', label: 'export settings of project photos', move: ALONG, ofProject: true },
+  { kind: 'key', name: 'gimpshop.projectMethodReview.', family: true, holds: 'photos put on Hold or set aside in Review', label: 'Holds and set aside photos in Review', move: OF_RUNS },
+  { kind: 'key', name: 'gimpshop.runSchedule.v1', holds: 'runs planned for a time', label: 'planned runs', move: STARTS_HERE },
+  { kind: 'key', name: 'gimpshop.hotFolder.v1:', family: true, holds: 'which folder a project watches', label: 'watched folders', move: STARTS_HERE },
+  { kind: 'key', name: 'gimpshop:calendars:v1', holds: 'the design and dates of calendars', label: 'the design of calendars',
+    move: { way: 'stays', why: 'The pages of a calendar go along as photos. Its design and dates can be changed only on this computer.' } },
+  { kind: 'key', name: 'gimpshop.projectStart.v1:', family: true, holds: 'the look and brand kit a new project offers', label: 'what a new project offers at its start',
+    move: { way: 'stays', why: 'The look and brand kit that a project was started with are not offered on its page again. Choose them there.' } },
 
   // What the person made that belongs to no project. The safety copies carry every key that has a `list`.
   { kind: 'key', name: 'gimpshop:customPresets', holds: 'the person’s looks from Adjust', label: 'looks from Adjust', move: ALONG, list: { rows: 'by-id' } },

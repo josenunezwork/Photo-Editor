@@ -506,6 +506,7 @@ import { transformMeasurement } from './overlay/rectMeasurementPlacement';
 import { CropActionStripSeat } from './overlay/CropActionStripSeat';
 import { InlineTextSeat } from './overlay/InlineTextSeat';
 import { ArchiveImportDialogs, type ProjectRestoreProgress } from './ArchiveImportDialogs';
+import { openWithProjectLink } from './recoveryProjectLink';
 import { useTiledSessionRestore } from './hooks/useTiledSessionRestore';
 import { useContentAwareScale } from './hooks/useContentAwareScale';
 import { useRunningJobUndo } from './hooks/useRunningJobUndo';
@@ -5024,13 +5025,13 @@ export function CanvasView() {
         } else {
           const fileName = (session.name.trim() || 'Recovered session') + PROJECT_FILE_EXTENSION;
           const file = new File([uint8ArrayToArrayBuffer(session.archive)], fileName, { type: 'application/x-gimpshop' });
-          await openProject(file, {
+          await openWithProjectLink(session.projectLink, () => openProject(file, {
             announce: false,
             dirty: true,
             rememberRecent: false,
             savedProjectName: null,
             transitionToken,
-          });
+          }));
         }
       }, {
         allowSessionByteCeiling: true,

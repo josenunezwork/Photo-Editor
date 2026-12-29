@@ -14,6 +14,7 @@ import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_WIDTH_MD
 import { DialogChecklist, type DialogFact } from '@/ui/primitives/dialogParts';
 import { BackupProgress } from '@/ui/projects/ProjectBackupParts';
 import type { SafetyCopiesView } from '@/lib/shell/safetyCopiesOpen';
+import type { FoundProjects, OwnThingsBack } from './ownThingsHere';
 import { chooseCopiesFolder, useSafetyCopiesLine } from './SafetyCopies';
 import { SAFETY_COPIES_COPY as COPY, foundCopyNote, renewedText, uncopiedText } from './safetyCopiesCopy';
 import {
@@ -95,9 +96,9 @@ function Folder({ onBringBack, onClose }: { onBringBack: () => void; onClose: ()
 }
 
 type Step = { kind: 'choose'; empty?: string } | { kind: 'looking' }
-  | { kind: 'list'; handle: FileSystemDirectoryHandle; folder: SafetyCopyFolder; copies: readonly FoundCopy[]; own: readonly OwnThings[]; ownUnread: number }
+  | { kind: 'list'; handle: FileSystemDirectoryHandle; folder: SafetyCopyFolder; copies: readonly FoundCopy[]; own: readonly OwnThings[]; ownUnread: number; found: FoundProjects; ownUpdates: readonly string[] }
   | { kind: 'working'; handle: FileSystemDirectoryHandle; progress: BringBackProgress | null; abort: AbortController }
-  | { kind: 'done'; handle: FileSystemDirectoryHandle; projects: number; photos: number; trouble: readonly DialogFact[]; replaced: number; own: { readonly came: readonly string[]; readonly stayed: readonly string[] } | null };
+  | { kind: 'done'; handle: FileSystemDirectoryHandle; projects: number; photos: number; trouble: readonly DialogFact[]; updated: readonly string[]; wentOn: readonly string[]; own: OwnThingsBack | null };
 
 function BringBack({ onBack, onClose }: { onBack: (() => void) | null; onClose: () => void }) {
   const remembered = useSafetyCopies(state => state.folder);
@@ -117,7 +118,7 @@ function BringBack({ onBack, onClose }: { onBack: (() => void) | null; onClose: 
       const found = await findCopies(handle);
       if (!live.current) return;
       if (!found || (found.copies.length === 0 && found.own.length === 0)) { setStep({ kind: 'choose', empty: handle.name }); return; }
-      setChosen(new Set(found.copies.filter(entry => entry.state === 'away' || (entry.state === 'newer' && entry.copy !== null)).map(entry => entry.id)));
+      setChosen(new Set(found.copies.filter(entry => entry.state === 'away' || entry.state === 'half' || (entry.state === 'newer' && entry.copy !== null)).map(entry => entry.id)));
       setWithOwn(found.own.length > 0);
       setStep({ kind: 'list', handle, ...found });
     } catch (error) {
@@ -137,14 +138,14 @@ function BringBack({ onBack, onClose }: { onBack: (() => void) | null; onClose: 
 
   const bring = async (from: Extract<Step, { kind: 'list' }>) => {
     const abort = new AbortController();
-    const copies = from.copies.flatMap(entry => entry.copy && chosen.has(entry.id) ? [{ copy: entry.copy, replaces: entry.replaces }] : []);
+    const copies = from.copies.flatMap(entry => entry.copy && chosen.has(entry.id) ? [{ copy: entry.copy, updates: entry.updates }] : []);
     const own = withOwn ? from.own : [];
     if (copies.length === 0 && own.length === 0) return;
     setFailed(null);
     setStep({ kind: 'working', handle: from.handle, progress: null, abort });
     let results: Awaited<ReturnType<typeof bringBackCopies>>;
     try {
-      results = await bringBackCopies(from.handle, from.folder, copies, own, abort.signal, progress => {
+      results = await bringBackCopies(from.handle, from.folder, copies, own, from.found, abort.signal, progress => {
         if (live.current) setStep({ kind: 'working', handle: from.handle, progress, abort });
       });
     } catch (error) {
@@ -153,17 +154,22 @@ function BringBack({ onBack, onClose }: { onBack: (() => void) | null; onClose: 
     }
     if (!live.current) return;
     if (results.projects.length === 0 && !results.own) { setStep(from); return; }
-    const trouble = results.projects.flatMap(({ name, back, beside }): DialogFact[] => back === null ? [{ label: name, value: COPY.projectFailed, tone: 'warn' }] : [
+    const trouble = results.projects.flatMap(({ name, back, beside, unchanged, updated }): DialogFact[] => back === null ? [{ label: name, value: COPY.projectFailed, tone: 'warn' }] : [
       ...(beside ? [{ label: name, value: COPY.broughtBeside, tone: 'warn' as const }] : []),
+      ...(unchanged ? [{ label: name, value: COPY.unchanged, tone: 'warn' as const }] : []),
+      ...(updated?.onlyHere ?? []).map((title): DialogFact => ({ label: `${name}: ${title} ${COPY.onlyHere}`, tone: 'warn' })),
       ...back.result.skipped.map((photo): DialogFact => ({ label: `${name}: ${photo.title}. ${photo.reason}`, tone: 'warn' })),
     ]);
-    setStep({ kind: 'done', handle: from.handle, trouble, projects: results.projects.filter(({ back }) => back !== null).length,
-      own: results.own, replaced: results.projects.filter(({ replaced }) => replaced).length, photos: results.projects.reduce((sum, { back }) => sum + (back?.result.added ?? 0), 0) });
+    const added = results.projects.filter(({ back, updated, unchanged }) => back !== null && !updated && !unchanged);
+    setStep({ kind: 'done', handle: from.handle, trouble, own: results.own,
+      projects: added.length, photos: added.reduce((sum, { back }) => sum + (back?.result.added ?? 0), 0),
+      updated: results.projects.flatMap(({ updated }) => updated ? [updated.name] : []), wentOn: results.projects.flatMap(({ name, wentOn }) => wentOn ? [name] : []) });
   };
 
   const listed = step.kind === 'list' ? step.copies.filter(found => found.state !== 'here') : [];
   const isEarlier = ({ state }: FoundCopy) => state === 'older' || state === 'earlier';
-  const [shown, earlier] = [listed.filter(found => !isEarlier(found)), listed.filter(isEarlier)];
+  const isUpdate = (found: FoundCopy) => found.copy !== null && found.updates !== undefined;
+  const [shown, updates, earlier] = [listed.filter(found => !isEarlier(found) && !isUpdate(found)), listed.filter(isUpdate), listed.filter(isEarlier)];
   const toggle = (id: string) => setChosen(before => {
     const next = new Set(before);
     if (!next.delete(id)) next.add(id);
@@ -190,7 +196,14 @@ function BringBack({ onBack, onClose }: { onBack: (() => void) | null; onClose: 
       {failed ? <p className="text-[12px] leading-5 text-danger" role="alert">{failed}</p> : null}
       {step.kind === 'looking' ? <p aria-live="polite" className={TEXT}>{COPY.looking}</p> : null}
       {step.kind === 'list' ? <>
-        {shown.length > 0 ? <CopyList chosen={chosen} copies={shown} label={COPY.bringTitle} onToggle={toggle} /> : null}
+        {shown.length > 0 ? <section className="space-y-1.5">
+          {updates.length > 0 ? <h3 className="text-[12px] text-secondary">{COPY.newTitle}</h3> : null}
+          <CopyList chosen={chosen} copies={shown} label={COPY.newTitle} onToggle={toggle} />
+        </section> : null}
+        {updates.length > 0 ? <section className="space-y-1.5" data-safety-copies-updates="true">
+          <h3 className="text-[12px] text-secondary">{COPY.updatesTitle}</h3>
+          <CopyList chosen={chosen} copies={updates} label={COPY.updatesTitle} onToggle={toggle} />
+        </section> : null}
         {step.copies.some(found => found.state === 'here') ? <p className={TEXT} data-safety-copies-same="true">{COPY.same(new Set(step.copies.flatMap(found => found.state === 'here' ? [found.copy.manifest.project.name] : [])).size)}</p> : null}
         {earlier.length > 0 ? <details className={TEXT} data-safety-copies-earlier="true">
           <summary className="focus-ring cursor-pointer rounded-inner hover:text-primary">{COPY.earlier(earlier.length)}</summary>
@@ -198,20 +211,24 @@ function BringBack({ onBack, onClose }: { onBack: (() => void) | null; onClose: 
         </details> : null}
         {step.own.length > 0 ? <div className="rounded-floating bg-control-fill px-3" data-safety-copies-own="true">
           <Checkbox checked={withOwn} description={ownText(step.own)} label={COPY.own} onChange={() => setWithOwn(on => !on)} />
+          {withOwn && step.ownUpdates.length > 0 ? <p className="pb-2 text-[12px] leading-5 text-primary" data-safety-copies-own-updates="true">{COPY.updatesTitle}: {step.ownUpdates.join('. ')}.</p> : null}
         </div> : null}
         {step.ownUnread > 0 ? <p className={TEXT}>{COPY.ownUnread}</p> : null}
-        <p className={TEXT}>{COPY.beside}</p>
+        {shown.length > 0 ? <p className={TEXT}>{COPY.beside}</p> : null}
+        {updates.length > 0 ? <p className={TEXT}>{COPY.updates}</p> : null}
         <WhatStays title={COPY.staysThere} />
       </> : null}
       {step.kind === 'working' ? <BackupProgress done={step.progress ? step.progress.project + step.progress.done / Math.max(1, step.progress.total) : 0}
         label={COPY.progressLabel} total={step.progress?.projects ?? 1}
         text={step.abort.signal.aborted ? COPY.stopping : step.progress ? COPY.progress(step.progress.name, step.progress.project, step.progress.projects, step.progress.done, step.progress.total) : COPY.progressLabel} /> : null}
       {step.kind === 'done' ? <>
-        <p className="text-[13px] leading-5 text-primary" role="status">{step.projects > 0 ? COPY.broughtBack(step.projects, step.photos) : step.own ? COPY.ownOnly : COPY.noneBroughtBack}{step.replaced > 0 ? ` ${COPY.replaced(step.replaced)}` : ''}</p>
+        <p className="text-[13px] leading-5 text-primary" role="status">{[step.projects > 0 ? COPY.broughtBack(step.projects, step.photos) : step.updated.length > 0 ? '' : step.own ? COPY.ownOnly : COPY.noneBroughtBack,
+          step.wentOn.length > 0 ? COPY.wentOn(step.wentOn) : '', step.updated.length > 0 ? COPY.updated(step.updated) : ''].filter(Boolean).join(' ')}</p>
         {step.trouble.length > 0 ? <section><h3 className="mb-1.5 text-[12px] text-secondary">{COPY.notAll}</h3><DialogChecklist facts={step.trouble} label={COPY.notAll} /></section> : null}
-        {step.own ? <section data-safety-copies-own="true"><h3 className="mb-1.5 text-[12px] text-secondary">{COPY.ownCame}</h3>
-          {step.own.came.length > 0 ? <DialogChecklist facts={step.own.came.map((label): DialogFact => ({ label, tone: 'success' }))} label={COPY.ownCame} /> : <p className={TEXT}>{COPY.ownSame}</p>}
+        {step.own && (step.own.came.length > 0 || step.own.updated.length + step.own.stayed.length === 0) ? <section data-safety-copies-own="true"><h3 className="mb-1.5 text-[12px] text-secondary">{COPY.ownCame}</h3>
+          {step.own.came.length > 0 ? <DialogChecklist facts={step.own.came.map((label): DialogFact => ({ label, tone: 'success' }))} label={COPY.ownCame} /> : step.own.updated.length + step.own.stayed.length === 0 ? <p className={TEXT}>{COPY.ownSame}</p> : null}
         </section> : null}
+        {step.own?.updated.length ? <section><h3 className="mb-1.5 text-[12px] text-secondary">{COPY.ownUpdated}</h3><DialogChecklist facts={step.own.updated.map((label): DialogFact => ({ label, tone: 'success' }))} label={COPY.ownUpdated} /></section> : null}
         {step.own?.stayed.length ? <section><h3 className="mb-1.5 text-[12px] text-secondary">{COPY.ownStayed}</h3><DialogChecklist facts={step.own.stayed.map((label): DialogFact => ({ label, tone: 'warn' }))} label={COPY.ownStayed} /></section> : null}
         <WhatStays title={COPY.staysThere} />
         {remembered?.on ? null : <p className={TEXT}>{COPY.keepHere(step.handle.name)}</p>}

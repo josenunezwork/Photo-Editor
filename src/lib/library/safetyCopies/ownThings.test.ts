@@ -4,8 +4,9 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { LOCAL_STORES, type LocalStore } from '@/lib/platform/localStores';
 import { contentHash, differenceText, relationOf } from './copyContent';
 import { copyProject, type CopiedProject } from './copyProject';
-import { mergeOwnList, ownRows, OWN_LISTS, whatStays } from './ownThings';
+import { mergeOwnList, ownRows, OWN_LISTS, whatStays, type RowRelation } from './ownThings';
 import { ownThingsDevices, readOwnPart, readOwnThings, storeOwnPart, writeOwnThings } from './ownThingsFolder';
+import { pairPhotos, photosToPair } from './pairPhotos';
 import { Disk } from './safetyCopyDisk.fixture';
 import { openSafetyCopyFolder, readSafetyCopy, type SafetyCopy, type SafetyCopyFolder } from './safetyCopyFolder';
 
@@ -26,20 +27,21 @@ describe('things that belong to no project', () => {
     expect(whatStays().flatMap(({ what }) => what.split(', ')).filter(what => along.has(what))).toEqual([]);
   });
 
-  it('adds what is missing, keeps what is here, and says what stayed', () => {
-    const here = list({ id: 'a', label: 'Warm' }, { broken: true }, { id: 'c', label: 'Mine' });
-    const merged = mergeOwnList(here, list({ id: 'a', label: 'Warm' }, { id: 'b', label: 'Cool' }, { id: 'b', label: 'Cool' }, { id: 'c', label: 'Theirs' }, { id: 'd', label: 'Gone' }), byId, id => id === 'd');
-    expect(JSON.parse(merged.next!)).toEqual([{ id: 'a', label: 'Warm' }, { broken: true }, { id: 'c', label: 'Mine' }, { id: 'b', label: 'Cool' }]);
+  const relations = (given: Record<string, RowRelation>) => ({ relationOf: (id: string) => given[id] ?? 'new' as const });
+
+  it('adds what is missing, takes a later state, and says what stayed', () => {
+    const here = list({ id: 'a', label: 'Warm' }, { broken: true }, { id: 'c', label: 'Mine' }, { id: 'e', label: 'Old' });
+    const there = list({ id: 'a', label: 'Warm' }, { id: 'b', label: 'Cool' }, { id: 'b', label: 'Cool' }, { id: 'c', label: 'Theirs' }, { id: 'd', label: 'Gone' }, { id: 'e', label: 'New' });
+    const merged = mergeOwnList(here, there, byId, relations({ a: 'same', c: 'both', d: 'deleted', e: 'newer' }));
+    expect(JSON.parse(merged.next!)).toEqual([{ id: 'a', label: 'Warm' }, { broken: true }, { id: 'c', label: 'Mine' }, { id: 'e', label: 'New' }, { id: 'b', label: 'Cool' }]);
     expect(merged.stayed).toEqual([{ name: 'Theirs', why: 'differs' }, { name: 'Gone', why: 'deleted' }]);
+    expect(merged.updated.map(({ row }) => row.name)).toEqual(['New']);
   });
 
-  it('takes a kit only when it is newer, and never writes over a list it cannot read', () => {
-    const kits = (updatedAt: number, name: string) => JSON.stringify({ schema: 's', revision: 3, kits: [{ id: 'k', name, updatedAt }] });
-    const shape = { rows: 'by-id', field: 'kits' } as const;
-    expect(JSON.parse(mergeOwnList(kits(1, 'Old'), kits(2, 'New'), shape).next!)).toEqual(JSON.parse(kits(2, 'New')));
-    expect(mergeOwnList(kits(2, 'New'), kits(1, 'Old'), shape).next).toBeNull();
-    expect(mergeOwnList('{"kits":7}', kits(1, 'Old'), shape)).toMatchObject({ next: null, stayed: [{ why: 'refused' }] });
-    expect(mergeOwnList(list('#111111'), list('#222222', '#333333'), { rows: 'words', most: 2 })).toMatchObject({ next: list('#111111', '#222222'), stayed: [{ why: 'full' }] });
+  it('never writes over a list it cannot read, and stops at a full one', () => {
+    const kits = JSON.stringify({ kits: [{ id: 'k', name: 'Old' }] });
+    expect(mergeOwnList('{"kits":7}', kits, { rows: 'by-id', field: 'kits' }, relations({}))).toMatchObject({ next: null, stayed: [{ why: 'refused' }] });
+    expect(mergeOwnList(list('#111111'), list('#222222', '#333333'), { rows: 'words', most: 2 }, relations({}))).toMatchObject({ next: list('#111111', '#222222'), stayed: [{ why: 'full' }] });
     expect(ownRows('{"#111111":"Ink"}', { rows: 'names' })).toEqual([{ id: '#111111', name: 'Ink', value: 'Ink' }]);
   });
 });
@@ -97,5 +99,10 @@ describe('a project that comes home', () => {
     expect(differenceText(changed.copy, marked)).toBe('1 photo edited');
     const both = await copy(project('a', 'three'), first.next, 'mac');
     expect(relationOf(await facts(changed.copy), await facts(both.copy))).toBe('both');
+    // The photo is known again by the file it had, whatever its id and name are now.
+    const renamed = { ...changed.copy.manifest.documents[0]!, title: 'cup' };
+    expect(pairPhotos(photosToPair([renamed], changed.copy.photos), photosToPair(first.copy.manifest.documents, first.copy.photos)).get(renamed.id)?.id).toBe('a-photo');
+    // A state that came again is in both pasts, and nothing says which one is later.
+    expect(relationOf({ hash: 'x', past: ['y'] }, { hash: 'y', past: ['x'] })).toBe('both');
   });
 });

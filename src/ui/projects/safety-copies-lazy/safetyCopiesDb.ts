@@ -119,23 +119,29 @@ export const loadDeviceId = (): Promise<string> => database.transact(FOLDER, 're
   return id;
 });
 
+/** The photo each entry of the copy becomes here, and the file it had: `[id here, file]` by the id in the copy. */
+export type StartedPhotos = Readonly<Record<string, readonly [string, string]>>;
+export interface StartedProject { readonly copyId: string; readonly photos: StartedPhotos }
+
 /**
  * Projects whose bringing back began and did not end, because the app was closed or the computer stopped: from which copy
- * each came. Kept here and not in `localStorage`, which loses its last seconds when the browser is killed.
+ * each came, and which photo is which. With it the same copy goes on in the same project. Kept here and not in
+ * `localStorage`, which loses its last seconds when the browser is killed.
  */
-const startedIn = async (tx: IDBTransaction): Promise<Record<string, string>> => {
+const startedIn = async (tx: IDBTransaction): Promise<Record<string, StartedProject>> => {
   const stored = await idbRequestResult<unknown>(tx.objectStore(FOLDER).get(STARTED), FAILED);
-  return isRecord(stored) ? Object.fromEntries(Object.entries(stored).filter((row): row is [string, string] => typeof row[1] === 'string')) : {};
+  return isRecord(stored) ? Object.fromEntries(Object.entries(stored).filter((row): row is [string, StartedProject] =>
+    isRecord(row[1]) && areTexts(row[1].copyId) && isRecord(row[1].photos)
+    && Object.values(row[1].photos).every(photo => Array.isArray(photo) && photo.length === 2 && areTexts(...photo as unknown[])))) : {};
 };
 
-export const rememberStarted = (projectId: string, copyId: string): Promise<void> => database.transact(FOLDER, 'readwrite', async tx => {
-  await idbRequestResult(tx.objectStore(FOLDER).put({ ...await startedIn(tx), [projectId]: copyId }, STARTED), FAILED);
+export const rememberStarted = (projectId: string, started: StartedProject): Promise<void> => database.transact(FOLDER, 'readwrite', async tx => {
+  await idbRequestResult(tx.objectStore(FOLDER).put({ ...await startedIn(tx), [projectId]: started }, STARTED), FAILED);
 });
 
-export const forgetStarted = (projectIds: readonly string[]): Promise<void> => database.transact(FOLDER, 'readwrite', async tx => {
-  const left = Object.entries(await startedIn(tx)).filter(([id]) => !projectIds.includes(id));
-  await idbRequestResult(tx.objectStore(FOLDER).put(Object.fromEntries(left), STARTED), FAILED);
+export const forgetStarted = (projectId: string): Promise<void> => database.transact(FOLDER, 'readwrite', async tx => {
+  const { [projectId]: _done, ...left } = await startedIn(tx);
+  await idbRequestResult(tx.objectStore(FOLDER).put(left, STARTED), FAILED);
 });
 
-export const startedFrom = (copyId: string): Promise<string[]> => database.transact(FOLDER, 'readonly', async tx =>
-  Object.entries(await startedIn(tx)).flatMap(([id, from]) => from === copyId ? [id] : []));
+export const loadStarted = (): Promise<Record<string, StartedProject>> => database.transact(FOLDER, 'readonly', startedIn);

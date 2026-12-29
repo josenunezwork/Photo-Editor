@@ -33,6 +33,8 @@ export interface SafetyCopyPhoto {
   readonly bytes: number;
   readonly key: string;
   readonly entry: string;
+  /** The files of its earlier states, oldest first: ids are new on every computer, so this is how a photo is known again. */
+  readonly past?: readonly string[];
 }
 
 /** The copy a project was brought back from, or went on from, and which write of it. */
@@ -365,7 +367,8 @@ export async function readSafetyCopy(folder: SafetyCopyFolder, id: string): Prom
     for (const [ref, photo] of Object.entries(body.photos)) {
       if (!isRecord(photo) || typeof photo.file !== 'string' || !PHOTO_FILE.test(photo.file) || typeof photo.bytes !== 'number'
         || typeof photo.key !== 'string' || typeof photo.entry !== 'string') return 'damaged';
-      photos[ref] = { file: photo.file, bytes: photo.bytes, key: photo.key, entry: photo.entry };
+      photos[ref] = { file: photo.file, bytes: photo.bytes, key: photo.key, entry: photo.entry,
+        ...(Array.isArray(photo.past) ? { past: photo.past.filter(file => typeof file === 'string') } : {}) };
     }
     const from = body.cameFrom;
     const cameFrom = isRecord(from) && typeof from.copyId === 'string' && typeof from.writeId === 'string' ? { copyId: from.copyId, writeId: from.writeId } : undefined;
