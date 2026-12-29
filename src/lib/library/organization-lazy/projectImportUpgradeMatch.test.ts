@@ -202,7 +202,7 @@ describe('findImportUpgradeMatches', () => {
     ]);
   });
 
-  it('offers a new file of the same name and pixel size, as one of another size', async () => {
+  it('offers a new file of the same name and pixel size, but never ticks it, also when it looks alike', async () => {
     const existing = [
       makePhoto('ex-same', 'SKU-550', 1000, 1000),
       makePhoto('ex-larger', 'SKU-551', 320, 320),
@@ -218,7 +218,7 @@ describe('findImportUpgradeMatches', () => {
       evaluateVisualMismatches: async candidates => new Map(candidates.map(pair => [pair.existingId, false])),
     });
 
-    expect(pairs.map(pair => pair.existingId)).toEqual(['ex-same', 'ex-larger']);
+    expect(pairs.map(pair => [pair.existingId, pair.defaultSelected])).toEqual([['ex-same', false], ['ex-larger', true]]);
   });
 
   it('lists visually different pictures unticked by default while keeping matching pictures ticked', async () => {

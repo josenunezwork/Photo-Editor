@@ -24,10 +24,14 @@ import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { earlierVersionCount } from '@/ui/projects/projectPhotoCardMeta';
 import type { ProjectImportResultDialogProps } from './ProjectImportResultDialog';
 import { ProgressStatus } from '@/ui/projects/ProgressStatus';
+import type { ImportUpgradeMatchPair } from '@/lib/library/organization-lazy/projectImportUpgradeMatch';
+
+const isSameSizeLookAlike = (pair: ImportUpgradeMatchPair): boolean =>
+  pair.sizeChange === 'same' && !pair.looksDifferent && !pair.comparisonUnavailable && !pair.matchedAsCopy;
 
 /**
  * Confirms which incoming stem matches should replace existing project photos
- * as new versions. Smaller or reshaped files start unticked with an explicit
+ * as new versions. Smaller, reshaped and same-size files start unticked with an explicit
  * warning, and the current photo remains restorable in Versions.
  */
 export function ProjectImportUpgradeDialog({ result, review, workflow }: ProjectImportResultDialogProps) {
@@ -66,6 +70,12 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
   );
   const safePairIds = useMemo(
     () => pairs.filter(pair => pair.defaultSelected).map(pair => pair.existingId),
+    [pairs],
+  );
+
+  // Never ticked beforehand: the person ticks them, one by one or together after looking at them.
+  const sameSizePairIds = useMemo(
+    () => pairs.filter(isSameSizeLookAlike).map(pair => pair.existingId),
     [pairs],
   );
 
@@ -139,6 +149,16 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
                   >
                     {COPY.selectAll}
                   </button>
+                  {sameSizePairIds.length > 0 ? (
+                    <button
+                      type="button"
+                      disabled={replacing !== null}
+                      className="btn btn-quiet focus-ring mo-press rounded bg-button-fill px-2 py-1 font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+                      onClick={() => setSelectedIds(current => new Set([...current, ...sameSizePairIds]))}
+                    >
+                      {COPY.selectSameSize(sameSizePairIds.length)}
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     disabled={replacing !== null || selectedIds.size === 0}
@@ -248,6 +268,14 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
                         className="mt-2.5 rounded bg-warn-surface px-2.5 py-1.5 text-[11px] text-primary"
                       >
                         {COPY.hasEditsNote}
+                      </p>
+                    ) : null}
+                    {isSameSizeLookAlike(pair) ? (
+                      <p
+                        data-import-upgrade-same-size
+                        className="mt-2.5 rounded bg-warn-surface px-2.5 py-1.5 text-[11px] text-primary"
+                      >
+                        {COPY.sameSizeNote}
                       </p>
                     ) : null}
                     {pair.looksDifferent ? (

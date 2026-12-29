@@ -81,7 +81,8 @@ export const PROJECT_IMPORT_UPGRADE_COPY = {
   closeDialog: 'Close',
   dialogDescription:
     'Each selected photo gets the new file as its current version. Ratings, flags and details stay on the photo, and the current photo stays in Versions. You can undo this.',
-  selectAll: 'Select All Safe Matches',
+  selectAll: 'Select All Larger Files',
+  selectSameSize: (count: number): string => `Select ${count.toLocaleString()} of the Same Size`,
   clearSelection: 'Clear Selection',
   selectionSummary: (selected: number, total: number): string =>
     `${selected.toLocaleString()} of ${total.toLocaleString()} selected`,
@@ -102,6 +103,7 @@ export const PROJECT_IMPORT_UPGRADE_COPY = {
     afterHeight: number,
   ): string =>
     `Replace “${title}” (${arrowText(dimensionText(beforeWidth, beforeHeight), dimensionText(afterWidth, afterHeight))})`,
+  sameSizeNote: 'Same size as the current photo. Check that it is the same product',
   copyMatchNote: 'Named as a copy: check it is the same photo',
   differentPictureNote: 'Looks like a different picture',
   uncomparedPictureNote: 'Couldn’t compare these pictures',

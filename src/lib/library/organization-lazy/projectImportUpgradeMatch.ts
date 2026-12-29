@@ -305,7 +305,9 @@ export async function findImportUpgradeMatches(
       incoming.ref.height,
     );
     const matchedAsCopy = existing.exactStem !== incoming.exactStem;
-    const canAutoSelect = classification.defaultSelected && !matchedAsCopy;
+    // A larger file under the same name is a better copy; one of the same size may as well be another product, and no
+    // comparison of small pictures sees another label.
+    const canAutoSelect = classification.defaultSelected && classification.sizeChange !== 'same' && !matchedAsCopy;
     candidates.push({
       canAutoSelect,
       pair: {
