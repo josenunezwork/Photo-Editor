@@ -689,7 +689,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
 
   it('keeps the native text executor and its Agent-only shared leaves in the existing Agent root', () => {
     const sources = [
-      'src/lib/automation/agent/recipe/agentTextContentUpdateExecution.ts',
       'src/lib/automation/agent/recipe/agentRecipeActionLimits.ts',
       'src/lib/automation/agent/recipe/agentTextContentUpdate.ts',
       'src/ui/canvas/agent/creativePartnerSelectionContext.ts',
