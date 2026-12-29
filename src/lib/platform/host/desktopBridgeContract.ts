@@ -230,6 +230,8 @@ export interface DesktopAiRunRequest {
   readonly effort?: (typeof DESKTOP_AI_EFFORTS)[number];
   /** Only for claude: all it is told besides the prompt, instead of its own instructions and the person's settings and notes. */
   readonly system?: string;
+  /** Sends `ai.wrote` while the answer is written, where the command gives it in pieces (claude, ollama). It changes nothing of what is asked. */
+  readonly pieces?: true;
 }
 
 // --- One-app sections (docs/adr/0272-draft-adr-bridge-channels-for-accounts-key-hint-and-test-and.md): accounts, key hint and test, engine setup ------
@@ -1160,7 +1162,7 @@ export const DESKTOP_CHANNELS = Object.freeze({
   'ai.run': {
     section: 'ai',
     request: (input: unknown): DesktopAiRunRequest | undefined => {
-      if (!hasExactKeys(input, ['runId', 'id', 'prompt', 'timeoutMs'], ['model', 'images', 'effort', 'system'])) return undefined;
+      if (!hasExactKeys(input, ['runId', 'id', 'prompt', 'timeoutMs'], ['model', 'images', 'effort', 'system', 'pieces'])) return undefined;
       const { runId, id, prompt, timeoutMs } = input;
       if (!isGrantId(runId) || !isAiId(id) || !isAiPrompt(prompt)) return undefined;
       if (!isCount(timeoutMs, DESKTOP_AI_MAX_TIMEOUT_MS) || timeoutMs < DESKTOP_AI_MIN_TIMEOUT_MS) return undefined;
@@ -1169,12 +1171,14 @@ export const DESKTOP_CHANNELS = Object.freeze({
       if ((has('effort') || has('system')) && id !== 'claude') return undefined;
       if (has('effort') && !isOneOf(DESKTOP_AI_EFFORTS, input.effort)) return undefined;
       if (has('system') && !(isAiPrompt(input.system) && input.system.length <= DESKTOP_MAX_AI_SYSTEM_LENGTH)) return undefined;
+      if (has('pieces') && input.pieces !== true) return undefined;
       if (has('images') && !(arrayOf(input.images, DESKTOP_MAX_AI_IMAGES, isNonEmptyBytes) && withinTransferCap(input.images.map(bytes => ({ bytes }))))) return undefined;
       return {
         runId, id, prompt, timeoutMs,
         ...(has('model') ? { model: input.model as string } : {}),
         ...(has('effort') ? { effort: input.effort as DesktopAiRunRequest['effort'] } : {}),
         ...(has('system') ? { system: input.system as string } : {}),
+        ...(has('pieces') ? { pieces: true as const } : {}),
         ...(has('images') ? { images: [...(input.images as readonly Uint8Array[])] } : {}),
       };
     },
@@ -1311,6 +1315,8 @@ export interface DesktopEventTable {
   readonly 'notify.clicked': { readonly tag: string };
   readonly 'files.opened': { readonly count: number };
   readonly 'accounts.changed': DesktopAccountList;
+  /** A piece of an answer, as it arrives; only for an `ai.run` that asked for `pieces`. The whole answer still comes at the end, and only that one counts. */
+  readonly 'ai.wrote': { readonly runId: string; readonly text: string };
 }
 export type DesktopEvent = keyof DesktopEventTable;
 
@@ -1338,6 +1344,14 @@ export const DESKTOP_EVENTS = Object.freeze({
     ),
   },
   'accounts.changed': { section: 'accounts', parse: accountList },
+  'ai.wrote': {
+    section: 'ai',
+    parse: (input: unknown): DesktopEventTable['ai.wrote'] | undefined => (
+      hasExactKeys(input, ['runId', 'text']) && isGrantId(input.runId) && typeof input.text === 'string' && input.text.length > 0 && input.text.length <= DESKTOP_MAX_AI_REPLY_LENGTH
+        ? { runId: input.runId, text: input.text }
+        : undefined
+    ),
+  },
   'files.opened': {
     section: 'files',
     parse: (input: unknown): DesktopEventTable['files.opened'] | undefined => (

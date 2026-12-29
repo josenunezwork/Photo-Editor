@@ -154,6 +154,8 @@ export interface PlatformAiSection {
   readonly list: Call<'ai.list'>;
   readonly run: Call<'ai.run'>;
   readonly cancel: Call<'ai.cancel'>;
+  /** Pieces of the answers of runs that asked for them; missing where nothing hands them on. */
+  onWrote?(listener: (piece: DesktopEventTable['ai.wrote']) => void): Unsubscribe;
 }
 
 /** The system Photos picker; a person's click only. */
