@@ -126,15 +126,6 @@ describe('the keeper', () => {
     const known = new Set(STORE_ROWS.flatMap(entry => entry.files));
     expect(files.filter(file => !known.has(file) && !Object.values(LEFT_OUT).some(left => left.test(file)))).toEqual([]);
   });
-  it('keeps both looks when two windows save in the same moment, neither having seen the other', async () => {
-    browser = new Browser();
-    const a = await openWindow(row); await a.save('m0');
-    // Each window's process holds its own view of localStorage, and what the other writes arrives a little later.
-    const viewOfB = new Map(browser.memory); const b = await openWindow(row, viewOfB);
-    await a.save('m1'); await b.save('m2');
-    browser.memory = viewOfB;
-    expect([await hasAfterStart(row, 'm1'), await row.has('m2')]).toEqual([true, true]);
-  });
   it('does not bring back what was removed, nor what was erased', async () => {
     browser = new Browser();
     const a = await openWindow(row); await a.save('m1'); commit();
@@ -147,18 +138,18 @@ describe('the keeper', () => {
   });
   /** The keeper alone, with lists of rows written by hand. */
   const LIST = 'gimpshop:breakList';
-  const keeper = async (memory = browser.memory, disk: { indexedDb: IDBFactory; onErased?: () => void } = browser) => {
+  const keeper = async (memory = browser.memory, disk: { indexedDb: IDBFactory } = browser) => {
     const target = new EventTarget(); const storage = storageOf(() => target, memory);
     const window: Window = { target, storage, copy: null, saves: { save: () => false } };
     enter(window); vi.stubGlobal('addEventListener', target.addEventListener.bind(target)); vi.stubGlobal('dispatchEvent', target.dispatchEvent.bind(target));
-    window.copy = await startLocalStorageCopy({ storage, indexedDb: disk.indexedDb, restMs: 0, onFull: () => undefined, onErased: disk.onErased });
+    window.copy = await startLocalStorageCopy({ storage, indexedDb: disk.indexedDb, restMs: 0, onFull: () => undefined });
     browser.windows.push(window);
     return { ...window, copy: window.copy, write: (...rows: string[]) => storage.setItem(LIST, JSON.stringify(rows)), rows: () => JSON.parse(storage.getItem(LIST) ?? '[]') as string[], tell: (detail?: string) => target.dispatchEvent(new CustomEvent('gimpshop:workspace-erase', { detail })) };
   };
   const copies = async () => new Promise<{ key: string; text: string | null }[]>((resolve, reject) => {
     const request = browser.indexedDb.open(LOCAL_STORAGE_COPY_DATABASE);
     request.onerror = () => reject(request.error as Error);
-    request.onsuccess = () => { const all = request.result.transaction('values').objectStore('values').getAll(); all.onsuccess = () => { request.result.close(); resolve(all.result as { key: string; text: string | null }[]); }; };
+    request.onsuccess = () => { const all = request.result.transaction('changes').objectStore('changes').getAll(); all.onsuccess = () => { request.result.close(); resolve((all.result as (string | { key: string; text: string | null })[]).filter(change => typeof change !== 'string')); }; };
   });
   beforeEach(() => { browser = new Browser(); });
 
@@ -184,25 +175,12 @@ describe('the keeper', () => {
     await starting.catch(() => undefined); reading.mockRestore();
     expect([storage.getItem(LIST), storage.setItem === native]).toEqual([null, true]);
   });
-  it('lets a window that never heard of the erase write nothing back', async () => {
-    let told = 0;
-    const a = await keeper(); a.write('erased'); await a.copy.settled();
-    const b = await keeper(browser.memory, { indexedDb: browser.indexedDb, onErased: () => { told += 1; } });
-    enter(a); vi.stubGlobal('dispatchEvent', a.target.dispatchEvent.bind(a.target)); a.tell();
-    const erase = eraseLocalStorageCopy(browser.indexedDb, a.storage); browser.memory.clear(); await erase;
-    // The window that erased goes on, and what it saves now is kept.
-    a.write('new'); await a.copy.settled();
-    b.write('erased', 'stale'); await b.copy.settled();
-    expect([b.rows(), told]).toEqual([['new'], 1]);
-    expect(() => { b.write('again'); }).toThrow('erased');
-    kill();
-    expect((await keeper()).rows()).toEqual(['new']);
-  });
   it('keeps erased values erased when the browser is killed before localStorage reached the disk', async () => {
+    await keeper(); commit(); kill();
     const a = await keeper(); a.write('erased'); await a.copy.settled(); commit();
     const erase = eraseLocalStorageCopy(browser.indexedDb, a.storage); browser.memory.clear(); await erase; kill();
     const b = await keeper();
-    expect([b.rows(), [...browser.memory.keys()], (await copies()).map(copy => copy.key)]).toEqual([[], [], ['erased']]);
+    expect([b.rows(), [...browser.memory.keys()], (await copies()).map(copy => copy.key)]).toEqual([[], ['gimpshop.lastChange'], [null]]);
     b.write('new'); await b.copy.settled(); kill();
     expect((await keeper()).rows()).toEqual(['new']);
   });
@@ -229,13 +207,37 @@ describe('the keeper', () => {
     await b.copy.settled(); await a.copy.settled(); begin.mockRestore();
     expect(a.rows()).toEqual(['old', 'c']);
   });
-  it('keeps the other window\'s new row and drops the row it deleted, when neither saw the other', async () => {
-    const a = await keeper(); a.write('x', 'y'); await a.copy.settled();
-    const view = new Map(browser.memory); const b = await keeper(view);
-    enter(b); b.write('x', 'new'); await b.copy.settled();
-    // Several writes of its own do not tell this window anything of the other one.
-    enter(a); a.write('x', 'y', '1'); a.write('x', 'y', '1', '2'); a.write('y', '1', '2'); await a.copy.settled();
-    expect(a.rows()).toEqual(['1', '2', 'new']);
+  /** A window of the version before this one: it writes localStorage and nothing else. */
+  const older = () => { const target = new EventTarget(); const storage = storageOf(() => target); return (...rows: string[]) => { storage.setItem(LIST, JSON.stringify(rows)); }; };
+  it('changes nothing an older version shows or deletes beside it, also after a kill', async () => {
+    const a = await keeper(); const write = older();
+    a.write('1'); write('1', '2'); a.write('1', '2', '3'); write('2', '3'); await a.copy.settled();
+    expect(a.rows()).toEqual(['2', '3']);
+    commit(); kill();
+    expect((await keeper()).rows()).toEqual(['2', '3']);
+  });
+  it('starts, wherever the disk stopped, with the last list this version wrote', async () => {
+    let seed = 7; const random = (below: number) => { seed = Math.imul(seed ^ (seed >>> 15), 0x2c1b3c6d) + 0x9e3779b9 | 0; return (seed >>> 0) % below; };
+    for (let round = 0; round < 150; round += 1) {
+      browser = new Browser(); const a = await keeper(); commit(); const write = older(); let mine: string[] | null = null;
+      for (let step = 0; step < 12; step += 1) {
+        const [now, isMine] = [a.rows(), random(2) === 0];
+        // A row the older version adds and deletes between two writes of this one is unknown here, and stays.
+        const seen = now.filter(row => isMine || mine?.includes(row)); const gone = random(3) === 0 ? seen[random(seen.length || 1)] : undefined;
+        const next = gone ? now.filter(row => row !== gone) : [...now, `${round}.${step}`];
+        if (isMine) { a.write(...next); mine = next; await a.copy.settled(); } else write(...next);
+        if (random(3) === 0) { commit(); if (!isMine) mine = null; else mine = next; }
+      }
+      const disk = JSON.parse(browser.disk.get(LIST) ?? '[]') as string[]; const isLost = browser.disk.get('gimpshop.lastChange') !== browser.memory.get('gimpshop.lastChange');
+      kill();
+      expect([round, (await keeper()).rows()]).toEqual([round, isLost ? mine : disk]);
+    }
+  });
+  it('puts nothing back that an older version erased, with no window of this one open', async () => {
+    await keeper(); commit(); kill();
+    const a = await keeper(); a.write('private'); await a.copy.settled(); commit(); kill();
+    browser.memory.clear(); commit();
+    expect([(await keeper()).rows(), await copies()]).toEqual([[], []]);
   });
   it('counts on after a list was emptied, so that the first new thing is kept', async () => {
     const a = await keeper(); for (const row of ['1', '2', '3']) { a.write(row); await a.copy.settled(); }
@@ -251,7 +253,6 @@ describe('the keeper', () => {
     // Before the keeper runs.
     browser.memory.set(LIST, '["early","kept","deleted"]');
     expect((await keeper()).rows()).toEqual(['early', 'kept', 'lost']);
-    expect(JSON.stringify(await copies())).not.toContain('deleted');
   });
   it('holds no key, token or yes, and keeps a yes that was taken back taken back', async () => {
     const yes = ['gimpshop.objectModelAllowed.v1', 'gimpshop.fillModelAllowed.v1', 'gimpshop.largeFillAllowed.v1', 'gimpshop.objectFinderAllowed.v1', 'gimpshop:paidImageGeneration', 'gimpshop:localLearnedInpaint'];

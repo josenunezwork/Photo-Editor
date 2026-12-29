@@ -207,6 +207,8 @@ describe('Erase local workspace', () => {
     const values = memoryStorage();
     vi.stubGlobal('localStorage', new Kept());
     vi.stubGlobal('window', { localStorage, sessionStorage: session });
+    const events = new EventTarget();
+    vi.stubGlobal('addEventListener', events.addEventListener.bind(events)); vi.stubGlobal('dispatchEvent', events.dispatchEvent.bind(events));
     const copy = await startLocalStorageCopy({ storage: localStorage, indexedDb: indexedDB, restMs: 0, onFull: () => undefined });
     try {
       localStorage.setItem('gimpshop:favoriteLooks', '["private"]');
@@ -215,9 +217,9 @@ describe('Erase local workspace', () => {
       const left = await new Promise<unknown>((resolve, reject) => {
         const request = indexedDB.open('gimpshop-local-storage-copy');
         request.onerror = () => reject(request.error as Error);
-        request.onsuccess = () => { const all = request.result.transaction('values').objectStore('values').getAll(); all.onsuccess = () => { request.result.close(); resolve(all.result); }; };
+        request.onsuccess = () => { const all = request.result.transaction('changes').objectStore('changes').getAll(); all.onsuccess = () => { request.result.close(); resolve(all.result); }; };
       });
-      expect(left).toEqual([{ key: 'erased', number: 2, text: null }]);
+      expect(left).toEqual([{ number: 2, at: expect.any(Number) as number, key: null, before: null, text: null }]);
       expect(localStorage.length).toBe(0);
     } finally { copy.stop(); }
   });
