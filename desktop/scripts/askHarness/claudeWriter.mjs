@@ -5,10 +5,10 @@
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
-const [model] = process.argv.slice(2), { ASK_PICTURE, ASK_PROMPT } = process.env;
+const [model] = process.argv.slice(2), { ASK_PICTURES, ASK_PROMPT } = process.env;
 if (!model || !ASK_PROMPT) throw new Error('Usage, as the writer of runWishes.ts: claudeWriter.mjs <model>');
 const content = [
-  ...(ASK_PICTURE ? [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: readFileSync(ASK_PICTURE).toString('base64') } }] : []),
+  ...(ASK_PICTURES ?? '').split('\n').filter(Boolean).map((path) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: readFileSync(path).toString('base64') } })),
   { type: 'text', text: readFileSync(ASK_PROMPT, 'utf8') },
 ];
 const child = spawn('claude', [

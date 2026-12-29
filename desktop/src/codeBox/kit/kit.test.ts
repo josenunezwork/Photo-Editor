@@ -1,6 +1,8 @@
 import { beforeEach, expect, it } from 'vitest';
 import { readPsd, writePsdUint8Array, type Layer as PsdLayer } from 'ag-psd';
 
+import { packBoxFrame, readBoxFrame } from '../../../../src/lib/automation/generalImage/capability/programBox';
+
 import { makeCommands } from './commands';
 import { joinPsd, splitPsd, type LayerRecord } from './container';
 import type { KitFolder } from './folder';
@@ -64,16 +66,6 @@ it('keeps the style of each word that stays, and says when one is lost and when 
   expect(doc.saveCopy('lost.psd').notes.some((note) => note.includes('style'))).toBe(true);
 });
 
-it('makes words smaller that stay words, from their upper left corner', () => {
-  const words = doc.one('Words');
-  words.scale(0.5);
-  expect([words.kind, words.left, words.top, words.width, words.height, words.fontSize]).toEqual(['text', 2, 2, 10, 5, 6]);
-  expect(doc.saveCopy('small.psd').notes).toEqual([]);
-  const { left, text, top } = readPsd(savedAs('small.psd'), { useImageData: true }).children![1]!;
-  expect([left, top, text!.text, text!.transform]).toEqual([2, 2, 'New SALE 20%', [0.5, 0, 0, 0.5, 2, 5.5]]);
-  expect(() => words.scale(0)).toThrow('Half as large is 0.5');
-});
-
 it('finds words by any of their colors, and changes one color only when told which', () => {
   expect(doc.find({ color: '#00ff00' }).map(({ name }) => name)).toEqual(['Words']);
   expect(() => doc.one('Words').setColor('#ff0000')).toThrow("from: '#000000'");
@@ -133,4 +125,19 @@ it('turns clockwise, and finds separate patches with their places', () => {
   odd.set(picture.data, 1);
   expect(turn({ ...picture, data: odd.subarray(1) }, 180).data).toEqual(turn(picture, 180).data);
   expect(measure(picture).brightness).toBeCloseTo(19 / 24);
+});
+
+it('gives words another size around their center, as words, and a group with all that is in it', () => {
+  const words = doc.one('Words'), { fontSize } = words, middle = (words.left + words.right) / 2;
+  words.resize({ width: 10 });
+  expect([words.kind, words.text, words.width, words.height, (words.left + words.right) / 2, words.fontSize]).toEqual(['text', 'New SALE 20%', 10, 5, middle, fontSize! / 2]);
+  doc.group([words, doc.one('Dot')], 'Both').resize({ width: doc.one('Both').width * 2 });
+  expect([words.width, doc.one('Dot').width]).toEqual([20, 40]);
+  const { transform } = readPsd((doc.saveCopy('size.psd'), savedAs('size.psd')), { useImageData: true }).children!.at(-1)!.children![0]!.text!;
+  expect(transform!.slice(0, 4)).toEqual([1, 0, 0, 1]);
+  expect(() => words.resize({ width: 10, height: 10 })).toThrow('one of width, height or fontSize');
+});
+
+it('hands photos over where numbers of four bytes can be read in place', () => {
+  for (const name of ['a', 'ab', 'abc', 'abcd', 'abcde']) expect(readBoxFrame(packBoxFrame({ name }, Uint8Array.of(1, 2, 3, 4))).payload.byteOffset % 8).toBe(0);
 });
