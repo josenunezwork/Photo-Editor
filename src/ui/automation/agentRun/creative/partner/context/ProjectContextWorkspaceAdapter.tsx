@@ -471,9 +471,10 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
     available.enabled && !controller.isDirectionCaptureCurrent()
       ? { enabled: false, reason: 'stale-attempt' }
       : available;
+  const forgetAlsoDeletes = COPY.forgetAlsoDeletes(state.forgetScope), unreadableRecords = COPY.unreadableRecords(state.unreadableRecordIds);
   const feedback = <div role="status" className="text-[12px] text-secondary">{state.failure ? COPY.storageFailure[state.failure]
     : state.notice === 'erased' ? COPY.erased : state.notice === 'reference-deleted' ? COPY.referenceDeleted
-      : state.notice === 'forgotten' && state.forgotten ? COPY.forgotten(state.forgotten.records, state.forgotten.previews)
+      : state.notice === 'forgotten' && state.forgotten ? COPY.forgotten(state.forgotten.records, state.forgotten.previews, state.forgotten)
         : state.notice === 'instruction-saved' ? COPY.instructionSaved
           : state.notice === 'fresh' ? COPY.freshMeaning : state.outcome?.code === 'saved' ? COPY.savedResult
             // Deletion states exactly which bytes went and which were kept.
@@ -649,6 +650,7 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
       onWrittenTextChange={text => { setChoiceFailure(false); replaceChoice({ ...choice, text }, choiceScope); }}
       onUseForEdit={() => { if (onUseWrittenIntentionForEdit?.(choice.text) === true) replaceChoice(null, choiceScope); else setChoiceFailure(true); }}
       onSaveProject={submitChoice} onCancel={() => replaceChoice(null, choiceScope)} />}
+    {unreadableRecords && <p className="text-[12px] text-secondary">{unreadableRecords}</p>}
     <AskContextPanel projectId={state.project?.id ?? null} records={records} includedManifest={state.includedManifest} consumedManifest={consumedManifest}
       selection={selection}
       consumedDependencies={consumedDependencies}
@@ -758,6 +760,7 @@ function ProjectContextWorkspaceAdapterView({ controller, consumedManifest, cons
       onRemove={() => { if (!selection.active) controller.removeLocalReference(); }} /></fieldset>
     {allowProjectForget && <details className="space-y-2 rounded bg-panel-raised p-3"><summary className="focus-ring -mx-1.5 min-h-7 [@media(pointer:coarse)]:min-h-11 cursor-pointer rounded px-1.5 py-1 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-button-fill">{COPY.forgetTitle}</summary>
       <p className="text-[12px] text-secondary">{COPY.forgetMeaning}</p>
+      {forgetAlsoDeletes && <p className="text-[12px] text-primary">{forgetAlsoDeletes}</p>}
       <p className="text-[12px] text-secondary">{COPY.forgetOnlyProject}</p>
       {confirmingForget ? <><p className="text-[12px] text-secondary">{COPY.forgetConfirmMeaning}</p>
         <div className="flex flex-wrap gap-2">

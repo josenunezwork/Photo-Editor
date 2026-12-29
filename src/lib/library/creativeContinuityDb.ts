@@ -5,7 +5,7 @@ import { isExactDataRecord } from '@/lib/automation/guards';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { deleteProjectImageSetRows } from './sharedImageQuota';
-import { deleteProjectImageCollectionRows } from './imageCollectionSchema';
+import { deleteProjectImageCollectionRows, imageCollectionIdFromKey, imageCollectionProjectIdFromKey, type ImageCollectionRows } from './imageCollectionSchema';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
 import { digestProjectContextManifestV1, digestProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import type { ContextDependencyV1, ProjectContextManifestV1, ProjectContextMaterialV1, ProjectContextPayloadV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -45,14 +45,24 @@ export type ProjectContextWriteResultV1 =
   | Readonly<{ code: 'refused'; reason: ProjectContextRefusalV1 }>;
 /** Content-free per-project fence left behind by Forget; never a copy of what was removed. */
 export interface ProjectContextFenceV1 { readonly epoch: string; readonly revision: number }
+/** Counts of non-context project items that Forget also deletes. */
+export interface ProjectContextForgetScopeV1 {
+  readonly looks: number; readonly deletedLooks: number; readonly photoSets: number;
+}
 export type ProjectContextSnapshotV1 =
   | Readonly<{ code: 'ready'; projectId: string; projectRevision: number; records: readonly ProjectContextRecordV1[];
     brief: LibraryProjectBriefV1 | null; totals: CreativeExampleTotalsV1; paused: boolean;
     /** Optional so existing fixtures outside CP12 stay valid; the real reader always supplies it. */
-    fence?: ProjectContextFenceV1 | null }>
+    fence?: ProjectContextFenceV1 | null;
+    /** Saved context record ids of this project whose stored shape this version cannot read; never auto-deleted. */
+    unreadableRecordIds?: readonly string[];
+    /** Counts of saved looks, Recently Deleted looks, and photo sets that Forget also deletes. */
+    forgetScope?: ProjectContextForgetScopeV1 }>
   | Readonly<{ code: 'refused'; reason: ProjectContextRefusalV1 }>;
 export interface ProjectContextForgetCountsV1 {
   readonly records: number; readonly previews: number; readonly events: number;
+  readonly unreadableRecords?: number;
+  readonly looks?: number; readonly deletedLooks?: number; readonly photoSets?: number;
 }
 export type ProjectContextForgetResultV1 =
   | Readonly<{ code: 'forgotten'; projectRevision: number; fence: ProjectContextFenceV1; removed: ProjectContextForgetCountsV1 }>
@@ -76,8 +86,10 @@ interface OwnedPreviewClaim {
   id: string; kind: 'context-owned-preview'; projectId: string; assignmentId: string | null;
   recordId: string; exampleId: string; exampleRevision: number; previewDigest: string;
 }
+/** `text` is the whole stored row: a shape this version cannot read may name an example anywhere in it. */
+interface UnreadableContextRow { id: string; recordId: string; text: string }
 interface ParsedContext {
-  records: StoredContext[]; revision: number; revoked: Set<string>; paused: boolean;
+  records: StoredContext[]; unreadable: UnreadableContextRow[]; revision: number; revoked: Set<string>; paused: boolean;
   claims: OwnedPreviewClaim[]; shared: Set<string>; fence: ProjectContextFenceV1 | null;
 }
 type ReadyExamples = Extract<CreativeExampleSnapshotResultV1, { code: 'ready' }>;
@@ -151,10 +163,40 @@ function announceProjectContextChangedV1(projectId: string): void {
   catch { /* A hint that cannot leave this tab is still only a hint. */ }
 }
 
+/** Counts this project's saved looks, Recently Deleted looks, and photo sets using the same keys Forget deletes. */
+function countProjectForgetScope(
+  projectId: string,
+  methods: readonly unknown[],
+  collections?: ImageCollectionRows,
+): ProjectContextForgetScopeV1 {
+  const savedLooks = new Set<string>();
+  let deletedLooks = 0;
+  for (const value of methods) {
+    if (!isExactDataRecord(value) || typeof value.id !== 'string' || imageMethodProjectId(value.id) !== projectId) continue;
+    try {
+      const parts: unknown = JSON.parse(value.id);
+      if (!Array.isArray(parts) || parts.length !== 4 || parts[1] !== projectId || typeof parts[2] !== 'string') continue;
+      if (parts[0] === 'image-method' || parts[0] === 'image-role-method') savedLooks.add(`${parts[0]}:${parts[2]}`);
+      else if (parts[0] === 'image-method-deleted') deletedLooks += 1;
+    } catch { /* Non-JSON keys are already ignored by imageMethodProjectId. */ }
+  }
+  const photoSets = new Set<string>();
+  if (collections) {
+    for (const rows of [collections.headers, collections.items, collections.sources, collections.spool]) {
+      for (const value of rows) {
+        if (!isExactDataRecord(value) || imageCollectionProjectIdFromKey(value.id) !== projectId) continue;
+        const collectionId = imageCollectionIdFromKey(value.id);
+        if (collectionId !== null) photoSets.add(collectionId);
+      }
+    }
+  }
+  return { looks: savedLooks.size, deletedLooks, photoSets: photoSets.size };
+}
+
 function parseContext(values: readonly unknown[], projectId: string): ParsedContext | null {
   const usage = creativeContinuityMetadataUsageV1(values, projectId);
   if (!Number.isFinite(usage.totalBytes)) return null;
-  const result: ParsedContext = { records: [], revision: 1, revoked: new Set(), paused: false, claims: [], shared: new Set(), fence: null };
+  const result: ParsedContext = { records: [], unreadable: [], revision: 1, revoked: new Set(), paused: false, claims: [], shared: new Set(), fence: null };
   let stateRevision = 1;
   for (const value of values) {
     if (!isExactDataRecord(value)) return null;
@@ -194,14 +236,23 @@ function parseContext(values: readonly unknown[], projectId: string): ParsedCont
       continue;
     }
     const payload = parseProjectContextPayloadV1(value.payload);
-    if (!exact(value, ['id', 'kind', 'recordId', 'projectId', 'assignmentId', 'exampleId', 'revision', 'createdAt', 'updatedAt', 'payload'])
-      || value.kind !== 'context-record' || !validId(value.recordId) || value.recordId === 'state'
-      || value.id !== key(projectId, value.recordId) || !(value.assignmentId === null || validId(value.assignmentId))
-      || !payload || value.exampleId !== ownerExample(payload) || !positive(value.revision)
-      || !positive(value.createdAt) || !positive(value.updatedAt) || value.updatedAt < value.createdAt) return null;
-    result.records.push({ id: value.id, kind: 'context-record', recordId: value.recordId, projectId,
-      assignmentId: value.assignmentId, exampleId: value.exampleId as string | null, revision: value.revision,
-      createdAt: value.createdAt, updatedAt: value.updatedAt, payload });
+    const validV1 = exact(value, ['id', 'kind', 'recordId', 'projectId', 'assignmentId', 'exampleId', 'revision', 'createdAt', 'updatedAt', 'payload'])
+      && value.kind === 'context-record' && validId(value.recordId) && value.recordId !== 'state'
+      && value.id === key(projectId, value.recordId) && (value.assignmentId === null || validId(value.assignmentId))
+      && payload !== null && value.exampleId === ownerExample(payload) && positive(value.revision)
+      && positive(value.createdAt) && positive(value.updatedAt) && value.updatedAt >= value.createdAt;
+    if (!validV1) {
+      // A record of a newer shape still belongs to this project without locking out
+      // readable records, Delete or Forget. It is counted, named, and never auto-deleted.
+      const recordId = Array.isArray(parts) && parts.length === 3 && parts[0] === 'context' && typeof parts[2] === 'string'
+        ? parts[2] : null;
+      if (!recordId || !validId(recordId) || creativeContinuityReservedRecordIdV1(recordId)) return null;
+      result.unreadable.push({ id: value.id, recordId, text: JSON.stringify(value) });
+      continue;
+    }
+    result.records.push({ id: value.id, kind: 'context-record', recordId: value.recordId as string, projectId,
+      assignmentId: value.assignmentId as string | null, exampleId: value.exampleId as string | null, revision: value.revision as number,
+      createdAt: value.createdAt as number, updatedAt: value.updatedAt as number, payload });
   }
   // Later writes preserve Forget's floor rather than restarting the project at 1.
   result.revision = Math.max(stateRevision, result.fence?.revision ?? 1);
@@ -233,8 +284,9 @@ function exclusivelyOwnedPreview(parsed: ParsedContext, recordId: string, projec
   values: readonly unknown[]): OwnedPreviewClaim | null {
   const claim = parsed.claims.find(candidate => candidate.recordId === recordId);
   if (!claim) return null;
-  // Another saved record naming the same example is an independent reference.
+  // Another saved record (readable or unreadable) naming the same example is an independent reference.
   if (parsed.records.some(row => row.recordId !== recordId && row.payload.reference?.exampleId === claim.exampleId)) return null;
+  if (parsed.unreadable.some(row => row.text.includes(claim.exampleId))) return null;
   // A witnessed comparison is independent evidence about the same image.
   if (values.some(value => isExactDataRecord(value) && value.kind === 'event' && value.projectId === projectId
     && isExactDataRecord(value.event) && value.event.exampleId === claim.exampleId)) return null;
@@ -263,7 +315,7 @@ export async function loadProjectContextV1(projectId: string): Promise<ProjectCo
   try {
     const checked = await loadCreativeExamplesV1(projectId);
     if (checked.code !== 'ready') return refused(checked.reason === 'project-missing' ? 'project-missing' : 'reference-unavailable');
-    return await runCreativeExampleTransactionV1('readonly', (projects, values, _store, continuity) => {
+    return await runCreativeExampleTransactionV1('readonly', (projects, values, _store, continuity, _continuityStore, methods, _methodStore, _quotaRows, _quotaStore, collections) => {
       const examples = inspectCreativeExampleStorageV1(projectId, projects, values, continuity);
       const parsed = parseContext(continuity, projectId);
       if (!parsed || examples.code !== 'ready') return refused('corrupt-store');
@@ -271,13 +323,16 @@ export async function loadProjectContextV1(projectId: string): Promise<ProjectCo
       const project = projects.find(project => project.id === projectId);
       if (!project) return refused('project-missing');
       return { code: 'ready', projectId, projectRevision: parsed.revision, brief: project.brief ?? null,
-        totals: examples.totals, paused: parsed.paused, fence: parsed.fence, records: parsed.records.map(row => ({
+        totals: examples.totals, paused: parsed.paused, fence: parsed.fence,
+        unreadableRecordIds: Object.freeze(parsed.unreadable.map(row => row.recordId).sort()),
+        forgetScope: Object.freeze(countProjectForgetScope(projectId, methods, collections?.rows)),
+        records: parsed.records.map(row => ({
           id: row.recordId, projectId, assignmentId: row.assignmentId, revision: row.revision,
           createdAt: row.createdAt, updatedAt: row.updatedAt, payload: row.payload,
           ownsPreview: exclusivelyOwnedPreview(parsed, row.recordId, projectId, values) !== null,
           disposition: parsed.paused || parsed.revoked.has(row.recordId) ? 'revoked' : disposition(row.payload, examples),
         })) };
-    });
+    }, true);
   } catch { return refused('storage-unavailable'); }
 }
 
@@ -309,8 +364,10 @@ export async function saveProjectContextRecordV1(input: SaveProjectContextRecord
       if ('origin' in payload && payload.origin === 'compared' && !values.some(value => isExactDataRecord(value)
         && value.kind === 'event' && value.projectId === request.projectId && value.assignmentId === request.assignmentId
         && isExactDataRecord(value.event) && value.event.eventId === payload.eventId)) return refused('provenance-unavailable');
+      if (parsed.unreadable.some(row => row.recordId === request.id)) return refused('corrupt-store');
       const before = parsed.records.find(row => row.recordId === request.id);
       if ((before?.revision ?? null) !== request.expectedRevision) return refused('stale');
+      if (!before && parsed.records.length + parsed.unreadable.length >= 24) return refused('quota');
       if (before && same(before.payload, payload) && before.assignmentId === request.assignmentId) {
         return { code: 'unchanged', revision: before.revision, projectRevision: parsed.revision };
       }
@@ -352,7 +409,9 @@ export async function deleteProjectContextRecordV1(input: Readonly<{
       if (!projects.some(project => project.id === request.projectId)) return refused('project-missing');
       const parsed = parseContext(continuity, request.projectId);
       if (!parsed) return refused('corrupt-store');
+      const beforeExamples = inspectCreativeExampleStorageV1(request.projectId, projects, values, continuity);
       if (parsed.revision !== request.expectedProjectRevision) return refused('stale');
+      if (parsed.unreadable.some(row => row.recordId === request.id)) return refused('corrupt-store');
       const row = parsed.records.find(row => row.recordId === request.id);
       if (!row) return { code: 'unchanged', projectRevision: parsed.revision, revision: 0 };
       if (row.revision !== request.expectedRevision) return refused('stale');
@@ -373,7 +432,12 @@ export async function deleteProjectContextRecordV1(input: Readonly<{
       const remainingExamples = exclusive
         ? values.filter(value => !(isExactDataRecord(value) && value.id === exampleKey(request.projectId, exclusive.exampleId)))
         : values;
-      if (inspectCreativeExampleStorageV1(request.projectId, projects, remainingExamples, after).code !== 'ready') return refused('quota');
+      const afterExamples = inspectCreativeExampleStorageV1(request.projectId, projects, remainingExamples, after);
+      if (afterExamples.code !== 'ready') {
+        return refused(beforeExamples.code !== 'ready'
+          ? (beforeExamples.reason === 'project-missing' ? 'project-missing' : 'corrupt-store')
+          : 'quota');
+      }
       store.delete(row.id);
       if (claim) store.delete(claim.id);
       if (exclusive) exampleStore.delete(exampleKey(request.projectId, exclusive.exampleId));
@@ -402,6 +466,7 @@ export async function forgetProjectContextV1(input: Readonly<{
       if (!projects.some(project => project.id === request.projectId)) return { code: 'refused', reason: 'project-missing' };
       const parsed = parseContext(continuity, request.projectId);
       if (!parsed) return { code: 'refused', reason: 'corrupt-store' };
+      const beforeExamples = inspectCreativeExampleStorageV1(request.projectId, projects, values, continuity);
       if (parsed.revision !== request.expectedProjectRevision) return { code: 'refused', reason: 'stale' };
       const projectRevision = parsed.revision + 1;
       if (!positive(projectRevision)) return { code: 'refused', reason: 'quota' };
@@ -415,11 +480,19 @@ export async function forgetProjectContextV1(input: Readonly<{
         projectId: request.projectId, epoch: crypto.randomUUID(), revision: projectRevision };
       const after = [...continuity.filter(value => !contextRows.includes(value)), fence];
       const remaining = values.filter(value => !companionRows.includes(value));
-      if (!parseContext(after, request.projectId)
-        || inspectCreativeExampleStorageV1(request.projectId, projects, remaining, after).code !== 'ready') return { code: 'refused', reason: 'quota' };
+      if (!parseContext(after, request.projectId)) return { code: 'refused', reason: 'corrupt-store' };
+      const afterExamples = inspectCreativeExampleStorageV1(request.projectId, projects, remaining, after);
+      if (afterExamples.code !== 'ready') {
+        return { code: 'refused', reason: beforeExamples.code !== 'ready'
+          ? (beforeExamples.reason === 'project-missing' ? 'project-missing' : 'corrupt-store')
+          : 'quota' };
+      }
+      const forgetScope = countProjectForgetScope(request.projectId, methods, collections?.rows);
       const removed: ProjectContextForgetCountsV1 = { records: parsed.records.length,
+        unreadableRecords: parsed.unreadable.length,
         previews: companionRows.filter(value => isExactDataRecord(value) && value.kind === 'example').length,
-        events: companionRows.filter(value => isExactDataRecord(value) && value.kind === 'event').length };
+        events: companionRows.filter(value => isExactDataRecord(value) && value.kind === 'event').length,
+        looks: forgetScope.looks, deletedLooks: forgetScope.deletedLooks, photoSets: forgetScope.photoSets };
       for (const value of contextRows) if (isExactDataRecord(value) && typeof value.id === 'string') store.delete(value.id);
       for (const value of companionRows) if (isExactDataRecord(value) && typeof value.id === 'string') exampleStore.delete(value.id);
       store.put(fence);
@@ -647,8 +720,10 @@ export async function saveProjectDirectionWithExampleV1(input: SaveProjectContex
       if (parsed.revision !== request.expectedProjectRevision) return refused('stale');
       if (parsed.paused) return refused('context-paused');
       if (parsed.revoked.has(request.id)) return refused('record-revoked');
+      if (parsed.unreadable.some(row => row.recordId === request.id)) return refused('corrupt-store');
       const before = parsed.records.find(row => row.recordId === request.id);
       if ((before?.revision ?? null) !== request.expectedRevision) return refused('stale');
+      if (!before && parsed.records.length + parsed.unreadable.length >= 24) return refused('quota');
       const unchanged = before && same(before.payload, payload) && before.assignmentId === request.assignmentId;
       const revision = unchanged ? before.revision : (before?.revision ?? 0) + 1;
       const projectRevision = unchanged ? parsed.revision : parsed.revision + 1;

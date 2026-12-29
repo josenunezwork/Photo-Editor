@@ -17,7 +17,7 @@ it.each(['shop', 'web'])('encodes the chosen edited source as a real %s preset J
   const ref = { id: 'r', title: 'Product.png' } as LibraryDocumentRef;
   const actions = {} as CanvasActions;
   const file = await askProjectExportFile('p', ref, 'edited', preset, actions);
-  expect(mocks.source).toHaveBeenLastCalledWith('p', ref, 'edited', actions, expect.any(Function));
+  expect(mocks.source).toHaveBeenLastCalledWith('p', ref, 'edited', actions, expect.any(Function), { untouched: true });
   expect(mocks.encode).toHaveBeenLastCalledWith(expect.objectContaining({ width: 4000, height: 3000 }), expect.objectContaining({
     format: 'jpeg', metadataPolicy: 'strip-all', flattenAlpha: true, matte: [255, 255, 255],
     ...(id === 'shop' ? { squareSize: 2000 } : { resize: { mode: 'long-edge', value: 2048 } }),
