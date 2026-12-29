@@ -193,6 +193,8 @@ function shiftOver(hole: Uint8Array, width: number, height: number, { scaleX, sc
   return Math.hypot(Math.max(off(left, width, scaleX, shiftX), off(right, width, scaleX, shiftX)), Math.max(off(top, height, scaleY, shiftY), off(bottom, height, scaleY, shiftY)));
 }
 
+/** So many times the hole may change beside it, as `paint` in the conductor counts it. */
+const MOST_BESIDE = 2;
 const maskOf = (hole: Uint8Array): Uint8Array => { const mask = new Uint8Array(hole.length * 4); hole.forEach((is, p) => { if (is) mask[p * 4 + 3] = 255; }); return mask; };
 
 /** Free, and the same again from the same reply. */
@@ -240,7 +242,12 @@ async function laidOver({ hole: given, keep, part, whole: isWhole }: PaintAsk, i
   const isMatched = code === DRIFT_SKIP_CODE.applied || code === DRIFT_SKIP_CODE.localShift || code === DRIFT_SKIP_CODE.noGain && off <= GENERATIVE_DRIFT_RING_LIMITS.maxAfterDeltaE;
   const colors = isMatched || isWhole ? tone.pixels : blendZoneEdgeMembrane(source, tone.pixels, hole, width, height, Math.max(12, Math.round(Math.max(width, height) / 32))).pixels;
   const soft = geminiPasteWeights(mask, width, height, Math.max(2, Math.min(6, Math.round(Math.max(width, height) / 256)))), data = new Uint8ClampedArray(source.length);
-  if (isWhole) for (const beside of [fadeOf, easedOf]) beside(colors, reference, hole, width, height).forEach((weight, p) => { if (weight > soft[p]! && !keep?.[p]) soft[p] = weight; });
+  // A lamp that goes takes its light with it, and on a smooth wall that ends at no hole: a part needs this as much as a whole photo. Whoever asked for a part refuses one in which more changed beside the hole than MOST_BESIDE.
+  const all = Float32Array.from(soft);
+  for (const beside of isWhole ? [fadeOf, easedOf] : [fadeOf]) beside(colors, reference, hole, width, height).forEach((weight, p) => { if (weight > all[p]! && !keep?.[p]) all[p] = weight; });
+  let past = 0, inside = 0;
+  asked.forEach((is, p) => { if (is) inside += 1; else if (Math.round(all[p]! * 255) > 0) past += 1; });
+  if (isWhole || past <= inside * MOST_BESIDE) soft.set(all);
   soft.forEach((weight, p) => { if (weight > 0) { data.set(colors.subarray(p * 4, p * 4 + 3), p * 4); data[p * 4 + 3] = Math.round(weight * 255); } });
   return { patch: { width, height, data }, placed: isPlaced ? 'known' : 'unknown', shift: isPlaced ? shift : 0 };
 }

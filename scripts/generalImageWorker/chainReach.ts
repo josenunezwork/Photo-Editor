@@ -71,6 +71,8 @@ export function fadeOf(now: Uint8Array, was: Uint8Array, hole: Uint8Array, width
   const front: number[] = [], full = new Float32Array(hole.length);
   for (let p = 0; p < hole.length; p += 1) if (!hole[p]) { const x = p % width; for (const q of [x > 0 ? p - 1 : -1, x < width - 1 ? p + 1 : -1, p - width, p + width]) if (q >= 0 && q < hole.length && hole[q] && isSmooth(p)) { full[p] = Math.max(FAINTEST + 1, change[p]!); front.push(p); break; } }
   for (let n = 0; n < front.length; n += 1) { const p = front[n]!, x = p % width; fade[p] = Math.min(1, (change[p]! - FAINTEST) / (full[p]! - FAINTEST)); for (const q of [x > 0 ? p - 1 : -1, x < width - 1 ? p + 1 : -1, p - width, p + width]) if (q >= 0 && q < hole.length && !hole[q] && full[q] === 0 && isSmooth(q)) { full[q] = full[p]!; front.push(q); } }
+  // Where the light around the hole is as it was, it has nowhere to go on to.
+  if (!front.length) return fade;
   // On a smooth surface it is full up to the last pixel of the hole; elsewhere the hole has an edge of its own.
   return meant((p) => (hole[p] ? (fine[p]! < SMOOTH ? 1 : 0) : fade[p]!), width, height, by);
 }

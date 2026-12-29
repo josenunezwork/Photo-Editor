@@ -261,6 +261,18 @@ describe('a hole that was drawn too small', () => {
   });
 });
 
+it('takes the light of a lamp with the lamp, past the hole and without a line where the hole ends', async () => {
+  // A smooth wall with a glow from the lamp on it; the wall has its grain further off.
+  const bare: Scene = (x, y) => (x < 70 || y > 215 ? wall(x, y) : [170, 166, 160]), lit: Scene = (x, y) => { const glow = 34 * Math.exp(-((x - 205) ** 2 + (y - 120) ** 2) / 2 / 30 ** 2); return isThing(x, y) ? [30, 60, 190] : x < 70 || y > 215 ? wall(x, y) : [170 + glow, 166 + glow * 0.7, 160 + glow * 0.3]; };
+  const from = draw(lit), { patch } = await paint(answers(draw(bare)))(ask({ part: from }), on), red = (x: number, y: number): number => { const at = (y * W + x) * 4, a = patch.data[at + 3]! / 255; return patch.data[at]! * a + from.data[at]! * (1 - a); };
+  expect(Math.abs(red(213, 120) - red(218, 120))).toBeLessThan(5);
+  expect(Math.abs(from.data[(120 * W + 213) * 4]! - 170)).toBeGreaterThan(20);
+  const past = hole.reduce((sum, is, p) => sum + (!is && patch.data[p * 4 + 3]! > 0 ? 1 : 0), 0);
+  // As much as the conductor takes, and never far from there.
+  expect(past).toBeLessThanOrEqual(hole.reduce((sum, is) => sum + is, 0) * 2);
+  expect(patch.data[(30 * W + 20) * 4 + 3]).toBe(0);
+});
+
 describe('a photo that was sent whole', () => {
   const whole = (more: Partial<PaintAsk> = {}): PaintAsk => ask({ hole: new Uint8Array(W * H).fill(1), whole: true, ...more });
   it('takes what the model really changed for the hole, wherever that is, also when it lies a little off', async () => {
