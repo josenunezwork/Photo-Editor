@@ -5,6 +5,7 @@ export const photoshopExportCopy = {
 } as const;
 
 export const photoshopImportCopy = {
+  fillInOpacity: 'Photoshop’s Fill became part of the layer’s Opacity, which looks the same.',
   fillPainted: 'This color fill came in as a painted layer. To change its color, fill it again.',
 } as const;
 

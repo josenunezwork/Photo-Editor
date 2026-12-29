@@ -1606,6 +1606,37 @@ describe('Photoshop PSD common-subset export', () => {
   });
 });
 
+describe('Fill and mask density of a PSD layer', () => {
+  const read = (layer: Partial<PsdLayer>) => {
+    const half = { width: 2, height: 2, data: new Uint8ClampedArray([255, 255, 255, 255, 0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255]) };
+    const bytes = writePsdUint8Array({ width: 2, height: 2, imageData: psdPixels(2, 2), children: [
+      { name: 'Ground', imageData: psdPixels(2, 2) },
+      { name: 'Top', imageData: psdPixels(2, 2), ...layer, ...(layer.mask ? { mask: { left: 0, top: 0, right: 2, bottom: 2, defaultColor: 0, imageData: half, ...layer.mask } } : {}) },
+    ] }, { noBackground: true });
+    const { document, warnings } = parsePhotoshopBuffer(bytes);
+    return { top: document.layers[1]!, told: warnings.filter(({ layerName }) => layerName === 'Top').map(({ code, loses }) => `${code} ${loses ?? ''}`) };
+  };
+
+  it('takes Fill into the opacity where nothing tells the two apart, and says so elsewhere', () => {
+    const plain = read({ fillOpacity: 0.4 });
+    expect(plain.top).toMatchObject({ opacity: 0.4, blendMode: 'legacy-normal' });
+    expect(plain.told).toEqual(['fill-opacity-not-imported editing']);
+    expect(read({ fillOpacity: 0.4, opacity: 0.6 }).top.opacity).toBeCloseTo(0.24, 5);
+    for (const layer of [{ blendMode: 'linear burn' }, { effects: { solidFill: [{ enabled: true, present: true, color: { r: 1, g: 2, b: 3 }, opacity: 1 }] } }] as Partial<PsdLayer>[]) {
+      const kept = read({ ...layer, fillOpacity: 0.4 });
+      expect(kept.top.opacity).toBe(1);
+      expect(kept.told).toContain('fill-opacity-not-imported look');
+    }
+  });
+
+  it('keeps the density of a mask, and mixes the layer as see-through', () => {
+    const thin = read({ mask: { userMaskDensity: 0.6 } });
+    expect(thin.top).toMatchObject({ hasMask: true, blendMode: 'legacy-normal', maskProperties: { density: 0.6 } });
+    expect(thin.told).toEqual([]);
+    expect(read({ mask: { userMaskFeather: 5 } }).told).toEqual(['mask-properties-not-editable look']);
+  });
+});
+
 describe('Photoshop export fidelity reporting (round trip)', () => {
   it('reopens an editor-locked layer as a full lock without a partial-lock warning', () => {
     const layer = createRasterLayer({ height: 1, id: 'locked', locked: true, name: 'Locked', width: 1 });

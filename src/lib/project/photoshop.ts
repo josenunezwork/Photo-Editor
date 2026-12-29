@@ -13,7 +13,7 @@ import {
   reserveDecodedBytes, reservePixelBytes, unpackLayer, usedMask, valueReader, type UnpackBudget,
 } from './photoshopUnpacking';
 import { EDITOR_TO_PSD_BLEND, hidesBelow, isPaintedPlainly, isPhotoshopMixing, PhotoshopBackdrop, photoshopMixing, placedPixels, PSD_TO_EDITOR_BLEND, type MixingLoss } from './photoshopMixing';
-import { effectsLoss, maskLoss, maskSettingsLoss } from './photoshopReadingLoss';
+import { effectsLoss, importedMaskProperties, isFillLikeOpacity, maskLoss, maskSettingsLoss, shareOfThinMask } from './photoshopReadingLoss';
 import { drawShownPhotoshopLayer, hasNonDefaultMaskProperties, photoshopLayerFrame, type DrawPhotoshopLayer } from './photoshopShownLayers';
 import { exportPhotoshopPointText, importPhotoshopPointTextAnchor, photoshopPointTextFontFamily } from './photoshopTextExport';
 import { warningSummaryLine } from '@/lib/project/warningSummaryLine';
@@ -1289,7 +1289,7 @@ function appendImportedSiblings(
       noteMaskLosses(stored, context.warnings, group);
 
       noteUnsupportedLayerMetadata(stored, context.warnings, group, true);
-      mixAsPhotoshop(group, photoshopMixing(group.blendMode, group.opacity, null, null), context.warnings);
+      mixAsPhotoshop(group, photoshopMixing(group.blendMode, group.opacity * shareOfThinMask(groupMask), null, null), context.warnings);
       const isPassThrough = group.blendMode === 'pass-through';
       output.push(group);
       const firstChild = output.length;
@@ -1419,7 +1419,9 @@ function appendImportedSiblings(
     noteMaskLosses(source, context.warnings, raster);
 
     noteUnsupportedLayerMetadata(source, context.warnings, raster, false);
-    mixAsPhotoshop(raster, photoshopMixing(raster.blendMode, raster.opacity, pixels, raster.maskEnabled ? mask?.data ?? null : null), context.warnings);
+    if (isFillLikeOpacity(source)) raster.opacity *= source.fillOpacity!;
+    if (mask) raster.maskProperties = importedMaskProperties(maskSource);
+    mixAsPhotoshop(raster, photoshopMixing(raster.blendMode, raster.opacity * shareOfThinMask(maskSource), pixels, raster.maskEnabled ? mask?.data ?? null : null), context.warnings);
     mixAsPhotoshop(raster, backdrop.add(raster, [placedPixels(raster, pixels)], hidesBelow(raster) && !maskSource ? [placedPixels(raster, layerAsset)] : []), context.warnings);
     output.push(raster);
     context.layerAssets[raster.id] = layerAsset;
@@ -1672,7 +1674,9 @@ function importPendingMasks(context: ImportContext): void {
       continue;
     }
 
-    context.maskAssets[layer.id] = importMask(read(), w, h, layer.offset.x, layer.offset.y, context, layer);
+    const source = read();
+    context.maskAssets[layer.id] = importMask(source, w, h, layer.offset.x, layer.offset.y, context, layer);
+    layer.maskProperties = importedMaskProperties(source);
     layer.hasMask = true;
   }
 }
@@ -1729,13 +1733,9 @@ function importMask(
     }
   }
 
-  if (
-    source.userMaskDensity !== undefined
-    || source.userMaskFeather !== undefined
-    || source.vectorMaskDensity !== undefined
-    || source.vectorMaskFeather !== undefined
-  ) {
-    addWarning(context.warnings, 'mask-properties-not-editable', 'Mask density and feather metadata are not represented by the editor mask model.', 'lossy', layer, maskSettingsLoss(source));
+  const settingsLoss = maskSettingsLoss(source);
+  if (settingsLoss) {
+    addWarning(context.warnings, 'mask-properties-not-editable', 'The feather of this mask, or the settings of a mask made from a path, could not be kept.', 'lossy', layer, settingsLoss);
   }
 
   if (source.fromVectorData) {
@@ -2822,7 +2822,8 @@ function noteUnsupportedLayerMetadata(
   group: boolean,
 ): void {
   if (source.fillOpacity !== undefined && source.fillOpacity !== 1) {
-    addWarning(warnings, 'fill-opacity-not-imported', photoshopAdjustmentImportCopy.fillDiscarded(source.fillOpacity), 'lossy', layer, 'look');
+    const isKept = !group && isFillLikeOpacity(source);
+    addWarning(warnings, 'fill-opacity-not-imported', isKept ? photoshopImportCopy.fillInOpacity : photoshopAdjustmentImportCopy.fillDiscarded(source.fillOpacity), 'lossy', layer, isKept ? 'editing' : 'look');
   }
 
   if (source.effects && group) {
