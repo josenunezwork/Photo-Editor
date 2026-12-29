@@ -445,11 +445,6 @@ export function readPlacedWish(sentence: string): PlainJob | null {
 const SIDE_OF_PHOTO = /^(?:the )?(?:(?:very|far) )?(?:(?:top|bottom|upper|lower|left|right|middle|center)[- ]?(?:hand )?)+(?:half|third|quarter|side|corner|edge|part|area)?(?: (?:of|in) (?:the|this|my) (?:photo|picture|image))?$/u;
 /** Every change is for a thing the person has to mark; half of the photo a command selects by itself. */
 export const needsBrush = (sentence: string): boolean => sentence.split(', ').every(part => { const placed = readPlacedWish(part); return !!placed?.place && !SIDE_OF_PHOTO.test(placed.place); });
-/** Short words in one piece are what Ask's own readers were made for; there is nothing to take off them. */
-export const isWrapped = (message: string): boolean => { const plain = plainWords(message).replace(LEAD, ''); return plain.split(' ').length > 8 || plain.split(NEW_THOUGHT).filter(part => part?.trim()).length > 1; };
-
-/** "Make the whole picture a third brighter": the commands know figures, not shares. */
-const A_SHARE = /\b(?:a|one) (?:third|quarter|half)\b|\b(?:half|twice) as\b/iu;
 const DO_NOT = "(?:please )?(?:do not|don'?t|no need to)";
 /** The wish in a sentence that says first, or only, what is not wanted. */
 const TURNED: readonly (readonly [RegExp, string])[] = [
@@ -457,10 +452,9 @@ const TURNED: readonly (readonly [RegExp, string])[] = [
   [new RegExp(`^${DO_NOT} (?!change|touch|affect|alter|mess)[a-z]+ ((?:the|my|his|her|their) (?:[a-z-]+ )?[a-z-]+?),? (?:but )?(?:just|only|instead) (${VERB}) it\\b(.*)$`, 'u'), '$2 $1$3'],
   [new RegExp(`^${DO_NOT} (?!change|touch|affect|alter|mess)[a-z]+(?: (?:it|this))?,? (?:but )?(?:just|only|instead) (${VERB}\\b.*)$`, 'u'), '$1'],
   [new RegExp(`^${DO_NOT} make (it|this|(?:the|my|his|her) [a-z]+) (?:so|that|as) ([a-z]+)$`, 'u'), 'make $1 less $2'],
+  [/^((?:[a-z]+ ){1,2}(?:background|bg)) without (?:the |a |any )?shadows?$/u, '$1'],
   [/^no (shadows?|noise|grain|blur|haze|glare|reflections?|wrinkles?|dust)(?: please)?$/u, 'remove the $1'],
   [/^no colou?rs?(?: please)?$/u, 'black and white'],
-  // A plain backdrop is laid without any shadow.
-  [/^((?:[a-z]+ ){1,2}(?:background|bg)) without (?:the |a |any )?shadows?$/u, '$1'],
   [/^(?:remove|delete|erase) everything (?:except(?: for)?|but|apart from) ((?:the|my|his|her) [a-z -]+)$/u, 'cut out $1'],
   [new RegExp(`^(.+?[a-z]) (?:but )?(?:only|just) (${SMALL_STEP})$`, 'u'), '$1 $2'],
 ];
@@ -471,6 +465,11 @@ function sayTurned(message: string, goesOn: boolean): string | null {
   return found ? plain.replace(found[0], found[1]) : null;
 }
 
+/** Short words in one piece are what Ask's own readers were made for; there is nothing to take off them, unless they say what is not wanted. */
+export const isWrapped = (message: string): boolean => { if (sayTurned(message, false)) return true; const plain = plainWords(message).replace(LEAD, ''); return plain.split(' ').length > 8 || plain.split(NEW_THOUGHT).filter(part => part?.trim()).length > 1; };
+
+/** "Make the whole picture a third brighter": the commands know figures, not shares. */
+const A_SHARE = /\b(?:a|one) (?:third|quarter|half)\b|\b(?:half|twice) as\b/iu;
 export function sayPlainly(message: string, goesOn = false): string | null {
   const turned = sayTurned(message, goesOn);
   if (turned) return sayPlainly(turned, goesOn) ?? turned;

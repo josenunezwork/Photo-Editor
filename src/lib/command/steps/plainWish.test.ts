@@ -53,6 +53,7 @@ describe('a limit', () => {
   it('said first leaves the wish after it, and alone asks for nothing', () => {
     expect(sayPlainly('dont remove the shadow just make it softer')).toBe('make the shadow softer');
     expect(sayPlainly('dont crop it just make it smaller')).toBe('make it smaller');
+    expect(sayPlainly('white background without shadow')).toBe('white background');
     for (const words of ["don't crop it", 'do not make it brighter', "don't touch the bottle", 'no', 'no thanks']) expect(sayPlainly(words), words).toBeNull();
   });
 });
