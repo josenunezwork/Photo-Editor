@@ -2566,7 +2566,7 @@ export function emittedChunkFileName(chunkName: string): string {
   if (chunkName === 'native-selection') return 'native-selection-lazy/[name]-[hash].js';
   if (chunkName === 'export-mozjpeg' || chunkName === 'export-webp') return `${HEIC_DECODER_ROOT}/[name]-[hash].js`;
   if (chunkName === 'photo-action-preview') return 'photo-action-preview-lazy/[name]-[hash].js';
-  if (chunkName === 'image-codecs' || chunkName === 'export-jpeg-encoder' || chunkName === 'export-webp-lossless' || chunkName === 'upright-image-source') {
+  if (chunkName === 'image-codecs' || chunkName === 'export-jpeg-encoder' || chunkName === 'export-webp-lossless') {
     return 'image-codecs-lazy/[name]-[hash].js';
   }
   if (chunkName === 'codec-worker-export' || chunkName === 'codec-worker-decode' || chunkName === 'codec-worker-recovery') return 'worker-lazy/[name]-[hash].js';
@@ -2603,7 +2603,7 @@ export function emittedChunkFileName(chunkName: string): string {
   // `lazyEditorChrome.ts` keeps the chunk name the worker closure guard and the startup budget look up.
   if (chunkName === 'lazyEditorChrome') return 'assets/lazyEditorSurfaces-[hash].js';
   if (chunkName === 'project-photo-prep') return 'project-methods-lazy/[name]-[hash].js';
-  if (chunkName === 'project-record') return 'project-methods-lazy/[name]-[hash].js';
+  if (chunkName === 'project-record' || chunkName === 'upright-image-source') return 'project-methods-lazy/[name]-[hash].js';
   // Brand Kits opens from the hub's button through `import()`; it is brand setup for project methods, not editing.
   if (chunkName === 'brand-kits') return 'project-methods-lazy/[name]-[hash].js';
   // The whole-layer CPU filters. `whole-layer-pixel-ops` deliberately has NO
