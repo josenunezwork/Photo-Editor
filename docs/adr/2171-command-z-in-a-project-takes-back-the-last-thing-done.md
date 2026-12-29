@@ -1,4 +1,4 @@
-# Command-Z in a project and on the Projects screen takes back the last thing done, or says why not
+# ADR 2171 — Command-Z in a project and on the Projects screen takes back the last thing done, or says why not
 
 Status: accepted. Decided by the coordinator for the owner, 28 December 2026. Extends ADR 2166.
 
