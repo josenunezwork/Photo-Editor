@@ -90,6 +90,13 @@ it.each([['a JPEG', 0x0201, 0x0202], ['strips', 0x0111, 0x0117]])('leaves no byt
   expect(await made.text()).not.toContain('as it was');
 });
 
+it('keeps the camera data when the pointer to the small preview is damaged and points at that data', async () => {
+  // One entry, the camera's name, and a next directory that is this one again.
+  const block = [...text('MM'), ...number(42, 2), ...number(8), ...number(1, 2), ...number(0x010f, 2), ...number(2, 2), ...number(4), ...text('Cam\0'), ...number(8)];
+  const made = await withCameraData(new Blob([Uint8Array.from(EMPTY_FILES.jpeg)]), 'jpeg', Uint8Array.from(block), 1200, 1600);
+  expect(await made.text()).toContain('Cam');
+});
+
 it('works on a few photos at once, and goes on after one that breaks its worker', async () => {
   let atWork = 0;
   let most = 0;

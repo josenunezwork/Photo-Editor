@@ -159,7 +159,10 @@ function entryNumbers(tiff: Uint8Array, entry: number | undefined): number[] {
   return Array.from({ length: count }, (_, i) => size === 2 ? view.getUint16(at + i * 2, little) : view.getUint32(at + i * 4, little));
 }
 
-/** Writes zeros over the small preview. Unlinking it is not enough: it shows the photo as it was before the edit. */
+/**
+ * Writes zeros over the small preview. Unlinking it is not enough: it shows the photo as it was before the edit. Its
+ * directory stays as it is: it shows nothing, and a damaged pointer to it can point at the place and camera data.
+ */
 function erasePreview(tiff: Uint8Array, at: number): void {
   const preview = readDirectory(tiff, at);
   if (!preview) return;
@@ -167,7 +170,6 @@ function erasePreview(tiff: Uint8Array, at: number): void {
     const sizes = entryNumbers(tiff, preview.entries.get(lengths));
     entryNumbers(tiff, preview.entries.get(starts)).forEach((start, i) => { if (start >= 8) tiff.fill(0, start, start + (sizes[i] ?? 0)); });
   }
-  tiff.fill(0, at, preview.next + 4);
 }
 
 /** The block as it is true of the new file: upright pixels, their new number, and no thumbnail of the old one. */
