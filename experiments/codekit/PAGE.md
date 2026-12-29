@@ -19,7 +19,7 @@ Set: `name hidden opacity fillOpacity blendMode` ('multiply', 'pass through'…)
 Read: `kind` ('group' 'picture' 'text' 'shape' 'fill' 'smart object' 'adjustment') `path parent layers` (of a group) `shown` (it and its groups are not hidden) `left top right bottom width height text fonts fontSize color effects adjustment hasMask embedded` ({name, data} of a smart object). `null` when it has none.
 `move({left | right | centerX | byX, top | bottom | centerY | byY})` one value for each direction; groups move whole
 `put('above' | 'below' | 'inside', other)` `put('top' | 'bottom')` order · `copy()` → second one right above; `copy(otherDoc)` · `remove()`
-`picture()` stored pixels · `setPicture(picture)` · `draw()` as it shows alone, also a group
+`picture()` stored pixels, 0 by 0 on an empty layer · `setPicture(picture)` · `draw()` as it shows alone, also a group
 `maskPicture()` whole canvas · `setMask(picture)` light shows, dark, clear and outside hides; `setMask(null)`
 `setText(text)` keeps the styles; only Photoshop redraws the words · `setColor(color)` of text, fill, shape
 `setEffects(effects)` all of them, in ag-psd's words; `{...layer.effects, stroke: [...]}` keeps the others; null for none
