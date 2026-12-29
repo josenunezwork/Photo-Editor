@@ -126,7 +126,17 @@ try {
   const drawn = all.map((id) => ({ id, by: sha(args.lot, id) })).sort((a, b) => (a.by < b.by ? -1 : 1)).slice(0, args.draw ? Number(args.draw) : all.length);
   const desk = mkdtempSync(join(tmpdir(), 'ask-writer-')), rows: Row[] = judged.map((line) => JSON.parse(line) as Row).filter(({ id }) => drawn.some((one) => one.id === id)), next = [...drawn.entries()].filter(([, { id }]) => !rows.some((row) => row.id === id));
   console.log(`${drawn.length.toString()} wishes, ${rows.length.toString()} of them judged before, page ${versions.page}, commands ${versions.commands}, writer's folders in ${desk}`);
-  await Promise.all(Array.from({ length: Math.max(1, Number(args['at-once'])) }, async () => { for (let one = next.shift(); one; one = next.shift()) rows.push(await runWish(one[1].id, one[0] + 1, desk)); }));
+  let silent = 0;
+  await Promise.all(Array.from({ length: Math.max(1, Number(args['at-once'])) }, async () => {
+    for (let one = next.shift(); one; one = next.shift()) {
+      const row = await runWish(one[1].id, one[0] + 1, desk);
+      rows.push(row);
+      silent = row.trouble && !row.tokensOut ? silent + 1 : 0;
+      // The writer's account is at its limit, or it cannot be reached: what is left stays for the next run.
+      if (silent >= 3) next.length = 0;
+    }
+  }));
+  if (silent >= 3) console.log('Stopped: the writer gave no answer three times in a row. The same command goes on from here.');
   rows.sort((a, b) => a.number - b.number);
   const right = rows.filter(({ verdict }) => verdict === 'RIGHT'), sum = (key: 'tokensIn' | 'tokensOut'): number => rows.reduce((total, row) => total + row[key], 0);
   const summary = {
