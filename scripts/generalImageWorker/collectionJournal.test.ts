@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, open, readFile, rm, stat, writeFile, type FileHandle } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { collectionJournalCapacityForMembers, openCollectionJournal, type CollectionJournal, type CollectionJournalEvent } from './collectionJournal';
@@ -174,6 +174,20 @@ describe('durable collection authority journal', () => {
     journal = await opened(path); expect(journal.events().map(event => event.kind)).toEqual(['admission', 'epoch', 'stop']); await journal.close();
     await writeFile(path, `${[...lines, old.replace('"executionEpoch":1', '"executionEpoch":2')].join('\n')}\n`);
     await expect(openCollectionJournal(path)).rejects.toThrow();
+  });
+  it('takes back half a record when the disk is full, writes no more, and opens again with every confirmed record', async () => {
+    const path = await location(), journal = await opened(path); await admitted(journal); const confirmed = await readFile(path, 'utf8');
+    const probe = await open(path, 'r'), prototype = Object.getPrototypeOf(probe) as FileHandle; await probe.close();
+    const write = prototype.write; let calls = 0;
+    const spy = vi.spyOn(prototype, 'write').mockImplementation(function (this: FileHandle, ...input: unknown[]) {
+      calls += 1;
+      if (calls > 1) return Promise.reject(Object.assign(new Error('full'), { code: 'ENOSPC' }));
+      return (write as (...values: unknown[]) => Promise<never>).call(this, input[0], input[1], 40);
+    } as never);
+    try { await expect(journal.record(attempt(0, 10, 10))).rejects.toThrow(); } finally { spy.mockRestore(); }
+    expect(calls).toBe(2); expect(await readFile(path, 'utf8')).toBe(confirmed);
+    await expect(journal.record(attempt(0, 10, 10))).rejects.toThrow(); await journal.close();
+    const again = await opened(path); expect(again.events().map(event => event.kind)).toEqual(['admission', 'epoch', 'stop']);
   });
   it('rejects canary bypass, undersettled charges, uncertain refunds and reused identities', async () => {
     const journal = await opened(await location()); await admitted(journal);

@@ -404,7 +404,12 @@ export async function openCollectionJournal(operatorFilePath: string, options: C
       if (byteLength + bytes.length > maxBytes) throw fault();
       try {
         let offset = 0;
-        while (offset < bytes.length) { const result = await journalHandle.write(bytes, offset, bytes.length - offset); if (!result.bytesWritten) throw fault(); offset += result.bytesWritten; }
+        try { while (offset < bytes.length) { const result = await journalHandle.write(bytes, offset, bytes.length - offset); if (!result.bytesWritten) throw fault(); offset += result.bytesWritten; } }
+        catch (error) {
+          // A full disk leaves half a line nobody was told about; it would refuse every later start. Only our own bytes go.
+          if (offset > 0 && (await journalHandle.stat()).size === byteLength + offset) { await journalHandle.truncate(byteLength); await journalHandle.sync(); }
+          throw error;
+        }
         await journalHandle.sync();
         await verifyStorage(byteLength + bytes.length);
       } catch { poisoned = true; throw fault(); }
