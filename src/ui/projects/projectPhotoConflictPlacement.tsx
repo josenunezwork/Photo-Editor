@@ -67,7 +67,7 @@ export function ProjectEditorPhotoConflictNotice({ actions }: { actions: CanvasA
   const document = useEditorStore(state => state.document);
   const tabId = useDocumentTabsStore(state => state.activeTabId);
   const link = useProjectDocumentLinkStore(() => document && getProjectDocumentLink(document.id));
-  const isFollowing = useProjectDocumentLinkStore(state => document !== null && state.following === document);
+  const isFollowing = useProjectDocumentLinkStore(state => document !== null && state.followingId === document.id);
   const project = useLibraryStore(state => state.projects.find(item => item.id === link?.projectId && item.deletedAt === undefined));
   const photo = project?.documents.find(item => item.id === link?.refId);
   if (isFollowing || !actions || !document || !tabId || !project || !photo || !projectPhotoIsStale(document, project, photo)) return null;

@@ -146,12 +146,12 @@ export function observeOpenPhotosFollowProject(): void {
     const copy = activeTabId === null || useEditorStore.getState().hubOpen ? null : behindCopy(activeTabId);
     if (!copy || !mayFollow(copy) || !editorIsFree() || !peekPublishedCanvasActions()) return;
     queued = true;
-    useProjectDocumentLinkStore.setState({ following: copy.document });
+    useProjectDocumentLinkStore.setState({ followingId: copy.document.id });
     // The writer of this version still has its own record to make for the tab it saved from.
     setTimeout(() => {
       void followProjectPhotos().finally(() => {
         queued = false;
-        useProjectDocumentLinkStore.setState({ following: null });
+        useProjectDocumentLinkStore.setState({ followingId: null });
       });
     }, 0);
   };
