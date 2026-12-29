@@ -233,6 +233,22 @@ it('steers all three draft tiles, narrows the undo to that turn, and preserves d
   expect(result.current.view.tiles.every(tile => tile.status === 'ready' && tile.checked)).toBe(true);
 });
 
+it('adds "a lot brighter" to the drafts instead of dropping what they hold', async () => {
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(compile('make all photos warmer')));
+  const warmth = result.current.view.tiles.map(tile => tile.warmthScore);
+  let taken = false;
+  await act(async () => { taken = await result.current.handleFollowUp('a lot brighter'); });
+  expect(taken).toBe(true);
+  expect(result.current.view.tiles.map(tile => tile.warmthScore)).toEqual(warmth);
+  // Adding only the half this device can do would drop the other half without a word.
+  await act(async () => { taken = await result.current.handleFollowUp('sharper and remove my finger'); });
+  expect(taken).toBe(false);
+  // Measured from the photo as it came, so over a draft it would add its light twice.
+  await act(async () => { taken = await result.current.handleFollowUp('clean it up'); });
+  expect(taken).toBe(false);
+});
+
 
 it('retains the kept open-tab state when another tile is changed', async () => {
   useLibraryStore.setState({ projects: [], hubProjectId: null });
