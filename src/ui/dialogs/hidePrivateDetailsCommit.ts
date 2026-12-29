@@ -1,5 +1,7 @@
 /** Edit ▸ Hide Private Details: the faces and the clicked things it finds, and the one step of Undo that hides them. */
 
+import { opSpatialPadPx } from '@/engine/ops/opSpatialClass';
+import { getOpDefinition, opDisplayLabel } from '@/engine/ops/registry';
 import type { DetectedFaceCandidate } from '@/lib/pixelOps/hidePrivate/findPrivateFaces';
 import {
   HIDE_PRIVATE_LAYER_NAME,
@@ -219,6 +221,26 @@ export function cleanedPageHiddenSourceRootIds(doc: EditorDocument): readonly st
   return rootIds;
 }
 
+/** A shift of a few pixels, as of Chromatic Aberration, stays inside the edge people and the finder leave round a thing. */
+const SMALL_SHIFT_PX = 8;
+
+/**
+ * The first filter that shows the photo somewhere else than its layer holds it, or null. The cut goes by where layers
+ * lie, so under such a filter it would miss, and layered files would still hold what is hidden. A layer that is switched
+ * off counts too, a filter that is switched off on its own layer or group does nothing.
+ */
+function filterThatBends(doc: EditorDocument): string | null {
+  for (const layer of doc.layers) {
+    if (!layer.visible && layer.type !== 'raster') continue;
+    for (const node of layer.effects) {
+      if (!node.enabled) continue;
+      const reach = opSpatialPadPx(node, layerSourceSize(layer));
+      if (reach === null || (reach > SMALL_SHIFT_PX && getOpDefinition(node.type).category === 'Distort')) return opDisplayLabel(node.type);
+    }
+  }
+  return null;
+}
+
 /**
  * Puts one layer, "Hidden details", over the document, as one step of Undo. With `clearBelow` nothing of what it hides is
  * left in the layers under it, so no file made of the document holds it. Stopped or failed, it changes nothing.
@@ -240,6 +262,8 @@ export async function commitHiddenDetailsToDocument(options: {
 
   const bridge = useEditorStore.getState().resourceBridge as Painter | null;
   if (!bridge) throw new Error(COPY.commitFailed);
+  const bends = clearBelow ? filterThatBends(doc) : null;
+  if (bends) throw new Error(COPY.bentPhoto(bends));
 
   const whole = preview.width === doc.width && preview.height === doc.height;
   const photo = whole ? preview
