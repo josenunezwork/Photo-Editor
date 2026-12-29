@@ -108,6 +108,16 @@ describe('folder delivery conflict policy', () => {
     expect([...files]).toEqual([['photo (2).jpg', 'keep'], ['photo.jpg', 'three']]);
   });
 
+  it('leaves a copy made with Keep both alone, and replaces its own file beside it', async () => {
+    const { directory, files } = folder({ 'photo.jpg': 'original' });
+    const known = evidence();
+    for (const [conflictPolicy, text] of [['keep-both', 'one'], ['replace', 'two'], ['replace', 'three']] as const) {
+      const writer = await createFolderDelivery(directory, { conflictPolicy, evidence: known });
+      expect(await writer.write(photo(text), 'photo.jpg', () => true)).toBe(true);
+    }
+    expect([...files]).toEqual([['photo.jpg', 'original'], ['photo (2).jpg', 'one'], ['photo (3).jpg', 'three']]);
+  });
+
   // Whose file it is, whether the original can be read, how its name is written; and whether the person may agree.
   const MINE = 'earlier export';
   it.each([

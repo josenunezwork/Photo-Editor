@@ -232,8 +232,8 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   replaceQuestion: {
     title: (count: number) => count === 1 ? 'Replace a file that may be yours?' : `Replace ${countNoun(count, 'file')} that may be yours?`,
     meaning: (count: number) => `${count === 1
-      ? 'The app has no record of writing this file as it is now. It may be your own photo, an export changed since, or one from an earlier version of the app. If you keep it, the new one goes beside it.'
-      : 'The app has no record of writing these files as they are now. They may be your own photos, exports changed since, or exports from an earlier version of the app. If you keep them, the new ones go beside them.'} Replacing cannot be undone.`,
+      ? 'The app has no record of writing this file as it is now. It may be your own photo, an original of a project that was renamed or moved since, an export changed since, or one from an earlier version of the app. If you keep it, the new one goes beside it.'
+      : 'The app has no record of writing these files as they are now. They may be your own photos, originals of a project that were renamed or moved since, exports changed since, or exports from an earlier version of the app. If you keep them, the new ones go beside them.'} Replacing cannot be undone.`,
     list: 'Files that may be yours',
     stayingList: 'Files that stay in any case',
     staying: (count: number) => `${count === 1 ? 'This file stays' : 'These files stay'} in any case: a project uses ${count === 1 ? 'it as its original' : 'them as originals'}, or the app cannot make sure that none does.`,

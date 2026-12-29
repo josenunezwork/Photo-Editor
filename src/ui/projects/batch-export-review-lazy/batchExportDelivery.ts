@@ -252,7 +252,9 @@ export async function createFolderDelivery(
         return true;
       }
       // Without its receipt the file only counts as somebody's next time, so a full or blocked store stops nothing.
-      await sha256Blob(file).then(sha256 => target.receipts.record(result.name, fileName, sha256)).catch(() => {});
+      // A numbered copy made under "Keep both" is one the person chose to have: no later "Replace it" may take its place.
+      const planned = policy === 'replace' ? fileName : result.name;
+      await sha256Blob(file).then(sha256 => target.receipts.record(result.name, planned, sha256)).catch(() => {});
       if (policy === 'replace' && nameKey(result.name) !== nameKey(fileName)) options?.onFileStayed?.(plannedName);
       if (notifyWritten) options?.onFileWritten?.(plannedName, folder ? `${folder}/${result.name}` : result.name, file);
       return true;

@@ -16,7 +16,8 @@ export interface FoundFile {
 export interface KnownOriginals {
   /**
    * `strict` is for a file without a receipt: then a photo of the same name whose original cannot be opened now also
-   * counts, because its folder may have been renamed since and this may be it.
+   * counts, because its folder may have been renamed since and this may be it. So does every file while a project or
+   * a photo in one cannot be read: nobody can say then which originals it has.
    */
   readonly has: (found: FoundFile, strict: boolean) => Promise<boolean>;
 }
@@ -36,7 +37,9 @@ async function isSamePlace(source: AnyLinkedSource, found: FoundFile): Promise<b
   return source.handle.isSameEntry(await found.handle());
 }
 
-export function knownOriginals(photos: readonly LibraryDocumentRef[], opened: readonly FileSystemFileHandle[] = []): KnownOriginals {
+export function knownOriginals(
+  photos: readonly LibraryDocumentRef[], opened: readonly FileSystemFileHandle[] = [], everyProjectRead = true,
+): KnownOriginals {
   const byName = new Map<string, { readonly source: AnyLinkedSource; readonly linked: boolean }[]>();
   const add = (source: AnyLinkedSource, linked: boolean) => {
     const key = exportNameKey(source.kind === 'handle' ? source.handle.name : source.path.slice(source.path.lastIndexOf('/') + 1));
@@ -59,13 +62,19 @@ export function knownOriginals(photos: readonly LibraryDocumentRef[], opened: re
         const original = await readLinkedFile(source, { prompt: false }).catch(() => null);
         if (!original?.ok || await hasSameBytes(found.file, original.file)) return true;
       }
-      return false;
+      return strict && !everyProjectRead;
     },
   };
 }
 
 /** The originals of every project, archived and deleted ones too (they can come back), and the files opened last. */
 export async function loadKnownOriginals(): Promise<KnownOriginals> {
-  const [projects, recents] = await Promise.all([loadProjectsStrict(), loadRecentAssetsStrict()]);
-  return knownOriginals(projects.flatMap(project => project.documents), recents.flatMap(({ handle }) => (handle ? [handle] : [])));
+  let closedCount = 0;
+  const [projects, recents] = await Promise.all([
+    loadProjectsStrict(closed => { closedCount = closed.length; }), loadRecentAssetsStrict(),
+  ]);
+  return knownOriginals(
+    projects.flatMap(project => project.documents), recents.flatMap(({ handle }) => (handle ? [handle] : [])),
+    closedCount === 0 && projects.every(project => !project.unreadablePhotos?.length),
+  );
 }
