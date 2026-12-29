@@ -2397,8 +2397,9 @@ describe('useDocumentLifecycle close ordering', () => {
     const showToast = vi.fn();
     const ports: DocumentLifecyclePorts = { ...lifecyclePorts(photo, showToast), displayAwayRef: { current: lost === 'before it' } };
     if (lost === 'during the change') {
-      const pageLayerResource = vi.fn(async () => { ports.compositorRef.current = null; return true; });
-      ports.compositorRef.current = { invalidate: vi.fn(), resources: { pageLayerResource } } as never;
+      // While the photo asked for loads: the one that is left stays loaded, so nothing of it is written during the change.
+      const hydrateLayerResource = vi.fn(async () => { ports.compositorRef.current = null; });
+      ports.compositorRef.current = { invalidate: vi.fn(), resources: { hydrateLayerResource, isLayerResourcePaged: () => true } } as never;
     }
     const { result } = renderHook(() => useDocumentLifecycle(ports));
     await result.current.switchDocumentTab('Target');
