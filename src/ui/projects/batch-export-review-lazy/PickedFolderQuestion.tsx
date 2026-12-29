@@ -32,14 +32,13 @@ interface Question {
   readonly lines: readonly string[];
   readonly chosen: number;
   /** What the folder needs; nothing when it is up to date. */
-  readonly needed: { readonly count: number; readonly label?: string } | null;
-  /** Photos that never went here, which the person may have left out on purpose: they go along only when ticked. */
-  readonly missing: number;
-  /** The folder is not known, so what the person chose stays the first answer. */
+  readonly needed: { readonly label: string } | null;
+  /** Photos that never went here, which the person may have left out on purpose. Ticked, everything the folder lacks goes: `total`. */
+  readonly missing: { readonly count: number; readonly total: number } | null;
+  /** What the person chose is the first answer: the folder is not known, or needs just that. */
   readonly chosenFirst?: true;
 }
-interface Answer { readonly take: 'cancel' | 'chosen' | 'needed'; readonly withMissing: boolean }
-const CANCEL: Answer = { take: 'cancel', withMissing: false };
+type Answer = 'cancel' | 'chosen' | 'needed' | 'complete';
 
 /**
  * "Changed" counts from the last export, whichever folder it went to. Once the folder is picked this compares with what
@@ -51,7 +50,7 @@ export function usePickedFolderQuestion(): {
 } {
   const [open, setOpen] = useState<{ readonly question: Question; readonly answer: (answer: Answer) => void } | null>(null);
   const waiting = useRef<((answer: Answer) => void) | null>(null);
-  useEffect(() => () => waiting.current?.(CANCEL), []);
+  useEffect(() => () => waiting.current?.('cancel'), []);
   const put = async (question: Question): Promise<Answer> => {
     const answer = await new Promise<Answer>(resolve => {
       waiting.current = resolve;
@@ -74,27 +73,30 @@ export function usePickedFolderQuestion(): {
         if (chosen.length === all.length) return { documents: chosen, names };
         const answer = await put({
           title: COPY.unknownTitle(directory.name), lines: [COPY.unknownMeaning, COPY.chosen(chosen.length)],
-          chosen: chosen.length, needed: { count: all.length, label: COPY.exportAll(all.length) }, missing: 0, chosenFirst: true,
+          chosen: chosen.length, needed: { label: COPY.exportAll(all.length) }, missing: null, chosenFirst: true,
         });
-        return answer.take === 'cancel' ? null : { documents: answer.take === 'needed' ? all : chosen, names };
+        return answer === 'cancel' ? null : { documents: answer === 'needed' ? all : chosen, names };
       }
       const needed = all.filter(({ id }) => stand.changed.has(id) || stand.unsure.has(id) || stand.added.has(id));
       const chosenIds = new Set(chosen.map(ref => ref.id));
-      const missing = all.filter(({ id }) => stand.missing.has(id) && !chosenIds.has(id));
-      if (missing.length === 0 && needed.length === chosen.length && needed.every(ref => chosenIds.has(ref.id))) return { documents: chosen, names };
+      const missing = all.filter(({ id }) => stand.missing.has(id));
+      const isMissingMore = missing.some(({ id }) => !chosenIds.has(id));
+      const isChosenNeeded = needed.length === chosen.length && needed.every(ref => chosenIds.has(ref.id));
+      if (!isMissingMore && isChosenNeeded) return { documents: chosen, names };
       const neverThere = chosen.filter(({ id }) => !stand.here.has(id) && !stand.added.has(id)).length;
       const count = (ids: ReadonlySet<string>) => needed.filter(ref => ids.has(ref.id)).length;
       const answer = await put({
-        title: needed.length > 0 ? COPY.neededTitle(directory.name, needed.length) : missing.length > 0 ? COPY.partTitle(directory.name) : COPY.currentTitle(directory.name),
+        title: needed.length > 0 && !isChosenNeeded ? COPY.neededTitle(directory.name, needed.length) : missing.length > 0 ? COPY.partTitle(directory.name) : COPY.currentTitle(directory.name),
         lines: [
           COPY.meaning(formatRecentRelativeTime(stand.lastAt), count(stand.changed), count(stand.added), count(stand.unsure)),
           neverThere > 0 ? `${COPY.chosen(chosen.length)} ${COPY.neverThere(neverThere)}` : COPY.chosen(chosen.length),
         ],
-        chosen: chosen.length, needed: needed.length > 0 ? { count: needed.length } : null, missing: missing.length,
+        chosen: chosen.length, missing: isMissingMore ? { count: missing.length, total: needed.length + missing.length } : null,
+        ...(isChosenNeeded ? { needed: null, chosenFirst: true } : { needed: needed.length > 0 ? { label: COPY.exportNeeded(needed.length) } : null }),
       });
-      if (answer.take === 'cancel') return null;
-      const going = new Set([...answer.take === 'needed' ? needed : chosen, ...answer.withMissing ? missing : []].map(ref => ref.id));
-      return { documents: all.filter(ref => going.has(ref.id)), names };
+      if (answer === 'cancel') return null;
+      const lacks = new Set([...needed, ...missing].map(ref => ref.id));
+      return { documents: answer === 'complete' ? all.filter(ref => lacks.has(ref.id)) : answer === 'needed' ? needed : chosen, names };
     },
     question: open ? <PickedFolderQuestion question={open.question} onAnswer={open.answer} /> : null,
   };
@@ -102,32 +104,30 @@ export function usePickedFolderQuestion(): {
 
 function PickedFolderQuestion({ question, onAnswer }: { readonly question: Question; readonly onAnswer: (answer: Answer) => void }) {
   const firstRef = useRef<HTMLButtonElement>(null);
-  const [withMissing, setWithMissing] = useState(false);
+  const [isComplete, setIsComplete] = useState(false);
   const { title, lines, chosen, needed, missing, chosenFirst } = question;
-  const more = withMissing ? missing : 0;
-  const buttons = [
-    { take: 'chosen' as const, label: COPY.exportChosen(chosen, more) },
-    ...(needed ? [{ take: 'needed' as const, label: needed.label ?? COPY.exportNeeded(needed.count + more) }] : []),
-  ];
+  const buttons: { readonly answer: Answer; readonly label: string }[] = missing && isComplete
+    ? [{ answer: 'complete', label: COPY.exportNeeded(missing.total) }]
+    : [{ answer: 'chosen', label: COPY.exportChosen(chosen) }, ...(needed ? [{ answer: 'needed' as const, label: needed.label }] : [])];
   if (chosenFirst) buttons.reverse();
-  const first = needed ? buttons.length - 1 : -1;
+  const first = needed || chosenFirst || isComplete ? buttons.length - 1 : -1;
   return (
     <Dialog
       footer={<>
-        <button className={DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS} onClick={() => onAnswer(CANCEL)} ref={needed ? undefined : firstRef} type="button">{COPY.cancel}</button>
-        {buttons.map(({ take, label }, index) => <button className={index === first ? DIALOG_SUBMIT_BUTTON_CLASS : BUTTON_SECONDARY_LARGE}
-          key={take} onClick={() => onAnswer({ take, withMissing })} ref={index === first ? firstRef : undefined} type="button">{label}</button>)}
+        <button className={DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS} onClick={() => onAnswer('cancel')} ref={first >= 0 ? undefined : firstRef} type="button">{COPY.cancel}</button>
+        {buttons.map(({ answer, label }, index) => <button className={index === first ? DIALOG_SUBMIT_BUTTON_CLASS : BUTTON_SECONDARY_LARGE}
+          key={answer} onClick={() => onAnswer(answer)} ref={index === first ? firstRef : undefined} type="button">{label}</button>)}
       </>}
       icon={FolderOpen}
       initialFocusRef={firstRef}
-      onOpenChange={(open) => { if (!open) onAnswer(CANCEL); }}
+      onOpenChange={(open) => { if (!open) onAnswer('cancel'); }}
       open
       title={title}
       tone="tool"
     >
       <div className="mt-3 grid gap-3 text-[12px] leading-5 text-secondary">
         {lines.map(line => <p key={line}>{line}</p>)}
-        {missing > 0 ? <Checkbox checked={withMissing} label={COPY.addMissing(missing)} onChange={event => setWithMissing(event.currentTarget.checked)} /> : null}
+        {missing ? <Checkbox checked={isComplete} label={COPY.addMissing(missing.count)} onChange={event => setIsComplete(event.currentTarget.checked)} /> : null}
       </div>
     </Dialog>
   );

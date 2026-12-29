@@ -262,7 +262,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     chosen: (count: number) => `You chose the ${countNoun(count, 'photo')} changed since the last export, whichever folder that went to.`,
     neverThere: (count: number) => `${countText(count)} of them never went to this folder.`,
     cancel: 'Cancel',
-    exportChosen: (count: number, more: number) => `Export the ${countText(count)} Chosen${more > 0 ? ` and ${countText(more)} More` : ''}`,
+    exportChosen: (count: number) => `Export the ${countText(count)} Chosen`,
     exportNeeded: (count: number) => `Export ${countNoun(count, 'Photo', 'Photos')}`,
     exportAll: (count: number) => `Export All ${countText(count)}`,
   },
