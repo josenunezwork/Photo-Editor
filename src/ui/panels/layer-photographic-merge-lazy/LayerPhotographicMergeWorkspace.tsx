@@ -111,12 +111,14 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
   // While something blocks the merge, only what to fix is listed: a promised result would contradict it.
   const facts: DialogFact[] = review.reason || !proposal || kindMemoryBlocked
     ? review.members.filter((member) => member.block).map((member): DialogFact => ({ label: COPY.blockedRow(member.path, member.block!), tone: 'danger' }))
-    : [
-      { label: COPY.name(proposal.name, proposal.above), tone: 'success' },
-      ...(proposal.parent === COPY.root ? [] : [{ label: COPY.parent(proposal.parent), tone: 'muted' as const }]),
-      { label: COPY.dimensions(review.width, review.height), tone: 'muted' },
-      { label: COPY.sources, tone: 'success' },
-    ];
+    : isExposureFusion && exposureUnmatched
+      ? []
+      : [
+        { label: COPY.name(proposal.name, proposal.above), tone: 'success' },
+        ...(proposal.parent === COPY.root ? [] : [{ label: COPY.parent(proposal.parent), tone: 'muted' as const }]),
+        { label: COPY.dimensions(review.width, review.height), tone: 'muted' },
+        { label: COPY.sources, tone: 'success' },
+      ];
   const factsHeading = review.reason || !proposal || kindMemoryBlocked ? COPY.toFix : COPY.placement;
   const status = message || review.reason || kindNotice || '';
   const statusTone = phase === 'running' ? 'bg-control-fill' : 'bg-warn-surface';
@@ -154,7 +156,7 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
             <IconButton label={closeMeta.ariaLabel} onClick={close} size="sm"><X aria-hidden="true" className="h-4 w-4" /></IconButton>
           </Tooltip>
         </div>
-        <div className={DIALOG_BODY_CLASS + ' space-y-2.5 pt-1'}>
+        <div className={DIALOG_BODY_CLASS + ' space-y-2.5 pt-1 [@media(max-height:779px)]:space-y-2'}>
           <section aria-labelledby={fieldId + '-members'} className="space-y-2">
             <h3 className={DIALOG_SECTION_LABEL_CLASS + ' break-words normal-case tracking-normal'} id={fieldId + '-members'}>
               {COPY.strip(review.members.length, documentName)}

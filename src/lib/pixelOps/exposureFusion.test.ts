@@ -331,4 +331,35 @@ describe('fuseExposures', () => {
     for (let i = 0; i < nat.data.length; i += 4) diff += Math.abs(strong.data[i]! - nat.data[i]!);
     expect(diff).toBeGreaterThan(2000);
   });
+
+  it('recovers warm clipped sky right up to a dark mountain edge without a white coarse-grid halo', () => {
+    const w = 128;
+    const h = 96;
+    const linToSrgb = (v: number) => {
+      const c = Math.max(0, Math.min(1, v));
+      const s = c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
+      return Math.round(s * 255);
+    };
+    // Diagonal dark ridge (lin 0.04) meeting a bright warm sky (lin R=2.4, G=2.0, B=1.5 -> clipped in 0 EV,
+    // unclipped in -2 EV), plus a midtone lake at bottom so bracket gain ratios measure cleanly.
+    const render = (gain: number): RgbaImage => makeImage((x, y) => {
+      if (y >= 64) {
+        const m = 0.14 + (x / w) * 0.05;
+        return [linToSrgb(m * gain), linToSrgb(m * 0.98 * gain), linToSrgb(m * 0.95 * gain), 255];
+      }
+      const isMountain = x > y + 28;
+      const r = isMountain ? 0.04 : 2.4;
+      const g = isMountain ? 0.04 : 2.0;
+      const b = isMountain ? 0.05 : 1.5;
+      return [linToSrgb(r * gain), linToSrgb(g * gain), linToSrgb(b * gain), 255];
+    }, w, h);
+
+    const out = fuseExposures([render(0.25), render(1.0), render(4.0)], { strength: 0.35 });
+    // Sky pixel 3 px beside the mountain ridge must match deep sky tone (not a blown-white 255 halo).
+    const [deepR, deepG, deepB] = sampleRgb(out, 12, 30);
+    const [nearR, nearG, nearB] = sampleRgb(out, 55, 30);
+    expect(Math.abs(nearR - deepR)).toBeLessThanOrEqual(4);
+    expect(Math.abs(nearG - deepG)).toBeLessThanOrEqual(4);
+    expect(Math.abs(nearB - deepB)).toBeLessThanOrEqual(4);
+  });
 });

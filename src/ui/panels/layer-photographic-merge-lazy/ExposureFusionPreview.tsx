@@ -251,13 +251,13 @@ export function ExposureFusionPreview({
     return () => { cancelled = true; };
   }, [showOriginal, status, strengthPct]);
 
-  const pctText = `${strengthPct}%`;
   const sliderDisabled = disabled || unmatched;
+  const pctText = `${strengthPct}%`;
 
   return (
-    <section aria-labelledby={sliderId + '-heading'} className="space-y-2 rounded-floating border border-hairline bg-control-fill p-2.5">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[198px_minmax(0,1fr)] sm:items-center">
-        <div className="relative flex h-[132px] w-full items-center justify-center overflow-hidden rounded bg-canvas">
+    <section aria-label={COPY.exposurePreviewHeading} className="space-y-2 rounded-floating border border-hairline bg-control-fill p-2.5">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[186px_minmax(0,1fr)] sm:items-center [@media(max-height:779px)]:sm:grid-cols-[156px_minmax(0,1fr)]">
+        <div className="relative flex h-[124px] w-full items-center justify-center overflow-hidden rounded bg-canvas [@media(max-height:779px)]:h-[104px]">
           {status === 'unavailable' ? (
             <p className="px-3 text-center text-[12px] leading-5 text-secondary" data-exposure-fusion-preview-unavailable="true">
               {COPY.exposurePreviewUnavailable}
@@ -280,15 +280,18 @@ export function ExposureFusionPreview({
           )}
         </div>
 
-        <div className="flex flex-col justify-between gap-2.5">
+        <div className="flex flex-col justify-center gap-2">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-[11px] font-medium uppercase tracking-[0.04em] text-secondary" id={sliderId + '-heading'}>
-              {COPY.exposurePreviewHeading}
-            </h3>
+            <span className="text-[12px] font-medium text-primary" id={sliderId + '-heading'}>{COPY.exposureStrengthLabel}</span>
             {status === 'ready' && !unmatched ? (
               <button
                 aria-pressed={showOriginal}
-                className="focus-ring mo-press rounded px-2 py-0.5 text-[11px] font-medium text-secondary hover:bg-button-fill hover:text-primary"
+                className={
+                  'focus-ring mo-press rounded border px-2 py-0.5 text-[11px] font-medium transition-colors duration-150 ease-pro '
+                  + (showOriginal
+                    ? 'border-strong bg-button-fill text-primary'
+                    : 'border-hairline bg-elevated text-secondary hover:bg-button-fill hover:text-primary')
+                }
                 disabled={disabled}
                 onClick={() => setShowOriginal((v) => !v)}
                 type="button"
@@ -299,10 +302,6 @@ export function ExposureFusionPreview({
           </div>
 
           <div className="space-y-1">
-            <div className="flex items-center justify-between text-[12px]">
-              <span className="font-medium text-primary">{COPY.exposureStrengthLabel}</span>
-              <span className="tabular-nums text-secondary">{pctText}</span>
-            </div>
             <Slider
               ariaLabel={COPY.exposureStrengthLabel}
               defaultValue={Math.round(DEFAULT_EXPOSURE_FUSION_STRENGTH * 100)}
@@ -315,9 +314,10 @@ export function ExposureFusionPreview({
               value={strengthPct}
               valueText={pctText}
             />
-            <div className="flex justify-between text-[11px] text-muted">
+            <div className="grid grid-cols-3 items-center text-[11px] text-muted">
               <span>{COPY.exposureNatural}</span>
-              <span>{COPY.exposureStrong}</span>
+              <span className="text-center tabular-nums text-secondary">{pctText}</span>
+              <span className="text-right">{COPY.exposureStrong}</span>
             </div>
           </div>
         </div>

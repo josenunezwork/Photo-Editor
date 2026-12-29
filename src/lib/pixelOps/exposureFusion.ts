@@ -288,18 +288,24 @@ function buildCoarseGhostMaps(
       if (!refC.valid[ci] || !curC.valid[ci]) continue;
       const rR = linToSrgbByte(refC.linR[ci]!), rG = linToSrgbByte(refC.linG[ci]!), rB = linToSrgbByte(refC.linB[ci]!);
       const pR = linToSrgbByte(curC.linR[ci]! * invG), pG = linToSrgbByte(curC.linG[ci]! * invG), pB = linToSrgbByte(curC.linB[ci]! * invG);
-      const refClip = refC.clipFrac[ci]! >= 0.72;
+      const refAnyClip = refC.clipFrac[ci]! > 0.01;
+      const refClip = refC.clipFrac[ci]! >= 0.94;
+      const kAnyClip = curC.clipFrac[ci]! > 0.01;
       const kClip = curC.clipFrac[ci]! >= 0.35;
       const refCrush = refC.crushFrac[ci]! >= 0.55;
       const kCrush = curC.crushFrac[ci]! >= 0.55;
 
       let diff = 0;
-      if (!refClip && !kClip && !refCrush && !kCrush) {
+      if (!refAnyClip && !kAnyClip && !refCrush && !kCrush) {
         diff = Math.max(Math.abs(pR - rR), Math.abs(pG - rG), Math.abs(pB - rB));
         statDiffs.push(diff);
-      } else if (refClip && !kClip && g < 0.85) {
-        // Ref is predominantly clipped white; a darker moving object in the -EV frame predicts well below white.
-        diff = Math.max(0, 230 - Math.min(pR, pG, pB));
+      } else if (refAnyClip && !kClip && g < 0.85) {
+        // Ref clipped some or all bright pixels in this cell, so the -EV shot's unclipped mean is
+        // legitimately >= ref; only a darker deficit indicates a moving object (prevents sky/rim halos).
+        const dR = rR >= 242 ? Math.max(0, 226 - pR) : Math.max(0, rR - pR);
+        const dG = rG >= 242 ? Math.max(0, 226 - pG) : Math.max(0, rG - pG);
+        const dB = rB >= 242 ? Math.max(0, 226 - pB) : Math.max(0, rB - pB);
+        diff = Math.max(dR, dG, dB);
       } else if (refClip && g > 1.15) {
         // A brighter (+EV) shot must also be clipped white wherever ref already clipped; darker means a mover.
         const kMin = Math.min(linToSrgbByte(curC.linR[ci]!), linToSrgbByte(curC.linG[ci]!), linToSrgbByte(curC.linB[ci]!));
@@ -307,6 +313,9 @@ function buildCoarseGhostMaps(
       } else if (kClip && !refClip && g > 1.15) {
         // +EV frame clipped; if ref sits well below the +EV clip threshold, a bright object moved in.
         diff = Math.max(0, expectedRefWhenKClipped - Math.max(rR, rG, rB));
+      } else if (kAnyClip && !refAnyClip && g > 1.15) {
+        // Partially clipped +EV edge biases predicted radiance downward; only excess above ref signals a mover.
+        diff = Math.max(0, pR - rR, pG - rG, pB - rB);
       } else if (kCrush && !refCrush && g < 0.85) {
         const expectedMinRef = linToSrgbByte(0.012 * invG);
         const rMax = Math.max(rR, rG, rB);
@@ -558,9 +567,14 @@ function fuseExposureBracketLinear(images: readonly RgbaImage[], bracket: Bracke
             const expRef = expectedRefClipAtK[k]!;
             if (refMax + pixCuts[k]! < expRef) continue;
           } else if (refClipped && relG < 0.85) {
-            const pMin = pr < pg ? (pr < pb ? pr : pb) : (pg < pb ? pg : pb);
-            if (pMin < 232) {
-              const t = (232 - pMin) / 18;
+            // Only channels clipped in ref act as a lower bound; unclipped channels (warm sky/candle) compare directly.
+            const dr = refR >= 245 ? (pr < 228 ? 228 - pr : 0) : (pr > refR ? pr - refR : refR - pr);
+            const dg = refG >= 245 ? (pg < 228 ? 228 - pg : 0) : (pg > refG ? pg - refG : refG - pg);
+            const db = refB >= 245 ? (pb < 228 ? 228 - pb : 0) : (pb > refB ? pb - refB : refB - pb);
+            const dp = dr > dg ? (dr > db ? dr : db) : (dg > db ? dg : db);
+            const cut = pixCuts[k]!;
+            if (dp > cut) {
+              const t = (dp - cut) / (cut * 0.75);
               c *= 1 / (1 + t * t * t * t);
             }
           }

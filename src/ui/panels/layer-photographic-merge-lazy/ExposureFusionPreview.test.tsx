@@ -124,6 +124,7 @@ describe('ExposureFusionPreview inside LayerPhotographicMergeWorkspace', () => {
       expect(screen.getByText('These photos do not show the same scene, so nothing was merged.')).toBeTruthy();
     });
     expect(screen.queryByRole('button', { name: 'Compare single shot' })).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Result' })).toBeNull();
     const keepBtn = screen.getByRole('button', { name: 'Keep' });
     expect(keepBtn.getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(keepBtn);
