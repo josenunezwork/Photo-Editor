@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { createElement, Suspense, useLayoutEffect, useRef, useState } from 'react';
 import { clearRunningProjectExport, publishRunningProjectExport } from './runningProjectExports';
 import { batchExportFirstFailureDetail } from '@/lib/library/batchExportCopy';
 import { runControlledProjectExport, type ControlledProjectExportProgress, type ControlledProjectExportResult, type ProjectExportDeliveryKind, type ProjectExportDeps } from '@/lib/library/batchExport';
@@ -20,6 +20,9 @@ import { browserRunFinishEnvironment, createRunFinishNotifier, type RunFinishNot
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { openProjectHub } from '@/lib/shell/projectHub';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import type { ConfiguredBatchExportInput } from './batch-export-review-lazy/batchExportDelivery';
+import type { ConfirmedBatchExportReview } from './batch-export-review-lazy/ProjectBatchExportReviewDialog';
 import type { ProjectDocumentBatchResult } from './projectDocumentBatch';
 import { PROJECT_BATCH_EXPORT_COPY as COPY, projectBatchExportUnconfirmedDetail } from './projectBatchExportCopy';
 import { addExportPaceSample, exportPace, isExportFinishing, type ExportFinishing, type ExportPace, type ExportPaceSample } from './projectBatchExportPace';
@@ -505,4 +508,29 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
     if (mounted.current) setView(null);
   };
   return { run, stop, dismiss, hostRef, view };
+}
+
+// The project page's Export Photos window loads when the panel asks for an export, not with the panel.
+const ProjectPanelExport = retryableSurface(async () => ({ default: (await import('./ProjectPanelExport')).ProjectPanelExport }),
+  'Export Photos', 'dialog', { widthClass: 'w-[min(640px,calc(100vw-2rem))]', rows: 6, title: null });
+
+export type StartProjectPanelExport = (run: Pick<ConfiguredBatchExportInput, 'resolveDocumentFile' | 'request'> & { readonly say: (summary: string) => void }) => Promise<unknown>;
+
+/** The Projects panel's export: `ask` opens the project page's Export Photos window and gives what it settled on, ready to start, or null. */
+export function useProjectPanelExport() {
+  const workflow = useProjectBatchExportWorkflow('dock');
+  const [asked, setAsked] = useState<{ readonly project: LibraryProject; readonly settle: (review: ConfirmedBatchExportReview | null) => void } | null>(null);
+  const ask = async (project: LibraryProject): Promise<StartProjectPanelExport | null> => {
+    const review = await new Promise<ConfirmedBatchExportReview | null>(resolve => {
+      setAsked({ project, settle: answer => { setAsked(null); resolve(answer); } });
+    });
+    return review && (async ({ say, ...run }) => {
+      const { runConfiguredBatchExport } = await import('./batch-export-review-lazy/batchExportDelivery');
+      return runConfiguredBatchExport({ ...review, ...review.parts, ...run, project, refs: review.documents, runBatch: workflow.run,
+        ...(review.parts ? {} : { onPresetsSettled: say }), onOverFileSizeCap: say, onSavedPicturesUsed: say, onFilesStayed: say });
+    });
+  };
+  const dialog = asked && createElement(Suspense, { fallback: null },
+    createElement(ProjectPanelExport, { key: asked.project.id, project: asked.project, onSettle: asked.settle, onLoadClose: () => asked.settle(null) }));
+  return { ...workflow, ask, dialog };
 }
