@@ -34,6 +34,7 @@ import {
   type CaptureRawTextureTilesOptions,
   type RawTextureTileSnapshot,
 } from './gl/rawTextureTileSnapshot';
+import { tilesMatchOnCard } from './gl/tilesMatchOnCard';
 import { whenGpuCaughtUp } from './gl/waitGpuFence';
 import { makeWholeTexture, newLayerPixels, requireGraphicsMemory } from './gl/wholeTexture';
 import {
@@ -685,8 +686,8 @@ export class ResourceManager {
     if (!texture) throw new Error('Cannot restore raster history tiles to a missing drawable.');
     const role = drawableSnapshotRole(kind);
     const rects = expectedCurrent.map((tile) => ({ x: tile.x, y: tile.y, width: tile.width, height: tile.height }));
-    // Validate both sets and read the whole preflight state before the first write.
-    const live = captureRawTextureTiles(this.gl, texture, role, rects, {
+    // Validate both sets and know the whole preflight state before the first write.
+    const live = tilesMatchOnCard(this.gl, texture, expectedCurrent) ? expectedCurrent : captureRawTextureTiles(this.gl, texture, role, rects, {
       preferHalfFloat: expectedCurrent[0]?.storage === 'rgba16f-half',
     });
     if (!rawTextureTilesEqual(live, expectedCurrent)) {
@@ -695,6 +696,11 @@ export class ResourceManager {
     if (kind === 'mask') this.bumpMaskGeneration(layerId);
     try {
       restoreRawTextureTiles(this.gl, texture, role, desired);
+      const sameRects = desired.length === rects.length && desired.every(({ x, y, width, height }, at) => {
+        const rect = rects[at]!;
+        return x === rect.x && y === rect.y && width === rect.width && height === rect.height;
+      });
+      if (sameRects && tilesMatchOnCard(this.gl, texture, desired)) return;
       const verified = captureRawTextureTiles(this.gl, texture, role, rects, {
         preferHalfFloat: desired[0]?.storage === 'rgba16f-half',
       });
