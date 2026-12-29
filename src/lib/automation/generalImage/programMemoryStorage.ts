@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 export const DEFAULT_PROGRAM_MEMORY_STORAGE_KEY = 'gimpshop.generalImage.programMemory.v1' as const;
 
 const standaloneKey = `${DEFAULT_PROGRAM_MEMORY_STORAGE_KEY}.standalone`;
@@ -31,8 +32,7 @@ function quarantineAmbiguousKey(key: string): void {
   const raw = localStorage.getItem(key);
   if (raw === null) return;
   // Old keys collapsed distinct ids. Keep the snapshot out of any live scope when its owner is unknowable.
-  localStorage.setItem(`${DEFAULT_PROGRAM_MEMORY_STORAGE_KEY}.unassigned:${key}`, raw);
-  localStorage.removeItem(key);
+  if (storeText(`${DEFAULT_PROGRAM_MEMORY_STORAGE_KEY}.unassigned:${key}`, raw, true)) storeText(key, null, true);
 }
 
 /** Moves existing snapshots into the current project's creation scope, which a replacement does not inherit. */
@@ -48,8 +48,7 @@ export function resolveProjectProgramMemoryStorage(projectId: string | null, cre
       if (alias.key === key) continue;
       const raw = localStorage.getItem(alias.key);
       if (raw === null) continue;
-      if (localStorage.getItem(key) === null) localStorage.setItem(key, raw);
-      localStorage.removeItem(alias.key);
+      if (localStorage.getItem(key) !== null || storeText(key, raw, true)) storeText(alias.key, null, true);
     }
   } catch { /* Memory stays on-device when storage is unavailable. */ }
   return key;

@@ -1,6 +1,8 @@
+import { storeText } from '@/lib/platform/storedList';
 import { useEffect, useState } from 'react';
 
 import { pickDirectory, supportsDirectoryPicker } from '@/lib/platform/fsAccess';
+import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { useLibraryStore } from '@/state/libraryStore';
 import { BUTTON_GHOST, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { showSafetyCopies, useSafetyCopiesView } from '@/lib/shell/safetyCopiesOpen';
@@ -50,13 +52,15 @@ export function SafetyCopies() {
   const line = useSafetyCopiesLine();
   const hasPhotos = useLibraryStore(state => state.projects.some(project => project.deletedAt === undefined && project.documents.length > 0));
   const supported = supportsDirectoryPicker();
+  // The Mac app asks before there is anything to lose. It never chooses a folder by itself.
+  const isMacApp = getPlatformHost().folders !== null;
   const [closed, setClosed] = useState(() => offerClosed(supported));
   useEffect(() => { void loadSafetyCopies().catch(() => undefined); }, []);
   const close = () => {
     setClosed(true);
-    try { localStorage.setItem(OFFER_KEY, Date.now().toString()); } catch { /* It is asked again on the next visit. */ }
+    storeText(OFFER_KEY, Date.now().toString());
   };
-  const offered = !line && !closed && hasPhotos && (!supported || folder === null);
+  const offered = !line && !closed && (hasPhotos || isMacApp) && (!supported || folder === null);
 
   return <>
     {line ? <div className="flex flex-wrap items-center gap-x-2 px-4 pb-1 text-[12px] text-secondary" data-safety-copies-line={line.problem ? 'problem' : 'quiet'}>

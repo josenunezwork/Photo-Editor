@@ -195,12 +195,12 @@ describe('evaluateStartupResidency', () => {
 });
 
 describe('STARTUP_RESIDENT_DYNAMIC_ROOTS', () => {
-  it('declares the unconditional root with its mount site', () => {
+  it('declares the unconditional roots with their mount sites', () => {
     expect(STARTUP_RESIDENT_DYNAMIC_ROOTS.map((root) => root.chunkPathPrefix)).toEqual([
-      'assets/AutomationRoot-',
+      'assets/canvas-core-', 'assets/AutomationRoot-',
     ]);
     for (const root of STARTUP_RESIDENT_DYNAMIC_ROOTS) {
-      expect(root.reason).toMatch(/AppShell\.tsx:\d+/);
+      expect(root.reason).toMatch(/(?:AppShell|EditorStage)\.tsx:\d+/);
     }
   });
 

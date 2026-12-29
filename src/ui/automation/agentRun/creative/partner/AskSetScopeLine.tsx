@@ -23,6 +23,8 @@ import { ASK_SET_SCOPE_COPY as COPY } from './askSetCopy';
 import { canTryOneFirst } from './askSetProjectScope';
 import { resolveAskSetTargets, type AskSetRememberedScope } from './askSetTargets';
 import type { AskSetSampleView } from './askSetTypes';
+import { AskWhichPhotos } from './AskWhichPhotos';
+import type { AskWhichQuestion } from './useDeferredAskSet';
 import { readAskSetBindingFacts, useAskScopeFacts } from './scope/askScopeFacts';
 
 const LINE_THUMBNAILS = 3;
@@ -50,6 +52,9 @@ export interface AskSetScopeLineProps {
   readonly rememberedScope: () => AskSetRememberedScope | null;
   readonly forgetScope: () => void;
   readonly onTryOne: () => void;
+  /** The wish named some of the photos: the line asks whether only those are meant. */
+  readonly which?: AskWhichQuestion | null;
+  readonly onWhich?: (answer: 'named' | 'all' | 'stop') => void;
   readonly onFinishSample: () => void;
 }
 
@@ -97,7 +102,7 @@ function Thumbnail({ photo, className }: { readonly photo: Pick<LibraryDocumentR
  * them as the request itself will (`resolveAskSetTargets`), typed words and remembered scope included, so it never
  * names photos the request would skip. Choosing here moves the grid's own selection: there is no second scope to keep.
  */
-export function AskSetScopeLine({ request, looks = null, tabsReuse = null, changesDrafts, replacesDrafts = 0, sample, preparing, rememberedScope, forgetScope, onTryOne, onFinishSample }: AskSetScopeLineProps) {
+export function AskSetScopeLine({ request, looks = null, tabsReuse = null, changesDrafts, replacesDrafts = 0, sample, preparing, rememberedScope, forgetScope, onTryOne, onFinishSample, which = null, onWhich }: AskSetScopeLineProps) {
   useAskScopeFacts();
   useLibraryStore(state => state.projects);
   const openTabs = useDocumentTabsStore(state => state.tabs);
@@ -120,6 +125,11 @@ export function AskSetScopeLine({ request, looks = null, tabsReuse = null, chang
   const pickedHere = useRef<string | null>(null);
   if (project && selected.length > 0 && pickedHere.current !== selected.join('\n')) ownSelection.current = { projectId: project.id, ids: selected };
   const own = ownSelection.current?.projectId === project?.id ? ownSelection.current?.ids.filter(id => usableIds.has(id)) ?? [] : [];
+
+  if (which && onWhich) return <AskWhichPhotos named={which.named} projectId={which.projectId} onAnswer={answer => { onWhich(answer); }} />;
+
+  // The review below asks about the first three itself.
+  if (sample?.three) return null;
 
   if (sample) {
     const blocked = sample.keepFirst;

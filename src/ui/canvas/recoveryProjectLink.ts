@@ -73,3 +73,12 @@ export async function prepareRecoveryProjectLink(stored: unknown): Promise<(docu
   // Not "at open": the restored document holds edits the project photo never saw.
   return documentId => linkage.rememberProjectDocumentLink(documentId, link, false);
 }
+
+/** Opens a recovery copy that is a project file, and connects what it opened to its project photo. */
+export async function openWithProjectLink(stored: unknown, open: () => Promise<unknown>): Promise<void> {
+  const [linkDocument, { useEditorStore }] = await Promise.all([prepareRecoveryProjectLink(stored), import('@/state/editorStore')]);
+  const before = useEditorStore.getState().document;
+  await open();
+  const { document } = useEditorStore.getState();
+  if (document && document !== before) linkDocument(document.id);
+}

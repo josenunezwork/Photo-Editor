@@ -167,6 +167,11 @@ describe('version retention and export delivery', () => {
     const stored = project();
     stored.documents[0].versions = [{ id: 'v', tileDocumentId: 'previous', savedAt: 1, estimatedBytes: 1, revisionAtSave: 0 }];
     await saveProject(stored);
+    const readComposite = vi.spyOn(snapshots, 'loadProjectDocumentFittedComposite').mockResolvedValueOnce(null);
+    await expect(run('restore-version', { projectId: 'p', documentId: 'd', versionId: 'v' }, null))
+      .rejects.toThrow('This version’s picture is no longer on this device. The photo stays as it is.');
+    expect((await loadProjectStrict('p'))!.documents[0].source).toMatchObject({ tileDocumentId: 'pixels-d' });
+    readComposite.mockResolvedValueOnce({ pixels: { width: 1, height: 1, data: new Uint8Array([1, 2, 3, 255]) }, sourceWidth: 1, sourceHeight: 1 });
     await run('restore-version', { projectId: 'p', documentId: 'd', versionId: 'v' }, null);
     const updated = (await loadProjectStrict('p'))!.documents[0];
     expect(updated.source).toMatchObject({ tileDocumentId: 'previous' });

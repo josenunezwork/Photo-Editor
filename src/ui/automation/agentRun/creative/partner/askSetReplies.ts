@@ -4,6 +4,12 @@ import type { AskMessage } from './askPresentationTypes';
 
 /** The id a Check Consistency fix's turn starts with; the stored thread keeps ids, so a reload still tells it from typed words. */
 export const ASK_FIX_TURN = 'ask-fix';
+/** Marks a turn answered from Ask's own work: its stored answer stands, whatever the same words would find now. */
+export const ASK_WORK_TURN = 'ask-work';
+/** Stands under such a turn while its Undo runs. */
+export const ASK_WORK_UNDOING = 'Undoing…';
+/** What a stored thread says of an Undo that never ended, because the app was closed under it. */
+export const ASK_WORK_UNDO_UNFINISHED = 'Undo did not finish. The project shows what stands now.';
 
 export type AskSetReplyHandler = (reply: string, drafted: boolean, actionId?: string, savedPhotos?: readonly StoredAskSavedPhoto[],
   /** The set closed: what was drafted is kept or gone, so the request holds no open draft. */ closed?: boolean) => void;
@@ -17,6 +23,9 @@ export function retainAskSetRequestReply(messages: readonly AskMessage[], reques
 /** Button actions have their own entry; progress replaces only that action's words. */
 export function retainAskSetActionReply(messages: readonly AskMessage[], actionId: string, reply: string, savedPhotos?: readonly StoredAskSavedPhoto[]): readonly AskMessage[] {
   const existing = messages.find(message => message.id === actionId && message.role === 'assistant');
+  // An Undo said in words is answered in its own turn: the set's line would say it a second time.
+  const asked = existing ? undefined : [...messages].reverse().find(message => message.role === 'user');
+  if (asked?.id.startsWith(ASK_WORK_TURN) && asked.reply === ASK_WORK_UNDOING) return messages;
   if (!reply && !savedPhotos?.length) return existing ? messages.filter(message => message !== existing) : messages;
   return existing ? messages.map(message => message === existing ? { ...message, text: reply, ...(savedPhotos ? { savedPhotos } : {}) } : message)
     : [...messages, { id: actionId, role: 'assistant', text: reply, ...(savedPhotos ? { savedPhotos } : {}) }];

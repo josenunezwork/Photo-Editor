@@ -5,7 +5,8 @@ import { plannedBatchExportOutput } from '@/ui/projects/batch-export-review-lazy
 import { DESTINATION_STARTERS } from './destination';
 import { destinationExportSettings, destinationNameClashes, destinationNames, destinationTemplateError, templateWithDate } from './destinationSettings';
 import { deliveryReportCsv, type DeliveryReport, type ReportWords } from './deliveryReport';
-import { isTooSmall, needsPadding, photoAccess, preflight } from './preflight';
+import { canvasPaddingSides, isTooSmall, needsPadding, photoAccess, preflight } from './preflight';
+import { hasVisibleEdgeBand, sampleBorderEdges } from '@/ui/projects/destinations/window/edgeBackgroundCheck';
 
 const now = new Date(2026, 0, 5, 23, 59);
 const photo = (id: string, title: string, extra: Partial<LibraryDocumentRef> = {}): LibraryDocumentRef => ({
@@ -32,6 +33,14 @@ describe('a recipe as export settings', () => {
     expect(destinationExportSettings(DESTINATION_STARTERS.full, now)).not.toHaveProperty('backgroundColor');
     expect(destinationExportSettings(DESTINATION_STARTERS.email, now).maxFileKb).toBe(500);
     expect(destinationExportSettings({ ...DESTINATION_STARTERS.email, format: 'png' }, now)).not.toHaveProperty('maxFileKb');
+  });
+
+  it('scales portrait photos to an exact width when fitBy is width, without enlarging narrower ones', () => {
+    const byWidth = destinationExportSettings({ ...DESTINATION_STARTERS.email, shape: 'fit', fitBy: 'width', longEdge: 2000 }, now);
+    const byLong = destinationExportSettings({ ...DESTINATION_STARTERS.email, shape: 'fit', longEdge: 2000 }, now);
+    expect(plannedBatchExportOutput(3000, 4000, byWidth)).toMatchObject({ width: 2000, height: 2667, outcome: 'reduced' });
+    expect(plannedBatchExportOutput(3000, 4000, byLong)).toMatchObject({ width: 1500, height: 2000, outcome: 'reduced' });
+    expect(plannedBatchExportOutput(1600, 2000, byWidth)).toMatchObject({ width: 1600, height: 2000, outcome: 'unchanged' });
   });
 });
 
@@ -62,12 +71,37 @@ describe('file names', () => {
 
 describe('before an export', () => {
   const recipe = DESTINATION_STARTERS['social-square'];
-  it('calls a photo too small only when neither side reaches the size', () => {
+  it('calls a photo too small only when neither side reaches the size, or narrower than Width', () => {
     expect(isTooSmall(photo('a', 'A', { width: 800, height: 600 }), recipe)).toBe(true);
     expect(isTooSmall(photo('a', 'A', { width: 1080, height: 600 }), recipe)).toBe(false);
     expect(isTooSmall(photo('a', 'A', { width: 10, height: 10 }), DESTINATION_STARTERS.full)).toBe(false);
+    expect(isTooSmall(photo('a', 'A', { width: 1600, height: 2000 }), { ...DESTINATION_STARTERS.email, longEdge: 2000 })).toBe(false);
+    expect(isTooSmall(photo('a', 'A', { width: 1600, height: 2000 }), { ...DESTINATION_STARTERS.email, longEdge: 2000, fitBy: 'width' })).toBe(true);
+    expect(isTooSmall(photo('a', 'A', { width: 2000, height: 2500 }), { ...DESTINATION_STARTERS.email, longEdge: 2000, fitBy: 'width' })).toBe(false);
     expect(needsPadding(photo('a', 'A', { width: 3001, height: 3000 }), recipe)).toBe(false);
     expect(needsPadding(photo('a', 'A'), recipe)).toBe(true);
+  });
+
+  it('flags padded photos whose light edge differs from the chosen background (e.g. #f8f8f6 beside #ffffff)', () => {
+    const fill = (r: number, g: number, b: number, a = 255) => {
+      const data = new Uint8Array(16 * 16 * 4);
+      for (let i = 0; i < data.length; i += 4) { data[i] = r; data[i + 1] = g; data[i + 2] = b; data[i + 3] = a; }
+      return sampleBorderEdges(16, 16, data);
+    };
+    const portrait = photo('p', 'P', { width: 1200, height: 1600 });
+    const square = { ...DESTINATION_STARTERS.marketplace, width: 1600, height: 1600, background: '#ffffff' };
+    const sides = canvasPaddingSides(portrait, square);
+    expect(sides).toEqual({ horizontal: true, vertical: false });
+    expect(hasVisibleEdgeBand(fill(248, 248, 246), sides, '#ffffff')).toBe(true);
+    expect(hasVisibleEdgeBand(fill(255, 255, 255), sides, '#ffffff')).toBe(false);
+    expect(hasVisibleEdgeBand(fill(248, 248, 246), sides, '#f8f8f6')).toBe(false);
+    expect(hasVisibleEdgeBand(fill(32, 32, 32), sides, '#ffffff')).toBe(false);
+    expect(hasVisibleEdgeBand(fill(248, 248, 246, 0), sides, '#ffffff')).toBe(false);
+    const checked = preflight({
+      recipe: square, wanted: [portrait], elsewhere: [], decisions: { lookStates: new Map(), fixKinds: new Map() },
+      unsavedIds: new Set(), access: new Map(), edgeBandIds: new Set(['p']),
+    });
+    expect(checked.checks).toContainEqual({ id: 'edge-band', photoIds: ['p'], blocks: false });
   });
 
   it('holds back drafts, photos left out and unreadable files, and lets the rest go with a note', () => {

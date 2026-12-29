@@ -52,6 +52,7 @@ import {
   PROJECT_FILE_HANDLES_REVISION_INDEX, PROJECT_FILE_HANDLES_STORE, ProjectFileHandlesCorruptError, deleteProjectFileHandles,
   projectWithoutReadableLinks, restoreProjectFileHandles, splitProjectFileHandles,
 } from './projectFileHandles';
+import { loadProjectDocuments } from './projectDocumentAccess';
 import type { RecentFileKind } from '@/lib/recent/recentFiles';
 import {
   LIBRARY_PROJECT_BYTES_MESSAGE,
@@ -1793,7 +1794,7 @@ export function restoreProjectDocumentVersion(
   expected?: undefined,
   assertMayRestore?: undefined,
   restoredThumbnail?: string | null,
-): Promise<ProjectMutationResult>;
+): Promise<RestoreProjectDocumentVersionResultV1>;
 export function restoreProjectDocumentVersion(
   projectId: string,
   refId: string,
@@ -1818,8 +1819,47 @@ export async function restoreProjectDocumentVersion(
   // review object while the lock is pending must not change what was approved.
   const expectation = expected === undefined ? undefined : { ...expected };
   const mayRestore = assertMayRestore;
-  const thumbnailSnapshot = restoredThumbnail;
+  let thumbnailSnapshot = restoredThumbnail;
   const { planRestoreProjectDocumentVersionV1 } = await loadLibraryVersionActions();
+  // Verify the version's stored picture can still be read on this device before entering the
+  // write transaction, and render its thumbnail once for every caller. Only read tiles after a
+  // read-only preflight shows the row itself looks restorable, so missing projects and stale
+  // expectations keep their exact results.
+  let verifiedTileDocumentId: string | null = null;
+  const preflight = await loadProject(projectId).catch(() => null);
+  if (preflight) {
+    const incarnationOk = expectation?.expectedProjectIncarnation === undefined
+      || await readProjectIncarnationV1(projectId) === expectation.expectedProjectIncarnation;
+    if (incarnationOk) {
+      const preview = planRestoreProjectDocumentVersionV1(
+        preflight, refId, versionId, archivedHeadId, savedAt, expectation, undefined, thumbnailSnapshot,
+      );
+      if (preview.project && preview.conflict === null) {
+        const target = preflight.documents.find((document) => document.id === refId)
+          ?.versions?.find((version) => version.id === versionId);
+        if (target) {
+          let fitted: Awaited<ReturnType<typeof import('./projectDocuments').loadProjectDocumentFittedComposite>> = null;
+          try {
+            const { loadProjectDocumentFittedComposite } = await loadProjectDocuments();
+            fitted = await loadProjectDocumentFittedComposite(target.tileDocumentId, 192);
+          } catch {
+            fitted = null;
+          }
+          if (!fitted) return { status: 'conflict', reason: 'version-picture-missing' };
+          verifiedTileDocumentId = target.tileDocumentId;
+          if (thumbnailSnapshot === undefined && typeof document !== 'undefined') {
+            try {
+              const { pixelsToLibraryThumbnail } = await import('./thumbnailSizing');
+              const rendered = pixelsToLibraryThumbnail(fitted.pixels);
+              if (rendered !== null) thumbnailSnapshot = rendered;
+            } catch {
+              // Thumbnail rendering is best-effort once the stored picture is verified readable.
+            }
+          }
+        }
+      }
+    }
+  }
   let conflict: RestoreProjectDocumentVersionConflictV1 | null = null;
   const result = await mutateProjectTileReferences(projectId, (project) => {
     const plan = planRestoreProjectDocumentVersionV1(
@@ -1832,7 +1872,16 @@ export async function restoreProjectDocumentVersion(
       mayRestore,
       thumbnailSnapshot,
     );
-    conflict = plan.conflict;
+    if (plan.conflict !== null || !plan.project) {
+      conflict = plan.conflict;
+      return null;
+    }
+    const liveTarget = project.documents.find((document) => document.id === refId)
+      ?.versions?.find((version) => version.id === versionId);
+    if (!liveTarget || liveTarget.tileDocumentId !== verifiedTileDocumentId) {
+      conflict = expectation ? 'version-moved' : 'version-picture-missing';
+      return null;
+    }
     return plan.project;
   }, 'version-eviction', savedAt, undefined, expectation?.expectedProjectIncarnation === undefined ? undefined : {
     expectedIncarnation: expectation.expectedProjectIncarnation, refused: () => { conflict = 'project-incarnation-moved'; },

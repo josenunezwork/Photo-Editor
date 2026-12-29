@@ -22,6 +22,10 @@ import { projectUndoMessage, redoProjectGridChange, undoProjectGridChange } from
 import { flagProjectTriage } from './projectTriageActions';
 import { photoPutBack } from './shop-ready-lazy/projectShopReadyRun';
 
+// A version comes back only while its stored picture can be read; these photos name pictures nobody stored.
+vi.mock('@/lib/library/projectDocuments', async original => ({ ...await original<typeof import('@/lib/library/projectDocuments')>(),
+  loadProjectDocumentFittedComposite: async () => ({ pixels: { width: 2, height: 1, data: new Uint8Array(8) }, width: 2, height: 1 }) }));
+
 beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()));
 afterEach(() => { useProjectTriageStore.setState({ view: null }); vi.unstubAllGlobals(); });
 

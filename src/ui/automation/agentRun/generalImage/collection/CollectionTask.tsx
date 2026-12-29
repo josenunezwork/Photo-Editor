@@ -65,6 +65,7 @@ import { collectionResumeMode } from './collectionResumeMode';
 import { sameCollectionUiContext } from './collectionCurrentness';
 import { isCollectionExecutionReady, isCollectionMethodEligible, prepareCollectionManifest } from './collectionPrepare';
 import { COLLECTION_COPY as COPY } from './collectionCopy';
+import { CollectionJournalNotice } from './CollectionJournalNotice';
 import { UnreadableCollections } from './UnreadableCollections';
 
 type Controller = ReturnType<typeof createGeneralImageCollectionController>;
@@ -213,10 +214,27 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
       const paired = createGeneralImageCollectionWorkerClient(address.trim());
       const checked = await paired.status(request.signal);
       if (!current(request, projectId)) return;
+      if (checked.runtime === 'ready' && checked.providerReady && checked.collectionJournalProblem && !checked.collection?.ready) {
+        worker.current = paired; setStatus(checked); return;
+      }
       if (checked.runtime !== 'ready' || !checked.providerReady || !checked.collection?.ready || checked.collection.version !== 'general-image-collection-v1') throw new Error('unavailable');
       worker.current = paired; setStatus(checked);
     } catch { if (current(request, projectId)) { worker.current = null; setStatus(null); setError(COPY.workerUnavailable); } }
     finally { if (pending.current === request) pending.current = null; endBusy(token); }
+  }
+  async function setAsideJournal() {
+    if (isBusy() || inactiveRef.current || active || individual.opening) return;
+    const currentWorker = worker.current;
+    if (!currentWorker?.setAsideCollectionJournal) throw new Error('unavailable');
+    const request = new AbortController(); pending.current?.abort(); pending.current = request; const token = beginBusy(); setError(null);
+    try {
+      const ok = await currentWorker.setAsideCollectionJournal(request.signal);
+      if (!ok || !current(request, projectId)) throw new Error('unavailable');
+      const checked = await currentWorker.status(request.signal);
+      if (!current(request, projectId)) return;
+      setStatus(checked);
+      if (checked.collection?.ready) setNotice(COPY.journalSetAsideDone);
+    } finally { if (pending.current === request) pending.current = null; endBusy(token); }
   }
   async function chooseFiles(event: ChangeEvent<HTMLInputElement>) {
     if (isBusy() || inactiveRef.current || individual.opening) return;
@@ -577,6 +595,7 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
     <header className="flex min-h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-3"><h3 className="text-[13px] font-medium">{COPY.title}</h3><div className="flex flex-wrap gap-2">{active || busy || individual.opening || learning.isOpening || view?.phase === 'paused' || view?.phase === 'failed' ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => void stop()}>{COPY.stop}</button> : null}<button type="button" className={BUSY_CONTROL_CLASS} disabled={inactive || individual.opening || active || view?.phase === 'paused' || view?.phase === 'failed'} aria-disabled={busy || undefined} onClick={() => { if (!inactiveRef.current && !isBusy()) onClose(); }}>{COPY.back}</button></div></header>
     <fieldset disabled={inactive} className="min-h-0 flex-1 overflow-y-auto p-3"><div className="grid gap-3">
       {notice ? <p role="status" className="text-secondary">{notice}</p> : null}
+      {status?.collectionJournalProblem ? <CollectionJournalNotice problem={status.collectionJournalProblem} busy={busy} inactive={inactive} canSetAside={typeof worker.current?.setAsideCollectionJournal === 'function'} onSetAside={setAsideJournal} /> : null}
       {error ? <p role="alert" className="rounded border border-warn-border bg-warn-surface p-2">{error}</p> : null}
       {!snapshot ? <>
         <div className="grid gap-1">{COPY.project}<Select label={COPY.project} className="min-h-7 [@media(pointer:coarse)]:min-h-11" value={projectId || NONE} disabled={locked}

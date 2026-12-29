@@ -18,6 +18,7 @@ import { photosArriving } from '@/lib/library/photosArriving';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
 import { catalogueKeepAllProgress } from './catalogue-flow/catalogueKeepAllState';
 import { redoProjectGridChange, UNDO_CARD, undoCard, undoProjectGridChange } from './projectGridUndo';
+import type { ProjectUndoWords } from './projectUndoMenu';
 import { lastProjectTileSpot, projectTileTarget } from './projectTileSpot';
 import { projectTriageFlagging } from './projectTriageActions';
 import { flushProjectNotesDraft } from './projectNotesDraftSession';
@@ -323,7 +324,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
         });
         if (!exported) return false;
         const delivery = exported.delivery;
-        const failures = new Map(exported.summary.failed.map(failure => [failure.id, projectExportFailureMessage(failure, delivery?.kind)]));
+        const failures = new Map(exported.summary.failed.map(failure => [failure.id, failure]));
         const written = new Set(delivery?.written);
         const skipped = new Map(delivery?.skipped.map(entry => [entry.id, projectExportFailureMessage(entry, delivery?.kind)]));
         completed = {
@@ -333,7 +334,12 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
           ...(exported.manifestIssue ? { exportManifestIssue: exported.manifestIssue } : {}),
           outcomes: targets.map<ProjectDocumentOutcome>((target, index) => {
             const failure = failures.get(target.id);
-            if (failure) return { target, status: 'unconfirmed', reason: failure };
+            if (failure) {
+              const reason = projectExportFailureMessage(failure, delivery?.kind);
+              return failure.skippedExisting
+                ? { target, status: 'skipped', reason, skippedExisting: true }
+                : { target, status: 'unconfirmed', reason };
+            }
             if (!delivery) return { target, status: index < exported.processed ? 'download-requested' : 'not-attempted' };
             if (written.has(target.id)) return { target, status: 'written' };
             return { target, status: 'skipped', reason: skipped.get(target.id) };
@@ -410,10 +416,10 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
    * Every Undo of the page: Cmd+Z takes back the newest change, a button the change it was shown for. It waits for
    * writes already on their way, and a button whose change is no longer the newest by then undoes nothing.
    */
-  const undoMarks = (asked?: ProjectChange): Promise<boolean> => {
+  const undoMarks = (asked?: ProjectChange, words?: ProjectUndoWords): Promise<boolean> => {
     const createdAt = useLibraryStore.getState().projects.find(project => project.id === projectId)?.createdAt;
     if (createdAt === undefined) return Promise.resolve(false);
-    const say = (message: string, shown = false, policy = UNDO_CARD) => tell(createdAt, message, shown, policy);
+    const say = (message: string, shown = false, policy = UNDO_CARD) => words ? words.answer(message) : tell(createdAt, message, shown, policy);
     if (projectTriageFlagging(projectId)) {
       say(PROJECT_DOCUMENT_SELECTION_COPY.undoWhileFlagging);
       return Promise.resolve(false);
@@ -450,7 +456,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
         if (families) { await families.undo(change); return true; }
         try {
           const before = newestTakenBackChange(projectId, createdAt);
-          const message = await undoProjectGridChange(change);
+          const message = await undoProjectGridChange(change, false, words?.only);
           if (!request.current()) return false;
           // A step that stays the newest keeps its line: photos were removed and nothing before that can be undone.
           if (change === latestResultChange.current && newestProjectChange(projectId, createdAt) !== change) setResult(null);
@@ -467,7 +473,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     });
   };
   /** Shift+Cmd+Z: makes the last taken-back change again, under the same turn and reservation as Undo. */
-  const redoMarks = (): Promise<boolean> => {
+  const redoMarks = (words?: ProjectUndoWords): Promise<boolean> => {
     const createdAt = useLibraryStore.getState().projects.find(project => project.id === projectId)?.createdAt;
     if (createdAt === undefined || projectTriageFlagging(projectId) || catalogueKeepAllProgress(projectId) || projectStepRunning(projectId) || photosArriving(projectId)) return Promise.resolve(false);
     const pressed = visitRef.current;
@@ -477,7 +483,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
       const request = held ?? (pressed === visitRef.current ? reserveTurn() : null);
       if (!request) return false;
       const newest = newestProjectChange(projectId, createdAt);
-      const say = (message: string) => { if (request.current()) tell(createdAt, message, newestProjectChange(projectId, createdAt) !== newest); };
+      const say = (message: string) => { if (words) words.answer(message); else if (request.current()) tell(createdAt, message, newestProjectChange(projectId, createdAt) !== newest); };
       try {
         const change = request.current() ? newestTakenBackChange(projectId, createdAt) : null;
         if (!change) return false;

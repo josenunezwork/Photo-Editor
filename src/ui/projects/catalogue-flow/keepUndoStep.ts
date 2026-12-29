@@ -60,9 +60,10 @@ async function keptChange(actions: CanvasActions, project: Pick<LibraryProject, 
     return { ordinals: [...journals.keys()], heads: journals, working: Boolean(now.job?.lease) };
   };
   const refOf = (ordinal: number) => targets[ordinal]?.documentRefId ?? '';
-  const undo = async (): Promise<ProjectChangeUndo> => {
-    const { ordinals: kept, heads, working } = await stillKept();
-    return takeBackKeep({ project, kept: operations.size, stillKept: async () => ({ refIds: kept.map(refOf), wait: working ? COPY.runWorking : null }),
+  const undo = async (only?: ReadonlySet<string>): Promise<ProjectChangeUndo> => {
+    const { ordinals: standing, heads, working } = await stillKept();
+    const kept = only ? standing.filter(ordinal => only.has(refOf(ordinal))) : standing;
+    const outcome = await takeBackKeep({ project, kept: only ? kept.length : operations.size, stillKept: async () => ({ refIds: kept.map(refOf), wait: working ? COPY.runWorking : null }),
       undo: async (photos, signal, onProgress) => {
         try {
           const { results, notTried } = await withBulkProjectMethodKeepPorts(actions, ports => undoProjectMethodResults(jobId, kept.filter(ordinal => photos.has(refOf(ordinal))), ports, {
@@ -81,10 +82,11 @@ async function keptChange(actions: CanvasActions, project: Pick<LibraryProject, 
           await useAutomationJobsStore.getState().refresh().catch(() => undefined);
         }
       } });
+    return kept.length < standing.length ? { ...outcome, staysNewest: true } : outcome;
   };
   const change: ProjectChange = { projectId: project.id, createdAt: project.createdAt, field: 'photos',
     changes: [...operations.keys()].map(ordinal => ({ id: refOf(ordinal), before: null, after: 'kept' })),
-    kept: { name: COPY.step, undo, redo: () => null, noRedo: COPY.noRedo } };
+    kept: { name: COPY.step, undo, still: async () => (await stillKept()).ordinals.map(refOf), redo: () => null, noRedo: COPY.noRedo } };
   steps = [{ jobId, change, stillKept }, ...steps].slice(0, MAX_STEPS);
   return change;
 }

@@ -33,6 +33,8 @@ export function AskSetRuntime(props: {
   readonly onScopeLabelChange: (label: string) => void;
   /** The sample the live set is, or null: Ask's scope line offers the rest from it. */
   readonly onSampleChange?: (sample: AskSetSampleView | null) => void;
+  /** The person wants other words than the ones three photos were tried with; the box gets those to change. */
+  readonly onChangeWish?: (words: string) => void;
   /** Whether everything the live set has done ran on this device; null with no set. */
   readonly onRanOnDeviceChange?: (ran: boolean | null) => void;
 }) {
@@ -51,7 +53,7 @@ export function AskSetRuntime(props: {
         if (result === null) reported.current.say(reported.current.open, reported.current.onGrid, reported.current.settled);
         start.settle?.(result !== null);
       }, () => { start.settle?.(false); });
-    } else void Promise.resolve(startSetDraft(start.intent, undefined, start.onReply, ...(start.firstOnly ? [{ firstOnly: true }] : []))).then(() => {
+    } else void Promise.resolve(startSetDraft(start.intent, undefined, start.onReply, ...(start.firstOnly ? [{ firstOnly: true }] : start.only ? [{ only: start.only }] : []))).then(() => {
       if (reported.current.id === start.id) reported.current.say(reported.current.open, reported.current.onGrid, reported.current.settled);
     });
   }, [request, repeatKeptFix, startSetDraft]);
@@ -123,7 +125,8 @@ export function AskSetRuntime(props: {
   return <AskSetTileCorrections set={controller} engineCost={props.engineCost}
     group={!group.locked ? null : group.card?.phase === 'rest-sending' ? 'rest' : 'first'}>{!props.visible || !inScope ? null : <AskSetReviewSurface view={view} engineCost={props.engineCost} inline={props.inline}
     onToggleChecked={controller.toggleChecked} onKeepTile={id => { void controller.keepTile(id); }}
-    onKeepAll={() => { void controller.keepAll(); }} onUndoAll={() => { void controller.undoAll(); }} onToggleSkipTile={group.locked ? () => undefined : controller.toggleSkipTile}
+    onKeepAll={() => { void controller.keepAll(); }} onGoOn={controller.finishSample} onStopFirstThree={controller.stopFirstThree}
+    onChangeWish={() => { const words = view.intent?.originalText ?? ''; controller.close(); props.onChangeWish?.(words); }} onUndoAll={() => { void controller.undoAll(); }} onToggleSkipTile={group.locked ? () => undefined : controller.toggleSkipTile}
     onRetryTile={controller.retryTile} onSendTileToEngine={controller.sendTileToEngine}
     onUndoTile={id => { void controller.undoTile(id); }} onInspectTile100={id => { void controller.inspectTile100(id); }}
     onFixTileAtPoint={(id, point) => { void controller.fixTileAtPoint(id, point); }}

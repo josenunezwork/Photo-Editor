@@ -1,4 +1,4 @@
-import type { ProjectMethodCoverage } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import { type ProjectMethodCoverage } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { isStaleProjectLookOrRunError, projectMethodItemHasStaleLook } from '@/lib/automation/project/jobs/projectMethodStaleResult';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { ProjectLookLabel } from '@/lib/library/libraryDb';
@@ -157,14 +157,15 @@ export function selectProjectWaitingReview(
     return { job: first, waiting: projectMethodWaiting(first, items, looks, project, holdsByJobId?.get(first.id)), secondaryWaiting: null };
   }
   const refsById = project && new Map(project.documents.map(ref => [ref.id, ref]));
-  const kept = refsById ? keptPhotoIds(itemsByJobId, refsById) : undefined;
+  const laterRunOn = new Set<string>();
   const settledByLook = new Map<string, Set<string>>();
   const runs = ordered.flatMap(job => {
     const items = itemsByJobId.get(job.id);
     if (!items) return [];
     const key = reviewLookKey(job);
     const newerResults = key ? settledByLook.get(key) ?? new Set<string>() : undefined;
-    const run = readWaitingRun(job, items, looks, refsById, newerResults, holdsByJobId?.get(job.id), fixedPhotoIds, kept);
+    const run = readWaitingRun(job, items, looks, refsById, newerResults, holdsByJobId?.get(job.id), fixedPhotoIds, laterRunOn);
+    for (const item of items) if (item.startedAt !== null) laterRunOn.add(item.documentRefId);
     // Only a settled result on the live head supersedes work from a compatible earlier run.
     if (key && newerResults) {
       for (const id of run.settledPhotoIds) newerResults.add(id);
@@ -224,9 +225,10 @@ export function openLookRunChecks(
   fixedPhotoIds: ReadonlySet<string>,
 ): ReadonlyMap<string, number> {
   const refsById = new Map(project.documents.map(ref => [ref.id, ref]));
+  const finished = orderedProjectWaitingMethods(jobs.filter(entry => !projectMethodReviewIsLive(entry)));
   const settledByLook = new Map<string, Set<string>>();
   const counts = new Map<string, number>();
-  for (const job of orderedProjectWaitingMethods(jobs.filter(entry => !projectMethodReviewIsLive(entry)))) {
+  for (const job of finished) {
     const items = itemsByJobId.get(job.id);
     if (!items) continue;
     const key = reviewLookKey(job);
@@ -283,25 +285,6 @@ export function projectMethodWaiting(
   return readWaitingRun(job, items, looks, refsById, undefined, holds).waiting;
 }
 
-/**
- * Photos whose current head is the one a Keep in any read run published. The project page reads such a photo as Kept
- * whatever a later run made for it (its look states rank Kept first), so a draft over it is not ready to keep here either.
- */
-function keptPhotoIds(itemsByJobId: ReadonlyMap<string, readonly AutomationJobItem[]>,
-  refsById: ReadonlyMap<string, LibraryProject['documents'][number]>): ReadonlySet<string> {
-  const out = new Set<string>();
-  for (const items of itemsByJobId.values()) {
-    for (const item of items) {
-      const publication = item.methodKeep?.state === 'kept' ? item.methodKeep.publication : undefined;
-      const ref = publication ? refsById.get(item.documentRefId) : undefined;
-      if (ref && publication && matchesProjectPhotoHead(ref, { tileDocumentId: publication.headTileDocumentId, revisionAtAdd: publication.documentRevision })) {
-        out.add(ref.id);
-      }
-    }
-  }
-  return out;
-}
-
 function readWaitingRun(
   job: AutomationJobRecord,
   items: readonly AutomationJobItem[],
@@ -310,7 +293,8 @@ function readWaitingRun(
   newerResults?: ReadonlySet<string>,
   holds?: ProjectWaitingHolds,
   fixedPhotoIds?: ReadonlySet<string>,
-  keptPhotos?: ReadonlySet<string>,
+  /** Photos a later run of any look worked on: an undone Keep's result gives way to it (`readProjectPhotoLooks`). */
+  laterRunOn?: ReadonlySet<string>,
 ) {
   const targets = job.plan.projectMethod?.targets ?? [];
   const live = projectMethodReviewIsLive(job);
@@ -368,12 +352,12 @@ function readWaitingRun(
     if (newerResults?.has(target.documentRefId)) continue;
     if (!settled) unfinished++;
     // A Hold belongs to the photo it was saved for, as in Review; a held draft is neither ready nor a check.
-    if (state === 'changed') {
-      if (keptPhotos?.has(target.documentRefId)) continue;
+    if (state === 'changed' || state === 'undone') {
+      if (state === 'undone' && laterRunOn?.has(target.documentRefId)) continue;
       if (holds?.get(ordinal) === target.documentRefId) held++;
       else ready++;
     }
-    else if (state !== 'kept' && state !== 'undone' && !staleLook && !fixedPhotoIds?.has(target.documentRefId)
+    else if (state !== 'kept' && !staleLook && !fixedPhotoIds?.has(target.documentRefId)
       && (settled || job.status === 'succeeded')) checkPhotoIds.push(target.documentRefId);
   }
   const result = (waiting: ProjectWaiting | null) => ({ waiting, checkPhotoIds, settledPhotoIds, stalePhotoIds });

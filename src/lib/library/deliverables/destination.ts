@@ -11,9 +11,13 @@ export type DestinationFormat = 'jpeg' | 'png' | 'webp';
  * `width` x `height` with the photo centred on `background`. No shape ever enlarges a photo.
  */
 export type DestinationShape = 'original' | 'fit' | 'canvas';
+/** For `fit`: scale by the longer side (default when absent) or by width. */
+export type DestinationFitBy = 'long-edge' | 'width';
 
 export interface DestinationRecipe {
   readonly shape: DestinationShape;
+  /** Absent means `'long-edge'`, so recipes saved before this field keep their meaning and fingerprint. */
+  readonly fitBy?: DestinationFitBy;
   readonly longEdge: number;
   readonly width: number;
   readonly height: number;
@@ -78,6 +82,7 @@ function parseRecipe(value: unknown): DestinationRecipe | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
   const raw = value as Record<string, unknown>;
   const shape = (['original', 'fit', 'canvas'] as const).find(item => item === raw.shape);
+  const fitBy = raw.fitBy === undefined ? undefined : (['long-edge', 'width'] as const).find(item => item === raw.fitBy);
   const format = (['jpeg', 'png', 'webp'] as const).find(item => item === raw.format);
   const longEdge = wholeNumber(raw.longEdge, MIN_DESTINATION_EDGE, MAX_DESTINATION_EDGE);
   const width = wholeNumber(raw.width, MIN_DESTINATION_EDGE, MAX_DESTINATION_EDGE);
@@ -85,11 +90,11 @@ function parseRecipe(value: unknown): DestinationRecipe | null {
   const quality = wholeNumber(raw.quality, 10, 100);
   const maxFileKb = raw.maxFileKb === null ? null : wholeNumber(raw.maxFileKb, MIN_DESTINATION_FILE_KB, MAX_DESTINATION_FILE_KB);
   const backgroundRead = raw.background === null || (typeof raw.background === 'string' && HEX.test(raw.background));
-  if (!shape || !format || longEdge === null || width === null || height === null || quality === null || !backgroundRead
+  if (!shape || (raw.fitBy !== undefined && !fitBy) || !format || longEdge === null || width === null || height === null || quality === null || !backgroundRead
     || (raw.maxFileKb !== null && maxFileKb === null)
     || typeof raw.nameTemplate !== 'string' || raw.nameTemplate.length === 0 || raw.nameTemplate.length > MAX_DESTINATION_TEMPLATE_LENGTH) return null;
   return Object.freeze({
-    shape, format, longEdge, width, height, quality, maxFileKb,
+    shape, ...(fitBy ? { fitBy } : {}), format, longEdge, width, height, quality, maxFileKb,
     background: raw.background as string | null, nameTemplate: raw.nameTemplate,
   });
 }
@@ -126,7 +131,7 @@ export function recipeFingerprint(recipe: DestinationRecipe): string {
   const { shape, format } = recipe;
   return shortHash(JSON.stringify([
     1, shape,
-    shape === 'fit' ? recipe.longEdge : shape === 'canvas' ? [recipe.width, recipe.height] : null,
+    shape === 'fit' ? (recipe.fitBy === 'width' ? ['width', recipe.longEdge] : recipe.longEdge) : shape === 'canvas' ? [recipe.width, recipe.height] : null,
     format, format === 'png' ? null : [recipe.quality, recipe.maxFileKb],
     recipe.background ?? (format === 'jpeg' ? '#ffffff' : null),
     recipe.nameTemplate.trim(),

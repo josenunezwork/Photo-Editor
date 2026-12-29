@@ -1,6 +1,6 @@
 import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { LibraryProject } from '@/lib/library/types';
-import { isTiledRecoverySession, recoveryCheckpointNewerThanSave, type StoredSession } from '@/lib/platform/lazySessionRecovery';
+import { recoveryCheckpointNewerThanSave, type StoredSession } from '@/lib/platform/lazySessionRecovery';
 import { linkedProjectPhoto } from '@/ui/projects/projectDocumentLinkState';
 
 import { resolveRecoveryProjectLink } from './recoveryProjectLink';
@@ -11,7 +11,7 @@ type ProjectLoader = (id: string) => Promise<LibraryProject | null>;
 const linkedPhotoStillSaved = new WeakMap<StoredSession, boolean>();
 
 function projectLinkOf(session: StoredSession): unknown {
-  return isTiledRecoverySession(session) ? session.projectLink : undefined;
+  return session.projectLink;
 }
 
 /**

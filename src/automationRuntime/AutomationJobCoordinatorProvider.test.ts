@@ -286,6 +286,27 @@ describe('submitReviewedProjectBatch', () => {
       reviewedProjects: [current], resolveLookPreset: () => undefined, submit: vi.fn(async () => createdSubmitResult()),
     })).rejects.toThrow(/scope/i);
     expect(rejectedPreflight).not.toHaveBeenCalled();
+
+    const adaptivePreflight = vi.fn(async () => ({}));
+    const adaptiveSubmission = {
+      ...submission,
+      adaptiveEnvelope: {
+        envelope: {
+          version: 'adaptive-goal-envelope-v1' as const, profileId: 'project-l' as const, goalDigest: 'a'.repeat(64),
+          operations: [{ operation: 'set-layer-opacity' as const, parameterBounds: [{ key: 'opacityBps' as const, min: 1, max: 9_999, unit: 'basis-points' as const }] }],
+          requiredPostconditions: [{ metric: 'opacity-basis-points' as const, comparator: 'gte' as const, value: 1, tolerance: 0 }],
+          measurement: { scope: 'active-layer' as const, metrics: ['opacity-basis-points' as const], maxSamples: 1 },
+          maxTargets: 1, maxMutationsPerTarget: 1,
+        },
+        fingerprint: 'b'.repeat(64),
+        reviewedAt: 1,
+      },
+    };
+    await expect(submitReviewedProjectBatch(adaptiveSubmission, {}, {
+      assertExecutionAvailable: vi.fn(), loadProject: vi.fn(async () => current), preflight: adaptivePreflight,
+      reviewedProjects: [current], resolveLookPreset: () => undefined, submit: vi.fn(async () => createdSubmitResult()),
+    })).rejects.toThrow(/Adaptive Goal Envelope/i);
+    expect(adaptivePreflight).not.toHaveBeenCalled();
   });
 
   it('requests one initially-ungranted handle permission, hashes it once, then creates the witnessed durable job', async () => {

@@ -33,7 +33,7 @@ describe('exportGap', () => {
   it('finds nothing left behind and nothing unfinished when every photo is kept and exported', () => {
     const universe = photos('all', 200);
     const gap = exportGap({ universe, included: universe, lookStates: statesOf([[universe, 'kept']]), lookStatusReady: true });
-    expect(gap).toEqual({ notInExport: [], unfinishedInExport: [] });
+    expect(gap).toEqual({ notInExport: [], unfinishedInExport: [], earlierLookInExport: [] });
     addsUp(gap, universe, universe);
   });
 

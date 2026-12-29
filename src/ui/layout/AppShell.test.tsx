@@ -28,8 +28,8 @@ vi.stubGlobal(
 // below would pass for the wrong reason.
 const canvasActionsMock = vi.hoisted(() => ({ value: null as { showToast: (...args: unknown[]) => void } | null }));
 
-vi.mock('@/ui/canvas/CanvasView', () => ({
-  CanvasView: () => <div id="canvas-workspace" tabIndex={-1} />,
+vi.mock('@/ui/hub/EditorStage', () => ({
+  EditorStage: () => <div id="canvas-workspace" tabIndex={-1} />,
 }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
   useOptionalCanvasActions: () => canvasActionsMock.value,

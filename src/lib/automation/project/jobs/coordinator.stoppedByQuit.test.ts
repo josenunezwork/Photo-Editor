@@ -69,4 +69,49 @@ describe('a Look run cut by a Quit waits for the person; a crash still continues
     expect((await s.database.load('method-job')).job?.status).toBe('interrupted');
     expect(s.next.autoResumeRefusal('method-job')).toBe('stopped-by-quit');
   });
+
+  async function runAndDieBeforeFinalWrite(
+    s: Awaited<ReturnType<typeof orphanedLookRun>>,
+    stopAt: 'finish-report-step' | 'finish-job',
+  ) {
+    let dead = false;
+    const fenced = { status: 'fenced' } as const;
+    const deadTabDb = new Proxy(s.database, {
+      get(target, prop, receiver) {
+        const value = Reflect.get(target, prop, receiver);
+        if (typeof value !== 'function') return value;
+        return (...args: unknown[]) => {
+          if (dead) return Promise.resolve(fenced);
+          if (stopAt === 'finish-report-step' && prop === 'updateStep' && args[2] === 'record-report' && (args[3] as { status?: string })?.status === 'succeeded') {
+            dead = true;
+            return Promise.resolve(fenced);
+          }
+          if (stopAt === 'finish-job' && prop === 'transition' && (args[2] as { status?: string })?.status === 'succeeded') {
+            dead = true;
+            return Promise.resolve(fenced);
+          }
+          return (value as (...inner: unknown[]) => unknown).apply(target, args);
+        };
+      },
+    });
+    const first = new AutomationJobCoordinator({
+      database: deadTabDb, ownerId: 'crashed-launch', now: () => 1_000, getRuntime: () => null,
+      getProject: async () => s.project, projectMethod: { readSource: s.publication.readSource },
+    });
+    expect(await first.runNext(AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE)).toEqual({ status: 'lost-fence', jobId: 'method-job' });
+    expect(dead).toBe(true);
+  }
+
+  it.each(['finish-report-step', 'finish-job'] as const)(
+    'finishes as succeeded when a crash happens after storing the report (%s)',
+    async (stopAt) => {
+      const s = await orphanedLookRun(() => false);
+      await runAndDieBeforeFinalWrite(s, stopAt);
+      expect((await s.database.load('method-job')).job?.status).toBe('running');
+      expect(await s.next.runNext(AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE)).toMatchObject({ status: 'ran', jobId: 'method-job' });
+      const finished = (await s.database.load('method-job')).job;
+      expect(finished?.status).toBe('succeeded');
+      expect(finished?.artifacts.filter(artifact => artifact.kind === 'report')).toHaveLength(1);
+    },
+  );
 });
