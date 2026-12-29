@@ -18,7 +18,7 @@ import { generalImageInspectionCapture } from '@/lib/automation/generalImage/nat
 import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
 import { countGeneralImageChangedPixels, decodeGeneralImagePixels, deriveGeneralImageOverlay } from '@/lib/automation/generalImage/pixels';
 import { blendGeneralImageResult, classifyGeneralImageFollowup, generalImageFollowupGoal } from './generalImageFollowup';
-import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from './generalImageFollowupCopy';
+import { FOLLOWUP_LIMIT_COPY, GENERAL_IMAGE_FOLLOWUP_COPY as COPY, type FollowupLimitReason } from './generalImageFollowupCopy';
 import { requestsRemovalRepair } from './generalImageProgramDrafts';
 import { carryPhotoShare } from '@/lib/automation/generalImage/capturedPhotoShare';
 import { carriedMark, startedForMarkedArea } from './wholePhotoStop';
@@ -421,7 +421,9 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
     const priorImageMicros = sharedLedgerBacked ? 0 : spentImage;
     const imageRemainder = original.maxImageCostMicros - priorImageMicros - view.imageCostMicros;
     const modelRemainder = original.maxModelCostMicros - spentModel - view.modelCostMicros;
-    if (passes >= GENERAL_IMAGE_LIMITS.maxAssignmentTasks || imageRemainder < 0 || modelRemainder < minimumModelCostMicros) { notice = COPY.limit; emit(); return; }
+    const limitReached: FollowupLimitReason | null = passes >= GENERAL_IMAGE_LIMITS.maxAssignmentTasks ? 'passes'
+      : imageRemainder < 0 || modelRemainder < minimumModelCostMicros ? 'spending' : null;
+    if (limitReached) { notice = FOLLOWUP_LIMIT_COPY[limitReached]; emit(); return; }
     const canLayerProgramDiff =
       !kept
       && action.kind === 'refine'
