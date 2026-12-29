@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest';
+
+import type { Pixels } from '@/lib/automation/askChain/types';
+
+import { howEven, measureSetPhoto, standsOut, usualOf } from './measure';
+import { runSet } from './runSet';
+import { threeThatDiffer } from './three';
+import type { PhotoFacts, RunOne, SetAsk, SetFacts, SetPorts } from './types';
+import { ownIn } from './words';
+
+/** A gray ground with a red box on it and, if wanted, a shadow beside it. */
+function photo({ box, ground = 230, shade = 0 }: { box: readonly [number, number, number, number]; ground?: number; shade?: number }): { picture: Pixels; cover: Uint8Array } {
+  const width = 400, height = 400, data = new Uint8ClampedArray(width * height * 4), cover = new Uint8Array(width * height), [left, top, right, bottom] = box;
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const p = y * width + x, isIn = x >= left && x < right && y >= top && y < bottom, isShade = shade > 0 && x >= right && x < right + 40 && y >= bottom - 60 && y < bottom;
+    data.set(isIn ? [180, 40, 40, 255] : [0, 1, 2].map(() => Math.round(ground * (isShade ? 1 - shade : 1))).concat(255), p * 4);
+    if (isIn) cover[p] = 255;
+  }
+  return { picture: { width, height, data }, cover };
+}
+const factsOf = (one: Parameters<typeof photo>[0]): SetFacts => { const { cover, picture } = photo(one); return measureSetPhoto(picture, cover)!; };
+
+describe('what makes a set', () => {
+  it('is measured: place, size, ground, and the side and strength of the shadow', () => {
+    const one = factsOf({ box: [100, 100, 300, 340], shade: 0.4 });
+    expect(one.foot).toBeCloseTo(0.85, 2); expect(one.middle).toBeCloseTo(0.5, 2); expect(one.size).toBeCloseTo(0.6, 2);
+    expect(one.ground).toEqual([230, 230, 230]); expect(one.shadow.strength).toBeGreaterThan(0.3); expect(one.shadow.side).toBeGreaterThan(0.8);
+  });
+  it('names the photo that falls out, and why', () => {
+    const same = [0, 1, 2, 3].map(() => factsOf({ box: [100, 100, 300, 340] })), odd = factsOf({ box: [100, 40, 300, 280] }), dark = factsOf({ box: [100, 100, 300, 340], ground: 150 }), usual = usualOf([...same, odd, dark]);
+    expect(howEven(same).all).toBe(1); expect(howEven([...same, odd, dark]).all).toBeCloseTo(4 / 6);
+    expect(standsOut(odd, usual)[0]!.words).toBe('stands higher than the others'); expect(standsOut(dark, usual)[0]!.trait).toBe('ground');
+  });
+});
+
+const known = (name: string, over: Partial<PhotoFacts> = {}): PhotoFacts => ({ name, print: name, width: 400, height: 400, facts: factsOf({ box: [100, 100, 300, 340] }), product: { width: 200, height: 240, brightness: 0.3, stands: 1, pieces: 1 }, not: null, sides: [], ...over });
+const blank: Pixels = { width: 8, height: 8, data: new Uint8ClampedArray(256).fill(200) };
+
+/** Answers from a list; everything that is made is kept, as in a folder. */
+function desk(over: { readonly run?: SetPorts['run']; readonly ask?: (ask: SetAsk) => string | undefined; readonly know?: Partial<Record<string, Partial<PhotoFacts>>>; readonly kept?: Map<string, RunOne> } = {}): { ports: SetPorts; asked: string[]; ran: string[]; kept: Map<string, RunOne> } {
+  const asked: string[] = [], ran: string[] = [], kept = over.kept ?? new Map<string, RunOne>();
+  return {
+    asked, ran, kept,
+    ports: {
+      know: (name, box) => Promise.resolve(known(name, box ? {} : over.know?.[name])), small: () => Promise.resolve(blank),
+      ask: (ask) => {
+        asked.push(ask.for);
+        const many = Number(/shows (\d+)/u.exec(ask.words)?.[1] ?? 0), all = (of: object): string => JSON.stringify(Array.from({ length: many }, (_, n) => ({ n: n + 1, ...of })));
+        return Promise.resolve(over.ask?.(ask) ?? { sort: all({ is: 'product', what: 'a ring', lies: false }), program: '```js\nanswer({say: "x"});\n```', look: all({ ok: true }), own: '{"leave": "hopeless"}' }[ask.for]);
+      },
+      run: over.run ?? ((_program, name, { own }) => { ran.push(name); return Promise.resolve({ made: { name, facts: factsOf({ box: [100, 100, 300, 340] }), kept: `${name}${own ? '.own' : ''}.jpg` }, say: '' }); }),
+      record: { get: (key) => Promise.resolve(kept.get(key) ?? null), put: (key, one) => { kept.set(key, one); return Promise.resolve(); } },
+    },
+  };
+}
+const files = ['1.jpg', '2.jpg', '3.jpg', '4.jpg', '5.jpg'], job = { words: 'same ground', files, lists: [] }, on = (): AbortSignal => new AbortController().signal;
+
+describe('one sentence for a whole set', () => {
+  it('is written once and runs on each photo; what has no place in it is named and left alone', async () => {
+    const { asked, ports, ran } = desk({ ask: ({ for: what }) => (what === 'sort' ? '[{"n":1,"is":"product","what":"a"},{"n":2,"is":"person","what":"b"},{"n":3,"is":"product","what":"c"},{"n":4,"is":"product","what":"d"},{"n":5,"is":"print","what":"e"}]' : undefined) });
+    const { rows } = await runSet(job, 'page', ports, on());
+    expect(asked.filter((one) => one === 'program')).toHaveLength(1); expect([...new Set(ran)].sort()).toEqual(['1.jpg', '3.jpg', '4.jpg']); expect(ran).toHaveLength(3);
+    expect(rows.map(({ state }) => state)).toEqual(['good', 'alone', 'good', 'good', 'alone']); expect(rows[1]!.why).toContain('person');
+  });
+  it('goes on after a stop without making anything twice', async () => {
+    const kept = new Map<string, RunOne>(), stop = new AbortController(), first = desk({ kept });
+    let made = 0;
+    const run: SetPorts['run'] = (...all) => { made += 1; if (made === 4) stop.abort(); return first.ports.run(...all); };
+    await expect(runSet(job, 'page', { ...first.ports, run }, stop.signal)).rejects.toThrow('Stopped');
+    // What was under way when it stopped is not taken for finished.
+    expect(kept.size).toBe(3);
+    const next = desk({ kept }), { rows } = await runSet(job, 'page', next.ports, on());
+    expect(next.ran).toHaveLength(2); expect(rows.every(({ state }) => state === 'good')).toBe(true);
+  });
+  it('gives a photo that came out wrong one more try of its own, and keeps the better one', async () => {
+    let looks = 0;
+    const { ports, asked } = desk({ ask: ({ for: what, words }) => { if (what === 'own') return '{"box": [1, 1, 7, 7], "turn": 3}'; if (what !== 'look') return undefined; looks += 1; return looks === 1 ? '[{"n":1,"ok":false,"see":"the handle is missing","bad":3},{"n":2,"ok":true},{"n":3,"ok":true}]' : words.includes('1 pair') ? '[{"n":1,"ok":true}]' : undefined; } });
+    // One lot of looks after the other, so that the first answer is for the first three.
+    const { rows } = await runSet({ ...job, files: files.slice(0, 3) }, 'page', ports, on());
+    expect(asked.filter((one) => one === 'own')).toHaveLength(1); expect(rows[0]).toMatchObject({ state: 'good', kept: '1.jpg.own.jpg', own: { turn: 3 } });
+  });
+  it('does not call right what nobody has looked at', async () => {
+    const { rows } = await runSet(job, 'page', desk({ ask: ({ for: what }) => (what === 'look' ? 'I cannot see that.' : undefined) }).ports, on());
+    expect(rows.every(({ state }) => state === 'check')).toBe(true);
+  });
+});
+
+it('shows its writer the photos that differ most, and always the same ones', () => {
+  const all = [...['a', 'b', 'c', 'd'].map((name) => known(name)), known('tall', { product: { width: 60, height: 300, brightness: 0.3, stands: 1, pieces: 1 } }), known('dark', { facts: factsOf({ box: [100, 100, 300, 340], ground: 20 }) })], three = threeThatDiffer(all);
+  expect(three).toContain('tall'); expect(three).toContain('dark'); expect(threeThatDiffer(all)).toEqual(three);
+});
+it('takes a small change only within its limits', () => {
+  expect(ownIn('Here: {"turn": 90, "size": 5, "box": [10, 10, 100, 9999]}', { width: 1000, height: 800 }, 2)).toEqual({ own: { turn: 15, size: 1.3, box: { left: 20, top: 20, right: 200, bottom: 800 } } });
+  expect(ownIn('nothing', { width: 10, height: 10 }, 1)).toBeNull();
+});

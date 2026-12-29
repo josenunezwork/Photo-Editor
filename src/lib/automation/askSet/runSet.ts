@@ -1,0 +1,162 @@
+/**
+ * One sentence for a whole set. The device looks at every photo, one question sorts them by sheets, the program is written once
+ * from the three that differ most and runs on each photo by itself. Code measures the set, eyes look at every result once.
+ * What falls out gets one more try with a small change of its own; what is still wrong is left alone and named.
+ */
+import { printOf } from '@/lib/automation/askChain/picture';
+import { programIn } from '@/lib/automation/program/programTask';
+import { countNoun } from '@/lib/shell/copyFormat';
+
+import { SET_KIT } from './kit';
+import { howEven, standsOut, usualOf, type Evenness, type Trait } from './measure';
+import { pairsSheet, photosSheet } from './sheets';
+import { threeThatDiffer } from './three';
+import type { Own, PhotoFacts, Pixels, RunOne, SetEvent, SetFacts, SetJob, SetPorts, SetRow, Sorted } from './types';
+import { LOOK_PAGE, NOT_A_PRODUCT, OWN_PAGE, ownIn, seenIn, SET_PAGE, setAbout, SORT_PAGE, sortedIn, whyNot, type Seen } from './words';
+
+/** Programs a set may cost before one runs on the three. */
+const PROGRAMS = 3;
+const ON_SORT = 12, ON_LOOK = 3, OWN_EDGE = 640;
+/** Questions side by side. */
+const AT_ONCE = 4;
+/** Traits that follow from the shape of a product and are no mistake: a pen is never as large as a jug. */
+const BY_SHAPE: ReadonlySet<Trait> = new Set(['size', 'foot', 'shadow', 'side', 'tint']);
+
+export class SetError extends Error { constructor(readonly code: 'cancelled' | 'none-fit' | 'no-program', message: string) { super(message); this.name = 'SetError'; } }
+export interface SetEnd { readonly program: string; readonly three: readonly string[]; readonly rows: readonly SetRow[]; readonly before: Evenness; readonly after: Evenness; /** One sentence for the person. */ readonly say: string }
+
+async function each<T, R>(all: readonly T[], most: number, work: (one: T, at: number) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(all.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(most, all.length) }, async () => { for (;;) { const at = next; next += 1; if (at >= all.length) return; out[at] = await work(all[at]!, at); } }));
+  return out;
+}
+const inParts = <T>(all: readonly T[], most: number): T[][] => Array.from({ length: Math.ceil(all.length / most) }, (_, n) => all.slice(n * most, (n + 1) * most));
+const bytesOf = (text: string): Uint8Array => new TextEncoder().encode(text);
+
+export async function runSet({ files, lists, words }: SetJob, page: string, ports: SetPorts, signal: AbortSignal, tell: (event: SetEvent) => void = () => undefined): Promise<SetEnd> {
+  const goesOn = (): void => { if (signal.aborted) throw new SetError('cancelled', 'Stopped.'); };
+  const known = new Map<string, PhotoFacts>(), sorted = new Map<string, Sorted>(), leave = new Map<string, string>(), owns = new Map<string, Own>();
+  for (const one of await each(files, 1, async (name) => { goesOn(); return ports.know(name, undefined, signal); })) known.set(one.name, one);
+  const readable = files.filter((name) => known.get(name)!.not !== 'unread');
+  for (const name of files) if (known.get(name)!.not === 'unread') leave.set(name, whyNot('unread'));
+
+  await each(inParts(readable, ON_SORT), AT_ONCE, async (names) => {
+    goesOn();
+    const sheet = photosSheet(await Promise.all(names.map((name) => ports.small({ name }, 250))));
+    const said = sortedIn(await ports.ask({ for: 'sort', page: SORT_PAGE, words: `The sheet shows ${countNoun(names.length, 'photo')}, numbered 1 to ${names.length.toString()}. What is each?`, pictures: [sheet] }, signal));
+    // One that got no answer is taken for what the device says it is.
+    for (const [n, name] of names.entries()) sorted.set(name, said.get(n + 1) ?? { is: 'product', what: 'the product', lies: false, box: null });
+  });
+  goesOn();
+
+  /** Seen as a product, though the device could not cut it out whole: a box may help. */
+  const toMend = new Map<string, string>();
+  for (const name of readable) {
+    const { not, sides } = known.get(name)!, { is } = sorted.get(name)!;
+    if (is !== 'product') leave.set(name, NOT_A_PRODUCT[is]);
+    else if (not === 'fills') leave.set(name, whyNot('fills'));
+    else if (not !== null && not !== 'text') toMend.set(name, whyNot(not, sides));
+  }
+  const ready = readable.filter((name) => !leave.has(name) && !toMend.has(name));
+  tell({ kind: 'sorted', fit: ready.length + toMend.size, alone: leave.size });
+  if (ready.length === 0) throw new SetError('none-fit', `None of the ${files.length.toString()} photos shows a product that can be cut out whole.`);
+
+  const three = threeThatDiffer(ready.map((name) => ({ ...known.get(name)!, not: null }))), run = async (program: string, name: string): Promise<RunOne> => {
+    goesOn();
+    const own = owns.get(name) ?? null, lies = sorted.get(name)?.lies ?? false, key = printOf(bytesOf(JSON.stringify([known.get(name)!.print, program, SET_KIT, own, lies]))), before = await ports.record.get(key);
+    if (before) return before;
+    const one = await ports.run(program, name, { own, lies }, signal);
+    goesOn();
+    await ports.record.put(key, one);
+    return one;
+  };
+
+  const about = setAbout(words, files.map((name) => ({ ...known.get(name)!, not: ready.includes(name) ? null : 'look' as const })), ready.filter((name) => sorted.get(name)!.lies).length, three, lists);
+  const pictures = await Promise.all(three.map((name) => ports.small({ name }, OWN_EDGE)));
+  let program = '', wrong = 'You gave no whole ```js block.', earlier = '';
+  for (let left = PROGRAMS; ; left -= 1) {
+    if (left === 0) throw new SetError('no-program', `No program came to a result. The last one stopped: ${wrong}`);
+    program = programIn(await ports.ask({ for: 'program', page: `${page}\n\n${SET_PAGE}`, words: `# ${about}${earlier}`, pictures }, signal));
+    goesOn();
+    if (program) {
+      const tried: RunOne[] = [];
+      for (const name of three) tried.push(await run(program, name));
+      const faults = tried.flatMap((one) => (one.made === null ? [one] : [])), ofProgram = faults.find(({ isProgram }) => isProgram);
+      // One photo that is too small is the photo's fault; two of three are the size's.
+      if (!ofProgram && faults.length * 2 <= three.length) break;
+      wrong = (ofProgram ?? faults[0]!).why;
+    }
+    earlier = `\n\n## The program you wrote before\n\`\`\`js\n${program}\n\`\`\`\nIt stopped: ${wrong}\nWrite the whole program anew.`;
+  }
+  tell({ kind: 'wrote', three });
+
+  const made = new Map<string, Extract<RunOne, { made: object }>>();
+  let done = 0;
+  for (const name of ready) {
+    const one = await run(program, name);
+    done += 1;
+    if (one.made) { made.set(name, one); tell({ kind: 'made', name, done, of: ready.length }); } else if (one.isProgram) toMend.set(name, 'nothing came out'); else leave.set(name, one.why);
+  }
+
+  const look = async (names: readonly string[]): Promise<Map<string, Seen>> => {
+    const out = new Map<string, Seen>();
+    await each(inParts(names, ON_LOOK), AT_ONCE, async (some) => {
+      goesOn();
+      const pairs = await Promise.all(some.map(async (name): Promise<readonly [Pixels, Pixels]> => [await ports.small({ name }, OWN_EDGE), await ports.small({ kept: made.get(name)!.made.kept }, OWN_EDGE)]));
+      const said = seenIn(await ports.ask({ for: 'look', page: LOOK_PAGE, words: `The sheet shows ${countNoun(some.length, 'pair')}. The products: ${some.map((name, n) => `${(n + 1).toString()}: ${sorted.get(name)!.what}`).join('; ')}. Is each right one right?`, pictures: [pairsSheet(pairs)] }, signal));
+      // Nobody has seen it, so nobody says that it is right.
+      for (const [n, name] of some.entries()) out.set(name, said.get(n + 1) ?? { ok: false, see: 'nobody has looked at it', bad: 1 });
+    });
+    return out;
+  };
+  const oddOnes = (): Map<string, string> => {
+    const all = [...made].flatMap(([name, { made: { facts } }]) => (facts ? [[name, facts] as const] : [])), usual = all.length ? usualOf(all.map(([, facts]) => facts)) : null, out = new Map<string, string>();
+    if (usual) for (const [name, facts] of all) { const odd = standsOut(facts, usual).filter(({ trait }) => !BY_SHAPE.has(trait)); if (odd.length) out.set(name, odd.map(({ words: one }) => one).join(', ')); }
+    for (const [name, { made: { facts } }] of made) if (!facts) out.set(name, 'the product is not where it should be');
+    return out;
+  };
+  const seen = await look([...made.keys()]), odd = oddOnes();
+  for (const [name, { bad, ok, see }] of seen) if (!ok && bad >= 2) toMend.set(name, see);
+  for (const [name, why] of odd) if (!toMend.has(name)) toMend.set(name, why);
+  goesOn();
+
+  // One more try, each with its own small change. The program and its numbers stay, so nothing that comes out right here is off from the set.
+  const again: string[] = [], first = new Map(made);
+  await each([...toMend], AT_ONCE, async ([name, why]) => {
+    goesOn();
+    const photo = known.get(name)!, was = made.get(name), small = await ports.small({ name }, OWN_EDGE);
+    const said = ownIn(await ports.ask({ for: 'own', page: OWN_PAGE, words: `The product: ${sorted.get(name)!.what}. The first picture is the photo, ${small.width.toString()} by ${small.height.toString()} pixels${was ? '; the second is what came out' : ''}. What is wrong: ${why}.`, pictures: [small, ...(was ? [await ports.small({ kept: was.made.kept }, OWN_EDGE)] : [])] }, signal), photo, photo.width / small.width);
+    if (said && 'own' in said) { owns.set(name, said.own); again.push(name); tell({ kind: 'again', name, why }); return; }
+    if (!was) leave.set(name, said?.leave ?? why);
+  });
+  // In the order of the photos, whichever answer came first.
+  const second = new Map<string, string>();
+  for (const name of files.filter((one) => again.includes(one))) {
+    const own = owns.get(name)!;
+    if (own.box) { const now = await ports.know(name, own.box, signal); if (now.not !== null && now.not !== 'text') { second.set(name, whyNot(now.not, now.sides)); owns.delete(name); continue; } }
+    const one = await run(program, name);
+    if (one.made) made.set(name, one); else { second.set(name, one.why); owns.delete(name); }
+  }
+  const redone = again.filter((name) => owns.has(name)), seenAgain = await look(redone), oddNow = oddOnes();
+  for (const name of redone) {
+    const now = seenAgain.get(name)!, before = seen.get(name), was = first.get(name);
+    // The one with less wrong counts, not the newer one.
+    if (was && before && now.bad >= before.bad && !now.ok) { made.set(name, was); owns.delete(name); } else seen.set(name, now);
+  }
+
+  const rows = files.map((name): SetRow => {
+    const one = made.get(name)?.made ?? null, row = { name, before: known.get(name)!.facts, own: owns.get(name) ?? null }, view = seen.get(name);
+    if (!one || leave.has(name)) return { ...row, own: null, state: 'alone', why: leave.get(name) ?? second.get(name) ?? toMend.get(name) ?? whyNot('look'), kept: null, after: null };
+    if (view && !view.ok && view.bad >= 3) return { ...row, state: 'alone', why: view.see || whyNot('look'), kept: null, after: null };
+    const why = view?.ok === false ? view.see : oddNow.get(name) ?? '';
+    return { ...row, state: why ? 'check' : 'good', why, kept: one.kept, after: one.facts };
+  });
+  const inSet = rows.filter(({ state }) => state !== 'alone'), facts = (of: 'before' | 'after'): (SetFacts | null)[] => inSet.map((one) => one[of]);
+  return { program, three, rows, before: howEven(facts('before')), after: howEven(facts('after')), say: sayFor(rows) };
+}
+
+function sayFor(rows: readonly SetRow[]): string {
+  const count = (state: SetRow['state']): number => rows.filter((one) => one.state === state).length, good = count('good'), check = count('check'), alone = count('alone');
+  return [`${good.toString()} of ${countNoun(rows.length, 'photo')} ${good === 1 ? 'is' : 'are'} in the set.`, check ? `Please look at ${countNoun(check, 'photo')}.` : '', alone ? `${countNoun(alone, 'photo')} ${alone === 1 ? 'was' : 'were'} left as ${alone === 1 ? 'it was' : 'they were'}.` : ''].filter(Boolean).join(' ');
+}

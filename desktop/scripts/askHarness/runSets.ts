@@ -1,0 +1,133 @@
+/**
+ * One sentence for each of some folders of photos, as the app would do it, with what it takes and how even each set is before and after.
+ *   npx vite-node desktop/scripts/askHarness/runSets.ts -- --photos <folder of folders> --out <folder> --wishes <wishes.json> [--only S07,S09] [--answers <folder>] [--masks <folder>]
+ * wishes.json: {"S07": "…"}. It asks through the signed-in `claude` command, no API. What was answered, cut out or made
+ * before is not done again, so a run that was stopped goes on when it is started again.
+ */
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+
+import { cut, sized } from '@/lib/automation/askChain/picture';
+import type { Box, Pixels } from '@/lib/automation/askChain/types';
+import { CUT, isEnlargedTooMuch, LAID, LINES_BEFORE, PLACED, SET_KIT, TOLD, wrapped, type ToldProduct } from '@/lib/automation/askSet/kit';
+import { measureSetPhoto } from '@/lib/automation/askSet/measure';
+import { knowPhoto, type KnownPhoto } from '@/lib/automation/askSet/photoFacts';
+import { runSet, type SetEnd } from '@/lib/automation/askSet/runSet';
+import type { Own, RunOne, SetPorts } from '@/lib/automation/askSet/types';
+import { whyNot } from '@/lib/automation/askSet/words';
+import { ProgramBoxError, type ProgramBoxGiven } from '@/lib/automation/programBox/programBox';
+import { runProgramInBox } from '@/lib/automation/programBox/programBoxRun';
+import { isRecord } from '@/lib/guards';
+
+import { loadHandImage, saveHandImage } from '../../../scripts/hand/io';
+import { openBox } from './boxPort';
+import { answersIn, askClaude, takeSecrets } from './chainPorts';
+import { Purse } from './purse';
+import { cutterIn } from './setCuts';
+
+const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { photos: { type: 'string' }, out: { type: 'string' }, wishes: { type: 'string' }, only: { type: 'string' }, answers: { type: 'string' }, masks: { type: 'string' }, effort: { type: 'string', default: 'low' } } });
+if (!args.photos || !args.out || !args.wishes) throw new Error('It needs --photos, --out and --wishes.');
+const env = takeSecrets(), photos = resolve(args.photos), out = resolve(args.out), wishes = JSON.parse(readFileSync(args.wishes, 'utf8')) as Record<string, string>, only = args.only?.split(',');
+const page = readFileSync('src/lib/automation/programBox/kit/PAGE.md', 'utf8'), memory = answersIn(resolve(args.answers ?? join(out, 'answers'))), cutter = cutterIn(resolve(args.masks ?? join(out, 'masks'))), box = await openBox();
+const claude = askClaude({ asker: null, env, desk: join(out, 'asked'), effort: args.effort, purse: new Purse(join(out, 'spent.jsonl'), { claude: 0, pictures: 0 }) });
+const hash = (...parts: readonly (string | Uint8Array)[]): string => { const sum = createHash('sha256'); for (const part of parts) sum.update(part); return sum.digest('hex').slice(0, 24); };
+const bytesOf = ({ data }: Pixels): Uint8Array => new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+const given = (one: Pixels): ProgramBoxGiven => ({ width: one.width, height: one.height, data: bytesOf(one) });
+const save = (path: string, text: string): void => { writeFileSync(`${path}.tmp`, text); renameSync(`${path}.tmp`, path); };
+const stop = new AbortController();
+process.once('SIGINT', () => { stop.abort(); });
+
+interface Bill { asks: Record<string, number>; usd: number; repeated: number; made: number; found: number }
+
+function portsFor(set: string, folder: string, bill: Bill): SetPorts {
+  const files = join(folder, 'made'), records = join(folder, 'record');
+  mkdirSync(files, { recursive: true }); mkdirSync(records, { recursive: true });
+  const load = (name: string): Pixels => { const { photo: { data, height, width } } = loadHandImage(join(photos, set, name)); return { width, height, data: data as Uint8ClampedArray<ArrayBuffer> }; };
+  const printOf = (name: string): string => hash(readFileSync(join(photos, set, name)));
+  /** Only the last photo is kept: a set of hundreds does not fit into the memory. */
+  let last: { key: string; photo: Pixels; known: KnownPhoto } | null = null;
+  const know = async (name: string, looked?: Box): Promise<{ photo: Pixels; known: KnownPhoto }> => {
+    const print = printOf(name), key = `${print}${looked ? `-${[looked.left, looked.top, looked.right, looked.bottom].join('-')}` : ''}`;
+    if (last?.key === key) return last;
+    const photo = load(name);
+    let raw: Uint8Array;
+    if (looked) {
+      // Looked for in that part alone, with some ground around it for the model.
+      const more = Math.round(Math.max(looked.right - looked.left, looked.bottom - looked.top) * 0.06), part = { left: Math.max(0, looked.left - more), top: Math.max(0, looked.top - more), right: Math.min(photo.width, looked.right + more), bottom: Math.min(photo.height, looked.bottom + more) }, wide = part.right - part.left, found = await cutter.cover(cut(photo, part), key);
+      raw = new Uint8Array(photo.width * photo.height);
+      for (let y = 0; y < part.bottom - part.top; y += 1) raw.set(found.subarray(y * wide, (y + 1) * wide), (part.top + y) * photo.width + part.left);
+    } else raw = await cutter.cover(photo, key);
+    last = { key, photo, known: knowPhoto(name, print, photo, raw, looked) };
+    return last;
+  };
+  return {
+    know: async (name, looked) => {
+      try { return (await know(name, looked)).known.facts; } catch (error) { console.error(set, name, String(error).slice(0, 160)); return { name, print: '', width: 0, height: 0, facts: null, product: null, not: 'unread', sides: [] }; }
+    },
+    small: (from, edge) => {
+      const one = 'kept' in from ? loadHandImage(join(files, from.kept)).photo : load(from.name), by = Math.min(1, edge / Math.max(one.width, one.height));
+      return Promise.resolve(sized({ width: one.width, height: one.height, data: one.data as Uint8ClampedArray<ArrayBuffer> }, { width: Math.max(1, Math.round(one.width * by)), height: Math.max(1, Math.round(one.height * by)) }));
+    },
+    async ask({ for: what, page: rules, pictures, words }, signal) {
+      const key = hash('haiku', args.effort, rules, words, ...pictures.map(bytesOf)), before = await memory.get(key);
+      bill.asks[what] = (bill.asks[what] ?? 0) + 1;
+      if (before) { bill.repeated += 1; bill.usd += before.usd; return before.text; }
+      const ask = { for: 'steer' as const, model: 'small' as const, page: rules, words, pictures }, answer = await claude(ask, signal);
+      bill.usd += answer.usd;
+      await memory.put(key, answer, ask);
+      return answer.text;
+    },
+    async run(program, name, { lies, own }, signal): Promise<RunOne> {
+      const { known } = await know(name, own?.box), { box: _, ...rest } = own ?? {}, told: ToldProduct = { left: known.product?.left ?? 0, top: known.product?.top ?? 0, light: known.light, none: known.product ? null : whyNot('nothing'), lies, own: own ? rest : null };
+      const photo = last!.photo, all = new Map<string, () => ProgramBoxGiven>([[name, () => given(photo)], [CUT, () => given(known.product!)], [TOLD, () => ({ bytes: new TextEncoder().encode(JSON.stringify(told)) })]]);
+      bill.made += 1;
+      try {
+        const { results } = await runProgramInBox(box.port, { folder: { files: [...all.keys()], open: null }, program: wrapped(program), readFile: (file) => Promise.resolve(all.get(file)?.() ?? null) }, signal);
+        const made = results.find((one) => one.kind === 'picture' && one.name !== LAID), laid = results.find((one) => one.kind === 'picture' && one.name === LAID), placed: unknown = JSON.parse(new TextDecoder().decode(results.find((one) => one.kind === 'file' && one.name === PLACED)?.bytes) || '{}');
+        if (made?.kind !== 'picture') return { made: null, why: 'It saved no picture.', isProgram: true };
+        const picture: Pixels = { width: made.width, height: made.height, data: new Uint8ClampedArray(made.bytes) }, kept = `${name.replace(/\.[^.]*$/u, '')}${own ? `.${hash(JSON.stringify(own)).slice(0, 6)}` : ''}.jpg`;
+        const cover = laid?.kind === 'picture' && isRecord(placed) ? laidOver(picture, laid, Number(placed.left), Number(placed.top)) : null, place = isRecord(placed) && typeof placed.width === 'number' && typeof placed.height === 'number' ? { width: placed.width, height: placed.height } : null;
+        await saveHandImage(join(files, kept), made.width, made.height, picture.data, { quality: 92 });
+        return { made: { name, kept, facts: cover && measureSetPhoto(picture, cover, place) }, say: '' };
+      } catch (error) {
+        if (!(error instanceof ProgramBoxError) || error.code === 'cancelled') throw error;
+        const isPhotos = isEnlargedTooMuch(error.detail) || error.detail.includes(whyNot('nothing'));
+        return { made: null, why: isPhotos && isEnlargedTooMuch(error.detail) ? `${whyNot('small')} (${error.detail.replace(/^.*SMALL: /u, '')})` : `${error.line ? `in line ${Math.max(1, error.line - LINES_BEFORE).toString()}: ` : ''}${error.detail || error.code}`, isProgram: !isPhotos };
+      }
+    },
+    record: {
+      get: (key) => { const path = join(records, `${key}.json`); if (!existsSync(path)) return Promise.resolve(null); const one = JSON.parse(readFileSync(path, 'utf8')) as RunOne; if (one.made && !existsSync(join(files, one.made.kept))) return Promise.resolve(null); bill.found += 1; return Promise.resolve(one); },
+      put: (key, one) => { save(join(records, `${key}.json`), JSON.stringify(one)); return Promise.resolve(); },
+    },
+  };
+}
+
+/** The product as it lies in the finished picture; null when the pixels there are not its own: something lies over it, or it was moved. */
+function laidOver(picture: Pixels, laid: { readonly width: number; readonly height: number; readonly bytes: Uint8Array }, left: number, top: number): Uint8Array | null {
+  const cover = new Uint8Array(picture.width * picture.height);
+  let count = 0, off = 0;
+  for (let y = 0; y < laid.height; y += 1) for (let x = 0; x < laid.width; x += 1) {
+    const u = x + left, v = y + top, a = laid.bytes[(y * laid.width + x) * 4 + 3]!;
+    if (u < 0 || v < 0 || u >= picture.width || v >= picture.height) { if (a >= 128) return null; continue; }
+    cover[v * picture.width + u] = a;
+    if (a === 255) { count += 1; for (let c = 0; c < 3; c += 1) if (Math.abs(picture.data[(v * picture.width + u) * 4 + c]! - laid.bytes[(y * laid.width + x) * 4 + c]!) > 6) { off += 1; break; } }
+  }
+  return count > 0 && off < count * 0.05 ? cover : null;
+}
+
+const ends: { set: string; end: SetEnd; bill: Bill; seconds: number }[] = [];
+for (const set of readdirSync(photos).filter((name) => wishes[name] !== undefined && (!only || only.includes(name))).sort()) {
+  const files = readdirSync(join(photos, set)).filter((name) => /\.(?:jpe?g|png|webp)$/iu.test(name)).sort(), folder = join(out, set), bill: Bill = { asks: {}, usd: 0, repeated: 0, made: 0, found: 0 }, from = Date.now();
+  try {
+    const end = await runSet({ words: wishes[set]!, files, lists: [] }, page, portsFor(set, folder, bill), stop.signal), seconds = Math.round((Date.now() - from) / 1000);
+    ends.push({ set, end, bill, seconds });
+    save(join(folder, 'end.json'), JSON.stringify({ ...end, bill, seconds }, null, 1));
+    writeFileSync(join(folder, 'program.js'), end.program);
+    console.log(`${set}: ${end.say} even ${(end.before.all * 100).toFixed(0)} -> ${(end.after.all * 100).toFixed(0)} %, ${seconds.toString()} s, ${(bill.usd * 100).toFixed(2)} cents, asked ${JSON.stringify(bill.asks)}, made ${bill.made.toString()}, found ${bill.found.toString()}`);
+    for (const { name, state, why } of end.rows) if (state !== 'good') console.log(`   ${basename(name)} ${state}: ${why}`);
+  } catch (error) { console.log(`${set}: ${String(error).slice(0, 400)}`); if (stop.signal.aborted) break; }
+}
+cutter.close(); box.close();
+process.exit(0);
