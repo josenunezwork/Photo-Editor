@@ -93,6 +93,9 @@ export function withRowsOfOtherWindows<Row>(next: readonly Row[], stored: readon
   return merged;
 }
 
+/** The `parse` of a list of plain texts. */
+export const textRow = (row: unknown): string | null => typeof row === 'string' ? row : null;
+
 /** Rows with an id, kept as one JSON array under `key`. Every open window reads and writes the same list. */
 export interface StoredList<Row extends { readonly id: string }> {
   readonly key: string;

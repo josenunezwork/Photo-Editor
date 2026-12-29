@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { listJsonKeepingUnreadable, withRowsOfOtherWindows } from '@/lib/platform/storedList';
+import { listJsonKeepingUnreadable, textRow, withRowsOfOtherWindows } from '@/lib/platform/storedList';
 
 /** Ids of the looks a person starred, on this device only. A look that no longer exists is simply never listed. */
 export const FAVORITE_LOOKS_STORAGE_KEY = 'gimpshop:favoriteLooks';
@@ -30,7 +30,7 @@ export function setFavoriteLook(id: string, favorite: boolean): void {
     const raw = localStorage.getItem(FAVORITE_LOOKS_STORAGE_KEY);
     const merged = withRowsOfOtherWindows([...next], [...readFavoriteLooks()], [...favoriteLookIds()], String);
     current = new Set(merged);
-    localStorage.setItem(FAVORITE_LOOKS_STORAGE_KEY, listJsonKeepingUnreadable(merged, raw, entry => typeof entry === 'string' ? entry : null));
+    localStorage.setItem(FAVORITE_LOOKS_STORAGE_KEY, listJsonKeepingUnreadable(merged, raw, textRow));
   } catch { current = next; }
   listeners.forEach(listener => listener());
 }

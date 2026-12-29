@@ -486,6 +486,10 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/projects/safety-copies-lazy/safetyCopiesDb.ts',
     'src/ui/projects/safety-copies-lazy/safetyCopiesStore.ts',
   ],
+  // The second copy of what localStorage holds. Every start asks for it once the first screen is on its way.
+  'menu-rare-storage-copy': [
+    'src/lib/platform/localStorageCopy.ts',
+  ],
   // File ▸ Convert Photos: its window, and the host of its workers. What reads and writes the photos is in the workers.
   'menu-rare-convert-photos': [
     'src/lib/export/convertPhotos/convertDelivery.ts',

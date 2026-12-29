@@ -10,7 +10,8 @@
  * It listens at `Storage.prototype` because some seventy files write their own keys: a store added tomorrow is kept too.
  * localStorage stays what everybody reads. Nothing here decides what is saved, only that it lasts.
  */
-import { STORAGE_FULL_LEAD } from './storageFullCopy';
+import type { ShowNotification } from './notifications';
+import type { STORAGE_FULL_LEAD } from './storageFullCopy';
 
 export const LOCAL_STORAGE_COPY_DATABASE = 'gimpshop-local-storage-copy';
 const TABLE = 'values';
@@ -201,10 +202,19 @@ export async function startLocalStorageCopy({ storage, indexedDb, onFull, restMs
   return { settled: async () => { while (running) if (!await running) return false; return !waiting.size; }, stop };
 }
 
+/** The type keeps it equal to the other storage sentences; the value would bring the editor's core into this small file. */
+const FULL: typeof STORAGE_FULL_LEAD = 'Storage is full';
+
+export type StorageFullNotice = Parameters<ShowNotification>;
+
 /** Kept for as long as the page is open. The editor's shell shows the words of the event. */
 export async function keepLocalStorageCopied(): Promise<void> {
   await startLocalStorageCopy({
     storage: window.localStorage, indexedDb: window.indexedDB,
-    onFull: () => { window.dispatchEvent(new CustomEvent('gimpshop:settings-not-stored', { detail: `${STORAGE_FULL_LEAD}, so what you saved last may be gone after a restart. Free some space, then save it again.` })); },
+    onFull: () => {
+      const detail: StorageFullNotice = [`${FULL}, so what you saved last may be gone after a restart. Free some space, then save it again.`, 'error', undefined, undefined,
+        { subject: { kind: 'application', key: 'storage-full' }, ending: { kind: 'dismissed' }, replaceKey: 'storage-full' }];
+      window.dispatchEvent(new CustomEvent('gimpshop:settings-not-stored', { detail }));
+    },
   });
 }
