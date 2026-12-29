@@ -231,7 +231,7 @@ import {
 import type { DrawableKind } from '@/engine/Compositor';
 import type { ColorSamplerDocumentContext } from '@/lib/color/colorSamplers';
 import { admitDocumentByteGrowth, admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
-import { isPublishingPointMove } from '@/lib/document/canvasPointMoves';
+import { isPublishingPointMove, publishingSavedSelectionMove } from '@/lib/document/canvasPointMoves';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import { layingPixelsAnew } from '@/lib/document/layerPixelRecord';
 
@@ -1714,6 +1714,20 @@ interface ActiveHistoryReplay {
   publishedUndoDocument: Document | null;
 }
 
+/** What a step that moves the whole picture does to the photo's saved selections; both lists keep their identity. */
+interface MovedSavedSelections {
+  readonly documentId: string;
+  readonly before: SavedSelection[];
+  readonly after: SavedSelection[];
+}
+
+/** Belongs in the same `set` as the document: a photo and saved selections that lie elsewhere must never be seen together. */
+function savedSelectionMovePatch(state: Pick<EditorState, 'savedSelections'>, moved: MovedSavedSelections | null | undefined, direction: 'redo' | 'undo') {
+  if (!moved) return null;
+  const [from, to] = direction === 'redo' ? [moved.before, moved.after] : [moved.after, moved.before];
+  return state.savedSelections[moved.documentId] === from ? { savedSelections: { ...state.savedSelections, [moved.documentId]: to } } : null;
+}
+
 interface SavedSelectionMetadataPublication {
   readonly documentId: string;
   readonly before: SavedSelection[];
@@ -2575,14 +2589,15 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     selectedLayerIds?: readonly string[],
     activeEditTarget?: ActiveEditTarget | null,
     refitViewport?: boolean,
+    savedSelectionPatch?: (state: EditorState) => Partial<EditorState> | null,
   ) => {
     assertDocumentMutationAllowed(isolationToken);
     const previousDocument = get().document;
     try {
       set((state) => {
         recordIsolationDocument(state, isolationToken, document);
-        const mutation = setDocumentForLayerMutation(document,
-          activeEditTarget === undefined ? state : { ...state, activeEditTarget }, selectedLayerIds);
+        const mutation = { ...savedSelectionPatch?.(state), ...setDocumentForLayerMutation(document,
+          activeEditTarget === undefined ? state : { ...state, activeEditTarget }, selectedLayerIds) };
         // Record the exact native edge after preparation, before subscribers
         // can replace either endpoint. This grants no History ownership.
         linkCommandFileLineage(state, document);
@@ -3275,6 +3290,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     savedSelectionMetadata?: SavedSelectionMetadataPublication,
     completedOpacityDraft?: ActiveLayerOpacityDraft,
     completedMaskDraft?: ActiveMaskPropertiesDraft,
+    movedSavedSelections?: MovedSavedSelections | null,
   ): DocumentCommitWitness | null => {
     assertHistoryTransactionIdle();
     // Committing a drag must not land that same drag again from the flush.
@@ -3368,7 +3384,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         }
 
         const nextState = {
-          ...(savedSelections ? { savedSelections } : {}),
+          ...(savedSelections ? { savedSelections } : savedSelectionMovePatch(state, movedSavedSelections, 'redo')),
           ...(completedEffectDraft ? { effectDraft: null } : {}),
           ...(completedOpacityDraft ? { opacityDraft: null } : {}),
           ...(completedDocumentWitness?.refitViewport && document ? fitViewportForDocument(document, state) : {}),
@@ -5603,6 +5619,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         initialPublishedAfter: null,
         resourceReplayPublication: null,
       };
+      let movedSavedSelections: MovedSavedSelections | null = null;
       let replayDirection: 'redo' | 'undo' | null = null;
       const replay = (
         direction: 'redo' | 'undo',
@@ -5613,7 +5630,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         const isolationToken = options?.isolationToken;
         if (isolationToken === undefined && !replayRecovery) {
           mutateResources();
-          setDocumentFromCommand(target, undefined, selectedLayerIds, undefined, refitViewport);
+          setDocumentFromCommand(target, undefined, selectedLayerIds, undefined, refitViewport, (state) => savedSelectionMovePatch(state, movedSavedSelections, direction));
           return;
         }
 
@@ -5627,7 +5644,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           // rejects before any retained resource callback can run.
           assertDocumentMutationAllowed(isolationToken);
           mutateResources();
-          setDocumentFromCommand(target, isolationToken, selectedLayerIds, undefined, refitViewport);
+          setDocumentFromCommand(target, isolationToken, selectedLayerIds, undefined, refitViewport, (state) => savedSelectionMovePatch(state, movedSavedSelections, direction));
           return;
         }
 
@@ -5675,7 +5692,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             assertReplayAdmitted();
             let modelPublicationError: unknown | null = null;
             try {
-              setDocumentFromCommand(target, replayToken, selectedLayerIds, undefined, refitViewport);
+              setDocumentFromCommand(target, replayToken, selectedLayerIds, undefined, refitViewport, (state) => savedSelectionMovePatch(state, movedSavedSelections, direction));
             } catch (error) {
               modelPublicationError = error;
             }
@@ -5780,6 +5797,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const forgetMovedSelection = () => {
         if (movesPicture && get().droppedSelection?.documentId === before.id) set({ droppedSelection: null });
       };
+      const moveSavedSelections = publishingSavedSelectionMove();
+      const savedBefore = get().savedSelections[before.id] ?? EMPTY_SAVED_SELECTIONS;
+      const movesSavedSelections = moveSavedSelections !== null && savedBefore.length > 0;
       const command: Command =
         {
           label,
@@ -5795,16 +5815,22 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           structuralSnapshot: (memoryBytes ?? 0) > 0 || options?.spillController ? true : undefined,
           ...(rasterizedAdjustments?.length ? { rasterizedAdjustments } : {}),
           spill: options?.spillController,
-          dispose: disposeCompletedDocumentResourceCommandRetainedData(backupIds, options),
+          dispose: disposeCompletedDocumentResourceCommandRetainedData(backupIds, movesSavedSelections
+            ? { ...options, onRetire: () => { savedSelectionHistory.dispose(command); options?.onRetire?.(); } } : options),
           coalesceKey: options?.coalesceKey,
           ...(options?.recipeMintWitness ? { recipeMintWitness: undefined } : {}),
         };
       if (options?.recipeMintWitness) command.recipeMintWitness = consumeHistoryRecipeMintWitnessV1(options.recipeMintWitness, before, committedAfter, command) ?? undefined;
       completedDocumentCommandWitnesses.set(command, commandWitness);
+      if (movesSavedSelections) {
+        movedSavedSelections = { documentId: before.id, before: savedBefore, after: savedSelectionHistory.registerMoved(
+          get().savedSelections, command, before.id, moveSavedSelections(savedBefore), savedSelectionRetentionSources()) };
+      }
       // Resource callers may already have performed a GPU mutation before
       // publication. Their established recovery/retirement path owns that
       // case, so the model-only exact-predecessor fence is not applicable.
-      const witness = pushCompletedCommand(command, options, after, undefined, afterSelectedLayerIds);
+      const witness = pushCompletedCommand(command, options, after, undefined, afterSelectedLayerIds,
+        undefined, undefined, undefined, undefined, movedSavedSelections);
       if (witness) forgetMovedSelection();
       return witness;
     },

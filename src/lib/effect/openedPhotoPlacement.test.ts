@@ -11,7 +11,8 @@ import { openedPhotoPlacement } from './openedPhotoPlacement';
 function step(from?: Size, outputSize?: Size, mapPoint?: (point: Point) => Point): Command {
   const command: Command = { label: 'Step', do: () => undefined, undo: () => undefined };
   if (from && outputSize && mapPoint) {
-    publishPointMove({ expectedDocument: { width: from.w, height: from.h } as never, outputSize, mapPoint, operation: { kind: 'rotate-180' }, resourceEntries: [] }, () => { tiePointMove(command); });
+    publishPointMove({ expectedDocument: { width: from.w, height: from.h } as never, outputSize, mapPoint, operation: { kind: 'rotate-180' }, resourceEntries: [],
+      selectionOperation: { kind: 'rotate-180' }, moveSavedSelections: () => [] }, () => { tiePointMove(command); });
   }
   return command;
 }

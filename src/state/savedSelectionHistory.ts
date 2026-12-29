@@ -26,6 +26,11 @@ export interface SavedSelectionRetentionSources {
   readonly retainedTargets: readonly { readonly documentId: string; readonly entries: readonly SavedSelection[] }[];
 }
 
+/** A saved selection that covers nothing in the photo as it is now: it keeps its name, and loading it says so. */
+export function withoutCoverage(record: SavedSelection, width: number, height: number): SavedSelection {
+  return Object.freeze({ ...record, width, height, bounds: { x: 0, y: 0, w: 1, h: 1 }, encoding: 'raw8' as const, data: new Uint8Array(1) });
+}
+
 /** Compressed records are owned by reachable commands, never by a second strong timeline registry. */
 export function createSavedSelectionHistory() {
   const witnesses = new WeakMap<Command, SavedSelectionMetadataWitness>();
@@ -97,5 +102,30 @@ export function createSavedSelectionHistory() {
     return next;
   };
 
-  return { register, dispose, plan, retainedCommands, witness: (command: Command) => witnesses.get(command) };
+  /**
+   * Registers the photo's saved selections before and after a step that moves the whole picture, and returns the list to
+   * publish with it. The step never fails for want of room: the largest records lose their coverage until the rest fit,
+   * and Undo brings the exact list from before back.
+   */
+  const registerMoved = (
+    current: Readonly<Record<string, SavedSelection[]>>,
+    command: Command,
+    documentId: string,
+    moved: readonly SavedSelection[],
+    sources: SavedSelectionRetentionSources,
+  ): SavedSelection[] => {
+    const before = current[documentId]!;
+    const after = [...moved];
+    const largestFirst = moved.map((_, index) => index).sort((a, b) => moved[b]!.data.byteLength - moved[a]!.data.byteLength);
+    for (const index of [-1, ...largestFirst]) {
+      const record = after[index];
+      if (record) after[index] = withoutCoverage(record, record.width, record.height);
+      register(command, documentId, before, after);
+      if (plan(current, documentId, after, sources, command)) break;
+    }
+    Object.freeze(after);
+    return after;
+  };
+
+  return { register, registerMoved, dispose, plan, retainedCommands, witness: (command: Command) => witnesses.get(command) };
 }

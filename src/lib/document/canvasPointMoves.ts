@@ -1,4 +1,5 @@
 import type { Point, Size } from '@/model/types';
+import type { SavedSelection } from '@/model/SavedSelection';
 import type { Command } from '@/state/history';
 
 import type { DocumentGeometryPlan } from './documentGeometry';
@@ -18,6 +19,7 @@ export interface CanvasPointMove {
 
 const moves = new WeakMap<Command, CanvasPointMove>();
 let publishing = null as CanvasPointMove | null;
+let publishingSelections = null as ((records: readonly SavedSelection[]) => SavedSelection[]) | null;
 
 /** Every whole-photo step is affine, so three points tell the way back. */
 function inverseOf(map: PointMap): PointMap {
@@ -29,15 +31,17 @@ function inverseOf(map: PointMap): PointMap {
 
 /** Runs the synchronous commit of a whole-photo step, and ties the way its points moved to the History step it makes. */
 export function publishPointMove<Result>(
-  plan: Pick<DocumentGeometryPlan, 'expectedDocument' | 'outputSize' | 'mapPoint' | 'operation' | 'resourceEntries'>,
+  plan: Pick<DocumentGeometryPlan, 'expectedDocument' | 'outputSize' | 'mapPoint' | 'operation' | 'resourceEntries' | 'selectionOperation' | 'moveSavedSelections'>,
   publish: () => Result,
 ): Result {
   const { expectedDocument: { width: w, height: h }, outputSize, mapPoint } = plan;
   publishing = { from: { w, h }, to: outputSize, forward: mapPoint, back: inverseOf(mapPoint) };
+  publishingSelections = (records) => plan.moveSavedSelections(records, { w, h }, plan.selectionOperation);
   try {
     return layingPixelsAnew(photoPixelMoves(plan), publish)();
   } finally {
     publishing = null;
+    publishingSelections = null;
   }
 }
 
@@ -48,5 +52,8 @@ export function tiePointMove(command: Command): void {
 
 /** Whether the step being published now moves every point of the picture. */
 export const isPublishingPointMove = (): boolean => publishing !== null;
+
+/** How the step being published now moves what the photo's saved selections cover, or null when it moves no point. */
+export const publishingSavedSelectionMove = (): typeof publishingSelections => publishingSelections;
 
 export const canvasPointMoveOf = (command: Command): CanvasPointMove | null => moves.get(command) ?? null;

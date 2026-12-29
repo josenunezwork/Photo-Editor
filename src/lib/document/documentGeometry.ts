@@ -15,6 +15,7 @@ import { layerDocumentCorners, layerRotationCenter, rotatePointAround } from '@/
 import { moveFloorShadow } from '@/lib/selection/floorShadowMap';
 import { cropGuides, flipGuides, rotateGuides90, scaleGuides, shiftGuidesForCanvas } from '@/lib/shell/guides';
 import { isSelectionMaskFinite, materializeSelectionGeometry, planSelectionGeometry, type SelectionGeometryOperation, type SelectionGeometryPlan } from '@/lib/selection/selectionGeometry';
+import { moveSavedSelections } from '@/lib/selection/savedSelectionGeometry';
 
 export type DocumentGeometryOperation =
   | { readonly kind: 'resize-canvas'; readonly width: number; readonly height: number; readonly anchor: CanvasAnchor }
@@ -54,6 +55,8 @@ export interface DocumentGeometryPlan {
   readonly after: Document;
   readonly selectionOperation: SelectionGeometryOperation;
   readonly selectionPlan: SelectionGeometryPlan | null;
+  /** Travels with the plan because start-up code publishes the step and must not load this maths. */
+  readonly moveSavedSelections: typeof moveSavedSelections;
   readonly resourceEntries: readonly DocumentGeometryResourceEntry[];
   readonly predictedRetainedBytes: number;
 }
@@ -517,7 +520,7 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
   const nextSelectionBytes = selectionPlan?.outputBytes ?? billedSourceSelectionBytes;
   const retained = estimateDocumentRetainedBytes(after) - billedSourceSelectionBytes + nextSelectionBytes;
   if (!Number.isSafeInteger(retained) || retained < 0) return { kind: 'refused', reason: 'invalid-document' };
-  return { kind: 'planned', expectedDocument: before, expectedDocumentId: before.id, expectedRevision: before.revision, operation, outputSize: output, mapPoint: map, after, selectionOperation, selectionPlan, resourceEntries, predictedRetainedBytes: retained };
+  return { kind: 'planned', expectedDocument: before, expectedDocumentId: before.id, expectedRevision: before.revision, operation, outputSize: output, mapPoint: map, after, selectionOperation, selectionPlan, moveSavedSelections, resourceEntries, predictedRetainedBytes: retained };
 }
 
 /** Applies an already-admitted selection result only while the exact plan source is current. */
