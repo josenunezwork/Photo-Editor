@@ -1,5 +1,5 @@
 /** What the kit needs of the place it runs in. The program box hands files over by name and takes results back; nothing here can reach a disk. */
-import { PROGRAM_BOX_LIMITS, type ProgramBoxOpenPicture, type ProgramBoxResultHead } from '../../../../src/lib/automation/generalImage/capability/programBox';
+import { PROGRAM_BOX_LIMITS, type ProgramBoxFacts, type ProgramBoxOpenPicture, type ProgramBoxResultHead } from '../../../../src/lib/automation/generalImage/capability/programBox';
 
 import type { Picture } from './pictures';
 
@@ -12,6 +12,8 @@ export interface KitFolder {
   readonly open: ProgramBoxOpenPicture | null;
   /** A photo as pixels, anything else as bytes; null when the app cannot read it. */
   read(name: string): Promise<Picture | Uint8Array<ArrayBuffer> | null>;
+  /** What the app says of a file without opening it. */
+  facts?(name: string): Promise<ProgramBoxFacts | null>;
   readLayer(id: number): Promise<Uint8Array<ArrayBuffer>>;
   /** Words as a picture, or null when this font is not on the Mac. */
   letters(text: string, how: Lettering): Picture | null;

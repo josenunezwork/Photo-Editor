@@ -98,6 +98,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   // Layer ▸ Run a Program…: only in the Mac app, and off unless it was started with `--program-box`.
   'menu-rare-program-box': [
     'src/lib/automation/generalImage/capability/programBox.ts',
+    'src/lib/automation/generalImage/capability/programBoxFacts.ts',
     'src/lib/automation/generalImage/capability/programBoxRun.ts',
     'src/ui/canvas/program-box-lazy/ProgramBoxWindow.tsx',
     'src/ui/canvas/program-box-lazy/programBoxCopy.ts',

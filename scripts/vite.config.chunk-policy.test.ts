@@ -1277,6 +1277,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/capability/capabilityProof.ts': ['project-method-capability', 'agent-image-core'],
   'src/lib/automation/generalImage/capability/capabilityProtocol.ts': ['project-method-capability', 'agent-image-core'],
   'src/lib/automation/generalImage/capability/programBox.ts': ['menu-rare-program-box', 'agent-image-core'],
+  'src/lib/automation/generalImage/capability/programBoxFacts.ts': ['menu-rare-program-box', 'agent-image-core'],
   'src/lib/automation/generalImage/capability/programBoxRun.ts': ['menu-rare-program-box', 'agent-image-core'],
   'src/lib/automation/generalImage/capability/capabilityRuntimeManifest.ts': ['project-method-catalog', 'agent-image-core'],
   'src/lib/automation/generalImage/capability/capabilityScoring.ts': ['project-method-capability', 'agent-image-core'],

@@ -18,6 +18,11 @@ on the owner's order to measure any model on the same wishes.
   keeps the best: a last program nobody looked at spoiled good results. A program that only looked may
   save pictures; at most six of them go to the writer the same way, and nothing of them is kept. So a model can now see a part
   of a photo larger than on the first small picture: whatever asks a person before sending must say so.
+- A program may ask for the size in bytes, the day and time the photo was taken, the size in pixels and the kind of each given
+  file (`fileFacts`, lane askfacts, 29 December), and what it prints of them goes to the writer. The date is the camera's own
+  (0x9003) or nothing. **Place, owner, camera and serial numbers are not given:** the app reads these five facts itself and
+  hands over only them (`programBoxRun.ts`), and a photo goes into the box as pixels. A Photoshop file still goes in whole,
+  with whatever its maker wrote into it.
 - What the writer reads goes wherever that command sends it, at the cost of whoever starts it. The wishes are made-up files.
 
 ## What still may not happen

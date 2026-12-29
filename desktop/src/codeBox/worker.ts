@@ -3,7 +3,7 @@
 // commands of the kit (kit/PAGE.md), and speaks with the app in frames. Nothing here is trusted by the app: a program can change every
 // object it finds. The walls that hold are the process around this worker (electron.ts) and `checkResultHead`.
 
-import { packBoxFrame, PROGRAM_BOX_LIMITS, readBoxFrame, type ProgramBoxFolder } from '../../../src/lib/automation/generalImage/capability/programBox';
+import { packBoxFrame, PROGRAM_BOX_LIMITS, readBoxFrame, type ProgramBoxFacts, type ProgramBoxFolder } from '../../../src/lib/automation/generalImage/capability/programBox';
 
 import { makeCommands } from './kit/commands';
 import type { KitFolder, KitResult, Lettering } from './kit/folder';
@@ -94,6 +94,7 @@ function openFolder({ files, open }: ProgramBoxFolder, printed: string[]): KitFo
       if (header.unread === true) return null;
       return typeof header.width === 'number' ? { width: header.width, height: header.height as number, left: 0, top: 0, data: new Uint8ClampedArray(payload.buffer, payload.byteOffset, payload.byteLength) } : payload;
     },
+    facts: async (name) => { const { header } = await ask({ facts: name }); return header.unread === true ? null : header.facts as ProgramBoxFacts; },
     readLayer: async id => (await ask({ layer: id })).payload.slice(),
     print: (line) => { if (left > 0) { printed.push(line.slice(0, left)); left -= line.length + 1; } },
   };
