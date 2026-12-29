@@ -10,6 +10,8 @@ const SHORT = 0.15;
 /** How far a color must step to be an edge: a firm one, and a gentle one that parts a pale thing from pale ground. */
 const FIRM = 26, GENTLE = 18;
 
+const isBorder = (at: number, width: number, height: number) => at < width || at >= width * (height - 1) || at % width === 0 || at % width === width - 1;
+
 /** A small copy with its light evened, so the edges of a dim photo count as much as those of a bright one. */
 function smallCopy({ width, height, data }: Pixels): { readonly width: number; readonly height: number; readonly rgb: Float32Array } | null {
   const scale = Math.min(1, EDGE / Math.max(width, height));
@@ -135,8 +137,10 @@ export function standingThing(photo: Pixels, edge: number): { readonly width: nu
  * A product already found (`product`, its box in `size`) settles it where the box can: inside whole, or with one whole
  * side outside. Otherwise the thing is looked for at a firm edge, and at a gentler one that sees a pale thing on pale
  * ground: where both see one, both must see it cut, since the gentler takes a shadow for part of the thing.
+ * `wholeOnly` is for a photo that may show anything: a thing that already runs out of the photo (a beach with the dog on
+ * it) was not whole before the turn, so it gives no answer.
  */
-export function turnCutsThing(photo: Pixels, size: Readonly<{ width: number; height: number }>, frame: Frame, product: Box | null = null): boolean | null {
+export function turnCutsThing(photo: Pixels, size: Readonly<{ width: number; height: number }>, frame: Frame, product: Box | null = null, wholeOnly = false): boolean | null {
   // Edges read from a small copy are a pixel or two loose at full size.
   const slack = Math.max(size.width, size.height) / 200;
   const outside = (x: number, y: number) => {
@@ -152,7 +156,7 @@ export function turnCutsThing(photo: Pixels, size: Readonly<{ width: number; hei
   }
   const answers = [FIRM, GENTLE].map(edge => {
     const thing = standingThing(photo, edge);
-    if (!thing) return null;
+    if (!thing || wholeOnly && thing.mask.some((on, at) => on && isBorder(at, thing.width, thing.height))) return null;
     let all = 0, lost = 0;
     for (let at = 0; at < thing.mask.length; at += 1) {
       if (!thing.mask[at]) continue;
