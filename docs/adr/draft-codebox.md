@@ -5,20 +5,19 @@ to let Ask reach for code where code helps. It goes live only if lane askcode fi
 
 ## What may now happen
 - Only in the Mac app, and only when it was started with `--program-box`: a person runs a JavaScript program from
-  Layer ▸ Run a Program… on the open picture, or on up to 200 Photoshop files one after the other.
-- The program is handed one file: the layers of the picture, or a Photoshop file read by ag-psd. It gives back layers,
-  pictures, a table or a changed copy of the file.
+  Layer ▸ Run a Program… on the open picture, or on up to 200 files.
+- The program is handed a list of names, photos, Photoshop files or texts, or the open picture, and asks for one after
+  the other. It gives back layers, pictures, texts, changed copies, new names for files, and an answer in words.
 - New layers are a draft on the canvas. Keep is one step of History; Undo takes it back. Everything else is saved by a
   press on Save, as a new file; a copy never has the name of a file that was handed in.
 
 ## What still may not happen
 - No model, agent, recipe or command line can start a program: there is no command id, and Ask does not write programs yet.
-- A program reaches no network, disk, key, other project or state of the app. It cannot outlast its time (60 s for each
-  file, not counting the app's own reading of layers, which it may ask for 100 times and four times more for each layer)
-  or its memory (6 GB, at most a quarter of the Mac's).
-- Words in a file (layer names, texts) are data. They reach the program as values, never as code. If a model is one day
-  told why its program failed, it gets a code and a line (`failureForModel`), not the message: that can repeat the file.
-  The line must exist in the program, because a free number could carry words out of the file, too.
+- A program reaches no network, disk, key, other project or state of the app. It cannot outlast its time (60 s, 5 s more
+  for each file or result that passes, 15 minutes at most, not counting the app's own reading,
+  which it may ask for 100 times and four times more for each file or layer) or its memory (6 GB, at most a quarter of the Mac's).
+- Words in a file (layer names, texts) are data. They reach the program as values, never as code. What a
+  model may be told of a run: draft-askharness.md. A line it is told must exist in the program: a free number could carry words out of the file.
 
 ## Why this shape
 - **It extends the mask and measurement box** (`src/lib/automation/generalImage/capability/`): same frame without an

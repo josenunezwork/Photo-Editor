@@ -15,27 +15,30 @@ export const PROGRAM_BOX_LIMITS = Object.freeze({
   headerBytes: 1024 * 1024,
   /** Bytes of one picture, layer or file going in, and of one result coming out. */
   itemBytes: 480 * 1024 * 1024,
-  /** Bytes of all results of one file together. */
+  /** Bytes of all results of one program together. */
   resultBytes: 2 * 1024 * 1024 * 1024,
   /** One reply; the bridge of the shared frame carries at most 64 MiB. */
   chunkBytes: 32 * 1024 * 1024,
-  results: 200,
-  /** How often a program may ask for a layer: the clock stands still while the app reads one. */
-  layerReads: (layers: number): number => 100 + 4 * layers,
+  /** Files handed to one program, and results it may give back. */
+  files: 1000,
+  results: 1000,
+  /** How often a program may ask for a file or a layer: the clock stands still while the app reads one. */
+  reads: (pieces: number): number => 100 + 4 * pieces,
   pixels: 120_000_000,
   edge: 30_000,
   nameLength: 120,
-  tableColumns: 40,
-  tableRows: 5_000,
-  cellLength: 500,
+  sayLength: 2_000,
+  printedLength: 8_000,
+  /** The clock: this long, a little more for every piece handed over or taken back, and never longer than `longestSeconds`. */
   seconds: 60,
+  secondsPerStep: 5,
+  longestSeconds: 900,
   memoryBytes: 6 * 1024 * 1024 * 1024,
 });
 
 export interface ProgramBoxLayer {
   readonly id: number;
   readonly name: string;
-  readonly kind: string;
   /** Names of the groups it lies in, outermost first. */
   readonly groups: readonly string[];
   readonly left: number;
@@ -46,33 +49,47 @@ export interface ProgramBoxLayer {
   readonly visible: boolean;
 }
 
-/** What a program is told about the one file it works on. Names in it are data from the file. */
-export interface ProgramBoxFile {
+/** The picture that is open in the app, bottom layer first. Names in it are data. */
+export interface ProgramBoxOpenPicture {
   readonly name: string;
-  readonly kind: 'layers' | 'photoshop';
   readonly width: number;
   readonly height: number;
   readonly layers: readonly ProgramBoxLayer[];
 }
 
+/** All a program is told at its start: the names of the files it may ask for, `folder/name`, and the open picture. */
+export interface ProgramBoxFolder {
+  readonly files: readonly string[];
+  readonly open: ProgramBoxOpenPicture | null;
+}
+
+/** What the app hands over when a program asks for a file: a photo as upright sRGB pixels, anything else as its bytes. */
+export type ProgramBoxGiven = { readonly width: number; readonly height: number; readonly data: Uint8Array } | { readonly bytes: Uint8Array };
+
 export type ProgramBoxResultHead =
+  /** A new layer for the open picture. */
   | { readonly kind: 'layer'; readonly name: string; readonly left: number; readonly top: number; readonly width: number; readonly height: number }
-  | { readonly kind: 'picture'; readonly name: string; readonly width: number; readonly height: number }
-  | { readonly kind: 'table'; readonly columns: readonly string[]; readonly rows: readonly (readonly (string | number)[])[] }
-  | { readonly kind: 'photoshop'; readonly name: string };
+  | { readonly kind: 'picture'; readonly name: string; readonly width: number; readonly height: number; readonly quality: number | null }
+  /** `notes`: what a person must know about this copy, said by the kit and not by the program. */
+  | { readonly kind: 'photoshop'; readonly name: string; readonly notes: readonly string[] }
+  | { readonly kind: 'file'; readonly name: string }
+  /** A given file under another name. The app decides whether that is a rename or a copy. */
+  | { readonly kind: 'move'; readonly from: string; readonly name: string };
 
 export type ProgramBoxResult = ProgramBoxResultHead & { readonly bytes: Uint8Array };
 
-/** `detail` may repeat words out of the file: it is for the person's eyes, and never goes back to a model (`failureForModel`). */
+/** What a program says at its end. `value` is the bare answer to a question, whatever JSON it is. */
+export interface ProgramBoxAnswer { readonly did: 'done' | 'ask' | 'refuse'; readonly say: string; readonly value: unknown }
+/** `answer` is null when the program only looked; `printed` is what it wrote with console.log. */
+export interface ProgramBoxOutcome { readonly results: readonly ProgramBoxResult[]; readonly answer: ProgramBoxAnswer | null; readonly printed: string }
+
+/** `detail` and `printed` may repeat words out of the files. Who may read them: docs/adr/draft-askharness.md. */
 export class ProgramBoxError extends Error {
-  constructor(readonly code: ProgramBoxFailureCode, readonly detail = '', readonly line: number | null = null) {
+  constructor(readonly code: ProgramBoxFailureCode, readonly detail = '', readonly line: number | null = null, readonly printed = '') {
     super(`program-box:${code}`);
     this.name = 'ProgramBoxError';
   }
 }
-
-/** What a model may be told of a failure so that it can mend its program: a code and a line, no text from the file. */
-export const failureForModel = (error: ProgramBoxError): { readonly code: ProgramBoxFailureCode; readonly line: number | null } => ({ code: error.code, line: error.line });
 
 type Rec = Record<string, unknown>;
 
@@ -101,41 +118,50 @@ export function plainBoxText(value: unknown, length: number = PROGRAM_BOX_LIMITS
     .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]+/gu, ' ').replace(/ {2,}/gu, ' ').trim().slice(0, length).replace(/\p{Cs}$/u, '').trim();
 }
 
-const plainFileName = (value: unknown, fallback: string): string => plainBoxText(value).replace(/[/\\:<>|?*"]+/gu, '-').replace(/^[.\s-]+/u, '') || fallback;
-const isWhole = (value: unknown, min: number, max: number): value is number => typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+/** The same for words of several lines. */
+export const plainBoxWords = (value: unknown, length: number): string => (typeof value === 'string' ? value : '')
+  .slice(0, length * 2).split('\n').map(line => line.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]+/gu, ' ').trimEnd()).join('\n').slice(0, length).trimEnd();
 
+const isWhole = (value: unknown, min: number, max: number): value is number => typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
 const refuse = (detail: string): never => { throw new ProgramBoxError('result', detail); };
+
+/** Endings a result may have; none of them starts anything when it is opened. */
+const FILE_ENDINGS = /\.(?:csv|txt|json|md|png|jpe?g|webp|tiff?|ps[db]|pdf)$/iu;
+const PICTURE_ENDINGS = /\.(?:png|jpe?g|webp|tiff?)$/iu;
+
+/** `name` or `folder/name`, at most three deep, that stays inside the folder: anything else is refused, not mended, so that a result never lands under a name nobody asked for. */
+function resultPath(value: unknown, endings: RegExp): string {
+  const path = typeof value === 'string' ? value : '', parts = path.split('/');
+  const isPlain = (part: string): boolean => part !== '' && part === plainBoxText(part) && !/^[.\s]|[\\:<>|?*"]|[.\s]$/u.test(part);
+  if (parts.length > 3 || !parts.every(isPlain) || !endings.test(path)) return refuse(`the name ${plainBoxText(path) || 'of a file'}`);
+  return path;
+}
 
 /** Checks what a program says about one result, and gives back a fresh copy with nothing in it that was not asked for. */
 export function checkResultHead(input: unknown, bytes: number): ProgramBoxResultHead {
-  const { edge, pixels, itemBytes, tableColumns, tableRows, cellLength } = PROGRAM_BOX_LIMITS;
+  const { edge, pixels, itemBytes } = PROGRAM_BOX_LIMITS;
   if (!isRecord(input)) return refuse('no result');
   if (!isWhole(bytes, 0, itemBytes)) return refuse('too large');
   if (input.kind === 'layer' || input.kind === 'picture') {
     const { width, height } = input;
     if (!isWhole(width, 1, edge) || !isWhole(height, 1, edge) || width * height > pixels) return refuse('size');
     if (bytes !== width * height * 4) return refuse('bytes do not match the size');
-    if (input.kind === 'picture') return { kind: 'picture', name: plainFileName(input.name, 'Picture'), width, height };
+    if (input.kind === 'picture') return { kind: 'picture', name: resultPath(input.name, PICTURE_ENDINGS), width, height, quality: isWhole(input.quality, 1, 100) ? input.quality : null };
     const { left, top } = input;
     if (!isWhole(left, -edge, edge) || !isWhole(top, -edge, edge)) return refuse('place');
     return { kind: 'layer', name: plainBoxText(input.name) || 'Layer', left, top, width, height };
   }
-  if (bytes !== 0 && input.kind === 'table') return refuse('a table with bytes');
-  if (input.kind === 'table') {
-    const { columns, rows } = input;
-    if (!Array.isArray(columns) || columns.length < 1 || columns.length > tableColumns) return refuse('columns');
-    if (!Array.isArray(rows) || rows.length > tableRows) return refuse('rows');
-    return {
-      kind: 'table',
-      columns: columns.map(column => plainBoxText(column)),
-      rows: rows.map((row: unknown) => {
-        if (!Array.isArray(row) || row.length !== columns.length) return refuse('row');
-        return row.map((cell: unknown) => (typeof cell === 'number' && Number.isFinite(cell) ? cell : plainBoxText(cell, cellLength)));
-      }),
-    };
-  }
-  if (input.kind === 'photoshop') return { kind: 'photoshop', name: plainFileName(input.name, 'Copy.psd') };
+  if (input.kind === 'photoshop') return { kind: 'photoshop', name: resultPath(input.name, /\.ps[db]$/iu), notes: (Array.isArray(input.notes) ? input.notes.slice(0, 50) : []).map(note => plainBoxText(note, 600)).filter(Boolean) };
+  if (input.kind === 'file') return { kind: 'file', name: resultPath(input.name, FILE_ENDINGS) };
+  if (input.kind === 'move') return bytes === 0 && typeof input.from === 'string' ? { kind: 'move', from: input.from, name: resultPath(input.name, /./u) } : refuse('a new name');
   return refuse('kind');
+}
+
+export function checkAnswer(input: unknown): ProgramBoxAnswer | null {
+  if (!isRecord(input)) return null;
+  const { did, say, value } = input;
+  if (did !== 'done' && did !== 'ask' && did !== 'refuse') return refuse('answer');
+  return { did, say: plainBoxWords(say, PROGRAM_BOX_LIMITS.sayLength), value: value ?? null };
 }
 
 /** The first bytes of a Photoshop file, at version 1 (PSD) or 2 (PSB). The app's own reader checks the rest. */
@@ -143,16 +169,13 @@ export const startsAsPhotoshopFile = (bytes: Uint8Array): boolean => (
   bytes.byteLength > 26 && bytes[0] === 0x38 && bytes[1] === 0x42 && bytes[2] === 0x50 && bytes[3] === 0x53 && bytes[4] === 0 && (bytes[5] === 1 || bytes[5] === 2)
 );
 
-export const NO_ROOM_LEFT = 'too large together';
-
-/** Puts one file's results together from the box's replies. Everything it is given was said by the program. */
+/** Puts a program's results together from the box's replies. Everything it is given was said by the program, except `given`: the names of the files handed in. */
 export class ProgramBoxResults {
   readonly done: ProgramBoxResult[] = [];
   private open: { readonly head: ProgramBoxResultHead; readonly bytes: Uint8Array; at: number } | null = null;
   private total = 0;
 
-  /** `room`: bytes that may still be held, when files before this one left results. */
-  constructor(private readonly room: number = PROGRAM_BOX_LIMITS.resultBytes) {}
+  constructor(private readonly given: readonly string[]) {}
 
   add(header: Rec, payload: Uint8Array): void {
     if (!this.open) {
@@ -160,8 +183,9 @@ export class ProgramBoxResults {
       const length = header.length;
       if (!isWhole(length, 0, PROGRAM_BOX_LIMITS.itemBytes)) return refuse('too large');
       const head = checkResultHead(header.result, length);
+      if (head.kind === 'move' && (!this.given.includes(head.from) || this.done.some(one => one.kind === 'move' && one.from === head.from))) refuse('a new name for a file that was not handed in');
       this.total += length;
-      if (this.total > this.room) refuse(NO_ROOM_LEFT);
+      if (this.total > PROGRAM_BOX_LIMITS.resultBytes) refuse('too large together');
       this.open = { head, bytes: new Uint8Array(length), at: 0 };
     }
     const { open } = this;
@@ -175,8 +199,13 @@ export class ProgramBoxResults {
     this.open = null;
   }
 
+  /** The files as they would lie afterwards must all have a place of their own: nothing is written over anything. */
   finish(): readonly ProgramBoxResult[] {
     if (this.open) refuse('a result without its end');
+    const moved = new Set(this.done.flatMap(one => (one.kind === 'move' ? [one.from] : [])));
+    const names = [...this.given.filter(name => !moved.has(name)), ...this.done.flatMap(one => (one.kind === 'layer' ? [] : [one.name]))].map(name => name.normalize('NFC').toLowerCase());
+    const twice = names.find((name, index) => names.indexOf(name) !== index);
+    if (twice !== undefined) refuse(`two files called ${plainBoxText(twice)}`);
     return this.done;
   }
 }

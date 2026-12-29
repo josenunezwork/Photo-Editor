@@ -1,5 +1,5 @@
 /** What a program is handed of the open picture, and its new layers as a draft: shown without History, kept as one step. */
-import { plainBoxText, type ProgramBoxFile, type ProgramBoxResult } from '@/lib/automation/generalImage/capability/programBox';
+import { plainBoxText, type ProgramBoxOpenPicture, type ProgramBoxResult } from '@/lib/automation/generalImage/capability/programBox';
 import { replaceLayers, type Document } from '@/model/Document';
 import { createId, createRasterLayer, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -11,7 +11,7 @@ import { PROGRAM_BOX_COPY as COPY } from './programBoxCopy';
 type LayerResult = Extract<ProgramBoxResult, { readonly kind: 'layer' }>;
 
 /** Every layer is handed over as it looks, at the size of the picture. `at` finds the layer a number stands for. */
-export function describeForProgram(document: Document): { readonly file: ProgramBoxFile; readonly at: ReadonlyMap<number, Layer> } {
+export function describeForProgram(document: Document): { readonly open: ProgramBoxOpenPicture; readonly at: ReadonlyMap<number, Layer> } {
   const byId = new Map(document.layers.map(layer => [layer.id, layer]));
   const groupsOf = (layer: Layer): string[] => {
     const parent = layer.parentId ? byId.get(layer.parentId) : undefined;
@@ -20,10 +20,10 @@ export function describeForProgram(document: Document): { readonly file: Program
   const layers = document.layers.filter(layer => layer.type !== 'group');
   return {
     at: new Map(layers.map((layer, index) => [index + 1, layer])),
-    file: {
-      name: document.name, kind: 'layers', width: document.width, height: document.height,
+    open: {
+      name: document.name, width: document.width, height: document.height,
       layers: layers.map((layer, index) => ({
-        id: index + 1, name: layer.name, kind: layer.type, groups: groupsOf(layer), left: 0, top: 0, width: document.width, height: document.height, opacity: layer.opacity, visible: layer.visible,
+        id: index + 1, name: layer.name, groups: groupsOf(layer), left: 0, top: 0, width: document.width, height: document.height, opacity: layer.opacity, visible: layer.visible,
       })),
     },
   };

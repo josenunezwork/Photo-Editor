@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { SquareCode } from 'lucide-react';
 
-import { ProgramBoxError, type ProgramBoxResult } from '@/lib/automation/generalImage/capability/programBox';
+import { PROGRAM_BOX_LIMITS, ProgramBoxError, type ProgramBoxResult } from '@/lib/automation/generalImage/capability/programBox';
 import { programBoxPort, runProgramInBox } from '@/lib/automation/generalImage/capability/programBoxRun';
 import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import { useEditorStore } from '@/state/editorStore';
@@ -15,9 +15,9 @@ import { BusyMark } from '@/ui/primitives/BusyMark';
 import { BUTTON_CHIP, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
 
-import { failureWords, filesWords, PROGRAM_BOX_COPY as COPY } from './programBoxCopy';
+import { failureWords, PROGRAM_BOX_COPY as COPY } from './programBoxCopy';
 import { describeForProgram, openProgramBoxDraft, type ProgramBoxDraft } from './programBoxDraft';
-import { nameOfResult, runOnFiles, saveResults } from './programBoxResults';
+import { nameOfResult, notesOf, PROGRAM_BOX_FILES, readForProgram, saveResults } from './programBoxResults';
 
 export function ProgramBoxWindow() {
   return useProgramBoxWindow(state => state.open) ? <ProgramBoxSheet /> : null;
@@ -32,6 +32,9 @@ function ProgramBoxSheet() {
   const [program, setProgram] = useState(''), [progress, setProgress] = useState<string | null>(null), [trouble, setTrouble] = useState<string | null>(null);
   const [results, setResults] = useState<readonly ProgramBoxResult[]>([]), [draft, setDraft] = useState<ProgramBoxDraft | null>(null), [showsBefore, setShowsBefore] = useState(false);
   const [saving, setSaving] = useState<string | null>(null), [saved, setSaved] = useState<string | null>(null);
+  /** What the program said to the person, and what the kit says about a copy. */
+  const [said, setSaid] = useState<readonly string[]>([]);
+  const chosenRef = useRef<ReadonlyMap<string, File>>(new Map());
   const runRef = useRef<AbortController | null>(null);
 
   useEffect(() => () => runRef.current?.abort(), []);
@@ -41,30 +44,36 @@ function ProgramBoxSheet() {
   const run = async (files: readonly File[] | null) => {
     const port = programBoxPort(), document = useEditorStore.getState().document;
     if (!port || !actions || (!files && !document)) return;
-    const stop = new AbortController(), found: ProgramBoxResult[] = [];
+    const stop = new AbortController(), chosen = new Map((files ?? []).map(file => [file.name, file]));
+    let found: readonly ProgramBoxResult[] = [];
     runRef.current = stop;
+    chosenRef.current = chosen;
     // Here and not at the end: by then another run may have the box.
     stop.signal.addEventListener('abort', () => port.end(), { once: true });
-    setDraft(null); setSaved(null); setResults([]); setTrouble(null); setShowsBefore(false); setProgress(COPY.photo);
+    setDraft(null); setSaved(null); setResults([]); setSaid([]); setTrouble(null); setShowsBefore(false); setProgress(COPY.running);
     try {
-      if (files) {
-        setTrouble(filesWords(await runOnFiles(port, files, program, found, stop.signal, at => setProgress(`${String(at + 1)} of ${String(files.length)}`)), files.length));
-      } else if (document) {
-        const { file, at } = describeForProgram(document);
-        let reads = 0;
-        found.push(...await runProgramInBox(port, {
-          file, bytes: null, program,
-          readLayer: async (id) => {
-            const layer = at.get(id), read = layer ? await readLayerPixels(document, { ...layer, visible: true }, (reads += 1), stop.signal) : null;
-            return read ? new Uint8Array(read.data.buffer, read.data.byteOffset, read.data.byteLength) : null;
-          },
-        }, stop.signal));
-        const layers = found.filter((one): one is LayerResult => one.kind === 'layer');
-        const opened = layers.length > 0 ? await openProgramBoxDraft(actions, document, layers, stop.signal, setTrouble) : null;
-        if (stop.signal.aborted) { if (opened && typeof opened !== 'string') opened.drop(); return; }
-        if (typeof opened === 'string') setTrouble(opened); else setDraft(opened);
-      }
-      if (found.length === 0) setTrouble(words => words ?? COPY.nothing);
+      let reads = 0;
+      const { open, at } = !files && document ? describeForProgram(document) : { open: null, at: new Map<number, never>() };
+      const outcome = await runProgramInBox(port, {
+        folder: { files: [...chosen.keys()], open }, program,
+        readFile: async (name) => {
+          const file = chosen.get(name);
+          setProgress(`${String(reads += 1)} of ${String(chosen.size)}`);
+          return file && file.size <= PROGRAM_BOX_LIMITS.itemBytes ? readForProgram(file) : null;
+        },
+        readLayer: async (id) => {
+          const layer = at.get(id), read = document && layer ? await readLayerPixels(document, { ...layer, visible: true }, (reads += 1), stop.signal) : null;
+          return read ? new Uint8Array(read.data.buffer, read.data.byteOffset, read.data.byteLength) : null;
+        },
+      }, stop.signal);
+      found = outcome.results;
+      const words = [outcome.answer?.say ?? outcome.printed, ...notesOf(found)].filter(Boolean);
+      setSaid(words);
+      const layers = found.filter((one): one is LayerResult => one.kind === 'layer');
+      const opened = document && layers.length > 0 ? await openProgramBoxDraft(actions, document, layers, stop.signal, setTrouble) : null;
+      if (stop.signal.aborted) { if (opened && typeof opened !== 'string') opened.drop(); return; }
+      if (typeof opened === 'string') setTrouble(opened); else setDraft(opened);
+      if (found.length === 0 && words.length === 0) setTrouble(COPY.nothing);
     } catch (error) {
       if (!stop.signal.aborted) setTrouble(failureWords(error instanceof ProgramBoxError ? error : new ProgramBoxError('crashed')));
     } finally {
@@ -76,7 +85,7 @@ function ProgramBoxSheet() {
   const save = async (wanted: readonly ProgramBoxResult[]) => {
     if (saving !== null) return;
     setSaved(null);
-    try { await saveResults(wanted, at => setSaving(COPY.saving(at, wanted.length))); setSaved(COPY.saved); }
+    try { await saveResults(wanted, name => chosenRef.current.get(name), at => setSaving(COPY.saving(at, wanted.length))); setSaved(COPY.saved); }
     catch (error) { setSaved(error instanceof Error ? error.message : COPY.notSaved); }
     finally { setSaving(null); }
   };
@@ -97,9 +106,10 @@ function ProgramBoxSheet() {
             <button className={BUTTON_SECONDARY} disabled={!canRun} onClick={() => filesRef.current?.click()} type="button">{COPY.files}</button>
           </>}
           {busy ? <span className="flex items-center gap-2 text-[12px] text-secondary" role="status"><BusyMark />{progress}</span> : null}
-          <input accept=".psd,.psb" className="hidden" multiple onChange={(event) => { const chosen = [...event.target.files ?? []]; event.target.value = ''; if (chosen.length > 0) void run(chosen); }} ref={filesRef} type="file" />
+          <input accept={PROGRAM_BOX_FILES} className="hidden" multiple onChange={(event) => { const chosen = [...event.target.files ?? []]; event.target.value = ''; if (chosen.length > 0) void run(chosen); }} ref={filesRef} type="file" />
         </div>
         {trouble ? <p className="text-[12px] leading-4 text-primary [overflow-wrap:anywhere]" role="alert">{trouble}</p> : null}
+        {said.length > 0 ? <div className="flex max-h-40 flex-col gap-1 overflow-y-auto whitespace-pre-wrap text-[12px] leading-4 text-primary [overflow-wrap:anywhere]" role="status">{said.map((words, index) => <p key={index}>{words}</p>)}</div> : null}
         {results.length > 0 ? (
           <ul aria-label={COPY.results} className="flex max-h-48 flex-col gap-1 overflow-y-auto text-[12px] leading-4 text-primary">
             {results.map((result, index) => (

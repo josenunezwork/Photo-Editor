@@ -1,0 +1,82 @@
+/** The files a wish is about: what the box is handed of them, the little a writer sees of them, and the folder as a program leaves it. */
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+
+import type { ProgramBoxGiven, ProgramBoxOutcome } from '@/lib/automation/generalImage/capability/programBox';
+
+import { loadHandImage, saveHandImage } from '../../../scripts/hand/io';
+import { makeCommands } from '../../src/codeBox/kit/commands';
+import type { KitFolder } from '../../src/codeBox/kit/folder';
+import type { Doc } from '../../src/codeBox/kit/kit';
+import { blankPicture, resize, type Picture } from '../../src/codeBox/kit/pictures';
+
+const PHOTO = /\.(?:png|jpe?g|webp|tiff?)$/iu, PHOTOSHOP = /\.ps[db]$/iu;
+const list = (folder: string, under = ''): string[] => readdirSync(join(folder, under), { withFileTypes: true }).filter(({ name }) => !name.startsWith('.'))
+  .flatMap((entry) => (entry.isDirectory() ? list(folder, join(under, entry.name)) : [join(under, entry.name)])).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+
+export const filesIn = (folder: string): string[] => list(folder);
+
+export function readGiven(folder: string, name: string): ProgramBoxGiven | null {
+  try {
+    if (!PHOTO.test(name)) return { bytes: new Uint8Array(readFileSync(join(folder, name))) };
+    const { data, height, width } = loadHandImage(join(folder, name)).photo;
+    return { width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };
+  } catch { return null; }
+}
+
+/** The kit itself, outside the box, for the short lists: the runner's own code calls it, never a program. */
+async function openHere(folder: string, name: string): Promise<Doc> {
+  const here: KitFolder = { names: [name], open: null, results: [], print: () => undefined, letters: () => null, readLayer: () => Promise.reject(new Error('No picture is open.')), read: (path) => Promise.resolve(new Uint8Array(readFileSync(join(folder, path)))) };
+  return (makeCommands(here).names.openFile as (path: string) => Promise<Doc>)(name);
+}
+
+const ONE_PHOTO = 640, OF_MANY = 320, ACROSS = 4, MOST_PHOTOS = 12;
+/** Letters of all layer lists and texts together. */
+const MOST_WORDS = 8000;
+
+export interface Glance { readonly words: string; readonly picture: Picture | null }
+/** One photo at 640 pixels, or up to twelve on one sheet; of Photoshop files the short list of layers; of other files their first lines. */
+export async function glanceAt(folder: string): Promise<Glance> {
+  const names = filesIn(folder), photos = names.filter((name) => PHOTO.test(name)), rows: string[] = [], small: Picture[] = [];
+  for (const [index, name] of photos.entries()) {
+    const given = readGiven(folder, name);
+    if (!given || !('data' in given)) { rows.push(`${name}: cannot be read`); continue; }
+    const seen = small.length < MOST_PHOTOS, edge = photos.length === 1 ? ONE_PHOTO : OF_MANY;
+    if (seen) small.push(resize({ width: given.width, height: given.height, left: 0, top: 0, data: new Uint8ClampedArray(given.data.buffer, given.data.byteOffset, given.data.byteLength) as Uint8ClampedArray<ArrayBuffer> }, { width: Math.min(edge, given.width), height: Math.min(edge, given.height) }));
+    rows.push(`${name}: photo, ${given.width.toString()}x${given.height.toString()}${seen && photos.length > 1 ? `, number ${(index + 1).toString()} on the sheet` : ''}`);
+  }
+  let left = MOST_WORDS;
+  const say = (name: string, words: string): void => { if (words.length > left) rows.push(`${name}: not shown here`); else { rows.push(`${name}:\n${words}`); left -= words.length; } };
+  for (const name of names.filter((one) => !PHOTO.test(one))) {
+    if (!PHOTOSHOP.test(name)) { say(name, readFileSync(join(folder, name), 'utf8').split('\n').slice(0, 5).join('\n')); continue; }
+    try { say(name, (await openHere(folder, name)).list({ show: ['place', 'text', 'color', 'look', 'effects'] })); } catch (error) { rows.push(`${name}: ${error instanceof Error ? error.message : 'cannot be read'}`); }
+  }
+  return { words: rows.join('\n'), picture: small.length > 1 ? sheetOf(small) : small[0] ?? null };
+}
+function sheetOf(pictures: readonly Picture[]): Picture {
+  const across = Math.min(ACROSS, pictures.length), cell = OF_MANY + 8, sheet = blankPicture(across * cell, Math.ceil(pictures.length / across) * cell);
+  sheet.data.fill(255);
+  pictures.forEach(({ data, height, width }, index) => {
+    const x = index % across * cell + 4, y = Math.floor(index / across) * cell + 4;
+    for (let row = 0; row < height; row += 1) sheet.data.set(data.subarray(row * width * 4, (row + 1) * width * 4), ((y + row) * sheet.width + x) * 4);
+  });
+  return sheet;
+}
+
+/** A fresh copy of the wish's files with everything the program made, renamed or answered: what the judge looks at. */
+export async function leaveFolder(given: string, to: string, outcome: ProgramBoxOutcome | null): Promise<void> {
+  if (existsSync(to)) throw new Error(`${to} is there already.`);
+  cpSync(given, to, { recursive: true });
+  const results = outcome?.results ?? [], place = (name: string): string => { mkdirSync(dirname(join(to, name)), { recursive: true }); return join(to, name); };
+  // Two files may change names with each other, so all of them step aside first.
+  const moves = results.filter((one) => one.kind === 'move');
+  moves.forEach(({ from }, index) => { renameSync(join(to, from), join(to, `.moving-${index.toString()}`)); });
+  moves.forEach(({ name }, index) => { renameSync(join(to, `.moving-${index.toString()}`), place(name)); });
+  for (const result of results) {
+    if (result.kind === 'picture') await saveHandImage(place(result.name), result.width, result.height, result.bytes, result.quality === null ? {} : { quality: result.quality });
+    else if (result.kind === 'photoshop' || result.kind === 'file') writeFileSync(place(result.name), result.bytes);
+  }
+  const { did = 'done', say = '', value = null } = outcome?.answer ?? {}, notes = results.flatMap((one) => (one.kind === 'photoshop' ? one.notes.map((note) => `${one.name}: ${note}`) : []));
+  writeFileSync(join(to, 'reply.json'), JSON.stringify({ did, say: [say, ...notes].join('\n'), value, files: results.flatMap((one) => (one.kind === 'layer' ? [] : [one.name])) }, null, 1));
+}
+export const isFolder = (path: string): boolean => existsSync(path) && statSync(path).isDirectory();
