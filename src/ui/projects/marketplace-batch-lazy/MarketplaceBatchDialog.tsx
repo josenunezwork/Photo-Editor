@@ -274,7 +274,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
       {running && <div role="progressbar" aria-label={COPY.running} aria-valuemin={0} aria-valuemax={items.length} aria-valuenow={doneCount} className="w-full max-w-80"><PhotoArches done={doneCount} total={items.length} /></div>}</div>
     {running || cutting ? null : <>
       <button className={canDownload ? secondary : DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled={(opening && !refused) || undefined} disabled={!!refused} aria-describedby={refused ? 'marketplace-run-status' : undefined} onClick={() => { if (!opening) void run(); }}>{COPY.run(readyCount)}</button>
-      {canDownload && <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={saving} aria-busy={saving} onClick={() => void saveDownloads()}>{COPY.download(downloads.length, includeWarnings)}</button>}
+      {canDownload && <button className={DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled={saving || undefined} aria-busy={saving} onClick={() => { if (!saving) void saveDownloads(); }}>{COPY.download(downloads.length, includeWarnings)}</button>}
     </>}
   </>}>
     <div className="space-y-4 text-[13px] text-primary" data-marketplace-run-state={state}>

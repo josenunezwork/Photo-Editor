@@ -74,6 +74,7 @@ function ProgramBoxSheet() {
   };
 
   const save = async (wanted: readonly ProgramBoxResult[]) => {
+    if (saving !== null) return;
     setSaved(null);
     try { await saveResults(wanted, at => setSaving(COPY.saving(at, wanted.length))); setSaved(COPY.saved); }
     catch (error) { setSaved(error instanceof Error ? error.message : COPY.notSaved); }
@@ -104,14 +105,14 @@ function ProgramBoxSheet() {
             {results.map((result, index) => (
               <li className="flex min-h-7 items-center justify-between gap-2" key={index}>
                 <span className="min-w-0 truncate">{nameOfResult(result)}</span>
-                {result.kind === 'layer' ? null : <button className={BUTTON_CHIP} disabled={saving !== null} onClick={() => void save([result])} type="button">{COPY.save}</button>}
+                {result.kind === 'layer' ? null : <button className={BUTTON_CHIP} aria-disabled={saving !== null || undefined} onClick={() => void save([result])} type="button">{COPY.save}</button>}
               </li>
             ))}
           </ul>
         ) : null}
         {files.length > 0 ? (
           <div className="flex items-center gap-2">
-            {files.length > 1 ? <button className={BUTTON_SECONDARY} disabled={saving !== null} onClick={() => void save(files)} type="button">{COPY.saveAll}</button> : null}
+            {files.length > 1 ? <button className={BUTTON_SECONDARY} aria-disabled={saving !== null || undefined} onClick={() => void save(files)} type="button">{COPY.saveAll}</button> : null}
             <span className="flex min-w-0 items-center gap-2 text-[12px] leading-4 text-secondary [overflow-wrap:anywhere]" role="status">{saving ? <><BusyMark />{saving}</> : saved}</span>
           </div>
         ) : null}
