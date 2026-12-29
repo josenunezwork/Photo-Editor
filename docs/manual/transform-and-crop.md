@@ -56,7 +56,8 @@ Press ⌘T. The layer gets a frame.
 | A side with ⌘ held | Leans it |
 
 Each drag counts at once. Enter goes back to the tool you had; **Esc** during a drag puts the layer back. The settings
-have exact numbers for angle, width, height and percent, and buttons for a quarter turn and for flipping. **Distort**,
+have exact numbers for angle, width, height and percent, and buttons for a quarter turn and for flipping. A size typed there
+leaves the middle of the layer where it is; in the Adjust panel, X and Y stay instead. **Distort**,
 **Perspective**, turns and flips are also in the frame's right-click menu. Text and shapes stay sharp at any size, and the
 outline of a rectangle, an ellipse or a star keeps its width.
 
