@@ -2313,7 +2313,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         outcome = { disposition: targetTabId === currentTabId ? 'completed' : 'refused', code: targetTabId === currentTabId ? 'none' : 'busy' };
         return null;
       }
-      const staying = displayAwayRef?.current ? IO_COPY.switchTab : reasonToStayOnPhoto();
+      // Not a refusal: the tab strip would offer to try again, which cannot work until the display is back.
+      if (displayAwayRef?.current) { outcome = { disposition: 'cancelled', code: 'none' }; showToast(IO_COPY.displayAway, 'refused'); return null; }
+      const staying = reasonToStayOnPhoto();
       if (staying) {
         outcome = { disposition: 'refused', code: 'edit', reason: staying };
         // The tab strip shows the reason itself, with a way to try again. It is not on the project page, whose observers read no reason.
