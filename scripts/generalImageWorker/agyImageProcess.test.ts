@@ -236,7 +236,7 @@ describe('agy image call', () => {
     });
   });
 
-  it('sweeps the folders of engines that are gone, and no others', async () => {
+  it('sweeps the folders of engines that are gone, and never live or foreign ones', async () => {
     const parent = await temporary(), dead = spawn('/usr/bin/true');
     await new Promise(resolve => { dead.once('exit', resolve); });
     const stale = join(parent, `gimpshop-agy-image-${String(dead.pid)}-abc123`), old = join(parent, `gimpshop-agy-image-${String(process.pid)}-old123`), own = join(parent, `gimpshop-agy-image-${String(process.pid)}-abc123`), other = join(parent, 'other-1-abc123');
@@ -244,7 +244,7 @@ describe('agy image call', () => {
     await utimes(old, 1, 1);
     await symlink(other, join(parent, `gimpshop-agy-image-${String(dead.pid)}-link12`));
     await sweepAgyImageFolders(parent);
-    expect(await Promise.all([stale, old, own, other].map(gone))).toEqual([true, true, false, false]);
+    expect(await Promise.all([stale, old, own, other].map(gone))).toEqual([true, false, false, false]);
   });
 });
 

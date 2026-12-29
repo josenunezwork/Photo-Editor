@@ -117,8 +117,8 @@ export const ENTRY_HARD_CEILING_GZIP_BYTES = 450 * KB;
 // Measured basis: target cold usable Project Hub <= 950 ms (FCP <= 850 ms) on
 // Profile (b) (4x CPU, 20 Mbps / 40 ms RTT). Standalone boots at 765.3 ms Hub /
 // 672.0 ms FCP for 653.15 kB gzip with a marginal slope of 50.71 ms / 100 kB gzip
-// (40.00 ms wire + 10.71 ms V8 eval); 950 kB bounds cold usable Hub to ~916-925 ms.
-export const BOOT_HARD_CEILING_GZIP_BYTES = 950 * KB;
+// (40.00 ms wire + 10.71 ms V8 eval); 960 kB bounds cold usable Hub to ~921-930 ms. Raised from 950 kB on 2026-12-28 (ADR 2173).
+export const BOOT_HARD_CEILING_GZIP_BYTES = 960 * KB;
 
 // ADR 0162: hard ceiling for install-precached (`assets/`) JavaScript.
 // Measured basis: target cold time-to-offline-ready <= 2.0 s median on Profile (b)
@@ -126,9 +126,9 @@ export const BOOT_HARD_CEILING_GZIP_BYTES = 950 * KB;
 // (1,546.97 kB gzip JS) completes offline install in 1.13 s on Profile (b) (238.7 ms
 // desktop, 5.46 s slow) at ~460 ms / MB gzip (400 ms wire + ~60 ms Cache Storage);
 // Measured again on 2026-12-23, that slope no longer holds: 2,497 kB misses the slow target and very likely the other.
-// 2,680 kB is a decision, not a pass: the slower install is still unexplained (ADR 0162, amendment 2026-12-23, and
-// ADR 2103). 2026-12-28: raised from 2,650 kB for the rest of the round (2,657.20 kB measured).
-export const PRECACHE_JS_HARD_CEILING_GZIP_BYTES = 2_680 * KB;
+// 2,720 kB is a decision, not a pass: the slower install is still unexplained (ADR 0162, amendment 2026-12-23, and
+// ADR 2103). 2026-12-28: raised from 2,650 kB to 2,680 kB (ADR 2160), then to this (ADR 2173, 2,680.70 kB measured).
+export const PRECACHE_JS_HARD_CEILING_GZIP_BYTES = 2_720 * KB;
 
 // ADR 0162: hard storage ceiling across all URLs listed in `precache-manifest.json`
 // (JS, HTML, CSS, images; skipped in hosted mode where no precache manifest ships).

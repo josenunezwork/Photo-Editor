@@ -30,13 +30,6 @@ function colorTokenName(target: ToolbarColorTarget): string {
   return `--${APP_SLUG}-${target}`;
 }
 
-export function colorCssTokenCopyLabel(target: ToolbarColorTarget, color: string): string {
-  const targetLabel = TARGET_LABELS[target].toLowerCase();
-  const hex = formatHexForDisplay(color);
-
-  return 'Copy ' + targetLabel + ' CSS token' + (hex ? ' ' + colorTokenName(target) + ': ' + hex : '');
-}
-
 export function colorCssTokenText(target: ToolbarColorTarget, color: string): string | null {
   const hex = formatHexForDisplay(color);
 
