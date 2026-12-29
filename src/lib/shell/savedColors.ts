@@ -1,6 +1,6 @@
 import { APP_SLUG } from '@/lib/brand';
 import { hexToRgba, normalizeHexColor, rgbToHsv } from '@/lib/color/color';
-import { listJsonKeepingUnreadable } from '@/lib/platform/storedList';
+import { storedRows } from '@/lib/platform/storedList';
 import { countNoun } from './copyFormat';
 
 export const MAX_SAVED_COLORS = 24;
@@ -43,10 +43,6 @@ export function savedPaletteReceiptMessage(receipt: SavedPaletteReceiptCopy): st
   return receipt.evicted.length
     ? 'Saved ' + added + '; replaced ' + receipt.evicted.map((color) => color.toUpperCase()).join(', ') + '; ' + finalCount + '.'
     : 'Saved ' + added + '; ' + finalCount + '.';
-}
-
-function readStorage(): Storage | null {
-  return typeof window === 'undefined' ? null : window.localStorage;
 }
 
 export function normalizeSavedColors(colors: readonly string[]): string[] {
@@ -141,56 +137,8 @@ function savedColorSortKey(color: string): { neutral: number; primary: number; s
   return { neutral, primary: hsv.h, secondary: 1 - hsv.s };
 }
 
-/**
- * `next` with the rows another window stored since this one last read or wrote the list (`seen`, by id). Each keeps its
- * place behind the row it is stored after, so it stays put however often this window saves.
- */
-export function withRowsOfOtherWindows<Row>(next: readonly Row[], stored: readonly Row[], seen: readonly string[], idOf: (row: Row) => string): Row[] {
-  const merged = [...next];
-  let at = 0;
-  for (const row of stored) {
-    const id = idOf(row);
-    const place = merged.findIndex((entry) => idOf(entry) === id);
-    if (place >= 0) at = place + 1;
-    else if (!seen.includes(id)) merged.splice(at++, 0, row);
-  }
-  return merged;
-}
-
-const readableColor = (entry: unknown): string | null => typeof entry === 'string' ? normalizeHexColor(entry) : null;
-
-function storedColors(raw: string | null | undefined): string[] {
-  const parsed: unknown = raw ? JSON.parse(raw) : [];
-  return Array.isArray(parsed) ? parsed.map(readableColor).filter((color) => color !== null) : [];
-}
-
-/** The palette as this window last read or stored it, which tells its own deletions from another window's additions. */
-let seenColors: readonly string[] = [];
-
-/** The `localStorage` getter itself throws when site data is blocked, so it is read inside the try. */
-export function loadSavedColors(): string[] {
-  let colors: string[] = [];
-  try {
-    colors = normalizeSavedColors(storedColors(readStorage()?.getItem(SAVED_COLORS_KEY)));
-  } catch { /* Blocked or damaged storage reads as an empty palette. */ }
-  seenColors = colors;
-  return colors;
-}
-
-/**
- * Throws when storage refuses the write or holds something other than a list; callers report the save as unconfirmed
- * rather than lose it silently. Entries this version cannot read stay stored.
- */
-export function persistSavedColors(colors: readonly string[]): void {
-  const storage = readStorage();
-
-  if (!storage) {
-    return;
-  }
-
-  const raw = storage.getItem(SAVED_COLORS_KEY);
-  const next = normalizeSavedColors(colors);
-  const merged = normalizeSavedColors(withRowsOfOtherWindows(next, storedColors(raw), seenColors, String));
-  storage.setItem(SAVED_COLORS_KEY, listJsonKeepingUnreadable(merged, raw, readableColor));
-  seenColors = next;
-}
+/** The person's palette. A refused change is not kept; whoever made it says so. */
+export const savedColorPalette = storedRows<string>({
+  key: SAVED_COLORS_KEY, strict: true, tidy: normalizeSavedColors,
+  row: entry => typeof entry === 'string' ? normalizeHexColor(entry) : null,
+});

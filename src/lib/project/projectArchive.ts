@@ -55,6 +55,7 @@ import {
   MAX_ARCHIVE_TIME,
   parseDocumentDetails,
   parseProjectDetails,
+  photoHasOwnEdit,
   PROJECT_ARCHIVE_DETAILS_VERSION,
   projectDetailsForArchive,
   remapProductFamily,
@@ -151,11 +152,15 @@ export interface ProjectArchiveDocumentEntry extends ProjectArchiveDocumentDetai
   rating?: number;
   /** Cull flag; omitted when unflagged. */
   flag?: 'pick' | 'reject';
+  /** True when the photo already had saved edits on the device that made the copy. */
+  edited?: boolean;
   sourceKind: ProjectArchiveSourceKind;
   /** ZIP entry path holding this document's bytes. */
   entry: string;
   /** ZIP entry path holding the library thumbnail as a data URL; absent in older archives. */
   thumbnail?: string;
+  /** The 16-bit copy on this device could not be read, so this photo was backed up in 8 bits. */
+  depthUnreadable?: true;
 }
 
 /** A document that could not be included, with a short human-readable reason. */
@@ -353,7 +358,14 @@ export async function buildProjectArchiveWithManifest(
     }
     return thumbnails.get(project.documents[index]!.id) ?? null;
   };
-  const addDocument = (ref: LibraryDocumentRef, storedThumbnail: string | null, sourceKind: ProjectArchiveSourceKind, entry: string, bytes: Uint8Array) => {
+  const addDocument = (
+    ref: LibraryDocumentRef,
+    storedThumbnail: string | null,
+    sourceKind: ProjectArchiveSourceKind,
+    entry: string,
+    bytes: Uint8Array,
+    depthUnreadable?: true,
+  ) => {
     assertProjectArchiveDocumentCount(documents.length + 1);
     const thumbnail = isBoundedLocalLibraryThumbnail(storedThumbnail) ? strToU8(storedThumbnail) : null;
     const thumbnailEntry = thumbnail ? `thumbnails/${ref.id}.txt` : null;
@@ -361,7 +373,12 @@ export async function buildProjectArchiveWithManifest(
     if (thumbnail && thumbnailEntry) {
       writer.add(thumbnailEntry, { bytes: thumbnail, deflate: true }, 1);
     }
-    documents.push({ ...documentEntry(ref, sourceKind, entry), ...(options.fullBackup ? documentDetailsForArchive(ref) : {}), ...(thumbnailEntry ? { thumbnail: thumbnailEntry } : {}) });
+    documents.push({
+      ...documentEntry(ref, sourceKind, entry),
+      ...(options.fullBackup ? documentDetailsForArchive(ref) : {}),
+      ...(thumbnailEntry ? { thumbnail: thumbnailEntry } : {}),
+      ...(depthUnreadable ? { depthUnreadable: true as const } : {}),
+    });
   };
 
   for (const [index, ref] of project.documents.entries()) {
@@ -382,7 +399,7 @@ export async function buildProjectArchiveWithManifest(
           maxObjectBytes: Number.POSITIVE_INFINITY,
           ...(deps.encodePixels ? { encodePixels: deps.encodePixels } : {}),
         });
-        addDocument(ref, storedThumbnail, 'snapshot', `documents/${ref.id}.gimpshop`, bytes);
+        addDocument(ref, storedThumbnail, 'snapshot', `documents/${ref.id}.gimpshop`, bytes, snapshot.depthUnreadable);
       } else if (ref.source.kind === 'handle' || ref.source.kind === 'folder') {
         const file = await deps.resolveHandleFile(ref);
 
@@ -466,6 +483,8 @@ export async function openProjectArchive(
 export interface ImportProjectArchiveDeps {
   /** Names of projects already in the Library, for ` (2)` de-collision. */
   existingProjectNames: readonly string[];
+  /** The new id of each photo of the whole project, when the caller brings only some of them or goes on where it stopped. */
+  newIds?: ReadonlyMap<string, string>;
   /** Creates a fresh Local project (mints its own id; sync meta absent) and returns it. */
   createProject: (input: CreateImportedProjectInput) => Promise<LibraryProject>;
   /** Saves the project's details; answers the parts this device could not save. Without it, none of them count as restored. */
@@ -564,7 +583,7 @@ export async function importProjectArchive(
   });
 
   // Minted before any photo is read: a photo's product group can be named after a later photo.
-  const newIds = new Map(manifest.documents.map((entry) => [entry.id, createId('library-doc-ref')]));
+  const newIds = deps.newIds ?? new Map(manifest.documents.map((entry) => [entry.id, createId('library-doc-ref')]));
   const { brief, decisions, view, looks } = manifest.project;
   const record = manifest.project.record && remapArchiveRecord(manifest.project.record, newIds);
   const wanted: ProjectArchiveProjectDetails = {
@@ -625,7 +644,12 @@ export async function importProjectArchive(
         await importSnapshotDocument(entry, refId, documentDetails, bytes, thumbnail, project.id, deps);
         added += 1;
         countDetails();
-        addedDocuments.push({ title: entry.title, reason: 'Added to the Local project.' });
+        addedDocuments.push({
+          title: entry.title,
+          reason: entry.depthUnreadable
+            ? 'Saved in 8 bits, its 16-bit copy cannot be read.'
+            : 'Added to the Local project.',
+        });
       } else {
         const summary = await deps.ingestFiles(
           [{
@@ -716,6 +740,7 @@ async function importSnapshotDocument(
     ...documentDetails,
     ...(entry.rating !== undefined ? { rating: entry.rating } : {}),
     ...(entry.flag !== undefined ? { flag: entry.flag } : {}),
+    ...(entry.edited ? { edited: true } : {}),
   };
 
   try {
@@ -771,6 +796,7 @@ function documentEntry(
     addedAt: ref.addedAt,
     ...(ref.rating !== undefined ? { rating: ref.rating } : {}),
     ...(ref.flag !== undefined ? { flag: ref.flag } : {}),
+    ...(photoHasOwnEdit(ref) ? { edited: true } : {}),
     sourceKind,
     entry,
   };
@@ -922,12 +948,14 @@ function parseDocumentEntry(value: unknown, unread: ProjectArchiveUnread): Proje
     addedAt: archiveTime(value.addedAt, 'document.addedAt'),
     ...(isRating(value.rating) ? { rating: value.rating } : {}),
     ...(value.flag === 'pick' || value.flag === 'reject' ? { flag: value.flag } : {}),
+    ...(value.edited === true ? { edited: true } : {}),
     ...parseDocumentDetails(value, unread),
     sourceKind,
     entry: safeArchiveEntryPath(requiredString(value.entry, 'document.entry'), 'document.entry'),
     ...(typeof value.thumbnail === 'string' && value.thumbnail.length > 0
       ? { thumbnail: safeArchiveEntryPath(value.thumbnail, 'document.thumbnail') }
       : {}),
+    ...(value.depthUnreadable === true ? { depthUnreadable: true as const } : {}),
   };
 }
 

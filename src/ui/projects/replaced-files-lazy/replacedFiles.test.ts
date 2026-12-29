@@ -19,6 +19,10 @@ vi.mock('@/lib/platform/host/platformHost', async (original) => ({ ...(await ori
 vi.mock('@/lib/library/bulkIngest', async (original) => ({ ...(await original<object>()),
   ingestFilesToProject: async (_files: unknown, _id: string, _store: unknown, { onWritten }: { onWritten: (written: unknown[]) => void }) => { onWritten([{ ref: { id: 'new' } }]); return { skipped: [] }; } }));
 
+// A version comes back only while its stored picture can be read; these photos name pictures nobody stored.
+vi.mock('@/lib/library/projectDocuments', async (original) => ({ ...(await original<object>()),
+  loadProjectDocumentFittedComposite: async () => ({ pixels: { width: 1, height: 1, data: new Uint8Array(4) }, width: 1, height: 1 }) }));
+
 const ADDED = 100;
 const GRANT = 'a'.repeat(32);
 const NONE = new AbortController().signal;

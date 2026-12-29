@@ -9,12 +9,12 @@ import type { PhotoLatestV1 } from '@/lib/automation/project/record/recordStores
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { SettledExportResult } from './exportAccount';
 import {
-  EXPORT_FILE_NAME_DIGEST_PREFIX, NO_EXPORT_CONTENT_KEYS, exportContentKeysFromRecord, storedExportFileName, subscribeExportRecord,
+  EXPORT_FILE_NAME_DIGEST_PREFIX, NO_EXPORT_CONTENT_KEYS, createExportRecordStream, exportContentKeysFromRecord, storedExportFileName, subscribeExportRecord,
   writeExportRecord, type ExportRecordPort,
 } from './exportRecordWriter';
 import { writeMultiPresetExportRecord } from './multiPresetExportRecord';
 import type { ExportTee, TeeFile } from './exportTee';
-import { lastExportOf, lastWrittenNamesOf, sameContentIds } from './exportChanged';
+import { exportedIdsByReceipt, lastExportOf, lastWrittenNamesOf, sameContentIds } from './exportChanged';
 
 const H = (c: string) => c.repeat(64);
 const PROJECT = { projectId: 'project-1', projectCreatedAt: 7 };
@@ -260,14 +260,21 @@ describe('content keys', () => {
   }) as LibraryDocumentRef;
   const isHash = (value: unknown) => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
 
-  it('gives a key only for exactly one kept row with a digest', async () => {
+  it('keys a photo without exactly one kept result by its head alone', async () => {
     const keys = await reader([
       latest('one', H('1')), latest('two', H('2')), latest('two', H('3')), latest('none', null), latest('unkept', null, false),
       latest('stranger', H('4')),
     ])(PROJECT, ['one', 'two', 'none', 'unkept', 'missing'].map(id => photo(id)));
     expect([...keys.keys()]).toEqual(['one', 'two', 'none', 'unkept', 'missing']);
     expect(isHash(keys.get('one'))).toBe(true);
-    expect([...keys.values()].slice(1)).toEqual([null, null, null, null]);
+    // The same head gives the same key whatever the kept rows say; a moved head gives another.
+    const headOnly = await reader([])(PROJECT, ['two', 'none', 'unkept', 'missing'].map(id => photo(id)));
+    for (const [id, key] of headOnly) {
+      expect(isHash(key)).toBe(true);
+      expect(keys.get(id)).toBe(key);
+    }
+    expect((await reader([])(PROJECT, [photo('two', 1)])).get('two')).not.toBe(keys.get('two'));
+    expect((await reader([])(PROJECT, [photo('one')])).get('one')).not.toBe(keys.get('one'));
   });
 
   it('binds the key to the photo as it is now: a hand retouch after Keep changes it though the kept look did not', async () => {
@@ -521,6 +528,47 @@ describe('exportRecordWriter.race', () => {
         unhashed: 0,
       });
       expect(EXPORT_EVENT_RULES['export-finished'].valid(rows[0]!)).toBe(true);
+    });
+
+    it('streams exported rows in small batches during an export so an interrupted run names its saved photos, and finishes without duplicates', async () => {
+      const { rows, port } = sequencedPort();
+      const flushed: string[][] = [];
+      const ids = ['p0', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6'];
+      const stream = createExportRecordStream({
+        port: async () => port,
+        project: PROJECT,
+        receiptId: 'receipt-stream',
+        contentKeys: Promise.resolve(new Map()),
+        batchSize: 3,
+        onFlushed: batch => flushed.push([...batch]),
+      });
+      // First photo flushes at once, then every 3 photos: 4 rows are durable before settlement.
+      for (const id of ids.slice(0, 6)) stream.push(teeFile(id));
+      await vi.waitFor(() => expect(rows).toHaveLength(4));
+      expect([...exportedIdsByReceipt(rows).get('receipt-stream') ?? []]).toEqual(['p0', 'p1', 'p2', 'p3']);
+      expect(flushed).toEqual([['p0'], ['p1', 'p2', 'p3']]);
+
+      // Normal finish appends only the remaining unflushed photos and export-finished, with zero duplicates.
+      stream.push(teeFile('p6'));
+      stream.close();
+      await writeExportRecord({
+        port: async () => port,
+        project: PROJECT,
+        receiptId: 'receipt-stream',
+        destination: 'folder',
+        outcome: 'completed',
+        projectPhotoIds: ids,
+        askedIds: ids,
+        result: completedResult(ids.length),
+        tee: teeOf(ids.map(teeFile)),
+        contentKeys: Promise.resolve(new Map()),
+        alreadyWritten: stream.writtenIds,
+      });
+      const exported = rows.filter(row => row.type === 'exported');
+      const finished = rows.filter(row => row.type === 'export-finished');
+      expect(exported.map(row => row.refId)).toEqual(ids);
+      expect(finished).toHaveLength(1);
+      expect(finished[0]).toMatchObject({ written: 7, unhashed: 0 });
     });
   });
 });

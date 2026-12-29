@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import { type HotFolderConfig, type HotFolderDeps, type HotFolder, active, listeners, type StorageLike, type Pending, type HotFolderWritten, type HotFolderStatus, type HotFolderRunResult, type HotFolderReshotAnswer, type HotFolderPauseReason, type HotFolderAddResult } from '@/lib/automation/project/hotFolder/hotFolder';
 import type { DESKTOP_MAX_PATH_LENGTH as CONTRACT_MAX_PATH, DESKTOP_MAX_FILES as CONTRACT_MAX_FILES, DesktopErrorCode, DesktopFolderEntriesReport } from '@/lib/platform/host/desktopBridgeContract';
 import { type HotFolderLedger, type HotFolderLedgerProject, emptyHotFolderLedger, hotFolderOwnLedgerFile, isHotFolderLedgerFile, isHotFolderLedgerOf, type HotFolderLedgerEntry, withHotFolderLedgerEntry, serializeHotFolderLedger, parseHotFolderLedger, HotFolderLedgerDamagedError, hotFolderSourcePath, hotFolderOutputMarks, isNewToHotFolderLedger, hotFolderEarlierKey } from '@/lib/automation/project/hotFolder/hotFolderLedger';
@@ -718,11 +719,10 @@ export function readSavedHotFolder(storage: StorageLike | null, projectId: strin
 }
 
 export function saveHotFolder(storage: StorageLike | null, config: HotFolderConfig): void {
-  try {
-    storage?.setItem(STORAGE_PREFIX + config.projectId, JSON.stringify({
+  // Refused: the hot folder still runs this session.
+  if (storage) storeText(STORAGE_PREFIX + config.projectId, JSON.stringify({
       grantId: config.grantId, grantName: config.grantName, methodId: config.methodId, outputSubfolder: config.outputSubfolder,
-    }));
-  } catch { /* Storage full or blocked: the hot folder still runs this session. */ }
+  }), false, storage);
 }
 
 export function forgetSavedHotFolder(storage: StorageLike | null, projectId: string): void {

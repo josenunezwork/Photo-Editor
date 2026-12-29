@@ -53,23 +53,31 @@ describe('deliveryRun', () => {
     expect(folders([done, plan(colon), plan(social)])).toEqual([['colon', 'A_B (2)'], ['social', 'Social']]);
   });
 
-  it('notes exactly the photos a part proved, with the version and settings of the start', () => {
+  it('notes exactly the photos a part proved, with the version, settings, and overCap flag', () => {
     const { run, record } = start([plan(shop), plan(social)]);
-    run!.review.parts!.onPartDelivered!({ index: 1, receiptId: 'r', via: 'folder', photoIds: ['b'] });
-    expect(record).toHaveBeenCalledExactlyOnceWith([{
-      v: 1, projectId: 'p', projectCreatedAt: 5, destinationId: 'social', photoId: 'b', version: 's:v-b',
-      recipe: recipeFingerprint(social.recipe), at: expect.any(Number), via: 'folder', receiptId: 'r',
-    }]);
+    run!.review.parts!.onPartDelivered!({ index: 1, receiptId: 'r', via: 'folder', photoIds: ['b', 'd'], overCapIds: ['d'] });
+    expect(record).toHaveBeenCalledExactlyOnceWith([
+      {
+        v: 1, projectId: 'p', projectCreatedAt: 5, destinationId: 'social', photoId: 'b', version: 's:v-b',
+        recipe: recipeFingerprint(social.recipe), at: expect.any(Number), via: 'folder', receiptId: 'r',
+      },
+      {
+        v: 1, projectId: 'p', projectCreatedAt: 5, destinationId: 'social', photoId: 'd', version: 's:v-d',
+        recipe: recipeFingerprint(social.recipe), at: expect.any(Number), via: 'folder', receiptId: 'r', overCap: true,
+      },
+    ]);
   });
 
   it('accounts for every photo in the report: out, failed, not reached and left out, with why', () => {
-    const { run, reports } = start([plan(shop, [], ['d']), plan(social)]);
+    const cappedShop: ProjectDestination = { ...shop, recipe: { ...shop.recipe, maxFileKb: 200 } };
+    const { run, reports } = start([plan(cappedShop, [], ['d']), plan(social)]);
     run!.review.parts!.onPartsSettled!([
       { index: 0, delivered: ['a'], names: new Map([['a', '1.jpg']]), problems: new Map([['b', 'Could not be read.']]), overCap: new Set(['a']) },
     ]);
     const [first, second] = reports[0]!.sections;
+    expect(first!.maxFileKb).toBe(200);
     expect(first!.rows).toEqual([
-      { photo: 'Photo a', photoId: 'a', outcome: 'exported', file: 'Web Shop/1.jpg', reason: 'Larger than the file size limit' },
+      { photo: 'Photo a', photoId: 'a', outcome: 'exported', file: 'Web Shop/1.jpg', reason: 'Larger than the file size limit', overCap: true },
       { photo: 'Photo b', outcome: 'problem', reason: 'Could not be read.' },
       { photo: 'Photo d', outcome: 'left-out', reason: 'Has a result you have not kept or put back' },
       { photo: 'Photo c', outcome: 'left-out', reason: 'Rejected' },

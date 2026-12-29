@@ -458,8 +458,13 @@ describe('save a project photo edit', () => {
   });
 
   it('reports a same-tab restore without advancing an editor that still shows the old head', async () => {
+    const pixel = { width: document.width, height: document.height, data: new Uint8Array(document.width * document.height * 4).fill(9) };
+    const earlier = await saveProjectDocumentSnapshotAtIdV1(
+      { document, composite: pixel, readLayerPixels: () => pixel, fidelity: 'editable' },
+      'earlier-tile',
+    );
     ref.source = { kind: 'snapshot', tileDocumentId: 'base' };
-    ref.versions = [{ id: 'earlier', tileDocumentId: 'earlier-tile', savedAt: 1, estimatedBytes: 16, revisionAtSave: 0 }];
+    ref.versions = [{ id: 'earlier', tileDocumentId: earlier.tileDocumentId, savedAt: 1, estimatedBytes: 16, revisionAtSave: 0 }];
     await saveProject(project);
     rememberProjectDocumentLink(document.id, projectDocumentLink(project.id, ref, document.revision, project.createdAt));
 

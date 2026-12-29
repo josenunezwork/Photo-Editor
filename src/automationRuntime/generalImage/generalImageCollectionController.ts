@@ -448,7 +448,10 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
           set({ phase: 'paused', pauseReason: 'selection', requiresNewCollection: true, error: COLLECTION_RUNTIME_COPY.selectionInterrupted }); resolveStart(false); return;
         }
         status ??= await worker.status(signal);
-        if (!current() || status.runtime !== 'ready' || !status.providerReady || !status.collection?.ready || status.collection.version !== 'general-image-collection-v1' || status.modelRouting.policyId !== snapshot.manifest.routingPolicy.policyId) throw new Error('Collection worker unavailable.');
+        if (!current() || status.runtime !== 'ready' || !status.providerReady || !status.collection?.ready || status.collection.version !== 'general-image-collection-v1' || status.modelRouting.policyId !== snapshot.manifest.routingPolicy.policyId) {
+          const reason = status.collectionJournalProblem;
+          throw new Error(reason ? (reason.kind === 'full' ? COLLECTION_RUNTIME_COPY.journalFull : reason.kind === 'damaged' ? COLLECTION_RUNTIME_COPY.journalDamaged : COLLECTION_RUNTIME_COPY.journalInUse) : 'Collection worker unavailable.');
+        }
         qualityEvidenceCapability = status.qualityEvidence;
         if (request.kind === 'start' && snapshot.manifest.canaryPolicy.kind === 'sample-trial' && (!worker.selectTrial || !status.collectionSelection?.ready || status.collectionSelection.version !== GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA)) throw new Error(COLLECTION_RUNTIME_COPY.selectionUnavailable);
         if (snapshot.manifest.sharedReference && (!worker.registerReference || !parseGeneralImageCollectionReferenceCapability(status.collectionReference)?.ready)) throw new Error(COLLECTION_RUNTIME_COPY.referenceUnavailable);
@@ -527,7 +530,7 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
         resolveStart(false);
         const unselected = view.snapshot?.manifest.canaryPolicy.kind === 'sample-trial' && view.snapshot.parentReceipt?.selection?.state !== 'selected';
         if (unselected) set({ requiresNewCollection: true, error: error instanceof Error && error.message === COLLECTION_RUNTIME_COPY.selectionUnavailable ? COLLECTION_RUNTIME_COPY.selectionUnavailable : error instanceof Error && error.message === COLLECTION_RUNTIME_COPY.selectionChanged ? COLLECTION_RUNTIME_COPY.selectionChanged : COLLECTION_RUNTIME_COPY.selectionInterrupted });
-        if (!signal.aborted) { if (!unselected) set({ error: error instanceof Error && (error.message === COLLECTION_RUNTIME_COPY.referenceChanged || error.message === COLLECTION_RUNTIME_COPY.referenceUnavailable) ? error.message : COLLECTION_RUNTIME_COPY.paused }); await stop(); }
+        if (!signal.aborted) { if (!unselected) set({ error: error instanceof Error && (error.message === COLLECTION_RUNTIME_COPY.referenceChanged || error.message === COLLECTION_RUNTIME_COPY.referenceUnavailable || error.message === COLLECTION_RUNTIME_COPY.journalFull || error.message === COLLECTION_RUNTIME_COPY.journalDamaged || error.message === COLLECTION_RUNTIME_COPY.journalInUse) ? error.message : COLLECTION_RUNTIME_COPY.paused }); await stop(); }
       } finally {
         resolveStart(false);
         selectionPixels?.fill(0); selectionPixels = null;

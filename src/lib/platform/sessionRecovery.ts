@@ -44,10 +44,14 @@ import {
   type RecoverySavedSelectionDescriptor,
 } from './recoverySavedSelections';
 
+import { encodeRecoveryPixelResourceAsync } from './recoveryResourceClient';
 import {
-  decodeRecoveryPixelResourceAsync,
-  encodeRecoveryPixelResourceAsync,
-} from './recoveryResourceClient';
+  decodeVerifiedRecoveryResource,
+  decodeVerifiedRecoveryResourceSync,
+  RECOVERY_REPAIR_NEEDED_EVENT,
+  scheduleReusedResourceVerification,
+  type ResourceRepairPixelInput,
+} from './resourceIntegrityVerify';
 import { getRecoveryResourcePoolSize } from './recoveryResourcePoolSize';
 export { hasRecoverySavepoint, noteRecoverySavepoint, recoverySavepointCovers } from './recoverySavepoints';
 export { isTiledRecoverySession, recoveryCheckpointNewerThanSave, recoveryCheckpointWitnessFromOffer } from './recoverySessionOffer';
@@ -92,6 +96,7 @@ export interface SessionRecoveryMeta {
 export interface LegacyStoredSession extends SessionRecoveryMeta {
   archive: Uint8Array;
   tabId?: string;
+  projectLink?: RecoveryProjectLink; // Only on one that a safety copy brought.
 }
 
 export interface RecoverySelectionMetadata {
@@ -609,14 +614,13 @@ function deepSourceSize(layer: Layer): { w: number; h: number } | null {
 
 // ── 3. Checkpoint writing ─────────────────────────────────────────
 
-/** Legacy v1 writer retained for migration tests and backwards compatibility. */
-export async function saveRecoverySession(archive: Uint8Array, meta: SessionRecoveryMeta, tabId = KEY): Promise<void> {
+/** Stores a whole project file as a recovery copy: what safety copies bring from another computer. */
+export async function saveRecoverySession(archive: Uint8Array, meta: Omit<LegacyStoredSession, 'archive' | 'tabId'>, tabId = KEY): Promise<void> {
   if (!idbAvailable() || archive.byteLength === 0 || archive.byteLength > MAX_LEGACY_RECOVERY_RECORD_BYTES) {
     return;
   }
 
   const record: LegacyStoredSession = tabId === KEY ? { ...meta, archive } : { ...meta, archive, tabId };
-
   try {
     await enqueueRecoveryMutation(() => runStore('readwrite', (store) => store.put(record, tabId)));
   } catch {
@@ -739,6 +743,7 @@ async function checkpointWithoutPixels(
     && previousCapture.savedSelections.deref() === savedSelections
     // A link added, moved to a new head or forgotten without a document change still needs writing.
     && sameRecoveryProjectLink(previousSession.projectLink, projectLink)
+    && !sessionHasCorruptResource(previousSession)
   ) {
     return { ...emptySaveResult('unchanged'), estimatedBytes: previousRecord?.estimatedBytes ?? 0, elapsedMs: elapsedMilliseconds(startedAt) };
   }
@@ -1024,6 +1029,13 @@ async function runTiledRecoverySave({
 
       // A successful v2 checkpoint supersedes only this tab's legacy record.
       await runStore('readwrite', (store) => store.delete(tabId)).catch(() => undefined);
+      const reusedAfterCommit = [...new Set([...requiredHashes, ...deepHashes])].filter((hash) => !captured.pendingWrites.has(hash));
+      if (reusedAfterCommit.length > 0) {
+        scheduleReusedResourceVerification({
+          store: tileStore, storage: 'recovery', reusedHashes: reusedAfterCommit, repairSources: captured.reusedRepairSources, savedAt,
+          onUnrepairedCorrupt: () => { lastSavedDocumentByTab.delete(tabId); globalThis.dispatchEvent?.(new Event(RECOVERY_REPAIR_NEEDED_EVENT)); },
+        });
+      }
       return {
         estimatedBytes,
         status: 'saved',
@@ -1636,26 +1648,15 @@ async function captureTiledRecoverySnapshot(offered: StoredTiledSession, withDep
     }
 
     const resourcesByHash = capturedResources.resourcesByHash;
-    const codec = resourcesByHash.size > 0 ? await import('./recoveryResourceCodec') : null;
     const eagerDecodedByHash = new Map<string, { format: RecoveryPixelResourceFormat; width: number; height: number; data: Uint8Array }>();
 
     let uniqueRawBytes = 0;
     for (const stored of resourcesByHash.values()) {
       uniqueRawBytes += stored.rawByteLength;
     }
-    if (codec && uniqueRawBytes > 0 && uniqueRawBytes <= EAGER_SNAPSHOT_DECODE_MAX_RAW_BYTES) {
+    if (uniqueRawBytes > 0 && uniqueRawBytes <= EAGER_SNAPSHOT_DECODE_MAX_RAW_BYTES) {
       for (const [hash, stored] of resourcesByHash) {
-        const decoded = codec.decodeRecoveryPixelResource({
-          contentHash: stored.contentHash,
-          format: stored.format,
-          ...(stored.recordVersion !== undefined ? { recordVersion: stored.recordVersion } : {}),
-          width: stored.width,
-          height: stored.height,
-          rawByteLength: stored.rawByteLength,
-          compression: stored.compression,
-          compressedChecksum: stored.compressedChecksum,
-          compressed: stored.compressed,
-        });
+        const decoded = decodeVerifiedRecoveryResourceSync(tileStore, stored);
         if (!decoded) {
           eagerDecodedByHash.clear();
           resourcesByHash.clear();
@@ -1729,21 +1730,9 @@ async function captureTiledRecoverySnapshot(offered: StoredTiledSession, withDep
         return cloneShared ? { ...eager, data: eager.data.slice() } : eager;
       }
       const stored = resourcesByHash.get(hash);
-      if (!stored || !codec) return null;
-      if (remainingAfter === 0) {
-        resourcesByHash.delete(hash);
-      }
-      return codec.decodeRecoveryPixelResource({
-        contentHash: stored.contentHash,
-        format: stored.format,
-        ...(stored.recordVersion !== undefined ? { recordVersion: stored.recordVersion } : {}),
-        width: stored.width,
-        height: stored.height,
-        rawByteLength: stored.rawByteLength,
-        compression: stored.compression,
-        compressedChecksum: stored.compressedChecksum,
-        compressed: stored.compressed,
-      });
+      if (!stored) return null;
+      if (remainingAfter === 0) resourcesByHash.delete(hash);
+      return decodeVerifiedRecoveryResourceSync(tileStore, stored);
     };
 
     const takeHashAsync = async (
@@ -1768,18 +1757,7 @@ async function captureTiledRecoverySnapshot(offered: StoredTiledSession, withDep
       // Only transfer ownership when no sibling spec in the snapshot shares this hash:
       // concurrent decodes of shared hashes must never detach a sibling's backing buffer.
       const soleOwner = (initialRefCountByHash.get(hash) ?? 0) === occurrences;
-      return decodeRecoveryPixelResourceAsync({
-        contentHash: stored.contentHash,
-        format: stored.format,
-        ...(stored.recordVersion !== undefined ? { recordVersion: stored.recordVersion } : {}),
-        width: stored.width,
-        height: stored.height,
-        rawByteLength: stored.rawByteLength,
-        compression: stored.compression,
-        compressedChecksum: stored.compressedChecksum,
-        compressed: stored.compressed,
-        transferInput: remainingAfter === 0 && soleOwner,
-      });
+      return decodeVerifiedRecoveryResource(tileStore, stored, remainingAfter === 0 && soleOwner);
     };
 
     const groupTilesByHash = (
@@ -1966,7 +1944,7 @@ async function readStoredMask({ contentHash, width, height }: RecoveryTileRefere
   try {
     const stored = await tileStore.loadRecoveryResource(contentHash);
     if (stored === 'missing') return stored;
-    const raw = stored && await decodeRecoveryPixelResourceAsync({ ...stored, transferInput: true });
+    const raw = stored && await decodeVerifiedRecoveryResource(tileStore, stored, true);
     if (!raw || raw.width !== width || raw.height !== height) return null;
     return { width, height, data: raw.format === 'mask8' ? mask8ToFloat32(raw.data) : rgba8MaskToFloat32(raw.data, width, height) };
   } catch { return null; }
@@ -2432,6 +2410,12 @@ function collectSessionResourceHashes(session: StoredTiledSession): string[] {
   return [...hashes];
 }
 
+function sessionHasCorruptResource(session: StoredTiledSession): boolean {
+  for (const hash of collectSessionResourceHashes(session)) if (tileStore.isResourceCorrupt(hash)) return true;
+  for (const hash of collectDeepResourceHashes(session)) if (tileStore.isResourceCorrupt(hash)) return true;
+  return unreadMasksOf(session).some(({ mask }) => Boolean(mask.contentHash && tileStore.isResourceCorrupt(mask.contentHash)));
+}
+
 async function captureContentAddressedResources({
   document,
   savedAt,
@@ -2471,6 +2455,7 @@ async function captureContentAddressedResources({
   selectionResource: RecoveryTileReference | null;
   resourceIds: string[];
   pendingWrites: Map<string, StoredRecoveryResourceRecord>;
+  reusedRepairSources: Map<string, ResourceRepairPixelInput>;
   reusedResources: number;
   layerSourceRevisions: Map<string, string>;
   layerMaskRevisions: Map<string, string>;
@@ -2478,6 +2463,7 @@ async function captureContentAddressedResources({
   const layerResources: RecoveryLayerTileReferences[] = [];
   const resourceIds: string[] = [];
   const pendingWrites = new Map<string, StoredRecoveryResourceRecord>();
+  const reusedRepairSources = new Map<string, ResourceRepairPixelInput>();
   const layerSourceRevisions = new Map<string, string>();
   const layerMaskRevisions = new Map<string, string>();
   let reusedResources = 0;
@@ -2502,6 +2488,7 @@ async function captureContentAddressedResources({
     selectionResource: null,
     resourceIds: [],
     pendingWrites: new Map<string, StoredRecoveryResourceRecord>(),
+    reusedRepairSources: new Map<string, ResourceRepairPixelInput>(),
     reusedResources: 0,
     layerSourceRevisions: new Map<string, string>(),
     layerMaskRevisions: new Map<string, string>(),
@@ -2511,9 +2498,13 @@ async function captureContentAddressedResources({
     width: number,
     height: number,
     encoded: Awaited<ReturnType<typeof encodeRecoveryPixelResourceAsync>>,
+    repairInput?: ResourceRepairPixelInput,
   ): { reused: boolean; byteLength?: number } => {
     if (encoded.alreadyStored || pendingWrites.has(encoded.contentHash)) {
       reusedResources += 1;
+      if (repairInput && encoded.alreadyStored && !pendingWrites.has(encoded.contentHash) && !reusedRepairSources.has(encoded.contentHash)) {
+        reusedRepairSources.set(encoded.contentHash, repairInput);
+      }
       const existingPending = pendingWrites.get(encoded.contentHash);
       const byteLength = existingPending?.byteLength ?? previousTileByteLengths.get(encoded.contentHash);
       return byteLength !== undefined ? { reused: true, byteLength } : { reused: true };
@@ -2544,9 +2535,10 @@ async function captureContentAddressedResources({
     width: number,
     height: number,
     encoded: Awaited<ReturnType<typeof encodeRecoveryPixelResourceAsync>>,
+    repairInput?: ResourceRepairPixelInput,
   ): RecoveryTileReference => {
     resourceIds.push(resourceId);
-    const { byteLength } = storeEncodedBlob(width, height, encoded);
+    const { byteLength } = storeEncodedBlob(width, height, encoded, repairInput);
     return createTileReference(resourceId, width, height, {
       contentHash: encoded.contentHash,
       format: encoded.format,
@@ -2566,6 +2558,7 @@ async function captureContentAddressedResources({
         readonly resourceId: string;
         readonly width: number;
         readonly height: number;
+        readonly repairInput?: ResourceRepairPixelInput;
         readonly promise: Promise<Awaited<ReturnType<typeof encodeRecoveryPixelResourceAsync>>>;
         readonly apply: (ref: RecoveryTileReference) => void;
       }
@@ -2575,6 +2568,7 @@ async function captureContentAddressedResources({
         readonly row: number;
         readonly width: number;
         readonly height: number;
+        readonly repairInput?: ResourceRepairPixelInput;
         readonly promise: Promise<Awaited<ReturnType<typeof encodeRecoveryPixelResourceAsync>>>;
         readonly apply: (entry: RecoveryCasTileEntry) => void;
       }
@@ -2646,7 +2640,7 @@ async function captureContentAddressedResources({
     uncommittedEncodes -= 1;
     const encoded = await slot.promise;
     if (slot.kind === 'tile-encode') {
-      const { byteLength } = storeEncodedBlob(slot.width, slot.height, encoded);
+      const { byteLength } = storeEncodedBlob(slot.width, slot.height, encoded, slot.repairInput);
       slot.apply({
         column: slot.column,
         row: slot.row,
@@ -2657,7 +2651,7 @@ async function captureContentAddressedResources({
       });
       return;
     }
-    slot.apply(recordEncodedResource(slot.resourceId, slot.width, slot.height, encoded));
+    slot.apply(recordEncodedResource(slot.resourceId, slot.width, slot.height, encoded, slot.repairInput));
   };
 
   const drainOneEncodeSlot = async (): Promise<void> => {
@@ -2887,6 +2881,7 @@ async function captureContentAddressedResources({
                   row: tile.row,
                   width: tile.width,
                   height: tile.height,
+                  ...(!transferTileInput ? { repairInput: { kind: 'rgba8', width: tile.width, height: tile.height, pixels: tile.data } } : {}),
                   promise,
                   apply: (entry) => { nextTiles[gridIndex] = entry; },
                 });
@@ -2981,6 +2976,7 @@ async function captureContentAddressedResources({
             resourceId,
             width: planeSize.w,
             height: planeSize.h,
+            ...(!transferReadbackBuffers ? { repairInput: { kind: 'rgba8', width: planeSize.w, height: planeSize.h, pixels: pixels.data } } : {}),
             promise,
             apply: (ref) => { plane.store(ref); },
           });
@@ -3033,6 +3029,7 @@ async function captureContentAddressedResources({
             resourceId,
             width: sourceSize.w,
             height: sourceSize.h,
+            ...(!transferReadbackBuffers ? { repairInput: { kind: 'mask-rgba8', width: sourceSize.w, height: sourceSize.h, pixels: pixels.data } } : {}),
             promise,
             apply: (ref) => { layerEntry.mask = ref; },
           });
@@ -3100,6 +3097,7 @@ async function captureContentAddressedResources({
     selectionResource,
     resourceIds,
     pendingWrites,
+    reusedRepairSources,
     reusedResources,
     layerSourceRevisions,
     layerMaskRevisions,

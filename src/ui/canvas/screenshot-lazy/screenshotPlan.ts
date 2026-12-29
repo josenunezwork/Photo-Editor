@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import { createNewAdjustmentNode } from '@/engine/ops/registry';
 import { scaledStyles } from '@/lib/document/documentGeometry';
 import { mappedLayer, mapPoint, type LayerSetMap } from '@/lib/layer/layerSetTransform';
@@ -74,7 +75,7 @@ export function loadLastLook(): ScreenshotLook {
   try { return normalizeLook(JSON.parse(globalThis.localStorage.getItem(LOOK_KEY) ?? 'null')); } catch { return DEFAULT_LOOK; }
 }
 export function saveLastLook(look: ScreenshotLook): void {
-  try { globalThis.localStorage.setItem(LOOK_KEY, JSON.stringify(normalizeLook(look))); } catch { /* Best-effort local storage. */ }
+  storeText(LOOK_KEY, JSON.stringify(normalizeLook(look)));
 }
 
 const backdropDb = createIndexedDbEnvelope({

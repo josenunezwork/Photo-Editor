@@ -44,7 +44,7 @@ import {
   type SavedSelectionDialogRequest,
   type SavedSelectionMetadataResult,
 } from './slices/selectionSlices';
-import { createSavedSelectionHistory, type SavedSelectionMetadataKind } from './savedSelectionHistory';
+import { createSavedSelectionHistory, savedSelectionMovePatch, type MovedSavedSelections, type SavedSelectionMetadataKind } from './savedSelectionHistory';
 import { EMPTY_SAVED_SELECTIONS, type SavedSelection } from '@/model/SavedSelection';
 import { SAVED_SELECTION_METADATA_COPY, savedSelectionCommandLabel } from '@/lib/selection/savedSelectionCopy';
 import { useDocumentTabsStore } from './documentTabsStore';
@@ -143,7 +143,7 @@ import {
   type AutoEnhanceCommandLabel,
 } from '@/lib/shell/autoEnhanceCopy';
 import { measureLookPhoto } from '@/lib/shell/lookPhotoAdaptationLoader';
-import { bumpResizedCanvasDocumentV1, hasCanvasSizedMaskV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
+import { buildResizedCanvasDocumentV1, hasCanvasSizedMaskV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
 import { instantiateStylePreset, type LayerStylePreset } from '@/engine/layerStylePresets';
 import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
 import { createAdjustmentNode, opFindsItsArea, stableParamHash, opDisplayLabel } from '@/engine/ops/registry';
@@ -1656,10 +1656,16 @@ function settleRasterEditsBeforeDocumentIsReplaced(): void {
 }
 
 let isMaskPropertiesDraftActive: () => boolean = () => false;
+let settlePendingEditsForUndoImpl: () => boolean = () => true;
 
 /** True while a Mask Properties slider previews live; autosave waits for it rather than ending the drag. */
 export function hasActiveMaskPropertiesDraft(): boolean {
   return isMaskPropertiesDraftActive();
+}
+
+/** Settles an open stroke, slider, or mask draft into History before reading the newest step to undo. */
+export function settlePendingEditsForUndo(): boolean {
+  return settlePendingEditsForUndoImpl();
 }
 
 export function registerPendingRasterCommit(flush: () => void): () => void {
@@ -2576,14 +2582,14 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     selectedLayerIds?: readonly string[],
     activeEditTarget?: ActiveEditTarget | null,
     refitViewport?: boolean,
+    savedSelectionPatch?: (state: EditorState) => Partial<EditorState> | null,
   ) => {
     assertDocumentMutationAllowed(isolationToken);
     const previousDocument = get().document;
     try {
       set((state) => {
         recordIsolationDocument(state, isolationToken, document);
-        const mutation = setDocumentForLayerMutation(document,
-          activeEditTarget === undefined ? state : { ...state, activeEditTarget }, selectedLayerIds);
+        const mutation = { ...savedSelectionPatch?.(state), ...setDocumentForLayerMutation(document, activeEditTarget === undefined ? state : { ...state, activeEditTarget }, selectedLayerIds) };
         // Record the exact native edge after preparation, before subscribers
         // can replace either endpoint. This grants no History ownership.
         linkCommandFileLineage(state, document);
@@ -3276,6 +3282,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     savedSelectionMetadata?: SavedSelectionMetadataPublication,
     completedOpacityDraft?: ActiveLayerOpacityDraft,
     completedMaskDraft?: ActiveMaskPropertiesDraft,
+    movedSavedSelections?: MovedSavedSelections | null,
   ): DocumentCommitWitness | null => {
     assertHistoryTransactionIdle();
     // Committing a drag must not land that same drag again from the flush.
@@ -3369,7 +3376,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         }
 
         const nextState = {
-          ...(savedSelections ? { savedSelections } : {}),
+          ...(savedSelections ? { savedSelections } : savedSelectionMovePatch(state, movedSavedSelections, 'redo')),
           ...(completedEffectDraft ? { effectDraft: null } : {}),
           ...(completedOpacityDraft ? { opacityDraft: null } : {}),
           ...(completedDocumentWitness?.refitViewport && document ? fitViewportForDocument(document, state) : {}),
@@ -4539,6 +4546,44 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     return outcome;
   };
 
+  const commitPendingDraftsForUndo = (): boolean => {
+    const maskDraft = activeMaskPropertiesDraft;
+    if (maskDraft) {
+      const committed = get().commitMaskPropertiesDraft(maskDraft.token);
+      if (committed.status !== 'committed' && committed.status !== 'unchanged') return false;
+      if (activeMaskPropertiesDraft || committed.undoReady !== true) return false;
+    }
+    const opacityDraft = get().opacityDraft;
+    if (opacityDraft) {
+      const committed = get().commitLayerOpacityChange(opacityDraft.token);
+      if (committed.status !== 'committed' && committed.status !== 'unchanged') return false;
+      if (get().opacityDraft || committed.undoReady !== true) return false;
+    }
+    const draft = get().effectDraft;
+    if (draft) {
+      const committed = get().commitEffectParamChange(draft.token);
+      if (committed.status !== 'committed' && committed.status !== 'unchanged') return false;
+      if (get().effectDraft) return false;
+      if (committed.status === 'committed' ? !effectCommitIsCurrent(draft.token)
+        : effectDraftRefusal(draft.token).undoReady !== true) return false;
+    }
+    sanitizeTombstonedHistory();
+    if (draft && effectDraftRefusal(draft.token).undoReady !== true) return false;
+    if (opacityDraft && opacityDraftRefusal(opacityDraft.token).undoReady !== true) return false;
+    if (maskDraft && maskDraftRefusal(maskDraft.token).undoReady !== true) return false;
+    return true;
+  };
+  settlePendingEditsForUndoImpl = () => {
+    try {
+      assertHistoryTransactionIdle();
+      settleRasterEditsBeforeHistoryMoves();
+      assertDocumentMutationAllowed();
+    } catch {
+      return false;
+    }
+    return commitPendingDraftsForUndo();
+  };
+
   const undoExpectedCommandAfterPendingEdits = (expectedCommand: Command, allowHydration: boolean,
     refusePendingEdits: boolean): ExpectedCommandUndoOutcome => {
     settleRasterEditsBeforeHistoryMoves();
@@ -4547,48 +4592,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     } catch {
       return Object.freeze({ code: 'refused', reason: 'unavailable' });
     }
-    const maskDraft = activeMaskPropertiesDraft;
-    if (maskDraft) {
-      const committed = get().commitMaskPropertiesDraft(maskDraft.token);
-      if (committed.status !== 'committed' && committed.status !== 'unchanged') {
-        return Object.freeze({ code: 'refused', reason: 'unavailable' });
-      }
-      if (activeMaskPropertiesDraft || committed.undoReady !== true) {
-        return Object.freeze({ code: 'refused', reason: 'unavailable' });
-      }
-    }
-    const opacityDraft = get().opacityDraft;
-    if (opacityDraft) {
-      const committed = get().commitLayerOpacityChange(opacityDraft.token);
-      if (committed.status !== 'committed' && committed.status !== 'unchanged') {
-        return Object.freeze({ code: 'refused', reason: 'unavailable' });
-      }
-      if (get().opacityDraft || committed.undoReady !== true) {
-        return Object.freeze({ code: 'refused', reason: 'unavailable' });
-      }
-    }
-    const draft = get().effectDraft;
-    if (draft) {
-      const committed = get().commitEffectParamChange(draft.token);
-      if (committed.status !== 'committed' && committed.status !== 'unchanged') {
-        return Object.freeze({ code: 'refused', reason: 'unavailable' });
-      }
-      if (get().effectDraft) {
-        return Object.freeze({ code: 'refused', reason: 'unavailable' });
-      }
-      if (committed.status === 'committed' ? !effectCommitIsCurrent(draft.token)
-        : effectDraftRefusal(draft.token).undoReady !== true) {
-        return Object.freeze({ code: 'refused', reason: 'unavailable' });
-      }
-    }
-    sanitizeTombstonedHistory();
-    if (draft && effectDraftRefusal(draft.token).undoReady !== true) {
-      return Object.freeze({ code: 'refused', reason: 'unavailable' });
-    }
-    if (opacityDraft && opacityDraftRefusal(opacityDraft.token).undoReady !== true) {
-      return Object.freeze({ code: 'refused', reason: 'unavailable' });
-    }
-    if (maskDraft && maskDraftRefusal(maskDraft.token).undoReady !== true) {
+    if (!commitPendingDraftsForUndo()) {
       return Object.freeze({ code: 'refused', reason: 'unavailable' });
     }
     const documentBefore = get().document;
@@ -5554,16 +5558,17 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             ? beforeSelectedLayerIds
             : committedAfter.activeLayerId ? [committedAfter.activeLayerId] : []),
       );
+      let movedSavedSelections: MovedSavedSelections | null = null;
       const command: Command = {
         label,
         do: () => {
           inheritedResources?.redo();
-          setDocumentFromCommand(committedAfter, options?.isolationToken, afterSelectedLayerIds);
+          setDocumentFromCommand(committedAfter, options?.isolationToken, afterSelectedLayerIds, undefined, false, (state) => savedSelectionMovePatch(state, movedSavedSelections, 'redo'));
           if (inheritedResources?.freshStartContext) set({ documentStartContext: null });
         },
         undo: () => {
           inheritedResources?.undo();
-          setDocumentFromCommand(undoDocument, options?.isolationToken, undoSelectedLayerIds);
+          setDocumentFromCommand(undoDocument, options?.isolationToken, undoSelectedLayerIds, undefined, false, (state) => savedSelectionMovePatch(state, movedSavedSelections, 'undo'));
           if (inheritedResources?.freshStartContext) set({ documentStartContext: inheritedResources.freshStartContext });
         },
         // The pixels it brings back are held on.
@@ -5579,7 +5584,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       });
       if (options?.undoDocument && resolved?.coalesceKey) gestureUndoDocuments.set(command, undoDocument);
       if (inheritedResources) coalescedResourceHooks.set(command, inheritedResources);
-      return pushCompletedCommand(command, resolved, after, before, afterSelectedLayerIds);
+      movedSavedSelections = savedSelectionHistory.followPublishing(get().savedSelections, command, before.id, savedSelectionRetentionSources);
+      return pushCompletedCommand(command, resolved, after, before, afterSelectedLayerIds, undefined, undefined, undefined, undefined, movedSavedSelections);
     },
     commitCompletedDocumentResourceCommand: (label, before, after, redo, undo, backupIds, memoryBytes, options) => {
       const refitViewport = (options?.fitViewportOnSizeChange === true && (before.width !== after.width || before.height !== after.height))
@@ -5609,6 +5615,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         initialPublishedAfter: null,
         resourceReplayPublication: null,
       };
+      let movedSavedSelections: MovedSavedSelections | null = null;
       let replayDirection: 'redo' | 'undo' | null = null;
       const replay = (
         direction: 'redo' | 'undo',
@@ -5619,7 +5626,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         const isolationToken = options?.isolationToken;
         if (isolationToken === undefined && !replayRecovery) {
           mutateResources();
-          setDocumentFromCommand(target, undefined, selectedLayerIds, undefined, refitViewport);
+          setDocumentFromCommand(target, undefined, selectedLayerIds, undefined, refitViewport, (state) => savedSelectionMovePatch(state, movedSavedSelections, direction));
           return;
         }
 
@@ -5633,7 +5640,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           // rejects before any retained resource callback can run.
           assertDocumentMutationAllowed(isolationToken);
           mutateResources();
-          setDocumentFromCommand(target, isolationToken, selectedLayerIds, undefined, refitViewport);
+          setDocumentFromCommand(target, isolationToken, selectedLayerIds, undefined, refitViewport, (state) => savedSelectionMovePatch(state, movedSavedSelections, direction));
           return;
         }
 
@@ -5681,7 +5688,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             assertReplayAdmitted();
             let modelPublicationError: unknown | null = null;
             try {
-              setDocumentFromCommand(target, replayToken, selectedLayerIds, undefined, refitViewport);
+              setDocumentFromCommand(target, replayToken, selectedLayerIds, undefined, refitViewport, (state) => savedSelectionMovePatch(state, movedSavedSelections, direction));
             } catch (error) {
               modelPublicationError = error;
             }
@@ -5807,10 +5814,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         };
       if (options?.recipeMintWitness) command.recipeMintWitness = consumeHistoryRecipeMintWitnessV1(options.recipeMintWitness, before, committedAfter, command) ?? undefined;
       completedDocumentCommandWitnesses.set(command, commandWitness);
+      movedSavedSelections = savedSelectionHistory.followPublishing(get().savedSelections, command, before.id, savedSelectionRetentionSources);
       // Resource callers may already have performed a GPU mutation before
       // publication. Their established recovery/retirement path owns that
       // case, so the model-only exact-predecessor fence is not applicable.
-      const witness = pushCompletedCommand(command, options, after, undefined, afterSelectedLayerIds);
+      const witness = pushCompletedCommand(command, options, after, undefined, afterSelectedLayerIds, undefined, undefined, undefined, undefined, movedSavedSelections);
       if (witness) forgetMovedSelection();
       return witness;
     },
@@ -5955,6 +5963,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
       if (options?.isolationToken === undefined) return;
+      settleRasterEditsBeforeHistoryMoves();
       const before = get().document;
       if (before && (before.width !== safeWidth || before.height !== safeHeight) && hasCanvasSizedMaskV1(before)) {
         throw new Error('An automation can’t change the canvas size while a look or a group has a mask. Use Canvas Size in the Image menu, or remove the mask.');
@@ -5963,11 +5972,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // Growth admission before any command or resource work. The resize
       // builder is a pure model map, so previewing the after-state here is
       // side-effect free; shrinks always admit.
-      if (before && !admitDocumentGrowthOrWarn(before, bumpResizedCanvasDocumentV1(before, safeWidth, safeHeight, anchor))) {
-        return;
-      }
+      const after = before && buildResizedCanvasDocumentV1(before, safeWidth, safeHeight, anchor);
+      if (!before || !after || after === before || !admitDocumentGrowthOrWarn(before, after)) return;
 
-      runDocumentCommand('Canvas size', (document) => bumpResizedCanvasDocumentV1(document, safeWidth, safeHeight, anchor), undefined, undefined, undefined, undefined, options);
+      get().commitDocumentChange('Canvas size', before, after, options);
       const resized = get().document;
       const resizeCommand = resized && resized !== before ? publishedCommandsByDocument.get(resized) : undefined;
       if (before && resized && resizeCommand?.label === 'Canvas size') {
@@ -6130,30 +6138,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (replay) assertIsolatedHistoryReplay(replay, get().history.undoStack.at(-1));
       settleRasterEditsBeforeHistoryMoves(replay !== undefined);
       assertDocumentMutationAllowed(replay?.token);
-      const maskDraft = activeMaskPropertiesDraft;
-      if (maskDraft) {
-        const result = get().commitMaskPropertiesDraft(maskDraft.token);
-        if (result.status !== 'committed' && result.status !== 'unchanged') return;
-        if (activeMaskPropertiesDraft || result.undoReady !== true) return;
-      }
-      const opacityDraft = get().opacityDraft;
-      if (opacityDraft) {
-        const result = get().commitLayerOpacityChange(opacityDraft.token);
-        if (result.status !== 'committed' && result.status !== 'unchanged') return;
-        if (get().opacityDraft || result.undoReady !== true) return;
-      }
-      const draft = get().effectDraft;
-      if (draft) {
-        const result = get().commitEffectParamChange(draft.token);
-        if (result.status !== 'committed' && result.status !== 'unchanged') return;
-        if (get().effectDraft) return;
-        if (result.status === 'committed' ? !effectCommitIsCurrent(draft.token)
-          : effectDraftRefusal(draft.token).undoReady !== true) return;
-      }
-      sanitizeTombstonedHistory();
-      if (draft && effectDraftRefusal(draft.token).undoReady !== true) return;
-      if (opacityDraft && opacityDraftRefusal(opacityDraft.token).undoReady !== true) return;
-      if (maskDraft && maskDraftRefusal(maskDraft.token).undoReady !== true) return;
+      if (!commitPendingDraftsForUndo()) return;
       if (request === 'press' && historyReplayQueue.queueBehindLoading('undo')) return;
       const historyBefore = get().history;
       const documentReplacementEpochBefore = documentReplacementEpoch;
@@ -8603,7 +8588,7 @@ useEditorStore.subscribe((state) => {
 
 // Here rather than in each writer, so a rolled-back automation run also puts the stored list back.
 useEditorStore.subscribe((state, previous) => {
-  if (state.recentColors !== previous.recentColors) persistRecentColors(state.recentColors);
+  if (state.recentColors !== previous.recentColors) persistRecentColors(state.recentColors, previous.recentColors);
 });
 
 // The mask kept for Reselect is a full-size buffer (about 96 MB at 24 MP), so it goes with the last tab that could use it.

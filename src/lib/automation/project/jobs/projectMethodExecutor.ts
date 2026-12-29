@@ -610,14 +610,22 @@ export async function runProjectMethodJob(job: AutomationJobRecord, fence: Autom
   if (!fresh?.batchSummary) throw new Error(COPY.summaryUnavailable);
   if (fresh.control.kind === 'pause') { requireWrite(await database.transition(job.id, fence, { status: 'paused' })); return; }
   if (fresh.control.kind === 'cancel') { requireWrite(await database.finalizeProjectBatchCancellation(job.id, fence, COPY.cancelled)); return; }
+  const summary = fresh.batchSummary;
   if (fresh.steps[0]?.status === 'running') requireWrite(await database.updateStep(job.id, fence, 'run-batch', { status: 'succeeded' }));
-  if (fresh.steps[1]?.status === 'pending') requireWrite(await database.updateStep(job.id, fence, 'record-report', { status: 'running' }));
-  const baseSummary = automationJobPhotoCountsLabel(fresh.batchSummary, 'prepared');
-  const markNote = markCheckError ? `${COPY.markCheckFailed} (${markCheckError})` : null;
-  requireWrite(await database.appendArtifact(job.id, fence, { kind: 'report', id: `report:${job.id}`, name: COPY.reportName,
-    summary: markNote ? `${baseSummary} ${markNote}` : baseSummary, metrics: { processed: fresh.batchSummary.processed,
-      skipped: fresh.batchSummary.skipped, exported: 0, ...(markNote ? { skippedReasons: [markNote.slice(0, 320)] } : {}) }, createdAt: Date.now() }));
-  requireWrite(await database.updateStep(job.id, fence, 'record-report', { status: 'succeeded' }));
+  let reportStepStatus = fresh.steps[1]?.status;
+  if (reportStepStatus === 'pending') {
+    requireWrite(await database.updateStep(job.id, fence, 'record-report', { status: 'running' }));
+    reportStepStatus = 'running';
+  }
+  const reportId = `report:${job.id}`;
+  if (!fresh.artifacts.some(artifact => artifact.kind === 'report' && artifact.id === reportId)) {
+    const baseSummary = automationJobPhotoCountsLabel(summary, 'prepared');
+    const markNote = markCheckError ? `${COPY.markCheckFailed} (${markCheckError})` : null;
+    requireWrite(await database.appendArtifact(job.id, fence, { kind: 'report', id: reportId, name: COPY.reportName,
+      summary: markNote ? `${baseSummary} ${markNote}` : baseSummary, metrics: { processed: summary.processed,
+        skipped: summary.skipped, exported: 0, ...(markNote ? { skippedReasons: [markNote.slice(0, 320)] } : {}) }, createdAt: Date.now() }));
+  }
+  if (reportStepStatus === 'running') requireWrite(await database.updateStep(job.id, fence, 'record-report', { status: 'succeeded' }));
   requireWrite(await database.transition(job.id, fence, { status: 'succeeded' }));
   markProjectMethodTiming('prepare.complete');
 }

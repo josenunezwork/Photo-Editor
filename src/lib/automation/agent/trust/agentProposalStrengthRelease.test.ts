@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  deriveProposalStrengthVariants,
-  fingerprintProposalStrengthSourceV2,
-  PROPOSAL_STRENGTH_VARIANT_FINGERPRINT_DOMAIN_V2,
   PROPOSAL_PREVIEWABLE_FAMILIES,
   type ProposalPreviewableRequestV1,
-} from '@/automationRuntime/proposalPreviewCoordinator';
+} from '@/lib/automation/agent/review/agentProposalPreviewDocument';
+import { statedProposalFingerprint } from './agentProposalStrengthRelease.testFixtures';
 import { AGENT_RUN_PLAN_VERSION, type AgentRunPlanStateV1 } from '@/lib/automation/agent/run/agentRunPlan';
 import type { AgentPlanStepV1 } from '@/lib/automation/agent/agentRunProtocol';
 import type { AgentOutcomeExpectationV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
@@ -16,7 +14,6 @@ import type { Document } from '@/model/Document';
 
 import {
   AGENT_PROPOSAL_STRENGTH_DIRECTION_RANGE_BP_V1,
-  AGENT_PROPOSAL_STRENGTH_FINGERPRINT_DOMAIN_V1,
   AGENT_PROPOSAL_STRENGTH_RELEASE_AUTHORITY_KINDS_V1,
   AGENT_PROPOSAL_STRENGTH_RELEASE_FAMILIES_V1,
   AGENT_PROPOSAL_STRENGTH_RELEASE_KIND_V1,
@@ -79,14 +76,10 @@ function adjustmentRequest(exposure: number): ProposalPreviewableRequestV1 {
   };
 }
 
-/** The exact derived proposal + fingerprint at one per-mille position. */
-async function derivedAt(permille: number, sourceExposure = 2) {
-  const derivation = await deriveProposalStrengthVariants(
-    adjustmentRequest(sourceExposure),
-    { strengthsPermille: [permille] },
-  );
-  if (derivation.code !== 'derived') throw new Error(`expected derived, got ${derivation.code}`);
-  return derivation.variants[0]!;
+/** The source proposal and its fingerprint at one per-mille position. */
+async function derivedAt(permille: number) {
+  const { family, proposal } = adjustmentRequest(Math.round(2_000 * permille) / 1e6);
+  return { proposal, fingerprint: await statedProposalFingerprint(family, proposal) };
 }
 
 interface Fixture {
@@ -104,8 +97,7 @@ async function fixture(overrides: Partial<AgentProposalStrengthReleaseMintReques
   const planBefore = planState({ cursor: 0 });
   const planAfter = planState({ cursor: 1 });
   const frameProof = Object.freeze({ lease: 'frame-1' });
-  const sourceFingerprint = await fingerprintProposalStrengthSourceV2(adjustmentRequest(2));
-  if (sourceFingerprint === null) throw new Error('expected a source fingerprint');
+  const sourceFingerprint = await statedProposalFingerprint('add-adjustment', adjustmentRequest(2).proposal);
   const released = await derivedAt(1_700);
   const mint: AgentProposalStrengthReleaseMintRequestV1 = {
     source: 'local-planner',
@@ -200,9 +192,7 @@ async function mintOk(subject: Fixture): Promise<AgentProposalStrengthReleaseV1>
 }
 
 describe('agent proposal strength release — shape and Cut 1 boundary', () => {
-  it('shares the derivation vocabulary it must agree with, byte for byte', () => {
-    expect(AGENT_PROPOSAL_STRENGTH_FINGERPRINT_DOMAIN_V1)
-      .toBe(PROPOSAL_STRENGTH_VARIANT_FINGERPRINT_DOMAIN_V2);
+  it('admits exactly the previewable families', () => {
     expect([...AGENT_PROPOSAL_STRENGTH_RELEASE_FAMILIES_V1])
       .toEqual([...PROPOSAL_PREVIEWABLE_FAMILIES]);
   });

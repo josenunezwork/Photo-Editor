@@ -1,3 +1,4 @@
+import { storedRows } from '@/lib/platform/storedList';
 import { isRecord } from '@/lib/guards';
 import type { LibraryDocumentRef, LibraryProject, SnapshotFidelity } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
@@ -167,14 +168,12 @@ export interface AskSetKeepAllSnapshot {
 }
 
 const listeners = new Set<() => void>();
-let cachedRaw: string | null | undefined;
-let cachedBatches: readonly StoredAskSetKeepBatch[] = [];
 let liveHandle: LiveAskSetKeepAllHandle | null = null;
 let storedRunning: StoredUndoAllProgress | null = null;
-let snapshot: AskSetKeepAllSnapshot = { batches: cachedBatches, live: null, storedRunning: null };
+let snapshot: AskSetKeepAllSnapshot = { batches: [], live: null, storedRunning: null };
 
 function emit() {
-  snapshot = { batches: cachedBatches, live: liveHandle, storedRunning };
+  snapshot = { batches: storedBatches.read(), live: liveHandle, storedRunning };
   for (const listener of [...listeners]) listener();
 }
 
@@ -231,71 +230,32 @@ function sanitizeEntry(raw: unknown): StoredAskSetKeepEntry | null {
   };
 }
 
-function readBatchesFromStorage(): readonly StoredAskSetKeepBatch[] {
-  try {
-    const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(ASK_SET_KEEP_BATCHES_KEY);
-    if (raw === cachedRaw) return cachedBatches;
-    cachedRaw = raw;
-    if (!raw || raw.length * 2 > MAX_STORED_BYTES) {
-      cachedBatches = [];
-      return cachedBatches;
-    }
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) {
-      cachedBatches = [];
-      return cachedBatches;
-    }
-    const out: StoredAskSetKeepBatch[] = [];
-    for (const item of parsed) {
-      if (!isRecord(item) || typeof item.actionId !== 'string' || typeof item.projectId !== 'string'
-        || typeof item.projectCreatedAt !== 'number' || !Array.isArray(item.entries)) continue;
-      const entries = item.entries.map(sanitizeEntry).filter((entry): entry is StoredAskSetKeepEntry => entry !== null);
-      if (entries.length === 0) continue;
-      out.push({
-        actionId: item.actionId.slice(0, 160),
-        projectId: item.projectId.slice(0, 160),
-        projectCreatedAt: item.projectCreatedAt,
-        entries,
-      });
-    }
-    cachedBatches = out.slice(-MAX_STORED_BATCHES);
-    return cachedBatches;
-  } catch {
-    cachedRaw = null;
-    cachedBatches = [];
-    return cachedBatches;
-  }
+function sanitizeBatch(item: unknown): StoredAskSetKeepBatch | null {
+  if (!isRecord(item) || typeof item.actionId !== 'string' || typeof item.projectId !== 'string'
+    || typeof item.projectCreatedAt !== 'number' || !Array.isArray(item.entries)) return null;
+  const entries = item.entries.map(sanitizeEntry).filter((entry): entry is StoredAskSetKeepEntry => entry !== null);
+  return entries.length === 0 ? null
+    : { actionId: item.actionId.slice(0, 160), projectId: item.projectId.slice(0, 160), projectCreatedAt: item.projectCreatedAt, entries };
 }
 
-function writeBatchesToStorage(batches: readonly StoredAskSetKeepBatch[]): void {
-  const next = batches.filter(batch => batch.entries.length > 0).slice(-MAX_STORED_BATCHES);
-  while (next.length > 0 && JSON.stringify(next).length * 2 > MAX_STORED_BYTES) next.shift();
-  try {
-    if (typeof localStorage !== 'undefined') {
-      if (next.length === 0) {
-        localStorage.removeItem(ASK_SET_KEEP_BATCHES_KEY);
-        cachedRaw = null;
-      } else {
-        const encoded = JSON.stringify(next);
-        localStorage.setItem(ASK_SET_KEEP_BATCHES_KEY, encoded);
-        cachedRaw = encoded;
-      }
-    }
-  } catch {
-    // Unavailable storage still keeps the in-memory batch usable for this page.
-  }
-  cachedBatches = next;
-  emit();
-}
+/** A batch the browser refused to store stays usable for this page. */
+const storedBatches = storedRows<StoredAskSetKeepBatch>({
+  key: ASK_SET_KEEP_BATCHES_KEY, row: sanitizeBatch,
+  tidy: batches => {
+    const kept = batches.filter(batch => batch.entries.length > 0).slice(-MAX_STORED_BATCHES);
+    while (kept.length > 0 && JSON.stringify(kept).length * 2 > MAX_STORED_BYTES) kept.shift();
+    return kept;
+  },
+});
 
 export function recordAskSetKeepBatch(batch: StoredAskSetKeepBatch): void {
   if (batch.entries.length === 0) return;
-  const current = readBatchesFromStorage().filter(item => item.actionId !== batch.actionId);
-  writeBatchesToStorage([...current, batch]);
+  storedBatches.change(stored => [...stored.filter(item => item.actionId !== batch.actionId), batch]);
+  emit();
 }
 
 export function readAskSetKeepBatch(actionId: string): StoredAskSetKeepBatch | null {
-  return readBatchesFromStorage().find(item => item.actionId === actionId) ?? null;
+  return storedBatches.read().find(item => item.actionId === actionId) ?? null;
 }
 
 const settledListeners = new Set<(projectId: string, refId: string, keptTileDocumentId?: string) => void>();
@@ -308,23 +268,18 @@ export function subscribeAskSetKeepSettled(listener: (projectId: string, refId: 
 
 export function removeAskSetKeepBatchEntry(projectId: string, refId: string, keptTileDocumentId?: string): void {
   for (const listener of [...settledListeners]) listener(projectId, refId, keptTileDocumentId);
-  const current = readBatchesFromStorage();
-  let changed = false;
-  const next = current.map(batch => {
-    if (batch.projectId !== projectId) return batch;
-    const filtered = batch.entries.filter(entry =>
-      !(entry.refId === refId && (keptTileDocumentId === undefined || entry.keptTileDocumentId === keptTileDocumentId)));
-    if (filtered.length === batch.entries.length) return batch;
-    changed = true;
-    return { ...batch, entries: filtered };
-  }).filter(batch => batch.entries.length > 0);
-  if (changed) writeBatchesToStorage(next);
+  const gone = (batch: StoredAskSetKeepBatch, entry: StoredAskSetKeepEntry) => batch.projectId === projectId && entry.refId === refId
+    && (keptTileDocumentId === undefined || entry.keptTileDocumentId === keptTileDocumentId);
+  if (!storedBatches.read().some(batch => batch.entries.some(entry => gone(batch, entry)))) return;
+  storedBatches.change(stored => stored.map(batch => batch.entries.some(entry => gone(batch, entry))
+    ? { ...batch, entries: batch.entries.filter(entry => !gone(batch, entry)) } : batch));
+  emit();
 }
 
 export function removeAskSetKeepBatch(actionId: string): void {
-  const current = readBatchesFromStorage();
-  if (!current.some(item => item.actionId === actionId)) return;
-  writeBatchesToStorage(current.filter(item => item.actionId !== actionId));
+  if (!readAskSetKeepBatch(actionId)) return;
+  storedBatches.change(stored => stored.filter(item => item.actionId !== actionId));
+  emit();
 }
 
 export function registerLiveAskSetKeepAll(handle: LiveAskSetKeepAllHandle | null): void {
@@ -343,7 +298,7 @@ export function subscribeAskSetKeepAll(listener: () => void): () => void {
 }
 
 export function askSetKeepAllSnapshot(): AskSetKeepAllSnapshot {
-  const fresh = readBatchesFromStorage();
+  const fresh = storedBatches.read();
   if (fresh !== snapshot.batches) {
     snapshot = { batches: fresh, live: liveHandle, storedRunning };
   }

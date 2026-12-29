@@ -8,18 +8,25 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { RecordEventType } from '@/lib/automation/project/record/recordEvents';
 import type { ProjectRecordDb } from '@/lib/automation/project/record/projectRecordDb';
 import type { ProjectKeyV1 } from '@/lib/automation/project/record/recordPrimitives';
-import { lastExportOf, lastWrittenNamesOf, sameContentIds, type ExportWrittenNames, type LastExport } from '@/lib/library/exportRecord/exportChanged';
+import { exportedIdsByReceipt, lastExportOf, lastWrittenNamesOf, sameContentIds, type ExportWrittenNames, type LastExport } from '@/lib/library/exportRecord/exportChanged';
 import { exportContentKeysFromRecord, subscribeExportRecord } from '@/lib/library/exportRecord/exportRecordWriter';
-import { photoDeliveryHeadWitness, subscribeProjectDeliveryLedger } from '@/lib/library/projectDeliveryLedger';
+import { photoDeliveredWitness, subscribeProjectDeliveryLedger } from '@/lib/library/projectDeliveryLedger';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 
 export interface ExportRecordView {
   readonly sameContent: ReadonlySet<string>;
   readonly last: LastExport | null;
   readonly writtenNames: ExportWrittenNames;
+  /** Photo ids recorded under each receipt id, including interrupted folder exports before settlement. */
+  readonly writtenByReceipt: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
-export const NO_EXPORT_RECORD: ExportRecordView = Object.freeze({ sameContent: new Set<string>(), last: null, writtenNames: new Map() });
+export const NO_EXPORT_RECORD: ExportRecordView = Object.freeze({
+  sameContent: new Set<string>(),
+  last: null,
+  writtenNames: new Map(),
+  writtenByReceipt: new Map(),
+});
 
 /** Pages through one row type; stops after this many pages rather than read forever. */
 const MAX_PAGES = 50;
@@ -31,7 +38,7 @@ const EXPORTED: string = 'exported';
 const EXPORT_FINISHED: string = 'export-finished';
 
 /** Every readable row of one type, or null when aborted, any row was unreadable, or the read did not reach the end. */
-async function readAllOfType(
+export async function readAllOfType(
   db: ProjectRecordDb,
   project: ProjectKeyV1,
   type: string,
@@ -77,7 +84,12 @@ async function readExportRecord(
     ? await exportContentKeysFromRecord(async () => db)(project, photos, signal)
     : new Map<string, string | null>();
   if (signal.aborted) return NO_EXPORT_RECORD;
-  return { sameContent: sameContentIds(exported, now), last: finished ? lastExportOf(exported, finished) : null, writtenNames: lastWrittenNamesOf(exported) };
+  return {
+    sameContent: sameContentIds(exported, now),
+    last: finished ? lastExportOf(exported, finished) : null,
+    writtenNames: lastWrittenNamesOf(exported),
+    writtenByReceipt: exportedIdsByReceipt(exported),
+  };
 }
 
 /**
@@ -86,7 +98,7 @@ async function readExportRecord(
  */
 export function useExportRecord(project: Pick<LibraryProject, 'id' | 'createdAt'>, documents: readonly LibraryDocumentRef[]): ExportRecordView {
   const [view, setView] = useState<{ readonly key: string; readonly view: ExportRecordView } | null>(null);
-  const heads = useMemo(() => documents.map(ref => `${ref.id}\u0000${photoDeliveryHeadWitness(ref)}`).join('\n'), [documents]);
+  const heads = useMemo(() => documents.map(ref => `${ref.id}\u0000${photoDeliveredWitness(ref)}`).join('\n'), [documents]);
   const latest = useRef(documents);
   latest.current = documents;
   const projectKey = `${project.createdAt}:${project.id}`;

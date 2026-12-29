@@ -5,6 +5,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { fullBackupManifest, projectArchiveEntryPath, type ProjectArchiveExclusion, type ProjectArchiveSourceKind } from '@/lib/project/projectArchive';
 import type { ProjectArchiveProjectDetails } from '@/lib/project/projectArchiveDetails';
 import { createId } from '@/model/Layer';
+import { contentHash, pastWith } from './copyContent';
 import {
   checkPhoto, copyIsWhole, isWholeCopy, photoFileName, readSafetyCopy, removeReplacedPhotos, safetyCopyFileName, storePhoto, writeSafetyCopy,
   type CopyOrigin, type SafetyCopy, type SafetyCopyFolder, type SafetyCopyPhoto, type SeenFiles,
@@ -33,6 +34,8 @@ export interface CopiedProject {
   /** The write that was about to happen when this was remembered. The file may hold it already. */
   readonly nextWriteId?: string;
   readonly cameFrom?: CopyOrigin;
+  /** See `SafetyCopy.past`. After bringing back, it ends with what was brought. */
+  readonly past?: readonly string[];
   /** The project as it was copied, as a hash. Empty: look again. */
   readonly stamp: string;
   readonly photos: Readonly<Record<string, SafetyCopyPhoto>>;
@@ -53,12 +56,15 @@ export interface CopyProjectDeps {
   /** The photo with its layers, as the bytes of a project file; null when its pixels are not on this device. */
   readonly readSnapshot: (tileDocumentId: string) => Promise<Uint8Array | null>;
   readonly details: Pick<ProjectArchiveProjectDetails, 'view' | 'looks'> & { readonly looksLeftOut?: boolean };
+  /** Whether the person edited this photo. The copy says so, because the original and the versions that show it stay here. */
+  readonly isEdited?: (ref: LibraryDocumentRef) => boolean;
   readonly onPhoto?: (done: number, total: number) => void;
   readonly signal?: AbortSignal;
   readonly now?: () => number;
 }
 
 const READ_WAIT_MS = 60_000;
+const MOST_PAST_FILES = 20;
 
 interface ReadPhoto { readonly key: string; readonly kind: ProjectArchiveSourceKind; readonly name: string; readonly bytes: () => Promise<Uint8Array | null> }
 
@@ -110,6 +116,8 @@ export async function copyProject(
   if (there === 'unread') throw new Error(`${safetyCopyFileName(copyId)} cannot be read now.`);
   let whole = isWholeCopy(there) ? there : null;
   const before = known?.photos ?? whole?.photos ?? {};
+  let past = known?.past ?? whole?.past ?? [];
+  if (whole) past = pastWith(past, await contentHash(whole));
   let writeId = whole?.writeId ?? known?.writeId ?? '';
   if (there === 'newer' || (whole && !isOwnCopy(whole, project, known, deviceId))) {
     if (known?.copyId) cameFrom = { copyId, writeId: known.writeId };
@@ -127,12 +135,12 @@ export async function copyProject(
   // Their present state is not in the folder. One that only lacked a readable copy is settled when that copy reads again.
   const waiting = new Set(known?.uncopied.filter(photo => photo.why !== 'unread' || photo.copy === 'kept').map(photo => photo.id));
   const soFar = (more: Partial<CopiedProject> = {}): CopiedProject => ({
-    projectId: project.id, copyId, writeId, ...(cameFrom ? { cameFrom } : {}), stamp: '',
+    projectId: project.id, copyId, writeId, ...(cameFrom ? { cameFrom } : {}), past, stamp: '',
     photos: { ...before, ...photos }, uncopied: known?.uncopied ?? [], replaced: [...replaced], ...more,
   });
   const keep = (ref: LibraryDocumentRef, photo: SafetyCopyPhoto) => {
     photos[ref.id] = photo;
-    rows.push({ ref, sourceKind: photo.entry.startsWith('documents/') ? 'snapshot' : 'handle', entry: photo.entry });
+    rows.push({ ref: deps.isEdited?.(ref) ? { ...ref, editedBefore: true } : ref, sourceKind: photo.entry.startsWith('documents/') ? 'snapshot' : 'handle', entry: photo.entry });
   };
   for (const [index, ref] of project.documents.entries()) {
     signal?.throwIfAborted();
@@ -163,7 +171,8 @@ export async function copyProject(
     await storePhoto(folder, file, bytes, seen);
     // A photo that came back from a copy lies here under a made-up name; the copy keeps the one it had.
     const entry = last?.file === file ? last.entry : projectArchiveEntryPath(ref.id, now.kind, now.name);
-    keep(ref, { file, bytes: bytes.byteLength, key: now.key, entry });
+    const past = last && last.file !== file ? [...(last.past ?? []).filter(earlier => earlier !== file), last.file].slice(-MOST_PAST_FILES) : last?.past;
+    keep(ref, { file, bytes: bytes.byteLength, key: now.key, entry, ...(past ? { past } : {}) });
     if (last && last.file !== file) replaced.add(last.file);
     await deps.remember(soFar());
   }
@@ -177,16 +186,18 @@ export async function copyProject(
 
   const nextWriteId = createId('write');
   await deps.remember(soFar({ nextWriteId }));
+  const manifest = fullBackupManifest(project, rows, excluded, deps.details);
+  const now = await contentHash({ manifest, photos });
+  past = past.filter(hash => hash !== now);
   await writeSafetyCopy(folder, {
-    id: copyId, deviceId, ...(cameFrom ? { cameFrom } : {}), writeId: nextWriteId, projectId: project.id, copiedAt: (deps.now ?? Date.now)(), photos,
-    manifest: fullBackupManifest(project, rows, excluded, deps.details),
+    id: copyId, deviceId, ...(cameFrom ? { cameFrom } : {}), writeId: nextWriteId, projectId: project.id, copiedAt: (deps.now ?? Date.now)(), past, photos, manifest,
   });
   const unsure = new Set(uncopied.filter(photo => photo.copy !== 'kept').map(photo => photo.id));
   const sure = Object.fromEntries(Object.entries(photos).filter(([id]) => !unsure.has(id)));
   if (!await copyIsWhole(folder, { copyId, writeId: nextWriteId, photos: sure }, seen)) throw new Error(`The copy ${safetyCopyFileName(copyId)} is not whole.`);
   for (const file of deps.countedOn?.() ?? []) replaced.delete(file);
   const left = await removeReplacedPhotos(folder, replaced);
-  return { projectId: project.id, copyId, writeId: nextWriteId, ...(cameFrom ? { cameFrom } : {}), stamp, photos, uncopied, ...(left.length > 0 ? { replaced: left } : {}) };
+  return { projectId: project.id, copyId, writeId: nextWriteId, ...(cameFrom ? { cameFrom } : {}), past, stamp, photos, uncopied, ...(left.length > 0 ? { replaced: left } : {}) };
 }
 
 function isOwnCopy(copy: SafetyCopy, project: LibraryProject, known: CopiedProject | null, deviceId: string): boolean {

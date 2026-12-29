@@ -24,6 +24,10 @@ vi.mock('@/ui/canvas/CanvasActionsContext', async actual => ({
   ...await actual<typeof import('@/ui/canvas/CanvasActionsContext')>(), peekPublishedCanvasActions: () => canvas,
 }));
 
+// A version comes back only while its stored picture can be read; these photos name pictures nobody stored.
+vi.mock('@/lib/library/projectDocuments', async original => ({ ...await original<typeof import('@/lib/library/projectDocuments')>(),
+  loadProjectDocumentFittedComposite: async () => ({ pixels: { width: 2, height: 1, data: new Uint8Array(8) }, width: 2, height: 1 }) }));
+
 // jsdom has no Web Locks. The automation looks for them once, as it loads, and writes to a project only under one.
 vi.hoisted(() => {
   Object.defineProperty(navigator, 'locks', { configurable: true, value: {

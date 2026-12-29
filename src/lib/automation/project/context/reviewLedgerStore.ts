@@ -6,6 +6,7 @@
  * reader falls back to the candidate for any photo the ledger does not name (older runs, a refused or lost write).
  * Capped: 500 entries per job (oldest dropped) and 5 jobs per project (the job with the oldest entries dropped).
  */
+import { storeText } from '@/lib/platform/storedList';
 import { CONTEXT_HOLD_REASONS, type ContextHoldReason } from './contextTypes';
 
 export const MAX_REVIEW_LEDGER_ENTRIES_PER_JOB = 500;
@@ -124,8 +125,9 @@ export function recordReviewLedgerEntry(projectId: string, jobId: string, entry:
       entries.sort((a, b) => a.at - b.at);
       entries.splice(0, entries.length - MAX_REVIEW_LEDGER_ENTRIES_PER_JOB);
     }
-    const next: StoredValue = { v: 1, entries };
-    local.setItem(key, JSON.stringify(next));
+    // An entry only a newer version can read stays behind the others.
+    const unread = current ? (JSON.parse(raw!) as { entries: unknown[] }).entries.filter(row => !validEntry(row)) : [];
+    if (!storeText(key, JSON.stringify({ v: 1, entries: [...entries, ...unread] }), true, local)) return false;
     // Evict only after the new value is stored, so a refused write or a closed tab never loses an older job's
     // record; a crash between the two leaves one job over the cap, trimmed by the project's next new-job write.
     if (raw === null) {
@@ -137,13 +139,9 @@ export function recordReviewLedgerEntry(projectId: string, jobId: string, entry:
   }
 }
 
+/** Readable JSON in a form of its own: another version's, never written over. */
 function isOtherVersion(raw: string): boolean {
-  try {
-    const parsed = JSON.parse(raw) as { v?: unknown } | null;
-    return !!parsed && typeof parsed === 'object' && parsed.v !== undefined && parsed.v !== 1;
-  } catch {
-    return false;
-  }
+  try { return JSON.parse(raw) !== null; } catch { return false; }
 }
 
 /** Trims a project to the job cap: drops its v1 jobs with the oldest newest entry, never the just-written `keepKey`. */

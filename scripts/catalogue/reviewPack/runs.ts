@@ -3,7 +3,7 @@ import { join, sep } from 'node:path';
 import { isRecord } from '@/lib/guards';
 import { reasonCodeOf } from '@/lib/run/contract';
 import { batchInput, batchLock, batchRead, missing, refuseHeldOutPath } from '../batchJournal';
-import { LIFESTYLE_SOURCE_HOLD } from '../lifestyleSource';
+import { GROUND_NOT_PLAIN_HOLD, LIFESTYLE_SOURCE_HOLD } from '../lifestyleSource';
 import type { MethodRunRow } from '../methodRun';
 import { readReleaseDecisions, releaseReviewMarks, standingDecision, type DecidableRow } from '../releaseDecisions';
 import { refuseWorkingRelease, releaseForm, releaseRoot } from '../releaseState';
@@ -49,7 +49,7 @@ const MAX_REPORT_BYTES = 64 * 1024 ** 2;
 const readJson = async (path: string): Promise<unknown> => JSON.parse((await batchRead(path, MAX_REPORT_BYTES)).toString('utf8'));
 const NOT_FINISHED = 'This run is not finished. Run the same command again to finish it; nothing was changed.';
 
-const showsPersonOrRoom = (reasons: readonly string[]) => reasons.some(reason => reason.startsWith(LIFESTYLE_SOURCE_HOLD) || /\bperson\b/u.test(reason));
+const showsPersonOrRoom = (reasons: readonly string[]) => reasons.some(reason => reason.startsWith(LIFESTYLE_SOURCE_HOLD) || reason.startsWith(GROUND_NOT_PLAIN_HOLD) || /\bperson\b/u.test(reason));
 /** The holds that say "not sure" and name no fault: the outline model's doubts, and a logo that could not be confirmed. */
 const onlyUnsure = (reasons: readonly string[]) => reasons.length > 0
   && reasons.every(reason => reasonCodeOf(reason) === 'outline-uncertain' || /^(?:qualification:)?logo-uncertain\b/u.test(reason));

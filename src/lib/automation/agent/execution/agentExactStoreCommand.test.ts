@@ -4,6 +4,7 @@ import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { createFullSelection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
+import { createHistoryState, pushCommand, type Command } from '@/state/history';
 
 import { executeExactAgentDocumentCommand } from './agentExactStoreCommand';
 import { AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE, AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
@@ -358,6 +359,44 @@ describe('exact agent document command', () => {
       build: (current) => ({ ok: true, after: rename(current), receipt: {} }),
     }));
     expect(outcome).toEqual({ code: 'committed', receipt: {} });
+  });
+
+  it('commits cleanly when a full History drops a heavy step and keeps a cheap step below it', async () => {
+    const document = fixture();
+    useEditorStore.getState().setDocument(document);
+    let heavyDisposed = false;
+    const cheap: Command = { label: 'Brightness', do: () => {}, undo: () => {} };
+    const heavy: Command = {
+      label: 'Heavy paint',
+      do: () => {},
+      undo: () => {},
+      dispose: () => { heavyDisposed = true; },
+      spill: {
+        canSpill: () => false,
+        residentMemoryBytes: () => (heavyDisposed ? 0 : 8000),
+        needsHydration: () => false,
+        beginSpill: async () => false,
+        hydrate: async () => false,
+      },
+    };
+    const full = pushCommand(pushCommand(createHistoryState(120, 10000), cheap), heavy);
+    useEditorStore.setState({ history: full });
+    const outcome = await executeExactAgentDocumentCommand({
+      expectedDocument: document,
+      label: 'Agent Rename',
+      gate: gate(),
+      resourceRedo: () => {},
+      resourceUndo: () => {},
+      resourceMemoryBytes: 4000,
+      build: (current) => ({ ok: true, after: rename(current), receipt: { kept: true } }),
+    });
+    expect(outcome).toEqual({ code: 'committed', receipt: { kept: true } });
+    expect(heavyDisposed).toBe(true);
+    expect(useEditorStore.getState().document?.name).toBe('Renamed');
+    expect(useEditorStore.getState().history.undoStack.map((entry) => entry.label)).toEqual(['Brightness', 'Agent Rename']);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history.undoStack).toEqual([cheap]);
   });
 
   it('notifies the trusted local publication observer before the command resolves', async () => {

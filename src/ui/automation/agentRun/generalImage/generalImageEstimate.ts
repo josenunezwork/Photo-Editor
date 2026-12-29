@@ -1,3 +1,4 @@
+import { storedRows } from '@/lib/platform/storedList';
 import type { GeneralImageImageReceipt, GeneralImageTaskView, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, type GeneralImagePhotoWorkStep } from './generalImageCanvasResultCopy';
 import { GENERAL_IMAGE_ESTIMATE_COPY as ESTIMATE_COPY } from './generalImageSetupCopy';
@@ -35,21 +36,17 @@ function validExpectedDurationMs(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= MIN_EXPECTED_DURATION_MS && value <= MAX_EXPECTED_DURATION_MS;
 }
 
+const newest = <T>(rows: readonly T[]) => rows.slice(-MAX_SAMPLES);
 /** Timings persist on this device so the second visit already knows how long a request usually takes. */
-function readSamples(store: Storage | undefined): Sample[] {
-  try {
-    const stored: unknown = JSON.parse(store?.getItem(ENGINE_ESTIMATE_STORAGE_KEY) ?? '[]');
-    return Array.isArray(stored) ? stored.filter(validSample).slice(-MAX_SAMPLES) : [];
-  } catch { return []; }
-}
-
-let samples: Sample[] = [];
-if (__AGENTIC_PROVIDERS__) {
-  const device = typeof localStorage === 'undefined' ? undefined : localStorage;
-  // Earlier builds kept timings for the tab only; those are carried over once.
-  samples = readSamples(device);
-  if (!samples.length) samples = readSamples(typeof sessionStorage === 'undefined' ? undefined : sessionStorage);
-}
+const timings = storedRows<Sample>({ key: ENGINE_ESTIMATE_STORAGE_KEY, row: value => validSample(value) ? value : null, tidy: newest });
+/** Earlier builds kept timings for the tab only; those are carried over once. */
+let tabTimings: readonly Sample[] = [];
+try {
+  const kept: unknown = __AGENTIC_PROVIDERS__ ? JSON.parse(sessionStorage.getItem(ENGINE_ESTIMATE_STORAGE_KEY) ?? '[]') : [];
+  if (Array.isArray(kept)) tabTimings = kept.filter(validSample);
+} catch { /* None to carry over. */ }
+const orCarried = (stored: readonly Sample[]) => stored.length ? stored : tabTimings;
+const samplesNow = () => orCarried(timings.read());
 const recorded = new Set<string>();
 const identity = (worker: EstimateWorker) => `${worker.provider}/${worker.model}/${worker.imageService?.model ?? ''}`;
 
@@ -81,12 +78,11 @@ export function recordEngineEstimate(worker: EstimateWorker | null, view: Estima
   const cost = view.modelReceipts.length > 0 && view.imageCostMicros === 0 && view.modelReceipts.every(receipt => receipt.usage !== null)
     ? view.modelReceipts.reduce((total, receipt) => total + receipt.usage!.estimatedCostMicros, 0) : null;
   const kind: SampleKind | undefined = view.directPicture ? 'picture' : view.goal === undefined ? undefined : REMOVAL.test(view.goal) ? 'removal' : 'edit';
-  samples = [...samples, { identity: identity(worker), elapsed, cost, ...(kind ? { kind } : {}) }].slice(-MAX_SAMPLES);
-  try { localStorage.setItem(ENGINE_ESTIMATE_STORAGE_KEY, JSON.stringify(samples)); } catch { /* Estimates remain available in memory. */ }
+  timings.change(stored => [...orCarried(stored), { identity: identity(worker), elapsed, cost, ...(kind ? { kind } : {}) }]);
 }
 
 export function engineEstimate(worker: EstimateWorker | null): EngineEstimate {
-  return estimateFrom(worker ? samples.filter(sample => planned(sample) && sample.identity === identity(worker)) : []);
+  return estimateFrom(worker ? samplesNow().filter(sample => planned(sample) && sample.identity === identity(worker)) : []);
 }
 
 function estimateFrom(past: readonly Sample[]): EngineEstimate {
@@ -100,6 +96,7 @@ function estimateFrom(past: readonly Sample[]): EngineEstimate {
  * It is the same number `engineEstimate` gives once that worker answers; a different worker's reply replaces it.
  */
 export function lastWorkerEngineEstimate(): EngineEstimate {
+  const samples = samplesNow();
   const last = samples.at(-1)?.identity;
   const past = last === undefined ? [] : samples.filter(sample => planned(sample) && sample.identity === last);
   return estimateFrom(past);
@@ -143,7 +140,7 @@ function median(values: readonly number[]): number {
 /** This device's recent timings for the same model and the same kind of request, newest last. */
 function matchingDurations(worker: EstimateWorker | null, route: EngineEstimateRoute): number[] {
   const kind = sampleKind(route);
-  return (worker ? samples.filter(sample => sample.identity === identity(worker) && (sample.kind === kind || sample.kind === undefined && kind !== 'picture')) : [])
+  return (worker ? samplesNow().filter(sample => sample.identity === identity(worker) && (sample.kind === kind || sample.kind === undefined && kind !== 'picture')) : [])
     .map(sample => sample.elapsed).filter(validExpectedDurationMs).slice(-MAX_EXPECTED_DURATION_WINDOW);
 }
 
@@ -193,24 +190,7 @@ function validImageReceiptSample(value: unknown): value is SettledImageReceiptSa
     && candidate.chargedMicros > 0;
 }
 
-let memoryImageReceipts: SettledImageReceiptSample[] = [];
-
-function readStoredImageReceipts(): SettledImageReceiptSample[] {
-  try {
-    if (typeof localStorage === 'undefined') return memoryImageReceipts;
-    const raw = localStorage.getItem(ENGINE_IMAGE_RECEIPT_STORAGE_KEY);
-    if (raw === null) {
-      memoryImageReceipts = [];
-      return [];
-    }
-    const parsed: unknown = JSON.parse(raw);
-    const valid = Array.isArray(parsed) ? parsed.filter(validImageReceiptSample).slice(-MAX_SAMPLES) : [];
-    memoryImageReceipts = valid;
-    return valid;
-  } catch {
-    return memoryImageReceipts;
-  }
-}
+const imageReceipts = storedRows<SettledImageReceiptSample>({ key: ENGINE_IMAGE_RECEIPT_STORAGE_KEY, row: value => validImageReceiptSample(value) ? value : null, tidy: newest });
 
 /**
  * Records provider-reported settled image receipts on this device only, deduplicated per task and receipt index.
@@ -222,39 +202,19 @@ export function recordImageServiceReceipts(
   receipts: readonly GeneralImageImageReceipt[] | undefined,
 ): void {
   if (!service || !taskId || !receipts || receipts.length === 0) return;
-  const current = readStoredImageReceipts();
-  const seen = new Set(current.map(entry => entry.key));
   const id = imageServiceKey(service);
-  let next = current;
-  let changed = false;
-  receipts.forEach((receipt, index) => {
-    if ((receipt.costStatus !== 'actual' && receipt.costStatus !== 'reported')
-      || !Number.isSafeInteger(receipt.chargedMicros)
-      || receipt.chargedMicros <= 0) {
-      return;
-    }
-    const key = `${id}:${taskId}:${String(index)}:${String(receipt.chargedMicros)}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    next = [...next, { service: id, key, chargedMicros: receipt.chargedMicros }].slice(-MAX_SAMPLES);
-    changed = true;
-  });
-  if (!changed) return;
-  memoryImageReceipts = next;
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(ENGINE_IMAGE_RECEIPT_STORAGE_KEY, JSON.stringify(next));
-    }
-  } catch {
-    /* Settled receipts remain available in memory when device storage is unavailable. */
-  }
+  const settled = receipts.flatMap((receipt, index) => (receipt.costStatus === 'actual' || receipt.costStatus === 'reported')
+    && Number.isSafeInteger(receipt.chargedMicros) && receipt.chargedMicros > 0
+    ? [{ service: id, key: `${id}:${taskId}:${String(index)}:${String(receipt.chargedMicros)}`, chargedMicros: receipt.chargedMicros }] : []);
+  const unseen = (stored: readonly SettledImageReceiptSample[]) => settled.filter(({ key }) => !stored.some(entry => entry.key === key));
+  if (unseen(imageReceipts.read()).length) imageReceipts.change(stored => [...stored, ...unseen(stored)]);
 }
 
 /** Median settled cost in microdollars from this device's own receipts for `service`, or null when none exist yet. */
 export function typicalImageCostMicros(service: ImageServiceIdentity | null | undefined): number | null {
   if (!service) return null;
   const id = imageServiceKey(service);
-  const matching = readStoredImageReceipts()
+  const matching = imageReceipts.read()
     .filter(entry => entry.service === id)
     .map(entry => entry.chargedMicros)
     .sort((left, right) => left - right);

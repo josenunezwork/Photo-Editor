@@ -61,6 +61,11 @@ export const PROJECT_BATCH_EXPORT_COPY = {
   scope: (name: string, scope: string, total: number) => `“${name}” · ${scope} · ${countNoun(total, 'photo')}`,
   progress: (done: number, total: number, requested: number, title?: string) =>
     `${countText(done)} of ${countNoun(total, 'photo')} processed · ${countNoun(requested, 'photo')} sent${title ? ` · Preparing “${title}”…` : ''}`,
+  /** Clean finish when some files were skipped by the person's own "Skip it" choice: not a fault. */
+  skippedExistingResult: (saved: number, alreadyThere: number) => {
+    const already = `${countText(alreadyThere)} ${alreadyThere === 1 ? 'was' : 'were'} already there`;
+    return saved > 0 ? `${countText(saved)} saved · ${already}` : already;
+  },
   /**
    * Only the clauses that are not zero, and no place: the same line is drawn for Downloads, folder and ZIP exports.
    * Failed and never-reached photos share one word, "not exported"; the noun is said once, on the first clause.

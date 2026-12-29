@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import { FIRST_RUN_HINT_STORAGE_KEY } from '@/lib/library/firstRunDevice';
 
 /**
@@ -21,11 +22,7 @@ function read(): FirstRunHintState | null {
 }
 
 function write(value: FirstRunHintState): void {
-  try {
-    localStorage.setItem(FIRST_RUN_HINT_STORAGE_KEY, value);
-  } catch {
-    // Best effort: without storage the hint stays hidden.
-  }
+  storeText(FIRST_RUN_HINT_STORAGE_KEY, value);
 }
 
 /** Arms the hint once, from the project count the Library loaded with (archived and deleted included). */

@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 import { isRecord } from '@/lib/guards';
+import { listIn, storedValue, storeText, unreadableRowTexts } from '@/lib/platform/storedList';
 import { normalizeExportMetadata, type ExportMetadata } from './metadata';
 import type { ExportFormat } from './exportFormats';
 import type { ExportMetadataPolicy } from './exportFlowSettings';
@@ -235,7 +236,7 @@ function read(key: string): unknown {
   try { return JSON.parse(localStorage.getItem(key) ?? 'null'); } catch { return null; }
 }
 function write(key: string, value: unknown): boolean {
-  try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; }
+  return storeText(key, JSON.stringify(value));
 }
 
 function parseQuickPreset(value: unknown): QuickExportPreset | null {
@@ -246,15 +247,21 @@ function parseQuickPreset(value: unknown): QuickExportPreset | null {
   return preset;
 }
 
+/** The presets a person changed. The older format holds all four; only the ids below are read. */
+const changedPresets = storedValue<readonly QuickExportPreset[]>({
+  key: PRESETS_KEY, empty: [], strict: true,
+  parse: raw => listIn(raw).map(parseQuickPreset).filter(value => value !== null),
+  // Written anew: words about the photo that an older version kept in a preset are not stored again.
+  text: (presets, raw) => `[${[...presets.map(value => JSON.stringify(value)), ...unreadableRowTexts(raw, value => parseQuickPreset(value) !== null)].join(',')}]`,
+});
 export function loadQuickExportPresets(): QuickExportPreset[] {
-  const stored = read(PRESETS_KEY);
-  const overrides = Array.isArray(stored) ? stored.map(parseQuickPreset).filter((value): value is QuickExportPreset => value !== null) : [];
+  const overrides = changedPresets.read();
   return QUICK_EXPORT_PRESETS.map(preset => overrides.find(value => value.id === preset.id) ?? { ...preset, size: { ...preset.size } });
 }
 export function saveQuickExportPreset(preset: QuickExportPreset): boolean {
   const parsed = parseQuickPreset(preset);
   if (!parsed || !QUICK_EXPORT_PRESETS.some(value => value.id === parsed.id)) return false;
-  return write(PRESETS_KEY, loadQuickExportPresets().map(value => value.id === parsed.id ? parsed : value));
+  return changedPresets.change(() => loadQuickExportPresets().map(value => value.id === parsed.id ? parsed : value)).stored;
 }
 
 let requestedPreset: { documentId: string; preset: string | QuickExportPreset } | null = null;

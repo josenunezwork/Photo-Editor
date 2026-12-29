@@ -16,7 +16,7 @@
  */
 
 import { canonicalStableJson, type CanonicalJsonBudget } from '@/lib/automation/core/canonicalJson';
-import { topLevelElementTexts } from '@/lib/platform/storedList';
+import { storeText, topLevelElementTexts } from '@/lib/platform/storedList';
 import { RECORDED_AUTOMATION_LIMITS, type RecordedAutomationV1 } from './recordedAutomationTypes';
 import { parseStoredRecordedAutomationV1 } from './recordedAutomationValidation';
 
@@ -180,8 +180,7 @@ export function saveRecordedAutomation(
   }
 
   try {
-    storage.setItem(RECORDED_AUTOMATIONS_STORAGE_KEY, encoded);
-    if (storage.getItem(RECORDED_AUTOMATIONS_STORAGE_KEY) !== encoded) throw new Error('Recorded automation storage did not keep the write.');
+    if (!storeText(RECORDED_AUTOMATIONS_STORAGE_KEY, encoded, true, storage) || storage.getItem(RECORDED_AUTOMATIONS_STORAGE_KEY) !== encoded) throw new Error('Recorded automation storage did not keep the write.');
   } catch {
     // Put back exactly what was there; remove the key only if it was absent.
     try {
@@ -189,9 +188,7 @@ export function saveRecordedAutomation(
       const current = storage.getItem(RECORDED_AUTOMATIONS_STORAGE_KEY);
       if (current === previous) return { status: 'rolled-back' };
       if (current !== null && current !== encoded && isIntactInventory(current)) return { status: 'stale' };
-      if (previous === null) storage.removeItem(RECORDED_AUTOMATIONS_STORAGE_KEY);
-      else storage.setItem(RECORDED_AUTOMATIONS_STORAGE_KEY, previous);
-      if (storage.getItem(RECORDED_AUTOMATIONS_STORAGE_KEY) !== previous) return { status: 'uncertain' };
+      if (!storeText(RECORDED_AUTOMATIONS_STORAGE_KEY, previous, true, storage) || storage.getItem(RECORDED_AUTOMATIONS_STORAGE_KEY) !== previous) return { status: 'uncertain' };
     } catch {
       return { status: 'uncertain' };
     }

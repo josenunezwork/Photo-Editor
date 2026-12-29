@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import { create } from 'zustand';
 
 import { type ToolId, TOOL_IDS } from '@/model/toolRegistry';
@@ -30,11 +31,7 @@ export const useToolHintMemory = create<ToolHintMemory>((set) => {
   const save = (change: (saved: SavedToolHints) => SavedToolHints) => {
     // Read again before writing: another tab may have learned a tool since this one loaded.
     const next = change(readToolHints());
-    try {
-      localStorage.setItem(TOOL_HINT_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      /* The open page still honours it. */
-    }
+    storeText(TOOL_HINT_STORAGE_KEY, JSON.stringify(next));
     set(next);
   };
   return {

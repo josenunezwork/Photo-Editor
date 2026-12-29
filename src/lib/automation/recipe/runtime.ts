@@ -1,4 +1,5 @@
 import { PROJECT_RECIPE_OUTPUT_COPY } from './projectRecipeOutputCopy';
+import { publishPointMove } from '@/lib/document/canvasPointMoves';
 import { assertFullResolutionReady } from '@/lib/image/fullResolution';
 import type { AutomationCanvasActions, AutomationDocumentLease, AutomationDocumentMutationAuthority, AutomationExecutionAuthority, AutomationTransientDocumentLease, CanvasActionOutcome, CanvasMutationOptions, CompositeSnapshot, CompositeSnapshotRequest, ExportRequest, SizeRequest } from '@/lib/automation/agent/canvasPort';
 import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
@@ -466,6 +467,13 @@ async function runAutomationPhotoAction(
 /**
  * Observe a Canvas-owned mutation so the recipe receives its native document witness.
  */
+async function planCanvasSize({ anchor = 'top-left', height, width }: Extract<AutomationRecipeStep, { type: 'resize-canvas' }>) {
+  const [{ useEditorStore }, { planDocumentGeometry }] = await Promise.all([import('@/state/editorStore'), import('@/lib/document/documentGeometry')]);
+  const { document } = useEditorStore.getState();
+  const plan = document && planDocumentGeometry(document, { kind: 'resize-canvas', width, height, anchor });
+  return plan?.kind === 'planned' ? plan : null;
+}
+
 function observeCanvasOwnedMutation(
   runtime: AutomationRuntime,
   historyLabel: string,
@@ -575,9 +583,10 @@ async function runAutomationStep(
       throw new Error('Canvas actions are not ready.');
     }
     let pending = undefined as void | Promise<unknown>;
-    outcome = observeCanvasOwnedMutation(runtime, 'Resize canvas', () => {
-      pending = runtime.actions?.resizeCanvas({ width: step.width, height: step.height, anchor: step.anchor }, { mutationAuthority });
-    });
+    const resize = () => { pending = runtime.actions?.resizeCanvas({ width: step.width, height: step.height, anchor: step.anchor }, { mutationAuthority }); };
+    // Under a run's own authority the canvas changes at once, past the by-hand route that publishes the move itself.
+    const move = mutationAuthority ? await planCanvasSize(step) : null;
+    outcome = observeCanvasOwnedMutation(runtime, 'Resize canvas', () => { if (move) publishPointMove(move, resize); else resize(); });
     if (pending) {
       // The open photo's resize finishes later. A step run before then changes the document, and the resize refuses.
       await pending;
