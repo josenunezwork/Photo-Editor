@@ -1,0 +1,47 @@
+import { expect, it, vi } from 'vitest';
+
+import { blank, cut } from '@/lib/automation/askChain/picture';
+import type { Box, Pixels } from '@/lib/automation/askChain/types';
+
+import type { Thing, ToolPorts } from './contract';
+import { imagine } from './imagine';
+
+type Rgb = readonly [number, number, number];
+const GREEN: Rgb = [60, 140, 70], SKIN: Rgb = [220, 170, 140], JAR: Rgb = [40, 40, 70];
+/** A wall with a grain, and flat things on it. */
+function scene(width: number, height: number, things: readonly (readonly [Box, Rgb])[]): Pixels {
+  const out = blank(width, height);
+  for (let p = 0; p < width * height; p += 1) {
+    const x = p % width, y = (p - x) / width, on = things.findLast(([{ bottom, left, right, top }]) => x >= left && x < right && y >= top && y < bottom)?.[1], grain = Math.sin(x * 0.7) * 9 + Math.sin(y * 0.9 + x * 0.2) * 9;
+    out.data.set([...(on ?? GREEN).map((one) => one + grain), 255], p * 4);
+  }
+  return out;
+}
+const jar: Box = { left: 150, top: 80, right: 270, bottom: 230 }, finger: Box = { left: 118, top: 134, right: 152, bottom: 156 };
+const held = scene(400, 300, [[jar, JAR], [finger, SKIN]]), alone = scene(400, 300, [[jar, JAR]]);
+const at = ({ data, width }: Pixels, x: number, y: number): number[] => [...data.slice((y * width + x) * 4, (y * width + x) * 4 + 4)];
+const near = (one: readonly number[], other: readonly number[]): number => Math.max(...one.map((value, n) => Math.abs(value - other[n]!)));
+const ports = (drawn: Pixels): ToolPorts => ({ paint: vi.fn(() => Promise.resolve({ patch: drawn, usd: 0.06 })), ask: vi.fn(() => Promise.resolve({ text: '', usd: 0 })) }) as never;
+
+it('lays nothing back that came along with a kept thing, and keeps its inside to the pixel', async () => {
+  // The cut-out took a piece of the finger with it.
+  const box: Box = { ...jar, left: 130 }, pixels = cut(held, box), thing: Thing = { box, pixels, foot: jar.bottom, cutOff: [], exact: false };
+  for (let p = 0; p < pixels.width * pixels.height; p += 1) { const x = p % pixels.width + box.left, y = Math.floor(p / pixels.width) + box.top; if (x < jar.left && (y < finger.top || y >= finger.bottom)) pixels.data[p * 4 + 3] = 0; }
+  const made = await imagine({ photo: held, words: 'Take the finger away. The jar stays as it is.', see: [], keep: [thing], at: null }, ports(alone), new AbortController().signal);
+  if (!made.ok) throw new Error(made.say);
+  for (const [x, y] of [[124, 145], [135, 145], [146, 145]] as const) expect(near(at(made.made, x, y), at(alone, x, y))).toBeLessThan(14);
+  for (const [x, y] of [[200, 150], [210, 100], [250, 200]] as const) expect(at(made.made, x, y)).toEqual(at(held, x, y));
+  expect(at(made.made, 20, 20)).toEqual(at(held, 20, 20));
+});
+
+it('draws all that is clear, and leaves the photo beside it as it is', async () => {
+  const wide = scene(400, 300, [[jar, JAR]]);
+  for (let p = 0; p < 400 * 300; p += 1) if (p % 400 >= 330) wide.data.fill(0, p * 4, p * 4 + 4);
+  const made = await imagine({ photo: wide, words: 'Fill the clear strip on the right with more of the wall.', see: [], keep: [], at: null }, ports(alone), new AbortController().signal);
+  if (!made.ok) throw new Error(made.say);
+  let clear = 0;
+  for (let p = 3; p < made.made.data.length; p += 4) if (made.made.data[p]! < 255) clear += 1;
+  expect(clear).toBe(0);
+  expect(near(at(made.made, 380, 150), at(alone, 380, 150))).toBeLessThan(14);
+  expect(at(made.made, 200, 150)).toEqual(at(wide, 200, 150));
+});
