@@ -479,10 +479,10 @@ describe('hot folder', () => {
       const { folder, both, opened, results } = await bothKept(8);
       // The slower record leaves the moment between a result and its record open, as a real disk does.
       const write = folder.section.write;
-      folder.section.write = async (request) => {
+      vi.spyOn(folder.section, 'write').mockImplementation(async (request) => {
         if (request.path.endsWith('.json')) for (let n = 0; n < 30; n += 1) await new Promise((next) => { setImmediate(next); });
         return write(request);
-      };
+      });
       await Promise.all(opened.map(({ hot }) => hot.collectKept()));
       expect(results()).toHaveLength(16);
       for (const id of both[0].heads.keys()) both[0].heads.set(id, 'kept again');
@@ -493,10 +493,10 @@ describe('hot folder', () => {
     it('gives each its own file when the disk had room for the first one\'s result and not for its record', async () => {
       const { folder, both, opened, results } = await bothKept(1);
       const write = folder.section.write;
-      folder.section.write = async request => (request.path.endsWith('.json') ? fail('failed') : write(request));
+      const full = vi.spyOn(folder.section, 'write').mockImplementation(async request => (request.path.endsWith('.json') ? fail('failed') : write(request)));
       await opened[0].hot.collectKept();
       expect(opened[0].hot.status()).toMatchObject({ kind: 'paused' });
-      folder.section.write = write;
+      full.mockRestore();
       await opened[1].hot.collectKept();
       expect(results()).toEqual(['kept', 'kept']);
       both[0].heads.set('p1-1', 'kept again');
