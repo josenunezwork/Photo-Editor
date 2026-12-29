@@ -47,6 +47,7 @@ import {
   savedSelectionSaveOutcome,
   savedSelectionSavesAsLine,
   savedSelectionSizeLine,
+  storedSelectionSizeLine,
   savedSelectionSlotAddressLine,
 } from './savedSelectionDialogCopy';
 import { selectionPreviewInk } from './selectionPreviewInk';
@@ -434,7 +435,7 @@ function SavedSelectionCompactDialog() {
     : [];
 
   const selectedSizeLine = selected
-    ? savedSelectionSizeLine(selected.bounds, selected.feather)
+    ? storedSelectionSizeLine(selected)
     : '';
 
   const actionLabel = mode === 'save'

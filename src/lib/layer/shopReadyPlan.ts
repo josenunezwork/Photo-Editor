@@ -1,5 +1,5 @@
 import { createNewAdjustmentNode } from '@/engine/ops/registry';
-import { planDocumentGeometry, type CropOperation } from '@/lib/document/documentGeometry';
+import { planDocumentGeometry, type CropOperation, type DocumentGeometryPlan } from '@/lib/document/documentGeometry';
 import { rotatePointAround, trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { traceAlphaBaseSupports } from '@/lib/selection/groundedContactShadow';
 import { planNewShapeLayer } from '@/lib/vector/shapeSourcePlan';
@@ -42,6 +42,8 @@ export interface ShopReadyMaskCut { readonly before: Layer; readonly after: Laye
 
 export interface ShopReadyPlan {
   readonly after: Document;
+  /** The crop and turn in it, which saved selections go along with. Null when the frame stays. */
+  readonly move: DocumentGeometryPlan | null;
   /** The photo's layer gets its mask with this step. */
   readonly masked: boolean;
   readonly maskCuts: readonly ShopReadyMaskCut[];
@@ -259,12 +261,14 @@ export function planShopReady(before: Document, facts: ShopReadyFacts, switches:
   const cutout = switches.background ? facts.cutout : null;
   let after: Document = { ...before, selection: null };
   let maskCuts: ShopReadyMaskCut[] = [];
+  let move: DocumentGeometryPlan | null = null;
   if (angle !== 0 || switches.square) {
     const frame = frameFor(before, facts, switches, angle, Math.min(16384, limits.maxTextureSize));
     const crop: CropOperation = { kind: 'crop', x: frame.x, y: frame.y, width: frame.w, height: frame.h, angle, pastEdges: true };
     const plan = planDocumentGeometry(after, crop);
     if (plan.kind === 'refused') throw new Error(`The frame was refused: ${plan.reason}.`);
     if (plan.kind === 'planned') {
+      move = plan;
       after = plan.after;
       maskCuts = plan.resourceEntries.flatMap(({ mask, movedMaskCrop }, at) =>
         mask ? [{ before: before.layers[at]!, after: plan.after.layers[at]!, crop: movedMaskCrop ?? crop }] : []);
@@ -286,5 +290,5 @@ export function planShopReady(before: Document, facts: ShopReadyFacts, switches:
   const layers = [...after.layers];
   layers.splice(at, 1, ...(backdrop ? [backdrop] : []), ...(shadow ? [shadow] : []), photo);
   const changed = angle !== 0 || switches.light || cutout !== null || after.width !== before.width || after.height !== before.height;
-  return changed ? { after: { ...after, layers, activeLayerId: photo.id }, masked: cutout !== null, maskCuts, backdrop, shadow } : null;
+  return changed ? { after: { ...after, layers, activeLayerId: photo.id }, move, masked: cutout !== null, maskCuts, backdrop, shadow } : null;
 }

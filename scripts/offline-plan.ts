@@ -185,6 +185,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'worker-lazy/projectMethodSampleSubject.worker.js': background('checking Method samples'),
   'worker-lazy/projectMethodBrandMarks.worker.js': background('Method brand marks'),
   'worker-lazy/projectMethodResultMeasure.worker.js': background('measuring Method results'),
+  'worker-lazy/savedSelectionMove.worker.js': background('turning or resizing a large photo with saved selections without a pause'),
   'worker-lazy/showProduct.worker.js': background('showing the product of a held photo'),
   // Without it a run in a hidden window renews its lease on the page's slowed timer, as it did before this worker.
   'worker-lazy/steadyTimer.worker.js': background('keeping a project run on time while its window is hidden'),

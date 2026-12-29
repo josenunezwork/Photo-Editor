@@ -117,6 +117,12 @@ export function usePenPutAway({ activeTool, cloneAlignedOffsetRef, containerRef,
     if (state.history === previous.history || !photo) return;
     followPixelMoves(photo.id, previous.history, state.history,
       previous.history.undoStack.length > 0 && historyBaselineToken(previous.history) !== historyBaselineToken(state.history));
+    // A step on the whole photo has moved what was saved: one left with nothing is said now, while Undo is near.
+    const saved = previous.savedSelections[photo.id], step = state.history.undoStack.at(-1);
+    if (saved && step && saved !== state.savedSelections[photo.id]
+      && !previous.history.undoStack.includes(step) && !previous.history.redoStack.includes(step)) {
+      void import('@/ui/canvas/emptiedSavedSelections').then(({ tellEmptiedSavedSelections }) => { tellEmptiedSavedSelections(showToastRef.current, saved, step); });
+    }
     const now = openPhoto()!;
     photoRef.current = now;
     const steps = pointStepsBetween(previous.history, state.history);

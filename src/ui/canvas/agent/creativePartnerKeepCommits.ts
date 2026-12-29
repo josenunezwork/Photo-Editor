@@ -54,7 +54,8 @@ import { createCreativePartnerAdjustmentMaskResourceOwnerV1, createCreativePartn
 import type { CreativeAssignmentNativeIdsV1, CreativeAssignmentCompiledV1, CreativeAssignmentCompilerPortV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import { regionMaskIsAdmittedV1 } from '@/lib/automation/agent/creativePartner/regions/regionAdmission';
 import { reviewedSelectionAlpha8DigestAsyncV1, reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
-import { materializeDocumentGeometryPlan, planDocumentGeometry } from '@/lib/document/documentGeometry';
+import { publishPointMove, type PointMovePlan } from '@/lib/document/canvasPointMoves';
+import { materializeDocumentGeometryPlan, planDocumentGeometry, planPhotoPlacement } from '@/lib/document/documentGeometry';
 import { cropResamples } from '@/engine/documentGeometryResources';
 import type { CreativePartnerAdapterCandidateV1, CreativePartnerAdapterMaskV1, CreativePartnerCandidateAdapterDependenciesV1, CreativePartnerCandidateAdapterV1 } from './creativePartnerCandidateAdapter';
 import { creativePartnerDocumentModelV1 } from './creativePartnerSelectionContext';
@@ -372,6 +373,10 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
   // The product moved inside the frame, and every adjustment's area moves with it.
   const placedLayers = afterModelDocument.layers.map(layer => areasInSubjectFrameV1(layer, rendered.moved, sourcePixels, rendered));
   const areasMoved = placedLayers.some((layer, index) => layer !== afterModelDocument.layers[index]);
+  const { moved } = rendered;
+  const move = moved && planPhotoPlacement(beforeDocument, { output: { w: targetWidth, h: targetHeight }, scale: moved.scale,
+    center: { x: (targetWidth / 2 - moved.translateX) / moved.scale, y: (targetHeight / 2 - moved.translateY) / moved.scale } });
+  const publish: CreativePartnerKeepGuardV1['publish'] = commit => guard.publish(state => (move ? publishPointMove(move, () => commit(state)) : commit(state)));
 
   // Dimension-changing Keep (e.g. 543x1000 -> 1000x1000 Extend to 1:1): install a fresh raster layer
   // and commit as one History command so Undo restores original dimensions and untouched source pixels.
@@ -416,7 +421,7 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
       remove();
       return { code: 'refused', reason: 'publication-refused' };
     }
-    const witness = guard.publish(state => state.commitCompletedDocumentResourceCommand(
+    const witness = publish(state => state.commitCompletedDocumentResourceCommand(
       label,
       beforeDocument,
       afterDoc,
@@ -473,8 +478,8 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
       readback: () => renderer.readLayerPixelsSrgb(baseLayer),
       restoreLayer: restoreLayerChecked,
       disposeBackup: bridge.disposeBackup,
-      commit: () => guard.publish(state => (
-        layersChange
+      commit: () => publish(state => (
+        layersChange || move
           ? state.commitCompletedDocumentResourceCommand(
               label,
               beforeDocument,
@@ -778,11 +783,14 @@ export interface CreativePartnerAdapterKeepV1 {
 /** The adapter's native Keep ports. Keep-only, so they load with this module (see the note at the top). */
 export function createCreativePartnerAdapterNativeKeepPortsV1(a: CreativePartnerAdapterKeepV1): CreativePartnerNativeKeepPortsV1 {
   const { compiler, claims, claimCandidates, current, absent, displayedCurrent, clear, geometryKeepPlan, renderer, registry, block, readHistoryEnvironment, storage, photoSeeThrough } = a;
+  const keepMoves = new WeakMap<CreativePartnerKeepPreparationV1, PointMovePlan>();
   const keepRescaledText = new WeakMap<CreativePartnerKeepPreparationV1, readonly RescaledGeometryTextLayer[]>();
   return { compiler, documentModel: creativePartnerDocumentModelV1,
     withPublication(p, action) {
       const c = claimCandidates.get(p); if (!c) return undefined;
-      return c.publicationContext ? c.publicationContext.withPublication(action) : action();
+      const move = keepMoves.get(p);
+      const publish: typeof action = move ? () => publishPointMove(move, action) : action;
+      return c.publicationContext ? c.publicationContext.withPublication(publish) : publish();
     },
     claim(ticket) { const value = claims.get(ticket.token); claims.delete(ticket.token); return value ?? null; },
     isCurrent(p) { const c = claimCandidates.get(p); return !!c && current(c) && !!c.proof && p.review.finalFrameId === c.frame?.frameId
@@ -795,6 +803,7 @@ export function createCreativePartnerAdapterNativeKeepPortsV1(a: CreativePartner
       const keep = geometryKeepPlan(c.split, built.document, p.anchor);
       if (keep?.code !== 'planned' || !keep.masked || keep.masked.kind !== 'crop') return null;
       const { plan, masked: crop } = keep;
+      keepMoves.set(p, plan);
       const { w: width, h: height } = plan.outputSize;
       const rawAfter = materializeDocumentGeometryPlan(plan, built.document);
       if (!rawAfter) return null;
