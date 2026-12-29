@@ -216,11 +216,11 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/add-from-photo-lazy/AddFromPhotoDialog.tsx',
     'src/ui/dialogs/add-from-photo-lazy/addThing.ts',
     'src/ui/dialogs/add-from-photo-lazy/drawPick.ts',
-    'src/ui/dialogs/add-from-photo-lazy/fitToPlace.ts',
+    'src/lib/layer/fitToPlace.ts',
     'src/ui/dialogs/add-from-photo-lazy/otherPhoto.ts',
     'src/ui/dialogs/add-from-photo-lazy/pickThing.ts',
     'src/ui/dialogs/add-from-photo-lazy/settleMark.ts',
-    'src/ui/dialogs/add-from-photo-lazy/standingShadow.ts',
+    'src/lib/layer/standingShadow.ts',
   ],
   // Which layer holds the photo that a cut-out or a new background is for: on demand, for Replace Background, Ask, Fill
   // and All Photos.

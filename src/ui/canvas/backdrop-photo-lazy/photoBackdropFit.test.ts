@@ -7,7 +7,7 @@ import { createDocument } from '@/model/Document';
 import { createId, createRasterLayer } from '@/model/Layer';
 import { createLutAsset } from '@/model/LutAsset';
 import { backdropUnder, findCutOutPhoto } from '@/ui/canvas/photoMask';
-import { partOf, type Picture } from '@/ui/dialogs/add-from-photo-lazy/fitToPlace';
+import { partOf, type Picture } from '@/lib/layer/fitToPlace';
 import type { OtherPhoto } from '@/ui/dialogs/add-from-photo-lazy/otherPhoto';
 
 import {

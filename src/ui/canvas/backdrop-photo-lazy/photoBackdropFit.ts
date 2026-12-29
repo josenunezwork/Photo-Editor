@@ -9,9 +9,9 @@ import type { LutAsset } from '@/model/LutAsset';
 import type { Size } from '@/model/types';
 import { fitted, shadowOfThing, softened, type PlaceFit, type ShadowPixels } from '@/state/slices/addFromAnotherPhoto';
 import { scaleOf, spreadColors } from '@/ui/dialogs/add-from-photo-lazy/addThing';
-import { grainLacking, lightCube, lightOfPlace, partOf, softnessOf, spotsIn, type Grain, type Picture, type Rect } from '@/ui/dialogs/add-from-photo-lazy/fitToPlace';
+import { grainLacking, lightCube, lightOfPlace, partOf, softnessOf, spotsIn, type Grain, type Picture, type Rect } from '@/lib/layer/fitToPlace';
 import type { OtherPhoto } from '@/ui/dialogs/add-from-photo-lazy/otherPhoto';
-import { standingShadow } from '@/ui/dialogs/add-from-photo-lazy/standingShadow';
+import { standingShadow } from '@/lib/layer/standingShadow';
 
 /** Long sides matching `addThing.ts`, so light, softness and grain agree whether the thing or the background came second. */
 const PHOTO = 1024, LIGHT = 256, NEAR = 512, CALM = 192;
