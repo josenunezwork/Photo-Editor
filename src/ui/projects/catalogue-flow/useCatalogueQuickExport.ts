@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useReducer, useState } from 'react';
 
 type QuickExportModule = typeof import('@/ui/projects/batch-export-review-lazy/catalogueQuickExport');
 
@@ -13,12 +13,14 @@ export function useCatalogueQuickExport(wanted: boolean): QuickExportModule | nu
   useEffect(() => {
     if (!wanted || module) return;
     let active = true;
-    void import('@/ui/projects/batch-export-review-lazy/catalogueQuickExport').then(async next => {
-      await next.settleOldExportSettings();
+    void import('@/ui/projects/batch-export-review-lazy/catalogueQuickExport').then(next => {
       loaded = next;
       if (active) setModule(next);
     }, () => undefined);
     return () => { active = false; };
   }, [module, wanted]);
+  const [, redraw] = useReducer((count: number) => count + 1, 0);
+  // The band's words are read while it draws; another window or "Use These" can change what they say.
+  useEffect(() => wanted && module ? module.watchProjectExportSettings(redraw) : undefined, [module, wanted]);
   return module;
 }

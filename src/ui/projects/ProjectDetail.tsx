@@ -2471,7 +2471,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     try {
       const [lookSettings, { createProjectMethodGroupDecisions }, decisionModel,
         { projectMethodRowsFromItems }, { automationJobsDatabase }, { PROJECT_METHOD_GROUP_DECISION_COPY }] = await Promise.all([
-        import('@/lib/library/projectExportSettings').then(module => module.loadLookExportSettings(project.id, hasTransparency)),
+        import('@/lib/library/projectExportSettings').then(module => module.lookExportSettings(project.id, hasTransparency)),
         import('./project-methods-lazy/projectMethodGroupDecisions'),
         import('./project-methods-lazy/projectMethodNeedCheckModel'),
         import('./project-methods-lazy/projectMethodFlow'),
@@ -4198,7 +4198,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             return ref && ref.source.kind !== 'placeholder' ? [ref] : [];
           });
           if (refs.length === 0) return;
-          void import('@/lib/library/projectExportSettings').then(module => module.loadLookExportSettings(project.id, hasTransparency)).then(settings => {
+          void import('@/lib/library/projectExportSettings').then(module => module.lookExportSettings(project.id, hasTransparency)).then(settings => {
             exportReturnRef.current = returnToReview;
             if (!reviewSelectedExport(refs, settings, lookName)) exportReturnRef.current = null;
           });
@@ -4499,7 +4499,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             <p>{PROJECT_DELIVERY_LEDGER_COPY.meaning}</p>
           </div> : null,
         }}
-        below={bandBelow}
+        below={quickExportCode && quickExportKind && quickExportCode.lastUsedElsewhere(project.id) ? <>{bandBelow}<quickExportCode.LastUsedExportOffer band projectId={project.id} onUse={settings => quickExportCode.writeProjectExportSettings(project.id, { settings })} /></> : bandBelow}
         exportFiles={exportFiles} showingTodo={overviewShown === 'todo'}
         showChanged={changedDelivery.ids.size > 0 ? {
           active: showingChanged,

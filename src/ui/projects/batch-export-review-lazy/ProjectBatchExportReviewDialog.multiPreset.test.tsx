@@ -218,7 +218,7 @@ describe('export dialog: several presets', () => {
     await user.click(screen.getByRole('button', { name: COPY.secondSize.add }));
     await user.click(primary());
     await vi.waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
-    expect(catalogueExportSummary(catalogueExportSettings(), 2, catalogueExportPresets('shop'))).toBe('JPEG, full size and 1200 px');
+    expect(catalogueExportSummary(catalogueExportSettings(), 2, catalogueExportPresets('shop')!)).toBe('JPEG, full size and 1200 px');
     const again = catalogueQuickExport({
       documents: photos, namingUniverse: photos, projectName: 'Catalogue', scope: 'Selected', lookStates: new Map(), projectId: 'shop',
     });
