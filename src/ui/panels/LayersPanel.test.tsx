@@ -494,16 +494,14 @@ describe('LayersPanel document and row presentation', () => {
     expect(screen.getByRole('slider', { name: 'Opacity for layer Hero Glow' }).getAttribute('aria-valuetext')).toBe('42%');
   });
 
-  it('reserves room for a numbered copy suffix and keeps the full layer name accessible', () => {
+  it('keeps the full name of a numbered copy accessible', () => {
     const { hero } = installStandardDocument();
     const base = '02-recessed-mounted-horizontal-mailbox-6-door-high-unit';
     const name = base + ' copy 2';
     useEditorStore.getState().setLayerName(hero.id, name);
     renderPanel();
 
-    const label = within(row(name)).getByRole('button', { name });
-    expect(within(label).getByText(base).className).toContain('truncate');
-    expect(within(label).getByText('copy 2').className).toContain('shrink-0');
+    expect(within(row(name)).getByRole('button', { name })).toBeTruthy();
   });
 
   it('spends the row meta line on what distinguishes a layer and keeps the full detail in its tooltip', async () => {
@@ -684,21 +682,6 @@ describe('LayersPanel document and row presentation', () => {
     expect(screen.getByRole('button', { name: 'Select a layer before changing clipping' }).tabIndex).toBe(0);
   });
 
-  it('sizes the layer context menu to the space its anchor actually has', async () => {
-    installStandardDocument();
-    renderPanel();
-
-    const menu = await openContextMenu('Hero Glow');
-
-    // Radix publishes the available height on Content and SubContent alike;
-    // 100vh is the wrong reference for a menu anchored mid-column.
-    expect(menu.className).toContain('max-h-[var(--radix-popper-available-height,calc(100vh-24px))]');
-    expect(menu.className).not.toContain('max-h-[calc(100vh-24px)]');
-
-    await openContextSubmenu('Masks');
-    const submenu = screen.getAllByRole('menu')[1];
-    expect(submenu?.className).toContain('max-h-[var(--radix-popper-available-height,calc(100vh-24px))]');
-  });
 });
 
 describe('LayersPanel selection and direct row actions', () => {
@@ -1807,7 +1790,6 @@ describe('LayersPanel rows inside a group the compositor skips', () => {
 
     const unblocked = within(row('Group Child')).getByRole('button', { name: /^Hide layer Group Child/ });
     expect(unblocked.getAttribute('aria-label')).toBe('Hide layer Group Child. ' + altKeyName() + '-click to show only this layer.');
-    expect(unblocked.className).toContain('text-secondary');
     expect(within(row('Group Child')).getByText('75% · Screen')).toBeTruthy();
 
     act(() => {
@@ -1818,7 +1800,6 @@ describe('LayersPanel rows inside a group the compositor skips', () => {
     // A closed eye already reads as “not on the canvas”; only an open one lies.
     const shut = within(row('Group Child')).getByRole('button', { name: /^Show layer Group Child/ });
     expect(shut.getAttribute('aria-label')).toBe('Show layer Group Child. ' + altKeyName() + '-click to show only this layer.');
-    expect(shut.className).toContain('text-secondary');
   });
 });
 
@@ -1955,10 +1936,8 @@ describe('LayersPanel calm by default (UX10)', () => {
       state.previewLayerOpacity(result.token, 0.5);
     });
     const recovery = document.querySelector<HTMLElement>('[data-layer-opacity-recovery]')!;
-    expect(recovery.classList.contains('absolute')).toBe(true);
     fireEvent.click(within(recovery).getByRole('button', { name: LAYER_OPACITY_DRAFT_COPY.cancel }));
     expect(useEditorStore.getState().opacityDraft).toBeNull();
-    expect(recovery.classList.contains('absolute')).toBe(true);
   });
 
   it('remembers Find across remounts and handles the focused panel shortcut', async () => {

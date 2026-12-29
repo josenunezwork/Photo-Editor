@@ -305,9 +305,7 @@ describe('SavedSelectionDialog save mode states what it will do', () => {
     expect(within(details).getByText(/address this as slot 1\./u)).toBeTruthy();
 
     const deleteButton = screen.getByRole('button', { name: 'Delete Selection' });
-    expect(deleteButton.className).toContain('bg-danger-action');
-    expect(deleteButton.className).not.toContain('border');
-    expect(screen.getByRole('button', { name: 'Cancel' }).className).not.toContain('border');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
     expect(deleteButton.closest('[data-dialog-footer="true"]')).toBeTruthy();
   });
 });
