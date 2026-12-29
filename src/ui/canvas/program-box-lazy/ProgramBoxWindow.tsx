@@ -69,7 +69,7 @@ function ProgramBoxSheet() {
 
   useEffect(() => () => runRef.current?.abort(), []);
   // Stop is gone when the work is over; the keyboard goes on at the wish.
-  useEffect(() => { if (!busy && globalThis.document.activeElement === globalThis.document.body) wishRef.current?.focus({ preventScroll: true }); }, [busy]);
+  useEffect(() => { const wishBox = wishRef.current, at = globalThis.document.activeElement; if (!busy && wishBox && at !== wishBox && at?.contains(wishBox)) wishBox.focus({ preventScroll: true }); }, [busy]);
   useEffect(() => { draft?.show(!showsBefore); }, [draft, showsBefore]);
   useEffect(() => () => draft?.drop(), [draft]);
   useEffect(() => { if (draft && draft.document !== document) { setDraft(null); setEnded(null); setTrouble(COPY.changed); } }, [document, draft]);
@@ -231,11 +231,11 @@ function ProgramBoxSheet() {
         {writer && writers ? <>
           <textarea aria-label={COPY.wish} className={`${TEXT_AREA_CLASS.panel} min-h-[56px] resize-y`} maxLength={2_000} onChange={(event) => { setWish(event.target.value); setAnswers([]); }} placeholder={COPY.wish} readOnly={busy} ref={wishRef} value={wish} />
           {asks ? <label className={`${SMALL} grid gap-1 text-primary`}>{asks}<input aria-label={COPY.answer} className={TEXT_FIELD_CLASS.panel} maxLength={500} onChange={event => setReply(event.target.value)} value={reply} /></label> : null}
-          {/* Hidden and not gone while it works: a picture the person keeps back stays kept back. */}
-          {ended && !asks && ended.wish === wish ? null : <div hidden={busy}><WishCard busy={busy} files={files ? three ?? files : null} glance={glance} label={asks ? COPY.sendAnswer : COPY.write} onSend={send} onWriter={setWriterId} prompt={hasPicture => `${writer.id === 'claude' ? `${WRITER_SYSTEM}\n\n` : ''}${promptFor(page, task(hasPicture), [], PROGRAMS_FOR_A_WISH)}`}
-            ready={canRun && wish.trim() !== '' && (!asks || reply.trim() !== '')} writer={writer} writers={writers} /></div>}
         </> : null}
         {busy || live.end === 'stopped' || (live.end === 'finished' && live.tiles.length > 6) ? <AskLive documentId={liveOn} now={live} onStop={() => runRef.current?.abort()} sources={sources} /> : <AskLivePlaces documentId={liveOn} isOver places={live.places} />}
+        {/* Hidden and not gone while it works: a picture the person keeps back stays kept back. */}
+        {writer && writers && !(ended && !asks && ended.wish === wish) ? <div hidden={busy}><WishCard busy={busy} files={files ? three ?? files : null} glance={glance} label={asks ? COPY.sendAnswer : COPY.write} onSend={send} onWriter={setWriterId} prompt={hasPicture => `${writer.id === 'claude' ? `${WRITER_SYSTEM}\n\n` : ''}${promptFor(page, task(hasPicture), [], PROGRAMS_FOR_A_WISH)}`}
+            ready={canRun && wish.trim() !== '' && (!asks || reply.trim() !== '')} writer={writer} writers={writers} /></div> : null}
         {trouble && !hasChanged ? <p className={`${SMALL} text-primary [overflow-wrap:anywhere]`} role="alert">{trouble}</p> : null}
         {ended && ended.said.length > 0 ? <div className={`${SMALL} flex max-h-40 flex-col gap-1 overflow-y-auto whitespace-pre-wrap text-primary [overflow-wrap:anywhere]`} role="status">{ended.said.map((words, index) => <p key={index}>{words}</p>)}</div> : null}
         {ended ? <ResultPictures files={ended.over} key={ended.run} results={ended.results} /> : null}
