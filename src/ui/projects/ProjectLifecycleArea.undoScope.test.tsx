@@ -7,6 +7,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
 import { clearProjectChanges, newestLibraryChange, recordNewest } from '@/state/projectUndoStack';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
+import { beginPhotosArriving } from '@/lib/library/photosArriving';
 import { ProjectDeletionNotice } from './ProjectLifecycleArea';
 
 // The lifecycle Undo bar's Cmd+Z only acts on the project list. Any surface that owns Undo
@@ -101,3 +102,16 @@ for (const { kind, step } of kinds) {
     expect(undone).not.toHaveBeenCalled();
   });
 }
+
+it('Cmd+Z while photos arrive in any project takes nothing back, and does again once they have', async () => {
+  recordNewest({ ...kinds[0]!.step });
+  const arriving = beginPhotosArriving('b');
+  render(<ProjectDeletionNotice />);
+  cmdZ();
+  await act(async () => { await new Promise(resolve => setTimeout(resolve)); });
+  expect(undone).not.toHaveBeenCalled();
+  expect(newestLibraryChange()).not.toBeNull();
+  await arriving.finish();
+  cmdZ();
+  await waitFor(() => expect(undone).toHaveBeenCalledTimes(1));
+});

@@ -273,7 +273,9 @@ export async function ingestFilesToProject(
   // What the notice counts is what the project holds now: photos can be taken out while the rest still arrive.
   const now = landed.length === 0 ? null : await readCurrentProjectDocuments(projectId).catch(() => null);
   const here = now && new Set(now.map((ref) => ref.id));
-  return { ...summary, ...(here ? { added: landed.filter((ref) => here.has(ref.id)).length } : {}), ...(takenOut ? { stopped: true } : {}) };
+  const removed = here ? landed.filter((ref) => !here.has(ref.id)).length : 0;
+  if (takenOut) return { ...summary, added: summary.added - removed, stopped: true };
+  return removed > 0 ? { ...summary, added: summary.added - removed, removedSince: removed } : summary;
 }
 
 async function ingestAll(

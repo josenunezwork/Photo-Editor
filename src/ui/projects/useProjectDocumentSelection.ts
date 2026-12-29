@@ -63,6 +63,8 @@ interface SelectionWorkPorts {
   release: () => void;
   busy: () => boolean;
   families?: RefObject<ProductFamilyUndoPort>;
+  /** With no step left to undo: where a Keep is undone, for it is a step only until the project is left or reloaded. */
+  undoElsewhere?: () => string | null;
   /** Where an answer to Undo is shown while the page has no status row for it; null when it has one. */
   noticeCard?: () => ShowNotification | null;
   /** For an answer that holds a choice, which the status row cannot. */
@@ -441,7 +443,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
         const change = newestProjectChange(projectId, createdAt);
         if (asked && change !== asked) { say(PROJECT_DOCUMENT_SELECTION_COPY.undoNewerFirst); return false; }
         if (!change) {
-          say(takeUndoLimitNotice(projectId, createdAt) ? PROJECT_DOCUMENT_SELECTION_COPY.undoLimit : PROJECT_DOCUMENT_SELECTION_COPY.nothingToUndo);
+          say(ports.current.undoElsewhere?.() ?? (takeUndoLimitNotice(projectId, createdAt) ? PROJECT_DOCUMENT_SELECTION_COPY.undoLimit : PROJECT_DOCUMENT_SELECTION_COPY.nothingToUndo));
           return false;
         }
         const families = change.field === 'productFamily' ? ports.current.families?.current : null;

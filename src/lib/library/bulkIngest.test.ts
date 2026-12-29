@@ -2236,7 +2236,7 @@ describe('an import a person watches', () => {
     } }, { onProgress: () => { seen.push(photosArriving('p1')?.projectId); } });
     expect(seen).toEqual(['p1', 'p1', 'p1']);
     expect(photosArriving()).toBeUndefined();
-    expect(summary).toMatchObject({ added: 2, total: 3 });
+    expect(summary).toMatchObject({ added: 2, removedSince: 1, total: 3 });
   });
 
   it('stopped with Take Out hands over what arrived before it counts', async () => {

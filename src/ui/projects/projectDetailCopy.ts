@@ -314,6 +314,8 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   stopAndKeep: 'Stop and Keep Photos',
   stopAndTakeOut: 'Stop and Take Out',
   nothingToUndo: 'Nothing to undo since you opened this project.',
+  /** Cmd+Z when a look's Keep is no step any more: Review still takes it back. */
+  undoKeepInReview: 'To undo Keep, open Looks… and then Review Results.',
   redone: (action: string) => `${action} done again.`,
   redoChanged: 'Nothing redone: something in this step changed since.',
   namesUndone: 'Earlier names restored.',
