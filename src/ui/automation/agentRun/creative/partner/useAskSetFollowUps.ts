@@ -27,7 +27,7 @@ import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import type { AskSetTileView, InternalTileData, AskSetResolvedScope, AskSetUnskipResult } from './askSetTypes';
 import { askSetIntentReshapes, sameWords, isEngineOnlySetIntent } from './askSetTilePure';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
-import { setWordsReshapePhotos } from '@/lib/automation/agent/creativePartner/setDirectWords';
+import { compileDirectWords, setWordsReshapePhotos } from '@/lib/automation/agent/creativePartner/setDirectWords';
 import type { AskActiveScope } from './askSetProjectScope';
 import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import type { MutableRefObject } from 'react';
@@ -77,15 +77,16 @@ interface AskSetFollowUpsNeeds {
 }
 
 /**
- * "Crop them all square", "4:5 for the marketplace" or "straighten these" said over live drafts, as one more change to
- * every draft; null for anything else, and on a set whose background or match is drafted over the whole photo. Without
- * it such words start a new set, which drops the changes already on the drafts.
+ * A change said over live drafts that `resolveSetFollowUp` has no phrase for ("a lot brighter", "sharper", "crop them all
+ * square"), as one more change to every draft. Without it such words start a new set, which drops the changes already on
+ * the drafts. Null for words that name photos or a background, for a wish measured from the photo as it came ("clean it
+ * up"), which would add its light twice, and for a crop on a set whose background or match is drawn over the whole photo.
  */
-function wholeSetReshape(text: string, intent: AskSetCompiledIntent): SetFollowUpResolution | null {
-  if (!askSetIntentReshapes(intent)) return null;
-  const read = readAskSetRequest(text, { hasOpenDocument: false, availableSetCount: 2 });
-  return read?.directAdjustmentWords && read.scope === 'auto' && read.subjectFilter === 'all' && !read.referenceLook && askSetIntentReshapes(read)
-    && setWordsReshapePhotos(read.directAdjustmentWords) ? { kind: 'whole-set-adjust', words: read.directAdjustmentWords } : null;
+function wholeSetChange(text: string, intent: AskSetCompiledIntent): SetFollowUpResolution | null {
+  const read = readAskSetRequest(text, { hasOpenDocument: false, availableSetCount: 2 }), words = read?.directAdjustmentWords;
+  if (!words || read.scope !== 'auto' || read.subjectFilter !== 'all' || read.referenceLook || !askSetIntentReshapes(read)) return null;
+  const serves = setWordsReshapePhotos(words) ? askSetIntentReshapes(intent) : compileDirectWords(words, { width: 1500, height: 1130 }, null) !== null;
+  return serves ? { kind: 'whole-set-adjust', words } : null;
 }
 
 export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
@@ -222,7 +223,7 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
       const undoTargets = newestKeepSeq !== null && (!newestWords || newestKeepSeq > newestWords.seq)
         ? keptNow.filter(item => item.keptSeq === newestKeepSeq).map(item => item.ordinal)
         : newestWords?.ordinals;
-      const resolved = resolveSetFollowUp(text, descriptors, { ...followUpStateRef.current, lastChangedOrdinals: undoTargets }) ?? wholeSetReshape(text, intent);
+      const resolved = resolveSetFollowUp(text, descriptors, { ...followUpStateRef.current, lastChangedOrdinals: undoTargets }) ?? wholeSetChange(text, intent);
       // Accepted when it was sent; if the set moved so far that it no longer reads as a set message, it does nothing.
       if (!resolved) return;
 
@@ -529,7 +530,7 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
       const settled = isSettled();
       if (isSetKeepConfirmation(text, singlePhotoOpen)) return settled ? 'unhandled' : 'run';
       if (pendingReferenceRef.current?.referenceLook) return REFERENCE_ORDINAL_REPLY.test(text.trim()) ? 'run' : 'silent';
-      const resolved = resolveSetFollowUp(text, describeTiles(Number.POSITIVE_INFINITY), followUpStateRef.current) ?? wholeSetReshape(text, intent);
+      const resolved = resolveSetFollowUp(text, describeTiles(Number.POSITIVE_INFINITY), followUpStateRef.current) ?? wholeSetChange(text, intent);
       if (!resolved) return 'unhandled';
       // Once every draft is kept, only an explicit Undo belongs to that set; any new wish starts fresh.
       if (settled) {
