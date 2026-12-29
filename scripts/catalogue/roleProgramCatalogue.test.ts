@@ -12,6 +12,7 @@ import {
   runRoleProgramCatalogueFiles,
 } from './roleProgramCatalogue';
 import { parseRoleCatalogueArgs } from './args';
+import { runRoleProgramBatch } from './roleProgramBatch';
 
 function makeTinyProductPng(width: number, height: number, background = 250, shade = 0, cornerBadge = false): Uint8Array {
   const data = new Uint8Array(width * height * 4);
@@ -104,6 +105,18 @@ describe('layer-program output root: runRoleProgramCatalogueFiles writes held/pa
     expect(await access(join(outDir, 'needs-check')).then(() => true, () => false)).toBe(false);
     expect(await access(join(outDir, '.role-staging')).then(() => true, () => false)).toBe(false);
   });
+});
+
+it('refuses two photos whose results would be one file on a Mac, before anything is written', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'role-same-name-'));
+  dirs.push(dir);
+  const assets = join(dir, 'in'), outDir = join(dir, 'out'), names = ['gr\u00fcn.png', 'gru\u0308n.jpg'];
+  await mkdir(assets);
+  for (const name of names) await writeFile(join(assets, name), makeTinyProductPng(64, 64));
+  await expect(runRoleProgramCatalogueFiles({ programOrMethod: framingProgram, photoPaths: names.map(name => join(assets, name)), outDir })).rejects.toThrow('names would collide');
+  // A dry run stops before any photo is rendered; the names are compared before that.
+  await expect(runRoleProgramBatch({ program: framingProgram, assets, destination: outDir, names, dryRun: true, resume: false, log: () => undefined })).rejects.toThrow('names would collide');
+  expect(await access(outDir).then(() => true, () => false)).toBe(false);
 });
 
 describe('roleProgramCatalogue pool sizing, PNG encoding, and parallel streaming parity', () => {
