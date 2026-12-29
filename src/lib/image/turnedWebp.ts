@@ -28,6 +28,21 @@ export async function webpTurn(file: Blob): Promise<{ orientation: number; start
   return null;
 }
 
+/** The same orientation from bytes at hand, 1 when stored upright: for the command line, whose readers do not wait. */
+export function webpOrientation(bytes: Uint8Array): number {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let at = 12; at + 8 <= bytes.length;) {
+    const size = view.getUint32(at + 4, true);
+    if (letters(bytes, at) === 'EXIF') {
+      if (size > MAX_EXIF_BYTES) return 1;
+      const block = bytes.subarray(at + 8, at + 8 + size);
+      return readExifOrientation(block, letters(block, 0) === 'Exif' ? 6 : 0, block.length) ?? 1;
+    }
+    at += 8 + size + (size % 2);
+  }
+  return 1;
+}
+
 /** Null as well for a profile too large to be one: the photo then opens as sRGB, like any other WebP. */
 function profileOf(bytes: Uint8Array): Uint8Array | null {
   try { return extractWebpProfile(bytes)?.data ?? null; } catch { return null; }

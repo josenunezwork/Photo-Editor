@@ -1,3 +1,4 @@
+import { uprightImageSource } from '@/lib/image/uprightImageSource';
 import { regionMaskIsAdmittedV1 } from '@/lib/selection/subjectMask';
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -462,7 +463,7 @@ export async function decodeFileWorkingPixels(
     }
   }
   if (typeof createImageBitmap === 'function') {
-    const bitmap = await createImageBitmap(file);
+    const bitmap = await createImageBitmap(await uprightImageSource(file));
     const sourceSize = { width: bitmap.width, height: bitmap.height };
     try {
       const longest = Math.max(bitmap.width, bitmap.height);

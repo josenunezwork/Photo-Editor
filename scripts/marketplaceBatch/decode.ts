@@ -14,9 +14,8 @@ import { promisify } from 'node:util';
 import { PNG } from 'pngjs';
 
 import { extractColorProfileFromBytes } from '@/lib/image/colorProfile';
-import { readCameraData } from '@/lib/export/convertPhotos/cameraData';
 import { parseImageMetadataDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
-import { readExifOrientation } from '@/lib/image/jpegXmpOrientation';
+import { webpOrientation } from '@/lib/image/turnedWebp';
 import { parseCaptureMetadata } from '@/lib/library/captureMetadata';
 import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import { loopbackOnlyProxy, startEgressSink, type EgressSink } from '../cli/loopbackEgress';
@@ -296,12 +295,6 @@ export function decodeSource(bytes: Uint8Array): DecodeResult {
       ...(icc.kind !== 'untagged-or-srgb' ? { colorProfile: icc.profileName } : {}),
     },
   };
-}
-
-/** The Exif orientation of a WebP. Chromium ignores it, the editor turns the photo (`turnedWebp.ts`), so both routes here do too. */
-function webpOrientation(bytes: Uint8Array): number {
-  const camera = readCameraData(bytes);
-  return camera instanceof Uint8Array ? readExifOrientation(camera, 0, camera.length) ?? 1 : 1;
 }
 
 /** A WebP through the colour WASM (decode, then its ICC profile like any other container); null hands it to Chromium. */

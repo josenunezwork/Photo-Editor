@@ -2,6 +2,9 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import { decodeForeignImageToSrgbPixels } from './foreignImageDecode';
 import { sniffForeignImageFile } from './foreignImageFormat';
+import { decodeBlobToSrgbBitmap } from './open';
+import { webpOrientation } from './turnedWebp';
+import { uprightImageSource } from './uprightImageSource';
 
 // A lossless 4 × 3 WebP with orientation 6 in the trailing EXIF chunk.
 const turned = Buffer.from('UklGRlIAAABXRUJQVlA4WAoAAAAIAAAAAwAAAgAAVlA4TBEAAAAvA4AAAAdQxuKVpP+BiOh/AABFWElGGgAAAE1NACoAAAAIAAEBEgADAAAAAQAGAAAAAAAA', 'base64');
@@ -33,4 +36,24 @@ it('reads a WebP that is stored turned upright, whatever the browser does with i
   expect([width, height]).toEqual([3, 4]);
   expect([...data].filter((_, i) => i % 4 === 0)).toEqual([8, 4, 0, 9, 5, 1, 10, 6, 2, 11, 7, 3]);
   expect(asked.at(-1)).not.toContain('EXIF');
+
+  // Looks, Cull and the rest read a photo file through these two.
+  vi.stubGlobal('ImageData', class { constructor(public data: Uint8ClampedArray, public width: number, public height: number) {} });
+  const upright = await uprightImageSource(fileOf(6)) as ImageData;
+  expect([upright.width, upright.height, upright.data[0]]).toEqual([3, 4, 8]);
+  const plain = fileOf(1);
+  expect(await uprightImageSource(plain)).toBe(plain);
+  const read = vi.fn(async (source: unknown) => source instanceof Blob ? { width: 4, height: 3, close: () => undefined } : source);
+  vi.stubGlobal('createImageBitmap', read);
+  expect(await decodeBlobToSrgbBitmap(fileOf(6))).toMatchObject({ width: 3, height: 4 });
+});
+
+it('finds the turn behind an Exif block of any length', () => {
+  const small = Uint8Array.from(turned), at = small.length - 34, exif = small.subarray(at + 8);
+  const long = new Uint8Array(at + 8 + 100_000);
+  long.set(small);
+  new DataView(long.buffer).setUint32(at + 4, 100_000, true);
+  expect(String.fromCharCode(...small.subarray(at, at + 4))).toBe('EXIF');
+  expect(exif.length).toBe(26);
+  expect([webpOrientation(small), webpOrientation(long)]).toEqual([6, 6]);
 });
