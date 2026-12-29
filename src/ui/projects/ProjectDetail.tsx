@@ -4586,7 +4586,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onChangeWithAsk={lookProposal => {
           if (waitsForKeep()) return;
           // Ask beside the project, composer first; where this build has no Ask, the Looks dialog takes the look as before.
-          if (__AGENTIC_PROVIDERS__ && __AGENT_RUNS__ && openHubAskEntry(__AGENT_RUNS__, project.id)) return;
+          if (openHubAskEntry(__AGENT_RUNS__, project.id)) return;
           rememberDialogOpener(methodsTriggerRef.current);
           setMethodsOpen({ reviewJobId: null, lookProposal });
         }}
