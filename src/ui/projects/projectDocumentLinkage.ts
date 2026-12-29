@@ -14,13 +14,12 @@ import { detachedProjectPhotos, getProjectDocumentLink, observeLocalProjectWrite
 export { getProjectDocumentLink, projectPhotoIsStale, type ProjectDocumentLink } from './projectDocumentLinkState';
 
 let observingPhotoHistory = false;
-/** The link a photo had before a save gave it a newer one: an Undo of that save goes back to it. */
+/** The link a photo had before a save gave it a newer one: an Undo of that save goes back to it, and to no older one. */
 const linkBeforeSave = new WeakMap<ProjectDocumentLink, ProjectDocumentLink>();
 
 function earlierLink(link: ProjectDocumentLink, project: LibraryProject, ref: LibraryDocumentRef): ProjectDocumentLink | undefined {
-  let earlier = linkBeforeSave.get(link);
-  while (earlier && !(earlier.head && earlier.projectCreatedAt === project.createdAt && matchesProjectPhotoHead(ref, earlier.head))) earlier = linkBeforeSave.get(earlier);
-  return earlier;
+  const earlier = linkBeforeSave.get(link);
+  return earlier?.head && earlier.projectCreatedAt === project.createdAt && matchesProjectPhotoHead(ref, earlier.head) ? earlier : undefined;
 }
 
 function syncPhotoPresence(): void {

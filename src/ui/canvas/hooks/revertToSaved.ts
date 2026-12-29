@@ -45,6 +45,8 @@ export interface FollowedProjectPhoto {
   readonly photoId: string;
   /** The person just asked for it in the project, which answers there. */
   readonly quiet?: boolean;
+  /** The photo holds something its project does not, which a step to another version would drop or step over. */
+  readonly holdsOwnWork: () => boolean;
   /** Links the photo now open to that version. */
   readonly link: (document: Document, project: LibraryProject, photo: LibraryDocumentRef) => void;
 }
@@ -189,7 +191,7 @@ export async function revertToSaved(ports: RevertToSavedPorts): Promise<void> {
     const state = useEditorStore.getState();
     const tabs = useDocumentTabsStore.getState();
     return (state.hubOpen && !follow) || state.effectDraft !== null || state.opacityDraft !== null || tabs.busy || tabs.transitioning
-      || tabs.automationLease !== null || tabs.automationIsolation !== null;
+      || tabs.automationLease !== null || tabs.automationIsolation !== null || follow?.holdsOwnWork() === true;
   };
   if (!ports.editorReady() || busy()) {
     showToast(REVERT_COPY.finishEditing, 'info');
@@ -205,7 +207,7 @@ export async function revertToSaved(ports: RevertToSavedPorts): Promise<void> {
     const readSource = (document: Document) => savedRevertSource(document, useLibraryStore.getState().projects, follow !== undefined);
     const source = before && readSource(before);
     const followed = before && follow ? followedPhoto(before, follow) : null;
-    if (!compositor || !before || !source || typeof source === 'string' || (follow && !followed)) {
+    if (!compositor || !before || !source || typeof source === 'string' || (follow && (!followed || busy()))) {
       showToast(REVERT_COPY.changedMeanwhile, 'info');
       return;
     }

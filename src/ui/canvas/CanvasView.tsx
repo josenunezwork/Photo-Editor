@@ -7657,7 +7657,7 @@ export function CanvasView() {
       saveProject: projectSaveFeedback.save,
       canSaveCurrentDocumentInHub,
       saveCurrentDocument: requestDocumentSave,
-      revertToSaved: revertDocumentToSaved,
+      revertToSaved: revertDocumentToSaved, holdsCanvasWork: () => guideWorkflowEditIsActive() || cutoutMendIsOpen(),
       leaveEditorForProjectHub,
       readProjectSaveDestination,
       readProjectSaveAttempt: projectSaveFeedback.readAttempt,
