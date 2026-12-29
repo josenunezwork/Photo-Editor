@@ -1,6 +1,7 @@
 import type { DocumentGeometryResourceWork } from './documentGeometryResources';
 import { cropResamples, transformDocumentGeometryResourceBundle } from './documentGeometryResources';
 import type { AgentDocumentGeometryResourcePlanEntry } from './agentDocumentGeometryResources';
+import { carryTextureBox } from './carriedPixelBox';
 import type { ResourceManager } from './ResourceManager';
 import type { GLTextureFormats } from './gl/context';
 import { Texture } from './gl/texture';
@@ -571,6 +572,7 @@ export class BoundedDocumentGeometry {
             }
           });
           this.assertDrawsClean();
+          if (next.source) carryTextureBox(work.operation, before, this.texture(before, false), next.source);
           this.resources.replaceDocumentGeometryLayer(after, next.source, next.mask);
           next.source = null;
           next.mask = null;
@@ -629,6 +631,7 @@ export class BoundedDocumentGeometry {
               this.assertDrawsClean();
             }
           }
+          if (source) carryTextureBox(work.operation, before, this.texture(before, false), source);
           this.resources.replaceDocumentGeometryLayer(after, source, mask);
           source = null;
           mask = null;

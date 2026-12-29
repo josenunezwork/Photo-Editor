@@ -26,7 +26,7 @@ it('gives the bytes a plain read gives, leaves padding alone and passes errors o
       const same = kinds.map(([inner, format, uploadType, Upload, type, Into]) => {
         gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
         gl.texStorage2D(gl.TEXTURE_2D, 1, inner, width, height);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, format, uploadType, Upload.from({ length: width * height * 4 }, (_, at) => (at * 7919) % 0x7c00));
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, format, uploadType, new Upload(Array.from({ length: width * height * 4 }, (_, at) => (at * 7919) % 0x7c00)));
         gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture, 0);
         const plain = new Into(w * h * 4), through = new Into(w * h * 4);
