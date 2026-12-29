@@ -14,6 +14,7 @@ lines of its own to the answer.
 
 **From the app:** in a project, **Looks… ▸ Saved Looks ▸ More ▸ Save Look to a File…**. **Project options ▸ Copy the
 Command…** shows these steps too, with the command to copy.
+A look that matches lighting to a photo of its project leaves that part out of the file, and says so.
 
 **With a command:**
 
