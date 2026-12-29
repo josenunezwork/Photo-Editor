@@ -338,6 +338,10 @@
       "reason": "Lists only temporary folders its own cases make."
     },
     {
+      "test": "scripts/catalogue/webPhotos.test.ts",
+      "reason": "Lists only temporary folders its own cases make."
+    },
+    {
       "test": "scripts/generalImageWorker/agyImageService.test.ts",
       "reason": "Its stand-in agy lists the temporary folder the case gave it."
     },

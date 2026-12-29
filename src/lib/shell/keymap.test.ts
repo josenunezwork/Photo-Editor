@@ -45,6 +45,7 @@ import { createBlankDocument } from '@/model/Document';
 import type { ToolId } from '@/model/EditorValueTypes';
 import { arrowStepDelta, stepNumericValue } from './scrub';
 import { nextZoomPercent } from './viewportZoom';
+import { noteCanvasDraft, registerCanvasDraftUndo } from './canvasDraftUndo';
 import { stepExportByteLimitDraft } from '@/ui/dialogs/exportByteLimitModel';
 import { parseShapeDraft, SHAPE_FEATHER_MAX, stepShapeSelectionField } from '@/ui/layout/shape-selection-lazy/shapeSelectionModel';
 import { useEditorStore } from '@/state/editorStore';
@@ -916,6 +917,14 @@ describe('isEditableTarget', () => {
         altKey: false,
         target: draftBarButton as unknown as EventTarget,
       } as KeyboardEvent)).toBe(true);
+      // What waits on the photo for Undo lets it through: it goes, and no older step.
+      const release = registerCanvasDraftUndo({ read: () => null, stepBack: () => undefined }, 'ask-draft');
+      noteCanvasDraft({ kind: 'ask-draft', label: 'Ask Draft', mark: 'a' }, 'ask-draft');
+      expect(shouldIgnoreGlobalEditorKeymapEvent({
+        key: 'z', shiftKey: false, metaKey: true, ctrlKey: false, altKey: false, target: draftBarButton as unknown as EventTarget,
+      } as KeyboardEvent)).toBe(false);
+      noteCanvasDraft(null, 'ask-draft');
+      release();
       // IME composition (keyCode 229) and document isolation still block Redo.
       expect(shouldIgnoreGlobalEditorKeymapEvent({
         key: 'z',
