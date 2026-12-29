@@ -151,7 +151,7 @@ import { askOnDeviceGraphV1, askOnDeviceHasOwnWayV1, askOnDeviceServesV1, create
 import { scheduleAskFirstRequestWarmupV1 } from '@/ui/automation/agentRun/creative/partner/askWordReaderWarmup';
 import { hasFreeToolBeforeCard, hasNamedLayerAskOffer } from '@/ui/automation/agentRun/creative/partner/useAskToolOffer';
 import { useGeneralImageKeptUndo } from '@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo';
-import { wordsAtPlaceV1 } from '@/lib/automation/agent/creativePartner/tapWish';
+import { useLooksForThing, wordsAtPlaceV1 } from '@/ui/automation/agentRun/creative/partner/askNamedWish';
 import type { CreativePartnerCanvasSessionWithProgressiveV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasHost';
 import { peekSeriesReviewController } from '@/ui/automation/agentRun/creative/partner/series/seriesReviewControllers';
 import { SERIES_COPY } from '@/ui/automation/agentRun/creative/partner/series/seriesCopy';
@@ -2137,6 +2137,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const onePicture = askOnePicture(connection.worker, paidImageChoice !== false, currentDocumentId);
   /** A draft on the photo that nobody kept. A kept look stays in the session too: "a bit less" starts from it. */
   const draftWaits = view !== null && view.currentDraft !== null && view.publication !== 'committed' && view.sourceStatus === 'current';
+  const looksForThing = useLooksForThing();
   // Ask reads a compound request locally whenever it can serve a step or needs a person's answer.
   const onDeviceServes = (text: string): boolean => {
     if (askPhotoReuseRequest(text) !== null || isMatchPhotoToOthersRequest(text) || projectSetWords(text)) return true;
@@ -2148,7 +2149,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const activeArea = resolveActiveAskArea(document);
     return document !== null && (generalImageTasksAvailable && (generalImageUpscaleRequestForSource(text, document) !== null
       || askPerspectiveServedOnDevice(text, activeArea.hasArea))
-      || askOnDeviceHasOwnWayV1(text) || askCutoutServedOnDevice(text)
+      || askOnDeviceHasOwnWayV1(text) || askCutoutServedOnDevice(text) || !activeArea.hasArea && looksForThing(text)
       // The Healing Brush and Find Cables and Wires are free: they are offered before anything is sent.
       || !activeArea.hasArea && (isSpotHealRequest(text) || hasCableProbe() && isCableRemovalRequest(text))
       || hasNamedLayerAskOffer(document, commandCatalog.getCommands(), text)

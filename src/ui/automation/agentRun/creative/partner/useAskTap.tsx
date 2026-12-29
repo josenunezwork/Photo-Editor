@@ -56,7 +56,8 @@ function wishesToTap(view: CreativeAssignmentViewV1, words: string, unmet: reado
   const takes = !graph || !graph.protection && graph.operations.every(({ kind }) => kind === 'mark-removal' || CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.includes(kind));
   const read = (wording: string): readonly AskTapWish[] => { const wish = readTapWish(wording); return wish && (takes || !wish.takesOut) ? [{ ...wish, wording }] : []; };
   // The message as Ask read it, wish by wish.
-  const steps = sayWishesByPlaceV1(words) ?? readCreativeAssignmentCompoundStepsV1(words).steps, said = steps.flatMap(read), isOf = (one: AskTapWish) => said.findIndex(other => other.thing === one.thing && other.takesOut === one.takesOut);
+  // "The person with the umbrella" is one thing to take out, not two wishes.
+  const whole = readTapWish(words), steps = whole?.takesOut && / with /iu.test(whole.thing) ? [words] : sayWishesByPlaceV1(words) ?? readCreativeAssignmentCompoundStepsV1(words).steps, said = steps.flatMap(read), isOf = (one: AskTapWish) => said.findIndex(other => other.thing === one.thing && other.takesOut === one.takesOut);
   // Where nothing could be drafted, the first tap starts the draft, and the message is no longer Ask's brief after it.
   // A whole sentence that already names a dedicated editor tool (such as Hide Private Details) is never a tap-to-heal wish.
   if (bare) {

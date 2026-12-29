@@ -27,11 +27,19 @@ it.each(['make the box darker', 'make the bottle less yellow', 'make the dog war
   expect(await first(text, drafted('executable', 'exposure'))).toBe(text);
 });
 
+it.each([['make the mug more vivid', 'make this more vivid'], ['make the bottle less yellow', 'make the bottle less yellow']])('also where the draft would lie on the main subject: %s', async (text, waits) => {
+  expect(await first(text, drafted('executable', 'vibrance'))).toBe(waits);
+});
+
+it('leaves a take-out to its own card', async () => {
+  expect(await first('take the spoon away', drafted('needs-target', null))).toBe('as before');
+});
+
 it('looks before it brightens all of the photo, and brightens it where no such thing stands there', async () => {
-  expect(await first('brighten the spoon a bit', drafted('executable', 'exposure'))).toBe('brighten the spoon a bit');
+  expect(await first('brighten the cushion a bit', drafted('executable', 'exposure'))).toBe('brighten the cushion a bit');
   looked.stands = false;
   expect(await first('brighten the hall', drafted('executable', 'exposure'))).toBe('as before');
-  expect(looked.names).toEqual(['the spoon', 'the hall']);
+  expect(looked.names).toEqual(['the cushion', 'the hall']);
 });
 
 it.each([

@@ -3,8 +3,7 @@ import type { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agen
 import {
   namedObjectFitV1, namedProductLooksLikePersonV1, namedProductV1, namedRecolorShowsV1, readNamedObjectRequestV1, type NamedObjectRequestV1,
 } from '@/lib/automation/agent/creativePartner/regions/namedObject';
-import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
-import { thingToFindV1, wordsAtPlaceV1 } from '@/lib/automation/agent/creativePartner/tapWish';
+import { isSubjectNameV1, thingToFindV1, wordsAtPlaceV1 } from '@/lib/automation/agent/creativePartner/tapWish';
 import { hasFinderByName } from '@/lib/segmentation/finderByName';
 import type { Document } from '@/model/Document';
 import { resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
@@ -80,13 +79,6 @@ export function namedRecolorCheckV1(sample: Sample | null, subject: Uint8Array, 
     prepared !== null && (!look || namedRecolorShowsV1({ prepared, destination, ...look, width, height }));
 }
 
-/** A look or color for the photo's subject under one of its names ("the bottle", "the dog", "the person"). */
-const isForSubject = (text: string): boolean => {
-  const requests = readSubjectBackgroundRequest(text, 'local');
-  return !!requests?.length && requests.every(({ target, recolor, operations }) => target === 'subject' && !recolor?.namesPart
-    && !operations.some(({ kind }) => kind === 'frame-subject' || kind === 'floor-shadow'));
-};
-
 /**
  * Where this computer finds things by their name, a wish that names one goes to that thing: not to the photo's main
  * subject or to all of the photo in its stead. `step` reads the wish; given words, it leaves them waiting for their place,
@@ -96,8 +88,9 @@ export async function namedThingFirstV1<T extends Interpreted>({ request, docume
   request: Parameters<typeof readNamedObjectStepV1>[0]; document: Document | null; signal: AbortSignal; step: (waitingWords?: string) => Promise<T> }>): Promise<T> {
   const { text } = request, thing = request.attempt.origin === 'local' && request.scope.kind === 'whole-photo' && document && !resolveActiveAskArea(document).hasArea ? thingToFindV1(text) : '';
   if (!document || !thing || !await hasFinderByName()) return step();
-  if (isForSubject(text)) return step(text);
-  const drafted = await step(), words = wordsAtPlaceV1(text);
+  const words = wordsAtPlaceV1(text);
+  if (isSubjectNameV1(thing)) return step(words);
+  const drafted = await step();
   if (signal.aborted) return drafted;
   if (drafted.code === 'interpreted') {
     const own = drafted.brief.clauses.filter(({ clauseId }) => drafted.submittedClauseIds.includes(clauseId)), served = own.filter(({ support }) => support === 'executable');

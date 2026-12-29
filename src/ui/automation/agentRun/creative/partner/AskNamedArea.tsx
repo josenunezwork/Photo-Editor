@@ -18,7 +18,7 @@ const COPY = {
 
 /** Ask waits for a click on the thing a wish is for: where the wish names it, it is looked for meanwhile, and one sure find is that click. */
 export function AskNamedArea({ pending }: { readonly pending: AskPendingAreaRequest }) {
-  const thing = thingToFindV1(pending.text), named = useNamedThing(thing, readTapWish(pending.text)?.takesOut ?? false, true);
+  const wish = readTapWish(pending.text), thing = wish?.takesOut ? wish.thing : thingToFindV1(pending.text), named = useNamedThing(thing, wish?.takesOut ?? false, true);
   const choosing = useRef<AbortController | null>(null);
   useEffect(() => () => { choosing.current?.abort(); }, []);
   const choose = async (found: AskAreaThing) => {

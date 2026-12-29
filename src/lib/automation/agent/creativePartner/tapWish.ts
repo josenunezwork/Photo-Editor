@@ -5,6 +5,7 @@ import { canDraftCreativeAssignmentInRegionV1 } from './intentCompiler';
 import { LEAVES_AS_IT_IS } from './messageSentences';
 import { namedThingV1 } from './regions/namedObject';
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
+import { SUBJECT_NOUN_RE } from './regions/subjectNouns';
 
 /** A wish that is clear but for the thing in the photo it is meant for. One tap on that thing answers it. */
 export interface TapWish {
@@ -84,11 +85,14 @@ export function readTapWish(wording: string): TapWish | null {
 /** Words for whatever the photo is of: there is nothing to look for by such a name. */
 const NAMES_NO_ONE_THING = /\b(?:subjects?|products?|items?|objects?|things?|stuff|one|portrait|foreground)$/iu;
 
-/** The thing a wish names, as a finder can look for it ("the red mug"), or ''. */
+/** The thing a wish would change, as a finder can look for it ("the red mug"), or ''. What is to go has its own card. */
 export function thingToFindV1(wording: string): string {
-  const noun = readTapWish(wording)?.thing ?? namedThingV1(wording) ?? '';
+  const wish = readTapWish(wording), noun = wish?.takesOut ? '' : wish?.thing ?? namedThingV1(wording) ?? '';
   return NAMES_NO_ONE_THING.test(noun) ? '' : noun.includes(' ') || !noun ? noun : `the ${noun}`;
 }
+
+/** Whether Ask takes the photo's main subject for a thing of this name ("the bottle", "the dog", "the person"). */
+export const isSubjectNameV1 = (thing: string): boolean => SUBJECT_NOUN_RE.test(thing.toLowerCase().split(' ').at(-1)!) || namedThingV1(`make ${thing.toLowerCase()} brighter`) !== null;
 
 /** The words that can be drafted at a marked place: the person's own, or else the same wish without the thing's name ("brighten this"). */
 export const wordsAtPlaceV1 = (wording: string): string => readSubjectBackgroundRequest(wording, 'local') || canDraftCreativeAssignmentInRegionV1(wording) ? wording : readTapWish(wording)?.say ?? wording;
