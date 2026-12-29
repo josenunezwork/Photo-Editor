@@ -13,7 +13,7 @@ import { shortenName } from '@/lib/shell/copyFormat';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { acceptProjectSample, localThumbnailDataUrls, prewarmProjectMethodSampleTrials, projectSampleOption, proveProjectMethod, saveProvenProjectMethod, successorProjectMethod,
   suggestProjectSamples, tryProjectMethodOnSamples, type ProjectMethodSourceReader, type ProjectSampleOption, type ProjectSampleTrial,
-  type SavedProjectMethod, type ThumbnailPixels } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
+  type SavedProjectMethod } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_MARGIN_TEXT_DEFAULT, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, HAND_BUILT_WHEN_TOO_SMALL_DEFAULT, handBuiltMethodVersion,
   handBuiltSettingsOf, handBuiltSizeIssue, validHandBuiltBackground, type HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { documentContentVersionKey, learnProjectBrandMarks } from '@/ui/projects/project-methods-lazy/projectMethodBrandMarks';
@@ -21,6 +21,7 @@ import { projectMethodSettingsName, projectMethodSettingsSummary } from '@/ui/pr
 import { createProjectMethodLivePreview, type ProjectMethodLivePreview } from '@/ui/projects/project-methods-lazy/projectMethodLivePreview';
 import { browserProjectMethodSubjectEvidence } from '@/ui/projects/project-methods-lazy/projectMethodBrowserSubject';
 import { lookFramePhotos } from './lookFramePhotos';
+import { orderLookPhotos, thumbnailPixels } from './orderLookPhotos';
 import { findPassingSamples, nextSampleCandidates, samplePassed } from './findPassingSamples';
 import { shouldWarmLookObjectModel, warmLookObjectModel } from '@/ui/projects/project-methods-lazy/projectMethodSampleTrialClient';
 import type { prepareProjectLookReproof } from '@/ui/projects/project-methods-lazy/projectMethodReproof';
@@ -48,9 +49,10 @@ async function queryOnlyReadPermission(handle: FileSystemFileHandle): Promise<bo
 export const readSource = (project: LibraryProject, id: string) => readProjectMethodSource(project, id, { ensureReadPermission });
 export const readSourceWithoutPrompt = (project: LibraryProject, id: string) => readProjectMethodSource(project, id, { ensureReadPermission: queryOnlyReadPermission });
 // Thumbnails supply fast border and tone features; product bounds come from the chosen originals.
-const SAMPLE_PREVIEW_EDGE = 96;
 const SAMPLE_READ_BATCH = 4;
 const MAX_SAMPLE_READ_BATCH = 32;
+/** Below this a person sees the whole set at once, and the spread first samples do. */
+const LIKELY_SAMPLES_FROM = 24;
 
 export interface SampleInventory {
   readonly key: string;
@@ -72,22 +74,6 @@ export function methodSize(version: GeneralImageMethodVersion | null | undefined
 export function sizeMixText(photos: readonly Size[]): string | undefined {
   const mix = projectMethodSizeMix(photos);
   return mix && COPY.includedSizeMix(mix.modalCount, mix.otherCount, mix.size.width, mix.size.height);
-}
-
-export async function thumbnailPixels(dataUrl: string | null): Promise<ThumbnailPixels | null> {
-  if (!dataUrl) return null;
-  try {
-    const image = new Image();
-    image.src = dataUrl;
-    await image.decode();
-    const scale = Math.min(1, SAMPLE_PREVIEW_EDGE / Math.max(image.naturalWidth, image.naturalHeight));
-    const width = Math.max(2, Math.round(image.naturalWidth * scale)), height = Math.max(2, Math.round(image.naturalHeight * scale));
-    const canvas = new OffscreenCanvas(width, height);
-    const context = canvas.getContext('2d', { willReadFrequently: true });
-    if (!context) return null;
-    context.drawImage(image, 0, 0, width, height);
-    return { width, height, data: context.getImageData(0, 0, width, height).data };
-  } catch { return null; }
 }
 
 export function firstSamplePhotos(photos: readonly LibraryDocumentRef[], selected: readonly string[] | null): readonly LibraryDocumentRef[] {
@@ -115,6 +101,15 @@ export function firstSamplePhotos(photos: readonly LibraryDocumentRef[], selecte
   const spread = Array.from({ length: count }, (_, index) =>
     pool[Math.floor(index * (pool.length - 1) / Math.max(1, count - 1))]!);
   return [...first, ...spread];
+}
+
+/** The first samples of a larger set: untouched photos a run would take first (`orderLookPhotos`). Null leaves the choice to `firstSamplePhotos`. */
+async function likelySamplePhotos(photos: readonly LibraryDocumentRef[]): Promise<readonly LibraryDocumentRef[] | null> {
+  const untouched = photos.filter(photo => photo.flag !== 'reject' && !hasOwnEdit(photo));
+  if (untouched.length < LIKELY_SAMPLES_FROM) return null;
+  const byId = new Map(untouched.map(photo => [photo.id, photo]));
+  const ids = await orderLookPhotos(untouched, [...byId.keys()], projectMethodDefaults(lookFramePhotos(photos), []).size);
+  return ids.slice(0, SAMPLE_READ_BATCH).map(id => byId.get(id)!);
 }
 
 /**
@@ -404,12 +399,14 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
   useEffect(() => {
     if (view !== 'samples' || currentInventory || sourcePhotos.length < 3) return;
     const controller = new AbortController();
-    const first = firstSamplePhotos(sourcePhotos, manualSamples ?? continuedSuggestions?.ids ?? null);
-    const firstIds = new Set(first.map(photo => photo.id));
-    const pending = sourcePhotos.filter(photo => !firstIds.has(photo.id));
-    void readSampleOptions(first, anchorClipped, controller.signal).then(seed => {
-      if (!controller.signal.aborted) setInventory({ key: inventoryKey, seed, options: seed, pending, batchSize: SAMPLE_READ_BATCH * 2 });
-    });
+    const selected = manualSamples ?? continuedSuggestions?.ids ?? null;
+    void (async () => {
+      const first = (selected ? null : await likelySamplePhotos(sourcePhotos)) ?? firstSamplePhotos(sourcePhotos, selected);
+      const seed = await readSampleOptions(first, anchorClipped, controller.signal);
+      if (controller.signal.aborted) return;
+      const firstIds = new Set(first.map(photo => photo.id));
+      setInventory({ key: inventoryKey, seed, options: seed, pending: sourcePhotos.filter(photo => !firstIds.has(photo.id)), batchSize: SAMPLE_READ_BATCH * 2 });
+    })();
     return () => controller.abort();
   }, [view, currentInventory, sourcePhotos, manualSamples, continuedSuggestions, anchorClipped, inventoryKey]);
 

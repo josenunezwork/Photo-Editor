@@ -18,11 +18,11 @@ import { PROJECT_METHODS_COPY as METHODS_COPY } from '@/ui/projects/project-meth
 import { rememberClosedProjectMethodRun } from '@/ui/projects/projectMethodsRequest';
 import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCopy';
 import { nextProposalStep, PROPOSAL_MAX_SIZING_FIXES, type ProposalStep } from './catalogueLookProposalSteps';
-import { orderLookRun } from './orderLookRun';
+import { orderLookPhotos } from './orderLookPhotos';
 import type { LookChip, LookSizeChoice } from './catalogueLookChips';
 import { useCatalogueLookChips } from './useCatalogueLookChips';
 import { savedLookRunTarget, useProjectLookApply } from './useProjectLookApply';
-import { NEW_LOOK_SETTINGS, readSource, useProjectLookAuthoring, type ProjectLookProposalHandoff, type ProjectLookSaved } from './useProjectLookAuthoring';
+import { methodSize, NEW_LOOK_SETTINGS, readSource, useProjectLookAuthoring, type ProjectLookProposalHandoff, type ProjectLookSaved } from './useProjectLookAuthoring';
 
 type ProposalView = 'samples' | 'request' | 'proof';
 /** Settings the Looks dialog hands back as it closes; `marginSetByPerson` is false when its margin is its own automatic one. */
@@ -192,7 +192,7 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
       if (live.current) { setMessage(ALL_PHOTOS_LEFT_ALONE); setCommitting(false); }
       return;
     }
-    const runIds = await orderLookRun(photos, chosenIds, target.version);
+    const runIds = await orderLookPhotos(photos, chosenIds, methodSize(target.version));
     // The same call the dialog's Apply makes for its whole-project scope: not a fixed scope, not uncovered photos.
     const outcome = await applyLook(target, runIds, { fixedScope: false, applyingUncoveredPhotos: false });
     if (!outcome) { if (live.current) setCommitting(false); return; }

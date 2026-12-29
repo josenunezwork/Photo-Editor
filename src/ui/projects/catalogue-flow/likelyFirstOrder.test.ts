@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FIRST_PICKS, glanceAtPixels, likelyFirstOrder, type PhotoGlance } from './likelyFirstOrder';
+import { glanceAtPixels, likelyFirstOrder, type RunPhoto } from './likelyFirstOrder';
 
 const picture = (paint: (x: number, y: number) => number, size = 16) => {
   const data = new Uint8ClampedArray(size * size * 4).fill(255);
@@ -13,25 +13,22 @@ describe('likelyFirstOrder', () => {
     expect(glanceAtPixels(picture(x => x % 2 ? 0 : 255))!.plain).toBe(0);
   });
 
-  it('puts likely photos first, no two of one series while another is left, and keeps every photo once', () => {
-    const glances = new Map<string, PhotoGlance>();
-    const ids: string[] = [];
-    // Series of ten near-equal shots: 0 and 1 are busy, 2 is plain but too small, 3 to 5 are plain.
-    for (let series = 0; series < 6; series++) for (let shot = 0; shot < 10; shot++) {
-      const id = `${series}-${shot}`;
-      ids.push(id);
-      glances.set(id, { plain: series < 2 ? 0.1 : 0.9 + shot / 1000, traits: [series, shot / 1000] });
-    }
-    ids.push('unread');
-    const order = likelyFirstOrder(ids, glances, id => !id.startsWith('2'));
+  it('puts likely photos first, light ones before heavy and no two of one series, and keeps every photo once', () => {
+    const photos: RunPhoto[] = [];
+    // Series of ten near-equal shots: 0 and 1 are busy, 2 is plain but too small, 3 to 5 are plain; odd shots are heavy.
+    for (let series = 0; series < 6; series++) for (let shot = 0; shot < 10; shot++) photos.push({ id: `${series}-${shot}`,
+      glance: { plain: series < 2 ? 0.1 : 0.9 + shot / 1000, traits: [series, shot / 1000] }, pixels: shot % 2 ? 12e6 : 3e6, roomy: series !== 2 });
+    photos.push({ id: 'unread', glance: null, pixels: 1, roomy: true });
+    const ids = photos.map(photo => photo.id), order = likelyFirstOrder(photos);
     expect(new Set(order.slice(0, 3).map(id => id[0]))).toEqual(new Set(['3', '4', '5']));
-    expect(order.slice(0, 30).every(id => /^[345]/.test(id))).toBe(true);
+    expect(order.slice(0, 15).every(id => /^[345]-[02468]$/.test(id))).toBe(true);
+    expect(order.slice(15, 30)).toEqual(ids.filter(id => /^[345]-[13579]$/.test(id)));
     expect(order.slice(30)).toEqual(ids.filter(id => !/^[345]/.test(id)));
-    expect(order.slice(FIRST_PICKS, 30)).toEqual(ids.filter(id => order.slice(FIRST_PICKS, 30).includes(id)));
-    expect([...order].sort()).toEqual([...ids].sort());
   });
 
-  it('leaves the order alone when nothing is known', () => {
-    expect(likelyFirstOrder(['b', 'a'], new Map())).toEqual(['b', 'a']);
+  it('takes the plain ones when too few are roomy, and leaves the order alone when nothing is known', () => {
+    const one = (id: string, plain: number | null): RunPhoto => ({ id, glance: plain === null ? null : { plain, traits: [0] }, pixels: 1, roomy: false });
+    expect(likelyFirstOrder([one('b', 0.1), one('a', 0.9)])).toEqual(['a', 'b']);
+    expect(likelyFirstOrder([one('b', null), one('a', null)])).toEqual(['b', 'a']);
   });
 });
