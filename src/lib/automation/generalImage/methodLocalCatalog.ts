@@ -292,6 +292,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/project/jobs/projectMethodResultResources.ts',
   'src/lib/homography.ts',
   'src/lib/image/foreignImageDecode.ts',
+  'src/lib/image/heicPictureData.ts',
   'src/lib/image/iccTransformWasm.ts',
   'src/lib/image/libheifWasm.ts',
   'src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts',
