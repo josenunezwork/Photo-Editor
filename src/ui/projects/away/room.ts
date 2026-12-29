@@ -15,6 +15,10 @@ export interface RoomJob {
   /** Stored prepared results counted on this run (`batchSummary.processed`). */
   readonly results: number;
   readonly paused: 'storage-full' | null;
+  /** The browser itself refused the write; the app's own limit still had room. */
+  readonly browserFull: boolean;
+  /** The run has ended, so Review can clear what it still holds (the rule of `releasableProjectJob`). */
+  readonly ended: boolean;
 }
 
 export interface RoomOtherProject {
@@ -27,6 +31,8 @@ export interface RoomState {
   readonly fits: number | null;
   readonly showFits: boolean;
   readonly full: boolean;
+  /** Full because the browser has no room, with no ended run here to clear: only space on the computer helps. */
+  readonly needsComputerRoom: boolean;
   readonly waiting: number;
   readonly others: readonly RoomOtherProject[];
   readonly othersBytes: number;
@@ -52,7 +58,10 @@ export function roomJobsFrom(records: readonly AutomationJobRecord[]): RoomJob[]
         : results === 0 ? 0 : null)
       : null;
     const paused = record.methodHold?.kind === 'storage-full' ? 'storage-full' : null;
-    out.push({ id: record.id, projectId: plan.target.projectId, bytes, results, paused });
+    const browserFull = paused !== null && record.methodHold?.heldByOtherJobs === null;
+    const ended = !record.lease && (record.status === 'interrupted' || record.status === 'failed'
+      || record.status === 'cancelled' || record.status === 'succeeded');
+    out.push({ id: record.id, projectId: plan.target.projectId, bytes, results, paused, browserFull, ended });
   }
   return out;
 }
@@ -88,6 +97,9 @@ export function roomFor({ jobs, projectId, runJobId }: RoomForInput): RoomState 
 
   const leftBytes = Math.max(0, ROOM_LIMIT_BYTES - totalKnownBytes);
   const full = run?.paused === 'storage-full';
+  // A run that never recorded its bytes may hold some, so it keeps the way to Review.
+  const canClear = jobs.some(entry => entry.projectId === projectId && entry.ended && entry.bytes !== 0);
+  const needsComputerRoom = full && run?.browserFull === true && !canClear;
   const hasUnknownBytes = thisProjectUnknown || otherProjectUnknown;
 
   let fits: number | null = null;
@@ -116,5 +128,5 @@ export function roomFor({ jobs, projectId, runJobId }: RoomForInput): RoomState 
   // Name other projects only when their known total exceeds this project's and both sides are known.
   const others = !hasUnknownBytes && othersBytes > thisProjectBytes ? rankedOthers : [];
 
-  return { leftBytes, fits, showFits, full, waiting, others, othersBytes };
+  return { leftBytes, fits, showFits, full, needsComputerRoom, waiting, others, othersBytes };
 }
