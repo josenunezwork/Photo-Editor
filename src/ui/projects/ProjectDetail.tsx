@@ -985,7 +985,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     forgetBusy.current = true;
     void (async () => {
       const [runtime, touches] = await Promise.all([import('@/ui/projects/remember/forgetRuntime'), remembered.touchesOfFix(fixId)]);
-      const opening = runtime.openForget(project, fixId, touches);
+      const opening = await runtime.openForget(project, fixId, touches);
       if (opening.plan.drafts.length === 0 && opening.plan.kept.length === 0) await settleForget(opening, false);
       else setForgetting({ choice, opening, progress: null });
     })().catch(() => actions.showToast(REMEMBER_FORGET_FAILED, 'error')).finally(() => { forgetBusy.current = false; });

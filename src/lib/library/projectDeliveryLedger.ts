@@ -9,19 +9,18 @@
  * add time and revision, replacement epoch, version count, dimensions). The
  * store never holds pixels, titles, file or folder names, paths, handles or
  * error text. It is strictly local (kept rule 2): nothing here is synced,
- * archived or reported. The envelope is versioned; a record with any field
- * outside the schema is dropped rather than repaired. Retention: the
- * {@link PROJECT_DELIVERY_PROJECT_LIMIT} most recently delivered projects and
- * at most {@link PROJECT_DELIVERY_PHOTO_LIMIT} photos per project.
+ * archived or reported. A record with any field outside the schema is dropped
+ * rather than repaired. Every project has a row of its own (`projectRows.ts`):
+ * no limit on projects or photos drops a mark, and it goes with its project.
  */
 import type { ControlledProjectExportResult } from './batchExport';
-import { createLocalRecordList, isStoredTime, newestRecords } from './localRecordList';
+import { isStoredTime } from './localRecordList';
 import { photoReplacementEpoch } from './projectPhotoHead';
+import { createProjectRows, type ProjectRowKey } from './projectRows';
 import type { LibraryDocumentRef } from './types';
 
+/** Until 29 December 2026 all projects shared this one localStorage list, which kept only the 24 delivered last. */
 export const PROJECT_DELIVERY_LEDGER_KEY = 'gimpshop.projectDeliveryLedger.v1';
-export const PROJECT_DELIVERY_PROJECT_LIMIT = 24;
-export const PROJECT_DELIVERY_PHOTO_LIMIT = 5_000;
 // Library and receipt ids are generated tokens; slashes, backslashes, spaces and other path characters never appear.
 const TOKEN = /^[A-Za-z0-9._:-]{1,128}$/;
 const WITNESS = /^[0-9a-z]{1,16}$/;
@@ -112,48 +111,58 @@ function parseRecord(value: unknown): ProjectDeliveryHeads | null {
   if (!isToken(projectId) || !isToken(receiptId) || !isStoredTime(projectCreatedAt) || !isStoredTime(at)) return null;
   if (typeof heads !== 'object' || heads === null || Array.isArray(heads)) return null;
   const entries = Object.entries(heads as Record<string, unknown>);
-  if (entries.length === 0 || entries.length > PROJECT_DELIVERY_PHOTO_LIMIT) return null;
+  if (entries.length === 0) return null;
   if (!entries.every(([id, witness]) => isToken(id) && typeof witness === 'string' && WITNESS.test(witness))) return null;
   return { projectId, projectCreatedAt, receiptId, at, heads: Object.freeze(Object.fromEntries(entries) as Record<string, string>) };
 }
 
-const storedLedger = createLocalRecordList({
-  key: PROJECT_DELIVERY_LEDGER_KEY, field: 'projects', limit: PROJECT_DELIVERY_PROJECT_LIMIT,
-  parse: parseRecord, identity: record => record.projectId,
+/** Both lists of marks; where both know a photo, the later delivery's mark stands. */
+function joined(stored: ProjectDeliveryHeads | null, other: ProjectDeliveryHeads): ProjectDeliveryHeads {
+  if (!stored) return other;
+  const [earlier, later] = other.at >= stored.at ? [stored, other] : [other, stored];
+  return Object.freeze({ ...later, heads: Object.freeze({ ...earlier.heads, ...later.heads }) });
+}
+
+const marks = createProjectRows<ProjectDeliveryHeads>({
+  kind: 'delivered', parse: parseRecord,
+  old: {
+    key: PROJECT_DELIVERY_LEDGER_KEY,
+    entries: raw => {
+      let list: unknown;
+      try { list = JSON.parse(raw); } catch { return null; }
+      if (typeof list !== 'object' || list === null || !('version' in list) || list.version !== 1 || !('projects' in list) || !Array.isArray(list.projects)) return null;
+      return list.projects.flatMap(entry => {
+        const value = parseRecord(entry);
+        return value ? [{ project: { projectId: value.projectId, projectCreatedAt: value.projectCreatedAt }, value }] : [];
+      });
+    },
+    join: joined,
+  },
 });
 
-/** The project's delivered heads, or null for a project (or an earlier project with the same id) never delivered here. */
-export function readProjectDeliveryHeads(projectId: string, projectCreatedAt: number): ProjectDeliveryHeads | null {
-  return storedLedger.read().find(record => record.projectId === projectId && record.projectCreatedAt === projectCreatedAt) ?? null;
+/**
+ * The project's delivered heads, or null for a project (or an earlier project with the same id) never delivered here.
+ * Undefined while they are being read, or when they cannot be: that is not "never delivered".
+ */
+export function readProjectDeliveryHeads(projectId: string, projectCreatedAt: number): ProjectDeliveryHeads | null | undefined {
+  return marks.read({ projectId, projectCreatedAt });
 }
+/** The same, once read. */
+export const loadProjectDeliveryHeads = (project: ProjectRowKey) => marks.load(project);
 
 /**
  * Merges the delivered photos' witnesses onto the project's earlier heads.
- * Returns whether the record is stored; a refused write never throws into the export.
+ * Resolves to whether the marks are stored; a refused write never throws into the export.
  */
-export function recordProjectDeliveryHeads(input: ProjectDeliveryHeadsInput): boolean {
+export async function recordProjectDeliveryHeads(input: ProjectDeliveryHeadsInput): Promise<boolean> {
   if (typeof input !== 'object' || input === null) return false;
   const keys = Object.keys(input);
   if (keys.length !== 6 || !['projectId', 'projectCreatedAt', 'receiptId', 'at', 'heads', 'delivered'].every(key => keys.includes(key))) return false;
   const { projectId, projectCreatedAt, receiptId, at, heads, delivered } = input;
   if (!(heads instanceof Map) || !Array.isArray(delivered) || delivered.length === 0) return false;
-  const all = storedLedger.read();
-  const previous = all.find(record => record.projectId === projectId);
-  const merged: Record<string, string> = previous && previous.projectCreatedAt === projectCreatedAt ? { ...previous.heads } : {};
-  for (const id of delivered) {
-    const witness = heads.get(id);
-    if (witness === undefined) return false;
-    // Re-inserting moves the photo to the newest position, so the cap below drops the stalest photos.
-    delete merged[id];
-    merged[id] = witness;
-  }
-  const entries = Object.entries(merged);
-  const record = parseRecord({ projectId, projectCreatedAt, receiptId, at,
-    heads: Object.fromEntries(entries.slice(Math.max(0, entries.length - PROJECT_DELIVERY_PHOTO_LIMIT))) });
-  if (!record) return false;
-  const records = newestRecords([record, ...all.filter(entry => entry.projectId !== projectId)], PROJECT_DELIVERY_PROJECT_LIMIT);
-  if (!records.includes(record)) return false;
-  return storedLedger.write(records);
+  if (!delivered.every(id => heads.has(id))) return false;
+  const record = parseRecord({ projectId, projectCreatedAt, receiptId, at, heads: Object.fromEntries(delivered.map(id => [id, heads.get(id)])) });
+  return record !== null && marks.change(record, stored => stored ? { ...record, heads: Object.freeze({ ...stored.heads, ...record.heads }) } : record);
 }
 
 /**
@@ -175,14 +184,11 @@ export interface WatchedFolderDeliveryInput {
  * delivered heads, as an export does, so they leave "changed since the last export". The project's
  * last receipt id is kept; no receipt is made for the folder.
  */
-export function recordWatchedFolderDelivery(input: WatchedFolderDeliveryInput): boolean {
+export async function recordWatchedFolderDelivery(input: WatchedFolderDeliveryInput): Promise<boolean> {
   const { projectId, projectCreatedAt, refs, at } = input;
-  if (refs.length === 0) return false;
-  const previous = readProjectDeliveryHeads(projectId, projectCreatedAt);
-  return recordProjectDeliveryHeads({
-    projectId, projectCreatedAt, receiptId: previous?.receiptId ?? WATCHED_FOLDER_DELIVERY_ID,
-    at: Math.max(at, previous?.at ?? 0), heads: captureDeliveryHeads(refs), delivered: refs.map(ref => ref.id),
-  });
+  const record = parseRecord({ projectId, projectCreatedAt, receiptId: WATCHED_FOLDER_DELIVERY_ID, at, heads: Object.fromEntries(captureDeliveryHeads(refs)) });
+  return record !== null && marks.change(record, stored => stored
+    ? { ...stored, at: Math.max(at, stored.at), heads: Object.freeze({ ...stored.heads, ...record.heads }) } : record);
 }
 
 /** Pure: compares the project's current photos with the heads last delivered. */
@@ -210,7 +216,7 @@ export function diffProjectDeliveryState(
   };
 }
 
-/** Same-tab changes notify directly; other tabs arrive through the storage event. */
+/** Marks read, or changed here or in another tab. */
 export function subscribeProjectDeliveryLedger(listener: () => void): () => void {
-  return storedLedger.subscribe(listener);
+  return marks.subscribe(listener);
 }

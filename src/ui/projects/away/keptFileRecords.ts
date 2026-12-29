@@ -35,7 +35,7 @@ export function recordKeptFiles(project: KeptFilesProject, written: readonly Kep
     const ref = byId.get(item.documentId);
     if (ref) refs.push(ref);
   }
-  if (refs.length > 0) recordWatchedFolderDelivery({ projectId: project.id, projectCreatedAt: project.createdAt, refs, at: Date.now() });
+  if (refs.length > 0) void recordWatchedFolderDelivery({ projectId: project.id, projectCreatedAt: project.createdAt, refs, at: Date.now() });
 }
 
 /**

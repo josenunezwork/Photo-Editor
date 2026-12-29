@@ -133,15 +133,15 @@ export interface HubProjectStanding {
 function useProjectStanding(project: LibraryProject, waiting: ProjectWaiting | null) {
   const looks = useProjectPhotoLookSnapshot(project);
   const { sameContent } = useExportRecord(project, project.documents);
-  const { overview, receipts, heads } = useProjectOverview(project, looks, sameContent);
+  const { overview, receipt, heads } = useProjectOverview(project, looks, sameContent);
   const cull = useMemo(
     () => projectCullWaiting(projectCardDocumentSummary(project.documents), project.documents.length),
     [project.documents],
   );
   const { states, fixKinds } = looks;
   const exported = useMemo(
-    () => projectIsExported({ project, documents: project.documents, receipts, heads, decisions: { lookStates: states, fixKinds }, sameContent }),
-    [project, receipts, heads, states, fixKinds, sameContent],
+    () => projectIsExported({ project, documents: project.documents, receipts: receipt ? [receipt] : [], heads, decisions: { lookStates: states, fixKinds }, sameContent }),
+    [project, receipt, heads, states, fixKinds, sameContent],
   );
   const standing = useMemo((): HubProjectStanding | null => {
     if (!overview.looksKnown || !overview.deliveryKnown) return null;

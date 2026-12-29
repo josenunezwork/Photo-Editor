@@ -290,7 +290,11 @@ async function removeOne(openLibrary: OpenLibrary, removal: Removal): Promise<bo
   };
   const steps = await Promise.allSettled([
     removeRuns(),
-    (async () => removeKeys(removal, jobIds, current !== null))(),
+    // The list these rows were in before goes first, or a move under way could put a row back.
+    (async () => {
+      removeKeys(removal, jobIds, current !== null);
+      await (await import('./projectRows')).deleteProjectRows({ projectId, projectCreatedAt });
+    })(),
     removeUnusedImportedOriginals(openLibrary, removal.originals).then(done => { if (!done) throw new Error(FAILED); }),
     removePrep(removal),
     removeSimilarShots(removal),

@@ -76,7 +76,7 @@ export function recordAggregatePresetExport(
     outcome: options.outcome,
   });
   if (options.filesSaved && options.delivered.length > 0) {
-    recordProjectDeliveryHeads({
+    void recordProjectDeliveryHeads({
       projectId: first.receipt.projectId,
       projectCreatedAt: first.receipt.projectCreatedAt,
       receiptId,

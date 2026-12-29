@@ -9,6 +9,8 @@
  * reported. The envelope is versioned; a record with any field outside the
  * schema is dropped rather than repaired. Retention: the newest
  * {@link PROJECT_EXPORT_ACTIVITY_LIMIT} attempts (see the pmreceipt ADR draft).
+ * Each project's own last receipt also has a row (`projectRows.ts`), so other
+ * projects' exports never take away what a project says about its last one.
  *
  * A running export also keeps one record in a second list ({@link PROJECT_EXPORTS_IN_FLIGHT_KEY}): the receipt it
  * would leave if its tab closed now. The tab holds a Web Lock for as long as the export runs, so whoever gets that
@@ -16,6 +18,7 @@
  */
 
 import { createLocalRecordList, isStoredTime, newestRecords } from './localRecordList';
+import { createProjectRows, type ProjectRowKey } from './projectRows';
 
 export const PROJECT_EXPORT_ACTIVITY_KEY = 'gimpshop.projectExportActivity.v1';
 export const PROJECT_EXPORT_ACTIVITY_LIMIT = 50;
@@ -91,6 +94,12 @@ const activity = createLocalRecordList({
   parse: parseProjectExportReceipt, identity: receipt => receipt.id,
 });
 
+const lastExports = createProjectRows<ProjectExportReceipt>({ kind: 'last-export', parse: parseProjectExportReceipt });
+function keepAsLast(receipt: ProjectExportReceipt): void {
+  void lastExports.change({ projectId: receipt.projectId, projectCreatedAt: receipt.projectCreatedAt },
+    stored => stored && (stored.id === receipt.id || stored.at > receipt.at) ? stored : receipt);
+}
+
 const inFlight = createLocalRecordList({
   key: PROJECT_EXPORTS_IN_FLIGHT_KEY, field: 'exports', limit: PROJECT_EXPORT_ACTIVITY_LIMIT,
   parse: value => {
@@ -105,6 +114,12 @@ export function readProjectExportActivity(): readonly ProjectExportReceipt[] {
   return activity.read();
 }
 
+/** The project's newest receipt, or null when it was never exported here. Undefined while its row is being read. */
+export function readLastProjectExport({ projectId, projectCreatedAt }: ProjectRowKey): ProjectExportReceipt | null | undefined {
+  return readProjectExportActivity().find(entry => entry.projectId === projectId && entry.projectCreatedAt === projectCreatedAt)
+    ?? lastExports.read({ projectId, projectCreatedAt });
+}
+
 /**
  * Adds one attempt's receipt, keeping the newest 50. A receipt id already stored
  * is ignored, so replaying an attempt's outcome cannot duplicate it. Returns
@@ -116,6 +131,8 @@ export function recordProjectExportReceipt(input: ProjectExportReceipt): boolean
   const existing = readProjectExportActivity();
   if (existing.some(entry => entry.id === receipt.id)) return true;
   const receipts = newestRecords([receipt, ...existing], PROJECT_EXPORT_ACTIVITY_LIMIT);
+  // Those the list has no room for go to their projects' rows first; an earlier build kept them only here.
+  for (const entry of [...existing.filter(kept => !receipts.includes(kept)).reverse(), receipt]) keepAsLast(entry);
   if (!receipts.includes(receipt)) return false;
   return activity.write(receipts);
 }
@@ -210,9 +227,10 @@ function fileInterruptedExports(): void {
  */
 export function subscribeProjectExportActivity(listener: () => void): () => void {
   const offActivity = activity.subscribe(listener);
+  const offLast = lastExports.subscribe(listener);
   const offInFlight = inFlight.subscribe(fileInterruptedExports);
   fileInterruptedExports();
-  return () => { offActivity(); offInFlight(); };
+  return () => { offActivity(); offLast(); offInFlight(); };
 }
 
 export function newProjectExportReceiptId(): string {

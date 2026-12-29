@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { IDBFactory } from 'fake-indexeddb';
+import { forgetProjectRowsForTests } from '@/lib/library/projectRows';
 import { File as NodeFile } from 'node:buffer';
 
 import { act, cleanup, renderHook } from '@testing-library/react';
@@ -6,7 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import * as batchExport from '@/lib/library/batchExport';
 import { DEFAULT_BATCH_EXPORT_SETTINGS, type BatchExportDestination } from '@/lib/library/batchExportSettings';
-import { readProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
+import { loadProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
 import { readProjectExportActivity } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
@@ -80,6 +82,8 @@ function memoryDirectory() {
 let opfs = memoryDirectory();
 beforeEach(() => {
   localStorage.clear();
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  forgetProjectRowsForTests();
   downloads.names = [];
   opfs = memoryDirectory();
   Object.defineProperty(navigator, 'storage', { configurable: true, value: { getDirectory: async () => opfs.handle } });
@@ -137,7 +141,7 @@ it('exports each part with its own photos into one ZIP, and reports them only on
   const receipts = readProjectExportActivity();
   expect(receipts).toMatchObject([{ total: 4, requested: 4, unrequested: 0, outcome: 'completed' }]);
   expect(new Set(delivered.map(entry => entry.receiptId))).toEqual(new Set([receipts[0]!.id]));
-  expect(Object.keys(readProjectDeliveryHeads(project.id, 7)!.heads).sort()).toEqual(['p0', 'p1', 'p2', 'p3']);
+  expect(Object.keys((await loadProjectDeliveryHeads({ projectId: project.id, projectCreatedAt: project.createdAt }))!.heads).sort()).toEqual(['p0', 'p1', 'p2', 'p3']);
   expect(settled?.map(entry => entry.names.get('p1'))).toEqual(['p1.png', 'p1.png']);
 });
 
@@ -145,7 +149,7 @@ it('reports nothing delivered for a ZIP stopped before it was saved', async () =
   const { delivered, settled } = await run({ kind: 'zip' }, parts, { stopAt: 4 });
   expect([delivered, downloads.names]).toEqual([[], []]);
   expect(settled?.every(entry => entry.delivered.length === 0 && entry.names.size === 0)).toBe(true);
-  expect(readProjectDeliveryHeads(project.id, 7)).toBeNull();
+  expect(await loadProjectDeliveryHeads({ projectId: project.id, projectCreatedAt: project.createdAt })).toBeNull();
 });
 
 it('keeps a finished part, and the files already written of the next, when a folder export is stopped', async () => {

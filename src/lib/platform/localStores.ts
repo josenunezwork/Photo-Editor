@@ -29,6 +29,7 @@ export const LOCAL_STORES = [
   { kind: 'indexeddb', name: 'gimpshop-project-films', holds: 'the film made in a saved project: its title, order and sound; deleted with the project', label: 'saved projects', kept: PROJECTS_KEPT },
   { kind: 'indexeddb', name: 'gimpshop-shown-outlines', holds: 'outlines a person showed for photos in a saved project; deleted with the photo or the project', label: 'saved projects', kept: PROJECTS_KEPT },
   { kind: 'indexeddb', name: 'gimpshop-ask-photo-conversations', holds: 'what was said to Ask about photos in saved projects; deleted with the photo or the project', label: 'preferences and Ask conversations' },
+  { kind: 'indexeddb', name: 'gimpshop-project-notes', holds: 'which photos each saved project exported last, as short codes, and the counts of its last export; deleted with the project', label: 'export records' },
   { kind: 'indexeddb', name: 'gimpshop-recovery', holds: 'crash-recovery records of open photos', label: 'crash recovery copies' },
   { kind: 'indexeddb', name: 'gimpshop-tile-checkpoints', holds: 'pixels of crash-recovery copies', label: 'crash recovery copies' },
   { kind: 'indexeddb', name: 'gimpshop-typed-words', holds: 'words still being typed on a photo, kept for crash recovery', label: 'unfinished typed text' },

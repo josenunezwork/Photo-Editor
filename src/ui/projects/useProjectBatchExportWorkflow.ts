@@ -438,7 +438,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
         const delivered = deliveredPhotoIds(documents, result);
         if (delivered.length > 0) {
           const heads = { projectId: targetId, projectCreatedAt: createdAt, receiptId, at: Date.now(), heads: deliveryHeads, delivered };
-          record(() => { recordProjectDeliveryHeads(heads); });
+          record(() => { void recordProjectDeliveryHeads(heads); });
         }
         writeRecord(result.termination, result);
       }

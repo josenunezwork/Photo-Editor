@@ -13,7 +13,7 @@ import {
 } from '@/lib/library/projectDeliveryLedger';
 import {
   projectExportReceiptStatus,
-  readProjectExportActivity,
+  readLastProjectExport,
   subscribeProjectExportActivity,
   type ProjectExportReceipt,
   type ProjectExportReceiptStatus,
@@ -75,10 +75,10 @@ export function useCatalogueDelivery(
   documents: readonly LibraryDocumentRef[],
   decisions: PhotoDecisions,
 ): CatalogueDelivery | null {
-  const receipts = useSyncExternalStore(subscribeDelivery, readProjectExportActivity, readProjectExportActivity);
+  const readLast = () => readLastProjectExport({ projectId: project.id, projectCreatedAt: project.createdAt });
+  const receipt = useSyncExternalStore(subscribeDelivery, readLast, readLast);
   const heads = useSyncExternalStore(subscribeDelivery,
     () => readProjectDeliveryHeads(project.id, project.createdAt), () => readProjectDeliveryHeads(project.id, project.createdAt));
-  const receipt = receipts.find(entry => entry.projectId === project.id && entry.projectCreatedAt === project.createdAt);
   const exportRecord = useExportRecord(project, documents);
   const changed = useMemo(() => heads ? withoutSameContent(diffProjectDeliveryState(projectDeliveryDiffDocuments(documents, decisions, heads), heads).changedOrNew, exportRecord.sameContent) : null,
     [documents, heads, decisions, exportRecord.sameContent]);

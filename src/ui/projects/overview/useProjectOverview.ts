@@ -3,7 +3,7 @@ import { useMemo, useRef, useSyncExternalStore } from 'react';
 import type { ProjectMethodFixKind, ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { readProjectDeliveryHeads, subscribeProjectDeliveryLedger, type ProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
-import { readProjectExportActivity, subscribeProjectExportActivity, type ProjectExportReceipt } from '@/lib/library/projectExportActivity';
+import { readLastProjectExport, subscribeProjectExportActivity, type ProjectExportReceipt } from '@/lib/library/projectExportActivity';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectPhotoLookStatus } from '@/ui/projects/useProjectPhotoLookStates';
 import { projectOverview, type ProjectOverview } from './projectOverview';
@@ -17,7 +17,6 @@ const subscribeExports = (listener: () => void) => {
 export interface ProjectOverviewView {
   readonly overview: ProjectOverview;
   readonly receipt: ProjectExportReceipt | null;
-  readonly receipts: readonly ProjectExportReceipt[];
   readonly heads: ProjectDeliveryHeads | null;
 }
 
@@ -28,10 +27,12 @@ export function useProjectOverview(project: LibraryProject, looks: {
   readonly fixKinds: ReadonlyMap<string, ProjectMethodFixKind>;
   readonly status: ProjectPhotoLookStatus;
 }, sameContent: ReadonlySet<string> | undefined): ProjectOverviewView {
-  const receipts = useSyncExternalStore(subscribeExports, readProjectExportActivity, readProjectExportActivity);
+  const readLast = () => readLastProjectExport({ projectId: project.id, projectCreatedAt: project.createdAt });
+  const lastExport = useSyncExternalStore(subscribeExports, readLast, readLast);
   const read = () => readProjectDeliveryHeads(project.id, project.createdAt);
-  const heads = useSyncExternalStore(subscribeExports, read, read);
-  const receipt = receipts.find(entry => entry.projectId === project.id && entry.projectCreatedAt === project.createdAt) ?? null;
+  const storedHeads = useSyncExternalStore(subscribeExports, read, read);
+  const deliveryRead = storedHeads !== undefined && lastExport !== undefined;
+  const heads = storedHeads ?? null, receipt = lastExport ?? null;
   // Each Keep starts a fresh read; the earlier states stay on show meanwhile, so the numbers do not blink out.
   const key = `${project.createdAt.toString()}:${project.id}`;
   const readFor = useRef<string | null>(null);
@@ -39,7 +40,7 @@ export function useProjectOverview(project: LibraryProject, looks: {
   const looksKnown = looks.status !== 'unavailable' && readFor.current === key;
   const { states, resolvedStates, fixKinds } = looks;
   const overview = useMemo(() => projectOverview({
-    documents: project.documents, lookStates: states, resolvedStates, fixKinds, looksKnown, receipt, heads, ...(sameContent ? { sameContent } : {}),
-  }), [project.documents, states, resolvedStates, fixKinds, looksKnown, receipt, heads, sameContent]);
-  return { overview, receipt, receipts, heads };
+    documents: project.documents, lookStates: states, resolvedStates, fixKinds, looksKnown, deliveryRead, receipt, heads, ...(sameContent ? { sameContent } : {}),
+  }), [project.documents, states, resolvedStates, fixKinds, looksKnown, deliveryRead, receipt, heads, sameContent]);
+  return { overview, receipt, heads };
 }

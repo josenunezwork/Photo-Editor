@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
+import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { forgetProjectRowsForTests } from '@/lib/library/projectRows';
 import { fakeLocks } from '@/test/fakeLocks';
 
 import {
@@ -10,6 +12,7 @@ import {
   beginProjectExportInFlight,
   parseProjectExportReceipt,
   projectExportReceiptStatus,
+  readLastProjectExport,
   readProjectExportActivity,
   recordProjectExportReceipt,
   subscribeProjectExportActivity,
@@ -175,4 +178,18 @@ it('gives other tabs time to see that an export ended before its lock comes free
     await vi.advanceTimersByTimeAsync(1_000);
     expect(otherTab).toHaveBeenCalledTimes(1);
   } finally { vi.useRealTimers(); }
+});
+
+it('still knows a project’s last export after 60 exports of others, also one an earlier build kept only in the list', async () => {
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  forgetProjectRowsForTests();
+  const before = receipt({ id: 'before', projectId: 'project-before', at: 1 });
+  localStorage.setItem(PROJECT_EXPORT_ACTIVITY_KEY, JSON.stringify({ version: 1, receipts: [before] }));
+  for (let index = 0; index < 60; index += 1) recordProjectExportReceipt(receipt({ id: `run-${index}`, projectId: `project-${index}`, at: 100 + index }));
+  expect(readProjectExportActivity().some(entry => entry.projectId === 'project-0')).toBe(false);
+  for (const [projectId, id] of [['project-0', 'run-0'], ['project-59', 'run-59'], ['project-before', 'before']] as const) {
+    await vi.waitFor(() => expect(readLastProjectExport({ projectId, projectCreatedAt: 10 })?.id).toBe(id));
+  }
+  await vi.waitFor(() => expect(readLastProjectExport({ projectId: 'project-0', projectCreatedAt: 11 })).toBeNull());
+  vi.unstubAllGlobals();
 });

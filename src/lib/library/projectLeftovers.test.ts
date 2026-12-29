@@ -12,6 +12,8 @@ import {
 import { deleteProjectConsistency } from './projectConsistencyDatabase';
 import { deleteProjectPrep } from './projectPhotoPrepStore';
 import type { LibraryDocumentRef, LibraryProject } from './types';
+import { recordProjectDeliveryHeads } from './projectDeliveryLedger';
+import { forgetProjectRowsForTests } from './projectRows';
 import { askPhotoConversationKey, deleteAskPhotoConversations, writeAskPhotoConversation } from './askPhotoConversations';
 
 /** The step between the committed deletion and the clean-up. A test can leave it hanging, as a closed tab does. */
@@ -170,6 +172,8 @@ async function fill(projects: readonly (readonly [Key, string])[]): Promise<void
   // Not said yet on this device, whatever an earlier one had.
   for (const each of projects) await deleteAskPhotoConversations(row(each));
   for (const [key] of projects) expect(await writeAskPhotoConversation(askPhotoConversationKey(key.id, key.createdAt, 'p'), [{ id: 'r', role: 'user', text: 'Warmer' }])).toBe(true);
+  forgetProjectRowsForTests();
+  for (const [key] of projects) expect(await recordProjectDeliveryHeads({ projectId: key.id, projectCreatedAt: key.createdAt, receiptId: 'r', at: 1, heads: new Map([['p', 'mark']]), delivered: ['p'] })).toBe(true);
   localStorage.setItem('gimpshop.runStoppedByQuit.v1', JSON.stringify(projects.map(([, tag]) => `job-${tag}`)));
   localStorage.setItem('gimpshop.runSchedule.v1', JSON.stringify(projects.filter(([key]) => key !== A_AGAIN).map(([key]) => ({ projectId: key.id }))));
 }
