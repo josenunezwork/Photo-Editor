@@ -20,7 +20,7 @@ Set: `name hidden opacity fillOpacity blendMode clipping maskOff layerColor` (la
 Read: `kind` ('group' 'picture' 'text' 'shape' 'fill' 'smart object' 'adjustment') `path parent layers shown` (it and its groups are not hidden) `left top right bottom width height` (0 by 0: nothing painted) `text fonts fontSize color colors effects adjustment hasMask embedded` ({name, data}); null when it has none; `color` is null when there are several `colors`
 `move({left | right | centerX | byX, top | bottom | centerY | byY})` groups move whole
 `put('above' | 'below' | 'inside', other)` `put('top' | 'bottom')` order · `copy()` second one right above; `copy(otherDoc)` · `remove()`
-`picture()` stored pixels · `setPicture(picture)` · `draw()` as it shows alone, also a group
+`scale(0.5)` a text or picture, from its upper left corner; text stays text · `picture()` stored pixels · `setPicture(picture)` · `draw()` as it shows alone, also a group
 `maskPicture()` · `setMask(picture)` light shows, dark or clear hides; null for none
 `setText(text)` keeps the styles; only Photoshop redraws the words · `setColor(color, {from})` text, fill, shape; `from`: which of several, or 'all'
 `setEffects(effects)` all of them, in ag-psd's words; `{...layer.effects, stroke: […]}` keeps the others; null for none

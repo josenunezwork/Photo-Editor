@@ -149,6 +149,16 @@ function shiftBlock(block: Block, shift: Shift): Block {
   } else for (const name of ['TrnfVlLs', 'nonAffineTransformVlLs']) for (const at of placesOf(data, name)) for (let corner = 0; corner < 8; corner += 1) addAt(view, at + name.length + 4 + corner * 12 + 4, corner % 2 ? shift.y : shift.x);
   return { ...block, data };
 }
+/** Larger or smaller words that stay words: their size stands in the four numbers before their place. */
+export function scaledWords(record: LayerRecord, by: number, { left, top }: { readonly left: number; readonly top: number }): LayerRecord {
+  return { ...record, blocks: record.blocks.map((block) => {
+    if (block.key !== 'TySh') return block;
+    const data = block.data.slice(), view = viewOf(data);
+    for (const at of [2, 10, 18, 26]) view.setFloat64(at, view.getFloat64(at) * by);
+    for (const [at, from] of [[34, left], [42, top]] as const) view.setFloat64(at, from + (view.getFloat64(at) - from) * by);
+    return { ...block, data };
+  }) };
+}
 export function shifted(record: LayerRecord, shift: Shift, name: string): LayerRecord {
   if (record.blocks.some(({ data, key }) => key === 'artb' || key === 'artd' || ((key === 'SoLd' || key === 'SoLE') && placesOf(data, 'filterFX').length))) throw new Error(`“${name}” is an artboard or a smart object with filters. This kit cannot move it without damage: move the other layers, or do this one in Photoshop.`);
   const { rect } = record, isEmpty = rect.right <= rect.left && rect.bottom <= rect.top, mask = record.mask.slice(), view = viewOf(mask);

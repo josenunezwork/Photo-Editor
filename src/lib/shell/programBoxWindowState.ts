@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 
 /** Layer ▸ Run a Program…, and Ask's door to it: `on` only in the Mac app when it was started with `--program-box`; without it there is neither. */
-export const useProgramBoxWindow = create<{ readonly on: boolean; readonly asked: boolean; readonly open: boolean; /** What the person asked for in Ask. */ readonly wish: string }>(() => ({ on: false, asked: false, open: false, wish: '' }));
+export const useProgramBoxWindow = create<{ readonly on: boolean; readonly asked: boolean; readonly open: boolean; /** What the person asked for in Ask. */ readonly wish: string; /** The last such wish whose result was kept, and in which photo. */ readonly kept: { readonly wish: string; readonly documentId: string } | null }>(() => ({ on: false, asked: false, open: false, wish: '', kept: null }));
 /** Asks the Mac app once whether it was started with the switch. */
 export function askProgramBoxSwitch(): void {
   void getPlatformHost().programBox?.status({}).then((reply) => { if (reply.ok && reply.value.on) useProgramBoxWindow.setState({ on: true }); });

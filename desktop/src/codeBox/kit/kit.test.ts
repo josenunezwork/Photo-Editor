@@ -64,6 +64,16 @@ it('keeps the style of each word that stays, and says when one is lost and when 
   expect(doc.saveCopy('lost.psd').notes.some((note) => note.includes('style'))).toBe(true);
 });
 
+it('makes words smaller that stay words, from their upper left corner', () => {
+  const words = doc.one('Words');
+  words.scale(0.5);
+  expect([words.kind, words.left, words.top, words.width, words.height, words.fontSize]).toEqual(['text', 2, 2, 10, 5, 6]);
+  expect(doc.saveCopy('small.psd').notes).toEqual([]);
+  const { left, text, top } = readPsd(savedAs('small.psd'), { useImageData: true }).children![1]!;
+  expect([left, top, text!.text, text!.transform]).toEqual([2, 2, 'New SALE 20%', [0.5, 0, 0, 0.5, 2, 5.5]]);
+  expect(() => words.scale(0)).toThrow('Half as large is 0.5');
+});
+
 it('finds words by any of their colors, and changes one color only when told which', () => {
   expect(doc.find({ color: '#00ff00' }).map(({ name }) => name)).toEqual(['Words']);
   expect(() => doc.one('Words').setColor('#ff0000')).toThrow("from: '#000000'");
@@ -118,5 +128,9 @@ it('turns clockwise, and finds separate patches with their places', () => {
   expect(dark(picture)).toEqual([[4, 2, 4], [0, 0, 1]]);
   expect(dark(turn(picture, 90))).toEqual([[0, 4, 4], [3, 0, 1]]);
   expect(turn(turn(picture, 90), 270).data).toEqual(picture.data);
+  // A photo that came with a message starts at any byte.
+  const odd = new Uint8ClampedArray(picture.data.length + 1);
+  odd.set(picture.data, 1);
+  expect(turn({ ...picture, data: odd.subarray(1) }, 180).data).toEqual(turn(picture, 180).data);
   expect(measure(picture).brightness).toBeCloseTo(19 / 24);
 });

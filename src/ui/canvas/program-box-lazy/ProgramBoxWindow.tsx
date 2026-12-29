@@ -165,7 +165,7 @@ function ProgramBoxSheet() {
     setButtons(programButtons()); setNaming(null); setSaved(COPY.buttonKept(name));
   };
   const changeButtons = (change: Parameters<typeof changeProgramButtons>[0], removed: ProgramButton | null) => { if (changeProgramButtons(change)) { setButtons(programButtons()); setGone(removed); } };
-  const keep = () => { const refusal = draft?.keep(); if (refusal) setTrouble(refusal); else close(); };
+  const keep = () => { const refusal = draft?.keep(); if (refusal) { setTrouble(refusal); return; } useProgramBoxWindow.setState(({ wish: asked }) => ({ open: false, kept: asked && document ? { wish: asked, documentId: document.id } : null })); };
   // The box may be reading the files for the card right now.
   const canRun = !busy && saving === null && !(hasWriter && files !== null && glance === null), saves = ended?.results.filter(({ kind }) => kind !== 'layer') ?? [];
 

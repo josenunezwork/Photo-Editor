@@ -115,7 +115,8 @@ export function turn(picture: Picture, degrees: number): Picture {
   if (![90, 180, 270].includes(degrees)) throw new Error(`turn takes 90, 180 or 270 degrees, clockwise, not ${String(degrees)}. Other turns are not possible here: say so.`);
   if (!data.length) return picture;
   const isUpright = degrees === 180, out = blankPicture(isUpright ? width : height, isUpright ? height : width, left, top);
-  const from = new Uint32Array(data.buffer, data.byteOffset, width * height), to = new Uint32Array(out.data.buffer);
+  // Bytes that came with a message may start anywhere; four at a time they are read only from every fourth place.
+  const bytes = data.byteOffset % 4 ? data.slice() : data, from = new Uint32Array(bytes.buffer, bytes.byteOffset, width * height), to = new Uint32Array(out.data.buffer);
   for (let y = 0, at = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, at += 1) {
     to[degrees === 90 ? x * height + height - 1 - y : isUpright ? width * height - 1 - at : (width - 1 - x) * height + y] = from[at]!;
   }
