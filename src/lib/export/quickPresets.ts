@@ -131,18 +131,19 @@ export const QUICK_EXPORT_PRESETS: readonly QuickExportPreset[] = [
 const MAX_FILES = 8;
 const PRESETS_KEY = 'gimpshop:export-quick-presets:v1';
 const LAST_KEY = 'gimpshop:export-last-used:v1';
-/** The same for a project's photos: a photo never goes out as one of another project did. */
+/** Last used of the see-through photos and of the others, for the Export window (`lastExportFiles.ts`). */
+const LAST_OF_KIND_KEYS = { seeThrough: 'gimpshop:export-last-used-see-through:v1', ordinary: 'gimpshop:export-last-used-ordinary:v1' };
+/** The same three for a project's photos: a photo never goes out as one of another project did. `projectLeftovers.ts` deletes them with it. */
 const PROJECT_LAST_KEY_PREFIX = 'gimpshop.projectPhotoExport.v1:';
-const projectOf = (documentId: string | null | undefined) => documentId ? photoProject.of(documentId) : undefined;
+const PROJECT_LAST_OF_KIND_PREFIXES = { seeThrough: 'gimpshop.projectPhotoExportSeeThrough.v1:', ordinary: 'gimpshop.projectPhotoExportOrdinary.v1:' };
+const projectOf = (documentId: string | null | undefined): string | undefined => documentId ? photoProject.of(documentId) : undefined;
 function lastKeyFor(documentId: string | null | undefined): string {
   const projectId = projectOf(documentId);
   return projectId ? PROJECT_LAST_KEY_PREFIX + projectId : LAST_KEY;
 }
-/** Last used of the see-through photos and of the others, for the Export window (`lastExportFiles.ts`), by project as above. */
-function kindKey(seeThrough: boolean, documentId: string | null | undefined): string {
-  const projectId = projectOf(documentId);
-  if (projectId) return (seeThrough ? 'gimpshop.projectPhotoExportSeeThrough.v1:' : 'gimpshop.projectPhotoExportOrdinary.v1:') + projectId;
-  return seeThrough ? 'gimpshop:export-last-used-see-through:v1' : 'gimpshop:export-last-used-ordinary:v1';
+function kindKeyFor(seeThrough: boolean, documentId: string | null | undefined): string {
+  const projectId = projectOf(documentId), kind = seeThrough ? 'seeThrough' : 'ordinary';
+  return projectId ? PROJECT_LAST_OF_KIND_PREFIXES[kind] + projectId : LAST_OF_KIND_KEYS[kind];
 }
 
 interface ExportMetadataOwner {
@@ -269,7 +270,9 @@ export function clearRequestedExportPreset(): void { requestedPreset = null; }
 
 /** How this photo itself went out last. */
 export const lastExportOf = (documentId: string): QuickExportPreset | null => parsePreset(lastOfPhoto.get(documentId)?.preset ?? ofSizes.exports?.read(documentId));
-export const lastExportOfKind = (seeThrough: boolean, documentId: string | null): QuickExportPreset | null => parsePreset(read(kindKey(seeThrough, documentId)));
+/** How the last see-through or ordinary photo of its project went out (or the last one outside projects). */
+export const lastExportOfKind = (seeThrough: boolean, documentId: string | null | undefined): QuickExportPreset | null =>
+  parsePreset(read(kindKeyFor(seeThrough, documentId)));
 /** How this photo went out last, else how the last photo of its project did (or the last one outside projects), by itself. */
 export function loadLastExportPreset(documentId?: string | null): QuickExportPreset | null {
   const last = parsePreset(read(lastKeyFor(documentId)));
@@ -299,7 +302,7 @@ export function saveLastExportPreset(
   try { values = normalizeExportMetadata(authored?.values); }
   catch { return false; }
   if (!write(lastKeyFor(documentId), settings)) return false;
-  if (options?.seeThrough !== undefined) write(kindKey(options.seeThrough, documentId), { ...settings, withSizes: undefined });
+  if (options?.seeThrough !== undefined) write(kindKeyFor(options.seeThrough, documentId), { ...settings, withSizes: undefined });
   lastAuthoredMetadata = authored && values ? { ...authored, values } : undefined;
   if (documentId) {
     lastOfPhoto.set(documentId, { preset: settings, authored: lastAuthoredMetadata });

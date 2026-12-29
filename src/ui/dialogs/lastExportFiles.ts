@@ -57,7 +57,8 @@ export function rememberExportRun(run: AskedRun & Pick<ExportRunRecord, 'complet
 
 const keepsSeeThrough = ({ background, format }: QuickExportPreset): boolean => background === 'transparent' && format !== 'jpeg' && format !== 'bmp';
 /** A see-through photo went out as PNG just before: no reason to write the next ordinary photo as a large PNG. */
-const isSeeThroughPng = (last: QuickExportPreset, documentId: string | null): boolean => last.format === 'png' && JSON.stringify(last) === JSON.stringify(lastExportOfKind(true, documentId));
+const isSeeThroughPng = (last: QuickExportPreset, documentId: string | null): boolean =>
+  last.format === 'png' && JSON.stringify(last) === JSON.stringify(lastExportOfKind(true, documentId));
 
 /** Last used in the Export window: how this photo went out, else the last one of its kind, else the last one. */
 export function lastExportForPhoto(documentId: string | null, seeThrough: boolean): QuickExportPreset | null {
