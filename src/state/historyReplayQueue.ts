@@ -28,6 +28,8 @@ export interface HistoryReplayQueuePorts {
     resume: (releaseUnreplayed: () => void) => void,
     onAborted?: (cause: 'superseded' | 'load-failed') => void,
   ) => () => boolean;
+  /** The step a person asked for could not be read back, so nothing moved. */
+  readonly tellNotLoaded: () => void;
 }
 
 /**
@@ -132,9 +134,10 @@ export function createHistoryReplayQueue(ports: HistoryReplayQueuePorts) {
         queuedHistorySteps = null;
         runQueued(steps, releaseUnreplayed);
       },
-      () => {
+      (cause) => {
         if (queuedHistorySteps === queue) queuedHistorySteps = null;
         reportDropped(steps);
+        if (cause === 'load-failed') ports.tellNotLoaded();
       },
     );
     queue = { steps, isCurrent };

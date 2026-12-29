@@ -757,6 +757,8 @@ export const HISTORY_MEMORY_WARNING_MESSAGE =
  */
 export const HISTORY_MEMORY_EVICTION_WARNING_MESSAGE =
   'Undo history is full — the oldest edits on this document can no longer be undone.';
+const HISTORY_STEP_NOT_LOADED_MESSAGE =
+  'This step could not be read back from your device, so nothing changed. Try again. If it fails again, the steps beyond it are lost.';
 
 /**
  * Transient signal that a geometry/creation gesture was refused by the byte-admission seam
@@ -3018,6 +3020,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     step: (direction, request) => { get()[direction](request); },
     jumpToHistory: (entryIndex, whenLoaded) => get().jumpToHistory(entryIndex, whenLoaded),
     scheduleSpilledReplayContinuation,
+    tellNotLoaded: () => {
+      nextHistoryWarningId += 1;
+      set({ historyMemoryWarning: { id: nextHistoryWarningId, message: HISTORY_STEP_NOT_LOADED_MESSAGE } });
+    },
   });
 
   const historyContainsFollowUp = (

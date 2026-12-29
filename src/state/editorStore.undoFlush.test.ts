@@ -751,6 +751,15 @@ describe('editorStore.liveStrokeAndJump', () => {
       state().setDocument(null);
     });
 
+    it('says so when a step cannot be read back, and nothing moves', async () => {
+      steps[3]!.toDisk();
+      const { history } = state();
+      state().undo('press');
+      steps[3]!.finishRead(false);
+      await vi.waitFor(() => { expect(state().historyMemoryWarning).not.toBeNull(); });
+      expect(state().history).toBe(history);
+    });
+
     it('does not step part of the way while an earlier step is still on disk', async () => {
       // Strokes 4 and 3 are in memory; Stroke 2, further down the path, is not.
       steps[1]!.toDisk();
