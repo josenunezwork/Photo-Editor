@@ -1,7 +1,7 @@
-# Draft ADR: "Replace it" replaces only what the app wrote there itself
+# ADR 2168 — "Replace it" replaces only what the app wrote there itself
 
-Status: draft (lane u5-exportmend, 2026-12-28). Decided by the lane on the owner's order; amends the `replace` rule of
-ADR 0198.
+Decided 2026-12-28 by the builder of this change on the owner's order, and kept by the session that joined it; amends the
+`replace` rule of ADR 0198.
 
 ## Context
 
