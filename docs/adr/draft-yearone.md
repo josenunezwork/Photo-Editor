@@ -17,9 +17,12 @@ conversations and the Delivered marks of 28 projects without a word.
   another project use this picture?" is one question by key. A save or an import no longer reads every project.
 - How much room the browser has left is asked between presses (`storageRoom.ts`). Chrome counts every stored file for that
   answer. With more than 2 GB free the answer is kept for ten minutes; with less, each save asks again as before.
-- `public/theme.js` reads the projects while the app loads. The first read of the Library takes them once and reads again
-  every row whose `storageRevision` has changed since. The Projects page is drawn once, with them. After 120 ms it is drawn
-  without them, as before.
+- `public/theme.js` reads the projects while the app loads, key by key: a year of them takes Chrome half as long that way as
+  in one `getAll`. The first read of the Library takes them once and reads again every row that is missing or whose
+  `storageRevision` has changed since. The page's own code is fetched in the same time. The Projects page is drawn once, with
+  them. After 120 ms it is drawn without them, as before.
+- A start reads the projects once. `startLibrary` hears other windows from before that read, and the editor stage takes its
+  listener over instead of reading everything again.
 - The check of every project against the stored pictures runs when the projects are on the screen. For those few seconds an
   import at week 52 is slower, and no slower after it.
 - Covers are read 24 at a time, so the first cards do not wait for the last.
