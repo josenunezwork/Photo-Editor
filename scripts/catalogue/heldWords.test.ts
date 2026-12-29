@@ -24,6 +24,10 @@ it('says what the last stage found, and calls only a person a scene', () => {
   expect(held(['not-separated'], guess)).toContain('could not be told from what is behind it');
   expect(held(['more-than-one-product'], guess)).toContain('more than one product');
   expect(held(['not-separated'], 'room-scene:lifestyle-source')).toContain('a scene or a person');
+  expect(held(['loose-piece', 'more-than-one-product'])).toContain('something small');
+  const residue = { source: 'a.jpg', status: 'held', reasons: ['render:background-residual', 'logo-uncertain'], methodReasons: ['logo-uncertain'] };
+  expect(heldWords({ ...residue, draft: { stage: 'prepare', outputs: [] } })).toContain('old background');
+  expect(heldWords({ ...residue, draft: { stage: 'first-outline', outputs: [] } })).toContain('Something like a logo');
 });
 
 it('formats syscall permission errors accurately without hardcoding flags and quotes shell metacharacters', () => {
