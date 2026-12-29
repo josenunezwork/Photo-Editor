@@ -38,6 +38,7 @@ function setup(opts: { run?: HotFolderRunResult; reshot?: HotFolderDeps['reshot'
     addPhoto: async () => { const documentId = `doc${++ids}`; heads.set(documentId, 'h0'); return { kind: 'added', documentId, head: 'h0' }; },
     runLook: async () => opts.run ?? 'started',
     photoHead: id => heads.get(id) ?? null,
+    keptPhotos: async ids => new Set(ids),
     exportPhoto: async id => new File([`result-${id}`], 'out.png'),
     onWritten: w => { written.push(w.output); },
     reshot: opts.reshot,

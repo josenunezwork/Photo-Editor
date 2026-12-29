@@ -17,7 +17,7 @@ import {
   analysePhotoStatistics,
   type PhotoStatistics,
 } from '@/lib/automation/agent/creativePartner/photoStatistics';
-import { withExposureEvidence } from '@/lib/automation/agent/creativePartner/photoStatisticsExposure';
+import { measureWholePhoto, withExposureEvidence } from '@/lib/automation/agent/creativePartner/photoStatisticsExposure';
 import { enhancePhoto } from '@/lib/automation/agent/creativePartner/unnamedFaults';
 import type {
   CreativeAssignmentAttemptV1,
@@ -372,7 +372,7 @@ export function computeAskStarterFallbackStatistics(document: Document, sample: 
 
   const selection = document.selection;
   if (!selection) {
-    return analyseLookPhoto({ width, height, data: rgba }, withExposureEvidence(analysePhotoStatistics(rgba, undefined, { width, height }), rgba, undefined, { width, height }));
+    return measureWholePhoto({ width, height, data: rgba });
   }
   const coverage = new Uint8Array(width * height);
   for (let y = 0; y < height; y += 1) {

@@ -91,6 +91,8 @@ export const ASK_SET_GRID_COPY = {
     const trouble = `${countNoun(failed, 'photo')} couldn’t be drafted. Try Again is on ${failed === 1 ? 'its tile' : 'their tiles'}.`;
     return drafts === 0 && !rest.unchanged?.length ? `No drafts were made. ${trouble}` : `${draftedLine(drafts, total, label, rest)} ${trouble}`;
   },
+  /** Ends the panel's line when a part of the request was not drafted, so a set never reads as finished without it. */
+  leftOut: (line: string, words: string | null) => words ? `${line} Not done: ${words}.` : line,
   /** The look proposal folded to its title row once a person asks for something. */
   showLook: 'Show',
 };
