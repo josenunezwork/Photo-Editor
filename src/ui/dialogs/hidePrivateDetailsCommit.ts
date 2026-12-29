@@ -16,6 +16,7 @@ import {
   type RgbaImageBuffer,
 } from '@/lib/pixelOps/hidePrivate/redactPixels';
 import { maskCompositeGeometry, maskGeometry } from '@/lib/layer/maskProperties';
+import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import type { Document as EditorDocument } from '@/model/Document';
 import { createId, createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -221,8 +222,21 @@ export function cleanedPageHiddenSourceRootIds(doc: EditorDocument): readonly st
   return rootIds;
 }
 
-/** A shift of a few pixels, as of Chromatic Aberration, stays inside the edge people and the finder leave round a thing. */
+/** A shift of a few pixels stays inside the edge people and the finder leave round a thing. */
 const SMALL_SHIFT_PX = 8;
+
+/**
+ * The settings that move the photo; while all of them are zero it lies where its layer holds it. A filter without a row
+ * counts as moving it. Chromatic Aberration moves red and blue only, round a photo that stays.
+ */
+const MOVED_BY: Partial<Record<AdjustmentOpType, readonly string[]>> = {
+  'lens-correction': ['main', 'edge', 'zoom'],
+  'lens-distortion': ['main', 'edge', 'zoom'],
+  twirl: ['angle'],
+  pinch: ['amount'],
+  glitch: ['amount'],
+  'chromatic-aberration': [],
+};
 
 /**
  * The first filter that shows the photo somewhere else than its layer holds it, or null. The cut goes by where layers
@@ -233,9 +247,12 @@ function filterThatBends(doc: EditorDocument): string | null {
   for (const layer of doc.layers) {
     if (!layer.visible && layer.type !== 'raster') continue;
     for (const node of layer.effects) {
-      if (!node.enabled) continue;
+      if (!node.enabled || MOVED_BY[node.type]?.every((name) => node.params[name] === 0)) continue;
+      const { category } = getOpDefinition(node.type);
+      // A blur smears to both sides of a thing that stays in its place, Radial Blur too.
+      if (category === 'Blur') continue;
       const reach = opSpatialPadPx(node, layerSourceSize(layer));
-      if (reach === null || (reach > SMALL_SHIFT_PX && getOpDefinition(node.type).category === 'Distort')) return opDisplayLabel(node.type);
+      if (reach === null || (reach > SMALL_SHIFT_PX && category === 'Distort')) return opDisplayLabel(node.type);
     }
   }
   return null;

@@ -4,6 +4,7 @@ import { createAdjustmentNode } from '@/engine/ops/registry';
 import { renderHiddenDetailsTiles, type RgbaImageBuffer } from '@/lib/pixelOps/hidePrivate/redactPixels';
 import { HIDE_PRIVATE_LAYER_NAME, type HidePrivateRect } from '@/lib/pixelOps/hidePrivate/hidePrivateTypes';
 import type { HidePrivateDetailsWorkerClient } from '@/lib/pixelOps/hidePrivate/hidePrivateDetailsWorkerClient';
+import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import { createDocument, type Document as EditorDocument } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -189,8 +190,9 @@ describe('commitHiddenDetailsToDocument', () => {
   it('says so and changes nothing under a filter that bends the photo, where the cut would miss', async () => {
     const plainPhoto = createRasterLayer({ id: 'photo', name: 'Photo', width: 64, height: 64 });
     const boxes = [{ x: 16, y: 16, w: 24, h: 24 }];
-    for (const type of ['lens-correction', 'twirl', 'waves'] as const) {
-      const photo: Layer = { ...plainPhoto, effects: [createAdjustmentNode(type)] };
+    const filter = (type: AdjustmentOpType, params = {}) => { const node = createAdjustmentNode(type); return { ...node, params: { ...node.params, ...params } }; };
+    for (const [type, params] of [['lens-correction', { main: 40 }], ['lens-correction', { zoom: 5 }], ['twirl', {}], ['waves', {}], ['polar-coords', {}]] as const) {
+      const photo: Layer = { ...plainPhoto, effects: [filter(type, params)] };
       const doc = createDocument({ name: 'Photo', width: 64, height: 64, layers: [photo], activeLayerId: photo.id });
       const { bridge, layer } = memoryBridge({ photo: plain(64, 64, GREEN) });
       await expect(hide(doc, bridge, boxes)).rejects.toThrow(/bends the photo/);
@@ -198,9 +200,11 @@ describe('commitHiddenDetailsToDocument', () => {
       expect(useEditorStore.getState().document).toBe(doc);
       expect(await hide(doc, bridge, boxes, false)).toBe(true);
     }
-    const blurred: Layer = { ...plainPhoto, effects: [createAdjustmentNode('gaussian-blur'), createAdjustmentNode('chromatic-aberration')] };
+    const still = [filter('gaussian-blur'), filter('radial-blur'), filter('chromatic-aberration', { amount: 30 }),
+      filter('lens-correction', { main: 0 }), filter('twirl', { angle: 0 })];
     const { bridge } = memoryBridge({ photo: plain(64, 64, GREEN) });
-    expect(await hide(createDocument({ name: 'Photo', width: 64, height: 64, layers: [blurred], activeLayerId: 'photo' }), bridge, boxes)).toBe(true);
+    const doc = createDocument({ name: 'Photo', width: 64, height: 64, layers: [{ ...plainPhoto, effects: still }], activeLayerId: 'photo' });
+    expect(await hide(doc, bridge, boxes)).toBe(true);
   });
 
   it('drops hidden raw source layers strictly below Cleaned Page with full GPU lifecycle, while keeping unrelated hidden layers', async () => {
