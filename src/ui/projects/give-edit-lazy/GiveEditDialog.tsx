@@ -4,8 +4,9 @@ import { clsx } from 'clsx';
 import { fittedLeftOutText } from '@/lib/effect/fittedSteps';
 import { ADJUSTMENT_PARTS, adjustmentPartOf, type AdjustmentPart } from '@/lib/effect/copiedAdjustments';
 import type { LibraryProject } from '@/lib/library/types';
+import { shortenName } from '@/lib/shell/copyFormat';
 import { openProjectHub } from '@/lib/shell/projectHub';
-import type { CopiedAdjustment } from '@/state/adjustmentClipboardStore';
+import type { CopiedAdjustment, PutOnPhoto } from '@/state/adjustmentClipboardStore';
 import { closeGiveEdit, useGiveEditStore, type GiveEditRequest } from '@/state/giveEditStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -40,6 +41,7 @@ function GiveEditBody({ onClose, open, project, request }: { onClose: () => void
     && (photoIds ? photoIds.includes(photo.id) : photo.flag !== 'reject')).map(({ photo }) => photo.id)));
   const [left, setLeft] = useState<ReadonlySet<AdjustmentPart>>(new Set());
   const [added, setAdded] = useState<ReadonlySet<CopiedAdjustment>>(new Set());
+  const [leftOn, setLeftOn] = useState<ReadonlySet<PutOnPhoto>>(new Set());
   const [run, setRun] = useState<{ readonly abort: AbortController; readonly all: number; readonly done: number; readonly isStopping: boolean; readonly refused: number } | null>(null);
 
   const parts = ADJUSTMENT_PARTS.flatMap((part) => {
@@ -47,12 +49,13 @@ function GiveEditBody({ onClose, open, project, request }: { onClose: () => void
     return labels.length > 0 ? [{ labels: [...new Set(labels)].join(', '), part }] : [];
   });
   const items = copied.items.filter((item) => (item.bound === null ? !left.has(adjustmentPartOf(item.node.type)) : added.has(item)));
+  const putOn = (copied.putOn ?? []).filter((thing) => !leftOn.has(thing));
   const shopReadyRunning = useSyncExternalStore(
     subscribeProjectShopReady,
     useCallback(() => isProjectShopReadyRunning(project.id), [project.id]),
   );
   const isAllTicked = willing.length > 0 && willing.every((id) => ticked.has(id));
-  const refusal = shopReadyRunning ? SHOP_READY_RUNNING_REFUSAL : !actions ? COPY.unavailable : items.length === 0 ? COPY.nothingChosen : ticked.size === 0 ? COPY.noPhotos : null;
+  const refusal = shopReadyRunning ? SHOP_READY_RUNNING_REFUSAL : !actions ? COPY.unavailable : items.length + putOn.length === 0 ? COPY.nothingChosen : ticked.size === 0 ? COPY.noPhotos : null;
 
   const stop = () => {
     run?.abort.abort();
@@ -68,9 +71,9 @@ function GiveEditBody({ onClose, open, project, request }: { onClose: () => void
     const target = { section: 'projects', projectId: project.id } as const;
     await (actions.leaveEditorForProjectHub?.(target) ?? openProjectHub(target));
     try {
-      const result = await giveEditToPhotos({ project, photoIds: chosen, items, actions, signal: abort.signal,
+      const result = await giveEditToPhotos({ project, photoIds: chosen, items, putOn, actions, signal: abort.signal,
         onDone: (done, refused) => setRun((current) => current && { ...current, done, refused }) });
-      if (result.given.length > 0) rememberGivenEdit({ projectId: project.id, createdAt: project.createdAt, at, fromPhotoId, photoName: copied.photoName, items, toldUpTo: at });
+      if (result.given.length > 0) rememberGivenEdit({ projectId: project.id, createdAt: project.createdAt, at, fromPhotoId, photoName: copied.photoName, items, putOn, toldUpTo: at });
       // Taken back, the edit is not the project's any more, and a later photo is not offered it.
       tellPhotosEdited(project, result, { step: COPY.step, done: COPY.given, none: COPY.givenNone }, actions, () => forgetGivenEdit(project.id));
     } catch {
@@ -124,6 +127,11 @@ function GiveEditBody({ onClose, open, project, request }: { onClose: () => void
               <Checkbox checked={added.has(item)} description={boundReasonText(item.bound, copied.photoName)} key={item.node.id} label={item.label}
                 onChange={() => setAdded((current) => toggled(current, item))} />
             )))}
+            {copied.putOn?.map((thing) => (
+              <Checkbox checked={!leftOn.has(thing)} description={COPY.putOn[thing.kind]} key={thing.layers[0]!.id} label={shortenName(thing.label, 32)}
+                onChange={() => setLeftOn((current) => toggled(current, thing))} />
+            ))}
+            {copied.putOn?.length ? <p className="col-span-2 pt-1 text-[11px] leading-4 text-secondary">{COPY.putOnPlace}</p> : null}
             {copied.leftBehind ? <p className="col-span-2 pt-1 text-[11px] leading-4 text-secondary">{fittedLeftOutText(copied.leftBehind)}.</p> : null}
           </fieldset>
           <fieldset>

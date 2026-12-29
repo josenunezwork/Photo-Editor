@@ -20,12 +20,28 @@ export interface CopiedAdjustment {
   readonly lut?: LutAsset;
 }
 
+/** Words, a shape, a badge or a placed picture that lies on a photo, as it is given to others. */
+export interface PutOnPhoto {
+  readonly kind: 'badge' | 'words' | 'shape' | 'picture';
+  /** What a person sees of it: its words, or its name. */
+  readonly label: string;
+  /** Its layers, bottom first; the one without a parent is its root. */
+  readonly layers: readonly Layer[];
+  readonly box: Readonly<{ x: number; y: number; width: number; height: number }>;
+  /** The size of the photo it lies on. */
+  readonly of: Readonly<{ width: number; height: number }>;
+  /** By layer, of its pictures; words and shapes are drawn anew at the size each photo needs. */
+  readonly pixels: ReadonlyMap<string, Readonly<{ width: number; height: number; data: Uint8Array }>>;
+}
+
 export interface CopiedAdjustments {
   readonly documentId: string;
   readonly photoName: string;
   readonly items: readonly CopiedAdjustment[];
   /** Names of those that fit only the photo they are on, so they are not among the items. */
   readonly leftBehind?: readonly string[];
+  /** Only Give This Edit takes these along; a paste is of adjustments. */
+  readonly putOn?: readonly PutOnPhoto[];
 }
 
 /** What Paste Adjustments opens for: one layer of the open photo (null: its picture), or every other open photo. */

@@ -13,6 +13,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useGiveEditStore } from '@/state/giveEditStore';
 import type { Command } from '@/state/history';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { putOnPhoto, withPhotoChosen } from './putOnPhoto';
 import { copiedOpenNextText, copiedText, giveToProjectLabel, offerOthersLabel, PASTE_ADJUSTMENTS_COPY as COPY, PASTE_REFUSAL_TEXT, pastedText, takenBackText, type PasteRefusal } from './pasteAdjustmentsCopy';
 
 type NoticeActions = Pick<CanvasActions, 'refreshTabPictures' | 'showToast'>;
@@ -53,19 +54,22 @@ export function copyAdjustments(document: Document, layerIds: readonly string[] 
 /** Copies the photo's edit and opens Give This Edit with it, in one press — falling back to open tabs outside a project. */
 export function giveEditToProject(document: Document, showToast: CanvasActions['showToast'] | undefined): void {
   if (offerEditToOthers(document)) return;
-  const copied = copyAdjustmentsOf(document);
+  const copied = copyAdjustmentsOf(withPhotoChosen(document));
   if (copied) useAdjustmentClipboardStore.setState({ copied });
-  showToast?.(copied ? COPY.noProjectPhotos : nothingCopied(document), 'refused');
+  showToast?.(copied ? COPY.noProjectPhotos : putOnPhoto(document, useEditorStore.getState().resourceBridge).length > 0 ? COPY.putOnNeedsProject : nothingCopied(document), 'refused');
 }
 
 /**
  * "Do the same to the other photos" after an edit that was made by hand: opens the choice of photos with this photo's
- * adjustments, those of its project or the open ones. False when there are no adjustments or no other photos.
+ * adjustments and, for those of its project, what was put on it. False when there is neither or no other photos.
  */
 export function offerEditToOthers(document: Document): boolean {
-  const copied = copyAdjustmentsOf(document);
+  const copied = copyAdjustmentsOf(withPhotoChosen(document)), { offerFor, placeOf } = useGiveEditStore.getState();
+  const putOn = placeOf(document.id) ? putOnPhoto(document, useEditorStore.getState().resourceBridge) : [];
+  const give = copied || putOn.length > 0
+    ? offerFor(document.id, { documentId: document.id, photoName: document.name.trim() || 'Untitled', items: [], ...copied, putOn }) : null;
+  if (give && !copied) { give.open(); return true; }
   if (!copied) return false;
-  const give = useGiveEditStore.getState().offerFor(document.id, copied);
   if (!give && !useDocumentTabsStore.getState().tabs.some(({ session }) => session?.document && session.document.id !== document.id)) return false;
   useAdjustmentClipboardStore.setState({ copied });
   if (give) give.open();
