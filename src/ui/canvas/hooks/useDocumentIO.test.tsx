@@ -2433,10 +2433,15 @@ describe('useDocumentLifecycle close ordering', () => {
       ports.compositorRef.current = { invalidate: vi.fn(), resources: { hydrateLayerResource, isLayerResourcePaged: () => true } } as never;
     }
     const { result } = renderHook(() => useDocumentLifecycle(ports));
-    await result.current.switchDocumentTab('Target');
+    const refusals: unknown[] = [];
+    // The tab strip offers to try again after a refusal. Before the change that can never work, so a person is only told.
+    await result.current.switchDocumentTab('Target', lost === 'before it' ? (seen) => {
+      if (seen.phase === 'settled' && seen.outcome.disposition === 'refused') refusals.push(seen.outcome);
+    } : undefined);
 
     expect(useDocumentTabsStore.getState()).toMatchObject({ activeTabId: 'Source', busy: false });
     expect(useEditorStore.getState().document).toBe(photo);
+    expect(refusals).toEqual([]);
     expect(showToast).toHaveBeenCalledTimes(1);
   });
 

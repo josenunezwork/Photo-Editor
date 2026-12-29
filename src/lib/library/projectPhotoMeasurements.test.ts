@@ -13,6 +13,7 @@ vi.mock('./libraryDb', () => ({
   },
 }));
 vi.mock('./projectGridThumbnails', () => ({ projectPhotoPreviewFile: async () => ports.file }));
+import { triageProjectPhotos, type PhotoUnmeasured } from './projectPhotoTriage';
 import { getProjectPhotoMeasurements as readMeasurements } from './projectPhotoMeasurements';
 
 const getProjectPhotoMeasurements = (projectId: string, options: Omit<Parameters<typeof readMeasurements>[1], 'workerFactory'> = {}) =>
@@ -49,7 +50,14 @@ it('recomputes a replaced snapshot and reports missing sources instead of invent
   expect(ports.decoded).toBe(2);
   ports.project!.documents[0] = { ...ports.project!.documents[0], source: { kind: 'snapshot', tileDocumentId: 'missing' } };
   ports.file = null;
-  expect((await getProjectPhotoMeasurements('p'))[0]).toMatchObject({ evidence: null, unavailable: expect.any(String) });
+  expect((await getProjectPhotoMeasurements('p'))[0]).toMatchObject({ evidence: null, unavailable: expect.any(String), unmeasured: 'not-reached' });
+});
+it('names the photos it left out, with the reason most of them share', () => {
+  const missed = (title: string, unmeasured: PhotoUnmeasured) => ({ id: title, title, evidence: null, unmeasured });
+  const { summary } = triageProjectPhotos([missed('Mug', 'too-slow'), missed('Lamp', 'not-reached'), missed('Vase', 'too-slow')], { kind: 'dark' });
+  expect(summary).toContain('Mug, Lamp and Vase');
+  expect(summary).toContain('took too long');
+  expect(summary).not.toContain('reached');
 });
 it('only measures selected ids and aborts without adding evidence', async () => {
   expect(await getProjectPhotoMeasurements('p', { ids: ['missing'] })).toEqual([]);

@@ -10,6 +10,7 @@ import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS } from '@/ui/layout/EditorNoticeSeat';
 import { projectDocumentLink, projectPhotoIsStale, rememberProjectDocumentLink } from './projectDocumentLinkage';
+import { findOwnWork } from './openPhotoOwnWork';
 import { projectPhotoConflictOrigin } from './projectDocumentLinkState';
 import { isProjectPhotoConflictMessage, projectLinkedFailureMessage, projectPhotoConflictMessage, PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 import { RELOAD_BUTTON_ID, setCanvasConflictTarget } from './projectPhotoConflictPlacement';
@@ -109,6 +110,9 @@ export function ProjectPhotoConflictNotice({ actions, project, photo, document, 
     reloadButton.current = node;
     if (editor) setCanvasConflictTarget(node);
   }, [editor]);
+  // Without own work a new version would only put the older photo in front.
+  const hasOwnWork = useEditorStore(() => !!document && !!tabId
+    && (!projectPhotoIsStale(document, project, photo) || findOwnWork({ tabId, document, project, photo }) !== null));
   const head = projectPhotoHead(photo);
   if (!document || !tabId || !head || (!forced && !projectPhotoIsStale(document, project, photo))) return null;
   const inactive = Boolean(busy || reloading);
@@ -116,7 +120,7 @@ export function ProjectPhotoConflictNotice({ actions, project, photo, document, 
     data-project-photo-conflict="true">
     <div className={editor ? EDITOR_NOTICE_MESSAGE_CLASS + ' focus-ring' : undefined} tabIndex={editor ? 0 : undefined}>
       <p role="alert">{projectPhotoConflictMessage(projectPhotoConflictOrigin(project, photo, document))}</p>
-      <p>{COPY.conflictEditsOpen}</p>
+      <p>{hasOwnWork ? COPY.conflictEditsOpen : COPY.conflictNothingUnsaved}</p>
       {failure ? <p role="status">{failure}</p> : null}
     </div>
     <div className={editor ? 'flex shrink-0 gap-1.5' : 'flex flex-wrap gap-1.5'}>
@@ -135,8 +139,8 @@ export function ProjectPhotoConflictNotice({ actions, project, photo, document, 
             if (button?.isConnected && (!focused || focused === globalThis.document.body)) button.focus();
           });
       }}>{COPY.reloadLatest}</button>
-      <button type="button" className={editor ? EDITOR_BUTTON : SECONDARY} aria-disabled={inactive || undefined}
-        onClick={event => { if (!inactive) onSaveAsNew(head, event); }}>{COPY.saveAsNewVersion}</button>
+      {hasOwnWork ? <button type="button" className={editor ? EDITOR_BUTTON : SECONDARY} aria-disabled={inactive || undefined}
+        onClick={event => { if (!inactive) onSaveAsNew(head, event); }}>{COPY.saveAsNewVersion}</button> : null}
     </div>
   </div>;
 }

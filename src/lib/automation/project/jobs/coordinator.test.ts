@@ -34,6 +34,7 @@ import {
   projectBatchCancellationReportSummary,
   projectBatchPartialReportSummary,
   projectBatchReportSummary,
+  type AutoResumeBlocker,
 } from './coordinator';
 import {
   hasAutomationJobAttentionCondition,
@@ -3006,17 +3007,17 @@ describe('CR9 — a rollout runs only while its session grant is alive', () => {
 
 // Each case builds a real saved Look and the first runs it on three photos: slow on a loaded machine.
 describe('pn2-auto-resume — a Look run whose tab closed continues in the next tab when safe', { timeout: 90_000 }, () => {
-  async function orphanedLookRun(options: { canAutoResume?: boolean; canClaim?: () => boolean } = {}) {
+  async function orphanedLookRun(options: { blocker?: AutoResumeBlocker; canClaim?: () => boolean } = {}) {
     const clock = 1_000;
     const { methodJobTestSetup } = await import('./projectMethodTestFixtures');
     const s = await methodJobTestSetup(() => clock);
-    const canAutoResume = vi.fn(async () => options.canAutoResume ?? true);
+    const findAutoResumeBlocker = vi.fn(async () => options.blocker ?? null);
     const coordinator = new AutomationJobCoordinator({
       database: s.database, ownerId: 'next-tab', now: () => clock, getRuntime: () => null, getProject: async () => s.project,
-      projectMethod: { readSource: s.publication.readSource }, canAutoResume,
+      projectMethod: { readSource: s.publication.readSource }, findAutoResumeBlocker,
       ...(options.canClaim ? { canClaim: options.canClaim } : {}),
     });
-    return { ...s, canAutoResume, next: coordinator };
+    return { ...s, findAutoResumeBlocker, next: coordinator };
   }
   async function closeTab(database: AutomationJobsDatabase, ownerId = 'closed-tab') {
     const claim = await database.claim('method-job', ownerId, 12_000);
@@ -3045,7 +3046,7 @@ describe('pn2-auto-resume — a Look run whose tab closed continues in the next 
     expect(await s.next.runNext(AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE)).toEqual({ status: 'idle' });
     expect((await s.database.load('method-job')).job?.status).toBe('interrupted');
     expect(s.next.autoResumeRefusal('method-job')).toBe('uncertain-ledger');
-    expect(s.canAutoResume).not.toHaveBeenCalled();
+    expect(s.findAutoResumeBlocker).not.toHaveBeenCalled();
     const notes = (await s.database.listEvents('method-job')).events
       .flatMap(event => event.payload.type === 'info' ? [autoResumeRefusalFromMessage(event.payload.message)] : []);
     expect(notes).toEqual(['uncertain-ledger']);
@@ -3071,11 +3072,15 @@ describe('pn2-auto-resume — a Look run whose tab closed continues in the next 
   });
 
   it('waits for a person when the photos cannot be read without a prompt', async () => {
-    const s = await orphanedLookRun({ canAutoResume: false });
+    const s = await orphanedLookRun({ blocker: 'photo-gone' });
     await closeTab(s.database);
     expect(await s.next.runNext(AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE)).toEqual({ status: 'idle' });
     expect((await s.database.load('method-job')).job?.status).toBe('interrupted');
-    expect(s.next.autoResumeRefusal('method-job')).toBe('sources-need-access');
+    expect(s.next.autoResumeRefusal('method-job')).toBe('photo-gone');
+    const texts = (await s.database.listEvents('method-job')).events.map(({ payload }) => payload.type === 'info' ? autoResumeRefusalFromMessage(payload.message) : null);
+    expect(texts).toContain('photo-gone');
+    // Written by versions before the reasons were told apart.
+    expect(autoResumeRefusalFromMessage('Not continued after the tab closed: sources-need-access')).toBe('sources-need-access');
   });
 
   it('stops a crash loop: a third automatic resume without progress is refused', async () => {
@@ -3095,7 +3100,7 @@ describe('pn2-auto-resume — a Look run whose tab closed continues in the next 
     const s = await orphanedLookRun();
     const freshTab = (ownerId: string) => new AutomationJobCoordinator({
       database: s.database, ownerId, now: () => 1_000, getRuntime: () => null, getProject: async () => s.project,
-      projectMethod: { readSource: s.publication.readSource }, canAutoResume: async () => true, canClaim: () => false,
+      projectMethod: { readSource: s.publication.readSource }, findAutoResumeBlocker: async () => null, canClaim: () => false,
     });
     for (const [dead, next] of [['dead-1', 'reload-1'], ['dead-2', 'reload-2']] as const) {
       await closeTab(s.database, dead);
@@ -3164,14 +3169,14 @@ describe('pn2-auto-resume — a Look run whose tab closed continues in the next 
     let clock = 1_000;
     const { methodJobTestSetup } = await import('./projectMethodTestFixtures');
     const s = await methodJobTestSetup(() => clock);
-    const canAutoResume = vi.fn(async () => true);
+    const findAutoResumeBlocker = vi.fn(async () => null);
     const next = new AutomationJobCoordinator({ database: s.database, ownerId: 'next-tab', now: () => clock, getRuntime: () => null,
-      getProject: async () => s.project, projectMethod: { readSource: s.publication.readSource }, canAutoResume });
+      getProject: async () => s.project, projectMethod: { readSource: s.publication.readSource }, findAutoResumeBlocker });
     await closeTab(s.database);
     clock += 13_000;
     expect(await next.runNext()).toEqual({ status: 'idle' });
     expect((await s.database.load('method-job')).job?.status).toBe('interrupted');
-    expect(canAutoResume).not.toHaveBeenCalled();
+    expect(findAutoResumeBlocker).not.toHaveBeenCalled();
   });
 
   it('never resumes an orphaned batch export, which has effects outside the device', async () => {
@@ -3179,13 +3184,13 @@ describe('pn2-auto-resume — a Look run whose tab closed continues in the next 
     await submit(database, project('batch-project'));
     const orphan = (await database.list()).jobs[0]!;
     expect(await database.claim(orphan.id, 'closed-tab', 12_000)).toMatchObject({ status: 'claimed' });
-    const canAutoResume = vi.fn(async () => true);
+    const findAutoResumeBlocker = vi.fn(async () => null);
     const control = vi.spyOn(database, 'resumeOrphanedRun');
     const coordinator = new AutomationJobCoordinator({ database, ownerId: 'next-tab', now: () => 1_000, getRuntime: () => runtime([]),
-      getProject: async () => project('batch-project'), projectMethod: { readSource: vi.fn() }, canAutoResume });
+      getProject: async () => project('batch-project'), projectMethod: { readSource: vi.fn() }, findAutoResumeBlocker });
     expect(await coordinator.runNext(AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE)).toEqual({ status: 'idle' });
     expect((await database.load(orphan.id)).job?.status).toBe('interrupted');
     expect(control).not.toHaveBeenCalled();
-    expect(canAutoResume).not.toHaveBeenCalled();
+    expect(findAutoResumeBlocker).not.toHaveBeenCalled();
   });
 });

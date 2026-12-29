@@ -1,0 +1,8 @@
+{
+  "lane": "mb-u5-askpairs",
+  "files": [
+    "src/lib/automation/agent/creativePartner/colorTreatments.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Two functions added that read words: one names a look together with the steps beside it, one puts black and white before warmer in a list of wishes. No code that reads, writes or renders a saved Look changed."
+}

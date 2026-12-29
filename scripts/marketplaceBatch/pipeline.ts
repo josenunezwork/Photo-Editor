@@ -3,6 +3,7 @@
 // (lane A); then set summaries, report.json, report.csv and failures-first contact sheets.
 // Every metric and verdict comes from `@/lib/marketplace`; this module only orchestrates and writes.
 import { createHash } from 'node:crypto';
+import type { Dirent } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, sep } from 'node:path';
 import { deserialize, serialize } from 'node:v8';
@@ -18,6 +19,7 @@ import {
 import { Sam31Runner } from '../generalImageWorker/sam31Runner';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
+import { isRasterImageFileName } from '@/lib/image/openableImageFile';
 import { retainProductSource } from '@/lib/marketplace/productSeparation';
 import { UsageError, type BatchArgs } from './args';
 import { CELL_IMAGE_BOX, CELL_INSET_BOX, orderCells, renderContactSheets, thumbnail, type SheetCell, type SheetRaster, type SheetVerdict } from './contactSheet';
@@ -36,6 +38,7 @@ import { batchArtifact, batchDigest, batchInput, batchJson, batchOutputRoot, bat
 import { marketplaceAnswer } from '../run/answers';
 import { photoDigests, withRunRecord, type RunRecorder } from '../run/record';
 import { replaceOutput, type MadeFor } from '../run/replaced';
+import { isCatalogueSourceFileName } from '../catalogue/catalogueFolderInput';
 import { withContinuedBatch, type BatchRun, type BatchSettings } from '../catalogue/batchContinue';
 import { findPhotoDamage, type PhotoDamage, type PhotoVerdict } from '../catalogue/photoDamage';
 import { directory, environmentError, message } from '../catalogue/storage';
@@ -67,11 +70,15 @@ export interface BatchDependencies {
   };
 }
 
+/** Something in --in that this command did not take. Without it a folder with iPhone photos would read as finished. */
+export interface LeftOutFile { readonly path: string; readonly why: 'unsupported-format' | 'subfolder-not-read' | 'not-an-image' }
+
 export interface BatchResult {
   readonly reportPath: string;
   readonly report: MarketplaceBatchReportV1;
   readonly summaryLine: string;
   readonly contactSheets: readonly string[];
+  readonly leftOut: readonly LeftOutFile[];
   /** Photos per plain answer; absent for a nested run. */
   readonly verdicts?: Readonly<Record<PhotoVerdict, number>>;
   /** Contact-sheet cell order (stem and verdict), page 1 first. */
@@ -169,14 +176,18 @@ function worstRuleText(verdict: ProfileVerdict): string {
   return verdict.profileId + ' ' + rule.rule + ' ' + (rule.value === null ? '-' : Number(rule.value.toPrecision(4)).toString());
 }
 
+const isWebp = (name: string): boolean => extname(name).toLowerCase() === '.webp';
+
 async function listInputs(inDir: string, limit: number | null, includeWebp: boolean) {
-  let names: string[];
-  try { names = await readdir(inDir); } catch (error) { throw new Error('cannot read --in ' + inDir + ': ' + (error instanceof Error ? error.message : String(error))); }
-  for (const name of names) refuseHeldOutPath(name);
-  const photos = names.filter(name => !name.startsWith('.')).sort();
-  const webp = (name: string) => extname(name).toLowerCase() === '.webp';
-  const files = photos.filter(name => INPUT_EXTENSIONS.has(extname(name).toLowerCase()) || includeWebp && webp(name));
-  return { files: limit === null ? files : files.slice(0, limit), skippedWebp: !includeWebp && limit === null ? photos.filter(webp) : [] };
+  let entries: Dirent[];
+  try { entries = await readdir(inDir, { withFileTypes: true }); } catch (error) { throw new Error('cannot read --in ' + inDir + ': ' + (error instanceof Error ? error.message : String(error))); }
+  for (const { name } of entries) refuseHeldOutPath(name);
+  const shown = entries.filter(({ name }) => !name.startsWith('.')).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+  const taken = (entry: Dirent) => !entry.isDirectory() && (INPUT_EXTENSIONS.has(extname(entry.name).toLowerCase()) || includeWebp && isWebp(entry.name));
+  const files = shown.filter(taken).map(({ name }) => name);
+  const leftOut = shown.filter(entry => !taken(entry)).map((entry): LeftOutFile => ({ path: entry.name,
+    why: entry.isDirectory() ? 'subfolder-not-read' : isRasterImageFileName(entry.name) || isCatalogueSourceFileName(entry.name) ? 'unsupported-format' : 'not-an-image' }));
+  return { files: limit === null ? files : files.slice(0, limit), leftOut: limit === null ? leftOut : [] };
 }
 
 /**
@@ -286,12 +297,13 @@ export async function runMarketplaceBatch(args: BatchArgs, deps: BatchDependenci
     return runBatch(args, deps, outDir, plan);
   }
   const settings = await batchSettings(args);
+  const { files, leftOut } = await listInputs(args.inDir, args.limit, args.includeWebp ?? false);
   return withContinuedBatch<CachedWork, BatchResult>(outDir, { stage: 'marketplace-v1', input }, settings,
     { resume: args.resume, fresh: args.fresh, log: deps.log ?? (() => undefined) },
     async (journal, run) => withRunRecord(outDir, {
       tool: 'marketplace:batch', version: [MARKETPLACE_BATCH_CLI_REVISION, HOLD_CHECK_REVISION, PLAIN_CUT_REVISION].join(' '), kind: 'make', settings,
-      photos: await photoDigests((await listInputs(args.inDir, args.limit, args.includeWebp ?? false)).files.map(key => ({ key, path: join(args.inDir, key) }))),
-      details: ['report.json', 'report.csv', 'exceptions.jsonl'],
+      photos: await photoDigests(files.map(key => ({ key, path: join(args.inDir, key) }))),
+      details: ['report.json', 'report.csv', 'exceptions.jsonl'], leftOut,
     }, recorder => runBatch(args, deps, outDir, plan, { journal, run, recorder })));
 }
 
@@ -300,7 +312,7 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
   const log = deps.log ?? (() => undefined);
   const journal = recorded?.journal;
   const layoutMode: LayoutMode = 'centre';
-  const { files, skippedWebp } = await listInputs(args.inDir, args.limit, args.includeWebp ?? false);
+  const { files, leftOut } = await listInputs(args.inDir, args.limit, args.includeWebp ?? false);
   const stems = uniqueStems(files);
   const masks = args.maskDir ? chooseMasks(stems, await readdir(args.maskDir)) : null;
   await directory(join(outDir, 'images'));
@@ -459,9 +471,9 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
     contactSheets.push(join(outDir, name));
   }
   if (recorded) {
-    const omitted: TriagePhoto[] = skippedWebp.map(photo => ({
+    const omitted: TriagePhoto[] = leftOut.filter(({ why }) => why === 'unsupported-format').map(({ path: photo }) => ({
       photo, before: join(args.inDir, photo), status: 'abstained', stage: 'intake',
-      action: 'Not read', reasons: ['WebP photos are left out: add --include-webp to take them'], severity: [],
+      action: 'Not read', reasons: [isWebp(photo) ? 'WebP photos are left out: add --include-webp to take them' : 'This command reads JPEG and PNG only'], severity: [],
     }));
     // One list for the tally, the triage page and exceptions, so a held photo is never counted as finished.
     const judged = images.map((image, index): TriagePhoto => {
@@ -482,7 +494,7 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
   const s = report.summary;
   const verdicts = { pass: 0, look: 0, held: 0 };
   for (const image of images) if (image.verdict) verdicts[image.verdict]++;
-  return { ...(deps.nested ? {} : { verdicts }), reportPath, report, contactSheets, sheetOrder, summaryLine: s.images.toString() + ' images, ' + s.checked.toString() + ' checked: ' + s.passed.toString() + ' pass, ' + s.warned.toString() + ' warn, ' + s.failed.toString() + ' fail, ' + s.errors.toString() + ' errors, ' + s.driftFailures.toString() + ' drift failures' };
+  return { ...(deps.nested ? {} : { verdicts }), reportPath, report, contactSheets, leftOut, sheetOrder, summaryLine: s.images.toString() + ' images, ' + s.checked.toString() + ' checked: ' + s.passed.toString() + ' pass, ' + s.warned.toString() + ' warn, ' + s.failed.toString() + ' fail, ' + s.errors.toString() + ' errors, ' + s.driftFailures.toString() + ' drift failures' };
 }
 
 const VERDICT_ORDER: Record<string, number> = { fail: 0, warn: 1, pass: 2 };

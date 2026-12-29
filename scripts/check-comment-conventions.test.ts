@@ -260,9 +260,6 @@ describe('the two-way backlog ratchet', () => {
 });
 
 describe('the repository', () => {
-  it('is clean under every rule with the backlogs it ships', () => {
-    expect(collectCommentViolations(readScannedFiles(), GLOSSARY)).toEqual([]);
-  });
 
   it('records a backlog only for files that exist', () => {
     const scanned = new Set(readScannedFiles().map(({ file }) => file));

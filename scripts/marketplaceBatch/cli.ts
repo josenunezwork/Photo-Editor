@@ -1,8 +1,35 @@
 // Entry logic for scripts/marketplace-batch.ts, importable by tests (exit codes 0 / 2).
+import { dirname, join } from 'node:path';
+
 import { isHelpRequest, parseBatchArgs, USAGE, UsageError } from './args';
-import { runMarketplaceBatch } from './pipeline';
+import { runMarketplaceBatch, type BatchResult, type LeftOutFile } from './pipeline';
 import { exitCodes } from '../run/exitCodes';
 import { CatalogueUsageError } from '../catalogue/spec';
+import { message } from '../catalogue/storage';
+
+const NAMES_SHOWN = 5;
+const isDiskFull = (error: unknown): boolean => (error as NodeJS.ErrnoException | null)?.code === 'ENOSPC';
+
+function leftOutText(leftOut: readonly LeftOutFile[]): string {
+  const part = (why: LeftOutFile['why'], one: string, many: string) => {
+    const names = leftOut.filter(item => item.why === why).map(item => item.path);
+    if (!names.length) return [];
+    const more = names.length - NAMES_SHOWN;
+    return [`${names.length} ${names.length === 1 ? one : many} (${names.slice(0, NAMES_SHOWN).join(', ')}${more > 0 ? ` and ${more} more` : ''})`];
+  };
+  const parts = [...part('unsupported-format', 'photo in a format this command does not take', 'photos in formats this command does not take'),
+    ...part('subfolder-not-read', 'subfolder', 'subfolders'), ...part('not-an-image', 'other file', 'other files')];
+  return parts.length ? 'Left out: ' + parts.join('; ') + '\n' : '';
+}
+
+/** The last line is what a person reads the next morning: how many photos need them, where those are, and where the pictures are. */
+function closingText({ reportPath, verdicts, leftOut }: Pick<BatchResult, 'reportPath' | 'verdicts' | 'leftOut'>): string {
+  const out = dirname(reportPath), { pass, look, held } = verdicts ?? { pass: 0, look: 0, held: 0 };
+  const open = look + held + leftOut.filter(item => item.why === 'unsupported-format').length;
+  return 'marketplace:batch wrote ' + reportPath + '\n' + leftOutText(leftOut) + `photos: ${pass} pass, ${look} look, ${held} held.`
+    + (open ? ` ${open} need${open === 1 ? 's' : ''} you: open ${join(out, 'triage.html')}.` : '')
+    + (pass + look ? ` The pictures are in ${join(out, 'images')}${look ? `; look at those of ${look} photo${look === 1 ? '' : 's'} before you use them` : ''}.` : ' No picture is ready to use.') + '\n';
+}
 
 export async function main(given: readonly string[]): Promise<number> {
   const exit = exitCodes(given), { argv } = exit;
@@ -33,17 +60,17 @@ export async function main(given: readonly string[]): Promise<number> {
         verdicts: result.verdicts,
         summaryLine: result.summaryLine,
         contactSheets: result.contactSheets,
-        ...(result.verdicts ? { verdicts: result.verdicts } : {}),
+        ...(result.leftOut.length ? { leftOut: result.leftOut } : {}),
         exitCode,
       }) + '\n');
     } else {
-      process.stdout.write('marketplace:batch wrote ' + result.reportPath + ' (' + result.summaryLine + ')\n'
-        + (result.verdicts ? 'photos: ' + result.verdicts.pass + ' pass, ' + result.verdicts.look + ' look, ' + result.verdicts.held + ' held\n' : ''));
+      process.stdout.write(closingText(result));
     }
     return exitCode;
   } catch (error) {
     exit.threw(error);
-    process.stderr.write('marketplace:batch ' + (error instanceof CatalogueUsageError ? 'refused: ' : 'failed: ') + (error instanceof Error ? error.message : String(error)) + '\n');
+    process.stderr.write('marketplace:batch ' + (error instanceof CatalogueUsageError ? 'refused: ' : 'failed: ') + (isDiskFull(error) && !args.fresh
+      ? 'Not enough disk space. Finished photos are saved: free some space, then run the same command again to go on.' : message(error)) + '\n');
     return 2;
   }
 }

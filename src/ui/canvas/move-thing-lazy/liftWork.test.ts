@@ -31,8 +31,20 @@ function lift(size: number) {
     const pixels = new Uint8ClampedArray(step.value.pixels).map((_, i) => (i % 4 === 3 ? 255 : GROUND[i % 4]!));
     step = work.next({ pixels, other: pixels.map((tone, i) => (i % 4 === 3 ? tone : 255 - tone)) });
   }
-  return { asked, lifted: step.value!, photo };
+  return { asked, lifted: step.value as LiftedThing, photo };
 }
+
+it('says why a thing cannot be taken off: see-through ground, nothing left beside it, or no fill', () => {
+  const { cut, photo } = scene(1), first = (on: PhotoPixels, what: CutThing) => liftFrom(on, on, what).next(null).value;
+  const glass = { ...photo, data: photo.data.map((tone, i) => (i % 4 === 3 ? 254 : tone)) };
+  expect(first(glass, cut)).toEqual({ refused: 'see-through' });
+  const { height, width } = photo, box = { x: 0, y: 0, w: width, h: height };
+  expect(first(photo, { width, height, data: photo.data, mask: new Float32Array(width * height).fill(1), box, at: { x: 0, y: 0 } })).toEqual({ refused: 'no-ground-left' });
+  const work = liftFrom(photo, photo, cut);
+  let step = work.next(null);
+  while (!step.done) step = work.next(null);
+  expect(step.value).toEqual({ refused: 'not-filled' });
+});
 
 it('looks for the shadow on a small ground on a large photo, and draws the ground that is kept at full size', () => {
   const plain = lift(1), large = lift(4);
