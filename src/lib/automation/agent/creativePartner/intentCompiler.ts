@@ -17,7 +17,7 @@ import { bisectSteeringIntervalV1, readComparativeSteeringV1, readSteeringFollow
 import { readCreativeAssignmentEarlierReferenceV1, withoutCreativeAssignmentEarlierReferenceV1 } from './earlierKeepWords';
 import { readWholeFrameLook } from './lightBackgroundProduct';
 import { COLOR_RANGES } from './colorRanges';
-import { KEEPS_A_COLOR_RE, keptColorOfV1, nameLookWithSteps, readColorTreatment } from './colorTreatments';
+import { KEEPS_A_COLOR_RE, keptColorOfV1, nameLookWithSteps, readColorTreatment, toneAfterColorless } from './colorTreatments';
 import { issueSubjectBackgroundCapabilityV1, subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
 import { stripCreativeAssignmentAreaPointingWordsV1 } from './regions/areaPointingWords';
 import { readCreativeAssignmentAreaPrivacyWordsV1 } from './regions/areaPrivacyWords';
@@ -2186,7 +2186,7 @@ export function creativeAssignmentNamedTreatmentV1(wording: string): Readonly<{ 
     const second = creativeAssignmentNamedTreatmentV1(words[1]!);
     if (named?.kind === 'recipe' && second?.kind === 'recipe' && named.label !== second.label) return { kind: 'recipe', label: `${named.label} and ${second.label.charAt(0).toLowerCase()}${second.label.slice(1)}` };
   }
-  const together = nameLookWithSteps(words, wish => { const { text, tokens } = read(wish); return { text, ...scanTokens(tokens) }; }, property => CREATIVE_ASSIGNMENT_STEPS_V1[property].label);
+  const together = nameLookWithSteps(words, wish => { const { text, tokens } = read(wish); return readDenoiseIntentV1(wish)?.direction === 1 ? 'less noise' : { text, ...scanTokens(tokens) }; }, property => CREATIVE_ASSIGNMENT_STEPS_V1[property].label);
   if (together) return { kind: 'recipe', label: together };
   const reading = read(wording);
   const vocabulary = CREATIVE_ASSIGNMENT_VOCABULARY_V1;
@@ -2259,7 +2259,7 @@ export function splitCreativeAssignmentSubmissionV1(text: string, hasDraftContex
     const lead = stripClauseEdges(meaningful[0]!.toLowerCase().replace(/[’‘]/gu, "'").replace(/\s+/gu, ' '));
     if (ANAPHORIC_CLAUSE_RE.test(lead)) return meaningful.slice(1);
   }
-  return meaningful.length > 0 ? meaningful : pieces;
+  return toneAfterColorless(meaningful.length > 0 ? meaningful : pieces);
 }
 
 const EXPLORATION_DIRECTIONS = ['look like winter', 'noir', 'golden hour', 'pastel', 'make it pop', 'vintage'] as const;

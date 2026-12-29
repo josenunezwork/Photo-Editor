@@ -167,4 +167,8 @@ describe('two wishes in one message', () => {
     expect(replyTo(text)).not.toBe(replyTo(first));
     expect(replyTo(text)).not.toBe(replyTo(second));
   });
+
+  it('takes the color out before it warms, so the warmth stays', () => {
+    for (const text of ['warmer, black and white', 'black and white and warmer']) expect(kinds(text), text).toEqual(['vibrance', 'temperature']);
+  });
 });

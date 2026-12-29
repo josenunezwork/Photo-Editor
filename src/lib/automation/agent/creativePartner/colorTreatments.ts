@@ -1,6 +1,5 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { COLOR_RANGES, type ColorRange } from './colorRanges';
-import { readDenoiseIntentV1 } from './geometryAndNoise';
 import { repairAskSpellingV1 } from './spellingRepair';
 
 const COMP: Readonly<Record<string, ColorRange>> = { bluer: 'blues', greener: 'greens', lusher: 'greens', redder: 'reds' };
@@ -87,12 +86,13 @@ type ReadWish<Property> = Readonly<{ text: string; properties: ReadonlyMap<Prope
  * "Brighter, black and white" is drafted whole, so it is not named by its look alone: that would hide the other step.
  * Null unless every wish is understood to its last word, because the draft leaves out what is not.
  */
-export function nameLookWithSteps<Property>(wishes: readonly string[], read: (wish: string) => ReadWish<Property>, lookName: (property: Property) => string | null | undefined): string | null {
+export function nameLookWithSteps<Property>(wishes: readonly string[], read: (wish: string) => ReadWish<Property> | 'less noise', lookName: (property: Property) => string | null | undefined): string | null {
   if (wishes.length < 2) return null;
   const looks: string[] = [], steps: string[] = [];
   for (const wish of wishes) {
-    if (readDenoiseIntentV1(wish)?.direction === 1) { steps.push('less noise'); continue; }
-    const said = read(wish), [property] = [...said.properties.keys()], result = said.text.replace(/^make (?:it|this) /u, '');
+    const said = read(wish);
+    if (said === 'less noise') { steps.push(said); continue; }
+    const [property] = [...said.properties.keys()], result = said.text.replace(/^make (?:it|this) /u, '');
     if (property === undefined || said.properties.size > 1 || said.looks.size > 0 || said.unknown || said.film || said.conflict) return null;
     const look = lookName(property);
     if (look && !said.decrease && !said.down && !said.complaint) looks.push(looks.length === 0 ? look : look.charAt(0).toLowerCase() + look.slice(1));
@@ -102,4 +102,13 @@ export function nameLookWithSteps<Property>(wishes: readonly string[], read: (wi
   if (looks.length === 0 || steps.length === 0) return null;
   const all = [...looks, ...steps];
   return `${all.slice(0, -1).join(', ')} and ${all.at(-1)!}`;
+}
+
+const COLORLESS_WISH = new RegExp(`^(?:(?:make|turn|convert) (?:it|this|that|the (?:photo|picture|image)) )?(?:in(?:to)? )?${COLORLESS}$`, 'iu');
+const TONE_WISH = /\b(?:warm|cool)(?:er|th)?\b/iu;
+/** "Warmer, black and white" is a warm gray photo. Drafted in the order said, taking the color out would take the warmth out too. */
+export function toneAfterColorless(wishes: readonly string[]): readonly string[] {
+  const colorless = wishes.findIndex(wish => COLORLESS_WISH.test(stripConversationalEdgesV1(wish)));
+  if (!wishes.slice(0, Math.max(0, colorless)).some(wish => TONE_WISH.test(wish))) return wishes;
+  return [wishes[colorless]!, ...wishes.filter((_, at) => at !== colorless)];
 }
