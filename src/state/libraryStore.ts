@@ -1145,23 +1145,23 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     const deletedAt = Date.now();
     // Shown inside the write: leaving the deleted project's page drops the order, and this step belongs to the list after it.
     await recordedWrite(id, async step => {
-    const result = await mutateProject(id, project => project.deletedAt !== undefined ? null : ({ ...project, deletedAt }), step, expectedIncarnation);
-    if (result.status !== 'changed') {
-      // Nothing was deleted here, but the row this read is the durable one: another tab
-      // may already have trashed or destroyed the project this cache still shows as live.
-      if (result.status === 'missing') projectDeletionRevision += 1;
-      set(state => ({ projects: applyProjectMutation(state.projects, id, result, true) }));
+      const result = await mutateProject(id, project => project.deletedAt !== undefined ? null : ({ ...project, deletedAt }), step, expectedIncarnation);
+      if (result.status !== 'changed') {
+        // Nothing was deleted here, but the row this read is the durable one: another tab
+        // may already have trashed or destroyed the project this cache still shows as live.
+        if (result.status === 'missing') projectDeletionRevision += 1;
+        set(state => ({ projects: applyProjectMutation(state.projects, id, result, true) }));
+        return result;
+      }
+      projectDeletionRevision += 1;
+      void import('@/lib/library/projectPhotoPrepStore').then(({ deleteProjectPrep }) => deleteProjectPrep(id, result.project.createdAt)).catch(() => undefined);
+      set(state => ({
+        projects: applyProjectMutation(state.projects, id, result, true),
+        cullRequest: state.cullRequest?.projectId === id ? null : state.cullRequest,
+        hubProjectId: state.hubProjectId === id ? null : state.hubProjectId,
+        projectAutomationProjectId: state.projectAutomationProjectId === id ? null : state.projectAutomationProjectId,
+      }));
       return result;
-    }
-    projectDeletionRevision += 1;
-    void import('@/lib/library/projectPhotoPrepStore').then(({ deleteProjectPrep }) => deleteProjectPrep(id, result.project.createdAt)).catch(() => undefined);
-    set(state => ({
-      projects: applyProjectMutation(state.projects, id, result, true),
-      cullRequest: state.cullRequest?.projectId === id ? null : state.cullRequest,
-      hubProjectId: state.hubProjectId === id ? null : state.hubProjectId,
-      projectAutomationProjectId: state.projectAutomationProjectId === id ? null : state.projectAutomationProjectId,
-    }));
-    return result;
     }, ownStep('deletedAt', null, deletedAt));
   },
 
@@ -1189,25 +1189,25 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     const at = archived ? Date.now() : null;
     // Shown inside the write, as in `deleteProject`.
     const { result } = await recordedWrite(id, async step => {
-    const result = await mutateProject(id, project => {
-      if (project.deletedAt !== undefined || (archived ? project.archivedAt !== undefined : project.archivedAt === undefined)) return null;
-      before = project.archivedAt ?? null;
-      const next = { ...project };
-      if (at !== null) next.archivedAt = at;
-      else delete next.archivedAt;
-      return next;
-    }, step);
-    projectDeletionRevision += 1;
-    const changed = result.status === 'changed';
-    // A no-op Unarchive of a live project keeps it open; a project gone or in Recently deleted never stays open.
-    const clearOpen = result.status !== 'no-op' || archived || result.project.deletedAt !== undefined;
-    set(state => ({ projects: applyProjectMutation(state.projects, id, result, true),
-      hubProjectId: clearOpen && state.hubProjectId === id ? null : state.hubProjectId,
-      ...(changed && archived ? {
-        cullRequest: state.cullRequest?.projectId === id ? null : state.cullRequest,
-        projectAutomationProjectId: state.projectAutomationProjectId === id ? null : state.projectAutomationProjectId,
-      } : {}) }));
-    return result;
+      const result = await mutateProject(id, project => {
+        if (project.deletedAt !== undefined || (archived ? project.archivedAt !== undefined : project.archivedAt === undefined)) return null;
+        before = project.archivedAt ?? null;
+        const next = { ...project };
+        if (at !== null) next.archivedAt = at;
+        else delete next.archivedAt;
+        return next;
+      }, step);
+      projectDeletionRevision += 1;
+      const changed = result.status === 'changed';
+      // A no-op Unarchive of a live project keeps it open; a project gone or in Recently deleted never stays open.
+      const clearOpen = result.status !== 'no-op' || archived || result.project.deletedAt !== undefined;
+      set(state => ({ projects: applyProjectMutation(state.projects, id, result, true),
+        hubProjectId: clearOpen && state.hubProjectId === id ? null : state.hubProjectId,
+        ...(changed && archived ? {
+          cullRequest: state.cullRequest?.projectId === id ? null : state.cullRequest,
+          projectAutomationProjectId: state.projectAutomationProjectId === id ? null : state.projectAutomationProjectId,
+        } : {}) }));
+      return result;
     }, written => ownStep('archivedAt', before, at)(written));
     return result;
   },
