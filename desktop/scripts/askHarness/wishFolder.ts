@@ -11,7 +11,7 @@ import type { KitFolder } from '../../src/codeBox/kit/folder';
 import type { Doc } from '../../src/codeBox/kit/kit';
 import { blankPicture, resize, type Picture } from '../../src/codeBox/kit/pictures';
 import { isScene, numbered, things, thingsInWords } from '../../src/codeBox/kit/things';
-import { groupsOf, leftAlone, MANY, MOST_SEEN, namesOf, numberedSheets, smallOf, type Numbered } from './manyFiles';
+import { groupsOf, leftAlone, MANY, MOST_SEEN, namesOf, oddInTable, numberedSheets, smallOf, type Numbered } from './manyFiles';
 
 const PHOTO = /\.(?:png|jpe?g|webp|tiff?)$/iu, PHOTOSHOP = /\.ps[db]$/iu;
 const list = (folder: string, under = ''): string[] => readdirSync(join(folder, under), { withFileTypes: true }).filter(({ name }) => !name.startsWith('.'))
@@ -43,9 +43,9 @@ export interface Glance { readonly words: string; readonly pictures: readonly Pi
 const MOST_LINES = 60, MOST_LETTERS = 4000;
 /** A list as the writer sees it: whole while it is short, else its beginning, and that there is more. */
 export function beginningOf(text: string): string {
-  const lines = text.trimEnd().split(/\r?\n/u), words = lines.slice(0, MOST_LINES).join('\n');
-  if (words.length > MOST_LETTERS) return `${words.slice(0, MOST_LETTERS)}\n(only the first ${MOST_LETTERS.toString()} of ${text.length.toString()} letters; readText gives all)`;
-  return lines.length <= MOST_LINES ? words : `${words}\n(only the first ${MOST_LINES.toString()} of ${lines.length.toString()} lines; readText gives all)`;
+  const lines = text.trimEnd().split(/\r?\n/u), odd = lines.length > MOST_LINES || text.length > MOST_LETTERS ? oddInTable(text) : null, also = odd ? `\n${odd}` : '', words = lines.slice(0, MOST_LINES).join('\n');
+  if (words.length > MOST_LETTERS) return `${words.slice(0, MOST_LETTERS)}\n(only the first ${MOST_LETTERS.toString()} of ${text.length.toString()} letters; readText gives all)${also}`;
+  return lines.length <= MOST_LINES ? words : `${words}\n(only the first ${MOST_LINES.toString()} of ${lines.length.toString()} lines; readText gives all)${also}`;
 }
 
 /** One picture at 640 pixels, or up to twelve on one sheet, Photoshop files as they show; of these the short list of layers, too; of other files their first lines. Of more than twelve: glanceAtMany. */
@@ -106,7 +106,7 @@ async function glanceAtMany(folder: string, names: readonly string[]): Promise<G
       } catch (error) { rows.push(`${name}: ${error instanceof Error ? error.message : 'cannot be read'}`); }
     } else say(name, beginningOf(readFileSync(join(folder, name), 'utf8')), 'readText');
   }
-  rows.unshift(`Each picture has its number in its upper left corner. The number is its place in \`files\`: picture 12 is files[11]. A program that names pictures by what you see takes these numbers. Number, name, size:\n${listed.join('\n')}`);
+  rows.unshift(`Each picture has its number in its upper left corner. The number is its place in \`files\`: picture 12 is files[11]. A program that names pictures by what you see takes these numbers. Where a picture leaves you in doubt, decide, and name it in \`say\`: nobody looks through all of them again. Number, name, size:\n${listed.join('\n')}`);
   if (unseen.length) rows.push(`On no sheet, so you have not seen them: ${namesOf(unseen)}. Look at them with a program that saves a sheet of them and gives no answer.`);
   for (const [, some] of groupsOf(docs, ({ layers }) => layers)) say(some[0]!.name, `${some[0]!.words}${some.length > 1 ? `\nLayers of the same names and kinds, with words, places and looks of their own, in ${(some.length - 1).toString()} more: ${namesOf(some.slice(1).map(({ name }) => name))}` : ''}`, 'openFile and doc.list');
   return { words: rows.join('\n'), pictures: numberedSheets(small, sheetOf) };

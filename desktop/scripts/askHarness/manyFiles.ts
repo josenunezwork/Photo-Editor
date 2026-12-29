@@ -1,6 +1,8 @@
 /** Folders of more files than anyone reads one by one: every picture small and numbered, files that are alike told as a group, and the odd ones by name. */
 import type { ProgramBoxResult } from '@/lib/automation/generalImage/capability/programBox';
 
+import { parseListTable } from '@/lib/library/products-lazy/productListTable';
+
 import { resize, type Picture } from '../../src/codeBox/kit/pictures';
 import { numbered } from '../../src/codeBox/kit/things';
 
@@ -59,4 +61,25 @@ export function leftAlone(given: readonly string[], touched: ReadonlySet<string>
   const kind = (name: string): string => (/\.ps[db]$/iu.test(name) ? 'photoshop' : /\.(?:png|jpe?g|webp|tiff?)$/iu.test(name) ? 'picture' : 'other'), about = given.filter((name) => kind(name) !== 'other' && [...touched].some((one) => kind(one) === kind(name)));
   const left = about.filter((name) => !touched.has(name));
   return about.length > MANY && left.length > 0 && left.length * 2 < about.length ? left : null;
+}
+
+/** The odd ones of a list too long to be shown whole: cells that are empty or written unlike the others, and codes that stand there more than once. Null for a text that is no table. */
+export function oddInTable(text: string): string | null {
+  const [heads, ...rows] = parseListTable(text).rows;
+  if (!heads || heads.length < 2 || rows.length < MANY) return null;
+  const shape = (cell: string): string => (/^[\d.,]+$/u.test(cell.trim()) ? '9' : cell.trim()).replace(/\d+/gu, '9').replace(/\p{Lu}/gu, 'A').replace(/\p{Ll}/gu, 'a'), lines: string[] = [];
+  heads.forEach((head, column) => {
+    const cells = rows.map((row) => row[column] ?? '').filter((cell, _, all) => cell.trim() || all.some((one) => one.trim())), filled = cells.filter((cell) => cell.trim());
+    // A column that is mostly empty holds remarks.
+    if (filled.length * 2 < rows.length) { if (filled.length) lines.push(`${head}: filled in ${filled.length.toString()} rows only, like “${filled[0]!}”`); return; }
+    const shapes = groupsOf(filled, shape), usual = shapes[0]![1].length * 10 >= filled.length * 7 ? shapes[0]![1][0]! : null, odd = usual === null ? [] : shapes.slice(1).flatMap(([, some]) => some), twice = groupsOf(filled, (cell) => cell.trim().toLowerCase()).filter(([, some]) => some.length > 1);
+    const said = [
+      cells.length > filled.length ? `empty in ${(cells.length - filled.length).toString()} rows` : '',
+      odd.length ? `${odd.length.toString()} not written like “${usual!}”: ${namesOf([...new Set(odd)].map((cell) => `“${cell}”`), 16)}` : '',
+      // Only where nearly every cell is one of a kind does a second one mean something.
+      twice.length && twice.length * 10 < filled.length && new Set(filled).size * 10 > filled.length * 8 ? `more than once: ${namesOf(twice.map(([, some]) => `“${some[0]!}”`), 16)}` : '',
+    ].filter(Boolean);
+    if (said.length) lines.push(`${head}: ${said.join('; ')}`);
+  });
+  return lines.length ? `Looked through by program, all ${rows.length.toString()} rows under the heads:\n${lines.join('\n')}\nWhere such a row leaves something open, do not let the program choose by chance: treat it on purpose, and say so.` : null;
 }

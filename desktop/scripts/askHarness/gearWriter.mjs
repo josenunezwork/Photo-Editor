@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process'; import { readFileSync, appendFileSync } from 'node:fs';
 const [model] = process.argv.slice(2), { ASK_PICTURES = '', ASK_PICTURE, ASK_PROMPT, GEAR_FIRST = 'low', GEAR_LATER = '', GEAR_LOG } = process.env;
 const text = readFileSync(ASK_PROMPT, 'utf8'), isCheck = text.includes('Nothing has reached the person yet'), task = text.slice(text.indexOf('# Your task')), isLater = task.includes('## Program ');
-const hasPhotos = /: photo, \d+x\d+/u.test(task), last = task.slice(task.lastIndexOf('## Program ')), delivered = !/did: ?'(?:refuse|ask)'|did: ?"(?:refuse|ask)"/u.test(last.slice(0, last.lastIndexOf('```')));
+const hasPhotos = /: photo, \d+x\d+|^\d+ .+\.(?:png|jpe?g|webp|tiff?) \d+x\d+$/imu.test(task), last = task.slice(task.lastIndexOf('## Program ')), delivered = !/did: ?'(?:refuse|ask)'|did: ?"(?:refuse|ask)"/u.test(last.slice(0, last.lastIndexOf('```')));
 if (isCheck && !hasPhotos && delivered) { if (GEAR_LOG) appendFileSync(GEAR_LOG, 'skipped\n'); console.log(JSON.stringify({ result: 'KEEP', usage: { input_tokens: 0, output_tokens: 0 } })); process.exit(0); }
 const pictures = (ASK_PICTURES || ASK_PICTURE || '').split('\n').filter(Boolean), effort = isLater ? GEAR_LATER : GEAR_FIRST;
 const content = [...pictures.map((p) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: readFileSync(p).toString('base64') } })), { type: 'text', text }];

@@ -5,10 +5,11 @@ import { packBoxFrame, readBoxFrame } from '../../../../src/lib/automation/gener
 
 import { makeCommands } from './commands';
 import { joinPsd, splitPsd, type LayerRecord } from './container';
+import { groupDoubles, smallCopyOf } from './doubles';
 import type { KitFolder } from './folder';
 import type { Doc } from './kit';
 import { row } from './layout';
-import { areas, change, cut, fill, measure, turn, type Picture } from './pictures';
+import { areas, change, cut, fill, measure, resize, turn, type Picture } from './pictures';
 import { arrange, isScene, things } from './things';
 
 const pixels = (color: string) => { const { data, height, width } = fill(20, 10, color); return { width, height, data }; };
@@ -206,4 +207,10 @@ it('draws changed words anew only when it can draw the old ones as the file show
 
 it('says where a part lies when a change leaves nothing of it', () => {
   expect(() => change(cut(fill(100, 100, '#ff0000'), { left: 60, top: 60, right: 80, bottom: 80 }), (r, g, b, _a, x, y) => [r, g, b, Math.hypot(x - 10, y - 10) < 10 ? 255 : 0])).toThrow(/x goes from 60 to 79/u);
+});
+
+it('knows a photo that was made smaller, and not one that only looks alike', () => {
+  const photo = change(fill(900, 600, '#808080'), (_r, _g, _b, a, x, y) => [x / 4, Math.floor(x / 90) % 2 * 200, Math.floor(y / 40) * 16, a]);
+  const alike = change(photo, (r, g, b, a, x, y) => (Math.hypot(x - 450, y - 300) < 60 ? [255, 255, 255, a] : [r, g, b, a]));
+  expect(groupDoubles([smallCopyOf('small', resize(photo, { width: 410 })), smallCopyOf('alike', alike), smallCopyOf('large', photo), smallCopyOf('tiny', resize(photo, { width: 130 }))])).toEqual([['large', 'small', 'tiny']]);
 });

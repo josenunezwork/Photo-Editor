@@ -2,6 +2,7 @@
 import type { ProgramBoxFacts } from '../../../../src/lib/automation/generalImage/capability/programBox';
 
 import { Doc } from './kit';
+import { groupDoubles, smallCopyOf, type SmallCopy } from './doubles';
 import { checkNames, findName, giveResult, movesOf, quoted, type KitFolder } from './folder';
 import { areas, blankPicture, change, checkedPicture, cut, fill, inRange, measure, readColor, resize, turn, type Picture } from './pictures';
 import { row } from './layout';
@@ -152,13 +153,19 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     } catch { return String(value); }
   };
   const print = (...values: unknown[]): void => { folder.print(values.map(shown).join(' ')); };
+  const doubles = async (paths: readonly string[] = folder.names): Promise<string[][]> => {
+    if (!Array.isArray(paths)) throw new Error('doubles takes a list of names, like files.');
+    const all: SmallCopy[] = [];
+    for (const path of paths as readonly string[]) if (PICTURE.test(path)) all.push(smallCopyOf(path, await readPicture(path)));
+    return groupDoubles(all);
+  };
   return {
     said: () => { checkNames(folder); return said; },
     names: {
       files: Object.freeze([...folder.names]), console: Object.freeze({ log: print, info: print, warn: print, error: print, debug: print }),
       fileFacts: (path: string) => awaited(fileFacts(path), 'fileFacts'),
       openFile: (path?: string) => awaited(openFile(path), 'openFile'), readPicture: (path: string) => awaited(readPicture(path), 'readPicture'), readText: (path: string) => awaited(readText(path), 'readText'),
-      newFile, savePicture, saveFile, rename, answer, words, areas, change, cut, fill, measure, resize, turn, row, arrange, things: evenThings,
+      doubles: (paths?: readonly string[]) => awaited(doubles(paths), 'doubles'), newFile, savePicture, saveFile, rename, answer, words, areas, change, cut, fill, measure, resize, turn, row, arrange, things: evenThings,
     },
   };
 }

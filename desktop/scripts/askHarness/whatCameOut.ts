@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/generalImage/capability/programBox';
 
 import { blankPicture, cut, resize, type Box, type Picture } from '../../src/codeBox/kit/pictures';
-import { groupsOf, MANY, movesInWords, namesOf, numberedSheets, smallOf, spread } from './manyFiles';
+import { groupsOf, MANY, MOST_SEEN, movesInWords, namesOf, numberedSheets, smallOf, spread, type Numbered } from './manyFiles';
 import { asPicture, beginningOf, drawn, filesIn, openHere, readGiven, sheetOf, smaller, sourceOf } from './wishFolder';
 
 export interface CameOut { readonly words: string; readonly pictures: readonly Picture[] }
@@ -78,7 +78,8 @@ async function inGroups(results: readonly ProgramBoxResult[], folder: string, gi
   for (const result of results) {
     if (result.kind !== 'picture' && result.kind !== 'photoshop') continue;
     const { after, words } = await pictureOf(result, folder, result.kind === 'photoshop' ? sourceOf(result.name, given) : null), size = after ? `${after.width.toString()}x${after.height.toString()}${clearShare(after) ? ', mostly clear and empty' : ''}` : 'cannot be drawn here';
-    all.push({ name: result.name, key: `${size}${words.replace(/\d+/gu, '#')}`, words: `${size}${words}`, picture: after ? smallOf(onSquares(smallOf(after))) : blankPicture(1, 1) });
+    const ending = `, ${result.name.split('.').at(-1)!.toLowerCase()}`;
+    all.push({ name: result.name, key: `${size}${ending}${words.replace(/\d+/gu, '#')}`, words: `${size}${ending}${words}`, picture: after ? smallOf(onSquares(smallOf(after))) : blankPicture(1, 1) });
   }
   const shown = spread(all, ON_THE_SHEET), number = new Map(shown.map((one, index) => [one, index + 1]));
   const rows = groupsOf(all, ({ key }) => key).map(([, some]) => (some.length === 1 ? `${some[0]!.name}: ${some[0]!.words}` : `${some.length.toString()} more alike, each ${some[0]!.words}\n  They are: ${namesOf(some.map(({ name }) => name), 400)}`));
@@ -87,6 +88,22 @@ async function inGroups(results: readonly ProgramBoxResult[], folder: string, gi
     rows: [...rows.slice(0, MANY), ...(rows.length > MANY ? [`${(rows.length - MANY).toString()} more results, each with a change of its own; look at them with a program that prints what you doubt.`] : []), `On the last sheet, ${shown.length < all.length ? `${shown.length.toString()} of these ${all.length.toString()}, from the darkest to the lightest` : 'these'}: ${shown.map((one) => `${number.get(one)!.toString()} ${one.name}`).join(', ')}.`],
     pictures: numberedSheets(shown.map((one) => ({ number: number.get(one)!, picture: one.picture })), sheetOf),
   };
+}
+
+/** Many pictures sorted into folders: a sheet for each folder, with the numbers they had, so that one in the wrong place stands out. */
+async function foldersSeen(results: readonly ProgramBoxResult[], folder: string, given: readonly string[]): Promise<{ name: string; picture: Picture }[]> {
+  const moves = results.flatMap((one) => (one.kind === 'move' && one.name.includes('/') ? [{ from: one.from, to: one.name.split('/').slice(0, -1).join('/') }] : []));
+  if (moves.length <= MANY || moves.length > MOST_SEEN) return [];
+  const sheets: { name: string; picture: Picture }[] = [];
+  for (const [name, some] of groupsOf(moves, ({ to }) => to)) {
+    const cells: Numbered[] = [];
+    for (const { from } of some) {
+      const photo = readGiven(folder, from);
+      if (photo && 'data' in photo) cells.push({ number: given.indexOf(from) + 1, picture: smallOf(asPicture(photo.width, photo.height, photo.data)) });
+    }
+    sheets.push(...numberedSheets(cells, sheetOf).map((picture) => ({ name, picture })));
+  }
+  return sheets;
 }
 
 export async function whatCameOut(folder: string, { answer, printed, results }: ProgramBoxOutcome): Promise<CameOut> {
@@ -114,6 +131,8 @@ export async function whatCameOut(folder: string, { answer, printed, results }: 
     }
     rows.push(`${result.name}, new${source ? `, from ${source}` : ''}: ${change ? change.words : size}${empty}.${seen}${words}`);
   }
+  const sorted = await foldersSeen(results, folder, given);
+  if (sorted.length) rows.push(`The last ${sorted.length === 1 ? 'picture shows' : `${sorted.length.toString()} pictures show`} the folders as they are now, a sheet or more for each (${sorted.map(({ name }) => name).join(', ')}): does each picture belong with the others of its folder?`);
   const others = many.size ? await inGroups([...many], folder, given) : null;
   rows.push(...others?.rows ?? []);
   const touched = new Set(results.flatMap((one) => (one.kind === 'move' ? [one.from] : one.kind === 'layer' ? [] : [sourceOf(one.name, given)]))), left = given.filter((name) => !touched.has(name));
@@ -127,6 +146,6 @@ export async function whatCameOut(folder: string, { answer, printed, results }: 
       printed ? `It printed:\n${printed}` : '',
       results.length ? `What came out, compared by program with what was given${shown.length && !others ? `, one after the other on the sheet${shown.length < results.length ? ` (the first ${shown.length.toString()} pictures; for others, look with a program that saves a small sheet of them and gives no answer)` : ''}` : ''}:\n${rows.join('\n')}` : 'It made no file and changed nothing.',
     ].filter(Boolean).join('\n'),
-    pictures: [...looks, ...(cells.length ? [sheetOf(cells, edge, across === 1 && !alone ? 4 : wide)] : []), ...others?.pictures ?? []],
+    pictures: [...looks, ...(cells.length ? [sheetOf(cells, edge, across === 1 && !alone ? 4 : wide)] : []), ...others?.pictures ?? [], ...sorted.map(({ picture }) => picture)],
   };
 }
