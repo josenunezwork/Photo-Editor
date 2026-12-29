@@ -76,10 +76,14 @@ function closelyCut(data: Uint8Array, place: PixelBox, least = SEEN): LiftedPart
   return { data: partOf({ data, width: place.w }, seen), box: { ...seen, x: place.x + seen.x, y: place.y + seen.y } };
 }
 
-/** The part `place` of the photo with what stood behind `hole` (0 to 1 over `place`) drawn in, clear outside it. Null when that cannot be told, or when the photo is see-through there. */
-function* groundBehind(photo: PhotoPixels, hole: Float32Array, place: PixelBox, onlyToLook = false): Generator<PlaceToFill, { readonly ground: Uint8Array; readonly other: Uint8Array | null } | null, FilledPlace | null> {
+/** Why a thing cannot be taken off: the mark covers nothing, the photo is see-through there, nothing is left beside it to fill from, nothing was drawn, or a guess found only a part. */
+export type LiftRefusal = 'nothing-marked' | 'see-through' | 'no-ground-left' | 'not-filled' | 'part-only';
+export interface LiftRefused { readonly refused: LiftRefusal }
+
+/** The part `place` of the photo with what stood behind `hole` (0 to 1 over `place`) drawn in, clear outside it, or why that cannot be told. */
+function* groundBehind(photo: PhotoPixels, hole: Float32Array, place: PixelBox, onlyToLook = false): Generator<PlaceToFill, { readonly ground: Uint8Array; readonly other: Uint8Array | null } | LiftRefused, FilledPlace | null> {
   const { h, w } = place, holed = boxOf(w, h, (i) => hole[i]! > LEAST_COVERAGE);
-  if (!holed) return null;
+  if (!holed) return { refused: 'nothing-marked' };
   const changed = { ...holed, x: holed.x + place.x, y: holed.y + place.y }, region = widened(changed, selectionFillMargin('texture', changed.w, changed.h), photo);
   const pixels = new Uint8ClampedArray(partOf(photo, region).buffer), state = new Uint8Array(region.w * region.h).fill(FILL_KNOWN);
   let known = 0;
@@ -87,15 +91,15 @@ function* groundBehind(photo: PhotoPixels, hole: Float32Array, place: PixelBox, 
     for (let i = 0; i < state.length; i += 1) state[i] = pixels[i * 4 + 3]! >= least ? FILL_KNOWN : FILL_IGNORED;
     for (let y = 0; y < changed.h; y += 1) for (let x = 0; x < changed.w; x += 1) if (hole[(y + holed.y) * w + x + holed.x]! > LEAST_COVERAGE) {
       const at = (y + changed.y - region.y) * region.w + x + changed.x - region.x;
-      if (pixels[at * 4 + 3] !== 255) return null;
+      if (pixels[at * 4 + 3] !== 255) return { refused: 'see-through' };
       state[at] = FILL_HOLE;
     }
     known = state.reduce((sum, is) => sum + Number(is === FILL_KNOWN), 0);
     if (known > 0) break;
   }
-  if (known === 0) return null;
+  if (known === 0) return { refused: 'no-ground-left' };
   const answer = yield { fill: { w: region.w, h: region.h }, pixels, state, onlyToLook };
-  if (!answer) return null;
+  if (!answer) return { refused: 'not-filled' };
   const laid = (filled: Uint8ClampedArray): Uint8Array => {
     const ground = partOf(photo, place);
     for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
@@ -163,14 +167,14 @@ function thingWithShadow({ h, w, x: left, y: top }: PixelBox, whole: PhotoPixels
 
 /**
  * Takes `cut` off `photo`: the thing with its shadow, and the place it leaves. The fill has a worker of its own, so each
- * step hands out a place to fill and goes on with the answer. `look` is a small copy of the photo, and `guessed` a mark made without the object finder. Null when it cannot be done.
+ * step hands out a place to fill and goes on with the answer. `look` is a small copy of the photo, and `guessed` a mark made without the object finder.
  */
-export function* liftFrom(photo: PhotoPixels, look: PhotoPixels, cut: CutThing, guessed = false): Generator<PlaceToFill, LiftedThing | null, FilledPlace | null> {
+export function* liftFrom(photo: PhotoPixels, look: PhotoPixels, cut: CutThing, guessed = false): Generator<PlaceToFill, LiftedThing | LiftRefused, FilledPlace | null> {
   // On even ground nothing has to be drawn: the photo is taken apart.
   const split = splitPhoto(photo, look, cut, guessed);
   if (split && split !== 'part') return { ground: closelyCut(split.ground.data, split.ground.box, SEEN_APART), thing: closelyCut(split.thing.data, split.thing.box, SEEN_APART), otherGround: null, hardPlace: false };
   // On other ground nothing tells what a guess left out, and a piece torn off is worse than none.
-  if (guessed && (split === 'part' || isTorn(inSmall(look, cut, photo.width / look.width), look))) return null;
+  if (guessed && (split === 'part' || isTorn(inSmall(look, cut, photo.width / look.width), look))) return { refused: 'part-only' };
   const { height, width } = photo, beside = darkBeside(look, cut, width), rim = Math.max(2, Math.round(Math.max(width, height) * RIM));
   const zoom = beside?.zoom ?? 1, found = beside && boxOf(beside.width, beside.height, (i) => beside.mask[i]! > 0);
   const left = Math.min(cut.at.x, found ? Math.floor(found.x * zoom) : Infinity), top = Math.min(cut.at.y, found ? Math.floor(found.y * zoom) : Infinity);
@@ -199,9 +203,9 @@ export function* liftFrom(photo: PhotoPixels, look: PhotoPixels, cut: CutThing, 
   const factor = Math.max(1, Math.floor(zoom)), small = dark && factor > 1 ? shrunk(photo, own, place, factor) : { photo, hole: own, place };
   const smallCells: Cells = { columns, rows, w: small.place.w, h: small.place.h };
   const bare = dark && (yield* groundBehind(small.photo, holeWith(small.hole, dark, smallCells), small.place, factor > 1));
-  const shadow = bare && dark && shadowIn(dark, covered, partOf(small.photo, small.place), bare.ground, smallCells);
-  const behind = factor === 1 && shadow?.all ? bare : yield* groundBehind(photo, holeWith(own, shadow && shadow.mask, cells), place);
-  if (!behind) return null;
+  const shadow = bare && 'ground' in bare && dark ? shadowIn(dark, covered, partOf(small.photo, small.place), bare.ground, smallCells) : null;
+  const behind = factor === 1 && shadow?.all && bare ? bare : yield* groundBehind(photo, holeWith(own, shadow && shadow.mask, cells), place);
+  if ('refused' in behind) return behind;
   const seen = boxOf(cut.width, cut.height, (i) => cut.mask[i]! >= 0.5)!, x = seen.x + cut.at.x, y = seen.y + cut.at.y;
   const taken = own.reduce((sum, share) => sum + share, 0);
   return {
