@@ -1,4 +1,4 @@
-# ADR 2169 — What is open or running takes Undo, before any older step
+# ADR 2175 — What is open or running takes Undo, before any older step
 
 - Status: accepted
 - Date: 2026-12-28
