@@ -202,7 +202,7 @@ export function startProjectIdlePrep(initial: LibraryProject, options: ProjectId
       // A denied, missing or host-less read skips the photo with no worker work and no write.
       let folderFile = null as File | null;
       if (ref.source.kind === 'folder') {
-        const read = await readLinkedFile(ref.source, { prompt: false }).catch(() => null);
+        const read = await readLinkedFile(ref.source, { mustBe: 'whatever-is-there', prompt: false }).catch(() => null);
         signal.throwIfAborted();
         if (!read?.ok) return;
         folderFile = read.file;

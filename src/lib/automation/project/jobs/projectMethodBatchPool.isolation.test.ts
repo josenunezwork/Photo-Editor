@@ -10,7 +10,8 @@ import {
 } from './projectMethodBatchPool';
 import { applyProjectMethodItems } from './projectMethodApplyParallel';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
-import { hostProjectWorkBudget, PROJECT_WORK_SLACK_BYTES, projectWorkBudgetBytes, type ProjectWorkBudget } from './projectMethodMemoryBudget';
+import { macWorkRoomBytes } from '@/lib/platform/workingRoom';
+import { hostProjectWorkBudget, PROJECT_WORK_SLACK_BYTES, type ProjectWorkBudget } from './projectMethodMemoryBudget';
 import { readProjectMethodPlan } from './projectMethodPlan';
 import { projectMethodSource } from './projectMethodTypes';
 import type { ProjectMethodWorkerOutcome, ProjectMethodWorkerRequest, ProjectMethodWorkerResponse } from './projectMethodBatchProtocol';
@@ -498,7 +499,7 @@ it('gives idle workers back when memory is short and keeps the one the next phot
 
 it('gives the Mac app a budget from 16 GB of RAM up, and Review the same workers with it as without', () => {
   const GIB = 1024 ** 3;
-  expect([null, 8, 15.9, 16, 32, 64].map(ram => projectWorkBudgetBytes(ram === null ? null : ram * GIB)))
+  expect([null, 8, 15.9, 16, 32, 64].map(ram => macWorkRoomBytes(ram === null ? null : ram * GIB)))
     .toEqual([null, null, null, 2 * GIB, 4 * GIB, 6 * GIB]);
   const input = { hardwareConcurrency: 18, deviceMemoryGiB: 32, jsHeapLimitBytes: null, maxTargetPixels: 12_000_000, targetCount: 12 };
   const shared = computeProjectBatchPoolLimits({ ...input, shared: { byteLimit: 6 * GIB, hasRoom: () => true } });

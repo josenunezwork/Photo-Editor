@@ -1,6 +1,6 @@
 import type { ReadbackPixels } from '@/engine/CompositorReadback';
 import { AGENT_SPECULATIVE_RENDER_MAX_SOURCE_PIXELS_V1 } from '@/lib/automation/agent/ghost/agentSpeculativeRenderLimits';
-import { CREATIVE_MAX_CANDIDATES_V1, type CreativeRetainedDirectionV1, type CreativeDirectionDocumentInputV1, type CreativeDocumentBuildResultV1, type CreativeTypedCandidateDocumentInputV1 } from './creativeSessionTypes';
+import { type CreativeDocumentBuildResultV1, type CreativeTypedCandidateDocumentInputV1 } from './creativeSessionTypes';
 import { creativePlainRasterSourceV1 } from './candidateInitialDocumentV1';
 import { mapCreativeTypedCandidateV1 } from './instrumentCatalogV1';
 
@@ -22,11 +22,6 @@ export function buildCreativeTypedCandidateDocumentV1(input: CreativeTypedCandid
     affectedEffectNodeIds: Object.freeze(effects.map(effect => effect.id)) };
 }
 
-export function buildCreativeDirectionDocumentV1(input: CreativeDirectionDocumentInputV1): CreativeDocumentBuildResultV1 {
-  return buildCreativeTypedCandidateDocumentV1({ sourceDocument: input.sourceDocument,
-    sourceLayerId: input.sourceLayerId, treatment: { templateId: input.directionId }, ownedEffectIds: [input.ownedEffectId] });
-}
-
 /**
  * Root-frozen engineering nonduplicate guard, not a creative-quality judgment:
  * >=1% of jointly opaque pixels differ by >=2 encoded RGB levels. Callers pass
@@ -46,24 +41,4 @@ export function creativeDirectionFramesDetectablyDifferV1(left: ReadbackPixels, 
       || Math.abs(left.data[i + 2]! - right.data[i + 2]!) >= 2) changed += 1;
   }
   return changed > 0 && changed * 100 >= opaque;
-}
-
-/** Retain input order; never fill missing/indistinguishable choices with a preset. */
-export function selectCreativeDistinctDirectionsV1(
-  referenceCandidateId: string,
-  referenceFrame: ReadbackPixels,
-  offers: readonly CreativeRetainedDirectionV1[],
-  renderedFrames: ReadonlyMap<string, ReadbackPixels>,
-): readonly CreativeRetainedDirectionV1[] {
-  if (offers.length > CREATIVE_MAX_CANDIDATES_V1) return Object.freeze([]);
-  const selected: CreativeRetainedDirectionV1[] = [];
-  for (const offer of offers) {
-    if (offer.referenceCandidateId !== referenceCandidateId || offer.candidateId === referenceCandidateId
-      || selected.some(other => other.candidateId === offer.candidateId || other.directionId === offer.directionId)) continue;
-    const frame = renderedFrames.get(offer.candidateId);
-    if (!frame || !creativeDirectionFramesDetectablyDifferV1(referenceFrame, frame)
-      || selected.some(other => !creativeDirectionFramesDetectablyDifferV1(renderedFrames.get(other.candidateId)!, frame))) continue;
-    selected.push(offer);
-  }
-  return Object.freeze(selected);
 }

@@ -5,6 +5,7 @@ import { exportResizeDimensions } from '@/lib/export/exportOptions';
 import { readBlobAiMark } from '@/lib/export/blobAiMark';
 import { readFileAiMark } from '@/lib/export/fileAiMark';
 import { PNG_SIGNATURE } from '@/lib/image/encodedDimensions';
+import { sniffForeignImageFile } from '@/lib/image/foreignImageFormat';
 import { jpegFileWithXmpOrientation } from '@/lib/image/jpegXmpOrientation';
 import { inspectPlainPngBytes } from '@/lib/image/plainPng';
 import { aiMarkChoice } from '@/lib/layer/aiMark';
@@ -23,6 +24,7 @@ import {
   resolveBatchExportLongEdgePx,
   type BatchExportSettings,
 } from '@/lib/library/batchExportSettings';
+import { REPLACED_FILE_ERROR } from '@/lib/library/linkedSource';
 import { loadProjectDocumentComposite, projectDocumentAiMark } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { projectExportOriginalSource, readProjectExportOriginalSource } from '@/ui/projects/projectEditExport';
@@ -61,6 +63,8 @@ async function decodeProjectPhoto(
   // normalizes through an explicit sRGB surface before sRGB-tagged encoding.
   let bitmap: ImageBitmap;
   try {
+    // The browser would read this one, but sideways.
+    if (await sniffForeignImageFile(file) === 'turned-webp') throw new Error('This WebP is stored turned.');
     bitmap = await createImageBitmap(file, {
       colorSpaceConversion: 'default',
       imageOrientation: 'from-image',
@@ -190,14 +194,12 @@ export async function exportConfiguredProjectPhotoDetailed(
     pixels = keptPicture ?? await loadProjectDocumentComposite(ref.source.tileDocumentId);
     aiMade = await projectDocumentAiMark(ref.source.tileDocumentId);
   } else {
-    const sourceFile = original
-      ? await readProjectExportOriginalSource(original).catch((error: unknown) => {
-          if (error instanceof Error && error.message === PROJECT_LINKED_COPY.exportReadDenied) {
-            throw new BatchExportRefusal(error.message, { cause: error });
-          }
-          throw error;
-        })
-      : await resolveSavedFile(ref);
+    const sourceFile = await (original ? readProjectExportOriginalSource(original, ref) : resolveSavedFile(ref)).catch((error: unknown) => {
+      if (error instanceof Error && ((original && error.message === PROJECT_LINKED_COPY.exportReadDenied) || error.name === REPLACED_FILE_ERROR)) {
+        throw new BatchExportRefusal(error.message, { cause: error });
+      }
+      throw error;
+    });
     if (!sourceFile || !await current()) return null;
     const signature = new Uint8Array(await sourceFile.slice(0, PNG_SIGNATURE.length).arrayBuffer());
     if (!await current()) return null;

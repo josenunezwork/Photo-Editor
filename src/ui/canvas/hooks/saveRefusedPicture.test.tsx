@@ -10,6 +10,8 @@ import { AdjustmentAreaRefusedError } from '@/engine/ops/adjustmentAreaTextures'
 import { createEmptyDocumentTab, type DocumentTabSession } from '@/lib/document/documentTabs';
 import { downloadBlob } from '@/lib/export/exportFormats';
 import { loadProjectsStrict } from '@/lib/library/libraryDb';
+import { primeDeviceMemoryFromHost, resetDeviceMemoryForTests } from '@/lib/platform/deviceMemoryBudget';
+import { installPlatformHost, webPlatformHost } from '@/lib/platform/host/platformHost';
 import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -25,20 +27,15 @@ import { useDocumentIO, useDocumentLifecycle, type DocumentIOPorts, type Documen
 
 vi.mock('@/lib/export/exportFormats', async (original) => ({ ...await original<typeof import('@/lib/export/exportFormats')>(), downloadBlob: vi.fn() }));
 
-// This environment draws no canvas; what is drawn is not the matter here, only whether there was something to draw.
-vi.mock('@/ui/canvas/snapshot/snapshotEncode', async (original) => ({ ...await original<typeof import('@/ui/canvas/snapshot/snapshotEncode')>(), prepareBoundedPngSource: ({ width, height }: { width: number; height: number }) => ({ canvas: null, width, height }) }));
-vi.mock('@/ui/canvas/snapshot/photoThumbnailEncode', async (original) => ({ ...await original<typeof import('@/ui/canvas/snapshot/photoThumbnailEncode')>(), encodeStoredPicture: async () => 'data:image/png;base64,YQ==' }));
-
 const editor = useEditorStore.getState(), library = useLibraryStore.getState();
 const pixels = (value: number) => ({ width: 2, height: 2, data: new Uint8Array(16).fill(value) });
 let document: Document;
 
-/** The app's two saves over a card that refuses every area. `small`: the project's small picture is refused too. `ownPicture`: the save takes that one itself. */
-function app(ownPicture = false) {
+/** The app's two saves over a card that refuses every area. `small`: the project's small picture is refused too. */
+function app() {
   const card = { refuses: true, small: true, refuses16Bits: false, edits: 0 };
   const compositorRef = { current: {
     readCompositePixelsSrgb: () => { if (card.refuses) throw new AdjustmentAreaRefusedError(); return pixels(149 + card.edits); },
-    captureCompositeSample: () => pixels(149),
     readLayerPixelsSrgb: () => pixels(71 + card.edits),
     readMaskPixelsSrgb: () => null,
     readLayerHalfPixels: () => {
@@ -72,7 +69,7 @@ function app(ownPicture = false) {
     // This environment draws no canvas, so only the small picture is stood in for.
     return saveCurrentDocument({ ...actions, capturePhotoAtSave: taken => ({
       ...capturePhotoAtSave(taken, { compositor: compositorRef.current, savedSelections: undefined, tabId: 'source', holdsUnchanged: () => true, noteStoredVersion: vi.fn(), showToast }),
-      ...(ownPicture ? {} : { thumbnail: photoWhileOpen(taken, actions).thumbnail }),
+      thumbnail: photoWhileOpen(taken, actions).thumbnail,
     }) });
   };
   return { card, save, saveFile: () => lifecycle.current.saveProject('photo.gimpshop'), showToast };
@@ -171,14 +168,64 @@ it('still saves the whole photo to a project file while the card refuses', async
   expect(Object.keys(file).filter(name => name.endsWith('.png'))).toHaveLength(1);
 });
 
-it('says that a photo is too large to save with its layers, and does not blame the graphics card', async () => {
-  document = createDocument({ id: 'photo', name: 'Photo', width: 6000, height: 4000,
-    layers: Array.from({ length: 7 }, (_, at) => createRasterLayer({ id: `layer-${at}`, name: 'Layer', width: 6000, height: 4000 })) });
+it('says that a photo is too large for its layers, and does not blame the graphics card', async () => {
+  const layers = ['a', 'b', 'c', 'd'].map(id => createRasterLayer({ id, name: id, width: 8660, height: 5773 }));
+  document = createDocument({ id: 'photo', name: 'Photo', width: 8660, height: 5773, layers });
   useEditorStore.getState().setDocument(document, { dirty: true });
-  useDocumentTabsStore.getState().publish([{ ...createEmptyDocumentTab('source'), kind: 'document', title: 'Photo', dirty: true,
-    session: useEditorStore.getState().captureDocumentSession() }], 'source');
-  const { save, showToast } = app(true);
+  const { card, save, showToast } = app();
+  card.refuses = false;
   expect(await save()).toBe(false);
-  expect(showToast.mock.lastCall!.slice(0, 2)).toEqual([COPY.tooLarge, 'error']);
-  expect(await versions()).toEqual([]);
+  expect(showToast.mock.lastCall!.slice(0, 2)).toEqual([COPY.tooLargeWithLayers, 'error']);
+  expect(await photos()).toEqual([]);
+
+  // Its small picture is still drawn: without one the save ends as a refusal of the graphics card.
+  const captureCompositeSample = vi.fn(() => pixels(1));
+  capturePhotoAtSave(document, { compositor: { captureCompositeSample } as unknown as Compositor, savedSelections: undefined, tabId: 'source',
+    holdsUnchanged: () => true, noteStoredVersion: vi.fn(), showToast });
+  expect(captureCompositeSample).toHaveBeenCalledOnce();
+});
+
+it('defers reading 50 MP layered photos on a >= 16 GB Mac instead of reading all layers at once, while refusing on web and 8 GB', async () => {
+  const GIB = 1024 ** 3;
+  const bigLayers = Array.from({ length: 5 }, (_, i) => createRasterLayer({ id: `l-${i}`, name: `Layer ${i}`, width: 8660, height: 5773 }));
+  const bigDoc = createDocument({ id: 'big-50mp', name: 'Big 50MP', width: 8660, height: 5773, layers: bigLayers });
+  const readLayer = vi.fn(() => pixels(1));
+  const captureThumb = vi.fn(() => pixels(2));
+  const fakeCompositor = {
+    captureCompositeSample: captureThumb,
+    readCompositePixelsSrgb: vi.fn(() => pixels(3)),
+    readLayerPixelsSrgb: readLayer,
+    readMaskPixelsSrgb: () => null,
+    maskIsGone: () => false,
+  } as unknown as Compositor;
+  const ports = { compositor: fakeCompositor, savedSelections: undefined, tabId: 'source', holdsUnchanged: () => true, noteStoredVersion: vi.fn(), showToast: vi.fn() };
+
+  try {
+    // Browser: refuses without reading layers, still captures thumbnail so `store` reports capacity instead of graphics memory.
+    const webCapture = capturePhotoAtSave(bigDoc, ports);
+    expect(readLayer).not.toHaveBeenCalled();
+    expect(captureThumb).toHaveBeenCalledTimes(1);
+    await expect(webCapture.store()).rejects.toThrow(/too large/u);
+
+    // 8 GB Mac: behaves identically to browser.
+    resetDeviceMemoryForTests();
+    installPlatformHost({ ...webPlatformHost, memory: { limits: async () => ({ ok: true, value: { deviceMemoryBytes: 8 * GIB, heapLimitBytes: 4 * GIB } }) } });
+    await primeDeviceMemoryFromHost();
+    const mac8Capture = capturePhotoAtSave(bigDoc, ports);
+    expect(readLayer).not.toHaveBeenCalled();
+    await expect(mac8Capture.store()).rejects.toThrow(/too large/u);
+
+    // 32 GB Mac: defers reading layers to streaming `store` (never reads all 5 layers eagerly when capturePhotoAtSave returns).
+    resetDeviceMemoryForTests();
+    installPlatformHost({ ...webPlatformHost, memory: { limits: async () => ({ ok: true, value: { deviceMemoryBytes: 32 * GIB, heapLimitBytes: 4 * GIB } }) } });
+    await primeDeviceMemoryFromHost();
+    const mac32Capture = capturePhotoAtSave(bigDoc, { ...ports, holdsUnchanged: () => false });
+    expect(readLayer).not.toHaveBeenCalled();
+    // Streaming save checks `holdsUnchanged` before touching any layer texture and aborts cleanly if changed.
+    await expect(mac32Capture.store()).rejects.toThrow(/changed/u);
+    expect(readLayer).not.toHaveBeenCalled();
+  } finally {
+    installPlatformHost(webPlatformHost);
+    resetDeviceMemoryForTests();
+  }
 });

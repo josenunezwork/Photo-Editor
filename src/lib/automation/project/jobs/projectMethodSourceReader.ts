@@ -11,10 +11,10 @@ export const PROJECT_METHOD_FILE_DECODER = 'browser-srgb-file-v1';
 
 export class ProjectMethodSourceError extends Error {
   /** Why a linked original could not be opened: gone from disk, or this tab no longer holds read access. */
-  readonly unreadable?: 'missing' | 'no-access';
+  readonly unreadable?: 'missing' | 'no-access' | 'replaced';
 
   constructor(readonly reason: 'source-unavailable' | 'unsupported-source-intake', message: string,
-    options?: ErrorOptions & { readonly unreadable?: 'missing' | 'no-access' }) {
+    options?: ErrorOptions & { readonly unreadable?: 'missing' | 'no-access' | 'replaced' }) {
     super(message, options);
     if (options?.unreadable) this.unreadable = options.unreadable;
   }
@@ -36,7 +36,7 @@ export async function projectMethodSourceInput(project: Pick<LibraryProject, 'do
   const ref = matches[0]!;
   if (ref.source.kind === 'snapshot') return { kind: 'snapshot', id: ref.id, tileDocumentId: ref.source.tileDocumentId, revisionAtAdd: ref.revisionAtAdd };
   // Background readers inject a query-only check; none means the caller already holds access.
-  const read = await readLinkedFile(ref.source, { prompt: false, permission: ensureReadPermission ?? null, opened: openedFile });
+  const read = await readLinkedFile(ref.source, { mustBe: ref, prompt: false, permission: ensureReadPermission ?? null, opened: openedFile });
   if (!read.ok) {
     if (read.reason === 'denied') throw new ProjectMethodSourceError('source-unavailable', 'project-photo-unavailable', { unreadable: 'no-access' });
     if ('error' in read) throw new ProjectMethodSourceError('source-unavailable', 'project-photo-unavailable', { cause: read.error, unreadable: read.reason });

@@ -11,7 +11,7 @@ import { ASK_PROJECT_COPY as COPY } from './askProjectCopy';
 export async function askProjectExportFile(projectId: string, ref: LibraryDocumentRef, choice: 'edited' | 'originals', preset: QuickExportPreset, actions: CanvasActions): Promise<File | null> {
   const source = await projectEditExportFile(projectId, ref, choice, actions, async original => {
     if (isLinkedSource(original.source)) {
-      const read = await readLinkedFile(original.source, { prompt: true });
+      const read = await readLinkedFile(original.source, { mustBe: original, prompt: true });
       if (read.ok) return read.file;
       throw 'error' in read ? read.error : new Error(COPY.sourceChanged);
     }

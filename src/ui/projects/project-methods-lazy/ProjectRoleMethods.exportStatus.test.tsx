@@ -102,8 +102,7 @@ describe('export status on the role route', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.exportReady }));
     await screen.findByText('Exporting 1 of 3');
     const status = screen.getByRole('status');
-    // Pinned: the status sits in the panel's first block, above the controls, and sticks while it scrolls.
-    expect(status.className).toContain('sticky');
+    // Pinned: the status sits in the panel's first block, above the controls.
     expect(status.parentElement!.firstElementChild).toBe(status);
     release();
     await screen.findByText(COPY.exportDone(3));

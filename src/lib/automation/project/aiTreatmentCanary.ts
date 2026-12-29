@@ -7,7 +7,6 @@ import {
   type AutomationRuntimeSession,
   type AutomationStepRunResult,
   type ProjectDocumentMaterializationDeps,
-  withAutomationRuntimeSession,
 } from '@/lib/automation/recipe/runtime';
 import {
   aiTreatmentReplaySafeRecipeErrors,
@@ -151,15 +150,6 @@ function activeGuard(lease: { assertActive: () => void }, guard?: AutomationRunG
       lease.assertActive();
     },
   };
-}
-
-/**
- * Runs one library ref in an automation-owned transient tab and returns only
- * in-memory before/after captures. It never writes Library metadata, tiles,
- * recents, downloads, or export artifacts.
- */
-export async function runAiTreatmentCanary(request: RunAiTreatmentCanaryRequest): Promise<AiTreatmentCanaryResult> {
-  return withAutomationRuntimeSession((session) => runAiTreatmentCanaryInSession(request, session));
 }
 
 /**

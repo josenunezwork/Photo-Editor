@@ -12,6 +12,8 @@ import type { AutomationJobPlan } from '@/lib/automation/project/jobs/types';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/exportFormats';
 import { decodeImageSurface } from '@/lib/image/decodeImageSurface';
 import { unpackDecodedImageSurface } from '@/lib/image/decodeWorkerClient';
+import { probeImageMetadataDimensionsFast } from '@/lib/image/fastHeaderProbe';
+import { toBrowserDecodableImageFile } from '@/lib/image/foreignImageFormat';
 import {
   estimateProjectSnapshotBytes, listProjectSnapshotCasHashes, loadProjectDocumentSnapshotHeader,
   loadProjectDocumentSnapshotResource, MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES, prepareProjectDocumentSnapshot,
@@ -125,6 +127,13 @@ async function loadLinkedSource(renderer: Compositor, linked: { readonly handle:
   const file = 'handle' in linked ? await linked.handle.getFile() : linked.folderFile;
   if (expected.decoder !== PROJECT_METHOD_FILE_DECODER || expected.sourceIdentity !== target.documentRefId
     || ('handle' in linked ? expected.revision !== `file:${file.lastModified}:${file.size}` : !await folderFileMatchesWitness(file, expected))) return null;
+  // The file's own bytes: a photo stored turned reaches the decoder below as another file, and would never match there.
+  if ('handle' in linked && await sha256Bytes(new Uint8Array(await file.arrayBuffer())) !== expected.originalByteDigest) return null;
+  // A result made while such a file was still read as it is stored lies the other way: it must be made again.
+  const upright = await toBrowserDecodableImageFile(file), size = await probeImageMetadataDimensionsFast(upright);
+  // Looks still read a JPEG that is turned by its XMP alone as it is stored; the editor turns it, so the two would not fit.
+  if (upright !== file && upright.type === 'image/jpeg') return null;
+  if (size && (size.width !== expected.width || size.height !== expected.height)) return null;
   const { decodeToDocument } = await import('@/lib/image/open');
   const { document: before } = await decodeToDocument(file, renderer.resources,
     (id, image) => renderer.uploadImageToLayer(id, image),
@@ -133,7 +142,6 @@ async function loadLinkedSource(renderer: Compositor, linked: { readonly handle:
       // The witness's dimensions are safe to reuse once the exact file bytes have been checked.
       probe: { file, source: expected, width: expected.width, height: expected.height },
       async decodeSurface(request, bytes) {
-        if (await sha256Bytes(bytes) !== expected.originalByteDigest) throw new Error('The linked photo changed.');
         return unpackDecodedImageSurface(await decodeImageSurface(request, bytes));
       },
     });

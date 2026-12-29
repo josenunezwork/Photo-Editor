@@ -2,7 +2,8 @@ import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLo
 import { outlineAfterTouch, outlineInBox, outlineOfPhoto, withThingAt, type FindObject, type ShownPhoto } from '@/lib/automation/generalImage/shownOutline';
 import { thingsLeftOut, type ThingsLeftOut } from '@/lib/automation/generalImage/thingsLeftOut';
 import { lookCloser, type CloserLook } from '@/lib/automation/project/jobs/shownOutlinePlaces';
-import type { ShowProductReply, ShowProductTask } from './showProductSession';
+import { outlinePicture } from './outlinePicture';
+import type { CutoutPicture, ShowProductReply, ShowProductTask } from './showProductSession';
 
 /** The longer side of the copy that outlines are drawn on; the look lays them on the photo's own edge at full size. */
 const EDGE = 1536;
@@ -13,6 +14,14 @@ let photo = null as ShownPhoto | null;
 let closer = null as Extract<ShowProductTask, { kind: 'closer' }> | null;
 let current = new AbortController();
 let count = 0;
+
+async function pictureOf({ mask, places }: Extract<ShowProductTask, { kind: 'picture' }>): Promise<CutoutPicture | null> {
+  const small = closer && outlinePicture(closer.copy, mask, closer.background ?? [255, 255, 255], places);
+  if (!small) return null;
+  const { width, height, rgba } = small.photo, canvas = new OffscreenCanvas(width, height);
+  canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(rgba), width, height), 0, 0);
+  return { blob: await canvas.convertToBlob({ type: 'image/webp', quality: 0.9 }), places: small.places };
+}
 
 /** The page holds the finder; it answers with null where it cannot. */
 const find: FindObject = async piece => {
@@ -51,6 +60,10 @@ scope.onmessage = async ({ data }) => {
     let look: CloserLook | null = null;
     try { look = lookCloser(closer!.full, closer!.copy, { ...closer!.copy, alpha: data.mask }, closer!.background); } catch { /* No marks; the look's own check still speaks. */ }
     scope.postMessage({ kind: 'looked', look });
+    return;
+  }
+  if (data.kind === 'picture') {
+    scope.postMessage({ kind: 'pictured', picture: await pictureOf(data).catch(() => null) });
     return;
   }
   // The latest gesture is the one the person means.

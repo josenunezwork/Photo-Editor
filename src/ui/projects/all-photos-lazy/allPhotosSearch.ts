@@ -40,8 +40,8 @@ export function searchAllPhotos({ frame, mark }: Pick<AllPhotosRequest, 'frame' 
   const look = async (ref: LibraryDocumentRef, at?: PromptPoint): Promise<PhotoAnswer> => {
     signal.throwIfAborted();
     const { source } = ref;
-    const linked = source.kind === 'handle' || source.kind === 'folder' ? await readLinkedFile(source, { prompt: true, stillWanted: () => !signal.aborted }) : null;
-    if (linked && !linked.ok) return { thing: null, note: GIVE_EDIT_COPY.unreadable };
+    const linked = source.kind === 'handle' || source.kind === 'folder' ? await readLinkedFile(source, { mustBe: ref, prompt: true, stillWanted: () => !signal.aborted }) : null;
+    if (linked && !linked.ok) return { thing: null, note: linked.reason === 'replaced' ? linked.error.message : GIVE_EDIT_COPY.unreadable };
     const file = linked?.ok ? linked.file : null;
     if (!opensOffscreen(file)) return { thing: null, note: COPY.notSearched };
     const marked = await (print ??= remember().catch((error: unknown) => { print = null; throw error; }));

@@ -1,16 +1,8 @@
-import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { getOpDefinition } from '@/engine/ops/registry';
 import type { CreativeTypedCandidateV1 } from './creativeSessionTypes';
 import { parseCreativeTypedCandidateV1 } from './creativeCandidateProposal';
 import { mapCreativeTemperatureV1 } from './instrumentCorrectionMappingV1';
-
-/** Accepted ADR 0076 coordinates; the two axes are independent local inputs. */
-export const CREATIVE_LIGHT_BALANCE_CATALOG_V1 = Object.freeze({
-  templateId: 'light-balance-v1' as const,
-  min: -1000, max: 1000, step: 10,
-  scope: 'both-regions' as const,
-});
 
 /**
  * Closed recipes only. Output order for Light Balance is INSIDE then OUTSIDE;
@@ -51,23 +43,4 @@ export function mapCreativeTypedCandidateV1(
     }
   }
   return Object.freeze(nodes.map((node, index) => ({ ...node, id: ownedEffectIds[index]! })));
-}
-
-/** Admit an existing pair only when the closed mapper reproduces every field exactly. */
-export function creativeLightBalanceExposurePairMatchesCatalogV1(
-  inside: AdjustmentNode | undefined,
-  outside: AdjustmentNode | undefined,
-  insideId: string,
-  outsideId: string,
-): boolean {
-  if (!inside || !outside || inside.id !== insideId || outside.id !== outsideId
-    || typeof inside.params.exposure !== 'number' || typeof outside.params.exposure !== 'number') return false;
-  const mapped = mapCreativeTypedCandidateV1({ templateId: 'light-balance-v1',
-    balanceMillistops: Math.round((inside.params.exposure - outside.params.exposure) * 500),
-    liftMillistops: Math.round((inside.params.exposure + outside.params.exposure) * 500) }, [insideId, outsideId]);
-  if (!mapped) return false;
-  try {
-    const budget = { maxDepth: 8, maxNodes: 128, maxStringCodeUnits: 8192, maxUtf8Bytes: 16384 };
-    return canonicalStableJson([inside, outside], budget) === canonicalStableJson(mapped, budget);
-  } catch { return false; }
 }

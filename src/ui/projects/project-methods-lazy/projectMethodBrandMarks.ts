@@ -73,6 +73,7 @@ async function resolveCacheKeyWithHandleVersions(
       if (doc.source.kind !== 'handle') continue;
       try {
         const read = await readLinkedFile(doc.source, {
+          mustBe: 'whatever-is-there',
           prompt: false,
           // Stricter than readLinkedFile's query-only check: a handle without queryPermission is not read here.
           permission: async handle => await handle.queryPermission?.({ mode: 'read' }) === 'granted',

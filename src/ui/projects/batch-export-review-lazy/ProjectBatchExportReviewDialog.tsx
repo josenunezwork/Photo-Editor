@@ -107,6 +107,8 @@ import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { exportGap, type ExportGap } from './export-record/exportGap';
 import { ExportGapLines } from './export-record/ExportGapLines';
 import { exportLeftOutText } from './export-record/exportRecordCopy';
+import { ReplacedFilesInExport } from './export-record/ReplacedFilesInExport';
+import { useReplacedInExport } from './export-record/useReplacedInExport';
 import { DANGER_GHOST, GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
 import { useReplaceFilesQuestion } from './ReplaceFilesQuestion';
 
@@ -695,6 +697,8 @@ export function ProjectBatchExportReviewDialog({
   }, [activeDocuments, lookStates, settledIds, unsavedPhotoIds]);
   const canChooseSource = !lookName && activeScope?.id !== 'kept' && appearance.distinctOriginal;
   const usesSavedAppearance = !canChooseSource || draft.sourceChoice === 'edited';
+  const replacedFiles = useReplacedInExport(activeDocuments, !usesSavedAppearance);
+  const goingOut = count - replacedFiles.leftOut.length;
   const showDimensions = draft.longEdgePreset === 'full' && usesSavedAppearance;
   const dimensionBuckets = useMemo(() => {
     const buckets = new Map<string, { width: number; height: number; count: number }>();
@@ -915,7 +919,7 @@ export function ProjectBatchExportReviewDialog({
     ? (severalPlan?.problem ?? null)
     : (templateProblem ?? folderTemplateProblem ?? altTextProblem ?? (fileSizeInvalid ? COPY.fileSize.invalid
       : twoSizes && exportEdgeOf(draft) === secondEdge ? COPY.secondSize.same : severalPlan?.problem ?? null));
-  const mayExport = count > 0 && (!checkingLookStatus || choseBroaderScope) && exportProblem === null;
+  const mayExport = (severalActive ? count : goingOut) > 0 && (!checkingLookStatus || choseBroaderScope) && exportProblem === null;
   const altTextPreview = useMemo(() => {
     if (!altTextParse?.ok || altTextTemplateNeedsLook(altTextParse.parts, altTextLook)) return [];
     const seqDigits = Math.max(3, String(activeDocuments.length).length);
@@ -1212,9 +1216,10 @@ export function ProjectBatchExportReviewDialog({
     </>
   );
 
-  // Always the count and the place, unfinished photos or not: the callout above says those go out as they are.
-  const primaryLabel = twoSizes ? COPY.secondSize.confirm(count) : severalPlan ? COPY.presets.several.confirm(count, severalPlan.runs.length)
-    : where === 'folder' ? COPY.saveToFolder(count) : where === 'zip' ? COPY.zip(count) : COPY.confirm(count);
+  // Always the count and the place, unfinished photos or not: the callout above says those go out as they are, and names
+  // the photos on a replaced file, which are not counted. Several presets may each take another source, so there all count.
+  const primaryLabel = twoSizes ? COPY.secondSize.confirm(goingOut) : severalPlan ? COPY.presets.several.confirm(count, severalPlan.runs.length)
+    : where === 'folder' ? COPY.saveToFolder(goingOut) : where === 'zip' ? COPY.zip(goingOut) : COPY.confirm(goingOut);
   if (scopeOptions?.length && scopeOptions.every(option => option.documents.length === 0)) {
     return (
       <Dialog
@@ -1309,6 +1314,7 @@ export function ProjectBatchExportReviewDialog({
           </p>
         </div>
         <ExportGapLines count={summaryCount} gap={shownGap} onLeaveOut={leaveOut} split={split} />
+        <ReplacedFilesInExport files={replacedFiles} />
         {fixedExtras.length ? (
           <Checkbox
               aria-describedby={`${formId}-fixed-help`}

@@ -61,12 +61,6 @@ import {
   type OuterMarkInkMeasurement,
 } from './outerMarkInk';
 import { computePhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
-import {
-  evaluateGeneratedVsLocalDraft,
-  type EvaluateGeneratedVsLocalInput,
-  type GeneratedDraftTaskKind,
-  type GeneratedVsLocalSelection,
-} from './generatedDraftSelection';
 import { buildRemovalSurroundModel, compareRemovalDrafts, measureRemovalDraftSignals, type RemovalDraftDecision } from './removalDraftSignals';
 import {
   GENERAL_IMAGE_DONOR_PHASE_REFUSAL,
@@ -667,9 +661,6 @@ type CandidateRender =
 
 /** Closed reason for a candidate whose worker connection dropped; the failure brief has no code for it. */
 export const CANDIDATE_CONNECTION_INTERRUPTED = 'The image worker connection was interrupted for this candidate.';
-
-/** Whether a refused candidate's reason is a dropped connection rather than a verdict on the Source. */
-export const isTransientCandidateRefusal = (reason: string): boolean => reason === CANDIDATE_CONNECTION_INTERRUPTED;
 
 /**
  * Whether a source call's outcome shows that the worker answered. Only positive evidence counts: the worker-sources
@@ -1819,36 +1810,4 @@ export async function rankLayerCompetitionFinalists(
   if (signal?.aborted) return null;
   if (!result.finalists) return result;
   return result.finalists.rank(rankCandidates, signal);
-}
-
-export interface CompeteGeneratedWithLocalInput {
-  readonly taskKind: GeneratedDraftTaskKind;
-  readonly before: Raster;
-  readonly local: Raster;
-  readonly generated: Raster;
-  readonly matte: ResolvedMatte;
-  readonly core?: Uint8Array;
-  readonly landmarks?: readonly PixelRect[];
-  readonly personMask?: Uint8Array | null;
-  readonly targetsPerson?: boolean;
-  readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Readonly<{ width: number; height: number }> }> | null;
-  readonly floorMask?: Uint8Array;
-  readonly compositeInteriorHfNcc?: number | null;
-  readonly minImprovement?: number;
-}
-
-/**
- * Runtime head-to-head competition between a local draft and a generated draft:
- * keeps the local draft unless the generated one measurably beats it on truth-free signals
- * (boundary-edge flux continuity, surround structure/edge agreement, colour and physics grain
- * match, residual-ink, and hardware-integrity checks).
- */
-export function selectGeneratedOverLocalDraft(
-  input: CompeteGeneratedWithLocalInput,
-): Readonly<{ readonly raster: Raster; readonly selection: GeneratedVsLocalSelection }> {
-  const selection = evaluateGeneratedVsLocalDraft(input as EvaluateGeneratedVsLocalInput);
-  return Object.freeze({
-    raster: selection.winner === 'paid' ? input.generated : input.local,
-    selection,
-  });
 }

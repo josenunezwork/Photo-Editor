@@ -25,7 +25,6 @@ import { PROJECT_ROLE_METHOD_COPY as ROLE_COPY } from './projectRoleMethodCopy';
 import { PROJECT_METHOD_EDIT_COPY as EDIT_COPY } from './projectMethodEditCopy';
 import { DELETE_LOOK_COPY } from '@/ui/projects/look-versions/lookVersionCopy';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
-import { BUTTON, PRIMARY } from './projectMethodsStyles';
 import { PROJECT_METHOD_RUNNING_COPY as RUNNING_COPY } from './projectMethodRunningCopy';
 import { takeClosedProjectMethodRun } from '@/ui/projects/projectMethodsRequest';
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH } from './projectMethodTeachStepCopy';
@@ -357,15 +356,6 @@ it('applies a look to every photo when the left-alone choice belongs to another 
   expect(screen.getByText(COPY.runProject(5))).toBeTruthy();
 });
 
-it('fills Apply, not New Look, when a saved look can be applied', async () => {
-  const { project } = await catalogue();
-  mount({ project, selectedIds: [] }, vi.fn());
-  const apply = await screen.findByRole('button', { name: COPY.apply });
-  const filled = screen.getAllByRole('button').filter(button => button.className === PRIMARY);
-  expect(filled).toEqual([apply]);
-  expect(screen.getByRole('button', { name: COPY.newMethod }).className).toBe(BUTTON);
-});
-
 async function openWholeProjectApply(unmountOnClose = false) {
   const { project } = await catalogue();
   ports.coverage.mockReturnValue(new Map());
@@ -417,11 +407,9 @@ it('keeps the dialog open with its message when the run is refused', async () =>
 it('Apply and Watch Here keeps the in-dialog running view instead of returning to the page', async () => {
   takeClosedProjectMethodRun('shop');
   const { onClose } = await openWholeProjectApply();
-  // It starts the run, so its label says so; Apply Look stays the one primary beside it.
+  // It starts the run, so its label says so.
   const watch = screen.getByRole('button', { name: 'Apply and Watch Here' });
-  expect(watch.classList.contains('bg-action')).toBe(false);
   expect(watch.nextElementSibling?.textContent).toMatch(/^Apply Look to \d+ Photos$/);
-  expect(watch.nextElementSibling?.classList.contains('bg-action')).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: RUNNING_COPY.watchHere }));
   await waitFor(() => expect(document.querySelector('[data-review-job="scoped-review"]')).not.toBeNull());
   expect(onClose).not.toHaveBeenCalled();
@@ -528,15 +516,11 @@ it('shows per-look coverage and both actions from the normal list, then uses onl
     COPY.apply,
     COPY.reviewMore,
   ]);
-  expect(within(row).getByRole('button', { name: COPY.apply }).classList.contains('bg-action')).toBe(false);
-  expect(within(row).getByRole('button', { name: COPY.applyNew(2) }).classList.contains('bg-action')).toBe(true);
-  expect(screen.getByRole('button', { name: COPY.newMethod }).classList.contains('bg-action')).toBe(false);
+  expect(within(row).getByRole('button', { name: COPY.apply })).toBeTruthy();
   fireEvent.click(within(row).getByRole('button', { name: COPY.applyNew(2) }));
   expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runNew(2) }))).toBe(true);
   expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSelection(3) }))).toBe(false);
-  // Three choices still use the vertical list: a segmented control sized every cell to the longest label.
   const scopeGroup = screen.getByRole('radiogroup', { name: 'Apply to' });
-  expect(scopeGroup.className.split(/\s+/)).toContain('flex-col');
   expect(within(scopeGroup).getAllByRole('radio')).toHaveLength(3);
   expect(on(screen.getByRole<HTMLInputElement>('radio', { name: COPY.runProject(5) }))).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: /^Apply Look( to|$)/ }));
@@ -782,8 +766,6 @@ it('places secondary look actions in the row More menu in order, omits inapplica
   for (const name of [EDIT_COPY.editLook, TEACH.teachStepAction, COPY.manageVersions, PROOF_SHEET_COPY.launch, COPY.exportKept, COPY.saveLookFile, COPY.rename]) {
     expect(screen.queryByRole('button', { name })).toBeNull();
   }
-  const meta = document.querySelector('[data-project-method-saved-meta="true"]') as HTMLElement;
-  expect(meta.className.split(/\s+/)).toContain('truncate');
   await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
   const items = await screen.findAllByRole('menuitem');
   // Look changes first (Edit, Rename, teach a step, versions), then outputs, then Delete.

@@ -1,4 +1,5 @@
 import { mutateProject, type ProjectMutationResult } from './libraryDb';
+import type { ProjectWriteStep } from './projectChangeUndo';
 import type { LibraryProject } from './types';
 
 export interface PhotoNameChange { id: string; before: string; after: string }
@@ -53,6 +54,6 @@ export function renamedProject(project: LibraryProject, request: PhotoRenameRequ
     documents: project.documents.map(ref => names.has(ref.id) ? { ...ref, title: names.get(ref.id)! } : ref) };
 }
 
-export function renameProjectPhotos(request: PhotoRenameRequest, undo = false): Promise<ProjectMutationResult> {
-  return mutateProject(request.projectId, project => renamedProject(project, request, undo));
+export function renameProjectPhotos(request: PhotoRenameRequest, step: ProjectWriteStep, undo = false): Promise<ProjectMutationResult> {
+  return mutateProject(request.projectId, project => renamedProject(project, request, undo), step);
 }

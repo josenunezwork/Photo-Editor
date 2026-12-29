@@ -143,7 +143,7 @@ describe('record removal with the project lifecycle', () => {
     vi.resetModules();
     const { useLibraryStore } = await import('@/state/libraryStore');
     const { automationJobsDatabase } = await import('@/lib/automation/project/jobs/database');
-    useLibraryStore.setState({ projects: [], lastDeletedProjectId: null, lastArchivedProjectId: null, hubProjectId: null });
+    useLibraryStore.setState({ projects: [], hubProjectId: null });
     const store = useLibraryStore.getState();
     const created = await store.createProject('Record');
     const key = { projectId: created.id, projectCreatedAt: created.createdAt };
@@ -171,7 +171,7 @@ describe('record removal with the project lifecycle', () => {
     try {
       const { useLibraryStore } = await import('@/state/libraryStore');
       const { automationJobsDatabase } = await import('@/lib/automation/project/jobs/database');
-      useLibraryStore.setState({ projects: [], lastDeletedProjectId: null, lastArchivedProjectId: null, hubProjectId: null });
+      useLibraryStore.setState({ projects: [], hubProjectId: null });
       const store = useLibraryStore.getState();
       const created = await store.createProject('Record');
       const key = { projectId: created.id, projectCreatedAt: created.createdAt };

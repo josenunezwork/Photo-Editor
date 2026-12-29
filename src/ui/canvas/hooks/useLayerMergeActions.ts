@@ -26,7 +26,8 @@ import { registerCommandBottomEvictionResources, type HistoryState } from '@/sta
 import type { Compositor } from '@/engine/Compositor';
 import type { ReadbackPixels } from '@/engine/CompositorReadback';
 import { byteSizeText } from '@/lib/shell/byteFormat';
-import { estimateMultiLayerMergeBytes, multiLayerMergeActionMeta, multiLayerMergeMemoryBlocked, multiLayerMergeSummary, type MultiLayerMergeKind } from '@/lib/multiLayerMerge';
+import { workingRoomBytes } from '@/lib/platform/workingRoom';
+import { estimateMultiLayerMergeBytes, multiLayerMergeActionMeta, multiLayerMergeMemoryBlocked, MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES, multiLayerMergeSummary, type MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { stampVisibleSummary } from '@/lib/stampVisible';
@@ -198,7 +199,7 @@ function reviewedMergePreflight(document: EditorDocument, ids: readonly string[]
     || !summary || summary.layerIds.length !== ids.length || ids.some((id) => !summary.layerIds.includes(id))) {
     return { summary: null, reason: 'selection' };
   }
-  return multiLayerMergeMemoryBlocked(kind, summary.layerIds.length, document.width, document.height)
+  return multiLayerMergeMemoryBlocked(kind, summary.layerIds.length, document.width, document.height, workingRoomBytes(MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES))
     ? { summary: null, reason: 'memory' } : { summary, reason: null };
 }
 
@@ -675,7 +676,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
       kind,
     );
 
-    if (multiLayerMergeMemoryBlocked(kind, summary.layerIds.length, currentDocument.width, currentDocument.height)) {
+    if (multiLayerMergeMemoryBlocked(kind, summary.layerIds.length, currentDocument.width, currentDocument.height, workingRoomBytes(MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES))) {
       showToast(
         'Merging ' + countNoun(summary.layerIds.length, 'layer') + ' at '
         + dimensionText(currentDocument.width, currentDocument.height)

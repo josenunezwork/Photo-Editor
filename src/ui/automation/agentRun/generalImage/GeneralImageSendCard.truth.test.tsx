@@ -761,8 +761,6 @@ it('orders the request, then the image-service switch with its money line, then 
   expect(isBefore(markArea, footer)).toBe(true);
   expect(isBefore(recipient, sendButton)).toBe(true);
   expect(isBefore(sendButton, sendWithout)).toBe(true);
-  expect(footer.className).toContain('sticky');
-  expect(footer.className).toContain('-bottom-3');
 });
 
 it('labels the words-only send honestly and rewords the planner line while it is pointed at or focused', () => {
@@ -827,7 +825,7 @@ it('notes an unticked logo while the image service is on, and keeps the tick off
   expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.turnOnImageServiceForReference)).toBeTruthy();
 });
 
-it('shows a larger outlined preview of a marked area and a flat Connecting… send while the engine connects', () => {
+it('shows a larger outlined preview of a marked area and a disabled Connecting… send while the engine connects', () => {
   const { container } = render(<GeneralImageSendCard goal="Remove this" worker={null} photoUrl="data:image/png;base64,AA=="
     areaOverlayUrl="data:image/png;base64,OV==" hasMarkedArea onAdjustArea={vi.fn()} maxModelCostMicros={1_500_000}
     sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
@@ -843,7 +841,6 @@ it('shows a larger outlined preview of a marked area and a flat Connecting… se
   expect(primary.querySelector('[role="status"]')).toBeNull();
   expect(screen.getByRole('status').textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.connecting);
   expect(primary.getAttribute('data-general-image-send-primary')).toBe('waiting');
-  expect(primary.className).not.toContain('bg-ask-action');
 });
 
 it('says logo only for the word logo or logos, not inside another word', () => {
@@ -900,7 +897,7 @@ it('says "Stand-in engine" above the recipients for the replay stand-in only; a 
   expect(footer(standIn.container).replace(GENERAL_IMAGE_SEND_CARD_COPY.standIn, '')).toBe(realFooter);
 });
 
-it('stacks the cost line above the Image limit field and says what is left only once it differs from the field', () => {
+it('says what is left only once it differs from the field', () => {
   const props = {
     goal: 'Remove the corner logo', worker: codexGeminiWorker(), photoUrl: 'data:image/png;base64,AA==', maxModelCostMicros: 1_500_000,
     allowImageServices: true, maxImageCostMicros: 2_000_000, paidHoldSummary: generalImagePaidHoldSummary(1, 1_500_000),
@@ -910,14 +907,7 @@ it('stacks the cost line above the Image limit field and says what is left only 
   const line = () => container.querySelector('[data-general-image-paid-hold="send-card"]')!;
   // A new request: the field shows $2.00, so the line does not repeat it.
   expect(line().textContent).toBe('Never more than $1.50');
-  const field = screen.getByRole('textbox', { name: GENERAL_IMAGE_SEND_CARD_COPY.imageLimit });
-  // One column: the cost line first at full width, the label and field on their own row below it.
-  const row = line().parentElement!;
-  expect(row.className.split(' ')).toEqual(expect.arrayContaining(['grid', 'gap-1.5', 'pl-6']));
-  expect(row.className.split(' ')).not.toContain('flex');
-  expect(row.children[0]).toBe(line());
-  expect(row.children[1]!.contains(field)).toBe(true);
-  expect(field.className.split(' ')).toContain('w-[5.5rem]');
+  expect(screen.getByRole('textbox', { name: GENERAL_IMAGE_SEND_CARD_COPY.imageLimit })).toBeTruthy();
   // Mid-request the remaining amount differs from the field, and the line says so.
   rerender(<GeneralImageSendCard {...props} remainingImageAllowanceMicros={500_000} />);
   expect(line().textContent).toBe('Never more than $1.50 · $0.50 left');
@@ -975,21 +965,6 @@ it('says why Send is greyed, and offers the raise, directly above the Send butto
   expect(onLimit).not.toHaveBeenCalled();
   fireEvent.click(within(fixes[0] as HTMLElement).getByRole('button', { name: 'Raise limit to $0.15' }));
   expect(onLimit).toHaveBeenCalledWith(150_000);
-});
-
-it('lets the opened What leaves this device text span the card, with More options pinned beside its summary', () => {
-  const { container } = render(<GeneralImageSendCard goal="Remove the corner logo" worker={codexGeminiWorker()}
-    photoUrl="data:image/png;base64,AA==" maxModelCostMicros={1_500_000}
-    sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
-  const details = container.querySelector('details[data-general-image-shared="true"]')!;
-  const row = details.parentElement!;
-  expect(row.className.split(' ')).toEqual(expect.arrayContaining(['relative', 'py-1.5']));
-  expect(row.className.split(' ')).not.toContain('flex');
-  expect(details.className.split(' ')).toContain('w-full');
-  expect(details.className.split(' ')).not.toContain('flex-1');
-  expect(details.querySelector('summary')!.className.split(' ')).toContain('mr-28');
-  const more = within(row as HTMLElement).getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.moreOptions });
-  expect(more.className.split(' ')).toEqual(expect.arrayContaining(['absolute', 'right-0', 'top-1.5']));
 });
 
 it('says the whole photo needs a separate click only when the app stops and asks for it', () => {

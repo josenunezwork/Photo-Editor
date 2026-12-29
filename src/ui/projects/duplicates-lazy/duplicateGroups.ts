@@ -12,19 +12,30 @@ export interface DuplicatePhoto {
 }
 
 function keeperOrder(a: DuplicatePhoto, b: DuplicatePhoto): number {
-  const marked = (photo: DuplicatePhoto) => Number(!!(photo.looks.length || photo.ref.rating || photo.edits));
+  const marked = (photo: DuplicatePhoto) => Number(!!(photo.looks.length || photo.ref.rating || photo.edits
+    || photo.notes.length || photo.ref.product || photo.ref.productFamily || photo.ref.shot));
   return b.ref.width * b.ref.height - a.ref.width * a.ref.height
     || marked(b) - marked(a) || a.ref.addedAt - b.ref.addedAt || a.ref.id.localeCompare(b.ref.id);
 }
 
+/** The photo carries `value` and the keeper does not carry the same. */
+function isOnlyHere(value: unknown, kept: unknown): boolean {
+  return value !== undefined && JSON.stringify(value) !== JSON.stringify(kept);
+}
+
+/** Each true entry leaves the photo unselected until the person decides. */
 export function duplicateExtras(photo: DuplicatePhoto, keeper: DuplicatePhoto) {
   return {
+    // Small previews cannot tell "250 ml" from "500 ml" or a retouched photo from its original: only equal content is proof.
+    onlyAlike: photo.exact === null || photo.exact !== keeper.exact,
     otherDimensions: photo.ref.width !== keeper.ref.width || photo.ref.height !== keeper.ref.height,
     rating: photo.ref.rating !== undefined && photo.ref.rating !== keeper.ref.rating,
     flag: photo.ref.flag !== undefined && photo.ref.flag !== keeper.ref.flag,
     notes: photo.notes.some(note => !keeper.notes.includes(note)),
     looks: photo.looks.some(look => !keeper.looks.includes(look)),
     edits: photo.ref.id !== keeper.ref.id && photo.edits,
+    product: isOnlyHere(photo.ref.product, keeper.ref.product) || isOnlyHere(photo.ref.productFamily, keeper.ref.productFamily),
+    shot: isOnlyHere(photo.ref.shot, keeper.ref.shot),
   };
 }
 

@@ -9,6 +9,7 @@ import { isAnyLinkedSource, readLinkedFile } from '@/lib/library/linkedSource';
 import { loadProjectDocumentSnapshotHeader } from '@/lib/library/projectDocuments';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { unsavedPhotoIdsInAnyWindow } from '@/ui/projects/organization-lazy/unsavedPhotosInAnyWindow';
 import { groupDuplicates, type DuplicatePhoto } from './duplicateGroups';
 import { duplicateSignature, SIGNATURE_INPUT_EDGE, type DuplicateSignature } from './duplicateSignatures';
 
@@ -83,16 +84,20 @@ async function readPhotoDetails(ref: LibraryDocumentRef, signal: AbortSignal, ha
     const header = await loadProjectDocumentSnapshotHeader(ref.source.tileDocumentId);
     if (!header) throw new Error('Stored photo is unavailable.');
     return {
-      exact: header.compositeResource ? 'snapshot:' + header.compositeResource.contentHash : 'tile:' + ref.source.tileDocumentId,
+      // The composite holds 8 bits, so a 16-bit photo and its 8-bit copy share it: the deeper pixels are part of the proof.
+      exact: header.compositeResource
+        ? ['snapshot:' + header.compositeResource.contentHash, header.document.bitDepth ?? 8,
+          ...[...header.layerDeepResourceIds?.values() ?? []].map(id => header.resourceRefs?.[id]?.contentHash)].join(':')
+        : 'tile:' + ref.source.tileDocumentId,
       fileBytes: null,
       notes: header.document.annotations.map(note => JSON.stringify([note.text, note.x, note.y])),
       edits: ref.layerCount > 1 || !!ref.originalHandle || !!ref.originalFolder || !!ref.versions?.length
-        || header.document.layers.some(layer => layer.type !== 'raster' || layer.hasMask),
+        || !!header.savedSelections?.length || header.document.layers.some(layer => layer.type !== 'raster' || layer.hasMask),
       hashableHandleFile: null,
       hashableLinked: false,
     };
   }
-  const read = isAnyLinkedSource(ref.source) ? await readLinkedFile(ref.source, { prompt: false, permission: grantedOnly }) : null;
+  const read = isAnyLinkedSource(ref.source) ? await readLinkedFile(ref.source, { mustBe: 'whatever-is-there', prompt: false, permission: grantedOnly }) : null;
   if (read && !read.ok && (read.reason === 'missing' || read.reason === 'no-access')) throw read.error;
   if (read?.ok) {
     const { file } = read;
@@ -146,6 +151,9 @@ export async function scanProjectDuplicates(project: LibraryProject, signal: Abo
   progress(done, project.documents.length);
   await pauseUntilIdle(signal);
   const kept = await readProjectKeptLooks(project, automationJobsDatabase, signal);
+  // Work in an open tab is in no project record yet, but the photo carries it all the same.
+  const unsaved = await unsavedPhotoIdsInAnyWindow(project);
+  signal.throwIfAborted();
   for (let start = 0; start < refs.length; start += 8) {
     await pauseUntilIdle(signal);
     const batch = refs.slice(start, start + 8);
@@ -164,7 +172,7 @@ export async function scanProjectDuplicates(project: LibraryProject, signal: Abo
         exact: details.exact,
         fileBytes: details.fileBytes,
         notes: details.notes,
-        edits: details.edits,
+        edits: details.edits || unsaved.has(ref.id),
         looks: kept.get(ref.id) ?? [],
         hashableHandleFile: details.hashableHandleFile,
         hashableLinked: details.hashableLinked,
@@ -204,7 +212,7 @@ export async function scanProjectDuplicates(project: LibraryProject, signal: Abo
         let file = handleFile;
         if (!file) {
           const read = isAnyLinkedSource(entry.ref.source)
-            ? await readLinkedFile(entry.ref.source, { prompt: false, permission: grantedOnly })
+            ? await readLinkedFile(entry.ref.source, { mustBe: 'whatever-is-there', prompt: false, permission: grantedOnly })
             : null;
           if (!read?.ok) {
             if (read && (read.reason === 'missing' || read.reason === 'no-access')) throw read.error;

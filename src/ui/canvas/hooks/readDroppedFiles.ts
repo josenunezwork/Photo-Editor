@@ -1,3 +1,4 @@
+import { beginFolderReading } from '@/lib/library/photosArriving';
 import { scanOpenableFilesInDirectory, type UnreadableDirectoryFile } from '@/lib/platform/fsAccess';
 
 import type { OpenBatchFailure } from './openImportCopy';
@@ -40,7 +41,7 @@ export async function readDroppedFiles(
         return false;
       }
       : isOpenableFileName;
-    const scan = await scanOpenableFilesInDirectory(handle, accept, scanOptions).catch(() => null);
+    const scan = await scanOpenableFilesInDirectory(handle, accept, scanOptions).catch(() => null).finally(hubOpenAtDrop ? beginFolderReading() : undefined);
     if (scan === null) {
       unreadableFolders += 1;
       return;
