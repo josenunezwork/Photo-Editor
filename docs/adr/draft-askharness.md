@@ -23,6 +23,9 @@ on the owner's order to measure any model on the same wishes.
   (0x9003) or nothing. **Place, owner, camera and serial numbers are not given:** the app reads these five facts itself and
   hands over only them (`programBoxRun.ts`), and a photo goes into the box as pixels. A Photoshop file still goes in whole,
   with whatever its maker wrote into it.
+- Of one photo alone the writer is also told what stands on its even ground (`desktop/src/codeBox/kit/things.ts`): number,
+  place, size and average color, found by our code on this Mac, with the numbers drawn on the small picture. This is no more
+  than the picture shows. In a room or on a set table nothing is listed, and the command says why.
 - What the writer reads goes wherever that command sends it, at the cost of whoever starts it. The wishes are made-up files.
 
 ## What still may not happen

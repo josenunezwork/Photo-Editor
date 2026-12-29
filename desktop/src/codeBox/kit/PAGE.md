@@ -23,17 +23,21 @@ Read: `kind` ('group' 'picture' 'text' 'shape' 'fill' 'smart object' 'adjustment
 `move({left | right | centerX | byX, top | bottom | centerY | byY})`
 `resize({width | height | fontSize})` one of them; keeps shape and center; words stay words
 `put('above' | 'below' | 'inside', other)` `put('top' | 'bottom')` order · `copy()` right above; `copy(otherDoc)` · `remove()`
+`copyFor(other, {as: first})` → a copy that lies to `other` as this layer lies to `first`: a frame, label or plate
 `picture()` stored pixels · `setPicture(picture)` · `draw()` as it shows alone, also a group
 `maskPicture()` · `setMask(picture)` light shows, dark or clear hides; null for none
-`setText(text)` keeps the styles; only Photoshop redraws the words · `setColor(color, {from})` text, fill, shape; `from`: which of several, or 'all'
+`setText(text)` keeps the styles, drawn anew where the font is there · `setColor(color, {from})` text, fill, shape; `from`: which of several, or 'all'
 `setEffects(effects)` all of them, in ag-psd's words: `{...layer.effects, dropShadow: [{color: '#000000', opacity: 0.4, angle: 90, distance: 8, size: 12}]}`; null for none
 
 **Pictures** are `{width, height, left, top, data}`, RGBA bytes. These give new ones:
 `fill(width, height, color)` · `words(text, {size, color, font, bold})` · `turn(picture, 90 | 180 | 270)` clockwise
-`cut(picture, {left, top, right, bottom})`; no box: trims clear edges · `resize(picture, {width, height, fit})` fit 'inside', 'cover', 'stretch'; one side is enough
+`cut(picture, {left, top, right, bottom})`; no box: trims clear edges; `cut(picture, box, {round: 'inside' | 'around'})` a circle in the box, or around all of it · `resize(picture, {width, height, fit})` fit 'inside', 'cover', 'stretch'; one side is enough
 `change(picture, (r, g, b, a, x, y) => [r, g, b, a])` for each pixel not clear
 `measure(picture)` → `{box, filled, color, name, brightness}`: painted box or null, painted share 0–1, average color, its `name` ('dark gray'), 0 black–1 white. Photos differ in light: compare a thing with its surroundings, not with another photo
-`areas(picture, (r, g, b, a, x, y) => true or false, {min: 20})` → separate patches, largest first: `{left, top, right, bottom, width, height, pixels, color, name}`
+`areas(picture, (r, g, b, a, x, y) => true or false, {min: 20})` → separate patches, largest first: boxes with `pixels color name`
+`things(photo)` → what stands on its even ground, row by row from the left, shadows left out: boxes with `number color name parts` and `picture`, it alone cut out
+`arrange(photo, things)` the same things in this new order on their own ground
+`row(pictures, {gap, down, align, color})` one picture of several, side by side
 
 Not possible: new text or adjustment layers (copy one), other turns, `Buffer`, `require`. Sentences with an apostrophe go into "…".
 
@@ -43,8 +47,7 @@ logo.move({right: doc.width - 40, bottom: doc.height - 40}).put('top');
 doc.saveCopy('shop-new.psd');
 answer({say: 'The logo is in the lower right corner.'});
 // or
-const page = newFile({width: 1200, height: 600});
-page.add(fill(1200, 600, '#ffffff'), {name: 'Paper'});
-for (const [i, name] of files.entries()) page.add(resize(await readPicture(name), {width: 580}), {name, left: 10 + i * 600, top: 10});
-savePicture(page.draw(), 'both.jpg');
+const small = [];
+for (const name of files) small.push(resize(await readPicture(name), {height: 600}));
+savePicture(row(small, {gap: 20, color: '#ffffff'}), 'all.jpg');
 ```

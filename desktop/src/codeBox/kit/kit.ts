@@ -12,12 +12,14 @@ import { joinPsd, type LayerRecord, type PsdParts, type Resource } from './conta
 import { drawLayers, whatCannotBeDrawn, type Drawable } from './draw';
 import { giveResult, type KitFolder } from './folder';
 import { blankPicture, checkedPicture as checked, colorText, fill, inRange, readColor, resize, type Box, type Picture } from './pictures';
+import { sameTo, stretchMiddle } from './layout';
 import * as records from './records';
+import { wordsDrawnAnew } from './redraw';
 
 const LABELS: readonly LayerColor[] = ['none', 'red', 'orange', 'yellow', 'green', 'blue', 'violet', 'gray'];
 const EFFECTS: ReadonlySet<string> = new Set(['disabled', 'scale', 'dropShadow', 'innerShadow', 'outerGlow', 'innerGlow', 'bevel', 'solidFill', 'satin', 'stroke', 'gradientOverlay', 'patternOverlay']);
 const LAYER_WORDS = {
-  can: 'name hidden opacity fillOpacity blendMode clipping layerColor maskOff (these can be set); kind path parent layers shown left top right bottom width height text fonts fontSize color colors effects adjustment hasMask embedded (read only); move resize put copy remove picture setPicture draw maskPicture setMask setText setColor setEffects (commands)',
+  can: 'name hidden opacity fillOpacity blendMode clipping layerColor maskOff (these can be set); kind path parent layers shown left top right bottom width height text fonts fontSize color colors effects adjustment hasMask embedded (read only); move resize put copy copyFor remove picture setPicture draw maskPicture setMask setText setColor setEffects (commands)',
   instead: { visible: 'hidden', children: 'layers (top first)', blend: 'blendMode', mask: 'hasMask, maskPicture() and setMask()', bounds: 'left, top, right, bottom', x: 'left', y: 'top', delete: 'remove()', duplicate: 'copy()', type: 'kind', imageData: 'picture()', canvas: 'picture()', fill: 'color and setColor()', moveTo: 'move({ left, top })', moveBy: 'move({ byX, byY })', font: 'fonts', rename: 'name = …', scale: 'resize({ width })', size: 'resize({ width })', setFontSize: 'resize({ fontSize })' } as Record<string, string>,
 };
 const DOC_WORDS = {
@@ -247,6 +249,27 @@ export class Layer {
     return made;
   }
 
+  /** A copy that lies to `other` as this layer lies to `as`: a frame, a plate, a label, a shadow. What covers `as` takes the size of `other`, its margins and corners stay. */
+  copyFor(other: Layer, { as: first }: { as?: Layer } = {}): Layer {
+    if (!(other instanceof Layer) || !(first instanceof Layer)) throw new Error("copyFor needs both things: frame.copyFor(doc.one('Photo 2'), { as: doc.one('Photo 1') }).");
+    if ([other, first].some((one) => one.doc.file !== this.doc.file || one.width === 0)) throw new Error('copyFor works with layers of this file that show something.');
+    const order = this.doc.all(), place = (layer: Layer): number => order.findIndex(({ record }) => record === layer.record), isAbove = place(this) < place(first), made = this.copy();
+    try {
+      for (const layer of made.inside ? inOrder(made.inside).filter((one) => !one.inside && one.width > 0) : [made]) {
+        const { bottom, left, right, top } = layer.box, to = sameTo({ bottom, left, right, top }, first.box, other.box), width = to.right - to.left, height = to.bottom - to.top;
+        if (width !== right - left || height !== bottom - top) {
+          if (width < 1 || height < 1) throw new Error(`“${other.name}” is too small for a copy of “${this.name}”.`);
+          if (layer.hasMask) throw new Error(`“${layer.name}” has a mask, which would no longer fit. Make a picture of it first: doc.add(layer.draw(), { name }).`);
+          if (layer.kind !== 'picture' && layer.kind !== 'shape') throw new Error(`“${layer.name}” is a ${layer.kind} and cannot take another size here. Copy it and use move and resize.`);
+          if (layer.kind === 'shape') this.doc.note(`“${layer.name}” for “${other.name}” is a plain picture now, not a shape.`);
+          layer.setPicture(stretchMiddle(layer.picture(), width, height), { turnIntoPicture: true });
+        }
+        layer.move({ left: to.left, top: to.top });
+      }
+    } catch (error) { made.takeOut(); throw error; }
+    return made.put(isAbove ? 'above' : 'below', other);
+  }
+
   private assertPixels(command: string): void {
     if (this.inside) throw new Error(`“${this.name}” is a group and has no picture of its own: ${command === 'picture' ? 'use draw(), or picture() of the layers in it' : 'work on the layers in it'}.`);
     this.doc.assertCanWritePixels(command);
@@ -295,7 +318,15 @@ export class Layer {
     this.doc.forgetTextIndex();
     const { losesStyle, record } = records.withWords(this.record, text);
     if (losesStyle) this.doc.note(`“${this.name}” had words in several styles. One style has no words any more and is gone.`);
-    return this.become(record, true);
+    const drawn = this.drawnAnew(text);
+    return drawn ? this.become({ ...records.withPixels(this.doc.file, record, drawn, false), flags: record.flags }, false) : this.become(record, true);
+  }
+  /** The new words in the font of the old ones, or null: then only Photoshop can draw them, and the notes say so. */
+  private drawnAnew(now: string): Picture | null {
+    const { colors, fonts, text: old } = this, { paragraphStyle, transform = [1, 0, 0, 1, 0, 0] } = this.facts.text!, sizes = new Set(this.styles.flatMap(({ fontSize }) => fontSize ?? [])), align = paragraphStyle?.justification ?? 'left';
+    if (staleRecords.has(this.record) || this.doc.file.depth !== 8 || this.doc.file.mode !== 3 || old === null || fonts.length !== 1 || colors.length !== 1 || sizes.size !== 1 || transform[1] || transform[2] || (align !== 'left' && align !== 'center' && align !== 'right')) return null;
+    const stored = records.readPixels(this.doc.file, this.record);
+    return stored?.data.length ? wordsDrawnAnew(this.doc.letters, stored, { old, now, font: fonts[0]!, size: this.fontSize!, color: colors[0]!, align }) : null;
   }
   /** Of words, a fill or a shape. Words in several colors need `from`: which of them, or 'all'. */
   setColor(color: string, { from }: { from?: string } = {}): this {
@@ -415,6 +446,7 @@ export class Doc {
     this.original = { records: this.inside.flatMap((layer) => recordsOf(layer)), width: this.width, height: this.height };
     return this;
   }
+  get letters(): KitFolder['letters'] { return this.folder.letters; }
   freshId(): number { this.nextId += 1; return this.nextId - 1; }
   linkedFiles(): { id: string; name: string; data?: Uint8Array }[] {
     return this.linked ??= readPhotoshopFile(joinPsd({ ...this.file, records: [], resources: [], picture: new Uint8Array(2) }), { skipCompositeImageData: true, skipLayerImageData: true, skipThumbnail: true }).linkedFiles ?? [];
