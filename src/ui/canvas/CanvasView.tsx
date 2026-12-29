@@ -5730,6 +5730,7 @@ export function CanvasView() {
       refuseWithoutPixelLayer(showToast, 'Select a pixel layer to cut pixels.');
       return;
     }
+    if (refuseRedrawnLayer(showToast, currentDocument, layer)) return;
     const blocked = fullResolutionBlockReason(currentDocument.id);
     if (blocked) {
       showToast(blocked, 'info');
