@@ -83,6 +83,7 @@ vi.mock('@/ui/primitives', async () => ({
 }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
   useCanvasActions: () => mocks.actions.current,
+  peekPublishedCanvasActions: () => mocks.actions.current,
 }));
 vi.mock('@/lib/shell/projectHub', () => ({
   openProjectHub: mocks.openProjectHub,
