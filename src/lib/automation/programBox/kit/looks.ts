@@ -6,7 +6,7 @@
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { PROGRAM_BOX_LIMITS } from '@/lib/automation/programBox/programBox';
 import { beginningOf } from '@/lib/automation/programBox/seenWords';
-import { groupsOf, isPicture, MANY, MOST_SEEN, namesOf, numbersFor, ON_A_SHEET } from '@/lib/automation/programBox/manyNames';
+import { groupsOf, isList, isPicture, MANY, MOST_SEEN, namesOf, numbersFor, ON_A_SHEET, photoAlone } from '@/lib/automation/programBox/manyNames';
 import { OLD_WORDS, type Doc } from './kit';
 import { numberedSheets, oddInTable, smallOf, spread, type Numbered } from './many';
 import { signsInFile, signsInWords, type Signs } from './signs';
@@ -85,6 +85,8 @@ function withThings(photo: Picture): { readonly words: string; readonly picture:
 /** A list as the writer sees it; of one that is cut off also its odd rows, which nobody would look for. */
 const listOf = (text: string): string => { const words = beginningOf(text), odd = words === text.trimEnd() ? null : oddInTable(text); return odd ? `${words}\n${odd}` : words; };
 const LAYERS = { show: ['place', 'text', 'color', 'look', 'effects'] } as const;
+/** All that is told of a file whose kind the card over the button does not name (`sentWords`). */
+const NO_LIST = 'no picture and no list, so nothing of it is shown here; if it holds words, readText gives them';
 
 /** One picture at 640 pixels, or up to twelve on one sheet, Photoshop files as they show; of these the short list of layers, too; of other files their first lines. Of more than twelve: `showMany`. */
 export async function showGiven(tools: LookTools): Promise<void> {
@@ -99,12 +101,13 @@ export async function showGiven(tools: LookTools): Promise<void> {
   for (const name of names.filter((one) => PHOTO.test(one))) {
     try {
       const photo = await readPicture(name), size = `${name}: photo, ${sizeOf(photo)}`;
-      if (isAlone) { const seen = withThings(photo); small.push(seen.picture); tell(`${size}${seen.words}`); } else tell(`${size}${see(photo)}`);
+      if (name === photoAlone(names)) { const seen = withThings(photo); small.push(seen.picture); tell(`${size}${seen.words}`); } else tell(`${size}${see(photo)}`);
     } catch { tell(`${name}: cannot be read`); }
   }
   for (const name of names.filter((one) => !PHOTO.test(one))) {
     try {
-      if (!PHOTOSHOP.test(name)) { say(name, listOf(await readText(name)), 'readText'); continue; }
+      if (isList(name)) { say(name, listOf(await readText(name)), 'readText'); continue; }
+      if (!PHOTOSHOP.test(name)) { tell(`${name}: ${NO_LIST}`); continue; }
       const doc = await openFile(name), shown = drawn(doc);
       say(`${name}${shown ? see(shown) : ''}`, doc.list(LAYERS), 'openFile and doc.list');
     } catch (error) { tell(`${name}: ${why(error)}`); }
@@ -137,7 +140,7 @@ async function showMany({ names, openFile, print, readPicture, readText, saveFil
         const doc = await openFile(name);
         docs.push({ name, layers: doc.all().map(({ kind, name: called, path }) => `${path} ${called} ${kind}`).join('\n'), words: doc.list(LAYERS) });
         see(drawn(doc), name, dimensionText(doc.width, doc.height, ''));
-      } else lists.push([name, listOf(await readText(name))]);
+      } else if (isList(name)) lists.push([name, listOf(await readText(name))]); else troubles.push(`${name}: ${NO_LIST}`);
     } catch (error) { troubles.push(`${name}: ${PHOTO.test(name) ? 'cannot be read' : why(error)}`); }
   }
   let told = 0, letters = 0;

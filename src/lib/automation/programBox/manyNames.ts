@@ -10,6 +10,10 @@ export const MOST_SEEN = ON_A_SHEET * 5;
 
 const PHOTO = /\.(?:png|jpe?g|webp|tiff?)$/iu, PHOTOSHOP = /\.ps[db]$/iu;
 export const isPicture = (name: string): boolean => PHOTO.test(name) || PHOTOSHOP.test(name);
+/** A list, whose beginning a writer is told. Of any other file that is no picture it is told the name alone. */
+export const isList = (name: string): boolean => /\.(?:csv|tsv|txt|json|md)$/iu.test(name);
+/** The one photo without another picture beside it: a writer is told the things on it, too, with their places and colors. */
+export function photoAlone(names: readonly string[]): string | null { const pictures = names.filter(isPicture); return pictures.length === 1 && PHOTO.test(pictures[0]!) ? pictures[0]! : null; }
 const last = (name: string): string => name.split('/').at(-1)!, bare = (name: string): string => last(name).replace(/\.[^.]*$/u, '');
 const stemOf = (name: string): string => ` ${bare(name).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ')} `;
 

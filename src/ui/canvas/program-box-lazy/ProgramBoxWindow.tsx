@@ -52,7 +52,7 @@ function ProgramBoxSheet() {
   const actions = useCanvasActions(), surfaceStyle = usePhotoSheetOverPanels(true), wishRef = useRef<HTMLTextAreaElement>(null), filesRef = useRef<HTMLInputElement>(null);
   const document = useEditorStore(state => state.document);
   const [writers, setWriters] = useState<readonly ProgramWriter[] | null>(null), [writerId, setWriterId] = useState('');
-  const [wish, setWish] = useState(() => useProgramBoxWindow.getState().wish), [answers, setAnswers] = useState<NonNullable<ProgramTask['answers']>>([]), [reply, setReply] = useState('');
+  const [wish, setWish] = useState(() => useProgramBoxWindow.getState().wish), [answers, setAnswers] = useState<NonNullable<ProgramTask['answers']>>([]), [reply, setReply] = useState(''), [sendsPictures, setSendsPictures] = useState(true);
   /** Null: the open photo. */
   const [files, setFiles] = useState<readonly File[] | null>(null), [glance, setGlance] = useState<Look | null>(null);
   const [program, setProgram] = useState(''), [busy, setBusy] = useState(false), [trouble, setTrouble] = useState<string | null>(null), [mistake, setMistake] = useState<string | null>(null);
@@ -90,7 +90,9 @@ function ProgramBoxSheet() {
     return () => stop.abort();
   }, [document, files, hasWriter, three]);
 
-  const task = (pictures: number): ProgramTask => ({ words: wish.trim(), about: glance?.words ?? '', pictures, answers, ...(three && files ? { allFiles: files.length } : {}) });
+  /** With what the person is answering right now: the card shows the very words that leave. */
+  const said = asks && reply.trim() !== '' ? [...answers, { asked: asks, said: reply.trim() }] : answers;
+  const task = (pictures: number): ProgramTask => ({ words: wish.trim(), about: glance?.words ?? '', pictures, answers: said, ...(pictures === 0 && glance && glance.pictures.length > 0 ? { keepsPictures: true } : {}), ...(three && files ? { allFiles: files.length } : {}) });
 
   /** One program over the open photo (`over` null) or over files; what it looked at is written down by the app. */
   const runOver = async (port: ProgramBoxPort, text: string, over: readonly File[] | null, signal: AbortSignal, looked: Set<string>, unread: Set<string>): Promise<ProgramBoxOutcome> => {
@@ -169,12 +171,11 @@ function ProgramBoxSheet() {
   const send = (pictures: readonly SeenPicture[]) => {
     const { ai } = getPlatformHost();
     if (!ai || !writer || !glance) return;
-    const said = asks && reply.trim() !== '' ? [...answers, { asked: asks, said: reply.trim() }] : answers;
     // In the click itself: the consent is for these words, this writer and this photo.
     const consent = consentToWrite(writer, document?.id ?? 'files');
     setAnswers(said); setReply('');
     void begin(three ?? files, three !== null, true, (port, signal, runIt) => writeProgram({
-      ask: askConnected(ai, consent, piece => liveRef.current?.piece(piece)), look: gearOf(writer.id).look, lookAt: outcome => glanceAtOutcome(outcome, files ? null : document, three ?? files ?? [], port, signal), page, pictures, signal, task: { ...task(pictures.length), answers: said }, run: (text) => {
+      ask: askConnected(ai, consent, piece => liveRef.current?.piece(piece)), look: gearOf(writer.id).look, lookAt: outcome => glanceAtOutcome(outcome, files ? null : document, three ?? files ?? [], port, signal), page, pictures, signal, task: task(pictures.length), run: (text) => {
         setProgram(text);
         // Another photo is open now: no mend can help, and the same program may run on this one without a model.
         if (!files && useEditorStore.getState().document !== document) throw new WriterError('changed');
@@ -232,9 +233,9 @@ function ProgramBoxSheet() {
           {asks ? <label className={`${SMALL} grid gap-1 text-primary`}>{asks}<input aria-label={COPY.answer} className={TEXT_FIELD_CLASS.panel} maxLength={500} onChange={event => setReply(event.target.value)} value={reply} /></label> : null}
         </> : null}
         {busy || live.end === 'stopped' || (live.end === 'finished' && (live.tiles.length > 6 || live.doubts.length > 0)) ? <AskLive documentId={liveOn} now={live} onStop={() => runRef.current?.abort()} sources={sources} /> : <AskLivePlaces documentId={liveOn} isOver places={live.places} />}
-        {/* Hidden and not gone while it works: a picture the person keeps back stays kept back. */}
-        {writer && writers && !(ended && !asks && ended.wish === wish) ? <div hidden={busy}><WishCard busy={busy} files={files ? three ?? files : null} glance={glance} label={asks ? COPY.sendAnswer : COPY.write} onSend={send} onWriter={setWriterId} prompt={pictures => `${writer.id === 'claude' ? `${WRITER_SYSTEM}\n\n` : ''}${promptFor(page, task(pictures), [], PROGRAMS_FOR_A_WISH)}`}
-            ready={canRun && wish.trim() !== '' && (!asks || reply.trim() !== '')} writer={writer} writers={writers} /></div> : null}
+
+        {writer && writers && !(ended && !asks && ended.wish === wish) ? <div hidden={busy}><WishCard busy={busy} files={files ? three ?? files : null} glance={glance} label={asks ? COPY.sendAnswer : COPY.write} onSend={send} onTick={setSendsPictures} onWriter={setWriterId} prompt={pictures => `${writer.id === 'claude' ? `${WRITER_SYSTEM}\n\n` : ''}${promptFor(page, task(pictures), [], PROGRAMS_FOR_A_WISH)}`}
+            ready={canRun && wish.trim() !== '' && (!asks || reply.trim() !== '')} ticked={sendsPictures} writer={writer} writers={writers} /></div> : null}
         {trouble && !hasChanged ? <p className={`${SMALL} text-primary [overflow-wrap:anywhere]`} role="alert">{trouble}</p> : null}
         {ended && ended.said.length > 0 ? <div className={`${SMALL} flex max-h-40 flex-col gap-1 overflow-y-auto whitespace-pre-wrap text-primary [overflow-wrap:anywhere]`} role="status">{ended.said.map((words, index) => <p key={index}>{words}</p>)}</div> : null}
         {ended ? <ResultPictures files={ended.over} key={ended.run} results={ended.results} /> : null}
