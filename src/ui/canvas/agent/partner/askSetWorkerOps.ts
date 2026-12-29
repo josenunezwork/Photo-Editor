@@ -5,7 +5,6 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CutoutOpeningPlan } from '@/lib/automation/agent/creativePartner/regions/replacementSubjectMatte';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
-import { measureWholePhoto } from '@/lib/automation/agent/creativePartner/photoStatisticsExposure';
 import { assessSubjectMatteConfidenceV1, isBackgroundFeaturelessV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import { regionMaskIsAdmittedV1 } from '@/lib/selection/subjectMask';
 import { SET_FRAMING_COPY } from '@/lib/automation/agent/creativePartner/setFramingCopy';
@@ -302,19 +301,22 @@ export async function analyzeSetTileInWorker(
       : upsampleAlpha8Bilinear(input.cutoutAlpha, input.cutoutWidth, input.cutoutHeight, width, height);
   }
   const statsDown = downsampleRgbaBox(rgba, width, height, 256);
-  const statistics = measureWholePhoto(statsDown, workingAlpha && { alpha: workingAlpha, width, height });
 
   const [
     { estimateStudioSweepField },
     { measureProductToneSample },
     { maskSanity, measureSourceSubject },
     { measureMaxSourceEdgeContact },
+    { measureWholePhoto },
   ] = await Promise.all([
     import('@/lib/marketplace/plainBackgroundCutout'),
     import('@/lib/marketplace/toneMatch'),
     import('@/lib/marketplace/subject'),
     import('@/lib/marketplace/qualification'),
+    // Static, it would tie Ask's rules and this file into one download.
+    import('@/lib/automation/agent/creativePartner/photoStatisticsExposure'),
   ]);
+  const statistics = measureWholePhoto(statsDown, workingAlpha && { alpha: workingAlpha, width, height });
 
   const sweep = input.sourceAlphaCutout ? null : estimateStudioSweepField({ width, height, data: rgba });
   const plainBackdrop = samplePlainBackdrop(rgba, width, height) !== null;
