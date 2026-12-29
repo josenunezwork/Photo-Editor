@@ -14,6 +14,7 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { vi } from 'vitest';
 
+import { resetAutosaveProtection } from '@/lib/platform/autosaveStatus';
 import * as recovery from '@/lib/platform/sessionRecovery';
 import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
@@ -94,10 +95,12 @@ export function makeWorld(): void {
   const answers = new Map<string, Promise<unknown>>(), { rpc } = worker;
   worker.rpc = new Proxy(rpc, { get: (_, name: string) => {
     if (name !== 'resolveId' && name !== 'fetch') return rpc[name];
-    return (...given: unknown[]) => {
-      const question = JSON.stringify([name, ...given]), answer = answers.get(question) ?? fromOutside(rpc[name]!(...given));
+    return async (...given: unknown[]) => {
+      // A module loaded anew differs from the last time only in its number.
+      const load = /\?load=\d+/.exec(given.join())?.[0], first = given.map((part) => (load && typeof part === 'string' ? part.replaceAll(load, '?load=0') : part));
+      const question = JSON.stringify([name, ...first]), answer = answers.get(question) ?? fromOutside(rpc[name]!(...first));
       answers.set(question, answer);
-      return answer;
+      return load ? JSON.parse(JSON.stringify(await answer).replaceAll('?load=0', load)) as unknown : answer;
     };
   } });
   const methods = IDBObjectStore.prototype as unknown as Record<string, (this: IDBObjectStore, ...given: unknown[]) => unknown>;
@@ -128,8 +131,7 @@ type Window = ReturnType<typeof mountCanvasViewAutosave> & { tabId: string; isSt
 /** A window with this photo in it: the hook runs as in the app, the autosave starts as CanvasView starts it. */
 function openWindow(ids: string[], isDirty: boolean): Window {
   const tabId = `photo-${windows += 1}`;
-  store().setDocument(smallPhoto(ids));
-  if (isDirty) useEditorStore.setState({ dirty: true });
+  store().setDocument(smallPhoto(ids), { dirty: isDirty });
   const canvas = mountCanvasViewAutosave({ tabId, newCompositor });
   canvas.syncTab();
   let copies = null as unknown as ReturnType<typeof useRecoveryCopies>;
@@ -149,6 +151,7 @@ function openWindow(ids: string[], isDirty: boolean): Window {
     stop();
     clearTimeout(timer);
     act(() => { root.unmount(); });
+    resetAutosaveProtection();
     for (const name of heldLocks) if (name.includes(tabId)) heldLocks.delete(name);
   };
   return { ...canvas, tabId, isStored: copies.comesBack, close };
@@ -308,15 +311,20 @@ async function run({ first, doing, then, isSameSecond }: Plan): Promise<Photo> {
 }
 
 const breaks = Object.keys(BREAKS), doings = Object.keys(DOING);
-/** A break or none, then work and a break, `times` times over. */
-export const breaksWithWorkBetween = (times: 1 | 2): Plan[] => [undefined, PRIVATE, ...breaks].flatMap((first) => doings.flatMap((doing) =>
+const plansFrom = (firsts: readonly (string | undefined)[], times: 1 | 2): Plan[] => firsts.flatMap((first) => doings.flatMap((doing) =>
   breaks.flatMap((name) => (times === 1 ? [{ first, doing, then: [name] }] : breaks.map((last) => ({ first, doing, then: [name, last] }))))));
+/** A break or none, then work and a break, `times` times over. */
+export const breaksWithWorkBetween = (times: 1 | 2): Plan[] => plansFrom([undefined, PRIVATE, ...breaks], times);
+/** The pairs whose first break stays: after the others the app is as if none had been. */
+export const breaksInALastingState = (): Plan[] => plansFrom([undefined, PRIVATE, 'disk full', 'copy refused at its end'], 1);
 export const breaksInTheSameSecond = (): Plan[] => doings.flatMap((doing) => breaks.flatMap((name) => breaks.map((next) => ({ doing, then: [name, next], isSameSecond: true }))));
 
 /** Every broken promise with the runs that broke it, and the shortest of them step by step. Empty when all held. */
 export async function brokenPromises(plans: readonly Plan[]): Promise<string[]> {
   const found = new Map<string, { runs: string[]; trail: string[] }>();
   for (const plan of plans) {
+    // Vitest counts a file that never lets its worker answer as failed.
+    await new Promise<void>((go) => { realTurn(go); });
     const name = nameOfPlan(plan);
     const photo = await run(plan).catch((error: unknown) => { throw new Error(name, { cause: error }); });
     for (const alarm of photo.alarms) {
