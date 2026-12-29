@@ -5,7 +5,7 @@ import type { RecordEventV1 } from '@/lib/automation/project/record/recordEvents
 import type { ProjectExportReceipt } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { ProjectStageIds } from '@/ui/projects/overview/projectOverview';
-import { missingLinkedPhotos, projectHealth, type ProjectHealthInput } from './projectHealth';
+import { checkLinkedPhotos, NO_LINKED_TROUBLE, projectHealth, type ProjectHealthInput } from './projectHealth';
 import { readSinceEvents, sinceVisit, sinceVisitEmpty } from './projectSinceVisit';
 
 const ref = (id: string, addedAt = 1, kind = 'snapshot') => ({ id, title: id, addedAt, source: { kind, handle: { name: id } } }) as unknown as LibraryDocumentRef;
@@ -53,7 +53,7 @@ const ids = (chosen: readonly string[], blocked: readonly string[] = []): Projec
 const receipt: ProjectExportReceipt = { id: 'r', projectId: 'p', projectCreatedAt: 1, at: 1, delivery: 'folder', total: 40, requested: 28, failed: 2, unrequested: 10, outcome: 'stopped' };
 const job = (id: string, createdAt: number, status: string, over: object = {}) => ({ id, createdAt, status, ...over }) as unknown as AutomationJobRecord;
 const health = (over: Partial<ProjectHealthInput> = {}) => projectHealth({
-  overview: { ids: ids(['a', 'b']), lastExport: null, toDeliver: 2, readyToDeliver: 2, deliveredEditedOnly: false }, receipt: null, jobs: [], storage: null, unreadable: [], unsaved: new Set(), ...over,
+  overview: { ids: ids(['a', 'b']), lastExport: null, toDeliver: 2, readyToDeliver: 2, deliveredEditedOnly: false }, receipt: null, jobs: [], storage: null, linked: NO_LINKED_TROUBLE, unsaved: new Set(), ...over,
 });
 
 describe('projectHealth', () => {
@@ -82,20 +82,21 @@ describe('projectHealth', () => {
     expect(issues[3]).toMatchObject({ count: 1 });
   });
   it('names missing files of chosen photos only', () => {
-    expect(health({ unreadable: [ref('a'), ref('rejected')] })).toEqual([{ kind: 'unreadable', count: 1, firstTitle: 'a' }]);
+    expect(health({ linked: { missing: [ref('a'), ref('rejected')], changed: [] } })).toEqual([{ kind: 'unreadable', count: 1, firstTitle: 'a' }]);
   });
 });
 
-describe('missingLinkedPhotos', () => {
+describe('checkLinkedPhotos', () => {
   it('names files that are gone, not files it may not look at, and never asks', async () => {
-    const answers: Record<string, unknown> = { gone: { ok: false, reason: 'missing' }, locked: { ok: false, reason: 'denied' }, fine: { ok: true } };
+    const answers: Record<string, unknown> = { gone: { ok: false, reason: 'missing' }, locked: { ok: false, reason: 'denied' }, fine: { ok: true, file: { lastModified: 1 } }, rewritten: { ok: true, file: { lastModified: 2 } } };
     const prompts: boolean[] = [];
     const read = async (source: LibraryDocumentRef['source'], options: { prompt: boolean }) => {
       prompts.push(options.prompt);
       return answers[(source as { handle: { name: string } }).handle.name] as never;
     };
-    const found = await missingLinkedPhotos([...['gone', 'locked', 'fine'].map(id => ref(id, 1, 'handle')), ref('stored')], new AbortController().signal, read);
-    expect(found.map(entry => entry.id)).toEqual(['gone']);
-    expect(prompts).toEqual([false, false, false]);
+    const found = await checkLinkedPhotos([...['gone', 'locked', 'fine', 'rewritten'].map(id => ref(id, 1, 'handle')), ref('stored')], new AbortController().signal, read);
+    expect(found.missing.map(entry => entry.id)).toEqual(['gone']);
+    expect(found.changed.map(entry => entry.id)).toEqual(['rewritten']);
+    expect(prompts).toEqual([false, false, false, false]);
   });
 });
