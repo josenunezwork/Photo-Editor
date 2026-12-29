@@ -51,17 +51,17 @@ import { MAX_PROJECT_NAME_CHARS, projectNameLimitNote } from '@/lib/library/proj
 import { clearProjectTriage } from './projectTriageActions';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { ProjectTriageResults } from './ProjectTriageResults';
-import { ProjectEditSaveDialog, useProjectExportChoice } from './ProjectEditDialogs';
+import { ORIGINAL_FILE_COPY, ProjectEditSaveDialog, SaveOriginalFileButton, useOriginalFileConsent } from './ProjectEditDialogs';
 import { useUnsavedProjectPhotoIds } from './useUnsavedProjectPhotoIds';
 import { usePhotosBeingRedone } from '@/state/photosBeingRedone';
 import { projectEditorSession, projectSessionHasUnsavedEdit, projectUnsavedPhotoIds, projectUnsavedSessionPreview } from './projectEditorSession';
-import { projectDocumentHasEdits, projectEditExportFile } from './projectEditExport';
+import { projectDocumentHasEdits, projectEditExportFile, projectExportOriginalSource } from './projectEditExport';
 import { useProjectBatchExportReview } from './useProjectBatchExportReview';
 import type { BatchExportReviewRequest, ConfirmedBatchExportReview } from './batch-export-review-lazy/ProjectBatchExportReviewDialog';
 import type { ExportReviewedSelection } from './project-methods-lazy/projectMethodGroupDecisions';
 import type { BatchExportSettings } from '@/lib/library/batchExportSettings';
 import { batchExportResumeOf, captureProjectDocumentTargets, isRetryableProjectDocumentOutcome, type ProjectDocumentBatchOperation } from './projectDocumentBatch';
-import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
+import { projectLinkedFailureMessage, PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { hasProjectContinueHistory, projectContinueTarget, projectContinueSources, reopenProjectSources } from './projectContinueModel';
 import { useProjectEditingSession } from './useProjectEditingSession';
 import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
@@ -80,7 +80,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { Archive, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Flag, FolderOpen, FolderPlus, HardDrive, History, Info, LifeBuoy, Pin, ScanSearch, Star, SwatchBook, Upload, X } from 'lucide-react';
 import { Trash2 } from '@/ui/icons/startupIcons';
 
-import { downloadBlob } from '@/lib/export/exportFormats';
+import { DownloadNotSavedError, saveToDownloads } from '@/lib/export/saveToDownloads';
 import type { Document as EditorDocument } from '@/model/Document';
 import {
   PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
@@ -848,9 +848,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     openRequestedRun();
     return subscribeProjectRunAutomation(openRequestedRun);
   }, [project.id]);
-  const exportChoice = useProjectExportChoice(project.id);
+  const originalFile = useOriginalFileConsent(project.id);
   const editSession = (ref: LibraryDocumentRef) => projectEditorSession(project.id, ref.id, editorTabs, editorActiveTabId, activeDocument);
-  const hasEdits = (refs: readonly LibraryDocumentRef[]) => refs.some(ref => projectDocumentHasEdits(ref, editSession(ref)));
   const activeTabTitle = useDocumentTabsStore((state) => (
     state.activeTabId === null ? null : state.tabs.find((tab) => tab.id === state.activeTabId)?.title ?? null
   ));
@@ -1883,7 +1882,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   }, [contextOpen, optionsOpen, project.id]);
 
   // Notify the parent when any dialog owned by this view is open (Esc-guard coord).
-  const ownedDialogOpen = duplicatesOpen || consistencyOpen || productList.open || photoRename.open || grid.quickLook !== null || grid.info !== null || saveEditRefId !== null || exportChoice.showing || deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archive.presentation !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || collectionAppend.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null || versionReview.view !== null;
+  const ownedDialogOpen = duplicatesOpen || consistencyOpen || productList.open || photoRename.open || grid.quickLook !== null || grid.info !== null || saveEditRefId !== null || originalFile.showing || deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null || archive.presentation !== null || rejectRemovalResult !== null || selection.removal !== null || subset.view !== null || collectionAppend.view !== null || sourceRecovery.presentation !== null || snapshotOpen.view !== null || versionReview.view !== null;
   useEffect(() => {
     onDialogOpenChange(ownedDialogOpen);
   }, [ownedDialogOpen, onDialogOpenChange]);
@@ -2258,23 +2257,21 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     });
   };
 
-  const handleExportDocument = async (ref: LibraryDocumentRef) => {
-    if (!actions || documentWorkRef.current || ref.source.kind === 'placeholder') {
-      return;
-    }
+  /** One photo goes out through the same window as all others; its name stands where a group's name would. */
+  const handleExportDocument = (ref: LibraryDocumentRef) => {
+    if (!refuseIfShopReadyRunning(project.id, actions?.showToast)) reviewSelectedExport([ref], undefined, undefined, ref.title);
+  };
+
+  /** The linked file byte for byte, place and camera details included: only after the person agreed to exactly that. */
+  const handleSaveOriginalFile = async (ref: LibraryDocumentRef) => {
+    if (!actions || documentWorkRef.current) return;
     setWorking(true);
     try {
-      // An explicit choice binds this request to the editor appearance or the original file.
-      const choice = hasEdits([ref]) ? await exportChoice.choose() : 'originals';
-      if (!choice) return;
-      const file = await projectEditExportFile(project.id, ref, choice, actions, resolveProjectDocumentFile);
-      if (!file) {
-        actions.showToast('This photo could not be read on this device, so it was not exported.', 'error');
-        return;
-      }
-      downloadBlob(file, file.name);
-    } catch {
-      actions.showToast(PROJECT_DETAIL_COPY.exportFailed, 'error');
+      if (!await originalFile.ask()) return;
+      const file = await projectEditExportFile(project.id, ref, 'originals', actions, resolveProjectDocumentFile, { untouched: true });
+      if (file) await saveToDownloads(file, file.name);
+    } catch (error) {
+      actions.showToast(error instanceof DownloadNotSavedError ? error.message : projectLinkedFailureMessage(error, ORIGINAL_FILE_COPY.failed), 'error');
     } finally {
       setWorking(false);
     }
@@ -3867,13 +3864,15 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                   aria-disabled={working || undefined}
                   className="btn btn-ghost focus-ring mo-press inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
                   data-project-doc-export={ref.id}
-                  onClick={() => { if (!working) void handleExportDocument(ref); }}
+                  onClick={() => { if (!working) handleExportDocument(ref); }}
                   type="button"
                 >
                   <Download aria-hidden="true" className="h-3.5 w-3.5" />
                 </button>
               </Tooltip>
             ) : null}
+            {projectExportOriginalSource(ref) ? <SaveOriginalFileButton refId={ref.id} title={ref.title}
+              refusal={working ? PROJECT_BUSY_REFUSAL : null} onSave={() => { void handleSaveOriginalFile(ref); }} /> : null}
             {session && unsavedEdit ? <Tooltip content={working ? PROJECT_BUSY_REFUSAL : null} side="top">
               <button type="button" className="btn btn-quiet focus-ring mo-press rounded bg-button-fill px-2 py-1 text-[11px] font-medium text-primary hover:bg-button-fill-hover" aria-disabled={working || undefined}
                 aria-label={refusedProjectControlName(PROJECT_LINKED_COPY.save, working ? PROJECT_BUSY_REFUSAL : null)}
@@ -5191,7 +5190,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           </p>}
       </Dialog> : null}
 
-      {exportChoice.dialog}
+      {originalFile.dialog}
       {batchExportReview.dialog}
       {saveEditRefId && actions ? <ProjectEditSaveDialog project={project} refId={saveEditRefId} actions={actions} onClose={() => setSaveEditRefId(null)} /> : null}
       {restoreTarget ? <ProjectVersionRestoreDialog target={restoreTarget} restore={confirmRestoreVersion}

@@ -90,7 +90,7 @@ export interface HistoryReplayQueuePorts {
     resume: (releaseUnreplayed: () => void) => void,
     onAborted?: (cause: 'superseded' | 'load-failed') => void,
   ) => () => boolean;
-  /** The steps are still on disk and nothing moved: without a word the press would look ignored. */
+  /** The steps could not be read from disk and nothing moved: without a word the press would look ignored. */
   readonly tellStepsUnread: (direction: HistoryDirection | 'jump') => void;
 }
 

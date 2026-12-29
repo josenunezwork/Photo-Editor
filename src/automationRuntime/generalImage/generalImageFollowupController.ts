@@ -18,7 +18,7 @@ import { generalImageInspectionCapture } from '@/lib/automation/generalImage/nat
 import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
 import { countGeneralImageChangedPixels, decodeGeneralImagePixels, deriveGeneralImageOverlay } from '@/lib/automation/generalImage/pixels';
 import { blendGeneralImageResult, classifyGeneralImageFollowup, generalImageFollowupGoal } from './generalImageFollowup';
-import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from './generalImageFollowupCopy';
+import { FOLLOWUP_LIMIT_COPY, GENERAL_IMAGE_FOLLOWUP_COPY as COPY, type FollowupLimitReason } from './generalImageFollowupCopy';
 import { requestsRemovalRepair } from './generalImageProgramDrafts';
 import { carryPhotoShare } from '@/lib/automation/generalImage/capturedPhotoShare';
 import { carriedMark, startedForMarkedArea } from './wholePhotoStop';
@@ -421,7 +421,9 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
     const priorImageMicros = sharedLedgerBacked ? 0 : spentImage;
     const imageRemainder = original.maxImageCostMicros - priorImageMicros - view.imageCostMicros;
     const modelRemainder = original.maxModelCostMicros - spentModel - view.modelCostMicros;
-    if (passes >= GENERAL_IMAGE_LIMITS.maxAssignmentTasks || imageRemainder < 0 || modelRemainder < minimumModelCostMicros) { notice = COPY.limit; emit(); return; }
+    const limitReached: FollowupLimitReason | null = passes >= GENERAL_IMAGE_LIMITS.maxAssignmentTasks ? 'passes'
+      : imageRemainder < 0 || modelRemainder < minimumModelCostMicros ? 'spending' : null;
+    if (limitReached) { notice = FOLLOWUP_LIMIT_COPY[limitReached]; emit(); return; }
     const canLayerProgramDiff =
       !kept
       && action.kind === 'refine'
@@ -808,7 +810,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
     dispose() { if (disposed) return; disposed = true; clear(); active = create(); active.dispose(); listeners.clear(); },
   };
   sessions.set(controller, { snapshot: () => ({ count: steps.length, selected, strength: strengthOf(chosen()), strengthAvailable: !hasCompositeProductPreview(chosen()?.pixels)
-    && ((!kept && canSteerStrength(chosen())) || (!isNative(chosen()) && (kept || !chosen()?.candidate.layerProgram))), busy: pending || publishing || strengthChanging || uncertain || invalidReceipt, notice: noticeNow(), goal: chosen()?.request ?? original?.goal ?? '', remainingModelCostMicros: Math.max(0, (original?.maxModelCostMicros ?? 0) - spentModel - active.getSnapshot().modelCostMicros), remainingImageCostMicros: Math.max(0, (original?.maxImageCostMicros ?? 0) - (sharedLedgerBacked ? 0 : spentImage) - active.getSnapshot().imageCostMicros), imageRouteAvailable: !disposed && active.imageRouteAvailable?.() === true, failureCause: notice === COPY.unsupported ? failureCause : notice === COPY.limit ? 'limit' : null }), capture: newestCapture, pixels: () => { const step = chosen(); return step ? fullPixels(step) : original?.assets.find(asset => asset.role === 'source') ?? null; }, send, strength: setStrength,
+    && ((!kept && canSteerStrength(chosen())) || (!isNative(chosen()) && (kept || !chosen()?.candidate.layerProgram))), busy: pending || publishing || strengthChanging || uncertain || invalidReceipt, notice: noticeNow(), goal: chosen()?.request ?? original?.goal ?? '', remainingModelCostMicros: Math.max(0, (original?.maxModelCostMicros ?? 0) - spentModel - active.getSnapshot().modelCostMicros), remainingImageCostMicros: Math.max(0, (original?.maxImageCostMicros ?? 0) - (sharedLedgerBacked ? 0 : spentImage) - active.getSnapshot().imageCostMicros), imageRouteAvailable: !disposed && active.imageRouteAvailable?.() === true, failureCause: notice === COPY.unsupported ? failureCause : notice === FOLLOWUP_LIMIT_COPY.passes || notice === FOLLOWUP_LIMIT_COPY.spending ? 'limit' : null }), capture: newestCapture, pixels: () => { const step = chosen(); return step ? fullPixels(step) : original?.assets.find(asset => asset.role === 'source') ?? null; }, send, strength: setStrength,
     select(index) { if (uncertain || invalidReceipt || pending || publishing || !Number.isInteger(index) || index < 0 || index > steps.length) return;
       if (kept && isStrengthLocked(steps[index - 1])) { notice = COPY.nativeUnavailable; emit(); return; }
       void prepareKept().then(ready => { if (ready) { selected = index; notice = null; emit(); } });

@@ -98,12 +98,41 @@ export function missingFontSubstitute(list: string): string | null {
   }
 }
 
+type TextFonts = { readonly fontFamily: string; readonly runs?: ReadonlyArray<{ readonly style: { readonly fontFamily?: string } }> };
+
+const fontListsOf = (text: TextFonts) => [...new Set([text.fontFamily, ...(text.runs ?? []).map(run => run.style.fontFamily ?? text.fontFamily)])];
+
+/** The families that draw these lists now, one for each: the first that is there, as a browser chooses. */
+const drawingFamilies = (lists: readonly string[]) => lists
+  .map(list => splitFamilies(list).find(family => isGenericFontFamily(family) || pageFontFamilyIsThere(family)) ?? '').join('\n');
+
+/** What drew each text in this window. A changed text is a new object, so an entry never outlives its letters. */
+const drawnWith = new WeakMap<TextFonts, string>();
+
 /**
- * Whether drawing these words again gives the letters they were made with. Without their font the browser draws others
- * and says nothing, so what only changes the size of a text stretches its pixels instead. True where nothing can tell.
+ * Called where a text becomes pixels. The first drawing counts: a later one of the same text may only be for a preview,
+ * after its font has gone, while the layer still shows the first.
  */
-export function textFontsAreThere(text: { readonly fontFamily: string; readonly runs?: ReadonlyArray<{ readonly style: { readonly fontFamily?: string } }> }): boolean {
+export function rememberTextFonts(text: TextFonts): void {
+  if (drawnWith.has(text)) return;
+  try { drawnWith.set(text, drawingFamilies(fontListsOf(text))); } catch { /* Nothing can tell: textFontsAreThere goes by the names. */ }
+}
+
+/** For a text that came with its pixels, from a file: the font it asks for first is there, or its list names a platform font. */
+function firstFontIsThere(list: string): boolean {
+  const families = splitFamilies(list);
+  const asked = families.find(family => !isGenericFontFamily(family));
+  return fontFamilyListIsThere(list, family => family === asked && pageFontFamilyIsThere(family));
+}
+
+/**
+ * Whether drawing these words again gives the letters they were made with. In another font the words would change without
+ * a word, so what only changes the size of a text stretches its pixels instead. What counts is the font that drew them,
+ * not the one asked for: words made here in a font this device never had are this device's own letters, and stay sharp.
+ * True where nothing can tell.
+ */
+export function textFontsAreThere(text: TextFonts): boolean {
   if (typeof document === 'undefined' || !document.fonts) return true;
-  const lists = new Set([text.fontFamily, ...(text.runs ?? []).map(run => run.style.fontFamily ?? text.fontFamily)]);
-  try { return [...lists].every(list => fontFamilyListIsThere(list, pageFontFamilyIsThere)); } catch { return true; }
+  const lists = fontListsOf(text), drawn = drawnWith.get(text);
+  try { return drawn === undefined ? lists.every(firstFontIsThere) : drawn === drawingFamilies(lists); } catch { return true; }
 }

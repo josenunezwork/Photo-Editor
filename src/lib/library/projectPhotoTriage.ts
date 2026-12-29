@@ -3,12 +3,23 @@ import type { PhotoMeasurements } from './photoMeasurements';
 import { hashDistance } from './photoHashDistance';
 
 export type PhotoTriageRequest = { kind: 'best'; count: number; portraits: boolean } | { kind: 'issues' | 'blur-exposure' | 'blur' | 'exposure' | 'dark' | 'bright' | 'duplicates' | 'eyes' };
-export interface MeasuredProjectPhoto { id: string; title: string; evidence: PhotoMeasurements | null; sourceKey?: string; fileKey?: string; unavailable?: string }
+/** Why a photo was not measured. */
+export type PhotoUnmeasured = 'changed' | 'too-slow' | 'not-reached' | 'not-readable' | 'failed';
+type UnmeasuredPhoto = Pick<MeasuredProjectPhoto, 'title' | 'unmeasured'>;
+export interface MeasuredProjectPhoto { id: string; title: string; evidence: PhotoMeasurements | null; sourceKey?: string; fileKey?: string; unavailable?: string; unmeasured?: PhotoUnmeasured }
 export interface PhotoTriagePick { id: string; reason: string; score: number; duplicateOf?: string }
-export interface PhotoTriageResult { request: PhotoTriageRequest; photos: readonly PhotoTriagePick[]; summary: string; flag: 'pick' | 'reject'; measured: number; unavailable: number }
+export interface PhotoTriageResult { request: PhotoTriageRequest; photos: readonly PhotoTriagePick[]; summary: string; flag: 'pick' | 'reject'; measured: number; unavailable: number; missed: readonly UnmeasuredPhoto[] }
 
 const ANSWER_WORDS: Partial<Record<PhotoTriageRequest['kind'], string>> = { dark: 'too dark', bright: 'too bright', blur: 'soft', exposure: 'badly exposed' };
 const ANSWER_NAMES = 6;
+const MISSED_NAMES = 3;
+const UNMEASURED_WORDS: Readonly<Record<PhotoUnmeasured, readonly [why: string, next: string]>> = {
+  changed: ['changed during the check', 'Check again.'],
+  'too-slow': ['took too long', 'Check again.'],
+  'not-reached': ['couldn’t be reached', 'Check that the folder or drive is connected, then check again.'],
+  failed: ['couldn’t be checked just then', 'Check again.'],
+  'not-readable': ['couldn’t be read as a picture', 'Open one to see whether its file is damaged.'],
+};
 const listInWords = (names: readonly string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}`;
 
 export const PHOTO_TRIAGE_COPY = {
@@ -27,7 +38,17 @@ export const PHOTO_TRIAGE_COPY = {
   facesOnly: 'Portraits are photos with a face detected on this device.',
   faceUnavailable: (count: number) => `Face detection was unavailable for ${countNoun(count, 'photo')}; ${Math.floor(count) === 1 ? 'it was' : 'they were'} excluded from portrait ranking`,
   portraitLimit: 'Portrait detection is unavailable, so this ranks all included photos.',
-  unavailable: (count: number) => `${countNoun(count, 'photo')} could not be measured and ${Math.floor(count) === 1 ? 'was' : 'were'} excluded.`,
+  /** Names the photos left out, and the reason most of them share with its next step. */
+  unavailable: (missed: readonly UnmeasuredPhoto[]): string => {
+    const count = missed.length, more = count - MISSED_NAMES, names = missed.slice(0, MISSED_NAMES).map(photo => photo.title);
+    const said = `${countNoun(count, 'photo')} could not be measured and ${count === 1 ? 'was' : 'were'} excluded: ${more > 0 ? `${names.join(', ')} and ${countText(more)} more` : listInWords(names)}.`;
+    const counts = new Map<PhotoUnmeasured, number>();
+    for (const { unmeasured } of missed) if (unmeasured) counts.set(unmeasured, (counts.get(unmeasured) ?? 0) + 1);
+    const [top] = [...counts].sort((a, b) => b[1] - a[1]);
+    if (!top) return said;
+    const [why, next] = UNMEASURED_WORDS[top[0]];
+    return `${said} ${count === 1 ? 'It' : top[1] === count ? 'They' : 'Most'} ${why}. ${next}`;
+  },
   dark: 'Darker than the rest', veryDark: 'Very dark', bright: 'Brighter than the rest',
   soft: 'Possible soft focus', noise: 'Possible noise', cast: 'Possible color cast',
   exposureReason: (e: PhotoMeasurements['exposure']) => `${(e.highlightsClipped * 100).toFixed(1)}% highlights clipped · ${(e.shadowsClipped * 100).toFixed(1)}% shadows clipped`,
@@ -37,11 +58,11 @@ export const PHOTO_TRIAGE_COPY = {
   best: (count: number, total: number) => `Picked ${countText(count)} of ${countNoun(total, 'measured photo')}.`,
   empty: 'No photos matched this check.',
   /** Ask's answer in the thread, beside the photos the page then shows. Null for the checks the page alone answers. */
-  answer: (kind: PhotoTriageRequest['kind'], names: readonly string[], measured: number, unavailable = 0): string | null => {
+  answer: (kind: PhotoTriageRequest['kind'], names: readonly string[], measured: number, missedPhotos: readonly UnmeasuredPhoto[] = []): string | null => {
     const look = ANSWER_WORDS[kind];
     if (!look) return null;
-    if (measured === 0) return 'None of these photos could be measured.';
-    const count = names.length, missed = unavailable > 0 ? ` ${PHOTO_TRIAGE_COPY.unavailable(unavailable)}` : '';
+    const count = names.length, missed = missedPhotos.length ? ` ${PHOTO_TRIAGE_COPY.unavailable(missedPhotos)}` : '';
+    if (measured === 0) return `None of these photos could be measured.${missed}`;
     if (count === 0) return `${measured === 1 ? `This photo doesn’t look ${look}.` : `None of these ${countNoun(measured, 'photo')} look ${look}.`}${missed}`;
     const who = count > ANSWER_NAMES ? '' : `: ${listInWords(names)}`;
     return `${count} of ${measured} ${count === 1 ? 'looks' : 'look'} ${look}${who}.${missed}`;
@@ -84,11 +105,11 @@ function brightnessOutliers(photos: readonly (MeasuredProjectPhoto & { evidence:
 
 export function triageProjectPhotos(photos: readonly MeasuredProjectPhoto[], request: PhotoTriageRequest): PhotoTriageResult {
   const measured = photos.filter((photo): photo is MeasuredProjectPhoto & { evidence: PhotoMeasurements } => photo.evidence !== null);
-  const base = { request, flag: request.kind === 'best' ? 'pick' as const : 'reject' as const, measured: measured.length, unavailable: photos.length - measured.length };
+  const base = { request, flag: request.kind === 'best' ? 'pick' as const : 'reject' as const, measured: measured.length, unavailable: photos.length - measured.length, missed: photos.filter(photo => photo.evidence === null) };
+  const missed = base.missed.length ? ` ${PHOTO_TRIAGE_COPY.unavailable(base.missed)}` : '';
   if (request.kind === 'eyes') return { ...base, photos: [], summary: PHOTO_TRIAGE_COPY.eyes };
   if (request.kind === 'dark' || request.kind === 'bright') {
     const outliers = brightnessOutliers(measured, request.kind);
-    const missed = base.unavailable ? ` ${PHOTO_TRIAGE_COPY.unavailable(base.unavailable)}` : '';
     return { ...base, photos: outliers, summary: `${PHOTO_TRIAGE_COPY.measured(outliers.length, measured.length)}${missed}` };
   }
   const restrictPortraits = request.kind === 'best' && request.portraits && measured.some(photo => typeof photo.evidence.faceDetected === 'boolean');
@@ -124,9 +145,8 @@ export function triageProjectPhotos(photos: readonly MeasuredProjectPhoto[], req
   const chosen = request.kind === 'best' ? picks.slice(0, request.count) : picks;
   const unknownFaces = restrictPortraits ? measured.filter(photo => typeof photo.evidence.faceDetected !== 'boolean').length : 0;
   const coverage = [unknownFaces ? PHOTO_TRIAGE_COPY.faceUnavailable(unknownFaces) : '', restrictPortraits ? PHOTO_TRIAGE_COPY.facesOnly.replace(/\.$/u, '')
-    : request.kind === 'best' && request.portraits ? PHOTO_TRIAGE_COPY.portraitLimit.replace(/\.$/u, '') : '',
-    base.unavailable ? PHOTO_TRIAGE_COPY.unavailable(base.unavailable).replace(/\.$/u, '') : ''].filter(Boolean).join('; ');
+    : request.kind === 'best' && request.portraits ? PHOTO_TRIAGE_COPY.portraitLimit.replace(/\.$/u, '') : ''].filter(Boolean).join('; ');
   const first = request.kind === 'best' ? PHOTO_TRIAGE_COPY.best(chosen.length, measured.length) : PHOTO_TRIAGE_COPY.measured(chosen.length, measured.length);
-  const summary = `${first.replace(/\.$/u, '')}${coverage ? ` (${coverage})` : ''}.` + (request.kind === 'best' ? ` ${PHOTO_TRIAGE_COPY.ranking}` : '');
+  const summary = `${first.replace(/\.$/u, '')}${coverage ? ` (${coverage})` : ''}.` + (request.kind === 'best' ? ` ${PHOTO_TRIAGE_COPY.ranking}` : '') + missed;
   return { ...base, photos: chosen, summary };
 }

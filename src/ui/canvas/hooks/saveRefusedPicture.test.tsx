@@ -17,6 +17,7 @@ import { createRasterLayer } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { isLetGo } from '@/test/isLetGo';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { clearProjectDocumentLinks } from '@/ui/projects/projectDocumentLinkage';
 import { PROJECT_LINKED_COPY as COPY } from '@/ui/projects/projectLinkedCopy';
@@ -245,4 +246,35 @@ it('defers reading 50 MP layered photos on a >= 16 GB Mac instead of reading all
     installPlatformHost(webPlatformHost);
     resetDeviceMemoryForTests();
   }
+});
+
+it('keeps the pixels of a photo through a refused store, and lets them go once they are stored', async () => {
+  const held: WeakRef<object>[] = [];
+  const read = (value: number) => { const taken = pixels(value); held.push(new WeakRef(taken.data)); return taken; };
+  const photo = capturePhotoAtSave(document, {
+    compositor: { readCompositePixelsSrgb: () => read(149), readLayerPixelsSrgb: () => read(71) } as unknown as Compositor,
+    savedSelections: undefined, tabId: 'source', holdsUnchanged: () => true, noteStoredVersion: vi.fn(), showToast: vi.fn(),
+  });
+  const library = await import('@/lib/library/projectDocuments');
+  vi.stubGlobal('navigator', { userAgent: navigator.userAgent, storage: { estimate: async () => ({ quota: 1, usage: 1 }) } });
+  await expect(photo.store()).rejects.toThrow();
+  expect(await isLetGo(held[0]!)).toBe(false);
+
+  vi.stubGlobal('navigator', { userAgent: navigator.userAgent, storage: { estimate: async () => ({ quota: 2 ** 30, usage: 0 }) } });
+  const { tileDocumentId } = await photo.store();
+  expect((await library.loadProjectDocumentSnapshotHeader(tileDocumentId))?.document.layers).toHaveLength(1);
+  expect(held).toHaveLength(2);
+  for (const buffer of held) expect(await isLetGo(buffer)).toBe(true);
+  await expect(photo.store()).rejects.toThrow(/stored already/u);
+});
+
+it('keeps nothing of the saved project behind the button of its notice', async () => {
+  const { card, save, showToast } = app();
+  card.refuses = false;
+  expect(await save()).toBe(true);
+  expect(showToast.mock.lastCall![2]).toMatchObject({ label: COPY.viewProject });
+  const project = new WeakRef(useLibraryStore.getState().projects[0]!);
+  useLibraryStore.setState({ projects: [] });
+  clearProjectDocumentLinks();
+  expect(await isLetGo(project)).toBe(true);
 });

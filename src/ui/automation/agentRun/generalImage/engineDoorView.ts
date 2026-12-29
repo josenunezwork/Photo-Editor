@@ -1,6 +1,6 @@
 import { DESKTOP_ENGINE_COPY as DESKTOP_SENTENCE, type DesktopEngineView } from './desktopEngineStart';
 import { ENGINE_DOOR_COPY as COPY } from './engineDoorCopy';
-import type { EngineConnectionState, EngineHostMismatch } from './generalImageConnectionCopy';
+import type { EngineConnectionState, EngineHostMismatch, EngineMethodRefusal } from './generalImageConnectionCopy';
 
 /**
  * What the engine door shows for one engine state: one headline, one sentence and exactly one primary action.
@@ -59,13 +59,13 @@ export interface EngineDoorInput {
   /** A live pairing was lost and only the person's Reconnect press pairs again. */
   readonly needsReconnect?: boolean;
   readonly reconnecting?: boolean;
-  /** The engine is ready but cannot set up the look (no suitable planner); `useOnDevice` offers the device instead. */
-  readonly methodUnavailable?: boolean;
+  /** The engine is ready but does not set up the look; when it said it cannot, `useOnDevice` offers the device instead. */
+  readonly methodRefusal?: EngineMethodRefusal;
   readonly useOnDevice?: boolean;
   /** What a check in progress says when it is not the plain engine probe (the look-setup readiness check). */
   readonly checkingSentence?: string;
-  /** The engine's own method-unavailable sentence (it names the planners that can set up a look). */
-  readonly methodUnavailableSentence?: string;
+  /** The sentence for `methodRefusal` (it names the planners that can set up a look). */
+  readonly methodRefusalSentence?: string;
   /** The engine names an image service. */
   readonly imagesOn?: boolean;
   /** The person turned paid images off in Preferences; it changes the On headline's words only. */
@@ -156,8 +156,9 @@ export function engineDoorView(input: EngineDoorInput): EngineDoorView {
     return view(busy ? 'checking' : 'action', COPY.headline.lost, busy ? COPY.sentence.reconnecting : COPY.sentence.reconnect,
       { kind: 'reconnect', label: COPY.action.reconnect, busy }, { fix: true });
   }
-  if (input.methodUnavailable && (input.state === 'connected' || input.state === 'runtime-unavailable')) {
-    return view('action', COPY.headline.fix, input.methodUnavailableSentence ?? COPY.sentence.methodUnavailable, input.useOnDevice
+  if (input.methodRefusal && (input.state === 'connected' || input.state === 'runtime-unavailable')) {
+    return view('action', COPY.headline.fix, input.methodRefusalSentence ?? COPY.sentence.methodUnavailable, input.methodRefusal === 'no-answer'
+      ? { kind: 'check-again', label: COPY.action.checkAgain, busy: false } : input.useOnDevice
       ? { kind: 'use-on-device', label: COPY.action.useOnDevice, busy: false } : done);
   }
   // An app whose shell does not supervise the engine can only be restarted as a whole; it never shows a command.

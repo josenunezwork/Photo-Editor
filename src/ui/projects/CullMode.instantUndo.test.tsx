@@ -8,8 +8,10 @@ import { loadProjectStrict, mutateProject, saveProject } from '@/lib/library/lib
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { inProjectTurn, newestProjectChange } from '@/state/projectUndoStack';
 import { PROJECT_GRID_VIEW_STORAGE_PREFIX } from './projectGridScrollState';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
+import { undoProjectGridChange } from './projectGridUndo';
 
 vi.mock('@/lib/library/projectDocuments', () => ({ loadProjectDocumentComposite: vi.fn(async () => null) }));
 const showToast = vi.fn();
@@ -912,5 +914,85 @@ describe('CullMode with the mouse, and jumping through a long set', () => {
     writeProjectGridView('proj-fresh', { cullPhotoId: 'a' });
     await openSet('proj-fresh', [makeDoc('a'), makeDoc('b')], true);
     expect(document.querySelector('[data-cull-preview-kind]')?.textContent).toBe(CULL_PREVIEW_KEYS);
+  });
+
+  it('takes back marks around Reject the Other N in the order they were made', async () => {
+    const flags = async () => (await loadProjectStrict('proj-reject-order'))!.documents.map((doc) => doc.flag ?? null);
+    await openSet('proj-reject-order', [makeDoc('a'), makeDoc('b'), makeDoc('c')]);
+    fireEvent.keyDown(window, { key: 'p' });
+    await waitFor(async () => expect(await flags()).toEqual(['pick', null, null]));
+    fireEvent.keyDown(window, { key: 'End' });
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    fireEvent.click(document.querySelector('[data-cull-reject-others="true"]')!);
+    await waitFor(async () => expect(await flags()).toEqual(['pick', 'reject', 'reject']));
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    fireEvent.keyDown(window, { key: 'p' });
+    await waitFor(async () => expect((await flags()).filter((flag) => flag === 'pick')).toHaveLength(2));
+
+    // The mark made after it, then the whole press, then the pick made before it.
+    fireEvent.keyDown(window, { key: 'z', metaKey: true });
+    await waitFor(async () => expect(await flags()).toEqual(['pick', 'reject', 'reject']));
+    await waitFor(async () => {
+      fireEvent.keyDown(window, { key: 'z', metaKey: true });
+      expect(await flags()).toEqual(['pick', null, null]);
+    });
+  });
+
+  it('offers Reject the Other N at the end of Cull only with picks and unflagged photos, and undoes all of them in one step', async () => {
+    const rejectBtn = () => document.querySelector<HTMLButtonElement>('[data-cull-reject-others="true"]');
+
+    // No picks yet: walking past every photo to the end band never offers to reject the set.
+    await openSet('proj-no-picks', [makeDoc('a'), makeDoc('b'), makeDoc('c')]);
+    for (let i = 0; i < 3; i += 1) fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(document.querySelector('[data-cull-complete="true"]')).not.toBeNull();
+    expect(rejectBtn()).toBeNull();
+    cleanup();
+
+    // Picks + existing rejects + unflagged (e.g. a second pass after new photos arrived).
+    const docs = [
+      makeDoc('p1', 'Pick 1', { flag: 'pick' }),
+      makeDoc('r1', 'Old reject', { flag: 'reject' }),
+      makeDoc('u1', 'New 1'),
+      makeDoc('u2', 'New 2'),
+      makeDoc('u3', 'New 3'),
+    ];
+    await openSet('proj-reject-others', docs);
+    fireEvent.keyDown(window, { key: 'End' });
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(rejectBtn()?.textContent).toBe('Reject the Other 3');
+
+    const markSpy = vi.spyOn(useLibraryStore.getState(), 'setDocumentsMark');
+    fireEvent.click(rejectBtn()!);
+    await waitFor(async () => {
+      expect((await loadProjectStrict('proj-reject-others'))!.documents.map((doc) => doc.flag ?? null))
+        .toEqual(['pick', 'reject', 'reject', 'reject', 'reject']);
+    });
+    expect(markSpy).toHaveBeenCalledTimes(1);
+    expect(rejectBtn()).toBeNull();
+
+    // One Cmd+Z in Cull restores all three newly rejected photos while keeping earlier rejects untouched.
+    fireEvent.keyDown(window, { key: 'z', metaKey: true });
+    await waitFor(async () => {
+      expect((await loadProjectStrict('proj-reject-others'))!.documents.map((doc) => doc.flag ?? null))
+        .toEqual(['pick', 'reject', null, null, null]);
+    });
+    expect(rejectBtn()?.textContent).toBe('Reject the Other 3');
+
+    // Reject again, leave Cull, and prove one project-page Undo step reverts all three.
+    fireEvent.click(rejectBtn()!);
+    await waitFor(() => expect(rejectBtn()).toBeNull());
+    act(() => useLibraryStore.getState().closeCull());
+    const newest = newestProjectChange('proj-reject-others', 1);
+    expect(newest?.field).toBe('flag');
+    expect(newest?.changes.map((c) => [c.id, c.before, c.after])).toEqual([
+      ['u1', null, 'reject'],
+      ['u2', null, 'reject'],
+      ['u3', null, 'reject'],
+    ]);
+    await act(async () => {
+      await inProjectTurn('proj-reject-others', () => undoProjectGridChange(newest!));
+    });
+    expect((await loadProjectStrict('proj-reject-others'))!.documents.map((doc) => doc.flag ?? null))
+      .toEqual(['pick', 'reject', null, null, null]);
   });
 });

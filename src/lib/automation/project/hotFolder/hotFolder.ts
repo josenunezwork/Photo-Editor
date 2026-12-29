@@ -32,6 +32,8 @@ export type HotFolderStatus =
   | {
     readonly kind: 'watching' | 'paused';
     readonly reason?: HotFolderPauseReason;
+    /** With `ledger-damaged`: the name of the file that could not be understood. */
+    readonly record?: string;
     readonly queued: number;
     readonly done: number;
     /** Could not be read or added: not in the project. */
@@ -46,6 +48,8 @@ export type HotFolderStatus =
     readonly asking: number;
     /** Records in the saved ledger that could not be read: their files are left alone. Absent when there are none. */
     readonly unreadable?: number;
+    /** Kept results the last try could not save in the output subfolder; tried again on each change and check. Absent when there are none. */
+    readonly unsaved?: number;
     /** Subfolders below the watched folder whose contents could not be listed. Absent when there are none. */
     readonly unreadableFolders?: number;
   };
@@ -98,6 +102,8 @@ export interface HotFolderWritten {
 export interface HotFolderDeps {
   readonly folders: Pick<PlatformFoldersSection, 'entries' | 'read' | 'write' | 'watch' | 'unwatch' | 'onChanged'>;
   isIngestable(name: string): boolean;
+  /** With the config's project id, says whose record in the output subfolder is this project's. */
+  readonly projectCreatedAt: number;
   /**
    * True while the project is in Recently deleted or gone. Nothing is then read, added, run or written, the ledger
    * included. Asked at every step, so it must be cheap.
@@ -112,6 +118,10 @@ export interface HotFolderDeps {
   runLook(documentIds: readonly string[], watching: () => boolean): Promise<HotFolderRunResult>;
   /** The photo's current head; `null` when it is no longer in the project. Asked for every photo at each status, so it must be cheap. */
   photoHead(documentId: string): string | null;
+  /** The heads of the versions the photo still has beside its current one, in the form `photoHead` gives them. */
+  earlierHeads(documentId: string): readonly string[];
+  /** When the photo's current version took the place of the one before, as a Keep does and Undo takes back; null without one. */
+  newVersionAt(documentId: string): number | null;
   /** Those of these photos on which the person kept a result of the Look, or their own edit in its place; null when that cannot be read. Only they are written. */
   keptPhotos(documentIds: readonly string[]): Promise<ReadonlySet<string> | null>;
   /** The kept result as a file to write, or null when it cannot be read. */
@@ -146,11 +156,11 @@ export interface HotFolder {
   collectKept(): Promise<void>;
   /** Looks at the folder again on the next tick; during a pass it runs after that pass. */
   recheck(): void;
-  /** Project photos whose Look was started and whose kept result is not written yet. */
+  /** Project photos whose Look was started: the next Keep of each is written, also when an earlier one was. */
   pendingKeptIds(): ReadonlySet<string>;
   /**
    * Runs `run` (a move that changes these photos without a Keep, such as undoing a Replace) with their writes held,
-   * then re-bases each one still waiting for its Keep on its head now, so only a later Keep is written.
+   * then re-bases each one on its head now, so only a later Keep is written.
    */
   holdWhile<T>(documentIds: readonly string[], run: () => Promise<T>): Promise<T>;
   status(): HotFolderStatus;

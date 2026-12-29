@@ -13,7 +13,7 @@ import { PhotoPickSurface, photoPointAt } from '@/ui/panels/adjust/PhotoPickSurf
 import { BusyMark } from '@/ui/primitives/BusyMark';
 
 import { offerOtherVersion } from '@/ui/canvas/otherVersion';
-import { liftThing, openPhotoHere, type PhotoHere } from './liftThing';
+import { liftThing, openPhotoHere, THING_REFUSAL_COPY, type PhotoHere } from './liftThing';
 
 const COPY = {
   label: 'Move a thing',
@@ -23,18 +23,17 @@ const COPY = {
   lifting: 'Filling the place behind it…',
   nothing: 'Nothing stands out there. Press the middle of it, or select it with the Lasso first.',
   outside: 'Press inside the photo.',
-  failed: 'It could not be taken off this photo.',
-  part: 'Only a part of it was found. Draw round it with the Lasso, then try again.',
   done: 'It is on its own layer now. Drag it where you want it.',
   touchUp: ' The place behind may need a touch-up. Try the Healing Brush.',
 } as const;
+const FAILED = { refused: 'failed' } as const;
 
 /** Waits for one press on the photo, takes what is there off it, and gives it to the Move tool. What is selected already needs no press. */
 export function MoveThing({ documentId }: { documentId: string }) {
   const actions = useCanvasActions(), asking = useAsksForModel();
   const [hint, setHint] = useState<string>(() => (useEditorStore.getState().document?.selection?.bounds ? COPY.finding : COPY.press));
   const document = useEditorStore((state) => (!state.hubOpen && state.document?.id === documentId ? state.document : null));
-  const held = useRef<{ readonly here: Promise<PhotoHere | null>; readonly closed: AbortSignal } | null>(null);
+  const held = useRef<{ readonly here: ReturnType<typeof openPhotoHere>; readonly closed: AbortSignal } | null>(null);
   const pressed = useRef<AbortController | null>(null), lifting = useRef(false);
 
   const close = () => {
@@ -46,10 +45,10 @@ export function MoveThing({ documentId }: { documentId: string }) {
     const before = useEditorStore.getState();
     lifting.current = true;
     setHint(COPY.lifting);
-    const lifted = mark && await liftThing(here, mark, guessed, signal).catch(() => null);
-    if (signal.aborted && !lifted) return;
+    const lifted = mark ? await liftThing(here, mark, guessed, signal).catch(() => FAILED) : FAILED;
+    if (signal.aborted && 'refused' in lifted) return;
     lifting.current = false;
-    if (!lifted) { setHint(mark && guessed ? COPY.part : COPY.failed); return; }
+    if ('refused' in lifted) { setHint(THING_REFUSAL_COPY[lifted.refused]); return; }
     close();
     useEditorStore.getState().setActiveTool('move');
     const message = COPY.done + (guessed || lifted.hardPlace ? COPY.touchUp : ''), [shown, other] = lifted.ways;
@@ -62,7 +61,7 @@ export function MoveThing({ documentId }: { documentId: string }) {
   useEffect(() => { if (!document) closeMoveThing(); }, [document]);
   useEffect(() => {
     if (!document) return undefined;
-    const closing = new AbortController(), closed = closing.signal, here = openPhotoHere(closed).catch(() => null);
+    const closing = new AbortController(), closed = closing.signal, here = openPhotoHere(closed).catch(() => FAILED);
     // What is selected is taken at once, so a press has to wait.
     const isSelected = Boolean(document.selection?.bounds);
     held.current = { closed, here };
@@ -70,8 +69,9 @@ export function MoveThing({ documentId }: { documentId: string }) {
     setHint(isSelected ? COPY.finding : COPY.press);
     void here.then((opened) => {
       if (closed.aborted) return;
-      if (!opened) {
-        if (isSelected) { lifting.current = false; setHint(COPY.failed); }
+      if ('refused' in opened) {
+        lifting.current = false;
+        setHint(THING_REFUSAL_COPY[opened.refused]);
         return;
       }
       const { height, selection, width } = opened.document, { photo } = opened;
@@ -91,7 +91,7 @@ export function MoveThing({ documentId }: { documentId: string }) {
     setHint(COPY.finding);
     const opened = await here;
     if (signal.aborted) return;
-    if (!opened) { setHint(COPY.failed); return; }
+    if ('refused' in opened) { setHint(THING_REFUSAL_COPY[opened.refused]); return; }
     const { photo } = opened, pick = createThingPick(photo, () => undefined, signal);
     const answer = await lookWithFinder(
       (options) => pick.click({ x: (point.x * photo.width) / document.width, y: (point.y * photo.height) / document.height }, false, options),

@@ -7,7 +7,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { makeSingleLayerDocument } from '@/test/factories';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { clearProjectDocumentLinks, getProjectDocumentLink } from './projectDocumentLinkage';
+import { clearProjectDocumentLinks, getProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
 import { ProjectPhotoConflictNotice, reloadLatest } from './ProjectPhotoConflictNotice';
 import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 
@@ -68,6 +68,21 @@ it('tells the person their edits are still open next to Reload Latest and Save a
   expect(screen.getByRole('alert').textContent).toBeTruthy();
   expect(screen.getByText(COPY.conflictEditsOpen)).toBeTruthy();
   expect(screen.getByRole('button', { name: COPY.reloadLatest })).toBeTruthy();
+  expect(screen.getByRole('button', { name: COPY.saveAsNewVersion })).toBeTruthy();
+});
+
+it('speaks of edits, and offers a new version, only when the tab holds something the project does not', () => {
+  const opened = makeSingleLayerDocument();
+  useEditorStore.setState({ document: opened, dirty: false, hubOpen: false });
+  useDocumentTabsStore.setState({ activeTabId: 'tab' });
+  rememberProjectDocumentLink(opened.id, projectDocumentLink(project.id, snapshotPhoto, opened.revision, project.createdAt));
+  const moved: LibraryDocumentRef = { ...snapshotPhoto, source: { kind: 'snapshot', fidelity: 'editable', tileDocumentId: 'newer' } };
+  render(<ProjectPhotoConflictNotice actions={{} as CanvasActions} document={opened} onSaveAsNew={vi.fn()} photo={moved}
+    project={{ ...project, documents: [moved] }} tabId="tab" />);
+  expect(screen.getByText(COPY.conflictNothingUnsaved)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: COPY.saveAsNewVersion })).toBeNull();
+  act(() => { useEditorStore.setState({ dirty: true }); });
+  expect(screen.getByText(COPY.conflictEditsOpen)).toBeTruthy();
   expect(screen.getByRole('button', { name: COPY.saveAsNewVersion })).toBeTruthy();
 });
 

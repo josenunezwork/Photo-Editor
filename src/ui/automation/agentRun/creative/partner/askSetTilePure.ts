@@ -3,7 +3,7 @@ import { regionMaskIsAdmittedV1 } from '@/lib/selection/subjectMask';
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { ReferenceLookProfile } from '@/lib/automation/agent/creativePartner/referenceLookDerivation';
-import { hasSetGeometry, setCropPlacement, withoutIdleSetGeometry } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
+import { hasSetGeometry, setCropPlacement, setGeometryOf, withoutIdleSetGeometry } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
 import {
   appendSetPhotoFollowUpWords,
   compileSetPhotoOperations,
@@ -20,6 +20,7 @@ import type { AskSetWorkingCutoutSeed } from '@/ui/canvas/agent/partner/askSetFu
 import type { ProjectPhotoWriteRefusal } from '@/lib/library/projectPhotoOpenLock';
 import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
+import { turnCutsThing } from './askSetTurnCuts';
 import type { GeneralImageTaskController } from '@/lib/automation/generalImage/types';
 import type {
   InternalTileData,
@@ -253,12 +254,18 @@ function askSetGeometryEvidence(internal: Pick<InternalTileData, 'sourceSize' | 
   };
 }
 
-/** Where a tile's crop sits in its photo; null for a draft with no crop. */
+/** Where a tile's crop sits in its photo; null for a draft with no crop. A turn trims the photo too, and is named only when that cuts the product. */
 export const askSetCropPlacement = (internal: AskSetReplanTileData) => {
   // A set match framed it from its own measurement; the words' product finder was never asked.
   if (internal.measuredCurrent && !internal.geometry) return null;
   const size = askSetGeometrySize(internal);
-  return setCropPlacement(internal.operations, size, askSetGeometryEvidence(internal).subjectBounds, askSetFrame(size, internal.operations));
+  const { subjectBounds } = askSetGeometryEvidence(internal), frame = askSetFrame(size, internal.operations);
+  const { crop, straighten } = setGeometryOf(internal.operations);
+  if (straighten && !crop) {
+    const photo = internal.workingRgba && { width: internal.workingWidth, height: internal.workingHeight, data: internal.workingRgba };
+    return photo && frame && turnCutsThing(photo, size, frame, subjectBounds) ? 'product-cut' : null;
+  }
+  return setCropPlacement(internal.operations, size, subjectBounds, frame);
 };
 
 /**

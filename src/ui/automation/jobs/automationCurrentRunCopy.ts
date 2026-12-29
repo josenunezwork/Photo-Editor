@@ -7,7 +7,7 @@ export const AUTOMATION_CURRENT_RUN_STALE_COPY =
 
 export const AUTOMATION_CURRENT_RUN_COPY = {
   loading: 'Loading this run…',
-  missing: 'This run isn’t in the Activity list yet. Open Activity to refresh it.',
+  missing: 'This run isn’t in the Activity list. Open Activity and choose Refresh. If it still isn’t there, its record is gone from this device.',
   error: 'Activity couldn’t load its saved records. Open Activity and choose Refresh to check this run.',
   controls: 'Pause, resume or cancel it in Activity.',
   stopped: 'Open Activity to see why it stopped and what you can do.',

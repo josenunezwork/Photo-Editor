@@ -33,8 +33,11 @@ export interface ProjectDeliveries {
 
 export interface DeliveryStore {
   readonly read: (project: DestinationProjectKey) => Promise<ProjectDeliveries>;
-  /** Adds or replaces one destination. False when the project already has as many as it may hold. */
-  readonly saveDestination: (destination: ProjectDestination) => Promise<boolean>;
+  /**
+   * Adds or changes one destination. False when the project already has as many as it may hold. `from` is the destination
+   * as the person was shown it: what they left as it was keeps the value stored now, which another window may have changed.
+   */
+  readonly saveDestination: (destination: ProjectDestination, from?: ProjectDestination) => Promise<boolean>;
   /** Removes one destination with its ledger rows and choices. */
   readonly removeDestination: (project: DestinationProjectKey, destinationId: string) => Promise<void>;
   /** Writes ledger rows; a row for a destination that is gone, or older than the one kept, is not written. */
@@ -123,7 +126,7 @@ export function createDeliveryStore(factory?: IDBFactory): DeliveryStore {
         choices: byDestination(choices!, parseDeliveryChoiceRow),
       };
     }),
-    async saveDestination(destination) {
+    async saveDestination(destination, from) {
       const row = parseDestination(destination);
       if (!row) throw new Error(FAILED);
       const saved = await database.transact(DESTINATIONS, 'readwrite', async tx => {
@@ -133,7 +136,12 @@ export function createDeliveryStore(factory?: IDBFactory): DeliveryStore {
         if (!known && keys.length >= MAX_PROJECT_DESTINATIONS) return false;
         // What a later build added to this row is not this build's to drop.
         const kept = known ? await ask<unknown>(store.get([...projectParts(row), row.id])) as Partial<ProjectDestination> : null;
-        await ask(store.put({ ...kept, ...row, recipe: { ...kept?.recipe, ...row.recipe } }));
+        const stored = kept && from ? parseDestination(kept) : null;
+        const changed = <T extends object>(mine: T, shown: T, now: T): T =>
+          Object.fromEntries(Object.entries(mine).map(([field, value]) => [field, value === shown[field as keyof T] ? now[field as keyof T] : value])) as T;
+        const merged = stored && from
+          ? { ...row, name: row.name === from.name ? stored.name : row.name, recipe: changed(row.recipe, from.recipe, stored.recipe) } : row;
+        await ask(store.put({ ...kept, ...merged, recipe: { ...kept?.recipe, ...merged.recipe } }));
         return true;
       });
       if (saved) announce(row.projectId);

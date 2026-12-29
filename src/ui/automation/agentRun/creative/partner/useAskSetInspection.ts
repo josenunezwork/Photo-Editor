@@ -5,7 +5,7 @@ import type { ProductToneSample } from '@/lib/marketplace/toneMatch';
 import { useEditorStore } from '@/state/editorStore';
 import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPreparationWorkerClient';
 import { ASK_SET_COPY } from './askSetCopy';
-import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
+import { ASK_SET_REVIEW_COPY as COPY, POINT_FIX_MISS_COPY, pointFixMissFor, type PointFixMiss } from './askSetReviewCopy';
 import type { AskSetTileView, InternalTileData, AskSetInspectionView, AskSetPrepContext, AskSetPrepInputs } from './askSetTypes';
 import {
   PREVIEW_THUMB_MAX_EDGE,
@@ -278,6 +278,8 @@ export function useAskSetInspection(needs: AskSetInspectionNeeds) {
       let fixed = false;
       let sourceChanged = false;
       let workerFailed = false;
+      let miss: PointFixMiss = 'failed';
+      let framingIssue: string | undefined;
       try {
         if (internal.sourceStamp) {
           const liveBefore = await resolveLiveTileSource(internal);
@@ -302,7 +304,8 @@ export function useAskSetInspection(needs: AskSetInspectionNeeds) {
         // matte or a failed check keeps the face, and the photo keeps "Choose the Product".
         const faceOverridden = cut.hasFace && faceReleasable && await clickFaceIsProductPrint(cut.faceEvidence, working);
         if (!isCurrent()) return;
-        if ((cut.hasFace && !faceOverridden) || activeIntent.subjectFilter === 'portrait') return;
+        if (cut.hasFace && !faceOverridden) { miss = 'person'; return; }
+        if (activeIntent.subjectFilter === 'portrait') { miss = 'people-only'; return; }
         const pointedHasFace = cut.hasFace && !faceOverridden;
         const analyzed = await askPreparationWorkerClient.analyzeSetTile(
           {
@@ -334,14 +337,17 @@ export function useAskSetInspection(needs: AskSetInspectionNeeds) {
           workerFailed = true;
           return;
         }
-        if (!cut.seed || analyzed.matteConfidence === 'low') return;
+        if (!cut.seed || analyzed.matteConfidence === 'low') {
+          miss = pointFixMissFor(analyzed.matteReason);
+          return;
+        }
         // The set's judgement first, as a Retry settles it (settleRetryJudgement): after a Stop that came before the
         // run's settle pass, the fix is planned against the settled tone pool, never the run's partial one.
         const prepCtx = prepContextRef.current;
         if (prepCtx && isCurrentPrep(prepCtx)) {
           const inputs = prepCtx.inputs ?? await prepCtx.loadInputs(signal);
           if (!isCurrent()) return;
-          if (inputs && !await settleRetryJudgement(prepCtx, inputs, signal)) return;
+          if (inputs && !await settleRetryJudgement(prepCtx, inputs, signal)) { miss = 'interrupted'; return; }
           if (!isCurrent()) return;
         }
 
@@ -376,7 +382,7 @@ export function useAskSetInspection(needs: AskSetInspectionNeeds) {
           workerFailed = true;
           return;
         }
-        if (rendered.framingIssue) return;
+        if (rendered.framingIssue) { framingIssue = rendered.framingIssue; return; }
         if (internal.sourceStamp) {
           const liveAfter = await resolveLiveTileSource(internal);
           if (!isCurrent()) return;
@@ -405,14 +411,14 @@ export function useAskSetInspection(needs: AskSetInspectionNeeds) {
           note: candidate.defaultNote,
         });
       } catch {
-        // A thrown step (the cutout runtime included) reads the same as a miss below; the earlier draft stays.
+        // A thrown step (the cutout runtime included) is the `failed` miss below; the earlier draft stays.
       } finally {
         if (!fixed && workerFailed && isCurrent()) {
           markDraftNotUpdated(tileId, ASK_SET_COPY.previewFailed);
         } else if (!fixed && internalMapRef.current.get(tileId) === internal) {
           patch({
             busyAction: null,
-            note: signal.aborted ? internal.defaultNote : sourceChanged ? ASK_SET_COPY.changed : COPY.notePointNotFixed,
+            note: signal.aborted ? internal.defaultNote : sourceChanged ? ASK_SET_COPY.changed : framingIssue ?? POINT_FIX_MISS_COPY[miss],
           });
         }
         // Words given or undone while the photo was being fixed reach it now, whether the fix landed, missed, was

@@ -67,8 +67,10 @@ export function exportGap(input: {
     const why = whyOf(photo);
     if (!includedIds.has(id)) {
       // A reject was set aside on purpose, so it never reads as waiting for the person, whatever its look says.
+      // When nothing in this export has a kept look, a plain photo outside it was simply not chosen, not missing a look.
       const outside = !lookStatusReady || why === 'left-out' ? why : photo.flag === 'reject' ? 'rejected'
-        : unchangedIds?.has(id) && why !== 'need-you' && why !== 'ready-not-kept' ? 'unchanged' : why;
+        : unchangedIds?.has(id) && why !== 'need-you' && why !== 'ready-not-kept' ? 'unchanged'
+          : !someKept && why === 'no-look' ? 'not-chosen' : why;
       notInExport.push({ id, title, why: outside });
     }
     // Inside the export, `not-chosen` can only mean kept, fixed or edited by hand: all are finished.

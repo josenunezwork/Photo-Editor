@@ -59,7 +59,7 @@ import { createRecoveryDeferredCleanup, type DeferredRecoveryCleanupEntry } from
 import { useRecoveryReview, type RecoveryRestoreReviewResult } from '@/ui/canvas/hooks/useRecoveryReview';
 import { useDocumentTabPreview } from '@/ui/canvas/hooks/useDocumentTabPreview';
 import { createRecoveryStorageRetry } from './recoveryStorageRetry';
-import { recoveryRestoreRefusal, restoreRecoveryBatch, type RecoveryRestoreBatchControls } from './recoveryRestoreBatch';
+import { recoveryCopyIsGone, recoveryRestoreRefusal, restoreRecoveryBatch, type RecoveryRestoreBatchControls } from './recoveryRestoreBatch';
 import {
   recoveryCleanupFailureMessage,
   recoveryCleanupRetryLabel,
@@ -4830,7 +4830,11 @@ export function CanvasView() {
     viewIsHeld: () => canvasInteractionState.panRef.current !== null || pinchRef.current !== null,
     editIsHeld: () => photoEditIsActive(false, true) || hasPendingRasterCommit() || hasActiveMaskPropertiesDraft(),
     beforeLanding: resourceCheckpointRef.beforeLanding,
-    afterLanding: resourceCheckpointRef.afterLanding,
+    afterLanding: (landed) => {
+      // The display may have come back while the session was set aside. That restore found none, and the browser does not tell again.
+      if (resourceCheckpointRef.afterLanding(landed) && contextRestorePendingRef.current
+        && canvasRef.current?.getContext('webgl2')?.isContextLost() === false) setCanvasGeneration((generation) => generation + 1);
+    },
     onTabsSaved: (tabIds) => { deferredRecoveryCleanupRef.current.drainTabs(tabIds, runDeferredRecoveryCleanup); },
   });
   photoComesBackRef.current = comesBack;
@@ -4996,6 +5000,7 @@ export function CanvasView() {
     const result = await restoreRecoveryBatch(sessions, async (session) => {
       const refusal = recoveryRestoreRefusal(session, documentTabsRef.current, activeDocumentTabIdRef.current, useEditorStore.getState().document !== null);
       if (refusal) return refusal;
+      if (await recoveryCopyIsGone(session)) return 'elsewhere';
       const cleanupWitness = recoveryCheckpointWitnessFromOffer(session);
       let keepCheckpoint = false;
       let restoredTabId = null as string | null;
@@ -5047,7 +5052,7 @@ export function CanvasView() {
       lastViewportActivityAt: lastViewportActivityAtRef.current,
       gestureActive: canvasInteractionState.panRef.current !== null
         || pinchRef.current !== null
-        // Also an open text: its capture for a lost graphics card is refused, and canceling the text would start no other.
+        // Also for an open text: its session is refused while it is open, and Cancel would start no other autosave.
         || sourceDocumentEditIsActive()
         || hasPendingRasterCommit()
         || hasActiveMaskPropertiesDraft()
