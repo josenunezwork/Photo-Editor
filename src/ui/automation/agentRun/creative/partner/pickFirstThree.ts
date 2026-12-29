@@ -35,7 +35,7 @@ async function readSmall({ id, thumbnail, draw }: PhotoToChoose): Promise<SmallP
     await image.decode();
     const scale = Math.min(1, READ_EDGE / Math.max(image.naturalWidth, image.naturalHeight));
     const width = Math.max(1, Math.round(image.naturalWidth * scale)), height = Math.max(1, Math.round(image.naturalHeight * scale));
-    const canvas = Object.assign(document.createElement('canvas'), { width, height }), context = canvas.getContext('2d', { willReadFrequently: true });
+    const context = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true });
     if (!context) return none;
     // Read only to choose photos: nothing drawn here is shown or stored.
     context.fillStyle = 'white';

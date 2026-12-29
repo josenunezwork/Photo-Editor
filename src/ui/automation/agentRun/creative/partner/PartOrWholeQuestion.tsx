@@ -25,7 +25,7 @@ function PlaceShown({ place }: { readonly place: Selection }) {
     }
     context.putImageData(wash, 0, 0);
   }, [height, place, width]);
-  return host && createPortal(<canvas ref={canvas} aria-hidden="true" data-ask-place-shown="true" width={width} height={height} className="pointer-events-none absolute left-0 top-0 z-[8] text-[var(--door)]"
+  return host && createPortal(<canvas ref={canvas} aria-hidden="true" data-ask-place-shown="true" data-automation-workspace-host="true" width={width} height={height} className="pointer-events-none absolute left-0 top-0 z-[8] text-[var(--door)]"
     style={{ transformOrigin: '0 0', width: place.width, height: place.height, transform: `matrix(${viewport.zoom} 0 0 ${viewport.zoom} ${viewport.panX} ${viewport.panY})` }} />, host);
 }
 
