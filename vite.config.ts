@@ -1140,10 +1140,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ...([
     'src/ui/canvas/hooks/layerMergeRun.ts',
     'src/ui/canvas/manualGeometryTransaction.ts',
-    'src/ui/canvas/pixelOps/reviewedMaskFillRun.ts',
     'src/ui/canvas/pixelOps/selectionRegionFill.ts',
-    'src/ui/canvas/pixelOps/spatialContentAwareFillCommit.ts',
-    'src/ui/canvas/pixelOps/spatialOpaqueCover.ts',
   ] as const).map((path) => ({ chunk: 'canvas-edit-runs' as const, match: 'exact' as const, path })),
   { chunk: 'crop-controls', match: 'exact', path: 'src/ui/canvas/overlay/CropActionStrip.tsx' },
   { chunk: 'text-format', match: 'exact', path: 'src/ui/panels/text-format-lazy/SelectedTextFormatEditor.tsx' },
@@ -1871,7 +1868,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/run/agentMutationCheckpoint.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/local/agentLocalPlannerPresetRouting.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/core/agentPositiveGoalGrammar.ts' },
-  { chunk: 'agent-review', match: 'exact', path: 'src/ui/automation/agentRun/proposal/agentProposalStrengthSession.ts' },
   { chunk: 'agent-review', match: 'exact', path: 'src/ui/canvas/agent/agentDisplayedTransientFrameInspection.ts' },
   // CR6: the Look feature behind the reserved `agent-look` root.
   // Only a human Look
