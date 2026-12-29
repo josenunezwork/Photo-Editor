@@ -79,7 +79,7 @@ describe('Export Originals of a folder photo', () => {
     expect(seam.kinds).toEqual(['folder']);
     expect(headFile).not.toHaveBeenCalled();
 
-    const untouched = await projectEditExportFile('p', keptFolder, 'originals', actions, headFile, { includeUntouchedOriginal: true });
+    const untouched = await projectEditExportFile('p', keptFolder, 'originals', actions, headFile, { untouched: true });
     expect(new Uint8Array(await untouched!.arrayBuffer())).toEqual(ORIGINAL_BYTES);
   });
 
@@ -165,7 +165,7 @@ describe('handle photos keep routing and strip metadata by default', () => {
       expect(new TextDecoder('latin1').decode(cleanBytes)).not.toContain(expectedTag);
       const expectedPixels = await decodePngPixels(new Uint8Array(await expected!.arrayBuffer()));
       expect((await decodePngPixels(cleanBytes)).data).toEqual(expectedPixels.data);
-      const untouched = await projectEditExportFile('p', ref, 'originals', actions, vi.fn(headFile), { includeUntouchedOriginal: true });
+      const untouched = await projectEditExportFile('p', ref, 'originals', actions, vi.fn(headFile), { untouched: true });
       expect(new Uint8Array(await untouched!.arrayBuffer())).toEqual(new Uint8Array(await expected!.arrayBuffer()));
     } else {
       expect(await actual?.text()).toEqual(await expected?.text());

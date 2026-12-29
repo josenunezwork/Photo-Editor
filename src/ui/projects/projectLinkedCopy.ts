@@ -52,7 +52,7 @@ export const PROJECT_LINKED_COPY = {
   changed: 'The photo or project changed. Review it and try again.', full: 'This photo has no free version slots. Existing versions were kept.',
   exportTitle: 'Export edited versions or originals?', exportEdited: 'Export Edited Versions', exportOriginals: 'Export Originals',
   exportReadDenied: 'Permission to read the linked original was denied.',
-  exportMeaning: 'Edited versions use the current editor appearance, including edits not yet saved to the project. Originals use the linked files where available.',
+  exportMeaning: 'Edited versions use the current editor appearance, including edits not yet saved to the project. Originals use the linked files where available, without their place and camera details.',
   cancel: 'Cancel', close: 'Close',
 };
 

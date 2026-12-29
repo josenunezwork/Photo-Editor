@@ -171,7 +171,7 @@ describe('project edited export', () => {
     expect((await decodePngPixels(editedBytes)).data).toEqual(pixels);
 
     // Explicit untouched-original opt-in preserves the linked file bytes verbatim.
-    const untouched = await projectEditExportFile('p', linkedRef, 'originals', actions, readHead, { includeUntouchedOriginal: true });
+    const untouched = await projectEditExportFile('p', linkedRef, 'originals', actions, readHead, { untouched: true });
     expect(new Uint8Array(await untouched!.arrayBuffer())).toEqual(withMetadata);
   });
 

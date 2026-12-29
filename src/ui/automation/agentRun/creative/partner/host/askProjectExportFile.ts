@@ -16,7 +16,7 @@ export async function askProjectExportFile(projectId: string, ref: LibraryDocume
       throw 'error' in read ? read.error : new Error(COPY.sourceChanged);
     }
     return (await import('@/lib/library/projectDocuments')).projectDocumentToFile(original);
-  });
+  }, { untouched: true });
   if (!source) return null;
   let pixels, aiMade: EncodeOptions['aiMade'];
   const bytes = new Uint8Array(await source.arrayBuffer());
