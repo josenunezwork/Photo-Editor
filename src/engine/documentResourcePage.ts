@@ -1,5 +1,5 @@
 import type { RawTextureTileSnapshot, RawTextureTileStorage } from './gl/rawTextureTileSnapshot';
-import { openResourcePageFileWriter } from './resourcePageFileWriter';
+import { openResourcePageFile } from './resourcePageFileAccess';
 
 // A single bounded strip amortizes native readback and file-write round trips without retaining a whole photo.
 export const RESOURCE_PAGE_STRIP_BYTES = 16 * 1024 * 1024;
@@ -206,7 +206,7 @@ function stripData(storage: RawTextureTileStorage, buffer: ArrayBuffer): RawText
 
 /**
  * Captures the source and then the mask in full-width strips of at most RESOURCE_PAGE_STRIP_BYTES,
- * handing each strip to `store` before capturing the next, so at most one strip is held at a time.
+ * handing each strip to `store` before capturing the next.
  */
 async function capturePageStrips(source: ResourcePageTexture, mask: ResourcePageTexture | null, capture: PageCapture,
   store: (kind: ResourcePageKind, tile: RawTextureTileSnapshot, y: number) => Promise<void>): Promise<void> {
@@ -226,13 +226,14 @@ async function capturePageStrips(source: ResourcePageTexture, mask: ResourcePage
 
 function localFilePage(directory: FileSystemDirectoryHandle, file: FileSystemFileHandle, name: string,
   source: ResourcePageTexture, mask: ResourcePageTexture | null, strips: readonly FileStrip[]): DocumentResourcePage {
-  return {
-    source, mask,
-    restore: async (write, cardReady) => {
-      const image = await file.getFile();
+  const reads = new Set<Promise<void>>();
+  const restore: DocumentResourcePage['restore'] = async (write, cardReady) => {
+    const opened = await openResourcePageFile(file, 'read');
+    try {
+      const image = opened ? null : await file.getFile();
       const read = (at: number) => {
         const strip = strips[at];
-        const bytes = strip && image.slice(strip.offset, strip.offset + strip.byteLength).arrayBuffer();
+        const bytes = strip && (opened ? opened.read(strip.offset, strip.byteLength) : image!.slice(strip.offset, strip.offset + strip.byteLength).arrayBuffer());
         // When the restore ends before this strip's turn, nobody asks for it: it is not written, and its failure is no news.
         bytes?.catch(() => {});
         return bytes;
@@ -246,8 +247,18 @@ function localFilePage(directory: FileSystemDirectoryHandle, file: FileSystemFil
         await cardReady?.();
         write(strip.kind, { ...strip, data: stripData(strip.storage, buffer) });
       }
+    } finally { await opened?.close().catch(() => {}); }
+  };
+  return {
+    source, mask,
+    restore: (write, cardReady) => {
+      const reading = restore(write, cardReady), ended = reading.catch(() => {});
+      reads.add(ended);
+      void ended.then(() => reads.delete(ended));
+      return reading;
     },
-    remove: async () => { await directory.removeEntry(name); localFiles.delete(name); },
+    // A file being read is locked, and would stay behind.
+    remove: async () => { await Promise.all(reads); await directory.removeEntry(name); localFiles.delete(name); },
   };
 }
 
@@ -257,22 +268,28 @@ async function writeLocalFilePage(directory: FileSystemDirectoryHandle, source: 
   const file = await directory.getFileHandle(name, { create: true });
   localFiles.add(name);
   if (!file.createWritable) { await directory.removeEntry(name); localFiles.delete(name); return null; }
-  const writable = await openResourcePageFileWriter(file) ?? await file.createWritable().catch(async error => {
+  const writable = await openResourcePageFile(file, 'write') ?? await file.createWritable().catch(async error => {
     await directory.removeEntry(name).catch(() => {});
     localFiles.delete(name);
     throw error;
   });
   const strips: FileStrip[] = [];
   let offset = 0;
+  // The next strip is read from the card while this one is written, so two are held at most.
+  let writing = Promise.resolve();
   try {
     await capturePageStrips(source, mask, capture, async (kind, { data, ...metadata }) => {
       const { byteLength } = data;
-      await writable.write(new Uint8Array(data.buffer as ArrayBuffer, data.byteOffset, byteLength));
+      await writing;
+      writing = writable.write(new Uint8Array(data.buffer as ArrayBuffer, data.byteOffset, byteLength));
+      writing.catch(() => { /* Told by the next wait for it. */ });
       strips.push({ ...metadata, kind, offset, byteLength });
       offset += byteLength;
     });
+    await writing;
     await writable.close();
   } catch (error) {
+    await writing.catch(() => {});
     await Promise.resolve(writable.abort?.()).catch(() => {});
     await directory.removeEntry(name).catch(() => {});
     localFiles.delete(name);

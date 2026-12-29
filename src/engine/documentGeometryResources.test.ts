@@ -633,23 +633,28 @@ async function createDatabase(factory: IDBFactory, name: string): Promise<void> 
   db.close();
 }
 
-it.each(['room', 'full', 'no handle'] as const)('writes a page from the worker, and loses nothing on a full disk or without a handle: %s', async mode => {
+it.each(['room', 'full', 'no handle'] as const)('writes and reads a page from the worker, and loses nothing on a full disk or without a handle: %s', async mode => {
   vi.resetModules();
   const files = new Map<string, Uint8Array<ArrayBuffer>>();
   let streamed = 0;
+  let blobs = 0;
   let open = 0;
+  const put = (name: string, data: Uint8Array, at: number) => {
+    const next = new Uint8Array(at + data.byteLength);
+    next.set(files.get(name)!); next.set(data, at); files.set(name, next);
+  };
   const handle = (name: string) => ({
-    getFile: async () => new Blob([files.get(name)!]),
-    createWritable: async () => ({ write: async (data: Uint8Array) => { streamed += 1; files.set(name, new Uint8Array([...files.get(name)!, ...data])); }, close: async () => {}, abort: async () => {} }),
+    getFile: async () => { blobs += 1; return new Blob([files.get(name)!]); },
+    createWritable: async () => ({ write: async (data: Uint8Array) => { streamed += 1; put(name, data, files.get(name)!.byteLength); }, close: async () => {}, abort: async () => {} }),
     createSyncAccessHandle: async () => {
       if (mode === 'no handle') throw new DOMException('none', 'NotSupportedError');
       open += 1;
       return {
-        truncate: () => {}, close: () => { open -= 1; },
+        truncate: () => { files.set(name, new Uint8Array()); }, close: () => { open -= 1; },
+        read: (data: Uint8Array, { at }: { at: number }) => { const part = files.get(name)!.subarray(at, at + data.byteLength); data.set(part); return part.byteLength; },
         write: (data: Uint8Array, { at }: { at: number }) => {
           if (mode === 'full' && at > 0) return 0;
-          const next = new Uint8Array(at + data.byteLength);
-          next.set(files.get(name)!); next.set(data, at); files.set(name, next);
+          put(name, data, at);
           return data.byteLength;
         },
       };
@@ -682,8 +687,12 @@ it.each(['room', 'full', 'no handle'] as const)('writes a page from the worker, 
     return;
   }
   const seen: number[] = [];
-  await (await page).restore((_kind, tile) => { seen.push(tile.height); expect(tile.data[0]).toBe(tile.y + 1); expect(tile.data.at(-1)).toBe(tile.y + 1); });
-  expect([seen, open, streamed]).toEqual([[512, 512, 76], 0, mode === 'room' ? 0 : 3]);
+  const stored = await page;
+  let removed: Promise<void> | undefined;
+  await stored.restore((_kind, tile) => { seen.push(tile.height); removed ??= stored.remove(); expect(tile.data[0]).toBe(tile.y + 1); expect(tile.data.at(-1)).toBe(tile.y + 1); });
+  // Asked for while it was read: the file goes once nobody holds it.
+  await removed;
+  expect([seen, open, streamed, blobs, files.size]).toEqual([[512, 512, 76], 0, ...(mode === 'room' ? [0, 0] : [3, 1]), 0]);
 });
 
 it('sweeps only a crashed window\'s photo pages: a live window (restoring a crash) and older builds keep theirs, recovery is untouched', async () => {
