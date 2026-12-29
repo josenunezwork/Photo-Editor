@@ -57,6 +57,7 @@ interface Kept { readonly result: unknown; readonly file: string | null; readonl
 
 export class FolderRun {
   private readonly met = new Set<string>();
+  /** The files placed by this run, by what the disk calls them: "Mug.jpg" and "mug.jpg" are one file on a Mac. */
   private readonly placed = new Set<string>();
   private readonly held: TriagePhoto[] = [];
   constructor(private readonly out: string, private readonly beside: string, private readonly fresh: boolean,
@@ -76,7 +77,7 @@ export class FolderRun {
           await writeWholePhoto(pending, picture.bytes);
         }
         const same = earlier?.file === picture?.file && earlier?.sha256 === made;
-        if (earlier?.file && stands && !same && !this.placed.has(earlier.file)) await this.setAside(earlier.file);
+        if (earlier?.file && stands && !same && !await this.isPlaced(earlier.file)) await this.setAside(earlier.file);
         return { status: again ? 'failed' : 'completed', reason: null, outputs: [],
           result: { result: JSON.parse(JSON.stringify(result)) as T, file: picture?.file ?? null, sha256: made } };
       } catch (error) { broke = error; throw error; }
@@ -87,13 +88,13 @@ export class FolderRun {
     if (pending && file) {
       const to = join(this.out, file);
       await mkdir(dirname(to), { recursive: true });
-      if (await this.isAsMade(row.result)) await unlink(pending);
-      else {
-        if (await exists(to)) await this.setAside(file);
-        await rename(pending, to);
-      }
+      // The same picture is put in anew, so that it has this photo's spelling and not that of a name before.
+      if (await this.isAsMade(row.result)) await unlink(to);
+      else if (await exists(to)) await this.setAside(file);
+      await rename(pending, to);
     }
-    if (file) this.placed.add(file);
+    const id = file && await this.idOnDisk(file);
+    if (id) this.placed.add(id);
     return { result: result as T, reused };
   }
 
@@ -116,7 +117,7 @@ export class FolderRun {
   async finish(): Promise<void> {
     let moved = 0;
     for (const { key, result } of this.journal.rows()) {
-      if (this.met.has(key) || !result?.file || this.placed.has(result.file) || !await this.isAsMade(result)) continue;
+      if (this.met.has(key) || !result?.file || await this.isPlaced(result.file) || !await this.isAsMade(result)) continue;
       await this.setAside(result.file);
       moved += 1;
     }
@@ -126,6 +127,16 @@ export class FolderRun {
   private async isAsMade({ file, sha256 }: Kept): Promise<boolean> {
     const bytes = file === null ? null : await readListedPhoto(join(this.out, file));
     return bytes !== null && hash(bytes) === sha256;
+  }
+
+  private async idOnDisk(file: string): Promise<string | null> {
+    const found = await stat(join(this.out, file), { bigint: true }).catch((error: unknown) => { if (missing(error)) return null; throw error; });
+    return found && `${String(found.dev)}:${String(found.ino)}`;
+  }
+
+  private async isPlaced(file: string): Promise<boolean> {
+    const id = await this.idOnDisk(file);
+    return id !== null && this.placed.has(id);
   }
 
   private async setAside(file: string): Promise<void> {

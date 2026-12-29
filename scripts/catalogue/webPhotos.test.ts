@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -40,10 +40,10 @@ it('goes on after a stop as if there had been none, with only the pictures in --
     const put = (name: string, text: string) => writeFile(join(photos, name), text);
     const input = await photoFolder(photos);
     /** Stands in for a command: every picture is its photo in capitals, and `x` makes none. Like photos:web, a name can pass on. */
-    const run = async (out: string, dieAt?: string, continuing = {}, size = 1) => {
+    const run = async (out: string, dieAt?: string, continuing = {}, size = 1, spelling: 'keep' | 'web' = 'web') => {
       const worked: string[] = [];
       await withFolderRun({ tool: 'test', input, out: join(root, out), settings: { '--size': size }, continuing }, async (go) => {
-        const names = (await readdir(input)).sort(), files = webNames(names, 'web');
+        const names = (await readdir(input)).sort(), files = webNames(names, spelling);
         for (const name of names) {
           const bytes = (await readListedPhoto(join(input, name)))!, file = files.get(name)!;
           const { reused } = await go.make(name, hash(bytes), { size, file }, async () => {
@@ -78,6 +78,14 @@ it('goes on after a stop as if there had been none, with only the pictures in --
 
     await expect(run('web', undefined, {}, 2)).rejects.toThrow('--size was 1, now 2');
     expect(await run('web', undefined, { resume: true }, 2)).toHaveLength(4);
+    // Renamed in capitals only: a Mac's disk takes both names for one file, and the picture must not leave with the old one.
+    await run('kept', undefined, {}, 1, 'keep');
+    await rename(join(photos, 'pen.jpg'), join(photos, 'Pen.jpg'));
+    for (let again = 0; again < 2; again += 1) {
+      await run('kept', undefined, {}, 1, 'keep');
+      expect(await pictures('kept')).toEqual({ 'Pen.jpg': 'PEN', 'box.jpg': 'BOX', 'mug.jpg': 'MUG' });
+    }
+
     await mkdir(join(root, 'own')); await writeFile(join(root, 'own/letter.txt'), 'mine');
     await expect(run('own')).rejects.toThrow('is not empty');
   } finally { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
