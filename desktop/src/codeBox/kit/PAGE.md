@@ -23,22 +23,22 @@ Read: `kind` ('group' 'picture' 'text' 'shape' 'fill' 'smart object' 'adjustment
 `move({left | right | centerX | byX, top | bottom | centerY | byY})`
 `resize({width | height | fontSize})` one of them; keeps shape and center; words stay words
 `put('above' | 'below' | 'inside', other)` `put('top' | 'bottom')` order · `copy()` right above; `copy(otherDoc)` · `remove()`
-`copyFor(other, {as: first})` → a copy that lies to `other` as this layer lies to `first`: a frame, label or plate
+`copyFor(other, {as: first})` → a copy that lies to `other` as this one to `first`
 `picture()` stored pixels · `setPicture(picture)` · `draw()` as it shows alone, also a group
 `maskPicture()` · `setMask(picture)` light shows, dark or clear hides; null for none
-`setText(text)` keeps the styles, drawn anew where the font is there · `setColor(color, {from, on})` text, fill, shape; `from`: which of several, or 'all'; `on`: only these words
+`setText(text)` keeps the styles, drawn anew if it can · `setColor(color, {from, on})` text, fill, shape; `from`: which of several, or 'all'; `on`: only these words
 `setEffects(effects)` all of them, in ag-psd's words: `{...layer.effects, dropShadow: [{color: '#000000', opacity: 0.4, angle: 90, distance: 8, size: 12}]}`; null for none
 
-**Pictures** are `{width, height, left, top, data}`, RGBA bytes. Places in one count from its own corner, 0,0; `left top` only say where `doc.add` puts it. These give new ones:
+**Pictures** are `{width, height, left, top, data}`, RGBA bytes. Places in one count from its own corner; `left top` are for `doc.add`. These give new ones:
 `fill(width, height, color)` · `words(text, {size, color, font, bold})` · `turn(picture, 90 | 180 | 270)` clockwise
-`cut(picture, {left, top, right, bottom})`; no box: trims clear edges; `cut(picture, box, {round: 'inside' | 'around'})` a circle in the box, or around all of it · `resize(picture, {width, height, fit})` fit 'inside', 'cover', 'stretch'; one side is enough
+`cut(picture, {left, top, right, bottom})`; no box: trims clear edges; `cut(picture, box, {round: 'inside' | 'around'})` a circle in or around the box · `resize(picture, {width, height, fit})` fit 'inside', 'cover', 'stretch'; one side is enough
 `change(picture, (r, g, b, a, x, y) => [r, g, b, a])` for each pixel not clear
 `measure(picture)` → `{box, filled, color, name, brightness}`: painted box or null, painted share 0–1, average color, its `name` ('dark gray'), 0 black–1 white. Photos differ in light: compare a thing with its surroundings, not with another photo
 `areas(picture, (r, g, b, a, x, y) => true or false, {min: 20})` → separate patches, largest first: boxes with `pixels color name`
-`things(photo)` → what stands on its even ground, row by row from the left, shadows left out: boxes with `number color name parts` and `picture`, it alone cut out
-`inset(photo, box, {times: 2, round: true, at: 'top right'})` the photo with that part shown again, larger, in a corner
-`arrange(photo, things)` the same things in this new order on their own ground
-`row(pictures, {gap, down, align, color})` one picture of several, side by side
+`things(photo)` → what stands on its even ground, row by row, without shadows: boxes with `number color name picture`
+`inset(photo, box, {times: 2, round: true, at: 'top right'})` that part again, larger, in a corner
+`arrange(photo, things)` them in this new order
+`row(pictures, {gap, down, align, color})` side by side
 
 Not possible: new text or adjustment layers (copy one), other turns, `Buffer`, `require`. Sentences with an apostrophe go into "…".
 
