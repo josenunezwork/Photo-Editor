@@ -4,8 +4,11 @@ import { BADGE_DESIGNS } from '@/lib/badge/badgeDesigns';
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import { replaceLayers, type Document } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
 import { makeSingleLayerDocument } from '@/test/factories';
 import { makeBadge } from '@/ui/badges/makeBadge';
+import { useGiveEditStore } from '@/state/giveEditStore';
+import { offerEditToOthers } from './pasteAdjustments';
 import { documentWithPutOn, putOnPhoto } from './putOnPhoto';
 
 vi.mock('@/lib/text/text', async (importOriginal) => ({ ...await importOriginal<typeof import('@/lib/text/text')>(), measureTextInkBounds: () => null }));
@@ -41,6 +44,17 @@ it('keeps a thing at its corner and at its share of the short edge', () => {
   const { document, toDraw } = documentWithPutOn(photo(6000, 4000), putOnPhoto(logo(photo(1500, 1000)), read));
   expect(layerContentBounds(document.layers.at(-1)!)).toEqual({ x: 6000 - 4 * 340, y: 4000 - 4 * 120, w: 1200, h: 320 });
   expect(toDraw).toHaveLength(1);
+});
+
+it('gives the light of the photo along when the logo placed last is the chosen layer', () => {
+  const signed = priced(photo(1500, 1000), '$25'), offerFor = vi.fn(() => ({ photos: 1, open: vi.fn() }));
+  const lit = replaceLayers(signed, signed.layers.map((layer, at) => (at === 0 ? { ...layer, effects: [{ id: 'light', type: 'exposure', params: { exposure: 1 }, enabled: true }] } : layer)), null);
+  useGiveEditStore.setState({ placeOf: () => ({ projectId: 'p', photoId: 'a', others: 1 }), offerFor });
+  const placed = createRasterLayer({ name: 'logo', width: 300, height: 80 });
+  useEditorStore.setState({ resourceBridge: read as never });
+  expect(offerEditToOthers({ ...withLayers(lit, placed), activeLayerId: placed.id })).toBe(true);
+  expect(offerFor).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+    items: [expect.objectContaining({ node: expect.objectContaining({ type: 'exposure' }) })], putOn: [expect.objectContaining({ kind: 'badge' }), expect.objectContaining({ label: 'logo' })] }));
 });
 
 it('leaves the photo itself, a shadow under it, paint and masked layers where they are', () => {

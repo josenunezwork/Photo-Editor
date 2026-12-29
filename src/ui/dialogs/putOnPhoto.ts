@@ -59,6 +59,12 @@ export function putOnPhoto(document: Document, bridge: Pick<LayerResourceBridge,
   });
 }
 
+/** The photo with itself as the chosen layer when that is something put on it: its adjustments are the photo's edit, not those of a logo placed last. */
+export function withPhotoChosen(document: Document): Document {
+  const isPutOn = thingsOn(document).some(({ layers }) => layers.some(({ id }) => id === document.activeLayerId));
+  return isPutOn ? { ...document, activeLayerId: document.layers[photoIndex(document)]?.id ?? null } : document;
+}
+
 /** Words are only drawn in their own font once the page has it, and a photo opened from the project shows them without. */
 export async function loadFontsOf(putOn: readonly PutOnPhoto[]): Promise<void> {
   const texts = putOn.flatMap(({ layers }) => layers.flatMap(({ text }) => text ?? []));
