@@ -60,7 +60,7 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
   }
   const ready = readable.filter((name) => !leave.has(name) && !toMend.has(name));
   tell({ kind: 'sorted', fit: ready.length + toMend.size, alone: leave.size });
-  if (ready.length === 0) throw new SetError('none-fit', `None of the ${files.length.toString()} photos shows a product that can be cut out whole.`);
+  if (ready.length === 0) throw new SetError('none-fit', `None of ${countNoun(files.length, 'photo')} shows a product that can be cut out whole.`);
 
   const three = threeThatDiffer(ready.map((name) => ({ ...known.get(name)!, not: null }))), run = async (program: string, name: string): Promise<RunOne> => {
     goesOn();

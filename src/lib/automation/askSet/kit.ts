@@ -44,7 +44,7 @@ const foot__ = (p) => { const least = Math.max(2, p.width * 0.03); for (let y = 
 const fit = (p, {centerX, foot, centerY, width, height}) => {
   if (!(width > 0) || !(height > 0) || !Number.isFinite(centerX) || (foot === undefined) === (centerY === undefined)) throw new Error('fit() needs centerX, width and height, and either foot or centerY.');
   const all = cut(p), by = Math.min(width / all.width, height / all.height) * (own__.size || 1), most = Math.max(${MOST_LARGER.toString()}, 1);
-  if (by > most) throw new Error('SMALL: the product has only ' + all.width + 'x' + all.height + ' pixels and would be enlarged ' + by.toFixed(1) + ' times.');
+  if (by > most) throw new Error('SMALL: the product has only ' + all.width + ' × ' + all.height + ' pixels and would be enlarged ' + by.toFixed(1) + ' times.');
   const now = resize(all, {width: Math.max(1, Math.round(all.width * by)), height: Math.max(1, Math.round(all.height * by)), fit: 'stretch'});
   const down = foot === undefined ? Math.round(centerY - now.height / 2) : Math.round(foot - foot__(now)), at = {...now, left: Math.round(centerX - now.width / 2), top: down, set__: true};
   placed__.width = width; placed__.height = height; placed__.by = by;

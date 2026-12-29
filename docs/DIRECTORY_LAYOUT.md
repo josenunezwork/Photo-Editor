@@ -114,6 +114,7 @@ src/
         selection/    # color-range and saved-selection proposals and brief bindings
         trust/        # authority profiles, external consent, trust policy, graduation, and persistence
       askChain/       # Ask jobs in steps: states, hand-overs, and close pairs
+      askSet/         # one sentence for a whole set of photos: one program, measured, what falls out named
       askLook/        # a close look at a finished Ask picture, and what "Done" rests on
       programBox/     # the program box's contract and kit, the only part of src/ that desktop/ reads besides the bridge contract; reaches nothing impure
       askLive/        # what a person sees while Ask works: one stream of events, and the plan read out of a program

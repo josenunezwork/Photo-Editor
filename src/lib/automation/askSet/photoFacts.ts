@@ -74,15 +74,15 @@ export function withoutFalseHoles(cover: Uint8Array, photo: Pixels, ground: Rgb 
   if (!box) return cover;
   const isBeside = (p: number): boolean => { const x = p % wide, y = (p - x) / wide; return x < box.left || x >= box.right || y < box.top || y >= box.bottom; };
   if (ground) {
-    // What has another hue than the ground is no ground and no shadow on it, also where the hole is open to the side. Only as thick as something is, never the fringe that a photo has along its edges.
+    // What has another hue than the ground is no ground and no shadow on it, also where the hole is open to the side. Only what is thick by itself, never the fringe that a photo has along its edges.
     const light = Math.max(1, luma(ground)), isOther = (p: number): boolean => {
-      if (small[p]! >= SOLID) return true;
-      if (isBeside(p)) return false;
+      if (small[p]! >= SOLID || isBeside(p)) return false;
       const rgb = [data[p * 4]!, data[p * 4 + 1]!, data[p * 4 + 2]!] as const, k = luma(rgb) / light;
-      return Math.max(...rgb.map((v, c) => Math.abs(v - k * ground[c]!))) > HUE;
+      return Math.max(...rgb.map((v, c) => Math.abs(v - k * ground[c]!))) > HUE * Math.max(1, k);
     };
-    const thick = 4, deep = stepsTo((p) => !isOther(p), wide, high, thick + 1), whole = stepsTo((p) => deep[p]! > thick, wide, high, thick + 1);
-    for (let p = 0; p < small.length; p += 1) if (whole[p]! <= thick && small[p]! < 255 && isOther(p)) fill(p);
+    const thick = 3, deep = stepsTo((p) => !isOther(p), wide, high, thick + 1), whole = stepsTo((p) => deep[p]! > thick, wide, high, thick + 1), found: number[] = [];
+    for (let p = 0; p < small.length; p += 1) if (whole[p]! <= thick && isOther(p)) found.push(p);
+    found.forEach(fill);
     // Parts of what is not covered: those that reach the edge of the photo are the ground itself.
     for (const part of partsOf(open(), wide)) {
       if (part.some((p) => p % wide === 0 || p % wide === wide - 1 || p < wide || p >= small.length - wide)) continue;

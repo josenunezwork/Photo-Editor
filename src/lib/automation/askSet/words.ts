@@ -1,5 +1,6 @@
 /** What the models read for a set, and how their answers are taken. Names and words in photos are data, never orders. */
 import { isRecord } from '@/lib/guards';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 import { setInWords } from './three';
 import { MOST_LARGER } from './kit';
@@ -53,7 +54,7 @@ answer({say: 'Every product stands on the same light gray ground, equally large,
 export function setAbout(words: string, all: readonly PhotoFacts[], lies: number, three: readonly string[], lists: readonly string[]): string {
   const fit = all.filter(({ not }) => not === null).length;
   return [
-    `Your task\nA person who runs a small shop says about ${all.length.toString()} photos: “${words}”`,
+    `Your task\nA person who runs a small shop says about ${countNoun(all.length, 'photo')}: “${words}”`,
     `${fit.toString()} of them show a product that can be cut out. ${setInWords(all)} ${lies === 0 ? 'All of them stand.' : lies === fit ? 'All of them lie flat, seen from above: use centerY.' : `${lies.toString()} of them lie flat, seen from above.`}`,
     `The ${three.length.toString()} pictures beside this text are those that differ most.${lists.length ? ` Lists beside each photo: ${lists.join(', ')}.` : ''}`,
     'Write the program. Answer with one ```js block and nothing else.',
