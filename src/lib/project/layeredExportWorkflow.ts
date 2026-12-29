@@ -1,7 +1,10 @@
+import { workingRoomBytes } from '@/lib/platform/workingRoom';
 import type { Document } from '@/model/Document';
 
 /** Layered export review carries immutable metadata; encoded bytes stay with native delivery. */
-export const MAX_REVIEWED_LAYERED_EXPORT_BYTES = 512 * 1024 * 1024;
+const MAX_REVIEWED_LAYERED_EXPORT_BYTES = 512 * 1024 * 1024;
+/** No higher than 2 GB, where the Photoshop format ends. */
+export const reviewedLayeredExportLimitBytes = () => workingRoomBytes(MAX_REVIEWED_LAYERED_EXPORT_BYTES, 2 * 1024 ** 3 - 1);
 export type LayeredExportMode = 'openraster' | 'flattened-openraster' | 'photoshop' | 'svg';
 export interface LayeredExportWarning {
   readonly code: string;

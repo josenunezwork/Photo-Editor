@@ -692,14 +692,14 @@ describe('importProjectArchive', () => {
           return created;
         },
         addDocumentToProject: async (projectId, ref) => {
-          await appendProjectDocument(projectId, ref, Date.now());
+          await appendProjectDocument(projectId, ref, Date.now(), 'not-the-person');
         },
         archiveToSnapshot: (bytes) => syncArchiveToSnapshot(bytes, { decodePng: fakeDecode }),
         saveSnapshot: (snapshotInput) => saveProjectDocumentSnapshotDetailed(snapshotInput),
         ingestFiles: (sources, projectId) =>
           ingestFilesToProject(sources, projectId, {
             addDocumentToProject: async (targetId, ref) => {
-              await appendProjectDocument(targetId, ref, Date.now());
+              await appendProjectDocument(targetId, ref, Date.now(), 'not-the-person');
             },
           }),
       });

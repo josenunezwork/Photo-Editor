@@ -5,7 +5,7 @@ import { projectMethodSourceInput, type ProjectMethodReadPermission } from '@/li
 import { isMethodOutlineFailure, methodShownOutlineDigest } from '@/lib/automation/project/jobs/heldOutlineReceipt';
 import { parseHexBackgroundColor } from '@/lib/selection/subjectBackgroundFill';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
-import { readShownOutline, saveShownOutline, type ShownOutline, type ShownOutlineKey } from '@/lib/library/shownOutlineStore';
+import { outlineBeside, readShownOutline, saveShownOutline, type ShownOutline, type ShownOutlineKey } from '@/lib/library/shownOutlineStore';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectMethodSourceReader } from './projectMethodFlow';
 import { openShowProduct, type ShowProductSession } from './showProductSession';
@@ -28,6 +28,8 @@ export interface OpenHeldPhoto {
   readonly session: ShowProductSession;
   /** The outline a person showed for this photo before, on the session's copy: the one to go on from. */
   readonly shown: Uint8Array | null;
+  /** Keeps an outline the device found, never over one the person showed since. */
+  readonly beside: ReturnType<typeof outlineBeside>;
 }
 
 /** Opens a held photo until `signal` ends it. Null when it moved on or changed; throws when its file cannot be read. */
@@ -38,7 +40,7 @@ export async function openHeldPhoto(input: ShownPhotoInput): Promise<OpenHeldPho
   const background = definition.schema === 'general-image-method-v6' && definition.artifact.helpers.some(({ op }) => op === 'background-fill') ? definition.artifact.targetProfile.background : null;
   const session = await openShowProduct(held.source, background === null ? null : parseHexBackgroundColor(background), input.signal);
   const { width, height } = session.photo;
-  return { session, shown: !shown ? null : shown.width === width && shown.height === height ? shown.alpha
+  return { session, beside: outlineBeside(keyOf(input), held.expected.pixelDigest, shown), shown: !shown ? null : shown.width === width && shown.height === height ? shown.alpha
     : upsampleAlpha8Bilinear(shown.alpha, shown.width, shown.height, width, height).map(v => v >= 128 ? 255 : 0) };
 }
 

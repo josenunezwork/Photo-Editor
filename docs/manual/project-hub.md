@@ -184,7 +184,9 @@ logo on the open photo as its own layer. Kits stay on this device; **Save to Fil
 
 | To take back | Do this |
 | --- | --- |
-| A rating, a flag, a name, a product detail, Make Shop-Ready | **⌘Z** on the project's page |
+| The last thing done in a project: a rating, a flag, a name, notes, the color, added photos, a product detail, Make Shop-Ready | **⌘Z** on the project's page. What it cannot take back, it says, and the next **⌘Z** goes on to the step before |
+| The last thing done to a project on the Projects screen: a name, the color, Archive, Delete, dropped photos | **⌘Z** there |
+| Photos that are still being added | **⌘Z**, then **Stop and Keep Photos** or **Stop and Take Out** |
 | A look you kept, or an edit you saved | The details button (**…**) on the photo, then **Versions**: open an earlier one as a copy, or restore it |
 | Everything done to some photos | Select them, then **More ▸ Back to Original** |
 | Deleting a project | **Recently deleted** on the Projects screen, then **Restore** |
