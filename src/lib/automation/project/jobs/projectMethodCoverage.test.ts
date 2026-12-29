@@ -1066,10 +1066,9 @@ it('surfaces newer ready drafts and holds over kept photos across page states, h
   expect(await undoProjectMethodResult('run-v2', 0, { database, ...publication })).toBe('undone');
   const afterUndo = await readProjectPhotoLooks(project, database);
   expect(afterUndo.states).toEqual(looks.states);
-  expect(await readProjectHeldPhotoRun(project, heldOverKept!.id, database)).toBeNull();
+  expect((await readProjectHeldPhotoRun(project, heldOverKept!.id, database))?.jobId).toBe('run-v2');
   const afterItems = new Map(await Promise.all(jobs.map(async job => [job.id, (await database.listItems(job.id)).items] as const)));
-  const afterWaiting = selectProjectWaitingReview(jobs, afterItems, undefined, project);
-  expect(afterWaiting.waiting?.destination.kind === 'review' ? afterWaiting.waiting.destination.jobId : null).not.toBe('run-v2');
+  expect(selectProjectWaitingReview(jobs, afterItems, undefined, project)).toEqual(waiting);
 });
 
 it('leaves a photo to the later look once the Keep of an earlier one is undone, before or after that look was made', async () => {

@@ -341,6 +341,8 @@ export interface ProjectPhotoOpenRun {
   readonly madeAt: number;
   /** True for a result nobody has kept; false for a photo the run held for a check. */
   readonly ready: boolean;
+  /** Its Keep was undone and a later run has worked on the photo since: no Keep offers or takes this result. */
+  readonly gaveWay?: true;
 }
 
 /** Each photo's look state, and the runs that left it to the person. */
@@ -382,8 +384,9 @@ export async function readProjectPhotoLooks(
   const openRuns = new Map<string, ProjectPhotoOpenRun[]>();
   for (const { id, rank, isUndone, run } of open) {
     // Every open run stays listed: an answer about the photo is looked up by its run (`photoAnswers.ts`).
-    openRuns.set(id, [...openRuns.get(id) ?? [], run]);
-    if (isUndone && (newestRunAt.get(id) ?? -Infinity) > run.createdAt) continue;
+    const gaveWay = isUndone && (newestRunAt.get(id) ?? -Infinity) > run.createdAt;
+    openRuns.set(id, [...openRuns.get(id) ?? [], gaveWay ? { ...run, gaveWay: true as const } : run]);
+    if (gaveWay) continue;
     ranks.set(id, Math.max(ranks.get(id) ?? 0, rank));
   }
   const states = new Map<string, ProjectPhotoLookState>([...keptPhotos].map(id => [id, 'kept']));

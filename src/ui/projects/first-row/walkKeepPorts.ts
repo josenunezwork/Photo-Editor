@@ -27,7 +27,7 @@ export function createWalkKeepPorts({ jobId, latest, onNotKept, onStillKept }: {
       for (const ordinal of ordinals) reasons.set(ordinal, PROJECT_METHODS_COPY.keepOutcome['not-kept']);
       const signal = beginCatalogueKeepAll(project.id, ordinals.length);
       try {
-        await keepAllReadyOnPage(actions, project, jobId, { onlyOrdinals: new Set(ordinals), againToo: true, signal: signal ?? undefined,
+        await keepAllReadyOnPage(actions, project, jobId, { onlyOrdinals: new Set(ordinals), signal: signal ?? undefined,
           onProgress: (done, total) => { if (signal) reportCatalogueKeepAll(project.id, done, total); },
           onOutcome: (ordinal, outcome) => {
             if (outcome === 'kept' || outcome === 'already-kept') kept.add(ordinal);
