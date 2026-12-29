@@ -9,6 +9,7 @@ import { peekPublishedCanvasActions, type CanvasActions } from '@/ui/canvas/Canv
 import { tabsSettled } from '@/ui/layout/stepPhoto';
 import { collectProjectOwedTabIds, collectSavedProjectTabIds, documentIsBeingWritten } from './projectCollectionSaveState';
 import { detachedProjectPhotos, getProjectDocumentLink } from './projectDocumentLinkState';
+import { projectEditorSession } from './projectEditorSession';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { saveTogether, type SaveTogetherRun } from './saveTogether';
 
@@ -130,6 +131,13 @@ export function saveAllPhotos(
   const ended = run.then(() => undefined, () => undefined).then(() => { if (running === ended) running = null; });
   running = ended;
   return run;
+}
+
+/** Saves the open edits of these photos of one project. */
+export function saveOpenProjectPhotos(projectId: string, refIds: Iterable<string>): Promise<SaveAllResult> {
+  const { tabs, activeTabId } = useDocumentTabsStore.getState();
+  const live = useEditorStore.getState().document;
+  return saveAllPhotos(new Set([...refIds].flatMap(id => projectEditorSession(projectId, id, tabs, activeTabId, live)?.document.id ?? [])));
 }
 
 async function saveThem(

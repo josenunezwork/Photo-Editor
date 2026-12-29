@@ -11,8 +11,6 @@ import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { ProjectExportReceipt } from '@/lib/library/projectExportActivity';
 import type { BrowserStorageEstimate } from '@/lib/library/storageUsage';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import { useDocumentTabsStore } from '@/state/documentTabsStore';
-import { useEditorStore } from '@/state/editorStore';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { sinceWords, type Away } from '@/ui/projects/away/since';
@@ -20,7 +18,7 @@ import { PROJECT_STAGES, pendingToDeliver, projectProgress, projectStageParts, t
 import { PROJECT_OVERVIEW_COPY, PROJECT_STAGE_LABELS } from '@/ui/projects/overview/projectOverviewCopy';
 import { ProjectStageBar } from '@/ui/projects/overview/ProjectStageBar';
 import { GHOST, SECONDARY, SECTION_HEADING, TOOLBAR_GHOST } from '@/ui/projects/projectButtonStyles';
-import { projectUnsavedPhotoIds } from '@/ui/projects/projectEditorSession';
+import { useUnsavedProjectPhotoIds } from '@/ui/projects/useUnsavedProjectPhotoIds';
 import { missingLinkedPhotos, projectHealth, type ProjectHealthIssue } from './projectHealth';
 import { PROJECT_OVERVIEW_STRIP_COPY as COPY, projectHealthWords, sinceVisitParts } from './projectOverviewStripCopy';
 import { readSinceEvents, sinceVisit, sinceVisitEmpty, type SinceVisit } from './projectSinceVisit';
@@ -74,14 +72,6 @@ function useMissingLinked(project: LibraryProject): readonly LibraryDocumentRef[
   return missing;
 }
 
-function useUnsavedPhotos(project: LibraryProject): ReadonlySet<string> {
-  const tabs = useDocumentTabsStore(state => state.tabs);
-  const activeTabId = useDocumentTabsStore(state => state.activeTabId);
-  const live = useEditorStore(state => state.document);
-  const dirty = useEditorStore(state => state.dirty);
-  return useMemo(() => projectUnsavedPhotoIds(project, tabs, activeTabId, live, dirty), [activeTabId, dirty, live, project, tabs]);
-}
-
 function StageButton({ label, meaning, count, pressed, onPress }: {
   readonly label: string; readonly meaning: string; readonly count: number | null; readonly pressed: boolean; readonly onPress: () => void;
 }) {
@@ -98,7 +88,7 @@ function StageButton({ label, meaning, count, pressed, onPress }: {
 export default function ProjectOverviewStrip({ project, overview, receipt, jobs, storage, away, shown, onShow, exportRefusal, onExportPending, onOpenRun }: ProjectOverviewStripProps) {
   const since = useSinceVisit(project, away);
   const unreadable = useMissingLinked(project);
-  const unsaved = useUnsavedPhotos(project);
+  const unsaved = useUnsavedProjectPhotoIds(project);
   const issues = projectHealth({ overview, receipt, jobs, storage, unreadable, unsaved });
   const { ids, looksKnown, deliveryKnown } = overview;
   const progress = projectProgress(overview);
@@ -115,6 +105,10 @@ export default function ProjectOverviewStrip({ project, overview, receipt, jobs,
       case 'run-failed':
       case 'results-full': return <Popover.Close asChild><button type="button" className={SECONDARY}
         onClick={event => onOpenRun(issue.jobId, event.currentTarget)}>{COPY.openRun}</button></Popover.Close>;
+      case 'unsaved': return <Popover.Close asChild><button type="button" className={SECONDARY} onClick={() => {
+        // Its own notice says what was saved, and names what was not.
+        void import('@/ui/projects/saveAllPhotos').then(({ saveOpenProjectPhotos }) => saveOpenProjectPhotos(project.id, [...unsaved].filter(id => ids.chosen.has(id)))).catch(() => undefined);
+      }}>{COPY.save}</button></Popover.Close>;
       default: return null;
     }
   };
@@ -131,7 +125,7 @@ export default function ProjectOverviewStrip({ project, overview, receipt, jobs,
       <Popover.Trigger asChild>
         <button type="button" className={`${GHOST} min-w-0 !shrink gap-1.5`} data-project-overview-news={issues.length > 0 ? 'health' : 'since'}>
           {issues.length > 0 ? <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0 text-warn" /> : null}
-          <span className="truncate">{issues.length > 0 ? COPY.needAttention(issues.length) : COPY.sinceLine(sinceText!.words, sinceText!.parts)}</span>
+          <span className="truncate">{issues.length > 0 ? (issues.length === 1 && issues[0]!.kind === 'unsaved' ? COPY.notSaved(issues[0]!.count) : COPY.needAttention(issues.length)) : COPY.sinceLine(sinceText!.words, sinceText!.parts)}</span>
         </button>
       </Popover.Trigger>
       <Popover.Portal>

@@ -81,6 +81,9 @@ export const PROJECT_STATUS_BAND_COPY = {
   showAll: 'Show All',
   /** Not "every photo": rejects and photos still waiting for the person were never in it. */
   upToDate: 'No changes since',
+  /** In its place while a photo open in the editor holds changes the project does not have yet. */
+  unsavedSince: (count: number) => `${countNoun(count, 'photo')} changed, not saved yet`,
+  unsavedToo: (count: number) => `${countText(count)} more not saved yet`,
   /** The band's one primary once a run's results are on the grid; Keep means what Keep All Ready means. */
   keepReady: (count: number) => `Keep ${countText(count)}`,
   /** The band's line over a finished run's results: what is ready, what the person set aside and how many wait on them. */
