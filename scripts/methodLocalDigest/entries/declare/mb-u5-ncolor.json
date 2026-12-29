@@ -1,0 +1,9 @@
+{
+  "lane": "mb-u5-ncolor",
+  "files": [
+    "src/lib/image/colorProfile.ts",
+    "src/lib/image/open.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Only the sentence shown on opening a photo with a damaged color profile changes, through the summary's version, which no decoder or guard reads. Pixels, profile name and color space are read as before."
+}

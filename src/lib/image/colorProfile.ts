@@ -264,6 +264,8 @@ function extractWebpProfile(bytes: Uint8Array): { data: Uint8Array; declaredSrgb
 
 export function summarizeIccProfile(bytes: Uint8Array, containerName?: string): ColorProfileSummary {
   const validHeader = bytes.length >= 128 && ascii(bytes, 36, 4) === 'acsp';
+  // Shorter than the size it states: cut off, and the browser refuses it whole. Only `version` says so; the command line's guards read the rest.
+  const usable = validHeader && readU32(bytes, 0) <= bytes.length;
   const major = validHeader ? bytes[8] ?? 0 : 0;
   const minorBugfix = validHeader ? bytes[9] ?? 0 : 0;
   const minor = minorBugfix >> 4;
@@ -277,7 +279,7 @@ export function summarizeIccProfile(bytes: Uint8Array, containerName?: string): 
     name: embeddedName || containerName || 'Embedded ICC profile',
     pcs: validHeader ? ascii(bytes, 20, 4).trim() || null : null,
     source: 'embedded',
-    version: validHeader ? `${major.toString()}.${minor.toString()}.${bugfix.toString()}` : null,
+    version: usable ? `${major.toString()}.${minor.toString()}.${bugfix.toString()}` : null,
   };
 }
 
