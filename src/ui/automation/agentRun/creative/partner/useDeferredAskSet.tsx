@@ -34,6 +34,7 @@ export function useDeferredAskSet(options: {
   readonly visible: boolean;
   readonly inline?: boolean;
   readonly onReply: AskSetReplyHandler;
+  readonly onChangeWish?: (words: string) => void;
   readonly getReplyHandler?: () => AskSetReplyHandler | undefined;
   readonly engineCost: AskSetReviewSurfaceProps['engineCost'];
 }) {

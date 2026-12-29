@@ -121,6 +121,9 @@ export function AskSetScopeLine({ request, looks = null, tabsReuse = null, chang
   if (project && selected.length > 0 && pickedHere.current !== selected.join('\n')) ownSelection.current = { projectId: project.id, ids: selected };
   const own = ownSelection.current?.projectId === project?.id ? ownSelection.current?.ids.filter(id => usableIds.has(id)) ?? [] : [];
 
+  // The review below asks about the first three itself.
+  if (sample?.three) return null;
+
   if (sample) {
     const blocked = sample.keepFirst;
     return <div data-ask-set-sample="true" className="grid gap-1.5 px-3 pt-2 text-[12px] leading-4">

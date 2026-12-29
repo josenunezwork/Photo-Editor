@@ -18,7 +18,7 @@ export interface SmallPicture {
   readonly rgba: Uint8ClampedArray | Uint8Array | null;
 }
 
-/** Why a photo is among the three; `askSetFirstThreeCopy` says each in words. */
+/** Why a photo is among the three; `FIRST_THREE_COPY` says each in words. */
 export type FirstThreeReason =
   | 'unread' | 'busy-background' | 'like-background' | 'fine-parts' | 'runs-off'
   | 'darkest' | 'brightest' | 'most-color' | 'least-color' | 'other-shape' | 'unlike-others';

@@ -489,9 +489,10 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
   // card and Stop stay in reach while its work goes on. With no set live, the hub hides the review as before. The
   // open hub hides the canvas area the review is otherwise drawn over, so there it is drawn in Ask's own column.
   const [setLive, setSetLive] = useState(false);
+  const changeWishRef = useRef<(words: string) => void>(() => undefined);
   const { askSet, surface: setReviewSurface } = useDeferredAskSet({ actions, visible: props.active && (!hubOpen || projectScopeId !== null || setLive) && !(inlineSetReview && enginePanelOpen), inline: inlineSetReview || hubOpen,
     onReply: (reply, drafted, actionId, savedPhotos) => { setReplyBridgeRef.current?.(reply, drafted, actionId, savedPhotos); },
-    getReplyHandler: () => setReplyBridgeRef.current ?? undefined, engineCost: setEngineCost });
+    getReplyHandler: () => setReplyBridgeRef.current ?? undefined, engineCost: setEngineCost, onChangeWish: words => changeWishRef.current(words) });
   if (askSet.view.open !== setLive) setSetLive(askSet.view.open);
   const askSetLook = useMemo<AskSetLookBinding>(() => ({
     ...kept,
@@ -507,7 +508,7 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
       projectConversation.update(messages => [...messages, { id: `ask-export-result-${Date.now()}`, role: 'assistant', text, photoIds: ids }]);
     }} /></Suspense></div> : null}
     {/* Linking an open photo to a project changes its context, not the lifetime of its Ask session or review. */}
-    <div className={inlineSetReviewOpen ? 'min-h-0 h-[42%] shrink-0 overflow-hidden' : hubSetReviewOpen ? 'min-h-0 h-[36%] shrink-0 overflow-hidden' : 'min-h-0 flex-1'}><AskDocumentWorkspace>{binding => <CreativePartnerDocumentWorkspaceHost key={documentId ? `photo:${documentId}` : `project:${projectKey ?? ''}`} {...props} projectWorkspace={projectWorkspace} documentWorkspace={binding} askSetLook={askSetLook} askSet={askSet} setReplyBridgeRef={setReplyBridgeRef} openSetEngineRef={openSetEngineRef} onEnginePanelOpenChange={setEnginePanelOpen} />}</AskDocumentWorkspace></div>
+    <div className={inlineSetReviewOpen ? 'min-h-0 h-[42%] shrink-0 overflow-hidden' : hubSetReviewOpen ? 'min-h-0 h-[36%] shrink-0 overflow-hidden' : 'min-h-0 flex-1'}><AskDocumentWorkspace>{binding => <CreativePartnerDocumentWorkspaceHost key={documentId ? `photo:${documentId}` : `project:${projectKey ?? ''}`} {...props} projectWorkspace={projectWorkspace} documentWorkspace={binding} askSetLook={askSetLook} askSet={askSet} setReplyBridgeRef={setReplyBridgeRef} changeWishRef={changeWishRef} openSetEngineRef={openSetEngineRef} onEnginePanelOpenChange={setEnginePanelOpen} />}</AskDocumentWorkspace></div>
     {setSheetOpen && kept.look && actions ? <Suspense fallback={null}><AskSetSheet look={kept.look} actions={actions} onClose={() => setSetSheetOpen(false)} /></Suspense> : null}
     {setReviewSurface}
   </div>;
@@ -516,8 +517,8 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
 // ── 3. Per-Photo Session and State ───────────────────────────────────────────
 
 /** Presentation owns unsent words; the Canvas session owns all native work. */
-function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, documentWorkspace, askSetLook, projectWorkspace, askSet, setReplyBridgeRef, openSetEngineRef, onEnginePanelOpenChange }: CreativePartnerWorkspaceHostProps
-  & Readonly<{ documentWorkspace: AskDocumentWorkspaceBinding; askSetLook: AskSetLookBinding; projectWorkspace: AskProjectWorkspaceBinding | null; askSet: ReturnType<typeof useDeferredAskSet>['askSet']; setReplyBridgeRef: React.MutableRefObject<AskSetReplyHandler | null>; openSetEngineRef: React.MutableRefObject<((words: string, photoId?: string) => void) | undefined>; onEnginePanelOpenChange: (open: boolean) => void }>) {
+function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, documentWorkspace, askSetLook, projectWorkspace, askSet, setReplyBridgeRef, changeWishRef, openSetEngineRef, onEnginePanelOpenChange }: CreativePartnerWorkspaceHostProps
+  & Readonly<{ documentWorkspace: AskDocumentWorkspaceBinding; askSetLook: AskSetLookBinding; projectWorkspace: AskProjectWorkspaceBinding | null; askSet: ReturnType<typeof useDeferredAskSet>['askSet']; setReplyBridgeRef: React.MutableRefObject<AskSetReplyHandler | null>; changeWishRef: React.MutableRefObject<(words: string) => void>; openSetEngineRef: React.MutableRefObject<((words: string, photoId?: string) => void) | undefined>; onEnginePanelOpenChange: (open: boolean) => void }>) {
   const workspaceRef = useRef(documentWorkspace);
   workspaceRef.current = documentWorkspace;
   useEffect(preloadAskSurfaces, []);
@@ -840,6 +841,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   useEditorStore(state => state.resourceBridge !== null);
   const displayLost = currentDocumentName !== null && session?.contextLost?.() === true; const canAdmitCurrentPhoto = currentDocumentName !== null && !checking && !displayLost;
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { changeWishRef.current = words => { changeDraft({ text: words, context: null }); window.requestAnimationFrame(() => { composerRef.current?.focus({ preventScroll: true }); composerRef.current?.select(); }); }; });
   const composerCompositionRef = useRef(false);
   const [composerComposing, setComposerComposing] = useState(false);
   const changeComposerComposition = useCallback((value: boolean) => {
