@@ -10,19 +10,20 @@ vi.mock('electron', () => ({
   nativeImage: { createFromBuffer: () => ({ isEmpty: () => true }), createFromDataURL: () => ({ isEmpty: () => false }) },
 }));
 
-import { createSection, MAX_REMEMBERED_SAVES, type RevealDownloadItem } from './sections/files';
+import { ARRIVAL_START_MS, createSection, MAX_REMEMBERED_SAVES, type RevealDownloadItem } from './sections/files';
 import type { SectionContext } from './ipcRouter';
 
 class FakeItem implements RevealDownloadItem {
-  private done = null as ((event: unknown, state: string) => void) | null;
+  private readonly done: ((event: unknown, state: string) => void)[] = [];
   constructor(private readonly name: string, private readonly savePath: string) {}
   getFilename(): string { return this.name; }
   getSavePath(): string { return this.savePath; }
-  once(_event: 'done', listener: (event: unknown, state: string) => void): unknown { this.done = listener; return this; }
-  finish(state: 'completed' | 'cancelled' | 'interrupted'): void { this.done?.({}, state); }
+  getURL(): string { return `blob:app/${this.name}`; }
+  once(_event: 'done', listener: (event: unknown, state: string) => void): unknown { this.done.push(listener); return this; }
+  finish(state: 'completed' | 'cancelled' | 'interrupted'): void { for (const listener of this.done) listener({}, state); }
 }
 
-function setup(existing: (path: string) => boolean = () => true, revealWaitMs = 50) {
+function setup(existing: (path: string) => boolean = () => true, revealWaitMs = 50, fileSize: (path: string) => number | null = () => 5) {
   let download = (_item: RevealDownloadItem) => undefined as void;
   const revealed: string[] = [];
   const section = createSection({ emit: vi.fn(), getWindow: () => null } as unknown as SectionContext, {
@@ -31,6 +32,7 @@ function setup(existing: (path: string) => boolean = () => true, revealWaitMs = 
     onDownload: (fn) => { download = fn; return () => { download = () => undefined; }; },
     showItemInFolder: (path) => { revealed.push(path); },
     fileExists: existing,
+    fileSize,
     revealWaitMs,
   });
   void section.start?.();
@@ -45,6 +47,36 @@ function setup(existing: (path: string) => boolean = () => true, revealWaitMs = 
 }
 
 const codeOf = async (promise: Promise<unknown>) => promise.then(() => 'ok', (error: { desktopCode?: string }) => error.desktopCode);
+
+describe('files.arrived (main)', () => {
+  const ask = (s: ReturnType<typeof setup>, name: string, bytes = 5) =>
+    (s.section.handlers['files.arrived'] as unknown as (r: unknown) => Promise<{ state: string }>)({ url: `blob:app/${name}`, bytes });
+
+  it('says saved only when the whole file lies there, and otherwise what happened', async () => {
+    const s = setup(undefined, 50, path => path.includes('gone') ? null : path.includes('part') ? 3 : 5);
+    s.save('whole.png', '/dl/whole.png');
+    s.save('gone.png', '/dl/gone.png');
+    s.save('part.png', '/dl/part.png');
+    s.save('stopped.png', '/dl/stopped.png', 'interrupted');
+    expect(await Promise.all(['whole.png', 'gone.png', 'part.png', 'stopped.png'].map(async name => (await ask(s, name)).state)))
+      .toEqual(['saved', 'missing', 'incomplete', 'stopped']);
+  });
+
+  it('waits for a download that has not begun or ended yet, and gives up on one that never begins', async () => {
+    vi.useFakeTimers();
+    try {
+      const s = setup();
+      const early = ask(s, 'a.png');
+      const item = s.save('a.png', '/dl/a.png', null);
+      await vi.advanceTimersByTimeAsync(20_000);
+      item.finish('completed');
+      expect(await early).toEqual({ state: 'saved' });
+      const never = ask(s, 'b.png');
+      await vi.advanceTimersByTimeAsync(ARRIVAL_START_MS);
+      expect(await never).toEqual({ state: 'unknown' });
+    } finally { vi.useRealTimers(); }
+  });
+});
 
 describe('files.reveal (main)', () => {
   it('reveals the save path main recorded for a completed download', async () => {

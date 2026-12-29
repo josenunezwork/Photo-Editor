@@ -2,7 +2,7 @@
  * localStorage persistence for user-saved recipes.
  */
 
-import { listJsonKeepingUnreadable } from '@/lib/library/unreadableStoredRows';
+import { listJsonKeepingUnreadable } from '@/lib/platform/storedList';
 import type { AutomationRecipe } from './recipeTypes';
 import { cloneAutomationRecipe, parseStoredAutomationRecipeJson, validateAutomationRecipe } from './recipeValidation';
 
