@@ -79,6 +79,7 @@ export const CPU_SEPARATION_SOURCES = [
   'src/lib/image/encodedDimensions.ts',
   'src/lib/image/foreignImageDecode.ts',
   'src/lib/image/foreignImageFormat.ts',
+  'src/lib/image/heicPictureData.ts',
   'src/lib/image/iccTransformWasm.ts',
   'src/lib/image/isobmffColorProfile.ts',
   'native/colour-wasm/icc_transform.wasm',

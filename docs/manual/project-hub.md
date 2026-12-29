@@ -145,6 +145,10 @@ Turn on **View ▸ Group similar shots** to stack repeated shots of the same mom
 
 **Products** turns the page into a table with one row for each product and the photos that belong to it. Bring your list
 with **Import List…**, pasted from a spreadsheet or as a CSV file; photos with a matching name or code join their product.
+Importing an updated list asks before moving a photo whose product number changed, marks saved products missing from the new
+list, and offers to rename photos still carrying an old number.
+A cell you emptied in the new list empties that detail here too, and the window names what becomes empty before you import.
+A column the list does not have leaves the saved details alone.
 **Shot List…** says which photos every product needs (front, side, detail), **Missing Shots…** lists what is still to be
 taken, and **Rename Photos…** names photos after code, color and shot.
 
@@ -160,13 +164,16 @@ that, **Export Photos…** stands at the top. While the page makes its own offer
 - File names from the photo's name, a number, or product details.
 - One ZIP file, or straight into a folder where the browser allows it.
 
-Location and camera details are always removed. After a change, **Export 3 Changed** sends only what changed; **Export 24 Again** sends every photo once more.
+Location and camera details are always removed. After a change, **Export 3 Changed** sends only what changed; **Export 24 Again** sends every photo once more. If the browser closes during a folder export, the page offers **Export Remaining Photos** and opens on the folder with **Skip it** chosen, leaving finished files alone and filling any empty one.
 
 A photo kept from a look and exported as a PNG at full size is the same file the command line writes for it. Once you edit the
 photo, the export shows your edit.
 
 **Project options ▸ Destinations…** remembers where the photos go, such as a web shop, a marketplace and social media, each
-with its own size, and shows what each one still needs.
+with its own size (exact size, longest side, width, or own size), and shows what each one still needs. Before exporting, it
+notes photos whose light edge differs from an added background, and afterwards it keeps track of files that stayed over a
+size limit. To hand over several projects at once, select them on Projects and choose **Export to Destinations…**: choose
+one folder once and each project gets its own folder and one combined report.
 
 After such an export, **See Report ▸ Shop List…** saves a product list (CSV) in the form Shopify imports, with the new pictures. Choose
 the list you exported from the shop, and everything else in it stays as it is. Shopify takes pictures only from web addresses, so
@@ -176,7 +183,8 @@ upload the files there first and paste the address of one of them. Nothing is se
 
 A brand kit holds a shop's logo (one for light and one for dark backgrounds), up to eight colors, two fonts and a saved
 look. Make it with **File ▸ Photo & Brand ▸ Brand Kits…**. A kit changed in two windows keeps both changes; where both changed the same part, you choose. The colors and fonts then come first in the editor, and **Place Logo** puts the
-logo on the open photo as its own layer. Kits stay on this device; **Save to File…** keeps everything but the logo.
+logo on the open photo as its own layer. Each project remembers the kit whose logo you last placed in it and lists it first
+as **Used in this project**. Kits stay on this device; **Save to File…** keeps everything but the logo.
 
 ## Undo, versions and deleted projects
 
@@ -192,7 +200,7 @@ logo on the open photo as its own layer. Kits stay on this device; **Save to Fil
 | Deleting a project | **Recently deleted** on the Projects screen, then **Restore** |
 | Removing a photo from a project | Not possible. Your file on the computer is still there: add it again |
 
-An archived project is only out of the way: **Archived** on the Projects screen brings it back.
+Restoring a version keeps the photo's current name and any Keep forever pin, and leaves the photo alone if that version's stored picture is no longer on this device. An archived project is only out of the way: **Archived** on the Projects screen brings it back.
 
 ## Back up a project, or move it to another Mac
 
@@ -203,8 +211,9 @@ An archived project is only out of the way: **Archived** on the Projects screen 
    in `.gimpshoproj`, open the same way.
 
 The file holds the photos with their layers, your original files where they can be read, ratings, products, notes and
-looks. It does not hold earlier versions, export history, brand kits or conversations with Ask. If a photo could not be
-read, the app says so before it saves. Whoever gets the file can read everything in it.
+looks. It does not hold earlier versions, export history, brand kits, looks from Adjust, text styles, layer styles,
+export presets or conversations with Ask. If a photo could not be read, or if a 16-bit photo's 16-bit copy cannot be read and is
+saved in 8 bits, the app says so before it saves. Whoever gets the file can read everything in it.
 
 ## Keep safety copies in a folder
 

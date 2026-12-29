@@ -92,7 +92,7 @@ async function keep(project: LibraryProject, ref: LibraryDocumentRef, photo: Pho
 }
 
 /** What a save changed in a photo's record. Everything else may be newer than the save and stays. */
-const SAVED_FIELDS = ['source', 'originalHandle', 'originalFolder', 'importedSnapshot', 'sourceByteHash', 'storageBytes', 'thumbnail', 'width', 'height',
+const SAVED_FIELDS = ['source', 'originalHandle', 'originalFolder', 'importedSnapshot', 'sourceByteHash', 'headPinned', 'storageBytes', 'thumbnail', 'width', 'height',
   'layerCount', 'revisionAtAdd'] as const satisfies readonly (keyof LibraryDocumentRef)[];
 
 /** The photo's record as it was, or null when it was saved again since or its earlier version is gone. */

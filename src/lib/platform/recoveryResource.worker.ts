@@ -66,6 +66,14 @@ workerScope.onmessage = (event: MessageEvent<RecoveryResourceWorkerRequest>): vo
       });
       return;
     }
+    if (message.verifyOnly) {
+      workerScope.postMessage({
+        type: 'decoded',
+        requestId: message.requestId,
+        ok: true,
+      });
+      return;
+    }
     const rawBuffer = decoded.data.buffer as ArrayBuffer;
     workerScope.postMessage(
       {

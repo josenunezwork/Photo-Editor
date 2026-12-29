@@ -1,5 +1,6 @@
 import { MAX_DOCUMENT_TABS } from '@/lib/document/documentTabs';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { BRING_BACK_COMMAND, showSafetyCopies } from '@/lib/shell/safetyCopiesOpen';
 import { readLinkedFile } from '@/lib/library/linkedSource';
 import { beginFolderReading } from '@/lib/library/photosArriving';
 import { FolderSourceError, listFolderEntriesWithReport, pickFolderSource, problemForFolderCode } from '@/lib/platform/folderSource';
@@ -23,6 +24,74 @@ let pickingFolder = false;
 export const FOLDER_PICK_BUSY_NOTICE = 'Already reading a folder. Try again when it finishes.';
 /** "Open in tabs" when not one of the folder's photos could be read. */
 export const FOLDER_TABS_UNREADABLE_NOTICE = 'Couldn’t read these photos from the folder. Check that it is still there and try again.';
+/** Picking a safety copies folder with Import Folder would import checksum-named copies as raw photos. */
+export const SAFETY_COPIES_FOLDER_NOTICE = 'This folder holds safety copies of projects, not a folder of photos.';
+
+const SAFETY_COPIES_MARK_FILE = 'safety-copies.json';
+const SAFETY_COPIES_MARK_FORMAT = 'gates-safety-copies';
+const SAFETY_COPIES_SUBFOLDER = /^Project Copies(?: \d+)?$/iu;
+
+function isSafetyCopiesMarkText(text: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return typeof parsed === 'object' && parsed !== null && (parsed as { format?: unknown }).format === SAFETY_COPIES_MARK_FORMAT;
+  } catch {
+    return false;
+  }
+}
+
+async function readSmallFileText(file: File): Promise<string> {
+  if (typeof file.text === 'function') return file.text();
+  if (typeof file.arrayBuffer === 'function') return new TextDecoder().decode(await file.arrayBuffer());
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+    reader.onerror = () => reject(reader.error ?? new Error('Read failed'));
+    reader.readAsText(file);
+  });
+}
+
+async function hasSafetyCopiesMark(directory: FileSystemDirectoryHandle): Promise<boolean> {
+  if (typeof directory.getFileHandle !== 'function') return false;
+  try {
+    const handle = await directory.getFileHandle(SAFETY_COPIES_MARK_FILE);
+    const file = await handle.getFile();
+    return file.size < 4096 && isSafetyCopiesMarkText(await readSmallFileText(file));
+  } catch {
+    return false;
+  }
+}
+
+/** True when `directory` is a safety copies folder itself, or holds only a `Project Copies` safety folder. */
+async function isSafetyCopiesDirectory(directory: FileSystemDirectoryHandle): Promise<boolean> {
+  if (await hasSafetyCopiesMark(directory)) return true;
+  if (typeof directory.getDirectoryHandle !== 'function' || typeof directory.values !== 'function') return false;
+  let foundCopies = false;
+  try {
+    for await (const entry of directory.values()) {
+      if (entry.name.startsWith('.')) continue;
+      if (entry.kind === 'directory' && SAFETY_COPIES_SUBFOLDER.test(entry.name)) {
+        const sub = await directory.getDirectoryHandle(entry.name).catch(() => null);
+        if (sub && await hasSafetyCopiesMark(sub)) { foundCopies = true; continue; }
+      }
+      return false;
+    }
+  } catch {
+    return false;
+  }
+  return foundCopies;
+}
+
+function offerBringBackProjects(deps: FolderProjectPickerDeps, directory?: FileSystemDirectoryHandle): void {
+  projectImportFeedback(() => deps.showToast(SAFETY_COPIES_FOLDER_NOTICE, 'info', {
+    label: BRING_BACK_COMMAND,
+    run: () => {
+      useLibraryStore.getState().setHubSection('projects');
+      useLibraryStore.getState().selectHubProject(null);
+      showSafetyCopies('bring-back', directory ?? null);
+    },
+  }));
+}
 
 // The shell's listing caps: deepest level it enters and names it returns (folders included).
 const GRANT_MAX_DEPTH = 6;
@@ -52,6 +121,8 @@ export async function listGrantPhotos(folders: PlatformFoldersSection, grantId: 
   readonly skippedDirectoriesAtMaxDepth: number;
   /** Subfolders below the granted folder that could not be listed. */
   readonly unreadableDirectories: number;
+  /** The mark file of a safety copies folder, when the listing looks like one. */
+  readonly safetyCopiesMark: string | null;
 }> {
   // The shell counts 0 = the folder's own children; the browser scan counts 1.
   const hostDepth = Math.min(GRANT_MAX_DEPTH, Math.max(0, PROJECT_DIRECTORY_SCAN_MAX_DEPTH - 1));
@@ -81,7 +152,17 @@ export async function listGrantPhotos(folders: PlatformFoldersSection, grantId: 
       listingCut = true;
     }
   }
-  return { photos, skippedImages, listingCut, skippedDirectoriesAtMaxDepth, unreadableDirectories: listed.value.unreadableFolders };
+  return { photos, skippedImages, listingCut, skippedDirectoriesAtMaxDepth, unreadableDirectories: listed.value.unreadableFolders, safetyCopiesMark: findGrantedSafetyCopiesMark(listed.value.entries) };
+}
+
+function findGrantedSafetyCopiesMark(entries: readonly { readonly path: string; readonly kind: 'file' | 'folder' }[]): string | null {
+  if (entries.some(entry => entry.kind === 'file' && entry.path === SAFETY_COPIES_MARK_FILE)) return SAFETY_COPIES_MARK_FILE;
+  const subMark = entries.find(entry => entry.kind === 'file' && /^Project Copies(?: \d+)?\/safety-copies\.json$/iu.test(entry.path));
+  if (!subMark) return null;
+  const prefix = `${subMark.path.slice(0, subMark.path.indexOf('/') + 1)}`;
+  const folderName = prefix.slice(0, -1);
+  const onlyCopies = entries.every(entry => entry.path === folderName || entry.path.startsWith(prefix) || baseName(entry.path).startsWith('.'));
+  return onlyCopies ? subMark.path : null;
 }
 
 /**
@@ -96,7 +177,14 @@ async function pickGrantedFolderAsProject(
   if (!source?.record) return 'cancelled';
   const folderSource = source.record;
   const { isIngestableFileName } = await import('@/lib/library/bulkIngest');
-  const { photos, skippedImages, listingCut, skippedDirectoriesAtMaxDepth, unreadableDirectories } = await listGrantPhotos(folders, folderSource.grantId, isIngestableFileName);
+  const { photos, skippedImages, listingCut, skippedDirectoriesAtMaxDepth, unreadableDirectories, safetyCopiesMark } = await listGrantPhotos(folders, folderSource.grantId, isIngestableFileName);
+  if (safetyCopiesMark !== null) {
+    const read = await folders.read({ grantId: folderSource.grantId, path: safetyCopiesMark }).catch(() => null);
+    if (read?.ok && read.value.byteLength < 4096 && isSafetyCopiesMarkText(new TextDecoder().decode(read.value))) {
+      offerBringBackProjects(deps);
+      return 'empty';
+    }
+  }
   const limitReached = listingCut;
   const notes = folderScanNotes({ limitReached, skippedDirectoriesAtMaxDepth, unreadableDirectories });
   if (photos.length === 0) {
@@ -178,6 +266,10 @@ export async function pickFolderAsProject(deps: FolderProjectPickerDeps): Promis
     // The native picker needs the click's user activation before loading the classifier.
     const directory = await pickDirectory();
     if (!directory) return 'cancelled';
+    if (await isSafetyCopiesDirectory(directory)) {
+      offerBringBackProjects(deps, directory);
+      return 'empty';
+    }
 
     const [{ isIngestableFileName }, { classifyError, ingestSummaryToast, skippedFolderImageReason }] = await Promise.all([
       import('@/lib/library/bulkIngest'),

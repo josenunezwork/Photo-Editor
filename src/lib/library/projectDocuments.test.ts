@@ -7,7 +7,8 @@ import { createRasterLayer } from '@/model/Layer';
 import * as LayerModule from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 import type { PixelBuffer } from '@/lib/export/exportFormats';
-import { IndexedDbTileStore, extractRgbaTiles, type TileDocumentResourceSave, type StoredRecoveryResourceRecord } from '@/lib/platform/tileStore';
+import { IndexedDbTileStore, extractRgbaTiles, type StoredRecoveryResourceRecord } from '@/lib/platform/tileStore';
+import { writeLegacyTileDocument, type LegacyTileResourceFixture } from '@/lib/platform/legacyTileStore.testFixture';
 import {
   MAX_DOCUMENT_VERSIONS,
   claimTileDeletion,
@@ -67,6 +68,7 @@ import { PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE } from './libraryRecordGuards';
 import type { LibraryDocumentRef } from './types';
 import { computeCompressedPayloadChecksum } from '@/lib/platform/recoveryResourceCodec';
 import { setRecoveryResourceWorkerFactoryForTests, type RecoveryResourceWorkerLike } from '@/lib/platform/recoveryResourceClient';
+import { whenResourceIntegrityChecksIdle } from '@/lib/platform/resourceIntegrityVerify';
 import type { RecoveryResourceWorkerRequest, RecoveryResourceWorkerResponse } from '@/lib/platform/recoveryResourceWorkerProtocol';
 
 function solidBuffer(width: number, height: number, seed: number): PixelBuffer {
@@ -106,7 +108,7 @@ async function storeRawSnapshot(
   fidelity?: 'editable' | 'flattened',
 ): Promise<void> {
   const savedAt = 10;
-  const saves: TileDocumentResourceSave[] = [...resources].map(([resourceId, pixels]) => ({
+  const saves: LegacyTileResourceFixture[] = [...resources].map(([resourceId, pixels]) => ({
     checkpoint: {
       documentId: tileDocumentId,
       height: pixels.height,
@@ -116,13 +118,11 @@ async function storeRawSnapshot(
       tileSize: 256,
       width: pixels.width,
     },
-    mode: 'replace',
     tiles: extractRgbaTiles(pixels.data, pixels.width, pixels.height),
   }));
-  const store = new IndexedDbTileStore({ databaseName: 'gimpshop-library-tiles' });
-  await store.saveDocument({
+  await writeLegacyTileDocument({
     documentId: tileDocumentId,
-    estimatedBytes: [...resources.values()].reduce((total, pixels) => total + pixels.data.byteLength, 0),
+    estimatedBytes: [...resources].reduce((total, [, pixels]) => total + pixels.data.byteLength, 0),
     payload: fidelity === undefined
       ? { version: 1 as const, document }
       : { version: 1 as const, document, fidelity },
@@ -130,7 +130,7 @@ async function storeRawSnapshot(
     savedAt,
     sessionKey: tileDocumentId,
     version: 1,
-  }, saves);
+  }, saves, 'gimpshop-library-tiles');
 }
 
 /**
@@ -2435,6 +2435,117 @@ describe('projectDocuments.codecCompat', () => {
         expect(loaded!.layerPixels.get(layer.id)?.data).toEqual(layerBuffers[idx]!.data);
       });
       expect(loaded!.maskPixels.get(layers[1]!.id)?.data).toEqual(mask.data);
+    });
+
+    async function flipStoredCasBit(contentHash: string): Promise<void> {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const req = indexedDB.open(PROJECT_SNAPSHOT_TILE_DATABASE);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction('tiles', 'readwrite');
+          const store = tx.objectStore('tiles');
+          const key = `__cas__:${contentHash}`;
+          const getReq = store.get(key);
+          getReq.onsuccess = () => {
+            const row = getReq.result as { data: Uint8Array };
+            const mutated = row.data.slice();
+            mutated[mutated.byteLength >> 1]! ^= 0x01;
+            store.put({ ...row, data: mutated }, key);
+          };
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error);
+        });
+      } finally {
+        db.close();
+      }
+    }
+
+    it('rewrites a bit-flipped project layer on the next save, batch hashScope save, and post-save check', async () => {
+      await installInProcessRecoveryWorker();
+      const { document } = photoDocument();
+      const composite = compositePixels();
+      const source = sourcePixels();
+      const mask = maskPixels();
+      const input = {
+        document,
+        fidelity: 'editable' as const,
+        composite,
+        readLayerPixels: () => source,
+        readMaskPixels: () => mask,
+      };
+      const store = new IndexedDbTileStore({ databaseName: PROJECT_SNAPSHOT_TILE_DATABASE });
+
+      // S1 after failed read: second save rewrites the damaged row so the new version opens.
+      const v1 = await saveProjectDocumentSnapshotDetailed(input);
+      const v1Record = await store.loadDocument<{ resourceRefs: Record<string, { contentHash: string }> }>(v1.tileDocumentId);
+      const sourceHash = v1Record!.payload.resourceRefs[`layer:${document.layers[0]!.id}:source`]!.contentHash;
+      await flipStoredCasBit(sourceHash);
+      await expect(loadProjectDocumentSnapshot(v1.tileDocumentId)).rejects.toThrow();
+
+      const v2 = await saveProjectDocumentSnapshotDetailed(input);
+      const loaded2 = await loadProjectDocumentSnapshot(v2.tileDocumentId);
+      expect(loaded2?.layerPixels.get(document.layers[0]!.id)?.data).toEqual(source.data);
+
+      // Batch save with a shared hashScope that already cached the damaged hash.
+      const hashScope = {};
+      await saveProjectDocumentSnapshotAtIdV1(input, 'batch-v1', hashScope);
+      await flipStoredCasBit(sourceHash);
+      await expect(loadProjectDocumentSnapshot('batch-v1')).rejects.toThrow();
+      await saveProjectDocumentSnapshotAtIdV1(input, 'batch-v2', hashScope);
+      const loadedBatch = await loadProjectDocumentSnapshot('batch-v2');
+      expect(loadedBatch?.layerPixels.get(document.layers[0]!.id)?.data).toEqual(source.data);
+
+      // Silent bit flip without a prior read: post-save worker verification catches and repairs it.
+      const freshDb = new IDBFactory();
+      vi.stubGlobal('indexedDB', freshDb);
+      const s1 = await saveProjectDocumentSnapshotDetailed(input);
+      await flipStoredCasBit(sourceHash);
+      const s2 = await saveProjectDocumentSnapshotDetailed(input);
+      await whenResourceIntegrityChecksIdle();
+      const loadedSilent = await loadProjectDocumentSnapshot(s2.tileDocumentId);
+      expect(loadedSilent?.layerPixels.get(document.layers[0]!.id)?.data).toEqual(source.data);
+      expect((await loadProjectDocumentSnapshot(s1.tileDocumentId))?.layerPixels.get(document.layers[0]!.id)?.data).toEqual(source.data);
+    });
+
+    it('sets depthUnreadable only when 16-bit copies were requested and damaged', async () => {
+      await installInProcessRecoveryWorker();
+      const layer = createRasterLayer({ id: 'layer-deep', name: 'Deep', width: W, height: H });
+      const doc = createDocument({ id: 'doc-deep', name: 'Deep Photo', width: W, height: H, bitDepth: 16, layers: [layer] });
+      const composite = compositePixels();
+      const source = sourcePixels();
+      const deepData = new Uint8Array(W * 2 * H * 4);
+      for (let i = 0; i < deepData.length; i += 1) deepData[i] = (i * 19 + 7) & 0xff;
+      const deep = { width: W * 2, height: H, data: deepData };
+      const saved = await saveProjectDocumentSnapshotDetailed({
+        document: doc,
+        fidelity: 'editable',
+        composite,
+        readLayerPixels: () => source,
+        readLayerDeepPixels: () => deep,
+      });
+
+      const full = await loadProjectDocumentSnapshot(saved.tileDocumentId, Infinity);
+      expect(full?.document.bitDepth).toBe(16);
+      expect(full?.depthUnreadable).toBeUndefined();
+
+      // Not requested or over budget: 8-bit without depthUnreadable.
+      expect((await loadProjectDocumentSnapshot(saved.tileDocumentId, 0))?.depthUnreadable).toBeUndefined();
+      expect((await loadProjectDocumentSnapshot(saved.tileDocumentId, 1))?.depthUnreadable).toBeUndefined();
+
+      const store = new IndexedDbTileStore({ databaseName: PROJECT_SNAPSHOT_TILE_DATABASE });
+      const rec = await store.loadDocument<{ resourceRefs: Record<string, { contentHash: string }> }>(saved.tileDocumentId);
+      const deepHash = rec!.payload.resourceRefs[`layer:${layer.id}:deep`]!.contentHash;
+      await flipStoredCasBit(deepHash);
+
+      const fallback = await loadProjectDocumentSnapshot(saved.tileDocumentId, Infinity);
+      expect(fallback?.document.bitDepth).not.toBe(16);
+      expect(fallback?.depthUnreadable).toBe(true);
+      // Unrequested still does not flag depthUnreadable.
+      expect((await loadProjectDocumentSnapshot(saved.tileDocumentId, 0))?.depthUnreadable).toBeUndefined();
     });
   });
 

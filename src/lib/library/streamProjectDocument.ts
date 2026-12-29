@@ -137,7 +137,7 @@ export async function saveStreamingProjectDocumentSnapshotAtIdV1(
       ...(storedDepth === 16 ? { storedDepth: 16 as const } : {}), fidelity, casWrites: [], resourceRefs, orderedResourceIds,
     };
     handoffToPersist = true;
-    const saved = await persistWithDepthIfItFits(prepared, expectedNewTileDocumentId, true, async () => reservation);
+    const saved = await persistWithDepthIfItFits(prepared, expectedNewTileDocumentId, true, undefined, async () => reservation);
     committed = true;
     return saved;
   } catch (error) {

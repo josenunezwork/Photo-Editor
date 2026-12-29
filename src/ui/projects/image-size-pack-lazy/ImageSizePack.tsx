@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { LIMITS, type Outcome } from '@/lib/export/pngSizePack/contract';
-import { PackSession, createPackWorker, createZipWorker, type PackState } from '@/lib/export/pngSizePack/session';
-import { deliverDirectory, makeIntent, type DeliveryReceipt } from '@/lib/export/pngSizePack/delivery';
+import { LIMITS, pendingOutcomes, type Outcome } from '@/lib/export/pngSizePack/contract';
+import { PackSession, createPackWorker, createZipWorker, type PackState, type PackWorker } from '@/lib/export/pngSizePack/session';
+import { deliverDirectory, makeIntent, streamPackToDirectory, type DeliveryReceipt } from '@/lib/export/pngSizePack/delivery';
 import { browserDirectory } from '@/lib/export/pngSizePack/browserDirectory';
 import { isZipReply } from '@/lib/export/pngSizePack/workerProtocol';
 import { PhotoArches } from '@/ui/primitives/PhotoArches';
@@ -18,7 +18,7 @@ import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { useThrottledLiveAnnouncement } from '@/ui/hooks/useThrottledLiveAnnouncement';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { COPY, heldReason } from './copy';
-import { outputKey, readyRows, resultBinding, selectedOutputs, targetErrors, toTargets, type Selection, type TargetDraft, type TargetField } from './model';
+import { copiesWithRoom, outputKey, readyRows, resultBinding, selectedOutputs, targetErrors, toTargets, type Selection, type TargetDraft, type TargetField } from './model';
 
 const secondary = BUTTON_SECONDARY_LARGE;
 const quiet = 'btn btn-ghost focus-ring mo-press min-h-8 rounded px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11';
@@ -106,13 +106,14 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
   const fileInput = useRef<HTMLInputElement>(null);
   const mounted = useRef(true);
   const delivery = useRef<{ active: boolean } | null>(null);
+  const streamWorker = useRef<PackWorker | null>(null);
   const zipWorker = useRef<Worker | null>(null);
   const cancelZip = useRef<(() => void) | null>(null);
   const downloadUrls = useRef<string[]>([]);
   const session = useRef<PackSession | null>(null);
 
   const active = state.outcomes.find(row => row.id === activeId && row.state === 'ready');
-  const stopDelivery = () => { if (delivery.current) delivery.current.active = false; zipWorker.current?.terminate(); zipWorker.current = null; cancelZip.current?.(); cancelZip.current = null; };
+  const stopDelivery = () => { if (delivery.current) delivery.current.active = false; streamWorker.current?.terminate(); streamWorker.current = null; zipWorker.current?.terminate(); zipWorker.current = null; cancelZip.current?.(); cancelZip.current = null; };
   const revoke = (clear = true) => {
     stopDelivery(); downloadUrls.current.forEach(URL.revokeObjectURL); downloadUrls.current = []; session.current!.revoke('stopped', clear); setSelected(null); setActiveId(null); setNotice('');
   };
@@ -122,7 +123,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
     return () => {
     mounted.current = false;
     if (delivery.current) delivery.current.active = false;
-    zipWorker.current?.terminate(); cancelZip.current?.(); session.current?.dispose();
+    streamWorker.current?.terminate(); zipWorker.current?.terminate(); cancelZip.current?.(); session.current?.dispose();
     downloadUrls.current.forEach(URL.revokeObjectURL);
     };
   }, []);
@@ -169,6 +170,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
   const editTarget = (index: number, patch: Partial<TargetDraft>) => { revoke(); setTargets(list => list.map((t, i) => i === index ? { ...t, ...patch } : t)); };
   const selectedRows = selectedOutputs(state, selected);
   const ready = readyRows(state);
+  const savedDirectly = state.outcomes.filter(row => row.state === 'ready' && !row.bytes && row.byteLength !== undefined).length;
   const held = state.outcomes.filter(row => row.state === 'held').length;
   const locked = state.running || busy;
   useLayoutEffect(() => {
@@ -205,6 +207,57 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
       return;
     }
     session.current!.run(files, toTargets(targets));
+  };
+  const streamToFolder = () => {
+    if (blocked) return;
+    if (delivery.current || session.current?.state.running) return;
+    const invalidIndex = errors.findIndex(error => Object.keys(error).length > 0);
+    revoke(); setReceipt(null);
+    if (invalidIndex !== -1) {
+      setTried(true); setNotice(COPY.invalidTargets);
+      const field = (['name', 'width', 'height'] as const).find(field => errors[invalidIndex]![field]);
+      document.getElementById(`size-${invalidIndex}-${field}`)?.focus();
+      return;
+    }
+    const operation = { active: true }; delivery.current = operation; setBusy(true); setNotice('');
+    const generation = crypto.randomUUID();
+    const resolvedTargets = toTargets(targets);
+    const live = () => mounted.current && operation.active;
+    void (async () => {
+      try {
+        // Invoke the picker before the first await, within transient user activation.
+        const parent = await window.showDirectoryPicker?.({ mode: 'readwrite' });
+        if (!live()) return;
+        if (!parent) throw new Error('destination-unavailable');
+        setState({ generation, running: true, outcomes: pendingOutcomes(files, resolvedTargets) });
+        await streamPackToDirectory({
+          files,
+          targets: resolvedTargets,
+          parent: browserDirectory(parent),
+          createWorker: createPackWorker,
+          isLive: live,
+          onWorker: worker => { streamWorker.current = worker; },
+          onOutcome: outcome => {
+            if (!mounted.current) return;
+            setState(current => current.generation !== generation ? current
+              : { ...current, outcomes: current.outcomes.map(row => row.id === outcome.id ? outcome : row) });
+          },
+          onReceipt: result => { if (mounted.current) setReceipt(result); },
+        });
+        if (mounted.current) {
+          setState(current => current.generation !== generation ? current : {
+            ...current, running: false,
+            outcomes: current.outcomes.map(row => row.state === 'pending' ? { ...row, state: 'held', reason: operation.active ? 'processing-failed' : 'stopped' } : row),
+          });
+        }
+      } catch (error) {
+        if (mounted.current && operation.active) setNotice(error instanceof DOMException && error.name === 'AbortError' ? '' : COPY.deliveryStartError);
+      } finally {
+        streamWorker.current?.terminate(); streamWorker.current = null;
+        if (delivery.current === operation) delivery.current = null;
+        if (mounted.current) setBusy(false);
+      }
+    })();
   };
   const startDelivery = (kind: 'directory' | 'zip') => {
     if (!canSelect() || !selectedRows.length) return;
@@ -299,7 +352,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
       </section>
       <section ref={results} tabIndex={-1} hidden={!expanded} className="min-w-0 space-y-3 outline-none md:overflow-y-auto" aria-label={COPY.preview}>
         <div className="flex min-h-8 flex-wrap items-center gap-2">
-          <p className="mr-auto text-secondary">{!settled ? COPY.selectionHint : ready.length ? COPY.selectionReadyHint : COPY.noneReady}</p>
+          <p className="mr-auto text-secondary">{!settled ? COPY.selectionHint : ready.length ? COPY.selectionReadyHint : savedDirectly > 0 ? COPY.streamDoneHint : COPY.noneReady}</p>
           {settled && ready.length ? <>
             <button type="button" className={quiet} {...busyRefusal(busy || !selectedRows.length, () => { if (canSelect()) setSelected({ binding: resultBinding(state)!, keys: [] }); })}>{COPY.clearSelection}</button>
             <button type="button" className={secondary} {...busyRefusal(busy || selectedRows.length === ready.length, () => { if (canSelect()) setSelected({ binding: resultBinding(state)!, keys: ready.map(outputKey) }); })}>{COPY.allReady(ready.length)}</button>
@@ -311,9 +364,10 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
             <p className="flex min-w-0 items-baseline gap-2"><span className="min-w-0 break-words text-[13px] font-medium">{first.sourceName}</span><span className="shrink-0 text-[11px] tabular-nums text-muted">{COPY.photo(first.sourceIndex)}</span></p>
             {duplicateOf !== undefined ? <p className="text-[11px] text-muted">{COPY.duplicate(duplicateOf)}</p> : null}
             <ul className="mt-1 divide-y divide-hairline">{rows.map(row => <li key={row.id} data-size-pack-row={row.state} className="flex min-h-11 items-center gap-3 py-1">
-              {row.state === 'ready' ? <Checkbox aria-label={COPY.selectOutput(row.filename!)} checked={selectedRows.includes(row)} className="min-w-0 flex-1" disabled={locked || !ready.includes(row)} label={<OutputLabel row={row} detail={COPY.bytes(row.bytes?.length ?? 0)} />} onChange={event => toggle(row, event.target.checked)} rowClassName="min-h-9" />
+              {row.state === 'ready' && row.bytes ? <Checkbox aria-label={COPY.selectOutput(row.filename!)} checked={selectedRows.includes(row)} className="min-w-0 flex-1" disabled={locked || !ready.includes(row)} label={<OutputLabel row={row} detail={COPY.bytes(row.bytes.length)} />} onChange={event => toggle(row, event.target.checked)} rowClassName="min-h-9" />
+                : row.state === 'ready' ? <div className="flex min-w-0 flex-1 items-center gap-2"><span aria-hidden="true" className="flex w-4 shrink-0 justify-center"><Check className="h-3.5 w-3.5 text-primary" /></span><OutputLabel row={row} detail={`${COPY.bytes(row.byteLength ?? 0)} · ${COPY.saved}`} /></div>
                 : <div className="flex min-w-0 flex-1 items-center gap-2"><span aria-hidden="true" className="flex w-4 shrink-0 justify-center">{row.state === 'held' ? <TriangleAlert className="h-3.5 w-3.5 text-ask" /> : <Circle className="h-3 w-3 text-muted" />}</span><OutputLabel row={row} detail={row.state === 'held' ? COPY.held : COPY.pending} reason={row.reason ? heldReason(row.reason) : undefined} /></div>}
-              {row.state === 'ready' ? <button className={`${secondary} shrink-0 aria-pressed:bg-active`} aria-label={COPY.inspect(row.filename!)} aria-pressed={activeId === row.id} type="button"
+              {row.state === 'ready' && row.bytes ? <button className={`${secondary} shrink-0 aria-pressed:bg-active`} aria-label={COPY.inspect(row.filename!)} aria-pressed={activeId === row.id} type="button"
                 onKeyDown={event => {
                   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
                   event.preventDefault();
@@ -343,8 +397,12 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
       <div className="min-w-0 flex-1 basis-60 space-y-1">
         <div role="status" aria-live="polite" className="space-y-1">
           {state.running && !busy ? <CountLine className="tabular-nums" done={done} text={COPY.progress(done, state.outcomes.length)} total={state.outcomes.length} />
-            : locked || settled ? <p className="tabular-nums">{busy ? (delivery.current?.active ? COPY.delivering : COPY.closedDelivery) : selectedRows.length ? COPY.selected(selectedRows.length, selectedBytes, held) : COPY.counts(ready.length, held)}</p>
-            : blocked ? null : <p className="tabular-nums">{COPY.plan(files.length * targets.length)}</p>}
+            : locked || settled ? <p className="tabular-nums">{busy ? (delivery.current?.active ? (state.running ? COPY.progress(done, state.outcomes.length) : COPY.delivering) : COPY.closedDelivery) : selectedRows.length ? COPY.selected(selectedRows.length, selectedBytes, held) : savedDirectly > 0 ? COPY.savedDirectly(savedDirectly, held) : COPY.counts(ready.length, held)}</p>
+            : blocked ? null : <p className="tabular-nums">{(() => {
+              const total = files.length * targets.length;
+              const room = errors.some(error => Object.keys(error).length > 0) ? undefined : copiesWithRoom(files.length, toTargets(targets));
+              return directorySupported && room !== undefined && room < total ? COPY.planStream(total, room) : COPY.plan(total, room);
+            })()}</p>}
           {notice ? <p className="text-secondary">{notice}</p> : null}
         </div>
         {state.running ? <>
@@ -357,8 +415,9 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
       </div>
       <div className="ml-auto flex flex-wrap justify-end gap-2">
         {locked ? null : <>
-          <button type="button" className={settled ? secondary : primary} aria-disabled={blocked ? true : undefined} aria-describedby={blocked ? 'size-pack-prepare-why' : undefined} onClick={prepare}>{COPY.prepare(targets.length)}</button>
-          {state.outcomes.length ? <>
+          {directorySupported && !ready.length ? <button type="button" className={secondary} aria-disabled={blocked ? true : undefined} aria-describedby={blocked ? 'size-pack-prepare-why' : undefined} onClick={streamToFolder}>{COPY.prepareToFolder}</button> : null}
+          <button type="button" className={settled && ready.length > 0 ? secondary : primary} aria-disabled={blocked ? true : undefined} aria-describedby={blocked ? 'size-pack-prepare-why' : undefined} onClick={prepare}>{COPY.prepare(targets.length)}</button>
+          {ready.length > 0 ? <>
             <button className={directorySupported ? secondary : primary} type="button" {...busyRefusal(!selectedRows.length, () => startDelivery('zip'), selectedRows.length ? undefined : COPY.selectFirst)}>{COPY.zip}</button>
             {directorySupported ? <button className={primary} type="button" {...busyRefusal(!selectedRows.length, () => startDelivery('directory'), selectedRows.length ? undefined : COPY.selectFirst)}>{COPY.directory}</button> : null}
           </> : null}

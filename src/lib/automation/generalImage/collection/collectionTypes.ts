@@ -174,6 +174,7 @@ export interface GeneralImageCollectionWorkerPort {
   executeItem?(input: GeneralImageCollectionExecuteRequest, signal: AbortSignal): Promise<GeneralImageExperimentOutcome>;
   registerReference?(input: GeneralImageCollectionReferenceRegistrationRequest, signal: AbortSignal): Promise<GeneralImageCollectionReferenceRegistrationReceipt>;
   status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
+  setAsideCollectionJournal?(signal: AbortSignal): Promise<boolean>;
   selectTrial?(input: GeneralImageCollectionSelectionRequest, signal: AbortSignal): Promise<GeneralImageCollectionReceipt>;
   admitCollection(input: GeneralImageCollectionAdmission, signal: AbortSignal): Promise<GeneralImageCollectionReceipt>;
   resumeCollection(input: GeneralImageCollectionResume, signal: AbortSignal): Promise<GeneralImageCollectionReceipt>;

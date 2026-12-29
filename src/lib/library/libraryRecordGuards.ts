@@ -14,7 +14,8 @@
 import { isRecord } from '@/lib/guards';
 import { PROJECT_COLOR_TAG_SET } from '@/model/projectColorTags';
 import { hasStoredFileHandleSlot } from './projectFileHandles';
-import { isValidImportedSnapshotProvenance, isValidPhotoReplacement } from './projectPhotoHead';
+import { isValidImportedSnapshotProvenance, isValidPhotoReplacement, photoHasOwnEdit } from './projectPhotoHead';
+export { photoHasOwnEdit };
 import { MAX_LIBRARY_THUMBNAIL_BYTES } from './thumbnailBudget';
 import { isReservedLibraryProjectId } from './tileIntegrity';
 import type {
@@ -127,7 +128,7 @@ export function assertProjectStorable(project: LibraryProject): void {
   }
 
   for (const doc of project.documents) {
-    if (!hasValidLoadedProduct(doc) || !hasValidStorableReplacedSource(doc) || !hasValidStorableSourceByteHashes(doc) || !hasValidStorableImportedSnapshot(doc)) {
+    if (!hasValidLoadedProduct(doc) || !hasValidStorableReplacedSource(doc) || !hasValidStorableSourceByteHashes(doc) || !hasValidStorableImportedSnapshot(doc) || !hasValidStorableHeadPinned(doc)) {
       throw new Error('Cannot store a malformed library project.');
     }
     if (!hasValidStorableProductFamily(doc)) {
@@ -222,6 +223,18 @@ function hasValidStorableImportedSnapshot(doc: LibraryDocumentRef): boolean {
   return hasValidStorableField(doc, 'importedSnapshot', isValidImportedSnapshotProvenance);
 }
 
+function isHeadPinned(value: unknown): value is true {
+  return value === true;
+}
+
+function hasValidLoadedHeadPinned(doc: LibraryDocumentRef): boolean {
+  return hasValidLoadedField(doc, 'headPinned', isHeadPinned);
+}
+
+function hasValidStorableHeadPinned(doc: LibraryDocumentRef): boolean {
+  return hasValidStorableField(doc, 'headPinned', isHeadPinned);
+}
+
 function sanitizeLoadedDocument(doc: LibraryDocumentRef): LibraryDocumentRef {
   const validProduct = hasValidLoadedProduct(doc);
   const validProductFamily = hasValidLoadedProductFamily(doc);
@@ -229,14 +242,16 @@ function sanitizeLoadedDocument(doc: LibraryDocumentRef): LibraryDocumentRef {
   const validSourceByteHash = hasValidLoadedSourceByteHash(doc);
   const validImportedSnapshot = hasValidLoadedImportedSnapshot(doc);
   const validLinkedFile = hasValidLoadedField(doc, 'linkedFile', isValidLinkedFile);
+  const validHeadPinned = hasValidLoadedHeadPinned(doc);
   const hasInvalidVersionHash = Boolean(doc.versions?.some(version => !hasValidLoadedSourceByteHash(version)));
-  if (validProduct && validProductFamily && validReplacedSource && validSourceByteHash && validImportedSnapshot && validLinkedFile && !hasInvalidVersionHash) return doc;
+  if (validProduct && validProductFamily && validReplacedSource && validSourceByteHash && validImportedSnapshot && validLinkedFile && validHeadPinned && !hasInvalidVersionHash) return doc;
   const {
     product: _ignoredProduct,
     productFamily: _ignoredFamily,
     replacedSource: _ignoredReplacedSource,
     sourceByteHash: _ignoredSourceByteHash,
     importedSnapshot: _ignoredImportedSnapshot,
+    headPinned: _ignoredHeadPinned,
     linkedFile: _ignoredLinkedFile,
     ...rest
   } = doc;
@@ -255,6 +270,7 @@ function sanitizeLoadedDocument(doc: LibraryDocumentRef): LibraryDocumentRef {
     ...(validReplacedSource && doc.replacedSource !== undefined ? { replacedSource: doc.replacedSource } : {}),
     ...(validSourceByteHash && doc.sourceByteHash !== undefined ? { sourceByteHash: doc.sourceByteHash } : {}),
     ...(validImportedSnapshot && doc.importedSnapshot !== undefined ? { importedSnapshot: doc.importedSnapshot } : {}),
+    ...(validHeadPinned && doc.headPinned === true ? { headPinned: true as const } : {}),
     ...(validLinkedFile && doc.linkedFile !== undefined ? { linkedFile: doc.linkedFile } : {}),
   };
 }
@@ -562,6 +578,7 @@ function isLibraryDocumentRef(value: unknown, stored: boolean): value is Library
     // Optional IMP9 cull fields: rating is an integer 1..5, flag is pick/reject.
     && isOptionalRating(ref.rating)
     && isOptionalFlag(ref.flag)
+    && (ref.edited === undefined || typeof ref.edited === 'boolean')
     // Optional IMP9 version history: an array of well-shaped entries when present.
     && isOptionalVersions(ref.versions)
     // Optional IMP17 EXIF capture metadata: absent on every pre-IMP17 record.

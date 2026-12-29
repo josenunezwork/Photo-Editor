@@ -70,6 +70,19 @@ describe('where a photo stands with a destination', () => {
     expect(states([{ ...a, title: 'New', rating: 5 }], rows(row(a)))).toEqual({ a: 'current' });
     expect(recipeFingerprint({ ...shop.recipe, longEdge: 99 })).toBe(recipeFingerprint(shop.recipe));
     expect(recipeFingerprint({ ...shop.recipe, format: 'png', maxFileKb: 100 })).toBe(recipeFingerprint({ ...shop.recipe, format: 'png' }));
+    // Old fit destinations without fitBy keep the exact same fingerprint as fitBy: 'long-edge', while 'width' differs.
+    expect(recipeFingerprint({ ...DESTINATION_STARTERS.email, fitBy: 'long-edge' })).toBe(recipeFingerprint(DESTINATION_STARTERS.email));
+    expect(recipeFingerprint({ ...DESTINATION_STARTERS.email, fitBy: 'width' })).not.toBe(recipeFingerprint(DESTINATION_STARTERS.email));
+  });
+
+  it('tracks over-cap deliveries on current photos across sessions and clears them when edited or re-exported under limit', () => {
+    const a = photo('a', 't1'), b = photo('b', 't2');
+    const over = row(a, { overCap: true });
+    expect(parseDeliveryRow(over)).toEqual(over);
+    expect(parseDeliveryRow({ ...over, overCap: false })).toBeNull();
+    expect(destinationDelivery(shop, [a, b], rows(over, row(b)), new Map(), NO_PHOTO_DECISIONS).overCap).toBe(1);
+    expect(destinationDelivery(shop, [photo('a', 't2'), b], rows(over, row(b)), new Map(), NO_PHOTO_DECISIONS).overCap).toBe(0);
+    expect(destinationDelivery(shop, [a, b], rows(row(a), row(b)), new Map(), NO_PHOTO_DECISIONS).overCap).toBe(0);
   });
 
   it('leaves out culled rejects and the photos a person chose, and a choice can bring a reject back', () => {
@@ -115,8 +128,11 @@ describe('where a photo stands with a destination', () => {
 describe('destination rows', () => {
   it('round-trips every starter and refuses a row with one bad field', () => {
     for (const recipe of Object.values(DESTINATION_STARTERS)) expect(parseDestination({ ...shop, recipe })).toEqual({ ...shop, recipe });
+    const withWidth = { ...shop, recipe: { ...DESTINATION_STARTERS.email, fitBy: 'width' as const } };
+    expect(parseDestination(withWidth)).toEqual(withWidth);
     for (const bad of [
       { v: 2 }, { name: '' }, { name: ' a ' }, { id: 'a/b' }, { recipe: { ...shop.recipe, width: 1 } },
+      { recipe: { ...shop.recipe, fitBy: 'height' } },
       { recipe: { ...shop.recipe, background: 'red' } }, { recipe: { ...shop.recipe, format: 'gif' } }, { recipe: { ...shop.recipe, quality: 80.5 } },
     ]) expect(parseDestination({ ...shop, ...bad })).toBeNull();
   });

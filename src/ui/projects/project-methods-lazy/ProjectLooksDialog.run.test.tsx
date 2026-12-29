@@ -512,6 +512,7 @@ it('shows per-look coverage and both actions from the normal list, then uses onl
   expect(status.textContent).not.toContain('new');
   const rowButtons = within(row).getAllByRole('button');
   expect(rowButtons.map(button => button.textContent?.trim())).toEqual([
+    EDIT_COPY.editLook,
     COPY.applyNew(2),
     COPY.apply,
     COPY.reviewMore,
@@ -550,12 +551,24 @@ it('shows per-look coverage and both actions from the normal list, then uses onl
   });
 });
 
+it('leaves out a photo whose result could never be kept, and says so before the run', async () => {
+  const { ids, method, project } = await catalogue();
+  ports.coverage.mockReturnValue(new Map([[method.methodId, { kept: 0, prepared: 0, total: 5, newPhotoIds: [] }]]));
+  const large = { ...project, documents: project.documents.map(ref => ref.id === ids[0] ? { ...ref, width: 9000, height: 12000 } : ref) };
+  mount({ project: large, selectedIds: [] });
+  fireEvent.click(await screen.findByRole('button', { name: COPY.apply }));
+  expect(screen.getByText(COPY.runTooLargeOriginals(1))).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: COPY.run(4) }));
+  await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
+  expect((ports.submit.mock.calls[0]![0] as AutomationJobSubmission).plan.projectMethod?.targets.map(t => t.documentRefId)).toEqual(ids.slice(1));
+});
+
 it('keeps the selected-photos entry scoped by default when no higher-priority scope applies, and preselects scopes in priority order', async () => {
   const { ids, method, project } = await catalogue();
   ports.coverage.mockReturnValue(new Map([[method.methodId, { kept: 5, prepared: 0, total: 5, newPhotoIds: [] }]]));
   const withSelection = mount({ project, selectedIds: ids.slice(0, 3) });
   const row = (await screen.findByText(method.name)).closest('[data-project-method-saved]') as HTMLElement;
-  expect(within(row).getAllByRole('button').map(button => button.textContent?.trim())).toEqual([COPY.apply, COPY.reviewMore]);
+  expect(within(row).getAllByRole('button').map(button => button.textContent?.trim())).toEqual([EDIT_COPY.editLook, COPY.apply, COPY.reviewMore]);
   fireEvent.click(within(row).getByRole('button', { name: COPY.apply }));
   const selection = screen.getByRole<HTMLInputElement>('radio', { name: COPY.runSelection(3) });
   expect(on(selection)).toBe(true);
@@ -734,7 +747,7 @@ it('pre-fills the smaller size group with the donor margin, background, shadow a
   mount({ project: mixedProject, selectedIds: [] });
   await screen.findByRole('button', { name: 'Apply a look to the 75 smaller photos…' });
   const savedRow = document.querySelector(`[data-project-method-saved="${method.methodId}"]`) as HTMLElement;
-  expect(within(savedRow).getAllByRole('button').map(button => button.textContent?.trim())).toEqual([COPY.apply, COPY.reviewMore]);
+  expect(within(savedRow).getAllByRole('button').map(button => button.textContent?.trim())).toEqual([EDIT_COPY.editLook, COPY.apply, COPY.reviewMore]);
   const user = userEvent.setup();
   await user.click(within(savedRow).getByRole('button', { name: COPY.reviewMore }));
   const mixedMenu = await screen.findAllByRole('menuitem');
@@ -763,7 +776,7 @@ it('places secondary look actions in the row More menu in order, omits inapplica
   const user = userEvent.setup();
   const first = mount({ project, selectedIds: [], onExportKept });
   await screen.findByText(method.name);
-  for (const name of [EDIT_COPY.editLook, TEACH.teachStepAction, COPY.manageVersions, PROOF_SHEET_COPY.launch, COPY.exportKept, COPY.saveLookFile, COPY.rename]) {
+  for (const name of [TEACH.teachStepAction, COPY.manageVersions, PROOF_SHEET_COPY.launch, COPY.exportKept, COPY.saveLookFile, COPY.rename]) {
     expect(screen.queryByRole('button', { name })).toBeNull();
   }
   await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
@@ -1418,6 +1431,51 @@ it('edits a fresh saved look from its row without a job, restoring settings and 
   await waitFor(() => expect(root.querySelector('[data-project-methods-view]')?.getAttribute('data-project-methods-view')).not.toBe('request'));
   expect(ports.saveLook).not.toHaveBeenCalled();
   expect(ports.submit).not.toHaveBeenCalled();
+});
+
+it('updates an app-generated look name when settings change, while preserving a typed name', async () => {
+  const { handBuiltMethodVersion } = await import('./projectMethodHandBuilt');
+  const { projectMethodSettingsName } = await import('./ProjectMethodRequest');
+  const autoSettings = { name: '', request: '', margin: 0.15, background: '#ffffff', shadow: 'keep' as const, size: { width: 64, height: 64 } };
+  const autoName = projectMethodSettingsName(autoSettings);
+  const autoVersion = await handBuiltMethodVersion({ ...autoSettings, name: autoName });
+  const { proof, sources } = await sampleTestProof(autoVersion, 5);
+  const project: LibraryProject = {
+    id: 'shop-names', name: 'Shop', createdAt: 1, updatedAt: 1,
+    documents: sources.map((source, index) => ({
+      id: proof.trials[index]!.sample.id, title: source.identity, width: source.width, height: source.height, layerCount: 1,
+      thumbnail: null, addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: source.identity },
+    })),
+  };
+  ports.saved.mockResolvedValue({ methods: [{ methodId: autoVersion.methodId, name: autoName, versions: [{ version: autoVersion, proof, stale: false }] }] });
+  ports.coverage.mockReturnValue(new Map());
+  ports.readSource.mockImplementation(async (_p: LibraryProject, id: string) => {
+    const idx = proof.trials.findIndex(t => t.sample.id === id);
+    return sources[idx >= 0 ? idx : 0]!;
+  });
+  const user = userEvent.setup();
+  const first = mount({ project, selectedIds: [] });
+  await screen.findByText(autoName);
+  await user.click(screen.getByRole('button', { name: EDIT_COPY.editLook }));
+  await waitFor(() => expect(document.querySelector('[data-project-methods-view="request"]')).not.toBeNull());
+  // Change background to Light gray and try on samples: the app-generated name updates to match.
+  await user.click(screen.getByRole('radio', { name: COPY.lightGrey }));
+  await user.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
+  const field = await screen.findByRole('textbox', { name: COPY.nameLabel });
+  expect(field).toHaveProperty('value', COPY.handName(COPY.lightGrey, 15, 64, 64));
+  first.unmount();
+
+  // A name the person typed stays even after settings change.
+  const customVersion = await handBuiltMethodVersion({ ...autoSettings, name: 'Spring Shoes' });
+  const customProof = (await sampleTestProof(customVersion, 5)).proof;
+  ports.saved.mockResolvedValue({ methods: [{ methodId: customVersion.methodId, name: 'Spring Shoes', versions: [{ version: customVersion, proof: customProof, stale: false }] }] });
+  mount({ project, selectedIds: [] });
+  await screen.findByText('Spring Shoes');
+  await user.click(screen.getByRole('button', { name: EDIT_COPY.editLook }));
+  await waitFor(() => expect(document.querySelector('[data-project-methods-view="request"]')).not.toBeNull());
+  await user.click(screen.getByRole('radio', { name: COPY.lightGrey }));
+  await user.click(screen.getByRole('button', { name: COPY.tryOnSamples }));
+  expect(await screen.findByRole('textbox', { name: COPY.nameLabel })).toHaveProperty('value', 'Spring Shoes');
 });
 
 it('opens Choose Samples when fewer than three saved sample photos remain', async () => {

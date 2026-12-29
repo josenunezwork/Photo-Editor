@@ -1,6 +1,8 @@
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { isTerminalAutomationJob, type AutomationJobItem, type AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
+import type { LibraryDocumentRef } from '@/lib/library/types';
 
 export interface LookVersionUse {
   /** Photos whose current kept result was made with this version (an undone Keep does not count). */
@@ -41,6 +43,11 @@ export async function readLookVersionUse(projectId: string, methodId: string,
   return (await readLookRuns(projectId, methodId, database))?.use ?? null;
 }
 
+export interface LookKeptPublicationHead {
+  readonly headTileDocumentId: string;
+  readonly documentRevision: number;
+}
+
 /**
  * Per photo whose kept result came from this look: the content digest of the version that made it, chosen exactly as
  * `readLookVersionUse` counts kept photos. Null when the runs cannot be read. Reads only; writes nothing.
@@ -50,8 +57,21 @@ export async function readLookKeptPhotos(projectId: string, methodId: string,
   return (await readLookRuns(projectId, methodId, database))?.keptWith ?? null;
 }
 
+/**
+ * Per photo whose kept result came from this look: the head that Keep published, so the Apply step can tell which kept
+ * photos were later changed by hand (their current head moved past the Keep's publication). Reads only; writes nothing.
+ */
+export async function readLookKeptPublications(projectId: string, methodId: string,
+  database?: Pick<AutomationJobsDatabase, 'list' | 'listItems'>): Promise<ReadonlyMap<string, LookKeptPublicationHead> | null> {
+  return (await readLookRuns(projectId, methodId, database))?.keptPublications ?? null;
+}
+
 async function readLookRuns(projectId: string, methodId: string, database?: Pick<AutomationJobsDatabase, 'list' | 'listItems'>)
-  : Promise<{ readonly use: ReadonlyMap<string, LookVersionUse>; readonly keptWith: ReadonlyMap<string, string> } | null> {
+  : Promise<{
+    readonly use: ReadonlyMap<string, LookVersionUse>;
+    readonly keptWith: ReadonlyMap<string, string>;
+    readonly keptPublications: ReadonlyMap<string, LookKeptPublicationHead>;
+  } | null> {
   try {
     // Loaded on demand so the Looks screen does not carry the jobs store until it asks.
     const jobs = database ?? (await import('@/lib/automation/project/jobs/database')).automationJobsDatabase;
@@ -66,6 +86,7 @@ async function readLookRuns(projectId: string, methodId: string, database?: Pick
     }).sort((a, b) => b.job.createdAt - a.job.createdAt || (a.job.id < b.job.id ? 1 : a.job.id > b.job.id ? -1 : 0));
     const running = new Set<string>();
     const keptWith = new Map<string, string>();
+    const keptPublications = new Map<string, LookKeptPublicationHead>();
     const draftWith = new Map<string, string>();
     const settled = new Set<string>();
     const digests = new Set<string>();
@@ -83,6 +104,8 @@ async function readLookRuns(projectId: string, methodId: string, database?: Pick
         if (settled.has(photo)) continue;
         if (isKept(item)) {
           keptWith.set(photo, digest);
+          const pub = item.methodKeep?.publication;
+          if (pub) keptPublications.set(photo, { headTileDocumentId: pub.headTileDocumentId, documentRevision: pub.documentRevision });
           settled.add(photo);
           if (draftWith.get(photo) === digest) draftWith.delete(photo);
         } else if (isDraft(item) && !draftWith.has(photo)) {
@@ -94,7 +117,7 @@ async function readLookRuns(projectId: string, methodId: string, database?: Pick
     for (const digest of digests) use.set(digest, { kept: 0, drafts: 0, running: running.has(digest) });
     for (const digest of keptWith.values()) use.get(digest)!.kept++;
     for (const digest of draftWith.values()) use.get(digest)!.drafts++;
-    return { use, keptWith };
+    return { use, keptWith, keptPublications };
   } catch { return null; }
 }
 
@@ -114,4 +137,52 @@ export function keptToRedoAmong(keptWith: ReadonlyMap<string, string>, ids: read
     if (digest !== undefined && digest !== appliedDigest && !sameButName?.has(digest)) total++;
   }
   return total;
+}
+
+/** Of the photos `keptToRedoAmong` counts, those whose current head moved past the Keep's publication (changed by hand). */
+export function keptHandEditedAmong(
+  keptWith: ReadonlyMap<string, string>,
+  keptPublications: ReadonlyMap<string, LookKeptPublicationHead>,
+  documents: ReadonlyMap<string, LibraryDocumentRef>,
+  ids: readonly string[],
+  appliedDigest: string,
+  sameButName?: ReadonlySet<string>,
+): number {
+  let total = 0;
+  for (const id of new Set(ids)) {
+    const digest = keptWith.get(id);
+    if (digest === undefined || digest === appliedDigest || sameButName?.has(digest)) continue;
+    const pub = keptPublications.get(id);
+    const ref = documents.get(id);
+    if (pub && ref && !matchesProjectPhotoHead(ref, { tileDocumentId: pub.headTileDocumentId, revisionAtAdd: pub.documentRevision })) {
+      total++;
+    }
+  }
+  return total;
+}
+
+export interface ApplyKeptSnapshot {
+  readonly digest: string;
+  readonly keptWith: ReadonlyMap<string, string>;
+  readonly keptPublications: ReadonlyMap<string, LookKeptPublicationHead>;
+  readonly sameButName: ReadonlySet<string>;
+}
+
+/** Reads standing Keeps, published heads, and rename-only version digests for the Apply step. */
+export async function readApplyKeptSnapshot<V extends { readonly methodId: string; readonly version: number; readonly contentDigest: string }>(
+  projectId: string,
+  applied: V,
+  others: readonly V[],
+  isRenameOnly: (earlier: V, later: V) => Promise<boolean>,
+  readKept: typeof readLookKeptPhotos = readLookKeptPhotos,
+  readPubs: typeof readLookKeptPublications | undefined = readLookKeptPublications,
+): Promise<ApplyKeptSnapshot | null> {
+  const [keptWith, keptPublications, renameOnly] = await Promise.all([
+    readKept(projectId, applied.methodId),
+    typeof readPubs === 'function' ? readPubs(projectId, applied.methodId).catch(() => null) : Promise.resolve(null),
+    Promise.all(others.map(async other => await (other.version < applied.version
+      ? isRenameOnly(other, applied) : isRenameOnly(applied, other)) ? other.contentDigest : null)),
+  ]);
+  return keptWith ? { digest: applied.contentDigest, keptWith, keptPublications: keptPublications ?? new Map(),
+    sameButName: new Set(renameOnly.filter((digest): digest is string => digest !== null)) } : null;
 }

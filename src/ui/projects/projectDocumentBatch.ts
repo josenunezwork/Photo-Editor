@@ -55,6 +55,8 @@ export interface ProjectDocumentOutcome {
   target: ProjectDocumentTarget;
   status: ProjectDocumentOutcomeStatus;
   reason?: string;
+  /** True when the photo was left alone by the person's own "Skip it" choice, not a fault. */
+  skippedExisting?: true;
 }
 export interface ProjectDocumentBatchResult {
   projectId: string;
@@ -67,6 +69,7 @@ export interface ProjectDocumentBatchResult {
 }
 
 export function isRetryableProjectDocumentOutcome(operation: ProjectDocumentBatchOperation, outcome: ProjectDocumentOutcome): boolean {
+  if (outcome.skippedExisting) return false;
   return outcome.status === 'unconfirmed' || (operation.kind === 'export'
     && (outcome.status === 'skipped' || outcome.status === 'not-attempted'));
 }

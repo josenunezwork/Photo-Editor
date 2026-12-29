@@ -40,6 +40,7 @@ export function teeProjectExport(
   deps: ProjectExportDeps,
   hash: (file: File) => Promise<Sha256Hex> = file => sha256Blob(file),
   resolveWrittenName?: ExportWrittenNameResolver,
+  onHashed?: (file: TeeFile) => void,
 ): ExportTee {
   // Weak, so a file the export drops is not held here; only the started hash holds it, until that hash settles.
   const photoOf = new WeakMap<File, string>();
@@ -60,7 +61,11 @@ export function teeProjectExport(
     try { digest = hash(file); } catch (error) { digest = Promise.reject(error); }
     const slot = slots.push(null) - 1;
     started.push(digest.then(
-      fileDigest => { slots[slot] = { photoId, fileName: writtenName, fileDigest, fileByteLength }; },
+      fileDigest => {
+        const entry: TeeFile = { photoId, fileName: writtenName, fileDigest, fileByteLength };
+        slots[slot] = entry;
+        try { onHashed?.(entry); } catch { /* a stream listener's failure never breaks the tee */ }
+      },
       () => { unhashed += 1; },
     ));
   };

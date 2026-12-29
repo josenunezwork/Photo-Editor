@@ -27,7 +27,6 @@ import {
   type AutomationJobSubmission,
   type AutomationJobSubmitResult,
 } from '@/lib/automation/project/jobs/runner';
-import { consumeAdaptiveBatchApproval } from '@/lib/automation/project/jobs/adaptiveCanary';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -194,9 +193,9 @@ export async function submitReviewedProjectBatch(
   options: ProjectAutomationSubmitOptions,
   deps: SubmitReviewedProjectBatchDeps,
 ): Promise<ProjectAutomationJobReceipt> {
-  // Consume the local review capability before any clone or await. A durable
-  // row contains metadata only and can never recreate this WeakSet entry.
-  if (submission.adaptiveEnvelope && !consumeAdaptiveBatchApproval(submission)) {
+  // Adaptive canary approval has no producer in the app; refuse fail-closed if
+  // a caller supplies an adaptive envelope.
+  if (submission.adaptiveEnvelope) {
     throw new Error('Review the Adaptive Goal Envelope again before queueing it.');
   }
   const reviewedSubmission = detachProjectAutomationSubmission(submission);

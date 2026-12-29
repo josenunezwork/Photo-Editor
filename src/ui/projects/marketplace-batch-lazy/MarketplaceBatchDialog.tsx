@@ -72,7 +72,8 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
   const [dragging, setDragging] = useState(false), [dropNote, setDropNote] = useState('');
   const documentSourcePath = useRef(items.find(entry => entry.item.origin === 'document')?.item.path);
   const mounted = useRef(true);
-  const [doneCount, setDoneCount] = useState(0);
+  const [doneCount, setDoneCount] = useState(0), [batchSize, setBatchSize] = useState(0);
+  const [handled, setHandled] = useState<{ readonly settingsKey: string; readonly ids: ReadonlySet<string> } | null>(null);
   const [progress, setProgress] = useState(''), [result, setResult] = useState<MarketplaceRunResult | null>(null), [error, setError] = useState('');
   const [urls, setUrls] = useState<Record<string, string>>({});
   const stop = useRef<HTMLButtonElement>(null), results = useRef<HTMLHeadingElement>(null);
@@ -95,7 +96,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
   const abort = useRef(new AbortController());
   const intake = useRef(new AbortController());
   useEffect(() => { mounted.current = true; intake.current = new AbortController(); return () => { mounted.current = false; abort.current.abort(); intake.current.abort(); }; }, []);
-  useEffect(() => { if (!result) { setUrls({}); return; } const next: Record<string, string> = {}; result.files.forEach((blob, path) => { next[path] = URL.createObjectURL(blob); }); setUrls(next); return () => { Object.values(next).forEach(url => URL.revokeObjectURL(url)); }; }, [result]);
+  useEffect(() => { if (!result) { setUrls({}); return; } const next: Record<string, string> = {}; (result.previews ?? result.files).forEach((blob, path) => { next[path] = URL.createObjectURL(blob); }); setUrls(next); return () => { Object.values(next).forEach(url => URL.revokeObjectURL(url)); }; }, [result]);
   useEffect(() => {
     const next = Object.fromEntries(items.filter(entry => entry.preview).map(entry => [entry.item.id, URL.createObjectURL(entry.preview!)]));
     setSourceUrls(next);
@@ -209,10 +210,15 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
     }
   }
   if (!profiles.includes('walmart')) minimum = null;
+  // A run that ended for want of room goes on with the photos it did not reach; other settings start from the first again.
+  const settingsKey = JSON.stringify([profiles, minimum, shadow]);
+  const reached = result?.completion.state === 'result-limit' && result.report.images.length > 0 && handled?.settingsKey === settingsKey ? handled.ids : null;
+  const rest = reached ? items.filter(entry => !reached.has(entry.item.id)) : [];
+  const goesOn = rest.some(entry => entry.route.route !== 'skip'), batch = goesOn ? rest : items;
   async function run() {
-    abort.current = new AbortController(); setState('running'); setProgress(COPY.progress(0, items.length, null)); setDoneCount(0); setResult(null); setError(''); setCutoutFailed(false);
+    abort.current = new AbortController(); setState('running'); setProgress(COPY.progress(0, batch.length, null)); setBatchSize(batch.length); setDoneCount(0); setResult(null); setError(''); setCutoutFailed(false);
     const captured = new Map<string, LoadedInput>();
-    const sources = items.map(entry => entry.item.origin !== 'document' || entry.captured ? entry.item : {
+    const sources = batch.map(entry => entry.item.origin !== 'document' || entry.captured ? entry.item : {
       ...entry.item, async load(signal: AbortSignal) {
         const loaded = await entry.item.load(signal);
         // The runner clears the loaded wrapper. Keep the pixels for possible cutout without copying them during every run.
@@ -232,7 +238,10 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
         const saved = captured.get(entry.item.id);
         return saved && skipped && needsSourceCutout({ route: 'skip', reason: skipped.reason }) ? { ...entry, item: retainMarketplaceInput(entry.item, saved), captured: true, route: { route: 'skip', reason: skipped.reason } } : entry;
       }));
-      finishingFocus.current = document.activeElement === stop.current ? stop.current : null; setResult(resolved); setState(resolved.stopped ? 'stopped' : 'done');
+      finishingFocus.current = document.activeElement === stop.current ? stop.current : null; setResult(resolved);
+      // The run takes its photos in order, so those it did not reach are the last ones.
+      setHandled({ settingsKey, ids: new Set([...(goesOn ? reached! : []), ...batch.slice(0, batch.length - resolved.completion.unfinished).map(entry => entry.item.id)]) });
+      setState(resolved.stopped ? 'stopped' : 'done');
     }
     catch { setError(COPY.runFailed); setState('idle'); }
   }
@@ -247,7 +256,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
   const keptOutputs = result?.report.images.filter(image => items.some(entry => entry.item.keepBackground && entry.item.path === image.source.path)).flatMap(image => image.outputs.map(output => ({ name: `${image.stem}-${output.profileId}.png`, blob: result.files.get(output.path) }))).filter(entry => entry.blob) ?? [];
   const downloads = result ? exportPlan(result, includeWarnings) : [];
   const canDownload = downloads.length > 0;
-  const readyCount = items.filter(entry => entry.route.route !== 'skip').length;
+  const readyCount = batch.filter(entry => entry.route.route !== 'skip').length;
   // Run's reason sits beside it, in the footer's one status line.
   const refused = invalid || (readyCount === 0 ? (cutoutItems.length > 0 ? COPY.cutoutFirst(cutoutItems.length) : COPY.noReadyPhotos) : '');
   const mixedNote = !running && !cutting && !refused && !result && readyCount > 0 && readyCount < items.length
@@ -263,9 +272,9 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
     {/* At the far left, never where Check and Download arrive: a late press on Stop must not check again or save files. */}
     {running || cutting ? <button ref={stop} className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => abort.current.abort()}>{COPY.stop}</button> : null}
     <div className="min-w-0 flex-1 space-y-1.5"><p id="marketplace-run-status" className="text-[12px] text-secondary" role="status" aria-atomic="true">{running || cutting ? progress : refused ? refused : result ? `${result.stopped ? COPY.stopped + ' ' : result.completion.state === 'result-limit' ? COPY.resultLimit + ' ' : ''}${COPY.results}: ${COPY.summary(result.report.summary.checked, result.report.summary.passed, result.report.summary.warned, result.report.summary.failed)}${result.completion.unfinished ? ' ' + COPY.unfinished(result.completion.unfinished) : ''}` : mixedNote}</p>
-      {running && <div role="progressbar" aria-label={COPY.running} aria-valuemin={0} aria-valuemax={items.length} aria-valuenow={doneCount} className="w-full max-w-80"><PhotoArches done={doneCount} total={items.length} /></div>}</div>
+      {running && <div role="progressbar" aria-label={COPY.running} aria-valuemin={0} aria-valuemax={batchSize} aria-valuenow={doneCount} className="w-full max-w-80"><PhotoArches done={doneCount} total={batchSize} /></div>}</div>
     {running || cutting ? null : <>
-      <button className={canDownload ? secondary : DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled={(opening && !refused) || undefined} disabled={!!refused} aria-describedby={refused ? 'marketplace-run-status' : undefined} onClick={() => { if (!opening) void run(); }}>{COPY.run(readyCount)}</button>
+      <button className={canDownload ? secondary : DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled={(opening && !refused) || undefined} disabled={!!refused} aria-describedby={refused ? 'marketplace-run-status' : undefined} onClick={() => { if (!opening) void run(); }}>{goesOn ? COPY.runRest(readyCount) : COPY.run(readyCount)}</button>
       {canDownload && <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={() => downloads.forEach(({ blob, fileName }) => downloadBlob(blob, fileName))}>{COPY.download(downloads.length, includeWarnings)}</button>}
     </>}
   </>}>

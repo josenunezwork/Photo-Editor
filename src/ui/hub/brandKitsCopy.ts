@@ -23,6 +23,8 @@ export const BRAND_KITS_COPY = Object.freeze({
   lookLabel: (name: string) => `Look: ${name}`,
   kitColors: (swatches: readonly string[]) => `Brand colors ${swatches.join(', ')}`,
   kitLogo: (name: string) => `${name} logo`,
+  /** Beside the kit whose logo was last placed in the open project (or that the project started with). */
+  usedInProject: 'Used in this project',
   /** Opened from the editor only: the hub and a project page have no open photo to place it on. */
   placeLogo: 'Place Logo',
   placeLogoFor: (name: string) => `Place the logo from ${name}`,

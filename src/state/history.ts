@@ -544,6 +544,16 @@ export function planPushCommand(history: HistoryState, command: Command): Histor
     redoStack: [],
     estimatedMemoryBytes: estimateRetainedMemory(undoStack, [], plannedSpills),
   };
+  const transition: PlannedSinglePush = {
+    beforeUndoStack: history.undoStack.map((step) => new WeakRef(step)),
+    command,
+    afterUndoStack: [...undoStack],
+    coalesced: Boolean(coalescing),
+    maxDepth: history.maxDepth,
+    maxMemoryBytes: history.maxMemoryBytes,
+  };
+  plannedPushTransitions.set(nextHistory, transition);
+  plannedPushStacks.set(undoStack, transition);
   if (trimmedFront) {
     mintHistoryBaselineToken(nextHistory);
   } else {
@@ -595,6 +605,73 @@ export function planPushCommand(history: HistoryState, command: Command): Histor
     spilledCommands: spilledCommands.filter((entry) => retained.has(entry)),
     trimSignal: keptOversizedEntry || evictedForMemory > 0 ? { evictedForMemory, keptOversizedEntry } : null,
   };
+}
+
+interface PlannedSinglePush {
+  /** Weak: a heavy step this push dropped for room must not stay in memory through its proof. */
+  readonly beforeUndoStack: readonly WeakRef<Command>[];
+  readonly command: Command;
+  readonly afterUndoStack: readonly Command[];
+  readonly coalesced: boolean;
+  readonly maxDepth: number;
+  readonly maxMemoryBytes: number;
+}
+
+const plannedPushTransitions = new WeakMap<HistoryState, PlannedSinglePush>();
+const plannedPushStacks = new WeakMap<readonly Command[], PlannedSinglePush>();
+
+function sameCommandSequence(left: readonly Command[], right: readonly Command[]): boolean {
+  return left.length === right.length && left.every((command, index) => command === right[index]);
+}
+
+/**
+ * Returns the retained steps below `expectedCommand` when `after` is one non-coalescing push of
+ * `expectedCommand` onto `before` (matching what `planPushCommand` kept, including middle memory
+ * evictions), or `null` otherwise. Pure: reads recorded push transitions or runs `trimUndoStack`
+ * without mutating retirement state or timestamps.
+ */
+export function retainedUndoStackAfterSinglePush(
+  before: HistoryState,
+  after: HistoryState,
+  expectedCommand: Command,
+): readonly Command[] | null {
+  if (
+    after.undoStack.length < 1
+    || after.redoStack.length !== 0
+    || after.undoStack[after.undoStack.length - 1] !== expectedCommand
+    || after.maxDepth !== before.maxDepth
+    || after.maxMemoryBytes !== before.maxMemoryBytes
+    || before.undoStack.includes(expectedCommand)
+    || before.redoStack.includes(expectedCommand)
+  ) {
+    return null;
+  }
+  const previousTop = before.undoStack[before.undoStack.length - 1];
+  if (expectedCommand.coalesceKey !== undefined && previousTop?.coalesceKey === expectedCommand.coalesceKey) {
+    return null;
+  }
+  const recorded = plannedPushTransitions.get(after) ?? plannedPushStacks.get(after.undoStack);
+  if (recorded) {
+    if (
+      recorded.coalesced
+      || recorded.command !== expectedCommand
+      || recorded.maxDepth !== before.maxDepth
+      || recorded.maxMemoryBytes !== before.maxMemoryBytes
+      || recorded.beforeUndoStack.length !== before.undoStack.length
+      || !recorded.beforeUndoStack.every((step, index) => step.deref() === before.undoStack[index])
+      || !sameCommandSequence(recorded.afterUndoStack, after.undoStack)
+    ) {
+      return null;
+    }
+    return after.undoStack.slice(0, -1);
+  }
+  const expected = trimUndoStack(
+    [...before.undoStack, expectedCommand],
+    before.maxDepth,
+    before.maxMemoryBytes,
+    [],
+  ).commands;
+  return sameCommandSequence(expected, after.undoStack) ? after.undoStack.slice(0, -1) : null;
 }
 
 const commandUndoObservers = new WeakMap<Command, () => void>();

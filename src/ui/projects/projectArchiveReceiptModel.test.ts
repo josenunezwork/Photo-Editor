@@ -47,4 +47,12 @@ describe('bounded detached backup receipts', () => {
     expect(projectArchiveReceiptFilename(returned)).toBe('project.gatesproject');
     expect(captureProjectArchiveReceipt(returned, 1)).toMatchObject({ projectName: null, filename: 'project.gatesproject' });
   });
+
+  it('names photos saved in 8 bits when their 16-bit copy could not be read', () => {
+    const returned = manifest();
+    returned.documents[0] = { ...returned.documents[0]!, depthUnreadable: true };
+    const receipt = captureProjectArchiveReceipt(returned, 123);
+    expect(receipt.leftOut).toContain('“Saved”: saved in 8 bits, its 16-bit copy cannot be read.');
+    expect(receipt.rows[0]).toMatchObject({ kind: 'included', id: 'snapshot', depthUnreadable: true });
+  });
 });

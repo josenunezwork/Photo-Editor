@@ -12,9 +12,11 @@ import { MAX_LOOK_TEXT_BYTES, validLookText } from '@/lib/library/lookText';
 import {
   isProductFamilyOverride,
   isValidProductMetadata,
+  photoHasOwnEdit,
   projectBriefStorageError,
   projectDecisionsStorageError,
 } from '@/lib/library/libraryRecordGuards';
+export { photoHasOwnEdit };
 import { archiveRecordOf, parseArchiveRecord, remapPhotoId, type ProjectArchiveRecord } from './projectArchiveRecord';
 import type {
   LibraryDocumentProductMetadata,

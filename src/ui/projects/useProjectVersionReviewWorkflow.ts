@@ -38,7 +38,7 @@ const MAX_REVIEWABLE_VERSIONS = 256;
 function sourceIdentity(ref: LibraryDocumentRef): string {
   return JSON.stringify([ref.id, ref.title, ref.addedAt, ref.width, ref.height, ref.layerCount, ref.revisionAtAdd,
     ref.source.kind, ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : null,
-    ref.source.kind === 'snapshot' ? ref.source.fidelity : null,
+    ref.source.kind === 'snapshot' ? ref.source.fidelity : null, Boolean(ref.headPinned),
     (ref.versions ?? []).map(version => [version.id, version.tileDocumentId, version.savedAt, version.estimatedBytes,
       version.revisionAtSave, version.fidelity, version.title, version.width, version.height, version.layerCount, Boolean(version.pinned)])]);
 }

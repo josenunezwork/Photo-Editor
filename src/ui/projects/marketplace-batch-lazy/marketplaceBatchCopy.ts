@@ -70,7 +70,7 @@ export const COPY = {
   cutoutFailures: (n: number) => `${countNoun(n, 'photo')} could not be cut out. Try again or remove them and use manually cut-out images.`,
   capturedSource: 'Uses the captured copy. The original stays unchanged.',
 
-  resultLimit: 'Stopped at the local result memory limit. Download these results, then run a smaller batch.',
+  resultLimit: 'This window has no room for more images at once. Download these first; running the rest clears them.',
   unfinished: (n: number) => `${countNoun(n, 'image')} unfinished.`,
   stopped: 'Stopped. Results include only completed images.',
   removeImage: (name: string) => `Remove “${name}”`,
@@ -88,6 +88,8 @@ export const COPY = {
   sourceTooLarge: 'This photo is too large to process on this device.',
   /** With nothing to run on the button names its action, never "0 images"; the reason is written beside it. */
   run: (n: number) => n <= 1 ? 'Make Marketplace-Ready' : `Run on ${countNoun(n, 'photo')}`,
+  /** After a run that ended for want of room: the photos it did not reach. */
+  runRest: (n: number) => n === 1 ? 'Run on the Last Photo' : `Run on the Other ${countNoun(n, 'Photo')}`,
   readySummary: (ready: number, skipped: number) => `${countNoun(ready, 'photo')} ready · ${countNoun(skipped, 'photo')} will be skipped`,
   download: (n: number, withWarnings = false) => `Download ${countNoun(n, withWarnings ? 'Image' : 'Passing Image')}`,
   nonePassed: 'No images passed, so there is nothing to download.',

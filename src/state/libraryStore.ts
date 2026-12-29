@@ -1523,32 +1523,9 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   restoreDocumentVersion: async (projectId, refId, versionId, expected, assertMayRestore) => {
     const now = Date.now();
     const archivedHeadId = createId('library-doc-version');
-    let restoredThumbnail: string | undefined;
-    if (typeof document !== 'undefined') {
-      const target = get().projects
-        .find((project) => project.id === projectId)
-        ?.documents.find((candidate) => candidate.id === refId)
-        ?.versions?.find((version) => version.id === versionId);
-      const tileDocumentId = expected?.expectedVersionTileDocumentId ?? target?.tileDocumentId;
-      if (tileDocumentId) {
-        try {
-          const [{ loadProjectDocumentFittedComposite }, { pixelsToLibraryThumbnail }] = await Promise.all([
-            loadProjectDocuments(),
-            import('@/lib/library/thumbnailSizing'),
-          ]);
-          const fitted = await loadProjectDocumentFittedComposite(tileDocumentId, 192);
-          const rendered = pixelsToLibraryThumbnail(fitted?.pixels ?? null);
-          if (rendered !== null) {
-            restoredThumbnail = rendered;
-          }
-        } catch {
-          // Thumbnail regeneration is best-effort and never blocks restoring a version.
-        }
-      }
-    }
     const { result } = await recordedWrite(projectId, () => expected
-      ? restoreProjectDocumentVersion(projectId, refId, versionId, archivedHeadId, now, expected, assertMayRestore, restoredThumbnail)
-      : restoreProjectDocumentVersion(projectId, refId, versionId, archivedHeadId, now, undefined, undefined, restoredThumbnail), cannotUndo('version-restored', [refId]));
+      ? restoreProjectDocumentVersion(projectId, refId, versionId, archivedHeadId, now, expected, assertMayRestore)
+      : restoreProjectDocumentVersion(projectId, refId, versionId, archivedHeadId, now), cannotUndo('version-restored', [refId]));
     if (result.status !== 'conflict') {
       set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
     }

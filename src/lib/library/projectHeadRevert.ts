@@ -1,4 +1,4 @@
-import { planRestoreProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
+import { isVersionShelfFull, planRestoreProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
 import type { LibraryDocumentRef, LibraryDocumentSource, LibraryDocumentVersion, LibraryFolderFileLink, LibraryProject, SnapshotFidelity } from '@/lib/library/types';
 
 /**
@@ -156,7 +156,7 @@ export function planProjectHeadRevert(
 
   const existing = target.versions ?? [];
   // The kept result must stay stored as a version; with no free slot, Undo refuses rather than drop it.
-  if (existing.length >= maxVersions) return { project: null, refusal: 'version-slots-full' };
+  if (isVersionShelfFull(target, maxVersions)) return { project: null, refusal: 'version-slots-full' };
   const keptVersion: LibraryDocumentVersion = {
     id: archivedHeadId,
     savedAt: now,
@@ -168,10 +168,11 @@ export function planProjectHeadRevert(
     width: target.width,
     height: target.height,
     layerCount: target.layerCount,
+    ...(target.headPinned ? { pinned: true } : {}),
   };
   const versions = [...existing, keptVersion].sort((left, right) => (left.savedAt - right.savedAt) || left.id.localeCompare(right.id));
   // The link goes back to `source`, so neither retained-original field may stay on the row.
-  const { originalFolder: _keptOriginalFolder, ...targetBase } = target;
+  const { originalFolder: _keptOriginalFolder, headPinned: _clearedHeadPinned, ...targetBase } = target;
   const source: LibraryDocumentSource = receipt.kind === 'handle' ? { kind: 'handle', handle: receipt.handle }
     : { kind: 'folder', grantId: receipt.folder.grantId, path: receipt.folder.path };
   const reverted: LibraryDocumentRef = {
@@ -205,7 +206,7 @@ export function planLinkedHeadAgain(project: LibraryProject, refId: string, vers
   const target = project.documents.find(item => item.id === refId);
   const version = target?.versions?.find(item => item.id === versionId);
   if (!target || !version) return null;
-  const { source, sourceByteHash: hash, importedSnapshot: _imported, ...rest } = target;
+  const { source, sourceByteHash: hash, importedSnapshot: _imported, headPinned: _clearedHeadPinned, ...rest } = target;
   const original = source.kind === 'handle' ? { originalHandle: source.handle }
     : source.kind === 'folder' ? { originalFolder: { grantId: source.grantId, path: source.path } } : null;
   if (!original) return null;
@@ -213,6 +214,7 @@ export function planLinkedHeadAgain(project: LibraryProject, refId: string, vers
     ...(hash === undefined ? {} : { linkedFile: { hash } }),
     ...rest,
     ...original,
+    ...(version.pinned ? { headPinned: true as const } : {}),
     source: { kind: 'snapshot', tileDocumentId: version.tileDocumentId, fidelity: version.fidelity },
     thumbnail,
     width: version.width ?? target.width,

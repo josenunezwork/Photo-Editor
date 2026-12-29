@@ -26,10 +26,13 @@ import {
 import { subscribeBrandKits } from '@/lib/library/brandKitColors';
 import { withBrandKitField, type BrandKitContent, type BrandKitField } from '@/lib/library/brandKitMerge';
 import { createBrandKitLogoStore, type BrandKitLogoStore } from '@/lib/library/brandKitLogoStore';
+import { readProjectBrandKitOrStart, writeProjectBrandKit } from '@/lib/library/projectBrandKit';
 import { primaryFontFamily } from '@/lib/shell/fontCatalog';
 import { buildFontCatalog } from '@/lib/shell/fontCatalogList';
 import { saveTextFile } from '@/lib/export/exportFormats';
+import { photoProject } from '@/lib/export/photoProject';
 import { FileOpenRefusal } from '@/ui/canvas/hooks/fileOpenRefusal';
+import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { FontBrowser } from '@/ui/panels/FontBrowser';
 import { ConfirmDialog, Dialog, Dropdown, Select, Tooltip } from '@/ui/primitives';
@@ -70,6 +73,9 @@ export interface BrandKitsDialogProps {
   readonly logos?: BrandKitLogoStore;
   /** Places a kit's logo on the open photo. Left out where no photo is open to place it on. */
   readonly onPlaceLogo?: (file: File) => Promise<boolean>;
+  /** The project the open photo or page belongs to: its last-used kit stands first and is marked. */
+  readonly projectId?: string;
+  readonly projectCreatedAt?: number;
 }
 
 const loadLookShare = () => import('@/ui/projects/project-methods-lazy/projectMethodShare');
@@ -170,9 +176,23 @@ function PlaceLogo({ kit, onPlace }: { readonly kit: BrandKitV1; readonly onPlac
 }
 
 /** Creates, edits, saves to file, opens from file and deletes device-local brand kits, and places a kit's logo on the open photo. */
-export function BrandKitsDialog({ open, onOpenChange, storage, readLooks, logos = deviceLogos, onPlaceLogo }: BrandKitsDialogProps) {
+export function BrandKitsDialog({ open, onOpenChange, storage, readLooks, logos = deviceLogos, onPlaceLogo, projectId, projectCreatedAt }: BrandKitsDialogProps) {
   const store = storage === undefined ? undefined : storage;
+  const activeProjectId = useCallback((): string | undefined => {
+    if (projectId !== undefined) return projectId;
+    const editor = useEditorStore.getState();
+    if (!editor.hubOpen && editor.document) return photoProject.of(editor.document.id);
+    if (editor.hubOpen) return useLibraryStore.getState().hubProjectId ?? undefined;
+    return undefined;
+  }, [projectId]);
+  const resolveProjectKit = useCallback(() => {
+    const id = activeProjectId();
+    if (!id) return null;
+    const createdAt = projectCreatedAt ?? useLibraryStore.getState().projects.find(entry => entry.id === id)?.createdAt;
+    return readProjectBrandKitOrStart({ id, createdAt }, store);
+  }, [activeProjectId, projectCreatedAt, store]);
   const [state, setState] = useState<BrandKitsRead>(() => readBrandKits(store));
+  const [usedKitId, setUsedKitId] = useState<string | null>(() => resolveProjectKit());
   const [form, setForm] = useState<FormState | null>(null);
   const [looks, setLooks] = useState<readonly OtherProjectSavedLook[] | null>(null);
   const [looksFailed, setLooksFailed] = useState(false);
@@ -256,10 +276,11 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks, logos 
     if (!open) return;
     const read = readBrandKits(store);
     setState(read);
+    setUsedKitId(resolveProjectKit());
     // A logo left behind by a save or delete that never finished. An entry this version cannot read may own one, and
     // revision 0 means no kit list was found (or could be), which says nothing about whose the logos are.
     if (read.status === 'ok' && read.revision > 0 && !read.unreadableCount) void logos.sweep(read.kits.flatMap(brandKitLogoIds));
-  }, [open, store, logos]);
+  }, [open, store, logos, resolveProjectKit]);
   // Another window's change shows here at once: in the list, and in the fields of an open form nobody has touched.
   useEffect(() => open ? subscribeBrandKits(() => {
     const read = readBrandKits(store);
@@ -304,6 +325,8 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks, logos 
   // Closing the window is the answer "keep mine".
   useEffect(() => { if (!open) settleOvertaken(); });
   const kits = state.status === 'ok' ? state.kits : [];
+  const projectKit = usedKitId ? kits.find(kit => kit.id === usedKitId) ?? null : null;
+  const orderedKits = projectKit ? [projectKit, ...kits.filter(kit => kit.id !== projectKit.id)] : kits;
   const writable = state.status === 'ok';
   // Refused, not disabled: the buttons stay in the tab order and read out why from the alert above.
   const refused = writable ? {} : { 'aria-disabled': true, 'aria-describedby': unreadableId };
@@ -510,8 +533,14 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks, logos 
     }
     if (!live.current) return;
     setBusy(false);
-    if (placed) onOpenChange(false);
-    else setError({ text: reason });
+    if (placed) {
+      const targetProjectId = activeProjectId();
+      if (targetProjectId) {
+        writeProjectBrandKit(targetProjectId, kit.id, store);
+        setUsedKitId(kit.id);
+      }
+      onOpenChange(false);
+    } else setError({ text: reason });
   };
 
   const openFile = async (file: File | undefined) => {
@@ -676,12 +705,15 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks, logos 
         {overtaken && !form ? <BrandKitOvertaken busy={busy} changes={overtaken} fontName={fontName} logos={logos} onKeepMine={() => { focusReturn.current = { kitId: overtaken.kitId }; settleOvertaken(); }} onTake={field => void takeOvertaken(field)} /> : null}
         {formView ?? <div className="grid gap-3" ref={list}>
           {state.status === 'ok' && !kits.length ? <DialogEmptyState spot="looks" message={COPY.emptyHelp} title={COPY.empty} /> : null}
-          {kits.length ? <ul aria-label={COPY.title} className="grid gap-2" ref={kitList}>
-            <ListMotion of={kitList} order={kits.map(kit => kit.id)} />
-            {kits.map(kit => <li className={ROW} data-brand-kit-id={kit.id} key={kit.id}>
+          {orderedKits.length ? <ul aria-label={COPY.title} className="grid gap-2" ref={kitList}>
+            <ListMotion of={kitList} order={orderedKits.map(kit => kit.id)} />
+            {orderedKits.map(kit => <li className={ROW} data-brand-kit-id={kit.id} key={kit.id}>
               <KitTile kit={kit} logos={logos} />
               <div className="grid min-w-0 gap-0.5">
-                <span className="truncate text-[13px] font-medium text-primary" title={kit.name}>{kit.name}</span>
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="truncate text-[13px] font-medium text-primary" title={kit.name}>{kit.name}</span>
+                  {kit.id === projectKit?.id ? <span className="shrink-0 rounded-full bg-accent-surface px-2 py-0.5 text-[11px] font-medium text-primary ring-1 ring-inset ring-hairline" data-brand-kit-used-in-project="true">{COPY.usedInProject}</span> : null}
+                </div>
                 {kit.lookName !== undefined ? <span className="truncate text-[12px] text-secondary" title={kit.lookName}>{COPY.lookLabel(kit.lookName)}</span> : null}
                 {kit.fonts ? <KitFonts fonts={kit.fonts} /> : null}
               </div>

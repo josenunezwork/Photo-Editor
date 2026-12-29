@@ -484,7 +484,6 @@ export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
   'src/ui/dialogs/colorRangeSelection.',
   'src/ui/canvas/overlay/RecoveryReviewDialog.',
   'src/lib/automation/agent/agentImageInspection.',
-  'src/lib/automation/agent/execution/agentExactResourceCommand.',
   'src/lib/image/open.',
   'src/lib/image/colorProfile.',
   'src/lib/image/fastHeaderProbe.',

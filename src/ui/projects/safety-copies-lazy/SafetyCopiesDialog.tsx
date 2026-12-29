@@ -13,7 +13,7 @@ import { BUTTON_GHOST, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_WIDTH_MD } from '@/ui/primitives/dialogLayout';
 import { DialogChecklist, type DialogFact } from '@/ui/primitives/dialogParts';
 import { BackupProgress } from '@/ui/projects/ProjectBackupParts';
-import type { SafetyCopiesView } from '@/lib/shell/safetyCopiesOpen';
+import { takeInitialBringBackFolder, type SafetyCopiesView } from '@/lib/shell/safetyCopiesOpen';
 import type { FoundProjects, OwnThingsBack } from './ownThingsHere';
 import { chooseCopiesFolder, useSafetyCopiesLine } from './SafetyCopies';
 import { SAFETY_COPIES_COPY as COPY, foundCopyNote, renewedText, uncopiedText } from './safetyCopiesCopy';
@@ -128,6 +128,9 @@ function BringBack({ onBack, onClose }: { onBack: (() => void) | null; onClose: 
   const pick = () => { void pickDirectory().then(look, () => setFailed(COPY.pickFailed)); };
   // The folder in use needs no second choice while the browser still lets the app read it.
   const start = () => {
+    // Import Folder may have been given a safety copies folder: that one is looked at.
+    const given = takeInitialBringBackFolder();
+    if (given) { void look(given); return; }
     const handle = remembered?.handle;
     void (async () => {
       const readable = handle && (handle.queryPermission === undefined || await handle.queryPermission({ mode: 'read' }) === 'granted');

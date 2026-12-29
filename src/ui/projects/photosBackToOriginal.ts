@@ -31,6 +31,7 @@ const COPY = {
   noOriginal: 'The project holds no original of it.',
   changed: 'It changed meanwhile. Try again.',
   busy: 'It is being saved. Try again in a moment.',
+  pictureMissing: 'This version’s picture is no longer on this device. The photo stays as it is.',
   failed: 'The original could not be read.',
 } as const;
 
@@ -53,21 +54,22 @@ function originalVersion(ref: LibraryDocumentRef): LibraryDocumentVersion | unde
 
 /**
  * Puts one stored version in front and archives the head it replaces, in one write. The photo keeps the name it has
- * now. False, writing nothing, when the head or the version is not the one expected.
+ * now. Refuses, writing nothing, when the version's stored picture cannot be read or the photo moved.
  */
-export async function swapHead(projectId: string, createdAt: number, refId: string, from: string, to: string): Promise<boolean> {
-  const thumbnail = pixelsToLibraryThumbnail((await loadProjectDocumentFittedComposite(to, 192).catch(() => null))?.pixels ?? null);
+export async function swapHead(projectId: string, createdAt: number, refId: string, from: string, to: string): Promise<'changed' | 'changed-since' | 'picture-missing'> {
+  const fitted = await loadProjectDocumentFittedComposite(to, 192).catch(() => null);
+  if (!fitted) return 'picture-missing';
+  const thumbnail = pixelsToLibraryThumbnail(fitted.pixels);
   const written = await mutateProjectTileReferences(projectId, fresh => {
     const ref = fresh.documents.find(item => item.id === refId);
     const version = ref?.versions?.find(item => item.tileDocumentId === to);
     if (!ref || !version || headOf(ref) !== from || fresh.createdAt !== createdAt || fresh.deletedAt !== undefined) return null;
-    const { project } = planRestoreProjectDocumentVersionV1(fresh, refId, version.id, createId('library-doc-version'), Date.now(),
-      undefined, undefined, thumbnail ?? undefined);
-    return project && { ...project, documents: project.documents.map(item => item.id === refId ? { ...item, title: ref.title } : item) };
+    return planRestoreProjectDocumentVersionV1(fresh, refId, version.id, createId('library-doc-version'), Date.now(),
+      undefined, undefined, thumbnail ?? undefined).project;
   }, 'version-eviction');
-  if (written.status !== 'changed') return false;
+  if (written.status !== 'changed') return 'changed-since';
   refreshProjectPhotoCache(written.project);
-  return true;
+  return 'changed';
 }
 
 /** A linked photo's original is its file: it is stored as the new head, and the edit is archived like any earlier head. */
@@ -110,7 +112,9 @@ async function toOriginal(projectId: string, createdAt: number, refId: string): 
     if (projectUnsavedPhotoIds(project, tabs, activeTabId, editor.document, editor.dirty).has(refId)) throw new LeftAlone(COPY.unsaved);
     const version = originalVersion(ref);
     if (version) {
-      if (!await swapHead(projectId, createdAt, refId, edit, version.tileDocumentId)) throw new LeftAlone(COPY.changed);
+      const swapped = await swapHead(projectId, createdAt, refId, edit, version.tileDocumentId);
+      if (swapped === 'picture-missing') throw new LeftAlone(COPY.pictureMissing);
+      if (swapped !== 'changed') throw new LeftAlone(COPY.changed);
       return { refId, edit, original: version.tileDocumentId };
     }
     const source = projectExportOriginalSource(ref);
@@ -127,7 +131,7 @@ async function moveHeads(projectId: string, createdAt: number, moves: readonly H
   for (const { refId, edit, original } of moves) {
     if (!storedProject(projectId, createdAt)?.documents.some(ref => ref.id === refId)) { missing += 1; continue; }
     const moved = await withProjectPhotoWrite(projectId, refId, () => swapHead(projectId, createdAt, refId, back ? original : edit, back ? edit : original));
-    if (moved === true) restored += 1; else changedSince += 1;
+    if (moved === 'changed') restored += 1; else changedSince += 1;
   }
   await followProjectPhotos(projectId, new Set(moves.map(({ refId }) => refId)));
   return { status: storedProject(projectId, createdAt) ? 'done' : 'gone', restored, changedSince, missing };

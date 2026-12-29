@@ -5,6 +5,8 @@ import {
   captureDeliveryHeads,
   deliveredPhotoIds,
   diffProjectDeliveryState,
+  isAsDelivered,
+  photoDeliveredWitness,
   photoDeliveryHeadWitness,
   readProjectDeliveryHeads,
   recordProjectDeliveryHeads,
@@ -40,7 +42,29 @@ describe('photoDeliveryHeadWitness', () => {
     expect(photoDeliveryHeadWitness({ ...base, revisionAtAdd: 4 })).not.toBe(witness);
     expect(photoDeliveryHeadWitness({ ...base, versions: [{ id: 'v1' } as never] })).not.toBe(witness);
     expect(photoDeliveryHeadWitness({ ...base, width: 999 })).not.toBe(witness);
+    // Safety copies and paid sets ask only for the picture: a rename is not a new one.
+    expect(photoDeliveryHeadWitness({ ...base, title: '4821-1.jpg', product: { sku: '4821' } })).toBe(witness);
+    const delivered = photoDeliveredWitness(base);
+    expect(isAsDelivered(base, delivered)).toBe(true);
+    expect(isAsDelivered({ ...base, title: '4821-1.jpg' }, delivered)).toBe(false);
+    expect(isAsDelivered({ ...base, product: { sku: '4821' } }, delivered)).toBe(false);
+    // An entry stored before names counted still says "not changed".
+    expect(isAsDelivered(base, witness)).toBe(true);
+    expect(isAsDelivered({ ...base, width: 999 }, witness)).toBe(false);
+    expect(isAsDelivered(base, undefined)).toBe(false);
     expect(witness).toMatch(/^[0-9a-z]{1,16}$/);
+  });
+
+  it('marks photos changed after renaming or renumbering, without storing names or codes', () => {
+    const refs = [photo(1, { title: '4702-1', product: { sku: '4702' } }), photo(2, { title: '4900-1', product: { sku: '4900' } })];
+    expect(record(refs)).toBe(true);
+    const renamed = [photo(1, { title: '4821-1', product: { sku: '4821' } }), refs[1]!];
+    const state = diffProjectDeliveryState(renamed, readProjectDeliveryHeads(project.projectId, project.projectCreatedAt));
+    expect(state.changedOrNew.map(ref => ref.id)).toEqual(['photo-1']);
+    expect(state.unchangedExportedCount).toBe(1);
+    const raw = localStorage.getItem(PROJECT_DELIVERY_LEDGER_KEY)!;
+    expect(raw).not.toContain('4702');
+    expect(raw).not.toContain('4821');
   });
 });
 

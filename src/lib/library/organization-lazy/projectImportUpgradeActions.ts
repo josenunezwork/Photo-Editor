@@ -8,6 +8,7 @@ import {
   mutateProjectTileReferences,
 } from '@/lib/library/libraryDb';
 import {
+  isVersionShelfFull,
   planCapacitySafeProjectDocumentVersionV1,
   type CapacitySafeVersionRefusalV1,
 } from '@/lib/library/libraryVersionActions';
@@ -115,6 +116,7 @@ export interface ImportUpgradeUndoHeadState {
   readonly replacedSource?: LibraryPhotoReplacement;
   readonly sourceByteHash?: string;
   readonly importedSnapshot?: LibraryImportedSnapshotProvenance;
+  readonly headPinned?: true;
 }
 
 export interface ImportUpgradeUndoEntry {
@@ -356,8 +358,7 @@ export async function replaceProjectImportUpgrades(
           || (existingReplacedSource?.lineage?.maxEpoch ?? 0) >= MAX_REPLACEMENT_EPOCHS) {
           return COPY.refusal.tooManyPinnedVersions;
         }
-        const unpinnedCount = existingVersions.filter(version => !version.pinned).length;
-        if (unpinnedCount + 1 > MAX_DOCUMENT_VERSIONS) {
+        if (isVersionShelfFull(existingRef, MAX_DOCUMENT_VERSIONS)) {
           return COPY.refusal.versionsFull;
         }
 
@@ -599,6 +600,7 @@ export async function replaceProjectImportUpgrades(
               ...(priorReplacedSource !== undefined ? { replacedSource: structuredClone(priorReplacedSource) } : {}),
               ...(liveExisting.sourceByteHash !== undefined ? { sourceByteHash: liveExisting.sourceByteHash } : {}),
               ...(liveExisting.importedSnapshot !== undefined ? { importedSnapshot: structuredClone(liveExisting.importedSnapshot) } : {}),
+              ...(liveExisting.headPinned ? { headPinned: true as const } : {}),
             };
 
             return {
@@ -748,6 +750,7 @@ function applyUndoHeadState(
     replacedSource?: LibraryPhotoReplacement;
     sourceByteHash?: string;
     importedSnapshot?: LibraryImportedSnapshotProvenance;
+    headPinned?: true;
   } = {
     ...liveExisting,
     source: structuredClone(priorHeadState.source),
@@ -777,6 +780,8 @@ function applyUndoHeadState(
   else delete next.sourceByteHash;
   if (priorHeadState.importedSnapshot !== undefined) next.importedSnapshot = structuredClone(priorHeadState.importedSnapshot);
   else delete next.importedSnapshot;
+  if (priorHeadState.headPinned) next.headPinned = true;
+  else delete next.headPinned;
   return next;
 }
 

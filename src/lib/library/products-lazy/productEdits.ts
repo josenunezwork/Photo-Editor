@@ -55,7 +55,7 @@ function withSheet(project: LibraryProject, products: readonly LibraryProductDet
 /** The new details over the stored row: a field another build added to it stays. */
 function overStored(stored: unknown, next: LibraryProductDetails): LibraryProductDetails {
   if (!isRecord(stored)) return next;
-  const { id: _id, name: _name, code: _code, variant: _variant, note: _note, ...added } = stored;
+  const { id: _id, name: _name, code: _code, variant: _variant, note: _note, notInList: _notInList, ...added } = stored;
   return { ...added, ...next };
 }
 
@@ -91,13 +91,13 @@ export function productDetails(id: string, fields: ProductFields): LibraryProduc
 }
 
 /**
- * Stores the product on its photos: the group, and the code as the photo's SKU where the photo has none or still has
- * the product's earlier one. A SKU a product list gave the photo stays.
+ * Stores the product on its photos: the group, and the code as the photo's SKU where the photo has none, still has
+ * the product's earlier one, or still carries another product's code from this sheet. A SKU of its own stays.
  */
-function onPhoto(photo: LibraryDocumentRef, product: LibraryProductDetails, earlierCode: string | null): LibraryDocumentRef {
+function onPhoto(photo: LibraryDocumentRef, product: LibraryProductDetails, earlierCode: string | null, sheetCodes?: ReadonlySet<string>): LibraryDocumentRef {
   const next: LibraryDocumentRef = { ...photo, productFamily: { kind: 'family', id: product.id, label: product.name } };
   const sku = photo.product?.sku;
-  if (sku !== undefined && sku !== earlierCode) return next;
+  if (sku !== undefined && sku !== earlierCode && !sheetCodes?.has(sku)) return next;
   const { sku: _earlier, ...rest } = photo.product ?? {};
   const details = product.code ? { ...rest, sku: product.code } : rest;
   if (Object.keys(details).length > 0) next.product = details; else delete next.product;
@@ -123,9 +123,11 @@ export function saveProduct(project: LibraryProject, row: Pick<ProductRow, 'id' 
   const product = productDetails(freeFamilyId(project, row), fields);
   if (!product) return project;
   const products = rawProducts(project);
-  const stored = products.find(row => isRecord(row) && row.id === product.id);
-  const next = withSheet(project, withProduct(products, product.id, overStored(stored, product)), rawShots(project));
-  return editPhotos(next, ids, photo => onPhoto(photo, product, row.code));
+  const stored = products.find(entry => isRecord(entry) && entry.id === product.id);
+  const kept = isRecord(stored) && stored.notInList === true ? { ...product, notInList: true as const } : product;
+  const sheetCodes = new Set(readProductSheet(project).products.flatMap(entry => (entry.code ? [entry.code] : [])));
+  const next = withSheet(project, withProduct(products, product.id, overStored(stored, kept)), rawShots(project));
+  return editPhotos(next, ids, photo => onPhoto(photo, kept, row.code, sheetCodes));
 }
 
 /**
@@ -181,8 +183,13 @@ export function setPhotoShots(project: LibraryProject, shots: ReadonlyMap<string
 
 export interface ProductPlacement { readonly product: LibraryProductDetails; readonly photoIds: readonly string[]; readonly earlierCode: string | null }
 
+export interface PlaceProductsOptions {
+  /** Mark saved products absent from `placements` as not in the imported list, and clear the mark on those present. */
+  readonly markUnlisted?: boolean;
+}
+
 /** Saves many products at once and puts the listed photos in them. */
-export function placeProducts(project: LibraryProject, placements: readonly ProductPlacement[]): LibraryProject {
+export function placeProducts(project: LibraryProject, placements: readonly ProductPlacement[], options?: PlaceProductsOptions): LibraryProject {
   const byPhoto = new Map<string, ProductPlacement>();
   for (const placement of placements) for (const id of placement.photoIds) byPhoto.set(id, placement);
   const ids = new Set(byPhoto.keys());
@@ -190,13 +197,33 @@ export function placeProducts(project: LibraryProject, placements: readonly Prod
   const products = [...rawProducts(project)];
   const at = new Map<unknown, number>();
   products.forEach((row, index) => { if (isRecord(row) && !at.has(row.id)) at.set(row.id, index); });
+  const placedIds = new Set<string>();
   for (const { product } of placements) {
+    placedIds.add(product.id);
     const index = at.get(product.id);
-    if (index === undefined) { at.set(product.id, products.length); products.push(product); } else products[index] = overStored(products[index], product);
+    if (index === undefined) { at.set(product.id, products.length); products.push(product); }
+    else {
+      const existing = products[index];
+      const next = !options?.markUnlisted && isRecord(existing) && existing.notInList === true ? { ...product, notInList: true as const } : product;
+      products[index] = overStored(existing, next);
+    }
   }
+  if (options?.markUnlisted) {
+    const valid = new Set(readProductSheet(project).products.map(row => row.id));
+    for (const [id, index] of at) {
+      if (typeof id !== 'string' || placedIds.has(id) || !valid.has(id)) continue;
+      const existing = products[index];
+      if (isRecord(existing) && existing.notInList !== true) products[index] = { ...existing, notInList: true };
+    }
+  }
+  const sheetProducts = readProductSheet(project).products;
+  const codes = new Map(sheetProducts.map(row => [row.id, row.code]));
+  const sheetCodes = new Set(sheetProducts.flatMap(row => (row.code ? [row.code] : [])));
   return editPhotos(withSheet(project, products, rawShots(project)), ids, photo => {
     const { product, earlierCode } = byPhoto.get(photo.id)!;
-    return onPhoto(photo, product, earlierCode);
+    // The code of the product it leaves (or any product in the sheet) is not its own: kept, exports would file it under that number.
+    const leaving = codes.get(familyIdOf(photo) ?? '');
+    return onPhoto(photo, product, leaving !== undefined && photo.product?.sku === leaving ? leaving : earlierCode, sheetCodes);
   });
 }
 

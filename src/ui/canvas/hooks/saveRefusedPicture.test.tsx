@@ -32,6 +32,9 @@ vi.mock('@/lib/export/exportFormats', async (original) => ({ ...await original<t
 vi.mock('@/ui/canvas/snapshot/snapshotEncode', async (original) => ({ ...await original<typeof import('@/ui/canvas/snapshot/snapshotEncode')>(), prepareBoundedPngSource: ({ width, height }: { width: number; height: number }) => ({ canvas: null, width, height }) }));
 vi.mock('@/ui/canvas/snapshot/photoThumbnailEncode', async (original) => ({ ...await original<typeof import('@/ui/canvas/snapshot/photoThumbnailEncode')>(), encodeStoredPicture: async () => 'data:image/png;base64,YQ==' }));
 
+// The stand-in for IndexedDB hands bytes back as Node's Uint8Array, which jsdom's does not know; a browser has only one kind.
+Object.defineProperty(Uint8Array, Symbol.hasInstance, { value: (value: unknown) => Object.prototype.toString.call(value) === '[object Uint8Array]' });
+
 const editor = useEditorStore.getState(), library = useLibraryStore.getState();
 const pixels = (value: number) => ({ width: 2, height: 2, data: new Uint8Array(16).fill(value) });
 let document: Document;

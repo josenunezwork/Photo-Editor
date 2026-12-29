@@ -20,6 +20,7 @@ import { noteAnsweredWithoutModel, noteObjectModelRefusal } from '@/lib/segmenta
 import type { ProjectMethodSourceHead } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { sha256Text } from '@/lib/automation/core/digest';
+import { STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import * as methodRunner from '@/lib/automation/generalImage/methodLocalRunner';
 import { editMethodVersion } from '@/lib/automation/generalImage/methodVersionModel';
@@ -437,6 +438,27 @@ describe('project method runs', () => {
     expect(s.publication.publish).not.toHaveBeenCalled();
     expect((await projectMethodResultRows(s.database, 'method-job'))[0]!.state).toBe('changed');
     expect(await keepProjectMethodResults('method-job', [0], { database: s.database, ...s.publication })).toEqual(['kept']);
+  });
+
+  it('keeps the next photo when one is too large, and stops only when the device refuses a write', async () => {
+    const s = await methodJobTestSetup();
+    await s.coordinator.runNext();
+    const ports = { database: s.database, ...s.publication };
+    let asked = 0;
+    expect(await keepProjectMethodResults('method-job', [0, 1], { ...ports,
+      refusePublication: async () => asked++ === 0 ? 'keep-storage' as const : null })).toEqual(['keep-storage', 'kept']);
+
+    const full = await methodJobTestSetup();
+    await full.coordinator.runNext();
+    full.publication.publish.mockImplementation(async (_request, start) => {
+      expect(await start()).toBe(true);
+      const quota = new StorageFullError(STORAGE_FULL_OPERATION.keep);
+      throw new ProjectMethodNotPublishedError(quota.message, false, false, true, false, undefined, quota);
+    });
+    const outcomes = await keepProjectMethodResults('method-job', [0, 1], { database: full.database, ...full.publication });
+    expect(outcomes[0]).toBe('keep-storage');
+    expect(outcomes[1]).not.toBe('kept');
+    expect(full.publication.publish).toHaveBeenCalledOnce();
   });
 
   it('withdraws a Keep intent only when nothing was published, so the photo can be kept again', async () => {

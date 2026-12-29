@@ -257,6 +257,7 @@ async function execute(parsed: Exclude<ProjectManagementPanelCommand, ProjectLoo
         expectedVersionTileDocumentId: version.tileDocumentId, expectedVersionRevisionAtSave: version.revisionAtSave,
         expectedVersionSavedAt: version.savedAt,
       });
+      if (result.status === 'conflict' && result.reason === 'version-picture-missing') throw new Error(COPY.restoreVersionPictureMissing);
       if (result.status !== 'changed') throw new Error(COPY.restoreSourceChanged);
       store.applySyncProjectPostimage(result.project);
       return { ...base, documentIds: [ref.id], status: 'restored' };

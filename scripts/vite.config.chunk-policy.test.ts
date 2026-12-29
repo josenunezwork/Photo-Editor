@@ -355,7 +355,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
       expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain(path);
     }
     expect(manualChunkForPinnedSource('/project/src/lib/automation/agent/agentImageInspection.ts')).toBe('agent-run');
-    expect(manualChunkForPinnedSource('/project/src/lib/automation/agent/execution/agentExactResourceCommand.ts')).toBe('agent-run');
   });
 
   it('co-locates the asynchronous readback pieces fetched together for layer thumbnails', () => {
@@ -1379,6 +1378,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/directPicture.ts': ['agent-leaf', 'agent-image-core'],
   'src/lib/automation/generalImage/discovery.ts': ['agent-leaf', 'agent-image-core'],
   'src/lib/automation/generalImage/editScope.ts': ['project-method-contracts', 'agent-image-core'],
+  'src/lib/automation/generalImage/collectionJournalProblem.ts': ['agent-leaf', 'agent-image-core'],
   'src/lib/automation/generalImage/engineProblem.ts': ['agent-leaf', 'agent-image-core'],
   'src/lib/automation/generalImage/errors.ts': ['project-method-contracts', 'agent-image-core'],
   'src/lib/automation/generalImage/failureBrief.ts': ['agent-image-program', 'agent-image-core'],
@@ -1893,6 +1893,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/collection/CollectionIndividualControls.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/collection/CollectionInspection.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/collection/CollectionLearningOption.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/collection/CollectionJournalNotice.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/collection/CollectionMethodSettings.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/collection/CollectionNumericRepairHistory.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/collection/CollectionNumericRepairOption.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
@@ -2721,6 +2722,7 @@ it('keeps worker entrypoints out of the Ask UI barrel and keeps eager scheduling
   }
   expect(manualChunkForPinnedSource('/repo/src/lib/library/thumbnailBudget.ts')).toBe('worker-codec-core');
   expect(manualChunkForPinnedSource('/repo/src/lib/platform/tileStore.ts')).toBe('tile-store');
+  expect(manualChunkForPinnedSource('/repo/src/lib/platform/resourceIntegrityVerify.ts')).toBe('recovery-worker-client');
   expect(manualChunkForPinnedSource('/repo/src/lib/image/fastHeaderProbe.ts')).toBe('project-thumbnail-shared');
   expect(manualChunkForPinnedSource('/repo/src/lib/image/downsamplePixelBuffer.ts')).toBe('project-thumbnail-shared');
   expect(manualChunkForPinnedSource('/repo/src/lib/library/projectGridDerivativeStore.ts')).toBe('project-thumbnail-shared');

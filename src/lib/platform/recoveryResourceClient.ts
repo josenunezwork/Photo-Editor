@@ -415,39 +415,45 @@ export async function encodeRecoveryPixelResourceAsync(
   };
 }
 
+export type DecodeRecoveryPixelResourceOutcome =
+  | { readonly status: 'ok'; readonly decoded: DecodedRecoveryPixelResource }
+  | { readonly status: 'corrupt' }
+  | { readonly status: 'worker-failed' };
+
+export type VerifyRecoveryPixelResourceOutcome = 'ok' | 'corrupt' | 'worker-failed';
+
 /**
  * Inflates and verifies a stored recovery pixel resource in a background Worker pool
- * when available, falling back to the pure codec in non-Worker environments.
+ * when available, distinguishing a genuine content-check failure (`corrupt`) from a
+ * crashed worker whose transferred input bytes were lost (`worker-failed`).
  */
-export async function decodeRecoveryPixelResourceAsync(
+export async function decodeRecoveryPixelResourceOutcomeAsync(
   input: DecodeRecoveryPixelResourceInput & { readonly transferInput?: boolean },
-): Promise<DecodedRecoveryPixelResource | null> {
-  if (!canUseWorkers()) {
+): Promise<DecodeRecoveryPixelResourceOutcome> {
+  const decodeInline = async (readCompressed: () => Uint8Array): Promise<DecodeRecoveryPixelResourceOutcome> => {
+    // A detached or unreadable payload buffer reads as a corrupt row, never a throw.
     try {
       const { decodeRecoveryPixelResource } = await import('./recoveryResourceCodec');
-      return decodeRecoveryPixelResource(input);
+      const decoded = decodeRecoveryPixelResource({ ...input, compressed: readCompressed() });
+      return decoded ? { status: 'ok', decoded } : { status: 'corrupt' };
     } catch {
-      return null;
+      return { status: 'corrupt' };
     }
+  };
+
+  if (!canUseWorkers()) {
+    return decodeInline(() => input.compressed);
   }
 
   nextRequestId += 1;
   const requestId = nextRequestId;
+  const originalByteLength = input.compressed.byteLength;
   const payload = detachOwnedTransferBuffer(input.compressed, input.transferInput === true);
-  const decodeInline = async (): Promise<DecodedRecoveryPixelResource | null> => {
-    // A detached or unreadable payload buffer reads as a corrupt row (null), never a throw.
-    try {
-      const { decodeRecoveryPixelResource } = await import('./recoveryResourceCodec');
-      return decodeRecoveryPixelResource({ ...input, compressed: payloadBytes(payload) });
-    } catch {
-      return null;
-    }
-  };
   const slot = reserveLeastLoadedSlot(requestId);
   const worker = await resolveSlotWorker(slot);
   if (!worker) {
     slot.inFlight.delete(requestId);
-    return decodeInline();
+    return decodeInline(() => payloadBytes(payload));
   }
 
   try {
@@ -471,18 +477,106 @@ export async function decodeRecoveryPixelResourceAsync(
       },
       payload.transfer,
     );
-    if (response.type !== 'decoded' || !response.ok || !response.buffer || !response.format || !response.width || !response.height) {
-      return null;
+    if (response.type !== 'decoded') {
+      return { status: 'worker-failed' };
+    }
+    if (!response.ok) {
+      return { status: 'corrupt' };
+    }
+    if (!response.buffer || !response.format || !response.width || !response.height) {
+      return { status: 'worker-failed' };
     }
     return {
-      format: response.format,
-      width: response.width,
-      height: response.height,
-      data: new Uint8Array(response.buffer, response.byteOffset ?? 0, response.byteLength ?? response.buffer.byteLength),
+      status: 'ok',
+      decoded: {
+        format: response.format,
+        width: response.width,
+        height: response.height,
+        data: new Uint8Array(response.buffer, response.byteOffset ?? 0, response.byteLength ?? response.buffer.byteLength),
+      },
     };
   } catch (error) {
-    if (error instanceof NotDispatchedError) return decodeInline();
-    return null;
+    if (error instanceof NotDispatchedError) return decodeInline(() => payloadBytes(payload));
+    // When the caller kept ownership of its buffer (no transfer), retry inline before reporting worker loss.
+    if (input.transferInput !== true && input.compressed.byteLength === originalByteLength) {
+      return decodeInline(() => input.compressed);
+    }
+    return { status: 'worker-failed' };
+  }
+}
+
+/**
+ * Inflates and verifies a stored recovery pixel resource in a background Worker pool
+ * when available, falling back to the pure codec in non-Worker environments.
+ */
+export async function decodeRecoveryPixelResourceAsync(
+  input: DecodeRecoveryPixelResourceInput & { readonly transferInput?: boolean },
+): Promise<DecodedRecoveryPixelResource | null> {
+  const outcome = await decodeRecoveryPixelResourceOutcomeAsync(input);
+  return outcome.status === 'ok' ? outcome.decoded : null;
+}
+
+/**
+ * Verifies a stored recovery pixel resource's content hash in the Worker pool without
+ * transferring decoded pixels back to the calling thread.
+ */
+export async function verifyRecoveryPixelResourceAsync(
+  input: DecodeRecoveryPixelResourceInput & { readonly transferInput?: boolean },
+): Promise<VerifyRecoveryPixelResourceOutcome> {
+  const verifyInline = async (readCompressed: () => Uint8Array): Promise<'ok' | 'corrupt'> => {
+    try {
+      const { decodeRecoveryPixelResource } = await import('./recoveryResourceCodec');
+      return decodeRecoveryPixelResource({ ...input, compressed: readCompressed() }) ? 'ok' : 'corrupt';
+    } catch {
+      return 'corrupt';
+    }
+  };
+
+  if (!canUseWorkers()) {
+    return verifyInline(() => input.compressed);
+  }
+
+  nextRequestId += 1;
+  const requestId = nextRequestId;
+  const originalByteLength = input.compressed.byteLength;
+  const payload = detachOwnedTransferBuffer(input.compressed, input.transferInput === true);
+  const slot = reserveLeastLoadedSlot(requestId);
+  const worker = await resolveSlotWorker(slot);
+  if (!worker) {
+    slot.inFlight.delete(requestId);
+    return verifyInline(() => payloadBytes(payload));
+  }
+
+  try {
+    const response = await dispatchWorkerRequest(
+      slot,
+      worker,
+      {
+        type: 'decode',
+        requestId,
+        contentHash: input.contentHash,
+        format: input.format,
+        ...(input.recordVersion !== undefined ? { recordVersion: input.recordVersion } : {}),
+        width: input.width,
+        height: input.height,
+        rawByteLength: input.rawByteLength,
+        compression: input.compression,
+        compressedChecksum: input.compressedChecksum,
+        buffer: payload.buffer,
+        byteOffset: payload.byteOffset,
+        byteLength: payload.byteLength,
+        verifyOnly: true,
+      },
+      payload.transfer,
+    );
+    if (response.type !== 'decoded') return 'worker-failed';
+    return response.ok ? 'ok' : 'corrupt';
+  } catch (error) {
+    if (error instanceof NotDispatchedError) return verifyInline(() => payloadBytes(payload));
+    if (input.transferInput !== true && input.compressed.byteLength === originalByteLength) {
+      return verifyInline(() => input.compressed);
+    }
+    return 'worker-failed';
   }
 }
 

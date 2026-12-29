@@ -25,6 +25,7 @@ export const PROJECT_MANAGEMENT_COPY = {
   versionRefused: 'The version was not attached: the source changed or the saved-version limit was reached.',
   versionMissing: 'The saved version was not found in this project photo.',
   restoreProjectChanged: 'The project changed before the version could be restored.',
+  restoreVersionPictureMissing: 'This version’s picture is no longer on this device. The photo stays as it is.',
   restoreSourceChanged: 'The photo or saved version changed before restoration. Read the project and try again.',
   exportCanvasPending: 'Canvas actions are not ready for project export.',
   exportSourceMissing: 'The photo to export could not be opened, and nothing was changed. Reopen the project and try again.',

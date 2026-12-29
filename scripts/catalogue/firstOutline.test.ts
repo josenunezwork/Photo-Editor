@@ -39,7 +39,7 @@ async function shop(cutOff = false) {
   let made = 'first';
   const method = vi.fn(async (options: MethodRunOptions): Promise<MethodRunRow[]> => {
     const rows = await Promise.all(options.sources!.map(async (source): Promise<MethodRunRow> => ({ source, status: 'needs-check', sourceSha256: sha.get(source)!, originalUnchanged: true,
-      failures: options.draftsOnly ? [options.draftsOnly] : source === 'words.png' ? ['overlay-text'] : ['not-separated'], ...(source === 'mug.png' && !options.draftsOnly ? { holdReason: 'room-scene:lifestyle-source' as const } : {}),
+      failures: options.draftsOnly ? [options.draftsOnly] : source === 'words.png' ? ['overlay-text'] : ['not-separated'], ...(source !== 'words.png' && !options.draftsOnly ? { holdReason: 'room-scene:ground-not-plain' as const } : {}),
       outputs: options.draftsOnly ? [{ ...await picture(options.out, source, `${made} ${source}`), verified: true }] : [] })));
     await mkdir(options.out, { recursive: true });
     await writeFile(join(options.out, 'run.json'), '{"recurringCaptions":{"digest":null}}');
@@ -58,6 +58,9 @@ it('gives a photo held for its outline a picture to look at, keeps it held, and 
   expect(report).toMatchObject({ released: 1, held: 3, firstOutline: { asked: 1, shown: 1 } });
   expect(rowOf(report, 'mug.png')).toMatchObject({ status: 'held', route: null, outputs: [], draft: { stage: 'first-outline' } });
   for (const source of ['hand.png', 'words.png']) expect(rowOf(report, source).draft?.stage).toBe('prepare');
+  // The person seen on the way is what holds the photo, not its ground.
+  expect(rowOf(report, 'hand.png').reasons).toContain('room-scene:lifestyle-source');
+  expect(rowOf(report, 'mug.png').reasons).toContain('room-scene:ground-not-plain');
   // As Show the Product finishes it: nothing learned where the run had found nothing.
   expect(method.mock.lastCall![0]).toMatchObject({ sources: ['mug.png'], brandMarks: 'off' });
   expect(await packageCatalogueRelease({ release: out, dir: join(root, 'package') })).toMatchObject({ packagedPhotos: 1 });

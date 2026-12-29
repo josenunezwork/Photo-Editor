@@ -8,6 +8,7 @@ const NAME_FROM_CALLER: Readonly<Record<string, string>> = {
   'src/engine/documentResourcePage.ts: .open(name': 'the registered `gimpshop-resource-pages-` family',
   'src/lib/automation/spatial/spatialMaskStore.ts: .open(name': 'a factory; `databaseName` is scanned',
   'src/lib/platform/indexedDb.ts: .open(name': 'the shared opener; `databaseName` is scanned at each caller',
+  'src/lib/platform/resourceIntegrityVerify.ts: databaseName = store.databaseName': 'the tile store it checks, which is registered',
   'src/lib/platform/tileStore.ts: .open(databaseName': 'the tile store opener; its default and callers are scanned',
   'src/lib/platform/tileStore.ts: databaseName = this.databaseName': 'as above',
   'src/lib/hosted/localPrivacy.ts: .getDirectoryHandle(store.name': 'the erase, from the registry',
@@ -17,11 +18,14 @@ const NAME_FROM_CALLER: Readonly<Record<string, string>> = {
   'src/lib/automation/generalImage/collection/collectionFilesystem.ts: .getDirectoryHandle(name': 'a folder the person picked on disk',
   'src/lib/automation/generalImage/collection/collectionRevisionSource.ts: .getDirectoryHandle(written.groupDirectoryName': 'a folder the person picked on disk',
   'src/lib/library/safetyCopies/safetyCopyFolder.ts: .getDirectoryHandle(name': 'a folder the person picked on disk',
+  'src/ui/hub/pickFolderAsProject.ts: .getDirectoryHandle(entry.name': 'a folder the person picked on disk',
   'src/lib/export/pngSizePack/browserDirectory.ts: .getDirectoryHandle(name': 'a folder the person picked on disk',
-  'src/lib/export/pngSizePack/delivery.ts: .getDirectoryHandle(receipt.directory': 'a folder the person picked on disk',
+  'src/lib/export/pngSizePack/delivery.ts: .getDirectoryHandle(directoryName': 'a folder the person picked on disk',
   'src/ui/projects/batch-export-review-lazy/batchExportDelivery.ts: .getDirectoryHandle(folder': 'a folder the person picked on disk',
   'src/ui/projects/batch-export-review-lazy/batchExportDelivery.ts: .getDirectoryHandle(run.folderName': 'a folder the person picked on disk',
   'src/ui/projects/batch-export-review-lazy/replaceOwnExports.ts: .getDirectoryHandle(name': 'a subfolder of the folder the person picked',
+  'src/ui/projects/batch-export-review-lazy/replaceOwnExports.ts: .getDirectoryHandle(part': 'a subfolder of the folder the person picked',
+  'src/ui/projects/destinations/window/projectsDestinationsPlan.ts: .getDirectoryHandle(entry.folderName': 'a subfolder of the folder the person picked',
   'src/ui/projects/project-methods-lazy/ProjectRoleMethods.tsx: .getDirectoryHandle(folderName': 'a folder the person picked on disk',
 };
 

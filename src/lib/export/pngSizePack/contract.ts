@@ -13,6 +13,8 @@ export interface Outcome {
   id: string; sourceIndex: number; targetIndex: number; sourceName: string; target: Target;
   state: 'pending' | 'ready' | 'held'; reason?: string; sourceHash?: string;
   duplicateOf?: number; filename?: string; hash?: string; bytes?: Uint8Array<ArrayBuffer>;
+  /** Saved byte count when written directly to a folder and freed from memory. */
+  byteLength?: number;
 }
 export type WorkerReply = { generation: string; outcome: Outcome } | { generation: string; done: true } | { generation: string; failed: true };
 export function dimensions(width: number, height: number, kind: 'source' | 'target'): void {

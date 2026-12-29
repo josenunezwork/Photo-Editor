@@ -34,6 +34,7 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeImageSurface } from './decodeImageSurface';
 import type { ForeignImageDecodeReply, ForeignImageDecodeRequest } from './decodeWorkerClient';
 import { sniffForeignImageFile, type ForeignImageFormat } from './foreignImageFormat';
+import { heicPictureCutOff } from './heicPictureData';
 import { extractIsobmffColorProfile, validIccProfile } from './isobmffColorProfile';
 import { iccProfileForNclx } from './nclxColorProfile';
 import { storedPngParts } from './storedPng';
@@ -116,7 +117,7 @@ type NativeHeicResult =
  */
 async function tryNativeHeicPixels(
   file: File,
-  options: { maxTextureSize?: number; includeProfile: boolean },
+  options: { maxTextureSize?: number; includeProfile: boolean; bytes?: Uint8Array },
 ): Promise<NativeHeicResult> {
   if (!await canTryNativeHeic()) return { tried: false, pixels: null };
   const source = file.type === 'image/heic' || file.type === 'image/heif' ? file : new Blob([file], { type: 'image/heic' });
@@ -150,7 +151,7 @@ async function tryNativeHeicPixels(
     }
     if (!data) return { tried: false, pixels: null };
     nativeHeicSupport = true;
-    const iccProfile = options.includeProfile ? extractHeicColorProfile(new Uint8Array(await file.arrayBuffer())) : null;
+    const iccProfile = options.includeProfile ? extractHeicColorProfile(options.bytes ?? new Uint8Array(await file.arrayBuffer())) : null;
     return { tried: true, pixels: { width, height, data }, iccProfile };
   } finally {
     bitmap.close();
@@ -226,9 +227,11 @@ async function convertProfiledPixelsInPlace(file: File, image: DecodedHeic, iccP
 export async function decodeForeignImageForOpen(request: ForeignImageDecodeRequest): Promise<ForeignImageDecodeReply> {
   const { file, maxTextureSize, browserColour } = request;
   const format = await sniffForeignImageFile(file) ?? 'heic';
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (format === 'heic' && heicPictureCutOff(bytes)) throw new ForeignImageDecodeError(CANNOT_DECODE);
   let triedNative = false;
   if (format === 'heic' && request.foreign !== 'png' && !browserColour) {
-    const native = await tryNativeHeicPixels(file, { maxTextureSize, includeProfile: true });
+    const native = await tryNativeHeicPixels(file, { maxTextureSize, includeProfile: true, bytes });
     triedNative = native.tried;
     if (native.pixels) {
       return {
@@ -237,7 +240,7 @@ export async function decodeForeignImageForOpen(request: ForeignImageDecodeReque
       };
     }
   }
-  const image = await decodeForeignBytes(new Uint8Array(await file.arrayBuffer()), format);
+  const image = await decodeForeignBytes(bytes, format);
   if (triedNative && nativeHeicSupport === null) nativeHeicSupport = false;
   const { width, height, iccProfile } = image;
   const overLimit = Boolean(maxTextureSize) && (width > maxTextureSize! || height > maxTextureSize!);
@@ -283,13 +286,15 @@ export async function decodeForeignImageToSrgbPixels(
     if (converted) return converted;
   }
   const format = await sniffForeignImageFile(file) ?? 'heic';
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (format === 'heic' && heicPictureCutOff(bytes)) throw new ForeignImageDecodeError(CANNOT_DECODE);
   let triedNative = false;
   if (format === 'heic') {
-    const native = await tryNativeHeicPixels(file, { includeProfile: false });
+    const native = await tryNativeHeicPixels(file, { includeProfile: false, bytes });
     triedNative = native.tried;
     if (native.pixels) return native.pixels;
   }
-  const image = await decodeForeignBytes(new Uint8Array(await file.arrayBuffer()), format);
+  const image = await decodeForeignBytes(bytes, format);
   if (triedNative && nativeHeicSupport === null) nativeHeicSupport = false;
   if (!image.iccProfile) return { width: image.width, height: image.height, data: image.data };
   const converted = await convertProfiledPixelsInPlace(file, image, image.iccProfile);
@@ -333,7 +338,7 @@ interface HeifImage {
   free(): void;
 }
 interface HeifChannel { id: unknown; stride: number; width: number; height: number; data: Uint8Array }
-interface HeifDecoded { code?: unknown; image?: unknown; channels?: HeifChannel[] }
+interface HeifDecoded { code?: unknown; image?: HeifPointer; channels?: HeifChannel[] }
 interface HeifDecoder { decoder: unknown; decode(bytes: Uint8Array): HeifImage[] }
 interface LibHeif {
   HeifDecoder: new () => HeifDecoder;
@@ -344,6 +349,7 @@ interface LibHeif {
   heif_js_decode_image2(handle: unknown, colorspace: unknown, chroma: unknown): HeifDecoded | Promise<HeifDecoded> | null;
   heif_image_release(image: unknown): void;
   heif_context_free(context: unknown): void;
+  _heif_image_get_decoding_warnings?(image: number, firstWarningIdx: number, outWarnings: number, maxOutputBufferEntries: number): number;
   _heif_image_handle_get_raw_color_profile_size(handle: number): number;
   _heif_image_handle_get_raw_color_profile(error: number, handle: number, out: number): void;
   _heif_image_handle_get_nclx_color_profile?(error: number, handle: number, out: number): void;
@@ -367,6 +373,7 @@ function loadLibheif(): Promise<LibHeif> {
 }
 
 export async function decodeHeic(bytes: Uint8Array): Promise<DecodedHeic> {
+  if (heicPictureCutOff(bytes)) throw new ForeignImageDecodeError(CANNOT_DECODE);
   const lib = await loadLibheif();
   try {
     const decoded = await decodeWith(lib, bytes);
@@ -396,6 +403,7 @@ async function decodeWith(lib: LibHeif, bytes: Uint8Array): Promise<DecodedHeic>
     const result = await lib.heif_js_decode_image2(image.handle, lib.heif_colorspace.heif_colorspace_RGB, lib.heif_chroma.heif_chroma_interleaved_RGBA);
     if (!result || result.code || !result.channels) throw new ForeignImageDecodeError(CANNOT_DECODE);
     try {
+      if (hasUnreadTile(lib, result.image?.$$?.ptr)) throw new ForeignImageDecodeError(CANNOT_DECODE);
       const channel = result.channels.find(each => each.id === lib.heif_channel.heif_channel_interleaved);
       const rowBytes = width * 4;
       if (!channel || channel.width !== width || channel.height !== height || channel.stride < rowBytes
@@ -416,6 +424,27 @@ async function decodeWith(lib: LibHeif, bytes: Uint8Array): Promise<DecodedHeic>
     // `HeifDecoder` frees its context only when it decodes again, so a decoder used once would
     // keep the context and its copy of the whole file in the heap for the life of the page.
     if (decoder.decoder) { lib.heif_context_free(decoder.decoder); decoder.decoder = null; }
+  }
+}
+
+/** `heif_error_Decoder_plugin_error`: the video decoder gave up on a tile. */
+const TILE_NOT_DECODED = 7;
+
+/**
+ * libheif paints a tile it could not decode in one flat color, calls the picture decoded and lists the tile's error among
+ * the picture's warnings. Every other warning is about a whole picture, such as two color descriptions that differ.
+ */
+function hasUnreadTile(lib: LibHeif, image: number | undefined): boolean {
+  const count = image ? lib._heif_image_get_decoding_warnings?.(image, 0, 0, 0) ?? 0 : 0;
+  if (!image || count === 0) return false;
+  const list = lib._malloc(count * 12); // struct heif_error { int32 code; int32 subcode; const char* message }
+  if (!list) return false;
+  try {
+    lib._heif_image_get_decoding_warnings!(image, 0, list, count);
+    const view = new DataView(lib.HEAPU8.buffer, lib.HEAPU8.byteOffset + list, count * 12);
+    return Array.from({ length: count }, (_, i) => view.getInt32(i * 12, true)).includes(TILE_NOT_DECODED);
+  } finally {
+    lib._free(list);
   }
 }
 

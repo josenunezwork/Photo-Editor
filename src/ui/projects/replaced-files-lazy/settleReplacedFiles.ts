@@ -88,7 +88,7 @@ async function settle(project: ProjectKey, ref: LibraryDocumentRef, fields: Sett
 
 async function moveHead({ createdAt, id }: ProjectKey, refId: string, from: string, to: string): Promise<LibraryDocumentRef> {
   const moved = await withProjectPhotoWrite(id, refId, () => swapHead(id, createdAt, refId, from, to));
-  const ref = moved === true ? (await loadProjectStrict(id))?.documents.find((item) => item.id === refId) : undefined;
+  const ref = moved === 'changed' ? (await loadProjectStrict(id))?.documents.find((item) => item.id === refId) : undefined;
   if (!ref) throw new PhotoRefused(COPY.refused.changed);
   return ref;
 }

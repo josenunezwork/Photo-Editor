@@ -45,13 +45,21 @@ export const PROJECT_EXPORT_ACTIVITY_COPY = {
     const doneLabel = desktop ? DESKTOP_DONE[delivery] : WEB_DONE[delivery];
     const ofTotal = `${countText(requested)} of ${countNoun(total, 'photo')}`;
     switch (status) {
-      case 'complete': return `${deliveryLabel} · ${countNoun(total, 'photo')}`;
+      case 'complete': {
+        if (receipt.skippedExisting) {
+          const already = `${countText(receipt.skippedExisting)} ${receipt.skippedExisting === 1 ? 'was' : 'were'} already there`;
+          return requested > 0 ? `${deliveryLabel} · ${countText(requested)} saved · ${already}` : `${deliveryLabel} · ${already}`;
+        }
+        return `${deliveryLabel} · ${countNoun(total, 'photo')}`;
+      }
       case 'partial': return `${deliveryLabel} · ${ofTotal}`;
       case 'failed': return `Export failed · ${ofTotal} ${doneLabel}`;
       case 'stopped': return `Export stopped · ${ofTotal} ${doneLabel}`;
       case 'unconfirmed': return `Export unconfirmed · ${ofTotal} ${doneLabel}`;
-      // A download handed over as the page closed may never have been saved, on desktop either: only a folder write is proven.
-      case 'interrupted': return `Export interrupted · ${ofTotal} ${WEB_DONE[delivery]}`;
+      // A browser close can outrun the last localStorage flush, so a positive count is a lower bound until verified.
+      case 'interrupted': return requested > 0
+        ? `Export interrupted · at least ${ofTotal} ${WEB_DONE[delivery]}`
+        : `Export interrupted · ${ofTotal} ${WEB_DONE[delivery]}`;
     }
   },
   /** Counts that kept the attempt from being complete; empty for a complete attempt. */

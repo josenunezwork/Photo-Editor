@@ -566,6 +566,12 @@ export function countSubjectMattePieces(mask: Uint8Array, width: number, height:
   return significantSubjectMatte(mask, width, height).significant.length;
 }
 
+/** The second largest piece of a matte as a share of the largest: 0 for one piece. It says what a hold is about; it admits nothing. */
+export function secondPieceShare(mask: Uint8Array, width: number, height: number): number {
+  const [first = 0, second = 0] = significantSubjectMatte(mask, width, height).significant.map(piece => piece.pixels).sort((a, b) => b - a);
+  return first ? second / first : 0;
+}
+
 /**
  * When a small detached piece of a plain-backdrop matte reads as a corner logo or badge rather than a second product.
  * Measured on drawn corner badges (11% of the short edge, inset 3%) over 1000 px to 24 MP sources: 0.4-1.1% of the

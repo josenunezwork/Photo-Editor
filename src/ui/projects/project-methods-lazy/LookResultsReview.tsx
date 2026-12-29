@@ -1932,9 +1932,6 @@ function ReviewJob({ jobId, project, fixKinds = NO_FIX_KINDS, actions, footerHos
   const readyUndone = new Set<number>();
   const repeatOperations = new Map<number, string>();
   const passing: number[] = [];
-  let remainingBytes = availableBytes;
-  let repeatBytes = availableBytes;
-  let spaceExcluded = 0;
   for (const row of prepared) {
     const { ordinal } = row;
     if (!terminal || row.state === 'kept') continue;
@@ -1955,11 +1952,11 @@ function ReviewJob({ jobId, project, fixKinds = NO_FIX_KINDS, actions, footerHos
       else if (typeof estimate === 'number' && availableBytes != null && message !== COPY.keepOutcome['keep-check-unavailable']) readyUndone.add(ordinal);
       else refusals.set(ordinal, 'keep-check-unavailable');
       // Offscreen cards defer candidate reads. Repeat Keep checks the source and draft again at publication.
+      // Never cut the list by the uncompressed sum: stored photos compress ~10x and browsers report sliding quotas.
       if (row.undoneOperationId && scope && !refusals.has(ordinal) && !isProjectPhotoConflictMessage(message ?? null)
-        && typeof estimate === 'number' && repeatBytes != null && estimate <= repeatBytes
+        && typeof estimate === 'number' && availableBytes != null && estimate <= availableBytes
         && message !== COPY.keepOutcome['keep-storage'] && message !== COPY.keepOutcome['keep-check-unavailable']) {
         repeatOperations.set(ordinal, row.undoneOperationId);
-        repeatBytes -= estimate;
       }
       continue;
     }
@@ -1972,13 +1969,9 @@ function ReviewJob({ jobId, project, fixKinds = NO_FIX_KINDS, actions, footerHos
     if (!terminal || row.state !== 'changed' || held.has(ordinal)) continue;
     const estimate = keepChecks.get(ordinal);
     const message = messageForRow(messages, row);
-    if (typeof estimate !== 'number' || remainingBytes == null || isProjectPhotoConflictMessage(message ?? null)) continue;
-    if (estimate > remainingBytes) {
-      spaceExcluded++;
-    } else if (!refusals.has(ordinal)) {
-      passing.push(ordinal);
-      remainingBytes -= estimate;
-    }
+    if (typeof estimate !== 'number' || availableBytes == null || isProjectPhotoConflictMessage(message ?? null)) continue;
+    // Start every individually fitting photo; each Keep checks real room (`refusePublication`) and stops if refused.
+    if (!refusals.has(ordinal)) passing.push(ordinal);
   }
   const blockedByStaleRun = job?.outcome?.kind === 'failed' && job.outcome.error === COPY.staleRun;
   const blockedByStaleLook = blockedByStaleRun || (job?.outcome?.kind === 'failed' && job.outcome.error === COPY.staleLook);
@@ -2889,7 +2882,8 @@ function ReviewJob({ jobId, project, fixKinds = NO_FIX_KINDS, actions, footerHos
         {terminal && !(paused && keptCounts.total === 0) && activity?.kind !== 'keep' ? <p className="focus-ring rounded text-[12px] tabular-nums text-primary" id="method-review-keep-status" ref={bindReviewKeepStatus} role="status" tabIndex={-1}>
           {keepStatus}
         </p> : null}
-        {terminal && spaceExcluded > 0 ? <p className="text-[12px] text-secondary" role="status">{COPY.bulkStorageFit(passing.length, passing.length + spaceExcluded)}</p> : null}
+        {terminal && !activity && keepSummary && keepSummary.requested > 1 && keepSummary.notKept.some(entry => entry.outcome === 'keep-storage')
+          ? <p className="text-[12px] text-secondary" role="status">{COPY.bulkStorageFit(keepSummary.kept, keepSummary.requested)}</p> : null}
         {holds.unreadable ? <p className="text-[12px] text-primary" role="status">{REVIEW_COPY.holdsUnreadable}</p> : null}
         {unsavedHolds.size > 0 ? <p className="text-[12px] text-primary" role="status">{REVIEW_COPY.holdNotSaved}</p> : null}
         {/* The not-yet-seen rule is Keep All Ready's description and tooltip, not a line of its own. */}

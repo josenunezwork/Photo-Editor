@@ -209,8 +209,11 @@ export async function keepProjectMethodResults(jobId: string, ordinals: readonly
   const checkedLooks = new WeakMap<GeneralImageMethodVersion, Promise<void>>();
   const renameChecks = new Map<string, Promise<boolean>>();
   let pool: import('./projectMethodBatchPool').ProjectMethodBatchPool | undefined;
+  // Only a write the device refused ends the rest: one photo too large to keep says nothing about the next.
+  let storageStopped = false;
   const keepPorts: ActiveProjectMethodKeepPorts = {
     ...ports,
+    onStorageRefusal: (ordinal, message) => { storageStopped = true; ports.onStorageRefusal?.(ordinal, message); },
     readSavedLooks: preparation?.lookahead ? createProjectMethodReader() : readProjectMethods,
     onlyRenamed: (earlier, later) => {
       // A digest names one verified definition, so one comparison serves every photo of this Keep.
@@ -246,9 +249,10 @@ export async function keepProjectMethodResults(jobId: string, ordinals: readonly
   };
   let firstCommitted = false;
   let done = 0;
+  const keepStopping = () => stopping() || storageStopped;
   const remaining = new Set(selected.keys());
   const batch = !ports.durableLibraryJournal && onProgress && selected.length > 1
-    ? createProjectMethodJournalBatch(jobId, ports.database, 'keep.journal-commit', ports.onStorageRefusal) : null;
+    ? createProjectMethodJournalBatch(jobId, ports.database, 'keep.journal-commit', keepPorts.onStorageRefusal) : null;
   const tried: number[] = [];
   let refused: ReadonlySet<number> | undefined;
   const pending = new Set<Promise<void>>();
@@ -257,30 +261,30 @@ export async function keepProjectMethodResults(jobId: string, ordinals: readonly
   try {
     while (remaining.size) {
       if (pending.size >= (preparation?.lookahead ?? 1)) await Promise.race(pending);
-      if (stopping() || failed) break;
+      if (keepStopping() || failed) break;
       const { index, result: detached } = preparation ? await preparation.takeNext(remaining)
         : { index: remaining.values().next().value!, result: null };
       // An editor-path photo owns the live renderer. Finish any detached publications before opening it.
       if (!detached) await tail;
-      if (stopping() || failed) break;
+      if (keepStopping() || failed) break;
       remaining.delete(index);
       const ordinal = selected[index]!;
       const previous = tail;
       let admitted = pending.size === 0;
       const enterPublication = async () => {
         if (!admitted) await measureProjectMethodTiming('keep.publication-turn', () => previous, ordinal);
-        if (stopping() || failed) return false;
+        if (keepStopping() || failed) return false;
         admitted = true;
         return true;
       };
       const run = async () => {
         try {
-          const attempt = (settle?: DeferJournalSettlement) => keepOne(jobId, ordinal, keepPorts, selection, loadPlan, checkLook, stopping,
+          const attempt = (settle?: DeferJournalSettlement) => keepOne(jobId, ordinal, keepPorts, selection, loadPlan, checkLook, keepStopping,
             detached && preparationPlan ? { detached, plan: preparationPlan } : undefined, settle, enterPublication);
           const outcome = batch ? await batch.run(ordinal, attempt)
             : await withMethodKeepItem(jobId, ordinal, 'action', 'editor-busy' as const, attempt);
           await previous;
-          if (!admitted && (stopping() || failed)) return;
+          if (!admitted && (keepStopping() || failed)) return;
           outcomes[index] = outcome;
           done++;
           if (outcome === 'kept' && !firstCommitted) {

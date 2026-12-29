@@ -11,6 +11,7 @@ import { batchInput, batchLock, batchRead, missing, refuseHeldOutPath, verifyBat
 import { fileHeaderLongEdge, folderCanvasEdge, headerLongEdge, skippedEntries } from './auditSet';
 import { folderOf, isCatalogueSourceFileName, NO_ORIGINALS, scanCatalogueFolder, type ReleaseSkipped } from './catalogueFolderInput';
 import { canonical, hash } from './identity';
+import { GROUND_NOT_PLAIN_HOLD, LIFESTYLE_SOURCE_HOLD, LOOSE_PIECE_HOLD } from './lifestyleSource';
 import type { Options } from './args';
 import type { ImageRow } from './report';
 import { assertNewBrandMarkSavePath, readBrandMarkFile } from './methodBrandMarkFile';
@@ -432,6 +433,7 @@ function holdGroupsOf(row: ReleaseRow, method: MethodRunRow | undefined): string
   const route = (method?.execution as { subjectAdmission?: { route?: unknown } } | undefined)?.subjectAdmission?.route;
   if (groups.includes('room-scene') && route === 'busy-scene') return ['room-scene'];
   if (groups.includes('source-too-small')) return ['source-too-small'];
+  if (groups.includes(LOOSE_PIECE_HOLD)) return groups.filter(group => group !== 'more-than-one-product');
   return groups;
 }
 
@@ -457,13 +459,14 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
     // full-size picture is what that option asks for.
     const written = enlargedOnly && made?.keptOwnSize && !made.fallback ? undefined : made;
     const sent = outline?.summary.photos.find(photo => photo.source === source && photo.status !== 'admitted');
+    const named = (reason: string) => reason === GROUND_NOT_PLAIN_HOLD && first?.people?.has(source) ? LIFESTYLE_SOURCE_HOLD : reason;
     const prepareReasons = [...new Set(entries.flatMap(row => [
       ...(row.holdReason ? [row.holdReason] : []), ...row.exceptions.filter(e => e.blocking).map(e => e.reason),
       ...(!row.approvedForRelease && !row.exceptions.some(e => e.blocking) ? ['prepare:' + row.status] : []),
-    ].map(reasonText)))];
+    ].map(reason => named(reasonText(reason)))))];
     const methodReasons = fallback?.status === 'needs-check'
       ? [...new Set([...(fallback.holdReason ? [fallback.holdReason] : []), ...fallback.failures.map(failure => enlargementReason(failure, fallback.execution)),
-        ...(sent ? ['paid-outline-' + sent.status + (sent.reason ? ': ' + sent.reason : '')] : [])].map(reasonText))] : [];
+        ...(sent ? ['paid-outline-' + sent.status + (sent.reason ? ': ' + sent.reason : '')] : [])].map(reason => named(reasonText(reason))))] : [];
     // Once the check ran, a released row it has no reading for is held, never released unchecked.
     const finished = approved ?? (written ? undefined : enlargedOnly);
     const reading = finished || written ? person && (person.get(source) ?? { verdict: 'unavailable', error: 'not checked' }) : undefined;
@@ -1021,6 +1024,7 @@ async function releaseFolderStages(options: ReleaseOptions, ports: ReleaseDepend
           method: part => ports.method({ method: invocation.method, input, ...part, witnessSources: sources.map(({ source }) => source),
             catalogueRelease: true, resume: true, jobs: workers.jobs, ...smaller, ...brandMarksOption, ...baselineOption }) }), accepted.seconds);
         if (chosen) outline = await paidOutlines(cap, [...accepted.present, ...accepted.seconds.keys(), ...accepted.firsts.keys()]);
+        const people = new Set<string>();
         // Last, and only for a photo no other stage has a picture of.
         const wanting = new Set(report().filter(row => row.status === 'held' && row.draft?.stage !== 'outline' && row.draft?.stage !== 'second-outline').map(row => row.source));
         if (answersRead && ports.firstOutlines && ports.personCheck) first = await ports.firstOutlines({ input, out, everySource: sources.map(({ source }) => source), look: invocation.method, engine, binding, log: line => console.error(line),
@@ -1031,12 +1035,14 @@ async function releaseFolderStages(options: ReleaseOptions, ports: ReleaseDepend
             // With the photos about to be released, so that the models are opened once.
             const releasing = report().filter(row => row.status === 'released').map(row => row.source);
             const readings = await readPeople([...pieces, ...[...photos.map(({ source }) => source), ...releasing].map(source => ({ path: at(source), sha256: digests.get(source)! }))]);
+            for (const { source } of photos) { const reading = readings.get(at(source)); if (reading && decisiveReading(reading) && reading.verdict === 'person') people.add(source); }
             const alone = (path: string) => { const reading = readings.get(path); return reading !== undefined && decisiveReading(reading) && reading.verdict !== 'person'; };
             // In the piece the larger model's own no is enough: a mask beside the product is fur there more often than hair.
             return new Set(photos.filter(({ source, piece }) => alone(at(source)) && (alone(piece) || readings.get(piece)?.samSeesPerson === false)).map(({ source }) => source));
           },
           method: part => ports.method({ method: invocation.method, input, ...part, catalogueRelease: true, resume: true, jobs: workers.jobs, ...smaller, ...baselineOption }) });
         if (accepted.firsts.size) first = { summary: first?.summary ?? { asked: 0, shown: 0 }, shown: new Map([...first?.shown ?? [], ...accepted.firsts]) };
+        if (first && people.size) first = { ...first, people };
       }
       if (canonical(await inventory(input)) !== canonical(sources)) throw new Error('Originals changed during the release run.');
     } catch (error) { failure = message(error); }

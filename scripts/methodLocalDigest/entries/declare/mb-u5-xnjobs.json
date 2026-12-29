@@ -1,0 +1,8 @@
+{
+  "lane": "mb-u5-xnjobs",
+  "files": [
+    "src/lib/automation/project/jobs/projectMethodExecutor.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Only guards the post-batch report artifact write and record-report completion step against duplicate writes during crash recovery; no photo processing, matte, tone, or hold output can differ."
+}

@@ -12,20 +12,20 @@ import {
   type LayerTileCheckpoint,
   type RasterTile,
   type StoredRecoveryResourceRecord,
-  type TileCheckpointSaveMode, encodeTilesInline, tileAddressKey, type TileDocumentRecord,
+  type TileDocumentRecord,
 } from './tileStore';
-import { configureTileEncodeClientForTests, type TileEncodeWorkerLike } from './tileEncodeClient';
+import { writeLegacyTileDocument } from './legacyTileStore.testFixture';
 
-/** Saves one resource through the document checkpoint path the app writes with. */
-function saveResource(
-  store: IndexedDbTileStore,
+/** Seeds one legacy tile-manifest resource so tests can exercise backwards-compatible readers. */
+function seedLegacyResource(
   checkpoint: Omit<LayerTileCheckpoint, 'fingerprints'>,
   tiles: readonly RasterTile[],
-  mode?: TileCheckpointSaveMode,
+  databaseName?: string,
 ) {
-  return store.saveDocument(
+  return writeLegacyTileDocument(
     { documentId: checkpoint.documentId, estimatedBytes: 0, payload: null, resourceIds: [checkpoint.layerId], savedAt: checkpoint.savedAt, sessionKey: 'test', version: 1 },
-    [{ checkpoint, tiles, mode }],
+    [{ checkpoint, tiles }],
+    databaseName,
   );
 }
 
@@ -79,66 +79,10 @@ describe('IndexedDbTileStore', () => {
     expect(open).toHaveBeenCalledTimes(2);
   });
 
-  it('round-trips a checkpoint and rewrites only changed tiles', async () => {
-    const store = new IndexedDbTileStore();
-    const base = new Uint8Array(4 * 2 * 4).map((_, index) => index);
-    const firstTiles = extractRgbaTiles(base, 4, 2, undefined, 2);
-    const checkpoint = {
-      documentId: 'doc',
-      height: 2,
-      layerId: 'layer',
-      revision: 1,
-      savedAt: 1,
-      tileSize: 2,
-      width: 4,
-    };
-
-    await expect(saveResource(store, checkpoint, firstTiles)).resolves.toEqual({ deleted: 0, retained: 0, unchanged: 0, written: 2 });
-    const loaded = await store.loadLayer('doc', 'layer');
-    expect(loaded?.manifest.revision).toBe(1);
-    expect(blitRgbaTiles(loaded?.tiles ?? [], 4, 2, 2)).toEqual(base);
-
-    const changed = base.slice();
-    changed[0] = 255;
-    const secondTiles = extractRgbaTiles(changed, 4, 2, undefined, 2);
-    await expect(saveResource(store, { ...checkpoint, revision: 2 }, secondTiles)).resolves.toEqual({ deleted: 0, retained: 0, unchanged: 1, written: 1 });
-    expect(blitRgbaTiles((await store.loadLayer('doc', 'layer'))?.tiles ?? [], 4, 2, 2)).toEqual(changed);
-  });
-
-  it('merges a dirty-tile update without deleting untouched addresses', async () => {
-    const store = new IndexedDbTileStore();
-    const base = new Uint8Array(4 * 2 * 4).map((_, index) => index);
-    const checkpoint = {
-      documentId: 'doc',
-      height: 2,
-      layerId: 'layer',
-      revision: 1,
-      savedAt: 1,
-      tileSize: 2,
-      width: 4,
-    };
-    await saveResource(store, checkpoint, extractRgbaTiles(base, 4, 2, undefined, 2), 'replace');
-
-    const changed = base.slice();
-    changed[0] = 255;
-    const dirtyTile = extractRgbaTiles(changed, 4, 2, [{ column: 0, row: 0 }], 2);
-    await expect(saveResource(store, { ...checkpoint, revision: 2 }, dirtyTile)).resolves.toEqual({
-      deleted: 0,
-      retained: 0,
-      unchanged: 0,
-      written: 1,
-    });
-
-    const loaded = await store.loadLayer('doc', 'layer');
-    expect(Object.keys(loaded?.manifest.fingerprints ?? {})).toHaveLength(2);
-    expect(blitRgbaTiles(loaded?.tiles ?? [], 4, 2, 2)).toEqual(changed);
-  });
-
   it('does not treat an initial partial manifest as a complete recoverable raster', async () => {
     const store = new IndexedDbTileStore();
     const pixels = new Uint8Array(4 * 2 * 4);
-    await saveResource(
-      store,
+    await seedLegacyResource(
       { documentId: 'doc', height: 2, layerId: 'partial', revision: 1, savedAt: 1, tileSize: 2, width: 4 },
       extractRgbaTiles(pixels, 4, 2, [{ column: 0, row: 0 }], 2),
     );
@@ -146,42 +90,10 @@ describe('IndexedDbTileStore', () => {
     await expect(store.loadLayer('doc', 'partial')).resolves.toBeNull();
   });
 
-  it('prunes omitted tiles only for an explicit full replacement and rejects merged resizes', async () => {
-    const store = new IndexedDbTileStore();
-    const checkpoint = {
-      documentId: 'doc',
-      height: 2,
-      layerId: 'layer',
-      revision: 1,
-      savedAt: 1,
-      tileSize: 2,
-      width: 4,
-    };
-    const base = new Uint8Array(4 * 2 * 4);
-    await saveResource(store, checkpoint, extractRgbaTiles(base, 4, 2, undefined, 2), 'replace');
-
-    const firstTileOnly = extractRgbaTiles(base, 4, 2, [{ column: 0, row: 0 }], 2);
-    await expect(saveResource(store, { ...checkpoint, revision: 2 }, firstTileOnly, 'replace')).resolves.toEqual({
-      deleted: 1,
-      retained: 0,
-      unchanged: 1,
-      written: 0,
-    });
-    // The replace did prune the omitted address, so the intentionally partial
-    // result is not exposed as a complete recoverable raster.
-    await expect(store.loadLayer('doc', 'layer')).resolves.toBeNull();
-
-    await expect(saveResource(
-      store,
-      { ...checkpoint, height: 1, revision: 3 },
-      extractRgbaTiles(new Uint8Array(4 * 1 * 4), 4, 1, undefined, 2),
-    )).rejects.toThrow(/must replace the complete tile set/);
-  });
-
   it('deletes every manifest and tile for a document', async () => {
     const store = new IndexedDbTileStore();
     const tiles = extractRgbaTiles(new Uint8Array(16), 2, 2, undefined, 2);
-    await store.saveDocument(
+    await writeLegacyTileDocument(
       { documentId: 'doc', estimatedBytes: 0, payload: null, resourceIds: ['a', 'b'], savedAt: 1, sessionKey: 'test', version: 1 },
       [
         { checkpoint: { documentId: 'doc', height: 2, layerId: 'a', revision: 1, savedAt: 1, tileSize: 2, width: 2 }, tiles },
@@ -195,109 +107,6 @@ describe('IndexedDbTileStore', () => {
     await expect(store.loadLayer('doc', 'b')).resolves.toBeNull();
   });
 
-  it('atomically stores a document record with its resource manifests and fingerprints changed tiles', async () => {
-    const store = new IndexedDbTileStore();
-    const pixels = new Uint8Array(4 * 2 * 4).map((_, index) => index);
-    const checkpoint = {
-      documentId: 'recovery-doc',
-      height: 2,
-      layerId: 'source/layer',
-      revision: 1,
-      savedAt: 1,
-      tileSize: 2,
-      width: 4,
-    };
-    const record = {
-      documentId: 'recovery-doc',
-      estimatedBytes: pixels.byteLength,
-      payload: { revision: 1 },
-      resourceIds: ['source/layer'],
-      savedAt: 1,
-      sessionKey: 'tab-a',
-      version: 1 as const,
-    };
-
-    await expect(store.saveDocument(record, [{
-      checkpoint,
-      mode: 'replace',
-      tiles: extractRgbaTiles(pixels, 4, 2, undefined, 2),
-    }])).resolves.toEqual({ deleted: 0, retained: 0, unchanged: 0, written: 2 });
-    await expect(store.loadDocument('recovery-doc')).resolves.toEqual(record);
-
-    const changed = pixels.slice();
-    changed[0] = 255;
-    await expect(store.saveDocument(
-      { ...record, payload: { revision: 2 }, savedAt: 2 },
-      [{ checkpoint: { ...checkpoint, revision: 2, savedAt: 2 }, mode: 'replace', tiles: extractRgbaTiles(changed, 4, 2, undefined, 2) }],
-    )).resolves.toEqual({ deleted: 0, retained: 0, unchanged: 1, written: 1 });
-    expect(blitRgbaTiles((await store.loadLayer('recovery-doc', 'source/layer'))?.tiles ?? [], 4, 2, 2)).toEqual(changed);
-  });
-
-  it('retains an explicitly omitted resource without deleting its tiles', async () => {
-    const store = new IndexedDbTileStore();
-    const pixels = new Uint8Array(4 * 2 * 4).map((_, index) => index);
-    const checkpoint = {
-      documentId: 'recovery-doc',
-      height: 2,
-      layerId: 'source/layer',
-      revision: 1,
-      savedAt: 1,
-      tileSize: 2,
-      width: 4,
-    };
-    const record = {
-      documentId: 'recovery-doc',
-      estimatedBytes: pixels.byteLength,
-      payload: { revision: 1 },
-      resourceIds: ['source/layer'],
-      savedAt: 1,
-      sessionKey: 'tab-a',
-      version: 1 as const,
-    };
-    await store.saveDocument(record, [{ checkpoint, mode: 'replace', tiles: extractRgbaTiles(pixels, 4, 2, undefined, 2) }]);
-
-    await expect(store.saveDocument(
-      { ...record, payload: { revision: 2 }, savedAt: 2 },
-      [{ checkpoint: { ...checkpoint, revision: 2, savedAt: 2 } }],
-    )).resolves.toEqual({ deleted: 0, retained: 2, unchanged: 0, written: 0 });
-    expect(blitRgbaTiles((await store.loadLayer('recovery-doc', 'source/layer'))?.tiles ?? [], 4, 2, 2)).toEqual(pixels);
-  });
-
-  it('prunes only resources omitted from a complete document checkpoint', async () => {
-    const store = new IndexedDbTileStore();
-    const pixels = new Uint8Array(2 * 2 * 4);
-    const makeResource = (layerId: string) => ({
-      checkpoint: {
-        documentId: 'recovery-doc',
-        height: 2,
-        layerId,
-        revision: 1,
-        savedAt: 1,
-        tileSize: 2,
-        width: 2,
-      },
-      mode: 'replace' as const,
-      tiles: extractRgbaTiles(pixels, 2, 2, undefined, 2),
-    });
-    const record = {
-      documentId: 'recovery-doc',
-      estimatedBytes: pixels.byteLength * 2,
-      payload: { revision: 1 },
-      resourceIds: ['source/a', 'mask/a'],
-      savedAt: 1,
-      sessionKey: 'tab-a',
-      version: 1 as const,
-    };
-    await store.saveDocument(record, [makeResource('source/a'), makeResource('mask/a')]);
-
-    await expect(store.saveDocument(
-      { ...record, resourceIds: ['source/a'], savedAt: 2 },
-      [{ ...makeResource('source/a'), checkpoint: { ...makeResource('source/a').checkpoint, savedAt: 2 } }],
-    )).resolves.toEqual({ deleted: 1, retained: 0, unchanged: 1, written: 0 });
-    await expect(store.loadLayer('recovery-doc', 'mask/a')).resolves.toBeNull();
-    await expect(store.loadLayer('recovery-doc', 'source/a')).resolves.not.toBeNull();
-  });
-
   it('rejects a stored tile whose bytes no longer match its manifest fingerprint', async () => {
     const store = new IndexedDbTileStore();
     const checkpoint = {
@@ -309,7 +118,7 @@ describe('IndexedDbTileStore', () => {
       tileSize: 2,
       width: 2,
     };
-    await saveResource(store, checkpoint, extractRgbaTiles(new Uint8Array(16).fill(7), 2, 2, undefined, 2));
+    await seedLegacyResource(checkpoint, extractRgbaTiles(new Uint8Array(16).fill(7), 2, 2, undefined, 2));
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('gimpshop-tile-checkpoints');
       request.onsuccess = () => resolve(request.result);
@@ -402,74 +211,13 @@ describe('openTileDb stall protection', () => {
 });
 
 
-describe('create-only document checkpoints', () => {
-  beforeEach(() => { vi.stubGlobal('indexedDB', new IDBFactory()); vi.stubGlobal('IDBKeyRange', IDBKeyRange); });
-  const fixture = (id = 'fresh', marker = 1) => ({
-    record: { documentId: id, estimatedBytes: 16, payload: { marker }, resourceIds: ['source'], savedAt: 1, sessionKey: id, version: 1 as const },
-    resources: [{ checkpoint: { documentId: id, layerId: 'source', width: 2, height: 2, tileSize: 2, revision: 1, savedAt: 1 },
-      tiles: extractRgbaTiles(new Uint8Array(16).fill(marker), 2, 2, undefined, 2) }],
-  });
-
-  it('lets only one concurrent creator claim an identity and preserves its complete bytes', async () => {
-    const first = new IndexedDbTileStore({ databaseName: 'fresh-tests' });
-    const second = new IndexedDbTileStore({ databaseName: 'fresh-tests' });
-    const a = fixture('fresh', 1); const b = fixture('fresh', 2);
-    const results = await Promise.allSettled([first.saveDocument(a.record, a.resources, { mode: 'create-only' }), second.saveDocument(b.record, b.resources, { mode: 'create-only' })]);
-    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
-    expect(results.filter(result => result.status === 'rejected')).toHaveLength(1);
-    const installed = await first.loadDocument<{ marker: number }>('fresh');
-    expect(blitRgbaTiles((await first.loadLayer('fresh', 'source'))?.tiles ?? [], 2, 2, 2)).toEqual(new Uint8Array(16).fill(installed!.payload.marker));
-    await expect(first.saveDocument(b.record, b.resources, { mode: 'create-only' })).rejects.toThrow('already exists');
-    expect(await first.loadDocument('fresh')).toEqual(installed);
-  });
-
-  it.each(['manifests', 'tiles'])('refuses an orphan %s namespace without overwriting it', async remaining => {
-    const store = new IndexedDbTileStore({ databaseName: 'fresh-tests' });
-    const data = fixture();
-    await saveResource(store, data.resources[0].checkpoint, data.resources[0].tiles);
-    await new Promise<void>((resolve, reject) => {
-      const open = indexedDB.open('fresh-tests');
-      open.onsuccess = () => {
-        // Leave only the orphan namespace: drop the document record and the other store.
-        const db = open.result; const tx = db.transaction(['documents', remaining === 'tiles' ? 'manifests' : 'tiles'], 'readwrite');
-        tx.objectStore('documents').clear();
-        tx.objectStore(remaining === 'tiles' ? 'manifests' : 'tiles').clear();
-        tx.oncomplete = () => { db.close(); resolve(); }; tx.onabort = () => reject(tx.error);
-      }; open.onerror = () => reject(open.error);
-    });
-    await expect(store.saveDocument(data.record, data.resources, { mode: 'create-only' })).rejects.toThrow('existing resources');
-    expect(await store.loadDocument('fresh')).toBeNull();
-  });
-
-  it('rolls back document, manifests and tiles when a resource write aborts', async () => {
-    const store = new IndexedDbTileStore({ databaseName: 'fresh-tests' }); const data = fixture();
-    const original = IDBObjectStore.prototype.put;
-    const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...args: Parameters<IDBObjectStore['put']>) {
-      const request = original.apply(this, args); if (this.name === 'tiles') this.transaction.abort(); return request;
-    });
-    await expect(store.saveDocument(data.record, data.resources, { mode: 'create-only' })).rejects.toThrow();
-    spy.mockRestore();
-    expect(await store.loadDocument('fresh')).toBeNull();
-    expect(await store.loadLayer('fresh', 'source')).toBeNull();
-  });
-
-  it('admits the aggregate budget inside the write transaction across distinct creators', async () => {
-    const first = new IndexedDbTileStore({ databaseName: 'fresh-tests' }); const second = new IndexedDbTileStore({ databaseName: 'fresh-tests' });
-    const a = fixture('a'); const b = fixture('b');
-    const results = await Promise.allSettled([first.saveDocument(a.record, a.resources, { mode: 'create-only', maxAggregateBytes: 16 }),
-      second.saveDocument(b.record, b.resources, { mode: 'create-only', maxAggregateBytes: 16 })]);
-    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
-    expect((await first.loadDocuments()).length).toBe(1);
-  });
-});
-
 describe('compressed tile encodings and legacy uncompressed tile compatibility', () => {
   beforeEach(() => {
     vi.stubGlobal('indexedDB', new IDBFactory());
     vi.stubGlobal('IDBKeyRange', IDBKeyRange);
   });
 
-  it('compresses uniform, 8-bit mask, and sparse RGBA8 tiles while decoding bit-identically', async () => {
+  it('decodes legacy solid, 8-bit mask, and sparse RGBA8 tiles bit-identically', async () => {
     const store = new IndexedDbTileStore({ databaseName: 'compression-tests' });
     const width = 512;
     const height = 256;
@@ -499,7 +247,7 @@ describe('compressed tile encodings and legacy uncompressed tile compatibility',
       }
     }
 
-    await store.saveDocument(
+    await writeLegacyTileDocument(
       {
         documentId: 'doc-compressed',
         estimatedBytes: 1024,
@@ -512,15 +260,14 @@ describe('compressed tile encodings and legacy uncompressed tile compatibility',
       [
         {
           checkpoint: { documentId: 'doc-compressed', height, layerId: 'mask/a', revision: 1, savedAt: 1, tileSize: 256, width },
-          mode: 'replace',
           tiles: extractRgbaTiles(maskPixels, width, height, undefined, 256),
         },
         {
           checkpoint: { documentId: 'doc-compressed', height, layerId: 'source/text', revision: 1, savedAt: 1, tileSize: 256, width },
-          mode: 'replace',
           tiles: extractRgbaTiles(textPixels, width, height, undefined, 256),
         },
       ],
+      'compression-tests',
     );
 
     const rawStoredBytes = await new Promise<number>((resolve, reject) => {
@@ -562,8 +309,8 @@ describe('compressed tile encodings and legacy uncompressed tile compatibility',
     const tile = extractRgbaTiles(legacyPixels, width, height, undefined, 16)[0]!;
     const fp = tileFingerprint(tile.data);
 
-    // Seed schema via saveDocument, then overwrite the tile with an older record lacking `encoding`.
-    await store.saveDocument(
+    // Seed schema via legacy fixture, then overwrite the tile with an older record lacking `encoding`.
+    await writeLegacyTileDocument(
       {
         documentId: 'legacy-doc',
         estimatedBytes: legacyPixels.byteLength,
@@ -575,9 +322,9 @@ describe('compressed tile encodings and legacy uncompressed tile compatibility',
       },
       [{
         checkpoint: { documentId: 'legacy-doc', height, layerId: 'source/base', revision: 1, savedAt: 1, tileSize: 16, width },
-        mode: 'replace',
         tiles: [tile],
       }],
+      'legacy-tile-tests',
     );
 
     await new Promise<void>((resolve, reject) => {
@@ -792,206 +539,6 @@ describe('content-addressed resource records, commit guard, and garbage collecti
   });
 });
 
-describe('tileStore.encodeWorker', () => {
-  const TILE = 256;
-
-  function syntheticLayer(width: number, height: number): RasterTile[] {
-    const tiles: RasterTile[] = [];
-    let seed = 12345;
-    for (let row = 0; row * TILE < height; row += 1) {
-      for (let column = 0; column * TILE < width; column += 1) {
-        const w = Math.min(TILE, width - column * TILE);
-        const h = Math.min(TILE, height - row * TILE);
-        const data = new Uint8Array(w * h * 4);
-        const kind = (column + row) % 3;
-        for (let i = 0; i < data.length; i += 4) {
-          if (kind === 0) { data[i] = 10; data[i + 1] = 20; data[i + 2] = 30; data[i + 3] = 255; } // flat
-          else if (kind === 1) {
-            seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
-            data[i] = seed >>> 24; data[i + 1] = seed >>> 16; data[i + 2] = seed >>> 8; data[i + 3] = 255; // noisy
-          } else {
-            const run = (i >> 9) & 1; // RLE-friendly stripes
-            data[i] = run ? 200 : 0; data[i + 1] = run ? 100 : 0; data[i + 2] = 0; data[i + 3] = run ? 255 : 0;
-          }
-        }
-        tiles.push({ column, row, width: w, height: h, data });
-      }
-    }
-    return tiles;
-  }
-
-  interface FakeWorker extends TileEncodeWorkerLike { requests: Array<{ tiles: Array<{ data: Uint8Array }> }>; }
-
-  function fakeWorker(mode: 'ok' | 'error' = 'ok'): FakeWorker {
-    const worker: FakeWorker = {
-      requests: [],
-      onmessage: null,
-      onerror: null,
-      postMessage(message) {
-        const { requestId, tiles } = message as { requestId: number; tiles: Array<RasterTile & { previousFingerprint: string | null }> };
-        worker.requests.push({ tiles });
-        setTimeout(() => {
-          if (mode === 'error') {
-            worker.onmessage?.({ data: { type: 'error', requestId, message: 'boom' } } as MessageEvent);
-            return;
-          }
-          const previous: Record<string, string> = {};
-          for (const tile of tiles) if (tile.previousFingerprint !== null) previous[tileAddressKey(tile)] = tile.previousFingerprint;
-          const results = encodeTilesInline(tiles.map(({ column, row, width, height, data }) => ({ column, row, width, height, data })), previous);
-          worker.onmessage?.({ data: { type: 'encoded', requestId, results } } as MessageEvent);
-        }, 0);
-      },
-    };
-    return worker;
-  }
-
-  async function readAllTiles(name: string): Promise<Array<[string, unknown]>> {
-    const open = indexedDB.open(name);
-    const db = await new Promise<IDBDatabase>((resolve, reject) => { open.onsuccess = () => resolve(open.result); open.onerror = () => reject(open.error); });
-    const rows: Array<[string, unknown]> = [];
-    await new Promise<void>((resolve, reject) => {
-      const cursor = db.transaction('tiles', 'readonly').objectStore('tiles').openCursor();
-      cursor.onsuccess = () => {
-        const c = cursor.result;
-        if (!c) { resolve(); return; }
-        rows.push([String(c.key), c.value]); c.continue();
-      };
-      cursor.onerror = () => reject(cursor.error);
-    });
-    db.close();
-    return rows;
-  }
-
-  function save(store: IndexedDbTileStore, tiles: readonly RasterTile[], savedAt = 1, mode: 'merge' | 'replace' = 'replace') {
-    return store.saveDocument(
-      { documentId: 'doc', estimatedBytes: 0, payload: null, resourceIds: ['layer'], savedAt, sessionKey: 's', version: 1 },
-      [{ checkpoint: { documentId: 'doc', layerId: 'layer', revision: savedAt, savedAt, tileSize: TILE, width: 2048, height: 1024 }, tiles, mode }],
-    );
-  }
-
-  describe('tile encode worker path', () => {
-    beforeEach(() => {
-      vi.stubGlobal('indexedDB', new IDBFactory());
-      vi.stubGlobal('IDBKeyRange', IDBKeyRange);
-    });
-    afterEach(() => {
-      configureTileEncodeClientForTests();
-      vi.unstubAllGlobals();
-      vi.restoreAllMocks();
-    });
-
-    it('stores byte-identical records through the worker and inline', async () => {
-      const tiles = syntheticLayer(2048, 1024); // 8 MB raw: above the inline threshold
-      const worker = fakeWorker();
-      configureTileEncodeClientForTests({ factory: () => worker });
-      await save(new IndexedDbTileStore({ databaseName: 'viaWorker' } as never), tiles);
-      expect(worker.requests.length).toBeGreaterThan(0);
-
-      configureTileEncodeClientForTests({ factory: () => { throw new Error('no worker'); } });
-      await save(new IndexedDbTileStore({ databaseName: 'inline' } as never), tiles);
-
-      const a = await readAllTiles('viaWorker');
-      const b = await readAllTiles('inline');
-      expect(a.length).toBe(tiles.length);
-      expect(a).toEqual(b);
-      const encodings = new Set(a.map(([, v]) => (v as { encoding?: string }).encoding));
-      expect(encodings.size).toBeGreaterThan(1);
-    });
-
-    it('keeps the caller buffers and chunks requests under the raw byte limit', async () => {
-      const tiles = syntheticLayer(2048, 1024);
-      const copy = tiles.map((tile) => tile.data.slice());
-      const worker = fakeWorker();
-      configureTileEncodeClientForTests({ factory: () => worker, chunkRawBytes: 1024 * 1024 });
-      await save(new IndexedDbTileStore({ databaseName: 'chunks' } as never), tiles);
-      expect(worker.requests.length).toBeGreaterThanOrEqual(8);
-      for (const request of worker.requests) {
-        expect(request.tiles.reduce((n, t) => n + t.data.byteLength, 0)).toBeLessThanOrEqual(1024 * 1024);
-      }
-      tiles.forEach((tile, i) => expect(tile.data).toEqual(copy[i]));
-    });
-
-    it('skips unchanged tiles without re-encoding them', async () => {
-      const tiles = syntheticLayer(2048, 1024);
-      configureTileEncodeClientForTests({ factory: () => fakeWorker() });
-      const store = new IndexedDbTileStore({ databaseName: 'skip' } as never);
-      await save(store, tiles, 1);
-      tiles[0]!.data[0] = tiles[0]!.data[0]! ^ 0xff;
-      const second = await save(store, tiles, 2, 'merge');
-      expect(second.written).toBe(1);
-      expect(second.unchanged).toBe(tiles.length - 1);
-    });
-
-    it('falls back inline when the worker errors', async () => {
-      const tiles = syntheticLayer(2048, 1024);
-      configureTileEncodeClientForTests({ factory: () => fakeWorker('error') });
-      const store = new IndexedDbTileStore({ databaseName: 'err' } as never);
-      const result = await save(store, tiles);
-      expect(result.written).toBe(tiles.length);
-      await save(store, tiles, 2);
-    });
-
-    it('keeps the previous checkpoint when encoding fails everywhere', async () => {
-      const good = syntheticLayer(2048, 1024);
-      configureTileEncodeClientForTests({ factory: () => fakeWorker() });
-      const store = new IndexedDbTileStore({ databaseName: 'atomic' } as never);
-      await save(store, good, 1);
-      const before = await readAllTiles('atomic');
-      const bad = syntheticLayer(2048, 1024);
-      bad[3] = { ...bad[3]!, data: null as unknown as Uint8Array };
-      await expect(save(store, bad, 2)).rejects.toThrow();
-      expect(await readAllTiles('atomic')).toEqual(before);
-    });
-
-    it('keeps small writes on the calling thread', async () => {
-      const worker = fakeWorker();
-      configureTileEncodeClientForTests({ factory: () => worker });
-      await save(new IndexedDbTileStore({ databaseName: 'small' } as never), syntheticLayer(256, 256));
-      expect(worker.requests.length).toBe(0);
-    });
-
-    it('stores byte-identical records across a multi-worker pool with out-of-order replies', async () => {
-      const tiles = syntheticLayer(2048, 1024);
-      const workers: FakeWorker[] = [];
-      configureTileEncodeClientForTests({
-        poolSize: 4,
-        factory: () => {
-          const index = workers.length;
-          const worker: FakeWorker = {
-            requests: [],
-            onmessage: null,
-            onerror: null,
-            postMessage(message) {
-              const { requestId, tiles: batch } = message as {
-                requestId: number;
-                tiles: Array<RasterTile & { previousFingerprint: string | null }>;
-              };
-              worker.requests.push({ tiles: batch });
-              setTimeout(() => {
-                const previous: Record<string, string> = {};
-                for (const tile of batch) if (tile.previousFingerprint !== null) previous[tileAddressKey(tile)] = tile.previousFingerprint;
-                const results = encodeTilesInline(batch.map(({ column, row, width, height, data }) => ({ column, row, width, height, data })), previous);
-                worker.onmessage?.({ data: { type: 'encoded', requestId, results } } as MessageEvent);
-              }, (4 - index) * 5);
-            },
-            terminate() {},
-          };
-          workers.push(worker);
-          return worker;
-        },
-      });
-      await save(new IndexedDbTileStore({ databaseName: 'viaPool' } as never), tiles);
-      expect(workers).toHaveLength(4);
-      expect(workers.every((w) => w.requests.length > 0)).toBe(true);
-
-      configureTileEncodeClientForTests({ factory: () => { throw new Error('no worker'); } });
-      await save(new IndexedDbTileStore({ databaseName: 'inlinePoolRef' } as never), tiles);
-
-      expect(await readAllTiles('viaPool')).toEqual(await readAllTiles('inlinePoolRef'));
-    });
-  });
-});
-
 describe('tileStore.snapshot', () => {
   beforeEach(() => { vi.stubGlobal('indexedDB', new IDBFactory()); vi.stubGlobal('IDBKeyRange', IDBKeyRange); });
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -1000,12 +547,11 @@ describe('tileStore.snapshot', () => {
   const record = (revision: number): TileDocumentRecord<{ revision: number }> => ({
     documentId: 'doc', payload: { revision }, estimatedBytes: 24, resourceIds: ['source', 'mask'], savedAt: revision, sessionKey: 'tab', version: 1,
   });
-  function save(store: IndexedDbTileStore, revision: number) {
-    return store.saveDocument(record(revision), specs.map((spec, index) => ({
-      mode: 'replace' as const,
+  function save(_store: IndexedDbTileStore, revision: number) {
+    return writeLegacyTileDocument(record(revision), specs.map((spec, index) => ({
       checkpoint: { documentId: 'doc', layerId: spec.resourceId, width: 3, height: 1, tileSize: 2, revision, savedAt: revision },
       tiles: extractRgbaTiles(new Uint8Array(12).fill(revision + index), 3, 1, undefined, 2),
-    })));
+    })), databaseName);
   }
   async function corrupt(storeName: string, edit: (store: IDBObjectStore, key: IDBValidKey, value: Record<string, unknown>) => void) {
     await new Promise<void>((resolve, reject) => {

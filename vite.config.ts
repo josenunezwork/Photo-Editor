@@ -524,6 +524,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/library/thumbnailBudget.ts' },
   { chunk: 'tile-store', match: 'exact', path: 'src/lib/platform/tileStore.ts' },
   { chunk: 'recovery-worker-client', match: 'exact', path: 'src/lib/platform/recoveryResourceClient.ts' },
+  { chunk: 'recovery-worker-client', match: 'exact', path: 'src/lib/platform/resourceIntegrityVerify.ts' },
   { chunk: 'project-thumbnail-shared', match: 'exact', path: 'src/lib/image/fastHeaderProbe.ts' },
   { chunk: 'project-thumbnail-shared', match: 'exact', path: 'src/lib/image/downsamplePixelBuffer.ts' },
   { chunk: 'project-thumbnail-shared', match: 'exact', path: 'src/lib/library/projectGridDerivativeStore.ts' },
@@ -1426,6 +1427,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitMerge.ts' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/brandKitForm.ts' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/BrandKitOvertaken.tsx' },
+  { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/projectBrandKit.ts' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitLogoStore.ts' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/BrandKitColors.tsx' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitLogoImport.ts' },
@@ -2351,9 +2353,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'marketplace-color-difference', match: 'prefix', path: 'src/lib/automation/agent/agentColorDifference' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/agentSelectionCoverageCompute' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agent/agentImageInspectionSample' },
-  // Only inspection requests and exact agent resource commands fetch these implementations.
+  // Only inspection requests fetch this implementation.
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/agentImageInspection.ts' },
-  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/execution/agentExactResourceCommand.ts' },
   // CR7c — the inverted inspection twin. cr7's first lane landed the module with
   // no consumer and no pin, because the two cannot be separated: the budget gate
   // fails a dead pin, and an unpinned member of this directory forms its own

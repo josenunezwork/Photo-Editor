@@ -117,7 +117,7 @@ async function openAndLink(project: LibraryProject, ref: LibraryDocumentRef, act
 }
 
 const archiveVersion = (ref: LibraryDocumentRef, savedAt: number): LibraryDocumentVersion | null =>
-  ref.source.kind === 'snapshot' ? { id: createId('library-doc-version'), tileDocumentId: ref.source.tileDocumentId, savedAt, estimatedBytes: ref.storageBytes ?? 0, revisionAtSave: ref.revisionAtAdd ?? 0, fidelity: ref.source.fidelity, title: ref.title, width: ref.width, height: ref.height, layerCount: ref.layerCount, ...(ref.sourceByteHash !== undefined ? { sourceByteHash: ref.sourceByteHash } : {}) } : null;
+  ref.source.kind === 'snapshot' ? { id: createId('library-doc-version'), tileDocumentId: ref.source.tileDocumentId, savedAt, estimatedBytes: ref.storageBytes ?? 0, revisionAtSave: ref.revisionAtAdd ?? 0, fidelity: ref.source.fidelity, title: ref.title, width: ref.width, height: ref.height, layerCount: ref.layerCount, ...(ref.headPinned ? { pinned: true } : {}), ...(ref.sourceByteHash !== undefined ? { sourceByteHash: ref.sourceByteHash } : {}) } : null;
 
 function mergeVersions(existing: readonly LibraryDocumentVersion[] | undefined, adds: readonly LibraryDocumentVersion[], keep: ReadonlySet<string>): LibraryDocumentVersion[] {
   const byTile = new Map<string, LibraryDocumentVersion>();
@@ -527,7 +527,8 @@ export async function applyCalendarDesignToAllPages(params: {
         const prior = byId.get(e.refId), headV = prior ? archiveVersion(prior, now) : null;
         const adds = [...(headV ? [headV] : []), ...(e.pageIndex === 0 ? extraArchived : [])];
         const versions = mergeVersions(prior?.versions, adds, new Set(adds.map((v) => v.tileDocumentId)));
-        return { ...(prior ?? {}), id: e.refId, title: e.title, width: e.width, height: e.height, layerCount: e.layerCount, thumbnail: e.thumbnail, source: { kind: 'snapshot' as const, tileDocumentId: e.saved.tileDocumentId, fidelity: 'editable' as const }, addedAt: prior?.addedAt ?? (now + e.pageIndex), revisionAtAdd: e.revision, storageBytes: e.saved.estimatedBytes, ...(versions.length ? { versions } : {}) };
+        const { headPinned: _clearedHeadPinned, ...priorBase } = prior ?? {};
+        return { ...priorBase, id: e.refId, title: e.title, width: e.width, height: e.height, layerCount: e.layerCount, thumbnail: e.thumbnail, source: { kind: 'snapshot' as const, tileDocumentId: e.saved.tileDocumentId, fidelity: 'editable' as const }, addedAt: prior?.addedAt ?? (now + e.pageIndex), revisionAtAdd: e.revision, storageBytes: e.saved.estimatedBytes, ...(versions.length ? { versions } : {}) };
       });
       return { ...fresh, name: nextCalendarProjectName(fresh.name, record.spec, nextSpec), updatedAt: Math.max(Date.now(), fresh.updatedAt + 1), documents: withOtherPhotos(nextDocs, fresh, record) };
     }, 'project-replace', now);

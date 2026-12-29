@@ -98,13 +98,22 @@ const EXCLUSIVE_WRITABLE = { mode: 'exclusive', keepExistingData: false };
 
 const errorNamed = (error: unknown, name: string) => error instanceof DOMException && error.name === name;
 
-async function occupied(directory: FileSystemDirectoryHandle, name: string): Promise<boolean> {
+type SlotState = 'missing' | 'empty' | 'occupied';
+
+async function inspectSlot(
+  directory: FileSystemDirectoryHandle,
+  name: string,
+  checkEmpty: boolean,
+): Promise<SlotState> {
   try {
-    await directory.getFileHandle(name);
-    return true;
+    const handle = await directory.getFileHandle(name);
+    if (checkEmpty && typeof handle.getFile === 'function' && (await handle.getFile()).size === 0) {
+      return 'empty';
+    }
+    return 'occupied';
   } catch (error) {
-    if (errorNamed(error, 'NotFoundError')) return false;
-    if (errorNamed(error, 'TypeMismatchError')) return true;
+    if (errorNamed(error, 'NotFoundError')) return 'missing';
+    if (errorNamed(error, 'TypeMismatchError')) return 'occupied';
     throw error;
   }
 }
@@ -200,10 +209,16 @@ async function writeKeepBoth(
   let name = plannedName;
   for (let suffix = 2; await current(); suffix++) {
     const key = folderNameKey(name);
-    if (!names.has(key) && (name === plannedName || !plannedNames.has(key)) && !await occupied(directory, name)) {
-      const outcome = await writeIfEmpty(directory, file, name, options);
-      if (outcome === 'written') return { status: 'written', name };
-      if (outcome === 'stopped') return { status: 'stopped' };
+    const isPlanned = name === plannedName;
+    if (isPlanned || (!names.has(key) && !plannedNames.has(key))) {
+      // Only the planned name reuses a 0-byte placeholder left when a tab closed mid-write;
+      // de-collided names ("name (2)") never write into an existing file, empty or not.
+      const slot = await inspectSlot(directory, name, isPlanned);
+      if (slot === 'empty' || (slot === 'missing' && !names.has(key))) {
+        const outcome = await writeIfEmpty(directory, file, name, options);
+        if (outcome === 'written') return { status: 'written', name };
+        if (outcome === 'stopped') return { status: 'stopped' };
+      }
     }
     name = keepBothCandidateName(plannedName, stem, extension, suffix);
   }
@@ -217,7 +232,11 @@ async function writeSkip(
   options: FolderWriteOptions,
 ): Promise<FolderWriteResult> {
   if (!await options.current()) return { status: 'stopped' };
-  if (options.names.has(folderNameKey(plannedName)) || await occupied(directory, plannedName)) {
+  const key = folderNameKey(plannedName);
+  // A 0-byte file at the exact planned name is a placeholder left by a closed tab;
+  // a missing entry whose key is already in `names` means a case or normalization variant exists.
+  const slot = await inspectSlot(directory, plannedName, true);
+  if (slot === 'occupied' || (slot === 'missing' && options.names.has(key))) {
     return { status: 'skipped-existing', name: plannedName };
   }
   const outcome = await writeIfEmpty(directory, file, plannedName, options);

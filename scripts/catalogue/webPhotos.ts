@@ -1,11 +1,19 @@
 /**
  * A folder of pictures as JPEGs for a web page: at most so wide, at most so heavy, with names that work in a web address.
- * The browser decodes and scales, so color profiles and turned camera photos come out as a person sees them.
+ * Uses the app's own color-managed decode, linear-light scaling, white matte and JPEG encoder.
  */
 import { readdir } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Page } from '@playwright/test';
+import { encodePixelsToBlob } from '@/lib/export/exportEncoders';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
+import { preloadExportResizeWasm, resizeExportPixels } from '@/lib/export/resize';
+import {
+  BrowserColorDecoderUnavailableError,
+  decodeSourceSrgb,
+  startBrowserColorDecoder,
+  type BrowserColorDecoder,
+} from '../marketplaceBatch/decode';
 import { exitCodes } from '../run/exitCodes';
 import type { BatchContinueOptions } from './batchContinue';
 import { refuseHeldOutPath } from './batchJournal';
@@ -34,9 +42,11 @@ with its reason. 1: refused.
 
 const LETTERS: Readonly<Record<string, string>> = { ß: 'ss', æ: 'ae', œ: 'oe', ø: 'o', đ: 'd', ł: 'l', þ: 'th' };
 /** Below this a photo shows blocks; it is held instead. */
-const LEAST_QUALITY = 0.5, BEST_QUALITY = 0.9;
+const LEAST_QUALITY = 50, BEST_QUALITY = 90;
+const DAMAGED_REASON = 'The file cannot be read as a picture. It may be damaged.';
+const JPEG_MAX_SIDE = 65_535;
 /** Raise when a change to the pictures makes earlier ones stale. */
-const WEB_PHOTOS_VERSION = 'photos-web-v1';
+const WEB_PHOTOS_VERSION = 'photos-web-v2';
 const ANY_WIDTH = 16_384, ANY_WEIGHT = 1e9;
 
 /** The name of the JPEG of `file`, without its ending. */
@@ -58,30 +68,53 @@ export function webNames(files: readonly string[], names: 'keep' | 'web'): Map<s
   return given;
 }
 
-type Made = { readonly width: number; readonly height: number; readonly quality: number; readonly jpeg: string } | { readonly reason: string };
-const make = (page: Page, bytes: Buffer, type: string, maxWidth: number, maxBytes: number): Promise<Made> => page.evaluate(async ({ best, data, least, maxBytes, maxWidth, type }) => {
-  const blob = new Blob([Uint8Array.from(atob(data), (letter) => letter.charCodeAt(0))], { type });
-  const whole = await createImageBitmap(blob).catch(() => null);
-  if (!whole) return { reason: 'The file cannot be read as a picture. It may be damaged.' };
-  const width = Math.min(whole.width, maxWidth), height = Math.max(1, Math.round((whole.height * width) / whole.width));
-  const small = width === whole.width ? whole : await createImageBitmap(blob, { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' });
-  const canvas = new OffscreenCanvas(width, height), pen = canvas.getContext('2d')!;
-  pen.fillStyle = '#ffffff'; pen.fillRect(0, 0, width, height); pen.drawImage(small, 0, 0);
-  const write = (quality: number) => canvas.convertToBlob({ type: 'image/jpeg', quality });
-  let quality = best, jpeg = await write(best);
+function decodeFailureReason(reason: string): string {
+  if (reason === 'too-large') return 'The picture is too large to read.';
+  if (reason.startsWith('cmyk-')) return 'This CMYK picture has no color profile that can be converted here.';
+  if (reason.startsWith('colour-')) return 'This picture uses a color profile that cannot be converted here.';
+  if (reason.startsWith('jpeg-precision-unsupported:')) return 'This JPEG uses a bit depth that cannot be read here.';
+  return DAMAGED_REASON;
+}
+
+type Made = { readonly width: number; readonly height: number; readonly quality: number; readonly jpeg: Uint8Array } | { readonly reason: string };
+
+async function make(
+  bytes: Uint8Array,
+  maxWidth: number,
+  maxBytes: number,
+  getBrowserDecoder: () => Promise<BrowserColorDecoder>,
+): Promise<Made> {
+  let pixels: PixelBuffer;
+  try {
+    const decoded = await decodeSourceSrgb(bytes, getBrowserDecoder);
+    if (!decoded.ok) return { reason: decodeFailureReason(decoded.reason) };
+    pixels = { width: decoded.source.width, height: decoded.source.height, data: decoded.source.rgba };
+  } catch (error) {
+    if (error instanceof BrowserColorDecoderUnavailableError) {
+      return { reason: 'This picture needs a local color-managed decoder that could not start. Once it starts, run this again with --fresh.' };
+    }
+    throw error;
+  }
+  const width = Math.min(pixels.width, maxWidth), height = Math.max(1, Math.round((pixels.height * width) / pixels.width));
+  if (width > JPEG_MAX_SIDE || height > JPEG_MAX_SIDE) return { reason: 'The picture is too large for a JPEG.' };
+  // Resize once with the app's own linear-light resampler before searching quality, so every quality try shares the pixels.
+  if (width !== pixels.width || height !== pixels.height) {
+    await preloadExportResizeWasm();
+    pixels = resizeExportPixels(pixels, width, height);
+  }
+  const write = (quality: number) => encodePixelsToBlob(pixels, { format: 'jpeg', quality: quality / 100 });
+  let quality = BEST_QUALITY, jpeg = await write(BEST_QUALITY);
   if (jpeg.size > maxBytes) {
-    jpeg = await write(least);
+    jpeg = await write(LEAST_QUALITY);
     if (jpeg.size > maxBytes) return { reason: `It is ${String(Math.ceil(jpeg.size / 1000))} kB even at low quality. Allow more, or a smaller --max-width.` };
-    quality = least;
-    for (let low = least, high = best, step = 0; step < 6; step += 1) {
-      const middle = (low + high) / 2, tried = await write(middle);
+    quality = LEAST_QUALITY;
+    for (let low = LEAST_QUALITY, high = BEST_QUALITY; low + 1 < high;) {
+      const middle = Math.floor((low + high) / 2), tried = await write(middle);
       if (tried.size > maxBytes) high = middle; else { low = middle; quality = middle; jpeg = tried; }
     }
   }
-  const out = new Uint8Array(await jpeg.arrayBuffer());
-  let text = ''; for (let at = 0; at < out.length; at += 32768) text += String.fromCharCode(...out.subarray(at, at + 32768));
-  return { height, jpeg: btoa(text), quality, width };
-}, { best: BEST_QUALITY, data: bytes.toString('base64'), least: LEAST_QUALITY, maxBytes, maxWidth, type });
+  return { width, height, quality, jpeg: new Uint8Array(await jpeg.arrayBuffer()) };
+}
 
 interface Wanted { readonly input: string; readonly out: string; readonly maxWidth: number; readonly maxBytes: number; readonly names: 'keep' | 'web'; readonly continuing?: BatchContinueOptions }
 export function readWanted(args: readonly string[]): Wanted {
@@ -106,33 +139,31 @@ export function readWanted(args: readonly string[]): Wanted {
   return { input: resolve(refuseHeldOutPath(input)), out: resolve(refuseHeldOutPath(out)), maxWidth: Math.min(count('--max-width'), ANY_WIDTH), maxBytes: Math.min(count('--max-kb') * 1000, ANY_WEIGHT), names, continuing: { resume, fresh } };
 }
 
-const TYPES: Readonly<Record<string, string>> = { '.jpeg': 'image/jpeg', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' };
+const SUPPORTED = new Set(['.jpeg', '.jpg', '.png', '.webp']);
 type WebPhoto = { readonly width: number; readonly height: number; readonly quality: number; readonly kB: number } | { readonly reason: string };
 export async function webPhotos({ continuing, input: folder, maxBytes, maxWidth, names, out }: Wanted, say: (line: string) => void): Promise<number> {
   const input = await photoFolder(folder), entries = (await readdir(input, { withFileTypes: true })).filter((entry) => !entry.name.startsWith('.'));
   const all = entries.filter((entry) => entry.isFile()).map(({ name }) => name).sort(), folders = entries.filter((entry) => entry.isDirectory()).length;
-  const files = all.filter((name) => TYPES[extname(name).toLowerCase()]);
+  const files = all.filter((name) => SUPPORTED.has(extname(name).toLowerCase()));
   if (files.length === 0) throw new Error(`There is no PNG, JPEG or WebP picture in ${input}.`);
   const settings = { '--max-width': maxWidth === ANY_WIDTH ? null : maxWidth, '--max-kb': maxBytes === ANY_WEIGHT ? null : maxBytes / 1000, '--names': names };
   const held = await withFolderRun({ tool: 'photos-web', input, out, settings, continuing }, async (run) => {
-    // A stop finishes the photo in hand first, so the browser must not end on the same Ctrl+C.
-    const { chromium } = await import('@playwright/test'), browser = await chromium.launch({ handleSIGINT: false, handleSIGTERM: false }), named = webNames(files, names);
-    let count = 0;
+    const named = webNames(files, names);
+    let browser = null as Promise<BrowserColorDecoder> | null, count = 0;
+    const getBrowserDecoder = () => (browser ??= startBrowserColorDecoder());
     try {
-      const page = await (await browser.newContext({ offline: true })).newPage();
       for (const name of files) {
         const bytes = await readListedPhoto(join(input, name)), file = named.get(name)!;
         const { result, reused } = await run.make<WebPhoto>(name, bytes && hash(bytes), { version: WEB_PHOTOS_VERSION, maxWidth, maxBytes, file }, async () => {
-          const made = bytes ? await make(page, bytes, TYPES[extname(name).toLowerCase()]!, maxWidth, maxBytes) : { reason: GONE_REASON };
+          const made = bytes ? await make(bytes, maxWidth, maxBytes, getBrowserDecoder) : { reason: GONE_REASON };
           if ('reason' in made) return { result: made };
-          const jpeg = Buffer.from(made.jpeg, 'base64');
-          return { result: { width: made.width, height: made.height, quality: made.quality, kB: Math.ceil(jpeg.length / 1000) }, picture: { file, bytes: jpeg } };
+          return { result: { width: made.width, height: made.height, quality: made.quality, kB: Math.ceil(made.jpeg.length / 1000) }, picture: { file, bytes: made.jpeg } };
         });
         run.answered(name, reused, 'reason' in result ? result.reason : null);
         if ('reason' in result) { count += 1; say(`not made  ${name}: ${result.reason}`); }
-        else say(`${name} -> ${file}  ${String(result.width)}x${String(result.height)}, ${String(result.kB)} kB, quality ${String(Math.round(result.quality * 100))}`);
+        else say(`${name} -> ${file}  ${String(result.width)}x${String(result.height)}, ${String(result.kB)} kB, quality ${String(result.quality)}`);
       }
-    } finally { await browser.close(); }
+    } finally { if (browser) await (await browser.catch(() => null))?.close(); }
     return count;
   });
   for (const name of all.filter((one) => !files.includes(one))) say(`left out  ${name}: no PNG, JPEG or WebP.`);

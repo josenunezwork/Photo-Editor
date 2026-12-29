@@ -12,7 +12,7 @@ import { readLinkedFile } from '@/lib/library/linkedSource';
 import { linkedWitnessFileSize, projectMethodFolderSource, sameProjectMethodFolderWitness } from './projectMethodSourceReader';
 import { MAX_DOCUMENT_VERSIONS, libraryThumbnailDataUrl, mutateProjectTileReferences, projectMetadataBytes, type FreshTileAttachment } from '@/lib/library/libraryDb';
 import { isValidImportedSnapshotProvenance, matchesProjectPhotoHead, photoReplacementEpoch } from '@/lib/library/projectPhotoHead';
-import { planCapacitySafeProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
+import { isVersionShelfFull, planCapacitySafeProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
 import { discardFreshProjectDocumentSnapshotV1, freshProjectSnapshotProvisioning, ProjectSnapshotCapacityError, savePreparedLinkedProjectDocumentSnapshots, savePreparedProjectDocumentSnapshot,
   type AuthoritativeSavedProjectDocumentSnapshot, type PreparedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type { Document } from '@/model/Document';
@@ -200,7 +200,8 @@ async function publishLibraryHead(
     const currentRef = uniqueRef(fresh, ref.id);
     if (!currentRef || rowJson(currentRef) !== preimage) return null;
     if ((currentRef.source.kind === 'handle' || currentRef.source.kind === 'folder') && originalSnapshot) {
-      const { sourceByteHash: _priorSourceByteHash, importedSnapshot: _priorImportedSnapshot, ...currentBase } = currentRef;
+      if (isVersionShelfFull(currentRef, MAX_DOCUMENT_VERSIONS)) return null;
+      const { sourceByteHash: _priorSourceByteHash, importedSnapshot: _priorImportedSnapshot, headPinned: _priorHeadPinned, ...currentBase } = currentRef;
       // A folder link moves into `originalFolder`, the twin of `originalHandle`.
       const original = currentRef.source.kind === 'handle' ? { originalHandle: currentRef.source.handle }
         : { originalFolder: { grantId: currentRef.source.grantId, path: currentRef.source.path } };
@@ -301,7 +302,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
       if (linked?.kind === 'handle' && (capturedSource.kind !== 'handle' || !prepared.originalSnapshot || !await linked.handle.isSameEntry(capturedSource.handle))) throw changedSource();
       if (linked?.kind === 'folder' && (capturedSource.kind !== 'folder' || !prepared.originalSnapshot
         || capturedSource.grantId !== linked.grantId || capturedSource.path !== linked.path)) throw changedSource();
-      if ((ref.versions?.length ?? 0) >= MAX_DOCUMENT_VERSIONS) throw new ProjectMethodNotPublishedError(COPY.versionSlotsFull);
+      if (isVersionShelfFull(ref, MAX_DOCUMENT_VERSIONS)) throw new ProjectMethodNotPublishedError(COPY.versionSlotsFull);
       const isClosed = () => host.openPhotoHistory(request.projectId, request.target.documentRefId) === null
         && !useEditorStore.getState().automationDocumentIsolationActive;
       const state: KeepPublicationState = { markerWritten: false, publicationAttempted: false };
@@ -419,7 +420,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
               && await sha256Bytes(storedPixels) === source.pixelDigest)) throw changedSource();
         }
         if (!context.assertActive() || useEditorStore.getState().document !== context.document) throw changedSource();
-        if ((ref.versions?.length ?? 0) >= MAX_DOCUMENT_VERSIONS) throw new Error(COPY.versionSlotsFull);
+        if (isVersionShelfFull(ref, MAX_DOCUMENT_VERSIONS)) throw new Error(COPY.versionSlotsFull);
         // A new command would retire the person's Redo steps before Keep is known to succeed.
         const current = useEditorStore.getState();
         if (current.history !== editor.history) throw changedSource();
@@ -573,7 +574,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
             // Opening a photo (`lastOpenedAt`/`openCount`) and noting facts of its file (`linkedFile`) are no edits; carry both onto the restored row.
             // Keep clears import provenance when installing a new head, so the post-Keep row must not carry it.
             const { lastOpenedAt: _priorLastOpenedAt, openCount: _priorOpenCount, linkedFile: _priorLinkedFile, ...priorWithoutOpenStats } = data.priorRef;
-            const { sourceByteHash: _priorSourceByteHash, importedSnapshot: _priorImportedSnapshot, ...priorWithoutProvenance } = priorWithoutOpenStats;
+            const { sourceByteHash: _priorSourceByteHash, importedSnapshot: _priorImportedSnapshot, headPinned: _priorHeadPinned, ...priorWithoutProvenance } = priorWithoutOpenStats;
             const openStats = {
               ...(ref.lastOpenedAt !== undefined ? { lastOpenedAt: ref.lastOpenedAt } : {}),
               ...(ref.openCount !== undefined ? { openCount: ref.openCount } : {}),

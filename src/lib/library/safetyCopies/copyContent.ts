@@ -25,7 +25,7 @@ function projectFacts({ manifest }: Content) {
   return { ...facts, name: facts.name.replace(/ \(\d+\)$/u, ''), looks: [...looks ?? []].sort((a, b) => a.name < b.name ? -1 : 1) };
 }
 function photoFacts(entry: Entry, { photos }: Content) {
-  const { id, entry: _entry, thumbnail: _thumbnail, addedAt: _addedAt, layerCount: _layerCount, sourceKind: _sourceKind, ...facts } = entry;
+  const { id, entry: _entry, thumbnail: _thumbnail, addedAt: _addedAt, layerCount: _layerCount, sourceKind: _sourceKind, edited: _edited, ...facts } = entry;
   return { ...facts, file: photos[id]?.file ?? null };
 }
 

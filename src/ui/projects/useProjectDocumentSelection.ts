@@ -324,7 +324,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
         });
         if (!exported) return false;
         const delivery = exported.delivery;
-        const failures = new Map(exported.summary.failed.map(failure => [failure.id, projectExportFailureMessage(failure, delivery?.kind)]));
+        const failures = new Map(exported.summary.failed.map(failure => [failure.id, failure]));
         const written = new Set(delivery?.written);
         const skipped = new Map(delivery?.skipped.map(entry => [entry.id, projectExportFailureMessage(entry, delivery?.kind)]));
         completed = {
@@ -334,7 +334,12 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
           ...(exported.manifestIssue ? { exportManifestIssue: exported.manifestIssue } : {}),
           outcomes: targets.map<ProjectDocumentOutcome>((target, index) => {
             const failure = failures.get(target.id);
-            if (failure) return { target, status: 'unconfirmed', reason: failure };
+            if (failure) {
+              const reason = projectExportFailureMessage(failure, delivery?.kind);
+              return failure.skippedExisting
+                ? { target, status: 'skipped', reason, skippedExisting: true }
+                : { target, status: 'unconfirmed', reason };
+            }
             if (!delivery) return { target, status: index < exported.processed ? 'download-requested' : 'not-attempted' };
             if (written.has(target.id)) return { target, status: 'written' };
             return { target, status: 'skipped', reason: skipped.get(target.id) };
