@@ -151,7 +151,7 @@ async function prepareOpenRaster(file: File, maxTextureSize: number): Promise<Pr
   return { ...preparedLayers(project.document, layers, maxTextureSize), report: { bits, warnings: project.warnings } };
 }
 
-/** A PSD or a layered TIFF, read the way `openPhotoshop` reads it. Pixels are plain bytes; nothing to close. */
+/** A PSD or a layered TIFF, read the way `openPhotoshop` reads it. Each layer is unpacked when its pixels are read; nothing to close. */
 async function preparePhotoshop(file: File, layeredTiff: boolean, maxTextureSize: number): Promise<PreparedContextReopen> {
   let project: import('@/lib/project/photoshop').ParsedPhotoshopDocument;
   if (layeredTiff) {
@@ -168,7 +168,7 @@ async function preparePhotoshop(file: File, layeredTiff: boolean, maxTextureSize
     const mask = project.maskAssets[model.id];
     return {
       model,
-      pixels: asset ? { kind: 'rgba', width: asset.width, height: asset.height, data: asset.data }
+      pixels: asset ? { kind: 'rgba', width: asset.width, height: asset.height, get data() { return asset.data; } }
         // A masked group has no pixels, but its mask needs a layer texture to sit on.
         : mask ? { kind: 'clear' } : null,
       mask: mask ? { width: mask.width, height: mask.height, data: mask.data } : null,
