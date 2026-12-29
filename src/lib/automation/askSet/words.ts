@@ -24,6 +24,8 @@ Compare left and right part by part before you answer. Answer with JSON alone, o
 export const OWN_PAGE = `A shop's photos were made into one set by one program: each product cut out and put on the same ground, in the same place and size. One photo did not come out right. You see the photo, and beside it what came out, when something did. The program stays as it is; you may give this one photo a small change of its own, or leave it alone.
 Answer with JSON alone, with only what is needed:
 "box": [left, top, right, bottom], in pixels of the photo as you see it: the product and all that belongs to it, with a little room around. It is then looked for only there. Give it when something beside the product came along, or a part of it is missing
+"even": true, when behind the whole product there is one plain color: it is then cut out along that color, which keeps thin and light parts that got lost
+"solid": true, when a light part inside the product came out clear, though nothing in it is open: a cloth, a box, a card, a book. Not for a ring, a basket or a handle
 "turn": degrees clockwise, -15 to 15, when the product leans though it should be upright
 "size": 0.7 to 1.3, when it looks much smaller or larger than it should beside the others
 "lower": -0.1 to 0.1, a share of the picture, when it hangs too high or too low
@@ -34,9 +36,9 @@ export const SET_PAGE = `# One program for a whole set
 The program is written once and then runs for each photo of the set by itself: \`files[0]\` is the photo, always just one; other files are lists. It never sees the others, so everything that makes the set even is a fixed number or color in the program, the same for every photo. No \`if\` for a file name, a size or a kind of product. These commands are there besides:
 \`await cutOut()\` → the product of this photo alone, clean, on clear ground. The app knows which thing it is
 \`evenLight(product)\` → the same in neutral light, as bright as the others. Always, unless the person wants the light left as it is
-\`fit(product, {centerX, foot, width, height})\` → as large as goes into width × height, its foot at y = foot. Or \`centerY\` instead of \`foot\`: its middle there. It may enlarge ${MOST_LARGER.toString()} times at most, and stops when more is needed
+\`fit(product, {centerX, foot, width, height})\` → as large as goes into width × height, its foot at y = foot. Or \`centerY\` instead of \`foot\`: its middle there, also when they say centered or in the middle. It may enlarge ${MOST_LARGER.toString()} times at most, and stops when more is needed
 \`shadow(placed, {strength: 0.35, toRight: 0.3})\` → its soft shadow, for what \`fit\` gave; add it before the product. toRight: -1 to 1, below 0 it falls to the left. The app knows which products lie flat and gives those a shadow all around
-The person's own size for the picture counts first; without one take what goes with the largest place you are told, 1200 to 2000 pixels where that allows it. The product fills about 70 to 80 % of the picture, unless they say otherwise, with the same air on both sides; what stands has its foot at about 85 % of the height. A ground the person does not name is a very light gray. No shadow when they want none.
+The person's own size for the picture counts first; without one take what goes with the largest place you are told, 1200 to 2000 pixels where that allows it. The product fills about 70 to 80 % of the picture, unless they say otherwise, with the same air on both sides; when they stand and hardly any is wider than tall, its foot at about 85 % of the height; when many are wider than tall, \`centerY\` for all, for a low thing at the lower edge leaves the picture empty above. A ground the person does not name is a very light gray. No shadow when they want none.
 Save one picture, as files[0] without its folder and ending + '.jpg'. No checks and no other work: a photo that does not fit in is seen to by the app.
 \`\`\`js
 const W = 1200, H = 1200, GROUND = '#f2f2f0';
@@ -85,7 +87,7 @@ export function ownIn(text: string, photo: { readonly width: number; readonly he
   const given = Array.isArray(said.box) && said.box.length === 4 && said.box.every((v) => typeof v === 'number' && Number.isFinite(v)) ? said.box as number[] : null;
   const box: Box | null = given && { left: Math.max(0, Math.round(given[0]! * scale)), top: Math.max(0, Math.round(given[1]! * scale)), right: Math.min(photo.width, Math.round(given[2]! * scale)), bottom: Math.min(photo.height, Math.round(given[3]! * scale)) };
   const turn = between(said.turn, -15, 15), size = between(said.size, 0.7, 1.3), lower = between(said.lower, -0.1, 0.1);
-  const own: Own = { ...(box && box.right - box.left > 16 && box.bottom - box.top > 16 ? { box } : {}), ...(turn === undefined ? {} : { turn }), ...(size === undefined || size === 1 ? {} : { size }), ...(lower === undefined ? {} : { lower }) };
+  const own: Own = { ...(box && box.right - box.left > 16 && box.bottom - box.top > 16 ? { box } : {}), ...(said.even === true ? { even: true as const } : {}), ...(said.solid === true ? { solid: true as const } : {}), ...(turn === undefined ? {} : { turn }), ...(size === undefined || size === 1 ? {} : { size }), ...(lower === undefined ? {} : { lower }) };
   return Object.keys(own).length ? { own } : null;
 }
 

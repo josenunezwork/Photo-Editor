@@ -10,12 +10,12 @@ import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { cut, sized } from '@/lib/automation/askChain/picture';
-import type { Box, Pixels } from '@/lib/automation/askChain/types';
+import type { Pixels } from '@/lib/automation/askChain/types';
 import { CUT, isEnlargedTooMuch, LAID, LINES_BEFORE, PLACED, SOFT, TOLD, wrapped, type ToldProduct } from '@/lib/automation/askSet/kit';
 import { measureSetPhoto } from '@/lib/automation/askSet/measure';
-import { knowPhoto, type KnownPhoto } from '@/lib/automation/askSet/photoFacts';
+import { knowPhoto, roomAround, type KnownPhoto } from '@/lib/automation/askSet/photoFacts';
 import { runSet, type SetEnd } from '@/lib/automation/askSet/runSet';
-import type { RunOne, SetPorts } from '@/lib/automation/askSet/types';
+import type { Own, RunOne, SetPorts } from '@/lib/automation/askSet/types';
 import { SOFT_WORDS, whyNot } from '@/lib/automation/askSet/words';
 import { ProgramBoxError, type ProgramBoxGiven } from '@/lib/automation/programBox/programBox';
 import { runProgramInBox } from '@/lib/automation/programBox/programBoxRun';
@@ -51,23 +51,23 @@ function portsFor(set: string, folder: string, bill: Bill): SetPorts {
   const printOf = (name: string): string => hash(readFileSync(join(photos, set, name)));
   /** Only the last photo is kept: a set of hundreds does not fit into the memory. */
   let last: { key: string; photo: Pixels; known: KnownPhoto } | null = null;
-  const know = (name: string, looked?: Box): Promise<{ photo: Pixels; known: KnownPhoto }> => timed(bill, 'know', async () => {
-    const print = printOf(name), key = `${print}${looked ? `-${[looked.left, looked.top, looked.right, looked.bottom].join('-')}` : ''}`;
-    if (last?.key === key) return last;
+  const know = (name: string, { box: looked, even, solid }: Pick<Own, 'box' | 'even' | 'solid'> = {}): Promise<{ photo: Pixels; known: KnownPhoto }> => timed(bill, 'know', async () => {
+    const print = printOf(name), key = `${print}${looked ? `-${[looked.left, looked.top, looked.right, looked.bottom].join('-')}` : ''}`, id = `${key}${even ? ' even' : ''}${solid ? ' solid' : ''}`;
+    if (last?.key === id) return last;
     const photo = load(name);
     let raw: Uint8Array;
     if (looked) {
       // Looked for in that part alone, with some ground around it for the model.
-      const more = Math.round(Math.max(looked.right - looked.left, looked.bottom - looked.top) * 0.06), part = { left: Math.max(0, looked.left - more), top: Math.max(0, looked.top - more), right: Math.min(photo.width, looked.right + more), bottom: Math.min(photo.height, looked.bottom + more) }, wide = part.right - part.left, found = await cutter.cover(cut(photo, part), key);
+      const part = roomAround(looked, photo), wide = part.right - part.left, found = await cutter.cover(cut(photo, part), key);
       raw = new Uint8Array(photo.width * photo.height);
       for (let y = 0; y < part.bottom - part.top; y += 1) raw.set(found.subarray(y * wide, (y + 1) * wide), (part.top + y) * photo.width + part.left);
     } else raw = await cutter.cover(photo, key);
-    last = { key, photo, known: knowPhoto(name, print, photo, raw, looked) };
+    last = { key: id, photo, known: knowPhoto(name, print, photo, raw, { ...(looked ? { box: looked } : {}), ...(even ? { even } : {}), ...(solid ? { solid } : {}) }) };
     return last;
   });
   return {
-    know: async (name, looked) => {
-      try { return (await know(name, looked)).known.facts; } catch (error) { console.error(set, name, String(error).slice(0, 160)); return { name, print: '', width: 0, height: 0, facts: null, product: null, not: 'unread', sides: [] }; }
+    know: async (name, how) => {
+      try { return (await know(name, how)).known.facts; } catch (error) { console.error(set, name, String(error).slice(0, 160)); return { name, print: '', width: 0, height: 0, facts: null, product: null, not: 'unread', sides: [] }; }
     },
     small: (from, edge) => {
       const one = 'kept' in from ? loadHandImage(join(files, from.kept)).photo : load(from.name), by = Math.min(1, edge / Math.max(one.width, one.height));
@@ -83,7 +83,7 @@ function portsFor(set: string, folder: string, bill: Bill): SetPorts {
       return answer.text;
     },
     async run(program, name, { lies, own }, signal): Promise<RunOne> {
-      const { known } = await know(name, own?.box), { box: _, ...rest } = own ?? {}, told: ToldProduct = { left: known.product?.left ?? 0, top: known.product?.top ?? 0, light: known.light, none: known.product ? null : whyNot('nothing'), lies, own: own ? rest : null };
+      const { known } = await know(name, own ?? {}), { box: _box, even: _even, solid: _solid, ...rest } = own ?? {}, told: ToldProduct = { left: known.product?.left ?? 0, top: known.product?.top ?? 0, light: known.light, none: known.product ? null : whyNot('nothing'), lies, own: own ? rest : null };
       const photo = last!.photo, all = new Map<string, () => ProgramBoxGiven>([[`photo/${name}`, () => given(photo)], [CUT, () => given(known.product!)], [TOLD, () => ({ bytes: new TextEncoder().encode(JSON.stringify(told)) })]]);
       bill.made += 1;
       try {

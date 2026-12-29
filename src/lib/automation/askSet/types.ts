@@ -41,6 +41,10 @@ export interface PhotoFacts extends Size {
 export interface Own {
   /** Where the product is, in pixels of the photo: it is looked for only there. */
   readonly box?: Box;
+  /** Cut out along the one even color of its ground. */
+  readonly even?: true;
+  /** Nothing inside its outline is open or see-through. */
+  readonly solid?: true;
   /** So many times as large as the others, 0.7 to 1.3. */
   readonly size?: number;
   /** So much lower (or higher, below 0), as a share of the picture. */
@@ -66,8 +70,8 @@ export interface SetAsk { readonly for: 'sort' | 'program' | 'look' | 'own'; rea
 /** What somebody who sees the photos says of one. `lies`: seen from above. */
 export interface Sorted { readonly is: 'product' | 'person' | 'print' | 'part' | 'scene'; readonly what: string; readonly lies: boolean; readonly box: Box | null }
 export interface SetPorts {
-  /** Free, on the device: the product cut out and measured. `box`: look for it only there. */
-  readonly know: (name: string, box: Box | undefined, signal: AbortSignal) => Promise<PhotoFacts>;
+  /** Free, on the device: the product cut out and measured. */
+  readonly know: (name: string, how: Pick<Own, 'box' | 'even' | 'solid'>, signal: AbortSignal) => Promise<PhotoFacts>;
   /** A small picture of the photo, or of what was kept of it (`kept`). */
   readonly small: (from: { readonly name: string } | { readonly kept: string }, edge: number) => Promise<Pixels>;
   readonly ask: (ask: SetAsk, signal: AbortSignal) => Promise<string>;

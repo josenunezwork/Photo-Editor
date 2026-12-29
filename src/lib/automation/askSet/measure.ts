@@ -63,11 +63,15 @@ export function measureSetPhoto(picture: Pixels, cover: Uint8Array, place: Size 
     darker.push(isTint ? Math.max(0, by) : 0);
     if (isTint && by > 0.02) { dark += by; lean += by * Math.max(-1, Math.min(1, (x / width - middle) / Math.max(0.05, wide / 2))); }
   }
-  darker.sort((a, b) => a - b);
+  darker.sort((a, b) => b - a);
+  // As dark as the darkest spot of a thirtieth of the product's size: a thin product throws a small shadow, and it is as strong.
+  let size = 0;
+  for (const value of mask) if (value >= 128) size += 1;
+  const strength = darker[Math.min(darker.length - 1, Math.round(size / 30))] ?? 0;
   const isEven = same >= around.length * 0.6, isGray = Math.hypot(own.warm, own.green * 2) < 0.16 && light > 70;
   return {
     box, foot: box.bottom, middle, size: Math.max(wide / (place ? place.width / picture.width : 1), tall / (place ? place.height / picture.height : 1)),
-    ground, isEven, shadow: { strength: darker.length ? darker[Math.floor(darker.length * 0.985)]! : 0, side: dark > darker.length * 0.002 ? lean / dark : 0 },
+    ground, isEven, shadow: { strength, side: dark > darker.length * 0.002 ? lean / dark : 0 },
     tint: isGray && isEven ? own : null,
   };
 }
@@ -79,10 +83,10 @@ export const TRAITS = Object.keys(SEEN) as Trait[];
 /** Below this there is no shadow, so it falls to no side. */
 const NO_SHADOW = 0.03;
 
-export interface Usual { readonly size: number; readonly foot: number; readonly middle: number; readonly ground: Rgb; readonly shadow: number; readonly side: number }
+export interface Usual { readonly size: number; readonly foot: number; readonly middle: number; readonly ground: Rgb; readonly shadow: number; readonly side: number; readonly tint: { readonly warm: number; readonly green: number } }
 export function usualOf(all: readonly SetFacts[]): Usual {
-  const mid = (of: (one: SetFacts) => number): number => middleOf(all.map(of)), shaded = all.filter(({ shadow }) => shadow.strength > NO_SHADOW);
-  return { size: mid(({ size }) => size), foot: mid(({ foot }) => foot), middle: mid(({ middle }) => middle), ground: [0, 1, 2].map((c) => mid(({ ground }) => ground[c]!)) as unknown as Rgb, shadow: mid(({ shadow }) => shadow.strength), side: middleOf(shaded.map(({ shadow }) => shadow.side)) };
+  const mid = (of: (one: SetFacts) => number): number => middleOf(all.map(of)), shaded = all.filter(({ shadow }) => shadow.strength > NO_SHADOW), tints = all.flatMap(({ tint }) => tint ?? []);
+  return { size: mid(({ size }) => size), foot: mid(({ foot }) => foot), middle: mid(({ middle }) => middle), ground: [0, 1, 2].map((c) => mid(({ ground }) => ground[c]!)) as unknown as Rgb, shadow: mid(({ shadow }) => shadow.strength), side: middleOf(shaded.map(({ shadow }) => shadow.side)), tint: { warm: middleOf(tints.map(({ warm }) => warm)), green: middleOf(tints.map(({ green }) => green)) } };
 }
 
 /** By how much a photo is off in each trait, in steps that one can see: over 1 it stands out. */
@@ -93,8 +97,8 @@ export function offIn(one: SetFacts, usual: Usual): Readonly<Record<Trait, numbe
     ground: Math.max(...one.ground.map((v, c) => Math.abs(v - usual.ground[c]!))) / SEEN.ground + (one.isEven ? 0 : 1),
     shadow: Math.abs(one.shadow.strength - usual.shadow) / SEEN.shadow,
     side: Math.min(one.shadow.strength, usual.shadow) > NO_SHADOW ? Math.abs(one.shadow.side - usual.side) / SEEN.side : 0,
-    // The light is as even as the ground says; what is colored on purpose says nothing.
-    tint: one.tint ? Math.hypot(one.tint.warm, one.tint.green * 2) / SEEN.tint / 3 : 0,
+    // The light is read from the ground; a ground of many colors says nothing.
+    tint: one.tint ? Math.hypot(one.tint.warm - usual.tint.warm, (one.tint.green - usual.tint.green) * 2) / SEEN.tint : 0,
   };
 }
 

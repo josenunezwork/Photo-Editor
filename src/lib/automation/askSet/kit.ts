@@ -15,11 +15,11 @@ export interface ToldProduct extends Pick<Box, 'left' | 'top'> {
   readonly none: string | null;
   /** It lies flat and is seen from above. */
   readonly lies: boolean;
-  readonly own: Omit<Own, 'box'> | null;
+  readonly own: Omit<Own, 'box' | 'even' | 'solid'> | null;
 }
 
-/** Enlarged more than this it is softer than the others, which one sees; the person is told. More than twice, and it is not made at all. */
-export const SOFT = 1.8, MOST_LARGER = 2;
+/** Enlarged more than this it is softer than the others, which one sees; the person is told and decides. No size is chosen for which most would be enlarged more than `WELL`; past `MOST_LARGER` it is not made at all. */
+export const SOFT = 1.8, WELL = 2, MOST_LARGER = 3;
 
 export const SET_KIT = `const told__ = JSON.parse(await readText('${TOLD}')), own__ = told__.own || {}, placed__ = {}, laid__ = {}, answer__ = answer, newFile__ = newFile;
 const blank__ = (width, height, left, top) => ({width, height, left, top, data: new Uint8ClampedArray(width * height * 4)});

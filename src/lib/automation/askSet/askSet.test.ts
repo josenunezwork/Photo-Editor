@@ -43,7 +43,7 @@ function desk(over: { readonly run?: SetPorts['run']; readonly ask?: (ask: SetAs
   return {
     asked, ran, kept,
     ports: {
-      know: (name, box) => Promise.resolve(known(name, box ? {} : over.know?.[name])), small: () => Promise.resolve(blank),
+      know: (name, { box }) => Promise.resolve(known(name, box ? {} : over.know?.[name])), small: () => Promise.resolve(blank),
       ask: (ask) => {
         asked.push(ask.for);
         const many = Number(/shows (\d+)/u.exec(ask.words)?.[1] ?? 0), all = (of: object): string => JSON.stringify(Array.from({ length: many }, (_, n) => ({ n: n + 1, ...of })));

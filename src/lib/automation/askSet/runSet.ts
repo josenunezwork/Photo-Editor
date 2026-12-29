@@ -37,7 +37,7 @@ const bytesOf = (text: string): Uint8Array => new TextEncoder().encode(text);
 export async function runSet({ files, lists, words }: SetJob, page: string, ports: SetPorts, signal: AbortSignal, tell: (event: SetEvent) => void = () => undefined): Promise<SetEnd> {
   const goesOn = (): void => { if (signal.aborted) throw new SetError('cancelled', 'Stopped.'); };
   const known = new Map<string, PhotoFacts>(), sorted = new Map<string, Sorted>(), leave = new Map<string, string>(), owns = new Map<string, Own>();
-  for (const one of await each(files, 1, async (name) => { goesOn(); return ports.know(name, undefined, signal); })) known.set(one.name, one);
+  for (const one of await each(files, 1, async (name) => { goesOn(); return ports.know(name, {}, signal); })) known.set(one.name, one);
   const readable = files.filter((name) => known.get(name)!.not !== 'unread');
   for (const name of files) if (known.get(name)!.not === 'unread') leave.set(name, whyNot('unread'));
 
@@ -135,7 +135,7 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
   const second = new Map<string, string>();
   for (const name of files.filter((one) => again.includes(one))) {
     const own = owns.get(name)!;
-    if (own.box) { const now = await ports.know(name, own.box, signal); if (now.not !== null && now.not !== 'text') { second.set(name, whyNot(now.not, now.sides)); owns.delete(name); continue; } }
+    if (own.box || own.even || own.solid) { const now = await ports.know(name, own, signal); if (now.not !== null && now.not !== 'text') { second.set(name, whyNot(now.not, now.sides)); owns.delete(name); continue; } }
     const one = await run(program, name);
     if (one.made) made.set(name, one); else { second.set(name, one.why); owns.delete(name); }
   }
