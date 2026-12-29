@@ -1,22 +1,17 @@
-// @vitest-environment jsdom
 /** The command and the app's Shop List window must write the same list for the same photos. */
-import { Blob as NodeBlob } from 'node:buffer';
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join, posix, resolve } from 'node:path';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createElement } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { builtinEnvironments } from 'vitest/environments';
 
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { ShopListDialog } from '@/ui/projects/destinations/window/ShopListDialog';
 import { SHOP_LIST_COPY as COPY } from '@/ui/projects/destinations/window/shopListCopy';
 import { packageCatalogueRelease, parseCataloguePackageArgs, type PackagedFileEntry } from './cataloguePackage';
 import { hash } from './identity';
 
 const { saved } = vi.hoisted(() => ({ saved: [] as Blob[] }));
 vi.mock('@/lib/export/exportFormats', async importOriginal => ({ ...await importOriginal<object>(), downloadBlob: (blob: Blob) => { saved.push(blob); } }));
-// The release code loads it, a package never uses it, and it refuses to load beside jsdom.
-vi.mock('esbuild', () => ({ build: undefined, transform: undefined }));
 
 const LIST = [
   'Handle,Title,Variant SKU,Image Src,Image Position,Image Alt Text,Variant Image,Status',
@@ -28,13 +23,11 @@ const ADDRESS = 'https://shop.example/files/becher-1.png?v=1';
 
 let root = '';
 beforeEach(async () => {
-  // jsdom's own Blob cannot be read as a stream.
-  vi.stubGlobal('Blob', NodeBlob);
   await mkdir('.tmp', { recursive: true });
   root = resolve(await mkdtemp('.tmp/package-shop-list-'));
   await writeFile(join(root, 'shop.csv'), LIST);
 });
-afterEach(async () => { cleanup(); vi.unstubAllGlobals(); saved.length = 0; await rm(root, { recursive: true, force: true }); });
+afterEach(async () => { saved.length = 0; await rm(root, { recursive: true, force: true }); });
 
 async function release(sources: readonly string[]) {
   const out = join(root, 'release');
@@ -51,21 +44,27 @@ async function release(sources: readonly string[]) {
 
 /** What the window saves for an export that wrote these files. */
 async function listFromApp(files: readonly PackagedFileEntry[], address: string, titleAsAlt: boolean) {
+  const shop = new Uint8Array(await readFile(join(root, 'shop.csv'))).buffer;
+  const { fireEvent, render, waitFor } = await import('@testing-library/react');
+  const { ShopListDialog } = await import('@/ui/projects/destinations/window/ShopListDialog');
   const rows = files.map(file => ({ photo: file.source, photoId: file.source, outcome: 'exported' as const, file: file.name }));
   const documents = files.map(file => ({ id: file.source, title: posix.basename(file.source) }) as LibraryDocumentRef);
-  render(createElement(ShopListDialog, { section: { destinationId: 'shop', name: 'Shop', recipe: '', rows }, projectName: 'Set', documents, onClose: () => undefined }));
-  const chosen = { name: 'shop.csv', size: LIST.length, arrayBuffer: async () => new Uint8Array(await readFile(join(root, 'shop.csv'))).buffer };
-  fireEvent.change(document.querySelector('[data-shop-list-file]')!, { target: { files: [chosen] } });
-  await waitFor(() => { expect(screen.getByText('shop.csv')).toBeTruthy(); });
-  if (address) fireEvent.change(screen.getByLabelText(COPY.address.label), { target: { value: address } });
-  if (titleAsAlt) fireEvent.click(screen.getByLabelText(COPY.titleAsAlt));
-  fireEvent.click(screen.getByText(COPY.save));
-  cleanup();
-  return Buffer.from(await saved.pop()!.arrayBuffer());
+  const view = render(createElement(ShopListDialog, { section: { destinationId: 'shop', name: 'Shop', recipe: '', rows }, projectName: 'Set', documents, onClose: () => undefined }));
+  fireEvent.change(document.querySelector('[data-shop-list-file]')!, { target: { files: [{ name: 'shop.csv', size: LIST.length, arrayBuffer: () => Promise.resolve(shop) }] } });
+  await waitFor(() => { expect(view.getByText('shop.csv')).toBeTruthy(); });
+  if (address) fireEvent.change(view.getByLabelText(COPY.address.label), { target: { value: address } });
+  if (titleAsAlt) fireEvent.click(view.getByLabelText(COPY.titleAsAlt));
+  fireEvent.click(view.getByText(COPY.save));
+  const blob = saved.pop()!;
+  // jsdom's Blob has no arrayBuffer().
+  const bytes = await new Promise<ArrayBuffer>(done => { const reader = new FileReader(); reader.onload = () => { done(reader.result as ArrayBuffer); }; reader.readAsArrayBuffer(blob); });
+  view.unmount();
+  return Buffer.from(new Uint8Array(bytes));
 }
 
 it('writes byte for byte the list that the app saves for the same photos', async () => {
   const out = await release(['becher-2.jpg', 'becher-1.jpg', 'vase-2.jpg', 'vase-1.jpg', 'fremd.jpg']);
+  const made: { readonly files: readonly PackagedFileEntry[]; readonly address: string; readonly written: Buffer }[] = [];
   for (const [index, address] of ['', ADDRESS].entries()) {
     const file = join(root, `new-${index}.csv`);
     const result = await packageCatalogueRelease({ release: out, dir: join(root, `package-${index}`),
@@ -73,9 +72,16 @@ it('writes byte for byte the list that the app saves for the same photos', async
     expect(result).toMatchObject({ exitCode: 2, shopList: { products: 2, replaced: 2, added: 2, unplaced: ['fremd.jpg'] } });
     expect(result.shopList).not.toHaveProperty('otherName');
     const written = await readFile(file);
-    expect(written.equals(await listFromApp(result.files, address, index === 1))).toBe(true);
     expect(written.toString()).toContain('Becher ""Müller"", groß');
+    made.push({ files: result.files, address, written });
   }
+  // The page comes after the command: a file that runs in jsdom as a whole gets browser builds of every import, and the
+  // command does not load that way.
+  const page = await builtinEnvironments.jsdom.setup(globalThis, {});
+  try {
+    vi.stubGlobal('ResizeObserver', class { disconnect() {} observe() {} unobserve() {} });
+    for (const { files, address, written } of made) expect((await listFromApp(files, address, address !== '')).toString()).toBe(written.toString());
+  } finally { vi.unstubAllGlobals(); await page.teardown(globalThis); }
 });
 
 it('finds a product by the code and number in a --sku-map name', async () => {
