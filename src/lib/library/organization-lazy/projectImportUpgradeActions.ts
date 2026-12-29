@@ -1,4 +1,5 @@
 import { sha256Blob } from '@/lib/automation/core/digest';
+import { replacedFileError } from '@/lib/library/linkedSource';
 import { ingestSaveFailureSentence, saveIngestFileSnapshot, type SavedIngestFileSnapshot } from '@/lib/library/bulkIngest';
 import {
   libraryThumbnailDataUrl,
@@ -377,6 +378,7 @@ export async function replaceProjectImportUpgrades(
               return COPY.refusal.unreadableFile;
             }
             const file = await readHandleFile(existingRef.source.handle);
+            if (await replacedFileError(existingRef, file)) return COPY.refusal.replacedFile;
             priorSourceByteHash = await computeFreshFileHash(file);
             savedPrior = await saveFileSnapshot(file);
             priorSourceByteHash ??= savedPrior.sourceByteHash;
@@ -414,6 +416,7 @@ export async function replaceProjectImportUpgrades(
               return COPY.refusal.unreadableFile;
             }
             const file = await readHandleFile(incomingRef.source.handle);
+            if (await replacedFileError(incomingRef, file)) return COPY.refusal.replacedFile;
             const freshNextHash = await computeFreshFileHash(file);
             savedNext = await saveFileSnapshot(file);
             staged.push(savedNext.receipt);

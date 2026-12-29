@@ -7,7 +7,7 @@ import {
 import { readLibraryThumbnailRecords } from '@/lib/library/libraryDb';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import type { ImportUpgradeMatchPair } from './projectImportUpgradeMatch';
+import { photoHasKeptEdits, type ImportUpgradeMatchPair } from './projectImportUpgradeMatch';
 
 /** Both pictures are fitted to a 24 × 24 4-channel (premultiplied RGB + alpha) square. */
 export const UPGRADE_VISUAL_PATCH_EDGE = 24;
@@ -201,6 +201,27 @@ export function patchesLookDifferent(
   return compareUpgradeVisualPatches(a, b, edge) < UPGRADE_VISUAL_SIMILARITY_THRESHOLD;
 }
 
+/**
+ * How far apart the colors may lie, in steps of 255. In 80 pairs of one walk the same product lay at most 9.8
+ * apart, the same picture in another color at least 24.4, with a similarity of up to 0.958.
+ */
+export const UPGRADE_VISUAL_COLOR_LIMIT = 16;
+
+/** The mean distance of two patches in color alone, so that a brighter or darker shot is not another color. */
+export function visualPatchColorDistance(a: Float32Array | readonly number[], b: Float32Array | readonly number[]): number {
+  let sum = 0;
+  for (let i = 0; i < a.length; i += UPGRADE_VISUAL_PATCH_CHANNELS) {
+    const red = a[i]! - b[i]!;
+    const green = a[i + 1]! - b[i + 1]!;
+    const blue = a[i + 2]! - b[i + 2]!;
+    sum += Math.hypot(red - green, (red + green) / 2 - blue);
+  }
+  return a.length === 0 ? 0 : sum / (a.length / UPGRADE_VISUAL_PATCH_CHANNELS);
+}
+
+const look = (a: Float32Array, b: Float32Array): 'alike' | 'other-color' | 'different' =>
+  patchesLookDifferent(a, b) ? 'different' : visualPatchColorDistance(a, b) > UPGRADE_VISUAL_COLOR_LIMIT ? 'other-color' : 'alike';
+
 async function decodeThumbnailVisualPatch(
   value: string | null | undefined,
   record: StoredDocumentThumbnail | null | undefined,
@@ -216,15 +237,16 @@ async function decodeThumbnailVisualPatch(
       ? encodeStoredThumbnail('', '', value, '')
       : null;
   if (!thumbnail) return null;
+  return decodeVisualPatch(new Blob([thumbnail.bytes], { type: storedThumbnailMimeType(thumbnail) }), signal);
+}
+
+async function decodeVisualPatch(picture: Blob, signal?: AbortSignal): Promise<Float32Array | null> {
   signal?.throwIfAborted();
-  const bitmap = await createImageBitmap(
-    new Blob([thumbnail.bytes], { type: storedThumbnailMimeType(thumbnail) }),
-    {
-      resizeWidth: UPGRADE_VISUAL_PATCH_EDGE,
-      resizeHeight: UPGRADE_VISUAL_PATCH_EDGE,
-      resizeQuality: 'high',
-    },
-  );
+  const bitmap = await createImageBitmap(picture, {
+    resizeWidth: UPGRADE_VISUAL_PATCH_EDGE,
+    resizeHeight: UPGRADE_VISUAL_PATCH_EDGE,
+    resizeQuality: 'high',
+  });
   try {
     signal?.throwIfAborted();
     const context = new OffscreenCanvas(UPGRADE_VISUAL_PATCH_EDGE, UPGRADE_VISUAL_PATCH_EDGE).getContext('2d', { willReadFrequently: true });
@@ -244,11 +266,14 @@ async function decodeThumbnailVisualPatch(
  * from `existingId` to `true` when the two pictures fall below the similarity
  * threshold, `false` on an explicit visual pass, and omits pairs whose
  * comparison could not run (which callers treat as uncompared and unticked).
+ * An edit changes how a photo looks, so an edited one that looks different is compared by its own file, where
+ * `readOriginal` gives it; without it, a difference in color alone says nothing and the pair stays uncompared.
  */
 export async function compareThumbnailsLookDifferent(
   pairs: readonly Pick<ImportUpgradeMatchPair, 'existingId' | 'incomingId'>[],
   documents: readonly LibraryDocumentRef[],
   signal?: AbortSignal,
+  readOriginal?: (ref: LibraryDocumentRef) => Promise<Blob | null>,
 ): Promise<ReadonlyMap<string, boolean>> {
   const results = new Map<string, boolean>();
   if (pairs.length === 0 || typeof createImageBitmap !== 'function' || typeof document === 'undefined') {
@@ -270,7 +295,8 @@ export async function compareThumbnailsLookDifferent(
 
   for (const pair of pairs) {
     signal?.throwIfAborted();
-    const existingThumb = byId.get(pair.existingId)?.thumbnail;
+    const existing = byId.get(pair.existingId);
+    const existingThumb = existing?.thumbnail;
     const incomingThumb = byId.get(pair.incomingId)?.thumbnail;
     if (!existingThumb || !incomingThumb) continue;
     try {
@@ -279,7 +305,14 @@ export async function compareThumbnailsLookDifferent(
         decodeThumbnailVisualPatch(incomingThumb, records.get(incomingThumb), signal),
       ]);
       if (existingPatch && incomingPatch) {
-        results.set(pair.existingId, patchesLookDifferent(existingPatch, incomingPatch));
+        let found = look(existingPatch, incomingPatch);
+        if (found !== 'alike' && photoHasKeptEdits(existing)) {
+          const original = await readOriginal?.(existing).then(file => file && decodeVisualPatch(file, signal)).catch(() => null);
+          signal?.throwIfAborted();
+          if (original) found = look(original, incomingPatch);
+          else if (found === 'other-color') continue;
+        }
+        results.set(pair.existingId, found !== 'alike');
       }
     } catch (error) {
       if (signal?.aborted) throw error;

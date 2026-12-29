@@ -4,13 +4,22 @@ import type { LibraryDocumentFolderSource, LibraryDocumentHandleSource, LibraryD
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
-import { readLinkedFile } from '@/lib/library/linkedSource';
+import { isLinkedFileUnproven, readLinkedFile } from '@/lib/library/linkedSource';
 import { projectEditorSession, projectSessionHasUnsavedEdit } from './projectEditorSession';
 import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 
-export async function readProjectExportOriginal(handle: FileSystemFileHandle): Promise<File> {
-  const read = await readLinkedFile({ kind: 'handle', handle }, { prompt: true });
-  if (read.ok) return read.file;
+/** A photo edited before the app kept fingerprints gets one from the first file that passed for its own. */
+async function keepFirstFingerprint(ref: LibraryDocumentRef, file: File, isDated: boolean): Promise<void> {
+  if (!isLinkedFileUnproven(ref)) return;
+  await import('./replaced-files-lazy/keepLinkedFileFacts').then(({ keepFingerprint }) => keepFingerprint(ref, file, isDated)).catch(() => undefined);
+}
+
+export async function readProjectExportOriginal(handle: FileSystemFileHandle, ref: LibraryDocumentRef): Promise<File> {
+  const read = await readLinkedFile({ kind: 'handle', handle }, { mustBe: ref, prompt: true });
+  if (read.ok) {
+    await keepFirstFingerprint(ref, read.file, true);
+    return read.file;
+  }
   if (read.reason === 'denied') throw new Error(COPY.exportReadDenied);
   throw 'error' in read ? read.error : new Error(COPY.exportReadDenied);
 }
@@ -34,11 +43,14 @@ export function projectExportOriginalSource(ref: LibraryDocumentRef): ProjectExp
  * A folder file the shell refused or whose grant is gone raises the same copy as a denied
  * handle; a file gone from its folder rejects with the reader's DOMException.
  */
-export async function readProjectExportOriginalSource(source: ProjectExportOriginalSource): Promise<File> {
-  if (source.kind === 'handle') return readProjectExportOriginal(source.handle);
-  const read = await readLinkedFile(source, { prompt: true });
-  if (read.ok) return read.file;
-  if (read.reason === 'missing') throw read.error;
+export async function readProjectExportOriginalSource(source: ProjectExportOriginalSource, ref: LibraryDocumentRef): Promise<File> {
+  if (source.kind === 'handle') return readProjectExportOriginal(source.handle, ref);
+  const read = await readLinkedFile(source, { mustBe: ref, prompt: true });
+  if (read.ok) {
+    await keepFirstFingerprint(ref, read.file, false);
+    return read.file;
+  }
+  if (read.reason === 'missing' || read.reason === 'replaced') throw read.error;
   throw new Error(COPY.exportReadDenied);
 }
 
@@ -60,7 +72,7 @@ export function projectDocumentHasEdits(
 export async function projectEditExportFile(projectId: string, ref: LibraryDocumentRef, choice: 'edited' | 'originals', actions: CanvasActions, original: (ref: LibraryDocumentRef) => Promise<File | null>): Promise<File | null> {
   if (choice === 'originals') {
     const source = projectExportOriginalSource(ref);
-    return source ? readProjectExportOriginalSource(source) : original(ref);
+    return source ? readProjectExportOriginalSource(source, ref) : original(ref);
   }
   const tabs = useDocumentTabsStore.getState();
   const session = projectEditorSession(projectId, ref.id, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document);

@@ -230,7 +230,7 @@ describe('libraryDb projects', () => {
     const base = 'Shoot copy';
     const reservation = reserveProjectName(base, []);
     try {
-      const renamed = await mutateProject(source.id, (project) => ({ ...project, name: base }));
+      const renamed = await mutateProject(source.id, (project) => ({ ...project, name: base }), 'not-the-person');
       expect(renamed).toMatchObject({ status: 'changed', project: { name: base } });
       const duplicate = await duplicateProjectWithTileIntegrity(source.id, (project) => ({ ...project, id: 'duplicate', name: base }));
       expect(duplicate?.name).toBe(base);
@@ -333,7 +333,7 @@ describe('libraryDb projects', () => {
     expect(replaced?.documents[0]?.source).toEqual({ kind: 'snapshot', tileDocumentId: 'library/new-head' });
     expect(await read()).toBe(replaced);
 
-    await mutateProject(input.id, project => ({ ...project, name: 'Changed by a peer' }));
+    await mutateProject(input.id, project => ({ ...project, name: 'Changed by a peer' }), 'not-the-person');
     read.acceptCommitted({ ...write.project, name: 'Unwritten' });
     expect((await read())?.name).toBe('Changed by a peer');
 
@@ -412,7 +412,7 @@ describe('libraryDb projects', () => {
       return write.call(this, value, key);
     });
     try {
-      await expect(mutateProject(input.id, project => ({ ...project, documents: project.documents.slice(1) })))
+      await expect(mutateProject(input.id, project => ({ ...project, documents: project.documents.slice(1) }), 'not-the-person'))
         .rejects.toThrow('project write refused');
     } finally {
       put.mockRestore();
@@ -424,7 +424,7 @@ describe('libraryDb projects', () => {
     await putRaw('projects', { ...packed as object, fileHandlesRevision: crypto.randomUUID() });
     await expect(loadProjectStrict(input.id)).rejects.toThrow(/linked files/);
     const transform = vi.fn((project: LibraryProject) => project);
-    await expect(mutateProject(input.id, transform)).rejects.toThrow(/linked files/);
+    await expect(mutateProject(input.id, transform, 'not-the-person')).rejects.toThrow(/linked files/);
     expect(transform).not.toHaveBeenCalled();
 
     const unrelated = makeProject({ id: 'unrelated', documents: [] });
@@ -579,15 +579,15 @@ describe('libraryDb projects', () => {
     const project = makeProject();
     await saveProject(project);
 
-    const changed = await mutateProject(project.id, (fresh) => ({ ...fresh, notes: 'Retouched' }));
+    const changed = await mutateProject(project.id, (fresh) => ({ ...fresh, notes: 'Retouched' }), 'not-the-person');
     expect(await resolved(changed)).toEqual({
       status: 'changed',
       project: { ...project, notes: 'Retouched' },
     });
 
-    const noOp = await mutateProject(project.id, () => null);
+    const noOp = await mutateProject(project.id, () => null, 'not-the-person');
     expect(await resolved(noOp)).toEqual({ status: 'no-op', project: { ...project, notes: 'Retouched' } });
-    expect(await mutateProject('missing', (fresh) => fresh)).toEqual({ status: 'missing' });
+    expect(await mutateProject('missing', (fresh) => fresh, 'not-the-person')).toEqual({ status: 'missing' });
     expect(await resolved(await loadProject(project.id))).toEqual({ ...project, notes: 'Retouched' });
   });
 
@@ -660,7 +660,7 @@ describe('libraryDb projects', () => {
       expect(joined.status).toBe('enabled');
       if (joined.status !== 'enabled') return;
 
-      await mutateProject(project.id, (fresh) => ({ ...fresh, notes: 'Concurrent edit', updatedAt: fresh.updatedAt + 1 }));
+      await mutateProject(project.id, (fresh) => ({ ...fresh, notes: 'Concurrent edit', updatedAt: fresh.updatedAt + 1 }), 'not-the-person');
       const result = await commitProjectSyncMetaIfCurrentV1(joined.fence, {
         enabled: true,
         syncedAt: 9_000,
@@ -933,7 +933,7 @@ describe('libraryDb projects', () => {
     await expect(mutateProject(project.id, (fresh) => ({
       ...fresh,
       notes: 'x'.repeat(MAX_LIBRARY_PROJECT_NOTES_CHARS + 1),
-    }))).rejects.toThrow(/notes exceed/);
+    }), 'not-the-person')).rejects.toThrow(/notes exceed/);
 
     expect(await resolved(await loadProject(project.id))).toEqual(project);
   });
@@ -951,8 +951,8 @@ describe('libraryDb projects', () => {
     const secondCaller = await import('./libraryDb');
 
     await Promise.all([
-      firstCaller.mutateProject(project.id, (fresh) => ({ ...fresh, notes: 'First caller' })),
-      secondCaller.mutateProject(project.id, (fresh) => ({ ...fresh, colorTag: 'blue' })),
+      firstCaller.mutateProject(project.id, (fresh) => ({ ...fresh, notes: 'First caller' }), 'not-the-person'),
+      secondCaller.mutateProject(project.id, (fresh) => ({ ...fresh, colorTag: 'blue' }), 'not-the-person'),
     ]);
 
     expect(await loadProject(project.id)).toMatchObject({
@@ -976,7 +976,7 @@ describe('libraryDb projects', () => {
       ...[0, 1, 2].map(index => keeper.pushProjectDocumentVersionIfCapacityV1('project-1', `photo-${index}`, next(index), `version-${index}`, 5_000 + index)),
       ...[3, 4].map(index => person.mutateProject('project-1', fresh => ({
         ...fresh, documents: fresh.documents.map(ref => ref.id === `photo-${index}` ? { ...ref, title: `Renamed ${index}` } : ref),
-      }))),
+      }), 'not-the-person')),
       person.removeProjectDocumentWithTileIntegrity('project-1', 'photo-5', 6_000),
     ]);
     expect(results.map(result => result?.status)).toEqual(Array.from({ length: 6 }, () => 'changed'));
@@ -1434,7 +1434,7 @@ describe('libraryDb projects', () => {
       ...current,
       updatedAt: current.updatedAt + 1,
       documents: current.documents.map((doc) => (doc.id === 'variant-a' ? { ...doc, rating: 4 } : doc)),
-    }));
+    }), 'not-the-person');
     expect(rated.status).toBe('changed');
   });
 
@@ -1480,7 +1480,7 @@ describe('libraryDb projects', () => {
           ...current,
           updatedAt: current.updatedAt + 1,
           documents: [{ ...current.documents[0]!, productFamily: bad as LibraryProductFamilyOverride }],
-        })),
+        }), 'not-the-person'),
       ).rejects.toThrow('Cannot store a malformed product family override.');
 
       await expect(
@@ -1492,7 +1492,7 @@ describe('libraryDb projects', () => {
             source: { kind: 'snapshot', tileDocumentId: 'library/doc-2' },
             productFamily: bad as LibraryProductFamilyOverride,
           },
-          5_000,
+          5_000, 'not-the-person',
         ),
       ).rejects.toThrow('Cannot store a malformed product family override.');
 
@@ -1537,7 +1537,7 @@ describe('libraryDb projects', () => {
         id: 'doc-2',
         source: { kind: 'snapshot', tileDocumentId: 'library/doc-2' },
       },
-      6_000,
+      6_000, 'not-the-person',
     );
 
     const pairFamily: LibraryProductFamilyOverride = {
@@ -1688,7 +1688,7 @@ describe('libraryDb tile integrity', () => {
       { tileDocumentId: 'tile-provision', phase: 'provisioning', reason: 'snapshot-provision' },
     ]);
 
-    await appendProjectDocument('project-1', tileRef('tile-provision'), 200);
+    await appendProjectDocument('project-1', tileRef('tile-provision'), 200, 'not-the-person');
     expect(await loadTileMaintenanceRecords()).toEqual([]);
     expect((await loadProject('project-1'))?.documents[0]?.source).toEqual({
       kind: 'snapshot',
@@ -1778,7 +1778,7 @@ describe('libraryDb tile integrity', () => {
     await saveProject(makeProject({ documents: [tileRef('tile-shared')] }));
     await saveProject({ ...emptyProject(), id: 'project-2' });
     await removeProjectDocument('project-1', 'ref-tile-shared', 200, 1_000);
-    await appendProjectDocument('project-2', tileRef('tile-shared'), 300);
+    await appendProjectDocument('project-2', tileRef('tile-shared'), 300, 'not-the-person');
 
     expect(await loadTileMaintenanceRecords()).toEqual([]);
     expect(await claimTileDeletion('worker', Number.MAX_SAFE_INTEGER)).toBeNull();
@@ -1819,8 +1819,7 @@ describe('libraryDb tile integrity', () => {
     await expect(appendProjectDocument(
       'project-2',
       tileRef('tile-live'),
-      300,
-      1_000 + TILE_EXPLICIT_DELETE_GRACE_MS + 1,
+      300, 'not-the-person',
     )).rejects.toThrow(/being deleted/);
     expect((await loadProject('project-2'))?.documents).toEqual([]);
   });
@@ -1835,8 +1834,7 @@ describe('libraryDb tile integrity', () => {
     await expect(appendProjectDocument(
       'project-2',
       tileRef('tile-expired-delete'),
-      300,
-      (claim?.expiresAt ?? 0) + 1,
+      300, 'not-the-person',
     )).rejects.toThrow(/deletion maintenance to finish/);
     expect((await loadProject('project-2'))?.documents).toEqual([]);
     expect(await loadTileMaintenanceRecords()).toMatchObject([
@@ -1933,7 +1931,7 @@ describe('libraryDb tile integrity', () => {
     await expect(mutateProject('project-1', (project) => ({
       ...project,
       documents: [tileRef('tile-new')],
-    }))).rejects.toThrow(/cannot change tile references/);
+    }), 'not-the-person')).rejects.toThrow(/cannot change tile references/);
     expect((await loadProject('project-1'))?.documents[0]?.source).toEqual({
       kind: 'snapshot',
       tileDocumentId: 'tile-old',
@@ -2501,7 +2499,7 @@ describe('libraryDb.collectionAppend', () => {
 
     it('neither offers nor fills a project in Recently deleted', async () => {
       const captured = await request();
-      await mutateProject(destination.id, project => ({ ...project, deletedAt: 5 }));
+      await mutateProject(destination.id, project => ({ ...project, deletedAt: 5 }), 'not-the-person');
       expect(await appendProjectCollectionWithTileIntegrity(captured)).toEqual({ status: 'refused', reason: 'destination-changed' });
       expect((await loadProjectStrict(destination.id))?.documents).toEqual(destination.documents);
       expect((await readProjectCollectionChoices(source.id)).map(choice => choice.id)).not.toContain(destination.id);
@@ -2925,7 +2923,7 @@ describe('libraryDb.product', () => {
             imagePosition: 2,
           },
         })),
-      }));
+      }), 'not-the-person');
 
       expect(updated.status).toBe('changed');
       const loaded = await loadProject('catalogue-1');
@@ -2955,7 +2953,7 @@ describe('libraryDb.product', () => {
               vendor: 'Acme',
             } as never,
           },
-        ]),
+        ], 'not-the-person'),
       ).rejects.toThrow('Cannot store malformed product details.');
 
       const withExtraCsvField = makeProject({
@@ -3049,14 +3047,14 @@ describe('libraryDb.product', () => {
             ...doc,
             product: { sku: '61362GY-A', vendor: 'Acme' } as never,
           })),
-        })),
+        }), 'not-the-person'),
       ).rejects.toThrow('Cannot store a malformed library project.');
 
       const mutated = await mutateProject('extra-col', (project) => ({
         ...project,
         updatedAt: project.updatedAt + 1,
         notes: 'Still editable',
-      }));
+      }), 'not-the-person');
       expect(mutated.status).toBe('changed');
     });
 
@@ -3155,7 +3153,7 @@ describe('libraryDb.product', () => {
         ...current,
         updatedAt: current.updatedAt + 1,
         documents: current.documents.map((doc) => (doc.id === 'photo-both-bad' ? { ...doc, rating: 5 } : doc)),
-      }));
+      }), 'not-the-person');
       expect(rated.status).toBe('changed');
       if (rated.status === 'changed') {
         const ratedDoc = rated.project.documents[0]!;
@@ -3287,7 +3285,7 @@ describe('libraryDb.product', () => {
         ...current,
         updatedAt: current.updatedAt + 1,
         documents: current.documents.map((doc) => (doc.id === 'photo-three-bad' ? { ...doc, rating: 5 } : doc)),
-      }));
+      }), 'not-the-person');
       expect(rated.status).toBe('changed');
       if (rated.status === 'changed') {
         const ratedDoc = rated.project.documents[0]!;
@@ -3556,11 +3554,11 @@ describe('libraryDb.product', () => {
 
         const dbDeps = {
           addDocumentToProject: async (projectId: string, ref: LibraryProject['documents'][number]) => {
-            const result = await appendProjectDocument(projectId, ref, Date.now());
+            const result = await appendProjectDocument(projectId, ref, Date.now(), 'not-the-person');
             if (result.status !== 'changed') throw new Error('Expected project A to accept document');
           },
           addDocumentsToProject: async (projectId: string, refs: readonly LibraryProject['documents'][number][]) => {
-            const result = await appendProjectDocuments(projectId, refs, Date.now());
+            const result = await appendProjectDocuments(projectId, refs, Date.now(), 'not-the-person');
             if (result.status !== 'changed') throw new Error('Expected project A to accept documents');
           },
         };
@@ -3676,11 +3674,11 @@ describe('libraryDb.product', () => {
         await saveProject(makeProject({ id: 'proj-stale-hash', name: 'Stale Hash', documents: [] }));
         const dbDeps = {
           addDocumentToProject: async (projectId: string, ref: LibraryProject['documents'][number]) => {
-            const result = await appendProjectDocument(projectId, ref, Date.now());
+            const result = await appendProjectDocument(projectId, ref, Date.now(), 'not-the-person');
             if (result.status !== 'changed') throw new Error('Expected project to accept document');
           },
           addDocumentsToProject: async (projectId: string, refs: readonly LibraryProject['documents'][number][]) => {
-            const result = await appendProjectDocuments(projectId, refs, Date.now());
+            const result = await appendProjectDocuments(projectId, refs, Date.now(), 'not-the-person');
             if (result.status !== 'changed') throw new Error('Expected project to accept documents');
           },
         };
@@ -3698,7 +3696,7 @@ describe('libraryDb.product', () => {
           ...project,
           updatedAt: project.updatedAt + 1,
           documents: project.documents.map((doc) => ({ ...doc, sourceByteHash: hashB })),
-        }));
+        }), 'not-the-person');
         expect(mutated.status).toBe('changed');
 
         const withStaleHash = await loadProject('proj-stale-hash');
@@ -4102,7 +4100,7 @@ describe('libraryDb.thumbnails', () => {
 
   async function addInBatches(projectId: string, refs: readonly LibraryDocumentRef[], batch = 25): Promise<void> {
     for (let start = 0; start < refs.length; start += batch) {
-      const result = await appendProjectDocuments(projectId, refs.slice(start, start + batch), 10 + start);
+      const result = await appendProjectDocuments(projectId, refs.slice(start, start + batch), 10 + start, 'not-the-person');
       expect(result.status).toBe('changed');
     }
   }
@@ -4192,7 +4190,7 @@ describe('libraryDb.thumbnails', () => {
       const rated = await mutateProject('legacy', (project) => ({
         ...project,
         documents: project.documents.map((doc, index) => (index === 3 ? { ...doc, rating: 5 } : doc)),
-      }));
+      }), 'not-the-person');
       expect(rated.status).toBe('changed');
 
       const row = await rawRead<LibraryProject>('projects', 'legacy');
@@ -4208,7 +4206,7 @@ describe('libraryDb.thumbnails', () => {
       const legacy = { ...emptyProject('odd'), documents: [photo(0, odd), photo(1, realisticThumbnail(1, 600))] };
       await putLegacyRow(legacy);
 
-      await mutateProject('odd', (project) => ({ ...project, name: 'Renamed' }));
+      await mutateProject('odd', (project) => ({ ...project, name: 'Renamed' }), 'not-the-person');
 
       const row = await rawRead<LibraryProject>('projects', 'odd');
       expect(row.documents[0]!.thumbnail).toBe(odd);
@@ -4219,13 +4217,13 @@ describe('libraryDb.thumbnails', () => {
     it('refuses photos past the supported maximum with a plain sentence, adding none of the batch', async () => {
       await saveProject(emptyProject('full'));
       const refs = Array.from({ length: MAX_LIBRARY_PROJECT_DOCUMENTS - 5 }, (_, index) => photo(index, null));
-      await appendProjectDocuments('full', refs, 10);
+      await appendProjectDocuments('full', refs, 10, 'not-the-person');
 
-      await expect(appendProjectDocuments('full', Array.from({ length: 6 }, (_, index) => photo(10_000 + index, null)), 20))
+      await expect(appendProjectDocuments('full', Array.from({ length: 6 }, (_, index) => photo(10_000 + index, null)), 20, 'not-the-person'))
         .rejects.toThrow(LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE);
       expect((await loadProject('full'))?.documents).toHaveLength(MAX_LIBRARY_PROJECT_DOCUMENTS - 5);
 
-      await appendProjectDocuments('full', Array.from({ length: 5 }, (_, index) => photo(10_000 + index, null)), 30);
+      await appendProjectDocuments('full', Array.from({ length: 5 }, (_, index) => photo(10_000 + index, null)), 30, 'not-the-person');
       expect((await loadProject('full'))?.documents).toHaveLength(MAX_LIBRARY_PROJECT_DOCUMENTS);
     }, 60_000);
 
@@ -4237,7 +4235,7 @@ describe('libraryDb.thumbnails', () => {
       const result = await mutateProject('big', (project) => ({
         ...project,
         documents: project.documents.map((doc) => (doc.id === 'ref-7' ? { ...doc, flag: 'pick' as const } : doc)),
-      }));
+      }), 'not-the-person');
 
       expect(result.status === 'changed' && (await thumbnailsOf(result.project))[7]).toBe(photo(7).thumbnail);
       expect(await rawRead<unknown[]>('documentThumbnails')).toEqual(before);
@@ -4294,7 +4292,7 @@ describe('libraryDb.thumbnails', () => {
       await mutateProject('big', (project) => ({
         ...project,
         documents: project.documents.map((doc) => (doc.id === 'ref-1' ? { ...doc, thumbnail: null } : doc)),
-      }));
+      }), 'not-the-person');
 
       expect(await thumbnailsOf(await loadProject('big'))).toEqual([null, photo(2).thumbnail]);
       expect(await rawRead<unknown[]>('documentThumbnails')).toHaveLength(1);
@@ -4325,7 +4323,7 @@ describe('libraryDb.thumbnails', () => {
         return put.call(this, value, key);
       });
 
-      await expect(mutateProject('legacy', (project) => ({ ...project, name: 'Renamed' }))).rejects.toThrow('Injected failure.');
+      await expect(mutateProject('legacy', (project) => ({ ...project, name: 'Renamed' }), 'not-the-person')).rejects.toThrow('Injected failure.');
       await expect(replaceProjectDocumentThumbnail('big', 'ref-2', () => true, realisticThumbnail(77, 700))).rejects.toThrow('Injected failure.');
       vi.restoreAllMocks();
 
@@ -4354,9 +4352,9 @@ describe('libraryDb.thumbnails', () => {
       const over = { ...emptyProject('over'), documents: Array.from({ length: MAX_LIBRARY_PROJECT_DOCUMENTS + 2 }, (_, index) => photo(index, null)) };
       await putLegacyRow(over);
 
-      expect((await mutateProject('over', (project) => ({ ...project, name: 'Renamed' }))).status).toBe('changed');
+      expect((await mutateProject('over', (project) => ({ ...project, name: 'Renamed' }), 'not-the-person')).status).toBe('changed');
       expect((await removeProjectDocument('over', 'ref-0', 50)).status).toBe('changed');
-      await expect(appendProjectDocuments('over', [photo(90_000, null)], 60)).rejects.toThrow(LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE);
+      await expect(appendProjectDocuments('over', [photo(90_000, null)], 60, 'not-the-person')).rejects.toThrow(LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE);
       expect((await loadProject('over'))?.documents).toHaveLength(MAX_LIBRARY_PROJECT_DOCUMENTS + 1);
     }, 60_000);
 
@@ -4367,7 +4365,7 @@ describe('libraryDb.thumbnails', () => {
       const count = Math.ceil(MAX_LIBRARY_PROJECT_BYTES / (44 * 1024)) + 4;
       await saveProject(emptyProject('wide'));
 
-      await expect(appendProjectDocuments('wide', Array.from({ length: count }, (_, index) => photo(index, inline(index))), 10))
+      await expect(appendProjectDocuments('wide', Array.from({ length: count }, (_, index) => photo(index, inline(index))), 10, 'not-the-person'))
         .rejects.toThrow(LIBRARY_PROJECT_BYTES_MESSAGE);
       expect((await loadProject('wide'))?.documents).toHaveLength(0);
       expect(await rawRead<unknown[]>('documentThumbnails')).toHaveLength(0);
@@ -4379,18 +4377,18 @@ describe('libraryDb.thumbnails', () => {
       const legacy = { ...emptyProject('twins'), documents: [photo(1, first), { ...photo(1, second), title: 'Second' }, photo(3, realisticThumbnail(3, 500))] };
       await putLegacyRow(legacy);
 
-      await mutateProject('twins', (project) => ({ ...project, name: 'Renamed' }));
+      await mutateProject('twins', (project) => ({ ...project, name: 'Renamed' }), 'not-the-person');
       expect(await thumbnailsOf(await loadProject('twins'))).toEqual([first, second, legacy.documents[2]!.thumbnail]);
       const row = await rawRead<LibraryProject>('projects', 'twins');
       expect(row.documents.map((doc) => doc.thumbnail)).toEqual([first, second, null]);
 
-      await expect(appendProjectDocuments('twins', [photo(3)], 70)).rejects.toThrow(DUPLICATE_DOCUMENT_ID_MESSAGE);
+      await expect(appendProjectDocuments('twins', [photo(3)], 70, 'not-the-person')).rejects.toThrow(DUPLICATE_DOCUMENT_ID_MESSAGE);
     });
 
     it('adds nothing to a project in Recently deleted, and the add facades say so', async () => {
       await saveProject({ ...emptyProject('trashed'), documents: [photo(1)], deletedAt: 5 });
 
-      const direct = await appendProjectDocuments('trashed', [photo(2)], 10);
+      const direct = await appendProjectDocuments('trashed', [photo(2)], 10, 'not-the-person');
       expect(direct.status).toBe('no-op');
       await expect(useLibraryStore.getState().addDocumentsToProject('trashed', [photo(3)])).rejects.toMatchObject({ name: 'LibraryProjectMissingError' });
       await expect(useLibraryStore.getState().addDocumentToProject('trashed', photo(4))).rejects.toMatchObject({ name: 'LibraryProjectMissingError' });
@@ -4401,10 +4399,10 @@ describe('libraryDb.thumbnails', () => {
       const legacy = { ...emptyProject('twins'), documents: [photo(1, realisticThumbnail(1, 500)), photo(1, realisticThumbnail(2, 500))] };
       await putLegacyRow(legacy);
 
-      await expect(appendProjectDocuments('twins', [photo(1, null)], 10)).rejects.toThrow(DUPLICATE_DOCUMENT_ID_MESSAGE);
+      await expect(appendProjectDocuments('twins', [photo(1, null)], 10, 'not-the-person')).rejects.toThrow(DUPLICATE_DOCUMENT_ID_MESSAGE);
       expect((await loadProject('twins'))?.documents).toHaveLength(2);
       // Removing one of the pair is allowed; the count only shrinks.
-      expect((await mutateProject('twins', (project) => ({ ...project, documents: project.documents.slice(0, 1) }))).status).toBe('changed');
+      expect((await mutateProject('twins', (project) => ({ ...project, documents: project.documents.slice(0, 1) }), 'not-the-person')).status).toBe('changed');
     });
 
     it('does not replace a grid thumbnail when its id names more than one photo', async () => {
@@ -4422,8 +4420,8 @@ describe('libraryDb.thumbnails', () => {
       await saveProject(emptyProject());
       const smuggled = { ...photo(1), thumbnailRev: 'caller-made' } as LibraryDocumentRef;
 
-      const appended = await appendProjectDocuments('big', [smuggled], 10);
-      const rated = await mutateProject('big', (project) => ({ ...project, name: 'Renamed' }));
+      const appended = await appendProjectDocuments('big', [smuggled], 10, 'not-the-person');
+      const rated = await mutateProject('big', (project) => ({ ...project, name: 'Renamed' }), 'not-the-person');
 
       for (const result of [appended, rated]) {
         expect(result.status).toBe('changed');

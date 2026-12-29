@@ -8,7 +8,6 @@ const NAME_FROM_CALLER: Readonly<Record<string, string>> = {
   'src/engine/documentResourcePage.ts: .open(name': 'the registered `gimpshop-resource-pages-` family',
   'src/lib/automation/studio/storage/studioStorageIntegrity.ts: .open(name': 'the studio database name plus `-integrity`, registered',
   'src/lib/automation/spatial/spatialMaskStore.ts: .open(name': 'a factory; `databaseName` is scanned',
-  'src/lib/referenceImages/database.ts: .open(name': 'a factory; `databaseName` is scanned',
   'src/lib/platform/indexedDb.ts: .open(name': 'the shared opener; `databaseName` is scanned at each caller',
   'src/lib/platform/resourceIntegrityVerify.ts: databaseName = store.databaseName': 'the tile store it checks, which is registered',
   'src/lib/platform/tileStore.ts: .open(databaseName': 'the tile store opener; its default and callers are scanned',

@@ -3,6 +3,7 @@ import type { LibraryDocumentRef, LibraryProject, SnapshotFidelity } from '@/lib
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { loadProjectStrict, MAX_DOCUMENT_VERSIONS, mutateProjectTileReferences, ProjectFromNewerVersionError, projectMetadataBytes } from '@/lib/library/libraryDb';
 import { STORAGE_FULL_OPERATION, storageFullErrorFor, type StorageFullError } from '@/lib/platform/storageFullCopy';
+import { linkedFileFacts } from '@/lib/library/linkedSource';
 import { matchesProjectPhotoHead, projectPhotoHead, type ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { recordProjectDocumentCommit, getProjectDocumentLink } from './projectDocumentLinkage';
 import { projectPhotoConflictOrigin, tellOfUnseenLoss } from './projectDocumentLinkState';
@@ -84,8 +85,9 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
       if (target.source.kind === 'handle') {
         const { handle } = target.source;
         const { sourceByteHash: _priorSourceByteHash, importedSnapshot: _priorImportedSnapshot, ...editedBase } = target;
+        const linkedFile = linkedFileFacts(target);
         postimage = { ...fresh, updatedAt: Math.max(now, fresh.updatedAt + 1), documents: fresh.documents.map(item => item.id === ref.id ? {
-          ...editedBase, source: { kind: 'snapshot' as const, tileDocumentId: saved.tileDocumentId, fidelity: saved.fidelity },
+          ...editedBase, ...(linkedFile ? { linkedFile } : {}), source: { kind: 'snapshot' as const, tileDocumentId: saved.tileDocumentId, fidelity: saved.fidelity },
           originalHandle: handle, thumbnail, storageBytes: saved.estimatedBytes,
           width: document.width, height: document.height, layerCount: document.layers.length, revisionAtAdd: document.revision, lastOpenedAt: now,
         } : item) };
@@ -95,8 +97,9 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
         // `originalHandle`'s twin: the folder link moves into `originalFolder` so Undo can restore it.
         const { grantId, path } = target.source;
         const { sourceByteHash: _priorSourceByteHash, importedSnapshot: _priorImportedSnapshot, ...editedBase } = target;
+        const linkedFile = linkedFileFacts(target);
         postimage = { ...fresh, updatedAt: Math.max(now, fresh.updatedAt + 1), documents: fresh.documents.map(item => item.id === ref.id ? {
-          ...editedBase, source: { kind: 'snapshot' as const, tileDocumentId: saved.tileDocumentId, fidelity: saved.fidelity },
+          ...editedBase, ...(linkedFile ? { linkedFile } : {}), source: { kind: 'snapshot' as const, tileDocumentId: saved.tileDocumentId, fidelity: saved.fidelity },
           originalFolder: { grantId, path }, thumbnail, storageBytes: saved.estimatedBytes,
           width: document.width, height: document.height, layerCount: document.layers.length, revisionAtAdd: document.revision, lastOpenedAt: now,
         } : item) };

@@ -838,12 +838,13 @@ function transitiveImportGraph(entry: string): readonly string[] {
 
 describe('agent browser provider turn module graph', () => {
   /**
-   * `providerResponderFactory.ts` is pinned Node-only because it reaches every
-   * vendor. Importing it — directly or through anything this module pulls —
-   * would put the Anthropic transport and an environment-record credential
-   * surface into the browser bundle, which ADR 0046 forbids. Specifiers are
-   * parsed rather than grepped, because `providerModelSelection.ts` names the
-   * factory in a comment and a substring scan would call that an import.
+   * An Anthropic transport, or a factory over every vendor, reached directly or
+   * through anything this module pulls, would put another vendor and an
+   * environment-record credential surface into the browser bundle, which
+   * ADR 0046 forbids. Both files are gone; the names stay refused here.
+   * Specifiers are parsed rather than grepped, because
+   * `providerModelSelection.ts` names the vendor and a substring scan would
+   * call that an import.
    */
   it('never reaches the Node-only responder factory or the Anthropic transport', () => {
     const entry = resolve(MODULE_DIRECTORY, 'agentBrowserProviderTurn.ts');

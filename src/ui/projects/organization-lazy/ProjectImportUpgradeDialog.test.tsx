@@ -81,6 +81,10 @@ function Harness({ onReady }: { onReady: (workflow: ProjectImportResults) => voi
   );
 }
 
+const tickAll = (dialog: HTMLElement) => {
+  for (const box of within(dialog).getAllByRole<HTMLInputElement>('checkbox')) if (!box.checked) fireEvent.click(box);
+};
+
 describe('ProjectImportUpgradeDialog and notice flow', () => {
   beforeEach(() => {
     vi.stubGlobal('indexedDB', new IDBFactory());
@@ -154,10 +158,13 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
     expect(within(dialog).getAllByText(dimensionText(320, 320))).toHaveLength(8);
     expect(within(dialog).getAllByText(dimensionText(1200, 1200))).toHaveLength(8);
 
-    // Untick the last pair so only 7 are replaced and 1 stays separate.
     const checkboxes = within(dialog).getAllByRole<HTMLInputElement>('checkbox');
     expect(checkboxes).toHaveLength(8);
+    // Nothing is ticked for the person; one press ticks those that look alike.
+    expect(checkboxes.every(box => !box.checked)).toBe(true);
+    fireEvent.click(within(dialog).getByRole('button', { name: UPGRADE_COPY.selectLookAlikes(8) }));
     expect(checkboxes.every(box => box.checked)).toBe(true);
+    // Untick the last pair so only 7 are replaced and 1 stays separate.
     const lastPairCheck = within(dialog).getByRole<HTMLInputElement>('checkbox', {
       name: UPGRADE_COPY.pairCheckboxLabel('SKU-61367GY', 320, 320, 1200, 1200),
     });
@@ -242,6 +249,8 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
     const dialog = await screen.findByRole('dialog', { name: UPGRADE_COPY.dialogTitle });
     const checkboxes = within(dialog).getAllByRole<HTMLInputElement>('checkbox');
     expect(checkboxes).toHaveLength(4);
+    expect(checkboxes.map(box => box.checked)).toEqual([false, false, false, false]);
+    fireEvent.click(within(dialog).getByRole('button', { name: UPGRADE_COPY.selectLookAlikes(1) }));
     expect(checkboxes.map(box => box.checked)).toEqual([false, false, false, true]);
     expect(within(dialog).getByText(UPGRADE_COPY.pairWarning('smaller'))).toBeTruthy();
     expect(within(dialog).getByText(UPGRADE_COPY.pairWarning('different-shape'))).toBeTruthy();
@@ -295,6 +304,7 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
     const openBtn = await screen.findByRole('button', { name: 'Replace 3 with the New Files…' });
     fireEvent.click(openBtn);
     const dialog = await screen.findByRole('dialog', { name: UPGRADE_COPY.dialogTitle });
+    tickAll(dialog);
     fireEvent.click(within(dialog).getByRole('button', { name: UPGRADE_COPY.confirmReplace(3) }));
 
     await firstPhotoStarted;
@@ -390,7 +400,7 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
               comparisonUnavailable: false,
               hasEdits: false,
               warning: null,
-              defaultSelected: false,
+              isLookAlike: false,
             }],
           },
         }}
@@ -459,6 +469,7 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
     expect(within(cleanRow as HTMLElement).queryByText('Has edits. They stay in Versions; the new photo starts without them.')).toBeNull();
 
     // Footer shows count beside the Replace button and updates when unticked.
+    tickAll(dialog);
     expect(within(dialog).getByText('1 photo has edits')).toBeTruthy();
     const editedCheckbox = within(editedRow as HTMLElement).getByRole<HTMLInputElement>('checkbox');
     fireEvent.click(editedCheckbox);
@@ -505,6 +516,7 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
 
       fireEvent.click(await screen.findByRole('button', { name: 'Replace 1 with the New File…' }));
       const dialog = await screen.findByRole('dialog', { name: UPGRADE_COPY.dialogTitle });
+      tickAll(dialog);
       fireEvent.click(within(dialog).getByRole('button', { name: UPGRADE_COPY.confirmReplace(1) }));
 
       const tryAgainWhileOpen = await screen.findByRole<HTMLButtonElement>('button', { name: 'Try Again' });
@@ -536,7 +548,7 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
     }
   });
 
-  it('lists pairs unticked with Couldn’t compare these pictures and excludes them from Select All Safe Matches when picture comparison fails', async () => {
+  it('lists pairs unticked with Couldn’t compare these pictures and offers no press for all when picture comparison fails', async () => {
     const existing = [
       makeDoc('ex-uncompared', 'SKU-UNCOMP-1', 320, 320, THUMB_A),
       makeDoc('ex-no-thumb', 'SKU-UNCOMP-2', 320, 320, null as unknown as string),
@@ -567,7 +579,7 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
     });
     expect(upgradeState?.phase).toBe('available');
     if (upgradeState?.phase !== 'available') return;
-    expect(upgradeState.pairs.every(pair => !pair.defaultSelected && pair.comparisonUnavailable)).toBe(true);
+    expect(upgradeState.pairs.every(pair => !pair.isLookAlike && pair.comparisonUnavailable)).toBe(true);
 
     const { ProjectImportUpgradeDialog } = await import('./ProjectImportUpgradeDialog');
     const review = {
@@ -613,10 +625,7 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
     expect(within(dialog).getAllByText(UPGRADE_COPY.uncomparedPictureNote)).toHaveLength(2);
     expect(UPGRADE_COPY.uncomparedPictureNote).toBe('Couldn’t compare these pictures');
 
-    const selectSafeBtn = within(dialog).getByRole<HTMLButtonElement>('button', { name: UPGRADE_COPY.selectAll });
-    expect(selectSafeBtn.disabled).toBe(true);
-    fireEvent.click(selectSafeBtn);
-    expect(checkboxes.every(box => !box.checked)).toBe(true);
+    expect(dialog.querySelector('[data-import-upgrade-select-alike]')).toBeNull();
   });
 
   it('derives retrying from a live operation so leaving the Hub mid-retry never leaves Try Again permanently disabled on return', async () => {
@@ -658,6 +667,7 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
 
       fireEvent.click(await screen.findByRole('button', { name: 'Replace 1 with the New File…' }));
       const dialog = await screen.findByRole('dialog', { name: UPGRADE_COPY.dialogTitle });
+      tickAll(dialog);
       fireEvent.click(within(dialog).getByRole('button', { name: UPGRADE_COPY.confirmReplace(1) }));
 
       await screen.findByRole('button', { name: UPGRADE_COPY.tryAgainAction });
@@ -727,6 +737,7 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
 
       fireEvent.click(await screen.findByRole('button', { name: 'Replace 2 with the New Files…' }));
       const dialog = await screen.findByRole('dialog', { name: UPGRADE_COPY.dialogTitle });
+      tickAll(dialog);
       fireEvent.click(within(dialog).getByRole('button', { name: UPGRADE_COPY.confirmReplace(2) }));
 
       const undoBtn = await screen.findByRole('button', { name: UPGRADE_COPY.undoAction });
@@ -818,6 +829,7 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
 
       fireEvent.click(await screen.findByRole('button', { name: 'Replace 1 with the New File…' }));
       const dialog = await screen.findByRole('dialog', { name: UPGRADE_COPY.dialogTitle });
+      tickAll(dialog);
       fireEvent.click(within(dialog).getByRole('button', { name: UPGRADE_COPY.confirmReplace(1) }));
       await screen.findByRole('button', { name: UPGRADE_COPY.tryAgainAction });
 
@@ -917,6 +929,7 @@ describe('ProjectImportUpgradeDialog and notice flow', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Replace 1 with the New File…' }));
     const dialog = await screen.findByRole('dialog', { name: UPGRADE_COPY.dialogTitle });
+    tickAll(dialog);
     fireEvent.click(within(dialog).getByRole('button', { name: UPGRADE_COPY.confirmReplace(1) }));
     await screen.findByRole('button', { name: UPGRADE_COPY.undoAction });
 

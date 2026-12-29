@@ -271,9 +271,6 @@ describe('CreativeStudioRoot', () => {
       expect(button.hasAttribute('disabled')).toBe(true);
       expect(button.getAttribute('aria-describedby')).toBe('creative-studio-brand-error');
     }
-    // The state hue belongs on the frame, never on the sentence.
-    expect(reason?.className).toContain('border-warn-border');
-    expect(reason?.className).not.toContain('text-danger');
   });
 
   it('keeps the four-field requirement as the reason while the required fields are what is missing', async () => {

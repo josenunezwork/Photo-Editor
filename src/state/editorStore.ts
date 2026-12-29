@@ -231,6 +231,7 @@ import {
 import type { DrawableKind } from '@/engine/Compositor';
 import type { ColorSamplerDocumentContext } from '@/lib/color/colorSamplers';
 import { admitDocumentByteGrowth, admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
+import { isPublishingPointMove } from '@/lib/document/canvasPointMoves';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import { layingPixelsAnew } from '@/lib/document/layerPixelRecord';
 
@@ -5777,14 +5778,21 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         const survivingIds = new Set(after.layers.flatMap(layer => layer.effects.map(node => node.id)));
         rasterizedAdjustments = before.layers.flatMap(layer => layer.effects.filter(node => !survivingIds.has(node.id)));
       }
+      // After a flip or a turn the picture lies elsewhere at the same size: Reselect would mark the wrong part of it.
+      const movesPicture = isPublishingPointMove();
+      const forgetMovedSelection = () => {
+        if (movesPicture && get().droppedSelection?.documentId === before.id) set({ droppedSelection: null });
+      };
       const command: Command =
         {
           label,
           do: () => {
             replay('redo', redo, committedAfter, afterSelectedLayerIds);
+            forgetMovedSelection();
           },
           undo: () => {
             replay('undo', undo, before, beforeSelectedLayerIds);
+            forgetMovedSelection();
           },
           memoryBytes,
           structuralSnapshot: (memoryBytes ?? 0) > 0 || options?.spillController ? true : undefined,
@@ -5800,6 +5808,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // publication. Their established recovery/retirement path owns that
       // case, so the model-only exact-predecessor fence is not applicable.
       const witness = pushCompletedCommand(command, options, after, undefined, afterSelectedLayerIds);
+      if (witness) forgetMovedSelection();
       return witness;
     },
     commitCompletedResourceCommand: (label, redo, undo, backupIds, memoryBytes, options) => {

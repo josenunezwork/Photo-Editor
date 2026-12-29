@@ -29,11 +29,6 @@ export const GENERAL_IMAGE_LOCAL_SKILLS: readonly GeneralImageLocalSkillCard[] =
     guidance: 'Adjust tone only within the requested mask. Preserve alpha and pixels outside the mask.' },
 ]);
 
-export const GENERAL_IMAGE_FIXED_HELPERS = Object.freeze([
-  'recolorToTarget.py', 'defringeSubjectEdges.py', 'harmonizeSubject.py', 'contactShadow.py',
-  'floorShadowComposite.py', 'unmixOverlayText.py', 'sam31Runner.ts', 'methodLocalOperations.ts',
-].map(name => Object.freeze({ name, version: 1 as const })));
-
 // No qualification receipt has yet established admission for these operations.
 export const GENERAL_IMAGE_TRUSTED_SKILL_EVIDENCE: Readonly<Partial<Record<GeneralImageLocalSkillId, GeneralImageSkillEvidence>>> = Object.freeze({});
 

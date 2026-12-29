@@ -3,6 +3,9 @@ import { LayoutGrid, List, ListChecks, Search } from 'lucide-react';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectsView } from '@/lib/library/projectsHomePrefs';
 import { UNDOABLE_NOTIFICATION_DELAY_MS } from '@/lib/platform/notifications';
+import type { ProjectChange } from '@/lib/library/projectChangeUndo';
+import { recordNewest } from '@/state/projectUndoStack';
+import { takeBackInLibrary } from '@/ui/projects/ProjectLifecycleArea';
 import { useLibraryStore } from '@/state/libraryStore';
 import { isProjectShopReadyRunning, SHOP_READY_RUNNING_REFUSAL } from '@/ui/projects/shop-ready-lazy/shopReadyRunState';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -96,13 +99,21 @@ export function ProjectSelectBar({ selected, shownIds, isBusy, actions, onSelect
     const busyIds = chosen.filter(id => !isProjectShopReadyRunning(id) && isBusy(id));
     const ready = chosen.filter(id => !isProjectShopReadyRunning(id) && !isBusy(id));
     const archived: string[] = [];
+    const steps: ProjectChange[] = [];
     let failed = 0;
     for (const [index, id] of ready.entries()) {
       setProgress({ done: index, total: ready.length });
-      try { if ((await library.archiveProject(id, true))?.status === 'changed') archived.push(id); } catch { failed += 1; }
+      try {
+        const written = await library.archiveProject(id, true);
+        if (written?.status === 'changed') {
+          archived.push(id);
+          steps.push({ projectId: id, createdAt: written.project.createdAt, field: 'archivedAt', changes: [{ id, before: null, after: written.project.archivedAt ?? null }] });
+        }
+      } catch { failed += 1; }
       // One Undo for the whole set, below, in place of the bar for the last project alone.
       library.clearLifecycleUndo();
     }
+    const together = steps[0] ? recordNewest(oneArchiveStep(steps[0], steps)) : null;
     running.current = false;
     setProgress(null);
     const busy = busyIds.length;
@@ -113,7 +124,7 @@ export function ProjectSelectBar({ selected, shownIds, isBusy, actions, onSelect
     ].filter(Boolean).join(' ');
     const key = 'projects-archived';
     const tone = failed > 0 ? 'error' : archived.length > 0 ? 'success' : 'info';
-    if (text) actions?.showToast(text, tone, archived.length === 0 ? undefined : { label: COPY.undo, run: () => void putBack(archived, actions) }, undefined,
+    if (text) actions?.showToast(text, tone, !together ? undefined : { label: COPY.undo, run: () => void takeBackInLibrary(together).then(message => { if (message) actions.showToast(message, 'success'); }, () => actions.showToast(COPY.undoFailed, 'error')) }, undefined,
       { subject: { kind: 'application', key }, replaceKey: key, ending: { kind: 'timed', delayMs: UNDOABLE_NOTIFICATION_DELAY_MS } });
     if (failed > 0 || busy > 0 || shopReady.length > 0) onSelected(new Set(chosen.filter(id => !archived.includes(id)))); else onDone();
   };
@@ -136,14 +147,15 @@ export function ProjectSelectBar({ selected, shownIds, isBusy, actions, onSelect
   </>;
 }
 
-/** Only what this set archived, and only while it is still archived. */
-async function putBack(ids: readonly string[], actions: CanvasActions): Promise<void> {
-  let failed = 0;
-  let back = 0;
-  for (const id of ids) {
-    const project = useLibraryStore.getState().projects.find(entry => entry.id === id);
-    if (!project || project.archivedAt === undefined || project.deletedAt !== undefined) continue;
-    try { await useLibraryStore.getState().archiveProject(id, false); back += 1; } catch { failed += 1; }
-  }
-  actions.showToast(failed > 0 ? COPY.undoFailed : COPY.undone(back), failed > 0 ? 'error' : 'success');
+/** The whole set as one step, for ⌘Z and the notice alike. It brings back only what this set archived, while it is still archived. */
+function oneArchiveStep(first: ProjectChange, steps: readonly ProjectChange[]): ProjectChange {
+  return { ...first, kept: {
+    name: 'Archive Projects',
+    undo: async () => {
+      let back = 0;
+      for (const step of steps) back += (await useLibraryStore.getState().undoProjectChange(step)).restored;
+      return { status: 'done', restored: back, changedSince: steps.length - back, missing: 0, said: COPY.undone(back) };
+    },
+    redo: () => null,
+  } };
 }

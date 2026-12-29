@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
-import type { AutomationJobStatus } from '@/lib/automation/project/jobs/types';
 import {
-  LOOK_RUN_PHASE_MOVES, PHOTO_LOOK_MOVES, decodePhotoLookState, decodeRunLimits, isLegalPhotoLookMove, lookRunPhaseOf, mayEvictDraft,
-  mayStartRun, rebuildIsSame, resolvedLookStateOf, sampleIsDefined,
-  type PhotoLookStateName, type PhotoLookStateV1, type PhotoLookTrigger,
+  PHOTO_LOOK_MOVES,
+  decodePhotoLookState,
+  decodeRunLimits,
+  isLegalPhotoLookMove,
+  mayEvictDraft,
+  mayStartRun,
+  rebuildIsSame,
+  type PhotoLookStateName,
+  type PhotoLookStateV1,
+  type PhotoLookTrigger,
 } from './lookStates';
 
 const STATES = Object.keys(PHOTO_LOOK_MOVES) as PhotoLookStateName[];
@@ -94,15 +100,6 @@ describe('photo states', () => {
     }
     expect(decodePhotoLookState({ state: 'needs-you', resultId: null, reason: 'nope' })).toBeNull();
   });
-  it('maps every state to today\'s display states, with and without drafts counting', () => {
-    const expected: Readonly<Record<PhotoLookStateName, readonly [string, string]>> = {
-      none: ['none', 'none'], 'left-alone': ['none', 'none'], queued: ['none', 'none'], draft: ['none', 'ready'], ready: ['ready', 'ready'],
-      'needs-you': ['needs-check', 'needs-check'], 'set-aside': ['held', 'held'], fixed: ['fixed', 'fixed'], kept: ['kept', 'kept'],
-    };
-    for (const state of examples) {
-      expect([resolvedLookStateOf(state, false), resolvedLookStateOf(state, true)]).toEqual(expected[state.state]);
-    }
-  });
 });
 
 describe('run limits', () => {
@@ -151,21 +148,6 @@ describe('mayStartRun', () => {
   it('starts a person\'s run and a turned-on unattended run over new photos', () => {
     expect(mayStartRun({ limits: person, targetStates: ['none', 'kept', 'needs-you'] }, NO_TICK)).toMatchObject({ ok: true });
     expect(mayStartRun({ limits: schedule, targetStates: ['none'] }, TICKED)).toMatchObject({ ok: true, limits: schedule });
-  });
-});
-
-describe('run phases', () => {
-  it('maps all seven job statuses', () => {
-    const statuses: Readonly<Record<AutomationJobStatus, string>> = {
-      queued: 'waiting', running: 'working', paused: 'stopped', interrupted: 'stopped', succeeded: 'ended', failed: 'ended', cancelled: 'ended',
-    };
-    for (const [status, phase] of Object.entries(statuses)) expect(lookRunPhaseOf(status as AutomationJobStatus)).toBe(phase);
-  });
-  it('lets nothing leave ended', () => {
-    expect(LOOK_RUN_PHASE_MOVES.ended).toEqual([]);
-  });
-  it('defines the sample only once a run has stopped or ended', () => {
-    expect(['waiting', 'working', 'stopped', 'ended'].map(phase => sampleIsDefined(phase as never))).toEqual([false, false, true, true]);
   });
 });
 

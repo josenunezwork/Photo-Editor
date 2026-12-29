@@ -12,9 +12,8 @@
  *
  * Conversions to the 8-bit surface:
  *   - 16-bit samples: round(v * 255 / 65535), after un-premultiplying associated alpha at full depth.
- *   - CMYK: the naive device conversion R = (255 - C)(255 - K) / 255 (likewise G from M, B from Y),
- *     rounded. The editor has no CMYK conversion of its own (CMYK JPEG is decoded by the browser),
- *     and an embedded CMYK profile is not applied.
+ *   - CMYK: through its embedded profile (cmykIccTable.ts). Without a usable one, the naive device
+ *     conversion R = (255 - C)(255 - K) / 255 (likewise G from M, B from Y), rounded.
  *   - Palette: a 16-bit colour map entry is read as v >> 8, as libtiff and GIMP do.
  *   - Embedded ICC profile (tag 34675): a matrix/TRC RGB or grey profile is applied (tiffIcc.ts),
  *     at the source's full depth, to 8-bit sRGB. An sRGB-equivalent profile changes nothing. A
@@ -32,7 +31,9 @@
  */
 import { Unzlib } from 'fflate';
 
+import { createCmykReader, type CmykReader } from './cmykIccTable';
 import { createSrgbConverter, notAppliedWarning, resolveTiffProfile, srgbEncode, tiffProfileChannels, type ParsedIccProfile, type SrgbConverter, type TiffColourProfile } from './tiffIcc';
+import { turnPixelsUpright } from './turnPixelsUpright';
 
 export type TiffDecodeErrorCode = 'not-tiff' | 'truncated' | 'corrupt' | 'unsupported' | 'too-large';
 
@@ -450,11 +451,13 @@ function decodeTiffUnchecked(bytes: Uint8Array, allowFast: boolean): DecodedTiff
 
   const icc = readIccBytes(reader, entries.get(TAG.iccProfile));
   const resolved = resolveTiffProfile(icc.bytes, tiffProfileChannels(photometric));
+  const cmyk = photometric === 5 && resolved.status === 'applied' ? createCmykReader(icc.bytes!, (1 << bits) - 1, float) : undefined;
   const warnings = [icc.warning, resolved.warning].filter((warning): warning is string => warning !== undefined);
   // Integer samples with no usable profile keep the exact untagged conversion below (no converter).
   const converter = resolved.profile || float
     ? createSrgbConverter(resolved.profile, float ? 1 : (1 << bits) - 1, float)
-    : null;
+    // The ink reader gives linear light.
+    : cmyk ? createSrgbConverter(null, 1, true) : null;
 
   // Chunk geometry: strips are full-width tiles.
   const tiled = entries.has(TAG.tileWidth);
@@ -519,7 +522,7 @@ function decodeTiffUnchecked(bytes: Uint8Array, allowFast: boolean): DecodedTiff
       bytes, width, height, bits, samples, little: reader.little, colourSamples, hasAlpha, predictor: predictor === 2,
       chunkWidth, chunkHeight, across, down, chunkCount, rowBytes, chunkRows, offsets, chunkBytes, compression, converter,
     });
-    return { ...orient(rgba, width, height, get(TAG.orientation, 1)), sourceBitsPerSample: bits, colourProfile: icc.warning ? 'ignored' : resolved.status, warnings };
+    return { ...turnPixelsUpright(rgba, width, height, get(TAG.orientation, 1)), sourceBitsPerSample: bits, colourProfile: icc.warning ? 'ignored' : resolved.status, warnings };
   }
   let values: Uint16Array | Float32Array;
   try {
@@ -553,8 +556,8 @@ function decodeTiffUnchecked(bytes: Uint8Array, allowFast: boolean): DecodedTiff
   }
 
   const rgba = toRgba(values, layout, photometric, colourSamples, hasAlpha, associated,
-    photometric === 3 ? readValues(reader, entries.get(TAG.colorMap), 3 * (1 << bits)) : [], converter);
-  return { ...orient(rgba, width, height, get(TAG.orientation, 1)), sourceBitsPerSample: bits, colourProfile: icc.warning ? 'ignored' : resolved.status, warnings };
+    photometric === 3 ? readValues(reader, entries.get(TAG.colorMap), 3 * (1 << bits)) : [], converter, cmyk);
+  return { ...turnPixelsUpright(rgba, width, height, get(TAG.orientation, 1)), sourceBitsPerSample: bits, colourProfile: icc.warning ? 'ignored' : resolved.status, warnings };
 }
 
 /** Strips/tiles decoded by the fast path since load (tests read it to prove the path ran). */
@@ -676,7 +679,7 @@ function decodeChunkyFast(plan: FastPlan): Uint8Array {
 
 function toRgba(
   values: Uint16Array | Float32Array, layout: Layout, photometric: number, colourSamples: number,
-  hasAlpha: boolean, associated: boolean, colorMap: readonly number[], converter: SrgbConverter | null,
+  hasAlpha: boolean, associated: boolean, colorMap: readonly number[], converter: SrgbConverter | null, cmyk: CmykReader | undefined,
 ): Uint8Array {
   const { width, height, samples, bits, float } = layout;
   // Float samples are nominally 0..1; integer samples 0..2^bits - 1.
@@ -705,6 +708,7 @@ function toRgba(
         break;
       }
       case 5: {
+        if (cmyk) { cmyk(values, at, associated && alphaRaw > 0 ? max / alphaRaw : 1, colour); break; }
         const k = values[at + 3]!;
         colour[0] = ((max - values[at]!) * (max - k)) / max;
         colour[1] = ((max - values[at + 1]!) * (max - k)) / max;
@@ -712,7 +716,7 @@ function toRgba(
         break;
       }
     }
-    if (associated) {
+    if (associated && !cmyk) {
       for (let channel = 0; channel < 3; channel += 1) {
         colour[channel] = alphaRaw <= 0 ? 0 : Math.min(max, (colour[channel]! * max) / alphaRaw);
       }
@@ -728,33 +732,6 @@ function toRgba(
     out[target + 3] = to8(alphaRaw);
   }
   return out;
-}
-
-function orient(data: Uint8Array, width: number, height: number, orientation: number): { width: number; height: number; data: Uint8Array } {
-  if (orientation <= 1 || orientation > 8) return { width, height, data };
-  const swap = orientation >= 5;
-  const outWidth = swap ? height : width;
-  const outHeight = swap ? width : height;
-  const out = new Uint8Array(data.length);
-  const source = new Uint32Array(data.buffer, data.byteOffset, width * height);
-  const target = new Uint32Array(out.buffer, out.byteOffset, width * height);
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      let column: number;
-      let line: number;
-      switch (orientation) {
-        case 2: column = width - 1 - x; line = y; break;
-        case 3: column = width - 1 - x; line = height - 1 - y; break;
-        case 4: column = x; line = height - 1 - y; break;
-        case 5: column = y; line = x; break;
-        case 6: column = height - 1 - y; line = x; break;
-        case 7: column = height - 1 - y; line = width - 1 - x; break;
-        default: column = y; line = width - 1 - x; break; // 8
-      }
-      target[line * outWidth + column] = source[y * width + x]!;
-    }
-  }
-  return { width: outWidth, height: outHeight, data: out };
 }
 
 /** Header-only check: true when a classic TIFF stores > 8-bit integer or floating-point samples. */
@@ -911,6 +888,7 @@ function decodeTiffDeepUnchecked(bytes: Uint8Array): DecodedTiffDeep {
   const layout: Layout = { width, height, bits, samples, planar, little: reader.little, float };
   const icc = readIccBytes(reader, entries.get(TAG.iccProfile));
   const resolved = resolveTiffProfile(icc.bytes, tiffProfileChannels(photometric));
+  const cmyk = photometric === 5 && resolved.status === 'applied' ? createCmykReader(icc.bytes!, (1 << bits) - 1, float) : undefined;
   const warnings = [icc.warning, resolved.warning].filter((warning): warning is string => warning !== undefined);
 
   const tiled = entries.has(TAG.tileWidth);
@@ -1059,16 +1037,16 @@ function decodeTiffDeepUnchecked(bytes: Uint8Array): DecodedTiffDeep {
 
   const colorMap = photometric === 3 ? readValues(reader, entries.get(TAG.colorMap), 3 * (1 << bits)) : [];
   if (float) {
-    const out = toRgba16fLinear(values as Float32Array, layout, photometric, colourSamples, hasAlpha, associated, resolved.profile);
+    const out = toRgba16fLinear(values as Float32Array, layout, photometric, colourSamples, hasAlpha, associated, resolved.profile, cmyk);
     return { ...orient16(out, width, height, orientation), format: 'rgba16f-linear', sourceBitsPerSample: bits, colourProfile, warnings };
   }
-  const out = toRgba16Srgb(values as Uint16Array, layout, photometric, colourSamples, hasAlpha, associated, colorMap, resolved.profile);
+  const out = toRgba16Srgb(values as Uint16Array, layout, photometric, colourSamples, hasAlpha, associated, colorMap, resolved.profile, cmyk);
   return { ...orient16(out, width, height, orientation), format: 'rgba16-srgb', sourceBitsPerSample: bits, colourProfile, warnings };
 }
 
 function toRgba16Srgb(
   values: Uint16Array, layout: Layout, photometric: number, colourSamples: number,
-  hasAlpha: boolean, associated: boolean, colorMap: readonly number[], profile: ParsedIccProfile | null,
+  hasAlpha: boolean, associated: boolean, colorMap: readonly number[], profile: ParsedIccProfile | null, cmyk: CmykReader | undefined,
 ): Uint16Array {
   const { width, height, samples, bits } = layout;
   const max = (1 << bits) - 1;
@@ -1093,6 +1071,7 @@ function toRgba16Srgb(
         break;
       }
       case 5: {
+        if (cmyk) { cmyk(values, at, associated && alphaRaw > 0 ? max / alphaRaw : 1, colour); break; }
         const k = values[at + 3]!;
         colour[0] = ((max - values[at]!) * (max - k)) / max;
         colour[1] = ((max - values[at + 1]!) * (max - k)) / max;
@@ -1100,7 +1079,7 @@ function toRgba16Srgb(
         break;
       }
     }
-    if (associated) {
+    if (associated && !cmyk) {
       for (let channel = 0; channel < 3; channel += 1) {
         colour[channel] = alphaRaw <= 0 ? 0 : Math.min(max, (colour[channel]! * max) / alphaRaw);
       }
@@ -1108,6 +1087,8 @@ function toRgba16Srgb(
     const target = pixel * 4;
     if (profileConv) {
       profileConv.convert(colour[0]!, colour[1]!, colour[2]!, out, target);
+    } else if (cmyk) {
+      for (let channel = 0; channel < 3; channel += 1) out[target + channel] = Math.round(srgbEncode(clamp01(colour[channel]!)) * 65_535);
     } else {
       out[target] = to16(colour[0]!);
       out[target + 1] = to16(colour[1]!);
@@ -1120,7 +1101,7 @@ function toRgba16Srgb(
 
 function toRgba16fLinear(
   values: Float32Array, layout: Layout, photometric: number, colourSamples: number,
-  hasAlpha: boolean, associated: boolean, profile: ParsedIccProfile | null,
+  hasAlpha: boolean, associated: boolean, profile: ParsedIccProfile | null, cmyk: CmykReader | undefined,
 ): Uint16Array {
   const { width, height, samples } = layout;
   const out = new Uint16Array(width * height * 4);
@@ -1135,6 +1116,7 @@ function toRgba16fLinear(
       case 1: colour[0] = colour[1] = colour[2] = values[at]!; break;
       case 2: colour[0] = values[at]!; colour[1] = values[at + 1]!; colour[2] = values[at + 2]!; break;
       case 5: {
+        if (cmyk) { cmyk(values, at, associated && alphaRaw > 0 ? 1 / alphaRaw : 1, colour); break; }
         const k = values[at + 3]!;
         colour[0] = (1 - values[at]!) * (1 - k);
         colour[1] = (1 - values[at + 1]!) * (1 - k);
@@ -1142,7 +1124,7 @@ function toRgba16fLinear(
         break;
       }
     }
-    if (associated) {
+    if (associated && !cmyk) {
       for (let channel = 0; channel < 3; channel += 1) {
         colour[channel] = alphaRaw <= 0 ? 0 : colour[channel]! / alphaRaw;
       }

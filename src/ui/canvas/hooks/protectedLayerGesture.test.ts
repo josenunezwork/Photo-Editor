@@ -54,21 +54,4 @@ describe('protected layer gesture refusal', () => {
     expect(protectedGuardIndex).toBeLessThan(paintDispatchIndex);
     expect(drawableTargetSource).not.toMatch(/\b(?:smartObject|text|vector)\b/);
   });
-
-  it('shows the live-content refusal once through the same memoized toast pattern', () => {
-    const callback = sliceRequired(
-      source,
-      'const liveContentToastShownRef',
-      'const quickMaskPaintOptions',
-    );
-
-    expectInOrder(callback, [
-      'useRef(false)',
-      'const refuseLiveContentGesture = useCallback((source: EditorDocument, layer: Layer, tool: ToolId)',
-      'if (liveContentToastShownRef.current)',
-      'liveContentToastShownRef.current = true',
-      'liveContentRefusal(source, layer, tool)',
-      "'info', refusal.action",
-    ]);
-  });
 });

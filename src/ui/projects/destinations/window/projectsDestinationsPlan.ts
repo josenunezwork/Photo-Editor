@@ -283,9 +283,9 @@ export function projectAgreedMap(agreed: ReadonlyMap<string, string>, projectFol
 /** Resolves a project photo to a File for batch export (same contract as ProjectDetail). */
 export async function resolveProjectPhotoFile(ref: LibraryDocumentRef): Promise<File | null> {
   if (isAnyLinkedSource(ref.source)) {
-    const read = await readLinkedFile(ref.source, { prompt: true });
+    const read = await readLinkedFile(ref.source, { mustBe: ref, prompt: true });
     if (read.ok) return read.file;
-    if (read.reason === 'missing' || read.reason === 'no-access') throw read.error;
+    if ('error' in read) throw read.error;
     throw new Error(LINKED_FILE_PERMISSION_DENIED_ERROR);
   }
   return projectDocumentToFile(ref);

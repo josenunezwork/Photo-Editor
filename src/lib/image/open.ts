@@ -15,6 +15,7 @@ import { afterImagePaint } from './afterImagePaint';
 import { createImageDecodeSession, decodeImageInWorker, unpackDecodedImageSurface, type DecodedImageSurface, type DeepDecodedPixels, type ImageDecodeRequest, type ImageWorkerDecoder } from './decodeWorkerClient';
 import { isTiffSignature } from './openableImageFile';
 import { probeImageDimensionsFast } from './fastHeaderProbe';
+import { uprightWebpSource } from './webpTurn';
 import { decodeForeignImageSurface, toBrowserDecodableImageFile, type ForeignImageSurface } from './foreignImageFormat';
 import type { Rgba8Pixels } from '@/lib/export/pngWriter';
 
@@ -413,6 +414,8 @@ export async function decodeBlobToSrgbBitmap(blob: Blob, content?: Uint8Array): 
     throw new Error('This browser cannot decode archived image layers.');
   }
 
+  const source = await uprightWebpSource(blob);
+  if ('data' in source) return createImageBitmap(source, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
   const bytes = content ?? new Uint8Array(await blob.arrayBuffer());
   // JPEG and WebP use the browser decoder; only a PNG needs the exact-alpha codec chunk.
   const pixels = await decodeUntransformedPng(bytes).catch(async (error: unknown) => {
@@ -426,7 +429,7 @@ export async function decodeBlobToSrgbBitmap(blob: Blob, content?: Uint8Array): 
     });
   }
 
-  const decoded = await createImageBitmap(blob, BROWSER_DECODE).catch((error: unknown) => {
+  const decoded = await createImageBitmap(source, BROWSER_DECODE).catch((error: unknown) => {
     if (error instanceof DOMException && error.name === 'InvalidStateError') {
       throw new ImageDecodeError(error.message, { cause: error });
     }
@@ -836,8 +839,9 @@ async function loadWithImageElement(
  * An sRGB photo opens into an sRGB editor: nothing a person would notice changed, so nothing is announced
  * (the status bar still names the profile). A wider-gamut source is worth one plain sentence.
  */
-export function imageColorProfileWarning(profile: Readonly<{ source: string; name: string }>): string | null {
-  if (profile.name === TIFF_PROFILE_NOT_APPLIED) {
+export function imageColorProfileWarning(profile: Readonly<{ source: string; name: string; version?: string | null }>): string | null {
+  // An embedded profile without a version is damaged (`summarizeIccProfile`): the browser leaves it out, so nothing was converted.
+  if (profile.name === TIFF_PROFILE_NOT_APPLIED || (profile.source === 'embedded' && profile.version === null)) {
     return 'This photo’s embedded color profile could not be applied; its colors are shown as sRGB.';
   }
   if (profile.source !== 'embedded' || /\bsRGB\b/i.test(profile.name)) return null;

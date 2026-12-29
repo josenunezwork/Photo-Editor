@@ -21,7 +21,7 @@ import type {
 } from './agentImageInspection';
 import type { AgentDocumentGeometryV1 } from './recipe/agentRecipeActions';
 import type { AgentDocumentGeometryExecutionResult } from './execution/agentExactDocumentGeometryCommand';
-import type { AgentColorRangeSelectionV1 } from './selection/agentColorRangeSelection';
+import type { AgentColorRangeSelectionV1 } from './selection/agentColorRangeSelectionContract';
 import type { Selection } from '@/model/Selection';
 import type { AutomationPhotoActionMethod } from '@/lib/automation/recipe/recipeTypes';
 import type { GeneralImageCanvasPort } from '@/lib/automation/generalImage/types';

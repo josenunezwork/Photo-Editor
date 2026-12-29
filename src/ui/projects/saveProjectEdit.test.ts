@@ -153,7 +153,7 @@ describe('save a project photo edit', () => {
     if (removal === 'photo removed') {
       await removeProjectDocumentWithTileIntegrity(project.id, ref.id, 2);
     } else {
-      await mutateProject(project.id, current => ({ ...current, deletedAt: 2 }));
+      await mutateProject(project.id, current => ({ ...current, deletedAt: 2 }), 'not-the-person');
     }
     const ports = { ...actions, saveProject: vi.fn(), showToast: vi.fn() };
     const before = await loadProject(project.id);
@@ -293,7 +293,7 @@ describe('save a project photo edit', () => {
     let committedWinner: LibraryProject | undefined;
     const ports = { ...actions, saveProject: vi.fn(), showToast: vi.fn(), captureLibrarySnapshot: vi.fn(async () => {
       // A peer wins after the capture starts, so only the transactional head check protects this write.
-      const peer = await mutateProject(project.id, () => fresh, undefined, false);
+      const peer = await mutateProject(project.id, () => fresh, 'not-the-person', undefined, false);
       if (peer.status !== 'changed') throw new Error('Peer write did not commit');
       committedWinner = peer.project;
       const pixels = { width: document.width, height: document.height,
@@ -471,7 +471,7 @@ describe('save a project photo edit', () => {
     expect((await useLibraryStore.getState().restoreDocumentVersion(project.id, ref.id, 'earlier')).status).toBe('changed');
     const [restored] = useLibraryStore.getState().projects;
     // A later peer edit to project metadata does not change the restored photo head.
-    const renamed = await mutateProject(project.id, current => ({ ...current, name: 'Renamed from a peer', updatedAt: current.updatedAt + 1 }));
+    const renamed = await mutateProject(project.id, current => ({ ...current, name: 'Renamed from a peer', updatedAt: current.updatedAt + 1 }), 'not-the-person');
     if (renamed.status !== 'changed') throw new Error('Expected a newer project row');
     useLibraryStore.setState({ projects: [renamed.project] });
     expect(projectPhotoIsStale(document, restored, restored.documents[0])).toBe(true);

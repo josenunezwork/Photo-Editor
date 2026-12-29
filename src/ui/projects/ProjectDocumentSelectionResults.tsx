@@ -13,6 +13,7 @@ import { ProjectUndoButton } from './ProjectUndoButton';
 import { PROJECT_CHANGE_STILL_FINISHING, refusedProjectControlName } from './refusedProjectControlCopy';
 import { isCleanMarkResult, isRetryableProjectDocumentOutcome, type ProjectDocumentBatchResult, ProjectDocumentOutcome, ProjectDocumentTarget } from './projectDocumentBatch';
 import { ProgressStatus } from '@/ui/projects/ProgressStatus';
+import { RemovedUnsavedPhotos } from '@/ui/projects/organization-lazy/RemovedUnsavedPhotos';
 
 function wasExported(outcome: ProjectDocumentOutcome): boolean {
   return outcome.status === 'written' || outcome.status === 'download-requested';
@@ -68,7 +69,7 @@ function ResultDetails({ summary, children }: { summary: string; children: React
 export function ProjectDocumentSelectionResults({ result, removal, removing = false, projectName, projectSync, progress, busy, retryAvailable, returnFocusFallback, isCurrentView, onRetry, onDismiss, onConfirm, onClose, onStop,
   onUndo, onUndoFocusLost, exportProjectName = projectName, exportProgressShown = false }: {
   result: ProjectDocumentBatchResult | null;
-  removal: { targets: readonly ProjectDocumentTarget[] } | null;
+  removal: { projectId: string; targets: readonly ProjectDocumentTarget[] } | null;
   /** The confirmed removal itself is running; `busy` alone may be any other work on the page. */
   removing?: boolean;
   projectName: string;
@@ -238,6 +239,7 @@ export function ProjectDocumentSelectionResults({ result, removal, removing = fa
       onOpenChange={open => { if (!open) cancelRemoval(); }} open={removal !== null} returnFocusFallback={projectFocus}
       returnFocusTarget={removalResultFocus} role="alertdialog" showCloseButton={!removing}
       icon={TriangleAlert} title={removalTitle} tone="danger">
+      {removal ? <RemovedUnsavedPhotos projectId={removal.projectId} targets={removal.targets} /> : null}
       {removal ? <details className="mt-2">
         <summary className="focus-ring cursor-pointer rounded text-[12px] text-secondary hover:text-primary">{COPY.removeDetails}</summary>
         <TargetPages items={removal.targets} render={target => <><span className="font-medium text-primary">“{target.title}”</span> · {COPY[target.sourceKind === 'folder' ? 'handle' : target.sourceKind]}</>} />

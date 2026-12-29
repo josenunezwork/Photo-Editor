@@ -190,13 +190,6 @@
       "scopes": ["gate"]
     },
     {
-      "test": "src/lib/automation/agent/run/agentRunHistoryEntryParity.test.ts",
-      "reason": "Scans src/ production sources to verify agent run history-entry parity.",
-      "include": ["^src/.*\\.tsx?$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["gate"]
-    },
-    {
       "test": "src/lib/automation/generalImage/capability/capabilityCompiler.policy.test.ts",
       "reason": "Scans src/ and scripts/ production files to forbid test-only sandbox bypass symbols.",
       "include": ["^(?:src|scripts)/.*\\.[cm]?[jt]sx?$"],

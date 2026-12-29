@@ -148,7 +148,7 @@ async function execute(parsed: Exclude<ProjectManagementPanelCommand, ProjectLoo
             addDocumentToProject: async (id, ref) => {
               const current = await requireProject(id);
               if (current.createdAt !== project.createdAt) throw new Error(COPY.destinationChanged);
-              await store.addDocumentToProject(id, ref);
+              await store.addDocumentToProject(id, ref, 'not-the-person');
               const saved = await requireProject(id);
               if (!saved.documents.some(entry => entry.id === ref.id)) throw new Error(COPY.photoNotAttached);
               added.push(ref.id);
@@ -172,7 +172,7 @@ async function execute(parsed: Exclude<ProjectManagementPanelCommand, ProjectLoo
     case 'rename-documents': {
       const refs = requireProjectDocuments(project, request.documentIds);
       const rename: PhotoRenameRequest & ProjectChange = { field: 'title', projectId: project.id, createdAt: project.createdAt, changes: photoNameChanges(refs, request.pattern) };
-      const { result } = await recordedWrite(project.id, () => renameProjectPhotos(rename), written => written.status === 'changed' ? rename : null);
+      const { result } = await recordedWrite(project.id, step => renameProjectPhotos(rename, step), written => written.status === 'changed' ? rename : null);
       if (result.status !== 'changed') throw new Error(COPY.renameChanged);
       store.applySyncProjectPostimage(result.project);
       const undoToken = crypto.randomUUID();
@@ -184,7 +184,7 @@ async function execute(parsed: Exclude<ProjectManagementPanelCommand, ProjectLoo
       const rename = renames.get(request.undoToken);
       if (!rename || rename.projectId !== project.id) throw new Error(COPY.undoUnavailable);
       const result = await inProjectTurn(project.id, async () => {
-        const undone = await renameProjectPhotos(rename, true);
+        const undone = await renameProjectPhotos(rename, 'not-the-person', true);
         if (undone.status !== 'changed') throw new Error(COPY.undoChanged);
         renames.delete(request.undoToken); retireProjectChange(rename);
         return undone;

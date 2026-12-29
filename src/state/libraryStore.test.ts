@@ -69,7 +69,7 @@ function snapshotRef(overrides: Partial<LibraryDocumentRef> = {}): LibraryDocume
 }
 
 async function permanentlyDeleteProject(id: string): Promise<void> {
-  await libraryDb.mutateProject(id, project => ({ ...project, deletedAt: Date.now() }));
+  await libraryDb.mutateProject(id, project => ({ ...project, deletedAt: Date.now() }), 'not-the-person');
   await useLibraryStore.getState().permanentlyDeleteProject(id);
 }
 
@@ -479,7 +479,7 @@ describe('useLibraryStore', () => {
     await store.setDocumentProductFamily(project.id, 'same', loose);
     // Another tab groups the photo, so this tab's cached project is out of date.
     await libraryDb.mutateProject(project.id, (current) => ({ ...current, updatedAt: current.updatedAt + 1,
-      documents: current.documents.map((ref) => (ref.id === 'a' ? { ...ref, productFamily: family('door') } : ref)) }), undefined, false);
+      documents: current.documents.map((ref) => (ref.id === 'a' ? { ...ref, productFamily: family('door') } : ref)) }), 'not-the-person', undefined, false);
 
     const { receipt } = await store.setDocumentsProductFamily(project.id, ['a', 'b', 'gone', 'same'].map(refId => ({ refId, productFamily: loose })));
     expect(receipt).toMatchObject({ field: 'productFamily', changes: [

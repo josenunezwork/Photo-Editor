@@ -16,7 +16,7 @@ import { isVersionShelfFull } from '@/lib/library/libraryVersionActions';
 import { parseLibraryThumbnailReference, storedThumbnailDataUrl } from '@/lib/library/documentThumbnailStore';
 import { estimateProjectSnapshotBytes, loadProjectDocumentSnapshotHeader, loadProjectDocumentSnapshotHeaders,
   projectSnapshotStorageHeadroom, type ProjectSnapshotReadMode } from '@/lib/library/projectDocuments';
-import { maxEditableSnapshotTransientBytes } from '@/lib/library/projectSnapshotHostLimits';
+import { maxEditableSnapshotBytes } from '@/lib/library/projectSnapshotHostLimits';
 import { projectMethodResultDocument } from '@/lib/automation/project/jobs/projectMethodResources';
 import { askToKeepProjectsAfterSave } from '@/lib/library/storagePersistence';
 import { STORED_PICTURE_EDGE } from '@/lib/library/thumbnailBudget';
@@ -134,7 +134,7 @@ async function estimateWithContext(target: ProjectMethodTarget, profile: Project
   const { document } = projectMethodResultDocument(original, { ...profile, source, hasShadow: profile.shadow === 'keep', shadowOnOutput: true });
   const resultBytes = estimateProjectSnapshotBytes(document, 'editable');
   const originalBytes = target.headTileDocumentId ? 0 : estimateProjectSnapshotBytes(original, 'editable');
-  if (Math.max(resultBytes, originalBytes) > maxEditableSnapshotTransientBytes()) return 'keep-storage';
+  if (Math.max(resultBytes, originalBytes) > maxEditableSnapshotBytes()) return 'keep-storage';
   // A file handle has no saved original to archive, so Keep captures it before saving the result.
   return resultBytes + originalBytes;
 }
@@ -329,7 +329,7 @@ function prepareKeep(jobId: string, ordinals: readonly number[], project: Librar
   const readFolderSourceFile = async ({ ordinal }: ProjectMethodKeepWork) => {
     const ref = refs.get(ordinal);
     if (!ref || ref.source.kind !== 'folder' || signal?.aborted) return null;
-    const read = await readLinkedFile(ref.source, { prompt: false });
+    const read = await readLinkedFile(ref.source, { mustBe: ref, prompt: false });
     return read.ok ? read.file : null;
   };
   const pool = createProjectMethodKeepPool(work, limits, signal, makeWorker, stageSnapshots ? (index, result) => {

@@ -15,6 +15,7 @@ import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { ImageToneAdjustment, ProductToneSample } from '@/lib/marketplace/toneMatch';
 import { readLinkedFile } from '@/lib/library/linkedSource';
+import { projectLinkedFailureMessage } from '@/ui/projects/projectLinkedCopy';
 import { createId } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -160,7 +161,7 @@ export function useAskSetSourceReads(needs: AskSetSourceReadsNeeds) {
               tileDocumentId: ref.source.tileDocumentId,
             };
           }
-          const read = await readLinkedFile(ref.source, { prompt: true });
+          const read = await readLinkedFile(ref.source, { mustBe: ref, prompt: true });
           if (!read.ok) throw 'error' in read ? read.error : new Error(COPY.noteSaveFailed);
           const file = read.file;
           const stampDigest = askSetStampNeedsDigest(ref.source)
@@ -679,16 +680,17 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
           note: draftNote(internal),
         }));
         settleTilePrepared(entry.id, ctx, true);
-      } catch {
+      } catch (error) {
         if (signal.aborted) return 'aborted';
         internal.prepFailed = true;
-        internal.errorNote = ASK_SET_COPY.previewFailed;
+        const note = projectLinkedFailureMessage(error, ASK_SET_COPY.previewFailed);
+        internal.errorNote = note;
         patchTile(entry.id, prev => ({
           ...prev,
           status: 'error',
           checked: false,
           prepRetry: true,
-          note: ASK_SET_COPY.previewFailed,
+          note,
         }));
         return 'failed';
       }
@@ -1310,16 +1312,16 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       const onGrid = activeCompiled.scope !== 'tabs' && scopeRef.current !== 'tabs' && askSetGridHosted(boundProjectId())
         && !askSetNeedsPanel({ tiles: settledTiles, inspection: null, engineRunning: false, engineStarted: false });
       if (sample && outcomes.drafts > 0) {
-        reply(withInstructions(ASK_SET_SCOPE_COPY.sampleReply(sample.refIds.length)), true);
+        reply(withInstructions(ASK_SET_GRID_COPY.leftOut(ASK_SET_SCOPE_COPY.sampleReply(sample.refIds.length), activeCompiled.engineStepWords)), true);
         setSample({ ...sample, saidTotal: sample.refIds.length });
         return;
       }
-      reply?.(withInstructions(onGrid ? ASK_SET_GRID_COPY.panelLine(outcomes.drafts, outcomes.total - outcomes.kept, activeCompiled.summaryLabel, {
+      reply?.(withInstructions(onGrid ? ASK_SET_GRID_COPY.leftOut(ASK_SET_GRID_COPY.panelLine(outcomes.drafts, outcomes.total - outcomes.kept, activeCompiled.summaryLabel, {
           reference: activeCompiled.referenceLook ? settledTiles.find(tile => tile.isReferenceSource)?.name ?? null : null,
           unchanged: unchanged.map(tile => tile.name),
           unmatched: unchanged.length > 0 && unchanged.every(tile => tile.toneOutcome?.noPeers === true),
           failed: outcomes.unavailable,
-        })
+        }), activeCompiled.engineStepWords)
         : COPY.replyPreparedSet(outcomes, toneSummary)), outcomes.drafts > 0);
     },
     [setReplyRef, beginSetLifecycleEvent, bindingRef, boundProjectId, captureReply, commitTiles, endNewSetWindow, freezeSetTone, haltSetChanges, isCurrentPrep, isTileFrozen, judgeSetBlur, judgementOf,

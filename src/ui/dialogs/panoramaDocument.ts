@@ -21,9 +21,10 @@ export interface PanoramaPhoto extends ChosenPhoto {
   readonly projectRef?: LibraryDocumentRef;
 }
 
-async function readProjectPhoto({ source, title }: LibraryDocumentRef, signal: AbortSignal): Promise<File | null> {
+async function readProjectPhoto(ref: LibraryDocumentRef, signal: AbortSignal): Promise<File | null> {
+  const { source, title } = ref;
   if (source.kind === 'handle' || source.kind === 'folder') {
-    const read = await readLinkedFile(source, { prompt: true, stillWanted: () => !signal.aborted });
+    const read = await readLinkedFile(source, { mustBe: ref, prompt: true, stillWanted: () => !signal.aborted });
     return read.ok ? read.file : null;
   }
   if (source.kind !== 'snapshot') return null;

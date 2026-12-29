@@ -2,7 +2,8 @@ import { MAX_DOCUMENT_TABS } from '@/lib/document/documentTabs';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { BRING_BACK_COMMAND, showSafetyCopies } from '@/lib/shell/safetyCopiesOpen';
 import { readLinkedFile } from '@/lib/library/linkedSource';
-import { pickFolderSource } from '@/lib/platform/folderSource';
+import { beginFolderReading } from '@/lib/library/photosArriving';
+import { FolderSourceError, listFolderEntriesWithReport, pickFolderSource, problemForFolderCode } from '@/lib/platform/folderSource';
 import { pickDirectory, PROJECT_DIRECTORY_SCAN_MAX_DEPTH, scanOpenableFilesInDirectory } from '@/lib/platform/fsAccess';
 import { getPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -118,40 +119,23 @@ export async function listGrantPhotos(folders: PlatformFoldersSection, grantId: 
   /** The shell stopped at its cap, so names past it were never listed. */
   readonly listingCut: boolean;
   readonly skippedDirectoriesAtMaxDepth: number;
+  /** Subfolders below the granted folder that could not be listed. */
+  readonly unreadableDirectories: number;
+  /** The mark file of a safety copies folder, when the listing looks like one. */
+  readonly safetyCopiesMark: string | null;
 }> {
   // The shell counts 0 = the folder's own children; the browser scan counts 1.
   const hostDepth = Math.min(GRANT_MAX_DEPTH, Math.max(0, PROJECT_DIRECTORY_SCAN_MAX_DEPTH - 1));
-  const listed = await folders.entries({ grantId, maxDepth: hostDepth, maxFiles: GRANT_MAX_LISTED });
-  if (!listed.ok) throw new Error(`folder listing failed (${listed.code})`);
-  return listGrantEntries(listed.value, accept);
-}
-
-function findGrantedSafetyCopiesMark(entries: readonly { readonly path: string; readonly kind: 'file' | 'folder' }[]): string | null {
-  if (entries.some(entry => entry.kind === 'file' && entry.path === SAFETY_COPIES_MARK_FILE)) return SAFETY_COPIES_MARK_FILE;
-  const subMark = entries.find(entry => entry.kind === 'file' && /^Project Copies(?: \d+)?\/safety-copies\.json$/iu.test(entry.path));
-  if (!subMark) return null;
-  const prefix = `${subMark.path.slice(0, subMark.path.indexOf('/') + 1)}`;
-  const folderName = prefix.slice(0, -1);
-  const onlyCopies = entries.every(entry => entry.path === folderName || entry.path.startsWith(prefix) || baseName(entry.path).startsWith('.'));
-  return onlyCopies ? subMark.path : null;
-}
-
-async function listGrantEntries(entries: readonly { readonly path: string; readonly kind: 'file' | 'folder'; readonly size: number; readonly modified: number }[], accept: (name: string) => boolean): Promise<{
-  readonly photos: { readonly path: string; readonly name: string; readonly modified: number; readonly size: number }[];
-  readonly skippedImages: readonly { readonly name: string; readonly reason: string }[];
-  /** The shell stopped at its cap, so names past it were never listed. */
-  readonly listingCut: boolean;
-  readonly skippedDirectoriesAtMaxDepth: number;
-}> {
-  const hostDepth = Math.min(GRANT_MAX_DEPTH, Math.max(0, PROJECT_DIRECTORY_SCAN_MAX_DEPTH - 1));
-  const { skippedFolderImageReason } = await import('@/lib/library/bulkIngestSummary');
+  const [listed, { skippedFolderImageReason }] = await Promise.all([
+    listFolderEntriesWithReport(folders, { grantId, maxDepth: hostDepth, maxFiles: GRANT_MAX_LISTED }),
+    import('@/lib/library/bulkIngestSummary'),
+  ]);
+  if (!listed.ok) throw new FolderSourceError(problemForFolderCode(listed.code));
   const photos: { path: string; name: string; modified: number; size: number }[] = [];
   const skippedImages: { name: string; reason: string }[] = [];
-  // The cap counts every name (folders and non-photos included) and a longer reply is refused, so a
-  // full reply is a cut one: count it truncated however few photos it held, as the browser scan does.
-  let listingCut = folderScanWasTruncated(entries.length, GRANT_MAX_LISTED);
+  let listingCut = listed.value.truncated;
   let skippedDirectoriesAtMaxDepth = 0;
-  for (const entry of entries) {
+  for (const entry of listed.value.entries) {
     if (entry.kind === 'folder') {
       if (entry.path.split('/').length - 1 === hostDepth) skippedDirectoriesAtMaxDepth += 1;
       continue;
@@ -168,7 +152,17 @@ async function listGrantEntries(entries: readonly { readonly path: string; reado
       listingCut = true;
     }
   }
-  return { photos, skippedImages, listingCut, skippedDirectoriesAtMaxDepth };
+  return { photos, skippedImages, listingCut, skippedDirectoriesAtMaxDepth, unreadableDirectories: listed.value.unreadableFolders, safetyCopiesMark: findGrantedSafetyCopiesMark(listed.value.entries) };
+}
+
+function findGrantedSafetyCopiesMark(entries: readonly { readonly path: string; readonly kind: 'file' | 'folder' }[]): string | null {
+  if (entries.some(entry => entry.kind === 'file' && entry.path === SAFETY_COPIES_MARK_FILE)) return SAFETY_COPIES_MARK_FILE;
+  const subMark = entries.find(entry => entry.kind === 'file' && /^Project Copies(?: \d+)?\/safety-copies\.json$/iu.test(entry.path));
+  if (!subMark) return null;
+  const prefix = `${subMark.path.slice(0, subMark.path.indexOf('/') + 1)}`;
+  const folderName = prefix.slice(0, -1);
+  const onlyCopies = entries.every(entry => entry.path === folderName || entry.path.startsWith(prefix) || baseName(entry.path).startsWith('.'));
+  return onlyCopies ? subMark.path : null;
 }
 
 /**
@@ -183,20 +177,16 @@ async function pickGrantedFolderAsProject(
   if (!source?.record) return 'cancelled';
   const folderSource = source.record;
   const { isIngestableFileName } = await import('@/lib/library/bulkIngest');
-  const hostDepth = Math.min(GRANT_MAX_DEPTH, Math.max(0, PROJECT_DIRECTORY_SCAN_MAX_DEPTH - 1));
-  const listedCheck = await folders.entries({ grantId: folderSource.grantId, maxDepth: hostDepth, maxFiles: GRANT_MAX_LISTED });
-  if (!listedCheck.ok) throw new Error(`folder listing failed (${listedCheck.code})`);
-  const markPath = findGrantedSafetyCopiesMark(listedCheck.value);
-  if (markPath !== null) {
-    const read = await folders.read({ grantId: folderSource.grantId, path: markPath }).catch(() => null);
+  const { photos, skippedImages, listingCut, skippedDirectoriesAtMaxDepth, unreadableDirectories, safetyCopiesMark } = await listGrantPhotos(folders, folderSource.grantId, isIngestableFileName);
+  if (safetyCopiesMark !== null) {
+    const read = await folders.read({ grantId: folderSource.grantId, path: safetyCopiesMark }).catch(() => null);
     if (read?.ok && read.value.byteLength < 4096 && isSafetyCopiesMarkText(new TextDecoder().decode(read.value))) {
       offerBringBackProjects(deps);
       return 'empty';
     }
   }
-  const { photos, skippedImages, listingCut, skippedDirectoriesAtMaxDepth } = await listGrantEntries(listedCheck.value, isIngestableFileName);
   const limitReached = listingCut;
-  const notes = folderScanNotes({ limitReached, skippedDirectoriesAtMaxDepth });
+  const notes = folderScanNotes({ limitReached, skippedDirectoriesAtMaxDepth, unreadableDirectories });
   if (photos.length === 0) {
     // A cut listing with no photos in it is not an empty folder: the limit note says why.
     const reason = limitReached ? null : skippedImages.length > 0
@@ -241,7 +231,7 @@ async function openGrantedInTabs(grantId: string, paths: readonly string[], deps
     const path = paths[next];
     next += 1;
     try {
-      const read = await readLinkedFile({ kind: 'folder', grantId, path }, { prompt: false });
+      const read = await readLinkedFile({ kind: 'folder', grantId, path }, { mustBe: 'whatever-is-there', prompt: false });
       if (read.ok) files.push(read.file);
       else unreadable += 1;
     } catch {
@@ -295,7 +285,7 @@ export async function pickFolderAsProject(deps: FolderProjectPickerDeps): Promis
     const { entries, skippedDirectoriesAtMaxDepth, unreadableFiles, unreadableDirectories } = await scanOpenableFilesInDirectory(directory, accept, {
       maxDepth: PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
       maxFiles: PROJECT_FOLDER_SCAN_MAX_FILES,
-    });
+    }).finally(beginFolderReading());
     const limitReached = folderScanWasTruncated(entries.length, PROJECT_FOLDER_SCAN_MAX_FILES);
     const notes = folderScanNotes({ limitReached, skippedDirectoriesAtMaxDepth, unreadableDirectories });
     if (entries.length === 0) {
@@ -334,8 +324,13 @@ export async function pickFolderAsProject(deps: FolderProjectPickerDeps): Promis
       },
     });
     return 'requested';
-  } catch {
-    projectImportFeedback(() => deps.showToast(PROJECTS_SECTION_COPY.importFolderFailed, 'error'));
+  } catch (error) {
+    const message = error instanceof FolderSourceError && error.problem === 'denied'
+      ? PROJECTS_SECTION_COPY.importFolderDenied
+      : error instanceof FolderSourceError && error.problem === 'damaged'
+        ? PROJECTS_SECTION_COPY.importFolderGrantsDamaged
+        : PROJECTS_SECTION_COPY.importFolderFailed;
+    projectImportFeedback(() => deps.showToast(message, 'error'));
     return 'failed';
   } finally {
     pickingFolder = false;

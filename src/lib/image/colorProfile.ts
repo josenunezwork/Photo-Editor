@@ -58,7 +58,7 @@ function extractAvifProfile(bytes: Uint8Array): { data: Uint8Array; summary: Col
  * A TIFF whose first image directory carries an ICC profile (tag 34675). The decision is the TIFF
  * decoder's own (`resolveTiffProfile`, same channels): a profile it applies (or finds sRGB-equivalent)
  * is reported and kept like a PNG/JPEG embedded profile, since the pixels were converted to sRGB. A
- * profile it falls back on (unreadable, LUT-only, CMYK, mismatched) is summarised as not applied and
+ * profile it falls back on (unreadable, LUT-only, mismatched) is summarised as not applied and
  * not kept (`data` null): those pixels were read as sRGB. Never throws.
  */
 function extractTiffProfile(bytes: Uint8Array): { data: Uint8Array | null; summary: ColorProfileSummary } | null {
@@ -235,7 +235,8 @@ function extractJpegProfile(bytes: Uint8Array): { data: Uint8Array; declaredSrgb
   return { data: concatBytes(ordered), declaredSrgb: false };
 }
 
-function extractWebpProfile(bytes: Uint8Array): { data: Uint8Array; declaredSrgb: false } | null {
+/** Exported alone for the image workers, which must not carry the other containers' readers. */
+export function extractWebpProfile(bytes: Uint8Array): { data: Uint8Array; declaredSrgb: false } | null {
   let offset = 12;
 
   while (offset + 8 <= bytes.length) {
@@ -264,6 +265,8 @@ function extractWebpProfile(bytes: Uint8Array): { data: Uint8Array; declaredSrgb
 
 export function summarizeIccProfile(bytes: Uint8Array, containerName?: string): ColorProfileSummary {
   const validHeader = bytes.length >= 128 && ascii(bytes, 36, 4) === 'acsp';
+  // Shorter than the size it states: cut off, and the browser refuses it whole. Only `version` says so; the command line's guards read the rest.
+  const usable = validHeader && readU32(bytes, 0) <= bytes.length;
   const major = validHeader ? bytes[8] ?? 0 : 0;
   const minorBugfix = validHeader ? bytes[9] ?? 0 : 0;
   const minor = minorBugfix >> 4;
@@ -277,7 +280,7 @@ export function summarizeIccProfile(bytes: Uint8Array, containerName?: string): 
     name: embeddedName || containerName || 'Embedded ICC profile',
     pcs: validHeader ? ascii(bytes, 20, 4).trim() || null : null,
     source: 'embedded',
-    version: validHeader ? `${major.toString()}.${minor.toString()}.${bugfix.toString()}` : null,
+    version: usable ? `${major.toString()}.${minor.toString()}.${bugfix.toString()}` : null,
   };
 }
 

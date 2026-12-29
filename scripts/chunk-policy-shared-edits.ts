@@ -7,10 +7,18 @@ export const SHARED_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/pasteAdjustments.ts',
     'src/ui/dialogs/pasteAdjustmentsByNumber.ts',
     'src/ui/dialogs/pasteAdjustmentsCopy.ts',
+    'src/ui/dialogs/putOnPhoto.ts',
   ],
+  // By itself: the badges read its currencies, and must not load the paste group for them.
+  'menu-rare-price-words': ['src/lib/badge/priceWords.ts'],
   // Uses the paste group's code, so it is stored for offline use at the same time as that group.
   'menu-rare-give-edit': ['src/ui/projects/give-edit-lazy/GiveEditDialog.tsx', 'src/ui/projects/give-edit-lazy/giveEdit.ts',
     'src/ui/projects/give-edit-lazy/offscreenGiveEdit.ts', 'src/ui/projects/give-edit-lazy/PhotoChoice.tsx', 'src/ui/projects/give-edit-lazy/tellPhotosEdited.ts'],
+  // Uses the group above.
+  'menu-rare-replaced-files': ['src/ui/projects/replaced-files-lazy/ReplacedFilesDialog.tsx', 'src/ui/projects/replaced-files-lazy/settleReplacedFiles.ts'],
+  // By itself: the project page and the export window look for replaced files without the window that asks about them.
+  'menu-rare-replaced-files-scan': ['src/ui/projects/replaced-files-lazy/replacedFiles.ts', 'src/ui/projects/replaced-files-lazy/replacedFilesCopy.ts',
+    'src/ui/projects/replaced-files-lazy/useReplacedPhotos.ts', 'src/ui/projects/replaced-files-lazy/keepLinkedFileFacts.ts', 'src/lib/library/linkedFolderDates.ts'],
   // Uses the group above, and the finder's code that is stored for offline use as well.
   'menu-rare-all-photos': ['src/ui/projects/all-photos-lazy/AllPhotosDialog.tsx', 'src/ui/projects/all-photos-lazy/allPhotosCopy.ts',
     'src/ui/projects/all-photos-lazy/allPhotosEdit.ts', 'src/ui/projects/all-photos-lazy/allPhotosSearch.ts'],

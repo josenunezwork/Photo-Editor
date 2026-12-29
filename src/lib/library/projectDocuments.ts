@@ -29,10 +29,11 @@ import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/exportFormats
 import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import { PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE } from './libraryRecordGuards';
 import { deepCopiesBytes, eightBitDocument } from './deepHalfPixelPack';
-import {
-  maxEditableSnapshotTransientBytes,
-  maxProjectSnapshotRecordBytes,
-} from './projectSnapshotHostLimits';
+import { MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES, MAX_PROJECT_SNAPSHOT_RECORD_BYTES } from './projectSnapshotLimits';
+import { readHostDeviceMemoryBytes } from '@/lib/platform/deviceMemoryBudget';
+import { getPlatformHost } from '@/lib/platform/host/platformHost';
+import { macWorkRoomBytes } from '@/lib/platform/workingRoom';
+import { editableSnapshotTransientLimitBytes, projectSnapshotRecordLimitBytes } from './projectSnapshotHostLimits';
 import {
   normalizeSnapshotSavedSelections,
   projectSnapshotLayerDeepResourceId,
@@ -85,6 +86,7 @@ import { STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storage
 import {
   claimTileDeletion,
   completeTileDeletion,
+  releaseRemovedTiles,
   failTileDeletion,
   loadProjects,
   reconcileTileIntegrity,
@@ -95,6 +97,7 @@ import {
   claimFreshTileDeletionV1,
   type TileIntegrityReconcileReport,
 } from './libraryDb';
+import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
 import { collectDocumentTileIds } from './tileIntegrity';
 import { clearGridDerivatives, deleteGridDerivative } from './projectGridDerivativeStore';
 // For the store's delete: an `import()` of that file itself would put all its names into the chunk the thumbnail worker carries.
@@ -116,22 +119,22 @@ export { PROJECT_SNAPSHOT_TILE_DATABASE };
 
 /** Fallback aggregate ceiling. */
 export const MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES = 4 * 1024 * 1024 * 1024;
-export { MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES, MAX_PROJECT_SNAPSHOT_RECORD_BYTES } from './projectSnapshotLimits';
+export { MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES, MAX_PROJECT_SNAPSHOT_RECORD_BYTES };
 
 /** Reserved resource id for the flattened full-document raster. */
 export { PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID };
 
-const snapshotStore = new IndexedDbTileStore({ databaseName: PROJECT_SNAPSHOT_TILE_DATABASE, reuseConnection: true });
+export const snapshotStore = new IndexedDbTileStore({ databaseName: PROJECT_SNAPSHOT_TILE_DATABASE, reuseConnection: true });
 
 let snapshotMutationQueue: Promise<void> = Promise.resolve();
 
-function enqueueSnapshotMutation<T>(work: () => Promise<T>): Promise<T> {
+export function enqueueSnapshotMutation<T>(work: () => Promise<T>): Promise<T> {
   const pending = snapshotMutationQueue.then(work, work);
   snapshotMutationQueue = pending.then(() => undefined, () => undefined);
   return pending;
 }
 
-function idbAvailable(): boolean {
+export function idbAvailable(): boolean {
   return typeof indexedDB !== 'undefined';
 }
 
@@ -273,7 +276,7 @@ export function assembleSnapshotPixelBuffer(
   return { width, height, data: blitRgbaTiles(tiles, width, height, tileSize) };
 }
 
-function assertPixelBuffer(pixels: PixelBuffer, width: number, height: number, label: string): void {
+export function assertPixelBuffer(pixels: PixelBuffer, width: number, height: number, label: string): void {
   if (pixels.width !== width || pixels.height !== height || pixels.data.byteLength !== width * height * 4) {
     throw new Error(`Snapshot ${label} pixels do not match the expected ${width}×${height} dimensions.`);
   }
@@ -284,7 +287,7 @@ function assertPixelBuffer(pixels: PixelBuffer, width: number, height: number, l
  * (`embeddedColorProfile`, selection data) are represented by their byte length
  * rather than serialized, mirroring `sessionRecovery.ts`'s estimate.
  */
-function metadataBytes(document: Document & StoredAdjustmentAreas, savedSelections?: readonly SavedSelection[]): number {
+export function metadataBytes(document: Document & StoredAdjustmentAreas, savedSelections?: readonly SavedSelection[]): number {
   const json = JSON.stringify(document, (_key, value) => (
     ArrayBuffer.isView(value) ? { byteLength: value.byteLength } : value
   ));
@@ -296,7 +299,7 @@ function metadataBytes(document: Document & StoredAdjustmentAreas, savedSelectio
   return new TextEncoder().encode(json ?? '').byteLength + typedArrayBytes;
 }
 
-function rgbaBytes(width: number, height: number): number {
+export function rgbaBytes(width: number, height: number): number {
   return width * height * 4;
 }
 
@@ -323,6 +326,14 @@ export function estimateProjectSnapshotBytes(document: Document, fidelity: Snaps
   }
 
   return bytes;
+}
+
+/** Peak 8-bit logical bytes held during streaming editable capture (largest single plane plus metadata). */
+export function estimateStreamingSnapshotTransientBytes(document: Document): number {
+  const largest = document.layers.reduce((max, layer) => (
+    layer.type !== 'raster' && !layer.hasMask ? max : Math.max(max, rgbaBytes(layerSourceSize(layer).w, layerSourceSize(layer).h))
+  ), rgbaBytes(document.width, document.height));
+  return largest + metadataBytes(document);
 }
 
 function requiredEditableResourceIds(document: Document): string[] {
@@ -385,8 +396,12 @@ function normalizedFlattenedDocument(document: Document): Document {
  */
 // ── 2. Capacity, Budgets and Headroom ──────────────────────────────────────────────────────────────────────────────
 
-export function projectSnapshotBudgetError(estimatedBytes: number, aggregateBytes: number): string | null {
-  if (!Number.isSafeInteger(estimatedBytes) || estimatedBytes < 0 || estimatedBytes > maxProjectSnapshotRecordBytes()) {
+export function projectSnapshotBudgetError(
+  estimatedBytes: number,
+  aggregateBytes: number,
+  recordLimitBytes = projectSnapshotRecordLimitBytes(readHostDeviceMemoryBytes()),
+): string | null {
+  if (!Number.isSafeInteger(estimatedBytes) || estimatedBytes < 0 || estimatedBytes > recordLimitBytes) {
     return PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE;
   }
 
@@ -521,26 +536,18 @@ export interface ProjectSnapshotCapacityAssessment {
 }
 
 function assessFidelityCapacity(
-  document: Document,
-  fidelity: SnapshotFidelity,
-  aggregateBytes: number,
-  originAvailableBytes: number | null = null,
+  document: Document, fidelity: SnapshotFidelity, aggregateBytes: number, originAvailableBytes: number | null = null,
 ): ProjectSnapshotFidelityCapacity {
   const estimatedBytes = estimateProjectSnapshotBytes(document, fidelity);
-  const transientLimitExceeded = fidelity === 'editable' && estimatedBytes > maxEditableSnapshotTransientBytes();
-  const recordLimitExceeded = !Number.isSafeInteger(estimatedBytes)
-    || estimatedBytes < 0
-    || estimatedBytes > maxProjectSnapshotRecordBytes();
-  const availableBytes = originAvailableBytes !== null
-    ? originAvailableBytes
-    : Math.max(0, MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES - aggregateBytes);
+  const ramBytes = readHostDeviceMemoryBytes();
+  // Desktop hosts with >= 16 GB RAM stream editable saves one plane at a time against `workingRoomBytes`; browsers and 8 GB keep 640 MiB / 1 GiB.
+  const transientBytes = macWorkRoomBytes(ramBytes) !== null ? estimateStreamingSnapshotTransientBytes(document) : estimatedBytes;
+  const transientLimitExceeded = fidelity === 'editable' && transientBytes > editableSnapshotTransientLimitBytes(ramBytes);
+  const recordLimitExceeded = !Number.isSafeInteger(estimatedBytes) || estimatedBytes < 0 || estimatedBytes > projectSnapshotRecordLimitBytes(ramBytes);
+  const availableBytes = originAvailableBytes !== null ? originAvailableBytes : Math.max(0, MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES - aggregateBytes);
   const aggregateLimitExceeded = !recordLimitExceeded && estimatedBytes > availableBytes;
   return {
-    fidelity,
-    estimatedBytes,
-    transientLimitExceeded,
-    recordLimitExceeded,
-    aggregateLimitExceeded,
+    fidelity, estimatedBytes, transientLimitExceeded, recordLimitExceeded, aggregateLimitExceeded,
     canSave: !transientLimitExceeded && !recordLimitExceeded && !aggregateLimitExceeded,
   };
 }
@@ -619,6 +626,7 @@ export async function assessProjectSnapshotCapacity(
   if (decision !== 'blocked') {
     return { decision, aggregateBytes, availableBytes, requested, flattenedAlternative };
   }
+  if (!requested.recordLimitExceeded && await releaseTakenOutPhotos().catch(() => 0) > 0) return assessProjectSnapshotCapacity(document, fidelity);
   const reclaimable = await inspectReclaimableLibraryBytes();
   const blockedMessage = requested.recordLimitExceeded
     ? PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE
@@ -731,11 +739,12 @@ function scopedStoredHashes(scope: ProjectSnapshotHashScope, relist = false): Pr
 }
 
 /** The 16-bit copies are never why a version cannot be stored: where there is no room for them, it holds 8 bits. */
-async function persistWithDepthIfItFits(prepared: PreparedProjectDocumentSnapshot,
+export async function persistWithDepthIfItFits(prepared: PreparedProjectDocumentSnapshot,
   tileDocumentId: string, createOnly: boolean,
-  repairSources?: ReadonlyMap<string, ResourceRepairPixelInput>): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
+  repairSources?: ReadonlyMap<string, ResourceRepairPixelInput>,
+  reserveFresh = reserveFreshTileProvisioningV1): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
   try {
-    return await persistPreparedProjectDocumentSnapshot(prepared, tileDocumentId, createOnly, false, undefined, repairSources);
+    return await persistPreparedProjectDocumentSnapshot(prepared, tileDocumentId, createOnly, false, reserveFresh, repairSources);
   } catch (error) {
     if (prepared.storedDepth !== 16 || !(error instanceof ProjectSnapshotCapacityError || error instanceof StorageFullError)) throw error;
     return persistPreparedProjectDocumentSnapshot(withoutDeepCopies(prepared), tileDocumentId, createOnly, false, undefined, repairSources);
@@ -789,10 +798,13 @@ export function listProjectSnapshotCasHashes(): Promise<Set<string>> {
  * Hashes and deflates one resource off the main thread. The worker runs the same codec, so the stored
  * bytes are identical; if the worker is lost the codec runs here so a save never fails for that reason.
  */
-async function encodeSnapshotResourceOffThread(request: EncodeRecoveryPixelResourceInput): Promise<EncodedRecoveryPixelResource> {
+export async function encodeSnapshotResourceOffThread(
+  request: EncodeRecoveryPixelResourceInput & { readonly transferInput?: boolean },
+): Promise<EncodedRecoveryPixelResource> {
   try {
     return await encodeRecoveryPixelResourceAsync(request);
-  } catch {
+  } catch (error) {
+    if (request.transferInput && request.pixels.byteLength === 0 && request.width * request.height > 0) throw error;
     return encodeRecoveryPixelResource(request);
   }
 }
@@ -1151,8 +1163,9 @@ async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectD
         const available = (estimate: NonNullable<typeof originEstimate>) => Math.max(0,
           Math.max(0, estimate.quotaBytes - originHeadroomBytes(estimate.quotaBytes)) - estimate.usageBytes);
         let availableBytes = available(originEstimate);
-        // Kept grid previews are a cache: their space goes back to photos before a save is refused.
-        if (incrementalWriteBytes > availableBytes && await clearGridDerivatives() > 0) {
+        for (const free of ROOM_MAKERS) {
+          if (incrementalWriteBytes <= availableBytes) break;
+          if (await free() === 0) continue;
           originEstimate = await estimateBrowserStorage() ?? originEstimate;
           availableBytes = available(originEstimate);
         }
@@ -1166,9 +1179,9 @@ async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectD
           ));
         }
       } else {
-        const aggregate = await aggregateSnapshotBytes(tileDocumentId);
-        const budgetError = projectSnapshotBudgetError(estimatedBytes, aggregate);
-        if (budgetError) {
+        let aggregate = await aggregateSnapshotBytes(tileDocumentId);
+        if (projectSnapshotBudgetError(estimatedBytes, aggregate) && await releaseTakenOutNow() > 0) aggregate = await aggregateSnapshotBytes(tileDocumentId);
+        if (projectSnapshotBudgetError(estimatedBytes, aggregate)) {
           const availableBytes = Math.max(0, MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES - aggregate);
           const reclaimable = await inspectReclaimableLibraryBytes();
           throw new ProjectSnapshotCapacityError(formatSnapshotSpaceExhaustedMessage(
@@ -1213,8 +1226,11 @@ async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectD
         try {
           await save();
         } catch (error) {
-          // The browser refused for space: free the kept grid previews and try once more.
-          if (!isQuotaExceededError(error) || await clearGridDerivatives() === 0) throw error;
+          // The browser refused for space: free what nobody would miss first, and try again.
+          if (!isQuotaExceededError(error)) throw error;
+          let freed = 0;
+          for (const free of ROOM_MAKERS) freed += await free();
+          if (freed === 0) throw error;
           await save();
         }
       } catch (error) {
@@ -1477,6 +1493,12 @@ async function decodeProjectDocumentSnapshotHeader(
       h: rawDocument.height,
     }),
   });
+  // Refuse a version larger than this device's record limit (e.g. a 2 GB Mac version opened in a browser) before reading rasters.
+  if (estimateProjectSnapshotBytes(document, fidelity) > projectSnapshotRecordLimitBytes(readHostDeviceMemoryBytes())) {
+    throw new ProjectSnapshotCapacityError(getPlatformHost().memory === null
+      ? 'This saved version is too large to open in a browser. The saved copy is unchanged.'
+      : 'This saved version is too large for this device’s memory. The saved copy is unchanged.');
+  }
   const savedSelections = payload.savedSelections !== undefined
     ? normalizeSnapshotSavedSelections(payload.savedSelections)
     : undefined;
@@ -1795,6 +1817,41 @@ async function deleteSnapshotAndGridDerivative(tileDocumentId: string): Promise<
   await deleteGridDerivative(tileDocumentId);
 }
 
+/** Each tile renews the lease of all those claimed with it, so the work for many at once grows with their square. */
+const RELEASED_AT_ONCE = 20;
+async function releaseTakenOut(turn: (work: () => Promise<number>) => Promise<number>, only?: ReadonlySet<string>): Promise<number> {
+  for (let freed = 0; ;) {
+    const now = await turn(() => releaseRemovedTiles(deleteSnapshotAndGridDerivative, RELEASED_AT_ONCE, only));
+    freed += now;
+    if (now < RELEASED_AT_ONCE) return freed;
+  }
+}
+/** Inside the snapshot queue only: it does not wait for its turn. */
+const releaseTakenOutNow = () => releaseTakenOut(work => work());
+/** Before a save is refused: kept grid previews are a cache, then photos taken out by Undo, whose Redo then says it is too late. */
+const ROOM_MAKERS: readonly (() => Promise<number>)[] = [() => clearGridDerivatives(), () => releaseTakenOutNow()];
+
+/** Deletes the pixels of photos that Undo took out, of all or of these; a photo being saved goes in between. A Redo that comes later says so and changes nothing. */
+export async function releaseTakenOutPhotos(only?: ReadonlySet<string>): Promise<number> {
+  return idbAvailable() ? releaseTakenOut(enqueueSnapshotMutation, only) : 0;
+}
+
+/** Tells every window that this one can still bring photos back, until the returned function is called or the window closes. */
+export async function holdRedoPhotos(): Promise<() => void> {
+  const locks = globalThis.navigator?.locks;
+  if (!locks) return () => undefined;
+  return new Promise(granted => {
+    locks.request(scopedResourceName(PROCESS_RESOURCE_NAMES.redoPhotos), { mode: 'shared' },
+      () => new Promise<void>(release => { granted(release); })).catch(() => granted(() => undefined));
+  });
+}
+
+/** Also true when it cannot be known: the pixels then stay for their day. */
+async function isRedoHeldInAnyWindow(): Promise<boolean> {
+  const held = (await globalThis.navigator?.locks?.query?.().catch(() => null))?.held;
+  return held?.some(({ name }) => name === scopedResourceName(PROCESS_RESOURCE_NAMES.redoPhotos)) ?? true;
+}
+
 /** Legacy best-effort wrapper. Integrity maintenance uses the strict variant. */
 export async function deleteProjectDocumentSnapshot(tileDocumentId: string): Promise<void> {
   if (!idbAvailable()) {
@@ -1827,6 +1884,8 @@ export async function reconcileProjectDocumentTileIntegrity(
   await snapshotMutationQueue;
   const records = await snapshotStore.loadDocuments();
   const report = await reconcileTileIntegrity(records.map((record) => record.documentId), now);
+  // The window that took these out was closed or loaded again, and its Redo went with it.
+  if (!await isRedoHeldInAnyWindow()) await releaseTakenOutPhotos();
   const leaseOwner = createId('tile-integrity-worker');
   const deletedTileIds: string[] = [];
   // Bound a pathological/corrupt inventory while still draining ordinary

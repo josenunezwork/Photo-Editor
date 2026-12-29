@@ -1,17 +1,15 @@
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
-import { requestLayerDuplicate } from '@/lib/layer/layerDuplicateRequest';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { useEffect, useRef } from 'react';
 
 import { normalizeLayerOperationIds, useEditorStore, type EditorState } from '@/state/editorStore';
 import { blendModeForLetter, createToolDigits, singleDigitPercent } from './photoshopKeys';
-import { toggleTwoUp } from '@/state/twoUpStore';
+import { toggleTwoUp, useTwoUpStore } from '@/state/twoUpStore';
 import { blendModeOptionGroupsForLayerType } from './blendModeOptions';
 import type { BlendMode } from '@/model/types';
 import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import type { Document } from '@/model/Document';
 import { activeLayerOf, findLayerById, type Layer } from '@/model/Layer';
-import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selection';
 import { isSelectionTool } from '@/lib/selection/selectionInteraction';
 import { glideViewportChange } from './viewportGlide';
@@ -19,10 +17,8 @@ import { stepViewportZoomAtCenter } from './viewportZoomNavigation';
 import { commandForKey, isExportAsKey } from './commandKeys';
 import { toggleSelectionEdges } from './selectionEdges';
 import { SHORTCUTS, shortcutGlyphLabel } from './shortcutLabels';
-import { openToneAdjustmentOfType } from './toneAdjustmentEntry';
 import { listenForHeldCommandMove } from './heldCommandMove';
 import { listenForHeldToolKey, pickToolByKey } from './heldToolKey';
-import { repeatLastFilter } from './repeatLastFilter';
 import { effectComparisonOwnsEscape } from '@/lib/effect/effectComparison';
 import { effectSoloOwnsEscape, type EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { openProjectHub } from '@/lib/shell/projectHub';
@@ -113,7 +109,6 @@ interface KeymapDialogs {
   openNewDocument: () => void;
   openNewLayer: () => void;
   openExport: () => void;
-  openPrint?: () => void;
   /** Runs a menu command by its id, or says why it cannot run. */
   runCommand?: (id: string) => void;
   /** Fills with the foreground or background color and keeps the layer's transparency. */
@@ -121,9 +116,6 @@ interface KeymapDialogs {
   openMergeDown: () => void;
   openFill?: () => void;
   cutToNewLayer?: () => void;
-  openUngroupLayer?: () => void;
-  openImageSize?: () => void;
-  openCanvasSize?: () => void;
   copyEditorHandoffPack: () => void;
   copyAdjustments?: () => void;
   pasteAdjustments?: () => void;
@@ -162,6 +154,8 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
   // On its own: the listeners below are replaced when their callbacks change, which may be in the middle of a drag.
   useEffect(listenForHeldCommandMove, []);
   const draftTookHoldRef = useRef(false);
+  // A ref, as what the first press does replaces the listeners below while the key is still down.
+  const heldCommandRef = useRef<string | null>(null);
 
   // Canvas gateway updates replace the callbacks while a key can still be held.
   // Only leaving the keymap, not refreshing its listeners, ends that hold.
@@ -285,7 +279,14 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         // stops there; only a new press reaches the document's own history.
         if (!event.repeat) draftTookHoldRef.current = false;
         if (historyShortcut === 'undo' ? undoCanvasDraft() : redoCanvasDraft()) draftTookHoldRef.current = true;
-        else if (!draftTookHoldRef.current && admitEdit()) store[historyShortcut]('press');
+        else if (!draftTookHoldRef.current && admitEdit()) {
+          const before = store.history;
+          store[historyShortcut]('press');
+          if (hasDocument && !event.repeat && useEditorStore.getState().history === before
+            && (historyShortcut === 'undo' ? before.undoStack : before.redoStack).length === 0) {
+            dialogs.runCommand?.(historyShortcut === 'undo' ? 'editor.edit.undo' : 'editor.edit.redo');
+          }
+        }
         event.preventDefault();
         return;
       }
@@ -343,9 +344,9 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
       }
 
       const menuCommand = commandForKey(event);
-      if (menuCommand) {
+      if (menuCommand && (dialogs.runCommand || menuCommand !== 'editor.image.invert')) {
         const run = () => dialogs.runCommand?.(menuCommand);
-        if (event.key !== 'Enter') event.preventDefault();
+        if (event.key !== 'Enter' && (hasDocument || menuCommand !== 'editor.filter.repeat-last-filter')) event.preventDefault();
         if (hasDocument && !event.repeat) {
           if (event.key === 'Enter') unlessCanvasTakes(event, run);
           else run();
@@ -359,35 +360,8 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         const bracket = bracketDirection(event);
 
         if (alt && !shift) {
-          const letter = optionChordLetter(event);
-
-          if (letter === 'i') {
-            if (hasDocument && admitEdit()) {
-              dialogs.openImageSize?.();
-            }
-            event.preventDefault();
-            return;
-          }
-
-          if (letter === 'c') {
-            if (hasDocument && admitEdit()) {
-              dialogs.openCanvasSize?.();
-            }
-            event.preventDefault();
-            return;
-          }
-
-          if (letter === 'g') {
-            const activeLayer = activeLayerOf(store.document);
-            if (store.document && activeLayer && (activeLayer.clipToBelow || canLayerClipToBelow(store.document.layers, activeLayer.id)) && admitEdit()) {
-              store.setLayerClipToBelow(activeLayer.id, !activeLayer.clipToBelow);
-            }
-            event.preventDefault();
-            return;
-          }
-
           // Photoshop's Select All Layers: the active layer stays the active one.
-          if (letter === 'a') {
+          if (optionChordLetter(event) === 'a') {
             const active = activeLayerOf(store.document);
             if (store.document && active) store.setLayerSelection(store.document.layers.map((layer) => layer.id), active.id);
             event.preventDefault();
@@ -398,14 +372,6 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         }
 
         if (shift && !alt) {
-          if (key === 'n') {
-            if (hasDocument && admitEdit()) {
-              dialogs.openNewLayer();
-            }
-            event.preventDefault();
-            return;
-          }
-
           if (key === 'j') {
             if (hasDocument && admitEdit() && !event.repeat) dialogs.cutToNewLayer?.();
             event.preventDefault();
@@ -420,8 +386,10 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
           // Handled even with nothing to paste, so the browser never pastes a picture for this chord.
           if (key === 'c' || key === 'v') {
-            if (hasDocument && key === 'c') dialogs.copyAdjustments?.();
-            else if (hasDocument && admitEdit()) dialogs.pasteAdjustments?.();
+            if (hasDocument && !event.repeat) {
+              if (key === 'c') dialogs.copyAdjustments?.();
+              else if (admitEdit()) dialogs.pasteAdjustments?.();
+            }
             event.preventDefault();
             return;
           }
@@ -438,36 +406,6 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
           if (key === 'e') {
             if (hasDocument) {
               dialogs.openExport();
-            }
-            event.preventDefault();
-            return;
-          }
-
-          if (key === 'd') {
-            if (admitEdit()) store.reselect();
-            event.preventDefault();
-            return;
-          }
-
-          if (key === 'i') {
-            if (admitEdit()) store.invertSelection();
-            event.preventDefault();
-            return;
-          }
-
-          if (key === 'g') {
-            const activeLayer = activeLayerOf(store.document);
-            if (hasDocument && activeLayer?.type === 'group' && admitEdit()) {
-              dialogs.openUngroupLayer?.();
-            }
-            event.preventDefault();
-            return;
-          }
-
-          if (key === 'u') {
-            if (hasDocument && admitEdit()) {
-              // Same rule as the Image menu's Desaturate row: an untouched top Desaturate is reopened, not stacked.
-              openToneAdjustmentOfType('desaturate', () => store.addEffectToActiveLayer('desaturate'));
             }
             event.preventDefault();
             return;
@@ -542,14 +480,6 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
           return;
         }
 
-        if (key === 'p') {
-          if (hasDocument) {
-            dialogs.openPrint?.();
-          }
-          event.preventDefault();
-          return;
-        }
-
         if (key === 'c') {
           if (hasDocument) {
             void actions?.copyCompositeToClipboard(undefined, 'layers');
@@ -560,7 +490,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         }
 
         if (key === 'x') {
-          if (hasDocument && admitEdit()) {
+          if (hasDocument && !event.repeat && admitEdit()) {
             void actions?.cutPixelsToClipboard();
           }
 
@@ -569,7 +499,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         }
 
         if (key === 'e') {
-          if (hasDocument && admitEdit()) {
+          if (hasDocument && !event.repeat && admitEdit()) {
             dialogs.openMergeDown();
           }
 
@@ -583,26 +513,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
           return;
         }
 
-        if (key === ';') {
-          if (hasDocument) {
-            store.toggleGuides();
-          }
-
-          event.preventDefault();
-          return;
-        }
-
-        if (key === "'" || event.code === 'Quote') {
-          if (hasDocument) {
-            store.togglePixelGrid();
-          }
-
-          event.preventDefault();
-          return;
-        }
-
-        // Ctrl+H on every system. With nothing selected Cmd+H stays the desktop app's own Hide, and Ctrl+H still never
-        // opens the browser's history.
+        // With nothing selected Cmd+H stays the desktop app's own Hide; Ctrl+H is handled above via commandKeys.
         if (key === 'h') {
           const selection = store.document?.selection;
           if (selection?.bounds && !event.repeat) toggleSelectionEdges(selection, shortcutGlyphLabel(SHORTCUTS.selectionEdges), actions?.showToast);
@@ -610,29 +521,8 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
           return;
         }
 
-        // Filter ▸ Repeat. With a document open the chord never reaches the browser's Find bar.
-        if (key === 'f') {
-          if (hasDocument) {
-            if (admitEdit()) repeatLastFilter(actions);
-            event.preventDefault();
-          }
-          return;
-        }
-
-        if (key === 'j') {
-          requestLayerDuplicate();
-          event.preventDefault();
-          return;
-        }
-
         if (key === 'g') {
           if (admitEdit()) store.groupActiveLayer();
-          event.preventDefault();
-          return;
-        }
-
-        if (key === 'a') {
-          if (admitEdit()) store.selectAll();
           event.preventDefault();
           return;
         }
@@ -645,38 +535,6 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
         if (key === 't') {
           store.setActiveTool('transform');
-          event.preventDefault();
-          return;
-        }
-
-        if (key === 'l') {
-          if (hasDocument && admitEdit()) {
-            openToneAdjustmentOfType('levels', () => store.addEffectToActiveLayer('levels'));
-          }
-          event.preventDefault();
-          return;
-        }
-
-        if (key === 'm') {
-          if (hasDocument && admitEdit()) {
-            openToneAdjustmentOfType('curves', () => store.addEffectToActiveLayer('curves'));
-          }
-          event.preventDefault();
-          return;
-        }
-
-        if (key === 'u') {
-          if (hasDocument && admitEdit()) {
-            openToneAdjustmentOfType('hue-saturation', () => store.addEffectToActiveLayer('hue-saturation'));
-          }
-          event.preventDefault();
-          return;
-        }
-
-        if (key === 'b') {
-          if (hasDocument && admitEdit()) {
-            openToneAdjustmentOfType('color-balance', () => store.addEffectToActiveLayer('color-balance'));
-          }
           event.preventDefault();
           return;
         }
@@ -761,33 +619,13 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         return;
       }
 
-      // Photoshop's slash locks the layer's transparent pixels. Ask is always Cmd/Ctrl+/.
-      if (event.key === '/' && !event.shiftKey && !event.defaultPrevented && !event.isComposing && event.keyCode !== 229) {
-        if (hasDocument && dialogs.runCommand) {
-          if (!event.repeat) dialogs.runCommand('editor.layer.toggle-transparency-lock');
-          event.preventDefault();
-        }
-        return;
-      }
-
-      if (key === 'y' && !event.shiftKey) {
-        if (event.repeat) {
-          return;
-        }
-
-        const wasEnabled = store.compareEffectsEnabled;
-        store.toggleCompareEffects();
-
-        if (useEditorStore.getState().compareEffectsEnabled !== wasEnabled) {
-          event.preventDefault();
-        }
-
-        return;
-      }
-
       // Shift+Y sits beside Y (Before and After): two documents rather than two states of one. Zen shows no pane.
-      if (key === 'y') {
-        if (!event.repeat && !store.zenMode) toggleTwoUp();
+      if (key === 'y' && event.shiftKey) {
+        if (!event.repeat && !store.zenMode) {
+          const wasOpen = useTwoUpStore.getState().open;
+          toggleTwoUp();
+          if (!wasOpen && !useTwoUpStore.getState().open) actions?.showToast?.('Open another photo to see two at once', 'info');
+        }
         event.preventDefault();
         return;
       }
@@ -806,6 +644,9 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         store.setCompareEffectsPeek(true);
 
         if (useEditorStore.getState().compareEffectsPeek) {
+          event.preventDefault();
+        } else if (hasDocument) {
+          dialogs.runCommand?.('editor.layer.show-mask-overlay');
           event.preventDefault();
         }
 
@@ -868,30 +709,6 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         return;
       }
 
-      // F toggles zen (distraction-free) mode — a full-bleed canvas with chrome hidden.
-      if (key === 'f' && !event.shiftKey) {
-        store.toggleZenMode();
-        event.preventDefault();
-        return;
-      }
-
-      // Shift+Q toggles the quick mask (GIMP's own binding): paint the selection
-      // as an image with brush/pencil/eraser instead of dragging outlines. Dead
-      // while the Project Hub is open because the chord is deliberately absent
-      // from `editorKeymapAllowedInHub`.
-      if (key === 'q' && event.shiftKey) {
-        if (event.repeat) {
-          return;
-        }
-
-        if (hasDocument && admitEdit()) {
-          store.toggleQuickMask();
-        }
-
-        event.preventDefault();
-        return;
-      }
-
       // Arrow keys nudge the selection outline under a selection tool (Shift: 10 px). The Move
       // tool, crop and a focused guide (which owns Arrow from any tool) keep their canvas nudges.
       const nudge = arrowNudge(event.key, event.shiftKey);
@@ -941,9 +758,18 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
     const stopHeldToolKey = listenForHeldToolKey();
     window.addEventListener('blur', clearBeforeEffectsPeek);
     const onKey = (event: KeyboardEvent) => {
+      // The two together are the Mac's own: full screen, Minimize, Look Up. No key of the app has both.
+      if (event.metaKey && event.ctrlKey) return;
+      const command = event.metaKey || event.ctrlKey;
+      // One press is one edit: held a moment too long, Merge Down took one layer after another. The browser gets no repeat either.
+      if (event.repeat && command && event.code !== '' && heldCommandRef.current === event.code) {
+        event.preventDefault();
+        return;
+      }
       onKeyDown(event);
       // Also where it does nothing here, over a window or a menu: the browser would close all its windows.
       if (isExportAsKey(event)) event.preventDefault();
+      if (!event.repeat) heldCommandRef.current = command && event.defaultPrevented && !goesOnWhileHeld(event) ? event.code : null;
     };
     window.addEventListener('keydown', onKey);
     window.addEventListener('keyup', onKeyUp);
@@ -984,6 +810,11 @@ export function toolForKey(key: string, shiftKey: boolean, activeTool: ToolId): 
   }
 
   return tool;
+}
+
+/** The chords that go on step by step while held: Undo and Redo, zoom, and moving a layer up or down. */
+function goesOnWhileHeld(event: KeyboardEvent): boolean {
+  return documentHistoryShortcut(event) !== null || /^[-_=+]$/.test(event.key) || bracketDirection(event) !== null;
 }
 
 const SELECTION_NUDGE_KEY = 'keymap-selection-nudge';

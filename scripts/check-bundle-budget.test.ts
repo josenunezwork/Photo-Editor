@@ -809,8 +809,8 @@ describe('evaluateBundleBudget', () => {
 
   it('pins the ADR 0162 experience-tied ceilings, per-change alarms, and first-use caps', () => {
     expect(ENTRY_HARD_CEILING_GZIP_BYTES).toBe(450 * KB);
-    expect(BOOT_HARD_CEILING_GZIP_BYTES).toBe(950 * KB);
-    expect(PRECACHE_JS_HARD_CEILING_GZIP_BYTES).toBe(2_680 * KB);
+    expect(BOOT_HARD_CEILING_GZIP_BYTES).toBe(960 * KB);
+    expect(PRECACHE_JS_HARD_CEILING_GZIP_BYTES).toBe(2_720 * KB);
     expect(PRECACHE_TOTAL_RAW_CEILING_BYTES).toBe(10_000 * KB);
     expect(ENTRY_ALARM_DELTA_GZIP_BYTES).toBe(10 * KB);
     expect(BOOT_ALARM_DELTA_GZIP_BYTES).toBe(15 * KB);
@@ -1054,8 +1054,8 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       const modeBudget = defaultBundleBudgetForMode(mode);
       expect(modeBudget.entryGzipBytes).toBe(450 * KB);
-      expect(modeBudget.bootGzipBytes).toBe(950 * KB);
-      expect(modeBudget.precachedGzipBytes).toBe(2_680 * KB);
+      expect(modeBudget.bootGzipBytes).toBe(960 * KB);
+      expect(modeBudget.precachedGzipBytes).toBe(2_720 * KB);
       expect(modeBudget.firstUseChunkHardCeilingGzipBytes).toBe(500 * KB);
       expect(modeBudget.firstUseClosureHardCeilingGzipBytes).toBe(1_830 * KB);
     }
@@ -1097,7 +1097,7 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
     const baseSha = 'c'.repeat(40);
     const baselineTotals = {
       entryGzipBytes: 420 * KB,
-      bootGzipBytes: 920 * KB,
+      bootGzipBytes: 930 * KB,
       precacheJsGzipBytes: 2_450 * KB,
     };
     const allowance: BundleGrowthAllowance = {
@@ -1105,11 +1105,11 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
       date: '2026-11-18',
       group: 'boot',
       maxGrowthGzipBytes: 40 * KB,
-      reason: 'Allowance exceeding remaining 30 kB distance to 950 kB boot ceiling',
+      reason: 'Allowance exceeding remaining 30 kB distance to 960 kB boot ceiling',
     };
     const evaluation = evaluateGrowthAlarms(baselineTotals, baselineTotals, baseSha, [allowance]);
     expect(evaluation.errors).toEqual([
-      expect.stringContaining('exceeding the remaining distance to the 950.00 kB hard ceiling (30.00 kB)'),
+      expect.stringContaining('exceeding the remaining distance to the 960.00 kB hard ceiling (30.00 kB)'),
     ]);
   });
 

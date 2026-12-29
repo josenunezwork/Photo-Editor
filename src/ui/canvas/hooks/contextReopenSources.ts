@@ -30,7 +30,9 @@ export type ContextReopenSource =
   | { readonly kind: 'drawing'; readonly document: EditorDocument }
   | { readonly kind: 'project'; readonly file: File }
   | { readonly kind: 'openraster'; readonly file: File }
-  | { readonly kind: 'photoshop'; readonly file: File; readonly layeredTiff: boolean };
+  | { readonly kind: 'photoshop'; readonly file: File; readonly layeredTiff: boolean;
+    /** It opened as its finished picture, because its layers look different here. */
+    readonly isOnePicture?: boolean };
 
 export interface RecordedContextReopenSource {
   readonly documentId: string;

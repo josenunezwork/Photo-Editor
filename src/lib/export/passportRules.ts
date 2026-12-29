@@ -21,13 +21,6 @@ export type PassportSheetPaperId = 'photo-10-15' | 'photo-4-6' | 'a4' | 'letter'
 
 export const PASSPORT_PPI = PRINT_PPI;
 
-export const PASSPORT_SHEET_PAPERS: readonly PassportSheetPaperId[] = [
-  'photo-10-15',
-  'photo-4-6',
-  'a4',
-  'letter',
-];
-
 export interface PassportRule {
   readonly id: PassportCountryId;
   readonly name: string;

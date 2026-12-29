@@ -238,7 +238,7 @@ describe('parseProductListCsv and matchPhotosToProductList', () => {
           imagePosition: 1,
         },
       },
-    ]);
+    ], 'not-the-person');
     expect(saved.result.status).toBe('changed');
     expect(saved.receipt?.changes).toHaveLength(1);
 
@@ -259,8 +259,8 @@ describe('parseProductListCsv and matchPhotosToProductList', () => {
     await saveProjectProductListMatches('proj-sync', 500, [
       { photoId: 'p1', product: { sku: '61362GY-A', title: 'Standard Metal Locker Gray' } },
       { photoId: 'p2', product: { sku: 'BENCH-01', title: 'Locker Bench' } },
-    ]);
-    const cleared = await clearProjectProductDetails('proj-sync', ['p1']);
+    ], 'not-the-person');
+    const cleared = await clearProjectProductDetails('proj-sync', ['p1'], 'not-the-person');
     expect(cleared.result.status).toBe('changed');
     expect(cleared.receipt?.changes).toHaveLength(1);
     const afterClear = await loadProject('proj-sync');

@@ -119,38 +119,6 @@ export type GeneralImageActivityEvent = 'task-started' | 'worker-checked' | 'pla
 export interface GeneralImageTaskJournalEntry extends GeneralImageJournalEntry { readonly at: number; readonly event: GeneralImageActivityEvent; readonly taskId: string; readonly step: number; readonly requirementIds?: readonly string[] }
 /** Closed cause for a task's terminal phase; the phase says what happened, the reason says why. */
 export type GeneralImageTaskTerminalReason = 'accepted' | 'deadline-accepted' | 'deadline-minor' | 'budget-minor' | 'deadline-none' | 'expired' | 'uncertain-stopped' | 'stalled-no-progress' | 'people-unchecked' | 'relaxed-accepted' | 'provider-unavailable' | 'invalid-proposal' | 'model-allowance' | 'model-call-limit' | 'repair-limit' | 'invalid-receipt' | 'quality-evidence-unavailable' | 'criteria-unavailable' | 'diagnostic-failed' | 'inspection-limit' | 'method-limit' | 'variants-partial' | 'planner-complete' | 'planner-unsupported' | 'glass-pane-limit' | 'needs-input' | 'stopped' | 'source-changed' | 'internal';
-/** One line per terminal reason; the Record keeps the table exhaustive when the union grows. */
-export const GENERAL_IMAGE_TASK_TERMINAL_REASONS: Readonly<Record<GeneralImageTaskTerminalReason, string>> = /*#__PURE__*/ Object.freeze({
-  accepted: 'An accepted result ended the task.',
-  'deadline-accepted': 'Near or at the deadline the accepted result was delivered.',
-  'deadline-minor': 'Near or at the deadline the best reviewed result with only minor findings was delivered.',
-  'budget-minor': 'Before an accepted result, the task budget or the planner ended the attempts and the best reviewed result with only minor findings was delivered.',
-  'deadline-none': 'Near the deadline no reviewed result was ready; the best checked result, if any, is delivered as best effort.',
-  expired: 'The task time limit was reached with nothing reviewed to deliver.',
-  'uncertain-stopped': 'The model review could not reach a verdict and the task stopped.',
-  'stalled-no-progress': 'Consecutive revise rounds made no measurable progress and the task stopped early.',
-  'people-unchecked': 'People could not be checked automatically, so the result was held for the person to review before keeping.',
-  'relaxed-accepted': 'Under the opt-in relaxed accept, a revise verdict with no critical or major finding that changed the cited area ended the task.',
-  'invalid-proposal': 'The model returned an edit plan that failed validation.',
-  'provider-unavailable': 'The paired worker, model provider or a required worker capability was unavailable.',
-  'model-allowance': 'The model cost allowance could not cover the next required call or review.',
-  'model-call-limit': 'The task model-call limit was reached.',
-  'repair-limit': 'The repair-route call limit was reached.',
-  'invalid-receipt': 'A model or image-service receipt failed validation.',
-  'quality-evidence-unavailable': 'Host quality evidence for a review was unavailable or invalid.',
-  'criteria-unavailable': 'Revised task criteria could not be prepared.',
-  'diagnostic-failed': 'A diagnostic computation failed or returned an invalid result.',
-  'inspection-limit': 'The close-up allowance could not serve the requested evidence.',
-  'method-limit': 'A method trial or qualification reached its limit.',
-  'variants-partial': 'A best-of image batch produced no usable selected result.',
-  'planner-complete': 'The planner finished, or an unshared task ended after its one unreviewed result.',
-  'planner-unsupported': 'The planner reported the task as unsupported.',
-  'glass-pane-limit': 'The engine judged that it could not deliver consistent reflections across a measured pane bank.',
-  'needs-input': 'The planner asked the user a question.',
-  stopped: 'The user stopped the task.',
-  'source-changed': 'The photo changed before publication.',
-  internal: 'A host invariant, malformed model output, or an exhausted local work allowance ended the task.',
-});
 /** A delivery gate's verdict on one candidate: failures name what blocked it, measured names what was checked. */
 export interface GeneralImageDeliveryGateResult { readonly pass: boolean; readonly failures: readonly string[]; readonly measured: readonly string[] }
 /**
@@ -367,7 +335,6 @@ export interface GeneralImageModelRequest {
 }
 export type GeneralImageRegionFallback = Readonly<{ modelId: string; prompt: Extract<import('./regionTypes').GeneralImageRegionPrompt, { kind: 'geometric' }> }>;
 export const GENERAL_IMAGE_REGION_CHAIN_FEATURE = 'region-chain-v1';
-export const GENERAL_IMAGE_REGION_CHAIN_EXPERIMENT = 'application/json;profile=region-chain-experiment-v1';
 export const GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS = 4;
 export type GeneralImageRegionChainStep = Readonly<{
   id: string;

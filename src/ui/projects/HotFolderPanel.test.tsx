@@ -19,6 +19,7 @@ import { UNATTENDED_COPY } from './away/unattendedCopy';
 import { readSavedHotFolder, saveHotFolder } from '@/lib/automation/project/hotFolder/hotFolderRun';
 import { HOT_FOLDER_COPY as COPY, hotFolderLaunchLabel } from './hotFolderCopy';
 import { HotFolderPanel, hotFolderDeps } from './HotFolderPanel';
+import { recordFix } from './projectMethodFixRecords';
 import { openFromProjectMenu, type ProjectMenuOpener } from './projectMenuOpener';
 
 const LOOK_DIGEST = 'a'.repeat(64);
@@ -75,6 +76,8 @@ vi.mock('@/lib/library/projectPhotoPrepStore', () => ({ readValidPhotoPreps: vi.
 vi.mock('@/lib/platform/fsAccess', () => ({ ensureReadPermission: vi.fn() }));
 vi.mock('@/lib/automation/project/jobs/projectMethodCoverage', () => ({
   readProjectMethodCoverage: async () => new Map([['look-1', { kept: 0, prepared: 0, total: 0, newPhotoIds: fake.newIds }]]),
+  // photo-2 was kept with a look the folder no longer has: it still gets its file
+  readProjectPhotoLooks: async () => ({ states: new Map([['photo-1', 'waiting'], ['photo-2', 'kept']]) }),
 }));
 vi.mock('@/ui/projects/away/objectModelAsk', () => ({ lookNeedsObjectModel: vi.fn(async () => false), objectModelOnDevice: vi.fn(async () => false) }));
 vi.mock('@/state/libraryStore', () => ({
@@ -525,6 +528,12 @@ describe('a watched folder\'s run', () => {
     expect(await deps().runLook(ids, () => true)).toBe('started');
     expect(submit).not.toHaveBeenCalled();
   });
+
+  it('without the tick, one photo left out does not hold back the kept results of the others', async () => {
+    fake.newIds = ['photo-1'];
+    expect(await deps().runLook(ids, () => true)).toEqual({ alreadyRun: ids.filter(id => id !== 'photo-1') });
+    expect(submit).not.toHaveBeenCalled();
+  });
 });
 
 describe('a watched folder\'s kept results', () => {
@@ -545,6 +554,13 @@ describe('a watched folder\'s re-shot files and written files', () => {
   beforeEach(() => {
     localStorage.clear();
     fake.projects = [{ ...project, documents: [{ id: 'photo-1', source: { kind: 'snapshot', tileDocumentId: 'tile-1', fidelity: 'editable' }, revisionAtAdd: 1 }] }];
+  });
+
+  it('lets out a kept result, and a photo changed by hand only once the person keeps that edit', async () => {
+    const [photo] = (fake.projects[0] as LibraryProject).documents;
+    expect(await deps().keptPhotos(['photo-1', 'photo-2'])).toEqual(new Set(['photo-2']));
+    recordFix(project, { jobId: 'job-1', ordinal: 0, kind: 'by-hand', recordedHead: { tileDocumentId: 'tile-0', revisionAtAdd: 0, versionCount: 0 } }, photo!);
+    expect(await deps().keptPhotos(['photo-1', 'photo-2'])).toEqual(new Set(['photo-1', 'photo-2']));
   });
 
   it('asks about a re-shot file until the person answers, then gives that answer once', async () => {

@@ -80,6 +80,7 @@ import type {
   RecentAsset,
   SnapshotFidelity,
 } from './types';
+import type { ProjectWriteStep } from './projectChangeUndo';
 import {
   TILE_DELETE_LEASE_MS,
   TILE_EXPLICIT_DELETE_GRACE_MS,
@@ -1064,10 +1065,9 @@ function journalDroppedTiles(
   referencedAfter: ReadonlySet<string>,
   reason: TileMaintenanceReason,
   now: number,
+  grace = reason === 'project-delete' ? 0 : TILE_EXPLICIT_DELETE_GRACE_MS,
 ): void {
-  const notBefore = reason === 'project-delete'
-    ? now
-    : now + TILE_EXPLICIT_DELETE_GRACE_MS;
+  const notBefore = now + grace;
   for (const tileId of dropped) {
     if (referencedAfter.has(tileId)) {
       store.delete(tileMaintenanceId(tileId));
@@ -1150,10 +1150,13 @@ export async function saveProject(project: LibraryProject, nameReservation?: Pro
  * transactions for the `projects` store across every connection/tab, so the
  * read and write intentionally live in one transaction and intentionally do
  * not rely on this module's process-local Promise queue.
+ *
+ * `_step` is for the compiler alone: no write goes in without saying how Undo learns of it.
  */
 export async function mutateProject(
   id: string,
   transform: (project: LibraryProject) => LibraryProject | null,
+  _step: ProjectWriteStep,
   expectedIncarnation?: string,
   notifyPeers = true,
 ): Promise<ProjectMutationResult> {
@@ -1278,10 +1281,9 @@ export async function appendProjectDocument(
   projectId: string,
   ref: LibraryDocumentRef,
   updatedAt: number,
-  // Kept for signature stability; the tile bookkeeping below no longer reads a clock.
-  _now = Date.now(),
+  step: ProjectWriteStep,
 ): Promise<ProjectMutationResult> {
-  return appendProjectDocuments(projectId, [ref], updatedAt);
+  return appendProjectDocuments(projectId, [ref], updatedAt, step);
 }
 
 /**
@@ -1294,6 +1296,7 @@ export async function appendProjectDocuments(
   projectId: string,
   refs: readonly LibraryDocumentRef[],
   updatedAt: number,
+  _step: ProjectWriteStep,
 ): Promise<ProjectMutationResult> {
   requireIdb('add documents to the Library project');
   return withTileIntegrityLock(() => libraryDb.transact(PROJECT_ROW_STORES, 'readwrite', async (tx) => {
@@ -2509,8 +2512,9 @@ export async function removeProjectDocumentsWithTileIntegrity(
   updatedAt: number,
   now = Date.now(),
   guards?: ReadonlyMap<string, ProjectDocumentRemovalGuard> | ProjectDocumentRemovalGuard,
+  pixelsStay?: number,
 ): Promise<ProjectBatchRemovalResult> {
-  return (await loadLibraryMaintenance()).removeProjectDocumentsWithTileIntegrity(projectId, documentIds, updatedAt, now, guards);
+  return (await loadLibraryMaintenance()).removeProjectDocumentsWithTileIntegrity(projectId, documentIds, updatedAt, now, guards, pixelsStay);
 }
 
 /**
@@ -2530,6 +2534,14 @@ export async function completeTileDeletion(tileDocumentId: string, fence: number
 
 export async function failTileDeletion(tileDocumentId: string, fence: number, now = Date.now()): Promise<boolean> {
   return (await loadLibraryMaintenance()).failTileDeletion(tileDocumentId, fence, now);
+}
+
+export async function releaseRemovedTiles(deleteNow: (tileDocumentId: string) => Promise<void>, most: number, only?: ReadonlySet<string>): Promise<number> {
+  return (await loadLibraryMaintenance()).releaseRemovedTiles(deleteNow, most, only);
+}
+
+export async function putBackTakenOutDocuments(projectId: string, refs: readonly LibraryDocumentRef[]): Promise<ProjectMutationResult | null> {
+  return (await loadLibraryMaintenance()).putBackTakenOutDocuments(projectId, refs, Date.now());
 }
 
 /** A deleted project's leftovers wait to be removed (`projectLeftovers.ts`), which only the full check finishes. */

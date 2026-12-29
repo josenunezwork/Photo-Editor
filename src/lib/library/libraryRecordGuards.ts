@@ -203,6 +203,14 @@ function hasValidStorableSourceByteHashes(doc: LibraryDocumentRef): boolean {
   return !doc.versions || doc.versions.every(hasValidStorableSourceByteHash);
 }
 
+function isValidLinkedFile(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const { hash, size, modified, another } = value as Partial<Record<string, unknown>>;
+  const isFact = (fact: unknown) => fact === undefined || Number.isFinite(fact);
+  return (hash === undefined || isValidSourceByteHash(hash)) && isFact(size) && isFact(modified)
+    && (another === undefined || (isRecord(another) && Number.isFinite(another.size) && Number.isFinite(another.modified)));
+}
+
 function hasValidLoadedReplacedSource(doc: LibraryDocumentRef): boolean {
   return hasValidLoadedField(doc, 'replacedSource', isValidPhotoReplacement);
 }
@@ -233,9 +241,10 @@ function sanitizeLoadedDocument(doc: LibraryDocumentRef): LibraryDocumentRef {
   const validReplacedSource = hasValidLoadedReplacedSource(doc);
   const validSourceByteHash = hasValidLoadedSourceByteHash(doc);
   const validImportedSnapshot = hasValidLoadedImportedSnapshot(doc);
+  const validLinkedFile = hasValidLoadedField(doc, 'linkedFile', isValidLinkedFile);
   const validHeadPinned = hasValidLoadedHeadPinned(doc);
   const hasInvalidVersionHash = Boolean(doc.versions?.some(version => !hasValidLoadedSourceByteHash(version)));
-  if (validProduct && validProductFamily && validReplacedSource && validSourceByteHash && validImportedSnapshot && validHeadPinned && !hasInvalidVersionHash) return doc;
+  if (validProduct && validProductFamily && validReplacedSource && validSourceByteHash && validImportedSnapshot && validLinkedFile && validHeadPinned && !hasInvalidVersionHash) return doc;
   const {
     product: _ignoredProduct,
     productFamily: _ignoredFamily,
@@ -243,6 +252,7 @@ function sanitizeLoadedDocument(doc: LibraryDocumentRef): LibraryDocumentRef {
     sourceByteHash: _ignoredSourceByteHash,
     importedSnapshot: _ignoredImportedSnapshot,
     headPinned: _ignoredHeadPinned,
+    linkedFile: _ignoredLinkedFile,
     ...rest
   } = doc;
   const sanitizedVersions = hasInvalidVersionHash && doc.versions
@@ -261,6 +271,7 @@ function sanitizeLoadedDocument(doc: LibraryDocumentRef): LibraryDocumentRef {
     ...(validSourceByteHash && doc.sourceByteHash !== undefined ? { sourceByteHash: doc.sourceByteHash } : {}),
     ...(validImportedSnapshot && doc.importedSnapshot !== undefined ? { importedSnapshot: doc.importedSnapshot } : {}),
     ...(validHeadPinned && doc.headPinned === true ? { headPinned: true as const } : {}),
+    ...(validLinkedFile && doc.linkedFile !== undefined ? { linkedFile: doc.linkedFile } : {}),
   };
 }
 

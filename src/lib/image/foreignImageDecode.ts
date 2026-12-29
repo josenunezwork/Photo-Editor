@@ -181,13 +181,14 @@ export async function decodeForeignImageToPngFile(file: File, format: ForeignIma
   return heicPngFile(await decodeForeignBytes(new Uint8Array(await file.arrayBuffer()), format), file);
 }
 
-/** A camera RAW through the RAW decoder, anything else through libheif. */
+/** A camera RAW through the RAW decoder, a turned WebP through the browser's, anything else through libheif. */
 async function decodeForeignFile(file: File): Promise<DecodedHeic> {
   const format = await sniffForeignImageFile(file);
   return decodeForeignBytes(new Uint8Array(await file.arrayBuffer()), format ?? 'heic');
 }
 
 async function decodeForeignBytes(bytes: Uint8Array, format: ForeignImageFormat): Promise<DecodedHeic> {
+  if (format === 'turned-webp') return (await import('./turnedWebp')).decodeTurnedWebp(bytes);
   if (format !== 'raw') return decodeHeic(bytes);
   const { decodeRawImage } = await import('./rawImageDecode');
   // Developed to sRGB by the decoder, so there is no profile to carry. RCD costs up to 0.4 s more than bilinear on a

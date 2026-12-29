@@ -1,13 +1,14 @@
 /** Owns one pinned Codex CLI process group and removes its private workspace before returning. */
 import { execFileSync, spawn } from 'node:child_process';
 import { lstatSync, readlinkSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, open, realpath, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir, userInfo } from 'node:os';
+import { mkdir, open, rm, symlink, writeFile } from 'node:fs/promises';
+import { userInfo } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import { isRecord } from '@/lib/guards';
 import { generalImageModelRefusalCauseForStatus, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
 import { PlannerExecutableProfileError, verifyClaudeExecutable, recheckClaudeExecutable, type VerifiedClaudeExecutable } from './claudeCliProcess';
+import { createPhotoScratchFolder, sweepPhotoScratchFoldersAtStart } from './photoScratchFolder';
 export type { VerifiedClaudeExecutable } from './claudeCliProcess';
 export interface CodexCliExecutableProfile { readonly version: string; readonly versionLine: string; readonly bytes: number; readonly sha256: string }
 /** Matches the protocol preview cap (maxAssets + 1 + maxInspections * maxInspectionViews) so valid planner repair requests are not refused before dispatch. */
@@ -231,8 +232,9 @@ export async function runCodexCliProcess(input: CodexProcessInput, signal: Abort
   active(signal, input.deadline);
   const inactivityTimeoutMs = input.inactivityTimeoutMs ?? CODEX_CLI_INACTIVITY_TIMEOUT_MS;
   if (!Number.isSafeInteger(inactivityTimeoutMs) || inactivityTimeoutMs < 50 || inactivityTimeoutMs > 900_000) throw new Error('Invalid planner process configuration.');
+  void sweepPhotoScratchFoldersAtStart();
   const start = performance.now();
-  const workspace = await mkdtemp(join(await realpath(tmpdir()), 'gia-codex-'));
+  const workspace = await createPhotoScratchFolder('codex-cli');
   let child: ReturnType<typeof spawn> | null = null;
   let pid: number | null = null, exitCode: number | null = null;
   let closed = false, absent = true, removed = false, stdoutBytes = 0, stderrBytes = 0, signalFailures = 0;
@@ -252,7 +254,6 @@ export async function runCodexCliProcess(input: CodexProcessInput, signal: Abort
   const abort = () => stop('aborted');
   const workEnd = input.deadline - 4000;
   try {
-    await chmod(workspace, 0o700);
     const schemaPath = join(workspace, 'schema.json'), lastMessagePath = join(workspace, 'last-message.json');
     await writeFile(schemaPath, input.schemaText, { mode: 0o600, flag: 'wx' });
     await writeFile(lastMessagePath, '', { mode: 0o600, flag: 'wx' });

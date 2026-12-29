@@ -331,7 +331,7 @@ describe('pickFolderAsProject on the desktop host', () => {
     const folders = shellFolders(async () => ({ ok: true, value: { id, name: 'Big' } }), async () => ({ ok: true, value: listed }));
     const deps = ports();
     expect(await pickFolderAsProject(deps)).toBe('requested');
-    expect(folders.entries).toHaveBeenCalledExactlyOnceWith({ grantId: id, maxDepth: 5, maxFiles: 5_000 });
+    expect(folders.entries).toHaveBeenCalledExactlyOnceWith({ grantId: id, maxDepth: 5, maxFiles: 5_000, report: true });
     expect(folders.read).not.toHaveBeenCalled();
     const request = takeDropProjectRequest();
     expect(request?.paths).toHaveLength(4_999);
@@ -378,6 +378,32 @@ describe('pickFolderAsProject on the desktop host', () => {
     expect(await pickFolderAsProject(deps)).toBe('requested');
     expect(takeDropProjectRequest()?.folderScan).toMatchObject({ limitReached: false });
     expect(deps.showToast).not.toHaveBeenCalled();
+  });
+
+  it('shows permission-refused, damaged-grants, unreadable-subfolder and exact-5000 report answers plainly', async () => {
+    const id = 'd'.repeat(32);
+    shellFolders(async () => ({ ok: true, value: { id, name: 'Locked' } }), async () => ({ ok: false, code: 'denied' }));
+    const denied = ports();
+    expect(await pickFolderAsProject(denied)).toBe('failed');
+    expect(denied.showToast).toHaveBeenCalledExactlyOnceWith(PROJECTS_SECTION_COPY.importFolderDenied, 'error');
+
+    shellFolders(async () => ({ ok: true, value: { id, name: 'Broken' } }), async () => ({ ok: false, code: 'damaged' }));
+    const damaged = ports();
+    expect(await pickFolderAsProject(damaged)).toBe('failed');
+    expect(damaged.showToast).toHaveBeenCalledExactlyOnceWith(PROJECTS_SECTION_COPY.importFolderGrantsDamaged, 'error');
+
+    // Report with 2 unreadable subfolders and exact 5,000 files (not truncated).
+    const exactFiveThousand = Array.from({ length: 5_000 }, (_, index) => ({ path: `${index.toString()}.jpg`, kind: 'file', size: 1, modified: 1 }));
+    shellFolders(
+      async () => ({ ok: true, value: { id, name: 'Partial' } }),
+      async () => ({ ok: true, value: { entries: exactFiveThousand, unreadableFolders: 2, truncated: false } }),
+    );
+    const partial = ports();
+    expect(await pickFolderAsProject(partial)).toBe('requested');
+    expect(takeDropProjectRequest()?.folderScan).toEqual({
+      limitReached: false,
+      notes: ['Skipped 2 unreadable subfolders.'],
+    });
   });
 
   it('"Open in tabs" reads one photo at a time and no more than the tabs can hold', async () => {

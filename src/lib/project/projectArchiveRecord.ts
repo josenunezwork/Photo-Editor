@@ -21,7 +21,7 @@ const PROJECT_FIELDS: Readonly<Record<keyof LibraryProject | 'productSheet', Fie
 const DOCUMENT_FIELDS: Readonly<Record<keyof StoredLibraryDocumentRef | 'shot', FieldRule>> = {
   id: 'own', title: 'own', width: 'own', height: 'own', layerCount: 'own', thumbnail: 'own', source: 'own', addedAt: 'own', rating: 'own', flag: 'own',
   edited: 'own', product: 'own', productFamily: 'own', revisionAtAdd: 'own', storageBytes: 'own',
-  originalHandle: 'never', originalFolder: 'never', lastOpenedAt: 'never', openCount: 'never', versions: 'never', capture: 'never',
+  originalHandle: 'never', originalFolder: 'never', linkedFile: 'never', lastOpenedAt: 'never', openCount: 'never', versions: 'never', capture: 'never',
   photoMeasurements: 'never', replacedSource: 'never', sourceByteHash: 'never', importedSnapshot: 'never', thumbnailRev: 'never', headPinned: 'never',
   shot: 'raw',
 };

@@ -1,10 +1,9 @@
 /**
- * The two predicates every Node provider transport applies to what a vendor
+ * The two predicates the Gemini transport applies to what a vendor
  * hands back or the caller hands in: an opaque provider value (a call id, a
  * response id) is a bounded, trimmed, printable string; a cancellation is the
- * fetch layer's own abort or timeout, which the transports report as such
- * instead of as a provider failure. Shared so the Anthropic and Gemini
- * transports cannot drift on either bound.
+ * fetch layer's own abort or timeout, which the transport reports as such
+ * instead of as a provider failure.
  */
 export function validOpaqueProviderValue(value: unknown): value is string {
   return typeof value === 'string'

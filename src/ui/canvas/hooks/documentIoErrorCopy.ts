@@ -1,4 +1,5 @@
 import { quotedFileName } from '@/lib/image/imageSubject';
+import { byteSizeText } from '@/lib/shell/byteFormat';
 import { dimensionText } from '@/lib/shell/copyFormat';
 
 import { savesGoStraightToDownloads } from './projectSaveCopy';
@@ -24,7 +25,7 @@ export const DOCUMENT_IO_ERROR_COPY = {
   canvasTooLarge: (width: number, height: number, maximum: number) =>
     `A ${dimensionText(width, height)} canvas is too large for this device. Each side can be up to ${maximum.toLocaleString('en-US')} px.`,
   placeFile: (name: string) => `${quotedFileName(name)} could not be added. The file is unchanged. The file may be empty or damaged. Choose a different image.`,
-  largePhotoshop: 'This Photoshop file is larger than the 512 MB import limit. The original is unchanged. Open a smaller copy.',
+  largePhotoshop: (limit: number) => `This Photoshop file is larger than the ${byteSizeText(limit)} import limit. The original is unchanged. Open a smaller copy.`,
   prepareSave: 'The editor could not prepare the save. Your edits are still open. Review the document and try again.',
   save: 'The save could not be confirmed. Your edits are still open. Check the destination before trying again.',
   /** Read per use: the desktop app saves straight to Downloads, a browser owns its downloads. */

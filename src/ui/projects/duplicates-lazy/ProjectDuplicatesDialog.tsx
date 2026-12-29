@@ -34,13 +34,13 @@ function reviewGroup(group: readonly DuplicatePhoto[], choices?: Choices) {
   const cards = group.map(photo => {
     const keeperCard = photo === keeper;
     const isExcluded = excluded.has(photo.ref.id);
-    const extras = duplicateExtras(photo, keeper);
+    const { onlyAlike, ...extras } = duplicateExtras(photo, keeper);
     const warnings = (Object.keys(extras) as (keyof typeof extras)[]).filter(key => extras[key]).map(key => COPY[key]);
     const bytes = photo.fileBytes ?? photo.ref.storageBytes;
     return {
-      photo, keeperCard, isExcluded, warnings,
+      photo, keeperCard, isExcluded, onlyAlike, warnings,
       size: !isExcluded && bytes !== undefined ? COPY.fileSize(bytes) : null,
-      remove: !keeperCard && !isExcluded && (selected.get(photo.ref.id) ?? warnings.length === 0),
+      remove: !keeperCard && !isExcluded && (selected.get(photo.ref.id) ?? (!onlyAlike && warnings.length === 0)),
     };
   });
   const sizes = new Set(cards.flatMap(card => card.size ?? []));
@@ -115,7 +115,7 @@ export function ProjectDuplicatesDialog({ project, busy, onClose, onRemove }: {
         {rows.map(({ id, keeper, cards, showSize }, index) => (
           <section key={id} aria-label={COPY.group(index + 1)} data-duplicate-group
             className="mb-3 flex items-stretch gap-2 overflow-x-auto rounded-floating bg-control-fill p-2 last:mb-0">
-            {cards.map(({ photo, keeperCard, isExcluded, warnings, remove, size }) => {
+            {cards.map(({ photo, keeperCard, isExcluded, onlyAlike, warnings, remove, size }) => {
               const { ref } = photo;
               return <article key={ref.id} data-duplicate-photo={ref.id}
                 className={'flex w-44 shrink-0 flex-col gap-2 rounded p-2 transition-colors duration-150 ease-pro '
@@ -133,7 +133,7 @@ export function ProjectDuplicatesDialog({ project, busy, onClose, onRemove }: {
                     fallback={<span className="text-[11px] text-secondary">{COPY.noPreview}</span>} />
                   <span className={'mt-2 flex items-center justify-between gap-1 text-[12px] font-semibold ' + (keeperCard ? 'text-primary' : 'text-primary')}>
                     <span className="flex items-center gap-1">{keeperCard ? <Crown aria-hidden="true" className="h-3.5 w-3.5" /> : null}
-                      {keeperCard ? COPY.keep : isExcluded ? COPY.notDuplicate : COPY.duplicate}</span>
+                      {keeperCard ? COPY.keep : isExcluded ? COPY.notDuplicate : onlyAlike ? COPY.alike : COPY.duplicate}</span>
                     {!keeperCard && !isExcluded ? <span className="shrink-0 whitespace-nowrap rounded-full bg-control-fill px-2 py-0.5 text-[11px] font-medium text-secondary">{COPY.keepInstead}</span> : null}
                   </span>
                   <span className="mt-0.5 line-clamp-2 min-h-8 break-all text-[12px] leading-4 text-primary" title={ref.title}>{ref.title}</span>
@@ -141,6 +141,7 @@ export function ProjectDuplicatesDialog({ project, busy, onClose, onRemove }: {
                 <p className="text-[11px] leading-4 tabular-nums text-muted">{COPY.dimensions(ref.width, ref.height)}
                   {showSize && size ? <><br />{size}</> : null}
                 </p>
+                {!keeperCard && !isExcluded && onlyAlike ? <p className="text-[11px] leading-4 text-primary">{COPY.compare}</p> : null}
                 {!keeperCard && !isExcluded && warnings.length ? <p className="flex gap-1 text-[11px] leading-4 text-primary"><TriangleAlert aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" />{COPY.hasExtras(warnings)}</p> : null}
                 {!keeperCard ? <div className="mt-auto space-y-1.5 pt-1">
                   {!isExcluded ? <Checkbox aria-label={COPY.select(ref.title)} checked={remove} label={COPY.removeOne}

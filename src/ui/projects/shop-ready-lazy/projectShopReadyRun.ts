@@ -1,5 +1,5 @@
 import { sha256Blob } from '@/lib/automation/core/digest';
-import { readLinkedFile } from '@/lib/library/linkedSource';
+import { linkedFileFacts, readLinkedFile } from '@/lib/library/linkedSource';
 import { planCapacitySafeProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
 import { libraryThumbnailDataUrl, MAX_DOCUMENT_VERSIONS, mutateProjectTileReferences } from '@/lib/library/libraryDb';
 import type { ProjectChange, ProjectChangeUndo } from '@/lib/library/projectChangeUndo';
@@ -76,8 +76,9 @@ async function keep(project: LibraryProject, ref: LibraryDocumentRef, photo: Pho
       const { importedSnapshot: _snapshot, source, sourceByteHash: _hash, ...rest } = target;
       const original = source.kind === 'handle' ? { originalHandle: source.handle }
         : source.kind === 'folder' ? { originalFolder: { grantId: source.grantId, path: source.path } } : null;
+      const linkedFile = linkedFileFacts(target);
       return original && { ...fresh, updatedAt: Math.max(now, fresh.updatedAt + 1), documents: fresh.documents.map((item) => (item.id === ref.id ? {
-        ...rest, ...original, ...size, thumbnail, source: { kind: 'snapshot' as const, tileDocumentId: saved.tileDocumentId, fidelity: saved.fidelity },
+        ...rest, ...original, ...(linkedFile ? { linkedFile } : {}), ...size, thumbnail, source: { kind: 'snapshot' as const, tileDocumentId: saved.tileDocumentId, fidelity: saved.fidelity },
         storageBytes: saved.estimatedBytes, revisionAtAdd: document.revision,
       } : item)) };
     }, 'version-eviction', now);
@@ -119,7 +120,7 @@ const CHECKS_AT_ONCE = 6;
 async function lostOriginals(kept: readonly Kept[]): Promise<ReadonlySet<string>> {
   const lost = new Set<string>(), linked = kept.filter(({ fileDigest }) => fileDigest !== null);
   const check = async ({ before, fileDigest }: Kept) => {
-    const read = await readLinkedFile(before.source, { prompt: true }).catch(() => null);
+    const read = await readLinkedFile(before.source, { mustBe: before, prompt: true }).catch(() => null);
     const digest = read?.ok ? await sha256Blob(read.file).catch(() => null) : null;
     if (digest !== fileDigest) lost.add(before.id);
   };
