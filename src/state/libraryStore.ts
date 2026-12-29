@@ -17,7 +17,7 @@
 import { create } from 'zustand';
 
 import { askToKeepProjectsAfterSave } from '@/lib/library/storagePersistence';
-import { describeError, recordDiagnostic } from '@/lib/platform/errorLog';
+import { describeError, isQuotaExceededError, recordDiagnostic } from '@/lib/platform/errorLog';
 import { createId } from '@/model/Layer';
 import {
   appendProjectDocument,
@@ -803,6 +803,20 @@ function singleMarkReceipt(
   return { projectId, createdAt: result.project.createdAt, field, changes: [{ id: refId, before, after }] };
 }
 
+/**
+ * Deleting is how a person makes room, so a full store may not refuse it while the app still holds
+ * grid previews it can render again: they go, and the delete is tried once more.
+ */
+async function deleteWithPreviewRoom<T>(remove: () => Promise<T>): Promise<T> {
+  try { return await remove(); }
+  catch (error) {
+    if (!isQuotaExceededError(error)) throw error;
+    const { clearGridDerivatives } = await import('@/lib/library/projectGridDerivativeStore');
+    if (await clearGridDerivatives() === 0) throw error;
+    return remove();
+  }
+}
+
 /** Mirrors the durable result of `mutateProject` into the hydrated cache. */
 function applyProjectMutation(
   projects: LibraryProject[],
@@ -1126,7 +1140,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
 
   deleteProject: async (id, expectedIncarnation) => {
-    const result = await mutateProject(id, project => project.deletedAt !== undefined ? null : ({ ...project, deletedAt: Date.now() }), expectedIncarnation);
+    const result = await deleteWithPreviewRoom(() => mutateProject(id, project => project.deletedAt !== undefined ? null : ({ ...project, deletedAt: Date.now() }), expectedIncarnation));
     if (result.status !== 'changed') {
       // Nothing was deleted here, but the row this read is the durable one: another tab
       // may already have trashed or destroyed the project this cache still shows as live.
@@ -1197,7 +1211,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     let pending: { operationId: string; projectId: string } | null = null;
     let deleted: LibraryProject | null = null;
     try {
-      deleted = await deleteProjectWithTileIntegrity(id, Date.now(), undefined, true, expectedDeletedAt);
+      deleted = await deleteWithPreviewRoom(() => deleteProjectWithTileIntegrity(id, Date.now(), undefined, true, expectedDeletedAt));
     } catch (error) {
       // Only this typed post-commit outcome proves the project is already gone.
       // Ordinary persistence failures retain the project and reject to its dialog.

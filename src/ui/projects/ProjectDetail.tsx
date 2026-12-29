@@ -143,7 +143,7 @@ import { openLinkedProjectPhoto } from '@/ui/canvas/openLinkedProjectPhoto';
 import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
 import { ConfirmDialog, Dialog, Select, Tooltip } from '@/ui/primitives';
 import { CONFIRM_CANCEL_BUTTON_CLASS, CONFIRM_DANGER_BUTTON_CLASS } from '@/ui/primitives/ConfirmDialog';
-import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
+import { ConfirmDialogRefusal, refusedChangeWords } from '@/ui/primitives/confirmDialogCopy';
 import { ExportDepartureConfirm } from './ExportDepartureConfirm';
 import { guardExportDeparture } from './exportDepartureGuard';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_WIDTH_MD } from '@/ui/primitives/dialogLayout';
@@ -1959,9 +1959,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       setDeleteOpen(false);
       onDeleted?.({ deletedProjectId: project.id });
       onBack();
-    } catch {
-      const message = PROJECT_CLEANUP_COPY.deleteFailed;
-      throw new Error(message);
     } finally {
       setDeleteBusy(false);
     }
@@ -3582,7 +3579,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const archiveAction: ProjectOptionsAction = {
     key: 'archive-project', label: PROJECT_LIFECYCLE_COPY.archive, dataAttribute: 'data-project-archive',
     detail: shopReadyRefusal ?? (working || ingestBusy ? PROJECT_BUSY_REFUSAL : undefined), refused: shopReadyRunning || working || ingestBusy,
-    onSelect: () => { if (!isProjectShopReadyRunning(project.id)) void useLibraryStore.getState().archiveProject(project.id, true).then(onBack).catch(() => actions?.showToast(unreadableRefusal ?? PROJECT_LIFECYCLE_COPY.failure, 'error')); },
+    onSelect: () => { if (!isProjectShopReadyRunning(project.id)) void useLibraryStore.getState().archiveProject(project.id, true).then(onBack).catch((error: unknown) => actions?.showToast(unreadableRefusal ?? refusedChangeWords(error, PROJECT_LIFECYCLE_COPY.failure), 'error')); },
   };
   const addMenuItems: ProjectAddAction[] = [
     {
