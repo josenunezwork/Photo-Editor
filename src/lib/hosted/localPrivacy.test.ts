@@ -115,6 +115,12 @@ describe('Erase local workspace', () => {
     }
   });
 
+  it('erases what a later version keeps of the settings, so that its next start puts nothing erased back', async () => {
+    (await seedDatabase('gimpshop-local-storage-copy')).close();
+    await expect(eraseLocalWorkspaceData()).resolves.toEqual({ complete: true });
+    expect(await databases()).not.toContain('gimpshop-local-storage-copy');
+  });
+
   it('names a database another tab holds open, a file in use and a table that refused, and erases the rest', async () => {
     await fillBrowser();
     const blocking = await seedDatabase('gimpshop-automation-jobs');

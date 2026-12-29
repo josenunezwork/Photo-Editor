@@ -16,7 +16,7 @@ export interface LocalStore {
   readonly label: string;
   /** Absent: erased. Present: kept, and why. The dialog must say it. */
   readonly kept?: string;
-  /** No code opens it any more; an earlier version may have left it. */
+  /** No code of this version opens it; an earlier or a later version may have left it. */
   readonly retired?: true;
 }
 
@@ -51,6 +51,8 @@ export const LOCAL_STORES = [
   { kind: 'indexeddb', name: 'gimpshop-safety-copies', holds: 'the folder for safety copies and what was copied there; the folder itself stays', label: 'the link to the safety copies folder' },
   { kind: 'indexeddb', name: 'gimpshop-export-receipts', holds: 'names and checksums of exported files and access to their folders; the files themselves stay', label: 'the list of exported files' },
   { kind: 'indexeddb', name: 'gimpshop-project-deliveries', holds: 'export destinations, folder access and what each was sent', label: 'export destinations' },
+  // The next version opens it. A window still on this version must erase it too, or the next start puts erased values back.
+  { kind: 'indexeddb', name: 'gimpshop-local-storage-copy', holds: 'preferences, presets and talks as last saved, put back after a crash', label: 'preferences and Ask conversations', retired: true },
 
   // Rows inside `gimpshop-library` that are not part of a saved project.
   { kind: 'library-table', name: 'recentAssets', holds: 'recent photos: small previews and file access', label: 'recents' },
