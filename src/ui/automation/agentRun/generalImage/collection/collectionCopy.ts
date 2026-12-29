@@ -32,7 +32,7 @@ export const COLLECTION_COPY = {
   checkWorker: 'Check Image Engine',
   workerUnavailable: 'A collection-ready paired engine is required.',
   journalProblem: {
-    full: 'The photo set record is full. Finish or stop open sets before starting another.',
+    full: 'The photo set record is full. Finish a paused set before starting another.',
     damaged: 'The photo set record is damaged, so photo sets are off. The old file is still on this computer, unchanged.',
     'in-use': 'Another image engine is using the photo set record. Close it, then check the engine again.',
   },

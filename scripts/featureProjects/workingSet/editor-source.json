@@ -310,6 +310,7 @@
     "scripts/generalImageWorker/durableJournalDirectory.ts",
     "scripts/generalImageWorker/engine.ts",
     "scripts/generalImageWorker/engineSettings.ts",
+    "scripts/generalImageWorker/exposedStatusHeaders.ts",
     "scripts/generalImageWorker/finiteChildContext.ts",
     "scripts/generalImageWorker/geminiFrameMapping.ts",
     "scripts/generalImageWorker/geminiImageService.ts",
