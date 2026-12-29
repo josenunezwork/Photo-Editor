@@ -120,10 +120,11 @@ export function multiLayerMergeMemoryBlocked(
   inputCount: number,
   width: number,
   height: number,
+  workingLimitBytes = MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES,
 ): boolean {
   const frameBytes = width * height * 4;
   return frameBytes > MAX_RGBA8_BUFFER_BYTES
-    || estimateMultiLayerMergeBytes(inputCount, width, height, kind) > MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES;
+    || estimateMultiLayerMergeBytes(inputCount, width, height, kind) > workingLimitBytes;
 }
 
 export interface MultiLayerMergeActionMeta {

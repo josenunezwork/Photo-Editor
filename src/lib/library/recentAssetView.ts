@@ -80,7 +80,7 @@ export function recentLibraryHandle(entry: RecentFileEntry, projects: readonly L
  * The desktop folder file a recent entry reopens from, when its Library photo is linked by folder
  * grant (live or kept). Callers try `recentLibraryHandle` first; this answers only when that has no
  * handle. Same name identity and ambiguity refusal: one matching photo, counting handle and folder
- * photos together, or nothing. Read it with `readLinkedFile(link, { prompt: false })`.
+ * photos together, or nothing. Read it with `readLinkedFile(link, { mustBe: ref, prompt: false })`.
  */
 export function recentLibraryLink(entry: RecentFileEntry, projects: readonly LibraryProject[]): LibraryDocumentFolderSource | undefined {
   const matches = libraryMatches(entry, projects);

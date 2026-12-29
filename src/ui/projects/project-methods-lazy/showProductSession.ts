@@ -12,6 +12,7 @@ export type ShowProductTask =
   | { readonly kind: 'found'; readonly id: number; readonly answer: Found }
   | { readonly kind: 'closer'; readonly full: ShownPhoto; readonly copy: ShownPhoto; readonly background: LookBackground }
   | { readonly kind: 'look'; readonly mask: Uint8Array }
+  | { readonly kind: 'picture'; readonly mask: Uint8Array; readonly places: readonly ShownBox[] }
   | ({ readonly id: number; readonly finder: boolean } & (
     | { readonly kind: 'whole' }
     | { readonly kind: 'box'; readonly box: ShownBox }
@@ -19,9 +20,12 @@ export type ShowProductTask =
 export type ShowProductReply =
   | { readonly kind: 'photo'; readonly photo: ShownPhoto; readonly full: ShownPhoto }
   | { readonly kind: 'looked'; readonly look: CloserLook | null }
+  | { readonly kind: 'pictured'; readonly picture: CutoutPicture | null }
   | { readonly kind: 'find'; readonly id: number; readonly piece: ShownPhoto }
   | { readonly kind: 'outline'; readonly id: number; readonly mask: Uint8Array | null }
   | { readonly kind: 'left-out'; readonly id: number; readonly things: ThingsLeftOut | null };
+/** What an outline holds, small, on the look's background; the places are shares of that picture's sides. */
+export interface CutoutPicture { readonly blob: Blob; readonly places: readonly ShownBox[] }
 /** What the person did. */
 export type ShowProductGesture = { readonly kind: 'box'; readonly box: ShownBox }
   | TouchGesture;
@@ -37,12 +41,14 @@ export interface ShowProductSession {
   leftOut(mask: Uint8Array): Promise<ThingsLeftOut | null>;
   /** The last check of this outline at full size, in a worker of its own so that clicks never wait for it. Null where a later one took its place. */
   look(mask: Uint8Array): Promise<CloserLook | null>;
+  /** A small picture of what the outline holds. One at a time. */
+  picture(mask: Uint8Array, places: readonly ShownBox[]): Promise<CutoutPicture | null>;
 }
 
-function openCloserLook(full: ShownPhoto, copy: ShownPhoto, background: LookBackground, signal: AbortSignal): ShowProductSession['look'] {
+function openCloserLook(full: ShownPhoto, copy: ShownPhoto, background: LookBackground, signal: AbortSignal): Pick<ShowProductSession, 'look' | 'picture'> {
   type Asked = { readonly mask: Uint8Array; readonly settle: (look: CloserLook | null) => void };
   const worker = newWorker(), seen = new WeakMap<Uint8Array, Promise<CloserLook | null>>();
-  let running = null as Asked | null, waiting = null as Asked | null;
+  let running = null as Asked | null, waiting = null as Asked | null, pictured = null as ((picture: CutoutPicture | null) => void) | null;
   signal.addEventListener('abort', () => worker.terminate(), { once: true });
   worker.postMessage({ kind: 'closer', full, copy, background } satisfies ShowProductTask, [full.rgba.buffer as ArrayBuffer]);
   const start = () => {
@@ -51,9 +57,10 @@ function openCloserLook(full: ShownPhoto, copy: ShownPhoto, background: LookBack
     worker.postMessage({ kind: 'look', mask: running.mask } satisfies ShowProductTask);
   };
   const done = (look: CloserLook | null) => { running?.settle(look); running = null; start(); };
-  worker.onmessage = ({ data }: MessageEvent<ShowProductReply>) => { if (data.kind === 'looked') done(data.look); };
-  worker.onerror = event => { event.preventDefault(); done(null); };
-  return mask => {
+  worker.onmessage = ({ data }: MessageEvent<ShowProductReply>) => { if (data.kind === 'looked') done(data.look); else if (data.kind === 'pictured') pictured?.(data.picture); };
+  worker.onerror = event => { event.preventDefault(); pictured?.(null); done(null); };
+  const picture: ShowProductSession['picture'] = (mask, places) => new Promise(settle => { pictured = settle; worker.postMessage({ kind: 'picture', mask, places } satisfies ShowProductTask); });
+  return { picture, look: mask => {
     if (waiting && waiting.mask !== mask) { seen.delete(waiting.mask); waiting.settle(null); waiting = null; }
     const known = seen.get(mask);
     if (known) return known;
@@ -63,7 +70,7 @@ function openCloserLook(full: ShownPhoto, copy: ShownPhoto, background: LookBack
     waiting = { mask, settle };
     start();
     return answer;
-  };
+  } };
 }
 
 const newWorker = () => new Worker(new URL('./showProduct.worker.ts', import.meta.url), { type: 'module' });
@@ -86,7 +93,7 @@ export function openShowProduct(source: ShownPhoto, background: LookBackground, 
     worker.onerror = event => { event.preventDefault(); worker.terminate(); reject(new Error('The photo could not be opened.')); answer?.(null); };
     worker.onmessage = async ({ data }: MessageEvent<ShowProductReply>) => {
       if (data.kind === 'photo') {
-        resolve({ photo: data.photo, ask, leftOut: async mask => await beside.get(mask) ?? null, whole: () => begun ??= ask({ kind: 'whole' }, true), look: openCloserLook(data.full, data.photo, background, signal) });
+        resolve({ photo: data.photo, ask, leftOut: async mask => await beside.get(mask) ?? null, whole: () => begun ??= ask({ kind: 'whole' }, true), ...openCloserLook(data.full, data.photo, background, signal) });
       } else if (data.kind === 'find') {
         const found: Found = await import('@/ui/canvas/segmentation-lazy/localObjectEvidence')
           .then(({ browserLocalObjectModel }) => browserLocalObjectModel(signal).segmentObject(data.piece))

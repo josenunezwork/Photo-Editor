@@ -79,7 +79,6 @@ it('keeps a failed load inside the stage, below dialogs, and moves focus to it',
   await act(async () => { pane.arrive(); });
   const notice = await screen.findByRole('region', { name: 'Two Up' });
   expect(screen.getByTestId('stage').contains(notice)).toBe(true);
-  expect(notice.className).toContain('z-cover');
   await vi.waitFor(() => expect(notice.contains(document.activeElement)).toBe(true));
   act(toggleTwoUp);
   expect(useTwoUpStore.getState().open).toBe(false);

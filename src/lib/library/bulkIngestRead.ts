@@ -317,8 +317,11 @@ async function readRasterSnapshot(
 }
 
 async function readPhotoshopSnapshot(file: File, title: string): Promise<SnapshotDecode> {
-  const { parsePhotoshopFile } = await loadPhotoshop();
-  return photoshopSnapshot(await parsePhotoshopFile(file), title);
+  const { parsePhotoshopFile, photoshopAsOnePicture } = await loadPhotoshop();
+  const parsed = await parsePhotoshopFile(file);
+  // Nothing is drawn here, so the layers cannot be held against the finished picture. Outside RGB and gray they mix by other rules.
+  const mixesOtherwise = parsed.canCompareLayers && ![0, 1, 3].includes(parsed.header.colorMode);
+  return photoshopSnapshot(mixesOtherwise ? photoshopAsOnePicture(parsed) : parsed, title);
 }
 
 function photoshopSnapshot(parsed: ParsedPhotoshopDocument, title: string): SnapshotDecode {

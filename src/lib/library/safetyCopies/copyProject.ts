@@ -85,7 +85,7 @@ async function photoNow(ref: LibraryDocumentRef, { readSnapshot, signal }: CopyP
   }
   if (!isAnyLinkedSource(source)) return null;
   // Never asks: a copy runs by itself. A file that needs a permission keeps its last copy until the person opens it.
-  const read = await inTime(readLinkedFile(source, { prompt: false }), signal);
+  const read = await inTime(readLinkedFile(source, { mustBe: ref, prompt: false }), signal);
   if (!read?.ok) return null;
   const { file } = read;
   return { key: photoKey(ref, file), kind: 'handle', name: file.name, bytes: async () => { const bytes = await inTime(file.arrayBuffer(), signal); return bytes && new Uint8Array(bytes); } };

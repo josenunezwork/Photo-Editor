@@ -15,6 +15,7 @@ import { PNG } from 'pngjs';
 
 import { extractColorProfileFromBytes } from '@/lib/image/colorProfile';
 import { parseImageMetadataDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
+import { webpOrientation } from '@/lib/image/webpTurn';
 import { parseCaptureMetadata } from '@/lib/library/captureMetadata';
 import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
 import { loopbackOnlyProxy, startEgressSink, type EgressSink } from '../cli/loopbackEgress';
@@ -307,11 +308,13 @@ function decodeWebpWithWasm(bytes: Uint8Array, wasm: ColourWasm): DecodeResult |
   let alphaInput = false;
   if (decoded.hasAlpha) for (let i = 3; i < decoded.rgba.length; i += 4) if (decoded.rgba[i] !== 255) { alphaInput = true; break; }
   colourDecodeRoutes['wasm-webp'] += 1;
-  // EXIF orientation is not applied, exactly as Chromium (the editor's decoder and the old CLI route) does for WebP.
+  const orientation = webpOrientation(bytes);
+  const upright = applyOrientation(decoded.rgba, decoded.width, decoded.height, orientation);
+  releaseReplacedRaster(decoded.rgba, upright);
   return {
     ok: true,
     source: {
-      format: 'webp', width: decoded.width, height: decoded.height, rgba: decoded.rgba, orientation: 1, alphaInput,
+      format: 'webp', ...upright, orientation, alphaInput,
       ...(icc.profileName ? { colorProfile: icc.profileName } : {}),
     },
   };
@@ -520,7 +523,7 @@ export async function startBrowserColorDecoder(): Promise<BrowserColorDecoder> {
         const extracted = extractColorProfileFromBytes(bytes);
         const orientation = format === 'jpeg'
           ? (parseCaptureMetadata(bytes.subarray(0, Math.min(bytes.length, 256 * 1024)))?.orientation ?? 1)
-          : 1;
+          : format === 'webp' ? webpOrientation(bytes) : 1;
         inputs.set(id, { mime, bytes });
         try {
           const meta = await page.evaluate(async ({ token, maxPixels, chunkBytes }) => {
@@ -568,13 +571,12 @@ export async function startBrowserColorDecoder(): Promise<BrowserColorDecoder> {
           if (!rgba || output?.received !== rgba.byteLength || rgba.byteLength !== meta.width * meta.height * 4) {
             throw new Error('sRGB pixel buffer size mismatch');
           }
+          const upright = format === 'webp' ? applyOrientation(rgba, meta.width, meta.height, orientation) : { rgba, width: meta.width, height: meta.height };
           return {
             ok: true,
             source: {
               format,
-              width: meta.width,
-              height: meta.height,
-              rgba,
+              ...upright,
               orientation,
               alphaInput: format !== 'jpeg' && meta.alphaInput,
               ...(extracted.data ? { colorProfile: extracted.summary.name } : {}),

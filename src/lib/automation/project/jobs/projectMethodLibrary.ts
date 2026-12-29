@@ -74,9 +74,10 @@ function uniqueRef(project: LibraryProject | null, id: string): LibraryDocumentR
   const matches = project?.documents.filter(row => row.id === id) ?? [];
   return matches.length === 1 ? matches[0] : undefined;
 }
-// Opening a photo updates only its open-tracking stats, which are never a change to the photo or its metadata.
+// Opening a photo updates only its open-tracking stats, which are never a change to the photo or its metadata. Nor is
+// what the app notes about its linked file, which an old photo can get at any time.
 const rowJson = (ref: LibraryDocumentRef) => {
-  const { originalHandle: _handle, lastOpenedAt: _lastOpenedAt, openCount: _openCount, ...row } = ref;
+  const { originalHandle: _handle, lastOpenedAt: _lastOpenedAt, openCount: _openCount, linkedFile: _linkedFile, ...row } = ref;
   return methodJobJson(JSON.parse(JSON.stringify(row)));
 };
 function keepNotPublished(error: unknown, markerWritten = false, requiredBytes?: number) {
@@ -202,7 +203,7 @@ async function linkStillHoldsKeptOriginal(link: LibraryDocumentRef['source'] | n
   if (!link || !target) return false;
   try {
     const witness = projectMethodSource(target);
-    const read = await readLinkedFile(link, { prompt: false });
+    const read = await readLinkedFile(link, { mustBe: 'whatever-is-there', prompt: false });
     if (!read.ok || `${read.file.size}` !== linkedWitnessFileSize(witness.revision)) return false;
     return await sha256Bytes(new Uint8Array(await read.file.arrayBuffer())) === witness.originalByteDigest;
   } catch {
@@ -318,7 +319,7 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
               return;
             }
             // A folder File's lastModified is the read time, so only its size and bytes can match the witness.
-            const read = await readLinkedFile(linked, { prompt: false });
+            const read = await readLinkedFile(linked, { mustBe: 'whatever-is-there', prompt: false });
             if (!read.ok || `${read.file.size}` !== linkedWitnessFileSize(witness.revision)
               || await sha256Bytes(new Uint8Array(await read.file.arrayBuffer())) !== witness.originalByteDigest) throw changedSource();
           }, prepared.ordinal);
@@ -535,13 +536,14 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
               || !ref.versions.some(v => v.id === data.operationId && v.tileDocumentId === request.receipt.priorHeadTileDocumentId)
               || host.cloudBackupEnabled(request.projectId)) return null;
             // Any metadata change after Keep requires review; restoring an old row must not erase a later rating or note.
-            // Opening a photo (`lastOpenedAt`/`openCount`) is no edit; carry its current open stats onto the restored row.
+            // Opening a photo (`lastOpenedAt`/`openCount`) and noting facts of its file (`linkedFile`) are no edits; carry both onto the restored row.
             // Keep clears import provenance when installing a new head, so the post-Keep row must not carry it.
-            const { lastOpenedAt: _priorLastOpenedAt, openCount: _priorOpenCount, ...priorWithoutOpenStats } = data.priorRef;
+            const { lastOpenedAt: _priorLastOpenedAt, openCount: _priorOpenCount, linkedFile: _priorLinkedFile, ...priorWithoutOpenStats } = data.priorRef;
             const { sourceByteHash: _priorSourceByteHash, importedSnapshot: _priorImportedSnapshot, ...priorWithoutProvenance } = priorWithoutOpenStats;
             const openStats = {
               ...(ref.lastOpenedAt !== undefined ? { lastOpenedAt: ref.lastOpenedAt } : {}),
               ...(ref.openCount !== undefined ? { openCount: ref.openCount } : {}),
+              ...(ref.linkedFile !== undefined ? { linkedFile: ref.linkedFile } : {}),
             };
             const expectedCurrent = { ...priorWithoutProvenance, ...openStats, ...(ref.originalHandle ? { originalHandle: ref.originalHandle } : {}),
               ...(ref.originalFolder ? { originalFolder: ref.originalFolder } : {}), thumbnail: ref.thumbnail, source: ref.source, width: ref.width, height: ref.height, layerCount: ref.layerCount,

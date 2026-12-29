@@ -41,6 +41,8 @@ export interface BatchOpenFileOptions extends OpenImageFileOptions {
   readonly canDeferPaging?: boolean;
   /** Caller already holds the sequential opening turn (`inOpeningTurn`). */
   readonly openingTurnOwned?: boolean;
+  /** The person asked for the layers of a Photoshop file that look different here than its finished picture. */
+  readonly keepsLayers?: boolean;
 }
 
 /** A project file made from an open picture: its tab is new work with no file behind it, so it opens unsaved and in silence. */

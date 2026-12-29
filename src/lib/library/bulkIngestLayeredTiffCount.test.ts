@@ -320,7 +320,7 @@ describe('bulkIngestLayeredTiffCountReAdd', () => {
       const file = layeredFile();
       await storeOldRow(file);
       const fix = await provenFix(file);
-      await mutateProject('p1', (project) => ({ ...project, deletedAt: 500, updatedAt: 500 }));
+      await mutateProject('p1', (project) => ({ ...project, deletedAt: 500, updatedAt: 500 }), 'not-the-person');
       const before = await loadProject('p1');
       await reconcileHandleLayerCount('p1', fix);
       expect(await loadProject('p1')).toEqual(before);

@@ -3,6 +3,7 @@ import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { ProjectPageWait } from '@/ui/projects/ProjectWait';
 import { ProjectDeletionNotice, ProjectLifecycleNavigation, ProjectLifecycleList } from '@/ui/projects/ProjectLifecycleArea';
+import { beginFolderReading } from '@/lib/library/photosArriving';
 import { projectsInView, type ProjectLifecycleView } from '@/lib/library/projectLifecycle';
 import { projectCreationRequestCount, subscribeProjectCreationRequests, takeProjectCreationRequest } from '@/ui/projects/projectCreationRequest';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
@@ -717,6 +718,7 @@ export function ProjectsSection() {
     let skippedDirectoriesAtMaxDepth = 0;
     let unreadableDirectories = 0;
     let resolvingSources = true;
+    const readingOver = beginFolderReading();
     let detachedReported = false;
     // Unmount detaches an in-flight card drop before aborting it, so the person still learns where it stopped.
     const reportDetached = (added: number) => {
@@ -853,6 +855,7 @@ export function ProjectsSection() {
           ? { ...current, [request.projectId]: { phase: 'adding', progress: { done: 0, total: sources.length } } }
           : current);
         const existingDocuments = useLibraryStore.getState().projects.find((candidate) => candidate.id === request.projectId)?.documents;
+        readingOver();
         rawSummary = await ingestFilesToProject(
           sources,
           request.projectId,
@@ -883,7 +886,7 @@ export function ProjectsSection() {
           kind: 'returned', summary, sources,
           ...(preSkipped.length > 0 ? { preSkippedCount: preSkipped.length } : {}),
           scanLimitReached: request.scanLimitReached,
-          ...(written.length > 0 ? { written } : {}),
+          ...(written.length > 0 && summary.added > 0 ? { written } : {}),
         });
         if (!published) {
           projectImportFeedback(() => actions?.showToast(
@@ -904,6 +907,7 @@ export function ProjectsSection() {
         reportDetached(written.length);
       }
     } finally {
+      readingOver();
       releaseIngest(request);
     }
   };
@@ -1037,7 +1041,7 @@ export function ProjectsSection() {
     if (staged.length === 0) {
       await abandon();
       landingFailed();
-      if (controller.signal.aborted && !summary.storageFull) {
+      if ((controller.signal.aborted || summary.stopped) && !summary.storageFull) {
         projectImportFeedback(() => actions?.showToast(START_SECTION_COPY.dropProjectStoppedEmpty, 'info', toastAction));
       } else {
         projectImportFeedback(() => actions?.showToast(withNotes(dropProjectNothingReadNotice(summary)), 'error', toastAction));

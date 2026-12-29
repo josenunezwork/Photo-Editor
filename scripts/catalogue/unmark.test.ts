@@ -1,11 +1,11 @@
 // Verifies catalogue:unmark: shared corner logos (>= 3 distinct photos) are removed only on plain corners,
 // unmarked photos stay byte-for-byte identical, and non-plain or touching corners are held.
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { decodeSource } from '../marketplaceBatch/decode';
 import { encodeOutput } from '../marketplaceBatch/exportImage';
@@ -99,7 +99,6 @@ describe('catalogue:unmark', () => {
     const out = join(root, 'out');
     await writeFile(join(root, '.keep'), '');
     try {
-      const { mkdir } = await import('node:fs/promises');
       await mkdir(input, { recursive: true });
       const files: [string, Uint8Array][] = [
         ['p1.jpg', buildProductPhoto({ seed: 1, logo: 'red-white', format: 'jpeg' })],
@@ -169,7 +168,6 @@ describe('catalogue:unmark', () => {
     const outMin = join(root, 'out-min');
     const outCorner = join(root, 'out-corner');
     try {
-      const { mkdir } = await import('node:fs/promises');
       await mkdir(input, { recursive: true });
       const twoMarked: [string, Uint8Array][] = [
         ['a.png', buildProductPhoto({ seed: 1, logo: 'red-white' })],
@@ -210,7 +208,6 @@ describe('catalogue:unmark', () => {
       Math.round(234 - (y / 180) * 28),
     ];
     try {
-      const { mkdir } = await import('node:fs/promises');
       await mkdir(input, { recursive: true });
       for (const seed of [1, 2, 3]) {
         await writeFile(join(input, `g${String(seed)}.png`), buildProductPhoto({ seed, bg: grad, logo: 'dark-gold' }));
@@ -246,7 +243,6 @@ describe('catalogue:unmark', () => {
     const inAlpha = join(root, 'in-alpha');
     const outAlpha = join(root, 'out-alpha');
     try {
-      const { mkdir } = await import('node:fs/promises');
       await mkdir(inJpg, { recursive: true });
       await mkdir(inAlpha, { recursive: true });
       for (const seed of [1, 2, 3]) {
@@ -295,7 +291,6 @@ describe('catalogue:unmark', () => {
       return [Math.round(178 + n), Math.round(194 + n), Math.round(202 + n)];
     };
     try {
-      const { mkdir } = await import('node:fs/promises');
       await mkdir(inDark, { recursive: true });
       await mkdir(inGrain, { recursive: true });
       for (const seed of [1, 2, 3]) {
@@ -339,5 +334,20 @@ describe('catalogue:unmark', () => {
     } finally {
       await rm(root, { recursive: true, force: true });
     }
+  });
+
+  it('goes on in the same folder, and makes a photo again when one more photo shows the logo', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'unmark-again-')), input = join(root, 'in'), out = join(root, 'out');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await mkdir(input);
+      for (const seed of [1, 2, 3, 4]) await writeFile(join(input, `p${String(seed)}.png`), buildProductPhoto({ seed, logo: seed < 3 ? 'red-white' : 'none' }));
+      expect((await unmarkCatalogue({ input, out })).unchanged).toBe(4);
+      await writeFile(join(input, 'p5.png'), buildProductPhoto({ seed: 5, logo: 'red-white' }));
+      const after = await unmarkCatalogue({ input, out }), clean = await unmarkCatalogue({ input, out: join(root, 'clean') });
+      expect(after.rows).toEqual(clean.rows);
+      expect(after.removed).toBe(3);
+      for (const { file } of after.rows) expect(await readFile(join(out, file))).toEqual(await readFile(join(root, 'clean', file)));
+    } finally { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
   });
 });

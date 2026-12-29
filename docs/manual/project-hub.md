@@ -184,7 +184,9 @@ logo on the open photo as its own layer. Kits stay on this device; **Save to Fil
 
 | To take back | Do this |
 | --- | --- |
-| A rating, a flag, a name, a product detail, Make Shop-Ready | **⌘Z** on the project's page |
+| The last thing done in a project: a rating, a flag, a name, notes, the color, added photos, a product detail, Make Shop-Ready | **⌘Z** on the project's page. What it cannot take back, it says, and the next **⌘Z** goes on to the step before |
+| The last thing done to a project on the Projects screen: a name, the color, Archive, Delete, dropped photos | **⌘Z** there |
+| Photos that are still being added | **⌘Z**, then **Stop and Keep Photos** or **Stop and Take Out** |
 | A look you kept, or an edit you saved | The details button (**…**) on the photo, then **Versions**: open an earlier one as a copy, or restore it |
 | Everything done to some photos | Select them, then **More ▸ Back to Original** |
 | Deleting a project | **Recently deleted** on the Projects screen, then **Restore** |
@@ -215,13 +217,15 @@ A photo changed in another app is copied when this app may read it. If the app i
 it stopped. If the drive does not answer, the line says so after a few seconds, and copying is tried again later.
 
 Beside the projects, the folder holds your looks, styles, recipes, presets, templates, colors, brush tips, brand kits with their logos,
-and edits you have not saved yet. The window lists them, and **What stays on this computer** says what is left out and why.
+pins and export settings of projects, and edits you have not saved yet. The window lists them, and **What stays on this computer** says what is left out and why.
 
 **Bring Back Projects…** in the same window adds the projects and these things again, also on another Mac or after the browser's
-data was cleared. Nothing newer here is written over. A project that you changed on the other computer only is marked **Newer than
-here**: it takes the place of the one here, which goes to **Recently Deleted**. If it was changed on both, both stay, and the list
-says what differs. If the app closes while a project is coming back, bring it back again: the half one then goes to
-**Recently Deleted**. Unsaved edits wait under **Recovery Copies…**. A deleted project's copy stays in the folder until you delete it
+data was cleared. Nothing here goes to **Recently Deleted**. A project that you changed on the other computer only is marked **Newer
+than here**, and everything that will change is listed under **Will change here** before you press the button. The project stays the
+same one, with its film, pin and exports; a photo that was edited there gets the edit, and the one before is kept under its versions.
+If you changed it on both, both stay, and the list says what differs. Brand kits are added together: a color, font or logo from the
+other computer joins yours. If the app closes while a project is coming back, bring it back again, and it goes on where it stopped.
+Unsaved edits wait under **Recovery Copies…**, and **Save** puts them into their photo in the project. A deleted project's copy stays in the folder until you delete it
 there. Browsers that cannot write into a folder, such as Safari and Firefox, need **Back Up Project** from time to time.
 
 **Storage** also shows how much the projects take, and can ask the browser not to clear them.
@@ -240,6 +244,8 @@ there. Browsers that cannot write into a folder, such as Safari and Firefox, nee
 | *Another Creative Gates tab has the library database open* | Close the other tab, then **Try Again** |
 | *Permission to read the file was denied* | The browser asks again after a restart. Allow it, or open the project from the same folder |
 | *This photo's saved copy is no longer on this device* | The browser's storage was cleared, or the file moved. Add the file again |
+| *The files for “…” were replaced after they were added* | Click **Say What They Are…** and choose for each photo: the same product, or another photo. Until then no edit goes onto it, and an unedited one is not exported |
+| *Photos from an earlier version: nobody can check whether their files are still their own* | The export of originals says it once. Look at these photos if you copied new files over the old ones |
 | Storage is full | Delete old projects under **Recently deleted**, or earlier versions of large photos |
 | *Could not add* under **Watch Folder** | Make room or repair the file, then press **Pause** and **Resume**: these photos are tried again |
 

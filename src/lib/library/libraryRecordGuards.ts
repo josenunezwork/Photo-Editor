@@ -202,6 +202,14 @@ function hasValidStorableSourceByteHashes(doc: LibraryDocumentRef): boolean {
   return !doc.versions || doc.versions.every(hasValidStorableSourceByteHash);
 }
 
+function isValidLinkedFile(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const { hash, size, modified, another } = value as Partial<Record<string, unknown>>;
+  const isFact = (fact: unknown) => fact === undefined || Number.isFinite(fact);
+  return (hash === undefined || isValidSourceByteHash(hash)) && isFact(size) && isFact(modified)
+    && (another === undefined || (isRecord(another) && Number.isFinite(another.size) && Number.isFinite(another.modified)));
+}
+
 function hasValidLoadedReplacedSource(doc: LibraryDocumentRef): boolean {
   return hasValidLoadedField(doc, 'replacedSource', isValidPhotoReplacement);
 }
@@ -220,14 +228,16 @@ function sanitizeLoadedDocument(doc: LibraryDocumentRef): LibraryDocumentRef {
   const validReplacedSource = hasValidLoadedReplacedSource(doc);
   const validSourceByteHash = hasValidLoadedSourceByteHash(doc);
   const validImportedSnapshot = hasValidLoadedImportedSnapshot(doc);
+  const validLinkedFile = hasValidLoadedField(doc, 'linkedFile', isValidLinkedFile);
   const hasInvalidVersionHash = Boolean(doc.versions?.some(version => !hasValidLoadedSourceByteHash(version)));
-  if (validProduct && validProductFamily && validReplacedSource && validSourceByteHash && validImportedSnapshot && !hasInvalidVersionHash) return doc;
+  if (validProduct && validProductFamily && validReplacedSource && validSourceByteHash && validImportedSnapshot && validLinkedFile && !hasInvalidVersionHash) return doc;
   const {
     product: _ignoredProduct,
     productFamily: _ignoredFamily,
     replacedSource: _ignoredReplacedSource,
     sourceByteHash: _ignoredSourceByteHash,
     importedSnapshot: _ignoredImportedSnapshot,
+    linkedFile: _ignoredLinkedFile,
     ...rest
   } = doc;
   const sanitizedVersions = hasInvalidVersionHash && doc.versions
@@ -245,6 +255,7 @@ function sanitizeLoadedDocument(doc: LibraryDocumentRef): LibraryDocumentRef {
     ...(validReplacedSource && doc.replacedSource !== undefined ? { replacedSource: doc.replacedSource } : {}),
     ...(validSourceByteHash && doc.sourceByteHash !== undefined ? { sourceByteHash: doc.sourceByteHash } : {}),
     ...(validImportedSnapshot && doc.importedSnapshot !== undefined ? { importedSnapshot: doc.importedSnapshot } : {}),
+    ...(validLinkedFile && doc.linkedFile !== undefined ? { linkedFile: doc.linkedFile } : {}),
   };
 }
 

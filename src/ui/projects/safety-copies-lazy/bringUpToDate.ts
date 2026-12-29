@@ -5,6 +5,7 @@
  * stop at any point leaves the project as it was.
  */
 import { MAX_DOCUMENT_VERSIONS, mutateProjectTileReferences } from '@/lib/library/libraryDb';
+import { linkedFileFacts } from '@/lib/library/linkedSource';
 import { readProjectBackupLooks, writeProjectBackupLooks } from '@/lib/library/projectBackupLooks';
 import { contentHash, pastWith } from '@/lib/library/safetyCopies/copyContent';
 import { photoKey, type CopiedProject } from '@/lib/library/safetyCopies/copyProject';
@@ -62,10 +63,12 @@ function withHead(ref: LibraryDocumentRef, fresh: LibraryDocumentRef, now: numbe
     ...(sourceByteHash ? { sourceByteHash } : {}),
   };
   const { width, height, layerCount, thumbnail, revisionAtAdd, storageBytes } = fresh;
+  const linkedFile = linkedFileFacts(ref);
   return {
     ...rest, source: fresh.source, width, height, layerCount, thumbnail,
     ...(revisionAtAdd !== undefined ? { revisionAtAdd } : {}), ...(storageBytes !== undefined ? { storageBytes } : {}),
     ...(source.kind === 'handle' ? { originalHandle: source.handle } : source.kind === 'folder' ? { originalFolder: { grantId: source.grantId, path: source.path } } : {}),
+    ...(linkedFile ? { linkedFile } : {}),
     ...(version ? { versions: [...ref.versions ?? [], version] } : {}),
   };
 }

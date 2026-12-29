@@ -15,9 +15,7 @@
  *
  * Credential rule (AGENTS.md): the provider key arrives as an argument from
  * the Edge Function's secret store and appears in no return value, no thrown
- * error, and no log. Browser/static code never imports this module's runtime —
- * the client transport (`hostedAgentTransport.ts`) speaks HTTP to the deployed
- * function instead.
+ * error, and no log. Browser/static code never imports this module's runtime.
  */
 
 import {

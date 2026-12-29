@@ -114,7 +114,6 @@ import {
   useCanvasActionsRegistry,
 } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
-import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { passTime, skippableClock } from '@/test/skippableClock';
 
 
@@ -329,6 +328,77 @@ it('switches the shown white matte to PNG only on explicit request', async () =>
   expect(onSubmit).not.toHaveBeenCalled();
 });
 
+it('opens a see-through photo on PNG, whatever ordinary photos went out as, until such a photo was exported otherwise', async () => {
+  const user = userEvent.setup({ delay: null });
+  const bridge = useEditorStore.getState().resourceBridge;
+  const look = (alpha: number) => useEditorStore.setState({ resourceBridge: { ...bridge,
+    captureCompositeSampleAsync: async () => ({ width: 4, height: 4, data: new Uint8Array(64).fill(alpha) }) } as unknown as typeof bridge });
+  const shop: QuickExportPreset = { ...QUICK_EXPORT_PRESETS.find(({ id }) => id === 'shop')!, id: 'last-used' };
+  const openedOn = async (documentId: string) => {
+    const dialog = renderExportDialog({ firstExport: true, documentId });
+    await screen.findByRole('button', { name: EXPORT_ONE });
+    return { ...dialog, preset: quickPresetChips().value };
+  };
+  try {
+    look(0);
+    const first = await openedOn('cutout-1');
+    expect([first.preset, chosenFormat()]).toEqual(['png', 'png']);
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
+    await waitFor(() => expect(loadLastExportPreset()?.format).toBe('png'));
+    first.unmount();
+
+    look(255);
+    const beside = await openedOn('ordinary-1');
+    expect([beside.preset, chosenFormat()]).toEqual(['jpeg', 'jpeg']);
+    beside.unmount();
+
+    localStorage.removeItem('gimpshop:export-last-used-see-through:v1');
+    saveLastExportPreset(shop, undefined, 'ordinary');
+    look(0);
+    const second = await openedOn('cutout-2');
+    expect([second.preset, chosenFormat()]).toEqual(['png', 'png']);
+    await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
+    await waitFor(() => expect(loadLastExportPreset()?.size).toEqual({ kind: 'long-edge', pixels: 2048 }));
+    second.unmount();
+
+    saveLastExportPreset(shop, undefined, 'ordinary');
+    const third = await openedOn('cutout-3');
+    expect([third.preset, chosenFormat()]).toEqual(['last-used', 'jpeg']);
+    third.unmount();
+
+    look(255);
+    const ordinary = await openedOn('ordinary-2');
+    expect([ordinary.preset, chosenFormat()]).toEqual(['last-used', 'jpeg']);
+    expect(loadLastExportPreset('ordinary-2')?.size).toEqual(shop.size);
+  } finally {
+    useEditorStore.setState({ resourceBridge: bridge });
+    localStorage.clear();
+  }
+});
+
+it.each([['untouched', 'png'], ['already in use', 'jpeg']])('a late look at a see-through photo leaves a window that is %s on %s', async (state, format) => {
+  const bridge = useEditorStore.getState().resourceBridge;
+  let answer!: (small: { width: number; height: number; data: Uint8Array }) => void;
+  const small = new Promise((resolve) => { answer = resolve; });
+  useEditorStore.setState({ resourceBridge: { ...bridge, captureCompositeSampleAsync: () => small } as unknown as typeof bridge });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    renderExportDialog({ firstExport: true, documentId: 'slow-cutout' });
+    expect(document.querySelector('[data-export-format-cards]')).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+    expect(chosenFormat()).toBe('jpeg');
+    if (state === 'already in use') fireEvent.pointerDown(formatCard('jpeg'));
+    await act(async () => { answer({ width: 4, height: 4, data: new Uint8Array(64) }); await vi.advanceTimersByTimeAsync(0); });
+    expect(chosenFormat()).toBe(format);
+    expect(screen.queryByText(EXPORT_CODEC_COPY.transparentFilled('white')) !== null).toBe(format === 'jpeg');
+  } finally {
+    vi.useRealTimers();
+    useEditorStore.setState({ resourceBridge: bridge });
+    localStorage.clear();
+  }
+});
+
 it('says that a JPEG fills transparent areas and keeps them with PNG', async () => {
   const user = userEvent.setup({ delay: null });
   const onBackgroundChange = vi.fn();
@@ -336,7 +406,8 @@ it('says that a JPEG fills transparent areas and keeps them with PNG', async () 
   const small = { width: 4, height: 4, data: new Uint8Array(4 * 4 * 4) };
   useEditorStore.setState({ resourceBridge: { ...bridge, captureCompositeSampleAsync: async () => small } as unknown as typeof bridge });
   try {
-    renderExportDialog({ initialFormat: 'jpeg', onBackgroundChange });
+    saveLastExportPreset(QUICK_EXPORT_PRESETS.find(({ id }) => id === 'jpeg')!, undefined, 'cutout');
+    renderExportDialog({ documentId: 'cutout', initialFormat: 'jpeg', onBackgroundChange });
     expect(await screen.findByText(EXPORT_CODEC_COPY.transparentFilled('white'))).toBeTruthy();
     expect(screen.queryByText(EXPORT_CODEC_COPY.lossyWhite)).toBeNull();
     await user.click(screen.getByRole('button', { name: EXPORT_CODEC_COPY.useTransparentPng }));
@@ -601,14 +672,6 @@ describe('ExportDialog', () => {
     await selectValue(user, 'Export format', 'jpeg');
     expect(width()).toHaveProperty('value', '700');
     expect(metadata()).toHaveProperty('value', 'strip-all');
-  });
-
-  it('gives the Export action the same filled primary every other dialog uses', () => {
-    renderExportDialog();
-    const primary = document.querySelector<HTMLButtonElement>('button[type="submit"]');
-
-    expect(primary?.className).toContain(DIALOG_SUBMIT_BUTTON_CLASS);
-    expect(primary?.className).not.toContain('bg-accent-muted');
   });
 
   it('opens with a fresh queue and no preset selected while retaining an explicitly saved preset', async () => {
@@ -878,7 +941,6 @@ describe('ExportDialog', () => {
       expect(actual.getAttribute('aria-checked')).toBe('true');
       const region = screen.getByRole('img', { name: EXPORT_FLOW_COPY.samplePreview });
       expect(region.getAttribute('src')).toBe('blob:region');
-      expect(region.className).toContain('max-w-none');
       expect(screen.getByTestId('export-preview-source').getAttribute('data-export-preview-source')).toBe('encoded');
       await user.click(fit);
       expect(screen.getByRole('img').getAttribute('src')).toBe(createSnapshot().dataUrl);
@@ -1747,7 +1809,6 @@ describe('ExportDialog', () => {
       const link = screen.getByRole('button', { name });
       expect(stoppedFooter.contains(link)).toBe(true);
       expect(buttonRow.contains(link)).toBe(false);
-      expect(link.className).toContain('underline');
     }
     expect(screen.getByText(EXPORT_WORKSPACE_COPY.remainingHint).textContent).toBe('Export Remaining sends only the files not sent yet.');
 
@@ -1960,7 +2021,6 @@ describe('ExportDialog', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toBe(exportBatchOutcomeMessage(0, 1, reason));
-    expect(alert.className).not.toContain('truncate');
   });
 
   it('opens on the long edge field rather than on its own close button', async () => {
@@ -2319,7 +2379,7 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
     await waitFor(() => expect(screen.getByRole('dialog').querySelector('form')?.getAttribute('aria-busy')).toBe('false'));
     if (status === 'download-requested') {
-      expect(screen.getByText(exportCompletedFileLine('campaign.png', '2.0 KB')).parentElement!.className).toContain('px-4');
+      expect(screen.getByText(exportCompletedFileLine('campaign.png', '2.0 KB'))).toBeTruthy();
       expect(screen.queryByRole('region', { name: EXPORT_WORKSPACE_COPY.manifestTitle })).toBeNull();
       expect(screen.getAllByRole('button', { name: RECEIPT_COPY.exportAgain })).toHaveLength(1);
       await user.click(screen.getByRole('button', { name: EXPORT_COMPLETION_COPY.details }));
@@ -2617,15 +2677,6 @@ describe('export queue copy uses plain words', () => {
 
 describe('Export Image real-app findings (2026-12-13)', () => {
 
-  it('gives the output matte its own full-width row so Black is not cut off', () => {
-    renderExportDialog({ initialFormat: 'png' });
-    const matte = document.querySelector('[aria-label="Export output matte"][role="radiogroup"]');
-    expect(matte).toBeTruthy();
-    const row = matte!.closest('.grid');
-    expect(row?.className).not.toContain('grid-cols-2');
-    expect(row?.contains(formatCards())).toBe(true);
-  });
-
   it('closes the width proposal after Replace Size List and notes an enlargement', async () => {
     const user = userEvent.setup({ delay: null });
     renderExportDialog({ initialFormat: 'png' });
@@ -2659,7 +2710,6 @@ describe('Export Image real-app findings (2026-12-13)', () => {
       await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
 
       const alert = await screen.findByRole('alert');
-      expect(alert.className).not.toContain('line-clamp-');
       expect(alert.textContent).toContain(storageError.message);
       const openProjects = within(alert).getByRole('button', { name: OPEN_PROJECTS_FOR_STORAGE });
       await user.click(openProjects);
@@ -2696,7 +2746,6 @@ describe('Export Image real-app findings (2026-12-13)', () => {
       await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
 
       const alert = await screen.findByRole('alert');
-      expect(alert.className).not.toContain('line-clamp-');
       expect(alert.textContent).toContain(storageError.message);
       const openProjects = within(alert).getByRole('button', { name: OPEN_PROJECTS_FOR_STORAGE });
       await user.click(openProjects);

@@ -475,11 +475,15 @@ export const LATER_EDIT_SOURCE_PATHS = {
   // Projects ▸ Storage ▸ Safety Copies: what copies into the folder and brings back. It loads when a folder is in use.
   'menu-rare-safety-copies-run': [
     'src/lib/library/safetyCopies/copyContent.ts',
+    'src/lib/library/mergeBrandKits.ts',
     'src/lib/library/safetyCopies/copyProject.ts',
     'src/lib/library/safetyCopies/ownThingsFolder.ts',
+    'src/lib/library/safetyCopies/pairPhotos.ts',
     'src/lib/library/safetyCopies/safetyCopyFolder.ts',
     'src/ui/projects/safety-copies-lazy/bringBackProject.ts',
+    'src/ui/projects/safety-copies-lazy/bringUpToDate.ts',
     'src/ui/projects/safety-copies-lazy/ownThingsHere.ts',
+    'src/ui/projects/safety-copies-lazy/ownThingsPast.ts',
     'src/ui/projects/safety-copies-lazy/unsavedPhotoFile.ts',
   ],
   // Its line on the Projects page and its window.
@@ -609,9 +613,10 @@ export const LATER_EDIT_SOURCE_PATHS = {
   // Checks whether an opened OpenRaster file matches its saved finished picture.
   'menu-rare-openraster-check': [
     'src/ui/canvas/hooks/openRasterLooksDifferent.ts',
-    'src/ui/canvas/hooks/openRasterPixelDiff.ts',
     'src/ui/canvas/hooks/openRasterLooksDifferent.worker.ts',
   ],
+  // Puts a Photoshop file on screen and holds its layers against its finished picture, with the measure OpenRaster uses too.
+  'menu-rare-photoshop-layers': ['src/ui/canvas/hooks/openRasterPixelDiff.ts', 'src/ui/canvas/hooks/photoshopLayersOnScreen.ts'],
   // Pure worker-safe choice and cleanup math for the cut-out object finder: dynamically loaded by subjectCutout.worker.
   'menu-rare-ask-object-finder': [
     'src/ui/canvas/cutout-finder/subjectObjectCutoutChoice.ts',

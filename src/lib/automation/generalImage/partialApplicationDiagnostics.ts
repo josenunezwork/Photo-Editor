@@ -874,35 +874,3 @@ export function measureGeneralImagePartialApplication(options: Readonly<{
     protectionBytes?.fill(0);
   }
 }
-
-function formatRect(rect: GeneralImageInspectionRect): string {
-  return `(x=${rect.x},y=${rect.y},w=${rect.width},h=${rect.height})`;
-}
-
-export function formatPartialApplicationCriticFeedback(diagnostics: PartialApplicationDiagnostics): string {
-  if (diagnostics.enclosedIslandCount === 0 && diagnostics.boundaryFringeCount === 0) return '';
-  const parts: string[] = [];
-  if (diagnostics.enclosedIslandCount > 0) {
-    const locations = diagnostics.enclosedIslands.slice(0, 2).map(item => `${item.id}${formatRect(item.bbox)} [${item.pixelCount}px]`).join(', ');
-    parts.push(`${diagnostics.enclosedIslandCount} enclosed unchanged island(s) (${diagnostics.enclosedIslandPixels} px total; top: ${locations})`);
-  }
-  if (diagnostics.boundaryFringeCount > 0) {
-    const locations = diagnostics.boundaryFringes.slice(0, 2).map(item => `${item.id}${formatRect(item.bbox)} [${item.pixelCount}px]`).join(', ');
-    parts.push(`${diagnostics.boundaryFringeCount} unchanged/weakly-changed boundary fringe segment(s) (${diagnostics.boundaryFringePixels} px total; top: ${locations})`);
-  }
-  return `Advisory partial-application check: detected ${parts.join(' and ')} where pixels stayed close to the source object color while neighboring pixels changed. Inspect the attached native close-up crops and address each surfaced finding in localizedEvidence.findings.`;
-}
-
-export function formatPartialApplicationPlannerFeedback(diagnostics: PartialApplicationDiagnostics, label: string): string {
-  if (diagnostics.enclosedIslandCount === 0 && diagnostics.boundaryFringeCount === 0) return '';
-  const parts: string[] = [];
-  if (diagnostics.enclosedIslandCount > 0) {
-    const locations = diagnostics.enclosedIslands.slice(0, 3).map(item => `${formatRect(item.bbox)} [${item.pixelCount}px]`).join(', ');
-    parts.push(`enclosed unchanged islands=${diagnostics.enclosedIslandCount} (${diagnostics.enclosedIslandPixels}px at ${locations})`);
-  }
-  if (diagnostics.boundaryFringeCount > 0) {
-    const locations = diagnostics.boundaryFringes.slice(0, 3).map(item => `${formatRect(item.bbox)} [${item.pixelCount}px]`).join(', ');
-    parts.push(`boundary fringes=${diagnostics.boundaryFringeCount} (${diagnostics.boundaryFringePixels}px at ${locations})`);
-  }
-  return `Advisory partial-application diagnostics for ${label}: ${parts.join('; ')}. When repairing a localized edit, fill interior mask holes/recesses around excluded hardware if they belong to the target surface, and feather/extend or color-match boundary transitions so source-colored fringes do not remain.`;
-}

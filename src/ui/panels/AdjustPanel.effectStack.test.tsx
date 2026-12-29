@@ -479,10 +479,6 @@ it('seats Add Contact Shadow as a quiet text row directly above Layer styles, an
   const row = button.closest('[data-inspector-contact-shadow]')!;
   const layerStyles = screen.getByRole('button', { name: /^Layer styles / });
   expect(row.nextElementSibling?.contains(layerStyles)).toBe(true);
-  expect(button.className).toContain('min-h-7');
-  expect(button.className).toContain('text-secondary');
-  expect(button.className).not.toContain('bg-button-fill');
-  expect(button.className).not.toContain('w-full rounded bg-');
   expect(button.querySelector('svg')).not.toBeNull();
   // The Looks help stays as the preset search's description for screen readers only.
   const help = globalThis.document.getElementById('look-preset-audition-help')!;

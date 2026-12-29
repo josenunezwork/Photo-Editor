@@ -54,7 +54,6 @@ export interface GeneralImageNativeAdjustmentBaseConsumeRequest {
   readonly scopeDigest: string;
 }
 export interface GeneralImageNativeAdjustmentBaseConsumption extends GeneralImageNativeAdjustmentBaseConsumeRequest { readonly consumed: true }
-export type GeneralImageNativeAdjustmentBaseConsumeReceipt = GeneralImageNativeAdjustmentBaseConsumption;
 declare const nativeBaseBrand: unique symbol;
 /** Only checked network receipts and exact retained resources can mint a current browser witness. */
 export interface GeneralImageNativeAdjustmentBaseWitness {

@@ -9,7 +9,8 @@ async function openedName(fileName: string): Promise<string> {
   read.file = new File(['x'], fileName, { type: 'image/jpeg' });
   let name = '';
   const openFileByMode = (async (file: File) => { name = file.name; return { opened: true }; }) as unknown as Parameters<typeof openLinkedProjectPhoto>[2]['openFileByMode'];
-  await openLinkedProjectPhoto({ id: 'a', title: 'mug-008' } as never, { kind: 'handle', handle: { name: fileName } } as never,
+  const source = { kind: 'handle', handle: { name: fileName } };
+  await openLinkedProjectPhoto({ id: 'a', title: 'mug-008', source } as never, source as never,
     { openFileByMode, openLibrarySnapshotInTab: (async () => ({ opened: true })) as never });
   return name;
 }
