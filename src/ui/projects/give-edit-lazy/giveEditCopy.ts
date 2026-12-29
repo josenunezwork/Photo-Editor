@@ -1,5 +1,8 @@
 import { countNoun, countText, shortenName } from '@/lib/shell/copyFormat';
+import type { PutOnEffect } from '@/ui/dialogs/putOnPhoto';
 import { NAMES_SHOWN, photosByReason } from '@/ui/projects/photosByReason';
+
+const quoted = (name: string): string => `“${shortenName(name, 40)}”`;
 
 export const GIVE_EDIT_COPY = {
   title: 'Give This Edit to…',
@@ -34,12 +37,13 @@ export const GIVE_EDIT_COPY = {
   step: 'Give Edit',
   parts: 'What to give',
   putOn: { badge: 'Badge', words: 'Words', shape: 'Shape', picture: 'Picture' },
-  putOnPlace: 'On each photo in the same corner and as large. One that is there already is replaced.',
+  putOnPlace: 'On each photo in the same corner and as large. One given before is replaced, and a price by a price.',
   looking: 'Looking at what is on the photos',
-  wordsGo: (words: string): string => `“${shortenName(words, 40)}” goes`,
-  wordsWent: (words: string): string => `“${shortenName(words, 40)}” was replaced`,
-  /** Whose words go or went, for the first few of them. */
-  wordsOn: (photos: readonly { readonly title: string; readonly reason: string }[]): string[] => {
+  putOnWill: ({ covered, goes }: PutOnEffect): string[] => [...goes.map((name) => `${quoted(name)} goes`), ...covered.map((name) => `${quoted(name)} gets covered`)],
+  putOnDid: ({ covered, goes }: PutOnEffect): string[] => [...goes.map((name) => `${quoted(name)} was replaced`), ...covered.map((name) => `${quoted(name)} is covered`)],
+  staysHere: (names: readonly string[]): string => `${names.map(quoted).join(', ')} ${names.length === 1 ? 'stays' : 'stay'} on this photo. Something with a mask, or fitted to the photo, cannot be given`,
+  /** On which photos something goes or went, for the first few of them. */
+  byPhoto: (photos: readonly { readonly title: string; readonly reason: string }[]): string[] => {
     const lines = photosByReason(photos);
     return lines.length <= NAMES_SHOWN ? lines : [...lines.slice(0, NAMES_SHOWN), `And ${countText(lines.length - NAMES_SHOWN)} more`];
   },

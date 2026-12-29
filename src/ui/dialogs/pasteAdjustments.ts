@@ -13,7 +13,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useGiveEditStore } from '@/state/giveEditStore';
 import type { Command } from '@/state/history';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { putOnPhoto, withPhotoChosen } from './putOnPhoto';
+import { putOnPhoto, staysOnPhoto, withPhotoChosen } from './putOnPhoto';
 import { copiedOpenNextText, copiedText, giveToProjectLabel, offerOthersLabel, PASTE_ADJUSTMENTS_COPY as COPY, PASTE_REFUSAL_TEXT, pastedText, takenBackText, type PasteRefusal } from './pasteAdjustmentsCopy';
 
 type NoticeActions = Pick<CanvasActions, 'refreshTabPictures' | 'showToast'>;
@@ -67,7 +67,7 @@ export function offerEditToOthers(document: Document): boolean {
   const copied = copyAdjustmentsOf(withPhotoChosen(document)), { offerFor, placeOf } = useGiveEditStore.getState();
   const putOn = placeOf(document.id) ? putOnPhoto(document, useEditorStore.getState().resourceBridge) : [];
   const give = copied || putOn.length > 0
-    ? offerFor(document.id, { documentId: document.id, photoName: document.name.trim() || 'Untitled', items: [], ...copied, putOn }) : null;
+    ? offerFor(document.id, { documentId: document.id, photoName: document.name.trim() || 'Untitled', items: [], ...copied, putOn, staysOnPhoto: staysOnPhoto(document, putOn) }) : null;
   if (give && !copied) { give.open(); return true; }
   if (!copied) return false;
   if (!give && !useDocumentTabsStore.getState().tabs.some(({ session }) => session?.document && session.document.id !== document.id)) return false;

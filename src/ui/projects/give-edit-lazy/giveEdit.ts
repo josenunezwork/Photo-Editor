@@ -22,7 +22,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore, type DocumentIsolationToken } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { documentWithPutOn, drawPutOn, loadFontsOf, wordsGivingWay } from '@/ui/dialogs/putOnPhoto';
+import { documentWithPutOn, drawPutOn, effectOfPutOn, loadFontsOf, type PutOnEffect } from '@/ui/dialogs/putOnPhoto';
 import { recordProjectDocumentCommit } from '@/ui/projects/projectDocumentLinkage';
 import { photosByReason } from '@/ui/projects/photosByReason';
 import { projectEditorSession, projectSessionHasUnsavedEdit } from '@/ui/projects/projectEditorSession';
@@ -280,14 +280,14 @@ export async function editPhotos(run: PhotosEditRun, createOffscreen: () => Prom
     notes: photosByReason(inOrder(said).flatMap(({ notes, title }) => [...notes].map((reason) => ({ title, reason })))) };
 }
 
-/** By photo, the words `putOn` would replace there, read from the stored layers without a pixel. A linked file has none the app could read this fast. */
-export async function wordsThatGo(photos: readonly LibraryDocumentRef[], putOn: readonly PutOnPhoto[]): Promise<ReadonlyMap<string, readonly string[]>> {
+/** By photo, what `putOn` would take away or cover there, read from the stored layers without a pixel. A linked file has none the app could read this fast. */
+export async function effectsOfPutOn(photos: readonly LibraryDocumentRef[], putOn: readonly PutOnPhoto[]): Promise<ReadonlyMap<string, PutOnEffect>> {
   if (putOn.length === 0) return new Map();
   const stored = photos.flatMap(({ id, source }) => (source.kind === 'snapshot' ? [{ id, tiles: source.tileDocumentId }] : []));
   const [headers] = await Promise.all([loadProjectDocumentSnapshotHeaders(stored.map(({ tiles }) => tiles)), loadFontsOf(putOn)]);
   return new Map(stored.flatMap(({ id, tiles }) => {
-    const document = headers.get(tiles)?.document, words = document ? wordsGivingWay(document, putOn) : [];
-    return words.length > 0 ? [[id, words] as const] : [];
+    const document = headers.get(tiles)?.document;
+    return document ? [[id, effectOfPutOn(document, putOn)] as const] : [];
   }));
 }
 
@@ -300,7 +300,7 @@ export async function giveEditToPhotos({ items, putOn = [], ...run }: GiveEditRu
     if (putOn.length === 0) return edited;
     const { document: after, toDraw } = documentWithPutOn(edited, putOn);
     drawPutOn(renderer(), toDraw);
-    went.set(id, wordsGivingWay(edited, putOn).map((words) => ({ title, reason: COPY.wordsWent(words) })));
+    went.set(id, COPY.putOnDid(effectOfPutOn(edited, putOn)).map((reason) => ({ title, reason })));
     return after;
   };
   const result = await editPhotos({ ...run, edit: {
@@ -313,7 +313,7 @@ export async function giveEditToPhotos({ items, putOn = [], ...run }: GiveEditRu
     })),
   } }, createOffscreen);
   const replaced = result.given.flatMap(({ refId }) => went.get(refId) ?? []);
-  return replaced.length === 0 ? result : { ...result, notes: [...result.notes, COPY.wordsOn(replaced).join('. ')] };
+  return replaced.length === 0 ? result : { ...result, notes: [...result.notes, COPY.byPhoto(replaced).join('. ')] };
 }
 
 /** Where one photo stood when Undo left it, which is what Redo starts from. */

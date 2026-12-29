@@ -42,6 +42,8 @@ export interface CopiedAdjustments {
   readonly leftBehind?: readonly string[];
   /** Only Give This Edit takes these along; a paste is of adjustments. */
   readonly putOn?: readonly PutOnPhoto[];
+  /** Names of what lies on the photo and cannot be given, such as a logo with a mask. */
+  readonly staysOnPhoto?: readonly string[];
 }
 
 /** What Paste Adjustments opens for: one layer of the open photo (null: its picture), or every other open photo. */
