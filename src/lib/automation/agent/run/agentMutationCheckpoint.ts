@@ -1,7 +1,7 @@
 import type { Document } from '@/model/Document';
 import type { Command, HistoryState } from '@/state/history';
 import { automationExecutionGate, type AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
-import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
+import { commandPublishedForDocument, useEditorStore, type ExpectedCommandUndoOutcome } from '@/state/editorStore';
 
 /**
  * In-memory proof that the immediately preceding agent mutation can still be
@@ -21,6 +21,8 @@ export interface AgentMutationCheckpointState {
   readonly document: Document | null;
   readonly history: HistoryState;
   readonly undo: () => void;
+  /** The editor's Undo of one exact step. Plain `undo` first saves an open stroke or slider and then undoes that. */
+  readonly undoExpectedCommand?: (command: Command, options: { readonly refusePendingEdits: true }) => ExpectedCommandUndoOutcome;
 }
 
 export interface AgentMutationCheckpointRuntime {
@@ -235,10 +237,10 @@ export async function revertAgentMutationCheckpoint(
   }
 }
 
-function revertWhileExclusive(
+async function revertWhileExclusive(
   checkpoint: AgentMutationCheckpoint,
   runtime: AgentMutationCheckpointRuntime,
-): AgentMutationRevertReceipt {
+): Promise<AgentMutationRevertReceipt> {
   if (checkpointStatus.get(checkpoint) !== 'reverting') {
     return notReverted('already-reverted');
   }
@@ -265,7 +267,15 @@ function revertWhileExclusive(
     // Native store undo owns resource retention/movement between stacks. Do
     // not call command.undo directly, or a resource command would remain in
     // undo and become corruptible by a later redo/trim.
-    beforeUndo.undo();
+    if (beforeUndo.undoExpectedCommand) {
+      const requested = beforeUndo.undoExpectedCommand(proof.command, { refusePendingEdits: true });
+      // A step kept on disk is undone only once it is loaded; answering earlier would call it not reverted.
+      const undone = requested.code === 'hydrating' ? await requested.settled : requested;
+      if (undone.code === 'refused') {
+        checkpointStatus.set(checkpoint, 'uncertain');
+        return notReverted('history-no-longer-current');
+      }
+    } else beforeUndo.undo();
   } catch {
     checkpointStatus.set(checkpoint, 'uncertain');
     return notReverted('undo-threw-or-state-uncertain');

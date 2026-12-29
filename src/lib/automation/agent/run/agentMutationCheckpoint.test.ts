@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createBlankDocument, type Document } from '@/model/Document';
 import { createHistoryState, pushCommand, redoCommand, undoCommand, type Command, type HistoryState } from '@/state/history';
-import { useEditorStore } from '@/state/editorStore';
+import { hasPendingRasterCommit, registerPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import {
   captureAgentMutationCheckpoint,
@@ -333,6 +333,44 @@ describe('agent mutation checkpoint', () => {
       expect(runtime.undoCalls).toBe(1);
     } finally {
       delete (Object.prototype as { afterDocument?: unknown }).afterDocument;
+    }
+  });
+
+  it.each(['open stroke', 'step on disk'])('takes back only its own step, and says so only when it is done (%s)', async (kind) => {
+    const previous = useEditorStore.getState();
+    const before = createBlankDocument(20, 20, 'Before');
+    const beforeHistory = createHistoryState();
+    const commit = (from: Document, name: string) => {
+      useEditorStore.getState().commitCompletedDocumentResourceCommand(name, from, { ...from, name }, () => {}, () => {});
+      return useEditorStore.getState();
+    };
+    let unregister = () => {};
+    try {
+      useEditorStore.setState({ document: before, history: beforeHistory, dirty: false });
+      const state = commit(before, 'Agent');
+      const agent = state.history.undoStack[0]!;
+      const captured = captureAgentMutationCheckpoint({ beforeDocument: before, afterDocument: state.document!, beforeHistory, state, expectedCommand: agent, actionDigest: DIGEST });
+      if (!captured.ok) throw new Error(captured.reason);
+      if (kind === 'open stroke') {
+        unregister = registerPendingRasterCommit(() => { unregister(); commit(useEditorStore.getState().document!, 'Stroke'); });
+      } else {
+        let onDisk = true;
+        agent.spill = { canSpill: () => false, residentMemoryBytes: () => 0, needsHydration: () => onDisk, beginSpill: async () => false,
+          hydrate: async () => { await Promise.resolve(); onDisk = false; return true; } };
+      }
+      const receipt = await revertAgentMutationCheckpoint(captured.checkpoint, { getState: () => useEditorStore.getState(), executionGate: immediateGate() });
+      const { history } = useEditorStore.getState();
+      if (kind === 'open stroke') {
+        expect(receipt).toMatchObject({ outcome: 'not-reverted', reason: 'history-no-longer-current' });
+        expect(hasPendingRasterCommit()).toBe(true);
+        expect(history.undoStack).toEqual([agent]);
+      } else {
+        expect(receipt).toMatchObject({ outcome: 'reverted' });
+        expect(history.redoStack).toEqual([agent]);
+      }
+    } finally {
+      unregister();
+      useEditorStore.setState({ document: previous.document, history: previous.history, dirty: previous.dirty });
     }
   });
 
