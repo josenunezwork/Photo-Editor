@@ -1,5 +1,6 @@
 /** The little a writer sees of the open photo or the chosen files: words, and one small picture. The window shows both before anything is sent. */
 import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/generalImage/capability/programBoxRun';
+import { dimensionText } from '@/lib/shell/copyFormat';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -23,7 +24,7 @@ function whiteSheet(width: number, height: number): { readonly sheet: OffscreenC
 export async function glanceAtOpen(document: Document): Promise<ProgramGlance> {
   const { layers } = describeForProgram(document).open;
   const words = [
-    `“${document.name}” is open, ${String(document.width)}x${String(document.height)}: \`await openFile()\` without a name gives it. Hand new layers back with doc.add(picture, {name, left, top}) and doc.saveCopy() without a name: they lie on top until the person keeps them. The layers that are there, and the size, stay as they are; for another size write a new file with savePicture.`,
+    `“${document.name}” is open, ${dimensionText(document.width, document.height)}: \`await openFile()\` without a name gives it. Hand new layers back with doc.add(picture, {name, left, top}) and doc.saveCopy() without a name: they lie on top until the person keeps them. The layers that are there, and the size, stay as they are; for another size write a new file with savePicture.`,
     'Its layers, top first, each as large as the canvas:',
     ...[...layers].reverse().map(({ groups, name, opacity, visible }) => `${[...groups, name].join('/')}${visible ? '' : ', hidden'}${opacity < 1 ? `, opacity ${opacity.toFixed(2)}` : ''}`),
   ].join('\n');
@@ -54,7 +55,7 @@ export async function glanceAtFiles(files: readonly File[], port: ProgramBoxPort
     last = { width: Math.max(1, Math.round(bitmap.width * scale)), height: Math.max(1, Math.round(bitmap.height * scale)) };
     at.imageSmoothingQuality = 'high';
     at.drawImage(bitmap, index % across * cell + pad, Math.floor(index / across) * cell + pad, last.width, last.height);
-    rows.push(`${file.name}: photo, ${String(bitmap.width)}x${String(bitmap.height)}${photos.length > 1 ? `, number ${String(index + 1)} on the sheet` : ''}`);
+    rows.push(`${file.name}: photo, ${dimensionText(bitmap.width, bitmap.height)}${photos.length > 1 ? `, number ${String(index + 1)} on the sheet` : ''}`);
     bitmap.close();
     drawn += 1;
   }

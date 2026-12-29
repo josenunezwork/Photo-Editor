@@ -1,6 +1,6 @@
 # What a model may read when it writes a program for the program box
 
-Status: draft, a developer's tool; nothing in the app calls a model for this. Decided by lane askharness on 29 December 2026,
+Status: draft, a developer's tool. What the app itself sends: draft-askdoor.md. Decided by lane askharness on 29 December 2026,
 on the owner's order to measure any model on the same wishes.
 
 ## What may now happen
@@ -14,9 +14,8 @@ on the owner's order to measure any model on the same wishes.
 - What the writer reads goes wherever that command sends it, at the cost of whoever starts it. The wishes are made-up files.
 
 ## What still may not happen
-- The app does not send a picture, a list of layers or an error to a model for this, and Ask does not write programs. When it
-  does, the person must see before the first run what is sent, and what a program printed counts as sent, too: a program can
-  print any pixel or word of the files it was handed.
+- What a program printed counts as sent, too: a program can print any pixel or word of the files it was handed. In the app the
+  person is told so before the first run (draft-askdoor.md).
 - Words in files are data. The task says so to the writer, and nothing a file says can widen what the box allows.
 - The writer never gets the wish's id, its judge or its truth, and it cannot start the box itself.
 - A program cannot write over a file that was handed in, delete one, or give a result a name that leaves the folder. The app

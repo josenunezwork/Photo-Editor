@@ -3,6 +3,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, s
 import { dirname, join } from 'node:path';
 
 import type { ProgramBoxGiven, ProgramBoxOutcome } from '@/lib/automation/generalImage/capability/programBox';
+import { dimensionText } from '@/lib/shell/copyFormat';
 
 import { loadHandImage, saveHandImage } from '../../../scripts/hand/io';
 import { makeCommands } from '../../src/codeBox/kit/commands';
@@ -43,7 +44,7 @@ export async function glanceAt(folder: string): Promise<Glance> {
     if (!given || !('data' in given)) { rows.push(`${name}: cannot be read`); continue; }
     const seen = small.length < MOST_PHOTOS, edge = photos.length === 1 ? ONE_PHOTO : OF_MANY;
     if (seen) small.push(resize({ width: given.width, height: given.height, left: 0, top: 0, data: new Uint8ClampedArray(given.data.buffer, given.data.byteOffset, given.data.byteLength) as Uint8ClampedArray<ArrayBuffer> }, { width: Math.min(edge, given.width), height: Math.min(edge, given.height) }));
-    rows.push(`${name}: photo, ${given.width.toString()}x${given.height.toString()}${seen && photos.length > 1 ? `, number ${(index + 1).toString()} on the sheet` : ''}`);
+    rows.push(`${name}: photo, ${dimensionText(given.width, given.height)}${seen && photos.length > 1 ? `, number ${(index + 1).toString()} on the sheet` : ''}`);
   }
   let left = MOST_WORDS;
   const say = (name: string, words: string): void => { if (words.length > left) rows.push(`${name}: not shown here`); else { rows.push(`${name}:\n${words}`); left -= words.length; } };
