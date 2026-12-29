@@ -191,8 +191,7 @@ export function captureAgentMutationCheckpoint(input: {
       ? 'resource'
       : 'model',
     command,
-    // History retention may evict only oldest entries. Preserve the retained
-    // suffix, which is precisely what native undo must restore.
+    // Preserve the retained steps, which are precisely what native undo must restore.
     beforeUndoStack: Object.freeze([...retainedUndoStack]),
     afterUndoStack: Object.freeze([...input.state.history.undoStack]),
   });
@@ -305,11 +304,14 @@ function retainedUndoStackAfterSinglePush(
     return null;
   }
   const retained = after.undoStack.slice(0, -1);
-  // pushCommand only trims from the oldest side (for max depth or memory),
-  // then appends the newest command. Any other stack rewrite is fail-closed.
-  if (retained.length > before.undoStack.length) return null;
-  const beforeSuffix = before.undoStack.slice(before.undoStack.length - retained.length);
-  return sameCommandSequence(retained, beforeSuffix) ? retained : null;
+  // A push may drop older steps, not only the oldest: when memory is full it drops heavy ones and keeps the
+  // cheap ones below them. What stays must be earlier steps in their order; anything else is fail-closed.
+  const previousTop = topUndoCommand(before);
+  const mergedIntoPreviousTop = expectedCommand.coalesceKey !== undefined && previousTop?.coalesceKey === expectedCommand.coalesceKey;
+  if (mergedIntoPreviousTop || before.undoStack.includes(expectedCommand)) return null;
+  let next = 0;
+  for (const earlier of before.undoStack) if (earlier === retained[next]) next += 1;
+  return next === retained.length ? retained : null;
 }
 
 /**

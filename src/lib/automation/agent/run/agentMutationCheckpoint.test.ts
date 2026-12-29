@@ -231,6 +231,19 @@ describe('agent mutation checkpoint', () => {
     expect(memoryRuntime.state.history.redoStack).toEqual([memoryAgent]);
   });
 
+  it('keeps the note when a full History drops a heavy step and keeps the cheap one below it', () => {
+    const { before, after } = documents();
+    const [cheap, heavy, agent] = [command('Cheap'), { ...command('Heavy'), memoryBytes: 8000 }, { ...command('Agent'), memoryBytes: 4000 }];
+    const full = pushCommand(pushCommand(createHistoryState(120, 10000), cheap), heavy);
+    const history = pushCommand(full, agent);
+    expect(history.undoStack).toEqual([cheap, agent]);
+    const capture = (undoStack: Command[], beforeHistory = full) => captureAgentMutationCheckpoint({ beforeDocument: before, afterDocument: after,
+      beforeHistory, state: { document: after, history: { ...history, undoStack } }, expectedCommand: agent, actionDigest: DIGEST });
+    expect(capture(history.undoStack)).toMatchObject({ ok: true });
+    expect(capture([heavy, cheap, agent])).toEqual({ ok: false, reason: 'history-transition-invalid' });
+    expect(capture([command('Foreign'), agent])).toEqual({ ok: false, reason: 'history-transition-invalid' });
+  });
+
   it('never undoes after an ABA replacement or two intervening commands', async () => {
     const { before, after } = documents();
     const agentCommand = command();
