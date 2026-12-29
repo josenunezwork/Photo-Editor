@@ -56,7 +56,7 @@ function StorageDetails({ projects, onKeep, onOpenProject, onSortBySize, onShowD
   const [estimate, setEstimate] = useState<BrowserStorageEstimate | null>();
   useEffect(() => {
     let live = true;
-    void estimateBrowserStorage().then(value => { if (live) setEstimate(value && value.quotaBytes > 0 ? value : null); });
+    void estimateBrowserStorage({ fresh: true }).then(value => { if (live) setEstimate(value && value.quotaBytes > 0 ? value : null); });
     return () => { live = false; };
   }, []);
   const { largest, measured, unmeasured, deleted } = useMemo(() => {

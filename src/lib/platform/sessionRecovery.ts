@@ -36,6 +36,7 @@ import { erasedElsewhere, watchForErase } from './recoveryErase';
 import { recoverySavepoint, recoverySavepointCovers, savepointHolds, savepointStored } from './recoverySavepoints';
 import { recoveryCheckpointWitnessFromOffer, recoveryTileDocumentId, TILED_PAYLOAD_KIND } from './recoverySessionOffer';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from './resourceScope';
+import { storageRoom } from './storageRoom';
 import {
   captureRecoverySavedSelections,
   recoverySavedSelectionsBytes,
@@ -695,11 +696,8 @@ function elapsedMilliseconds(startedAt: number): number {
 }
 
 async function readOriginStorageHeadroomBytes(): Promise<number | null> {
-  if (typeof navigator === 'undefined') return null;
-  const storage = navigator.storage;
-  if (!storage || typeof storage.estimate !== 'function') return null;
   try {
-    const estimate = await storage.estimate();
+    const estimate = await storageRoom();
     const quota = estimate?.quota;
     const usage = estimate?.usage ?? 0;
     if (typeof quota !== 'number' || !Number.isFinite(quota) || quota <= 0) {

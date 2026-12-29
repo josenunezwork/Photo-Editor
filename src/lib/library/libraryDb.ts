@@ -956,7 +956,10 @@ export async function readProjectLookLabels(projectIds: readonly string[]): Prom
   return libraryDb.transact(IMAGE_METHODS_STORE, 'readonly', async tx => {
     const store = tx.objectStore(IMAGE_METHODS_STORE);
     const labels = new Map<string, readonly ProjectLookLabel[]>();
-    await Promise.all(projectIds.map(async projectId => {
+    // The start asks for every project, and few hold a look: only those are read.
+    const keys = projectIds.length > 1 ? await idbRequestResult(store.getAllKeys(IDBKeyRange.bound('["image-method",', '["image-method",\uffff')), 'Failed to read saved look names.') : null;
+    const holding = keys && new Set(keys.map(key => imageMethodKeyOwner(key)?.projectId));
+    await Promise.all(projectIds.filter(projectId => !holding || holding.has(projectId)).map(async projectId => {
       const rows: unknown[] = await idbRequestResult(store.getAll(imageMethodProjectRange(projectId)), 'Failed to read saved look names.');
       const latest = new Map<string, ProjectLookLabel & { version: number }>();
       const outdated = new Map<string, string[]>();

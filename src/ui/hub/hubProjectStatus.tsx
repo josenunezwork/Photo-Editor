@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
 
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
@@ -186,6 +186,22 @@ function CullProbe({ project }: { project: LibraryProject }) {
   return null;
 }
 
+const PROBES_AT_ONCE = 8;
+
+/**
+ * How many projects have a probe so far. A probe goes through every photo of its project, so they start once the
+ * cards are on screen, a few whenever the page has nothing else to do: a year of projects does not hold up the first.
+ */
+function useProbedCount(total: number): number {
+  const [count, setCount] = useState(() => typeof requestIdleCallback === 'function' ? 0 : Number.POSITIVE_INFINITY);
+  useEffect(() => {
+    if (count >= total || typeof requestIdleCallback !== 'function') return undefined;
+    const id = requestIdleCallback(() => setCount(current => current + PROBES_AT_ONCE), { timeout: 500 });
+    return () => cancelIdleCallback(id);
+  }, [count, total]);
+  return count;
+}
+
 /**
  * Renders one invisible probe per project. A project with Looks or runs runs the card's waiting hook,
  * exactly as its card used to; any other project only has the cull prompt, as on its card.
@@ -195,7 +211,8 @@ export function ProjectStatusProbes({ projects, jobsByProject, lookLabels }: {
   jobsByProject: ReadonlyMap<string, readonly AutomationJobRecord[]>;
   lookLabels: ReadonlyMap<string, readonly ProjectLookLabel[]> | undefined;
 }) {
-  return <>{projects.map(project => {
+  const probed = useProbedCount(projects.length);
+  return <>{projects.slice(0, probed).map(project => {
     const jobs = jobsByProject.get(project.id);
     const looks = lookLabels?.get(project.id);
     return jobs?.length || looks?.length

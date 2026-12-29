@@ -74,6 +74,7 @@ import {
 } from '@/lib/platform/tileStore';
 
 import type { LibraryDocumentRef, SnapshotFidelity } from './types';
+import { noteStoredBytes } from '@/lib/platform/storageRoom';
 import { estimateBrowserStorage } from './storageUsage';
 import { isQuotaExceededError } from '@/lib/platform/errorLog';
 import { STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
@@ -1191,7 +1192,7 @@ async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectD
         let availableBytes = available(originEstimate);
         // Kept grid previews are a cache: their space goes back to photos before a save is refused.
         if (incrementalWriteBytes > availableBytes && await clearGridDerivatives() > 0) {
-          originEstimate = await estimateBrowserStorage() ?? originEstimate;
+          originEstimate = await estimateBrowserStorage({ fresh: true }) ?? originEstimate;
           availableBytes = available(originEstimate);
         }
         if (incrementalWriteBytes > availableBytes) {
@@ -1203,6 +1204,7 @@ async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectD
             reclaimable.versionBytes,
           ));
         }
+        noteStoredBytes(incrementalWriteBytes);
       } else {
         const aggregate = await aggregateSnapshotBytes(tileDocumentId);
         const budgetError = projectSnapshotBudgetError(estimatedBytes, aggregate);
