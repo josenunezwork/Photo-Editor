@@ -681,7 +681,7 @@ export function AutomationPanel() {
   ]);
 
 
-  // Every save above starts from the stored recipes, not from this copy: another window may have saved one since.
+  // Every save starts from the stored recipes, not from this copy: another window may have saved one since.
   useEffect(() => {
     const refreshCustomRecipes = () => setCustomRecipes(loadCustomAutomationRecipes());
 
