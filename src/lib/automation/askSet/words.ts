@@ -8,7 +8,7 @@ import type { Box, NotForSet, Own, PhotoFacts, Side, Sorted } from './types';
 export const SORT_PAGE = `You look at the photos of a small shop, many on one sheet, each with its number. The shop wants its products to look like one set: each product cut out of its photo and put alone on the same plain ground. Say for each number what it is.
 "is":
 - "product": a thing the shop sells, or a few things sold together (a kit, a pair, a pack with what is in it), that could stand alone on a plain ground. All of it is in the photo. What is around it does not matter.
-- "part": the photo ends in the middle of the product, or shows only its material close up
+- "part": the edge of the photo clearly cuts through the product itself, or only its material is seen close up. When only a table, a stand or a cloth under it is cut, or the product just reaches the edge, it is a product
 - "person": somebody wears it, holds it or stands beside it, or a hand is in it
 - "scene": several things of which one cannot tell which is sold, a room, food on a set table, or something else stands in front of the product
 - "print": a poster, a page or a screen with text, a logo, a label, a photo with large lettering laid over it. A real book, box, card or bag with print on it is a product

@@ -35,7 +35,8 @@ const claude = askClaude({ asker: null, env, desk: join(out, 'asked'), effort: a
 const hash = (...parts: readonly (string | Uint8Array)[]): string => { const sum = createHash('sha256'); for (const part of parts) sum.update(part); return sum.digest('hex').slice(0, 24); };
 const bytesOf = ({ data }: Pixels): Uint8Array => new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
 const given = (one: Pixels): ProgramBoxGiven => ({ width: one.width, height: one.height, data: bytesOf(one) });
-const save = (path: string, text: string): void => { writeFileSync(`${path}.tmp`, text); renameSync(`${path}.tmp`, path); };
+/** Whole or not at all, also when two runs write the same one. */
+const save = (path: string, text: string): void => { const part = `${path}.${process.pid.toString()}.tmp`; writeFileSync(part, text); renameSync(part, path); };
 const stop = new AbortController();
 process.once('SIGINT', () => { stop.abort(); });
 
@@ -90,7 +91,7 @@ function portsFor(set: string, folder: string, bill: Bill): SetPorts {
         const { results } = await timed(bill, 'box', () => runProgramInBox(box.port, { folder: { files: [...all.keys()], open: null }, program: wrapped(program), readFile: (file) => Promise.resolve(all.get(file)?.() ?? null) }, signal));
         const made = results.find((one) => one.kind === 'picture' && one.name !== LAID), laid = results.find((one) => one.kind === 'picture' && one.name === LAID), placed: unknown = JSON.parse(new TextDecoder().decode(results.find((one) => one.kind === 'file' && one.name === PLACED)?.bytes) || '{}');
         if (made?.kind !== 'picture') return { made: null, why: 'It saved no picture.', isProgram: true };
-        const picture: Pixels = { width: made.width, height: made.height, data: new Uint8ClampedArray(made.bytes) }, kept = `${name.replace(/\.[^.]*$/u, '')}${own ? `.${hash(JSON.stringify(own)).slice(0, 6)}` : ''}.jpg`;
+        const picture: Pixels = { width: made.width, height: made.height, data: new Uint8ClampedArray(made.bytes) }, kept = `${name.replace(/\.[^.]*$/u, '')}.${hash(known.facts.print, program, JSON.stringify(own), lies ? 'lies' : '').slice(0, 8)}.jpg`;
         const cover = laid?.kind === 'picture' && isRecord(placed) ? laidOver(picture, laid, Number(placed.left), Number(placed.top)) : null, place = isRecord(placed) && typeof placed.width === 'number' && typeof placed.height === 'number' ? { width: placed.width, height: placed.height } : null;
         await saveHandImage(join(files, kept), made.width, made.height, picture.data, { quality: 92 });
         return { made: { name, kept, facts: cover && measureSetPhoto(picture, cover, place) }, say: isRecord(placed) && Number(placed.by) > SOFT ? SOFT_WORDS : '' };
@@ -101,7 +102,16 @@ function portsFor(set: string, folder: string, bill: Bill): SetPorts {
       }
     },
     record: {
-      get: (key) => { const path = join(records, `${key}.json`); if (!existsSync(path)) return Promise.resolve(null); const one = JSON.parse(readFileSync(path, 'utf8')) as RunOne; if (one.made && !existsSync(join(files, one.made.kept))) return Promise.resolve(null); bill.found += 1; return Promise.resolve(one); },
+      get: (key) => {
+        const path = join(records, `${key}.json`);
+        if (!existsSync(path)) return Promise.resolve(null);
+        // A record that cannot be read is none: the photo is made again.
+        let one: RunOne;
+        try { one = JSON.parse(readFileSync(path, 'utf8')) as RunOne; } catch { return Promise.resolve(null); }
+        if (one.made && !existsSync(join(files, one.made.kept))) return Promise.resolve(null);
+        bill.found += 1;
+        return Promise.resolve(one);
+      },
       put: (key, one) => { save(join(records, `${key}.json`), JSON.stringify(one)); return Promise.resolve(); },
     },
   };

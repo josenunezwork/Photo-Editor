@@ -83,17 +83,19 @@ export const TRAITS = Object.keys(SEEN) as Trait[];
 /** Below this there is no shadow, so it falls to no side. */
 const NO_SHADOW = 0.03;
 
-export interface Usual { readonly size: number; readonly foot: number; readonly middle: number; readonly ground: Rgb; readonly shadow: number; readonly side: number; readonly tint: { readonly warm: number; readonly green: number } }
+export interface Usual { readonly size: number; readonly foot: number; readonly center: number; readonly middle: number; readonly ground: Rgb; readonly shadow: number; readonly side: number; readonly tint: { readonly warm: number; readonly green: number } }
+const centerOf = ({ box }: SetFacts): number => (box.top + box.bottom) / 2;
 export function usualOf(all: readonly SetFacts[]): Usual {
   const mid = (of: (one: SetFacts) => number): number => middleOf(all.map(of)), shaded = all.filter(({ shadow }) => shadow.strength > NO_SHADOW), tints = all.flatMap(({ tint }) => tint ?? []);
-  return { size: mid(({ size }) => size), foot: mid(({ foot }) => foot), middle: mid(({ middle }) => middle), ground: [0, 1, 2].map((c) => mid(({ ground }) => ground[c]!)) as unknown as Rgb, shadow: mid(({ shadow }) => shadow.strength), side: middleOf(shaded.map(({ shadow }) => shadow.side)), tint: { warm: middleOf(tints.map(({ warm }) => warm)), green: middleOf(tints.map(({ green }) => green)) } };
+  return { size: mid(({ size }) => size), foot: mid(({ foot }) => foot), center: mid(centerOf), middle: mid(({ middle }) => middle), ground: [0, 1, 2].map((c) => mid(({ ground }) => ground[c]!)) as unknown as Rgb, shadow: mid(({ shadow }) => shadow.strength), side: middleOf(shaded.map(({ shadow }) => shadow.side)), tint: { warm: middleOf(tints.map(({ warm }) => warm)), green: middleOf(tints.map(({ green }) => green)) } };
 }
 
 /** By how much a photo is off in each trait, in steps that one can see: over 1 it stands out. */
 export function offIn(one: SetFacts, usual: Usual): Readonly<Record<Trait, number>> {
   return {
     size: Math.abs(Math.log(one.size / usual.size)) / SEEN.size,
-    foot: Math.abs(one.foot - usual.foot) / SEEN.foot, middle: Math.abs(one.middle - usual.middle) / SEEN.middle,
+    // On one line with their feet or with their middles: either is a set.
+    foot: Math.min(Math.abs(one.foot - usual.foot), Math.abs(centerOf(one) - usual.center)) / SEEN.foot, middle: Math.abs(one.middle - usual.middle) / SEEN.middle,
     ground: Math.max(...one.ground.map((v, c) => Math.abs(v - usual.ground[c]!))) / SEEN.ground + (one.isEven ? 0 : 1),
     shadow: Math.abs(one.shadow.strength - usual.shadow) / SEEN.shadow,
     side: Math.min(one.shadow.strength, usual.shadow) > NO_SHADOW ? Math.abs(one.shadow.side - usual.side) / SEEN.side : 0,

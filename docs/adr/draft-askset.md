@@ -9,8 +9,11 @@ Status: proposed, off (no caller in the app yet). Lane askset, 29 December 2026.
 2. **The writer sees the three photos that differ most** (`three.ts`: the one furthest from the usual, then the least alike), and the sizes of all products in one line. Never all photos.
 3. **Code decides what code can.** `photoFacts.ts` cuts the product out with the model on the device and says whether it is whole; `measure.ts` reads place, size, ground, shadow and light, the same way for a given photo and a finished one, so "how even" is one number before and after.
 4. **Eyes twice, on sheets.** Once before: twelve photos a sheet, is it a product that can stand alone. Once after: three pairs a sheet, before and after. What nobody has looked at is never called right.
-5. **One more try, with a change of its own, and no new program.** A box to look in, some degrees, a little larger or lower, within limits. So a mended photo cannot leave the set. The better of the two results counts. After that it is left alone.
+5. **One more try, with a change of its own, and no new program.** A box to look in, some degrees, a little larger or lower, within limits; or one of two hints for the cut: behind the product is one plain color, or nothing in the product is open (a cloth, a box). So a mended photo cannot leave the set. The better of the two results counts. After that it is left alone.
 6. **A stop costs nothing.** What is made is kept under the print of photo, program with its helpers, and own change; answers under what was asked; masks under the photo.
+
+7. **A photo that is too small does not decide the size for all.** The writer is told how large a product may be so that at least half the photos stay sharp. A product enlarged more than 1.8 times is named to look at, one that needs more than three times is left alone.
+8. **Holes are only holes when the ground shows through.** On an even ground a hole in another color than the ground is part of the product and is filled.
 
 **Turned down.** A program that sees all photos at once: 45 full photos fill the box. A program for each photo: dear, and no two are alike. The image model for grounds: paid for every photo, and it draws the product anew.
 
