@@ -99,7 +99,8 @@ describe('watch runtime', () => {
     expect(s.written).toHaveLength(20);
     expect(s.files.has(`${OUT}/0.png`)).toBe(true);
     expect(watchedFolder('p1')).toMatchObject({ grantId: GRANT, name: 'Drop', output: OUT, state: 'watching' });
-    expect(watchedFolder('p1')?.willSave.size).toBe(0);
+    // A Keep of a photo already saved is saved too.
+    expect(watchedFolder('p1')?.willSave.size).toBe(20);
   });
 
   it('subscribes to the library once however often it is started', () => {
