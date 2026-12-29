@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useId, useRef, useState, type ReactNode } from 'react';
 
@@ -38,7 +39,7 @@ export function AdjustmentDisclosure({ children, id, reveal = false, summary, ti
       onClick={() => {
         const next = !open;
         setOpen(next);
-        try { localStorage.setItem(key, String(next)); } catch { /* Storage is optional for panel preferences. */ }
+        storeText(key, String(next));
       }} type="button"><Chevron aria-hidden="true" className="h-3 w-3 shrink-0 text-muted" /><span>{title}</span>
       {summary && !open ? <span aria-hidden="true" className="numeric ml-auto min-w-0 truncate text-[11px] font-normal text-secondary">{summary}</span> : null}</button>
     <div className="space-y-2 pb-2" hidden={!open} id={contentId}>{children}</div>

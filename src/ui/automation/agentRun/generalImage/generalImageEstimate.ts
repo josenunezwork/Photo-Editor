@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import type { GeneralImageImageReceipt, GeneralImageTaskView, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, type GeneralImagePhotoWorkStep } from './generalImageCanvasResultCopy';
 import { GENERAL_IMAGE_ESTIMATE_COPY as ESTIMATE_COPY } from './generalImageSetupCopy';
@@ -82,7 +83,7 @@ export function recordEngineEstimate(worker: EstimateWorker | null, view: Estima
     ? view.modelReceipts.reduce((total, receipt) => total + receipt.usage!.estimatedCostMicros, 0) : null;
   const kind: SampleKind | undefined = view.directPicture ? 'picture' : view.goal === undefined ? undefined : REMOVAL.test(view.goal) ? 'removal' : 'edit';
   samples = [...samples, { identity: identity(worker), elapsed, cost, ...(kind ? { kind } : {}) }].slice(-MAX_SAMPLES);
-  try { localStorage.setItem(ENGINE_ESTIMATE_STORAGE_KEY, JSON.stringify(samples)); } catch { /* Estimates remain available in memory. */ }
+  storeText(ENGINE_ESTIMATE_STORAGE_KEY, JSON.stringify(samples));
 }
 
 export function engineEstimate(worker: EstimateWorker | null): EngineEstimate {
@@ -241,13 +242,7 @@ export function recordImageServiceReceipts(
   });
   if (!changed) return;
   memoryImageReceipts = next;
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(ENGINE_IMAGE_RECEIPT_STORAGE_KEY, JSON.stringify(next));
-    }
-  } catch {
-    /* Settled receipts remain available in memory when device storage is unavailable. */
-  }
+  storeText(ENGINE_IMAGE_RECEIPT_STORAGE_KEY, JSON.stringify(next));
 }
 
 /** Median settled cost in microdollars from this device's own receipts for `service`, or null when none exist yet. */

@@ -23,6 +23,7 @@
  * be inspected; only an explicit suppress or clear overwrites it, and clear
  * removes the key rather than writing a default.
  */
+import { storeText } from '@/lib/platform/storedList';
 import { EDITOR_GUARD_LINE_CODES_V1, type EditorGuardLineCodeV1 } from './editorGuardTypes';
 
 /** `gimpshop:` prefix so Erase Local Data covers it with no edit elsewhere. */
@@ -244,9 +245,7 @@ export function saveEditorGuardSuppressionsV1(
   if (!target) {
     return Object.freeze({ code: 'guard-storage-unavailable' as const, ok: false as const });
   }
-  try {
-    target.setItem(EDITOR_GUARD_SUPPRESSION_STORAGE_KEY, serialized);
-  } catch {
+  if (!storeText(EDITOR_GUARD_SUPPRESSION_STORAGE_KEY, serialized, true, target)) {
     // Quota, private mode, or a dead channel. The previous value stands.
     return Object.freeze({ code: 'guard-storage-write-failed' as const, ok: false as const });
   }

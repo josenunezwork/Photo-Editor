@@ -1,3 +1,5 @@
+import { storeText } from '@/lib/platform/storedList';
+
 /** The person's recorded yes to one on-device model's one-time download. */
 export interface ModelYes {
   /** Whether they said yes on this device. Storage that cannot be read counts as no. */
@@ -18,12 +20,12 @@ export function modelYes(key: string): ModelYes {
     allowed: () => allowedThisVisit || stored(),
     remember() {
       // Unwritable storage only means the question is asked again on the next visit.
-      try { globalThis.localStorage?.setItem(key, '1'); } catch { /* Kept for this visit. */ }
+      storeText(key, '1');
       allowedThisVisit = !stored();
     },
     withdraw() {
       allowedThisVisit = false;
-      try { globalThis.localStorage?.removeItem(key); } catch { /* Storage that cannot be written held no yes. */ }
+      storeText(key, null);
     },
   };
 }

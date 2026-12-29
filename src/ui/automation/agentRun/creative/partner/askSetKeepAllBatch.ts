@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import { isRecord } from '@/lib/guards';
 import type { LibraryDocumentRef, LibraryProject, SnapshotFidelity } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
@@ -270,20 +271,9 @@ function readBatchesFromStorage(): readonly StoredAskSetKeepBatch[] {
 function writeBatchesToStorage(batches: readonly StoredAskSetKeepBatch[]): void {
   const next = batches.filter(batch => batch.entries.length > 0).slice(-MAX_STORED_BATCHES);
   while (next.length > 0 && JSON.stringify(next).length * 2 > MAX_STORED_BYTES) next.shift();
-  try {
-    if (typeof localStorage !== 'undefined') {
-      if (next.length === 0) {
-        localStorage.removeItem(ASK_SET_KEEP_BATCHES_KEY);
-        cachedRaw = null;
-      } else {
-        const encoded = JSON.stringify(next);
-        localStorage.setItem(ASK_SET_KEEP_BATCHES_KEY, encoded);
-        cachedRaw = encoded;
-      }
-    }
-  } catch {
-    // Unavailable storage still keeps the in-memory batch usable for this page.
-  }
+  // Refused: the batch stays usable for this page, since `cachedRaw` still names what is stored.
+  const encoded = next.length ? JSON.stringify(next) : null;
+  if (storeText(ASK_SET_KEEP_BATCHES_KEY, encoded)) cachedRaw = encoded;
   cachedBatches = next;
   emit();
 }

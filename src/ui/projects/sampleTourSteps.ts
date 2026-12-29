@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import { useMemo, useSyncExternalStore } from 'react';
 
 import type { LibraryProject } from '@/lib/library/types';
@@ -27,11 +28,7 @@ function readDone(): string {
 export function finishSampleTourStep(step: SampleTourStep): void {
   const done = readDone().split(' ').filter(Boolean);
   if (done.includes(step)) return;
-  try {
-    localStorage.setItem(SAMPLE_TOUR_STORAGE_KEY, [...done, step].join(' '));
-  } catch {
-    // Best effort: without storage the lines stay hidden.
-  }
+  storeText(SAMPLE_TOUR_STORAGE_KEY, [...done, step].join(' '));
   for (const listener of listeners) listener();
 }
 

@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import { create } from 'zustand';
 
 const KEY = 'gimpshop:paidImageGeneration';
@@ -19,7 +20,7 @@ interface PaidImageGenerationPreference {
 export const usePaidImageGenerationPreference = create<PaidImageGenerationPreference>(set => ({
   choice: readChoice(),
   setChoice: choice => {
-    try { localStorage.setItem(KEY, String(choice)); } catch { /* The current page still honors the choice. */ }
+    storeText(KEY, String(choice));
     set({ choice });
   },
 }));

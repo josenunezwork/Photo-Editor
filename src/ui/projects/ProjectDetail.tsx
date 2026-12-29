@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import { WaitRows } from '@/ui/primitives/Waiting';
 import { FoldMotion } from '@/ui/primitives/layoutMotion';
 import { ProjectGridWait } from './ProjectWait';
@@ -4917,11 +4918,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             onClick={() => {
               const open = !projectDetailsOpen;
               setProjectDetailsOpen(open);
-              try {
-                localStorage.setItem(PROJECT_DETAILS_STORAGE_KEY, String(open));
-              } catch {
-                // The disclosure still follows the click if the browser refuses the preference write.
-              }
+              storeText(PROJECT_DETAILS_STORAGE_KEY, String(open));
             }}
             type="button"
           >

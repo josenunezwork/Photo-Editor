@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import type { SizeLineStyle } from '@/model/sizeLineIdentity';
 
 const SIZE_LINE_STYLE_STORAGE_KEY = 'gimpshop:size-line-style:v1';
@@ -12,5 +13,5 @@ export function loadSizeLineStyle(): SizeLineStyle {
 }
 
 export function saveSizeLineStyle(style: SizeLineStyle): void {
-  try { globalThis.localStorage?.setItem(SIZE_LINE_STYLE_STORAGE_KEY, JSON.stringify(style)); } catch { /* storage closed */ }
+  storeText(SIZE_LINE_STYLE_STORAGE_KEY, JSON.stringify(style));
 }
