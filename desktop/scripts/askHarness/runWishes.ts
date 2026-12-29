@@ -1,6 +1,6 @@
 /**
  * Measures a model on wishes: it is given the wish, small pictures, the short layer lists, and the page of commands; its
- * program runs in the Mac app's program box; what went wrong goes back to it at most twice. What came out is shown to it once
+ * program runs in the Mac app's program box; what went wrong goes back to it at most twice. What came out is shown to it
  * before it counts: it keeps it, or writes again (at most twice). Then the wish's own judge decides, over the first result, too.
  *
  *   npx vite-node desktop/scripts/askHarness/runWishes.ts -- --wishes <folder of wishes> --writer '<command>' --out <folder>
@@ -79,15 +79,15 @@ async function judge(home: string, left: string): Promise<'RIGHT' | 'WRONG'> {
 async function runWish(id: string, number: number, desk: string): Promise<Row> {
   const home = join(wishes, id), given = join(home, 'in'), wish = JSON.parse(readFileSync(join(home, 'wish.json'), 'utf8')) as { words: string; reply: string };
   const glance = await glanceAt(given), earlier: EarlierTry[] = [], row: Row = { id, number, verdict: 'WRONG', did: 'nothing', tries: 0, wentBack: [], check: 'none', first: 'WRONG', trouble: null, tokensIn: 0, tokensOut: 0, isEstimate: false, writerMs: 0, boxMs: 0 };
-  /** `first` is what the writer looks at once; `outcome` is what counts. */
-  let first: ProgramBoxOutcome | null = null, outcome: ProgramBoxOutcome | null = null, left = PROGRAMS, asked = 0;
+  /** `first` is what its first look is about; `outcome` is what counts: the last one that answered. */
+  let first: ProgramBoxOutcome | null = null, outcome: ProgramBoxOutcome | null = null, isCheck = false, left = PROGRAMS, asked = 0;
   while (left > 0) {
-    const isCheck = first !== null && row.check === 'none', pictures = [glance.picture, earlier.at(-1)?.picture ?? null].filter((one) => one !== null);
+    const pictures = [glance.picture, earlier.at(-1)?.picture ?? null].filter((one) => one !== null);
     try {
       asked += 1;
       const written = await askWriter(writer, join(desk, number.toString(), `try-${asked.toString()}`), promptFor(page, wish, glance, earlier, left, isCheck), pictures, Number(args['writer-seconds']));
       row.tokensIn += written.tokensIn; row.tokensOut += written.tokensOut; row.writerMs += written.ms; row.isEstimate ||= written.isEstimate;
-      if (isCheck) row.check = written.keeps ? 'kept' : 'again, in vain';
+      if (first && row.check === 'none') row.check = written.keeps ? 'kept' : 'again, in vain';
       if (written.keeps && first) break;
       row.tries += 1; left -= 1;
       const { failed, ran } = await inBox(async () => {
@@ -97,10 +97,10 @@ async function runWish(id: string, number: number, desk: string): Promise<Row> {
         finally { row.boxMs += Date.now() - from; }
       });
       if (ran?.answer) {
+        if (first) row.check = 'again'; else { first = ran; left = AGAIN; }
         outcome = ran;
-        if (first) { row.check = 'again'; break; }
-        first = ran; left = AGAIN;
       }
+      isCheck = Boolean(ran?.answer);
       const { picture, words } = failed ? { picture: null, words: happenedIn(failed, failed.printed) } : await whatCameOut(given, ran!);
       earlier.push({ program: written.program, happened: words, picture });
       if (!ran?.answer) row.wentBack.push(words.slice(0, 300));

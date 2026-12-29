@@ -10,11 +10,11 @@ import type { Glance } from './wishFolder';
 /** One program that came before, and what became of it, in words that go back to the writer. */
 export interface EarlierTry { readonly program: string; readonly happened: string; /** What to look at beside those words. */ readonly picture: Picture | null }
 
-/** Said once, with what the program made: before it counts, its writer looks at it with the eyes of the person. */
+/** Said with what the program made: before it counts, its writer looks at it with the eyes of the person. */
 const CHECK = [
   'Nothing has reached the person yet. Check it now, as they would, against each word of what they said:',
-  '- Is every part of it done, to every file it is about, and nothing else touched? Would they see at once what they asked for, or is something covered, cut off, blurred, or still showing a trace?',
-  '- Does the answer agree with what you see in the pictures? What a program finds by a limit or a name can be too little or too much.',
+  '- Is every part of it done, to every file it is about, and nothing else touched? Would they see at once what they asked for, or is something covered, cut off or blurred? Follow the edges of what changed: no rim, no rest of the old, no hole.',
+  '- For a question: say to yourself first what you see in the pictures, then compare. What a program finds by a limit you guessed, or by a name, can be too little or too much: print the numbers before you choose one. What is plain to see needs no limit at all, `answer` alone will do.',
   '- Does `say` hold a doubt, an “if” or a “may”? Settle it by looking closer or measuring, if the files can settle it.',
   '- If you refused, asked, or left something out: do the files really not allow it, or did only your program not find it, or was a test of your own too strict? What only the person can know stays a question.',
   'If all of it is right, answer with the one word KEEP. If not, answer with the whole program written anew, in one ```js block; the files are as they were at the start. It may first look, without `answer`.',
