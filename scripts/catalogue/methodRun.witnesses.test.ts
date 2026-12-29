@@ -97,6 +97,8 @@ describe('renderHolds', () => {
       const base = { cutoutMethod: 'plain-background', framedBySourceBounds: true, speck: () => false, output: size };
       expect(outlineRenderHolds({ ...base, outputAlpha: patch })[0]).toMatch(/^outline-soft-patch/u);
       expect(outlineRenderHolds({ ...base, outputAlpha: edge })).toEqual([]);
+      // A line drawn over the patch does not settle it.
+      expect(outlineRenderHolds({ ...base, outputAlpha: edge, undrawn: { alpha: patch, size } })[0]).toMatch(/^outline-soft-patch/u);
     });
 
     it('checks only an outline of ours, and asks about the speck only when the source bounds set the frame', () => {

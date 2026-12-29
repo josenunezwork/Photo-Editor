@@ -887,6 +887,8 @@ export interface ProjectLookLabel {
   readonly name: string;
   readonly stale: boolean;
   readonly contentDigest?: string;
+  /** Earlier versions of a look that itself runs, made with code this editor no longer has: Keep refuses their drafts. */
+  readonly outdatedDigests?: readonly string[];
 }
 
 /** The Hub needs labels only. Confirmation still reads and verifies the saved look and its sample proof. */
@@ -901,6 +903,7 @@ export async function readProjectLookLabels(projectIds: readonly string[]): Prom
     await Promise.all(projectIds.map(async projectId => {
       const rows: unknown[] = await idbRequestResult(store.getAll(imageMethodProjectRange(projectId)), 'Failed to read saved look names.');
       const latest = new Map<string, ProjectLookLabel & { version: number }>();
+      const outdated = new Map<string, string[]>();
       for (const row of rows) {
         if (!isRecord(row) || row.projectId !== projectId || !isRecord(row.version) || !isRecord(row.evidence)) continue;
         const { methodId, version, definition, contentDigest } = row.version;
@@ -909,15 +912,12 @@ export async function readProjectLookLabels(projectIds: readonly string[]): Prom
           || !isRecord(definition) || definition.schema !== 'general-image-method-v6'
           || typeof definition.name !== 'string' || !isRecord(row.evidence.sampleProof)
           || row.evidence.sampleProof.methodContentDigest !== contentDigest) continue;
-        if ((latest.get(methodId)?.version ?? 0) < version) latest.set(methodId, {
-          methodId,
-          name: definition.name,
-          version,
-          contentDigest,
-          stale: !localMethodCapabilitiesMatch(definition.artifact, catalog),
-        });
+        const stale = !localMethodCapabilitiesMatch(definition.artifact, catalog);
+        if (stale) outdated.set(methodId, [...outdated.get(methodId) ?? [], contentDigest]);
+        if ((latest.get(methodId)?.version ?? 0) < version) latest.set(methodId, { methodId, name: definition.name, version, contentDigest, stale });
       }
-      if (latest.size) labels.set(projectId, [...latest.values()].map(({ methodId, name, stale, contentDigest }) => ({ methodId, name, stale, contentDigest })));
+      if (latest.size) labels.set(projectId, [...latest.values()].map(({ methodId, name, stale, contentDigest }) => ({ methodId, name, stale, contentDigest,
+        ...(!stale && outdated.has(methodId) ? { outdatedDigests: outdated.get(methodId)! } : {}) })));
     }));
     return labels;
   });
