@@ -109,6 +109,7 @@ import { exportGap, type ExportGap } from './export-record/exportGap';
 import { ExportGapLines } from './export-record/ExportGapLines';
 import { exportLeftOutText } from './export-record/exportRecordCopy';
 import { DANGER_GHOST, GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
+import { ReplacedFilesInExport } from '@/ui/projects/replaced-files-lazy/ReplacedFilesInExport';
 import { useReplaceFilesQuestion } from './ReplaceFilesQuestion';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -1298,6 +1299,7 @@ export function ProjectBatchExportReviewDialog({
           </p>
         </div>
         <ExportGapLines count={summaryCount} gap={shownGap} onLeaveOut={leaveOut} split={split} />
+        <ReplacedFilesInExport originals={!usesSavedAppearance} photos={activeDocuments} />
         {fixedExtras.length ? (
           <Checkbox
               aria-describedby={`${formId}-fixed-help`}

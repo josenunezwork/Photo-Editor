@@ -138,7 +138,7 @@ export function createOffscreenShopReady() {
       }
       const read = await readLinkedFile(ref.source, { mustBe: ref, prompt: true, stillWanted: () => !signal.aborted });
       signal.throwIfAborted();
-      if (!read.ok) throw new HeldBack(COPY.reasons.file);
+      if (!read.ok) throw new HeldBack(read.reason === 'replaced' ? read.error.message : COPY.reasons.file);
       const layered = await recognizeLayeredFile(read.file);
       const fileDigest = await sha256Blob(read.file);
       const { document: opened, warning } = layered

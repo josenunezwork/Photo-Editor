@@ -5,7 +5,7 @@ const photos = (count: number) => countNoun(count, 'photo');
 export const REPLACED_FILES_COPY = {
   title: 'Files That Were Replaced',
   description: 'Another file lies under the name of these photos now. Say what each one is. Until then no edit goes onto it, and an unedited one is not exported.',
-  before: 'When added',
+  before: 'In the project',
   now: 'In the folder now',
   same: 'Same product, newer photo',
   another: 'Another photo',
@@ -39,6 +39,15 @@ export const REPLACED_FILES_COPY = {
     open: 'Is open in the editor. Close it first',
     kind: 'This kind of file cannot be read here',
     unreadable: 'Its file could not be read',
+  },
+  export: {
+    leftOut: (count: number) => `${photos(count)} will not be exported: ${count === 1 ? 'its file was' : 'their files were'} replaced after ${count === 1 ? 'it was' : 'they were'} added.`,
+    earlier: (count: number) => `${countNoun(count, 'edited photo')} ${count === 1 ? 'goes' : 'go'} out as edited before ${count === 1 ? 'its file was' : 'their files were'} replaced.`,
+    say: 'Say what the files are on the project page.',
+    show: 'Show',
+    hide: 'Hide',
+    leftOutGroup: 'Not exported',
+    earlierGroup: 'Exported as edited before',
   },
   undoFailed: 'The change could not be undone.',
 } as const;

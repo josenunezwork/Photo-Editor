@@ -23,6 +23,7 @@ import {
   resolveBatchExportLongEdgePx,
   type BatchExportSettings,
 } from '@/lib/library/batchExportSettings';
+import { REPLACED_FILE_ERROR } from '@/lib/library/linkedSource';
 import { loadProjectDocumentComposite, projectDocumentAiMark } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { projectExportOriginalSource, readProjectExportOriginalSource } from '@/ui/projects/projectEditExport';
@@ -190,14 +191,12 @@ export async function exportConfiguredProjectPhotoDetailed(
     pixels = keptPicture ?? await loadProjectDocumentComposite(ref.source.tileDocumentId);
     aiMade = await projectDocumentAiMark(ref.source.tileDocumentId);
   } else {
-    const sourceFile = original
-      ? await readProjectExportOriginalSource(original, ref).catch((error: unknown) => {
-          if (error instanceof Error && error.message === PROJECT_LINKED_COPY.exportReadDenied) {
-            throw new BatchExportRefusal(error.message, { cause: error });
-          }
-          throw error;
-        })
-      : await resolveSavedFile(ref);
+    const sourceFile = await (original ? readProjectExportOriginalSource(original, ref) : resolveSavedFile(ref)).catch((error: unknown) => {
+      if (error instanceof Error && ((original && error.message === PROJECT_LINKED_COPY.exportReadDenied) || error.name === REPLACED_FILE_ERROR)) {
+        throw new BatchExportRefusal(error.message, { cause: error });
+      }
+      throw error;
+    });
     if (!sourceFile || !await current()) return null;
     const signature = new Uint8Array(await sourceFile.slice(0, PNG_SIGNATURE.length).arrayBuffer());
     if (!await current()) return null;
