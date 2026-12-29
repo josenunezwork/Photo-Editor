@@ -12,6 +12,8 @@ export type ProjectHealthIssue =
   | { readonly kind: 'not-here'; readonly count: number }
   /** The linked file was moved, renamed or deleted. */
   | { readonly kind: 'unreadable'; readonly count: number; readonly firstTitle: string }
+  /** Another file lies under the photo's name than the one it was added from. */
+  | { readonly kind: 'replaced'; readonly count: number; readonly firstTitle: string }
   | { readonly kind: 'export-short'; readonly missed: number; readonly total: number }
   | { readonly kind: 'run-failed'; readonly jobId: string }
   /** A look run paused because its results have no room left. */
@@ -26,14 +28,18 @@ export interface ProjectHealthInput {
   readonly jobs: readonly AutomationJobRecord[];
   readonly storage: BrowserStorageEstimate | null;
   readonly unreadable: readonly Pick<LibraryDocumentRef, 'id' | 'title'>[];
+  /** Photos whose file was replaced; see `findReplacedPhotos`. */
+  readonly replaced: readonly Pick<LibraryDocumentRef, 'id' | 'title'>[];
   readonly unsaved: ReadonlySet<string>;
 }
 
-export function projectHealth({ overview, receipt, jobs, storage, unreadable, unsaved }: ProjectHealthInput): readonly ProjectHealthIssue[] {
+export function projectHealth({ overview, receipt, jobs, storage, unreadable, replaced, unsaved }: ProjectHealthInput): readonly ProjectHealthIssue[] {
   const issues: ProjectHealthIssue[] = [];
   const { ids, lastExport } = overview;
   const missing = unreadable.filter(ref => ids.chosen.has(ref.id));
   if (missing.length > 0) issues.push({ kind: 'unreadable', count: missing.length, firstTitle: missing[0]!.title });
+  // Also a photo that is left out: its next edit would go onto the other file.
+  if (replaced.length > 0) issues.push({ kind: 'replaced', count: replaced.length, firstTitle: replaced[0]!.title });
   if (ids.blocked.size > 0) issues.push({ kind: 'not-here', count: ids.blocked.size });
   // Only while something is still undelivered: a later export of those photos settles it.
   if (receipt && pendingToDeliver(overview) > 0 && (lastExport === 'partial' || lastExport === 'failed' || lastExport === 'stopped')) {

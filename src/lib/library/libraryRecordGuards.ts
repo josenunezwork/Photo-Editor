@@ -204,8 +204,10 @@ function hasValidStorableSourceByteHashes(doc: LibraryDocumentRef): boolean {
 
 function isValidLinkedFile(value: unknown): boolean {
   if (typeof value !== 'object' || value === null) return false;
-  const { hash, size, modified } = value as Partial<Record<string, unknown>>;
-  return isValidSourceByteHash(hash) && [size, modified].every(fact => fact === undefined || Number.isFinite(fact));
+  const { hash, size, modified, another } = value as Partial<Record<string, unknown>>;
+  const isFact = (fact: unknown) => fact === undefined || Number.isFinite(fact);
+  return isValidSourceByteHash(hash) && isFact(size) && isFact(modified)
+    && (another === undefined || (isRecord(another) && Number.isFinite(another.size) && Number.isFinite(another.modified)));
 }
 
 function hasValidLoadedReplacedSource(doc: LibraryDocumentRef): boolean {

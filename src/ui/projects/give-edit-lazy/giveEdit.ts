@@ -57,6 +57,8 @@ export interface PhotosEdit {
   readonly name: string;
   /** A photo that is in no tab: its document with the edit, whose pixels may be made on the canvas it was opened on. */
   readonly offscreen: (photo: OffscreenPhoto, now: PhotoNow) => Document | Promise<Document>;
+  /** Another file to put a stored photo's edit on, instead of opening the photo as it is. Such a photo is never edited in its tab. */
+  readonly fileFor?: (ref: LibraryDocumentRef) => Promise<File>;
   /** The photo in the editor's hands: puts the edit there with `commit`, or with a step of the editor's own under the same name. */
   readonly inEditor: (document: Document, now: PhotoNow, commit: (after: Document) => void) => void | Promise<void>;
 }
@@ -135,7 +137,8 @@ async function giveToPhoto(run: PhotosEditRun, { inEditor, readFile, offscreen }
   const { source } = ref;
   const linked = source.kind === 'handle' || source.kind === 'folder' ? await readFile(() => readLinkedFile(source, { mustBe: ref, prompt: true })) : null;
   if (linked && !linked.ok) throw new PhotoRefused(COPY.unreadable);
-  const file = linked?.ok ? linked.file : null;
+  const file = linked?.ok ? linked.file : await run.edit.fileFor?.(ref) ?? null;
+  if (run.edit.fileFor && (open || !opensOffscreen(file))) throw new PhotoRefused(open ? COPY.unsaved : COPY.unreadable);
   const hub = { isolateDocument: true, preserveHubOnOpen: true } as const;
   let saved: LibraryDocumentRef;
   if (open) {

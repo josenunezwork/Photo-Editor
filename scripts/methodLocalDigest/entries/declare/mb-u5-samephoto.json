@@ -1,0 +1,11 @@
+{
+  "lane": "mb-u5-samephoto",
+  "files": [
+    "src/lib/automation/project/jobs/projectMethodSourceReader.ts",
+    "src/lib/library/projectPhotoBrandRaster.ts",
+    "src/lib/library/projectPhotoPrepStore.ts",
+    "src/ui/projects/project-methods-lazy/projectMethodBrandMarks.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Only the option that says whose file a linked file must be was added to the reads. projectMethodSourceReader now refuses a file whose bytes are not the ones the photo was added from, before any pixel is read; the other three pass the value that changes nothing. An unchanged file gives the same File, so every measurement, mask and saved Look comes out as before."
+}

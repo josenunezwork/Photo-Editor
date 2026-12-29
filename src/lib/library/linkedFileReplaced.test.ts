@@ -47,16 +47,17 @@ describe('a linked file that is no longer the one the photo was added from', () 
     let now = fileOf('a red mug', 50);
     const ref = await linked(now, () => now, 'hash');
     expect((await read(ref)).ok).toBe(true);
-    now = fileOf('a tan mug', 50);
+    now = fileOf('a tan mug', 40);
     expect(await read(ref)).toMatchObject({ reason: 'replaced' });
   });
 
   it('is still known once an edit was saved, but not after another file took the photo’s place', async () => {
     const now = fileOf('a red mug', 50);
     const { source, sourceByteHash, ...ref } = await linked(now, () => now);
-    const edited: LibraryDocumentRef = { ...ref, source: { kind: 'snapshot', tileDocumentId: 'edit' }, originalHandle: (source as { handle: FileSystemFileHandle }).handle };
+    const edited: LibraryDocumentRef = { ...ref, source: { kind: 'snapshot', tileDocumentId: 'edit' }, originalHandle: (source as { handle: FileSystemFileHandle }).handle,
+      versions: [{ id: 'v', tileDocumentId: 'before', savedAt: 1, estimatedBytes: 1, revisionAtSave: 0 }] };
     expect(linkedFileFacts(edited)?.hash).toBe(sourceByteHash);
-    const replaced = { ...edited, replacedSource: { tileDocumentId: 'edit', archivedVersionId: 'v', priorVersionIds: [] } };
+    const replaced = { ...edited, replacedSource: { tileDocumentId: 'edit', archivedVersionId: 'v', priorVersionIds: ['v'] } };
     expect(linkedFileFacts(replaced)).toBeUndefined();
   });
 });

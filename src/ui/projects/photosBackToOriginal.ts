@@ -1,6 +1,7 @@
 import { STORAGE_FULL_OPERATION, StorageFullError, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { saveIngestFileSnapshot } from '@/lib/library/bulkIngest';
+import { linkedFileFacts } from '@/lib/library/linkedSource';
 import { MAX_DOCUMENT_VERSIONS, mutateProjectTileReferences } from '@/lib/library/libraryDb';
 import { planCapacitySafeProjectDocumentVersionV1, planRestoreProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
 import type { ProjectChange, ProjectChangeUndo } from '@/lib/library/projectChangeUndo';
@@ -43,7 +44,9 @@ const headOf = (ref: LibraryDocumentRef | undefined): string | null => ref?.sour
 function originalVersion(ref: LibraryDocumentRef): LibraryDocumentVersion | undefined {
   const replacement = readPhotoReplacement(ref);
   const epoch = photoReplacementEpoch(ref);
-  return ref.versions?.find(version => version.sourceByteHash !== undefined
+  // A photo that took a newer file keeps the earlier original as a version; its original is the file now.
+  const hash = linkedFileFacts(ref)?.hash;
+  return ref.versions?.find(version => version.sourceByteHash !== undefined && (hash === undefined || version.sourceByteHash === hash)
     && (!replacement || versionEpochInReplacement(replacement, version.id) === epoch));
 }
 

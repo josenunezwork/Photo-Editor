@@ -50,6 +50,7 @@ const UNREADABLE_NAMES = ['NotFoundError', 'NotAllowedError', 'SecurityError'];
 /** The name of the error a replaced file gives, for code that must not load this module. */
 export const REPLACED_FILE_ERROR = 'LinkedFileReplacedError';
 const REPLACED_FILE = 'Its file was replaced after the photo was added. Choose in the project whether it is the same product or another photo.';
+const FILE_GONE = 'Another photo lies under the name of its file. Put its own file back to use it.';
 
 /** What the photo's linked file, or the one its saved edit was made from, held when it was added. Undefined when unknown. */
 export function linkedFileFacts(ref: LibraryDocumentRef): LinkedFileFacts | undefined {
@@ -64,21 +65,27 @@ export function linkedFileFacts(ref: LibraryDocumentRef): LinkedFileFacts | unde
   return linkedFile ?? (hash === undefined ? undefined : { hash });
 }
 
-/** Unchanged files that had to be read once to know it. */
-const readAndSame = new Set<string>();
+/** What reading a file's bytes said, so that a file whose date alone changed is read once. */
+const readBefore = new Map<string, boolean>();
+const readKey = ({ hash }: LinkedFileFacts, size: number, modified: number): string => `${hash}:${size.toString()}:${modified.toString()}`;
+
+/** True when this file was compared by its bytes before, so asking again costs nothing. */
+export const wasLinkedFileRead = (facts: LinkedFileFacts, file: File): boolean => readBefore.has(readKey(facts, file.size, file.lastModified));
 
 /**
  * True when `file` holds the bytes `facts` tells of. Size and date answer first, the bytes are read only when those leave
  * it open. `modified` is the file's own date; a folder read has none.
  */
-export async function isSameLinkedFile({ hash, size, modified: known }: LinkedFileFacts, file: Blob, modified?: number): Promise<boolean> {
+export async function isSameLinkedFile(facts: LinkedFileFacts, file: Blob, modified?: number): Promise<boolean> {
+  const { hash, size, modified: known } = facts;
   if (size !== undefined && size !== file.size) return false;
   if (size !== undefined && known !== undefined && known === modified) return true;
-  const key = modified === undefined ? null : `${hash}:${file.size.toString()}:${modified.toString()}`;
-  if (key !== null && readAndSame.has(key)) return true;
-  if (await sha256Blob(file) !== hash) return false;
-  if (key !== null) readAndSame.add(key);
-  return true;
+  const key = modified === undefined ? null : readKey(facts, file.size, modified);
+  const said = key === null ? undefined : readBefore.get(key);
+  if (said !== undefined) return said;
+  const isSame = await sha256Blob(file) === hash;
+  if (key !== null) readBefore.set(key, isSame);
+  return isSame;
 }
 
 export function isLinkedSource(source: LibraryDocumentSource): source is LinkedSource {
@@ -196,7 +203,7 @@ export async function readLinkedFile(source: LibraryDocumentSource, options: Rea
 export async function replacedFileError(ref: LibraryDocumentRef, file: File, datedNow = false): Promise<DOMException | null> {
   const facts = linkedFileFacts(ref);
   if (!facts || await isSameLinkedFile(facts, file, datedNow ? undefined : file.lastModified)) return null;
-  return new DOMException(REPLACED_FILE, REPLACED_FILE_ERROR);
+  return new DOMException(facts.another ? FILE_GONE : REPLACED_FILE, REPLACED_FILE_ERROR);
 }
 
 async function readAnyLinkedFile(source: LibraryDocumentSource, options: ReadLinkedFileOptions): Promise<LinkedReadResult> {

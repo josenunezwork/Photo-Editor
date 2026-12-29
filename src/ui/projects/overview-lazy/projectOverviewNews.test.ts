@@ -53,7 +53,7 @@ const ids = (chosen: readonly string[], blocked: readonly string[] = []): Projec
 const receipt: ProjectExportReceipt = { id: 'r', projectId: 'p', projectCreatedAt: 1, at: 1, delivery: 'folder', total: 40, requested: 28, failed: 2, unrequested: 10, outcome: 'stopped' };
 const job = (id: string, createdAt: number, status: string, over: object = {}) => ({ id, createdAt, status, ...over }) as unknown as AutomationJobRecord;
 const health = (over: Partial<ProjectHealthInput> = {}) => projectHealth({
-  overview: { ids: ids(['a', 'b']), lastExport: null, toDeliver: 2, readyToDeliver: 2, deliveredEditedOnly: false }, receipt: null, jobs: [], storage: null, unreadable: [], unsaved: new Set(), ...over,
+  overview: { ids: ids(['a', 'b']), lastExport: null, toDeliver: 2, readyToDeliver: 2, deliveredEditedOnly: false }, receipt: null, jobs: [], storage: null, unreadable: [], replaced: [], unsaved: new Set(), ...over,
 });
 
 describe('projectHealth', () => {

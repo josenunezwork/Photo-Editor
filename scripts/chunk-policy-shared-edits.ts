@@ -11,6 +11,9 @@ export const SHARED_EDIT_SOURCE_PATHS = {
   // Uses the paste group's code, so it is stored for offline use at the same time as that group.
   'menu-rare-give-edit': ['src/ui/projects/give-edit-lazy/GiveEditDialog.tsx', 'src/ui/projects/give-edit-lazy/giveEdit.ts',
     'src/ui/projects/give-edit-lazy/offscreenGiveEdit.ts', 'src/ui/projects/give-edit-lazy/PhotoChoice.tsx', 'src/ui/projects/give-edit-lazy/tellPhotosEdited.ts'],
+  // Uses the group above. The scan of the project page is by itself, since the page loads it.
+  'menu-rare-replaced-files': ['src/ui/projects/replaced-files-lazy/ReplacedFilesDialog.tsx', 'src/ui/projects/replaced-files-lazy/replacedFilesCopy.ts',
+    'src/ui/projects/replaced-files-lazy/settleReplacedFiles.ts'],
   // Uses the group above, and the finder's code that is stored for offline use as well.
   'menu-rare-all-photos': ['src/ui/projects/all-photos-lazy/AllPhotosDialog.tsx', 'src/ui/projects/all-photos-lazy/allPhotosCopy.ts',
     'src/ui/projects/all-photos-lazy/allPhotosEdit.ts', 'src/ui/projects/all-photos-lazy/allPhotosSearch.ts'],

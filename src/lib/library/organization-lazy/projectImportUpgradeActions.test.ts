@@ -1059,7 +1059,7 @@ describe('projectImportUpgradeActions', () => {
     expect(matchDoc.replacedSource).toBeUndefined();
   });
 
-  it('stamps fresh hashes computed from the bytes actually read during handle replacement rather than stale cached hashes', async () => {
+  it('leaves a pair alone when a file on disk is no longer the one its photo was added from', async () => {
     const oldHandle = { kind: 'file', name: 'STALE-SKU.jpg' } as unknown as FileSystemFileHandle;
     const newHandle = { kind: 'file', name: 'STALE-SKU.png' } as unknown as FileSystemFileHandle;
     const staleOldHash = '11'.repeat(32);
@@ -1134,13 +1134,9 @@ describe('projectImportUpgradeActions', () => {
       },
     );
 
-    expect(runResult.replacedCount).toBe(1);
-    const after = (await loadProjectStrict('proj-stale-hash'))!;
-    const upgraded = after.documents[0]!;
-    expect(upgraded.sourceByteHash).toBe(expectedNewHash);
-    expect(upgraded.sourceByteHash).not.toBe(staleNewHash);
-    expect(upgraded.versions?.[0]?.sourceByteHash).toBe(expectedOldHash);
-    expect(upgraded.versions?.[0]?.sourceByteHash).not.toBe(staleOldHash);
+    expect(runResult.replacedCount).toBe(0);
+    expect(runResult.skipped).toMatchObject([{ existingId: 'ex-stale', reason: PROJECT_IMPORT_UPGRADE_COPY.refusal.replacedFile }]);
+    expect((await loadProjectStrict('proj-stale-hash'))!.documents).toEqual(before.documents);
   });
 
   it('reports open-in-editor truthfully during partial Undo and returns a remaining receipt for the open photo', async () => {

@@ -276,6 +276,8 @@ export interface LinkedFileFacts {
   readonly size?: number;
   /** The file's own date in epoch ms. */
   readonly modified?: number;
+  /** The file under this name that the person called another photo. It is not asked about again. */
+  readonly another?: { readonly size: number; readonly modified: number };
 }
 
 /** A file inside a folder the desktop shell granted: the grant's id and a safe relative path. */
