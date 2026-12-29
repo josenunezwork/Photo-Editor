@@ -8,5 +8,8 @@ export class ConfirmDialogRefusal extends Error {}
 export function refusedChangeWords(error: unknown, fallback: string): string {
   if (error instanceof ConfirmDialogRefusal) return error.message;
   // By name, not through `errorLog`: this file is in the start-up chunk and that one loads another.
-  return error instanceof Error && error.name === 'QuotaExceededError' ? DEVICE_FULL : fallback;
+  if (!(error instanceof Error)) return fallback;
+  // A newer version of the app has the data: trying again cannot help, and the error names what does.
+  if (error.name === 'ProjectFromNewerVersionError') return error.message;
+  return error.name === 'QuotaExceededError' ? DEVICE_FULL : fallback;
 }
