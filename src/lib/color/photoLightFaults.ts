@@ -74,9 +74,10 @@ const CUT_OFF = 252;
 const LIGHTEST_SHARE = 0.02;
 /** No lamp takes more than this from the blue of a white thing; a yellower one is painted, or skin. */
 const YELLOWEST_LAMP = 0.4;
-const LAMP_RED = [0.3, 0.45] as const;
-/** Fluorescent tubes pull red and blue down together; stronger green belongs to a painted green object. */
-const GREENEST_TUBE = 0.165;
+/** Lamps, shade and tubes each change red and blue in a fixed proportion. What a photo tells beside it comes from its things, not from its light. */
+export const LIGHT_LINE: Readonly<Record<LightCast, LogLight>> = { yellow: [0.36, -1], blue: [-0.95, 1], green: [-0.75, -1] };
+/** Most things are warm and hide a part of the shade they stand in, so who sees blue sees at least this much of it. */
+const LEAST_BLUE = 0.06;
 /** The lightest things say what color the light has, for they are seldom painted; the edges are heard where those may be. */
 const LIGHTEST_HEARD = 0.75;
 const LIGHTEST_HEARD_GREEN = 0.9;
@@ -258,33 +259,29 @@ export function logWitnessesFromRatios(
   };
 }
 
-/** The color of the light that made a photo look yellow, blue or green; 1 is neutral. */
-export function measureColorOfLight(seen: LightWitnessesLog, cast: LightCast): readonly [red: number, blue: number] {
+/**
+ * The color of the light that made a photo look yellow, blue or green, for Auto Color and Ask alike; 1 is neutral.
+ * White paper in blue light has its blue cut off: it is less blue than the light, and all of the correction would turn it yellow.
+ * The more of a photo is such paper, the less of that channel goes, down to half. In a lamp's light the same is true of red.
+ */
+export function measureColorOfLight(seen: LightWitnessesLog, cast: LightCast, paperShare: number): readonly [red: number, blue: number] {
+  const [r, b] = LIGHT_LINE[cast], much = strengthOfLight(seen, cast), part = 1 - 0.5 * Math.min(1, paperShare / 0.3);
+  return [Math.exp(r * much * (cast === 'yellow' ? part : 1)), Math.exp(b * much * (cast === 'blue' ? part : 1))];
+}
+
+/** How far along its `LIGHT_LINE` the light has gone, as the things in the photo tell it. */
+export function strengthOfLight(seen: LightWitnessesLog, cast: LightCast): number {
   let [red, blue] = seen.lightest;
-  if (cast === 'yellow') {
-    // When red is clipped in the lightest things, `bright` had to skip them and is biased; `blue` is the unbiased lamp blue.
-    const blueDrop = red === null && blue !== null ? blue : Math.max(seen.bright[1], blue ?? seen.bright[1]);
-    const yellow = 0.926 * Math.min(YELLOWEST_LAMP, Math.max(0, -blueDrop));
-    return [Math.exp(Math.max(LAMP_RED[0] * yellow, Math.min(LAMP_RED[1] * yellow, seen.bright[0]))), Math.exp(-yellow)];
-  }
+  if (cast === 'yellow') return 0.926 * Math.min(YELLOWEST_LAMP, Math.max(0, -Math.max(seen.bright[1], blue ?? seen.bright[1])));
   if (cast === 'blue') {
     // Shade and an overcast sky take from the red about what they add to the blue, so either tells of the other.
-    const clippedBlue = blue === null && red !== null;
     if (red === null && blue === null) [red, blue] = seen.bright;
     const half = ((blue ?? -red!) - (red ?? -blue!)) / 2;
     [red, blue] = [-half, half];
-    // When blue is clipped on a light backdrop, `edges` skipped it and is biased toward darker colored objects; trust `lightest`.
-    const heard = clippedBlue ? 0.95 : LIGHTEST_HEARD;
-    return [Math.exp(red * heard + seen.edges[0] * (1 - heard)), Math.exp(blue * heard + seen.edges[1] * (1 - heard))];
-  }
-  red ??= seen.bright[0];
-  blue ??= seen.bright[1];
-  const rLog = red * LIGHTEST_HEARD_GREEN + seen.edges[0] * (1 - LIGHTEST_HEARD_GREEN);
-  const bLog = blue * LIGHTEST_HEARD_GREEN + seen.edges[1] * (1 - LIGHTEST_HEARD_GREEN);
-  // Fluorescent tubes pull red and blue down together (blue at least as much as red); cap magnitude so painted green/cyan subjects never over-correct magenta.
-  const avg = Math.max(-GREENEST_TUBE, Math.min(0, (rLog + bLog) / 2));
-  const diff = Math.max(0.012, Math.min(0.028, (rLog - bLog) / 2));
-  return [Math.exp(avg + diff), Math.exp(avg - diff)];
+  } else { red ??= seen.bright[0]; blue ??= seen.bright[1]; }
+  const heard = cast === 'green' ? LIGHTEST_HEARD_GREEN : LIGHTEST_HEARD, mean = (lightest: number, edges: number) => lightest * heard + edges * (1 - heard);
+  const [r, b] = LIGHT_LINE[cast], along = (mean(red, seen.edges[0]) * r + mean(blue, seen.edges[1]) * b) / (r * r + b * b);
+  return cast === 'blue' ? Math.max(LEAST_BLUE, along) : along;
 }
 
 /** Whether the light itself has a color, though nobody said so. */
@@ -379,7 +376,7 @@ export function autoColorLevelsForPixels(
 
   const witnesses = logWitnessesFromRatios(seen.brightest, seen.edges, lightest);
   const cast = detectCastNobodyNamed(witnesses, fault.grayShare);
-  const castLight = cast ? measureColorOfLight(witnesses, cast) : null;
+  const castLight = cast ? measureColorOfLight(witnesses, cast, fault.paperShare) : null;
   const castNeutral: readonly [number, number, number] = castLight ? [castLight[0], 1, castLight[1]] : [1, 1, 1];
   const gains = castLight ? neutralGainsFrom(castNeutral) : ([1, 1, 1] as const);
 
