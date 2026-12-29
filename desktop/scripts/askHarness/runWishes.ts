@@ -9,6 +9,7 @@
  * The writer is any shell command: the task comes on its standard input, the picture's path in $ASK_PICTURE (empty when there
  * is none), and it prints a program, alone or as JSON with its own token count. It starts in a folder with a number for a
  * name; it is never told the wish's id, its judge or its truth. A writer with tools of its own must run without them.
+ * For Claude models there is claudeWriter.mjs beside this file. Whatever the writer sends goes to its provider, at its cost.
  */
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';

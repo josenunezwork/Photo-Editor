@@ -1,5 +1,5 @@
 /** What the kit needs of the place it runs in. The program box hands files over by name and takes results back; nothing here can reach a disk. */
-import type { ProgramBoxOpenPicture, ProgramBoxResultHead } from '../../../../src/lib/automation/generalImage/capability/programBox';
+import { PROGRAM_BOX_LIMITS, type ProgramBoxOpenPicture, type ProgramBoxResultHead } from '../../../../src/lib/automation/generalImage/capability/programBox';
 
 import type { Picture } from './pictures';
 
@@ -38,5 +38,7 @@ export function giveResult(folder: KitFolder, result: KitResult, endings: RegExp
     if (findName(folder.names.filter((own) => !moved.includes(own)), name)) throw new Error(result.kind === 'move' ? `“${name}” is there already. Rename that file first, or take another name.` : `“${name}” was handed in and stays as it is. Save under another name, like “${name.slice(0, dot)}-new${name.slice(dot)}”.`);
     if (findName(folder.results.flatMap((one) => (one.kind === 'layer' ? [] : [one.name])), name)) throw new Error(`This program has made “${name}” before. Give each file a name of its own.`);
   }
+  const held = folder.results.reduce((sum, { bytes }) => sum + bytes.byteLength, result.bytes.byteLength);
+  if (held > PROGRAM_BOX_LIMITS.resultBytes) throw new Error(`All results of one program may hold 2 GB together, and a picture counts as it lies in memory, four bytes a pixel: there is room for ${folder.results.length.toString()} like these. Make them smaller, or do some of the files and tell the person which are left.`);
   folder.results.push(result);
 }

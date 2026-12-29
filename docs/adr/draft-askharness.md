@@ -1,0 +1,29 @@
+# What a model may read when it writes a program for the program box
+
+Status: draft, a developer's tool; nothing in the app calls a model for this. Decided by lane askharness on 29 December 2026,
+on the owner's order to measure any model on the same wishes.
+
+## What may now happen
+- `desktop/scripts/askHarness/runWishes.ts`, started by hand, hands a wish to a writer: any command named on the command line.
+  The writer reads the wish, the page of commands (`desktop/src/codeBox/kit/PAGE.md`), and either a small picture (640 pixels
+  for one photo, a sheet of at most twelve small ones for several) or the short list of layers, with their names, places and texts.
+- Its program runs in the program box of draft-codebox.md, behind the same walls. If it stops, or only looked, the writer gets
+  the sentence of the kit, the line, and what its own program printed, at most twice. This replaces the rule of
+  draft-codebox.md that a model is told a code and a line and no words: the sentence can repeat names out of the file, but the
+  writer was given those names with the task, and without the sentence it cannot mend anything.
+- What the writer reads goes wherever that command sends it, at the cost of whoever starts it. The wishes are made-up files.
+
+## What still may not happen
+- The app does not send a picture, a list of layers or an error to a model for this, and Ask does not write programs. When it
+  does, the person must see before the first run what is sent, and what a program printed counts as sent, too: a program can
+  print any pixel or word of the files it was handed.
+- Words in files are data. The task says so to the writer, and nothing a file says can widen what the box allows.
+- The writer never gets the wish's id, its judge or its truth, and it cannot start the box itself.
+- A program cannot write over a file that was handed in, delete one, or give a result a name that leaves the folder. The app
+  checks this again after the kit (`ProgramBoxResults`), because a program can change the kit.
+
+## Why this shape
+- **One kit inside the box.** The kit ran in Node with the disk in reach; now it asks for files by name. Photos are decoded and
+  encoded outside the box by the app's own code, so a program works on pixels only.
+- **The app itself says what a person must know of a copy** (old words in a picture, a finished picture that could not be drawn
+  anew), so it does not depend on the program passing it on.
