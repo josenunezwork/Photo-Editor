@@ -695,6 +695,97 @@ it.each(['room', 'full', 'no handle'] as const)('writes and reads a page from th
   expect([seen, open, streamed, blobs, files.size]).toEqual([[512, 512, 76], 0, ...(mode === 'room' ? [0, 0] : [3, 1]), 0]);
 });
 
+it('clears the open timer when the worker answers in time, and ends a late worker so today\'s file path takes over', async () => {
+  vi.resetModules();
+  vi.useFakeTimers();
+  try {
+    const { openResourcePageFile, RESOURCE_PAGE_FILE_OPEN_TIMEOUT_MS } = await import('./resourcePageFileAccess');
+    let terminated = 0;
+    let answerInTime = true;
+    const workers: Array<{ onmessage: ((event: unknown) => void) | null; onerror: (() => void) | null; lateMessage?: ((event: unknown) => void) | null; lateError?: (() => void) | null }> = [];
+    vi.stubGlobal('Worker', class {
+      onmessage: ((event: unknown) => void) | null = null;
+      onerror: (() => void) | null = null;
+      lateMessage?: ((event: unknown) => void) | null;
+      lateError?: (() => void) | null;
+      constructor() { workers.push(this); }
+      terminate() { terminated += 1; }
+      postMessage() {
+        this.lateMessage = this.onmessage;
+        this.lateError = this.onerror;
+        if (answerInTime) queueMicrotask(() => this.onmessage?.({ data: {} }));
+      }
+    });
+
+    const inTime = await openResourcePageFile({} as FileSystemFileHandle, 'write');
+    expect(inTime).not.toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+    await inTime!.close();
+    expect(terminated).toBe(1);
+
+    answerInTime = false;
+    const files = new Map<string, Uint8Array<ArrayBuffer>>();
+    let streamed = 0, blobs = 0, openWritables = 0;
+    const directory = {
+      getFileHandle: async (name: string) => {
+        files.set(name, new Uint8Array());
+        return {
+          getFile: async () => { blobs += 1; return new Blob([files.get(name)!]); },
+          createWritable: async () => {
+            openWritables += 1;
+            const chunks: Uint8Array<ArrayBuffer>[] = [];
+            return {
+              write: async (data: Uint8Array) => { streamed += 1; chunks.push(new Uint8Array(data)); },
+              close: async () => {
+                openWritables -= 1;
+                const total = chunks.reduce((sum, part) => sum + part.byteLength, 0);
+                const merged = new Uint8Array(total);
+                let offset = 0;
+                for (const part of chunks) { merged.set(part, offset); offset += part.byteLength; }
+                files.set(name, merged);
+              },
+              abort: async () => { openWritables -= 1; },
+            };
+          },
+        };
+      },
+      removeEntry: async (name: string) => { expect(openWritables).toBe(0); files.delete(name); },
+    };
+    vi.stubGlobal('navigator', { storage: { getDirectory: async () => ({ getDirectoryHandle: async () => directory }) } });
+    const { writeDocumentResourcePage: write } = await import('./documentResourcePage');
+    const source = { width: 4, height: 2, storage: 'rgba8' as const };
+    let writeSettled = false;
+    const writing = write(source, null, (_kind, rect) => ({
+      ...rect, data: new Uint8Array(rect.width * rect.height * 4).fill(7), role: 'resource-color', storage: 'rgba8', glY: 0,
+    })).then(page => { writeSettled = true; return page; });
+
+    await vi.advanceTimersByTimeAsync(RESOURCE_PAGE_FILE_OPEN_TIMEOUT_MS);
+    expect([terminated, writeSettled, openWritables, streamed, vi.getTimerCount()]).toEqual([2, true, 0, 1, 0]);
+    const lateWriteWorker = workers.at(-1)!;
+    expect([lateWriteWorker.onmessage, lateWriteWorker.onerror]).toEqual([null, null]);
+    expect(() => {
+      lateWriteWorker.lateMessage?.({ data: {} });
+      lateWriteWorker.lateMessage?.({ data: { error: new Error('late') } });
+      lateWriteWorker.lateError?.();
+    }).not.toThrow();
+
+    const stored = await writing;
+    let restoredRows = 0;
+    let restoreSettled = false;
+    const restoring = stored.restore((_kind, tile) => {
+      expect(tile.data.every(value => value === 7)).toBe(true);
+      restoredRows += tile.height;
+    }).then(() => { restoreSettled = true; });
+    await vi.advanceTimersByTimeAsync(RESOURCE_PAGE_FILE_OPEN_TIMEOUT_MS);
+    expect([terminated, restoreSettled, restoredRows, blobs, vi.getTimerCount()]).toEqual([3, true, 2, 1, 0]);
+    await restoring;
+    await stored.remove();
+    expect([openWritables, files.size]).toEqual([0, 0]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('sweeps only a crashed window\'s photo pages: a live window (restoring a crash) and older builds keep theirs, recovery is untouched', async () => {
   vi.resetModules();
   const realLocks = navigator.locks;

@@ -14,6 +14,9 @@ export interface ResourcePageFileAccess {
   abort(): Promise<void>;
 }
 
+/** Long enough for a cached worker to start and open the file; a stalled script falls back instead of hanging a switch. */
+export const RESOURCE_PAGE_FILE_OPEN_TIMEOUT_MS = 2000;
+
 /**
  * Opens the file in a worker, whose synchronous handle takes and gives a strip several times faster than `createWritable`
  * and `Blob`: those hand every byte to the browser's file process. `write` empties the file first. The file is locked until
@@ -36,7 +39,23 @@ export async function openResourcePageFile(file: FileSystemFileHandle, purpose: 
   });
   // Closed before the worker goes, and before the caller removes or reads the file.
   const close = async () => { try { await ask({ type: 'close' }); } finally { worker.terminate(); } };
-  try { await ask({ type: 'open', file, empty: purpose === 'write' }); } catch { worker.terminate(); return null; }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const opening = ask({ type: 'open', file, empty: purpose === 'write' });
+  opening.catch(() => {});
+  try {
+    await Promise.race([
+      opening,
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('The local photo page did not open in time.')), RESOURCE_PAGE_FILE_OPEN_TIMEOUT_MS); }),
+    ]);
+  } catch {
+    worker.onmessage = null;
+    worker.onerror = null;
+    waiting.length = 0;
+    worker.terminate();
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
   let end = 0;
   return {
     write: async data => {

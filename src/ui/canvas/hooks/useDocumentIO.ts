@@ -2282,7 +2282,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         transitionToken = useEditorStore.getState().acquireDocumentTransition();
         stopShowing = showScreensOnTheirWay(compositorRef.current, currentTabId, openTab);
         const renderer = compositorRef.current;
-        const [paging, { writeAfterCopy }] = await Promise.all([import('./documentTabPaging'), import('./copyBeforeLeaving')]);
+        const [paging, copyBeforeLeaving] = await Promise.all([import('./documentTabPaging'), import('./copyBeforeLeaving').catch(() => null)]);
         if (renderer) releaseResourceVisit = await paging.acquireDocumentResourceVisit(renderer);
         observeDocumentTabTransition(observer, () => ({ phase: 'publication', owner: photoOwner(targetTab, useEditorStore.getState().documentReplacementEpoch + 1) }));
         const captured = captureLiveDocumentTab(currentTabId);
@@ -2292,7 +2292,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         const front = (await loadPhotoAskedForLast({
           leaving: captured, readTab: openTab, tabInFrontNow,
           mayStayLoaded: (arriving) => staysLoadedBeside(arriving) || leftLoaded(arriving).size > 0,
-          writeLeaving: (stayLoaded) => writeAfterCopy(stayLoaded ? null : renderer, captured, holdVisit, () => pageSourceForTransition(captured, stayLoaded)), load: (next) => pictureBeforeLoad(renderer, next).then(() => hydratePagedDocument(next)),
+          writeLeaving: (stayLoaded) => copyBeforeLeaving ? copyBeforeLeaving.writeAfterCopy(stayLoaded ? null : renderer, captured, holdVisit, () => pageSourceForTransition(captured, stayLoaded)) : pageSourceForTransition(captured, stayLoaded), load: (next) => pictureBeforeLoad(renderer, next).then(() => hydratePagedDocument(next)),
           ...paging.pageOutForArrival(renderer, () => documentTabsRef.current, holdVisit),
         })).id;
         if (front === currentTabId) {
