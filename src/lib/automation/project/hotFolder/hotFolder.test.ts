@@ -103,6 +103,7 @@ function harness(folder = new FakeFolder(), opts: { run?: () => HotFolderRunResu
     isOriginal: async () => false,
     projectCreatedAt: 1,
     earlierHeads: () => [],
+    newVersionAt: () => null,
     addPhoto: async (file) => {
       if (opts.add) return opts.add(file);
       added.push(file.name);
@@ -460,6 +461,49 @@ describe('hot folder', () => {
       expect(texts()).toEqual(['kept again', 'kept']);
       expect([...folder.files.keys()].filter(path => path.endsWith('.png'))).toHaveLength(2);
     });
+
+    /** Both projects have the same photos with the same look, kept and not saved yet. */
+    async function bothKept(count: number) {
+      const folder = new FakeFolder();
+      const both = [project(folder, 'p1'), project(folder, 'p2')] as const;
+      const opened = [await both[0].open(), await both[1].open()] as const;
+      const names = Array.from({ length: count }, (_, n) => `${n}.jpg`);
+      names.forEach((name) => { folder.put(name, name); });
+      folder.emit(names);
+      for (let passes = 0; passes < 3; passes += 1) for (const { tick } of opened) await tick();
+      for (const { heads } of both) for (const id of heads.keys()) heads.set(id, 'kept');
+      return { folder, both, opened, results: () => [...folder.files].flatMap(([path, { bytes }]) => (path.endsWith('.png') ? [new TextDecoder().decode(bytes)] : [])) };
+    }
+
+    it('gives each its own file when both save at the same moment, as after a full disk', async () => {
+      const { folder, both, opened, results } = await bothKept(8);
+      // The slower record leaves the moment between a result and its record open, as a real disk does.
+      const write = folder.section.write;
+      folder.section.write = async (request) => {
+        if (request.path.endsWith('.json')) for (let n = 0; n < 30; n += 1) await new Promise((next) => { setImmediate(next); });
+        return write(request);
+      };
+      await Promise.all(opened.map(({ hot }) => hot.collectKept()));
+      expect(results()).toHaveLength(16);
+      for (const id of both[0].heads.keys()) both[0].heads.set(id, 'kept again');
+      await opened[0].hot.collectKept();
+      expect(results().filter(text => text === 'kept')).toHaveLength(8);
+    });
+
+    it('gives each its own file when the disk had room for the first one\'s result and not for its record', async () => {
+      const { folder, both, opened, results } = await bothKept(1);
+      const write = folder.section.write;
+      folder.section.write = async request => (request.path.endsWith('.json') ? fail('failed') : write(request));
+      await opened[0].hot.collectKept();
+      expect(opened[0].hot.status()).toMatchObject({ kind: 'paused' });
+      folder.section.write = write;
+      await opened[1].hot.collectKept();
+      expect(results()).toEqual(['kept', 'kept']);
+      both[0].heads.set('p1-1', 'kept again');
+      await opened[0].hot.start();
+      await opened[0].hot.collectKept();
+      expect(results().sort()).toEqual(['kept', 'kept again']);
+    });
   });
 
   describe('a photo kept again after its file was written', () => {
@@ -525,6 +569,24 @@ describe('hot folder', () => {
       h.heads.set('doc1', 'second');
       await next.hot.collectKept();
       expect(saved(h.folder)).toBe('second');
+    });
+
+    it('saves a photo kept again between the update and the first Resume, and no undone or restored one', async () => {
+      // The record's times are 1000. Undo takes the newer version away again; the photo as it was added is no Keep.
+      for (const [head, newVersionAt, file] of [['second', 1001, 'second'], ['undone', 999, 'first'], ['h0', 1001, 'first']] as const) {
+        const h = await keptOnce();
+        await h.hot.pause();
+        const stored = h.folder.files.get(LEDGER)!;
+        const old = new TextDecoder().decode(stored.bytes).replace(/,"keptHead":"first","earlierHeads":\["h0"\]/u, '');
+        expect(old).not.toContain('keptHead');
+        h.folder.files.set(LEDGER, { ...stored, bytes: new TextEncoder().encode(old) });
+        h.heads.set('doc1', head);
+        const next = harness(h.folder, { extra: { ...exported(h.heads), photoHead: id => h.heads.get(id) ?? null, newVersionAt: () => newVersionAt } });
+        await next.hot.start();
+        await next.hot.collectKept();
+        expect(saved(h.folder)).toBe(file);
+        expect(saved(h.folder, 'a (2).png')).toBeUndefined();
+      }
     });
   });
 
@@ -668,9 +730,11 @@ describe('hot folder', () => {
     expect(parseHotFolderLedger(folder.files.get(LEDGER)!.bytes).entries['a.jpg']).toMatchObject({ state: 'done', output: `${OUT}/a.png` });
   });
 
-  it('a damaged saved ledger pauses instead of starting over, and is left as it was', async () => {
+  it.each([
+    ['cut in half', '{"version":1,"entries":{"a.jpg":{"size":3,"modified":1,"state":"done","updatedAt":1}'], ['emptied', ''],
+  ])('a damaged saved ledger pauses instead of starting over, and is left as it was: %s', async (_how, text) => {
     const folder = new FakeFolder();
-    folder.put(LEDGER, '{"version":1,"entries":{"a.jpg":{"size":3,"modified":1,"state":"done","updatedAt":1}');
+    folder.put(LEDGER, text);
     folder.put('a.jpg', 'aaa');
     const before = folder.files.get(LEDGER)!.bytes;
     const h = harness(folder);
@@ -1428,6 +1492,7 @@ describe('hotFolder.races', () => {
         isOriginal: async () => false,
         projectCreatedAt: 1,
         earlierHeads: () => [],
+        newVersionAt: () => null,
         addPhoto: async () => ({ kind: 'added', documentId: 'doc-1', head: 'h1' }),
         runLook: async () => 'started',
         photoHead: () => 'h1',
@@ -1472,6 +1537,7 @@ describe('hotFolder.races', () => {
         isOriginal: async () => false,
         projectCreatedAt: 1,
         earlierHeads: () => [],
+        newVersionAt: () => null,
         addPhoto: async () => ({ kind: 'added', documentId: 'doc-1', head: 'h1' }),
         runLook: async (ids) => {
           runLookCalls.push([...ids]);
@@ -1532,6 +1598,7 @@ describe('hotFolder.races', () => {
         isOriginal: async () => false,
         projectCreatedAt: 1,
         earlierHeads: () => [],
+        newVersionAt: () => null,
         addPhoto: async (file) => { added.push(file.name); return { kind: 'added', documentId: `doc-${file.name}`, head: 'h1' }; },
         runLook: async () => 'not-turned-on',
         photoHead: () => 'h1',
@@ -1618,7 +1685,7 @@ describe('hotFolder.races', () => {
       const folder = new FakeFolder();
       const baseDeps: HotFolderDeps = {
         folders: { ...folder.section, entries: async () => fail('denied') },
-        isIngestable, projectDeleted: () => false, projectCreatedAt: 1, earlierHeads: () => [],
+        isIngestable, projectDeleted: () => false, projectCreatedAt: 1, earlierHeads: () => [], newVersionAt: () => null,
         addPhoto: async () => ({ kind: 'failed' }),
         runLook: async () => 'not-turned-on',
         photoHead: () => null, keptPhotos: async () => new Set(), exportPhoto: async () => null, isOriginal: async () => false,

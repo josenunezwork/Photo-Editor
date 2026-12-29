@@ -26,9 +26,9 @@ describe('hot folder ledger', () => {
     expect(ledger.entries['a.jpg']).toEqual({ size: 1, modified: 2, state: 'failed', updatedAt: 3 });
   });
 
-  it('reads a missing or empty file as an empty ledger', () => {
+  it('reads a missing file as an empty ledger, and an emptied one as damaged: it held finished photos', () => {
     expect(parseHotFolderLedger(null)).toEqual(emptyHotFolderLedger());
-    expect(parseHotFolderLedger(new Uint8Array())).toEqual(emptyHotFolderLedger());
+    expect(() => parseHotFolderLedger(new Uint8Array())).toThrow(HotFolderLedgerDamagedError);
   });
 
   it('refuses damaged or unsupported bytes, and a list with no readable entry, instead of forgetting them', () => {

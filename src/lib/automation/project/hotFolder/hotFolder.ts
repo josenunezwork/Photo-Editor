@@ -120,6 +120,8 @@ export interface HotFolderDeps {
   photoHead(documentId: string): string | null;
   /** The heads of the versions the photo still has beside its current one, in the form `photoHead` gives them. */
   earlierHeads(documentId: string): readonly string[];
+  /** When the photo's current version took the place of the one before, as a Keep does and Undo takes back; null without one. */
+  newVersionAt(documentId: string): number | null;
   /** Those of these photos on which the person kept a result of the Look, or their own edit in its place; null when that cannot be read. Only they are written. */
   keptPhotos(documentIds: readonly string[]): Promise<ReadonlySet<string> | null>;
   /** The kept result as a file to write, or null when it cannot be read. */

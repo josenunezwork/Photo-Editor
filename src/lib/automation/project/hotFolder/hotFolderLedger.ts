@@ -110,9 +110,9 @@ export class HotFolderLedgerDamagedError extends Error {
   }
 }
 
-/** Bytes from the ledger file become a ledger; no bytes (no file yet) an empty one. Throws `HotFolderLedgerDamagedError` otherwise. */
+/** Bytes from the ledger file become a ledger; null (no file yet) an empty one. An emptied file is damaged: it held finished photos. Throws `HotFolderLedgerDamagedError` otherwise. */
 export function parseHotFolderLedger(bytes: Uint8Array | null): HotFolderLedger {
-  if (!bytes || bytes.byteLength === 0) return emptyHotFolderLedger();
+  if (!bytes) return emptyHotFolderLedger();
   let parsed: unknown;
   try { parsed = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new HotFolderLedgerDamagedError('not JSON'); }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new HotFolderLedgerDamagedError('not an object');

@@ -17,11 +17,14 @@ none. Two projects at once wrote over each other's record.
   photo at all. Otherwise it is another project's: it stays as it is.
 - A build from before refuses a version 2 record as damaged and runs nothing.
 - `done` entries also hold the version their file was written from and the versions before it. A later Keep writes the
-  file again, only while nobody changed it. Undo and restored versions write nothing. Entries without these fields take
-  the version they find as their start and write nothing until the next Keep.
+  file again, only while nobody changed it. Undo and restored versions write nothing. Entries without these fields (from
+  before) take the version they find as their start and write nothing until the next Keep, except when the photo got a
+  newer version after its file was written: kept again between the update and the first Resume, it is written then.
 - A result found lying there without a record (the app stopped between the two) is taken as done only when no other
   project's record names it. Two projects never share a file, also when their results are the same: one's next Keep
-  would replace the other's.
+  would replace the other's. So one project at a time writes a result and its record, per results folder and in memory
+  (the app has one window), and a result whose record did not fit on the disk stays its project's.
+- An emptied record is damaged, like one cut in half: watching pauses and says which file.
 
 ## Consequences
 

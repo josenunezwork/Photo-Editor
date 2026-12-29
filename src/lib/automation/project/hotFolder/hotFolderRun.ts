@@ -72,6 +72,16 @@ export function outputExtension(file: File): string {
 const outputOf = (entry: HotFolderLedgerEntry | undefined): Pick<HotFolderLedgerEntry, 'output' | 'outputSha256'> => (entry?.output
   ? { output: entry.output, ...(entry.outputSha256 ? { outputSha256: entry.outputSha256 } : {}) } : {});
 
+/** By output folder: one project at a time writes a result and records it, so no other takes that file for its own in between. */
+const saving = new Map<string, Promise<unknown>>();
+const oneAtATime = <T>(folder: string, run: () => Promise<T>): Promise<T> => {
+  const turn = (saving.get(folder) ?? Promise.resolve()).then(run, run);
+  saving.set(folder, turn);
+  return turn;
+};
+/** Results whose record could not be saved (the disk took the one and not the other), with the project that wrote them. */
+const unrecorded = new Map<string, string>();
+
 export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): HotFolder {
   const { folders } = deps;
   const grantId = config.grantId;
@@ -287,7 +297,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
    * the other's result.
    */
   const isWrittenAlready = async (key: string, path: string, sha256: string): Promise<boolean> => {
-    if (isAnothersOutput(key, path)) return false;
+    if (isAnothersOutput(key, path) || (unrecorded.get(`${grantId}/${path}`) ?? ownLedgerPath) !== ownLedgerPath) return false;
     const read = await folders.read({ grantId, path });
     return read.ok && await sha256Bytes(read.value as Uint8Array<ArrayBuffer>) === sha256 && !await mayBeAnotherProjects(path);
   };
@@ -361,9 +371,9 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
         const settled = settledAt(entry.documentId, entry.head, head);
         if (entry.state === 'done') {
           if (head === entry.keptHead || entry.earlierHeads?.includes(head)) continue;
-          // Written before the head was recorded: whether its file is this version cannot be told, and writing them all
-          // again would bring back files the person moved out. Only a Keep from here on is written.
-          if (entry.keptHead === undefined) { record(key, { ...entry, ...settled }); continue; }
+          // Written before the head was recorded. Writing them all again would bring back files the person moved out: only
+          // a photo that got a newer version since its file was written goes on, like any photo kept again.
+          if (entry.keptHead === undefined && (head === entry.head || (deps.newVersionAt(entry.documentId) ?? 0) <= entry.updatedAt)) { record(key, { ...entry, ...settled }); continue; }
         } else if (head === entry.head) { if (entry.state === 'failed') record(key, { ...entry, state: 'queued' }); continue; }
         if (!kept?.has(entry.documentId)) {
           // The project changes a moment before a Keep is recorded: looked at once more soon, then with every check.
@@ -376,16 +386,20 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
         try { file = await deps.exportPhoto(entry.documentId); } catch { file = null; }
         if (!stillWatching()) return;
         if (!file) { refuse(entry.documentId); continue; }
-        const saved = await writeOutput(key, path, entry.output, file);
-        if (saved) {
-          unsaved.delete(entry.documentId);
+        const result = file;
+        const documentId = entry.documentId;
+        const saved = await oneAtATime(`${grantId}/${sub}`, async () => {
+          const output = await writeOutput(key, path, entry.output, result);
+          if (!output) return null;
+          unsaved.delete(documentId);
           // Saved with each file, also when a pause arrived meanwhile: a written result the saved ledger does not name is
           // somebody else's file to the next start, which would write it again under a second name.
-          record(key, { ...entry, state: 'done', ...saved, ...settled });
-          savedNow.set(entry.documentId, saved);
-          written.push({ path, documentId: entry.documentId, output: saved.output, head });
-          await saveLedger();
-        }
+          record(key, { ...entry, state: 'done', ...output, ...settled });
+          savedNow.set(documentId, output);
+          written.push({ path, documentId, output: output.output, head });
+          if (!await saveLedger()) unrecorded.set(`${grantId}/${output.output}`, ownLedgerPath);
+          return output;
+        });
         if (!running) return;
         if (!saved) { refuse(entry.documentId); continue; }
         if (now() - flushedAt >= HOT_FOLDER_WRITTEN_FLUSH_MS) flush();

@@ -262,6 +262,7 @@ export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string
     },
     earlierHeads: documentId => currentProject(projectId)?.documents.find(ref => ref.id === documentId)?.versions
       ?.map(version => headKey(version.tileDocumentId, version.revisionAtSave)) ?? [],
+    newVersionAt: documentId => currentProject(projectId)?.documents.find(ref => ref.id === documentId)?.versions?.at(-1)?.savedAt ?? null,
     async keptPhotos() {
       const project = currentProject(projectId);
       if (!project) return null;
