@@ -8,6 +8,7 @@ import { relationOf } from '@/lib/library/safetyCopies/copyContent';
 import { ownRows, OWN_LISTS, type RowRelation } from '@/lib/library/safetyCopies/ownThings';
 import { sha256Hex } from '@/lib/library/safetyCopies/safetyCopyFolder';
 import { isRecord } from '@/lib/guards';
+import { storeText } from '@/lib/platform/storedList';
 
 const KNOWN_KEY = 'gimpshop.safetyCopies.known.v1';
 const MOST_STATES = 12;
@@ -69,5 +70,6 @@ export function rememberStates(states: Iterable<readonly [string, readonly strin
   }
   if (!isNew) return;
   for (const key of Object.keys(past).filter(name => name.startsWith(UNSAVED)).slice(0, -MOST_UNSAVED)) delete past[key];
-  try { localStorage.setItem(KNOWN_KEY, JSON.stringify(past)); } catch { /* A deleted thing may then come back once, and a later state is named instead of taken. Nothing is lost. */ }
+  // Refused: a deleted thing may then come back once, and a later state is named instead of taken. Nothing is lost.
+  storeText(KNOWN_KEY, JSON.stringify(past), true);
 }

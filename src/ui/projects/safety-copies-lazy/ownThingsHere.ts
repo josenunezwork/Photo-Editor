@@ -17,6 +17,7 @@ import {
 import type { SafetyCopyFolder } from '@/lib/library/safetyCopies/safetyCopyFolder';
 import { BROUGHT_TAB_PREFIX, readRecoveryInventory, type StoredSession } from '@/lib/platform/lazySessionRecovery';
 import type { RecoveryProjectLink } from '@/lib/platform/sessionRecovery';
+import { storeText } from '@/lib/platform/storedList';
 import { nameSavedColor } from '@/lib/shell/savedColorNames';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { getFontShelf, toggleFavoriteFont } from '@/lib/shell/fontShelf';
@@ -165,7 +166,7 @@ function store(key: string, next: string, rows: readonly OwnRow[]): void {
   if (key === 'gimpshop.favoriteFonts.v1') { for (const { id } of rows) if (!getFontShelf().favorites.includes(id)) toggleFavoriteFont(id); return; }
   if (key === 'gimpshop.savedColorNames.v1') { for (const { id, name } of rows) nameSavedColor(id, name); return; }
   const oldValue = localStorage.getItem(key);
-  localStorage.setItem(key, next);
+  if (!storeText(key, next, true)) throw new Error('This browser did not store the list.');
   // The browser tells only the other windows of a change; the lists in this one listen to the same event.
   window.dispatchEvent(new StorageEvent('storage', { key, oldValue, newValue: next, storageArea: localStorage }));
 }
@@ -285,7 +286,7 @@ async function bringBesideProjects(
       const relation = mine === null ? 'new' : relationOfRow(key, { states: new Map([[key, state]]), past: { [key]: theirPast } }, { states: new Map([[key, await settingsState(mine)]]), past: known });
       if (relation === 'both') { tell.stayed(`${capital(label)}: those of ${project.name} are different here, and the ones here stay`); continue; }
       if (relation === 'new' || relation === 'newer') {
-        try { if (!isTrial) localStorage.setItem(key, raw); } catch { tell.stayed(`${capital(label)}: those of ${project.name} could not be saved in this browser`); continue; }
+        if (!isTrial && !storeText(key, raw, true)) { tell.stayed(`${capital(label)}: those of ${project.name} could not be saved in this browser`); continue; }
         (relation === 'new' ? tell.came : tell.updated)(label, project.name);
         if (!isTrial) rememberStates([[key, [...theirPast, state]]]);
       }
