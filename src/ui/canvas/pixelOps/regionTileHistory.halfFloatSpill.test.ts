@@ -451,6 +451,8 @@ describe('region tile history — half-float layer tiles through the spill store
     expect(await parts.spill.beginSpill()).toBe(false);
     expect(parts.spill.needsHydration()).toBe(false);
     expect(parts.spill.residentMemoryBytes()).toBe(compactedBytes);
+    // History counts it from now on instead of taking it for written: on a full disk memory would have no limit.
+    expect(parts.spill.canSpill()).toBe(false);
 
     // Retry succeeds and round-trips bit-identically.
     expect(await parts.spill.beginSpill()).toBe(true);
