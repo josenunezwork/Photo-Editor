@@ -6,7 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { NO_PHOTO_DECISIONS, type PhotoDecisions } from '@/lib/library/deliverables/photoStanding';
 import { captureDeliveryHeads, loadProjectDeliveryHeads, recordProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
-import { recordProjectExportReceipt, type ProjectExportReceipt } from '@/lib/library/projectExportActivity';
+import { recordProjectExportReceipt } from '@/lib/library/lastProjectExports';
+import { type ProjectExportReceipt } from '@/lib/library/projectExportActivity';
 import { forgetProjectRowsForTests } from '@/lib/library/projectRows';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 

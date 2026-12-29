@@ -17,7 +17,7 @@ import { exportContentKeysFromRecord } from '@/lib/library/exportRecord/exportRe
 import { NO_PHOTO_DECISIONS } from '@/lib/library/deliverables/photoStanding';
 import { captureDeliveryHeads, recordProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
 import { forgetProjectRowsForTests } from '@/lib/library/projectRows';
-import { recordProjectExportReceipt } from '@/lib/library/projectExportActivity';
+import { recordProjectExportReceipt } from '@/lib/library/lastProjectExports';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';

@@ -2,7 +2,8 @@ import { recordProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger'
 import { writeMultiPresetExportRecord } from '@/lib/library/exportRecord/multiPresetExportRecord';
 import type { SettledExportResult } from '@/lib/library/exportRecord/exportAccount';
 import type { ControlledProjectExportResult } from '@/lib/library/batchExport';
-import { recordProjectExportReceipt, type ProjectExportInFlight, type ProjectExportReceipt, type ProjectExportActivityOutcome } from '@/lib/library/projectExportActivity';
+import { recordProjectExportReceipt } from '@/lib/library/lastProjectExports';
+import { type ProjectExportInFlight, type ProjectExportReceipt, type ProjectExportActivityOutcome } from '@/lib/library/projectExportActivity';
 import { type HeldPresetExportSettlement, type ProjectExportRecordHold } from '@/ui/projects/useProjectBatchExportWorkflow';
 import { sayIfMarksAreNotSaved } from '@/ui/projects/deliveredMarksNotice';
 

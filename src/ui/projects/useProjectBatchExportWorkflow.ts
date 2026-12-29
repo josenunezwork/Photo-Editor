@@ -13,7 +13,8 @@ import {
 } from '@/lib/library/exportRecord/exportRecordWriter';
 import { teeProjectExport, type ExportTee } from '@/lib/library/exportRecord/exportTee';
 import { captureDeliveryHeads, deliveredPhotoIds, leaveProjectDeliveryHeads, recordProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
-import { beginProjectExportInFlight, newProjectExportReceiptId, readLastProjectExport, recordProjectExportReceipt, type ProjectExportActivityOutcome, type ProjectExportInFlight, type ProjectExportReceipt } from '@/lib/library/projectExportActivity';
+import { readLastProjectExport, recordProjectExportReceipt } from '@/lib/library/lastProjectExports';
+import { beginProjectExportInFlight, newProjectExportReceiptId, type ProjectExportActivityOutcome, type ProjectExportInFlight, type ProjectExportReceipt } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { createRunWakeLock, type RunWakeLock } from '@/lib/platform/runWakeLock';

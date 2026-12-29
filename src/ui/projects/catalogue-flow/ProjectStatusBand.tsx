@@ -16,14 +16,8 @@ import {
   recordProjectDeliveryHeads,
   subscribeProjectDeliveryLedger,
 } from '@/lib/library/projectDeliveryLedger';
-import {
-  projectExportReceiptStatus,
-  readLastProjectExport,
-  readProjectExportActivity,
-  subscribeProjectExportActivity,
-  type ProjectExportReceipt,
-  type ProjectExportReceiptStatus,
-} from '@/lib/library/projectExportActivity';
+import { readLastProjectExport, subscribeLastProjectExports } from '@/lib/library/lastProjectExports';
+import { projectExportReceiptStatus, readProjectExportActivity, type ProjectExportReceipt, type ProjectExportReceiptStatus } from '@/lib/library/projectExportActivity';
 import { withoutSameContent, type ExportWrittenNames, type LastExport } from '@/lib/library/exportRecord/exportChanged';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useExportRecord } from '@/ui/projects/export-record/useExportRecord';
@@ -54,7 +48,7 @@ import { useHeldAfterSwap, useStartHeldAfterStop } from '@/ui/primitives/startHe
 import { useExportHeldUnderPointer } from './exportHeldUnderPointer';
 
 const subscribeDelivery = (listener: () => void) => {
-  const offActivity = subscribeProjectExportActivity(listener);
+  const offActivity = subscribeLastProjectExports(listener);
   const offLedger = subscribeProjectDeliveryLedger(listener);
   return () => { offActivity(); offLedger(); };
 };

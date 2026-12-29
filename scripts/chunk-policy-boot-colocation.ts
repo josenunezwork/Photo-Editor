@@ -68,7 +68,6 @@ export const EDITOR_BOOT_COLOCATION_DOMAIN_SOURCE_PATHS = Object.freeze([
   'src/lib/library/projectDocumentAccess.ts',
   'src/lib/library/projectPhotoHead.ts',
   'src/lib/library/projectPictureLists.ts',
-  'src/lib/library/projectRows.ts',
   'src/lib/library/projectsAhead.ts',
   'src/lib/library/recentAssetView.ts',
   'src/lib/library/sharedImageQuota.ts',

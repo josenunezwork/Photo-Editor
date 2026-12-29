@@ -3,13 +3,14 @@ import { useMemo, useRef, useSyncExternalStore } from 'react';
 import type { ProjectMethodFixKind, ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { readProjectDeliveryHeads, subscribeProjectDeliveryLedger, type ProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
-import { readLastProjectExport, subscribeProjectExportActivity, type ProjectExportReceipt } from '@/lib/library/projectExportActivity';
+import { readLastProjectExport, subscribeLastProjectExports } from '@/lib/library/lastProjectExports';
+import { type ProjectExportReceipt } from '@/lib/library/projectExportActivity';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectPhotoLookStatus } from '@/ui/projects/useProjectPhotoLookStates';
 import { projectOverview, type ProjectOverview } from './projectOverview';
 
 const subscribeExports = (listener: () => void) => {
-  const offActivity = subscribeProjectExportActivity(listener);
+  const offActivity = subscribeLastProjectExports(listener);
   const offLedger = subscribeProjectDeliveryLedger(listener);
   return () => { offActivity(); offLedger(); };
 };
