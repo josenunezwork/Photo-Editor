@@ -103,6 +103,14 @@ describe('method subject from the local segmenter', () => {
     expect(result).not.toHaveProperty('holdReason');
     expect(port.segment).not.toHaveBeenCalled();
   });
+  it.each([[14, 'loose-piece'], [70, undefined]] as const)('holds a second piece of radius %i beside the product, as %s', async (radius, holdReason) => {
+    const rgba = new Uint8Array(W * H * 4).fill(255);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (inDisc(x, y, 110) || inDisc(x, y, 300, 200, radius)) rgba.set([40, 60, 120], (y * W + x) * 4);
+    const result = await prepareCatalogueMethod({ method: await localMethodFixture(), bytes: encodeRgba8Png({ width: W, height: H, data: rgba }), subject: {} });
+    expect(result.status).toBe('needs-check');
+    expect(result.receipt.failures).toEqual(['more-than-one-product']);
+    expect((result as { holdReason?: string }).holdReason).toBe(holdReason);
+  });
   it('does not let a confident generic detection choose a product on a busy background', async () => {
     const { port } = segmenter({ product: [{ alpha: disc, score: 0.99 }], box: [{ alpha: disc, score: 0.98 }] });
     const result = await prepareCatalogueMethod({ method: await promptedMethod(null), bytes: bytes(), subject: { segmenter: port } });
