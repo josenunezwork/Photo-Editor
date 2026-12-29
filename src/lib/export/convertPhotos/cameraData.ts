@@ -39,11 +39,14 @@ function readDirectory(bytes: Uint8Array, at: number): Directory | null {
   const view = viewOf(bytes), little = bytes[0] === 0x49;
   if (at < 8 || at + 2 > bytes.length) return null;
   const next = at + 2 + view.getUint16(at, little) * 12;
-  if (next + 4 > bytes.length) return null;
+  if (next > bytes.length) return null;
   const entries = new Map<number, number>();
   for (let entry = at + 2; entry < next; entry += 12) entries.set(view.getUint16(entry, little), entry);
   return { at, entries, next };
 }
+
+/** Where the directory after this one lies, or 0. Some cameras leave this pointer out at the end of the block. */
+const nextOf = (tiff: Uint8Array, dir: Directory) => dir.next + 4 <= tiff.length ? viewOf(tiff).getUint32(dir.next, tiff[0] === 0x49) : 0;
 
 const directoryFrom = (tiff: Uint8Array, pointer: number) => readDirectory(tiff, viewOf(tiff).getUint32(pointer, tiff[0] === 0x49));
 /** What the photo is, and the finer points of how it was taken. */
@@ -237,26 +240,31 @@ function blockFor(block: Uint8Array, width: number, height: number): Uint8Array 
   const details = subDirectory(block, main, TAG.details);
   const place = subDirectory(block, main, TAG.place);
   const interop = details.dir ? subDirectory(block, details.dir, TAG.interop) : { ok: true, dir: null };
-  if (!details.ok || !place.ok || !interop.ok) return null;
+  if (!details.ok || !place.ok) return null;
+  /** What a person would miss: an entry of these that cannot be followed leaves the whole block out, by name. */
+  const missed = (dir: Directory, tag: number) => dir === place.dir || tag === TAG.make || tag === TAG.model || tag === TAG.taken;
 
   const kept = [main, details.dir, place.dir, interop.dir].filter((dir): dir is Directory => dir !== null);
   // 0 = unclaimed (zeroed), 1 = header or kept directory table, 2 = kept entry value, 3 = MakerNote (may hold a preview).
   const claimed = new Uint8Array(block.length);
   claimed.fill(1, 0, 8);
   for (const dir of kept) {
-    for (let i = dir.at; i < dir.next + 4; i += 1) if (claimed[i] !== 0) return null;
-    claimed.fill(1, dir.at, dir.next + 4);
+    // Without the pointer behind it: it is written anew, and some cameras put values there instead.
+    for (let i = dir.at; i < dir.next; i += 1) if (claimed[i] !== 0) return null;
+    claimed.fill(1, dir.at, dir.next);
   }
   for (const dir of kept) {
     for (let entry = dir.at + 2; entry < dir.next; entry += 12) {
       const tag = view.getUint16(entry, little);
       if (PREVIEW_TAG_SET.has(tag)) return null;
       const unit = TYPE_BYTES[view.getUint16(entry + 2, little)];
-      if (unit === undefined) return null;
-      const size = unit * view.getUint32(entry + 4, little);
+      const size = (unit ?? NaN) * view.getUint32(entry + 4, little);
       if (size <= 4) continue;
       const at = view.getUint32(entry + 8, little);
-      if (at < 8 || at + size > block.length) return null;
+      if (!(at >= 8 && at + size <= block.length)) {
+        if (missed(dir, tag)) return null;
+        continue; // Padding, or a type of a later standard: what it points at is not claimed, so it is erased.
+      }
       const mark = tag === TAG.makerNote ? 3 : 2;
       for (let i = at; i < at + size; i += 1) {
         if (claimed[i] === 1) return null;
@@ -274,8 +282,13 @@ function blockFor(block: Uint8Array, width: number, height: number): Uint8Array 
   // Any complete JPEG stream inside the block (even behind a broken IFD1 pointer or in MakerNote) cannot overlap kept records.
   for (let pos = 8; pos + 4 <= block.length; pos += 1) {
     if (block[pos] !== 0xff || block[pos + 1] !== 0xd8 || block[pos + 2] !== 0xff) continue;
-    const end = jpegStreamEnd(block, pos);
-    if (end === null) continue;
+    let end = jpegStreamEnd(block, pos);
+    if (end === null) {
+      // A torn picture in the maker's notes can still show its upper part: it goes to the end of the notes.
+      if (claimed[pos] !== 3) continue;
+      end = pos;
+      while (claimed[end] === 3) end += 1;
+    }
     if (overlapsKept(pos, end)) return null;
     eraseRanges.push([pos, end]);
     pos = end - 1;
@@ -283,11 +296,12 @@ function blockFor(block: Uint8Array, width: number, height: number): Uint8Array 
 
   // Walk preview directories chained from main.next, skipping kept directories (such as a loop back to main).
   const visited = new Set<number>(kept.map((dir) => dir.at));
-  for (let at = view.getUint32(main.next, little); at !== 0;) {
+  for (let at = nextOf(block, main); at !== 0;) {
     if (visited.has(at)) break;
     visited.add(at);
     const preview = readDirectory(block, at);
-    if (!preview || overlapsKept(preview.at, preview.next + 4)) return null;
+    if (!preview) break; // No table there. A preview it might have named is erased as unclaimed.
+    if (overlapsKept(preview.at, preview.next)) return null;
     for (const [startsTag, lengthsTag] of PREVIEW_TAGS) {
       const startEntry = preview.entries.get(startsTag), lenEntry = preview.entries.get(lengthsTag);
       if ((startEntry === undefined) !== (lenEntry === undefined)) return null;
@@ -297,7 +311,8 @@ function blockFor(block: Uint8Array, width: number, height: number): Uint8Array 
       for (let i = 0; i < starts.length; i += 1) {
         const start = starts[i]!, size = sizes[i]!;
         if (size === 0) continue;
-        if (start < 8 || start >= block.length) return null;
+        if (start >= block.length) continue;
+        if (start < 8) return null;
         const end = Math.min(block.length, start + size);
         if (overlapsKept(start, end)) {
           // A damaged JPEG preview length running past EOI into kept records: trust the real JPEG end when it stays clear.
@@ -309,7 +324,7 @@ function blockFor(block: Uint8Array, width: number, height: number): Uint8Array 
         }
       }
     }
-    at = view.getUint32(preview.next, little);
+    at = nextOf(block, preview);
   }
 
   const out = new Uint8Array(block.length);
@@ -326,7 +341,6 @@ function blockFor(block: Uint8Array, width: number, height: number): Uint8Array 
   write(main.entries.get(TAG.orientation), 1);
   write(main.entries.get(TAG.width), width);
   write(main.entries.get(TAG.height), height);
-  outView.setUint32(main.next, 0, little);
   write(details.dir?.entries.get(TAG.pixelWidth), width);
   write(details.dir?.entries.get(TAG.pixelHeight), height);
   return out;

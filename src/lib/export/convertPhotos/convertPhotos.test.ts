@@ -168,6 +168,32 @@ it('keeps maker, date and place when a damaged preview length runs over them, an
   expect(loopText).not.toContain('OLD_PREVIEW_SECRET');
 });
 
+it('keeps maker, date and place beside the small oddities healthy cameras write', async () => {
+  const plain = midLayoutExif(0), odd = (change: (view: DataView, bytes: Uint8Array) => Uint8Array | void) => {
+    const bytes = plain.slice(); return change(new DataView(bytes.buffer), bytes) ?? bytes;
+  };
+  const gps = plain.length - 74;
+  for (const block of [
+    // The place table is the last thing in the block and has no pointer behind its entries.
+    odd((view, bytes) => {
+      const short = new Uint8Array(gps + 26 + 24); short.set(bytes.subarray(0, gps + 26)); short.set(bytes.subarray(gps + 30, gps + 54), gps + 26);
+      new DataView(short.buffer).setUint32(gps + 22, gps + 26); void view; return short;
+    }),
+    // Blanks where the pointer behind the preview's table should be, and a padding entry of no type.
+    odd(view => { view.setUint32(88, 0x20202020); }),
+    odd(view => { view.setUint16(22, 0); view.setUint16(24, 0); }),
+  ]) {
+    const carried = readCameraData(jpegWithExif(block));
+    expect(carried).toBeInstanceOf(Uint8Array);
+    const made = await withCameraData(new Blob([Uint8Array.from(EMPTY_FILES.jpeg)]), 'jpeg', carried as Uint8Array, 1200, 800);
+    const body = await made.text();
+    expect(body).toContain('NikonPro');
+    expect(body).toContain('2026:05:01 12:34:56');
+    expect(body).toContain('\0\0\0\x25\0\0\0\x01\0\0\0\x2e');
+    expect(body).not.toContain('OLD_PREVIEW_SECRET');
+  }
+});
+
 it('leaves camera data out when damaged tables overlap kept records with the preview', async () => {
   // Preview offset pointing directly onto IFD0, and Make offset redirected into the preview.
   const onMain = midLayoutExif(0);
