@@ -50,9 +50,7 @@ export const PROJECT_LINKED_COPY = {
   reloadMissing: 'The linked file is gone from its folder. Your editor tab is still available.',
   reloadNoAccess: `${APP_SHORT_NAME} no longer has access to the linked folder. Your editor tab is still available.`,
   changed: 'The photo or project changed. Review it and try again.', full: 'This photo has no free version slots. Existing versions were kept.',
-  exportTitle: 'Export edited versions or originals?', exportEdited: 'Export Edited Versions', exportOriginals: 'Export Originals',
   exportReadDenied: 'Permission to read the linked original was denied.',
-  exportMeaning: 'Edited versions use the current editor appearance, including edits not yet saved to the project. Originals use the linked files where available, without their place and camera details.',
   cancel: 'Cancel', close: 'Close',
 };
 
