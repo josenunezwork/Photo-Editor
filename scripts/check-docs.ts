@@ -31,14 +31,6 @@ const architectureMapModule = await import('./check-architecture-map').finally((
 });
 const { checkArchitectureMap, documentedSourceDirectories } = architectureMapModule;
 
-// Same raw-CLI compatibility marker for the section-map checker (NAV4 lane D).
-const sectionMapsImportMarker = Symbol.for('gimpshop.check-section-maps.aggregate-import');
-Reflect.set(globalThis, sectionMapsImportMarker, true);
-const sectionMapsModule = await import('./check-section-maps').finally(() => {
-  Reflect.deleteProperty(globalThis, sectionMapsImportMarker);
-});
-const { checkSectionMaps } = sectionMapsModule;
-
 export { documentedSourceDirectories };
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -730,7 +722,6 @@ let glossaryPathCount = 0;
 if (documentationCompletenessRequired()) {
   const actualSourceDirectories = await sourceDirectories(root);
   assertSourceDirectoryLayout(agentsSource, actualSourceDirectories);
-  await checkSectionMaps({ repositoryRoot: root });
   documentedDirectoryCount = documentedSourceDirectories(agentsSource).length;
 
   for (const spec of DOCUMENTATION_INDEXES) {
@@ -753,7 +744,7 @@ if (documentationCompletenessRequired()) {
     await stat(resolve(root, path)).then((entry) => entry.isDirectory() ? path : null, () => null),
   ));
   assertSourceDirectoryLayout(agentsSource, existing.filter((path): path is string => path !== null), false);
-  console.log('Documentation completeness deferred to gate:full: source-directory inventory, architecture coverage, section maps, documentation indexes, package-script aliases and glossary paths.');
+  console.log('Documentation completeness deferred to gate:full: source-directory inventory, architecture coverage, documentation indexes, package-script aliases and glossary paths.');
 }
 
 // ---------------------------------------------------------------------------
@@ -769,8 +760,8 @@ if (documentationCompletenessRequired()) {
 // The PATH is checked and the line number is not. A line number cannot be
 // verified without re-reading history, and a citation into the right file is
 // still useful when the block has drifted a few lines; a citation into a path
-// that no longer exists is not useful at all. Comment-side citations are the
-// other half of the same defect and are gated by `comments:check` rule 1.
+// that no longer exists is not useful at all. Comment-side missing paths are
+// checked by `comments:check`.
 //
 // The backlog is per document and ratcheted BOTH ways, like the UI contract's
 // rule 13: a document that gains a dangling citation fails, and one that drops

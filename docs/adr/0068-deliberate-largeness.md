@@ -1,6 +1,7 @@
 # ADR 0068 — Deliberate largeness: the seven biggest files earn their size
 
 - Status: accepted (2026-09-01)
+- Note (2026-12-29): Section maps are no longer required; no check forces them.
 - Deciders: owner-directed review; seven independent deep-reads plus an adversarial
   verification pass per verdict, and a full reading of the repo's five prior decomposition
   rounds (pre-IMP17 `8e03623` → IMP54 → IMP58 → IMP59 R3/R5 → IMP61D/AX0/AX2).
