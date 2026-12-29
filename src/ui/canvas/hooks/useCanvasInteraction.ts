@@ -7590,7 +7590,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         }
         const store = useEditorStore.getState();
         const currentDocument = store.document;
-        const layer = activeLayerOf(currentDocument);
+        const active = activeLayerOf(currentDocument);
+        // An adjustment has no place of its own; the pictures chosen with it do, and a drag moves them.
+        const layer = active?.type === 'adjustment' && activeTool === 'move' && store.activeEditTarget?.kind !== 'mask'
+          ? currentDocument?.layers.filter(({ id, type }) => type !== 'adjustment' && store.selectedLayerIds.includes(id)).at(-1) ?? active
+          : active;
         // Free Transform nudges what its frame holds, and leaves a set's locked layers where they are, as its drag does.
         const frameSet = activeTool === 'transform' ? layerSetTarget(currentDocument, layer?.id, store.selectedLayerIds) : null;
 
