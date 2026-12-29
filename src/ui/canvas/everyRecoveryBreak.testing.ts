@@ -283,9 +283,9 @@ const BREAKS: Record<string, (photo: Photo) => Promise<void>> = {
 /** A window is private from its first moment on, so this one only comes first. */
 const PRIVATE = 'private window';
 
-interface Plan { readonly first?: string; readonly doing: string; readonly then: readonly string[]; readonly isSameSecond?: boolean }
+interface Plan { readonly first: string; readonly doing: string; readonly then: readonly string[]; readonly isSameSecond?: boolean }
 const nameOfPlan = ({ first, doing, then, isSameSecond }: Plan) =>
-  [...(first ? [first] : []), ...(isSameSecond ? [doing, then.join(' and at once ')] : then.flatMap((name) => [doing, name]))].join(' > ');
+  [first, ...(isSameSecond ? [doing, then.join(' and at once ')] : then.flatMap((name) => [doing, name]))].join(' > ');
 
 async function run({ first, doing, then, isSameSecond }: Plan): Promise<Photo> {
   vi.stubGlobal('indexedDB', new IDBFactory());
@@ -296,7 +296,7 @@ async function run({ first, doing, then, isSameSecond }: Plan): Promise<Photo> {
   await check('opened');
   const work = async () => { await edit(6000); await check('an edit and a pause'); await DOING[doing]!(photo); await check(doing); };
   const hit = async (name: string, ms: number) => { await BREAKS[name]?.(photo); await check(name); await pass(ms); await check(`${ms / 1000} s after ${name}`); };
-  if (first) await hit(first, 3000);
+  if (first !== 'none') await hit(first, 3000);
   if (isSameSecond) await work();
   for (const [at, name] of then.entries()) {
     if (!isSameSecond) await work();
@@ -311,13 +311,15 @@ async function run({ first, doing, then, isSameSecond }: Plan): Promise<Photo> {
 }
 
 const breaks = Object.keys(BREAKS), doings = Object.keys(DOING);
-const plansFrom = (firsts: readonly (string | undefined)[], times: 1 | 2): Plan[] => firsts.flatMap((first) => doings.flatMap((doing) =>
+/** What can come first: no break, a private window, or any break. */
+export const FIRST_BREAKS: readonly string[] = ['none', PRIVATE, ...breaks];
+const plansFrom = (firsts: readonly string[], times: 1 | 2): Plan[] => firsts.flatMap((first) => doings.flatMap((doing) =>
   breaks.flatMap((name) => (times === 1 ? [{ first, doing, then: [name] }] : breaks.map((last) => ({ first, doing, then: [name, last] }))))));
 /** A break or none, then work and a break, `times` times over. */
-export const breaksWithWorkBetween = (times: 1 | 2): Plan[] => plansFrom([undefined, PRIVATE, ...breaks], times);
+export const breaksWithWorkBetween = (times: 1 | 2, firsts = FIRST_BREAKS): Plan[] => plansFrom(firsts, times);
 /** The pairs whose first break stays: after the others the app is as if none had been. */
-export const breaksInALastingState = (): Plan[] => plansFrom([undefined, PRIVATE, 'disk full', 'copy refused at its end'], 1);
-export const breaksInTheSameSecond = (): Plan[] => doings.flatMap((doing) => breaks.flatMap((name) => breaks.map((next) => ({ doing, then: [name, next], isSameSecond: true }))));
+export const breaksInALastingState = (): Plan[] => plansFrom(['none', PRIVATE, 'disk full', 'copy refused at its end'], 1);
+export const breaksInTheSameSecond = (): Plan[] => doings.flatMap((doing) => breaks.flatMap((name) => breaks.map((next) => ({ first: 'none', doing, then: [name, next], isSameSecond: true }))));
 
 /** Every broken promise with the runs that broke it, and the shortest of them step by step. Empty when all held. */
 export async function brokenPromises(plans: readonly Plan[]): Promise<string[]> {
