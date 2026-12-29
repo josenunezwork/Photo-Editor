@@ -282,6 +282,9 @@ describe('Photoshop PSD import', () => {
       expect(masked.layer).toMatchObject({ hasMask: true, clipToBelow: false });
       expect(Array.from(masked.maskAssets[masked.layer!.id]!.data)).toEqual([1, 0, 1, 0]);
       expect(read({ clipping: true, adjustment: { type: 'invert' } }).layer).toMatchObject({ type: 'adjustment', clipToBelow: true, adjustmentScope: 'clipping-base' });
+      const knots = [[0, 0], [2, 0], [2, 2]].map(([x, y]) => ({ linked: true, points: [x!, y!, x!, y!, x!, y!] }));
+      const shape: PsdLayer = { name: 'Shape', mask, vectorFill: { type: 'color', color: { r: 230, g: 220, b: 200 } }, vectorMask: { paths: [{ open: false, fillRule: 'non-zero', operation: 'combine', knots }] } };
+      expect(read({ clipping: true, adjustment: { type: 'invert' } }, [shape]).layer).toMatchObject({ clipToBelow: true });
       const leftOut: PsdLayer = { name: 'Vibrance', adjustment: { type: 'vibrance', vibrance: 50 } };
       const orphan = read({ clipping: true, adjustment: { type: 'invert' } }, [{ name: 'Base', imageData: psdPixels(2, 2) }, leftOut]);
       expect(orphan.layer).toBeUndefined();
