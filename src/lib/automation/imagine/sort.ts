@@ -5,21 +5,21 @@
 import { blank, cut, wider, within } from '@/lib/automation/askChain/picture';
 import type { Box, Pixels, Size } from '@/lib/automation/askChain/types';
 import { isRecord } from '@/lib/guards';
-import { planesOf } from './plane';
+import { away, planesOf } from './plane';
 
-export const SORT_PAGE = `An image model was asked to change a photo, and it often changes more than it was asked to. You see close pairs, one for each place where it changed something, each with its number: on the left the photo as it was, on the right what the model drew. The changed place is in the middle of each pair.
+export const SORT_PAGE = `An image model was asked to change a photo, and it often changes more than it was asked to. You see close pairs, one for each place where it changed something, each with its number: on the left the photo as it was, on the right what the model drew. A thin red line runs around the changed place in both; only what lies inside of it is asked about, not what else looks different beside it, and the line itself is not in the photo.
 For each number say whether the person wants this change.
 Wanted: what was asked for, all of it, and what goes with it: the shadow and the mirror image of a thing that goes, the ground that was behind it, the light of a new lamp, a crumb or a leftover of what was to be taken away.
 Not wanted: another thing that should have stayed looks different, its lettering, its form, its color; something was made up that nobody asked for; something the person said stays as it is. That place is then given back as it was, so say false only when the photo as it was fits there.
 Answer with one JSON object and nothing else: {"places": [{"n": 1, "see": "in a few words what was there and what is there now", "wanted": true or false}, …]}, one for each number.`;
 
-/** The question about these places: the words and one picture, at most 1000 pixels long. */
-export function sortQuestion(words: string, was: Pixels, now: Pixels, places: readonly { readonly n: number; readonly box: Box }[]): { readonly words: string; readonly picture: Pixels } {
+/** The question about these places: the words and one picture, at most 1000 pixels long. `at`: the number of the place at each pixel. */
+export function sortQuestion(words: string, was: Pixels, now: Pixels, places: readonly { readonly n: number; readonly box: Box }[], at: Uint8Array): { readonly words: string; readonly picture: Pixels } {
   const across = places.length > 3 ? 2 : 1, rows = Math.ceil(places.length / across), cell = Math.min(across === 1 ? 420 : 236, Math.floor((1000 - rows * GAP) / rows)), out = blank(across * (cell * 2 + GAP * 3), rows * (cell + GAP));
   out.data.fill(255);
   places.forEach(({ box, n }, k) => {
     const left = k % across * (cell * 2 + GAP * 3), top = Math.floor(k / across) * (cell + GAP), area = squared(box, was);
-    [was, now].forEach((from, side) => { put(out, fitted(cut(from, area), cell), left + side * (cell + GAP), top); });
+    [was, now].forEach((from, side) => { const one = fitted(cut(from, area), cell); outlined(one, n, at, was.width, area); put(out, one, left + side * (cell + GAP), top); });
     number(out, n, left + 4, top + 4);
   });
   return { words: `The person said: “${words}”\n${places.length.toString()} places: ${places.map(({ n }) => n.toString()).join(', ')}.`, picture: out };
@@ -35,10 +35,15 @@ export function readSorted(answer: string, asked: readonly number[]): ReadonlyMa
   return asked.every((n) => out.has(n)) ? out : null;
 }
 
-const GAP = 8;
-/** A square around the place with room, so that one sees what it belongs to. */
+const GAP = 8, RED = [255, 0, 60, 255];
+/** A line two pixels wide around the changed pixels of place `n`, a little outside of them. `area` of the photo is what `on` shows. */
+function outlined(on: Pixels, n: number, at: Uint8Array, width: number, area: Box): void {
+  const kx = (area.right - area.left) / on.width, ky = (area.bottom - area.top) / on.height, far = away((p) => { const x = p % on.width; return at[(area.top + Math.floor(((p - x) / on.width + 0.5) * ky)) * width + area.left + Math.floor((x + 0.5) * kx)] === n; }, on.width, on.height, 9);
+  far.forEach((by, p) => { if (by > 4 && by <= 6) on.data.set(RED, p * 4); });
+}
+/** A square around the place with room, so that one sees what it belongs to; around a small one, a good piece of the picture. */
 function squared(box: Box, size: Size): Box {
-  const room = wider(box, Math.max(30, Math.round(Math.max(box.right - box.left, box.bottom - box.top) * 0.35))), side = Math.max(room.right - room.left, room.bottom - room.top), x = (room.left + room.right) / 2, y = (room.top + room.bottom) / 2;
+  const long = Math.max(size.width, size.height), most = Math.max(box.right - box.left, box.bottom - box.top), room = wider(box, Math.max(Math.round(most * 0.35), Math.round((long * 0.22 - most) / 2))), side = Math.max(room.right - room.left, room.bottom - room.top), x = (room.left + room.right) / 2, y = (room.top + room.bottom) / 2;
   return within({ left: x - side / 2, top: y - side / 2, right: x + side / 2, bottom: y + side / 2 }, size);
 }
 function fitted(from: Pixels, edge: number): Pixels {

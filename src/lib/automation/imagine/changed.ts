@@ -16,6 +16,8 @@ export interface Change {
   readonly near: Plane; readonly wide: Plane;
   /** What of `near` is no slow light: another form, which would show twice under a fade. */
   readonly odd: Plane;
+  /** So much of a difference is only a line that lies a hair beside its place. */
+  readonly hair: Plane;
   /** From here on it counts. */
   readonly nearLimit: number; readonly wideLimit: number;
 }
@@ -24,7 +26,8 @@ export function changeOf(was: Planes, now: Planes): Change {
   const steep = [was, now].map((of) => { const light = lightOf(of), out = made(light, (p) => { const x = p % width, l = light.of; return Math.max(Math.abs((l[x < width - 1 ? p + 1 : p]! - l[x ? p - 1 : p]!) / 2), Math.abs((l[p + width < l.length ? p + width : p]! - l[p >= width ? p - width : p]!) / 2)); }); return soft(out, fine); }) as [Plane, Plane];
   const near = made(was[0], () => 0), wide = made(was[0], () => 0), odd = made(was[0], () => 0);
   was.forEach((of, c) => { const off = made(of, (p) => now[c]!.of[p]! - of.of[p]!), a = soft(off, fine), b = softer(off, faint); for (let p = 0; p < off.of.length; p += 1) { near.of[p] = Math.max(near.of[p]!, Math.abs(a.of[p]!)); wide.of[p] = Math.max(wide.of[p]!, Math.abs(b.of[p]!)); odd.of[p] = Math.max(odd.of[p]!, Math.abs(a.of[p]! - b.of[p]!)); } });
-  for (let p = 0; p < near.of.length; p += 1) { const hair = HAIR * 2 * Math.min(steep[0].of[p]!, steep[1].of[p]!); near.of[p] = Math.max(0, near.of[p]! - hair); odd.of[p] = Math.max(0, odd.of[p]! - hair); }
+  const hair = made(near, (p) => HAIR * 2 * Math.min(steep[0].of[p]!, steep[1].of[p]!));
+  for (let p = 0; p < near.of.length; p += 1) { near.of[p] = Math.max(0, near.of[p]! - hair.of[p]!); odd.of[p] = Math.max(0, odd.of[p]! - hair.of[p]!); }
   const limit = (of: Plane, { least, most }: typeof FINE): number => Math.min(most, Math.max(least, TIMES * under(of.of, 0.3))), nearLimit = limit(near, FINE), wideLimit = limit(wide, FAINT);
-  return { near, wide, odd, nearLimit, wideLimit, much: made(near, (p) => Math.max(near.of[p]! / nearLimit, wide.of[p]! / wideLimit)) };
+  return { near, wide, odd, hair, nearLimit, wideLimit, much: made(near, (p) => Math.max(near.of[p]! / nearLimit, wide.of[p]! / wideLimit)) };
 }
