@@ -12,7 +12,7 @@ export const REPLACED_FILES_COPY = {
   choiceFor: (title: string) => `What ${title} is now`,
   alike: (count: number) => `Look alike (${count.toLocaleString('en-US')})`,
   different: (count: number) => `Look different (${count.toLocaleString('en-US')})`,
-  uncompared: (count: number) => `Not compared (${count.toLocaleString('en-US')})`,
+  uncompared: (count: number) => `Not sure (${count.toLocaleString('en-US')})`,
   allSame: 'All the Same Product',
   allAnother: 'All Other Photos',
   edited: 'Edited. Its adjustments are given to the newer photo. Cut-outs, masks and retouching stay in the earlier version.',

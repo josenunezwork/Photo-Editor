@@ -19,7 +19,8 @@ Edits went onto them and they were exported under the old names, without a word.
   edit's adjustments are given to it again) or another photo (it comes in as a new one, and the old photo waits for its
   own file). One Undo takes the answers back.
 - A new file with the name and the pixel size of a photo in the project is offered as its replacement, as one of another
-  size is. It is ticked only when the pictures look alike.
+  size is. It is ticked only when the pictures look alike, in color too: by likeness alone the same picture in another color
+  passes with up to 0.958 of 1. An edited photo is compared by its own file, since its edit changes its colors.
 
 ## Consequences
 

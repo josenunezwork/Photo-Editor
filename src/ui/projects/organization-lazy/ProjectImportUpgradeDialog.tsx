@@ -175,6 +175,7 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
                           pair.incomingHeight,
                         )}
                         checked={checked}
+                        className="!flex min-w-0 flex-1"
                         disabled={replacing !== null}
                         label={
                           <span className="block min-w-0 leading-normal">
@@ -238,7 +239,7 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
                           </span>
                         }
                         onChange={event => togglePair(pair.existingId, event.currentTarget.checked)}
-                        rowClassName="!flex w-full min-w-0 !items-start gap-2.5 [&>input]:mt-1 [&>span]:flex-1"
+                        rowClassName="!flex w-full min-w-0 !items-start gap-2.5 [&>span:last-child]:flex-1"
                       />
                     </div>
                     {pair.hasEdits ? (
