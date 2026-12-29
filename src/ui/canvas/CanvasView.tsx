@@ -5047,13 +5047,14 @@ export function CanvasView() {
       lastViewportActivityAt: lastViewportActivityAtRef.current,
       gestureActive: canvasInteractionState.panRef.current !== null
         || pinchRef.current !== null
-        || photoEditIsActive(false, true)
+        // Also an open text: its capture for a lost graphics card is refused, and canceling the text would start no other.
+        || sourceDocumentEditIsActive()
         || hasPendingRasterCommit()
         || hasActiveMaskPropertiesDraft()
         || contextRestoreStoreBusy(useEditorStore.getState(), useDocumentTabsStore.getState()),
     });
     return deferMs;
-  }, [canvasInteractionState.panRef, pinchRef, photoEditIsActive]);
+  }, [canvasInteractionState.panRef, pinchRef, sourceDocumentEditIsActive]);
   const autosaveRetryPortRef = useRef({ deferMs: autosaveDeferMs, write: autosaveRecovery });
   autosaveRetryPortRef.current = { deferMs: autosaveDeferMs, write: autosaveRecovery };
   const [autosaveStorageRetry] = useState(() => createRecoveryStorageRetry({
