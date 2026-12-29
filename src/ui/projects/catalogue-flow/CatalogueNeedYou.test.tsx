@@ -366,14 +366,14 @@ it('a photo answered in Show the Product asks nothing more after the window is c
   const held = (ordinal: number, failures: readonly string[]) => ({ ...items.list[ordinal] as object, methodFailureJson: JSON.stringify({ failures }) });
   items.list = [held(0, ['low-contrast']), held(1, ['low-contrast']), held(2, ['cropped-at-source-frame'])];
   const { jobs, refresh } = useAutomationJobsStore.getState();
-  useAutomationJobsStore.setState({ refresh: async () => { useAutomationJobsStore.setState(state => ({ jobs: state.jobs.map(job => ({ ...job, updatedAt: job.updatedAt + 1 })) })); } });
+  useAutomationJobsStore.setState({ refresh: async () => { useAutomationJobsStore.setState(state => ({ jobs: state.jobs.map(job => ({ ...job, updatedAt: job.updatedAt + 1 })) })); return true; } });
   const mask = new Uint8Array(16).fill(1), answers: ((why: readonly string[] | null) => void)[] = [];
   review.openHeldPhoto.mockImplementation(async () => ({ shown: mask, session: { photo: { width: 4, height: 4, rgba: new Uint8Array(64) }, ask: vi.fn(),
     whole: async () => mask, leftOut: async () => null, look: async () => ({ places: [], stop: null, faults: [] }) } }));
   review.runWithShownOutline.mockImplementation(() => new Promise(settle => { answers.push(settle); }));
   const page = (ids: readonly number[]) => <CatalogueNeedYou project={{ ...project }} jobId={JOB} held={ids.map(i => project.documents[i]!)} runOrdinal={id => Number(id.slice(1))}
     renderTile={ref => <span>{ref.title}</span>} />;
-  const view = render(page([0, 1, 2])), listed = () => [...document.querySelectorAll('[data-need-you-group]')].map(line => within(line as HTMLElement).getByRole('heading', { level: 3 }).textContent);
+  const view = render(page([0, 1, 2])), listed = () => [...document.querySelectorAll<HTMLElement>('[data-need-you-group]')].map(line => line.dataset.needYouGroup);
   try {
     await userEvent.click(within(await group('low-contrast')).getByRole('button', { name: /Show the Product/ }));
     for (const title of ['Photo p0', 'Photo p1']) {
@@ -384,7 +384,7 @@ it('a photo answered in Show the Product asks nothing more after the window is c
     }
     fireEvent.click(await screen.findByRole('button', { name: 'Close' }));
     await waitFor(() => expect(document.querySelector('[role=dialog]')).toBeNull());
-    expect(listed()).toEqual(['Touches the edge · 1']);
+    expect(listed()).toEqual(['cropped-at-edge']);
     expect(document.querySelector('[data-shown-outlines]')!.textContent).toBe('Applying the look to 2 photos…');
 
     // Ready: it stays out while the page's rows are still the old ones, and the next in line runs.
@@ -396,11 +396,11 @@ it('a photo answered in Show the Product asks nothing more after the window is c
     await waitFor(() => expect(answers).toHaveLength(2));
     await act(async () => view.rerender(page([1, 2])));
     watch.disconnect();
-    expect(seen.every(line => line === 'Touches the edge · 1')).toBe(true);
+    expect(seen.every(line => line === 'cropped-at-edge')).toBe(true);
 
     // Refused for its outline again: storage keeps the old reason, the page says the new one.
     await act(async () => answers[1]!(['outline-ragged']));
-    await waitFor(() => expect(listed()).toEqual(['Ragged edge · 1', 'Touches the edge · 1']));
+    await waitFor(() => expect(listed()).toEqual(['ragged-edge', 'cropped-at-edge']));
     expect(document.querySelector('[data-shown-outlines]')!.textContent).toContain('Photo p1 still needs a check.');
   } finally {
     canvas.mockRestore();
