@@ -15,7 +15,7 @@ const NOT_STORED: Readonly<Record<NotStoredReason, string>> = {
 let told = false;
 
 /** Shown by `useStorageFullNotice.ts`. Not prevented means that no screen showed it yet, so it is sent again. */
-function tellNotStored(reason: NotStoredReason): void {
+export function tellNotStored(reason: NotStoredReason): void {
   if (told || typeof window === 'undefined') return;
   const detail: Parameters<ShowNotification> = [`${NOT_STORED[reason]}, so choices you make now may be gone after a restart.`, 'error', undefined, undefined,
     { subject: { kind: 'application', key: 'storage-full' }, ending: { kind: 'dismissed' }, replaceKey: 'storage-full' }];

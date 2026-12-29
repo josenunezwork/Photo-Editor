@@ -14,34 +14,38 @@ afterEach(() => { vi.restoreAllMocks(); removeEventListener('gimpshop:settings-n
 it.each(STORE_ROWS)('$key loses nothing to a second window', async (row) => {
   const here = await openWindow(row);
   const there = await openWindow(row);
-  here.save('mark-1'); there.save('mark-2'); here.save('mark-3');
+  await here.save('mark-1'); await there.save('mark-2'); await here.save('mark-3');
   const later = await openWindow(row);
-  expect(['mark-1', 'mark-2', 'mark-3'].filter(mark => !later.has(mark))).toEqual([]);
+  const lost: string[] = [];
+  for (const mark of ['mark-1', 'mark-2', 'mark-3']) if (!await later.has(mark)) lost.push(mark);
+  expect(lost).toEqual([]);
 });
 
 it.each(STORE_ROWS)('$key keeps what only a newer version can read', async (row) => {
   localStorage.setItem(row.key, row.newer);
-  (await openWindow(row)).save('mark-1');
+  const beside = await (await openWindow(row)).save('mark-1');
   expect(localStorage.getItem(row.key)).toContain(NEWER_MARK);
-  expect((await openWindow(row)).has('mark-1')).toBe(true);
+  if (row.whole) expect(beside === false || notices === 1 || await (await openWindow(row)).has('mark-1')).toBe(true);
+  else expect(await (await openWindow(row)).has('mark-1')).toBe(true);
 
   // A whole value in a form of its own is never written over, and the save is not called kept.
   const unknown = `"${NEWER_MARK}"`;
   localStorage.setItem(row.key, unknown);
-  const told = (await openWindow(row)).save('mark-2');
+  notices = 0;
+  const told = await (await openWindow(row)).save('mark-2');
   expect(localStorage.getItem(row.key)).toBe(unknown);
   expect(told === false || notices === 1).toBe(true);
 });
 
 it.each(STORE_ROWS)('$key says that a full disk refused it, and keeps what was there', async (row) => {
   const here = await openWindow(row);
-  here.save('mark-1');
+  await here.save('mark-1');
   const before = localStorage.getItem(row.key);
   const disk = full();
-  const told = here.save('mark-2');
+  const told = await here.save('mark-2');
   expect(told === false || (told === null && notices === 1)).toBe(true);
   expect(localStorage.getItem(row.key)).toBe(before);
   disk.mockRestore();
-  here.save('mark-3');
-  expect((await openWindow(row)).has('mark-3')).toBe(true);
+  await here.save('mark-3');
+  expect(await (await openWindow(row)).has('mark-3')).toBe(true);
 });

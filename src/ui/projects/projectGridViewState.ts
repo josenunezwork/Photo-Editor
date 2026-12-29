@@ -1,4 +1,5 @@
-import { storeText } from '@/lib/platform/storedList';
+import { isRecord } from '@/lib/guards';
+import { storedText, storeText } from '@/lib/platform/storedList';
 import type { DocumentSortOrder } from './browserModel';
 import { arrivalScrollTop, PROJECT_GRID_VIEW_STORAGE_PREFIX } from './projectGridScrollState';
 import { EMPTY_PROJECT_PHOTO_QUERY, type ProjectPhotoQuery } from './projectPhotoQueryModel';
@@ -88,7 +89,10 @@ export function writeProjectGridView(projectId: string, patch: Partial<ProjectGr
     const persistedQuery: Partial<ProjectPhotoQuery> = { ...next.query };
     delete persistedQuery.fromInvalid;
     delete persistedQuery.toInvalid;
-    storeText(PREFIX + projectId, JSON.stringify({ ...next, query: persistedQuery }));
+    // Beside what a newer version stored for this project.
+    let stored: unknown = null;
+    try { stored = JSON.parse(storedText(PREFIX + projectId) ?? 'null'); } catch { /* Damaged: written anew. */ }
+    storeText(PREFIX + projectId, JSON.stringify({ ...isRecord(stored) ? stored : {}, ...next, query: persistedQuery }));
   }
 }
 

@@ -6,14 +6,23 @@
  */
 import { PINNED_COLOR_SAMPLERS_STORAGE_KEY } from '@/lib/color/colorSamplers';
 
-export interface StoreWindow { save(mark: string): boolean | null; has(mark: string): boolean }
-export interface StoreRow { readonly key: string; readonly newer: string; open(): Promise<StoreWindow> }
+type Kept = boolean | null;
+export interface StoreWindow { save(mark: string): Kept | Promise<Kept>; has(mark: string): boolean | Promise<boolean> }
+export interface StoreRow {
+  readonly key: string; readonly newer: string; open(): Promise<StoreWindow>;
+  /** An answer the app acts on by itself: beside a part it cannot read it saves nothing and says so. */
+  readonly whole?: true;
+}
 
 export const NEWER_MARK = 'only-a-newer-version';
 /** A color per mark. */
 const colorOf = (mark: string): string => `#${[...mark].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 0xffffff, 7).toString(16).padStart(6, '0')}`;
 const list = `[{"future":"${NEWER_MARK}"}]`;
 const object = `{"future":{"${NEWER_MARK}":1}}`;
+const under = (field: string, version = 'version') => `{"${version}":1,"${field}":${list}}`;
+const project = { id: 'shop', createdAt: 1 };
+const nth = (mark: string) => Number(mark.slice(-1));
+const head = { headTileDocumentId: null, revisionAtAdd: 0, versionCount: 0 };
 const png = 'data:image/png;base64,iVBORw0KGgo=';
 
 export const STORE_ROWS: readonly StoreRow[] = [
@@ -134,5 +143,105 @@ export const STORE_ROWS: readonly StoreRow[] = [
       save: mark => m.persistCustomAutomationRecipesResult([...m.loadCustomAutomationRecipes(), { ...recipe!, id: mark, name: mark }]).status === 'saved',
       has: mark => m.loadCustomAutomationRecipes().some(entry => entry.id === mark),
     };
+  } },
+  { key: 'gimpshop:recordedAutomations', newer: list, whole: true, open: async () => {
+    const [m, { sampleRecordedAutomation }] = await Promise.all([import('@/lib/automation/recorded/recordedAutomationStorage'), import('@/lib/automation/recorded/recordedAutomationFixtures')]);
+    return {
+      save: mark => m.saveRecordedAutomation({ ...sampleRecordedAutomation(), id: mark }).status === 'saved',
+      has: mark => { const at = m.readRecordedAutomationInventory(); return at.status === 'readable' && at.automations.some(entry => entry.id === mark); },
+    };
+  } },
+  { key: 'gimpshop:export-workspace-presets', newer: list, whole: true, open: async () => {
+    const m = await import('@/lib/export/exportPresetInventory');
+    return {
+      save: mark => m.editExportPresetInventory({ type: 'save', candidate: { name: mark, format: 'jpeg', background: 'white', previewBackdrop: 'transparent', quality: 0.82, sizes: [{ scale: 1, suffix: '-1x' }], scope: 'document' } }).kind === 'saved',
+      has: mark => { const at = m.readExportPresetInventory(); return at.kind === 'readable' && at.entries.some(entry => entry.preset.name === mark); },
+    };
+  } },
+  { key: 'gimpshop.runSchedule.v1', newer: list, open: async () => {
+    const m = await import('@/lib/automation/project/schedule/runSchedule');
+    const runs = m.createRunScheduler({ storage: localStorage, now: () => 1, setTimer: () => 0, clearTimer: () => undefined, start: () => Promise.resolve('cancelled'), hold: () => Promise.resolve(null) });
+    return { save: mark => runs.schedule({ projectId: 'shop', methodId: mark, at: 9_000_000, runIfMissed: false }) !== null, has: mark => m.readRunSchedule(localStorage).some(run => run.methodId === mark) };
+  } },
+  { key: 'gimpshop.projectMethodReview.holds.v1:shop:1', newer: `{"v":1,"jobs":{"${NEWER_MARK}":7}}`, whole: true, open: async () => {
+    const m = await import('@/ui/projects/projectMethodReviewHolds');
+    return { save: mark => m.setHold(project, 'job', nth(mark), mark, true), has: mark => { const at = m.loadHolds(project, 'job'); return at.ok && at.holds.get(nth(mark)) === mark; } };
+  } },
+  { key: 'gimpshop.projectMethodReview.asides.v1:shop:1', newer: `{"v":1,"jobs":{"${NEWER_MARK}":7}}`, whole: true, open: async () => {
+    const m = await import('@/ui/projects/projectMethodReviewHolds');
+    return { save: mark => m.setAsideHold(project, 'job', nth(mark), mark, true), has: mark => { const at = m.loadHoldsWithAsides(project, 'job', () => undefined); return at.ok && at.holds.get(nth(mark)) === mark; } };
+  } },
+  { key: 'gimpshop.projectMethodFixes.v1:shop:1', newer: under('fixes', 'v'), whole: true, open: async () => {
+    const [m, { loadFixes }] = await Promise.all([import('@/ui/projects/projectMethodFixRecords'), import('@/ui/projects/projectMethodFixes')]);
+    return {
+      save: mark => m.recordFix(project, { jobId: 'job', ordinal: nth(mark), kind: 'left-out', recordedHead: { tileDocumentId: null, revisionAtAdd: 0, versionCount: 0 } }, { id: mark, source: { kind: 'snapshot', tileDocumentId: mark } } as never),
+      has: mark => { const at = loadFixes(project); return at.ok && at.fixes.some(fix => fix.documentRefId === mark); },
+    };
+  } },
+  { key: 'gimpshop.projectMethodGroupDecisions:["shop",1]', newer: `{"version":1,"lastDecidedAt":1,"entries":${list}}`, whole: true, open: async () => {
+    const decisions = (await import('@/ui/projects/project-methods-lazy/projectMethodGroupDecisions')).createProjectMethodGroupDecisions(project);
+    return {
+      save: mark => decisions.setGroupDecision({ jobId: 'job', kind: 'original', reason: 'edge-disagreement', rows: [{ ordinal: nth(mark), documentRefId: mark, recordedHead: head }] } as never).ok,
+      has: mark => { const at = decisions.load('job'); return at.ok && [...at.records.values()].some(record => record.documentRefId === mark); },
+    };
+  } },
+  { key: 'gimpshop.projectContextNotes.v1:["shop","job"]', newer: `{"version":1,"jobId":"job","updatedAt":1,"notes":${list}}`, whole: true, open: async () => {
+    const m = await import('@/lib/automation/project/context/contextNotesStore');
+    return {
+      save: mark => m.recordContextNote('shop', { jobId: 'job', ordinal: nth(mark), holdReason: 'edge-disagreement', wouldApply: 'none', why: { sentence: mark, evidence: { outcome: 'kept', reason: 'edge-disagreement', photos: 1, runs: 1 } } }, 1),
+      has: mark => m.readContextNotes('shop').jobs.some(job => job.notes.some(note => note.why.sentence === mark)),
+    };
+  } },
+  { key: 'gimpshop.photoSceneLog.v1:["shop","look","job"]', newer: `{"version":1,"jobId":"job","updatedAt":1,"entries":${list}}`, whole: true, open: async () => {
+    const m = await import('@/lib/automation/project/context/photoSceneLog');
+    return {
+      save: mark => m.recordReleasedScene('shop', 'look', 'job', { ordinal: nth(mark), scene: { backdrop: 'textured', lighting: 'even' } }, 1),
+      has: mark => { const at = m.readReleasedScenes('shop', 'look', 'job'); return at !== null && at !== m.UNREADABLE_SCENE_LOG && at.entries.some(entry => entry.ordinal === nth(mark)); },
+    };
+  } },
+  { key: 'gimpshop.projectMethodReviewLedger.v1:["shop","job"]', newer: under('entries', 'v'), open: async () => {
+    const m = await import('@/lib/automation/project/context/reviewLedgerStore');
+    return { save: mark => m.recordReviewLedgerEntry('shop', 'job', { ordinal: nth(mark), kind: 'keep-size', holdReason: 'edge-disagreement', at: 1 }), has: mark => m.readReviewLedger('shop', 'job').has(nth(mark)) };
+  } },
+  { key: 'gimpshop:agentAssignments', newer: `{"version":"agent-assignments-store-v1","assignments":${list}}`, whole: true, open: async () => {
+    const m = await import('@/lib/automation/agent/delegation/agentAssignmentStore');
+    return {
+      save: async mark => (await m.createAgentAssignmentV1({ title: mark, brief: 'Keep the whites neutral.', constraints: [], successChecks: ['Whites read neutral'], scope: { kind: 'active-document' } }, { now: 1_756_300_000_000 })).status === 'stored',
+      has: async mark => { const at = await m.listAgentAssignmentsV1(); return at.status === 'ready' && at.assignments.some(entry => entry.title === mark); },
+    };
+  } },
+  { key: 'gimpshop:editor-guard-suppressions-v1', newer: `{"version":2,"${NEWER_MARK}":1}`, whole: true, open: async () => {
+    const [m, { EDITOR_GUARD_LINE_CODES_V1: codes }] = await Promise.all([import('@/ui/canvas/editor-coach-lazy/editorGuardSuppressionStore'), import('@/ui/canvas/editor-coach-lazy/editorGuardTypes')]);
+    let seen = null as Parameters<typeof m.putAwayEditorGuardCodeV1>[0];
+    return {
+      save: mark => { seen = m.putAwayEditorGuardCodeV1(seen, codes[nth(mark)]!, 1); return null; },
+      has: mark => { const at = m.loadEditorGuardSuppressionsV1(); return at.status === 'ready' && m.editorGuardCodeIsSuppressedV1(at.document, codes[nth(mark)]!, 2); },
+    };
+  } },
+  { key: 'gimpshop:ask-set-keep-batches:v1', newer: list, open: async () => {
+    const m = await import('@/ui/automation/agentRun/creative/partner/askSetKeepAllBatch'); m.askSetKeepAllSnapshot();
+    return { save: mark => { m.recordAskSetKeepBatch({ actionId: mark, projectId: 'shop', projectCreatedAt: 1, entries: [{ refId: mark, title: mark, keptTileDocumentId: mark, kind: 'handle' }] }); return null; }, has: mark => m.readAskSetKeepBatch(mark) !== null };
+  } },
+  { key: 'gimpshop.engine.estimates.v1', newer: list, open: async () => {
+    const m = await import('@/ui/automation/agentRun/generalImage/generalImageEstimate');
+    const worker = (mark: string) => ({ provider: 'fixture', model: mark, imageService: null }) as never;
+    return { save: mark => { m.recordEngineEstimate(worker(mark), { taskId: mark, phase: 'ready', startedAt: 1, imageCostMicros: 1, modelReceipts: [] } as never, 60_001); return null; }, has: mark => m.engineEstimate(worker(mark)).minutes === 1 };
+  } },
+  { key: 'gimpshop.engine.imageReceipts.v1', newer: list, open: async () => {
+    const m = await import('@/ui/automation/agentRun/generalImage/generalImageEstimate');
+    const service = (mark: string) => ({ provider: 'fixture', model: mark }) as never;
+    return { save: mark => { m.recordImageServiceReceipts(service(mark), mark, [{ costStatus: 'actual', chargedMicros: 5 } as never]); return null; }, has: mark => m.typicalImageCostMicros(service(mark)) === 5 };
+  } },
+  { key: 'gimpshop.projectPins.v1', newer: under('pins'), open: async () => {
+    const m = await import('@/lib/library/projectsHomePrefs'); m.readProjectPins();
+    return { save: mark => m.setProjectPinned({ id: mark, createdAt: 1 }, true, 1), has: mark => m.readProjectPins().some(pin => pin.projectId === mark) };
+  } },
+  { key: 'gimpshop.projectExportActivity.v1', newer: under('receipts'), open: async () => {
+    const m = await import('@/lib/library/projectExportActivity'); m.readProjectExportActivity();
+    return { save: mark => m.recordProjectExportReceipt({ id: mark, projectId: 'shop', projectCreatedAt: 1, at: 1, delivery: 'zip', total: 1, requested: 1, failed: 0, unrequested: 0, outcome: 'completed' }), has: mark => m.readProjectExportActivity().some(receipt => receipt.id === mark) };
+  } },
+  { key: 'gimpshop.batchExportSeveralPresets.v1', newer: list, open: async () => {
+    const m = await import('@/lib/library/batchExportPresets');
+    return { save: mark => m.writeRememberedSeveralPresetIds(mark, ['web', 'shop']), has: mark => m.readRememberedSeveralPresetIds(mark).length === 2 };
   } },
 ];
