@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createDocument } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';
 
+import { mergeDownMayLookDifferent } from './layerMerge';
 import { layerMergeKeyMergesSelection, layerMergeSetDone, layerMergeSetMeta, layersAfterMergeSet, type LayerMergeSetKind } from './layerMergeSet';
 
 const size = { height: 4, width: 4 };
@@ -45,6 +46,14 @@ describe('Merge Visible', () => {
     expect(refusal([raster('a'), raster('b', { visible: false })], 'visible')).toBe('Show at least two layers first');
     expect(refusal([raster('a', { locked: true }), raster('b')], 'visible')).toBe('Unlock “a” first');
     expect(refusal([raster('a'), raster('b'), raster('c', { locked: true, visible: false })], 'visible')).toBeUndefined();
+  });
+});
+
+describe('Merge Down', () => {
+  it('has two clipped layers compared, as Merge Layers does: over a see-through base one covers less than two', () => {
+    const [base, low, top] = [raster('base'), raster('low', { clipToBelow: true, opacity: 0.6 }), raster('top', { clipToBelow: true, opacity: 0.6 })];
+    expect(mergeDownMayLookDifferent(doc(base, low, top), top, low)).toBe(true);
+    expect(mergeDownMayLookDifferent(doc(base, low), low, base)).toBe(false);
   });
 });
 

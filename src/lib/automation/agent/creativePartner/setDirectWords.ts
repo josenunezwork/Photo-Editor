@@ -1,4 +1,5 @@
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } from './assignmentTypes';
+import { statisticsForAskV1 } from './autoCorrectionRequest';
 import type { CreativeAssignmentStraightenProposalV1, CreativeAssignmentSubjectBoundsV1 } from './geometryAndNoise';
 import { interpretCreativeAssignmentLocallyV1 } from './intentCompiler';
 import { photoComplaintCorrectionWords } from './namedProblems';
@@ -95,7 +96,8 @@ function interpretDirectWords(
       scope: { kind: 'whole-photo' },
       text: query,
       keepsPhotoSizes: true,
-      photoStatistics,
+      measuredOnce: true,
+      photoStatistics: statisticsForAskV1(words, photoStatistics),
       subjectBounds: evidence?.subjectBounds ?? null,
       straightenProposal: straightenProposalForCompilerV1(evidence?.straighten ?? null),
       ...(lastChange ? { conversation: { lastStep: null, lastChange: {

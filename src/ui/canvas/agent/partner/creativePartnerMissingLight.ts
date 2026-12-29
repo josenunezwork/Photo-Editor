@@ -8,7 +8,7 @@ import { readMeasuredWish } from '@/lib/automation/agent/creativePartner/namedPr
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { sideInShade, type SideShade } from '@/lib/automation/agent/creativePartner/sideShade';
 import { enhancePhoto } from '@/lib/automation/agent/creativePartner/unnamedFaults';
-import { withDraftExposure } from './creativePartnerPhotoStatistics';
+import { withDraftExposure } from '@/lib/automation/agent/creativePartner/photoStatisticsExposure';
 
 type Photo = Readonly<{ renderer: Compositor; document: Document }>;
 /** The photo small, each pixel the mean of what it covers, so that grain does not hide the shade's edge. Null where it cannot be read. */

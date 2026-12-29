@@ -13,7 +13,7 @@
 //   "pick the folder again". The root is never re-created.
 // - `reveal`: `shell.showItemInFolder` after the containment check.
 // - `watch`/`unwatch`: recursive `fs.watch`, a 250 ms window, at most 500 relative names per event,
-//   sent only to the app window, all closed when the window closes or the app stops.
+//   sent only to the app window, all closed when the window closes, its page reloads or crashes, or the app stops.
 //
 // Absolute paths never cross IPC and never reach a log or an error: every refusal is a coded
 // `FolderError`. Residual TOCTOU risk: a process running as the same user, with write access inside
@@ -514,6 +514,7 @@ export function createFoldersSection(deps: FoldersDeps): FoldersSection {
       },
     },
     stop: closeAll,
+    pageGone: closeAll,
     // A watched folder keeps the app alive after its window closes (stayAlive.ts); no power hold is taken.
     keepsAppAlive: () => (watches.size > 0 ? 'watch' : null),
     watchedFolderName: () => watches.values().next().value?.name ?? null,
