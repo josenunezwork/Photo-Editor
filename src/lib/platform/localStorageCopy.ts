@@ -207,14 +207,17 @@ const FULL: typeof STORAGE_FULL_LEAD = 'Storage is full';
 
 export type StorageFullNotice = Parameters<ShowNotification>;
 
+function tellFull(): void {
+  const detail: StorageFullNotice = [`${FULL}, so what you saved last may be gone after a restart. Free some space, then save it again.`, 'error', undefined, undefined,
+    { subject: { kind: 'application', key: 'storage-full' }, ending: { kind: 'dismissed' }, replaceKey: 'storage-full' }];
+  // The editor may still be loading; it takes the notice once it can show one.
+  if (window.dispatchEvent(new CustomEvent('gimpshop:settings-not-stored', { detail, cancelable: true }))) setTimeout(tellFull, 1000);
+}
+
 /** Kept for as long as the page is open. The editor's shell shows the words of the event. */
 export async function keepLocalStorageCopied(): Promise<void> {
   await startLocalStorageCopy({
     storage: window.localStorage, indexedDb: window.indexedDB,
-    onFull: () => {
-      const detail: StorageFullNotice = [`${FULL}, so what you saved last may be gone after a restart. Free some space, then save it again.`, 'error', undefined, undefined,
-        { subject: { kind: 'application', key: 'storage-full' }, ending: { kind: 'dismissed' }, replaceKey: 'storage-full' }];
-      window.dispatchEvent(new CustomEvent('gimpshop:settings-not-stored', { detail }));
-    },
+    onFull: tellFull,
   });
 }
