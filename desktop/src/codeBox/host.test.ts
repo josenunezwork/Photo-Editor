@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ProgramBoxError, ProgramBoxResults, checkResultHead, packBoxFrame } from '../../../src/lib/automation/generalImage/capability/programBox';
-import { runProgramInBox } from '../../../src/lib/automation/generalImage/capability/programBoxRun';
+import { ProgramBoxError, ProgramBoxResults, checkResultHead, packBoxFrame } from '../../../src/lib/automation/programBox/programBox';
+import { runProgramInBox } from '../../../src/lib/automation/programBox/programBoxRun';
 import { createSection } from '../sections/programBox';
 import { ProgramBox, type BoxPageMessage } from './host';
 

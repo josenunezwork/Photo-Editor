@@ -9,8 +9,8 @@ import * as nodePath from 'node:path';
 import { app, BrowserWindow } from 'electron';
 
 import { ATTACKS } from './attacks.mjs';
-import { ProgramBoxError, type ProgramBoxFolder } from '../../../src/lib/automation/generalImage/capability/programBox';
-import { runProgramInBox } from '../../../src/lib/automation/generalImage/capability/programBoxRun';
+import { ProgramBoxError, type ProgramBoxFolder } from '@/lib/automation/programBox/programBox';
+import { runProgramInBox } from '@/lib/automation/programBox/programBoxRun';
 import { openBoxPage } from '../../src/codeBox/electron';
 import { ProgramBox } from '../../src/codeBox/host';
 

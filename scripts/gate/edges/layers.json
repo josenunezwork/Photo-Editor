@@ -7,7 +7,7 @@
     "pixels": ["src/lib/image/", "src/lib/export/", "src/lib/pixelOps/", "src/lib/fill/", "src/lib/specks/", "src/lib/segmentation/", "src/lib/combineGroup/", "src/lib/align/", "src/lib/movingPicture/", "src/lib/panorama/", "src/lib/text/printedLine"],
     "editor-core": ["src/model/", "src/engine/", "src/state/", "src/tools/", "src/lib/layer/", "src/lib/badge/", "src/lib/codes/", "src/lib/design/", "src/lib/text/", "src/lib/vector/", "src/lib/effect/", "src/lib/selection/", "src/lib/light/", "src/lib/paintByNumbers/", "src/lib/sky/", "src/lib/restoreOldPhoto/", "src/lib/colorOldPhoto/", "src/lib/document/", "src/lib/history/", "src/lib/project/", "src/lib/command/", "src/lib/shell/", "src/lib/hand/", "src/lib/photoMap/", "src/lib/cables/"],
     "project-data": ["src/lib/library/", "src/lib/automation/project/", "src/state/library", "src/state/project", "src/state/automation"],
-    "method": ["src/lib/marketplace/", "src/lib/automation/recorded/", "src/lib/automation/generalImage/method", "src/lib/automation/generalImage/capability"],
+    "method": ["src/lib/marketplace/", "src/lib/automation/recorded/", "src/lib/automation/generalImage/method", "src/lib/automation/generalImage/capability", "src/lib/automation/programBox/"],
     "ai-core": ["src/lib/automation/agent/", "src/lib/automation/provider/", "src/lib/automation/recipe/", "src/lib/automation/studio/", "src/lib/automation/procedure/", "src/lib/automation/program/", "src/lib/automation/spatial/", "src/lib/referenceImages/"],
     "image-engine": ["src/lib/automation/generalImage/", "src/lib/automation/askChain/", "src/lib/automation/askLook/", "src/automationRuntime/"],
     "runs": ["src/lib/automation/project/jobs/"],

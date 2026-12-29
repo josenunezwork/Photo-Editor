@@ -1,5 +1,5 @@
 /** What the kit needs of the place it runs in. The program box hands files over by name and takes results back; nothing here can reach a disk. */
-import { PROGRAM_BOX_LIMITS, type ProgramBoxFacts, type ProgramBoxOpenPicture, type ProgramBoxResultHead } from '../../../../src/lib/automation/generalImage/capability/programBox';
+import { PROGRAM_BOX_LIMITS, type ProgramBoxFacts, type ProgramBoxOpenPicture, type ProgramBoxResultHead } from '@/lib/automation/programBox/programBox';
 
 import type { Picture } from './pictures';
 

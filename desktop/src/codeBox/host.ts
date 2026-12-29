@@ -2,8 +2,7 @@
 // that does not ask the page. It passes frames on without reading them; what a program says is checked by the app page
 // (`ProgramBoxResults`), and what it may do is decided by the page's process (electron.ts).
 
-import { PROGRAM_BOX_LIMITS } from '../../../src/lib/automation/generalImage/capability/programBox';
-import type { ProgramBoxFailureCode } from '../../../src/lib/platform/host/programBoxFailures';
+import { PROGRAM_BOX_LIMITS, type ProgramBoxFailureCode } from '../../../src/lib/automation/programBox/programBox';
 
 export interface BoxPageMessage { readonly mounted?: true; readonly reply?: Uint8Array; readonly broken?: true; readonly holds?: number }
 

@@ -4,7 +4,7 @@ Status: draft, a developer's tool; nothing in the app calls a model for this. La
 question which habits of coding tools ("skills", checks, saved recipes, better errors) help a model write programs for a shop.
 
 ## Decided
-- **Signs come from our own code, not from the model** (`desktop/src/codeBox/kit/signs.ts`). After a program ran, four things
+- **Signs come from our own code, not from the model** (`src/lib/automation/programBox/kit/signs.ts`). After a program ran, four things
   are looked for in the files it made: copies in which nothing is changed, new words that nobody sees because a layer or its
   group is hidden, a layer that runs off the page now, and a file that lost half or more of the layers that were seen. A sign costs no tokens. It is handed to the
   writer with the result, and a runner that goes without a look takes one when it finds a line that begins with `Careful: `.

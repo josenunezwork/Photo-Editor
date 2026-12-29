@@ -26,8 +26,10 @@ export type AskLiveEvent =
   /** The last step does not count. `why`: a sentence for the person. `cost`: said when another try costs something. */
   | { readonly kind: 'went back'; readonly why: string; readonly cost?: string; readonly to?: number }
   | { readonly kind: 'asks'; readonly question: string }
-  | { readonly kind: 'done'; readonly how: 'finished' | 'stopped' | 'gave up'; readonly words?: string };
+  | { readonly kind: 'done'; readonly how: 'finished' | 'stopped' | 'gave up'; readonly words?: string; /** Shown before the word that it is done. */ readonly doubts?: readonly AskLiveDoubt[] };
 
+/** Something the person should look at before they keep it: what, and, where there is one, a close picture (`doubts` of askLook/done.ts fit). */
+export interface AskLiveDoubt { readonly why: string; readonly name?: string; readonly picture?: AskLivePicture }
 export interface AskLiveStep { readonly words: string; readonly picture?: AskLivePicture; readonly state?: number }
 export interface AskLiveTile { readonly name: string; readonly is: 'waiting' | 'read' | 'made'; readonly picture?: AskLivePicture }
 export interface AskLiveNow {
@@ -40,10 +42,11 @@ export interface AskLiveNow {
   readonly places: readonly AskLivePlace[];
   /** All of the program that has arrived; a new try begins anew. */
   readonly text: string;
+  readonly doubts: readonly AskLiveDoubt[];
   readonly end: 'finished' | 'stopped' | 'gave up' | 'asks' | null;
 }
 
-export const NOTHING_LIVE: AskLiveNow = { line: '', beside: '', steps: [], tiles: [], places: [], text: '', end: null };
+export const NOTHING_LIVE: AskLiveNow = { line: '', beside: '', steps: [], tiles: [], places: [], text: '', doubts: [], end: null };
 
 export const ASK_LIVE_COPY = {
   reads: (who: string) => `${who} reads your wish`, stopped: 'Stopped. Everything is as it was.', gaveUp: 'It did not work. Everything is as it was.', finished: 'Done',
@@ -79,7 +82,7 @@ export function nextAskLive(now: AskLiveNow, event: AskLiveEvent): AskLiveNow {
     case 'done': {
       const line = event.words ?? { finished: ASK_LIVE_COPY.finished, stopped: ASK_LIVE_COPY.stopped, 'gave up': ASK_LIVE_COPY.gaveUp }[event.how];
       // What a stopped or failed job had made is gone: its pictures would say otherwise.
-      return event.how === 'finished' ? { ...now, line, beside: '', steps: behind(now), end: 'finished' } : { ...NOTHING_LIVE, line, text: now.text, end: event.how };
+      return event.how === 'finished' ? { ...now, line, beside: '', steps: behind(now), doubts: event.doubts ?? [], end: 'finished' } : { ...NOTHING_LIVE, line, text: now.text, end: event.how };
     }
   }
 }

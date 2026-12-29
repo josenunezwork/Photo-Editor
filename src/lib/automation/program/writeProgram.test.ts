@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/generalImage/capability/programBox';
+import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import type { PlatformAiSection } from '@/lib/platform/host/platformHost';
 
 import { askConnected, consentToWrite, writeProgram, type ProgramWriter } from './writeProgram';
@@ -63,13 +63,13 @@ it('goes back once when our own code finds a sign, also where nobody looks, and 
     ask: askConnected(aiThatSays(...replies), consentToWrite(writer, 'photo')), look: 'never', ...look('new.psd, new\nCareful: of 3 layers new.psd has 1 left.'), page: 'PAGE', task: { words: 'Blue, please', about: 'a.psd', pictures: 0 }, pictures: [],
     run: program => (program === 'bad()' ? Promise.reject(new ProgramBoxError('program', 'No.', 1, '')) : says(program)), onStep: () => undefined, signal: new AbortController().signal,
   });
-  await expect(ask(block('one()'), 'KEEP')).resolves.toMatchObject({ program: 'one()' });
+  await expect(ask(block('one()'), 'KEEP')).resolves.toMatchObject({ program: 'one()', doubts: [] });
   expect(sent[1]).toContain('Careful: of 3 layers');
   sent.length = 0;
-  await expect(ask(block('one()'), block('two()'))).resolves.toMatchObject({ program: 'two()' });
+  await expect(ask(block('one()'), block('two()'))).resolves.toMatchObject({ program: 'two()', doubts: ['Of 3 layers new.psd has 1 left.'] });
   expect(sent).toHaveLength(2);
   sent.length = 0;
-  await expect(ask(block('bad()'), block('bad()'), block('one()'), block('bad()'))).resolves.toMatchObject({ program: 'one()' });
+  await expect(ask(block('bad()'), block('bad()'), block('one()'), block('bad()'))).resolves.toMatchObject({ program: 'one()', doubts: ['Of 3 layers new.psd has 1 left.'] });
   expect(sent).toHaveLength(4);
 });
 

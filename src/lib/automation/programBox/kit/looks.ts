@@ -3,9 +3,9 @@
  * like any program, called by the app and by the runner that measures models (src/lib/automation/program/programLook.ts), so
  * that a measured writer sees what a person's own writer sees. `PAGE.md` does not name them.
  */
-import { PROGRAM_BOX_LIMITS } from '../../../../src/lib/automation/generalImage/capability/programBox';
-import { beginningOf } from '../../../../src/lib/automation/program/seenWords';
-import { groupsOf, isPicture, MANY, MOST_SEEN, namesOf, numbersFor, ON_A_SHEET } from '../../../../src/lib/automation/program/manyNames';
+import { PROGRAM_BOX_LIMITS } from '@/lib/automation/programBox/programBox';
+import { beginningOf } from '@/lib/automation/programBox/seenWords';
+import { groupsOf, isPicture, MANY, MOST_SEEN, namesOf, numbersFor, ON_A_SHEET } from '@/lib/automation/programBox/manyNames';
 import { OLD_WORDS, type Doc } from './kit';
 import { numberedSheets, oddInTable, smallOf, spread, type Numbered } from './many';
 import { signsInFile, signsInWords, type Signs } from './signs';

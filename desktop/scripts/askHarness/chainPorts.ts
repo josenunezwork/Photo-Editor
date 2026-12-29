@@ -11,7 +11,7 @@ import { FILL_HOLE } from '@/lib/fill/textureFill';
 
 import { saveHandImage } from '../../../scripts/hand/io';
 import { openLocalObjectModel } from '../../../scripts/marketplaceBatch/localObjectModel';
-import { resize } from '../../src/codeBox/kit/pictures';
+import { resize } from '@/lib/automation/programBox/kit/pictures';
 
 /** Haiku and Sonnet only: dollars for a million tokens in and out, list prices of 29 December 2026. A cached token costs a tenth to read, a quarter more to write. */
 const MODELS = { small: { name: 'claude-haiku-5-5', in: 0.1, out: 0.5 }, large: { name: 'claude-sonnet-5-6', in: 2, out: 10 } } as const;

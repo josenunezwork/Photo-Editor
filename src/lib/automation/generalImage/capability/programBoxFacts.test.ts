@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
 
-import { packBoxFrame, readBoxFrame, type ProgramBoxFacts } from './programBox';
+import { packBoxFrame, readBoxFrame, type ProgramBoxFacts } from '@/lib/automation/programBox/programBox';
 import { readProgramBoxFacts } from './programBoxFacts';
-import { runProgramInBox } from './programBoxRun';
+import { runProgramInBox } from '@/lib/automation/programBox/programBoxRun';
 
 type Entry = readonly [tag: number, value: string | number];
 

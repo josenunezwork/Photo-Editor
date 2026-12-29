@@ -30,3 +30,9 @@ it('plans only with commands that already stand in the program, not in its words
   expect(programPlan(text.slice(0, text.indexOf('setText'))).steps).toEqual(['Look at what is there']);
   expect(programPlan('KEEP').steps).toEqual([]);
 });
+
+it('hands on what is in doubt with the end, and forgets it when the next job begins', () => {
+  const done = readAskLive([...begun, { kind: 'done', how: 'finished', doubts: [{ why: 'Of 3 layers new.psd has 1 left.' }] }]);
+  expect(done.doubts).toHaveLength(1);
+  expect(nextAskLive(done, begun[0]!).doubts).toEqual([]);
+});

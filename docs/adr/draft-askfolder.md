@@ -12,7 +12,7 @@ Wishes that a program settles alone (lists, prices, words on cards) were right a
 What broke was seeing.
 
 ## What a writer is given now
-- **Every picture**, 192 pixels, forty on a sheet, up to 400; what is beyond that is named. Before it was the first forty.
+- **Every picture**, 192 pixels, forty on a sheet, up to 400 when this was measured and 200 since the join (draft-joinask.md); what is beyond that is named. Before it was the first forty.
   So more photos of a folder leave the device than before: whatever asks a person before sending must say “all photos, small”.
 - **A number drawn on each**: the one in its file name when that is unique, else its place in `files`. A second set of numbers
   beside the person's own came back in answers.

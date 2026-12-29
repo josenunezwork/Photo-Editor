@@ -12,6 +12,7 @@ import { AskLivePlaces } from './AskLivePlaces';
 import { useSteadyLine } from './useAskLive';
 
 const COPY = {
+  doubts: 'Please look at this before you keep it',
   stop: 'Stop', plan: 'What it is going to do', before: 'So far', program: 'Show the Program', files: 'Your files', more: (count: number) => `and ${String(count)} more`,
   tile: { waiting: 'waiting', read: 'in hand', made: 'done' }, goTo: (words: string) => `Show “${words}”`,
 } as const;
@@ -30,6 +31,19 @@ export function AskLive({ documentId, now, onShow, onStop, sources }: Readonly<{
   return (
     <section className="flex flex-col gap-3" data-ask-live={now.end ?? 'working'}>
       <AskLivePlaces documentId={documentId} isOver={isOver} places={now.places} />
+      {now.doubts.length > 0 ? (
+        <div className="rounded-floating bg-panel-raised p-3" data-ask-live-doubts="true" role="alert">
+          <p className="mb-1 text-[13px] leading-[18px] text-primary">{COPY.doubts}</p>
+          <ul className={`${SMALL} flex max-h-56 flex-col gap-2 overflow-y-auto text-primary`}>
+            {now.doubts.map(({ name, picture, why }, index) => (
+              <li className="flex flex-col gap-1" key={index}>
+                <span className="[overflow-wrap:anywhere]">{name === undefined ? why : `${name}: ${why}`}</span>
+                {picture ? <AskLivePictureView className="max-h-32 w-full rounded bg-inset object-contain" label="" load={picture} /> : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       <div className="flex min-h-7 items-center gap-2">
         <EnergyMark view={isOver ? ENERGY_REST : energyView('working')} />
         <p className="min-w-0 flex-1 text-[13px] leading-[18px] text-primary [overflow-wrap:anywhere]" role="status"><span className="mo-light block" key={line}>{line}</span></p>

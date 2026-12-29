@@ -1,5 +1,5 @@
 /** What a program is handed of the open picture, and its new layers as a draft: shown without History, kept as one step. */
-import { plainBoxText, type ProgramBoxOpenPicture, type ProgramBoxResult } from '@/lib/automation/generalImage/capability/programBox';
+import { plainBoxText, type ProgramBoxOpenPicture, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import { replaceLayers, type Document } from '@/model/Document';
 import { createId, createRasterLayer, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';

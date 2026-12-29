@@ -1,12 +1,12 @@
 /** The finished pictures of a program, each with what it is compared with: what the one who looks at them is handed. */
 import type { Finished } from '@/lib/automation/askLook/look';
-import type { ProgramBoxGiven, ProgramBoxResult } from '@/lib/automation/generalImage/capability/programBox';
-import { sourceOf } from '@/lib/automation/program/manyNames';
+import type { ProgramBoxGiven, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import { sourceOf } from '@/lib/automation/programBox/manyNames';
 
-import type { Picture } from '../../src/codeBox/kit/pictures';
-import { makeCommands } from '../../src/codeBox/kit/commands';
-import type { Doc } from '../../src/codeBox/kit/kit';
-import { bothOf, difference, drawn, sheetOf, smaller } from '../../src/codeBox/kit/looks';
+import type { Picture } from '@/lib/automation/programBox/kit/pictures';
+import { makeCommands } from '@/lib/automation/programBox/kit/commands';
+import type { Doc } from '@/lib/automation/programBox/kit/kit';
+import { bothOf, difference, drawn, sheetOf, smaller } from '@/lib/automation/programBox/kit/looks';
 import { filesIn, readGiven } from './wishFolder';
 
 /** More than these are not looked at one by one; that is said, never passed over. */

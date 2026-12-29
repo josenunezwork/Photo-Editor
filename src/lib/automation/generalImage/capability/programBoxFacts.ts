@@ -5,7 +5,7 @@ import { PNG_SIGNATURE } from '@/lib/image/encodedDimensions';
 import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import { isTiffSignature } from '@/lib/image/openableImageFile';
 
-import { startsAsPhotoshopFile, type ProgramBoxFacts, type ProgramBoxGiven } from './programBox';
+import { startsAsPhotoshopFile, type ProgramBoxFacts, type ProgramBoxGiven } from '@/lib/automation/programBox/programBox';
 
 /** In a JPEG and a PNG the camera data lies before the picture. */
 const HEAD_BYTES = 512 * 1024;

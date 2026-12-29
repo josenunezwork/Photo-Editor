@@ -2,7 +2,7 @@
  * Signs that a program did something else than it says, told by our own code from the files it made, for no tokens. A sign is
  * no verdict: its writer is shown it and decides, because a complete set, a hidden price or an emptied file can be wanted.
  */
-import { CAREFUL } from '../../../../src/lib/automation/program/seenWords';
+import { CAREFUL } from '@/lib/automation/programBox/seenWords';
 import type { Doc, Layer } from './kit';
 
 export interface Signs {

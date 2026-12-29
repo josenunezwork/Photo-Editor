@@ -49,7 +49,7 @@ const CleanPage = retryableSurface(async () => ({ default: (await import('@/ui/c
 const AddLight = retryableSurface(async () => ({ default: (await import('@/ui/canvas/light-lazy/AddLightDialog')).AddLightDialog }), 'Add Light', 'dialog', { rows: 4 });
 const PaintByNumbers = retryableSurface(async () => ({ default: (await import('@/ui/canvas/paint-by-numbers-lazy/PaintByNumbersDialog')).PaintByNumbersDialog }), 'Paint by Numbers', 'dialog', { rows: 5 });
 const Screenshot = retryableSurface(async () => ({ default: (await import('@/ui/canvas/screenshot-lazy/ScreenshotDialog')).ScreenshotDialog }), 'Screenshot', 'dialog', { rows: 5 });
-const ProgramBox = retryableSurface(async () => ({ default: (await import('@/ui/canvas/program-box-lazy/ProgramBoxWindow')).ProgramBoxWindow }), 'Run a Program', 'dialog', { rows: 4 });
+const ProgramBox = retryableSurface(async () => ({ default: (await import('@/ui/canvas/program-box-lazy/ProgramBoxWindow')).ProgramBoxWindow }), 'Ask', 'dialog', { rows: 4 });
 const LineUpPhotos = retryableSurface(async () => ({ default: (await import('@/ui/canvas/line-up-lazy/LineUpPhotosDialog')).LineUpPhotosDialog }), 'Line Up Photos', 'dialog', { rows: 4 });
 const RestoreOldPhoto = retryableSurface(async () => ({ default: (await import('@/ui/canvas/restore-old-photo-lazy/RestoreOldPhotoDialog')).RestoreOldPhotoDialog }), 'Restore Old Photo', 'dialog', { rows: 5 });
 const ColorOldPhoto = retryableSurface(async () => ({ default: (await import('@/ui/canvas/color-old-photo-lazy/ColorOldPhotoDialog')).ColorOldPhotoDialog }), 'Color an Old Photo', 'dialog', { rows: 5 });

@@ -7,7 +7,7 @@
  * turn's grant (desktopCliProviderTurn.ts): it is minted only in the person's click on the window that shows what is sent, for
  * one wish, one photo and one model, and each turn is spent before it leaves.
  */
-import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/generalImage/capability/programBox';
+import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import {
   consumeDesktopCliProviderGrantV1, DESKTOP_CLI_PROVIDER_GRANT_V1, DESKTOP_CLI_PROVIDER_MAX_PROMPT_LENGTH_V1, DESKTOP_CLI_PROVIDER_TIMEOUT_MS_V1,
   desktopCliProviderSourcesV1, mintDesktopCliProviderGrantV1, settlingDesktopCliAiV1, type DesktopCliSourceV1,
@@ -16,7 +16,7 @@ import type { PlatformAiSection } from '@/lib/platform/host/platformHost';
 
 import type { Look } from './programLook';
 import { happenedIn, keptIn, picturesFor, programIn, PROGRAMS_AFTER_A_LOOK, PROGRAMS_FOR_A_WISH, promptFor, turnsFor, WRITER_SYSTEM, type EarlierTry, type ProgramTask, type SeenPicture } from './programTask';
-import { signsOf } from './seenWords';
+import { signForPerson, signsOf } from '@/lib/automation/programBox/seenWords';
 import { gearOf } from './writerGears';
 
 export { desktopCliProviderSourcesV1 as programWriters, type DesktopCliSourceV1 as ProgramWriter };
@@ -73,15 +73,15 @@ export interface WishJob {
   readonly onStep: (step: 'writing' | 'mending' | 'running' | 'looking') => void;
   readonly signal: AbortSignal;
 }
-export interface WrittenProgram { readonly program: string; readonly outcome: ProgramBoxOutcome }
+export interface WrittenProgram { readonly program: string; readonly outcome: ProgramBoxOutcome; /** What our own code still finds odd about it, for the person. Not what its writer was asked about and stands by: most signs mean what was wanted. */ readonly doubts: readonly string[] }
 
 /** Text without a program: nothing of it runs, and its writer is told so. */
 const NO_PROGRAM = 'Nothing ran: your answer held no whole ```js block. Answer with the program alone; to refuse or ask, let the program say it with `answer`.';
 
 /** The program that counts, with what it gave. Throws the last program's `ProgramBoxError` when none came to an answer, or a `WriterError`. */
 export async function writeProgram({ ask, look, lookAt, onStep, page, pictures, run, signal, task }: WishJob): Promise<WrittenProgram> {
-  const earlier: EarlierTry[] = [], answered = new Map<number, WrittenProgram>();
-  let failure: ProgramBoxError | WriterError = new WriterError('no-program');
+  const doubtsIn = (signs: readonly string[]): string[] => signs.map(signForPerson), earlier: EarlierTry[] = [], answered = new Map<number, WrittenProgram>();
+  let unsettled: readonly string[] = [], failure: ProgramBoxError | WriterError = new WriterError('no-program');
   for (let left = PROGRAMS_FOR_A_WISH; ;) {
     const isCheck = answered.size > 0;
     onStep(answered.has(earlier.length) ? 'looking' : earlier.length > 0 ? 'mending' : 'writing');
@@ -99,17 +99,18 @@ export async function writeProgram({ ask, look, lookAt, onStep, page, pictures, 
         const outcome = await run(program);
         if (outcome.answer) {
           if (look === 'never') {
-            // The one mend after a sign is the last: it counts when it comes to an answer.
-            const seenByUs = answered.size === 0 ? await lookAt(outcome).catch(() => null) : null;
+            const seenByUs = await lookAt(outcome).catch(() => null), signs = signsOf(seenByUs?.words ?? '');
             if (signal.aborted) throw new WriterError('cancelled');
-            if (!seenByUs || signsOf(seenByUs.words).length === 0) return { program, outcome };
-            answered.set(number, { program, outcome });
+            // The one mend after a sign is the last: it counts when it comes to an answer, and what is odd about it is the person's to see.
+            if (!seenByUs || signs.length === 0 || answered.size > 0) return { program, outcome, doubts: doubtsIn(signs) };
+            answered.set(number, { program, outcome, doubts: [] });
+            unsettled = doubtsIn(signs);
             left = 1;
             earlier.push({ program, happened: seenByUs.words, pictures: pictures.length > 0 ? seenByUs.pictures : [] });
             continue;
           }
           if (answered.size === 0) left = PROGRAMS_AFTER_A_LOOK;
-          answered.set(number, { program, outcome });
+          answered.set(number, { program, outcome, doubts: [] });
         } else failure = new WriterError('not-kept');
         ({ pictures: seen, words: happened } = await lookAt(outcome));
       } catch (error) {
@@ -121,7 +122,7 @@ export async function writeProgram({ ask, look, lookAt, onStep, page, pictures, 
     earlier.push({ program, happened, pictures: pictures.length > 0 ? seen : [] });
     if (left > 0 || (answered.size > 1 && answered.has(number))) continue;
     // The mend after a sign failed: the result it was about is still there for the person, who sees it before anything is kept.
-    if (look === 'never' && answered.size > 0) return [...answered.values()].at(-1)!;
+    if (look === 'never' && answered.size > 0) return { ...[...answered.values()].at(-1)!, doubts: unsettled };
     // Its writer looked at the only result, would not keep it, and made no better one.
     if (answered.size === 1 && !answered.has(number)) throw new WriterError('not-kept');
     if (answered.size === 0) throw failure;

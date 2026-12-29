@@ -1,6 +1,6 @@
 /** What a program is handed of the chosen files, and its results that are no layers: named by `ProgramBoxResults`, never like a file that was handed in, and saved by a press. */
-import { leftAlone } from '@/lib/automation/program/manyNames';
-import { ProgramBoxError, type ProgramBoxGiven, type ProgramBoxResult } from '@/lib/automation/generalImage/capability/programBox';
+import { leftAlone } from '@/lib/automation/programBox/manyNames';
+import { ProgramBoxError, type ProgramBoxGiven, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import { decodeBlobToImageData, type ExportFormat } from '@/lib/export/exportFormats';
 import { encodeInWorker } from '@/lib/export/encoderWorker';
 import { saveToDownloads } from '@/lib/export/saveToDownloads';

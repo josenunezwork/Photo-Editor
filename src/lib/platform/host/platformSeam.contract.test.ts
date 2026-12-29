@@ -1,8 +1,8 @@
 // Drift check for the platform seam. Features are built once in `src/` against capabilities; only
 // `src/lib/platform/host/` and `desktop/` know which platform they run on. This walks the tracked
 // files of `src` and `desktop` (which may not exist yet) and fails on a platform test in feature
-// code, a `desktop/` import of anything in `src/` but the bridge contract, or UI files in
-// `desktop/`. (A channel without both parsers fails typecheck.) The check is name-based: a computed name such as
+// code, a `desktop/` import of anything in `src/` but the bridge contract and the shared part of the program box, or UI
+// files in `desktop/`. (A channel without both parsers fails typecheck.) The check is name-based: a computed name such as
 // `window['gimpshop' + 'Desktop']` evades it, as it would any lint rule.
 
 import { execFileSync } from 'node:child_process';
@@ -22,6 +22,10 @@ export interface SeamFile {
 
 const HOST_DIR = 'src/lib/platform/host/';
 const CONTRACT = 'src/lib/platform/host/desktopBridgeContract';
+/** What both sides of the program box read: its contract and its kit. `place.test.ts` in it proves that it reaches nothing impure. */
+const PROGRAM_BOX_PLACE = 'src/lib/automation/programBox/';
+/** They measure models and attack the box from a developer's shell, run the app's own loop for it, and are in no build. */
+const MEASURING_SCRIPTS = ['desktop/scripts/askHarness/', 'desktop/scripts/codeBoxAttacks/'];
 const CODE_FILE = /\.(?:[cm]?[jt]sx?)$/u;
 // The seam guards production code; a unit test or Vitest-only test fixture may install a host to exercise a capability.
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/u;
@@ -82,13 +86,15 @@ export function scanPlatformSeam(files: readonly SeamFile[]): string[] {
     } else if (file.path.startsWith('desktop/')) {
       if (/\.(?:tsx|jsx|html|css)$/u.test(file.path)) violations.push(`${file.path}: UI belongs in src/, not desktop/`);
       if (!CODE_FILE.test(file.path)) continue;
-      const code = codeOnly(file.text);
+      const code = codeOnly(file.text), isMeasuring = MEASURING_SCRIPTS.some(folder => file.path.startsWith(folder));
       for (const match of code.matchAll(IMPORT_SPECIFIER)) {
         const specifier = match[1]!;
-        const target = specifier.startsWith('.') ? posix.normalize(posix.join(posix.dirname(file.path), specifier)) : specifier;
+        const target = specifier.startsWith('.') ? posix.normalize(posix.join(posix.dirname(file.path), specifier)) : specifier.replace(/^@\//u, 'src/');
+        if (!isMeasuring && MEASURING_SCRIPTS.some(folder => target.startsWith(folder))) violations.push(`${file.path}: imports ${specifier}; the measuring scripts are in no build`);
+        if (isMeasuring || target.startsWith(PROGRAM_BOX_PLACE)) continue;
         const reachesSrc = target.startsWith('src/') || specifier.startsWith('@/');
         if (reachesSrc && target.replace(/\.(?:ts|js)$/u, '') !== CONTRACT) {
-          violations.push(`${file.path}: imports ${specifier}; desktop/ may import only the bridge contract from src/`);
+          violations.push(`${file.path}: imports ${specifier}; desktop/ may import only the bridge contract and ${PROGRAM_BOX_PLACE} from src/`);
         }
       }
     }
@@ -138,6 +144,8 @@ describe('platform seam drift check', () => {
     { path: 'src/lib/automation/project/jobs/projectMethodTestFixtures.ts', text: "import { vi } from 'vitest';\nimport { installPlatformHost, webPlatformHost } from '@/lib/platform/host/platformHost';\nvi.fn(); installPlatformHost(webPlatformHost);" },
     { path: 'desktop/src/ipcRouter.ts', text: "import { parseRequest } from '../../src/lib/platform/host/desktopBridgeContract';\nimport { app } from 'electron';" },
     { path: 'desktop/src/sections/folders.ts', text: "import { DESKTOP_MAX_FILES } from '../../../src/lib/platform/host/desktopBridgeContract.ts';" },
+    { path: 'desktop/src/codeBox/worker.ts', text: "import { makeCommands } from '../../../src/lib/automation/programBox/kit/commands';" },
+    { path: 'desktop/scripts/askHarness/runWishes.ts', text: "import { writeProgram } from '@/lib/automation/program/writeProgram';" },
   ];
 
   it('passes a clean synthetic list', () => {
@@ -168,6 +176,10 @@ describe('platform seam drift check', () => {
     ['a type-only vitest fixture file naming installPlatformHost', { path: 'src/lib/automation/project/jobs/projectMethodTestFixtures.ts', text: "import type { Mock } from 'vitest';\ninstallPlatformHost(fakeHost);" }],
     ['a desktop import of src/ui', { path: 'desktop/src/main.ts', text: "import { App } from '../../src/ui/App';" }],
     ['a desktop alias import of src', { path: 'desktop/src/main.ts', text: "import { x } from '@/lib/platform/fsAccess';" }],
+    ['a desktop import beside the shared part of the program box', { path: 'desktop/src/codeBox/host.ts', text: "import { writeProgram } from '../../../src/lib/automation/program/writeProgram';" }],
+    ['a desktop import that only passes through the shared part', { path: 'desktop/src/codeBox/host.ts', text: "import { x } from '../../../src/lib/automation/programBox/../program/writeProgram';" }],
+    ['an import from the app by a build script', { path: 'desktop/scripts/buildBatch.ts', text: "import { x } from '@/lib/automation/program/writeProgram';" }],
+    ['a measuring script in the app', { path: 'desktop/src/main.ts', text: "import { x } from '../scripts/askHarness/runWishes';" }],
     ['a desktop tsx file', { path: 'desktop/x.tsx', text: '' }],
     ['a desktop css file', { path: 'desktop/src/window.css', text: '' }],
   ])('fails on %s', (_label, bad) => {

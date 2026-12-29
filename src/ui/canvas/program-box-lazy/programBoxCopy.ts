@@ -1,12 +1,12 @@
-import type { ProgramBoxError } from '@/lib/automation/generalImage/capability/programBox';
-import { isPicture, MOST_SEEN } from '@/lib/automation/program/manyNames';
+import type { ProgramBoxError } from '@/lib/automation/programBox/programBox';
+import { isPicture, MOST_SEEN } from '@/lib/automation/programBox/manyNames';
 import { turnsFor } from '@/lib/automation/program/programTask';
 import type { ProgramWriter, WriterTrouble } from '@/lib/automation/program/writeProgram';
 import { gearOf } from '@/lib/automation/program/writerGears';
 
 export const PROGRAM_BOX_COPY = {
-  title: 'Run a Program', cancel: 'Cancel', keep: 'Keep', run: 'Run', stop: 'Stop', save: 'Save', saveAll: 'Save All',
-  about: 'The program runs in a closed box on this Mac. It sees only what you hand it, and nothing changes until you keep it.',
+  title: 'Ask', cancel: 'Cancel', keep: 'Keep', run: 'Run', stop: 'Stop', save: 'Save', saveAll: 'Save All',
+  about: 'Ask works in a closed box on this Mac. It sees only what you hand it, and nothing changes until you keep it.',
   program: 'Program', photo: 'This Photo', running: 'Working', files: 'Files…', results: 'Results', shown: 'New layers shown',
   wish: 'What should happen?', on: 'Use on', someFiles: (count: number) => (count === 1 ? '1 File' : `${String(count)} Files`), writer: 'Written by', write: 'Send and Try', picture: (count: number) => (count === 1 ? 'Send this small picture, too' : 'Send these small pictures, too'), showSent: 'Show All That Is Sent', adds: 'Claude’s own program on this Mac adds the e-mail address of your account and which system this Mac runs, as it does with everything you ask it.',
   looking: 'Looking at the result', writing: 'Writing the program', mending: 'Mending the program', showProgram: 'Show the Program', ownProgram: 'Write a Program Yourself',
@@ -32,6 +32,13 @@ export function sentWords(writer: ProgramWriter, files: readonly { readonly name
   const why = look === 'never' ? 'If the program has to look closer, has a mistake, or its result looks wrong to the app' : `So that ${name} can check the result`;
   const back = ['what it printed (this can hold words, sizes and dates from your files)', 'the layers and words of what it made', ...(pictures > 0 ? ['small pictures of it, with the changed part close up'] : [])];
   return `${name} gets ${what}, with your own sign-in. The ${files ? 'files themselves stay' : 'photo itself stays'} on this Mac.\n${why}, this goes back, too, at most ${String(turnsFor(look) - 1)} times: ${back.slice(0, -1).join(', ')} and ${back.at(-1)!}.`;
+}
+
+/** What a program says at its end, without a “done” in front: the window says that itself. */
+export function plainSay(say: string): string {
+  const words = say.replace(/^\s*done\s*(?:[.!:,;–—]+\s*|$)/iu, '').trim();
+  // A name of a file keeps its small letter.
+  return /^\p{Ll}+(?:[\s,:]|$)/u.test(words) ? `${words.charAt(0).toUpperCase()}${words.slice(1)}` : words;
 }
 
 const WRITER_TROUBLES: Readonly<Record<WriterTrouble, string>> = {

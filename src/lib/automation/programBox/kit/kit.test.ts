@@ -1,7 +1,7 @@
 import { beforeEach, expect, it } from 'vitest';
 import { readPsd, writePsdUint8Array, type Layer as PsdLayer } from 'ag-psd';
 
-import { packBoxFrame, readBoxFrame } from '../../../../src/lib/automation/generalImage/capability/programBox';
+import { packBoxFrame, readBoxFrame } from '@/lib/automation/programBox/programBox';
 
 import { makeCommands } from './commands';
 import { joinPsd, splitPsd, type LayerRecord } from './container';
@@ -238,7 +238,7 @@ function photoOf(boxes: readonly (readonly [left: number, top: number, width: nu
     const dark = boxes.reduce((most, [left, top, w, h]) => { const off = Math.hypot(Math.max(left + 8 - x, 0, x - left - w - 8), Math.max(top + 8 - y, 0, y - top - h - 8)); return Math.max(most, 0.25 * Math.max(0, 1 - off / 24)); }, 0);
     return [220, 214, 206].map((value) => (value - x / 20 - y / 20) * (1 - dark));
   });
-  return change(light, (r, g, b, _a, x, y) => { const on = boxes.findLast(([left, top, w, h]) => x >= left && y >= top && x < left + w && y < top + h); return on ? [1, 3, 5].map((at) => Number.parseInt(on[4].slice(at, at + 2), 16)) : [r, g, b]; });
+  return change(light, (r, g, b, _a, x, y) => { const on = [...boxes].reverse().find(([left, top, w, h]) => x >= left && y >= top && x < left + w && y < top + h); return on ? [1, 3, 5].map((at) => Number.parseInt(on[4].slice(at, at + 2), 16)) : [r, g, b]; });
 }
 
 it('finds things without their shadows, a gray one on a gray ground too, and the clasp on a bag', () => {

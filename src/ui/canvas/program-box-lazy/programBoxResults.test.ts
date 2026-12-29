@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { packBoxFrame, ProgramBoxError } from '@/lib/automation/generalImage/capability/programBox';
-import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/generalImage/capability/programBoxRun';
+import { packBoxFrame, ProgramBoxError } from '@/lib/automation/programBox/programBox';
+import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
 
+import { plainSay } from './programBoxCopy';
 import { leavingOutUnread, saveResults } from './programBoxResults';
 
 const downloads = vi.hoisted(() => ({ open: 0, most: 0, names: [] as string[] }));
@@ -54,4 +55,8 @@ describe('a program on the open photo', () => {
     expect(await runWith({ say: 'failed', line: 123_456, detail: '\u202ea\n\nb' })).toMatchObject({ line: null, detail: 'a\n\nb' });
     expect(await runWith({ say: 'failed', line: 2, detail: '' })).toMatchObject({ line: 2 });
   });
+});
+
+it('takes a “done” away from what a program says, and leaves the name of a file alone', () => {
+  expect(['done', 'Done. In each file the wood is new.', 'done: sorted by price', 'done with 5 photos', 'mug.psd is first now.', 'All are sorted.'].map(plainSay)).toEqual(['', 'In each file the wood is new.', 'Sorted by price', 'Done with 5 photos', 'mug.psd is first now.', 'All are sorted.']);
 });

@@ -3,11 +3,11 @@
 // commands of the kit (kit/PAGE.md), and speaks with the app in frames. Nothing here is trusted by the app: a program can change every
 // object it finds. The walls that hold are the process around this worker (electron.ts) and `checkResultHead`.
 
-import { packBoxFrame, PROGRAM_BOX_LIMITS, readBoxFrame, type ProgramBoxFacts, type ProgramBoxFolder } from '../../../src/lib/automation/generalImage/capability/programBox';
+import { packBoxFrame, PROGRAM_BOX_LIMITS, readBoxFrame, type ProgramBoxFacts, type ProgramBoxFolder } from '../../../src/lib/automation/programBox/programBox';
 
-import { makeCommands } from './kit/commands';
-import type { KitFolder, KitResult, Lettering } from './kit/folder';
-import type { Picture } from './kit/pictures';
+import { makeCommands } from '../../../src/lib/automation/programBox/kit/commands';
+import type { KitFolder, KitResult, Lettering } from '../../../src/lib/automation/programBox/kit/folder';
+import type { Picture } from '../../../src/lib/automation/programBox/kit/pictures';
 
 /** False only in the build of the attacks (codeBoxAttacks/run.mjs), which tests the walls behind this one alone. */
 declare const PROGRAM_BOX_INNER_WALL: boolean;

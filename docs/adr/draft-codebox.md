@@ -5,7 +5,7 @@ to let Ask reach for code where code helps. It goes live only if lane askcode fi
 
 ## What may now happen
 - Only in the Mac app, and only when it was started with `--program-box`: a person runs a JavaScript program from
-  Layer ▸ Run a Program… on the open picture, or on up to 200 files.
+  Layer ▸ Ask About Files… on the open picture, or on up to 200 files.
 - The program is handed a list of names, photos, Photoshop files or texts, or the open picture, and asks for one after
   the other. It gives back layers, pictures, texts, changed copies, new names for files, and an answer in words.
 - New layers are a draft on the canvas. Keep is one step of History; Undo takes it back. Everything else is saved by a

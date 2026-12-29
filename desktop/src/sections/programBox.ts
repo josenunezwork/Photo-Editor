@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { totalmem } from 'node:os';
 import * as nodePath from 'node:path';
 
-import { PROGRAM_BOX_LIMITS } from '../../../src/lib/automation/generalImage/capability/programBox';
+import { PROGRAM_BOX_LIMITS } from '../../../src/lib/automation/programBox/programBox';
 import { openBoxPage } from '../codeBox/electron';
 import { ProgramBox } from '../codeBox/host';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';

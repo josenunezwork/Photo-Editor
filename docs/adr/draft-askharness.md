@@ -7,7 +7,7 @@ on the owner's order to measure any model on the same wishes.
 - `desktop/scripts/askHarness/runWishes.ts`, started by hand, takes a wish the app's own way (lane askone, 29 December): the
   looks, the words, the loop, the row for the model (`src/lib/automation/program`) and the start of the person's `claude`
   (`desktop/src/sections/ai.ts`) are the app's. For a model the app has no door to, any command can be named instead.
-- The writer reads the wish, the page of commands (`desktop/src/codeBox/kit/PAGE.md`), a small picture (640 pixels for one
+- The writer reads the wish, the page of commands (`src/lib/automation/programBox/kit/PAGE.md`), a small picture (640 pixels for one
   file, a sheet of at most forty small ones for several; also of Photoshop files, as they show), and of Photoshop files the
   short list of layers, with their names, places and texts. The box makes both (`kit/looks.ts`).
 - Of a text file it reads up to 60 lines or 4,000 letters, of everything together as much as the box prints (8,000 letters), and
@@ -28,7 +28,7 @@ on the owner's order to measure any model on the same wishes.
   (0x9003) or nothing. **Place, owner, camera and serial numbers are not given:** the app reads these five facts itself and
   hands over only them (`programBoxRun.ts`), and a photo goes into the box as pixels. A Photoshop file still goes in whole,
   with whatever its maker wrote into it.
-- Of one photo alone the writer is also told what stands on its even ground (`desktop/src/codeBox/kit/things.ts`): number,
+- Of one photo alone the writer is also told what stands on its even ground (`src/lib/automation/programBox/kit/things.ts`): number,
   place, size and average color, found by our code on this Mac, with the numbers drawn on the small picture. This is no more
   than the picture shows. In a room or on a set table nothing is listed, and the command says why.
 - What the writer reads goes to its provider, on the account of whoever starts the run. The wishes are made-up files.

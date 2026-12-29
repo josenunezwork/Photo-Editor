@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 
-import type { ProgramBoxResult } from '@/lib/automation/generalImage/capability/programBox';
+import type { ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 
 import { PROGRAM_BOX_COPY as COPY } from './programBoxCopy';
 import { isPhotoFile } from './programBoxResults';

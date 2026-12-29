@@ -10,6 +10,8 @@
 import { isRecord } from '@/lib/guards';
 import type { ProgramBoxFailureCode } from '@/lib/platform/host/programBoxFailures';
 
+export type { ProgramBoxFailureCode };
+
 export const PROGRAM_BOX_LIMITS = Object.freeze({
   programBytes: 256 * 1024,
   headerBytes: 1024 * 1024,

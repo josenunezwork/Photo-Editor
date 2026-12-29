@@ -1,5 +1,5 @@
 /** Folders of more files than anyone reads one by one, in words: which result comes from which file, files that are alike as a group, and what was left alone. Used in the closed box and around it. */
-import type { ProgramBoxResult } from '@/lib/automation/generalImage/capability/programBox';
+import type { ProgramBoxResult } from './programBox';
 
 /** More pictures than this are shown small, forty on a sheet, each with its number. */
 export const MANY = 12;

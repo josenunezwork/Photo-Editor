@@ -1,7 +1,7 @@
 /** What the program window tells the view of the work (askLiveEvents.ts): each event when the thing has happened. */
 import type { AskLiveBox, AskLiveEvent } from '@/lib/automation/askLive/askLiveEvents';
 import { programPlan } from '@/lib/automation/askLive/programSteps';
-import type { ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/generalImage/capability/programBox';
+import type { ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import type { WishJob } from '@/lib/automation/program/writeProgram';
 import { countNoun } from '@/lib/shell/copyFormat';
 

@@ -1,4 +1,4 @@
-/** Why a program in the program box (src/lib/automation/generalImage/capability/programBox.ts) gave no result. The bridge to the Mac app carries these words and no others. */
+/** Why a program in the program box (src/lib/automation/programBox/programBox.ts) gave no result. The bridge to the Mac app carries these words and no others. */
 export const PROGRAM_BOX_FAILURES = [
   /** The program has a mistake: it does not parse, or it threw. */
   'program',

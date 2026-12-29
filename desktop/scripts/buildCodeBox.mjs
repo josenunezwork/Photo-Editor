@@ -14,7 +14,7 @@ export async function buildCodeBox(outdir = CODE_BOX_OUT, { innerWall = true } =
   const shared = { bundle: true, minify: true, legalComments: 'none', logLevel: 'warning', logOverride: { 'empty-import-meta': 'silent' }, outdir, absWorkingDir: DESKTOP };
   await Promise.all([
     build({ ...shared, entryPoints: ['src/codeBox/pagePreload.ts'], platform: 'node', format: 'cjs', external: ['electron'] }),
-    build({ ...shared, entryPoints: ['src/codeBox/worker.ts'], platform: 'browser', format: 'iife', target: 'chrome140', define: { PROGRAM_BOX_INNER_WALL: String(innerWall), 'import.meta.env.DEV': 'false' }, inject: ['src/codeBox/kit/bytesForJpeg.ts'] }),
+    build({ ...shared, entryPoints: ['src/codeBox/worker.ts'], platform: 'browser', format: 'iife', target: 'chrome140', define: { PROGRAM_BOX_INNER_WALL: String(innerWall), 'import.meta.env.DEV': 'false' }, inject: ['../src/lib/automation/programBox/kit/bytesForJpeg.ts'] }),
   ]);
 }
 

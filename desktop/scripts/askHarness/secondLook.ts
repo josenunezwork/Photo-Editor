@@ -7,11 +7,11 @@ import { join } from 'node:path';
 
 import { doneNote, doubtsOf, type DoneNote, type MadeFile } from '@/lib/automation/askLook/done';
 import { lookAt, type Looked } from '@/lib/automation/askLook/look';
-import type { ProgramBoxOutcome } from '@/lib/automation/generalImage/capability/programBox';
-import { sourceOf } from '@/lib/automation/program/manyNames';
+import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
+import { sourceOf } from '@/lib/automation/programBox/manyNames';
 
 import { saveHandImage } from '../../../scripts/hand/io';
-import type { Picture } from '../../src/codeBox/kit/pictures';
+import type { Picture } from '@/lib/automation/programBox/kit/pictures';
 import { askClaude } from './chainPorts';
 import { finishedOf } from './finished';
 import { filesIn } from './wishFolder';

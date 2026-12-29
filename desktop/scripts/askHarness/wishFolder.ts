@@ -2,10 +2,10 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import type { ProgramBoxFacts, ProgramBoxGiven, ProgramBoxOutcome } from '@/lib/automation/generalImage/capability/programBox';
+import type { ProgramBoxFacts, ProgramBoxGiven, ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import { readProgramBoxFacts } from '@/lib/automation/generalImage/capability/programBoxFacts';
 
-import { leftAlone } from '@/lib/automation/program/manyNames';
+import { leftAlone } from '@/lib/automation/programBox/manyNames';
 
 import { loadHandImage, saveHandImage } from '../../../scripts/hand/io';
 

@@ -1,14 +1,14 @@
 /**
  * The two looks a writer gets, for the app and for the runner that measures models: the files before it writes, and what its
- * program made of them. The looking itself runs in the closed box (desktop/src/codeBox/kit/looks.ts), so no Photoshop file is
+ * program made of them. The looking itself runs in the closed box (src/lib/automation/programBox/kit/looks.ts), so no Photoshop file is
  * opened outside it; here is only what is handed over and the words around it.
  */
-import type { ProgramBoxGiven, ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/generalImage/capability/programBox';
-import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/generalImage/capability/programBoxRun';
+import type { ProgramBoxGiven, ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
 
-import { groupsOf, isPicture, MANY, MOST_SEEN, movesInWords, namesOf, numbersFor, sourceOf, touchedBy } from './manyNames';
+import { groupsOf, isPicture, MANY, MOST_SEEN, movesInWords, namesOf, numbersFor, sourceOf, touchedBy } from '@/lib/automation/programBox/manyNames';
 import type { SeenPicture } from './programTask';
-import { beginningOf } from './seenWords';
+import { beginningOf } from '@/lib/automation/programBox/seenWords';
 
 export interface Look { readonly words: string; readonly pictures: readonly SeenPicture[] }
 type Read = (name: string) => Promise<ProgramBoxGiven | null>;

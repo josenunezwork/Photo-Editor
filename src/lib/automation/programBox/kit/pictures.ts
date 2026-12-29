@@ -1,5 +1,5 @@
 /** Pictures as the kit hands them round: straight RGBA bytes that know where on the canvas they lie. */
-import { resampleRgbaCatmullRom } from '@/lib/automation/generalImage/detailTransfer';
+import { resample, type Rgba } from './resample';
 import { nearestBackgroundColourLabel } from '@/lib/selection/subjectBackgroundColours';
 
 export interface Picture { readonly width: number; readonly height: number; readonly left: number; readonly top: number; readonly data: Uint8ClampedArray<ArrayBuffer> }
@@ -125,10 +125,10 @@ export function resize(picture: Picture, to: { readonly width?: number; readonly
   if (!Number.isFinite(Math.min(across, down)) || Math.min(across, down) <= 0) throw new Error('resize needs a width, a height or both, in pixels.');
   const both = Number.isFinite(across) && Number.isFinite(down), scale = both && fit === 'cover' ? Math.max(across, down) : Math.min(across, down);
   const width = Math.max(1, Math.round(picture.width * (both && fit === 'stretch' ? across : scale))), height = Math.max(1, Math.round(picture.height * (both && fit === 'stretch' ? down : scale)));
-  let now: Parameters<typeof resampleRgbaCatmullRom>[0] = { width: picture.width, height: picture.height, data: new Uint8Array(picture.data.buffer, picture.data.byteOffset, picture.data.byteLength) };
+  let now: Rgba = { width: picture.width, height: picture.height, data: new Uint8Array(picture.data.buffer, picture.data.byteOffset, picture.data.byteLength) };
   // The resampler looks at four pixels: enough for a small step, not for a large one down.
   if (now.width > width * 2 || now.height > height * 2) now = averaged(now, Math.min(width, now.width), Math.min(height, now.height));
-  if (now.width !== width || now.height !== height) now = resampleRgbaCatmullRom(now, width, height);
+  if (now.width !== width || now.height !== height) now = resample(now, width, height);
   const out: Picture = { width, height, left: picture.left, top: picture.top, data: new Uint8ClampedArray(now.data) };
   if (!both || fit !== 'cover') return out;
   const left = out.left + Math.floor((width - to.width!) / 2), top = out.top + Math.floor((height - to.height!) / 2);

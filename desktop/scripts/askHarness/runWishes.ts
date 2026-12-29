@@ -25,8 +25,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 
-import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/generalImage/capability/programBox';
-import { runProgramInBox } from '@/lib/automation/generalImage/capability/programBoxRun';
+import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
+import { runProgramInBox } from '@/lib/automation/programBox/programBoxRun';
 import { lookAtFiles, lookAtOutcome, type LookTools } from '@/lib/automation/program/programLook';
 import { firstThree, picturesFor, programIn, promptFor, type ProgramTask } from '@/lib/automation/program/programTask';
 import { writeProgram, WriterError, type AskWriter } from '@/lib/automation/program/writeProgram';
@@ -40,7 +40,7 @@ import { secondLook } from './secondLook';
 import { factsOf, filesIn, isFolder, leaveFolder, readGiven } from './wishFolder';
 import { askWriter, commandWriter } from './writer';
 
-const TREE = resolve(dirname(fileURLToPath(import.meta.url)), '../../..'), KIT = join(TREE, 'desktop/src/codeBox/kit'), PROGRAM = join(TREE, 'src/lib/automation/program');
+const TREE = resolve(dirname(fileURLToPath(import.meta.url)), '../../..'), KIT = join(TREE, 'src/lib/automation/programBox/kit'), PROGRAM = join(TREE, 'src/lib/automation/program');
 const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: {
   wishes: { type: 'string' }, source: { type: 'string', default: 'claude' }, model: { type: 'string' }, effort: { type: 'string' }, look: { type: 'string' }, writer: { type: 'string' }, 'as-in-the-app': { type: 'boolean', default: false }, out: { type: 'string' }, draw: { type: 'string' }, lot: { type: 'string', default: 'lot' }, 'at-once': { type: 'string', default: '1' }, 'writer-seconds': { type: 'string', default: '120' }, looker: { type: 'string' },
 } });

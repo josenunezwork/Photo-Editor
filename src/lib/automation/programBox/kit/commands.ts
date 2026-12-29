@@ -1,5 +1,5 @@
 /** The names a program finds, besides those of files and layers (kit.ts). `PAGE.md` is all a writer is told of them. */
-import type { ProgramBoxFacts } from '../../../../src/lib/automation/generalImage/capability/programBox';
+import type { ProgramBoxFacts } from '@/lib/automation/programBox/programBox';
 
 import { Doc } from './kit';
 import { groupDoubles, smallCopyOf, type SmallCopy } from './doubles';
@@ -11,7 +11,7 @@ import { showCameOut, showGiven, type CameOutRow, type FolderRow } from './looks
 import * as records from './records';
 import * as own from './ownPlaces';
 import { splitPsd } from './container';
-import { startsAsPhotoshopFile } from '../../../../src/lib/automation/generalImage/capability/programBox';
+import { startsAsPhotoshopFile } from '@/lib/automation/programBox/programBox';
 import { readPhotoshopFile } from '@/lib/project/photoshopColorModes';
 
 /** Reading takes a moment. Whoever forgets to wait for it is told so, instead of finding nothing in it. */

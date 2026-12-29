@@ -2,11 +2,11 @@
  * What a model reads when it writes a program for the program box, and what of its answer counts. The app and the runner that
  * measures models (desktop/scripts/askHarness) use the same words, so that a measured model is the one a person gets.
  */
-import { PROGRAM_BOX_LIMITS, type ProgramBoxError } from '@/lib/automation/generalImage/capability/programBox';
+import { PROGRAM_BOX_LIMITS, type ProgramBoxError } from '@/lib/automation/programBox/programBox';
 import { countNoun } from '@/lib/shell/copyFormat';
 
-import { MOST_SEEN } from './manyNames';
-import { signsOf } from './seenWords';
+import { MOST_SEEN } from '@/lib/automation/programBox/manyNames';
+import { signsOf } from '@/lib/automation/programBox/seenWords';
 
 /** Programs a wish may cost before one of them comes to an answer: the first, and two mends. */
 export const PROGRAMS_FOR_A_WISH = 3;

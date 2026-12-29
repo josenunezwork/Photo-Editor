@@ -1,7 +1,7 @@
 /** Many pictures at once: small, forty on a sheet, each with its number; and the odd ones of a list too long to be shown. */
 import { parseListTable } from '@/lib/library/products-lazy/listTable';
 
-import { groupsOf, MANY, namesOf, ON_A_SHEET } from '../../../../src/lib/automation/program/manyNames';
+import { groupsOf, MANY, namesOf, ON_A_SHEET } from '@/lib/automation/programBox/manyNames';
 import { fill, resize, type Picture } from './pictures';
 import { numbered } from './things';
 
