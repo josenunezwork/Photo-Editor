@@ -28,6 +28,8 @@ export interface CutReport {
   readonly shadow: MaskReport['shadow'];
   /** Where it touched the ground, in pixels of the photo; `tilt` in degrees, clockwise. */
   readonly foot: { readonly y: number; readonly left: number; readonly right: number; readonly tilt: number } | null;
+  /** All that speaks against it in one number; 0 for a clean one. */
+  readonly doubt: number;
 }
 
 /** The report is made on a copy this large: enough for the rim, and quick. */
@@ -40,21 +42,24 @@ const ALIKE = 16;
 const FOOT = 0.05;
 
 export interface CutToRead {
+  /** By the model for things, or an image model; else by color alone. */
+  readonly byModel: boolean;
   readonly photo: Pixels; readonly clean: Pixels; readonly cover: Uint8Array;
   /** Where `photo` lies in the whole one. */
   readonly area: Box; readonly asked: Box; readonly thing: string; readonly agrees: number | null; readonly loose: number; readonly ends: readonly Side[]; readonly touches: readonly Side[];
 }
-export function readCut({ agrees, area, asked, clean, cover: full, ends, loose, photo: given, thing, touches }: CutToRead): { readonly report: CutReport; readonly use: 'yes' | 'look' | 'no'; readonly say: readonly string[] } {
+export function readCut({ agrees, area, asked, byModel, clean, cover: full, ends, loose, photo: given, thing, touches }: CutToRead): { readonly report: CutReport; readonly use: 'yes' | 'look' | 'no'; readonly say: readonly string[] } {
   const photo = scaled(given, EDGE), by = given.width / photo.width, gray: Pixels = { width: given.width, height: given.height, data: new Uint8ClampedArray(full.length * 4) };
   full.forEach((value, p) => { gray.data[p * 4 + 3] = value; });
   const small = scaled(gray, EDGE), cover = new Uint8Array(photo.width * photo.height).map((_, p) => small.data[p * 4 + 3]!), first = reportOn(photo, cover, whole(photo));
   const box: Box = first ? { left: Math.round(area.left + first.report.box.left * by), top: Math.round(area.top + first.report.box.top * by), right: Math.round(area.left + first.report.box.right * by), bottom: Math.round(area.top + first.report.box.bottom * by) } : area;
   const holes = labelComponents(cover.map((value) => Number(value < 128)), photo.width, photo.height, 4).components.filter(({ touchesFrame }) => !touchesFrame).length;
-  const stands = footOf(cover, photo.width), report: CutReport = {
+  const stands = footOf(cover, photo.width), report: Omit<CutReport, 'doubt'> = {
     box, cutOff: ends, touches, pieces: first?.report.pieces ?? 0, loose, holes, unsureInside: first?.report.unsureInside ?? 1, ...rimOf(photo, scaled(clean, EDGE), cover), empty: emptyIn(asked, box), agrees, shadow: first?.report.shadow ?? 'unknown',
     foot: stands && { y: Math.round(area.top + stands.y * by), left: Math.round(area.left + stands.left * by), right: Math.round(area.left + stands.right * by), tilt: stands.tilt },
   };
-  return { report, ...judged(report, thing) };
+  const { doubt, say, use } = judged(report, thing, byModel);
+  return { report: { ...report, doubt }, use, say };
 }
 
 function emptyIn(asked: Box, box: Box): CutReport['empty'] {
@@ -114,8 +119,20 @@ function footOf(cover: Uint8Array, width: number): { readonly y: number; readonl
   return { y: bottom + 1, left: on[0]!, right: on.at(-1)! + 1, tilt: x1 - x0 > (right - left) * 0.2 ? Math.round(Math.atan2(y1 - y0, x1 - x0) * 1800 / Math.PI) / 10 : 0 };
 }
 
-function judged(report: CutReport, thing: string): { readonly use: 'yes' | 'look' | 'no'; readonly say: readonly string[] } {
-  const say: string[] = [];
-  void report; void thing;
-  return { use: say.length ? 'look' : 'yes', say };
+/** Each kind of doubt: how large it is before somebody has to look, and from where on the cut cannot be used. Read off 23 real cuts; those that are clean keep a wide distance. */
+const LOOK = { agrees: 0.975, unsure: 0.02, empty: 0.13, beside: 0.35 }, REFUSE = { agrees: 0.72, unsure: 0.12, empty: 0.25 };
+const share = (value: number): string => `${Math.round(value * 100).toString()} %`;
+
+function judged(report: Omit<CutReport, 'doubt'>, thing: string, byModel: boolean): { readonly doubt: number; readonly use: 'yes' | 'look' | 'no'; readonly say: readonly string[] } {
+  const { agrees, beside, cutOff, empty, touches, unsureInside } = report, say: string[] = [];
+  let doubt = byModel ? 0 : 0.2, isBad = false;
+  const tell = (by: number, tooMuch: boolean, words: string): void => { doubt += by; isBad ||= tooMuch; say.push(words); };
+  if (empty.share > LOOK.empty) tell(empty.share * 2, empty.share > REFUSE.empty, `Only a part of “${thing}” was found: ${share(empty.share)} of the box stays empty at the ${empty.side}. Give a box close around all of it.`);
+  if (unsureInside > LOOK.unsure) tell(unsureInside * 3, unsureInside > REFUSE.unsure, `It is half see-through in ${share(unsureInside)} of its inside: glass, or a part that was not told from the ground.`);
+  if (agrees !== null && agrees < LOOK.agrees) tell((1 - agrees) * 1.5, agrees < REFUSE.agrees, `Two looks at it agree on only ${share(agrees)}: something beside it was taken for a part of it, or a part is missing.`);
+  if (touches.length) tell(0.3, false, `It runs into something beside it at the ${touches.join(' and the ')}.`);
+  if (beside > LOOK.beside) tell(0.1, false, `Other things lie against ${share(beside)} of its outline: one of them may hide a part of it.`);
+  if (!byModel && !say.length) say.push('It was found by its colors alone.');
+  if (cutOff.length) say.push(`The photo ends in the middle of “${thing}” at the ${cutOff.join(' and the ')}: that side may only lie on the edge of a picture.`);
+  return { doubt, use: isBad ? 'no' : doubt > 0 ? 'look' : 'yes', say };
 }
