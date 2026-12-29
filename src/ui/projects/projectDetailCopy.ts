@@ -305,7 +305,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   notesNothingToUndo: 'Nothing to undo: the notes were changed again since.',
   colorUndone: 'Earlier project color restored.',
   colorNothingToUndo: 'Nothing to undo: the color was changed again since.',
-  lifecycleUndone: 'The project is back where it was.',
+  lifecycleUndone: 'Back where it was.',
   lifecycleNothingToUndo: 'Nothing to undo: this project was moved again since.',
   addedUndone: 'Added photos taken out again.',
   addedNothingToUndo: 'Nothing to undo: these photos were worked on since.',

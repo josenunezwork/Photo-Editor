@@ -326,7 +326,7 @@ describe('one undo order in the project grid', () => {
       await useLibraryStore.getState().deleteProject(id);
       await useLibraryStore.getState().permanentlyDeleteProject(id);
     });
-    expect(newestProjectChange(id, createdAt)).toBeNull();
+    expect(newestProjectChange(id, createdAt)?.cannot).toBe('deleted-for-good');
     expect(newestTakenBackChange(id, createdAt)).toBeNull();
     for (const change of [step, undone]) expect(await useLibraryStore.getState().undoProjectChange(change)).toMatchObject({ status: 'gone', restored: 0 });
     expect(await loadProjectStrict(id)).toBeNull();

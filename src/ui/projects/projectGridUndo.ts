@@ -1,8 +1,12 @@
 import { projectChangeName } from '@/lib/library/projectChangeNames';
 import { invertedChange, type ProjectChange, type ProjectChangeField, type ProjectChangeUndo } from '@/lib/library/projectChangeUndo';
+import { operationNotificationPolicy, shownEverywhere, type NotificationPolicy } from '@/lib/platform/notifications';
 import { useLibraryStore } from '@/state/libraryStore';
 import { newestProjectChange, passStepWithoutUndo, retireProjectChange, settleProjectRedo, takeBackProjectChange } from '@/state/projectUndoStack';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
+
+/** Undo and Redo answer on one card, on the project's page and on the list, also while a photo is open in a tab: the newest answer takes the place of the one before. */
+export const UNDO_CARD: NotificationPolicy = { ...shownEverywhere(operationNotificationPolicy(null, 'info'), 'project-undo'), replaceKey: 'project-undo' };
 
 const LIFECYCLE = { done: COPY.lifecycleUndone, again: COPY.lifecycleNothingToUndo };
 const MARKS = { done: COPY.marksUndone, again: COPY.marksNothingToUndo };

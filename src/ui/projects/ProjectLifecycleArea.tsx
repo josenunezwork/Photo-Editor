@@ -12,7 +12,6 @@ import { ConfirmDialog, Tooltip } from '@/ui/primitives';
 import { HubEmptyState } from '@/ui/hub/HubEmptyState';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
-import { operationNotificationPolicy, type NotificationPolicy } from '@/lib/platform/notifications';
 import { inProjectTurn, newestLibraryChange, projectChangeUndone, useNewestLibraryChange } from '@/state/projectUndoStack';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
@@ -21,6 +20,7 @@ import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { formatBytes } from '@/lib/document/documentStats';
 import { PROJECT_PERMANENT_DELETE_FACTS } from './projectDeleteCopy';
 import { projectSizeText } from './projectDetailCopy';
+import { undoProjectGridChange, UNDO_CARD } from './projectGridUndo';
 import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
 import { FindFieldKeyCap, PAGE_FIND_FIELD } from './findField';
 import { DANGER_GHOST, ICON_GHOST, SECONDARY } from './projectButtonStyles';
@@ -40,13 +40,10 @@ export function ProjectLifecycleNotice({ floating = false }: { floating?: boolea
   const project = useLibraryStore(state => state.projects.find(item => item.id === newest?.projectId));
   // A set archived together has a notice of its own. Nothing to say once the project came back or moved on some other way, or when the step was bringing it back.
   const shown = kind !== null && !newest!.kept && project?.[newest!.field as 'archivedAt' | 'deletedAt'] !== undefined && (kind === 'deleted' || project.deletedAt === undefined);
-  const undo = useLibraryUndo((message, failed) => actions?.showToast(message, failed ? 'error' : 'info', undefined, undefined, LIBRARY_UNDO_CARD));
+  const undo = useLibraryUndo((message, failed) => actions?.showToast(message, failed ? 'error' : 'info', undefined, undefined, UNDO_CARD));
   if (!shown || !newest) return null;
   return <LifecycleUndoBar key={`${kind}:${project!.id}`} floating={floating} kind={kind!} project={project!} undo={() => undo(newest)} />;
 }
-
-/** The answer to ⌘Z on the list; the newest takes the place of the one before. */
-const LIBRARY_UNDO_CARD: NotificationPolicy = { ...operationNotificationPolicy(null, 'info'), replaceKey: 'project-undo' };
 
 /** Listens for ⌘Z on the list and returns the bar's own Undo, which takes back the change it was shown for and throws when it fails. */
 function useLibraryUndo(say: (message: string, failed?: boolean) => void): (asked: ProjectChange) => Promise<void> {
@@ -78,8 +75,7 @@ function useLibraryUndo(say: (message: string, failed?: boolean) => void): (aske
 }
 
 /** Null when another press took it back first. The name tells which project it was: the list shows many. */
-export async function takeBackInLibrary(change: ProjectChange): Promise<string | null> {
-  const { undoProjectGridChange } = await import('./projectGridUndo');
+export function takeBackInLibrary(change: ProjectChange): Promise<string | null> {
   return inProjectTurn(change.projectId, async () => {
     if (projectChangeUndone(change)) return null;
     const message = await undoProjectGridChange(change, true);

@@ -74,7 +74,7 @@ for (const { kind, step } of kinds) {
     recordNewest(step);
     render(<ProjectDeletionNotice />);
     cmdZ();
-    await waitFor(() => expect(undone).toHaveBeenCalledWith(step, undefined));
+    await waitFor(() => expect(undone).toHaveBeenCalledWith(step));
   });
 
   it(`${kind}: opening a project, changing section or leaving the hub withdraws the offer`, () => {
