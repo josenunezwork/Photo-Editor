@@ -19,6 +19,7 @@ import { encodeWebpLossless } from '@/lib/export/webpLossless';
 import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder, type DecodedSource } from '../marketplaceBatch/decode';
 import { encodeOutput } from '../marketplaceBatch/exportImage';
 import { refuseHeldOutPath } from './batchJournal';
+import { isPhotoLikeFileName } from './catalogueFolderInput';
 import { GONE_REASON, readListedPhoto, writeWholePhoto } from './folderPhotoFiles';
 
 const CORNERS: readonly BrandMarkCorner[] = ['bottom-right', 'bottom-left', 'top-right', 'top-left'];
@@ -29,7 +30,7 @@ const DAMAGED_REASON = 'The file cannot be read as a picture. It may be damaged.
 
 export interface UnmarkOptions { readonly input: string; readonly out: string; readonly corner?: BrandMarkCorner }
 export interface UnmarkPhotoReport { readonly file: string; readonly action: 'removed' | 'unchanged' | 'held'; readonly hadLogo: boolean; readonly corners: readonly BrandMarkCorner[]; readonly reason?: string }
-export interface UnmarkSummary { readonly total: number; readonly removed: number; readonly unchanged: number; readonly held: number; readonly hadLogo: readonly string[]; readonly leftOut: readonly string[]; readonly rows: readonly UnmarkPhotoReport[]; readonly out: string }
+export interface UnmarkSummary { readonly leftOutPhotos: number; readonly total: number; readonly removed: number; readonly unchanged: number; readonly held: number; readonly hadLogo: readonly string[]; readonly leftOut: readonly string[]; readonly rows: readonly UnmarkPhotoReport[]; readonly out: string }
 
 /** Parses CLI flags for `catalogue:unmark`. Accepts `--in` (or `--input`), `--out`, and optional `--corner`. */
 export function parseUnmarkArgs(args: readonly string[]): UnmarkOptions {
@@ -832,8 +833,9 @@ export async function unmarkCatalogue(options: UnmarkOptions, say: (line: string
     if (removed.length && removed.length !== hadLogo.length) say(`Removed (${String(removed.length)}): ${removed.join(', ')}`);
     if (held.length) say(`Held (${String(held.length)}): ${held.join(', ')}`);
     if (unchanged.length) say(`Copied unchanged (${String(unchanged.length)}): ${unchanged.join(', ')}`);
-    say(`${String(removed.length + unchanged.length)} of ${String(files.length)} photos are in ${out}.`);
-    return { total: files.length, removed: removed.length, unchanged: unchanged.length, held: held.length, hadLogo, leftOut, rows, out };
+    const leftOutPhotos = leftOut.filter(isPhotoLikeFileName).length;
+    say(`${String(removed.length + unchanged.length)} of ${String(files.length + leftOutPhotos)} photos are in ${out}.`);
+    return { leftOutPhotos, total: files.length, removed: removed.length, unchanged: unchanged.length, held: held.length, hadLogo, leftOut, rows, out };
   } finally {
     if (browserDecoder) await (await browserDecoder).close();
   }

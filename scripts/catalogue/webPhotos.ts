@@ -7,6 +7,7 @@ import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { refuseHeldOutPath } from './batchJournal';
+import { isPhotoLikeFileName } from './catalogueFolderInput';
 import { GONE_REASON, readListedPhoto, writeWholePhoto } from './folderPhotoFiles';
 
 export const HELP = `Photos for the web: JPEGs of a folder, small enough for a page. Runs on this computer; your originals stay as they are.
@@ -22,7 +23,8 @@ npm run photos:web -- --in photos --out web --max-width 1200 --max-kb 150 --name
 
 Clear parts become white. Finished pictures of \`method\` and \`catalogue:release\` (0004-mug.jpg-result.png) get the name of
 their photo back, so this is also the way from their PNGs to JPEGs.
-Exit 0: all done. 2: some pictures could not be made, each with its reason. 1: refused.
+Exit 0: all done. 2: some pictures could not be made, or a photo in another format (HEIC, camera RAW, TIFF) was left out, each
+with its reason. 1: refused.
 `;
 
 const LETTERS: Readonly<Record<string, string>> = { ß: 'ss', æ: 'ae', œ: 'oe', ø: 'o', đ: 'd', ł: 'l', þ: 'th' };
@@ -116,8 +118,10 @@ export async function webPhotos({ input, maxBytes, maxWidth, names, out }: Wante
     }
   } finally { await browser.close(); }
   for (const name of all.filter((one) => !files.includes(one))) say(`left out  ${name}: no PNG, JPEG or WebP.`);
-  say(`${String(files.length - held)} of ${String(files.length)} pictures are in ${out}.`);
-  return held ? 2 : 0;
+  // A phone photo that is missing among the results must not be called done.
+  const unread = all.filter((name) => !files.includes(name) && isPhotoLikeFileName(name)).length;
+  say(`${String(files.length - held)} of ${String(files.length + unread)} pictures are in ${out}.`);
+  return held || unread ? 2 : 0;
 }
 
 const entry = process.argv[1];
