@@ -14,9 +14,9 @@ import { useEditorStore } from '@/state/editorStore';
 import { insertionIndexAboveActive, parentForNewLayer } from '@/state/layerStateHelpers';
 import { hasVisibleCutPixels, shadowOfThing, type PlaceFit } from '@/state/slices/addFromAnotherPhoto';
 
-import { grainLacking, lightCube, lightOfPlace, partOf, softnessOf, spotsIn, type Picture, type Rect } from './fitToPlace';
+import { grainLacking, lightCube, lightOfPlace, partOf, softnessOf, spotsIn, type Picture, type Rect } from '@/lib/layer/fitToPlace';
 import type { CutThing } from './otherPhoto.worker';
-import { standingShadow } from './standingShadow';
+import { standingShadow } from '@/lib/layer/standingShadow';
 
 /** Long sides of the pictures that are read: the thing, the photo, the parts the light is read in; and of squares at the photo's own size. */
 const THING = 512, PHOTO = 1024, LIGHT = 256, NEAR = 512, CALM = 192;
