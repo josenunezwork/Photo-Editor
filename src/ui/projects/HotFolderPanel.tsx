@@ -261,6 +261,22 @@ export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string
     },
     earlierHeads: documentId => currentProject(projectId)?.documents.find(ref => ref.id === documentId)?.versions
       ?.map(version => headKey(version.tileDocumentId, version.revisionAtSave)) ?? [],
+    async keptPhotos() {
+      const project = currentProject(projectId);
+      if (!project) return null;
+      const [{ readProjectPhotoLooks }, { automationJobsDatabase }, { PROJECT_METHOD_EXPORTED_FIX_KINDS, validFixedPhotoIds }, { loadFixes }] = await Promise.all([
+        import('@/lib/automation/project/jobs/projectMethodCoverage'),
+        import('@/lib/automation/project/jobs/database'),
+        import('@/lib/automation/project/jobs/projectMethodFixedPhotos'),
+        import('@/ui/projects/projectMethodFixes'),
+      ]);
+      const fixes = loadFixes(project);
+      // "Keep my edit" in Review is a Keep too: such a photo is a result in the look's own export as well.
+      // Any look's Keep counts: drafts of the look that ran before can still be kept after the folder got another one.
+      const { states } = await readProjectPhotoLooks(project, automationJobsDatabase);
+      return new Set([...[...states].flatMap(([id, state]) => (state === 'kept' ? [id] : [])),
+        ...validFixedPhotoIds(project.documents, fixes.ok ? fixes.fixes : [], PROJECT_METHOD_EXPORTED_FIX_KINDS)]);
+    },
     async exportPhoto(documentId) {
       const ref = currentProject(projectId)?.documents.find(candidate => candidate.id === documentId);
       if (!ref) return null;
@@ -300,7 +316,7 @@ async function lookModelReady(definition: GeneralImageMethodDefinition): Promise
 function sameStatus(a: HotFolderStatus, b: HotFolderStatus): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind === 'off' || b.kind === 'off') return true;
-  if (a.queued !== b.queued || a.done !== b.done || a.failed !== b.failed || a.notStarted !== b.notStarted || a.removed !== b.removed || a.waiting !== b.waiting || a.asking !== b.asking || a.unsaved !== b.unsaved) return false;
+  if (a.queued !== b.queued || a.done !== b.done || a.failed !== b.failed || a.notStarted !== b.notStarted || a.removed !== b.removed || a.waiting !== b.waiting || a.asking !== b.asking || a.unreadable !== b.unreadable || a.unreadableFolders !== b.unreadableFolders || a.unsaved !== b.unsaved) return false;
   return a.kind === 'paused' && b.kind === 'paused' ? a.reason === b.reason : true;
 }
 
@@ -473,8 +489,8 @@ function HotFolderPanelBody({ folders, project, opener }: {
 
   // The running Look's name, from the running config; null while Looks load or when it is no longer saved.
   const runningLookName = active ? looks?.find(look => look.value === active.methodId)?.label ?? null : null;
-  // Not found, or no longer readable (a lost permission arrives as a plain failure): picking it again may be the way back.
-  const mayChooseAgain = status.kind === 'paused' && (status.reason === 'gone' || status.reason === 'failed');
+  // Not found, permission refused, damaged grants list, or a plain failure: picking it again may be the way back.
+  const mayChooseAgain = status.kind === 'paused' && (status.reason === 'gone' || status.reason === 'denied' || status.reason === 'grants-damaged' || status.reason === 'failed');
   const stateLabel = status.kind === 'watching' ? UI.stateWatching
     : status.kind === 'paused' && status.reason === 'gone' ? UI.stateMissing
       : status.kind === 'paused' && !hotFolderResumable(status.reason) ? UI.stateStopped : UI.statePaused;
@@ -499,7 +515,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
   // A folder that could not be opened, or whose record could not be read, says nothing about its photos.
   const noPhotos = status.kind !== 'off' && status.queued + status.done + status.failed + status.notStarted + status.removed === 0;
   const countsUnknown = status.kind === 'paused' && noPhotos
-    && (status.reason === 'gone' || status.reason === 'failed' || status.reason === 'ledger-damaged');
+    && (status.reason === 'gone' || status.reason === 'denied' || status.reason === 'grants-damaged' || status.reason === 'failed' || status.reason === 'ledger-damaged');
 
   const switchable = status.kind === 'watching' || (status.kind === 'paused' && hotFolderResumable(status.reason));
   // A folder that pauses itself turns this into Resume under a press meant for Pause, which would start it again.
@@ -593,6 +609,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
                     ) : null}
                     {status.asking > 0 ? <p className="text-[12px] leading-5 text-primary">{COPY.asking(status.asking)}</p> : null}
                     {status.unreadable ? <p className="text-[12px] leading-5 text-primary" role="status">{COPY.unreadable(status.unreadable)}</p> : null}
+                    {status.unreadableFolders ? <p className="text-[12px] leading-5 text-primary" role="status">{COPY.unreadableFolders(status.unreadableFolders)}</p> : null}
                     <UnattendedTick
                       busy={tick.busy}
                       failed={tick.failed ?? false}

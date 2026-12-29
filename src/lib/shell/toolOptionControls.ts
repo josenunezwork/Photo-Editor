@@ -3,9 +3,7 @@ import { layerTransformPosition, layerVisibleBoxSize } from '@/lib/layer/layerQu
 import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import type { Layer } from '@/model/Layer';
 import { layerTypeLabel } from '@/lib/layer/layerMeta';
-import { textFontLabel } from '@/lib/text/textOptions';
-import { HEAL_AUTOMATIC_MAX_DIAMETER } from '@/lib/shell/healReadout';
-import { altKeyLabel, cloneSourceRoutesBrief } from '@/lib/shell/cloneSourceRoutes';
+import { altKeyLabel } from '@/lib/shell/cloneSourceRoutes';
 import { dimensionText, gridText, shortenName } from './copyFormat';
 import { altKeyName, SHORTCUTS, shortcutGlyphLabel } from './shortcutLabels';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN } from './toolSizeLimits';
@@ -36,7 +34,6 @@ export type PaintToolOptions = Pick<
 >>;
 
 type PickerToolOptions = Pick<ToolOptionsState, 'pickerSampleMerged' | 'pickerSampleSize' | 'pickerTarget'>;
-type TextToolOptions = Pick<ToolOptionsState, 'textAlign' | 'textBold' | 'textFontFamily' | 'textFontSize' | 'textItalic' | 'textLetterSpacing' | 'textLineHeight'>;
 type VectorToolOptions = Pick<
   ToolOptionsState,
   'shapeCornerRadius' | 'shapeKind' | 'shapeLineHeads' | 'shapeSides' | 'vectorFillEnabled' | 'vectorStrokeEnabled' | 'vectorStrokeWidth'
@@ -152,12 +149,6 @@ export interface TextStyleToggleMeta {
 // ── 2. Status Label Vocabularies ─────────────────────────────────────────────
 
 const RAD_TO_DEG = 180 / Math.PI;
-const TEXT_ALIGN_STATUS_LABELS: Record<TextToolOptions['textAlign'], string> = {
-  center: 'Center',
-  justify: 'Justify',
-  left: 'Left',
-  right: 'Right',
-};
 const COMPACT_TOOL_NUMBER_META: Record<CompactToolNumberField, CompactToolNumberMeta> = {
   'bucket-threshold': {
     ariaLabel: 'Bucket fill threshold',
@@ -378,23 +369,6 @@ export function marqueeShapeToggleItems(): ToolToggleOptionMeta[] {
   ];
 }
 
-export function marqueeStyleToggleItems(): ToolToggleOptionMeta[] {
-  return [
-    {
-      ariaLabel: 'Normal marquee style',
-      label: 'Drag',
-      tooltip: 'Drag to draw the selection at any size',
-      value: 'normal',
-    },
-    {
-      ariaLabel: 'Fixed size marquee style',
-      label: 'Fixed size',
-      tooltip: 'Click to place a selection of the Width and Height you set',
-      value: 'fixed-size',
-    },
-  ];
-}
-
 export function lassoModeToggleItems(): ToolToggleOptionMeta[] {
   return [
     {
@@ -600,40 +574,6 @@ export function gradientBlendSpaceToggleItems(): ToolToggleOptionMeta[] {
   ];
 }
 
-export function gradientReverseToggleItems(): ToolToggleOptionMeta[] {
-  return [
-    {
-      ariaLabel: 'Use normal gradient direction',
-      label: 'Normal',
-      tooltip: 'Use the gradient direction as dragged from start to end',
-      value: 'off',
-    },
-    {
-      ariaLabel: 'Reverse gradient direction',
-      label: 'Reverse',
-      tooltip: 'Swap the start and end colors',
-      value: 'on',
-    },
-  ];
-}
-
-export function gradientDitherToggleItems(): ToolToggleOptionMeta[] {
-  return [
-    {
-      ariaLabel: 'Dither gradient ramp',
-      label: 'Dither',
-      tooltip: 'Add subtle noise to reduce visible banding in smooth gradients',
-      value: 'on',
-    },
-    {
-      ariaLabel: 'Use clean gradient ramp',
-      label: 'Clean',
-      tooltip: 'Disable dithering for an untextured gradient ramp',
-      value: 'off',
-    },
-  ];
-}
-
 export function cloneAlignmentToggleItems(tool: 'clone' | 'heal' = 'clone'): ToolToggleOptionMeta[] {
   // The visible label leads the name, so voice control finds it.
   const noun = tool === 'heal' ? 'healing ' : '';
@@ -776,10 +716,6 @@ function roundedInteger(value: number): string {
   return Math.round(value).toString();
 }
 
-function roundedDecimal(value: number): string {
-  return (Math.round(value * 100) / 100).toString();
-}
-
 function roundedDegrees(value: number): string {
   return (Math.round(value * RAD_TO_DEG * 10) / 10).toString();
 }
@@ -807,22 +743,6 @@ function geometryLabel(layer: GeometryGuideLayer, includeRotation: boolean): str
   }
 
   return parts.join(' · ');
-}
-
-function textStyleLabel(bold: boolean, italic: boolean): string {
-  if (bold && italic) {
-    return 'Bold Italic';
-  }
-
-  if (bold) {
-    return 'Bold';
-  }
-
-  if (italic) {
-    return 'Italic';
-  }
-
-  return 'Regular';
 }
 
 // ── 5. Status Bar Field Density ──────────────────────────────────────────────
@@ -856,23 +776,6 @@ export function paintToolFixedBehavior(activeTool: ToolId): PaintToolFixedBehavi
   }
 
   return null;
-}
-
-/** Healing shares bounded source geometry across overlapping dabs, with automatic source selection at small sizes. */
-export function healToolGuideText(options: PaintToolOptions): string {
-  return [
-    options.healAutomatic === true || (options.healAutomatic === undefined && options.brushSize <= HEAL_AUTOMATIC_MAX_DIAMETER) ? 'Finds its own source' : cloneSourceRoutesBrief(),
-    options.cloneSampleMerged ? 'Samples all layers' : 'Samples this layer',
-    'Blends texture',
-  ].join(' · ');
-}
-
-export function pickerToolGuideText(options: PickerToolOptions): string {
-  const primaryTarget = pickerTargetGuideLabel(options.pickerTarget);
-  const alternateTarget = pickerTargetGuideLabel(options.pickerTarget === 'foreground' ? 'background' : 'foreground');
-  const source = options.pickerSampleMerged ? 'All layers' : 'This layer';
-
-  return 'Click samples ' + primaryTarget + ' · ' + altKeyLabel() + ' samples ' + alternateTarget + ' · ' + source + ' · ' + pickerSampleSizeGuideLabel(options.pickerSampleSize);
 }
 
 export function pickerIntentMeta(
@@ -924,19 +827,6 @@ export function pickerLayerSampleWarningMeta(
     label: 'No pixel layer selected',
     tooltip: 'Select a pixel layer, or switch Sample to All layers',
   };
-}
-
-// ── 7. Selection, Fill, and Text Guides ──────────────────────────────────────
-
-export function textToolGuideText(options: TextToolOptions): string {
-  return [
-    textFontLabel(options.textFontFamily),
-    roundedInteger(options.textFontSize) + ' px',
-    textStyleLabel(options.textBold, options.textItalic),
-    TEXT_ALIGN_STATUS_LABELS[options.textAlign],
-    'Line ' + roundedDecimal(options.textLineHeight),
-    'Track ' + roundedDecimal(options.textLetterSpacing),
-  ].join(' · ');
 }
 
 // ── 8. Layer Geometry Guides ─────────────────────────────────────────────────

@@ -6,25 +6,18 @@ import * as color from '@/lib/color/color';
 
 import {
   CARVE_WORKING_CAP,
-  carveHeight,
   carveHeightSteps,
-  carveWidth,
-  computeEnergy,
+  carveWidthSteps,
   findLowestVerticalSeams,
   findLowestVerticalSeamsSteps,
-  findVerticalSeam,
-  insertVerticalSeams,
   insertVerticalSeamsSteps,
   planCarveWorking,
-  removeVerticalSeam,
-  removeVerticalSeamsBatch,
   removeVerticalSeamsBatchSteps,
   resampleBilinear,
   resampleBilinearSteps,
   resampleBilinearUncached,
   seamCarveSteps,
   seamCarve,
-  transposeImage,
   transposeImageSteps,
   type CarveImage,
 } from './seamCarving';
@@ -113,88 +106,79 @@ function drainSteps<T>(steps: Generator<void, T, void>): { value: T; yields: num
   return { value: next.value, yields };
 }
 
-describe('computeEnergy', () => {
-  it('is zero everywhere for a uniform image (replicated borders)', () => {
-    const img = solid(3, 3, 120, 120, 120);
-    const energy = computeEnergy(img.data, img.width, img.height);
-    expect(Array.from(energy)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0]);
-  });
+const carveWidth = (img: CarveImage, targetWidth: number, weights?: Float32Array): CarveImage =>
+  drainSteps(carveWidthSteps(img, targetWidth, weights)).value;
+const carveHeight = (img: CarveImage, targetHeight: number, weights?: Float32Array): CarveImage =>
+  drainSteps(carveHeightSteps(img, targetHeight, weights)).value;
+const insertVerticalSeams = (img: CarveImage, count: number, weights?: Float32Array): CarveImage =>
+  drainSteps(insertVerticalSeamsSteps(img, count, weights)).value;
+const removeVerticalSeamsBatch = (img: CarveImage, seams: Int32Array[]): CarveImage =>
+  drainSteps(removeVerticalSeamsBatchSteps(img, seams)).value;
+const transposeImage = (img: CarveImage): CarveImage =>
+  drainSteps(transposeImageSteps(img)).value;
 
-  it('peaks beside a one-pixel-wide bright stripe, not on it (central difference)', () => {
-    const img = solid(5, 3, 100, 100, 100);
-    paintColumn(img, 2, 255, 255, 255);
-    const energy = computeEnergy(img.data, img.width, img.height);
-    // The stripe column sees equal neighbours on both sides → gradient 0.
-    expect(energy[2]).toBe(0);
-    // The columns immediately left/right of the stripe see the contrast.
-    expect(energy[1]).toBeGreaterThan(0);
-    expect(energy[3]).toBeGreaterThan(0);
-  });
-
-  it('biases energy by the weight field (protect up, remove down)', () => {
-    const img = solid(3, 1, 50, 50, 50);
-    const weights = new Float32Array([0, 1, -1]);
-    const energy = computeEnergy(img.data, img.width, img.height, weights);
-    expect(energy[0]).toBe(0);
-    expect(energy[1]).toBeGreaterThan(10_000); // protected
-    expect(energy[2]).toBeLessThan(-10_000); // marked for removal
-  });
-});
-
-describe('findVerticalSeam', () => {
-  it('follows the minimum-cost path through a hand-built energy map', () => {
-    // Cheapest diagonal: (0,0) -> (1,1) -> (2,2).
-    const energy = new Float32Array([
-      0, 5, 5,
-      5, 0, 5,
-      5, 5, 0,
-    ]);
-    const seam = findVerticalSeam(energy, 3, 3);
-    expect(Array.from(seam)).toEqual([0, 1, 2]);
-  });
-
-  it('keeps the seam connected (adjacent rows differ by at most 1)', () => {
-    const img = solid(8, 8, 80, 90, 100);
-    paintColumn(img, 4, 255, 0, 0);
-    const energy = computeEnergy(img.data, img.width, img.height);
-    const seam = findVerticalSeam(energy, img.width, img.height);
-    for (let y = 1; y < seam.length; y += 1) {
-      expect(Math.abs(seam[y] - seam[y - 1])).toBeLessThanOrEqual(1);
+/** Naive one-seam-at-a-time reference oracle for validating batched seam selection. */
+function referenceCarveOneSeam(
+  img: CarveImage,
+  weights?: Float32Array,
+): { seam: Int32Array; next: CarveImage } {
+  const { width, height, data } = img;
+  const energy = new Float32Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    const yUp = Math.max(0, y - 1);
+    const yDown = Math.min(height - 1, y + 1);
+    for (let x = 0; x < width; x += 1) {
+      const xL = Math.max(0, x - 1);
+      const xR = Math.min(width - 1, x + 1);
+      let g = 0;
+      for (let c = 0; c < 3; c += 1) {
+        const dx = data[(y * width + xR) * 4 + c] - data[(y * width + xL) * 4 + c];
+        const dy = data[(yDown * width + x) * 4 + c] - data[(yUp * width + x) * 4 + c];
+        g += dx * dx + dy * dy;
+      }
+      energy[y * width + x] = Math.sqrt(g) + (weights ? weights[y * width + x] * 1e5 : 0);
     }
-  });
-
-  it('avoids a strongly protected column and targets a remove-marked one', () => {
-    const img = solid(5, 4, 60, 60, 60);
-    const protectWeights = new Float32Array(5 * 4);
-    for (let y = 0; y < 4; y += 1) protectWeights[y * 5 + 2] = 1; // protect column 2
-    const protectEnergy = computeEnergy(img.data, img.width, img.height, protectWeights);
-    const protectSeam = findVerticalSeam(protectEnergy, img.width, img.height);
-    expect(Array.from(protectSeam)).not.toContain(2);
-
-    const removeWeights = new Float32Array(5 * 4);
-    for (let y = 0; y < 4; y += 1) removeWeights[y * 5 + 2] = -1; // mark column 2 for removal
-    const removeEnergy = computeEnergy(img.data, img.width, img.height, removeWeights);
-    const removeSeam = findVerticalSeam(removeEnergy, img.width, img.height);
-    expect(Array.from(removeSeam)).toEqual([2, 2, 2, 2]);
-  });
-});
-
-describe('removeVerticalSeam', () => {
-  it('drops exactly one pixel per row and preserves height', () => {
-    const img = solid(2, 2, 0, 0, 0);
-    // Tag each pixel so we can see which survives. (x,y) -> red = x*10 + y.
-    for (let y = 0; y < 2; y += 1) {
-      for (let x = 0; x < 2; x += 1) {
-        img.data[(y * 2 + x) * 4] = x * 10 + y;
+  }
+  const seam = new Int32Array(height);
+  if (width > 1) {
+    const cost = new Float32Array(width * height);
+    const back = new Int8Array(width * height);
+    for (let x = 0; x < width; x += 1) cost[x] = energy[x];
+    for (let y = 1; y < height; y += 1) {
+      const row = y * width;
+      const prev = (y - 1) * width;
+      for (let x = 0; x < width; x += 1) {
+        let best = cost[prev + x];
+        let dir = 0;
+        if (x > 0 && cost[prev + x - 1] < best) { best = cost[prev + x - 1]; dir = -1; }
+        if (x < width - 1 && cost[prev + x + 1] < best) { best = cost[prev + x + 1]; dir = 1; }
+        cost[row + x] = energy[row + x] + best;
+        back[row + x] = dir;
       }
     }
-    const result = removeVerticalSeam(img, new Int32Array([1, 0])); // remove (1,0) and (0,1)
-    expect(result.width).toBe(1);
-    expect(result.height).toBe(2);
-    expect(result.data[0]).toBe(0); // row 0 kept x=0 → 0*10+0
-    expect(result.data[4]).toBe(11); // row 1 kept x=1 → 1*10+1
-  });
-});
+    const lastRow = (height - 1) * width;
+    let endX = 0;
+    for (let x = 1; x < width; x += 1) if (cost[lastRow + x] < cost[lastRow + endX]) endX = x;
+    let x = endX;
+    for (let y = height - 1; y >= 0; y -= 1) {
+      seam[y] = x;
+      x = Math.max(0, Math.min(width - 1, x + back[y * width + x]));
+    }
+  }
+  const newWidth = Math.max(1, width - 1);
+  const out = new Uint8ClampedArray(newWidth * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    let writeX = 0;
+    for (let x = 0; x < width; x += 1) {
+      if (x === seam[y]) continue;
+      const src = (y * width + x) * 4;
+      const dst = (y * newWidth + writeX) * 4;
+      out.set(data.subarray(src, src + 4), dst);
+      writeX += 1;
+    }
+  }
+  return { seam, next: { width: newWidth, height, data: out } };
+}
 
 describe('carveWidth', () => {
   it('shrinks to the exact target width and preserves height', () => {
@@ -382,8 +366,7 @@ describe('findLowestVerticalSeams + removeVerticalSeamsBatch', () => {
     // Reference: remove seams one at a time, recomputing energy each step.
     let ref = build();
     for (let i = 0; i < 6; i += 1) {
-      const energy = computeEnergy(ref.data, ref.width, ref.height);
-      ref = removeVerticalSeam(ref, findVerticalSeam(energy, ref.width, ref.height));
+      ref = referenceCarveOneSeam(ref).next;
     }
     expect(ref.width).toBe(10);
     expect(Array.from(batched.data)).toEqual(Array.from(ref.data));
@@ -413,7 +396,7 @@ describe('findLowestVerticalSeams + removeVerticalSeamsBatch', () => {
       for (let index = 0; index < originalColumns.length; index += 1) originalColumns[index] = index % image.width;
       const referenceSeams: Int32Array[] = [];
       for (let removal = 0; removal < removals; removal += 1) {
-        const seam = findVerticalSeam(computeEnergy(reference.data, reference.width, reference.height, referenceWeights), reference.width, reference.height);
+        const { seam, next } = referenceCarveOneSeam(reference, referenceWeights);
         const originalSeam = new Int32Array(reference.height);
         const nextWeights = new Float32Array((reference.width - 1) * reference.height);
         const nextColumns = new Int32Array((reference.width - 1) * reference.height);
@@ -426,7 +409,7 @@ describe('findLowestVerticalSeams + removeVerticalSeamsBatch', () => {
           nextColumns.set(originalColumns.subarray(y * reference.width + removed + 1, (y + 1) * reference.width), y * (reference.width - 1) + removed);
         }
         referenceSeams.push(originalSeam);
-        reference = removeVerticalSeam(reference, seam);
+        reference = next;
         referenceWeights = nextWeights;
         originalColumns = nextColumns;
       }
@@ -466,7 +449,7 @@ describe('findLowestVerticalSeams + removeVerticalSeamsBatch', () => {
     for (let index = 0; index < columns.length; index += 1) columns[index] = index % image.width;
     const expected: Int32Array[] = [];
     for (let removal = 0; removal < 3; removal += 1) {
-      const seam = findVerticalSeam(computeEnergy(reference.data, reference.width, reference.height, referenceWeights), reference.width, reference.height);
+      const { seam, next } = referenceCarveOneSeam(reference, referenceWeights);
       const nextWeights = new Float32Array((reference.width - 1) * reference.height);
       const nextColumns = new Int32Array((reference.width - 1) * reference.height);
       const originalSeam = new Int32Array(reference.height);
@@ -479,7 +462,7 @@ describe('findLowestVerticalSeams + removeVerticalSeamsBatch', () => {
         nextColumns.set(columns.subarray(y * reference.width + removed + 1, (y + 1) * reference.width), y * (reference.width - 1) + removed);
       }
       expected.push(originalSeam);
-      reference = removeVerticalSeam(reference, seam);
+      reference = next;
       referenceWeights = nextWeights;
       columns = nextColumns;
     }

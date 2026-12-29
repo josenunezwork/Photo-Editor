@@ -160,7 +160,7 @@ function backgroundSquarePlan(bgSize: Size, bgRect: Rect, cxDoc: number, cyDoc: 
 function finishBackdropFit(
   {
     bgName, canvas, layer, thingBox, thingNear, thingWhole,
-  }: Omit<ComputeBackdropFitInput, 'bgPhoto' | 'bgRect'>,
+  }: Omit<ComputeBackdropFitInput, 'bgRect'>,
   photo: Picture,
   nearSample: { readonly picture: Picture; readonly upscale: number },
   evenSample: { readonly picture: Picture; readonly upscale: number },
@@ -212,39 +212,8 @@ export interface ComputeBackdropFitInput {
   readonly thingBox: Rect;
   readonly layer: Layer;
   readonly canvas: Size;
-  readonly bgPhoto: Picture;
   readonly bgRect: Rect;
   readonly bgName: string;
-}
-
-/**
- * Pure synchronous fit computation for unit tests and in-memory pictures.
- * Reuses `fitToPlace.ts`, `standingShadow.ts`, and `scaleOf` from `addThing.ts`.
- */
-export function computePhotoBackdropFit(input: ComputeBackdropFitInput): MeasuredBackdropFit {
-  const { bgPhoto, bgRect, canvas, thingBox } = input;
-  const bgSize = { w: bgPhoto.width, h: bgPhoto.height };
-  const docToBgX = bgPhoto.width / Math.max(1, bgRect.w);
-  const docToBgY = bgPhoto.height / Math.max(1, bgRect.h);
-  const visRect = clampRect({
-    x: -bgRect.x * docToBgX,
-    y: -bgRect.y * docToBgY,
-    w: canvas.w * docToBgX,
-    h: canvas.h * docToBgY,
-  }, bgPhoto.width, bgPhoto.height);
-
-  const photo = partOf(bgPhoto, visRect, Math.min(1, PHOTO / Math.max(visRect.w, visRect.h)));
-  const photoScale = photo.width / Math.max(1, canvas.w);
-  const { busy, calm } = spotsIn(photo, CALM * photoScale);
-
-  const sample = (cxDoc: number, cyDoc: number, sideDoc: number) => {
-    const plan = backgroundSquarePlan(bgSize, bgRect, cxDoc, cyDoc, sideDoc);
-    return { picture: partOf(bgPhoto, plan.box, plan.scale), upscale: plan.upscale };
-  };
-  const nearSample = sample(thingBox.x + thingBox.w / 2, thingBox.y + thingBox.h / 2, NEAR);
-  const evenSample = sample(calm.x * canvas.w, calm.y * canvas.h, CALM);
-  const busySample = sample(busy.x * canvas.w, busy.y * canvas.h, NEAR);
-  return finishBackdropFit(input, photo, nearSample, evenSample, busySample);
 }
 
 /**
@@ -253,7 +222,7 @@ export function computePhotoBackdropFit(input: ComputeBackdropFitInput): Measure
  * between steps so large photos never block a frame.
  */
 export async function computeBackdropFitFromOtherPhoto(
-  input: Omit<ComputeBackdropFitInput, 'bgPhoto'>,
+  input: ComputeBackdropFitInput,
   other: OtherPhoto,
   signal: AbortSignal,
 ): Promise<MeasuredBackdropFit> {

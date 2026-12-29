@@ -1,12 +1,12 @@
 # Why does this pixel have this color?
 
-Sometimes a color in a photo with many layers is not what you expect. **Inspect Pixel Provenance** answers one question
+Sometimes a color in a photo with many layers is not what you expect. **Inspect Pixel History** answers one question
 about one point: which layer or adjustment made it this color? It only looks. It changes nothing.
 
 ## Use it
 
-1. Choose **View ▸ Diagnostics ▸ Inspect Pixel Provenance**. In the Essentials workspace, press **Cmd+K** (Windows and
-   Linux: **Ctrl+K**) and type its name.
+1. Choose **View ▸ Diagnostics ▸ Inspect Pixel History** (Pro). In Essentials, press **⌘K** (Windows and Linux:
+   **Ctrl+K**) and type its name.
 2. Click the point in the photo. **Esc** cancels.
 
 ## Read the answer

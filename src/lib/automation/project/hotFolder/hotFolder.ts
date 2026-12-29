@@ -25,7 +25,7 @@ export interface HotFolderConfig {
  * `ledger-damaged`: the saved ledger could not be understood; it is left untouched and nothing runs.
  * `project-deleted`: the project went to Recently deleted (or for good). Restoring it resumes nothing: only `start()` does.
  */
-export type HotFolderPauseReason = 'person' | 'project-deleted' | 'gone' | 'too-many' | 'no-output-folder' | 'ledger-damaged' | 'failed';
+export type HotFolderPauseReason = 'person' | 'project-deleted' | 'gone' | 'denied' | 'grants-damaged' | 'too-many' | 'no-output-folder' | 'ledger-damaged' | 'failed';
 
 export type HotFolderStatus =
   | { readonly kind: 'off' }
@@ -50,6 +50,8 @@ export type HotFolderStatus =
     readonly unreadable?: number;
     /** Kept results the last try could not save in the output subfolder; tried again on each change and check. Absent when there are none. */
     readonly unsaved?: number;
+    /** Subfolders below the watched folder whose contents could not be listed. Absent when there are none. */
+    readonly unreadableFolders?: number;
   };
 
 /** What adding one photo to the project gave. */
@@ -118,6 +120,8 @@ export interface HotFolderDeps {
   photoHead(documentId: string): string | null;
   /** The heads of the versions the photo still has beside its current one, in the form `photoHead` gives them. */
   earlierHeads(documentId: string): readonly string[];
+  /** Those of these photos on which the person kept a result of the Look, or their own edit in its place; null when that cannot be read. Only they are written. */
+  keptPhotos(documentIds: readonly string[]): Promise<ReadonlySet<string> | null>;
   /** The kept result as a file to write, or null when it cannot be read. */
   exportPhoto(documentId: string): Promise<File | null>;
   /** Whether a project uses this file of the output subfolder as an original; then it is never replaced. */

@@ -13,6 +13,8 @@ const EXIF_HEADER = [0x45, 0x78, 0x69, 0x66, 0, 0] as const;
 /** What one JPEG segment holds after its length and the header above. */
 const MAX_BLOCK_BYTES = 0xffff - 2 - EXIF_HEADER.length;
 const TAG = { width: 0x0100, height: 0x0101, make: 0x010f, model: 0x0110, orientation: 0x0112, details: 0x8769, place: 0x8825, taken: 0x9003, pixelWidth: 0xa002, pixelHeight: 0xa003 } as const;
+/** Where the small preview lies and how long it is: as a JPEG, or as strips. */
+const PREVIEW_TAGS = [[0x0201, 0x0202], [0x0111, 0x0117]] as const;
 
 const viewOf = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 const fourLetters = (bytes: Uint8Array, at: number) => String.fromCharCode(...bytes.subarray(at, at + 4));
@@ -147,6 +149,29 @@ function heifExif(bytes: Uint8Array): Uint8Array | null {
 /** What {@link withCameraData} adds to a file: the block, and its frame in any of the three formats. */
 export const cameraDataBytes = (block: Uint8Array): number => block.length + 32;
 
+/** The whole numbers one entry holds, in itself or where it points. */
+function entryNumbers(tiff: Uint8Array, entry: number | undefined): number[] {
+  if (entry === undefined) return [];
+  const view = viewOf(tiff), little = tiff[0] === 0x49;
+  const size = view.getUint16(entry + 2, little) === 3 ? 2 : 4, count = view.getUint32(entry + 4, little);
+  const at = count * size <= 4 ? entry + 8 : view.getUint32(entry + 8, little);
+  if (at + count * size > tiff.length) return [];
+  return Array.from({ length: count }, (_, i) => size === 2 ? view.getUint16(at + i * 2, little) : view.getUint32(at + i * 4, little));
+}
+
+/**
+ * Writes zeros over the small preview. Unlinking it is not enough: it shows the photo as it was before the edit. Its
+ * directory stays as it is: it shows nothing, and a damaged pointer to it can point at the place and camera data.
+ */
+function erasePreview(tiff: Uint8Array, at: number): void {
+  const preview = readDirectory(tiff, at);
+  if (!preview) return;
+  for (const [starts, lengths] of PREVIEW_TAGS) {
+    const sizes = entryNumbers(tiff, preview.entries.get(lengths));
+    entryNumbers(tiff, preview.entries.get(starts)).forEach((start, i) => { if (start >= 8) tiff.fill(0, start, start + (sizes[i] ?? 0)); });
+  }
+}
+
 /** The block as it is true of the new file: upright pixels, their new number, and no thumbnail of the old one. */
 function blockFor(block: Uint8Array, width: number, height: number): Uint8Array {
   const out = block.slice(), view = viewOf(out), little = out[0] === 0x49;
@@ -161,6 +186,7 @@ function blockFor(block: Uint8Array, width: number, height: number): Uint8Array 
   write(main.entries.get(TAG.orientation), 1);
   write(main.entries.get(TAG.width), width);
   write(main.entries.get(TAG.height), height);
+  erasePreview(out, view.getUint32(main.next, little));
   view.setUint32(main.next, 0, little);
   write(details?.entries.get(TAG.pixelWidth), width);
   write(details?.entries.get(TAG.pixelHeight), height);

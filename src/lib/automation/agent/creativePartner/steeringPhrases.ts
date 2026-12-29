@@ -22,8 +22,10 @@ export function isAskKeepConfirmation(text: string): boolean {
 }
 
 const REPEAT_NOUN = '(?:edit|look|changes?|adjustments?|treatment|thing)';
+/** What lies on a photo and can go to the others as it is. */
+const PUT_ON_NOUN = '(?:(?:this |that |the |the same |my )?(?:price(?: sign| tag)?|sign|tag|logo|badge|sticker|words|text))';
 const REPEAT_ON_OTHERS_RE = new RegExp(
-  `^(?:(?:do|apply|try|use|repeat|copy) (?:this|that|it|the same(?: ${REPEAT_NOUN})?)|(?:the )?same(?: ${REPEAT_NOUN})?) (?:to|on|for) (?:(?:all (?:of )?)?the others|(?:all (?:of )?)?(?:the )?other (?:open )?(?:photos|images|pictures|tabs))$`,
+  `^(?:(?:do|apply|try|use|repeat|copy|put) (?:this|that|it|the same(?: ${REPEAT_NOUN})?)|(?:put|add|copy) ${PUT_ON_NOUN}(?: and ${PUT_ON_NOUN})?|(?:the )?same(?: ${REPEAT_NOUN})?) (?:to|on|for) (?:(?:all (?:of )?)?the others|(?:all (?:of )?)?(?:the |my )?other (?:open )?(?:photos|images|pictures|tabs))$`,
   'u',
 );
 

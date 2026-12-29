@@ -112,6 +112,8 @@ function harness(folder = new FakeFolder(), opts: { run?: () => HotFolderRunResu
     },
     runLook: async (documentIds) => { runs.push([...documentIds]); return opts.run?.() ?? 'started'; },
     photoHead: (id) => heads.get(id) ?? null,
+    // Here a photo changes only by a Keep, unless a test says otherwise.
+    keptPhotos: async (documentIds) => new Set(documentIds),
     exportPhoto: async (id) => new File([`result-${id}`], 'out.png'),
     now: () => 1000,
     schedule: (run) => { timers.push(run); return () => { const i = timers.indexOf(run); if (i >= 0) timers.splice(i, 1); }; },
@@ -358,14 +360,14 @@ describe('hot folder', () => {
     change(first.folder);
     const before = first.folder.files.get(`${OUT}/a.png`)!.bytes;
     first.folder.put('a.jpg', 'bbbb', 7);
-    const next = harness(first.folder, { extra });
+    const next = harness(first.folder, { extra: { exportPhoto: async () => new File(['another result'], 'out.png'), ...extra } });
     await next.hot.start();
     await next.tick();
     await next.tick();
     next.heads.set('doc1', 'kept again');
     await next.hot.collectKept();
     expect(next.folder.files.get(`${OUT}/a.png`)!.bytes).toEqual(before);
-    expect(new TextDecoder().decode(next.folder.files.get(`${OUT}/a (2).png`)!.bytes)).toBe('result-doc1');
+    expect(new TextDecoder().decode(next.folder.files.get(`${OUT}/a (2).png`)!.bytes)).toBe('another result');
   });
 
   it('counts a kept result it could not save until it is saved', async () => {
@@ -1107,6 +1109,65 @@ describe('hot folder: closing, pausing and trying again', () => {
     expect(results(h.folder)).toEqual(RESULTS);
   });
 
+  it('closed between a written result and its record: the next start takes that file as done, and never another photo\'s', async () => {
+    const h = await threeKept();
+    const before = h.folder.files.get(LEDGER)!;
+    // The three results are written, but the ledger on disk is still the one from before.
+    await h.hot.collectKept();
+    h.folder.files.set(LEDGER, before);
+    // Somebody else's file at the second name stays as it is.
+    h.folder.put(RESULTS[1]!, 'mine');
+    await createHotFolder(CONFIG, h.deps).start();
+    const [first, second, third] = RESULTS as [string, string, string];
+    expect(results(h.folder).sort()).toEqual([first, second, second.replace('.png', ' (2).png'), third].sort());
+    expect(new TextDecoder().decode(h.folder.files.get(second)!.bytes)).toBe('mine');
+    expect(Object.values(parseHotFolderLedger(h.folder.files.get(LEDGER)!.bytes).entries).map(({ state }) => state)).toEqual(['done', 'done', 'done']);
+  });
+
+  it('two photos with the same name, in two folders or of two kinds, both keep their result, also when one is kept again', async () => {
+    const h = harness();
+    for (const name of ['100/a.jpg', '101/a.jpg', 'a.png']) h.folder.put(name, name);
+    await h.hot.start();
+    await h.tick();
+    for (const id of h.heads.keys()) h.heads.set(id, 'kept');
+    await h.hot.collectKept();
+    const paths = [`${OUT}/a.png`, `${OUT}/a (2).png`, `${OUT}/a (3).png`];
+    expect(results(h.folder)).toEqual(paths);
+    expect(paths.map(path => new TextDecoder().decode(h.folder.files.get(path)!.bytes)).sort()).toEqual(['result-doc1', 'result-doc2', 'result-doc3']);
+  });
+
+  it('a photo changed by hand while its result waits is not written before the Keep, then once', async () => {
+    const kept = new Set<string>(), h = harness(undefined, { extra: { keptPhotos: async () => kept } });
+    h.folder.put('a.jpg', 'a');
+    await h.hot.start();
+    await h.tick();
+    h.heads.set('doc1', 'cropped');
+    await h.hot.collectKept();
+    await h.tick();
+    expect(results(h.folder)).toEqual([]);
+    expect(h.hot.status()).toMatchObject({ done: 0, queued: 1 });
+    expect(h.timers).toHaveLength(0);
+    // The head changes a moment before the Keep is recorded: the folder looks again by itself.
+    h.heads.set('doc1', 'kept');
+    await h.hot.collectKept();
+    kept.add('doc1');
+    await h.tick();
+    expect(results(h.folder)).toEqual([RESULTS[0]]);
+    expect(h.hot.status()).toMatchObject({ done: 1, queued: 0 });
+  });
+
+  it('results written under an earlier output folder name are not read as new photos', async () => {
+    const h = await threeKept();
+    await h.hot.collectKept();
+    await h.hot.pause();
+    h.folder.dirs.add('Second');
+    const renamed = createHotFolder({ ...CONFIG, outputSubfolder: 'Second' }, h.deps);
+    await renamed.start();
+    for (let pass = 0; pass < 3; pass += 1) { await h.tick(); await renamed.idle(); }
+    expect(h.added).toContain('a.jpg');
+    expect(h.added.filter(name => name.endsWith('.png'))).toEqual([]);
+  });
+
   it('paused during a write, then closed: that result is not written a second time', async () => {
     const h = await threeKept();
     const { write } = h.folder.section;
@@ -1327,6 +1388,7 @@ describe('hotFolder.races', () => {
         addPhoto: async () => ({ kind: 'added', documentId: 'doc-1', head: 'h1' }),
         runLook: async () => 'started',
         photoHead: () => 'h1',
+        keptPhotos: async () => new Set(),
         exportPhoto: async () => null,
         schedule: (run) => { scheduled = run; return () => { scheduled = null; }; },
       });
@@ -1376,6 +1438,7 @@ describe('hotFolder.races', () => {
           return 'started';
         },
         photoHead: () => 'h1',
+        keptPhotos: async () => new Set(),
         exportPhoto: async () => null,
         schedule: (run) => {
           scheduled.push(run);
@@ -1429,6 +1492,7 @@ describe('hotFolder.races', () => {
         addPhoto: async (file) => { added.push(file.name); return { kind: 'added', documentId: `doc-${file.name}`, head: 'h1' }; },
         runLook: async () => 'not-turned-on',
         photoHead: () => 'h1',
+        keptPhotos: async () => new Set(),
         exportPhoto: async () => null,
         schedule: queue(passes),
         scheduleCheck: queue(checks),
@@ -1505,6 +1569,35 @@ describe('hotFolder.races', () => {
       expect(hotFolderOutputName('CON')).toBeNull();
       expect(hotFolderOutputName('aux.txt')).toBeNull();
       expect(hotFolderOutputName('lpt1')).toBeNull();
+    });
+
+    it('pauses with denied or grants-damaged and surfaces unreadable subfolders from a report listing', async () => {
+      const folder = new FakeFolder();
+      const baseDeps: HotFolderDeps = {
+        folders: { ...folder.section, entries: async () => fail('denied') },
+        isIngestable, projectDeleted: () => false, projectCreatedAt: 1, earlierHeads: () => [],
+        addPhoto: async () => ({ kind: 'failed' }),
+        runLook: async () => 'not-turned-on',
+        photoHead: () => null, keptPhotos: async () => new Set(), exportPhoto: async () => null, isOriginal: async () => false,
+        schedule: () => () => undefined, scheduleCheck: () => () => undefined,
+      };
+      const denied = createHotFolder(CONFIG, baseDeps);
+      await denied.start();
+      expect(denied.status()).toMatchObject({ kind: 'paused', reason: 'denied' });
+
+      const damaged = createHotFolder(CONFIG, { ...baseDeps, folders: { ...folder.section, entries: async () => fail('damaged') } });
+      await damaged.start();
+      expect(damaged.status()).toMatchObject({ kind: 'paused', reason: 'grants-damaged' });
+
+      const partial = createHotFolder(CONFIG, {
+        ...baseDeps,
+        folders: {
+          ...folder.section,
+          entries: async () => ok({ entries: [{ path: OUT, kind: 'folder', size: 0, modified: 0 }], unreadableFolders: 2, truncated: false }),
+        },
+      });
+      await partial.start();
+      expect(partial.status()).toMatchObject({ kind: 'watching', unreadableFolders: 2 });
     });
   });
 });

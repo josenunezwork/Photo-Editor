@@ -51,11 +51,6 @@ export interface NavigatorViewCopyPayload {
   text: string;
 }
 
-export interface NavigatorViewCopyMeta {
-  ariaLabel: string;
-  tooltip: string;
-}
-
 /** The pan that puts document point (x, y) at the canvas centre: screen = doc * zoom + pan. */
 export function panCenteredOn(documentX: number, documentY: number, canvasWidth: number, canvasHeight: number, zoom: number): { panX: number; panY: number } {
   return {
@@ -151,20 +146,6 @@ export function navigatorViewSummary(
     positionLabel,
     visibleLabel,
     zoomLabel,
-  };
-}
-
-export function navigatorViewCopyMeta(hasDocument: boolean): NavigatorViewCopyMeta {
-  if (!hasDocument) {
-    return {
-      ariaLabel: 'Open or create a document to copy Navigator view summary',
-      tooltip: 'Open or create a document to copy Navigator view summary',
-    };
-  }
-
-  return {
-    ariaLabel: 'Copy Navigator view summary',
-    tooltip: 'Copy Navigator view summary for handoff notes',
   };
 }
 
