@@ -87,7 +87,7 @@ void app.whenReady().then(async () => {
   let late = 0, last = Date.now();
   let graphics = 0;
   setInterval(() => { late = Math.max(late, Date.now() - last - 50); last = Date.now(); graphics = Math.max(graphics, graphicsBytes()); }, 50);
-  const heavy = (attack: Attack): boolean => /GB|without end$|doubles|again and again/u.test(attack.name) && !/loop|promise/u.test(attack.name);
+  const heavy = (attack: Attack): boolean => /GB|without end|doubles|again and again|flood|never ends|feed|spin|left behind|changed prototypes/u.test(attack.name);
   const mine = (ATTACKS as Attack[]).filter(attack => (only === '-' ? (of === '1' || heavy(attack) === (share === '1')) : attack.name.includes(only)));
   for (const attack of mine) {
     hits.length = 0; lost.length = 0; late = 0; graphics = 0;

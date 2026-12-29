@@ -26,6 +26,8 @@ export type BoxAnswer = { readonly frame: Uint8Array; readonly failed: null } | 
 const WATCH_MS = 100;
 /** A page that has not said for this long how much it holds is no longer in our hands. */
 const SILENT_MS = 5_000;
+/** The watch looks ten times a second; after a pause this long the Mac was asleep, and the program was, too. */
+const ASLEEP_MS = 10_000;
 
 export class ProgramBox {
   private page: BoxPage | null = null;
@@ -36,6 +38,7 @@ export class ProgramBox {
   private waitingSince = 0;
   private spentMs = 0;
   private heardAt = 0;
+  private lookedAt = 0;
   private busy = false;
   private run = 0;
   /** The most the process held during the last file, for measuring. */
@@ -99,9 +102,9 @@ export class ProgramBox {
   private startWatch(page: BoxPage): void {
     const limits = { ...PROGRAM_BOX_LIMITS, ...this.deps.limits };
     if (this.watch) clearInterval(this.watch);
-    this.heardAt = Date.now();
+    this.heardAt = this.lookedAt = Date.now();
     this.watch = setInterval(() => {
-      const now = Date.now();
+      const now = this.look();
       // A box that cannot be counted is not in our hands: it ends.
       try { this.peakBytes = Math.max(this.peakBytes, page.resident()); } catch { this.stop('crashed'); return; }
       if (this.peakBytes > limits.memoryBytes) this.stop('memory');
@@ -124,8 +127,16 @@ export class ProgramBox {
     });
   }
 
+  /** The time now. A night with the lid closed is neither the program's time nor its silence. */
+  private look(): number {
+    const now = Date.now(), pause = now - this.lookedAt;
+    if (pause > ASLEEP_MS) { this.waitingSince += pause; this.heardAt = now; }
+    this.lookedAt = now;
+    return now;
+  }
+
   private hear(message: BoxPageMessage): void {
-    this.heardAt = Date.now();
+    this.heardAt = this.look();
     if (typeof message.holds === 'number') {
       this.peakBytes = Math.max(this.peakBytes, message.holds);
       if (this.peakBytes > (this.deps.limits?.memoryBytes ?? PROGRAM_BOX_LIMITS.memoryBytes)) this.stop('memory');

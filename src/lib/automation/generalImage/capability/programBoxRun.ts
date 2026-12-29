@@ -60,8 +60,8 @@ export async function runProgramInBox(port: ProgramBoxPort, { file, bytes, progr
       } else throw new ProgramBoxError('reply');
     }
   } catch (error) {
-    // A program that failed may still be working in there.
-    port.end();
+    // A program that failed may still be working in there. After a cancel the box has ended already, and may be another run's.
+    if (!signal?.aborted) port.end();
     throw error;
   } finally {
     signal?.removeEventListener('abort', cancel);

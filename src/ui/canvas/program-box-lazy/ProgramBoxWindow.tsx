@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { SquareCode } from 'lucide-react';
 
-import { PROGRAM_BOX_LIMITS, ProgramBoxError, type ProgramBoxResult } from '@/lib/automation/generalImage/capability/programBox';
+import { ProgramBoxError, type ProgramBoxResult } from '@/lib/automation/generalImage/capability/programBox';
 import { programBoxPort, runProgramInBox } from '@/lib/automation/generalImage/capability/programBoxRun';
 import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import { useEditorStore } from '@/state/editorStore';
@@ -15,9 +15,9 @@ import { BusyMark } from '@/ui/primitives/BusyMark';
 import { BUTTON_CHIP, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
 
-import { failureWords, PROGRAM_BOX_COPY as COPY } from './programBoxCopy';
+import { failureWords, filesWords, PROGRAM_BOX_COPY as COPY } from './programBoxCopy';
 import { describeForProgram, openProgramBoxDraft, type ProgramBoxDraft } from './programBoxDraft';
-import { gatherResults, nameOfResult, saveResult } from './programBoxResults';
+import { nameOfResult, runOnFiles, saveResult } from './programBoxResults';
 
 export function ProgramBoxWindow() {
   return useProgramBoxWindow(state => state.open) ? <ProgramBoxSheet /> : null;
@@ -42,20 +42,12 @@ function ProgramBoxSheet() {
     if (!port || !actions || (!files && !document)) return;
     const stop = new AbortController(), found: ProgramBoxResult[] = [];
     runRef.current = stop;
+    // Here and not at the end: by then another run may have the box.
+    stop.signal.addEventListener('abort', () => port.end(), { once: true });
     setDraft(null); setResults([]); setTrouble(null); setShowsBefore(false); setProgress(COPY.photo);
     try {
       if (files) {
-        let held = 0;
-        for (const [index, file] of files.entries()) {
-          setProgress(`${String(index + 1)} of ${String(files.length)}`);
-          if (file.size > PROGRAM_BOX_LIMITS.itemBytes) throw new ProgramBoxError('input');
-          const own = await runProgramInBox(port, {
-            file: { name: file.name, kind: 'photoshop', width: 0, height: 0, layers: [] }, bytes: new Uint8Array(await file.arrayBuffer()), program, readLayer: () => Promise.resolve(null),
-          }, stop.signal);
-          gatherResults(found, own, file.name, files.map(({ name }) => name));
-          held = found.reduce((sum, { bytes }) => sum + bytes.byteLength, 0);
-          if (held > PROGRAM_BOX_LIMITS.resultBytes) { setTrouble(COPY.full); break; }
-        }
+        setTrouble(filesWords(await runOnFiles(port, files, program, found, stop.signal, at => setProgress(`${String(at + 1)} of ${String(files.length)}`)), files.length));
       } else if (document) {
         const { file, at } = describeForProgram(document);
         let reads = 0;
@@ -71,11 +63,11 @@ function ProgramBoxSheet() {
         if (stop.signal.aborted) { if (opened && typeof opened !== 'string') opened.drop(); return; }
         if (typeof opened === 'string') setTrouble(opened); else setDraft(opened);
       }
-      if (found.length === 0) setTrouble(COPY.nothing);
+      if (found.length === 0) setTrouble(words => words ?? COPY.nothing);
     } catch (error) {
       if (!stop.signal.aborted) setTrouble(failureWords(error instanceof ProgramBoxError ? error : new ProgramBoxError('crashed')));
     } finally {
-      port.end();
+      if (!stop.signal.aborted) port.end();
       if (runRef.current === stop) { setResults(found); setProgress(null); }
     }
   };
@@ -105,12 +97,12 @@ function ProgramBoxSheet() {
             {results.map((result, index) => (
               <li className="flex min-h-7 items-center justify-between gap-2" key={index}>
                 <span className="min-w-0 truncate">{nameOfResult(result)}</span>
-                {result.kind === 'layer' ? null : <button className={BUTTON_CHIP} onClick={() => saveResult(result)} type="button">{COPY.save}</button>}
+                {result.kind === 'layer' ? null : <button className={BUTTON_CHIP} onClick={() => void saveResult(result)} type="button">{COPY.save}</button>}
               </li>
             ))}
           </ul>
         ) : null}
-        {files.length > 1 ? <button className={`${BUTTON_SECONDARY} self-start`} onClick={() => { files.forEach(saveResult); }} type="button">{COPY.saveAll}</button> : null}
+        {files.length > 1 ? <button className={`${BUTTON_SECONDARY} self-start`} onClick={() => { void (async () => { for (const one of files) await saveResult(one); })(); }} type="button">{COPY.saveAll}</button> : null}
       </div>
     </Dialog>
   );
