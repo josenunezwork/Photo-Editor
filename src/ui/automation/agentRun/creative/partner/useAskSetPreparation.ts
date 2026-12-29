@@ -43,7 +43,7 @@ import { ASK_SET_COPY, ASK_SET_GRID_COPY, ASK_SET_SCOPE_COPY } from './askSetCop
 import { ASK_SET_REVIEW_COPY as COPY, wayWithoutEngine } from './askSetReviewCopy';
 import { askSetGridHosted, askSetNeedsPanel } from './askSetGridResults';
 import { FIRST_THREE_COPY, pickFirstThree, type CarriedSetWords, type PhotoToChoose } from './pickFirstThree';
-import type { FirstThreePhoto } from '@/lib/automation/agent/creativePartner/photoSet/chooseFirstThree';
+import type { FirstThreePhoto } from '@/lib/automation/agent/creativePartner/chooseFirstThree';
 import type {
   AskSetResolvedScope,
   AskSetSample,

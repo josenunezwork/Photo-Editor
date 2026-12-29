@@ -1,5 +1,5 @@
 import { countNoun } from '@/lib/shell/copyFormat';
-import { chooseFirstThree, type FirstThreePhoto, type FirstThreeReason, type SetWishKind, type SmallPicture } from '@/lib/automation/agent/creativePartner/photoSet/chooseFirstThree';
+import { chooseFirstThree, type FirstThreePhoto, type FirstThreeReason, type SetWishKind, type SmallPicture } from '@/lib/automation/agent/creativePartner/chooseFirstThree';
 import { setWordsReshapePhotos } from '@/lib/automation/agent/creativePartner/setDirectWords';
 import type { SetFollowUpLog } from '@/lib/automation/agent/creativePartner/setFollowUpResolver';
 import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';

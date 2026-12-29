@@ -1,4 +1,4 @@
-import type { NamedPhotos } from '@/lib/automation/agent/creativePartner/photoSet/namedPhotos';
+import type { NamedPhotos } from '@/lib/automation/agent/creativePartner/namedPhotos';
 import { useLibraryStore } from '@/state/libraryStore';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';

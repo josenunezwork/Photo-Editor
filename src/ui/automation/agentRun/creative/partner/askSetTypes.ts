@@ -1,4 +1,4 @@
-import type { FirstThreePhoto } from '@/lib/automation/agent/creativePartner/photoSet/chooseFirstThree';
+import type { FirstThreePhoto } from '@/lib/automation/agent/creativePartner/chooseFirstThree';
 import type { SetCropPlacement } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
 import type { AskSetTileAnalyzeOutput } from '@/ui/canvas/agent/partner/askSetWorkerOps';
 import type { AskSetReplyHandler } from './askSetReplies';

@@ -5,7 +5,7 @@ import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import type { AskProjectRepeatPlan } from './askProjectRepeatFix';
 import type { AskSetReviewSurfaceProps } from './AskSetReviewSurface';
 import type { AskSetReplyHandler } from './askSetReplies';
-import { readNamedPhotos, readWhichAnswer, type NamedPhotos } from '@/lib/automation/agent/creativePartner/photoSet/namedPhotos';
+import { readNamedPhotos, readWhichAnswer, type NamedPhotos } from '@/lib/automation/agent/creativePartner/namedPhotos';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { resolveAskSetTargets, type AskSetExactPhotos } from './askSetTargets';
 import { readAskSetBindingFacts, useAskScopeFacts } from './scope/askScopeFacts';

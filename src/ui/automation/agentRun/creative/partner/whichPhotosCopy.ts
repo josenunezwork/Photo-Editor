@@ -1,4 +1,4 @@
-import type { NamedPhotos } from '@/lib/automation/agent/creativePartner/photoSet/namedPhotos';
+import type { NamedPhotos } from '@/lib/automation/agent/creativePartner/namedPhotos';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const WHICH_PHOTOS_COPY = {

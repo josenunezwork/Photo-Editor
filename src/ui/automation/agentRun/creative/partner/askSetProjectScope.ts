@@ -1,4 +1,4 @@
-import { SHOW_THREE_FROM } from '@/lib/automation/agent/creativePartner/photoSet/chooseFirstThree';
+import { SHOW_THREE_FROM } from '@/lib/automation/agent/creativePartner/chooseFirstThree';
 import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import type { LibraryProject } from '@/lib/library/types';
 
