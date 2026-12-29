@@ -151,6 +151,7 @@ import { askOnDeviceGraphV1, askOnDeviceHasOwnWayV1, askOnDeviceServesV1, create
 import { scheduleAskFirstRequestWarmupV1 } from '@/ui/automation/agentRun/creative/partner/askWordReaderWarmup';
 import { hasFreeToolBeforeCard, hasNamedLayerAskOffer } from '@/ui/automation/agentRun/creative/partner/useAskToolOffer';
 import { useGeneralImageKeptUndo } from '@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo';
+import { wordsAtPlaceV1 } from '@/lib/automation/agent/creativePartner/tapWish';
 import type { CreativePartnerCanvasSessionWithProgressiveV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasHost';
 import { peekSeriesReviewController } from '@/ui/automation/agentRun/creative/partner/series/seriesReviewControllers';
 import { SERIES_COPY } from '@/ui/automation/agentRun/creative/partner/series/seriesCopy';
@@ -2167,10 +2168,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       if (!mounted.current || !live || !openDoc) return;
       askOwnMark.current = getAskAreaRawState().entry?.featheredMask ?? null;
       const dispatchMarkedRequest = () => {
-        const liveView = live.client.getView();
+        const liveView = live.client.getView(), text = wordsAtPlaceV1(completed.text);
         const input: CreativeAssignmentInputV1 = liveView.actions.steer.enabled && liveView.inputContext !== null
-          ? { type: 'steer', text: completed.text, context: liveView.inputContext }
-          : { type: 'submit', text: completed.text, context: liveView.inputContext };
+          ? { type: 'steer', text, context: liveView.inputContext }
+          : { type: 'submit', text, context: liveView.inputContext };
         endAudition();
         dropHeldHandOff(completed.text);
         setSubjectSourceFailure(null);

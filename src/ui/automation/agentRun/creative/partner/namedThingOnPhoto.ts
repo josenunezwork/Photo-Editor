@@ -10,6 +10,8 @@ import { noteAskAreaThingSize, type AskAreaThing } from './area/askAreaThings';
 
 /** Longest side of the photo the thing is looked for in; its edge is then fitted to the photo's own size. */
 const LOOK_EDGE = 1280;
+/** A thing larger than this share of the photo is the photo. */
+const MOST_OF_IT = .8;
 /** The first word waits for the model to start. Past this the person is asked, as without a finder. */
 const LONGEST_MS = 90_000;
 
@@ -50,11 +52,26 @@ function thingOf({ alpha, box, area }: NamedPlace, name: string, at: number, wid
   return thing;
 }
 
+/** The last search nobody has shown yet: Ask looks before it drafts, and its question then shows the same finds. */
+let lastFound: { readonly key: string; readonly found: FoundOnPhoto } | null = null;
+const keyOf = ({ id, revision }: Document, name: string): string => JSON.stringify([id, revision, name]);
+
+/** Whether the thing stands somewhere in the photo. False where it is not there, or is nearly all of it ("the hall"): the wish is then for the whole photo. */
+export async function standsInPhoto(document: Document, name: string, signal: AbortSignal): Promise<boolean> {
+  const found = await findOnPhoto(document, name, false, signal, () => undefined);
+  if (!found || found.found === 'none' || found.things.some(({ area }) => area > MOST_OF_IT)) return false;
+  lastFound = { key: keyOf(document, name), found };
+  return true;
+}
+
 /** Looks for `name` ("the spoon", "the bottle on the left") in the open photo, on this device. Null where this app has no finder by name, or it gave no answer in time. */
 export async function findOnPhoto(document: Document, name: string, takesOut: boolean, signal: AbortSignal, onLooking: () => void, host: PlatformHost = getPlatformHost()): Promise<FoundOnPhoto | null> {
   const { models } = host;
   if (!models) return null;
   if (!await hasFinderByName(host) || signal.aborted) return null;
+  const known = !takesOut && lastFound?.key === keyOf(document, name) ? lastFound.found : null;
+  lastFound = null;
+  if (known) return known;
   onLooking();
   const photo = await readOpenPhoto(document)(LOOK_EDGE, signal);
   if (!photo) return null;

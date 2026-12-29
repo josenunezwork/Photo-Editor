@@ -3,6 +3,8 @@ import { readPlacedWish } from '@/lib/command/steps/plainWish';
 import { readThingsToTakeOut } from '@/lib/command/thingsToTakeOut';
 import { canDraftCreativeAssignmentInRegionV1 } from './intentCompiler';
 import { LEAVES_AS_IT_IS } from './messageSentences';
+import { namedThingV1 } from './regions/namedObject';
+import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
 
 /** A wish that is clear but for the thing in the photo it is meant for. One tap on that thing answers it. */
 export interface TapWish {
@@ -78,6 +80,18 @@ export function readTapWish(wording: string): TapWish | null {
   }
   return null;
 }
+
+/** Words for whatever the photo is of: there is nothing to look for by such a name. */
+const NAMES_NO_ONE_THING = /\b(?:subjects?|products?|items?|objects?|things?|stuff|one|portrait|foreground)$/iu;
+
+/** The thing a wish names, as a finder can look for it ("the red mug"), or ''. */
+export function thingToFindV1(wording: string): string {
+  const noun = readTapWish(wording)?.thing ?? namedThingV1(wording) ?? '';
+  return NAMES_NO_ONE_THING.test(noun) ? '' : noun.includes(' ') || !noun ? noun : `the ${noun}`;
+}
+
+/** The words that can be drafted at a marked place: the person's own, or else the same wish without the thing's name ("brighten this"). */
+export const wordsAtPlaceV1 = (wording: string): string => readSubjectBackgroundRequest(wording, 'local') || canDraftCreativeAssignmentInRegionV1(wording) ? wording : readTapWish(wording)?.say ?? wording;
 
 /** "The drums" and "the people" are asked for in the plural. */
 export const isSeveral = (thing: string): boolean => /(?:[^su'’i]s|people|men|children)$/iu.test(thing.split(/ (?:on|in|at|of|by|with|behind|under|next)\b/u, 1)[0]!);

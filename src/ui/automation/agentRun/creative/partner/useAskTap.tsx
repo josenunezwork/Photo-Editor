@@ -6,7 +6,7 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import { readCreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
 import { sayWishesByPlaceV1 } from '@/lib/automation/agent/creativePartner/clearWishes';
-import { readTapWish, type TapWish } from '@/lib/automation/agent/creativePartner/tapWish';
+import { readTapWish, thingToFindV1, type TapWish } from '@/lib/automation/agent/creativePartner/tapWish';
 import { sureToolIdForAsk } from '@/lib/command/recentToolWords';
 import { normalizeEverydayCommandWordsV1, stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { useEditorStore } from '@/state/editorStore';
@@ -135,7 +135,7 @@ export function AskNamedAreaSeat({ pending, request, words, arm }: Readonly<{ pe
   armRef.current = arm;
   useEffect(() => { if (pending) armed.current = pending.key; }, [pending]);
   useEffect(() => {
-    if (!ready || armed.current === request || !readTapWish(words)?.thing) return undefined;
+    if (!ready || armed.current === request || !thingToFindV1(words)) return undefined;
     let over = false;
     void hasFinderByName().then(finds => { if (!finds || over) return; armed.current = request; armRef.current?.(); });
     return () => { over = true; };

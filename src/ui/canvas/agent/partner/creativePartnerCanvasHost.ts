@@ -6,7 +6,7 @@ import { isContactShadowV1, readContactShadowIntentV1 } from '@/lib/automation/a
 import { checkCreativePartnerProductDraftV1, documentIsFlatProductRasterV1, productOnAskedWhiteV1, shopEditsInGraphV1, whiteAskedLastV1, type InterpretedMessageV1 } from './creativePartnerProductDraft';
 import { createCreativePartnerProductStepsV1, type PhotoStepRequest } from './creativePartnerProductSteps';
 import { askMarkedAreaBoundsV1 } from './askMarkedAreaBounds';
-import { areaMaskAlpha8V1, checkNamedObjectV1, namedRecolorCheckV1, readNamedObjectStepV1, unsettledNamedObjectV1, withoutNamedQuestionV1, withPersonsWordsV1, type NamedObjectRequestV1 } from './creativePartnerNamedObject';
+import { areaMaskAlpha8V1, checkNamedObjectV1, namedRecolorCheckV1, namedThingFirstV1, readNamedObjectStepV1, unsettledNamedObjectV1, withoutNamedQuestionV1, withPersonsWordsV1, type NamedObjectRequestV1 } from './creativePartnerNamedObject';
 import { ASK_REFUSAL_CAUSE_COPY, PRODUCT_DRAFT_COPY, type AskRefusalCause } from './creativePartnerSubjectBackgroundCopy';
 import { readPlacedStepsV1, type CreativeAssignmentCompoundStepsV1, type CreativeAssignmentPlacedStepV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
 import { mapProjectBriefRules, projectBriefGraphBlock } from '@/lib/automation/agent/creativePartner/projectBriefRules';
@@ -852,7 +852,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
 
   type LookExclusionStep = Readonly<{ baseline: CreativeAssignmentGraphV1; wording: string; clauseOffset: number }>;
   const stages: CreativeAssignmentStagePortsV1 & Readonly<{
-    interpretPhotoStep(request: PhotoStepRequest, signal: AbortSignal, briefWhite: boolean, stepOffset?: number, exclusion?: LookExclusionStep, namedObject?: NamedObjectRequestV1 | null)
+    interpretPhotoStep(request: PhotoStepRequest, signal: AbortSignal, briefWhite: boolean, stepOffset?: number, exclusion?: LookExclusionStep, namedObject?: NamedObjectRequestV1 | null, waitingWords?: string)
       : Promise<ReturnType<typeof interpretCreativeAssignmentLocallyV1>>;
   }> = {
     async observe(request, signal) {
@@ -862,7 +862,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       return source.sourceDigest === request.attempt.source.sourceDigest && source.revision === request.attempt.source.revision
         ? { code: 'observed', source } : refused('stale-source');
     },
-    async interpretPhotoStep(request: PhotoStepRequest, signal: AbortSignal, briefWhite: boolean, stepOffset?: number, exclusion?: LookExclusionStep, namedObject?: NamedObjectRequestV1 | null)
+    async interpretPhotoStep(request: PhotoStepRequest, signal: AbortSignal, briefWhite: boolean, stepOffset?: number, exclusion?: LookExclusionStep, namedObject?: NamedObjectRequestV1 | null, waitingWords?: string)
       : Promise<ReturnType<typeof interpretCreativeAssignmentLocallyV1>> {
       // Statistics are read once, and only by the routes that use them (sky relocation, plain wording).
       let sampling: ReturnType<typeof photoStatistics.get> | null = null;
@@ -1029,7 +1029,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         const consolidated = consolidateCreativeAssignmentClausesV1({
           clauses: [...request.brief.clauses.filter(clause => !(correctedWording
             && clause.support === 'needs-target' && readSubjectCorrectionV1(clause.wording))), {
-            clauseId, wording: request.text, required: true, acceptanceMethod: 'human',
+            clauseId, wording: waitingWords ?? request.text, required: true, acceptanceMethod: 'human',
             operation: null, scope: { kind: 'whole-photo' }, support: 'needs-target',
             assessment: 'unserved', dependsOn: [], conflictsWith: [],
           }],
@@ -1044,6 +1044,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           ? { code: 'interpreted' as const, graph: request.graph, brief, submittedClauseIds: Object.freeze([clauseId]) }
           : refused(recordCreativeAssignmentRefusalV1('needs-area-brief', creativeAssignmentParseRefusalV1({ clauses: consolidated })));
       };
+      if (waitingWords) return needsAreaInterpretation();
       if (unsettled && targets) {
         const check = await checkNamedObjectV1({ named: unsettled, preparation: await loadSubjectBackground(), sample: (await readSample())?.sample ?? null, source: request.attempt.source, signal });
         if (signal.aborted) return refused('cancelled');
@@ -1816,7 +1817,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           || readSubjectBackgroundRequest(text, 'local', request.attempt.source))) {
         interpreted = await interpretCompoundPhoto(request, signal, briefWhite, productSteps.productEditsBeforeWhiteBackdrop(request, compound.steps), compound.steps);
       } else {
-        interpreted = await stages.interpretPhotoStep(asked, signal, briefWhite, undefined, undefined, readNamedObjectStepV1(asked));
+        interpreted = await namedThingFirstV1({ request: asked, document: lit?.document ?? null, signal, step: waitingWords => {
+          if (waitingWords) subjectBackground?.clearFailure();
+          return stages.interpretPhotoStep(asked, signal, briefWhite, undefined, undefined, readNamedObjectStepV1(asked), waitingWords);
+        } });
       }
       interpreted = productOnAskedWhiteV1(productSteps.leaveOutBlockedProductEdits(request, interpreted), whiteAskedLastV1(interpreted));
       await noteOtherReadings(request, interpreted.code === 'interpreted' ? interpreted.graph : null, signal);
