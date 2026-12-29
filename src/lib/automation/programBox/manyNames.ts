@@ -15,7 +15,7 @@ export const isList = (name: string): boolean => /\.(?:csv|tsv|txt|json|md)$/iu.
 /** The one photo without another picture beside it: a writer is told the things on it, too, with their places and colors. */
 export function photoAlone(names: readonly string[]): string | null { const pictures = names.filter(isPicture); return pictures.length === 1 && PHOTO.test(pictures[0]!) ? pictures[0]! : null; }
 const last = (name: string): string => name.split('/').at(-1)!, bare = (name: string): string => last(name).replace(/\.[^.]*$/u, '');
-const stemOf = (name: string): string => ` ${bare(name).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ')} `;
+const stemOf = (name: string): string => ` ${bare(name).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
 
 /**
  * For each result the given file it comes from: the one whose name stands in its name as whole words, or the only one there is.
