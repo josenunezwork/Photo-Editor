@@ -1691,6 +1691,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/marketplace/litBackdropCutout.ts': ['segmentation-worker-math', 'marketplace-batch'],
   'src/lib/marketplace/maskSanity.ts': ['segmentation-worker-math', 'marketplace-batch'],
   'src/lib/marketplace/morphology.ts': ['segmentation-worker-math', 'marketplace-batch'],
+  'src/lib/marketplace/outlineAtFullSize.ts': ['menu-rare-outline-edge', 'marketplace-batch'],
   'src/lib/marketplace/outlineFault.ts': ['project-method-engine', 'marketplace-batch'],
   'src/lib/marketplace/outlineFromPhoto.ts': ['project-method-engine', 'marketplace-batch'],
   'src/lib/marketplace/outlineSpecks.ts': ['project-method-engine', 'marketplace-batch'],
@@ -2354,6 +2355,9 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportPresets.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportNameTemplate.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/export/folderConflictWriter.ts' },
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/export/replaceRule.ts' },
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/exportReceipts.ts' },
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/knownOriginals.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/projectFileAiMark.ts' },
   { chunk: 'agent-reviewed-areas', match: 'prefix', path: 'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/' },
 ] as const;
@@ -2361,6 +2365,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
 const REVIEWED_WORKFLOW_SOURCE_OVERRIDES = [
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/brandMarks.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/cornerGraphic.ts' },
+  { chunk: 'menu-rare-outline-edge', match: 'exact', path: 'src/lib/marketplace/outlineAtFullSize.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/outlineFault.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/outlineFromPhoto.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/outlineSpecks.ts' },
