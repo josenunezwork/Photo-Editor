@@ -52,11 +52,6 @@ export function noteAskUserInput(timestampMs = nowMs()): void {
   }
 }
 
-/** Clears recorded input timestamps between isolated unit tests. */
-export function resetAskUserInputForTests(): void {
-  lastUserInputAtMs = -Infinity;
-}
-
 /** True while the person has typed within the active keystroke burst window. */
 export function isAskUserTyping(timestampMs = nowMs()): boolean {
   return timestampMs >= lastUserInputAtMs && timestampMs - lastUserInputAtMs <= TYPING_BURST_WINDOW_MS;

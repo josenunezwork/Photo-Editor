@@ -646,4 +646,24 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-read-strips': [
     'src/ui/canvas/readCompositeStrips.ts',
   ],
+  // Quiet status line shown only when a disk-backed Undo/Redo takes over half a second or queues an older step.
+  'menu-rare-history-replay-notice': [
+    'src/ui/layout/HistoryReplayNotice.tsx',
+    'src/ui/layout/historyReplaySentence.ts',
+  ],
+  // The crash copy of words being typed on the photo: loaded with the first open text, or with a restored photo.
+  'menu-rare-typed-words': [
+    'src/ui/canvas/hooks/inlineTextDraftFollow.ts',
+    'src/ui/canvas/hooks/inlineTextDraftRestore.ts',
+    'src/ui/canvas/hooks/inlineTextDraftStore.ts',
+  ],
+  // Judges a stroke that changed nothing, and says when its layer is empty.
+  'menu-rare-empty-layer': [
+    'src/ui/canvas/hooks/emptyLayerStroke.ts',
+  ],
+  // Saving a photo whose layers together are too large to hold: only Macs with 16 GB or more do.
+  'menu-rare-stream-save': [
+    'src/lib/library/streamProjectDocument.ts',
+    'src/ui/canvas/hooks/streamPhotoAtSave.ts',
+  ],
 } as const;

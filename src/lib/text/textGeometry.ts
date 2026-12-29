@@ -1,5 +1,5 @@
 import type { Homography } from '@/lib/homography';
-import { applyHomography, homographyFromRect } from '@/lib/homography';
+import { homographyFromRect } from '@/lib/homography';
 import { tryDocumentToSourcePoint, trySourceToDocumentPoint, type RasterLayerGeometry } from '@/lib/layer/layerTransform';
 import type { Viewport } from '@/model/EditorValueTypes';
 import type { Point } from '@/model/types';
@@ -120,11 +120,6 @@ export function textSourceViewportProjection(
     transform: textCssMatrix3d(sourceToViewport),
     transformOrigin: '0 0',
   };
-}
-
-/** Applies a resolved wrapper projection for host-side hit-test assertions. */
-export function projectTextSourcePoint(projection: TextSourceViewportProjection, point: Point): Point | null {
-  return applyHomography(projection.sourceToViewport, point);
 }
 
 /**

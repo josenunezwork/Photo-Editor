@@ -53,9 +53,15 @@ import {
   savePreparedProjectDocumentSnapshot,
   savePreparedLinkedProjectDocumentSnapshots,
   discardFreshProjectDocumentSnapshotV1,
+  ProjectSnapshotCapacityError,
+  listProjectSnapshotCasHashes,
   snapshotBytesForRefs,
   withProjectSnapshotDeletionQueue,
 } from './projectDocuments';
+import { saveStreamingProjectDocumentSnapshotAtIdV1 } from './streamProjectDocument';
+import { primeDeviceMemoryFromHost, resetDeviceMemoryForTests } from '@/lib/platform/deviceMemoryBudget';
+import { installPlatformHost, webPlatformHost } from '@/lib/platform/host/platformHost';
+import { StorageFullError } from '@/lib/platform/storageFullCopy';
 import { loadSnapshotFittedComposite } from './projectSnapshotCompositeRead';
 import { PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE } from './libraryRecordGuards';
 import type { LibraryDocumentRef } from './types';
@@ -2429,6 +2435,191 @@ describe('projectDocuments.codecCompat', () => {
         expect(loaded!.layerPixels.get(layer.id)?.data).toEqual(layerBuffers[idx]!.data);
       });
       expect(loaded!.maskPixels.get(layers[1]!.id)?.data).toEqual(mask.data);
+    });
+  });
+
+  describe('large layered Mac snapshots and streaming persistence', () => {
+    const GIB = 1024 ** 3;
+    const onMac = async (ramGb: number) => {
+      resetDeviceMemoryForTests();
+      installPlatformHost({
+        ...webPlatformHost,
+        memory: { limits: async () => ({ ok: true, value: { deviceMemoryBytes: ramGb * GIB, heapLimitBytes: 4 * GIB } }) },
+      });
+      await primeDeviceMemoryFromHost();
+    };
+
+    beforeEach(() => {
+      vi.stubGlobal('indexedDB', new IDBFactory());
+      vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    });
+
+    afterEach(() => {
+      installPlatformHost(webPlatformHost);
+      resetDeviceMemoryForTests();
+    });
+
+    it('admits 50 MP 5- and 8-layer editable versions on >= 16 GB Macs while keeping 8 GB and browser ceilings unchanged', async () => {
+      const make50Mp = (count: number) => createDocument({
+        name: `50MP-${count}`,
+        width: 8660,
+        height: 5773,
+        layers: Array.from({ length: count }, (_, i) => createRasterLayer({ id: `l-${i}`, name: `L${i}`, width: 8660, height: 5773 })),
+      });
+      const doc5 = make50Mp(5);
+      const doc8 = make50Mp(8);
+      const doc12 = make50Mp(12);
+
+      // Browser keeps 640 MiB transient and 1 GiB record ceilings.
+      expect(await assessProjectSnapshotCapacity(doc5, 'editable')).toMatchObject({
+        decision: 'offer-flattened',
+        requested: { transientLimitExceeded: true, recordLimitExceeded: true, canSave: false },
+      });
+
+      // 8 GB Mac keeps every browser limit unchanged.
+      await onMac(8);
+      expect(await assessProjectSnapshotCapacity(doc5, 'editable')).toMatchObject({
+        decision: 'offer-flattened',
+        requested: { transientLimitExceeded: true, recordLimitExceeded: true, canSave: false },
+      });
+
+      // 16 GB and 32 GB Macs stream one plane at a time and admit up to 2 GiB (5 and 8 layers of 50 MP), still refusing > 2 GiB.
+      for (const ramGb of [16, 32]) {
+        await onMac(ramGb);
+        expect(await assessProjectSnapshotCapacity(doc5, 'editable')).toMatchObject({
+          decision: 'save-requested',
+          requested: { transientLimitExceeded: false, recordLimitExceeded: false, canSave: true },
+        });
+        expect(await assessProjectSnapshotCapacity(doc8, 'editable')).toMatchObject({
+          decision: 'save-requested',
+          requested: { transientLimitExceeded: false, recordLimitExceeded: false, canSave: true },
+        });
+        expect(await assessProjectSnapshotCapacity(doc12, 'editable')).toMatchObject({
+          decision: 'offer-flattened',
+          requested: { transientLimitExceeded: false, recordLimitExceeded: true, canSave: false },
+        });
+      }
+    });
+
+    it('streams one plane at a time, sweeps partial writes on mid-save full disk or edit, and refuses > 1 GiB reopen in a browser', async () => {
+      const { document, background, overlay, composite, sources, masks } = twoLayerDocument();
+      const events: string[] = [];
+      const saved = await saveStreamingProjectDocumentSnapshotAtIdV1({
+        document,
+        fidelity: 'editable',
+        readComposite: async () => { events.push('read:composite'); return { ...composite, data: composite.data.slice() }; },
+        readLayerPixels: async (layer) => {
+          events.push(`read:layer:${layer.id}`);
+          const buf = sources.get(layer.id)!;
+          return { ...buf, data: buf.data.slice() };
+        },
+        readMaskPixels: async (layer) => {
+          events.push(`read:mask:${layer.id}`);
+          const buf = masks.get(layer.id)!;
+          return { ...buf, data: buf.data.slice() };
+        },
+      }, 'stream-v1');
+
+      expect(events).toEqual([
+        'read:composite',
+        `read:layer:${background.id}`,
+        `read:layer:${overlay.id}`,
+        `read:mask:${overlay.id}`,
+      ]);
+      const loaded = await loadProjectDocumentSnapshot(saved.tileDocumentId);
+      expect(loaded?.fidelity).toBe('editable');
+      expect(loaded?.composite.data).toEqual(composite.data);
+      expect(loaded?.layerPixels.get(background.id)?.data).toEqual(sources.get(background.id)?.data);
+      expect(loaded?.layerPixels.get(overlay.id)?.data).toEqual(sources.get(overlay.id)?.data);
+      expect(loaded?.maskPixels.get(overlay.id)?.data).toEqual(masks.get(overlay.id)?.data);
+      const casAfterV1 = [...await listProjectSnapshotCasHashes()].sort();
+
+      // Mid-save full disk (QuotaExceededError on 2nd new CAS write): throws StorageFullError, keeps v1 intact, sweeps partial CAS keys.
+      const v2Composite = solidBuffer(6, 4, 141);
+      const v2Bg = solidBuffer(6, 4, 151);
+      const v2Overlay = solidBuffer(6, 4, 161);
+      const v2Mask = solidBuffer(6, 4, 171);
+      const origPut = IDBObjectStore.prototype.put;
+      let putCount = 0;
+      IDBObjectStore.prototype.put = function (...args: Parameters<IDBObjectStore['put']>) {
+        if (this.name === 'tiles') {
+          putCount += 1;
+          if (putCount === 2) throw new DOMException('Quota exceeded', 'QuotaExceededError');
+        }
+        return origPut.apply(this, args);
+      };
+      try {
+        await expect(saveStreamingProjectDocumentSnapshotAtIdV1({
+          document,
+          fidelity: 'editable',
+          readComposite: async () => ({ ...v2Composite, data: v2Composite.data.slice() }),
+          readLayerPixels: async (layer) => {
+            const buf = layer.id === background.id ? v2Bg : v2Overlay;
+            return { ...buf, data: buf.data.slice() };
+          },
+          readMaskPixels: async () => ({ ...v2Mask, data: v2Mask.data.slice() }),
+        }, 'stream-v2-full-disk')).rejects.toThrow(StorageFullError);
+      } finally {
+        IDBObjectStore.prototype.put = origPut;
+      }
+      expect(await loadProjectDocumentSnapshotHeader('stream-v2-full-disk')).toBeNull();
+      expect([...await listProjectSnapshotCasHashes()].sort()).toEqual(casAfterV1);
+      expect((await loadProjectDocumentSnapshot(saved.tileDocumentId))?.composite.data).toEqual(composite.data);
+
+      // Mid-save edit (assertStillValid throws after layer 1): aborts cleanly and sweeps partial CAS keys.
+      let reads = 0;
+      await expect(saveStreamingProjectDocumentSnapshotAtIdV1({
+        document,
+        fidelity: 'editable',
+        assertStillValid: () => { if (reads >= 2) throw new Error('edited mid-save'); },
+        readComposite: async () => { reads += 1; return { ...v2Composite, data: v2Composite.data.slice() }; },
+        readLayerPixels: async (layer) => {
+          reads += 1;
+          const buf = layer.id === background.id ? v2Bg : v2Overlay;
+          return { ...buf, data: buf.data.slice() };
+        },
+        readMaskPixels: async () => ({ ...v2Mask, data: v2Mask.data.slice() }),
+      }, 'stream-v2-edited')).rejects.toThrow('edited mid-save');
+      expect(await loadProjectDocumentSnapshotHeader('stream-v2-edited')).toBeNull();
+      expect([...await listProjectSnapshotCasHashes()].sort()).toEqual(casAfterV1);
+
+      // A > 1 GiB stored version header opens on a 32 GB Mac and is refused in plain words in a browser and on an 8 GB Mac.
+      const bigLayers = Array.from({ length: 5 }, (_, i) => createRasterLayer({ id: `big-${i}`, name: `Big ${i}`, width: 8660, height: 5773 }));
+      const bigDoc = createDocument({ name: 'Big 50MP', width: 8660, height: 5773, layers: bigLayers });
+      const bigIds = [PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, ...bigLayers.map((l) => projectSnapshotLayerSourceResourceId(l.id))];
+      const bigRefs = Object.fromEntries(bigIds.map((id, i) => [id, { contentHash: `rgba8:8660x5773:${i.toString().padStart(8, '0')}`, format: 'rgba8' as const, width: 8660, height: 5773, byteLength: 1024 }]));
+      const db = await new Promise<IDBDatabase>((resolve) => {
+        const req = indexedDB.open(PROJECT_SNAPSHOT_TILE_DATABASE, 2);
+        req.onsuccess = () => resolve(req.result);
+      });
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('documents', 'readwrite');
+        tx.objectStore('documents').put({
+          documentId: 'stored-2gb',
+          estimatedBytes: 6 * 1024,
+          payload: { version: 1, document: bigDoc, fidelity: 'editable', resourceRefs: bigRefs },
+          resourceIds: bigIds,
+          resourceHashes: Object.values(bigRefs).map((r) => r.contentHash),
+          savedAt: Date.now(),
+          sessionKey: 'stored-2gb',
+          version: 1,
+        }, 'stored-2gb');
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+
+      await onMac(32);
+      expect((await loadProjectDocumentSnapshotHeader('stored-2gb'))?.document.layers).toHaveLength(5);
+
+      installPlatformHost(webPlatformHost);
+      resetDeviceMemoryForTests();
+      await expect(loadProjectDocumentSnapshotHeader('stored-2gb')).rejects.toThrow(ProjectSnapshotCapacityError);
+      await expect(loadProjectDocumentSnapshotHeader('stored-2gb')).rejects.toThrow(/too large to open in a browser/u);
+
+      await onMac(8);
+      await expect(loadProjectDocumentSnapshotHeader('stored-2gb')).rejects.toThrow(ProjectSnapshotCapacityError);
+      await expect(loadProjectDocumentSnapshotHeader('stored-2gb')).rejects.toThrow(/too large for this device/u);
     });
   });
 });
