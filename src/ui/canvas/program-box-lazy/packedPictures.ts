@@ -22,8 +22,9 @@ export function picturePacker(most = MOST_PIXEL_BYTES): { readonly given: (name:
     pack: async (result) => {
       if (result.kind !== 'picture' || held + result.bytes.byteLength <= most) { held += result.bytes.byteLength; return result; }
       const { bytes: data, height, width } = result, same = prints.get(await printOf({ width, data })) ?? null, format = formatOf(result);
-      // No page shows a TIFF: it stays a PNG until it is saved, which loses nothing.
-      return { ...result, bytes: new Uint8Array(), packed: { same, file: await encodeInWorker({ width, height, data }, howTo(format === 'tiff' ? 'png' : format, result), true) } };
+      // No page shows a TIFF: it stays a PNG until it is saved, which loses nothing. The pixels are copied, not handed over: when it cannot be packed they are still needed.
+      try { return { ...result, bytes: new Uint8Array(), packed: { same, file: await encodeInWorker({ width, height, data }, howTo(format === 'tiff' ? 'png' : format, result)) } }; }
+      catch { return result; }
     },
   };
 }

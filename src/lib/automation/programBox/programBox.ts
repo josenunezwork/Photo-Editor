@@ -211,6 +211,8 @@ export class ProgramBoxResults {
   readonly done: ProgramBoxResult[] = [];
   private open: { readonly head: ProgramBoxResultHead; readonly bytes: Uint8Array; at: number } | null = null;
   private total = 0;
+  /** Of the last result, as it came: whoever packs it may have taken its bytes away. */
+  private last = 0;
 
   constructor(private readonly given: readonly string[]) {}
 
@@ -234,15 +236,15 @@ export class ProgramBoxResults {
     if (open.head.kind === 'photoshop' && !startsAsPhotoshopFile(open.bytes)) refuse('no Photoshop file');
     const whole = { ...open.head, bytes: open.bytes };
     this.done.push(whole);
+    this.last = whole.bytes.byteLength;
     this.open = null;
     return whole;
   }
 
   /** The app holds the last result in another way. */
   pack(packed: ProgramBoxResult): void {
-    const size = (one: ProgramBoxResult): number => one.bytes.byteLength + (one.packed?.file.size ?? 0);
-    this.total += size(packed) - size(this.done.pop()!);
-    this.done.push(packed);
+    this.total += packed.bytes.byteLength + (packed.packed?.file.size ?? 0) - this.last;
+    this.done[this.done.length - 1] = packed;
   }
 
   /** The files as they would lie afterwards must all have a place of their own: nothing is written over anything. */
