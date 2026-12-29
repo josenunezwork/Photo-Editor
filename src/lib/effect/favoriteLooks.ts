@@ -1,44 +1,24 @@
 import { useSyncExternalStore } from 'react';
+import { firstTexts, storedRows, textRow } from '@/lib/platform/storedList';
 
 /** Ids of the looks a person starred, on this device only. A look that no longer exists is simply never listed. */
 export const FAVORITE_LOOKS_STORAGE_KEY = 'gimpshop:favoriteLooks';
+const favorites = storedRows({ key: FAVORITE_LOOKS_STORAGE_KEY, row: textRow, tidy: firstTexts(Infinity) });
 
 const NONE: ReadonlySet<string> = new Set();
-let current: ReadonlySet<string> | null = null;
-const listeners = new Set<() => void>();
-
-function readFavoriteLooks(): ReadonlySet<string> {
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(FAVORITE_LOOKS_STORAGE_KEY) ?? '[]');
-    return Array.isArray(parsed) ? new Set(parsed.filter((id): id is string => typeof id === 'string')) : NONE;
-  } catch {
-    return NONE;
-  }
-}
+let shown: { readonly ids: readonly string[]; readonly set: ReadonlySet<string> } = { ids: [], set: NONE };
 
 export function favoriteLookIds(): ReadonlySet<string> {
-  return current ??= readFavoriteLooks();
+  const ids = favorites.read();
+  if (shown.ids !== ids) shown = { ids, set: new Set(ids) };
+  return shown.set;
 }
 
-/** A refused write still changes the list for this visit: a star is not worth an error. */
 export function setFavoriteLook(id: string, favorite: boolean): void {
   if (favoriteLookIds().has(id) === favorite) return;
-  const next = new Set(favoriteLookIds());
-  if (favorite) next.add(id); else next.delete(id);
-  current = next;
-  try { localStorage.setItem(FAVORITE_LOOKS_STORAGE_KEY, JSON.stringify([...next])); } catch { /* Kept in memory. */ }
-  listeners.forEach(listener => listener());
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => { listeners.delete(listener); };
+  favorites.change(ids => favorite ? [...ids, id] : ids.filter(entry => entry !== id));
 }
 
 export function useFavoriteLookIds(): ReadonlySet<string> {
-  return useSyncExternalStore(subscribe, favoriteLookIds, () => NONE);
-}
-
-export function resetFavoriteLooksForTests(): void {
-  current = null;
+  return useSyncExternalStore(favorites.subscribe, favoriteLookIds, () => NONE);
 }

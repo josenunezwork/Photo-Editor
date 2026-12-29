@@ -132,7 +132,7 @@ export const DESIGN_METRIC_CAVEATS_V1: Readonly<Partial<Record<DesignFindingV1['
 /**
  * The deterministic text form. Every value carries its unit legend inline, so a
  * line stays self-describing when it is quoted into a prompt out of context —
- * the same discipline `describeReferenceFactsV1` uses, and the fix for the
+ * the fix for the
  * bare-bp defect the Sighted Agent audit found in Agent Run's observations.
  */
 export function describeDesignFindingsV1(findings: readonly DesignFindingV1[]): readonly string[] {

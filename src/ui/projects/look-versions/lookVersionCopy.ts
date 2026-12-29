@@ -160,8 +160,13 @@ export function lookDeleteText(name: string, versions: number, use: LookVersionU
 /** The line shown after a look changes: how many kept photos would be run again with the newest version. */
 export const LOOK_CHANGE_COPY = Object.freeze({
   /** Empty at 0: the page shows no line. */
-  line: (kept: number): string => kept <= 0 ? ''
-    : kept === 1 ? '1 kept photo would be redone. It stays as it is until you keep the new result.'
-      : `${count(kept)} kept photos would be redone. They stay as they are until you keep the new results.`,
+  line: (kept: number, handEdited = 0): string => kept <= 0 ? ''
+    : kept === 1
+      ? handEdited > 0
+        ? '1 kept photo would be redone (changed by hand — your corrections stay). It stays as it is until you keep the new result.'
+        : '1 kept photo would be redone. It stays as it is until you keep the new result.'
+      : handEdited > 0
+        ? `${count(kept)} kept photos would be redone, including ${count(handEdited)} changed by hand (your corrections stay). They stay as they are until you keep the new results.`
+        : `${count(kept)} kept photos would be redone. They stay as they are until you keep the new results.`,
   goBack: 'Go Back to the Previous Version' as const,
 });

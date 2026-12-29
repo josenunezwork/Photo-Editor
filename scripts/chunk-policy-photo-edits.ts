@@ -1,5 +1,7 @@
 /** Edits of one photo that are stored just after the install: a part of `BACKGROUND_FEATURE_SOURCE_PATHS` in `chunk-policy.ts`. */
 export const LATER_EDIT_SOURCE_PATHS = {
+  // The Text tool's Bend: most texts stay straight.
+  'menu-rare-text-bend': ['src/lib/text/textOnPath.ts', 'src/ui/canvas/overlay/TextBendHandle.tsx', 'src/ui/layout/TextBendMenu.tsx'],
   // Ask working by hand: it loads with the first wish for it. `handWords.ts`, which says what leads there, loads with Ask.
   'agent-ask-hand': [
     'src/lib/automation/agent/creativePartner/hand/handAgreement.ts',
@@ -59,6 +61,13 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-hand-thing': ['src/ui/canvas/hand/handThings.ts'],
   // The app's own tools as a stroke of the hand uses them. Only such a stroke loads it.
   'menu-rare-hand-exact': ['src/lib/hand/exactRun.ts', 'src/ui/canvas/hand/handExact.ts'],
+  // What of a project lies in which export folder: read when a folder is picked, and by the project's band after an
+  // export into a folder, which must not load the export window for it.
+  'menu-rare-export-folders': [
+    'src/lib/library/exportReceipts.ts',
+    'src/lib/library/exportRecord/exportFolderStand.ts',
+    'src/ui/projects/export-record/exportFolderReading.ts',
+  ],
   // The last look at a cut-out, which Ask and the head start of Select Subject load when a cut-out is there.
   'menu-rare-cutout-finish': ['src/ui/canvas/segmentation-lazy/askCutoutFinish.ts'],
   // What a fill asks the models on this device, and the question about their download.
@@ -512,17 +521,34 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-stored-zip': ['src/lib/export/storedZip.ts'],
   // Projects ▸ Storage ▸ Safety Copies: what copies into the folder and brings back. It loads when a folder is in use.
   'menu-rare-safety-copies-run': [
+    'src/lib/library/safetyCopies/copyContent.ts',
+    'src/lib/library/mergeBrandKits.ts',
     'src/lib/library/safetyCopies/copyProject.ts',
+    'src/lib/library/safetyCopies/ownThingsFolder.ts',
+    'src/lib/library/safetyCopies/pairPhotos.ts',
     'src/lib/library/safetyCopies/safetyCopyFolder.ts',
     'src/ui/projects/safety-copies-lazy/bringBackProject.ts',
+    'src/ui/projects/safety-copies-lazy/bringUpToDate.ts',
+    'src/ui/projects/safety-copies-lazy/ownThingsHere.ts',
+    'src/ui/projects/safety-copies-lazy/ownThingsPast.ts',
+    'src/ui/projects/safety-copies-lazy/unsavedPhotoFile.ts',
   ],
   // Its line on the Projects page and its window.
   'menu-rare-safety-copies': [
+    'src/lib/library/safetyCopies/ownThings.ts',
     'src/ui/projects/safety-copies-lazy/SafetyCopies.tsx',
     'src/ui/projects/safety-copies-lazy/SafetyCopiesDialog.tsx',
     'src/ui/projects/safety-copies-lazy/safetyCopiesCopy.ts',
     'src/ui/projects/safety-copies-lazy/safetyCopiesDb.ts',
     'src/ui/projects/safety-copies-lazy/safetyCopiesStore.ts',
+  ],
+  // The second copy of what localStorage holds. Every start asks for it once the first screen is on its way.
+  'menu-rare-storage-diary': [
+    'src/lib/platform/storageDiary.ts',
+  ],
+  // Picks the best, dark or soft photos of a project. The review and the automation bridge ask for it, both on demand.
+  'menu-rare-photo-triage': [
+    'src/lib/library/projectPhotoTriageRun.ts',
   ],
   // File ▸ Convert Photos: its window, and the host of its workers. What reads and writes the photos is in the workers.
   'menu-rare-convert-photos': [

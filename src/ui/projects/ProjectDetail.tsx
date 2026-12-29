@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import { WaitRows } from '@/ui/primitives/Waiting';
 import { FoldMotion } from '@/ui/primitives/layoutMotion';
 import { ProjectGridWait } from './ProjectWait';
@@ -9,7 +10,7 @@ import { earlierVersionCount, hasLinkedOriginal, projectPhotoProductLabel } from
 import { activeProjectMethodRun, ProjectJobOutcome } from './ProjectJobOutcome';
 import { ProjectWaitingNotice } from './ProjectWaitingNotice';
 import { ProjectQualityChoiceLazy } from './quality/ProjectQualityChoiceLazy';
-import { ProjectStatusBand, CatalogueBeforeButton, CatalogueInlineNotice, useCatalogueDelivery, type CatalogueBefore } from './catalogue-flow/ProjectStatusBand';
+import { ProjectStatusBand, CatalogueBeforeButton, CatalogueInlineNotice, catalogueDeliveryStageInput, interruptedExportRequest, useCatalogueDelivery, type CatalogueBefore } from './catalogue-flow/ProjectStatusBand';
 import { ASK_SET_KEEP_SETTLE_MS, askSetKeepFocusOwed, oweAskSetKeepFocus, payAskSetKeepFocus } from './askSetKeepFocus';
 import { askSetBarLine, askSetGridFor, askSetGridKeep, askSetGridOrder, askSetGridResultsFor, askSetGridSnapshot, askSetTileWord, hostAskSetGrid, subscribeAskSetGrid,
   askSetHiddenDrafts, publishShownGridPhotos, type AskSetGridPublication, type AskSetGridResults } from './askSetGridBridge';
@@ -141,6 +142,7 @@ import { setHubOpenTransitionFrame, warmEditorEntry } from '@/lib/shell/hubOpenT
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { getProjectSyncBackend, refreshCachedProjectFromStorage, useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { canvasIsHere } from '@/ui/canvas/earlyCanvasActions';
 import { openLinkedProjectPhoto } from '@/ui/canvas/openLinkedProjectPhoto';
 import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
 import { ConfirmDialog, Dialog, Select, Tooltip } from '@/ui/primitives';
@@ -1026,7 +1028,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     [project.documents, docSort],
   );
   const delivery = useCatalogueDelivery(project, exportableProjectDocuments, photoDecisions);
-  const { overview, receipt: overviewReceipt } = useProjectOverview(project, photoLookSnapshot, delivery?.sameContent);
+  const { overview, receipt: overviewReceipt } = useProjectOverview(project, photoLookSnapshot, delivery?.sameContent, delivery?.writtenByReceipt);
   const changedDelivery = useMemo(() => partitionChangedDelivery(delivery?.changed, overview), [delivery?.changed, overview]);
   const unsavedIds = useUnsavedProjectPhotoIds(project);
   const [destinationsOpen, setDestinationsOpen] = useState(false);
@@ -2190,10 +2192,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
   const beginRestoreVersion = (ref: LibraryDocumentRef, version: LibraryDocumentVersion, description: string, reviewTarget?: VersionReviewTarget) => {
     if (documentWorkRef.current || restoreVisitRef.current?.active || !selection.isCurrentView()) return;
-    if (ref.source.kind !== 'snapshot') return;
+    if (ref.source.kind === 'placeholder') return;
     const target: ProjectVersionRestoreTarget = { projectId: project.id, ref: { id: ref.id, title: ref.title }, version: { id: version.id }, description, savedAt: version.savedAt };
     restoreVisitRef.current = { target, expected: {
-      expectedProjectCreatedAt: project.createdAt, expectedHeadTileDocumentId: ref.source.tileDocumentId,
+      expectedProjectCreatedAt: project.createdAt, expectedHeadTileDocumentId: ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : null,
       expectedHeadRevisionAtAdd: ref.revisionAtAdd, expectedVersionTileDocumentId: version.tileDocumentId,
       expectedVersionRevisionAtSave: version.revisionAtSave, expectedVersionSavedAt: version.savedAt,
     }, trigger: versionsTriggerRef.current, active: true, ...(reviewTarget ? { reviewTarget } : {}) };
@@ -2221,10 +2223,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         const result = await restoreDocumentVersion(projectId, target.ref.id, target.version.id, visit.expected, mayRestore);
         if (result.status === 'conflict') {
           if (result.reason === 'open-in-editor') return { status: 'busy' };
+          if (result.reason === 'version-picture-missing') return { status: 'not-restored', reason: PROJECT_DETAIL_COPY.restoreVersionPictureMissing };
           await useLibraryStore.getState().hydrateLibrary();
-          if (result.reason === 'head-moved' || result.reason === 'ref-not-snapshot') {
-            return { status: 'not-restored', reason: PROJECT_LINKED_COPY.stalePhoto };
-          }
+          if (result.reason === 'head-moved' || result.reason === 'ref-not-snapshot') return { status: 'not-restored', reason: PROJECT_LINKED_COPY.stalePhoto };
         }
         return { status: result.status === 'changed' ? 'changed' : 'not-restored' };
       });
@@ -2241,7 +2242,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     if (!visit?.active || visit.target !== target || target.projectId !== project.id || !selection.isCurrentView()) return 'unavailable';
     if (documentWorkRef.current) return 'busy';
     const ref = useLibraryStore.getState().projects.find(entry => entry.id === target.projectId)?.documents.find(entry => entry.id === target.ref.id);
-    if (ref?.source.kind !== 'snapshot') return 'unavailable';
+    if (!ref || ref.source.kind === 'placeholder') return 'unavailable';
     retirePendingVersionOpen();
     const minReset = photoQueryResetRef.current + 1;
     photoQuery.clear();
@@ -2313,7 +2314,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       });
       if (request.current()) {
         setRemoveRejectsOpen(false);
-        if (result.failed.length > 0 || result.stopped || !actions) setRejectRemovalResult(result);
+        if (result.failed.length > 0 || result.stopped || !actions || !canvasIsHere()) setRejectRemovalResult(result);
         else actions.showToast(rejectRemovalSummary(result), 'success');
         // With no reject left, their filter would show an empty page in place of the photos that stay.
         if (result.failed.length === 0 && !result.stopped && photoQuery.query.flag === 'reject') photoQueryChangeRef.current({ flag: 'any' });
@@ -2575,6 +2576,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       scopeOptions,
       // A photo the person fixed by hand counts as finished in the dialog's unfinished count.
       ...(exportFixedPhotoIds.size ? { fixedPhotoIds: exportFixedPhotoIds } : {}),
+      ...(delivery?.status === 'interrupted' && delivery.receipt.delivery === 'folder' ? { interruptedDestination: 'folder' as const } : {}),
       ...(delivery?.writtenNames?.size ? { lastExportedNames: delivery.writtenNames } : {}),
     });
   };
@@ -3187,7 +3189,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const exportCanRetryRemaining = selection.result?.operation.kind === 'export' && retrySelectedAvailable;
   const retryRemainingExport = () => {
     const operation = selection.result?.operation;
-    if (operation?.kind !== 'export') return;
+    if (operation?.kind !== 'export') {
+      const request = interruptedExportRequest(project, delivery, photoLookStates);
+      if (request) reviewExport(request);
+      return;
+    }
     // What each destination still needs is kept with the destination, so finishing starts there.
     if (operation.destinations) { setDestinationsOpen(true); return; }
     const previous = reviewedExportRun.current;
@@ -3230,14 +3236,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     originals: statusCounts.originals,
     leftOut: statusCounts.leftOut,
     ...bandExport(deliverableExport.documents, photoDecisions, leftAloneIds),
-    delivery: hasPhotos && delivery ? {
-      when: formatRecentRelativeTime(delivery.receipt.at),
-      summary: projectLedgerSavedSummary(delivery.receipt, delivery.status) ?? PROJECT_EXPORT_ACTIVITY_COPY.summary(delivery.receipt, delivery.status),
-      changed: delivery.changed?.length ?? null,
-      originalsToSend: delivery.originalsToSend,
-      ...(changedDelivery.untouched ? { untouched: changedDelivery.untouched } : {}),
-      unsaved: [...unsavedIds].filter(id => overview.ids.chosen.has(id) && !changedDelivery.ids.has(id)).length,
-    } : null,
+    delivery: hasPhotos && delivery ? catalogueDeliveryStageInput(delivery, changedDelivery.untouched,
+      [...unsavedIds].filter(id => overview.ids.chosen.has(id) && !changedDelivery.ids.has(id)).length, formatRecentRelativeTime(delivery.receipt.at),
+      projectLedgerSavedSummary(delivery.receipt, delivery.status) ?? PROJECT_EXPORT_ACTIVITY_COPY.summary(delivery.receipt, delivery.status)) : null,
     canChooseLook: methodsRefusal === null,
     firstRun: shouldShowFirstRunHint(project.documents.length),
     canKeepReady: Boolean(actions),
@@ -3877,7 +3878,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               <button type="button" className="btn btn-quiet focus-ring mo-press rounded bg-button-fill px-2 py-1 text-[11px] font-medium text-primary hover:bg-button-fill-hover" aria-disabled={working || undefined}
                 aria-label={refusedProjectControlName(PROJECT_LINKED_COPY.save, working ? PROJECT_BUSY_REFUSAL : null)}
                 onClick={() => { if (!working) setSaveEditRefId(ref.id); }}>{PROJECT_LINKED_COPY.save}</button></Tooltip> : null}
-            {isSnapshot ? (
+            {isSnapshot || (ref.source.kind !== 'placeholder' && reviewSourceCount > 0) ? (
               <Popover.Root open={versionsOpen}
                 onOpenChange={open => {
                   if (open) {
@@ -3920,7 +3921,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                       <History aria-hidden="true" className="h-3.5 w-3.5" />
                       Versions
                     </div>
-                    {reviewSourceCount > 0 ? <button
+                    {isSnapshot && reviewSourceCount > 0 ? <button
                       className="btn btn-quiet focus-ring mo-press mb-2 min-h-8 [@media(pointer:coarse)]:min-h-11 w-full rounded bg-control-fill px-2 text-left text-[12px] text-primary hover:bg-control-fill-hover"
                       data-doc-versions-review={ref.id} aria-disabled={working || versionInspectionBlocked || restoreTarget !== null || undefined}
                       onClick={() => {
@@ -4098,7 +4099,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       }}
       onDrop={handleIngestDrop}
     >
-      {brandKits !== 'unopened' ? <Suspense fallback={null}><BrandKitsDialog onOpenChange={open => setBrandKits(open ? 'open' : 'closed')} open={brandKits === 'open'} /></Suspense> : null}
+      {brandKits !== 'unopened' ? <Suspense fallback={null}><BrandKitsDialog onOpenChange={open => setBrandKits(open ? 'open' : 'closed')} open={brandKits === 'open'} projectCreatedAt={project.createdAt} projectId={project.id} /></Suspense> : null}
       {runAutomationOpen ? <Suspense fallback={null}><ProjectRunAutomationPicker emptyView={(message) => <DialogEmptyState message={message} spot="looks" />} onClose={() => { setRunAutomationOpen(false); setRunAutomationPreselect(null); }} preselectedId={runAutomationPreselect}
         onOpenInEditor={runAutomationEditorPhoto ? () => {
           setRunAutomationOpen(false);
@@ -4440,7 +4441,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {hasPhotos ? <Suspense fallback={<div className="mt-2 h-9" />}><ProjectOverviewStrip project={project} overview={overview} receipt={overviewReceipt}
         jobs={waitingInputs?.jobs ?? NO_JOBS} storage={storage} away={away} shown={overviewShown}
         onShow={showStage} exportRefusal={exportPhotosRefusal}
-        onExportPending={() => beginProjectExportReview(changedDelivery.ready.length ? changedDelivery.ready : undefined)}
+        onExportPending={() => delivery?.interruptedRemaining?.length ? retryRemainingExport() : beginProjectExportReview(changedDelivery.ready.length ? changedDelivery.ready : undefined)}
         onOpenRun={(jobId, opener) => openFullReview({ kind: 'review', jobId, section: 'stopped' }, methodsTriggerRef.current ?? opener)} /></Suspense> : null}
 
       {/* What an import skipped, and why, is read here without opening anything, until it is dismissed. */}
@@ -4917,11 +4918,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             onClick={() => {
               const open = !projectDetailsOpen;
               setProjectDetailsOpen(open);
-              try {
-                localStorage.setItem(PROJECT_DETAILS_STORAGE_KEY, String(open));
-              } catch {
-                // The disclosure still follows the click if the browser refuses the preference write.
-              }
+              storeText(PROJECT_DETAILS_STORAGE_KEY, String(open));
             }}
             type="button"
           >

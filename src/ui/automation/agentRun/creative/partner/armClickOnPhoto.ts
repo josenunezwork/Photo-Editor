@@ -19,10 +19,9 @@ export function shareOfPhoto({ data }: Selection): number {
   return on / data.length;
 }
 
-/** The whole thing under a point of the photo, found on this device; undefined where nothing stands apart there. */
-export async function thingUnderClick(port: AskClickCanvasPort, document: Document, point: Readonly<{ x: number; y: number }>, signal: AbortSignal): Promise<Selection | undefined> {
+/** The whole thing under a point of the photo, found on this device; undefined where nothing stands apart there. `seen` gets every answer, the smallest first. */
+export async function thingUnderClick(port: AskClickCanvasPort, document: Document, point: Readonly<{ x: number; y: number }>, signal: AbortSignal, seen: Selection[] = []): Promise<Selection | undefined> {
   const { findThingAtClick } = await import('@/ui/canvas/segmentation-lazy/thingAtClick');
-  const seen: Selection[] = [];
   await findThingAtClick(port.renderer, document, point, thing => { seen.push(thing); }, port.redraw, signal);
   const [first] = seen, whole = seen.at(-1);
   return first && whole && shareOfPhoto(whole) > shareOfPhoto(first) * WHOLE ? first : whole;

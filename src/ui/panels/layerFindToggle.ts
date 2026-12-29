@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 export const LAYER_FIND_COPY = {
   reveal: 'Find',
   revealTooltip: 'Find layers',
@@ -25,6 +26,5 @@ export function loadLayerFindOpen(): boolean {
 }
 
 export function persistLayerFindOpen(open: boolean): void {
-  try { localStorage.setItem(LAYER_FIND_STORAGE_KEY, String(open)); }
-  catch { /* The disclosure still works when browser storage is unavailable. */ }
+  storeText(LAYER_FIND_STORAGE_KEY, String(open));
 }

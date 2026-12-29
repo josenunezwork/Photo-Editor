@@ -11,7 +11,7 @@ import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { ProjectLooksDialog } from './ProjectLooksDialog';
 
-const ports = vi.hoisted(() => ({ saved: vi.fn(), coverage: vi.fn(), use: vi.fn(), kept: vi.fn() }));
+const ports = vi.hoisted(() => ({ saved: vi.fn(), coverage: vi.fn(), use: vi.fn(), kept: vi.fn(), pubs: vi.fn() }));
 vi.mock('./projectMethodFlow', async importOriginal => ({
   ...await importOriginal<typeof import('./projectMethodFlow')>(),
   readSavedProjectMethods: ports.saved,
@@ -21,6 +21,7 @@ vi.mock('@/ui/projects/look-versions/lookVersionUse', async importOriginal => ({
   ...await importOriginal<typeof import('@/ui/projects/look-versions/lookVersionUse')>(),
   readLookVersionUse: ports.use,
   readLookKeptPhotos: ports.kept,
+  readLookKeptPublications: ports.pubs,
 }));
 vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({ useAutomationJobCoordinator: () => ({ submitProjectMethod: vi.fn() }) }));
 
@@ -43,6 +44,7 @@ async function openLooks(use: ReadonlyMap<string, LookVersionUse> | null,
   ports.coverage.mockReturnValue(new Map());
   ports.use.mockResolvedValue(use);
   ports.kept.mockResolvedValue(kept);
+  ports.pubs.mockResolvedValue(new Map());
   render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={project} selectedIds={selectedIds} /></TooltipProvider>);
   await screen.findByText(method.name);
   const row = document.querySelector<HTMLElement>(`[data-project-method-saved="${method.methodId}"]`)!;
@@ -122,4 +124,29 @@ it('draws no line on Apply when every kept photo was made with the version being
   await waitFor(() => expect(ports.kept).toHaveBeenCalled());
   await new Promise(resolve => setTimeout(resolve, 20));
   expect(step.querySelector('[data-look-change-line]')).toBeNull();
+});
+
+it('offers Edit Look directly on the saved look row and names hand-corrected kept photos on Apply', async () => {
+  const { row, step, ids } = await openApply((photoIds, older) => new Map([[photoIds[0]!, older], [photoIds[1]!, older]]));
+  expect(within(row).getByRole('button', { name: 'Edit Look…' })).toBeTruthy();
+  ports.pubs.mockResolvedValue(new Map([
+    [ids[0]!, { headTileDocumentId: 'earlier-kept-head', documentRevision: 1 }],
+    [ids[1]!, { headTileDocumentId: ids[1]!, documentRevision: 0 }],
+  ]));
+  // Re-open Apply with hand-corrected publication metadata.
+  cleanup();
+  const opened = await openLooks(new Map(), new Map([[ids[0]!, 'a'.repeat(64)], [ids[1]!, 'a'.repeat(64)]]));
+  ports.pubs.mockResolvedValue(new Map([
+    [ids[0]!, { headTileDocumentId: 'earlier-kept-head', documentRevision: 1 }],
+  ]));
+  fireEvent.click(within(opened.row).getByRole('button', { name: COPY.apply }));
+  const applyStep = await waitFor(() => {
+    const section = document.querySelector<HTMLElement>('section[aria-labelledby="project-methods-run"]');
+    expect(section).not.toBeNull();
+    return section!;
+  });
+  await waitFor(() => expect(applyStep.querySelector('[data-look-change-line]')).not.toBeNull());
+  expect(within(applyStep.querySelector<HTMLElement>('[data-look-change-line]')!).getByRole('status').textContent)
+    .toBe(LOOK_CHANGE_COPY.line(2, 1));
+  void step;
 });

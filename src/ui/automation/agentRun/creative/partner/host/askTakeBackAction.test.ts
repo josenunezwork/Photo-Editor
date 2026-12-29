@@ -4,7 +4,7 @@ import { OP_PRESETS } from '@/engine/ops/presets';
 import { createBlankDocument } from '@/model/Document';
 import { forgetPressedCommands, rememberMadeStep, rememberPressedCommand } from '@/lib/command/commandFollowUp';
 import { ASK_TAKE_BACK_COPY } from '@/lib/command/steps/takeBackFollowUp';
-import { useEditorStore } from '@/state/editorStore';
+import { registerPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { pushCommand } from '@/state/history';
 import { decideAskEnginePrompt } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { askTurnSummary } from '@/ui/automation/agentRun/creative/partner/askTurnSummary';
@@ -353,6 +353,100 @@ describe('askTakeBackAction', () => {
     });
     expect(noStrength).toEqual({ kind: 'plain-reply', reply: ASK_TAKE_BACK_COPY.noStrengthToLower });
     expect(store().history.undoStack).toHaveLength(depth);
+  });
+
+  it('settles an open brush stroke, opacity slider, effect slider, or mask draft before undoing and names that step', () => {
+    const askUndo = () => runAskTakeBackAction({
+      text: 'undo that',
+      hasOpenDraft: false,
+      openDraftPendingSteps: [],
+      keptUndoAvailable: false,
+      hasEarlierKeep: false,
+    });
+
+    // History [older] + open brush stroke: settles and undoes the stroke, naming it instead of claiming failure.
+    store().setDocument(createBlankDocument(40, 30, 'Photo'));
+    store().clearHistory();
+    store().addEffectToActiveLayer('black-white');
+    const older = store().history.undoStack[0]!;
+    let unregister = () => {};
+    unregister = registerPendingRasterCommit(() => {
+      unregister();
+      store().commitCompletedResourceCommand('Brush stroke', () => {}, () => {});
+    });
+    const strokeUndo = askUndo();
+    expect(strokeUndo).toEqual({ kind: 'history-undo', reply: 'Took back Brush stroke.', showUndoHistory: true });
+    expect(store().history.undoStack).toEqual([older]);
+    expect(store().history.redoStack.map((entry) => entry.label)).toEqual(['Brush stroke']);
+
+    // Empty History + open brush stroke: still settles and undoes the stroke.
+    store().clearHistory();
+    unregister = registerPendingRasterCommit(() => {
+      unregister();
+      store().commitCompletedResourceCommand('Brush stroke', () => {}, () => {});
+    });
+    expect(askUndo()).toEqual({ kind: 'history-undo', reply: 'Took back Brush stroke.', showUndoHistory: false });
+    expect(store().history.undoStack).toEqual([]);
+    expect(store().history.redoStack.map((entry) => entry.label)).toEqual(['Brush stroke']);
+
+    // Open layer opacity slider draft on top of History [older].
+    store().setDocument(createBlankDocument(40, 30, 'Photo'));
+    store().clearHistory();
+    store().addEffectToActiveLayer('black-white');
+    const layerId = store().document!.layers[0]!.id;
+    const opacity = store().beginLayerOpacityChange(layerId);
+    if (opacity.status !== 'started') throw new Error('Expected opacity draft');
+    store().previewLayerOpacity(opacity.token, 0.45);
+    const opacityUndo = askUndo();
+    expect(opacityUndo).toMatchObject({ kind: 'history-undo', showUndoHistory: true });
+    expect(opacityUndo?.kind === 'history-undo' ? opacityUndo.reply : '').toMatch(/opacity/iu);
+    expect(store().document!.layers[0]!.opacity).toBe(1);
+    expect(store().history.undoStack).toHaveLength(1);
+    expect(store().history.redoStack).toHaveLength(1);
+
+    // Open effect parameter slider draft on top of History [older].
+    const effectId = store().document!.layers[0]!.effects[0]!.id;
+    const effect = store().beginEffectParamChange(layerId, effectId, 'opacity');
+    if (effect.status !== 'started') throw new Error('Expected effect draft');
+    store().previewEffectOpacity(effect.token, 0.3);
+    const effectUndo = askUndo();
+    expect(effectUndo).toMatchObject({ kind: 'history-undo', showUndoHistory: true });
+    expect(effectUndo?.kind === 'history-undo' ? effectUndo.reply : '').toMatch(/Black & White/u);
+    expect(store().document!.layers[0]!.effects[0]!.opacity ?? 1).toBe(1);
+
+    // Open mask properties draft on top of History [older].
+    const withMask = {
+      ...store().document!,
+      layers: store().document!.layers.map((layer) => ({ ...layer, hasMask: true, maskProperties: { feather: 0, density: 1 } })),
+    };
+    store().setDocument(withMask);
+    store().clearHistory();
+    store().addEffectToActiveLayer('sepia');
+    const mask = store().beginMaskPropertiesDraft(layerId);
+    if (mask.status !== 'started') throw new Error('Expected mask draft');
+    store().previewMaskPropertiesDraft(mask.token, { feather: 12 });
+    const maskUndo = askUndo();
+    expect(maskUndo).toMatchObject({ kind: 'history-undo', showUndoHistory: true });
+    expect(maskUndo?.kind === 'history-undo' ? maskUndo.reply : '').toMatch(/mask/iu);
+    expect(store().document!.layers[0]!.maskProperties?.feather).toBe(0);
+    expect(store().history.undoStack).toHaveLength(1);
+    // Named take-back with an open stroke above it asks before also undoing the stroke.
+    store().setDocument(createBlankDocument(40, 30, 'Photo'));
+    store().clearHistory();
+    store().addEffectToActiveLayer('black-white');
+    rememberMadeStep(store().history.undoStack[0]!, 'take the stranger out', { turnKey: 's1', wishes: 1 }, 'stranger');
+    unregister = registerPendingRasterCommit(() => {
+      unregister();
+      store().commitCompletedResourceCommand('Brush stroke', () => {}, () => {});
+    });
+    expect(runAskTakeBackAction({
+      text: 'put the stranger back',
+      hasOpenDraft: false,
+      openDraftPendingSteps: [],
+      keptUndoAvailable: false,
+      hasEarlierKeep: false,
+    })).toMatchObject({ kind: 'go-back', atOnce: false, reply: 'Going back to the stranger also takes back Brush stroke.' });
+    expect(store().history.undoStack).toHaveLength(2);
   });
 
   it('keeps place/steering follow-ups out of decideAskEnginePrompt and gives completed take-backs an accurate step summary', () => {

@@ -1,3 +1,7 @@
+import type {
+  DecodeRecoveryPixelResourceOutcome,
+  VerifyRecoveryPixelResourceOutcome,
+} from './recoveryResourceClient';
 import {
   decodeRecoveryPixelResource, encodeRecoveryPixelResource,
   type DecodedRecoveryPixelResource, type DecodeRecoveryPixelResourceInput, type EncodedRecoveryPixelResource, type EncodeRecoveryPixelResourceInput,
@@ -12,10 +16,25 @@ export async function encodeRecoveryPixelResourceAsync({ transferInput, ...input
   return encodeRecoveryPixelResource(transferInput ? input : { ...input, pixels: input.pixels.slice() });
 }
 
-export async function decodeRecoveryPixelResourceAsync(input: DecodeRecoveryPixelResourceInput & { readonly transferInput?: boolean }): Promise<DecodedRecoveryPixelResource | null> {
+export async function decodeRecoveryPixelResourceOutcomeAsync(
+  input: DecodeRecoveryPixelResourceInput & { readonly transferInput?: boolean },
+): Promise<DecodeRecoveryPixelResourceOutcome> {
   try {
-    return decodeRecoveryPixelResource(input);
+    const decoded = decodeRecoveryPixelResource(input);
+    return decoded ? { status: 'ok', decoded } : { status: 'corrupt' };
   } catch {
-    return null;
+    return { status: 'corrupt' };
   }
+}
+
+export async function decodeRecoveryPixelResourceAsync(input: DecodeRecoveryPixelResourceInput & { readonly transferInput?: boolean }): Promise<DecodedRecoveryPixelResource | null> {
+  const outcome = await decodeRecoveryPixelResourceOutcomeAsync(input);
+  return outcome.status === 'ok' ? outcome.decoded : null;
+}
+
+export async function verifyRecoveryPixelResourceAsync(
+  input: DecodeRecoveryPixelResourceInput & { readonly transferInput?: boolean },
+): Promise<VerifyRecoveryPixelResourceOutcome> {
+  const outcome = await decodeRecoveryPixelResourceOutcomeAsync(input);
+  return outcome.status === 'ok' ? 'ok' : 'corrupt';
 }

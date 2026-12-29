@@ -9,10 +9,11 @@ import { activeUnlockedRasterLayer } from '@/ui/canvas/hooks/toolPressBlock';
 import type { AskClickCanvasPort, AskSpotStroke } from '@/ui/canvas/agent/askSpotPointPort';
 import { rasterizeRoughBrushStroke, type AskAreaPoint } from './area/askAreaBrushRaster';
 import { armClickOnPhoto, fadeAround, MOST_OF_THE_PHOTO, readThrough, shareOfPhoto, thingUnderClick, type ReadPhoto } from './armClickOnPhoto';
+import { isLargerThanNamed, type AskPartOrWhole } from './partOrWhole';
 import { finderForTakingOut, guessRunsOn } from './takeOutFinder';
 
-/** `aim`: the next click on the photo is waited for. `unclear`: nothing stood apart under the last one. `refused`: the fill said why itself. */
-export type TakeOutStage = 'aim' | 'unclear' | 'looking' | 'filling' | 'refused';
+/** `aim`: the next click on the photo is waited for. `unclear`: nothing stood apart under the last one. `refused`: the fill said why itself. `which`: the person is asked whether only the named part goes. `paint`: that part does not stand apart, so it is painted over. */
+export type TakeOutStage = 'aim' | 'unclear' | 'looking' | 'filling' | 'refused' | 'which' | 'paint';
 
 /** What is left of a thing is smaller than a thing (`MOST_OF_THE_PHOTO`). */
 const MOST_OF_A_REST = 0.12;
@@ -102,7 +103,8 @@ export async function takeOutFound(actions: CanvasActions, document: Document, t
  * is looked for, and no finder is asked about. `onFound` is told each click first: true where it was on a thing that is
  * outlined already, which then goes as it is outlined.
  */
-export function armTakeOutByClick(actions: CanvasActions, before: Selection | null, onStage: (stage: TakeOutStage) => void, onTaken: (step: Command, place: Selection) => void, onEnded: () => void, onFound: (point: Readonly<{ x: number; y: number }>) => boolean = () => false): (() => void) | null {
+export function armTakeOutByClick(actions: CanvasActions, before: Selection | null, onStage: (stage: TakeOutStage) => void, onTaken: (step: Command, place: Selection) => void, onEnded: () => void,
+  named?: { readonly thing: string | undefined; readonly ask: AskPartOrWhole }, onFound: (point: Readonly<{ x: number; y: number }>) => boolean = () => false): (() => void) | null {
   let search: AbortController | null = null;
   const newest = () => useEditorStore.getState().history.undoStack.at(-1);
   const take = async (point: Readonly<{ x: number; y: number }>, port: AskClickCanvasPort | null, painted: readonly AskAreaPoint[] | null = null) => {
@@ -113,12 +115,23 @@ export function armTakeOutByClick(actions: CanvasActions, before: Selection | nu
       onStage('looking');
       const sure = painted !== null || await finderForTakingOut(own.signal);
       if (own.signal.aborted) return;
-      const thing = painted ? placeOfStroke(painted, strokeWidth(), document) : await thingUnderClick(port, document, point, own.signal);
+      const seen: Selection[] = [], thing = painted ? placeOfStroke(painted, strokeWidth(), document) : await thingUnderClick(port, document, point, own.signal, seen);
       if (own.signal.aborted) return;
       if (useEditorStore.getState().document !== document) { onStage('aim'); return; }
       const { height, width } = document, reach = Math.max(width, height) * SPOT;
-      const found = thing ?? (before ? rasterizeEllipse({ x: point.x - reach, y: point.y - reach, w: reach * 2, h: reach * 2 }, { width, height }) : null);
+      let found = thing ?? (before ? rasterizeEllipse({ x: point.x - reach, y: point.y - reach, w: reach * 2, h: reach * 2 }, { width, height }) : null);
       if (!found || (!sure && guessRunsOn(found)) || shareOfPhoto(found) > (before && !painted ? MOST_OF_A_REST : MOST_OF_THE_PHOTO)) { onStage('unclear'); return; }
+      if (named && !painted && !before && isLargerThanNamed(named.thing, shareOfPhoto(found))) {
+        onStage('which');
+        const answer = await named.ask(found, own.signal);
+        if (own.signal.aborted) return;
+        if (answer === null || useEditorStore.getState().document !== document) { onStage('aim'); return; }
+        if (answer === 'part') {
+          const [part] = seen;
+          if (!part || isLargerThanNamed(named.thing, shareOfPhoto(part))) { onStage('paint'); return; }
+          found = part;
+        }
+      }
       onStage('filling');
       choosePhotoLayer();
       // What was painted is taken as it is: the fade of a cable's shadow would run on over the lamp the cable comes out of.

@@ -19,6 +19,13 @@
       "scopes": ["fast", "gate"]
     },
     {
+      "test": "src/test/everyStoreBreak.test.ts",
+      "reason": "Scans src/ so every file that writes localStorage has a row in the break table or a reason why not.",
+      "include": ["^src/.*\\.tsx?$"],
+      "exclude": ["\\.test\\.tsx?$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
       "test": "src/lib/platform/localStores.contract.test.ts",
       "reason": "Scans src/ so nothing opens a database, private folder, cache or storage key that Erase does not know about.",
       "include": ["^src/.*\\.tsx?$", "^public/sw\\.js$"],
@@ -365,6 +372,10 @@
     {
       "test": "scripts/catalogue/webPhotos.test.ts",
       "reason": "Lists only temporary folders its own cases make."
+    },
+    {
+      "test": "scripts/generalImageWorker/collectionJournal.test.ts",
+      "reason": "Lists only the temporary folder its own case makes."
     },
     {
       "test": "scripts/generalImageWorker/agyImageService.test.ts",

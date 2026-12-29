@@ -13,6 +13,7 @@ import type { AskAreaThing } from './area/askAreaThings';
 import { AskThingNumbers } from './AskThingNumbers';
 import { readOpenPhoto } from './namedThingOnPhoto';
 import { useNamedThing } from './useNamedThing';
+import { usePartOrWhole } from './PartOrWholeQuestion';
 import { useAskAreaFinderQuestion } from './area/askAreaFinderQuestion';
 
 const the = (thing: string | undefined): string => (thing ? `the ${thing}` : 'what should go');
@@ -21,6 +22,7 @@ const COPY = {
   button: (thing: string | undefined) => `Click ${the(thing)}`,
   clickRest: 'Click what is left of it, or paint over it.',
   unclear: 'I can’t tell what stands there from what is around it. Paint over it instead.',
+  paint: (thing: string | undefined) => `It does not stand apart from what it is on. Paint over ${the(thing)}.`,
   looking: 'Looking at it…',
   filling: 'Filling in what is behind it…',
   refused: 'Nothing was changed. Click it again to try once more.',
@@ -66,6 +68,7 @@ export function AskTakeOutByClick({ messageKey, things, words, answers, onChange
   const [stage, setStage] = useState<TakeOutStage>('aim');
   const { left, taken, next } = progress, last = taken.at(-1) ?? null;
   const isNewestStep = useEditorStore(state => last !== null && state.history.undoStack.at(-1) === last.step);
+  const { ask, question: which } = usePartOrWhole(left[0]);
   const changed = useRef(onChanged); changed.current = onChanged;
   const go = (to: Progress) => { latest = { key: messageKey, progress: to }; setProgress(to); };
   const goRef = useRef(go); goRef.current = go;
@@ -105,11 +108,11 @@ export function AskTakeOutByClick({ messageKey, things, words, answers, onChange
       if (known) void takeRef.current(known); else if (taking.current === null) namedRef.current.leave();
       return known !== null || taking.current !== null;
     };
-    const release = armTakeOutByClick(actions, next === 'rest' ? last?.place ?? null : null, setStage, onTaken, rests, onFound);
+    const release = armTakeOutByClick(actions, next === 'rest' ? last?.place ?? null : null, setStage, onTaken, rests, { thing: next === 'thing' ? left[0] : undefined, ask }, onFound);
     if (!release) rests();
     return release ?? undefined;
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `last`, `left` and `taken` are parts of `progress`.
-  }, [actions, progress]);
+  }, [actions, ask, progress]);
   // Taken back here or anywhere else: the thing is there again, and can be clicked again. Where a click was still waited for, it is now for the thing itself.
   useEffect(() => (last ? useEditorStore.subscribe(({ history }, { history: earlier }) => {
     if (history === earlier || earlier.undoStack.at(-1) !== last.step || history.redoStack.at(-1) !== last.step) return;
@@ -121,8 +124,8 @@ export function AskTakeOutByClick({ messageKey, things, words, answers, onChange
   const asksFinder = useAskAreaFinderQuestion() === 'ask';
   const waits = next !== null, busy = waits && (stage === 'looking' || stage === 'filling');
   return <div className="grid min-w-0 gap-2" data-ask-take-out={waits ? stage : 'rests'}>
-    {waits ? <p role="status" className="text-[13px] leading-5 text-primary">
-      {stage === 'looking' ? (asksFinder ? COPY.asksFinder : COPY.looking) : stage === 'filling' ? (asks ? COPY.asks : COPY.filling) : stage === 'unclear' ? COPY.unclear : stage === 'refused' ? COPY.refused : named.stage === 'finding' ? COPY.finding(name) : named.stage === 'sure' ? COPY.found(name) : named.stage === 'unsure' ? COPY.isIt(name) : named.stage === 'several' ? COPY.which(name) : named.stage === 'none' ? COPY.none(name) : next === 'rest' ? (isNewestStep ? COPY.taken : COPY.clickRest) : COPY.click(left[0])}
+    {waits && stage === 'which' ? which : waits ? <p role="status" className="text-[13px] leading-5 text-primary">
+      {stage === 'looking' ? (asksFinder ? COPY.asksFinder : COPY.looking) : stage === 'filling' ? (asks ? COPY.asks : COPY.filling) : stage === 'unclear' ? COPY.unclear : stage === 'paint' ? COPY.paint(left[0]) : stage === 'refused' ? COPY.refused : named.stage === 'finding' ? COPY.finding(name) : named.stage === 'sure' ? COPY.found(name) : named.stage === 'unsure' ? COPY.isIt(name) : named.stage === 'several' ? COPY.which(name) : named.stage === 'none' ? COPY.none(name) : next === 'rest' ? (isNewestStep ? COPY.taken : COPY.clickRest) : COPY.click(left[0])}
     </p> : isNewestStep ? <p role="status" className="text-[13px] leading-5 text-primary">{COPY.taken}</p> : null}
     {waits && stage === 'aim' && named.stage === 'several' ? <AskThingNumbers list={named.things} rest={named.all} onPick={thing => { void take(thing); }} /> : null}
     <div className="flex min-w-0 flex-wrap gap-2">

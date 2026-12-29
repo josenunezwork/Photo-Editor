@@ -1,3 +1,4 @@
+import { storeText } from '@/lib/platform/storedList';
 import { create } from 'zustand';
 
 /** What Quick Mask and a mask's Overlay view color the hidden areas with. Paint over the photo, so not theme colors. */
@@ -26,5 +27,5 @@ export const useMaskTintStore = create<{ readonly tint: MaskTint }>(() => ({ tin
 export function chooseMaskTint(tint: MaskTint): void {
   useMaskTintStore.setState({ tint });
   // A browser that refuses storage still shows the choice until the page closes.
-  try { globalThis.localStorage.setItem(STORAGE_KEY, tint.id); } catch { /* private window */ }
+  storeText(STORAGE_KEY, tint.id);
 }

@@ -17,6 +17,7 @@ import {
   redoCommand,
   registerCommandBottomEvictionResources,
   resolveDeviceHistoryMemoryBudgetBytes,
+  retainedUndoStackAfterSinglePush,
   stampHistoryCommands,
   undoCommand,
   type CommandSpillController,
@@ -1659,6 +1660,33 @@ describe('history.edgeCases', () => {
       expect(plan.retiredCommands.map((entry) => entry.label)).toEqual(['Exposure', 'Crop']);
       expect(plan.history.undoStack.map((entry) => entry.label)).toEqual(['Resize', 'Brush']);
       expect(disposeResize).not.toHaveBeenCalled();
+    });
+
+    it('proves a single push against what planPushCommand kept, including middle memory drops after victim disposal', () => {
+      let disposed = false;
+      const cheap = cmd('Cheap');
+      const heavy: Command = {
+        ...cmd('Heavy'),
+        dispose: () => { disposed = true; },
+        spill: {
+          canSpill: () => false,
+          residentMemoryBytes: () => (disposed ? 0 : 8000),
+          needsHydration: () => false,
+          beginSpill: async () => false,
+          hydrate: async () => false,
+        },
+      };
+      const pushed = cmd('Keep', { memoryBytes: 4000 });
+      const before = pushCommand(pushCommand(createHistoryState(120, 10000), cheap), heavy);
+      const after = pushCommand(before, pushed);
+      expect(disposed).toBe(true);
+      expect(after.undoStack).toEqual([cheap, pushed]);
+      expect(retainedUndoStackAfterSinglePush(before, after, pushed)).toEqual([cheap]);
+      expect(retainedUndoStackAfterSinglePush(before, { ...after, undoStack: after.undoStack }, pushed)).toEqual([cheap]);
+      expect(retainedUndoStackAfterSinglePush(before, { ...after, undoStack: [heavy, cheap, pushed] }, pushed)).toBeNull();
+      expect(retainedUndoStackAfterSinglePush(before, { ...after, undoStack: [cmd('Foreign'), pushed] }, pushed)).toBeNull();
+      const second = cmd('Second');
+      expect(retainedUndoStackAfterSinglePush(before, pushCommand(after, second), second)).toBeNull();
     });
 
     it('keeps an Opening state bookmark across a store-side copy of the timeline that keeps its oldest step', () => {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { useEditorStore } from '@/state/editorStore';
 import { setAskAreaLitThing, type AskAreaThing } from './area/askAreaThings';
+import { isLargerThanNamed } from './partOrWhole';
 import { findOnPhoto, markOfFound, mayFindByName, type FoundOnPhoto } from './namedThingOnPhoto';
 
 /** `off`: this app finds nothing by name, or a click has settled it: ask as ever. */
@@ -30,8 +31,10 @@ export function useNamedThing(name: string, takesOut: boolean, waits: boolean): 
     setSeen(null);
     if (!waits || !name || !document || !mayFindByName()) return undefined;
     const search = own.current = new AbortController();
-    void findOnPhoto(document, name, takesOut, search.signal, () => { setStage('finding'); }).catch(() => null).then(found => {
+    void findOnPhoto(document, name, takesOut, search.signal, () => { setStage('finding'); }).catch(() => null).then(outlined => {
       if (search.signal.aborted) return;
+      // "The sticker" was named and the whole mug outlined: that is asked about after a click, never taken for found.
+      const found = takesOut && outlined?.things.some(({ alpha }) => isLargerThanNamed(name, alpha.reduce((sum, one) => sum + (one > 127 ? 1 : 0), 0) / alpha.length)) ? null : outlined;
       setSeen(found);
       setStage(!found ? 'off' : found.found === 'one' ? 'sure' : found.found === 'none' ? 'none' : found.things.length > 1 ? 'several' : 'unsure');
     });

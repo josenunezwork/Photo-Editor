@@ -180,7 +180,7 @@ describe('One Undo for a whole Keep All', () => {
     expect(replies.at(-1)?.text).toBe('Undid 6 photos.');
   });
 
-  it('reverts all six photos with one press after closing and reopening the project and preserves thumbnails', async () => {
+  it('reverts all six photos with one press after closing and reopening the project, and shows no picture of the looks put away', async () => {
     await installLibraryWrites();
     const { hook, replies } = mountController();
     await draftAndKeepSix(hook);
@@ -196,8 +196,8 @@ describe('One Undo for a whole Keep All', () => {
     await waitFor(() => {
       expect(heads()).toEqual(['tile-1', 'tile-2', 'tile-3', 'tile-4', 'tile-5', 'tile-6']);
     });
-    // When composite loading returns null, thumbnails stay intact rather than being wiped to null.
-    expect(useLibraryStore.getState().projects[0]!.documents.every(ref => ref.thumbnail !== null)).toBe(true);
+    // The pictures could not be read here: no picture is shown then, never the one of the look that was put away.
+    expect(useLibraryStore.getState().projects[0]!.documents.map(ref => ref.thumbnail)).toEqual([null, null, null, null, null, null]);
     const conv = readAskProjectConversation(askProjectConversationKey(SCOPE.id, SCOPE.createdAt));
     expect(conv.at(-1)?.text).toBe('Undid 6 photos.');
     expect(readAskSetKeepBatch(keepActionId!)).toBeNull();

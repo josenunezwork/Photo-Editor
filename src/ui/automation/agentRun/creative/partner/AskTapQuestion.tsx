@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { isSeveral } from '@/lib/automation/agent/creativePartner/tapWish';
+import type { Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import type { AskClickCanvasPort } from '@/ui/canvas/agent/askSpotPointPort';
 import { createSelectionFromNormalizedMask } from '@/model/Selection';
@@ -13,6 +14,8 @@ import { useAskAreaThings, type AskAreaThing } from './area/askAreaThings';
 import { AskThingNumbers } from './AskThingNumbers';
 import { readOpenPhoto } from './namedThingOnPhoto';
 import { useNamedThing } from './useNamedThing';
+import { isLargerThanNamed } from './partOrWhole';
+import { usePartOrWhole } from './PartOrWholeQuestion';
 import type { AskTap, AskTapWish } from './useAskTap';
 
 const COPY = {
@@ -49,9 +52,10 @@ function tapOnPhoto(thing: AskAreaThing): void {
 
 /** "Where is the marble? Tap it.": one short question under a draft, for a wish that lacks nothing but its place. */
 export function AskTapQuestion({ tap, wish }: { readonly tap: AskTap; readonly wish: AskTapWish }) {
-  const [stage, setStage] = useState<'aim' | 'looking' | 'unclear' | 'rests'>('aim'), [numbered, setNumbered] = useState(false);
+  const [stage, setStage] = useState<'aim' | 'looking' | 'unclear' | 'rests' | 'which'>('aim'), [numbered, setNumbered] = useState(false);
   const tapRef = useRef(tap); tapRef.current = tap;
   const { takesOut } = wish, named = useNamedThing(wish.thing, takesOut, true), namedRef = useRef(named), choosing = useRef<AbortController | null>(null); namedRef.current = named;
+  const { ask, question: which } = usePartOrWhole(wish.thing);
   const photo = useEditorStore(state => state.document), { things, lineUp } = useAskAreaThings(photo), list = lineUp && things ? things.list : [];
   const waits = stage !== 'rests';
   useEffect(() => () => { choosing.current?.abort(); }, []);
@@ -90,8 +94,16 @@ export function AskTapQuestion({ tap, wish }: { readonly tap: AskTap; readonly w
       try {
         const sure = !takesOut || await finderForTakingOut(own.signal);
         if (own.signal.aborted) return;
-        const found = await thingUnderClick(port, document, point, own.signal), thing = found && shareOfPhoto(found) <= MOST_OF_THE_PHOTO && (sure || !guessRunsOn(found)) ? found : undefined;
-        const place = thing ? takesOut ? await wholeToTakeOut(readThrough(port, document), document, thing, own.signal) : Float32Array.from(thing.data) : takesOut ? null : await surfaceUnderClick(port, document, point, own.signal);
+        const seen: Selection[] = [], found = await thingUnderClick(port, document, point, own.signal, seen), thing = found && shareOfPhoto(found) <= MOST_OF_THE_PHOTO && (sure || !guessRunsOn(found)) ? found : undefined;
+        let goes = thing;
+        if (goes && takesOut && isLargerThanNamed(wish.thing, shareOfPhoto(goes))) {
+          setStage('which');
+          const answer = await ask(goes, own.signal);
+          if (own.signal.aborted || answer === null) return;
+          goes = answer === 'whole' ? goes : seen[0] && !isLargerThanNamed(wish.thing, shareOfPhoto(seen[0])) ? seen[0] : undefined;
+          setStage('looking');
+        }
+        const place = goes ? takesOut ? await wholeToTakeOut(readThrough(port, document), document, goes, own.signal) : Float32Array.from(goes.data) : takesOut ? null : await surfaceUnderClick(port, document, point, own.signal);
         if (own.signal.aborted) return;
         if (!place || useEditorStore.getState().document !== document || !tapRef.current.answer(place)) setStage('unclear');
       } catch {
@@ -103,7 +115,7 @@ export function AskTapQuestion({ tap, wish }: { readonly tap: AskTap; readonly w
     const release = armClickOnPhoto((point, port) => { void find(point, port); }, () => { search?.abort(); setStage('rests'); });
     if (!release) setStage('rests');
     return () => { search?.abort(); release?.(); };
-  }, [takesOut, waits]);
+  }, [ask, takesOut, waits, wish.thing]);
   const pick = (thing: AskAreaThing) => { if (stage === 'rests') setStage('aim'); window.setTimeout(() => tapOnPhoto(thing), 0); };
   const asks = stage !== 'looking' && (named.stage === 'several' || named.stage === 'unsure'), shown = asks ? named.things : list;
   const listRef = useRef(shown); listRef.current = shown;
@@ -116,6 +128,7 @@ export function AskTapQuestion({ tap, wish }: { readonly tap: AskTap; readonly w
     return true;
   }), []);
   const line = stage === 'looking' ? COPY.looking : stage === 'unclear' ? COPY.unclear : tap.missed ? COPY.missed : named.stage === 'finding' ? COPY.finding(wish) : named.stage === 'several' ? COPY.which(wish) : named.stage === 'unsure' ? COPY.isIt(wish) : named.stage === 'none' ? COPY.none(wish) : wish.takesOut ? COPY.goes(wish) : COPY.where(wish);
+  if (stage === 'which' && which) return which;
   return <div role="status" data-ask-tap={stage} className="grid min-w-0 gap-1">
     <AskWaitingRow sentence={line} onCancel={tap.skip} cancel={COPY.skip} reveal>
       {stage === 'rests' ? <button type="button" className={ASK_QUIET_ACTION_CLASS} onClick={() => setStage('aim')}>{COPY.tap}</button> : null}

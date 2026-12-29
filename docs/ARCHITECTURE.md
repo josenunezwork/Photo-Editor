@@ -34,7 +34,7 @@ pixels, strict TypeScript for all of it. The standard version has no server of i
    painting, cropping, flattening and filters on a whole layer write pixels.
 5. **Colors are linear inside and sRGB at the edges.** Layers blend in linear light at 16 bits a channel; the screen and
    exported files get sRGB.
-6. **Starting is quick.** The start page loads first, the editor's bars and panels a moment later, everything else when it is
+6. **Starting is quick.** The start page loads first, the canvas, the editor's bars and panels a moment later, everything else when it is
    first used.
 
 ## Where to start
@@ -95,9 +95,9 @@ canvas only through `src/lib/automation/agent/canvasPort.ts`.
 **The app starts.** `src/main.tsx` reads the appearance and the build's settings before React draws anything, then mounts
 `src/App.tsx`, which asks for a sign-in only in the hosted version. `src/ui/layout/AppShell.tsx` arranges the window.
 
-**One canvas for the whole visit.** `CanvasView` and its canvas element are mounted once and never leave. The start page, the
-project page and the full-size view for picking photos are drawn over it. If the canvas went away, so would the graphics
-memory of every open photo.
+**One canvas for the whole visit.** `CanvasView` and its canvas element are mounted once and never leave. `EditorStage` puts the
+start page, the project page and the full-size view for picking photos beside it, drawn over it. If the canvas went away, so
+would the graphics memory of every open photo.
 
 **A brush stroke:**
 
@@ -295,7 +295,8 @@ of the value before you remove one.
 | Own key | `VITE_AGENTIC_BUILD=true` | May also call a model provider with the person's own key and pair with the image engine ([ADR 0046](adr/0046-byo-key-browser-provider-transport.md)). The desktop app in `desktop/` uses this one |
 | Hosted | `VITE_HOSTED_ACCESS_ENABLED=true` | Sign-in, plans and Cloud backup, no offline use. Its server code is in `supabase/`; see [HOSTED_DEPLOYMENT.md](HOSTED_DEPLOYMENT.md) |
 
-- **What loads when.** The start page and the canvas are in the first download. `src/ui/layout/lazyEditorChrome.ts` is the door
+- **What loads when.** The start page is in the first download; the canvas follows right after the first picture, and what is
+  pressed before it has come waits in `src/ui/canvas/earlyCanvasActions.ts`. `src/ui/layout/lazyEditorChrome.ts` is the door
   to the editor's bars and panels. Folders that end in `-lazy` load on first use. One careless import can pull megabytes into
   the start: `node scripts/gate/boundary.mjs` finds that without a build, and `scripts/check-bundle-budget.ts` weighs the
   finished one.

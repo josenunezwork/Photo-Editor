@@ -13,6 +13,8 @@ function job(overrides: Partial<RoomJob> = {}): RoomJob {
     bytes: 0,
     results: 0,
     paused: null,
+    browserFull: false,
+    ended: false,
     ...overrides,
   };
 }
@@ -70,6 +72,24 @@ describe('room limit pin', () => {
     expect(ROOM_LIMIT_BYTES).toBe(4 * GIB);
     const source = readFileSync('src/lib/automation/project/jobs/projectMethodStorage.ts', 'utf8');
     expect(source).toMatch(/const MAX_CANDIDATE_STORAGE_BYTES = 4 \* 1024 \*\* 3;/);
+  });
+});
+
+describe('a run the browser has no room for', () => {
+  const held = job({ id: 'run-1', bytes: 28 * MIB, results: 17, paused: 'storage-full', browserFull: true });
+  const roomWith = (...others: RoomJob[]) => roomFor({ jobs: [held, ...others], projectId: 'proj-a', runJobId: 'run-1' });
+
+  it('sends the person to Review only when an ended run here holds something', () => {
+    expect(roomWith().needsComputerRoom).toBe(true);
+    expect(roomWith(job({ id: 'old', bytes: 0, ended: true }), job({ id: 'far', projectId: 'proj-b', bytes: MIB, ended: true })).needsComputerRoom).toBe(true);
+    expect(roomWith(job({ id: 'old', bytes: MIB, ended: true })).needsComputerRoom).toBe(false);
+    expect(roomWith(job({ id: 'old', bytes: null, ended: true })).needsComputerRoom).toBe(false);
+  });
+
+  it('reads the browser refusal from the hold, where the app limit names a number', () => {
+    const own = record({ storageFullHold: true });
+    expect(roomJobsFrom([own])[0]?.browserFull).toBe(false);
+    expect(roomJobsFrom([{ ...own, methodHold: { ...own.methodHold!, heldByOtherJobs: null } }])[0]?.browserFull).toBe(true);
   });
 });
 
@@ -273,11 +293,11 @@ describe('roomJobsFrom', () => {
     ]);
 
     expect(mapped).toEqual([
-      { id: 'running-look', projectId: 'proj-a', bytes: 360 * MIB, results: 120, paused: null },
-      { id: 'done-other', projectId: 'proj-b', bytes: Math.round(2.1 * GIB), results: 700, paused: null },
-      { id: 'paused-full', projectId: 'proj-a', bytes: 150 * MIB, results: 50, paused: 'storage-full' },
-      { id: 'legacy-unknown', projectId: 'proj-c', bytes: null, results: 40, paused: null },
-      { id: 'fresh-zero', projectId: 'proj-d', bytes: 0, results: 0, paused: null },
+      { id: 'running-look', projectId: 'proj-a', bytes: 360 * MIB, results: 120, paused: null, browserFull: false, ended: false },
+      { id: 'done-other', projectId: 'proj-b', bytes: Math.round(2.1 * GIB), results: 700, paused: null, browserFull: false, ended: true },
+      { id: 'paused-full', projectId: 'proj-a', bytes: 150 * MIB, results: 50, paused: 'storage-full', browserFull: false, ended: false },
+      { id: 'legacy-unknown', projectId: 'proj-c', bytes: null, results: 40, paused: null, browserFull: false, ended: true },
+      { id: 'fresh-zero', projectId: 'proj-d', bytes: 0, results: 0, paused: null, browserFull: false, ended: false },
     ]);
   });
 });

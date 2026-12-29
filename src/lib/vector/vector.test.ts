@@ -1413,13 +1413,13 @@ describe('My shapes', () => {
     const stored = new Map<string, string>([['gimpshop:myShapes', JSON.stringify([{ id: 'later', future: true }])]]);
     vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => { stored.set(key, value); } });
     try {
-      const { myShapeFromPath, readMyShapes, removeMyShape, saveMyShape, saveMyShapeFromPath } = await import('@/ui/layout/myShapes');
+      const { myShapeFromPath, myShapes, removeMyShape, saveMyShape, saveMyShapeFromPath } = await import('@/ui/layout/myShapes');
       const square = { subpaths: [{ closed: true, anchors: [{ x: 10, y: 10 }, { x: 50, y: 10 }, { x: 50, y: 30 }, { x: 10, y: 30 }] }] };
       const shape = myShapeFromPath(square, 'Box', 'a');
       expect(shape).toMatchObject({ aspect: 2, d: 'M0 0L200 0L200 100L0 100Z' });
       expect(myShapeFromPath({ subpaths: [{ closed: false, anchors: [{ x: 0, y: 0 }, { x: 9, y: 9 }] }] }, 'Line', 'b')).toBeNull();
       expect(saveMyShape(shape)).toBe('saved');
-      expect(readMyShapes().map((each) => each.name)).toEqual(['Box']);
+      expect(myShapes.read().map((each) => each.name)).toEqual(['Box']);
       expect(removeMyShape('a')).toBe(true);
       expect(JSON.parse(stored.get('gimpshop:myShapes') ?? '[]')).toEqual([{ id: 'later', future: true }]);
 

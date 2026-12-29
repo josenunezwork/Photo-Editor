@@ -22,11 +22,12 @@
  * write still revokes.
  */
 
-import type { LibraryProject, LibraryDocumentRef } from '@/lib/library/types';
+import type { LibraryProject, LibraryDocumentRef, LibraryDocumentVersion } from '@/lib/library/types';
 import {
   MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES,
 } from '@/lib/library/projectDocuments';
 import { MAX_DOCUMENT_VERSIONS } from '@/lib/library/libraryDb';
+import { isVersionShelfFull } from '@/lib/library/libraryVersionActions';
 import {
   assertProjectLookExecutableRecipeDigestV1,
   parseProjectLookExecutableRecipeV1,
@@ -130,7 +131,7 @@ export function classifyProjectLookTargetsV1(
       skipped.push({ documentRefId: ref.id, title, reason: 'not-a-snapshot' });
       continue;
     }
-    if ((ref.versions ?? []).filter((version) => !version.pinned).length >= MAX_DOCUMENT_VERSIONS) {
+    if (isVersionShelfFull(ref, MAX_DOCUMENT_VERSIONS)) {
       skipped.push({ documentRefId: ref.id, title, reason: 'version-slots-full' });
       continue;
     }
@@ -389,6 +390,8 @@ export interface ProjectLookRolloutTargetPortV1 {
     isSnapshot: boolean;
     headTileDocumentId: string;
     versionCount: number;
+    readonly versions?: readonly LibraryDocumentVersion[];
+    readonly headPinned?: true;
   }> | null;
   readonly mintTargetRestorePoint: ProjectLookMintTargetRestorePointV1;
   readonly commitHead: ProjectLookCommitHeadV1;
@@ -437,7 +440,7 @@ export async function executeProjectLookRolloutTargetV1(
   const ref = port.readTargetRef(input.binding.documentRefId);
   if (!ref) return { status: 'skipped', reason: 'This photo is no longer in the project.' };
   if (!ref.isSnapshot) return { status: 'skipped', reason: 'This photo is not a saved Library snapshot, so it was skipped.' };
-  if (ref.versionCount >= MAX_DOCUMENT_VERSIONS) {
+  if (ref.versions ? isVersionShelfFull(ref, MAX_DOCUMENT_VERSIONS) : ref.versionCount >= MAX_DOCUMENT_VERSIONS) {
     return { status: 'skipped', reason: 'This photo already has the maximum number of saved versions, so it was skipped.' };
   }
   if (ref.headTileDocumentId !== input.expectedHeadTileDocumentId) {

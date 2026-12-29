@@ -93,6 +93,8 @@ describe('writeFolderFile', () => {
     expect([...folder.entries]).toEqual([['a.jpg', 'old'], ['a (2).jpg', 'new']]);
     // Recorded from createFolderDelivery(...).write in batchExportDelivery.ts against this folder.
     expect(folder.calls).toEqual([
+      'getFileHandle a.jpg',
+      'getFile a.jpg',
       'getFileHandle a (2).jpg',
       'getFileHandle a (2).jpg create',
       'getFile a (2).jpg',
@@ -265,5 +267,25 @@ describe('writeFolderFile', () => {
     });
     expect(result).toEqual({ status: 'skipped-existing', name: 'a.jpg' });
     expect([...folder.entries]).toEqual([['a.jpg', 'theirs']]);
+  });
+
+  it('fills a 0-byte planned file under skip and keep-both, never a non-planned empty file, and removes it on failed write', async () => {
+    const skipFolder = memoryFolder([['A.jpg', '']]);
+    await expect(write(skipFolder, 'skip', 'A.jpg', 'photo-bytes')).resolves.toEqual({ status: 'written', name: 'A.jpg' });
+    expect([...skipFolder.entries]).toEqual([['A.jpg', 'photo-bytes']]);
+
+    const keepFolder = memoryFolder([['A.jpg', '']]);
+    await expect(write(keepFolder, 'keep-both', 'A.jpg', 'photo-bytes')).resolves.toEqual({ status: 'written', name: 'A.jpg' });
+    expect([...keepFolder.entries]).toEqual([['A.jpg', 'photo-bytes']]);
+
+    // A 0-byte file at a de-collided name ("A (2).jpg") was not planned by name and is left alone.
+    const otherEmpty = memoryFolder([['A.jpg', 'old'], ['A (2).jpg', '']]);
+    await expect(write(otherEmpty, 'keep-both', 'A.jpg', 'new')).resolves.toEqual({ status: 'written', name: 'A (3).jpg' });
+    expect([...otherEmpty.entries]).toEqual([['A.jpg', 'old'], ['A (2).jpg', ''], ['A (3).jpg', 'new']]);
+
+    // If filling a pre-existing 0-byte planned file fails, the empty placeholder is cleaned up.
+    const failing = memoryFolder([['A.jpg', '']]);
+    await expect(write(failing, 'skip', 'A.jpg', 'disk-full')).rejects.toMatchObject({ name: 'QuotaExceededError' });
+    expect([...failing.entries]).toEqual([]);
   });
 });

@@ -86,6 +86,17 @@ describe('projectOverview', () => {
     expect([...overview.ids.checked]).toEqual([]);
   });
 
+  it('counts a photo brought back with saved edits as edited, unless replaced later', () => {
+    const replacedSource = { tileDocumentId: 'tile-1', archivedVersionId: 'v1', priorVersionIds: ['v1'] };
+    const documents = [
+      photo(0, { edited: true }),
+      photo(1, { edited: true, replacedSource } as Partial<LibraryDocumentRef>),
+      photo(2, { edited: true, source: { kind: 'handle', handle: { kind: 'file', name: 'a.jpg' } as FileSystemFileHandle } }),
+    ];
+    const overview = overviewOf({ documents });
+    expect([...overview.ids.edited]).toEqual(['p0']);
+  });
+
   it('a new draft over a saved edit is waiting, so the photo is not checked', () => {
     const overview = overviewOf({ documents: [photo(0, { versions: [version('v0')] })], states: { p0: 'ready' } });
     expect(counts(overview)).toEqual([1, 1, 1, 0, 0]);
@@ -141,6 +152,39 @@ describe('projectOverview', () => {
     expect(projectNextStep({ overview, waiting: null, cull: null })).toBeNull();
   });
 
+  it('reports an interrupted export on the project card, with exact remaining count when streamed photos are recorded', () => {
+    const documents = photos(6);
+    const streamed = overviewOf({
+      documents,
+      heads: heads(documents),
+      receipt: receipt({ id: 'r-broken', delivery: 'folder', requested: 1, unrequested: 5, outcome: 'interrupted' }),
+      interruptedDelivered: new Set(['p0', 'p1']),
+    });
+    expect(streamed.deliveryKnown).toBe(true);
+    expect(projectProgress(streamed)).toEqual({ done: 2, of: 6 });
+    const streamedStep = projectNextStep({ overview: streamed, waiting: null, cull: null });
+    expect(streamedStep).toEqual({ kind: 'finish-export', count: 4 });
+    expect(projectNextStepWords(streamedStep!)).toBe('Export cut short · 4 left');
+
+    const unrecorded = overviewOf({
+      documents,
+      receipt: receipt({ id: 'r-old', delivery: 'folder', requested: 2, unrequested: 4, outcome: 'interrupted' }),
+    });
+    expect(unrecorded.deliveryKnown).toBe(false);
+    const unrecordedStep = projectNextStep({ overview: unrecorded, waiting: null, cull: null });
+    expect(unrecordedStep).toEqual({ kind: 'finish-export', count: null });
+    expect(projectNextStepWords(unrecordedStep!)).toBe('Export interrupted');
+  });
+
+  it('after a small export broke off, still counts what earlier exports delivered', () => {
+    const before = photos(6);
+    const documents = before.map((ref, index) => index < 3 ? { ...ref, revisionAtAdd: 9 } : ref);
+    const overview = overviewOf({ documents, heads: { ...heads(before), receiptId: 'r-week' },
+      receipt: receipt({ id: 'r-changed', delivery: 'zip', total: 3, requested: 0, unrequested: 3, outcome: 'interrupted' }) });
+    expect([...overview.ids.delivered]).toEqual(['p3', 'p4', 'p5']);
+    expect(projectNextStep({ overview, waiting: null, cull: null })).toEqual({ kind: 'finish-export', count: 3 });
+  });
+
   it('counts photos from another device as chosen and as blocked, never as ready to export', () => {
     const documents = photos(3, index => index === 0 ? { source: { kind: 'placeholder', reason: 'remote-handle' } as LibraryDocumentRef['source'] } : {});
     const overview = overviewOf({ documents, states: { p1: 'kept' } });
@@ -189,6 +233,13 @@ describe('projectNextStep', () => {
     // Undo went back to the imported picture and shelved the edit.
     const undone = { source: { kind: 'snapshot', tileDocumentId: 'first' }, importedSnapshot: { tileDocumentId: 'first' }, versions: [version('v')] } as unknown as Partial<LibraryDocumentRef>;
     expect(overviewOf({ documents: [photo(0, undone)] }).ids.edited.size).toBe(0);
+  });
+
+  it('counts a photo changed before its first save, and neither one saved as it was opened nor an imported file', () => {
+    const documents = [photo(0, { revisionAtAdd: 4 }), photo(1, { revisionAtAdd: 1 }), photo(2, { revisionAtAdd: 4, sourceByteHash: 'a'.repeat(64) })];
+    const overview = overviewOf({ documents });
+    expect([...overview.ids.edited]).toEqual(['p0']);
+    expect([...overview.ids.todo]).toEqual(['p1', 'p2']);
   });
 
   it('drafts are past sorting and past "no look yet", though they are not edits', () => {

@@ -108,7 +108,7 @@ import { useRecentFilters } from '@/lib/shell/repeatLastFilter';
 import { hasPhotoLayer } from '@/lib/shell/smoothSkinRequest';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { recentFilesClearSummary } from '@/lib/recent/recentFiles';
-import { loadRecentCommands, persistRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
+import { rememberRecentCommand } from '@/lib/recent/recentCommands';
 import { RECENT_FILES_COPY } from '@/ui/layout/menuBar/recentFilesCopy';
 import { SAVED_PALETTE_SAVE_UNCONFIRMED_COPY, savedPaletteReceiptMessage } from '@/lib/shell/savedColors';
 import { type SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
@@ -124,6 +124,7 @@ import { pickerLastPickMeta } from '@/lib/shell/pickerLastPickMeta';
 import { workspaceResetSummary, type WorkspaceResetSummary } from '@/lib/shell/workspaceReset';
 import { includeAutomationInWorkspaceReset } from '@/ui/layout/menuBar/workspaceResetWithAutomation';
 import { createOpenFileResult, useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { atIdleAfterCanvas } from '@/ui/canvas/earlyCanvasActions';
 import { NextStepsStripMount } from '@/ui/canvas/overlay/lazyPhotoControls';
 import { useSizeNews } from '@/lib/shell/anotherSizeState';
 import { useBadgePanelStore } from '@/ui/badges/badgePanelStore';
@@ -677,13 +678,8 @@ export function MenuBar() {
       return () => { cancelled = true; };
     }
 
-    if (typeof window.requestIdleCallback === 'function') {
-      const handle = window.requestIdleCallback(load, { timeout: 2000 });
-      return () => { cancelled = true; window.cancelIdleCallback(handle); };
-    }
-
-    const handle = window.setTimeout(load, 300);
-    return () => { cancelled = true; window.clearTimeout(handle); };
+    const cancelLoad = atIdleAfterCanvas(load, 2000);
+    return () => { cancelled = true; cancelLoad(); };
   }, [commandAliasKeywords, commandPaletteOpen]);
 
   useEffect(() => {
@@ -2254,7 +2250,7 @@ export function MenuBar() {
     if (item.onSelect && !(item.menuOnly && !item.commandId && !item.originalLabel)) {
       const id = menuLeafPaletteId(group, item);
       if (id !== 'editor.edit.command-palette') {
-        persistRecentCommands(recentCommandsWith(loadRecentCommands(), id));
+        rememberRecentCommand(id);
       }
     }
     return true;

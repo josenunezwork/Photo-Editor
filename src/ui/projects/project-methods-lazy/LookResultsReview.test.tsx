@@ -207,23 +207,18 @@ it('groups results in order and Keep All Ready requests only the prepared ordina
   expect(fetchSpy).not.toHaveBeenCalled();
 });
 
-it.each([
-  { bytes: 200, initialCount: 5 },
-  { bytes: 120, initialCount: 3 },
-])('keeps only unheld rows with $bytes storage bytes', async ({ bytes, initialCount }) => {
+it('keeps all individually affordable unheld rows without cutting by the uncompressed sum', async () => {
   const fivePhotos = largerProject('d', 'e');
   await capacityJob([0, 1, 2, 3, 4], undefined, fivePhotos);
-  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(bytes);
+  vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(120);
   const footer = renderReview({ project: fivePhotos });
-  await footer.findByRole('button', { name: COPY.keepPassing(initialCount) });
-  if (initialCount === 3) expect(footer.getByText(COPY.bulkStorageFit(3, 5))).toBeTruthy();
+  await footer.findByRole('button', { name: COPY.keepPassing(5) });
+  expect(footer.queryByText(COPY.bulkStorageFit(3, 5))).toBeNull();
 
   for (const id of ['b', 'd']) {
     fireEvent.click(photoCard(id).getByRole('button', { name: REVIEW_COPY.hold }));
     expect(photoCard(id).getByRole('button', { name: REVIEW_COPY.held }).getAttribute('aria-pressed')).toBe('true');
   }
-  expect(footer.queryByText(COPY.bulkStorageFit(3, 5))).toBeNull();
-  expect(footer.queryByText(COPY.bulkStorageFit(3, 4))).toBeNull();
   fireEvent.click(footer.getByRole('button', { name: COPY.keepPassing(3) }));
   await waitFor(() => expect(keep).toHaveBeenCalledExactlyOnceWith('job', [0, 2, 4], expect.anything(), expect.any(Function),
     'ready-only', expect.any(AbortSignal), expect.any(Function)));
@@ -580,16 +575,18 @@ it('shows the look’s result size and excludes a known storage refusal from bul
   await waitFor(() => expect(keep.mock.calls[0]![1]).toEqual([2]));
 });
 
-it('budgets bulk Keep cumulatively in row order and leaves individually affordable cards actionable', async () => {
+it('starts every individually affordable photo in bulk Keep and shows the storage sentence only when a Keep is actually refused', async () => {
   await capacityJob([0, 1, 2]);
   vi.spyOn(snapshots, 'projectSnapshotStorageHeadroom').mockResolvedValue(100);
-  ports.estimatePublication.mockResolvedValueOnce(60).mockResolvedValueOnce(60);
+  ports.estimatePublication.mockResolvedValueOnce(60).mockResolvedValueOnce(60).mockResolvedValueOnce(40);
+  keep.mockResolvedValueOnce(['kept', 'keep-storage']);
   const footer = renderReview();
-  const bulk = await footer.findByRole('button', { name: COPY.keepPassing(2) });
-  expect(footer.getByText(COPY.bulkStorageFit(2, 3))).toBeTruthy();
+  const bulk = await footer.findByRole('button', { name: COPY.keepPassing(3) });
+  expect(footer.queryByText(COPY.bulkStorageFit(2, 3))).toBeNull();
   expect(screen.getAllByRole('button', { name: COPY.keep })).toHaveLength(3);
   fireEvent.click(bulk);
-  await waitFor(() => expect(keep.mock.calls[0]![1]).toEqual([0, 2]));
+  await waitFor(() => expect(keep.mock.calls[0]![1]).toEqual([0, 1, 2]));
+  expect(await footer.findByText(COPY.bulkStorageFit(1, 3))).toBeTruthy();
 });
 
 it('checks the ready rows once and shares a storage reading, then checks again on focus', async () => {
@@ -611,6 +608,7 @@ it('checks the ready rows once and shares a storage reading, then checks again o
   expect(headroom).toHaveBeenCalledTimes(1);
   expect(ports.estimatePublication).toHaveBeenCalledTimes(2);
 
+  ports.estimatePublication.mockResolvedValueOnce(60).mockResolvedValueOnce(40);
   headroom.mockResolvedValue(50);
   await act(async () => window.dispatchEvent(new Event('focus')));
   expect(headroom).toHaveBeenCalledTimes(2);
@@ -786,14 +784,15 @@ it('agrees with the project waiting line and look coverage about the undone and 
     list: async () => ({ jobs: [job], corruptCount: 0 }),
     listItems: async () => ({ items: rows, corruptCount: 0 }),
   });
-  expect(projectMethodWaiting(job, rows)?.label).toBe(PROJECT_CARD_COPY.ready(1));
+  // The page's Keep takes the undone result as well; Review lists it under its own heading, with Keep Again.
+  expect(projectMethodWaiting(job, rows)?.label).toBe(PROJECT_CARD_COPY.ready(2));
   // After an update of the editor Keep refuses this draft, so the look waits and nothing is offered to keep.
   expect(projectMethodWaiting(job, rows, [{ methodId: job.plan.recipeId, name: 'Shop', stale: true }])?.destination).toEqual({ kind: 'stale-look', methodId: job.plan.recipeId });
   // Tried again and saved: the newer version runs, but Keep still refuses what the earlier one left here.
   const { contentDigest } = JSON.parse(job.plan.projectMethod!.versionJson) as { contentDigest: string };
   const tried = { methodId: job.plan.recipeId, name: 'Shop', stale: false, contentDigest: 'f'.repeat(64) };
   expect(projectMethodWaiting(job, rows, [{ ...tried, outdatedDigests: [contentDigest] }])).toBeNull();
-  expect(projectMethodWaiting(job, rows, [tried])?.readyCount).toBe(1);
+  expect(projectMethodWaiting(job, rows, [tried])?.readyCount).toBe(2);
   expect(coverage.get('look')).toEqual({ prepared: 1, kept: 1, total: 3, newPhotoIds: [] });
   const footer = renderReview();
   await screen.findByRole('region', { name: COPY.readySection(1) });

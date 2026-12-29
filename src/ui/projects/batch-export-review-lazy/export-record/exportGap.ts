@@ -12,6 +12,8 @@ export interface ExportGap {
   readonly notInExport: readonly ExportGapPhoto[];
   /** In this export without a kept look; empty unless some photo in the export is kept. */
   readonly unfinishedInExport: readonly ExportGapPhoto[];
+  /** Kept photos in this export that go out with their earlier look while a newer result waits for the person. */
+  readonly earlierLookInExport: readonly Pick<ExportGapPhoto, 'id' | 'title'>[];
 }
 
 /** The groups a gap is listed in, in the order they are drawn. */
@@ -42,9 +44,11 @@ export function exportGap(input: {
   readonly fixedPhotoIds?: ReadonlySet<string>;
   /** Photos the person left out of the project's exports (Leave Out): named as that wherever they are outside. */
   readonly leftOutIds?: ReadonlySet<string>;
+  /** Kept photos with a newer result nobody has kept (`newerResults.ts`). */
+  readonly newerResultIds?: ReadonlySet<string>;
   readonly lookStatusReady: boolean;
 }): ExportGap {
-  const { universe, elsewhere = [], unchangedIds, included, lookStates, fixedPhotoIds, leftOutIds, lookStatusReady } = input;
+  const { universe, elsewhere = [], unchangedIds, included, lookStates, fixedPhotoIds, leftOutIds, newerResultIds, lookStatusReady } = input;
   const includedIds = new Set(included.map(photo => photo.id));
   // A photo with no look waiting and an earlier version (a hand edit, or a linked original) is finished, as on the
   // page's "Finished photos" scope: it is never called "No look" or offered to leave out as unfinished. A run result
@@ -62,6 +66,7 @@ export function exportGap(input: {
   const someKept = lookStatusReady && included.some(photo => lookStates.get(photo.id) === 'kept');
   const notInExport: ExportGapPhoto[] = [];
   const unfinishedInExport: ExportGapPhoto[] = [];
+  const earlierLookInExport: Pick<ExportGapPhoto, 'id' | 'title'>[] = [];
   for (const photo of universe) {
     const { id, title } = photo;
     const why = whyOf(photo);
@@ -74,8 +79,9 @@ export function exportGap(input: {
       notInExport.push({ id, title, why: outside });
     }
     // Inside the export, `not-chosen` can only mean kept, fixed or edited by hand: all are finished.
+    else if (newerResultIds?.has(id) && !fixedPhotoIds?.has(id)) earlierLookInExport.push({ id, title });
     else if (someKept && why !== 'not-chosen') unfinishedInExport.push({ id, title, why });
   }
   for (const { id, title } of elsewhere) notInExport.push({ id, title, why: 'on-another-device' });
-  return { notInExport, unfinishedInExport };
+  return { notInExport, unfinishedInExport, earlierLookInExport };
 }

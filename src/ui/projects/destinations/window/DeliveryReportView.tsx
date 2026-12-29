@@ -44,6 +44,21 @@ function Outcome({ section, outcome }: { section: ReportSection; outcome: Report
   </div>;
 }
 
+function OverCap({ section }: { section: ReportSection }) {
+  const rows = section.rows.filter(row => row.outcome === 'exported' && row.overCap);
+  if (rows.length === 0) return null;
+  return <div className="mt-2 rounded-panel bg-warn-surface px-3 py-2" data-delivery-report-over-cap={rows.length}>
+    <p className="flex items-center gap-1.5 text-[12px] font-medium text-primary"><CircleAlert aria-hidden="true" className="h-3.5 w-3.5 text-warn" />
+      {COPY.overCapHeading(rows.length, section.maxFileKb)}</p>
+    <ul className="mt-1 pl-5 text-[12px] leading-5 text-secondary">
+      {rows.map((row, index) => <li key={index} className="flex min-w-0 gap-3">
+        <span className="min-w-0 flex-1 truncate" title={row.photo}>{row.photo}</span>
+        {row.file ? <span className="min-w-0 flex-1 truncate" title={row.file}>{row.file}</span> : null}
+      </li>)}
+    </ul>
+  </div>;
+}
+
 export function DeliveryReportView({ report, documents }: { report: ShownDeliveryReport; documents: readonly LibraryDocumentRef[] }) {
   const [listing, setListing] = useState<ReportSection | null>(null);
   return <div className="h-full overflow-y-auto pr-1" data-delivery-report="true">
@@ -57,7 +72,9 @@ export function DeliveryReportView({ report, documents }: { report: ShownDeliver
       <div className="flex items-center gap-3"><h3 className="min-w-0 flex-1 truncate text-[13px] font-semibold text-primary">{section.name}</h3>
         {countOutcome(section, 'exported') > 0 ? <button type="button" className={BUTTON_SECONDARY} onClick={() => setListing(section)}>{SHOP_LIST_COPY.open}</button> : null}</div>
       <p className="text-[12px] leading-5 text-secondary">{COPY.where(countOutcome(section, 'exported'), report.via, report.folderName)}{section.note ? ` ${section.note}` : ''}</p>
-      {(['problem', 'not-reached', 'exported', 'left-out'] as const).map(outcome => <Outcome key={outcome} section={section} outcome={outcome} />)}
+      {(['problem', 'not-reached'] as const).map(outcome => <Outcome key={outcome} section={section} outcome={outcome} />)}
+      <OverCap section={section} />
+      {(['exported', 'left-out'] as const).map(outcome => <Outcome key={outcome} section={section} outcome={outcome} />)}
     </section>)}
     {listing ? <ShopListDialog section={listing} projectName={report.projectName} documents={documents} onClose={() => setListing(null)} /> : null}
   </div>;
