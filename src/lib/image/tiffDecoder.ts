@@ -31,7 +31,7 @@
  */
 import { Unzlib } from 'fflate';
 
-import { resolveCmykProfile, type CmykReader } from './cmykIccTable';
+import { createCmykReader, type CmykReader } from './cmykIccTable';
 import { createSrgbConverter, notAppliedWarning, resolveTiffProfile, srgbEncode, tiffProfileChannels, type ParsedIccProfile, type SrgbConverter, type TiffColourProfile } from './tiffIcc';
 import { turnPixelsUpright } from './turnPixelsUpright';
 
@@ -450,10 +450,8 @@ function decodeTiffUnchecked(bytes: Uint8Array, allowFast: boolean): DecodedTiff
   const layout: Layout = { width, height, bits, samples, planar, little: reader.little, float };
 
   const icc = readIccBytes(reader, entries.get(TAG.iccProfile));
-  const resolved = photometric === 5
-    ? resolveCmykProfile(icc.bytes, (1 << bits) - 1, float)
-    : resolveTiffProfile(icc.bytes, tiffProfileChannels(photometric));
-  const { cmyk } = resolved;
+  const resolved = resolveTiffProfile(icc.bytes, tiffProfileChannels(photometric));
+  const cmyk = photometric === 5 && resolved.status === 'applied' ? createCmykReader(icc.bytes!, (1 << bits) - 1, float) : undefined;
   const warnings = [icc.warning, resolved.warning].filter((warning): warning is string => warning !== undefined);
   // Integer samples with no usable profile keep the exact untagged conversion below (no converter).
   const converter = resolved.profile || float
@@ -889,10 +887,8 @@ function decodeTiffDeepUnchecked(bytes: Uint8Array): DecodedTiffDeep {
 
   const layout: Layout = { width, height, bits, samples, planar, little: reader.little, float };
   const icc = readIccBytes(reader, entries.get(TAG.iccProfile));
-  const resolved = photometric === 5
-    ? resolveCmykProfile(icc.bytes, (1 << bits) - 1, float)
-    : resolveTiffProfile(icc.bytes, tiffProfileChannels(photometric));
-  const { cmyk } = resolved;
+  const resolved = resolveTiffProfile(icc.bytes, tiffProfileChannels(photometric));
+  const cmyk = photometric === 5 && resolved.status === 'applied' ? createCmykReader(icc.bytes!, (1 << bits) - 1, float) : undefined;
   const warnings = [icc.warning, resolved.warning].filter((warning): warning is string => warning !== undefined);
 
   const tiled = entries.has(TAG.tileWidth);

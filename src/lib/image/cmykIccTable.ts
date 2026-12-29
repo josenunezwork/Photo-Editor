@@ -2,10 +2,10 @@
  * The CMYK profile of a TIFF, read from its lookup table: ink in, linear sRGB out. Pure and synchronous, loaded with
  * the TIFF decoder. A CMYK profile has no curves-and-matrix form (`tiffIcc.ts`), only a table of measured colors
  * (`A2B0`, types `mft1` and `mft2`) that is read between its points: tetrahedral over C, M and Y, linear over K, as
- * LittleCMS does. The table is the perceptual one, without black point compensation, because that is how the browser
- * reads a CMYK JPEG with the same profile. Version 4 tables (`mAB `) are refused, and the caller then says so.
+ * LittleCMS does, with its defaults: the perceptual table, no black point compensation. Chromium reads a CMYK JPEG with
+ * the same profile a little lighter in the darkest parts. Version 4 tables (`mAB `) are refused, and the caller says so.
  */
-import { IccProfileError, notAppliedWarning, readIccTags, XYZ_D50_TO_LINEAR_SRGB, type TiffColourProfile } from './tiffIcc';
+import { findCmykTable, XYZ_D50_TO_LINEAR_SRGB } from './tiffIcc';
 
 /**
  * Writes the linear sRGB of the four ink samples at `values[at]` to `out`; outside 0..1 where sRGB cannot show the ink.
@@ -18,23 +18,10 @@ const FLOAT_LEVELS = 65535;
 
 /** A reader for samples of 0..`max` (0..1 when `float`). Throws IccProfileError for a profile it cannot use. */
 export function createCmykReader(icc: Uint8Array, max: number, float: boolean): CmykReader {
-  const { space, pcs, tag } = readIccTags(icc);
-  if (space !== 'CMYK') throw new IccProfileError('It does not match the image\'s color channels.');
-  const data = tag('A2B0') ?? tag('A2B1');
-  if (!data || data.length < 52) throw new IccProfileError('The embedded color profile has no table for its inks.');
-  const type = String.fromCharCode(...data.subarray(0, 4));
-  const wide = type === 'mft2';
-  if (!(wide || type === 'mft1') || pcs !== 'Lab ') throw new IccProfileError('This kind of CMYK color profile is not supported.');
+  const { data, wide, grid, inputs, outputs, start } = findCmykTable(icc);
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
-  const grid = data[10]!;
-  const inputs = wide ? view.getUint16(48) : 256;
-  const outputs = wide ? view.getUint16(50) : 256;
-  const start = wide ? 52 : 48;
   const nodes = grid ** 4 * 3;
   const count = inputs * 4 + nodes + outputs * 3;
-  if (data[8] !== 4 || data[9] !== 3 || grid < 2 || inputs < 2 || outputs < 2 || start + count * (wide ? 2 : 1) > data.length) {
-    throw new IccProfileError('The embedded color profile table is malformed.');
-  }
   const numbers = Float32Array.from({ length: count }, (_, index) => (wide ? view.getUint16(start + index * 2) / 65535 : data[start + index]! / 255));
   const table = numbers.subarray(inputs * 4, inputs * 4 + nodes);
   const curves = numbers.subarray(inputs * 4 + nodes);
@@ -88,14 +75,4 @@ export function createCmykReader(icc: Uint8Array, max: number, float: boolean): 
     out[1] = m3 * X + m4 * Yy + m5 * Z;
     out[2] = m6 * X + m7 * Yy + m8 * Z;
   };
-}
-
-/** How a CMYK TIFF's profile is used, as `resolveTiffProfile` decides it for the others. Never throws. */
-export function resolveCmykProfile(icc: Uint8Array | null, max: number, float: boolean): { status: TiffColourProfile; profile: null; cmyk?: CmykReader; warning?: string } {
-  if (!icc?.length) return { status: 'none', profile: null };
-  try {
-    return { status: 'applied', profile: null, cmyk: createCmykReader(icc, max, float) };
-  } catch (error) {
-    return { status: 'ignored', profile: null, warning: notAppliedWarning(error instanceof IccProfileError ? error.message : 'It could not be read.') };
-  }
 }

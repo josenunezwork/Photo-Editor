@@ -290,21 +290,45 @@ export function notAppliedWarning(reason: string): string {
   return `The embedded color profile was not applied; sRGB was assumed: ${reason}`;
 }
 
+/**
+ * The ink table of a CMYK profile, checked to be one `cmykIccTable.ts` can read: here so that start-up code can say
+ * whether a profile is applied without loading that reader. Throws IccProfileError.
+ */
+export function findCmykTable(icc: Uint8Array): { data: Uint8Array; wide: boolean; grid: number; inputs: number; outputs: number; start: number } {
+  const { space, pcs, tag } = readIccTags(icc);
+  if (space !== 'CMYK') throw new IccProfileError('It does not match the image\'s color channels.');
+  const data = tag('A2B0') ?? tag('A2B1');
+  const type = data && data.length >= 52 ? ascii(data, 0) : '';
+  const wide = type === 'mft2';
+  if (!data || !(wide || type === 'mft1') || pcs !== 'Lab ') throw new IccProfileError('This kind of CMYK color profile is not supported.');
+  const word = (at: number) => (wide ? (data[at]! << 8) | data[at + 1]! : 256);
+  const grid = data[10]!, inputs = word(48), outputs = word(50), start = wide ? 52 : 48;
+  if (data[8] !== 4 || data[9] !== 3 || grid < 2 || inputs < 2 || outputs < 2
+    || start + (inputs * 4 + grid ** 4 * 3 + outputs * 3) * (wide ? 2 : 1) > data.length) {
+    throw new IccProfileError('The embedded color profile table is malformed.');
+  }
+  return { data, wide, grid, inputs, outputs, start };
+}
+
 /** The colour channels a TIFF's PhotometricInterpretation gives its profile. */
-export function tiffProfileChannels(photometric: number): 'rgb' | 'grey' | 'other' {
-  return photometric === 2 || photometric === 3 ? 'rgb' : photometric === 0 || photometric === 1 ? 'grey' : 'other';
+export function tiffProfileChannels(photometric: number): 'rgb' | 'grey' | 'cmyk' | 'other' {
+  return photometric === 5 ? 'cmyk' : photometric === 2 || photometric === 3 ? 'rgb' : photometric === 0 || photometric === 1 ? 'grey' : 'other';
 }
 
 /**
  * Decides how a TIFF's embedded profile is used. Never throws: an unreadable or mismatched profile
- * yields `ignored` with a warning and no converter (sRGB assumed).
+ * yields `ignored` with a warning and no converter (sRGB assumed). An `applied` CMYK profile has no `profile`: it is a table.
  */
 export function resolveTiffProfile(
-  iccBytes: Uint8Array | null, channels: 'rgb' | 'grey' | 'other',
-): { status: TiffColourProfile; profile: ParsedIccProfile | null; warning?: string; cmyk?: undefined } {
+  iccBytes: Uint8Array | null, channels: 'rgb' | 'grey' | 'cmyk' | 'other',
+): { status: TiffColourProfile; profile: ParsedIccProfile | null; warning?: string } {
   if (!iccBytes || iccBytes.length === 0) return { status: 'none', profile: null };
   let profile: ParsedIccProfile;
   try {
+    if (channels === 'cmyk') {
+      findCmykTable(iccBytes);
+      return { status: 'applied', profile: null };
+    }
     profile = parseIccProfile(iccBytes);
   } catch (error) {
     const reason = error instanceof IccProfileError ? error.message : 'It could not be read.';
