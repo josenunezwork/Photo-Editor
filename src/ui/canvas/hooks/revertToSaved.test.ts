@@ -175,7 +175,7 @@ describe('reverting', () => {
     showToast.mockReset();
     let ownWork = false;
     const follow = (startsWhileWaiting: boolean) => revertToSaved({ compositorRef: { current: compositor }, showToast, editorReady: () => true, editIsActive: () => false,
-      deferHeavyWork: async (_label, work) => { ownWork = startsWhileWaiting; await work(); }, follow: { projectId: 'project', photoId: 'ref', quiet: true, holdsOwnWork: () => ownWork,
+      deferHeavyWork: async (_label, work) => { ownWork = startsWhileWaiting; await work(); }, follow: { projectId: 'project', photoId: 'ref', holdsOwnWork: () => ownWork,
         link: (now, { id, createdAt }, photo) => { rememberProjectDocumentLink(now.id, projectDocumentLink(id, photo, now.revision, createdAt), false); } } });
     await follow(true);
     expect(store().document).toBe(document);

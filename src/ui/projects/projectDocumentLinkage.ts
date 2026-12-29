@@ -59,7 +59,6 @@ export function rememberProjectDocumentLink(documentId: string, link: ProjectDoc
       if (state.document?.id !== previous.document?.id) syncPhotoPresence();
     });
     observingPhotoHistory = true;
-    void import('./openPhotoFollowsProject').then(({ observeOpenPhotosFollowProject }) => observeOpenPhotosFollowProject(), () => undefined);
   }
   syncPhotoPresence();
 }

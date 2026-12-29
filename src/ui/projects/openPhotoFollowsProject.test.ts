@@ -78,7 +78,7 @@ it('never touches changes that are only in the tab, nor steps taken back there',
 it('brings an unchanged copy to the version the project shows', async () => {
   show('other', 7, ['opened']);
   await undoneInProject();
-  expect(canvas.revertToSaved).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'project', photoId: 'photo', quiet: true }));
+  expect(canvas.revertToSaved).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'project', photoId: 'photo' }));
 });
 
 it('takes back the Keep in the tab, so the photo can be kept again', async () => {

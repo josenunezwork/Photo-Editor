@@ -43,7 +43,7 @@ export function projectDocumentMatchesOpenHead(document: Document, project: Libr
 }
 export const detachedProjectPhotos = new Map<string, ProjectDocumentLink & { projectName: string }>();
 export const useProjectDocumentLinkStore = create<{ epoch: number; fileCopyRequest: Document | null;
-  /** The open photo that is just going to its project's version (`openPhotoFollowsProject.ts`), so nobody has to choose. */
+  /** The open photo that is just going to the version the person put in front (`openPhotoFollowsProject.ts`). */
   followingId: string | null }>(() => ({
   epoch: 0, fileCopyRequest: null, followingId: null,
 }));

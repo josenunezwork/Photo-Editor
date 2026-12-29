@@ -38,7 +38,6 @@ export const REVERT_COPY = {
   nothingChangedSinceOpen: 'Nothing has changed since you opened it',
   changedInProject: 'This photo changed in the project since you opened it',
   following: 'Opening the version in the project',
-  followed: 'This photo changed in its project, so it changed here too',
   finishEditing: 'Finish the edit on the canvas before reverting.',
   changedMeanwhile: 'The photo changed before it could be reverted. Try again.',
   failed: 'The saved copy could not be opened. Your edits are still here.',

@@ -36,15 +36,13 @@ export interface RevertToSavedPorts {
   /** The part of `editorReady` this command's own deferred run does not trip. */
   readonly editIsActive: () => boolean;
   readonly showToast: ShowNotification;
-  /** The open photo goes to the version its project shows now, also behind the project page; says nothing when it cannot. */
+  /** The open photo goes to the version the person just put in front, also behind the project page. Where they pressed, the answer is given. */
   readonly follow?: FollowedProjectPhoto;
 }
 
 export interface FollowedProjectPhoto {
   readonly projectId: string;
   readonly photoId: string;
-  /** The person just asked for it in the project, which answers there. */
-  readonly quiet?: boolean;
   /** The photo holds something its project does not, which a step to another version would drop or step over. */
   readonly holdsOwnWork: () => boolean;
   /** Links the photo now open to that version. */
@@ -180,7 +178,7 @@ async function findLinkedFile(document: Document, follow: FollowedProjectPhoto):
 
 export async function revertToSaved(ports: RevertToSavedPorts): Promise<void> {
   const { compositorRef, follow } = ports;
-  // Nobody pressed Revert when a photo follows its project, and one that cannot keeps the editor's notice.
+  // Nobody pressed Revert when a photo follows its project, and one that cannot shows the editor's notice.
   const showToast: ShowNotification = follow ? () => undefined : ports.showToast;
   const refusal = follow ? null : readRevertToSavedRefusal();
   if (refusal !== null) {
@@ -255,7 +253,7 @@ export async function revertToSaved(ports: RevertToSavedPorts): Promise<void> {
         useProjectDocumentLinkStore.setState((state) => ({ epoch: state.epoch + 1 }));
       }
       compositor.invalidate();
-      if (!follow?.quiet) showDocumentEditSuccess(ports.showToast, follow ? REVERT_COPY.followed : REVERT_COPY.done, result.witness);
+      if (!follow) showDocumentEditSuccess(showToast, REVERT_COPY.done, result.witness);
       if (reloaded.depthNotice) showToast(reloaded.depthNotice, 'info');
       showMissingAreaNotice(reloaded.document, before.id, showToast);
     } catch (error) {
