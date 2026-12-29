@@ -1,9 +1,26 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { useEditorStore } from '@/state/editorStore';
-import { nextRedoLabel, nextUndoLabel } from '@/state/history';
+import { nextRedoLabel, nextUndoLabel, type Command } from '@/state/history';
+import {
+  dismissHistoryReplayNotice,
+  formatHistoryReplayNotice,
+  getHistoryReplayNotice,
+  isHistoryReplayPending,
+  reconcileHistoryReplayWait,
+  subscribeHistoryReplayNotice,
+} from '@/state/historyReplayQueue';
 
 import { APP_SHELL_HISTORY_COPY, HISTORY_ANNOUNCEMENT_REPEAT_MARK } from './appShellHistoryCopy';
+import { retryableSurface } from './LazySurfaceBoundary';
+
+const HistoryReplayNotice = retryableSurface(
+  async () => ({ default: (await import('./HistoryReplayNotice')).HistoryReplayNotice }),
+  'History status',
+  'corner',
+  false,
+  { quietOffline: true },
+);
 
 /** Long enough for a notice about the same step to be heard instead, and for a run of steps to end. */
 const NEW_STEP_DELAY_MS = 400;
@@ -30,6 +47,12 @@ export function HistoryTransitionAnnouncer() {
   const automationDocumentIsolationActive = useEditorStore(
     (state) => state.automationDocumentIsolationActive,
   );
+  const replayNotice = useSyncExternalStore(
+    subscribeHistoryReplayNotice,
+    getHistoryReplayNotice,
+    getHistoryReplayNotice,
+  );
+  const shownReplayNotice = automationDocumentIsolationActive ? null : replayNotice;
   const previousRef = useRef({
     redoLength: history.redoStack.length,
     redoTop: history.redoStack[history.redoStack.length - 1] ?? null,
@@ -40,6 +63,15 @@ export function HistoryTransitionAnnouncer() {
   const documentIdRef = useRef(documentId);
   const newStepTimerRef = useRef<number | undefined>(undefined);
   const repeatRef = useRef(0);
+  const announcedReplayIdRef = useRef<number | null>(null);
+  const takenSnapshotRef = useRef<{
+    id: number;
+    documentId: string | null;
+    undoLength: number;
+    redoLength: number;
+    undoTop: Command | null;
+    redoTop: Command | null;
+  } | null>(null);
   const [announcement, setAnnouncement] = useState('');
 
   useEffect(() => {
@@ -52,8 +84,47 @@ export function HistoryTransitionAnnouncer() {
     documentIdRef.current = documentId;
     previousRef.current = { redoLength, redoTop, undoLength, undoTop };
     if (!isSamePhoto) window.clearTimeout(newStepTimerRef.current);
+
+    if (shownReplayNotice?.kind === 'waiting') {
+      reconcileHistoryReplayWait();
+    }
+
     // An agent's own revert loop must not narrate itself to the operator.
     if (automationDocumentIsolationActive) return;
+
+    const say = (sentence: string) => {
+      repeatRef.current = (repeatRef.current + 1) % 2;
+      setAnnouncement(sentence + (repeatRef.current === 1 ? HISTORY_ANNOUNCEMENT_REPEAT_MARK : ''));
+    };
+
+    if (shownReplayNotice !== null && announcedReplayIdRef.current !== shownReplayNotice.id) {
+      announcedReplayIdRef.current = shownReplayNotice.id;
+      window.clearTimeout(newStepTimerRef.current);
+      if (shownReplayNotice.kind === 'taken') {
+        takenSnapshotRef.current = { id: shownReplayNotice.id, documentId, undoLength, redoLength, undoTop, redoTop };
+      } else {
+        takenSnapshotRef.current = null;
+      }
+      const message = formatHistoryReplayNotice(shownReplayNotice);
+      if (message) say(message);
+      // A multi-step taken notice already names every step from this transition.
+      if (shownReplayNotice.kind === 'taken') return;
+    } else if (
+      shownReplayNotice?.kind === 'taken'
+      && takenSnapshotRef.current?.id === shownReplayNotice.id
+      && (
+        takenSnapshotRef.current.documentId !== documentId
+        || takenSnapshotRef.current.undoLength !== undoLength
+        || takenSnapshotRef.current.redoLength !== redoLength
+        || takenSnapshotRef.current.undoTop !== undoTop
+        || takenSnapshotRef.current.redoTop !== redoTop
+      )
+    ) {
+      // Async memory-accounting updates replace the history object without moving its cursor; only a real move dismisses the line.
+      takenSnapshotRef.current = null;
+      dismissHistoryReplayNotice(shownReplayNotice.id);
+    }
+
     /*
      * Mirrored stack lengths alone are not the signal, and reading them as one
      * makes the announcer lie: a divergent edit made after exactly one undo
@@ -78,10 +149,6 @@ export function HistoryTransitionAnnouncer() {
       redoLength === previous.redoLength - 1
       && undoLength === previous.undoLength + 1
       && undoTop === previous.redoTop;
-    const say = (sentence: string) => {
-      repeatRef.current = (repeatRef.current + 1) % 2;
-      setAnnouncement(sentence + (repeatRef.current === 1 ? HISTORY_ANNOUNCEMENT_REPEAT_MARK : ''));
-    };
     // A new step stands directly on the one that was newest. Another photo's history does not count as steps.
     if (isSamePhoto && undoTop !== null && redoLength === 0 && undoTop !== previous.undoTop && undoTop !== previous.redoTop
       && (history.undoStack.at(-2) ?? null) === previous.undoTop) {
@@ -93,6 +160,8 @@ export function HistoryTransitionAnnouncer() {
       return;
     }
     if (!undone && !redone) return;
+    // While another queued step in the same run is still loading from disk, wait for the combined line at the end.
+    if (isHistoryReplayPending()) return;
     window.clearTimeout(newStepTimerRef.current);
     // After an undo the reversed command is on top of the redo stack, and after
     // a redo the reapplied one is on top of the undo stack. Neither sentence
@@ -100,7 +169,7 @@ export function HistoryTransitionAnnouncer() {
     const label = undone ? nextRedoLabel(history) : nextUndoLabel(history);
     if (!label) return;
     say(undone ? APP_SHELL_HISTORY_COPY.undone(label) : APP_SHELL_HISTORY_COPY.redone(label));
-  }, [automationDocumentIsolationActive, documentId, history]);
+  }, [automationDocumentIsolationActive, documentId, history, shownReplayNotice]);
   useEffect(() => () => window.clearTimeout(newStepTimerRef.current), []);
 
   // Showing or hiding a layer adds no History step, so it is told from the layers themselves,
@@ -125,8 +194,15 @@ export function HistoryTransitionAnnouncer() {
   }, [automationDocumentIsolationActive, documentId, history, layers]);
 
   return (
-    <span aria-atomic="true" aria-live="polite" className="sr-only" role="status">
-      {announcement}
-    </span>
+    <>
+      <span aria-atomic="true" aria-live="polite" className="sr-only" role="status">
+        {announcement}
+      </span>
+      {shownReplayNotice ? (
+        <Suspense fallback={null}>
+          <HistoryReplayNotice notice={shownReplayNotice} />
+        </Suspense>
+      ) : null}
+    </>
   );
 }
