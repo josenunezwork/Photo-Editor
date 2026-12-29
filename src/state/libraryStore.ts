@@ -290,10 +290,11 @@ export function getProjectSyncBootstrap(accountId: string | null): ProjectSyncBo
  * - `blocked` — another open connection (another GIMPshop Web tab) is holding
  *   the database against an upgrade. Retrying works once that tab is closed, so
  *   the surface names that action.
+ * - `newer` — a newer version of the app has raised the database. Only a reload helps.
  * - `unknown` — anything else (a timeout, a DOMException from the open request,
  *   a store read that threw). Retrying is a reasonable next move.
  */
-export type LibraryHydrationFailure = 'unavailable' | 'blocked' | 'unknown';
+export type LibraryHydrationFailure = 'unavailable' | 'blocked' | 'newer' | 'unknown';
 
 /**
  * Classifies a hydration rejection into the two causes that change what the user
@@ -314,7 +315,7 @@ export function classifyLibraryHydrationFailure(error: unknown): LibraryHydratio
   if (error instanceof Error && error.message === LIBRARY_DB_MESSAGES.blocked) {
     return 'blocked';
   }
-  return 'unknown';
+  return error instanceof ProjectFromNewerVersionError ? 'newer' : 'unknown';
 }
 
 // ── 3. Store state and action contract ───────────────────────────────────────

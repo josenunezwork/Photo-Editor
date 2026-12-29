@@ -195,8 +195,8 @@ export class LibraryProjectMissingError extends Error {
 /** Refuses a write or delete of a project row this build cannot read, so a newer version's project is never replaced. */
 export class ProjectFromNewerVersionError extends Error {
   override readonly name = 'ProjectFromNewerVersionError';
-  constructor() {
-    super(`Nothing was changed. This project holds something this version of ${APP_SHORT_NAME} can’t read, and saving could lose it. Reload the page to update ${APP_SHORT_NAME}, then try again.`);
+  constructor(reason = `This project holds something this version of ${APP_SHORT_NAME} can’t read, and saving could lose it.`) {
+    super(`Nothing was changed. ${reason} Reload the page to update ${APP_SHORT_NAME}, then try again.`);
   }
 }
 /** Residency cap for the recent-asset side-table. */
@@ -322,6 +322,8 @@ const libraryDb = createIndexedDbEnvelope({
       }
   },
   messages: LIBRARY_DB_MESSAGES,
+  // Every read and write fails until this window reloads, so its callers must not answer with their plain "Try again".
+  newerVersion: () => new ProjectFromNewerVersionError(`A newer version of ${APP_SHORT_NAME} has opened your projects in this browser.`),
 });
 
 function openDb(): Promise<IDBDatabase> { return libraryDb.open(); }
