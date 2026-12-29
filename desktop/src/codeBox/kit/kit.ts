@@ -440,7 +440,7 @@ export class Doc {
   }
   one(wanted: Wanted): Layer {
     const found = this.find(wanted), names = (found.length ? found : this.all()).map(({ path }) => path);
-    if (found.length !== 1) throw new Error(`${found.length ? `${found.length.toString()} layers fit` : 'No layer fits'} ${String(typeof wanted === 'object' && !(wanted instanceof RegExp) ? JSON.stringify(wanted) : wanted)}. ${found.length ? 'They are' : 'There are'}: ${quoted(names)}. Use the whole path, or find() for several.`);
+    if (found.length !== 1) throw new Error(`${found.length ? `${found.length.toString()} layers fit` : 'No layer fits'} ${String(typeof wanted === 'object' && !(wanted instanceof RegExp) ? JSON.stringify(wanted) : wanted)}. Use the whole path, or find() for several. ${found.length ? 'They are' : 'There are'}: ${quoted(names)}.`);
     return found[0]!;
   }
 

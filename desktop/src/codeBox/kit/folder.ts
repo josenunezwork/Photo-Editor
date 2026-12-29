@@ -37,7 +37,7 @@ export const movesOf = ({ results }: KitFolder): Move[] => results.filter((one):
 export function checkNames(folder: KitFolder): void {
   const moved = new Set(movesOf(folder).map(({ from }) => from)), stay = new Set(folder.names.filter((name) => !moved.has(name)).map(key));
   const taken = folder.results.flatMap((one) => (one.kind !== 'layer' && stay.has(key(one.name)) ? [one.name] : []));
-  if (taken.length) throw new Error(`Nothing was renamed or saved, because these names belong to files that keep them: ${quoted(taken)}. Give those files another name in the same program, or take other names.`);
+  if (taken.length) throw new Error(`Nothing was renamed or saved: some of the new names belong to files that keep them. Give those files another name in the same program, or take other names. They are: ${quoted(taken)}.`);
 }
 
 /** The one place where a result gets its name: files that were handed in stay as they are, and no two results share a name. */

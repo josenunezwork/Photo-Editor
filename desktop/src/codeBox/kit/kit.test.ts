@@ -104,7 +104,7 @@ it('counts all renames together when the program has ended: chains, rings, capit
 });
 
 it('refuses two files of one name, and the name of a file that stays, and says what to do', () => {
-  expect(() => ended(['1.jpg', '2.jpg'], (rename) => { rename('1.jpg', '2.jpg'); })).toThrow('“2.jpg”. Give those files another name in the same program');
+  expect(() => ended(['1.jpg', '2.jpg'], (rename) => { rename('1.jpg', '2.jpg'); })).toThrow('Give those files another name in the same program, or take other names. They are: “2.jpg”');
   expect(() => ended(['1.jpg', '2.jpg'], (rename) => { rename('1.jpg', 'c.jpg'); rename('2.jpg', 'C.jpg'); })).toThrow('two files cannot share it');
   expect(() => ended(['1.jpg'], (rename) => { rename('1.jpg', '2.jpg'); rename('1.jpg', '3.jpg'); })).toThrow('name each file once');
   expect(() => ended(['old/1.jpg'], (rename) => { rename('old', 'new'); })).toThrow('is a folder');
