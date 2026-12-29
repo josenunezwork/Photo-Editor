@@ -12,6 +12,12 @@ export interface LinkedPhotoOpenResult {
   readonly onItsOwn: boolean;
 }
 
+/** The app's own copy of an original lies under a made-up name (`importedOriginals.ts`); the photo's name is the one the person knows. */
+function underPhotoName(file: File, title: string): File {
+  const ending = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}(\.[^.]*)?$/iu.exec(file.name);
+  return ending ? new File([file], title + (ending[1] ?? ''), { type: file.type, lastModified: file.lastModified }) : file;
+}
+
 export async function openLinkedProjectPhoto(
   ref: LibraryDocumentRef,
   source: AnyLinkedSource,
@@ -25,6 +31,6 @@ export async function openLinkedProjectPhoto(
     const result = await actions.openLibrarySnapshotInTab(keptCopy!.tileDocumentId, ref.title, { preserveHubOnOpen: options.preserveHubOnOpen });
     return { ...result, onItsOwn: true };
   }
-  const { opened } = await actions.openFileByMode(read.file, 'open', { checkOpenRasterAppearance: false, ...options }, read.handle);
+  const { opened } = await actions.openFileByMode(read.isLinkedFile ? underPhotoName(read.file, ref.title) : read.file, 'open', { checkOpenRasterAppearance: false, ...options }, read.handle);
   return { opened, onItsOwn: !read.isLinkedFile };
 }
