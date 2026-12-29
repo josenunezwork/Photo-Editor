@@ -8,6 +8,10 @@ let spillSessionOwner = null as string | null;
 let ownerRequested = false;
 let ownerReady = Promise.resolve(null) as Promise<string | null>;
 let sweep = null as Promise<number> | null;
+/** Where a record asked for before the lock was granted lies: under the owned name, which a later visit may clear. */
+const ownedNames = new Map<string, string>();
+/** How long a first write waits for the lock; without it the record keeps the older name. */
+const OWNER_WAIT_MS = 1_000;
 
 /** Held for the life of the page by the session that owns `spill-<owner>-…` records. */
 export const REGION_TILE_SPILL_SESSION_LOCK = 'gimpshop-undo-spill-session:';
@@ -94,22 +98,38 @@ function sweepOnce(loadedStorage: Storage): void {
   if (owner && locks) sweep = loadedStorage.sweepOrphanedRegionTileSpills(owner, locks).catch(() => 0);
 }
 
+/** The name to write `spillId` under. A visit's first ids are given before its lock is granted, so the write waits for it. */
+async function nameToWrite(spillId: string): Promise<string> {
+  const known = ownedNames.get(spillId);
+  const early = `spill-${spillSessionStamp}-`;
+  if (known || !spillId.startsWith(early)) return known ?? spillId;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const owner = await Promise.race([ownerReady, new Promise<null>((resolve) => { timer = setTimeout(resolve, OWNER_WAIT_MS, null); })]);
+  clearTimeout(timer);
+  if (!owner) return spillId;
+  const name = `spill-${owner}-${spillId.slice(early.length)}`;
+  ownedNames.set(spillId, name);
+  return name;
+}
+
 export async function writeRegionTileSpillRecord(spillId: string, payload: Uint8Array): Promise<RegionTileSpillResult> {
   try {
-    const loadedStorage = await storage();
-    const result = await loadedStorage.writeRegionTileSpillRecord(spillId, payload);
+    const [loadedStorage, name] = await Promise.all([storage(), nameToWrite(spillId)]);
+    const result = await loadedStorage.writeRegionTileSpillRecord(name, payload);
     sweepOnce(loadedStorage);
     return result;
   } catch { return 'unavailable'; }
 }
 
 export async function readRegionTileSpillRecord(spillId: string): Promise<Uint8Array | null> {
-  try { return await (await storage()).readRegionTileSpillRecord(spillId); }
+  try { return await (await storage()).readRegionTileSpillRecord(ownedNames.get(spillId) ?? spillId); }
   catch { return null; }
 }
 
 export async function deleteRegionTileSpillRecord(spillId: string): Promise<void> {
-  try { await (await storage()).deleteRegionTileSpillRecord(spillId); }
+  const name = ownedNames.get(spillId) ?? spillId;
+  ownedNames.delete(spillId);
+  try { await (await storage()).deleteRegionTileSpillRecord(name); }
   catch { /* Retirement remains best effort if the storage module is unavailable. */ }
 }
 
@@ -128,6 +148,7 @@ export function resetRegionTileSpillStoreForTests(): void {
   loaded?.resetRegionTileSpillStoreForTests();
   spillSessionStamp = newSessionStamp();
   spillSessionOwner = null;
+  ownedNames.clear();
   ownerRequested = false;
   ownerReady = Promise.resolve(null);
   sweep = null;

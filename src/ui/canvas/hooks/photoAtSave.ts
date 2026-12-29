@@ -24,7 +24,7 @@ import { SNAPSHOT_CAPACITY_COPY } from './projectSaveCopy';
 export interface PhotoToSave {
   readonly document: Document;
   readonly thumbnail: () => Promise<string | null>;
-  /** Writes a new editable version that no project names yet. */
+  /** Writes a new editable version that no project names yet. Once it is written the pixels are let go; after a refusal they stay for another try. */
   readonly store: () => Promise<AuthoritativeSavedProjectDocumentSnapshot>;
 }
 
@@ -179,7 +179,8 @@ export function capturePhotoAtSave(
     const thumbnail = readThumbnail(compositor, document);
     return { thumbnail, pixels: await readPhoto(compositor, { document, lost: [], unreadable: [], older: [] }, 'editable') };
   };
-  const read = exceedsImmediate ? null : isWhole ? readNow() : readLater();
+  let isStored = false;
+  let read = exceedsImmediate ? null : isWhole ? readNow() : readLater();
   read?.catch(() => undefined);
   // Take the small picture synchronously when deferring or refusing so `store` can proceed (or report too-large instead
   // of blaming the graphics card for a missing thumbnail).
@@ -189,10 +190,11 @@ export function capturePhotoAtSave(
   return {
     document,
     thumbnail: async () => {
-      const pixels = read ? (await read).thumbnail : immediatePicture ?? readThumbnail(compositor, document);
+      const pixels = isStored ? null : read ? (await read).thumbnail : immediatePicture ?? readThumbnail(compositor, document);
       return pixels ? encodeStoredPicture(prepareBoundedPngSource(pixels)) : null;
     },
     store: async () => {
+      if (isStored) throw new Error('This photo is stored already, and its pixels are let go.');
       const library = await loadProjectDocuments();
       await assertSnapshotFits(library, document, 'editable');
       if (!read) {
@@ -201,6 +203,9 @@ export function capturePhotoAtSave(
       }
       const { pixels } = await read;
       const saved = await library.saveProjectDocumentSnapshotAtIdV1(snapshotOf(pixels, 'editable', savedSelections), createId('library-doc'));
+      // Whoever still holds this photo, like the button of a notice, must not hold its pixels with it.
+      isStored = true;
+      read = null;
       noteStoredVersion(document, { leftMaskOut: pixels.settled.unreadable.length > 0, storedDepth: saved.storedDepth, savedSelections });
       reportLostMasks(pixels.settled, 'saved', showToast);
       return saved;

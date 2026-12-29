@@ -34,6 +34,13 @@ type SavePorts = Pick<CanvasActions, 'captureLibrarySnapshot' | 'snapshotComposi
 type CurrentSavePorts = SavePorts & Pick<CanvasActions, 'saveProject'> & Partial<Pick<CanvasActions, 'readProjectSaveDestination'>>;
 export type LinkedProjectSaveAction = (document: Document, link: ProjectDocumentLink) => Promise<boolean>;
 
+/**
+ * The list of notices keeps this function until the window closes, and a function keeps all that the one around it holds.
+ * Written inside a save it would keep the photo with its pixels; here it holds one id.
+ */
+const viewProjectAction = (projectId: string): NotificationAction =>
+  ({ label: COPY.viewProject, run: () => openProjectHub({ section: 'projects', projectId }) });
+
 /** Room can be made in Projects; until then a file keeps the work. Both open what File and Projects already offer. */
 function storageFullAction(documentId: string, linked: boolean): NotificationAction {
   return {
@@ -210,10 +217,7 @@ async function savePhotoToNewProject({ document, photo: atSave, actions }: Taken
       const stored = project.documents.find(({ id }) => id === ref.id) ?? project.documents[0];
       linkage.rememberProjectDocumentLink(document.id, linkage.projectDocumentLink(project.id, stored, document.revision, project.createdAt), false);
       linkage.recordProjectDocumentCommit(document, project, stored);
-      const action = {
-        label: COPY.viewProject,
-        run: () => openProjectHub({ section: 'projects', projectId: project.id }),
-      };
+      const action = viewProjectAction(project.id);
       const recovered = saveRecoveredPolicy(document.id, operation), said = added ? COPY.savedIn(project.name) : COPY.savedToProjects(project.name);
       if (recovered) actions.showToast(said, 'success', action, undefined, recovered);
       else actions.showToast(said, 'success', action);
