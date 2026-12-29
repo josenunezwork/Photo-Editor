@@ -12,7 +12,7 @@ import { showCameOut, showGiven, type CameOutRow, type FolderRow } from './looks
 import * as records from './records';
 import * as own from './ownPlaces';
 import { splitPsd } from './container';
-import { startsAsPhotoshopFile } from '@/lib/automation/programBox/programBox';
+import { keepsEnding, startsAsPhotoshopFile } from '@/lib/automation/programBox/programBox';
 import { readPhotoshopFile } from '@/lib/project/photoshopColorModes';
 
 /** Reading takes a moment. Whoever forgets to wait for it is told so, instead of finding nothing in it. */
@@ -122,7 +122,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     const from = between?.from ?? nameOf(path), ending = /\.[^./]+$/u.exec(from)?.[0] ?? '';
     if (from === to && !between) return;
     if (!between && movesOf(folder).some((one) => one.from === from)) throw new Error(`“${from}” has a new name from this program already. All renames count together when it has ended: name each file once, its old name and its last one.`);
-    if (typeof to !== 'string' || !to.toLowerCase().endsWith(ending.toLowerCase())) throw new Error(`The new name must keep the ending “${ending}”.`);
+    if (typeof to !== 'string' || !keepsEnding(from, to)) throw new Error(ending ? `The new name must keep the ending “${ending}”.` : `“${from}” has no ending, so its new name has none, either.`);
     if (between) folder.results.splice(folder.results.indexOf(between), 1);
     if (from === to) return;
     try { giveResult(folder, { kind: 'move', from, name: to, bytes: new Uint8Array() }, /./u, ''); }

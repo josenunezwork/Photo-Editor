@@ -39,7 +39,8 @@ function mount(workerSource: string, toMain: MessagePort): Promise<void> {
 }
 
 // The program's worker shares the process of the frame, not of this page. `private` counts what macOS has compressed or
-// moved to the disk, which the count from outside misses.
+// moved to the disk. It is quick, and silent while a program works without a pause: then the slower count from outside
+// (electron.ts) is all there is.
 if (!process.isMainFrame) {
   setInterval(() => { void process.getProcessMemoryInfo().then(info => { ipcRenderer.send('program-box-holds', info.private * 1024); }, () => undefined); }, MEMORY_BEAT_MS);
 }

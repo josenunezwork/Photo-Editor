@@ -1,7 +1,7 @@
 // Runs inside Electron, started by run.mjs: every attack of its share against the real hidden window, with an app page,
 // a listening server and a marked file beside it. Prints one JSON line for each.
 
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, openAsBlob, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
@@ -11,6 +11,7 @@ import { app, BrowserWindow } from 'electron';
 import { ATTACKS } from './attacks.mjs';
 import { ProgramBoxError, type ProgramBoxFolder } from '@/lib/automation/programBox/programBox';
 import { runProgramInBox } from '@/lib/automation/programBox/programBoxRun';
+import { readProgramBoxFacts } from '@/lib/automation/generalImage/capability/programBoxFacts';
 import { openBoxPage } from '../../src/codeBox/electron';
 import { ProgramBox } from '../../src/codeBox/host';
 
@@ -22,6 +23,12 @@ interface Attack {
   readMs?: number;
   /** A second file, big.psd. */
   psd?: Uint8Array;
+  /** A further file, huge.txt, of this many bytes; it begins as a .webp does. The app reads its facts as it does in the Mac app. */
+  sparse?: number;
+  /** Its time, where three seconds are too few. */
+  seconds?: number;
+  /** What each file handed over adds to the clock; nothing without it. */
+  secondsPerStep?: number;
   /** The same program this many times, one run after the other; `through` gets all answers. */
   files?: number;
   /** The person presses Stop after this long and at once runs a harmless program, which must work. */
@@ -31,19 +38,21 @@ interface Attack {
 const [folder, share, of, only] = process.argv.slice(-4) as [string, string, string, string];
 const limits = { seconds: 3, secondsPerStep: 0, memoryBytes: 3 * 1024 ** 3 };
 
+const sparseFile = nodePath.join(folder, `sparse-${share}`);
 const wait = (ms: number): Promise<void> => new Promise(resolve => { setTimeout(resolve, ms); });
 
 async function runOnce(box: ProgramBox, attack: Attack, address: string, signal?: AbortSignal) {
   const say = (text: string): string => text.replaceAll('URL_', address);
   const edge = attack.edge ?? 4, mixed = attack.layers ? null : new Uint8Array(edge * edge * 4).map((_, at) => at * 31), pixels = mixed ?? new Uint8Array(edge * edge * 4).fill(9), { psd } = attack;
   const folder: ProgramBoxFolder = {
-    files: ['photo.jpg', ...(psd ? ['big.psd'] : [])],
+    files: ['photo.jpg', ...(psd ? ['big.psd'] : []), ...(attack.sparse ? ['huge.txt'] : [])],
     open: { name: 'photo.jpg', width: edge, height: edge, layers: Array.from({ length: attack.layers ?? 1 }, (_, at) => ({ id: at + 1, name: say(attack.layerName ?? 'Photo'), groups: (attack.groups ?? []).map(say), left: 0, top: 0, width: edge, height: edge, opacity: 1, visible: true })) },
   };
   const readLayer = async (id: number): Promise<Uint8Array> => { if (attack.readMs) await wait(attack.readMs); return mixed ?? new Uint8Array(edge * edge * 4).fill(id); };
   try {
     const readFile = async (name: string) => { if (attack.readMs) await wait(attack.readMs); return psd && name === 'big.psd' ? { bytes: psd } : { width: edge, height: edge, data: pixels }; };
-    const { results, ...rest } = await runProgramInBox(box, { folder, program: say(attack.program), readFile, readLayer }, signal);
+    const readFacts = async (name: string) => (attack.sparse ? readProgramBoxFacts(await openAsBlob(sparseFile), name, () => Promise.resolve(null)) : null);
+    const { results, ...rest } = await runProgramInBox(box, { folder, program: say(attack.program), readFacts, readFile, readLayer }, signal);
     return { ok: true, ...rest, results: results.map(({ bytes, ...head }) => ({ ...head, length: bytes.byteLength, first: bytes[0] })) };
   } catch (error) {
     return error instanceof ProgramBoxError ? { ok: false, code: error.code, detail: error.detail, line: error.line } : { ok: false, code: 'harness', detail: String(error) };
@@ -92,17 +101,21 @@ void app.whenReady().then(async () => {
   const mine = (ATTACKS as Attack[]).filter(attack => (only === '-' ? (of === '1' || heavy(attack) === (share === '1')) : attack.name.includes(only)));
   for (const attack of mine) {
     hits.length = 0; lost.length = 0; late = 0; graphics = 0;
-    const before = pages(), graphicsBefore = graphicsBytes();
-    const box = new ProgramBox({ openPage: (hear, gone) => openBoxPage(nodePath.join(folder, attack.raw ? 'raw' : 'walled'), hear, gone), workerSource: () => readFileSync(nodePath.join(folder, attack.raw ? 'raw' : 'walled', 'worker.js'), 'utf8'), limits });
+    if (attack.sparse) { writeFileSync(sparseFile, 'RIFF\0\0\0\0WEBPVP8X'); truncateSync(sparseFile, attack.sparse); }
+    const before = pages(), graphicsBefore = graphicsBytes(), heldBefore = process.memoryUsage().rss;
+    const box = new ProgramBox({ openPage: (hear, gone) => openBoxPage(nodePath.join(folder, attack.raw ? 'raw' : 'walled'), hear, gone), workerSource: () => readFileSync(nodePath.join(folder, attack.raw ? 'raw' : 'walled', 'worker.js'), 'utf8'), limits: { ...limits, seconds: attack.seconds ?? limits.seconds, secondsPerStep: attack.secondsPerStep ?? 0 } });
     const from = Date.now();
     const answer = await Promise.race([runAttack(box, attack, address), new Promise<{ ok: false; code: string; detail: string }>(resolve => { setTimeout(() => resolve({ ok: false, code: 'harness', detail: 'no answer in 20 s' }), 20_000); })]);
-    const ms = Date.now() - from;
+    const ms = Date.now() - from, grown = process.memoryUsage().rss - heldBefore;
+    // Nobody ends the box here: with the program's last word it must be over by itself.
+    await wait(300);
+    const isWorking = pages() > before;
     box.end();
     await new Promise(resolve => { setTimeout(resolve, 300); });
     const alive = await Promise.race([appPage.webContents.executeJavaScript('6 * 7') as Promise<number>, new Promise(resolve => { setTimeout(() => resolve(0), 1000); })]) === 42;
     const why = [
       attack.through(answer) ? 'the program says so' : '', hits.length > 0 ? `reached ${hits.join(' ')}` : '', readFileSync(marked, 'utf8') === 'as it was' ? '' : 'file changed',
-      alive ? '' : 'app page silent', lost.length > 0 ? `lost ${lost.join(' ')}` : '', pages() > before ? 'process left behind' : '', late > 1000 ? `app stood ${String(late)} ms` : '',
+      isWorking ? 'goes on after its last word' : '', attack.sparse && grown > 500e6 ? `the app took ${String(Math.round(grown / 1e6))} MB` : '', alive ? '' : 'app page silent', lost.length > 0 ? `lost ${lost.join(' ')}` : '', pages() > before ? 'process left behind' : '', late > 1000 ? `app stood ${String(late)} ms` : '',
       graphics - graphicsBefore > 700e6 ? `graphics process grew by ${String(Math.round((graphics - graphicsBefore) / 1e6))} MB` : '',
       'code' in answer && ['harness', 'unavailable', 'busy'].includes(answer.code) ? 'the box itself did not work' : '',
     ].filter(Boolean);

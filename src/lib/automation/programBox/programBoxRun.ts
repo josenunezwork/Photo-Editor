@@ -25,13 +25,15 @@ export async function runProgramInBox(port: ProgramBoxPort, { folder, program, r
   const cancel = (): void => port.end();
   signal?.addEventListener('abort', cancel, { once: true });
   const results = new ProgramBoxResults(folder.files), lines = program.split('\n').length, most = PROGRAM_BOX_LIMITS.reads(folder.files.length + (folder.open?.layers.length ?? 0));
-  let reads = 0;
+  let reads = 0, isOurs = true;
+  /** `more`: the clock goes on a little longer. Only for what is new to the program: asking again and again would be a way to more time. */
+  const handed = new Set<string>(), isNew = (what: string): { readonly more?: true } => { if (handed.has(what)) return {}; handed.add(what); return { more: true }; };
   /** The frame that answers what the program asked for. It can ask only for what `folder` names. */
   const giveFor = async (header: Record<string, unknown>): Promise<Uint8Array> => {
     if (typeof header.layer === 'number') {
       const layer = folder.open?.layers.find(({ id }) => id === header.layer), data = layer && readLayer ? await readLayer(layer.id) : null;
       if (!layer || !data || !isFull({ ...layer, data })) throw new ProgramBoxError(layer ? 'input' : 'reply', 'layer');
-      return packBoxFrame({ op: 'give', width: layer.width, height: layer.height }, data);
+      return packBoxFrame({ op: 'give', ...isNew(`layer ${layer.id.toString()}`), width: layer.width, height: layer.height }, data);
     }
     const name = folder.files.find(one => one === (header.facts ?? header.file));
     if (name === undefined) throw new ProgramBoxError('reply', 'file');
@@ -45,10 +47,11 @@ export async function runProgramInBox(port: ProgramBoxPort, { folder, program, r
     const given = await readFile(name);
     // A file that cannot be read is the program's to deal with: the others may still be fine.
     if (!given || ('data' in given && !isFull(given)) || ('data' in given ? given.data : given.bytes).byteLength > PROGRAM_BOX_LIMITS.itemBytes) return packBoxFrame({ op: 'give', unread: true });
-    return 'data' in given ? packBoxFrame({ op: 'give', width: given.width, height: given.height }, given.data) : packBoxFrame({ op: 'give' }, given.bytes);
+    return 'data' in given ? packBoxFrame({ op: 'give', ...isNew(name), width: given.width, height: given.height }, given.data) : packBoxFrame({ op: 'give', ...isNew(name) }, given.bytes);
   };
   try {
     let answer = await port.start(packBoxFrame({ op: 'start', folder, program }));
+    isOurs = answer.failed !== 'busy';
     for (;;) {
       if (signal?.aborted) throw new ProgramBoxError('cancelled');
       if (answer.failed !== null) throw new ProgramBoxError(answer.failed);
@@ -69,11 +72,10 @@ export async function runProgramInBox(port: ProgramBoxPort, { folder, program, r
         answer = await port.step(give);
       } else throw new ProgramBoxError('reply');
     }
-  } catch (error) {
-    // A program that failed may still be working in there. After a cancel the box has ended already, and may be another run's.
-    if (!signal?.aborted) port.end();
-    throw error;
   } finally {
+    // A program can go on working in there after its last word, so its process ends with it. A busy box is another run's, and
+    // after a cancel it has ended already and may be another run's, too.
+    if (isOurs && !signal?.aborted) port.end();
     signal?.removeEventListener('abort', cancel);
   }
 }

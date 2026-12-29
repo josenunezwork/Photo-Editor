@@ -58,7 +58,7 @@ function sendNext(): void {
   sending ??= outgoing.length > 0 ? { item: outgoing.shift()!, at: 0 } : null;
   if (!sending) { reply({ say: 'done', ...ending }); return; }
   const { item, at } = sending, { bytes, ...result } = item;
-  const piece = bytes.subarray(at, at + PROGRAM_BOX_LIMITS.chunkBytes - PROGRAM_BOX_LIMITS.headerBytes);
+  const piece = bytes.subarray(at, at + PROGRAM_BOX_LIMITS.pieceBytes);
   sending = at + piece.byteLength >= bytes.byteLength ? null : { item, at: at + piece.byteLength };
   reply({ say: 'result', at, length: bytes.byteLength, ...(at === 0 ? { result } : {}) }, piece);
 }

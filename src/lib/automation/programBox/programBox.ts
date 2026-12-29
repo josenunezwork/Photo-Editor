@@ -21,6 +21,8 @@ export const PROGRAM_BOX_LIMITS = Object.freeze({
   resultBytes: 2 * 1024 * 1024 * 1024,
   /** One reply; the bridge of the shared frame carries at most 64 MiB. */
   chunkBytes: 32 * 1024 * 1024,
+  /** Bytes of a result in one reply, beside its header. Every piece but the last is as large as this. */
+  pieceBytes: 31 * 1024 * 1024,
   /** Files handed to one program, and results it may give back. */
   files: 1000,
   results: 1000,
@@ -31,7 +33,7 @@ export const PROGRAM_BOX_LIMITS = Object.freeze({
   nameLength: 120,
   sayLength: 2_000,
   printedLength: 8_000,
-  /** The clock: this long, a little more for every piece handed over or taken back, and never longer than `longestSeconds`. */
+  /** The clock: this long, a little more for every file or layer handed over for the first time, and never longer than `longestSeconds`. */
   seconds: 60,
   secondsPerStep: 5,
   longestSeconds: 900,
@@ -156,6 +158,10 @@ function resultPath(value: unknown, endings: RegExp): string {
   return path;
 }
 
+const endingOf = (path: string): string => /\.[^./]+$/u.exec(path)?.[0].toLowerCase() ?? '';
+/** A new name never makes another kind of file of one: a list called .command would start something when it is opened. */
+export const keepsEnding = (from: string, to: string): boolean => endingOf(from) === endingOf(to);
+
 /** Checks what a program says about one result, and gives back a fresh copy with nothing in it that was not asked for. */
 export function checkResultHead(input: unknown, bytes: number): ProgramBoxResultHead {
   const { edge, pixels, itemBytes } = PROGRAM_BOX_LIMITS;
@@ -172,7 +178,7 @@ export function checkResultHead(input: unknown, bytes: number): ProgramBoxResult
   }
   if (input.kind === 'photoshop') return { kind: 'photoshop', name: resultPath(input.name, /\.ps[db]$/iu), notes: (Array.isArray(input.notes) ? input.notes.slice(0, 50) : []).map(note => plainBoxText(note, 600)).filter(Boolean) };
   if (input.kind === 'file') return { kind: 'file', name: resultPath(input.name, FILE_ENDINGS) };
-  if (input.kind === 'move') return bytes === 0 && typeof input.from === 'string' ? { kind: 'move', from: input.from, name: resultPath(input.name, /./u) } : refuse('a new name');
+  if (input.kind === 'move') return bytes === 0 && typeof input.from === 'string' && typeof input.name === 'string' && keepsEnding(input.from, input.name) ? { kind: 'move', from: input.from, name: resultPath(input.name, /./u) } : refuse('a new name');
   return refuse('kind');
 }
 
@@ -208,8 +214,7 @@ export class ProgramBoxResults {
       this.open = { head, bytes: new Uint8Array(length), at: 0 };
     }
     const { open } = this;
-    if (header.at !== open.at || open.at + payload.byteLength > open.bytes.byteLength) refuse('pieces');
-    if (payload.byteLength === 0 && open.bytes.byteLength > 0) refuse('an empty piece');
+    if (header.at !== open.at || payload.byteLength !== Math.min(PROGRAM_BOX_LIMITS.pieceBytes, open.bytes.byteLength - open.at)) refuse('pieces');
     open.bytes.set(payload, open.at);
     open.at += payload.byteLength;
     if (open.at < open.bytes.byteLength) return;
