@@ -61,6 +61,8 @@ export function isAskSetSettled(state: {
   readonly engineRepliesRunning: number;
   readonly hasSample: boolean;
   readonly hasPendingReference: boolean;
+  /** This build has no image engine: photos that wait for one wait for nothing. */
+  readonly noEngine?: boolean;
   readonly tiles: readonly CountedTile[];
 }): boolean {
   if (!state.open || state.preparing || state.keepingAll || state.undoingAll
@@ -68,6 +70,8 @@ export function isAskSetSettled(state: {
     || state.hasSample || state.hasPendingReference) {
     return false;
   }
+  // Nothing was made and nothing can be: over a photo the person opens next, such a review only hides it and takes its wishes.
+  if (state.noEngine && state.tiles.length > 0 && state.tiles.every(tile => tile.status === 'needs-engine' && tile.busyAction === null && !tile.engineTaskOpen)) return true;
   if (state.tiles.some(tile => tile.busyAction !== null || tile.status === 'preparing' || tile.status === 'needs-engine' || tile.engineTaskOpen)) {
     return false;
   }
