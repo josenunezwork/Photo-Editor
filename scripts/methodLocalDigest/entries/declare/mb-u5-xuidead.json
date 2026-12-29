@@ -1,8 +1,0 @@
-{
-  "lane": "mb-u5-xuidead",
-  "files": [
-    "src/lib/pixelOps/filtersWasm.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "Removed the unused anisotropicLaneCountsForTests export and its write-only anisotropicLanes counter readback; pixel outputs, WASM calls, and fallback paths are unchanged (verified by filtersWasm.parity.test.ts and diffusion.wasm.test.ts)."
-}
