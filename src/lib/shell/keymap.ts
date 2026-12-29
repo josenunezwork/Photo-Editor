@@ -109,7 +109,6 @@ interface KeymapDialogs {
   openNewDocument: () => void;
   openNewLayer: () => void;
   openExport: () => void;
-  openPrint?: () => void;
   /** Runs a menu command by its id, or says why it cannot run. */
   runCommand?: (id: string) => void;
   /** Fills with the foreground or background color and keeps the layer's transparency. */
@@ -117,9 +116,6 @@ interface KeymapDialogs {
   openMergeDown: () => void;
   openFill?: () => void;
   cutToNewLayer?: () => void;
-  openUngroupLayer?: () => void;
-  openImageSize?: () => void;
-  openCanvasSize?: () => void;
   copyEditorHandoffPack: () => void;
   copyAdjustments?: () => void;
   pasteAdjustments?: () => void;

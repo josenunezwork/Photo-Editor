@@ -1,47 +1,23 @@
 import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { packDeepHalfPixelsAsRgba8 } from '@/lib/library/deepHalfPixelPack';
-import type { AuthoritativeSavedProjectDocumentSnapshot, ProjectSnapshotCapacityError } from '@/lib/library/projectDocuments';
-import { editableSnapshotTransientLimitBytes, hasExpandedSnapshotRoom, projectSnapshotRecordLimitBytes } from '@/lib/library/projectSnapshotRoom';
+import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import { saveStreamingProjectDocumentSnapshotAtIdV1 } from '@/lib/library/streamProjectDocument';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
-import { readHostDeviceMemoryBytes } from '@/lib/platform/deviceMemoryBudget';
-import { PhotoLeftAloneError, TOO_LARGE_MESSAGE } from '@/lib/project/layersLeftOut';
 import type { Document } from '@/model/Document';
-import { createId, layerSourceSize } from '@/model/Layer';
+import { createId } from '@/model/Layer';
 import { reportLostMasks, settleMissingMasks } from '@/ui/canvas/missingLayerMasks';
 
-import { PhotoNotTakenError, readBytes, type PhotoAtSavePorts } from './photoAtSave';
-import { SNAPSHOT_CAPACITY_COPY } from './projectSaveCopy';
+import { PhotoNotTakenError, type PhotoAtSavePorts } from './photoAtSave';
 
-/** Peak 8-bit bytes held when streaming one plane at a time (composite, layer source, or mask). */
-function maxReadPlaneBytes(document: Document): number {
-  return document.layers.reduce((largest, layer) => {
-    if (layer.type !== 'raster' && !layer.hasMask) return largest;
-    const { w, h } = layerSourceSize(layer);
-    return Math.max(largest, w * h * 4);
-  }, document.width * document.height * 4);
-}
-
-function canStreamEditableCapture(document: Document): boolean {
-  const ramBytes = readHostDeviceMemoryBytes();
-  return hasExpandedSnapshotRoom(ramBytes)
-    && maxReadPlaneBytes(document) <= editableSnapshotTransientLimitBytes(ramBytes)
-    && readBytes(document) <= projectSnapshotRecordLimitBytes(ramBytes);
-}
-
-/** Stores a photo whose layers together are too large to hold: each is read, written and dropped before the next. */
+/**
+ * Stores a photo whose layers together are too large to hold: each is read, written and dropped before the next.
+ * `assertSnapshotFits` has already refused it wherever this device has no room for that.
+ */
 export async function streamPhotoAtSave(
   document: Document, { compositor, savedSelections, tabId, holdsUnchanged, noteStoredVersion, showToast }: PhotoAtSavePorts,
-  { isWhole, library, readsSubmitAtOnce }: {
-    readonly isWhole: boolean;
-    readonly library: { readonly ProjectSnapshotCapacityError: typeof ProjectSnapshotCapacityError };
-    readonly readsSubmitAtOnce: boolean;
-  },
+  { isWhole, readsSubmitAtOnce }: { readonly isWhole: boolean; readonly readsSubmitAtOnce: boolean },
 ): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
-  if (!canStreamEditableCapture(document)) {
-    throw new library.ProjectSnapshotCapacityError(SNAPSHOT_CAPACITY_COPY.offerFlattened, { cause: new PhotoLeftAloneError(TOO_LARGE_MESSAGE) });
-  }
   if (fullResolutionBlockReason(document.id) !== null) {
     try { await awaitPendingFullResolutionUpgrade(document.id); }
     catch { throw new PhotoNotTakenError('not-loaded'); }

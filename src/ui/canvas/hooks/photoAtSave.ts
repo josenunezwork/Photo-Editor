@@ -55,7 +55,7 @@ interface PhotoPixels {
 }
 
 /** The 8-bit pictures of an editable version. The 16-bit copies are not counted: they give way before a photo is refused. */
-export function readBytes(document: Document): number {
+function readBytes(document: Document): number {
   return document.layers.reduce((bytes, layer) => {
     const { w, h } = layerSourceSize(layer);
     return bytes + w * h * 4 * ((layer.type === 'raster' ? 1 : 0) + (layer.hasMask ? 1 : 0));
@@ -187,7 +187,7 @@ export function capturePhotoAtSave(
       await assertSnapshotFits(library, document, 'editable');
       if (!read) {
         const { streamPhotoAtSave } = await import('./streamPhotoAtSave');
-        return streamPhotoAtSave(document, { compositor, savedSelections, tabId, holdsUnchanged, noteStoredVersion, showToast }, { isWhole, library, readsSubmitAtOnce });
+        return streamPhotoAtSave(document, { compositor, savedSelections, tabId, holdsUnchanged, noteStoredVersion, showToast }, { isWhole, readsSubmitAtOnce });
       }
       const { pixels } = await read;
       const saved = await library.saveProjectDocumentSnapshotAtIdV1(snapshotOf(pixels, 'editable', savedSelections), createId('library-doc'));
