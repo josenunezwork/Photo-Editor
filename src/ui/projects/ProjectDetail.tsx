@@ -4103,7 +4103,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       }}
       onDrop={handleIngestDrop}
     >
-      {brandKits !== 'unopened' ? <Suspense fallback={null}><BrandKitsDialog onOpenChange={open => setBrandKits(open ? 'open' : 'closed')} open={brandKits === 'open'} /></Suspense> : null}
+      {brandKits !== 'unopened' ? <Suspense fallback={null}><BrandKitsDialog onOpenChange={open => setBrandKits(open ? 'open' : 'closed')} open={brandKits === 'open'} projectCreatedAt={project.createdAt} projectId={project.id} /></Suspense> : null}
       {runAutomationOpen ? <Suspense fallback={null}><ProjectRunAutomationPicker emptyView={(message) => <DialogEmptyState message={message} spot="looks" />} onClose={() => { setRunAutomationOpen(false); setRunAutomationPreselect(null); }} preselectedId={runAutomationPreselect}
         onOpenInEditor={runAutomationEditorPhoto ? () => {
           setRunAutomationOpen(false);

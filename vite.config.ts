@@ -1397,6 +1397,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     chunk: 'project-method-batch', match: 'exact', path,
   })),
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitStore.ts' },
+  { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/projectBrandKit.ts' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitLogoStore.ts' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/BrandKitColors.tsx' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitLogoImport.ts' },

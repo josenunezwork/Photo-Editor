@@ -166,7 +166,8 @@ A photo kept from a look and exported as a PNG at full size is the same file the
 photo, the export shows your edit.
 
 **Project options ▸ Destinations…** remembers where the photos go, such as a web shop, a marketplace and social media, each
-with its own size, and shows what each one still needs.
+with its own size, and shows what each one still needs. To hand over several projects at once, select them on Projects and
+choose **Export to Destinations…**: choose one folder once and each project gets its own folder and one combined report.
 
 After such an export, **See Report ▸ Shop List…** saves a product list (CSV) in the form Shopify imports, with the new pictures. Choose
 the list you exported from the shop, and everything else in it stays as it is. Shopify takes pictures only from web addresses, so
@@ -176,7 +177,8 @@ upload the files there first and paste the address of one of them. Nothing is se
 
 A brand kit holds a shop's logo (one for light and one for dark backgrounds), up to eight colors, two fonts and a saved
 look. Make it with **File ▸ Photo & Brand ▸ Brand Kits…**. The colors and fonts then come first in the editor, and **Place Logo** puts the
-logo on the open photo as its own layer. Kits stay on this device; **Save to File…** keeps everything but the logo.
+logo on the open photo as its own layer. Each project remembers the kit whose logo you last placed in it and lists it first
+as **Used in this project**. Kits stay on this device; **Save to File…** keeps everything but the logo.
 
 ## Undo, versions and deleted projects
 

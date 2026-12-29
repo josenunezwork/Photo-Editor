@@ -24,7 +24,7 @@ import type { ProjectDocumentBatchResult } from './projectDocumentBatch';
 import { PROJECT_BATCH_EXPORT_COPY as COPY, projectBatchExportUnconfirmedDetail } from './projectBatchExportCopy';
 import { addExportPaceSample, exportPace, isExportFinishing, type ExportFinishing, type ExportPace, type ExportPaceSample } from './projectBatchExportPace';
 
-type Destination = 'detail' | 'dock' | 'ask';
+type Destination = 'detail' | 'dock' | 'ask' | 'hub';
 export interface ProjectExportReservation { current: () => boolean; }
 export interface ProjectBatchExportView extends Omit<ControlledProjectExportProgress, 'finishing'> {
   projectId: string;
@@ -179,11 +179,16 @@ interface ExportOwner {
 
 function editorSurface(destination: Destination, editor: ReturnType<typeof useEditorStore.getState>): boolean {
   if (destination === 'ask') return true;
+  if (destination === 'hub') return editor.hubOpen;
   return destination === 'detail' ? editor.hubOpen
     : !editor.hubOpen && editor.experienceMode === 'pro' && !editor.zenMode && !editor.collapsedPanels.project;
 }
 function librarySurface(destination: Destination, projectId: string, library: ReturnType<typeof useLibraryStore.getState>): boolean {
   if (destination === 'ask') return library.cullRequest === null && library.projectAutomationProjectId === null;
+  if (destination === 'hub') {
+    return library.cullRequest === null && library.projectAutomationProjectId === null
+      && library.hubSection === 'projects' && library.hubProjectId === null;
+  }
   return library.cullRequest === null && library.projectAutomationProjectId === null
     && (destination === 'dock' || (library.hubSection === 'projects' && library.hubProjectId === projectId));
 }

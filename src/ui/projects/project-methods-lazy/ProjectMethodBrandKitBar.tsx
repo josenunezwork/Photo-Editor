@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { brandKitLook, readBrandKits, type BrandKitV1 } from '@/lib/library/brandKitStore';
+import { readProjectBrandKitOrStart } from '@/lib/library/projectBrandKit';
 import { Tooltip } from '@/ui/primitives';
 import { BRAND_KITS_COPY as COPY } from '@/ui/hub/brandKitsCopy';
 import { parseProjectLookFileText, type ImportedProjectLook } from './projectMethodShare';
@@ -16,16 +17,23 @@ const SHOWN_KITS = 6;
 export function ProjectMethodBrandKitBar({
   disabled = false,
   onStart,
+  projectId,
+  projectCreatedAt,
   storage,
 }: {
   readonly disabled?: boolean;
   readonly onStart: (look: ImportedProjectLook) => void;
+  readonly projectId?: string;
+  readonly projectCreatedAt?: number;
   /** Test seam; the browser's localStorage otherwise. */
   readonly storage?: Storage | null;
 }) {
   const [kits] = useState<readonly BrandKitV1[]>(() => {
     const read = readBrandKits(storage);
-    return read.status === 'ok' ? read.kits.filter(kit => brandKitLook(kit) !== null) : [];
+    const withLook = read.status === 'ok' ? read.kits.filter(kit => brandKitLook(kit) !== null) : [];
+    const usedId = projectId ? readProjectBrandKitOrStart({ id: projectId, createdAt: projectCreatedAt }, storage) : null;
+    const match = usedId ? withLook.find(kit => kit.id === usedId) : undefined;
+    return match ? [match, ...withLook.filter(kit => kit.id !== match.id)] : withLook;
   });
   /** The name of the kit whose look could not be read. */
   const [failed, setFailed] = useState<string | null>(null);
