@@ -876,5 +876,3 @@ export type CandidateRankerFn = (
 ) => Promise<CandidateRankDecision | null>;
 
 export type NextRepairFn = (program: LayerProgram, doubt: Doubt) => RepairStep;
-
-export type ForgeFn = (photo: Raster, recipe: ForgeRecipe) => ForgedCase;

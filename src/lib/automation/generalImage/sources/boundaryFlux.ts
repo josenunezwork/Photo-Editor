@@ -219,10 +219,6 @@ export function measureBoundaryFlux(after: Raster, witnesses: readonly FluxWitne
   return { errors, meanError, penalty: witnesses.length < MIN_WITNESSES ? 0 : Math.min(1.5, Math.max(0, meanError - noiseFloor) / 22) * 0.55 };
 }
 
-export function boundaryFluxPenalty(after: Raster, witnesses: readonly FluxWitness[]): number {
-  return measureBoundaryFlux(after, witnesses).penalty;
-}
-
 type FluxMeasurement = ReturnType<typeof measureBoundaryFlux>;
 
 /** Require evidence on both sides of a repair before trusting boundary flux over the local score. */

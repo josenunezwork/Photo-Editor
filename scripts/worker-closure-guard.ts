@@ -215,7 +215,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   // 2026-12-25: raised from 390 kB; a product's outline is mended from the photo itself here (390.88 kB measured).
   // 2026-12-27: raised from 406 kB; products on colored paper get a second look close up, and a shadow stays with its product (407.08 kB measured).
   // 2026-12-28: raised from 410 kB; each outline is asked whether its edge is ragged or torn (411.08 kB measured on the joined build).
-  'worker-lazy/projectMethodBatch.worker': 412 * KB,
+  // 2026-12-29: 412.04 kB measured with the turned WebP and the outlines; 0.04 kB is not worth taking a feature apart.
+  'worker-lazy/projectMethodBatch.worker': 416 * KB,
   'worker-lazy/projectMethodBrandMarks.worker': 38 * KB,
   // 2026-12-20: raised from 435 kB; engine shader correctness fixes add about 1 kB each.
   'worker-lazy/projectMethodKeep.worker': 450 * KB,
@@ -239,6 +240,7 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   // 2026-12-27: raised from 64 kB; it follows long scratches across a face and cleans the dust beside them (72.44 kB measured on the joined build).
   // 2026-12-28: raised from 74 kB; it mends a fold from both of its sides and scratches that cross (76.53 kB measured on the joined build).
   'worker-lazy/restoreOldPhoto.worker': 79 * KB,
+  'worker-lazy/resourcePageFile.worker': 2 * KB,
   'worker-lazy/colorOldPhoto.worker': 38 * KB,
   // 2026-12-25: raised from 15 kB; Content-Aware Fill finds and carries on the lines at the hole here (26.3 kB measured).
   // 2026-12-26: raised from 29 kB; it carries the round rims of plates and cups on as well (31.19 kB measured).

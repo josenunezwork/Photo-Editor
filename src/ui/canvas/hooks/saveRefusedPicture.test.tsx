@@ -173,16 +173,21 @@ it('still saves the whole photo to a project file while the card refuses', async
   expect(Object.keys(file).filter(name => name.endsWith('.png'))).toHaveLength(1);
 });
 
-it('says that a photo is too large to save with its layers, and does not blame the graphics card', async () => {
-  document = createDocument({ id: 'photo', name: 'Photo', width: 6000, height: 4000,
-    layers: Array.from({ length: 7 }, (_, at) => createRasterLayer({ id: `layer-${at}`, name: 'Layer', width: 6000, height: 4000 })) });
+it('says that a photo is too large for its layers, and does not blame the graphics card', async () => {
+  const layers = ['a', 'b', 'c', 'd'].map(id => createRasterLayer({ id, name: id, width: 8660, height: 5773 }));
+  document = createDocument({ id: 'photo', name: 'Photo', width: 8660, height: 5773, layers });
   useEditorStore.getState().setDocument(document, { dirty: true });
-  useDocumentTabsStore.getState().publish([{ ...createEmptyDocumentTab('source'), kind: 'document', title: 'Photo', dirty: true,
-    session: useEditorStore.getState().captureDocumentSession() }], 'source');
-  const { save, showToast } = app(true);
+  const { card, save, showToast } = app();
+  card.refuses = false;
   expect(await save()).toBe(false);
-  expect(showToast.mock.lastCall!.slice(0, 2)).toEqual([COPY.tooLarge, 'error']);
-  expect(await versions()).toEqual([]);
+  expect(showToast.mock.lastCall!.slice(0, 2)).toEqual([COPY.tooLargeWithLayers, 'error']);
+  expect(await photos()).toEqual([]);
+
+  // Its small picture is still drawn: without one the save ends as a refusal of the graphics card.
+  const captureCompositeSample = vi.fn(() => pixels(1));
+  capturePhotoAtSave(document, { compositor: { captureCompositeSample } as unknown as Compositor, savedSelections: undefined, tabId: 'source',
+    holdsUnchanged: () => true, noteStoredVersion: vi.fn(), showToast });
+  expect(captureCompositeSample).toHaveBeenCalledOnce();
 });
 
 it('defers reading 50 MP layered photos on a >= 16 GB Mac instead of reading all layers at once, while refusing on web and 8 GB', async () => {

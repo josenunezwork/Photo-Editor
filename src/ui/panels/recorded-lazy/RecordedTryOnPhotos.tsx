@@ -1,3 +1,4 @@
+import { uprightImageSource } from '@/lib/image/uprightImageSource';
 import { ArrowRight, Check, CircleHelp, EyeOff, ImagePlus, Images, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useState } from 'react';
 
@@ -55,7 +56,7 @@ function drawAt(bitmap: ImageBitmap, edge: number): { width: number; height: num
  * the people check, and the run's own analysis frame (`recordedJudgeFrameSizeV1`), on which the product is judged.
  */
 export async function decodeRecordedTryPhotoV1(file: File): Promise<RecordedReplayDraftInputV1> {
-  const bitmap = await createImageBitmap(file);
+  const bitmap = await createImageBitmap(await uprightImageSource(file));
   try {
     const pixels = drawAt(bitmap, THUMB_EDGE);
     const judge = recordedJudgeFrameSizeV1(bitmap.width, bitmap.height);

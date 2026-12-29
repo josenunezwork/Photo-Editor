@@ -1724,15 +1724,6 @@ export function interiorBlotchDominates(a: RemovalDraftDefectWitness, b: Removal
     && !b.kinds.includes('texture-collapse') && !b.kinds.includes('interior-smear');
 }
 
-/** The whole-roi witness: the reference the windowed measure equals bit for bit. */
-export const removalDraftDefectsForTest = {
-  measureWholeRoi: (input: RemovalDraftDefectInput, options: RemovalDraftDefectOptions = {}) =>
-    measureRemovalDraftDefectsIn(input, options, false),
-  witnessWindow,
-  WITNESS_WINDOW_REACH,
-  WITNESS_WINDOW_ADVISORY_REACH,
-};
-
 /**
  * The one escalation decision the removal flow calls after its local draft: escalate to a paid
  * patch only when the deterministic witness sees a defect the local solver left behind.

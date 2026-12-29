@@ -5,8 +5,7 @@
 import type { Sha256Hex } from '@/lib/automation/core/digest';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { CONTEXT_HOLD_REASONS, type ContextHoldReason } from '@/lib/automation/project/context/contextTypes';
-import type { AutomationJobStatus } from '@/lib/automation/project/jobs/types';
-import type { ProjectMethodFixKind, ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
+import type { ProjectMethodFixKind } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import { isRecordCount, isRecordHash, isRecordText } from './recordPrimitives';
 import type { StaleCause } from './resultBasis';
 import type { ResultClass } from './resultEvidence';
@@ -102,28 +101,7 @@ export function isLegalPhotoLookMove(from: PhotoLookStateName, trigger: PhotoLoo
   return PHOTO_LOOK_MOVES[from]?.[trigger]?.includes(to) ?? false;
 }
 
-/** Today's six display states. `draftCountsAsReady` is chosen by the result of experiment E1. */
-export function resolvedLookStateOf(state: PhotoLookStateV1, draftCountsAsReady: boolean): ProjectPhotoResolvedLookState {
-  switch (state.state) {
-    case 'none': case 'left-alone': case 'queued': return 'none';
-    case 'ready': return 'ready';
-    case 'draft': return draftCountsAsReady ? 'ready' : 'none';
-    case 'needs-you': return 'needs-check';
-    case 'set-aside': return 'held';
-    case 'fixed': return 'fixed';
-    case 'kept': return 'kept';
-  }
-}
-
 // ── Draft bytes ──────────────────────────────────────────────────────────
-
-export type DraftBytesState = 'staged' | 'evicted' | 'kept' | 'discarded';
-export const DRAFT_BYTES_MOVES: Readonly<Record<DraftBytesState, readonly DraftBytesState[]>> = {
-  staged: ['evicted', 'kept', 'discarded'],
-  evicted: ['staged', 'discarded'],
-  kept: ['staged'],
-  discarded: [],
-};
 
 /**
  * Whether a draft's stored bytes may be dropped to free space. A look the person gave must not be thrown away with
@@ -169,37 +147,6 @@ export function decodeRunLimits(value: unknown): RunLimitsV1 | null {
   const to = readExactDataRecord(r.leavesDevice, { required: ['recipient', 'what'] });
   if (!to || !isRecordText(to.recipient, MAX_RECIPIENT_TEXT) || (to.what !== 'whole-photo-preview' && to.what !== 'crop')) return null;
   return { startedBy: 'person', leavesDevice: { recipient: to.recipient, what: to.what }, spendCeilingMicros: r.spendCeilingMicros };
-}
-
-export type LookRunPhase = 'waiting' | 'working' | 'stopped' | 'ended';
-
-export type LookRunStateV1 =
-  | { readonly phase: 'waiting'; readonly status: 'queued'; readonly limits: RunLimitsV1 }
-  | { readonly phase: 'working'; readonly status: 'running'; readonly limits: RunLimitsV1 }
-  | { readonly phase: 'stopped'; readonly status: 'paused' | 'interrupted'; readonly limits: RunLimitsV1 }
-  | { readonly phase: 'ended'; readonly status: 'succeeded' | 'failed' | 'cancelled'; readonly limits: RunLimitsV1; readonly finishedHidden: boolean };
-
-/** The jobs ledger owns the seven statuses and their moves; this restates one fact about them: nothing leaves `ended`. */
-export const LOOK_RUN_PHASE_MOVES: Readonly<Record<LookRunPhase, readonly LookRunPhase[]>> = {
-  waiting: ['working', 'stopped', 'ended'],
-  working: ['waiting', 'stopped', 'ended'],
-  stopped: ['waiting', 'working', 'ended'],
-  ended: [],
-};
-
-/** Exhaustive, so a new job status fails the type check here. */
-export function lookRunPhaseOf(status: AutomationJobStatus): LookRunPhase {
-  switch (status) {
-    case 'queued': return 'waiting';
-    case 'running': return 'working';
-    case 'paused': case 'interrupted': return 'stopped';
-    case 'succeeded': case 'failed': case 'cancelled': return 'ended';
-  }
-}
-
-/** The spot-check sample exists only in these phases. */
-export function sampleIsDefined(phase: LookRunPhase): boolean {
-  return phase === 'stopped' || phase === 'ended';
 }
 
 export type RunStartRefusal = 'limits-invalid' | 'unattended-not-turned-on' | 'unattended-targets-not-new' | 'targets-not-runnable';

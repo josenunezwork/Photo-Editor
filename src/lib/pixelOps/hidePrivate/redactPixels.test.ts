@@ -149,6 +149,20 @@ describe('hidePrivate/redactPixels', () => {
     expect(solidA).toEqual(solidB);
   });
 
+  it('gives the same blocks for writing with its ink in other places, so that no digit can be told from another', () => {
+    const [W, H] = [240, 80];
+    const written = (letters: readonly number[]) => {
+      const photo = makeSolidBuffer(W, H, 255, 255, 255);
+      for (const x0 of letters) for (let y = 10; y < 40; y += 1) for (let x = x0; x < x0 + 20; x += 1) photo.data.fill(0, (y * W + x) * 4, (y * W + x) * 4 + 3);
+      return photo;
+    };
+    for (const kind of ['text', 'plate', 'box', 'object'] as const) {
+      const region = makeRegion({ kind, rect: { x: 0, y: 0, w: W, h: H }, seed: 7 });
+      const [one, other] = [[10, 130], [90, 210]].map((ink) => renderRedactedComposite(written(ink), [region], 'blocks', W, H));
+      expect(one).toEqual(other);
+    }
+  });
+
   it('keeps faces at most 8 blocks wide and writing, plates, and compact manual boxes at most 2 blocks high', () => {
     for (const width of [20, 64, 81, 199, 640]) {
       const bs = blockSizeForRegion({ x: 0, y: 0, w: width, h: Math.round(width * 1.2) }, 'face');

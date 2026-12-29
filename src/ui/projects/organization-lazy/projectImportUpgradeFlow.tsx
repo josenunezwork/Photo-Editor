@@ -1,3 +1,4 @@
+import { readLinkedFile } from '@/lib/library/linkedSource';
 import type { ProjectImportUpgradeUndoReceipt } from '@/lib/library/organization-lazy/projectImportUpgradeActions';
 import { replaceProjectImportUpgrades, undoProjectImportUpgrades } from '@/lib/library/organization-lazy/projectImportUpgradeActions';
 import { PROJECT_IMPORT_UPGRADE_COPY } from '@/lib/library/organization-lazy/projectImportUpgradeCopy';
@@ -8,9 +9,11 @@ import {
   type ImportUpgradeMatchPair,
 } from '@/lib/library/organization-lazy/projectImportUpgradeMatch';
 import { compareThumbnailsLookDifferent } from '@/lib/library/organization-lazy/projectImportUpgradeVisual';
+import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
+import { projectExportOriginalSource } from '@/ui/projects/projectEditExport';
 import { projectEditorSession } from '@/ui/projects/projectEditorSession';
 import type { ProjectImportResult, ProjectImportUpgradeState } from '@/ui/projects/projectImportResultModel';
 import type {
@@ -43,6 +46,13 @@ function selectRetryablePairs(
   return selectedPairs.filter(pair => retryableIds.has(pair.existingId));
 }
 
+/** The file an edited photo was made from, without asking for permission. */
+async function readOwnFile(ref: LibraryDocumentRef): Promise<File | null> {
+  const source = projectExportOriginalSource(ref);
+  const read = source ? await readLinkedFile(source, { mustBe: ref, prompt: false }) : null;
+  return read?.ok ? read.file : null;
+}
+
 export async function detectImportUpgradeState(
   input: FindImportUpgradeMatchesInput & { readonly signal: AbortSignal },
 ): Promise<ProjectImportUpgradeState | null> {
@@ -52,7 +62,7 @@ export async function detectImportUpgradeState(
     written: input.written,
     attemptedSourceNames: input.attemptedSourceNames,
     evaluateVisualMismatches: input.evaluateVisualMismatches
-      ?? (candidates => compareThumbnailsLookDifferent(candidates, input.documents, input.signal)),
+      ?? (candidates => compareThumbnailsLookDifferent(candidates, input.documents, input.signal, readOwnFile)),
     signal: input.signal,
   });
   if (input.signal.aborted || pairs.length === 0) return null;
@@ -424,7 +434,7 @@ export function ProjectImportUpgradeStrip({ result, shown, workflow }: ProjectIm
           <span className="min-w-0 flex-1 text-primary">{upgrade.noticeText}</span>
           <button
             aria-disabled={shown !== null}
-            className={upgrade.pairs.some(pair => pair.defaultSelected)
+            className={upgrade.pairs.some(pair => pair.isLookAlike)
               ? 'btn btn-solid focus-ring mo-press inline-flex h-7 items-center rounded border border-action-border bg-action px-2.5 text-[12px] font-medium text-on-action transition-colors duration-150 ease-pro hover:bg-action-hover [@media(pointer:coarse)]:min-h-11'
               : 'btn btn-quiet focus-ring mo-press inline-flex h-7 items-center rounded border border-transparent bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11'}
             data-project-import-upgrade-open

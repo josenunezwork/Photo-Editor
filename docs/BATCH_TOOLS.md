@@ -151,6 +151,9 @@ It prints one line of JSON for each photo and changes no original. `checked/shee
   and cropped as little as it takes. All others are copied byte for byte.
 - **`cannotTell`** says what nothing in the photo shows: `level` for a round vase on plain paper, for example.
 - **It does not see** a scratch, a price tag, a cable, an old background or the wrong product.
+- **After a stop** or a full disk, run the same command again: finished photos are kept. The same goes for photos you changed,
+  added or took out. The notes for that are in `checked-run` beside `checked`; delete that folder when you are done.
+  `photos:web` and `catalogue:unmark` go on in the same way, and their `--out` holds the pictures and nothing else.
 
 ## Shelf labels
 
@@ -224,7 +227,8 @@ It compares the photos as the app does in a project. A photo that is too dark, t
 others; one that is right already is copied byte for byte. The answer names each photo as `corrected` or `copied`, and
 says `look` where you should look once, because it was far off or has no plain background to go by. `would-wash-out` means that
 more light would have turned pale things plain white, so the photo stays a little darker than the others. `text-page` is a page
-of text, which is copied and never counted among the photos. The whole photo changes, the things in it too: when
+of text, which is copied and never counted among the photos. With a file of rules, or with too few photos to compare, it is
+changed like the others and only named. The whole photo changes, the things in it too: when
 their colors must stay as they are, use `catalogue:one-shape` or a look on white instead. With a file, its
 `caps` hold here too, and a photo that needed more says so. It takes four photos or more with a plain background.
 

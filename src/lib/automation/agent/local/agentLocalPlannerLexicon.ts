@@ -123,40 +123,6 @@ export interface AgentLocalPlannerCompositeRecipeV1 {
   }>[];
 }
 
-/**
- * The shipped local-planner breadth, kept beside the emitting data rather
- * than recreated by presentation code. The 198-command Agent Run surface is
- * intentionally broader than this keyless, fixed-argument subset.
- * The pure initializer contains only fresh literals and freezes; observable
- * work inside it could be removed when this export is unused.
- */
-export const AGENT_LOCAL_PLANNER_LEXICON_BREADTH_V1 = /*#__PURE__*/ (() => freeze({
-  singleIntentFamilies: freeze([
-    freeze({ id: 'non-destructive-adjustments', intentIds: freeze(['adjust-exposure', 'adjust-brightness-contrast', 'adjust-vibrance', 'adjust-color-temperature', 'adjust-sharpen']) }),
-    freeze({ id: 'registry-effects', intentIds: freeze(['adjust-vignette', 'adjust-clarity', 'adjust-posterize', 'adjust-solarize', 'adjust-invert', 'adjust-sepia']) }),
-    freeze({ id: 'active-layer-properties', intentIds: freeze(['layer-opacity', 'layer-visibility-hide', 'layer-visibility-show', 'layer-blend-mode']) }),
-  ]),
-  declinedCompositeWorkflows: freeze([
-    freeze({ id: 'flatten-and-sharpen-for-export', reason: 'Flattening and export are destructive or external work, so neither belongs in the fixed local lexicon.' }),
-    freeze({ id: 'straighten-and-crop-free-tidy', reason: 'Geometry and crop workflows need person-defined coordinates or bounds, which fixed local arguments may not invent.' }),
-  ]),
-  /**
-   * IMP38 considered-and-declined single intents, recorded as data so the next
-   * widening pass does not re-litigate them. The unsafe-term table stays
-   * authoritative: an intent whose only natural phrasing contains an unsafe
-   * term is structurally out of scope, never a reason to soften that table.
-   */
-  declinedSingleIntents: freeze([
-    freeze({ id: 'gaussian-blur', reason: 'The policy grammar requires the op name, and every phrasing of it contains the unsafe term "blur"; the goal is unsafe-shape before matching can happen.' }),
-    freeze({ id: 'noise-grain', reason: 'No closed registry effect op serves grain or noise reduction (the denoise family is photo-actions, and film grain is seed-driven), and "noise"/"denoise" are unsafe terms besides.' }),
-    freeze({ id: 'hue-saturation', reason: 'The policy grammar requires the "hue saturation" op name and a bound "saturation" value, and "saturation"/"saturate" already trigger adjust-vibrance, so every admissible goal ties two intents (ambiguous).' }),
-    freeze({ id: 'threshold', reason: 'A "threshold" trigger term would tie against adjust-sharpen whenever a sharpen goal states its own threshold parameter, regressing previously served goals into ambiguity.' }),
-    freeze({ id: 'black-white-single', reason: 'The policy requires all six channel weights named and bound in goal text; no natural sentence carries them, and the composite black-white-toned recipe already serves the phrasing.' }),
-    freeze({ id: 'layer-lock-unlock-rename', reason: 'gimpshop.manage_layer_stack is class layer-stack, outside the plan-deferrable classes, so a matched lock/rename clause would put a plan-step-forbidden step into every synthesized or partitioned plan and dead-end mixed goals that partition serves today.' }),
-    freeze({ id: 'add-text-headline', reason: 'The policy admits operator-quoted text content, but its grammar requires the words "text layer", and "text" is an unsafe term; every admissible goal is unsafe-shape before matching. Out of scope without weakening the unsafe table.' }),
-  ]),
-}))();
-
 export interface AgentLocalPlannerIntentV1 {
   /** Stable lexicon id; UI state only, never a document reference. */
   readonly id: AgentLocalPlannerIntentIdV1;

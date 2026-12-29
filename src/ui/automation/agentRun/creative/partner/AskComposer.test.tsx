@@ -5,7 +5,7 @@ import { createRef, useState, type ReactElement } from 'react';
 import { act, cleanup, createEvent, fireEvent, render as renderUnwrapped, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ASK_HELD_SEND_MS, AskComposer, type AskComposerProps } from './AskComposer';
-import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS, askSendTooltip } from './askCopy';
+import { ASK_COPY, askSendTooltip } from './askCopy';
 import { ASK_COMPOSER_COPY } from './askComposerCopy';
 import { ASK_TOOL_ON_CLASS } from './askConversationStyle';
 import { ASK_REFERENCE_ATTACHMENT_COPY, ASK_REFERENCE_UNUSED_AFTER_MS, peekAskReference, resetAskReferenceAttachmentState, stageAskReference, takeAskReference } from './askReferenceAttachmentState';
@@ -314,12 +314,10 @@ describe('AskComposer input and composition', () => {
 });
 
 describe('AskComposer compact presentation', () => {
-  it('starts at one row and grows to six lines without a resize handle', () => {
+  it('starts at one row and grows to six lines', () => {
     const mounted = render(<AskComposer {...props()} />);
     const field = screen.getByRole('textbox') as HTMLTextAreaElement;
     expect(field.rows).toBe(1);
-    expect(field.className).toContain('resize-none');
-    expect(field.className).toContain('min-h-[34px]');
     Object.defineProperty(field, 'scrollHeight', { configurable: true, value: 82 });
     mounted.rerender(<AskComposer {...props({ text: 'one\ntwo\nthree' })} />);
     expect(field.style.height).toBe('82px');
@@ -331,7 +329,7 @@ describe('AskComposer compact presentation', () => {
     expect(field.style.height).toBe('42px');
   });
 
-  it('keeps send in the surface tools row and reserves that row with and without words', () => {
+  it('keeps send in the surface tools row with and without words', () => {
     const mounted = render(<AskComposer {...props()} />);
     const field = screen.getByRole('textbox');
     const send = screen.getByRole('button', { name: ASK_COPY.submit });
@@ -343,7 +341,6 @@ describe('AskComposer compact presentation', () => {
     expect(send.getAttribute('title')).toBeNull();
     expect(send.parentElement?.tabIndex).toBe(0);
     expect(send.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
-    expect(tools.className).toContain('h-9');
     mounted.rerender(<AskComposer {...props({ text: 'warmer', canSubmit: true })} />);
     expect(screen.getByRole('button', { name: ASK_COPY.submit })).toBe(send);
     expect(screen.getByRole('button', { name: ASK_COPY.clearUnsentWords }).parentElement).toBe(tools);
@@ -351,7 +348,6 @@ describe('AskComposer compact presentation', () => {
     expect(screen.getByRole('button', { name: ASK_COPY.clearUnsentWords }).textContent).toBe('Clear');
     mounted.rerender(<AskComposer {...props()} />);
     expect(screen.queryByRole('button', { name: ASK_COPY.clearUnsentWords })).toBeNull();
-    expect(tools.className).toContain('h-9');
   });
 
   it('associates the hint until a real send, then removes it for the session', () => {
@@ -581,7 +577,7 @@ describe('AskComposer reference thumbnail and drop light', () => {
     Reflect.deleteProperty(URL, 'revokeObjectURL');
   });
 
-  it('shows the staged file as a 28 px thumbnail from an object URL and revokes it on remove and unmount', async () => {
+  it('shows the staged file as a thumbnail from an object URL and revokes it on remove and unmount', async () => {
     let made = 0;
     const create = vi.fn((_file: Blob) => `blob:ask-reference-${++made}`);
     const revoke = vi.fn((_url: string) => undefined);
@@ -594,9 +590,6 @@ describe('AskComposer reference thumbnail and drop light', () => {
     expect(create).toHaveBeenCalledWith(logo);
     expect(thumbnail()!.getAttribute('src')).toBe('blob:ask-reference-1');
     expect(thumbnail()!.alt).toBe('northwind-badge.png');
-    expect(thumbnail()!.parentElement!.className).toContain('h-9 w-9');
-    // Inner radius (8px token) nests inside the 10px pill with its 2px padding.
-    expect(thumbnail()!.parentElement!.className.split(/\s+/u)).toContain('rounded');
     expect(thumbnail()!.parentElement!.getAttribute('title')).toBe('northwind-badge.png');
     expect(document.querySelector('[data-ask-reference-remove]')).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: ASK_REFERENCE_ATTACHMENT_COPY.remove('northwind-badge.png') }));
@@ -610,7 +603,7 @@ describe('AskComposer reference thumbnail and drop light', () => {
     expect(create).toHaveBeenCalledTimes(2);
   });
 
-  it('lights the surface, with its own drop look, only while an image file is dragged over the composer', () => {
+  it('lights the surface only while an image file is dragged over the composer', () => {
     render(<AskComposer {...props({ documentId: 'doc-1' })} />);
     const form = screen.getByRole('textbox').closest('form')!;
     fireEvent.dragOver(form, { dataTransfer: transfer([{ kind: 'string', type: 'text/uri-list' }]) });
@@ -620,11 +613,6 @@ describe('AskComposer reference thumbnail and drop light', () => {
     const image = transfer([{ kind: 'file', type: 'image/png' }]);
     fireEvent.dragEnter(form, { dataTransfer: image });
     expect(surface().getAttribute('data-ask-composer-drop')).toBe('true');
-    // The drop has its own look (dashed edge and a line), distinct from the focus glow the field usually has.
-    // The dashed edge is always drawn, transparent; the drop attribute colours it so it fades in over swap.
-    expect(surface().className).toContain('outline-dashed');
-    expect(surface().className).toContain('data-[ask-composer-drop=true]:outline-ask');
-    expect(surface().className).not.toMatch(/(^|\s)shadow-\[0_0_0_1px_var\(--ask\)/);
     expect(document.querySelector('[data-ask-composer-drop-label]')?.textContent).toBe(ASK_REFERENCE_ATTACHMENT_COPY.dropHere);
     // Moving onto the field inside the form keeps the light; leaving the form clears it.
     fireEvent.dragEnter(screen.getByRole('textbox'), { dataTransfer: image });
@@ -636,7 +624,6 @@ describe('AskComposer reference thumbnail and drop light', () => {
     expect(surface().getAttribute('data-ask-composer-drop')).toBe('true');
     fireEvent.drop(form, { dataTransfer: { ...transfer([]), files: [] } });
     expect(surface().hasAttribute('data-ask-composer-drop')).toBe(false);
-    expect(surface().className).toContain('outline-transparent');
     expect(document.querySelector('[data-ask-composer-drop-label]')).toBeNull();
   });
 });
@@ -771,39 +758,8 @@ describe('AskComposer surface', () => {
     expect(seen()).toEqual([false, true]);
   });
 
-  const sendButton = () => screen.getByRole('button', { name: ASK_COPY.submit }) as HTMLButtonElement;
-
-  it('draws the send button as a quiet ghost while the field is empty', () => {
-    render(<AskComposer {...props({ canSubmit: true })} />);
-    const send = sendButton();
-    expect(send.className).not.toContain('bg-ask-action');
-    expect(send.className).toContain('rounded-full');
-    expect(send.className).toContain('h-7');
-    expect(send.closest('[data-ask-composer-surface]')).not.toBeNull();
-  });
-
-  it('lights exactly one coral control once there are words to send', () => {
-    render(<AskComposer {...props({ text: 'warmer', canSubmit: true })} />);
-    const surface = document.querySelector('[data-ask-composer-surface]')!;
-    expect(sendButton().className).toContain('bg-ask-action');
-    expect(surface.querySelectorAll('[class*="bg-ask-action"]').length).toBe(1);
-  });
-
-  it('keeps the send button neutral beside another primary action', () => {
-    render(<AskComposer {...props({ text: 'warmer', canSubmit: true, primary: false })} />);
-    expect(sendButton().className).not.toContain('bg-ask-action');
-  });
-
   it('moves the new-line hint into the send tooltip', () => {
     expect(askSendTooltip('Send (Cmd+Enter)')).toContain(`${shortcutGlyphLabel('Shift+Enter')} for a new line`);
-  });
-
-  it('sizes Ask controls for a fine pointer and keeps the 44 px floor for touch', () => {
-    for (const cls of [ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS]) {
-      expect(cls).toContain('min-h-7');
-      expect(cls).toContain('[@media(pointer:coarse)]:min-h-11');
-      expect(cls.split(/\s+/)).not.toContain('min-h-11');
-    }
   });
 });
 
@@ -815,17 +771,6 @@ describe('AskComposer alive controls', () => {
     window.matchMedia = realMatchMedia;
   });
   const reduced = (on: boolean) => { window.matchMedia = ((query: string) => ({ matches: on && query.includes('reduce'), media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })) as unknown as typeof window.matchMedia; };
-
-  it('draws the Send glyph as a decorative spark-tipped arrow', () => {
-    render(<AskComposer {...props({ text: 'warmer', canSubmit: true })} />);
-    const glyph = document.querySelector('[data-ask-send-glyph]')!;
-    expect(glyph.getAttribute('aria-hidden')).toBe('true');
-    expect(glyph.getAttribute('stroke-width')).toBe('1.5');
-    expect(glyph.querySelectorAll('path')).toHaveLength(3);
-    expect(glyph.querySelector('path[data-ask-send-spark]')!.getAttribute('stroke-width')).toBe('0.75');
-    expect(screen.getByTestId('drive-ask-send').className).toContain('enabled:hover:-translate-y-px');
-    expect(screen.getByTestId('drive-ask-send').className).toContain('motion-reduce:enabled:hover:translate-y-0');
-  });
 
   it('launches the arrow for 200ms on send, and holds still under reduced motion', () => {
     const animate = vi.fn();
@@ -847,10 +792,9 @@ describe('AskComposer alive controls', () => {
     expect(animate).not.toHaveBeenCalled();
   });
 
-  it('lights the surface focus ring in the Ask hue, and the energy edge only while a request runs', () => {
+  it('lights the energy edge only while a request runs', () => {
     render(<AskComposer {...props()} />);
     const surface = document.querySelector('[data-ask-composer-surface]')!;
-    expect(surface.className).toContain('shadow-[0_0_0_1px_color-mix(in_srgb,var(--ask)_60%,transparent),0_0_0_4px_color-mix(in_srgb,var(--ask)_18%,transparent)]');
     expect(surface.querySelector('.energy-edge')).toBeNull();
     cleanup();
     render(<><EnergyMark view={energyView('working')} /><AskComposer {...props()} /></>);

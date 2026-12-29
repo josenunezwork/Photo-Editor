@@ -10,7 +10,6 @@ import type { GeneralImageImageReceipt, GeneralImageModelReceipt, GeneralImageSp
 import type { GeneralImageRegionRefusalReason } from './regionTypes';
 import type { GeneralImageWorkerSpendCapsRaise } from './spendLedgerProtocol';
 export type GeneralImageModelTurnFailureReason = 'output-incomplete' | 'invalid-json' | 'invalid-proposal' | 'wrong-role' | 'provider-refused' | 'model-budget-exhausted' | 'model-allowance-unconfirmed' | 'model-repair-limit-reached' | 'routing-policy-changed' | 'model-provider-unavailable' | 'invalid-model-receipt';
-export type GeneralImageModelTurnErrorReason = GeneralImageModelTurnFailureReason;
 
 export const GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE = `${APP_NAME} built a request the image worker would not accept, so nothing was sent.`;
 
@@ -46,10 +45,6 @@ export class GeneralImageDeliveryGateStatusError extends Error {
     super(GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY, options);
     this.name = 'GeneralImageDeliveryGateStatusError';
   }
-}
-
-export function isRepairableGeneralImageModelTurnFailure(reason: GeneralImageModelTurnFailureReason): boolean {
-  return reason === 'output-incomplete' || reason === 'invalid-json' || reason === 'invalid-proposal' || reason === 'wrong-role';
 }
 
 /** Why a model turn was refused, in terms the person can act on; a closed set, never provider text. */

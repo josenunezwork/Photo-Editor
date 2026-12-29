@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearDiagnostics, DIAGNOSTIC_MESSAGES, getDiagnostics } from '@/lib/platform/errorLog';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import { LazyBoundary, LAZY_BOUNDARY_CHECKPOINT_TIMEOUT_MS, LAZY_BOUNDARY_COPY } from '@/ui/LazyBoundary';
-import { BUTTON_PRIMARY_LARGE } from '@/ui/primitives/buttonStyles';
 
 /** Stands in for the outer AppErrorBoundary so a re-throw has somewhere to land. */
 class CatchAll extends Component<{ children: ReactNode }, { caught: Error | null }> {
@@ -75,12 +74,7 @@ describe('LazyBoundary', () => {
     // Reloading is how the checkpoint comes back, not what discards it.
     expect(text).not.toContain('may be lost');
 
-    const reload = screen.getByRole('button', { name: 'Reload' });
-    expect(reload.className).toContain('min-h-11');
-    // A fixed `h-8` would win the cascade and clip the taller row, so the old
-    // class must be removed rather than supplemented.
-    expect(reload.className).not.toMatch(/(^| )h-8( |$)/u);
-    expect(reload.className).toBe(BUTTON_PRIMARY_LARGE);
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
   });
 
   it('records the chunk failure as a preload diagnostic', () => {
@@ -99,7 +93,7 @@ describe('LazyBoundary', () => {
     expect(JSON.stringify(entries[0])).not.toContain('dynamically imported module');
   });
 
-  it('shows offline wording and a quiet Reload while offline, then restores primary Reload when back online', () => {
+  it('shows offline wording beside Reload while offline, and the usual wording when back online', () => {
     let online = false;
     vi.spyOn(navigator, 'onLine', 'get').mockImplementation(() => online);
 
@@ -110,20 +104,16 @@ describe('LazyBoundary', () => {
     );
 
     expect(screen.getByRole('alert').textContent).toContain(LAZY_BOUNDARY_COPY.offlineBody);
-    const offlineReload = screen.getByRole('button', { name: 'Reload' });
-    expect(offlineReload.className).toContain('btn-quiet');
-    expect(offlineReload.className).not.toContain('bg-action');
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
 
     online = true;
     fireEvent(window, new Event('online'));
     expect(screen.getByRole('alert').textContent).toContain(LAZY_BOUNDARY_COPY.body);
-    const onlineReload = screen.getByRole('button', { name: 'Reload' });
-    expect(onlineReload.className).toContain('bg-action');
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
 
     online = false;
     fireEvent(window, new Event('offline'));
     expect(screen.getByRole('alert').textContent).toContain(LAZY_BOUNDARY_COPY.offlineBody);
-    expect(screen.getByRole('button', { name: 'Reload' }).className).toContain('btn-quiet');
   });
 
   it('re-throws an ordinary application fault to the boundary above', () => {

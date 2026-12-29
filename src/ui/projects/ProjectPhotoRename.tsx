@@ -36,7 +36,7 @@ export function useProjectPhotoRename(project: LibraryProject, reserve: () => { 
     setBusy(true); setStatus(null);
     try {
       // The write refuses unless every `before` is the stored name, so the request is also the receipt.
-      const { result, change } = await recordedWrite(project.id, () => renameProjectPhotos(request),
+      const { result, change } = await recordedWrite(project.id, step => renameProjectPhotos(request, step),
         (written): ProjectChange | null => written.status === 'changed' ? { ...request, field: 'title' } : null);
       let cacheFailed = false;
       if (result.status !== 'missing') {

@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { photoProject } from '@/lib/export/photoProject';
+import type { LibraryProject } from '@/lib/library/types';
+import { useLibraryStore } from '@/state/libraryStore';
 import {
   clearProjectDocumentLinks,
   forgetProjectDocumentLink,
@@ -9,6 +12,7 @@ import {
 
 afterEach(() => {
   clearProjectDocumentLinks();
+  useLibraryStore.setState({ projects: [] });
 });
 
 describe('projectDocumentLinkage', () => {
@@ -56,5 +60,21 @@ describe('projectDocumentLinkage', () => {
 
     expect(getProjectDocumentLink('document-a')).toEqual({ projectId: 'project-a', refId: 'ref-a' });
     expect(getProjectDocumentLink('document-b')).toEqual({ projectId: 'project-a', refId: 'ref-b' });
+  });
+
+  it('keeps no export settings for a project deleted for good while its photo is still open', () => {
+    const project = (id: string, createdAt: number, deletedAt?: number): LibraryProject =>
+      ({ id, name: id, createdAt, updatedAt: createdAt, documents: [], ...(deletedAt ? { deletedAt } : {}) });
+    rememberProjectDocumentLink('mug', { projectId: 'elm', refId: 'ref-mug', projectCreatedAt: 1 });
+    useLibraryStore.setState({ projects: [project('elm', 1), project('birch', 1)] });
+    expect(photoProject.of('mug')).toBe('elm');
+    // In Recently deleted it can still come back, with its settings.
+    useLibraryStore.setState({ projects: [project('elm', 1, 5), project('birch', 1)] });
+    expect(photoProject.of('mug')).toBe('elm');
+    useLibraryStore.setState({ projects: [project('birch', 1)] });
+    expect(photoProject.of('mug')).toBeUndefined();
+    // Another project under the same id is not the one this photo came from.
+    useLibraryStore.setState({ projects: [project('elm', 2)] });
+    expect(photoProject.of('mug')).toBeUndefined();
   });
 });

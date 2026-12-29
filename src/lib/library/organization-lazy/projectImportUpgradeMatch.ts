@@ -30,7 +30,8 @@ export interface ImportUpgradeMatchPair {
   readonly comparisonUnavailable: boolean;
   readonly hasEdits: boolean;
   readonly warning: ImportUpgradePairWarning | null;
-  readonly defaultSelected: boolean;
+  /** What one press may tick together. It is never ticked for the person: a larger file may be another product too. */
+  readonly isLookAlike: boolean;
 }
 
 export interface ImportUpgradeSizeSummary {
@@ -121,7 +122,6 @@ export function classifyImportUpgradeDimensions(
 ): {
   readonly sizeChange: 'larger' | 'same' | 'smaller';
   readonly warning: ImportUpgradePairWarning | null;
-  readonly defaultSelected: boolean;
 } {
   const existingArea = existingWidth * existingHeight;
   const incomingArea = incomingWidth * incomingHeight;
@@ -143,7 +143,7 @@ export function classifyImportUpgradeDimensions(
       : isDifferentShape
         ? 'different-shape'
         : null;
-  return { sizeChange, warning, defaultSelected: warning === null };
+  return { sizeChange, warning };
 }
 
 export function summarizeImportUpgradeMatches(pairs: readonly ImportUpgradeMatchPair[]): ImportUpgradeSizeSummary | null {
@@ -286,7 +286,7 @@ export async function findImportUpgradeMatches(
     else incomingByStem.set(stem, [entry]);
   }
 
-  const candidates: { readonly pair: ImportUpgradeMatchPair; readonly canAutoSelect: boolean }[] = [];
+  const candidates: { readonly pair: ImportUpgradeMatchPair; readonly mayLookAlike: boolean }[] = [];
   for (const [stem, incomingBucket] of incomingByStem) {
     if (incomingBucket.length !== 1) continue;
     if ((attemptedStemCounts.get(stem) ?? 1) > 1) continue;
@@ -304,13 +304,9 @@ export async function findImportUpgradeMatches(
       incoming.ref.width,
       incoming.ref.height,
     );
-    // Same name and same pixel size (with different bytes, since identical bytes
-    // are skipped at ingest) is kept as a normal import rather than offered as a replace.
-    if (classification.sizeChange === 'same') continue;
     const matchedAsCopy = existing.exactStem !== incoming.exactStem;
-    const canAutoSelect = classification.defaultSelected && !matchedAsCopy;
     candidates.push({
-      canAutoSelect,
+      mayLookAlike: classification.warning === null && !matchedAsCopy,
       pair: {
         stem,
         existingId: existing.ref.id,
@@ -326,11 +322,11 @@ export async function findImportUpgradeMatches(
         sizeChange: classification.sizeChange,
         matchedAsCopy,
         looksDifferent: false,
-        // Fail closed: a pair stays unticked until picture comparison explicitly passes.
+        // Fail closed: a pair looks alike only once the picture comparison explicitly passes.
         comparisonUnavailable: true,
         hasEdits: photoHasKeptEdits(existing.ref),
         warning: classification.warning,
-        defaultSelected: false,
+        isLookAlike: false,
       },
     });
   }
@@ -350,14 +346,14 @@ export async function findImportUpgradeMatches(
   }
   signal?.throwIfAborted();
 
-  return candidates.map(({ pair, canAutoSelect }) => {
+  return candidates.map(({ pair, mayLookAlike }) => {
     const verdict = mismatches?.get(pair.existingId);
     if (verdict === false) {
       return {
         ...pair,
         looksDifferent: false,
         comparisonUnavailable: false,
-        defaultSelected: canAutoSelect,
+        isLookAlike: mayLookAlike,
       };
     }
     if (verdict === true) {
@@ -365,14 +361,14 @@ export async function findImportUpgradeMatches(
         ...pair,
         looksDifferent: true,
         comparisonUnavailable: false,
-        defaultSelected: false,
+        isLookAlike: false,
       };
     }
     return {
       ...pair,
       looksDifferent: false,
       comparisonUnavailable: true,
-      defaultSelected: false,
+      isLookAlike: false,
     };
   });
 }

@@ -2,7 +2,9 @@
  * What a PSD layer loses where this editor has no counterpart for a mask or an effect: `look` when it is drawn otherwise than
  * in Photoshop, `editing` when that is switched off or came as pixels, nothing when the file only says what is drawn anyway.
  */
-import type { Color, EffectContour, Layer, LayerEffectBevel, LayerEffectGradientOverlay, LayerEffectInnerGlow, LayerEffectShadow, LayerEffectsInfo, LayerMaskData, UnitsValue } from 'ag-psd';
+import type { BlendMode, Color, EffectContour, Layer, LayerEffectBevel, LayerEffectGradientOverlay, LayerEffectInnerGlow, LayerEffectShadow, LayerEffectsInfo, LayerMaskData, UnitsValue } from 'ag-psd';
+
+import type { MaskProperties } from '@/lib/layer/maskProperties';
 
 import type { ReadingLoss } from './layersLeftOut';
 
@@ -13,6 +15,7 @@ export const photoshopExportCopy = {
 } as const;
 
 export const photoshopImportCopy = {
+  fillInOpacity: 'Photoshop’s Fill became part of the layer’s Opacity, which looks the same.',
   fillPainted: 'This color fill came in as a painted layer. To change its color, fill it again.',
 } as const;
 
@@ -80,8 +83,33 @@ export function maskLoss({ mask: painted, realMask, vectorFill, vectorMask }: La
   return mask?.disabled || vectorMask?.disable || (isFromVector && (vectorFill || mask?.imageData)) ? 'editing' : 'look';
 }
 
+/** Photoshop weighs Fill into the colors of these modes, not into how much of the layer shows. */
+const MODES_WITH_THEIR_OWN_FILL: ReadonlySet<BlendMode | undefined> = new Set<BlendMode>([
+  'color burn', 'linear burn', 'color dodge', 'linear dodge', 'vivid light', 'linear light', 'hard mix', 'difference',
+]);
+
+/** Fill leaves the effects of a layer at full strength. Without any it is a second opacity. */
+export function isFillLikeOpacity({ blendClippendElements, blendMode, effects, fillOpacity, knockout }: Layer): boolean {
+  const hasEffect = effects !== undefined && effects.disabled !== true
+    && Object.values(effects).flat().some((effect: unknown) => typeof effect === 'object' && effect !== null && (effect as Switchable).present !== false && (effect as Switchable).enabled !== false);
+  return fillOpacity !== undefined && fillOpacity >= 0 && fillOpacity <= 1 && !hasEffect && !knockout && blendClippendElements !== false
+    && !MODES_WITH_THEIR_OWN_FILL.has(blendMode);
+}
+
+/**
+ * Nothing for a mask made from a path: its pixels were stored with these settings worked in. Feather is not taken over: a mask
+ * ends with its layer here, so a feather finds nothing past that edge to soften into, and Photoshop does.
+ */
+export function importedMaskProperties(mask: LayerMaskData | undefined): MaskProperties | undefined {
+  const density = mask?.fromVectorData ? 1 : mask?.userMaskDensity ?? 1;
+  return density === 1 ? undefined : { density };
+}
+
+/** What such a mask still shows where it hides: like opacity, it leaves the layer half see-through there. */
+export const shareOfThinMask = (mask: LayerMaskData | undefined): number => (mask?.disabled ? 1 : importedMaskProperties(mask)?.density ?? 1);
+
 export function maskSettingsLoss(mask: LayerMaskData): ReadingLoss | undefined {
-  const isAlike = [mask.userMaskDensity, mask.vectorMaskDensity].every((density) => (density ?? 1) === 1)
+  const isAlike = [mask.fromVectorData ? mask.userMaskDensity : 1, mask.vectorMaskDensity].every((density) => (density ?? 1) === 1)
     && [mask.userMaskFeather, mask.vectorMaskFeather].every((feather) => (feather ?? 0) === 0);
   return isAlike ? undefined : mask.disabled ? 'editing' : 'look';
 }

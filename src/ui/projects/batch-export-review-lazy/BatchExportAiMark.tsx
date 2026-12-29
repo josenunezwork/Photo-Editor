@@ -87,7 +87,7 @@ export function BatchExportAiMark({
       }
       for (const entry of targets.linked) {
         if (cancelled) return;
-        const read = await readLinkedFile(entry.source, { prompt: false }).catch(() => null);
+        const read = await readLinkedFile(entry.source, { mustBe: 'whatever-is-there', prompt: false }).catch(() => null);
         if (cancelled || !read?.ok) continue;
         const mark = await readLinkedAiMark(read.file).catch(() => undefined);
         if (mark === 'all') all += 1;
