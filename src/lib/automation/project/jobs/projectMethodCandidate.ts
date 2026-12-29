@@ -101,8 +101,6 @@ export type ParsedProjectMethodPlan = Awaited<ReturnType<typeof readProjectMetho
 export interface ValidateMethodCandidateOptions {
   /** The caller's already-parsed `readProjectMethodPlan(plan)` for the same `plan` argument. */
   readonly parsedPlan?: ParsedProjectMethodPlan;
-  /** Host device RAM in bytes (`readHostDeviceMemoryBytes()`), or null on web / 8 GB. */
-  readonly deviceMemoryBytes?: number | null;
 }
 
 /** Small headroom so real document metadata at Keep never exceeds a draft validated here. */
@@ -122,7 +120,7 @@ export function assessProjectMethodCandidateKeepSize(
   candidate: Pick<ProjectMethodCandidateRecord['candidate'], 'width' | 'height' | 'shadow' | 'logo' | 'effects'> & {
     readonly source: Pick<ProjectMethodCandidateRecord['candidate']['source'], 'width' | 'height'>;
   },
-  options: { readonly deviceMemoryBytes?: number | null; readonly headroomBytes?: number } = {},
+  options: { readonly headroomBytes?: number } = {},
 ): ProjectMethodCandidateKeepAssessment {
   const result = largestKeepableProjectMethodSize(
     { width: candidate.width, height: candidate.height },
@@ -131,7 +129,6 @@ export function assessProjectMethodCandidateKeepSize(
       shadow: candidate.shadow,
       logo: candidate.logo ? { width: candidate.logo.width, height: candidate.logo.height, box: candidate.logo.box } : null,
       effects: candidate.effects,
-      ...(options.deviceMemoryBytes !== undefined ? { ramBytes: options.deviceMemoryBytes } : {}),
       ...(options.headroomBytes !== undefined ? { headroomBytes: options.headroomBytes } : {}),
     },
   );
@@ -206,7 +203,6 @@ export async function validateMethodCandidate(
       || (c.shadow === 'add') !== (artifact.targetProfile.shadow === 'add')
       || c.width !== artifact.targetProfile.width || c.height !== artifact.targetProfile.height
       || !assessProjectMethodCandidateKeepSize(c, {
-        ...(options.deviceMemoryBytes !== undefined ? { deviceMemoryBytes: options.deviceMemoryBytes } : {}),
         headroomBytes: CANDIDATE_KEEP_HEADROOM_BYTES,
       }).fits
       || r.methodDigest !== expectedMethodDigest || r.invocationDigest !== proof.invocationDigest || r.catalogDigest !== proof.catalogDigest

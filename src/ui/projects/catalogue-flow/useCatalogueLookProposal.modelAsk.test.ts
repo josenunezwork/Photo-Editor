@@ -2,8 +2,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import { primeDeviceMemoryFromHost, resetDeviceMemoryForTests } from '@/lib/platform/deviceMemoryBudget';
-import { installPlatformHost, webPlatformHost } from '@/lib/platform/host/platformHost';
 import { useCatalogueLookProposal } from './useCatalogueLookProposal';
 
 // The suggested look's button after the question about the model: the answer goes on with the run it held back, with the
@@ -223,11 +221,9 @@ describe('keepable suggested size and oversized typed sizes', () => {
   });
 
   afterEach(() => {
-    installPlatformHost(webPlatformHost);
-    resetDeviceMemoryForTests();
   });
 
-  it('caps a 24-photo 12–24 MP set before trying on web, names the largest keepable size, and leaves >= 16 GB Mac uncapped', async () => {
+  it('caps a 24-photo 12–24 MP set before trying on web and names the largest keepable size', async () => {
     const docs24 = [
       ...Array.from({ length: 19 }, (_, i) => photoDoc(`m12-${i}`, 4000, 3000)),
       ...Array.from({ length: 5 }, (_, i) => photoDoc(`m24-${i}`, 4919, 4919)),
@@ -249,24 +245,6 @@ describe('keepable suggested size and oversized typed sizes', () => {
     webHook.rerender();
     expect(webHook.result.current.ready).toBe(true);
     expect(webHook.result.current.message).toContain(`${suggested!.width} px, the largest this device can keep`);
-
-    // On a 32 GB desktop host (cx/mb-u5-bigproject), the exact same 24-photo set is NOT capped.
-    vi.clearAllMocks();
-    resetDeviceMemoryForTests();
-    installPlatformHost({
-      ...webPlatformHost,
-      memory: { limits: async () => ({ ok: true, value: { heapLimitBytes: 4 * 1024 ** 3, deviceMemoryBytes: 32 * 1024 ** 3 } }) },
-    });
-    await primeDeviceMemoryFromHost();
-    mocks.step = { kind: 'try' };
-    mocks.settings = { name: '', request: '', margin: 0.075, background: '#ffffff', shadow: 'keep', size: { width: 4919, height: 4919 } };
-    const macHook = renderHook(() => useCatalogueLookProposal({ project: project24, onStarted: vi.fn() }));
-    await waitFor(() => expect(mocks.tryOnSamples).toHaveBeenCalledTimes(1));
-    expect(mocks.tryOnSamples).toHaveBeenCalledWith();
-    mocks.step = { kind: 'ready' };
-    macHook.rerender();
-    expect(macHook.result.current.ready).toBe(true);
-    expect(macHook.result.current.message).toBeNull();
   });
 
   it('caps a set containing a 50 MP photo on web, leaves small photos untouched, and refuses oversized typed sizes with the working size beside it', async () => {

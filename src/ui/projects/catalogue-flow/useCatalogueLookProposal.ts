@@ -11,8 +11,6 @@ import {
   unkeepableSizeMessage,
   type ProjectMethodKeepPhoto,
 } from '@/lib/automation/project/jobs/projectMethodResultResources';
-import { primeDeviceMemoryFromHost, readHostDeviceMemoryBytes } from '@/lib/platform/deviceMemoryBudget';
-import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { usePlainPhotoCheck } from '@/ui/projects/away/usePlainPhotoCheck';
 import { hasOwnEdit } from '@/ui/projects/overview/projectOverview';
 import { documentContentVersionKey } from '@/ui/projects/project-methods-lazy/projectMethodBrandMarks';
@@ -178,18 +176,6 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
   const [widening, setWidening] = useState<MarginWidening | null>(null);
   const [suggestedSizeCap, setSuggestedSizeCap] = useState<Size | null>(null);
   const [keepSizeRefusal, setKeepSizeRefusal] = useState<string | null>(null);
-  const [hostRamState, setHostRamState] = useState<{ readonly ready: boolean; readonly bytes: number | null }>(() => {
-    const bytes = readHostDeviceMemoryBytes();
-    return { ready: bytes !== null || getPlatformHost().memory === null, bytes };
-  });
-  useEffect(() => {
-    if (hostRamState.ready) return;
-    let active = true;
-    void primeDeviceMemoryFromHost().then(bytes => {
-      if (active) setHostRamState({ ready: true, bytes });
-    });
-    return () => { active = false; };
-  }, [hostRamState.ready]);
   const saveStarted = useRef(false);
   const lookSaved = useRef(false);
   const live = useRef(true);
@@ -381,20 +367,18 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
   }, [awaiting, trialProgress, message]);
 
   const stepKey = step.kind === 'substitute' ? `${step.kind}:${step.refId}:${step.replacementId}` : step.kind;
-  const latest = useRef({ authoring, step, keepPhotos, hostRamState });
-  latest.current = { authoring, step, keepPhotos, hostRamState };
+  const latest = useRef({ authoring, step, keepPhotos });
+  latest.current = { authoring, step, keepPhotos };
   useEffect(() => {
     if (committing) return;
-    const { authoring: a, step: s, keepPhotos: setPhotos, hostRamState: ram } = latest.current;
+    const { authoring: a, step: s, keepPhotos: setPhotos } = latest.current;
     switch (s.kind) {
       case 'choose-size': a.chooseOneSizeForAll(); return;
       case 'try': {
-        if (!ram.ready) return;
         const desiredSize = a.settings?.size ?? HAND_BUILT_DEFAULTS.size;
         const keepFit = setPhotos.length > 0
           ? largestKeepableProjectMethodSize(desiredSize, setPhotos, {
             shadow: a.settings?.shadow ?? HAND_BUILT_DEFAULTS.shadow,
-            ramBytes: ram.bytes,
           })
           : null;
         setTried(true);
@@ -444,7 +428,7 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
         return;
       default: return;
     }
-  }, [stepKey, committing, hostRamState.ready]);
+  }, [stepKey, committing]);
 
   // After Use This Look accepted the samples, the proof arrives; save it once, which hands the look to the run.
   // Save is never repeated after it succeeded: the authoring state still holds the proof, and a second Save would
@@ -465,15 +449,14 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
   const activeShadow = activeSettings?.shadow ?? HAND_BUILT_DEFAULTS.shadow;
   const hasActiveLook = tried || Boolean(version);
   const currentKeepFit = useMemo(() => (
-    hasActiveLook && hostRamState.ready && keepPhotos.length > 0
-      ? largestKeepableProjectMethodSize({ width: activeWidth, height: activeHeight }, keepPhotos, { shadow: activeShadow, ramBytes: hostRamState.bytes })
+    hasActiveLook && keepPhotos.length > 0
+      ? largestKeepableProjectMethodSize({ width: activeWidth, height: activeHeight }, keepPhotos, { shadow: activeShadow })
       : null
-  ), [hasActiveLook, hostRamState.ready, hostRamState.bytes, keepPhotos, activeWidth, activeHeight, activeShadow]);
+  ), [hasActiveLook, keepPhotos, activeWidth, activeHeight, activeShadow]);
   const checkKeepableChoice = (nextSize: Size, nextShadow: HandBuiltMethodSettings['shadow'] | undefined) => {
     if (!keepPhotos.length) return null;
     const fit = largestKeepableProjectMethodSize(nextSize, keepPhotos, {
       shadow: nextShadow ?? HAND_BUILT_DEFAULTS.shadow,
-      ramBytes: hostRamState.bytes,
     });
     return fit.capped ? fit : null;
   };
@@ -489,8 +472,8 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
       setKeepSizeRefusal(null);
       return chips.revise(next, followsPhotos);
     },
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- checkKeepableChoice closes over keepPhotos and hostRamState.bytes.
-  }), [chips, keepPhotos, hostRamState.bytes]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- checkKeepableChoice closes over keepPhotos.
+  }), [chips, keepPhotos]);
 
   // Without the model the authoring view is idle: a press would save nothing and never end.
   // A look whose size cannot be kept on this device is never offered as ready.
@@ -544,8 +527,7 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
       const wanted = requestedTypedSize(words, activeSize);
       const fit = largestKeepableProjectMethodSize(wanted, keepPhotos, {
         shadow: authoring.settings.shadow,
-        ramBytes: hostRamState.bytes,
-      });
+        });
       if (fit.capped) {
         const reply = unkeepableSizeMessage(wanted, fit.size);
         setKeepSizeRefusal(reply);

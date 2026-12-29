@@ -2,86 +2,14 @@ import { prepareProjectMethodNativePixels, type ProjectMethodNativePixels } from
 import type { Compositor } from '@/engine/Compositor';
 import { aiMadeIn } from '@/lib/layer/aiMade';
 import { createDocument, type Document } from '@/model/Document';
-import { createRasterLayer, layerSourceSize } from '@/model/Layer';
+import { createRasterLayer } from '@/model/Layer';
 import type { LocalMethodCandidate } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { Size } from '@/lib/marketplace/types';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
-import { estimateProjectSnapshotBytes } from '@/lib/library/projectDocuments';
-import * as snapshotLimits from '@/lib/library/projectSnapshotLimits';
-import { readHostDeviceMemoryBytes } from '@/lib/platform/deviceMemoryBudget';
+import { estimateProjectSnapshotBytes, MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES } from '@/lib/library/projectDocuments';
 
-const GIB = 1024 ** 3;
-const WEB_NUMBERS_RAM_BYTES = 8 * GIB;
-const MIN_MAC_RAM_BYTES = 16 * GIB;
-const MAC_RAM_FRACTION = 1 / 8;
-const MAC_WINDOW_CAP_BYTES = 6 * GIB;
-const MAX_MAC_PROJECT_SNAPSHOT_RECORD_BYTES = 2 * GIB;
 /** Headroom for real photo titles, effects, and EXIF so a certified size never trips Keep's snapshot ceiling. */
 const KEEP_METADATA_HEADROOM_BYTES = 64 * 1024;
-
-interface ExpandedSnapshotLimits {
-  readonly MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES: number;
-  readonly MAX_PROJECT_SNAPSHOT_RECORD_BYTES: number;
-  readonly hasExpandedSnapshotRoom?: (ramBytes: number | null) => boolean;
-  readonly editableSnapshotTransientLimitBytes?: (ramBytes: number | null) => number;
-  readonly projectSnapshotRecordLimitBytes?: (ramBytes: number | null) => number;
-}
-
-export interface ProjectMethodDeviceSnapshotLimit {
-  readonly expanded: boolean;
-  /** Maximum total editable snapshot bytes (`estimateProjectSnapshotBytes(doc, 'editable')`) this device can keep. */
-  readonly totalBytes: number;
-  /** Maximum single-plane bytes when streaming one layer at a time (equals `totalBytes` on web / 8 GB). */
-  readonly planeBytes: number;
-}
-
-/**
- * Asks the device what editable snapshot size it can store: 640 MiB on browsers and 8 GB machines;
- * on desktop hosts with >= 16 GB RAM, reads the expanded room from `projectSnapshotLimits` (cx/mb-u5-bigproject).
- */
-export function projectMethodDeviceSnapshotLimit(
-  ramBytes: number | null = readHostDeviceMemoryBytes(),
-): ProjectMethodDeviceSnapshotLimit {
-  const limits = snapshotLimits as ExpandedSnapshotLimits;
-  const expanded = limits.hasExpandedSnapshotRoom
-    ? limits.hasExpandedSnapshotRoom(ramBytes)
-    : ramBytes !== null && ramBytes >= MIN_MAC_RAM_BYTES;
-  if (!expanded) {
-    const totalBytes = Math.min(limits.MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES, limits.MAX_PROJECT_SNAPSHOT_RECORD_BYTES);
-    return { expanded: false, totalBytes, planeBytes: totalBytes };
-  }
-  const room = Math.min(MAC_WINDOW_CAP_BYTES, Math.floor(ramBytes! * MAC_RAM_FRACTION));
-  const workingRoom = (webBytes: number, most = Infinity) =>
-    Math.max(webBytes, Math.min(most, room, Math.floor(webBytes * (ramBytes! / WEB_NUMBERS_RAM_BYTES))));
-  const totalBytes = limits.projectSnapshotRecordLimitBytes
-    ? limits.projectSnapshotRecordLimitBytes(ramBytes)
-    : workingRoom(limits.MAX_PROJECT_SNAPSHOT_RECORD_BYTES, MAX_MAC_PROJECT_SNAPSHOT_RECORD_BYTES);
-  const planeBytes = limits.editableSnapshotTransientLimitBytes
-    ? limits.editableSnapshotTransientLimitBytes(ramBytes)
-    : workingRoom(limits.MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES);
-  return { expanded: true, totalBytes, planeBytes };
-}
-
-/** True when an editable snapshot of `document` fits within this device's snapshot storage ceiling. */
-export function projectMethodDocumentFitsDevice(
-  document: Document,
-  ramBytes: number | null = readHostDeviceMemoryBytes(),
-  headroomBytes = 0,
-): boolean {
-  const limit = projectMethodDeviceSnapshotLimit(ramBytes);
-  const estimatedBytes = estimateProjectSnapshotBytes(document, 'editable');
-  if (!Number.isSafeInteger(estimatedBytes) || estimatedBytes < 0 || estimatedBytes + headroomBytes > limit.totalBytes) {
-    return false;
-  }
-  if (!limit.expanded) return true;
-  let largestPlane = document.width * document.height * 4;
-  for (const layer of document.layers) {
-    if (layer.type !== 'raster' && !layer.hasMask) continue;
-    const size = layerSourceSize(layer);
-    largestPlane = Math.max(largestPlane, size.w * size.h * 4);
-  }
-  return largestPlane + headroomBytes <= limit.planeBytes;
-}
 
 export interface ProjectMethodKeepPhoto {
   readonly width: number;
@@ -94,7 +22,6 @@ export interface ProjectMethodKeepSizeOptions {
   readonly shadow?: 'keep' | 'none' | 'remove' | 'add';
   readonly logo?: ResultLayout['logo'];
   readonly effects?: LocalMethodCandidate['effects'];
-  readonly ramBytes?: number | null;
   readonly headroomBytes?: number;
 }
 
@@ -105,8 +32,6 @@ export interface ProjectMethodKeepSizeResult {
   readonly size: Size | null;
   /** Estimated editable bytes of the heaviest photo at `desired`. */
   readonly worstBytesAtDesired: number;
-  /** Effective editable snapshot byte ceiling reported by this device. */
-  readonly limitBytes: number;
 }
 
 export function formatKeepableSize(size: Size): string {
@@ -139,14 +64,12 @@ export function largestKeepableProjectMethodSize(
   photos: readonly ProjectMethodKeepPhoto[],
   options: ProjectMethodKeepSizeOptions = {},
 ): ProjectMethodKeepSizeResult {
-  const ramBytes = options.ramBytes === undefined ? readHostDeviceMemoryBytes() : options.ramBytes;
-  const limit = projectMethodDeviceSnapshotLimit(ramBytes);
   const headroomBytes = options.headroomBytes ?? KEEP_METADATA_HEADROOM_BYTES;
   const validPhotos = photos.filter(photo => Number.isSafeInteger(photo.width) && Number.isSafeInteger(photo.height)
     && photo.width > 0 && photo.height > 0);
   if (!validPhotos.length || !Number.isSafeInteger(desired.width) || !Number.isSafeInteger(desired.height)
     || desired.width < 1 || desired.height < 1) {
-    return { capped: false, size: desired, worstBytesAtDesired: 0, limitBytes: limit.totalBytes };
+    return { capped: false, size: desired, worstBytesAtDesired: 0 };
   }
   // Deduplicate identical photo shapes and build each synthetic preimage once.
   const prepared: {
@@ -178,11 +101,11 @@ export function largestKeepableProjectMethodSize(
   }
   // Keep heaviest source footprints first; checking the heaviest shapes bounds every lighter shape too.
   prepared.sort((a, b) => b.weight - a.weight || (b.photo.width * b.photo.height - a.photo.width * a.photo.height));
-  const checkSet = prepared.slice(0, 8);
   const shadow = options.shadow ?? 'keep';
   const hasShadow = shadow === 'keep' || shadow === 'add';
+  let heaviest = prepared;
 
-  const evaluate = (output: Size): { readonly fits: boolean; readonly worstBytes: number } => {
+  const evaluate = (output: Size, checkSet = heaviest): { readonly fits: boolean; readonly worstBytes: number } => {
     let worstBytes = 0;
     let fits = true;
     for (const entry of checkSet) {
@@ -198,28 +121,23 @@ export function largestKeepableProjectMethodSize(
       const resultBytes = estimateProjectSnapshotBytes(document, 'editable') + entry.extraBeforeBytes;
       const neededBytes = Math.max(resultBytes, entry.originalBytes);
       if (neededBytes > worstBytes) worstBytes = neededBytes;
-      if (!Number.isSafeInteger(neededBytes) || neededBytes < 0 || neededBytes + headroomBytes > limit.totalBytes) {
+      if (!Number.isSafeInteger(neededBytes) || neededBytes < 0 || neededBytes + headroomBytes > MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES) {
         fits = false;
-      } else if (limit.expanded) {
-        let largestPlane = document.width * document.height * 4;
-        for (const layer of document.layers) {
-          if (layer.type !== 'raster' && !layer.hasMask) continue;
-          const size = layerSourceSize(layer);
-          largestPlane = Math.max(largestPlane, size.w * size.h * 4);
-        }
-        if (largestPlane + headroomBytes > limit.planeBytes) fits = false;
       }
     }
     return { fits, worstBytes };
   };
 
+  // A photo that no size makes keepable is refused on its own, as before; it does not hold the others back.
+  const keepable = prepared.filter(entry => evaluate(scaledKeepSize(desired, 1), [entry]).fits);
+  heaviest = (keepable.length ? keepable : prepared).slice(0, 8);
   const atDesired = evaluate(desired);
   if (atDesired.fits) {
-    return { capped: false, size: desired, worstBytesAtDesired: atDesired.worstBytes, limitBytes: limit.totalBytes };
+    return { capped: false, size: desired, worstBytesAtDesired: atDesired.worstBytes };
   }
   const currentLong = Math.max(desired.width, desired.height);
   if (currentLong <= 1 || !evaluate(scaledKeepSize(desired, 1)).fits) {
-    return { capped: true, size: null, worstBytesAtDesired: atDesired.worstBytes, limitBytes: limit.totalBytes };
+    return { capped: true, size: null, worstBytesAtDesired: atDesired.worstBytes };
   }
   let lo = 1;
   let hi = currentLong - 1;
@@ -232,7 +150,6 @@ export function largestKeepableProjectMethodSize(
     capped: true,
     size: scaledKeepSize(desired, lo),
     worstBytesAtDesired: atDesired.worstBytes,
-    limitBytes: limit.totalBytes,
   };
 }
 
@@ -279,7 +196,7 @@ export function projectMethodResultDocument(before: Document, layout: ResultLayo
   // Two native-size planes for a black shadow can put an otherwise editable camera photo over the limit.
   // Its visible coverage can live on the output grid while the subject and original stay at native size.
   if (shadow && !outputShadow && source.width * source.height > width * height
-    && !projectMethodDocumentFitsDevice(document)) {
+    && estimateProjectSnapshotBytes(document, 'editable') > MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES) {
     shadowAtOutputSize = true;
     shadow = createRasterLayer({ name: COPY.shadow, width, height, hasMask: true });
     document.layers = [...hidden, background, shadow, subject, ...(logo ? [logo] : [])];
