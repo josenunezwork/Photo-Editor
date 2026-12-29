@@ -1,0 +1,8 @@
+{
+  "lane": "mb-u5-exportcolor-export",
+  "files": [
+    "src/lib/image/jpegXmpOrientation.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "readExifOrientation is exported for the WebP reader; its body and every caller in the file are unchanged."
+}
