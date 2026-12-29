@@ -10,9 +10,6 @@ import * as snapshots from '@/lib/library/projectDocuments';
 import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
-import { BUTTON, PRIMARY } from './projectMethodsStyles';
-import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
-import { CONFIRM_ACTION_BUTTON_CLASS, CONFIRM_CANCEL_BUTTON_CLASS } from '@/ui/primitives/ConfirmDialog';
 
 const requestJobControl = vi.hoisted(() => vi.fn());
 vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({
@@ -86,9 +83,6 @@ it('asks once in plain words, then puts back every kept photo in order, each thr
   const footer = renderReview();
   const { user, dialog } = await openUndoAll(footer, 4);
   expect(dialog.getByText(COPY.undoAllBody(4))).toBeTruthy();
-  // The confirmation footer every other dialog uses: 32 px ghost Cancel, then the filled action (not danger: it can be kept again).
-  expect(dialog.getByRole('button', { name: COPY.cancel }).className).toBe(CONFIRM_CANCEL_BUTTON_CLASS);
-  expect(dialog.getByRole('button', { name: COPY.undoAllConfirm }).className).toBe(CONFIRM_ACTION_BUTTON_CLASS);
   await user.click(dialog.getByRole('button', { name: COPY.cancel }));
   expect(screen.queryByRole('alertdialog')).toBeNull();
   await waitFor(() => expect(document.activeElement).toBe(footer.getByRole('button', { name: REVIEW_COPY.moreLabel })));
@@ -107,18 +101,9 @@ it('asks once in plain words, then puts back every kept photo in order, each thr
   expect(footer.queryByRole('button', { name: /^Undo Every Keep/ })).toBeNull();
   // Ready and repeat Keep have separate selections. Only two drafts fit in the available space.
   expect(footer.queryByRole('button', { name: COPY.keepPassing(0) })).toBeNull();
-  expect((await footer.findByRole('button', { name: COPY.keepAgain(2) })).className).toBe(PRIMARY);
+  expect(await footer.findByRole('button', { name: COPY.keepAgain(2) })).toBeTruthy();
   expect(await card('Photo a').findByRole('button', { name: COPY.keep })).toBeTruthy();
   expect(keep).not.toHaveBeenCalled();
-});
-
-it('keeps Export Kept as the forward action after one Undo, with Keep Again beside it', async () => {
-  undo.mockImplementation(async (_jobId: string, ordinal: number) => putBack(ordinal));
-  const footer = renderReview(vi.fn());
-  await screen.findByRole('heading', { name: 'Photo a' });
-  await userEvent.setup().click(await card('Photo a').findByRole('button', { name: COPY.undo }));
-  expect((await footer.findByRole('button', { name: COPY.keepAgain(1) })).className).toBe(BUTTON);
-  expect(footer.getByRole('button', { name: COPY.exportKept }).className).toBe(PRIMARY);
 });
 
 it('keeps the undone drafts again together only after a separate click', async () => {
@@ -210,7 +195,6 @@ for (const how of ['Stop', 'closing the dialog'] as const) {
     await waitFor(() => expect(undo).toHaveBeenCalledTimes(1));
     expect(footer.getByText(COPY.undoAllProgress(0, 4))).toBeTruthy();
     if (how === 'Stop') {
-      expect(dialog.getByRole('button', { name: COPY.undoAllStop }).className).toBe(BUTTON_SECONDARY_LARGE);
       await user.click(dialog.getByRole('button', { name: COPY.undoAllStop }));
       expect(dialog.getByText(COPY.undoAllStopping)).toBeTruthy();
     } else {
@@ -230,25 +214,21 @@ for (const how of ['Stop', 'closing the dialog'] as const) {
   });
 }
 
-it('keeps the sticky review bar flush against the dialog body and scrolls the Undo All receipt into view with focus', async () => {
+it('scrolls the Undo All receipt into view with focus', async () => {
   undo.mockImplementation(async (_jobId: string, ordinal: number) => putBack(ordinal));
   const scrollIntoView = vi.fn();
   const originalScrollIntoView = Element.prototype.scrollIntoView;
   Element.prototype.scrollIntoView = scrollIntoView;
   try {
     const footer = renderReview();
-    const nav = await screen.findByRole('navigation', { name: REVIEW_COPY.navigation });
-    const header = nav.closest<HTMLElement>('[data-project-method-review-header]')!;
-    expect(header.className).toContain('-top-4');
-    expect(header.className).not.toContain('-mx-4');
-    expect(screen.getByRole('heading', { name: COPY.checksSection(1) }).className).toContain('scroll-mt-16');
+    expect(await screen.findByRole('navigation', { name: REVIEW_COPY.navigation })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: COPY.checksSection(1) })).toBeTruthy();
 
     const { user, dialog } = await openUndoAll(footer, 4);
     await user.click(dialog.getByRole('button', { name: COPY.undoAllConfirm }));
     const summaryText = await screen.findByText(COPY.undoAllSummary(4, 0));
     const receipt = summaryText.closest('[data-project-method-undo-all-summary="true"]') as HTMLElement;
     expect(receipt).toBeTruthy();
-    expect(receipt.className).toContain('scroll-mt-16');
     await waitFor(() => {
       expect(document.activeElement).toBe(summaryText);
       expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' });

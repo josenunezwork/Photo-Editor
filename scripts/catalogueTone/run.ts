@@ -16,7 +16,7 @@ import { analysePhotoStatistics, type PhotoStatistics } from '@/lib/automation/a
 import { mixedToneGroups, productToneGroup, subjectToneGroup } from '@/lib/marketplace/toneMatch';
 import type { ConsistencyMeasurement } from '@/lib/library/projectConsistencyStore';
 import type { MaskedToneRegion, ToneRenderer } from './browser';
-import { folderLight, measureLight } from './folderLight';
+import { folderLight, measureLight, showsTextPage } from './folderLight';
 import { catalogueToneDocument } from './toneDocument';
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -172,7 +172,7 @@ export async function runCatalogueTone(asked: Options, renderer: ToneRenderer) {
   // Comparable views and a named paper color are rules of their own.
   const byFolder = options.cohere && !views && !options.policy.target.backdrop;
   await mkdir(destination);
-  const entries: Array<{ id: string; captureIdentity?: string; sourceSha256?: string; approval?: ComparableViewApproval; before?: PhotoStatistics; backdrop?: PhotoStatistics | null; subject?: PhotoStatistics | null; light?: ConsistencyMeasurement; error?: string; elapsedMs: number }> = [];
+  const entries: Array<{ id: string; captureIdentity?: string; sourceSha256?: string; approval?: ComparableViewApproval; before?: PhotoStatistics; backdrop?: PhotoStatistics | null; subject?: PhotoStatistics | null; light?: ConsistencyMeasurement; textPage?: boolean; error?: string; elapsedMs: number }> = [];
   for (const name of names) {
     const start = performance.now(); const entry: typeof entries[number] = { id: name, elapsedMs: 0 }; entries.push(entry);
     const label = views?.get(name);
@@ -187,6 +187,7 @@ export async function runCatalogueTone(asked: Options, renderer: ToneRenderer) {
       const decoded = decodeSource(bytes); if (!decoded.ok) throw new Error(decoded.reason);
       if (options.cohere) entry.captureIdentity = decodedToneCaptureIdentity(decoded.source);
       if (byFolder) entry.light = measureLight(decoded.source);
+      entry.textPage = entry.light?.text ?? showsTextPage(decoded.source);
       const sample = await renderer.render(decoded.source, [], false, options.policy.target.backdrop?.region);
       if (effectiveComparableView(label, entry.approval)) {
         const matte = trustedMatte(decoded.source);
@@ -302,7 +303,7 @@ export async function runCatalogueTone(asked: Options, renderer: ToneRenderer) {
       const pngName = `${entry.id}.png`, projectName = `${entry.id}${PROJECT_FILE_EXTENSION}`;
       await writeFile(join(destination, pngName), png, { flag: 'wx' }); await writeFile(join(destination, projectName), deterministic, { flag: 'wx' });
       const held = light ? false : isComparable ? Boolean(subjectPlan?.held || paperPlan?.held) : planned.held;
-      result = { ...result, status: held ? 'held' : light?.look ? 'look' : 'ok', held, ...(light ? { change: 'corrected', look: light.look } : {}), png: pngName, pngSha256: hash(png), project: projectName, projectSha256: hash(deterministic), before: entry.before, after: rendered.statistics, backdropBefore: planned.backdropBefore, backdropAfter: rendered.backdropStatistics, operations, ...(light ? {} : { skipped: planned.skipped, uncertain: planned.uncertain, outlier: reference?.outlier ?? false }) };
+      result = { ...result, status: held ? 'held' : light?.look || entry.textPage ? 'look' : 'ok', held, ...(light ? { change: 'corrected', look: light.look } : entry.textPage ? { ...(operations.length || masked.length ? { change: 'corrected' } : {}), look: 'text-page' } : {}), png: pngName, pngSha256: hash(png), project: projectName, projectSha256: hash(deterministic), before: entry.before, after: rendered.statistics, backdropBefore: planned.backdropBefore, backdropAfter: rendered.backdropStatistics, operations, ...(light ? {} : { skipped: planned.skipped, uncertain: planned.uncertain, outlier: reference?.outlier ?? false }) };
       if (isComparable) {
         if (masked.some(region => region.id === 'subject')) subjectCorrections++;
         result = { ...result, comparableView: effectiveComparableView(views?.get(entry.id), entry.approval), subjectBefore: entry.subject ?? null,
@@ -323,7 +324,11 @@ export async function runCatalogueTone(asked: Options, renderer: ToneRenderer) {
   // What became of each photo, short enough to read on the screen.
   const photos = (results as { source: string; status: string; change?: string; look?: string | null; copy?: string; png?: string; error?: string }[])
     .map(({ source, status, change, look, copy, png, error }) => ({ source, status, ...(change ? { change, file: copy ?? png } : {}), ...(look ? { look } : {}), ...(error ? { error } : {}) }));
-  const summary = { count: results.length, succeeded: results.filter(r => (r as { status: string }).status === 'ok').length, ...(lights ? { look: results.filter(r => (r as { status: string }).status === 'look').length } : {}), held: results.filter(r => (r as { status: string }).status === 'held').length, failed: results.filter(r => (r as { status: string }).status === 'error').length, policy: proposed?.policy ?? options.policy, mixedLighting: proposed?.mixedLighting ?? false, ...(options.cohere ? { toneReferences: toneReferenceCounts(entries, references) } : {}), providerCalls: 0, spend: 0, ...(views ? { comparableViews: { eligiblePairs, subjectCorrections } } : {}), ...(lights ? { photos } : {}), results };
+  const looks = results.filter(r => (r as { status: string }).status === 'look').length;
+  const checked = (lights ? 'Light and color, compared with the other photos.'
+    : byFolder ? 'Light and color, averaged over each whole photo: too few photos share a plain background to compare that.'
+      : 'Light and color, by the rules in the file.') + ' Not looked at: outline, size, sharpness, logos or people.';
+  const summary = { count: results.length, succeeded: results.filter(r => (r as { status: string }).status === 'ok').length, ...(lights || looks ? { look: looks } : {}), held: results.filter(r => (r as { status: string }).status === 'held').length, failed: results.filter(r => (r as { status: string }).status === 'error').length, policy: proposed?.policy ?? options.policy, mixedLighting: proposed?.mixedLighting ?? false, ...(options.cohere ? { toneReferences: toneReferenceCounts(entries, references) } : {}), providerCalls: 0, spend: 0, ...(views ? { comparableViews: { eligiblePairs, subjectCorrections } } : {}), ...(lights || photos.some(({ look }) => look) ? { photos } : {}), checked, results };
   await writeFile(join(destination, 'summary.json'), JSON.stringify(summary, null, 2) + '\n', { flag: 'wx' });
   return summary;
 }

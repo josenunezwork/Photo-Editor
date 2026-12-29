@@ -1,6 +1,7 @@
 import { STORAGE_FULL_OPERATION, StorageFullError, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { saveIngestFileSnapshot } from '@/lib/library/bulkIngest';
+import { linkedFileFacts } from '@/lib/library/linkedSource';
 import { MAX_DOCUMENT_VERSIONS, mutateProjectTileReferences } from '@/lib/library/libraryDb';
 import { planCapacitySafeProjectDocumentVersionV1, planRestoreProjectDocumentVersionV1 } from '@/lib/library/libraryVersionActions';
 import type { ProjectChange, ProjectChangeUndo } from '@/lib/library/projectChangeUndo';
@@ -18,7 +19,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { recordedWrite } from '@/state/projectUndoStack';
 import { projectExportOriginalSource, readProjectExportOriginalSource } from './projectEditExport';
 import { projectUnsavedPhotoIds } from './projectEditorSession';
-import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
+import { PROJECT_LINKED_COPY, projectLinkedFailureMessage } from './projectLinkedCopy';
 import { followProjectPhotos } from './openPhotoFollowsProject';
 import { refreshProjectPhotoCache } from './saveProjectEdit';
 
@@ -44,7 +45,9 @@ const headOf = (ref: LibraryDocumentRef | undefined): string | null => ref?.sour
 function originalVersion(ref: LibraryDocumentRef): LibraryDocumentVersion | undefined {
   const replacement = readPhotoReplacement(ref);
   const epoch = photoReplacementEpoch(ref);
-  return ref.versions?.find(version => version.sourceByteHash !== undefined
+  // A photo that took a newer file keeps the earlier original as a version; its original is the file now.
+  const hash = linkedFileFacts(ref)?.hash;
+  return ref.versions?.find(version => version.sourceByteHash !== undefined && (hash === undefined || version.sourceByteHash === hash)
     && (!replacement || versionEpochInReplacement(replacement, version.id) === epoch));
 }
 
@@ -52,7 +55,7 @@ function originalVersion(ref: LibraryDocumentRef): LibraryDocumentVersion | unde
  * Puts one stored version in front and archives the head it replaces, in one write. The photo keeps the name it has
  * now. False, writing nothing, when the head or the version is not the one expected.
  */
-async function swapHead(projectId: string, createdAt: number, refId: string, from: string, to: string): Promise<boolean> {
+export async function swapHead(projectId: string, createdAt: number, refId: string, from: string, to: string): Promise<boolean> {
   const thumbnail = pixelsToLibraryThumbnail((await loadProjectDocumentFittedComposite(to, 192).catch(() => null))?.pixels ?? null);
   const written = await mutateProjectTileReferences(projectId, fresh => {
     const ref = fresh.documents.find(item => item.id === refId);
@@ -112,7 +115,7 @@ async function toOriginal(projectId: string, createdAt: number, refId: string): 
     }
     const source = projectExportOriginalSource(ref);
     if (!source) throw new LeftAlone(COPY.noOriginal);
-    return { refId, edit, original: await installFile(projectId, createdAt, ref, await readProjectExportOriginalSource(source)) };
+    return { refId, edit, original: await installFile(projectId, createdAt, ref, await readProjectExportOriginalSource(source, ref)) };
   });
   if (typeof outcome === 'string') throw new LeftAlone(outcome === 'editor-busy' ? COPY.busy : PROJECT_PHOTO_TAB_COPY[outcome]);
   return outcome;
@@ -158,7 +161,7 @@ export async function photosBackToOriginal(project: Pick<LibraryProject, 'id' | 
       if (move) moves.push(move);
     } catch (error) {
       const full = error instanceof StorageFullError ? error : storageFullErrorFor(error, STORAGE_FULL_OPERATION.savePhoto);
-      left.push({ layerName: photo.title, message: error instanceof LeftAlone ? error.message : full?.message ?? COPY.failed });
+      left.push({ layerName: photo.title, message: error instanceof LeftAlone ? error.message : full?.message ?? projectLinkedFailureMessage(error, COPY.failed) });
       if (full) break;
     }
   }

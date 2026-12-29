@@ -8,7 +8,6 @@ import type {
 import type { AgentPlanStepV1, AgentProposalV1 } from '@/lib/automation/agent/agentRunProtocol';
 import type { AgentOperationClassV1 } from '@/lib/automation/agent/operation/agentOperationAllowlist';
 import type { AgentRepairFailureContextEntryV1 } from '@/lib/automation/agent/review/agentRepairLoop';
-import type { AgentRunHistoryStore } from '@/lib/automation/agent/run/agentRunHistoryStore';
 import type { AgentRunPlanStateV1, AgentRunPlanViewV1 } from '@/lib/automation/agent/run/agentRunPlan';
 import type { AgentProposalStrengthReleaseV1 } from '@/lib/automation/agent/trust/agentProposalStrengthRelease';
 import type {
@@ -207,20 +206,6 @@ export type CanvasReplyOfferV1 =
       title: string;
       target: string;
     }>;
-
-/**
- * The read/append surface the workspace needs from the run-history ledger.
- * `AgentRunHistoryStore` satisfies it; tests inject a deterministic fake.
- * History is strictly best-effort: a store failure never affects a run.
- */
-export type AgentRunWorkspaceHistoryStore = Pick<
-  AgentRunHistoryStore,
-  'append' | 'list' | 'deleteEntry' | 'clearAll'
-> &
-  // IMP18 lane D — optional so every existing injected fake stays valid; a
-  // store without it simply keeps a stale ledger, which then fails its own
-  // proof and refuses rather than acting.
-  Partial<Pick<AgentRunHistoryStore, 'setRewindLedger'>>;
 
 /**
  * Every element this workspace hands focus to when a surface opens, closes,

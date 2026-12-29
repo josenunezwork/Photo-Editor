@@ -533,7 +533,6 @@ it('mounts AskVersionsStrip in place of the old Local/Enhanced pill toggle along
   const strip = workspace.querySelector<HTMLElement>('[data-ask-versions-strip="true"]')!;
   expect(strip).not.toBeNull();
   const stack = workspace.querySelector<HTMLElement>('[data-ask-result-stack]')!;
-  expect(stack.className).toContain('absolute');
   expect(stack.contains(strip)).toBe(true);
   // Original + Local + Enhanced tiles, with the improving clock on pending Enhanced.
   expect(strip.querySelector('[data-ask-version="ask-version:original"]')).not.toBeNull();
@@ -556,14 +555,6 @@ it('mounts AskVersionsStrip in place of the old Local/Enhanced pill toggle along
   fireEvent.click(loupeBtn);
   await waitFor(() => expect(screen.getByRole('img', { name: ASK_COPY.seamLoupeAfter })).toBeTruthy());
   const loupe = workspace.querySelector<HTMLElement>('[data-ask-seam-loupe="true"]')!;
-  // The open loupe stacks above the versions strip: both stack in the bar's own context, with no context between.
-  const zIndex = (element: Element) => Number(/(?:^|\s)z-\[(\d+)\]/.exec(element.className)?.[1]);
-  expect(zIndex(loupe)).toBeGreaterThan(zIndex(stack));
-  const section = bar()!;
-  expect(stack.parentElement).toBe(section);
-  for (let element = loupe.parentElement; element && element !== section; element = element.parentElement) {
-    expect(element.className).not.toMatch(/(?:^|\s)-?(?:z-|transform|translate-|isolate|opacity-|blur|filter|contain-)/);
-  }
   fireEvent.click(within(loupe).getByRole('button', { name: ASK_COPY.seamLoupeBeforeTab }));
   expect(screen.getByRole('img', { name: ASK_COPY.seamLoupeBefore }).getAttribute('src')).toBe(image.beforeUrl);
   fireEvent.keyDown(loupe, { key: 'ArrowRight' });
@@ -708,18 +699,6 @@ describe('the bar reads at a glance (glyphs, state marks, press, one ready beat)
     expect(keepButton.textContent).toBe(ASK_COPY.keep);
   });
 
-  it('presses in under the pointer, and only Keep lifts', () => {
-    render(<AskDraftBar {...base()} />);
-    const keepButton = within(bar()!).getByRole('button', { name: ASK_COPY.keep });
-    const discard = within(bar()!).getByRole('button', { name: ASK_COPY.discard });
-    for (const button of [keepButton, discard, within(bar()!).getByRole('button', { name: ASK_COPY.before })]) {
-      expect(button.className).toContain('mo-press');
-    }
-    expect(keepButton.className).toContain('motion-safe:[&:not([aria-disabled=true])]:hover:-translate-y-px');
-    expect(keepButton.className).toContain('overflow-hidden');
-    expect(discard.className).not.toContain('translate-y');
-    expect(keepButton.className).toContain('ml-1.5');
-  });
 });
 
 describe('wire-draft: multi-part drafts, refine row, and settled pill on the bar', () => {

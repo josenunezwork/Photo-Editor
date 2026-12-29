@@ -171,7 +171,7 @@ export function oneShape(photo: DecodedSource, policy: ConsistencyPolicy): OneSh
   if (!subject) return { ...nothing, verdict: 'held', reason: 'The backdrop is not plain, so the product cannot be placed without inventing scenery' };
   const onPhoto = (box: Box): Box => ({ x: box.x * step + frame.left, y: box.y * step + frame.top, width: box.width * step, height: box.height * step });
   const box = onPhoto(subject.box), whole = onPhoto(subject.whole);
-  if (subject.touches) return { ...nothing, subjectBox: box, verdict: 'held', reason: 'The product touches the edge of the photo' };
+  if (subject.touches) return { ...nothing, subjectBox: box, verdict: 'held', reason: 'The product touches the edge of the photo, or a line, shadow or cable beside it does' };
   const canvas = { width: policy.width, height: policy.height };
   const { transform, offCentre, smaller } = place(box, whole, photo, policy), { scale, translateX, translateY } = transform;
   const held = (reason: string, edges: OneShapeResult['edges'] = {}): OneShapeResult => ({ ...nothing, enlargement: scale, transform, subjectBox: box, edges, verdict: 'held', reason });

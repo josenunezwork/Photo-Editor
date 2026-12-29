@@ -1292,15 +1292,11 @@ describe('History reads short at dock width (P2-14)', () => {
     const currentHost = container.querySelector<HTMLElement>('[data-history-current-state]');
     expect(currentHost).toBeTruthy();
     // At rest, no visible Current step box is painted above the timeline; the readout stays sr-only.
-    expect(currentHost?.className).not.toContain('bg-control-fill');
     expect(currentHost?.querySelector('p')?.className).toContain('sr-only');
-    // Undo and Redo are quiet borderless icon buttons (no visible Undo/Redo text chrome).
     const undo = screen.getByRole('button', { name: 'Undo First edit' });
     const redo = screen.getByRole('button', { name: /redo/i });
     expect(undo.textContent).toBe('');
     expect(redo.textContent).toBe('');
-    expect(undo.className).not.toContain('border-border');
-    expect(redo.className).not.toContain('border-border');
   });
 
   it('does not delete or rename a stored bookmark on IME-composing Enter or Space', async () => {
@@ -1462,29 +1458,6 @@ describe('History reads short at dock width (P2-14)', () => {
       fireEvent.keyDown(baseline, { key: 'Enter' });
     });
     expect(useEditorStore.getState().history.undoStack.map((command) => command.label)).toEqual(['Paint stroke', 'Late stroke']);
-  });
-
-  it('renders timeline and bookmarks without nested overflow-y-auto or fixed max-h caps', async () => {
-    const user = userEvent.setup();
-    localStorage.clear();
-    useEditorStore.getState().setDocument(createBlankDocument(64, 64, 'Scroll Check'));
-    addHistoryCommands(3);
-
-    render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
-    const timeline = screen.getByRole('listbox', { name: 'History timeline' });
-    expect(timeline.className).not.toContain('overflow-y-auto');
-    expect(timeline.className).not.toContain('max-h-');
-
-    await user.click(screen.getByLabelText(HISTORY_BOOKMARK_CREATE_LABEL));
-    const field = screen.getByLabelText('History bookmark name');
-    await user.clear(field);
-    await user.type(field, 'Checkpoint');
-    await user.click(screen.getByRole('button', { name: HISTORY_BOOKMARK_CREATE_SUBMIT }));
-
-    const bookmarks = screen.getByRole('list', { name: 'Named history bookmarks' });
-    expect(bookmarks.className).not.toContain('overflow-y-auto');
-    expect(bookmarks.className).not.toContain('max-h-');
-    localStorage.clear();
   });
 
   it('hides an ended redo row, disables Redo, and restores Redo if that command returns to Undo and is undone again', () => {

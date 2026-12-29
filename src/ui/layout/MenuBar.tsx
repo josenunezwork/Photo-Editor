@@ -433,7 +433,7 @@ export function MenuBar() {
   const projectUndoMenu = useSyncExternalStore(subscribeProjectUndoMenu, getProjectUndoMenu);
   const projectExportTwin = useSyncExternalStore(subscribeProjectExportTwin, getProjectExportTwin);
   const projectSteps = useProjectSteps(projectUndoMenu?.projectId ?? null, projectUndoMenu?.createdAt ?? null);
-  const projectUndoLabel = projectSteps.undo && (projectSteps.undo.field === 'removal' ? 'Can’t Undo ' : 'Undo ') + projectChangeName(projectSteps.undo);
+  const projectUndoLabel = projectSteps.undo && (projectSteps.undo.field === 'cannot' ? 'Can’t Undo ' : 'Undo ') + projectChangeName(projectSteps.undo);
   const projectUndoStuck = projectSteps.undo === null || projectSteps.stuck;
   const projectRedoName = projectSteps.redo && projectChangeName(projectSteps.redo);
   const compareEffectsEnabled = useEditorStore((state) => state.compareEffectsEnabled);

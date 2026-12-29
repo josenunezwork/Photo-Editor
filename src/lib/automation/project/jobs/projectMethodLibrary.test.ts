@@ -536,7 +536,7 @@ it('refuses publication when the prepared photo is renamed after the marker is w
     const written = await write(data);
     await mutateProject(s.project.id, current => ({
       ...current, documents: current.documents.map(ref => ref.id === data.priorRef.id ? { ...ref, title: 'Renamed during Keep' } : ref),
-    }));
+    }), 'not-the-person');
     return written;
   });
   expect(await keepProjectMethodResults('method-job', [0], { ...s.ports, prepareKeep })).toEqual(['not-kept']);
@@ -844,7 +844,7 @@ it('refuses a head changed during capture and compensates only its own History c
   const s = await setup();
   s.captureSnapshot.mockImplementationOnce(async () => {
     await mutateProject(s.project.id, project => ({ ...project, updatedAt: project.updatedAt + 1,
-      documents: project.documents.map((ref, i) => i === 0 ? { ...ref, revisionAtAdd: 2 } : ref) }));
+      documents: project.documents.map((ref, i) => i === 0 ? { ...ref, revisionAtAdd: 2 } : ref) }), 'not-the-person');
     return { tileDocumentId: 'new-candidate', estimatedBytes: 1000, fidelity: 'editable' as const };
   });
   expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['not-kept']);
@@ -1052,7 +1052,7 @@ it('recovers a committed Undo without a Jobs acknowledgement after the photo cha
     throw new Error('Lost the acknowledgement after Undo');
   } };
   expect(await undoProjectMethodResult('method-job', 0, ports)).toBe('uncertain');
-  await mutateProject(s.project.id, project => ({ ...project, documents: project.documents.map((ref, i) => i ? ref : { ...ref, revisionAtAdd: 999 }) }));
+  await mutateProject(s.project.id, project => ({ ...project, documents: project.documents.map((ref, i) => i ? ref : { ...ref, revisionAtAdd: 999 }) }), 'not-the-person');
   const reopened = new AutomationJobsDatabase({ indexedDb: s.indexedDb, databaseName: s.databaseName });
   expect((await reopened.listItems('method-job')).items[0]?.methodKeep?.state).toBe('undone');
   expect((await loadProject(s.project.id))!.documents[0]!.revisionAtAdd).toBe(999);
@@ -1560,7 +1560,7 @@ it('fences Keep against the captured row, so a concurrent rename is neither over
   vi.spyOn(s.database, 'writeMethodPublicationData').mockImplementationOnce(async data => {
     const ok = await write(data);
     await mutateProject(s.project.id, project => ({ ...project, updatedAt: project.updatedAt + 1,
-      documents: project.documents.map((ref, i) => i === 0 ? { ...ref, title: 'Renamed elsewhere' } : ref) }));
+      documents: project.documents.map((ref, i) => i === 0 ? { ...ref, title: 'Renamed elsewhere' } : ref) }), 'not-the-person');
     return ok;
   });
   // The confirmed no-op retires the prepared receipt and intent together, so the result stays keepable.
@@ -1597,7 +1597,7 @@ it('clears import provenance on Keep and restores the exact untouched snapshot p
     ...project,
     updatedAt: project.updatedAt + 1,
     documents: project.documents.map((ref, index) => index === 0 ? { ...ref, sourceByteHash, importedSnapshot } : ref),
-  }));
+  }), 'not-the-person');
   const before = structuredClone((await loadProject(s.project.id))!.documents[0]!);
   const beforeThumbnail = await libraryThumbnailDataUrl(before.thumbnail);
 
@@ -1629,7 +1629,7 @@ it('clears sourceByteHash when Keep promotes a handle-backed photo and restores 
     ...project,
     updatedAt: project.updatedAt + 1,
     documents: project.documents.map((ref, index) => index === 0 ? { ...ref, sourceByteHash } : ref),
-  }));
+  }), 'not-the-person');
   const before = structuredClone((await loadProject(s.project.id))!.documents[0]!);
 
   expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
@@ -1664,7 +1664,7 @@ it.each(['rating', 'title', 'sourceByteHash', 'importedSnapshot'] as const)(
       ...project,
       updatedAt: project.updatedAt + 1,
       documents: project.documents.map((ref, index) => index === 0 ? { ...ref, sourceByteHash, importedSnapshot } : ref),
-    }));
+    }), 'not-the-person');
     expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
     const keptBeforeMutation = (await loadProject(s.project.id))!.documents[0]!;
     expect(keptBeforeMutation.source.kind).toBe('snapshot');
@@ -1686,7 +1686,7 @@ it.each(['rating', 'title', 'sourceByteHash', 'importedSnapshot'] as const)(
           },
         };
       }),
-    }));
+    }), 'not-the-person');
     const mutated = (await loadProject(s.project.id))!.documents[0]!;
     const editorDocument = useEditorStore.getState().document;
 
@@ -1713,7 +1713,7 @@ it('does not retain a mismatched importedSnapshot provenance on Undo', async () 
     documents: project.documents.map((ref, index) => index === 0
       ? { ...ref, sourceByteHash, importedSnapshot: mismatchedImportedSnapshot }
       : ref),
-  }));
+  }), 'not-the-person');
   expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
   expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
   const restored = (await loadProject(s.project.id))!.documents[0]!;
@@ -1792,7 +1792,7 @@ describe('projectMethodLibrary.folder', () => {
         if (index !== 0) return ref;
         const { originalFolder: _dropped, ...rest } = ref;
         return rest;
-      }) }));
+      }) }), 'not-the-person');
     const lost = await row(s.project.id);
     expect(await undoProjectMethodResult('method-job', 0, s.ports)).not.toBe('undone');
     expect(await row(s.project.id)).toEqual(lost);
@@ -2197,7 +2197,7 @@ describe('projectMethodLibrary.undoLinkedOriginal', () => {
   });
 });
 
-it('undoes a kept Look after the photo was opened (lastOpenedAt and openCount are not edits)', async () => {
+it('undoes a kept Look after the photo was opened and its file noted (lastOpenedAt, openCount and linkedFile are not edits)', async () => {
   const s = await setup();
   expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
   const openedAt = Date.now() + 5_000;
@@ -2206,9 +2206,9 @@ it('undoes a kept Look after the photo was opened (lastOpenedAt and openCount ar
     lastOpenedAt: openedAt,
     openCount: (project.openCount ?? 0) + 1,
     documents: project.documents.map((ref, i) => i === 0
-      ? { ...ref, lastOpenedAt: openedAt, openCount: (ref.openCount ?? 0) + 1 }
+      ? { ...ref, lastOpenedAt: openedAt, openCount: (ref.openCount ?? 0) + 1, linkedFile: { size: 1, modified: 1 } }
       : ref),
-  }));
+  }), 'not-the-person');
   expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
   const restored = (await loadProject(s.project.id))!.documents[0]!;
   expect(restored.source).toEqual(s.project.documents[0]!.source);

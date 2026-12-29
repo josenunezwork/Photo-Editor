@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { initializeCanvas } from 'ag-psd';
 import { beforeAll, describe, expect, it } from 'vitest';
 
+import { writeLayeredPsd } from '@/../scripts/bench/compat/writers';
 import { decodeTiff } from '@/lib/image/tiffDecoder';
 import { classifyFileName, readHandleMeta, readSnapshot } from './bulkIngestRead';
 
@@ -81,4 +82,18 @@ describe('project import of a TIFF with Photoshop layers', () => {
     expect(Buffer.from(snap.composite!.data.buffer, snap.composite!.data.byteOffset, snap.composite!.data.byteLength).equals(Buffer.from(decoded.data))).toBe(true);
     expect((await readHandleMeta(new File([flatBytes], 'scan.tif'), 'raster')).layerCount).toBe(1);
   });
+});
+
+it.each([
+  ['a CMYK Photoshop file as its finished picture', 4, [90, 80, 70, 255], [250, 90, 40, 255], ['Picture'], [90, 80, 70, 255]],
+  ['an RGB Photoshop file with its layers', 3, [90, 80, 70], [250, 90, 40], ['Ground'], [250, 90, 40, 255]],
+] as const)('copies %s into a project', async (_what, mode, picture, ground, names, pixel) => {
+  const bytes = writeLayeredPsd({
+    width: 1, height: 1, depth: 8, mode, picture: picture.map((value) => [value]),
+    layers: [{ name: 'Ground', left: 0, top: 0, width: 1, height: 1, planes: [...ground, 255].map((value) => [value]) }],
+  });
+  const snap = await readSnapshot(new File([new Uint8Array(bytes)], 'print.psd'), 'photoshop');
+  expect(snap.document.layers.map(({ name }) => name)).toEqual(names);
+  expect(Array.from(snap.readLayerPixels(snap.document.layers[0]!)!.data)).toEqual(pixel);
+  expect(Array.from(snap.composite!.data)).toEqual([90, 80, 70, 255]);
 });

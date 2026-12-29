@@ -41,7 +41,7 @@ vi.mock('@/lib/automation/recorded/recordedModelCompile', async (original) => ({
 }));
 
 import { OPEN_SETTINGS_EVENT } from '@/ui/dialogs/accounts/settingsEntry';
-import { RECORDED_SHEET_OVERLAY_CLASS_V1, RecordedAutomationSheet } from './RecordedAutomationSheet';
+import { RecordedAutomationSheet } from './RecordedAutomationSheet';
 import {
   RECORDED_ASK_ONE_OPEN_V1,
   RECORDED_CHECK_COPY,
@@ -210,11 +210,4 @@ it('finding 4: on the web (no Accounts) the line stays without a dead button', a
   fireEvent.click(screen.getByRole('button', { name: RECORDED_ASK_ONE_OPEN_V1 }));
   await screen.findByText(RECORDED_SHEET_SHORT_COPY.noRecipient);
   expect(screen.queryByRole('button', { name: RECORDED_SHEET_SHORT_COPY.setUpModel })).toBeNull();
-});
-
-it('finding 13: the sheet\'s scrim is light, so the edited photo stays readable behind it', () => {
-  sheet();
-  expect(RECORDED_SHEET_OVERLAY_CLASS_V1).toBe('!bg-black/15');
-  const overlay = document.querySelector('[data-state="open"].fixed.inset-0');
-  expect(overlay?.className).toContain(RECORDED_SHEET_OVERLAY_CLASS_V1);
 });

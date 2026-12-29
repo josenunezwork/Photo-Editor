@@ -14,7 +14,7 @@ describe('project edited export', () => {
   it('reports denied read permission as the reason the linked original is unavailable', async () => {
     const getFile = vi.fn();
     const handle = { queryPermission: async () => 'denied', requestPermission: async () => 'denied', getFile } as unknown as FileSystemFileHandle;
-    await expect(readProjectExportOriginal(handle)).rejects.toThrow(PROJECT_LINKED_COPY.exportReadDenied);
+    await expect(readProjectExportOriginal(handle, { source: { kind: 'handle', handle } } as LibraryDocumentRef)).rejects.toThrow(PROJECT_LINKED_COPY.exportReadDenied);
     expect(getFile).not.toHaveBeenCalled();
   });
 
