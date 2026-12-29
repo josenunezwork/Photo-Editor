@@ -244,6 +244,25 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   earlierExportFiles: (names: readonly string[]) => names.length === 1
     ? `1 file from an earlier export is still in the folder: ${quotedNames(names)}.`
     : `${countNoun(names.length, 'file')} from an earlier export are still in the folder: ${quotedNames(names)}.`,
+  /** Asked once a folder is picked for "Changed", when that folder needs other photos than the ones chosen. */
+  pickedFolder: {
+    neededTitle: (folder: string, count: number) => `“${folder}” needs ${countNoun(count, 'photo')}`,
+    currentTitle: (folder: string) => `“${folder}” is up to date`,
+    unknownTitle: (folder: string) => `No known export in “${folder}”`,
+    unknownMeaning: 'The app does not know what this project wrote there, so it cannot say what changed since.',
+    meaning: (when: string, changed: number, added: number, unsure: number) => [
+      `Last written ${when}.`,
+      changed + added + unsure === 0 ? 'Nothing in it changed since.' : '',
+      changed > 0 ? `${countNoun(changed, 'photo')} in it changed since.` : '',
+      added > 0 ? `${countNoun(added, 'photo')} came to the project since.` : '',
+      unsure > 0 ? `For ${countNoun(unsure, 'photo')} the app cannot tell, so ${unsure === 1 ? 'it goes' : 'they go'} too.` : '',
+    ].filter(Boolean).join(' '),
+    chosen: (count: number) => `You chose the ${countNoun(count, 'photo')} changed since the last export, whichever folder that went to.`,
+    cancel: 'Cancel',
+    exportChosen: (count: number) => `Export the ${countText(count)} Chosen`,
+    exportNeeded: (count: number) => `Export ${countNoun(count, 'Photo', 'Photos')}`,
+    exportAll: (count: number) => `Export All ${countText(count)}`,
+  },
   replaceQuestion: {
     title: (count: number) => count === 1 ? 'Replace a file that may be yours?' : `Replace ${countNoun(count, 'file')} that may be yours?`,
     meaning: (count: number) => `${count === 1

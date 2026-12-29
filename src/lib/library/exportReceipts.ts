@@ -44,6 +44,24 @@ const database = () => shared ??= createIndexedDbEnvelope({
 });
 const ask = <T>(request: IDBRequest<T>): Promise<T> => idbRequestResult(request, FAILED);
 
+function digestsByName(groups: readonly (readonly FileRow[])[]): ReadonlyMap<string, ReadonlySet<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const row of groups.flat()) {
+    const set = out.get(row.name) ?? new Set<string>();
+    set.add(row.sha256);
+    out.set(row.name, set);
+  }
+  return out;
+}
+
+/** Every folder with receipts: its name, and its files as `list` gives them. No folder is opened, so nothing asks for access. */
+export async function listExportFolders(): Promise<readonly { readonly name: string; readonly files: ReadonlyMap<string, ReadonlySet<string>> }[]> {
+  const { folders, files } = await database().transact([FOLDERS, FILES], 'readonly', async tx => ({
+    folders: await ask<FolderRow[]>(tx.objectStore(FOLDERS).getAll()), files: await ask<FileRow[]>(tx.objectStore(FILES).getAll()),
+  }));
+  return folders.map(({ id, name }) => ({ name, files: digestsByName([files.filter(file => file.folder === id)]) }));
+}
+
 /** The receipts of one folder. Two windows can give a folder two rows; both are read. */
 export function openFolderReceipts(directory: FileSystemDirectoryHandle): FolderReceipts {
   let known = null as Promise<string[]> | null;
@@ -81,15 +99,7 @@ export function openFolderReceipts(directory: FileSystemDirectoryHandle): Folder
       if (ids.length === 0) return new Map();
       const rows = await database().transact(FILES, 'readonly', tx =>
         Promise.all(ids.map(id => ask<FileRow[]>(tx.objectStore(FILES).getAll(IDBKeyRange.bound([id, ''], [id, '\uffff']))))));
-      const out = new Map<string, Set<string>>();
-      for (const group of rows) {
-        for (const row of group) {
-          const set = out.get(row.name) ?? new Set<string>();
-          set.add(row.sha256);
-          out.set(row.name, set);
-        }
-      }
-      return out;
+      return digestsByName(rows);
     },
   };
 }
