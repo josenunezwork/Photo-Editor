@@ -98,7 +98,7 @@ export function parseListTable(raw: string): ListTable {
 }
 
 const HEADINGS: Readonly<Record<ListColumn, readonly string[]>> = {
-  code: ['sku', 'variant sku', 'product sku', 'item sku', 'code', 'product code', 'item code', 'item number', 'item no', 'item', 'part number', 'part no', 'model', 'model number', 'style', 'style number', 'article', 'ref', 'reference', 'id', 'barcode', 'ean', 'upc', 'gtin', 'handle'],
+  code: ['sku', 'variant sku', 'product sku', 'item sku', 'code', 'product code', 'item code', 'item number', 'item no', 'item', 'part number', 'part no', 'model', 'model number', 'style', 'style number', 'article', 'article number', 'article no', 'number', 'ref', 'reference', 'id', 'barcode', 'ean', 'upc', 'gtin', 'handle'],
   name: ['name', 'product name', 'product', 'title', 'product title', 'item name', 'description', 'item description'],
   variant: ['colour', 'color', 'variant', 'finish', 'option', 'option1 value', 'option 1 value', 'colourway', 'colorway', 'size', 'material'],
   files: ['file', 'files', 'file name', 'file names', 'filename', 'filenames', 'photo', 'photos', 'photo file names', 'image', 'images', 'image file', 'image src', 'variant image', 'image url', 'picture', 'pictures'],

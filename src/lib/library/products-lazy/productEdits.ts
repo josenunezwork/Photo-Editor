@@ -194,9 +194,12 @@ export function placeProducts(project: LibraryProject, placements: readonly Prod
     const index = at.get(product.id);
     if (index === undefined) { at.set(product.id, products.length); products.push(product); } else products[index] = overStored(products[index], product);
   }
+  const codes = new Map(readProductSheet(project).products.map(row => [row.id, row.code]));
   return editPhotos(withSheet(project, products, rawShots(project)), ids, photo => {
     const { product, earlierCode } = byPhoto.get(photo.id)!;
-    return onPhoto(photo, product, earlierCode);
+    // The code of the product it leaves is not its own: kept, exports would file the photo under that number.
+    const leaving = codes.get(familyIdOf(photo) ?? '');
+    return onPhoto(photo, product, leaving !== undefined && photo.product?.sku === leaving ? leaving : earlierCode);
   });
 }
 

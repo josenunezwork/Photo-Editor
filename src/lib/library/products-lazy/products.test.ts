@@ -138,6 +138,7 @@ describe('product list', () => {
   it('reads tabs, no headings, inch marks, an unclosed quote and the Windows alphabet', () => {
     const tabs = parseListTable('WT-1\tWalnut Tray 12" wide\nWT-2\tOak Tray 10" wide\n');
     expect(guessListColumns(tabs)).toMatchObject({ hasHeadings: false, mapping: { code: 0, name: 1 } });
+    expect(guessListColumns(parseListTable('Number,Name,Color,Price\n0815,Vase,Blue,"9,90"\n')).mapping).toMatchObject({ code: 0, name: 1, variant: 2 });
     expect(tabs.rows[0]![1]).toBe('Walnut Tray 12" wide');
     expect(parseListTable('sku,name\n1,"Tray\n2,Bowl').rows).toHaveLength(3);
     expect(decodeListBytes(new Uint8Array([0x47, 0x72, 0xfc, 0x6e]))).toBe('Grün');
@@ -178,6 +179,13 @@ describe('product list', () => {
     expect(next.productSheet!.products.map(row => row.name)).toEqual(['Apple', 'Bean', 'Corn']);
     const again = planPlacements(next, [], [{ key: 'x', line: 2, name: 'Apple Pie', code: 'a-1', files: [] }], new Map());
     expect(again[0]!.product).toEqual({ id: 'stem:a', name: 'Apple Pie', code: 'a-1' });
+  });
+
+  it('gives a photo the number of the product a list moves it to', () => {
+    const in1 = { productFamily: { kind: 'family' as const, id: 'list:1', label: 'Vase' }, product: { sku: '4958' } };
+    const start = placeProducts(project([photo('1', 'a', in1), photo('2', 'b', { ...in1, product: { sku: 'OWN' } })]), [{ product: { id: 'list:1', name: 'Vase', code: '4958' }, photoIds: [], earlierCode: null }]);
+    const moved = placeProducts(start, [{ product: { id: 'list:2', name: 'Oil', code: '4702' }, photoIds: ['1', '2'], earlierCode: '4702' }]);
+    expect(moved.documents.map(ref => ref.product?.sku)).toEqual(['4702', 'OWN']);
   });
 
   it('writes cells a spreadsheet cannot run, and reads its own list back', () => {
