@@ -1,4 +1,4 @@
-import { useCallback, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { clsx } from 'clsx';
 
 import { fittedLeftOutText } from '@/lib/effect/fittedSteps';
@@ -16,7 +16,7 @@ import { Checkbox, Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBMIT_REASON_CLASS, DIALOG_WIDTH_LG } from '@/ui/primitives/dialogLayout';
 import { PhotoArches } from '@/ui/primitives/PhotoArches';
 import { isProjectShopReadyRunning, SHOP_READY_RUNNING_REFUSAL, subscribeProjectShopReady } from '@/ui/projects/shop-ready-lazy/shopReadyRunState';
-import { giveEditToPhotos, photoRefusal } from './giveEdit';
+import { giveEditToPhotos, photoRefusal, wordsThatGo } from './giveEdit';
 import { GIVE_EDIT_COPY as COPY } from './giveEditCopy';
 import { forgetGivenEdit, rememberGivenEdit } from './givenEdits';
 import { PhotoChoice } from './PhotoChoice';
@@ -50,12 +50,23 @@ function GiveEditBody({ onClose, open, project, request }: { onClose: () => void
   });
   const items = copied.items.filter((item) => (item.bound === null ? !left.has(adjustmentPartOf(item.node.type)) : added.has(item)));
   const putOn = (copied.putOn ?? []).filter((thing) => !leftOn.has(thing));
+  /** By photo, the words that go if the edit is given; null until the photos were looked at. */
+  const [going, setGoing] = useState<ReadonlyMap<string, readonly string[]> | null>(copied.putOn?.length ? null : new Map());
+  useEffect(() => {
+    let isLatest = true;
+    const chosen = (copied.putOn ?? []).filter((thing) => !leftOn.has(thing));
+    // What cannot be read here is named in the result.
+    void wordsThatGo(rows.filter(({ refusal }) => !refusal).map(({ photo }) => photo), chosen).catch(() => new Map<string, string[]>())
+      .then((words) => { if (isLatest) setGoing(words); });
+    return () => { isLatest = false; };
+  }, [copied.putOn, leftOn, rows]);
+  const wordsGoing = COPY.wordsOn(rows.flatMap(({ photo: { id, title } }) => (ticked.has(id) ? going?.get(id) ?? [] : []).map((words) => ({ title, reason: COPY.wordsGo(words) }))));
   const shopReadyRunning = useSyncExternalStore(
     subscribeProjectShopReady,
     useCallback(() => isProjectShopReadyRunning(project.id), [project.id]),
   );
   const isAllTicked = willing.length > 0 && willing.every((id) => ticked.has(id));
-  const refusal = shopReadyRunning ? SHOP_READY_RUNNING_REFUSAL : !actions ? COPY.unavailable : items.length + putOn.length === 0 ? COPY.nothingChosen : ticked.size === 0 ? COPY.noPhotos : null;
+  const refusal = shopReadyRunning ? SHOP_READY_RUNNING_REFUSAL : !actions ? COPY.unavailable : items.length + putOn.length === 0 ? COPY.nothingChosen : ticked.size === 0 ? COPY.noPhotos : going === null ? COPY.looking : null;
 
   const stop = () => {
     run?.abort.abort();
@@ -132,6 +143,7 @@ function GiveEditBody({ onClose, open, project, request }: { onClose: () => void
                 onChange={() => setLeftOn((current) => toggled(current, thing))} />
             ))}
             {copied.putOn?.length ? <p className="col-span-2 pt-1 text-[11px] leading-4 text-secondary">{COPY.putOnPlace}</p> : null}
+            <div aria-live="polite" className="col-span-2 text-[11px] leading-4 text-primary">{wordsGoing.map((line) => <p className="pt-1" key={line}>{line}.</p>)}</div>
             {copied.leftBehind ? <p className="col-span-2 pt-1 text-[11px] leading-4 text-secondary">{fittedLeftOutText(copied.leftBehind)}.</p> : null}
           </fieldset>
           <fieldset>

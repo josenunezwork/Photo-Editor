@@ -35,6 +35,14 @@ export const GIVE_EDIT_COPY = {
   parts: 'What to give',
   putOn: { badge: 'Badge', words: 'Words', shape: 'Shape', picture: 'Picture' },
   putOnPlace: 'On each photo in the same corner and as large. One that is there already is replaced.',
+  looking: 'Looking at what is on the photos',
+  wordsGo: (words: string): string => `“${shortenName(words, 40)}” goes`,
+  wordsWent: (words: string): string => `“${shortenName(words, 40)}” was replaced`,
+  /** Whose words go or went, for the first few of them. */
+  wordsOn: (photos: readonly { readonly title: string; readonly reason: string }[]): string[] => {
+    const lines = photosByReason(photos);
+    return lines.length <= NAMES_SHOWN ? lines : [...lines.slice(0, NAMES_SHOWN), `And ${countText(lines.length - NAMES_SHOWN)} more`];
+  },
   late: (photos: number, from: string): string => `${countNoun(photos, 'new photo')} without the edit from “${shortenName(from, 28)}”`,
   lateGive: (photos: number): string => (photos === 1 ? 'Give It the Edit…' : 'Give Them the Edit…'),
   already: 'Already has this edit',

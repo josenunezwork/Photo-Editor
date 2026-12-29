@@ -9,6 +9,7 @@ import { readLinkedFile } from '@/lib/library/linkedSource';
 import type { ProjectChange, ProjectChangeUndo } from '@/lib/library/projectChangeUndo';
 import { findArchivedHeadVersion, planLinkedHeadAgain, planProjectHeadRevert, projectRevertLinkHoldsOriginal, type ProjectHeadRevertReceipt } from '@/lib/library/projectHeadRevert';
 import { projectPhotoHead } from '@/lib/library/projectPhotoHead';
+import { loadProjectDocumentSnapshotHeaders } from '@/lib/library/projectDocuments';
 import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { LayersLeftOutError, reasonLeftAlone } from '@/lib/project/layersLeftOut';
@@ -21,7 +22,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore, type DocumentIsolationToken } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { documentWithPutOn, drawPutOn, loadFontsOf } from '@/ui/dialogs/putOnPhoto';
+import { documentWithPutOn, drawPutOn, loadFontsOf, wordsGivingWay } from '@/ui/dialogs/putOnPhoto';
 import { recordProjectDocumentCommit } from '@/ui/projects/projectDocumentLinkage';
 import { photosByReason } from '@/ui/projects/photosByReason';
 import { projectEditorSession, projectSessionHasUnsavedEdit } from '@/ui/projects/projectEditorSession';
@@ -279,25 +280,40 @@ export async function editPhotos(run: PhotosEditRun, createOffscreen: () => Prom
     notes: photosByReason(inOrder(said).flatMap(({ notes, title }) => [...notes].map((reason) => ({ title, reason })))) };
 }
 
+/** By photo, the words `putOn` would replace there, read from the stored layers without a pixel. A linked file has none the app could read this fast. */
+export async function wordsThatGo(photos: readonly LibraryDocumentRef[], putOn: readonly PutOnPhoto[]): Promise<ReadonlyMap<string, readonly string[]>> {
+  if (putOn.length === 0) return new Map();
+  const stored = photos.flatMap(({ id, source }) => (source.kind === 'snapshot' ? [{ id, tiles: source.tileDocumentId }] : []));
+  const [headers] = await Promise.all([loadProjectDocumentSnapshotHeaders(stored.map(({ tiles }) => tiles)), loadFontsOf(putOn)]);
+  return new Map(stored.flatMap(({ id, tiles }) => {
+    const document = headers.get(tiles)?.document, words = document ? wordsGivingWay(document, putOn) : [];
+    return words.length > 0 ? [[id, words] as const] : [];
+  }));
+}
+
 /** Gives the copied adjustments, and what was put on the photo they come from, to photos. */
 export async function giveEditToPhotos({ items, putOn = [], ...run }: GiveEditRun, createOffscreen?: () => Promise<OffscreenPhotos>): Promise<GiveEditResult> {
   if (putOn.length > 0) await loadFontsOf(putOn);
-  const given = (document: Document, renderer: () => Compositor): Document => {
+  const went = new Map<string, readonly { readonly title: string; readonly reason: string }[]>();
+  const given = (document: Document, { id, title }: LibraryDocumentRef, renderer: () => Compositor): Document => {
     const edited = withEdit(document, items, putOn.length > 0);
     if (putOn.length === 0) return edited;
     const { document: after, toDraw } = documentWithPutOn(edited, putOn);
     drawPutOn(renderer(), toDraw);
+    went.set(id, wordsGivingWay(edited, putOn).map((words) => ({ title, reason: COPY.wordsWent(words) })));
     return after;
   };
-  return editPhotos({ ...run, edit: {
+  const result = await editPhotos({ ...run, edit: {
     name: COPY.step,
-    offscreen: ({ document, renderer }) => given(document, () => renderer),
-    inEditor: (document, _now, commit) => commit(given(document, () => {
+    offscreen: ({ document, renderer }, { ref }) => given(document, ref, () => renderer),
+    inEditor: (document, { ref }, commit) => commit(given(document, ref, () => {
       const renderer = shopReadyPort()?.renderer();
       if (!renderer) throw new PhotoRefused(COPY.unavailable);
       return renderer;
     })),
   } }, createOffscreen);
+  const replaced = result.given.flatMap(({ refId }) => went.get(refId) ?? []);
+  return replaced.length === 0 ? result : { ...result, notes: [...result.notes, COPY.wordsOn(replaced).join('. ')] };
 }
 
 /** Where one photo stood when Undo left it, which is what Redo starts from. */

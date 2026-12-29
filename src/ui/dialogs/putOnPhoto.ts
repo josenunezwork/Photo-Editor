@@ -1,5 +1,6 @@
 import type { Compositor } from '@/engine/Compositor';
 import { placeAsOnPhotoV1 } from '@/lib/automation/recorded/recordedGeneralize';
+import { readsAsPrice } from '@/lib/badge/priceWords';
 import { layerContentBounds, unionBox } from '@/lib/layer/layerContentBounds';
 import { mapPoint, mappedLayer, type LayerSetMap } from '@/lib/layer/layerSetTransform';
 import { layerDocumentCorners } from '@/lib/layer/layerTransform';
@@ -45,6 +46,9 @@ function thingsOn(document: Document): Thing[] {
   });
 }
 
+/** What a person reads on it. */
+const wordsOf = ({ layers }: Pick<Thing, 'layers'>): string => layers.flatMap(({ text }) => text?.content.split(/\s+/u).filter(Boolean) ?? []).join(' ');
+
 /** The badges, words, shapes and placed pictures on the open photo, with what is needed to put them on others. */
 export function putOnPhoto(document: Document, bridge: Pick<LayerResourceBridge, 'readLayerPixels'> | null): PutOnPhoto[] {
   return thingsOn(document).flatMap((thing): PutOnPhoto[] => {
@@ -54,7 +58,7 @@ export function putOnPhoto(document: Document, bridge: Pick<LayerResourceBridge,
       if (!read) return [];
       pixels.set(layer.id, read);
     }
-    const words = thing.layers.flatMap(({ text }) => text?.content.split(/\s+/u).filter(Boolean) ?? []).join(' ');
+    const words = wordsOf(thing);
     return [{ ...thing, label: words ? `“${words}”` : thing.layers.find(({ parentId }) => parentId === null)!.name, of: { width: document.width, height: document.height }, pixels }];
   });
 }
@@ -78,9 +82,14 @@ function overlap(a: Box, b: Box): number {
   return w > 0 && h > 0 ? (w * h) / Math.min(a.width * a.height, b.width * b.height) : 0;
 }
 
-/** The form of a badge or the file of a picture, by which it is known when it was moved since; words and shapes have no such sign. */
-const formOf = ({ kind, layers }: Thing): string | null => (kind === 'words' || kind === 'shape' ? null
-  : JSON.stringify([kind, layers.filter(({ type, text }) => type === 'raster' && !text).map((layer) => [layer.name, isPicture(layer) ? layerSourceSize(layer) : null])]));
+/** The form of a badge or the file of a picture, by which it is known when it was moved since; other words and shapes have no such sign. A price is known in any form. */
+const formOf = (thing: Thing): string | null => {
+  const { kind, layers } = thing;
+  if (readsAsPrice(wordsOf(thing))) return 'price';
+  return kind === 'words' || kind === 'shape' ? null : JSON.stringify([kind, layers.filter(({ type, text }) => type === 'raster' && !text).map((layer) => [layer.name, isPicture(layer) ? layerSourceSize(layer) : null])]);
+};
+
+const apart = (a: Box, b: Box): number => Math.hypot(a.x + a.width / 2 - b.x - b.width / 2, a.y + a.height / 2 - b.y - b.height / 2);
 
 /** The layer at its new place and size. Words and shapes get a new size of their own, so that they are drawn sharp. */
 function settled(layer: Layer, to: Readonly<{ x: number; y: number; scale: number }>, box: Box, document: Document): Layer {
@@ -101,25 +110,41 @@ function settled(layer: Layer, to: Readonly<{ x: number; y: number; scale: numbe
 interface ToDraw { readonly layer: Layer; readonly pixels: Readonly<{ width: number; height: number; data: Uint8Array }> | null }
 
 /**
- * The document with `putOn` on top, each at the corner, edge or middle it keeps to on its own photo. What was given
- * before gives way, so that a new price takes the place of the old one: a thing of the same kind that lies there, or
- * else the same badge or picture elsewhere on the photo.
+ * Where each of `putOn` goes on this photo, and what gives way to it, so that a new price takes the place of the old one:
+ * a thing of the same kind that lies there, and else the same badge, the same picture or the nearest price elsewhere on
+ * the photo. A price goes also when other words lie at its old place, or the photo would show two.
  */
-export function documentWithPutOn(document: Document, putOn: readonly PutOnPhoto[]): { readonly document: Document; readonly toDraw: readonly ToDraw[] } {
+function planPutOn(document: Document, putOn: readonly PutOnPhoto[]) {
   const placed = putOn.map((thing) => {
     const to = placeAsOnPhotoV1(thing, document);
     return { thing, to, box: { x: to.x, y: to.y, width: thing.box.width * to.scale, height: thing.box.height * to.scale } };
   });
-  const there = thingsOn(document), gone = new Set<Thing>();
+  const there = thingsOn(document).map((old) => ({ ...old, form: formOf(old) })), gone = new Set<(typeof there)[number]>();
   const rest = placed.filter(({ box, thing }) => {
     const at = there.find((old) => !gone.has(old) && old.kind === thing.kind && overlap(old.box, box) >= 0.5);
     if (at) gone.add(at);
-    return !at;
+    return !at || (at.form !== 'price' && formOf(thing) === 'price');
   });
-  for (const { thing } of rest) {
-    const moved = there.find((old) => !gone.has(old) && formOf(old) !== null && formOf(old) === formOf(thing));
+  for (const { box, thing } of rest) {
+    const form = formOf(thing);
+    const [moved] = there.filter((old) => !gone.has(old) && form !== null && old.form === form).sort((a, b) => apart(a.box, box) - apart(b.box, box));
     if (moved) gone.add(moved);
   }
+  return { placed, gone: [...gone] };
+}
+
+/** The words on a photo that `putOn` would take away and put nothing like them there: an old price that gives way to a new one is not among them. */
+export function wordsGivingWay(document: Document, putOn: readonly PutOnPhoto[]): string[] {
+  const given = new Set(putOn.map(wordsOf)), hasPrice = putOn.some((thing) => formOf(thing) === 'price');
+  return planPutOn(document, putOn).gone.flatMap((old) => {
+    const words = wordsOf(old);
+    return !words || given.has(words) || (hasPrice && old.form === 'price') ? [] : [words];
+  });
+}
+
+/** The document with `putOn` on top, each at the corner, edge or middle it keeps to on its own photo, in place of what `planPutOn` says. */
+export function documentWithPutOn(document: Document, putOn: readonly PutOnPhoto[]): { readonly document: Document; readonly toDraw: readonly ToDraw[] } {
+  const { gone, placed } = planPutOn(document, putOn);
   const toDraw: ToDraw[] = [];
   const added = placed.flatMap(({ thing: { box, layers, pixels }, to }) => {
     const root = layers.find(({ parentId }) => parentId === null)!;
@@ -131,7 +156,7 @@ export function documentWithPutOn(document: Document, putOn: readonly PutOnPhoto
       return layer;
     });
   });
-  const goneIds = new Set([...gone].flatMap(({ layers }) => layers.map(({ id }) => id)));
+  const goneIds = new Set(gone.flatMap(({ layers }) => layers.map(({ id }) => id)));
   const kept = document.layers.filter(({ id }) => !goneIds.has(id));
   const active = kept.some(({ id }) => id === document.activeLayerId) ? document.activeLayerId : kept[0]?.id ?? null;
   return { document: replaceLayers(document, [...kept, ...added], active), toDraw };

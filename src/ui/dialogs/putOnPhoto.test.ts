@@ -9,7 +9,7 @@ import { makeSingleLayerDocument } from '@/test/factories';
 import { makeBadge } from '@/ui/badges/makeBadge';
 import { useGiveEditStore } from '@/state/giveEditStore';
 import { offerEditToOthers } from './pasteAdjustments';
-import { documentWithPutOn, putOnPhoto } from './putOnPhoto';
+import { documentWithPutOn, putOnPhoto, wordsGivingWay } from './putOnPhoto';
 
 vi.mock('@/lib/text/text', async (importOriginal) => ({ ...await importOriginal<typeof import('@/lib/text/text')>(), measureTextInkBounds: () => null }));
 
@@ -38,6 +38,26 @@ it('puts a new price in the place of the one given before, also when it was move
     expect(again.layers.filter(({ name }) => name === 'logo')).toHaveLength(1);
     expect(again.layers).toHaveLength(captioned.layers.length);
   }
+});
+
+it('replaces a price wherever it was moved to and however it is written, and names own words before they go', () => {
+  const given = putOnPhoto(priced(photo(1500, 1000), '$29.00'), read);
+  const badge = priced(photo(10, 10), 'x').layers.at(-1)!;
+  const words = (id: string, content: string, x: number, y: number): Layer => ({ ...badge, id, parentId: null, text: { ...badge.text!, content }, offset: { x, y } });
+  // As plain words, far from the corner: nothing but what it says shows that it is a price.
+  const moved = withLayers(photo(1500, 1000), words('price', '25,00 €', 300, 700), words('size', '250 g', 600, 700));
+  expect(wordsOn(documentWithPutOn(moved, given).document)).toEqual(['250 g', '$29.00']);
+  expect(wordsGivingWay(moved, given)).toEqual([]);
+
+  const own = priced(photo(1500, 1000), 'Handmade in Lisbon');
+  expect(wordsGivingWay(own, putOnPhoto(own, read))).toEqual([]);
+  const typedOver = replaceLayers(priced(photo(1500, 1000), '$25'), priced(photo(1500, 1000), '$25').layers.map((layer) => (layer.text ? { ...layer, text: { ...layer.text, content: 'Handmade in Lisbon' } } : layer)), null);
+  expect(wordsGivingWay(typedOver, given)).toEqual(['Handmade in Lisbon']);
+  expect(wordsOn(documentWithPutOn(typedOver, given).document)).toEqual(['$29.00']);
+  // The old price was moved away and other words lie in its place: one price stays, and the words are named.
+  const both = withLayers(typedOver, words('price', '$25', 300, 700));
+  expect(wordsGivingWay(both, given)).toEqual(['Handmade in Lisbon']);
+  expect(wordsOn(documentWithPutOn(both, given).document)).toEqual(['$29.00']);
 });
 
 it('keeps a thing at its corner and at its share of the short edge', () => {
