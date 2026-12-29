@@ -62,13 +62,14 @@ export function AskLive({ documentId, now, onShow, onStop, sources }: Readonly<{
       {steps.length > 0 && (!isOver || steps.some(({ picture }) => picture)) ? (
         <div className={`${SMALL} text-secondary`}>
         <p className="mb-1">{COPY.before}</p>
-        <ol className="flex max-h-40 flex-col gap-1.5 overflow-y-auto">
+        <ol className="flex max-h-56 flex-col gap-1.5 overflow-y-auto" reversed>
+          {/* The last one right under the line: that is the one a person looks for. */}
           {steps.map(({ picture, state, words }, index) => {
             const inside = <>{picture ? <AskLivePictureView className="h-10 w-10 shrink-0 rounded bg-inset object-cover" label="" load={picture} /> : null}<span className="min-w-0 [overflow-wrap:anywhere]">{words}</span></>;
             return <li key={`${String(index)} ${words}`}>{onShow && state !== undefined
               ? <button aria-label={COPY.goTo(words)} className="focus-ring flex w-full items-center gap-2 rounded text-left hover:text-primary" onClick={() => onShow(state)} type="button">{inside}</button>
               : <span className="flex items-center gap-2">{inside}</span>}</li>;
-          })}
+          }).reverse()}
         </ol>
         </div>
       ) : null}
