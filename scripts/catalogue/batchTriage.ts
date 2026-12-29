@@ -11,7 +11,7 @@ import { hash } from './identity';
 import { RELEASE_DECISIONS_SCHEMA, REVIEW_PAGE } from './releaseDecisions';
 import type { ExceptionRow } from './report';
 import { directory, inside } from './storage';
-import { LIFESTYLE_SOURCE_HOLD, LIFESTYLE_SOURCE_TITLE, lifestyleSourceGroup } from './lifestyleSource';
+import { LIFESTYLE_SOURCE_HOLD, LIFESTYLE_SOURCE_TITLE, lifestyleSourceGroup, type SceneHoldReason } from './lifestyleSource';
 
 export type TriageStatus = 'failed' | 'needs-clean-source' | 'review' | 'rejected' | 'abstained' | 'completed';
 export interface TriageDetail {
@@ -58,7 +58,7 @@ export interface TriagePhoto {
   feasibilityStatus?: FeasibilityStatus;
   variants?: readonly TriageVariant[];
   status: TriageStatus;
-  holdReason?: typeof LIFESTYLE_SOURCE_HOLD;
+  holdReason?: SceneHoldReason;
   stage: string;
   action: string;
   reasons: readonly string[];

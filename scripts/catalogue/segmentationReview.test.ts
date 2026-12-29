@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { reviewCatalogueSegmentation } from './segmentationReview';
-import { LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
+import { GROUND_NOT_PLAIN_HOLD, LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
 
 const clean = { method: 'plain-background' as const, sanity: { sane: true, reason: null, coverage: 0.3, borderContact: 0 },
   sourceBorderContact: 0, featureless: true, hasSweep: true, contrast: null };
@@ -28,6 +28,9 @@ it('records room-scene evidence alongside an existing person cutout hold', () =>
     segmentationStatus: 'uncertain', segmentationReason: 'subject-matte-needs-check',
     holdReason: LIFESTYLE_SOURCE_HOLD,
   });
+  // A table and a wall are no scene: without a person the photo stays held, for its ground.
+  expect(reviewCatalogueSegmentation({ ...room, hasPerson: false, busyScene: { variedBackdrop: true, contrastFrameContact: null, studioBorder: false } }))
+    .toMatchObject({ segmentationStatus: 'uncertain', holdReason: GROUND_NOT_PLAIN_HOLD });
   expect(reviewCatalogueSegmentation({ ...room, method: 'plain-background', hasSweep: true }))
     .not.toHaveProperty('holdReason');
   expect(reviewCatalogueSegmentation({ ...room, featureless: true }))
