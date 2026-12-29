@@ -486,3 +486,4 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2164 | [A cutout with a ragged or torn edge is held](2164-a-cutout-with-a-ragged-or-torn-edge-is-held.md) |
 | 2165 | [A held photo comes with a first cut-out](2165-a-held-photo-comes-with-a-first-cut-out.md) |
 | 2166 | [A Keep, a look's or Ask's, is one step of the project's Undo](2166-a-keep-is-one-step-of-the-projects-undo.md) |
+| 2170 | [A CMYK TIFF goes through its profile, and a WebP is turned upright](2170-a-cmyk-tiff-goes-through-its-profile-and-a-webp-is-turned-upright.md) |
