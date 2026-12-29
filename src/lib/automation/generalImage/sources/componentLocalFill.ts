@@ -194,6 +194,34 @@ function hasCleanPatches(exclude: Uint8Array, width: number, height: number, lea
 export function componentLocalFill(
   frame: Raster, roi: PixelRect, alpha: Uint8Array, options: ComponentLocalFillOptions = {},
 ): ComponentLocalFillResult | null {
+  const run = healClusters(frame, roi, alpha, options);
+  for (;;) {
+    const step = run.next();
+    if (step.done) return step.value;
+  }
+}
+
+/** The same heal in slices of about 40 ms, so hundreds of specks do not stop the window. Null once `signal` aborts. */
+export async function componentLocalFillInSlices(
+  frame: Raster, roi: PixelRect, alpha: Uint8Array, options: ComponentLocalFillOptions, signal?: AbortSignal,
+): Promise<ComponentLocalFillResult | null> {
+  await preloadComponentLocalFill();
+  const run = healClusters(frame, roi, alpha, options);
+  let since = performance.now();
+  while (!signal?.aborted) {
+    const step = run.next();
+    if (step.done) return step.value;
+    if (performance.now() - since < 40) continue;
+    await new Promise<void>(resolve => { setTimeout(resolve); });
+    since = performance.now();
+  }
+  return null;
+}
+
+/** `componentLocalFill`, stopping after each cluster. */
+function* healClusters(
+  frame: Raster, roi: PixelRect, alpha: Uint8Array, options: ComponentLocalFillOptions,
+): Generator<undefined, ComponentLocalFillResult | null, undefined> {
   const frameCount = frame.width * frame.height;
   if (frame.data.length !== frameCount * 4 || alpha.length !== roi.width * roi.height
     || roi.x < 0 || roi.y < 0 || roi.x + roi.width > frame.width || roi.y + roi.height > frame.height) return null;
@@ -251,6 +279,7 @@ export function componentLocalFill(
       const o = ((box.y + Math.floor(i / box.width)) * roi.width + box.x + i % box.width) * 4;
       out.set(healed.subarray(i * 4, i * 4 + 4), o);
     }
+    yield;
   }
   const replay = scale === 1 ? componentLocalReplay(frame, roi, alpha, options) : undefined;
   let left = null as Uint8Array | null;

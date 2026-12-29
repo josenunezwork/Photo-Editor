@@ -48,7 +48,7 @@ import {
 import { describeSourceKind, SourceUnavailableError } from './types';
 import { shouldSkipSource, type SourcePriorFeatures, type SourcePriorTable } from './sourcePriorTable';
 import { fillAgreedSurround, fitSmoothSurface, renderSmoothSurface, type SmoothSurfaceEvidence } from './fillSource';
-import { componentLocalFill, componentLocalMaxPx, planComponentClusters, preloadComponentLocalFill } from './componentLocalFill';
+import { componentLocalFillInSlices, componentLocalMaxPx, planComponentClusters } from './componentLocalFill';
 import { guidedPatchFill, guidedPatchReplay } from './guidedPatchFill';
 import { runSource as runLocalSource } from './runSource';
 import { missesWitnessedSeam } from './seamContinuation';
@@ -1239,9 +1239,7 @@ async function competeComponentLocalFill(
   if (blocksLocalPersonCandidate(input, source, matte, limit)) return;
   const excludedFrame = removalSourceExclusion(input);
   if (!excludedFrame) return;
-  await preloadComponentLocalFill();
-  if (signal?.aborted) return;
-  const fill = componentLocalFill(baseRaster, roi, matte.alpha, { excludedFrame, ...reach });
+  const fill = await componentLocalFillInSlices(baseRaster, roi, matte.alpha, { excludedFrame, ...reach }, signal);
   if (!fill || signal?.aborted) return;
   // Large components: the passing other candidate that actually removes them (most left pixels changed, then most
   // grounded-mark coverage, then composite score), or no candidate. One that leaves them untouched never answers.
