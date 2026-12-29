@@ -72,10 +72,10 @@ export function AskTakeOutByClick({ messageKey, things, words, answers, onChange
     return release ?? undefined;
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `last`, `left` and `taken` are parts of `progress`.
   }, [actions, progress]);
-  // Taken back here or anywhere else: the thing is there again, and can be clicked again.
+  // Taken back here or anywhere else: the thing is there again, and can be clicked again. Where a click was still waited for, it is now for the thing itself.
   useEffect(() => (last ? useEditorStore.subscribe(({ history }, { history: earlier }) => {
     if (history === earlier || earlier.undoStack.at(-1) !== last.step || history.redoStack.at(-1) !== last.step) return;
-    goRef.current({ left: last.left, taken: taken.slice(0, -1), next: null });
+    goRef.current({ left: last.left, taken: taken.slice(0, -1), next: latest?.progress.next ? 'thing' : null });
     changed.current?.();
   }) : undefined), [last, taken]);
   const undo = () => { if (isNewestStep && !openTextEditRefusesUndo()) useEditorStore.getState().undo(); };

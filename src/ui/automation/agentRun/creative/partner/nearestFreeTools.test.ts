@@ -45,4 +45,7 @@ it('leaves the buttons under a message in place when the first press has changed
   const { result, rerender } = renderHook(({ read, takenUp }) => useAskToolOffer(read, 'message', takenUp, commands).offer?.commands.map(({ id }) => id), { initialProps: { read: offer(fill!), takenUp: false } });
   rerender({ read: { ...offer(brush!), nearest: true }, takenUp: true });
   expect(result.current).toEqual([fill!.id]);
+  // An Undo brings Ask's own answer back beside the message, and still no guess takes the place of the click.
+  rerender({ read: { ...offer(brush!), nearest: true }, takenUp: false });
+  expect(result.current).toEqual([fill!.id]);
 });
