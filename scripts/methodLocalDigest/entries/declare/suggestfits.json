@@ -1,0 +1,9 @@
+{
+  "lane": "suggestfits",
+  "files": [
+    "src/lib/automation/project/jobs/projectMethodCandidate.ts",
+    "src/lib/automation/project/jobs/projectMethodResultResources.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Asks estimateProjectSnapshotBytes and device snapshot limits before suggesting or accepting a Look draft so unkeepable results are never counted as ready. Output pixels, mattes, tones, and checks for every keepable photo and saved Look are unchanged; web and 8 GB machines keep the 640 MiB ceiling while >= 16 GB desktop hosts read the expanded snapshot limit. projectMethodResources.test.ts, projectMethodCandidateCodec.test.ts, and methodLocalCatalog.test.ts pass."
+}

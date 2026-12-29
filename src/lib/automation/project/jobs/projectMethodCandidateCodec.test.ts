@@ -1,5 +1,12 @@
-import { describe, expect, it } from 'vitest';
-import { methodCandidateByteLength, methodCandidatePayloadDigest, createMethodCandidateRecord, validateMethodCandidate } from './projectMethodCandidate';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  assessProjectMethodCandidateKeepSize,
+  createMethodCandidateRecord,
+  methodCandidateByteLength,
+  methodCandidatePayloadDigest,
+  validateMethodCandidate,
+} from './projectMethodCandidate';
+import * as snapshots from '@/lib/library/projectDocuments';
 import {
   adoptEncodedCandidate, COMPACT_CANDIDATE_ENCODING, decodeStoredCandidate, encodedCandidateTransfers, encodeStoredCandidate,
   rememberEncodedCandidate, takeEncodedCandidate, type CompactStoredCandidate,
@@ -217,6 +224,46 @@ describe('projectMethodCandidate.packedMutation', () => {
       expect(await validateMethodCandidate(plan, record)).toBe(true);
       record.candidate.source.rgba[0] ^= 1;
       expect(await validateMethodCandidate(plan, record)).toBe(false);
+    });
+
+    it('refuses a draft whose kept editable document exceeds the device snapshot ceiling, and reports the working size', async () => {
+      // 24 MP photo at 4919 px and 50 MP photo at 8192 x 6144 fail on web (640 MiB) with working size named, pass on 16 GB+ Mac.
+      const draft24 = {
+        width: 4919, height: 4919, source: { width: 4919, height: 4919 }, shadow: 'keep' as const, effects: [],
+      };
+      const web24 = assessProjectMethodCandidateKeepSize(draft24, { deviceMemoryBytes: null });
+      expect(web24.fits).toBe(false);
+      expect(web24.size).not.toBeNull();
+      expect(web24.size!.width).toBeLessThan(4919);
+      expect(web24.message).toContain(`${web24.size!.width} px`);
+      expect(assessProjectMethodCandidateKeepSize(draft24, { deviceMemoryBytes: 16 * 1024 ** 3 }).fits).toBe(true);
+
+      const draft50 = {
+        width: 8192, height: 6144, source: { width: 8192, height: 6144 }, shadow: 'keep' as const, effects: [],
+      };
+      const web50 = assessProjectMethodCandidateKeepSize(draft50, { deviceMemoryBytes: null });
+      expect(web50.fits).toBe(false);
+      expect(web50.size).not.toBeNull();
+      expect(web50.message).toContain(`${web50.size!.width} × ${web50.size!.height} px`);
+      expect(assessProjectMethodCandidateKeepSize(draft50, { deviceMemoryBytes: 16 * 1024 ** 3 }).fits).toBe(true);
+
+      // End-to-end validateMethodCandidate: an unkeepable draft is never validated as ready on web, even with valid digests.
+      const s = await methodJobTestSetup();
+      const plan = s.submission.plan;
+      const target = plan.projectMethod!.targets[0]!;
+      const prepared = await prepareProjectMethodItem({ source: s.sources[0]!, expected: projectMethodSource(target),
+        definition: s.version.definition, parameters: s.proof.parameters, markSet: null, assertActive: () => undefined,
+        reviewDraft: plan.projectMethod!.reviewDrafts });
+      if (prepared.kind !== 'passed') throw new Error('Expected a candidate.');
+      const head = projectMethodTargetHead(target);
+      const record = await createMethodCandidateRecord('method-job', 0, structuredClone(prepared.result), undefined, head, true);
+      const overWeb = vi.spyOn(snapshots, 'estimateProjectSnapshotBytes').mockReturnValue(snapshots.MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES + 1);
+      try {
+        expect(await validateMethodCandidate(plan, record, { deviceMemoryBytes: null })).toBe(false);
+        expect(await validateMethodCandidate(plan, record, { deviceMemoryBytes: 16 * 1024 ** 3 })).toBe(true);
+      } finally {
+        overWeb.mockRestore();
+      }
     });
   });
 });
