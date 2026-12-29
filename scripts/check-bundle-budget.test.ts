@@ -1098,7 +1098,7 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
     const baseSha = 'c'.repeat(40);
     const baselineTotals = {
       entryGzipBytes: 420 * KB,
-      bootGzipBytes: 920 * KB,
+      bootGzipBytes: 930 * KB,
       precacheJsGzipBytes: 2_450 * KB,
     };
     const allowance: BundleGrowthAllowance = {
@@ -1106,11 +1106,11 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
       date: '2026-11-18',
       group: 'boot',
       maxGrowthGzipBytes: 40 * KB,
-      reason: 'Allowance exceeding remaining 30 kB distance to 950 kB boot ceiling',
+      reason: 'Allowance exceeding remaining 30 kB distance to 960 kB boot ceiling',
     };
     const evaluation = evaluateGrowthAlarms(baselineTotals, baselineTotals, baseSha, [allowance]);
     expect(evaluation.errors).toEqual([
-      expect.stringContaining('exceeding the remaining distance to the 950.00 kB hard ceiling (30.00 kB)'),
+      expect.stringContaining('exceeding the remaining distance to the 960.00 kB hard ceiling (30.00 kB)'),
     ]);
   });
 

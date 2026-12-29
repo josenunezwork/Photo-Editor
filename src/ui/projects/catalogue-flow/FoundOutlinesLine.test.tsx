@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectMethodResultRow } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
-import { HeldOutlinesLine } from './HeldOutlinesLine';
+import { FoundOutlinesLine } from './FoundOutlinesLine';
 
 const place = { left: 0, top: 0, right: 0.5, bottom: 0.5 };
 const review = vi.hoisted(() => ({ openHeldPhoto: vi.fn(), keepShownOutline: vi.fn(async () => undefined), runWithShownOutline: vi.fn(async () => null) }));
@@ -21,7 +21,7 @@ it('stores and runs nothing before the person has looked, then only the outlines
   review.openHeldPhoto.mockImplementation(async ({ documentRefId }: { documentRefId: string }) => ({ shown: null, session: { photo: { width: 2, height: 2 },
     whole: async () => new Uint8Array(4).fill(255), look: async () => looks[documentRefId], picture: async () => ({ blob: new Blob(), places: [] }) } }));
   const ids = Object.keys(looks), held = ids.map((documentRefId, ordinal) => ({ documentRefId, ordinal }) as unknown as ProjectMethodResultRow), onShow = vi.fn();
-  render(<HeldOutlinesLine held={held} jobId="job" onShow={onShow} waiting={false} project={{ id: 'p', createdAt: 1, documents: ids.map(id => ({ id, title: id })) } as unknown as LibraryProject} />);
+  render(<FoundOutlinesLine held={held} jobId="job" onShow={onShow} waiting={false} project={{ id: 'p', createdAt: 1, documents: ids.map(id => ({ id, title: id })) } as unknown as LibraryProject} />);
   await waitFor(() => expect(review.openHeldPhoto).toHaveBeenCalledTimes(4));
   fireEvent.click(await screen.findByRole('button', { name: 'Check Them Together' }));
   const wrong = await screen.findByRole('button', { name: 'bad: the outline is wrong' });

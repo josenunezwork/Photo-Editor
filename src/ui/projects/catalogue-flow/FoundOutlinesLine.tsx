@@ -19,7 +19,7 @@ const FoundOutlinesDialog = lazy(() => import('@/ui/projects/project-methods-laz
  * One look for all held photos whose outline is there already: they are found ahead, the person presses the wrong ones,
  * and only then the look runs on the rest. The wrong ones go to `onShow`; those without an outline stay held, with their own buttons.
  */
-export function HeldOutlinesLine({ project, jobId, held, waiting, onShow }: {
+export function FoundOutlinesLine({ project, jobId, held, waiting, onShow }: {
   readonly project: LibraryProject;
   readonly jobId: string;
   readonly held: readonly ProjectMethodResultRow[];

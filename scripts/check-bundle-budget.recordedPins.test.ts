@@ -891,12 +891,12 @@ describe('desktop renderer budget table (--desktop)', () => {
 
   it('evaluateBundleBudget applies the desktop precache backstop, not the web install ceiling', () => {
     const assets: BundleReport = {
-      entryChunk: 'index-a.js', chunkGzipBytes: { 'index-a.js': 300 * KB, 'big-b.js': 2_400 * KB }, bootChunks: ['index-a.js'],
+      entryChunk: 'index-a.js', chunkGzipBytes: { 'index-a.js': 300 * KB, 'big-b.js': 2_450 * KB }, bootChunks: ['index-a.js'],
       entrySources: ['src/main.tsx'], bootChunkSources: { 'index-a.js': ['src/main.tsx'] },
       onDemandChunkGzipBytes: {}, nonAgentOnDemandChunkGzipBytes: {}, unknownOnDemandRoots: [], firstUseChunks: [],
     };
     const web = evaluateBundleBudget(assets, defaultBundleBudgetForMode('agentic'), 'agentic');
-    expect(web.some(error => error.startsWith('Install-precached JavaScript is 2700.00 kB gzip'))).toBe(true);
+    expect(web.some(error => error.startsWith('Install-precached JavaScript is 2750.00 kB gzip'))).toBe(true);
     const desktop = evaluateBundleBudget(assets, desktopBundleBudget(), 'agentic');
     expect(desktop.some(error => error.startsWith('Install-precached JavaScript'))).toBe(false);
   });
