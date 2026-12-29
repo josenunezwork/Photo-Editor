@@ -109,6 +109,7 @@ import { exportGap, type ExportGap } from './export-record/exportGap';
 import { ExportGapLines } from './export-record/ExportGapLines';
 import { exportLeftOutText } from './export-record/exportRecordCopy';
 import { DANGER_GHOST, GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
+import { useReplaceFilesQuestion } from './ReplaceFilesQuestion';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Classes and Preview Strip       — Shared classes, icons, and the small photo strip.
@@ -610,6 +611,7 @@ export function ProjectBatchExportReviewDialog({
   const mounted = useRef(false);
   const [folderPick, setFolderPick] = useState<{ scope: BatchExportScopeOption | undefined; gap: ExportGap } | null>(null);
   const picking = folderPick !== null;
+  const replaceFiles = useReplaceFilesQuestion();
   const [folderError, setFolderError] = useState<string | null>(null);
   const [whereChoice, setWhereChoice] = useState<WhereKind | null>(null);
   const lookOnlyMode = Boolean(lookName) && !scopeOptions?.length;
@@ -1069,6 +1071,8 @@ export function ProjectBatchExportReviewDialog({
     try {
       const directory = await window.showDirectoryPicker({ mode: 'readwrite' });
       if (!mounted.current) return;
+      const agreed = await replaceFiles.ask(directory, { settings: draft, names: previewNames, ...(severalPlan ? { presetRuns: severalPlan.runs } : {}) });
+      if (!agreed || !mounted.current) return;
       if (activeScope?.id === 'kept') {
         const latestDocuments = latestKeptScope.current.documents;
         if (latestDocuments.length !== count
@@ -1077,7 +1081,7 @@ export function ProjectBatchExportReviewDialog({
           return;
         }
       }
-      submit({ kind: 'folder', directory }, auditContext);
+      submit({ kind: 'folder', directory, ...(agreed.size > 0 ? { agreed } : {}) }, auditContext);
     } catch (error) {
       if (mounted.current && !(error instanceof DOMException && error.name === 'AbortError')) setFolderError(COPY.folderError);
     } finally {
@@ -1218,7 +1222,7 @@ export function ProjectBatchExportReviewDialog({
       </Dialog>
     );
   }
-  return (
+  return (<>
     <Dialog
       description={lookOnlyMode ? COPY.lookDescription : COPY.description}
       descriptionClassName="sr-only"
@@ -1839,5 +1843,6 @@ export function ProjectBatchExportReviewDialog({
         ) : null}
       </div>
     </Dialog>
-  );
+    {replaceFiles.question}
+  </>);
 }

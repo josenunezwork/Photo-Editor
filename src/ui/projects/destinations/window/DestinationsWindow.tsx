@@ -19,6 +19,7 @@ import { BUTTON_GHOST, BUTTON_ICON } from '@/ui/primitives/buttonStyles';
 import { Select } from '@/ui/primitives/Select';
 import { plannedBatchExportOutput } from '@/ui/projects/batch-export-review-lazy/batchExportDimensions';
 import { BATCH_EXPORT_REVIEW_COPY as EXPORT_COPY } from '@/ui/projects/batch-export-review-lazy/batchExportReviewCopy';
+import { useReplaceFilesQuestion } from '@/ui/projects/batch-export-review-lazy/ReplaceFilesQuestion';
 import { DELIVERABLES_COPY as COPY, recipeSummary } from '@/ui/projects/destinations/deliverablesCopy';
 import { setDeliveryReport, type ShownDeliveryReport } from '@/ui/projects/destinations/deliveryReports';
 import type { DestinationsPlace, ProjectDeliverablesProps } from '@/ui/projects/destinations/ProjectDeliverables';
@@ -53,6 +54,7 @@ export function DestinationsWindow({
   const [conflict, setConflict] = useState<BatchExportConflictPolicy>('keep-both');
   const [runError, setRunError] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
+  const replaceFiles = useReplaceFilesQuestion();
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
@@ -113,6 +115,14 @@ export function DestinationsWindow({
       project, universe, planned: view === 'one' && one ? [one] : planned, to: destination, conflictPolicy: to === 'folder' ? conflict : 'keep-both',
       now: new Date(), store: projectDeliveryStore(), onReport: next => setDeliveryReport(project, next),
     });
+    if (run && destination.kind === 'folder') {
+      setPicking(true);
+      const agreed = await replaceFiles.ask(destination.directory, run.review);
+      if (!mounted.current) return;
+      setPicking(false);
+      if (!agreed) return;
+      if (agreed.size > 0) run.review = { ...run.review, destination: { ...destination, agreed } };
+    }
     if (run && onExport(run.review, run.operation)) onClose();
     else setRunError(COPY.run.couldNotStart);
   };
@@ -244,6 +254,7 @@ export function DestinationsWindow({
             </div>}
       </div>
     </Dialog>
+    {replaceFiles.question}
     <ConfirmDialog open={deleting !== null} title={deleting ? COPY.editor.deleteTitle(deleting.name) : ''} body={COPY.editor.deleteBody}
       confirmLabel={COPY.editor.deleteConfirm} onOpenChange={open => { if (!open) setDeleting(null); }}
       onConfirm={async () => {
