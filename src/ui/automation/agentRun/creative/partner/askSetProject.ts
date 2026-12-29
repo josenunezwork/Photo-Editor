@@ -9,6 +9,7 @@ import {
   safeNegativeExposureMilliEv,
   safePositiveExposureMilliEv
 } from '@/lib/automation/agent/creativePartner/photoCorrection';
+import { uprightImageSource } from '@/lib/image/uprightImageSource';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import type { LibraryProject } from '@/lib/library/types';
 import {
@@ -18,9 +19,10 @@ import {
   toneAdjustmentToShaderControls,
   type ProductToneSample,
 } from '@/lib/marketplace/toneMatch';
-import { unseenLosses, type UnseenLoss } from '@/lib/project/layersLeftOut';
+import { LayersLeftOutError, unseenLosses, type UnseenLoss } from '@/lib/project/layersLeftOut';
 import type { Document } from '@/model/Document';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { savedRevertFileFor } from '@/ui/canvas/hooks/savedRevertSource';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -71,7 +73,7 @@ async function decodeFileSample(
   maxEdge: number,
 ): Promise<{ readonly width: number; readonly height: number; readonly data: Uint8Array } | null> {
   if (typeof createImageBitmap !== 'function') return null;
-  const bitmap = await createImageBitmap(file);
+  const bitmap = await createImageBitmap(await uprightImageSource(file));
   try {
     const longest = Math.max(bitmap.width, bitmap.height);
     const scale = longest > maxEdge ? maxEdge / longest : 1;
@@ -120,7 +122,7 @@ export async function openAskSetProjectPhoto(project: LibraryProject, refId: str
   let loss: UnseenLoss | null = null;
   if (ref.source.kind === 'snapshot') opened = (await actions.openLibrarySnapshotInTab(ref.source.tileDocumentId, ref.title, { preserveHubOnOpen: true })).opened;
   else {
-    const read = await readLinkedFile(ref.source, { prompt: true });
+    const read = await readLinkedFile(ref.source, { mustBe: ref, prompt: true });
     if (!read.ok) throw 'error' in read ? read.error : new Error(COPY.loadFailed);
     if (!shown) {
       const { readUnseenLoss } = await import('@/ui/canvas/hooks/layeredFile');
@@ -131,6 +133,11 @@ export async function openAskSetProjectPhoto(project: LibraryProject, refId: str
   const document = useEditorStore.getState().document;
   const tabId = useDocumentTabsStore.getState().activeTabId;
   if (!opened || !document || document === before || !tabId || useDocumentTabsStore.getState().tabs.find(tab => tab.id === tabId)?.session?.document !== document) throw new Error(COPY.capacity);
+  const saved = savedRevertFileFor(document.id);
+  if (!shown && saved?.kind === 'photoshop' && saved.isOnePicture) {
+    await actions.closeDocumentTab(tabId);
+    throw new LayersLeftOutError();
+  }
   rememberProjectDocumentLink(document.id, projectDocumentLink(project.id, ref, document.revision, project.createdAt));
   if (loss) unseenLosses.set(document.id, loss);
   return { id: tabId, name: ref.title, document, projectRefId: ref.id };
@@ -282,7 +289,7 @@ export async function planMatchPhotoToOthers(
           const comp = await loader.loadProjectDocumentComposite(ref.source.tileDocumentId);
           if (comp) pixels = downsampleRgba(comp.data, comp.width, comp.height, MATCH_SAMPLE_MAX_EDGE);
         } else if (ref.source.kind === 'handle') {
-          const read = await readLinkedFile(ref.source, { prompt: true });
+          const read = await readLinkedFile(ref.source, { mustBe: ref, prompt: true });
           if (!read.ok && 'error' in read) throw read.error;
           if (read.ok) pixels = await decodeFileSample(read.file, MATCH_SAMPLE_MAX_EDGE);
         }

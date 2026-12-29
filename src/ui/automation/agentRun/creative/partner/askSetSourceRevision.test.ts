@@ -37,7 +37,7 @@ function fakeFolderHost(initial: Uint8Array) {
 async function readAt(source: LibraryDocumentSource): Promise<AskSetLinkedRead & { file: File }> {
   const before = Date.now();
   while (Date.now() <= before) await new Promise(resolve => setTimeout(resolve, 1));
-  const read = await readLinkedFile(source, { prompt: true });
+  const read = await readLinkedFile(source, { mustBe: 'whatever-is-there', prompt: true });
   if (!read.ok) throw new Error('read failed');
   return { source, file: read.file, sha256: await sha256Bytes(new Uint8Array(await read.file.arrayBuffer())) };
 }

@@ -274,7 +274,7 @@ export function ProjectProductListDialog({
     try {
       const { result: { result, receipt } } = await recordedWrite(
         project.id,
-        () => saveProjectProductListMatches(project.id, project.createdAt, confirmedAssignments),
+        step => saveProjectProductListMatches(project.id, project.createdAt, confirmedAssignments, step),
         (saved) => saved.receipt,
       );
       publishProductDetails(result);
@@ -882,7 +882,7 @@ export async function clearSelectedProductDetails(
 ): Promise<{ outcomes: ProjectDocumentOutcome[]; receipt: ProductListSaveReceipt | null }> {
   const { result: { result: written, receipt } } = await recordedWrite(
     projectId,
-    () => clearProjectProductDetails(projectId, targets.map((target) => target.id)),
+    step => clearProjectProductDetails(projectId, targets.map((target) => target.id), step),
     (cleared) => cleared.receipt,
   );
   publishProductDetails(written);

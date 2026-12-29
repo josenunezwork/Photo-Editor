@@ -14,6 +14,7 @@ import type { HandPhoto } from '@/lib/hand/snapPath';
 import { extractColorProfileFromBytes } from '@/lib/image/colorProfile';
 import { isTiffSignature } from '@/lib/image/openableImageFile';
 import { decodeTiff, readTiffDimensions } from '@/lib/image/tiffDecoder';
+import { webpOrientation } from '@/lib/image/webpTurn';
 import { parseCaptureMetadata } from '@/lib/library/captureMetadata';
 import { loadColourWasm } from '../marketplaceBatch/colourWasm';
 import { applyOrientation, COLOUR_WASM_SHA256, decodeSource, releaseReplacedRaster } from '../marketplaceBatch/decode';
@@ -107,7 +108,7 @@ export function loadHandImage(filePath: string): LoadedHandImage {
     else if (icc.kind === 'wasm-transform' && !wasm?.transformRgba8(icc.icc, decoded.rgba)) {
       throw new Error(`This WebP uses a color profile (${icc.profileName}) that cannot be converted without a browser; save it as sRGB first.`);
     }
-    const upright = applyOrientation(decoded.rgba, decoded.width, decoded.height, exifOrientation(bytes, cameraData));
+    const upright = applyOrientation(decoded.rgba, decoded.width, decoded.height, webpOrientation(bytes));
     releaseReplacedRaster(decoded.rgba, upright);
     const colorProfile = icc.kind !== 'untagged-or-srgb' ? srgbIccProfile() : extractColorProfileFromBytes(bytes).data;
     return { photo: toHandPhoto(upright.rgba, upright.width, upright.height), meta: { colorProfile, cameraData } };

@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { installPrototypePoison } from '@/test/prototypePoison';
 import {
-  acceptRegionSuggestionAsLocalRegion,
   createRegionSuggestionArtifactV1,
-  isRegionSuggestionArtifactExpired,
   normalizeRegionSuggestionProviderDto,
   regionSuggestionArtifactCorrelates,
   verifyRegionSuggestionArtifactV1,
@@ -120,12 +118,10 @@ describe('regionSuggestion', () => {
     await expect(createRegionSuggestionArtifactV1({ ...input(), providerFunctionCall: { ...input().providerFunctionCall, responseId: null } })).resolves.toMatchObject({ binding: { providerFunctionCall: { id: 'gemini-call-provider-owned', responseId: null } } });
   });
 
-  it('creates a frozen proposal-only artifact and accepts exactly one local rectangle', async () => {
+  it('creates a frozen proposal-only artifact', async () => {
     const artifact = await createRegionSuggestionArtifactV1(input());
     expect(await verifyRegionSuggestionArtifactV1(artifact)).toEqual(artifact);
     expect(artifact.outcome).not.toHaveProperty('operation');
-    await expect(acceptRegionSuggestionAsLocalRegion(artifact, 0, binding(), 'region-9', '2026-07-28T00:02:00.000Z', 60_000)).resolves.toEqual({ id: 'region-9', leftBp: 100, topBp: 200, rightBp: 1100, bottomBp: 1200 });
-    await expect(acceptRegionSuggestionAsLocalRegion(artifact, 1, binding(), 'region-9', '2026-07-28T00:02:00.000Z', 60_000)).rejects.toThrow('suggestion index');
   });
 
   it('rejects hostile DTO shapes and invalid provider output', async () => {
@@ -159,7 +155,7 @@ describe('regionSuggestion', () => {
     }
   });
 
-  it('binds every observed input, rejects synthetic calls, and expires conservatively', async () => {
+  it('binds every observed input and rejects synthetic calls', async () => {
     const artifact = await createRegionSuggestionArtifactV1(input());
     for (const patch of [
       { projectUpdatedAt: '2026-07-28T00:00:01.000Z' }, { source: { kind: 'handle', sha256: 'd'.repeat(64) } },
@@ -167,8 +163,6 @@ describe('regionSuggestion', () => {
       { model: 'another-model' }, { providerFunctionCall: { id: 'call_124', origin: 'provider-function-call-v1' } },
     ]) expect(regionSuggestionArtifactCorrelates(artifact, { ...binding(), ...patch })).toBe(false);
     await expect(createRegionSuggestionArtifactV1({ ...input(), providerFunctionCall: { id: 'call_123', responseId: 'response_123', transport: 'gemini-interactions-v1', idOrigin: 'synthetic' } })).rejects.toThrow('provenance');
-    expect(isRegionSuggestionArtifactExpired(artifact, '2026-07-28T00:11:00.001Z')).toBe(true);
-    expect(isRegionSuggestionArtifactExpired(artifact, '2026-07-28T00:02:00.000Z')).toBe(false);
   });
 
   it('snapshots before hashing and ignores Object.prototype.toJSON pollution', async () => {
@@ -197,26 +191,14 @@ describe('regionSuggestion', () => {
       const verified = await verifyRegionSuggestionArtifactV1(artifact);
       expect(Object.getPrototypeOf(verified)).toBeNull();
       expect(verified.artifactFingerprint).toBe(artifact.artifactFingerprint);
-      const localRegion = await acceptRegionSuggestionAsLocalRegion(artifact, 0, binding(), 'region-then-safe', '2026-07-28T00:02:00.000Z', 60_000);
-      expect(Object.getPrototypeOf(localRegion)).toBeNull();
-      expect(localRegion).toMatchObject({ id: 'region-then-safe', leftBp: 100, bottomBp: 1200 });
       const productAuthorityReads = poison.productThenReads().filter(({ receiver }) => {
         const value = receiver as Record<string, unknown>;
-        return value?.kind === 'region-suggestion-artifact'
-          || (typeof value?.id === 'string' && typeof value.leftBp === 'number');
+        return value?.kind === 'region-suggestion-artifact';
       });
       expect(productAuthorityReads).toHaveLength(0);
     } finally {
       poison.restore();
     }
-  });
-
-  it('requires internal fingerprint verification, a trusted clock, and full current binding before acceptance', async () => {
-    const artifact = await createRegionSuggestionArtifactV1(input());
-    const forged = { ...artifact, outcome: { outcome: 'suggestions' as const, suggestions: [{ label: 'Forged', confidenceBps: 1, leftBp: 1, topBp: 1, rightBp: 2, bottomBp: 2 }] } };
-    await expect(acceptRegionSuggestionAsLocalRegion(forged, 0, binding(), 'region-1', '2026-07-28T00:02:00.000Z', 60_000)).rejects.toThrow('fingerprint');
-    await expect(acceptRegionSuggestionAsLocalRegion(artifact, 0, binding(), 'region-1', '2026-07-28T00:02:00.000Z', 1)).rejects.toThrow('expired');
-    await expect(acceptRegionSuggestionAsLocalRegion(artifact, 0, { ...binding(), model: 'changed' }, 'region-1', '2026-07-28T00:02:00.000Z', 60_000)).rejects.toThrow('current binding');
   });
 
   it('keeps preview bounds tight and rejects disallowed invisible protocol text while allowing reviewed multiline spelling', async () => {
@@ -228,7 +210,5 @@ describe('regionSuggestion', () => {
       { providerFunctionCall: { ...input().providerFunctionCall, responseId: 'response\u2028' } },
       { providerOutcome: { outcome: 'suggestions', suggestions: [{ ...input().providerOutcome.suggestions[0]!, label: 'line\u000Bbreak' }] } },
     ]) await expect(createRegionSuggestionArtifactV1({ ...input(), ...patch })).rejects.toThrow();
-    const noMatch = await createRegionSuggestionArtifactV1({ ...input(), providerOutcome: { outcome: 'no-match' } });
-    await expect(acceptRegionSuggestionAsLocalRegion(noMatch, 0, binding(), 'region-1', '2026-07-28T00:02:00.000Z', 60_000)).rejects.toThrow('suggestion index');
   });
 });

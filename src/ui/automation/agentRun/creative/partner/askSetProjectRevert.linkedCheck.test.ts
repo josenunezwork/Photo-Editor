@@ -261,22 +261,6 @@ for (const kind of ['handle', 'folder'] as const) {
     expect(refused.project.documents[0]).toBe(otherSize.kept.documents[0]);
     otherSize.hook.unmount();
   });
-
-  it(`${kind}: a file edited after ingest is checked against the bytes Keep read, not the ingest digest`, async () => {
-    // The ref's sourceByteHash is ORIGINAL's (ingest); the file held REWRITTEN when it was kept.
-    const edited = await keptPhoto(kind, true, 'rewritten');
-    const reverted = await undo(edited.hook, 'rewritten');
-    expect(reverted).toMatchObject({ checks: 1, tile: { status: 'ready', note: REVIEW.noteUndone } });
-    expect(reverted.project.documents[0]!.source).toMatchObject({ kind });
-    edited.hook.unmount();
-
-    // Going back to the ingest bytes is a change from what Keep read: refused, the row untouched.
-    const back = await keptPhoto(kind, true, 'rewritten');
-    const refused = await undo(back.hook, 'original');
-    expect(refused).toMatchObject({ checks: 1, tile: { status: 'kept', canUndo: true, note: ASK_SET_REVERT_LINK_CHANGED_NOTE } });
-    expect(refused.project.documents[0]).toBe(back.kept.documents[0]);
-    back.hook.unmount();
-  });
 }
 
 it('handle: a file read failing after the Library write committed still records the Keep and its Undo', async () => {

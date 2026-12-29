@@ -16,6 +16,8 @@ const io = vi.hoisted(() => ({
   endedAt: 0,
   bitDepth: undefined as 16 | undefined,
   savedSelections: undefined as unknown[] | undefined,
+  source: {} as object,
+  decodeToDocument: vi.fn(),
 }));
 const pixels = (shade = 0) => ({ width: 1, height: 1, data: Uint8Array.of(shade, 0, 0, 0) });
 vi.mock('@/engine/Compositor', () => ({
@@ -33,7 +35,8 @@ vi.mock('@/engine/Compositor', () => ({
     isContextLost() { return false; }
   },
 }));
-vi.mock('@/lib/automation/core/digest', () => ({ sha256Bytes: async () => 'digest' }));
+vi.mock('@/lib/automation/core/digest', () => ({ sha256Bytes: async (bytes: Uint8Array) => bytes[0] === 0xff ? 'other bytes' : 'digest' }));
+vi.mock('@/lib/image/open', () => ({ decodeToDocument: io.decodeToDocument }));
 vi.mock('@/lib/automation/project/jobs/database', () => ({ automationJobsDatabase: {
   readMethodCandidate: async () => io.candidate,
   loadItemWithJob: async () => ({ job: { plan: {} }, item: { endedAt: io.endedAt, methodResult: { payloadDigest: 'draft' } } }),
@@ -53,7 +56,7 @@ vi.mock('@/lib/automation/project/jobs/projectMethodTiming', () => ({
   measureProjectMethodTiming: (_name: string, run: () => unknown) => run(), startProjectMethodTiming: () => () => undefined,
 }));
 vi.mock('@/lib/automation/project/jobs/projectMethodTypes', () => ({
-  projectMethodSource: () => ({ id: 'source', revision: 'r', pixelDigest: 'digest', width: 1, height: 1, decoder: 'snapshot' }),
+  projectMethodSource: () => ({ id: 'source', revision: 'r', pixelDigest: 'digest', width: 1, height: 1, decoder: 'snapshot', ...io.source }),
 }));
 vi.mock('@/lib/automation/project/jobs/projectMethodSourceReader', () => ({
   linkedWitnessFileSize: () => '0', PROJECT_METHOD_FILE_DECODER: 'file', PROJECT_METHOD_SNAPSHOT_DECODER: 'snapshot',
@@ -194,3 +197,19 @@ it.each([[0, -1, true], [0, 0, false], [1, -1, false]])(
     await io.handler!({ data: work });
     expect(io.posted[0] !== null).toBe(prepared);
   });
+
+it('takes a linked photo that the decoder gets as another file for the unchanged one it is, and still refuses a changed one', async () => {
+  io.source = { sourceIdentity: 'photo', decoder: 'file', revision: 'file:5:1', originalByteDigest: 'digest' };
+  // A WebP stored turned: what reaches the decoder is a PNG made from it.
+  io.decodeToDocument.mockImplementation(async (_file: File, _resources, _upload, { decodeSurface }) => {
+    await decodeSurface({}, Uint8Array.of(0xff));
+    return { document: { id: 'doc', name: 'Photo', revision: 1, selection: null, layers: [] } };
+  });
+  const linked = (byte: number) => ({ ...work, target: { ...work.target, headTileDocumentId: null },
+    sourceHandle: { getFile: async () => new File([Uint8Array.of(byte)], 'a.webp', { lastModified: 5 }) } }) as unknown as ProjectMethodKeepWork;
+  await io.handler!({ data: linked(1) });
+  await expect(io.decodeToDocument.mock.results[0]!.value).resolves.toMatchObject({ document: { id: 'doc' } });
+  await io.handler!({ data: linked(0xff) });
+  expect(io.decodeToDocument).toHaveBeenCalledOnce();
+  io.source = {};
+});

@@ -1,5 +1,6 @@
 import { isRecord } from '@/lib/guards';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { productSheetWithCopies } from './copiedPhotoProducts';
 
 export interface ProjectCollectionChoice {
   readonly id: string;
@@ -107,7 +108,9 @@ export async function appendProjectCollection(request: ProjectCollectionAppendRe
         added.push({ ...ref, id: member.destinationId });
       }
       evidence = added;
-      const next = { ...target, updatedAt: Math.max(Date.now(), target.updatedAt + 1), documents: [...target.documents, ...added] };
+      const productSheet = productSheetWithCopies(target, source, added);
+      const next = { ...target, updatedAt: Math.max(Date.now(), target.updatedAt + 1), documents: [...target.documents, ...added],
+        ...(productSheet ? { productSheet } : {}) };
       // The project as written names the copied thumbnails under the destination, not the source.
       const written = replace(next);
       if (!written) return { status: 'refused', reason: 'native-refused' };

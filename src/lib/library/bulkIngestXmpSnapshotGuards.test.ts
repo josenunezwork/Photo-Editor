@@ -129,7 +129,7 @@ describe('the sideways snapshot correction, review round 1', () => {
     const fix = await provenFix(file);
     let trashed = null as LibraryProject | null;
     openImageFile.mockImplementationOnce(async () => {
-      await mutateProject('p1', (project) => ({ ...project, deletedAt: 500, updatedAt: 500 }));
+      await mutateProject('p1', (project) => ({ ...project, deletedAt: 500, updatedAt: 500 }), 'not-the-person');
       trashed = await loadProject('p1');
       return { width: 4, height: 6, originalWidth: 4, originalHeight: 6, pixels: UPRIGHT };
     });

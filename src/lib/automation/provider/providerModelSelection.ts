@@ -9,8 +9,8 @@
  * got a confusing 404". Keep that discipline when adding an arm — one prefix
  * pattern per vendor, and a message that names the fix in both directions.
  *
- * DT5 added `'anthropic'`. Anything that branches on this union must branch
- * exhaustively; `providerResponderFactory.ts` owns the one production switch.
+ * `'anthropic'` has no adapter here. Anything that branches on this union must
+ * branch exhaustively and refuse it, never let it fall through to another vendor.
  */
 export type AutomationProvider = 'gemini' | 'openai' | 'anthropic';
 

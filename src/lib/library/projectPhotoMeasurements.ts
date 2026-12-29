@@ -166,7 +166,7 @@ async function measureProjectPhotos(projectId: string, options: MeasurementOptio
             const next = updates.get(photo.id);
             return next ? { ...photo, photoMeasurements: next } : photo;
           }) };
-        });
+        }, 'not-the-person');
         current = saved.status === 'missing' ? null : saved.project;
       } else {
         current = await loadProjectStrict(projectId);

@@ -15,12 +15,12 @@ function publish(project: LibraryProject | undefined): void {
 /** Saves one edit as one step of the project's Undo. False when it changed nothing; throws when it was refused or failed. */
 export async function saveProductEdit(key: ProjectKey, step: ProductStep, edit: (project: LibraryProject) => LibraryProject): Promise<boolean> {
   let entries: ProductPatchEntry[] = [];
-  const { result, change } = await recordedWrite(key.id, () => mutateProject(key.id, project => {
+  const { result, change } = await recordedWrite(key.id, turn => mutateProject(key.id, project => {
     if (project.createdAt !== key.createdAt || project.deletedAt !== undefined) return null;
     const next = edit(project);
     entries = productPatch(project, next);
     return entries.length === 0 ? null : stamped(next, project);
-  }), written => (written.status === 'changed' ? productChange(key, step, entries) : null));
+  }, turn), written => (written.status === 'changed' ? productChange(key, step, entries) : null));
   if (result.status === 'missing') throw new Error('This project is no longer on this device.');
   if (change) publish(result.project);
   return change !== null;
@@ -33,7 +33,7 @@ function productChange(key: ProjectKey, step: ProductStep, entries: readonly Pro
       const undone = undonePatch(project, key.createdAt, patch, whole);
       outcome = undone.outcome;
       return undone.project;
-    });
+    }, 'not-the-person');
     if (written.status === 'changed') publish(written.project);
     return outcome;
   };

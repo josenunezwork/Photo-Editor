@@ -145,42 +145,6 @@ export function canSteerProgramStrength(program: LayerProgram | null | undefined
   return layers.length > 0 && layers.every(layer => layer.kind === 'adjust');
 }
 
-export interface LayerProgramDiff {
-  readonly earliestStage: 'none' | 'pre' | 'reframe' | 'post';
-  readonly earliestLayerIndex: number;
-  readonly changedLayerIds: readonly string[];
-  readonly reframeChanged: boolean;
-  readonly steerEpochDelta: number;
-}
-
-export interface SteerEpochFence {
-  readonly current: () => number;
-  readonly advance: () => number;
-  readonly sync: (epoch: number) => number;
-  readonly isCurrent: (epoch: number) => boolean;
-}
-
-/** Monotonic epoch fence so a late background review or repair cannot overwrite a steered draft. */
-export function createSteerEpochFence(initialEpoch = 0): SteerEpochFence {
-  let epoch = Number.isSafeInteger(initialEpoch) && initialEpoch >= 0 ? initialEpoch : 0;
-  return Object.freeze({
-    current: () => epoch,
-    advance: () => {
-      epoch += 1;
-      return epoch;
-    },
-    sync: (next: number) => {
-      if (Number.isSafeInteger(next) && next > epoch) epoch = next;
-      return epoch;
-    },
-    isCurrent: (candidateEpoch: number) => candidateEpoch === epoch,
-  });
-}
-
-export function isSteerEpochCurrent(programEpoch: number, expectedEpoch: number): boolean {
-  return Number.isSafeInteger(programEpoch) && Number.isSafeInteger(expectedEpoch) && programEpoch === expectedEpoch;
-}
-
 function cloneParamValue(value: AdjustmentParamValue): AdjustmentParamValue {
   if (typeof value === 'number' || typeof value === 'string' || typeof value === 'boolean') return value;
   return JSON.parse(JSON.stringify(value)) as AdjustmentParamValue;
@@ -674,71 +638,5 @@ export function steerProgramStrengthFromBase(
     steerEpoch: currentEpoch + 1,
     pre,
     post,
-  });
-}
-
-/** Convenience wrapper scaling directly from the current program when no separate drag base is held. */
-export function steerProgramStrength(
-  program: LayerProgram,
-  factor: number,
-  layerId?: string,
-): LayerProgram | null {
-  return steerProgramStrengthFromBase(program, program.steerEpoch, factor, layerId);
-}
-
-function canonicalStringify(value: unknown): string {
-  if (value === null || typeof value !== 'object') return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(canonicalStringify).join(',')}]`;
-  const record = value as Record<string, unknown>;
-  const keys = Object.keys(record).sort();
-  return `{${keys.map(key => `${JSON.stringify(key)}:${canonicalStringify(record[key])}`).join(',')}}`;
-}
-
-/** Computes the minimal structural diff between two `LayerProgram` versions for cache-preserving replay. */
-export function diffLayerPrograms(before: LayerProgram, after: LayerProgram): LayerProgramDiff {
-  const changedLayerIds: string[] = [];
-  let earliestStage: LayerProgramDiff['earliestStage'] = 'none';
-  let earliestLayerIndex = -1;
-
-  const maxPre = Math.max(before.pre.length, after.pre.length);
-  for (let i = 0; i < maxPre; i += 1) {
-    const a = before.pre[i];
-    const b = after.pre[i];
-    if (!a || !b || canonicalStringify(a) !== canonicalStringify(b)) {
-      if (earliestStage === 'none') {
-        earliestStage = 'pre';
-        earliestLayerIndex = i;
-      }
-      if (b) changedLayerIds.push(b.id);
-      else if (a) changedLayerIds.push(a.id);
-    }
-  }
-
-  const reframeChanged = canonicalStringify(before.reframe) !== canonicalStringify(after.reframe);
-  if (reframeChanged && earliestStage === 'none') {
-    earliestStage = 'reframe';
-    earliestLayerIndex = 0;
-  }
-
-  const maxPost = Math.max(before.post.length, after.post.length);
-  for (let i = 0; i < maxPost; i += 1) {
-    const a = before.post[i];
-    const b = after.post[i];
-    if (!a || !b || canonicalStringify(a) !== canonicalStringify(b)) {
-      if (earliestStage === 'none') {
-        earliestStage = 'post';
-        earliestLayerIndex = i;
-      }
-      if (b) changedLayerIds.push(b.id);
-      else if (a) changedLayerIds.push(a.id);
-    }
-  }
-
-  return Object.freeze({
-    earliestStage,
-    earliestLayerIndex,
-    changedLayerIds: Object.freeze(changedLayerIds),
-    reframeChanged,
-    steerEpochDelta: after.steerEpoch - before.steerEpoch,
   });
 }

@@ -843,39 +843,6 @@ export function dilateBinaryMaskSquare(
 }
 
 /**
- * Counts masked pixels lying outside the union of `boxes` grown by `marginPx` pixels on all four
- * sides. Returns `null` fail-closed on invalid dimensions, margin, or box coordinates.
- */
-export function countMaskPixelsOutsideGrownBoxes(
-  mask: Uint8Array,
-  width: number,
-  height: number,
-  boxes: readonly CapabilityMaskBox[],
-  marginPx = CAPABILITY_MASK_NEAR_COVER_MARGIN_PX,
-): number | null {
-  if (validateMaskArray(mask, width, height, false) !== null) return null;
-  if (!Number.isSafeInteger(marginPx) || marginPx < 0) return null;
-  const total = width * height;
-  const grown = new Uint8Array(total);
-  for (let i = 0; i < boxes.length; i += 1) {
-    const box = projectMaskBox(boxes[i]);
-    if (!box || !isValidMaskBox(box, width, height)) return null;
-    const x0 = Math.max(0, box.x - marginPx);
-    const y0 = Math.max(0, box.y - marginPx);
-    const x1 = Math.min(width, box.x + box.width + marginPx);
-    const y1 = Math.min(height, box.y + box.height + marginPx);
-    for (let y = y0; y < y1; y += 1) {
-      grown.fill(1, y * width + x0, y * width + x1);
-    }
-  }
-  let outside = 0;
-  for (let i = 0; i < total; i += 1) {
-    if (mask[i]! > 0 && grown[i] === 0) outside += 1;
-  }
-  return outside;
-}
-
-/**
  * Counts masked pixels lying outside the allowed near-cover region derived from any combination of
  * `mustCoverBoxes` and/or a non-empty `referenceMask` grown by `marginPx` pixels on all four sides.
  */

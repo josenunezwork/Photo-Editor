@@ -188,9 +188,8 @@ describe('ADR 0046 provider-endpoint and credential rules across build modes', (
     }
   });
 
-  // api.anthropic.com is node-only today (anthropicNodeTransport.ts), so this
-  // asserts the guard covers every provider host the repo defines an endpoint
-  // constant for, not only the two the agentic CSP names.
+  // Nothing here calls api.anthropic.com, so this asserts the guard covers it
+  // too, not only the two hosts the agentic CSP names.
   it('keeps the Anthropic endpoint a failure in both default artifacts', () => {
     for (const mode of ['standalone', 'hosted'] as const) {
       const dist = fixture(mode);

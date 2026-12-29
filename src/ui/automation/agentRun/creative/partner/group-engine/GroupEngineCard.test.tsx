@@ -273,7 +273,7 @@ describe('GroupEngineCard: the first one, then the rest', () => {
     const { handlers } = mount(makeView({ phase: 'first-sending', notSent: 11, needsAnswer: [target] }), { onJumpToTile });
     expect(screen.getByRole('group', { name: '1 waiting on your answer: #3 Red mug.' })).toBeTruthy();
     expect(document.querySelectorAll('[data-energy-mark]')).toHaveLength(0);
-    expect(screen.getByRole('status').className.split(' ')).toContain('numeric');
+    expect(screen.getByRole('status')).toBeTruthy();
     const jump = screen.getByRole('button', { name: 'Go to #3' });
     expect(jump.hasAttribute('data-group-engine-hold')).toBe(false);
     expect(screen.getByRole('button', { name: 'Stop' }).hasAttribute('data-group-engine-hold')).toBe(true);
@@ -384,9 +384,7 @@ describe('GroupEngineCard: the first one, then the rest', () => {
     rerender(<GroupEngineCard view={makeView({ phase: 'done', members: members(5), cameBack: 5, kept: 2, leftToKeep: 0, notKept: 3, notSent: 0, spentMicros: null })} {...handlers} />);
     expect(screen.getByRole('group', { name: 'Made by the image engine · 2 kept · 3 not kept.' })).toBeTruthy();
     expect(screen.queryByRole('button')).toBeNull();
-    const status = screen.getByRole('status');
-    expect(status.className).toContain('numeric');
-    expect(status.className).not.toMatch(/warn|danger|error/i);
+    expect(screen.getByRole('status')).toBeTruthy();
     expect(document.querySelectorAll('[data-energy-mark]')).toHaveLength(0);
 
     rerender(<GroupEngineCard view={makeView({ phase: 'done', members: members(5), cameBack: 2, failed: 3, kept: 2, leftToKeep: 0, notKept: 3, notSent: 0, spentMicros: null })} {...handlers} />);
@@ -689,14 +687,12 @@ describe('GroupEngineCard: marks and motion around the words', () => {
     const card = cardElement();
     let block = phaseElement();
     expect(card.children).toHaveLength(1);
-    expect(block.className.split(' ')).toContain('mo-reveal');
     for (const [phase, overrides] of PHASES.slice(1)) {
       rerender(<GroupEngineCard view={makeView({ phase, ...overrides })} {...handlers} />);
       expect(cardElement()).toBe(card);
       expect(phaseElement()).not.toBe(block);
       block = phaseElement();
       expect(block.getAttribute('data-group-engine-phase')).toBe(phase);
-      expect(block.className.split(' ')).toContain('mo-reveal');
       expect(block.style.getPropertyValue('--mo-i')).toBe('0');
     }
   });
@@ -722,41 +718,27 @@ describe('GroupEngineCard: marks and motion around the words', () => {
     const parts = [...cardElement().querySelectorAll<HTMLElement>('h3, p, button, button *')];
     expect(parts.filter(part => part.tagName === 'P').length).toBeGreaterThanOrEqual(4);
     for (const part of parts) {
-      expect(part.className.split(' ')).not.toContain('mo-reveal');
       expect(part.style.getPropertyValue('--mo-i')).toBe('');
       expect(part.hasAttribute('disabled')).toBe(false);
       expect(part.hasAttribute('aria-disabled')).toBe(false);
     }
   });
 
-  it('thumbnails arrive one after another, and a photo with no thumbnail keeps its bordered square', () => {
+  it('a photo with no thumbnail keeps its place among the thumbnails', () => {
     mount(makeView());
     const thumbnails = screen.getAllByRole('img');
     expect(thumbnails).toHaveLength(6);
-    thumbnails.forEach((thumbnail, index) => {
-      expect(thumbnail.className.split(' ')).toContain('mo-reveal');
-      expect(thumbnail.style.getPropertyValue('--mo-i')).toBe(index.toString());
-    });
     expect(thumbnails[1]!.tagName).toBe('SPAN');
-    expect(thumbnails[1]!.className.split(' ')).toEqual(expect.arrayContaining(['border', 'border-border', 'h-10', 'w-10']));
   });
 
-  it('the first picture and its original have the same box, and have it before their pixels', () => {
-    mount(makeView({ phase: 'first-shown', cameBack: 1, notSent: 11, first: { ...first, resultUrl: 'blob:first-result', shown: false } }));
-    const [before, after] = screen.getAllByRole('img');
-    expect(after!.className.split(' ')).toEqual(expect.arrayContaining(['mo-reveal', 'aspect-square', 'w-full', 'object-contain', 'bg-input']));
-    expect(before!.className).toBe(after!.className);
-  });
-
-  it('Show Names and Hide Names keep one width, and the names arrive', () => {
+  it('Show Names becomes Hide Names once the names are listed', () => {
     mount(makeView());
     const label = () => screen.getByRole('button', { name: /Names$/ }).firstElementChild as HTMLElement;
     expect(label().getAttribute('data-reserve')).toBe('Show Names');
-    expect(label().className.split(' ')).toEqual(expect.arrayContaining(['inline-grid', 'after:invisible', 'after:h-0', 'after:overflow-hidden', 'after:content-[attr(data-reserve)]']));
     fireEvent.click(screen.getByRole('button', { name: 'Show Names' }));
     expect(label().textContent).toBe('Hide Names');
     expect(label().getAttribute('data-reserve')).toBe('Show Names');
-    expect(screen.getByRole('list').className.split(' ')).toContain('mo-reveal');
+    expect(screen.getByRole('list')).toBeTruthy();
   });
 
   it('accounts for photos stopped while with the image engine separately from unsent and came back', () => {

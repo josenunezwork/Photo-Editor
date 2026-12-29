@@ -13,7 +13,6 @@ import {
   detectPeriodicSurface,
   formatSceneModelSummary,
   getOrBuildSceneModel,
-  parseSceneModelDescription,
   SCENE_MODEL_VERSION,
   SceneModelCache,
   type SceneGlassPaneDetection,
@@ -209,11 +208,9 @@ describe('SceneModel (Tier-0 numbering, PartAtlas, PartQuery grounding, cache, a
     expect(roiMask!.length).toBe(64 * 64);
     expect(roiMask!.some(v => v >= 200)).toBe(true);
 
-    // Compact description includes stable 1-based pick numbers and round-trips through strict parser.
+    // Compact description includes stable 1-based pick numbers.
     const desc = cornerScene.toCompactDescription();
     expect(desc.parts[0]?.pick).toBe(1);
-    const parsed = parseSceneModelDescription(JSON.parse(JSON.stringify(desc)));
-    expect(parsed).toEqual(desc);
     const summary = formatSceneModelSummary(desc);
     expect(summary).toContain('#1 product [product]');
     expect(summary).toContain('corner-mark:bottom-right [logo]');

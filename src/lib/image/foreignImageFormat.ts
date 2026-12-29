@@ -12,7 +12,8 @@ import type { PlatformImageSection } from '@/lib/platform/host/platformHost';
 import type { ForeignImageDecodeReply, ForeignImageDecodeRequest } from './decodeWorkerClient';
 import { jpegFileWithXmpOrientation } from './jpegXmpOrientation';
 
-export type ForeignImageFormat = 'heic' | 'raw';
+/** `'turned-webp'`: a WebP stored turned by its Exif Orientation, which browsers ignore (`webpTurn.ts`). */
+export type ForeignImageFormat = 'heic' | 'raw' | 'turned-webp';
 export type ForeignImageSurface = Exclude<ForeignImageDecodeReply, { png: File }>;
 
 /** Brands that say the picture is HEVC-coded (still, sequence and their multi-layer and scalable forms). */
@@ -42,7 +43,7 @@ export type RawContainer = 'dng' | 'cr2' | 'cr3' | 'nef' | 'arw' | 'orf' | 'rw2'
 
 /** The containers `rawImageDecode.ts` decodes; the others are named and refused. */
 export const isDecodedRawContainer = (container: RawContainer | null): boolean =>
-  container === 'dng' || container === 'nef' || container === 'arw';
+  (RAW_DECODED_EXTENSIONS as readonly string[]).includes('.' + container);
 
 /**
  * Reads the `ftyp` box, or a camera RAW's first IFD. For HEIC a shorter head (16 bytes holds only the major
@@ -174,7 +175,7 @@ function systemHeicPng(file: File, image: PlatformImageSection): Promise<File | 
   if (!pending) {
     pending = (async () => {
       try {
-        if (await sniffFile(file) !== 'heic') return null;
+        if (await sniffForeignImageFile(file) !== 'heic') return null;
         const reply = await image.decodeHeic({ bytes: new Uint8Array(await file.arrayBuffer()) });
         return reply.ok ? new File([reply.value.png as Uint8Array<ArrayBuffer>], file.name, { type: 'image/png', lastModified: file.lastModified }) : null;
       } catch {
@@ -193,14 +194,14 @@ function systemHeicPng(file: File, image: PlatformImageSection): Promise<File | 
  */
 export async function sniffForeignImageFile(file: Blob): Promise<ForeignImageFormat | null> {
   const head = new Uint8Array(await file.slice(0, FOREIGN_IMAGE_SNIFF_BYTES).arrayBuffer());
-  const tiff = head.length >= 4 && ((head[0] === 0x49 && head[1] === 0x49 && head[2] === 0x2a && head[3] === 0)
-    || (head[0] === 0x4d && head[1] === 0x4d && head[2] === 0 && head[3] === 0x2a));
+  const tiff = ['II*\0', 'MM\0*'].includes(brandAt(head, 0));
   if (tiff && 'name' in file && hasRawImageExtension(file.name as string)) return 'raw';
-  if (!tiff || file.size <= head.length) return sniffForeignImageFormat(head);
-  return sniffForeignImageFormat(new Uint8Array(await file.slice(0, RAW_SNIFF_BYTES).arrayBuffer()));
+  // A WebP (`VP8X`) with its Exif flag: whether the block turns the photo is read from the file.
+  if (brandAt(head, 12) === 'VP8X' && head[20]! & 8) {
+    return await (await import('./webpTurn')).webpTurn(file) ? 'turned-webp' : null;
+  }
+  return sniffForeignImageFormat(tiff ? new Uint8Array(await file.slice(0, RAW_SNIFF_BYTES).arrayBuffer()) : head);
 }
-
-const sniffFile = sniffForeignImageFile;
 
 /**
  * Decodes in a worker of the page's own. Null means decode in place: there is no page here (code
@@ -235,7 +236,7 @@ function toWebDecodableImageFile(file: File): Promise<File> {
   let pending = decodable.get(file);
   if (!pending) {
     pending = (async () => {
-      const format = await sniffFile(file);
+      const format = await sniffForeignImageFile(file);
       if (!format) return jpegFileWithXmpOrientation(file);
       const reply = await decodeForeignImageOffThread({ foreign: 'png', file });
       if (reply && 'png' in reply) return reply.png;
@@ -264,7 +265,7 @@ export async function decodeForeignImageSurface(
 ): Promise<ForeignImageSurface | null> {
   // A system-decoded HEIC opens from its PNG, through `toBrowserDecodableImageFile` with the same option.
   if (options.systemImage && await systemHeicPng(file, options.systemImage)) return null;
-  if (decodable.has(file) || typeof document === 'undefined' || typeof Worker !== 'function' || !(await sniffFile(file))) return null;
+  if (decodable.has(file) || typeof document === 'undefined' || typeof Worker !== 'function' || !(await sniffForeignImageFile(file))) return null;
   const reply = await decodeForeignImageOffThread({ foreign: 'surface', file, ...(maxTextureSize ? { maxTextureSize } : {}), ...(options.browserColour ? { browserColour: true } : {}) });
   if (!reply || !('png' in reply)) return reply;
   if (!decodable.has(file)) remember(file, Promise.resolve(reply.png));

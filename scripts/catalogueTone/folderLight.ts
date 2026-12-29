@@ -8,7 +8,7 @@ import type { TonePolicy } from '@/lib/automation/agent/creativePartner/tonePoli
 import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import type { ConsistencyMeasurement } from '@/lib/library/projectConsistencyStore';
 import { matchSet } from '@/lib/automation/agent/creativePartner/photoSet/consistencyMatch';
-import { measureConsistencyPhoto } from '@/lib/automation/agent/creativePartner/photoSet/consistencyMeasurement';
+import { isTextPhoto, measureConsistencyPhoto } from '@/lib/automation/agent/creativePartner/photoSet/consistencyMeasurement';
 
 export type LightReason = 'far-from-the-set' | 'no-plain-backdrop' | 'another-backdrop' | 'limited-by-policy' | 'would-wash-out' | 'text-page';
 export interface PhotoLight { readonly operations: readonly Operation[]; readonly look: LightReason | null }
@@ -20,6 +20,10 @@ export function measureLight(source: { readonly width: number; readonly height: 
   const fine = downsamplePixelBuffer({ width: source.width, height: source.height, data: source.rgba }, 640);
   return measureConsistencyPhoto(fine, downsamplePixelBuffer(fine, 320), source.width, source.height);
 }
+
+/** The check that `measureLight` and `catalogue:one-shape` make, for runs that do not compare the photos with each other. */
+export const showsTextPage = (source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array }): boolean =>
+  isTextPhoto(downsamplePixelBuffer({ width: source.width, height: source.height, data: source.rgba }, 640));
 
 function within(operations: readonly Operation[], { allowed, caps }: TonePolicy): readonly Operation[] {
   const to = (value: number, cap: number) => Math.max(-cap, Math.min(cap, value));
