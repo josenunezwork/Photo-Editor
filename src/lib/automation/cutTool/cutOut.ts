@@ -22,7 +22,7 @@ export interface CutAsk {
   /** Where to look, in pixels of the photo. */
   readonly box?: Box | null;
   readonly find: FindThing;
-  /** A mask as large as the part it gets, or null when it cannot be had. Paid. */
+  /** A mask as large as the part it gets, or null when it cannot be had. Paid: only asked when each free cut is a `no`. Whoever looked at a `look` and saw that it is wrong gives this one as `find`. */
   readonly exact?: (part: Pixels, thing: string, signal: AbortSignal) => Promise<Uint8Array | null>;
 }
 /** The thing alone, cut to its own box; `left` and `top` say where it lay in the photo. */
@@ -64,7 +64,7 @@ export async function cutOut({ box, exact, find, photo, thing }: CutAsk, signal:
       const wider = most < SURE ? await byGround(photo, roomy(asked, 0.05, photo), byModel, signal) : null;
       isClean(colors, wider ? Math.max(most, sameAs(colors, wider)) : most);
     }
-    if (exact && tried.every(({ use }) => use !== 'yes')) {
+    if (exact && tried.every(({ use }) => use === 'no')) {
       const area = roomy(asked, 0.25, photo), clear = await exact(cut(photo, area), thing, signal), mine = clear && meant(clear, area, asked);
       signal.throwIfAborted();
       if (mine) isClean({ ...mine, area, grid: GRID }, null);
