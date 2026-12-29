@@ -2603,7 +2603,7 @@ export function emittedChunkFileName(chunkName: string): string {
   // `lazyEditorChrome.ts` keeps the chunk name the worker closure guard and the startup budget look up.
   if (chunkName === 'lazyEditorChrome') return 'assets/lazyEditorSurfaces-[hash].js';
   if (chunkName === 'project-photo-prep') return 'project-methods-lazy/[name]-[hash].js';
-  if (chunkName === 'project-record') return 'project-methods-lazy/[name]-[hash].js';
+  if (chunkName === 'project-record' || chunkName === 'upright-image-source') return 'project-methods-lazy/[name]-[hash].js';
   // Brand Kits opens from the hub's button through `import()`; it is brand setup for project methods, not editing.
   if (chunkName === 'brand-kits') return 'project-methods-lazy/[name]-[hash].js';
   // The whole-layer CPU filters. `whole-layer-pixel-ops` deliberately has NO
