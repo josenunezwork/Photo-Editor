@@ -255,6 +255,21 @@ export function withTextColor(record: LayerRecord, color: string, from: string |
   }));
   return withEngine(record, found);
 }
+/** Only `count` letters from `start` on take the color; the styles around them stay. */
+export function withColorOn(record: LayerRecord, color: string, start: number, count: number): LayerRecord {
+  interface Run { StyleSheet?: { StyleSheetData?: Record<string, unknown> } }
+  const found = textBlock(record), runs = found.engine.EngineDict.StyleRun, FillColor = { Type: 1, Values: [1, ...readColor(color).map((value) => value / 255)] }, all: unknown[] = [], lengths: number[] = [];
+  let at = 0;
+  runs.RunLengthArray.forEach((length, index) => {
+    const run = runs.RunArray[index] as Run, from = Math.max(at, start), to = Math.min(at + length, start + count);
+    const painted = { ...run, StyleSheet: { ...run.StyleSheet, StyleSheetData: { ...run.StyleSheet?.StyleSheetData, FillColor } } };
+    const parts: readonly (readonly [unknown, number])[] = to > from ? [[run, from - at], [painted, to - from], [run, at + length - to]] : [[run, length]];
+    for (const [one, size] of parts) if (size > 0) { all.push(one); lengths.push(size); }
+    at += length;
+  });
+  runs.RunArray = all; runs.RunLengthArray = lengths;
+  return withEngine(record, found);
+}
 export const wordsIn = (record: LayerRecord): string => {
   const { block, wordsAt } = textBlock(record), count = viewOf(block.data).getUint32(wordsAt);
   return utf16.decode(block.data.subarray(wordsAt + 4, wordsAt + 4 + count * 2)).replace(/\0$/u, '').replaceAll('\r', '\n');

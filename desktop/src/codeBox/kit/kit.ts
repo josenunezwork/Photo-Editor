@@ -329,8 +329,14 @@ export class Layer {
     return stored?.data.length ? wordsDrawnAnew(this.doc.letters, stored, { old, now, font: fonts[0]!, size: this.fontSize!, color: colors[0]!, align }) : null;
   }
   /** Of words, a fill or a shape. Words in several colors need `from`: which of them, or 'all'. */
-  setColor(color: string, { from }: { from?: string } = {}): this {
+  setColor(color: string, { from, on }: { from?: string; /** Only these words of a text. */ on?: string } = {}): this {
     const { colors, kind } = this, [r, g, b] = readColor(color);
+    if (on !== undefined) {
+      const words = this.text, start = words?.indexOf(on) ?? -1;
+      if (words === null || !on || start < 0 || words.includes(on, start + 1)) throw new Error(`on is a part of the words of a text layer that stands there once. “${this.name}” ${words === null ? `is a ${kind}` : `says ${JSON.stringify(words)}`}.`);
+      this.doc.forgetTextIndex();
+      return this.become(records.withColorOn(this.record, color, start, on.length), true);
+    }
     if (kind !== 'text' && kind !== 'fill' && kind !== 'shape') throw new Error(`“${this.name}” is a ${kind} and has no color of its own. Change its pixels: layer.setPicture(change(layer.picture(), (r, g, b) => […])).`);
     if (from === undefined ? colors.length > 1 : from !== 'all' && !colors.includes(from.toLowerCase())) throw new Error(`“${this.name}” has ${colors.length > 1 ? 'words in several colors' : 'the color'}: ${colors.join(', ')}. Say which one to change: setColor('${color}', { from: '${colors[0] ?? 'all'}' })${colors.length > 1 ? ", or from: 'all'" : ''}.`);
     this.doc.assertCanWritePixels('setColor');

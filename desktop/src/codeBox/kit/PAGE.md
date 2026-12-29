@@ -26,7 +26,7 @@ Read: `kind` ('group' 'picture' 'text' 'shape' 'fill' 'smart object' 'adjustment
 `copyFor(other, {as: first})` → a copy that lies to `other` as this layer lies to `first`: a frame, label or plate
 `picture()` stored pixels · `setPicture(picture)` · `draw()` as it shows alone, also a group
 `maskPicture()` · `setMask(picture)` light shows, dark or clear hides; null for none
-`setText(text)` keeps the styles, drawn anew where the font is there · `setColor(color, {from})` text, fill, shape; `from`: which of several, or 'all'
+`setText(text)` keeps the styles, drawn anew where the font is there · `setColor(color, {from, on})` text, fill, shape; `from`: which of several, or 'all'; `on`: only these words
 `setEffects(effects)` all of them, in ag-psd's words: `{...layer.effects, dropShadow: [{color: '#000000', opacity: 0.4, angle: 90, distance: 8, size: 12}]}`; null for none
 
 **Pictures** are `{width, height, left, top, data}`, RGBA bytes. Places in one count from its own corner, 0,0; `left top` only say where `doc.add` puts it. These give new ones:

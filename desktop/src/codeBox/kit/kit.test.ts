@@ -74,6 +74,17 @@ it('finds words by any of their colors, and changes one color only when told whi
   expect(doc.one('Words').setColor('#ff0000', { from: '#00ff00' }).colors).toEqual(['#000000', '#ff0000']);
 });
 
+it('gives a color to some of the words, and the others keep theirs', () => {
+  const words = doc.one('Words');
+  words.setColor('#cc0000', { on: 'SALE' });
+  expect(words.colors).toContain('#cc0000');
+  const { style, styleRuns } = readPsd(((): Uint8Array => { doc.saveCopy('c.psd'); return savedAs('c.psd'); })(), { skipLayerImageData: true, skipCompositeImageData: true }).children!.find(({ name }) => name === 'Words')!.text!;
+  const red = (styleRuns ?? []).map(({ length, style: own }) => [length, Math.round((own.fillColor as { r?: number } | undefined)?.r ?? (style?.fillColor as { r?: number } | undefined)?.r ?? 0)]);
+  expect(red.filter(([, r]) => r! > 150)).toEqual([[4, 204]]);
+  expect(words.text).toBe('New SALE 20%');
+  expect(() => words.setColor('#cc0000', { on: 'nothing' })).toThrow(/there once/u);
+});
+
 it('refuses numbers out of their range instead of bending them', () => {
   expect(() => { kit.savePicture(fill(2, 2, '#ffffff'), 'a.jpg', { quality: 0.9 }); }).toThrow('quality goes from 1 to 100');
   expect(() => doc.one('Dot').setEffects({ dropShadow: [{ opacity: 40 }] })).toThrow("dropShadow's opacity goes from 0 to 1");
