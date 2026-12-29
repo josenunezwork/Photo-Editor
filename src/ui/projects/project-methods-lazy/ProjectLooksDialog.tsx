@@ -1209,7 +1209,7 @@ export function ProjectLooksDialog({ project, fixKinds = NO_FIX_KINDS, selectedI
       if (!live.current) return;
       const fileName = projectLookFileName(method.name);
       saveTextFile(fileName, json, 'application/json;charset=utf-8');
-      setMessage(COPY.lookFileSaved(fileName));
+      setMessage(COPY.lookFileSaved(fileName, handBuiltSettingsOf(entry.version)?.referenceTone !== undefined));
     } catch {
       if (live.current) setMessage(COPY.lookFileSaveFailed);
     }
@@ -1951,7 +1951,7 @@ export function ProjectLooksDialog({ project, fixKinds = NO_FIX_KINDS, selectedI
           </p> : null}
           {importedLook ? <ProjectMethodImportedBanner canShowActions={!keptTrials.length && scopeIds.length >= 3}
             canTry={Boolean(selection?.canTry) && !startingTrial} canTryDirectly={canTryImportedDirectly}
-            maxEnlargementDefaulted={importedLook.maxEnlargementDefaulted} name={importedLook.name}
+            lightingLeftOut={importedLook.lightingLeftOut} maxEnlargementDefaulted={importedLook.maxEnlargementDefaulted} name={importedLook.name}
             onChangeSettings={() => { pinSamples(); setImportedLook({ ...importedLook, editedSettings: true }); setView('request'); }}
             onTry={continueFromSamples} settingsSummary={projectMethodSettingsSummary(settings)}
             sourceProjectName={importedLook.sourceProjectName} /> : null}

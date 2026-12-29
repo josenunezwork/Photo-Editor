@@ -1,5 +1,5 @@
 import { isRecord } from '@/lib/guards';
-import { listJsonKeepingUnreadable } from '@/lib/library/unreadableStoredRows';
+import { readStoredList, type StoredList } from '@/lib/platform/storedList';
 import { createId, type LayerStyle, type LayerStyleType } from '@/model/Layer';
 
 export interface LayerStylePreset {
@@ -131,36 +131,10 @@ function isStoredLayerStylePreset(value: unknown): value is LayerStylePreset {
       && (style.enabled === undefined || typeof style.enabled === 'boolean'));
 }
 
+export const CUSTOM_LAYER_STYLE_PRESET_LIST: StoredList<LayerStylePreset> = {
+  key: CUSTOM_LAYER_STYLE_PRESETS_KEY, parse: row => (isStoredLayerStylePreset(row) ? row : null),
+};
+
 export function loadCustomLayerStylePresets(): LayerStylePreset[] {
-  try {
-    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(CUSTOM_LAYER_STYLE_PRESETS_KEY) : null;
-
-    if (!raw) {
-      return [];
-    }
-
-    const parsed: unknown = JSON.parse(raw);
-
-    if (!Array.isArray(parsed)) {
-      return [];
-    }
-
-    return parsed.filter(isStoredLayerStylePreset);
-  } catch {
-    return [];
-  }
-}
-
-export type LayerStylePresetStorageResult = Readonly<{ code: 'stored' }>
-  | Readonly<{ code: 'refused'; reason: 'storage-unavailable' | 'storage-write-failed' }>;
-
-export function persistCustomLayerStylePresets(presets: LayerStylePreset[]): LayerStylePresetStorageResult {
-  try {
-    if (typeof localStorage === 'undefined') return { code: 'refused', reason: 'storage-unavailable' };
-    localStorage.setItem(CUSTOM_LAYER_STYLE_PRESETS_KEY, listJsonKeepingUnreadable(
-      presets, localStorage.getItem(CUSTOM_LAYER_STYLE_PRESETS_KEY), row => (isStoredLayerStylePreset(row) ? row : null)));
-    return { code: 'stored' };
-  } catch {
-    return { code: 'refused', reason: 'storage-write-failed' };
-  }
+  return readStoredList(CUSTOM_LAYER_STYLE_PRESET_LIST);
 }

@@ -1,4 +1,4 @@
-import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
+import { IDBDatabase, IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { beforeEach, expect, it, vi, afterEach, describe } from 'vitest';
 import {
   deleteProjectWithTileIntegrity,
@@ -504,4 +504,26 @@ describe('projectUndoStack', () => {
     expect(newestProjectChange('stuck', 1)).toBe(late);
     takeAll('stuck');
   });
+});
+
+it('a full store gives up the grid previews before it refuses a delete', async () => {
+  const project = await useLibraryStore.getState().createProject('No room');
+  const previews = await import('@/lib/library/projectGridDerivativeStore');
+  const transaction = IDBDatabase.prototype.transaction;
+  // The browser refuses every project write until the previews are gone.
+  let held = 1;
+  const clear = vi.spyOn(previews, 'clearGridDerivatives').mockImplementation(async () => { const freed = held; held = 0; return freed; });
+  const full = vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (this: IDBDatabase, ...args) {
+    if (held > 0 && args[1] === 'readwrite') throw new DOMException('', 'QuotaExceededError');
+    return transaction.apply(this, args);
+  });
+  try {
+    await useLibraryStore.getState().deleteProject(project.id);
+    const { deletedAt } = (await loadProject(project.id))!;
+    expect(deletedAt).toEqual(expect.any(Number));
+    held = 1;
+    await useLibraryStore.getState().permanentlyDeleteProject(project.id, deletedAt);
+    expect(await loadProject(project.id)).toBeNull();
+    expect(clear).toHaveBeenCalledTimes(2);
+  } finally { full.mockRestore(); clear.mockRestore(); }
 });

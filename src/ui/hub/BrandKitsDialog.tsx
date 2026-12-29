@@ -535,7 +535,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks, logos 
       />}
       {chosenLook ? <div className="mt-1 flex min-w-0 items-center gap-2" data-brand-kit-look-preview="true">
         <SavedLookThumbnail parameters={chosenLook.proof.parameters} src={chosenLook.samplePreviewDataUrl} version={chosenLook.version} />
-        <span className="min-w-0 text-[12px] leading-4 text-secondary">{chosenLook.settingsSummary}</span>
+        <span className="min-w-0 text-[12px] leading-4 text-secondary">{chosenLook.settingsSummary}{chosenLook.settings.referenceTone ? ` ${COPY.lookLightingLeftOut}` : ''}</span>
       </div> : null}
       {fieldError('look')}
     </div>
