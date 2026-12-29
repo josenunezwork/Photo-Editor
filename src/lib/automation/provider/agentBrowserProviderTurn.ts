@@ -7,10 +7,8 @@
  *
  * It swaps exactly two things against a Node turn — the `fetch` seam and the
  * credential source — and reuses the vendor translators and normalizers byte
- * for byte; the companion test proves that as wire parity. It is deliberately
- * NOT routed through `providerResponderFactory.ts`, which is Node-pinned and
- * would drag the Anthropic transport into the browser graph; a test walks this
- * module's import graph to prove the factory never appears in it.
+ * for byte; the companion test proves that as wire parity. A test walks this
+ * module's import graph to prove that no Anthropic transport appears in it.
  *
  * Credential rule (AGENTS.md as amended by ADR 0046): the key arrives as a
  * caller-supplied value or closure, is read exactly once per turn into a local
@@ -361,8 +359,7 @@ export function createAgentBrowserProviderResponderV1(
   }, options.thinkingLevel ?? AGENT_BROWSER_GEMINI_THINKING_LEVEL);
   return Object.freeze({
     // Only Gemini retains continuation state, but a caller that dispatches by
-    // union should not have to know which vendor that is — the same reasoning
-    // `disposeAutomationProviderResponder` records for the Node union.
+    // union should not have to know which vendor that is.
     dispose: () => { disposeGeminiNodeResponder(respond); },
     failureCode: (error: unknown) => browserProviderFailureCode(error, probe),
     respond,
