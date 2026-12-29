@@ -7,6 +7,7 @@ export const SHARED_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/pasteAdjustments.ts',
     'src/ui/dialogs/pasteAdjustmentsByNumber.ts',
     'src/ui/dialogs/pasteAdjustmentsCopy.ts',
+    'src/ui/dialogs/putOnPhoto.ts',
   ],
   // Uses the paste group's code, so it is stored for offline use at the same time as that group.
   'menu-rare-give-edit': ['src/ui/projects/give-edit-lazy/GiveEditDialog.tsx', 'src/ui/projects/give-edit-lazy/giveEdit.ts',

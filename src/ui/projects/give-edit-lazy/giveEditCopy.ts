@@ -9,7 +9,7 @@ export const GIVE_EDIT_COPY = {
   selectNone: 'Select none',
   keeps: 'Each photo keeps its earlier version.',
   give: (photos: number): string => (photos === 0 ? 'Give' : `Give to ${countNoun(photos, 'Photo')}`),
-  nothingChosen: 'Tick at least one kind of adjustment',
+  nothingChosen: 'Tick at least one thing to give',
   noPhotos: 'Tick at least one photo',
   rejected: 'Rejected',
   unsaved: 'Has unsaved changes in the editor',
@@ -33,6 +33,8 @@ export const GIVE_EDIT_COPY = {
   /** The step's name in Edit > Undo and in each photo's History. */
   step: 'Give Edit',
   parts: 'What to give',
+  putOn: { badge: 'Badge', words: 'Words', shape: 'Shape', picture: 'Picture' },
+  putOnPlace: 'On each photo in the same corner and as large. One that is there already is replaced.',
   late: (photos: number, from: string): string => `${countNoun(photos, 'new photo')} without the edit from “${shortenName(from, 28)}”`,
   lateGive: (photos: number): string => (photos === 1 ? 'Give It the Edit…' : 'Give Them the Edit…'),
   already: 'Already has this edit',
