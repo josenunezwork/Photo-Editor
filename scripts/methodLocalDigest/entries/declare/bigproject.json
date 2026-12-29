@@ -1,0 +1,8 @@
+{
+  "lane": "bigproject",
+  "files": [
+    "src/lib/library/projectDocuments.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Adds streaming one-layer-at-a-time CAS snapshot persistence and working-room-scaled snapshot limits for >= 16 GB desktop hosts, plus a browser/8 GB refusal guard for > 1 GiB versions on reopen. Stored CAS encoding, decoding, and pixel reconstruction are byte-identical; browser and 8 GB limits stay at 640 MiB and 1 GiB, so no saved Look changes output pixels, mattes, tones, or holds. projectDocuments.test.ts and methodLocalCatalog.test.ts pass."
+}

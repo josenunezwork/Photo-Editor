@@ -6,7 +6,13 @@ import type {
   assessProjectSnapshotCapacity, AuthoritativeSavedProjectDocumentSnapshot, ProjectDocumentSnapshotInput, ProjectSnapshotCapacityError,
 } from '@/lib/library/projectDocuments';
 import { deepCopiesBytes, packDeepHalfPixelsAsRgba8 } from '@/lib/library/deepHalfPixelPack';
-import { MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES } from '@/lib/library/projectSnapshotLimits';
+import {
+  editableSnapshotTransientLimitBytes,
+  hasExpandedSnapshotRoom,
+  MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES,
+  projectSnapshotRecordLimitBytes,
+} from '@/lib/library/projectSnapshotLimits';
+import { readHostDeviceMemoryBytes } from '@/lib/platform/deviceMemoryBudget';
 import { STORED_PICTURE_EDGE } from '@/lib/library/thumbnailBudget';
 import type { SnapshotFidelity } from '@/lib/library/types';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
@@ -62,7 +68,23 @@ function readBytes(document: Document): number {
   }, document.width * document.height * 4);
 }
 
+/** Peak 8-bit bytes held when streaming one plane at a time (composite, layer source, or mask). */
+function maxReadPlaneBytes(document: Document): number {
+  return document.layers.reduce((largest, layer) => {
+    if (layer.type !== 'raster' && !layer.hasMask) return largest;
+    const { w, h } = layerSourceSize(layer);
+    return Math.max(largest, w * h * 4);
+  }, document.width * document.height * 4);
+}
+
 const isTooLargeToRead = (document: Document): boolean => readBytes(document) > MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES;
+
+function canStreamEditableCapture(document: Document): boolean {
+  const ramBytes = readHostDeviceMemoryBytes();
+  return hasExpandedSnapshotRoom(ramBytes)
+    && maxReadPlaneBytes(document) <= editableSnapshotTransientLimitBytes(ramBytes)
+    && readBytes(document) <= projectSnapshotRecordLimitBytes(ramBytes);
+}
 
 function readThumbnail(compositor: Compositor, document: Document): PixelBuffer | null {
   try {
@@ -151,8 +173,11 @@ export function capturePhotoAtSave(
 ): PhotoToSave {
   const isWhole = fullResolutionBlockReason(document.id) === null
     && !document.layers.some((layer) => layer.hasMask && compositor.maskIsGone(layer));
-  // `store` refuses this size with its own words; reading it first could exhaust memory.
-  const isTooLarge = isTooLargeToRead(document);
+  // Large layered photos on >= 16 GB desktop hosts stream one layer at a time during `store` so all layers are never
+  // held in memory at once; browsers and 8 GB machines keep the 640 MiB immediate ceiling and refuse without reading.
+  const exceedsImmediate = isTooLargeToRead(document);
+  const streamsOneByOne = exceedsImmediate && canStreamEditableCapture(document);
+  const isTooLarge = exceedsImmediate && !streamsOneByOne;
   const readLater = async (): Promise<{ thumbnail: PixelBuffer | null; pixels: PhotoPixels }> => {
     // Never store a progressive open's 2048 px preview as the full-size layer. The pixels are not here to take yet, so
     // this one kind of save needs the photo left alone until they are.
@@ -168,19 +193,64 @@ export function capturePhotoAtSave(
     const thumbnail = readThumbnail(compositor, document);
     return { thumbnail, pixels: await readPhoto(compositor, { document, lost: [], unreadable: [], older: [] }, 'editable') };
   };
-  const read = isTooLarge ? null : isWhole ? readNow() : readLater();
+  const read = exceedsImmediate ? null : isWhole ? readNow() : readLater();
   read?.catch(() => undefined);
+  // Take the small picture synchronously when deferring or refusing so `store` can proceed (or report too-large instead
+  // of blaming the graphics card for a missing thumbnail).
+  const immediatePicture = exceedsImmediate && isWhole ? readThumbnail(compositor, document) : null;
   void warmPhotoReads(compositor).catch(() => undefined);
 
   return {
     document,
     thumbnail: async () => {
-      const pixels = (await read)?.thumbnail;
+      const pixels = read
+        ? (await read).thumbnail
+        : immediatePicture ?? (streamsOneByOne ? readThumbnail(compositor, document) : null);
       return pixels ? encodeStoredPicture(prepareBoundedPngSource(pixels)) : null;
     },
     store: async () => {
       const library = await loadProjectDocuments();
       await assertSnapshotFits(library, document, 'editable');
+      if (isTooLarge) throw new library.ProjectSnapshotCapacityError(SNAPSHOT_CAPACITY_COPY.offerFlattened, { cause: new PhotoLeftAloneError(TOO_LARGE_MESSAGE) });
+      if (streamsOneByOne) {
+        if (fullResolutionBlockReason(document.id) !== null) {
+          try { await awaitPendingFullResolutionUpgrade(document.id); }
+          catch { throw new PhotoNotTakenError('not-loaded'); }
+        }
+        const settled = isWhole
+          ? { document, lost: [], unreadable: [], older: [] }
+          : await settleMissingMasks({ document, tabId, masks: compositor, isCurrent: () => holdsUnchanged(document) });
+        const assertStillValid = () => {
+          if (!holdsUnchanged(document)) throw new PhotoNotTakenError('changed');
+        };
+        assertStillValid();
+        const requirePixels = async (promise: Promise<PixelBuffer | null> | PixelBuffer | null): Promise<PixelBuffer> => {
+          const pixels = await promise;
+          if (!pixels) throw new PhotoNotTakenError('not-drawn');
+          return pixels;
+        };
+        const saved = await library.saveStreamingProjectDocumentSnapshotAtIdV1({
+          document: settled.document,
+          ...(savedSelections ? { savedSelections } : {}),
+          fidelity: 'editable',
+          assertStillValid,
+          readComposite: () => requirePixels(readPixelOnlyDocumentOutput('library-flattened-snapshot', settled.document, (target) => readsSubmitAtOnce
+            ? compositor.readCompositePixelsSrgbAsync(target) : compositor.readCompositePixelsSrgb(target))),
+          readLayerPixels: (layer) => requirePixels(readsSubmitAtOnce
+            ? compositor.readLayerPixelsSrgbAsync(layer) : compositor.readLayerPixelsSrgb(layer)),
+          readMaskPixels: (layer) => requirePixels(readsSubmitAtOnce
+            ? compositor.readMaskPixelsSrgbAsync(layer) : compositor.readMaskPixelsSrgb(layer)),
+          ...(settled.document.bitDepth === 16 ? {
+            readLayerDeepPixels: async (layer) => {
+              const half = await (readsSubmitAtOnce ? compositor.readLayerHalfPixelsAtOnce(layer) : compositor.readLayerHalfPixels(layer));
+              return half ? packDeepHalfPixelsAsRgba8(half) : null;
+            },
+          } : {}),
+        }, createId('library-doc'));
+        noteStoredVersion(document, { leftMaskOut: settled.unreadable.length > 0, storedDepth: saved.storedDepth, savedSelections });
+        reportLostMasks(settled, 'saved', showToast);
+        return saved;
+      }
       if (!read) throw new library.ProjectSnapshotCapacityError(SNAPSHOT_CAPACITY_COPY.offerFlattened, { cause: new PhotoLeftAloneError(TOO_LARGE_MESSAGE) });
       const { pixels } = await read;
       const saved = await library.saveProjectDocumentSnapshotAtIdV1(snapshotOf(pixels, 'editable', savedSelections), createId('library-doc'));
