@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { GeneralImageWorkerHttpError } from '@/lib/automation/generalImage/errors';
 import { PROJECT_METHOD_AUTHORING, projectMethodAuthoringReserveMicros, type ProjectMethodAuthoringRecipient, type ProjectMethodAuthoringRequest, type ProjectMethodAuthoringResult } from '@/lib/automation/generalImage/methodAuthoringProtocol';
@@ -7,7 +7,6 @@ import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 import { MOTION_LOOP_DUR, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/svgLoops';
 import type { LibraryProject } from '@/lib/library/types';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
-import type { EngineMethodRefusal } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import type { ProjectMethodSourceReader } from './projectMethodFlow';
 import { prepareProjectMethodPreviews, type ProjectMethodPreview } from './projectMethodAuthoringPreviews';
@@ -23,6 +22,8 @@ const LazyEngineDoor = __AGENTIC_PROVIDERS__
   ? lazy(() => import('@/ui/automation/agentRun/generalImage/EngineDoor').then(({ EngineDoor }) => ({ default: EngineDoor })))
   : null;
 
+/** What the status can say of an engine that does not set up the look. */
+type EngineMethodRefusal = Exclude<ComponentProps<typeof ProjectEngineStatusLazy>['methodStatus'], 'checking' | undefined>;
 type AuthoringClient = ReturnType<typeof import('@/lib/automation/generalImage/client').createProjectMethodAuthoringClient>;
 type Authored = Extract<ProjectMethodAuthoringResult, { status: 'authored' }>;
 
