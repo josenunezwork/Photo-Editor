@@ -109,8 +109,8 @@ export function appendCustomAutomationRecipeStrict(
   }
 }
 
-function readStoredRecipe(value: unknown): AutomationRecipe | null {
-  const recipe = parseStoredAutomationRecipeJson(JSON.stringify(value)).recipe;
+function readStoredRecipe(row: unknown): AutomationRecipe | null {
+  const { recipe } = parseStoredAutomationRecipeJson(JSON.stringify(row));
   return recipe && cloneAutomationRecipe(recipe);
 }
 
@@ -121,12 +121,11 @@ function persistRecipeInventory(
   recipes: readonly AutomationRecipe[],
   expectedPrior?: { readonly raw: string | null; readonly stillAdmitted?: () => boolean },
 ): CustomAutomationRecipePersistenceResult | { readonly status: 'drifted' | 'refused' } {
-  let encoded: string;
   let detached: AutomationRecipe[];
   try {
     detached = recipes.map((recipe) => cloneAutomationRecipe(recipe));
-    if (detached.some((recipe) => !validateAutomationRecipe(recipe).ok)) return { status: 'rolled-back' };
-    encoded = JSON.stringify(detached);
+    if (detached.some((recipe) => !validateAutomationRecipe(recipe).ok
+      || JSON.stringify(readStoredRecipe(recipe)) !== JSON.stringify(recipe))) return { status: 'rolled-back' };
   } catch {
     return { status: 'rolled-back' };
   }
@@ -141,18 +140,12 @@ function persistRecipeInventory(
     try {
       if (expectedPrior?.stillAdmitted && !expectedPrior.stillAdmitted()) return { status: 'refused' };
     } catch { return { status: 'refused' }; }
-    // The catalog left out rows this version cannot read; they stay stored beside the ones it knows.
-    let next: string;
-    try { next = listJsonKeepingUnreadable(detached, previous, readStoredRecipe); } catch { return { status: 'rolled-back' }; }
-    if (previous === next) return { status: 'saved' };
-    localStorage.setItem(CUSTOM_AUTOMATION_RECIPES_KEY, next);
-    const readBack = localStorage.getItem(CUSTOM_AUTOMATION_RECIPES_KEY);
-    if (readBack === null) throw new Error('Custom recipe storage did not retain the write.');
-    const parsed = JSON.parse(readBack);
-    if (!Array.isArray(parsed)) throw new Error('Custom recipe storage returned a non-array.');
-    if (JSON.stringify(parsed.map(readStoredRecipe).filter((recipe) => recipe !== null)) !== encoded) {
-      throw new Error('Custom recipe storage changed recipe semantics.');
-    }
+    let encoded: string;
+    // Recipes this build cannot read are written back as they were. A stored value that is not a list stays: nothing is written.
+    try { encoded = listJsonKeepingUnreadable(detached, previous, readStoredRecipe); } catch { return { status: 'rolled-back' }; }
+    if (previous === encoded) return { status: 'saved' };
+    localStorage.setItem(CUSTOM_AUTOMATION_RECIPES_KEY, encoded);
+    if (localStorage.getItem(CUSTOM_AUTOMATION_RECIPES_KEY) !== encoded) throw new Error('Custom recipe storage did not keep the write.');
   } catch {
     // Restore the exact previously observed bytes; only remove the key when
     // the key was absent before this failed attempt. Verify the restoration
