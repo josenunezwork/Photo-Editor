@@ -1207,7 +1207,8 @@ export function CullMode() {
   const undoLastSessionMark = useCallback(() => {
     const request = cullRequestRef.current;
     if (!request || persistenceFailureRef.current !== null || closingRef.current) return;
-    if (activeWriteRef.current === null && writeQueueRef.current.length === 0 && undoCullBatchReject(request, actionsRef.current?.showToast, setLiveStatus)) return;
+    if (undoCullBatchReject(request, sessionUndoStackRef.current.at(-1)?.id ?? 0, activeWriteRef.current !== null || writeQueueRef.current.length > 0,
+      actionsRef.current?.showToast, setLiveStatus)) return;
     while (sessionUndoStackRef.current.length > 0) {
       const mark = sessionUndoStackRef.current.pop()!;
       if (mark.request !== request || mark.failed || mark.before === mark.after) continue;
@@ -2017,7 +2018,7 @@ export function CullMode() {
                 {CULL_GO_TO_UNFLAGGED_LABEL}
               </button>
             ) : null}
-            {projectId && cullRequest ? <CullRejectOthersButton disabled={filmstripBlocked} documents={displayDocuments} onDone={setLiveStatus} projectId={projectId} request={cullRequest} /> : null}
+            {projectId && cullRequest ? <CullRejectOthersButton disabled={filmstripBlocked} documents={displayDocuments} newestWrite={() => nextWriteIdRef.current} onDone={setLiveStatus} projectId={projectId} request={cullRequest} /> : null}
             {tally.rejects > 0 && projectId ? (
               <button
                 className={DIALOG_CANCEL_BUTTON_CLASS}

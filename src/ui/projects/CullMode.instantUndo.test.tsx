@@ -916,6 +916,28 @@ describe('CullMode with the mouse, and jumping through a long set', () => {
     expect(document.querySelector('[data-cull-preview-kind]')?.textContent).toBe(CULL_PREVIEW_KEYS);
   });
 
+  it('takes back marks around Reject the Other N in the order they were made', async () => {
+    const flags = async () => (await loadProjectStrict('proj-reject-order'))!.documents.map((doc) => doc.flag ?? null);
+    await openSet('proj-reject-order', [makeDoc('a'), makeDoc('b'), makeDoc('c')]);
+    fireEvent.keyDown(window, { key: 'p' });
+    await waitFor(async () => expect(await flags()).toEqual(['pick', null, null]));
+    fireEvent.keyDown(window, { key: 'End' });
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    fireEvent.click(document.querySelector('[data-cull-reject-others="true"]')!);
+    await waitFor(async () => expect(await flags()).toEqual(['pick', 'reject', 'reject']));
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    fireEvent.keyDown(window, { key: 'p' });
+    await waitFor(async () => expect((await flags()).filter((flag) => flag === 'pick')).toHaveLength(2));
+
+    // The mark made after it, then the whole press, then the pick made before it.
+    fireEvent.keyDown(window, { key: 'z', metaKey: true });
+    await waitFor(async () => expect(await flags()).toEqual(['pick', 'reject', 'reject']));
+    await waitFor(async () => {
+      fireEvent.keyDown(window, { key: 'z', metaKey: true });
+      expect(await flags()).toEqual(['pick', null, null]);
+    });
+  });
+
   it('offers Reject the Other N at the end of Cull only with picks and unflagged photos, and undoes all of them in one step', async () => {
     const rejectBtn = () => document.querySelector<HTMLButtonElement>('[data-cull-reject-others="true"]');
 

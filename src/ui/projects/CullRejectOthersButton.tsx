@@ -5,7 +5,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { UNDOABLE_NOTIFICATION_DELAY_MS, type ShowNotification } from '@/lib/platform/notifications';
 import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { useLibraryStore, type CullRequest } from '@/state/libraryStore';
-import { inProjectTurn, newestProjectChange, projectChangeUndone, subscribeProjectChangeRetired } from '@/state/projectUndoStack';
+import { inProjectTurn, projectChangeUndone, subscribeProjectChangeRetired } from '@/state/projectUndoStack';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
@@ -48,6 +48,8 @@ const UNDO_OTHERS_FAILED = 'Could not undo rejecting the other photos.';
 let lastBatchReject: {
   readonly request: CullRequest;
   readonly receipt: ReviewMarkReceipt;
+  /** Cull's newest write when the button was pressed: marks with a higher number came after it. */
+  readonly afterWrite: number;
   readonly showToast?: ShowNotification;
 } | null = null;
 let retirementUnsubscribed = true;
@@ -92,21 +94,23 @@ async function undoBatchReceipt(
 }
 
 /**
- * Undoes the active Cull session's "Reject the Other N" press when it is still the newest project change.
- * Returns true if it took over Cmd+Z, false when Cull's single-mark Undo should run instead.
+ * Undoes the active Cull session's "Reject the Other N" press once every mark made after it is taken back.
+ * Returns true if it took over Cmd+Z, false when Cull's single-mark Undo should run instead. While Cull is still
+ * `saving`, the press is held back: an older mark must never go before this one.
  */
 export function undoCullBatchReject(
   request: CullRequest,
+  newestMark: number,
+  saving: boolean,
   showToast?: ShowNotification,
   announce?: (status: string) => void,
 ): boolean {
   const entry = lastBatchReject;
   if (!entry || entry.request !== request) return false;
   const { receipt } = entry;
-  if (projectChangeUndone(receipt) || newestProjectChange(receipt.projectId, receipt.createdAt) !== receipt) {
-    lastBatchReject = null;
-    return false;
-  }
+  if (projectChangeUndone(receipt)) { lastBatchReject = null; return false; }
+  if (newestMark > entry.afterWrite) return false;
+  if (saving) return true;
   lastBatchReject = null;
   void undoBatchReceipt(receipt, showToast, announce);
   return true;
@@ -121,12 +125,14 @@ export function CullRejectOthersButton({
   request,
   documents,
   disabled,
+  newestWrite,
   onDone,
 }: {
   readonly projectId: string;
   readonly request: CullRequest;
   readonly documents: readonly LibraryDocumentRef[];
   readonly disabled: boolean;
+  readonly newestWrite: () => number;
   readonly onDone?: (status: string) => void;
 }) {
   const actions = useOptionalCanvasActions();
@@ -146,12 +152,13 @@ export function CullRejectOthersButton({
     if (blocked) return;
     const hadFocus = document.activeElement === buttonRef.current;
     const root = buttonRef.current?.closest<HTMLElement>('[data-cull-mode="true"]') ?? null;
+    const afterWrite = newestWrite();
     setBusy(true);
     try {
       const { receipt } = await useLibraryStore.getState().setDocumentsMark(projectId, unflaggedIds, { field: 'flag', value: 'reject' });
       if (!receipt) return;
       watchRetirement();
-      lastBatchReject = { request, receipt, showToast: actions?.showToast };
+      lastBatchReject = { request, receipt, afterWrite, showToast: actions?.showToast };
       const status = rejectedOthersStatus(receipt.changes.length);
       onDone?.(status);
       actions?.showToast(status, 'success', {
