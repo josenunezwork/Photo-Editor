@@ -58,6 +58,7 @@ Paste or open a screenshot and press **Frame This Screenshot** (or **Image ▸ S
 - **Layer ▸ Add to Photo ▸ Add Badge…**, press one and type. It is already in the colors of your photo.
 - **The same price and logo on all photos of a project:** finish one photo, save it, and choose **Edit ▸ Copy & Paste Edits ▸ Give This Edit to…**.
   When the price changes, change it on that photo and give it again: the new one takes the place of the old one everywhere.
+  What you put on another photo yourself stays there; the window says before you give it if an old price goes or something gets covered.
 - Or press `T`, click, and type. Choose a style in the tool's first setting, and switch on **Readable** if the photo behind is busy.
 
 More: [Text and shapes](text-and-vector.md).

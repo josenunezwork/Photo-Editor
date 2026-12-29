@@ -37,7 +37,7 @@ export const GIVE_EDIT_COPY = {
   step: 'Give Edit',
   parts: 'What to give',
   putOn: { badge: 'Badge', words: 'Words', shape: 'Shape', picture: 'Picture' },
-  putOnPlace: 'On each photo in the same corner and as large. One given before is replaced, and a price by a price.',
+  putOnPlace: 'On each photo in the same corner and as large. What was given before is replaced, and so is an old price.',
   looking: 'Looking at what is on the photos',
   putOnWill: ({ covered, goes }: PutOnEffect): string[] => [...goes.map((name) => `${quoted(name)} goes`), ...covered.map((name) => `${quoted(name)} gets covered`)],
   putOnDid: ({ covered, goes }: PutOnEffect): string[] => [...goes.map((name) => `${quoted(name)} was replaced`), ...covered.map((name) => `${quoted(name)} is covered`)],
