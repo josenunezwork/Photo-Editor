@@ -50,6 +50,6 @@ export function readLayerPixelBox(host: LayerPixelBoxHost, layer: Layer): Region
   const box = read && read[2] <= w && read[3] <= h
     ? { x: read[0], y: h - read[3], w: read[2] - read[0], h: read[3] - read[1] } : null;
   host.known.set(layer.id, { texture, revision, generation: texture.storageMutationGeneration, box });
-  noteTextureBox(texture, box);
+  noteTextureBox(texture, box, () => host.sourceRevision(layer.id));
   return box;
 }

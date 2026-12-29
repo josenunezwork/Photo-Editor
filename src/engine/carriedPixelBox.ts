@@ -7,17 +7,25 @@ import type { Texture } from './gl/texture';
  * The box of the visible pixels in a texture, where somebody knows it. Measuring one holds the page until the graphics card
  * has done everything asked for before, and right after a photo was turned that is a lot; but a turn only moves the box.
  */
-const boxes = new WeakMap<Texture, { readonly generation: number; readonly box: RegionRect }>();
+const boxes = new WeakMap<Texture, KnownBox>();
 
-export function noteTextureBox(texture: Texture, box: RegionRect | null): void {
-  if (box) boxes.set(texture, { generation: texture.storageMutationGeneration, box });
+interface KnownBox {
+  readonly box: RegionRect;
+  readonly generation: number;
+  /** The layer's source revision now, and the one the box holds for: a brush draws without raising the texture's own count. */
+  readonly revision: () => number;
+  readonly at: number;
+}
+
+export function noteTextureBox(texture: Texture, box: RegionRect | null, revision: () => number, at = revision()): void {
+  if (box) boxes.set(texture, { box, generation: texture.storageMutationGeneration, revision, at });
   else boxes.delete(texture);
 }
 
 /** Undefined when nobody knows it, or the pixels changed since. */
 export function textureBox(texture: Texture): RegionRect | undefined {
   const known = boxes.get(texture);
-  return known?.generation === texture.storageMutationGeneration ? known.box : undefined;
+  return known?.generation === texture.storageMutationGeneration && known.revision() === known.at ? known.box : undefined;
 }
 
 type Size = Pick<AgentDocumentGeometryResourcePlanEntry, 'width' | 'height'>;
@@ -34,8 +42,8 @@ export function movedBox(operation: DocumentGeometryResourceWork['operation'], b
   }
 }
 
-/** Call once `to` has all its pixels. */
+/** Call once `to` has all its pixels. The turn is then reported as the layer's next revision, and from there on the box holds. */
 export function carryTextureBox(operation: DocumentGeometryResourceWork['operation'], before: Size, from: Texture, to: Texture): void {
-  const box = textureBox(from);
-  if (box) noteTextureBox(to, movedBox(operation, before, box));
+  const box = textureBox(from), known = boxes.get(from);
+  if (box && known) noteTextureBox(to, movedBox(operation, before, box), known.revision, known.at + 1);
 }
