@@ -63,7 +63,7 @@ async function writeToStrictFolder(
   const names = new Set<string>();
   for await (const existing of folder.directory.keys()) names.add(folderNameKey(existing));
   return writeFolderFile(folder.directory, new File(['img'], fileName), fileName, {
-    policy,
+    policy, mayReplace: async () => true,
     current: () => true,
     names,
     plannedNames: new Set(plannedNames.map(folderNameKey)),

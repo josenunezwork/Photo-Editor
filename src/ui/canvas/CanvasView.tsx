@@ -508,6 +508,7 @@ import { InlineTextSeat } from './overlay/InlineTextSeat';
 import { ArchiveImportDialogs, type ProjectRestoreProgress } from './ArchiveImportDialogs';
 import { useTiledSessionRestore } from './hooks/useTiledSessionRestore';
 import { useContentAwareScale } from './hooks/useContentAwareScale';
+import { useRunningJobUndo } from './hooks/useRunningJobUndo';
 import { lendSeenPixels } from './pixelOps/seenPixels';
 import { useCompositeSnapshot } from './hooks/useCompositeSnapshot';
 // ─────────────────────────────────────────────────────────────────────────────
@@ -4714,15 +4715,9 @@ export function CanvasView() {
    * thread and genuinely cannot be interrupted, so offering them a button would be a lie.
    */
   const [geometryBusyWork, setGeometryBusyWork] = useState<GeometryProgressWork | null>(null);
-  const [cancellableBusyWork, setCancellableBusyWorkState] = useState<{ cancel: () => void; label: string; owner: object } | null>(null);
-  const cancellableBusyWorkRef = useRef<{ cancel: () => void; label: string; owner: object } | null>(null);
-  const setCancellableBusyWork = useCallback((
-    next: SetStateAction<{ cancel: () => void; label: string; owner: object } | null>,
-  ) => {
-    const resolved = typeof next === 'function' ? next(cancellableBusyWorkRef.current) : next;
-    cancellableBusyWorkRef.current = resolved;
-    setCancellableBusyWorkState(resolved);
-  }, []);
+  const { cancellableBusyWork, cancellableBusyWorkRef, setCancellableBusyWork, holdWhileLoading } = useRunningJobUndo({
+    writingRef: contentAwareScaleOperationRef, busyRef: deferHeavyWorkRef, busyLabel: workBusyLabel, say: showToast,
+  });
   const cancelContentAwareScale = useCallback((controller: AbortController): void => {
     if (contentAwareScaleOperationRef.current !== controller) return;
     controller.abort();
@@ -5909,7 +5904,7 @@ export function CanvasView() {
       window.requestAnimationFrame(() => globalThis.document.getElementById('canvas-workspace')?.focus({ preventScroll: true }));
     };
     return addCanvasKeyListener(window, 'keydown', cancelOnUnhandledEscape);
-  }, [cancelContentAwareScale]);
+  }, [cancelContentAwareScale, cancellableBusyWorkRef]);
 
   useEffect(() => {
     // The cache object is created once and never replaced, so the instance read here is the one to clear.
@@ -6025,8 +6020,8 @@ export function CanvasView() {
       // Read before the first wait: a program that runs the menu's own command is not asked about a download either.
       const nobodyAnswers = Boolean(options?.mutationAuthority || options?.unattended) || isEditorExecutionGateOwnedSynchronously();
 
+      showProgress(label);
       await deferHeavyWork(label, async () => {
-        showProgress(label);
         const engine = await import('./pixelOps/selectionFillWorkerFactory').catch(() => null);
         if (!engine) {
           noOpReason = 'The fill could not load. Your photo is unchanged. Check your connection and try again.';
@@ -6328,6 +6323,7 @@ export function CanvasView() {
       let host = wholeLayerWorkerHostRef.current;
       let runModule = wholeLayerPixelOpRunRef.current;
       if (!host || !runModule) {
+        const isStillWanted = holdWhileLoading(entry.label);
         try {
           const [{ createWholeLayerFilterWorkerHost }, loadedRun] = await Promise.all([
             import('./pixelOps/wholeLayerFilterWorkerFactory'), import('./pixelOps/wholeLayerPixelOpRun'),
@@ -6335,10 +6331,12 @@ export function CanvasView() {
           runModule = loadedRun;
           host ??= createWholeLayerFilterWorkerHost();
         } catch {
+          isStillWanted();
           const reason = PIXEL_EDIT_FAILURE_COPY.filterNotLoaded;
           showToast(reason, 'error');
           return canvasActionNoOp(reason, revisionBefore);
         }
+        const wanted = isStillWanted();
         if (wholeLayerWorkerClosedRef.current) {
           host.dispose();
           const reason = PIXEL_EDIT_FAILURE_COPY.changedBeforeStart;
@@ -6347,6 +6345,11 @@ export function CanvasView() {
         wholeLayerPixelOpRunRef.current = runModule;
         wholeLayerWorkerHostRef.current ??= host;
         host = wholeLayerWorkerHostRef.current;
+        if (!wanted) {
+          const reason = 'The filter was canceled.';
+          showToast(reason, 'info');
+          return canvasActionNoOp(reason, revisionBefore);
+        }
       }
       const workerHost = host;
       if (workerHost.busy) {
@@ -6368,7 +6371,7 @@ export function CanvasView() {
         commitCompletedResourceCommand, successMsg, dirtyRef, canvasActionAppliedAtRevision,
       });
     },
-    [healStrokeRef, cloneRef, commitCompletedResourceCommand, commitLayerTileCommand, deferHeavyWork, liquifyRef, setCancellableBusyWork, showToast, strokeRef],
+    [healStrokeRef, cloneRef, commitCompletedResourceCommand, commitLayerTileCommand, deferHeavyWork, holdWhileLoading, liquifyRef, setCancellableBusyWork, showToast, strokeRef],
   );
 
   const wholeLayerFilterActions = useMemo(
@@ -7366,11 +7369,11 @@ export function CanvasView() {
     fileToWrite: () => canSaveCurrentDocumentInHub() ? undefined : documentFileHandlesRef.current.get(activeDocumentTabIdRef.current),
     save: () => saveCurrentDocument(projectSavePorts, projectSaveReady), say: (message) => contextRestoreNoticeRef.current?.(message, PRESS_REFUSED_POLICY) });
   saveCurrentDocumentRef.current = requestDocumentSave;
-  const revertDocumentToSaved = useCallback(async () => {
+  const revertDocumentToSaved = useCallback(async (follow?: import('./hooks/revertToSaved').FollowedProjectPhoto) => {
     try {
       await countAsWork(import('./hooks/revertToSaved').then(({ revertToSaved }) => revertToSaved({ compositorRef, deferHeavyWork, editorReady: projectSaveReady,
-        editIsActive: () => sourceDocumentEditIsActive() || tabOperationBusyRef.current, showToast })));
-    } catch { showToast(REVERT_COPY.failed, 'error'); }
+        editIsActive: () => sourceDocumentEditIsActive() || tabOperationBusyRef.current, showToast, follow })));
+    } catch { if (!follow) showToast(REVERT_COPY.failed, 'error'); }
   }, [compositorRef, deferHeavyWork, projectSaveReady, showToast, sourceDocumentEditIsActive, tabOperationBusyRef]);
   const otherPhotoPorts = { isChangingTab: () => tabTransitionRef.current, readRenderer: () => compositorRef.current, refreshTabBytes: refreshPagedTabBytes };
   const { fileDrag, frameDropEvents, framesUnderDrag, openFrameAt, photoLayouts } = usePhotoFrames({
@@ -7661,7 +7664,7 @@ export function CanvasView() {
       saveProject: projectSaveFeedback.save,
       canSaveCurrentDocumentInHub,
       saveCurrentDocument: requestDocumentSave,
-      revertToSaved: revertDocumentToSaved,
+      revertToSaved: revertDocumentToSaved, holdsCanvasWork: () => guideWorkflowEditIsActive() || cutoutMendIsOpen(),
       leaveEditorForProjectHub,
       readProjectSaveDestination,
       readProjectSaveAttempt: projectSaveFeedback.readAttempt,
@@ -7803,7 +7806,7 @@ export function CanvasView() {
     foregroundColor,
     inlineTextEdit,
     moveGuide,
-    openImageInDocumentTab: openPastedImageInDocumentTab,
+    openImageInDocumentTab: openPastedImageInDocumentTab, handleCanvasDrop,
     presentPaintFrameNow,
     previewDocument,
     previewSelectionOverlay,

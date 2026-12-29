@@ -186,7 +186,12 @@ describe('catalogue:unmark', () => {
 
       // Add a 3rd photo with the logo, but filter to top-left -> still untouched.
       await writeFile(join(input, 'd.png'), buildProductPhoto({ seed: 4, logo: 'red-white' }));
-      const cornerSummary = await unmarkCatalogue({ input, out: outCorner, corner: 'top-left' });
+      // A phone photo it cannot read is not called done.
+      await writeFile(join(input, 'phone.HEIC'), 'x');
+      const lines: string[] = [];
+      const cornerSummary = await unmarkCatalogue({ input, out: outCorner, corner: 'top-left' }, line => lines.push(line));
+      expect(cornerSummary.leftOutPhotos).toBe(1);
+      expect(lines.at(-1)).toContain('4 of 5 photos');
       expect(cornerSummary.removed).toBe(0);
       expect(cornerSummary.unchanged).toBe(4);
       expect(await readFile(join(outCorner, 'a.png'))).toEqual(Buffer.from(twoMarked[0]![1]));

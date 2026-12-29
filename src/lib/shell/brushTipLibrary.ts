@@ -47,7 +47,10 @@ export function loadBrushTipLibrary(storage: BrushTipStorage | null = browserSto
 export function persistBrushTipLibrary(tips: readonly StoredBrushTip[], storage: BrushTipStorage | null = browserStorage()): boolean {
   if (!storage) return true;
   try {
-    storage.setItem(BRUSH_TIP_LIBRARY_STORAGE_KEY, JSON.stringify(normalizeStoredBrushTips(tips)));
+    // Rows this version cannot read stay stored, and a value that is no list is not written over: a newer version made them.
+    const stored = JSON.parse(storage.getItem(BRUSH_TIP_LIBRARY_STORAGE_KEY) ?? '[]') as unknown;
+    if (!Array.isArray(stored)) return false;
+    storage.setItem(BRUSH_TIP_LIBRARY_STORAGE_KEY, JSON.stringify([...normalizeStoredBrushTips(tips), ...stored.filter((row) => !isStoredBrushTip(row))]));
     return true;
   } catch {
     return false;

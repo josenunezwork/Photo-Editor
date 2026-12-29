@@ -16,7 +16,7 @@
  */
 
 import { canonicalStableJson, type CanonicalJsonBudget } from '@/lib/automation/core/canonicalJson';
-import { topLevelElementTexts } from '@/lib/library/unreadableStoredRows';
+import { topLevelElementTexts } from '@/lib/platform/storedList';
 import { RECORDED_AUTOMATION_LIMITS, type RecordedAutomationV1 } from './recordedAutomationTypes';
 import { parseStoredRecordedAutomationV1 } from './recordedAutomationValidation';
 

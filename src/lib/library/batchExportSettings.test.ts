@@ -365,7 +365,7 @@ describe('batchExportSettings', () => {
           namingPattern: 'title-seq',
         }),
       resolveFile: async (ref) => new File(['bytes'], ref.title, { type: 'image/jpeg' }),
-      download: (_file, fileName) => downloaded.push(fileName),
+      download: (_file, fileName) => { downloaded.push(fileName); },
     });
     expect(downloaded).toEqual([
       'studio-sample-card_001.jpg',

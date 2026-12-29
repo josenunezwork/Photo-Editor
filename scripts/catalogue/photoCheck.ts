@@ -80,11 +80,15 @@ export function findTwice(photos: readonly Known[]): Map<string, string> {
 const BROKEN = /^(?:decode-failed|jpeg-no-frame-header|png-no-ihdr|unsupported-format)/u;
 const PLAINLY: readonly (readonly [RegExp, string])[] = [[/^too-large/u, 'it has more than 64 million pixels'], [/^cmyk/u, 'it is in printing colors (CMYK)']];
 
+/** What a photo gets that left the folder while the check ran. */
+const GONE = /^ENOENT/u;
+
 /** `same`: the photo it repeats. `turned`: by how much it leaned before it was made straight. */
 export function answerPhoto(read: { readonly measures: PhotoMeasures } | { readonly unread: string }, least: number, { same, turned }: { readonly same?: string | undefined; readonly turned?: number | undefined } = {}): PhotoAnswer {
   const faults: Fault[] = same === undefined ? [] : [{ word: 'twice', sure: true, say: `It is the same photo as ${same}`, mend: 'Leave one of the two out.' }];
   const measures = 'measures' in read ? read.measures : null;
   if (measures) faults.push(...findFaults(measures, least).filter(({ word }) => turned === undefined || word !== 'crooked'));
+  else if ('unread' in read && GONE.test(read.unread)) faults.push({ word: 'not read', sure: false, say: 'It is no longer in the folder', mend: 'It was moved, renamed or deleted while the check ran. Check the folder again.' });
   else if ('unread' in read && !BROKEN.test(read.unread)) faults.push({ word: 'not read', sure: false, say: `This check cannot open it: ${PLAINLY.find(([reason]) => reason.test(read.unread))?.[1] ?? read.unread}`, mend: 'Save it as a JPEG or PNG and check that.' });
   else faults.push({ word: 'damaged', sure: true, say: 'The file cannot be read as a photo; it may be damaged', mend: 'Ask for the file again.' });
   const answer: Answer = faults.length === 0 ? 'goes as it is' : faults.some(({ sure }) => sure) ? 'not as it is' : 'look';

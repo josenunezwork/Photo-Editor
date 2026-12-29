@@ -2,6 +2,7 @@ import { MAX_LIBRARY_PROJECT_NOTES_CHARS } from '@/lib/library/libraryDb';
 import { registerUnloadGuard } from '@/lib/platform/unloadGuard';
 import { useLibraryStore } from '@/state/libraryStore';
 import { PROJECT_DETAIL_COPY } from './projectDetailCopy';
+import { typedWordsSaveDelay } from './typedWordsSaveDelay';
 
 export type ProjectNotesDraft = Readonly<{
   notes: string;
@@ -14,13 +15,14 @@ type ReportFailure = (error: unknown) => void;
 type Entry = {
   snapshot: ProjectNotesDraft;
   timer: number | null;
+  /** When the oldest words came that no save has taken up yet. */
+  waitingSince: number | null;
   inFlight: boolean;
   ready: boolean;
   save: SaveNotes;
   reportFailure: ReportFailure;
 };
 
-const SAVE_DELAY_MS = 600;
 const entries = new Map<string, Entry>();
 const listeners = new Map<string, Set<() => void>>();
 let unregisterUnloadGuard: (() => void) | null = null;
@@ -82,6 +84,7 @@ function startSave(projectId: string, entry: Entry): void {
   if (entries.get(projectId) !== entry || entry.inFlight || !entry.ready) return;
   entry.ready = false;
   entry.inFlight = true;
+  entry.waitingSince = null;
   const submitted = entry.snapshot;
   update(projectId, entry, 'saving');
 
@@ -145,6 +148,7 @@ export function editProjectNotesDraft(
     entry = {
       snapshot: { notes: bounded, revision: 1, status: 'queued' },
       timer: null,
+      waitingSince: null,
       inFlight: false,
       ready: false,
       save,
@@ -161,11 +165,12 @@ export function editProjectNotesDraft(
     publish(projectId);
   }
   clearTimer(entry);
+  entry.waitingSince ??= Date.now();
   entry.timer = window.setTimeout(() => {
     if (entries.get(projectId) !== entry) return;
     entry.timer = null;
     flushProjectNotesDraft(projectId);
-  }, SAVE_DELAY_MS);
+  }, typedWordsSaveDelay(entry.waitingSince));
 }
 
 export function flushProjectNotesDraft(projectId: string): void {

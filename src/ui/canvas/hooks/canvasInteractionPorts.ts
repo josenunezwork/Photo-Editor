@@ -14,6 +14,7 @@ import type { OpenImageFileOptions } from '@/ui/canvas/CanvasActionsContext';
 import type { CropPreviewCompletion } from '@/ui/canvas/overlay/CropActionStrip';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import type { CanvasInteractionState } from './useCanvasInteractionState';
+import type { DocumentIOActions } from './documentIoContracts';
 import type { ZoomRegionGesturePort } from './useZoomRegionGesture';
 import type { StraightPaintGesturePort } from './useStraightPaintGesture';
 import type { GradientLine } from '@/tools/paint/gradient';
@@ -44,6 +45,8 @@ export interface CanvasInteractionPorts {
   readonly showGuides: boolean;
   readonly snapToGuides: boolean;
   readonly openImageInDocumentTab: (file: File, mode?: 'open' | 'place', options?: OpenImageFileOptions) => Promise<boolean | void>;
+  /** Where several pasted files go. */
+  readonly handleCanvasDrop?: DocumentIOActions['handleCanvasDrop'];
   readonly showToast: ShowNotification;
   readonly setCursor: EditorState['setCursor'];
   readonly beginInlineTextPlacement?: (rect: RectShape, bounded: boolean) => void;
