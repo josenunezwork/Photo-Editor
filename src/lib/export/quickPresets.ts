@@ -130,8 +130,9 @@ export const QUICK_EXPORT_PRESETS: readonly QuickExportPreset[] = [
 const MAX_FILES = 8;
 const PRESETS_KEY = 'gimpshop:export-quick-presets:v1';
 const LAST_KEY = 'gimpshop:export-last-used:v1';
-/** Photos with see-through areas keep their own: a JPEG of an ordinary photo must not put the next cutout on white. */
-const LAST_SEE_THROUGH_KEY = 'gimpshop:export-last-used-see-through:v1';
+/** Last used of the see-through photos and of the others, for the Export window (`lastExportFiles.ts`). */
+const LAST_OF_KIND_KEYS = { seeThrough: 'gimpshop:export-last-used-see-through:v1', ordinary: 'gimpshop:export-last-used-ordinary:v1' };
+const kindKey = (seeThrough: boolean): string => LAST_OF_KIND_KEYS[seeThrough ? 'seeThrough' : 'ordinary'];
 
 interface ExportMetadataOwner {
   readonly documentId: string;
@@ -257,11 +258,10 @@ export function clearRequestedExportPreset(): void { requestedPreset = null; }
 
 /** How this photo itself went out last. */
 export const lastExportOf = (documentId: string): QuickExportPreset | null => parsePreset(lastOfPhoto.get(documentId)?.preset ?? ofSizes.exports?.read(documentId));
-/** Whether this photo, or another see-through one, has gone out before: then its settings are the person's own choice. */
-export const hasSeeThroughExport = (documentId: string): boolean => lastExportOf(documentId) !== null || parsePreset(read(LAST_SEE_THROUGH_KEY)) !== null;
-/** How this photo went out last, else how the last photo did, by itself. For a `seeThrough` one, the last such photo comes first. */
-export function loadLastExportPreset(documentId?: string | null, seeThrough = false): QuickExportPreset | null {
-  const last = (seeThrough ? parsePreset(read(LAST_SEE_THROUGH_KEY)) : null) ?? parsePreset(read(LAST_KEY));
+export const lastExportOfKind = (seeThrough: boolean): QuickExportPreset | null => parsePreset(read(kindKey(seeThrough)));
+/** How this photo went out last, else how the last photo did, by itself. */
+export function loadLastExportPreset(documentId?: string | null): QuickExportPreset | null {
+  const last = parsePreset(read(LAST_KEY));
   if (!last || !documentId) return last;
   const { withSizes: _withSizes, ...alone } = last;
   return lastExportOf(documentId) ?? alone;
@@ -286,7 +286,7 @@ export function saveLastExportPreset(
   try { values = normalizeExportMetadata(authored?.values); }
   catch { return false; }
   if (!write(LAST_KEY, settings)) return false;
-  if (options?.seeThrough) write(LAST_SEE_THROUGH_KEY, settings);
+  if (options?.seeThrough !== undefined) write(kindKey(options.seeThrough), { ...settings, withSizes: undefined });
   lastAuthoredMetadata = authored && values ? { ...authored, values } : undefined;
   if (documentId) {
     lastOfPhoto.set(documentId, { preset: settings, authored: lastAuthoredMetadata });

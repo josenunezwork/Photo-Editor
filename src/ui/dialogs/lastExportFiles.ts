@@ -1,7 +1,7 @@
 import { freeExportName } from '@/lib/export/exportedNames';
 import { exportTargetFileName } from '@/lib/export/exportSizePresets';
 import {
-  hasSeeThroughExport, loadLastExportPreset, quickExportSizeForTarget, saveLastExportPreset, type ExportPrint, type QuickExportFile, type QuickExportPreset, type QuickExportSize,
+  lastExportOf, lastExportOfKind, loadLastExportPreset, quickExportSizeForTarget, saveLastExportPreset, type ExportPrint, type QuickExportFile, type QuickExportPreset, type QuickExportSize,
 } from '@/lib/export/quickPresets';
 import { exportBatchEncodingLabel, exportBatchOutcomeMessage, isExportRefusalReason } from './exportBatchCopy';
 import type { ExportFileDescriptor } from './exportFormatSetModel';
@@ -18,7 +18,7 @@ function sizeOf(target: ExportFileDescriptor, scope: ExportRunRecord['scope'], a
 type AskedRun = Pick<ExportRunRecord, 'files' | 'quality' | 'scope' | 'targets'>;
 interface RunAsSet {
   askedScale?: number; wantedQuality?: number; print?: ExportPrint | null;
-  /** The photo has see-through areas: the next one like it opens on these settings. */
+  /** Whether the photo has see-through areas: the next one of its kind opens on these settings. */
   seeThrough?: boolean;
   /** Written down before the run: it goes out with the other sizes, this one as set here. */
   withSizes?: true;
@@ -56,14 +56,23 @@ export function rememberExportRun(run: AskedRun & Pick<ExportRunRecord, 'complet
 }
 
 const keepsSeeThrough = ({ background, format }: QuickExportPreset): boolean => background === 'transparent' && format !== 'jpeg' && format !== 'bmp';
+/** A see-through photo went out as PNG just before: no reason to write the next ordinary photo as a large PNG. */
+const isSeeThroughPng = (last: QuickExportPreset): boolean => last.format === 'png' && JSON.stringify(last) === JSON.stringify(lastExportOfKind(true));
+
+/** Last used in the Export window: how this photo went out, else the last one of its kind, else the last one. */
+export function lastExportForPhoto(documentId: string | null, seeThrough: boolean): QuickExportPreset | null {
+  const last = loadLastExportPreset(documentId);
+  if (!last || (documentId && lastExportOf(documentId)) || !(seeThrough || isSeeThroughPng(last))) return last;
+  return lastExportOfKind(seeThrough) ?? last;
+}
 
 /**
- * What the Export window opens on: Last used, else the photo at its own size. Settings that only ordinary photos went
- * out with do not fill a see-through one: it opens on PNG, until it or another like it has been exported otherwise.
+ * What the Export window opens on: Last used, else the photo at its own size, a see-through one as PNG and any other as
+ * JPEG. The last export of the other kind of photo does not count where it would fill a see-through one or make a PNG of the other.
  */
 export function openingExportPreset(documentId: string, seeThrough: boolean, presets: readonly QuickExportPreset[]): QuickExportPreset | undefined {
-  const last = loadLastExportPreset(documentId, seeThrough);
-  if (last && (!seeThrough || keepsSeeThrough(last) || hasSeeThroughExport(documentId))) return { ...last, id: 'last-used' };
+  const last = lastExportForPhoto(documentId, seeThrough);
+  if (last && (lastExportOf(documentId) || (seeThrough ? keepsSeeThrough(last) || lastExportOfKind(true) : !isSeeThroughPng(last)))) return { ...last, id: 'last-used' };
   return presets.find(({ id }) => id === (seeThrough ? 'png' : 'jpeg'));
 }
 

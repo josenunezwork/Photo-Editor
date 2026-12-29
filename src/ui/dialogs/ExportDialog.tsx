@@ -110,7 +110,7 @@ import { EXPORT_COMPLETION_COPY, exportCompletedSuccessfully, exportCompletionSu
 import { EXPORT_MORE_OPTIONS_LABEL, exportHiddenSettings, useExportMoreOptions } from './exportMoreOptions';
 import { encodeExportChoice, EXPORT_PREVIEW_DETAIL_THRESHOLD, exportChoiceOptions, exportPresetOptions, quickPresetWorkspaceScale, type HeldPixels, type HeldSample } from './exportChoiceFile';
 import { ExportAllSizes } from './ExportAllSizes';
-import { exportRunSettings, openingExportPreset, rememberExportRun, repeatedExportFiles, repeatedExportSizes } from './lastExportFiles';
+import { exportRunSettings, lastExportForPhoto, openingExportPreset, rememberExportRun, repeatedExportFiles, repeatedExportSizes } from './lastExportFiles';
 import { AddSizeButton, ExportSizeTabs } from './ExportSizeTabs';
 import { ExportWebpRefusal } from './ExportWebpRefusal';
 import { useWhiteEdge } from './useWhiteEdge';
@@ -118,7 +118,7 @@ import { carriesPaperSize, ExportPaperRow, paperSizeText, useCropToPaper } from 
 import { everyLayerHidden } from './quickExportCopy';
 import { useEditorStore } from '@/state/editorStore';
 import {
-  clearRequestedExportPreset, loadLastExportMetadata, loadLastExportPreset, loadQuickExportPresets, requestedExportPreset,
+  clearRequestedExportPreset, loadLastExportMetadata, loadQuickExportPresets, requestedExportPreset,
   paperScale, PRINT_PPI, printedPpi, quickExportSizeForTarget, quickExportSizeMatches, saveQuickExportPreset, type ExportPaper, type ExportPrint, type QuickExportPreset,
 } from '@/lib/export/quickPresets';
 import { EXPORT_FLOW_COPY, exportFillNote } from './exportFlowCopy';
@@ -649,7 +649,7 @@ export function ExportDialog({
   const matchingQuickPreset = driftedFromQuickPreset ? quickPresets.find((preset) => !quickPresetDiffers(preset)) : undefined;
   const shownQuickPreset = matchingQuickPreset ?? selectedQuickPreset;
   const quickPresetIsModified = driftedFromQuickPreset && matchingQuickPreset === undefined;
-  const lastPreset = loadLastExportPreset(documentId, seeThrough);
+  const lastPreset = lastExportForPhoto(documentId, seeThrough === true);
   // Saved as chosen; the file it wrote had the fill its format needs.
   if (lastPreset?.background === 'transparent' && (lastPreset.format === 'jpeg' || lastPreset.format === 'bmp')) lastPreset.background = 'white';
   const activeQuickPresetId = quickPresetId === 'last-used' && lastPreset && !quickPresetDiffers(lastPreset) ? 'last-used'
@@ -2203,7 +2203,7 @@ export function ExportDialog({
                     }}
                     fileSize={(id) => choiceSize('preset:' + id)}
                     onPick={(id) => {
-                      const preset = id === 'last-used' ? loadLastExportPreset(documentId) : quickPresets.find((value) => value.id === id);
+                      const preset = id === 'last-used' ? lastExportForPhoto(documentId, seeThrough === true) : quickPresets.find((value) => value.id === id);
                       if (!preset) return;
                       // A preset is a fresh start: an earlier size must not come back with the next format.
                       formatDraftsRef.current = {};

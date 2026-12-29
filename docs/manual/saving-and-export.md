@@ -49,6 +49,7 @@ steps you can undo.
 1. Press ⇧⌘E, or click the small photo at the top right.
 2. Pick a preset: **Web**, **Shop** (a square with your photo in the middle), **Full size**, **Print**, **PNG** or **WebP**.
    The window opens on **Last used**: the settings this photo went out with last time, or your last export if it is new.
+   A photo with see-through areas opens on **PNG**, so they stay see-through, or on what you last chose for such a photo.
 3. Look at the picture at the left. **100%** shows what the smaller file does to fine detail; **Hold for Original** compares.
 4. Press the large button at the bottom right. It names the format and the size of the file.
 
