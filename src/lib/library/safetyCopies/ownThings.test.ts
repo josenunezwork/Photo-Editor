@@ -87,6 +87,9 @@ describe('a project that comes home', () => {
     expect(relationOf(await facts(changed.copy), start)).toBe('newer');
     expect(relationOf(start, await facts(changed.copy))).toBe('older');
     expect(differenceText(changed.copy, first.copy)).toBe('1 photo edited, ratings or flags on 1 photo');
+    // Only the mark of the edit differs from here on: no detail.
+    const marked = { ...first.copy, manifest: { ...first.copy.manifest, documents: first.copy.manifest.documents.map(entry => ({ ...entry, rating: 4, record: { editedBefore: true } })) } };
+    expect(differenceText(changed.copy, marked)).toBe('1 photo edited');
     const both = await copy(project('a', 'three'), first.next, 'mac');
     expect(relationOf(await facts(changed.copy), await facts(both.copy))).toBe('both');
   });

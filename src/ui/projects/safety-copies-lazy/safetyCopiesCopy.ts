@@ -17,6 +17,7 @@ export const SAFETY_COPIES_COPY = {
   staysThere: 'What stays on the other computer',
   staysVersions: 'Earlier versions of photos and conversations with Ask are not copied.',
   same: (count: number) => `${countNoun(count, 'project')} in this folder ${count === 1 ? 'is' : 'are'} here already, just as copied.`,
+  earlier: (count: number) => countNoun(count, 'earlier copy', 'earlier copies'),
   own: 'Your own things',
   ownNone: 'Nothing else yet',
   ownUnread: 'One file with looks, styles and presets in this folder cannot be read.',

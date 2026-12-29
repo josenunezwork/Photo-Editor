@@ -161,6 +161,15 @@ function BringBack({ onBack, onClose }: { onBack: (() => void) | null; onClose: 
       own: results.own, replaced: results.projects.filter(({ replaced }) => replaced).length, photos: results.projects.reduce((sum, { back }) => sum + (back?.result.added ?? 0), 0) });
   };
 
+  const listed = step.kind === 'list' ? step.copies.filter(found => found.state !== 'here') : [];
+  const isEarlier = ({ state }: FoundCopy) => state === 'older' || state === 'earlier';
+  const [shown, earlier] = [listed.filter(found => !isEarlier(found)), listed.filter(isEarlier)];
+  const toggle = (id: string) => setChosen(before => {
+    const next = new Set(before);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  });
+
   const footer = step.kind === 'working'
     ? <button aria-disabled={step.abort.signal.aborted || undefined} className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => { step.abort.abort(); setStep({ ...step }); }} ref={primary} type="button">{COPY.stop}</button>
     : step.kind === 'done' ? remembered?.on ? <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={onClose} ref={primary} type="button">{COPY.done}</button> : <>
@@ -181,14 +190,12 @@ function BringBack({ onBack, onClose }: { onBack: (() => void) | null; onClose: 
       {failed ? <p className="text-[12px] leading-5 text-danger" role="alert">{failed}</p> : null}
       {step.kind === 'looking' ? <p aria-live="polite" className={TEXT}>{COPY.looking}</p> : null}
       {step.kind === 'list' ? <>
-        {step.copies.some(found => found.state !== 'here') ? <ul aria-label={COPY.bringTitle} className="max-h-[40vh] divide-y divide-hairline overflow-y-auto rounded-floating bg-control-fill px-3">
-          {step.copies.filter(found => found.state !== 'here').map(found => <li key={found.id}><CopyRow found={found} on={chosen.has(found.id)} onToggle={() => setChosen(before => {
-            const next = new Set(before);
-            if (!next.delete(found.id)) next.add(found.id);
-            return next;
-          })} /></li>)}
-        </ul> : null}
+        {shown.length > 0 ? <CopyList chosen={chosen} copies={shown} label={COPY.bringTitle} onToggle={toggle} /> : null}
         {step.copies.some(found => found.state === 'here') ? <p className={TEXT} data-safety-copies-same="true">{COPY.same(new Set(step.copies.flatMap(found => found.state === 'here' ? [found.copy.manifest.project.name] : [])).size)}</p> : null}
+        {earlier.length > 0 ? <details className={TEXT} data-safety-copies-earlier="true">
+          <summary className="focus-ring cursor-pointer rounded-inner hover:text-primary">{COPY.earlier(earlier.length)}</summary>
+          <div className="mt-1.5"><CopyList chosen={chosen} copies={earlier} label={COPY.earlier(earlier.length)} onToggle={toggle} /></div>
+        </details> : null}
         {step.own.length > 0 ? <div className="rounded-floating bg-control-fill px-3" data-safety-copies-own="true">
           <Checkbox checked={withOwn} description={ownText(step.own)} label={COPY.own} onChange={() => setWithOwn(on => !on)} />
         </div> : null}
@@ -217,6 +224,12 @@ const ownText = (own: readonly OwnThings[]): string => {
   const lines = [...new Set(own.flatMap(ownThingsLines))];
   return lines.length > 0 ? lines.join(' · ') : COPY.ownNone;
 };
+
+function CopyList({ copies, chosen, label, onToggle }: { copies: readonly FoundCopy[]; chosen: ReadonlySet<string>; label: string; onToggle: (id: string) => void }) {
+  return <ul aria-label={label} className="max-h-[34vh] divide-y divide-hairline overflow-y-auto rounded-floating bg-control-fill px-3">
+    {copies.map(found => <li key={found.id}><CopyRow found={found} on={chosen.has(found.id)} onToggle={() => onToggle(found.id)} /></li>)}
+  </ul>;
+}
 
 function CopyRow({ found, on, onToggle }: { found: FoundCopy; on: boolean; onToggle: () => void }) {
   const note = foundCopyNote(found);

@@ -70,7 +70,9 @@ export function differenceText(copy: Content, here: Content): string {
     const { file: fileB, rating: ratingB, flag: flagB, width: _wb, height: _hb, ...restB } = photoFacts(other, here);
     if (fileA !== fileB) edited += 1;
     if (ratingA !== ratingB || flagA !== flagB) rated += 1;
-    if (textOf(restA) !== textOf(restB)) details += 1;
+    // The mark of an edited photo is no detail of its own: the photo counts as edited already.
+    const facts = ({ record, ...rest }: typeof restA) => textOf([rest, { ...record, editedBefore: undefined }]);
+    if (facts(restA) !== facts(restB)) details += 1;
   }
   for (const key of ours.keys()) if (!theirs.has(key)) gone += 1;
   const { name: nameA, notes: notesA, ...factsA } = projectFacts(copy);
