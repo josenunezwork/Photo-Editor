@@ -14,7 +14,7 @@ Write the body of an async JavaScript function with these names; import nothing.
 `doc.width` `doc.height` `doc.dpi` `doc.layers` (outermost) · `doc.all()` every layer
 `doc.find(what)` → list · `doc.one(what)` exactly one, or it throws. `what`: a whole name or path ('Prices/Old'), a RegExp on the name, `{kind, text, color, hidden, …}` or a function(layer)
 `doc.list({show, where})` → text, a line for each layer. `show`: any of 'place','text','fonts','color','look','effects'
-`doc.add(picture, {name, left, top})` → layer on top · `doc.group(layers, name)` · `doc.crop({left, top, right, bottom})` also larger
+`doc.add(picture, {name, left, top})` → layer on top · `doc.group(layers, name)` → where the topmost of them lies, inside its group, too · `doc.crop({left, top, right, bottom})` also larger
 `doc.draw()` → the finished picture; it refuses effects, adjustment layers and gradients
 
 **A layer**

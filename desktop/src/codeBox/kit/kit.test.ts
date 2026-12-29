@@ -9,7 +9,7 @@ import type { KitFolder } from './folder';
 import type { Doc } from './kit';
 import { row } from './layout';
 import { areas, change, cut, fill, measure, turn, type Picture } from './pictures';
-import { sameAsGiven } from './sameAsGiven';
+import { signsInFile, signsInWords } from './signs';
 import { arrange, isScene, things } from './things';
 
 const pixels = (color: string) => { const { data, height, width } = fill(20, 10, color); return { width, height, data }; };
@@ -96,11 +96,16 @@ it('says what was handed over instead of a picture', () => {
   expect(take({ width: 2, height: 2, left: 0, top: 0, data: new Uint8ClampedArray(4) })).toThrow('2 x 2 x 4');
 });
 
-it('names the copies in which nothing is changed, and nothing else', () => {
-  const same = [{ name: 'fixed-c3.psd', from: 'c3.psd' }];
-  expect(sameAsGiven([], 3)).toBe('');
-  expect(sameAsGiven(same, 2)).toContain('fixed-c3.psd (from c3.psd). The person has these files already');
-  expect(sameAsGiven(same, 0)).toContain('`rename`');
+it('gives a sign of copies without a change, of new words nobody sees, and of a file that lost its layers', async () => {
+  const same = [{ name: 'fixed-c3.psd', from: 'c3.psd' }], other = await kit.openFile('a.psd');
+  expect(signsInWords({ same: [], made: 3, inFiles: [] })).toBe('');
+  expect(signsInWords({ same, made: 3, inFiles: [] })).toMatch(/^Careful: .*fixed-c3\.psd \(from c3\.psd\)\. The person has these files already/u);
+  expect(signsInWords({ same, made: 1, inFiles: [] })).toContain('`rename`');
+  expect(signsInFile('new.psd', doc, other)).toEqual([]);
+  other.group([other.one('Words')], 'Off').hidden = true;
+  other.one('Words').setText('New words');
+  other.one('Dot').remove();
+  expect(signsInFile('new.psd', doc, other)).toEqual([expect.stringContaining('“Off/Words” cannot be seen'), expect.stringContaining('of 3 layers that were seen, new.psd has 1 left')]);
 });
 
 it('never saves over a file that was handed in', () => {

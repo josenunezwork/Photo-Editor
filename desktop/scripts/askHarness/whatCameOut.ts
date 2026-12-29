@@ -5,7 +5,7 @@ import { basename, extname, join } from 'node:path';
 import type { ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/generalImage/capability/programBox';
 
 import { blankPicture, cut, resize, type Box, type Picture } from '../../src/codeBox/kit/pictures';
-import { isSameBytes, sameAsGiven, type SameCopy } from '../../src/codeBox/kit/sameAsGiven';
+import { isSameBytes, signsInFile, signsInWords, type Signs } from '../../src/codeBox/kit/signs';
 import { asPicture, drawn, filesIn, openHere, readGiven, sheetOf, smaller } from './wishFolder';
 
 export interface CameOut { readonly words: string; readonly picture: Picture | null }
@@ -72,25 +72,26 @@ function layersThatDiffer(before: string, after: string): string {
 }
 
 const SHOW = { show: ['place', 'text', 'fonts', 'color', 'look', 'effects'] } as const;
-async function pictureOf(result: ProgramBoxResult, folder: string, source: string | null): Promise<{ words: string; before: Picture | null; after: Picture | null }> {
+async function pictureOf(result: ProgramBoxResult, folder: string, source: string | null): Promise<{ words: string; before: Picture | null; after: Picture | null; signs?: string[] }> {
   if (result.kind === 'picture') {
     const given = source === null ? null : readGiven(folder, source);
     return { words: '', before: given && 'data' in given ? asPicture(given.width, given.height, given.data) : null, after: asPicture(result.width, result.height, result.bytes) };
   }
   const now = await openHere('result.psd', () => result.bytes), old = source === null ? null : await openHere(source, () => readFileSync(join(folder, source))), after = drawn(now);
-  return { words: `${old ? ` layers before (-) and now (+):${layersThatDiffer(old.list(SHOW), now.list(SHOW))}` : ` layers:\n${now.list(SHOW)}`}${after ? '' : '\nIt cannot be drawn here.'}`, before: old && drawn(old), after };
+  return { words: `${old ? ` layers before (-) and now (+):${layersThatDiffer(old.list(SHOW), now.list(SHOW))}` : ` layers:\n${now.list(SHOW)}`}${after ? '' : '\nIt cannot be drawn here.'}`, before: old && drawn(old), after, signs: old ? signsInFile(result.name, old, now) : [] };
 }
 
 export async function whatCameOut(folder: string, { answer, printed, results }: ProgramBoxOutcome): Promise<CameOut> {
-  const given = filesIn(folder), rows: string[] = [], same: SameCopy[] = [], shown: Picture[][] = [], alone = results.filter(({ kind }) => kind === 'picture' || kind === 'photoshop').length === 1, edge = alone ? 560 : 300;
+  const given = filesIn(folder), rows: string[] = [], same: Signs['same'][number][] = [], inFiles: string[] = [], shown: Picture[][] = [], alone = results.filter(({ kind }) => kind === 'picture' || kind === 'photoshop').length === 1, edge = alone ? 560 : 300;
   for (const result of results) {
     if (result.kind === 'move') { rows.push(`${result.from} is called ${result.name} now.`); continue; }
     if (result.kind === 'file') { rows.push(`${result.name}, new:\n${new TextDecoder().decode(result.bytes.subarray(0, 600)).split('\n').slice(0, 10).join('\n')}`); continue; }
     if (result.kind === 'layer') { rows.push(`A new layer “${result.name}” in the open picture.`); continue; }
-    const source = sourceOf(result.name, given), { after, before, words } = await pictureOf(result, folder, source), change = before && after ? difference(before, after) : null;
+    const source = sourceOf(result.name, given), { after, before, signs = [], words } = await pictureOf(result, folder, source), change = before && after ? difference(before, after) : null;
     // A Photoshop file nobody changed is written back byte for byte, whatever its new name; a picture has no bytes yet.
     const from = result.kind === 'photoshop' ? given.find((name) => isPhotoshop(name) && isSameBytes(result.bytes, readFileSync(join(folder, name)))) : change?.isSame && extname(source!).toLowerCase() === extname(result.name).toLowerCase() ? source : null;
     if (from) same.push({ name: result.name, from });
+    inFiles.push(...signs);
     const size = after ? `${after.width.toString()}x${after.height.toString()}` : '', empty = after ? clearShare(after) : '';
     let seen = '';
     if (after && shown.length < MOST_SHOWN) {
@@ -103,7 +104,7 @@ export async function whatCameOut(folder: string, { answer, printed, results }: 
   const touched = new Set(results.flatMap((one) => (one.kind === 'move' ? [one.from] : one.kind === 'layer' ? [] : [sourceOf(one.name, given)]))), left = given.filter((name) => !touched.has(name));
   if (results.length && left.length) rows.push(`Nothing new was made of: ${left.slice(0, 40).join(', ')}.`);
   const made = results.filter(({ kind }) => kind === 'picture' || kind === 'photoshop').length;
-  if (same.length) rows.push(sameAsGiven(same, made - same.length));
+  if (same.length || inFiles.length) rows.push(signsInWords({ same, made, inFiles }));
   const across = Math.max(...shown.map(({ length }) => length), 0), wide = alone ? 2 : across > 2 ? 4 : Math.max(1, across), blank = blankPicture(1, 1);
   // Several results: each begins a row of its own, unless all of them are single pictures.
   const cells = alone || across === 1 ? shown.flat() : shown.flatMap((row) => [...row, ...Array.from({ length: wide - row.length }, () => blank)]);
