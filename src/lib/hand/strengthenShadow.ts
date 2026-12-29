@@ -100,13 +100,9 @@ function reclaimShadowLeak(
     }
     if (!above) continue;
     const stopY = Math.min(h - 1, Math.floor(fy - 2));
-    let sawColor = false;
     for (let y = floorTop; y <= stopY; y += 1) {
       const idx = y * w + x;
       if (!thingMask[idx] && !(x > 0 && thingMask[idx - 1] && x + 1 < w && thingMask[idx + 1])) break;
-      if (obsDist[idx]! > 0.14) sawColor = true;
-      // After descending through a colored object (e.g. terracotta mug/handle), stop where neutral floor shadow resumes.
-      if (sawColor && obsStop[idx]! >= 0.12 && obsDist[idx]! <= 0.068) break;
       solidBody[idx] = 1;
     }
   }
@@ -184,10 +180,9 @@ export async function strengthenShadow({ photo, stroke, scale }: HandTask, exist
   }
   contactSamples.sort((a, b) => a - b);
   const contactP75 = contactSamples.length ? contactSamples[Math.floor(contactSamples.length * 0.75)]! : peak;
-  // A shadow whose peak is already deep (>= 0.75 st) is already grounded; only faint/floating shadows need a contact crease.
-  const contactNow = peak >= 0.75 ? peak : Math.max(peak * 0.5, contactP75);
+  const contactNow = Math.max(peak * 0.5, contactP75);
   const contactAfter = contactNow * (1 + boost);
-  const needContact = peak >= 0.75 ? 0 : Math.max(0, Math.min(0.95 * amountScale, (0.95 - contactAfter) * amountScale));
+  const needContact = Math.max(0, Math.min(0.95 * amountScale, (0.95 - contactAfter) * amountScale));
   const sideDir = reading.lightFrom === 'left' ? 1 : reading.lightFrom === 'right' ? -1 : 0;
   const crease = needContact > 0.05 ? contactCrease(foot, footWidth, w, h, sideDir) : null;
 
