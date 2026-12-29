@@ -544,9 +544,6 @@ export function createCompatibleRegionTileDiffCommandParts(
   let spillPromise: Promise<boolean> | null = null;
   let hydratePromise: Promise<boolean> | null = null;
   let spillEpoch = 0;
-  // The device would not take it (a full disk). It stays in memory, so History must count it and may let it go;
-  // offering it to the disk again at every edit would keep it for nothing, and memory would grow without an end.
-  let writeRefused = false;
 
   const restoreChecked = (direction: 'redo' | 'undo') => {
     // Retirement must fail before touching the live renderer. A missing or
@@ -620,7 +617,7 @@ export function createCompatibleRegionTileDiffCommandParts(
       if (disposed || !resident || !ports.restoreDrawableTilesChecked) throw new Error('This step cannot be undone on a copy.');
       ports.restoreDrawableTilesChecked(copyId, retainedTarget.kind, resident.before.map(unpackRetainedTile), resident.after.map(unpackRetainedTile));
     },
-    canSpill: () => !disposed && !writeRefused && !logicalSpilled && resident !== null && memoryBytes > 0 && isRegionTileSpillAvailable(),
+    canSpill: () => !disposed && !logicalSpilled && resident !== null && memoryBytes > 0 && isRegionTileSpillAvailable(),
     residentMemoryBytes: () => (disposed || logicalSpilled || resident === null ? 0 : residentBytes),
     needsHydration: () => !disposed && resident === null && persistedOnDisk,
     beginSpill: () => {
@@ -668,8 +665,7 @@ export function createCompatibleRegionTileDiffCommandParts(
             void deleteRegionTileSpillRecord(id);
             return false;
           }
-          writeRefused = backend !== 'opfs' && backend !== 'idb';
-          if (writeRefused) {
+          if (backend !== 'opfs' && backend !== 'idb') {
             if (spillEpoch === epoch) {
               logicalSpilled = false;
             }
@@ -683,7 +679,6 @@ export function createCompatibleRegionTileDiffCommandParts(
         },
         () => {
           spillPromise = null;
-          writeRefused = true;
           if (!disposed && spillEpoch === epoch) {
             logicalSpilled = false;
           }
