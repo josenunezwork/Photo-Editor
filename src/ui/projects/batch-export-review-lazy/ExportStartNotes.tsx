@@ -21,7 +21,7 @@ export function LastUsedExportOffer({ projectId, onUse, band = false }: {
   const offer = used ?? lastUsedElsewhere(projectId);
   if (!offer) return null;
   const { from } = offer;
-  const words = `${used ? 'Now using the settings' : 'Last used'} ${from ? `${used ? 'from' : 'in'} ${from}` : `${used ? 'last used ' : ''}on this device`}: ${settingsInWords(offer.settings)}`;
+  const words = `${used ? 'Now using the settings' : band ? 'Export settings last used' : 'Last used'} ${from ? `${used ? 'from' : 'in'} ${from}` : `${used ? 'last used ' : ''}on this device`}: ${settingsInWords(offer.settings)}`;
   return (
     <div className={band ? BAND_LINE_PACKED : `${NOTE_CLASS} flex items-center justify-between gap-3`} data-last-used-export="true">
       <p className={band ? 'min-w-0 truncate' : 'min-w-0 break-words focus:outline-none'} ref={line} tabIndex={-1} title={band ? words : undefined}>{words}</p>
@@ -36,11 +36,13 @@ export function LastUsedExportOffer({ projectId, onUse, band = false }: {
 
 /** Why one press did not export: what is different about this project's presets. */
 export function ChangedPresetsNote({ changed, several }: { readonly changed: readonly ChangedPreset[]; readonly several: boolean }) {
-  if (changed.length === 0) return null;
+  // With fewer than two left the export uses the window's settings, so how the one left changed says nothing.
+  const shown = several ? changed : changed.filter(change => !change.now);
+  if (shown.length === 0) return null;
   return (
     <div className={`${NOTE_CLASS} grid gap-1`} data-changed-presets="true" role="status">
       <p className="font-medium">{several ? 'Look over the presets before you export' : 'This now exports once, with the settings below'}</p>
-      {changed.map((change, index) => <p className="break-words" key={change.now?.id ?? change.before?.id ?? index}>{presetChangeInWords(change)}</p>)}
+      {shown.map((change, index) => <p className="break-words" key={change.now?.id ?? change.before?.id ?? index}>{presetChangeInWords(change)}</p>)}
     </div>
   );
 }

@@ -131,15 +131,18 @@ export interface LastUsedExport {
 
 /**
  * What another project went out with last, for the person to take over by hand; it is never used by itself, because its
- * names and copyright would go into this project's files. Null once this project has its own, or with nothing to offer.
+ * names and copyright would go into this project's files. Plain ones are passed over.
+ * Null once this project has its own, or with nothing to offer.
  */
 export function lastUsedExport(projectId: string, projectIds: readonly string[], storage: Pick<Storage, 'getItem'> | null = localStorageOrNull()): LastUsedExport | null {
   if (!storage || readRow(projectId, storage) !== null) return null;
+  const isPlain = (settings: BatchExportSettings) => JSON.stringify(settings) === JSON.stringify(stored(DEFAULT_BATCH_EXPORT_SETTINGS));
   let last: (LastUsedExport & { readonly at: number }) | null = null;
   for (const id of projectIds) {
     const row = readRow(id, storage);
-    if (row && row !== 'newer' && row.settings && (!last || row.at > last.at)) last = { projectId: id, settings: row.settings, at: row.at };
+    if (row && row !== 'newer' && row.settings && !isPlain(row.settings) && (!last || row.at > last.at)) last = { projectId: id, settings: row.settings, at: row.at };
   }
-  const found = last ?? (storage.getItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY) ? { projectId: null, settings: readRememberedBatchExportSettings(storage) } : null);
-  return found && JSON.stringify(found.settings) !== JSON.stringify(stored(DEFAULT_BATCH_EXPORT_SETTINGS)) ? { projectId: found.projectId, settings: found.settings } : null;
+  if (last) return { projectId: last.projectId, settings: last.settings };
+  const shared = readRememberedBatchExportSettings(storage);
+  return isPlain(shared) ? null : { projectId: null, settings: shared };
 }

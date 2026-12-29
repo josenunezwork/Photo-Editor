@@ -39,6 +39,9 @@ describe('what another project went out with', () => {
     // A deleted project is not in the list, so it is not offered.
     expect(lastUsedExport('dune', ['birch', 'dune'])).toMatchObject({ projectId: 'birch' });
     expect(lastUsedExport('birch', ['birch', 'elm'])).toBeNull();
+    // A newer plain export has nothing to offer and hides nobody's.
+    writeProjectExportSettings('fern', { settings: DEFAULT_BATCH_EXPORT_SETTINGS });
+    expect(lastUsedExport('dune', ['birch', 'elm', 'fern'])).toMatchObject({ projectId: 'elm' });
   });
 
   it('of the one set all projects shared before, no project gets anything by itself, and the offer names no owner', () => {
