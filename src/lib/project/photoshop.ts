@@ -8,7 +8,7 @@ import { photoshopDocumentLossWarnings, photoshopLayerExtraLossWarnings } from '
 import { photoshopTextImportLosses } from './photoshopTextImportFidelity';
 import type { SavedSelection } from '@/model/SavedSelection';
 import type { ReadingLoss } from './layersLeftOut';
-import { EDITOR_TO_PSD_BLEND, isOpaque, isPhotoshopMixing, PhotoshopBackdrop, photoshopMixing, PSD_TO_EDITOR_BLEND, type MixingLoss } from './photoshopMixing';
+import { EDITOR_TO_PSD_BLEND, hidesBelow, isPaintedPlainly, isPhotoshopMixing, PhotoshopBackdrop, photoshopMixing, placedPixels, PSD_TO_EDITOR_BLEND, type MixingLoss } from './photoshopMixing';
 import { effectsLoss, maskLoss, maskSettingsLoss } from './photoshopReadingLoss';
 import { drawShownPhotoshopLayer, hasNonDefaultMaskProperties, photoshopLayerFrame, type DrawPhotoshopLayer } from './photoshopShownLayers';
 import { exportPhotoshopPointText, importPhotoshopPointTextAnchor, photoshopPointTextFontFamily } from './photoshopTextExport';
@@ -841,7 +841,7 @@ export function parsePhotoshopBuffer(
   const documentName = sanitizeBaseName(sourceName.replace(/\.(?:psd|psb)$/i, ''));
   const children = psd.children ?? [];
 
-  appendImportedSiblings(children, null, header.width, header.height, context, layers, 'children', new PhotoshopBackdrop());
+  appendImportedSiblings(children, null, header.width, header.height, context, layers, 'children', new PhotoshopBackdrop(header));
 
   const compositeAsset = psd.imageData
     ? normalizePixelData(psd.imageData, 'PSD composite', header.bitsPerChannel, context)
@@ -1296,12 +1296,15 @@ function appendImportedSiblings(
       noteUnsupportedLayerMetadata(source, context.warnings, group, true);
       mixAsPhotoshop(group, photoshopMixing(group.blendMode, group.opacity, null, null), context.warnings);
       const isPassThrough = group.blendMode === 'pass-through';
-      if (!isPassThrough) {
-        mixAsPhotoshop(group, backdrop.add(group, { width: documentWidth, height: documentHeight }, () => false), context.warnings);
-      }
       output.push(group);
+      const firstChild = output.length;
       appendImportedSiblings(source.children, group.id, documentWidth, documentHeight, context, output, `${layerPath}.children`,
-        isPassThrough && group.visible ? backdrop : new PhotoshopBackdrop(), depth + 1);
+        isPassThrough && group.visible ? backdrop : new PhotoshopBackdrop({ width: documentWidth, height: documentHeight }), depth + 1);
+      if (!isPassThrough) {
+        const shown = output.slice(firstChild).filter((layer) => layer.visible && context.layerAssets[layer.id]);
+        const place = (layers: readonly Layer[]) => layers.map((layer) => placedPixels(layer, context.layerAssets[layer.id]!));
+        mixAsPhotoshop(group, backdrop.add(group, place(shown), hidesBelow(group) && !groupMask ? place(shown.filter((layer) => hidesBelow(layer) && isPaintedPlainly(layer))) : []), context.warnings);
+      }
       continue;
     }
 
@@ -1417,7 +1420,8 @@ function appendImportedSiblings(
 
     noteUnsupportedLayerMetadata(source, context.warnings, raster, false);
     mixAsPhotoshop(raster, photoshopMixing(raster.blendMode, raster.opacity, pixels, raster.maskEnabled ? mask?.data ?? null : null), context.warnings);
-    mixAsPhotoshop(raster, backdrop.add(raster, pixels, () => !maskSource && isOpaque(pixels)), context.warnings);
+    const placed = [placedPixels(raster, pixels)];
+    mixAsPhotoshop(raster, backdrop.add(raster, placed, hidesBelow(raster) && !maskSource ? placed : []), context.warnings);
     output.push(raster);
     context.layerAssets[raster.id] = pixels;
 

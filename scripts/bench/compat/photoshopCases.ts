@@ -4,6 +4,8 @@
  */
 import { writePsdUint8Array, type AdjustmentLayer, type BlendMode, type Layer, type LayerMaskData, type Psd } from 'ag-psd';
 
+import { writeLayeredPsd } from './writers';
+
 export const CASE_WIDTH = 96;
 export const CASE_HEIGHT = 64;
 
@@ -105,6 +107,20 @@ const stops = {
   opacityStops: [{ opacity: 1, location: 0, midpoint: 0.5 }, { opacity: 1, location: 1, midpoint: 0.5 }],
 };
 
+/** A gray ground with a colored box, stored in each color mode: `under` and `over` are one value per channel as the file keeps them. */
+function inMode(name: string, mode: number, depth: 8 | 16, under: readonly number[], over: readonly number[], colorModeData?: Uint8Array): PhotoshopCase {
+  const full = depth === 8 ? 255 : 65535;
+  const planes = (count: number, values: readonly number[]): number[][] => [...values, full].map((value) => Array.from({ length: count }, () => value));
+  const picture = under.map((value, channel) => Array.from({ length: CASE_WIDTH * CASE_HEIGHT }, (_, at) => (inBox(at % CASE_WIDTH, Math.floor(at / CASE_WIDTH)) ? over[channel]! : value)));
+  const width = box.right - box.left, height = box.bottom - box.top;
+  // Photoshop allows no layers in Indexed and Multichannel.
+  const layers = mode === 2 || mode === 7 ? [] : [
+    { name: 'Ground', left: 0, top: 0, width: CASE_WIDTH, height: CASE_HEIGHT, planes: planes(CASE_WIDTH * CASE_HEIGHT, under) },
+    { name: 'Box', left: box.left, top: box.top, width, height, planes: planes(width * height, over) },
+  ];
+  return { name, area: 'modes', bytes: writeLayeredPsd({ width: CASE_WIDTH, height: CASE_HEIGHT, depth, mode, colorModeData, picture, layers }) };
+}
+
 export function photoshopCases(): PhotoshopCase[] {
   const cases: PhotoshopCase[] = [];
   const add = (...args: Parameters<typeof build>): void => { cases.push(build(...args)); };
@@ -186,5 +202,13 @@ export function photoshopCases(): PhotoshopCase[] {
 
   add('text-point', 'text', pair({ name: 'Words', text: { text: 'Sale', transform: [1, 0, 0, 1, 24, 40], style: { font: { name: 'ArialMT' }, fontSize: 24, fillColor: { r: 200, g: 90, b: 40 } } } }), blended('normal', 1));
   add('guides', 'document', pair({}), blended('normal', 1), { imageResources: { gridAndGuidesInformation: { guides: [{ direction: 'vertical', location: 48 }] } } });
+
+  cases.push(
+    inMode('mode-gray', 1, 8, [200], [60]), inMode('mode-rgb16', 3, 16, [51400, 51400, 51400], [51400, 23130, 10280]),
+    inMode('mode-cmyk', 4, 8, [200, 200, 200, 255], [250, 90, 40, 255]), inMode('mode-cmyk16', 4, 16, [51400, 51400, 51400, 65535], [64250, 23130, 10280, 65535]),
+    inMode('mode-lab', 9, 8, [200, 128, 128], [130, 170, 170]), inMode('mode-lab16', 9, 16, [51400, 32896, 32896], [33410, 43690, 43690]),
+    inMode('mode-indexed', 2, 8, [0], [1], Uint8Array.from({ length: 768 }, (_, at) => (at % 256 === 1 ? [200, 90, 40][Math.floor(at / 256)]! : 200))),
+    inMode('mode-multichannel', 7, 8, [200, 200, 200], [250, 90, 40]), inMode('mode-duotone', 8, 8, [200], [60], new Uint8Array(524)),
+  );
   return cases;
 }
