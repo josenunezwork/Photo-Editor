@@ -30,6 +30,7 @@ const isCopiedProject = (value: unknown): value is CopiedProject => isRecord(val
   && (value.copyId === null || areTexts(value.copyId))
   && (value.nextWriteId === undefined || areTexts(value.nextWriteId))
   && (value.cameFrom === undefined || (isRecord(value.cameFrom) && areTexts(value.cameFrom.copyId, value.cameFrom.writeId)))
+  && (value.past === undefined || (Array.isArray(value.past) && areTexts(...value.past as unknown[])))
   && isRecord(value.photos) && Object.values(value.photos).every(photo => isRecord(photo) && areTexts(photo.file, photo.key, photo.entry) && typeof photo.bytes === 'number')
   && Array.isArray(value.uncopied) && value.uncopied.every(photo => isRecord(photo) && areTexts(photo.id, photo.title, photo.why, photo.copy))
   && (value.replaced === undefined || (Array.isArray(value.replaced) && areTexts(...value.replaced as unknown[])));

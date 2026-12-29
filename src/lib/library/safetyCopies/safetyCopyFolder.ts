@@ -4,6 +4,7 @@
  *   Project Copies/safety-copies.json        our mark: only a folder that holds it is written into
  *   Project Copies/Projects/<copy id>.json   one project: its archive manifest, and which file holds each photo
  *   Project Copies/Photos/<sha256>.<ending>  one photo; the same photo in two projects is one file
+ *   Project Copies/Own Things/              what belongs to no project (`ownThingsFolder.ts`)
  *
  * Several devices may use one folder. Each writes project files of its own and never one of another device.
  *
@@ -46,6 +47,8 @@ export interface SafetyCopy {
   readonly writeId: string;
   readonly projectId: string;
   readonly copiedAt: number;
+  /** Hashes of the project's earlier contents, over all computers (`copyContent.ts`). Absent in copies made before 29 December 2026. */
+  readonly past?: readonly string[];
   readonly manifest: ProjectArchiveManifest;
   readonly unread: ProjectArchiveUnread;
   /** By the photo's id in the manifest. */
@@ -60,6 +63,7 @@ export type SeenFiles = Map<string, string>;
 const factsOf = (file: File, writeId = ''): string => `${file.size.toString()}:${file.lastModified.toString()}:${writeId}`;
 
 export interface SafetyCopyFolder {
+  readonly root: FileSystemDirectoryHandle;
   readonly projects: FileSystemDirectoryHandle;
   readonly photos: FileSystemDirectoryHandle;
   /** Ends every wait for the folder at once. */
@@ -99,12 +103,12 @@ export function isNotFound(error: unknown): boolean {
 
 const isOtherKind = (error: unknown): boolean => (error as { name?: unknown } | null)?.name === 'TypeMismatchError';
 
-const subfolder = (parent: FileSystemDirectoryHandle, name: string, signal?: AbortSignal, create = false): Promise<FileSystemDirectoryHandle> =>
+export const subfolder = (parent: FileSystemDirectoryHandle, name: string, signal?: AbortSignal, create = false): Promise<FileSystemDirectoryHandle> =>
   answered(parent.getDirectoryHandle(name, { create }), signal);
 
 async function existingFolder(parent: FileSystemDirectoryHandle, signal?: AbortSignal): Promise<SafetyCopyFolder | null> {
   try {
-    return { projects: await subfolder(parent, PROJECTS, signal), photos: await subfolder(parent, PHOTOS, signal), signal };
+    return { root: parent, projects: await subfolder(parent, PROJECTS, signal), photos: await subfolder(parent, PHOTOS, signal), signal };
   } catch (error) {
     if (isNotFound(error) || isOtherKind(error)) return null;
     throw error;
@@ -177,7 +181,7 @@ export async function openSafetyCopyFolder(
   const mended = unmarked !== null && await readMark(unmarked, signal) !== 'foreign';
   if (mended) await writeMark(unmarked, signal);
   root ??= unmarked ?? await makeOurFolder(picked, readMe, signal);
-  return { projects: await subfolder(root, PROJECTS, signal, true), photos: await subfolder(root, PHOTOS, signal, true), signal, mended };
+  return { root, projects: await subfolder(root, PROJECTS, signal, true), photos: await subfolder(root, PHOTOS, signal, true), signal, mended };
 }
 
 const writeMark = (root: FileSystemDirectoryHandle, signal?: AbortSignal): Promise<void> =>
@@ -214,7 +218,7 @@ export async function fileNamesIn(directory: FileSystemDirectoryHandle, signal?:
   return names;
 }
 
-async function fileIn(directory: FileSystemDirectoryHandle, name: string, signal?: AbortSignal): Promise<File | null> {
+export async function fileIn(directory: FileSystemDirectoryHandle, name: string, signal?: AbortSignal): Promise<File | null> {
   try {
     return await answered(directory.getFileHandle(name).then(handle => handle.getFile()), signal);
   } catch (error) {
@@ -318,8 +322,8 @@ export async function copyIsWhole(folder: SafetyCopyFolder, copy: Pick<SafetyCop
 }
 
 export async function writeSafetyCopy(folder: SafetyCopyFolder, copy: Omit<SafetyCopy, 'unread'>): Promise<void> {
-  const { id, deviceId, cameFrom, writeId, projectId, copiedAt, manifest, photos } = copy;
-  const body = JSON.stringify({ id, deviceId, cameFrom, writeId, projectId, copiedAt, manifest, photos });
+  const { id, deviceId, cameFrom, writeId, projectId, copiedAt, past, manifest, photos } = copy;
+  const body = JSON.stringify({ id, deviceId, cameFrom, writeId, projectId, copiedAt, past, manifest, photos });
   const head = JSON.stringify({ format: FORMAT, version: VERSION, sha256: await sha256Hex(new TextEncoder().encode(body)) });
   await writeWhole(folder.projects, safetyCopyFileName(id), new TextEncoder().encode(`${head}\n${body}`), folder.signal);
 }
@@ -365,7 +369,8 @@ export async function readSafetyCopy(folder: SafetyCopyFolder, id: string): Prom
     }
     const from = body.cameFrom;
     const cameFrom = isRecord(from) && typeof from.copyId === 'string' && typeof from.writeId === 'string' ? { copyId: from.copyId, writeId: from.writeId } : undefined;
-    return { id, deviceId: body.deviceId, ...(cameFrom ? { cameFrom } : {}), writeId: body.writeId, projectId: body.projectId, copiedAt: body.copiedAt, photos, ...parseProjectArchiveManifest(body.manifest) };
+    return { id, deviceId: body.deviceId, ...(cameFrom ? { cameFrom } : {}), writeId: body.writeId, projectId: body.projectId, copiedAt: body.copiedAt,
+      ...(Array.isArray(body.past) ? { past: body.past.filter(hash => typeof hash === 'string') } : {}), photos, ...parseProjectArchiveManifest(body.manifest) };
   } catch {
     return 'damaged';
   }
