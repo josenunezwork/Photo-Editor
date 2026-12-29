@@ -13,7 +13,7 @@ it('lets go of the steps up to the last one whose copy is lost, and keeps the ph
   const resting = { document: { id: 'cold-photo', layers: [{ id: 'cold' }] }, history: { ...createHistoryState(), undoStack: [step('elsewhere', 'd')] } };
   let tabs = [{ id: 'tab', session }, { id: 'resting', session: resting }];
   let shown = session;
-  const drop = () => dropLostSteps({ hasLostCopies: (_id, isKnown) => !isKnown && lost.size > 0, forgetLostCopies: () => { lost.clear(); }, isLayerResourcePaged: (id) => id === 'cold' }, () => ({
+  const drop = () => dropLostSteps({ hasLostCopies: (_id, isKnown) => !isKnown && lost.size > 0, forgetLostCopies: () => { lost.clear(); }, isLayerResourcePaged: (id) => id === 'cold', residentLayerResourceIds: () => [], dispose: () => undefined }, () => ({
     tabs, activeTabId: 'tab', activeSession: shown,
     publishActiveSession: (next) => { shown = next; }, publishTabs: (next) => { tabs = next; },
   }));
@@ -41,7 +41,7 @@ it.each([false, true])('takes the steps of a lost copy only from the photo that 
   const published: unknown[] = [];
 
   expect(dropLostSteps({
-    hasLostCopies: (id) => lost.size > 0 && id !== 'open', forgetLostCopies: () => { lost.clear(); }, isLayerResourcePaged: () => atRest,
+    hasLostCopies: (id) => lost.size > 0 && id !== 'open', forgetLostCopies: () => { lost.clear(); }, isLayerResourcePaged: () => atRest, residentLayerResourceIds: () => [], dispose: () => undefined,
   }, () => ({
     tabs, activeTabId: 'open', activeSession: open.session,
     publishActiveSession: (next) => { published.push(next); }, publishTabs: (next) => { tabs = next; },
@@ -49,6 +49,26 @@ it.each([false, true])('takes the steps of a lost copy only from the photo that 
 
   expect(published).toEqual([]);
   expect(tabs.map(({ session }) => session.history.undoStack.map(({ label }) => label))).toEqual([['near'], ['later']]);
+});
+
+it.each([
+  ['frees what the cleared steps of the open photo left on the card, and nothing another photo holds', [], ['photo', 'beside', 'copy-beside']],
+  ['frees nothing while the open photo has a step, which may hold a copy it does not name', ['stays'], ['photo', 'cleared', 'beside', 'copy-beside']],
+])('%s', (_name, steps, expected) => {
+  const step = (label: string, ...holds: string[]): Command => ({ label, do: () => undefined, undo: () => undefined, dispose: withFreedCopies(() => undefined, holds) });
+  const session = (id: string, layer: string, undoStack: Command[]) => ({ document: { id, layers: [{ id: layer }] }, history: { ...createHistoryState(), undoStack } });
+  const open = session('open', 'photo', steps.map((label) => step(label)));
+  const onCard = new Set(['photo', 'cleared', 'beside', 'copy-beside']);
+
+  expect(dropLostSteps({
+    hasLostCopies: () => false, forgetLostCopies: () => undefined, isLayerResourcePaged: () => false,
+    residentLayerResourceIds: () => [...onCard], dispose: (id) => { onCard.delete(id); },
+  }, () => ({
+    tabs: [{ id: 'tab', session: open }, { id: 'other', session: session('other', 'beside', [step('elsewhere', 'copy-beside')]) }], activeTabId: 'tab', activeSession: open,
+    publishActiveSession: () => undefined, publishTabs: () => undefined,
+  }))).toBe(false);
+
+  expect([...onCard]).toEqual(expected);
 });
 
 it('names the layers a merge took off the photo before the copies of older steps', () => {
