@@ -16,7 +16,7 @@ import { remembered } from '@/lib/automation/askChain/memory';
 import { flat } from '@/lib/automation/askChain/picture';
 
 import { loadHandImage, saveHandImage } from '../../../scripts/hand/io';
-import { answersIn, askClaude, folderStore, localTools, madeUp, paintBy, takeSecrets } from './chainPorts';
+import { answersIn, askClaude, folderStore, localTools, madeUp, paintBy, recordedIn, takeSecrets } from './chainPorts';
 
 const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { jobs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, steer: { type: 'string', default: 'small' }, effort: { type: 'string', default: 'low' }, 'at-once': { type: 'string', default: '4' }, cap: { type: 'string', default: '15' }, 'made-up': { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, recorded: { type: 'boolean', default: false } } });
 if (!args.jobs || !args.out) throw new Error('Usage: runChain.ts -- --jobs <folder> --out <folder>');
@@ -37,7 +37,7 @@ await Promise.all(Array.from({ length: Number(args['at-once']) }, async () => {
     const texts = new Map(job.files.filter((name) => /\.(?:csv|txt)$/iu.test(name)).map((name) => [name, readFileSync(join(home, 'in', name), 'utf8')]));
     try {
       const live = askClaude({ asker, env, desk: join(desk, 'asked'), effort: args.effort, spent: (line) => { appendFileSync(ledger, `${JSON.stringify({ job: who, run: basename(out), ...line })}\n`); } }), ask = list ? madeUp(list[id] ?? {}) : remembered(args.recorded ? null : live, answersIn(join(dirname(out), 'answers', args.effort)));
-      const end = await runChain({ wish: job.words, pictures, texts }, { ...tools, ask, ...(painter ? { paint: painter } : {}) }, folderStore(desk), { signal: AbortSignal.timeout(15 * 60_000), steer: args.steer === 'large' ? 'large' : 'small' });
+      const end = await runChain({ wish: job.words, pictures, texts }, { ...tools, ask, ...(painter ? { paint: recordedIn(desk, painter) } : {}) }, folderStore(desk), { signal: AbortSignal.timeout(15 * 60_000), steer: args.steer === 'large' ? 'large' : 'small' });
       if (end.picture) { const { data, height, width } = flat(end.picture); await saveHandImage(join(desk, 'result.png'), width, height, data); }
       if (end.did === 'paused') { isPaused = true; console.log(`${id} paused: ${end.say} Run it again to go on.`); return; }
       writeFileSync(join(desk, 'result.json'), JSON.stringify({ did: end.did, say: end.say, wrong: end.wrong, states: end.states.length, layers: end.picture?.stack.map(({ name, origin }) => `${name} (${origin})`) ?? [], usd: end.usd, ms: Date.now() - from, refusals: end.refusals }, null, 1));

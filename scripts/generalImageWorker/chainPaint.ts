@@ -24,7 +24,7 @@ import { isBlankReply } from './paidCarrierFrameCheck';
 /** Sends one picture question and gives back the reply as it came. An error with `notSent: true` says for sure that nothing left. */
 export type SendPicture = (ask: { readonly png: Uint8Array; readonly width: number; readonly height: number; readonly words: string; readonly shape: string; readonly key: string }, signal: AbortSignal) => Promise<{ readonly raw: Uint8Array; readonly image: { readonly bytes: Uint8Array; readonly mimeType: string } | null; readonly usd: number }>;
 
-const MOST_EDGE = 1536;
+const MOST_EDGE = 2048;
 /** Width to height of the reply against the part: past this the model drew another picture. */
 const MOST_OFF_SHAPE = 0.05;
 /** The most pixels of a reply the shared frame mapping takes. */

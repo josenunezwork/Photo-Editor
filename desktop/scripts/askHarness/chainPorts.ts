@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import type { AnswerMemory } from '@/lib/automation/askChain/memory';
 import { NoAnswer, type ChainPorts, type ChainStore, type ModelAsk, type ModelAnswer, type Pixels, type State } from '@/lib/automation/askChain/types';
 import { flat } from '@/lib/automation/askChain/picture';
+import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
 import { fillContentAware } from '@/lib/fill/contentAwareFill';
 
 import { saveHandImage } from '../../../scripts/hand/io';
@@ -89,6 +90,22 @@ export function paintBy(painter: string, folder: string, env: NodeJS.ProcessEnv)
   };
   mkdirSync(folder, { recursive: true });
   return chainPainter({ folder, send });
+}
+
+/** Leaves each question to the image model in the folder, with its answer: what is laid over the photo can be made again from it. Hole red, what stays green. */
+export function recordedIn(folder: string, paint: NonNullable<ChainPorts['paint']>): NonNullable<ChainPorts['paint']> {
+  let count = 0;
+  return async (ask, signal) => {
+    const name = join(folder, `paint-${(count += 1).toString()}`), { height, width } = ask.part, marks = new Uint8Array(width * height * 4), png = (data: Uint8Array): Uint8Array => encodeRgba8PngFastBytes({ width, height, data });
+    for (let p = 0; p < width * height; p += 1) marks.set([ask.hole[p] ? 255 : 0, ask.keep?.[p] ? 255 : 0, 0, 255], p * 4);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(`${name}.part.png`, png(new Uint8Array(ask.part.data)));
+    writeFileSync(`${name}.marks.png`, png(marks));
+    writeFileSync(`${name}.json`, JSON.stringify({ words: ask.words, attempt: ask.attempt, shape: ask.shape }));
+    const made = await paint(ask, signal);
+    writeFileSync(`${name}.patch.png`, png(new Uint8Array(made.patch.data)));
+    return made;
+  };
 }
 
 /** No model is fetched: what is not on this Mac is not there. */

@@ -36,9 +36,16 @@ export function beside(hole: Uint8Array, stands: Uint8Array, width: number): Uin
   return isBeside.some(Boolean) ? at.reduce((out, n, p) => { if (isBeside[n]) out[p] = 255; return out; }, new Uint8Array(hole.length)) : null;
 }
 
+/** The largest over all separate places of a hole; places under `least` pixels do not count. */
+export function mostApart(photo: Pixels, roles: Roles, least: number): number {
+  const { at, count } = patches(roles.map((role) => (role === 1 ? 255 : 0)), photo.width), size = new Uint32Array(count + 1);
+  at.forEach((n) => { size[n]! += 1; });
+  return Math.max(0, ...Array.from({ length: count }, (_, n) => (size[n + 1]! < least ? 0 : lightApart(photo, roles.map((role, p) => (role === 1 && at[p] !== n + 1 ? 2 : role))))));
+}
+
 const TILE = 8;
 /** How far the light of the ground next to a hole lies apart, of 255, from tile to tile: past 60 (wood in one light 26 to 31, across a shadow 108 to 134) the edge of a shadow or of a board runs into the hole, and a fill does not know how it goes on. */
-export function lightApart({ data, height, width }: Pixels, roles: Roles): number {
+function lightApart({ data, height, width }: Pixels, roles: Roles): number {
   const far = stepsTo((p) => roles[p] === 1, width, height, 41), tiles: number[] = [];
   for (let top = 0; top + TILE <= height; top += TILE) for (let left = 0; left + TILE <= width; left += TILE) {
     let sum = 0, isGround = true;

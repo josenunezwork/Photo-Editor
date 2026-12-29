@@ -4,7 +4,9 @@ import type { Box, Size } from './types';
 /** Width to height, as the model names them. A part of another shape would come back stretched, and paid. */
 export const PART_SHAPES = ['1:1', '5:4', '4:5', '4:3', '3:4', '3:2', '2:3', '16:9', '9:16', '21:9'] as const;
 export type PartShape = (typeof PART_SHAPES)[number];
-export const MOST_PART = 1536;
+export const MOST_PART = 2048;
+/** A part this large of the photo is all of it: what the model draws on past a part's side would end there in a straight line. */
+const NEARLY_ALL = 0.45;
 /** Less around the hole tells the model too little of the ground, and us too little of where its answer lies. */
 const ROOM = [0.5, 0.25, 0], LEAST_ROOM = 28, LEAST_PART = 512;
 
@@ -23,7 +25,12 @@ export function partFor(hole: Box, { height, width }: Size): { readonly box: Box
       const x = Math.round(between((left + right - wide) / 2, 0, width - wide)), y = Math.round(between((top + bottom - high) / 2, 0, height - high));
       return [{ shape, box: { left: x, top: y, right: x + wide, bottom: y + high }, area: wide * high }];
     }).sort((one, other) => one.area - other.area)[0];
-    if (found) return { box: found.box, shape: found.shape };
+    if (!found) continue;
+    const all = found.area < width * height * NEARLY_ALL ? undefined : PART_SHAPES.flatMap((shape) => {
+      const ratio = ratioOf(shape), wide = Math.round(Math.min(width, height * ratio, MOST_PART, MOST_PART * ratio)), high = Math.min(height, Math.round(wide / ratio)), x = Math.round(between((left + right - wide) / 2, 0, width - wide)), y = Math.round(between((top + bottom - high) / 2, 0, height - high));
+      return wide * high > found.area && x <= left && y <= top && x + wide >= right && y + high >= bottom ? [{ shape, box: { left: x, top: y, right: x + wide, bottom: y + high }, area: wide * high }] : [];
+    }).sort((one, other) => other.area - one.area)[0];
+    return { box: (all ?? found).box, shape: (all ?? found).shape };
   }
   return null;
 }

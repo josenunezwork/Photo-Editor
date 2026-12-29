@@ -114,7 +114,7 @@ describe('from the reply to the patch', () => {
   });
 
   it('takes a thin, faint thing gone from a large hole for a change', async () => {
-    const wire: Scene = (x, y) => { const [r, g, b] = wall(x, y), less = x > 168 && x < 170 && y < 200 ? 30 : 0; return [r - less, g - less, b - less]; };
+    const wire: Scene = (x, y) => { const [r, g, b] = wall(x, y), less = x > 168 && x < 170 && y > 90 && y < 150 ? 30 : 0; return [r - less, g - less, b - less]; };
     expect(offBy(await paint(answers(moved(wall, 0, 0, 1, 2), jpg))(ask({ part: draw(wire) }), on))).toBeLessThan(2);
   });
 });
@@ -207,8 +207,8 @@ describe('never paid twice', () => {
   });
 
   it('asks nothing for a part that is too large', async () => {
-    const send = answers(truth), large = { width: 1600, height: 2, data: new Uint8ClampedArray(1600 * 8) };
-    await expect(paint(send)(ask({ part: large, hole: new Uint8Array(3200).fill(1) }), on)).rejects.toThrow('1536');
+    const send = answers(truth), large = { width: 2100, height: 2, data: new Uint8ClampedArray(2100 * 8) };
+    await expect(paint(send)(ask({ part: large, hole: new Uint8Array(4200).fill(1) }), on)).rejects.toThrow('2048');
     expect(send).not.toHaveBeenCalled();
   });
 });
@@ -222,6 +222,11 @@ describe('a hole that was drawn too small', () => {
     expect(held.patch.data.some((value, at) => (at & 3) === 3 && value > 0 && keep[at >> 2] === 1)).toBe(false);
     // Far from the thing nothing changes, although the whole reply is another file.
     expect(clear(got, (p) => p % W < 100 || p % W > 240)).toBe(1);
+  });
+  it('takes a crumb beside the outline that the model took away, and nothing that it put there', async () => {
+    const crumb = (x: number, y: number): boolean => Math.hypot(x - 235, y - 120) < 4, isIn = (p: number): boolean => crumb(p % W + 0.5, Math.floor(p / W) + 0.5);
+    const gone = await paint(answers(truth))(ask({ part: draw((x, y) => (crumb(x, y) ? [250, 245, 230] : withThing(x, y))) }), on), added = await paint(answers(draw((x, y) => (crumb(x, y) ? [250, 245, 230] : wall(x, y)))))(ask(), on);
+    expect([clear(gone, isIn), clear(added, isIn)]).toEqual([0, 1]);
   });
   it('stays with the hole when the model drew another picture', async () => {
     const other: Scene = (x, y) => (x > 60 ? [60, 160, 70] : wall(x, y)), got = await paint(answers(draw(other)))(ask({ hole: half }), on).catch(() => null);

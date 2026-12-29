@@ -18,3 +18,7 @@ it('takes the hole with room around it, inside the photo, in a shape the model d
 it('sends nothing when the place is larger than the model can draw', () => {
   expect(partFor({ left: 0, top: 0, right: 3000, bottom: 1000 }, { width: 4000, height: 3000 })).toBeNull();
 });
+
+it('takes all of the photo when the part would be most of it', () => {
+  expect(partFor({ left: 0, top: 500, right: 720, bottom: 1600 }, { width: 1200, height: 1600 })).toEqual({ box: { left: 0, top: 0, right: 1200, bottom: 1600 }, shape: '3:4' });
+});
