@@ -2280,7 +2280,7 @@ describe('createSyncEngine — photos only one device has', () => {
         now: () => NOW,
       });
       await engine.backupNow('p1');
-      await appendProjectDocument('p1', snapshotRef('6'), 3_000);
+      await appendProjectDocument('p1', snapshotRef('6'), 3_000, 'not-the-person');
       cached = await loadProjects();
       const row = cloud.rows.get('p1')!;
       cloud.rows.set('p1', {

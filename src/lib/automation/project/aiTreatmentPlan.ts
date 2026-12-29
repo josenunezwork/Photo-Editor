@@ -1,7 +1,6 @@
 import { isRecord } from '@/lib/guards';
 
 import { assertAutomationMetadataSafe, utf8AutomationBytes } from './jobs/types';
-import { inspectPortableStringSafety } from '@/lib/automation/core/planningGoalSafety';
 import { AUTOMATION_PHOTO_ACTIONS, type AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
 import { parseAutomationRecipeJson, validateAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
 import {
@@ -186,87 +185,6 @@ export interface AiTreatmentRecipeProposal {
   recipe: AutomationRecipe | null;
   summaries: AiTreatmentPlanToolCallSummary[];
   errors: string[];
-}
-
-/**
- * Provider-neutral, detached treatment recipe.  This is intentionally not an
- * AiTreatmentPlanArtifact: callers that already have a local, witnessed
- * recipe must not manufacture provider, approval, or project metadata merely
- * to reuse the v3 replay grammar.
- */
-export interface AiTreatmentV3DetachedRecipe {
-  lookPresetSnapshots: LookPresetSnapshotV1[];
-  recipe: AutomationRecipe;
-}
-
-export interface AiTreatmentV3DetachedRecipeValidation {
-  errors: string[];
-  result: AiTreatmentV3DetachedRecipe | null;
-}
-
-const DETACHED_RECIPE_MAX_DEPTH = 32;
-const DETACHED_RECIPE_MAX_PROPERTIES = 4_096;
-
-/**
- * Safely copies one ordinary JSON tree. This is intentionally stricter than
- * JSON.stringify: no getters, custom prototypes, symbols, cycles, sparse
- * arrays, or toJSON hooks can run at this boundary.
- */
-function detachStrictJsonTree(value: unknown, errors: string[]): unknown | null {
-  const active = new WeakSet<object>();
-  let properties = 0;
-  const detach = (entry: unknown, path: string, depth: number): unknown | null => {
-    if (depth > DETACHED_RECIPE_MAX_DEPTH) { errors.push(path + ' exceeds the maximum nesting depth.'); return null; }
-    if (entry === null || typeof entry === 'boolean' || typeof entry === 'string') return entry;
-    if (typeof entry === 'number') {
-      if (!Number.isFinite(entry)) errors.push(path + ' must contain finite JSON numbers.');
-      return Number.isFinite(entry) ? entry : null;
-    }
-    if (typeof entry !== 'object') { errors.push(path + ' must contain JSON data only.'); return null; }
-    try {
-      if (active.has(entry)) { errors.push(path + ' must not contain cycles or shared object references.'); return null; }
-      if (Object.getOwnPropertySymbols(entry).length > 0) { errors.push(path + ' must not contain symbol properties.'); return null; }
-      active.add(entry);
-      if (Array.isArray(entry)) {
-        if (Object.getPrototypeOf(entry) !== Array.prototype) { errors.push(path + ' must be a plain dense array.'); active.delete(entry); return null; }
-        const keys = Object.keys(entry);
-        if (keys.length !== entry.length || !keys.every((key, index) => key === index.toString())) { errors.push(path + ' must be a dense array.'); active.delete(entry); return null; }
-        const result: unknown[] = [];
-        for (let index = 0; index < entry.length; index += 1) {
-          const descriptor = Object.getOwnPropertyDescriptor(entry, index.toString());
-          if (!descriptor || !('value' in descriptor) || !descriptor.enumerable || !descriptor.configurable || !descriptor.writable) { errors.push(path + ' must not contain accessors or nonstandard descriptors.'); active.delete(entry); return null; }
-          properties += 1;
-          if (properties > DETACHED_RECIPE_MAX_PROPERTIES) { errors.push('Detached AI treatment recipe exceeds the property limit.'); active.delete(entry); return null; }
-          result.push(detach(descriptor.value, path + '[' + index.toString() + ']', depth + 1));
-        }
-        active.delete(entry);
-        return result;
-      }
-      if (Object.getPrototypeOf(entry) !== Object.prototype) { errors.push(path + ' must be a plain object.'); active.delete(entry); return null; }
-      const result: Record<string, unknown> = {};
-      for (const key of Object.keys(entry)) {
-        const descriptor = Object.getOwnPropertyDescriptor(entry, key);
-        if (!descriptor || !('value' in descriptor) || !descriptor.enumerable || !descriptor.configurable || !descriptor.writable || key === 'toJSON' || key === '__proto__' || key === 'prototype' || key === 'constructor') { errors.push(path + ' must not contain accessors, reserved keys, or nonstandard descriptors.'); active.delete(entry); return null; }
-        properties += 1;
-        if (properties > DETACHED_RECIPE_MAX_PROPERTIES) { errors.push('Detached AI treatment recipe exceeds the property limit.'); active.delete(entry); return null; }
-        result[key] = detach(descriptor.value, path + '.' + key, depth + 1);
-      }
-      active.delete(entry);
-      return result;
-    } catch {
-      errors.push(path + ' could not be safely detached.');
-      return null;
-    }
-  };
-  const detached = detach(value, 'recipe', 0);
-  return errors.length === 0 ? detached : null;
-}
-
-function detachedStringsAreSafe(value: unknown): boolean {
-  if (typeof value === 'string') return inspectPortableStringSafety(value).safe;
-  if (Array.isArray(value)) return value.every(detachedStringsAreSafe);
-  if (value !== null && typeof value === 'object') return Object.values(value).every(detachedStringsAreSafe);
-  return true;
 }
 
 const V2_ARTIFACT_KEYS = new Set<string>([
@@ -593,60 +511,6 @@ function validateRecipeSnapshot(value: unknown, errors: string[], options: { leg
   const recipe = cloneRecipe(value as AutomationRecipe);
   errors.push(...aiTreatmentReplaySafeRecipeErrors(recipe, options).map((error) => 'recipeSnapshot ' + error));
   return recipe;
-}
-
-/**
- * Validates the current v3 treatment intersection without coupling it to a
- * provider artifact. The returned objects are JSON-detached so later callers
- * cannot mutate the source recipe or its semantic look snapshots in place.
- */
-export function validateAiTreatmentV3DetachedRecipe(
-  recipeValue: unknown,
-  snapshotValue: unknown,
-): AiTreatmentV3DetachedRecipeValidation {
-  const errors: string[] = [];
-  try {
-    const detached = detachStrictJsonTree([recipeValue, snapshotValue], errors);
-    if (!Array.isArray(detached) || detached.length !== 2 || errors.length > 0) return { result: null, errors };
-    if (utf8AutomationBytes(detached) > MAX_PLAN_BYTES) {
-      errors.push('Detached AI treatment recipe exceeds the encoded byte limit.');
-    }
-    try {
-      assertAutomationMetadataSafe(detached, 'Detached AI treatment recipe');
-      if (!detachedStringsAreSafe(detached)) throw new Error('Unsafe detached metadata string.');
-    } catch {
-      errors.push('Detached AI treatment recipe contains forbidden opaque, image, or credential content.');
-    }
-    const recipe = validateRecipeSnapshot(detached[0], errors);
-    let lookPresetSnapshots: LookPresetSnapshotV1[] | null = null;
-    try {
-      lookPresetSnapshots = assertLookPresetSnapshotCoverage(recipe ?? { steps: [] }, detached[1]);
-      if (recipe?.steps.some((step) => step.type === 'apply-look-preset')) {
-        lookPresetSnapshots = validateAiTreatmentPortableLookSnapshots(lookPresetSnapshots);
-      }
-    } catch (error) {
-      errors.push(error instanceof Error ? error.message : 'lookPresetSnapshots must exactly cover portable look steps.');
-    }
-    const lookCount = recipe?.steps.filter((step) => step.type === 'apply-look-preset').length ?? 0;
-    if (lookCount === 0 && lookPresetSnapshots && lookPresetSnapshots.length !== 0) {
-      errors.push('Standard v3 AI treatment plans must not contain portable look snapshots.');
-    }
-    if (lookCount === 1 && (!lookPresetSnapshots || lookPresetSnapshots.length !== 1)) {
-      errors.push('Portable look plans require exactly one complete look preset snapshot.');
-    }
-    if (errors.length > 0 || !recipe || !lookPresetSnapshots) return { result: null, errors };
-    return {
-      result: {
-        recipe: cloneRecipe(recipe),
-        lookPresetSnapshots: JSON.parse(JSON.stringify(lookPresetSnapshots)) as LookPresetSnapshotV1[],
-      },
-      errors: [],
-    };
-  } catch {
-    // Boundary callers must be safe against proxies/getters and other hostile
-    // values. The handoff parser adds a stricter structural gate before here.
-    return { result: null, errors: ['Detached AI treatment recipe could not be validated.'] };
-  }
 }
 
 function validateSummary(value: unknown, index: number, errors: string[]): AiTreatmentPlanToolCallSummary | null {

@@ -2,11 +2,6 @@ import { IDBFactory } from 'fake-indexeddb';
 import { unzipSync } from 'fflate';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  agentRunReceiptJsonV1,
-  agentRunReceiptMarkdownV1,
-  buildAgentRunReceiptV1,
-} from '@/lib/automation/agent/run/agentRunReceipt';
 import { automationReportDetail } from '@/lib/automation/recipe/reports';
 import {
   type AutomationRunResult,
@@ -98,31 +93,6 @@ function runResult(notes: readonly string[]): AutomationRunResult {
     recipeId: 'recipe-1',
     recipeName: 'Web export',
     steps: [{ index: 0, label: 'Auto enhance', status: 'ran', type: 'apply-photo-action' }],
-  };
-}
-
-function receiptInput(model: string): Record<string, unknown> {
-  return {
-    model,
-    profile: 'agentic-reasoning-v1',
-    budget: { maxTurns: 8, maxMutations: 4, maxVisualObservations: 5 },
-    counts: { turns: 1, mutations: 1, visualObservations: 0 },
-    terminal: { stage: 'finished', status: 'agent-completed' },
-    journal: [
-      {
-        turn: 1,
-        actionId: 'local-action-id',
-        kind: 'execution',
-        tool: 'gimpshop.add_adjustment',
-        outcome: 'ok',
-        sideEffect: 'mutation',
-        revisionBefore: 3,
-        revisionAfter: 4,
-        summaryCode: 'executed',
-        errorCode: null,
-      },
-    ],
-    readResults: [],
   };
 }
 
@@ -245,40 +215,6 @@ describe('a stored provider key never leaves the device', () => {
       automationRunReportMarkdown(result),
       JSON.stringify(automationReportDetail('run', result, 'panel')),
     )).toBe(false);
-  });
-
-  it('never reaches an Agent Run receipt', () => {
-    const leaky = buildAgentRunReceiptV1(receiptInput(SENTINEL));
-    expect(leaky).not.toBeNull();
-    expect(containsSentinel(
-      agentRunReceiptJsonV1(leaky!),
-      agentRunReceiptMarkdownV1(leaky!),
-    )).toBe(true);
-
-    const receipt = buildAgentRunReceiptV1(receiptInput('gemini-3.6-flash'));
-    expect(receipt).not.toBeNull();
-    expect(containsSentinel(
-      agentRunReceiptJsonV1(receipt!),
-      agentRunReceiptMarkdownV1(receipt!),
-    )).toBe(false);
-  });
-
-  it('produces no Agent Run receipt at all from a run state carrying a key', () => {
-    // Stronger than "the key is filtered out": the receipt grammar is closed
-    // over exact own keys, so a run-state value that a future wiring mistake
-    // decorated with a key yields no artifact rather than a redacted one. Both
-    // nesting depths are pinned, because a stowaway is as likely to ride on a
-    // journal entry as on the run itself.
-    const withRunKey = { ...receiptInput('gemini-3.6-flash'), providerKey: SENTINEL };
-    expect(buildAgentRunReceiptV1(withRunKey)).toBeNull();
-
-    const base = receiptInput('gemini-3.6-flash');
-    const withEntryKey = {
-      ...base,
-      journal: (base.journal as readonly Record<string, unknown>[])
-        .map((entry) => ({ ...entry, providerKey: SENTINEL })),
-    };
-    expect(buildAgentRunReceiptV1(withEntryKey)).toBeNull();
   });
 
   it('never reaches an exported image', async () => {

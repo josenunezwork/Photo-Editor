@@ -105,7 +105,7 @@ export async function resolveProjectPhotoBlob(ref: LibraryDocumentRef, options?:
   const signal = options?.signal;
   if (signal?.aborted) return null;
   if (isAnyLinkedSource(ref.source)) {
-    const read = await readLinkedFile(ref.source, { prompt: options?.prompt ?? true, ...(signal ? { stillWanted: () => !signal.aborted } : {}) });
+    const read = await readLinkedFile(ref.source, { mustBe: ref, prompt: options?.prompt ?? true, ...(signal ? { stillWanted: () => !signal.aborted } : {}) });
     if (signal?.aborted || !read.ok) return null;
     if (/^image\/(jpeg|png|webp)$/u.test(read.file.type)) return read.file;
     // HEIC, TIFF, camera RAW and layered files come back as a full-size picture the browser can draw.

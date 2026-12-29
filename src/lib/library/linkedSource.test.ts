@@ -157,7 +157,7 @@ const CALLERS: Record<string, { run: (handle: FileSystemFileHandle) => Promise<u
   'projectDocumentItems load': {
     run: handle => projectDocumentItems({ id: 'p', name: 'P', documents: [refOf(handle)] } as unknown as LibraryProject)[0]!.load(new AbortController().signal),
     reference: handle => main.marketplace(handle) },
-  readProjectExportOriginal: { run: handle => readProjectExportOriginal(handle), reference: handle => main.exportOriginal(handle) },
+  readProjectExportOriginal: { run: handle => readProjectExportOriginal(handle, refOf(handle)), reference: handle => main.exportOriginal(handle) },
   'askProjectExportFile original reader': {
     run: async handle => { seam.askRead = null; await askProjectExportFile('p', refOf(handle), 'originals', {} as never, {} as never); return seam.askRead; },
     reference: handle => main.askExport(handle) },
@@ -169,60 +169,60 @@ const CALLERS: Record<string, { run: (handle: FileSystemFileHandle) => Promise<u
 describe('readLinkedFile', () => {
   it('reads a granted file after one query and no prompt', async () => {
     const { handle, counts } = fakeHandle('granted');
-    const result = await readLinkedFile(handleSource(handle), { prompt: true });
+    const result = await readLinkedFile(handleSource(handle), { mustBe: 'whatever-is-there', prompt: true });
     expect(result.ok && result.file.name).toBe('linked.jpg');
     expect(counts).toEqual({ query: 1, request: 0, getFile: 1 });
   });
 
   it('asks once in prompt mode and never in query mode', async () => {
     const asked = fakeHandle('prompt');
-    expect((await readLinkedFile(handleSource(asked.handle), { prompt: true })).ok).toBe(true);
+    expect((await readLinkedFile(handleSource(asked.handle), { mustBe: 'whatever-is-there', prompt: true })).ok).toBe(true);
     expect(asked.counts).toEqual({ query: 1, request: 1, getFile: 1 });
     const quiet = fakeHandle('prompt');
-    expect(await readLinkedFile(handleSource(quiet.handle), { prompt: false })).toEqual({ ok: false, reason: 'denied' });
+    expect(await readLinkedFile(handleSource(quiet.handle), { mustBe: 'whatever-is-there', prompt: false })).toEqual({ ok: false, reason: 'denied' });
     expect(quiet.counts).toEqual({ query: 1, request: 0, getFile: 0 });
   });
 
   it('reports a refused check as denied without opening the file', async () => {
     const { handle, counts } = fakeHandle('denied');
-    expect(await readLinkedFile(handleSource(handle), { prompt: true })).toEqual({ ok: false, reason: 'denied' });
+    expect(await readLinkedFile(handleSource(handle), { mustBe: 'whatever-is-there', prompt: true })).toEqual({ ok: false, reason: 'denied' });
     expect(counts).toEqual({ query: 1, request: 1, getFile: 0 });
   });
 
   it('maps NotFoundError to missing and NotAllowedError to no-access, keeping the original error', async () => {
-    const missing = await readLinkedFile(handleSource(fakeHandle('granted', 'missing').handle), { prompt: true });
+    const missing = await readLinkedFile(handleSource(fakeHandle('granted', 'missing').handle), { mustBe: 'whatever-is-there', prompt: true });
     expect(missing.ok === false && missing.reason).toBe('missing');
     expect(missing.ok === false && 'error' in missing && missing.error.name).toBe('NotFoundError');
-    const revoked = await readLinkedFile(handleSource(fakeHandle('granted', 'revoked').handle), { prompt: true });
+    const revoked = await readLinkedFile(handleSource(fakeHandle('granted', 'revoked').handle), { mustBe: 'whatever-is-there', prompt: true });
     expect(revoked.ok === false && revoked.reason).toBe('no-access');
   });
 
   it('rejects other read failures unchanged', async () => {
-    await expect(readLinkedFile(handleSource(fakeHandle('granted', 'broken').handle), { prompt: true })).rejects.toBeInstanceOf(TypeError);
+    await expect(readLinkedFile(handleSource(fakeHandle('granted', 'broken').handle), { mustBe: 'whatever-is-there', prompt: true })).rejects.toBeInstanceOf(TypeError);
   });
 
   it('reports a snapshot or a placeholder ref as unavailable', async () => {
-    expect(await readLinkedFile({ kind: 'placeholder', reason: 'remote-handle' }, { prompt: true })).toEqual({ ok: false, reason: 'unavailable' });
-    expect(await readLinkedFile({ kind: 'snapshot', tileDocumentId: 't' }, { prompt: true })).toEqual({ ok: false, reason: 'unavailable' });
+    expect(await readLinkedFile({ kind: 'placeholder', reason: 'remote-handle' }, { mustBe: 'whatever-is-there', prompt: true })).toEqual({ ok: false, reason: 'unavailable' });
+    expect(await readLinkedFile({ kind: 'snapshot', tileDocumentId: 't' }, { mustBe: 'whatever-is-there', prompt: true })).toEqual({ ok: false, reason: 'unavailable' });
   });
 
   it('uses a caller check in place of its own, skips the check on null, and honours an opened file', async () => {
     const injected = fakeHandle('prompt');
     const check = vi.fn(async () => true);
-    expect((await readLinkedFile(handleSource(injected.handle), { prompt: true, permission: check })).ok).toBe(true);
+    expect((await readLinkedFile(handleSource(injected.handle), { mustBe: 'whatever-is-there', prompt: true, permission: check })).ok).toBe(true);
     expect([check.mock.calls.length, injected.counts.query, injected.counts.request]).toEqual([1, 0, 0]);
     const skipped = fakeHandle('denied');
-    expect((await readLinkedFile(handleSource(skipped.handle), { prompt: false, permission: null })).ok).toBe(true);
+    expect((await readLinkedFile(handleSource(skipped.handle), { mustBe: 'whatever-is-there', prompt: false, permission: null })).ok).toBe(true);
     expect(skipped.counts).toEqual({ query: 0, request: 0, getFile: 1 });
     const opened = new File(['o'], 'opened.jpg');
     const withOpened = fakeHandle('granted');
-    expect(await readLinkedFile(handleSource(withOpened.handle), { prompt: false, opened })).toEqual({ ok: true, file: opened });
+    expect(await readLinkedFile(handleSource(withOpened.handle), { mustBe: 'whatever-is-there', prompt: false, opened })).toEqual({ ok: true, file: opened });
     expect(withOpened.counts).toEqual({ query: 1, request: 0, getFile: 0 });
   });
 
   it('stops before reading when the caller no longer wants the file', async () => {
     const { handle, counts } = fakeHandle('granted');
-    expect(await readLinkedFile(handleSource(handle), { prompt: true, stillWanted: () => false })).toEqual({ ok: false, reason: 'cancelled' });
+    expect(await readLinkedFile(handleSource(handle), { mustBe: 'whatever-is-there', prompt: true, stillWanted: () => false })).toEqual({ ok: false, reason: 'cancelled' });
     expect(counts).toEqual({ query: 1, request: 0, getFile: 0 });
   });
 

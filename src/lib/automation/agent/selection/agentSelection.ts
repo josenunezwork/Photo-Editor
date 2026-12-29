@@ -30,11 +30,6 @@ export type AgentSelectionCombineModeV1 = typeof AGENT_SELECTION_COMBINE_MODES_V
 export const AGENT_SELECTION_GEOMETRY_SOURCES_V1 = ['layer-bounds', 'text-outline'] as const;
 export type AgentSelectionGeometrySourceV1 = typeof AGENT_SELECTION_GEOMETRY_SOURCES_V1[number];
 
-export interface AgentSelectionDocumentBindingV1 {
-  readonly documentId: string;
-  readonly revision: number;
-}
-
 export interface AgentManageSelectionV1 {
   readonly operation: AgentSelectionOperationV1;
   readonly radius?: number;

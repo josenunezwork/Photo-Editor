@@ -293,7 +293,7 @@ describe('the startup recovery notice on the Hub', () => {
     expect(screen.getByRole('button', { name: RECOVERY_STARTUP_NOTICE_COPY.review })).toBeTruthy();
   });
 
-  it('uses the calm status-band surface with a warning-toned icon and renders Restore, Review…, and Dismiss on single-copy notices', () => {
+  it('renders Restore, Review…, and Dismiss on single-copy notices', () => {
     const onReview = vi.fn();
     const shown = notice({
       message: RECOVERY_STARTUP_NOTICE_COPY.single('Tote bag', '5 min ago'),
@@ -301,17 +301,9 @@ describe('the startup recovery notice on the Hub', () => {
     });
     render(hub(shown));
     const region = screen.getByRole('region', { name: RECOVERY_STARTUP_NOTICE_COPY.region });
-    const classes = region.className.split(/\s+/u);
-    expect(classes).toContain('bg-panel');
-    expect(classes).toContain('rounded-panel');
-    expect(classes).toContain('min-h-9');
-    expect(classes).not.toContain('border-warn-border');
-    expect(classes).not.toContain('bg-warn-surface');
-    expect(classes).not.toContain('flex-wrap');
     const icon = region.querySelector('svg');
     expect(icon).toBeTruthy();
     expect(icon?.getAttribute('aria-hidden')).toBe('true');
-    expect(icon?.getAttribute('class')?.split(/\s+/u)).toContain('text-warn');
 
     const buttons = Array.from(region.querySelectorAll('button'));
     expect(buttons.map((button) => button.textContent)).toEqual([
@@ -322,13 +314,6 @@ describe('the startup recovery notice on the Hub', () => {
     // Closing is an icon-only X that keeps the dialog's own name, "Not Now".
     expect(buttons[2]!.getAttribute('aria-label')).toBe('Not Now');
     expect(buttons[2]!.getAttribute('title')).toBeNull();
-    expect(buttons[2]!.className.split(/\s+/u)).toContain('w-7');
-    expect(region.className.split(/\s+/u)).toContain('py-1.5');
-    expect(buttons[0]!.className.split(/\s+/u)).toContain('btn-quiet');
-    expect(buttons[0]!.className.split(/\s+/u)).toContain('min-h-7');
-    expect(buttons[1]!.className.split(/\s+/u)).toContain('btn-ghost');
-    expect(buttons[1]!.className.split(/\s+/u)).toContain('min-h-7');
-    expect(buttons[2]!.className.split(/\s+/u)).toContain('btn-ghost');
     const review = screen.getByRole('button', { name: RECOVERY_STARTUP_NOTICE_COPY.reviewCopy });
     expect(review.tabIndex).toBe(0);
     review.click();

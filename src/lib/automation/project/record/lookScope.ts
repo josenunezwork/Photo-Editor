@@ -36,11 +36,6 @@ function leftAloneOf(photos: ReadonlyMap<string, LeftAloneEvent> | undefined): S
   return out;
 }
 
-/** Photos left alone under one look: those whose newest decision for that look is `leave`. */
-export function leftAloneFrom(events: readonly RecordEventV1[], lookMethodId: string): ReadonlySet<string> {
-  return leftAloneOf(latestByLook(events).get(lookMethodId));
-}
-
 export interface LeftAloneRead {
   readonly byLook: ReadonlyMap<string, ReadonlySet<string>>;
   /** False when a row was unreadable or the read stopped early: a photo may then show as waiting that is not. */

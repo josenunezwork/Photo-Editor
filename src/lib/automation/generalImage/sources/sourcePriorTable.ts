@@ -207,13 +207,6 @@ export function serializeSourcePriorTable(table: SourcePriorTable): string {
   return text;
 }
 
-export function parseSourcePriorTable(text: string): SourcePriorTable {
-  if (new TextEncoder().encode(text).length > SOURCE_PRIOR_TABLE_MAX_BYTES) {
-    throw new Error(`A source prior table must stay under ${SOURCE_PRIOR_TABLE_MAX_BYTES} bytes.`);
-  }
-  return parseSourcePriorTableValue(JSON.parse(text) as unknown);
-}
-
 const isCount = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0 && (value as number) <= COUNT_LIMIT;
 
 /** Strict structural check: refuses any field, key or value outside the schema. */

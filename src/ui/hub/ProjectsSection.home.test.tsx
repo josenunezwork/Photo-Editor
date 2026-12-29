@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import type { LibraryProject } from '@/lib/library/types';
+import { newestLibraryChange } from '@/state/projectUndoStack';
 import { useLibraryStore } from '@/state/libraryStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
@@ -37,7 +38,6 @@ it('archives several at once through the store’s own archive, with a range by 
         changed = { ...entry, ...(archived ? { archivedAt: 5 } : { archivedAt: undefined }) };
         return changed;
       }),
-      lastArchivedProjectId: archived ? id : null,
     }));
     return Promise.resolve({ status: 'changed' as const, project: changed });
   });
@@ -54,7 +54,8 @@ it('archives several at once through the store’s own archive, with a range by 
   await user.click(screen.getByRole('button', { name: 'Archive' }));
   await waitFor(() => expect(cards()).toEqual(['p0', 'p4', 'p5']));
   expect(archiveProject.mock.calls).toEqual([['p1', true], ['p2', true], ['p3', true]]);
-  // The set has one Undo; the single-project bar must not offer to put back only the last.
-  expect(useLibraryStore.getState().lastArchivedProjectId).toBeNull();
+  // The set is one step, for its notice and for Cmd+Z; the single-project bar must not offer to put back only the last.
+  expect(newestLibraryChange()?.kept?.name).toBe('Archive Projects');
+  expect(document.querySelector('[data-project-lifecycle-notice]')).toBeNull();
   await waitFor(() => expect(document.querySelector('[data-project-select-bar]')).toBeNull());
 });

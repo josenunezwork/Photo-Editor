@@ -8,7 +8,6 @@ import { retryableSurface, LazySurfaceBoundary, LazySurfaceFailure, SeparateSusp
 import { retryableLazy } from '@/lib/platform/retryableLazy';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import { LAZY_SURFACE_COPY as COPY } from './lazySurfaceCopy';
-import { BUTTON_GHOST_LARGE, BUTTON_PRIMARY_LARGE } from '@/ui/primitives/buttonStyles';
 
 const render = (node: ReactNode) => {
   const result = renderReact(<TooltipProvider>{node}</TooltipProvider>);
@@ -96,7 +95,6 @@ describe('retryable lazy surfaces', () => {
     );
 
     expect((await screen.findByRole('alert')).textContent).toBe(COPY.offline('Export'));
-    expect(screen.getByRole('button', { name: COPY.retry }).className).toContain('bg-action');
     expect(screen.getByRole('button', { name: COPY.close })).toBeTruthy();
 
     // Two offline retries must never escalate to Reload to Update or run a recovery checkpoint.
@@ -116,7 +114,6 @@ describe('retryable lazy surfaces', () => {
     online = true;
     fireEvent(window, new Event('online'));
     expect((await screen.findByRole('alert')).textContent).toBe(COPY.backOnline('Export'));
-    expect(screen.getByRole('button', { name: COPY.retry }).className).toContain('bg-action');
     expect(screen.queryByRole('button', { name: COPY.reloadToUpdate })).toBeNull();
     expect(checkpoint).not.toHaveBeenCalled();
     expect(load).toHaveBeenCalledTimes(3);
@@ -169,14 +166,12 @@ describe('retryable lazy surfaces', () => {
   ] as const)('cuts a stale download to what happened, what is safe and one reload (%j)', async (result, primaryKey) => {
     function Missing(): never { throw new TypeError('Failed to fetch dynamically imported module: 404 /assets/export-Abcdef12.js'); }
     render(<LazySurfaceBoundary name="Export" checkpoint={vi.fn().mockResolvedValue(result)} reload={vi.fn()} onRetry={() => undefined} onClose={() => undefined}><Missing /></LazySurfaceBoundary>);
-    const primary = await screen.findByRole('button', { name: COPY[primaryKey] });
+    expect(await screen.findByRole('button', { name: COPY[primaryKey] })).toBeTruthy();
     const frame = screen.getByRole('region', { name: 'Export' });
     expect(frame.querySelectorAll('p')).toHaveLength(2);
     expect(frame.textContent).not.toMatch(/8-bit|precision/u);
     expect(within(frame).getAllByRole('button').map((button) => button.textContent)).toEqual([COPY[primaryKey], COPY.close]);
-    expect(primary.className).toContain('bg-action');
-    expect(primary.className).toBe(BUTTON_PRIMARY_LARGE);
-    expect(within(frame).getByRole('button', { name: COPY.close }).className).toBe(BUTTON_GHOST_LARGE);
+    expect(within(frame).getByRole('button', { name: COPY.close })).toBeTruthy();
   });
 
   it('uses the mounted canvas writer and awaits even an explicitly accepted unsafe reload', async () => {

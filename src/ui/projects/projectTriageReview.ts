@@ -1,5 +1,6 @@
 import { photoMeasurementSourceKey, photoMeasurementFileKey } from '@/lib/library/photoMeasurementCache';
 import { loadProjectStrict, mutateProject } from '@/lib/library/libraryDb';
+import type { ProjectWriteStep } from '@/lib/library/projectChangeUndo';
 import { isLinkedSource, readLinkedFile } from '@/lib/library/linkedSource';
 import { readProjectPhotoEvidence } from './projectPhotoSubjectEvidence';
 import { PHOTO_TRIAGE_COPY, triageProjectPhotos, type PhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
@@ -102,7 +103,7 @@ async function compareReviewedPhotos(view: ProjectTriageView, stop: AbortControl
     for (const { source, fileKey } of files) {
       if (stop.signal.aborted) return;
       // No read check here: the photo's file is compared, never shown, and a failed read refuses the change.
-      const read = await readLinkedFile(source, { prompt: false, permission: null }).catch(() => null);
+      const read = await readLinkedFile(source, { mustBe: 'whatever-is-there', prompt: false, permission: null }).catch(() => null);
       answered();
       if (read?.ok && photoMeasurementFileKey(read.file) === fileKey) continue;
       refused ??= read?.ok ? 'changed' : 'unread';
@@ -113,8 +114,8 @@ async function compareReviewedPhotos(view: ProjectTriageView, stop: AbortControl
 }
 
 /** Null when the review was closed or replaced before the write. */
-export async function writeTriageFlags(view: ProjectTriageView) {
+export async function writeTriageFlags(view: ProjectTriageView, step: ProjectWriteStep) {
   const { offer } = view;
   if (!offer || useProjectTriageStore.getState().view?.token !== view.token) return null;
-  return mutateProject(view.projectId, current => applyTriageFlagChange(current, offer));
+  return mutateProject(view.projectId, current => applyTriageFlagChange(current, offer), step);
 }

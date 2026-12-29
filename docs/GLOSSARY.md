@@ -77,7 +77,6 @@ keys, `data-` attributes and chunk names keep their older words, because changin
 | Witness | A revision number or digest that proves a later step still works on what was reviewed | `src/lib/automation/core/` |
 | Receipt | A record of what a step tried and did. It proves, but permits nothing | `src/lib/automation/agent/run/` |
 | Checkpoint | Saved progress of a run. Resuming asks for consent again | `src/lib/automation/procedure/` |
-| Reference image | A generated picture kept on this device with a record of where it came from | `src/lib/referenceImages/` |
 
 ## Directory homonyms
 

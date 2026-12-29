@@ -77,6 +77,7 @@ import { classifyError, INGEST_SKIP_REASONS, skippedFolderImageReason, storageFu
 import { readCurrentProjectDocuments } from './libraryDb';
 import { readLinkedFile } from './linkedSource';
 import { createOrderedReadPool } from './orderedReadPool';
+import { beginPhotosArriving } from './photosArriving';
 import {
   discardFreshProjectDocumentSnapshotV1,
   saveProjectDocumentSnapshotAtIdV1,
@@ -112,6 +113,8 @@ export interface IngestSource {
    * shell when this photo's turn comes and released after it, so a large folder never sits in memory.
    */
   folder?: { readonly grantId: string; readonly path: string; readonly size?: number };
+  /** The file's own date, where `file` does not carry it. */
+  modified?: number;
   /** The id for the new photo, when the caller already named it (a project backup's groups name their photos). */
   refId?: string;
   /** Fields of the photo's record no other option names; every named one wins over it. */
@@ -252,6 +255,36 @@ export async function ingestFilesToProject(
   projectId: string,
   deps: IngestDeps,
   opts: IngestOptions = {},
+): Promise<IngestSummary> {
+  // An import nobody watches (a watched folder, an agent, a backup coming back) never holds up a person's Undo.
+  if (!opts.onProgress) return ingestAll(sources, projectId, deps, opts);
+  const arriving = beginPhotosArriving(projectId, opts.signal);
+  let landed: readonly LibraryDocumentRef[] = [];
+  let summary: IngestSummary | null = null;
+  let takenOut = false;
+  try {
+    summary = await ingestAll(sources, projectId, deps, { ...opts, signal: arriving.signal, onWritten: (written) => {
+      const refs = written.map((entry) => entry.ref);
+      landed = [...landed, ...refs];
+      arriving.arrived(refs);
+      opts.onWritten?.(written);
+    } });
+  } finally {
+    takenOut = await arriving.finish();
+  }
+  // What the notice counts is what the project holds now: photos can be taken out while the rest still arrive.
+  const now = landed.length === 0 ? null : await readCurrentProjectDocuments(projectId).catch(() => null);
+  const here = now && new Set(now.map((ref) => ref.id));
+  const removed = here ? landed.filter((ref) => !here.has(ref.id)).length : 0;
+  if (takenOut) return { ...summary, added: summary.added - removed, stopped: true };
+  return removed > 0 ? { ...summary, added: summary.added - removed, removedSince: removed } : summary;
+}
+
+async function ingestAll(
+  sources: readonly IngestSource[],
+  projectId: string,
+  deps: IngestDeps,
+  opts: IngestOptions,
 ): Promise<IngestSummary> {
   const total = sources.length;
   const skipped: { name: string; reason: string }[] = [];
@@ -563,13 +596,14 @@ async function ingestAsFolder(
   if (folder.size !== undefined && folder.size > FOLDER_IMPORT_MAX_TRANSFER_BYTES) {
     return INGEST_SKIP_REASONS.exceedsImportLimit;
   }
-  const read = await readLinkedFile(link, { prompt: false });
+  const read = await readLinkedFile(link, { mustBe: 'whatever-is-there', prompt: false });
   if (!read.ok) {
     if (read.reason === 'missing') return 'no longer in the folder';
     if (read.reason === 'denied' || read.reason === 'no-access') return INGEST_SKIP_REASONS.permissionDenied;
     return INGEST_SKIP_REASONS.damagedOrUnreadable;
   }
-  return ingestOne({ ...source, file: read.file }, existingIndex, readCurrentDocuments, decodeWorker, hashScope, setUpright, setLayerCount, isEdited, link);
+  // The listing carries the file's own date; the file just read is dated now.
+  return ingestOne({ ...source, file: read.file, modified: source.file.lastModified }, existingIndex, readCurrentDocuments, decodeWorker, hashScope, setUpright, setLayerCount, isEdited, link);
 }
 
 /**
@@ -631,7 +665,7 @@ async function ingestAsLink(
     ...(source.product !== undefined ? { product: source.product } : {}),
     ...(source.productFamily !== undefined ? { productFamily: source.productFamily } : {}),
     ...(capture ? { capture } : {}),
-    ...(sourceByteHash !== undefined ? { sourceByteHash } : {}),
+    ...(sourceByteHash !== undefined ? { sourceByteHash, linkedFile: { hash: sourceByteHash, size: file.size, modified: source.modified ?? file.lastModified } } : {}),
   };
 
   return { ref };
@@ -765,7 +799,7 @@ export async function saveIngestFileSnapshot(file: File, hashScope?: ProjectSnap
 /** Reuses each layered format's stored composite for local grid previews, without opening an editor tab. */
 export async function localProjectFilePreview(file: File): Promise<File | null> {
   const pixels = await readLinkedLayeredFileComposite(file);
-  // A single image the browser shows itself (GIF, BMP, AVIF, or a JPEG/PNG/WebP without a MIME type).
+  // A single image the browser shows itself (GIF, BMP, AVIF, WebP, or a JPEG/PNG without a MIME type).
   if (pixels === undefined && classifyFileName(file.name) === 'raster') return file;
   if (!pixels) return null;
   const blob = await encodePixelsToBlob(pixels, { format: 'png' });
