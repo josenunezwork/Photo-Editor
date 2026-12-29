@@ -82,7 +82,7 @@ export const isSavedWithOwnMixing = (names: Readonly<{ writerName: string; reade
   names !== undefined && OWN_NAMES.has(names.writerName) && names.readerName === names.writerName;
 
 /** More of it is half see-through than the smoothed edge of a cutout: a shadow, a glow, a gradient. */
-function isSoft(data: ArrayLike<number>, first: number, step: number, full: number): boolean {
+export function isSoft(data: ArrayLike<number>, first: number, step: number, full: number): boolean {
   let painted = 0, soft = 0;
   for (let at = first; at < data.length; at += step) {
     const share = data[at]!;

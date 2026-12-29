@@ -128,7 +128,7 @@ export function readPackedComposite(bytes: Uint8Array, maxDecodedBytes: number):
 export const valueReader = <T>(value: T) => () => value;
 export const clearReader = (width: number, height: number) => () => ({ data: new Uint8ClampedArray(width * height * 4), height, width });
 export const fillReader = (width: number, height: number, hex: string) => () => paintFill(width, height, hex);
-export const groupMaskReader = (stored: PsdLayer, name: string, context: UnpackBudget) => () => usedMask(unpackLayer(stored, name, context))!;
+export const maskReader = (stored: PsdLayer, name: string, context: UnpackBudget) => () => usedMask(unpackLayer(stored, name, context))!;
 export const layerReader = (stored: PsdLayer) => () => {
   // What the whole file unpacks to was counted while it was read, so each later layer counts on its own.
   beginPsdInflate();
