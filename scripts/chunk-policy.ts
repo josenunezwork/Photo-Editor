@@ -908,7 +908,6 @@ export const AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/provider/hostedAgentTurnLimits.ts',
   'src/lib/automation/provider/agentBrowserProviderTurn.ts',
   'src/lib/automation/provider/agentCompanion.ts',
-  'src/lib/automation/provider/hostedAgentTransport.ts',
   'src/lib/automation/agent/recipe/agentPhotoAction.ts',
   'src/lib/automation/agent/trust/agentProposalStrengthRelease.ts',
   'src/lib/automation/agent/layer/agentLayerAuthoringExecution.ts',

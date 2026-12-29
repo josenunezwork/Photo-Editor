@@ -375,10 +375,7 @@ export interface AgentBrowserProviderTurnOptionsV1 {
   readonly provider: AgentBrowserProviderV1;
   readonly request: unknown;
   readonly signal?: AbortSignal;
-  /**
-   * Test-only override; production callers always take the module deadline.
-   * Mirrors `HostedAgentTurnRequestOptions.timeoutMs`.
-   */
+  /** Test-only override; production callers always take the module deadline. */
   readonly timeoutMs?: number;
 }
 
