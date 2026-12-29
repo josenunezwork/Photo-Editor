@@ -1758,7 +1758,7 @@ async function deleteSnapshotAndGridDerivative(tileDocumentId: string): Promise<
   await deleteGridDerivative(tileDocumentId);
 }
 
-/** Each tile renews the lease of all those claimed with it, so hundreds at once would take minutes. */
+/** Each tile renews the lease of all those claimed with it, so the work for many at once grows with their square. */
 const RELEASED_AT_ONCE = 20;
 async function releaseTakenOut(turn: (work: () => Promise<number>) => Promise<number>, only?: ReadonlySet<string>): Promise<number> {
   for (let freed = 0; ;) {
