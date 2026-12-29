@@ -36,7 +36,7 @@ import {
 import { FRAME_FREE_EFFECTS } from './frameFreeEffects';
 import { askPreparationWorkerClient } from './askPreparationWorkerClient';
 import { askSetFrame, cutAskSetFrame, frameRedraws } from './askSetFrame';
-import { renderLocalBackground } from '@/lib/automation/generalImage/methodLocalPixels';
+import { fillAskSetFullSize, type AskSetFullSizeFillJob } from './askSetFullSizeFill';
 import { uploadMergedPixels } from '@/ui/canvas/keptPixelBounds';
 import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
 
@@ -157,7 +157,7 @@ async function computeFullSizeBackgroundFillRgba(
   toneAdjustment: ImageToneAdjustment | null,
 ) {
   const { width, height } = before;
-  const fullComposite = renderer.readCompositePixelsSrgb(before);
+  const fullComposite = await renderer.loadAsyncReadback?.() && await renderer.readCompositePixelsSrgbAsync(before) || renderer.readCompositePixelsSrgb(before);
   const fullRgba = fullComposite.data;
 
   const workingSample = renderer.captureCompositeSample(before, Math.max(cutout.workingWidth, cutout.workingHeight));
@@ -204,34 +204,21 @@ async function computeFullSizeBackgroundFillRgba(
   // carried (the wall inside a handle, a band along the outline) comes along. Enclosed openings are decided once on the
   // fixed 512-px grid (shared with the draft), while the edge itself is refined at full size. Arms and hair around a
   // face enclose skin-toned and blurred background that colour cannot settle.
+  let openings: AskSetFullSizeFillJob['openings'] = null;
   if (!cutout.sourceAlphaCutout && !cutout.hasFace && !cutout.faceUnchecked) {
-    const { NO_CUTOUT_OPENINGS, planCutoutOpenings, releaseBackdropInMatte } = await import('@/lib/automation/agent/creativePartner/regions/replacementSubjectMatte');
-    const openings = cutout.openings
+    const { NO_CUTOUT_OPENINGS, planCutoutOpenings } = await import('@/lib/automation/agent/creativePartner/regions/replacementSubjectMatte');
+    openings = cutout.openings
       ?? (cutout.litBackdropChecked
         ? NO_CUTOUT_OPENINGS
         : validWorkingPixels
           ? planCutoutOpenings(cutout.workingWidth, cutout.workingHeight, validWorkingPixels, cutout.workingAlpha)
-          : planCutoutOpenings(width, height, fullRgba, fullAlpha));
-    releaseBackdropInMatte(width, height, fullRgba, fullAlpha, openings);
+          : 'decide');
   }
   // Single hairs are finer than the working matte: they are read from the photo at its own size.
   if (cutout.hasFace && cutout.hair && !cutout.sourceAlphaCutout) {
     const { runStrandsWorker } = await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient');
     fullAlpha = await runStrandsWorker(fullAlpha, { width, height, data: fullRgba.slice() }, cutout.hair, new AbortController().signal).catch(() => null) ?? fullAlpha;
   }
-  if (shadowWorking) {
-    const shadowFull = upsampleAlpha8Bilinear(
-      shadowWorking,
-      cutout.workingWidth,
-      cutout.workingHeight,
-      width,
-      height,
-    );
-    for (let i = 0; i < fullAlpha.length; i += 1) {
-      if (shadowFull[i]! > fullAlpha[i]!) fullAlpha[i] = shadowFull[i]!;
-    }
-  }
-
   const [
     { estimateStudioSweepField },
     { buildToneChannelLuts },
@@ -247,10 +234,11 @@ async function computeFullSizeBackgroundFillRgba(
     ? buildToneChannelLuts(toneAdjustment)
     : null;
 
-  return renderLocalBackground({ width, height, rgba: fullRgba, subjectAlpha: fullAlpha,
+  const job: AskSetFullSizeFillJob = { openings, shadow: shadowWorking && { width: cutout.workingWidth, height: cutout.workingHeight, alpha: shadowWorking }, render: { width, height, rgba: fullRgba, subjectAlpha: fullAlpha,
     fill: bgFill, targetSize: bgFill.frameSize, hasFace: cutout.hasFace, sourceBorderContact: cutout.sourceBorderContact,
     matteConfidence: cutout.matteConfidence, sweep, toneLuts, sourceAlphaCutout: cutout.sourceAlphaCutout,
-    backgroundSample: { width: workingSample.width, height: workingSample.height, rgba: workingSample.data } });
+    backgroundSample: { width: workingSample.width, height: workingSample.height, rgba: workingSample.data } } };
+  return await askPreparationWorkerClient.fillSetFullSize(job) ?? fillAskSetFullSize(job);
 }
 
 export const ASK_SET_SUBJECT_NOT_SEPARATED = "I couldn't separate this subject cleanly; open it and mark it with Brush.";
