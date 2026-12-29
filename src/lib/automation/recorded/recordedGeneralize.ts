@@ -19,6 +19,7 @@
  * Adjustment values stay literal (a frozen look).
  */
 
+import { getOpDefinition, hasOp } from '@/engine/ops/registry';
 import { generalizeLayerProgramToRoleProgram, parseRoleProgram, type GeneralizeLayerProgramInput } from '@/lib/automation/generalImage/roleProgram';
 import { ROLE_PROGRAM_LIMITS, type RoleLayer, type RoleMatteExpr, type RoleReframeSpec } from '@/lib/automation/generalImage/roleProgramTypes';
 import type { AutomationCanvasAnchor } from '@/lib/automation/recipe/recipeTypes';
@@ -567,8 +568,19 @@ function placeName(binding: RecordedBindingV1): string {
   return describeRecordedBindingV1(plain).replace(/^On every photo: /, '').replace(/^Same spot on every photo$/, 'the same spot on every photo');
 }
 
+/** The settings that are sizes in pixels: they stay the same on a photo of another size, so the step's name says them. */
+function pixelSizes({ params, type }: Extract<RoleLayer, { kind: 'adjust' }>['node']): string {
+  if (!hasOp(type)) return '';
+  const values: Readonly<Record<string, unknown>> = params;
+  const sizes = getOpDefinition(type).params.flatMap((spec) => {
+    const value = spec.kind === 'slider' && spec.suffix === ' px' ? values[spec.name] ?? spec.defaultValue : null;
+    return typeof value === 'number' && value > 0 ? [(Math.round(value * 100) / 100).toString()] : [];
+  });
+  return sizes.length > 0 ? ' ' + [...new Set(sizes)].join(', ') + ' px' : '';
+}
+
 export function sayRoleLayerV1(layer: RoleLayer, binding: RecordedBindingV1): string {
-  const what = layer.kind === 'adjust' ? opWords(layer.node.type) : 'Fill';
+  const what = layer.kind === 'adjust' ? opWords(layer.node.type) + pixelSizes(layer.node) : 'Fill';
   return clip(what + ' on ' + placeName(binding).replace(/^Same spot on /, 'part of '));
 }
 
