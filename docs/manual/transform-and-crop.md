@@ -69,7 +69,7 @@ outline of a rectangle, an ellipse or a star keeps its width.
 ## Crop
 
 1. Press `C`. A frame lies around the photo.
-2. Choose a shape in the settings, such as **Original**, **1:1** or **4:5**, or **Free**. The button after them turns the
+2. Choose a shape in the settings, such as **Original**, **Square** or **4:5**, or **Free**. The button after them turns the
    shape on its side.
 3. Pull the corners, or drag inside the photo to draw a new frame. What goes away turns dark.
 4. Press **Apply** or Enter. **Esc** starts over; when you have not moved the frame, it puts the tool away.

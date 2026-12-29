@@ -152,7 +152,7 @@ If you have a product export from your shop, **Project options ▸ Match to a Pr
 
 ## Export
 
-When the photos are kept, the page offers **Export 6 Photos** with your last settings; **Change…** opens all of them. Before
+When the photos are kept, the page offers **Export 6 Photos** with this project’s own last settings, never another project’s; **Change…** opens all of them. In a project without settings of its own, a line names what another project was last exported with; **Use These** takes it over. If a preset this project uses was changed or deleted, the export window opens first and says what is different. Before
 that, **Export Photos…** stands at the top. While the page makes its own offer, you find it under **Project options**.
 
 - JPEG, PNG or WebP, at full size, a long edge, or a square (with **Enlarge Them** when smaller photos should fill the square), and if you like a second size in the same export.
@@ -229,7 +229,7 @@ there. Browsers that cannot write into a folder, such as Safari and Firefox, nee
 ## In the desktop app
 
 - **Project options ▸ Watch Folder…** adds every photo you put into a folder to the project while the app is open. If you
-  tick it, your look runs on new photos too, as drafts.
+  tick it, your look runs on new photos too, as drafts. A result is written into the output folder only after you keep it.
 - **Project options ▸ Schedule…** runs a saved look at a time you choose, on photos that do not have it yet.
 
 ## When something is not right
@@ -241,5 +241,6 @@ there. Browsers that cannot write into a folder, such as Safari and Firefox, nee
 | *Permission to read the file was denied* | The browser asks again after a restart. Allow it, or open the project from the same folder |
 | *This photo's saved copy is no longer on this device* | The browser's storage was cleared, or the file moved. Add the file again |
 | Storage is full | Delete old projects under **Recently deleted**, or earlier versions of large photos |
+| *Could not add* under **Watch Folder** | Make room or repair the file, then press **Pause** and **Resume**: these photos are tried again |
 
 A project holds up to 5,000 photos. Cloud backup exists only in the [hosted version](hosted-access.md).

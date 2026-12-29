@@ -1247,19 +1247,3 @@ export function detectTextAndPlatesWithSeeds(
     smallPrintSeeds: smallPrintSeedsDoc,
   };
 }
-
-/**
- * Detects number plates and lines of small writing on an RGBA working image, mapping bounding boxes back to
- * `(docWidth, docHeight)`. Excludes false lines that fall inside already-detected faces.
- */
-export function detectTextAndPlates(
-  rgba: Uint8Array,
-  width: number,
-  height: number,
-  docWidth = width,
-  docHeight = height,
-  faceRects: readonly HidePrivateRect[] = [],
-  options?: DetectTextOptions,
-): readonly DetectedTextOrPlate[] {
-  return detectTextAndPlatesWithSeeds(rgba, width, height, docWidth, docHeight, faceRects, options).items;
-}

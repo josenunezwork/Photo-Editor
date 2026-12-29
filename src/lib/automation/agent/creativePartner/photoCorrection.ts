@@ -1,5 +1,5 @@
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { type PhotoStatistics, type WhiteBalanceEstimate, safeTintPermille, safeTemperaturePermille, type AutoCorrectionKind, linear, analysePhotoStatistics, type SafeContrastBounds, LINEAR } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { type PhotoStatistics, type WhiteBalanceEstimate, safeTintPermille, safeTemperaturePermille, type AutoCorrectionKind, linear, analysePhotoStatistics, isStudioLightBackground, type SafeContrastBounds, LINEAR } from '@/lib/automation/agent/creativePartner/photoStatistics';
 
 export const srgb = (value: number): number => value <= 0.0031308 ? 12.92 * value : 1.055 * value ** (1 / 2.4) - 0.055;
 export const SAFE_CEIL_LIN = linear(254.2 / 255);
@@ -7,12 +7,6 @@ export const SAFE_FLOOR_LIN = linear(0.8 / 255);
 export const clamp = (value: number, low: number, high: number): number => Math.max(low, Math.min(high, value));
 export const srgbByteToLinear = (byte: number): number => LINEAR[byte] ?? linear(clamp(byte / 255, 0, 1));
 export const linearToSrgbUnit = (value: number): number => srgb(clamp(value, 0, 1));
-
-/** True when a large low-chroma light backdrop frames a darker or midtone subject. */
-export function isStudioLightBackground(stats: PhotoStatistics): boolean {
-  return (stats.borderHighKeyFraction ?? 0) >= 0.6
-    || ((stats.nearWhiteNeutralFraction ?? 0) >= 0.45 && stats.lowLuminance < 0.35);
-}
 
 /** Caps positive exposure so fewer than the allowed tail of unclipped pixels reach 255. */
 export function safePositiveExposureMilliEv(safeHighlightByte: number | undefined, wantedMilliEv: number): number {

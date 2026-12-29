@@ -836,8 +836,9 @@ async function loadWithImageElement(
  * An sRGB photo opens into an sRGB editor: nothing a person would notice changed, so nothing is announced
  * (the status bar still names the profile). A wider-gamut source is worth one plain sentence.
  */
-export function imageColorProfileWarning(profile: Readonly<{ source: string; name: string }>): string | null {
-  if (profile.name === TIFF_PROFILE_NOT_APPLIED) {
+export function imageColorProfileWarning(profile: Readonly<{ source: string; name: string; version?: string | null }>): string | null {
+  // An embedded profile without a version is damaged (`summarizeIccProfile`): the browser leaves it out, so nothing was converted.
+  if (profile.name === TIFF_PROFILE_NOT_APPLIED || (profile.source === 'embedded' && profile.version === null)) {
     return 'This photo’s embedded color profile could not be applied; its colors are shown as sRGB.';
   }
   if (profile.source !== 'embedded' || /\bsRGB\b/i.test(profile.name)) return null;
