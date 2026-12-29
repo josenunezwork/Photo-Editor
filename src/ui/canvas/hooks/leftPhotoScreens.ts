@@ -18,7 +18,7 @@ interface LeftScreen {
   readonly src: string;
 }
 
-/** A few megabytes each. An older photo still has the small picture of its tab. */
+/** About a megabyte each. An older photo still has the small picture of its tab. */
 const MOST_SCREENS = 8;
 const screens = new Map<string, LeftScreen>();
 
@@ -44,6 +44,7 @@ export async function keepScreenOfPhoto(renderer: Compositor, tabId: string): Pr
   const surround = surroundNow();
   renderer.render(document, viewport, canvasSize);
   const bitmap = await createImageBitmap(canvas);
+  await arrivingPictureStands();
   const picture = new OffscreenCanvas(bitmap.width, bitmap.height);
   const context = picture.getContext('2d');
   if (context) {
@@ -53,10 +54,45 @@ export async function keepScreenOfPhoto(renderer: Compositor, tabId: string): Pr
   }
   bitmap.close();
   if (!context) return;
-  const src = URL.createObjectURL(await picture.convertToBlob({ type: 'image/png' }));
+  // Not PNG: on a screen of double density that one takes 40 ms longer to decode, half of what a person takes for at once.
+  const src = URL.createObjectURL(await picture.convertToBlob({ type: 'image/jpeg', quality: 0.95 }));
   forgetScreen(tabId);
   screens.set(tabId, { document, viewport, canvasSize, surround, src });
   for (const oldest of screens.keys()) { if (screens.size <= MOST_SCREENS) break; forgetScreen(oldest); }
+}
+
+/** The longest the heavy work waits for the picture. It is there after about 70 ms, or not at all. */
+const PICTURE_FIRST_MS = 150;
+let standing = null as string | null;
+
+/** One frame, or a moment in a hidden window, which draws none. */
+const nextFrame = () => new Promise<void>(resolve => {
+  const timer = setTimeout(resolve, 50);
+  requestAnimationFrame(() => { clearTimeout(timer); resolve(); });
+});
+
+/**
+ * Ends once the picture of the arriving photo is on the screen. Whole layers read from the graphics card or sent to it
+ * before that hold up the browser's own drawing too: the picture was ready in the page and came up to a second later.
+ */
+export async function arrivingPictureStands(): Promise<void> {
+  const src = getHubOpenTransitionFrame()?.src;
+  if (!src || standing === src) return;
+  for (const start = performance.now(); performance.now() - start < PICTURE_FIRST_MS;) {
+    const picture = [...window.document.querySelectorAll<HTMLElement>('[data-arriving-photo="tab"]')].at(-1);
+    await nextFrame();
+    if (picture?.style.opacity !== '1') continue;
+    // The page is a frame or two ahead of the screen.
+    await nextFrame();
+    await nextFrame();
+    standing = src;
+    return;
+  }
+}
+
+/** Before a photo is loaded: a photo that is still in memory needs no wait. */
+export async function pictureBeforeLoad(renderer: Compositor | null, document: Document): Promise<void> {
+  if (renderer && document.layers.some(({ id }) => renderer.resources.isLayerResourcePaged(id))) await arrivingPictureStands();
 }
 
 /** The kept screen, only if the photo comes back exactly as it was left: same document, place, zoom, canvas and colors around it. */
@@ -76,7 +112,7 @@ function screenOfReturn(tab: DocumentTabSession | undefined, isOpen: boolean): L
  * photo's: the picture is the whole canvas, so it must not move to the photo's own place once that photo is the open one.
  */
 export function showScreensOnTheirWay(renderer: Compositor | null, openTabId: string, readTab: (tabId: string) => DocumentTabSession | undefined): () => void {
-  if (renderer) keepScreenOfPhoto(renderer, openTabId).catch(() => { /* The tab's small picture stands in. */ });
+  standing = null;
   const stop = showPhotosOnTheirWay(openTabId, readTab);
   const show = (tabId: string | null) => {
     const screen = tabId === null || getHubOpenTransitionFrame()?.beside ? null : screenOfReturn(readTab(tabId), tabId === openTabId);
@@ -84,6 +120,7 @@ export function showScreensOnTheirWay(renderer: Compositor | null, openTabId: st
       viewport: { panX: 0, panY: 0, zoom: 1 }, documentId: `${screen.document.id}#screen` });
   };
   show(useDocumentTabsStore.getState().arrivingTabId);
+  if (renderer) keepScreenOfPhoto(renderer, openTabId).catch(() => { /* The tab's small picture stands in. */ });
   const stopScreens = useDocumentTabsStore.subscribe((now, before) => { if (now.arrivingTabId !== before.arrivingTabId) show(now.arrivingTabId); });
   return () => { stopScreens(); stop(); };
 }

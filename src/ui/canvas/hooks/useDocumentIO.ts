@@ -174,7 +174,7 @@ import { recordOpenedPhoto } from '@/lib/effect/openedPhoto';
 import { useSavedProjectPhotoMark } from './useSavedProjectPhotoMark';
 import { useUnfinishedEditUnloadGuard } from './useUnfinishedEditUnloadGuard';
 import { findTabShowingFile, rememberOpenedFileHandle } from './openFileTab';
-import { showScreensOnTheirWay } from './leftPhotoScreens';
+import { pictureBeforeLoad, showScreensOnTheirWay } from './leftPhotoScreens';
 import { loadPhotoAskedForLast, photoOwner, publishedPhotoOutcome } from './photoAskedForLast';
 import { useDocumentTabPaging } from './useDocumentTabPaging';
 import { returningTabView } from './returningTabView';
@@ -2370,7 +2370,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         const front = (await loadPhotoAskedForLast({
           leaving: captured, readTab: openTab, tabInFrontNow,
           mayStayLoaded: (arriving) => staysLoadedBeside(arriving) || leftLoaded(arriving).size > 0,
-          writeLeaving: (stayLoaded) => writeAfterCopy(stayLoaded ? null : renderer, captured, holdVisit, () => pageSourceForTransition(captured, stayLoaded)), load: hydratePagedDocument,
+          writeLeaving: (stayLoaded) => writeAfterCopy(stayLoaded ? null : renderer, captured, holdVisit, () => pageSourceForTransition(captured, stayLoaded)), load: (next) => pictureBeforeLoad(renderer, next).then(() => hydratePagedDocument(next)),
           ...paging.pageOutForArrival(renderer, () => documentTabsRef.current, holdVisit),
         })).id;
         if (front === currentTabId) {
