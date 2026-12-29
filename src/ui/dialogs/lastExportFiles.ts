@@ -57,13 +57,13 @@ export function rememberExportRun(run: AskedRun & Pick<ExportRunRecord, 'complet
 
 const keepsSeeThrough = ({ background, format }: QuickExportPreset): boolean => background === 'transparent' && format !== 'jpeg' && format !== 'bmp';
 /** A see-through photo went out as PNG just before: no reason to write the next ordinary photo as a large PNG. */
-const isSeeThroughPng = (last: QuickExportPreset): boolean => last.format === 'png' && JSON.stringify(last) === JSON.stringify(lastExportOfKind(true));
+const isSeeThroughPng = (last: QuickExportPreset, documentId: string | null): boolean => last.format === 'png' && JSON.stringify(last) === JSON.stringify(lastExportOfKind(true, documentId));
 
 /** Last used in the Export window: how this photo went out, else the last one of its kind, else the last one. */
 export function lastExportForPhoto(documentId: string | null, seeThrough: boolean): QuickExportPreset | null {
   const last = loadLastExportPreset(documentId);
-  if (!last || (documentId && lastExportOf(documentId)) || !(seeThrough || isSeeThroughPng(last))) return last;
-  return lastExportOfKind(seeThrough) ?? last;
+  if (!last || (documentId && lastExportOf(documentId)) || !(seeThrough || isSeeThroughPng(last, documentId))) return last;
+  return lastExportOfKind(seeThrough, documentId) ?? last;
 }
 
 /**
@@ -72,7 +72,7 @@ export function lastExportForPhoto(documentId: string | null, seeThrough: boolea
  */
 export function openingExportPreset(documentId: string, seeThrough: boolean, presets: readonly QuickExportPreset[]): QuickExportPreset | undefined {
   const last = lastExportForPhoto(documentId, seeThrough);
-  if (last && (lastExportOf(documentId) || (seeThrough ? keepsSeeThrough(last) || lastExportOfKind(true) : !isSeeThroughPng(last)))) return { ...last, id: 'last-used' };
+  if (last && (lastExportOf(documentId) || (seeThrough ? keepsSeeThrough(last) || lastExportOfKind(true, documentId) : !isSeeThroughPng(last, documentId)))) return { ...last, id: 'last-used' };
   return presets.find(({ id }) => id === (seeThrough ? 'png' : 'jpeg'));
 }
 

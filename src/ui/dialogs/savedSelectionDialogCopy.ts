@@ -41,6 +41,7 @@ export const SAVE_MESSAGES: Record<string, string> = {
   empty: 'Nothing would be left to save.',
   'no-document': 'Open or create a document before saving a selection.',
   'no-selection': 'Make a selection before saving it.',
+  'too-detailed': 'This selection is too large and too soft to store. Select a smaller part or give it a hard edge, then save it.',
   'too-large': SAVED_SELECTION_METADATA_COPY.capacity,
   refused: SAVED_SELECTION_METADATA_COPY.refused,
   stale: SAVED_SELECTION_METADATA_COPY.stale,

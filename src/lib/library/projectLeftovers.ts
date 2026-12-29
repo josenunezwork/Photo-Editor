@@ -202,7 +202,9 @@ async function removeSimilarShots(removal: Removal): Promise<void> {
 
 /** Keys that name the project by id alone, so they are left when a project with this id is in the Library again. */
 const ID_KEYS = ['gimpshop.hotFolder.v1:', 'gimpshop.reshot.v1:', 'gimpshop.keptFiles.v1:', 'gimpshop.projectLeftAt.v1:',
-  'gimpshop.projectBackupLooks.v1:', 'gimpshop.projectGrid.v1:', 'gimpshop.projectMethodAuthoring.v1:', 'gimpshop.projectCapabilityAuthoring.v1:'] as const;
+  'gimpshop.projectBackupLooks.v1:', 'gimpshop.projectGrid.v1:', 'gimpshop.projectMethodAuthoring.v1:', 'gimpshop.projectCapabilityAuthoring.v1:',
+  'gimpshop.projectExportSettings.v1:', 'gimpshop.projectPhotoExport.v1:',
+  'gimpshop.projectPhotoExportSeeThrough.v1:', 'gimpshop.projectPhotoExportOrdinary.v1:'] as const;
 /** `<prefix>["<project id>",…]`: one key per look, job or reason. */
 const LIST_KEYS = ['gimpshop.projectContextForget.v1:', 'gimpshop.projectContextNotes.v1:', 'gimpshop.projectContextPreselect.v1:',
   'gimpshop.photoSceneLog.v1:', 'gimpshop.projectMethodReviewLedger.v1:'] as const;

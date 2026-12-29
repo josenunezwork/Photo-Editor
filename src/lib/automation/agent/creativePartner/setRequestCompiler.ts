@@ -1,6 +1,7 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
+import { autoCorrectionKind } from './autoCorrectionRequest';
 import type { MeasuredPhotoCorrection } from './measuredPhotoCorrection';
 import {
   interpretCreativeAssignmentLocallyV1,
@@ -385,6 +386,29 @@ function localCompilerServesWords(words: string, geometry = false): boolean {
   }
 }
 
+const CORRECTION_TARGET = `(?:${DEICTIC_SET_TARGET_SOURCE}|${OTHER_PHOTOS_TARGET_SOURCE}|(?:all )?(?:them|these|those)(?: (?:photos|images|pictures|products))?)`;
+const CORRECTION_TARGET_RE = new RegExp(`\\b${CORRECTION_TARGET}(?= |$)`, 'iu');
+const CORRECTION_TARGET_TAIL_RE = new RegExp(` (?:of|in|from|on|for) ${CORRECTION_TARGET}$`, 'iu');
+/** The one-photo words each correction is drafted with, and the drafts' title. */
+const SET_CORRECTIONS = {
+  all: { words: 'enhance', label: 'light and color' },
+  light: { words: 'fix the lighting', label: 'light' },
+  colour: { words: 'fix the colors', label: 'color' },
+} as const;
+
+/**
+ * "Clean up all photos", "fix them": a wish that names no amount. `localCompilerServesWords` probes without a photo, so
+ * it calls every such wish engine work, though each photo is measured here before its draft. The words handed on are
+ * the named ones, which are read on any photo, also one whose numbers could not be measured whole.
+ */
+function readMeasuredSetCorrection(typed: string, compiled: AskSetCompiledIntent): AskSetCompiledIntent | null {
+  if (compiled.backgroundFill || compiled.toneMatch !== 'none' || compiled.referenceLook || compiled.reuseCurrentLook) return null;
+  const kind = autoCorrectionKind(typed.replace(CORRECTION_TARGET_TAIL_RE, '')) ?? autoCorrectionKind(typed.replace(CORRECTION_TARGET_RE, 'it'));
+  if (!kind) return null;
+  const { words, label } = SET_CORRECTIONS[kind];
+  return Object.freeze({ ...compiled, summaryLabel: label, directAdjustmentWords: words, engineStepWords: null });
+}
+
 /**
  * Parses a whole-set request into a structured set-draft intent, or returns `null` when the
  * wording addresses only the currently open single photo. Words that would leave work for the image engine are read
@@ -395,8 +419,10 @@ export function readAskSetRequest(
   options: ReadAskSetRequestOptions = {},
 ): AskSetCompiledIntent | null {
   const compiled = compileAskSetRequest(rawText, options);
-  if (!compiled?.engineStepWords) return compiled;
   const typed = stripConversationalEdgesV1(repairAskSpellingV1(rawText).text);
+  const measured = compiled && readMeasuredSetCorrection(typed, compiled);
+  if (measured) return measured;
+  if (!compiled?.engineStepWords) return compiled;
   const plain = plainSetWords(typed);
   const taken = (again: AskSetCompiledIntent) => Object.freeze({ ...again, originalText: compiled.originalText, scope: plain?.selection ? 'selection' as const : compiled.scope });
   const again = plain ? compileAskSetRequest(plain.words, options) : null;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { BatchExportPreset } from '@/lib/library/batchExportPresets';
+import { writeBatchExportPresets, writeRememberedSeveralPresetIds, type BatchExportPreset } from '@/lib/library/batchExportPresets';
 import { DEFAULT_BATCH_EXPORT_SETTINGS, normalizeBatchExportSettings, type BatchExportSettings } from '@/lib/library/batchExportSettings';
+import { writeProjectExportSettings } from '@/lib/library/projectExportSettings';
 import { lastWrittenNamesOf } from '@/lib/library/exportRecord/exportChanged';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import {
@@ -10,6 +11,8 @@ import {
   catalogueExportSummary,
   catalogueQuickExport,
 } from './catalogueQuickExport';
+import { presetChangeInWords } from './exportSettingsWords';
+import { projectExportStart } from './projectExportStart';
 
 function photo(id: string, title: string, kind: 'snapshot' | 'placeholder' = 'snapshot'): LibraryDocumentRef {
   return { id, title, width: 1200, height: 900, source: { kind } } as unknown as LibraryDocumentRef;
@@ -62,6 +65,45 @@ describe('catalogueExportLeftOut', () => {
 
   it('names only the photos still waiting for the person when it sends just what changed', () => {
     expect(catalogueExportLeftOut({ documents: [photos[0]!], project, decisions, changedOnly: true })).toBe('1 left out: still needs you');
+  });
+});
+
+describe('two customers on one device', () => {
+  it('exports a project again with its own names and copyright, never with those of the project exported last', () => {
+    const elm: BatchExportSettings = { ...DEFAULT_BATCH_EXPORT_SETTINGS, namingPattern: 'prefix-seq', customPrefix: 'ELM', fileCopyright: 'Elm' };
+    const again = (projectId: string, first = false) => catalogueQuickExport({
+      projectId, first, documents: photos, namingUniverse: photos, projectName: 'P', scope: 'All photos', lookStates: new Map(),
+    });
+    writeProjectExportSettings('elm', { settings: elm });
+    writeProjectExportSettings('birch', { settings: { ...elm, customPrefix: 'BIRCH', fileCopyright: 'Birch' } });
+    expect(again('elm')?.names[0]?.fileName).toBe('ELM_001.jpg');
+    expect(again('elm')?.settings.fileCopyright).toBe('Elm');
+    // A project that only went to its destinations has no settings of its own: the window opens instead.
+    expect(again('cedar')).toBeNull();
+    expect(again('cedar', true)?.settings).toEqual(DEFAULT_BATCH_EXPORT_SETTINGS);
+    localStorage.clear();
+  });
+
+  it('opens the window when one of its presets has changed, is gone, or was never seen by this project', () => {
+    const preset = (id: string, fileCopyright?: string): BatchExportPreset =>
+      ({ id, name: id, settings: { ...DEFAULT_BATCH_EXPORT_SETTINGS, ...(fileCopyright ? { fileCopyright } : {}) } });
+    const seen = [preset('web'), preset('shop')];
+    const again = () => catalogueQuickExport({
+      projectId: 'birch', first: true, documents: photos, namingUniverse: photos, projectName: 'P', scope: 'All photos', lookStates: new Map(),
+    });
+    writeProjectExportSettings('birch', { settings: DEFAULT_BATCH_EXPORT_SETTINGS });
+    writeBatchExportPresets(seen);
+    writeRememberedSeveralPresetIds('birch', ['web', 'shop']);
+    expect(again()).toBeNull();
+    writeProjectExportSettings('birch', { presets: seen });
+    expect(again()?.presetRuns?.map(run => run.presetId)).toEqual(['web', 'shop']);
+    writeBatchExportPresets([preset('web', '(c) Alder'), preset('shop')]);
+    expect(again()).toBeNull();
+    expect(projectExportStart('birch').changed.map(presetChangeInWords)).toEqual(['“web” has changed: copyright “(c) Alder”, before none.']);
+    writeBatchExportPresets([preset('web')]);
+    expect(again()).toBeNull();
+    expect(projectExportStart('birch').changed.map(presetChangeInWords)).toEqual(['“shop” was deleted.']);
+    localStorage.clear();
   });
 });
 

@@ -206,7 +206,12 @@ export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string
         project: projectKey(project), startedBy: 'watch-folder', identity,
         targets: candidates, newTargets: newIds, modelOnDevice: await lookModelReady(entry.version.definition),
       });
-      if (!gate.ok) return gate.why === 'nothing-new' ? 'started' : 'not-turned-on';
+      if (!gate.ok) {
+        if (gate.why === 'nothing-new') return 'started';
+        // One photo without the look must not hold back the kept results of the others.
+        const alreadyRun = candidates.filter(id => !newIds.has(id));
+        return alreadyRun.length > 0 ? { alreadyRun } : 'not-turned-on';
+      }
       const ids = gate.targets;
       if (!watching()) return 'not-turned-on';
       // Reading the photos can take minutes: a pause or an untick meanwhile stops it, and no run starts.
@@ -251,6 +256,22 @@ export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string
       if (indexed?.documents !== documents) indexed = { documents, byId: new Map(documents.map(ref => [ref.id, ref])) };
       const ref = indexed.byId.get(documentId);
       return ref ? headOf(ref) : null;
+    },
+    async keptPhotos() {
+      const project = currentProject(projectId);
+      if (!project) return null;
+      const [{ readProjectPhotoLooks }, { automationJobsDatabase }, { PROJECT_METHOD_EXPORTED_FIX_KINDS, validFixedPhotoIds }, { loadFixes }] = await Promise.all([
+        import('@/lib/automation/project/jobs/projectMethodCoverage'),
+        import('@/lib/automation/project/jobs/database'),
+        import('@/lib/automation/project/jobs/projectMethodFixedPhotos'),
+        import('@/ui/projects/projectMethodFixes'),
+      ]);
+      const fixes = loadFixes(project);
+      // "Keep my edit" in Review is a Keep too: such a photo is a result in the look's own export as well.
+      // Any look's Keep counts: drafts of the look that ran before can still be kept after the folder got another one.
+      const { states } = await readProjectPhotoLooks(project, automationJobsDatabase);
+      return new Set([...[...states].flatMap(([id, state]) => (state === 'kept' ? [id] : [])),
+        ...validFixedPhotoIds(project.documents, fixes.ok ? fixes.fixes : [], PROJECT_METHOD_EXPORTED_FIX_KINDS)]);
     },
     async exportPhoto(documentId) {
       const ref = currentProject(projectId)?.documents.find(candidate => candidate.id === documentId);
@@ -619,13 +640,16 @@ function HotFolderPanelBody({ folders, project, opener }: {
                     ]}
                   />}
                   {/* Their own row: four across would cut the labels off. */}
-                  {status.failed + status.notStarted > 0 ? <DialogStatRow
-                    label={UI.problemsLabel}
-                    stats={[
-                      ...(status.failed > 0 ? [{ label: UI.statFailed, value: countText(status.failed) }] : []),
-                      ...(status.notStarted > 0 ? [{ label: UI.statNotStarted, value: countText(status.notStarted) }] : []),
-                    ]}
-                  /> : null}
+                  {status.failed + status.notStarted > 0 ? <>
+                    <DialogStatRow
+                      label={UI.problemsLabel}
+                      stats={[
+                        ...(status.failed > 0 ? [{ label: UI.statFailed, value: countText(status.failed) }] : []),
+                        ...(status.notStarted > 0 ? [{ label: UI.statNotStarted, value: countText(status.notStarted) }] : []),
+                      ]}
+                    />
+                    <p className="text-[12px] leading-5 text-secondary">{COPY.tryAgain(status.kind === 'paused')}</p>
+                  </> : null}
                   {/* A failure is spoken at once; saved and waiting counts at most every five seconds. */}
                   <SpokenProgress phase={`failed-${status.failed.toString()}-${status.notStarted.toString()}`}
                     text={COPY.counts(status.queued, status.done, status.failed, status.notStarted)} />
