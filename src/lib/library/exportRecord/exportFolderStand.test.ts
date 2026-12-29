@@ -94,6 +94,16 @@ describe('changed and names against the picked folder', () => {
     expect([...(await w.look(shop)).stand.added]).toEqual(['sofa']);
   });
 
+  it('names a photo that was held back when the folder was written and now goes out for the first time', async () => {
+    const w = world(['cup', 'sofa', 'lamp']);
+    const [shop, sale] = [w.folder('Shop'), w.folder('Sale')];
+    await w.write(shop, ['cup'], 'replace');
+    await w.write(sale, ['lamp'], 'replace');
+    // The sofa never went anywhere; the lamp went elsewhere, so leaving it out here was a choice.
+    const { stand } = await w.look(shop, ['sofa', 'lamp']);
+    expect([[...stand.added], [...stand.here]]).toEqual([['sofa'], ['cup']]);
+  });
+
   it('knows a renamed folder by its files, and knows nothing of an empty one or of files somebody changed', async () => {
     const w = world(['cup', 'sofa']);
     const shop = w.folder('Shop');

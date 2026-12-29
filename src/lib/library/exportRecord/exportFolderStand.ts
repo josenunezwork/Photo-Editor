@@ -35,8 +35,10 @@ export interface FolderStand {
   readonly changed: ReadonlySet<string>;
   /** Photos that lie here, where an old row does not say what was written. */
   readonly unsure: ReadonlySet<string>;
-  /** Photos that came to the project after `lastAt` and never went here. */
+  /** Photos that never went here and are new for it: they came to the project after `lastAt`, or go out for the first time. */
   readonly added: ReadonlySet<string>;
+  /** Every photo with a file here. */
+  readonly here: ReadonlySet<string>;
 }
 
 function exportedFiles(exported: readonly unknown[]): ExportedFile[] {
@@ -118,7 +120,7 @@ function photoCheck({ exported, now, isAsLastDelivered }: ExportRows): (file: Ex
   };
 }
 
-/** `inFolder` is what {@link exportedFilesInFolder} found; `sent` names photos meant to go out even if none did yet. */
+/** `inFolder` is what {@link exportedFilesInFolder} found; `sent` are the photos about to go out. */
 export function folderStand(
   inFolder: readonly ExportedFile[], rows: ExportRows, runs: readonly FolderRun[],
   documents: readonly Pick<LibraryDocumentRef, 'id' | 'addedAt'>[], sent: ReadonlySet<string>,
@@ -141,10 +143,10 @@ export function folderStand(
     if (states.includes('changed')) changed.add(id);
     else if (states.includes('unsure')) unsure.add(id);
   }
-  const wentOut = new Set([...sent, ...exportedFiles(rows.exported).map(file => file.refId)]);
-  const added = new Set(lastAt === null ? [] : documents
-    .filter(ref => !here.has(ref.id) && ref.addedAt > lastAt && wentOut.has(ref.id)).map(ref => ref.id));
-  return { lastAt, changed, unsure, added };
+  const wentOut = new Set(exportedFiles(rows.exported).map(file => file.refId));
+  const added = new Set(lastAt === null ? [] : documents.filter(({ id, addedAt }) => !here.has(id)
+    && (wentOut.has(id) ? addedAt > lastAt : sent.has(id))).map(ref => ref.id));
+  return { lastAt, changed, unsure, added, here };
 }
 
 export interface FolderBehind { readonly name: string; readonly count: number }

@@ -17,7 +17,8 @@ changes since", and "Replace it" wrote "(2)" files there, because the newest nam
   known by what lies in it, and so are exports from before receipts. A name alone never counts.
 - After the folder is picked, names are reused from that folder only. For "Changed", the app compares each photo that lies
   there with the photo now. If the folder needs other photos than the chosen ones, or is not known, it asks. A photo that was
-  never there is named only if it came to the project after the folder was last written: the others were left out on purpose.
+  never there is named only if it came to the project after the folder was last written, or goes out for the first time; for the
+  others the window says how many of the chosen photos never went there, and offers the chosen ones as they are.
 - With nothing changed since the last export, the project's band names the last written folder that is out of date.
 - `contentKey` of an `exported` row now also stands for photos without exactly one kept result (edited by hand, originals): a
   digest of the photo's head under a domain of its own, where it was null. Without it nobody could say whether such a photo

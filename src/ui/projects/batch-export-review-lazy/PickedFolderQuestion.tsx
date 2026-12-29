@@ -78,12 +78,13 @@ export function usePickedFolderQuestion(): {
       const needed = all.filter(({ id }) => stand.changed.has(id) || stand.unsure.has(id) || stand.added.has(id));
       const chosenIds = new Set(chosen.map(ref => ref.id));
       if (needed.length === chosen.length && needed.every(ref => chosenIds.has(ref.id))) return { documents: chosen, names };
+      const neverThere = chosen.filter(({ id }) => !stand.here.has(id) && !stand.added.has(id)).length;
       const count = (ids: ReadonlySet<string>) => needed.filter(ref => ids.has(ref.id)).length;
       const answer = await put({
         title: needed.length > 0 ? COPY.neededTitle(directory.name, needed.length) : COPY.currentTitle(directory.name),
         lines: [
           COPY.meaning(formatRecentRelativeTime(stand.lastAt), count(stand.changed), count(stand.added), count(stand.unsure)),
-          COPY.chosen(chosen.length),
+          neverThere > 0 ? `${COPY.chosen(chosen.length)} ${COPY.neverThere(neverThere)}` : COPY.chosen(chosen.length),
         ],
         chosen: chosen.length, needed: needed.length > 0 ? { label: COPY.exportNeeded(needed.length) } : null,
       });
