@@ -252,10 +252,15 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
         if (!stillWatching()) return;
         if (!file) continue;
         const output = await writeOutput(key, path, entry.output, file);
+        if (output) {
+          // Saved with each file, also when a pause arrived meanwhile: a written result the saved ledger does not name is
+          // somebody else's file to the next start, which would write it again under a second name.
+          record(key, { ...entry, state: 'done', output });
+          written.push({ path, documentId: entry.documentId, output, head });
+          await saveLedger();
+        }
         if (!running) return;
         if (!output) continue;
-        record(key, { ...entry, state: 'done', output });
-        written.push({ path, documentId: entry.documentId, output, head });
         if (now() - flushedAt >= HOT_FOLDER_WRITTEN_FLUSH_MS) flush();
       }
     } finally {

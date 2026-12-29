@@ -884,6 +884,52 @@ describe('hot folder: written files', () => {
   });
 });
 
+describe('hot folder: closing, pausing and trying again', () => {
+  const RESULTS = [`${OUT}/a.png`, `${OUT}/b.png`, `${OUT}/c.png`];
+  const results = (folder: FakeFolder) => [...folder.files.keys()].filter(path => path.startsWith(`${OUT}/`) && path !== LEDGER);
+  /** Three photos added, run and kept, with nothing written yet. */
+  const threeKept = async () => {
+    const h = harness();
+    for (const name of ['a.jpg', 'b.jpg', 'c.jpg']) h.folder.put(name, name);
+    await h.hot.start();
+    await h.tick();
+    for (const id of h.heads.keys()) h.heads.set(id, 'kept');
+    return h;
+  };
+
+  it('closed while results are written: the next start writes only the missing ones, none a second time', async () => {
+    const h = await threeKept();
+    // The third export never ends: the app is gone by then.
+    let third = (): void => undefined;
+    const reached = new Promise<void>((resolve) => { third = resolve; });
+    h.deps.exportPhoto = async (id) => {
+      if (id !== 'doc3') return new File([id], 'out.png');
+      third();
+      return new Promise<never>(() => undefined);
+    };
+    void h.hot.collectKept();
+    await reached;
+    expect(results(h.folder)).toEqual(RESULTS.slice(0, 2));
+    const relaunched = createHotFolder(CONFIG, { ...h.deps, exportPhoto: async id => new File([id], 'out.png') });
+    await relaunched.start();
+    expect(results(h.folder)).toEqual(RESULTS);
+  });
+
+  it('paused during a write, then closed: that result is not written a second time', async () => {
+    const h = await threeKept();
+    const { write } = h.folder.section;
+    h.folder.section.write = async (request) => {
+      const reply = await write(request);
+      if (request.path === RESULTS[0]) void h.hot.pause();
+      return reply;
+    };
+    await h.hot.collectKept();
+    expect(h.hot.status()).toMatchObject({ kind: 'paused', reason: 'person' });
+    await createHotFolder(CONFIG, h.deps).start();
+    expect(results(h.folder)).toEqual(RESULTS);
+  });
+});
+
 describe('hot folder settings', () => {
   it('keeps a single safe output folder name', () => {
     expect(hotFolderOutputName('  GIMPshop output ')).toBe('GIMPshop output');
