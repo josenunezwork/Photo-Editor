@@ -257,6 +257,7 @@ import { useCanvasInteractionState, type CanvasInteractionState } from './useCan
 import { clipboardPasteErrorMessage, useCanvasKeyboardInteraction } from './useCanvasKeyboardInteraction';
 import { isCanvasToolTarget } from './useCanvasPointerBoundary';
 import { cropCoversPhoto, cropFrameAtRest, cropTargetAt } from './useCropPreviewEntry';
+import { followAskSpotPress } from '../agent/askSpotPointPort';
 import { useCropPutAway } from './useCropPutAway';
 import { useCodeDialogStore } from '@/ui/dialogs/codeDialogStore';
 import { PEN_HOVER_CURSOR, penPathTarget, pressPenOnPath, writeContinuedPath } from './penPathTarget';
@@ -5862,13 +5863,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
     const spotPress = askSpotPressRef.current;
-    if (spotPress?.pointerId === event.pointerId && Math.hypot(point.x - spotPress.start.x, point.y - spotPress.start.y) > 6) {
-      spotPress.dragged = true;
-    }
-    if (spotPress?.pointerId === event.pointerId) {
-      spotPress.trail.push(screenToDocument(point));
-      if (spotPress.dragged) ports.drawAskStroke?.(event.currentTarget, spotPress.trail);
-    }
+    if (spotPress?.pointerId === event.pointerId && followAskSpotPress(spotPress, point, screenToDocument(point))) ports.drawAskStroke?.(event.currentTarget, spotPress.trail);
 
     if (event.pointerType === 'touch' && touchPointersRef.current.has(event.pointerId)) {
       touchPointersRef.current.set(event.pointerId, point);

@@ -49,7 +49,7 @@ export function mountCanvasViewAutosave({ tabId, newCompositor, strokeIsActive =
     tabTransitionRef: { current: false }, activeDocumentTabIdRef: activeTabRef, useEditorStore, useDocumentTabsStore,
     contextAutosaveStillAllowed, contextCheckpointCaptureStillCurrent, contextRestoreStoreBusy, resourceCheckpointSignature, CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES: 1,
     loadPaging: () => Promise.resolve({ copyPhotosLeftLoaded: later, acquireDocumentResourceVisit: () => Promise.resolve(nothing), hydrateDocumentResources: later, pageOtherDocuments: later }),
-    syncLiveDocumentTab: syncTab, hasActiveMaskPropertiesDraft: no, hasPendingRasterCommit: no, sourceDocumentEditIsActive: strokeIsActive,
+    syncLiveDocumentTab: syncTab, hasActiveMaskPropertiesDraft: no, hasPendingRasterCommit: no, sourceDocumentEditIsActive: strokeIsActive, photoEditIsActive: strokeIsActive,
     isAskUserTyping: no, yieldToAskInput: later, graphicsCaughtUp: later, forgetContextReopenSources: nothing, pruneContextReopenSources: nothing, pruneSavedRevertFiles: nothing,
     canvasInteractionState: { panRef: { current: null } }, pinchRef: { current: null }, lastViewportActivityAtRef: { current: 0 }, refreshPagedTabBytes: later, showToast: nothing,
     deferredRecoveryCleanupRef: { current: cleanup }, runDeferredRecoveryCleanup: (entry: DeferredRecoveryCleanupEntry) => { void cleanupRecoveryCheckpoint(entry.tabId, entry.witness); },

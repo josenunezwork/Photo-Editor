@@ -15,6 +15,13 @@ export interface AskSpotStroke {
   readonly end: (points: readonly Point[] | null, port: AskClickCanvasPort | null) => void;
 }
 
+/** Follows a press that is a click until it has left its start by 6 px of the screen. Whether it is a drag by now. */
+export function followAskSpotPress(press: { readonly start: Point; dragged: boolean; readonly trail: Point[] }, onScreen: Point, onPhoto: Point): boolean {
+  if (Math.hypot(onScreen.x - press.start.x, onScreen.y - press.start.y) > 6) press.dragged = true;
+  press.trail.push(onPhoto);
+  return press.dragged;
+}
+
 type MarkPoint = (point: Readonly<{ x: number; y: number }>, port: AskClickCanvasPort | null) => void;
 let current: MarkPoint | null = null, stroke: AskSpotStroke | null = null;
 

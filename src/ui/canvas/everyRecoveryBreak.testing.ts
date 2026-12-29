@@ -141,7 +141,7 @@ function openWindow(ids: string[], isDirty: boolean): Window {
   let timer: ReturnType<typeof setTimeout>;
   const arm = () => {
     clearTimeout(timer);
-    timer = setTimeout(() => { autosavesRunning += 1; void autosave().finally(() => { autosavesRunning -= 1; }); }, contextCheckpointDelayMs(canvas.heldSession.current?.tabs, store().document!.id));
+    timer = setTimeout(() => { autosavesRunning += 1; void autosave().finally(() => { autosavesRunning -= 1; }); }, contextCheckpointDelayMs(canvas.heldSession.current, store().document!.id));
   };
   const stop = useEditorStore.subscribe((now, before) => {
     if (now.document !== before.document || now.dirty !== before.dirty || now.history !== before.history) { canvas.syncTab(); arm(); }
