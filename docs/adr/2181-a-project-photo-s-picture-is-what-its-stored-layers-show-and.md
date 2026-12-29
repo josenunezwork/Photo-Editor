@@ -1,4 +1,4 @@
-# ADR draft — A project photo's picture is what its stored layers show, and Keep checks against that
+# ADR 2181 — A project photo's picture is what its stored layers show, and Keep checks against that
 
 - Status: accepted
 - Date: 2026-12-29

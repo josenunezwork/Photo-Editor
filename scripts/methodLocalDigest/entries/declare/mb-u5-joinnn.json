@@ -1,8 +1,0 @@
-{
-  "lane": "mb-u5-joinnn",
-  "files": [
-    "src/lib/automation/core/canonicalJson.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "hasNoDuplicateJsonKeys moved word for word into duplicateJsonKeys.ts and is exported from here as before; canonicalStableJson is unchanged. A diff of both halves against the old file is empty."
-}

@@ -1,8 +1,0 @@
-{
-  "lane": "mb-u5-foldernames",
-  "files": [
-    "scripts/catalogue/roleProgramCatalogue.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "Only file names are concerned: the check before a run refuses two photos whose results a Mac keeps as one file (until now one of the two was lost), and a finished PNG gets its name by a link instead of a rename. The code that renders, measures and holds is untouched. recordedRun.test.ts (byte parity with the app's runner) and roleProgramCatalogue.test.ts pass unchanged, and 30 photos gave 30 files, each with its own product color."
-}
