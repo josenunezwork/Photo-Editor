@@ -91,7 +91,7 @@ async function make(
     pixels = { width: decoded.source.width, height: decoded.source.height, data: decoded.source.rgba };
   } catch (error) {
     if (error instanceof BrowserColorDecoderUnavailableError) {
-      return { reason: 'This picture needs a local color-managed decoder that could not start.' };
+      return { reason: 'This picture needs a local color-managed decoder that could not start. Once it starts, run this again with --fresh.' };
     }
     throw error;
   }
