@@ -1,14 +1,16 @@
 import { measurePhotoFaults } from '@/lib/color/photoLightFaults';
-import { isStudioLightBackground } from './photoCorrection';
-import { LINEAR, type ExposureEvidence, type FaultEvidence, type PhotoSampleDimensions, type PhotoStatistics } from './photoStatistics';
+import type { CreativeAssignmentGraphV1 } from './assignmentTypes';
+import type { LightBackgroundMask, LightBackgroundSample } from './lightBackground';
+import { analyseLookPhoto } from './lookPhotoAnalysis';
+import { analysePhotoStatistics, isStudioLightBackground, LINEAR, type ExposureEvidence, type FaultEvidence, type PhotoSampleDimensions, type PhotoStatistics } from './photoStatistics';
 
 type Backdrop = Omit<ExposureEvidence, 'clear'>;
 const NO_BACKDROP: Backdrop = Object.freeze({ maybeWhitePaper: false, lightEdge: false });
 
 /**
- * Adds to statistics measured from the same pixels what a vague request ("fix this") has to know about the backdrop. Only
- * Ask's open photo calls this: catalogue batches and project sets run on the numbers without it, so never call it for
- * those. A marked area (`coverage`) has no backdrop to look at. Each limit here is the widest that left no generated
+ * Adds to statistics measured from the same pixels what a vague request ("fix this") has to know about the backdrop. Ask calls
+ * this for the open photo and for each photo of a set; catalogue batches run on the numbers without it, so never call it
+ * for those. A marked area (`coverage`) has no backdrop to look at. Each limit here is the widest that left no generated
  * scene at or below its right exposure further from the right photo than the batch rule does.
  */
 export function withExposureEvidence(
@@ -23,6 +25,20 @@ export function withExposureEvidence(
   const clear = whole && (isStudioLightBackground(stats) ? low < 0.04 && stats.highlightChannel < 1
     : backdrop.maybeWhitePaper && (low < 0.2 * mid || mid > 0.32 && stats.colourfulFraction > 0.02));
   return Object.freeze({ ...stats, exposureEvidence: Object.freeze({ ...backdrop, clear }), ...(whole ? { faultEvidence: measureFaults(rgba) } : {}), ...(coverage ? { thingsLight: thingsLight(rgba, coverage) } : {}) });
+}
+
+/** All that Ask reads from the photo open in it, for a photo of a set: measured with less, a good photo would be “cleaned up”. */
+export const measureWholePhoto = (sample: LightBackgroundSample, cutout?: LightBackgroundMask | null): PhotoStatistics | null =>
+  analyseLookPhoto(sample, withExposureEvidence(analysePhotoStatistics(sample.data, undefined, sample), sample.data, undefined, sample), cutout);
+
+/** So that the same words said twice do not add the missing light, or take haze and too much light away, twice. */
+export function withDraftExposure(stats: PhotoStatistics | null, draft: Pick<CreativeAssignmentGraphV1, 'operations'>, placeOf: (regionId: string) => string | null = () => null): PhotoStatistics | null {
+  if (!stats) return stats;
+  const whole = draft.operations.filter(operation => operation.scope.kind === 'whole-photo');
+  const drafted = whole.find(operation => operation.kind === 'exposure');
+  const lightsSide = draft.operations.some(({ kind, scope }) => kind === 'exposure' && scope.kind === 'region' && /^(?:left|right)$/u.test(placeOf(scope.regionId) ?? ''));
+  return { ...stats, ...(lightsSide ? { draftLightsSide: true } : {}), ...(drafted?.kind === 'exposure' ? { draftExposureMilliEv: drafted.exposureMilliEv } : {}),
+    ...(whole.some(operation => operation.kind === 'curves' && (operation.blackPermille < 0 || operation.whitePermille < 0 || operation.midPermille < 0)) ? { draftBendsTones: true } : {}) };
 }
 
 function thingsLight(rgba: Uint8Array | Uint8ClampedArray, coverage: Uint8Array): number {

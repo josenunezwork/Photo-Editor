@@ -22,6 +22,7 @@ import { centredPlacement, copiedAiMade, lastCopiedRegion, pastePlacement } from
 import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
 import { PhotoLeftAloneError, rememberReducedBits } from '@/lib/project/layersLeftOut';
 import { FileOpenRefusal, MemoryLimitRefusal, OpenEditRefusal, PhotoDisplayRefusal } from './fileOpenRefusal';
+import { displayReloadAction, showOpenFailureToast } from './openFailureToast';
 import { showMemoryLimit } from '@/ui/canvas/memoryLimitToast';
 import type { OversizedKind } from '@/lib/project/oversizedDocument';
 import type { SizeRefusal } from '@/ui/dialogs/oversizedFileCopy';
@@ -269,18 +270,8 @@ export interface DocumentLifecyclePorts {
   readonly strokeRef: MutableRefObject<StrokeSession | null>;
   readonly tabOperationBusyRef: { current: boolean };
   readonly tabTransitionRef: { current: boolean };
-}
-
-function displayReloadAction(error: unknown) {
-  return error instanceof PhotoDisplayRefusal && !error.told
-    ? { label: 'Reload', run: () => window.location.reload() }
-    : undefined;
-}
-
-function showOpenFailureToast(showToast: ShowNotification, message: string, error: unknown): void {
-  const action = displayReloadAction(error);
-  if (action) showToast(message, 'error', action);
-  else showToast(message, 'error');
+  /** The graphics card took the display and the photos are not back yet. */
+  readonly displayAwayRef?: { readonly current: boolean };
 }
 
 // ── 2. Editor Chrome Busy Bridge ──────────────────────────────────────────────
@@ -333,6 +324,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     saveInFlightRef,
     fileInputRef,
     filePickerModeRef,
+    displayAwayRef,
     finishEditsToLeavePhoto,
     inlineTextEditRef,
     isPhotoshop: isPhotoshopFileCandidate,
@@ -2322,7 +2314,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         outcome = { disposition: targetTabId === currentTabId ? 'completed' : 'refused', code: targetTabId === currentTabId ? 'none' : 'busy' };
         return null;
       }
-      const staying = reasonToStayOnPhoto();
+      const staying = displayAwayRef?.current ? IO_COPY.switchTab : reasonToStayOnPhoto();
       if (staying) {
         outcome = { disposition: 'refused', code: 'edit', reason: staying };
         // The tab strip shows the reason itself, with a way to try again. It is not on the project page, whose observers read no reason.
@@ -2380,6 +2372,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           outcome = { disposition: 'cancelled', code: 'none' };
           return null;
         }
+        // Nothing loads without a renderer, so a photo shown now would be empty, and the display could not come back to it.
+        if (compositorRef.current !== renderer) throw new Error('The photo display went away during the change.');
         const arrivedTab = openTab(front)!;
         // Read last: the second photo can still be moved while this one is on its way.
         const besideView = twoUpArrival(front);
@@ -2437,7 +2431,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         ...outcome, reason: outcome.reason ?? (observationError instanceof Error ? observationError.message : undefined),
       } }));
     }
-  }, [acquireTabBusy, activeDocumentTabIdRef, armDeferredPaging, cancelDeferredPaging, captureFileLossState, captureLiveDocumentTab, commitDocumentTabState, compositorRef, dirtyRef, reasonToStayOnPhoto, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showToast, syncLiveDocumentTab, tabOperationBusyRef]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, armDeferredPaging, cancelDeferredPaging, captureFileLossState, captureLiveDocumentTab, commitDocumentTabState, compositorRef, dirtyRef, displayAwayRef, reasonToStayOnPhoto, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showToast, syncLiveDocumentTab, tabOperationBusyRef]);
 
   const switchDocumentTab = useCallback(async (targetTabId: string, observer?: DocumentTabTransitionObserver) => {
     let next = await changePhoto(targetTabId, observer);

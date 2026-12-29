@@ -168,15 +168,17 @@ export function contextRestoreTabSession<Session extends { readonly history: His
  * Debounce before the next autosave. A document that no raw checkpoint covers
  * yet has nothing to fall back to if the display is lost, so its first
  * checkpoint is taken soon after it lands instead of after the edit debounce.
+ * A checkpoint resumes only with the photo in front that it was taken with:
+ * the others rest in the page store, and coming forward takes them out of it.
  */
 export const CONTEXT_CHECKPOINT_FIRST_DELAY_MS = 600;
 export const CONTEXT_CHECKPOINT_EDIT_DELAY_MS = 2500;
 
 export function contextCheckpointDelayMs(
-  checkpointTabs: readonly ContextRestoreTab[] | null | undefined,
+  checkpoint: Pick<ContextRestoreCheckpoint<ContextRestoreTab>, 'tabs' | 'activeTabId'> | null | undefined,
   documentId: string,
 ): number {
-  const covered = checkpointTabs?.some((tab) => tab.session?.document?.id === documentId) ?? false;
+  const covered = checkpoint?.tabs.some((tab) => tab.id === checkpoint.activeTabId && tab.session?.document?.id === documentId) ?? false;
   return covered ? CONTEXT_CHECKPOINT_EDIT_DELAY_MS : CONTEXT_CHECKPOINT_FIRST_DELAY_MS;
 }
 

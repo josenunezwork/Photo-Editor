@@ -36,12 +36,11 @@ import { isCompositeIntegrationRequestV1 } from './compositeRequest';
 import { isSizedProductFrameV1, productCropRectV1, readProductCropIntentV1, readProductFramingIntentV1, stepProductFramingV1 } from './productFramingIntent';
 import { asksToRemoveShadowV1, isContactShadowV1, readContactShadowIntentV1, SHADOW_SOFTNESS_STEP_V1, stepContactShadowV1 } from './regions/contactShadowIntent';
 import {
-  safeTemperaturePermille, safeTintPermille, type PhotoStatistics,
+  isStudioLightBackground, safeTemperaturePermille, safeTintPermille, type PhotoStatistics,
 } from './photoStatistics';
 import {
   linearToSrgbUnit,
   srgbByteToLinear,
-  isStudioLightBackground,
   safeNegativeExposureMilliEv,
   safePositiveExposureMilliEv,
   solveSafeContrast,

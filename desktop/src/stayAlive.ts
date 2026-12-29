@@ -89,3 +89,12 @@ export function hiddenNotice(reason: AliveReason, folderName: string | null): { 
   const name = folderName === null || folderName.trim() === '' ? 'a folder' : `“${folderName}”`;
   return { title: `${APP_SHORT_NAME} is still watching ${name}`, body: 'New photos are added while the window is closed. Click the Dock icon to open it.' };
 }
+
+/** Asked when the page has crashed: its window would otherwise stay empty, with nothing in it to press. */
+export const CRASHED_PAGE_SHEET = {
+  message: `${APP_SHORT_NAME} stopped unexpectedly`,
+  detail: 'Open it again to go on. Edits it had kept a copy of are offered to you.',
+  buttons: ['Open Again', 'Quit'],
+  defaultId: 0,
+  cancelId: 1,
+};
