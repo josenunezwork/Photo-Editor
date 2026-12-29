@@ -3,7 +3,7 @@
 // (`ProgramBoxResults`), and what it may do is decided by the page's process (electron.ts).
 
 import { PROGRAM_BOX_LIMITS } from '../../../src/lib/automation/generalImage/capability/programBox';
-import type { ProgramBoxFailureCode } from '../../../src/lib/automation/generalImage/capability/programBoxFailures';
+import type { ProgramBoxFailureCode } from '../../../src/lib/platform/host/programBoxFailures';
 
 export interface BoxPageMessage { readonly mounted?: true; readonly reply?: Uint8Array; readonly broken?: true; readonly holds?: number }
 

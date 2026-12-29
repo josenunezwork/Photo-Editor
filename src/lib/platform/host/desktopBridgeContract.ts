@@ -10,7 +10,7 @@
 // Wave 3 sections (keys, notify, models, files, memory, ai, photos, login) and which of their
 // channels answer a person's click only: docs/adr/0263-draft-adr-desktop-bridge-sections-for-wave-3-keys-notify.md.
 
-import { PROGRAM_BOX_FAILURES, type ProgramBoxFailureCode } from '@/lib/automation/generalImage/capability/programBoxFailures';
+import { PROGRAM_BOX_FAILURES, type ProgramBoxFailureCode } from './programBoxFailures';
 
 export const DESKTOP_APP_ORIGIN = 'gimpshop://app' as const;
 export const DESKTOP_BRIDGE_GLOBAL = 'gimpshopDesktop' as const;

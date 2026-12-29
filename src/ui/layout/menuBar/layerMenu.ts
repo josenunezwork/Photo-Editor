@@ -16,6 +16,7 @@ import { SHORTCUTS } from '@/lib/shell/keymap';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { openNewAdjustmentLayer } from '@/lib/shell/toneAdjustmentEntry';
 import { openTurnIntoShapes } from '@/lib/shell/turnIntoShapesState';
+import { openProgramBoxWindow, useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import type { StampVisibleActionMeta } from '@/lib/stampVisible';
 import type { TextLayerClipboardFormat } from '@/lib/text/textCss';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
@@ -891,6 +892,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
       { label: 'Delete Layer', sideEffect: 'destructive', tone: 'danger', disabled: !hasActiveLayer, onSelect: deleteLayer },
       { label: '-' },
       putOnSurfaceItem,
+      ...(useProgramBoxWindow.getState().on ? [{ label: 'Run a Program…', opensDialog: true, disabled: !hasDocument, onSelect: openProgramBoxWindow }] : []),
       {
         label: 'Masks',
         children: [

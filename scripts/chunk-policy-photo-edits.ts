@@ -95,6 +95,15 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/pixelOps/multiLayerMergeWorkerFactory.ts',
     'src/ui/canvas/pixelOps/multiLayerMergeWorkerHost.ts',
   ],
+  // Layer ▸ Run a Program…: only in the Mac app, and off unless it was started with `--program-box`.
+  'menu-rare-program-box': [
+    'src/lib/automation/generalImage/capability/programBox.ts',
+    'src/lib/automation/generalImage/capability/programBoxRun.ts',
+    'src/ui/canvas/program-box-lazy/ProgramBoxWindow.tsx',
+    'src/ui/canvas/program-box-lazy/programBoxCopy.ts',
+    'src/ui/canvas/program-box-lazy/programBoxDraft.ts',
+    'src/ui/canvas/program-box-lazy/programBoxResults.ts',
+  ],
   'menu-rare-line-up-photos': [
     'src/lib/layer/lineUpDocumentPlan.ts',
     'src/ui/canvas/line-up-lazy/LineUpPhotosDialog.tsx',

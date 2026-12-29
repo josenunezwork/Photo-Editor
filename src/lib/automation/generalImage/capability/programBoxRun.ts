@@ -1,8 +1,8 @@
 /** Runs a program over one file in the Mac app's program box and gives back its checked results. It changes nothing. */
 import { getPlatformHost, type PlatformProgramBoxSection } from '@/lib/platform/host/platformHost';
+import type { ProgramBoxFailureCode } from '@/lib/platform/host/programBoxFailures';
 
 import { packBoxFrame, PROGRAM_BOX_LIMITS, ProgramBoxError, ProgramBoxResults, readBoxFrame, type ProgramBoxFile, type ProgramBoxResult } from './programBox';
-import type { ProgramBoxFailureCode } from './programBoxFailures';
 
 type Answer = { readonly frame: Uint8Array; readonly failed: null } | { readonly frame: null; readonly failed: ProgramBoxFailureCode };
 export interface ProgramBoxPort { start(frame: Uint8Array): Promise<Answer>; step(frame: Uint8Array): Promise<Answer>; end(): void }

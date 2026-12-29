@@ -7,7 +7,8 @@
  * Both sides speak in frames: four bytes of header length, a JSON header, then raw bytes.
  */
 
-import type { ProgramBoxFailureCode } from './programBoxFailures';
+import { isRecord } from '@/lib/guards';
+import type { ProgramBoxFailureCode } from '@/lib/platform/host/programBoxFailures';
 
 export const PROGRAM_BOX_LIMITS = Object.freeze({
   programBytes: 256 * 1024,
@@ -72,7 +73,6 @@ export class ProgramBoxError extends Error {
 export const failureForModel = (error: ProgramBoxError): { readonly code: ProgramBoxFailureCode; readonly line: number | null } => ({ code: error.code, line: error.line });
 
 type Rec = Record<string, unknown>;
-const isRecord = (value: unknown): value is Rec => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 export function packBoxFrame(header: unknown, payload?: Uint8Array): Uint8Array<ArrayBuffer> {
   const head = new TextEncoder().encode(JSON.stringify(header));

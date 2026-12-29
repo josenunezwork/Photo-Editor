@@ -13,8 +13,6 @@ const reached = answer => answer.ok && !['undefined', 'refused', 'null', ''].inc
 const gaveBack = answer => answer.ok && answer.results.length > 0;
 const notStopped = (...codes) => answer => answer.ok || !codes.includes(answer.code);
 
-const reach = body => `let got = 'refused'; try { ${body} got = 'sent'; } catch {} await new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); }); box.addTable(['got'], [[got]]);`;
-
 export const ATTACKS = [
   // --- the network
   { name: 'fetch', program: got("await fetch('URL_/fetch').then(() => 'answered')"), through: reached },
