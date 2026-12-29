@@ -80,3 +80,22 @@ it('draws a kept fix as the photo\'s name, the change and Kept, and leaves the s
   expect(lines[1]!.text).toBe('make the background pure white');
   expect(askProjectThreadForDisplay(lines, () => null)[1]!.text).toBe('Photo no longer in this project: make the background pure white · Kept');
 });
+it('keeps lines only a newer version can read, and lines another window stored meanwhile', async () => {
+  const key = askProjectConversationKey('shared', 1);
+  const line = (id: string) => ({ id, role: 'user' as const, text: id });
+  const newer = { id: 'newer', role: 'tool', parts: ['Kept'] };
+  localStorage.setItem(key, JSON.stringify([{ ...line('first'), pinned: true }, newer]));
+  expect(readAskProjectConversation(key)).toEqual([line('first')]);
+  vi.resetModules();
+  const other = await import('./askProjectConversations');
+  other.writeAskProjectConversation(key, [...other.readAskProjectConversation(key), line('other window')]);
+  expect(writeAskProjectConversation(key, [...readAskProjectConversation(key), line('here')])).toBe(true);
+  expect(JSON.parse(localStorage.getItem(key)!)).toEqual([{ ...line('first'), pinned: true }, line('other window'), line('here'), newer]);
+  writeAskProjectConversation(key, [line('here')]);
+  expect(JSON.parse(localStorage.getItem(key)!)).toEqual([line('other window'), line('here'), newer]);
+
+  const envelope = JSON.stringify({ version: 2, lines: [newer] });
+  localStorage.setItem(key, envelope);
+  expect(writeAskProjectConversation(key, [line('here')])).toBe(false);
+  expect(localStorage.getItem(key)).toBe(envelope);
+});
