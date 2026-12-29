@@ -238,12 +238,11 @@ export class Layer {
     if (this.inside) throw new Error(`“${this.name}” is a group and has no picture of its own: ${command === 'picture' ? 'use draw(), or picture() of the layers in it' : 'work on the layers in it'}.`);
     this.doc.assertCanWritePixels(command);
   }
-  /** The stored pixels, without mask, opacity or effects. */
+  /** The stored pixels, without mask, opacity or effects; 0 by 0 when nothing is stored. */
   picture(): Picture {
     if (this.inside) this.assertPixels('picture');
-    const found = records.readPixels(this.doc.file, this.record);
-    if (!found) throw new Error(`“${this.name}” (${this.kind}) holds no picture. Ask layer.width first.`);
-    return found;
+    if (this.kind === 'adjustment') throw new Error(`“${this.name}” is an adjustment layer and has no picture: ask layer.kind first.`);
+    return records.readPixels(this.doc.file, this.record) ?? { width: 0, height: 0, left: this.left, top: this.top, data: new Uint8ClampedArray() };
   }
   setPicture(picture: Picture, { turnIntoPicture = false }: { turnIntoPicture?: boolean } = {}): this {
     this.assertPixels('setPicture');
@@ -589,6 +588,7 @@ export async function savePicture(picture: Picture, path: string, { quality, rep
   if (!['.png', '.jpg', '.jpeg', '.webp', '.tif', '.tiff'].includes(extname(path).toLowerCase())) throw new Error('savePicture writes .png, .jpg, .webp or .tif. For layers use doc.saveCopy(path).');
   assertFree(path, replace);
   let { data } = checked(picture);
+  if (!data.length) throw new Error('This picture is empty: there is nothing to save.');
   if (/\.jpe?g$/iu.test(path)) {
     data = data.slice();
     for (let at = 0; at < data.length; at += 4) { const a = data[at + 3]! / 255; for (let channel = 0; channel < 3; channel += 1) data[at + channel] = 255 - (255 - data[at + channel]!) * a; data[at + 3] = 255; }

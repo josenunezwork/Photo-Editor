@@ -56,6 +56,7 @@ export function cut(picture: Picture, box: Box | null = inkBox(picture)): Pictur
 
 /** A new size. One side alone keeps the shape; with both, `fit` is 'inside' (all of it), 'cover' (cut at the edges) or 'stretch'. */
 export function resize(picture: Picture, to: { readonly width?: number; readonly height?: number; readonly fit?: 'inside' | 'cover' | 'stretch' }): Picture {
+  if (!picture.width || !picture.height) throw new Error('This picture is empty: there is nothing to resize.');
   const { fit = 'inside' } = to, across = (to.width ?? Infinity) / picture.width, down = (to.height ?? Infinity) / picture.height;
   if (!['inside', 'cover', 'stretch'].includes(fit)) throw new Error(`fit is 'inside', 'cover' or 'stretch', not '${String(fit)}'.`);
   if (!Number.isFinite(Math.min(across, down)) || Math.min(across, down) <= 0) throw new Error('resize needs a width, a height or both, in pixels.');
@@ -90,5 +91,5 @@ export function measure(picture: Picture): Measured {
   let weight = 0, r = 0, g = 0, b = 0;
   for (let at = 0; at < data.length; at += 4) { const a = data[at + 3]!; weight += a; r += data[at]! * a; g += data[at + 1]! * a; b += data[at + 2]! * a; }
   const color = weight ? [r / weight, g / weight, b / weight] : null;
-  return { box: inkBox(picture), filled: weight / 255 / (width * height), color: color && colorText(color), brightness: color && (color[0]! * 0.2126 + color[1]! * 0.7152 + color[2]! * 0.0722) / 255 };
+  return { box: inkBox(picture), filled: weight / 255 / Math.max(1, width * height), color: color && colorText(color), brightness: color && (color[0]! * 0.2126 + color[1]! * 0.7152 + color[2]! * 0.0722) / 255 };
 }

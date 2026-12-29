@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { readPsd, writePsdUint8Array, type Layer as PsdLayer } from 'ag-psd';
 
 import { joinPsd, splitPsd, type LayerRecord } from '../../experiments/codekit/container';
-import { fill, openFile } from '../../experiments/codekit/kit';
+import { fill, measure, openFile } from '../../experiments/codekit/kit';
 
 let folder = '';
 const inFolder = (name: string): string => join(folder, name);
@@ -52,4 +52,12 @@ it('keeps the style of each word that stays, and says when one is lost', () => {
   expect([text!.text, text!.styleRuns!.map(({ length, style: { font } }) => [length, font!.name])]).toEqual(['Now\nSALE 30% today', [[4, 'Helvetica'], [14, 'Helvetica-Bold']]]);
   doc.one('Words').setText('New');
   expect(doc.saveCopy(inFolder('lost.psd')).notes.some((note) => note.includes('style'))).toBe(true);
+});
+
+it('gives an empty layer an empty picture, so that nothing painted can be asked of every picture layer', () => {
+  const children: PsdLayer[] = [{ name: 'Empty' }, { name: 'Warm', adjustment: { type: 'invert' } }];
+  writeFileSync(inFolder('empty.psd'), writePsdUint8Array({ width: 40, height: 30, children }, { noBackground: true }));
+  const doc = openFile(inFolder('empty.psd'));
+  expect(measure(doc.one('Empty').picture())).toMatchObject({ box: null, filled: 0 });
+  expect(() => doc.one('Warm').picture()).toThrow('adjustment layer');
 });
