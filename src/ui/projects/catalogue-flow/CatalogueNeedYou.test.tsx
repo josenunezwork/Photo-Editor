@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { usePhotosBeingRedone } from '@/ui/projects/photosBeingRedone';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -386,6 +387,8 @@ it('a photo answered in Show the Product asks nothing more after the window is c
     await waitFor(() => expect(document.querySelector('[role=dialog]')).toBeNull());
     expect(listed()).toEqual(['cropped-at-edge']);
     expect(document.querySelector('[data-shown-outlines]')!.textContent).toBe('Applying the look to 2 photos…');
+    // The band leaves these out of the photos that need the person.
+    expect(usePhotosBeingRedone.getState().ids.size).toBe(2);
 
     // Ready: it stays out while the page's rows are still the old ones, and the next in line runs.
     const seen: unknown[] = [], watch = new MutationObserver(() => seen.push(...listed()));

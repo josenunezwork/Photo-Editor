@@ -53,6 +53,7 @@ import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { ProjectTriageResults } from './ProjectTriageResults';
 import { ProjectEditSaveDialog, useProjectExportChoice } from './ProjectEditDialogs';
 import { useUnsavedProjectPhotoIds } from './useUnsavedProjectPhotoIds';
+import { usePhotosBeingRedone } from './photosBeingRedone';
 import { projectEditorSession, projectSessionHasUnsavedEdit, projectUnsavedPhotoIds, projectUnsavedSessionPreview } from './projectEditorSession';
 import { projectDocumentHasEdits, projectEditExportFile } from './projectEditExport';
 import { useProjectBatchExportReview } from './useProjectBatchExportReview';
@@ -1267,6 +1268,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const gridDocuments = resultGrid?.order ?? visibleDocuments;
   const nameNumbers = useMemo(() => sameNameNumbers(gridDocuments), [gridDocuments]);
   const resultPinned = resultGrid?.pinned ?? NO_DOCUMENTS;
+  const beingRedone = usePhotosBeingRedone(state => state.ids);
   // Once the need-you row has shown for a run it stays mounted for that run: its sentence and Undo for the last
   // decision (Use Originals, Leave Out) must outlive the photos that decision took off the row.
   const [needYouRunShown, setNeedYouRunShown] = useState<string | null>(null);
@@ -3245,7 +3247,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     firstRun: shouldShowFirstRunHint(project.documents.length),
     canKeepReady: Boolean(actions),
     // Set-aside results sit in the pinned row but are counted on their own.
-    needYou: resultPinned.filter(ref => !setAside.inEveryRun.has(ref.id)).length,
+    needYou: resultPinned.filter(ref => !setAside.inEveryRun.has(ref.id) && !beingRedone.has(ref.id)).length,
     ...(setAside.inEveryRun.size ? { setAside: setAside.inEveryRun.size } : {}),
     ...(lookThroughFirst ? { lookFirst: true } : {}),
     ...(savesOnKeep ? { keepLabel: KEPT_FILES_COPY.keepAndSave } : {}),

@@ -1,6 +1,7 @@
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import { usePhotosBeingRedone } from '@/ui/projects/photosBeingRedone';
 import type { ProjectMethodResultRow } from './projectMethodFlow';
 import type { ReviewStillHeld } from './projectMethodReviewResolve';
 import { projectMethodReasonText } from './projectMethodsCopy';
@@ -25,6 +26,7 @@ function setRun(jobId: string, photoId: string, isRunning: boolean, why: ReviewS
   if (isRunning) running.add(photoId); else running.delete(photoId);
   if (why === null) still.delete(photoId); else still.set(photoId, why);
   runs.set(jobId, { running, still });
+  usePhotosBeingRedone.setState({ ids: new Set([...runs.values()].flatMap(run => [...run.running])) });
   for (const listener of listeners) listener();
 }
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
