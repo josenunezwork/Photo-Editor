@@ -1463,6 +1463,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Export Selected's settings review, its settings model and the per-photo conversion load when an export starts.
   { chunk: 'batch-export-review', match: 'prefix', path: 'src/ui/projects/batch-export-review-lazy/' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportSettings.ts' },
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/projectExportSettings.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportNamePlanner.ts' },
   // Shared by the dialog and catalogue quick export: unpinned, Rollup gave it its own chunk that read batchExportSettings back.
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportPresets.ts' },

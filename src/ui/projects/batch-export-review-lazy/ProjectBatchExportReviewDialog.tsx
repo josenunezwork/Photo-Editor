@@ -18,7 +18,6 @@ import {
   normalizeBatchExportSettings,
   altTextTemplateNeedsLook,
   parseAltTextTemplate,
-  readRememberedBatchExportSettings,
   renderBatchExportAltText,
   rememberLookExportChoices,
   writeRememberedBatchExportSettings,
@@ -31,6 +30,7 @@ import {
   type BatchExportSettings,
   type BatchExportSourceChoice,
 } from '@/lib/library/batchExportSettings';
+import { startingExportSettings, writeProjectExportSettings } from '@/lib/library/projectExportSettings';
 import {
   addBatchExportPreset,
   applyPresetToDraft,
@@ -252,8 +252,8 @@ function resumedSeveralPresets(resume: BatchExportResume | undefined): { readonl
 }
 
 /** Replacing files is chosen for each export, so a resumed or supplied start never opens on it. */
-function startingSettings(resume: BatchExportResume | undefined, initial: BatchExportSettings | undefined): BatchExportSettings {
-  const settings = resume?.settings ?? initial ?? readRememberedBatchExportSettings();
+function startingSettings(resume: BatchExportResume | undefined, initial: BatchExportSettings | undefined, projectId: string | undefined): BatchExportSettings {
+  const settings = resume?.settings ?? initial ?? startingExportSettings(projectId);
   if (settings.conflictPolicy !== 'replace') return settings;
   const { conflictPolicy: _replace, ...rest } = settings;
   return rest;
@@ -577,7 +577,7 @@ export function ProjectBatchExportReviewDialog({
   const scopeOptions = useMemo(() => withRejectsLeftOut(suppliedScopeOptions), [suppliedScopeOptions]);
   const lookStatus = suppliedLookStatus ?? 'ready';
   const [draft, setDraft] = useState<BatchExportSettings>(() =>
-    startingSettings(resume, initialSettings),
+    startingSettings(resume, initialSettings, projectId),
   );
   const [chosenScopeId, setScopeId] = useState<BatchExportScopeId | null>(null);
   const [includeFixed, setIncludeFixed] = useState(true);
@@ -785,7 +785,7 @@ export function ProjectBatchExportReviewDialog({
 
   useEffect(() => {
     if (open) {
-      setDraft(startingSettings(resume, initialSettings));
+      setDraft(startingSettings(resume, initialSettings, projectId));
       const saved = readBatchExportPresets();
       setSavedPresets(saved);
       setSeveralIds(
@@ -1036,6 +1036,12 @@ export function ProjectBatchExportReviewDialog({
     };
   };
 
+  const remember = (settings: BatchExportSettings): BatchExportSettings => {
+    if (!projectId) return writeRememberedBatchExportSettings(settings);
+    writeProjectExportSettings(projectId, settings);
+    return normalizeBatchExportSettings(settings);
+  };
+
   const submit = (destination: BatchExportDestination, auditContext: BatchExportAuditContext | undefined) => {
     if (!mayExport) return;
     const lookOnly = lookOnlyMode;
@@ -1043,9 +1049,9 @@ export function ProjectBatchExportReviewDialog({
     // Two sizes are this screen's own settings twice, so they are remembered as one size is.
     const exportSettings = lookOnly || (presetRuns && !twoSizes)
       ? normalizeBatchExportSettings(draft)
-      : writeRememberedBatchExportSettings(draft);
+      : remember(draft);
     if (lookOnly) {
-      writeRememberedBatchExportSettings(rememberLookExportChoices(draft, readRememberedBatchExportSettings()));
+      remember(rememberLookExportChoices(draft, startingExportSettings(projectId)));
     } else if (projectId) {
       writeRememberedSeveralPresetIds(projectId, presetRuns?.map(run => run.presetId) ?? []);
     }
@@ -1717,6 +1723,7 @@ export function ProjectBatchExportReviewDialog({
               null,
               draft.includeExportListCsv === true,
               draft.includeExportAuditCsv === true,
+              draft,
             )}
           </span>
         </button>

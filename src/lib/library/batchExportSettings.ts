@@ -147,7 +147,7 @@ export function batchExportConflictPolicy(settings: { readonly conflictPolicy?: 
 }
 
 /** Replacing files is chosen for each export; a remembered or restored export never starts at 'replace'. */
-function withoutRememberedReplace(settings: BatchExportSettings): BatchExportSettings {
+export function withoutRememberedReplace(settings: BatchExportSettings): BatchExportSettings {
   if (settings.conflictPolicy !== 'replace') return settings;
   const { conflictPolicy: _replace, ...rest } = settings;
   return Object.freeze(rest);

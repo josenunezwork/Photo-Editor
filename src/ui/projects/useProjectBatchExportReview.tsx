@@ -17,6 +17,7 @@ import { useProjectPhotoLookSnapshot } from './useProjectPhotoLookStates';
 // Export Selected's settings review loads when an export is requested, not with Projects (ADR 0148).
 const ProjectBatchExportReviewDialog = retryableSurface(async () => {
   const module = await import('@/ui/projects/batch-export-review-lazy/ProjectBatchExportReviewDialog');
+  await (await import('@/lib/library/projectExportSettings')).settleOldExportSettings();
   return { default: module.ProjectBatchExportReviewDialog };
 }, 'Export Photos', 'dialog', { widthClass: 'w-[min(640px,calc(100vw-2rem))]', rows: 6, title: null });
 

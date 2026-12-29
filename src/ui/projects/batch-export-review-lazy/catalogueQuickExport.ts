@@ -23,6 +23,7 @@ import {
   type BatchExportSettings,
 } from '@/lib/library/batchExportSettings';
 import type { PhotoDecisions } from '@/lib/library/deliverables/photoStanding';
+import { readProjectExportSettings } from '@/lib/library/projectExportSettings';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { PROJECT_STATUS_BAND_COPY as COPY } from '@/ui/projects/catalogue-flow/projectStatusBandCopy';
 import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
@@ -36,7 +37,7 @@ import { exportLeftOutText } from './export-record/exportRecordCopy';
 import { exportEdgeOf, secondEdgeOf, twoSizePresets, writtenEdge } from './twoSizeExport';
 
 /**
- * The project band's one-click export: the settings the export dialog remembered last, always from the saved
+ * The project band's one-click export: the settings this project's own last export ran with, always from the saved
  * project appearance. It sits in this lazy folder so it loads with the export chunk, not with Projects (ADR 0148);
  * moved out, its static imports of export settings and naming break the install-precache fence.
  *
@@ -49,6 +50,12 @@ export function catalogueExportSettings(remembered: BatchExportSettings = readRe
   return { ...rest, sourceChoice: 'edited' };
 }
 
+/** The band's settings for this project, or null when it has none of its own: then one press opens the window. */
+export function catalogueOwnExportSettings(projectId: string): BatchExportSettings | null {
+  const own = readProjectExportSettings(projectId);
+  return own && catalogueExportSettings(own);
+}
+
 /**
  * What this project's last export ran with when it was more than one: its two sizes, or its several presets that are
  * still saved (at least two, in list order). Two sizes that have become the same are one export.
@@ -57,7 +64,8 @@ export function catalogueExportPresets(projectId: string): readonly BatchExportP
   const ids = readRememberedSeveralPresetIds(projectId);
   const secondEdge = secondEdgeOf(ids);
   if (secondEdge === null) return resolveRememberedSeveralPresets(readBatchExportPresets(), ids);
-  const settings = catalogueExportSettings();
+  const settings = catalogueOwnExportSettings(projectId);
+  if (!settings) return [];
   const edge = writtenEdge(secondEdge, settings);
   return edge === exportEdgeOf(settings) ? [] : twoSizePresets(settings, edge);
 }
@@ -110,6 +118,13 @@ export function catalogueExportLeftOut({ documents, project, decisions: { lookSt
   });
   return exportLeftOutText(changedOnly
     ? notInExport.filter(photo => photo.why === 'need-you' || photo.why === 'ready-not-kept') : notInExport);
+}
+
+/** The band's words for this project's own last export, or null when it has none. */
+export function catalogueProjectExportSummary(projectId: string, count: number): string | null {
+  const presets = catalogueExportPresets(projectId);
+  const settings = catalogueOwnExportSettings(projectId) ?? presets[0]?.settings;
+  return settings ? catalogueExportSummary(settings, count, presets) : null;
 }
 
 export interface CatalogueQuickExportRequest {
@@ -238,7 +253,8 @@ export function catalogueQuickExport(request: CatalogueQuickExportRequest): Conf
       ...(auditContext ? { auditContext } : {}),
     };
   }
-  const settings = request.settings ?? catalogueExportSettings();
+  const settings = request.settings ?? (request.projectId ? catalogueOwnExportSettings(request.projectId) : catalogueExportSettings());
+  if (!settings) return null;
   const names = planSingleQuickExportNames(
     exportable, namingUniverse, projectName, settings, preserveCatalogueSequence, request.lastExportedNames,
   );
@@ -253,3 +269,5 @@ export function catalogueQuickExport(request: CatalogueQuickExportRequest): Conf
     ...(auditContext ? { auditContext } : {}),
   };
 }
+
+export { settleOldExportSettings } from '@/lib/library/projectExportSettings';

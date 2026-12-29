@@ -2472,9 +2472,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     const originals = [...originalIds];
     let refuse = () => actions.showToast(PROJECT_DOCUMENT_SELECTION_COPY.stopped, 'error');
     try {
-      const [{ lookBatchExportSettings }, { createProjectMethodGroupDecisions }, decisionModel,
+      const [lookSettings, { createProjectMethodGroupDecisions }, decisionModel,
         { projectMethodRowsFromItems }, { automationJobsDatabase }, { PROJECT_METHOD_GROUP_DECISION_COPY }] = await Promise.all([
-        import('@/lib/library/batchExportSettings'),
+        import('@/lib/library/projectExportSettings').then(module => module.loadLookExportSettings(project.id, hasTransparency)),
         import('./project-methods-lazy/projectMethodGroupDecisions'),
         import('./project-methods-lazy/projectMethodNeedCheckModel'),
         import('./project-methods-lazy/projectMethodFlow'),
@@ -2531,7 +2531,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       const going = captured.photos.filter(photo => photoFixKinds.get(photo.ref.id) !== 'left-out');
       const label = PROJECT_METHOD_GROUP_DECISION_COPY.exportScope(lookName, going.filter(photo => 'originalDecision' in photo.disposition).length);
       exportReturnRef.current = returnToReview;
-      if (!reviewSelectedExport(captured.photos.map(photo => photo.ref), lookBatchExportSettings(hasTransparency), lookName, label, guard)) {
+      if (!reviewSelectedExport(captured.photos.map(photo => photo.ref), lookSettings, lookName, label, guard)) {
         exportReturnRef.current = null;
         if (going.length > 0) refuse();
         return;
@@ -3355,13 +3355,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       documents: quickExportDocuments, project: project.documents, decisions: photoDecisions, changedOnly: quickExportKind === 'export-changed',
     }) : null, [photoDecisions, photoLookSnapshot.status, project.documents, quickExportCode, quickExportDocuments, quickExportKind]);
   // Read on each render (one small local read): the export dialog rewrites the remembered settings when it confirms.
-  const quickExport = quickExportCode && quickExportKind && quickExportDocuments.length > 0 ? {
+  const quickExportSummary = quickExportCode && quickExportKind ? quickExportCode.catalogueProjectExportSummary(project.id, quickExportDocuments.length) : null;
+  const quickExport = quickExportSummary !== null && quickExportDocuments.length > 0 ? {
     count: quickExportDocuments.length,
-    summary: [quickExportLeftOut, quickExportCode.catalogueExportSummary(
-      quickExportCode.catalogueExportSettings(),
-      quickExportDocuments.length,
-      quickExportCode.catalogueExportPresets(project.id),
-    )].filter(Boolean).join(' · '),
+    summary: [quickExportLeftOut, quickExportSummary].filter(Boolean).join(' · '),
     split: PROJECT_STATUS_BAND_COPY.exportSplit(exportSplit(quickExportDocuments, photoDecisions)),
   } : null;
   const unsavedPhotoIdsNow = () => {
@@ -4202,9 +4199,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             return ref && ref.source.kind !== 'placeholder' ? [ref] : [];
           });
           if (refs.length === 0) return;
-          void import('@/lib/library/batchExportSettings').then(({ lookBatchExportSettings }) => {
+          void import('@/lib/library/projectExportSettings').then(module => module.loadLookExportSettings(project.id, hasTransparency)).then(settings => {
             exportReturnRef.current = returnToReview;
-            if (!reviewSelectedExport(refs, lookBatchExportSettings(hasTransparency), lookName)) exportReturnRef.current = null;
+            if (!reviewSelectedExport(refs, settings, lookName)) exportReturnRef.current = null;
           });
         } : undefined}
         onOpenInAsk={openPhotoInAsk ? refId => { if (openPhotoInAsk(refId)) setMethodsOpen(null); } : undefined} /></Suspense> : null}
