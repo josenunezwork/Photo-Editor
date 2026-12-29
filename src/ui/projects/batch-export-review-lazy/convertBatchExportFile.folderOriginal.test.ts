@@ -53,7 +53,7 @@ function fakeFolders(reply: { bytes?: Uint8Array; code?: DesktopErrorCode; grant
 }
 
 function grantedHandle(bytes: Uint8Array, name: string) {
-  const getFile = vi.fn(async () => new File([bytes.slice()], name, { type: 'image/png' }));
+  const getFile = vi.fn(async () => new File([bytes.slice()], name, { type: 'image/png', lastModified: 0 }));
   const handle = { kind: 'file', name, queryPermission: async () => 'granted', requestPermission: async () => 'granted', getFile };
   return { handle: handle as unknown as FileSystemFileHandle, getFile };
 }

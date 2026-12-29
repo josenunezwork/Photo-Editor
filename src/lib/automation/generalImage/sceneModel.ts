@@ -67,9 +67,7 @@ export {
   refineMaskToNativeRoi,
 } from './sceneModelAnalysis';
 export {
-  parseSceneModelDescription,
   formatSceneModelSummary,
-  SCENE_MODEL_DESCRIPTION_LIMITS,
 } from './sceneModelProtocol';
 export {
   DEFAULT_MATTE_BAND_PX,

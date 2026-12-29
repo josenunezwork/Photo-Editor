@@ -18,6 +18,7 @@ import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { probeImageMetadataDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import { inspectPlainPngBase64, probeStillLogoHeader } from '@/lib/image/plainPng';
 import { canDecodePngWithoutColorConversion, decodePngPixels } from '@/lib/image/pngDecoder';
+import { uprightImageSource } from '@/lib/image/uprightImageSource';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { Rect, Size } from '@/lib/marketplace/types';
 import { parseHexBackgroundColor, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
@@ -35,7 +36,7 @@ async function decodeBitmapToRgba(blob: Blob, maxEdge?: number): Promise<BrandMa
   if (typeof createImageBitmap !== 'function') return null;
   let bitmap: ImageBitmap;
   try {
-    bitmap = await createImageBitmap(blob);
+    bitmap = await createImageBitmap(await uprightImageSource(blob));
   } catch {
     return null;
   }

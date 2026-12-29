@@ -16,7 +16,7 @@ import {
   resolveBrowserCapabilitySandboxFactory,
 } from '@/lib/automation/generalImage/methodCapabilitySessions';
 import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/capability/capabilityProof';
-import { deriveLocalSubjectEvidence, validateLocalMethodMarkEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
+import { deriveLocalSubjectEvidence, methodRequiresSubject, validateLocalMethodMarkEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
 import type {
   LocalMethodAppliedCapability,
   LocalMethodCapabilitySessionHandle,
@@ -32,6 +32,8 @@ import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/
 import { createProjectMethodSubmission, indexProjectMethodHeads, projectMethodHeadCurrentIndexed, requireCurrentProjectLook, type ProjectMethodEnqueueRequest } from '@/lib/automation/project/jobs/projectMethodPlan';
 import { MAX_PROJECT_METHOD_RUN_TARGETS, MAX_PROJECT_METHOD_TARGETS, projectMethodChunkEnd, projectMethodResultSize, type ProjectMethodScope, type ProjectMethodSourceHead, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { PROJECT_METHOD_COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
+import { shownOutlineEvidence } from '@/lib/automation/project/jobs/shownOutlineEvidence';
+import { readShownOutline } from '@/lib/library/shownOutlineStore';
 import { projectMethodItemHasStaleLook } from '@/lib/automation/project/jobs/projectMethodStaleResult';
 import { ProjectMethodSourceError, type ProjectMethodReadPermission } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import type { AutomationJobItem, AutomationJobSubmission } from '@/lib/automation/project/jobs/types';
@@ -179,6 +181,7 @@ export async function tryProjectMethodOnSamples(project: LibraryProject, version
   markLearningDocuments?: readonly LibraryDocumentRef[], onMarkSetLearned?: (learned: BrandMarkSet | null) => void,
   openCapabilitySandbox?: CapabilitySandboxFactory): Promise<ProjectSampleTrial[]> {
   await requireCurrentProjectLook(version);
+  const { definition } = version;
   const trials: ProjectSampleTrial[] = [];
   let learnedMarkSet: BrandMarkSet | null | undefined = markSet;
   let markLearningFailed = false;
@@ -247,8 +250,10 @@ export async function tryProjectMethodOnSamples(project: LibraryProject, version
         const sourceWithMark = markEvidence ? { ...source, markEvidence } : source;
         // Samples see the same on-device subject evidence the batch run will, so the proof describes the run.
         const refusalsBefore = objectModelRefusals();
+        const shown = witness && definition.schema === 'general-image-method-v6' && methodRequiresSubject(definition.artifact)
+          ? await readShownOutline({ projectId: project.id, projectCreatedAt: project.createdAt, photoId: refId }, witness) : null;
         const evidence = witness
-          ? await (capabilityRunOptions
+          ? shown ? shownOutlineEvidence(sourceWithMark, witness.pixelDigest, shown) : await (capabilityRunOptions
               ? subjectEvidence?.(version.definition, sourceWithMark, signal, capabilityRunOptions)
               : subjectEvidence?.(version.definition, sourceWithMark, signal))
           : undefined;

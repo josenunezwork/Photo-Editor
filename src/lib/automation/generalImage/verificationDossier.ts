@@ -123,7 +123,3 @@ export function buildVerificationDossier(input: VerificationDossierInput): Verif
   }
   return Object.freeze({ lines: Object.freeze(lines.length > 1 ? lines : []), hotspots: Object.freeze(hotspots) });
 }
-
-/** Characters the dossier adds to the review text (lines joined by newlines). */
-export const verificationDossierChars = (dossier: VerificationDossier) =>
-  dossier.lines.reduce((total, line, index) => total + line.length + (index ? 1 : 0), 0);

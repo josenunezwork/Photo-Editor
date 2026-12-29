@@ -442,7 +442,6 @@ export const ORPHANED_JSDOC_BACKLOG: Readonly<Record<string, number>> = {
  */
 export const DIRECTIVE_REASON_BACKLOG: Readonly<Record<string, number>> = {
   'src/engine/boundedGeometryCheckpoint.ts': 1,
-  'src/lib/automation/agent/run/agentRunReceipt.ts': 1,
   'src/lib/text/text.legacy.fixture.ts': 1,
   'src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx': 2,
   'src/ui/automation/agentRun/generalImage/GeneralImageTaskEntry.tsx': 4,

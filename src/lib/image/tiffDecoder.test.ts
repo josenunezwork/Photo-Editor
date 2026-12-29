@@ -597,7 +597,7 @@ describe('decodeTiff with an embedded ICC profile (review round 1)', () => {
     expect(plain.warnings).toEqual([]);
     expect(tagged.warnings).toHaveLength(1);
     expect(tagged.warnings[0]).toMatch(/color profile .*not applied/i);
-    expect(tagged.colourProfile).toBe('ignored'); // a CMYK profile is a LUT profile: tiffIcc falls back
+    expect(tagged.colourProfile).toBe('ignored'); // a header without a table
     expect([...tagged.data]).toEqual([...plain.data]); // same pixels: the profile is not applied
 
     expect(extractColorProfileFromBytes(plainBytes).summary).toEqual(UNMANAGED_PROFILE);
@@ -605,6 +605,52 @@ describe('decodeTiff with an embedded ICC profile (review round 1)', () => {
     expect(extracted.data).toBeNull(); // not carried as the document's profile: its pixels were not converted
     expect(extracted.summary).toMatchObject({ name: 'Embedded profile not applied (treated as sRGB)', colorSpace: 'CMYK', byteLength: 560 });
     expect(extracted.summary.name).not.toBe(UNMANAGED_PROFILE.name);
+  });
+});
+
+describe('decodeTiff CMYK profile', () => {
+  // Two grid points per ink: paper is white, any full ink L* 0, except cyan alone, which is Lab(60, -40, -40).
+  function cmykProfile(): Uint8Array {
+    const table = new Uint8Array(48 + 256 * 4 + 16 * 3 + 256 * 3);
+    table.set([0x6d, 0x66, 0x74, 0x31, 0, 0, 0, 0, 4, 3, 2]); // 'mft1', 4 inks, 3 channels, 2 points
+    for (const at of [48, 304, 560, 816, 1120, 1376, 1632]) for (let level = 0; level < 256; level += 1) table[at + level] = level;
+    for (let node = 0; node < 16; node += 1) table.set(node === 0 ? [255, 128, 128] : node === 8 ? [153, 88, 88] : [0, 128, 128], 1072 + node * 3);
+    const icc = new Uint8Array(144 + table.length);
+    const view = new DataView(icc.buffer);
+    icc.set(new TextEncoder().encode('CMYKLab '), 16);
+    icc.set(new TextEncoder().encode('acsp'), 36);
+    view.setUint32(128, 1);
+    icc.set(new TextEncoder().encode('A2B0'), 132);
+    view.setUint32(136, 144);
+    view.setUint32(140, table.length);
+    icc.set(table, 144);
+    return icc;
+  }
+
+  it('reads the inks through the profile table, at 8 and 16 bits, and says so', async () => {
+    const icc = cmykProfile();
+    const fields = (bits: number): RawField[] => [[256, 4, [4]], [257, 4, [1]], [258, 3, [bits, bits, bits, bits]], [259, 3, [1]], [262, 3, [5]], [273, 4, [8]], [277, 3, [4]], [278, 4, [1]], [279, 4, [bits * 2]], [34675, 7, icc]];
+    // Paper, full cyan, full black, half cyan.
+    const inks = [0, 0, 0, 0, 255, 0, 0, 0, 0, 0, 0, 255, 128, 0, 0, 0];
+    const eight = rawTiff(fields(8), new Uint8Array(inks));
+    // Lab(60, -40, -40) and Lab(80, -20, -20), halfway to paper, as LittleCMS gives them in sRGB.
+    const expected = [255, 255, 255, 0, 165, 214, 0, 0, 0, 134, 210, 235];
+    const near = (data: ArrayLike<number>, unit: number) => {
+      for (let i = 0; i < 12; i += 1) expect(Math.abs(data[Math.floor(i / 3) * 4 + (i % 3)]! / unit - expected[i]!)).toBeLessThan(2);
+    };
+    const decoded = decodeTiff(eight);
+    expect([decoded.colourProfile, decoded.warnings]).toEqual(['applied', []]);
+    near(decoded.data, 1);
+    near(decodeTiffDeep(rawTiff(fields(16), new Uint8Array(inks.flatMap((ink) => [ink, ink])))).data, 257);
+    const { extractColorProfileFromBytes } = await import('./colorProfile');
+    expect(extractColorProfileFromBytes(eight).summary).toMatchObject({ source: 'embedded', colorSpace: 'CMYK' });
+  });
+
+  it('keeps the plain reading when the table is cut short', () => {
+    const icc = cmykProfile().subarray(0, -1);
+    const base: RawField[] = [[256, 4, [1]], [257, 4, [1]], [258, 3, [8, 8, 8, 8]], [259, 3, [1]], [262, 3, [5]], [273, 4, [8]], [277, 3, [4]], [278, 4, [1]], [279, 4, [4]], [34675, 7, icc]];
+    const decoded = decodeTiff(rawTiff(base, new Uint8Array([255, 0, 0, 0])));
+    expect([decoded.colourProfile, ...decoded.data]).toEqual(['ignored', 0, 255, 255, 255]);
   });
 });
 

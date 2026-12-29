@@ -1,4 +1,5 @@
 import type { LibraryProject } from '@/lib/library/types';
+import { productSheetForCopy } from './copiedPhotoProducts';
 
 export interface ProjectSubsetRequest {
   readonly sourceProjectId: string;
@@ -44,8 +45,9 @@ export function createProjectSubset(request: ProjectSubsetRequest, ports: Projec
       documents.push({ ...document, id: member.destinationId });
     }
     const now = Date.now();
+    const productSheet = productSheetForCopy(source, documents);
     const project: LibraryProject = { id: request.destinationId, name: request.name.trim(),
-      createdAt: now, updatedAt: now, documents };
+      createdAt: now, updatedAt: now, documents, ...(productSheet ? { productSheet } : {}) };
     return { status: 'created', project: insert(project, request.destinationIncarnation) };
   });
 }

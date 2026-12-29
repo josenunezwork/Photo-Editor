@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { encodeGeneralImagePixels } from './pixels';
-import { parseGeneralImageAssets, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageProposal, parseGeneralImageProposalForRole, parseGeneralImageRegionChainRequest, parseGeneralImageRegionRequest, parseGeneralImageRegionResult, parseGeneralImageServiceRequest, parseGeneralImageServiceResult } from './protocol';
+import { parseGeneralImageAssets, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageProposal, parseGeneralImageProposalForRole, parseGeneralImageRegionChainRequest, parseGeneralImageRegionRequest, parseGeneralImageServiceRequest, parseGeneralImageServiceResult } from './protocol';
 import { GENERAL_IMAGE_PROTOCOL } from './types';
 import { parseGeneralImageRegionReference, parseGeneralImageRegionResource } from './regionProtocol';
 const source = { ...encodeGeneralImagePixels(1, 1, new Uint8Array([20, 30, 40, 1]))!, id: 'source', role: 'source', name: 'Photo' };
@@ -231,16 +231,6 @@ describe('general image protocol', () => {
     expect(parseGeneralImageModelRequest({ ...base, regions: [region], previews: [preview] })?.previews).toHaveLength(1);
     expect(parseGeneralImageModelRequest({ ...base, regions: [region], previews: [{ ...preview, assetId: 'orphan' }] })).toBeNull();
     expect(parseGeneralImageModelRequest({ ...base, shareEvidence: false, regions: [region], previews: [] })).toBeNull();
-  });
-  it('keeps region transport source-bound and leaves overlay rendering local', () => {
-    const alpha = btoa(String.fromCharCode(255));
-    const region = { id: 'region-1', taskId: 'task-1', intentEpoch: 2, sourceAssetId: 'source', sourceSha256: 'a'.repeat(64), maskSha256: 'b'.repeat(64), width: 1, height: 1, provenance: 'model', modelId: 'sam3.1-multiplex', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, score: 0.8, scoreKind: 'predicted-iou', parentIds: [], overlayPreviewId: 'source' };
-    expect(parseGeneralImageRegionResult({ regions: [{ ...region, alpha8Base64: alpha }], outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false } })).toMatchObject({ regions: [{ id: 'region-1' }] });
-    expect(parseGeneralImageRegionResult({ regions: [{ ...region, alpha8Base64: alpha }], outcome: { kind: 'instances', matchedCount: 3, returnedCount: 1, hasMore: false } })).toBeNull();
-  });
-  it('treats a text no-match as a valid result while retaining truncation facts', () => {
-    expect(parseGeneralImageRegionResult({ regions: [], outcome: { kind: 'instances', matchedCount: 0, returnedCount: 0, hasMore: false } })).toEqual({ regions: [], outcome: { kind: 'instances', matchedCount: 0, returnedCount: 0, hasMore: false } });
-    expect(parseGeneralImageRegionResult({ regions: [], outcome: { kind: 'instances', matchedCount: 7, returnedCount: 0, hasMore: true } })).toEqual({ regions: [], outcome: { kind: 'instances', matchedCount: 7, returnedCount: 0, hasMore: true } });
   });
   it('keeps inverse and occluder regions raw so later dispatch can apply protection', () => {
     const inverse = { kind: 'derive', operation: 'invert', regionIds: ['subject'] };

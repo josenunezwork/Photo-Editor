@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { libraryThumbnailReference } from '@/lib/library/documentThumbnailStore';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { createProjectSubset } from './projectSubsetActions';
 import { appendProjectCollection, type ProjectCollectionAppendRequest } from './projectCollectionAppendActions';
 
 function ref(projectId: string, id: string): LibraryDocumentRef {
@@ -27,4 +28,23 @@ it('confirms a lost-response append whose copied thumbnails were stored under th
   });
 
   expect(result).toEqual({ status: 'added', project: stored, recovered: true });
+});
+
+it('brings the details of the copied photos’ products, and never writes over those of the destination', async () => {
+  const inFamily = (id: string, family: string): LibraryDocumentRef => ({ ...ref('source', id), productFamily: { kind: 'family', id: family, label: family } });
+  const mug = { id: 'mug', name: 'Mug', code: 'M-1', note: 'Photograph the handle again' };
+  const source: LibraryProject = { id: 'source', name: 'Source', createdAt: 1, updatedAt: 2, documents: [inFamily('a', 'mug'), inFamily('b', 'vase')],
+    productSheet: { version: 1, shots: [{ id: 'box', label: 'In its box' }], products: [mug, { id: 'vase', name: 'Vase' }, { id: 'lamp', name: 'Lamp' }] } };
+
+  const part = await createProjectSubset({ sourceProjectId: 'source', sourceIncarnation: 'i', destinationId: 'part', destinationIncarnation: 'p', name: 'Part',
+    members: [{ sourceId: 'a', destinationId: 'a2' }] }, { transact: async work => work([source], () => 'i', project => project) });
+  expect(part).toMatchObject({ status: 'created', project: { productSheet: { version: 1, shots: [{ id: 'box', label: 'In its box' }], products: [mug] } } });
+
+  const own = { id: 'vase', name: 'My vase', code: 'V-9' };
+  const target: LibraryProject = { id: 'target', name: 'Target', createdAt: 1, updatedAt: 2, documents: [], productSheet: { version: 1, products: [own] } };
+  const added = await appendProjectCollection({ sourceProjectId: 'source', sourceIncarnation: 'i',
+    destination: { id: 'target', name: 'Target', count: 0, createdAt: 1, updatedAt: 2, eligible: true, incarnation: 'i', documentIds: [] },
+    members: [{ sourceId: 'a', destinationId: 'a3' }, { sourceId: 'b', destinationId: 'b3' }] },
+  { transact: async work => work([source, target], [], () => 'i', project => project), read: async () => null });
+  expect(added).toMatchObject({ status: 'added', project: { productSheet: { version: 1, products: [own, mug] } } });
 });

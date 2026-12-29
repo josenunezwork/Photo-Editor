@@ -2,7 +2,7 @@ import { APP_SHORT_NAME } from '@/lib/brand';
 import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { PROJECT_RUN_STATUS_COPY } from '@/ui/projects/projectRunStatusCopy';
 
-export type ProjectMethodUnreadableSource = { readonly title: string; readonly state: 'missing' | 'no-access' | 'unreadable' };
+export type ProjectMethodUnreadableSource = { readonly title: string; readonly state: 'missing' | 'no-access' | 'replaced' | 'unreadable' };
 
 const NAMED = 3;
 
@@ -17,6 +17,7 @@ function unreadableSummary(sources: readonly ProjectMethodUnreadableSource[]): s
   return [
     ...part('missing', count => count === 1 ? 'is missing' : 'are missing', ' (moved or deleted)'),
     ...part('no-access', count => count === 1 ? 'needs access again' : 'need access again'),
+    ...part('replaced', count => count === 1 ? 'has another file now' : 'have other files now', ' (replaced after they were added)'),
     ...part('unreadable', () => 'couldn’t be read'),
   ].join('. ');
 }

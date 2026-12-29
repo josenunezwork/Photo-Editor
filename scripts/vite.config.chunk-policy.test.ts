@@ -237,30 +237,6 @@ const PLANNER_TOOL_SOURCES = [
 const SHARED_SOURCE_OVERRIDES: Readonly<Record<string, string>> = {
   ...Object.fromEntries(AGENT_LEAF_SOURCE_PATHS.map(path => [path, 'agent-leaf'])),
   ...Object.fromEntries(AGENT_PROJECT_CONTRACT_SOURCE_PATHS.map(path => [path, 'agent-project'])),
-  'src/lib/automation/provider/agentBrowserProviderTurn.ts': 'agent-provider',
-  'src/lib/automation/provider/boundedJsonResponse.ts': 'agent-provider',
-  'src/lib/automation/provider/geminiNodeTransport.ts': 'agent-provider',
-  'src/lib/automation/provider/hostedAgentTurnLimits.ts': 'agent-provider',
-  'src/lib/automation/provider/openaiNodeTransport.ts': 'agent-provider',
-  'src/engine/ops/layerEffectCacheBudget.ts': 'worker-codec-core',
-  'src/lib/automation/agent/trust/agentAuthorityProfile.ts': 'worker-codec-core',
-  'src/lib/automation/core/canonicalJson.ts': 'worker-codec-core',
-  'src/lib/automation/core/digest.ts': 'worker-codec-core',
-  'src/lib/automation/core/exactData.ts': 'worker-codec-core',
-  'src/lib/document/documentTabs.ts': 'worker-codec-core',
-  'src/lib/homography.ts': 'worker-codec-core',
-  'src/lib/image/documentColorSettings.ts': 'worker-codec-core',
-  'src/lib/layer/layerQuad.ts': 'worker-codec-core',
-  'src/lib/layer/layerTransform.ts': 'worker-codec-core',
-  'src/lib/platform/indexedDb.ts': 'worker-codec-core',
-  'src/lib/project/projectFileKinds.ts': 'worker-codec-core',
-  'src/lib/retainedBufferBytes.ts': 'worker-codec-core',
-  'src/model/EmbeddedSource.ts': 'worker-codec-core',
-  'src/model/Layer.ts': 'worker-codec-core',
-  'src/model/LutAsset.ts': 'worker-codec-core',
-  'src/model/Selection.ts': 'worker-codec-core',
-  'src/lib/automation/core/budgets.ts': 'worker-codec-core',
-  'src/lib/automation/guards.ts': 'worker-codec-core',
   'src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts': 'agent-preparation-shared',
 };
 
@@ -373,7 +349,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     for (const path of [
       'src/tools/select/fuzzy.ts',
       'src/lib/automation/agent/agentImageInspection.ts',
-      'src/lib/automation/agent/selection/agentColorRangeSelection.ts',
     ]) {
       expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain(path);
     }
@@ -714,7 +689,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
 
   it('keeps the native text executor and its Agent-only shared leaves in the existing Agent root', () => {
     const sources = [
-      'src/lib/automation/agent/recipe/agentTextContentUpdateExecution.ts',
       'src/lib/automation/agent/recipe/agentRecipeActionLimits.ts',
       'src/lib/automation/agent/recipe/agentTextContentUpdate.ts',
       'src/ui/canvas/agent/creativePartnerSelectionContext.ts',
@@ -1190,11 +1164,6 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/automationRuntime/generalImage/sceneRoleMetrics.ts': ['agent-image-program', 'agent-image-task'],
   'src/automationRuntime/generalImage/secondDraftRepeat.ts': ['agent-image-program', 'agent-image-task'],
   'src/automationRuntime/generalImage/wholePhotoStop.ts': ['agent-image-core', 'agent-image-task'],
-  'src/engine/ops/layerEffectCacheBudget.ts': ['worker-codec-core', 'editor-core'],
-  'src/lib/automation/agent/agentExportRequest.ts': ['agent-leaf', 'agent-run'],
-  'src/lib/automation/agent/agentPolicyFeedback.ts': ['agent-leaf', 'agent-run'],
-  'src/lib/automation/agent/agentRunProtocol.ts': ['agent-leaf', 'agent-run'],
-  'src/lib/automation/agent/agentToolSurface.ts': ['agent-leaf', 'agent-run'],
   'src/lib/automation/agent/creative/candidateDerivationDirectionsV1.ts': ['agent-project', 'agent-ask-rules'],
   'src/lib/automation/agent/creative/candidateDerivationSeriesV1.ts': ['agent-project', 'agent-ask-rules'],
   'src/lib/automation/agent/creative/candidateInitialDocumentV1.ts': ['agent-project', 'agent-ask-rules'],
@@ -1290,19 +1259,6 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/agent/creativePartner/spellingRepair.ts': ['agent-leaf', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/treatmentMapping.ts': ['agent-leaf', 'agent-ask-rules'],
   'src/lib/automation/agent/execution/agentCanonicalDocumentAfter.ts': ['agent-project', 'agent-run'],
-  'src/lib/automation/agent/layer/agentAdjustmentDocumentMutation.ts': ['agent-project', 'agent-run'],
-  'src/lib/automation/agent/layer/agentEffectDocumentMutation.ts': ['agent-project', 'agent-run'],
-  'src/lib/automation/agent/layer/agentLayerPropertiesDocumentMutation.ts': ['agent-project', 'agent-run'],
-  'src/lib/automation/agent/layer/agentLayerTransform.ts': ['agent-leaf', 'agent-run'],
-  'src/lib/automation/agent/recipe/agentRecipeActions.ts': ['agent-leaf', 'agent-run'],
-  'src/lib/automation/agent/review/agentProposalPreviewDocument.ts': ['agent-project', 'agent-run'],
-  'src/lib/automation/agent/trust/agentAuthorityProfile.ts': ['worker-codec-core', 'editor-core'],
-  'src/lib/automation/agent/trust/agentExportAuthority.ts': ['agent-leaf', 'agent-run'],
-  'src/lib/automation/core/agentTurnWireBudget.ts': ['agent-leaf', 'agent-run'],
-  'src/lib/automation/core/budgets.ts': ['worker-codec-core', 'AutomationRoot'],
-  'src/lib/automation/core/canonicalJson.ts': ['worker-codec-core', 'editor-core'],
-  'src/lib/automation/core/digest.ts': ['worker-codec-core', 'editor-core'],
-  'src/lib/automation/core/exactData.ts': ['worker-codec-core', 'editor-core'],
   'src/lib/automation/generalImage/approvedReferences.ts': ['project-method-contracts', 'agent-image-core'],
   'src/lib/automation/generalImage/areaEdit.ts': ['agent-pixel-math', 'agent-image-core'],
   'src/lib/automation/generalImage/assetPlacement.ts': ['agent-image-program', 'agent-image-core'],
@@ -1415,7 +1371,6 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/detailTransfer.ts': ['agent-image-kernels', 'agent-image-core'],
   'src/lib/automation/generalImage/diagnosticCandidateProtocol.ts': ['project-method-contracts', 'agent-image-core'],
   'src/lib/automation/generalImage/diagnosticCandidateTypes.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/diagnosticRasterDigest.ts': ['project-method-contracts', 'agent-image-core'],
   'src/lib/automation/generalImage/diagnosticRasterProtocol.ts': ['project-method-contracts', 'agent-image-core'],
   'src/lib/automation/generalImage/diagnosticRasterTypes.ts': ['project-method-contracts', 'agent-image-core'],
   'src/lib/automation/generalImage/directPicture.ts': ['agent-leaf', 'agent-image-core'],
@@ -1618,7 +1573,6 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/sources/index.ts': ['agent-image-program', 'agent-image-core'],
   'src/lib/automation/generalImage/sources/inpaintSource.ts': ['agent-image-core', 'agent-image-program'],
   'src/lib/automation/generalImage/sources/layerSourceComposite.ts': ['agent-image-core', 'agent-image-program'],
-  'src/lib/automation/generalImage/sources/miganSource.ts': ['agent-image-program', 'agent-image-core'],
   'src/lib/automation/generalImage/sources/missedSiblingHotspots.ts': ['agent-image-program', 'agent-image-core'],
   'src/lib/automation/generalImage/sources/missedSiblingProtection.ts': ['agent-image-program', 'agent-image-core'],
   'src/lib/automation/generalImage/sources/nearMissRefinement.ts': ['agent-image-program', 'agent-image-core'],
@@ -1653,16 +1607,9 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/wholePhotoScaleWorkerClient.ts': ['agent-image-program', 'agent-image-core'],
   'src/lib/automation/generalImage/workingInputProtocol.ts': ['project-method-contracts', 'agent-image-core'],
   'src/lib/automation/generalImage/workingInputTypes.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/guards.ts': ['worker-codec-core', 'AutomationRoot'],
   'src/lib/automation/project/record/engineSendEvents.ts': ['agent-leaf', 'project-record'],
   'src/lib/automation/project/record/recordPrimitives.ts': ['agent-leaf', 'project-record'],
   'src/lib/automation/project/record/sampleOrder.ts': ['agent-leaf', 'project-record'],
-  'src/lib/automation/provider/agentBrowserProviderTurn.ts': ['agent-provider', 'agent-run'],
-  'src/lib/automation/provider/boundedJsonResponse.ts': ['agent-provider', 'agent-run'],
-  'src/lib/automation/provider/geminiNodeTransport.ts': ['agent-provider', 'agent-run'],
-  'src/lib/automation/provider/hostedAgentTurnLimits.ts': ['agent-provider', 'agent-run'],
-  'src/lib/automation/provider/openaiNodeTransport.ts': ['agent-provider', 'agent-run'],
-  'src/lib/document/documentTabs.ts': ['worker-codec-core', 'editor-core'],
   'src/lib/export/pngSizePack/admission.ts': ['codec-worker-pack', 'image-size-pack'],
   'src/lib/export/pngSizePack/baselineJpeg.ts': ['codec-worker-pack', 'image-size-pack'],
   'src/lib/export/pngSizePack/contract.ts': ['codec-worker-pack', 'image-size-pack'],
@@ -1675,12 +1622,8 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/export/srgbProfile.ts': ['image-codecs', 'flat-export-writers'],
   'src/lib/export/tiff.ts': ['image-codecs', 'flat-export-writers'],
   'src/lib/export/tiff16.ts': ['image-codecs', 'flat-export-writers'],
-  'src/lib/homography.ts': ['worker-codec-core', 'editor-core'],
   'src/lib/image/colorProfile.ts': ['look-photo-analysis', 'image-open'],
-  'src/lib/image/documentColorSettings.ts': ['worker-codec-core', 'editor-core'],
   'src/lib/image/srgbSource.ts': ['image-file-headers', 'image-open'],
-  'src/lib/layer/layerQuad.ts': ['worker-codec-core', 'editor-core'],
-  'src/lib/layer/layerTransform.ts': ['worker-codec-core', 'editor-core'],
   'src/lib/marketplace/backdropSampler.ts': ['agent-image-kernels', 'marketplace-batch'],
   'src/lib/marketplace/brandMarks.ts': ['project-method-engine', 'marketplace-batch'],
   'src/lib/marketplace/busySceneCutout.ts': ['segmentation-worker-math', 'marketplace-batch'],
@@ -1761,14 +1704,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/pixelOps/stippleDots.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/totalVariation.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/xdog.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
-  'src/lib/platform/indexedDb.ts': ['worker-codec-core', 'editor-core'],
-  'src/lib/project/projectFileKinds.ts': ['worker-codec-core', 'editor-core'],
-  'src/lib/retainedBufferBytes.ts': ['worker-codec-core', 'editor-core'],
   'src/lib/selection/subjectBackgroundFill.ts': ['set-photo-math', 'marketplace-batch'],
-  'src/model/EmbeddedSource.ts': ['worker-codec-core', 'editor-core'],
-  'src/model/Layer.ts': ['worker-codec-core', 'editor-core'],
-  'src/model/LutAsset.ts': ['worker-codec-core', 'editor-core'],
-  'src/model/Selection.ts': ['worker-codec-core', 'editor-core'],
   'src/ui/automation/agentRun/AgentProjectBriefEditor.tsx': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskBeforePreview.tsx': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskCropDraftOverlay.tsx': ['agent-ask-surfaces', 'agent-run'],
@@ -2267,15 +2203,20 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopEmbeddedSourceEnvelope.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopEmbeddedSources.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopAiMark.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopRoom.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopAdjustmentImport.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopAdjustments.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopSpecialLayers.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextImportFidelity.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextExport.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopShownLayers.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopColorModes.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopFillLayer.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopMixing.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopMaskExport.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopOnePicture.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopReadingLoss.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopStoredPicture.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopUnpacking.ts' },
   { chunk: 'photoshop-vendor', match: 'exact', path: 'src/lib/project/psdCompressionAdapter.ts' },
   { chunk: 'gpu-paint', match: 'exact', path: 'src/engine/gpuPaint.ts' },
@@ -2502,7 +2443,6 @@ const PROJECT_AUTOMATION_SOURCES: readonly string[] = [
   'src/ui/automation/applyRecordedSteps/projectAutomationSelection.ts',
   'src/lib/automation/provider/localPlanningFailure.ts',
   'src/lib/automation/project/memory/procedureSkillRetrieval.ts',
-  'src/lib/automation/agent/local/agentLocalRegionHandoff.ts',
   'src/lib/automation/spatial/regionSuggestionText.ts',
   'src/ui/automation/shared/BatchTreatmentJourney.tsx',
   'src/lib/automation/project/projectVisualAnalysis.ts',
@@ -2510,18 +2450,6 @@ const PROJECT_AUTOMATION_SOURCES: readonly string[] = [
   'src/ui/automation/jobs/automationCurrentRunCopy.ts',
   'src/ui/automation/applyRecordedSteps/ProjectAutomationWorkspace.tsx',
   'src/ui/automation/jobs/AutomationCurrentRun.tsx',
-  'src/lib/automation/project/projectIntentTreatmentHandoff.ts',
-  'src/lib/automation/spatial/localSpatialReview.ts',
-  'src/lib/automation/spatial/regionSuggestionProvenance.ts',
-  'src/lib/automation/spatial/regionalBlurFullResolutionIntegrity.ts',
-  'src/lib/automation/spatial/spatialCleanup.ts',
-  'src/lib/automation/spatial/spatialCleanupReceiptExport.ts',
-  'src/lib/automation/spatial/spatialTreatment.ts',
-  'src/lib/automation/spatial/spatialTreatmentReceiptExport.ts',
-  'src/lib/automation/spatial/spatialTreatmentReceiptExportV3.ts',
-  'src/lib/automation/spatial/spatialTreatmentReceiptExportV4.ts',
-  'src/lib/automation/spatial/spatialTreatmentV3.ts',
-  'src/lib/automation/spatial/spatialTreatmentV4.ts',
 ];
 
 const AGENT_PROVIDER_SOURCES: readonly string[] = [
@@ -2533,9 +2461,7 @@ const AGENT_PROVIDER_SOURCES: readonly string[] = [
   'src/lib/automation/provider/openaiBrowser.ts',
   'src/lib/automation/provider/openaiBrowserApiResult.ts',
   'src/lib/automation/provider/visionGrid.ts',
-  // CC's agentic-only closed transports share this existing optional family.
-  'src/lib/automation/provider/creativeBrowserProviderAdmission.ts',
-  'src/lib/automation/provider/creativeBrowserProviderTurn.ts',
+  // CC's agentic-only closed transport shares this existing optional family.
   'src/lib/automation/provider/creativePartnerBrowserTurn.ts',
   'src/lib/automation/provider/agentBrowserProviderTurn.ts',
   'src/lib/automation/provider/boundedJsonResponse.ts',
@@ -3174,9 +3100,6 @@ describe('the chunks Ask imports do not import Ask back', () => {
     expect(leaks).toEqual([]);
   });
 
-  // No shipped module imports these two, so no build contains them; if one returns, `--whole-manifest` reports its cycle.
-  const UNSHIPPED = ['src/lib/automation/provider/creativeBrowserProviderAdmission.ts', 'src/lib/automation/provider/creativeBrowserProviderTurn.ts'];
-
   it.each(['standalone', 'hosted', 'agentic'] as const)('in the %s build', mode => {
     const chunkOf = (path: string) => manualChunkForPinnedSource(`/repo/${path}`, mode);
     const files = sourceFiles(resolve(process.cwd(), 'src'));
@@ -3187,7 +3110,7 @@ describe('the chunks Ask imports do not import Ask back', () => {
       ['agent-ask-rules', ['agent-run']],
       ['segmentation-worker-math', ['agent-preparation-shared', 'agent-set-pixels']],
     ] as const) {
-      const sources = files.filter(path => chunkOf(path) === chunk && !UNSHIPPED.includes(path));
+      const sources = files.filter(path => chunkOf(path) === chunk);
       expect(sources.length, chunk).toBeGreaterThan(10);
       const backEdges = sources.flatMap(path => runtimeImports(path)
         .filter(dependency => (banned as readonly (string | undefined)[]).includes(chunkOf(dependency)))
@@ -3202,7 +3125,7 @@ describe('the chunks Ask imports do not import Ask back', () => {
 
   it.each(['standalone', 'hosted', 'agentic'] as const)('and the chunks built on Ask are never imported by it, in the %s build', mode => {
     const rank = (path: string) => ASK_CHUNKS_LOWEST_FIRST.indexOf(manualChunkForPinnedSource(`/repo/${path}`, mode) ?? '');
-    const sources = sourceFiles(resolve(process.cwd(), 'src')).filter(path => rank(path) >= 0 && !UNSHIPPED.includes(path));
+    const sources = sourceFiles(resolve(process.cwd(), 'src')).filter(path => rank(path) >= 0);
     expect(new Set(sources.map(rank)).size).toBe(ASK_CHUNKS_LOWEST_FIRST.length);
     const upward = sources.flatMap(path => runtimeImports(path).filter(dependency => rank(dependency) > rank(path))
       .map(dependency => `${path} (${ASK_CHUNKS_LOWEST_FIRST[rank(path)]!}) -> ${dependency} (${ASK_CHUNKS_LOWEST_FIRST[rank(dependency)]!})`));
@@ -3329,5 +3252,39 @@ describe('the project page sections of waves 3 and 4', () => {
     }
     expect(emittedChunkFileName('menu-rare-match-color-cube')).toBe('menu-rare-lazy/[name]-[hash].js');
     expect(emittedChunkFileName('menu-rare-read-strips')).toBe('menu-rare-lazy/[name]-[hash].js');
+  });
+
+  it('keeps the slow Undo/Redo replay notice out of the boot chunk', () => {
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      expect(manualChunkForPinnedSource('/project/src/ui/layout/HistoryReplayNotice.tsx', mode)).toBe('menu-rare-history-replay-notice');
+      expect(manualChunkForPinnedSource('/project/src/ui/layout/historyReplaySentence.ts', mode)).toBe('menu-rare-history-replay-notice');
+    }
+    expect(emittedChunkFileName('menu-rare-history-replay-notice')).toBe('menu-rare-lazy/[name]-[hash].js');
+  });
+
+  it('keeps small parts that only late chunks import out of the install set', () => {
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      for (const source of [
+        'ui/automation/applyRecordedSteps/recordedStepsSource.ts',
+        'ui/automation/jobs/automationJobEarliestStartTime.ts',
+        'ui/canvas/hooks/documentIoContracts.ts',
+        'ui/dialogs/accounts/AccountsDialogWait.tsx',
+        'ui/dialogs/usePhotoSheetPreviewHold.ts',
+      ]) expect(manualChunkForPinnedSource(`/project/src/${source}`, mode)).toBe('menu-rare-shared-leaf');
+    }
+    expect(emittedChunkFileName('menu-rare-shared-leaf')).toBe('menu-rare-lazy/[name]-[hash].js');
+  });
+
+  it('keeps crash copies of typed words, the empty-layer line and the streaming save out of the boot chunk', () => {
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+      for (const [source, chunk] of [
+        ['ui/canvas/hooks/inlineTextDraftFollow.ts', 'menu-rare-typed-words'],
+        ['ui/canvas/hooks/inlineTextDraftRestore.ts', 'menu-rare-typed-words'],
+        ['ui/canvas/hooks/inlineTextDraftStore.ts', 'menu-rare-typed-words'],
+        ['ui/canvas/hooks/emptyLayerStroke.ts', 'menu-rare-empty-layer'],
+        ['ui/canvas/hooks/streamPhotoAtSave.ts', 'menu-rare-stream-save'],
+        ['lib/library/streamProjectDocument.ts', 'menu-rare-stream-save'],
+      ]) expect(manualChunkForPinnedSource(`/project/src/${source}`, mode)).toBe(chunk);
+    }
   });
 });

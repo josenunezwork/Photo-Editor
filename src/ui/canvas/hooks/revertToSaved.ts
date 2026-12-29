@@ -169,10 +169,11 @@ function followedPhoto(document: Document, follow: FollowedProjectPhoto) {
 
 /** A photo opened from a stored version has no file yet when its project goes back to the linked one. */
 async function findLinkedFile(document: Document, follow: FollowedProjectPhoto): Promise<void> {
-  const source = followedPhoto(document, follow)?.photo.source;
-  if (savedRevertFileFor(document.id) || (source?.kind !== 'handle' && source?.kind !== 'folder')) return;
+  const photo = followedPhoto(document, follow)?.photo;
+  const source = photo?.source;
+  if (!photo || savedRevertFileFor(document.id) || (source?.kind !== 'handle' && source?.kind !== 'folder')) return;
   const { readLinkedFile } = await import('@/lib/library/linkedSource');
-  const read = await readLinkedFile(source, { prompt: false });
+  const read = await readLinkedFile(source, { mustBe: photo, prompt: false });
   if (read.ok && PLAIN_PICTURE.test(read.file.type)) recordSavedRevertFile(document.id, { kind: 'image', file: read.file });
 }
 

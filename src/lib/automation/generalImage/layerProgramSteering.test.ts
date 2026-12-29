@@ -2,13 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   assetPlacementHonoursBox,
   collectExecutedAssetPlacements,
-  createSteerEpochFence,
-  diffLayerPrograms,
-  isSteerEpochCurrent,
   listSteerableControls,
   steeredAssetBoxOf,
   steerProgramParam,
-  steerProgramStrength,
   steerProgramStrengthFromBase,
 } from './layerProgramSteering';
 import type { LayerProgram } from './layerProgramTypes';
@@ -66,25 +62,6 @@ function makeProgram(overrides?: Partial<LayerProgram>): LayerProgram {
 }
 
 describe('layerProgramSteering', () => {
-  it('enforces monotonic steer epoch fences', () => {
-    const fence = createSteerEpochFence(2);
-    expect(fence.current()).toBe(2);
-    expect(fence.isCurrent(2)).toBe(true);
-    expect(fence.advance()).toBe(3);
-    expect(fence.isCurrent(2)).toBe(false);
-    expect(fence.isCurrent(3)).toBe(true);
-    // Sync only advances monotonically; lower or non-integer values are ignored.
-    expect(fence.sync(1)).toBe(3);
-    expect(fence.sync(3.5)).toBe(3);
-    expect(fence.sync(7)).toBe(7);
-    expect(fence.isCurrent(7)).toBe(true);
-
-    expect(createSteerEpochFence(-5).current()).toBe(0);
-    expect(isSteerEpochCurrent(7, 7)).toBe(true);
-    expect(isSteerEpochCurrent(7, 6)).toBe(false);
-    expect(isSteerEpochCurrent(Number.NaN, Number.NaN)).toBe(false);
-  });
-
   it('lists steerable controls across pre adjust, reframe (frame/straighten), and post adjust while skipping patch layers', () => {
     const frameControls = listSteerableControls(makeProgram());
     expect(frameControls.some(c => c.kind === 'adjust-param' && c.layerId === 'patch-bg')).toBe(false);
@@ -202,64 +179,14 @@ describe('layerProgramSteering', () => {
     expect(back?.pre[1]?.kind === 'adjust' && back.pre[1].node.params.exposure).toBeCloseTo(0.6, 6);
 
     // Post desaturate has no numeric sliders, so strength scaling adjusts its opacity.
-    const scaledDesat = steerProgramStrength(base, 0.4, 'adj-desat');
+    const scaledDesat = steerProgramStrengthFromBase(base, 0, 0.4, 'adj-desat');
     expect(scaledDesat?.post[0]?.kind === 'adjust' && scaledDesat.post[0].node.opacity).toBeCloseTo(0.4, 6);
 
     // Rejects invalid factor, invalid epoch, or missing target adjust layer.
-    expect(steerProgramStrength(base, -0.1)).toBeNull();
-    expect(steerProgramStrength(base, 3.5)).toBeNull();
+    expect(steerProgramStrengthFromBase(base, 0, -0.1)).toBeNull();
+    expect(steerProgramStrengthFromBase(base, 0, 3.5)).toBeNull();
     expect(steerProgramStrengthFromBase(base, -1, 1)).toBeNull();
-    expect(steerProgramStrength(base, 0.5, 'patch-bg')).toBeNull();
-  });
-
-  it('computes minimal structural diffs for cache-preserving replay', () => {
-    const base = makeProgram();
-
-    const same = diffLayerPrograms(base, { ...base });
-    expect(same).toEqual({
-      earliestStage: 'none',
-      earliestLayerIndex: -1,
-      changedLayerIds: [],
-      reframeChanged: false,
-      steerEpochDelta: 0,
-    });
-
-    const postEdited = steerProgramParam(base, {
-      kind: 'adjust-param',
-      layerId: 'adj-desat',
-      paramName: 'mode',
-      value: 'value',
-    })!;
-    expect(diffLayerPrograms(base, postEdited)).toEqual({
-      earliestStage: 'post',
-      earliestLayerIndex: 0,
-      changedLayerIds: ['adj-desat'],
-      reframeChanged: false,
-      steerEpochDelta: 1,
-    });
-
-    const reframeEdited = steerProgramParam(base, { kind: 'reframe-margin', margin: 0.1 })!;
-    expect(diffLayerPrograms(base, reframeEdited)).toEqual({
-      earliestStage: 'reframe',
-      earliestLayerIndex: 0,
-      changedLayerIds: [],
-      reframeChanged: true,
-      steerEpochDelta: 1,
-    });
-
-    const preEdited = steerProgramParam(base, {
-      kind: 'adjust-param',
-      layerId: 'adj-exp',
-      paramName: 'exposure',
-      value: 1.2,
-    })!;
-    expect(diffLayerPrograms(base, preEdited)).toEqual({
-      earliestStage: 'pre',
-      earliestLayerIndex: 1,
-      changedLayerIds: ['adj-exp'],
-      reframeChanged: false,
-      steerEpochDelta: 1,
-    });
+    expect(steerProgramStrengthFromBase(base, 0, 0.5, 'patch-bg')).toBeNull();
   });
 });
 

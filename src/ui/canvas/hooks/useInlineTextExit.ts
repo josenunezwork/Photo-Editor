@@ -1,10 +1,11 @@
-import { useCallback, useRef, type MutableRefObject, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, type MutableRefObject, type RefObject } from 'react';
 
 import type { TextDraftSession } from '@/lib/text/textDraft';
 import { ACTION_NOTIFICATION_DELAY_MS, operationNotificationPolicy, type ShowNotification } from '@/lib/platform/notifications';
 import type { Document } from '@/model/Document';
 import { findLayerById, type TextContent } from '@/model/Layer';
 import type { ToolId } from '@/model/toolRegistry';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { inlineTextExitCopy, textPlacementCopy } from '@/ui/canvas/textEditCopy';
 
@@ -52,6 +53,7 @@ export function useInlineTextExit({ containerRef, editRef, reopen, showToast }: 
   }, []);
 
   const leave = useCallback(() => {
+    void import('./inlineTextDraftStore').then((store) => store.clearActiveInlineTextDraft()).catch(() => undefined);
     const focused = globalThis.document.activeElement;
     if (focused?.closest('[data-inline-text-editor]')) containerRef.current?.focus(CANVAS_PRESS_FOCUS);
     const tool = returnToolRef.current;
@@ -60,6 +62,24 @@ export function useInlineTextExit({ containerRef, editRef, reopen, showToast }: 
     // Another tool chosen meanwhile is the person's choice and stays.
     if (tool && state.activeTool === 'text') state.setActiveTool(tool);
   }, [containerRef]);
+
+  // A crash-recovered photo reopens the words typed on it. The code for it loads with the first such photo.
+  const checkedRef = useRef(new Set<string>());
+  useEffect(() => {
+    let isLoading = false, isOver = false;
+    let stop: (() => void) | undefined;
+    const look = () => {
+      const { activeTabId, tabs } = useDocumentTabsStore.getState();
+      if (isLoading || tabs.find((tab) => tab.id === activeTabId)?.origin?.kind !== 'recovered') return;
+      isLoading = true;
+      void import('./inlineTextDraftRestore').then(({ watchRecoveredPhotos }) => {
+        if (!isOver) stop = watchRecoveredPhotos({ borrowTextTool, checked: checkedRef.current, editRef, reopen });
+      }).catch(() => { isLoading = false; });
+    };
+    const unsubscribe = useDocumentTabsStore.subscribe(look);
+    look();
+    return () => { isOver = true; unsubscribe(); stop?.(); };
+  }, [borrowTextTool, editRef, reopen]);
 
   const offerBringBack = useCallback((edit: InlineTextEditState, session: TextDraftSession | null) => {
     // `past` is empty when nothing was changed, or when draft Undo already took it all back.

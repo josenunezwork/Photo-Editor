@@ -118,8 +118,7 @@ const FAMILY_FILE_RULES: readonly Readonly<{ readonly match: (path: string) => b
   },
   {
     match: path => path === 'src/lib/automation/generalImage/overlayStrokeFootprint.ts'
-      || path === 'src/lib/automation/generalImage/overlayStructureGate.ts'
-      || path === 'src/lib/automation/generalImage/overlayTextGuard.ts',
+      || path === 'src/lib/automation/generalImage/overlayStructureGate.ts',
     families: ['overlay-text'],
     label: 'overlay-text executor',
   },

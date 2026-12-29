@@ -35,6 +35,15 @@ it('offers the edit once to photos that came later, ticking those alone', () => 
   expect(showToast).toHaveBeenCalledTimes(1);
 });
 
+it('offers it to a photo whose edit a newer file took off, and not to a namesake of a photo that never had it', () => {
+  rememberGivenEdit(given);
+  const version = { id: 'v', tileDocumentId: 'edit', savedAt: 210, estimatedBytes: 1, revisionAtSave: 1 };
+  arrive(photo('mug', 2, { sourceByteHash: 'x' }), photo('mug-again', 205, { title: 'mug' }),
+    photo('hat', 3, { sourceByteHash: 'x', versions: [version], replacedSource: { tileDocumentId: 'hat', archivedVersionId: 'v', priorVersionIds: ['v'] } }));
+  (showToast.mock.calls[0]![2] as { run: () => void }).run();
+  expect(useGiveEditStore.getState().request).toMatchObject({ photoIds: ['hat'] });
+});
+
 it('offers nothing without a given edit, or after it was taken back', () => {
   arrive(photo('b', 200));
   rememberGivenEdit(given);
