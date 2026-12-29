@@ -461,7 +461,7 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
     requestExport: requestProjectExport, photoId: documentId ? getProjectDocumentLink(documentId)?.refId ?? null : null, look: projectLook } : null;
   const [kept, setKept] = useState<Readonly<{ look: KeptAskLook | null; receipt: Document | null }>>({ look: null, receipt: null });
   const [setSheetOpen, setSetSheetOpen] = useState(false);
-  const setReplyBridgeRef = useRef<AskSetReplyHandler | null>(null);
+  const setReplyBridgeRef = useRef<AskSetReplyHandler | null>(null), changeWishRef = useRef<(words: string) => void>(() => undefined);
   const openSetEngineRef = useRef<((words: string, photoId?: string) => void) | undefined>(undefined);
   const connection = useSyncExternalStore(generalImageTasksAvailable ? generalImageConnection.subscribe : subscribeNoEngine, generalImageTasksAvailable ? generalImageConnection.get : getAbsentEngineConnection);
   const engineSetup = useSyncExternalStore(generalImageTasksAvailable ? generalImageSessionSetup.subscribe : subscribeNoEngine, generalImageTasksAvailable ? generalImageSessionSetup.get : getNullEngineValue, generalImageTasksAvailable ? generalImageSessionSetup.get : getNullEngineValue);
@@ -489,7 +489,6 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
   // card and Stop stay in reach while its work goes on. With no set live, the hub hides the review as before. The
   // open hub hides the canvas area the review is otherwise drawn over, so there it is drawn in Ask's own column.
   const [setLive, setSetLive] = useState(false);
-  const changeWishRef = useRef<(words: string) => void>(() => undefined);
   const { askSet, surface: setReviewSurface } = useDeferredAskSet({ actions, visible: props.active && (!hubOpen || projectScopeId !== null || setLive) && !(inlineSetReview && enginePanelOpen), inline: inlineSetReview || hubOpen,
     onReply: (reply, drafted, actionId, savedPhotos) => { setReplyBridgeRef.current?.(reply, drafted, actionId, savedPhotos); },
     getReplyHandler: () => setReplyBridgeRef.current ?? undefined, engineCost: setEngineCost, onChangeWish: words => changeWishRef.current(words) });
@@ -2355,6 +2354,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         return;
       }
       if (isHoldWhy(input.text)) { answerHoldWhy(input.text); return; }
+      if (askSet.hearWhich(input.text, () => recordSetSubmission(input.text, true))) return { code: 'accepted' as const };
       if (projectWorkspace && askProjectExportRequest(input.text)) { requestProjectExport(input.text); return; }
       if (input.type === 'submit' && projectWorkspace?.thread && reviseProjectLook(input.text)) return { code: 'accepted' as const };
       if (isNonPhotoRequest(input.text)) return onInput(input, scopeSettled, expectedSession);
@@ -3399,7 +3399,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         }),
           project: hostStatusInConversation && hostStatusNotice ? <>{hostStatusNotice}{projectWorkspace?.controls(keptUndo.available && !undone)}</> : projectWorkspace?.controls(keptUndo.available && !undone), engineSetup: generalImageTasksAvailable && engineSetupRequest > 0 && !generalImageOpen && !engineNeedsReconnect ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={false} onDismiss={() => { setEngineSetupRequest(0); setConnectionGoal(null); }} onConnected={() => { setEngineSetupRequest(0); openEngine(connectionGoal ?? draftRef.current.text); }} /> : null,
           engineStatus: engineStatusShown ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={connection.working === true} onConnected={() => { if (connectionGoal !== null || engineWordsPending) openEngine(connectionGoal ?? draft.text, 'person'); }} /> : null,
-          setScope: setScopeShown ? <Suspense fallback={null}><AskSetScopeLine request={setRequest} looks={draftSetWords?.kind === 'looks' ? draftSetWords.looks : null} tabsReuse={reuseTabsScope} changesDrafts={setOnGrid && !askSet.view.settled && !startsNewAskSet(setRequest) && !setReplacesDrafts} replacesDrafts={setReplacesDrafts ? askSet.draftCounts().drafts : 0}
+          setScope: setScopeShown || askSet.which ? <Suspense fallback={null}><AskSetScopeLine which={askSet.which} onWhich={askSet.answerWhich} request={setRequest} looks={draftSetWords?.kind === 'looks' ? draftSetWords.looks : null} tabsReuse={reuseTabsScope} changesDrafts={setOnGrid && !askSet.view.settled && !startsNewAskSet(setRequest) && !setReplacesDrafts} replacesDrafts={setReplacesDrafts ? askSet.draftCounts().drafts : 0}
             sample={startsNewAskSet(setRequest) || setReplacesDrafts ? null : askSet.sample} preparing={askSet.preparing} rememberedScope={askSet.rememberedScope} forgetScope={askSet.forgetScope}
             onTryOne={() => {
               const request = setRequestFor(draft.text);

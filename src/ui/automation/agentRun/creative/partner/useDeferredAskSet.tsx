@@ -5,8 +5,22 @@ import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import type { AskProjectRepeatPlan } from './askProjectRepeatFix';
 import type { AskSetReviewSurfaceProps } from './AskSetReviewSurface';
 import type { AskSetReplyHandler } from './askSetReplies';
+import { readNamedPhotos, readWhichAnswer, type NamedPhotos } from '@/lib/automation/agent/creativePartner/photoSet/namedPhotos';
+import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
+import { resolveAskSetTargets } from './askSetTargets';
+import { readAskSetBindingFacts } from './scope/askScopeFacts';
 import type { AskSetSampleView } from './askSetTypes';
+import { WHICH_PHOTOS_COPY } from './whichPhotosCopy';
 import type { useAskSetController } from './useAskSetController';
+
+export interface AskWhichQuestion { readonly named: NamedPhotos; readonly projectId: string; readonly intent: AskSetCompiledIntent; readonly onReply: AskSetReplyHandler; readonly firstOnly?: boolean | undefined }
+
+/** The photos this wish covers by the set's own rule, when its words name only some of them. */
+function whichPhotosAreMeant(intent: AskSetCompiledIntent, remembered: Parameters<typeof resolveAskSetTargets>[0]['remembered']): Pick<AskWhichQuestion, 'named' | 'projectId'> | null {
+  const { project, photos, scope } = resolveAskSetTargets({ words: intent.scope, onDevice: true, facts: readAskSetBindingFacts(), via: 'typed', remembered, excludeCurrentPhoto: intent.excludeCurrentPhoto });
+  const named = project && scope !== 'tabs' ? readNamedPhotos(intent.originalText, photos.map(({ id, title }) => ({ id, name: title })), scope === 'selection') : null;
+  return project && named && { named, projectId: project.id };
+}
 
 const loadRuntime = () => import('./AskSetRuntime');
 const AskSetRuntime = retryableSurface(async () => ({ default: (await loadRuntime()).AskSetRuntime }), 'Set Review', 'inline');
@@ -52,12 +66,35 @@ export function useDeferredAskSet(options: {
   const [ranOnDevice, setRanOnDevice] = useState<boolean | null>(null);
   const [sample, setSample] = useState<AskSetSampleView | null>(null);
   /** `firstOnly` drafts one photo of the set, which `finishSample` then carries to the rest. */
-  const startSetDraft = useCallback((intent: AskSetCompiledIntent, onReply?: AskSetReplyHandler, firstOnly?: boolean) => {
+  const [which, setWhich] = useState<AskWhichQuestion | null>(null);
+  const startSetDraft = useCallback((intent: AskSetCompiledIntent, onReply?: AskSetReplyHandler, firstOnly?: boolean, answered = false) => {
+    setWhich(null);
+    // A wish that names some of the photos starts nothing until the person has said which are meant.
+    const question = answered || !onReply || intent.engineStepWords !== null ? null : whichPhotosAreMeant(intent, controllerRef.current?.rememberedScope() ?? null);
+    if (question && onReply) {
+      setWhich({ ...question, intent, onReply, firstOnly });
+      onReply(WHICH_PHOTOS_COPY.question(question.named), false);
+      return;
+    }
     setState({ open: true, onGrid: false, settled: false });
     setProgress(null);
     setScopeLabel(null);
     setRequest(previous => ({ id: (previous?.id ?? 0) + 1, intent, onReply, ...(firstOnly ? { firstOnly } : {}) }));
   }, []);
+  /** The person's one answer: only the named photos, all of them, or none. `reply` is the answer's own line where it was said and not pressed. */
+  const answerWhich = useCallback((answer: 'named' | 'all' | 'stop', reply?: AskSetReplyHandler) => {
+    if (!which) return;
+    const onReply = reply ?? which.onReply;
+    if (answer === 'stop') { setWhich(null); onReply(WHICH_PHOTOS_COPY.stopped, false); return; }
+    if (answer === 'named') { selectProjectReviewPhotos(which.projectId, [...which.named.ids]); controllerRef.current?.forgetScope(); }
+    startSetDraft(answer === 'named' ? { ...which.intent, scope: 'selection' } : which.intent, onReply, which.firstOnly, true);
+  }, [startSetDraft, which]);
+  /** The same answer said in the box; false where the words are another wish. */
+  const hearWhich = (text: string, record: () => AskSetReplyHandler): boolean => {
+    const answer = which && readWhichAnswer(text, which.named);
+    if (answer) answerWhich(answer, record());
+    return Boolean(answer);
+  };
   /**
    * The person pressed the repeat offer under a kept project photo; an engine plan still waits at the group card's
    * approval. Resolves false when the press started nothing (the set says why), so the offer can be pressed again.
@@ -81,7 +118,7 @@ export function useDeferredAskSet(options: {
   const finishSample = useCallback(() => { controllerRef.current?.finishSample(); }, []);
   return {
     askSet: { view: { open, onGrid, settled }, status: progress?.status ?? null, preparing: progress?.preparing ?? false, scopeLabel,
-      sample, ranOnDevice, takesWords, draftCounts, startSetDraft, finishSample, rememberedScope, forgetScope, repeatKeptFix, handleFollowUp, close: () => controllerRef.current?.close() },
+      which, answerWhich, hearWhich, sample, ranOnDevice, takesWords, draftCounts, startSetDraft, finishSample, rememberedScope, forgetScope, repeatKeptFix, handleFollowUp, close: () => controllerRef.current?.close() },
     surface: request ? <Suspense fallback={null}><AskSetRuntime {...options} request={request} bind={bind} onOpenChange={onOpenChange} onStatusChange={onStatusChange} onScopeLabelChange={setScopeLabel} onSampleChange={setSample} onRanOnDeviceChange={setRanOnDevice} /></Suspense> : null,
   };
 }

@@ -69,7 +69,7 @@ export function carrySetWords(log: SetFollowUpLog, idOf: (ordinal: number) => st
     .map(({ target, words, excluded }) => ({ words, only: target === 'all' ? null : ids(target), not: ids(excluded) }));
 }
 
-const GOES_ON = /^(?:(?:yes|yep|ok(?:ay)?|good|great|fine|perfect|right|(?:that|this|it|they|these)? ?looks? (?:good|right|great|fine))[,.! ]*)*(?:(?:please )?(?:go on|go ahead|continue|carry on|keep going|proceed|do (?:it|the (?:rest|others?)|them all|all of them|all)))?[.! ]*$/iu;
+const GOES_ON = /^(?:(?:yes|yep|ok(?:ay)?|good|great|fine|perfect|right|(?:that|this|it|they|these)? ?looks? (?:good|right|great|fine))[,.! ]*)*(?:(?:please )?(?:go on|go ahead|continue|carry on|keep going|proceed|do (?:it|the (?:rest|others?)|them all|all of them|all)|keep (?:it|them|these|all|them all|all three|the three)))?[.! ]*$/iu;
 const STOPS = /^(?:stop|cancel|no|never ?mind|forget it|leave (?:it|them)(?: (?:all )?as (?:it is|they are))?)[.! ]*$/iu;
 
 /** What words said over the three mean for the rest, or null where they are a change to the three. */

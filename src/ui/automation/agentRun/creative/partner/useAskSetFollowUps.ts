@@ -1,6 +1,7 @@
 import { useCallback, useRef } from 'react';
 import {
   appendSetFollowUpWords,
+  keepsTheRest,
   newestLiveSetFollowUp,
   resolveSetFollowUp,
   undoNewestSetFollowUp,
@@ -359,6 +360,8 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
 
       if (action.type === 'skip' || action.type === 'include') {
         applySkipInclude(resolved.ordinals, action, reply, seq);
+        // While the review asks about the first three, the others only stay in: nothing is kept yet.
+        if (action.type === 'skip' && keepsTheRest(text) && !answerFirstThree('go on')) await keepAllNow();
         return;
       }
 
@@ -520,7 +523,7 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
       }
 
     },
-    [applySkipInclude, commitTiles, describeTiles, draftNote, engineHeld, engineStarted, intent, isAwaitingRetry, isEngineLockedTile, isTileFrozen, keepAllNow, open, runPreparation, scope, setWordsReach, skippedAsSent,
+    [answerFirstThree, applySkipInclude, commitTiles, describeTiles, draftNote, engineHeld, engineStarted, intent, isAwaitingRetry, isEngineLockedTile, isTileFrozen, keepAllNow, open, runPreparation, scope, setWordsReach, skippedAsSent,
       syncTileWords, toggledSince, undoSingleTileInternal, unskipTiles, followUpLogRef, followUpStateRef, internalMapRef, pendingReferenceRef, preparingRef, reviewRevisionRef, tilesRef],
   );
   /**
