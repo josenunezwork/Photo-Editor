@@ -101,6 +101,19 @@ export function withoutSameContent<T extends { readonly id: string }>(changedOrN
   return same.size === 0 ? changedOrNew : changedOrNew.filter(entry => !same.has(entry.id));
 }
 
+/** Photo ids recorded as exported under each receipt id, including interrupted exports with no `export-finished` row. */
+export function exportedIdsByReceipt(exported: readonly unknown[]): ReadonlyMap<string, ReadonlySet<string>> {
+  const byReceipt = new Map<string, Set<string>>();
+  for (const value of exported) {
+    const row = exportedRow(value);
+    if (!row) continue;
+    let ids = byReceipt.get(row.receiptId);
+    if (!ids) byReceipt.set(row.receiptId, ids = new Set());
+    ids.add(row.refId);
+  }
+  return byReceipt;
+}
+
 /**
  * Each photo's recorded file names across every export, grouped by normalized directory path (`''` for flat exports,
  * `'large'` for a preset folder `Large/`, `'large/sku-1'` for a preset with a subfolder). Skips digest values

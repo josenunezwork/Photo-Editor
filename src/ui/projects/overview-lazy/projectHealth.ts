@@ -36,8 +36,11 @@ export function projectHealth({ overview, receipt, jobs, storage, unreadable, un
   if (missing.length > 0) issues.push({ kind: 'unreadable', count: missing.length, firstTitle: missing[0]!.title });
   if (ids.blocked.size > 0) issues.push({ kind: 'not-here', count: ids.blocked.size });
   // Only while something is still undelivered: a later export of those photos settles it.
-  if (receipt && pendingToDeliver(overview) > 0 && (lastExport === 'partial' || lastExport === 'failed' || lastExport === 'stopped')) {
-    issues.push({ kind: 'export-short', missed: receipt.failed + receipt.unrequested, total: receipt.total });
+  if (receipt && pendingToDeliver(overview) > 0
+    && (lastExport === 'partial' || lastExport === 'failed' || lastExport === 'stopped'
+      || lastExport === 'interrupted' || lastExport === 'unconfirmed')) {
+    const missed = lastExport === 'interrupted' ? pendingToDeliver(overview) : receipt.failed + receipt.unrequested;
+    issues.push({ kind: 'export-short', missed, total: receipt.total });
   }
   // Only the newest run: a run that worked after a failed one settles it.
   const newest = jobs.reduce<AutomationJobRecord | null>((best, job) => !best || job.createdAt > best.createdAt ? job : best, null);

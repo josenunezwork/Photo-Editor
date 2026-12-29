@@ -337,6 +337,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   },
   written: 'Exported',
   skipped: 'Skipped',
+  alreadyThere: 'Already in folder',
   exportFailed: 'Not exported',
   deliverySummary: (written: number, skipped: number, failed: number) =>
     `${written} exported · ${skipped} skipped · ${failed} not exported`,

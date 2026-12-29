@@ -9,7 +9,7 @@ import { earlierVersionCount, hasLinkedOriginal, projectPhotoProductLabel } from
 import { activeProjectMethodRun, ProjectJobOutcome } from './ProjectJobOutcome';
 import { ProjectWaitingNotice } from './ProjectWaitingNotice';
 import { ProjectQualityChoiceLazy } from './quality/ProjectQualityChoiceLazy';
-import { ProjectStatusBand, CatalogueBeforeButton, CatalogueInlineNotice, useCatalogueDelivery, type CatalogueBefore } from './catalogue-flow/ProjectStatusBand';
+import { ProjectStatusBand, CatalogueBeforeButton, CatalogueInlineNotice, catalogueDeliveryStageInput, interruptedExportRequest, useCatalogueDelivery, type CatalogueBefore } from './catalogue-flow/ProjectStatusBand';
 import { ASK_SET_KEEP_SETTLE_MS, askSetKeepFocusOwed, oweAskSetKeepFocus, payAskSetKeepFocus } from './askSetKeepFocus';
 import { askSetBarLine, askSetGridFor, askSetGridKeep, askSetGridOrder, askSetGridResultsFor, askSetGridSnapshot, askSetTileWord, hostAskSetGrid, subscribeAskSetGrid,
   askSetHiddenDrafts, publishShownGridPhotos, type AskSetGridPublication, type AskSetGridResults } from './askSetGridBridge';
@@ -1025,7 +1025,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     [project.documents, docSort],
   );
   const delivery = useCatalogueDelivery(project, exportableProjectDocuments, photoDecisions);
-  const { overview, receipt: overviewReceipt } = useProjectOverview(project, photoLookSnapshot, delivery?.sameContent);
+  const { overview, receipt: overviewReceipt } = useProjectOverview(project, photoLookSnapshot, delivery?.sameContent, delivery?.writtenByReceipt);
   const changedDelivery = useMemo(() => partitionChangedDelivery(delivery?.changed, overview), [delivery?.changed, overview]);
   const [destinationsOpen, setDestinationsOpen] = useState(false);
   const [destinationShownIds, setDestinationShownIds] = useState<ReadonlySet<string> | null>(null);
@@ -2579,6 +2579,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       scopeOptions,
       // A photo the person fixed by hand counts as finished in the dialog's unfinished count.
       ...(exportFixedPhotoIds.size ? { fixedPhotoIds: exportFixedPhotoIds } : {}),
+      ...(delivery?.status === 'interrupted' && delivery.receipt.delivery === 'folder' ? { interruptedDestination: 'folder' as const } : {}),
       ...(delivery?.writtenNames?.size ? { lastExportedNames: delivery.writtenNames } : {}),
     });
   };
@@ -3193,7 +3194,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const exportCanRetryRemaining = selection.result?.operation.kind === 'export' && retrySelectedAvailable;
   const retryRemainingExport = () => {
     const operation = selection.result?.operation;
-    if (operation?.kind !== 'export') return;
+    if (operation?.kind !== 'export') {
+      const request = interruptedExportRequest(project, delivery, photoLookStates);
+      if (request) reviewExport(request);
+      return;
+    }
     // What each destination still needs is kept with the destination, so finishing starts there.
     if (operation.destinations) { setDestinationsOpen(true); return; }
     const previous = reviewedExportRun.current;
@@ -3236,13 +3241,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     originals: statusCounts.originals,
     leftOut: statusCounts.leftOut,
     ...bandExport(deliverableExport.documents, photoDecisions, leftAloneIds),
-    delivery: hasPhotos && delivery ? {
-      when: formatRecentRelativeTime(delivery.receipt.at),
-      summary: projectLedgerSavedSummary(delivery.receipt, delivery.status) ?? PROJECT_EXPORT_ACTIVITY_COPY.summary(delivery.receipt, delivery.status),
-      changed: delivery.changed?.length ?? null,
-      originalsToSend: delivery.originalsToSend,
-      ...(changedDelivery.untouched ? { untouched: changedDelivery.untouched } : {}),
-    } : null,
+    delivery: hasPhotos && delivery ? catalogueDeliveryStageInput(delivery, changedDelivery.untouched, formatRecentRelativeTime(delivery.receipt.at),
+      projectLedgerSavedSummary(delivery.receipt, delivery.status) ?? PROJECT_EXPORT_ACTIVITY_COPY.summary(delivery.receipt, delivery.status)) : null,
     canChooseLook: methodsRefusal === null,
     firstRun: shouldShowFirstRunHint(project.documents.length),
     canKeepReady: Boolean(actions),
@@ -4446,7 +4446,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {hasPhotos ? <Suspense fallback={<div className="mt-2 h-9" />}><ProjectOverviewStrip project={project} overview={overview} receipt={overviewReceipt}
         jobs={waitingInputs?.jobs ?? NO_JOBS} storage={storage} away={away} shown={overviewShown}
         onShow={showStage} exportRefusal={exportPhotosRefusal}
-        onExportPending={() => beginProjectExportReview(changedDelivery.ready.length ? changedDelivery.ready : undefined)}
+        onExportPending={() => delivery?.interruptedRemaining?.length ? retryRemainingExport() : beginProjectExportReview(changedDelivery.ready.length ? changedDelivery.ready : undefined)}
         onOpenRun={(jobId, opener) => openFullReview({ kind: 'review', jobId, section: 'stopped' }, methodsTriggerRef.current ?? opener)} /></Suspense> : null}
 
       {/* What an import skipped, and why, is read here without opening anything, until it is dismissed. */}

@@ -34,6 +34,8 @@ export interface ProjectOverviewInput {
   readonly heads: ProjectDeliveryHeads | null;
   /** Photos that would come out the same as they were last written (`useExportRecord`). */
   readonly sameContent?: ReadonlySet<string>;
+  /** Photo ids already recorded in the project record for an interrupted export (before settlement). */
+  readonly interruptedDelivered?: ReadonlySet<string>;
 }
 
 export interface ProjectOverview {
@@ -90,6 +92,19 @@ export function hasOwnEdit(ref: LibraryDocumentRef): boolean {
 export function projectOverview(input: ProjectOverviewInput): ProjectOverview {
   const { documents, resolvedStates, receipt, heads } = input;
   const sameContent = input.sameContent ?? new Set<string>();
+  const isInterrupted = receipt?.outcome === 'interrupted';
+  const interruptedSet = isInterrupted
+    ? new Set<string>([
+      ...(input.interruptedDelivered ?? []),
+      ...(heads && receipt && heads.receiptId === receipt.id
+        ? documents.filter(ref => heads.heads[ref.id] === photoDeliveryHeadWitness(ref)).map(ref => ref.id)
+        : []),
+    ])
+    : null;
+  const hasInterruptedRecord = isInterrupted && (
+    (interruptedSet !== null && interruptedSet.size > 0)
+    || receipt.requested === 0
+  );
   const ids = {
     chosen: new Set<string>(), edited: new Set<string>(), checked: new Set<string>(),
     delivered: new Set<string>(), blocked: new Set<string>(), todo: new Set<string>(),
@@ -111,12 +126,15 @@ export function projectOverview(input: ProjectOverviewInput): ProjectOverview {
     if (isEdited) ids.edited.add(id);
     // Saving an edit is not a check: only a decision about the photo as it is now counts.
     if (decided) ids.checked.add(id);
-    const hasDeliveredHead = heads?.heads[id] !== undefined;
+    const inInterrupted = hasInterruptedRecord ? (interruptedSet?.has(id) ?? false) : false;
+    const hasDeliveredHead = hasInterruptedRecord ? inInterrupted : heads?.heads[id] !== undefined;
     if (hasDeliveredHead) {
       recordedDelivered += 1;
       if (!isEdited && !decided) recordedUntouched = true;
     }
-    const isDelivered = hasDeliveredHead && (heads.heads[id] === photoDeliveryHeadWitness(ref) || sameContent.has(id));
+    const isDelivered = hasInterruptedRecord
+      ? inInterrupted
+      : hasDeliveredHead && (heads!.heads[id] === photoDeliveryHeadWitness(ref) || sameContent.has(id));
     if (isDelivered) ids.delivered.add(id);
     if (!isEdited && !decided && !isDelivered && !isBlocked && !isDraft && state !== 'needs-check' && photoStanding(id, input) !== 'undecided') {
       ids.todo.add(id);
@@ -124,16 +142,18 @@ export function projectOverview(input: ProjectOverviewInput): ProjectOverview {
   }
   const deliveredEditedOnly = recordedDelivered > 0 && !recordedUntouched;
   // The band's own count (`useCatalogueDelivery`), so the tile's number is the one Export Changed carries.
-  const waiting = heads
-    ? withoutSameContent(diffProjectDeliveryState(projectDeliveryDiffDocuments(documents, input, heads), heads).changedOrNew, sameContent)
-    : withoutCulledRejects(projectDeliverableDocuments(documents, input)).documents;
-  const readyToDeliver = heads
+  const waiting = hasInterruptedRecord
+    ? withoutCulledRejects(projectDeliverableDocuments(documents, input)).documents.filter(ref => !interruptedSet?.has(ref.id))
+    : heads
+      ? withoutSameContent(diffProjectDeliveryState(projectDeliveryDiffDocuments(documents, input, heads), heads).changedOrNew, sameContent)
+      : withoutCulledRejects(projectDeliverableDocuments(documents, input)).documents;
+  const readyToDeliver = hasInterruptedRecord || heads
     ? partitionChangedDelivery(waiting, { ids, deliveredEditedOnly }).ready.length
     : waiting.filter(ref => ids.chosen.has(ref.id) && !ids.todo.has(ref.id)).length;
   return {
     added: documents.length, ids, drafts,
     looksKnown: input.looksKnown,
-    deliveryKnown: heads !== null || receipt === null || receipt.requested === 0,
+    deliveryKnown: isInterrupted ? hasInterruptedRecord : heads !== null || receipt === null || receipt.requested === 0,
     toDeliver: waiting.length,
     readyToDeliver,
     deliveredEditedOnly,
@@ -168,7 +188,8 @@ export type ProjectNextStep =
   | { readonly kind: 'add' | 'done' }
   /** Look work already waiting on the person, or running: the words are the waiting item's own. */
   | { readonly kind: 'work' | 'sort'; readonly waiting: ProjectWaiting }
-  | { readonly kind: 'look' | 'export' | 'export-changed' | 'finish-export'; readonly count: number }
+  | { readonly kind: 'look' | 'export' | 'export-changed'; readonly count: number }
+  | { readonly kind: 'finish-export'; readonly count: number | null }
   | { readonly kind: 'todo'; readonly edited: number; readonly todo: number };
 
 /** A look needs this many photos to be suggested from (the page's own rule for Looks…). */
@@ -193,10 +214,12 @@ export function projectNextStep({ overview, waiting, cull }: {
   const { added, ids, drafts, readyToDeliver, lastExport } = overview;
   if (added === 0) return { kind: 'add' };
   if (waiting) return { kind: 'work', waiting };
-  if (!overview.looksKnown || !overview.deliveryKnown) return null;
+  if (!overview.looksKnown) return null;
+  if (!overview.deliveryKnown) return lastExport === 'interrupted' ? { kind: 'finish-export', count: null } : null;
   if (cull && sortingIsNext(overview)) return { kind: 'sort', waiting: cull };
   if (lastExport !== null) {
-    const cutShort = lastExport === 'partial' || lastExport === 'failed' || lastExport === 'stopped';
+    const cutShort = lastExport === 'partial' || lastExport === 'failed' || lastExport === 'stopped'
+      || lastExport === 'interrupted' || lastExport === 'unconfirmed';
     const ready = pendingToDeliver(overview);
     if (ready > 0) return { kind: cutShort ? 'finish-export' : 'export-changed', count: ready };
     if (ids.todo.size > 0) return { kind: 'todo', edited: ids.edited.size, todo: ids.todo.size };

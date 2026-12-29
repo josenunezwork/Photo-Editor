@@ -229,8 +229,8 @@ export async function createFolderDelivery(
       });
       if (result.status === 'stopped') return false;
       if (result.status === 'skipped-existing') {
-        // A manifest left alone is not an error; a photo left alone is reported as not exported.
-        if (notifyWritten) throw new BatchExportRefusal(COPY.skippedExisting(folder ? `${folder}/${result.name}` : result.name));
+        // A manifest left alone is not an error; a photo left alone by "Skip it" is reported as already there, not a fault.
+        if (notifyWritten) throw new BatchExportRefusal(COPY.skippedExisting(folder ? `${folder}/${result.name}` : result.name), { skippedExisting: true });
         return true;
       }
       if (notifyWritten) options?.onFileWritten?.(plannedName, folder ? `${folder}/${result.name}` : result.name, file);

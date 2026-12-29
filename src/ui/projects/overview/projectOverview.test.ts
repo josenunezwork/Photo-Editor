@@ -141,6 +141,30 @@ describe('projectOverview', () => {
     expect(projectNextStep({ overview, waiting: null, cull: null })).toBeNull();
   });
 
+  it('reports an interrupted export on the project card, with exact remaining count when streamed photos are recorded', () => {
+    const documents = photos(6);
+    const streamed = overviewOf({
+      documents,
+      heads: heads(documents),
+      receipt: receipt({ id: 'r-broken', delivery: 'folder', requested: 1, unrequested: 5, outcome: 'interrupted' }),
+      interruptedDelivered: new Set(['p0', 'p1']),
+    });
+    expect(streamed.deliveryKnown).toBe(true);
+    expect(projectProgress(streamed)).toEqual({ done: 2, of: 6 });
+    const streamedStep = projectNextStep({ overview: streamed, waiting: null, cull: null });
+    expect(streamedStep).toEqual({ kind: 'finish-export', count: 4 });
+    expect(projectNextStepWords(streamedStep!)).toBe('Export cut short · 4 left');
+
+    const unrecorded = overviewOf({
+      documents,
+      receipt: receipt({ id: 'r-old', delivery: 'folder', requested: 2, unrequested: 4, outcome: 'interrupted' }),
+    });
+    expect(unrecorded.deliveryKnown).toBe(false);
+    const unrecordedStep = projectNextStep({ overview: unrecorded, waiting: null, cull: null });
+    expect(unrecordedStep).toEqual({ kind: 'finish-export', count: null });
+    expect(projectNextStepWords(unrecordedStep!)).toBe('Export interrupted');
+  });
+
   it('counts photos from another device as chosen and as blocked, never as ready to export', () => {
     const documents = photos(3, index => index === 0 ? { source: { kind: 'placeholder', reason: 'remote-handle' } as LibraryDocumentRef['source'] } : {});
     const overview = overviewOf({ documents, states: { p1: 'kept' } });

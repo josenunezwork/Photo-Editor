@@ -10,7 +10,7 @@ import type { ProjectKeyV1 } from '@/lib/automation/project/record/recordPrimiti
 import { photoDeliveryHeadWitness } from '@/lib/library/projectDeliveryLedger';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { exportAccount, type SettledExportResult } from './exportAccount';
-import type { ExportTee } from './exportTee';
+import type { ExportTee, TeeFile } from './exportTee';
 
 /**
  * What an `exported` row keeps of a file's name. `'name'` keeps the name as written, on this device only (owner
@@ -149,6 +149,109 @@ export function enqueueProjectWrite(project: ProjectKeyV1, task: () => Promise<v
   return settled;
 }
 
+/** Photos buffered before a running folder export appends their `exported` rows to the project record. */
+export const EXPORT_STREAM_BATCH_SIZE = 5;
+
+export interface ExportRecordStream {
+  /** Call as each written file finishes hashing; flushes the first photo immediately and each batch thereafter. */
+  readonly push: (file: TeeFile) => void;
+  /** Flushes any buffered rows now (e.g. on pagehide); swallows every failure. */
+  readonly flush: () => Promise<void>;
+  /** Stops future stream flushes once settlement begins; already-queued flushes still finish before `writeExportRecord`. */
+  readonly close: () => void;
+  /** Photo ids whose `exported` row was already appended to the record by this stream. */
+  readonly writtenIds: ReadonlySet<string>;
+  /** Every photo id handed to this stream so far (hashed and confirmed written). */
+  readonly seenIds: ReadonlySet<string>;
+}
+
+/**
+ * Streams `exported` rows to the project record while a single-preset folder export is running, a few at a time,
+ * so a closed browser or crash still leaves a durable record of which photos landed on disk.
+ */
+export function createExportRecordStream(input: {
+  readonly port: () => Promise<ExportRecordPort>;
+  readonly project: ProjectKeyV1;
+  readonly receiptId: string;
+  readonly contentKeys: Promise<ReadonlyMap<string, Sha256Hex | null>>;
+  readonly batchSize?: number;
+  readonly onFlushed?: (photoIds: readonly string[]) => void;
+}): ExportRecordStream {
+  const batchSize = Math.max(1, input.batchSize ?? EXPORT_STREAM_BATCH_SIZE);
+  const seenIds = new Set<string>();
+  const writtenIds = new Set<string>();
+  const buffer: TeeFile[] = [];
+  let flushedFirst = false;
+  let closed = false;
+  const ready = Promise.all([
+    input.contentKeys.catch(() => new Map<string, Sha256Hex | null>()),
+    input.port(),
+  ]).then(
+    value => ({ ok: true as const, value }),
+    () => ({ ok: false as const }),
+  );
+  const base = {
+    projectId: input.project.projectId,
+    projectCreatedAt: input.project.projectCreatedAt,
+    actor: 'person',
+    jobId: null,
+  } as const;
+
+  const flush = (): Promise<void> => {
+    if (closed || buffer.length === 0) return Promise.resolve();
+    const batch = buffer.splice(0);
+    flushedFirst = true;
+    return enqueueProjectWrite(input.project, async () => {
+      try {
+        const prepared = await ready;
+        if (!prepared.ok) return;
+        const [keys, port] = prepared.value;
+        const pending: { readonly photoId: string; readonly event: unknown }[] = [];
+        for (const file of batch) {
+          if (writtenIds.has(file.photoId)) continue;
+          pending.push({
+            photoId: file.photoId,
+            event: {
+              ...base,
+              refId: file.photoId,
+              type: 'exported',
+              receiptId: input.receiptId,
+              fileName: await storedExportFileName(file.fileName),
+              fileDigest: file.fileDigest,
+              fileByteLength: file.fileByteLength,
+              contentKey: keys.get(file.photoId) ?? null,
+            },
+          });
+        }
+        if (pending.length === 0) return;
+        const appended = await appendExportRows(port, pending);
+        if (appended.length === 0) return;
+        const ids = appended.map(item => item.photoId);
+        for (const id of ids) writtenIds.add(id);
+        try { input.onFlushed?.(ids); } catch { /* listener failure never breaks the stream */ }
+      } catch {
+        // Streamed rows are best-effort; final settlement writes anything left behind.
+      }
+    });
+  };
+
+  return {
+    push(file) {
+      if (closed || seenIds.has(file.photoId)) return;
+      seenIds.add(file.photoId);
+      buffer.push(file);
+      if (!flushedFirst || buffer.length >= batchSize) void flush();
+    },
+    flush,
+    close() {
+      closed = true;
+      buffer.length = 0;
+    },
+    writtenIds,
+    seenIds,
+  };
+}
+
 export async function writeExportRecord(input: {
   readonly port: () => Promise<ExportRecordPort>;
   readonly project: ProjectKeyV1;
@@ -160,6 +263,8 @@ export async function writeExportRecord(input: {
   readonly result: SettledExportResult | null;
   readonly tee: ExportTee;
   readonly contentKeys: Promise<ReadonlyMap<string, Sha256Hex | null>>;
+  /** Photo ids already appended for this receipt by `createExportRecordStream`, skipped here so no row is written twice. */
+  readonly alreadyWritten?: ReadonlySet<string>;
 }): Promise<void> {
   const prepared = Promise.all([
     input.tee.settle(),
@@ -179,10 +284,15 @@ export async function writeExportRecord(input: {
       const written = new Set(account.written);
       const base = { projectId: project.projectId, projectCreatedAt: project.projectCreatedAt, actor: 'person', jobId: null } as const;
       const pending: { readonly event: unknown }[] = [];
+      let alreadyAppended = 0;
       for (const file of files) {
         if (!written.has(file.photoId)) continue;
         // One row per photo: the account lists a photo once even if a broken writer handed it off twice.
         written.delete(file.photoId);
+        if (input.alreadyWritten?.has(file.photoId)) {
+          alreadyAppended += 1;
+          continue;
+        }
         pending.push({
           event: {
             ...base, refId: file.photoId, type: 'exported', receiptId, fileName: await storedExportFileName(file.fileName),
@@ -190,7 +300,7 @@ export async function writeExportRecord(input: {
           },
         });
       }
-      const rows = (await appendExportRows(port, pending)).length;
+      const rows = alreadyAppended + (await appendExportRows(port, pending)).length;
       await port.appendEvent({
         ...base, refId: null, type: 'export-finished', receiptId, destination: input.destination, outcome: input.outcome,
         inProject: account.inProject, asked: account.asked, written: account.written.length, failed: account.failed.length,
