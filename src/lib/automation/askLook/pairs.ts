@@ -1,0 +1,57 @@
+/** What is shown of a finished picture to the one who looks at it: the whole of it, small, and close pairs, before and now, of the places that count. They are cut as the jobs in steps cut theirs. */
+import { blank, whole, within } from '../askChain/picture';
+import { places, roomy, view } from '../askChain/shown';
+import type { Box, Pixels } from '../askChain/types';
+
+import { changedIn, closeEdge, groundOf, isPartlyClear, signsOf, type Sign } from './signs';
+
+export interface Place { readonly box: Box; /** What a program measured there; empty for a place that merely changed. */ readonly signs: readonly Sign[]; readonly picture: Pixels }
+export interface Close { readonly places: readonly Place[]; readonly isPair: boolean; /** Of the ground a clear picture was laid on, only to look at it. */ readonly ground: 'dark' | 'light' | null }
+
+/** Edge of one half of a pair, and how many of them there are at most. */
+const HALF = 480, MOST = 6;
+
+/** Two pictures side by side, a white gap between them. */
+export function beside(one: Pixels, other: Pixels): Pixels {
+  const gap = 12, out = blank(one.width + gap + other.width, Math.max(one.height, other.height));
+  out.data.fill(255);
+  for (const [from, left] of [[one, 0], [other, one.width + gap]] as const) for (let y = 0; y < from.height; y += 1) out.data.set(from.data.subarray(y * from.width * 4, (y + 1) * from.width * 4), (y * out.width + left) * 4);
+  return out;
+}
+
+const BAND = 16;
+/** A black band outside of the sides where the picture itself ends: a white strip there would be lost on a white page. */
+function banded(from: Pixels, { bottom, left, right, top }: Box, size: Pixels): Pixels {
+  const l = left <= 0 ? BAND : 0, t = top <= 0 ? BAND : 0, r = right >= size.width ? BAND : 0, b = bottom >= size.height ? BAND : 0, out = blank(from.width + l + r, from.height + t + b);
+  for (let at = 3; at < out.data.length; at += 4) out.data[at] = 255;
+  for (let y = 0; y < from.height; y += 1) out.data.set(from.data.subarray(y * from.width * 4, (y + 1) * from.width * 4), ((y + t) * out.width + l) * 4);
+  return out;
+}
+
+/** On an even ground that its rim stands out from: on light squares nobody sees a white rim. */
+function onGround(from: Pixels, ground: number): Pixels {
+  const out = blank(from.width, from.height);
+  for (let at = 0; at < from.data.length; at += 4) { const a = from.data[at + 3]! / 255; for (let c = 0; c < 3; c += 1) out.data[at + c] = from.data[at + c]! * a + ground * (1 - a); out.data[at + 3] = 255; }
+  return out;
+}
+
+/** A long place is seen in a piece of it, close enough for its edge to be seen: around its middle, or at a side of the picture when it lies there. */
+function near(box: Box, size: Pixels): Box {
+  const most = closeEdge(size), room = Math.max(24, Math.round(most * 0.15)), piece = (from: number, to: number): [number, number] => (to - from <= most ? [from, to] : [(from + to - most) / 2, (from + to + most) / 2]);
+  const [left, right] = piece(box.left, box.right), [top, bottom] = piece(box.top, box.bottom), grow = (from: number, to: number): [number, number] => { const by = Math.max(room, (most * 0.6 - (to - from)) / 2); return [from - by, to + by]; };
+  const [l, r] = grow(left, right), [t, b] = grow(top, bottom);
+  return within({ left: l, right: r, top: t, bottom: b }, size);
+}
+const holds = (one: Box, other: Box): boolean => { const x = (other.left + other.right) / 2, y = (other.top + other.bottom) / 2; return x >= one.left && x <= one.right && y >= one.top && y <= one.bottom; };
+
+/** The places worth a look, those with a sign first. Without a picture of the same size to compare with, only what is seen on the result itself. */
+export function closePlaces(before: Pixels | null, after: Pixels, most = MOST): Close {
+  const isClear = isPartlyClear(after), isPair = before !== null && before.width === after.width && before.height === after.height, signs = signsOf(before, after), found: { box: Box; signs: Sign[] }[] = [];
+  const old = before && isClear ? groundOf(before) : null, ground = isClear ? (old && Math.max(...old) < 110 ? 'light' : 'dark') : null, now = ground ? onGround(after, ground === 'dark' ? 40 : 245) : after;
+  const add = (box: Box, sign: Sign | null): void => { const known = found.find((one) => holds(one.box, box)); if (known) { if (sign) known.signs.push(sign); } else if (found.length < most) found.push({ box, signs: sign ? [sign] : [] }); };
+  for (const sign of signs) add(near(sign.box, after), sign);
+  if (isPair && !isClear) for (const spot of places(changedIn(before, after), after.width, 4)) add(roomy(spot, after, 0.4), null);
+  if (!found.length && isClear) add(whole(after), null);
+  return { places: found.map((one) => { const plain = view(now, '', one.box, HALF).pixels, half = one.signs.some(({ kind }) => kind === 'strip') ? banded(plain, one.box, after) : plain; return { ...one, picture: isPair ? beside(view(before, '', one.box, HALF).pixels, half) : half }; }), isPair, ground };
+}
+export { onGround };

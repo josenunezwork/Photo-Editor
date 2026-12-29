@@ -14,7 +14,7 @@ const stemOf = (name: string): string => basename(name, extname(name)).toLowerCa
 const isPhotoshop = (name: string): boolean => /\.ps[db]$/iu.test(name);
 
 /** The given file a result comes from: the one whose name stands in its name, or the only one there is. */
-function sourceOf(result: string, given: readonly string[]): string | null {
+export function sourceOf(result: string, given: readonly string[]): string | null {
   const like = given.filter((name) => isPhotoshop(name) === isPhotoshop(result)), words = ` ${stemOf(result).replace(/[^\p{L}\p{N}]+/gu, ' ')} `;
   const named = like.filter((name) => words.includes(` ${stemOf(name).replace(/[^\p{L}\p{N}]+/gu, ' ')} `));
   return named.length === 1 ? named[0]! : like.length === 1 ? like[0]! : null;
@@ -70,7 +70,7 @@ function layersThatDiffer(before: string, after: string): string {
 }
 
 const SHOW = { show: ['place', 'text', 'fonts', 'color', 'look', 'effects'] } as const;
-async function pictureOf(result: ProgramBoxResult, folder: string, source: string | null): Promise<{ words: string; before: Picture | null; after: Picture | null }> {
+export async function pictureOf(result: ProgramBoxResult, folder: string, source: string | null): Promise<{ words: string; before: Picture | null; after: Picture | null }> {
   if (result.kind === 'picture') {
     const given = source === null ? null : readGiven(folder, source);
     return { words: '', before: given && 'data' in given ? asPicture(given.width, given.height, given.data) : null, after: asPicture(result.width, result.height, result.bytes) };
