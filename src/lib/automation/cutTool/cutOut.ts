@@ -40,8 +40,8 @@ const ROOM = 0.08, MORE_ROOM = 0.3, WIDENED = 2;
 const GRID = 1024;
 /** A part this small beside the largest is a crumb; and so much of a part must lie in the box to be meant. */
 const CRUMB = 0.004, MEANT = 0.5;
-/** An opening of this share of the thing is no doubt; so near to the ground's color, in levels, it is ground; and gaps of so many steps of the grid in what is around it are the finder's. */
-const OPENING = 0.02, LIKE_GROUND = 26, GAP = 4;
+/** An opening smaller than this share of the thing is a doubt of the finder; so near to the ground's color, in levels, it is ground; and gaps of so many steps of the grid in what is around it are the finder's. */
+const OPENING = 0.001, LIKE_GROUND = 26, GAP = 2;
 /** The long side of the small picture that tells its light. */
 const SEEN = 512;
 /** Openings smaller than this share of the thing are doubts of the finder, not holes. */
@@ -105,20 +105,25 @@ async function byGround(photo: Pixels, asked: Box, byModel: readonly Found[], si
   const gray: Pixels = { width: larger.width, height: larger.height, data: new Uint8ClampedArray(larger.width * larger.height * 4) };
   sharpenCut(larger, thing, small.width, small.height).forEach((value, p) => { gray.data[p * 4 + 3] = value * 255; });
   const full = sized(gray, part).data, found = meant(Uint8Array.from({ length: part.width * part.height }, (_, p) => full[p * 4 + 3]!), area, asked);
-  if (found) for (const one of byModel) openAsIn(one, part, area, asked, found.cover);
+  if (found && byModel.length) {
+    const open = byModel.map((one) => openIn(one, part, area, asked));
+    for (let p = 0; p < found.cover.length; p += 1) if (open.every((one) => one?.[p])) found.cover[p] = 0;
+  }
   return found && { ...found, area, grid: OUTLINE_EDGE };
 }
-/** What lies in a ring or a handle is all around it thing, and colors alone take it for one: where the model saw an opening and the ground's own color shows, it is open. */
-function openAsIn({ area: at, cover: seen, grid }: Found, part: Pixels, area: Box, asked: Box, cover: Uint8Array): void {
+/** What lies in a ring or a handle is all around it thing, and colors alone take it for one: where each look of the model saw an opening and the ground's own color shows, it is open. White print on white paper is ground to one look, not to both. */
+function openIn({ area: at, cover: seen, grid }: Found, part: Pixels, area: Box, asked: Box): Uint8Array | null {
   // A thin chain has gaps in the model's eyes: they are closed before one asks what it encloses.
   const width = at.right - at.left, height = at.bottom - at.top, gap = Math.ceil(GAP * Math.max(width, height) / grid), open = labelComponents(grown(seen.map((value) => Number(value >= 128)), width, height, gap).map((value) => 1 - value), width, height, 4);
   const most = seen.reduce((n, value) => n + Number(value >= 128), 0), sums = new Map(open.components.filter(({ pixels, touchesFrame }) => !touchesFrame && pixels > most * OPENING).map(({ id }) => [id, [0, 0, 0, 0]])), around = [0, 0, 0, 0];
   const each = (visit: (p: number, there: number, isOutside: boolean) => void): void => { for (let y = area.top; y < area.bottom; y += 1) for (let x = area.left; x < area.right; x += 1) visit((y - area.top) * part.width + x - area.left, x >= at.left && x < at.right && y >= at.top && y < at.bottom ? (y - at.top) * width + x - at.left : -1, x < asked.left || x >= asked.right || y < asked.top || y >= asked.bottom); };
   each((p, there, isOutside) => { const sum = sums.get(there < 0 ? 0 : open.labels[there]!) ?? (isOutside ? around : null); if (sum) { for (let c = 0; c < 3; c += 1) sum[c]! += part.data[p * 4 + c]!; sum[3]! += 1; } });
   const same = new Set([...sums].filter(([, sum]) => around[3]! > 0 && Math.max(...[0, 1, 2].map((c) => Math.abs(sum[c]! / sum[3]! - around[c]! / around[3]!))) < LIKE_GROUND).map(([id]) => id));
-  if (!same.size) return;
+  if (!same.size) return null;
   const inside = grown(Uint8Array.from(open.labels, (id) => Number(same.has(id))), width, height, gap + 1);
-  each((p, there) => { if (there >= 0 && inside[there] && seen[there]! < 128) cover[p] = 0; });
+  const out = new Uint8Array(part.width * part.height);
+  each((p, there) => { if (there >= 0 && inside[there] && seen[there]! < 128) out[p] = 1; });
+  return out;
 }
 type Small = Parameters<typeof cutOutInBox>[0];
 
