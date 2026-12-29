@@ -3,7 +3,9 @@
  * is read from `localStores.ts` (a row with a `list`), so a new one goes along as soon as it has its row there.
  */
 import { isRecord } from '@/lib/guards';
+import { countNoun } from '@/lib/shell/copyFormat';
 import { LOCAL_STORES, type LocalStore, type OwnListShape } from '@/lib/platform/localStores';
+import type { OwnThings } from './ownThingsFolder';
 
 export interface OwnList { readonly key: string; readonly label: string; readonly shape: OwnListShape }
 
@@ -101,4 +103,12 @@ export function whatStays(): { readonly why: string; readonly what: string }[] {
     if (move.way === 'along' && move.but) byWhy.set(`Of ${label}, the looks go along.`, new Set([move.but]));
   }
   return [...byWhy].map(([why, what]) => ({ why, what: [...what].join(', ') }));
+}
+
+/** What the file holds, in words: "looks from Adjust: 4", then the unsaved photos. */
+export function ownThingsLines({ lists, unsaved }: Pick<OwnThings, 'lists' | 'unsaved'>): string[] {
+  return [
+    ...OWN_LISTS.flatMap(({ key, label, shape }) => { const count = ownRows(lists[key] ?? null, shape)?.length ?? 0; return count > 0 ? [`${label}: ${count.toString()}`] : []; }),
+    ...(unsaved.length > 0 ? [`${countNoun(unsaved.length, 'photo')} with unsaved edits: ${unsaved.map(photo => photo.name).join(', ')}`] : []),
+  ].map(line => line.charAt(0).toUpperCase() + line.slice(1));
 }

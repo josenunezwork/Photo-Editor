@@ -12,7 +12,6 @@ import type { SafetyCopyFolder } from '@/lib/library/safetyCopies/safetyCopyFold
 import { readRecoveryInventory, type StoredSession } from '@/lib/platform/lazySessionRecovery';
 import { nameSavedColor } from '@/lib/shell/savedColorNames';
 import { getFontShelf, toggleFavoriteFont } from '@/lib/shell/fontShelf';
-import { countNoun } from '@/lib/shell/copyFormat';
 
 /** Ids of things that were here once, so that one the person deleted does not come back from another computer's file. */
 const KNOWN_KEY = 'gimpshop.safetyCopies.known.v1';
@@ -94,14 +93,6 @@ export async function copyOwnThings(folder: SafetyCopyFolder, deviceId: string):
   const written = await writeOwnThings(folder, { deviceId, lists, logos, unsaved, leftOut });
   rememberIds([...OWN_LISTS.flatMap(({ key, shape }) => (ownRows(lists[key] ?? null, shape) ?? []).map(row => idIn(key, row.id))), ...unsaved.map(unsavedKey)]);
   return written;
-}
-
-/** What the file holds, in words: "looks from Adjust: 4", then the unsaved photos. */
-export function ownThingsLines({ lists, unsaved }: Pick<OwnThings, 'lists' | 'unsaved'>): string[] {
-  return [
-    ...OWN_LISTS.flatMap(({ key, label, shape }) => { const count = ownRows(lists[key] ?? null, shape)?.length ?? 0; return count > 0 ? [`${label}: ${count.toString()}`] : []; }),
-    ...(unsaved.length > 0 ? [`${countNoun(unsaved.length, 'photo')} with unsaved edits: ${unsaved.map(photo => photo.name).join(', ')}`] : []),
-  ].map(line => line.charAt(0).toUpperCase() + line.slice(1));
 }
 
 /** The files of the other computers. This one's own counts only where the browser has lost its lists. */

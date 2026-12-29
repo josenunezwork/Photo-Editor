@@ -1,0 +1,93 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { LOCAL_STORES, type LocalStore } from '@/lib/platform/localStores';
+import { contentHash, differenceText, relationOf } from './copyContent';
+import { copyProject, type CopiedProject } from './copyProject';
+import { mergeOwnList, ownRows, OWN_LISTS } from './ownThings';
+import { ownThingsDevices, readOwnPart, readOwnThings, storeOwnPart, writeOwnThings } from './ownThingsFolder';
+import { Disk } from './safetyCopyDisk.fixture';
+import { openSafetyCopyFolder, readSafetyCopy, type SafetyCopy, type SafetyCopyFolder } from './safetyCopyFolder';
+
+const byId = { rows: 'by-id' } as const;
+const list = (...rows: unknown[]) => JSON.stringify(rows);
+
+describe('things that belong to no project', () => {
+  it('never carries a key, a permission or a run', () => {
+    const along = (LOCAL_STORES as readonly LocalStore[]).filter(store => store.move.way === 'along').map(store => store.name);
+    for (const name of ['providerKeys', 'projectSyncConsents', 'gimpshop-safety-copies', 'gimpshop-project-deliveries', 'gimpshop-creative-studio-integrity', 'gimpshop:', 'gimpshop.', 'gimpshop-']) {
+      expect(along).not.toContain(name);
+    }
+    expect(OWN_LISTS.every(({ key }) => along.includes(key))).toBe(true);
+  });
+
+  it('adds what is missing, keeps what is here, and says what stayed', () => {
+    const here = list({ id: 'a', label: 'Warm' }, { broken: true }, { id: 'c', label: 'Mine' });
+    const merged = mergeOwnList(here, list({ id: 'a', label: 'Warm' }, { id: 'b', label: 'Cool' }, { id: 'b', label: 'Cool' }, { id: 'c', label: 'Theirs' }, { id: 'd', label: 'Gone' }), byId, id => id === 'd');
+    expect(JSON.parse(merged.next!)).toEqual([{ id: 'a', label: 'Warm' }, { broken: true }, { id: 'c', label: 'Mine' }, { id: 'b', label: 'Cool' }]);
+    expect(merged.stayed).toEqual([{ name: 'Theirs', why: 'differs' }, { name: 'Gone', why: 'deleted' }]);
+  });
+
+  it('takes a kit only when it is newer, and never writes over a list it cannot read', () => {
+    const kits = (updatedAt: number, name: string) => JSON.stringify({ schema: 's', revision: 3, kits: [{ id: 'k', name, updatedAt }] });
+    const shape = { rows: 'by-id', field: 'kits' } as const;
+    expect(JSON.parse(mergeOwnList(kits(1, 'Old'), kits(2, 'New'), shape).next!)).toEqual(JSON.parse(kits(2, 'New')));
+    expect(mergeOwnList(kits(2, 'New'), kits(1, 'Old'), shape).next).toBeNull();
+    expect(mergeOwnList('{"kits":7}', kits(1, 'Old'), shape)).toMatchObject({ next: null, stayed: [{ why: 'refused' }] });
+    expect(mergeOwnList(list('#111111'), list('#222222', '#333333'), { rows: 'words', most: 2 })).toMatchObject({ next: list('#111111', '#222222'), stayed: [{ why: 'full' }] });
+    expect(ownRows('{"#111111":"Ink"}', { rows: 'names' })).toEqual([{ id: '#111111', name: 'Ink', value: 'Ink' }]);
+  });
+});
+
+describe('the file for them in the folder', () => {
+  let disk: Disk;
+  let folder: SafetyCopyFolder;
+  const things = (label: string) => ({ deviceId: 'mac', lists: { 'gimpshop:customPresets': list({ id: 'a', label }) }, logos: [], unsaved: [], leftOut: [] });
+  beforeEach(async () => { disk = new Disk(); folder = await openSafetyCopyFolder(disk.directory(), 'Read me'); });
+
+  it('keeps the last whole state when a stop comes in the middle of a write', async () => {
+    const png = await storeOwnPart(folder, 'mac', new Uint8Array([1, 2, 3]), 'png');
+    const logo = { id: 'bl-1', width: 1, height: 1, ...png };
+    await writeOwnThings(folder, { ...things('Warm'), logos: [logo] });
+    disk.room = 4;
+    await expect(writeOwnThings(folder, things('Cool'))).rejects.toThrow();
+    const back = await readOwnThings(folder, 'mac');
+    expect(back).toMatchObject({ lists: things('Warm').lists, logos: [logo] });
+    expect([...(await readOwnPart(folder, logo))!]).toEqual([1, 2, 3]);
+    disk.room = Infinity;
+    await writeOwnThings(folder, things('Cool'));
+    expect(await readOwnPart(folder, logo)).toBeNull();
+    expect(await ownThingsDevices(folder)).toEqual(['mac']);
+    const [path] = [...disk.files.keys()].filter(name => name.endsWith('mac.json'));
+    disk.put(path!, new TextDecoder().decode(disk.files.get(path!)).replace('Cool', 'Evil'));
+    expect(await readOwnThings(folder, 'mac')).toBe('damaged');
+  });
+});
+
+describe('a project that comes home', () => {
+  it('is the same, newer or older by what it says, and changed on both sides when neither holds the other', async () => {
+    const disk = new Disk();
+    const folder = await openSafetyCopyFolder(disk.directory(), 'Read me');
+    const project = (id: string, tiles: string, rating?: number) => ({ id, name: 'Mugs', createdAt: 1, updatedAt: 1, documents: [{
+      id: `${id}-photo`, title: 'mug', width: 4, height: 3, layerCount: 1, addedAt: 1, thumbnail: null, ...(rating ? { rating } : {}), source: { kind: 'snapshot', tileDocumentId: tiles },
+    } as unknown as LibraryDocumentRef] }) as unknown as LibraryProject;
+    let stamp = 0;
+    const copy = async (now: LibraryProject, known: CopiedProject | null, deviceId: string) => {
+      const next = await copyProject(folder, now, known, `s${(stamp += 1).toString()}`, { deviceId, seen: new Map(), details: {}, opens: async () => true, remember: async () => undefined,
+        readSnapshot: async id => new TextEncoder().encode(id) });
+      return { next, copy: await readSafetyCopy(folder, next.copyId) as SafetyCopy };
+    };
+    const facts = async (one: SafetyCopy) => ({ hash: await contentHash(one), past: one.past ?? [] });
+    const first = await copy(project('a', 'one'), null, 'mac');
+    const brought = (from: SafetyCopy, hash: string): CopiedProject => ({ projectId: 'b', copyId: null, writeId: '', stamp: '', uncopied: [], photos: {}, past: [...from.past ?? [], hash] });
+    const start = await facts(first.copy);
+    const same = await copy(project('b', 'one'), brought(first.copy, start.hash), 'air');
+    expect(relationOf(await facts(same.copy), start)).toBe('same');
+    const changed = await copy(project('b', 'two', 4), same.next, 'air');
+    expect(relationOf(await facts(changed.copy), start)).toBe('newer');
+    expect(relationOf(start, await facts(changed.copy))).toBe('older');
+    expect(differenceText(changed.copy, first.copy)).toBe('1 photo edited, ratings or flags on 1 photo');
+    const both = await copy(project('a', 'three'), first.next, 'mac');
+    expect(relationOf(await facts(changed.copy), await facts(both.copy))).toBe('both');
+  });
+});

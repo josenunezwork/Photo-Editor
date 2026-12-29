@@ -1,6 +1,7 @@
 import { ingestFilesToProject, ingestSaveFailureSentence } from '@/lib/library/bulkIngest';
 import { IMPORTED_ORIGINALS_DIRECTORY } from '@/lib/library/importedOriginals';
 import { discardFreshProjectDocumentSnapshotV1, saveProjectDocumentSnapshotAtIdV1 } from '@/lib/library/projectDocuments';
+import { contentHash, pastWith } from '@/lib/library/safetyCopies/copyContent';
 import { photoKey, type CopiedProject } from '@/lib/library/safetyCopies/copyProject';
 import { FolderSilentError, readStoredPhoto, writeWhole, type SafetyCopy, type SafetyCopyFolder, type SafetyCopyPhoto } from '@/lib/library/safetyCopies/safetyCopyFolder';
 import { syncArchiveToSnapshot } from '@/lib/library/syncArchive';
@@ -39,9 +40,9 @@ function readUnlessStopped<T>(read: Promise<T>, signal: AbortSignal): Promise<T>
   });
 }
 
-/** Adds the copy as a project beside those that are here. Nothing is replaced. */
+/** Adds the copy as a project beside those that are here. With `inPlaceOf`, that project's name is free for it: the caller deletes it afterwards. */
 export async function bringBackProject(
-  folder: SafetyCopyFolder, copy: SafetyCopy, onPhoto: (done: number, total: number) => void, signal: AbortSignal,
+  folder: SafetyCopyFolder, copy: SafetyCopy, onPhoto: (done: number, total: number) => void, signal: AbortSignal, inPlaceOf?: string,
 ): Promise<BroughtBack> {
   const { manifest, unread } = copy;
   const byEntry = new Map(Object.values(copy.photos).map(photo => [photo.entry, photo]));
@@ -57,7 +58,7 @@ export async function bringBackProject(
       return bytes;
     },
   }, {
-    existingProjectNames: library().projects.filter(project => project.deletedAt === undefined).map(project => project.name),
+    existingProjectNames: library().projects.filter(project => project.deletedAt === undefined && project.id !== inPlaceOf).map(project => project.name),
     createProject: async input => {
       const project = await library().createProject(input.name);
       if (input.notes !== undefined) await library().setProjectNotes(project.id, input.notes);
@@ -97,5 +98,5 @@ export async function bringBackProject(
     },
   });
   const whole = result.added === result.total && result.storageFull === undefined && result.details.unsaved.length === 0;
-  return { result, known: whole ? { projectId: result.projectId, copyId: null, writeId: '', cameFrom: { copyId: copy.id, writeId: copy.writeId }, stamp: '', photos, uncopied: [] } : null };
+  return { result, known: whole ? { projectId: result.projectId, copyId: null, writeId: '', cameFrom: { copyId: copy.id, writeId: copy.writeId }, past: pastWith(copy.past ?? [], await contentHash(copy)), stamp: '', photos, uncopied: [] } : null };
 }

@@ -2,6 +2,8 @@ import { FolderSync } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import { pickDirectory, supportsDirectoryPicker } from '@/lib/platform/fsAccess';
+import { ownThingsLines, whatStays } from '@/lib/library/safetyCopies/ownThings';
+import type { OwnThings } from '@/lib/library/safetyCopies/ownThingsFolder';
 import type { SafetyCopyFolder } from '@/lib/library/safetyCopies/safetyCopyFolder';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { whenFragment, whenText } from '@/lib/shell/timeFormat';
@@ -20,6 +22,17 @@ import {
 
 const TEXT = 'text-[12px] leading-5 text-secondary';
 
+/** What does not go along, and why: the same list on both computers. */
+function WhatStays({ title }: { title: string }) {
+  return <details className={TEXT} data-safety-copies-stays="true">
+    <summary className="focus-ring cursor-pointer rounded-inner hover:text-primary">{title}</summary>
+    <ul className="mt-1.5 max-h-[24vh] space-y-1.5 overflow-y-auto">
+      <li>{COPY.staysVersions}</li>
+      {whatStays().map(({ why, what }) => <li key={why}><span className="text-primary">{what.charAt(0).toUpperCase() + what.slice(1)}.</span> {why}</li>)}
+    </ul>
+  </details>;
+}
+
 const failureText = (error: unknown, otherwise: string): string =>
   error instanceof FolderBusyError ? COPY.folderBusy : problemOf(error) === 'silent' ? COPY.silentFolder : otherwise;
 
@@ -30,7 +43,7 @@ export function SafetyCopiesDialog({ view, onClose }: { view: SafetyCopiesView; 
 }
 
 function Folder({ onBringBack, onClose }: { onBringBack: () => void; onClose: () => void }) {
-  const { folder, copying, looking, mended, renewed, uncopied } = useSafetyCopies();
+  const { folder, copying, looking, mended, renewed, uncopied, own } = useSafetyCopies();
   const line = useSafetyCopiesLine();
   const [failed, setFailed] = useState(false);
   const primary = useRef<HTMLButtonElement>(null);
@@ -69,21 +82,28 @@ function Folder({ onBringBack, onClose }: { onBringBack: () => void; onClose: ()
       </section> : null}
       {supported ? <>
         {line ? null : <p className={TEXT}>{COPY.where}</p>}
+        {line && own ? <section className="space-y-1.5" data-safety-copies-own="true">
+          <h3 className="text-[12px] text-secondary">{COPY.ownTitle}</h3>
+          <p className="text-[12px] leading-5 text-primary">{own.lines.length > 0 ? `${own.lines.join('. ')}.` : `${COPY.ownNone}.`}</p>
+          {own.leftOut.length > 0 ? <DialogChecklist facts={own.leftOut.map((label): DialogFact => ({ label, tone: 'warn' }))} label={COPY.notCopied} /> : null}
+        </section> : null}
         <p className={TEXT}>{COPY.holds} {COPY.stays}</p>
+        <WhatStays title={COPY.staysTitle} />
       </> : null}
     </div>
   </Dialog>;
 }
 
 type Step = { kind: 'choose'; empty?: string } | { kind: 'looking' }
-  | { kind: 'list'; handle: FileSystemDirectoryHandle; folder: SafetyCopyFolder; copies: readonly FoundCopy[] }
+  | { kind: 'list'; handle: FileSystemDirectoryHandle; folder: SafetyCopyFolder; copies: readonly FoundCopy[]; own: readonly OwnThings[]; ownUnread: number }
   | { kind: 'working'; handle: FileSystemDirectoryHandle; progress: BringBackProgress | null; abort: AbortController }
-  | { kind: 'done'; handle: FileSystemDirectoryHandle; projects: number; photos: number; trouble: readonly DialogFact[] };
+  | { kind: 'done'; handle: FileSystemDirectoryHandle; projects: number; photos: number; trouble: readonly DialogFact[]; replaced: number; own: { readonly came: readonly string[]; readonly stayed: readonly string[] } | null };
 
 function BringBack({ onBack, onClose }: { onBack: (() => void) | null; onClose: () => void }) {
   const remembered = useSafetyCopies(state => state.folder);
   const [step, setStep] = useState<Step>({ kind: 'choose' });
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  const [withOwn, setWithOwn] = useState(true);
   const [failed, setFailed] = useState<string | null>(null);
   const primary = useRef<HTMLButtonElement>(null);
   const live = useRef(true);
@@ -96,8 +116,9 @@ function BringBack({ onBack, onClose }: { onBack: (() => void) | null; onClose: 
     try {
       const found = await findCopies(handle);
       if (!live.current) return;
-      if (!found || found.copies.length === 0) { setStep({ kind: 'choose', empty: handle.name }); return; }
-      setChosen(new Set(found.copies.filter(entry => entry.state === 'away').map(entry => entry.id)));
+      if (!found || (found.copies.length === 0 && found.own.length === 0)) { setStep({ kind: 'choose', empty: handle.name }); return; }
+      setChosen(new Set(found.copies.filter(entry => entry.state === 'away' || (entry.state === 'newer' && entry.copy !== null)).map(entry => entry.id)));
+      setWithOwn(found.own.length > 0);
       setStep({ kind: 'list', handle, ...found });
     } catch (error) {
       if (live.current) { setFailed(failureText(error, COPY.pickFailed)); setStep({ kind: 'choose' }); }
@@ -116,13 +137,14 @@ function BringBack({ onBack, onClose }: { onBack: (() => void) | null; onClose: 
 
   const bring = async (from: Extract<Step, { kind: 'list' }>) => {
     const abort = new AbortController();
-    const copies = from.copies.flatMap(entry => entry.copy && chosen.has(entry.id) ? [entry.copy] : []);
-    if (copies.length === 0) return;
+    const copies = from.copies.flatMap(entry => entry.copy && chosen.has(entry.id) ? [{ copy: entry.copy, replaces: entry.replaces }] : []);
+    const own = withOwn ? from.own : [];
+    if (copies.length === 0 && own.length === 0) return;
     setFailed(null);
     setStep({ kind: 'working', handle: from.handle, progress: null, abort });
     let results: Awaited<ReturnType<typeof bringBackCopies>>;
     try {
-      results = await bringBackCopies(from.handle, from.folder, copies, abort.signal, progress => {
+      results = await bringBackCopies(from.handle, from.folder, copies, own, abort.signal, progress => {
         if (live.current) setStep({ kind: 'working', handle: from.handle, progress, abort });
       });
     } catch (error) {
@@ -130,12 +152,13 @@ function BringBack({ onBack, onClose }: { onBack: (() => void) | null; onClose: 
       return;
     }
     if (!live.current) return;
-    if (results.length === 0) { setStep(from); return; }
-    const trouble = results.flatMap(({ name, back }): DialogFact[] => back === null ? [{ label: name, value: COPY.projectFailed, tone: 'warn' }] : [
+    if (results.projects.length === 0 && !results.own) { setStep(from); return; }
+    const trouble = results.projects.flatMap(({ name, back, beside }): DialogFact[] => back === null ? [{ label: name, value: COPY.projectFailed, tone: 'warn' }] : [
+      ...(beside ? [{ label: name, value: COPY.broughtBeside, tone: 'warn' as const }] : []),
       ...back.result.skipped.map((photo): DialogFact => ({ label: `${name}: ${photo.title}. ${photo.reason}`, tone: 'warn' })),
     ]);
-    setStep({ kind: 'done', handle: from.handle, trouble, projects: results.filter(({ back }) => back !== null).length,
-      photos: results.reduce((sum, { back }) => sum + (back?.result.added ?? 0), 0) });
+    setStep({ kind: 'done', handle: from.handle, trouble, projects: results.projects.filter(({ back }) => back !== null).length,
+      own: results.own, replaced: results.projects.filter(({ replaced }) => replaced).length, photos: results.projects.reduce((sum, { back }) => sum + (back?.result.added ?? 0), 0) });
   };
 
   const footer = step.kind === 'working'
@@ -147,7 +170,7 @@ function BringBack({ onBack, onClose }: { onBack: (() => void) | null; onClose: 
       {step.kind === 'list' ? <button className={`${DIALOG_CANCEL_BUTTON_CLASS} mr-auto`} onClick={pick} type="button">{COPY.otherFolder}</button> : null}
       <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onBack ?? onClose} type="button">{onBack ? COPY.back : COPY.cancel}</button>
       {step.kind === 'list'
-        ? <button aria-disabled={chosen.size === 0 || undefined} className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={() => { void bring(step); }} ref={primary} type="button">{COPY.bringButton(chosen.size)}</button>
+        ? <button aria-disabled={(chosen.size === 0 && !(withOwn && step.own.length > 0)) || undefined} className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={() => { void bring(step); }} ref={primary} type="button">{COPY.bringButton(chosen.size)}</button>
         : <button aria-disabled={step.kind === 'looking' || undefined} className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={pick} ref={primary} type="button">{COPY.chooseFolder}</button>}
     </>;
 
@@ -165,19 +188,34 @@ function BringBack({ onBack, onClose }: { onBack: (() => void) | null; onClose: 
             return next;
           })} /></li>)}
         </ul>
+        {step.own.length > 0 ? <div className="rounded-floating bg-control-fill px-3" data-safety-copies-own="true">
+          <Checkbox checked={withOwn} description={ownText(step.own)} label={COPY.own} onChange={() => setWithOwn(on => !on)} />
+        </div> : null}
+        {step.ownUnread > 0 ? <p className={TEXT}>{COPY.ownUnread}</p> : null}
         <p className={TEXT}>{COPY.beside}</p>
+        <WhatStays title={COPY.staysThere} />
       </> : null}
       {step.kind === 'working' ? <BackupProgress done={step.progress ? step.progress.project + step.progress.done / Math.max(1, step.progress.total) : 0}
         label={COPY.progressLabel} total={step.progress?.projects ?? 1}
         text={step.abort.signal.aborted ? COPY.stopping : step.progress ? COPY.progress(step.progress.name, step.progress.project, step.progress.projects, step.progress.done, step.progress.total) : COPY.progressLabel} /> : null}
       {step.kind === 'done' ? <>
-        <p className="text-[13px] leading-5 text-primary" role="status">{step.projects > 0 ? COPY.broughtBack(step.projects, step.photos) : COPY.noneBroughtBack}</p>
+        <p className="text-[13px] leading-5 text-primary" role="status">{step.projects > 0 ? COPY.broughtBack(step.projects, step.photos) : step.own ? COPY.ownOnly : COPY.noneBroughtBack}{step.replaced > 0 ? ` ${COPY.replaced(step.replaced)}` : ''}</p>
         {step.trouble.length > 0 ? <section><h3 className="mb-1.5 text-[12px] text-secondary">{COPY.notAll}</h3><DialogChecklist facts={step.trouble} label={COPY.notAll} /></section> : null}
+        {step.own ? <section data-safety-copies-own="true"><h3 className="mb-1.5 text-[12px] text-secondary">{COPY.ownCame}</h3>
+          {step.own.came.length > 0 ? <DialogChecklist facts={step.own.came.map((label): DialogFact => ({ label, tone: 'success' }))} label={COPY.ownCame} /> : <p className={TEXT}>{COPY.ownSame}</p>}
+        </section> : null}
+        {step.own?.stayed.length ? <section><h3 className="mb-1.5 text-[12px] text-secondary">{COPY.ownStayed}</h3><DialogChecklist facts={step.own.stayed.map((label): DialogFact => ({ label, tone: 'warn' }))} label={COPY.ownStayed} /></section> : null}
+        <WhatStays title={COPY.staysThere} />
         {remembered?.on ? null : <p className={TEXT}>{COPY.keepHere(step.handle.name)}</p>}
       </> : null}
     </div>
   </Dialog>;
 }
+
+const ownText = (own: readonly OwnThings[]): string => {
+  const lines = [...new Set(own.flatMap(ownThingsLines))];
+  return lines.length > 0 ? lines.join(' · ') : COPY.ownNone;
+};
 
 function CopyRow({ found, on, onToggle }: { found: FoundCopy; on: boolean; onToggle: () => void }) {
   const note = foundCopyNote(found);
