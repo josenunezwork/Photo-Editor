@@ -96,6 +96,15 @@ describe('a wish that names some of the photos', () => {
     expect(projectPhotoSelection('project')).toEqual(['photo-1', 'photo-4']);
     expect(result.current.askSet.view.open).toBe(true);
   });
+  it('does not stand on the page of another project', () => {
+    open(12);
+    const { result } = mount();
+    act(() => { result.current.askSet.hearWhich('all the lamps on white', () => vi.fn()); });
+    act(() => useLibraryStore.setState({ projects: [project(12), { ...project(9), id: 'other' }], hubProjectId: 'other' }));
+    expect(result.current.askSet.which).toBeNull();
+    act(() => { expect(result.current.askSet.hearWhich('yes', () => vi.fn())).toBe(false); });
+    expect(result.current.surface).toBeNull();
+  });
   it('leaves a wish that names no things to the set', () => {
     open(12);
     const { result } = mount();

@@ -8,7 +8,8 @@ import type { AskSetReplyHandler } from './askSetReplies';
 import { readNamedPhotos, readWhichAnswer, type NamedPhotos } from '@/lib/automation/agent/creativePartner/photoSet/namedPhotos';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { resolveAskSetTargets, type AskSetExactPhotos } from './askSetTargets';
-import { readAskSetBindingFacts } from './scope/askScopeFacts';
+import { readAskSetBindingFacts, useAskScopeFacts } from './scope/askScopeFacts';
+import { bindAskSet } from './scope/askSetScope';
 import type { AskSetSampleView } from './askSetTypes';
 import { WHICH_PHOTOS_COPY } from './whichPhotosCopy';
 import type { useAskSetController } from './useAskSetController';
@@ -72,7 +73,10 @@ export function useDeferredAskSet(options: {
   const [ranOnDevice, setRanOnDevice] = useState<boolean | null>(null);
   const [sample, setSample] = useState<AskSetSampleView | null>(null);
   /** `firstOnly` drafts one photo of the set, which `finishSample` then carries to the rest. */
-  const [which, setWhich] = useState<AskWhichQuestion | null>(null);
+  const [asked, setWhich] = useState<AskWhichQuestion | null>(null);
+  // The question stands on its own project only: on another page its answer would change photos nobody sees.
+  const here = bindAskSet(useAskScopeFacts(), { via: 'typed', scope: 'project' });
+  const which = asked && here.kind === 'project' && here.projectId === asked.projectId ? asked : null;
   const startSetDraft = useCallback((intent: AskSetCompiledIntent, onReply?: AskSetReplyHandler, firstOnly?: boolean, only?: AskSetExactPhotos) => {
     setWhich(null);
     setState({ open: true, onGrid: false, settled: false });
