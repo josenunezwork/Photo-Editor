@@ -85,6 +85,17 @@ it('gives a color to some of the words, and the others keep theirs', () => {
   expect(() => words.setColor('#cc0000', { on: 'nothing' })).toThrow(/there once/u);
 });
 
+it('does not let a program take away what it has just made, together with the group around it', () => {
+  const outer = doc.group([doc.one('Dot'), doc.one('Words')], 'Old');
+  doc.saveCopy('grouped.psd');
+  expect(() => outer.remove()).not.toThrow();
+  const inner = doc.group([doc.one('Ground')], 'New'), around = doc.group([inner], 'Around');
+  expect(() => around.remove()).toThrow(/“New” was made by this program/u);
+  inner.put('above', around);
+  around.remove();
+  expect(doc.layers.map(({ name }) => name)).toEqual(['New']);
+});
+
 it('refuses numbers out of their range instead of bending them', () => {
   expect(() => { kit.savePicture(fill(2, 2, '#ffffff'), 'a.jpg', { quality: 0.9 }); }).toThrow('quality goes from 1 to 100');
   expect(() => doc.one('Dot').setEffects({ dropShadow: [{ opacity: 40 }] })).toThrow("dropShadow's opacity goes from 0 to 1");

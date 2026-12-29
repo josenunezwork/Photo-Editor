@@ -217,6 +217,8 @@ export class Layer {
   remove(): void {
     const list = this.owner?.inside ?? this.doc.inside, next = list[list.findIndex(({ record }) => record === this.record) + 1];
     if (!this.clipping && next?.clipping) throw new Error(`“${next.name}” is clipped to “${this.name}” and would show somewhere else. Remove it first, or set its clipping to false.`);
+    const made = inOrder(this.inside ?? []).find((layer) => (layer.facts.id ?? 0) >= this.doc.firstMadeId);
+    if (made) throw new Error(`“${made.name}” was made by this program and lies in “${this.name}”, so it would go with it. Take it out first: layer.put('above', group).`);
     this.takeOut();
   }
 
@@ -318,24 +320,30 @@ export class Layer {
     this.doc.forgetTextIndex();
     const { losesStyle, record } = records.withWords(this.record, text);
     if (losesStyle) this.doc.note(`“${this.name}” had words in several styles. One style has no words any more and is gone.`);
-    const drawn = this.drawnAnew(text);
+    return this.withDrawnWords(record, text);
+  }
+  /** The changed words in the font of the old ones. Where they cannot be drawn here, only Photoshop can, and the notes say so. */
+  private withDrawnWords(record: LayerRecord, now: string): this {
+    const drawn = this.drawnAnew(record, now);
     return drawn ? this.become({ ...records.withPixels(this.doc.file, record, drawn, false), flags: record.flags }, false) : this.become(record, true);
   }
-  /** The new words in the font of the old ones, or null: then only Photoshop can draw them, and the notes say so. */
-  private drawnAnew(now: string): Picture | null {
-    const { colors, fonts, text: old } = this, { paragraphStyle, transform = [1, 0, 0, 1, 0, 0] } = this.facts.text!, sizes = new Set(this.styles.flatMap(({ fontSize }) => fontSize ?? [])), align = paragraphStyle?.justification ?? 'left';
-    if (staleRecords.has(this.record) || this.doc.file.depth !== 8 || this.doc.file.mode !== 3 || old === null || fonts.length !== 1 || colors.length !== 1 || sizes.size !== 1 || transform[1] || transform[2] || (align !== 'left' && align !== 'center' && align !== 'right')) return null;
+  private drawnAnew(record: LayerRecord, now: string): Picture | null {
+    const { fonts, text: old } = this, { paragraphStyle, transform = [1, 0, 0, 1, 0, 0] } = this.facts.text!, sizes = new Set(this.styles.flatMap(({ fontSize }) => fontSize ?? [])), align = paragraphStyle?.justification ?? 'left';
+    if (staleRecords.has(this.record) || this.doc.file.depth !== 8 || this.doc.file.mode !== 3 || old === null || fonts.length !== 1 || sizes.size !== 1 || transform[1] || transform[2] || (align !== 'left' && align !== 'center' && align !== 'right')) return null;
+    const { style, styleRuns = [] } = records.readFacts(this.doc.file, [record]).text!, colorOf = (own: typeof style): string | null => { const color = own?.fillColor ?? style?.fillColor; return color && 'r' in color ? colorText([color.r, color.g, color.b]) : null; };
+    const runs = styleRuns.length ? styleRuns.map(({ length, style: own }) => ({ length, color: colorOf(own) })) : [{ length: now.length, color: colorOf(style) }];
     const stored = records.readPixels(this.doc.file, this.record);
-    return stored?.data.length ? wordsDrawnAnew(this.doc.letters, stored, { old, now, font: fonts[0]!, size: this.fontSize!, color: colors[0]!, align }) : null;
+    return stored?.data.length && runs.every((run): run is { length: number; color: string } => run.color !== null) ? wordsDrawnAnew(this.doc.letters, stored, { old, now, font: fonts[0]!, size: this.fontSize!, runs, align }) : null;
   }
   /** Of words, a fill or a shape. Words in several colors need `from`: which of them, or 'all'. */
-  setColor(color: string, { from, on }: { from?: string; /** Only these words of a text. */ on?: string } = {}): this {
+  setColor(color: string, { from, on }: { from?: string; /** Only these words of a text. */ on?: string | readonly string[] } = {}): this {
     const { colors, kind } = this, [r, g, b] = readColor(color);
     if (on !== undefined) {
+      if (typeof on !== 'string') { for (const part of on) this.setColor(color, { on: part }); return this; }
       const words = this.text, start = words?.indexOf(on) ?? -1;
       if (words === null || !on || start < 0 || words.includes(on, start + 1)) throw new Error(`on is a part of the words of a text layer that stands there once. “${this.name}” ${words === null ? `is a ${kind}` : `says ${JSON.stringify(words)}`}.`);
       this.doc.forgetTextIndex();
-      return this.become(records.withColorOn(this.record, color, start, on.length), true);
+      return this.withDrawnWords(records.withColorOn(this.record, color, start, on.length), words);
     }
     if (kind !== 'text' && kind !== 'fill' && kind !== 'shape') throw new Error(`“${this.name}” is a ${kind} and has no color of its own. Change its pixels: layer.setPicture(change(layer.picture(), (r, g, b) => […])).`);
     if (from === undefined ? colors.length > 1 : from !== 'all' && !colors.includes(from.toLowerCase())) throw new Error(`“${this.name}” has ${colors.length > 1 ? 'words in several colors' : 'the color'}: ${colors.join(', ')}. Say which one to change: setColor('${color}', { from: '${colors[0] ?? 'all'}' })${colors.length > 1 ? ", or from: 'all'" : ''}.`);
@@ -416,6 +424,8 @@ export class Doc {
   private readonly notes = new Set<string>();
   private linked: { id: string; name: string; data?: Uint8Array }[] | null = null;
   private nextId: number;
+  /** Layers with this number or a higher one were made by the program. */
+  readonly firstMadeId: number;
 
   /** The picture that is open in the app: its new layers go back as layers. */
   private isOpenPicture = false;
@@ -435,6 +445,7 @@ export class Doc {
     }
     if (open.length) throw new Error('The groups of this file are damaged.');
     this.nextId = 1 + Math.max(0, ...file.records.map(({ blocks }) => { const data = blocks.find(({ key }) => key === 'lyid')?.data; return data ? new DataView(data.buffer, data.byteOffset).getUint32(0) : 0; }));
+    this.firstMadeId = this.nextId;
     return guarded(this, 'A file', DOC_WORDS);
   }
 

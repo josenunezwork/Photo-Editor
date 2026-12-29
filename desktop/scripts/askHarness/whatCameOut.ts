@@ -77,7 +77,8 @@ async function pictureOf(result: ProgramBoxResult, folder: string, source: strin
   }
   const now = await openHere('result.psd', () => result.bytes), old = source === null ? null : await openHere(source, () => readFileSync(join(folder, source))), after = drawn(now);
   const offPage = now.find((layer) => layer.kind === 'text' && layer.shown && (layer.left < 0 || layer.top < 0 || layer.right > now.width || layer.bottom > now.height) && !old?.find({ path: layer.path }).some((was) => was.left < 0 || was.top < 0 || was.right > old.width || was.bottom > old.height)).map(({ name }) => `“${name}”`);
-  return { words: `${offPage.length ? ` These words run off the page now: ${offPage.join(', ')}.` : ''}${old ? ` layers before (-) and now (+):${layersThatDiffer(old.list(SHOW), now.list(SHOW))}` : ` layers:\n${now.list(SHOW)}`}${after ? '' : '\nIt cannot be drawn here.'}`, before: old && drawn(old), after };
+  const before = new Map(old?.find({ kind: 'text' }).map((layer) => [layer.path, layer.text])), unseen = now.find((layer) => layer.kind === 'text' && !layer.shown && before.get(layer.path) !== layer.text).map(({ path }) => `“${path}”`);
+  return { words: `${unseen.length ? ` Its words changed, but it is hidden or in a hidden group, so nobody sees it: ${unseen.join(', ')}.` : ''}${offPage.length ? ` These words run off the page now: ${offPage.join(', ')}.` : ''}${old ? ` layers before (-) and now (+):${layersThatDiffer(old.list(SHOW), now.list(SHOW))}` : ` layers:\n${now.list(SHOW)}`}${after ? '' : '\nIt cannot be drawn here.'}`, before: old && drawn(old), after };
 }
 
 export async function whatCameOut(folder: string, { answer, printed, results }: ProgramBoxOutcome): Promise<CameOut> {
