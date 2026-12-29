@@ -1,3 +1,4 @@
+import { bakedFilterSourceRefusal } from '@/lib/layer/bakedFilterTarget';
 import { combineSelectionsOwned, rasterizeEllipse, type Selection } from '@/model/Selection';
 import type { Command } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
@@ -18,8 +19,9 @@ const SPOT = 1 / 100;
 /** The fill works on pixels. A text or a shape may be chosen while the photo is meant. */
 function choosePhotoLayer(): void {
   const { document, setActiveLayer } = useEditorStore.getState();
-  if (!document || activeUnlockedRasterLayer(document)) return;
-  const photos = document.layers.filter(layer => layer.type === 'raster' && layer.visible && !layer.locked && !layer.vector);
+  const active = activeUnlockedRasterLayer(document);
+  if (!document || (active && !bakedFilterSourceRefusal(active))) return;
+  const photos = document.layers.filter(layer => layer.type === 'raster' && layer.visible && !layer.locked && !bakedFilterSourceRefusal(layer));
   if (photos.length === 1) setActiveLayer(photos[0]!.id);
 }
 

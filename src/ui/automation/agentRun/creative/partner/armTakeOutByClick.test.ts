@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDocument } from '@/model/Document';
+import { createRasterLayer, createTextContent } from '@/model/Layer';
 import { rasterizeRectangle, type Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -28,5 +29,13 @@ describe('taking out what a click guessed, without the object finder', () => {
     // The far walker, the shore and the dog's head in one strip: a small share of the photo, but most of its width.
     expect(await click(rasterizeRectangle({ x: 1, y: 28, w: 84, h: 7 }, { width: 100, height: 80 }))).toEqual({ filled: 0, stage: 'unclear' });
     expect((await click(rasterizeRectangle({ x: 15, y: 20, w: 10, h: 25 }, { width: 100, height: 80 }))).filled).toBe(1);
+  });
+
+  it('fills the photo when a text layer is chosen, whose own pixels its next edit draws anew', async () => {
+    const document = useEditorStore.getState().document!, photo = document.layers[0] ?? createRasterLayer({ name: 'Photo', width: 100, height: 80 });
+    const text = { ...createRasterLayer({ name: 'Sale', width: 100, height: 80 }), text: createTextContent(100, 80) };
+    useEditorStore.getState().setDocument({ ...document, layers: [photo, text], activeLayerId: text.id });
+    await click(rasterizeRectangle({ x: 15, y: 20, w: 10, h: 25 }, { width: 100, height: 80 }));
+    expect(useEditorStore.getState().document!.activeLayerId).toBe(photo.id);
   });
 });

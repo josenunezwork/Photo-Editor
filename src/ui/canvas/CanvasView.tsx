@@ -37,6 +37,7 @@ import { closeChangeWords, useChangeWordsOpen } from './changeWordsState';
 import { announceAreaWhenAskIsReady, announceAskArea, CANVAS_ASK_COMMAND_ID } from './canvasContextMenu';
 import { isCanvasToolTarget, useCanvasPointerBoundary } from './hooks/useCanvasPointerBoundary';
 import { refuseWithoutPixelLayer } from './lockRefusal';
+import { refuseRedrawnLayer } from './hooks/paintRefusal';
 import { activeUnlockedRasterLayer } from './hooks/toolPressBlock';
 import { redoFromCopy } from './hooks/useDrawableTarget';
 import { installGraphicsRefusalNet } from './graphicsRefusalNet';
@@ -5972,6 +5973,8 @@ export function CanvasView() {
       if (!compositor || !currentDocument || !resourceBridge || !layer) {
         return canvasActionNoOp(refuseWithoutPixelLayer(showToast, messages.noLayer), revisionBefore);
       }
+      const redrawn = refuseRedrawnLayer(showToast, currentDocument, layer);
+      if (redrawn) return canvasActionNoOp(redrawn, revisionBefore);
       if (!layerHasVisibleAncestry(currentDocument, layer)) {
         showToast(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');
         return canvasActionNoOp(HIDDEN_DRAWABLE_EDIT_NOTICE, revisionBefore);
@@ -6187,6 +6190,8 @@ export function CanvasView() {
       || !bridge.applyImageRegion || !document.selection) {
       return canvasActionNoOp(refuseWithoutPixelLayer(showToast, 'Select a pixel layer and the area around the eye first.'), document?.revision ?? null);
     }
+    const redrawn = refuseRedrawnLayer(showToast, document, layer);
+    if (redrawn) return canvasActionNoOp(redrawn, document.revision);
     if (!layerHasVisibleAncestry(document, layer)) {
       showToast(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');
       return canvasActionNoOp(HIDDEN_DRAWABLE_EDIT_NOTICE, document.revision);
