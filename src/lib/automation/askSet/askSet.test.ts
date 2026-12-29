@@ -33,7 +33,8 @@ describe('what makes a set', () => {
   });
 });
 
-const known = (name: string, over: Partial<PhotoFacts> = {}): PhotoFacts => ({ name, print: name, width: 400, height: 400, facts: factsOf({ box: [100, 100, 300, 340] }), product: { width: 200, height: 240, brightness: 0.3, stands: 1, pieces: 1 }, not: null, sides: [], ...over });
+const USUAL = factsOf({ box: [100, 100, 300, 340] });
+const known = (name: string, over: Partial<PhotoFacts> = {}): PhotoFacts => ({ name, print: name, width: 400, height: 400, facts: USUAL, product: { width: 200, height: 240, brightness: 0.3, stands: 1, pieces: 1 }, not: null, sides: [], ...over });
 const blank: Pixels = { width: 8, height: 8, data: new Uint8ClampedArray(256).fill(200) };
 
 /** Answers from a list; everything that is made is kept, as in a folder. */
@@ -48,7 +49,7 @@ function desk(over: { readonly run?: SetPorts['run']; readonly ask?: (ask: SetAs
         const many = Number(/shows (\d+)/u.exec(ask.words)?.[1] ?? 0), all = (of: object): string => JSON.stringify(Array.from({ length: many }, (_, n) => ({ n: n + 1, ...of })));
         return Promise.resolve(over.ask?.(ask) ?? { sort: all({ is: 'product', what: 'a ring', lies: false }), program: '```js\nanswer({say: "x"});\n```', look: all({ ok: true }), own: '{"leave": "hopeless"}' }[ask.for]);
       },
-      run: over.run ?? ((_program, name, { own }) => { ran.push(name); return Promise.resolve({ made: { name, facts: factsOf({ box: [100, 100, 300, 340] }), kept: `${name}${own ? '.own' : ''}.jpg` }, say: '' }); }),
+      run: over.run ?? ((_program, name, { own }) => { ran.push(name); return Promise.resolve({ made: { name, facts: USUAL, kept: `${name}${own ? '.own' : ''}.jpg` }, say: '' }); }),
       record: { get: (key) => Promise.resolve(kept.get(key) ?? null), put: (key, one) => { kept.set(key, one); return Promise.resolve(); } },
     },
   };

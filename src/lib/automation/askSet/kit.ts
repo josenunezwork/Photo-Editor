@@ -18,8 +18,8 @@ export interface ToldProduct extends Pick<Box, 'left' | 'top'> {
   readonly own: Omit<Own, 'box'> | null;
 }
 
-/** More than this and it gets soft, in a way that one sees beside the others. */
-export const MOST_LARGER = 1.6;
+/** Enlarged more than this it is softer than the others, which one sees; the person is told. More than twice, and it is not made at all. */
+export const SOFT = 1.8, MOST_LARGER = 2;
 
 export const SET_KIT = `const told__ = JSON.parse(await readText('${TOLD}')), own__ = told__.own || {}, placed__ = {}, laid__ = {}, answer__ = answer, newFile__ = newFile;
 const blank__ = (width, height, left, top) => ({width, height, left, top, data: new Uint8ClampedArray(width * height * 4)});
@@ -47,7 +47,7 @@ const fit = (p, {centerX, foot, centerY, width, height}) => {
   if (by > most) throw new Error('SMALL: the product has only ' + all.width + 'x' + all.height + ' pixels and would be enlarged ' + by.toFixed(1) + ' times.');
   const now = resize(all, {width: Math.max(1, Math.round(all.width * by)), height: Math.max(1, Math.round(all.height * by)), fit: 'stretch'});
   const down = foot === undefined ? Math.round(centerY - now.height / 2) : Math.round(foot - foot__(now)), at = {...now, left: Math.round(centerX - now.width / 2), top: down, set__: true};
-  placed__.width = width; placed__.height = height;
+  placed__.width = width; placed__.height = height; placed__.by = by;
   return at;
 };
 const blur__ = (a, w, h, r) => { for (let n = 0; n < 3; n += 1) for (const [len, lines, step, next] of [[w, h, 1, w], [h, w, w, 1]]) { const line = new Float32Array(len); for (let l = 0; l < lines; l += 1) { let sum = 0; for (let i = -r; i <= r; i += 1) sum += i >= 0 && i < len ? a[l * next + i * step] : 0; for (let i = 0; i < len; i += 1) { line[i] = sum / (2 * r + 1); sum += (i + r + 1 < len ? a[l * next + (i + r + 1) * step] : 0) - (i - r >= 0 ? a[l * next + (i - r) * step] : 0); } for (let i = 0; i < len; i += 1) a[l * next + i * step] = line[i]; } } };
@@ -72,15 +72,25 @@ const shadow = (p, {strength = 0.35, toRight = 0.3, flat = told__.lies} = {}) =>
 const lower__ = (at, height) => Math.round((at || 0) + (own__.lower || 0) * height);
 `;
 
+/** A doc of the kit lets nobody change it, so the program gets one that passes everything on. */
+const WATCH = `{ const newFile = (size) => {
+  const doc = newFile__(size), add = (p, how = {}) => {
+    const left = Math.round(how.left ?? p.left ?? 0), top = Math.round(how.top ?? p.top ?? 0), y = p.set__ || p.shade__ ? lower__(top, size.height) : top;
+    if (p.set__) { Object.assign(placed__, {left, top: y, right: left + p.width, bottom: y + p.height}); laid__.p = p; }
+    return doc.add({width: p.width, height: p.height, left, top: y, data: p.data}, {name: how.name || 'Layer', left, top: y});
+  };
+  return new Proxy(doc, {get: (of, what) => { if (what === 'add') return add; const one = Reflect.get(of, what, of); return typeof one === 'function' ? one.bind(of) : one; }, set: (of, what, to) => Reflect.set(of, what, to, of)});
+}, answer = (said) => { if (laid__.p) savePicture({...laid__.p, left: 0, top: 0}, '${LAID}'); saveFile(JSON.stringify(placed__), '${PLACED}'); answer__(said); };
+`;
 /**
  * The program after the helpers. Everything the program lays into its picture goes through here, so that the app knows
  * where the product lies, and a photo's own small change moves product and shadow together.
  */
 export function wrapped(program: string): string {
-  return `${SET_KIT}{ const newFile = (size) => { const doc = newFile__(size), add = doc.add.bind(doc); doc.add = (p, how = {}) => { const left = Math.round(how.left ?? p.left ?? 0), top = Math.round(how.top ?? p.top ?? 0), y = p.set__ || p.shade__ ? lower__(top, size.height) : top; if (p.set__) { Object.assign(placed__, {left, top: y, right: left + p.width, bottom: y + p.height}); laid__.p = p; } return add({width: p.width, height: p.height, left, top: y, data: p.data}, {...how, name: how.name || 'Layer', left, top: y}); }; return doc; }, answer = (said) => { if (laid__.p) savePicture({...laid__.p, left: 0, top: 0}, '${LAID}'); saveFile(JSON.stringify(placed__), '${PLACED}'); answer__(said); };\n{\n${program}\n}}`;
+  return `${SET_KIT}${WATCH}{\n${program}\n}}`;
 }
 /** Lines that stand before the program's own, for the line of an error. */
-export const LINES_BEFORE = wrapped('').split('\n').length - 3;
+export const LINES_BEFORE = wrapped('').split('\n').length - 2;
 
 export const isEnlargedTooMuch = (why: string): boolean => why.includes('SMALL:');
 export const sizeOf = ({ height, width }: Size): string => `${width.toString()} by ${height.toString()}`;

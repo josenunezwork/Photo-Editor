@@ -1,4 +1,5 @@
 /** Which three photos of a set its writer sees: the one furthest from the usual, and the two least like it and like each other. */
+import { MOST_LARGER } from './kit';
 import { usualOf } from './measure';
 import type { PhotoFacts } from './types';
 
@@ -26,6 +27,12 @@ export function threeThatDiffer(all: readonly PhotoFacts[], most = 3): string[] 
   return chosen.map(({ name }) => name);
 }
 
+/** The largest place, in pixels, for which no product gets more than twice as large. One far smaller than the others does not hold them all down: it falls out as too small. */
+export function largestPlace(all: readonly PhotoFacts[]): number {
+  const long = all.filter(isKnown).map(({ product }) => Math.max(product.width, product.height)).sort((a, b) => a - b), usual = long[long.length >> 1] ?? 0;
+  return Math.floor((long.find((one) => one >= usual / 2) ?? usual) * MOST_LARGER / 20) * 20;
+}
+
 /** The set in a few lines for its writer: how large the products are, and what the photos are like. Only of those that have a place in it. */
 export function setInWords(all: readonly PhotoFacts[]): string {
   const known = all.filter(isKnown);
@@ -36,5 +43,6 @@ export function setInWords(all: readonly PhotoFacts[]): string {
     `The products alone are ${range(({ product }) => product.width)} pixels wide and ${range(({ product }) => product.height)} pixels tall.`,
     `${shapes[0]!.toString()} are taller than wide, ${shapes[1]!.toString()} wider than tall, ${(known.length - shapes[0]! - shapes[1]!).toString()} about square.`,
     `The photos are ${range(({ width }) => width)} wide and ${range(({ height }) => height)} tall; the usual ground is #${usual.ground.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}.`,
+    `Give \`fit\` a width and a height of at most ${largestPlace(all).toString()}, or the smallest get soft; choose the size of the picture to go with that.`,
   ].join(' ');
 }

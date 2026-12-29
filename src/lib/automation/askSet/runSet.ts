@@ -7,7 +7,7 @@ import { printOf } from '@/lib/automation/askChain/picture';
 import { programIn } from '@/lib/automation/program/programTask';
 import { countNoun } from '@/lib/shell/copyFormat';
 
-import { SET_KIT } from './kit';
+import { wrapped } from './kit';
 import { howEven, standsOut, usualOf, type Evenness, type Trait } from './measure';
 import { pairsSheet, photosSheet } from './sheets';
 import { threeThatDiffer } from './three';
@@ -64,11 +64,12 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
 
   const three = threeThatDiffer(ready.map((name) => ({ ...known.get(name)!, not: null }))), run = async (program: string, name: string): Promise<RunOne> => {
     goesOn();
-    const own = owns.get(name) ?? null, lies = sorted.get(name)?.lies ?? false, key = printOf(bytesOf(JSON.stringify([known.get(name)!.print, program, SET_KIT, own, lies]))), before = await ports.record.get(key);
+    const own = owns.get(name) ?? null, lies = sorted.get(name)?.lies ?? false, key = printOf(bytesOf(JSON.stringify([known.get(name)!.print, wrapped(program), own, lies]))), before = await ports.record.get(key);
     if (before) return before;
     const one = await ports.run(program, name, { own, lies }, signal);
     goesOn();
-    await ports.record.put(key, one);
+    // A fault of the program or the box costs nothing to find again, and may be gone by then.
+    if (one.made || !one.isProgram) await ports.record.put(key, one);
     return one;
   };
 
@@ -146,10 +147,10 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
   }
 
   const rows = files.map((name): SetRow => {
-    const one = made.get(name)?.made ?? null, row = { name, before: known.get(name)!.facts, own: owns.get(name) ?? null }, view = seen.get(name);
+    const run = made.get(name), one = run?.made ?? null, row = { name, before: known.get(name)!.facts, own: owns.get(name) ?? null }, view = seen.get(name);
     if (!one || leave.has(name)) return { ...row, own: null, state: 'alone', why: leave.get(name) ?? second.get(name) ?? toMend.get(name) ?? whyNot('look'), kept: null, after: null };
     if (view && !view.ok && view.bad >= 3) return { ...row, state: 'alone', why: view.see || whyNot('look'), kept: null, after: null };
-    const why = view?.ok === false ? view.see : oddNow.get(name) ?? '';
+    const why = view?.ok === false ? view.see : oddNow.get(name) ?? run?.say ?? '';
     return { ...row, state: why ? 'check' : 'good', why, kept: one.kept, after: one.facts };
   });
   const inSet = rows.filter(({ state }) => state !== 'alone'), facts = (of: 'before' | 'after'): (SetFacts | null)[] => inSet.map((one) => one[of]);

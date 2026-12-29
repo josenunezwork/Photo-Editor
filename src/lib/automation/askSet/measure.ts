@@ -41,11 +41,11 @@ const smallCover = (cover: Uint8Array, from: Size, to: Size): Uint8Array => {
   return out;
 };
 
-/** `cover`: where the product is, 0 to 255, in the size of `picture`. `place`: what the set keeps free for a product; without one it is the whole picture. */
-export function measureSetPhoto(picture: Pixels, cover: Uint8Array, place: Size | null = null): SetFacts | null {
+/** `cover`: where the product is, 0 to 255, in the size of `picture`. `place`: what the set keeps free for a product; without one it is the whole picture. `smaller`: the same picture made small already. */
+export function measureSetPhoto(picture: Pixels, cover: Uint8Array, place: Size | null = null, smaller: Pixels = picture): SetFacts | null {
   const exact = boxOf(cover, picture.width, 128);
   if (!exact) return null;
-  const small = scaled(picture, EDGE), { data, height, width } = small, mask = smallCover(cover, picture, small), far = stepsTo((p) => mask[p]! >= 40, width, height, BESIDE + 1);
+  const small = scaled(smaller, EDGE), { data, height, width } = small, mask = smallCover(cover, picture, small), far = stepsTo((p) => mask[p]! >= 40, width, height, BESIDE + 1);
   const around: Rgb[] = [], at: number[] = [];
   for (let p = 0; p < mask.length; p += 1) if (far[p]! > BESIDE) { around.push([data[p * 4]!, data[p * 4 + 1]!, data[p * 4 + 2]!]); at.push(p); }
   // A product that fills its picture leaves no ground to be read.

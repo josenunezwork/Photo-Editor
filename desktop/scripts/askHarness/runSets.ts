@@ -11,12 +11,12 @@ import { parseArgs } from 'node:util';
 
 import { cut, sized } from '@/lib/automation/askChain/picture';
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
-import { CUT, isEnlargedTooMuch, LAID, LINES_BEFORE, PLACED, SET_KIT, TOLD, wrapped, type ToldProduct } from '@/lib/automation/askSet/kit';
+import { CUT, isEnlargedTooMuch, LAID, LINES_BEFORE, PLACED, SOFT, TOLD, wrapped, type ToldProduct } from '@/lib/automation/askSet/kit';
 import { measureSetPhoto } from '@/lib/automation/askSet/measure';
 import { knowPhoto, type KnownPhoto } from '@/lib/automation/askSet/photoFacts';
 import { runSet, type SetEnd } from '@/lib/automation/askSet/runSet';
-import type { Own, RunOne, SetPorts } from '@/lib/automation/askSet/types';
-import { whyNot } from '@/lib/automation/askSet/words';
+import type { RunOne, SetPorts } from '@/lib/automation/askSet/types';
+import { SOFT_WORDS, whyNot } from '@/lib/automation/askSet/words';
 import { ProgramBoxError, type ProgramBoxGiven } from '@/lib/automation/programBox/programBox';
 import { runProgramInBox } from '@/lib/automation/programBox/programBoxRun';
 import { isRecord } from '@/lib/guards';
@@ -39,7 +39,10 @@ const save = (path: string, text: string): void => { writeFileSync(`${path}.tmp`
 const stop = new AbortController();
 process.once('SIGINT', () => { stop.abort(); });
 
-interface Bill { asks: Record<string, number>; usd: number; repeated: number; made: number; found: number }
+interface Bill { ms: Record<string, number>; asks: Record<string, number>; usd: number; repeated: number; made: number; found: number }
+
+/** Where the time goes. */
+async function timed<T>({ ms }: Bill, what: string, work: () => Promise<T>): Promise<T> { const from = Date.now(); try { return await work(); } finally { ms[what] = (ms[what] ?? 0) + Date.now() - from; } }
 
 function portsFor(set: string, folder: string, bill: Bill): SetPorts {
   const files = join(folder, 'made'), records = join(folder, 'record');
@@ -48,7 +51,7 @@ function portsFor(set: string, folder: string, bill: Bill): SetPorts {
   const printOf = (name: string): string => hash(readFileSync(join(photos, set, name)));
   /** Only the last photo is kept: a set of hundreds does not fit into the memory. */
   let last: { key: string; photo: Pixels; known: KnownPhoto } | null = null;
-  const know = async (name: string, looked?: Box): Promise<{ photo: Pixels; known: KnownPhoto }> => {
+  const know = (name: string, looked?: Box): Promise<{ photo: Pixels; known: KnownPhoto }> => timed(bill, 'know', async () => {
     const print = printOf(name), key = `${print}${looked ? `-${[looked.left, looked.top, looked.right, looked.bottom].join('-')}` : ''}`;
     if (last?.key === key) return last;
     const photo = load(name);
@@ -61,7 +64,7 @@ function portsFor(set: string, folder: string, bill: Bill): SetPorts {
     } else raw = await cutter.cover(photo, key);
     last = { key, photo, known: knowPhoto(name, print, photo, raw, looked) };
     return last;
-  };
+  });
   return {
     know: async (name, looked) => {
       try { return (await know(name, looked)).known.facts; } catch (error) { console.error(set, name, String(error).slice(0, 160)); return { name, print: '', width: 0, height: 0, facts: null, product: null, not: 'unread', sides: [] }; }
@@ -74,23 +77,23 @@ function portsFor(set: string, folder: string, bill: Bill): SetPorts {
       const key = hash('haiku', args.effort, rules, words, ...pictures.map(bytesOf)), before = await memory.get(key);
       bill.asks[what] = (bill.asks[what] ?? 0) + 1;
       if (before) { bill.repeated += 1; bill.usd += before.usd; return before.text; }
-      const ask = { for: 'steer' as const, model: 'small' as const, page: rules, words, pictures }, answer = await claude(ask, signal);
+      const ask = { for: 'steer' as const, model: 'small' as const, page: rules, words, pictures }, answer = await timed(bill, 'ask', () => claude(ask, signal));
       bill.usd += answer.usd;
       await memory.put(key, answer, ask);
       return answer.text;
     },
     async run(program, name, { lies, own }, signal): Promise<RunOne> {
       const { known } = await know(name, own?.box), { box: _, ...rest } = own ?? {}, told: ToldProduct = { left: known.product?.left ?? 0, top: known.product?.top ?? 0, light: known.light, none: known.product ? null : whyNot('nothing'), lies, own: own ? rest : null };
-      const photo = last!.photo, all = new Map<string, () => ProgramBoxGiven>([[name, () => given(photo)], [CUT, () => given(known.product!)], [TOLD, () => ({ bytes: new TextEncoder().encode(JSON.stringify(told)) })]]);
+      const photo = last!.photo, all = new Map<string, () => ProgramBoxGiven>([[`photo/${name}`, () => given(photo)], [CUT, () => given(known.product!)], [TOLD, () => ({ bytes: new TextEncoder().encode(JSON.stringify(told)) })]]);
       bill.made += 1;
       try {
-        const { results } = await runProgramInBox(box.port, { folder: { files: [...all.keys()], open: null }, program: wrapped(program), readFile: (file) => Promise.resolve(all.get(file)?.() ?? null) }, signal);
+        const { results } = await timed(bill, 'box', () => runProgramInBox(box.port, { folder: { files: [...all.keys()], open: null }, program: wrapped(program), readFile: (file) => Promise.resolve(all.get(file)?.() ?? null) }, signal));
         const made = results.find((one) => one.kind === 'picture' && one.name !== LAID), laid = results.find((one) => one.kind === 'picture' && one.name === LAID), placed: unknown = JSON.parse(new TextDecoder().decode(results.find((one) => one.kind === 'file' && one.name === PLACED)?.bytes) || '{}');
         if (made?.kind !== 'picture') return { made: null, why: 'It saved no picture.', isProgram: true };
         const picture: Pixels = { width: made.width, height: made.height, data: new Uint8ClampedArray(made.bytes) }, kept = `${name.replace(/\.[^.]*$/u, '')}${own ? `.${hash(JSON.stringify(own)).slice(0, 6)}` : ''}.jpg`;
         const cover = laid?.kind === 'picture' && isRecord(placed) ? laidOver(picture, laid, Number(placed.left), Number(placed.top)) : null, place = isRecord(placed) && typeof placed.width === 'number' && typeof placed.height === 'number' ? { width: placed.width, height: placed.height } : null;
         await saveHandImage(join(files, kept), made.width, made.height, picture.data, { quality: 92 });
-        return { made: { name, kept, facts: cover && measureSetPhoto(picture, cover, place) }, say: '' };
+        return { made: { name, kept, facts: cover && measureSetPhoto(picture, cover, place) }, say: isRecord(placed) && Number(placed.by) > SOFT ? SOFT_WORDS : '' };
       } catch (error) {
         if (!(error instanceof ProgramBoxError) || error.code === 'cancelled') throw error;
         const isPhotos = isEnlargedTooMuch(error.detail) || error.detail.includes(whyNot('nothing'));
@@ -119,13 +122,13 @@ function laidOver(picture: Pixels, laid: { readonly width: number; readonly heig
 
 const ends: { set: string; end: SetEnd; bill: Bill; seconds: number }[] = [];
 for (const set of readdirSync(photos).filter((name) => wishes[name] !== undefined && (!only || only.includes(name))).sort()) {
-  const files = readdirSync(join(photos, set)).filter((name) => /\.(?:jpe?g|png|webp)$/iu.test(name)).sort(), folder = join(out, set), bill: Bill = { asks: {}, usd: 0, repeated: 0, made: 0, found: 0 }, from = Date.now();
+  const files = readdirSync(join(photos, set)).filter((name) => /\.(?:jpe?g|png|webp)$/iu.test(name)).sort(), folder = join(out, set), bill: Bill = { ms: {}, asks: {}, usd: 0, repeated: 0, made: 0, found: 0 }, from = Date.now();
   try {
     const end = await runSet({ words: wishes[set]!, files, lists: [] }, page, portsFor(set, folder, bill), stop.signal), seconds = Math.round((Date.now() - from) / 1000);
     ends.push({ set, end, bill, seconds });
     save(join(folder, 'end.json'), JSON.stringify({ ...end, bill, seconds }, null, 1));
     writeFileSync(join(folder, 'program.js'), end.program);
-    console.log(`${set}: ${end.say} even ${(end.before.all * 100).toFixed(0)} -> ${(end.after.all * 100).toFixed(0)} %, ${seconds.toString()} s, ${(bill.usd * 100).toFixed(2)} cents, asked ${JSON.stringify(bill.asks)}, made ${bill.made.toString()}, found ${bill.found.toString()}`);
+    console.log(`${set}: ${end.say} even ${(end.before.all * 100).toFixed(0)} -> ${(end.after.all * 100).toFixed(0)} %, ${seconds.toString()} s, ${(bill.usd * 100).toFixed(2)} cents, asked ${JSON.stringify(bill.asks)}, ms ${JSON.stringify(bill.ms)}, made ${bill.made.toString()}, found ${bill.found.toString()}`);
     for (const { name, state, why } of end.rows) if (state !== 'good') console.log(`   ${basename(name)} ${state}: ${why}`);
   } catch (error) { console.log(`${set}: ${String(error).slice(0, 400)}`); if (stop.signal.aborted) break; }
 }

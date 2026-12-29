@@ -36,7 +36,7 @@ The program is written once and then runs for each photo of the set by itself: \
 \`evenLight(product)\` → the same in neutral light, as bright as the others. Always, unless the person wants the light left as it is
 \`fit(product, {centerX, foot, width, height})\` → as large as goes into width × height, its foot at y = foot. Or \`centerY\` instead of \`foot\`: its middle there. It may enlarge ${MOST_LARGER.toString()} times at most, and stops when more is needed
 \`shadow(placed, {strength: 0.35, toRight: 0.3})\` → its soft shadow, for what \`fit\` gave; add it before the product. toRight: -1 to 1, below 0 it falls to the left. The app knows which products lie flat and gives those a shadow all around
-Choose the size of the picture so that hardly any product must be enlarged; the person's own size counts first. The product fills about 70 to 80 % of the picture, unless they say otherwise, with the same air on both sides; what stands has its foot at about 85 % of the height. A ground the person does not name is a very light gray. No shadow when they want none.
+The person's own size for the picture counts first; without one take what goes with the largest place you are told, 1200 to 2000 pixels where that allows it. The product fills about 70 to 80 % of the picture, unless they say otherwise, with the same air on both sides; what stands has its foot at about 85 % of the height. A ground the person does not name is a very light gray. No shadow when they want none.
 Save one picture, as files[0] without its folder and ending + '.jpg'. No checks and no other work: a photo that does not fit in is seen to by the app.
 \`\`\`js
 const W = 1200, H = 1200, GROUND = '#f2f2f0';
@@ -97,4 +97,5 @@ export function whyNot(not: NotForSet, sides: readonly Side[] = []): string {
     fills: 'the product fills the whole photo', text: 'it is a page with text', unsure: 'the edge of the product could not be found', small: 'the photo is too small for this size', unread: 'it could not be read', look: 'it did not come out clean',
   }[not];
 }
+export const SOFT_WORDS = 'the photo is small, so it looks softer than the others';
 export const NOT_A_PRODUCT: Readonly<Record<Exclude<Sorted['is'], 'product'>, string>> = { person: 'a person is in it', print: 'it is a print or a page, not a product', part: 'the photo does not show the whole product', scene: 'one cannot tell which thing is the product' };
