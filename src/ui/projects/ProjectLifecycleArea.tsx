@@ -12,7 +12,8 @@ import { ConfirmDialog, Tooltip } from '@/ui/primitives';
 import { HubEmptyState } from '@/ui/hub/HubEmptyState';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
-import type { NotificationPolicy } from '@/lib/platform/notifications';
+import { photosArriving, type PhotosArriving } from '@/lib/library/photosArriving';
+import type { NotificationPolicy, ShowNotification } from '@/lib/platform/notifications';
 import { inProjectTurn, newestLibraryChange, projectChangeUndone, useNewestLibraryChange } from '@/state/projectUndoStack';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
@@ -20,7 +21,7 @@ import { Spot } from '@/ui/primitives/Spot';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { formatBytes } from '@/lib/document/documentStats';
 import { PROJECT_PERMANENT_DELETE_FACTS } from './projectDeleteCopy';
-import { projectSizeText } from './projectDetailCopy';
+import { PROJECT_DOCUMENT_SELECTION_COPY, projectSizeText } from './projectDetailCopy';
 import { UNDO_CARD, undoCard, undoProjectGridChange } from './projectGridUndo';
 import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
 import { FindFieldKeyCap, PAGE_FIND_FIELD } from './findField';
@@ -41,15 +42,17 @@ export function ProjectLifecycleNotice({ floating = false }: { floating?: boolea
   const project = useLibraryStore(state => state.projects.find(item => item.id === newest?.projectId));
   // A set archived together has a notice of its own. Nothing to say once the project came back or moved on some other way, or when the step was bringing it back.
   const shown = kind !== null && !newest!.kept && project?.[newest!.field as 'archivedAt' | 'deletedAt'] !== undefined && (kind === 'deleted' || project.deletedAt === undefined);
-  const undo = useLibraryUndo((message, policy = UNDO_CARD, failed = false) => actions?.showToast(message, failed ? 'error' : 'info', undefined, undefined, policy));
+  const undo = useLibraryUndo((message, policy = UNDO_CARD, failed = false) => actions?.showToast(message, failed ? 'error' : 'info', undefined, undefined, policy), actions?.showToast);
   if (!shown || !newest) return null;
   return <LifecycleUndoBar key={`${kind}:${project!.id}`} floating={floating} kind={kind!} project={project!} undo={() => undo(newest)} />;
 }
 
 /** Listens for ⌘Z on the list and returns the bar's own Undo, which takes back the change it was shown for and throws when it fails. */
-function useLibraryUndo(say: (message: string, policy?: NotificationPolicy, failed?: boolean) => void): (asked: ProjectChange) => Promise<void> {
+function useLibraryUndo(say: (message: string, policy?: NotificationPolicy, failed?: boolean) => void, show?: ShowNotification): (asked: ProjectChange) => Promise<void> {
   const tell = useRef(say);
   tell.current = say;
+  const notify = useRef(show);
+  notify.current = show;
   // Leaving the Hub (or opening it from the editor) withdraws the offer, like opening a project.
   useEffect(() => useEditorStore.subscribe((state, before) => {
     if (state.hubOpen !== before.hubOpen && useLibraryStore.getState().hubProjectId === null) useLibraryStore.getState().clearLifecycleUndo();
@@ -62,6 +65,9 @@ function useLibraryUndo(say: (message: string, policy?: NotificationPolicy, fail
         || event.key.toLowerCase() !== 'z' || !useEditorStore.getState().hubOpen || useLibraryStore.getState().hubProjectId !== null
         || ownsUndo(event.target) || document.querySelector(OPEN_MODAL)) return;
       event.preventDefault();
+      // The import is the last thing the person did, into whichever project: nothing older is passed off for it.
+      const arriving = photosArriving();
+      if (arriving) { stillAdding(arriving, notify.current, tell.current); return; }
       const newest = newestLibraryChange();
       if (!newest) { tell.current(COPY.nothingToUndo); return; }
       void takeBackInLibrary(newest).then(message => { if (message) tell.current(message, undoCard(newest)); }, () => tell.current(COPY.failure, UNDO_CARD, true));
@@ -70,15 +76,24 @@ function useLibraryUndo(say: (message: string, policy?: NotificationPolicy, fail
     return () => window.removeEventListener('keydown', keydown);
   }, []);
   return async asked => {
+    const arriving = photosArriving(asked.projectId);
+    if (arriving) { stillAdding(arriving, notify.current, tell.current); return; }
     const message = await takeBackInLibrary(asked);
     if (message) tell.current(message, undoCard(asked));
   };
+}
+
+/** Says that photos are still arriving, with a way to stop them. Undo waits: an import is a step only once it ended. */
+function stillAdding(arriving: PhotosArriving, show: ShowNotification | undefined, say: (message: string) => void): void {
+  const plain = () => say(PROJECT_DOCUMENT_SELECTION_COPY.stillAdding);
+  if (show) void import('./stillAddingPhotos').then(({ tellStillAdding }) => tellStillAdding(arriving, show), plain); else plain();
 }
 
 /** Null when another press took it back first. The name tells which project it was: the list shows many. */
 export function takeBackInLibrary(change: ProjectChange): Promise<string | null> {
   return inProjectTurn(change.projectId, async () => {
     if (projectChangeUndone(change)) return null;
+    if (photosArriving(change.projectId)) return PROJECT_DOCUMENT_SELECTION_COPY.stillAdding;
     const message = await undoProjectGridChange(change, true);
     const name = useLibraryStore.getState().projects.find(project => project.id === change.projectId)?.name;
     return name === undefined || change.kept ? message : COPY.undoneIn(name, message);

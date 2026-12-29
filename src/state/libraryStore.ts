@@ -438,7 +438,7 @@ interface LibraryState {
   clearLifecycleUndo: () => void;
   setProjectEditingSession: (id: string, session: NonNullable<LibraryProject['editingSession']>) => Promise<void>;
   /** Appends a document ref to a project (bumps `updatedAt`) and persists it; rejects when the project is gone. */
-  addDocumentToProject: (projectId: string, ref: LibraryDocumentRef) => Promise<void>;
+  addDocumentToProject: (projectId: string, ref: LibraryDocumentRef, whose?: 'not-the-person') => Promise<void>;
   /** Appends several refs in one write (imports); all or nothing; rejects when the project is gone. */
   addDocumentsToProject: (projectId: string, refs: readonly LibraryDocumentRef[]) => Promise<void>;
   /**
@@ -1283,9 +1283,9 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     }
   },
 
-  addDocumentToProject: async (projectId, ref) => {
+  addDocumentToProject: async (projectId, ref, whose) => {
     const now = Date.now();
-    const { result } = await recordedWrite(projectId, step => appendProjectDocument(projectId, ref, now, step), addedStep([ref]));
+    const { result } = await recordedWrite(projectId, step => appendProjectDocument(projectId, ref, now, whose ?? step), whose ? () => null : addedStep([ref]));
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
     // Resolving would tell the caller a photo was added that was not: the
     // project is gone, or in Recently deleted.

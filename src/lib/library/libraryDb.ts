@@ -1064,10 +1064,9 @@ function journalDroppedTiles(
   referencedAfter: ReadonlySet<string>,
   reason: TileMaintenanceReason,
   now: number,
+  grace = reason === 'project-delete' ? 0 : TILE_EXPLICIT_DELETE_GRACE_MS,
 ): void {
-  const notBefore = reason === 'project-delete'
-    ? now
-    : now + TILE_EXPLICIT_DELETE_GRACE_MS;
+  const notBefore = now + grace;
   for (const tileId of dropped) {
     if (referencedAfter.has(tileId)) {
       store.delete(tileMaintenanceId(tileId));
@@ -2464,7 +2463,7 @@ export async function removeProjectDocumentsWithTileIntegrity(
   updatedAt: number,
   now = Date.now(),
   guards?: ReadonlyMap<string, ProjectDocumentRemovalGuard> | ProjectDocumentRemovalGuard,
-  pixelsStay?: boolean,
+  pixelsStay?: number,
 ): Promise<ProjectBatchRemovalResult> {
   return (await loadLibraryMaintenance()).removeProjectDocumentsWithTileIntegrity(projectId, documentIds, updatedAt, now, guards, pixelsStay);
 }

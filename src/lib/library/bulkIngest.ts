@@ -77,6 +77,7 @@ import { classifyError, INGEST_SKIP_REASONS, skippedFolderImageReason, storageFu
 import { readCurrentProjectDocuments } from './libraryDb';
 import { readLinkedFile } from './linkedSource';
 import { createOrderedReadPool } from './orderedReadPool';
+import { beginPhotosArriving } from './photosArriving';
 import {
   discardFreshProjectDocumentSnapshotV1,
   saveProjectDocumentSnapshotAtIdV1,
@@ -252,6 +253,36 @@ export async function ingestFilesToProject(
   projectId: string,
   deps: IngestDeps,
   opts: IngestOptions = {},
+): Promise<IngestSummary> {
+  // An import nobody watches (a watched folder, an agent, a backup coming back) never holds up a person's Undo.
+  if (!opts.onProgress) return ingestAll(sources, projectId, deps, opts);
+  const arriving = beginPhotosArriving(projectId, opts.signal);
+  let landed: readonly LibraryDocumentRef[] = [];
+  let summary: IngestSummary | null = null;
+  let takenOut = false;
+  try {
+    summary = await ingestAll(sources, projectId, deps, { ...opts, signal: arriving.signal, onWritten: (written) => {
+      const refs = written.map((entry) => entry.ref);
+      landed = [...landed, ...refs];
+      arriving.arrived(refs);
+      opts.onWritten?.(written);
+    } });
+  } finally {
+    takenOut = await arriving.finish();
+  }
+  // What the notice counts is what the project holds now: photos can be taken out while the rest still arrive.
+  const now = landed.length === 0 ? null : await readCurrentProjectDocuments(projectId).catch(() => null);
+  const here = now && new Set(now.map((ref) => ref.id));
+  const removed = here ? landed.filter((ref) => !here.has(ref.id)).length : 0;
+  if (takenOut) return { ...summary, added: summary.added - removed, stopped: true };
+  return removed > 0 ? { ...summary, added: summary.added - removed, removedSince: removed } : summary;
+}
+
+async function ingestAll(
+  sources: readonly IngestSource[],
+  projectId: string,
+  deps: IngestDeps,
+  opts: IngestOptions,
 ): Promise<IngestSummary> {
   const total = sources.length;
   const skipped: { name: string; reason: string }[] = [];

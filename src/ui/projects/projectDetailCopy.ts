@@ -309,7 +309,13 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   lifecycleNothingToUndo: 'Nothing to undo: this project was moved again since.',
   addedUndone: 'Added photos taken out again.',
   addedNothingToUndo: 'Nothing to undo: these photos were worked on since.',
+  addedStayed: 'The photos could not be taken out. They are still in the project.',
+  stillAdding: 'Still adding photos.',
+  stopAndKeep: 'Stop and Keep Photos',
+  stopAndTakeOut: 'Stop and Take Out',
   nothingToUndo: 'Nothing to undo since you opened this project.',
+  /** Cmd+Z when a look's Keep is no step any more: Review still takes it back. */
+  undoKeepInReview: 'To undo Keep, open Looks… and then Review Results.',
   redone: (action: string) => `${action} done again.`,
   redoChanged: 'Nothing redone: something in this step changed since.',
   namesUndone: 'Earlier names restored.',

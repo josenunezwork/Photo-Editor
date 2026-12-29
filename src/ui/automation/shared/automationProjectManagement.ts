@@ -148,7 +148,7 @@ async function execute(parsed: Exclude<ProjectManagementPanelCommand, ProjectLoo
             addDocumentToProject: async (id, ref) => {
               const current = await requireProject(id);
               if (current.createdAt !== project.createdAt) throw new Error(COPY.destinationChanged);
-              await store.addDocumentToProject(id, ref);
+              await store.addDocumentToProject(id, ref, 'not-the-person');
               const saved = await requireProject(id);
               if (!saved.documents.some(entry => entry.id === ref.id)) throw new Error(COPY.photoNotAttached);
               added.push(ref.id);

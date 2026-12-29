@@ -12,6 +12,8 @@ export const TILE_INTEGRITY_LOCK_NAME = PROCESS_RESOURCE_NAMES.tileIntegrity;
 export const TILE_PROVISIONING_GRACE_MS = 24 * 60 * 60 * 1000;
 export const TILE_REPAIR_ORPHAN_GRACE_MS = 24 * 60 * 60 * 1000;
 export const TILE_EXPLICIT_DELETE_GRACE_MS = 60 * 1000;
+/** Photos taken out by Undo: their pixels wait a day, so that Redo can bring them back. */
+export const TILE_UNDO_GRACE_MS = 24 * 60 * 60 * 1000;
 export const TILE_DELETE_LEASE_MS = 2 * 60 * 1000;
 export const TILE_RETRY_BASE_MS = 60 * 1000;
 export const TILE_RETRY_MAX_MS = 60 * 60 * 1000;

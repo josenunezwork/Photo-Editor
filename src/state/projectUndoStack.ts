@@ -94,9 +94,18 @@ export function recordNewest(change: ProjectChange): ProjectChange {
     recordProjectChangeAt(made);
     return made;
   }
+  // One import is one step, where it began, also when the person rated a photo while the rest was still arriving.
+  const begun = change.field === 'added' ? useOrder.getState().find(entry => entry.projectId === change.projectId && entry.createdAt === change.createdAt && joinedSteps(entry, change)) : undefined;
+  if (begun) {
+    const whole = joinedSteps(begun, change)!;
+    useOrder.setState(order => order.filter(entry => entry !== begun), true);
+    recordProjectChangeAt(whole, seats.get(begun));
+    return whole;
+  }
   const newest = newestProjectChange(change.projectId, change.createdAt);
   // A color set back by hand or by its notice, and Restore on what was just deleted, take the step back: a second one would only return to it.
-  if (newest && (change.field === 'colorTag' || change.field === 'archivedAt' || change.field === 'deletedAt')
+  // A set archived together is never taken back by one of its projects: the others are still archived.
+  if (newest && !newest.kept && (change.field === 'colorTag' || change.field === 'archivedAt' || change.field === 'deletedAt')
     && newest.field === change.field && newest.changes[0]?.before === change.changes[0]?.after) {
     takeBackProjectChange(newest);
     return newest;
@@ -164,11 +173,11 @@ export function retireProjectChange(change: ProjectChange): void {
   if (fresh) for (const listener of retireListeners) listener(change);
 }
 
-/** `retireProjectChange` for a change taken back whole: Redo can make it again. One the person left behind is not kept. */
-export function takeBackProjectChange(change: ProjectChange): void {
+/** `retireProjectChange` for a change taken back: Redo can make `again` of it. One the person left behind is not kept. */
+export function takeBackProjectChange(change: ProjectChange, again = change): void {
   const held = useOrder.getState().includes(change);
   retireProjectChange(change);
-  if (held) useTakenBack.setState(order => [change, ...order], true);
+  if (held) useTakenBack.setState(order => [again, ...order], true);
 }
 
 /** Forgets a taken-back change. With `again`, the change Redo made from it becomes the newest one; the rest of Redo stays. */
@@ -211,6 +220,10 @@ const isDoneInLibrary = ({ projectId, field, changes }: ProjectChange): boolean 
 /** The change Undo takes back next in the Library, whichever project it was made to. */
 export const newestLibraryChange = (): ProjectChange | null => useOrder.getState().find(isDoneInLibrary) ?? null;
 export const useNewestLibraryChange = (): ProjectChange | null => useOrder(order => order.find(isDoneInLibrary)) ?? null;
+
+/** The import that brought this photo, if its step still stands. */
+export const addedStepWith = (projectId: string, photoId: string): ProjectChange | undefined => useOrder.getState()
+  .find(entry => entry.projectId === projectId && entry.field === 'added' && entry.changes.some(({ id }) => id === photoId));
 
 /** The change Redo makes again next. */
 export function newestTakenBackChange(projectId: string, createdAt: number): ProjectChange | null {

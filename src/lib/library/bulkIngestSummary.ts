@@ -21,6 +21,8 @@ export interface IngestSummary {
   added: number;
   /** Files skipped because an identical unedited original file (same name, pixel size, and bytes) is already in the project. */
   alreadyInProject?: number;
+  /** Photos this batch added that were taken out of the project again before it ended; `added` leaves them out. */
+  removedSince?: number;
   skipped: { name: string; reason: string }[];
   /** How many files the batch was asked to process, whether or not it reached them. */
   total: number;

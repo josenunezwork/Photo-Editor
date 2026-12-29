@@ -1327,7 +1327,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     },
     release: () => setWorking(false),
     busy: () => documentWorkRef.current,
-    families: familyUndoPort,
+    families: familyUndoPort, notify: actions?.showToast,
+    undoElsewhere: () => askSet && askResults && askResults.kept > 0 ? ASK_SET_GRID_COPY.undoByNumber(askSet.tiles.length, askSet.undoAllCount) : resultRunTargetIds.some(id => photoResolvedStates.get(id) === 'kept') ? PROJECT_DOCUMENT_SELECTION_COPY.undoKeepInReview : null,
     noticeCard: () => noStatusRow.current ? actions?.showToast ?? null : null,
   });
   const archive = useProjectArchiveWorkflow(project.id, project.createdAt, {
@@ -1418,9 +1419,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const [versionReviewFooterHost, setVersionReviewFooterHost] = useState<HTMLDivElement | null>(null);
   const productList = useProjectProductListWorkflow(project, working || ingestPhase !== null, selection.reserveWork,
     change => void selection.undoMarks(change), selection.focusPhotos, selection.selectIds);
-  const versionInspectionBlocked = versionReview.view !== null || snapshotOpen.view !== null || sourceRecovery.presentation !== null || subset.view !== null || collectionAppend.view !== null || ingestPhase !== null || exportBusy || deleteOpen
+  const pageCovered = versionReview.view !== null || snapshotOpen.view !== null || sourceRecovery.presentation !== null || subset.view !== null || collectionAppend.view !== null || exportBusy || deleteOpen
     || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || archive.presentation !== null
     || rejectRemovalResult !== null || selection.removal !== null || duplicatesOpen || consistencyOpen || productList.open;
+  const versionInspectionBlocked = pageCovered || ingestPhase !== null;
   // Products takes the photo grid's place for this visit; which project it is open for is kept, so another project opens on its photos.
   const [productsOpenFor, setProductsOpenFor] = useState<string | null>(null);
   const productsOpen = productsOpenFor === project.id && project.documents.length > 0;
@@ -1471,7 +1473,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     photosInBox: box => (grid.scope.groupByProduct ? familyFocusPort.current?.photosInBox(box) : grid.photosInBox(box)) ?? [],
     select: selection.replace,
   });
-  const undoCovered = versionInspectionBlocked || restoreTarget !== null || photoRename.open;
+  const undoCovered = pageCovered || ingestPhase === 'preparing' || restoreTarget !== null || photoRename.open; // while photos arrive Undo answers
   useProjectGridUndo({
     covered: undoCovered,
     isCurrentView: selection.isCurrentView, undoNewest: () => void selection.undoMarks(), redoNewest: () => void selection.redoMarks(),
@@ -2695,9 +2697,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           kind: 'returned', summary, sources,
           ...(preSkipped.length > 0 ? { preSkippedCount: preSkipped.length } : {}),
           scanLimitReached: owner.scanLimitReached,
-          ...(written.length > 0 ? { written } : {}),
+          ...(written.length > 0 && summary.added > 0 ? { written } : {}),
         });
-        const ids = written.map(entry => entry.id);
+        const ids = summary.added > 0 ? written.map(entry => entry.id) : [];
         const lands = ids.length > 0 && newPhotosRef.current.ready();
         if (lands) newPhotosRef.current.show(ids, false);
         const cleanImport = summary.added > 0 && !summary.stopped && summary.skipped.length === 0

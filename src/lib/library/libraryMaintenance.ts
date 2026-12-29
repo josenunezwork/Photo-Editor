@@ -37,7 +37,7 @@ interface MaintenancePort {
   assertProjectStorable(project: LibraryProject): void;
   assertCanAddTileReferences(added: ReadonlySet<string>, maintenance: ReadonlyMap<string, TileMaintenanceRecord>): void;
   cancelMaintenanceForReferences(store: IDBObjectStore, referenced: ReadonlySet<string>): void;
-  journalDroppedTiles(store: IDBObjectStore, rows: MaintenanceRows, dropped: ReadonlySet<string>, referencedAfter: ReadonlySet<string>, reason: TileMaintenanceReason, now: number): void;
+  journalDroppedTiles(store: IDBObjectStore, rows: MaintenanceRows, dropped: ReadonlySet<string>, referencedAfter: ReadonlySet<string>, reason: TileMaintenanceReason, now: number, grace?: number): void;
   pendingError(project: LibraryProject, operationId: string, cause: unknown): Error;
 }
 
@@ -384,7 +384,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
    * Removes a batch of document refs in a single metadata transaction with the
    * exact same guard checks and tile-unreference/drain guarantees as
    * {@link removeProjectDocumentWithTileIntegrity}. With `pixelsStay` the photos' pixels are left for a later sweep, not
-   * before `TILE_EXPLICIT_DELETE_GRACE_MS`, so that Redo can put them back.
+   * before that many milliseconds, so that Redo can put them back.
    */
   async function removeProjectDocumentsWithTileIntegrity(
     projectId: string,
@@ -392,7 +392,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     updatedAt: number,
     now = Date.now(),
     guards?: ReadonlyMap<string, ProjectDocumentRemovalGuard> | ProjectDocumentRemovalGuard,
-    pixelsStay = false,
+    pixelsStay?: number,
   ): Promise<ProjectBatchRemovalResult> {
     const result = await removeProjectDocuments(projectId, documentIds, updatedAt, now, guards, pixelsStay);
     if (result.status === 'changed') {
@@ -427,7 +427,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     updatedAt: number,
     now = Date.now(),
     guards?: ReadonlyMap<string, ProjectDocumentRemovalGuard> | ProjectDocumentRemovalGuard,
-    pixelsStay = false,
+    pixelsStay?: number,
   ): Promise<ProjectBatchRemovalResult> {
     const requested = new Set(documentIds);
     const queueDeletion = pixelsStay ? undefined : await resolveSnapshotDeletionQueue();
@@ -456,6 +456,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
           collectProjectsTileIds(projectsAfter, rows.unreadableLinkedTileIds),
           'document-remove',
           now,
+          pixelsStay,
         );
         return { status: 'changed', project: next, removedIds } as const;
       });

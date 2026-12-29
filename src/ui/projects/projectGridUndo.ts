@@ -47,7 +47,8 @@ export function projectUndoMessage(field: ProjectChangeField, { status, restored
  * Takes the newest change back and returns what to tell the person; the caller holds the project's turn. The change
  * stays in the order, to be undone later, when the write fails (this throws), when the project is in Recently deleted,
  * or when it met the values of a write too slow for its turn, which is the newest change by now. Only a change taken
- * back whole goes to Redo: after a partial one, Redo could not tell the photos it restored from those it left alone.
+ * back whole goes to Redo, or the part an outcome names as its `step`: otherwise, after a partial one, Redo could not
+ * tell the photos it restored from those it left alone.
  * A step nothing takes back says why, changes nothing, and leaves the step before it to the next Undo.
  */
 export async function undoProjectGridChange(change: ProjectChange, inLibrary = false): Promise<string> {
@@ -59,7 +60,7 @@ export async function undoProjectGridChange(change: ProjectChange, inLibrary = f
   const outcome = change.kept ? await change.kept.undo() : await useLibraryStore.getState().undoProjectChange(change);
   if (outcome.staysNewest) return outcome.said ?? projectUndoMessage(change.field, outcome);
   if (outcome.status === 'done' && outcome.restored === 0 && newestProjectChange(change.projectId, change.createdAt) !== change) return COPY.undoNewerFirst;
-  if (outcome.restored > 0 && outcome.changedSince + outcome.missing === 0) takeBackProjectChange(change);
+  if (outcome.restored > 0 && (outcome.step || outcome.changedSince + outcome.missing === 0)) takeBackProjectChange(change, outcome.step);
   else if (outcome.status !== 'deleted') retireProjectChange(change);
   return outcome.said ?? projectUndoMessage(change.field, outcome);
 }
@@ -73,6 +74,6 @@ export async function redoProjectGridChange(change: ProjectChange): Promise<stri
   }
   const outcome = await useLibraryStore.getState().undoProjectChange(invertedChange(change), true);
   if (outcome.status === 'deleted') return COPY.undoProjectDeleted;
-  settleProjectRedo(change, outcome.restored > 0 ? change : undefined);
+  settleProjectRedo(change, outcome.restored > 0 ? outcome.step ?? change : undefined);
   return outcome.status === 'gone' ? COPY.undoProjectGone : outcome.restored > 0 ? COPY.redone(projectChangeName(change)) : outcome.said ?? COPY.redoChanged;
 }
