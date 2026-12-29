@@ -931,11 +931,11 @@ describe('hot folder: closing, pausing and trying again', () => {
   it('paused during a write, then closed: that result is not written a second time', async () => {
     const h = await threeKept();
     const { write } = h.folder.section;
-    h.folder.section.write = async (request) => {
+    Object.assign(h.folder.section, { write: async (request: Parameters<typeof write>[0]) => {
       const reply = await write(request);
       if (request.path === RESULTS[0]) void h.hot.pause();
       return reply;
-    };
+    } });
     await h.hot.collectKept();
     expect(h.hot.status()).toMatchObject({ kind: 'paused', reason: 'person' });
     await createHotFolder(CONFIG, h.deps).start();
