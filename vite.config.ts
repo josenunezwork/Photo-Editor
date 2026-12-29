@@ -830,7 +830,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/library/projectSnapshotLimits.ts' },
   { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/FilterDialog.tsx' },
   { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/ownFilterValues.ts' },
-  { chunk: 'native-selection', match: 'exact', path: 'src/lib/automation/agent/selection/agentColorRangeSelection.ts' },
   { chunk: 'menu-rare-color-range', match: 'exact', path: 'src/ui/dialogs/ColorRangeDialogHost.tsx' },
   { chunk: 'menu-rare-color-range', match: 'exact', path: 'src/ui/dialogs/ColorRangeDialog.tsx' },
   { chunk: 'menu-rare-color-range', match: 'exact', path: 'src/ui/dialogs/colorRangeSelection.ts' },
@@ -894,7 +893,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // These shared leaves are reached only after their owning workspace opens.
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/provider/localPlanningFailure.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/project/memory/procedureSkillRetrieval.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/agent/local/agentLocalRegionHandoff.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/regionSuggestionText.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/shared/BatchTreatmentJourney.tsx' },
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/project/projectVisualAnalysis.ts' },
@@ -1165,9 +1163,13 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextImportFidelity.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextExport.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopShownLayers.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopColorModes.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopFillLayer.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopMixing.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopMaskExport.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopOnePicture.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopReadingLoss.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopStoredPicture.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopUnpacking.ts' },
   // ag-psd source imports this encoder while its retained Pako inflater lives
   // in photoshop-vendor. Co-locate both to avoid an emitted static cycle.
@@ -1222,18 +1224,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // their editor consumers.
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/applyRecordedSteps/ProjectAutomationWorkspace.tsx' },
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/jobs/AutomationCurrentRun.tsx' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/project/projectIntentTreatmentHandoff.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/localSpatialReview.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/regionSuggestionProvenance.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/regionalBlurFullResolutionIntegrity.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialCleanup.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialCleanupReceiptExport.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialTreatment.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialTreatmentReceiptExport.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialTreatmentReceiptExportV3.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialTreatmentReceiptExportV4.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialTreatmentV3.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/spatialTreatmentV4.ts' },
   //
   // (C) `agent-provider` — the OpenAI-shaped provider seat. These five modules
   // shipped inside the install-precached `assets/automationMutationExecutor-*.js`
@@ -1255,8 +1245,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/openaiBrowser.ts' },
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/openaiBrowserApiResult.ts' },
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/visionGrid.ts' },
-  { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/creativeBrowserProviderAdmission.ts' },
-  { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/creativeBrowserProviderTurn.ts' },
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/creativePartnerBrowserTurn.ts' },
   // The creative-partner provider stage (request, response, validation, coverage, ledger) is what
   // creativePartnerBrowserTurn above runs; every importer of this chunk already reaches agent-run, so moving it here
@@ -1633,8 +1621,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // install-precached `assets/` chunk that is useless offline without that chunk (7.3 kB gzip of precache on main).
   ...([
     'src/lib/automation/project/context/contextForgetStore.ts',
-    'src/lib/automation/project/context/contextPreselect.ts',
-    'src/lib/automation/project/context/contextPreselectSetting.ts',
     'src/lib/automation/project/context/shadowNoteScore.ts',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'project-methods', match: 'exact', path })),
   // (batch-export-review and selection-refinement take theirs beside their own pins, in the reviewed-workflow inventory.)
@@ -2276,7 +2262,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/generalImage/deliveryGateCopy.ts',
     'src/lib/automation/generalImage/diagnosticCandidateProtocol.ts',
     'src/lib/automation/generalImage/diagnosticCandidateTypes.ts',
-    'src/lib/automation/generalImage/diagnosticRasterDigest.ts',
     'src/lib/automation/generalImage/diagnosticRasterProtocol.ts',
     'src/lib/automation/generalImage/diagnosticRasterTypes.ts',
     'src/lib/automation/generalImage/editScope.ts',
@@ -2378,15 +2363,12 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // reached only through agent-lazy consumers and would otherwise splinter
   // back out into a precached chunk of its own.
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/execution/agentExactStoreCommand.ts' },
-  // The text executor is first-use Agent work; its exact-store dependency cannot enter a precached shared chunk.
-  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/recipe/agentTextContentUpdateExecution.ts' },
   // Autopilot's retained task grant, call-domain classifier and settlement
   // receipt are reached only from the Agent Run graph. Keep them together so
   // Rollup cannot strand their shared parsers in an
   // install-precached assets chunk.
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/trust/agentAutopilotTaskGrant.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/trust/agentAutopilotCallDomain.ts' },
-  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/run/agentAutopilotSettlement.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/run/agentAutopilotLimits.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/execution/agentCanonicalDocumentAfter.ts' },
   // AX5: the whole `agentBrief*` sibling family (record, inbox, pump, copy —
@@ -2413,15 +2395,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // absorb it silently. AX3 could not write this pin: the budget gate fails a
   // dead pin, and this file did not exist until this lane.
   { chunk: 'agent-learn', match: 'prefix', path: 'src/lib/automation/agent/agentEditCritic' },
-  // AX32: the procedure provenance manifest, its envelope parser, and the
-  // import review card that renders them are reached only through a
-  // collapsed disclosure's React.lazy boundary (or, for the envelope, a
-  // dynamic import at admission) — never a static import from the ordinary
-  // role-binding path. Binding them to the `agent-learn` root AX3 reserved
-  // keeps a first expansion from silently minting an install-precached
-  // `assets/` chunk instead.
-  { chunk: 'agent-learn', match: 'exact', path: 'src/lib/automation/procedure/agentProcedureProvenanceV1.ts' },
-  { chunk: 'agent-learn', match: 'exact', path: 'src/lib/automation/procedure/agentProcedureEnvelopeV1.ts' },
 ] as const satisfies readonly ManualChunkSourcePin[];
 
 export function manualChunkForPinnedSource(id: string, mode: CspBuildMode = 'standalone'): string | undefined {

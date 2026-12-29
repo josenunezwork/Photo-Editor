@@ -198,7 +198,7 @@ export class DesktopCliProviderFailureV1 extends Error {
 }
 
 const range = (minimum: number, maximum: number) => `an integer from ${minimum} to ${maximum}`;
-/** The fields each template takes, as the browser path's function schema (creativeBrowserProviderTurn.ts). */
+/** The fields each template takes. */
 export const DESKTOP_CLI_TEMPLATE_FIELDS_V1: Readonly<Record<CreativeCandidateTemplateIdV1, Readonly<Record<string, string>>>> = Object.freeze({
   'temperature-v1': { temperaturePermille: range(-1000, 1000) },
   'exposure-v1': { exposureMilliEv: range(-2000, 2000) },

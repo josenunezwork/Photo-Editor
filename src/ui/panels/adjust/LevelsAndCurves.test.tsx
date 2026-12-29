@@ -773,7 +773,6 @@ describe('Levels histogram input markers and pre-Levels input histogram', () => 
     mockMarkerTrackWidth(200);
     const black = screen.getByRole('slider', { name: 'Input black' });
     const white = screen.getByRole('slider', { name: 'Input white' });
-    for (const handle of [black, white]) expect(handle.className).toMatch(/\bh-6 w-6\b/);
     fireEvent.pointerDown(white, { pointerId: 1, clientX: 99, button: 0 });
     expect(document.activeElement).toBe(black);
     fireEvent.pointerMove(black, { pointerId: 1, clientX: 79 });

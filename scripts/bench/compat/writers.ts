@@ -324,6 +324,8 @@ export interface PlanarLayer {
   readonly height: number;
   /** One plane per color channel in the file's stored sense, then alpha. */
   readonly planes: readonly (readonly number[])[];
+  /** What follows the name of the layer, such as the block of an adjustment. */
+  readonly blocks?: Uint8Array;
 }
 
 export function writeLayeredPsd(spec: {
@@ -335,14 +337,14 @@ export function writeLayeredPsd(spec: {
   const u32 = (value: number): Buffer => { const out = Buffer.alloc(4); out.writeUInt32BE(value); return out; };
   const plane = (values: readonly number[]): Buffer => (bytes === 1 ? Buffer.from(values) : Buffer.concat(values.map((value) => u16(value))));
   const block = (data: Buffer): Buffer => Buffer.concat([u32(data.length), data]);
-  const records = spec.layers.map(({ height, left, name, planes, top, width }) => {
+  const records = spec.layers.map(({ blocks = new Uint8Array(), height, left, name, planes, top, width }) => {
     const title = Buffer.alloc(Math.ceil((name.length + 1) / 4) * 4);
     title[0] = name.length;
     title.write(name, 1, 'latin1');
     return Buffer.concat([
       u32(top), u32(left), u32(top + height), u32(left + width), u16(planes.length),
       ...planes.map((_, index) => Buffer.concat([u16(index === planes.length - 1 ? -1 : index), u32(2 + width * height * bytes)])),
-      Buffer.from('8BIMnorm', 'latin1'), Buffer.from([255, 0, 0, 0]), block(Buffer.concat([u32(0), u32(0), title])),
+      Buffer.from('8BIMnorm', 'latin1'), Buffer.from([255, 0, 0, 0]), block(Buffer.concat([u32(0), u32(0), title, blocks])),
     ]);
   });
   let info = Buffer.concat([u16(spec.layers.length), ...records, ...spec.layers.flatMap(({ planes }) => planes.map((values) => Buffer.concat([u16(0), plane(values)])))]);

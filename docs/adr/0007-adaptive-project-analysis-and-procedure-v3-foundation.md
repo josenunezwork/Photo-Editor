@@ -113,7 +113,7 @@ the no-provider, no-Jobs, no-spatial, no-file, and no-generic-script boundaries.
   review plan, activation witness, and milestone permit contract.
 - `src/lib/automation/procedure/agentProcedureInterpreterV3.ts` — V3 control-flow and
   checkpoint interpreter.
-- `src/lib/automation/procedure/agentProcedureWorkspacePolicyV3.ts` — local V3 workspace
+- `agentProcedureWorkspacePolicyV3.ts` (removed 2026-12-28) — local V3 workspace
   admission and Procedure M schedule policy.
 - `src/ui/automation/ReviewedProcedureWorkspaceV3.tsx` — in-tab V3 review,
   activation, milestone, and recovery UI.

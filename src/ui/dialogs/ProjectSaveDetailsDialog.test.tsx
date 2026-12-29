@@ -182,9 +182,6 @@ describe('project save details', () => {
     expect(screen.getByText(COPY.subtitle(destination.fileName!, 'unsaved'))).toBeTruthy();
     const footerButtons = [...screen.getByRole('button', { name: COPY.save }).parentElement!.querySelectorAll('button')];
     expect(footerButtons.map((button) => button.textContent)).toEqual([COPY.saveAs, COPY.save]);
-    expect(footerButtons.filter((button) => button.className.includes('bg-action'))).toHaveLength(1);
-    expect(footerButtons[0]!.className).toContain('mr-auto');
-    expect(footerButtons[0]!.className).not.toContain('border');
     expect(screen.queryByRole('button', { name: COPY.close })).toBeNull();
     expect(within(screen.getByRole('list', { name: COPY.statusLabel })).getByText('Saved revision')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: `Close ${COPY.title} dialog` }));

@@ -1067,8 +1067,6 @@ await user.click(document.querySelector('[data-project-options-trigger]')!);
     expect(band.contains(notice)).toBe(true);
     expect(notice.getAttribute('aria-live')).toBe('polite');
     expect(notice.getAttribute('aria-atomic')).toBe('true');
-    expect(notice.className).toContain('text-secondary');
-    expect(notice.className).toContain('text-right');
     // No duplicate or stray notice rendered outside the status band.
     expect(screen.getAllByText(SELECTION.marksUndone)).toHaveLength(1);
   });

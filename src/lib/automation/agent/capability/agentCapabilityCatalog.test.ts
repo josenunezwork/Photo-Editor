@@ -14,7 +14,6 @@ import {
   AGENT_SELECTION_LABELS_V1,
   agentProviderCapabilitySummaryV1,
   isProviderSafeCapabilityTextV1,
-  searchAgentCapabilitiesV1,
 } from './agentCapabilityCatalog';
 import { AGENT_SELECTION_OPERATIONS_V1 } from '@/lib/automation/agent/selection/agentSelection';
 import { AGENT_LAYER_STACK_ACTIONS_V1, AGENT_LAYER_STACK_STYLE_PRESET_IDS_V1 } from '@/lib/automation/agent/layer/agentLayerStack';
@@ -84,17 +83,6 @@ describe('Agent capability catalog', () => {
     expect(summary).not.toMatch(/layer-[0-9]|\b(?:file|folder|path|seed)\b|\b(?:coordinate|coordinates)\b|\b[xy]\s*:/iu);
     expect(isProviderSafeCapabilityTextV1('change layer-1 at x: 10')).toBe(false);
     expect(agentProviderCapabilitySummaryV1(256).length).toBeLessThanOrEqual(256);
-  });
-
-  it('supports intent, availability, and word-fragment discovery for Browse Capabilities', () => {
-    expect(searchAgentCapabilitiesV1({ query: 'glow' }).map((item) => item.id)).toContain('layer-style-presets');
-    expect(searchAgentCapabilitiesV1({ query: 'denois' }).map((item) => item.id)).toContain('photo-actions');
-    expect(searchAgentCapabilitiesV1({ query: 'mirror' }).map((item) => item.id)).toContain('raster-layer-flip');
-    expect(searchAgentCapabilitiesV1({ intent: 'selection' }).map((item) => item.id)).toEqual(['selection-algebra']);
-    expect(searchAgentCapabilitiesV1({ availability: 'manual-only' }).map((item) => item.id)).toEqual(expect.arrayContaining(['masks-and-merge', 'open-save']));
-    expect(searchAgentCapabilitiesV1({ query: 'embedded copy' }).map((item) => item.id)).toContain('reviewed-cross-document-copy');
-    expect(searchAgentCapabilitiesV1({ query: 'not-a-capability' })).toEqual([]);
-    expect(searchAgentCapabilitiesV1({ limit: 1 })).toHaveLength(1);
   });
 
   it('keeps the advertised effect and portable-look examples executable under the local policy', () => {

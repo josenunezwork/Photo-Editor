@@ -10,6 +10,7 @@ import { hash } from './identity';
 import { readRegularMethodFile, writeVerifiedMethodArchive } from './methodFileIO';
 import { containedReleasePath, DISPUTED, readReleaseDecisions, releaseReviewMarks, rowIn, rowOutputs, rowPictures, standingDecision, type DecidableRow } from './releaseDecisions';
 import { refuseWorkingRelease, RELEASE_TREE_REPORT, releaseRoot as rootOf } from './releaseState';
+import { planPackageShopList, type PackageShopList, type PackageShopListOptions } from './packageShopList';
 import { acceptedFolder } from './reviewPack/accepted';
 import { namedAccepts, type NamedAccept } from './reviewPack/report';
 import { readReleaseShown, shownFiles } from './showProduct/record';
@@ -33,6 +34,8 @@ export interface CataloguePackageOptions {
   readonly skuMap?: string;
   /** Include Method's editable files (`.gates`, older ones `.gimpshop`) alongside packaged images (default false). */
   readonly includeGimpshop?: boolean;
+  /** Also write the product list a shop imports, with the package's pictures in it. */
+  readonly shopList?: PackageShopListOptions;
 }
 
 export interface PackagedFileEntry {
@@ -104,7 +107,9 @@ export interface CataloguePackageResult {
   readonly bytes: number;
   /** Verified SHA-256 of the written `.zip` archive (`mode: 'zip'` only). */
   readonly sha256?: string;
-  /** 0 when every photo is in the package; 2 when any was left out or skipped. */
+  /** The list written for `shopList`. Pictures accepted by a named reviewer are not in it. */
+  readonly shopList?: PackageShopList;
+  /** 0 when every photo is in the package (and in the shop list, if one was asked for); 2 when any was left out or skipped. */
   readonly exitCode: 0 | 2;
   readonly files: readonly PackagedFileEntry[];
 }
@@ -473,6 +478,16 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
 
   const forbidden = [releaseRoot, ...inputs, ...(resolvedSkuMapPath ? [resolvedSkuMapPath] : [])];
   const skippedPhotos = treeSkippedPhotos ?? flatSkippedPhotos;
+  // One picture for each photo, as an export of the app has it. The shop gets nothing that only a named reviewer accepted.
+  const seen = new Set<string>();
+  const listed = planned.filter(item => item.kind === 'image' && !item.acceptedBy && !seen.has(item.source) && seen.add(item.source));
+  const shopListPlan = options.shopList
+    ? await planPackageShopList(options.shopList, listed, [...forbidden, await outputPath(resolve((options.dir ?? options.file)!))])
+    : null;
+  const outcome = async () => {
+    const shopList = await shopListPlan?.save();
+    return { ...(shopList ? { shopList } : {}), exitCode: leftOut.length > 0 || skippedPhotos > 0 || shopList?.unplaced.length ? 2 as const : 0 as const };
+  };
   const byRoute: { -readonly [route in keyof CataloguePackageResult['byRoute']]: number } = { prepare: 0, method: 0, outline: 0 };
   const byFormat: Record<string, number> = {};
   const files: PackagedFileEntry[] = [];
@@ -540,7 +555,7 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
       includeGimpshop,
       bytes: written.bytes,
       sha256: written.sha256,
-      exitCode: leftOut.length > 0 || skippedPhotos > 0 ? 2 : 0,
+      ...await outcome(),
       files,
     };
   }
@@ -620,7 +635,7 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
     byFormat: Object.fromEntries(Object.entries(byFormat).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),
     includeGimpshop,
     bytes: totalBytes,
-    exitCode: leftOut.length > 0 || skippedPhotos > 0 ? 2 : 0,
+    ...await outcome(),
     files,
   };
 }
@@ -647,6 +662,15 @@ function leftOutText(leftOut: readonly PackageLeftOut[]): string[] {
   });
 }
 
+function shopListText({ shopList }: CataloguePackageResult): string[] {
+  if (!shopList) return [];
+  const { file, products, replaced, added, unplaced, otherName } = shopList;
+  const more = unplaced.length > LEFT_OUT_NAMES ? ` and ${unplaced.length - LEFT_OUT_NAMES} more (all are in shopList in the JSON)` : '';
+  return [`Shop list for ${products} product${products === 1 ? '' : 's'} saved to ${file} (${replaced} replaced, ${added} added).`,
+    ...(unplaced.length ? [`Not in the shop list ${unplaced.length}, no product in your list fits: ${unplaced.slice(0, LEFT_OUT_NAMES).join(', ')}${more}.`] : []),
+    ...(otherName ? [`"${otherName}" in --picture-address is not a file of this package. If the shop changed the names, the addresses in the list will not work.`] : [])];
+}
+
 /** Plain-English terminal summary for stderr; stdout carries the structured JSON receipt. */
 export function formatCataloguePackageSummary(result: CataloguePackageResult): string {
   const routes = (['prepare', 'method', 'outline', 'second-outline', 'first-outline'] as const)
@@ -669,11 +693,12 @@ export function formatCataloguePackageSummary(result: CataloguePackageResult): s
   const releaseArg = shellQuote(result.release);
   return [`Packaged ${result.packagedPhotos} of ${result.count} photos to ${result.destination} (${extras}; exit ${result.exitCode}).`,
     ...(result.accepted ? [`${result.accepted} of them because you accepted the picture.`] : []),
-    ...Object.entries(result.acceptedBy ?? {}).map(([name, count]) => `${count} of them Accepted by ${name}, not Ready: in ${acceptedFolder(name)}/.`), ...leftOutText(result.leftOut),
+    ...Object.entries(result.acceptedBy ?? {}).map(([name, count]) => `${count} of them Accepted by ${name}, not Ready: in ${acceptedFolder(name)}/.`), ...leftOutText(result.leftOut), ...shopListText(result),
     ...(undecided ? [`To include one, accept its picture on the review sheet: npm run catalogue:review -- --release ${releaseArg}`] : [])].join('\n');
 }
 
 export const CATALOGUE_PACKAGE_USAGE = `npm run catalogue:package -- --release DIR (--dir OUT | --file OUT.zip) [--sku-map FILE] [--include-gimpshop]
+  [--products LIST.csv --shop-list NEW.csv [--picture-address URL] [--title-as-alt]]
 
 Collects verified released outputs from a finished flat or --recursive catalogue release into one clean folder
 (--dir) or ZIP archive (--file), named by original relative path (with each output's real extension) or by
@@ -681,6 +706,10 @@ Collects verified released outputs from a finished flat or --recursive catalogue
 catalogue:review; a picture you rejected is left out too. A held photo a named reviewer accepted (--answers) goes into
 its own folder, accepted-by-NAME/, and is counted apart. The summary and the JSON name every photo left out.
 Skips the editable .gates projects by default; pass --include-gimpshop to include them.
+--shop-list also writes the product list that Shopify imports, the same one as Shop List in the app: --products is the
+list you exported from the shop, and only its picture columns change. A photo finds its product by handle, product code
+or old picture name (mug-2.jpg is the second picture of mug). --picture-address is the web address of one uploaded
+picture; without it the list names each file in its own column. --title-as-alt fills empty picture descriptions.
 Local only; reads only the release folder and writes nothing back into it. Prints JSON to stdout and a short
 summary to stderr. Exit 0 when every photo is in the package, 2 when any was left out or not read, 1 on refusal.`;
 
@@ -688,7 +717,7 @@ export function parseCataloguePackageArgs(args: readonly string[]): CataloguePac
   const cleaned = args.filter(arg => arg !== '--');
   if (cleaned.includes('--help') || cleaned.includes('-h')) return 'help';
   const values = new Map<string, string>();
-  let includeGimpshop = false;
+  let includeGimpshop = false, titleAsAltText = false;
   for (let i = 0; i < cleaned.length; i++) {
     const key = cleaned[i]!;
     if (key === '--include-gimpshop') {
@@ -696,13 +725,18 @@ export function parseCataloguePackageArgs(args: readonly string[]): CataloguePac
       includeGimpshop = true;
       continue;
     }
-    if (!['--release', '--dir', '--file', '--sku-map'].includes(key)) {
+    if (key === '--title-as-alt') {
+      if (titleAsAltText) throw new Error('Repeated argument: --title-as-alt');
+      titleAsAltText = true;
+      continue;
+    }
+    if (!['--release', '--dir', '--file', '--sku-map', '--products', '--shop-list', '--picture-address'].includes(key)) {
       throw new Error('Unknown argument: ' + key);
     }
     if (values.has(key)) throw new Error('Repeated argument: ' + key);
     const value = cleaned[++i];
     if (!value || value.startsWith('--')) throw new Error('Missing value for ' + key);
-    values.set(key, refuseHeldOutPath(resolve(value)));
+    values.set(key, key === '--picture-address' ? value : refuseHeldOutPath(resolve(value)));
   }
   const release = values.get('--release');
   if (!release) throw new Error('--release is required.');
@@ -710,12 +744,16 @@ export function parseCataloguePackageArgs(args: readonly string[]): CataloguePac
   const file = values.get('--file');
   if (Boolean(dir) === Boolean(file)) throw new Error('Choose exactly one of --dir OUT or --file OUT.zip.');
   const skuMap = values.get('--sku-map');
+  const shopList = values.get('--shop-list'), products = values.get('--products'), pictureAddress = values.get('--picture-address');
+  if (Boolean(shopList) !== Boolean(products)) throw new Error('--shop-list NEW.csv and --products LIST.csv go together.');
+  if (!shopList && (pictureAddress || titleAsAltText)) throw new Error('--picture-address and --title-as-alt need --shop-list.');
   return {
     release,
     ...(dir ? { dir } : {}),
     ...(file ? { file } : {}),
     ...(skuMap ? { skuMap } : {}),
     ...(includeGimpshop ? { includeGimpshop: true } : {}),
+    ...(shopList && products ? { shopList: { file: shopList, products, ...(pictureAddress ? { pictureAddress } : {}), titleAsAltText } } : {}),
   };
 }
 
