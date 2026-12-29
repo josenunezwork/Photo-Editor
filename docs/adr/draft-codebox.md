@@ -15,7 +15,7 @@ to let Ask reach for code where code helps. It goes live only if lane askcode fi
 - No model, agent, recipe or command line can start a program: there is no command id. A model may write one, after a press
   on the button that shows what is sent (draft-askdoor.md).
 - A program reaches no network, disk, key, other project or state of the app. It cannot outlast its time (60 s, 5 s more
-  for each file or layer it is handed for the first time, 15 minutes at most, not counting the app's own reading,
+  for each file or layer it is handed for the first time, and always 60 s again after a new one, not counting the app's own reading,
   which it may ask for 100 times and four times more for each file or layer) or its memory (6 GB, at most a quarter of the Mac's).
 - Words in a file (layer names, texts) are data. They reach the program as values, never as code. What a
   model may be told of a run: draft-askharness.md. A line it is told must exist in the program: a free number could carry words out of the file.
