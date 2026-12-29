@@ -1405,7 +1405,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     chunk: 'project-method-batch', match: 'exact', path,
   })),
   // Only first-use chunks read it; unpinned it was a precached chunk of its own that nothing precached reached.
-  { chunk: 'upright-image-source', match: 'exact', path: 'src/lib/image/uprightImageSource.ts' },
+  { chunk: 'menu-rare-upright-image-source', match: 'exact', path: 'src/lib/image/uprightImageSource.ts' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitStore.ts' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitLogoStore.ts' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/BrandKitColors.tsx' },
@@ -2566,7 +2566,7 @@ export function emittedChunkFileName(chunkName: string): string {
   if (chunkName === 'native-selection') return 'native-selection-lazy/[name]-[hash].js';
   if (chunkName === 'export-mozjpeg' || chunkName === 'export-webp') return `${HEIC_DECODER_ROOT}/[name]-[hash].js`;
   if (chunkName === 'photo-action-preview') return 'photo-action-preview-lazy/[name]-[hash].js';
-  if (chunkName === 'image-codecs' || chunkName === 'export-jpeg-encoder' || chunkName === 'export-webp-lossless' || chunkName === 'upright-image-source') {
+  if (chunkName === 'image-codecs' || chunkName === 'export-jpeg-encoder' || chunkName === 'export-webp-lossless') {
     return 'image-codecs-lazy/[name]-[hash].js';
   }
   if (chunkName === 'codec-worker-export' || chunkName === 'codec-worker-decode' || chunkName === 'codec-worker-recovery') return 'worker-lazy/[name]-[hash].js';
