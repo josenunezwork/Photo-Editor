@@ -55,8 +55,6 @@ export class BatchRun {
     this.answered(photo);
   }
 
-  has(photo: string): boolean { return this.photos.has(photo); }
-
   judge(photos: readonly TriagePhoto[]): void {
     this.judged = new Map(photos.map(photo => [photo.photo, photo]));
   }
@@ -120,7 +118,7 @@ export async function withContinuedBatch<T, R>(
     try {
       await live.open(root);
       const result = await work(journal, run);
-      const withdrawn = await withdrawRemovedPhotos(root, journal, photo => run.has(photo));
+      const withdrawn = await withdrawRemovedPhotos(root, binding.input, journal);
       if (withdrawn) log(`Pictures whose photo is no longer in the photo folder: ${withdrawn}, moved to ${REPLACED}/ in --out.`);
       await live.end();
       await report(true);

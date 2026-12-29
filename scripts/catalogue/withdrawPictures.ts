@@ -2,7 +2,7 @@ import { rename } from 'node:fs/promises';
 import { dirname, join, sep } from 'node:path';
 
 import { exists, setAside, type MadeFor } from '../run/replaced';
-import { verifyBatchArtifacts, type BatchArtifact, type BatchJournal } from './batchJournal';
+import { verifyBatchArtifacts, type BatchArtifact, type BatchJournal, type BatchRow } from './batchJournal';
 import { directory } from './storage';
 
 /** Only these folders hold pictures for the person; previews belong to the reports. */
@@ -10,18 +10,21 @@ const holdsPictures = (path: string) => path.startsWith(join('images', sep)) || 
 
 /**
  * Sets aside the pictures of photos that are no longer in the photo folder (removed or renamed), which would else lie
- * among the finished ones without a word. A file changed since the run made it is not ours to move and stays. Returns how many.
+ * among the finished ones without a word. The folder is asked, not the run: a run with --limit leaves photos out that are
+ * still there. A file changed since the run made it is not ours to move and stays. Returns how many.
  */
-export async function withdrawRemovedPhotos<T>(outDir: string, journal: BatchJournal<T>, isInRun: (photo: string) => boolean): Promise<number> {
-  const rows = [...journal.rows()], current = new Set(rows.filter(row => isInRun(row.key)).flatMap(row => row.outputs.map(output => output.path)));
+export async function withdrawRemovedPhotos<T>(outDir: string, input: string, journal: BatchJournal<T>): Promise<number> {
+  if (!await exists(input)) return 0;
+  const gone: BatchRow<T>[] = [], current = new Set<string>();
+  for (const row of journal.rows()) {
+    if (await exists(join(input, row.key))) for (const output of row.outputs) current.add(output.path);
+    else gone.push(row);
+  }
   let moved = 0;
-  for (const row of rows) {
-    if (isInRun(row.key)) continue;
-    for (const picture of row.outputs) {
-      if (!holdsPictures(picture.path) || current.has(picture.path) || !await verifyBatchArtifacts(outDir, [picture])) continue;
-      await setAside(outDir, picture.path, () => row.key);
-      moved += 1;
-    }
+  for (const row of gone) for (const picture of row.outputs) {
+    if (!holdsPictures(picture.path) || current.has(picture.path) || !await verifyBatchArtifacts(outDir, [picture])) continue;
+    await setAside(outDir, picture.path, () => row.key);
+    moved += 1;
   }
   return moved;
 }
