@@ -43,3 +43,13 @@ describe('in a program', () => {
     expect(await say("ground, {...given, name: 'photo'}, {...p, left: 45, top: 36}", 'const given = blank__(40, 40, 40, 20);')).toContain('cut off flat');
   });
 });
+
+it('puts a thing where another one stood: the same foot, the middle of what that stood on', async () => {
+  // An old lamp whose arm reaches far to the right of its base: base from 10 to 30, foot at 90 + 60.
+  const old = { width: 80, height: 60, data: new Uint8ClampedArray(80 * 60 * 4) }, box = (width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) });
+  for (let p = 0; p < 80 * 60; p += 1) { const x = p % 80, y = Math.floor(p / 80); if ((x >= 10 && x < 30) || (y < 8 && x >= 10)) old.data[p * 4 + 3] = 255; }
+  // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the kit is a program of ours, run here as the box runs it
+  const go = new Function('readText', 'readPicture', 'cut', 'resize', `return (async () => {${PRELUDE}; return instead;})()`) as (...tools: unknown[]) => Promise<(p: object, name: string, size?: object) => Promise<{ left: number; top: number; width: number; height: number }>>;
+  const instead = await go(() => Promise.resolve('{"old lamp":{"left":100,"top":90,"cut":[]}}'), () => Promise.resolve(old), (one: object) => ({ ...one }), (_: object, to: { width: number; height: number }) => box(to.width, to.height));
+  for (const [size, high] of [[undefined, 60], [{ height: 40 }, 40]] as const) { const { height, left, top, width } = await instead(box(50, 100), 'old lamp', size); expect([height, top + height, left + width / 2]).toEqual([high, 150, 120]); }
+});

@@ -3,10 +3,11 @@ import { ProgramBoxError, type ProgramBoxGiven } from '@/lib/automation/generalI
 import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/generalImage/capability/programBoxRun';
 import { isRecord } from '@/lib/guards';
 
+import { standingSays, standsAt } from './contact';
 import { stepsTo } from './maskReport';
 import { cut, cutCover } from './picture';
 import { PRELUDE } from './programKit';
-import type { ChainPorts, Pixels, ProgramLayer, ProgramThing } from './types';
+import type { ChainPorts, Pixels, ProgramLayer, ProgramThing, Size } from './types';
 import { cutOff } from './wholeness';
 
 /** In a block of its own, a program may give its things the names it likes. */
@@ -56,6 +57,12 @@ export function unmixed({ box, cover, from }: ProgramThing): Pixels {
   return { width, height, data };
 }
 
+/** Of the things laid over a photo those that may hang before its wall. */
+function standing([ground, ...rest]: readonly ProgramLayer[], { height, width }: Size): string[] {
+  if (!ground || ground.pixels.width !== width || ground.pixels.height !== height || ground.left || ground.top) return [];
+  return rest.flatMap((one) => { const at = /shadow|label|text|price|name|title/iu.test(one.name) || one.pixels.height >= height ? null : standsAt(ground.pixels, one); return at ? [standingSays(one.name, at, height)] : []; }).slice(0, 4);
+}
+
 export const programPort = (port: ProgramBoxPort): NonNullable<ChainPorts['program']> => async ({ pictures, program, texts, things }, signal) => {
   const bytes = (words: string): ProgramBoxGiven => ({ bytes: new TextEncoder().encode(words) }), raw = ({ data, height, width }: Pixels): ProgramBoxGiven => ({ width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
   const files = new Map<string, () => ProgramBoxGiven>([
@@ -72,7 +79,8 @@ export const programPort = (port: ProgramBoxPort): NonNullable<ChainPorts['progr
       if (made?.kind !== 'picture' || made.bytes.length !== made.width * made.height * 4) throw new ProgramBoxError('reply', 'layer');
       return { name: name.slice(0, 80), left, top, pixels: { width: made.width, height: made.height, data: new Uint8ClampedArray(made.bytes.buffer as ArrayBuffer, made.bytes.byteOffset, made.bytes.byteLength) } };
     });
-    return { made: { width: Number(said.width), height: Number(said.height), layers }, say: printed.slice(0, 1500), isLook: false, read: [...read] };
+    const size = { width: Number(said.width), height: Number(said.height) };
+    return { made: { ...size, layers }, say: [printed.slice(0, 1500), ...standing(layers, size)].filter(Boolean).join('\n'), isLook: false, read: [...read] };
   } catch (error) {
     if (!(error instanceof ProgramBoxError) || error.code === 'cancelled') throw error;
     const why = { time: 'It took too long and was stopped.', memory: 'It took too much memory and was stopped.', input: 'A picture is too large for it.' }[error.code as string] ?? (error.detail.replace(/^Error: /u, '') || 'It broke.');

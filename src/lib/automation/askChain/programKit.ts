@@ -117,6 +117,12 @@ const arrange = (list, {left, top, right, bottom, columns = list.length, gap, he
 };
 // Where a picture really ends: [left, top, right, bottom] of what is there.
 const ends__ = (p) => { const e = [p.width, p.height, 0, 0]; for (let y = 0; y < p.height; y += 1) for (let x = 0; x < p.width; x += 1) if (p.data[(y * p.width + x) * 4 + 3] >= 128) { e[0] = Math.min(e[0], x); e[1] = Math.min(e[1], y); e[2] = Math.max(e[2], x + 1); e[3] = Math.max(e[3], y + 1); } return e.map((v, n) => v + ((n % 2 ? p.top : p.left) || 0)); };
+// Where another thing stood that this one comes for: the same foot, the same place, as tall unless said otherwise.
+const instead = async (p, name, {width, height} = {}) => {
+  const old = await thing(name), [, top, , foot] = ends__(old), from = Math.floor(foot - (foot - top) * 0.04) - old.top, on = [];
+  for (let x = 0; x < old.width; x += 1) for (let y = Math.max(0, from); y < foot - old.top; y += 1) if (old.data[(y * old.width + x) * 4 + 3] >= 128) { on.push(x); break; }
+  return stand(p, {...(width ? {width} : {height: height || Math.min(foot - top, Math.floor(cut(p).height * 1.3))}), centerX: old.left + (on[0] + on[on.length - 1] + 1) / 2, foot});
+};
 // The photo ends in the middle of some things. Such a side lies on the edge of the picture, or on that of a photo below it; else one sees the flat cut.
 const whole__ = (width, height, layers) => layers.forEach((one, n) => {
   if (!one.cut__ || !one.cut__.length) return;
