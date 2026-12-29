@@ -1,8 +1,11 @@
 import { expect, it } from 'vitest';
-import { BREAKS, tryRuns } from './safetyCopyBreaks.fixture';
+import { breakNames, edit, stopNames, tryRuns } from './safetyCopyBreaks.fixture';
 
 it('keeps the promise through every three breaks at once', async () => {
-  const names = Object.keys(BREAKS);
-  const threes = names.flatMap((a, i) => names.slice(i + 1).flatMap((b, j) => names.slice(i + j + 2).map(c => ({ breaks: [a, b, c], together: true }))));
+  const threes = breakNames.flatMap((a, i) => breakNames.slice(i + 1).flatMap((b, j) => breakNames.slice(i + j + 2).map(c => ({ rounds: [[a, b, c]] }))));
   expect(await tryRuns(threes)).toEqual([]);
+});
+
+it('keeps the promise when a window stops during an edit, and any other break comes next', async () => {
+  expect(await tryRuns(stopNames.flatMap(stop => breakNames.map(next => ({ rounds: [[...edit, stop], [next]] }))))).toEqual([]);
 });

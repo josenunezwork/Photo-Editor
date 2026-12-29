@@ -33,6 +33,7 @@ class World {
   b = { text: 'b1', date: 1, isLost: false };
   canPack = true;
   isLocked = false;
+  isLockedForGood = false;
   canRemember = true;
   /** Somebody deleted or cut files in the folder: a good copy of a lost original may be gone with them. */
   isHarmed = false;
@@ -41,13 +42,20 @@ class World {
   hasForgotten = false;
   away = new Map<string, Uint8Array>();
   readonly wasAway = new Set<string>();
+  /** The photo file written last, until the device has remembered it. */
+  storing: string | null = null;
+  /** Those that a closed window, or a device without room, never remembered. */
+  readonly unremembered = new Set<string>();
   /** Marks that the person's own file replaced. */
   readonly marks = new Set<string>();
   /** Every write, removal and note on the device is a step; at one of them the window can close or be stopped. */
   steps = 0;
   closeAt = Infinity;
   stopAt = Infinity;
+  wasInterrupted = false;
   clock = 1;
+  /** The breaks met a copy that was whole. */
+  hadCopy = false;
   readonly wrong = new Set<string>();
 
   /** The person's file took the mark's place while no copy could be read: nothing says any more that the folder is ours, and a new one is right. */
@@ -72,12 +80,13 @@ const unreadable = (part: 'Projects' | 'Photos'): Break => ({
 const atStep = (word: string, last: number, on: (world: World, step: number) => void, off: (world: World) => void): Record<string, Break> =>
   Object.fromEntries(Array.from({ length: last }, (_, index) => [`${word} at step ${(index + 1).toString()}`, { on: world => on(world, world.steps + index + 1), off } satisfies Break]));
 
-export const BREAKS: Readonly<Record<string, Break>> = {
+const BREAKS: Readonly<Record<string, Break>> = {
   'photo edited': { on: world => { world.now = { a: `${world.now.a}+`, updatedAt: world.now.updatedAt + 1 }; } },
   'original changed outside': { on: world => world.changeOriginal(`b${(world.b.date + 1).toString()}`) },
   'original emptied': { on: world => world.changeOriginal('', true) },
   'original damaged': { on: world => world.changeOriginal('broken', true) },
-  'original locked': { on: world => { world.isLocked = true; }, off: world => { world.isLocked = false; } },
+  'original locked': { on: world => { world.isLocked = true; }, off: world => { world.isLocked = world.isLockedForGood; } },
+  'original locked for good': { on: world => { world.isLocked = true; world.isLockedForGood = true; } },
   'photo cannot be packed': { on: world => { world.canPack = false; }, off: world => { world.canPack = true; } },
   'disk full': { on: world => { world.disk.room = 1; }, off: world => { world.disk.room = Infinity; } },
   'copied photos unreadable': unreadable('Photos'),
@@ -110,7 +119,8 @@ function windowOn(world: World, onClose: () => void, stop: AbortController) {
   const step = async () => {
     if (isClosed) await never();
     world.steps += 1;
-    if (world.steps === world.closeAt) { isClosed = true; onClose(); await never(); }
+    world.wasInterrupted ||= world.steps === world.closeAt || world.steps === world.stopAt;
+    if (world.steps === world.closeAt) { if (world.storing) world.unremembered.add(world.storing); isClosed = true; onClose(); await never(); }
     if (world.steps === world.stopAt) stop.abort(new DOMException('Stopped.', 'AbortError'));
   };
   const watch = (directory: FileSystemDirectoryHandle): FileSystemDirectoryHandle => ({
@@ -119,6 +129,7 @@ function windowOn(world: World, onClose: () => void, stop: AbortController) {
     getDirectoryHandle: async (name: string, options?: FileSystemGetDirectoryOptions) => watch(await directory.getDirectoryHandle(name, options)),
     getFileHandle: async (name: string, options?: FileSystemGetFileOptions) => {
       const file = await directory.getFileHandle(name, options);
+      if (options?.create && directory.name === 'Photos') world.storing = name;
       return { ...file, createWritable: async () => { const writer = await file.createWritable!(); return { ...writer, close: async () => { await step(); await writer.close(); } }; } };
     },
   }) as unknown as FileSystemDirectoryHandle;
@@ -148,8 +159,9 @@ async function copyRound(world: World, device = world.here, state = world.now): 
   const remember = async (row: CopiedProject) => {
     stop.signal.throwIfAborted();
     await step();
-    if (device === world.here && !world.canRemember) throw new Error('No room.');
+    if (device === world.here && !world.canRemember) { if (world.storing) world.unremembered.add(world.storing); throw new Error('No room.'); }
     device.known = row;
+    if (device === world.here) world.storing = null;
   };
   const readSnapshot = async (id: string) => {
     if (!world.canPack) return null;
@@ -174,6 +186,8 @@ async function copyRound(world: World, device = world.here, state = world.now): 
         opens: async file => !(await file.text()).startsWith('broken'), now: () => world.clock += 1,
       });
       if (JSON.stringify(next) !== JSON.stringify(device.known)) await remember(next);
+      const held = next.uncopied.length > 0 ? await readHeld(world, device) : null;
+      for (const { id, copy } of next.uncopied) if (copy !== 'unread' && (copy === 'kept') !== (held?.[id as keyof Held] != null)) world.wrong.add(`says of an earlier copy that it is ${copy}, and it is not`);
       return next.uncopied.length > 0 ? 'not all' : 'copied';
     } catch { return 'failed'; }
   };
@@ -208,18 +222,20 @@ async function readHeld({ disk }: World, device: Device): Promise<Held | null> {
   }
 }
 
-async function checkBetween(world: World, hadCopy: boolean): Promise<void> {
+async function checkBetween(world: World): Promise<void> {
   if (world.isHarmed || world.isFolderLost) return;
   const held = await readHeld(world, world.here);
-  if (hadCopy && (held?.a == null || held.b == null)) world.wrong.add('a photo that was copied is in no copy');
+  if (world.hadCopy && (held?.a == null || held.b == null)) world.wrong.add('a photo that was copied is in no copy');
   if (world.theirs && JSON.stringify(await readHeld(world, world.there)) !== JSON.stringify(world.theirs)) world.wrong.add("another device's copy is not whole any more");
 }
 
 async function checkEnd(world: World, said: Said): Promise<void> {
   const { disk, wrong, b } = world;
   const held = await readHeld(world, world.here);
-  if (held?.a !== world.now.a || (!b.isLost && held.b !== b.text)) wrong.add('the last state is not in the folder');
-  if (!b.isLost && said !== 'copied') wrong.add('never says Copied again');
+  if (held?.a !== world.now.a || (!b.isLost && !world.isLocked && held.b !== b.text)) wrong.add('the last state is not in the folder');
+  // While an original is locked, it is only known to be as it was copied when nothing else has happened.
+  const mayDoubt = world.isLocked && (!world.hadCopy || world.now.updatedAt > 10 || b.date > 1 || world.isHarmed || world.hasForgotten || world.isFolderLost || world.wasInterrupted);
+  if (!b.isLost && !mayDoubt && said !== 'copied') wrong.add('never says Copied again');
   if (!world.isFolderLost) {
     const folders = new Set([...disk.files.keys()].filter(path => !world.own.has(path)).map(path => path.split('/')[1]));
     if (folders.size > 1) wrong.add('a second folder');
@@ -227,18 +243,22 @@ async function checkEnd(world: World, said: Said): Promise<void> {
     if (files.length > (world.there.known ? 2 : 1)) wrong.add('a project file too many');
     const named = files.map(path => textOf(disk.files.get(path))).join('');
     const left = world.copied('Photos').filter(path => !named.includes(path.slice(path.lastIndexOf('/') + 1)));
-    // Allowed, and harmless: the earlier state of a photo that was away when it should have gone, or that neither the folder
-    // nor the device remembers. Nothing says any more that it is old, and a photo is never deleted on a guess.
-    const isForgotten = world.hadNoProjectFile && world.hasForgotten;
-    if (left.some(path => !world.wasAway.has(path) && !isForgotten) || left.length > 2) wrong.add('leaves photo files behind');
+    // Allowed, and harmless, is one earlier state of a photo that nothing says is old any more: it was away when it should have
+    // gone, it was stored but could not be remembered, or the folder and the device both forgot.
+    const mayStay = (path: string) => world.wasAway.has(path) || [...world.unremembered].some(file => path.endsWith(file)) || (world.hadNoProjectFile && world.hasForgotten);
+    if (!left.every(mayStay) || left.length > 2) wrong.add('leaves photo files behind');
   }
   for (const [path, text] of world.own) if (textOf(disk.files.get(path)) !== text) wrong.add("changes the person's own file");
 }
 
+export const breakNames = Object.keys(BREAKS);
+/** Breaks that stop a window at one of its steps. A round with nothing to copy has no step, so they need an edit beside them. */
+export const stopNames = breakNames.filter(name => name.includes(' at step '));
+export const edit = ['photo edited', 'original changed outside'];
+
 export interface Run {
-  readonly breaks: readonly string[];
-  /** All in one round, instead of one round after the other. */
-  readonly together?: boolean;
+  /** The breaks that meet each round. */
+  readonly rounds: readonly (readonly string[])[];
   /** The first break meets the very first copy. */
   readonly beforeFirstCopy?: boolean;
   /** The person's own files in the folder, by path. */
@@ -246,16 +266,16 @@ export interface Run {
 }
 
 /** What went wrong in one run; nothing when the promise was kept. */
-async function tryRun({ breaks, together = false, beforeFirstCopy = false, own = {} }: Run): Promise<string[]> {
+async function tryRun({ rounds, beforeFirstCopy = false, own = {} }: Run): Promise<string[]> {
   const world = new World();
   for (const [path, text] of Object.entries(own)) world.putOwn(path, text);
-  if (!beforeFirstCopy) await copyRound(world);
-  for (const names of together ? [breaks] : breaks.map(name => [name])) {
+  if (!beforeFirstCopy) world.hadCopy = await copyRound(world) === 'copied';
+  for (const names of rounds) {
     for (const name of names) await BREAKS[name]!.on(world);
     const said = await copyRound(world);
     for (const name of names) BREAKS[name]!.off?.(world);
     // A true "Copied" was checked already, and nothing has changed since.
-    if (said !== 'copied' || world.theirs || names.some(name => BREAKS[name]!.off)) await checkBetween(world, !beforeFirstCopy);
+    if (said !== 'copied' || world.theirs || names.some(name => BREAKS[name]!.off)) await checkBetween(world);
   }
   await copyRound(world);
   if (world.there.known) await copyRound(world, world.there);
@@ -271,7 +291,7 @@ export async function tryRuns(runs: readonly Run[]): Promise<string[]> {
   vi.stubGlobal('clearTimeout', () => undefined);
   try {
     const broken: string[] = [];
-    for (const run of runs) for (const wrong of await tryRun(run)) broken.push(`${run.breaks.join(run.together ? ' + ' : ' > ')}: ${wrong}`);
+    for (const run of runs) for (const wrong of await tryRun(run)) broken.push(`${run.rounds.map(names => names.join(' + ')).join(' > ')}: ${wrong}`);
     return broken;
   } finally {
     vi.unstubAllGlobals();
