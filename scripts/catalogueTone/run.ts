@@ -326,7 +326,7 @@ export async function runCatalogueTone(asked: Options, renderer: ToneRenderer) {
     .map(({ source, status, change, look, copy, png, error }) => ({ source, status, ...(change ? { change, file: copy ?? png } : {}), ...(look ? { look } : {}), ...(error ? { error } : {}) }));
   const looks = results.filter(r => (r as { status: string }).status === 'look').length;
   const checked = (lights ? 'Light and color, compared with the other photos.'
-    : byFolder ? 'Light and color of each photo by itself: too few photos share a plain background to compare them.'
+    : byFolder ? 'Light and color, averaged over each whole photo: too few photos share a plain background to compare that.'
       : 'Light and color, by the rules in the file.') + ' Not looked at: outline, size, sharpness, logos or people.';
   const summary = { count: results.length, succeeded: results.filter(r => (r as { status: string }).status === 'ok').length, ...(lights || looks ? { look: looks } : {}), held: results.filter(r => (r as { status: string }).status === 'held').length, failed: results.filter(r => (r as { status: string }).status === 'error').length, policy: proposed?.policy ?? options.policy, mixedLighting: proposed?.mixedLighting ?? false, ...(options.cohere ? { toneReferences: toneReferenceCounts(entries, references) } : {}), providerCalls: 0, spend: 0, ...(views ? { comparableViews: { eligiblePairs, subjectCorrections } } : {}), ...(lights || photos.some(({ look }) => look) ? { photos } : {}), checked, results };
   await writeFile(join(destination, 'summary.json'), JSON.stringify(summary, null, 2) + '\n', { flag: 'wx' });
