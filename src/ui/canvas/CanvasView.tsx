@@ -168,6 +168,7 @@ import { LazySurfaceBoundary, retryableSurface } from '@/ui/layout/LazySurfaceBo
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
 import { useRecoveryCopies } from './hooks/useRecoveryCopies';
 import { useReloadAdvice } from './hooks/useReloadAdvice';
+import { useRestoreAfterPhotoChange } from './useRestoreAfterPhotoChange';
 import { planGeometryOfSettled, reportLostMasks, settleMissingMasks } from './missingLayerMasks';
 import { useShowNotification, useToolNotification } from './hooks/useShowNotification';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
@@ -1283,6 +1284,7 @@ export function CanvasView() {
   const documentTabs = useDocumentTabsStore((state) => state.tabs);
   const activeDocumentTabId = useDocumentTabsStore((state) => state.activeTabId ?? initialDocumentTabRef.current!.id);
   const documentTabsBusy = useDocumentTabsStore((state) => state.busy);
+  const restoreWaitsForPhotoChange = useRestoreAfterPhotoChange(documentTabsBusy, () => { if (contextRestorePendingRef.current) setCanvasGeneration((generation) => generation + 1); });
 
   // Opening/restoring a tab can await image decoding before document isolation
   // exists. Fence the entire editor chrome during that window so an already
@@ -2524,7 +2526,7 @@ export function CanvasView() {
       setRenderPrecision(compositor.caps.colorBufferFloat ? 'float16' : 'uint8');
       compositor.setBackdrop(canvasBackdropRgb(useEditorStore.getState().appearance.theme));
       const restoringContext = contextRestorePendingRef.current;
-      let exactContextRestore = false;
+      let exactContextRestore = false, restoreWaits = false;
 
       if (restoringContext) {
         // Exact checkpoint first; a stale one resumes every tab at the moment it was captured.
@@ -2548,6 +2550,7 @@ export function CanvasView() {
           captureActiveSession: () => useEditorStore.getState().captureDocumentSession(),
           publishTabs: (tabs, activeTabId) => useDocumentTabsStore.getState().publish(tabs, activeTabId),
         });
+        restoreWaits = restoreWaitsForPhotoChange(outcome);
         if (outcome.kind !== 'none') {
           exactContextRestore = true;
           if (outcome.kind === 'checkpoint') resumedNotice = engineResumedAtCheckpointNotice(outcome.undoCleared);
@@ -2570,7 +2573,7 @@ export function CanvasView() {
         dirtyRef.current = true;
         setEngineError(null);
         transientGpuTrimControllerRef.current?.sync();
-      } else if (!reopening) {
+      } else if (!reopening && !restoreWaits) {
         setEngineError(engineDegradedState());
       }
       const { applyGpuBrushDabs, applyGpuCloneDabs, ...paintBridge } = paintWithinTransparencyLock({
@@ -2791,7 +2794,7 @@ export function CanvasView() {
       compositorRef.current = null;
       setRenderPrecision(null);
     };
-  }, [activeDocumentTabIdRef, canvasGeneration, clearActiveTransientDocumentPreview, healStrokeRef, cloneRef, convolveRef, documentTabsRef, liquifyRef, moveRef, pinchRef, revokeAllDisplayedTransientFrames, setInteraction, setResourceBridge, smudgeRef, sourceDocumentEditIsActive, strokeRef, tabTransitionRef, touchGesturePointerIdsRef, touchPointersRef, tabOperationBusyRef]);
+  }, [activeDocumentTabIdRef, canvasGeneration, clearActiveTransientDocumentPreview, restoreWaitsForPhotoChange, healStrokeRef, cloneRef, convolveRef, documentTabsRef, liquifyRef, moveRef, pinchRef, revokeAllDisplayedTransientFrames, setInteraction, setResourceBridge, smudgeRef, sourceDocumentEditIsActive, strokeRef, tabTransitionRef, touchGesturePointerIdsRef, touchPointersRef, tabOperationBusyRef]);
 
   const applyCanvasStageSize = useCallback(() => {
     const container = containerRef.current;
