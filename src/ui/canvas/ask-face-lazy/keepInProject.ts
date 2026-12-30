@@ -28,7 +28,7 @@ export function picturesFor(results: readonly ProgramBoxResult[], from: readonly
   const given = new Map(files.map(file => [file.name, file])), pictures = results.flatMap((one, at) => (one.kind === 'picture' ? [{ one, name: from[at] ?? null }] : []));
   return new Map(pictures.map(({ name, one }) => {
     const file = name !== null && pictures.filter(other => other.name === name).length === 1 ? given.get(name) : undefined, photo = file && photoOfProject(file);
-    return [one, { title: last(one.name), of: file && photo ? { ref: photo.ref, file } : null, picture: () => pixelsOf(one) }];
+    return [one, { title: last(one.name).replace(/\.[a-z0-9]{2,5}$/iu, ''), of: file && photo ? { ref: photo.ref, file } : null, picture: () => pixelsOf(one) }];
   }));
 }
 async function pixelsOf({ bytes, height, packed, width }: PictureResult): Promise<{ width: number; height: number; data: Uint8ClampedArray<ArrayBuffer> }> {

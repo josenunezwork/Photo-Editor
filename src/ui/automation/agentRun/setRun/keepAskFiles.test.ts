@@ -14,6 +14,8 @@ import type { KeptPicture, MadePicture } from '@/ui/canvas/ask-face-lazy/project
 
 const unsaved = vi.hoisted(() => ({ ids: new Set<string>() }));
 vi.mock('@/ui/projects/projectEditorSession', async original => ({ ...await original<object>(), projectUnsavedPhotoIds: () => unsaved.ids }));
+const disk = vi.hoisted(() => ({ words: '' }));
+vi.mock('@/lib/library/linkedSource', async original => ({ ...await original<object>(), readLinkedFile: () => Promise.resolve({ ok: true, file: new File([disk.words], 'a.jpg') }) }));
 vi.mock('@/lib/library/thumbnailSizing', async original => ({ ...await original<object>(), pixelsToLibraryThumbnail: () => 'data:image/png;base64,AAAA' }));
 
 import { keepAskFiles } from './keepAskFiles';
@@ -73,4 +75,19 @@ it('writes over no photo that was changed meanwhile or has unsaved changes: the 
   expect(headOf(now.find(ref => ref.id === 'a')!)).toBe(changed);
   expect(headOf(now.find(ref => ref.id === 'b')!)).toBe(headOf(documents[1]!));
   expect(now.map(({ title }) => title).sort()).toEqual(['a new.png', 'a.jpg', 'b new.png', 'b.jpg']);
+});
+
+it('gives a linked photo a version only while its file is the one that was sent, and Undo goes back to the file', async () => {
+  const { id, stored } = await project('b'), linked: LibraryDocumentRef = { id: 'a', title: 'a.jpg', width: 4, height: 4, layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'folder', grantId: 'a'.repeat(32), path: 'a.jpg' } };
+  await useLibraryStore.getState().addDocumentToProject(id, linked, 'not-the-person');
+  const one = (): MadePicture => ({ title: 'a new', of: { ref: linked, file: new File(['as sent'], 'a.jpg') }, picture: () => Promise.resolve(flat(90)) }), find = async () => (await stored()).find(ref => ref.id === 'a')!;
+  disk.words = 'another file';
+  expect(await keep(id, [one()])).toEqual([{ is: 'photo', why: 'changed' }]);
+  expect((await find()).source).toEqual(linked.source);
+  disk.words = 'as sent';
+  expect(await keep(id, [one()])).toEqual([{ is: 'version' }]);
+  expect((await find()).source.kind).toBe('snapshot');
+  const { createdAt } = useLibraryStore.getState().projects[0]!;
+  expect(await newestProjectChange(id, createdAt)!.kept!.undo()).toMatchObject({ restored: 1 });
+  expect((await find()).source).toEqual(linked.source);
 });
