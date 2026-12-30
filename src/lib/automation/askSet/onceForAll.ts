@@ -119,7 +119,7 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
   const begun = await hands.program.get(programKey);
   const write = async (): Promise<ForAll> => {
     const about = `The sheet shows ${countNoun(there.length, 'photo')}, each with its number. Yours are ${two.map((name) => `${number.get(name)!.toString()} (${name})`).join(' and ')}.${groups.length > 1 ? ` By their looks they fall into ${groups.length.toString()} groups: ${groups.map((all) => all.map((name) => number.get(name)!.toString()).join(', ')).join(' | ')}.` : ' They are all much alike.'}`, memories = new Map(two.map((name) => [name, newMemory()]));
-    const { beside, last } = forAllTool(two, async (program, name) => (await runAlone(program, name, memories.get(name)!)).made, { pixels: photosSheet(there.map(({ small }) => small)), shows: about }, (one) => { void hands.program.put(programKey, { ...one, isDone: false }); }, begun);
+    const { beside, last } = forAllTool(two, async (program, name) => (await runAlone(program, name, memories.get(name)!)).made, { pixels: photosSheet(there.map(({ small }) => small)), shows: about }, (one) => { hands.program.put(programKey, { ...one, isDone: false }).catch(() => undefined); }, begun);
     // The two are open all the while: every program reads them.
     const open = new Map<string, Promise<Pixels>>(), photo = (name: string): Promise<Pixels | null> => { if (!two.includes(name)) return Promise.resolve(null); const one = open.get(name) ?? hands.load(name); open.set(name, one); return one; };
     try {
