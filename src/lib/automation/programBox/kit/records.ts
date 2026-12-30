@@ -56,8 +56,8 @@ class PlainPixels {
     return this.packed;
   }
 }
-/** Bytes of plain pixels of all layers together. */
-const MOST_PLAIN = 768 * 1024 * 1024;
+/** Bytes of plain pixels of all layers together: on a Mac with 8 GB a program has 2. */
+const MOST_PLAIN = 384 * 1024 * 1024;
 const plainPixelsOf = new WeakMap<Channel, PlainPixels>();
 /** The plain pixels of a record, when all of its own channels are still those of one laid picture. */
 function plainOf({ channels, rect }: LayerRecord): Uint8ClampedArray<ArrayBuffer> | null {
