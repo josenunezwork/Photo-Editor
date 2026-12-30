@@ -12,7 +12,6 @@ import type { Pixels } from '@/lib/automation/askChain/types';
 import { acrossEdge } from './acrossEdge';
 import { keptThings, ownIn, wholeMark } from './clearMark';
 import type { ClearAway, Thing, ToolPorts } from './contract';
-import { evenFill } from './evenFill';
 import { boxOf, judged, type FillFault } from './fillFaults';
 import { softSeam } from './softSeam';
 import { strangenessOf } from './strange';
@@ -83,7 +82,7 @@ async function filledIn(photo: Pixels, small: Pixels, mark: Mark, stays: Mark, w
     const { image, left, roles, top } = partOf(now, labels, stays, id, box, by, small.width);
     if (way === 'lit') lightShadow(image, roles, ANYWHERE);
     takeShadow(image, roles);
-    const filled = evenFill(image, roles) ?? await fill(image, roles.slice(), signal);
+    const filled = await fill(image, roles.slice(), signal);
     signal.throwIfAborted();
     if (!filled) return null;
     const even = softSeam(image, filled, roles, Math.max(3, Math.round(SEAM * Math.max(photo.width, photo.height))));

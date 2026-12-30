@@ -28,6 +28,15 @@ it('lets the light and the grain go on where the thing and its shadow were', () 
   expect(Math.sqrt(grain / count)).toBeLessThan(2.4);
 });
 
+it('runs the light of a round thing through where letters were', () => {
+  // As on a mug, dark to both sides.
+  const light = (x: number, c: number): number => 225 - ((x - 130) / 11) ** 2 - c * 2, letter = (x: number, y: number): boolean => isIn(x, y, [98, 70, 164, 172]) && x % 16 < 6 && y % 30 < 18;
+  const now = clear(ground((x, y) => (letter(x, y) ? [60, 70, 80] : [0, 1, 2].map((c) => light(x, c) + ((x * 31 + y * 17) % 3) - 1))), BOX);
+  let most = 0;
+  for (let y = 70; y < 170; y += 5) for (let x = 100; x < 160; x += 5) { let sum = 0; for (let v = 0; v < 5; v += 1) for (let u = 0; u < 5; u += 1) sum += now.data[((y + v) * WIDE + x + u) * 4]! / 25; most = Math.max(most, Math.abs(sum - light(x + 2, 0))); }
+  expect(most).toBeLessThan(6);
+});
+
 it('changes nothing of a neighbor that only reaches into the box, nor anything far from it', () => {
   const hook = (x: number, y: number): boolean => isIn(x, y, [20, 100, 96, 112]), photo = ground((x, y) => (hook(x, y) ? [180, 90, 60] : bottle(x, y))), now = clear(photo, BOX);
   for (let y = 0; y < HIGH; y += 1) for (let x = 0; x < WIDE; x += 1) if (hook(x, y) || !isIn(x, y, [80, 50, 180, 190])) { const at = (y * WIDE + x) * 4; if (now.data[at] !== photo.data[at]) throw new Error(`changed at ${x.toString()}, ${y.toString()}`); }

@@ -750,7 +750,6 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askRoad/cropCuts.ts',
     'src/lib/automation/askRoad/cutOut.ts',
     'src/lib/automation/askRoad/edgeOnce.ts',
-    'src/lib/automation/askRoad/evenFill.ts',
     'src/lib/automation/askRoad/fillFaults.ts',
     'src/lib/automation/askRoad/finishedIn.ts',
     'src/lib/automation/askRoad/freeFirst.ts',

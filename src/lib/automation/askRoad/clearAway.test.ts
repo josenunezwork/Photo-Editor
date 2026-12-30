@@ -8,9 +8,9 @@ import type { ClearAsk, ToolPorts } from './contract';
 
 const WIDE = 240, HIGH = 160, GROUND = [150, 120, 90], THING = [30, 60, 170];
 /** A blue block from 100, 60 to 140, 100 on a brown ground with a little grain, and a red one that touches it on the right. */
-const photo = (isRough = false): Pixels => {
+const photo = (): Pixels => {
   const data = new Uint8ClampedArray(WIDE * HIGH * 4);
-  for (let p = 0; p < WIDE * HIGH; p += 1) { const x = p % WIDE, y = Math.floor(p / WIDE), grain = isRough ? ((x >> 2) + (y >> 2)) % 2 * 24 : (x * 7 + y * 13) % 5, isIn = y >= 60 && y < 100; data.set([...(isIn && x >= 100 && x < 140 ? THING : isIn && x >= 140 && x < 180 ? [190, 30, 30] : GROUND.map((one) => one + grain)), 255], p * 4); }
+  for (let p = 0; p < WIDE * HIGH; p += 1) { const x = p % WIDE, y = Math.floor(p / WIDE), grain = (x * 7 + y * 13) % 5, isIn = y >= 60 && y < 100; data.set([...(isIn && x >= 100 && x < 140 ? THING : isIn && x >= 140 && x < 180 ? [190, 30, 30] : GROUND.map((one) => one + grain)), 255], p * 4); }
   return { width: WIDE, height: HIGH, data };
 };
 const fill: NonNullable<ToolPorts['fill']> = ({ data }, roles) => { const out = data.slice(); roles.forEach((role, p) => { if (role === FILL_HOLE) out.set([...GROUND, 255], p * 4); }); return Promise.resolve(out); };
@@ -28,7 +28,7 @@ it('takes the rim that an outline left out, and lets the thing beside it stand',
 
 it('goes on from no thing that is named as staying', async () => {
   const seen = vi.fn(fill);
-  await clear({ photo: photo(true), places: [SHORT], keep: [[140, 58, 182, 102]] }, { fill: seen });
+  await clear({ places: [SHORT], keep: [[140, 58, 182, 102]] }, { fill: seen });
   const [part, roles] = seen.mock.calls[0]!, count = (role: number): number => roles.reduce((sum, is, p) => sum + Number(is === role && part.data[p * 4]! > 180), 0);
   expect([count(FILL_KNOWN), count(FILL_IGNORED) > 1000]).toEqual([0, true]);
 });
@@ -37,13 +37,13 @@ it('keeps the filling that is most like the ground around it', async () => {
   let times = 0;
   // Of its two marks the first gets a green filling.
   const bad: typeof fill = async (part, roles, signal) => { times += 1; const out = (await fill(part, roles, signal))!; if (times === 1) roles.forEach((role, p) => { if (role === FILL_HOLE) out.set([40, 200, 40, 255], p * 4); }); return out; };
-  const done = await clear({ photo: photo(true), places: [SHORT], keep: [[140, 58, 182, 102]] }, { fill: bad, cutout: sees((r, b) => b > r) });
+  const done = await clear({ places: [SHORT], keep: [[140, 58, 182, 102]] }, { fill: bad, cutout: sees((r, b) => b > r) });
   if (!done.ok) throw new Error(done.say);
   expect([times > 1, at(done.made, 120, 80)]).toEqual([true, GROUND]);
 });
 
 it('says that a picture is needed where the ground cannot go on', async () => {
-  const nothing = await clear({ places: [SHORT] }, { fill: undefined }), all = await clear({ places: [[0, 0, WIDE, HIGH - 20]] }), little = await clear({ photo: photo(true), places: [SHORT] }, { fill: () => Promise.resolve(null) });
+  const nothing = await clear({ places: [SHORT] }, { fill: undefined }), all = await clear({ places: [[0, 0, WIDE, HIGH - 20]] }), little = await clear({ places: [SHORT] }, { fill: () => Promise.resolve(null) });
   expect([nothing, all, little].map((one) => !one.ok && one.say.includes('`imagine` is the way here'))).toEqual([true, true, true]);
 });
 
@@ -55,7 +55,7 @@ it('holds the edge of a thing that stays where it was drawn too small, also insi
 });
 
 /** A yellow bar comes down from far outside into the box around the blue block, whose own end sticks out at the left. */
-it('leaves the corner of a neighbor in the box, takes the end that sticks out of it, and lets an even ground run through', async () => {
+it('leaves the corner of a neighbor in the box, takes the end that sticks out of it', async () => {
   const now = photo(), paint = (l: number, t: number, r: number, b: number, color: readonly number[]): void => { for (let y = t; y < b; y += 1) for (let x = l; x < r; x += 1) now.data.set([...color, 255], (y * WIDE + x) * 4); };
   paint(180 - 40, 60, 180, 100, GROUND);
   paint(126, 0, 160, 66, [230, 220, 40]);
