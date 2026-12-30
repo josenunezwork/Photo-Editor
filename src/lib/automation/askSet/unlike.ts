@@ -25,13 +25,15 @@ export function unlikeOf(photos: readonly { readonly name: string; readonly smal
 }
 
 const middle = (all: number[]): number => all.sort((a, b) => a - b)[all.length >> 1]!;
-/** The color all around the edge of a picture; null where it has none that is the same nearly everywhere. */
-function rimColor(picture: Pixels): readonly number[] | null {
+const rimOf = (picture: Pixels): { readonly color: readonly number[]; readonly isEven: boolean } => {
   const { data, height, width } = sized(picture, { width: RING, height: RING }), ring: number[] = [];
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) if (x < 2 || y < 2 || x >= width - 2 || y >= height - 2) ring.push((y * width + x) * 4);
-  const color = [0, 1, 2].map((c) => middle(ring.map((at) => data[at + c]!))), even = ring.filter((at) => color.every((v, c) => Math.abs(data[at + c]! - v) <= 12)).length;
-  return even >= ring.length * 0.85 ? color : null;
-}
+  const color = [0, 1, 2].map((c) => middle(ring.map((at) => data[at + c]!)));
+  return { color, isEven: ring.filter((at) => color.every((v, c) => Math.abs(data[at + c]! - v) <= 12)).length >= ring.length * 0.85 };
+};
+export const rimMiddle = (picture: Pixels): readonly number[] => rimOf(picture).color;
+/** The color all around the edge of a picture; null where it has none that is the same nearly everywhere. */
+export const rimColor = (picture: Pixels): readonly number[] | null => { const { color, isEven } = rimOf(picture); return isEven ? color : null; };
 const MOST = 2 / 3, /** So much another shape shows; less is a pixel more or less. */ OTHER_SHAPE = 0.02;
 const isShape = (one: Size, other: Size): boolean => Math.abs(Math.log((one.width * other.height) / (one.height * other.width))) <= OTHER_SHAPE;
 /** What nearly all results have in common, and which of them do not: the program meant it to be the same. Nothing is said where the results differ anyway. */

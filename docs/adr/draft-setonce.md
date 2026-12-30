@@ -13,7 +13,8 @@ work (`askSet/onceForAll.ts`):
 2. The desk sees those two large and all of them on one small sheet. It writes one program for ONE photo (`askDesk/forAll.ts`),
    tries it on both just as it will run on the rest, and mends it by the lines that change.
 3. The program runs on each photo by itself, in the box, with the photo tools of a single photo and without an image model.
-4. It says of each whether it is sure. Code measures each result, and which one has another size or ground than the others.
+4. It says of each whether it is sure. Code measures each result, which one has another shape or ground than the others, and whether
+   a flat patch kept the color of the old ground: in a narrow gap the model says what should be there and not what is.
 5. Sheets of pairs, eight to a question, go to the large model with those doubts. For every pair it says
    what of the things named in the wish is on the left, a clear stand as well as a hand, and what became of it on the right. A pair
    it does not speak of counts as not looked at. When four or more come back, the desk first
