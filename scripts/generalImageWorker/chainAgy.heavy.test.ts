@@ -1,5 +1,5 @@
 /** Ask's pictures through the whole of the agy service: a played agy with the real process, gate and check afterwards. */
-import { readdir, rm } from 'node:fs/promises';
+import { rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { paintKey } from '@/lib/automation/generalImage/chainClient';
@@ -60,5 +60,5 @@ it('sends nothing where agy is signed out, of another version, or the words name
   const key = await paintKey({ ...asked, words });
   await vi.waitFor(async () => { expect((await one.call('GET', `paint/${key}`)).body.say).toContain('names a file'); });
   expect(await agy.calls()).toHaveLength(0);
-  expect((await readdir(join(desk, 'chain-paint'))).filter((name) => name === `${key}.json`)).toEqual([]);
+  await expect(stat(join(desk, 'chain-paint', `${key}.json`))).rejects.toThrow('ENOENT');
 });
