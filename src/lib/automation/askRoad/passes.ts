@@ -11,6 +11,7 @@ import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/progra
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 import { isRecord } from '@/lib/guards';
 
+import { boughtIn, mayBeOne, type BoughtOutline } from './boughtOutlines';
 import type { CutOut, Imagine, Thing, Tooled, ToolPorts } from './contract';
 
 /** Runs of one program: cut-outs, a drawing, one on top of it, the result, and one more. */
@@ -49,12 +50,14 @@ export interface Step {
 export interface Memory {
   readonly steps: Map<string, Step>;
   readonly prints: Map<string, string>;
+  /** Outlines that were paid for, by the print of their photo. */
+  readonly outlines: Map<string, BoughtOutline[]>;
   /** `held`: pictures that are being drawn now, counted so that several at once cannot pass the limit together. `isRefused`: the person said no. `guessed`: by step, what was counted for a reply whose price nobody knows. */
   readonly paid: { pictures: number; usd: number; held: number; isRefused: boolean; readonly guessed: Map<string, number> };
 }
-export const newMemory = (): Memory => ({ steps: new Map(), prints: new Map(), paid: { pictures: 0, usd: 0, held: 0, isRefused: false, guessed: new Map() } });
+export const newMemory = (): Memory => ({ steps: new Map(), prints: new Map(), outlines: new Map(), paid: { pictures: 0, usd: 0, held: 0, isRefused: false, guessed: new Map() } });
 /** For the next sentence about the same files: what was done stays done, what nobody paid for or answered may be asked again, and after a no the person may be asked anew. What was paid counts for all of the wish. */
-export const goingOn = ({ paid, prints, steps }: Memory): Memory => ({ paid: { ...paid, held: 0, isRefused: false }, prints, steps: new Map([...steps].filter(([, { isOnlyNow }]) => !isOnlyNow)) });
+export const goingOn = ({ outlines, paid, prints, steps }: Memory): Memory => ({ outlines, paid: { ...paid, held: 0, isRefused: false }, prints, steps: new Map([...steps].filter(([, { isOnlyNow }]) => !isOnlyNow)) });
 /**
  * What a wish may cost with all its sentences, what one picture costs, and what one is held for until its price is known. The
  * image model takes no limit for a single picture: `HOLD` is what it reaches at most with six thousand tokens of thought, three
@@ -100,7 +103,7 @@ export interface PassJob {
   readonly onStep?: (step: Step) => void;
 }
 
-interface Real { readonly step: Step; readonly photo: Pixels; /** Names of the other photos it shows. */ readonly others: readonly string[]; readonly run: (ports: ToolPorts) => Promise<Tooled<Thing | Pixels>> }
+interface Real { readonly step: Step; readonly photo: Pixels; readonly print: string; /** Names of the other photos it shows. */ readonly others: readonly string[]; readonly run: (ports: ToolPorts) => Promise<Tooled<Thing | Pixels>> }
 
 const hex = async (...parts: readonly (string | Uint8Array | Uint8ClampedArray)[]): Promise<string> => {
   const each = await Promise.all(parts.map((one) => crypto.subtle.digest('SHA-256', (typeof one === 'string' ? new TextEncoder().encode(one) : new Uint8Array(one.buffer, one.byteOffset, one.byteLength)) as Uint8Array<ArrayBuffer>)));
@@ -181,8 +184,18 @@ function gateFor({ agree, agreed = AGREED, memory: { paid }, onSpent, ports, sig
   };
 }
 
+/** All at once, but cut-outs that may be of one thing one after the other: what the first one buys serves the next. */
+function oneByOne(all: readonly Real[]): Real[][] {
+  const rounds: Real[][] = [];
+  for (const one of all) {
+    const isBeside = (round: readonly Real[]): boolean => round.every(({ print, step }) => print !== one.print || !step.at || !one.step.at || step.tool !== 'cutOut' || one.step.tool !== 'cutOut' || !mayBeOne(step.at, one.step.at)), free = rounds.find(isBeside);
+    if (free) free.push(one); else rounds.push([one]);
+  }
+  return rounds;
+}
+
 export async function runInPasses(program: string, job: PassJob): Promise<ProgramBoxOutcome> {
-  const { memory: { prints, steps }, onStep, photo, signal, standsBy = false, wish } = job, now = Date.now();
+  const { memory: { outlines, prints, steps }, onStep, photo, signal, standsBy = false, wish } = job, now = Date.now();
   /** The picture itself, and its print; null when it is a stand-in, or a step that is not done. */
   const really = async (ref: PictureRef): Promise<{ readonly pixels: Pixels; readonly print: string; readonly said: string; readonly from: readonly string[]; readonly lifted: Lifted | null } | null> => {
     if ('standIn' in ref) return null;
@@ -197,6 +210,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
     if (step?.state !== 'done' || !step.made) return null;
     return { print: step.key, said: `what ${step.tool} made of ${step.from.length > 0 ? listed.format(step.from) : step.of}`, from: step.from, ...('picture' in step.made ? { pixels: step.made.picture, lifted: null } : { pixels: step.made.thing.pixels, lifted: step.made }) };
   };
+  const withBought = (print: string, ports: ToolPorts): ToolPorts => { const all = outlines.get(print) ?? []; outlines.set(print, all); return { ...ports, bought: boughtIn(all) }; };
 
   for (let pass = 1; ; pass += 1) {
     const noted = new Map<string, Real>();
@@ -229,7 +243,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
       const step: Step = before ?? { key, tool, words, of: main.said, from: [...new Set([main, ...others, ...kept].flatMap((one) => one!.from))], at: box, state: 'noted', made: null, said: '', usd: 0, ms: 0 };
       steps.set(key, step);
       if (!before) onStep?.(step);
-      noted.set(key, { step, photo: main.pixels, others: others.map((one) => one!.said), run: (ports) => (tool === 'cutOut'
+      noted.set(key, { step, photo: main.pixels, print: main.print, others: others.map((one) => one!.said), run: (ports) => (tool === 'cutOut'
         ? job.cutOut({ photo: main.pixels, words, box: box! }, ports, signal)
         : job.imagine({ photo: main.pixels, words, see: others.map((one) => one!.pixels), keep: kept.map((one) => one!.lifted!.thing), at: box }, ports, signal)) });
       return standIn();
@@ -244,22 +258,24 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
     if (failure && !cuts.length && !standsBy) throw new NotDrawnYet(failure);
     // Nothing is paid that no run is left to use.
     if (!todo.length || pass >= MOST_PASSES) throw failure ?? new ProgramBoxError('program', isOpen && !todo.length ? 'Its steps wait for each other without end' : `It needs more than ${MOST_PASSES.toString()} rounds of cutOut and imagine. Ask for what does not depend on another picture at once, one after the other in the program.`);
-    const gate = gateFor(job, todo.length);
-    await Promise.all(todo.map(async ({ others, photo: of, run, step }) => {
-      const from = Date.now();
-      step.state = 'doing'; onStep?.(step);
-      try {
-        const { usd, ...did } = await run(gate.portsFor({ tool: step.tool, of: step.of, others, words: step.words, at: step.at }, step.key));
-        step.usd += usd;
-        if (did.ok) { step.made = 'box' in did.made ? { thing: did.made, on: { width: of.width, height: of.height } } : { picture: did.made }; step.said = did.said; step.state = 'done'; if (did.doubt) step.doubt = did.doubt; } else { step.said = did.say; step.state = 'refused'; }
-      } catch (error) {
-        step.state = 'noted';
-        // The program can do without it, or say so: that is for its writer to decide.
-        if (!(error instanceof NotPaid || error instanceof NoAnswer)) throw error;
-        step.state = 'refused'; step.isOnlyNow = true; step.usd += error instanceof NoAnswer ? costOf(error) ?? PICTURE : 0;
-        step.said = error instanceof NotPaid ? error.message : `${step.tool} “${step.words}”: no picture came. ${error.message} Say it in other words, do it with the kit, or let \`answer\` say what is missing.`;
-      } finally { gate.isOver(); step.ms += Date.now() - from; onStep?.(step); }
-    }));
+    for (const round of oneByOne(todo)) {
+      const gate = gateFor(job, round.length);
+      await Promise.all(round.map(async ({ others, photo: of, print, run, step }) => {
+        const from = Date.now();
+        step.state = 'doing'; onStep?.(step);
+        try {
+          const { usd, ...did } = await run(withBought(print, gate.portsFor({ tool: step.tool, of: step.of, others, words: step.words, at: step.at }, step.key)));
+          step.usd += usd;
+          if (did.ok) { step.made = 'box' in did.made ? { thing: did.made, on: { width: of.width, height: of.height } } : { picture: did.made }; step.said = did.said; step.state = 'done'; if (did.doubt) step.doubt = did.doubt; } else { step.said = did.say; step.state = 'refused'; }
+        } catch (error) {
+          step.state = 'noted';
+          // The program can do without it, or say so: that is for its writer to decide.
+          if (!(error instanceof NotPaid || error instanceof NoAnswer)) throw error;
+          step.state = 'refused'; step.isOnlyNow = true; step.usd += error instanceof NoAnswer ? costOf(error) ?? PICTURE : 0;
+          step.said = error instanceof NotPaid ? error.message : `${step.tool} “${step.words}”: no picture came. ${error.message} Say it in other words, do it with the kit, or let \`answer\` say what is missing.`;
+        } finally { gate.isOver(); step.ms += Date.now() - from; onStep?.(step); }
+      }));
+    }
   }
 }
 

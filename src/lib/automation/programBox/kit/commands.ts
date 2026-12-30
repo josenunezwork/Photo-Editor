@@ -14,7 +14,7 @@ import { widen } from './ground';
 import { known, photoTools } from './photoTools';
 import { clear } from './clear';
 import { recolor } from './recolor';
-import { arrange as arrangeSet, shadow, stand, type ArrangeOptions, type Named } from './setting';
+import { arrange as arrangeSet, shadow, stand, tallest, type ArrangeOptions, type Named } from './setting';
 import { standingSignsOf } from './standing';
 import { straight } from './straight';
 import { laidOn } from './whole';
@@ -190,7 +190,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
       files: Object.freeze([...folder.names]), console: Object.freeze({ log: print, info: print, warn: print, error: print, debug: print }),
       fileFacts: (path: string) => awaited(fileFacts(path), 'fileFacts'),
       openFile: (path?: string) => awaited(openFile(path), 'openFile'), readPicture: (path: string) => awaited(readPicture(path), 'readPicture'), readText: (path: string) => awaited(readText(path), 'readText'),
-      newFile, savePicture, saveFile, rename, answer, words, fill, resize, turn: turnTo, row, widen, doubles: (paths?: readonly string[]) => awaited(doubles(paths), 'doubles'), shadow, stand, straight, recolor, clear, inLight, learnLook, withLook, ...(folder.ask ? photoTools(folder.ask, awaited) : {}), ...own,
+      newFile, savePicture, saveFile, rename, answer, words, fill, resize, turn: turnTo, row, widen, doubles: (paths?: readonly string[]) => awaited(doubles(paths), 'doubles'), shadow, stand, tallest, straight, recolor, clear, inLight, learnLook, withLook, ...(folder.ask ? photoTools(folder.ask, awaited) : {}), ...own,
       arrange: (first: unknown, second: unknown) => (Array.isArray(first) ? arrangeSet(first as readonly Named[], second as ArrangeOptions) : own.arrange(first as Picture, second as Parameters<typeof own.arrange>[1])),
     },
   };

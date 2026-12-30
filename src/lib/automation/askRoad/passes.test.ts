@@ -180,3 +180,11 @@ it('sends no number and no word of a file that was taken apart, and lets short w
   await runInPasses(apart("'it is 5 by 7 in, no 2'"), mine);
   expect(mine.imagine).toHaveBeenCalledTimes(1);
 });
+
+it('pays one outline for one thing, also when a program asks for it twice at once, and with the next sentence, too', async () => {
+  const memory = newMemory(), paint = paid(), buys: CutOut = async (ask, ports, signal) => { if (!ports.bought!.of(ask.box, null, ask.words)) { await ports.paint!({ words: ask.words, attempt: 1 } as never, signal); ports.bought!.add({ asked: ask.box, area: ask.box, cover: null, words: ask.words }); } return thing(ask, ports, signal); };
+  const program = (one: string, two: string): string => `const photo = await readPicture('a.jpg'); const x = await cutOut(photo, '${one}', [5, 5, 40, 40]), y = await cutOut(photo, '${two}', [4, 4, 41, 41]); const done = x; ${END}`;
+  await runInPasses(program('the jar', 'the jar with its lid'), job({ memory, cutOut: vi.fn(buys), ports: { paint } as never }));
+  await runInPasses(program('the whole jar', 'the black jar'), job({ memory: goingOn(memory), cutOut: vi.fn(buys), ports: { paint } as never }));
+  expect(paint).toHaveBeenCalledTimes(1);
+});

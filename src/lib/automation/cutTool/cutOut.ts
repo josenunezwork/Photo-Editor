@@ -92,7 +92,7 @@ export async function cutOut({ box, exact, exactFor = 'refused', eye, find, phot
   let made = await free();
   // Where the photo itself ends the thing no paid outline is let in: it would be money for nothing. That it only reaches the end says less: a wrong cut does.
   if (exact && made?.use !== 'yes' && !made?.report.cutOff.length && (exactFor === 'doubtful' || tried.every(({ use }) => use === 'no'))) {
-    const mine = await byMask(photo, asked, thing, exact, signal), how: Finish | null = mine && { photo, thing, asked, one: mine, agrees: null, by: 'exact' }, raw = how && finished(how);
+    const mine = await byMask(photo, asked, (part) => exact(part, thing, signal), signal), how: Finish | null = mine && { photo, thing, asked, one: mine, agrees: null, by: 'exact' }, raw = how && finished(how);
     if (raw) { from.set(raw, how); const paid = await last(raw); if (!made || paid.use === 'yes' || paid.report.doubt < made.report.doubt) made = paid; }
   }
   const hint = !sam ? BETTER : bySam ? null : SILENT;
@@ -117,15 +117,15 @@ function holds(one: Kept, other: Kept): boolean {
 }
 
 /** `reaches`: how far a free look saw it go. The box that was asked for can end inside of it, and then a corner would be cut off. */
-async function byMask(photo: Pixels, asked: Box, thing: string, exact: NonNullable<CutAsk['exact']>, signal: AbortSignal, reaches: Box | null = null): Promise<Found | null> {
+async function byMask(photo: Pixels, asked: Box, exact: (part: Pixels, area: Box) => Promise<Uint8Array | null>, signal: AbortSignal, reaches: Box | null = null): Promise<Found | null> {
   const near = roomy(asked, 0.25, photo), isPast = reaches !== null && (reaches.left < near.left || reaches.top < near.top || reaches.right > near.right || reaches.bottom > near.bottom), far = isPast ? roomy(reaches, 0.05, photo) : near;
-  const area: Box = { left: Math.min(near.left, far.left), top: Math.min(near.top, far.top), right: Math.max(near.right, far.right), bottom: Math.max(near.bottom, far.bottom) }, clear = await exact(cut(photo, area), thing, signal), mine = clear && meant(clear, area, asked);
+  const area: Box = { left: Math.min(near.left, far.left), top: Math.min(near.top, far.top), right: Math.max(near.right, far.right), bottom: Math.max(near.bottom, far.bottom) }, clear = await exact(cut(photo, area), area), mine = clear && meant(clear, area, asked);
   signal.throwIfAborted();
   return mine && { ...mine, area, grid: GRID };
 }
-/** The same with a mask that whoever calls gets elsewhere: from an image model that cleared the ground. */
-export async function cutByMask({ box, eye, photo, reaches, thing }: Pick<CutAsk, 'box' | 'eye' | 'photo' | 'thing'> & { readonly reaches?: Box | null }, exact: NonNullable<CutAsk['exact']>, signal: AbortSignal): Promise<Cut> {
-  const asked = within(box ?? whole(photo), photo), one = await byMask(photo, asked, thing, exact, signal, reaches), how: Finish | null = one && { photo, thing, asked, one, agrees: null, by: 'exact' }, made = how && finished(how);
+/** The same with a mask that whoever calls gets elsewhere: from an image model that cleared the ground, now or before. `area`: which part of the photo it is asked about. */
+export async function cutByMask({ box, eye, photo, reaches, thing }: Pick<CutAsk, 'box' | 'eye' | 'photo' | 'thing'> & { readonly reaches?: Box | null }, exact: (part: Pixels, area: Box) => Promise<Uint8Array | null>, signal: AbortSignal): Promise<Cut> {
+  const asked = within(box ?? whole(photo), photo), one = await byMask(photo, asked, exact, signal, reaches), how: Finish | null = one && { photo, thing, asked, one, agrees: null, by: 'exact' }, made = how && finished(how);
   return made ? chosen(await settled(made, how, [], eye ?? null, finished, signal)) : { ok: false, say: `The image model did not show “${thing}” where it lies in the photo.` };
 }
 
