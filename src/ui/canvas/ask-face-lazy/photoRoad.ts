@@ -41,7 +41,9 @@ import { photoPorts, readOpenPhoto, type PhotoToolsCan } from './photoPorts';
 
 const LISTED = new Intl.ListFormat('en', { type: 'conjunction', style: 'long' });
 const COPY = {
-  looks: (who: string, hasLists: boolean) => `Before you see the result, ${who} looks at it close up, through the engine on this Mac and with your own sign-in: it gets your words, what was made or said, the photos you gave once more, small, close views of the things that are cut out and of the places that changed${hasLists ? ', and the beginning of your lists' : ''}.`,
+  looks: (who: string, more: readonly string[]) => `Before you see the result, ${who} looks at it close up, through the engine on this Mac and with your own sign-in: it gets your words, what was made or said, the photos you gave once more, small, close views of the things that are cut out and of the places that changed${more.map((one) => `, and ${one}`).join('')}.`,
+  reads: (who: string, more: readonly string[]) => `Before you see the result, ${who} checks it, through the engine on this Mac and with your own sign-in: it gets ${LISTED.format(['your words', 'the names of your files', 'what was made or said', ...more])}.`,
+  lists: 'your lists, up to 16,000 letters', layers: 'the words in your Photoshop files',
   draws: 'If a picture has to be drawn, or an edge cannot be found on this Mac, you see the price first. Only after your yes Google gets the photo that changes, or the part of it, other photos it has to look at, and the words for the change. All of them stand beside the price.',
   drawsByPlan: 'If a picture has to be drawn, or an edge cannot be found on this Mac, you are asked first. Only after your yes Google gets the photo that changes, or the part of it, other photos it has to look at, and the words for the change, through your Antigravity sign-in and with your Antigravity plan.',
   softer: (sharp: number) => (sharp >= 0.95 ? '' : ` What is new comes back ${sharp < 0.5 ? 'much ' : ''}softer than your photo.`),
@@ -75,8 +77,8 @@ const isList = ({ name }: File): boolean => /\.(?:csv|txt)$/iu.test(name);
 export const LOOKER = 'Claude';
 /** For the bar, which may not import it itself: the photo tools would be loaded with it, and the two would wait for each other. */
 export { MOST_EDGE } from '@/lib/automation/askChain/shown';
-/** What leaves beside the program's own turns, in words. */
-export const photoSends = (way: PhotoWay | null, files: readonly File[] | null): string => [COPY.looks(LOOKER, files?.some(isList) ?? false), ...(way?.canPaint ? [way.by ? COPY.drawsByPlan : COPY.draws] : [])].join('\n');
+/** What leaves beside the program's own turns, in words. `hasPictures`: no picture is there to be looked at where only lists were given. */
+export const photoSends = (way: PhotoWay | null, files: readonly File[] | null, hasPictures = true): string => [COPY[hasPictures ? 'looks' : 'reads'](LOOKER, [...(files?.some(isList) ? [COPY.lists] : []), ...(files?.some(({ name }) => /\.ps[db]$/iu.test(name)) ? [COPY.layers] : [])]), ...(way?.canPaint ? [way.by ? COPY.drawsByPlan : COPY.draws] : [])].join('\n');
 
 /** Each photo is decoded once while there is room: a program runs several times. One that could not be read is read again. */
 const HELD_BYTES = 512 * 1024 * 1024;

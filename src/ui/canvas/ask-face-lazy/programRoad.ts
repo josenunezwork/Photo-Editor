@@ -111,8 +111,8 @@ export function programRoad(actions: CanvasActions): AskRoad {
       seen = mine;
       const { leastEdge = null } = (photos ?? mine).look, isWhole = hasEyes ? leastEdge !== null && leastEdge <= road!.MOST_EDGE : look.isWhole === true;
       return {
-        short: `${COPY.short(writerName(writer), shown.length)}${hasEyes && shown.length > 0 ? COPY.looksToo(road!.LOOKER) : ''}`, pictures: shown.map(({ jpeg }) => jpeg),
-        full: pictures => [sentWords(writer, over, pictures ? shown.length : 0, pictures && isWhole, photos && pictures ? 'always' : undefined, photos?.canPaint && pictures ? photos.by ?? true : false).replace('If the program has to look closer, has a mistake, or its result looks wrong to the app', 'If it has to look closer, makes a mistake, or its result looks wrong'), ...(look.isMarked ? [PROGRAM_BOX_COPY.marked] : []), ...(hasEyes && pictures && shown.length > 0 ? [road!.photoSends(photos, files)] : [])].join('\n'),
+        short: `${COPY.short(writerName(writer), shown.length)}${hasEyes ? COPY.looksToo(road!.LOOKER) : ''}`, pictures: shown.map(({ jpeg }) => jpeg),
+        full: pictures => [sentWords(writer, over, pictures ? shown.length : 0, pictures && isWhole, photos && pictures ? 'always' : undefined, photos?.canPaint && pictures ? photos.by ?? true : false).replace('If the program has to look closer, has a mistake, or its result looks wrong to the app', 'If it has to look closer, makes a mistake, or its result looks wrong'), ...(look.isMarked ? [PROGRAM_BOX_COPY.marked] : []), ...(hasEyes && (pictures || shown.length === 0) ? [road!.photoSends(photos, files, shown.length > 0)] : [])].join('\n'),
         text: wish => `${writer.id === 'claude' ? `${WRITER_SYSTEM}\n\n` : ''}${promptFor(photos && wish.pictures ? road!.photoPage(page, photos.canPaint) : page, taskFor(mine, wish, []), [], PROGRAMS_FOR_A_WISH)}`,
       };
     },
@@ -266,7 +266,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
       if (answer?.did === 'ask') { now = null; question = { asked: answer.say, program: written.program }; send({ kind: 'asks', question: [refusal(), answer.say].filter(Boolean).join(' ') }); return; }
       // It ran to its end and stands by none of what it made on the way.
       if (answer?.did === 'refuse') { was.stands = null; fail(refusal() ?? plainSay(answer.say), mine); return; }
-      if (!made && leaving && over && seen.hasEyes && look.pictures.length > 0 && wish.pictures) {
+      if (!made && leaving && over && seen.hasEyes && (wish.pictures || look.pictures.length === 0)) {
         const road = await import('./photoRoad'), first = written as WrittenProgram;
         desk ??= road.photoDesk(wish.files, null, closed.signal);
         was.stands = () => Promise.resolve(first);

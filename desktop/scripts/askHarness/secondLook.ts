@@ -18,11 +18,12 @@ import { finishedOf } from './finished';
 import type { Purse } from './purse';
 import { filesIn, readGiven } from './wishFolder';
 
+interface Written { readonly program: string; readonly outcome: ProgramBoxOutcome }
 interface Asked {
-  readonly wish: string; readonly given: string; readonly first: ProgramBoxOutcome; readonly opened: ReadonlySet<string>;
+  readonly wish: string; readonly given: string; readonly first: Written; readonly opened: ReadonlySet<string>;
   /** The file that asks the small model, what it finds in its surroundings (the key), and where questions, pictures and doubts are kept. */ readonly asker: string; readonly env: NodeJS.ProcessEnv; readonly purse: Purse; readonly desk: string;
   /** What our own code tells of a result, and of the files as given. `kept`: of the first one, what its writer did not settle. */ readonly cameOut: (outcome: ProgramBoxOutcome) => Promise<string>; readonly about: () => Promise<string>; readonly kept: readonly string[];
-  /** Writes and runs one more program; null when it came to no answer. */ readonly anew: (from: ProgramBoxOutcome, doubt: string, picture: Picture | null, who: Who) => Promise<ProgramBoxOutcome | null>;
+  /** Writes and runs one more program; null when it came to no answer. */ readonly anew: (from: Written, doubt: string, picture: Picture | null, who: Who) => Promise<Written | null>;
 }
 /** As it stands in the reply: the pictures of the doubts are files beside it. */
 type Rests = Omit<DoneNote, 'doubts'> & { readonly doubts: readonly { readonly name: string; readonly why: string; readonly picture: string | null }[] };
@@ -40,9 +41,9 @@ export async function secondLook({ about, anew, asker, cameOut, desk, env, first
     madeIn.set(outcome, made);
     return all;
   };
-  const { checked, isAnew, looks, one: { outcome }, signs, told, unseen } = await lookAgain<{ readonly outcome: ProgramBoxOutcome }>({
-    wish, files: givenNames, lists, first: { outcome: first }, kept, finished, photo: (name) => Promise.resolve(photoOf(name)), ask: asked('small'), decide: asked('large'), cameOut, about,
-    anew: async (from, doubt, pair, who) => { const made = await anew(from.outcome, doubt, pair && { width: pair.width, height: pair.height, left: 0, top: 0, data: new Uint8ClampedArray(pair.data) }, who); return made && { outcome: made }; },
+  const { checked, isAnew, looks, one: { outcome }, signs, told, unseen } = await lookAgain<Written>({
+    wish, files: givenNames, lists, first, kept, finished, photo: (name) => Promise.resolve(photoOf(name)), ask: asked('small'), decide: asked('large'), cameOut, about,
+    anew: async (from, doubt, pair, who) => { return anew(from, doubt, pair && { width: pair.width, height: pair.height, left: 0, top: 0, data: new Uint8ClampedArray(pair.data) }, who); },
   });
   const pictures = outcome.results.flatMap((one) => (one.kind === 'picture' ? [one.name] : [])), note = doneNote({ given: givenNames, looks, made: madeIn.get(outcome)!, madeAnew: isAnew, opened, pictures });
   const doubts = await Promise.all(doubtsOf(looks).map(async ({ name, picture, why }, n) => {

@@ -5,6 +5,7 @@ import { BETTER_PAGE } from '@/lib/automation/askLook/better';
 import { EDGES_PAGE } from '@/lib/automation/askLook/edges';
 import { WALK_PAGE } from '@/lib/automation/askLook/look';
 import { MENDED_PAGE } from '@/lib/automation/askLook/mended';
+import { CHECK_PAGE } from '@/lib/automation/askLook/checked';
 import { TOLD_PAGE, WHO_PAGE } from '@/lib/automation/askLook/told';
 
 import type { ClearAway, CutOut, Imagine } from './contract';
@@ -158,7 +159,8 @@ it('looks close at a picture that needed no photo tool, too, and lets an answer 
   for (const [look, writes, count] of [['always', [js("answer({say: 'There are 3.'});"), 'KEEP'], 2], ['never', [js("answer({say: 'There are 3.'});")], 1]] as const) {
     const { asked: none, mine: words } = job({ look, writes: [...writes] });
     await takeRoad(words);
-    expect([words.glance.mock.calls.length, none.length, words.write.mock.calls.length]).toEqual([1, 0, count]);
+    // With a list there, what it says is checked against the list, and no more.
+    expect([none.map(({ page }) => page === CHECK_PAGE), words.write.mock.calls.length]).toEqual([[true], count]);
   }
 });
 
@@ -185,7 +187,7 @@ it('draws no more pictures than were agreed, and says so to the writer', async (
 it('has what is said of photos looked at once more: a doubt goes back once, the better answer counts, and silence is no doubt', async () => {
   const says = (name: string): string => js(`answer({say: 'A flame burns in ${name}.', value: ['${name}']});`), read = async (writes: string[], walks: (string | null)[]) => {
     const { mine } = job({ look: 'never', writes }), pages: string[] = [];
-    mine.ports = { cutout: vi.fn(), paint: vi.fn(), ask: ({ page }: ModelAsk) => { pages.push(page); const text = walks.shift(); return text === null || text === undefined ? Promise.reject(new NoAnswer('It took too long.')) : Promise.resolve({ usd: 0, ms: 1, text }); } } as never;
+    mine.ports = { cutout: vi.fn(), paint: vi.fn(), ask: ({ page }: ModelAsk) => { if (page === CHECK_PAGE) return Promise.resolve({ usd: 0, ms: 1, text: '{"faults": []}' }); pages.push(page); const text = walks.shift(); return text === null || text === undefined ? Promise.reject(new NoAnswer('It took too long.')) : Promise.resolve({ usd: 0, ms: 1, text }); } } as never;
     const end = await takeRoad(mine);
     return { mine, pages, end, doubts: end.looks.map(({ doubts, name }) => [name, doubts![0]!.why]) };
   };
@@ -193,8 +195,11 @@ it('has what is said of photos looked at once more: a doubt goes back once, the 
   const mended = await read([says('a.jpg'), says('b.jpg')], [wrong, holds, right]);
   expect([mended.pages, promptOf(mended.mine, 1).includes('The wick is not lit.'), mended.end.outcome.answer?.value, mended.doubts, mended.end.notes]).toEqual([[TOLD_PAGE, WHO_PAGE, TOLD_PAGE], true, ['b.jpg'], [], []]);
   // The second program is no better, or none came: the first stands, with its doubt.
-  const kept = await read([says('a.jpg'), says('a.jpg')], [wrong, holds, wrong, holds]);
-  expect([kept.end.outcome.answer?.value, kept.doubts, kept.mine.write.mock.calls.length]).toEqual([['a.jpg'], [['a.jpg', 'The wick is not lit.']], 2]);
+  const kept = await read([says('a.jpg'), says('a.jpg'), js("answer({say: 'I cannot tell.', did: 'ask'});")], [wrong, holds]);
+  expect([kept.end.outcome.answer?.value, kept.doubts, kept.mine.write.mock.calls.map(([, , who]) => who)]).toEqual([['a.jpg'], [['a.jpg', 'The wick is not lit.']], ['small', 'small', 'large']]);
+  // The next model, told of the doubt, says the same: that settles it.
+  const settled = await read([says('a.jpg'), says('a.jpg'), says('a.jpg')], [wrong, holds]);
+  expect([settled.end.outcome.answer?.value, settled.doubts, settled.mine.write.mock.calls.length]).toEqual([['a.jpg'], [], 3]);
   const silent = await read([says('a.jpg')], [null]);
   expect([silent.doubts, silent.end.notes, silent.mine.write.mock.calls.length]).toEqual([[], ['Not looked at a second time: a.jpg, b.jpg.'], 1]);
 });

@@ -145,12 +145,12 @@ async function runWish(id: string, number: number, desk: string): Promise<Row> {
     unlooked = outcome;
     row.signs = written.doubts.length;
     if (args.looker && outcome?.answer?.did === 'done') {
-      const names = all.map(({ name }) => name), cameOut = async (made: ProgramBoxOutcome): Promise<string> => (await inBox(() => steadily(() => lookAtOutcome(tools, names, made)))).words, programs = new Map([[outcome, written.program]]);
-      const seen = await secondLook({ wish: wish.words, given, first: outcome, opened, asker: resolve(args.looker), env: forLooker, purse, cameOut, about: async () => [task.about, await inBox(() => steadily(() => wordsInFiles(tools, names)))].filter(Boolean).join('\n'), kept: written.doubts, desk: join(out, 'looks', id), anew: async (from, doubt, close, who) => {
-        const seen = close ? [{ jpeg: await tools.jpeg({ ...close, bytes: new Uint8Array(close.data) }), width: close.width, height: close.height }] : [], earlier = [{ program: programs.get(from)!, happened: doubt, pictures: seen }];
+      const names = all.map(({ name }) => name), cameOut = async (made: ProgramBoxOutcome): Promise<string> => (await inBox(() => steadily(() => lookAtOutcome(tools, names, made)))).words;
+      const seen = await secondLook({ wish: wish.words, given, first: { outcome, program: written.program }, opened, asker: resolve(args.looker), env: forLooker, purse, cameOut, about: async () => [task.about, await inBox(() => steadily(() => wordsInFiles(tools, names)))].filter(Boolean).join('\n'), kept: written.doubts, desk: join(out, 'looks', id), anew: async (from, doubt, close, who) => {
+        const seen = close ? [{ jpeg: await tools.jpeg({ ...close, bytes: new Uint8Array(close.data) }), width: close.width, height: close.height }] : [], earlier = [{ program: from.program, happened: doubt, pictures: seen }];
         const text = await askFor(promptFor(page, task, earlier, 1), picturesFor(pictures, earlier), new AbortController().signal, who), program = programIn(text);
         if (program === '') return null;
-        try { const made = await inBox(() => runNamed(names, program)); programs.set(made, program); return made; } catch (error) { if (error instanceof ProgramBoxError) return null; throw error; }
+        try { const made = await inBox(() => runNamed(names, program)); return { outcome: made, program }; } catch (error) { if (error instanceof ProgramBoxError) return null; throw error; }
       } });
       outcome = seen.outcome; rests = seen.rests; row.look = seen.look; row.lookUsd = seen.usd;
     }

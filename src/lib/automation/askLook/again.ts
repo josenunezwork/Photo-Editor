@@ -12,13 +12,14 @@ import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 
 import { signForPerson, signsOf } from '@/lib/automation/programBox/seenWords';
 
-import { checkByCode, isForCode } from './checked';
+import { checkByCode, isByFacts, isForCode, type Fault } from './checked';
 import { lookAt, type Finished, type Looked } from './look';
 import { pairOf } from './pairs';
-import { lookAtTold, toldOf, type Told, type ToldDoubt } from './told';
+import { lookAtTold, toldOf, type Told } from './told';
 import { weighed } from './weighed';
 
-export interface AgainJob<T extends { readonly outcome: ProgramBoxOutcome }> {
+type Made = { readonly outcome: ProgramBoxOutcome; readonly program: string };
+export interface AgainJob<T extends Made> {
   /** Everything they said. */
   readonly wish: string;
   /** The names of all given files, and what the lists among them say. */
@@ -47,10 +48,10 @@ export interface SeenAgain<T> {
   readonly looks: readonly Looked[];
   readonly told: Told;
   /** Faults in what code made, found by one and confirmed by another. */
-  readonly checked: readonly ToldDoubt[];
+  readonly checked: readonly Fault[];
   /** What our own code still finds odd. */
   readonly signs: readonly string[];
-  /** Pictures and photos that nobody looked at a second time. That is no doubt, and it is said. */
+  /** What nobody looked at or checked a second time. That is no doubt, and it is said. */
   readonly unseen: readonly string[];
 }
 
@@ -77,25 +78,25 @@ function isSame(a: ProgramBoxOutcome, b: ProgramBoxOutcome): boolean {
   });
 }
 
-export async function lookAgain<T extends { readonly outcome: ProgramBoxOutcome }>({ about, anew, ask, cameOut, decide, files, finished, first, kept, lists, photo, wish }: AgainJob<T>): Promise<SeenAgain<T>> {
+export async function lookAgain<T extends Made>({ about, anew, ask, cameOut, decide, files, finished, first, kept, lists, photo, wish }: AgainJob<T>): Promise<SeenAgain<T>> {
   let given: Promise<string> | null = null;
   const see = async (one: T, isAnew: boolean): Promise<SeenAgain<T>> => {
-    const { answer, results } = one.outcome, names = results.map(({ name }) => name), pictures = await finished(one.outcome), photos = answer ? toldOf(files, answer, results, lists) : [], isCode = isForCode(files, one.outcome), words = isAnew || isCode ? await cameOut(one.outcome) : '';
+    const { answer, results } = one.outcome, names = results.map(({ name }) => name), pictures = await finished(one.outcome), photos = answer && !isByFacts(one.program, files) ? toldOf(files, answer, results, lists) : [], isCode = isForCode(wish, files, one.outcome), words = isAnew || isCode ? await cameOut(one.outcome) : '';
     const [looks, told, checked] = await Promise.all([
       Promise.all(pictures.map(async (made) => { const seen = await lookAt(wish, made, ask); return { ...seen, doubts: seen.doubts && await weighed(wish, made, seen.doubts, { files, others: names.filter((name) => name !== made.name) }, ask) }; })),
       photos.length && answer ? lookAtTold({ wish, answer, photos, lists, read: photo, ask }) : { doubts: [], unseen: [] },
       isCode ? (given ??= about()).then((of) => checkByCode({ wish, files, lists, about: of, cameOut: words, outcome: one.outcome, ask, decide })) : [],
     ]);
     const seen = new Set(looks.flatMap(({ doubts, name }) => (doubts ? [name] : [])));
-    return { one, isAnew, looks, told, checked: checked ?? [], signs: isAnew ? signsOf(words).map(signForPerson) : kept, unseen: [...results.flatMap(({ kind, name }) => (kind === 'picture' && !seen.has(name) ? [name] : [])), ...told.unseen] };
+    return { one, isAnew, looks, told, checked: checked ?? [], signs: isAnew ? signsOf(words).map(signForPerson) : kept, unseen: [...results.flatMap(({ kind, name }) => (kind === 'picture' && !seen.has(name) ? [name] : [])), ...told.unseen, ...(checked === null ? (results.length ? names.filter((_, n) => results[n]!.kind !== 'picture') : ['the answer']) : [])] };
   };
   let best = await see(first, false);
   const all = [best];
   for (const who of ['small', 'large'] as const) {
     // Where nobody could look there is nothing to tell its writer.
     if (!best.looks.some(({ doubts }) => doubts?.length) && !best.told.doubts.length && !best.signs.length && !best.checked.length) return best;
-    // Pictures have had their mend: what eyes doubt in one is told, and no other model draws it better in code.
-    if (who === 'large' && !best.told.doubts.length && !best.checked.length) return best;
+    // Pictures have had their mend: what eyes doubt in one is told, and no other model draws it better in code. Nor is a sentence worth the price.
+    if (who === 'large' && !best.told.doubts.length && best.checked.every(({ isReply }) => isReply)) return best;
     const place = best.looks.flatMap(({ doubts }) => doubts ?? []).find((doubt) => doubt.place)?.place, next = await anew(best.one, sayAgain(best), place ? pairOf(place) : null, who);
     // Refused or asked instead: what it made first is more use to the person, with the doubt beside it.
     if (next?.outcome.answer?.did !== 'done' || picturesIn(next.outcome) < picturesIn(first.outcome)) continue;
