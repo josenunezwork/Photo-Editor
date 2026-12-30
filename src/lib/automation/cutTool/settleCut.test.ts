@@ -18,7 +18,7 @@ const finds = (isFound: Is): FindThing => (part) => {
   return Promise.resolve(Uint8Array.from({ length: part.width * part.height }, (_, p) => (isFound(p % part.width + dx, Math.floor(p / part.width) + dy) ? 255 : 0)));
 };
 const alphaAt = (made: Awaited<ReturnType<typeof cutOut>>, x: number, y: number): number => (made.ok ? made.pixels.data[((y - made.top) * made.pixels.width + x - made.left) * 4 + 3] ?? 0 : -1);
-const says = (is: 'background' | 'thing', whole = 'yes'): CutEye => ({ page, pictures }) => Promise.resolve(page.includes('"places"') ? JSON.stringify({ places: pictures.slice(2).map(() => ({ see: 'a round', is })) }) : JSON.stringify({ why: 'the cord is missing', whole, only: 'yes' }));
+const says = (is: 'background' | 'thing', whole = 'yes'): CutEye => ({ page, pictures }) => Promise.resolve(page === 'places' ? JSON.stringify({ places: pictures.slice(2).map(() => ({ see: 'a round', is })) }) : JSON.stringify({ why: 'the cord is missing', whole, only: 'yes' }));
 const ask = { photo, thing: 'the plate', box: BOX, find: finds(plate) };
 
 it('says that a white round may be a hole when nobody can look, and opens it when the eye sees the ground there', async () => {
@@ -63,12 +63,12 @@ it('asks for the paid outline once, for a doubtful cut only where that was wishe
 });
 
 it('takes an answer that names a hole and calls it the thing for none', async () => {
-  const eye: CutEye = ({ page, pictures }) => Promise.resolve(JSON.stringify(page.includes('"places"') ? { places: pictures.slice(2).map(() => ({ see: 'a white label at the center hole', is: 'thing' })) } : { whole: 'yes', only: 'yes' }));
+  const eye: CutEye = ({ page, pictures }) => Promise.resolve(JSON.stringify(page === 'places' ? { places: pictures.slice(2).map(() => ({ see: 'a white label at the center hole', is: 'thing' })) } : { whole: 'yes', only: 'yes' }));
   expect(await cutOut({ ...ask, eye }, signal)).toMatchObject({ use: 'look', report: { unclear: 1 } });
 });
 
 it('asks a stronger eye once more about a place that the first one could not tell', async () => {
-  const answers = (is: string) => (askedOf: CutEyeAsk): Promise<string | null> => Promise.resolve(JSON.stringify(askedOf.page.includes('"places"') ? { places: askedOf.pictures.slice(2).map(() => ({ see: 'a round', is: askedOf.isAgain ? is : 'unsure' })) } : { whole: 'yes', only: 'yes' }));
+  const answers = (is: string) => (askedOf: CutEyeAsk): Promise<string | null> => Promise.resolve(JSON.stringify(askedOf.page === 'places' ? { places: askedOf.pictures.slice(2).map(() => ({ see: 'a round', is: askedOf.isAgain ? is : 'unsure' })) } : { whole: 'yes', only: 'yes' }));
   expect(await cutOut({ ...ask, eye: answers('thing') }, signal)).toMatchObject({ use: 'yes', report: { unclear: 0 } });
   expect(await cutOut({ ...ask, eye: answers('background') }, signal)).toMatchObject({ use: 'look', report: { unclear: 1 } });
 });

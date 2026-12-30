@@ -26,9 +26,9 @@ type Point = readonly [number, number];
 type Color = readonly [number, number, number];
 interface Curve { /** Below 0 inside of it, in pixels. */ off(x: number, y: number): number; /** The way out from it. */ way(x: number, y: number): Point }
 /** `line`: how far from the curve the mended rim runs at each point, `offs` how far the cut does. */
-export interface Nick { readonly curve: Curve; readonly points: readonly Point[]; readonly offs: readonly number[]; readonly line: readonly number[]; readonly isBite: boolean }
+interface Nick { readonly curve: Curve; readonly points: readonly Point[]; readonly offs: readonly number[]; readonly line: readonly number[]; readonly isBite: boolean }
 
-export function evenRim(photo: Pixels, cover: Uint8Array, grid: number, tell?: (nick: Nick, looks: Looks, isTaken: boolean) => void): Uint8Array {
+export function evenRim(photo: Pixels, cover: Uint8Array, grid: number): Uint8Array {
   const { height, width } = photo, cell = Math.max(1, Math.max(width, height) / grid), near = Math.max(NEAR_LEAST, NEAR * cell), far = Math.max(FAR_LEAST, FAR * cell);
   let out = cover;
   // An opening can end in a point, and a thin one is all ends: only rims that look outward are read.
@@ -49,7 +49,6 @@ export function evenRim(photo: Pixels, cover: Uint8Array, grid: number, tell?: (
             const a = offs[start - 1]!, b = offs[end]!, points = mine.slice(start, end), line = points.map((_, i) => a + (b - a) * (i + 1) / (points.length + 1)), nick: Nick = { curve, points, offs: offs.slice(start, end), line, isBite: mean < 0 };
             const beside = (reach: number): readonly (readonly number[])[] => [Array.from({ length: Math.min(reach, start) }, (_, i) => start - 1 - i), Array.from({ length: Math.min(reach, many - end) }, (_, i) => end + i)].map((side) => side.filter((i) => Math.abs(offs[i]!) <= near));
             const looks = looksOf(photo, nick, mine, beside(RIM_BESIDE), beside(GROUND_BESIDE)), isTaken = looks.like >= MOSTLY && looks.step >= STEP;
-            tell?.(nick, looks, isTaken);
             if (!isTaken) continue;
             for (let i = start; i < end; i += 1) done[(from + i) % n] = 1;
             if (out === cover) out = cover.slice();
@@ -84,10 +83,10 @@ function unlike(a: Color, b: Color): number {
   return Math.hypot(light, HUE * Math.hypot(...offs.map((off) => off - light)));
 }
 
-/** At how much of a nick it looks as it should, and the usual step of color along the line that would be put back and along the cut's own. */
-interface Looks { readonly like: number; readonly step: number; readonly was: number }
+/** At how much of a nick it looks as it should, and the usual step of color along the line that would be put back. */
+interface Looks { readonly like: number; readonly step: number }
 function looksOf(photo: Pixels, { curve, isBite, line, offs, points }: Nick, all: readonly Point[], rim: readonly (readonly number[])[], ground: readonly (readonly number[])[]): Looks {
-  if (rim.some((side) => !side.length)) return { like: 0, step: 0, was: 0 };
+  if (rim.some((side) => !side.length)) return { like: 0, step: 0 };
   /** The color so far out from the line there. */
   const at = ([x, y]: Point, off: number, t: number): Color => { const [nx, ny] = curve.way(x, y); return colorAt(photo, x + nx * (t - off), y + ny * (t - off)); };
   const mean = (side: readonly number[], t: number): Color => { const colors = side.map((i) => at(all[i]!, 0, t)); return [0, 1, 2].map((c) => colors.reduce((sum, color) => sum + color[c]!, 0) / colors.length) as unknown as Color; };
@@ -103,7 +102,7 @@ function looksOf(photo: Pixels, { curve, isBite, line, offs, points }: Nick, all
       if (isBite && t > mine - OUTER) { outers += 1; outer += Number(toRim <= OUTER_LIKE); }
     }
   });
-  return { like: count ? Math.min(like / count, outers ? outer / outers : 1) : 0, step: usual(points.map((point, i) => stepAt(point, offs[i]!, line[i]!))), was: usual(points.map((point, i) => stepAt(point, offs[i]!, offs[i]!))) };
+  return { like: count ? Math.min(like / count, outers ? outer / outers : 1) : 0, step: usual(points.map((point, i) => stepAt(point, offs[i]!, line[i]!))) };
 }
 
 /** There the curve is the edge: a pixel is covered by as much as lies inside of it. */
@@ -138,7 +137,7 @@ function nearest(points: readonly Point[], off: (x: number, y: number) => number
   return points.filter((_, i) => offs[i]! <= most);
 }
 
-export function ellipseOf(points: readonly Point[], near: number): Curve | null {
+function ellipseOf(points: readonly Point[], near: number): Curve | null {
   const mx = points.reduce((sum, [x]) => sum + x, 0) / points.length, my = points.reduce((sum, [, y]) => sum + y, 0) / points.length, size = Math.max(...points.map(([x, y]) => Math.hypot(x - mx, y - my)));
   // Which side is out: rings are walked with the inside on the right hand.
   let turned = 0;
@@ -172,7 +171,7 @@ function conic(points: readonly Point[]): readonly [number, number, number, numb
 }
 
 /** Each outline of the cover, the inside on the right hand, evened by a few points. */
-export function ringsOf(cover: Uint8Array, { height, width }: Size): Point[][] {
+function ringsOf(cover: Uint8Array, { height, width }: Size): Point[][] {
   const inside = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < width && y < height && cover[y * width + x]! >= 128, seen = new Uint8Array(cover.length), out: Point[][] = [];
   for (let p = 0; p < cover.length; p += 1) {
     const sx = p % width, sy = (p - sx) / width;

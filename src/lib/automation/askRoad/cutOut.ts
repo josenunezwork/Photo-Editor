@@ -12,6 +12,7 @@ import { NoAnswer, type Box, type Pixels } from '@/lib/automation/askChain/types
 import { keyWords } from '@/lib/automation/askChain/words';
 import { cutByMask, cutOut as cutFree, type CutThing } from '@/lib/automation/cutTool/cutOut';
 import { readWhole, type CutEye } from '@/lib/automation/cutTool/cutEye';
+import { EYE_PAGES } from '@/lib/automation/cutTool/eyePages';
 import { isRecord } from '@/lib/guards';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
@@ -126,7 +127,7 @@ export const cutOut: CutOut = async ({ box, photo, words: given }, ports, signal
   if (LIGHT.test(words)) return { ok: false, usd: 0, say: `cutOut “${words}”: that is light on the ground and no thing with an edge. \`recolor(photo, thing, color)\` changes it along with its thing, \`shadow\` makes a new one, and \`imagine\` takes one away.` };
   let usd = 0;
   /** A cut that calls itself good is looked at too. */
-  const eye: CutEye = async (question, stop) => { const { text, usd: cost } = await ports.ask({ for: 'mask', model: 'small', ...question }, stop); usd += cost; return text; };
+  const eye: CutEye = async ({ page, ...question }, stop) => { const { text, usd: cost } = await ports.ask({ for: 'mask', model: 'small', page: EYE_PAGES[page], ...question }, stop); usd += cost; return text; };
   /** What is the thing where an image model has made all else one flat color. */
   const cleared = async (here: Pixels): Promise<Uint8Array | null> => {
     const from = opaque(here), fits = wholePart(from);
