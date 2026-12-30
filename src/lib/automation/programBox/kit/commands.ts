@@ -18,6 +18,7 @@ import { newGround, type GroundOptions } from './newGround';
 import { known, photoTools } from './photoTools';
 import { clear } from './clear';
 import { printOn, type PrintOptions } from './printOn';
+import { maskOf } from './maskOf';
 import { recolor } from './recolor';
 import { arrange as arrangeSet, shadow, stand, tallest, type ArrangeOptions, type Named } from './setting';
 import { isTable, noSlip } from './slips';
@@ -212,7 +213,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
       files: Object.freeze(Object.assign([...folder.names], { photos: Object.freeze(folder.names.filter((name) => PICTURE.test(name))) })), console: Object.freeze({ log: print, info: print, warn: print, error: print, debug: print }),
       fileFacts: (path: string) => awaited(fileFacts(path), 'fileFacts'),
       openFile: (path?: string) => awaited(openFile(path), 'openFile'), readPicture: (path: string) => awaited(readPicture(path), 'readPicture'), readText: (path: string) => awaited(readText(path), 'readText'),
-      newFile, savePicture, saveFile, rename, answer, words, fill, resize, turn: turnTo, row, widen, doubles: (paths?: readonly string[]) => awaited(doubles(paths), 'doubles'), shadow, stand, tallest, newGround: (photo: Picture, things: Named | readonly Named[], color: string, how?: GroundOptions) => newGround(newFile, photo, things, color, how), traced, straight, printOn: (photo: Picture, logo: Picture, corners: readonly (readonly [number, number])[], how: PrintOptions) => printOn(photo, logo, corners, how, (words) => { folder.print(`${CAREFUL}${words}`); }), recolor, clear, inLight, ...lettered, learnLook, withLook, ...(folder.ask ? photoTools(folder.ask, awaited) : {}), ...own,
+      newFile, savePicture, saveFile, rename, answer, words, fill, resize, turn: turnTo, row, widen, doubles: (paths?: readonly string[]) => awaited(doubles(paths), 'doubles'), shadow, stand, tallest, newGround: (photo: Picture, things: Named | readonly Named[], color: string, how?: GroundOptions) => newGround(newFile, photo, things, color, how), traced, maskOf, straight, printOn: (photo: Picture, logo: Picture, corners: readonly (readonly [number, number])[], how: PrintOptions) => printOn(photo, logo, corners, how, (words) => { folder.print(`${CAREFUL}${words}`); }), recolor, clear, inLight, ...lettered, learnLook, withLook, ...(folder.ask ? photoTools(folder.ask, awaited) : {}), ...own,
       arrange: (first: unknown, second: unknown) => (Array.isArray(first) ? arrangeSet(first as readonly Named[], second as ArrangeOptions) : own.arrange(first as Picture, second as Parameters<typeof own.arrange>[1])),
     },
   };

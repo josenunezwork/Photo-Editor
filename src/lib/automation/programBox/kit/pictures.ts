@@ -23,6 +23,7 @@ function whatItIs(value: unknown): string {
   if (Array.isArray(value)) return 'a list: take one of it, like list[0]';
   if (typeof value !== 'object' || value === null) return typeof value === 'string' ? `the text “${value.slice(0, 60)}”: read a file with await readPicture(name)` : String(value);
   const { data, height, picture, width, ...rest } = value as Record<string, unknown>;
+  if ((value as { toEdge?: unknown }).toEdge instanceof Function) return 'a mask: mask.cut(\'the jar\') makes a thing of it';
   if (picture instanceof Function) return 'a layer: use layer.picture() or layer.draw()';
   if (picture) return 'a thing: its picture is thing.picture';
   if (data !== undefined) return `made by hand, and does not fit: data must be a Uint8ClampedArray of width × height × 4 (${dimensionText(String(width), String(height), '')} × 4). fill(width, height, color) gives one to write into`;

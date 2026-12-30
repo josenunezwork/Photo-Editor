@@ -1,0 +1,164 @@
+/** What a mask is worked with, on plain covers of 0 to 255. A pixel is thing from HALF on; what is softer goes along with the thing next to it. */
+import { labelComponents } from '@/lib/pixelOps/connectedComponents';
+
+export const HALF = 128;
+export interface Size { readonly width: number; readonly height: number }
+type Cover = Uint8Array;
+
+/** For each pixel the nearest one that is set, as steps across and down; `far` is squared, and Infinity where none is set within about `most`. `skips`: pixels nobody asks about, and that no way to one leads through. */
+export interface Nearest { readonly dx: Int16Array; readonly dy: Int16Array; readonly far: (p: number) => number }
+const NONE = 16_000;
+export function nearestSet(is: ArrayLike<number>, { height, width }: Size, most = Infinity, skips: Uint8Array | null = null): Nearest {
+  const dx = new Int16Array(width * height).fill(NONE), dy = new Int16Array(width * height).fill(NONE);
+  for (let p = 0; p < dx.length; p += 1) if (is[p]) { dx[p] = 0; dy[p] = 0; }
+  // A little farther than asked for: a way that bends comes round a corner of the grid.
+  const cap = (most + 3) ** 2;
+  const sweep = (from: number, to: number, on: 1 | -1): void => {
+    for (let y = from; y !== to; y += on) {
+      const row = y * width, hasRow = y !== from;
+      for (let n = 0; n < width; n += 1) {
+        const x = on > 0 ? n : width - 1 - n, p = row + x;
+        if (skips?.[p]) continue;
+        let a = dx[p]!, b = dy[p]!;
+        if (a === 0 && b === 0) continue;
+        let best = a * a + b * b;
+        const last = on > 0 ? x > 0 : x < width - 1;
+        if (last) { const q = p - on, u = dx[q]! - on, v = dy[q]!, d = u * u + v * v; if (d < best && dx[q] !== NONE) { best = d; a = u; b = v; } }
+        if (hasRow) {
+          const up = p - on * width;
+          for (let s = -1; s <= 1; s += 1) { if (x + s < 0 || x + s >= width) continue; const q = up + s; if (dx[q] === NONE) continue; const u = dx[q]! + s, v = dy[q]! - on, d = u * u + v * v; if (d < best) { best = d; a = u; b = v; } }
+        }
+        if (best <= cap) { dx[p] = a; dy[p] = b; }
+      }
+      for (let n = 1; n < width; n += 1) {
+        const x = on > 0 ? width - 1 - n : n, p = row + x, q = p + on;
+        if (skips?.[p] || dx[q] === NONE) continue;
+        const u = dx[q]! + on, v = dy[q]!;
+        if (u * u + v * v < dx[p]! * dx[p]! + dy[p]! * dy[p]!) { dx[p] = u; dy[p] = v; }
+      }
+    }
+  };
+  sweep(0, height, 1); sweep(height - 1, -1, -1);
+  return { dx, dy, far: (p) => (dx[p] === NONE ? Infinity : dx[p]! * dx[p]! + dy[p]! * dy[p]!) };
+}
+const bodyOf = (cover: Cover): Uint8Array => { const out = new Uint8Array(cover.length); for (let p = 0; p < out.length; p += 1) out[p] = cover[p]! >= HALF ? 1 : 0; return out; };
+const inverse = (cover: Cover): Cover => { const out = new Uint8Array(cover.length); for (let p = 0; p < out.length; p += 1) out[p] = 255 - cover[p]!; return out; };
+
+/** The rim moves outward as it is, soft or hard. */
+export function grown(cover: Cover, size: Size, by: number): Cover {
+  const { height, width } = size, near = nearestSet(bodyOf(cover), size, by + SOFTEST), out = cover.slice(), reach = (by + SOFTEST) ** 2;
+  const at = (x: number, y: number): number => {
+    const u = Math.min(width - 1, Math.max(0, x)), v = Math.min(height - 1, Math.max(0, y)), l = Math.floor(u), t = Math.floor(v), a = u - l, b = v - t, p = t * width + l, r = l + 1 < width ? 1 : 0, d = t + 1 < height ? width : 0;
+    return (cover[p]! * (1 - a) + cover[p + r]! * a) * (1 - b) + (cover[p + d]! * (1 - a) + cover[p + d + r]! * a) * b;
+  };
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const p = y * width + x;
+    if (cover[p] === 255) continue;
+    const far = near.far(p);
+    if (far > reach) continue;
+    const u = near.dx[p]!, v = near.dy[p]!, long = Math.sqrt(far);
+    // Its own soft rim: the way inward is the way to the most covered side.
+    if (long === 0) { let best = cover[p]!; for (const [a, b] of ROUND) best = Math.max(best, at(x + a * by, y + b * by)); out[p] = best; continue; }
+    const share = by / long;
+    out[p] = Math.max(cover[p]!, at(x + u * share, y + v * share), long <= by ? cover[p + v * width + u]! : 0, long <= by ? at(x + u * (1 + share) / 2, y + v * (1 + share) / 2) : 0);
+  }
+  return out;
+}
+/** A rim softer than this many pixels does not move as one. */
+const SOFTEST = 48;
+const ROUND = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]] as const;
+/** Where the photo ends the thing there is no rim, and nothing moves. */
+export const shrunk = (cover: Cover, size: Size, by: number): Cover => inverse(grown(inverse(cover), size, by));
+
+/** Only the pixels whose nearest solid one `isKept`; soft ones go with it. */
+function keeping(cover: Cover, size: Size, isKept: (p: number) => boolean): Cover {
+  const near = nearestSet(bodyOf(cover), size), out = new Uint8Array(cover.length);
+  for (let p = 0; p < out.length; p += 1) if (cover[p] && near.dx[p] !== NONE && isKept(p + near.dy[p]! * size.width + near.dx[p]!)) out[p] = cover[p]!;
+  return out;
+}
+export function biggest(cover: Cover, size: Size, many: number): Cover {
+  const { components, labels } = labelComponents(bodyOf(cover), size.width, size.height, 8), stay = new Set([...components].sort((a, b) => b.pixels - a.pixels).slice(0, many).map(({ id }) => id));
+  return components.length <= many ? cover : keeping(cover, size, (p) => stay.has(labels[p]!));
+}
+/** Only what hangs together with a spot. The spot itself may be a grain of another color: what most of the pixels round it belong to counts. */
+export function hangingTogether(cover: Cover, { height, width }: Size, [x, y]: readonly [number, number]): Cover {
+  const { labels } = labelComponents(cover, width, height, 8), many = new Map<number, number>(), out = new Uint8Array(cover.length);
+  for (let v = Math.max(0, y - 2); v <= Math.min(height - 1, y + 2); v += 1) for (let u = Math.max(0, x - 2); u <= Math.min(width - 1, x + 2); u += 1) { const id = labels[v * width + u]!; if (id) many.set(id, (many.get(id) ?? 0) + 1); }
+  const own = [...many].sort((a, b) => b[1] - a[1])[0]?.[0];
+  if (own !== undefined) for (let p = 0; p < out.length; p += 1) if (labels[p] === own) out[p] = cover[p]!;
+  return out;
+}
+/** What is thinner than `px` goes; a corner is not thin, though no round fits into it. */
+export function withoutThin(cover: Cover, size: Size, px: number): Cover {
+  const { height, width } = size, body = bodyOf(cover), half = px / 2, clear = nearestSet(body.map((is) => 1 - is), size, half + 2), core = new Uint8Array(body.length);
+  for (let p = 0; p < core.length; p += 1) if (body[p]) core[p] = clear.far(p) > (half + 0.5) ** 2 ? 1 : 0;
+  const near = nearestSet(core, size), off = new Uint8Array(body.length), least = (half + 1) ** 2;
+  for (let p = 0; p < off.length; p += 1) if (body[p] && near.far(p) > least) off[p] = 1;
+  const { components, labels } = labelComponents(off, width, height, 8), out = new Uint8Array(components.length + 1);
+  for (let p = 0; p < off.length; p += 1) if (off[p] && near.far(p) > px * px) out[labels[p]!] = 1;
+  return out.some(Boolean) ? keeping(cover, size, (p) => !off[p] || !out[labels[p]!]) : cover;
+}
+/** Closed clear places of at most `most` pixels, with their soft rim. */
+export function holesFilled(cover: Cover, size: Size, most: number): Cover {
+  const { height, width } = size, { components, labels } = labelComponents(bodyOf(cover).map((is) => 1 - is), width, height, 4), out = cover.slice(), fills = components.filter(({ pixels, touchesFrame }) => !touchesFrame && pixels <= most);
+  for (const { box, id } of fills) {
+    const has = new Uint8Array((box.width + RIM * 2) * (box.height + RIM * 2)), wide = box.width + RIM * 2;
+    for (let y = 0; y < box.height; y += 1) for (let x = 0; x < box.width; x += 1) if (labels[(y + box.y) * width + x + box.x] === id) for (let v = 0; v <= RIM * 2; v += 1) has.fill(1, (y + v) * wide + x, (y + v) * wide + x + RIM * 2 + 1);
+    // Only pixels of the thing around it: beside a hole the outer rim may lie near, and that stays soft.
+    has.forEach((is, n) => { const x = n % wide + box.x - RIM, y = Math.floor(n / wide) + box.y - RIM, p = y * width + x; if (is && x >= 0 && y >= 0 && x < width && y < height && (labels[p] === id || cover[p]! >= HALF)) out[p] = 255; });
+  }
+  return out;
+}
+const RIM = 3;
+
+/** 1 where nothing that is set lies within `by` pixels across or down. */
+export function apartFrom(is: Uint8Array, { height, width }: Size, by: number): Uint8Array {
+  const near = new Uint8Array(is.length), out = new Uint8Array(is.length).fill(1);
+  for (let y = 0; y < height; y += 1) { const row = y * width; for (let x = 0; x < width; x += 1) if (is[row + x]) near.fill(1, row + Math.max(0, x - by), row + Math.min(width, x + by + 1)); }
+  // The last row in which each column had something, read `by` rows late: so both ways count at once.
+  const last = new Int32Array(width).fill(-by * 2 - 2);
+  for (let v = 0; v < height + by; v += 1) {
+    if (v < height) for (let x = 0, q = v * width; x < width; x += 1, q += 1) if (near[q]) last[x] = v;
+    const y = v - by;
+    if (y >= 0) for (let x = 0, p = y * width; x < width; x += 1, p += 1) if (last[x]! >= y - by) out[p] = 0;
+  }
+  return out;
+}
+
+/** Two passes of a mean, so that no corner of its square shows. */
+export function softened(cover: Cover, { height, width }: Size, px: number): Cover {
+  const by = Math.max(1, Math.round(px / 2)), many = by * 2 + 1;
+  let from = new Uint16Array(cover.length), to = new Uint16Array(from.length);
+  for (let p = 0; p < from.length; p += 1) from[p] = cover[p]! * 256;
+  const swap = (): void => { [from, to] = [to, from]; };
+  for (let turn = 0; turn < 2; turn += 1) {
+    for (let y = 0; y < height; y += 1) {
+      const row = y * width, end = row + width - 1;
+      let sum = 0;
+      for (let k = -by; k <= by; k += 1) sum += from[Math.min(end, Math.max(row, row + k))]!;
+      for (let p = row; p <= end; p += 1) { to[p] = sum / many; sum += from[Math.min(end, p + by + 1)]! - from[Math.max(row, p - by)]!; }
+    }
+    swap();
+    // Row by row down the columns: a walk down each of them would wait for memory at every step.
+    const sums = new Float64Array(width), rowAt = (y: number): number => Math.min(height - 1, Math.max(0, y)) * width;
+    for (let k = -by; k <= by; k += 1) for (let x = 0, p = rowAt(k); x < width; x += 1, p += 1) sums[x]! += from[p]!;
+    for (let y = 0; y < height; y += 1) for (let x = 0, p = y * width, next = rowAt(y + by + 1), last = rowAt(y - by); x < width; x += 1, p += 1, next += 1, last += 1) { to[p] = sums[x]! / many; sums[x]! += from[next]! - from[last]!; }
+    swap();
+  }
+  const out = new Uint8Array(from.length);
+  for (let p = 0; p < out.length; p += 1) out[p] = (from[p]! + 128) >> 8;
+  return out;
+}
+
+/** A stroke along points, `wide` pixels wide, its edge one pixel soft. */
+export function stroke(points: readonly (readonly number[])[], { height, width }: Size, wide: number): Cover {
+  const out = new Uint8Array(width * height), half = wide / 2;
+  points.forEach(([x0, y0], n) => {
+    const [x1, y1] = points[Math.min(points.length - 1, n + 1)]!, u = x1! - x0!, v = y1! - y0!, long = u * u + v * v;
+    for (let y = Math.max(0, Math.floor(Math.min(y0!, y1!) - half - 1)); y < Math.min(height, Math.max(y0!, y1!) + half + 1); y += 1) for (let x = Math.max(0, Math.floor(Math.min(x0!, x1!) - half - 1)); x < Math.min(width, Math.max(x0!, x1!) + half + 1); x += 1) {
+      const t = long ? Math.min(1, Math.max(0, ((x + 0.5 - x0!) * u + (y + 0.5 - y0!) * v) / long)) : 0, is = half + 0.5 - Math.hypot(x + 0.5 - x0! - t * u, y + 0.5 - y0! - t * v), p = y * width + x;
+      if (is > 0) out[p] = Math.max(out[p]!, Math.min(1, is) * 255);
+    }
+  });
+  return out;
+}
