@@ -13,13 +13,13 @@ const KIT = 'src/lib/automation/programBox/kit/', page = ['PAGE.md', 'PHOTO.md']
 const makeFunction = (async () => undefined).constructor as new (...text: string[]) => (...values: unknown[]) => Promise<unknown>;
 
 /** The real light and places; each other command leaves a photo as it is and notes that it was called. */
-async function runLine(line: string, photos: readonly string[] = ['a.jpg']): Promise<{ calls: string[]; saved: [string, Picture][]; said: string[] }> {
+async function runLine(line: string, photos: readonly string[] = ['a.jpg'], more: object = {}): Promise<{ calls: string[]; saved: [string, Picture][]; said: string[] }> {
   const photo = fill(1280, 960, '#808080'), calls: string[] = [], saved: [string, Picture][] = [], said: string[] = [];
   const same = (name: string) => (of: Picture): Picture => { calls.push(name); return of; }, thing = (name: string) => (): Picture => { calls.push(name); return { ...fill(200, 300, '#404040'), left: 300, top: 200 }; };
   const kit = {
     files: { photos }, readPicture: (name: string) => Promise.resolve(name ? photo : null), savePicture: (picture: Picture, name: string) => { saved.push([name, picture]); }, answer: ({ say }: { say: string }) => { said.push(say); }, seen,
     cutOut: () => Promise.resolve(thing('cutOut')()), traced: thing('traced'), partOf: thing('partOf'), recolor: same('recolor'), newGround: same('newGround'), clear: (of: Picture) => Promise.resolve(same('clear')(of)), printOn: same('printOn'), write: same('write'), reword: same('reword'), turn: same('turn'), fixLight, cut,
-    newFile: ({ height, width }: { width: number; height: number }) => ({ add: (_: Picture, { name }: { name: string }) => { calls.push(name); }, draw: () => fill(width, height, '#ffffff') }), fill, stand: (of: Picture) => of, shadow: (of: Picture) => of, tallest: () => 2000,
+    newFile: ({ height, width }: { width: number; height: number }) => ({ add: (_: Picture, { name }: { name: string }) => { calls.push(name); }, draw: () => fill(width, height, '#ffffff') }), fill, stand: (of: Picture) => of, shadow: (of: Picture) => of, tallest: () => 2000, ...more,
   } as unknown as ChainCommands, { end, names } = photoChains(kit);
   await new makeFunction(...Object.keys(names), `"use strict";${line}`)(...Object.values(names));
   await end(() => false);
@@ -38,6 +38,20 @@ it('a line changes nothing outside of the place it is for', async () => {
   const at = (x: number, y: number): number => data[(y * 1280 + x) * 4]!;
   expect([at(199, 300), at(401, 300), at(300, 199), at(300, 401)]).toEqual([128, 128, 128, 128]);
   expect(at(300, 300)).toBeLessThan(110);
+});
+
+it('a logo that lies beside the photo is no photo of the wish', async () => {
+  for (const line of ["photo.print('logo.png', [[100, 100], [200, 100], [200, 200], [100, 200]], {on: 'cloth'})", "photos.forEach((one) => one.print('logo.png', [[100, 100], [200, 100], [200, 200], [100, 200]]))"]) expect((await runLine(line, ['logo.png', 'bag.jpg'])).saved.map(([name]) => name)).toEqual(['bag-new.jpg']);
+});
+
+it('a thing that the photo ends at the bottom stands on that edge of a new picture, without a shadow', async () => {
+  const stood = async (cutOff: readonly string[]): Promise<[Record<string, number>, string[]]> => {
+    let where = {};
+    const { calls } = await runLine("photo.find('the pouch', [10, 10, 90, 90]).ground('#f6c445', {width: 1600, height: 1600})", ['a.jpg'], { cutOut: () => Promise.resolve({ ...fill(200, 300, '#404040'), cutOff }), stand: (of: Picture, how: object) => { where = how; return of; } });
+    return [where, calls];
+  };
+  expect(await stood([])).toEqual([{ centerX: 800, foot: 1424, height: 1248 }, ['Ground', 'Shadow', 'Thing']]);
+  expect(await stood(['bottom'])).toEqual([{ centerX: 800, foot: 1600, height: 1248 }, ['Ground', 'Thing']]);
 });
 
 it('a line that does nothing, or names a photo among several by `photo`, stops and says what to write', async () => {

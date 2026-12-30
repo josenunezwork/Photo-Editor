@@ -275,7 +275,8 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
     without?.clear();
     const answer: ProgramBoxTools['answer'] = async (question) => {
       const { box, keep, keepPlaces = [], of, own, places = [], rough = false, see, tool, words } = question;
-      const refused = wordsRefused(words, program, wish);
+      // `clear` is always asked with this one word of ours, also by a line that says `away`.
+      const refused = wordsRefused(tool === 'clear' && words === 'clear' ? '' : words, program, wish);
       if (refused) return { header: { refused } };
       // Pixels a program put together may hold a stand-in, once it was handed one.
       const standsIn = gave !== 'nothing', main = own ? { pixels: { width: own.width, height: own.height, data: new Uint8ClampedArray(own.data.buffer, own.data.byteOffset, own.data.byteLength) as Uint8ClampedArray<ArrayBuffer> }, print: await hashOf(`${own.width.toString()} ${own.height.toString()}`, own.data), said: madeOf(job.read?.() ?? []), from: job.read?.() ?? [], lifted: null } : await really(of as PictureRef);

@@ -22,7 +22,7 @@ export interface ChainCommands {
   readonly newFile: Call<{ add: (picture: Picture, how: { name: string }) => unknown; draw: () => Picture }>;
   readonly fill: Call<Picture>; readonly stand: Call<Thing>; readonly shadow: Call<Picture>; readonly tallest: Call<number>; readonly cut: Call<Picture>;
 }
-interface State { readonly photo: Picture; /** A thing that was cut out, or a place in the photo's own pixels. */ readonly on: Thing | readonly number[] | Outline | null; readonly soft: number; readonly said: readonly string[] }
+interface State { readonly photo: Picture; /** The words for it, once something was named. */ readonly called: string | null; /** A thing that was cut out, or a place in the photo's own pixels. */ readonly on: Thing | readonly number[] | Outline | null; readonly soft: number; readonly said: readonly string[] }
 type Stays = Work | Place | string;
 type Many<T> = T | readonly T[];
 
@@ -35,6 +35,7 @@ const ROUND = 48, FILLS = 0.78, HOW_SOFT = 200;
 const flatOutline = (place: Place): readonly number[] | Outline => (isCircle(place) ? Array.from({ length: ROUND }, (_, n) => [place.cx + place.r * Math.cos(n / ROUND * 2 * Math.PI), place.cy + place.r * Math.sin(n / ROUND * 2 * Math.PI)]) : place);
 const newName = (name: string, isClear: boolean): string => { const [, stem = name, ending = '.jpg'] = /^(.*?)(\.[^./]+)?$/u.exec(name) ?? []; return `${stem}-new${isClear ? '.png' : /^\.(?:png|jpe?g|webp|tiff?)$/iu.test(ending) ? ending : '.jpg'}`; };
 const hasClear = ({ data }: Picture): boolean => { for (let at = 3; at < data.length; at += 4) if (data[at]! < 255) return true; return false; };
+const sentence = (words: string): string => `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
 const call = <T>(command: Call<T>, ...given: unknown[]): T => (command as unknown as (...all: unknown[]) => T)(...given);
 
 /** `made` where the cover is, the photo elsewhere. */
@@ -51,10 +52,11 @@ export class Work {
   private name: string | null = null;
   private words: string | null = null;
   private isTaken = false;
-  constructor(private readonly kit: ChainCommands, private readonly from: string, private readonly start: () => Promise<Picture>) {}
+  /** `printed`: files that some line prints on a photo, a logo mostly. They are no photos of the wish. */
+  constructor(private readonly kit: ChainCommands, private readonly from: () => string, private readonly printed: Set<string>) {}
 
   private next(step: (state: State) => Promise<State> | State): this { this.steps.push(step); return this; }
-  private makes(says: string, work: (state: State) => Promise<Picture> | Picture): this { return this.next(async (state) => ({ ...state, photo: await work(state), said: [...state.said, says] })); }
+  private makes(says: string | ((called: string) => string), work: (state: State) => Promise<Picture> | Picture): this { return this.next(async (state) => ({ ...state, photo: await work(state), said: [...state.said, sentence(typeof says === 'string' ? says : says(state.called ?? 'it'))] })); }
   private inPhoto(photo: Picture, place: Place, called: string): readonly number[] | Outline {
     if (!isPlace(place)) throw new Error(`${called} takes a place as you see it on the small picture: [left, top, right, bottom], an outline [[x, y], [x, y], [x, y]] or a circle {cx, cy, r}.`);
     return call(this.kit.seen, photo, flatOutline(place)) as readonly number[] | Outline;
@@ -77,24 +79,29 @@ export class Work {
 
   /** The thing that the next steps are for. An outline of one's own instead of a box is taken as it is. */
   find(what: string, place: Place): this {
-    return this.next(async (state) => { const { photo } = state, at = this.inPhoto(photo, place, `find('${what}', place)`); return { ...state, soft: 0, on: isOutline(at) ? call(this.kit.traced, photo, what, at) : await call(this.kit.cutOut, photo, what, at) }; });
+    return this.next(async (state) => { const { photo } = state, at = this.inPhoto(photo, place, `find('${what}', place)`); return { ...state, soft: 0, called: what, on: isOutline(at) ? call(this.kit.traced, photo, what, at) : await call(this.kit.cutOut, photo, what, at) }; });
   }
   /** What has this color, in one place or, without one, everywhere. */
-  part(color: string, place?: Place): this { return this.next((state) => ({ ...state, soft: 0, on: call(this.kit.partOf, state.photo, place === undefined ? null : this.inPhoto(state.photo, place, 'part'), color) })); }
+  part(color: string, place?: Place): this { return this.next((state) => ({ ...state, soft: 0, called: `what was ${color}`, on: call(this.kit.partOf, state.photo, place === undefined ? null : this.inPhoto(state.photo, place, 'part'), color) })); }
   /** The next steps change nothing outside of this place. */
-  only(place: Place, { soft = 0 }: { readonly soft?: number } = {}): this { return this.next((state) => ({ ...state, soft, on: this.inPhoto(state.photo, place, 'only') })); }
+  only(place: Place, { soft = 0 }: { readonly soft?: number } = {}): this { return this.next((state) => ({ ...state, soft, called: null, on: this.inPhoto(state.photo, place, 'only') })); }
 
   color(color: string, how: { readonly keep?: Many<Stays> } = {}): this {
     const { keep } = this.held(how);
-    return this.makes(`The color is ${color} now.`, async (state) => {
+    return this.makes((called) => `${called} is ${color} now`, async (state) => {
       const { on, photo, soft } = state;
       if (!on) throw new Error("color needs to know of what: photo.find('the jar', [left, top, right, bottom]).color('#2f6b46'), or part or only.");
-      const stays = await this.stays(photo, keep, true), made = call(this.kit.recolor, photo, on, color, stays);
+      const stays = await this.stays(photo, keep, true);
+      let made: Picture;
+      try { made = call(this.kit.recolor, photo, on, color, stays); } catch (error) {
+        if (isThing(on)) throw error;
+        throw new Error(`${(error as Error).message} In a line: .part('#2b2b2e', place).color('${color}') for all that has this color there, or .find('the door', outline).color('${color}').`, { cause: error });
+      }
       return soft ? laidOver(photo, made, this.cover(state)) : made;
     });
   }
   light(by: number | { readonly white: Place }): this {
-    return this.makes(typeof by === 'number' ? (by > 0 ? 'It is lighter now.' : 'It is darker now.') : 'The tint is gone.', (state) => {
+    return this.makes(typeof by === 'number' ? (by > 0 ? 'it is lighter now' : 'it is darker now') : 'the tint is gone', (state) => {
       const { on, photo } = state, how = typeof by === 'number' ? { by } : { white: this.inPhoto(photo, by.white, 'light({white: place})') };
       if (!on) return call(this.kit.fixLight, photo, how);
       if (typeof by !== 'number') return laidOver(photo, call(this.kit.fixLight, photo, how), this.cover(state));
@@ -106,44 +113,56 @@ export class Work {
   }
   /** On a new even ground, in its place and size; with `width` and `height` in the middle of a picture of that size. */
   ground(color: string, { height, on, width }: GroundHow = {}): this {
-    return this.makes(color === 'transparent' ? 'The ground is gone.' : `It stands on a plain ground now, ${color}.`, (state) => {
+    return this.makes((called) => (color === 'transparent' ? `${called} has no ground any more` : `${called} is on a plain ground now, ${color}`), (state) => {
       const { photo } = state, { kit } = this, thing = this.cutThing(state.on, 'ground');
       if (color !== 'transparent' && width === undefined && height === undefined) return call(kit.newGround, photo, thing, color, on === undefined ? {} : { on });
-      const wide = width ?? height ?? photo.width, high = height ?? width ?? photo.height, isSized = width !== undefined || height !== undefined;
-      const most = isSized ? Math.min(FILLS * high, call(kit.tallest, thing), FILLS * wide * thing.height / thing.width) : 0, tall = Math.round(most);
-      const at = isSized ? call(kit.stand, thing, { centerX: Math.round(wide / 2), foot: Math.round((high + tall) / 2), height: tall }) : thing, doc = call(kit.newFile, { width: wide, height: high });
-      if (color !== 'transparent') { doc.add(call(kit.fill, wide, high, color), { name: 'Ground' }); if (on !== false) doc.add(call(kit.shadow, at, on === undefined ? {} : { on }), { name: 'Shadow' }); }
+      const isSized = width !== undefined || height !== undefined, size = { width: width ?? height ?? photo.width, height: height ?? width ?? photo.height }, at = isSized ? this.stood(thing, size) : thing, doc = call(kit.newFile, size);
+      // What the photo ends at the bottom has its foot outside: no shadow of it can be seen.
+      if (color !== 'transparent') { doc.add(call(kit.fill, size.width, size.height, color), { name: 'Ground' }); if (on !== false && (on === 'wall' || !thing.cutOff?.includes('bottom'))) doc.add(call(kit.shadow, at, on === undefined ? {} : { on }), { name: 'Shadow' }); }
       doc.add(at, { name: 'Thing' });
       return doc.draw();
     });
   }
+  /** Large in the middle. A side where the photo ended it lies on that edge of the picture, or one would see the cut. */
+  private stood(thing: Thing, { height, width }: { readonly width: number; readonly height: number }): Thing {
+    const ends = (side: string): boolean => thing.cutOff?.includes(side) === true, shape = thing.width / thing.height;
+    const tall = Math.round(ends('top') && ends('bottom') ? height : ends('left') && ends('right') ? width / shape : Math.min(FILLS * height, call(this.kit.tallest, thing), FILLS * width / shape)), wide = tall * shape;
+    return call(this.kit.stand, thing, { centerX: Math.round(ends('left') ? wide / 2 : ends('right') ? width - wide / 2 : width / 2), foot: ends('bottom') ? height : ends('top') ? tall : Math.round((height + tall) / 2), height: tall });
+  }
   away(how: { readonly keep?: Many<Stays> } = {}): this {
     const { keep } = this.held(how);
-    return this.makes('It is gone, and the ground goes on there.', async ({ on, photo }) => {
+    return this.makes('it is gone, and the ground goes on there', async ({ on, photo }) => {
       if (!on) throw new Error('away needs to know what goes: photo.only([[x, y], [x, y], …]).away(), an outline close around it and its shadow.');
       return call(this.kit.clear, photo, on, await this.stays(photo, keep, false));
     });
   }
   print(logo: string, corners: Outline, how: { readonly keep?: Many<Stays>; readonly [name: string]: unknown } = {}): this {
     this.held(how);
-    return this.makes('It is printed on now.', async ({ photo }) => call(this.kit.printOn, photo, await call(this.kit.readPicture, logo), this.inPhoto(photo, corners, 'print'), { ...how, ...await this.stays(photo, how.keep, true) }));
+    this.printed.add(logo);
+    return this.makes('it is printed on now', async ({ photo }) => call(this.kit.printOn, photo, await call(this.kit.readPicture, logo), this.inPhoto(photo, corners, 'print'), { ...how, ...await this.stays(photo, how.keep, true) }));
   }
-  write(lines: unknown, how: { readonly keep?: Many<Stays>; readonly [name: string]: unknown } = {}): this { this.held(how); return this.makes('The words are on it.', async ({ photo }) => call(this.kit.write, photo, lines, { ...how, ...await this.stays(photo, how.keep, false) })); }
-  reword(place: Place, old: string, now: string): this { return this.makes(now ? `“${old}” is “${now}” now.` : `“${old}” is gone.`, ({ photo }) => call(this.kit.reword, photo, this.inPhoto(photo, place, 'reword'), old, now)); }
-  turn(degrees: number, how: { readonly level?: boolean } = {}): this { return this.makes('It is turned.', ({ photo }) => call(this.kit.turn, photo, degrees, how)); }
+  write(lines: unknown, how: { readonly keep?: Many<Stays>; readonly [name: string]: unknown } = {}): this {
+    if (how.keep === undefined) throw new Error("write needs `keep`, what the words may not lie on, as you see it: photo.write('Sale', {keep: [left, top, right, bottom]}), a list of places, or [] when the photo is only ground.");
+    this.held(how);
+    return this.makes(`“${[lines].flat(2).join(' ')}” is on it now`, async ({ photo }) => call(this.kit.write, photo, lines, { ...how, ...await this.stays(photo, how.keep, false) }));
+  }
+  reword(place: Place, old: string, now: string): this { return this.makes(now ? `“${old}” is “${now}” now` : `“${old}” is gone`, ({ photo }) => call(this.kit.reword, photo, this.inPhoto(photo, place, 'reword'), old, now)); }
+  turn(degrees: number, how: { readonly level?: boolean } = {}): this { return this.makes('it is turned', ({ photo }) => call(this.kit.turn, photo, degrees, how)); }
 
   save(name: string): this { this.name = name; return this; }
   say(words: string): this { this.words = words; return this; }
 
-  private async run(): Promise<State> { let state: State = { photo: await this.start(), on: null, soft: 0, said: [] }; for (const step of this.steps) state = await step(state); return state; }
+  private async run(): Promise<State> { let state: State = { photo: await call(this.kit.readPicture, this.from()), called: null, on: null, soft: 0, said: [] }; for (const step of this.steps) state = await step(state); return state; }
   /** For another line: the thing by itself, or the picture where none was named. */
   async thing(): Promise<Picture> { const { on, photo } = await this.run(); return isThing(on) ? on : photo; }
   /** What it says, once it is saved. Null when another line took it or nothing was to be done. */
   async end(): Promise<string | null> {
     if (this.isTaken || !this.steps.length) return null;
+    const from = this.from();
+    if (this.printed.has(from)) return null;
     const { on, photo, said } = await this.run();
     if (!said.length) throw new Error("This line looks for something and does nothing with it. Go on with .color('#2f6b46'), .ground('#f2f2f0'), .away(), .light(0.4) or another step.");
-    call(this.kit.savePicture, photo, this.name ?? newName(this.from, hasClear(photo)));
+    call(this.kit.savePicture, photo, this.name ?? newName(from, hasClear(photo)));
     const cutOff = isThing(on) ? on.cutOff ?? [] : [];
     return this.words ?? [...said, ...(cutOff.length ? [`The photo cuts it off at the ${cutOff.join(' and the ')}, so it stays at that edge.`] : [])].join(' ');
   }
@@ -151,9 +170,13 @@ export class Work {
 
 export interface Chains { readonly names: { readonly photo: Work; readonly photos: readonly Work[]; readonly open: (name: string) => Work }; /** Runs what was written. `hasSaid`: the program has given its answer by itself. */ readonly end: (hasSaid: () => boolean) => Promise<void> }
 export function photoChains(kit: ChainCommands): Chains {
-  const all: Work[] = [], begin = (name: string, start = (): Promise<Picture> => call(kit.readPicture, name)): Work => { const work = new Work(kit, name, start); all.push(work); return work; }, { photos } = kit.files;
-  const one = photos.length === 1 ? begin(photos[0]!) : begin('photo.jpg', () => Promise.reject(new Error(photos.length ? `There are ${photos.length.toString()} photos: open('${photos[0]!}') is one of them, and photos are all.` : 'There is no photo here. Layered files open with await openFile(name).')));
-  return { names: { photo: one, photos: photos.map((name) => begin(name)), open: begin }, end: async (hasSaid) => {
+  const all: Work[] = [], printed = new Set<string>(), begin = (from: () => string): Work => { const work = new Work(kit, from, printed); all.push(work); return work; }, { photos } = kit.files;
+  const only = (): string => {
+    const left = photos.length > 1 ? photos.filter((name) => !printed.has(name)) : photos;
+    if (left.length === 1) return left[0]!;
+    throw new Error(left.length ? `There are ${left.length.toString()} photos: open('${left[0]!}') is one of them, and photos are all.` : 'There is no photo here. Layered files open with await openFile(name).');
+  };
+  return { names: { photo: begin(only), photos: photos.map((name) => begin(() => name)), open: (name) => begin(() => name) }, end: async (hasSaid) => {
     const said: string[] = [];
     for (const work of all) { const words = await work.end(); if (words) said.push(words); }
     if (said.length && !hasSaid()) call(kit.answer, { say: [...new Set(said)].join(' ') });
