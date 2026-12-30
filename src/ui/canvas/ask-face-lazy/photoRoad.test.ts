@@ -54,8 +54,8 @@ const of = <K extends AskFaceEvent['kind']>(kind: K): Extract<AskFaceEvent, { ki
 const until = (kind: AskFaceEvent['kind'], count = 1): Promise<void> => vi.waitFor(() => { expect(of(kind).length).toBeGreaterThanOrEqual(count); }, { timeout: 4000 });
 let work: AskRoadRun | null = null;
 /** From the words to the plan, over files or, without any, over the open photo. */
-async function begun(files: readonly File[] | null, pictures = true): Promise<string> {
-  const road = programRoad({} as never), sends = await road.sends(files, new AbortController().signal) as AskSends, wish = { words: 'Take the hand away', files, pictures };
+async function begun(files: readonly File[] | null, pictures = true, words = 'Take the hand away'): Promise<string> {
+  const road = programRoad({} as never), sends = await road.sends(files, new AbortController().signal) as AskSends, wish = { words, files, pictures };
   work?.drop();
   work = road.begin(wish, send);
   return `${sends.short}\n${sends.full(pictures)}\n${sends.text(wish)}`;
@@ -487,6 +487,22 @@ it('takes no added image where a program could not be handed it, and one of the 
   expect(sends.text({ words: 'Put this logo on the cup', files: null, pictures: true })).toContain('added-a.jpg');
   fake.can = { ask: false, paint: false, say: '' };
   expect(await road.sends(null, new AbortController().signal, file('b.jpg'))).toMatchObject({ cannot: expect.stringContaining('Leave') });
+});
+
+it('looks whether a crop goes through what the photo is about, where the cut-out model is there, and offers none for it', async () => {
+  // A photo with something in it to tell one part from another.
+  photos['busy.jpg'] = { width: 400, height: 300, data: new Uint8ClampedArray(400 * 300 * 4).map((_, n) => { const x = (n >> 2) % 400, y = Math.floor((n >> 2) / 400); return n % 4 === 3 ? 255 : 120 + 60 * Math.sin(x / 17 + n % 4) + 50 * Math.cos(y / 11 + x / 40); }) };
+  const crop = "const photo = await readPicture('busy.jpg'); savePicture(cut(photo, {left: 100, top: 0, right: 340, bottom: 300}), 'busy-new.jpg'); answer({say: 'Cropped.'});";
+  try {
+    for (const isHere of [true, false]) {
+      Object.assign(fake, { can: { ask: true, paint: false, say: '' }, isHere, says: [crop, crop, crop] });
+      (fake.cut as ReturnType<typeof vi.fn>).mockClear(); events.length = 0;
+      await begun([file('busy.jpg')], true, 'Crop it to 4:5');
+      await until('done');
+      expect([isHere, (fake.cut as ReturnType<typeof vi.fn>).mock.calls.length > 0, of('plans').length]).toEqual([isHere, isHere, 0]);
+      work!.drop();
+    }
+  } finally { delete photos['busy.jpg']; }
 });
 
 it('at the desk an answer comes with the question it belongs to', async () => {
