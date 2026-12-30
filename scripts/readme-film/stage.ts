@@ -4,7 +4,7 @@ import type { Locator, Page } from '@playwright/test';
 
 import type { ColorLabelId } from '@/driver/driverApi';
 import { driverAnchorSelector, type DriverAnchorId } from '@/driver/driverAnchors';
-import { easedPath, emptyRunEvents, launchDriveBrowser, Pointer, readSample, sliderTrackBox, type Box, type DriveBrowser, type DriveMouse, type RunEvents } from '../drive/lib';
+import { easedPath, emptyRunEvents, launchDriveBrowser, Pointer, readSample, sliderTrackBox, type Box, type DriveBrowser, type DriveMouse, type RunEvents, type SeedFile } from '../drive/lib';
 import type { Step } from './cut';
 import { seedLocalModels } from './models';
 import { readPhoto } from './photos';
@@ -85,16 +85,16 @@ export class Stage {
     await this.goto('project');
   }
 
-  async photoProject(project: { readonly name: string; readonly colorLabel?: ColorLabelId; readonly photos: readonly (string | readonly [photo: string, title: string])[] }): Promise<void> {
-    const files = await Promise.all(project.photos.map((photo) => (typeof photo === 'string' ? readPhoto(photo) : readPhoto(...photo))));
+  async photoProject(project: { readonly name: string; readonly colorLabel?: ColorLabelId; readonly photos: readonly (string | readonly [photo: string, title: string] | SeedFile)[] }): Promise<void> {
+    const files = await Promise.all(project.photos.map((photo) => (typeof photo === 'string' ? readPhoto(photo) : 'bytes' in photo ? photo : readPhoto(...photo))));
     const { projectId } = await this.page.evaluate((arg) => window.__gimpshopDriver!.seed!.project({ name: arg.name, colorLabel: arg.colorLabel, files: arg.files.map((file) => ({ ...file })) }), { name: project.name, colorLabel: project.colorLabel ?? 'none', files });
     this.projectId = projectId;
     await this.goto('project');
   }
 
-  async openPhoto(name: string, o: { as?: 'document' | 'layer'; ask?: 'open' | 'closed'; workspace?: 'simple' | 'pro' } = {}): Promise<void> {
+  async openPhoto(photo: string | SeedFile, o: { as?: 'document' | 'layer'; ask?: 'open' | 'closed'; workspace?: 'simple' | 'pro' } = {}): Promise<void> {
     const { as = 'document', ...view } = o;
-    await this.page.evaluate((arg) => window.__gimpshopDriver!.seed!.openImage({ ...arg.file }, { as: arg.as }), { file: await readPhoto(name), as });
+    await this.page.evaluate((arg) => window.__gimpshopDriver!.seed!.openImage({ ...arg.file }, { as: arg.as }), { file: typeof photo === 'string' ? await readPhoto(photo) : photo, as });
     await this.goto('editor', { ask: 'closed', workspace: 'pro', ...view });
   }
 
