@@ -101,3 +101,11 @@ it('takes light that a red badge throws on white along, and leaves a yellow sun 
   expect(at(made, 41, 15)).toEqual([...SUN]); expect(at(made, 44, 12)).toEqual([...SUN]);
   const [r, g] = at(made, 19, 20); expect(r! - g!).toBeLessThan(6);
 });
+
+it('takes the four corners of a box for a box, and another outline as a place', () => {
+  const card = drawn((x, y) => (x >= 20 && x < 40 && y >= 10 && y < 30 ? ORANGE : [120, 124, 130])), byBox = partOf(card, [14, 6, 46, 34], '#e2702a');
+  expect([byBox.left, byBox.top, byBox.width, byBox.height]).toEqual([20, 10, 20, 20]);
+  expect(partOf(card, [[14, 6], [46, 6], [46, 34], [14, 34]], '#e2702a').data).toEqual(byBox.data);
+  expect(partOf(card, [[14, 6], [46, 6], [50, 20], [46, 34], [14, 34]], '#e2702a').width).toBeGreaterThan(17);
+  expect(() => partOf(cloth, [[10, 28], [50, 28], [50, 38], [10, 38]], '#d86c2c')).toThrow(/goes on beyond the box/u);
+});

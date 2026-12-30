@@ -7,6 +7,7 @@ import { fixLight as fixLightOf } from './fixLight';
 import { inset as insetOnCanvas, type Inset } from './layout';
 import { areas as areasOnCanvas, change as changeOnCanvas, checkedPicture, cut as cutOnCanvas, measure as measureOnCanvas, type Area, type Box, type Measured, type Picture } from './pictures';
 import { partOf as partIn, type Part } from './partOf';
+import { traced } from './traced';
 import { arrange as arrangeOnCanvas, evenThings, withAsked, type Thing } from './things';
 
 const atZero = (picture: Picture): Picture => ({ ...checkedPicture(picture), left: 0, top: 0 });
@@ -14,6 +15,7 @@ const atZero = (picture: Picture): Picture => ({ ...checkedPicture(picture), lef
 /** `seen` gives a place as four numbers, `areas` and `measure` as a box: both are taken. */
 export type PlaceIn = Box | readonly [left: number, top: number, right: number, bottom: number];
 const isNumbers = (place: PlaceIn): place is Extract<PlaceIn, readonly unknown[]> => Array.isArray(place);
+const isOutline = (place: PlaceIn | readonly (readonly number[])[]): place is readonly (readonly number[])[] => Array.isArray(place) && Array.isArray(place[0]);
 const boxOf = (place: PlaceIn): Box => (isNumbers(place) ? { left: place[0], top: place[1], right: place[2], bottom: place[3] } : place);
 
 export function cut(picture: Picture, place?: PlaceIn, how?: { round?: 'inside' | 'around' }): Picture {
@@ -33,11 +35,13 @@ export function measure(picture: Picture, place?: PlaceIn): Measured & ReturnTyp
   if (from && found.box) { const x = Math.max(0, Math.round(from.left)), y = Math.max(0, Math.round(from.top)), { bottom, left, right, top } = found.box; return { ...found, box: { left: left + x, top: top + y, right: right + x, bottom: bottom + y }, ...colorsIn(some) }; }
   return { ...found, ...colorsIn(some) };
 }
-/** `place`: a box, or what cutOut or traced gave, which already lies where it lies on the canvas. */
-export function partOf(photo: Picture, place: PlaceIn | Picture | null | undefined, color: string): Part {
+/** `place`: a box, an outline, or what cutOut or traced gave, which already lies where it lies on the canvas. */
+export function partOf(photo: Picture, place: PlaceIn | readonly (readonly number[])[] | Picture | null | undefined, color: string): Part {
   if (typeof color !== 'string') throw new Error("partOf(photo, place, '#e2702a') takes a photo, a place on it and the color of the part. For the whole photo as the place write null.");
   if (place === undefined || place === null) return partIn(photo, null, color);
   if ('data' in place) return partIn(photo, place, color);
+  // Four corners of a box are a box; another outline is followed.
+  if (isOutline(place)) { const xs = place.map(([x]) => x!), ys = place.map(([, y]) => y!), isBox = place.length === 4 && new Set(xs).size === 2 && new Set(ys).size === 2; return isBox ? partOf(photo, [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], color) : partIn(photo, traced(photo, 'the place', place), color); }
   const { bottom, left, right, top } = boxOf(place);
   if (![left, top, right, bottom].every(Number.isFinite)) throw new Error('partOf(photo, place, color): the place is a box, seen(photo, [left, top, right, bottom]), or what cutOut or traced gave of this photo.');
   return partIn(photo, { left: left + photo.left, top: top + photo.top, right: right + photo.left, bottom: bottom + photo.top }, color);
