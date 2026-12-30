@@ -23,6 +23,8 @@ export interface SureCut extends Pick<Laid, 'left' | 'pixels' | 'top'> { /** Wha
 const COPY = 1000, ROOM = 0.12, ROOM_LEAST = 8;
 /** The grid on which the line of a mended place is drawn anew, and how far round that place, in cells of the copy. */
 const GRID = 700, ROUND = 5;
+/** So much of what a mend brings may be ground. */
+const BROUGHT = 0.15;
 /** An opening between these shares of the thing can be its own gloss, which looks as the white ground does; more of them than this are a mesh or a chain. */
 const GLOSS_LEAST = 0.0002, GLOSS_MOST = 0.005, MOST_GLOSS = 3;
 /** A line is chewed when it wavers so far at its worst stretch, in pixels of a copy of 1200, and over so much of it; or when so much of it lies on no edge at all. */
@@ -35,9 +37,16 @@ export async function sureCut({ eye, one, photo }: SureAsk, signal: AbortSignal)
   const small = scaled(part, COPY), cover = shrunk(before, part, COPY), found = groundEnd(small, cover), places: Place[] = eye ? [...found.ground.map((cells) => placeOf(cells)), ...glossesOf(cover, small).map((cells) => placeOf(cells))] : [];
   const said = places.length && eye ? await lookAtPlaces(small, cover, one.thing, places, eye, signal) : [];
   signal.throwIfAborted();
-  const fill = [...found.eaten, ...places.slice(found.ground.length).filter((_, n) => said[n + found.ground.length] === false).map(({ cells }) => [...cells])], open = places.slice(0, found.ground.length).filter((_, n) => said[n] === true).map(({ cells }) => [...cells]);
-  const isMended = fill.length + open.length > 0, after = isMended ? mended(part, before, small, fill, open) : before, box = isMended ? boxOf(after, part.width, 1) : null;
+  const gloss = places.slice(found.ground.length).filter((_, n) => said[n + found.ground.length] === false).map(({ cells }) => [...cells]), open = places.slice(0, found.ground.length).filter((_, n) => said[n] === true).map(({ cells }) => [...cells]);
+  // Each part alone first: one that brings ground along is let be.
+  const fill = [...found.eaten.filter((cells) => isClean(cells)), ...gloss], isMended = fill.length + open.length > 0, after = isMended ? mended(part, before, small, fill, open) : before, box = isMended ? boxOf(after, part.width, 1) : null;
   const { at, loose, wavers, worst } = roughLine(scaled(part, ROUGH_EDGE), shrunk(after, part, ROUGH_EDGE)), isChewed = worst > CHEWED && wavers > OVER, fault = isChewed ? `the edge of ${one.thing} is ragged ${sideOf(at, boxOf(shrunk(after, part, ROUGH_EDGE), sizeIn(part, ROUGH_EDGE).width), sizeIn(part, ROUGH_EDGE))}, and the photo shows no edge there` : loose > LOOSE ? `the edge of ${one.thing} was hard to tell from what lies around it, and its line can be wrong` : '';
+  function isClean(cells: readonly number[]): boolean {
+    const now = shrunk(mended(part, before, small, [cells], []), part, COPY);
+    let came = 0, ground = 0;
+    now.forEach((value, p) => { if (value >= 128 && cover[p]! < 128) { came += 1; ground += found.isGround[p]!; } });
+    return came > 0 && ground <= came * BROUGHT;
+  }
   if (!box) return { left: one.left, top: one.top, pixels, fault, isMended: false };
   const clean = cut(photo, area);
   for (const { pixels: tile, rect } of cutoutEdgeTiles({ width: part.width, height: part.height, rgba: new Uint8Array(clean.data), kept: after })) for (let y = 0; y < rect.h; y += 1) clean.data.set(tile.subarray(y * rect.w * 4, (y + 1) * rect.w * 4), ((rect.y + y) * part.width + rect.x) * 4);
