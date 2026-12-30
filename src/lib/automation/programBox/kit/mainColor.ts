@@ -1,6 +1,7 @@
 /** A cloth, a wall or a ground gets a new color by its place alone: what in that place has its main color changes, and things of another color that lie there need no cut. */
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
+import { colorTable } from './byColor';
 import { boxIn, isOutline } from './places';
 import { checkedPicture, cut } from './pictures';
 import type { Named } from './setting';
@@ -41,12 +42,12 @@ export function ofMainColor(part: Named, photo: Named, gaps: unknown, labOf: (r:
   const around = (hue: number): number => { let sum = 0; for (let by = -BESIDE; by <= BESIDE; by += 1) sum += weights[(hue + by + HUES) % HUES]!; return sum; };
   let main = 0;
   for (let hue = 1; hue < HUES; hue += 1) if (around(hue) > around(main)) main = hue;
-  const own = all.filter(({ hue }) => { const off = Math.abs(hue - main); return Math.min(off, HUES - off) <= BESIDE; }), a = own.reduce((sum, one) => sum + one.a, 0) / own.length, b = own.reduce((sum, one) => sum + one.b, 0) / own.length, strong = a * a + b * b, out = data.slice();
+  const own = all.filter(({ hue }) => { const off = Math.abs(hue - main); return Math.min(off, HUES - off) <= BESIDE; }), a = own.reduce((sum, one) => sum + one.a, 0) / own.length, b = own.reduce((sum, one) => sum + one.b, 0) / own.length, strong = a * a + b * b, out = data.slice(), tints = colorTable(data.length >> 2, (red, green, blue) => { const [l, one, other] = labOf(red, green, blue), light = Math.max(l, NOISE); return [one / light, other / light, 0]; });
   const shares = own.map((one) => (one.a * a + one.b * b) / strong).sort((one, other) => one - other), most = 1 + Math.max(ABOVE, (shares[Math.floor(shares.length * WITHIN)]! - 1) * TIMES);
   const is = new Float32Array(out.length / 4);
   for (let at = 0; at < out.length; at += 4) {
     if (!out[at + 3]) continue;
-    const one = colorAt(at), share = (one.a * a + one.b * b) / strong;
+    const tint = tints.at(data[at]!, data[at + 1]!, data[at + 2]!), share = (tints.values[tint]! * a + tints.values[tint + 1]! * b) / strong;
     is[at / 4] = Math.min(1, Math.max(0, (share - NONE) / (ALL - NONE)), Math.max(0, 1 + (most - share) / ABOVE));
   }
   const kept = groundOf(is, part, [part.left - photo.left, part.top - photo.top], gapsIn(gaps));
@@ -64,13 +65,16 @@ const gapsIn = (gaps: unknown): readonly number[][] | null => {
 };
 /** 1 where the ground and its rim are, 0 on islands that are no gaps. */
 function groundOf(is: Float32Array, { height, width }: Named, [offX, offY]: readonly [number, number], gaps: readonly number[][] | null): Uint8Array {
-  const { components, labels } = labelComponents(Uint8Array.from(is, (one) => Number(one > 0.5)), width, height, 4), out = new Uint8Array(is.length);
+  const isMain = new Uint8Array(is.length);
+  for (let p = 0; p < is.length; p += 1) if (is[p]! > 0.5) isMain[p] = 1;
+  const { components, labels } = labelComponents(isMain, width, height, 4), out = new Uint8Array(is.length);
   const most = components.reduce((all, { pixels }) => Math.max(all, pixels), 0), islands = components.filter(({ pixels }) => pixels < most * ISLAND && pixels >= most * SPECK).sort((one, other) => other.pixels - one.pixels);
   const boxOf = ({ box: { height: high, width: wide, x, y } }: (typeof components)[number]): number[] => [x + offX, y + offY, x + wide + offX, y + high + offY];
   if (!gaps && islands.length) throw new Error(`recolor(photo, box, color): that color also lies by itself in ${islands.length === 1 ? 'one place' : `${islands.length.toString()} places`}, in the photo's own pixels: ${islands.slice(0, MOST_NAMED).map((one) => `[${boxOf(one).join(', ')}]`).join(', ')}. Look at the photo: where the ground shows through a gap, as in a handle or a loop, give those boxes, {gaps: [[…], […]]}; print, flowers and the like on a thing stay when they are not named. {gaps: '${NO_GAPS}'} when the ground shows through nowhere.`);
   const isGap = (one: (typeof components)[number]): boolean => { const [l, t, r, b] = boxOf(one) as [number, number, number, number], x = (l + r) / 2, y = (t + b) / 2; return (gaps ?? []).some(([left, top, right, bottom]) => x >= left! && x <= right! && y >= top! && y <= bottom!); };
-  const goes = new Set(components.filter((one) => one.pixels >= most * ISLAND || isGap(one)).map(({ id }) => id));
-  for (let p = 0; p < out.length; p += 1) out[p] = Number(goes.has(labels[p]!));
+  const goes = new Uint8Array(components.reduce((all, { id }) => Math.max(all, id), 0) + 1);
+  for (const one of components) if (one.pixels >= most * ISLAND || isGap(one)) goes[one.id] = 1;
+  for (let p = 0; p < out.length; p += 1) out[p] = goes[labels[p]!]!;
   for (let turn = 0; turn < RIM; turn += 1) {
     const was = out.slice();
     for (let p = 0; p < out.length; p += 1) if (!was[p] && is[p]! > 0 && is[p]! <= 0.5 && ((p % width && was[p - 1]) || (p % width < width - 1 && was[p + 1]) || was[p - width] || was[p + width])) out[p] = 1;
