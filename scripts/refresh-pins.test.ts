@@ -7,13 +7,10 @@ import { isSourceFile } from './featureProjects/workingSet/editorSource.mjs';
 import { BUILD_STAMP, buildEnvironment, buildInputDigest, distReuseRefusal, writeBuildStamp } from './gate/buildStamp.mjs';
 import {
   findEditorSourceListProblems,
-  formatBundleBaselineDiff,
   parsePinsArgs,
   PIN_GROUPS,
-  pruneConsumedAllowancesDocument,
   recipeSurfaceCheckEnvironment,
   smallEditorSourceList,
-  standaloneBuildEnvironment,
   viteConfigScripts,
 } from './refresh-pins.mjs';
 
@@ -60,50 +57,6 @@ describe('mechanical source pin planning', () => {
     expect(source).toContain("showDiff('recipe surface pin'");
   });
 
-  it('forces standalone mode by deleting hosted and agentic flags when building the bundle baseline pin', () => {
-    const env = standaloneBuildEnvironment({
-      VITE_AGENTIC_BUILD: 'true',
-      VITE_HOSTED_ACCESS_ENABLED: 'true',
-      VITE_HOSTED_AUTH_UI: 'true',
-      GIMPSHOP_BUILD_OUT_DIR: 'dist-agentic',
-      PATH: '/bin',
-    });
-    expect(env).toEqual({
-      GIMPSHOP_BUILD_OUT_DIR: 'dist',
-      PATH: '/bin',
-    });
-    expect('VITE_AGENTIC_BUILD' in env).toBe(false);
-    expect('VITE_HOSTED_ACCESS_ENABLED' in env).toBe(false);
-    expect('VITE_HOSTED_AUTH_UI' in env).toBe(false);
-  });
-
-  it('summarizes bundle baseline changes compactly and prunes consumed allowances behind mergeBase', () => {
-    const pinned = (entryGzipBytes: number) => JSON.stringify({
-      schemaVersion: 2, mode: 'standalone', totals: { entryGzipBytes, bootGzipBytes: 650_000, precacheJsGzipBytes: 1_540_000 },
-    });
-    expect(formatBundleBaselineDiff(pinned(280_000), pinned(280_000))).toBeNull();
-    expect(formatBundleBaselineDiff(pinned(280_000), pinned(285_000)))
-      .toBe('bundle baseline pin: updated (standalone)\n  entry: 280.00 kB -> 285.00 kB (+5.00 kB)');
-
-    const oldCommit = '1'.repeat(40);
-    const activeCommit = '2'.repeat(40);
-    const pruned = pruneConsumedAllowancesDocument(
-      {
-        schemaVersion: 1,
-        allowances: [
-          { baseCommit: oldCommit, date: '2026-11-17', group: 'boot', maxGrowthGzipBytes: 25_000, reason: 'Consumed previous boot growth' },
-          { baseCommit: activeCommit, date: '2026-11-18', group: 'entry', maxGrowthGzipBytes: 15_000, reason: 'Active current entry growth' },
-        ],
-      },
-      activeCommit,
-      sha => sha === oldCommit,
-    );
-    expect(pruned.pruned).toHaveLength(1);
-    expect(pruned.nextDocument.allowances).toEqual([
-      expect.objectContaining({ baseCommit: activeCommit, group: 'entry' }),
-    ]);
-  });
-
   it('refuses to run under a non-qualified Node version when the pinned Node is unavailable', () => {
     const altNode = '/opt/homebrew/bin/node';
     if (!existsSync(altNode)) return;
@@ -127,6 +80,7 @@ describe('mechanical source pin planning', () => {
     expect(parsePinsArgs(['--check'])).toEqual({ check: true, groups: ['generated', 'heavy'], reuseDist: null });
     expect(parsePinsArgs(['--only', 'generated'])).toEqual({ check: false, groups: ['generated'], reuseDist: null });
     expect(parsePinsArgs(['--only=heavy', '--check'])).toEqual({ check: true, groups: ['heavy'], reuseDist: null });
+    expect(parsePinsArgs(['--check', '--verify-baseline-pin'])).toEqual({ check: true, groups: ['generated', 'heavy'], reuseDist: null });
     expect(parsePinsArgs(['--reuse-dist', 'dist'])).toEqual({ check: false, groups: ['generated', 'heavy'], reuseDist: 'dist' });
     expect(parsePinsArgs(['--reuse-dist=dist', '--only', 'heavy']).reuseDist).toBe('dist');
     expect(() => parsePinsArgs(['--reuse-dist'])).toThrow('Usage');
@@ -141,10 +95,7 @@ describe('mechanical source pin planning', () => {
       'automation-agent-kit/',
     ]);
     expect(PIN_GROUPS.heavy).toEqual([
-      'scripts/vite.config.chunk-policy.test.ts',
       'scripts/featureProjects/workingSet/editor-source.json',
-      'scripts/bundle-baseline.json',
-      'scripts/bundle-growth-allowances.json',
     ]);
   });
 
@@ -158,7 +109,7 @@ describe('reusing the gate build for the bundle baseline', () => {
         mkdirSync(resolve(root, path, '..'), { recursive: true });
         writeFileSync(resolve(root, path), text);
       }
-      const standalone = standaloneBuildEnvironment({ PATH: '/bin', VITE_AGENTIC_BUILD: 'true' });
+      const standalone = { PATH: '/bin', GIMPSHOP_BUILD_OUT_DIR: 'dist' };
       const configScripts = ['scripts/config-helper.ts'];
       expect(distReuseRefusal(root, 'dist', standalone, configScripts)).toBe('no gate build stamp');
       const gateEnv = buildEnvironment({ PATH: '/bin', GIMPSHOP_LANDER: '1' });

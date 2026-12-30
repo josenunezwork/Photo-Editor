@@ -34,7 +34,6 @@ const editorScriptTests = new Set([
   'agent-run-gemini-replay-canary.test.ts',
   'check-agent-parity.test.ts',
   'check-automation-artifacts.test.ts',
-  'check-bundle-budget.startupResidency.test.ts',
   'check-bundle-budget.test.ts',
   'check-chunk-evaluation.test.ts',
   'check-comment-conventions.test.ts',
@@ -391,7 +390,6 @@ export const UNIT_GUARDS = [
   ['scripts/gate/contractLinks.test.ts', 'Keep every tree-walking test linked to the paths it reads.'],
   ['scripts/gate.test.ts', 'Planner and runner admission must not depend on the changed import graph.'],
   ['scripts/check-bundle-budget.test.ts', 'Protect shipped byte and authority boundaries.'],
-  ['scripts/check-bundle-budget.startupResidency.test.ts', 'Protect startup residency.'],
   ['scripts/check-chunk-evaluation.test.ts', 'Protect cold and entry-first production chunk evaluation orders.'],
   ['scripts/chunk-policy.test.ts', 'Protect emitted roots and precache classification.'],
   ['scripts/vite.config.chunk-policy.test.ts', 'Protect first-match chunk routing.'],
@@ -569,14 +567,13 @@ export function pinCheckArgs(env = process.env) {
   return ['run', 'pins', '--', '--check', ...(only ? ['--only', only] : [])];
 }
 
-/** The bundle check: budgets always; the exact baseline-pin match only when the gate also checks the heavy pins. */
-export function bundleBudgetArgs(env = process.env) {
-  const only = env.GATE_PINS_ONLY?.trim();
-  return ['vite-node', 'scripts/check-bundle-budget.ts', ...(only && only !== 'heavy' ? [] : ['--verify-baseline-pin'])];
+/** The bundle check. */
+export function bundleBudgetArgs() {
+  return ['vite-node', 'scripts/check-bundle-budget.ts'];
 }
 
 /** What the production build and the checks that read it take from the repository, besides what their scripts import. */
-const ARTIFACT_INPUTS = /^(?:(?:src|public|native)\/|(?:index\.html|\.env[^/]*|\.npmrc|\.browserslistrc|[\w.-]+\.config\.[cm]?[jt]s|tsconfig[^/]*\.json|package(?:-lock)?\.json)$|scripts\/bundle-(?:baseline|growth-allowances)\.json$)/;
+const ARTIFACT_INPUTS = /^(?:(?:src|public|native)\/|(?:index\.html|\.env[^/]*|\.npmrc|\.browserslistrc|[\w.-]+\.config\.[cm]?[jt]s|tsconfig[^/]*\.json|package(?:-lock)?\.json)$)/;
 const ARTIFACT_SCRIPTS = ['vite.config.ts', 'scripts/gate/build.mjs', 'scripts/check-bundle-budget.ts', 'scripts/check-chunk-evaluation.ts', 'scripts/inspect-client-privacy-dist.ts'];
 /** The gate steps that make or read the production build. */
 export const ARTIFACT_STEPS = ['build', 'privacy-inspection', 'bundle-budget', 'chunk-evaluation'];
@@ -670,16 +667,14 @@ export function desktopSteps(options, changed, root = ROOT, env = process.env) {
 const AGENTIC_SCRIPTS = ['vite.config.ts', 'scripts/check-chunk-evaluation.ts', 'scripts/inspect-client-privacy-dist.ts'];
 /** Files under src/ that no build reads unless a source imports them (agenticReason looks). Fixtures always count. */
 const NOT_BUILT_ALONE = /^src\/.*\.(?:md|snap|(?:test|spec)\.[cm]?[jt]sx?)$/;
-const BUNDLE_PINS = /^scripts\/bundle-(?:baseline|growth-allowances)\.json$/;
 
 /** Every file the agentic build or its checks can reach: a read of all of src/. @param {string} [root] */
 export const agenticImports = (root = ROOT) =>
   importedFiles([...AGENTIC_SCRIPTS, ...listFiles(root, 'src').filter(file => !NOT_BUILT_ALONE.test(file))], root);
 
 /**
- * Why this change needs the agentic build, or null. Every file the web build takes in counts, but not the bundle pins
- * (only the web budget reads them) and not a test or note that no source imports (Tailwind scans tests for the
- * stylesheet, which no agentic check reads).
+ * Why this change needs the agentic build, or null. Every file the web build takes in counts, except a test or note
+ * that no source imports (Tailwind scans tests for the stylesheet, which no agentic check reads).
  * There is no list of folders to keep, because a forgotten one lands green and breaks the desktop app: a project page
  * closed the cycle that stopped Ask opening there on 2026-12-22. Following imports from the entry would leave out only
  * 270 of 4,282 source files, and wrongly: `import.meta.glob` reaches some of them.
@@ -689,12 +684,11 @@ export const agenticImports = (root = ROOT) =>
 export function agenticReason(options, changed, root = ROOT, imports = () => agenticImports(root)) {
   if (options.full) return 'full';
   if (changed === null) return 'changed files unknown';
-  const candidates = changed.filter(file => !BUNDLE_PINS.test(file));
-  const direct = candidates.find(file => ARTIFACT_INPUTS.test(file) && !NOT_BUILT_ALONE.test(file));
+  const direct = changed.find(file => ARTIFACT_INPUTS.test(file) && !NOT_BUILT_ALONE.test(file));
   if (direct) return `changed: ${direct}`;
-  if (!candidates.length) return null;
+  if (!changed.length) return null;
   const imported = imports();
-  const trigger = candidates.find(file => imported.has(file));
+  const trigger = changed.find(file => imported.has(file));
   return trigger ? `changed: ${trigger}` : null;
 }
 

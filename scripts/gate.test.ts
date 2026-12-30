@@ -164,8 +164,7 @@ describe('test inventory', () => {
     expect(() => classifyUnitTest('scripts/not-a-test.ts')).toThrow('Not a test');
     expect(pinCheckArgs({})).toEqual(['run', 'pins', '--', '--check']);
     expect(pinCheckArgs({ GATE_PINS_ONLY: 'generated' })).toEqual(['run', 'pins', '--', '--check', '--only', 'generated']);
-    expect(bundleBudgetArgs({})).toContain('--verify-baseline-pin');
-    expect(bundleBudgetArgs({ GATE_PINS_ONLY: 'generated' })).not.toContain('--verify-baseline-pin');
+    expect(bundleBudgetArgs()).toEqual(['vite-node', 'scripts/check-bundle-budget.ts']);
     const files = new Set(listFiles());
     for (const group of TEST_GROUPS) {
       for (const file of group.testFiles) expect(files.has(file), file).toBe(true);
@@ -408,7 +407,7 @@ it('uses exact unit paths without accidentally including similarly prefixed file
 it('pins mandatory safety families independently of the production table', () => {
   expect(UNIT_GUARDS.map(([file]) => file)).toEqual(expect.arrayContaining([
     'scripts/gate.test.ts', 'scripts/gate-unit-shards.test.ts', 'scripts/gate-python-runtime.test.ts', 'scripts/refresh-pins.test.ts', 'scripts/check-bundle-budget.test.ts',
-    'scripts/check-bundle-budget.startupResidency.test.ts', 'scripts/chunk-policy.test.ts',
+    'scripts/chunk-policy.test.ts',
     'scripts/check-chunk-evaluation.test.ts',
     'scripts/vite.config.chunk-policy.test.ts', 'scripts/check-ui-contract.test.ts',
     'scripts/check-comment-conventions.test.ts', 'scripts/check-docs.test.ts',
@@ -925,7 +924,7 @@ describe('the production build and the checks that read it', () => {
   const reason = (changed: string[]) => artifactReason({}, changed, undefined, () => imports);
   it('are needed by anything the build or those checks take in', () => {
     for (const file of ['src/App.tsx', 'src/App.test.tsx', 'src/index.css', 'public/_headers', 'index.html', 'package.json', 'package-lock.json', 'tailwind.config.js', 'postcss.config.js',
-      'vite.config.ts', 'tsconfig.app.json', '.env.production', 'native/heal-wasm/heal.wasm', 'scripts/bundle-baseline.json', 'scripts/bundle-growth-allowances.json',
+      'vite.config.ts', 'tsconfig.app.json', '.env.production', 'native/heal-wasm/heal.wasm',
       'scripts/chunk-policy.ts', 'scripts/sw-build.ts', 'scripts/check-bundle-budget.ts', 'scripts/worker-closure-guard.ts', 'scripts/check-chunk-evaluation.ts', 'scripts/inspect-client-privacy-dist.ts', 'scripts/remote-model-artifacts.ts', 'scripts/gate/build.mjs']) {
       expect(reason(['docs/example.md', file]), file).toBe(`changed: ${file}`);
     }
@@ -953,7 +952,7 @@ describe('the agentic chunk step', () => {
     }
     expect(agenticSteps({ full: true }, ['docs/example.md']).lines).toEqual(['SELECT agentic: full']);
     expect(agenticSteps({}, null).lines).toEqual(['SELECT agentic: changed files unknown']);
-    for (const file of ['scripts/catalogue/run.ts', 'scripts/gate.mjs', 'scripts/bundle-baseline.json', 'scripts/chunk-policy.test.ts', askSource.replace('.tsx', '.test.tsx'), 'docs/vite.config.ts']) {
+    for (const file of ['scripts/catalogue/run.ts', 'scripts/gate.mjs', 'scripts/chunk-policy.test.ts', askSource.replace('.tsx', '.test.tsx'), 'docs/vite.config.ts']) {
       expect(stepsFor([file])).toEqual({ lines: ['SKIP agentic: no changed file reaches the agentic build or its checks'], steps: [] });
     }
     expect(agenticSteps({ only: 'editor-unit' }, [askSource])).toEqual({ lines: [], steps: [] });

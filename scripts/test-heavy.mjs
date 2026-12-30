@@ -9,7 +9,7 @@ import { matchingContractTests } from './gate/contractLinks.mjs';
 import { LANDING_PINS } from './gate/landingPins.mjs';
 import { referencedFiles } from './gate/relatedTests.mjs';
 
-const PIN_FILES = new Set([...LANDING_PINS, 'scripts/gate/contractLinks.json', 'scripts/bundle-growth-allowances.json']);
+const PIN_FILES = new Set([...LANDING_PINS, 'scripts/gate/contractLinks.json']);
 
 /** @param {string[]} args */
 const git = (...args) => {

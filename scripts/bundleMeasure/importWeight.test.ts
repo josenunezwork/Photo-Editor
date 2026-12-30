@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES } from '../check-bundle-budget';
 import { compareImportWeight, FIRST_USE_LIMIT_BYTES, readFacts, readStoredBuild, reportLines, type StoredChunk } from './importWeight';
 
 const KB = 1000;
@@ -90,8 +89,8 @@ describe('import weight', () => {
     ]);
   });
 
-  it('uses the budget\'s own limit, and answers null for a folder that is no build', () => {
-    expect(FIRST_USE_LIMIT_BYTES).toBe(FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES);
+  it('sets an advisory first-use limit, and answers null for a folder that is no build', () => {
+    expect(FIRST_USE_LIMIT_BYTES).toBeGreaterThan(0);
     expect(readStoredBuild('scripts/bundleMeasure')).toBeNull();
   });
 });

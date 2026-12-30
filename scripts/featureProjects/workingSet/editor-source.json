@@ -141,7 +141,6 @@
     "scripts/check-architecture-map.ts",
     "scripts/check-automation-artifacts.ts",
     "scripts/check-bundle-budget.ts",
-    "scripts/check-command-palette-boundary.ts",
     "scripts/check-comment-conventions.ts",
     "scripts/check-docs-indexes.ts",
     "scripts/check-docs.ts",
