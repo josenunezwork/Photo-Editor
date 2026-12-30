@@ -4,7 +4,7 @@
  *
  *   npx vite-node desktop/scripts/askHarness/runRoad.ts -- --jobs <folder> --out <folder> [--only J01,J02] [--programs <folder of ID.js>] [--cases <cases.json>] [--asker <file.mjs>] [--painter <file.mjs>] [--cap 1] [--picture-cap 0] [--minutes 8]
  *
- * `--first-only` stops when the first program is written. With `--programs` the first program of each job is the given one; the asked model writes the rest. For nothing: `--cases` lays pictures that were paid for before; answers of eyes come from <out>/../answers when they were given before. Without `--asker` nobody is asked
+ * `--first-only` stops when the first program is written. With `--programs` the first program of each job is the given one, and ID-2.js and ID-3.js the next; the asked model writes the rest. For nothing: `--cases` lays pictures that were paid for before; answers of eyes come from <out>/../answers when they were given before. Without `--asker` nobody is asked
  * anew, without `--painter` nothing is drawn anew.
  */
 import { createHash } from 'node:crypto';
@@ -98,7 +98,7 @@ await Promise.all(list.map(async (id) => {
   // Whoever is asked gets pixels here and makes JPEGs of them itself; the road hands on what \`jpeg\` gave.
   const pixelsBehind = new WeakMap<Uint8Array, Pixels>(), jpeg = (picture: Pixels): Promise<Uint8Array<ArrayBuffer>> => { const token = new Uint8Array(1); pixelsBehind.set(token, picture); return Promise.resolve(token); };
   const looking: LookTools = { port: box.port, readFile, signal, jpeg: ({ bytes, height, width }) => jpeg({ width, height, data: new Uint8ClampedArray(bytes) }) };
-  const ask = remembered(asker, answersIn(join(beside, 'answers'))), given = programs && existsSync(join(programs, `${id}.js`)) ? [readFileSync(join(programs, `${id}.js`), 'utf8')] : [];
+  const ask = remembered(asker, answersIn(join(beside, 'answers'))), given = programs ? [`${id}.js`, `${id}-2.js`, `${id}-3.js`].map((name) => join(programs, name)).filter((path) => existsSync(path)).map((path) => readFileSync(path, 'utf8')) : [];
   let passes = 0, written = 0;
   const keep = async (outcome: ProgramBoxOutcome, folder: string): Promise<void> => {
     mkdirSync(folder, { recursive: true });
