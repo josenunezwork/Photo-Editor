@@ -20,6 +20,9 @@ export interface AskSends {
   readonly text: (wish: AskWish) => string;
 }
 
+/** Somebody is there to ask, but not about this: why, and what helps, for the person. */
+export interface AskCannot { readonly cannot: string }
+
 /** What is about to be done, shown before it is paid for, or before the rest of many files follows the first three. */
 export interface AskPlan {
   /** One line, as a person says it. */
@@ -55,7 +58,7 @@ export interface AskFaceNew { readonly name: string; readonly picture?: AskLiveP
 
 export interface AskRoad {
   /** Reads what would be sent; sends nothing. Null when nobody is there to ask. */
-  sends(files: readonly File[] | null, signal: AbortSignal, added?: File | null): Promise<AskSends | null>;
+  sends(files: readonly File[] | null, signal: AbortSignal, added?: File | null): Promise<AskSends | AskCannot | null>;
   /** In the click itself. Nothing that is paid for leaves before `agree`. */
   begin(wish: AskWish, send: (event: AskFaceEvent) => void): AskRoadRun;
 }

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import type { AskFaceEvent, AskRoadRun } from '@/lib/automation/askFace/askFace';
+import type { AskFaceEvent, AskRoadRun, AskSends } from '@/lib/automation/askFace/askFace';
 import { WALK_PAGE } from '@/lib/automation/askLook/look';
 import { CHECK_PAGE, SURE_PAGE } from '@/lib/automation/askLook/checked';
 import { TOLD_PAGE, WHO_PAGE } from '@/lib/automation/askLook/told';
@@ -42,7 +42,7 @@ import { resetCutoutFinderPromptForTests } from '@/lib/segmentation/objectModelC
 import { setLacksHands } from '@/lib/shell/askLacks';
 
 import { priceLine } from './askFaceCopy';
-import { photoPage } from './photoRoad';
+import { photoPage, photoWay } from './photoRoad';
 import { programRoad } from './programRoad';
 
 const CLOSED = 'The photo this was for is closed, so nothing was laid on it.';
@@ -55,10 +55,10 @@ const until = (kind: AskFaceEvent['kind'], count = 1): Promise<void> => vi.waitF
 let work: AskRoadRun | null = null;
 /** From the words to the plan, over files or, without any, over the open photo. */
 async function begun(files: readonly File[] | null, pictures = true): Promise<string> {
-  const road = programRoad({} as never), sends = await road.sends(files, new AbortController().signal), wish = { words: 'Take the hand away', files, pictures };
+  const road = programRoad({} as never), sends = await road.sends(files, new AbortController().signal) as AskSends, wish = { words: 'Take the hand away', files, pictures };
   work?.drop();
   work = road.begin(wish, send);
-  return `${sends!.short}\n${sends!.full(pictures)}\n${sends!.text(wish)}`;
+  return `${sends.short}\n${sends.full(pictures)}\n${sends.text(wish)}`;
 }
 
 beforeEach(() => {
@@ -319,12 +319,12 @@ it('goes on for its own photo while another one is in front, and lays the result
   await begun(null);
   await until('plans');
   work!.agree(0.5);
-  await vi.waitFor(() => { expect(JSON.stringify(of('saying'))).toContain('It is ready'); });
-  expect([fake.drafts.length, of('done').length]).toEqual([0, 0]);
+  await vi.waitFor(() => { expect(of('did').at(-1)?.lines[0]).toContain('It is ready. Turn back to'); });
+  expect(fake.drafts.length).toBe(0);
   const own = useDocumentTabsStore.getState().tabs[0]!.session!.document;
   back();
-  await until('done');
-  expect([fake.drafts.length, fake.drafts[0]![1] === own, of('done')[0]!.how]).toEqual([1, true, 'finished']);
+  await until('done', 2);
+  expect([fake.drafts.length, fake.drafts[0]![1] === own, of('done')[1]!.how]).toEqual([1, true, 'finished']);
 });
 
 it('sends what the person says about a photo aside for that photo, and says so when it is closed', async () => {
@@ -334,8 +334,7 @@ it('sends what the person says about a photo aside for that photo, and says so w
   work!.agree(0.5);
   await vi.waitFor(() => { expect(paint).toHaveBeenCalledTimes(1); });
   useDocumentTabsStore.setState({ tabs: [createEmptyDocumentTab('other')] });
-  await until('done');
-  expect(offered().slice(0, 2)).toEqual([1, CLOSED]);
+  await vi.waitFor(() => { expect(offered().slice(0, 2)).toEqual([1, CLOSED]); }, { timeout: 4000 });
 });
 
 it('a paid drawing in a layer that mixes in its own way stays as a file, too', async () => {
@@ -375,6 +374,27 @@ it('of many files, too, what is said of photos is looked at again: the card says
     expect(pages.map((page) => (page === TOLD_PAGE ? 'all' : 'one'))).toEqual(['all', 'all', 'one', 'one']);
     expect([fake.sent.length, fake.sent[1]!.includes('The wick is not lit.'), of('did')[0]!.doubts!.map(({ name }) => name), of('did')[0]!.lines[0]]).toEqual([3, true, ['0.jpg'], 'A flame burns in 1.jpg.']);
   } finally { for (const name of nine) delete photos[name]; }
+});
+
+it('of very many files says before and after Do All that only the first three were looked at', async () => {
+  const many = Array.from({ length: 403 }, (_, at) => `${at.toString()}.jpg`);
+  for (const name of many) photos[name] = photos['b.jpg']!;
+  try {
+    fake.says = ["for (const name of files) { const one = await readPicture(name); one.data[0] = 0; savePicture(one, name); } answer({say: 'Made it.'});"];
+    expect(await begun(many.map(file))).toContain('done with the first three only');
+    await until('plans');
+    expect(of('plans')[0]!.plan.gets).toContain('Claude does not look at them close up.');
+    work!.agree(0);
+    await until('done');
+    expect([of('did')[0]!.keeps!.length, of('did')[0]!.lines.join(' ')]).toEqual([403, expect.stringContaining('Claude looked at the first three only. Nobody has looked at the other 400.')]);
+    // When that look got no answer, the end does not say that Claude looked.
+    const { eyes } = fake;
+    fake.eyes = () => Promise.reject(new NoAnswer('The line broke.'));
+    events.length = 0; fake.says = ["for (const name of files) { const one = await readPicture(name); one.data[0] = 0; savePicture(one, name); } answer({say: 'Made it.'});"];
+    try { await begun(many.map(file)); await until('plans'); work!.agree(0); await until('done'); } finally { fake.eyes = eyes; }
+    expect(of('did')[0]!.lines.join(' ')).toContain('Nobody has looked at these close up.');
+    expect(of('did')[0]!.lines.join(' ')).not.toContain('Claude looked');
+  } finally { for (const name of many) delete photos[name]; }
 });
 
 it('checks what was made of lists alone, too, and says before that they go out: a doubt that holds after two more programs is told', async () => {
@@ -449,9 +469,9 @@ it('shows nothing of a bad filling either when the person says no to the picture
 it('takes an image they added beside the open photo: the card names both, a program reads both, and the result lies on the photo', async () => {
   const print = "const photo = await readPicture('a.jpg'), logo = await readPicture('b.jpg'), doc = newFile({width: 80, height: 60}); doc.add(photo, {name: 'Photo'}); doc.add(resize(logo, {width: 20}), {name: 'Logo', left: 30, top: 20}); savePicture(doc.draw(), 'a-new.png'); answer({say: 'The logo is on the cup.'});", added = file('b.jpg');
   Object.assign(fake, { says: [print, 'KEEP', 'KEEP'] });
-  const road = programRoad({} as never), wish = { words: 'Put this logo on the cup', files: null, pictures: true, added }, sends = await road.sends(null, new AbortController().signal, added), card = `${sends!.short}\n${sends!.full(true)}`;
-  expect([sends!.pictures.length, sends!.needsPictures, /gets your words and small pictures/u.test(card), card.includes('the name and size of the image you added'), card.includes('One of the two is so small that its picture is all of it.')]).toEqual([2, true, true, true, true]);
-  expect(sends!.text(wish)).toMatch(/They added an image to it[\s\S]*b\.jpg: photo, picture 2 beside this text/u);
+  const road = programRoad({} as never), wish = { words: 'Put this logo on the cup', files: null, pictures: true, added }, sends = await road.sends(null, new AbortController().signal, added) as AskSends, card = `${sends.short}\n${sends.full(true)}`;
+  expect([sends.pictures.length, sends.needsPictures, /gets your words and small pictures/u.test(card), card.includes('the name and size of the image you added'), card.includes('One of the two is so small that its picture is all of it.')]).toEqual([2, true, true, true, true]);
+  expect(sends.text(wish)).toMatch(/They added an image to it[\s\S]*b\.jpg: photo, picture 2 beside this text/u);
   work = road.begin(wish, send);
   await until('done');
   expect([fake.folders[0], of('done')[0]!.how, fake.drafts.length, fake.drafts[0]!.at(-1)]).toEqual([['a.jpg', 'b.jpg'], 'finished', 1, expect.objectContaining({ frame: null, hidesPhoto: false })]);
@@ -459,11 +479,11 @@ it('takes an image they added beside the open photo: the card names both, a prog
 
 it('takes no added image where a program could not be handed it, and one of the same name as the photo under its own', async () => {
   photos['added-a.jpg'] = photos['b.jpg']!;
-  const road = programRoad({} as never), sends = await road.sends(null, new AbortController().signal, file('a.jpg'));
+  const road = programRoad({} as never), sends = await road.sends(null, new AbortController().signal, file('a.jpg')) as AskSends;
   delete photos['added-a.jpg'];
-  expect(sends!.text({ words: 'Put this logo on the cup', files: null, pictures: true })).toContain('added-a.jpg');
+  expect(sends.text({ words: 'Put this logo on the cup', files: null, pictures: true })).toContain('added-a.jpg');
   fake.can = { ask: false, paint: false, say: '' };
-  expect(await road.sends(null, new AbortController().signal, file('b.jpg'))).toBeNull();
+  expect(await road.sends(null, new AbortController().signal, file('b.jpg'))).toMatchObject({ cannot: expect.stringContaining('Leave') });
 });
 
 it('does what is hard step by step over the same door: the card names the most of it, each step sees what was kept, and the last word is checked', async () => {
@@ -480,4 +500,9 @@ it('does what is hard step by step over the same door: the card names the most o
   expect([of('did')[0]!.keeps, of('did')[0]!.lines.join(' ').includes('The hand is gone.')]).toEqual([['a.jpg'], true]);
   // Nobody hears of what the desk keeps for itself as if it were a file of theirs.
   expect(JSON.stringify(events)).not.toContain('~kept');
+});
+
+it('leaves a layered file and the list that fills it to one program: at the desk its many files would be lost', async () => {
+  const port = {} as Parameters<typeof photoWay>[3], files = ['card.psd', 'prices.csv', 'mug.jpg'].map((name) => new File(['x'], name));
+  await expect(photoWay(files, null, false, port, new AbortController().signal)).resolves.toBeNull();
 });

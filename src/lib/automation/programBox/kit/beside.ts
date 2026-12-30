@@ -5,8 +5,10 @@ const BESIDE = 250;
 /** The rim of a thing is wider: light runs round it. */
 export const RIM = 90;
 export function besideOf(isSure: Uint8Array, width: number, height: number, part = BESIDE): Float32Array {
-  const reach = Math.max(2, Math.round(Math.max(width, height) / part)), far = Float32Array.from(isSure, (one) => (one ? 0 : Infinity)), near = (p: number, q: number): void => { if (far[q]! + 1 < far[p]!) far[p] = far[q]! + 1; };
-  for (let p = 0; p < far.length; p += 1) { if (p % width) near(p, p - 1); if (p >= width) near(p, p - width); }
-  for (let p = far.length - 1; p >= 0; p -= 1) { if (p % width < width - 1) near(p, p + 1); if (p < far.length - width) near(p, p + width); }
-  return far.map((one) => Math.min(1, Math.max(0, 2 - one / reach)));
+  const reach = Math.max(2, Math.round(Math.max(width, height) / part)), far = new Float32Array(isSure.length);
+  for (let p = 0; p < far.length; p += 1) far[p] = isSure[p] ? 0 : Infinity;
+  for (let y = 0, p = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, p += 1) far[p] = Math.min(far[p]!, x > 0 ? far[p - 1]! + 1 : Infinity, y > 0 ? far[p - width]! + 1 : Infinity);
+  for (let y = height - 1, p = far.length - 1; y >= 0; y -= 1) for (let x = width - 1; x >= 0; x -= 1, p -= 1) far[p] = Math.min(far[p]!, x < width - 1 ? far[p + 1]! + 1 : Infinity, y < height - 1 ? far[p + width]! + 1 : Infinity);
+  for (let p = 0; p < far.length; p += 1) far[p] = Math.min(1, Math.max(0, 2 - far[p]! / reach));
+  return far;
 }

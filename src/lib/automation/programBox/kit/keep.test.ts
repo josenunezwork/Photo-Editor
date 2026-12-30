@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 
 import { KEPT, KEPT_LIST, nameOfOut } from '@/lib/automation/programBox/keptNames';
 
+import { makeCommands } from './commands';
 import type { KitFolder, KitResult } from './folder';
 import { keepFor } from './keep';
 import { Mask } from './maskOf';
@@ -83,4 +84,9 @@ it('names what cannot be kept, and gives a box back as `seen` gave it', async ()
   for (const wrong of [round, 10n, [() => 1]]) expect(() => { keep('v', wrong); }).toThrow('“v”');
   keep('box', [1, 2, 3, 4]);
   expect(await keepFor(after(one.results)).kept('box')).toMatchObject({ left: 1, bottom: 4 });
+});
+it('makes no set of files at the desk, where they would be lost without a word', () => {
+  const { names } = makeCommands(after([]));
+  expect(() => (names.variants as (...given: unknown[]) => unknown)('card.psd', 'list.csv')).toThrow('here pictures are only kept, so they would be lost');
+  expect([...names.files as string[]]).toEqual(['a.jpg']);
 });

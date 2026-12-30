@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import type { AskSends } from '@/lib/automation/askFace/askFace';
 import { useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
 import { openProgramForWish, useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import { createBlankDocument } from '@/model/Document';
@@ -159,7 +160,7 @@ it('offers the earlier Ask when it gives up: the words go there once, by a press
 });
 
 it('tells the maker which edit "a bit less" means while that edit is the newest one, and shows the same in what is sent', async () => {
-  const text = async (words: string) => (await programRoad({} as never).sends(null, new AbortController().signal))!.text({ words, files: null, pictures: false });
+  const text = async (words: string) => (await programRoad({} as never).sends(null, new AbortController().signal) as AskSends).text({ words, files: null, pictures: false });
   const step = { undo: () => undefined, redo: () => undefined }, { history } = useEditorStore.getState();
   useEditorStore.setState({ history: { ...history, undoStack: [step] } as never });
   expect(await text('a bit less')).not.toContain('Give the mug a soft glow');

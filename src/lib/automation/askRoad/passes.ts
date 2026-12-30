@@ -38,6 +38,8 @@ export interface Step {
   readonly from: readonly string[];
   /** The place it names there. */
   at: Box | null;
+  /** The places that it filled, each by itself. */
+  places?: readonly Box[];
   /** Of `clear`: the steps whose things it was to take away. */
   readonly takes?: readonly string[];
   state: 'noted' | 'doing' | 'done' | 'refused';
@@ -236,7 +238,7 @@ function oneByOne(all: readonly Real[]): Real[][] {
 }
 
 /** Of a refusal so many letters tell why; the ways on stand in the first one already. */
-const WHY = 260, WAYS_ON = ' Go the free ways first';
+const WHY = 260, WAYS_ON = / (?:Go the free ways first|What it found is not lost)/u;
 /** A program stops at its first refusal, and its writer has few turns: so with that one they hear how the other steps of the same program went. */
 function withOthers(failure: ProgramBoxError, asked: readonly Step[]): ProgramBoxError {
   const whyOf = ({ said }: Step): string => { const why = said.split(WAYS_ON)[0]!; return why.length > WHY ? `${why.slice(0, why.lastIndexOf(' ', WHY))} …` : why; };
@@ -335,7 +337,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
         try {
           const { usd, ...did } = await run(withBought(print, gate.portsFor({ tool: step.tool, of: step.of, others, words: step.words, at: step.at, ...(job.ports.by === 'agy' && step.tool === 'imagine' ? { sharp: sharpOf(step.at, of) } : {}) }, step.key)));
           step.usd += usd;
-          if (did.ok) { step.made = 'box' in did.made ? { thing: did.made, on: { width: of.width, height: of.height } } : { picture: did.made }; step.said = did.said; step.state = 'done'; if (did.doubt) step.doubt = did.doubt; if (did.at) step.at = did.at; }
+          if (did.ok) { step.made = 'box' in did.made ? { thing: did.made, on: { width: of.width, height: of.height } } : { picture: did.made }; step.said = did.said; step.state = 'done'; if (did.doubt) step.doubt = did.doubt; if (did.at) step.at = did.at; if (did.places) step.places = did.places; }
           // A second step that finds nothing to do must not take the good first one with it.
           else if (did.isSame && isMade) { step.made = { picture: of }; step.said = `${did.say} So this step gave the picture back as it got it. Do not say that it did what it was asked for, unless the picture shows it.`; step.state = 'done'; } else if (did.nearly && isRough) asRough(step, did.nearly, of); else { step.said = did.say; step.state = 'refused'; if (did.nearly) step.nearly = did.nearly; }
         } catch (error) {
@@ -351,4 +353,4 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
 }
 
 /** One line for each step, for whoever mends the program. `before`: steps of an earlier turn, which this program knows nothing of. */
-export const cardOf = ({ steps }: Memory, most = 12, before: ReadonlySet<Step> = new Set()): string => [...steps.values()].filter((step) => !before.has(step) && (step.state === 'done' || step.state === 'refused')).slice(-most).map(({ of, said, state }) => `- ${of}: ${said}${state === 'refused' ? ' (refused)' : ''}`).join('\n');
+export const cardOf = ({ steps }: Memory, most = 12): string => [...steps.values()].filter((step) => (step.state === 'done' || step.state === 'refused')).slice(-most).map(({ of, said, state }) => `- ${of}: ${said}${state === 'refused' ? ' (refused)' : ''}`).join('\n');

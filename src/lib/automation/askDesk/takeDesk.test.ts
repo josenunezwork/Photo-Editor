@@ -5,11 +5,13 @@ import { newMemory } from '@/lib/automation/askRoad/passes';
 import { nameOfOut, outName } from '@/lib/automation/programBox/keptNames';
 import { ProgramBoxError, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 
+import { notAsNamed } from './asNamed';
 import { LATER_PAGE } from './better';
 import type { DeskFiles } from './desk';
 import { namedIn } from './handOver';
 import { takeDesk, type DeskTask } from './takeDesk';
 import { LEFT_PICTURES, MOST_PICTURES, withoutOld, type Block, type Turn } from './talk';
+import { besideFirst } from './tries';
 
 const flat = (level: number, spot = 0): Pixels => { const data = new Uint8ClampedArray(40 * 30 * 4).fill(255); for (let at = 0; at < data.length; at += 4) { const is = at / 4 % 40 < 10 ? spot || level : level; data[at] = is; data[at + 1] = is; data[at + 2] = is; } return { width: 40, height: 30, data }; };
 const picture = (name: string, n: number, one: Pixels): ProgramBoxResult[] => [
@@ -154,6 +156,19 @@ describe('the desk', () => {
     expect(wordsOf(heard[2]!.at(-1))).toMatch(/nothing was found against it but what you say yourself: List it[^]*with the same picture/iu);
     expect([end.turns, end.outcome.answer?.say, end.doubts, end.outcome.results.length]).toEqual([3, `It is darker. ${advice}`, [], 1]);
   });
+  it('keeps the good picture of one photo when only that of the other is handed in again', async () => {
+    let level = 150;
+    const two = { pictures: [{ kept: 'one', as: 'a.jpg' }, { kept: 'two', as: 'b.jpg' }], say: 'Both.' }, only = { pictures: [{ kept: 'two', as: 'b.jpg' }], say: 'The second again.' }, looks = [{ of: 'one' }, { of: 'two' }];
+    const { task: one } = task([call('run', { program: 'x', look: looks }), call('finish', two), call('run', { program: 'y', look: looks }), call('finish', only)], (text, desk) => { if (text === 'x') kept('one', 120)(text, desk); kept('two', level -= 20)(text, desk); });
+    const end = await takeDesk({ ...one, files: ['a.jpg', 'b.jpg'], isCompared: false, freshEye: eye(clean, rim), eyes: { ...one.eyes!, compare: ([made]) => Promise.resolve(made.map(() => ({ before: 0, given: null, known: '' }))) } });
+    expect(end.outcome.results.map((result) => [result.name, (result as { readonly bytes: Uint8Array }).bytes[60]])).toEqual([['b-new.jpg', 110], ['a-new.jpg', 120]]);
+    expect(end.looks.map(({ name }) => name).sort()).toEqual(['a-new.jpg', 'b-new.jpg']);
+    const lookOf = (name: string): typeof end.looks => end.looks.filter((one) => one.name === name);
+    // Beside the pictures of the short way it is the same.
+    const first = { ...end, outcome: { ...end.outcome, results: end.outcome.results.slice(1) }, looks: lookOf('a-new.jpg') }, made = { ...end, outcome: { ...end.outcome, results: end.outcome.results.slice(0, 1) }, looks: lookOf('b-new.jpg') };
+    expect(besideFirst(made, first, ['a.jpg', 'b.jpg']).outcome.results.map(({ name }) => name)).toEqual(['b-new.jpg', 'a-new.jpg']);
+    expect(besideFirst(made, first, ['b.jpg'])).toBe(made);
+  });
   it('takes the same picture under another name or with other words as a new answer', async () => {
     const { task: one } = task([show, call('finish', done), call('finish', { ...done, say: 'That is a shadow, not a rim.', open: 'a faint shadow' })], kept('result', 120)), end = await takeDesk({ ...one, freshEye: eye(rim) });
     expect([end.outcome.answer?.say, end.doubts, end.looks[0]?.doubts?.map(({ why }) => why)]).toEqual(['That is a shadow, not a rim.', ['a faint shadow'], ['A rim']]);
@@ -189,4 +204,10 @@ it.each([
   ['The mug on a soft sage green, #C9D3C0.', { ground: '#c9d3c0' }], ['The headphones in cream, #EDE6D8.', {}], ['The two bags on plain white.', { ground: '#ffffff' }], ['The white candle in dark red, #7C1F2B.', {}],
   ['crop to the watch and make it 4:5', { shape: [4, 5] }], ['1200 x 1200, transparent background', { size: [1200, 1200], ground: 'clear' }], ['Only the bottles on cream, #F6F0E4, without the hand.', { ground: '#f6f0e4' }],
 ])('reads only what a wish names: %s', (wish, check) => { expect(namedIn(wish)).toEqual(check); });
+it('holds a finished picture against the size and the ground that were named', () => {
+  const one = (width: number, level: number): ProgramBoxResult[] => [{ kind: 'picture', name: 'lamp.jpg', width, height: 24, quality: null, bytes: new Uint8Array(width * 24 * 4).fill(255).map((value, at) => (at % 4 === 3 ? value : level)) }], named = { size: [24, 24], ground: '#ffffff' } as const;
+  expect([notAsNamed(named, one(24, 255)), notAsNamed({}, one(20, 255))]).toEqual([null, null]);
+  expect(notAsNamed(named, one(20, 255))).toContain('“lamp.jpg” is 20 × 24 px and not 24 × 24 px');
+  expect(notAsNamed(named, one(24, 240))).toContain('is not #ffffff at its edges');
+});
 it('tells kept names from the names of files', () => { expect(nameOfOut('~kept/the jar~2.png')).toBe('the jar'); expect(nameOfOut('kept/a.png')).toBeNull(); });

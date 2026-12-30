@@ -24,10 +24,11 @@ import { TEXT_AREA_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClas
 
 import { filesLeftBehind, FinishedFiles, hearOfLeftBehind, isReplaced, leaveBehind, leaveBehindToo, type UnsavedFile } from './finishedFiles';
 import { failureWords, plainSay, PROGRAM_BOX_COPY as COPY, writerName, writerTrouble } from './programBoxCopy';
+import { besideEachOther } from './joinedRuns';
 import { openProgramBoxDraft, type ProgramBoxDraft } from './programBoxDraft';
 import { inFolder, isPhotoFile, namedApart, nameOfResult, notesOf, PROGRAM_BOX_FILES, recordOf, saveResults, smallPhoto } from './programBoxResults';
 import { changeProgramButtons, programButtons, type ProgramButton } from './programButtons';
-import { glanceAtFiles, glanceAtOpen, glanceAtOutcome, type Glance } from './programGlance';
+import { glanceAtFiles, glanceAtOpen, glanceAtOutcome, glanceLarge, type Glance } from './programGlance';
 import { programLive, type ProgramLive } from './programLive';
 import { newRecord, runProgramOver, type RunRecord } from './programOver';
 import { ResultPictures } from './ResultPictures';
@@ -125,6 +126,7 @@ function ProgramBoxSheet() {
     const giveBack = (): void => { if (!over && useEditorStore.getState().document !== document) return; setEnded(ended); setShowsBefore(false); setAnswered(answered); setEarlier(earlier); };
     const before = goesOn?.results ?? [], all = goesOn?.over ?? over ?? [];
     const leftOut = (): Pick<RunRecord, 'unread' | 'stoppedAt'> => ({ unread: new Set([...goesOn?.leftOut?.unread ?? [], ...record.unread]), stoppedAt: new Set([...goesOn?.leftOut?.stoppedAt ?? [], ...record.stoppedAt]) });
+    const joined = (made: readonly ProgramBoxResult[]): ReturnType<typeof besideEachOther> => besideEachOther(before, made, goesOn ? all.map(({ name }) => name) : []);
     /** A run that went on shows its files together with those from before. */
     const together = (): void => { if (before.length > 0) setEarlier(some => some.filter(({ result }) => !before.includes(result))); };
     /** What was finished before the run ended is shown in its place. False when there is nothing, or the program lied about its results. */
@@ -133,7 +135,7 @@ function ProgramBoxSheet() {
       const made = isFirstThree ? [] : tries.current.forPerson(over?.map(({ name }) => name) ?? []);
       if (made.length === 0) return false;
       const left = tries.current.notReached((over ?? []).map(({ name }) => name).filter(name => !record.unread.has(name) && !record.stoppedAt.has(name))), others = canGoOn ? (over ?? []).filter(({ name }) => left.others.includes(name)) : [], { stoppedAt, unread } = leftOut();
-      const shown: Ended = { run: (runs.current += 1), over: all, program: text, results: [...before, ...made], said: [COPY.stoppedEarly(before.length + made.length), ...(canGoOn && left.unsure.length > 0 ? [COPY.unsure(left.unsure)] : []), ...recordOf([], record.looked, unread, made, '', stoppedAt)], asks: null, isFirstThree: false, isRight: false, others, leftOut: { stoppedAt, unread }, wish, subject };
+      const shown: Ended = { run: (runs.current += 1), over: all, program: text, results: joined(made).results, said: [COPY.stoppedEarly(before.length + made.length), ...(joined(made).isOneRun ? [] : [COPY.twoHalves]), ...(canGoOn && left.unsure.length > 0 ? [COPY.unsure(left.unsure)] : []), ...recordOf([], record.looked, unread, made, '', stoppedAt)], asks: null, isFirstThree: false, isRight: false, others, leftOut: { stoppedAt, unread }, wish, subject };
       setEnded(shown); together(); unsavedRef.current = [...unsavedRef.current, ...unsavedIn(shown)];
       return true;
     };
@@ -151,7 +153,7 @@ function ProgramBoxSheet() {
       });
       setProgram(text);
       const { answer, printed } = outcome, results = answer && answer.did !== 'done' ? [] : outcome.results, layers = results.filter((one): one is LayerResult => one.kind === 'layer'), { stoppedAt, unread } = leftOut();
-      const said = [answer ? plainSay(answer.say) : printed, ...(glance?.isMarked && results.some(({ kind }) => kind === 'layer') ? [COPY.onlyMarked] : []), ...notesOf(results), ...(answer && answer.did !== 'done' ? [] : recordOf(over ?? [], record.looked, unread, [...before, ...results], answer?.say, stoppedAt))].filter(Boolean);
+      const said = [answer ? plainSay(answer.say) : printed, ...(glance?.isMarked && results.some(({ kind }) => kind === 'layer') ? [COPY.onlyMarked] : []), ...(joined(results).isOneRun ? [] : [COPY.twoHalves]), ...notesOf(results), ...(answer && answer.did !== 'done' ? [] : recordOf(over ?? [], record.looked, unread, [...before, ...results], answer?.say, stoppedAt))].filter(Boolean);
       const opened = document && layers.length > 0 ? await openProgramBoxDraft(actions, document, layers, stop.signal, setTrouble) : null;
       if (stop.signal.aborted) { if (opened && typeof opened !== 'string') opened.drop(); return; }
       setShowsBefore(false);
@@ -166,7 +168,7 @@ function ProgramBoxSheet() {
       if (answer?.did === 'ask') sendLive({ kind: 'asks', question: answer.say }); else if (answer?.did === 'refuse') sendLive({ kind: 'done', how: 'gave up', words: plainSay(answer.say) }); else { seen.made({ ...outcome, results }); sendLive({ kind: 'done', how: 'finished', doubts: doubts.map(why => ({ why })) }); }
       if (results.length === 0 && said.length === 0) setTrouble(COPY.nothing);
       together();
-      setEnded({ run: (runs.current += 1), over: all, program: text, results: [...before, ...results], said: answer?.did === 'ask' ? said.slice(1) : said, asks: answer?.did === 'ask' ? answer.say : null, isFirstThree, isRight: answer?.did !== 'ask' && answer?.did !== 'refuse', wish, subject });
+      setEnded({ run: (runs.current += 1), over: all, program: text, results: joined(results).results, said: answer?.did === 'ask' ? said.slice(1) : said, asks: answer?.did === 'ask' ? answer.say : null, isFirstThree, isRight: answer?.did !== 'ask' && answer?.did !== 'refuse', wish, subject });
     } catch (error) {
       if (stop.signal.aborted) return;
       sendLive({ kind: 'done', how: 'gave up' });
@@ -195,7 +197,7 @@ function ProgramBoxSheet() {
     const leaving = fixWhatMayLeave(photo, glance.open, pictures.length > 0, askConnected(ai, consent, piece => liveRef.current?.piece(piece)));
     setAnswered({ subject, all: said });
     void begin(three ?? files, three !== null, true, null, (port, signal, runIt) => writeProgram({
-      ask: leaving.ask, look: gearOf(writer.id).look, lookAt: outcome => glanceAtOutcome(outcome, leaving.open, given, port, signal), page, pictures, signal, task: task(pictures.length), run: (text) => {
+      ask: leaving.ask, look: gearOf(writer.id).look, lookAt: outcome => glanceAtOutcome(outcome, leaving.open, given, port, signal), lookLarge: (outcome, numbers) => glanceLarge(outcome, numbers, given, port, signal), page, pictures, signal, task: task(pictures.length), run: (text) => {
         setProgram(text);
         // Another photo is open now: no mend can help, and the same program may run on this one without a model.
         if (photo) checkStillOpen(photo);

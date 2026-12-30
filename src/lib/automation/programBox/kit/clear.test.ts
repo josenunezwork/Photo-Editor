@@ -99,3 +99,17 @@ it('tells a place by its sides as well as by its four numbers', () => {
   const place = seen(ground(() => null), [10, 20, 30, 40]) as number[] & { left?: number; bottom?: number };
   expect([[...place], place.left, place.bottom]).toEqual([[10, 20, 30, 40], 10, 40]);
 });
+
+it('lets stand what is named as staying, though it lies in the box or the outline', () => {
+  const cup = [185, 90, 215, 150], both = ground((x, y) => (isIn(x, y, cup) ? [150, 150, 152] : bottle(x, y))), stay = [181, 86, 219, 86, 219, 154, 181, 154];
+  const at = (now: Picture, x: number, y: number): number[] => [...now.data.subarray((y * WIDE + x) * 4, (y * WIDE + x) * 4 + 3)];
+  for (const now of [clear(both, [90, 60, 230, 180], [], [stay]), clearDrawn(both, [[95, 65, 228, 65, 228, 172, 95, 172]], [stay])]) {
+    expect(at(now, 200, 120)).toEqual([150, 150, 152]);
+    expect(at(now, 125, 120)[0]).toBeGreaterThan(180);
+  }
+});
+
+it('takes no silver thing between two outlines for their shadow', () => {
+  const three = ground((x, y) => (isIn(x, y, [60, 80, 110, 160]) || isIn(x, y, [180, 80, 230, 160]) ? [120, 80, 50] : isIn(x, y, [130, 90, 160, 150]) ? [150, 150, 152] : null));
+  expect(() => clearDrawn(three, [[56, 76, 114, 76, 114, 164, 56, 164], [176, 76, 234, 76, 234, 164, 176, 164]])).toThrow('something else stands beside');
+});

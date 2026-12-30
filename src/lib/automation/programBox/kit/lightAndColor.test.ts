@@ -136,3 +136,36 @@ it('takes the four corners of a box for a box, and another outline as a place', 
   expect(partOf(card, [[14, 6], [46, 6], [50, 20], [46, 34], [14, 34]], '#e2702a').width).toBeGreaterThan(17);
   expect(() => partOf(cloth, [[10, 28], [50, 28], [50, 38], [10, 38]], '#d86c2c')).toThrow(/goes on far beyond the box/u);
 });
+
+it('gives a thing with print on it exactly the new color, and leaves colored print and a hand beside it alone', () => {
+  const black = drawn((x, y) => (y >= 28 ? [250, 250, 250] : [28, 28, 30])), white = drawn((x, y) => (y >= 28 ? [200, 30, 35] : [235, 235, 235]));
+  at(recolor(black, '#c02020'), 5, 5).forEach((value, c) => { expect(Math.abs(value - [192, 32, 32][c]!)).toBeLessThan(3); });
+  expect(at(recolor(white, '#1f2a52'), 5, 35)).toEqual([200, 30, 35]);
+  const SKIN: Rgb = [225, 172, 148], scene = drawn((x, y) => (x >= 80 && x < 160 && y >= 40 && y < 120 ? [200, 60, 30] : x >= 160 && x < 220 && y > 60 && y < 100 ? SKIN : [225, 224, 220]), 4), mug = { width: 80, height: 80, left: 80, top: 40, data: new Uint8ClampedArray(25_600).map((_, n) => [200, 60, 30, 255][n % 4]!) };
+  expect(at(recolor(scene, mug, '#2f6b46'), 172, 80)).toEqual([...SKIN]);
+});
+
+it('keeps the light on a thing that turns white, and no glaring patches on a white one that turns dark', () => {
+  const red = drawn((x) => [190 * (0.4 + x / 66), 40 * (0.4 + x / 66), 35 * (0.4 + x / 66)]), pale = drawn((x) => { const light = 215 + x * 40 / 59; return [light, light, light]; }), now = recolor(red, '#ffffff'), dark = recolor(pale, '#202020');
+  expect(at(now, 58, 5)[1]! - at(now, 32, 5)[1]!).toBeGreaterThan(5); expect(Math.max(...at(now, 3, 5)) - Math.min(...at(now, 3, 5))).toBeLessThan(5);
+  expect(at(dark, 59, 5)[0]!).toBeLessThan(60);
+});
+
+it('takes a white part with the shade in its folds, and not the gray stripe beside it', () => {
+  const light = (x: number): number => 0.7 + 0.3 * Math.cos(x / 40), striped = drawn((x, y) => (y < 50 ? [238, 238, 235] : y < 100 ? [200, 40, 40] : [120, 120, 120]).map((one) => one * (y < 100 ? light(x) : 1)) as unknown as Rgb, 4), made = recolor(striped, partOf(striped, null, '#eeeeeb'), '#2040a0');
+  for (const x of [5, 90, 126]) { const [r, , b] = at(made, x, 20); expect(b! - r!, `at ${x}`).toBeGreaterThan(50); }
+  expect(at(made, 60, 140)).toEqual([120, 120, 120]);
+});
+
+it('says so when a place that was to be white is still gray', () => {
+  const said: string[] = [], lit = (light: number): Picture => fixLight(drawn((x) => (x < 30 ? [light, light - 4, light - 10] : [90, 60, 40])), { white: [2, 2, 28, 38] }, (words) => { said.push(words); });
+  lit(215); expect(said).toEqual([]);
+  lit(140); expect(said).toHaveLength(1); expect(said[0]).toMatch(/still gray.*newGround/u);
+});
+
+it('gives both sides of a cream box the new color, though the shaded one has the blue of the window', () => {
+  const box = drawn((x) => (x < 36 ? [229, 218, 197] : [158, 162, 172])), made = recolor(box, '#1f2a52'), lit = at(made, 10, 20), shaded = at(made, 50, 20);
+  expect(lit[0]).toBeLessThan(60);
+  expect(shaded[0]).toBeLessThan(lit[0]!);
+  expect(shaded[2]! - shaded[0]!).toBeGreaterThan(30);
+});

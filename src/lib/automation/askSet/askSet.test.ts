@@ -5,10 +5,10 @@ import type { Pixels } from '@/lib/automation/askChain/types';
 import { howEven, isOddSize, measureSetPhoto, standsOut, usualOf } from './measure';
 import { evenLightOf, knowPhoto, roomAround, withoutFalseHoles } from './photoFacts';
 import { oneAfterAnother, partsInOrder, sideBySide } from './sideBySide';
-import { runSet, withEdges } from './runSet';
+import { runSet, SetError, withEdges } from './runSet';
 import { shareOfThing } from './mostLost';
 import { threeThatDiffer } from './three';
-import type { PhotoFacts, RunOne, SetAsk, SetFacts, SetPorts, SetRow } from './types';
+import { PhotoGone, Unanswered, type PhotoFacts, type RunOne, type SetAsk, type SetFacts, type SetPorts, type SetRow } from './types';
 import { ownIn } from './words';
 import { BY_GROUND, PLAIN_DOUBT } from './byGround';
 
@@ -96,6 +96,62 @@ describe('one sentence for a whole set', () => {
     expect(kept.size).toBe(3);
     const next = desk({ kept }), { rows } = await runSet(job, 'page', next.ports, on());
     expect(next.ran).toHaveLength(2); expect(rows.every(({ state }) => state === 'good')).toBe(true);
+  });
+  it.each(['small', 'look', 'run'] as const)('leaves one photo alone that is gone at any moment, and makes the others: %s', async (where) => {
+    const nine = Array.from({ length: 9 }, (_, n) => `${(n + 1).toString()}.jpg`), { rows: whole } = await runSet({ ...job, files: nine }, 'page', desk().ports, on());
+    expect(whole.every(({ state }) => state === 'good')).toBe(true);
+    for (let from = 0; from < 40; from += 1) for (const gone of ['1.jpg', '5.jpg']) {
+      let calls = 0;
+      const { ports } = desk(), is = (name: string): void => { if ((calls += 1) > from && name === gone) throw new PhotoGone(name); };
+      const mine: SetPorts = { ...ports, ...(where === 'small' ? { small: async (one, edge) => { await Promise.resolve(); if ('name' in one) is(one.name); return ports.small(one, edge); } } : where === 'look' ? { look: async (all, ...more) => { await Promise.resolve(); for (const { name } of all) is(name); return ports.look(all, ...more); } } : { run: async (program, name, ...more) => { await Promise.resolve(); is(name); return ports.run(program, name, ...more); } }) };
+      const { rows } = await runSet({ ...job, files: nine }, 'page', mine, on()), others = rows.filter(({ name }) => name !== gone), one = rows.find(({ name }) => name === gone)!;
+      expect(others.map(({ state }) => state)).toEqual(others.map(() => 'good'));
+      if (one.state !== 'good') expect(one).toMatchObject({ state: 'alone', why: 'it could not be read', kept: null });
+    }
+  });
+  it('does not blame the photos when the cutter fails for most of them', async () => {
+    const busy = { not: 'busy' as const, facts: null, product: null }, most = desk({ know: { '1.jpg': busy, '2.jpg': busy, '3.jpg': busy } }), one = desk({ know: { '1.jpg': busy } });
+    await expect(runSet(job, 'page', most.ports, on())).rejects.toMatchObject({ code: 'too-busy' });
+    expect((await runSet(job, 'page', one.ports, on())).rows.map(({ state }) => state)).toEqual(['alone', 'good', 'good', 'good', 'good']);
+  });
+  it.each([['look', 'check', 'nobody has looked at it'], ['cut', 'check', 'nobody has looked at its cut closely'], ['sort', 'good', ''], ['own', 'check', 'the lid is gone']])('loses no set for one question that nobody answers: %s', async (which, state, why) => {
+    const none = (): never => { throw new Unanswered('Claude gave no whole answer.'); };
+    const { ports } = desk({ ask: ({ for: what, words }) => { if (what === which) none(); return which === 'own' && what === 'look' ? JSON.stringify([1, 2, 3].map((n) => ({ n, ok: words.includes('1 row') || n > 1, see: 'the lid is gone', bad: 3 }))) : undefined; } });
+    const { rows } = await runSet({ ...job, files: files.slice(0, 3) }, 'page', which === 'cut' ? { ...ports, look: () => Promise.reject(new Unanswered('late')) } : { ...ports, ask: async (...all) => ports.ask(...all) }, on());
+    expect(rows[0]).toMatchObject({ state, why });
+  });
+  it('makes a set of photos of which none could be cut out by itself, once they have a box', async () => {
+    const unsure = Object.fromEntries(files.map((name) => [name, { not: 'unsure' as const, product: null }])), box = ({ for: what }: SetAsk): string | undefined => (what === 'own' ? '{"box": [1, 1, 7, 7]}' : undefined), { asked, ports } = desk({ know: unsure, ask: box });
+    expect((await runSet(job, 'page', ports, on())).rows.map(({ state }) => state)).toEqual(files.map(() => 'good')); expect(asked.filter((one) => one === 'own')).toHaveLength(5);
+    await expect(runSet(job, 'page', desk({ know: unsure }).ports, on())).rejects.toMatchObject({ code: 'none-fit' });
+  });
+  it('hands over what is made when nothing more may be asked, and begins nothing without a program', async () => {
+    const within = (most: number): { ports: SetPorts; count: () => number } => { let asks = 0; const { ports } = desk(), pay = (): void => { if (asks >= most) throw new SetError('limit', 'enough'); asks += 1; }; return { count: () => asks, ports: { ...ports, ask: async (...all) => { await Promise.resolve(); pay(); return ports.ask(...all); }, look: async (...all) => { await Promise.resolve(); pay(); return ports.look(...all); } } }; };
+    for (let most = 0; most < 9; most += 1) {
+      const { count, ports } = within(most), end = await runSet(job, 'page', ports, on()).catch((error: unknown) => error);
+      expect(count()).toBeLessThanOrEqual(most);
+      if (end instanceof Error) { expect(end).toMatchObject({ code: 'limit' }); expect(most).toBeLessThan(4); continue; }
+      const { rows, say } = end as Awaited<ReturnType<typeof runSet>>, isAll = rows.every(({ state }) => state === 'good');
+      expect(rows.every(({ kept, state }) => kept !== null && state !== 'alone')).toBe(true); expect(say.includes('may cost')).toBe(!isAll);
+    }
+  });
+  it('leaves a photo alone that is gone while the last sheet is made', async () => {
+    const { ports } = desk(), small: SetPorts['small'] = async (one, edge) => { await new Promise((done) => { setTimeout(done, 3); }); if ('name' in one && one.name === '2.jpg') throw new PhotoGone('2.jpg'); return ports.small(one, edge); };
+    expect((await runSet({ ...job, files: files.slice(0, 3) }, 'page', { ...ports, small }, on())).rows.map(({ state }) => state)).toEqual(['good', 'alone', 'good']);
+  });
+  it('keeps the fault that was named for the first cut when a second one is taken back', async () => {
+    const { ports } = desk({ ask: ({ for: what, words }) => (what === 'own' ? '{"turn": 3}' : what === 'look' && words.includes('1 row') && isEven ? '[{"n":1,"ok":false,"see":"it is torn","bad":2}]' : undefined) });
+    let isEven = false;
+    const know: SetPorts['know'] = async (name, own, signal) => ({ ...await ports.know(name, own, signal), ...(own.even ? { doubt: PLAIN_DOUBT } : {}) }), look: SetPorts['look'] = (all) => Promise.resolve(all.map(({ name, own }) => ({ wrong: name === '1.jpg' && !own?.even ? 'the handle is missing' : null, isMended: false })));
+    const { rows } = await runSet({ ...job, files: files.slice(0, 3) }, 'page', { ...ports, know, look, run: (program, name, how, signal) => { isEven = Boolean(how.own?.even); return ports.run(program, name, how, signal); } }, on());
+    expect(rows[0]).toMatchObject({ state: 'check' });
+  });
+  it('keeps a fault that was named, and a picture that was made, when the next question gets no answer', async () => {
+    const none = (): never => { throw new Unanswered('late'); }, bad = '[{"n":1,"ok":false,"see":"the lid is gone","bad":3},{"n":2,"ok":true},{"n":3,"ok":true}]', few = { ...job, files: files.slice(0, 3) };
+    const named = desk({ ask: ({ for: what, words }) => (what === 'own' || (what === 'look' && words.includes('1 row')) ? none() : what === 'look' ? bad : undefined) }).ports;
+    expect((await runSet(few, 'page', { ...named, ask: async (...all) => named.ask(...all) }, on())).rows[0]).toMatchObject({ state: 'check', why: 'the lid is gone', kept: '1.jpg.jpg' });
+    const { ports } = desk({ ask: ({ for: what, words }) => (what === 'own' ? none() : what === 'look' && words.includes('1 row') ? '[{"n":1,"ok":false,"see":"its rim is ragged","bad":2}]' : undefined) }), know: SetPorts['know'] = async (name, own, signal) => ({ ...await ports.know(name, own, signal), ...(name !== '1.jpg' ? {} : own.even ? { doubt: PLAIN_DOUBT } : { not: 'unsure' as const, product: null }) });
+    expect((await runSet({ ...few, files }, 'page', { ...ports, know, ask: async (...all) => ports.ask(...all) }, on())).rows[0]).toMatchObject({ state: 'check', kept: '1.jpg.own.jpg' });
   });
   it('asks nothing more for a set once one question has failed', async () => {
     let asks = 0;

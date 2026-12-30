@@ -9,6 +9,7 @@
 import type { CutOut } from '@/lib/automation/askRoad/contract';
 import type { PassJob, Paying } from '@/lib/automation/askRoad/passes';
 import type { RoadEnd } from '@/lib/automation/askRoad/road';
+import { losesGood } from '@/lib/automation/askRoad/whatStands';
 import { WriterError } from '@/lib/automation/program/writeProgram';
 
 import { isOver } from './isOver';
@@ -62,13 +63,14 @@ class CutRefused extends WriterError { constructor() { super('failed'); this.nam
 
 export interface Ways {
   readonly wish: string;
+  readonly files?: readonly string[];
   readonly signal: AbortSignal;
   /** The short way, with this `agree` in place of the question to the person. It throws: a plain no would count as the person's own, and the desk could not ask any more. */
   readonly road: (agree: PassJob['agree'], /** What the road's cutter is to go through. */ watched: (cutOut: CutOut) => CutOut) => Promise<RoadEnd>;
   /** `first`: what the road made already, when it made something. */
   readonly desk: (handed: string, first: RoadEnd | null) => Promise<Weighed & { readonly isCutOff?: boolean }>;
 }
-export async function roadOrDesk({ desk, road, signal, wish }: Ways): Promise<RoadEnd> {
+export async function roadOrDesk({ desk, files = [], road, signal, wish }: Ways): Promise<RoadEnd> {
   const mustEnd = (error: unknown): boolean => signal.aborted || isOver(error), wanted: Paying[] = [], refused: string[] = [];
   const watched = (cutOut: CutOut): CutOut => async (...given) => { const made = await cutOut(...given); if (made.ok || !made.isRefused) return made; refused.push(made.say); throw new CutRefused(); };
   /** Null: it came to a picture that has to be paid or to a cut-out that was refused, and had made nothing before. `isAlone`: nobody leads at the desk, so the writer mends what it can. */
@@ -99,5 +101,5 @@ export async function roadOrDesk({ desk, road, signal, wish }: Ways): Promise<Ro
   if (!hasFirst) return second.isCutOff && !second.outcome.results.length ? first : second;
   if (second.isUnseen || !second.outcome.results.length) return second.outcome.answer?.did === 'ask' ? second : first;
   // The one with less against it; of two alike the one that took more care.
-  return againstOf(second) > againstOf(first) ? first : second;
+  return againstOf(second) > againstOf(first) || losesGood(second, first, files) ? first : second;
 }

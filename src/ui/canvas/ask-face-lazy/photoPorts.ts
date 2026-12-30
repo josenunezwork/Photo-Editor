@@ -20,7 +20,7 @@ import { pageObjectSegmentation } from '@/ui/canvas/segmentation-lazy/objectSegm
 
 import { isDeclined, isEngineOff, isSpareHere, lacksModel } from './cutterHere';
 
-export interface PhotoToolsCan extends ChainCan { /** The engine is off: the first question to it offers to turn it on. */ readonly isEngineOff: boolean }
+export interface PhotoToolsCan extends ChainCan { /** The engine is off: the first question to it offers to turn it on. */ readonly isEngineOff: boolean; /** Only the Not Now to the cut-out model keeps the photo tools away. */ readonly isCutDeclined: boolean }
 
 /** What the engine will draw with once it is on, by the person's saved choice. The engine itself decides again before each picture. */
 async function drawsOnceOn(): Promise<Pick<ChainCan, 'by' | 'paint'>> {
@@ -31,7 +31,7 @@ async function drawsOnceOn(): Promise<Pick<ChainCan, 'by' | 'paint'>> {
 /** What is missing here and can be had is offered once a wish needs it (photoRoad.ts). After Not Now a wish goes the plain way. */
 export async function photoToolsCan(hasClaude: boolean, signal: AbortSignal): Promise<PhotoToolsCan> {
   const [can, isOff, model] = await Promise.all([chainCan(signal), isEngineOff(), lacksModel()]), canStart = !can.ask && isOff && hasClaude, lacks: Lacks = { ...model, engine: canStart };
-  return { ...can, ...(canStart ? await drawsOnceOn() : {}), ask: (can.ask || canStart) && !isDeclined(lacks), isEngineOff: canStart };
+  return { ...can, ...(canStart ? await drawsOnceOn() : {}), ask: (can.ask || canStart) && !isDeclined(lacks), isEngineOff: canStart, isCutDeclined: (can.ask || canStart) && isDeclined({ ...lacks, engine: false }) };
 }
 
 /** By the stronger cut-out model, where it is here. Null: the one of before is asked. */

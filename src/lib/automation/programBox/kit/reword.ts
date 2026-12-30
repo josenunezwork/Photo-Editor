@@ -6,6 +6,7 @@ import { bendOf, leanOf, slopeOf } from './leanOf';
 import { linesIn, type Run } from './lineNear';
 import type { Corner } from './straight';
 import { patches, solve, termsAt } from './things';
+import { shadowOf, wider } from './shadowOf';
 import { openForm, type Opened } from './through';
 
 export interface RewordOptions {
@@ -194,8 +195,11 @@ function rewordLevel(of: Picture, { beside, letters: pieces, line: { bottom: b, 
   const oldCover = fillCover(ir - il, ib - it, (x, y) => { const p = (y + it) * w + x + il; if (!isInk[p]) return 0; let much = 0, sum = 0; for (let c = 0; c < 3; c += 1) { const full = ink[c]! * light(p, c) - light(p, c), now = LINEAR[value(p, c)]! - light(p, c); much += full * now; sum += full * full; } return sum ? held(much / sum, 0, 1) : 1; });
 
   // The old ink goes: the light of the ground, with the grain of the ground above, below or beside it.
-  const out = { ...of, data: of.data.slice() }, wideBy = Math.max(2, Math.round((ib - it) * 0.07)), goes = new Uint8Array(w * h);
-  for (let p = 0; p < isInk.length; p += 1) if (isInk[p]) { const x = p % w, y = Math.floor(p / w); for (let dy = -wideBy; dy <= wideBy; dy += 1) for (let dx = -wideBy; dx <= wideBy; dx += 1) if (x + dx >= 0 && y + dy >= 0 && x + dx < w && y + dy < h && !(isOff[p + dy * w + dx] && !isInk[p + dy * w + dx])) goes[p + dy * w + dx] = 1; }
+  const out = { ...of, data: of.data.slice() }, wideBy = Math.max(2, Math.round((ib - it) * 0.07)), goes = wider(isInk, w, h, wideBy);
+  for (let p = 0; p < goes.length; p += 1) if (isOff[p] && !isInk[p]) goes[p] = 0;
+  // Its printed shadow goes with it, before the ground is reckoned: else it stays as a ghost of the words, or is copied under them.
+  const faint = Math.max(OFF, usual * GRAINS), shadow = least > faint ? shadowOf({ w, h, high: ib - it, isInk, goes, isFaint: (p) => offs[p]! > faint, isHint: (p) => offs[p]! > faint * 0.7, isOther: Uint8Array.from(isOff, (off, p) => (off && !isInk[p] && sizes[map[p]!]! > 6 ? 1 : 0)) }) : null;
+  shadow?.forEach((is, p) => { if (is) goes[p] = 1; });
   const steps = [0.2, 0.35, 0.5, 0.7, 1, 1.4, 2, 3].flatMap((one) => [[0, -one], [0, one], [-one, 0], [one, 0]]).map(([dx, dy]) => [Math.round(dx! * high), Math.round(dy! * high)] as const);
   const now = new Float32Array(w * h * 3), rest = leftIn(w, h, Math.max(2, Math.round(high * 0.1)), (p) => !goes[p] && !isOff[p], (p, c) => value(p, c) - ground(p, c)), under = (p: number, c: number): number => ground(p, c) + rest(free(p), c);
   for (let p = 0; p < goes.length; p += 1) {
@@ -207,6 +211,8 @@ function rewordLevel(of: Picture, { beside, letters: pieces, line: { bottom: b, 
     for (let p = 0; p < goes.length; p += 1) if (goes[p]) { const to = ((y0 + Math.floor(p / w)) * W + x0 + p % w) * 4; for (let c = 0; c < 3; c += 1) out.data[to + c] = Math.round(held(now[p * 3 + c]!, 0, 255)); }
     return out;
   }
+
+  if (shadow) warn(`“${old}” had a printed shadow or glow. It was taken off with the old words and not set again under the new ones. Say so in your answer.`);
 
   // The nearest type, by laying the old words over themselves, spaced as they are.
   const seen = coverOf(oldCover), wide = ir - il, tallOld = ib - it, styles = [false, true].flatMap((bold) => [false, true].map((italic) => ({ bold, italic }))).filter(({ bold, italic }) => (how.bold ?? bold) === bold && (how.italic ?? italic) === italic);

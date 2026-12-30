@@ -34,7 +34,7 @@ it('gives the good ones of several and names the one that is held back', () => {
 });
 
 it('holds an outline by hand only against the photo it was drawn on', () => {
-  const memory = newMemory(), step = (of: string, words: string, state: string): Step => ({ ...cut, of, words, state }) as unknown as Step, good = step('a.jpg', 'the wooden ring', 'done');
+  const memory = newMemory(), step = (of: string, words: string, state: string): Step => ({ ...cut, of, from: [of], words, state }) as unknown as Step, good = step('a.jpg', 'the wooden ring', 'done');
   memory.steps.set('1', good); memory.steps.set('2', step('b.jpg', 'the silver ring', 'refused'));
   const both = end(['rings/a.png', 'rings/b.png']), looks = ['rings/a.png', 'rings/b.png'].map((name) => ({ name, doubts: [{ place: null, why: 'A gray strip is left.' }], close: { places: [], isPair: false, ground: null } })) as unknown as Judged['looks'];
   const { outcome } = withoutHeld({ ...both, looks }, judged({ wish: 'All rings on white.', memory, looks, used: [good], program: 'newGround(photo, traced(photo, "ring", [[1, 1], [9, 1], [9, 9], [1, 9]]), "#fff")' }));
@@ -45,6 +45,17 @@ it('ends with words that name the thing and a way on', () => {
   const memory = newMemory(); memory.steps.set('k', cut);
   expect(endInWords(memory, false)).toMatch(/^The green tube.* could not be cut out cleanly.*Quick Selection/u);
   expect(endInWords(newMemory(), false)).toContain('nothing was made');
+});
+
+it('holds back a mended mask on a new ground while a look still faults its edge, and hands it out when none does', () => {
+  const mended = { ...cut, state: 'done', made: {}, nearly: { is: 'part', why: 'A piece is missing.' } } as unknown as Step, torn = end(['a.png'], [{ place: null, why: 'The edge is ragged, with scraps of the old ground.' } as Doubt]), clean = end(['a.png']);
+  const over = { used: [mended], program: 'newGround(photo, mask.cut("tube"), "#fff")' };
+  expect(withoutHeld(torn, judged({ ...over, looks: torn.looks })).outcome.answer?.did).toBe('refuse');
+  expect(withoutHeld(clean, judged({ ...over, looks: clean.looks })).outcome.results).toHaveLength(1);
+  expect(withoutHeld(torn, judged({ ...over, program: 'recolor(photo, mask.cut("tube"), "#fff")', looks: torn.looks })).outcome.results).toHaveLength(1);
+  // In the photo itself only a part that kept its old color holds it back.
+  const half = end(['a.png'], [{ place: null, why: 'The left end stayed beige.', isMissed: true } as Doubt]);
+  expect(withoutHeld(half, judged({ ...over, program: 'recolor(photo, mask.cut("tube"), "#fff")', looks: half.looks })).outcome.answer?.did).toBe('refuse');
 });
 
 it('holds no picture back for a cut that failed in another photo of the set', () => {

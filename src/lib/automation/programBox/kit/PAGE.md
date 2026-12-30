@@ -9,20 +9,22 @@ Write the body of an async JavaScript function with these names; import nothing.
 **To put a picture together:** `newFile({width, height})` → an empty doc · `doc.add(picture, {name, left, top})` → layer on top · `doc.draw()` → the finished picture · `fill(width, height, color)`, or 'transparent' · `resize(picture, {width, height, fit})` fit 'inside', 'cover', 'stretch'; one side is enough · `cut(picture, {left, top, right, bottom})`; no box: trims clear edges
 
 **More commands.** What your task needs is explained below; these work just as they stand here:
-- Files and lists: `await openFile(name)` `await readText(name)` `await fileFacts(name)` `await doubles(files)` `doc.saveCopy(name)` `saveFile(text, name)` `rename(name, newName)`
+- Files and lists: `await variants(pattern, list, {put, name, sizes, as})` `await layered(photo, {words})` `await openFile(name)` `await readText(name)` `await fileFacts(name)` `await doubles(files)` `doc.saveCopy(name)` `saveFile(text, name)` `rename(name, newName)`
 - Layers: `doc.find(what)` `doc.one(what)` `doc.all()` `doc.list({show, where})` `doc.group(layers, name)` `doc.crop(box)`, and what a layer can do
 - Look and measure: `measure(picture, place)` `areas(picture, isPart, {min})` `things(photo)`
 - Cut and place: `cut(picture, box, {round})` `arrange(photo, things)`
 - Light and color: `fixLight(photo, {by, white})` `partOf(photo, place, color)` `change(picture, (r, g, b, a, x, y) => [r, g, b, a])` `learnLook(before, after)` `withLook(photo, look)`
 - Text and layout: `words(text, {size, color, font, bold})` `turn(picture, degrees, {level})` `row(pictures, {gap, down, align, color})` `inset(photo, box, {times, round, at})`
 - Take away and add: `widen(picture, {left, top, right, bottom})`
-Not possible: new text or adjustment layers (copy one), `Buffer`, `require`. Sentences with an apostrophe go into "…".
+Not possible: new text (copy one, or `layered`) or adjustment layers, `Buffer`, `require`. Sentences with an apostrophe go into "…".
 
 ## Files and lists
 `await fileFacts(name)` → `{bytes, taken, width, height, kind}` as shown; `taken` '2026-03-09 14:05:33' by the camera, or null
 `await openFile(name)` .psd .psb, or a photo as one layer → doc · `await readText(name)`
+`await variants('card.psd', 'list.csv', {name: 'sku'})` many of one layered file: products, languages, colors, sizes. A .psd and .jpg a row, an overview → `{made, wrong, said}`. It finds each column's layer (else `put: {'Layer': 'column'}` or `(row) => '…'`), fits words and photos, colors a product or shape by the list, checks all: tell `said`; `sizes: ['1080x1350', '1920x1080']` lays it out anew
+`await layered(photo, {words: [{text: 'Terra Mug', box: [60, 1125, 432, 1205], name: 'name'}]})` a flat finished picture, .jpg or .png → doc with ground, product, plates and words as layers. Name every text on it, as printed, its box close around it in pixels of the photo. For many like it: `doc.saveCopy('pattern.psd')`, then `await variants('pattern.psd', list)`
 `await doubles(files)` → groups of names, the largest photo first: one and the same photo, smaller or saved again. Only for a person who wants to be rid of doubles
-`doc.saveCopy(name)` · `saveFile(text, name)` .csv .txt .json
+`doc.saveCopy(name)` · `saveFile(text, name)` .csv .txt .json. Many large results: `await` each `savePicture` and `saveCopy`, so that finished files leave and there is always room
 `rename(name, newName)` 'folder/name' puts it in a folder. All renames count together at the end: names may swap
 
 ## Layers
@@ -30,18 +32,18 @@ Not possible: new text or adjustment layers (copy one), `Buffer`, `require`. Sen
 `doc.find(what)` → list · `doc.one(what)` exactly one, or it throws. `what`: a whole name or path ('Prices/Old'), a RegExp on the name, `{kind, text, color, hidden, …}` or a function(layer)
 `doc.list({show, where})` → text, a line for each layer. `show`: any of 'place','text','fonts','color','look','effects'
 `doc.group(layers, name)` → where the topmost lies, also inside a group · `doc.crop({left, top, right, bottom})` also larger
-`doc.draw()` refuses effects, adjustment layers and gradients
+`doc.draw()` draws shadows, glows, strokes, overlays, levels and curves; it refuses bevel, satin, patterns and other adjustments
 
 **A layer**
 Set: `name hidden opacity fillOpacity blendMode clipping maskOff layerColor` (label in the panel)
 Read: `kind` ('group' 'picture' 'text' 'shape' 'fill' 'smart object' 'adjustment') `path parent layers shown` (it and its groups) `left top right bottom width height` (0 by 0: nothing painted) `text fonts` (their names) `fontSize color colors effects adjustment hasMask embedded` ({name, data}); null when it has none, `color` also when there are several `colors`
 `move({left | right | centerX | byX, top | bottom | centerY | byY})`
 `resize({width | height | fontSize})` one of them; keeps shape and center; words stay words
-`put('above' | 'below' | 'inside', other)` `put('top' | 'bottom')` order · `copy()` right above; `copy(otherDoc)` · `remove()`
+`put('above' | 'below' | 'inside', other)` `put('top' | 'bottom')` order; what is clipped to it comes along · `copy()` right above, without what is clipped to it; `copy(otherDoc)` · `remove()`
 `copyFor(other, {as: first})` → a copy that lies to `other` as this one to `first`
 `picture()` stored pixels · `setPicture(picture)` · `draw()` as it shows alone, also a group
 `maskPicture()` · `setMask(picture)` light shows, dark or clear hides; null for none
-`setText(text)` keeps the styles, drawn anew if it can; if not, only Photoshop draws the new words, the kit tells the person, and they stay text: never a picture in their place · `setColor(color, {from, on})` text, fill, shape; `from`: which of several, or 'all'; `on`: only these words
+`setText(text, {inside: box})` keeps the styles, drawn anew if it can, smaller or in two lines until it fits into the box; if not, only Photoshop draws the new words, the kit tells the person, and they stay text: never a picture in their place · `setColor(color, {from, on})` text, fill, shape; `from`: which of several, or 'all'; `on`: only these words
 `setEffects(effects)` all of them, in ag-psd's words: `{...layer.effects, dropShadow: [{color: '#000000', opacity: 0.4, angle: 90, distance: 8, size: 12}]}`; null for none
 ```js
 const doc = await openFile('shop.psd'), logo = doc.one('Logo');
@@ -60,14 +62,14 @@ answer({say: 'The logo is in the lower right corner.'});
 `arrange(photo, things)` them in this new order, in their own photo
 
 ## Light and color
-`fixLight(photo)` a photo that is too dark, as light as photos usually are; `{by: 0.6}` is what “brighter” asks for, `0.3` only a touch, `0.9` for one much too dark, `-0.3` darker; nothing burns out and colors stay. `{white: place}` takes the color of the lamp out and gets that place white, a box on paper, a label, a wall or a ground that is white in truth: also the way when a gray or yellowish ground is to look white. Never multiply the channels yourself
+`fixLight(photo)` a photo that is too dark, as light as photos usually are; `{by: 0.6}` is what “brighter” asks for, `0.3` only a touch, `0.9` for one much too dark, `-0.3` darker; nothing burns out and colors stay. `{white: place}` takes the color of the lamp out and gets that place white where it is pale already, a box on paper, a label, a wall or a ground that is white in truth: also the way when a yellowish or light gray ground is to look white. A darker gray only loses its tint, and it says so: a plain ground that is to be white is `newGround`. Never multiply the channels yourself
 `partOf(photo, place, '#e2702a')` → what has that color there, with soft edges, as a thing where it lies: the stripes, the letters, the orange of a scarf. `place`: a box, a thing by itself, or null for all of the photo; the color about as you see it. It throws when that color is not there, and names those that are
 `change(picture, (r, g, b, a, x, y) => [r, g, b, a])` for each pixel not clear
 `learnLook(before, after)` → the light and color of an edited example, `usual`: the difference left (under 2 is good), `others`: boxes where something else changed · `withLook(photo, look)` another photo in that look. For “like this example”: never guess its numbers
 
 ## Text and layout
 `words(text, {size, color, font, bold})`
-`turn(picture, degrees)` clockwise, by any angle; `turn(picture, degrees, {level: true})` until its own straight lines stand exactly upright and level: take it whenever they want something straight, also a whole photo, for you see an angle only roughly; within 10 degrees is enough. Of a thing that was cut out, 0 finds its angle by itself, up to 45
+`turn(picture, degrees)` clockwise, by any angle; `turn(picture, degrees, {level: true})` until its own straight lines stand exactly upright and level: take it whenever they want something straight, for you see an angle only roughly; within 10 degrees is enough. Of a whole photo say the angle about as you see it, within 3 degrees, never 0 where it leans. Of a thing that was cut out, 0 finds its angle by itself, up to 45
 `inset(photo, box, {times: 2, round: true, at: 'top right'})` that part again, larger, in a corner
 `row(pictures, {gap, down, align, color})` side by side
 ```js
