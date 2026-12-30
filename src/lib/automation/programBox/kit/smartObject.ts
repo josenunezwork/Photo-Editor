@@ -17,7 +17,7 @@ import type { Layer } from './kit';
 import { inkBox, resize, type Box, type Picture } from './pictures';
 
 const latin = new TextDecoder('latin1');
-const LINKED = ['lnk2', 'lnkD', 'lnk3'];
+export const LINKED = ['lnk2', 'lnkD', 'lnk3'];
 /** Larger contents than this take too much memory to be made anew. */
 const MOST_PIXELS = 60_000_000;
 
@@ -25,7 +25,7 @@ const MOST_PIXELS = 60_000_000;
 
 interface Entry { readonly bytes: Uint8Array; readonly id: string }
 /** Each file with its eight bytes of length and what fills it up to four. */
-function entriesOf({ data }: Block): Entry[] {
+export function entriesOf({ data }: Block): Entry[] {
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength), all: Entry[] = [];
   for (let at = 0; at + 17 < data.length;) {
     const size = Number(view.getBigUint64(at)), end = Math.min(data.length, at + 8 + Math.ceil(size / 4) * 4), count = data[at + 16]!;

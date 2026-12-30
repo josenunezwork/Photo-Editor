@@ -6,6 +6,7 @@ import { HARD_TO_TELL, standsOut } from './filledPattern';
 import type { Doc, Layer } from './kit';
 import { familyOf } from './redraw';
 import { readColor, type Picture } from './pictures';
+import { entriesOf, LINKED } from './smartObject';
 
 export interface CheckHow {
   /** The colors words, shapes and fills may have. */ readonly colors?: readonly string[];
@@ -51,7 +52,7 @@ const isSame = (one: Uint8Array, other: Uint8Array): boolean => { if (one.length
 /** What a change of words, color, picture or place writes anew; every other block of a changed layer must be the bytes it was. */
 const WRITTEN: ReadonlySet<string> = new Set(['TySh', 'SoLd', 'SoLE', 'PlLd', 'plLd', 'SoCo', 'vscg', 'lfx2', 'lrFX', 'lmfx', 'lfxs', 'fxrp', 'vmsk', 'vsms', 'vogk']);
 /** The small preview, a mark that the finished picture is old, and which layer was selected. */
-const RESOURCES: ReadonlySet<number> = new Set([1036, 1057, 1024, 1069]), LISTS: ReadonlySet<string> = new Set(['Txt2', 'lnk2', 'lnkD', 'lnk3']);
+const RESOURCES: ReadonlySet<number> = new Set([1036, 1057, 1024, 1069]), LISTS: ReadonlySet<string> = new Set(['Txt2', ...LINKED]);
 
 /** Reads the saved bytes back and compares them with the file as it was given. Empty when all that nobody named is the same to the byte. `named`: the places of the changed layers in the list of records. */
 export function lostIn(before: PsdParts, saved: Uint8Array, named: ReadonlySet<number>): string[] {
@@ -74,5 +75,8 @@ export function lostIn(before: PsdParts, saved: Uint8Array, named: ReadonlySet<n
   }
   for (const { data, id } of before.resources) if (!RESOURCES.has(id)) { const own = now.resources.find((one) => one.id === id); if (!own || !isSame(data, own.data)) lost.push(`its part ${id.toString()} is ${own ? 'another' : 'gone'}`); }
   for (const { data, key } of before.blocks) if (!LISTS.has(key) && key !== before.layersIn) { const own = now.blocks.find((one) => one.key === key); if (!own || !isSame(data, own.data)) lost.push(`its part ${key} is ${own ? 'another' : 'gone'}`); }
+  // A file inside a smart object may only go, or be another one, when no layer shows it any more.
+  const files = ({ blocks }: PsdParts): ReturnType<typeof entriesOf> => blocks.filter(({ key }) => LINKED.includes(key)).flatMap(entriesOf), there = files(now), shown = now.records.flatMap(({ blocks }) => blocks.filter(({ key }) => key === 'SoLd' || key === 'SoLE' || key === 'PlLd').map(({ data }) => new TextDecoder('latin1').decode(data).replaceAll('\0', '')));
+  for (const file of files(before)) if (shown.some((data) => data.includes(file.id)) && !there.some(({ bytes, id }) => id === file.id && isSame(bytes, file.bytes))) lost.push('the file inside a smart object that nobody named is another');
   return lost;
 }

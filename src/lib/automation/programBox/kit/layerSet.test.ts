@@ -1,0 +1,62 @@
+import { writePsdUint8Array, type Layer as PsdLayer } from 'ag-psd';
+import { expect, it } from 'vitest';
+
+import { makeCommands } from './commands';
+import { joinPsd, splitPsd } from './container';
+import { lostIn } from './fileCheck';
+import type { KitFolder } from './folder';
+import type { LayerSet } from './layerSet';
+import { fill } from './pictures';
+
+const block = (name: string, id: number, left: number, top: number, width: number, height: number, color: string, more: Partial<PsdLayer> = {}): PsdLayer => ({ name, id, left, top, imageData: { width, height, data: fill(width, height, color).data }, ...more });
+const letters: KitFolder['letters'] = (text, { color, size }) => {
+  const rgb = [1, 3, 5].map((from) => Number.parseInt(color.slice(from, from + 2), 16)), width = [...text].length * 6 + size * 2, height = size * 3, data = new Uint8ClampedArray(width * height * 4);
+  [...text].forEach((letter, n) => { for (let y = 0; y < 8; y += 1) for (let x = 0; x < 4; x += 1) if (letter !== ' ') data.set([...rgb, 255], ((Math.round(size * 1.25) - 8 + y) * width + size + n * 6 + x) * 4); });
+  return { width, height, left: 0, top: 0, data };
+};
+function word(name: string, id: number, left: number, top: number, text: string): PsdLayer {
+  const drawn = letters(text, { size: 12, color: '#000000', font: 'Block', bold: false })!, width = text.length * 6, data = new Uint8ClampedArray(width * 8 * 4);
+  for (let y = 0; y < 8; y += 1) data.set(drawn.data.subarray(((7 + y) * drawn.width + 12) * 4, ((7 + y) * drawn.width + 12 + width) * 4), y * width * 4);
+  return { name, id, left, top, imageData: { width, height: 8, data }, text: { text, transform: [1, 0, 0, 1, left, top + 8], style: { font: { name: 'Block' }, fontSize: 12, fillColor: { r: 0, g: 0, b: 0 } } } };
+}
+/** With parts in it that nobody here understands. */
+function menu(): Uint8Array {
+  const parts = splitPsd(writePsdUint8Array({ width: 200, height: 200, children: [block('Paper', 1, 0, 0, 200, 200, '#ffffff'), block('Photo', 2, 10, 10, 120, 80, '#0000ff'), word('Title', 3, 10, 100, 'Soup'), word('Price 1', 4, 10, 130, '$9'), word('Price 2', 5, 80, 130, '$4'), block('Badge', 6, 150, 20, 30, 30, '#ff0000', { hidden: true })] }, { noBackground: true })), odd = (n: number) => Uint8Array.from({ length: n }, (_, at) => at * 7 & 255);
+  parts.records = parts.records.map((one) => ({ ...one, blocks: [...one.blocks, { sig: '8BIM', key: 'zzQq', data: odd(12), pad: 0 }] }));
+  parts.blocks = [...parts.blocks, { sig: '8BIM', key: 'qzZ9', data: odd(20), pad: 0 }];
+  return joinPsd(parts);
+}
+function box() {
+  const printed: string[] = [], given = menu(), folder: KitFolder = { names: ['menu.psd', 'soup.jpg'], open: null, results: [], print: (line) => { printed.push(line); }, letters, read: (name) => Promise.resolve(name === 'menu.psd' ? new Uint8Array(given) : fill(240, 160, '#aa5500')), readLayer: () => Promise.reject(new Error('none')) };
+  const { names, said, unfinished } = makeCommands(folder);
+  return { given, folder, said, unfinished, layers: names.layers as (name: string) => LayerSet };
+}
+
+it('changes what is named, keeps every other part to the byte, and says it when the program does not', async () => {
+  const { folder, given, layers, said } = box(), made = await layers('menu.psd').set({ Title: 'Tomato', Photo: 'soup.jpg', 'Price *': (was) => `${was}0`, Badge: true });
+  expect(made.names).toEqual(['menu-new.psd']);
+  expect(said()?.say).toContain('“Price 1” says “$90”, “Price 2” says “$40”, “Badge” is shown');
+  const before = splitPsd(given), { bytes } = folder.results[0]!;
+  expect(lostIn(before, bytes, new Set([1, 2, 3, 4, 5]))).toEqual([]);
+  // The check sees what it is there for.
+  expect(lostIn(before, bytes, new Set([1, 2, 3, 4]))).toEqual(['“Badge” is changed, and nobody named it']);
+  const { blocks } = splitPsd(bytes);
+  expect(lostIn({ ...before, blocks: [...before.blocks, { sig: '8BIM', key: 'gone', data: new Uint8Array(4), pad: 0 }] }, bytes, new Set([1, 2, 3, 4, 5]))).toEqual(['its part gone is gone']);
+  expect(blocks.some(({ key }) => key === 'qzZ9')).toBe(true);
+});
+
+it('saves nothing when one of the values cannot be done, and says which', async () => {
+  const { folder, layers } = box();
+  await expect(layers('menu.psd').set({ Title: 'Tomato', Photo: 'none.jpg' })).rejects.toThrow('There is no picture “none.jpg”');
+  await expect(layers('menu.psd').set({ Titel: 'Tomato' })).rejects.toThrow('No layer fits Titel');
+  await expect(layers('menu.psd').set({ 'Price *': ['$1'] })).rejects.toThrow('is 2 layers and the list has 1 values');
+  await expect(layers('menu.psd').set({ Title: 'Tomato '.repeat(30) })).rejects.toThrow('Nothing was saved: “Title”');
+  expect(folder.results).toEqual([]);
+});
+
+it('looks at a file without saving it, and lays a square out anew', async () => {
+  const { folder, layers } = box(), { faults } = await layers('menu.psd').check({ colors: ['#ffffff'], smallest: 14 });
+  expect(faults.filter(({ layer }) => layer === 'Title').map(({ what }) => what)).toEqual(['too small', 'color']);
+  expect(folder.results).toEqual([]);
+  expect((await layers('menu.psd').set({ Photo: 'soup.jpg' }).sizes('400x400', '1:1').save('large.psd')).names).toEqual(['large-400x400.psd', 'large-200x200.psd']);
+});

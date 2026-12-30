@@ -79,7 +79,9 @@ const noSteps = (): Steps => ({ values: [], names: [], sizes: [], how: null });
 
 export class LayerSet implements PromiseLike<LayerSetMade> {
   private steps = noSteps();
-  private running: Promise<LayerSetMade> | null = null;
+  /** The line that is still being gathered, and the last one that was begun. */
+  private gathering: Promise<LayerSetMade> | null = null;
+  private begun: Promise<LayerSetMade> | null = null;
   constructor(private readonly tools: LayerSetTools, private readonly file: string) {
     if (typeof file !== 'string' || !LAYERED.test(file)) throw new Error("layers takes the name of a layered file: layers('menu.psd').set({Title: 'Tomato soup'}).");
   }
@@ -96,11 +98,11 @@ export class LayerSet implements PromiseLike<LayerSetMade> {
   save(...names: (string | readonly string[])[]): this { this.steps.names.push(...names.flat()); return this.goes(); }
   /** What the file has to keep to: `{colors: ['#1b4332'], fonts: ['Inter'], smallest: 14, contrast: 4.5}`. By itself it only looks, and saves nothing. */
   check(how: CheckHow = {}): this { this.steps.how = { ...this.steps.how, ...how }; return this.goes(); }
-  then<A = LayerSetMade, B = never>(done?: ((made: LayerSetMade) => A | PromiseLike<A>) | null, failed?: ((why: unknown) => B | PromiseLike<B>) | null): Promise<A | B> { return (this.running ?? this.goes().running!).then(done, failed); }
+  then<A = LayerSetMade, B = never>(done?: ((made: LayerSetMade) => A | PromiseLike<A>) | null, failed?: ((why: unknown) => B | PromiseLike<B>) | null): Promise<A | B> { return (this.begun ?? this.goes().begun!).then(done, failed); }
 
   /** All that stands in one line belongs together, so the work begins behind it. */
   private goes(): this {
-    this.running ??= this.tools.begin(Promise.resolve().then(() => { const { steps } = this; this.steps = noSteps(); this.running = null; return this.work(steps); }));
+    this.gathering ??= this.begun = this.tools.begin(Promise.resolve().then(() => { const { steps } = this; this.steps = noSteps(); this.gathering = null; return this.work(steps); }));
     return this;
   }
 
@@ -116,10 +118,10 @@ export class LayerSet implements PromiseLike<LayerSetMade> {
     // Who gives a hidden layer something wants to see it.
     for (const { kind, layer } of wishes) if (kind !== 'hide' && !layer.shown) for (let up = all.get(keyOf(given, layer)) ?? null; up; up = up.parent) if (up.hidden) { up.hidden = false; shown.push(up); }
     const pairs = wishes.map(({ kind, layer, value }): Pair => { const key = keyOf(given, layer); return { layer: all.get(key)!, key, take: () => value, kind }; }), formats = sizes.length ? sizes.map((size) => sizeFor(given, size)) : [{ width: given.width, height: given.height }];
-    const wanted = names.length ? names : [this.file], isOldFine = wanted.every((name) => LAYERED.test(name)), photos = new Map<string, Promise<Picture>>(), photoNamed = (name: string): Promise<Picture> => photos.get(name) ?? photos.set(name, tools.readPicture(name)).get(name)!;
+    const wanted = names.length ? names : [this.file], photos = new Map<string, Promise<Picture>>(), photoNamed = (name: string): Promise<Picture> => photos.get(name) ?? photos.set(name, tools.readPicture(name)).get(name)!;
     const made: string[] = [], faults: Fault[] = [], told: string[] = [];
     for (const { height, width } of formats) {
-      const isSame = width === given.width && height === given.height, size = `${width.toString()}x${height.toString()}`, pattern = isSame ? patternOf(open, size, false, pairs, { isOldFine, lookedLike: given }) : this.inSize(open, width, height, pairs, told);
+      const isSame = width === given.width && height === given.height, isOldFine = isSame && wanted.every((name) => LAYERED.test(name)), size = `${width.toString()}x${height.toString()}`, pattern = isSame ? patternOf(open, size, false, pairs, { isOldFine, lookedLike: given }) : this.inSize(open, width, height, pairs, told);
       const { doc, doubts, faults: wrong, picture, touched } = await makeOne(tools.names, pattern, pairs, {}, photoNamed, { isOldFine });
       if (wrong.length) throw new Error(`Nothing was saved${isSame ? '' : ` in ${size}`}: ${wrong.join('; ')}.`);
       const now = pathed(doc), changed = new Set([...touched, ...shown.map((layer) => keyOf(open, layer))]), look = faultsIn(doc, picture, how ?? {}, how ? undefined : (layer) => changed.has(keyOf(doc, layer)));
