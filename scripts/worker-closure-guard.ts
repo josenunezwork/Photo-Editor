@@ -99,6 +99,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'segmentation-lazy/largeFill.worker': 215 * KB,
   'segmentation-lazy/objectSegmentation.worker': 208 * KB,
   'segmentation-lazy/promptSegmentation.worker': 208 * KB,
+  // 2026-12-30: new; the stronger cut-out model with the script of its runtime, loaded after the person's yes.
+  'segmentation-lazy/strongCutter.worker': 208 * KB,
   'worker-lazy/areaMask.worker': 5 * KB,
   'worker-lazy/askStarterThumbnailEncode.worker': 4 * KB,
   'worker-lazy/autoLensCorrection.worker': 8 * KB,

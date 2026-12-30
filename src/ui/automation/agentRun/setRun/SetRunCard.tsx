@@ -5,8 +5,7 @@ import { energyView } from '@/ui/primitives/energy';
 import { EnergyMark } from '@/ui/primitives/energyMark';
 
 import type { Lacks } from '@/lib/shell/askLacks';
-import { isEngineOff } from '@/ui/canvas/ask-face-lazy/cutterHere';
-import { isSubjectObjectModelOnDevice } from '@/ui/canvas/cutout-finder/subjectObjectFinder';
+import { isEngineOff, keepSpare, lacksModel } from '@/ui/canvas/ask-face-lazy/cutterHere';
 
 import { atOnceHere } from './atOnceHere';
 import { LACKS_HANDS, setNeeds } from './fetchLacks';
@@ -31,10 +30,14 @@ export function SetRunCard({ job }: { readonly job: SetRunJob }) {
     if (!waits) return undefined;
     let isHere = true;
     setLacks(null);
-    void Promise.all([isSubjectObjectModelOnDevice().then((isHere) => !isHere), isEngineOff()]).then(([model, engine]) => { if (isHere) setLacks({ model, engine }); });
+    void Promise.all([lacksModel(true), isEngineOff()]).then(([model, engine]) => { if (isHere) setLacks({ ...model, engine }); });
     return () => { isHere = false; };
   }, [trouble, waits]);
-  const drop = (): void => closeSetRun(job), send = (click: { readonly type: string }): void => { if (lacks) void job.send(needs ? (onStep, signal) => LACKS_HANDS.bring(lacks, click, onStep, signal) : undefined); }, said = trouble ? <p role="alert" className={LINE}>{trouble}</p> : null;
+  const drop = (): void => closeSetRun(job), send = (click: { readonly type: string }): void => { if (lacks) void job.send(needs ? (onStep, signal) => LACKS_HANDS.bring(lacks, click, onStep, signal) : undefined); }, sendWithout = (click: { readonly type: string }): void => {
+    if (!lacks) return;
+    keepSpare(!trouble);
+    void job.send(lacks.engine ? (onStep, signal) => LACKS_HANDS.bring({ model: false, engine: true }, click, onStep, signal) : undefined);
+  }, without = needs?.without ? <button type="button" data-set-run-without="true" className={`${looks.quiet} justify-self-center`} onClick={sendWithout}>{needs.without}</button> : null, said = trouble ? <p role="alert" className={LINE}>{trouble}</p> : null;
   return <section aria-label={COPY.region} aria-busy={show === 'working'} data-set-run-card={show} className="grid min-w-0 grid-cols-1 gap-3 rounded-panel bg-panel-raised p-3 animate-pop-in">
     {show === 'card' ? <>
       <p data-set-run-title="true" className={`${LINE} font-medium`}>{COPY.title(job.photos.length, project)}</p>
@@ -46,6 +49,7 @@ export function SetRunCard({ job }: { readonly job: SetRunJob }) {
       {said}
       <div data-ask-pill-avoid="true" className="grid gap-1">
         <button type="button" data-set-run-send="true" className={`${looks.primary} w-full`} disabled={!lacks} onClick={send}>{needs?.send ?? (isUnderWay ? COPY.goOn : COPY.send)}</button>
+        {without}
         <button type="button" className={`${looks.quiet} justify-self-center`} onClick={drop}>{COPY.back}</button>
       </div>
     </> : show === 'working' ? <>
@@ -63,6 +67,7 @@ export function SetRunCard({ job }: { readonly job: SetRunJob }) {
       {show === 'stopped' && needs ? <p data-set-run-needs="true" className={LINE}>{needs.words}</p> : null}
       {show === 'stopped' ? <div data-ask-pill-avoid="true" className="flex flex-wrap items-center gap-2">
         <button type="button" data-set-run-send="true" className={looks.primary} disabled={!lacks} onClick={send}>{needs?.send ?? COPY.goOn}</button>
+        {without}
         <button type="button" className={looks.control} onClick={drop}>{COPY.drop}</button>
       </div> : null}
     </>}

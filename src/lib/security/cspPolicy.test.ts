@@ -10,6 +10,7 @@ import { PROMPT_OBJECT_MODEL } from '@/lib/segmentation/promptObjectModel';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import { FILL_MODEL_FILE } from '@/lib/segmentation/fillModel';
 import { LARGE_FILL_FILE } from '@/lib/segmentation/largeFillModel';
+import { STRONG_MODEL_FILE, STRONG_RUNTIME_FILE } from '@/lib/segmentation/strongCutterModel';
 import {
   AGENTIC_CONNECT_SOURCES,
   buildCspHeaderValue,
@@ -36,6 +37,8 @@ const MODEL_CONNECT_SOURCES = [
   'https://huggingface.co/litert-community/SAM2.1-Hiera-Tiny-Mask-Decoder/resolve/8378b56235cbf6e4d74b487c1536e528b0d8c017/prompt_encode_const.bin',
   'https://huggingface.co/litert-community/MI-GAN-512-Places2-LiteRT/resolve/75d4375ae01baaf0451bd97a9034bd0c2ba1e6de/migan_fp16.tflite',
   'https://huggingface.co/michaelgold/big-lama/resolve/98ab7cface89a594b381f32fc7a9f2cae3f91ccc/big-lama.safetensors',
+  'https://huggingface.co/ZhengPeng7/BiRefNet-V2_lite-DIS5K/resolve/d7cd1a5619e74af544957590039dcc3268f68eab/onnx/model.onnx',
+  'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort-wasm-simd-threaded.jspi.wasm',
   'https://us.aws.cdn.hf.co',
 ];
 
@@ -64,6 +67,7 @@ describe('CSP build modes', () => {
     ]);
     expect(MODEL_CONNECT_SOURCES[4]).toBe(FILL_MODEL_FILE.url);
     expect(MODEL_CONNECT_SOURCES[5]).toBe(LARGE_FILL_FILE.url);
+    expect(MODEL_CONNECT_SOURCES.slice(6, 8)).toEqual([STRONG_MODEL_FILE.url, STRONG_RUNTIME_FILE.url]);
     expect(STANDALONE_CONNECT_SOURCES).toEqual(["'self'", ...MODEL_CONNECT_SOURCES]);
     expect(buildCspHeaderValue('standalone')).not.toContain('openai');
     expect(buildCspHeaderValue('standalone')).not.toContain('supabase');
@@ -104,7 +108,7 @@ describe('CSP build modes', () => {
     // stay an enumeration of exact origins.
     const connect = cspDirectives('agentic').find((directive) => directive.name === 'connect-src');
     expect(connect?.values).not.toContain('https:');
-    expect(connect?.values).toHaveLength(11);
+    expect(connect?.values).toHaveLength(13);
   });
 
   it('leaves the standalone and hosted policies byte-identical when agentic exists', () => {

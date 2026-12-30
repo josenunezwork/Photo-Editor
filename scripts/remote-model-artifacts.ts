@@ -11,9 +11,13 @@ export const APPROVED_REMOTE_MODEL_ARTIFACTS: Readonly<Record<string, string>> =
     'ef53f8dca69e5ce29629441128322c4d9a0a527b2a043703e0ab497f2463c25f',
   'https://huggingface.co/michaelgold/big-lama/resolve/98ab7cface89a594b381f32fc7a9f2cae3f91ccc/big-lama.safetensors':
     '326ae1889b92d07c8819c35eaf561f8b290d057536eeb12524b72997f31005ec',
+  'https://huggingface.co/ZhengPeng7/BiRefNet-V2_lite-DIS5K/resolve/d7cd1a5619e74af544957590039dcc3268f68eab/onnx/model.onnx':
+    '76ab71c2558d9cc77f53b63724edcd2bf7a42da8eeda48abc41b3332d42e8a52',
+  'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort-wasm-simd-threaded.jspi.wasm':
+    'b89a3efceeb6df2ba29a66fef59f48fd7b7c22a62af54c3cfe05e63863a07fd5',
 });
 export const REMOTE_MODEL_ROOT = 'segmentation-lazy/';
-const REMOTE_MODEL_URL = /https?:\/\/[^\s"'`<>]+?\.(?:tflite|onnx|task|safetensors|bin)(?:[/?#][^\s"'`<>]*)?(?=$|[\s"'`<>])/gu;
+const REMOTE_MODEL_URL = /https?:\/\/[^\s"'`<>]+?\.(?:tflite|onnx|task|safetensors|bin|wasm)(?:[/?#][^\s"'`<>]*)?(?=$|[\s"'`<>])/gu;
 
 export function evaluateRemoteModelArtifacts(artifacts: Readonly<Record<string, string>>): string[] {
   const errors: string[] = [];

@@ -287,7 +287,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
   };
   /** Asked once in a turn. A look alone needs the engine, a cut the model; both are offered together. */
   const getReady = async (what: 'cut' | 'draw' | 'look', signal: AbortSignal): Promise<boolean> => {
-    const isCut = what === 'cut', lacks: Lacks = { model: isCut && await lacksModel(), engine: seen?.isEngineOff === true && await isEngineOff(), ...(what === 'draw' ? { draws: true } : {}) };
+    const isCut = what === 'cut', cutter = isCut ? await lacksModel() : { model: false }, lacks: Lacks = { ...cutter, engine: !cutter.hasSpare && seen?.isEngineOff === true && await isEngineOff(), ...(what === 'draw' ? { draws: true } : {}) };
     if (!lacks.model && (isCut || !lacks.engine)) return true;
     const isHere = await provide(lacks, (plan) => { offered = lacks; return pressed(plan, signal).finally(() => { offered = null; }); }, (words) => { if (!signal.aborted) send({ kind: 'saying', words }); }, signal);
     if (isHere && lacks.engine && seen) seen = { ...seen, isEngineOff: false };
@@ -319,7 +319,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     goWithout() {
       if (!priced || !offered || !seen) return;
       declineLacks(offered);
-      if (!offered.model || !now) { priced(null); return; }
+      if (!offered.model || offered.hasSpare || !now) { priced(null); return; }
       // In the click itself, for the words are sent once more, without the photo tools.
       const { isFirstThree, over } = now;
       isByHand = true; seen = { ...seen, photos: null, hasEyes: over !== null && !offered.engine };

@@ -8,6 +8,7 @@ import { chainCan, engineAsk, enginePaint, type ChainCan } from '@/lib/automatio
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
+import type { SalientObjectProbability } from '@/lib/segmentation/salientObjectModel';
 import type { Lacks } from '@/lib/shell/askLacks';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import type { Document } from '@/model/Document';
@@ -27,15 +28,23 @@ async function drawsOnceOn(): Promise<Pick<ChainCan, 'by' | 'paint'>> {
 
 /** What is missing here and can be had is offered once a wish needs it (photoRoad.ts). After Not Now a wish goes the plain way. */
 export async function photoToolsCan(hasClaude: boolean, signal: AbortSignal): Promise<PhotoToolsCan> {
-  const [can, isOff, model] = await Promise.all([chainCan(signal), isEngineOff(), lacksModel()]), canStart = !can.ask && isOff && hasClaude, lacks: Lacks = { model, engine: canStart };
+  const [can, isOff, model] = await Promise.all([chainCan(signal), isEngineOff(), lacksModel()]), canStart = !can.ask && isOff && hasClaude, lacks: Lacks = { ...model, engine: canStart };
   return { ...can, ...(canStart ? await drawsOnceOn() : {}), ask: (can.ask || canStart) && !isDeclined(lacks), isEngineOff: canStart };
+}
+
+/** By the stronger cut-out model, where it is here. Null: the one of before is asked. */
+async function strongFound(source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array }, signal: AbortSignal): Promise<SalientObjectProbability | null> {
+  try {
+    const { isStrongHere, strongSegment } = await import('@/ui/canvas/segmentation-lazy/strongCutterClient');
+    return await isStrongHere() ? await strongSegment(source, signal) : null;
+  } catch { signal.throwIfAborted(); return null; }
 }
 
 export const photoPorts = async (canPaint: boolean, by?: PhotoToolsCan['by']): Promise<ToolPorts> => ({
   ask: engineAsk, sam: await samCutFinder(), cut: cutOutAside(),
   ...(canPaint ? by ? { by, paint: (one, signal) => enginePaint({ ...one, by }, signal) } : { paint: enginePaint } : {}),
   async cutout({ data, height, width }, signal) {
-    const found = await nativeSegment('isnet', { width, height, rgba: new Uint8Array(data) }, { signal })
+    const found = await strongFound({ width, height, rgba: new Uint8Array(data) }, signal) ?? await nativeSegment('isnet', { width, height, rgba: new Uint8Array(data) }, { signal })
       ?? await pageObjectSegmentation().model(signal).segmentObject({ width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }).catch(() => { signal.throwIfAborted(); return null; });
     if (!found) throw new NoAnswer('The cut-out model on this Mac did not answer.');
     return coverAside(found, { width, height });
