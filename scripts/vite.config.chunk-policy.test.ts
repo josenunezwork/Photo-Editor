@@ -1104,6 +1104,8 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'desktop-host', match: 'exact', path: 'src/ui/dialogs/accounts/useDesktopAccounts.ts' },
   { chunk: 'desktop-host', match: 'exact', path: 'src/ui/dialogs/accounts/desktopAccountsActions.ts' },
   { chunk: 'desktop-host', match: 'exact', path: 'src/ui/dialogs/accounts/accountsCopy.ts' },
+  { chunk: 'desktop-host', match: 'exact', path: 'src/ui/dialogs/accounts/AskWayChoice.tsx' },
+  { chunk: 'desktop-host', match: 'exact', path: 'src/ui/dialogs/accounts/askWayChoiceCopy.ts' },
   { chunk: 'desktop-host', match: 'exact', path: 'src/ui/layout/SystemMenuFileRows.tsx' },
   { chunk: 'desktop-host', match: 'exact', path: 'src/ui/layout/shareFinishedPhoto.ts' },
   { chunk: 'desktop-host', match: 'exact', path: 'src/ui/layout/systemMenu.ts' },

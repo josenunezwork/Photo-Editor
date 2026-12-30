@@ -5,6 +5,7 @@ import { isRecord } from '@/lib/guards';
 import { GeneralImageModelTurnError, type GeneralImageModelTurnFailureReason } from '@/lib/automation/generalImage/errors';
 import type { GeneralImageModelRequest, GeneralImageModelUsage, GeneralImageProposal } from '@/lib/automation/generalImage/types';
 import { generalImageModelInputParts, prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
+import { LIMIT_SENTENCE } from './claudePlanLimit';
 
 export const CLAUDE_CLI_DEFAULT_MODEL = 'claude-fable-5-2';
 const ACKNOWLEDGEMENT = 'Structured output provided successfully';
@@ -174,9 +175,6 @@ function limitRecord(value: unknown): Readonly<{ window: string; refused: boolea
 function cliOwnWords(event: Record<string, unknown>, message: Record<string, unknown>): boolean {
   return message.model === '<synthetic>' || [event.error, event.api_error, message.error].some(value => value !== undefined && value !== null);
 }
-
-/** The sentences the CLI writes for a used-up plan; a server throttle ("not your usage limit") starts with none of them. */
-const LIMIT_SENTENCE = /^(?:you['\u2019]ve (?:hit|reached) your (?:[^.\n]{0,60} )?limit\b|you['\u2019]re out of (?:extra usage|usage credits)\b|your org(?:anization)? is out of usage\b|(?:claude (?:ai |code )?)?usage limit reached\b)/i;
 
 export function parseClaudeStream(raw: string, model: string) {
   let item: Record<string, unknown> | null = null;

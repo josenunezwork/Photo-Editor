@@ -132,6 +132,7 @@ export async function createDesktopPlatformHost(bridge: DesktopBridge): Promise<
       : null,
     memory: has('memory') ? Object.freeze({ limits: call('memory.limits') }) : null,
     ai: has('ai') ? Object.freeze({ list: call('ai.list'), run: call('ai.run'), cancel: call('ai.cancel'), onWrote: (listener: (piece: DesktopEventTable['ai.wrote']) => void) => subscribe(bridge, 'ai.wrote', listener) }) : null,
+    askWay: has('keys') ? Object.freeze({ state: call('askWay.state'), choose: call('askWay.choose'), saveKey: call('askWay.saveKey'), forgetKey: call('askWay.forgetKey'), testKey: call('askWay.testKey'), ask: call('askWay.ask'), cancel: call('askWay.cancel'), onWrote: (listener: (piece: DesktopEventTable['askWay.wrote']) => void) => subscribe(bridge, 'askWay.wrote', listener) }) : null,
     photos: has('photos') ? Object.freeze({ pick: call('photos.pick'), next: call('photos.next') }) : null,
     login: has('login') ? Object.freeze({ get: call('login.get'), set: call('login.set') }) : null,
     accounts: has('accounts')

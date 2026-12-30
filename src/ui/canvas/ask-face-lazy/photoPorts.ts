@@ -5,6 +5,7 @@ import { coverAside } from '@/lib/automation/askSet/coverAside';
 import { cutOutAside } from '@/lib/automation/cutTool/cutOutAside';
 import { samCutFinder } from '@/lib/automation/cutTool/samCutFinder';
 import { chainCan, engineAsk, enginePaint, type ChainCan } from '@/lib/automation/generalImage/chainClient';
+import { KEY_ASKS } from '@/lib/automation/askWay/askByKey';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
@@ -29,7 +30,12 @@ async function drawsOnceOn(): Promise<Pick<ChainCan, 'by' | 'paint'>> {
 }
 
 /** What is missing here and can be had is offered once a wish needs it (photoRoad.ts). After Not Now a wish goes the plain way. */
-export async function photoToolsCan(hasClaude: boolean, signal: AbortSignal): Promise<PhotoToolsCan> {
+export async function photoToolsCan(hasClaude: boolean, signal: AbortSignal, byKey = false): Promise<PhotoToolsCan> {
+  if (byKey) {
+    // Looks go from the shell; only a picture by the image model still needs the engine.
+    const [can, isOff, model] = await Promise.all([chainCan(signal), isEngineOff(), lacksModel()]), isCutDeclined = isDeclined({ ...model, engine: false });
+    return { ...can, ...(isOff ? await drawsOnceOn() : {}), asks: KEY_ASKS, ask: !isCutDeclined, isEngineOff: isOff, isCutDeclined };
+  }
   const [can, isOff, model] = await Promise.all([chainCan(signal), isEngineOff(), lacksModel()]), canStart = !can.ask && isOff && hasClaude, lacks: Lacks = { ...model, engine: canStart };
   return { ...can, ...(canStart ? await drawsOnceOn() : {}), ask: (can.ask || canStart) && !isDeclined(lacks), isEngineOff: canStart, isCutDeclined: (can.ask || canStart) && isDeclined({ ...lacks, engine: false }) };
 }
@@ -52,8 +58,8 @@ const coverOr = (found: SalientObjectProbability | null, size: Pick<Pixels, 'hei
   return coverAside(found, size);
 };
 
-export const photoPorts = async (canPaint: boolean, by?: PhotoToolsCan['by'], asks?: number): Promise<ToolPorts> => ({
-  ask: engineAsk, ...(asks === undefined ? {} : { asks }), sam: await samCutFinder(), cut: cutOutAside(),
+export const photoPorts = async (canPaint: boolean, by?: PhotoToolsCan['by'], asks?: number, looks: ToolPorts['ask'] = engineAsk): Promise<ToolPorts> => ({
+  ask: looks, ...(asks === undefined ? {} : { asks }), sam: await samCutFinder(), cut: cutOutAside(),
   ...(canPaint ? by ? { by, paint: (one, signal) => enginePaint({ ...one, by }, signal) } : { paint: enginePaint } : {}),
   async fill({ data, height: h, width: w }, state, signal) {
     const made = await runSelectionFillWorker(createSelectionFillWorker, { kind: 'texture', region: { x: 0, y: 0, w, h }, pixels: data.slice(), state }, { signal, idea: 'if-here' });

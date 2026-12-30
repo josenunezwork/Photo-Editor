@@ -16,5 +16,5 @@ const RUNAWAY = 6;
 /** Who looks at what is handed in is no step of the work. */
 export const isStep = ({ for: what, words }: Pick<ModelAsk, 'for' | 'words'>): boolean => what === 'desk' && words.startsWith(FIRST_WORDS);
 
-export const takeHardRoad = ({ about, ask, canPaint, page, ...task }: Omit<DeskTask, 'freshEye' | 'limits' | 'model' | 'talk'> & { readonly ask: ChainPorts['ask']; readonly canPaint: boolean; readonly about: ProgramTask }): Promise<DeskEnd> =>
-  takeDesk({ ...task, page: deskPage(DESK, page, canPaint, about), model: 'large', stronger: 'lead', talk: talkInWords(ask), limits: { usd: RUNAWAY, ms: DESK_MINUTES * 60_000, steps: DESK_STEPS } });
+export const takeHardRoad = ({ about, ask, canPaint, leftUsd, page, ...task }: Omit<DeskTask, 'freshEye' | 'limits' | 'model' | 'talk'> & { readonly ask: ChainPorts['ask']; readonly canPaint: boolean; readonly about: ProgramTask; /** With the person's key: what is left of the most that the card named. */ readonly leftUsd?: number }): Promise<DeskEnd> =>
+  takeDesk({ ...task, page: deskPage(DESK, page, canPaint, about), model: 'large', /** With a key only models are asked whose price is known (askWay.ts). */ ...(leftUsd === undefined ? { stronger: 'lead' as const } : {}), talk: talkInWords(ask), limits: { usd: leftUsd === undefined ? RUNAWAY : Math.max(leftUsd, 0.001), ms: DESK_MINUTES * 60_000, steps: DESK_STEPS } });

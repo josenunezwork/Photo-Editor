@@ -21,6 +21,8 @@ export interface WriterGear {
 
 const GEARS: Readonly<Record<string, WriterGear>> = {
   claude: { model: 'claude-sonnet-5-6', name: 'Claude Sonnet', next: { model: 'claude-opus-5-6', name: 'Claude Opus' }, effort: 'low', look: 'never' },
+  // With the person's own key: only models with a price in KEY_PRICES (askWay.ts), so no larger one.
+  'claude-key': { model: 'claude-sonnet-5-6', name: 'Claude Sonnet', effort: 'low', look: 'never' },
 };
 const OTHERS: WriterGear = { look: 'never' };
 

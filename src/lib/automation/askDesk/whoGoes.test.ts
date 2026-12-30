@@ -62,9 +62,9 @@ describe('roadOrDesk', () => {
 
 describe('a picture that has to be paid', () => {
   /** The road itself, whose writer answers with these programs, and whoever looks finds no kitchen. */
-  const roadWith = (programs: string[], memory = newMemory()) => (agree: PassJob['agree']): Promise<RoadEnd> => takeRoad({
+  const roadWith = (programs: string[], memory = newMemory(), cutter: PassJob['cutOut'] = thing) => (agree: PassJob['agree'], watched: (one: PassJob['cutOut']) => PassJob['cutOut'] = (one) => one): Promise<RoadEnd> => takeRoad({
     wish: 'The mug in a kitchen', files, lists: '', page: 'THE PAGE', task: { words: 'The mug in a kitchen', about: 'a.jpg: photo', pictures: 1 }, pictures: [], memory, run, agree,
-    photo: (name) => Promise.resolve(photos[name] ?? null), cutOut: thing, ports: { ask: ({ page }) => Promise.resolve({ usd: 0, ms: 1, text: JSON.stringify(page === WALK_PAGE ? { asked: [{ what: 'the kitchen', see: 'it is only darker', ok: false }], stands: [], whole: [{ see: 'x', ok: true }], first: { see: 'x', ok: true } } : { close: [] }) }), cutout: vi.fn(), paint: () => Promise.reject(new Error('This was paid.')) },
+    photo: (name) => Promise.resolve(photos[name] ?? null), cutOut: watched(cutter), ports: { ask: ({ page }) => Promise.resolve({ usd: 0, ms: 1, text: JSON.stringify(page === WALK_PAGE ? { asked: [{ what: 'the kitchen', see: 'it is only darker', ok: false }], stands: [], whole: [{ see: 'x', ok: true }], first: { see: 'x', ok: true } } : { close: [] }) }), cutout: vi.fn(), paint: () => Promise.reject(new Error('This was paid.')) },
     imagine: async (_, ports, signal) => { await ports.paint!({} as never, signal); return { ok: false, usd: 0, say: '' }; },
     signal: new AbortController().signal, glance: () => Promise.resolve({ words: 'It answered.', pictures: [] }), look: 'always', jpeg: () => Promise.resolve(new Uint8Array(2)), onStage: () => undefined,
     write: () => Promise.resolve(`\`\`\`js\n${programs.shift()!}\n\`\`\``),
@@ -85,5 +85,19 @@ describe('a picture that has to be paid', () => {
   it('is not offered either when nobody can lead at the desk: that is what is said', async () => {
     await expect(go('The mug in a kitchen', roadWith([DRAWS]), () => Promise.reject(new NoAnswer('off')))).rejects.toThrow('off');
     await expect(go('Remove the tag', roadWith([DRAWS]), () => Promise.reject(new NoAnswer('off')))).rejects.toThrow('off');
+  });
+
+  const CUTS = "const photo = await readPicture('a.jpg'); let cup; try { cup = await cutOut(photo, 'the mug', [2, 2, 40, 40]); } catch { for (let at = 0; at < 6000; at += 4) photo.data[at] = 60; cup = photo; } savePicture(cup, 'new.png'); answer({say: 'By hand.'});";
+  it('goes there at once with a cut-out that was refused, and its small writer mends none; where nobody leads it does', async () => {
+    const cutter = vi.fn(() => Promise.resolve({ ok: false as const, usd: 0, isRefused: true as const, say: 'cutOut could not get “the mug” whole and alone. A handle is missing.' })), programs = [CUTS, CUTS];
+    const desk = vi.fn((handed: string) => { expect(handed).toContain('A handle is missing.'); return Promise.resolve(end('desk')); });
+    expect((await go('Der Becher freigestellt', roadWith(programs, newMemory(), cutter), desk)).outcome.answer?.say).toBe('desk');
+    expect([desk.mock.calls.length, programs.length, cutter.mock.calls.length]).toEqual([1, 1, 1]);
+    // What the box alone was wrong for is for the writer: no finder was asked.
+    const misplaced = vi.fn(() => Promise.resolve({ ok: false as const, usd: 0, say: 'The box holds nothing.' })), idle = vi.fn(() => Promise.resolve(end('desk')));
+    await go('Der Becher freigestellt', roadWith([CUTS, CUTS, CUTS], newMemory(), misplaced), idle).catch(() => null);
+    expect(misplaced).toHaveBeenCalled();
+    const alone = await go('Der Becher freigestellt', roadWith([CUTS, CUTS, CUTS], newMemory(), cutter), () => Promise.reject(new NoAnswer('off')));
+    expect(alone.outcome.answer?.say).toContain('could not be cut out cleanly');
   });
 });

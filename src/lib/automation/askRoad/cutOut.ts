@@ -233,5 +233,5 @@ export const cutOut: CutOut = async ({ box, photo, words: given }, ports, signal
   const ways = isNear ? `What it found is not lost: the same call with \`{rough: true}\` after the box gives it as a mask.${wrong.length ? ` Measured: ${toldWrong(wrong, photo)}.` : ''} Mend it there: take off what is too much (\`without\` a flood, a color, an outline), \`join\` what is missing (a rough cutOut of that part in a small box), then \`cut\`. Not \`traced\`: an outline of the whole by eye is worse. ${askThem}`
     : isBought ? 'Its outline is paid for and is not bought again: other words or another box give the same one back. If the look was wrong, ask once more with words for just what lies inside; if it was right, let `imagine` change the photo first, and `answer` say what is missing.'
       : `Go the free ways first: once more with a box with all of it and a little ground on every side, and words that name what belongs to it; then \`traced(photo, name, seen(photo, points))\`, your own outline of it. ${askThem}`;
-  return { ok: false, usd, ...(rough ? { nearly: { ...rough, wrong } } : {}), say: `${head} ${why.join(' Then: ')} ${ways}` };
+  return { ok: false, usd, isRefused: true, ...(rough ? { nearly: { ...rough, wrong } } : {}), say: `${head} ${why.join(' Then: ')} ${ways}` };
 };

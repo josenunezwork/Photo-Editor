@@ -151,6 +151,11 @@ describe('the desk', () => {
     await takeDesk({ ...one, freshEye: eye(rim), onStands: ({ isUnseen, outcome }) => { stood.push(`${outcome.results.length.toString()}${isUnseen ? ' unseen' : ''}`); } });
     expect(stood).toEqual(['1 unseen', '1 unseen', '1']);
   });
+  it('says of a remark of its own that it may be no fault, and takes the same picture again as it is', async () => {
+    const advice = 'List it in black only if you stock it.', { heard, task: one } = task([show, call('finish', { ...done, open: advice }), call('finish', { ...done, say: `It is darker. ${advice}` })], kept('result', 120)), end = await takeDesk({ ...one, freshEye: eye() });
+    expect(wordsOf(heard[2]!.at(-1))).toMatch(/nothing was found against it but what you say yourself: List it[^]*with the same picture/iu);
+    expect([end.turns, end.outcome.answer?.say, end.doubts, end.outcome.results.length]).toEqual([3, `It is darker. ${advice}`, [], 1]);
+  });
   it('keeps the good picture of one photo when only that of the other is handed in again', async () => {
     let level = 150;
     const two = { pictures: [{ kept: 'one', as: 'a.jpg' }, { kept: 'two', as: 'b.jpg' }], say: 'Both.' }, only = { pictures: [{ kept: 'two', as: 'b.jpg' }], say: 'The second again.' }, looks = [{ of: 'one' }, { of: 'two' }];
