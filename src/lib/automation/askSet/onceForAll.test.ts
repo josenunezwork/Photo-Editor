@@ -6,7 +6,7 @@ import { mended } from '@/lib/automation/askDesk/forAll';
 import type { Talk } from '@/lib/automation/askDesk/talk';
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 
-import { backIn, onceForAll, type OnceHands } from './onceForAll';
+import { backIn, inShort, onceForAll, type OnceHands } from './onceForAll';
 import type { RunOne } from './types';
 import { oddOnesIn, unlikeOf } from './unlike';
 
@@ -72,6 +72,12 @@ describe('a wish worked out once for many photos', () => {
   it('reads numbers that are there, and takes no words for a yes', () => {
     expect(backIn('Here: {"back": [{"n": 2, "why": "a rim"}, {"n": 9}]}', 8)).toEqual(new Map([[2, 'a rim']]));
     expect(backIn('All are fine.', 8)).toBeNull();
+  });
+
+  it('says on a tile what is to be looked at, in whole sentences', () => {
+    expect(inShort(['The foot was traced by hand. Look at it.', `${'x'.repeat(150)}.`])).toBe('The foot was traced by hand. Look at it.');
+    expect(inShort(['word '.repeat(60)])).toMatch(/word …$/u);
+    expect(inShort([])).toBe('');
   });
 
   it('takes the lines that change in place of the whole program, all of them or none', () => {

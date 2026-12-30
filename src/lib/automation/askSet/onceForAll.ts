@@ -64,6 +64,14 @@ export function backIn(text: string, count: number): Map<number, string> | null 
   } catch { return null; }
 }
 
+/** For a person, on a small tile: the first of it, in whole sentences. */
+export const inShort = (doubts: readonly string[], most = 180): string => {
+  const all = doubts.flatMap((one) => one.trim().split(/(?<=[.!?])\s+/u)).filter(Boolean), [first = ''] = all;
+  let said = first.length > most ? `${first.slice(0, most).replace(/\s+\S*$/u, '')} …` : first;
+  for (const one of all.slice(1)) { if (said.length + one.length + 1 > most) break; said = `${said} ${one}`; }
+  return said;
+};
+
 type MadeOne = Extract<RunOne, { made: object }>;
 /** What stands for one photo: its picture, and what its program or a script says against it. */
 interface Stands { readonly one: MadeOne; readonly doubt: string }
@@ -181,10 +189,10 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
       const end = await takeDesk({
         ...work, wish: words, files: [name], lists: listed, photo: (one) => Promise.resolve(one === name ? own : null), memory: newMemory(), signal, limits: ONCE_LIMITS.mend, run: (program, tools, desk) => hands.run(program, [name], tools, desk), onTurn: hands.onTurn && ((line) => { hands.onTurn!(`${name} ${line}`); }),
         ...(was ? { beside: { lies: [{ name: 'result', pixels: was }] } } : {}),
-        handed: `This photo is one of a set of ${files.length.toString()}, and one program did them all. ${was ? `What it made of this one lies here as \`result\`. Whoever looked over the set sent it back: ${why}. Look there first, enlarged; mend that alone, in few steps, and keep all that is right.` : `It made nothing of this one: ${why}`} It must look like the others of its set: the same colors, ground, shadow, margins and size as the program gives them at its top. A \`run\` here may use its parts, with \`keep\` for \`savePicture\` and without \`answer\`.\nIts note: ${set.note}\n\`\`\`js\n${set.program}\n\`\`\``,
+        handed: `This photo is one of a set of ${files.length.toString()}, and one program did them all. ${was ? `What it made of this one lies here as \`result\`. Whoever looked over the set sent it back: ${why}. Look there first, enlarged; mend that alone, in few steps, and keep all that is right.` : `It made nothing of this one: ${why}`} It must look like the others of its set: the same colors, ground, shadow, margins and size as the program gives them at its top. You have this one alone on purpose, and somebody else holds it beside the others: \`open\` names only a place in this picture that the owner should look at, in one short plain sentence, and is empty when there is none. A \`run\` here may use its parts, with \`keep\` for \`savePicture\` and without \`answer\`.\nIts note: ${set.note}\n\`\`\`js\n${set.program}\n\`\`\``,
       }).catch((error: unknown) => { goesOn(); if (isOverPrice(error) || error instanceof NoAnswer) return null; throw error; }), one = end?.outcome.results.find((made) => made.kind === 'picture');
       if (!end || one?.kind !== 'picture') return;
-      const doubts = [...end.looks.flatMap(({ doubts: all }) => (all === null ? [NOBODY_LOOKED] : all.map(({ why: seen }) => seen))), ...end.doubts], say = doubts.join('; ').slice(0, 300), kept: MadeOne = { made: { name, facts: null, kept: await hands.keep(name, key.slice(0, 8), { width: one.width, height: one.height, data: new Uint8ClampedArray(one.bytes.buffer, one.bytes.byteOffset, one.bytes.byteLength) as Uint8ClampedArray<ArrayBuffer> }) }, say };
+      const doubts = [...end.looks.flatMap(({ doubts: all }) => (all === null ? [NOBODY_LOOKED] : all.map(({ why: seen }) => seen))), ...end.doubts], say = inShort(doubts), kept: MadeOne = { made: { name, facts: null, kept: await hands.keep(name, key.slice(0, 8), { width: one.width, height: one.height, data: new Uint8ClampedArray(one.bytes.buffer, one.bytes.byteOffset, one.bytes.byteLength) as Uint8ClampedArray<ArrayBuffer> }) }, say };
       stands.set(name, { one: kept, doubt: say });
       verdicts.set(name, say);
       await record.put(key, kept);
