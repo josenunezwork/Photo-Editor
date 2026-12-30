@@ -1,0 +1,29 @@
+/** Which Ask takes a typed sentence while the new Ask is on: `earlier` is the Ask panel's own way (docs/adr/draft-askdoor.md). No model is asked for it. */
+export type WhichAsk = 'new' | 'earlier' | 'wait';
+
+/** Read right before the sentence goes. What only the panel understands (undo, export, a set, a question about its own work) it has taken before. */
+export interface AskSentenceFacts {
+  /** The setting is on and an AI account that could do the work is connected. */
+  readonly isOn: boolean;
+  /** The person pressed for the earlier Ask with these words. */
+  readonly wantsEarlier: boolean;
+  /** A button of the panel, which says itself what it does. */
+  readonly isPicked: boolean;
+  /** The panel works on something, or a draft, a set or a picture of its own waits for an answer. */
+  readonly isFollowUp: boolean;
+  /** The person painted a mark in the panel, or added an image there. */
+  readonly hasMarkOrImage: boolean;
+  /** The panel does it on this Mac at once: nothing is sent, nothing is paid. */
+  readonly isServedHere: boolean;
+  /** The words name the image engine or a command of the app. */
+  readonly namesItsOwnWay: boolean;
+  /** An open photo, or photos of a project: there is something to do it with. */
+  readonly hasPhoto: boolean;
+  /** The bar of the new Ask works, or its result waits for Keep. */
+  readonly isBarBusy: boolean;
+}
+
+export function whichAsk(facts: AskSentenceFacts): WhichAsk {
+  if (!facts.isOn || !facts.hasPhoto || facts.wantsEarlier || facts.isPicked || facts.isFollowUp || facts.hasMarkOrImage || facts.isServedHere || facts.namesItsOwnWay) return 'earlier';
+  return facts.isBarBusy ? 'wait' : 'new';
+}

@@ -125,10 +125,7 @@ import { AskExperience } from '@/ui/automation/agentRun/creative/partner/AskExpe
 import {
   cancelAskAreaPendingRequest,
   rebindAskMarkedAreaAfterKeep,
-  clearAskMarkedArea,
-  setAskAreaToolMode,
-  isAskMarkedArea,
-  askAreaMarkRoot,
+  clearAskMarkedArea, setAskAreaToolMode, isAskMarkedArea, askAreaMarkRoot,
   resolveActiveAskArea,
   subscribeAskAreaPendingRequestComplete,
   getAskAreaRawState,
@@ -186,6 +183,7 @@ import type { Command } from '@/state/history';
 import { useAskSetFixIngress } from './useAskSetFixIngress';
 import { useAskWorkspaceIngress } from './useAskWorkspaceIngress';
 import { useAskInitialRequest, type AskInitialRequest } from './useAskInitialRequest';
+import { useNewAskDoor } from './useNewAskDoor';
 import { afterNextPaint } from './afterNextPaint';
 import { openAskSamplePhoto } from './askSamplePhoto';
 import { bringBackAskDraft, useAskDraftUndo, type AskDiscardedDeviceDraft, type AskHeldDraft } from './useAskDraftUndo';
@@ -2321,6 +2319,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     canReturn: () => discardedDraft.held() !== null, bringBack: () => bringBackDraft() !== null, isReturning: () => restoringRef.current,
   });
   const setRun = useSetRun(() => photosMeant(false));
+  const newAskDoor = useNewAskDoor({ box: draft.text, photo: currentDocumentId, photosMeant: () => photosMeant(false), commands: () => commandCatalog.getCommands(), servesHere: text => onDeviceServes(text) || hand.takes(text),
+    hasOwnWork: () => draftWaits || liveEngineKeep || generalImageOpen || hand.running !== null || acknowledgedRef.current !== null || askSet.view.open && !askSet.view.settled, view, say: line => { if (mounted.current) setFailure(line); }, emptyBox: (sent) => { if (mounted.current && draftRef.current.text === sent) changeDraft({ text: '', context: null }); } });
   const askInput: typeof onInput = (input, scopeSettled, expectedSession) => {
     localFrameAttempt.current?.abort();
     // Words that mean an added image, with none to go, stay in the box.
@@ -2441,10 +2441,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         const rawCompiled = readAskSetRequest(input.text, { hasOpenDocument: currentDocumentId !== null, availableSetCount: effectiveSetCount });
         const compiled = usableSetRequest(rawCompiled, input.text);
         if (compiled) { void askSet.startSetDraft(compiled, recordSetSubmission(input.text, compiled.engineStepWords === null)); return { code: 'accepted' as const }; }
-        if (rawCompiled) return replyWithoutEdit(input, ASK_UNREADABLE_REPLY);
+        if (rawCompiled && newAskDoor.which(input.text, pickedInput.current !== null) === 'earlier') return replyWithoutEdit(input, ASK_UNREADABLE_REPLY);
       }
       // "Download the photos" on a project page: the turn is recorded, and its button opens the project's own Export.
       if (projectWorkspace && currentDocumentId === null && sureCommands(commandCatalog.getCommands(), input.text).some(isSwitchedProjectCommandTwin)) return replyWithoutEdit(input, ASK_UNREADABLE_REPLY);
+      const which = newAskDoor.which(input.text, pickedInput.current !== null); if (which !== 'earlier') return newAskDoor.take(input.text, which);
       if (askSet.view.open && askSet.view.settled) askSet.close();
       if (generalImageTasksAvailable && !generalImageOpen && currentDocumentId && (isExplicitImageEngineRequest(input.text) || isGlassRealismEdit(input.text))) {
         retireInitialRequest();
@@ -2871,8 +2872,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
    * while typing. `engineTurnCloses` reads them as they would go once a discarded result's open turn ends. A project look revision is mirrored by its pure reading only; a page that then refuses it
    * (`port.revise` false) lets the press fall through, which no label can know beforehand.
    */
-  const engineSendFor = (text: string, engineTurnCloses = false, draftKept = false): 'explicit' | 'perspective' | 'usual' | null => {
-    if (!generalImageTasksAvailable || generalImageOpen && !engineTurnCloses) return null;
+  const engineSendFor = (...words: Parameters<typeof sendWayFor>) => { const way = sendWayFor(...words); return way === 'new-ask' ? null : way; };
+  const sendWayFor = (text: string, engineTurnCloses = false, draftKept = false): 'explicit' | 'perspective' | 'usual' | 'new-ask' | null => {
+    if (!generalImageTasksAvailable && !newAskDoor.isOn || generalImageOpen && !engineTurnCloses) return null;
     if (parsePhotoTriageRequest(text) !== null || isHoldWhy(text) || isAskKeepConfirmation(text)
       || (hasProjectWorkspace && askProjectExportRequest(text) !== null)
       || (hasProjectThread && askProjectLookRevision(currentAskProject()?.id, text) !== null)
@@ -2888,6 +2890,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       const effectiveSetCount = Math.max(availableSet.availableCount, detectAvailableAskSetContext().availableCount);
       if (effectiveSetCount > 0 && readAskSetRequest(text, { hasOpenDocument: currentDocumentId !== null, availableSetCount: effectiveSetCount }) !== null) return null;
     }
+    if (newAskDoor.which(text) !== 'earlier') return 'new-ask'; if (!generalImageTasksAvailable) return null;
     if (currentDocumentId && (isExplicitImageEngineRequest(text) || isGlassRealismEdit(text))) return 'explicit';
     if (hand.takes(text)) return null;
     // `askInput`'s two steps below take a first request only: a steer of the draft in view is answered on this device,
@@ -3029,7 +3032,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const attachedImageRoute = !draftHasWords || generalImageOpen || projectScopeId ? null
     : sendRoute === 'device' && generalImageTasksAvailable && engineRequestIsRemoval(draft.text) ? null : sendRoute;
   const keepsDraftFirst = draftWaits && draftHasWords && onePicture.makes(draft.text) && engineSendFor(draft.text, false, true) === 'usual';
-  const routeLine = askRouteLine({
+  const routeLine = newAskDoor.isOn && draftHasWords && sendWayFor(draft.text) === 'new-ask' ? newAskDoor.line : askRouteLine({
     onePicture: keepsDraftFirst ? 'keeps-draft' : onePicture.route(draft.text, draftHasWords && sendRoute === 'engine' && !generalImageOpen, enginePicture),
     hasWords: draftHasWords,
     route: sendRoute,

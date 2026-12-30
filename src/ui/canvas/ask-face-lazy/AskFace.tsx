@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 import { nextAskFace, NOTHING_ASKED, type AskFaceEvent, type AskFaceNow, type AskRoad, type AskRoadRun, type AskSends, type AskWish } from '@/lib/automation/askFace/askFace';
+import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions/personRecolorWords';
 import { PROGRAM_BOX_LIMITS } from '@/lib/automation/programBox/programBox';
 import { useEditorStore } from '@/state/editorStore';
 import { AskLivePlaces } from '@/ui/canvas/ask-live-lazy/AskLivePlaces';
@@ -42,10 +43,10 @@ function useAskFace(): readonly [AskFaceNow, (event: AskFaceEvent | { readonly k
  * Ask as one place: one bar under the photo that says one thing at a time; everything else is seen on the photo itself, or on
  * the files, which lie over the canvas as on a light table. `road` does the work (askFace.ts).
  */
-export function AskFace({ firstWish, onAlive, onClose, onOlder, road }: { readonly road: AskRoad; /** Hears whether there is work in it: then no other wish takes its place. */ readonly onAlive?: (isAlive: boolean) => void; /** Opens the window with the saved buttons, with these words in it. */ readonly onOlder?: (wish: string) => void; /** Words the person has said already. */ readonly firstWish: string; readonly onClose: (isKept: boolean) => void }) {
-  const host = document.getElementById('canvas-workspace'), openId = useEditorStore(state => state.document?.id ?? null);
+export function AskFace({ at, firstFiles = null, firstWish, onAlive, onClose, onEarlier, onOlder, onUnsaid, road }: { readonly road: AskRoad; /** Where the bar lies: over the photo when it is not said. */ readonly at?: HTMLElement | null; readonly firstFiles?: readonly File[] | null; /** Gives these words to the Ask panel's own way and closes the bar; in words: why it cannot. */ readonly onEarlier?: (wish: string) => string | null; /** Hears the words that stood in the bar unsent when it went. */ readonly onUnsaid?: (wish: string) => void; /** Hears whether there is work in it: then no other wish takes its place. */ readonly onAlive?: (isAlive: boolean) => void; /** Opens the window with the saved buttons, with these words in it. */ readonly onOlder?: (wish: string) => void; /** Words the person has said already. */ readonly firstWish: string; readonly onClose: (isKept: boolean) => void }) {
+  const host = at ?? document.getElementById('canvas-workspace'), openId = useEditorStore(state => state.document?.id ?? null);
   const [now, send] = useAskFace(), run = useRef<AskRoadRun | null>(null), root = useRef<HTMLElement>(null), isOpened = useRef(true), isGone = useRef(false), lookedAt = useRef<string | null>(null), chooser = useRef<HTMLInputElement>(null);
-  const [wish, setWish] = useState(firstWish), [files, setFiles] = useState<readonly File[] | null>(null), [pictures, setPictures] = useState(true), [showsSent, setShowsSent] = useState(false);
+  const [wish, setWish] = useState(firstWish), [files, setFiles] = useState(firstFiles), [pictures, setPictures] = useState(true), [showsSent, setShowsSent] = useState(false);
   /** Undefined while it is still looking. */
   const [sends, setSends] = useState<AskSends | null | undefined>(undefined), [about, setAbout] = useState<string | null>(null);
   const [reply, setReply] = useState(''), [answered, setAnswered] = useState<ReadonlySet<number>>(new Set()), [left, setLeft] = useState(NONE), [trouble, setTrouble] = useState<string | null>(null), [saving, setSaving] = useState<string | null>(null), [closes, setCloses] = useState(false), [height, setHeight] = useState(0), [earlier, setEarlier] = useState(filesLeftBehind);
@@ -54,6 +55,10 @@ export function AskFace({ firstWish, onAlive, onClose, onOlder, road }: { readon
 
   // Gone without a question, because its photo was closed or the app went elsewhere: files that lie nowhere else are offered by the next one.
   useEffect(() => { isGone.current = false; return () => { isGone.current = true; run.current?.leave(); run.current = null; }; }, []);
+  const unsaid = useRef({ wish: '', onUnsaid }), wasGiven = useRef(false);
+  unsaid.current = { wish: phase === 'say' ? wish.trim() : '', onUnsaid };
+  // A moment later: a bar that is only put up again at once has not gone.
+  useEffect(() => () => queueMicrotask(() => { const { onUnsaid: hear, wish: words } = unsaid.current; if (isGone.current && !wasGiven.current && words !== '') hear?.(words); }), []);
   useEffect(() => hearOfLeftBehind(more => setEarlier(all => [...all, ...more])), []);
   useEffect(() => { const hold = (event: BeforeUnloadEvent): void => { if (run.current?.holds()) event.preventDefault(); }; window.addEventListener('beforeunload', hold); return () => window.removeEventListener('beforeunload', hold); }, []);
   const isAlive = phase !== 'say';
@@ -86,6 +91,8 @@ export function AskFace({ firstWish, onAlive, onClose, onOlder, road }: { readon
   const back = () => { run.current?.drop(); run.current = null; again(); send(null); };
   /** One step back, from a price or a question: to what is in hand, or else to the words. */
   const aside = () => { if (!run.current?.holds()) { back(); return; } setReply(''); send({ kind: 'agreed' }); run.current.stop(); };
+  const toEarlier = () => { const refusal = onEarlier?.(wish.trim()) ?? null; if (refusal !== null) { setTrouble(refusal); return; } wasGiven.current = true; run.current?.drop(); run.current = null; onClose(false); };
+  const earlierButton = onEarlier && wish.trim() !== '' && !isUndressingWish(wish) ? <button className={BUTTON_SECONDARY} onClick={toEarlier} title={COPY.earlierSays} type="button">{COPY.earlier}</button> : null;
   const throwAway = () => { run.current?.drop(); run.current = null; onClose(false); };
   const ask = () => {
     const words = wish.trim();
@@ -145,6 +152,7 @@ export function AskFace({ firstWish, onAlive, onClose, onOlder, road }: { readon
         </div>
         <div className="flex items-center gap-2">
           <p className={`${SMALL} min-w-0 flex-1 text-secondary`} role="status">{sends === undefined ? COPY.looking : sends === null ? COPY.nobody : <>{sends.short} {COPY.priceFirst} <button aria-expanded={showsSent} className="focus-ring rounded underline underline-offset-2 hover:text-primary" onClick={() => setShowsSent(shows => !shows)} type="button">{COPY.showSent}</button></>}{onOlder ? <> <button className="focus-ring rounded underline underline-offset-2 hover:text-primary" onClick={() => onOlder(wish.trim())} type="button">{COPY.older}</button></> : null}</p>
+          {sends === null ? earlierButton : null}
           <button className={BUTTON_SECONDARY} onClick={() => { if (files) setFiles(null); else chooser.current?.click(); }} title={files ? COPY.photo : undefined} type="button">{files ? <>{COPY.someFiles(files.length)}<X aria-hidden="true" className="h-3 w-3" /></> : COPY.files}</button>
           <button className={BUTTON_ASK} disabled={wish.trim() === '' || !sends || (!files && !openId)} onClick={ask} type="button">{COPY.ask}</button>
           <input accept={PROGRAM_BOX_FILES} className="hidden" data-ask-face-files="true" multiple onChange={(event) => { const chosen = [...event.target.files ?? []]; event.target.value = ''; choose(chosen); }} ref={chooser} type="file" />
@@ -170,7 +178,7 @@ export function AskFace({ firstWish, onAlive, onClose, onOlder, road }: { readon
       ) : null}
       {phase === 'plans' && plan?.files !== undefined ? field(COPY.still, COPY.send, () => still(reply)) : null}
       {phase === 'asks' ? <><p className={LINE} role="status">{live.line}</p>{field(COPY.answer, COPY.send, () => still(reply))}</> : null}
-      {phase === 'ended' ? <div className="flex items-center gap-2"><p className="min-w-0 flex-1 text-[13px] leading-[18px]" role="status">{live.line}{now.spentUsd > 0 ? <span className={`numeric ${SMALL} block text-secondary`}>{COPY.paid(now.spentUsd)}</span> : null}</p><button className={BUTTON_SECONDARY} data-ask-face-first="true" onClick={back} type="button">{COPY.again}</button></div> : null}
+      {phase === 'ended' ? <div className="flex items-center gap-2"><p className="min-w-0 flex-1 text-[13px] leading-[18px]" role="status">{live.line}{now.spentUsd > 0 ? <span className={`numeric ${SMALL} block text-secondary`}>{COPY.paid(now.spentUsd)}</span> : null}{trouble ? <span className="block" role="alert">{trouble}</span> : null}</p>{live.end === 'gave up' ? earlierButton : null}<button className={BUTTON_SECONDARY} data-ask-face-first="true" onClick={back} type="button">{COPY.again}</button></div> : null}
       {isDone && closes ? <div className="flex items-center gap-2"><p className={`${LINE} flex-1`} role="alert">{trouble ?? COPY.notKept}</p><button className={BUTTON_SECONDARY} onClick={throwAway} type="button">{COPY.throwAway}</button><button className={BUTTON_PRIMARY} data-ask-face-first="true" onClick={() => setCloses(false)} type="button">{COPY.back}</button></div> : null}
       {isDone && !closes ? <>
         <div className="flex items-center gap-2">
