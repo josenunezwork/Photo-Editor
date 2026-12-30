@@ -795,6 +795,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askSet/keptCuts.ts',
     'src/lib/automation/askSet/knowCutAside.ts',
     'src/lib/automation/askSet/lookAtCut.ts',
+    'src/lib/automation/askSet/mostLost.ts',
     'src/lib/automation/askSet/photoFacts.ts',
     'src/lib/automation/askSet/setPorts.ts',
     'src/ui/automation/agentRun/setRun/setCutters.ts',

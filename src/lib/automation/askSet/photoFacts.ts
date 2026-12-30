@@ -1,4 +1,5 @@
 /** What the device knows of one photo before anything is asked: the product alone, whether it is whole, the light on it, and whether the photo has a place in a set. */
+import { regions } from '@/lib/automation/agent/creativePartner/regions/paperOfPhoto';
 import { lifted } from '@/lib/automation/askChain/lifted';
 import { boxOf, cut, cutCover, scaled, sized } from '@/lib/automation/askChain/picture';
 import { stepsTo } from '@/lib/automation/askChain/stepsTo';
@@ -8,7 +9,7 @@ import { BY_GROUND } from './byGround';
 import type { ProductCut } from './productCut';
 
 import { isMostLost } from './mostLost';
-import { luma, measureSetPhoto, tintOf } from './measure';
+import { fewer, luma, measureSetPhoto, offBy, tintOf } from './measure';
 import type { Box, NotForSet, Own, PhotoFacts, Pixels, Rgb, SetFacts, Size } from './types';
 
 const SOLID = 128;
@@ -20,27 +21,15 @@ const FILLS = 0.9;
 const UNSURE = 0.22;
 
 /** The parts of a mask, the largest first, as lists of pixels. */
-function partsOf(cover: Uint8Array, width: number): Uint32Array[] {
-  const seen = new Uint8Array(cover.length), front = new Uint32Array(cover.length), out: Uint32Array[] = [];
-  for (let start = 0; start < cover.length; start += 1) {
-    if (seen[start] || cover[start]! < SOLID) continue;
-    let end = 1;
-    front[0] = start; seen[start] = 1;
-    for (let at = 0; at < end; at += 1) {
-      const p = front[at]!, x = p % width;
-      for (const q of [x > 0 ? p - 1 : -1, x < width - 1 ? p + 1 : -1, p - width, p + width]) if (q >= 0 && q < cover.length && !seen[q] && cover[q]! >= SOLID) { seen[q] = 1; front[end++] = q; }
-    }
-    out.push(front.slice(0, end));
-  }
-  return out.sort((a, b) => b.length - a.length);
-}
+const partsOf = (cover: Uint8Array, width: number): number[][] => regions((p) => cover[p]! >= SOLID, cover.keys(), width, cover.length).sort((a, b) => b.length - a.length);
 
+/** A part that reaches the edge of the photo. */
+const isAtEdge = (part: number[], width: number, count: number): boolean => part.some((p) => p % width === 0 || p % width === width - 1 || p < width || p >= count - width);
 /** Parts are found on a mask no larger than this: a speck that is not seen there is none. */
 const LOOKED = 900;
 /** Without specks. What is small but lies at the product, or is one of several like it, stays. */
 export function withoutBits(cover: Uint8Array, width: number): { readonly cover: Uint8Array; readonly pieces: number } {
-  const height = cover.length / width, step = Math.max(1, Math.ceil(Math.max(width, height) / LOOKED)), wide = Math.ceil(width / step), small = new Uint8Array(wide * Math.ceil(height / step));
-  for (let p = 0; p < small.length; p += 1) small[p] = cover[Math.min(height - 1, Math.floor(p / wide) * step + (step >> 1)) * width + Math.min(width - 1, p % wide * step + (step >> 1))]!;
+  const height = cover.length / width, step = Math.max(1, Math.ceil(Math.max(width, height) / LOOKED)), wide = Math.ceil(width / step), small = fewer(cover, width, wide, Math.ceil(height / step), 1 / step);
   const parts = partsOf(small, wide), [first] = parts;
   if (!first) return { cover, pieces: 0 };
   const box = { left: wide, top: wide * height, right: 0, bottom: 0 };
@@ -78,12 +67,11 @@ const BRIGHTER = 60;
 const GAP = 0.02;
 /** Fills what is no opening. `ground`: the color around the product, when it is one color. `isClosed`: somebody has seen that nothing in the product is open. */
 export function withoutFalseHoles(cover: Uint8Array, photo: Pixels, ground: Rgb | null, isClosed = false): Uint8Array {
-  const { height, width } = photo, by = Math.min(1, LOOKED / Math.max(width, height)), wide = Math.max(1, Math.round(width * by)), high = Math.max(1, Math.round(height * by)), { data } = sized(photo, { width: wide, height: high }), small = new Uint8Array(wide * high), isIn = new Uint8Array(wide * high);
-  for (let p = 0; p < small.length; p += 1) small[p] = cover[Math.min(height - 1, Math.floor((Math.floor(p / wide) + 0.5) / by)) * width + Math.min(width - 1, Math.floor((p % wide + 0.5) / by))]!;
+  const { height, width } = photo, by = Math.min(1, LOOKED / Math.max(width, height)), wide = Math.max(1, Math.round(width * by)), high = Math.max(1, Math.round(height * by)), { data } = sized(photo, { width: wide, height: high }), small = fewer(cover, width, wide, high, by), isIn = new Uint8Array(wide * high);
   const fill = (p: number): void => { isIn[p] = 1; small[p] = 255; }, open = (): Uint8Array => small.map((v) => 255 - v);
   if (isClosed) {
     const gap = Math.round(LOOKED * GAP), near = stepsTo((p) => small[p]! >= SOLID, wide, high, gap + 1), shut = Uint8Array.from(near, (steps) => (steps > gap ? 255 : 0));
-    for (const part of partsOf(shut, wide)) if (!part.some((p) => p % wide === 0 || p % wide === wide - 1 || p < wide || p >= shut.length - wide)) for (const p of part) shut[p] = 0;
+    for (const part of partsOf(shut, wide)) if (!isAtEdge(part, wide, shut.length)) for (const p of part) shut[p] = 0;
     const inside = stepsTo((p) => shut[p]! > 0, wide, high, gap + 1);
     for (let p = 0; p < small.length; p += 1) if (inside[p]! > gap && small[p]! < 255) fill(p);
   }
@@ -100,17 +88,17 @@ export function withoutFalseHoles(cover: Uint8Array, photo: Pixels, ground: Rgb 
     }
     /** What is left of the places where `by` is passed when all that is thinner than `thick` steps to each side goes. */
     const thicker = (by: number, thick: number): ((p: number) => boolean) => { const deep = stepsTo((p) => otherBy[p]! <= by, wide, high, thick + 1), whole = stepsTo((p) => deep[p]! > thick, wide, high, thick + 1); return (p) => whole[p]! <= thick && otherBy[p]! > by; };
-    const isSeed = thicker(1, 3), isWeak = thicker(WEAK, 1), reach = stepsTo(isSeed, wide, high, REACH + 1), apart = (p: number): number => Math.max(...ground.map((v, c) => Math.abs(v - data[p * 4 + c]!)));
+    const isSeed = thicker(1, 3), isWeak = thicker(WEAK, 1), reach = stepsTo(isSeed, wide, high, REACH + 1), apart = (p: number): number => offBy(data, p, ground);
     // A glow or a soft shadow beside the thing has a hint of its hue, and far less of its color.
     const seeds = Array.from(small.keys()).filter(isSeed).map(apart).sort((l, r) => l - r), least = (seeds[Math.floor(seeds.length / 4)] ?? 0) * GLOW;
     const found = Uint8Array.from(small, (v, p) => (v < SOLID && reach[p]! <= REACH && isWeak(p) && apart(p) > least ? 255 : 0)), whole = Uint8Array.from(small, (v) => (v >= SOLID ? 1 : 0)), size = whole.reduce((sum, v) => sum + v, 0);
     /** By how much the color jumps where a part ends at the ground, in the middle of all such places. A thing has an edge; a shadow that took on some of a thing's color fades out. */
-    const sharpness = (part: Uint32Array): number => {
+    const sharpness = (part: number[]): number => {
       const isPart = new Set(part), jumps: number[] = [];
       for (const p of part) for (const step of [1, -1, wide, -wide]) {
         const q = p + step * 3;
         if (isPart.has(p + step) || q < 0 || q >= small.length || isPart.has(q) || small[p + step]! >= 25 || small[q]! >= 25) continue;
-        jumps.push(Math.max(...[0, 1, 2].map((c) => Math.abs(data[p * 4 + c]! - data[q * 4 + c]!))));
+        jumps.push(offBy(data, p, data.subarray(q * 4)));
       }
       return jumps.length ? jumps.sort((l, r) => l - r)[jumps.length >> 1]! : 255;
     };
@@ -126,9 +114,9 @@ export function withoutFalseHoles(cover: Uint8Array, photo: Pixels, ground: Rgb 
     for (let p = 0; p < small.length; p += 1) if (small[p]! < SOLID && reach[p]! <= REACH && around[p]! > 0.5 && (whole[p] || !isBeside(p))) fill(p);
     // Parts of what is not covered: those that reach the edge of the photo are the ground itself.
     for (const part of partsOf(open(), wide)) {
-      if (part.some((p) => p % wide === 0 || p % wide === wide - 1 || p < wide || p >= small.length - wide)) continue;
+      if (isAtEdge(part, wide, small.length)) continue;
       let off = 0;
-      for (const p of part) off += Math.max(...[0, 1, 2].map((c) => Math.abs(data[p * 4 + c]! - ground[c]!)));
+      for (const p of part) off += offBy(data, p, ground);
       if (off > part.length * OTHER) for (const p of part) fill(p);
     }
   }
@@ -219,7 +207,7 @@ async function knowOne(name: string, print: string, given: Pixels, raw: Uint8Arr
   const wide = box.right - box.left, tall = box.bottom - box.top, part = cutCover(cover, width, box);
   let solid = 0, unsure = 0, sum = 0;
   for (let p = 0; p < part.length; p += 1) {
-    if (part[p]! >= SOLID) { solid += 1; const at = ((box.top + Math.floor(p / wide)) * width + box.left + p % wide) * 4; sum += 0.2126 * photo.data[at]! + 0.7152 * photo.data[at + 1]! + 0.0722 * photo.data[at + 2]!; }
+    if (part[p]! >= SOLID) { solid += 1; const at = ((box.top + Math.floor(p / wide)) * width + box.left + p % wide) * 4; sum += luma(photo.data.subarray(at) as unknown as Rgb); }
     if (part[p]! > 25 && part[p]! < 230) unsure += 1;
   }
   if (solid < width * height * 0.002) return none('nothing');

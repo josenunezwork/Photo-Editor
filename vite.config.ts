@@ -662,6 +662,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'menu-rare-request-words', match: 'exact', path: 'src/lib/command/requestNormalizer.ts' },
   // The check of a wish for what is not made here: every road to a model asks it, and none needs the rest of Ask's rules for that.
   { chunk: 'menu-rare-wish-check', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/personRecolorWords.ts' },
+  // Ask's panel and the new Ask's own code both load this chunk already.
+  { chunk: 'menu-rare-wish-check', match: 'exact', path: 'src/lib/automation/askFace/editBefore.ts' },
   // One turn of the person's own AI program: recorded automations and Ask's programs both take it.
   { chunk: 'menu-rare-own-ai-turn', match: 'exact', path: 'src/lib/automation/provider/desktopCliProviderTurn.ts' },
   { chunk: 'menu-rare-request-words', match: 'exact', path: 'src/lib/command/spokenNumbers.ts' },
