@@ -31,7 +31,8 @@ wrong ones called done 9 before, 5 after. Two of those five were refused before.
 **Memory.** As the runtime comes, a run holds 5 GB of graphics memory, and the next one can come on top while the card lags behind.
 So its buffers are given back as soon as they are free (`storageBufferCacheMode: 'lazyRelease'`), only 4 steps wait on the card at
 a time instead of 16 (`maxNumPendingDispatches`), and a set cuts three photos at once, as with IS-Net. The cuts stay the same.
-A set of 20 photos then holds 6.0 GB at the most in the Mac app, all its processes together; before these it held 8.1 GB.
+Each time the stronger one is asked, IS-Net gives its memory back if it lies idle after other work of the page. A set of 20 photos in the Mac app then holds 6.8 GB
+at the most, all processes of the app together, and 6.3 GB while it cuts; with IS-Net alone it is 6.8 GB as well.
 
 **Weak.** Things of one kind that lie against each other are still cut as one. White on white can lose a border. The backbone of
 the model is under Meta's DINOv3 licence. A set does not ask IS-Net again for a photo the new one refused. Two windows hold the
