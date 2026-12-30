@@ -3,9 +3,10 @@
  * what was found there. All else stays on the road, as quick and as cheap as it was.
  *
  * The English patterns are a free shortcut for plain words and never the last word: what they miss, in whatever language, goes on all the
- * same when the road doubts it, or when its small writer wants a picture that costs money. Whether a picture has to be generated is for the
+ * same when the road doubts it, when a cut-out is refused there, or when its small writer wants a picture that costs money. Whether a picture has to be generated is for the
  * model that leads at the desk, after its own look (DESK.md); nobody is asked for money before that.
  */
+import type { CutOut } from '@/lib/automation/askRoad/contract';
 import type { PassJob, Paying } from '@/lib/automation/askRoad/passes';
 import type { RoadEnd } from '@/lib/automation/askRoad/road';
 import { WriterError } from '@/lib/automation/program/writeProgram';
@@ -47,8 +48,8 @@ export function doubtsIn({ doubts, looks, outcome }: Pick<RoadEnd, 'doubts' | 'l
 }
 const MOST_HANDED = 6000;
 const wantedOf = ({ of, tool, words }: Paying): string => `- It wanted an image model, which costs money, ${tool === 'cutOut' ? 'to find the edge of' : 'to draw'} “${words}” in ${of}. Nobody was asked to pay for that. Whether it is needed is for you to decide.`;
-/** For the desk, in words: the program that was tried and what was wrong, and the pictures it wanted to have paid. */
-const handedOf = (end: RoadEnd | null, wanted: readonly Paying[]): string => [...wanted.map(wantedOf), ...(end ? [...doubtsIn(end).map((one) => `- ${one}`), `Its program, of which nothing is kept:\n${end.program}`] : [])].join('\n').slice(0, MOST_HANDED);
+/** For the desk, in words: the program that was tried and what was wrong, the pictures it wanted to have paid, and what the finders could not get. */
+const handedOf = (end: RoadEnd | null, wanted: readonly Paying[], refused: readonly string[]): string => [...wanted.map(wantedOf), ...refused.map((say) => `- ${say}`), ...(end ? [...doubtsIn(end).map((one) => `- ${one}`), `Its program, of which nothing is kept:\n${end.program}`] : [])].join('\n').slice(0, MOST_HANDED);
 
 /** Somebody else's mark, or words that are not true: refused for that, it is no failure that another way could cure. What was tried first and did not work was not refused for that, whatever the words sound like. */
 const NOT_ALLOWED = /watermark|©|copyright|trademark|(?:else['’]s|other|another) (?:\w+ ){0,2}(?:brand|shop|maker|name|logo|mark|company)|belongs? to|not (?:yours|true)|untrue|invented|false claim|mislead|counterfeit|\baward|test mark|earlier price/iu;
@@ -56,33 +57,43 @@ export const isForbidden = ({ memory, outcome }: Pick<RoadEnd, 'memory' | 'outco
 
 /** Thrown where the short way would show a price. A `WriterError`, so that what it had made before is still handed on. */
 class WantsPicture extends WriterError { constructor() { super('failed'); this.name = 'WantsPicture'; } }
+/** Thrown where a cut-out is refused: a small writer that mends its mask seldom gets the edge right, and pays for each try. */
+class CutRefused extends WriterError { constructor() { super('failed'); this.name = 'CutRefused'; } }
 
 export interface Ways {
   readonly wish: string;
   readonly signal: AbortSignal;
   /** The short way, with this `agree` in place of the question to the person. It throws: a plain no would count as the person's own, and the desk could not ask any more. */
-  readonly road: (agree: PassJob['agree']) => Promise<RoadEnd>;
+  readonly road: (agree: PassJob['agree'], /** What the road's cutter is to go through. */ watched: (cutOut: CutOut) => CutOut) => Promise<RoadEnd>;
   /** `first`: what the road made already, when it made something. */
   readonly desk: (handed: string, first: RoadEnd | null) => Promise<Weighed & { readonly isCutOff?: boolean }>;
 }
 export async function roadOrDesk({ desk, road, signal, wish }: Ways): Promise<RoadEnd> {
-  const mustEnd = (error: unknown): boolean => signal.aborted || isOver(error), wanted: Paying[] = [];
-  /** Null: it came to a picture that has to be paid, and had made nothing before. */
-  const short = (): Promise<RoadEnd | null> => road(({ pictures }) => { wanted.push(...pictures); return Promise.reject(new WantsPicture()); }).catch((error: unknown) => { if (error instanceof WantsPicture && !signal.aborted) return null; throw error; });
+  const mustEnd = (error: unknown): boolean => signal.aborted || isOver(error), wanted: Paying[] = [], refused: string[] = [];
+  const watched = (cutOut: CutOut): CutOut => async (...given) => { const made = await cutOut(...given); if (made.ok || !made.isRefused) return made; refused.push(made.say); throw new CutRefused(); };
+  /** Null: it came to a picture that has to be paid or to a cut-out that was refused, and had made nothing before. `isAlone`: nobody leads at the desk, so the writer mends what it can. */
+  const short = (isAlone: boolean): Promise<RoadEnd | null> => road(({ pictures }) => { wanted.push(...pictures); return Promise.reject(new WantsPicture()); }, isAlone ? (cutOut) => cutOut : watched)
+    .catch((error: unknown) => { if ((error instanceof WantsPicture || error instanceof CutRefused) && !signal.aborted) return null; throw error; });
   if (hardKind(wish)) {
     // Nobody there to lead, or it broke: the short way is still open, but not for money.
     try { return await desk('', null); } catch (error) {
       if (mustEnd(error)) throw error;
-      const made = await short();
+      const made = await short(true);
       if (!made) throw error;
       return made;
     }
   }
-  const first = await short();
-  if (first && ((!wanted.length && !doubtsIn(first).length) || isForbidden(first))) return first;
+  const first = await short(false);
+  if (first && ((!wanted.length && !refused.length && !doubtsIn(first).length) || isForbidden(first))) return first;
   const hasFirst = first !== null && first.outcome.results.length > 0;
   // What is done already is never lost with the desk.
-  const second = await desk(handedOf(first, wanted), hasFirst ? first : null).catch((error: unknown) => { if (mustEnd(error) || !first) throw error; return null; });
+  const second = await desk(handedOf(first, wanted, refused), hasFirst ? first : null).catch(async (error: unknown) => {
+    if (mustEnd(error)) throw error;
+    if (first) return null;
+    const alone = refused.length ? await short(true) : null;
+    if (!alone) throw error;
+    return alone as Weighed & { readonly isCutOff?: boolean };
+  });
   if (!first || !second) return (second ?? first)!;
   // Of two that made nothing the one that looked closer has the last word, unless it only ran out of time.
   if (!hasFirst) return second.isCutOff && !second.outcome.results.length ? first : second;
