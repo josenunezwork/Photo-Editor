@@ -95,7 +95,6 @@ The same name in different places. The full path tells them apart.
 ## Mechanical vocabulary
 
 Comments may use these words without explaining them; any other special word is explained on first use in the file.
-`npm run comments:check` reads this table.
 
 | Word | What it means |
 | --- | --- |

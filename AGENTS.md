@@ -51,8 +51,7 @@ docs/HOSTED_DEPLOYMENT.md first.
 - Before blaming anyone for a failure, reproduce it alone and at baseline in a throwaway worktree.
 - Treat every claim in a spec or brief as a hypothesis; record deviations in the spec.
 - In the large hot files make small edits and never reformat.
-- Comments say what a reader cannot infer: the mechanism and the wrong edit it prevents. State a
-  contract once, at its declaration.
+- Write no comment unless it stops a wrong edit that code, types and tests would not. No history, dates or numbers of decisions.
 - Copy says things the way a person would. Delete destroys; Remove detaches.
 - When a pin or menu diff appears, ask whether you meant to change identity or danger class.
 - Plans, work orders, specs, reports and pictures of a check stay in `.tmp/`, never in git. A page goes into `docs/` only

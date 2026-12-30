@@ -24,7 +24,7 @@ export type ReferenceKind = 'anchor' | 'path' | 'npm-run';
 export interface ReferenceViolation {
   file: string;
   kind: ReferenceKind;
-  /** Stable text recorded in the backlog, e.g. `path src/foo.ts`. */
+  /** Stable text recorded in the backlog, e.g. `path src/<file>.ts`. */
   key: string;
 }
 
