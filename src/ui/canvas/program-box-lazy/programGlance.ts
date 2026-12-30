@@ -2,9 +2,8 @@
 
 import type { ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
 import { lookAtFiles, lookAtOutcome, wordsInFiles, type Look, type LookTools } from '@/lib/automation/program/programLook';
-import { SEEN_EDGE } from '@/lib/automation/programBox/kit/photoTools';
 import { oneLine } from '@/lib/automation/programBox/fileNames';
-import { asData } from '@/lib/automation/programBox/seenWords';
+import { asData, SEEN_EDGE } from '@/lib/automation/programBox/seenWords';
 import { encodeInWorker } from '@/lib/export/encoderWorker';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import type { Document } from '@/model/Document';

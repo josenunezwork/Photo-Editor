@@ -21,9 +21,8 @@ import { askInLanes, eyesOf, seenAgain, takeRoad, type RoadEnd, type RoadJob } f
 import { tracedByHand } from '@/lib/automation/askRoad/tracedByHand';
 import { hasCanvasSizedMaskV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
 import { isPicture, sourcesOf } from '@/lib/automation/programBox/manyNames';
-import { SEEN_EDGE } from '@/lib/automation/programBox/kit/photoTools';
 import { ProgramBoxError, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
-import { wholeList } from '@/lib/automation/programBox/seenWords';
+import { SEEN_EDGE, wholeList } from '@/lib/automation/programBox/seenWords';
 import { oneLine } from '@/lib/automation/programBox/fileNames';
 import type { ProgramBoxPort, ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 import type { ProgramTask } from '@/lib/automation/program/programTask';

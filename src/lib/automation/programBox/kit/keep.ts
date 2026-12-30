@@ -23,9 +23,11 @@ const oneOf = ({ data }: Picture): Uint8Array => { const out = new Uint8Array(da
 
 const photoOf = (mask: Mask): Picture | null => (mask as unknown as { photo?: Picture }).photo ?? null;
 
-export function keepFor(folder: KitFolder): { readonly keep: (name: string, value: unknown) => void; readonly kept: (name: string) => Promise<unknown> } {
+/** `mayStandIn`: whether this program was handed a stand-in for something that is not made yet. */
+export function keepFor(folder: KitFolder, mayStandIn: () => boolean = () => false): { readonly keep: (name: string, value: unknown) => void; readonly kept: (name: string) => Promise<unknown> } {
   const now = new Map<string, unknown>();
   let count = 0;
+  const mark = (): { readonly mayStandIn?: true } => (mayStandIn() ? { mayStandIn: true } : {});
   const say = (name: string, said: KeptSaid): void => { const text = JSON.stringify(said); if (text.length > MOST_VALUE) throw new Error(`“${name}” is too long to be kept as a value. Pictures and masks are kept as pictures.`); folder.results.push({ kind: 'file', name: outName(name, count, 'json'), bytes: new TextEncoder().encode(text) }); };
   return {
     keep: (named, value) => {
@@ -35,18 +37,18 @@ export function keepFor(folder: KitFolder): { readonly keep: (name: string, valu
       if (!isPicture(value) && !isMask(value)) {
         const text = JSON.stringify(value, (_key, own: unknown) => { if (isPicture(own)) throw new Error(`Keep each picture under a name of its own: “${name}” holds several things.`); return ArrayBuffer.isView(own) && !(own instanceof DataView) ? Array.from(own as unknown as ArrayLike<number>) : own; }) as string | undefined;
         if (text === undefined) throw new Error(`“${name}” is nothing that can be kept: a picture, a number, a text, a list or an object of these.`);
-        now.set(name, JSON.parse(text)); say(name, { is: 'value', value: JSON.parse(text) as unknown });
+        now.set(name, JSON.parse(text)); say(name, { is: 'value', value: JSON.parse(text) as unknown, ...mark() });
         return;
       }
       if (isMask(value)) {
-        const { data, height, width } = value, photo = photoOf(value), of = photo && fileOf(photo);
-        now.set(name, value); say(name, { is: 'picture', facts: { left: 0, top: 0, isMask: true, ...(of ? { of } : {}) } });
+        const { data, height, width } = value, photo = photoOf(value), of = photo && fileOf(photo), wrong = value instanceof Mask ? value.wrong : [];
+        now.set(name, value); say(name, { is: 'picture', facts: { left: 0, top: 0, isMask: true, ...(of ? { of } : {}), ...(wrong.length ? { wrong } : {}), ...mark() } });
         folder.results.push({ kind: 'picture', name: outName(name, count, 'png'), width, height, quality: null, bytes: grayOf(data) });
         return;
       }
       const { data, height, width } = checkedPicture(value), { cutOff, foot, name: called } = value as Partial<KeptFacts>, step = stepOf(value), own = { ...value, data: data.slice() };
       now.set(name, step === null ? own : known(own, { step }));
-      say(name, { is: 'picture', facts: { left: Math.round(value.left || 0), top: Math.round(value.top || 0), ...(typeof foot === 'number' ? { foot } : {}), ...(Array.isArray(cutOff) ? { cutOff } : {}), ...(typeof called === 'string' ? { name: called } : {}), ...(step === null ? {} : { step }) } });
+      say(name, { is: 'picture', facts: { left: Math.round(value.left || 0), top: Math.round(value.top || 0), ...(typeof foot === 'number' ? { foot } : {}), ...(Array.isArray(cutOff) ? { cutOff } : {}), ...(typeof called === 'string' ? { name: called } : {}), ...(step === null ? {} : { step }), ...mark() } });
       folder.results.push({ kind: 'picture', name: outName(name, count, 'png'), width, height, quality: null, ...laidOn(value), bytes: new Uint8Array(data) });
       for (const sign of standingSignsOf(value)) folder.print(`${CAREFUL}in ${name} ${sign}`);
     },
@@ -61,11 +63,11 @@ export function keepFor(folder: KitFolder): { readonly keep: (name: string, valu
       if (said.is === 'value') return said.value;
       const file = `${KEPT}${found}.png`, picture = await folder.read(file);
       if (!picture || picture instanceof Uint8Array || said.is !== 'picture') throw new Error(`“${name}” cannot be read.`);
-      const { isMask: isOne, of, step, ...where } = said.facts;
+      const { isMask: isOne, mayStandIn: _, of, step, wrong, ...where } = said.facts;
       if (isOne) {
         const photo = of === undefined ? null : await folder.read(of);
         // Of a picture that nobody kept only its numbers are left: `maskOf(photo, kept)` lays them on one again.
-        return photo && !(photo instanceof Uint8Array) && of !== undefined ? new Mask(known(photo, { file: of }), oneOf(picture)) : { width: picture.width, height: picture.height, data: oneOf(picture) };
+        return photo && !(photo instanceof Uint8Array) && of !== undefined ? new Mask(known(photo, { file: of }), oneOf(picture), (wrong ?? []) as Mask['wrong']) : { width: picture.width, height: picture.height, data: oneOf(picture) };
       }
       return known({ ...picture, ...where }, step === undefined ? { file } : { step });
     },

@@ -34,11 +34,19 @@ export const placeOf = (at: readonly number[] | null | undefined, picture: Pixel
   return isEmpty(box) ? whole(picture) : box;
 };
 
-/** The rim of a mask as a thin line over what is shown, so that one sees whether it runs where the thing ends. */
-const LINE = [255, 0, 200];
+/** The rim of a mask as a thin line over what is shown, so that one sees whether it runs where the thing ends. And where it fades out farther than `FAR` pixels, a second one at its faint end: a haze that half a cover does not show. */
+const LINE = [255, 0, 200], FAINT_LINE = [0, 220, 255], HALF = 127, FAINT = 20, FAR = 2;
 function lineOver(shown: Pixels, mask: Pixels, box: Box): void {
-  const kx = (box.right - box.left) / shown.width, ky = (box.bottom - box.top) / shown.height, isIn = (x: number, y: number): boolean => { const at = ((box.top + Math.min(box.bottom - box.top - 1, Math.floor(y * ky))) * mask.width + box.left + Math.min(box.right - box.left - 1, Math.floor(x * kx))) * 4; return mask.data[at]! * mask.data[at + 3]! >= 127 * 255; };
-  for (let y = 0; y < shown.height; y += 1) for (let x = 0; x < shown.width; x += 1) if (!isIn(x, y) && ((x > 0 && isIn(x - 1, y)) || (x < shown.width - 1 && isIn(x + 1, y)) || (y > 0 && isIn(x, y - 1)) || (y < shown.height - 1 && isIn(x, y + 1)))) shown.data.set(LINE, (y * shown.width + x) * 4);
+  const kx = (box.right - box.left) / shown.width, ky = (box.bottom - box.top) / shown.height;
+  const coverAt = (x: number, y: number): number => { const u = Math.min(box.right - 1, Math.max(box.left, x)), v = Math.min(box.bottom - 1, Math.max(box.top, y)), at = (v * mask.width + u) * 4; return mask.data[at]! * mask.data[at + 3]! / 255; };
+  const column = (x: number): number => box.left + Math.floor(x * kx), line = (y: number): number => box.top + Math.floor(y * ky);
+  const draw = (least: number, color: readonly number[], isMeant: (x: number, y: number) => boolean = () => true): void => {
+    const isIn = (x: number, y: number): boolean => coverAt(column(x), line(y)) >= least;
+    for (let y = 0; y < shown.height; y += 1) for (let x = 0; x < shown.width; x += 1) if (!isIn(x, y) && ((x > 0 && isIn(x - 1, y)) || (x < shown.width - 1 && isIn(x + 1, y)) || (y > 0 && isIn(x, y - 1)) || (y < shown.height - 1 && isIn(x, y + 1))) && isMeant(column(x), line(y))) shown.data.set(color, (y * shown.width + x) * 4);
+  };
+  const isFar = (x: number, y: number): boolean => { for (let v = -FAR; v <= FAR; v += 1) for (let u = -FAR; u <= FAR; u += 1) if (coverAt(x + u, y + v) >= HALF) return false; return true; };
+  draw(FAINT, FAINT_LINE, isFar);
+  draw(HALF, LINE);
 }
 /** One view with its ruler in a dark band above and on the left; `line`: a mask of the same size whose rim is drawn over it. */
 export function ruled(from: Pixels, box: Box, edge: number, line?: Pixels): Pixels {

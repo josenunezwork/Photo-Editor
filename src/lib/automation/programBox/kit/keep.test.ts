@@ -26,3 +26,17 @@ it('gives a cut-out back with its place and its foot, a mask as a mask, and valu
   expect(mask.box).toEqual({ left: 0, top: 0, right: 5, bottom: 1 });
   await expect(kept('lid')).rejects.toThrow('Nothing is kept as “lid”. Kept are: “jar”, “spots”, “m”');
 });
+it('gives a rough cut back with the places where it is not right yet', async () => {
+  const one = after([]), wrong = [{ left: 1, top: 1, right: 3, bottom: 2, what: 'missing' as const, say: 'the photo has its edge farther out here' }];
+  keepFor(one).keep('rough', new Mask(known({ ...photo }, { file: 'a.jpg' }), new Uint8Array(24).fill(255, 0, 9), wrong));
+  expect((await keepFor(after(one.results)).kept('rough') as Mask).wrong).toEqual(wrong);
+});
+it('marks what is kept once a stand-in was handed out, and nothing before that', () => {
+  const one = after([]);
+  let isStandingIn = false;
+  const { keep } = keepFor(one, () => isStandingIn);
+  keep('before', 1);
+  isStandingIn = true;
+  keep('later', 2);
+  expect(one.results.map((made) => (made.kind === 'file' ? new TextDecoder().decode(made.bytes) : ''))).toEqual(['{"is":"value","value":1}', '{"is":"value","value":2,"mayStandIn":true}']);
+});

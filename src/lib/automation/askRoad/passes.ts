@@ -97,6 +97,8 @@ export interface PassJob {
   readonly wish: string;
   readonly run: (program: string, tools: ProgramBoxTools) => Promise<ProgramBoxOutcome>;
   readonly photo: (name: string) => Promise<Pixels | null>;
+  /** A thing that a program made itself and kept, as it lies in a photo of that size; null when it is none (askDesk/desk.ts). */
+  readonly madeThing?: (name: string, on: Size) => Thing | null;
   readonly memory: Memory;
   readonly ports: ToolPorts;
   readonly cutOut: CutOut;
@@ -272,7 +274,8 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
       if (refused) return { header: { refused } };
       // Pixels a program put together may hold a stand-in, once it was handed one.
       const standsIn = gave !== 'nothing', main = own ? { pixels: { width: own.width, height: own.height, data: new Uint8ClampedArray(own.data.buffer, own.data.byteOffset, own.data.byteLength) as Uint8ClampedArray<ArrayBuffer> }, print: await hashOf(`${own.width.toString()} ${own.height.toString()}`, own.data), said: madeOf(job.read?.() ?? []), from: job.read?.() ?? [], lifted: null } : await really(of as PictureRef);
-      const others = await Promise.all(see.map(really)), kept = await Promise.all(keep.map(really)), isReal = main !== null && !(own && standsIn) && others.every((one) => one !== null) && kept.every((one) => one?.lifted);
+      const asThing = async (ref: PictureRef): ReturnType<typeof really> => { const one = await really(ref), thing = one && !one.lifted && main && 'file' in ref ? job.madeThing?.(ref.file, main.pixels) : null; return one && thing ? { ...one, print: await hashOf(one.print, JSON.stringify(thing.box)), lifted: { thing, on: { width: main!.pixels.width, height: main!.pixels.height } } } : one; };
+      const others = await Promise.all(see.map(asThing)), kept = await Promise.all(keep.map(asThing)), isReal = main !== null && !(own && standsIn) && others.every((one) => one !== null) && kept.every((one) => one?.lifted);
       const standIn = async (): Promise<Awaited<ReturnType<ProgramBoxTools['answer']>>> => {
         if (tool !== 'cutOut') { if (gave === 'nothing') gave = 'drawing'; return { header: { same: true } }; }
         gave = 'cut-out';
@@ -281,6 +284,8 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
         const part = from ? cut(from, { left, top, right: left + width, bottom: top + height }) : { width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) };
         return { header: { left, top, width: part.width, height: part.height, foot: top + part.height, cutOff: [] }, data: bytesOf(part) };
       };
+      // What is kept there is no stand-in: no other pass makes a thing of it.
+      if (kept.some((one, n) => one && !one.lifted && 'file' in keep[n]!)) return { header: { refused: 'What is to go or to stay is no thing that lies in this photo: it needs clear pixels around it, and its place, left and top, as in the photo.' } };
       if (!isReal) { isOpen = true; return standIn(); }
       if (kept.some((one) => one!.lifted!.on.width !== main.pixels.width || one!.lifted!.on.height !== main.pixels.height)) return { header: { refused: tool === 'clear' ? 'clear takes things away from the very photo they were cut out of, and this picture has another size.' : '`keep` holds things of the very photo that imagine changes. Let imagine change that photo first, and lay it into another picture afterwards.' } };
       // What decides the answer decides the key: the place counts for a drawing, too.

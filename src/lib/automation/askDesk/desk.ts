@@ -5,6 +5,7 @@
  */
 import { blank, scaled } from '@/lib/automation/askChain/picture';
 import type { Pixels } from '@/lib/automation/askChain/types';
+import type { Thing } from '@/lib/automation/askRoad/contract';
 import { NotDrawnYet, runInPasses, type PassJob } from '@/lib/automation/askRoad/passes';
 import { isKeptName, KEPT, KEPT_LIST, nameOfOut, type KeptFacts, type KeptSaid } from '@/lib/automation/programBox/keptNames';
 import { findName } from '@/lib/automation/programBox/kit/folder';
@@ -32,6 +33,7 @@ const DIED: Readonly<Partial<Record<ProgramBoxError['code'], string>>> = {
   memory: 'It needed too much memory. Work on a part, or on a smaller copy.',
   crashed: 'It ended without a word, most likely for want of memory. Work on a part, or on a smaller copy.',
 };
+const NOT_SHARP = ', and in light blue where it goes on faintly outside of that';
 const boxText = ({ bottom, left, right, top }: ProgramBoxPlace): string => `[${[left, top, right, bottom].map(Math.round).join(', ')}]`;
 const plain = (name: string): string => name.replace(/\.(?:png|jpe?g|webp|tiff?|json)$/iu, '');
 
@@ -58,6 +60,21 @@ export class Desk {
     };
   }
 
+  /** A thing that a program made and kept, at its place in a photo of that size. */
+  private thing(name: string, on: { readonly width: number; readonly height: number }): Thing | null {
+    const one = isKeptName(name) ? this.pictures.get(plain(name.slice(KEPT.length))) : undefined;
+    if (!one || one.facts.isMask) return null;
+    const { facts: { cutOff = [], foot, left, top }, pixels } = one, box = { left, top, right: left + pixels.width, bottom: top + pixels.height };
+    if (left < 0 || top < 0 || box.right > on.width || box.bottom > on.height) return null;
+    let isClear = false;
+    for (let at = 3; at < pixels.data.length && !isClear; at += 4) isClear = pixels.data[at]! < 128;
+    return isClear ? { box, pixels, foot: foot ?? box.bottom, cutOff: cutOff as Thing['cutOff'], exact: false } : null;
+  }
+  /** Without what was kept once a stand-in was in hand: that is worth nothing when the run does not come to its end. */
+  private static sure(results: readonly ProgramBoxResult[]): ProgramBoxResult[] {
+    const doubtful = new Set(results.flatMap((one) => { if (one.kind !== 'file' || nameOfOut(one.name) === null) return []; const said = JSON.parse(new TextDecoder().decode(one.bytes)) as KeptSaid; return (said.is === 'picture' ? said.facts.mayStandIn : said.is === 'value' && said.mayStandIn) ? [one.name.slice(0, -5)] : []; }));
+    return results.filter((one) => nameOfOut('name' in one ? one.name : '') !== null && !doubtful.has(('name' in one ? one.name : '').replace(/\.(?:json|png)$/u, '')));
+  }
   /** What came out of the box, taken in; and the names of it. */
   private take(results: readonly ProgramBoxResult[]): string[] {
     const facts = new Map<string, KeptFacts>(), names: string[] = [], put = (name: string): void => { if (!names.includes(name)) names.push(name); };
@@ -102,7 +119,7 @@ export class Desk {
     for (const name of this.job.memory.prints.keys()) if (isKeptName(name)) this.job.memory.prints.delete(name);
     const photo = (name: string): Promise<Pixels | null> => (isKeptName(name) ? Promise.resolve(this.pictures.get(plain(name.slice(KEPT.length)))?.pixels ?? null) : this.job.photo(name));
     try {
-      const outcome = await runInPasses(program, { ...this.job, photo, run: (text, tools) => {
+      const outcome = await runInPasses(program, { ...this.job, photo, madeThing: (name, on) => this.thing(name, on), run: (text, tools) => {
         caught.length = 0; isStandIn = false;
         return this.job.run(text, { ...tools, answer: async (question, signal) => { const given = await tools.answer(question, signal); if (typeof given.header.refused !== 'string' && typeof given.header.step !== 'string') isStandIn = true; return given; } }, this.files((one) => { caught.push(one); }));
       } });
@@ -110,8 +127,7 @@ export class Desk {
     } catch (error) {
       if (this.job.signal.aborted || !(error instanceof ProgramBoxError) || error.code === 'cancelled') throw error;
       printed = error.printed;
-      // What was kept with a stand-in for a picture that is not made yet is worth nothing.
-      if (isStandIn || error instanceof NotDrawnYet) caught.length = 0;
+      if (isStandIn || error instanceof NotDrawnYet) caught.splice(0, caught.length, ...Desk.sure(caught));
       trouble = error.code === 'program' ? `It stopped${error.line ? ` in line ${error.line.toString()}` : ''}: ${error.detail}` : DIED[error.code] ?? `The box could not run it (${error.code}${error.detail ? `: ${error.detail}` : ''}).`;
     }
     const names = this.take(caught), gone = this.makeRoom();
@@ -148,7 +164,7 @@ export class Desk {
       try {
         const { against, at, line, of } = isRecord(one) ? one : { of: one, at: undefined, against: undefined, line: undefined }, now = await this.pictureOf(of), place = Array.isArray(at) && at.length === 4 && at.every((value) => typeof value === 'number' && Number.isFinite(value)) ? at as number[] : null, box = placeOf(place, now.pixels), where = `${now.name}, ${place ? `the place ${boxText(box)}` : `the whole, ${dimensionText(now.pixels.width, now.pixels.height)}`}`;
         const edge = all.length > 2 ? BESIDE_EDGE : VIEW_EDGE;
-        if (typeof line === 'string' && line) pictures.push({ pixels: ruled(now.pixels, box, edge, await this.lineOf(line, now.pixels)), shows: `${where}, with the rim of ${line} as a line in magenta` });
+        if (typeof line === 'string' && line) pictures.push({ pixels: ruled(now.pixels, box, edge, await this.lineOf(line, now.pixels)), shows: `${where}, with the rim of ${line} as a line in magenta${NOT_SHARP}` });
         else if (against === undefined || against === null || against === '') pictures.push({ pixels: ruled(now.pixels, box, edge), shows: where });
         else {
           const was = await this.pictureOf(against);
