@@ -13,7 +13,7 @@ const COPY = {
   versions: (names: readonly string[]) => (names.length === 1 ? `${quoted(names)} has a new version, and the one before is kept.` : `${countNoun(names.length, 'photo')} have a new version each, and the ones before are kept.`),
   photos: (names: readonly string[]) => (names.length === 1 ? `${quoted(names)} is a new photo in this project.` : `${countNoun(names.length, 'new photo')} in this project: ${quoted(names)}.`),
   why: { unsaved: 'has changes that are not saved', changed: 'was changed meanwhile', open: 'is open in another window' },
-  beside: (name: string, why: string, made: string) => `“${name}” ${why}, so it stays as it is and the result is a new photo beside it: “${made}”.`,
+  beside: (name: string, why: string, made: string) => `“${name}” ${why}, so it stays as it is. The result, made from the photo as it was saved, is a new photo beside it: “${made}”.`,
   downloads: (names: readonly string[]) => `In Downloads: ${namesOf(names, 5)}.`, undo: 'One Undo takes back what is in the project.',
 } as const;
 

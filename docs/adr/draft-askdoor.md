@@ -57,13 +57,38 @@ Decided by lane askdoor on 29 December 2026, on the owner's word "on by default 
   A selection goes along: the writer is told where it is, and only that part can change.
 - While the bar has work, other words wait in the box. Two results on one photo would hide each other.
 
-**What may now happen:** Enter in the panel's box moves the words into the bar. It sends nothing; the bar's own Ask is the consent, as before.
+**What may now happen:** Enter in the panel's box moves the words into the bar. Since the amendment below it also sends, once the box has said who gets what.
 What a project sentence would have made a paid set of the image engine opens the bar, too.
 
 **The way back:** where the new Ask gives up, or no account is there, *Use Earlier Ask* puts the same words into the panel's box. That press
 sends and pays nothing either: the panel shows its own price and has its own Send. Words that nobody sent go back to the box when the
 bar is closed or the setting is turned off.
 
-**Turned down:** sending at once from the panel's box (nobody would have read who gets what), and *Use Earlier Ask* sending by itself
+**Turned down:** sending at once from the panel's box without saying there who gets what, and *Use Earlier Ask* sending by itself
 (after a paid try it could pay a second time without a price).
 
+## Amendment: one press, and results that go back into the project
+Decided by the owner on 30 December 2026: two presses, and results of project photos in Downloads, had to go before New Ask can be on by default.
+
+**What may now happen**
+- While words that go to the new Ask stand in the panel's box, the box says who gets what, in the words of the bar. The look for it is
+  made on this Mac and sends nothing. *Look First* opens the bar without sending.
+- Enter or Ask in the box then sends at once, and exactly what that look held: the same photo or files, the same small pictures, the
+  same model (`askAhead.ts`). The consent is made in that press.
+- It opens the bar without sending, as before, when the first card was not read, when the look is not finished or found nobody, when
+  the photo or the photos are not the ones that were named, and for more than forty photos of a project.
+- A price still stops the work in the bar. Nothing is bought by the press in the box.
+- Keep puts pictures of project photos into that project (`setRun/keepAskFiles.ts`), by the way a set keeps its results: the one
+  picture of a photo is its new version, and the version before stays. A picture of several photos, of none, or one of several from
+  the same photo is a new photo. All of one Keep is one step of the project's Undo.
+- Lists and other files go to Downloads. The bar says where each went.
+- Words that nobody has sent are kept on this Mac (`gimpshop:ask-unsent-words-v1`) and are in the box again after the app was killed.
+  They go when they are sent, cleared, or New Ask is turned off, and with everything else when stored data is erased.
+
+**What still may not happen**
+- Nothing leaves that was not named before the press. A bar that is put up again never sends a second time.
+- A photo that was changed meanwhile, has unsaved changes, or is open in another window is not written over. It is named, and its
+  result is a new photo beside it.
+
+**Turned down:** choosing one of several results of a photo as its version (nobody can say which), and looking again after the press
+(it could differ from what was read).
