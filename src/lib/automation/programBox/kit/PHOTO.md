@@ -38,7 +38,7 @@ savePicture(doc.draw(), 'jar-1200.png');
 `inLight(stand(thing, {…}), photo)` a thing from one photo that is to stand in another photo, not on an even ground: as dim and as warm as things are at that place. Its shadow from what it gives
 `recolor(thing, '#2f6b46')` a thing of one color in another; its light and shade stay, and so do print and metal on it · `recolor(photo, thing, '#2f6b46')` where it stands in the photo; its light and mirror image on the ground change along, so never cut those out
 `recolor(photo, thing, '#2f6b46', {keep: [patch, '#2b3f8c']})` with all on it that is another stuff and stays to the pixel: a patch or label with its lettering, a cord, a strap, each cut out of the photo first with `cutOut` or `traced`; and a print or lettering by its color, about as you see it: its pixels are found for you. What lies beside the thing needs none
-- A part alone in a new color (stripes, letters, the ground): `change`, each pixel the new color times its own light divided by the mean light of that part. One flat color loses ribs, folds and the shadow.
+- A part alone in a new color (stripes, letters, a pattern, a lid): `recolor(photo, partOf(photo, thing, '#e2702a'), '#2f6b46')`, with what cutOut gave of the thing or a box as the place; its folds, light and edges stay. Never test the pixels yourself.
 - A new color: `recolor`, never `imagine`, and what the wish says stays on the thing goes into `keep`. One thing in several colors: `recolor` for each, then the whole pictures side by side.
 
 ## Take away and add

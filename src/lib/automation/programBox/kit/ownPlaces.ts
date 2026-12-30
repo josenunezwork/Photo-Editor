@@ -2,8 +2,11 @@
  * The picture commands as a program has them: places in a picture count from its own upper left corner, also when it was cut
  * out of another. What it remembers of the canvas (`left`, `top`) only says where doc.add puts it. Inside the kit they are places on the canvas.
  */
+import { colorsIn } from './colorsIn';
+import { fixLight as fixLightOf } from './fixLight';
 import { inset as insetOnCanvas, type Inset } from './layout';
 import { areas as areasOnCanvas, change as changeOnCanvas, checkedPicture, cut as cutOnCanvas, measure as measureOnCanvas, type Area, type Box, type Measured, type Picture } from './pictures';
+import { partOf as partIn, type Part } from './partOf';
 import { arrange as arrangeOnCanvas, evenThings, type Thing } from './things';
 
 const atZero = (picture: Picture): Picture => ({ ...checkedPicture(picture), left: 0, top: 0 });
@@ -24,7 +27,21 @@ export function cut(picture: Picture, place?: PlaceIn, how?: { round?: 'inside' 
 }
 export const change = (picture: Picture, paint: Parameters<typeof changeOnCanvas>[1]): Picture => ({ ...changeOnCanvas(atZero(picture), paint), left: picture.left, top: picture.top });
 export const areas = (picture: Picture, isPart: Parameters<typeof areasOnCanvas>[1], how?: { min?: number }): Area[] => areasOnCanvas(atZero(picture), isPart, how);
-export const measure = (picture: Picture): Measured => measureOnCanvas(atZero(picture));
+/** Of a place in it: the box is told in the count of the whole picture. */
+export function measure(picture: Picture, place?: PlaceIn): Measured & ReturnType<typeof colorsIn> {
+  const from = place === undefined || place === null ? null : boxOf(place), some = from ? atZero(cut(picture, from)) : atZero(picture), found = measureOnCanvas(some);
+  if (from && found.box) { const x = Math.max(0, Math.round(from.left)), y = Math.max(0, Math.round(from.top)), { bottom, left, right, top } = found.box; return { ...found, box: { left: left + x, top: top + y, right: right + x, bottom: bottom + y }, ...colorsIn(some) }; }
+  return { ...found, ...colorsIn(some) };
+}
+/** `place`: a box, or what cutOut or traced gave, which already lies where it lies on the canvas. */
+export function partOf(photo: Picture, place: PlaceIn | Picture | null | undefined, color: string): Part {
+  if (typeof color !== 'string') throw new Error("partOf(photo, place, '#e2702a') takes a photo, a place on it and the color of the part. For the whole photo as the place write null.");
+  if (place === undefined || place === null) return partIn(photo, null, color);
+  if ('data' in place) return partIn(photo, place, color);
+  const { bottom, left, right, top } = boxOf(place);
+  if (![left, top, right, bottom].every(Number.isFinite)) throw new Error('partOf(photo, place, color): the place is a box, seen(photo, [left, top, right, bottom]), or what cutOut or traced gave of this photo.');
+  return partIn(photo, { left: left + photo.left, top: top + photo.top, right: right + photo.left, bottom: bottom + photo.top }, color);
+}
 /** The things of a part that was cut out know where they lie on the canvas, too, once each is a picture alone. */
 function withPlace(thing: Thing, { left, top }: Picture): Thing {
   const own = { ...thing, parts: thing.parts.map((part) => withPlace(part, { left, top } as Picture)) } as unknown as Thing;
@@ -36,3 +53,8 @@ export function things(picture: Picture): Thing[] {
 }
 export const arrange = (picture: Picture, order: readonly Thing[]): Picture => ({ ...arrangeOnCanvas(atZero(picture), order), left: picture.left, top: picture.top });
 export const inset = (picture: Picture, place: PlaceIn, how?: Inset): Picture => ({ ...insetOnCanvas(atZero(picture), cut, boxOf(place), how), left: picture.left, top: picture.top });
+/** `white`: a box or `seen`, in the count of this picture. */
+export function fixLight(photo: Picture, how: { readonly by?: number; readonly white?: PlaceIn } = {}): Picture {
+  const { white, ...rest } = how, made = fixLightOf(atZero(photo), white === undefined || white === null ? rest : { ...rest, white: boxOf(white) });
+  return { ...made, left: photo.left, top: photo.top };
+}

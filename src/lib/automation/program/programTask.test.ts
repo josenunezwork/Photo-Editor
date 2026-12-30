@@ -28,7 +28,7 @@ it('lets a mend look first only while another program is left after it', () => {
 
 it('explains to a wish the commands its files and words call for, names the others, and explains the rest once a program stopped', () => {
   const [page, photo] = ['PAGE.md', 'PHOTO.md'].map((name) => readFileSync(`src/lib/automation/programBox/kit/${name}`, 'utf8')) as [string, string], road = `${page.trim()}\n\n${photo.trim()}`;
-  const told = (about: string, words: string, earlier: readonly EarlierTry[] = [], all = page): string => promptFor(all, { words, about, pictures: 1 }, earlier, 1), heads = (text: string): string[] => [...new Set([...text.matchAll(/^## (.+)$/gmu)].map(([, name]) => name!))];
+  const told = (about: string, words: string, earlier: readonly EarlierTry[] = [], all = page): string => promptFor(all, { words, about, pictures: 1 }, earlier, 1), heads = (text: string): string[] => [...new Set([...text.matchAll(/^## (?!Program )(.+)$/gmu)].map(([, name]) => name!))];
   // Each group of the page is one the table knows, and stands in the index with its commands: what is not explained is named at least.
   for (const group of heads(road)) { expect(isGroup(group), group).toBe(true); expect(writerPage(road, new Set()), group).toContain(`- ${group}: \``); }
   for (const name of [...road.replace(/^## Layers$[\s\S]*?(?=^## )/mu, '').matchAll(/^`(?:await )?((?:doc\.)?\w+)\(/gmu)].map(([, one]) => one!)) expect(writerPage(road, new Set()), name).toContain(`${name}(`);

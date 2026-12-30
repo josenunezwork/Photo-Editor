@@ -1,45 +1,22 @@
 /** What lies on a thing and is to stay as it is while the thing gets a new color: a patch, a label, a cord; or a print, by its color. */
 import { change, checkedPicture, readColor, type Picture } from './pictures';
 import type { Named } from './setting';
+import { besideOf, RIM } from './beside';
+import { apart, MIXED, SHADE, shareOf, toShaded, type Tone } from './tones';
 
 export interface RecolorOptions { readonly keep?: Named | string | readonly (Named | string)[] }
-type Tone = readonly [number, number, number];
 
 /** A print is told by its color where that is so much nearer than the color of the thing, in all its light and shade. */
-const FROM = 0.42, OVER = 0.2, SHADE = [0.35, 1.4] as const;
-const EACH = 7, LEAST = 20;
+const FROM = 0.42, OVER = 0.2;
+const EACH = 7, LEAST = 20, TURNS = 3;
 /** Nearer than this to the color of the thing nobody can tell its pixels from the thing. */
 const TOLD_APART = 26;
-
-const apart = (one: Tone, other: Tone): number => { const [r, g, b] = [one[0] - other[0], one[1] - other[1], one[2] - other[2]]; return Math.hypot((r * 0.3 + g * 0.59 + b * 0.11) * 0.7, (r - g) * 0.8, (b - g) * 0.8); };
-/** To a color in the shade or light that fits best. */
-const toShaded = (one: Tone, color: Tone): number => { const long = color.reduce((sum, value) => sum + value * value, 0) || 1, by = Math.min(SHADE[1], Math.max(SHADE[0], one.reduce((sum, value, c) => sum + value * color[c]!, 0) / long)); return apart(one, [color[0] * by, color[1] * by, color[2] * by]); };
-
-/** A fine print and its thing share most pixels. So far off a mixture of both nothing else is meant; so much of the print or of the thing is noise; and so strongly a mixture is held to the light of both, where print and thing differ in light alone. */
-const MIXED = [10, 30] as const, NOISE = 0.12, HELD = 40 ** 2, TURNS = 3;
-/** How much of a pixel is print, 0 to 1, in which light it lies, and how far it is off such a mixture. */
-function shareOf(one: Tone, print: Tone, main: Tone): { readonly share: number; readonly light: number; readonly off: number } {
-  const dot = (a: Tone, b: Tone): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], pp = dot(print, print) + HELD, mm = dot(main, main) + HELD, pm = dot(print, main) + HELD, p1 = dot(print, one) + HELD, m1 = dot(main, one) + HELD, det = pp * mm - pm * pm;
-  let p = det > 1 ? (p1 * mm - m1 * pm) / det : 0, m = det > 1 ? (m1 * pp - p1 * pm) / det : m1 / mm;
-  if (p < 0) { p = 0; m = m1 / mm; } else if (m < 0) { m = 0; p = p1 / pp; }
-  const light = p + m;
-  return { light, off: apart(one, [print[0] * p + main[0] * m, print[1] * p + main[1] * m, print[2] * p + main[2] * m]), share: Math.min(1, Math.max(0, (p / Math.max(1e-6, light) - NOISE) / (1 - 2 * NOISE))) };
-}
 
 /** Pink on red is halfway from the thing to white, as each gleam on it is: on the rim of the thing it counts for a gleam. A print that is nearly white itself is none, and on black or gray cloth a gray print stands out from the few gleams. */
 const PALE = [0.15, 0.75] as const, STRONG = 60;
 function isGleam(print: Tone, main: Tone): boolean {
   const way = main.map((value) => 255 - value), by = way.reduce((sum, value, c) => sum + value * (print[c]! - main[c]!), 0) / Math.max(1, way.reduce((sum, value) => sum + value * value, 0));
   return Math.max(...main) - Math.min(...main) > STRONG && by > PALE[0] && by < PALE[1] && apart(print, [main[0] + way[0]! * by, main[1] + way[1]! * by, main[2] + way[2]! * by]) < TOLD_APART;
-}
-
-/** 1 within so many pixels of a sure one, 0 from twice as far on: elsewhere it is shade or a gleam that looks like a mixture. */
-const BESIDE = 250, /** The rim of a thing is wider: light runs round it. */ RIM = 90;
-function besideOf(isSure: Uint8Array, width: number, height: number, part = BESIDE): Float32Array {
-  const reach = Math.max(2, Math.round(Math.max(width, height) / part)), far = Float32Array.from(isSure, (one) => (one ? 0 : Infinity)), near = (p: number, q: number): void => { if (far[q]! + 1 < far[p]!) far[p] = far[q]! + 1; };
-  for (let p = 0; p < far.length; p += 1) { if (p % width) near(p, p - 1); if (p >= width) near(p, p - width); }
-  for (let p = far.length - 1; p >= 0; p -= 1) { if (p % width < width - 1) near(p, p + 1); if (p < far.length - width) near(p, p + width); }
-  return far.map((one) => Math.min(1, Math.max(0, 2 - one / reach)));
 }
 
 /** The thing without the print of that color: a pixel that both share keeps the thing's part of it, in the thing's own color. */

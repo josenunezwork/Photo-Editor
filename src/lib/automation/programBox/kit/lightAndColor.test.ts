@@ -1,0 +1,46 @@
+import { expect, it } from 'vitest';
+
+import { fixLight, measure, partOf } from './ownPlaces';
+import { blankPicture, change, fill, type Picture, type Rgb } from './pictures';
+import { recolor } from './recolor';
+
+/** 60 by 40, each pixel by its place. */
+const drawn = (paint: (x: number, y: number) => Rgb): Picture => { const all = blankPicture(60, 40); for (let at = 0; at < 2400; at += 1) all.data.set([...paint(at % 60, Math.floor(at / 60)), 255], at * 4); return all; };
+const at = ({ data, width }: Picture, x: number, y: number): number[] => [...data.subarray((y * width + x) * 4, (y * width + x) * 4 + 3)];
+const ORANGE: Rgb = [226, 112, 42], CREAM: Rgb = [240, 230, 205], BLACK: Rgb = [34, 32, 30];
+/** An orange cloth in light and shade with a cream stripe, whose edges hold half of both, and black letters. */
+const cloth = drawn((x, y) => { const light = 0.65 + 0.35 * x / 60, of = (tone: Rgb): Rgb => [tone[0] * light, tone[1] * light, tone[2] * light]; return y === 14 || y === 26 ? of([233, 171, 124]) : y > 14 && y < 26 ? of(CREAM) : x > 20 && x < 26 && y < 6 ? BLACK : of(ORANGE); });
+
+it('measures the colors and the light of a place, in the count of the whole picture', () => {
+  const all = measure(cloth), stripe = measure(cloth, [0, 16, 60, 25]);
+  expect(all.colors.length).toBeGreaterThanOrEqual(2);
+  expect(all.colors[0]!.share).toBeGreaterThan(0.5);
+  expect(stripe.box).toEqual({ left: 0, top: 16, right: 60, bottom: 25 });
+  expect(stripe.colors).toHaveLength(1);
+  expect(measure(drawn((x) => (x < 30 ? [255, 255, 255] : [128, 128, 128]))).colors.map(({ share }) => share)).toEqual([0.5, 0.5]);
+  expect(measure(fill(4, 4, 'transparent'))).toMatchObject({ colors: [], light: null });
+});
+
+it('takes a part by its color, and gives it a new one without a rim and without touching the rest', () => {
+  const part = partOf(cloth, null, '#d86c2c'), made = recolor(cloth, part, '#2f6b46');
+  for (const [x, y] of [[5, 20], [55, 20], [23, 3]] as const) expect(at(made, x, y), `${x} ${y}`).toEqual(at(cloth, x, y));
+  for (const [x, y] of [[5, 5], [55, 35], [30, 10]] as const) { const [r, g] = at(made, x, y); expect(g!, `${x} ${y}`).toBeGreaterThan(r! * 1.3); }
+  // The edge holds half of the new color: no orange is left in it.
+  const [r, g] = at(made, 40, 14); expect(r! - g!).toBeLessThan(12);
+  expect(() => partOf(cloth, null, '#2050d0')).toThrow(/The colors there are '#/u);
+  expect(() => partOf(cloth, [10, 28, 50, 38], '#d86c2c')).toThrow(/goes on beyond the box/u);
+});
+
+it('makes a photo lighter without burning out, and white by a white place', () => {
+  const dark = change(cloth, (r, g, b) => [r * 0.3, g * 0.3, b * 0.3]), lit = fixLight(dark), before = measure(dark).light!, now = measure(lit).light!;
+  expect(now.middle).toBeGreaterThan(before.middle * 1.6);
+  const [r, g, b] = at(lit, 40, 32), [r0, g0, b0] = at(dark, 40, 32);
+  expect(r!).toBeGreaterThan(r0!); expect(r! > g! && g! > b! && r0! > g0! && g0! > b0!).toBe(true);
+  const bright = drawn((x) => [180 + x, 170 + x, 160 + x]), more = fixLight(bright, { by: 1 });
+  for (let x = 1; x < 60; x += 1) expect(at(more, x, 5)[0]!).toBeGreaterThanOrEqual(at(more, x - 1, 5)[0]!);
+  expect(at(more, 59, 5)[0]!).toBeLessThan(255);
+  const warm = drawn((x) => (x < 30 ? [220, 200, 160] : [120, 60, 30])), clean = at(fixLight(warm, { white: [2, 2, 28, 38] }), 10, 10);
+  expect(Math.max(...clean) - Math.min(...clean)).toBeLessThan(12);
+  expect(() => fixLight(warm, { white: [32, 2, 58, 38] })).toThrow(/cannot be white in truth/u);
+  expect(() => fixLight(bright)).toThrow(/as light as photos usually are/u);
+});

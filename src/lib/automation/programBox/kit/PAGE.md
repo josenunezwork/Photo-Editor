@@ -11,9 +11,9 @@ Write the body of an async JavaScript function with these names; import nothing.
 **More commands.** What your task needs is explained below; these work just as they stand here:
 - Files and lists: `await openFile(name)` `await readText(name)` `await fileFacts(name)` `await doubles(files)` `doc.saveCopy(name)` `saveFile(text, name)` `rename(name, newName)`
 - Layers: `doc.find(what)` `doc.one(what)` `doc.all()` `doc.list({show, where})` `doc.group(layers, name)` `doc.crop(box)`, and what a layer can do
-- Look and measure: `measure(picture)` `areas(picture, isPart, {min})` `things(photo)`
+- Look and measure: `measure(picture, place)` `areas(picture, isPart, {min})` `things(photo)`
 - Cut and place: `cut(picture, box, {round})` `arrange(photo, things)`
-- Light and color: `change(picture, (r, g, b, a, x, y) => [r, g, b, a])` `learnLook(before, after)` `withLook(photo, look)`
+- Light and color: `fixLight(photo, {by, white})` `partOf(photo, place, color)` `change(picture, (r, g, b, a, x, y) => [r, g, b, a])` `learnLook(before, after)` `withLook(photo, look)`
 - Text and layout: `words(text, {size, color, font, bold})` `turn(picture, degrees, {level})` `row(pictures, {gap, down, align, color})` `inset(photo, box, {times, round, at})`
 - Take away and add: `widen(picture, {left, top, right, bottom})`
 Not possible: new text or adjustment layers (copy one), `Buffer`, `require`. Sentences with an apostrophe go into "…".
@@ -51,7 +51,7 @@ answer({say: 'The logo is in the lower right corner.'});
 ```
 
 ## Look and measure
-`measure(picture)` → `{box, filled, color, name, brightness}`: painted box or null, painted share 0–1, average color, its `name` ('dark gray'), 0 black–1 white. Photos differ in light: compare a thing with its surroundings, not with another photo
+`measure(picture)`, or `measure(picture, place)` of a box in it → `{box, filled, color, name, brightness, colors, light}`: painted box or null, painted share 0–1, average color, its `name` ('dark gray'), 0 black–1 white; `colors`: the main ones, each `{color, name, share}`, largest first; `light`: `{dark, middle, bright}`. It reads all pixels: never add them up yourself. Photos differ in light: compare a thing with its surroundings, not with another photo
 `areas(picture, (r, g, b, a, x, y) => true or false, {min: 20})` → separate patches, largest first: boxes with `pixels color name`
 `things(photo)` → what stands on its even ground, row by row, without shadows: boxes with `number color name picture`
 
@@ -60,6 +60,8 @@ answer({say: 'The logo is in the lower right corner.'});
 `arrange(photo, things)` them in this new order, in their own photo
 
 ## Light and color
+`fixLight(photo)` a photo that is too dark, as light as photos usually are; `{by: 0.3}` a little lighter, `0.6` clearly, `-0.3` darker; nothing burns out and colors stay. `{white: place}` takes the color of the lamp out, by a box on paper, a label or a wall that is white in truth. Never multiply the channels yourself
+`partOf(photo, place, '#e2702a')` → what has that color there, with soft edges, as a thing where it lies: the stripes, the letters, the orange of a scarf. `place`: a box, what cutOut gave, or null for all of the photo; the color about as you see it. It throws when that color is not there, and names those that are
 `change(picture, (r, g, b, a, x, y) => [r, g, b, a])` for each pixel not clear
 `learnLook(before, after)` → the light and color of an edited example, `usual`: the difference left (under 2 is good), `others`: boxes where something else changed · `withLook(photo, look)` another photo in that look. For “like this example”: never guess its numbers
 
