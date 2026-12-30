@@ -24,20 +24,22 @@ const COPY = 1000, ROOM = 0.12, ROOM_LEAST = 8;
 const GRID = 700, ROUND = 5;
 /** So much of what a mend brings may be ground. */
 const BROUGHT = 0.15;
-/** A line is chewed when it wavers so far at its worst stretch, in pixels of a copy of 1200, and over so much of it; or when so much of it lies on no edge at all. */
-const CHEWED = 0.55, OVER = 0.013, LOOSE = 0.28;
+/** A line is chewed when it wavers so far at its worst stretch, in pixels of a copy of 1200, and over so much of it, with the photo's own edge beside so much of that stretch. */
+const CHEWED = 0.55, OVER = 0.013, BESIDE = 0.1;
 
 export async function sureCut({ eye, one, photo }: SureAsk, signal: AbortSignal): Promise<SureCut> {
   const { pixels } = one, room = Math.round(Math.max(pixels.width, pixels.height) * ROOM) + ROOM_LEAST, area: Box = { left: Math.max(0, one.left - room), top: Math.max(0, one.top - room), right: Math.min(photo.width, one.left + pixels.width + room), bottom: Math.min(photo.height, one.top + pixels.height + room) };
   const part = cut(photo, area), before = new Uint8Array(part.width * part.height);
   for (let y = 0; y < pixels.height; y += 1) for (let x = 0; x < pixels.width; x += 1) before[(y + one.top - area.top) * part.width + x + one.left - area.left] = pixels.data[(y * pixels.width + x) * 4 + 3]!;
-  const small = scaled(part, COPY), cover = shrunk(before, part, COPY), found = groundEnd(small, cover), places: Place[] = eye ? found.ground.map((cells) => ({ cells, share: 0, step: 0 })) : [];
+  const small = scaled(part, COPY), cover = shrunk(before, part, COPY), found = groundEnd(small, cover), places: Place[] = eye ? [...found.ground, ...found.inside].map((cells) => ({ cells, share: 0, step: 0 })) : [];
   const said = places.length && eye ? await lookAtPlaces(small, cover, one.thing, places, eye, signal) : [];
   signal.throwIfAborted();
-  const open = places.filter((_, n) => said[n] === true).map(({ cells }) => cells);
+  const isSeen = (_: unknown, n: number): boolean => said[n] === true, open = found.ground.filter(isSeen), shut = places.filter((place, n) => n >= found.ground.length && isSeen(place, n))[0];
   // Each part alone first: one that brings ground along is let be.
   const fill = found.eaten.filter((cells) => isClean(cells)), isMended = fill.length + open.length > 0, after = isMended ? mended(part, before, small, fill, open) : before, box = isMended ? boxOf(after, part.width, 1) : null;
-  const { at, loose, wavers, worst } = roughLine(scaled(part, ROUGH_EDGE), shrunk(after, part, ROUGH_EDGE)), isChewed = worst > CHEWED && wavers > OVER, fault = isChewed ? `the edge of ${one.thing} is ragged ${sideOf(at, boxOf(shrunk(after, part, ROUGH_EDGE), sizeIn(part, ROUGH_EDGE).width), sizeIn(part, ROUGH_EDGE))}, and the photo shows no edge there` : loose > LOOSE ? `the edge of ${one.thing} was hard to tell from what lies around it, and its line can be wrong` : '';
+  const { at, beside, wavers, worst } = roughLine(scaled(part, ROUGH_EDGE), shrunk(after, part, ROUGH_EDGE)), isChewed = worst > CHEWED && wavers > OVER && beside > BESIDE, where = (spot: { readonly x: number; readonly y: number }): string => sideOf(spot, boxOf(cover, small.width), small);
+  // Its colors run into those of the thing: opened by them it would be bitten into. It is only told.
+  const fault = isChewed ? `the edge of ${one.thing} is ragged ${where(at)}, and the photo shows no edge there` : shut ? `the old background still shows through an opening of ${one.thing} ${where(middleOf(shut.cells, small))}` : '';
   function isClean(cells: readonly number[]): boolean {
     const now = shrunk(mended(part, before, small, [cells], []), part, COPY);
     let came = 0, ground = 0;
@@ -52,7 +54,6 @@ export async function sureCut({ eye, one, photo }: SureAsk, signal: AbortSignal)
   return { left: area.left + box.left, top: area.top + box.top, pixels: out, fault, isMended: true };
 }
 
-const sizeIn = ({ height, width }: Size, edge: number): Size => { const by = Math.min(1, edge / Math.max(width, height)); return { width: Math.max(1, Math.round(width * by)), height: Math.max(1, Math.round(height * by)) }; };
 
 /** The mended places with a line of their own at full size; everywhere else the cut as it was. */
 function mended(part: Pixels, before: Uint8Array, small: Size, fill: readonly (readonly number[])[], open: readonly (readonly number[])[]): Uint8Array {
@@ -68,6 +69,8 @@ function shrunk(cover: Uint8Array, { height, width }: Size, edge: number): Uint8
   const { data } = scaled(gray, edge);
   return Uint8Array.from({ length: data.length / 4 }, (_, p) => data[p * 4 + 3]!);
 }
+
+const middleOf = (cells: readonly number[], { height, width }: Size): { readonly x: number; readonly y: number } => ({ x: cells.reduce((sum, p) => sum + p % width, 0) / cells.length / width, y: cells.reduce((sum, p) => sum + Math.floor(p / width), 0) / cells.length / height });
 
 /** In words, seen from the middle of the thing. */
 function sideOf({ x, y }: { readonly x: number; readonly y: number }, box: Box | null, { height, width }: Size): string {

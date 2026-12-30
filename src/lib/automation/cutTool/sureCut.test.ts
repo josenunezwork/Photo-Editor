@@ -40,9 +40,18 @@ it('asks about old ground left in the cut, and takes out only what is seen to be
   await sureCut({ photo, one: cutBy(photo, BODY), eye: plain }, signal);
   expect(plain).not.toHaveBeenCalled();
 });
-it('names a chewed edge with its place, where the photo shows a straight one', async () => {
-  // Gray on nearly the same gray: no step that a finder or the ground itself could tell.
+it('names old ground that shows through an opening, once it is seen, and cuts nothing out there', async () => {
+  const gap: Is = (x, y) => (x - 200) ** 2 + (y - 170) ** 2 < 100, photo = photoOf((x, y) => (gap(x, y) ? [255, 255, 255] : null)), one = cutBy(photo, BODY), told = async (is: 'background' | 'thing') => { const { fault, pixels } = await sureCut({ photo, one, eye: says(is) }, signal); return [fault, pixels === one.pixels]; };
+  expect([await told('background'), await told('thing')]).toEqual([['the old background still shows through an opening of the card at the middle', true], ['', true]]);
+});
+it('says nothing of a line that no edge in the photo speaks against', async () => {
+  // Gray on nearly the same gray, far and wide: the line may be a little off, and nobody can tell.
   const photo = photoOf((x, y) => (BODY(x, y) ? [150, 150, 150] : [(x * 7 + y * 13) % 5 + 144, 146, 148])), { fault } = await sureCut({ photo, one: cutBy(photo, (x, y) => BODY(x, y) && !(y > 246 + 9 * Math.sin(x / 5))) }, signal);
+  expect(fault).toBe('');
+});
+it('names a chewed edge with its place, where the photo shows a straight one', async () => {
+  // On a restless ground nothing can be given back by color.
+  const photo = photoOf((x, y) => (BODY(x, y) ? null : [150 + (x * 37 + y * 91) % 101, 150 + (x * 53 + y * 17) % 101, 160])), { fault } = await sureCut({ photo, one: cutBy(photo, (x, y) => BODY(x, y) && !(y > 246 + 9 * Math.sin(x / 5))) }, signal);
   expect(fault).toMatch(/ragged at the bottom/u);
 });
 it('says the same from its worker, passes the question on, and ends the worker', async () => {

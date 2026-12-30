@@ -11,6 +11,8 @@ import { grown } from './grown';
 export interface GroundEnd {
   /** Parts beside the cut that are not ground, and parts of the cut that are: cells of the copy. */
   readonly eaten: readonly (readonly number[])[]; readonly ground: readonly (readonly number[])[];
+  /** Places shut in by the thing that have the very color of an even ground: gaps between the loops of a cord, or white print. Colors cannot tell which. */
+  readonly inside: readonly (readonly number[])[];
   /** 1 where the photo shows ground or its shade: a mend that covers much of this is none. */
   readonly isGround: Uint8Array;
 }
@@ -30,11 +32,13 @@ const FRINGE = 2;
 const SHARP = 3.5;
 /** The least part, as a share of the thing; and how much of its rim must lie against the cut. */
 const LEAST = 0.0006, HELD = 0.15;
+/** What is shut in is no larger than this, as a share of the thing: more is its own color. */
+const SHUT = 0.04;
 
 /** `cover` is as large as `photo`, a copy of about a thousand pixels. */
 export function groundEnd(photo: Pixels, cover: Uint8Array): GroundEnd {
   const { height: h, width: w } = photo, on = cover.map((value) => Number(value >= 128)), all = on.reduce((sum, one) => sum + one, 0);
-  const none: GroundEnd = { eaten: [], ground: [], isGround: new Uint8Array(w * h) };
+  const none: GroundEnd = { eaten: [], ground: [], inside: [], isGround: new Uint8Array(w * h) };
   if (all < 400) return none;
   const { lab } = lookAt(photo, on, 1, w, h, { x0: 0, y0: 0, x1: w, y1: h }), far = grown(on, w, h, Math.max(4, Math.round(Math.max(w, h) * AWAY))), at: number[] = [], isIn = (p: number): boolean => { const x = p % w; return x > 1 && x < w - 2 && p >= w * 2 && p < w * (h - 2); };
   for (let p = 0; p < w * h; p += 3) if (!far[p] && isIn(p)) at.push(p);
@@ -56,7 +60,8 @@ export function groundEnd(photo: Pixels, cover: Uint8Array): GroundEnd {
     return rim.length > 0 && middle(rim.map((p) => { let top = 0; for (let v = -FRINGE; v <= FRINGE; v += 1) for (let u = -FRINGE; u <= FRINGE; u += 1) if (isIn(p + v * w + u)) top = Math.max(top, step(p + v * w + u)); return top; })) > SHARP;
   };
   const eaten = [...closed, ...parts((p) => isLeft(p) && !taken.has(p) && !isShade(p), isThing, HELD).filter((mine) => !isUnder(mine) && isSharp(mine))];
-  return { eaten, isGround: ground.map((one, p) => Number(one === 1 || (!on[p] && !taken.has(p) && isShade(p)))), ground: parts((p) => on[p] === 1 && ground[p] === 1, (p) => on[p] === 0, HELD) };
+  const inside = isEven ? parts((p) => on[p] === 1 && !ground[p] && off(p) < SAME && step(p) < soft, () => true, 0).filter(({ length }) => length < all * SHUT) : [];
+  return { eaten, inside, isGround: ground.map((one, p) => Number(one === 1 || (!on[p] && !taken.has(p) && isShade(p)))), ground: parts((p) => on[p] === 1 && ground[p] === 1, (p) => on[p] === 0, HELD) };
 
   /** What is wider than a soft edge, with the soft edge around it. */
   function parts(is: (p: number) => boolean, isBeside: (p: number) => boolean, held: number): number[][] {
