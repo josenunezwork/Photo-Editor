@@ -179,6 +179,14 @@ it('counts nothing for what never left, and a stopped picture once', async () =>
   expect([Math.round(next.paid.usd * 100), spent]).toEqual([7, [6]]);
 });
 
+it('ends at once when the photo has changed before a picture leaves, counts none, and lets whoever called know why', async () => {
+  for (const by of [undefined, 'agy']) {
+    const memory = newMemory(), gone = Object.assign(new Error('changed'), { code: 'changed', usd: 0 }), ONE = TWO.replace(/, done = .*?\}\)/u, ', done = one');
+    await expect(runInPasses(ONE, job({ memory, imagine: vi.fn(paying), ports: { paint: () => Promise.reject(gone), by } as never }))).rejects.toBe(gone);
+    expect(memory.paid).toMatchObject({ pictures: 0, usd: 0 });
+  }
+});
+
 it('asks no more once the image model draws nothing for anybody, and asks anew with the next sentence', async () => {
   const memory = newMemory(), spent: number[][] = [], paint = vi.fn(() => Promise.reject(Object.assign(new NoAnswer('The monthly limit is reached.'), { usd: 0, isRefusal: true }))), mine = job({ memory, imagine: vi.fn(paying), ports: { paint } as never, onSpent: (...all) => { spent.push(all); } }), ONE = TWO.replace(/, done = .*?\}\)/u, ', done = one');
   await expect(runInPasses(ONE, mine)).rejects.toMatchObject({ detail: expect.stringContaining('in any words') });

@@ -197,6 +197,12 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
   }, bestOf = (): RoadEnd => endOf(standing!.one);
   /** Its pictures that the person would not get as it is now. */
   const heldIn = (one: Judgement): ReadonlySet<string> => { const left = new Set(endOf(one).outcome.results.map(({ name }) => name)); return new Set(one.outcome.results.flatMap(({ name }) => (left.has(name) ? [] : [name]))); };
+  let hasLarge = true;
+  /** After two programs the next model writes; a plan that has none, or no more of it, goes on with the first. */
+  const byLarge = async (asked: (who: Who) => Promise<string>, who: Who, stop: AbortSignal): Promise<string> => {
+    const next = written >= BY_THE_SMALL && hasLarge ? 'large' : hasLarge ? who : 'small';
+    try { return await asked(next); } catch (error) { if (next === 'small' || stop.aborted || !(error instanceof WriterError) || (error.code !== 'failed' && error.code !== 'plan-used-up')) throw error; hasLarge = false; return asked('small'); }
+  };
   let end: WrittenProgram;
   try {
     end = await writeProgram({
@@ -229,7 +235,7 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
         if (glanced && !isMade) { isPlain = outcome.answer !== null && gear === 'never' && !told.length; return glanced; }
         const finished = await finishedIn({ ...shown, results: [...shown.results.filter(isTold), ...shown.results.filter((one) => !isTold(one))] }, files, photo, lists, compare);
         const photos = await Promise.all(files.map(photo)), given = photos.filter((one) => one !== null), namesOf = (is: (now: Pixels) => boolean): ReadonlySet<string> => new Set(finished.filter(({ now }) => is(now)).map(({ name }) => name)), emptied = namesOf((now) => isEmptied(wish, now, given)), untouched = namesOf((now) => isUntouched(now, given));
-        const { standsOut } = job, cuts = new Map(standsOut && given.length === 1 ? (await Promise.all(finished.map(async ({ before, name, now }) => [name, before ? null : await cropCuts(wish, now, given[0]!, (one) => standsOut(one, signal)).catch((error: unknown) => { if (signal.aborted || !(error instanceof NoAnswer)) throw error; return null; })] as const))).flatMap(([name, cut]) => (cut ? [[name, cut] as const] : [])) : []);
+        const { standsOut } = job, cuts = new Map(standsOut && given.length === 1 ? (await Promise.all(finished.map(async ({ before, name, now, part }) => [name, before && !part ? null : await cropCuts(wish, now, given[0]!, (one) => standsOut(one, signal)).catch((error: unknown) => { if (signal.aborted || !(error instanceof NoAnswer)) throw error; return null; })] as const))).flatMap(([name, cut]) => (cut ? [[name, cut] as const] : [])) : []);
         if (glanced && !told.length && !emptied.size && !cuts.size && !judged.length && !finished.some(({ before, now }) => measuredIn(before, now).length)) { isPlain = gear === 'never'; return glanced; }
         const found = given.length === 1 && !namesAPlace(wish) ? thingsOf(memory, files[photos.findIndex((one) => one !== null)]!, given[0]!) : null, seen = await Promise.all(finished.map(async (one) => {
           // A layer lies on the photo, and only the picture of both was looked at: there is nothing to put back.
@@ -258,7 +264,7 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
         // Nobody is asked what is known: nothing was found, no program is left, or no look is due.
         if (isPlain || (last && (!faultsOf(forWriter(last.looks, last.filled, heldIn(last), files, last.outcome.results)) || mends >= PROGRAMS_AFTER_A_LOOK))) return 'KEEP';
         if (judged.length) mends += 1;
-        const text = await write(early === null ? prompt : `${prompt}\n\nBut if the mistake only comes from a picture that is not drawn yet, answer with the one word KEEP: then the pictures are drawn, and this program runs on.`, seen, written >= BY_THE_SMALL ? 'large' : 'small', stop);
+        const text = await byLarge((who) => write(early === null ? prompt : `${prompt}\n\nBut if the mistake only comes from a picture that is not drawn yet, answer with the one word KEEP: then the pictures are drawn, and this program runs on.`, seen, who, stop), 'small', stop);
         if (keptIn(text) === null) { written += 1; return text; }
         if (early === null) return text;
         standsBy = true;
@@ -282,7 +288,7 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
   const seen = await seenAgain({
     ask: look, decide, files, first: end, wordsIn: job.wordsIn ?? (() => Promise.resolve('')), glance, jpeg, lists, onStage, page, photo, pictures, signal, task, wish,
     finished: (outcome) => finishedIn(together(outcome), files, photo, lists, compare), run: (text) => { const steps: Step[] = []; askedBy.set(text, steps); return runInPasses(text, { ...job, ports, memory, run: noting(steps) }); },
-    write: (prompt, shown, who) => write(prompt, shown, written >= BY_THE_SMALL ? 'large' : who, signal),
+    write: (prompt, shown, given) => byLarge((who) => write(prompt, shown, who, signal), given, signal),
   });
   return { ...seen, memory, ...madeBy(seen.program, seen.outcome) };
 }

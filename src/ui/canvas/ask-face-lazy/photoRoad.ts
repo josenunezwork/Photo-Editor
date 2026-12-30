@@ -281,8 +281,8 @@ export async function takePhotoRoad({ agree: agreed, ask, looks: eyes, leftUsd, 
     };
   };
   desk.memory = memory;
-  /** Before each question that goes out: nothing of a photo that has changed, and nothing of it is paid. */
-  const leaves = (): void => { try { checkStillOpen(); } catch { throw Object.assign(new NoAnswer('The photo has changed.'), { usd: 0 }); } };
+  /** Before each question that goes out: nothing of a photo that has changed, and nothing of it is paid. It stays the error it is, for whoever ends the work has to know it (askDesk/isOver.ts). */
+  const leaves = (): void => { try { checkStillOpen(); } catch (error) { throw Object.assign(error as Error, { usd: 0 }); } };
   /** Drawn for this sentence, and in no result yet. */
   let fresh: Step[] = [];
   const onStep = (step: Step): void => {
@@ -306,7 +306,7 @@ export async function takePhotoRoad({ agree: agreed, ask, looks: eyes, leftUsd, 
       return true;
     }, onSpent: (usd, guessUsd) => { send({ kind: 'spent', usd, guessUsd }); },
     // Only where the model is here already: a crop is no reason to offer a download.
-    standsOut: async (part, stop) => (await lacksModel() ? null : ports.cutout(part, stop)),
+    standsOut: async (part, stop) => { const { hasSpare, model } = await lacksModel(); return model && !hasSpare ? null : ports.cutout(part, stop); },
     onStep, onStage: (step) => { if (!signal.aborted) live.step(step); },
     ports: {
       ...ports, cutout: async (part, stop) => { if (!await ready('cut')) throw new NoAnswer('The cut-out model is not on this Mac.'); return ports.cutout(part, stop); },

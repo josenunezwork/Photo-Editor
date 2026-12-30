@@ -90,7 +90,7 @@ export function losesGood(one: Bare, old: Bare, files: readonly string[]): boole
 }
 
 /** The older picture that a new one is to be better than. */
-export function olderOf(name: string, now: readonly Finished[], old: readonly Finished[], files: readonly string[], /** The results that they are. */ made: { readonly now: readonly ProgramBoxResult[]; readonly old: readonly ProgramBoxResult[] }): Finished | undefined {
+export function olderOf<T extends { readonly name: string }>(name: string, now: readonly { readonly name: string }[], old: readonly T[], files: readonly string[], /** The results that they are. */ made: { readonly now: readonly ProgramBoxResult[]; readonly old: readonly ProgramBoxResult[] }): T | undefined {
   const same = old.find((one) => one.name === name), photos = files.filter(isPicture);
   if (same || photos.length < 2) return same ?? old[now.findIndex((one) => one.name === name)];
   const source = sourcesOf(made.now, photos)(name), was = sourcesOf(made.old, photos);

@@ -1,4 +1,5 @@
 /** Takes a thing off an even ground: the light and the grain of the ground beside it go on where it was. It draws nothing, so where the ground is not even, or the thing hangs together with something outside of the box, it refuses. */
+import { clearPart, hasClear, offClear } from './clearGround';
 import { cellsOf, edgesIn, hardPatches, type Stay } from './clearKept';
 import { checkedPicture, type Box, type Picture } from './pictures';
 import { patches, solve, termsAt } from './things';
@@ -77,6 +78,12 @@ export function clearDrawn(photo: Picture, outlines: readonly (readonly number[]
 const AROUND = [1, 0.25];
 /** The photo with the thing in the box gone, its shadow too; of what was drawn, only what stands in the outlines. Nothing in `stays` changes. */
 export function clear(photo: Picture, box: readonly number[], drawn: readonly (readonly number[])[] = [], stays: readonly Stay[] = []): Picture {
+  if (!Array.isArray(box) || box.length !== 4 || !hasClear(photo)) return clearSolid(photo, box, drawn, stays);
+  // What stands by itself on clear ground leaves clear ground; on a thing, only the thing is ground.
+  const { left, picture } = offClear(photo, drawn.length ? drawn : [box], stays);
+  return left.length ? clearSolid(picture, box, drawn.length ? left as (readonly number[])[] : [], [...stays, clearPart(picture)]) : picture;
+}
+function clearSolid(photo: Picture, box: readonly number[], drawn: readonly (readonly number[])[], stays: readonly Stay[]): Picture {
   try { return clearSeen(photo, box, AROUND[0]!, drawn, stays); } catch (fault) {
     // Words on a mug: farther out the mug ends, but right around them lies one even ground.
     if (drawn.length || !(fault instanceof Error) || !fault.message.includes(NO_WAY)) throw fault;
@@ -207,7 +214,7 @@ function runInto(photo: Picture, place: Box, small: Small, isBare: (at: number) 
 /** The light in a piece: the mean of each of its cells, so large that grain is none of it. */
 const CELLS = 4;
 function meansOf(data: Picture['data'], width: number, [left, top]: readonly [number, number], long: number): Float32Array {
-  const means = new Float32Array(CELLS * CELLS * 3), many = new Uint16Array(CELLS * CELLS);
+  const means = new Float32Array(CELLS * CELLS * 3), many = new Uint32Array(CELLS * CELLS);
   for (let v = 0; v < long; v += 1) for (let u = 0; u < long; u += 1) { const cell = Math.floor(v / long * CELLS) * CELLS + Math.floor(u / long * CELLS), at = ((top + v) * width + left + u) * 4; many[cell]! += 1; for (let c = 0; c < 3; c += 1) means[cell * 3 + c]! += data[at + c]!; }
   return means.map((sum, n) => sum / Math.max(1, many[Math.floor(n / 3)]!));
 }

@@ -88,3 +88,13 @@ describe('freeLogo', () => {
     expect(at(freeLogo(painted(100, 100, (x, y) => (Math.max(Math.abs(x - 50), Math.abs(y - 50)) === 47 ? RED : [255, 255, 255, 255]))), 50, 50)[3]).toBe(255);
   });
 });
+
+it('prints at the edge of a cut-out in the same light, whatever color lies under what is clear', () => {
+  const whole = fill(100, 100, '#1414e6'), corners: Corner[] = [[60, 40], [340, 40], [340, 280], [60, 280]];
+  const [dark, bright] = [0, 255].map((under) => {
+    const photo = painted(400, 320, (x, y) => (x < 60 || x >= 340 || y < 40 || y >= 280 ? [under, under, under, 0] : BOX)), { made } = run(photo, corners, { on: 'flat', width: 1, ground: 'stays' }, whole);
+    expect(at(made, 5, 5)).toEqual([under, under, under, 0]);
+    return Array.from({ length: 280 * 240 }, (_, n) => at(made, 60 + n % 280, 40 + Math.floor(n / 280)).join());
+  });
+  expect(dark!.filter((one, n) => one !== bright![n]).length).toBe(0);
+});

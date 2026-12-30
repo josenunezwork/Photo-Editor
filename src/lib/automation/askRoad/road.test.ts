@@ -7,6 +7,7 @@ import { WALK_PAGE } from '@/lib/automation/askLook/look';
 import { MENDED_PAGE } from '@/lib/automation/askLook/mended';
 import { CHECK_PAGE } from '@/lib/automation/askLook/checked';
 import { TOLD_PAGE, WHO_PAGE } from '@/lib/automation/askLook/told';
+import { WriterError } from '@/lib/automation/program/writeProgram';
 
 import type { ClearAway, CutOut, Imagine } from './contract';
 import { files, photos, run, thing } from './kitRun.harness';
@@ -48,6 +49,14 @@ it('asks its writer once when whoever looks would send nothing back', async () =
   expect(asked.map(({ model }) => model)).toEqual(['small', 'small', 'small', 'small']);
   // The one who looks sees the photo it was made of, and is told the wish.
   expect([asked[0]!.words.includes('Take the hand away'), asked[0]!.pictures.length >= 2]).toEqual([true, true]);
+});
+
+it('goes on with the first model where the plan has no larger one', async () => {
+  const { mine } = job({ finds: [[true], [true], [false]], writes: [js(HAND), other('all of it'), other('and the ring')] }), write = mine.write.getMockImplementation()!;
+  mine.write.mockImplementation((...all) => (all[2] === 'large' ? Promise.reject(new WriterError('failed')) : write(...all)));
+  const end = await takeRoad(mine);
+  expect(mine.write.mock.calls.map(([, , who]) => who)).toEqual(['small', 'small', 'large', 'small']);
+  expect([end.program.includes('and the ring'), end.looks[0]!.doubts]).toEqual([true, []]);
 });
 
 it('sends back what was found with its pictures, takes the large model for the third, and counts the result with the fewest faults', async () => {
