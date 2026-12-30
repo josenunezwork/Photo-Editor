@@ -69,6 +69,9 @@ const /** Below this lightness a small difference is noise in the black, and no 
 /** Next to black one step of the 256 in a file is a large step in this lightness, and a black thing has only the blocks of its JPEG there: below TOE it goes on straight, so they stay as faint in the new color. `much`: 1 for a black thing, 0 for one on which black is another stuff. */
 const TOE = 0.12, evenly = (light: number, much: number): number => (light < TOE ? light + ((light ** 3 / TOE ** 2 + 2 * TOE) / 3 - light) * much : light);
 
+/** White letters are all as bright as a gleam. Lighter than the thing by less than this, in its lightness, nothing on it gleams. */
+const NO_GLEAM = 0.05;
+
 function recolorAlone(thing: Named, color: string): Named {
   const source = checkedPicture(thing);
   const [tr, tg, tb] = readColor(color);
@@ -81,7 +84,7 @@ function recolorAlone(thing: Named, color: string): Named {
     const share = isTinged ? (y * meanA + z * meanB) / strong / (strong * Math.min(1, Math.max(0.05, x / Math.max(meanL, 0.01)))) : 1, own = Math.min(1, Math.max(0, isColored ? share / BLENDED : (share - OTHER) / (SAME - OTHER)));
     if (own === 0) return [r, g, b, alpha];
     // A lit side is a little less lighter in the new color than it was in the old one, or the eye takes it for another color; only a gleam goes on to white.
-    const gleam = x > meanL && meanL < 1 ? (x - meanL) / (1 - meanL) : 0, even = meanL > 0 ? Math.min(1, targetL * (1 + ((x + dim) / (meanL + dim) - 1) * (gleam ? LESS : 1))) : targetL, light = even + (1 - (1 - targetL) * (1 - gleam) - even) * gleam ** 2;
+    const gleam = x > meanL ? (x - meanL) / Math.max(NO_GLEAM, 1 - meanL) : 0, even = meanL > 0 ? Math.min(1, targetL * (1 + ((x + dim) / (meanL + dim) - 1) * (gleam ? LESS : 1))) : targetL, light = even + (1 - (1 - targetL) * (1 - gleam) - even) * gleam ** 2;
     // Its lit side is as strong in the new color as it was in the old one: clay stays clay there, and only a real gleam is white. A gray thing cannot tell, so its light pales the color.
     const chroma = x > meanL && meanL < 1 ? isColored ? 1 - Math.max(0, 1 - (y * meanA + z * meanB) / strong / strong) * Math.min(1, (x - meanL) / LIT) : 1 - gleam ** 2 * 0.8 : targetL > 0 ? light / targetL : 0;
     const full = Math.min(1.25, Math.max(0.25, chroma));

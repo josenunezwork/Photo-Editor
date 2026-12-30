@@ -4,8 +4,8 @@ import { fixLight, measure, partOf } from './ownPlaces';
 import { blankPicture, change, fill, type Picture, type Rgb } from './pictures';
 import { recolor } from './recolor';
 
-/** 60 by 40, each pixel by its place. */
-const drawn = (paint: (x: number, y: number) => Rgb): Picture => { const all = blankPicture(60, 40); for (let at = 0; at < 2400; at += 1) all.data.set([...paint(at % 60, Math.floor(at / 60)), 255], at * 4); return all; };
+/** 60 by 40, each pixel by its place; or that many times larger. */
+const drawn = (paint: (x: number, y: number) => Rgb, by = 1): Picture => { const wide = 60 * by, all = blankPicture(wide, 40 * by); for (let at = 0; at < 2400 * by * by; at += 1) all.data.set([...paint(at % wide, Math.floor(at / wide)), 255], at * 4); return all; };
 const at = ({ data, width }: Picture, x: number, y: number): number[] => [...data.subarray((y * width + x) * 4, (y * width + x) * 4 + 3)];
 const ORANGE: Rgb = [226, 112, 42], CREAM: Rgb = [240, 230, 205], BLACK: Rgb = [34, 32, 30];
 /** An orange cloth in light and shade with a cream stripe, whose edges hold half of both, and black letters. */
@@ -35,7 +35,24 @@ it('takes a part by its color, and gives it a new one without a rim and without 
   const leaves = drawn((x, y) => (x > 40 && y > 25 ? [66, 80, 150] : [59, 46, 110])), green = recolor(leaves, partOf(leaves, null, '#3b2a8f'), '#2f5a3c');
   expect(at(green, 50, 32)).toEqual([66, 80, 150]); expect(at(green, 10, 10)[1]!).toBeGreaterThan(80);
   expect(() => partOf(cloth, null, '#2050d0')).toThrow(/The colors there are '#/u);
-  expect(() => partOf(cloth, [10, 28, 50, 38], '#d86c2c')).toThrow(/goes on beyond the box/u);
+});
+
+it('finds what is meant: past a box that is too small, black writing on brass, and a fur in all its shades', () => {
+  const below = partOf(cloth, [[5, 28], [55, 28], [55, 38], [5, 38]], '#d86c2c');
+  expect([below.left, below.width, below.top + below.height]).toEqual([0, 60, 40]); expect(below.top).toBeGreaterThan(20);
+  expect(() => partOf(cloth, [28, 30, 36, 34], '#d86c2c')).toThrow(/goes on far beyond the box/u);
+  // A tube of brass, dark at its rim, with small black letters.
+  const isInk = (x: number, y: number): boolean => x % 12 < 4 && x > 100 && x < 150 && y > 76 && y < 84, tube = drawn((x, y) => { const light = 0.4 + 0.75 * Math.sin(Math.PI * (y + 0.5) / 160); return isInk(x, y) ? BLACK : [138 * light, 104 * light, 50 * light]; }, 4);
+  const silver = recolor(tube, tube, '#bfc2c5', { keep: [partOf(tube, null, '#1c1c1c')] }), [r, , b] = at(silver, 40, 80);
+  expect(Math.abs(r! - b!)).toBeLessThan(16); expect(at(silver, 109, 80)).toEqual(at(tube, 109, 80));
+  // Orange, with a few strands of a darker one that lies nearer to what was read off it.
+  const fur = drawn((x, y) => { const dark = Math.max(0, (x % 12) - 5) / 6; return y < 4 ? [255, 255, 255] : [224 - 18 * dark, 131 - 32 * dark, 22 + 3 * dark]; }), blue = recolor(fur, partOf(fur, null, '#c9752a'), '#2c3e70');
+  for (const x of [2, 8, 11]) expect(at(blue, x, 20)[2]!, `at ${x}`).toBeGreaterThan(at(blue, x, 20)[0]!);
+});
+
+it('gives white letters the whole new color, and not the white of a gleam', () => {
+  const [r, , b] = at(recolor(drawn((x) => (x % 9 ? [255, 255, 255] : [232, 232, 232])), '#d4af37'), 13, 9);
+  expect(r! - b!).toBeGreaterThan(120);
 });
 
 it('makes a photo lighter without burning out, and white by a white place', () => {

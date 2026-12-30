@@ -11,10 +11,17 @@ import { arrange as arrangeOnCanvas, evenThings, withAsked, type Thing } from '.
 
 const atZero = (picture: Picture): Picture => ({ ...checkedPicture(picture), left: 0, top: 0 });
 
-/** `seen` gives a place as four numbers, `areas` and `measure` as a box: both are taken. */
-export type PlaceIn = Box | readonly [left: number, top: number, right: number, bottom: number];
-const isNumbers = (place: PlaceIn): place is Extract<PlaceIn, readonly unknown[]> => Array.isArray(place);
-const boxOf = (place: PlaceIn): Box => (isNumbers(place) ? { left: place[0], top: place[1], right: place[2], bottom: place[3] } : place);
+type Outline = readonly (readonly [x: number, y: number])[];
+/** `seen` gives a place as four numbers or as an outline, `areas` and `measure` as a box: all are taken, an outline as the box around it. */
+export type PlaceIn = Box | readonly [left: number, top: number, right: number, bottom: number] | Outline;
+const isList = (place: PlaceIn): place is Extract<PlaceIn, readonly unknown[]> => Array.isArray(place);
+const isOutline = (place: Extract<PlaceIn, readonly unknown[]>): place is Outline => Array.isArray(place[0]);
+function boxOf(place: PlaceIn): Box {
+  if (!isList(place)) return place;
+  if (!isOutline(place)) return { left: place[0], top: place[1], right: place[2], bottom: place[3] };
+  const xs = place.map(([x]) => x), ys = place.map(([, y]) => y);
+  return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
+}
 
 export function cut(picture: Picture, place?: PlaceIn, how?: { round?: 'inside' | 'around' }): Picture {
   const own = atZero(picture), { height, width } = own;
