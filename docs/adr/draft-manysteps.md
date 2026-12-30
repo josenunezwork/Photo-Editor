@@ -43,6 +43,14 @@ program gave out a bad cut, the loop made none of six right. Where one program c
 - While one program makes it, no list is asked for and no step is made: the result is the same one, at the same price. So nothing that was right is lost.
 - When the steps come to nothing, too, the person reads the first answer: it was about the whole wish.
 
+**Not proven.** On a third set (17 new wishes; seven more were cut short by the lane's limit and left out unseen) nothing came of two in one, and the
+steps made neither right: one was given out as not done, one was wrong and said done. So 3 of 8 in all, and one honest “nothing” became a wrong picture.
+
+**What the steps are missing.** The same small model, left to work freely with the same finder of outlines, made more of these wishes right than either
+way here (numbers in the lane's notes; judged by eye, not blind). The steps here follow the list of goals. The steps that helped were smaller and chosen by
+the model: take a bad outline and mend it, look at one place enlarged, mend again. Here a refused cut hands nothing back, a picture saved to be looked at is
+gone when the next program starts, and there are three programs until something stands and two after that. That is the next thing to change, not the list.
+
 ## Two rules for all wishes
 - **A fill that a look had refused never comes out**, unless something that was paid for *and came* is in the same work. Before, an outline that was
   paid for and never came was enough to keep a chewed fill.
