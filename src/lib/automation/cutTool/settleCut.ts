@@ -15,6 +15,10 @@ const COPY = 1000;
 const RIM = 22;
 /** What a fault that the eye names weighs. */
 const SAID = 0.2;
+/** Of 255: what is covered less is see-through. */
+const SOLID = 230;
+/** So begins what the look at the whole cut found. */
+export const CLOSE_LOOK = 'A close look at it says:';
 
 /** `others` are cuts of the same thing by another finder. */
 export async function settled(made: Kept, how: Finish, others: readonly Kept[], eye: CutEye | null, finish: Finisher, signal: AbortSignal): Promise<Kept> {
@@ -33,7 +37,9 @@ export async function settled(made: Kept, how: Finish, others: readonly Kept[], 
   const open = places.filter(isHole).map(({ cells }) => cells), unclear = places.filter(isUnclear).length;
   let last = made, again = made, cover = filled;
   if (fill.length || places.length) {
-    if (open.length) cover = mendCut(part, filled, small, { fill: [], open });
+    // What is print or a label is as solid as its thing: the finder sees white letters half as ground.
+    const pale = shrunk(filled, part, small), solid = places.flatMap(({ cells }, n) => (isGround[n] === false ? [goingOn(cells, pale, small)] : [])).filter((cells) => cells.some((p) => pale[p]! < SOLID));
+    if (open.length || solid.length) cover = mendCut(part, filled, small, { fill: solid, open });
     again = finish({ ...how, cover, unclear }) ?? made;
     // What spoke against it before still does: a filled bite does not prove that there was no other.
     last = made.use === 'yes' ? again : { ...again, use: made.use, say: [...made.say, ...again.say.filter((one) => !made.say.includes(one))] };
@@ -46,7 +52,18 @@ export async function settled(made: Kept, how: Finish, others: readonly Kept[], 
     last = { ...again, ...withRimShared(again.report, how.thing) };
   }
   const wrong = await lookAtWhole(small, shrunk(cover, part, small), how.thing, eye, signal);
-  return wrong ? { ...last, use: 'look', say: [...last.say, `A close look at it says: ${wrong}`], report: { ...last.report, doubt: last.report.doubt + SAID } } : last;
+  return wrong ? { ...last, use: 'look', say: [...last.say, `${CLOSE_LOOK} ${wrong}`], report: { ...last.report, doubt: last.report.doubt + SAID } } : last;
+}
+
+/** A place with all that is not solid and runs on from it; the place alone where that would lead out of the thing. */
+function goingOn(cells: readonly number[], cover: Uint8Array, { height, width }: Size): readonly number[] {
+  const all = new Set(cells);
+  for (const p of all) {
+    const x = p % width;
+    if (x === 0 || x === width - 1 || p < width || p >= width * (height - 1)) return cells;
+    for (const q of [p - 1, p + 1, p - width, p + width]) if (cover[q]! < SOLID) all.add(q);
+  }
+  return [...all];
 }
 
 /** What the cut covers, in the part it was found in. */
