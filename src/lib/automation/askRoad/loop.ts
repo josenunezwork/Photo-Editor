@@ -111,6 +111,8 @@ const givenFiles = ({ files, lists, photo }: LoopJob): Promise<SavedFile[]> => P
 /** The record of an earlier start with its pictures, or null: another wish, a photo replaced under the same name, or a picture that is gone. */
 async function resumed(job: LoopJob, given: readonly SavedFile[]): Promise<AskRecord | null> {
   const { desk, made, record = null, wish } = job;
+  // Its first step came to nothing: there is nothing to go on from, and whoever asks again wants it tried again.
+  if (record && record.states.length === 1 && record.steps.length > 0) return null;
   if (!record || record.wish !== wish || JSON.stringify(stateOf(record, 0).files.map(({ name, print }) => [name, print])) !== JSON.stringify(given.map(({ name, print }) => [name, print]))) return null;
   const names = new Set(given.map(({ name }) => name)), saved = record.states.flatMap(({ files }) => files).filter(({ name }) => !names.has(name));
   const pictures = await Promise.all(saved.map(({ print }) => desk.get(print)));

@@ -113,6 +113,9 @@ describe('the loop of a wish with several steps', () => {
     expect([end.record!.end!.is, end.outcome.answer!.say]).toEqual(['part', 'jar.png is there. 1 of 3 steps are done. Not done: The jar with its lid is cut out whole. The jar stands straight. It could not be taken away cleanly, so it stays. The spoon left a crack behind.']);
     const thing = job({ no }, ['no', 'KEEP']), { outcome } = await takeLoop(thing.mine);
     expect([thing.ran.length, outcome.answer!.did]).toEqual([1, 'refuse']);
+    // Asked again, it is tried again.
+    const again = job({ cut: CUT, lay: LAID }, ['cut', 'lay'], [], { record: thing.records.at(-1)! });
+    expect((await takeLoop(again.mine)).record!.end!.is).toBe('whole');
   });
 
   it('goes on after a stop without making a step twice, and begins anew when the photo is another one', async () => {
