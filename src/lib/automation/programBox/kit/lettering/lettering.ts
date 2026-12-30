@@ -16,11 +16,23 @@ export interface Free { /** What stays free of lettering: the goods, faces, prin
 
 const taken = new WeakMap<object, readonly Box[]>();
 const isFour = (value: readonly unknown[]): boolean => value.length === 4 && value.every((one) => typeof one === 'number' && Number.isFinite(one));
+/** An outline as flat boxes one below the other, so that the empty corners beside a slanting thing stay free for words. */
+function slices(outline: Outline): Box[] {
+  const ys = outline.map(([, y]) => y!), top = Math.min(...ys), tall = (Math.max(...ys) - top) / 12 || 1;
+  return [...Array(12).keys()].flatMap((n) => {
+    const from = top + n * tall, to = from + tall, xs = outline.flatMap(([x1, y1], at) => {
+      const [x2, y2] = outline[(at + 1) % outline.length]!, low = Math.max(from, Math.min(y1!, y2!)), high = Math.min(to, Math.max(y1!, y2!));
+      if (low > high) return [];
+      return y1 === y2 ? [x1!, x2!] : [low, high].map((y) => x1! + (x2! - x1!) * (y - y1!) / (y2! - y1!));
+    });
+    return xs.length ? [{ left: Math.min(...xs), right: Math.max(...xs), top: from, bottom: to }] : [];
+  });
+}
 function boxesOf(value: unknown): Box[] {
   if (Array.isArray(value)) {
     const list = value as readonly unknown[];
     if (isFour(list)) { const [left, top, right, bottom] = list as [number, number, number, number]; return [{ left, top, right, bottom }]; }
-    if (list.length > 2 && list.every((one): one is readonly [number, number] => Array.isArray(one) && one.length === 2 && one.every((n) => typeof n === 'number'))) return [around(list.map(([x, y]) => ({ left: x, right: x, top: y, bottom: y })))];
+    if (list.length > 2 && list.every((one): one is readonly [number, number] => Array.isArray(one) && one.length === 2 && one.every((n) => typeof n === 'number'))) return slices(list as Outline);
     return list.flatMap(boxesOf);
   }
   const { bottom, data, height, left, right, top, width } = (value ?? {}) as Record<string, number>;
@@ -51,10 +63,10 @@ function groundsOf(photo: Picture, box: Box): { readonly low: number; readonly h
 function inkFor({ calm, keep, out, tones }: Desk, boxes: readonly Box[], unit: number, own?: Rgb): Rgb {
   const grounds = boxes.map((box) => groundsOf(out, box)), low = Math.min(...grounds.map((one) => one.low)), high = Math.max(...grounds.map((one) => one.high));
   const { dark, light } = tones, asDark = between(lightOf(dark), low), asLight = between(lightOf(light), high), isDark = own ? lightOf(own) < 0.4 : asDark >= asLight, ink = own ?? (isDark ? dark : light), rough = Math.max(...boxes.map((box) => calm.at(box).rough));
-  const worst = isDark ? low : high, need = unit > out.height * 0.07 ? 5 : 6;
-  if (between(lightOf(ink), worst) >= need && rough < 0.06) return ink;
+  const worst = isDark ? low : high, need = unit > out.height * 0.06 ? 4 : 5;
+  if (between(lightOf(ink), worst) >= need && rough < 0.085) return ink;
   const [h, s] = toHsl(mean(boxes.flatMap((box) => samples(out, box)))), veil = fromHsl(h, Math.min(s, isDark ? 0.5 : 0.6), isDark ? 0.95 : 0.09), over = lightOf(veil);
-  let share = rough >= 0.06 ? 0.4 : 0.15;
+  let share = rough >= 0.085 ? 0.3 : 0.12;
   while (share < 0.8 && between(lightOf(ink), worst + (over - worst) * share) < need) share += 0.05;
   const soft = Math.max(unit * 2.4, marginOf(out) * 1.6), all = around(boxes), edge = marginOf(out) * 0.8;
   paint(out, wider(all, soft), veil, (x, y) => {
@@ -88,7 +100,7 @@ export function write(letters: Letters, photo: Picture, text: Entry | readonly E
   if (!entries.length) throw new Error(`${called} needs its words.`);
   const isList = (entry: Entry): entry is readonly string[] => Array.isArray(entry), hasTitle = !isList(entries[0]!), only = entries.every(isList), { big = false, color } = how;
   const rowsOf = (title: readonly string[], lines: number): Row[] => [
-    ...title.map((one): Row => ({ cells: [{ text: one, size: 1, weight: 600 }] })),
+    ...title.map((one): Row => ({ cells: [{ text: one, size: 1, weight: big || how.look === 'classic' ? 600 : 500 }] })),
     ...entries.slice(hasTitle ? 1 : 0).flatMap((entry, n): Row[] => {
       const size = only ? 1 : 0.44, gap = n || !hasTitle ? size * (isList(entry) ? 0.5 : 0.18) : 0.34;
       if (isList(entry)) return [{ isList: true, gap, cells: entry.slice(0, 2).map((one, at) => ({ text: wordsOf(one, called), size, weight: at ? 600 : 500 })) }];
@@ -97,14 +109,14 @@ export function write(letters: Letters, photo: Picture, text: Entry | readonly E
     })];
   const titles = hasTitle ? breaksOf(wordsOf(entries[0], called)) : [[]], aligns: readonly Align[] = how.at?.includes('left') ? ['left'] : how.at?.includes('right') ? ['right', 'left'] : only ? ['left'] : ['left', 'center'];
   const blocks = titles.flatMap((title) => (entries.length > 1 && !only ? [1, 2] : [1]).flatMap((lines) => aligns.map((align) => desk.type.block(rowsOf(title, lines), align))));
-  const most = desk.size * (only ? 0.05 : big ? 0.17 : 0.098), found = find(desk, called, { blocks, most, least: Math.max(12, desk.size * (only ? 0.024 : 0.032)), at: how.at });
+  const most = desk.size * (only ? 0.05 : big ? 0.16 : 0.09), found = find(desk, called, { blocks, most, wide: big ? 0.84 : 0.6, large: big ? 1.8 : 1, least: Math.max(12, desk.size * (only ? 0.024 : 0.032)), at: how.at });
   setBlock(desk, found, found.left, found.top, inkFor(desk, [found], found.unit, color ? readColor(color) : undefined));
   return done(desk, [found]);
 }
 
 /** Words of a price or an offer, its number large. Small words before it stand above, the ones after it below. */
 function offerRows(text: string, isRound: boolean): Row[] {
-  const words = text.split(/\s+/u), at = words.findIndex(isAmount), small = (some: readonly string[]): Row[] => (some.length ? [{ gap: 0.02, cells: [{ text: some.join(' '), size: isRound ? 0.42 : 0.4, weight: 600 }] }] : []);
+  const words = text.split(/\s+/u), at = words.findIndex(isAmount), small = (some: readonly string[]): Row[] => (some.length ? [{ gap: 0.02, cells: [{ text: some.join(' '), size: isRound ? 0.5 : 0.42, weight: 600 }] }] : []);
   return at < 0 ? [] : [...small(words.slice(0, at)), { gap: 0.02, cells: [{ text: words[at]!, size: 1, weight: 700 }] }, ...small(words.slice(at + 1))];
 }
 /** A color for a patch that lies on the photo, and one for the letters on it. */
@@ -180,12 +192,20 @@ export interface Sizes extends Omit<Free, 'keep' | 'at'> { readonly height?: str
 export function measured(letters: Letters, photo: Picture, thing: Kept, { height, width, ...how }: Sizes): Picture {
   const called = "measured(photo, thing, {height: '28 cm', width: '12 cm'})";
   if (height === undefined && width === undefined) throw new Error(`${called} needs one of the two sizes.`);
-  const [given, ...more] = boxesOf(thing);
-  if (!given || more.length) throw new Error(`${called} takes one thing: what cutOut gave of it, or seen(photo, [left, top, right, bottom]).`);
+  const all = boxesOf(thing), [given] = all.length === 12 ? [around(all)] : all;
+  if (!given || all.length > 1 && all.length !== 12) throw new Error(`${called} takes one thing: what cutOut gave of it, or seen(photo, [left, top, right, bottom]).`);
   const desk = deskOf(letters, photo, { ...how, keep: [given, ...(how.keep === undefined ? [] : boxesOf(how.keep))] }, called), box = thing !== null && typeof thing === 'object' && 'data' in thing ? given : atEdges(photo, given), { out, type } = desk, gap = desk.size * 0.028, edge = marginOf(out) * 0.4;
   const cell = (text: string): Block => type.block([{ cells: [{ text: wordsOf(text, called), size: 1, weight: 600 }] }], 'center');
-  let unit = desk.size * 0.036;
+  let unit = desk.size * 0.042;
   const lines: { readonly isUp: boolean; readonly at: number; readonly block: Block; readonly label: Box }[] = [];
+  if (width !== undefined) {
+    const block = cell(width), room = Math.max(out.height - box.bottom, box.top), need = (): number => gap * 0.6 + block.height * unit + edge * 0.6;
+    while (need() > room && unit > desk.size * 0.02) unit *= 0.94;
+    const isBelow = out.height - box.bottom >= need();
+    if (need() > room) throw new Error(`${called}: above and below the thing is no room for its width. Give the photo more ground first, with widen.`);
+    const at = isBelow ? Math.min(box.bottom + gap * 1.5, out.height - edge * 0.6 - block.height * unit / 2) : Math.max(box.top - gap * 1.5, edge * 0.6 + block.height * unit / 2), middle = (box.left + box.right) / 2;
+    lines.push({ isUp: false, at, block, label: { left: middle - block.width * unit / 2, right: middle + block.width * unit / 2, top: at - block.height * unit / 2, bottom: at + block.height * unit / 2 } });
+  }
   if (height !== undefined) {
     const block = cell(height), room = { left: box.left, right: out.width - box.right }, need = (): number => block.width * unit + gap * 0.6 + edge;
     while (need() > Math.max(room.left, room.right) && unit > desk.size * 0.02) unit *= 0.94;
@@ -194,14 +214,8 @@ export function measured(letters: Letters, photo: Picture, thing: Kept, { height
     const fits = (['left', 'right'] as const).filter((side) => room[side] >= need()), side = fits.length > 1 && calmness('right') < calmness('left') - 0.01 ? 'right' : fits[0]!, off = Math.max(gap, block.width * unit / 2 + gap * 0.6), at = side === 'left' ? box.left - off : box.right + off, middle = (box.top + box.bottom) / 2;
     lines.push({ isUp: true, at, block, label: { left: at - block.width * unit / 2, right: at + block.width * unit / 2, top: middle - block.height * unit / 2, bottom: middle + block.height * unit / 2 } });
   }
-  if (width !== undefined) {
-    const block = cell(width), need = gap + block.height * unit + edge, isBelow = out.height - box.bottom >= need;
-    if (!isBelow && box.top < need) throw new Error(`${called}: above and below the thing is no room for its width. Give the photo more ground first, with widen.`);
-    const at = isBelow ? Math.min(box.bottom + gap * 1.5, out.height - edge - block.height * unit / 2) : Math.max(box.top - gap * 1.5, edge + block.height * unit / 2), middle = (box.left + box.right) / 2;
-    lines.push({ isUp: false, at, block, label: { left: middle - block.width * unit / 2, right: middle + block.width * unit / 2, top: at - block.height * unit / 2, bottom: at + block.height * unit / 2 } });
-  }
   const strips = lines.map(({ at, isUp, label }) => around([label, isUp ? { left: at - 2, right: at + 2, top: box.top, bottom: box.bottom } : { left: box.left, right: box.right, top: at - 2, bottom: at + 2 }]));
-  const ink = inkFor(desk, strips, unit, how.color ? readColor(how.color) : undefined), thick = Math.max(1.5, desk.size * 0.0021), tip = unit * 0.42;
+  const ink = inkFor(desk, strips, unit, how.color ? readColor(how.color) : undefined), thick = Math.max(1.5, desk.size * 0.0028), tip = unit * 0.46;
   for (const { at, block, isUp, label } of lines) {
     const [low, high] = isUp ? [box.top, box.bottom] : [box.left, box.right], [from, to] = isUp ? [label.top, label.bottom] : [label.left, label.right], free = unit * 0.36;
     const put = (a: number, b: number): readonly [number, number] => (isUp ? [b, a] : [a, b]), reach = Math.sign(at - (isUp ? box.left : box.top)) || 1, near = isUp ? (reach > 0 ? box.right : box.left) : reach > 0 ? box.bottom : box.top;
@@ -241,10 +255,10 @@ export function pointed(letters: Letters, photo: Picture, list: readonly Pointer
   type Side = 'left' | 'right';
   const blockAt = (say: string, side: Side, unit: number): Block | undefined => breaksOf(say).map((lines) => cell(lines, side === 'left' ? 'left' : 'right')).map((block) => ({ ...block, align: side === 'left' ? 'left' as const : 'right' as const })).find((block) => block.width * unit <= room[side]);
   const middle = (thing.left + thing.right) / 2, gap = 0.95;
-  for (let unit = desk.size * 0.036; unit >= desk.size * 0.017; unit *= 0.93) {
+  for (let unit = desk.size * 0.042; unit >= desk.size * 0.017; unit *= 0.93) {
     const sides: Record<Side, { readonly block: Block; readonly point: (typeof points)[number] }[]> = { left: [], right: [] };
     const isAll = [...points].sort((one, other) => Math.abs(other.x - middle) - Math.abs(one.x - middle)).every((point) => {
-      const near: Side = point.x < middle ? 'left' : 'right', far: Side = near === 'left' ? 'right' : 'left', first = sides[near].length > sides[far].length + 1 ? far : near;
+      const near: Side = point.x < middle ? 'left' : 'right', far: Side = near === 'left' ? 'right' : 'left', first = sides[near].length > sides[far].length + 2 ? far : near;
       return [first, first === near ? far : near].some((side) => { const block = blockAt(point.say, side, unit); if (block) sides[side].push({ block, point }); return block !== undefined; });
     });
     const tall = (some: readonly { readonly block: Block }[]): number => some.reduce((sum, { block }) => sum + (block.height + gap) * unit, -gap * unit);
@@ -257,7 +271,7 @@ export function pointed(letters: Letters, photo: Picture, list: readonly Pointer
       const wide = Math.max(0, ...some.map(({ block }) => block.width)) * unit, off = Math.min(room[side] - wide, margin * 1.2), from = side === 'left' ? thing.left - margin * 0.6 - off - wide : thing.right + margin * 0.6 + off;
       return some.map(({ block, point }, n) => ({ block, point, side, box: { left: side === 'left' ? from : from + wide - block.width * unit, top: tops[n]!, right: (side === 'left' ? from : from + wide - block.width * unit) + block.width * unit, bottom: tops[n]! + block.height * unit } }));
     });
-    const ink = inkFor(desk, set.map(({ box }) => box), unit, own), thick = Math.max(1.5, desk.size * 0.0021), edge: Rgb = lightOf(ink) > 0.4 ? [0, 0, 0] : [255, 255, 255];
+    const ink = inkFor(desk, set.map(({ box }) => box), unit, own), thick = Math.max(1.5, desk.size * 0.0026), edge: Rgb = lightOf(ink) > 0.4 ? [0, 0, 0] : [255, 255, 255];
     for (const { block, box, point, side } of set) {
       const y = (box.top + box.bottom) / 2, x = side === 'left' ? box.right + unit * 0.4 : box.left - unit * 0.4, knee = side === 'left' ? Math.max(x + unit * 0.5, Math.min(point.x - Math.abs(point.y - y) * 0.6, thing.left - margin * 0.2)) : Math.min(x - unit * 0.5, Math.max(point.x + Math.abs(point.y - y) * 0.6, thing.right + margin * 0.2)), r = unit * 0.2;
       const bent = Math.abs(point.y - y) < unit * 0.12 ? point.x : knee, parts = [line(x, y, bent, y, thick), line(bent, y, point.x, point.y, thick)], both: Shape = (px, py) => Math.min(parts[0]!(px, py), parts[1]!(px, py), Math.hypot(px - point.x, py - point.y) - r), all = wider(around([{ left: x, right: x, top: y, bottom: y }, { left: bent, right: bent, top: y, bottom: y }, { left: point.x, right: point.x, top: point.y, bottom: point.y }]), r + thick * 2);

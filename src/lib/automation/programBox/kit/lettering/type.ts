@@ -16,7 +16,7 @@ export interface Block { readonly width: number; readonly height: number; readon
 export interface Drawn { readonly picture: Picture; readonly left: number; readonly top: number; readonly cell: Cell }
 
 const FONTS: Readonly<Record<Look, readonly string[]>> = { modern: ['Avenir Next', 'Helvetica Neue', 'Helvetica', 'Arial'], classic: ['Baskerville', 'Georgia', 'Times New Roman'] };
-const MEASURED = 200, SPACE = 0.28;
+const MEASURED = 200, SPACE = 0.36;
 
 /** Straight marks from a keyboard become the ones that print has. Feet and inches behind a number stay. */
 export const typeset = (text: string): string => text

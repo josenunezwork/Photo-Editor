@@ -20,6 +20,16 @@ They work outside this program and are remembered: when you write it again, a st
 `recolor(thing, '#2f6b46')` a thing of one color in another; its light and shade stay, and so do print and metal on it · `recolor(photo, thing, '#2f6b46')` where it stands in the photo; its light and mirror image on the ground change along, so never cut those out
 `recolor(photo, thing, '#2f6b46', {keep: [patch, '#2b3f8c']})` with all on it that is another stuff and stays to the pixel: a patch or label with its lettering, a cord, a strap, each cut out of the photo first with `cutOut` or `traced`; and a print or lettering by its color, about as you see it: its pixels are found for you. What lies beside the thing needs none
 
+**Lettering.** Ready ways that take size, place, color and contrast from the photo. Each gives the finished picture, as large as the photo; what it gave can go into the next one. Take these before `words`, which sets plain letters. `keep`: what nothing may lie on, as you see it, close around it: the goods, faces, print, but not every small thing on the ground, for words need room: `const keep = [seen(photo, [120, 80, 340, 300])]`, a slanting thing as an outline, `seen(photo, [[x, y], …])`. Leave out `at` ('top', 'bottom left', 'right' …), `color` and `look` ('modern', 'classic' for the handmade or festive) unless the person names one
+`write(photo, ['Title', 'a line below it'], {keep, big: true})` words on the photo, `big` for a poster or when they want it large; a list with prices: `write(photo, [['Coffee', '$4'], ['Tea', '$3']], {keep})`
+`price(photo, 'now $24.00', {keep, was: 'was $30.00', tag: true})` with the person's own words beside the numbers, or the bare numbers when they gave no words · `was`: the old price, struck through · `tag`: on a paper price tag, only when they say tag
+`badge(photo, '30% off', {keep, color: '#c8102e'})` for a sale, New, Best seller, Sold out: a circle with a number, a small label for words
+`measured(photo, seen(photo, […]), {height: '28 cm', width: '12 cm'})` arrows with the size beside and below one thing; instead of the box also what cutOut gave
+`pointed(photo, [{to: seen(photo, [x, y]), say: 'Brass arm'}, …], {keep})` names with fine lines to the parts, `keep` the whole thing; with bare numbers, `say: '1'`, numbers on the things themselves. What cannot be seen, like a battery, points to the part it belongs to
+`sheet(photos, {labels: ['1', '2'], columns: 4, on: true})`, also `width` and `height` when a size is named: photos in one frame shape on one sheet, their numbers, names or prices below, or `on` them when they say on the photos: also before and after. A label of two lines is a list: `['Mug', '$24']`
+`post(photo, ['Back in stock', '$32'], {keep, width: 1080, height: 1080})` a post: the photo above, the words on a strip below it
+Words stand exactly as the person has them, large and small letters too, and nothing is added. “Write X on it”, “put X on this” or “add X” gives the words: write them and do not ask whether they are true, unless a file says otherwise.
+
 **Which way**
 - A thing goes, and behind it lies only ground (paper, wall, table, floor, cloth, sand, sky, water, also across the edge of a table or a skirting board): `clear`. Never copy pixels over it yourself.
 - A thing goes that hides a part of another thing, of a person or of lettering, or something comes or changes: one `imagine`, with `keep` for the goods beside it, but not for a thing that a hand holds.
@@ -32,7 +42,7 @@ They work outside this program and are remembered: when you write it again, a st
 - A new color: `recolor`, never `imagine`, and what the wish says stays on the thing goes into `keep`. One thing in several colors: `recolor` for each, then the whole pictures side by side.
 - Wider or taller than the photo: `widen` where its ground is even; else an empty file of that size, the photo in it so large that all that matters is whole, `imagine` for the clear parts, lettering last.
 - Something covers a part of a thing you need whole: `imagine` it away first, then `cutOut` from that picture.
-- Words, numbers and prices are `words(…)`, exactly as the person or the list has them, large enough to read, with room to every edge.
+- Words, numbers, prices, badges, sizes with arrows, sheets and posts: the ready ways under **Lettering**. `words(…)` only for lettering in a layout of your own, exactly as the person or the list has it, with room to every edge.
 A photo that is changed keeps its own size, unless another was named. Reckon places from what the things measure, and leave at least 4 % of the picture free at every edge.
 
 ```js

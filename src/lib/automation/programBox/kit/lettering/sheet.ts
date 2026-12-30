@@ -12,9 +12,11 @@ function lay(into: Picture, one: Picture, left: number, top: number): void {
 /** The photo in a frame of that shape. Only ground is cut away: where that would touch what is to be seen, all of it stays, on ground of its own color. */
 function framed(photo: Picture, width: number, height: number, keep: Box | null = null): Picture {
   const isWide = photo.width / photo.height > width / height, long = isWide ? photo.width : photo.height, side = isWide ? photo.height * width / height : photo.width * height / width, calm = new Calm(photo);
-  const strip = (from: number, to: number): Box => (isWide ? { left: from, right: to, top: 0, bottom: photo.height } : { left: 0, right: photo.width, top: from, bottom: to }), all = calm.at(strip(0, long)).all;
-  let start = (long - side) / 2, most = -1;
-  for (let n = 0; n <= 20; n += 1) { const from = (long - side) * n / 20, held = calm.at(strip(from, from + side)).all / (all || 1) - Math.abs(n - 10) * 0.002; if (held > most) { most = held; start = from; } }
+  const strip = (from: number, to: number): Box => (isWide ? { left: from, right: to, top: 0, bottom: photo.height } : { left: 0, right: photo.width, top: from, bottom: to }), all = calm.at(strip(0, long)).busy;
+  const held = (from: number, to: number): number => (all ? calm.at(strip(from, to)).busy / all : 1), bands = [...Array(40).keys()].map((n) => held(long * n / 40, long * (n + 1) / 40)), sum = bands.reduce((total, one) => total + one, 0), center = sum ? long * bands.reduce((total, one, n) => total + one * (n + 0.5), 0) / 40 / sum : long / 2;
+  // What is to be seen comes to the middle, unless more of it fits in elsewhere.
+  const ways = [center - side / 2, ...[...Array(21).keys()].map((n) => (long - side) * n / 20)].map((from) => Math.min(long - side, Math.max(0, from))).map((from) => ({ from, share: held(from, from + side) })), best = ways.reduce((one, other) => (other.share > one.share + 0.03 ? other : one)), most = best.share;
+  let start = best.from;
   if (keep) start = Math.min(long - side, Math.max(0, (isWide ? keep.left + keep.right : keep.top + keep.bottom) / 2 - side / 2));
   const isWhole = keep ? (isWide ? keep.left >= start && keep.right <= start + side : keep.top >= start && keep.bottom <= start + side) : side > long * 0.9 || most > 0.9;
   if (isWhole) return resize(cut(photo, isWide ? { left: Math.round(start), right: Math.round(start + side), top: 0, bottom: photo.height } : { left: 0, right: photo.width, top: Math.round(start), bottom: Math.round(start + side) }), { width, height, fit: 'stretch' });
@@ -34,20 +36,27 @@ export function sheet(letters: Letters, photos: readonly Picture[], { color = '#
   const across = columns ?? (count <= 3 ? count : count === 4 ? 2 : Math.ceil(Math.sqrt(count * 1.1))), rows = Math.ceil(count / inRange(across, 1, 40, 'columns')), ratios = all.map((one) => one.width / one.height).sort((one, other) => one - other), ratio = ratios[Math.floor((count - 1) / 2)]!;
   const own = Math.min(...all.map((one) => one.width)), full = Math.round(inRange(width ?? Math.min(count <= 3 ? 3600 : 3000, own * across * 1.1), 200, 12_000, 'width')), type = new Type(letters, look), texts = labels.map((label) => (Array.isArray(label) ? label as readonly (string | number)[] : [label as string | number]).map((one) => typeset(String(one))));
   const rowsOf = (lines: readonly string[]): Row[] => lines.map((text, n) => ({ gap: n ? 0.1 : 0, cells: [{ text, size: n ? 0.78 : 1, weight: n ? 500 : 600 }] })), blocks = texts.map((lines) => type.block(rowsOf(lines), 'left'));
-  const measure = (w: number): { readonly cell: number; readonly gap: number; readonly margin: number; readonly tall: number; readonly under: number; readonly unit: number; readonly all: number } => {
-    const margin = Math.round(w * 0.035), gap = Math.round(w * (across > 3 ? 0.022 : 0.026)), cell = Math.floor((w - margin * 2 - gap * (across - 1)) / across), tall = Math.round(cell / ratio), unit = Math.min(cell * (across > 2 ? 0.088 : 0.056), ...blocks.map((block) => cell * (on ? 0.7 : 1) / block.width)), under = blocks.length && !on ? Math.round(Math.max(...blocks.map((block) => block.height)) * unit + unit * 0.7) : 0;
+  const isNumbers = texts.every(([one, more]) => more === undefined && /^\d{1,3}$/u.test(one!)), measure = (w: number, shape = ratio): { readonly cell: number; readonly gap: number; readonly margin: number; readonly tall: number; readonly under: number; readonly unit: number; readonly all: number } => {
+    const margin = Math.round(w * 0.035), gap = Math.round(w * (across > 3 ? 0.022 : 0.026)), cell = Math.floor((w - margin * 2 - gap * (across - 1)) / across), tall = Math.round(cell / shape), unit = Math.min(cell * (isNumbers ? 0.15 : across > 2 ? 0.12 : 0.06), ...blocks.map((block) => cell * (on ? 0.7 : 1) / block.width)), under = blocks.length && !on ? Math.round(Math.max(...blocks.map((block) => block.height)) * unit + unit * 0.7) : 0;
     return { cell, gap, margin, tall, under, unit, all: margin * 2 + rows * (tall + under) + (rows - 1) * Math.round(gap * (under ? 1.5 : 1)) };
   };
   let inner = full, plan = measure(inner);
-  while (height !== undefined && plan.all > height && inner > 200) { inner = Math.floor(inner * 0.98); plan = measure(inner); }
+  // On a page of a given size the frames grow or shrink to fill it, as far as photos bear it.
+  let frame = ratio;
+  if (height !== undefined) { const free = (height - plan.all) / rows; frame = Math.min(ratio * 1.35, Math.max(ratio * 0.75, plan.cell / Math.max(1, plan.tall + free))); plan = measure(inner, frame); }
+  while (height !== undefined && plan.all > height && inner > 200) { inner = Math.floor(inner * 0.98); plan = measure(inner, frame); }
   const out = fill(full, height ?? plan.all, color), ground = lightOf(readColor(color)), ink: Rgb = ground > 0.3 ? [28, 27, 26] : [250, 249, 247], x0 = Math.round((full - inner) / 2) + plan.margin, y0 = Math.round((out.height - plan.all) / 2) + plan.margin;
-  for (const [n, photo] of all.entries()) {
+  const cells = all.map((photo) => framed(photo, plan.cell, plan.tall)), pad = plan.unit * 0.72, off = Math.round(plan.cell * 0.035), sized = blocks.map((block): readonly [number, number] => [block.width * plan.unit + pad * 2, block.height * plan.unit + pad * 1.3]);
+  // On the photos all labels lie in the same corner, the one where they cover least.
+  const corners = [[0, 0], [1, 0], [0, 1], [1, 1]] as const, calms = on ? cells.map((cell) => new Calm(cell)) : [], boxAt = ([right, low]: readonly [number, number], n: number): Box => { const [w, h] = sized[n]!, x = right ? plan.cell - off - w : off, y = low ? plan.tall - off - h : off; return { left: x, top: y, right: x + w, bottom: y + h }; };
+  const covered = corners.map((corner) => blocks.length ? calms.reduce((most, calm, n) => Math.max(most, calm.at(boxAt(corner, n)).rough), 0) : 0), corner = corners[covered.findIndex((one) => one <= Math.min(...covered) + 0.012)]!;
+  for (const [n, cell] of cells.entries()) {
     // A last row that is not full stays on the left, under the others.
     const left = x0 + (n % across) * (plan.cell + plan.gap), top = y0 + Math.floor(n / across) * (plan.tall + plan.under + Math.round(plan.gap * (plan.under ? 1.5 : 1))), block = blocks[n];
-    lay(out, framed(photo, plan.cell, plan.tall), left, top);
+    lay(out, cell, left, top);
     if (!block) continue;
     if (!on) { put(type, out, block, plan.unit, left, top + plan.tall + plan.unit * 0.6, ink); continue; }
-    const pad = plan.unit * 0.72, off = Math.round(plan.cell * 0.035), box = { left: left + off, top: top + off, right: left + off + block.width * plan.unit + pad * 2, bottom: top + off + block.height * plan.unit + pad * 1.3 };
+    const inside = boxAt(corner, n), box = { left: left + inside.left, top: top + inside.top, right: left + inside.right, bottom: top + inside.bottom };
     shape(out, box, [252, 251, 249], rounded(box, (box.bottom - box.top) / 2), 0.94);
     put(type, out, block, plan.unit, box.left + pad, box.top + pad * 0.65, [28, 27, 26]);
   }
@@ -61,8 +70,8 @@ export function post(letters: Letters, photo: Picture, lines: string | readonly 
   if (!words.length) throw new Error(`${called} needs its words.`);
   const from: Desk = deskOf(letters, photo, how, called), { tones, type } = from, price = words.length > 1 && isAmount(words.at(-1)!) ? words.at(-1)! : null, said = price ? words.slice(0, -1) : words;
   inRange(width, 200, 12_000, 'width'); inRange(height, 200, 12_000, 'height');
-  const strip = Math.round(Math.min(height * 0.32, Math.min(width, height) * (0.17 + 0.045 * (said.length - 1)))), high = height - strip, margin = Math.round(width * 0.06), [h, s] = toHsl(mean(samples(photo, { left: 0, top: 0, right: photo.width, bottom: photo.height })));
-  const paper = color ? readColor(color) : fromHsl(h, Math.min(s, 0.35), 0.955), ink = lightOf(paper) > 0.3 ? tones.dark : tones.light, out = fill(width, height, colorText(paper)), room = width - margin * 2;
+  const strip = Math.round(Math.min(height * 0.32, Math.min(width, height) * (0.17 + 0.045 * (said.length - 1)))), high = height - strip, margin = Math.round(width * 0.06), rim = Math.round(photo.height * 0.12), [h, s] = toHsl(mean([...samples(photo, { left: 0, top: 0, right: photo.width, bottom: rim }), ...samples(photo, { left: 0, top: photo.height - rim, right: photo.width, bottom: photo.height })]));
+  const paper = color ? readColor(color) : fromHsl(h, Math.min(s * 1.2, 0.5), 0.935), ink = lightOf(paper) > 0.3 ? tones.dark : tones.light, out = fill(width, height, colorText(paper)), room = width - margin * 2;
   lay(out, framed(photo, width, high, from.things.length ? around(from.things) : null), 0, 0);
   const rowsOf = (some: readonly string[]): Row[] => some.map((text, n) => ({ gap: n ? 0.12 : 0, cells: [{ text, size: n ? 0.62 : 1, weight: n ? 500 : 600 }] }));
   const right = price ? type.block([{ cells: [{ text: price, size: 1, weight: 600, role: 'accent' }] }], 'right') : null, broken = said.length === 1 && !price ? breaksOf(said[0]!, 2) : [said], left = broken.map((one) => type.block(rowsOf(one), price ? 'left' : 'center'));
