@@ -97,8 +97,8 @@ function lineOf(error: unknown): number | null {
 }
 
 /** Words set by the browser, black on nothing and then colored, so that soft edges keep their color. Null when the font is not on this Mac. */
-function letters(text: string, { bold, color, font, size }: Lettering): Picture | null {
-  const plain = font.replace(/["\\\p{Cc}]/gu, ''), lines = text.split('\n'), set = (family: string): string => `${bold ? 'bold ' : ''}${String(size)}px ${family}`;
+function letters(text: string, { bold, color, font, italic, size }: Lettering): Picture | null {
+  const plain = font.replace(/["\\\p{Cc}]/gu, ''), lines = text.split('\n'), set = (family: string): string => `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${String(size)}px ${family}`;
   const probe = new Sheet(1, 1).getContext('2d')!, widths = (family: string): number => { probe.font = set(family); return Math.max(...lines.map(line => probe.measureText(line).width), probe.measureText('mmmiiiWW@').width); };
   if (['monospace', 'serif'].every(other => widths(`"${plain}", ${other}`) === widths(other))) return null;
   const width = Math.ceil(widths(`"${plain}"`) + size * 2), height = Math.ceil(size * (1.25 * lines.length + 1));

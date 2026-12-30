@@ -7,7 +7,7 @@ import type { AskTool } from './photoTools';
 import type { Picture } from './pictures';
 
 export type KitResult = ProgramBoxResultHead & { readonly bytes: Uint8Array };
-export interface Lettering { readonly size: number; readonly color: string; readonly font: string; readonly bold: boolean }
+export interface Lettering { readonly size: number; readonly color: string; readonly font: string; readonly bold: boolean; readonly italic?: boolean }
 
 export interface KitFolder {
   /** Files handed in, as `name` or `folder/name`. */

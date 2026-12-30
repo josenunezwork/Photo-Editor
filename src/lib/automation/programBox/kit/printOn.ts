@@ -30,7 +30,7 @@ const SIZES: Readonly<Record<PrintSize, { readonly face: number; readonly round:
 const READABLE = 0.055;
 /** Where a pixel of the photo lies on the logo, 0 to 1 each way; null beside the face. */
 type OnLogo = (x: number, y: number) => readonly [number, number] | null;
-interface Laid { readonly onLogo: OnLogo; readonly point: (u: number, v: number) => Corner; readonly outline: readonly Corner[]; readonly corners: readonly Corner[]; readonly width: number; readonly height: number; readonly span: number; readonly share: number }
+interface Laid { readonly onLogo: OnLogo; readonly point: (u: number, v: number) => Corner; readonly outline: readonly Corner[]; readonly corners: readonly Corner[]; readonly width: number; readonly height: number; readonly span: number; readonly share: number; /** How wide the laid part is for its height, seen from the front. */ readonly shape: number }
 
 const CALL = 'printOn(photo, logo, corners, {on})', FLAT = 'four corners: top left, top right, bottom right, bottom left', ROUND = 'six points on the outline of its body, without handle or lid: top left, top middle, top right, bottom right, bottom middle, bottom left; the two middle ones lie on the front edge, where it bows towards you';
 /** Room left between a logo and the edge of its face. */
@@ -68,7 +68,7 @@ function fitted(share: number, tall: (share: number) => number, [x, y]: readonly
 
 const shareOf = (back: NonNullable<ReturnType<typeof invertHomography>>, [x, y]: Corner): readonly [number, number] => { const w = back[6] * x + back[7] * y + back[8]; return [held((back[0] * x + back[1] * y + back[2]) / w, 0, 1), held((back[3] * x + back[4] * y + back[5]) / w, 0, 1)]; };
 
-function onFlat(photo: Picture, given: readonly Corner[], logo: Picture, how: PrintOptions): Laid {
+function onFlat(photo: Picture, given: readonly Corner[], logo: Picture, how: PrintOptions, isWhole = false): Laid {
   let corners = given;
   const spot: Corner = [given.reduce((sum, [x]) => sum + x, 0) / 4, given.reduce((sum, [, y]) => sum + y, 0) / 4];
   if (how.on === 'cloth' && how.size) ({ corners } = freeCloth(edgesOf(photo), given, SIZES[how.size].face, how.at === 'spot'));
@@ -77,7 +77,7 @@ function onFlat(photo: Picture, given: readonly Corner[], logo: Picture, how: Pr
     // An edge is never looked for beyond the middle of the face.
     const [upper, lower] = edgePair(edges, [tl, tr], [br, bl], Math.min(reachOf(photo), tall * 0.45), tall), [right, left] = edgePair(edges, [tr, br], [bl, tl], Math.min(reachOf(photo), wide * 0.45), wide), sides = [upper, right, lower, left];
     // The short sides alone do not tell how a face lies.
-    if (sides.filter(Boolean).length < 2 || !(wide >= tall ? upper ?? lower : right ?? left)) throw new Error(`${CALL}: the edges of this face are not where you say. Look at the small picture again and give ${FLAT} of the face itself, not of the place for the logo. If they cannot be seen, answer with did: 'ask'. Cloth, or a bag without straight edges, is on: 'cloth'.`);
+    if (!isWhole && (sides.filter(Boolean).length < 2 || !(wide >= tall ? upper ?? lower : right ?? left))) throw new Error(`${CALL}: the edges of this face are not where you say. Look at the small picture again and give ${FLAT} of the face itself, not of the place for the logo. If they cannot be seen, answer with did: 'ask'. Cloth, or a bag without straight edges, is on: 'cloth'.`);
     // An edge that something hides runs about as the one opposite.
     const lines = sides.map((side, n): Segment => {
       const a = given[n]!, b = given[(n + 1) % 4]!, other = sides[(n + 2) % 4];
@@ -90,10 +90,10 @@ function onFlat(photo: Picture, given: readonly Corner[], logo: Picture, how: Pr
   const quad = corners.map(([x, y]) => ({ x, y })) as unknown as QuadCorners, to = homographyFromUnitSquare(quad), back = to && invertHomography(to);
   if (!to || !back) throw new Error(`${CALL} needs ${FLAT}, in this order, around an open area.`);
   // The corners of cloth are only read off, and a slight slip of them would pass for a strong perspective.
-  const shape = how.on === 'flat' ? shapeOf(quad, photo) : (far(corners[0]!, corners[1]!) + far(corners[3]!, corners[2]!)) / (far(corners[0]!, corners[3]!) + far(corners[1]!, corners[2]!)), tall = (share: number): number => share * shape * logo.height / logo.width, size = how.size && SIZES[how.size], wide = (far(corners[0]!, corners[1]!) + far(corners[3]!, corners[2]!)) / 2, { at, share } = fitted(how.width ?? (size ? Math.max(size.face, READABLE * Math.max(photo.width, photo.height) / wide) : 0.5), tall, how.at === 'spot' ? shareOf(back, spot) : how.at ?? [0.5, 0.5], false, how.width === undefined ? size?.tall : undefined), down = tall(share);
+  const shape = how.on === 'flat' ? shapeOf(quad, photo) : (far(corners[0]!, corners[1]!) + far(corners[3]!, corners[2]!)) / (far(corners[0]!, corners[3]!) + far(corners[1]!, corners[2]!)), tall = (share: number): number => share * shape * logo.height / logo.width, size = how.size && SIZES[how.size], wide = (far(corners[0]!, corners[1]!) + far(corners[3]!, corners[2]!)) / 2, { at, share } = isWhole ? WHOLE : fitted(how.width ?? (size ? Math.max(size.face, READABLE * Math.max(photo.width, photo.height) / wide) : 0.5), tall, how.at === 'spot' ? shareOf(back, spot) : how.at ?? [0.5, 0.5], false, how.width === undefined ? size?.tall : undefined), down = isWhole ? 1 : tall(share);
   const point = (u: number, v: number): Corner => { const { x, y } = applyHomography(to, { x: at[0] + (u - 0.5) * share, y: at[1] + (v - 0.5) * down })!; return [x, y]; };
   return {
-    share, point, corners, outline: EDGES.map(([u, v]) => point(u, v)), span: Math.min(far(corners[0]!, corners[1]!), far(corners[0]!, corners[3]!)),
+    share, shape, point, corners, outline: EDGES.map(([u, v]) => point(u, v)), span: Math.min(far(corners[0]!, corners[1]!), far(corners[0]!, corners[3]!)),
     width: far(point(0, 0.5), point(1, 0.5)), height: far(point(0.5, 0), point(0.5, 1)),
     // The way back is only known up to its sign.
     onLogo: (x, y) => { const w = back[6] * x + back[7] * y + back[8]; return [((back[0] * x + back[1] * y + back[2]) / w - at[0]) / share + 0.5, ((back[3] * x + back[4] * y + back[5]) / w - at[1]) / down + 0.5]; },
@@ -122,11 +122,11 @@ function bowOf(photo: Picture, from: Corner, to: Corner, middle: Corner, reach: 
   return best > 10 ? bow : said;
 }
 
-function onRound(photo: Picture, given: readonly Corner[], logo: Picture, how: PrintOptions): Laid {
+function onRound(photo: Picture, given: readonly Corner[], logo: Picture, how: PrintOptions, isWhole = false): Laid {
   const [topLeft, topMiddle, topRight, footRight, footMiddle, footLeft] = given as [Corner, Corner, Corner, Corner, Corner, Corner], reach = Math.max(6, Math.round(Math.max(photo.width, photo.height) * 0.018)), edges = edgesOf(photo);
   const wide = (far(topLeft, topRight) + far(footLeft, footRight)) / 2;
   const side = Math.min(reachOf(photo), wide * 0.25), left = edgeLine(edges, topLeft, footLeft, side), right = edgeLine(edges, topRight, footRight, side);
-  if (!left && !right) throw new Error(`${CALL}: the sides of this body are not where you say. Look at the small picture again and give ${ROUND}. If they cannot be seen, answer with did: 'ask'.`);
+  if (!isWhole && !left && !right) throw new Error(`${CALL}: the sides of this body are not where you say. Look at the small picture again and give ${ROUND}. If they cannot be seen, answer with did: 'ask'.`);
   const [a, d] = left ?? [topLeft, footLeft], [b, c] = right ?? [topRight, footRight], top = bowOf(photo, a, b, topMiddle, reach), foot = bowOf(photo, d, c, footMiddle, reach);
   const long = far(between(a, b, 0.5), between(d, c, 0.5));
   if (wide < 8 || long < 8 || Math.max(Math.abs(top), Math.abs(foot)) > wide * 0.45) throw new Error(`${CALL} on: 'round' needs ${ROUND}.`);
@@ -135,18 +135,18 @@ function onRound(photo: Picture, given: readonly Corner[], logo: Picture, how: P
   // Seen from above, a body looks shorter by as much as its rim looks round; and its front is as long as its sides and what the foot bows out more than the rim.
   const front = Math.max(long * 0.5, long + foot - top);
   const seen = Math.sqrt(1 - Math.min(0.75, (bowAt(middle[1]) / radius) ** 2)), tall = (share: number): number => 2 * Math.asin(share) * radius * logo.height / logo.width * seen / front;
-  const size = how.size && SIZES[how.size], { at, share } = fitted(how.width ?? size?.round ?? 0.5, tall, middle, true, how.width === undefined ? size?.tall : undefined), down = tall(share);
+  const size = how.size && SIZES[how.size], { at, share } = isWhole ? { at: WHOLE.at, share: ROLLED } : fitted(how.width ?? size?.round ?? 0.5, tall, middle, true, how.width === undefined ? size?.tall : undefined), down = isWhole ? 1 : tall(share);
   // What is printed keeps its size where a bowl or a tapered cup narrows: it takes more of the turn there.
-  const arcAt = (v: number): number => Math.min(2.6, 2 * Math.asin(share) * held(radius / Math.max(1, radiusAt(v)), 0.6, 1.8));
+  const arcAt = (v: number): number => isWhole ? 2 * Math.asin(share) : Math.min(2.6, 2 * Math.asin(share) * held(radius / Math.max(1, radiusAt(v)), 0.6, 1.8));
   // On a body that narrows downward a flat print runs straighter than the rim does.
-  const flatter = 1 - held((far(a, b) - far(d, c)) / 2 / long * 0.8, 0, 0.65), curve = (cos: number): number => 1 + (cos - 1) * flatter;
+  const flatter = isWhole ? 1 : 1 - held((far(a, b) - far(d, c)) / 2 / long * 0.8, 0, 0.65), curve = (cos: number): number => 1 + (cos - 1) * flatter;
   const point = (u: number, v: number): Corner => {
     const t = at[1] + (v - 0.5) * down, turn = turned + (u - 0.5) * arcAt(t), one = between(a, d, t), other = between(b, c, t), half: Corner = [(other[0] - one[0]) / 2, (other[1] - one[1]) / 2], r = Math.hypot(...half), bow = bowAt(t) * curve(Math.cos(turn));
     return [(one[0] + other[0]) / 2 + half[0] * Math.sin(turn) - half[1] / r * bow, (one[1] + other[1]) / 2 + half[1] * Math.sin(turn) + half[0] / r * bow];
   };
   const axis: Corner = [((d[0] + c[0]) - (a[0] + b[0])) / 2 / long, ((d[1] + c[1]) - (a[1] + b[1])) / 2 / long];
   return {
-    share, point, corners: [a, b, c, d], outline: EDGES.map(([u, v]) => point(u, v)), span: Math.min(radius * 2, long), width: far(point(0, 0.5), point(0.5, 0.5)) + far(point(0.5, 0.5), point(1, 0.5)), height: far(point(0.5, 0), point(0.5, 1)),
+    share, shape: 2 * Math.asin(share) * radius * seen / front, point, corners: [a, b, c, d], outline: EDGES.map(([u, v]) => point(u, v)), span: Math.min(radius * 2, long), width: far(point(0, 0.5), point(0.5, 0.5)) + far(point(0.5, 0.5), point(1, 0.5)), height: far(point(0.5, 0), point(0.5, 1)),
     onLogo: (x, y) => {
       let t = 0.5, sine = 0;
       for (let round = 0; round < 6; round += 1) {
@@ -162,6 +162,19 @@ function onRound(photo: Picture, given: readonly Corner[], logo: Picture, how: P
   };
 }
 
+/** The whole of a face, or of what a round body shows without its last sliver at both sides. */
+const WHOLE = { at: [0.5, 0.5], share: 1 } as const, ROLLED = 0.95;
+export interface Face { readonly point: Laid['point']; readonly shareAt: OnLogo; readonly shape: number }
+/** `corners` as printOn takes them, in pixels of the photo from its own upper left corner. */
+export function faceOf(photo: Picture, corners: readonly Corner[], on: 'flat' | 'round'): Face {
+  const { onLogo, point, shape } = on === 'round' ? onRound(photo, corners, photo, { on }, true) : onFlat(photo, corners, photo, { on }, true);
+  return { point, shape, shareAt: onLogo };
+}
+export const cornersIn = (photo: Picture, corners: unknown, on: 'flat' | 'round', called: string): Corner[] => {
+  if (!Array.isArray(corners) || corners.length !== (on === 'round' ? 6 : 4) || corners.some((one) => !Array.isArray(one) || one.length !== 2 || !one.every((part) => typeof part === 'number' && Number.isFinite(part)))) throw new Error(`${called} needs ${on === 'round' ? ROUND : FLAT}, as seen(photo, [[x, y], …]).`);
+  return (corners as [number, number][]).map(([x, y]): Corner => [x - (photo.left || 0), y - (photo.top || 0)]);
+};
+
 const blurred = (field: Float32Array, width: number, height: number, sigma: number): Float32Array => { const radius = Math.max(1, Math.round(sigma)); return boxBlurExtrapolated(boxBlurExtrapolated(field, width, height, radius), width, height, radius); };
 const lightOf = (r: number, g: number, b: number): number => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
@@ -176,6 +189,17 @@ function creaseOf({ point }: Laid, lightAt: (x: number, y: number) => number): S
     if (isSteady && usual > STEP && usual > most) { most = usual; where = [place(0, 0), place(1, 0)]; }
   }
   return where;
+}
+
+/** Lays what stands in front of the place, as cutOut gave it, over it again. */
+export function keptInFront(of: Picture, out: Picture, keep: PrintOptions['keep']): void {
+  for (const thing of keep === undefined ? [] : [keep].flat() as Picture[]) {
+    const { data, height, left: tx, top: ty, width } = checkedPicture(thing), sx = tx - (of.left || 0), sy = ty - (of.top || 0);
+    for (let y = Math.max(0, sy); y < Math.min(of.height, sy + height); y += 1) for (let x = Math.max(0, sx); x < Math.min(of.width, sx + width); x += 1) {
+      const a = data[((y - sy) * width + x - sx) * 4 + 3]! / 255, to = (y * of.width + x) * 4;
+      if (a) for (let c = 0; c < 3; c += 1) out.data[to + c] = Math.round(out.data[to + c]! + (of.data[to + c]! - out.data[to + c]!) * a);
+    }
+  }
 }
 
 /** `warn` says what its writer has to look at. */
@@ -249,13 +273,7 @@ export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[
       out.data[to + c] = encodeLinear(base + (print - base) * much);
     }
   }
-  for (const thing of how.keep === undefined ? [] : [how.keep].flat() as Picture[]) {
-    const { data, height, left: tx, top: ty, width } = checkedPicture(thing), sx = tx - (of.left || 0), sy = ty - (of.top || 0);
-    for (let y = Math.max(0, sy); y < Math.min(of.height, sy + height); y += 1) for (let x = Math.max(0, sx); x < Math.min(of.width, sx + width); x += 1) {
-      const a = data[((y - sy) * width + x - sx) * 4 + 3]! / 255, to = (y * of.width + x) * 4;
-      if (a) for (let c = 0; c < 3; c += 1) out.data[to + c] = Math.round(out.data[to + c]! + (of.data[to + c]! - out.data[to + c]!) * a);
-    }
-  }
+  keptInFront(of, out, how.keep);
 
   // What was under it, and whether it can be seen on it.
   const sample = under.filter((_, n) => n % Math.ceil(under.length / 4000) === 0), at = (p: number): number => ((y0 + Math.floor(p / w)) * of.width + x0 + p % w) * 4, lab = (from: Uint8ClampedArray, p: number): ReturnType<typeof srgb8ToLab> => srgb8ToLab(from[at(p)]!, from[at(p) + 1]!, from[at(p) + 2]!);
