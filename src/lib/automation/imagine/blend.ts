@@ -10,7 +10,7 @@ import type { Change } from './changed';
 /** At this much of what counts as a change, two pictures of one thing laid over each other show. */
 const DOUBLE = 0.55;
 /** The way out: the fewest pixels, and how many for each step of 255 the light differs, for a long edge of 1400. */
-const LEAST = 2.5, FOR_A_STEP = 9;
+const LEAST = 2.5, FOR_A_STEP = 30;
 /** The rim of a thing is half its own color and half what is behind it: too little to count, and yet it shows. So a place reaches so many pixels further, as long as they differ by so much. */
 const RIM = 5, SEEN = 9;
 function rimmed(taken: Uint8Array, was: Planes, now: Planes, width: number, most: number): Uint8Array {
