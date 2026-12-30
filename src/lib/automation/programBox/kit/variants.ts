@@ -44,7 +44,8 @@ export interface VariantTools {
 
 const PICTURE = /\.(?:png|jpe?g|webp|tiff?|heic)$/iu, HEX = /^#?(?:[0-9a-f]{3}|[0-9a-f]{6})$/iu;
 const hexOf = (cell: string): string => { const own = cell.trim().replace('#', '').toLowerCase(); return `#${own.length === 3 ? [...own].map((one) => one + one).join('') : own}`; };
-const plain = (text: string): string => text.toLowerCase().normalize('NFKD').replaceAll(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/** Accents do not count; the marks that make another letter in other scripts (パ, not バ) do. */
+const plain = (text: string): string => text.toLowerCase().normalize('NFKD').replaceAll(/[\u0300-\u036F]+/gu, '').normalize('NFC').replaceAll(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim();
 const inLine = (text: string): string => text.replaceAll(/\s+/gu, ' ').trim();
 const PHOTO_HEADS = ['photo', 'picture', 'image', 'file', 'product photo', 'foto', 'bild'], COLOR_HEADS = ['color', 'colour', 'hex', 'farbe', 'color code', 'colour code'];
 /** Words that stand for each other in the heads of lists and the names of layers. */

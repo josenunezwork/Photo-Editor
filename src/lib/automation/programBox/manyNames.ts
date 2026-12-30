@@ -25,7 +25,7 @@ export function helpersIn(program: string, given: readonly string[]): ReadonlySe
 /** The one photo without another picture beside it: a writer is told the things on it, too, with their places and colors. */
 export function photoAlone(names: readonly string[]): string | null { const pictures = names.filter(isPicture); return pictures.length === 1 && PHOTO.test(pictures[0]!) ? pictures[0]! : null; }
 const last = (name: string): string => name.split('/').at(-1)!, bare = (name: string): string => last(name).replace(/\.[^.]*$/u, '');
-const stemOf = (name: string): string => ` ${bare(name).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+const stemOf = (name: string): string => ` ${bare(name).normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim()} `;
 
 /**
  * For each result the given file it comes from. Of a picture the app's own record tells it (filesInHand.ts); without one it is the file whose name stands in its name as whole words, or the only one there is.
