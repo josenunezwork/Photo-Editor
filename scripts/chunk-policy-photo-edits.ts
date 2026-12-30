@@ -122,8 +122,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/program/programTask.ts',
     'src/lib/automation/program/writerPage.ts',
     'src/lib/automation/programBox/fileNames.ts',
-    'src/lib/automation/programBox/keptNames.ts',
     'src/lib/automation/programBox/filesInHand.ts',
+    'src/lib/automation/programBox/keptNames.ts',
     'src/lib/automation/programBox/kit/folder.ts',
     'src/lib/automation/programBox/kit/outline.ts',
     'src/lib/automation/programBox/manyNames.ts',
@@ -921,6 +921,14 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/automation/agentRun/setRun/setRunPhotos.ts',
     'src/ui/automation/agentRun/setRun/setRunStore.ts',
     'src/ui/automation/agentRun/setRun/setRunWords.ts',
+  ],
+  // Any other work on many photos, worked out once: loaded when such a set is sent.
+  'menu-rare-ask-set-once': [
+    'src/lib/automation/askDesk/forAll.ts',
+    'src/lib/automation/askSet/onceForAll.ts',
+    'src/lib/automation/askSet/oldGround.ts',
+    'src/lib/automation/askSet/unlike.ts',
+    'src/ui/automation/agentRun/setRun/onceHands.ts',
   ],
   'menu-rare-ask-object-finder': [
     'src/ui/canvas/cutout-finder/subjectObjectCutoutChoice.ts',

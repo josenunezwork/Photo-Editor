@@ -23,6 +23,11 @@ it('says nothing of the light when only a part was changed, and compares nothing
   expect([part!.before !== null, part!.known, other!.before]).toEqual([true, '', null]);
 });
 
+it('of several photos holds one of which little is left against the photo it is named after', async () => {
+  const other = photo(60), blank: Pixels = { ...other, data: new Uint8ClampedArray(other.data.length).fill(230) }, of = (name: string) => finishedIn({ results: [{ kind: 'picture', name, width: 80, height: 60, quality: null, bytes: new Uint8Array(blank.data) } as ProgramBoxResult], answer: null, printed: '' }, ['a.jpg', 'b.jpg'], (one) => Promise.resolve(one === 'b.jpg' ? other : photo()), '');
+  expect([(await of('b.png'))[0]!.before, (await of('new.png'))[0]!.before]).toEqual([other, null]);
+});
+
 /** A thing in the middle of an even ground, each with a light of its own; `noise` stands for its texture. */
 const onGround = (ground: number, thing: number, share: number): Pixels => {
   const width = 240, height = 180, data = new Uint8ClampedArray(width * height * 4), half = Math.sqrt(share) / 2;

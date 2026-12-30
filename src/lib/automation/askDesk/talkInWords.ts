@@ -6,7 +6,7 @@
 import type { ChainPorts, Pixels } from '@/lib/automation/askChain/types';
 import { isRecord } from '@/lib/guards';
 
-import { callsIn, textIn, type Block, type Said, type Talk, type Turn } from './talk';
+import { callsIn, textIn, type Block, type Said, type Talk, type Tool, type Turn } from './talk';
 
 /**
  * Pictures that go with one question; those of the first turn, the given photos, always do. And how many of the last steps are told
@@ -23,6 +23,13 @@ const photo = await readPicture('mug.jpg');
 or {"tool": "look", "views": [{"of": "mug.jpg", "at": [100, 80, 600, 500], "line": "mask"}, {"of": "result", "against": "mug.jpg"}, {"of": "result", "at": [100, 80, 600, 500], "strong": true}]}
 or {"tool": "finish", "pictures": [{"kept": "result", "as": "mug.png"}], "say": "what was done", "open": "what is not right"}
 or {"tool": "ask", "question": "one question"}`;
+
+const KNOWN = ['run', 'look', 'finish', 'ask'];
+/** A tool of one kind of work (forAll.ts) has no example above: what it does and takes is told, and its program comes in a block, too. */
+const alsoHow = (tools: readonly Tool[]): string => tools.filter(({ name }) => !KNOWN.includes(name)).map(({ description, input_schema: { properties }, name }) => {
+  const all = isRecord(properties) ? Object.entries(properties) : [], hasProgram = all.some(([one]) => one === 'program');
+  return `\n\nHere there is one tool more, \`${name}\`: ${description}\n{"tool": "${name}", ${all.flatMap(([one]) => (one === 'program' ? [] : [`"${one}": …`])).join(', ')}}${hasProgram ? ' and after it, for `program`, the program in a js block as for `run`' : ''}\n${all.map(([one, about]) => `- \`${one}\`: ${isRecord(about) ? JSON.stringify(about) : ''}`).join('\n')}`;
+}).join('');
 
 /** With these a talk begins; a question to somebody who only looks does not. */
 export const FIRST_WORDS = '## What is asked';
@@ -42,8 +49,8 @@ export function blocksIn(text: string, id: string): readonly Block[] {
   try {
     const said: unknown = JSON.parse(call);
     if (!isRecord(said) || typeof said.tool !== 'string') return [{ type: 'text', text }];
-    const { tool, ...input } = said, program = /```(?:js|javascript)?\s*\n([^]*?)(?:\n```|$)/u.exec(text.slice(end + 1))?.[1];
-    return [...(text.slice(0, from).trim() ? [{ type: 'text', text: text.slice(0, from).trim() }] : []), { type: 'tool_use', id, name: tool, input: tool === 'run' && program !== undefined ? { ...input, program } : input }];
+    const { tool, ...input } = said, program = /```[a-z]*\s*\n([^]*?)(?:\n```|$)/iu.exec(text.slice(end + 1))?.[1];
+    return [...(text.slice(0, from).trim() ? [{ type: 'text', text: text.slice(0, from).trim() }] : []), { type: 'tool_use', id, name: tool, input: program !== undefined && (tool === 'run' || (!KNOWN.includes(tool) && typeof input.program !== 'string' && !(Array.isArray(input.mends) && input.mends.length))) ? { ...input, program } : input }];
   } catch { return [{ type: 'text', text }]; }
 }
 
@@ -93,7 +100,7 @@ export function talkInWords(ask: ChainPorts['ask']): Talk {
   return Object.assign(async ({ model, page, tools, turns }: Parameters<Talk>[0], signal: AbortSignal): ReturnType<Talk> => {
     const { pictures, words: all } = inWords(turns), words = tools.length ? all : all.slice(FIRST_WORDS.length).trim();
     try {
-      const { ms, text, usd } = await ask({ for: 'desk', model, page: tools.length ? pageHere(page) : page, words, pictures }, signal);
+      const { ms, text, usd } = await ask({ for: 'desk', model, page: tools.length ? `${pageHere(page)}${alsoHow(tools)}` : page, words, pictures }, signal);
       return { blocks: tools.length ? blocksIn(text, `call-${(count += 1).toString()}`) : [{ type: 'text', text }], usd, ms, isCut: false };
     } catch (error) {
       // Too long an answer is no failure of the line: who gave it hears that it was cut.
