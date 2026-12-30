@@ -44,18 +44,3 @@ export function parseCreativeMemoryEventV1(value: unknown): CreativeMemoryEventV
     verdict: record.verdict, sourceDigest: record.sourceDigest, createdAt: record.createdAt,
   });
 }
-
-/** An existing settlement can be repeated or revoked, never silently retaught. */
-export function transitionCreativeMemoryEventV1(
-  previous: CreativeMemoryEventV1,
-  next: CreativeMemoryEventV1,
-): CreativeMemoryEventV1 | null {
-  const before = parseCreativeMemoryEventV1(previous);
-  const after = parseCreativeMemoryEventV1(next);
-  if (!before || !after || before.eventId !== after.eventId
-    || before.exampleId !== after.exampleId || before.settlementId !== after.settlementId
-    || before.comparedProperty !== after.comparedProperty || before.sourceDigest !== after.sourceDigest
-    || before.createdAt !== after.createdAt) return null;
-  if (before.verdict === after.verdict) return before;
-  return after.verdict === 'revoked' ? after : null;
-}

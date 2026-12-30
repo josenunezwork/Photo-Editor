@@ -1,17 +1,14 @@
-import { insertionIndexAboveClippingRun } from '@/model/LayerClipping';
 import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
 import { shiftGuidesForCanvas } from '@/lib/shell/guides';
 import { flipGuides, rotateGuides90 } from '@/lib/shell/guides';
 import { flipLayoutFrames, normalizeLayoutFrames, rotateLayoutFrames90, shiftLayoutFramesForCanvas } from '@/model/LayoutFrame';
 import { addAdjustments, rebaseAdjustmentAreas, remapAdjustmentAreas, unitRectMap, UNIT_FLIP_HORIZONTAL, UNIT_FLIP_VERTICAL, UNIT_TURN_CLOCKWISE, UNIT_TURN_COUNTERCLOCKWISE } from '@/model/AdjustmentArea';
-import { replaceLayers, type Document } from '@/model/Document';
-import { createRasterLayer, createTextContent, findLayerById, type Layer, type TextContent } from '@/model/Layer';
+import { type Document } from '@/model/Document';
+import { type Layer } from '@/model/Layer';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
-import { AGENT_DOCUMENT_GRAPH_MAX_EDGE, AGENT_DOCUMENT_GRAPH_MAX_OFFSET, AGENT_DOCUMENT_GRAPH_MAX_ROTATION_DEGREES } from '@/lib/automation/agent/agentDocumentGraphLimits';
 import { reorientLayerMask } from '@/lib/document/documentReorientation';
 import { translateLayerQuad } from '@/lib/layer/layerQuad';
 
-import type { AgentAddTextLayerV1 } from './agentRecipeActions';
 import type { AgentDocumentGeometryOperationV1 } from './agentRecipeActions';
 import type { LookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
 
@@ -112,58 +109,4 @@ export function buildPortableLookDocumentV1(document: Document, layer: Layer, sn
   if (nodes.length === 0) return null;
   const added = addAdjustments(document, layer.id, nodes);
   return added.ok ? unbumped(added.document, document.revision) : null;
-}
-
-export function buildAgentTextLayerV1(document: Document, action: AgentAddTextLayerV1, parentId: string | null): Layer {
-  const base = createTextContent(document.width, document.height);
-  const text: TextContent = {
-    ...base,
-    content: action.content,
-    align: action.align ?? base.align,
-    bold: action.bold ?? base.bold,
-    italic: action.italic ?? base.italic,
-    color: action.color ?? base.color,
-    fontFamily: action.fontFamily ?? base.fontFamily,
-    fontSize: action.fontSize ?? base.fontSize,
-    // An explicit numeric weight takes precedence over the legacy bold toggle.
-    fontWeight: action.fontWeight ?? (action.bold === undefined ? base.fontWeight : action.bold ? 700 : 400),
-    fontStretch: action.fontStretch ?? base.fontStretch,
-    letterSpacing: action.letterSpacing ?? base.letterSpacing,
-    lineHeight: action.lineHeight ?? base.lineHeight,
-  };
-  const layer = createRasterLayer({ name: 'Agent text', width: document.width, height: document.height, parentId });
-  layer.text = text;
-  return layer;
-}
-
-export function buildAddTextLayerDocumentV1(document: Document, layer: Layer): Document {
-  const layers = [...document.layers];
-  const insertionIndex = insertionIndexAboveClippingRun(layers, document.activeLayerId, layer.parentId);
-  layers.splice(insertionIndex, 0, layer);
-  return unbumped(replaceLayers(document, layers, layer.id), document.revision);
-}
-
-/** Reject malformed graph output before it reaches a command/history boundary. */
-export function isRepresentableAgentRecipeDocumentV1(document: Document): boolean {
-  if (!Number.isSafeInteger(document.width) || !Number.isSafeInteger(document.height) || document.width < 1 || document.height < 1
-    || document.width > AGENT_DOCUMENT_GRAPH_MAX_EDGE || document.height > AGENT_DOCUMENT_GRAPH_MAX_EDGE || document.layers.length > 256) return false;
-  const ids = new Set<string>();
-  for (const layer of document.layers) {
-    if (!layer.id || ids.has(layer.id) || !Number.isFinite(layer.offset.x) || !Number.isFinite(layer.offset.y)
-      || Math.abs(layer.offset.x) > AGENT_DOCUMENT_GRAPH_MAX_OFFSET || Math.abs(layer.offset.y) > AGENT_DOCUMENT_GRAPH_MAX_OFFSET
-      || !Number.isFinite(layer.size.w) || !Number.isFinite(layer.size.h) || layer.size.w < 0 || layer.size.h < 0 || layer.size.w > AGENT_DOCUMENT_GRAPH_MAX_EDGE || layer.size.h > AGENT_DOCUMENT_GRAPH_MAX_EDGE
-      || !Number.isFinite(layer.sourceSize.w) || !Number.isFinite(layer.sourceSize.h)
-      || !Number.isFinite(layer.rotation) || Math.abs(layer.rotation) > AGENT_DOCUMENT_GRAPH_MAX_ROTATION_DEGREES * Math.PI / 180) return false;
-    ids.add(layer.id);
-  }
-  for (const layer of document.layers) {
-    const seen = new Set<string>([layer.id]);
-    let parentId = layer.parentId;
-    while (parentId !== null) {
-      if (seen.has(parentId) || !ids.has(parentId)) return false;
-      seen.add(parentId);
-      parentId = findLayerById(document.layers, parentId)?.parentId ?? null;
-    }
-  }
-  return true;
 }

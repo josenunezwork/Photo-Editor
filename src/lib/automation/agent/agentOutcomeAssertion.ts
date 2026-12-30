@@ -38,19 +38,11 @@
  * the exported closed copy table — model-authored text never enters it.
  */
 
-import {
-  AGENT_IMAGE_INSPECTION_V1,
-  ownValue,
-  type AgentImageInspectionMetric,
-  type AgentImageInspectionV1,
-} from './agentImageInspectionProtocol';
-import type { AgentCheckpointDiffResultV1 } from './agentObservationContractV2';
+import { type AgentImageInspectionMetric } from './agentImageInspectionProtocol';
 import { freezeDto, readDenseDataArray, readExactDataRecord } from './trust/agentAuthorityProfile';
-import { canonicalStableJson, sha256Text, type CanonicalJsonBudget, type Sha256Hex } from '@/lib/automation/core/index';
+import { canonicalStableJson, type CanonicalJsonBudget } from '@/lib/automation/core/index';
 
 export const AGENT_OUTCOME_EXPECTATION_V1 = 'agent-outcome-expectation-v1' as const;
-export const AGENT_OUTCOME_EVALUATION_V1 = 'agent-outcome-evaluation-v1' as const;
-export const AGENT_OUTCOME_EXPECTATION_FINGERPRINT_DOMAIN = 'gimpshop.agent-outcome-expectation.v1';
 export const MAX_AGENT_OUTCOME_EXPECTATION_BYTES = 1_024;
 export const MAX_AGENT_OUTCOME_ASSERTIONS = 6;
 export const AGENT_OUTCOME_BP_MAX = 10_000;
@@ -135,55 +127,6 @@ export type AgentOutcomeExpectationRejectCodeV1 = typeof AGENT_OUTCOME_EXPECTATI
 export type AgentOutcomeExpectationParseV1 =
   | Readonly<{ ok: true; expectation: AgentOutcomeExpectationV1; canonical: string }>
   | Readonly<{ ok: false; reasonCode: AgentOutcomeExpectationRejectCodeV1 }>;
-
-export type AgentOutcomeVerdictV1 = 'pass' | 'fail' | 'unverifiable';
-export type AgentOutcomeEvaluationCopyCodeV1 = 'outcome-pass' | 'outcome-fail' | 'outcome-unverifiable';
-
-export interface AgentOutcomeObservedV1 {
-  /** Inspection metrics: the before/after basis points. Diff metrics: `beforeBp` is always null and `afterBp` carries the single diff observation. */
-  readonly beforeBp: number | null;
-  readonly afterBp: number | null;
-}
-export interface AgentOutcomeAssertionResultV1 {
-  readonly metric: AgentOutcomeMetricV1;
-  readonly expected: Readonly<{ comparator: AgentOutcomeComparatorV1; rangeBp: readonly [number, number] }>;
-  readonly observed: AgentOutcomeObservedV1;
-  /** Signed `afterBp - beforeBp` when both inspection values exist; null otherwise (always null for diff metrics). */
-  readonly deltaBp: number | null;
-  readonly ok: boolean;
-  readonly unverifiable: boolean;
-}
-export interface AgentOutcomeEvaluationV1 {
-  readonly version: typeof AGENT_OUTCOME_EVALUATION_V1;
-  readonly verdict: AgentOutcomeVerdictV1;
-  readonly perAssertion: readonly AgentOutcomeAssertionResultV1[];
-  readonly copyCode: AgentOutcomeEvaluationCopyCodeV1;
-}
-
-/**
- * Closed local copy table for the UI. Keys are the parse reject codes plus the
- * three verdict copy codes; values are fixed local strings. Model-authored
- * text must never be merged into (or rendered instead of) these entries.
- */
-export const AGENT_OUTCOME_ASSERTION_COPY = freezeDto({
-  'outcome-pass': 'Every expected measurement was observed locally.',
-  'outcome-fail': 'At least one expected measurement was outside its stated range.',
-  'outcome-unverifiable': 'A referenced measurement was not available locally, so the outcome could not be verified.',
-  'not-a-string': 'The expectation document is not text.',
-  'document-too-large': 'The expectation document exceeds the 1,024-byte limit.',
-  'invalid-json': 'The expectation document is not valid JSON.',
-  'invalid-document': 'The expectation document does not match the closed expectation shape.',
-  'unsupported-version': 'The expectation document declares an unsupported version.',
-  'unsupported-scope': 'Only whole-image expectations are supported.',
-  'invalid-assertion-list': 'The expectation document must contain 1 to 6 assertions.',
-  'invalid-assertion': 'An assertion does not match the closed assertion shape.',
-  'unknown-metric': 'An assertion references a metric outside the closed metric vocabulary.',
-  'unknown-comparator': 'An assertion uses a comparator outside the closed comparator set.',
-  'comparator-not-applicable': 'Checkpoint-diff metrics support only the “within” comparator.',
-  'invalid-range': 'An assertion range must be two basis-point integers from 0 to 10,000 with the low bound at or below the high bound.',
-  'duplicate-metric': 'Each metric may appear in at most one assertion.',
-} as const);
-export type AgentOutcomeAssertionCopyCodeV1 = keyof typeof AGENT_OUTCOME_ASSERTION_COPY;
 
 function reject(reasonCode: AgentOutcomeExpectationRejectCodeV1): AgentOutcomeExpectationParseV1 {
   return freezeDto({ ok: false, reasonCode });
@@ -315,126 +258,4 @@ export function canonicalAgentOutcomeExpectationV1(expectation: AgentOutcomeExpe
       rangeBp: [assertion.rangeBp[0], assertion.rangeBp[1]],
     })),
   }, EXPECTATION_CANONICAL_BUDGET);
-}
-
-/** SHA-256 over the canonical form under a fixed domain prefix. */
-export function fingerprintAgentOutcomeExpectationV1(expectation: AgentOutcomeExpectationV1): Promise<Sha256Hex> {
-  return sha256Text(canonicalAgentOutcomeExpectationV1(expectation), { domain: AGENT_OUTCOME_EXPECTATION_FINGERPRINT_DOMAIN });
-}
-
-/** Reads one whole-image inspection scalar; null whenever it is absent or out of the basis-point domain. */
-function inspectionBp(inspection: AgentImageInspectionV1 | null, group: string, field: string): number | null {
-  if (!inspection || inspection.version !== AGENT_IMAGE_INSPECTION_V1 || inspection.scope !== 'document') return null;
-  const value = ownValue(ownValue(inspection.metrics, group), field);
-  return bpInt(value) ? value : null;
-}
-
-/** Reads one whole-image checkpoint-diff scalar; null whenever it is absent or out of the basis-point domain. */
-function diffBp(diff: AgentCheckpointDiffResultV1 | null, field: string): number | null {
-  if (!diff || diff.version !== 'checkpoint-diff-v1' || diff.scope !== 'document') return null;
-  const value = ownValue(diff.metrics, field);
-  return bpInt(value) ? value : null;
-}
-
-function evaluateAssertion(
-  before: AgentImageInspectionV1 | null,
-  after: AgentImageInspectionV1 | null,
-  diff: AgentCheckpointDiffResultV1 | null,
-  assertion: AgentOutcomeAssertionV1,
-): AgentOutcomeAssertionResultV1 {
-  const metric = assertion.metric;
-  const comparator = assertion.comparator;
-  const lo = assertion.rangeBp[0];
-  const hi = assertion.rangeBp[1];
-  const expected = freezeDto({ comparator, rangeBp: [lo, hi] as const });
-  const unverifiable = (observed: AgentOutcomeObservedV1, deltaBp: number | null = null): AgentOutcomeAssertionResultV1 =>
-    freezeDto({ metric, expected, observed, deltaBp, ok: false, unverifiable: true });
-  // Defensive re-validation: the evaluator trusts only the closed tables, not
-  // the nominal type of a caller-cast expectation.
-  if (!isMetric(metric) || !isComparator(comparator) || !bpInt(lo) || !bpInt(hi) || lo > hi) {
-    return unverifiable(freezeDto({ beforeBp: null, afterBp: null }));
-  }
-  const spec = AGENT_OUTCOME_METRICS[metric];
-  if (spec.source === 'diff') {
-    const observedDiff = diffBp(diff, spec.field);
-    const observed = freezeDto({ beforeBp: null, afterBp: observedDiff });
-    if (comparator !== 'within' || observedDiff === null) return unverifiable(observed);
-    return freezeDto({ metric, expected, observed, deltaBp: null, ok: observedDiff >= lo && observedDiff <= hi, unverifiable: false });
-  }
-  const beforeBp = inspectionBp(before, spec.group, spec.field);
-  const afterBp = inspectionBp(after, spec.group, spec.field);
-  const observed = freezeDto({ beforeBp, afterBp });
-  const deltaBp = beforeBp !== null && afterBp !== null ? afterBp - beforeBp : null;
-  if (comparator === 'within') {
-    if (afterBp === null) return unverifiable(observed, deltaBp);
-    return freezeDto({ metric, expected, observed, deltaBp, ok: afterBp >= lo && afterBp <= hi, unverifiable: false });
-  }
-  if (deltaBp === null) return unverifiable(observed);
-  const ok = comparator === 'increase'
-    ? deltaBp >= lo && deltaBp <= hi
-    : comparator === 'decrease'
-      ? -deltaBp >= lo && -deltaBp <= hi
-      : Math.abs(deltaBp) <= hi;
-  return freezeDto({ metric, expected, observed, deltaBp, ok, unverifiable: false });
-}
-
-/**
- * Evaluates a parsed expectation against already-captured local receipts.
- *
- * Comparator semantics (all bounds inclusive, basis points):
- * - `increase`: `after - before` must lie in `[lo, hi]`.
- * - `decrease`: `before - after` must lie in `[lo, hi]`.
- * - `within`: the observed value itself (`after` for inspection metrics, the
- *   diff observation for diff metrics) must lie in `[lo, hi]`.
- * - `unchanged`: `|after - before|` must be at most `hi`.
- *
- * Verdict precedence: any assertion whose referenced metric is absent (or not
- * whole-image scoped) makes the whole verdict 'unverifiable'; otherwise any
- * out-of-range assertion makes it 'fail'; otherwise 'pass'.
- *
- * The returned verdict carries ZERO authority: it cannot approve, keep, undo,
- * or revert a change and it never consumes budget by itself. It is a frozen,
- * numeric, enum-coded data record for the Agent Run UI.
- */
-export function evaluateAgentOutcomeExpectationV1(
-  beforeInspection: AgentImageInspectionV1 | null,
-  afterInspection: AgentImageInspectionV1 | null,
-  diffResult: AgentCheckpointDiffResultV1 | null,
-  expectation: AgentOutcomeExpectationV1,
-): AgentOutcomeEvaluationV1 {
-  const perAssertion: AgentOutcomeAssertionResultV1[] = [];
-  const assertions = expectation.assertions;
-  for (let index = 0; index < assertions.length && index < MAX_AGENT_OUTCOME_ASSERTIONS; index += 1) {
-    const assertion = assertions[index];
-    if (!assertion) continue;
-    perAssertion.push(evaluateAssertion(beforeInspection, afterInspection, diffResult, assertion));
-  }
-  let anyUnverifiable = perAssertion.length === 0;
-  let anyFailed = false;
-  for (let index = 0; index < perAssertion.length; index += 1) {
-    const entry = perAssertion[index]!;
-    if (entry.unverifiable) anyUnverifiable = true;
-    else if (!entry.ok) anyFailed = true;
-  }
-  const verdict: AgentOutcomeVerdictV1 = anyUnverifiable ? 'unverifiable' : anyFailed ? 'fail' : 'pass';
-  const copyCode: AgentOutcomeEvaluationCopyCodeV1 = verdict === 'pass' ? 'outcome-pass' : verdict === 'fail' ? 'outcome-fail' : 'outcome-unverifiable';
-  return freezeDto({ version: AGENT_OUTCOME_EVALUATION_V1, verdict, perAssertion: Object.freeze(perAssertion), copyCode });
-}
-
-/**
- * The whole-image inspection metric groups an expectation's assertions require
- * — i.e. what a caller must capture for the expectation to be verifiable.
- * Diff-sourced assertions need no inspection group. Deduplicated, in first-
- * reference order.
- */
-export function outcomeExpectationInspectionGroupsV1(
-  expectation: AgentOutcomeExpectationV1,
-): readonly AgentImageInspectionMetric[] {
-  const groups = new Set<AgentImageInspectionMetric>();
-  for (const assertion of expectation.assertions) {
-    if (!isMetric(assertion.metric)) continue;
-    const spec = AGENT_OUTCOME_METRICS[assertion.metric];
-    if (spec.source === 'inspection') groups.add(spec.group);
-  }
-  return Object.freeze([...groups]);
 }

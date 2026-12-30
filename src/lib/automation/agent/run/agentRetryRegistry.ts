@@ -82,9 +82,3 @@ export function retryMetadataForAgentFailure(value: unknown): AgentRetryRule | n
     ? AGENT_RETRY_REGISTRY[value as AgentRetryCode]
     : null;
 }
-
-/** Closed-world by design: consent, policy, budget, stale, commit-uncertain,
- * and provider-output-invalid failures remain terminal. */
-export function isTerminalAgentFailure(value: unknown): boolean {
-  return retryMetadataForAgentFailure(value) === null;
-}

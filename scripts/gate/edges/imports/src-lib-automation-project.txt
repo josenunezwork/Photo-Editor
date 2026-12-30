@@ -3,7 +3,6 @@ type src/lib/automation/project/aiTreatmentCanary.ts -> src/lib/automation/agent
 type src/lib/automation/project/aiTreatmentCanary.ts -> src/lib/automation/recipe/recipeTypes.ts
 type src/lib/automation/project/aiTreatmentRun.ts -> src/lib/automation/recipe/recipeTypes.ts
 type src/lib/automation/project/lookPresetSnapshots.ts -> src/lib/automation/recipe/recipeTypes.ts
-type src/lib/automation/project/memory/procedureSkillRetrieval.ts -> src/lib/automation/procedure/agentProcedureV3.ts
 type src/lib/automation/project/projectBatchActionPolicy.ts -> src/lib/automation/recipe/recipeTypes.ts
 type src/lib/automation/project/projectIntentPlan.ts -> src/lib/automation/recipe/recipeTypes.ts
 type src/lib/automation/project/record/deleteProjectRecord.ts -> src/lib/automation/project/jobs/database.ts

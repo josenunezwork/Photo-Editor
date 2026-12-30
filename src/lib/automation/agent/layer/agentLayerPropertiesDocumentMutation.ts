@@ -3,16 +3,6 @@ import { findLayerById, type Layer } from '@/model/Layer';
 
 import type { AgentSetLayerPropertiesMutationPlanV1 } from '@/lib/automation/agent/agentDocumentGraph';
 
-/**
- * The store-free `set-layer-properties` after-shape, extracted verbatim from
- * `agentLayerExecution.ts` so the checked executor and the review-time canvas
- * preview derive the same `Document` from the same mutation plan.
- *
- * Unlike the effect and adjustment families this one invents no locked-layer or
- * active-selection rejection: its refusals are the blend-semantic and no-op
- * rules below and nothing else.
- */
-
 export function agentLayerPropertiesAfterPlanV1(layer: Layer, plan: AgentSetLayerPropertiesMutationPlanV1): Layer {
   return {
     ...layer,

@@ -1,20 +1,9 @@
-/**
- * The short-lived, process-local Autopilot authority.
- *
- * These values deliberately have no parser or serializer.  A caller can hold
- * a grant/proof reference, but copied JSON and structurally similar objects
- * cannot acquire the private WeakMap state that makes it usable.
- */
-import { automationToolCallFromUnknown, type AutomationToolCall } from '@/lib/automation/recipe/toolCalls';
 import { classifyAgentAutopilotCallDomainV1 } from './agentAutopilotCallDomain';
 import {
   AGENT_AUTOPILOT_MAX_ACTIVE_MS_V1,
   AGENT_AUTOPILOT_MAX_MUTATION_ATTEMPTS_V1,
-  AGENT_AUTOPILOT_MAX_PROVIDER_REQUESTS_PER_TURN_V1,
-  AGENT_AUTOPILOT_MAX_TURNS_V1,
   AGENT_AUTOPILOT_MAX_VISUAL_OBSERVATIONS_V1,
 } from '@/lib/automation/agent/run/agentAutopilotLimits';
-export { AGENT_AUTOPILOT_MAX_ACTIVE_MS_V1, AGENT_AUTOPILOT_MAX_MUTATION_ATTEMPTS_V1, AGENT_AUTOPILOT_MAX_PROVIDER_REQUESTS_PER_TURN_V1, AGENT_AUTOPILOT_MAX_TURNS_V1, AGENT_AUTOPILOT_MAX_VISUAL_OBSERVATIONS_V1 } from '@/lib/automation/agent/run/agentAutopilotLimits';
 
 /**
  * The declared consent rung, fixed at the mint and never widened after it.
@@ -81,7 +70,6 @@ export interface AgentAutopilotResolvedRouteV1 {
   readonly profile: string;
   readonly recipient: string;
 }
-export interface AgentAutopilotProviderTurnReservationV1 { readonly __autopilotProviderTurnReservationV1: unique symbol; }
 
 export interface AgentAutopilotCallProofInputV1 {
   readonly runId: string;
@@ -118,7 +106,6 @@ type GrantState = Readonly<{
   pendingProviderTurn: object | null;
   reservedProofs: ReadonlySet<string>;
 }>;
-type ProviderTurnState = Readonly<{ grant: AgentAutopilotTaskGrantV1; turn: number; settled: boolean }>;
 type ProofState = Readonly<{
   grant: AgentAutopilotTaskGrantV1;
   canonicalCall: string;
@@ -133,7 +120,6 @@ type ProofState = Readonly<{
 
 const grants = new WeakMap<object, GrantState>();
 const proofs = new WeakMap<object, ProofState>();
-const providerTurns = new WeakMap<object, ProviderTurnState>();
 
 function validText(value: unknown, max = 256): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= max;
@@ -182,12 +168,6 @@ export function createAgentAutopilotTaskGrantV1(input: AgentAutopilotTaskGrantIn
   return grant;
 }
 
-export function revokeAgentAutopilotTaskGrantV1(grant: unknown): void {
-  if (typeof grant !== 'object' || grant === null) return;
-  const state = grants.get(grant);
-  if (state) grants.set(grant, Object.freeze({ ...state, revoked: true }));
-}
-
 /**
  * Under `each-mutation`, `marked-region` and
  * `checked-local` the authority to mutate is minted by a human gesture on an
@@ -224,136 +204,4 @@ export function autopilotCallProofAdmitsGoalTermV1(proof: unknown, input: AgentA
     || proofState.actionId !== input.actionId || proofState.actionDigest !== input.actionDigest || proofState.basedOnObservationDigest !== input.basedOnObservationDigest) return false;
   const state = grants.get(proofState.grant);
   return state !== undefined && grantUsable(state, input);
-}
-
-/** Call only immediately before the exact native executor; it spends one attempt. */
-export function consumeAgentAutopilotCallProofV1(proof: unknown, input: AgentAutopilotCallProofInputV1): boolean {
-  if (!autopilotCallProofAdmitsGoalTermV1(proof, input) || typeof proof !== 'object' || proof === null) return false;
-  const proofState = proofs.get(proof)!; const state = grants.get(proofState.grant)!;
-  const domain = classifyAgentAutopilotCallDomainV1(input.toolCall);
-  if (!domain || domain.mutating && state.remainingMutations <= 0) return false;
-  const mutations = domain.mutating ? state.remainingMutations - 1 : state.remainingMutations;
-  proofs.set(proof, Object.freeze({ ...proofState, consumed: true }));
-  grants.set(proofState.grant, Object.freeze({ ...state, remainingMutations: mutations }));
-  return true;
-}
-
-/*
- * The turn a run spends on a model is
- * reserved HERE, so this is where the rung is checked.
- *
- * M3 fenced the same property one caller up, at the site that arms the initial
- * dispatch (`agentRunStepsDispatchSuppressionV1`). Its audit found that fence
- * positional: it holds only because the other sites that arm a dispatch happen
- * to run downstream of it, which is a fact about today's ordering rather than
- * about the code. This predicate makes the property structural instead. A grant
- * whose declared rung is not `task` cannot reserve a provider request or a
- * provider turn at all, whatever path reached the reservation, and the refusal
- * is taken before either function writes anything back into the grant's state —
- * so nothing is spent and nothing is refunded: a pause consumes
- * no turn, request, observation or mutation attempt.
- *
- * It is the same fact `AGENT_AUTOPILOT_MODEL_PROVABLE_RULES_V1` states one
- * screen up and deliberately a second, independent expression of it: that set
- * decides whether the MODEL's call may be proved, and this one decides whether
- * a turn may be bought at all. M1's proof refusal stays the backstop behind
- * both.
- */
-function providerTurnAdmittedByRungV1(state: Readonly<{ input: Readonly<{ proofRule: AgentAutopilotProofRuleV1 }> }>): boolean {
-  return state.input.proofRule === 'task';
-}
-
-/**
- * OAS M4 (root's decision-16 note i) — WHAT A REFUSED PROVIDER TURN MEANS.
- *
- * `reserveAgentAutopilotProviderTurnV1` answers `null` for two unrelated
- * reasons, and the run's terminal outcome must say which one happened:
- *
- *   • the grant is `task` and one of its ceilings is spent, or its identity no
- *     longer matches the run asking — the run reached its fixed task limit, and
- *     `'budget'` is the honest terminal for it;
- *   • the grant's declared rung is not `task`, so `providerTurnAdmittedByRungV1`
- *     refused it before anything was spent. Nothing was exhausted: this run has
- *     NO model turn at all, by construction, and reporting a budget would tell
- *     the person they ran out of something they never had. `'unsupported'` is
- *     the terminal M3 already uses for "there is no model turn to fall back to"
- *     when a steps surface cannot mount, and this is the same fact one fence
- *     later.
- *
- * It takes the rule the host DECLARED at the minting site for the same reason
- * `agentRunStepsDispatchSuppressionV1` does: a grant is an opaque branded token
- * with no readable field. `null` — no rung declared, so no Autopilot task — is
- * read as `'budget'`, the outcome that site reported before this rule existed.
- */
-export function agentAutopilotProviderTurnRefusalOutcomeV1(
-  declaredProofRule: AgentAutopilotProofRuleV1 | null,
-): 'budget' | 'unsupported' {
-  return declaredProofRule === null || declaredProofRule === 'task'
-    ? 'budget'
-    : 'unsupported';
-}
-
-export function reserveAgentAutopilotProviderRequestV1(grant: unknown, input: Readonly<{ runId: string; executionEpoch: number; runSource: string; providerRecipient: string | null; operationPolicySnapshot: object; turn: number; request: number; nowMs: number }>): boolean {
-  if (typeof grant !== 'object' || grant === null) return false;
-  const state = grants.get(grant);
-  if (state && !providerTurnAdmittedByRungV1(state)) return false;
-  if (!state || state.revoked || !validNow(input.nowMs, state.input.nowMs) || input.nowMs > state.expiresAtMs || input.runId !== state.input.runId || input.executionEpoch !== state.input.executionEpoch
-    || input.runSource !== state.input.runSource || input.providerRecipient !== state.input.providerRecipient || input.operationPolicySnapshot !== state.input.operationPolicySnapshot
-    || !Number.isSafeInteger(input.turn) || input.turn < 1 || input.turn > AGENT_AUTOPILOT_MAX_TURNS_V1
-    || !Number.isSafeInteger(input.request) || input.request < 1 || input.request > AGENT_AUTOPILOT_MAX_PROVIDER_REQUESTS_PER_TURN_V1) return false;
-  const key = `${input.turn}:${input.request}`;
-  if (state.providerRequests.has(key)) return false;
-  grants.set(grant, Object.freeze({ ...state, providerRequests: new Set([...state.providerRequests, key]) }));
-  return true;
-}
-
-/** Reserves a whole provider turn (at most two attempts) before transport. */
-export function reserveAgentAutopilotProviderTurnV1(grant: unknown, input: Readonly<{ runId: string; executionEpoch: number; route: AgentAutopilotResolvedRouteV1; turn: number; nowMs: number }>): AgentAutopilotProviderTurnReservationV1 | null {
-  if (typeof grant !== 'object' || grant === null) return null;
-  const state = grants.get(grant);
-  // See `providerTurnAdmittedByRungV1`: refused before a turn number is taken.
-  if (state && !providerTurnAdmittedByRungV1(state)) return null;
-  if (!state || state.revoked || !validNow(input.nowMs, state.input.nowMs) || input.nowMs > state.expiresAtMs || !validRoute(input.route)
-    || state.input.resolvedRoute === undefined || JSON.stringify(input.route) !== JSON.stringify(state.input.resolvedRoute)
-    || input.runId !== state.input.runId || input.executionEpoch !== state.input.executionEpoch
-    || !Number.isSafeInteger(input.turn) || input.turn < 1 || input.turn > AGENT_AUTOPILOT_MAX_TURNS_V1
-    || state.pendingProviderTurn !== null || state.providerTurns.has(input.turn) || input.turn !== state.providerTurns.size + 1) return null;
-  const reservation = Object.freeze({}) as AgentAutopilotProviderTurnReservationV1;
-  providerTurns.set(reservation, Object.freeze({ grant: grant as AgentAutopilotTaskGrantV1, turn: input.turn, settled: false }));
-  grants.set(grant, Object.freeze({ ...state, providerTurns: new Set([...state.providerTurns, input.turn]), pendingProviderTurn: reservation }));
-  return reservation;
-}
-
-/** Settles once. Unknown count spends the conservative upper bound and revokes the task. */
-export function settleAgentAutopilotProviderTurnV1(reservation: unknown, actualRequests: 0 | 1 | 2 | 'unknown'): Readonly<{ observedRequests: number | null; chargedRequests: number; terminal: boolean }> | null {
-  if (typeof reservation !== 'object' || reservation === null) return null;
-  const turn = providerTurns.get(reservation); if (!turn || turn.settled) return null;
-  const state = grants.get(turn.grant); if (!state || state.pendingProviderTurn !== reservation) return null;
-  const terminal = actualRequests === 'unknown';
-  providerTurns.set(reservation, Object.freeze({ ...turn, settled: true }));
-  grants.set(turn.grant, Object.freeze({ ...state, pendingProviderTurn: null, revoked: terminal || state.revoked }));
-  return Object.freeze({ observedRequests: terminal ? null : actualRequests, chargedRequests: terminal ? AGENT_AUTOPILOT_MAX_PROVIDER_REQUESTS_PER_TURN_V1 : actualRequests, terminal });
-}
-
-export function consumeAgentAutopilotVisualObservationV1(grant: unknown, input: Readonly<{ runId: string; executionEpoch: number; outputDocument: AgentAutopilotDocumentFenceV1; outputDocumentObject: object; nowMs: number }>): boolean {
-  if (typeof grant !== 'object' || grant === null) return false;
-  const state = grants.get(grant);
-  if (!state || state.revoked || !validNow(input.nowMs, state.input.nowMs) || input.nowMs > state.expiresAtMs || input.runId !== state.input.runId || input.executionEpoch !== state.input.executionEpoch
-    || input.outputDocumentObject !== state.input.outputDocumentObject || !sameFence(input.outputDocument, state.input.outputDocument) || state.remainingVisualObservations <= 0) return false;
-  grants.set(grant, Object.freeze({ ...state, remainingVisualObservations: state.remainingVisualObservations - 1 }));
-  return true;
-}
-
-export function agentAutopilotTaskGrantBudgetV1(grant: unknown, nowMs: number): Readonly<{ active: boolean; remainingMutations: number; remainingVisualObservations: number }> | null {
-  if (typeof grant !== 'object' || grant === null) return null;
-  const state = grants.get(grant); if (!state) return null;
-  return Object.freeze({ active: !state.revoked && validNow(nowMs, state.input.nowMs) && nowMs <= state.expiresAtMs, remainingMutations: state.remainingMutations, remainingVisualObservations: state.remainingVisualObservations });
-}
-
-/** Exposed only to make the exact proof boundary testable without leaking grant state. */
-export function agentAutopilotCanonicalToolCallV1(value: unknown): AutomationToolCall | null {
-  const domain = classifyAgentAutopilotCallDomainV1(value);
-  const parsed = automationToolCallFromUnknown(value).toolCall;
-  if (!domain || !parsed) return null;
-  return { arguments: parsed.arguments, name: JSON.parse(domain.canonicalCall).name as string };
 }
