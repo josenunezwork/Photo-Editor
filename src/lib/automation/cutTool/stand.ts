@@ -13,6 +13,7 @@ import type { HandLightFrom, HandStroke } from '@/lib/hand/contract';
 import type { HandTask } from '@/lib/hand/play';
 import { lightOfPlace, partOf, type Picture } from '@/lib/layer/fitToPlace';
 import { standingShadow } from '@/lib/layer/standingShadow';
+import { dimensionText } from '@/lib/shell/copyFormat';
 import { createRasterLayer } from '@/model/Layer';
 
 import type { CutThing } from './cutOut';
@@ -52,7 +53,7 @@ export async function stand(ground: Pixels, thing: CutThing, at: StandAt, signal
   if (!solid) return { ok: false, say: `There is nothing in the cut-out ${name}.` };
   const wide = solid.right - solid.left, high = solid.bottom - solid.top, by = at.height ? at.height / high : at.width ? at.width / wide : 1;
   if (!(by > 0) || ![at.centerX, at.foot].every(Number.isFinite)) return { ok: false, say: 'stand() needs centerX and foot in pixels of the ground, and height or width above 0.' };
-  if (by > MOST_ENLARGED) return { ok: false, say: `${name} is ${numbers(wide)}x${numbers(high)} and would be enlarged ${by.toFixed(1)} times: it gets soft. Make it at most ${numbers(high * MOST_ENLARGED)} high, or the whole picture smaller.` };
+  if (by > MOST_ENLARGED) return { ok: false, say: `${name} is ${dimensionText(wide, high)} and would be enlarged ${by.toFixed(1)} times: it gets soft. Make it at most ${numbers(high * MOST_ENLARGED)} high, or the whole picture smaller.` };
   const pixels = by === 1 ? thing.pixels : sized(thing.pixels, { width: Math.max(1, Math.round(thing.pixels.width * by)), height: Math.max(1, Math.round(thing.pixels.height * by)) });
   const left = Math.round(at.centerX - (solid.left + solid.right) / 2 * by), top = Math.round(at.foot) - Math.round(solid.bottom * by), box: Box = { left: left + Math.round(solid.left * by), top: top + Math.round(solid.top * by), right: left + Math.round(solid.right * by), bottom: Math.round(at.foot) };
   const wrong = placedWrong(thing.report.cutOff, box, ground, name);

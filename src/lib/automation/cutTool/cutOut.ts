@@ -11,8 +11,10 @@ import { outlineAtFullSize } from '@/lib/marketplace/outlineAtFullSize';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import { BOX_EDGE, cutOutInBox, OUTLINE_EDGE, sharpenCut } from '@/lib/selection/boxCutout';
 import { cutoutEdgeTiles } from '@/lib/selection/cutoutEdgeColor';
+import { dimensionText } from '@/lib/shell/copyFormat';
 
 import { readCut, SURE, type CutReport } from './cutReport';
+import { grown } from './grown';
 
 export type FindThing = (part: Pixels, signal: AbortSignal) => Promise<Uint8Array>;
 export interface CutAsk {
@@ -40,8 +42,8 @@ const ROOM = 0.08, MORE_ROOM = 0.3, WIDENED = 2;
 const GRID = 1024;
 /** A part this small beside the largest is a crumb; and so much of a part must lie in the box to be meant. */
 const CRUMB = 0.004, MEANT = 0.5;
-/** An opening smaller than this share of the thing is a doubt of the finder; so near to the ground's color, in levels, it is ground; and gaps of so many steps of the grid in what is around it are the finder's. */
-const OPENING = 0.001, LIKE_GROUND = 26, GAP = 2;
+/** So many steps of the finder's grid from its outline a thing's inside begins. An opening smaller than this share of the thing is a doubt of the finder; so near to the ground's color, in levels, it is ground, and a single pixel must be nearer; and gaps of so many steps of the grid in what is around it are the finder's. */
+const RIM = 4, OPENING = 0.001, LIKE_GROUND = 26, JUST_GROUND = 8, GAP = 2;
 /** The long side of the small picture that tells its light. */
 const SEEN = 512;
 /** Openings smaller than this share of the thing are doubts of the finder, not holes. */
@@ -52,13 +54,16 @@ const roomy = (box: Box, by: number, photo: Size): Box => { const x = (box.right
 
 export async function cutOut({ box, exact, find, photo, thing }: CutAsk, signal: AbortSignal): Promise<Cut> {
   const asked = within(box ?? whole(photo), photo);
-  if (isEmpty(asked) || Math.min(asked.right - asked.left, asked.bottom - asked.top) < 8) return { ok: false, say: `The box for “${thing}” lies outside the photo, which is ${photo.width.toString()}x${photo.height.toString()}.` };
+  if (isEmpty(asked) || Math.min(asked.right - asked.left, asked.bottom - asked.top) < 8) return { ok: false, say: `The box for “${thing}” lies outside the photo, which is ${dimensionText(photo.width, photo.height)}.` };
   const tried: Kept[] = [], isClean = (one: Found, agrees: number | null): boolean => { const made = finished(photo, thing, asked, one, agrees); if (made) tried.push(made); return made?.use === 'yes'; };
   // Looked for twice, near and with more room. What two looks see alike is sure; where they part, the colors are the third opinion.
   const byModel = await looks(photo, asked, find, signal), same = byModel.length > 1 ? sameAs(byModel[0]!, byModel[1]!) : 0, sure = same >= SURE && byModel.some((one) => isClean(one, same));
   if (!sure) {
     const colors = await byGround(photo, asked, byModel, signal), third = byModel.map((one) => (colors ? sameAs(one, colors) : 0)), most = Math.max(0, ...third);
-    if (same < SURE) byModel.forEach((one, n) => { isClean(one, Math.max(same, third[n]!)); });
+    // The finder sees the outline best, and the colors what is inside of it.
+    const [near, wide] = byModel, vote = near && wide && colors && voted([near, wide, colors], photo, asked);
+    if (vote) isClean(filledBy(vote, colors), Math.max(same, most));
+    if (same < SURE) byModel.forEach((one, n) => { isClean(colors ? filledBy(one, colors) : one, Math.max(same, third[n]!)); });
     if (colors) {
       // The model may see only the print of a book or a shirt: then the colors have to agree with themselves.
       const wider = most < SURE ? await byGround(photo, roomy(asked, 0.05, photo), byModel, signal) : null;
@@ -74,7 +79,7 @@ export async function cutOut({ box, exact, find, photo, thing }: CutAsk, signal:
 }
 type Kept = Cut & { readonly ok: true };
 
-interface Found { readonly area: Box; readonly cover: Uint8Array; /** The long side of the grid it was found on. */ readonly grid: number; readonly loose: number }
+interface Found { readonly area: Box; readonly cover: Uint8Array; /** The long side of the grid it was found on. */ readonly grid: number; readonly loose: number; /** The share of it that the finder saw through and its colors filled. */ readonly filled?: number }
 
 /** The finder's looks at it, near and with more room; print on a thing is ground to the one and not to the other. */
 async function looks(photo: Pixels, asked: Box, find: FindThing, signal: AbortSignal): Promise<readonly Found[]> {
@@ -107,22 +112,22 @@ async function byGround(photo: Pixels, asked: Box, byModel: readonly Found[], si
   const full = sized(gray, part).data, found = meant(Uint8Array.from({ length: part.width * part.height }, (_, p) => full[p * 4 + 3]!), area, asked);
   if (found && byModel.length) {
     const open = byModel.map((one) => openIn(one, part, area, asked));
-    for (let p = 0; p < found.cover.length; p += 1) if (open.every((one) => one?.[p])) found.cover[p] = 0;
+    for (let p = 0; p < found.cover.length; p += 1) if (open.every((one) => one[p])) found.cover[p] = 0;
   }
   return found && { ...found, area, grid: OUTLINE_EDGE };
 }
 /** What lies in a ring or a handle is all around it thing, and colors alone take it for one: where each look of the model saw an opening and the ground's own color shows, it is open. White print on white paper is ground to one look, not to both. */
-function openIn({ area: at, cover: seen, grid }: Found, part: Pixels, area: Box, asked: Box): Uint8Array | null {
+function openIn({ area: at, cover: seen, grid }: Found, part: Pixels, area: Box, asked: Box): Uint8Array {
   // A thin chain has gaps in the model's eyes: they are closed before one asks what it encloses.
   const width = at.right - at.left, height = at.bottom - at.top, gap = Math.ceil(GAP * Math.max(width, height) / grid), open = labelComponents(grown(seen.map((value) => Number(value >= 128)), width, height, gap).map((value) => 1 - value), width, height, 4);
   const most = seen.reduce((n, value) => n + Number(value >= 128), 0), sums = new Map(open.components.filter(({ pixels, touchesFrame }) => !touchesFrame && pixels > most * OPENING).map(({ id }) => [id, [0, 0, 0, 0]])), around = [0, 0, 0, 0];
   const each = (visit: (p: number, there: number, isOutside: boolean) => void): void => { for (let y = area.top; y < area.bottom; y += 1) for (let x = area.left; x < area.right; x += 1) visit((y - area.top) * part.width + x - area.left, x >= at.left && x < at.right && y >= at.top && y < at.bottom ? (y - at.top) * width + x - at.left : -1, x < asked.left || x >= asked.right || y < asked.top || y >= asked.bottom); };
   each((p, there, isOutside) => { const sum = sums.get(there < 0 ? 0 : open.labels[there]!) ?? (isOutside ? around : null); if (sum) { for (let c = 0; c < 3; c += 1) sum[c]! += part.data[p * 4 + c]!; sum[3]! += 1; } });
-  const same = new Set([...sums].filter(([, sum]) => around[3]! > 0 && Math.max(...[0, 1, 2].map((c) => Math.abs(sum[c]! / sum[3]! - around[c]! / around[3]!))) < LIKE_GROUND).map(([id]) => id));
-  if (!same.size) return null;
-  const inside = grown(Uint8Array.from(open.labels, (id) => Number(same.has(id))), width, height, gap + 1);
+  const isGround = (p: number): boolean => around[3]! > 0 && [0, 1, 2].every((c) => Math.abs(part.data[p * 4 + c]! - around[c]! / around[3]!) < JUST_GROUND), same = new Set([...sums].filter(([, sum]) => around[3]! > 0 && Math.max(...[0, 1, 2].map((c) => Math.abs(sum[c]! / sum[3]! - around[c]! / around[3]!))) < LIKE_GROUND).map(([id]) => id));
+  const inside = grown(Uint8Array.from(open.labels, (id) => Number(same.has(id))), width, height, gap + 1), beside = grown(seen.map((value) => Number(value >= 128)), width, height, gap * 2);
   const out = new Uint8Array(part.width * part.height);
-  each((p, there) => { if (there >= 0 && inside[there] && seen[there]! < 128) out[p] = 1; });
+  // The links of a chain are too small for an opening of their own: close to it, what has just the ground's color is ground.
+  each((p, there) => { if (there >= 0 && (inside[there] ? seen[there]! < 128 : beside[there] && seen[there]! < 64 && isGround(p))) out[p] = 1; });
   return out;
 }
 type Small = Parameters<typeof cutOutInBox>[0];
@@ -145,16 +150,25 @@ function meant(raw: Uint8Array, area: Box, asked: Box): { readonly cover: Uint8A
 function nearTo(labels: Int32Array, kept: ReadonlySet<number>, width: number, height: number): Uint8Array {
   return grown(Uint8Array.from(labels, (id) => Number(kept.has(id))), width, height, Math.max(3, Math.round(Math.max(width, height) * 0.02)));
 }
-function grown(one: Uint8Array, width: number, height: number, by: number): Uint8Array {
-  const spread = (from: Uint8Array, long: number, many: number, step: number, next: number): Uint8Array => {
-    const out = new Uint8Array(from.length);
-    for (let l = 0; l < many; l += 1) {
-      for (let i = 0, p = l * next, left = 0; i < long; i += 1, p += step) { left = from[p] ? by + 1 : left - 1; if (left > 0) out[p] = 1; }
-      for (let i = long - 1, p = l * next + i * step, left = 0; i >= 0; i -= 1, p -= step) { left = from[p] ? by + 1 : left - 1; if (left > 0) out[p] = 1; }
-    }
-    return out;
-  };
-  return spread(spread(one, width, height, 1, width), height, width, width, 1);
+/** What at least two of three say of each pixel: the one sees print as ground, another loses a handle, the third takes a cord along. */
+function voted(all: readonly [Found, Found, Found], photo: Size, asked: Box): Found | null {
+  const area = within({ left: Math.min(...all.map((one) => one.area.left)), top: Math.min(...all.map((one) => one.area.top)), right: Math.max(...all.map((one) => one.area.right)), bottom: Math.max(...all.map((one) => one.area.bottom)) }, photo), width = area.right - area.left, raw = new Uint8Array(width * (area.bottom - area.top));
+  const says = ({ area: at, cover }: Found, x: number, y: number): number => (x >= at.left && x < at.right && y >= at.top && y < at.bottom ? cover[(y - at.top) * (at.right - at.left) + x - at.left]! : 0);
+  for (let p = 0; p < raw.length; p += 1) { const x = p % width + area.left, y = Math.floor(p / width) + area.top, a = says(all[0], x, y), b = says(all[1], x, y), c = says(all[2], x, y); raw[p] = Math.max(Math.min(a, b), Math.min(Math.max(a, b), c)); }
+  const mine = meant(raw, area, asked);
+  return mine && { ...mine, area, grid: GRID };
+}
+/** Pale parts of a thing are see-through to the finder: away from its outer rim it is as solid as its colors say. */
+function filledBy(one: Found, colors: Found): Found {
+  const { area, cover, grid } = one, width = area.right - area.left, height = area.bottom - area.top, { components, labels } = labelComponents(cover.map((value) => Number(value < 128)), width, height, 4), outside = new Set(components.filter(({ touchesFrame }) => touchesFrame).map(({ id }) => id));
+  const rim = grown(Uint8Array.from(labels, (id) => Number(outside.has(id))), width, height, Math.ceil(RIM * Math.max(width, height) / grid)), out = cover.slice(), wide = colors.area.right - colors.area.left;
+  let all = 0, filled = 0;
+  for (let p = 0; p < out.length; p += 1) {
+    const x = p % width + area.left, y = Math.floor(p / width) + area.top, says = !rim[p] && x >= colors.area.left && x < colors.area.right && y >= colors.area.top && y < colors.area.bottom ? colors.cover[(y - colors.area.top) * wide + x - colors.area.left]! : 0;
+    if (says > out[p]!) { if (says - out[p]! > 64) filled += 1; out[p] = says; }
+    if (out[p]! >= 128) all += 1;
+  }
+  return { ...one, cover: out, filled: all ? filled / all : 0 };
 }
 /** The share of what either has that both have. What is thinner than a step of the grids they were found on is no difference: a chain is a few pixels wide. */
 function sameAs(one: Found, other: Found): number {
@@ -167,7 +181,7 @@ function sameAs(one: Found, other: Found): number {
 }
 
 /** The outline on the photo's own edge, the old ground out of the rim, and the report. */
-function finished(photo: Pixels, thing: string, asked: Box, { area, cover: rough, grid, loose }: Found, agrees: number | null): Kept | null {
+function finished(photo: Pixels, thing: string, asked: Box, { area, cover: rough, filled = 0, grid, loose }: Found, agrees: number | null): Kept | null {
   const part = cut(photo, area), size: Size = part, rgba = new Uint8Array(part.data.buffer), cover = outlineAtFullSize({ ...size, rgba }, rough, grid) ?? rough, box = boxOf(cover, size.width, 1);
   if (!box) return null;
   const clean: Pixels = { ...size, data: part.data.slice() };
@@ -176,7 +190,7 @@ function finished(photo: Pixels, thing: string, asked: Box, { area, cover: rough
   for (let p = 0; p < alpha.length; p += 1) pixels.data[p * 4 + 3] = Math.round(pixels.data[p * 4 + 3]! * alpha[p]! / 255);
   const full = new Uint8Array(photo.width * photo.height);
   for (let y = 0; y < size.height; y += 1) full.set(cover.subarray(y * size.width, (y + 1) * size.width), (y + area.top) * photo.width + area.left);
-  const { report, say, use } = readCut({ byModel: grid === GRID, photo: part, clean, cover, area, asked, thing, agrees, loose, ends: cutOff(full, photo), touches: SIDES.filter((side) => (side === 'left' ? area.left > 0 && box.left <= 1 : side === 'top' ? area.top > 0 && box.top <= 1 : side === 'right' ? area.right < photo.width && box.right >= size.width - 1 : area.bottom < photo.height && box.bottom >= size.height - 1)) });
+  const { report, say, use } = readCut({ byModel: grid === GRID, photo: part, cover, area, asked, thing, agrees, filled, loose, ends: cutOff(full, photo), touches: SIDES.filter((side) => (side === 'left' ? area.left > 0 && box.left <= 1 : side === 'top' ? area.top > 0 && box.top <= 1 : side === 'right' ? area.right < photo.width && box.right >= size.width - 1 : area.bottom < photo.height && box.bottom >= size.height - 1)) });
   const seen = partOf({ ...size, data: rgba }, { x: 0, y: 0, w: size.width, h: size.height }, Math.min(1, SEEN / Math.max(size.width, size.height)), Float32Array.from(cover, (value) => value / 255));
   return { ok: true, seen, thing, left: area.left + box.left, top: area.top + box.top, pixels, report, use, say };
 }

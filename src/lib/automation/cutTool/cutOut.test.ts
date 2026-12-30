@@ -62,5 +62,5 @@ it('asks for the paid cut only when the free ones have nothing, and takes it', a
 });
 
 it('names what is wrong with a box outside of the photo', async () => {
-  expect(await cutOut({ photo: photoOf(() => false), thing: 'cup', box: { left: 400, top: 10, right: 500, bottom: 90 }, find: seesRed }, signal)).toEqual({ ok: false, say: 'The box for “cup” lies outside the photo, which is 320x240.' });
+  expect(await cutOut({ photo: photoOf(() => false), thing: 'cup', box: { left: 400, top: 10, right: 500, bottom: 90 }, find: seesRed }, signal)).toEqual({ ok: false, say: 'The box for “cup” lies outside the photo, which is 320 × 240 px.' });
 });

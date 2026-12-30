@@ -355,6 +355,14 @@
       "reason": "Lists only temporary folders its own cases make."
     },
     {
+      "test": "scripts/generalImageWorker/chainPaint.test.ts",
+      "reason": "Lists only temporary folders its own cases make."
+    },
+    {
+      "test": "scripts/generalImageWorker/chainService.test.ts",
+      "reason": "Lists only temporary folders its own cases make."
+    },
+    {
       "test": "scripts/generalImageWorker/collectionJournal.test.ts",
       "reason": "Lists only the temporary folder its own case makes."
     },
