@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { groupEngineSendSink } from '@/lib/automation/project/groupEngine/groupSendRecord';
 import { photoDeliveryHeadWitness } from '@/lib/library/projectDeliveryLedger';
+import { SHOW_THREE_FROM } from '@/lib/automation/agent/creativePartner/chooseFirstThree';
 import { registerUnloadGuard } from '@/lib/platform/unloadGuard';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -92,7 +93,11 @@ export function AskSetRuntime(props: {
     || view.engineRunning
     || view.tiles.some(tile => tile.engineTaskOpen === true || (tile.engineDraft === true && tile.status === 'ready'))
   );
-  useEffect(() => (engineUnloadGuarded ? registerUnloadGuard(() => true) : undefined), [engineUnloadGuarded]);
+  // Drafts of a large set live in this window only, also while the person looks at another project: closing it asks first.
+  const manyDrafts = view.open && view.tiles.length >= SHOW_THREE_FROM && view.settled !== true
+    && (view.preparing || view.keepingAll || view.tiles.some(tile => tile.status === 'ready' && tile.afterUrl !== null && !tile.skipped));
+  const unloadGuarded = engineUnloadGuarded || manyDrafts;
+  useEffect(() => (unloadGuarded ? registerUnloadGuard(() => true) : undefined), [unloadGuarded]);
   const onGrid = view.onGrid === true;
   const settled = effectiveOpen && view.settled === true;
   reported.current = { id: request.id, open: effectiveOpen, onGrid, settled, say: onOpenChange };
