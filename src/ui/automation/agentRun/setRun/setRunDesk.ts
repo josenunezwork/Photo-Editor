@@ -1,7 +1,7 @@
 /** The one set this window is making, on the grid of its project: its drafts, their ticks, Keep, Undo All and Discard. */
 import { create } from 'zustand';
 
-import type { SetRow } from '@/lib/automation/askSet/types';
+import { Unanswered, type SetRow } from '@/lib/automation/askSet/types';
 import { FEWEST_ASKS } from '@/lib/automation/askRoad/contract';
 import { places } from '@/lib/automation/askSet/sideBySide';
 import { chainCan, engineAsk } from '@/lib/automation/generalImage/chainClient';
@@ -34,7 +34,14 @@ export async function lookWhatIsHere(): Promise<void> {
 async function tools(): Promise<SetTools> {
   const [box, { default: page }] = await Promise.all([boxHere(), import('@/lib/automation/programBox/kit/PAGE.md?raw')]), { asks = FEWEST_ASKS } = await chainCan();
   if (!box) throw new Error('This app has no box for programs.');
-  return { box, page, asks, ask: ({ page: rules, pictures, words }, signal) => engineAsk({ for: 'steer', model: 'small', page: rules, words, pictures }, signal) };
+  return { box, page, asks, ask: async ({ page: rules, pictures, words }, signal) => {
+    try { return await engineAsk({ for: 'steer', model: 'small', page: rules, words, pictures }, signal); } catch (error) {
+      signal.throwIfAborted();
+      // An engine that is gone, a used-up plan or a missing sign-in answers no other question either: the engine tells that itself.
+      if (!(error instanceof Error) || !(await chainCan(signal)).ask) throw error;
+      throw Object.assign(new Unanswered(error.message, { cause: error }), 'usd' in error ? { usd: error.usd } : {});
+    }
+  } };
 }
 
 const THUMB = 512;

@@ -81,6 +81,8 @@ export interface SetAsk { readonly for: 'sort' | 'cut' | 'program' | 'look' | 'o
 export interface Sorted { /** `amid`: one product, with other things around it that are not sold. */ readonly is: 'product' | 'amid' | 'person' | 'print' | 'part' | 'scene'; readonly what: string; readonly lies: boolean; readonly box: Box | null }
 /** This photo cannot be read any more: it was moved, deleted or saved anew. It costs itself alone. */
 export class PhotoGone extends Error { constructor(readonly photo: string, options?: ErrorOptions) { super(`The photo ${photo} cannot be read.`, options); this.name = 'PhotoGone'; } }
+/** This question got no answer, asked twice; another one may get one. It costs what it was about, not the set. */
+export class Unanswered extends Error { constructor(message: string, options?: ErrorOptions) { super(message, options); this.name = 'Unanswered'; } }
 export interface SetPorts {
   /** Each of these throws `PhotoGone` for a photo that cannot be read; `know` says it in its answer. */
   /** Free, on the device: the product cut out and measured. */

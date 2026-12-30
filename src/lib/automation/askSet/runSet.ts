@@ -14,8 +14,8 @@ import { MADE_BY } from './madeBy';
 import { partsInOrder, places, type SideBySide } from './sideBySide';
 import { looksSheet, onStrong, photosSheet } from './sheets';
 import { threeThatDiffer } from './three';
-import { PhotoGone, type Box, type Own, type PhotoFacts, type Pixels, type RunOne, type SetAsk, type SetEvent, type SetFacts, type SetJob, type SetPorts, type SetRow, type Sorted } from './types';
-import { BY_GROUND_WORDS, LOOK_PAGE, MOST_LOST_WORDS, NOT_A_PRODUCT, OWN_PAGE, ownIn, seenIn, SET_PAGE, setAbout, SORT_PAGE, sortedIn, VERY_SOFT_WORDS, whyNot, type Seen } from './words';
+import { PhotoGone, Unanswered, type Box, type Own, type PhotoFacts, type Pixels, type RunOne, type SetAsk, type SetEvent, type SetFacts, type SetJob, type SetPorts, type SetRow, type Sorted } from './types';
+import { BY_GROUND_WORDS, CUT_UNSEEN_WORDS, LOOK_PAGE, MOST_LOST_WORDS, NOBODY_LOOKED, NOT_A_PRODUCT, OWN_PAGE, ownIn, seenIn, SET_PAGE, setAbout, SORT_PAGE, sortedIn, VERY_SOFT_WORDS, whyNot, type Seen } from './words';
 
 /** Programs a set may cost before one runs on the three. */
 const PROGRAMS = 3;
@@ -70,7 +70,7 @@ export async function runSet(job: SetJob, page: string, ports: SetPorts, signal:
 async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPorts, signal: AbortSignal, tell: (event: SetEvent) => void, all: UnderWay): Promise<SetEnd> {
   const goesOn = (): void => { if (all.broke) throw all.broke.by; if (signal.aborted) throw new SetError('cancelled', 'Stopped.'); };
   const { asks, cuts: cutsAtOnce } = ports.atOnce ?? AT_ONCE, inTurn = places(asks), lookTurn = places(asks);
-  const orAllEnd = async <T>(work: () => Promise<T>): Promise<T> => { goesOn(); try { return await work(); } catch (error) { if (!(error instanceof PhotoGone)) all.broke ??= { by: error }; throw error; } };
+  const orAllEnd = async <T>(work: () => Promise<T>): Promise<T> => { goesOn(); try { return await work(); } catch (error) { if (!(error instanceof PhotoGone || error instanceof Unanswered)) all.broke ??= { by: error }; throw error; } };
   const asking = <T>(work: () => Promise<T>): Promise<T> => inTurn(() => orAllEnd(work)), cutting = (names: readonly string[], work: (name: string) => Promise<void>): Promise<unknown> => each(names, cutsAtOnce, (name) => orAllEnd(() => work(name)));
   const known = new Map<string, PhotoFacts>(), sorted = new Map<string, Sorted>(), leave = new Map<string, string>(), owns = new Map<string, Own>();
   /** Photos that could be read at first and cannot any more: each is left alone, whatever was made of it, and the others go on. */
@@ -81,12 +81,13 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
     const all = (await Promise.all(names.filter((name) => !lost.has(name)).map(async (name) => ({ name, one: await orLost(async () => ({ got: await work(name) })) })))).flatMap(({ name, one }) => (one ? [{ name, got: one.got }] : []));
     return { there: all.map(({ name }) => name), got: all.map(({ got }) => got) };
   };
-  /** An answer that nobody can read is asked for once more; the words are kind and the form is not. */
+  const orNoAnswer = async <T>(work: () => Promise<T>): Promise<T | null> => { try { return await work(); } catch (error) { if (error instanceof Unanswered) return null; throw error; } };
+  /** An answer that nobody can read is asked for once more; the words are kind and the form is not. None at all is told as one that says nothing. */
   const asked = async <T>(ask: SetAsk, read: (text: string) => T, isNone: (said: T) => boolean): Promise<T> => {
-    const said = read(await ports.ask(ask, signal));
-    if (!isNone(said)) return said;
+    const text = await orNoAnswer(() => ports.ask(ask, signal)), said = read(text ?? '');
+    if (text === null || !isNone(said)) return said;
     goesOn();
-    return read(await ports.ask({ ...ask, words: `${ask.words}\n\nAnswer with the JSON alone: no other word before or after it.` }, signal));
+    return read(await orNoAnswer(() => ports.ask({ ...ask, words: `${ask.words}\n\nAnswer with the JSON alone: no other word before or after it.` }, signal)) ?? '');
   };
   const made = new Map<string, Extract<RunOne, { made: object }>>();
   /** What one photo needs for itself, said by somebody who sees it, and what came of it so far. */
@@ -117,7 +118,7 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
     return said;
   };
   /** What a close look at each cut found plainly wrong with it. */
-  const flaws = new Map<string, string | null>(), looked = new Map<string, Promise<void>>();
+  const flaws = new Map<string, string | null>(), looked = new Map<string, Promise<void>>(), /** Cuts whose close look got no answer: that is no yes. */ unseen = new Set<string>();
   /** Looks beside all else, a few cuts in one question; `looked` tells when a cut has had its look. One look misses a fault now and then, so a cut that passes is looked at again by itself where the cutter doubts it, or where it takes the place of one with a fault; then it is said which, as a stand that is part of the product's name was let through. */
   const isMostLost = (name: string): boolean => {
     const { product, ...photo } = known.get(name)!, box = owns.get(name)?.box;
@@ -127,13 +128,14 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
   const lookAtCuts = (names: readonly string[], isNew = false, fault = ''): Promise<unknown> => Promise.all(inParts(names, ON_LOOK).map((all) => {
     const work = (async () => {
       const see = (all: readonly string[], isAgain: boolean): Promise<void> => lookTurn(() => orAllEnd(async () => {
-        let few: readonly string[], seenCuts: Awaited<ReturnType<SetPorts['look']>> | null;
+        let few: readonly string[], seenCuts: Awaited<ReturnType<SetPorts['look']>> | 'none' | null;
         // One that is gone is left out of the question, and the others are asked about.
         do {
           few = all.filter((name) => !lost.has(name));
           if (!few.length) return;
-          seenCuts = await orLost(() => ports.look(few.map((name) => ({ name, own: owns.get(name) ?? null, thing: sorted.get(name)!.what, ...(isAgain && fault ? { fault } : {}) })), signal, isAgain));
+          seenCuts = await orLost(async () => await orNoAnswer(() => ports.look(few.map((name) => ({ name, own: owns.get(name) ?? null, thing: sorted.get(name)!.what, ...(isAgain && fault ? { fault } : {}) })), signal, isAgain)) ?? 'none');
         } while (!seenCuts);
+        if (seenCuts === 'none') { for (const name of few) unseen.add(name); return; }
         for (const [n, name] of few.entries()) {
           const { isMended, wrong } = seenCuts[n]!;
           flaws.set(name, wrong ?? (isMostLost(name) ? MOST_LOST_WORDS : null));
@@ -259,7 +261,7 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
       if (!some.length) return;
       const said = await asked({ for: 'look', page: LOOK_PAGE, words: `The sheet shows ${countNoun(some.length, 'row')}. The products: ${some.map((name, n) => `${(n + 1).toString()}: ${sorted.get(name)!.what}`).join('; ')}.${unsure(some)}${fault ? ` Somebody who looked before said: “${fault}”. See whether that is so.` : ''} Is each right one right?`, pictures: [looksSheet(shown)] }, seenIn, ({ size }) => size === 0);
       // Nobody has seen it, so nobody says that it is right.
-      for (const [n, name] of some.entries()) out.set(name, said.get(n + 1) ?? { ok: false, see: 'nobody has looked at it', bad: 1 });
+      for (const [n, name] of some.entries()) out.set(name, said.get(n + 1) ?? { ok: false, see: NOBODY_LOOKED, bad: 1 });
   };
   /** Seen once as of no use: only another cut can end that. */
   const ruined = new Set<string>();
@@ -271,7 +273,7 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
     if (some.length > 1) await Promise.all(some.filter((name) => !lost.has(name) && !out.get(name)!.ok && flaws.get(name) === null).map(async (name) => {
       const { bad, see } = out.get(name)!;
       await asking(() => look([name], out, from));
-      if (out.get(name)!.ok && bad < 3) await asking(() => look([name], out, from, see));
+      if (out.get(name)!.ok && bad < 3 && see !== NOBODY_LOOKED) await asking(() => look([name], out, from, see));
       if (bad >= 3) ruined.add(name);
       if (out.get(name)!.ok && bad >= 3) out.set(name, { ok: false, see, bad: 2 });
     }));
@@ -294,9 +296,9 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
   const attempt = async (name: string, own: Own, why: string, isPlain = false): Promise<boolean> => {
     const was = firstOwns.get(name), isNewCut = Boolean((own.box && own.box !== was?.box) || (own.even && !was?.even) || (own.solid && !was?.solid)), before = remade.get(name);
     // Where the look at the cut names a fault, nothing that is made of it can come out better than what is there: it is neither made nor asked about.
-    const isInVain = (): boolean => Boolean(flaws.get(name)) && made.has(name) && (seen.get(name)?.bad ?? 3) < 3, flaw = flaws.get(name);
+    const isInVain = (): boolean => Boolean(flaws.get(name)) && made.has(name) && (seen.get(name)?.bad ?? 3) < 3, flaw = flaws.get(name), wasSeen = !unseen.has(name);
     if (!isNewCut && isInVain()) return false;
-    const first = known.get(name)!, undo = (): void => { back(name); if (flaw) flaws.set(name, flaw); };
+    const first = known.get(name)!, undo = (): void => { back(name); if (flaw) flaws.set(name, flaw); if (wasSeen) unseen.delete(name); };
     if (!firstKnown.has(name)) firstKnown.set(name, first);
     owns.set(name, own);
     if (isCutAnew(own)) {
@@ -364,7 +366,7 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
     if (!one || leave.has(name)) return { ...row, own: null, state: 'alone', why: leave.get(name) ?? second.get(name) ?? toMend.get(name) ?? whyNot('look'), kept: null, after: null };
     if (view && !view.ok && view.bad >= 3) return { ...row, state: 'alone', why: view.see || whyNot('look'), kept: null, after: null };
     // Rests along such a cut are thin, and both looks have let them through.
-    const why = view?.ok === false ? view.see : oddNow.get(name) ?? (run?.say || (known.get(name)!.doubt === BY_GROUND ? BY_GROUND_WORDS : ''));
+    const why = view?.ok === false ? view.see : oddNow.get(name) ?? (run?.say || (known.get(name)!.doubt === BY_GROUND ? BY_GROUND_WORDS : unseen.has(name) ? CUT_UNSEEN_WORDS : ''));
     return { ...row, state: why ? 'check' : 'good', why, kept: one.kept, after: one.facts };
   });
   const inSet = rows.filter(({ state }) => state !== 'alone'), facts = (of: 'before' | 'after'): (SetFacts | null)[] => inSet.map((one) => one[of]);

@@ -16,7 +16,7 @@ import { packCut, unpackCut, type KeptCut } from './keptCuts';
 import { lookAtCuts, viewOf, type CutView } from './lookAtCut';
 import { bringsItsCut, knowPhoto, type KnownPhoto } from './photoFacts';
 import { places, type SideBySide } from './sideBySide';
-import { PhotoGone, type PhotoFacts, type Pixels, type RunOne, type SetPorts } from './types';
+import { PhotoGone, Unanswered, type PhotoFacts, type Pixels, type RunOne, type SetAsk, type SetPorts } from './types';
 import { SOFT_WORDS, VERY_SOFT_WORDS, whyNot } from './words';
 
 export type SetStep = 'reading' | 'cutting' | 'asking' | 'making' | 'saving';
@@ -32,6 +32,7 @@ export interface SetHands {
   /** Keeps a result, and small the product alone as it went into it. Gives the name it is kept under. */
   readonly keep: (name: string, hash: string, picture: Pixels, alone: Pixels | null) => Promise<string>;
   readonly kept: (kept: string, isAlone: boolean) => Promise<Pixels>;
+  /** Throws `Unanswered` where the same question may get its answer the next time. */
   readonly ask: SetPorts['ask'];
   readonly record: SetPorts['record'];
   /** Hears why a cut failed, before it is tried once more. */
@@ -47,6 +48,8 @@ export interface SetHands {
   readonly timed: <T>(step: SetStep, work: () => Promise<T>) => Promise<T>;
 }
 
+/** So many questions in a row without an answer: then it is not the question. */
+const MOST_SILENT = 3;
 const ALONE = 640, /** Small copies held at once: about a hundred megabytes. */ MOST_COPIES = 100, AGAIN = 'This is a second look: go over every part of it.', stillThere = (fault: string): string => ` An earlier cut had this fault: “${fault}” Answer "no" where it is still there, whatever the thing is called.`;
 /** How often the same run is tried again when the box, not the program, gave up: on a busy Mac it stops after some silence. */
 const BOX_AGAIN = 2;
@@ -89,6 +92,16 @@ export function setPorts(hands: SetHands): SetPorts {
       if (isAgain) throw new CutBroke({ cause });
     }
   };
+  let silent = 0;
+  const ask = (one: SetAsk, signal: AbortSignal): Promise<string> => timed('asking', async () => {
+    for (let isAgain = false; ; isAgain = true) try { const said = await hands.ask(one, signal); silent = 0; return said; } catch (error) {
+      signal.throwIfAborted();
+      if (!(error instanceof Unanswered)) throw error;
+      if (!isAgain) continue;
+      silent += 1;
+      throw silent > MOST_SILENT ? new Error(error.message, { cause: error }) : error;
+    }
+  });
   /** Whole photos opened for a small picture at once: beside those of a look, so that neither waits for the other. */
   const shrinking = places(2), copies = new Map<string, Promise<Pixels>>();
   const smallCopy = (name: string): Promise<Pixels> => {
@@ -124,10 +137,10 @@ export function setPorts(hands: SetHands): SetPorts {
     },
     // Every size comes from the same copy, so that whoever goes on asks with the very same pictures.
     small: async (from, edge) => smaller('name' in from ? await smallCopy(from.name) : await hands.kept('kept' in from ? from.kept : from.aloneIn, 'aloneIn' in from), edge),
-    ask: (ask, signal) => timed('asking', () => hands.ask(ask, signal)),
+    ask,
     async look(all, signal, isAgain = false) {
       // The very same question would be answered from what is kept.
-      const eye: CutEye = ({ page, pictures, words }, stop) => timed('asking', () => hands.ask({ for: 'cut', page: EYE_PAGES[page], words: isAgain ? `${words}\n${AGAIN}${all[0]?.fault ? stillThere(all[0].fault) : ''}` : words, pictures }, stop));
+      const eye: CutEye = ({ page, pictures, words }, stop) => ask({ for: 'cut', page: EYE_PAGES[page], words: isAgain ? `${words}\n${AGAIN}${all[0]?.fault ? stillThere(all[0].fault) : ''}` : words, pictures }, stop);
       const seen = await Promise.all(all.map((one) => opening(async () => {
         const { known: { cover, facts: { facts }, product }, photo } = await know(one.name, one.own ?? {}, signal);
         return { one, view: product && !bringsItsCut(photo) ? viewOf(photo, cover, facts?.isEven ? facts.ground : null) : null };

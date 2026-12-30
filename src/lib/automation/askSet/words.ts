@@ -103,6 +103,9 @@ export function whyNot(not: NotForSet, sides: readonly Side[] = []): string {
   }[not];
 }
 export const BY_GROUND_WORDS = 'bits of the old background may be left along its edge';
+/** In place of what somebody would have seen. */
+export const NOBODY_LOOKED = 'nobody has looked at it';
+export const CUT_UNSEEN_WORDS = 'nobody has looked at its cut closely';
 export const MOST_LOST_WORDS = 'most of the product may be missing';
 export const SOFT_WORDS = 'the photo is small, so it looks softer than the others';
 export const VERY_SOFT_WORDS = 'the photo is very small, so it looks soft at this size: a larger photo would be better';

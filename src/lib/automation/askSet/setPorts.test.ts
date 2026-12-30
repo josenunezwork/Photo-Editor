@@ -7,6 +7,7 @@ import { knowCut, type KnowAsk } from './knowCut';
 import { packCut, unpackCut } from './keptCuts';
 import type { KnownPhoto } from './photoFacts';
 import { setPorts, type SetHands } from './setPorts';
+import { Unanswered, type SetAsk } from './types';
 
 const WIDE = 320, TALL = 240, box = { left: 30, top: 60, right: 90, bottom: 150 };
 const isIn = (p: number): boolean => { const x = p % WIDE, y = Math.floor(p / WIDE); return x >= box.left && x < box.right && y >= box.top && y < box.bottom; };
@@ -67,4 +68,14 @@ it('opens two whole photos at once for small pictures, however many are asked fo
   const ports = setPorts({ load: async () => { open += 1; loads += 1; most = Math.max(most, open); await new Promise((done) => { setTimeout(done, 0); }); open -= 1; return photo(); }, timed: (_step: string, work: () => Promise<unknown>) => work() } as unknown as SetHands), names = Array.from({ length: 40 }, (_, n) => `${n.toString()}.jpg`);
   const small = await Promise.all(names.map((name) => ports.small({ name }, 250))), large = await Promise.all(names.map((name) => ports.small({ name }, 640)));
   expect([most, loads, small[0]!.width, large[0]!.width]).toEqual([2, 40, 250, WIDE]);
+});
+it('asks a question that got no answer once more, and ends when nothing is answered any more', async () => {
+  const none = new Unanswered('Claude did not answer in time.'), says = (ask: SetHands['ask']) => setPorts({ ask, timed: (_step: string, work: () => Promise<unknown>) => work() } as unknown as SetHands), one: SetAsk = { for: 'look', page: '', words: '', pictures: [] };
+  let asks = 0;
+  expect(await says(() => ((asks += 1) === 1 ? Promise.reject(none) : Promise.resolve('fine'))).ask(one, signal)).toBe('fine');
+  const silent = says(() => Promise.reject(none)), said: unknown[] = [];
+  for (let n = 0; n < 4; n += 1) said.push(await silent.ask(one, signal).catch((error: unknown) => error instanceof Unanswered));
+  expect(said).toEqual([true, true, true, false]);
+  asks = 0;
+  await expect(says(() => { asks += 1; return Promise.reject(new Error('The Claude plan is used up for now.')); }).ask(one, signal)).rejects.toThrow('used up'); expect(asks).toBe(1);
 });

@@ -8,7 +8,7 @@ import { oneAfterAnother, partsInOrder, sideBySide } from './sideBySide';
 import { runSet, withEdges } from './runSet';
 import { shareOfThing } from './mostLost';
 import { threeThatDiffer } from './three';
-import { PhotoGone, type PhotoFacts, type RunOne, type SetAsk, type SetFacts, type SetPorts, type SetRow } from './types';
+import { PhotoGone, Unanswered, type PhotoFacts, type RunOne, type SetAsk, type SetFacts, type SetPorts, type SetRow } from './types';
 import { ownIn } from './words';
 import { BY_GROUND, PLAIN_DOUBT } from './byGround';
 
@@ -113,6 +113,12 @@ describe('one sentence for a whole set', () => {
     const busy = { not: 'busy' as const, facts: null, product: null }, most = desk({ know: { '1.jpg': busy, '2.jpg': busy, '3.jpg': busy } }), one = desk({ know: { '1.jpg': busy } });
     await expect(runSet(job, 'page', most.ports, on())).rejects.toMatchObject({ code: 'too-busy' });
     expect((await runSet(job, 'page', one.ports, on())).rows.map(({ state }) => state)).toEqual(['alone', 'good', 'good', 'good', 'good']);
+  });
+  it.each([['look', 'check', 'nobody has looked at it'], ['cut', 'check', 'nobody has looked at its cut closely'], ['sort', 'good', ''], ['own', 'check', 'the lid is gone']])('loses no set for one question that nobody answers: %s', async (which, state, why) => {
+    const none = (): never => { throw new Unanswered('Claude gave no whole answer.'); };
+    const { ports } = desk({ ask: ({ for: what, words }) => { if (what === which) none(); return which === 'own' && what === 'look' ? JSON.stringify([1, 2, 3].map((n) => ({ n, ok: words.includes('1 row') || n > 1, see: 'the lid is gone', bad: 3 }))) : undefined; } });
+    const { rows } = await runSet({ ...job, files: files.slice(0, 3) }, 'page', which === 'cut' ? { ...ports, look: () => Promise.reject(new Unanswered('late')) } : { ...ports, ask: async (...all) => ports.ask(...all) }, on());
+    expect(rows[0]).toMatchObject({ state, why });
   });
   it('asks nothing more for a set once one question has failed', async () => {
     let asks = 0;
