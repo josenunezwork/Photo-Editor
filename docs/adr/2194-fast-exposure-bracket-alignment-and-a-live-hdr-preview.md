@@ -1,6 +1,6 @@
-# Draft ADR (`neon232`): Fast exposure-bracket alignment, named stray-shot exclusion, and Natural-to-Strong Exposure Fusion preview
+# ADR 2194 — Fast exposure-bracket alignment, named stray-shot exclusion, and a Natural-to-Strong Exposure Fusion preview
 
-- **Status:** Draft (decided by `neon232`, 2026-12-29)
+- **Status:** accepted (2026-12-29)
 - **Context:** Measuring Exposure Fusion (`editor.layer.merge-exposure-fusion` and `Layer tools > Photographic Merge…`) against a sealed 10-set real-photo benchmark (2–7 shots, handheld shifts/turns, 4 sets with moving objects), a stray-shot test, and 3×24 MP throughput showed four defects:
   1. `alignPhotoStack` ran full 760-keypoint RootSIFT + 1800-iteration RANSAC + 16-tap Catmull-Rom warping, and `fuseExposureBracketLinear` allocated 288 MB of intermediate float32 radiance planes across two passes, taking ~88.9 s on 3×24 MP.
   2. Unrelated shots that failed alignment were kept as-is (`alignedImages[i] = src`) and blended directly into the result (`halo=71.7`) without naming the excluded layer.
