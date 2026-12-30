@@ -37,6 +37,7 @@ import { glanceAtFiles, glanceAtOpen, glanceAtOutcome, jpegOf, wordsIn, type Gla
 import { unpacked } from '@/ui/canvas/program-box-lazy/packedPictures';
 import type { ProgramLive } from '@/ui/canvas/program-box-lazy/programLive';
 
+import { lacksModel } from './cutterHere';
 import { photoPorts, readOpenPhoto, type PhotoToolsCan } from './photoPorts';
 
 const LISTED = new Intl.ListFormat('en', { type: 'conjunction', style: 'long' });
@@ -282,6 +283,8 @@ export async function takePhotoRoad({ agree, ask, checkStillOpen, desk, document
       send({ kind: 'saying', words: tool === 'cutOut' ? COPY.cuts(words) : COPY.draws1 });
       return true;
     }, onSpent: (usd, guessUsd) => { send({ kind: 'spent', usd, guessUsd }); },
+    // Only where the model is here already: a crop is no reason to offer a download.
+    standsOut: async (part, stop) => (await lacksModel() ? null : ports.cutout(part, stop)),
     onStep, onStage: (step) => { if (!signal.aborted) live.step(step); },
     ports: {
       ...ports, cutout: async (part, stop) => { if (!await ready('cut')) throw new NoAnswer('The cut-out model is not on this Mac.'); return ports.cutout(part, stop); },

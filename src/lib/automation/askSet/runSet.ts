@@ -9,7 +9,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 import { BY_GROUND, PLAIN_DOUBT } from './byGround';
 import { wrapped } from './kit';
-import { howEven, standsOut, usualOf, type Evenness, type Trait } from './measure';
+import { howEven, isOddSize, standsOut, usualOf, type Evenness, type Trait } from './measure';
 import { MADE_BY } from './madeBy';
 import { partsInOrder, places, type SideBySide } from './sideBySide';
 import { looksSheet, onStrong, photosSheet } from './sheets';
@@ -236,7 +236,7 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
   };
   const oddOnes = (): Map<string, string> => {
     const all = [...made].flatMap(([name, { made: { facts } }]) => (facts ? [[name, facts] as const] : [])), usual = all.length ? usualOf(all.map(([, facts]) => facts)) : null, out = new Map<string, string>();
-    if (usual) for (const [name, facts] of all) { const odd = standsOut(facts, usual).filter(({ trait }) => !BY_SHAPE.has(trait)); if (odd.length) out.set(name, odd.map(({ words: one }) => one).join(', ')); }
+    if (usual) for (const [name, facts] of all) { const odd = standsOut(facts, usual).filter(({ trait }) => !BY_SHAPE.has(trait) || (trait === 'size' && isOddSize(facts, all.map(([, each]) => each)))); if (odd.length) out.set(name, odd.map(({ words: one }) => one).join(', ')); }
     for (const [name, { made: { facts } }] of made) if (!facts) out.set(name, 'the product is not where it should be');
     return out;
   };

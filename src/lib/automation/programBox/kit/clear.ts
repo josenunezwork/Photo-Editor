@@ -14,6 +14,14 @@ const DRAWN = 0.018, OTHERS = 0.02, THING = 5;
 const SHADE = 0.45, ALIKE = 12;
 /** Of the pieces that grain is taken from the calm ones count, without the very calmest, which a gloss has wiped clean: the busy ones hold the edge of a shade, and that would stand as a block in the place. */
 const CALM = [0.1, 0.5] as const;
+/** The light is run through the place in so many cells at the long side. */
+const COARSE = 75;
+/** So wide a ring around it, in shares of the place, tells the curve of the light. */
+const NEAR = 0.05;
+/** Of the pieces with grain so many are asked. */
+const PIECES = 160;
+/** The rim around a box that has to be without any edge: so wide, in shares of the box; from a cell to one so many farther on the light may change by no more of 255, but for so few that are grain. */
+const RIM = 0.015, STEP = 3, SOFT = 9, STRAY = 0.004, LOOSE = 80;
 /** Ends what is said where the ground is not even. */
 export const NO_WAY = '`imagine` is the way here.';
 
@@ -71,14 +79,52 @@ export function clearDrawn(photo: Picture, outlines: readonly (readonly number[]
   return clear(photo, [Math.max(0, Math.min(...xs) - off), Math.max(0, Math.min(...ys) - off), Math.min(width, Math.max(...xs) + off), Math.min(height, Math.max(...ys) + off)], outlines, stays);
 }
 
+/** So much of the ground around a box is looked at, in shares of the usual; the second only where the first shows more than one ground. */
+const AROUND = [1, 0.25];
 /** The photo with the thing in the box gone, its shadow too; of what was drawn, only what stands in the outlines. */
 export function clear(photo: Picture, box: readonly number[], drawn: readonly (readonly number[])[] = [], stays: readonly (readonly number[])[] = []): Picture {
-  const { data, height, left: atX = 0, top: atY = 0, width } = checkedPicture(photo);
+  try { return clearSeen(photo, box, AROUND[0]!, drawn, stays); } catch (fault) {
+    // Words on a mug: farther out the mug ends, but right around them lies one even ground.
+    if (drawn.length || !(fault instanceof Error) || !fault.message.includes(NO_WAY)) throw fault;
+    // At the photo's own edge there is no ground on that side to go by.
+    const rim = rimOf(photo, box);
+    if (box[0]! < rim || box[1]! < rim || box[2]! > photo.width - rim || box[3]! > photo.height - rim) throw fault;
+    try { return clearSeen(photo, box, AROUND[1]!, drawn, stays); } catch { /* The last way is below. */ }
+    const through = clearThrough(photo, box);
+    if (!through) throw fault;
+    return through;
+  }
+}
+const rimOf = ({ height, width }: Picture, [l, t, r, b]: readonly number[]): number => Math.max(r! - l!, b! - t!) * RIM + Math.max(width, height) * RIM / 4;
+/** The light on a wall may change in ways that no smooth curve follows. Where nothing runs over the edge of the box, or of one a little larger, all in it goes, and the light runs through. Null where something does. */
+function clearThrough(photo: Picture, [l, t, r, b]: readonly number[]): Picture | null {
+  const { height, width } = photo, long = Math.max(width, height), most = long * DRAWN, rim = rimOf(photo, [l!, t!, r!, b!]), more = most + rim;
+  const place: Box = { left: Math.max(0, Math.round(l! - more)), top: Math.max(0, Math.round(t! - more)), right: Math.min(width, Math.round(r! + more)), bottom: Math.min(height, Math.round(b! + more)) };
+  const by = Math.max(1, Math.ceil(Math.max(place.right - place.left, place.bottom - place.top) / EDGE)), small = smaller(photo, place, by), { data, height: high, width: wide } = small;
+  // So far out of the box, in pixels, and whether the light jumps there.
+  const out = Float32Array.from({ length: wide * high }, (_, at) => { const x = place.left + (at % wide + 0.5) * by, y = place.top + (Math.floor(at / wide) + 0.5) * by; return Math.max(l! - x, x - r!, t! - y, y - b!); });
+  const jumps = Uint8Array.from(out, (_, at) => Number([at % wide < wide - STEP ? at + STEP : -1, at + STEP * wide].some((to) => to >= 0 && to < out.length && [0, 1, 2].some((c) => Math.abs(data[at * 3 + c]! - data[to * 3 + c]!) > SOFT))));
+  let best: Uint8Array | null = null;
+  for (const grown of [0, 1 / 3, 2 / 3, 1].map((share) => share * most)) {
+    let all = 0, hard = 0;
+    out.forEach((far, at) => { if (far > grown + STEP * by && far <= grown + rim) { all += 1; hard += jumps[at]!; } });
+    if (all < 200 || hard > all * STRAY) { if (best) break; continue; }
+    // What lies in the strip by itself is another thing: only what hangs on the box goes along.
+    const held = wider(Uint8Array.from(out, (far) => Number(far <= 0)), wide, high, STEP), own = patches(wider(Uint8Array.from(jumps, (is, at) => Number((is && out[at]! <= grown + STEP * by) || held[at])), wide, high, 2), wide, high, true), ofBox = own.map[Math.min(high - 1, Math.max(0, Math.floor(((t! + b!) / 2 - place.top) / by))) * wide + Math.min(wide - 1, Math.max(0, Math.floor(((l! + r!) / 2 - place.left) / by)))]!;
+    if (own.sizes.some((size, label) => label > 0 && label !== ofBox && size > LOOSE)) break;
+    // A shadow fades out farther on: as far as nothing else begins, the larger one is taken.
+    best = Uint8Array.from(out, (far) => Number(far <= grown + STEP * by));
+  }
+  const gone = best;
+  return gone && runInto(photo, place, small, (at) => !gone[at], gone);
+}
+function clearSeen(photo: Picture, box: readonly number[], around: number, drawn: readonly (readonly number[])[], stays: readonly (readonly number[])[]): Picture {
+  const { height, width } = checkedPicture(photo);
   if (!Array.isArray(box) || box.length !== 4 || !box.every(Number.isFinite)) throw new Error('clear(photo, box) needs a place: clear(photo, seen(photo, [left, top, right, bottom])).');
   // Like `seen` and `cutOut`, in the photo's own pixels, wherever a piece of a photo lay before.
   const left = Math.max(0, Math.round(box[0]!)), top = Math.max(0, Math.round(box[1]!)), right = Math.min(width, Math.round(box[2]!)), bottom = Math.min(height, Math.round(box[3]!));
   if (right - left < 8 || bottom - top < 8) throw new Error('clear: this box is empty or lies outside of the photo.');
-  const more = Math.round(Math.max(right - left, bottom - top) * 0.3 + Math.max(width, height) * 0.03);
+  const more = Math.round((Math.max(right - left, bottom - top) * 0.3 + Math.max(width, height) * 0.03) * around);
   const place: Box = { left: Math.max(0, left - more), top: Math.max(0, top - more), right: Math.min(width, right + more), bottom: Math.min(height, bottom + more) };
   const by = Math.max(1, Math.ceil(Math.max(place.right - place.left, place.bottom - place.top) / EDGE)), small = smaller(photo, place, by), { height: high, width: wide } = small;
   const inBox = (x: number, y: number): boolean => { const px = place.left + (x + 0.5) * by, py = place.top + (y + 0.5) * by; return px >= left && px < right && py >= top && py < bottom; };
@@ -130,26 +176,26 @@ export function clear(photo: Picture, box: readonly number[], drawn: readonly (r
   for (let at = 0; at < gone.length; at += 1) if (rim[at] && !gone[at]) { whole += 1; if (!map[at]) samples.push(at); }
   if (samples.length < Math.max(24, whole * 0.5)) throw new Error(`clear: too little bare ground lies around this box. ${NO_WAY}`);
 
-  // What the smooth light leaves over along the rim fades toward the middle.
-  const cell = Math.max(1, Math.ceil(Math.max(wide, high) / 60)), across = Math.ceil(wide / cell) + 1, down = Math.ceil(high / cell) + 1, rest = new Float32Array(across * down * 3);
-  const beside = samples.map((at) => { const x = at % wide, y = Math.floor(at / wide); return { x, y, by: [0, 1, 2].map((c) => small.data[at * 3 + c]! - light(x, y, c)) }; });
-  for (let j = 0; j < down; j += 1) for (let i = 0; i < across; i += 1) {
-    let all = 0;
-    const sum = [0, 0, 0];
-    for (const one of beside) { const near = 1 / ((one.x - i * cell) ** 2 + (one.y - j * cell) ** 2 + 2); all += near; for (let c = 0; c < 3; c += 1) sum[c]! += one.by[c]! * near; }
-    for (let c = 0; c < 3; c += 1) rest[(j * across + i) * 3 + c] = sum[c]! / all;
-  }
+  return runInto(photo, place, small, (at) => !map[at] && !gone[at], gone);
+}
+
+/** The photo with new ground in `gone`: the light of what is bare around it, and its grain. */
+function runInto(photo: Picture, place: Box, small: Small, isBare: (at: number) => boolean, gone: Uint8Array): Picture {
+  const { data, height, left: atX = 0, top: atY = 0, width } = photo, { by, height: high, width: wide } = small;
+  // The light right around it has its own curve, on a mug or a ball: that one goes through, and what it leaves over at the edges runs out from edge to edge.
+  const round = wider(gone, wide, high, Math.max(4, Math.round(Math.max(wide, high) * NEAR))), near = [...round.keys()].filter((at) => round[at] && isBare(at)), few = near.filter((_, n) => n % Math.max(1, Math.ceil(near.length / 3000)) === 0), rows = few.map((at) => termsAt(at % wide / wide, Math.floor(at / wide) / high)), curves = [0, 1, 2].map((c) => solve(rows, few.map((at) => small.data[at * 3 + c]!)));
+  const curve = Float32Array.from({ length: wide * high * 3 }, (_, n) => { const at = Math.floor(n / 3), terms = termsAt(at % wide / wide, Math.floor(at / wide) / high), by = curves[n % 3]!; return terms.reduce((sum, one, i) => sum + one * by[i]!, 0); }), run = runThrough({ ...small, data: small.data.map((one, n) => one - curve[n]!) }, isBare, (at) => Boolean(gone[at])).map((one, n) => one + curve[n]!);
   const mixed = (of: ArrayLike<number>, long: number, many: number, stride: number, offset: number, u: number, v: number): number => {
     const i = Math.min(long - 1, Math.max(0, Math.floor(u))), j = Math.min(many - 1, Math.max(0, Math.floor(v))), i2 = Math.min(long - 1, i + 1), j2 = Math.min(many - 1, j + 1), a = Math.min(1, Math.max(0, u - i)), b = Math.min(1, Math.max(0, v - j)), get = (x: number, y: number): number => of[(y * long + x) * stride + offset]!;
     return (get(i, j) * (1 - a) + get(i2, j) * a) * (1 - b) + (get(i, j2) * (1 - a) + get(i2, j2) * a) * b;
   };
-  const out = new Uint8ClampedArray(data), grain = grainFrom(photo, place, by, (x, y) => { const at = Math.min(high - 1, Math.floor(y / by)) * wide + Math.min(wide - 1, Math.floor(x / by)); return !map[at] && !gone[at]; }), across1 = place.right - place.left;
+  const out = new Uint8ClampedArray(data), grain = grainFrom(photo, place, by, (x, y) => { const at = Math.min(high - 1, Math.floor(y / by)) * wide + Math.min(wide - 1, Math.floor(x / by)); return isBare(at); }), across1 = place.right - place.left;
   for (let y = place.top; y < place.bottom; y += 1) for (let x = place.left; x < place.right; x += 1) {
     const u = (x - place.left + 0.5) / by - 0.5, v = (y - place.top + 0.5) / by - 0.5, share1 = mixed(gone, wide, high, 1, 0, u, v);
     if (share1 <= 0) continue;
     const to = (y * width + x) * 4;
     for (let c = 0; c < 3; c += 1) {
-      const now = light(u, v, c) + mixed(rest, across, down, 3, c, u / cell, v / cell) + grain[((y - place.top) * across1 + x - place.left) * 3 + c]!;
+      const now = mixed(run, wide, high, 3, c, u, v) + grain[((y - place.top) * across1 + x - place.left) * 3 + c]!;
       out[to + c] = now * share1 + data[to + c]! * (1 - share1);
     }
   }
@@ -174,6 +220,29 @@ function unrest(data: Picture['data'], width: number, place: readonly [number, n
   return Math.max(...all.map((one) => Math.max(...one) - Math.min(...one)));
 }
 
+/** The light of the bare places around, run through all that is open from edge to edge: on a round mug as on a table. First in large cells, then in these, for the edge itself. */
+function runThrough({ data, height, width }: Small, isBare: (at: number) => boolean, isOpen: (at: number) => boolean): Float32Array {
+  const out = data.slice(), by = Math.max(1, Math.ceil(Math.max(width, height) / COARSE)), wide = Math.ceil(width / by), high = Math.ceil(height / by), cells = new Float32Array(wide * high * 3), bare = new Uint32Array(wide * high), open = new Uint8Array(wide * high), usual = [0, 0, 0];
+  let all = 0;
+  for (let at = 0; at < width * height; at += 1) { const cell = Math.floor(Math.floor(at / width) / by) * wide + Math.floor(at % width / by); if (isBare(at)) { bare[cell]! += 1; all += 1; for (let c = 0; c < 3; c += 1) { cells[cell * 3 + c]! += data[at * 3 + c]!; usual[c]! += data[at * 3 + c]!; } } else if (isOpen(at)) open[cell] = 1; }
+  for (let cell = 0; cell < bare.length; cell += 1) for (let c = 0; c < 3; c += 1) cells[cell * 3 + c] = bare[cell] ? cells[cell * 3 + c]! / bare[cell]! : usual[c]! / Math.max(1, all);
+  const settle = (of: Float32Array, long: number, places: readonly number[], isAny: (at: number) => boolean, rounds: number, faster: number): void => {
+    const beside = places.map((at) => [at % long ? at - 1 : -1, at % long < long - 1 ? at + 1 : -1, at - long, at + long].filter((to) => to >= 0 && to * 3 < of.length && isAny(to)));
+    for (let round = 0; round < rounds; round += 1) places.forEach((at, n) => { const near = beside[n]!; if (near.length) for (let c = 0; c < 3; c += 1) { let sum = 0; for (const to of near) sum += of[to * 3 + c]!; of[at * 3 + c]! += faster * (sum / near.length - of[at * 3 + c]!); } });
+  };
+  settle(cells, wide, [...open.keys()].filter((cell) => open[cell] && !bare[cell]), (cell) => Boolean(bare[cell]! || open[cell]), 400, 1.85);
+  const places: number[] = [];
+  for (let at = 0; at < width * height; at += 1) if (isOpen(at)) {
+    places.push(at);
+    const u = Math.max(0, Math.min(wide - 1, (at % width + 0.5) / by - 0.5)), v = Math.max(0, Math.min(high - 1, (Math.floor(at / width) + 0.5) / by - 0.5)), l = Math.floor(u), t = Math.floor(v);
+    let share = 0; const sum = [0, 0, 0];
+    for (const [x, y, part] of [[l, t, (1 - u + l) * (1 - v + t)], [l + 1, t, (u - l) * (1 - v + t)], [l, t + 1, (1 - u + l) * (v - t)], [l + 1, t + 1, (u - l) * (v - t)]] as const) { const cell = y * wide + x; if (part > 0 && (bare[cell] || open[cell])) { share += part; for (let c = 0; c < 3; c += 1) sum[c]! += part * cells[cell * 3 + c]!; } }
+    for (let c = 0; c < 3; c += 1) out[at * 3 + c] = share ? sum[c]! / share : usual[c]! / Math.max(1, all);
+  }
+  settle(out, width, places, (at) => isBare(at) || isOpen(at), by * 6, 1);
+  return out;
+}
+
 /** The grain of bare places, in pieces laid over each other so that it stays as strong as it was. */
 function grainFrom({ data, width }: Picture, { bottom, left, right, top }: Box, by: number, isBare: (x: number, y: number) => boolean): Float32Array {
   const wide = right - left, high = bottom - top, out = new Float32Array(wide * high * 3), places: (readonly [number, number])[] = [];
@@ -189,7 +258,8 @@ function grainFrom({ data, width }: Picture, { bottom, left, right, top }: Box, 
     places.length = 0;
   }
   if (!places.length) return out;
-  const wild = places.map((place) => ({ place, by: unrest(data, width, place, long) })).sort((a, b) => a.by - b.by), from = Math.floor(wild.length * CALM[0]), calm = wild.slice(from, Math.max(from + 1, Math.ceil(wild.length * CALM[1]))).map(({ place }) => place);
+  const some = places.filter((_, n) => n % Math.max(1, Math.ceil(places.length / PIECES)) === 0);
+  const wild = some.map((place) => ({ place, by: unrest(data, width, place, long) })).sort((a, b) => a.by - b.by), from = Math.floor(wild.length * CALM[0]), calm = wild.slice(from, Math.max(from + 1, Math.ceil(wild.length * CALM[1]))).map(({ place }) => place);
   const lap = Math.floor(long / 3), step = long - lap, up = (at: number): number => (at < lap ? (at + 0.5) / lap : at >= step ? (long - at - 0.5) / lap : 1);
   let seed = 7;
   const next = (): number => { seed = (Math.imul(seed ^ (seed >>> 15), 0x2c1b3c6d) + 0x9e3779b9) | 0; return ((seed ^ (seed >>> 13)) >>> 0) / 0x1_0000_0000; };

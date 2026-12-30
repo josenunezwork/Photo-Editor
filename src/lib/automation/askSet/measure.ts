@@ -123,6 +123,12 @@ const WORDS: Readonly<Record<Trait, (one: SetFacts, usual: Usual) => string>> = 
   middle: (one, { middle }) => `further to the ${one.middle > middle ? 'right' : 'left'} than the others`, ground: ({ isEven }) => (isEven ? 'another ground' : 'a ground that is not even'),
   shadow: (one, { shadow }) => `${one.shadow.strength > shadow ? 'a stronger' : 'a weaker'} shadow`, side: () => 'its shadow falls to another side', tint: () => 'light of another color',
 };
+/** A pen is never as large as a jug. But where nearly all are of one size, so many at least, one that is off by so many steps that one can see is a mistake. */
+const AGREE = 0.75, FEWEST = 4, CLEARLY = 1.6;
+export function isOddSize(one: SetFacts, all: readonly SetFacts[]): boolean {
+  const usual = usualOf(all), alike = all.filter((other) => offIn(other, usual).size <= 1).length;
+  return alike >= FEWEST && alike >= AGREE * all.length && offIn(one, usual).size > CLEARLY;
+}
 /** What stands out in this photo, in words, the worst first. */
 export function standsOut(one: SetFacts, usual: Usual): { readonly trait: Trait; readonly words: string }[] {
   const off = offIn(one, usual);

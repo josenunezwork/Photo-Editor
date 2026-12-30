@@ -18,7 +18,8 @@ import { isRecord } from '@/lib/guards';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
 import { coverOf, type BoughtOutline } from './boughtOutlines';
-import { askTwice, type CutOut, type Thing } from './contract';
+import { askTwice, type CutOut, type Nearly, type Thing, type Tooled } from './contract';
+import { keptAfterAll, type Kept } from './goodEnough';
 import { opaque } from './opaque';
 
 /** A box narrower than this holds nothing. */
@@ -59,12 +60,12 @@ function readLook(answer: string): OutlineLook | null {
   return { isIt, inside: String(raw.inside), faults: String(raw.see).slice(0, 300), isRight: isIt && raw.whole === true && raw.only === true, isSolid: raw.solid === true, see: String(see).slice(0, 300) };
 }
 
-interface WhichLook { readonly isIt: boolean; readonly isSolid: boolean; readonly inside: string }
+interface WhichLook { readonly isIt: boolean; readonly is: Nearly['is']; readonly isSolid: boolean; readonly inside: string }
 function readWhich(answer: string): WhichLook | null {
   let raw: unknown;
   try { raw = JSON.parse(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1)); } catch { return null; }
   if (!isRecord(raw) || typeof raw.is !== 'string') return null;
-  return { isIt: raw.is === 'it', isSolid: raw.clear === false, inside: String(raw.inside).slice(0, 300) };
+  return { isIt: raw.is === 'it', is: raw.is === 'larger' ? 'more' : raw.is === 'it' || raw.is === 'more' || raw.is === 'part' ? raw.is : 'other', isSolid: raw.clear === false, inside: String(raw.inside).slice(0, 300) };
 }
 
 const boxOf = ({ left, pixels: { height, width }, top }: Laid): Box => ({ left, top, right: left + width, bottom: top + height });
@@ -157,8 +158,21 @@ export const cutOut: CutOut = async ({ box, photo, words: given }, ports, signal
     return drawn;
   };
   /** Where the photo itself ends the thing an image model cannot find more of it: that would be money for nothing. A cut with something else in it does not say so: what the photo ends may be the other thing. */
-  let isCutOff = false, reaches: Box | null = null, before: BoughtOutline | null = null;
+  let isCutOff = false, reaches: Box | null = null, before: BoughtOutline | null = null, nearly: Nearly | null = null;
+  let graded: { readonly of: Nearly; readonly kept: Kept | null } | null = null;
+  /** A cut that was refused for something small goes out with that said: before an outline is bought only one without a flaw, and any that will do once there is no other way. */
+  const afterAll = async (isLast: boolean): Promise<Tooled<Thing> | null> => {
+    const one = nearly;
+    // A bought outline has its own way back, for nothing.
+    if (!one || one.thing.exact) return null;
+    if (graded?.of !== one) { const { kept, usd: cost } = await keptAfterAll(photo, asked, words, one, ports, signal); usd += cost; graded = { of: one, kept }; }
+    const { kept } = graded;
+    if (!kept || (kept.grade === 'small' && !isLast)) return null;
+    const tell = kept.tell.replace(/[.\s]*$/u, ''), fault = one.thing.exact ? '' : sureCut({ photo, one: { left: kept.thing.box.left, top: kept.thing.box.top, pixels: kept.thing.pixels, thing: words } }), doubt = [tell, fault].filter(Boolean).join('; ');
+    return { ok: true, usd, made: kept.thing, said: `${saidOf(words, kept.thing)}${tell ? `. All of it is there but for this: ${tell}. No other words or box give a better one, and an outline by eye is worse. The person reads of it beside the result, so \`answer\` says nothing of it` : ''}`, ...(doubt ? { doubt: `Please look close: ${doubt}.` } : {}) };
+  };
   for (const exact of ports.paint ? [false, true] : [false]) {
+    if (exact) { const free = await afterAll(false); if (free) return free; }
     if (exact && isCutOff) break;
     if (exact) before = ports.bought?.of(asked, reaches, words) ?? null;
     if (before && !before.cover) { why.push(`The image model was paid for its outline before (“${before.words}”), and nothing could be read from what it drew.`); break; }
@@ -166,15 +180,17 @@ export const cutOut: CutOut = async ({ box, photo, words: given }, ports, signal
     const endsThere = one.ok && one.report.cutOff.length > 0;
     isCutOff = endsThere;
     if (one.ok) reaches = boxOf(one);
-    if (!one.ok || one.use === 'no') { why.push(one.ok ? one.say.join(' ') : one.say); continue; }
-    let { pixels } = one, doubt = '';
+    let pixels = one.ok ? one.pixels : null, doubt = '';
+    /** Refused, but not thrown away: whoever drew an outline by eye in its place may have made a worse one. */
+    const no = (is: Nearly['is'], reason: string): void => { why.push(reason); if (one.ok && pixels && !(exact && nearly)) nearly = { is, why: reason, thing: { box: boxOf(one), pixels, foot: one.report.foot?.y ?? one.report.box.bottom, cutOff: one.report.cutOff, exact } }; };
+    if (!one.ok || !pixels || one.use === 'no') { no(null, one.ok ? one.say.join(' ') : one.say); continue; }
     if (exact) {
       // An outline that an image model drew is always looked at. It is paid: when nobody can look now, it stays, and the finished picture is looked at.
       const look = await askTwice(ports, { for: 'mask', model: 'small', page: PAGE, words: `The thing: ${words}.`, pictures: shown(photo, asked, one) }, readLook, signal).catch((error: unknown) => { if (signal.aborted || !(error instanceof NoAnswer)) throw error; return { read: null, usd: 0 }; });
       usd += look.usd;
       // A bought outline comes back once more even against a look: that can be wrong. Another thing it is not.
       if (before && look.read && !look.read.isRight && (look.read.isIt || names(look.read.inside, words))) doubt = look.read.faults;
-      else if (look.read && !look.read.isRight) { why.push(`A look at its outline says: ${look.read.see}.`); continue; }
+      else if (look.read && !look.read.isRight) { no(look.read.isIt ? 'it' : 'other', `A look at its outline says: ${look.read.see}.`); continue; }
       if (look.read?.isSolid) pixels = solid(photo, one);
     } else if (one.use === 'look') {
       // Which thing it is and whether it is whole are asked side by side: the second answer counts only for the very outline it was asked about.
@@ -182,12 +198,12 @@ export const cutOut: CutOut = async ({ box, photo, words: given }, ports, signal
       said.catch(() => undefined);
       const which = await askTwice(ports, { for: 'mask', model: 'small', page: WHICH, words: `The thing: ${words}.`, pictures: shown(photo, asked, one) }, readWhich, signal);
       usd += which.usd;
-      if (!which.read?.isIt) { isCutOff = endsThere && !which.read; why.push(which.read ? `A look at its outline says: inside it lies ${which.read.inside}.` : NOBODY); continue; }
+      if (!which.read?.isIt) { isCutOff = endsThere && !which.read; no(which.read ? which.read.is : null, which.read ? `A look at its outline says: inside it lies ${which.read.inside}.` : NOBODY); continue; }
       if (which.read.isSolid) pixels = solid(photo, one);
       // That tells which thing it is; whether it is whole and alone tells the look that compares part by part.
       const { cover, small } = pixels === one.pixels ? early : compared(photo, asked, { ...one, pixels }), whole = await (isSame(cover, early.cover) ? said : readWhole(small, cover, words, eye, signal));
       isCutOff = endsThere && whole?.isAlone !== false;
-      if (!whole || whole.wrong) { why.push(whole ? `A close look at it says: ${whole.wrong!}` : NOBODY); continue; }
+      if (!whole || whole.wrong) { no('it', whole ? `A close look at it says: ${whole.wrong!}` : NOBODY); continue; }
     }
     const made: Thing = { box: boxOf(one), pixels, foot: one.report.foot?.y ?? one.report.box.bottom, cutOff: one.report.cutOff, exact };
     const said = `${saidOf(words, made)}${before ? `. That outline was bought for “${before.words}” and is not paid again` : ''}`;
@@ -196,5 +212,7 @@ export const cutOut: CutOut = async ({ box, photo, words: given }, ports, signal
     if (fault) return { ok: true, usd, made, said: `${said}. It was measured: ${fault}. Look at it there. The person reads of it beside the result, so \`answer\` says nothing of it`, doubt: `Please look close: ${fault}.` };
     return doubt ? { ok: true, usd, made, said: `${said}. A look at it says: ${doubt}. Look yourself: if that is so, go another way than cutOut; if not, use it. Either way let \`answer\` say it`, doubt: `The outline of ${words} was bought once and not again. A look at it found: ${doubt}.` } : { ok: true, usd, made, said };
   }
-  return { ok: false, usd, say: `cutOut could not get “${words}” whole and alone. ${why.join(' Then: ')} ${ports.bought?.of(asked, reaches, words) ? 'Its outline is paid for and is not bought again: other words or another box give the same one back. If the look was wrong, ask once more with words for just what lies inside; if it was right, let `imagine` change the photo first, and `answer` say what is missing.' : 'Go the free ways first: once more with a box with all of it and a little ground on every side, and words that name what belongs to it; then `traced(photo, name, seen(photo, points))`, your own outline of it. If neither can do it, let `answer({did: \'ask\'})` ask the person to point at it, or for a photo where it lies free. `imagine` costs money and is only for what must be drawn, never for a color, a plain ground or an edge.'}` };
+  const last = await afterAll(true);
+  if (last) return last;
+  return { ok: false, usd, ...(nearly ? { nearly } : {}), say: `cutOut could not get “${words}” whole and alone. ${why.join(' Then: ')} ${ports.bought?.of(asked, reaches, words) ? 'Its outline is paid for and is not bought again: other words or another box give the same one back. If the look was wrong, ask once more with words for just what lies inside; if it was right, let `imagine` change the photo first, and `answer` say what is missing.' : 'Go the free ways first: once more with a box with all of it and a little ground on every side, and words that name what belongs to it; then `traced(photo, name, seen(photo, points))`, your own outline of it. If neither can do it, let `answer({did: \'ask\'})` ask the person to point at it, or for a photo where it lies free. `imagine` costs money and is only for what must be drawn, never for a color, a plain ground or an edge.'}` };
 };

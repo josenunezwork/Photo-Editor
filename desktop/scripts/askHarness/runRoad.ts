@@ -134,7 +134,7 @@ await Promise.all(list.map(async (id) => {
   const pixelsBehind = new WeakMap<Uint8Array, Pixels>(), jpeg = (picture: Pixels): Promise<Uint8Array<ArrayBuffer>> => { const token = new Uint8Array(1); pixelsBehind.set(token, picture); return Promise.resolve(token); };
   const looking: LookTools = { port: box.port, readFile, signal, jpeg: ({ bytes, height, width }) => jpeg({ width, height, data: new Uint8ClampedArray(bytes) }) };
   const ask = remembered(asker, answersIn(join(beside, 'answers'))), given = programs ? ['', '-2', '-3', '-4', '-5', '-6'].map((n) => `${id}${n}.js`).map((name) => join(programs, name)).filter((path) => existsSync(path)).map((path) => readFileSync(path, 'utf8')) : [];
-  let passes = 0, written = 0, answered = '', truth: object | null = null;
+  let passes = 0, written = 0, refused = 0, answered = '', truth: object | null = null;
   const keep = async (outcome: ProgramBoxOutcome, folder: string): Promise<void> => {
     mkdirSync(folder, { recursive: true });
     for (const one of outcome.results) if (one.kind === 'picture') await saveHandImage(join(folder, one.name.replaceAll('/', '_').replace(/\.\w+$/u, '.png')), one.width, one.height, new Uint8ClampedArray(one.bytes.buffer as ArrayBuffer, one.bytes.byteOffset, one.bytes.byteLength)); else if (one.kind !== 'move') writeFileSync(join(folder, one.name.replaceAll('/', '_')), one.bytes);
@@ -163,9 +163,9 @@ await Promise.all(list.map(async (id) => {
         halt.abort(new Error('It needs a picture that is paid.'));
         return Promise.reject(halt.signal.reason as Error);
       },
-      wish, files, lists, page, photo, memory, cutOut, clear: clearAway, imagine: told, signal, look: isApp ? gear.look : 'always', jpeg, pictures: about.pictures, task: { words: wish, about: about.words, pictures: about.pictures.length },
+      wish, files, lists, page, photo, memory, cutOut, clear: clearAway, imagine: told, standsOut: cutout, signal, look: isApp ? gear.look : 'always', jpeg, pictures: about.pictures, task: { words: wish, about: about.words, pictures: about.pictures.length },
       onStage: (stage) => { note(stage); },
-      onStep: ({ ms, of, said, state, tool, words }) => { note(`${state} ${tool} “${words.slice(0, 60)}” of ${of}${state === 'doing' || state === 'noted' ? '' : ` in ${(ms / 1000).toFixed(1)} s: ${said}`}`); },
+      onStep: ({ ms, nearly, of, said, state, tool, words }) => { if (state === 'refused' && nearly) { const { is, thing: { box: at, pixels }, why } = nearly, name = `nearly-${(refused += 1).toString()}`; void saveHandImage(join(desk, `${name}.png`), pixels.width, pixels.height, pixels.data); writeFileSync(join(desk, `${name}.json`), JSON.stringify({ is, why, words, of, at })); } note(`${state} ${tool} “${words.slice(0, 60)}” of ${of}${state === 'doing' || state === 'noted' ? '' : ` in ${(ms / 1000).toFixed(1)} s: ${said}`}`); },
       ports: { cutout, sam, asks: asksAtOnce(totalmem()), fill: fillHere, cut: async (how, stop) => {
         const start = Date.now(), one = await cutFree(how, stop);
         note(`cut “${how.thing.slice(0, 60)}” ${sam ? 'with' : 'without'} SAM in ${((Date.now() - start) / 1000).toFixed(1)} s: ${one.ok ? `${one.use}, found by ${one.report.by}` : 'nothing found'}`);
