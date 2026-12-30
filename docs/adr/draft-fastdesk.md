@@ -16,3 +16,13 @@ Measured over a relay, 30 December 2026: inside one message the provider finds t
 
 ## Consequences
 The same 27 answers would have cost about 1.05 dollars. A question gets longer, so a step may send again more of the pictures that were sent before; nothing goes out that did not go out before.
+
+## The time (30 December 2026)
+Most steps after the first good state changed nothing that a person sees. So what counts as a fault is now said in one way everywhere: what one sees at 100 %, beside the photo.
+- A result is never shown larger than twice its size, and the line of a mask over the photo at most three times. A photo still is, for points are read off it.
+- What a program keeps as `result` is shown by itself, whole and where it changed, in the same answer.
+- A place is named once. A new hard edge is no sign where the photo has an edge already.
+- When whoever looks at the end finds nothing, the result goes out, also when the one who made it has a remark. The remark goes with it.
+- How much a typed rim is made even goes by the size of the thing.
+
+Lower effort was tried on one request and took more steps, so it stays as it was. What takes the time now is an outline that is typed as points, 12 to 25 seconds each; only a finder saves that.
