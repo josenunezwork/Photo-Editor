@@ -8,7 +8,7 @@ import type { ResultGridOrder } from './catalogue-flow/resultGridOrder';
  * first, the bar counts them once, and a chip shows only those with one reason. A photo the person ticks is their own yes.
  */
 
-type Doubted = Pick<AskSetGridResult, 'refId' | 'doubt' | 'why' | 'included' | 'setAside'>;
+type Doubted = Pick<AskSetGridResult, 'refId' | 'doubt' | 'why' | 'whyGroup' | 'included' | 'setAside'>;
 /** A reason, the rare reasons together, or the good drafts the person took out of Keep themselves. */
 export type AskSetDoubtKind = NeedYouReasonKind | 'others' | 'set-aside';
 
@@ -20,11 +20,11 @@ export interface AskSetDoubtGroup { readonly kind: AskSetDoubtKind; readonly lab
 /** The photos to look at by reason, the largest group first, and last those the person took out. A ticked photo is settled. */
 export function askSetDoubtGroups(results: Iterable<Doubted>): readonly AskSetDoubtGroup[] {
   const groups = new Map<AskSetDoubtKind, { label: string; refIds: string[] }>();
-  for (const { refId, doubt, why = '', included, setAside } of results) {
+  for (const { refId, doubt, why = '', whyGroup = why, included, setAside } of results) {
     const kind = setAside ? 'set-aside' : included ? null : doubt;
     if (!kind) continue;
     const group = groups.get(kind);
-    if (group) group.refIds.push(refId); else groups.set(kind, { label: why, refIds: [refId] });
+    if (group) group.refIds.push(refId); else groups.set(kind, { label: whyGroup, refIds: [refId] });
   }
   const out = groups.get('set-aside');
   groups.delete('set-aside');

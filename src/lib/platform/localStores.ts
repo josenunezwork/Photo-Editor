@@ -68,6 +68,7 @@ export const LOCAL_STORES = [
   { kind: 'indexeddb', name: 'gimpshop-project-prep', holds: 'cutouts, brand marks and measurements of project photos', label: 'photo preparation', move: AGAIN },
   { kind: 'indexeddb', name: 'gimpshop-library-grid-derivatives', holds: 'larger previews of project photos', label: 'photo previews', move: AGAIN },
   { kind: 'indexeddb', name: 'gimpshop-ask-chain', holds: 'requests done in steps that are under way: the words and the answers so far, never a picture', label: 'Ask conversations', move: HISTORY },
+  { kind: 'indexeddb', name: 'gimpshop-ask-set', holds: 'a set that is being given one look: the answers and the finished pictures, until it is kept or discarded, seven days at most', label: 'Ask conversations', move: AGAIN },
   { kind: 'indexeddb', name: 'gimpshop-automation-jobs', holds: 'runs, their prepared photos and project activity', label: 'runs and activity', move: HISTORY },
   { kind: 'indexeddb', name: 'gimpshop-batch-result-previews', holds: 'before and after previews of batch runs', label: 'runs and activity', move: AGAIN },
   { kind: 'indexeddb', name: 'gimpshop-automation-memory', holds: 'automation choices and examples', label: 'automation memory', move: HISTORY },

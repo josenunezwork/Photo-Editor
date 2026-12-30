@@ -1,0 +1,35 @@
+/** Sets under way, on this device: what Claude answered and what was made, so that a stop or a closed window costs nothing twice. Gone once the set is kept or discarded, or after seven days. */
+import type { RunOne } from '@/lib/automation/askSet/types';
+import { createIndexedDbEnvelope, idbRequestResult } from '@/lib/platform/indexedDb';
+
+/** Listed in `src/lib/platform/localStores.ts`, so erasing local workspace data deletes it too. */
+export const SET_RUN_DB_NAME = 'gimpshop-ask-set';
+const KEPT_MS = 7 * 24 * 60 * 60 * 1000, PARTS = ['answers', 'runs', 'pictures'] as const, ALL = ['sets', ...PARTS] as const;
+
+export interface KeptPicture { readonly picture: Blob; readonly alone: Blob | null }
+export interface SetRow { readonly id: string; readonly words: string; readonly at: number }
+
+const db = createIndexedDbEnvelope({
+  databaseName: SET_RUN_DB_NAME, version: 1,
+  upgrade: (made) => { made.createObjectStore('sets', { keyPath: 'id' }); for (const part of PARTS) made.createObjectStore(part); },
+  messages: { unavailable: 'No device storage.', openFailed: 'Device storage did not open.', blocked: 'Device storage is blocked.', timeout: 'Device storage did not answer.', transactionAborted: 'Not stored.', transactionFailed: 'Not stored.' },
+});
+const read = <T>(part: (typeof PARTS)[number], key: IDBValidKey): Promise<T | null> => db.transact(part, 'readonly', async (tx) => (await idbRequestResult(tx.objectStore(part).get(key) as IDBRequest<T | undefined>, 'Not read.')) ?? null);
+const write = (part: (typeof PARTS)[number], key: IDBValidKey, value: unknown): Promise<void> => db.transact(part, 'readwrite', async (tx) => { await idbRequestResult(tx.objectStore(part).put(value, key), 'Not stored.'); });
+function erase(tx: IDBTransaction, id: string): void { tx.objectStore('sets').delete(id); for (const part of PARTS) tx.objectStore(part).delete(IDBKeyRange.bound([id], [id, []])); }
+
+/** `id` is the project's. */
+export const findSet = (id: string, now = Date.now()): Promise<SetRow | null> => db.transact(ALL, 'readwrite', async (tx) => {
+  const all = await idbRequestResult(tx.objectStore('sets').getAll() as IDBRequest<SetRow[]>, 'Not read.');
+  for (const one of all) if (now - one.at > KEPT_MS) erase(tx, one.id);
+  return all.find((one) => one.id === id && now - one.at <= KEPT_MS) ?? null;
+});
+export const saveSet = (row: SetRow): Promise<void> => db.transact('sets', 'readwrite', async (tx) => { await idbRequestResult(tx.objectStore('sets').put(row), 'Not stored.'); });
+export const forgetSet = (id: string): Promise<void> => db.transact(ALL, 'readwrite', (tx) => { erase(tx, id); return Promise.resolve(); });
+
+export const setRunStore = (id: string) => ({
+  answer: (key: string) => read<string>('answers', [id, key]), putAnswer: (key: string, text: string) => write('answers', [id, key], text),
+  run: (key: string) => read<RunOne>('runs', [id, key]), putRun: (key: string, one: RunOne) => write('runs', [id, key], one),
+  picture: (kept: string) => read<KeptPicture>('pictures', [id, kept]), putPicture: (kept: string, one: KeptPicture) => write('pictures', [id, kept], one),
+});
+export type SetRunStore = ReturnType<typeof setRunStore>;

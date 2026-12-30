@@ -1,5 +1,8 @@
 import type { SetMatchRequest } from '@/lib/automation/agent/creativePartner/setMatchWords';
 import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
+import type { AskSetSubset } from '@/lib/automation/agent/creativePartner/setPlainWords';
+import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
+import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
 import type { LibraryProject } from '@/lib/library/types';
 import type { AskProjectRepeatPlan } from '@/ui/automation/agentRun/creative/partner/askProjectRepeatFix';
 import { withMatchNote, type AskSetReplyHandler } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
@@ -34,4 +37,23 @@ export async function startSetMatch(input: {
     kind: 'set', needsConsent: false, projectId: project.id, jobId: '', reason: 'unknown', words: input.words,
     refIds: answer.refIds, count: answer.refIds.length, intent: answer.intent,
   }, withMatchNote(reply, [SET_MATCH_COPY.changes(input.match.wants), answer.note].filter(Boolean).join(' ')));
+}
+
+/** Measures the photos, selects the ones that look the way the words say, and starts the set on only those. */
+export async function startSetThatLooks({ current, here, looks, project, refIds, reply, start }: {
+  readonly project: LibraryProject; readonly refIds: readonly string[]; readonly looks: AskSetSubset; readonly reply: AskSetReplyHandler;
+  /** False once Ask is gone. */
+  readonly here: () => boolean;
+  readonly current: () => boolean;
+  readonly start: () => void;
+}): Promise<void> {
+  reply(ASK_SET_REVIEW_COPY.measuringLooks, false);
+  try {
+    const found = await (await import('@/ui/projects/projectTriageReview')).photosThatLook(project.id, looks, refIds);
+    if (!here()) return;
+    if (!current()) { reply(ASK_SET_REVIEW_COPY.measuringEnded, false); return; }
+    if (found.ids.length === 0) { reply(PHOTO_TRIAGE_COPY.answer(looks, [], found.measured)!, false); return; }
+    selectProjectReviewPhotos(project.id, found.ids);
+    start();
+  } catch { if (here()) reply(PHOTO_TRIAGE_COPY.failed, false); }
 }

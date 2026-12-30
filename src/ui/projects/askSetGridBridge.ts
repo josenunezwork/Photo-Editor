@@ -31,6 +31,8 @@ export interface AskSetGridResult {
   readonly doubt?: NeedYouReasonKind | null;
   /** That reason in a few words, or that the person set the draft aside. The page takes the word from here: the list of words loads with Ask's set. */
   readonly why?: string;
+  /** What a chip calls all photos of this doubt, where `why` is about this one alone. */
+  readonly whyGroup?: string;
   /** A good draft the person took out of Keep. */
   readonly setAside?: boolean;
   /** A click on the product, in Ask's 100% view, can settle that doubt. */

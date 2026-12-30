@@ -1,0 +1,144 @@
+/**
+ * One look for a set, from the card to Keep. Nothing leaves the Mac before Send. One window makes a project's set at a time, held by a
+ * lock, and every answer is on the device before it is used: so neither a second window nor a stop pays for a question twice.
+ */
+import { create } from 'zustand';
+
+import { keyOf } from '@/lib/automation/askChain/memory';
+import { runSet, SetError, type SetEnd } from '@/lib/automation/askSet/runSet';
+import { setPorts, type SetStep } from '@/lib/automation/askSet/setPorts';
+import type { SetAsk, SetEvent } from '@/lib/automation/askSet/types';
+import { isRecord } from '@/lib/guards';
+import type { LibraryDocumentRef } from '@/lib/library/types';
+import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
+import type { ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
+
+import { centsFor, SET_RUN_COPY as COPY } from './setRunCopy';
+import { setPhotos } from './setRunPhotos';
+import { findSet, forgetSet, saveSet, setRunStore } from './setRunStore';
+
+export const MOST_PHOTOS = 100;
+/** The engine takes four questions at a time. */
+const AT_ONCE = 4;
+
+export interface SetTools {
+  readonly box: ProgramBoxPort;
+  readonly page: string;
+  /** The one way out of the Mac. */
+  readonly ask: (ask: SetAsk, signal: AbortSignal) => Promise<{ readonly text: string; readonly usd: number }>;
+}
+export interface SetPhoto { readonly name: string; readonly ref: LibraryDocumentRef }
+export interface SetRunView {
+  readonly show: 'card' | 'working' | 'stopped' | 'ended';
+  readonly isUnderWay: boolean;
+  readonly step: string;
+  readonly done: number;
+  /** Names of the photos that are made. */
+  readonly made: ReadonlySet<string>;
+  readonly usd: number;
+  readonly trouble: string | null;
+  readonly end: SetEnd | null;
+}
+export interface SetRunStart { readonly projectId: string; readonly photos: readonly SetPhoto[]; readonly leftOut: number; readonly words: string }
+export type SetRunJob = ReturnType<typeof createSetRun>;
+
+const lockName = (projectId: string): string => `${scopedResourceName(PROCESS_RESOURCE_NAMES.askSetJob)}:${projectId}`;
+const isNoRoom = (error: unknown): boolean => isRecord(error) && error.name === 'QuotaExceededError';
+const orStopped = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> => new Promise((resolve, reject) => {
+  const stop = (): void => { reject(signal.reason as Error); };
+  if (signal.aborted) { stop(); return; }
+  signal.addEventListener('abort', stop, { once: true });
+  work.then(resolve, reject).finally(() => { signal.removeEventListener('abort', stop); });
+});
+
+export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>) {
+  const { photos, projectId, words } = start, store = setRunStore(projectId), refs = new Map(photos.map(({ name, ref }) => [name, ref])), files = setPhotos(refs, store);
+  const useView = create<SetRunView>(() => ({ show: 'card', isUnderWay: false, step: '', done: 0, made: new Set(), usd: 0, trouble: null, end: null })), set = useView.setState, view = useView.getState;
+  /** The same words for the same photos in the same versions. */
+  const what = JSON.stringify([words, photos.map(({ name, ref: { id, revisionAtAdd, source } }) => [name, id, source.kind === 'snapshot' ? source.tileDocumentId : null, revisionAtAdd ?? null])]);
+  const held = new Map<string, string>(), pending = new Map<string, Promise<string>>(), ms: Partial<Record<SetStep, number>> = {}, gone = new AbortController();
+  let stop = new AbortController(), last: Promise<unknown> = Promise.resolve(), isDropped = false, going = 0;
+  const free: (() => void)[] = [];
+  void findSet(projectId).then((row) => { if (row?.words === what) set({ isUnderWay: true }); }).catch(() => undefined);
+
+  async function send(ask: SetAsk, key: string, tool: SetTools): Promise<string> {
+    if (going >= AT_ONCE) await new Promise<void>((next) => { free.push(next); }); else going += 1;
+    try {
+      gone.signal.throwIfAborted();
+      const { text, usd } = await tool.ask(ask, gone.signal);
+      held.set(key, text);
+      set({ usd: view().usd + usd });
+      await store.putAnswer(key, text).catch(() => undefined);
+      return text;
+    } catch (error) { if (isRecord(error) && typeof error.usd === 'number') set({ usd: view().usd + error.usd }); throw error; } finally { const next = free.shift(); if (next) next(); else going -= 1; }
+  }
+  /** What is asked already is heard to its end, also after Stop: it is paid, so its answer is kept for going on. */
+  async function asked(ask: SetAsk, signal: AbortSignal, tool: SetTools): Promise<string> {
+    const { page, pictures, words: said } = ask, key = await keyOf({ for: 'steer', model: 'small', page, pictures, words: said }), before = held.get(key) ?? await store.answer(key).catch(() => null);
+    signal.throwIfAborted();
+    if (before !== null) return before;
+    if (view().usd * 100 > centsFor(photos.length) * 4 + 5) throw new SetError('no-program', COPY.tooMuch);
+    let mine = pending.get(key);
+    if (!mine) { mine = send(ask, key, tool).finally(() => { pending.delete(key); }); pending.set(key, mine); mine.catch(() => undefined); }
+    return orStopped(mine, signal);
+  }
+  const timed = async <T>(step: SetStep, work: () => Promise<T>): Promise<T> => { const from = performance.now(); try { return await work(); } finally { ms[step] = (ms[step] ?? 0) + performance.now() - from; } };
+  function heard(event: SetEvent): void {
+    if (event.kind === 'sorted') set({ step: COPY.steps.sorted(event.fit) });
+    else if (event.kind === 'made') set({ step: event.done === event.of ? COPY.steps.look : COPY.steps.made(event.done, event.of), done: event.done, made: new Set([...view().made, event.name]) });
+    else if (event.kind === 'again') set({ step: COPY.steps.again });
+  }
+
+  async function run(signal: AbortSignal): Promise<void> {
+    const row = await findSet(projectId).catch(() => null);
+    // Another set of this project, or other versions of its photos: nothing of it is of use here.
+    if (row && row.words !== what) await forgetSet(projectId).catch(() => undefined);
+    await saveSet({ id: projectId, words: what, at: Date.now() }).catch(() => undefined);
+    const tool = await tools(), ports = setPorts({
+      ...files, box: tool.box, timed, ask: (ask, given) => asked(ask, given, tool),
+      record: {
+        get: async (key) => { const one = await store.run(key).catch(() => null); return one?.made && !(await store.picture(one.made.kept).catch(() => null)) ? null : one; },
+        put: (key, one) => store.putRun(key, one),
+      },
+    });
+    const end = await orStopped(runSet({ words, files: photos.map(({ name }) => name), lists: [] }, tool.page, ports, signal, (event) => { if (!signal.aborted) heard(event); }), signal);
+    set({ show: 'ended', end, step: '' });
+  }
+
+  return {
+    ...start, useView, files,
+    /** Milliseconds by step so far. */
+    times: (): Readonly<Partial<Record<SetStep, number>>> => ({ ...ms }),
+    /** The person's press, for Send and for going on: only from here on anything leaves the Mac. */
+    async send(): Promise<void> {
+      if (isDropped || (view().show !== 'card' && view().show !== 'stopped')) return;
+      const { signal } = stop = new AbortController(), was = view().show;
+      set({ show: 'working', step: COPY.steps.start, done: 0, made: new Set(), trouble: null });
+      try {
+        // Until the questions of the run before are answered, this very window holds the lock.
+        await last;
+        await (last = navigator.locks.request(lockName(projectId), { ifAvailable: true }, async (lock) => {
+          if (!lock) { set({ show: was, step: '', trouble: COPY.elsewhere, isUnderWay: true }); return; }
+          try { await run(signal); } catch (error) {
+            const trouble = signal.aborted ? null : isNoRoom(error) ? COPY.noRoom : error instanceof Error && error.message ? error.message : COPY.broke;
+            set({ show: 'stopped', step: '', trouble });
+          }
+          // Whoever makes this set next finds these answers.
+          await Promise.allSettled([...pending.values()]);
+        }).catch(() => { if (view().show === 'working') set({ show: 'stopped', step: '', trouble: COPY.broke }); }));
+      } catch { if (view().show === 'working') set({ show: 'stopped', step: '', trouble: COPY.broke }); }
+    },
+    /** A word for the person on the card. */
+    say: (words: string): void => { set({ trouble: words }); },
+    stop: (): void => { stop.abort(new DOMException('Stopped.', 'AbortError')); },
+    /** Nothing of it is left. Before Send there is nothing of its own to forget. */
+    drop(): void {
+      if (isDropped) return;
+      isDropped = true;
+      const { show } = view();
+      stop.abort(new DOMException('Stopped.', 'AbortError'));
+      gone.abort(new DOMException('Stopped.', 'AbortError'));
+      if (show !== 'card') void navigator.locks.request(lockName(projectId), () => forgetSet(projectId)).catch(() => undefined);
+    },
+  };
+}

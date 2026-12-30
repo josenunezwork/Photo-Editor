@@ -43,7 +43,7 @@ import { isCableRemovalRequest } from '@/lib/command/cableRemovalRequest';
 import { isSpotHealRequest, readRetouchRemoveTarget } from '@/lib/command/spotHealRequest';
 import { hasCableProbe } from '@/ui/canvas/findSpecksState';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
-import { projectPhotoSelection, projectPhotoSelectionRevision, selectProjectReviewPhotos, subscribeProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
+import { projectPhotoSelection, projectPhotoSelectionRevision, subscribeProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { mapProjectBriefRules } from '@/lib/automation/agent/creativePartner/projectBriefRules';
 import { ASK_PROJECT_COPY, askProjectSaveLine } from './askProjectCopy';
 import type { AskProjectExportPlan } from './AskProjectExport';
@@ -77,6 +77,7 @@ import { carryOutInPlace, namesALayer, NOTHING_TO_DROP } from '@/ui/automation/a
 import { tapHears } from '@/ui/automation/agentRun/creative/partner/askTapHears';
 import { useAskHand } from '@/ui/automation/agentRun/creative/partner/useAskHand';
 import { useAskChain } from '@/ui/automation/agentRun/chain/useAskChain';
+import { useSetRun } from '@/ui/automation/agentRun/setRun/useSetRun';
 import { GeneralImageConnectionStatus } from '@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus';
 import { generalImageConnection, probeEngineOnAskOpen } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { readGeneralImageRouteOfferBlocker } from '@/ui/automation/agentRun/generalImage/generalImageRouteOffer';
@@ -2280,24 +2281,16 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     askSet, text, hasOpenDocument: currentDocumentId !== null, singlePhotoInEditor,
     availableSetCount: Math.max(availableSet.availableCount, detectAvailableAskSetContext().availableCount),
   });
-  /** Measures the photos the scope line names, selects the ones that look that way and drafts only those. */
+  const photosMeant = (onDevice = true) => resolveAskSetTargets({ words: 'auto', onDevice, facts: readAskSetBindingFacts(), via: 'typed', remembered: askSet.rememberedScope() });
   const startSetOnPhotosThatLook = (looks: AskSetSubset, intent: AskSetCompiledIntent, reply: AskSetReplyHandler) => {
-    const { project: photosProject, photos } = resolveAskSetTargets({ words: 'auto', onDevice: true, facts: readAskSetBindingFacts(), via: 'typed', remembered: askSet.rememberedScope() });
+    const { project: photosProject, photos } = photosMeant();
     if (!photosProject) { reply(PHOTO_TRIAGE_COPY.noProject, false); return; }
     const turn = conversation.generation;
-    reply(ASK_SET_REVIEW_COPY.measuringLooks, false);
-    void import('@/ui/projects/projectTriageReview').then(module => module.photosThatLook(photosProject.id, looks, photos.map(photo => photo.id))).then(found => {
-      if (!mounted.current) return;
-      if (conversation.generation !== turn) { reply(ASK_SET_REVIEW_COPY.measuringEnded, false); return; }
-      if (found.ids.length === 0) { reply(PHOTO_TRIAGE_COPY.answer(looks, [], found.measured)!, false); return; }
-      askSet.forgetScope();
-      selectProjectReviewPhotos(photosProject.id, found.ids);
-      void askSet.startSetDraft(intent, reply);
-    }).catch(() => { if (mounted.current) reply(PHOTO_TRIAGE_COPY.failed, false); });
+    void import('./startSetMatch').then(module => module.startSetThatLooks({ project: photosProject, refIds: photos.map(photo => photo.id), looks, reply, here: () => mounted.current, current: () => conversation.generation === turn, start: () => { askSet.forgetScope(); void askSet.startSetDraft(intent, reply); } }));
   };
   /** Measures the photos the scope line names and drafts what each one needs to look like the others. */
   const startSetToMatch = ({ match, other }: Extract<AskProjectSetWords, { kind: 'match' }>, words: string, reply: AskSetReplyHandler) => {
-    const { project: photosProject, photos } = resolveAskSetTargets({ words: 'auto', onDevice: true, facts: readAskSetBindingFacts(), via: 'typed', remembered: askSet.rememberedScope() });
+    const { project: photosProject, photos } = photosMeant();
     if (!photosProject) { if (other) void askSet.startSetDraft(other, reply); else reply(PHOTO_TRIAGE_COPY.noProject, false); return; }
     const turn = conversation.generation, current = () => mounted.current && conversation.generation === turn;
     void import('./startSetMatch').then(module => module.startSetMatch({ project: photosProject, refIds: photos.map(photo => photo.id), match, words, other, current,
@@ -2328,6 +2321,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     putAway: () => { const live = sessionRef.current; if (live && dropOpenDraft(live)) return true; setFailure(ASK_TAKE_BACK_COPY.dropDraftFailed); return false; },
     canReturn: () => discardedDraft.held() !== null, bringBack: () => bringBackDraft() !== null, isReturning: () => restoringRef.current,
   });
+  const setRun = useSetRun(() => photosMeant(false));
   const askInput: typeof onInput = (input, scopeSettled, expectedSession) => {
     localFrameAttempt.current?.abort();
     // Words that mean an added image, with none to go, stay in the box.
@@ -2337,6 +2331,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (input.type === 'submit' || input.type === 'steer') {
       if (tapHears(input.text)) { changeDraft({ text: '', context: null }); return { code: 'accepted' as const }; }
       if (hand.hears(input.text)) return { code: 'accepted' as const };
+      if (setRun.hears(input.text, askSet.view.open && !askSet.view.settled && askSet.draftCounts().drafts > 0, () => recordSetSubmission(input.text))) return { code: 'accepted' as const };
       if (currentDocumentId && !projectScopeId && !generalImageOpen && dropsTheDraft(input.text)) {
         if (view?.currentDraft == null || view.publication === 'committed') { recordSetSubmission(input.text)(NOTHING_TO_DROP, false); return { code: 'accepted' as const }; }
         changeDraft({ text: '', context: null }); return askInput({ type: 'dismiss-preview' });
@@ -3292,7 +3287,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       {hostStatusInConversation ? null : hostStatusNotice}
       {documentWorkspace.batchControls}
       <AskExperience {...askHostHooks} onGoBack={goBackToNamedStep} canReviewProject={Boolean(projectForTriage())} projectReplyOverride={briefRefusal} projectRequest={projectRequest} subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} refusalCauseLine={refusalCauseLine} subjectBackgroundFailure={subjectFailure ?? briefRefusal} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={displayView} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askSurfaceInput} onInputMeta={meta => { announcedMeta.current = meta; }}
-        handTurn={chain.turn ?? hand.turn} discardedDraft={hand.discarded ?? askHostHooks.discardedDraft} acknowledged={hand.running ?? (acknowledged ? { id: nextAskMessageId(messages), text: acknowledged.text, line: findingProduct ? ASK_COPY.findingProduct : COPY.firstRequestWorking, onStop: stopFirstRequest } : null)} checkingPhoto={checking && currentDocumentName !== null} displayInterrupted={displayLost} findingProduct={findingProduct}
+        handTurn={setRun.turn ?? chain.turn ?? hand.turn} discardedDraft={hand.discarded ?? askHostHooks.discardedDraft} acknowledged={hand.running ?? (acknowledged ? { id: nextAskMessageId(messages), text: acknowledged.text, line: findingProduct ? ASK_COPY.findingProduct : COPY.firstRequestWorking, onStop: stopFirstRequest } : null)} checkingPhoto={checking && currentDocumentName !== null} displayInterrupted={displayLost} findingProduct={findingProduct}
         onUseRequestAsDraft={useRequestAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
         draftReplacement={{ hasPrevious: draftReplacement.state.previous !== null, notice: draftReplacement.state.notice,
           announcement: draftReplacement.state.noticeRevision === displayView.viewRevision ? draftReplacement.state.notice : null,

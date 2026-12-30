@@ -1,0 +1,84 @@
+import 'fake-indexeddb/auto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { SetAsk } from '@/lib/automation/askSet/types';
+import type { LibraryDocumentRef } from '@/lib/library/types';
+
+const held = vi.hoisted(() => ({ runSet: vi.fn() }));
+vi.mock('@/lib/automation/askSet/runSet', async (original) => ({ ...await original<object>(), runSet: held.runSet }));
+
+import { createSetRun, type SetTools } from './setRunJob';
+import { asksForOneLook } from './setRunWords';
+
+/** The browser's locks as one page after the other sees them. */
+function locks() {
+  const busy = new Map<string, Promise<unknown>>();
+  return { request: async (name: string, how: unknown, work?: (lock: object | null) => Promise<unknown>) => {
+    const go = (work ?? how) as (lock: object | null) => Promise<unknown>;
+    if (busy.has(name)) { if ((how as { ifAvailable?: boolean }).ifAvailable) return go(null); await busy.get(name)!.catch(() => undefined); }
+    const mine = go({});
+    busy.set(name, mine);
+    try { return await mine; } finally { busy.delete(name); }
+  } };
+}
+const ref = (id: string): LibraryDocumentRef => ({ id, title: id, source: { kind: 'snapshot', tileDocumentId: `tile-${id}`, fidelity: 'editable' } }) as unknown as LibraryDocumentRef;
+const question = (words: string): SetAsk => ({ for: 'look', page: 'page', words, pictures: [] });
+let count = 0;
+function job(ask: SetTools['ask'], projectId = `project-${(count += 1).toString()}`) {
+  return createSetRun({ projectId, leftOut: 0, words: 'one look', photos: [{ name: '001.jpg', ref: ref('a') }, { name: '002.jpg', ref: ref('b') }] }, () => Promise.resolve({ box: {} as SetTools['box'], page: '', ask }));
+}
+const end = { program: '', three: [], rows: [], say: 'Done.' };
+
+beforeEach(() => { vi.stubGlobal('navigator', { ...navigator, locks: locks() }); held.runSet.mockReset(); });
+afterEach(() => { vi.unstubAllGlobals(); });
+
+describe('one look for a set', () => {
+  it('asks nothing before Send', async () => {
+    const ask = vi.fn(), one = job(ask);
+    await new Promise((done) => { setTimeout(done, 20); });
+    expect(one.useView.getState().show).toBe('card');
+    expect(ask).not.toHaveBeenCalled();
+    expect(held.runSet).not.toHaveBeenCalled();
+  });
+
+  it('pays an answer once that was on its way at Stop', async () => {
+    let answer!: (text: { text: string; usd: number }) => void;
+    const ask = vi.fn(() => new Promise<{ text: string; usd: number }>((done) => { answer = done; })), one = job(ask), heard: string[] = [];
+    held.runSet.mockImplementation(async (_job, _page, ports, signal) => { heard.push(await ports.ask(question('what is this?'), signal)); return end; });
+    const first = one.send();
+    await vi.waitFor(() => { expect(ask).toHaveBeenCalledTimes(1); });
+    one.stop();
+    await vi.waitFor(() => { expect(one.useView.getState().show).toBe('stopped'); });
+    const second = one.send();
+    answer({ text: 'a ring', usd: 0.01 });
+    await Promise.all([first, second]);
+    expect(heard).toEqual(['a ring']);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(one.useView.getState()).toMatchObject({ show: 'ended', usd: 0.01 });
+  });
+
+  it('lets only one window make a set, and the other finds every answer', async () => {
+    const ask = vi.fn(() => new Promise<{ text: string; usd: number }>((done) => { setTimeout(() => { done({ text: 'a ring', usd: 0.01 }); }, 30); })), here = job(ask, 'shared'), there = job(ask, 'shared');
+    held.runSet.mockImplementation(async (_job, _page, ports, signal) => { await ports.ask(question('what is this?'), signal); return end; });
+    const first = here.send();
+    await vi.waitFor(() => { expect(ask).toHaveBeenCalledTimes(1); });
+    await there.send();
+    expect(there.useView.getState()).toMatchObject({ show: 'card', isUnderWay: true });
+    await first;
+    await there.send();
+    expect(there.useView.getState().show).toBe('ended');
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops when it takes far more than was said', async () => {
+    const one = job(() => Promise.resolve({ text: 'more', usd: 0.2 }));
+    held.runSet.mockImplementation(async (_job, _page, ports, signal) => { for (let n = 0; n < 9; n += 1) await ports.ask(question(n.toString()), signal); return end; });
+    await one.send();
+    expect(one.useView.getState()).toMatchObject({ show: 'stopped', usd: 0.2 });
+  });
+});
+
+describe('which sentence asks for one look', () => {
+  it.each(['Make these one set: every product alone on the same light gray background', 'same white background for all, products as big as possible', 'They should all look like they were photographed together', 'Can you make all of them match?'])('takes: %s', (words) => { expect(asksForOneLook(words)).toBe(true); });
+  it.each(['Make them all warmer', 'Put all on a white background', 'Make all photos the same size', 'Same background as #3 for all', 'Match the light to the first one', 'Make them look like the first photo'])('leaves to the device: %s', (words) => { expect(asksForOneLook(words)).toBe(false); });
+});
