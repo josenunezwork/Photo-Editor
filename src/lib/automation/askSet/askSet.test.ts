@@ -94,6 +94,12 @@ describe('one sentence for a whole set', () => {
     const { rows } = await runSet(job, 'page', { ...ports, look }, on());
     expect(rows.map(({ state }) => state)).toEqual(['good', 'check', 'good', 'good', 'good']); expect(rows[1]!.why).toBe('the right drum is missing');
   });
+  it('keeps the fault of a cut that the second try did not touch, whatever a second look would say', async () => {
+    let looks = 0;
+    const { ports } = desk({ ask: ({ for: what }) => (what === 'own' ? '{"turn": 8}' : undefined) }), look: SetPorts['look'] = (all) => { looks += 1; return Promise.resolve(all.map(({ name }) => ({ wrong: name === '1.jpg' && looks < 3 ? 'only the print on its cover was cut out' : null, isMended: false }))); };
+    const { rows } = await runSet(job, 'page', { ...ports, look }, on());
+    expect(rows[0]).toMatchObject({ state: 'check', why: 'only the print on its cover was cut out' }); expect(looks).toBe(2);
+  });
   it('shows the person a cut made along the color of its ground, though both looks like it', async () => {
     const { ports } = desk({ know: { '3.jpg': { doubt: BY_GROUND } } });
     expect((await runSet(job, 'page', ports, on())).rows.map(({ state }) => state)).toEqual(['good', 'good', 'check', 'good', 'good']);

@@ -227,7 +227,10 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
     if (own.box || own.even || own.solid) { const now = await ports.know(name, own, signal); if (now.not !== null && now.not !== 'text') { second.set(name, whyNot(now.not, now.sides)); back(name); continue; } const { doubt: _before, isMended: _was, ...rest } = known.get(name)!; known.set(name, { ...rest, ...(now.doubt ? { doubt: now.doubt } : {}), ...(now.isMended ? { isMended: now.isMended } : {}) }); }
   }
   const recut = again.filter((name) => !second.has(name));
-  await lookAtCuts(recut);
+  // Only another cut can be without the fault that was seen: the same one, asked about again, is right by luck alone. For the same reason a new one has to pass twice.
+  const isNewCut = (name: string): boolean => { const { box, even, solid } = owns.get(name)!, was = firstOwns.get(name); return Boolean((box && box !== was?.box) || (even && !was?.even) || (solid && !was?.solid)); }, recutNow = recut.filter(isNewCut);
+  await lookAtCuts(recutNow);
+  await Promise.all(recutNow.filter((name) => flaws.get(name) === null).map((name) => lookAtCuts([name])));
   for (const name of recut) {
     const one = await run(program, name);
     if (one.made) made.set(name, one); else { second.set(name, one.why); back(name); }
