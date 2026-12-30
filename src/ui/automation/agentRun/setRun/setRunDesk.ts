@@ -15,7 +15,7 @@ import { askSetGridSnapshot, publishAskSetGridResults, subscribeAskSetGrid, type
 
 import { askParts } from './setRunAskParts';
 import { mostCentsFor, SET_RUN_COPY as COPY } from './setRunCopy';
-import { createSetRun, type SetRunJob, type SetTools } from './setRunJob';
+import { createSetRun, type SetRunJob, type SetTools, type SetWork } from './setRunJob';
 import { keepSet, unsavedIn } from './setRunKeep';
 import { picturePixels } from './setRunPhotos';
 import { setRunStore } from './setRunStore';
@@ -45,17 +45,17 @@ async function tools(way: AskWay | null, mostUsd: number): Promise<SetTools> {
   if (!box) throw new Error('This app has no box for programs.');
   if (byKey) {
     const ask = looksByKey(byKey, { wish: Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join(''), mostUsd, once: false, onSpent: () => undefined });
-    return { box, page, asks: KEY_ASKS, ask: async ({ page: rules, pictures, words }, signal) => {
-      try { return await ask({ for: 'steer', model: 'small', page: rules, words, pictures }, signal); } catch (error) {
+    return { box, page, asks: KEY_ASKS, ask: async (one, signal) => {
+      try { return await ask(one, signal); } catch (error) {
         signal.throwIfAborted();
-        // Without credit, connection or room under the limit no other question is answered either.
-        if (!(error instanceof Error) || !isOnlyThisAnswer(error)) throw error;
+        // Without credit, connection or room under the limit no other question is answered either. The strongest model is never asked with a key: whoever wanted it goes on without.
+        if (!(error instanceof Error) || !(isOnlyThisAnswer(error) || one.model === 'lead')) throw error;
         throw Object.assign(new Unanswered(error.message, { cause: error }), 'usd' in error ? { usd: error.usd } : {});
       }
     } };
   }
-  return { box, page, asks, ask: async ({ page: rules, pictures, words }, signal) => {
-    try { return await engineAsk({ for: 'steer', model: 'small', page: rules, words, pictures }, signal); } catch (error) {
+  return { box, page, asks, ask: async (one, signal) => {
+    try { return await engineAsk(one, signal); } catch (error) {
       signal.throwIfAborted();
       // An engine that is gone, a used-up plan or a missing sign-in answers no other question either: the engine tells that itself.
       if (!(error instanceof Error) || !(await chainCan(signal)).ask) throw error;
@@ -104,7 +104,7 @@ function onGrid(job: SetRunJob): () => void {
     const preparing = show === 'working' || (show === 'ended' && isDrawing), undoing = askSetKeepAllSnapshot().storedRunning, isMine = undoing !== null && batches.includes(undoing.actionId);
     const tiles = photos.map((one, at) => tileOf(one, at, show === 'ended' && !isDrawing));
     const next: AskSetGridPublication = {
-      projectId, label: COPY.label, tiles, preparing, preparedCount: preparing ? done : photos.length, keepingAll: keeping !== null, keepProgress: keeping, undoingAll: isMine, undoProgress: isMine ? { done: undoing.done, total: undoing.total } : null, undoAllCount: kept.size,
+      projectId, label: job.work === 'once' ? COPY.once.label : COPY.label, tiles, preparing, preparedCount: preparing ? done : photos.length, keepingAll: keeping !== null, keepProgress: keeping, undoingAll: isMine, undoProgress: isMine ? { done: undoing.done, total: undoing.total } : null, undoAllCount: kept.size,
       onToggle: (id, checked) => { ticks.set(id, checked); publish(); },
       onKeepAll: () => { void keep(); }, onUndoAll: () => { void undo(); }, onDiscard: () => { closeSetRun(job); },
       onStop: () => { if (stopKeep) stopKeep.abort(); else if (isMine) undoing.stop(); else job.stop(); },
@@ -177,11 +177,11 @@ export function closeSetRun(job: SetRunJob): void {
   useProgramBoxWindow.setState({ set: null });
 }
 /** Opens the card; it sends nothing. */
-export function openSetRun(projectId: string, refs: readonly LibraryDocumentRef[], words: string): SetRunJob {
+export function openSetRun(projectId: string, refs: readonly LibraryDocumentRef[], words: string, work: SetWork = 'look'): SetRunJob {
   const { job: before } = useSetRunDesk.getState(), unsaved = unsavedIn(projectId), all = refs.filter(({ id, source }) => source.kind !== 'placeholder' && !unsaved.has(id));
   if (before) closeSetRun(before);
   let way: AskWay | null = null;
-  const job: SetRunJob = createSetRun({ projectId, leftOut: refs.filter(({ id }) => unsaved.has(id)).length, words, photos: all.map((ref, at) => ({ name: `${(at + 1).toString().padStart(3, '0')}.jpg`, ref })) }, () => tools(way, Math.max(0.0001, mostCentsFor(all.length) / 100 - job.useView.getState().usd)));
+  const job: SetRunJob = createSetRun({ work, projectId, leftOut: refs.filter(({ id }) => unsaved.has(id)).length, words, photos: all.map((ref, at) => ({ name: `${(at + 1).toString().padStart(3, '0')}.jpg`, ref })) }, () => tools(way, Math.max(0.0001, mostCentsFor(all.length, work) / 100 - job.useView.getState().usd)));
   closeGrid = onGrid(job);
   useSetRunDesk.setState({ job, way: null });
   void setByKey().then((byKey) => { way = byKey ? 'key' : 'plan'; if (useSetRunDesk.getState().job === job) useSetRunDesk.setState({ way }); });

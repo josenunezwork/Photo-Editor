@@ -147,12 +147,15 @@ export const DESKTOP_AI_MIN_TIMEOUT_MS = 1000;
 export const DESKTOP_AI_MAX_TIMEOUT_MS = 600_000;
 /** One wish with the person's own key never costs more, whatever the page says. */
 export const DESKTOP_MOST_WISH_USD = 2;
-const MOST_ASK_WAY_IMAGES = 12, MOST_ASK_WAY_TEXT = 180_000;
+/** As many as a question of the desk holds (`MOST_DESK_PICTURES`; talkInWords.test.ts holds the two together). */
+export const MOST_ASK_WAY_IMAGES = 36;
+const MOST_ASK_WAY_TEXT = 180_000;
 export interface DesktopAskWayState { readonly chosen: AskWay | null; readonly hasKey: boolean; /** The last four characters, when they are plain. */ readonly hint: string | null }
 /** `wish`: all questions of one wish have it, and share `mostUsd`. `once`: the key was offered on the card of this wish and taken there. */
 export interface DesktopAskWayRequest {
   readonly runId: string; readonly wish: string; readonly mostUsd: number; readonly once?: true; readonly model: KeyModel; readonly effort?: (typeof DESKTOP_AI_EFFORTS)[number];
-  readonly system: string; readonly prompt: string; readonly images?: readonly Uint8Array[]; readonly pieces?: true; readonly timeoutMs: number;
+  /** Given as text; they cross as UTF-8 bytes, for a later question of one wish is longer than the 64 KB the shell's router takes as text (`askWayText` reads them). */
+  readonly system: string | Uint8Array; readonly prompt: string | Uint8Array; readonly images?: readonly Uint8Array[]; readonly pieces?: true; readonly timeoutMs: number;
 }
 export type DesktopAskWayAnswer = { readonly text: string; readonly usd: number } | { readonly why: KeyTrouble; readonly usd: number };
 /** Most items one `photos.pick` may ask for or answer. */
@@ -802,14 +805,20 @@ const askWayState: Parse<DesktopAskWayState> = input => (
   hasExactKeys(input, ['chosen', 'hasKey', 'hint']) && (input.chosen === null || isAskWay(input.chosen)) && typeof input.hasKey === 'boolean' && (input.hint === null || (typeof input.hint === 'string' && /^[A-Za-z0-9_-]{4}$/u.test(input.hint)))
     ? { chosen: input.chosen, hasKey: input.hasKey, hint: input.hint } : undefined
 );
-const isAskWayText = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= MOST_ASK_WAY_TEXT;
+/** Null for what is no text, or too long. A letter takes three bytes at most, so nothing larger is even read. */
+export function askWayText(value: unknown): string | null {
+  let text = value;
+  if (isBytes(value)) { if (value.byteLength > MOST_ASK_WAY_TEXT * 3) return null; try { text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(value); } catch { return null; } }
+  return typeof text === 'string' && text.length <= MOST_ASK_WAY_TEXT ? text : null;
+}
+const asBytes = (text: string | Uint8Array): Uint8Array => (typeof text === 'string' ? new TextEncoder().encode(text) : text);
 function askWayRequest(input: unknown): DesktopAskWayRequest | undefined {
   if (!hasExactKeys(input, ['runId', 'wish', 'mostUsd', 'model', 'system', 'prompt', 'timeoutMs'], ['effort', 'images', 'once', 'pieces'])) return undefined;
   const { effort, images, model, mostUsd, once, pieces, prompt, runId, system, timeoutMs, wish } = input;
-  if (!isGrantId(runId) || !isGrantId(wish) || !isUsd(mostUsd) || mostUsd <= 0 || !isKeyModel(model) || !isAskWayText(prompt) || !(system === '' || isAskWayText(system))) return undefined;
+  if (!isGrantId(runId) || !isGrantId(wish) || !isUsd(mostUsd) || mostUsd <= 0 || !isKeyModel(model) || !askWayText(prompt) || askWayText(system) === null) return undefined;
   if (!isCount(timeoutMs, DESKTOP_AI_MAX_TIMEOUT_MS) || timeoutMs < DESKTOP_AI_MIN_TIMEOUT_MS || (once !== undefined && once !== true) || (pieces !== undefined && pieces !== true) || (effort !== undefined && !isOneOf(DESKTOP_AI_EFFORTS, effort))) return undefined;
   if (images !== undefined && !(arrayOf(images, MOST_ASK_WAY_IMAGES, isNonEmptyBytes) && withinTransferCap(images.map(bytes => ({ bytes }))))) return undefined;
-  return { runId, wish, mostUsd, model, system, prompt, timeoutMs, ...(effort === undefined ? {} : { effort }), ...(images === undefined ? {} : { images: [...images] }), ...(once ? { once } : {}), ...(pieces ? { pieces } : {}) };
+  return { runId, wish, mostUsd, model, system: asBytes(system as string | Uint8Array), prompt: asBytes(prompt as string | Uint8Array), timeoutMs, ...(effort === undefined ? {} : { effort }), ...(images === undefined ? {} : { images: [...images] }), ...(once ? { once } : {}), ...(pieces ? { pieces } : {}) };
 }
 const askWayAnswer: Parse<DesktopAskWayAnswer> = input => (
   hasExactKeys(input, ['text', 'usd']) && isUsd(input.usd) && typeof input.text === 'string' && input.text.length <= DESKTOP_MAX_AI_REPLY_LENGTH ? { text: input.text, usd: input.usd }

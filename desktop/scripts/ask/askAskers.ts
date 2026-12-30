@@ -9,7 +9,7 @@ import { KEY_ASKS } from '@/lib/automation/askWay/askByKey';
 import { ASK_WAY_COPY, KEY_TROUBLE_COPY, type KeyModel, type KeyTrouble, type wishPrice } from '@/lib/automation/askWay/askWay';
 import { moneyText } from '@/lib/automation/askFace/moneyText';
 
-import { askByKey, WishPurse, type KeyContent, type KeyDeps } from '../../../scripts/claudeKey/claudeByKey';
+import { askByKey, inPlaces, WishPurse, type KeyContent, type KeyDeps } from '../../../scripts/claudeKey/claudeByKey';
 import { diagnoseClaudeFailureStream } from '../../../scripts/generalImageWorker/claudeCliProtocol';
 import { saveHandImage } from '../../../scripts/hand/io';
 import { askClaude } from '../askHarness/chainPorts';
@@ -79,7 +79,7 @@ export function keyAsker(key: string, mostUsd: number, deps: KeyDeps, desk: stri
     return { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: bytes.toString('base64') } };
   };
   const { ask, fail, trouble } = kept(async ({ model, page, pictures, words }, signal) => {
-    const from = Date.now(), content: KeyContent[] = [...await Promise.all(pictures.map(jpeg)), { type: 'text', text: words }];
+    const from = Date.now(), content = inPlaces(words, await Promise.all(pictures.map(jpeg)));
     const got = await askByKey(deps, key, { model: MODELS[model], effort: 'low', system: page, content }, purse, signal, ASK_MS);
     if (got.is === 'answer') return { text: got.text, usd: got.usd, ms: Date.now() - from };
     if (got.usd > 0) isGuess = true;

@@ -1,25 +1,31 @@
 import { expect, it } from 'vitest';
 
+import { MOST_DESK_PICTURES, MOST_DESK_WORDS } from '@/lib/automation/askChain/types';
+import { MOST_ASK_WAY_IMAGES } from '@/lib/platform/host/desktopBridgeContract';
+
 import type { Turn } from './talk';
+import { LEFT_PICTURES, MOST_PICTURES, withoutOld } from './talk';
 import { blocksIn, inWords, talkInWords } from './talkInWords';
 
 const view = (level: number) => ({ width: 1, height: 1, data: new Uint8ClampedArray([level, 0, 0, 255]) });
 it('reads a call with its program out of an answer, and leaves what is none as words', () => {
   expect(blocksIn('I take the lid.\n{"tool": "run", "look": [{"of": "a {b} \\" c"}]}\n```js\nconst a = {b: 1};\nkeep("x", a);\n```', 'n')).toEqual([{ type: 'text', text: 'I take the lid.' }, { type: 'tool_use', id: 'n', name: 'run', input: { look: [{ of: 'a {b} " c' }], program: 'const a = {b: 1};\nkeep("x", a);' } }]);
   expect(blocksIn('{"tool": "finish", "pictures": [', 'n')).toEqual([{ type: 'text', text: '{"tool": "finish", "pictures": [' }]);
+  expect(blocksIn('I trace it.\n```json\n{"tool": "run"}\n```\n```js\nkeep("x", a);\n```', 'n')).toEqual([{ type: 'text', text: 'I trace it.' }, { type: 'tool_use', id: 'n', name: 'run', input: { program: 'keep("x", a);' } }]);
+  expect(blocksIn('{"tool": "run"}\n```\nkeep("x", a);\n```', 'n')).toEqual([{ type: 'tool_use', id: 'n', name: 'run', input: { program: 'keep("x", a);' } }]);
   expect(blocksIn('Done.', 'n')).toEqual([{ type: 'text', text: 'Done.' }]);
 });
-it('always shows the given photo and the newest views, never more than the door takes', async () => {
+it('always shows the given photo and the newest views as they come from the desk, never more than the door takes', async () => {
   const turns: Turn[] = [{ by: 'desk', replies: [], said: [{ is: 'words', text: 'Make it red' }, { is: 'picture', pixels: view(0) }] }, ...Array.from({ length: 20 }, (_, n): Turn[] => [{ by: 'model', blocks: [{ type: 'tool_use', id: 'a', name: 'run', input: { program: `// ${n.toString()}\n${'x'.repeat(900)}` } }] }, { by: 'desk', said: [], replies: [{ id: 'a', isError: false, said: [{ is: 'words', text: `view ${n.toString()}` }, { is: 'picture', pixels: view(n + 1) }] }] }]).flat()];
   const { pictures, words } = inWords(turns);
-  expect(pictures.map(({ data }) => data[0])).toEqual([0, 13, 14, 15, 16, 17, 18, 19, 20]);
-  // However much is printed, the engine takes it: 60,000 letters are its most.
+  expect(pictures.map(({ data }) => data[0])).toEqual(Array.from({ length: 21 }, (_, n) => n));
+  expect(MOST_ASK_WAY_IMAGES).toBe(MOST_DESK_PICTURES);
+  // However much is printed, the engine takes it.
   const loud = turns.map((turn): Turn => (turn.by === 'desk' && turn.replies.length ? { ...turn, replies: [{ id: 'a', isError: false, said: [{ is: 'words', text: 'p'.repeat(8000) }] }] } : turn));
-  expect(inWords(loud).words.length).toBeLessThan(57_000);
+  expect(inWords(loud).words.length).toBeLessThan(MOST_DESK_WORDS);
   expect(inWords(loud).words.endsWith('p'.repeat(8000))).toBe(true);
   expect(words).toContain('Make it red\n[picture 1]');
-  expect(words).toContain('view 19\n[picture 9]');
-  expect(words.length).toBeLessThan(15_000);
+  expect(words).toContain('view 19\n[picture 21]');
   const { blocks } = await talkInWords((one) => { expect(one.for).toBe('desk'); expect(one.page).toContain('How you call a tool here'); return Promise.resolve({ text: '{"tool":"look","views":[{"of":"result"}]}', usd: 0, ms: 1 }); })({ page: 'page', tools: [{ name: 'look', description: '', input_schema: {} }], turns, model: 'small' }, new AbortController().signal);
   expect(blocks).toMatchObject([{ type: 'tool_use', name: 'look' }]);
 });
@@ -33,9 +39,44 @@ it('stays under what the engine takes after forty long steps and with long lists
   const turns: Turn[] = [{ by: 'desk', replies: [], said: [words(`${'a;b;c\n'.repeat(12_000)}The owner's words: Make it red`)] }];
   for (let n = 0; n < 40; n += 1) turns.push({ by: 'model', blocks: [{ type: 'text', text: 'I look once more. '.repeat(90) }, { type: 'tool_use', id: n.toString(), name: 'run', input: { program: `${program}// ${n.toString()}` } }] }, { by: 'desk', said: [], replies: [{ id: n.toString(), isError: false, said: [words(`It printed ${n.toString()}: ${'p'.repeat(1200)}!`)] }] });
   const told = inWords(turns).words;
-  expect(told.length).toBeLessThan(60_000);
+  expect(told.length).toBeLessThan(MOST_DESK_WORDS);
   for (const one of ["The owner's words: Make it red", '// 39', `It printed 39: ${'p'.repeat(1200)}!`]) expect(told).toContain(one);
 });
 it('runs the call that stands on a line of its own, not one that is spoken of, and one with a line break in its words', () => {
   expect(blocksIn('I could use {"tool": "ask", "question": "x"} but no.\n{"tool": "finish", "say": "Done.\nRed."}', 'n').at(-1)).toMatchObject({ name: 'finish', input: { say: 'Done.\nRed.' } });
+});
+
+it('tells of a tool that only one kind of work has, and takes its program out of the block', async () => {
+  let page = '';
+  const talk = talkInWords((one) => { page = one.page; return Promise.resolve({ text: '{"tool": "forAll", "note": "gray"}\n```js\nconst a = 1;\n```', usd: 0, ms: 1 }); }), tools = [{ name: 'run', description: 'Runs.', input_schema: {} }, { name: 'forAll', description: 'Runs it over each.', input_schema: { type: 'object', properties: { program: { type: 'string' }, mends: { type: 'array' }, note: { type: 'string' } } } }];
+  const { blocks } = await talk({ page: 'The desk', tools, turns: [{ by: 'desk', said: [{ is: 'words', text: 'red' }], replies: [] }], model: 'large' }, new AbortController().signal);
+  expect(blocks.at(-1)).toMatchObject({ name: 'forAll', input: { note: 'gray', program: 'const a = 1;' } });
+  expect(page).toContain('{"tool": "forAll", "mends": …, "note": …} and after it, for `program`, the program in a js block');
+  expect(page).not.toContain('one tool more, `run`');
+  expect(blocksIn('{"tool": "forAll", "note": "gray"}\n```program\nconst a = 1;\n```', 'n').at(-1)).toMatchObject({ input: { program: 'const a = 1;' } });
+  expect(blocksIn('{"tool": "forAll", "mends": [{"old": "a = 1;\nb", "new": "{a} = 2;"}]}\n```js\nold\n```', 'n').at(-1)).toMatchObject({ input: { mends: [{ old: 'a = 1;\nb', new: '{a} = 2;' }] } });
+  expect(blocksIn('{"tool": "forAll", "mends": [{"old": "a", "new": "b"}]}\n```js\nold\n```', 'n').at(-1)).not.toMatchObject({ input: { program: 'old' } });
+});
+
+it('begins each question with the whole one before it, so that all of it is read again and not anew; what is old goes seldom and in one go', () => {
+  const words = (text: string) => ({ is: 'words' as const, text }), step = (n: number, views: number): Turn[] => [
+    { by: 'model', blocks: [{ type: 'text', text: `I try ${n.toString()}.` }, { type: 'tool_use', id: n.toString(), name: 'run', input: { program: `keep('m', ${n.toString()});\n${'// a line\n'.repeat(60)}` } }] },
+    { by: 'desk', said: n % 9 === 8 ? [words('About 70 % of the money or time is used.')] : [], replies: [{ id: n.toString(), isError: false, said: [words('It ran to its end.'), ...Array.from({ length: views }, (_, k) => [words(`view ${k.toString()}`), { is: 'picture' as const, pixels: view(n) }]).flat()] }] },
+  ];
+  let turns: readonly Turn[] = [{ by: 'desk', replies: [], said: [words('mug.jpg'), { is: 'picture', pixels: view(0) }, words("The owner's words: Make it red")] }], before = '', anew = 0;
+  for (let n = 0; n < 40; n += 1) {
+    turns = withoutOld([...turns, ...step(n, 1 + (n % 5))]);
+    const told = inWords(turns);
+    expect(told.pictures.length).toBeLessThanOrEqual(MOST_PICTURES + 1);
+    // It ends in a picture: only up to there is it found again.
+    expect(told.words).toMatch(/\[picture \d+\]$/u);
+    if (!told.words.startsWith(before)) anew += 1;
+    before = told.words;
+  }
+  expect(anew).toBeLessThanOrEqual(6);
+  // Another model has read nothing of it: it gets the short one, with the newest views and the last steps whole.
+  const short = withoutOld(turns, true), last = inWords(short);
+  expect(last.pictures.length).toBeLessThanOrEqual(LEFT_PICTURES + 1);
+  expect(last.words).toContain(`keep('m', 39);\n${'// a line\n'.repeat(59)}// a line`);
+  expect(last.words.length).toBeLessThan(before.length);
 });

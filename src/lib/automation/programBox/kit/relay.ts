@@ -52,6 +52,7 @@ function carry(doc: Doc, unit: Unit, by: number, left: number, top: number): voi
 /** `around`: words stay above and below the product. */
 interface Way { readonly around: boolean; readonly words: number; readonly product: number; readonly wordsAt: Box; readonly productAt: Box; readonly isBeside: boolean }
 
+const isPicture = ({ layer }: Placed): boolean => layer.kind === 'picture' || layer.kind === 'smart object';
 export function laidAnew(doc: Doc, width: number, height: number, { filling, isFrame, more }: Relay): Doc {
   const from = { width: doc.width, height: doc.height }, placed = placedIn(doc.all()), grounds = placed.filter((one) => isGround(one, from.width, from.height) || isBand(one, from.width, from.height)), front = placed.filter((one) => !grounds.includes(one));
   const margin = marginOf(placed, from.width, from.height) / Math.min(from.width, from.height) * Math.min(width, height), usual = Math.sqrt(width * height / (from.width * from.height)), tight = Math.min(width / from.width, height / from.height);
@@ -65,7 +66,10 @@ export function laidAnew(doc: Doc, width: number, height: number, { filling, isF
     if (layer.kind !== 'picture') doc.note(`“${layer.name}” is a plain picture in the other sizes.`);
     layer.setPicture({ ...made, left: 0, top }, { turnIntoPicture: true });
   }
-  const pictures = front.filter(({ box, layer }) => ['picture', 'smart object'].includes(layer.kind) && area(box) > from.width * from.height * 0.08).sort((a, b) => area(b.box) - area(a.box)), product = pictures[0] ?? null;
+  const pictures = front.filter((one) => isPicture(one) && area(one.box) > from.width * from.height * 0.08).sort((a, b) => area(b.box) - area(a.box)), product = pictures[0] ?? null;
+  // One product and its words can stand in another way; a row of dishes, each with its own name and price, would come apart.
+  const alike = product ? front.filter((one) => one !== product && isPicture(one) && area(one.box) > area(product.box) * 0.4 && !meets(one.box, product.box)) : [];
+  if (alike.length) throw new Error(`it shows several pictures side by side (${[product!, ...alike].slice(0, 4).map(({ layer }) => `“${layer.path}”`).join(', ')}), and only a design with one can be laid out anew here`);
   const units = unitsOf(front, product), ridesOn = product ? units.filter(({ box }) => holds(product.box, box, 4)) : [], loose = units.filter((unit) => !ridesOn.includes(unit));
   const edgeX = from.width * 0.1, edgeY = from.height * 0.1;
   const isAlone = (unit: Unit): boolean => loose.every((other) => { if (other === unit) return true; const x = Math.max(other.box.left - unit.box.right, unit.box.left - other.box.right), y = Math.max(other.box.top - unit.box.bottom, unit.box.top - other.box.bottom); return Math.max(x, y) > Math.max(high(unit.box) * (unit.layers.some(({ layer }) => layer.kind === 'text') ? 1.2 : 0.4), from.height * 0.04); });

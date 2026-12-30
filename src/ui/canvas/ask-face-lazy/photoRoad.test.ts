@@ -44,7 +44,7 @@ import { setLacksHands } from '@/lib/shell/askLacks';
 
 import { priceLine } from './askFaceCopy';
 import { photoPage, photoWay } from './photoRoad';
-import { programRoad } from './programRoad';
+import { programRoad, wishSoFar } from './programRoad';
 
 const CLOSED = 'The photo this was for is closed, so nothing was laid on it.';
 const HAND = "const photo = await readPicture('a.jpg'); const done = await imagine(photo, 'Take the hand away'); savePicture(done, 'a-new.jpg'); answer({say: 'The hand is gone.'});";
@@ -73,6 +73,12 @@ beforeEach(() => {
   useEditorStore.setState({ resourceBridge: { captureCompositeSample: () => ({ width: 80, height: 60, data: photos['a.jpg']!.data }) } as never });
 });
 afterEach(() => { work?.drop(); work = null; vi.clearAllMocks(); });
+
+it('tells those who check that a later sentence is about the result before, and an answer is not', () => {
+  const wrong = 'Your program ran, and the person looked at its result. What is still wrong with it? Your program was:\nx()';
+  expect(wishSoFar('Make it neutral', [{ asked: wrong, said: 'a bit darker' }])).toMatch(/^Make it neutral\nThen they saw a result, which is not shown here.*not from the photo as given\): a bit darker$/u);
+  expect(wishSoFar('Put our name on it', [{ asked: 'What is the name?', said: 'Tidewater' }])).toBe('Put our name on it\nTidewater');
+});
 
 it('says who gets what, shows the price before a picture is paid, and pays only after the press', async () => {
   const told = await begun([file('a.jpg')]);

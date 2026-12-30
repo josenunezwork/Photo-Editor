@@ -1,6 +1,7 @@
 /**
  * A question of the desk in pieces: a picture stands where the words say `[picture 2]` on a line of its own, and each turn is a piece.
- * The provider remembers what it has read up to the end of a piece. A question that only grew at its end costs a tenth up to there.
+ * The provider remembers what it has read up to the end of a question, and finds it again in a longer one when that end was a picture:
+ * between two pieces of words it does not (measured, 30 December 2026). A question that only grew at its end costs a tenth up to there.
  */
 const PLACE = /^\[picture (\d{1,2})\]$/gmu, TURN = /(?<=\n)(?=## (?:You|The desk)\n)/u;
 

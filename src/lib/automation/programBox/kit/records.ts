@@ -110,6 +110,17 @@ export function withPixels(file: PsdParts, record: LayerRecord, picture: Picture
   const made = makeRecord(file, { name: 'x' }, picture);
   return { ...(turnsIntoPicture ? withBlocks(record, PICTURE_ONLY, []) : record), rect: made.rect, flags: turnsIntoPicture ? record.flags & ~0x10 : record.flags, channels: [...made.channels.filter(({ id }) => !isMaskChannel(id)), ...record.channels.filter(({ id }) => isMaskChannel(id))] };
 }
+const PLACED = ['SoLd', 'SoLE', 'PlLd', 'plLd'];
+/** Its number for the file inside a smart object, written in one byte a letter or in two. Both are of one length. */
+export function pointedAt(record: LayerRecord, from: string, to: string): LayerRecord {
+  const wide = (text: string): string => [...text].map((letter) => `\0${letter}`).join('');
+  return { ...record, blocks: record.blocks.map((block) => {
+    if (!PLACED.includes(block.key)) return block;
+    const data = block.data.slice();
+    for (const [old, now] of [[wide(from), wide(to)], [from, to]] as const) for (const at of placesOf(data, old)) data.set(Uint8Array.from(now, (letter) => letter.charCodeAt(0)), at);
+    return { ...block, data };
+  }) };
+}
 export function withMask(file: PsdParts, record: LayerRecord, mask: Picture | null): LayerRecord {
   const channels = record.channels.filter(({ id }) => !isMaskChannel(id));
   if (!mask) return { ...record, mask: new Uint8Array(), channels };

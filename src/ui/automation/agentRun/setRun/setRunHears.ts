@@ -2,11 +2,11 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import type { AskSetReplyHandler } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
 
-import { takeAskParts } from './setRunAskParts';
-import { SET_RUN_COPY as COPY } from './setRunCopy';
+import { askParts, takeAskParts } from './setRunAskParts';
+import { SET_RUN_COPY as COPY, titleOf } from './setRunCopy';
 import { closeSetRun, lookWhatIsHere, openSetRun, useSetRunDesk } from './setRunDesk';
 import { MOST_PHOTOS } from './setRunJob';
-import { asksForOneLook } from './setRunWords';
+import { workFor } from './setRunWords';
 
 export { NewAskCard } from '@/ui/canvas/ask-face-lazy/NewAskCard';
 export { SetRunCard } from './SetRunCard';
@@ -45,16 +45,15 @@ let waiting: (() => void) | null = null;
 /** Takes the sentence, or leaves it to the set on the device. It sends nothing: that is the button on the card. */
 export function hearsSetRun(words: string, { photos, project }: { readonly project: { readonly id: string; readonly name: string; readonly documents: readonly LibraryDocumentRef[] } | null; readonly photos: readonly { readonly id: string }[] }, hasOtherDrafts: boolean, record: () => AskSetReplyHandler, stillHere: () => boolean = () => true): boolean {
   if (!project) return false;
-  const { canAsk, isComing, job } = useSetRunDesk.getState(), isMine = job?.projectId === project.id, asks = (canAsk || isComing) && asksForOneLook(words);
+  const { canAsk, isComing, job } = useSetRunDesk.getState(), isMine = job?.projectId === project.id, chosen = new Set(photos.map(({ id }) => id)), refs = project.documents.filter(({ id }) => chosen.has(id)), work = canAsk || isComing ? workFor(words, refs.length, (said) => askParts().hardKind(said) !== null) : null;
   if (isMine && job.useView.getState().show !== 'card') { record()(COPY.first, false); job.say(COPY.first); return true; }
   // A card that was not sent makes room for the next sentence.
-  if (!asks) { if (isMine) closeSetRun(job); return false; }
+  if (!work) { if (isMine) closeSetRun(job); return false; }
   if (hasOtherDrafts) { record()(COPY.first, false); return true; }
-  const chosen = new Set(photos.map(({ id }) => id)), refs = project.documents.filter(({ id }) => chosen.has(id));
   const reply = record();
   if (refs.length < 2 || refs.length > MOST_PHOTOS) { reply(refs.length < 2 ? COPY.tooFew : COPY.tooMany(MOST_PHOTOS), false); return true; }
   waiting?.();
-  const open = (): void => { const opened = openSetRun(project.id, refs, words); reply(COPY.title(opened.photos.length, project.name), false); };
+  const open = (): void => { const opened = openSetRun(project.id, refs, words, work); reply(titleOf(work)(opened.photos.length, project.name), false); };
   if (canAsk) { open(); return true; }
   reply(COPY.engineComes, false);
   const end = useSetRunDesk.subscribe((desk) => {

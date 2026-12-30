@@ -29,6 +29,13 @@ export function isWorkOnTheFiles(text: string): boolean {
   return !OTHER_WORK.test(words) && !OF_THE_APP.test(words) && WORK.some(kind => kind.test(words));
 }
 
+const FROM_A_LIST = /^(?:make|create|build|generate|give me|put|write|add|insert|replace|change|fill|set|translate|update)\b.*\b(?:of|from|in|into|with|to|by|for|using)\b.* \S+\.(?:csv|tsv|txt|json)\b/u;
+/** Over an open file: "make it in all colors of colors.csv". The Ask panel takes the name of a list for office work and says "I only edit photos". */
+export function isWorkFromAList(text: string): boolean {
+  const words = bareRequest(text);
+  return !OTHER_WORK.test(words) && FROM_A_LIST.test(words);
+}
+
 /** On a project's page: what asks for no change, and is no work with the photos either. */
 export const isForThePanel = (text: string): boolean => asksForNoChange(text) && !isWorkOnTheFiles(text);
 

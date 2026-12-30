@@ -67,3 +67,10 @@ export function writerPage(page: string, needs: ReadonlySet<string> | null): str
 }
 /** What `writerPage` leaves out. Empty when it leaves out nothing. */
 export const leftOut = (page: string, needs: ReadonlySet<string> | null): string => inWords(partsOf(page).filter((part) => isLeft(part, needs)));
+/** Of what was left out only whole groups, for a command half explained is used wrongly: first those whose commands `program` calls, then the others while there is room. The index names the rest. */
+export function leftOutIn(rest: string, most: number, program: string): string {
+  const parts = partsOf(rest), isCalled = ({ text }: Part): boolean => [...text.matchAll(/`(?:await )?(?:\w+\.)?(\w+)\(/gu)].some(([, name]) => new RegExp(`\\b${name!}\\(`, 'u').test(program));
+  let room = most;
+  const kept = new Set([...parts.filter(isCalled), ...parts.filter((part) => !isCalled(part))].filter(({ text }) => { const fits = text.length + 2 <= room; if (fits) room -= text.length + 2; return fits; }));
+  return inWords(parts.filter((part) => kept.has(part)));
+}

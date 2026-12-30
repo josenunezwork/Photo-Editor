@@ -51,6 +51,22 @@ it('pays only by a press on Send, says the price before it, and lets a file in d
   expect(container).toBeTruthy();
 });
 
+it('hands out nothing unfinished as if it were done: the first button goes on', async () => {
+  render(<AskFace firstWish="Take the cable away" onClose={() => undefined} road={road} />);
+  await act(async () => { await Promise.resolve(); });
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
+  expect(begin).toHaveBeenCalledTimes(1);
+  const shown = (isUnfinished: boolean): void => act(() => { send({ kind: 'started', who: null }); send({ kind: 'did', lines: ['A state.'], keeps: [null], ...(isUnfinished ? { isUnfinished: true } : {}) }); send({ kind: 'done', how: 'finished' }); });
+  shown(true);
+  expect(screen.queryByRole('button', { name: 'Keep' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Keep Anyway' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Go On' }));
+  expect(run.still).toHaveBeenCalledWith('Go on from there until all that I asked for is done.', 0);
+  shown(false);
+  expect(screen.queryByRole('button', { name: 'Go On' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Keep' })).toBeTruthy();
+});
+
 it('puts the close look beside the photo, and over it only where there is no room', () => {
   const canvas = { width: 1300, height: 700 }, box = { left: 100, top: 300, width: 200, height: 100 };
   expect(lensPlace(box, { width: 1600 }, { panX: 250, panY: 40, zoom: 0.5 }, canvas, 340)).toMatchObject({ left: 26, line: { left: 234, width: 63 } });

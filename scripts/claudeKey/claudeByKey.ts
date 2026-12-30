@@ -3,7 +3,10 @@
  * line load this; the page never does. The key goes into one header and nowhere else: no error, answer or log of this file
  * holds it, nor anything the other side wrote about it.
  */
-import { isKeyModel, KEY_PRICES, mostTokensIn, usdFor, type KeyModel, type KeyTokens, type KeyTrouble } from '@/lib/automation/askWay/askWay';
+import { inOrder } from '@/lib/automation/askChain/inOrder';
+import { isKeyModel, KEY_PRICES, mostTokensIn, PICTURE_TOKENS, usdFor, type KeyModel, type KeyTokens, type KeyTrouble } from '@/lib/automation/askWay/askWay';
+
+import { readGeminiJpegGeometry } from '../generalImageWorker/geminiJpegDecode';
 
 export type KeyContent = { readonly type: 'text'; readonly text: string } | { readonly type: 'image'; readonly source: { readonly type: 'base64'; readonly media_type: string; readonly data: string } };
 export interface KeyQuestion {
@@ -104,7 +107,7 @@ export async function askByKey({ address, fetch: send, lanes, wait }: KeyDeps, k
   if (!isKeyModel(model)) return none('failed');
   if (!isSendableKey(key)) return none('key-refused');
   const late = AbortSignal.timeout(timeoutMs), stop = AbortSignal.any([signal, late]), ended = (usd = 0): KeyAnswer => none(signal.aborted ? 'cancelled' : 'timeout', usd);
-  const inUsd = usdFor(model, { fresh: 0, read: 0, written: mostTokensIn(system + content.map((one) => (one.type === 'text' ? one.text : '')).join(''), content.filter(({ type }) => type === 'image').length), out: 0 });
+  const inUsd = usdFor(model, { fresh: 0, read: 0, written: mostTokensIn(system + content.map((one) => (one.type === 'text' ? one.text : '')).join(''), content.flatMap((one) => (one.type === 'image' ? [pictureTokens(one.source.data)] : []))), out: 0 });
   const room = (): number => Math.min(MOST_OUT, Math.floor((purse.leftUsd - inUsd) * 1e6 / KEY_PRICES[model].out));
   /** One question, once. With `waitMs` it was sent back for nothing, and may go again after that. */
   const once = async (tries: number): Promise<KeyAnswer & { readonly waitMs?: number }> => {
@@ -149,6 +152,14 @@ export async function askByKey({ address, fetch: send, lanes, wait }: KeyDeps, k
     } finally { lanes.leave(); }
   }
 }
+
+/** What a picture counts at most, by the size in its head; one that cannot be read counts as the largest that is sent. */
+function pictureTokens(base64: string): number {
+  const size = readGeminiJpegGeometry(Buffer.from(base64, 'base64'));
+  return size ? Math.ceil(((size.width + 28) * (size.height + 28)) / 700) : PICTURE_TOKENS;
+}
+/** Pictures where the words name them, as the engine lays a question of the desk; without such a place they stand in front (askChain/inOrder.ts). */
+export const inPlaces = (words: string, pictures: readonly KeyContent[]): readonly KeyContent[] => inOrder(words, pictures.length).map((one) => (typeof one === 'number' ? pictures[one]! : { type: 'text', text: one }));
 
 /** The pictures of a wish go along with each of its questions: they are kept with the page. */
 function keptPictures(content: readonly KeyContent[]): readonly object[] {

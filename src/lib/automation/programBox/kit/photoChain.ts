@@ -15,7 +15,7 @@ type Call<T> = (...given: never[]) => T;
 /** The commands that a chain calls, by the names a program has for them. */
 export interface ChainCommands {
   readonly files: { readonly photos: readonly string[] };
-  readonly readPicture: Call<Promise<Picture>>; readonly savePicture: Call<void>; readonly answer: Call<void>;
+  readonly readPicture: Call<Promise<Picture>>; readonly savePicture: Call<void>;
   readonly seen: Call<Place>; readonly cutOut: Call<Promise<Thing>>; readonly traced: Call<Thing>; readonly partOf: Call<Thing>;
   readonly recolor: Call<Picture>; readonly fixLight: Call<Picture>; readonly newGround: Call<Picture>; readonly clear: Call<Picture | Promise<Picture>>;
   readonly printOn: Call<Picture>; readonly write: Call<Picture>; readonly reword: Call<Picture>; readonly turn: Call<Picture>;
@@ -200,8 +200,8 @@ export class Work {
 const STEPS = ['find', 'part', 'only', 'color', 'light', 'ground', 'away', 'print', 'write', 'reword', 'turn', 'save', 'say'] as const;
 /** A program that takes `photo` for the picture itself and has not read one under that name. */
 const TAKES_PHOTO = new RegExp(`\\bphoto\\b(?!\\s*\\.\\s*(?:${STEPS.join('|')})\\()`, 'u'), NAMES_PHOTO = /\b(?:const|let|var)\s+photo\b/u;
-export interface Chains { /** What else this program is given: `photo` read already, where it hands it to a command. */ readonly before: (program: string) => Promise<{ readonly photo?: Picture }>; readonly names: { readonly photo: Work; readonly photos: readonly Work[]; readonly open: (name: string) => Work; readonly find: (what: string, place: Place) => Named }; /** Runs what was written. `hasSaid`: the program has given its answer by itself. */ readonly end: (hasSaid: () => boolean) => Promise<void> }
-export function photoChains(kit: ChainCommands): Chains {
+export interface Chains { /** What else this program is given: `photo` read already, where it hands it to a command. */ readonly before: (program: string) => Promise<{ readonly photo?: Picture }>; readonly names: { readonly photo: Work; readonly photos: readonly Work[]; readonly open: (name: string) => Work; readonly find: (what: string, place: Place) => Named }; /** Runs what was written; what it did is told as one sentence for each photo. */ readonly end: () => Promise<void> }
+export function photoChains(kit: ChainCommands, say: (sentence: string) => void): Chains {
   const all: Work[] = [], printed = new Set<string>(), begin = (from: () => string): Work => { const work = new Work(kit, from, printed); all.push(work); return work; }, { photos } = kit.files;
   const only = (): string => {
     const left = photos.length > 1 ? photos.filter((name) => !printed.has(name)) : photos;
@@ -209,9 +209,5 @@ export function photoChains(kit: ChainCommands): Chains {
     throw new Error(left.length ? `There are ${left.length.toString()} photos: open('${left[0]!}') is one of them, and photos are all.` : 'There is no photo here. Layered files open with await openFile(name).');
   };
   const one = begin(only);
-  return { names: { photo: one, photos: photos.map((name) => begin(() => name)), open: (name) => begin(() => name), find: (what, place) => new Named(what, place) }, before: async (program) => { if (!TAKES_PHOTO.test(program) || NAMES_PHOTO.test(program)) return {}; try { return { photo: await one.opened() }; } catch { return {}; } }, end: async (hasSaid) => {
-    const said: string[] = [];
-    for (const work of all) { const words = await work.end(); if (words) said.push(words); }
-    if (said.length && !hasSaid()) call(kit.answer, { say: [...new Set(said)].join(' ') });
-  } };
+  return { names: { photo: one, photos: photos.map((name) => begin(() => name)), open: (name) => begin(() => name), find: (what, place) => new Named(what, place) }, before: async (program) => { if (!TAKES_PHOTO.test(program) || NAMES_PHOTO.test(program)) return {}; try { return { photo: await one.opened() }; } catch { return {}; } }, end: async () => { for (const work of all) { const words = await work.end(); if (words) say(words); } } };
 }

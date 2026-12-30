@@ -46,7 +46,7 @@ const newId = (): string => Array.from(crypto.getRandomValues(new Uint8Array(16)
 const viewOf = ({ data }: Pixels): Uint8Array<ArrayBuffer> => new Uint8Array(data.buffer, data.byteOffset, data.length);
 
 /** The small looks, straight from the shell: the engine is not needed for them. */
-export const looksByKey = (shell: PlatformAskWaySection, purse: KeyPurse): ChainPorts['ask'] => async ({ model, page, pictures, words }, signal) => {
+export const looksByKey = (shell: PlatformAskWaySection, purse: KeyPurse): ChainPorts['ask'] => async ({ for: what, model, page, pictures, words }, signal) => {
   signal.throwIfAborted();
   // Nobody could say what it costs (askWay.ts).
   if (model === 'lead') throw Object.assign(new NoAnswer('This model is not asked with an API key.'), { usd: 0 });
@@ -56,12 +56,13 @@ export const looksByKey = (shell: PlatformAskWaySection, purse: KeyPurse): Chain
   const cancel = (): void => { void shell.cancel({ runId }).catch(() => undefined); };
   signal.addEventListener('abort', cancel, { once: true });
   try {
-    const reply = await shell.ask({ ...shared(purse), runId, model: MODELS[model], effort: 'low', system: page, prompt: words, timeoutMs: LOOK_MS, ...(images.length ? { images } : {}) }), usd = reply.ok ? reply.value.usd : 0;
+    const reply = await shell.ask({ ...shared(purse), runId, model: MODELS[model], effort: what === 'desk' ? 'medium' : 'low', system: page, prompt: words, timeoutMs: LOOK_MS, ...(images.length ? { images } : {}) }), usd = reply.ok ? reply.value.usd : 0;
     if (usd > 0) purse.onSpent(usd);
     signal.throwIfAborted();
     if (!reply.ok) throw new NoAnswer(KEY_TROUBLE_COPY.failed);
     if ('text' in reply.value) return { text: reply.value.text, usd, ms: Date.now() - from };
     const say = KEY_TROUBLE_COPY[reply.value.why];
-    throw Object.assign(reply.value.why === 'busy' ? new NotSent(say) : new NoAnswer(say), { usd, why: reply.value.why });
+    // As the engine marks it (chainClient.ts): an answer that broke off may come the next time, and one that was cut is told so.
+    throw Object.assign(reply.value.why === 'busy' ? new NotSent(say) : new NoAnswer(say), { usd, why: reply.value.why, ...(['failed', 'timeout'].includes(reply.value.why) ? { isPassing: true } : reply.value.why === 'too-long' ? { isCut: true } : {}) });
   } finally { signal.removeEventListener('abort', cancel); }
 };

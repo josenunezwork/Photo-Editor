@@ -679,7 +679,7 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
   'askWay.ask': {
     good: { runId: GRANT, wish: GRANT, mostUsd: 0.5, model: 'claude-sonnet-5-6', effort: 'low', system: '', prompt: 'p', images: [BYTES], pieces: true, once: true, timeoutMs: 60_000 },
     badRequests: [
-      { wish: GRANT }, { wish: undefined }, { mostUsd: 0 }, { mostUsd: -1 }, { mostUsd: Infinity }, { mostUsd: NaN }, { model: 'claude-opus-5-6' }, { model: 'toString' }, { once: false }, { effort: 'max' }, { images: new Array(13).fill(BYTES) }, { prompt: '' }, { timeoutMs: 1 }, { key: 'sk-ant-test-0000' }, { url: 'https://example.com' },
+      { wish: GRANT }, { wish: undefined }, { mostUsd: 0 }, { mostUsd: -1 }, { mostUsd: Infinity }, { mostUsd: NaN }, { model: 'claude-opus-5-6' }, { model: 'toString' }, { once: false }, { effort: 'max' }, { images: new Array(37).fill(BYTES) }, { prompt: '' }, { timeoutMs: 1 }, { key: 'sk-ant-test-0000' }, { url: 'https://example.com' },
     ].map((one, at) => (at === 0 ? one : { runId: GRANT, wish: GRANT, mostUsd: 0.5, model: 'claude-sonnet-5-6', system: '', prompt: 'p', timeoutMs: 60_000, ...one })),
     goodReply: { text: 'Hello.', usd: 0.01 }, badReplies: [{ text: 'Hello.' }, { text: 'Hello.', usd: -1 }, { why: 'sk-ant-test-0000', usd: 0 }, { why: 'busy', usd: 0, said: 'x' }],
   },

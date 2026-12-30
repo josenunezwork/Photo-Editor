@@ -3,9 +3,9 @@ import { needsOf, writerPage } from '@/lib/automation/program/writerPage';
 /** The page at the desk: how to work there, and the commands of the kit as they are for every program, told for pictures that are looked at with a ruler. */
 const PLACES = /seen\((?:photo|scene), (\[(?:[^()]*?)\]|points|…)\)/gu;
 /** Lines of the kit's pages that hold only for one program that does all. */
-const ONLY_ALONE = [/^`seen\(photo, \[left.*$/mu, /^`answer\(\{say.*$/mu, /^`rename\(name.*$/mu, /^`console\.log.*$/mu, /^`doubles\(.*$|^`await doubles\(.*$/mu, /^`await variants\(.*$/mu];
+const ONLY_ALONE = [/^`seen\(photo, \[left.*$/mu, /^`answer\(\{say.*$/mu, /^`rename\(name.*$/mu, /^`console\.log.*$/mu, /^`doubles\(.*$|^`await doubles\(.*$/mu, /^`await variants\(.*$/mu, /^`layers\(.*$/mu];
 /** The same in the lists of commands. */
-const LISTED_ALONE = /`(?:await variants|await doubles|rename)\([^`]*\)` ?/gu;
+const LISTED_ALONE = /`(?:await variants|await doubles|rename|layers)\([^`]*\)` ?/gu;
 /** Whether one must be generated is no question where none can be, and how is of no use. */
 const GENERATES = /^\*\*Must a picture be generated\?\*\*.*\n+/mu, DRAWS = /^`await imagine\(.*\n(?: `keep`: things that .*\n)?/mu;
 

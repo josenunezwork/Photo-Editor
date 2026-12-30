@@ -19,19 +19,19 @@ async function runLine(line: string, photos: readonly string[] = ['a.jpg'], more
   const photo = fill(1280, 960, '#808080'), calls: string[] = [], saved: [string, Picture][] = [], said: string[] = [];
   const same = (name: string) => (of: Picture): Picture => { calls.push(name); return of; }, thing = (name: string) => (): Picture => { calls.push(name); return { ...fill(200, 300, '#404040'), left: 300, top: 200 }; };
   const kit = {
-    files: { photos }, readPicture: (name: string) => Promise.resolve(name ? photo : null), savePicture: (picture: Picture, name: string) => { saved.push([name, picture]); }, answer: ({ say }: { say: string }) => { said.push(say); }, seen,
+    files: { photos }, readPicture: (name: string) => Promise.resolve(name ? photo : null), savePicture: (picture: Picture, name: string) => { saved.push([name, picture]); }, seen,
     cutOut: () => Promise.resolve(thing('cutOut')()), traced: thing('traced'), partOf: thing('partOf'), recolor: same('recolor'), newGround: same('newGround'), clear: (of: Picture) => Promise.resolve(same('clear')(of)), printOn: same('printOn'), write: same('write'), reword: same('reword'), turn: same('turn'), fixLight, cut,
     newFile: ({ height, width }: { width: number; height: number }) => ({ add: (_: Picture, { name }: { name: string }) => { calls.push(name); }, draw: () => fill(width, height, '#ffffff') }), fill, stand: (of: Picture) => of, shadow: (of: Picture) => of, tallest: () => 2000, ...more,
-  } as unknown as ChainCommands, { end, names } = photoChains(kit);
+  } as unknown as ChainCommands, { end, names } = photoChains(kit, (sentence) => { said.push(sentence); });
   await new makeFunction(...Object.keys(names), `"use strict";${line}`)(...Object.values(names));
-  await end(() => false);
+  await end();
   return { calls, saved, said };
 }
 
-it('every example of the page is a whole program: it saves what it made and says one answer', async () => {
+it('every example of the page is a whole program: it saves what it made and says what it did', async () => {
   for (const [wish, line] of CHAIN_EXAMPLES) {
     const { saved, said } = await runLine(line, wish.startsWith('All') ? ['a.jpg', 'b.jpg'] : ['a.jpg']);
-    expect([wish, saved.length > 0, said.length]).toEqual([wish, true, 1]);
+    expect([wish, saved.length > 0, said.length > 0]).toEqual([wish, true, true]);
   }
 });
 

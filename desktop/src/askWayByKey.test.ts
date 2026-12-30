@@ -12,6 +12,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 vi.mock('electron', () => ({ safeStorage: {} }));
 
 import { ASK_WAY_FILE, readAskWay } from '../../scripts/claudeKey/askWayChoice';
+import { parseRequest } from '../../src/lib/platform/host/desktopBridgeContract';
 import { createEmitter, createRoute, type AppWindowLike } from './ipcRouter';
 import { createSection, KEYS_FILE_NAME, type SafeStorageLike } from './sections/keys';
 
@@ -94,6 +95,18 @@ it.each<[string, (() => void) | null]>([
   spoil?.();
   expect(await ask()).toMatchObject({ ok: true, value: { usd: 0 } });
   expect(sent).toEqual([]);
+});
+
+it('takes the later questions of one wish too, whose words are longer than the router takes as text', async () => {
+  const { ask } = await withKey('key'), prompt = `${'ä letter – '.repeat(6000)}The end.`, system = 'A page. '.repeat(4000);
+  const asked = parseRequest('askWay.ask', { runId: id(7), wish: id(7), mostUsd: 2, model: 'claude-sonnet-5-6', system, prompt, timeoutMs: 2000 });
+  expect(await ask({ system, prompt })).toEqual({ ok: false, code: 'too-large' });
+  expect(await ask(asked.ok ? asked.value : {})).toMatchObject({ ok: true, value: { text: 'Hello.' } });
+  const body = JSON.parse(sent[0]!.body) as { system: { text: string }[]; messages: { content: { text: string }[] }[] };
+  expect([body.system[0]!.text, body.messages[0]!.content[0]!.text]).toEqual([system, prompt]);
+  // Not text, or longer than any question: refused before anything is sent.
+  for (const wrong of [new Uint8Array([0xff, 0xfe]), new Uint8Array(180_001).fill(65), new Uint8Array(0)]) expect(await ask({ prompt: wrong })).toEqual({ ok: false, code: 'bad-request' });
+  expect(sent).toHaveLength(1);
 });
 
 it('sends nothing more once the choice is the plan again in the middle of a wish, and takes “once” for that one question alone', async () => {
