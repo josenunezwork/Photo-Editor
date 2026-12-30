@@ -7,7 +7,7 @@ import { WALK_PAGE, type Finished, type Looked } from '@/lib/automation/askLook/
 import type { AskFaceDoubt, AskFaceEvent, AskPlan } from '@/lib/automation/askFace/askFace';
 import { TOLD_PAGE } from '@/lib/automation/askLook/told';
 import { NoAnswer, type Box, type ModelAsk, type PaintAsk, type Pixels } from '@/lib/automation/askChain/types';
-import { clearAway } from '@/lib/automation/askRoad/clearAway';
+import { clearAwayAside } from '@/lib/automation/askRoad/clearAwayAside';
 import { cutOut } from '@/lib/automation/askRoad/cutOut';
 import { imagine } from '@/lib/automation/askRoad/imagine';
 import { goingOn, newMemory, type Memory, type PassPlan, type Paying, type Step } from '@/lib/automation/askRoad/passes';
@@ -258,7 +258,7 @@ export async function takePhotoRoad({ agree, ask, checkStillOpen, desk, document
     if (at && flat !== null) send({ kind: 'touching', places: [{ name: words, box: { left: at.left, top: at.top, width: at.right - at.left, height: at.bottom - at.top } }] });
   };
   const end = await takeRoad({
-    wish, files: names, lists, page: photoPage(page, canPaint), photo: desk.photo, memory, cutOut, clear: clearAway, imagine, signal, look, pictures, task,
+    wish, files: names, lists, page: photoPage(page, canPaint), photo: desk.photo, memory, cutOut, clear: clearAwayAside(), imagine, signal, look, pictures, task,
     jpeg: jpegFrom,
     // Money that is gone is told, also when its picture comes after Stop.
     agree: (plan) => agree(planWords(plan)), onSpent: (usd, guessUsd) => { send({ kind: 'spent', usd, guessUsd }); },

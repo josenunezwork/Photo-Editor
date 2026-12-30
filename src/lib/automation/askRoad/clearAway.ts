@@ -9,8 +9,9 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { scaled } from '@/lib/automation/askChain/picture';
 import type { Pixels } from '@/lib/automation/askChain/types';
 
-import { ownIn, wholeMark } from './clearMark';
+import { keptThings, ownIn, wholeMark } from './clearMark';
 import type { ClearAway, Thing, ToolPorts } from './contract';
+import { judged, type FillFault } from './fillFaults';
 import { softSeam } from './softSeam';
 import { strangenessOf } from './strange';
 import { tracedMark } from './tracedMark';
@@ -29,6 +30,9 @@ const NO_WAY = '`imagine` is the way here.';
 
 /** A step of light at the edge of a filling runs out over so much of the photo's long side. */
 const SEAM = 0.006;
+
+/** Two fillings with hard edges that near in number are told apart by how strange they look. */
+const ROUGHER = 0.05;
 
 type Mark = Uint8Array;
 
@@ -97,27 +101,36 @@ const isSame = (one: Pixels, other: Pixels): boolean => one.data.every((value, a
 const changedBy = ({ data }: Pixels, made: readonly Pixels[], marked: Mark): Mark => marked.map((is, p) => Number(is || made.some((one) => [0, 1, 2].some((c) => Math.abs(one.data[p * 4 + c]! - data[p * 4 + c]!) > 1))));
 const join = (size: number, ...marks: readonly Mark[]): Mark => { const out = new Uint8Array(size); for (const mark of marks) for (let p = 0; p < size; p += 1) if (mark[p]) out[p] = 1; return out; };
 
+const SAYS: Readonly<Record<FillFault['what'], string>> = { edge: 'filled from around it, a straight edge breaks', patch: 'filled from around it, a patch shows that fits nothing beside it', thing: 'filled from around it, it takes something along of what stays' };
+/** Where a fault lies, as a person would point at it. */
+const whereIn = ({ height, width }: Pixels, { at: [left, top, right, bottom] }: FillFault): string => { const third = (one: number, names: readonly string[]): string => names[Math.min(2, Math.floor(one * 3))]!, down = third((top + bottom) / 2 / height, ['at the top', '', 'at the bottom']), across = third((left + right) / 2 / width, ['on the left', '', 'on the right']); return [down, across].filter(Boolean).join(' ') || 'in the middle'; };
+
 export const clearAway: ClearAway = async ({ keep, photo, places, things }, { cutout, fill }, signal) => {
   const no = (say: string) => ({ ok: false, say: `clear: ${say}`, usd: 0 }) as const;
   if (!fill) return no(`the ground here is not even. ${NO_WAY}`);
   const small = scaled(photo, PLAN), by = small.width / photo.width, size = small.width * small.height, empty = (): Mark => new Uint8Array(size), draw = (mark: Mark, place: readonly number[]): Mark => { markPlace(mark, small, place.map((one) => one * by)); return mark; };
-  const exact = empty(), lifted = empty(), stays = empty(), outlines: Mark[] = [], traces: (Mark | null)[] = [];
-  for (const one of keep) if ('pixels' in one) markThing(stays, small, one, by); else draw(stays, one);
+  const exact = empty(), lifted = empty(), named = empty(), outlines: Mark[] = [], traces: (Mark | null)[] = [];
+  for (const one of keep) if ('pixels' in one) markThing(named, small, one, by); else draw(named, one);
   // A box round a thing has its own room; an outline and a cut-out may miss some of it.
   for (const place of places) if (place.length === 4) draw(exact, place); else outlines.push(draw(empty(), place));
   for (const one of things) markThing(lifted, small, one, by);
-  for (const one of outlines) { const seen = await tracedMark(small, one, { cutout }, signal); traces.push(seen && join(size, seen, ownIn(small, one))); }
+  const asked = join(size, exact, lifted, ...outlines);
+  let stays = keptThings(small, named, asked);
+  for (const one of outlines) { const seen = await tracedMark(small, one, { cutout }, signal); traces.push(seen && join(size, seen.thing, ownIn(small, one))); if (seen) stays = join(size, stays, seen.beside.map((is, p) => Number(is && !asked[p]))); }
   signal.throwIfAborted();
   const whole = (mark: Mark, isDrawn: boolean): Mark => (mark.includes(1) ? wholeMark(small, mark, stays, isDrawn) : mark), cuts = whole(lifted, false), seen = traces.filter((one) => one !== null);
   // As it was drawn, and as the free finder sees it: which of the two gives the better ground shows only when it is there.
-  const marks = [join(size, exact, cuts, whole(join(size, ...outlines, ...seen), true)), ...(seen.length ? [join(size, exact, cuts, whole(join(size, ...seen), false), whole(join(size, ...outlines.filter((_, n) => !traces[n])), true))] : [])];
-  const all = marks[0]!.reduce((sum, is) => sum + is, 0), last = marks.at(-1)!;
-  if (!all) return no('this place is empty or lies outside of the photo.');
-  if (all > MOST * size) return no(`it covers so much of the photo that too little is left to go on from. ${NO_WAY}`);
-  const made: { readonly picture: Pixels; readonly view: Pixels }[] = [], ways: (readonly [Mark, Way])[] = marks.map((mark) => [mark, 'foot']);
+  const free = (...of: readonly Mark[]): Mark => join(size, ...of).map((is, p) => Number(is && !stays[p])), marks = [free(exact, cuts, whole(join(size, ...outlines, ...seen), true)), ...(seen.length ? [free(exact, cuts, whole(join(size, ...seen), false), whole(join(size, ...outlines.filter((_, n) => !traces[n])), true))] : [])];
+  const area = marks[0]!.reduce((sum, is) => sum + is, 0), last = marks.at(-1)!;
+  if (!area) return no('this place is empty or lies outside of the photo.');
+  if (area > MOST * size) return no(`it covers so much of the photo that too little is left to go on from. ${NO_WAY}`);
+  const drawn: { readonly picture: Pixels; readonly view: Pixels; readonly place: Mark }[] = [], ways: (readonly [Mark, Way])[] = marks.map((mark) => [mark, 'foot']);
   if (hasMoreShade(small, last, stays)) ways.push(...marks.map((mark) => [mark, 'lit'] as const));
-  for (const [mark, way] of ways) { const picture = await filledIn(photo, small, mark, stays, way, fill, signal), view = picture && scaled(picture, PLAN); if (picture && view && !made.some((other) => isSame(other.view, view))) made.push({ picture, view }); }
-  if (!made.length) return no(`there is too little ground around it to go on from. ${NO_WAY}`);
-  const views = made.map(({ view }) => view), strange = made.length > 1 ? strangenessOf(views, changedBy(small, views, join(size, ...marks))) : [0], best = strange.reduce<number>((least, one, n) => ((one ?? Infinity) < (strange[least] ?? Infinity) ? n : least), 0);
-  return { ok: true, made: made[best]!.picture, said: `clear: ${countNoun(holesIn(marks[0]!, small.width, small.height).components.length, 'place')} filled from the ground around`, usd: 0 };
+  for (const [mark, way] of ways) { const picture = await filledIn(photo, small, mark, stays, way, fill, signal), view = picture && scaled(picture, PLAN); if (picture && view && !drawn.some((other) => isSame(other.view, view))) drawn.push({ picture, view, place: changedBy(small, [view], mark) }); }
+  if (!drawn.length) return no(`there is too little ground around it to go on from. ${NO_WAY}`);
+  const all = join(size, ...drawn.map(({ place }) => place)), says = judged(small, drawn, stays), made = drawn.map((one, n) => ({ ...one, says: says[n]! }));
+  const sound = made.filter(({ says }) => !says.faults.length);
+  if (!sound.length) return no(`${SAYS[made[0]!.says.faults[0]!.what]} ${whereIn(small, made[0]!.says.faults[0]!)}, so it was not used. ${NO_WAY}`);
+  const views = sound.map(({ view }) => view), strange = sound.length > 1 ? strangenessOf(views, all) : [0], best = sound.reduce((least, { says }, n) => { const by = says.rough - sound[least]!.says.rough; return by < -ROUGHER || (by <= ROUGHER && (strange[n] ?? Infinity) < (strange[least] ?? Infinity)) ? n : least; }, 0);
+  return { ok: true, made: sound[best]!.picture, said: `clear: ${countNoun(holesIn(marks[0]!, small.width, small.height).components.length, 'place')} filled from the ground around`, usd: 0 };
 };

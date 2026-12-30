@@ -38,13 +38,32 @@ export function stepsFrom(marked: Uint8Array, wide: number, high: number, most: 
 
 /**
  * The mark with what it left out: a sliver of the thing, the dark line under it, its narrow shadow. Beside the mark a cell goes
- * too when nothing a little farther out looks like it; what goes on out there, like the plate the thing touches, stays. Of what is named as staying only the thing's own colors go.
+ * too when nothing a little farther out looks like it; what goes on out there, like the plate the thing touches, stays. Nothing of what stays goes.
  */
 export const wholeMark = (photo: Pixels, mark: Uint8Array, stays: Uint8Array, isDrawn: boolean): Uint8Array => marked(photo, mark, stays, isDrawn).whole;
 /** Of an outline drawn by eye what is the thing itself, and no ground drawn along with it. */
 export function ownIn(photo: Pixels, mark: Uint8Array): Uint8Array {
   const { by, own, wide } = marked(photo, mark, new Uint8Array(mark.length), true);
   return mark.map((is, p) => Number(is && own[Math.floor(Math.floor(p / photo.width) / by) * wide + Math.floor((p % photo.width) / by)]));
+}
+/** So many cells' colors of a thing are asked, and a cell so far off counts as so much less alike. */
+const ASKED = 160, BESIDE = 0.1;
+/**
+ * `keep`: 1 in what was drawn around things that stay, `goes`: around what goes. Where both lie over each other a cell belongs to
+ * the one whose colors it has: a lamp's pole between the leaves of a plant. All else in `keep` stays.
+ */
+export function keptThings(photo: Pixels, keep: Uint8Array, goes: Uint8Array): Uint8Array {
+  if (!keep.some((is, p) => is && goes[p])) return keep;
+  const { height, width } = photo, by = Math.max(1, Math.round(Math.max(width, height) * OFF_DRAWN / STEPS)), { colors, high, wide } = cellsOf(photo, by), cellOf = (p: number): number => Math.floor(Math.floor(p / width) / by) * wide + Math.floor((p % width) / by);
+  const kept = new Uint8Array(wide * high), going = new Uint8Array(wide * high), thin = (list: number[]): number[] => list.filter((_, n) => n % Math.max(1, Math.ceil(list.length / ASKED)) === 0);
+  keep.forEach((is, p) => { if (is) kept[cellOf(p)] = 1; });
+  goes.forEach((is, p) => { if (is) going[cellOf(p)] = 1; });
+  const far = stepsFrom(kept.map((is, at) => is | going[at]!), wide, high, STEPS), grounds = thin([...far.keys()].filter((at) => far[at]! > 1 && far[at] !== 255));
+  const near = (at: number, list: readonly number[]): number => { const x = at % wide, y = Math.floor(at / wide); return list.reduce((best, to) => Math.min(best, apart(colors, at, to) + BESIDE * Math.hypot(x - to % wide, y - Math.floor(to / wide))), Infinity); };
+  const isThing = (at: number): boolean => near(at, grounds) > LEAST_OFF * 3, stand = thin([...kept.keys()].filter((at) => kept[at] && !going[at] && isThing(at))), go = thin([...going.keys()].filter((at) => going[at] && !kept[at] && isThing(at)));
+  // What looks like the ground there is no thing of either: it was drawn along with what goes.
+  const stays = kept.map((is, at) => Number(is && (!going[at] || (near(at, stand) < near(at, go) && near(at, stand) < near(at, grounds)))));
+  return keep.map((is, p) => Number(is && stays[cellOf(p)]));
 }
 /** Cells are square, and a straight step in a filling shows: what they added gets a round outline. */
 function rounded(cells: Uint8Array, mark: Uint8Array, width: number, by: number): Uint8Array {
@@ -87,10 +106,11 @@ function marked(photo: Pixels, mark: Uint8Array, stays: Uint8Array, isDrawn: boo
     const x = at % wide, y = (at - x) / wide, off = nearest(at, 0);
     let isBeside = false;
     for (let v = Math.max(0, y - 1); v <= Math.min(high - 1, y + 1); v += 1) for (let u = Math.max(0, x - 1); u <= Math.min(wide - 1, x + 1); u += 1) if (goes[v * wide + u] && far[v * wide + u]! < step) isBeside = true;
-    if (isBeside && off > LEAST_OFF && ((off > limit && !kept[at] && (step <= NEAR || limit <= SMOOTH) && isRest(at)) || nearest(at, 0, true) < OWN * off)) goes[at] = 1;
+    if (isBeside && !kept[at] && off > LEAST_OFF && ((off > limit && (step <= NEAR || limit <= SMOOTH) && isRest(at)) || nearest(at, 0, true) < OWN * off)) goes[at] = 1;
   });
   // The cells beside what was added show a little of it, too.
   const added = Uint8Array.from(goes, (is, at) => Number(is && !inside[at])), beside = stepsFrom(added, wide, high, 1), out = mark.slice();
   for (let p = 0; p < out.length; p += 1) { const at = Math.floor(Math.floor(p / width) / by) * wide + Math.floor((p % width) / by); if (added[at] || (beside[at] === 1 && !kept[at] && (inside[at] || far[at]! <= STEPS + 1))) out[p] = 1; }
-  return { whole: rounded(out, mark, width, by), own, by, wide };
+  const whole = rounded(out, mark, width, by);
+  return { whole: whole.map((is, p) => Number(is && !stays[p])), own, by, wide };
 }
