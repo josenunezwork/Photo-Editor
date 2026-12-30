@@ -64,10 +64,10 @@ export function talkClaude({ asker, desk, effort, env, purse }: Omit<AskOptions,
   return async ({ model, page, tools, turns }, signal) => {
     const from = Date.now(), { in: inPrice, most, name, out: outPrice } = MODELS[model], messages = await Promise.all(turns.map(messageOf)), mark = { cache_control: { type: 'ephemeral' } };
     for (const { content } of messages.filter(({ role }) => role === 'user').slice(-2)) Object.assign(content, { [content.length - 1]: { ...content.at(-1) as object, ...mark } });
-    const hold = purse.hold('claude', most), said = JSON.parse(await commandSays('node', [asker], JSON.stringify({ model: name, max_tokens: 16_000, system: [{ type: 'text', text: page, ...mark }], tools, output_config: { effort }, messages }), signal, env)) as { content?: { type: string }[]; stop?: string; usage?: Usage; none?: string; maybe?: boolean };
+    const hold = purse.hold('claude', most), said = JSON.parse(await commandSays('node', [asker], JSON.stringify({ model: name, max_tokens: 16_000, system: [{ type: 'text', text: page, ...mark }], ...(tools.length ? { tools } : {}), output_config: { effort }, messages }), signal, env)) as { content?: { type: string }[]; stop?: string; usage?: Usage; none?: string; maybe?: boolean };
     if (!said.content || !said.usage) { if (!said.maybe) hold.settle(0, { none: said.none }); throw new NoAnswer(said.none ?? 'Claude gave no answer.'); }
     const { cache_creation_input_tokens: written = 0, cache_read_input_tokens: read = 0, input_tokens: fresh, output_tokens: out } = said.usage, usd = ((fresh + written * 1.25 + read * 0.1) * inPrice + out * outPrice) / 1e6;
-    hold.settle(usd, { for: 'desk', model: name, ...said.usage });
+    hold.settle(usd, { for: tools.length ? 'desk' : 'eye', model: name, ...said.usage });
     return { blocks: said.content, usd, ms: Date.now() - from, isCut: said.stop === 'max_tokens' };
   };
 }

@@ -1,6 +1,6 @@
 /** A hard wish, done freely: the model leads one conversation with the tools of the desk until it hands something over, or the money or the time that was agreed to is used up. */
 import { NoAnswer } from '@/lib/automation/askChain/types';
-import type { Doubt, Looked } from '@/lib/automation/askLook/look';
+import type { Doubt, Finished, Looked } from '@/lib/automation/askLook/look';
 import { pairOf } from '@/lib/automation/askLook/pairs';
 import { lookHere, type LookPort } from '@/lib/automation/askRoad/overLook';
 import { askInLanes, eyesOf, type RoadEnd } from '@/lib/automation/askRoad/road';
@@ -11,6 +11,7 @@ import { resultName } from '@/lib/automation/programBox/fileNames';
 import { isRecord } from '@/lib/guards';
 
 import { Desk, type DeskJob, type DeskReply, type Shown } from './desk';
+import { EYE_PAGE, eyeAsk } from './freshEye';
 import { faultsIn } from './handOver';
 import { callsIn, textIn, withoutOld, type DeskModel, type Said, type Block, type Talk, type Tool, type ToolCall, type Turn } from './talk';
 
@@ -21,8 +22,10 @@ export interface DeskTask extends DeskJob {
   readonly model: DeskModel;
   readonly talk: Talk;
   readonly limits: DeskLimits;
-  /** Who looks at what is handed over and did not make it: in the app away from the window. */
+  /** Measures what is handed over: in the app away from the window. */
   readonly eyes?: LookPort;
+  /** One question to somebody who did not make it (freshEye.ts). Our own conversation asks its own model; without it the closer look of the road is taken. */
+  readonly freshEye?: (page: string, said: readonly Said[]) => Promise<{ readonly text: string; readonly usd: number }>;
   /** What the road before found and why it did not end well, in words. */
   readonly handed?: string;
   /** Each turn in a line, for a record. */
@@ -64,7 +67,7 @@ export interface AtDesk {
   readonly nothing: () => DeskEnd;
 }
 export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): Promise<AtDesk> {
-  const { eyes = lookHere, files, handed = '', limits, lists, memory, onStands, onTurn, photo, signal, wish } = task;
+  const { eyes = lookHere, files, freshEye, handed = '', limits, lists, memory, onStands, onTurn, photo, signal, wish } = task;
   // Whoever is asked by a photo tool or looks at the end is paid from the same money.
   const ask = askInLanes(async (one, stop) => { const got = await task.ports.ask(one, stop); usd += got.usd; return got; }, task.ports.asks), small = eyesOf(ask, signal), large = eyesOf(ask, signal, 'large');
   const desk = new Desk({ ...task, ports: { ...task.ports, ask } }), from = Date.now(), photos = files.filter(isPicture);
@@ -103,6 +106,12 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     return endOf(outcomeOf(resultsOf(pictures), 'done', 'This is the best state it had when the work was ended.'), [{ place: null, why: 'The work was ended before it was finished, so nobody has checked this state to its end.' }], true);
   };
 
+  const lookFresh = async (one: Finished, eye: NonNullable<DeskTask['freshEye']>): Promise<{ readonly looked: Pick<Looked, 'doubts' | 'name'> }> => {
+    const { read, said } = eyeAsk(wish, one);
+    // Without an answer nobody has looked: the result is not lost with it.
+    const text = await eye(EYE_PAGE, said).then((got) => { usd += got.usd; return got.text; }, (error: unknown) => { if (signal.aborted || !(error instanceof NoAnswer)) throw error; return ''; });
+    return { looked: { name: one.name, doubts: read(text) } };
+  };
   /** Hands over, or says once what a script found. */
   const finish = async (input: unknown): Promise<DeskReply | DeskEnd> => {
     const { open = '', pictures = [], say = '' } = isRecord(input) ? input : {}, wanted = (Array.isArray(pictures) ? pictures as unknown[] : []).flatMap((one) => (isRecord(one) && typeof one.kept === 'string' ? [{ kept: one.kept, as: typeof one.as === 'string' ? one.as : one.kept }] : [])), words = typeof say === 'string' ? say.trim() : '', left = typeof open === 'string' && !/^(?:none|nothing|no)?\.?$/iu.test(open.trim()) ? open.trim() : '';
@@ -119,7 +128,7 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     // Looked at already, and nobody pays for that twice.
     if (isSame && last) { const best = tried.reduce((one, other) => (other.weight <= one.weight ? other : one)); return endOf(best.outcome, best.told); }
     const outcome = outcomeOf(results, 'done', words), { faults, finished, given } = await faultsIn(outcome, { wish, files, photo, lists, memory, compare: (...all) => eyes.compare(all, signal) }), never = faults.find((one) => one.never), canGoBack = !isLast && backs < MOST_BACK && share() < ROOM;
-    const looked = never ? [] : await Promise.all(finished.slice(0, MOST_LOOKED_AT).map((one) => eyes.over({ wish, one, known: one.known, pictures: finished.length, given, canMend: false }, small, large, signal)));
+    const looked = never ? [] : await Promise.all(finished.slice(0, MOST_LOOKED_AT).map((one) => (freshEye ? lookFresh(one, freshEye) : eyes.over({ wish, one, known: one.known, pictures: finished.length, given, canMend: false }, small, large, signal))));
     const seen = looked.flatMap(({ looked: { doubts, name } }) => (doubts ?? []).map((one) => ({ name, one }))), told: Doubt[] = [...faults.map(({ why }) => ({ place: null, why })), ...seen.map(({ one }) => one), ...(left ? [{ place: null, why: left }] : [])];
     onTurn?.(`  handed in: ${told.map(({ place, why }) => `${place ? `${boxText(place.box)} ` : ''}${why}`).join(' | ').slice(0, 900) || 'nothing found'}`);
     if (!never) tried.push({ outcome, told, weight: told.reduce((sum, one) => sum + weightOf(one), 0) });
@@ -174,7 +183,9 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
 export const lineOf = (blocks: readonly Block[]): string => `${textIn(blocks).replace(/\s+/gu, ' ').slice(0, 400)}${callsIn(blocks).map(({ input, name }) => ` [${name} ${JSON.stringify(input).slice(0, name === 'run' ? 160 : 400)}]`).join('')}`;
 
 export async function takeDesk(task: DeskTask): Promise<DeskEnd> {
-  const { model, onTurn, page, signal, talk } = task, desk = await atDesk(task);
+  const { model, onTurn, page, signal, talk } = task;
+  const freshEye: DeskTask['freshEye'] = async (eyePage, said) => { const { blocks, usd } = await talk({ page: eyePage, tools: [], turns: [{ by: 'desk', said, replies: [] }], model }, signal); return { text: textIn(blocks), usd }; };
+  const desk = await atDesk({ freshEye, ...task });
   let turns: readonly Turn[] = [{ by: 'desk', replies: [], said: desk.first }], wordless = 0;
   for (let count = 0; count < MOST_TURNS; count += 1) {
     signal.throwIfAborted();
