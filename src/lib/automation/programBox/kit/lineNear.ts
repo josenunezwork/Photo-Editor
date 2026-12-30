@@ -22,7 +22,7 @@ export function linesIn(isOff: Uint8Array, width: number, height: number, high: 
   // Letters beside each other at one height are one line.
   const lines: Piece[][] = [];
   for (const one of large.sort((a, b) => a.left - b.left)) {
-    const near = lines.filter((line) => line.some((each) => overlap(each, one) > Math.min(highOf(each), highOf(one)) * 0.55 && highOf(one) < highOf(each) * 2.4 && highOf(each) < highOf(one) * 2.4 && gap(each, one) < Math.max(highOf(each), highOf(one)) * 1.6)), joined = [one, ...near.flat()];
+    const near = lines.filter((line) => line.some((each) => overlap(each, one) > Math.min(highOf(each), highOf(one)) * 0.55 && highOf(one) < highOf(each) * 2.4 && highOf(each) < highOf(one) * 2.4 && gap(each, one) < Math.max(highOf(each), highOf(one)) * 2.3)), joined = [one, ...near.flat()];
     for (const line of near) lines.splice(lines.indexOf(line), 1);
     lines.push(joined);
   }

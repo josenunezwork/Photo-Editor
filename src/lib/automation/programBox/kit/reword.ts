@@ -130,6 +130,8 @@ export function reword(photo: Picture, where: readonly number[] | readonly (read
   const looked = (turn: number, slant: number, bend = 0): Look => { const level = levelled(photo0, middle, length, tallSaid, turn, slant, longer, bend); return { level, slant, turn, line: found(level.picture, level.box, old.trim(), letters, !text.trim()) }; };
   let best = looked(lean.turn, lean.slant);
   const better = (turn: number, slant: number, bend = 0): void => { const other = looked(turn, slant, bend); if (other.line.off < best.line.off + (slant === best.slant ? 0.01 : -0.01)) best = other; };
+  // The edge of a thing close by can look like a row of letters.
+  if (best.line.off > SURE && lean.turn) better(0, 0);
   // Strokes tell less than lines: letters may as well stand upright on their line, or in the photo.
   for (const slant of [0, -lean.turn]) if (best.line.off > 0.3 && Math.abs(slant - lean.slant) > 3) better(best.turn, slant);
   // A few letters alone do not tell how they lean by their rows, but by their tops and feet, once they are found. On a jar they stand on a bow, too.
@@ -216,8 +218,8 @@ function rewordLevel(of: Picture, { beside, letters: pieces, line: { bottom: b, 
 
   const { scale } = best, stretch = held(best.stretch, 0.8, 1.25), made = lineOf(best.type, text, best.space, best.isSmall, best.word);
   if (!made) throw new Error(`${CALL}: the new words have nothing to print.`);
-  // Set as the lines above and below it are: on one middle, or from one edge.
-  const offBy = (at: (box: Box) => number, own: number): number => Math.min(Infinity, ...beside.filter((line) => line.right - line.left > high * 2).map((line) => Math.abs(at(line) - own))), atMiddle = offBy(({ left, right }) => (left + right) / 2, x0 + (il + ir) / 2), atLeft = offBy(({ left }) => left, x0 + il), atRight = offBy(({ right }) => right, x0 + ir);
+  // Set as the line next to it is: on one middle, or from one edge.
+  const middleOf = ({ bottom, top }: Box): number => (top + bottom) / 2, [next] = beside.filter((line) => line.right - line.left > high * 2).sort((one, other) => Math.abs(middleOf(one) - (t + b) / 2) - Math.abs(middleOf(other) - (t + b) / 2)), offBy = (at: (box: Box) => number, own: number): number => (next ? Math.abs(at(next) - own) : Infinity), atMiddle = offBy(({ left, right }) => (left + right) / 2, x0 + (il + ir) / 2), atLeft = offBy(({ left }) => left, x0 + il), atRight = offBy(({ right }) => right, x0 + ir);
   const align = how.align ?? (Math.min(atLeft, atRight) < high * 0.15 && atMiddle > high * 0.6 ? (atLeft <= atRight ? 'left' : 'right') : 'center');
   let shift = 0, tight = 1, tall = made.height * scale, long = made.width * scale * stretch;
   // Both lines stand on one foot line, whatever hangs below it.
