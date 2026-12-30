@@ -426,7 +426,7 @@ function mismatchUnderClippedReference(refR: number, refG: number, refB: number,
 
 /**
  * Light of the blown highlights on the coarse grid, read from the darker shots and carried on to where none of them
- * shows it: past the border of a shot that moved, and under something that moved. Null when no darker shot helps.
+ * shows it: past the border of a shot that moved, and under something that moved. The fourth plane says how near that light was seen. Null when no darker shot helps.
  */
 function buildHighlightLight(
   images: readonly RgbaImage[],
@@ -447,6 +447,7 @@ function buildHighlightLight(
   const step = Math.max(1, scale >> 1);
   const sums = [0, 1, 2].map(() => new Float32Array(cw * ch));
   const known = new Uint8Array(cw * ch);
+  const blown = new Uint8Array(cw * ch);
   for (let ci = 0; ci < known.length; ci += 1) {
     const cx = ci % cw, cy = (ci / cw) | 0;
     let n = 0;
@@ -455,6 +456,7 @@ function buildHighlightLight(
         const p = (y * width + x) * 4;
         const refR = refD[p]!, refG = refD[p + 1]!, refB = refD[p + 2]!;
         if (refD[p + 3]! < 128 || Math.max(refR, refG, refB) < 246) continue;
+        blown[ci] = 1;
         for (const k of darker) {
           const d = images[k]!.data, lut = predSrgbLuts[k]!, lg = linGains[k]!;
           const rb = d[p]!, gb = d[p + 1]!, bb = d[p + 2]!;
@@ -470,7 +472,27 @@ function buildHighlightLight(
     for (const sum of sums) sum[ci]! /= n;
   }
   if (!known.includes(1)) return null;
-  return sums.map((data) => fillHiddenPlane({ width: cw, height: ch, data }, known).data);
+  // Light travels freely inside one blown area and fades over a hand's shake outside it, so a gloss spot does not
+  // take the color of a lamp at the other side of the photo.
+  const near = Float32Array.from(known);
+  const reach = Math.ceil(Math.max(cw, ch) / 30);
+  let frontier = Array.from(known.keys()).filter((ci) => known[ci] === 1);
+  for (let far = 0; far < reach && frontier.length > 0; far += 1) {
+    const outside: number[] = [];
+    for (let i = 0; i < frontier.length; i += 1) {
+      const ci = frontier[i]!, cx = ci % cw;
+      for (const next of [cx > 0 ? ci - 1 : -1, cx < cw - 1 ? ci + 1 : -1, ci - cw, ci + cw]) {
+        if (next < 0 || next >= near.length || near[next]! > 0) continue;
+        if (blown[next]) { near[next] = 1 - far / reach; frontier.push(next); } else outside.push(next);
+      }
+    }
+    frontier = outside.filter((ci) => {
+      if (near[ci]! > 0) return false;
+      near[ci] = 1 - (far + 1) / reach;
+      return true;
+    });
+  }
+  return [...sums.map((data) => fillHiddenPlane({ width: cw, height: ch, data }, known).data), near];
 }
 
 function fuseExposureBracketLinear(images: readonly RgbaImage[], bracket: BracketInfo, rawStrength: number): RgbaImage {
@@ -671,7 +693,7 @@ function fuseExposureBracketLinear(images: readonly RgbaImage[], bracket: Bracke
         const cx0 = cx0Col[x]!, cx1 = cx1Col[x]!, fx = fxCol[x]!;
         const light = (plane: Float32Array) => (plane[cRow0 + cx0]! * (1 - fx) + plane[cRow0 + cx1]! * fx) * ify
           + (plane[cRow1 + cx0]! * (1 - fx) + plane[cRow1 + cx1]! * fx) * fy;
-        const hR = light(highlightLight[0]!), hG = light(highlightLight[1]!), hB = light(highlightLight[2]!);
+        const hR = light(highlightLight[0]!), hG = light(highlightLight[1]!), hB = light(highlightLight[2]!), near = light(highlightLight[3]!);
         const lg = linGains[refIdx]!;
         const lr = lg[refR]!, lgg = lg[refG]!, lb = lg[refB]!;
         let shown = 0, around = 0;
@@ -680,9 +702,9 @@ function fuseExposureBracketLinear(images: readonly RgbaImage[], bracket: Bracke
         if (refB < 245) { shown += lb; around += hB; }
         const s = around > 1e-6 ? shown / around : 1;
         const w = 0.2 * (1 - refU) * (1 - seenDarker);
-        sR += (refR < 245 ? lr : Math.max(lr, hR * s)) * w;
-        sG += (refG < 245 ? lgg : Math.max(lgg, hG * s)) * w;
-        sB += (refB < 245 ? lb : Math.max(lb, hB * s)) * w;
+        sR += (refR < 245 ? lr : lr + Math.max(0, hR * s - lr) * near) * w;
+        sG += (refG < 245 ? lgg : lgg + Math.max(0, hG * s - lgg) * near) * w;
+        sB += (refB < 245 ? lb : lb + Math.max(0, hB * s - lb) * near) * w;
         sA += refA * w;
         sW += w;
       }

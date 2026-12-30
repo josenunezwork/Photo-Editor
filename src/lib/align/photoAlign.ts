@@ -46,9 +46,11 @@ function extractPatch(img: RgbaImage, x0: number, y0: number, w: number, h: numb
   return outline ? gradientMagData({ data: out, width: w, height: h }) : blur5({ data: out, width: w, height: h }).data;
 }
 
+const TILT_HOLD = 5;
+
 export function refineHomographySubpixel(
   refImg: RgbaImage, srcImg: RgbaImage, initBackH: Homography,
-  inliersRef: readonly { readonly x: number; readonly y: number }[], outline = false, similarityOnly = false,
+  inliersRef: readonly { readonly x: number; readonly y: number }[], outline = false, similarityOnly = false, tiltPerShift: number | null = null,
 ): Homography {
   const { width: rW, height: rH } = refImg, { width: sW, height: sH } = srcImg;
   const side = Math.max(24, Math.min(64, Math.floor(Math.min(rW, rH) / 6))), half = side >> 1;
@@ -129,6 +131,18 @@ export function refineHomographySubpixel(
       p.bias = Math.max(-0.6, Math.min(0.6, sR / n - p.gain * (sS / n)));
     }
   };
+  // A camera that turns hardly stretches the photo, and tilts it in step with how far it shifts.
+  // Where a shot shows too few edges to tell, the fit keeps to that; clear edges outweigh it.
+  const hold = tiltPerShift === null ? 0 : TILT_HOLD, perShift = tiltPerShift ?? 0;
+  const tiltTerms = (vec: Float64Array): readonly (readonly [number, readonly (readonly [number, number])[]])[] => {
+    const a = vec[0]! * invR, b = vec[3]! * invR, tx = vec[2]! * invR, ty = vec[5]! * invR;
+    return [
+      [a - vec[4]! * invR, [[0, invR], [4, -invR]]],
+      [vec[1]! * invR + b, [[1, invR], [3, invR]]],
+      [vec[6]! + perShift * (a * tx + b * ty), [[6, 1], [2, perShift * invR]]],
+      [vec[7]! + perShift * (a * ty - b * tx), [[7, 1], [5, perShift * invR]]],
+    ];
+  };
   const evalCost = (vec: Float64Array, s2: number) => {
     let sum = 0, n = 0;
     for (const p of patches) for (let py = 2; py < p.rh - 2; py += 2) for (let px = 2; px < p.rw - 2; px += 2) {
@@ -141,7 +155,7 @@ export function refineHomographySubpixel(
       const r = p.gain * sv + p.bias - rv;
       sum += Math.log(1 + (r * r) / s2); n += 1;
     }
-    return n > 64 ? sum / n : Infinity;
+    return n > 64 ? sum / n + (hold * tiltTerms(vec).reduce((t, [value]) => t + value * value, 0)) / s2 : Infinity;
   };
 
   fitPhotometry(h);
@@ -177,6 +191,10 @@ export function refineHomographySubpixel(
       }
     }
     if (cnt < 256) break;
+    if (hold > 0) for (const [value, parts] of tiltTerms(h)) for (const [i, a] of parts) {
+      gr[i] = gr[i]! - hold * cnt * a * value;
+      for (const [j, b] of parts) if (j >= i) Hm[i * dof + j] = Hm[i * dof + j]! + hold * cnt * a * b;
+    }
     for (let i = 0; i < dof; i += 1) { for (let j = 0; j < i; j += 1) Hm[i * dof + j] = Hm[j * dof + i]!; Hm[i * dof + i] = Hm[i * dof + i]! * (1 + lambda) + 1e-7; }
     const d = solveLinearSystem(Hm, gr, dof);
     if (!d) break;
@@ -422,7 +440,7 @@ export function alignForPhotographicMerge(
         getPrepared(movIdx, mov),
         { minOverlap: 0.35, refineSubpixel: true },
       ),
-      refineSubpixel: (ref, mov, initBackH) => refineHomographySubpixel(ref, mov, initBackH, [], false, false),
+      refineSubpixel: (ref, mov, initBackH, edgePoints, tiltPerShift) => refineHomographySubpixel(ref, mov, initBackH, edgePoints, false, false, tiltPerShift),
       onProgress: opts.onProgress,
       releaseInput: opts.releaseInput,
     });

@@ -9,7 +9,7 @@
  * Pure math, zero DOM/React dependencies. Pinned to `menu-rare-photographic-merge`.
  */
 
-import { invertHomography, type Homography } from '@/lib/homography';
+import { applyHomography, invertHomography, type Homography } from '@/lib/homography';
 import { selectMiddleExposureIndex } from '@/lib/pixelOps/exposureFusion';
 import { SRGB_TO_LIN } from '@/lib/pixelOps/imagePyramid';
 import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
@@ -25,6 +25,9 @@ import {
 } from './ngfSimilarityAlign';
 
 const ALIGN_WORK_MAX_EDGE = 720;
+const TILT_WORK_MAX_EDGE = 360;
+/** Beyond a tenth of the long side a fit can look settled and still be many pixels off. */
+const MAX_MOVE = 0.1;
 
 /** Fast strided 2x2-sample box downsample centered symmetrically on each cell (`< 45 ms` at 24 MP). */
 export function downsampleForExposureAlign(src: RgbaImage, maxLongEdge = ALIGN_WORK_MAX_EDGE): RgbaImage {
@@ -85,6 +88,52 @@ function buildExposureNgfPyramid(img: RgbaImage): readonly NgfLevel[] {
     minNormSq: 0.14,
     evenGradSample: true,
   }));
+}
+
+interface EdgePoint { readonly x: number; readonly y: number }
+
+/** Where the reference has its clearest edges, strongest first, as shares of its width and height. */
+function strongestEdges(pyramid: readonly NgfLevel[]): readonly EdgePoint[] {
+  const { width, height, gx, gy, samples } = pyramid[pyramid.length - 1]!;
+  const strength = (i: number) => gx[i]! * gx[i]! + gy[i]! * gy[i]!;
+  return Array.from(samples).sort((a, b) => strength(b) - strength(a))
+    .map((i) => ({ x: ((i % width) + 0.5) / width, y: (Math.floor(i / width) + 0.5) / height }));
+}
+
+/** The reference's edges that this shot shows too, neither blown nor black: next to blown white an edge seems to move. */
+function pickSharedEdges(edges: readonly EdgePoint[], ref: RgbaImage, mov: RgbaImage, backH: Homography): readonly EdgePoint[] {
+  const isShown = (img: RgbaImage, x: number, y: number) => {
+    const i = (Math.round(y) * img.width + Math.round(x)) * 4;
+    const light = Math.max(img.data[i] ?? 0, img.data[i + 1] ?? 0, img.data[i + 2] ?? 0);
+    return light > 14 && light < 246;
+  };
+  return edges.filter((p) => {
+    const at = applyHomography(backH, { x: p.x * ref.width - 0.5, y: p.y * ref.height - 0.5 });
+    return at !== null && at.x >= 0 && at.y >= 0 && at.x < mov.width - 1 && at.y < mov.height - 1
+      && isShown(ref, p.x * ref.width - 0.5, p.y * ref.height - 0.5) && isShown(mov, at.x, at.y);
+  });
+}
+
+/** How far the farthest corner lands from where it was, as a share of the long side. */
+function measureCornerStep(from: Homography, to: Homography, mov: RgbaImage, ref: RgbaImage): number {
+  const steps = [[0, 0], [ref.width, 0], [0, ref.height], [ref.width, ref.height]].map(([x, y]) => {
+    const a = applyHomography(from, { x: x!, y: y! }), b = applyHomography(to, { x: x!, y: y! });
+    return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : Infinity;
+  });
+  return Math.max(...steps) / Math.max(mov.width, mov.height);
+}
+
+/** How much the photo tilts for each bit it shifts when this camera turns (large for a wide lens), or null when it hardly moved. */
+function measureTiltPerShift(backH: Homography, ref: RgbaImage, mov: RgbaImage): number | null {
+  const cx = ref.width / 2, cy = ref.height / 2, half = Math.hypot(cx, cy);
+  const w = backH[6] * cx + backH[7] * cy + backH[8];
+  const tx = ((backH[0] * cx + backH[1] * cy + backH[2]) / w - mov.width / 2) / half;
+  const ty = ((backH[3] * cx + backH[4] * cy + backH[5]) / w - mov.height / 2) / half;
+  const shift = tx * tx + ty * ty;
+  if (shift < 2.5e-6) return null;
+  const a = backH[0] / w, b = backH[3] / w;
+  const tilt = -half * (backH[6] * (a * tx + b * ty) + backH[7] * (a * ty - b * tx)) / (w * shift);
+  return Math.max(0, Math.min(2, tilt));
 }
 
 function alignExposurePyramids(pyrA: readonly NgfLevel[], pyrB: readonly NgfLevel[]) {
@@ -245,7 +294,7 @@ export function alignExposureBracketStack(
   opts: {
     readonly layerNames?: readonly string[];
     readonly fallbackAlignPair?: (refIdx: number, movIdx: number, ref: RgbaImage, mov: RgbaImage) => { readonly aligned: boolean; readonly backwardH: Homography; readonly isIdentity: boolean };
-    readonly refineSubpixel?: (ref: RgbaImage, mov: RgbaImage, initBackH: Homography) => Homography;
+    readonly refineSubpixel: (ref: RgbaImage, mov: RgbaImage, initBackH: Homography, edgePoints: readonly EdgePoint[], tiltPerShift: number | null) => Homography;
     readonly onProgress?: (fraction: number, step: string) => void;
     readonly releaseInput?: (index: number) => void;
   },
@@ -324,51 +373,71 @@ export function alignExposureBracketStack(
     }
   }
 
+  const refImg = images[refIdx]!, sRef = smalls[refIdx]!;
+  const keptImages = new Map<number, RgbaImage>([[refIdx, refImg]]);
+  const edges = strongestEdges(pyramids[refIdx]!);
+  // The shot that shows the most tells how this camera tilts; a mostly white one could not.
+  const clearestFirst = [...pairMap]
+    .map(([i, entry]) => ({ i, entry, shared: pickSharedEdges(edges, sRef, smalls[i]!, entry.smallBackH) }))
+    .sort((a, b) => b.shared.length - a.shared.length);
+  let tiltPerShift: number | null = null;
+  let warpedDone = 0;
+  for (const { i, entry, shared } of clearestFirst) {
+    const src = images[i]!, sMov = smalls[i]!;
+    warpedDone += 1;
+    opts.onProgress?.(0.18 + (0.54 * warpedDone) / Math.max(1, clearestFirst.length), `Lining up shot ${warpedDone + 1} of ${clearestFirst.length + 1}…`);
+    let fullBackH = IDENTITY_HOMOGRAPHY;
+    if (!entry.isIdentity) {
+      // A turned camera also tilts the picture, by many pixels in the corners of a large photo: a tiny copy finds
+      // most of that, the full photo the rest.
+      const tRef = downsampleForExposureAlign(sRef, TILT_WORK_MAX_EDGE);
+      const tMov = downsampleForExposureAlign(sMov, TILT_WORK_MAX_EDGE);
+      let tilted = rescaleHomography(entry.smallBackH, sRef.width, sRef.height, sMov.width, sMov.height, tRef.width, tRef.height, tMov.width, tMov.height);
+      const middle = applyHomography(tilted, { x: tRef.width / 2, y: tRef.height / 2 });
+      if (!middle || Math.hypot(middle.x - tMov.width / 2, middle.y - tMov.height / 2) > MAX_MOVE * Math.max(tMov.width, tMov.height)) continue;
+      const pointsAt = (size: RgbaImage) => shared.map((p) => ({ x: p.x * size.width, y: p.y * size.height }));
+      // Each pass reaches a few percent of the photo. A right fit stands still after that; one that keeps moving, or
+      // that the full photo still pulls far, is wrong, and that shot is left out.
+      let step = 1;
+      for (let pass = 0; pass < 5 && step > 0.003; pass += 1) {
+        const next = opts.refineSubpixel(tRef, tMov, tilted, pointsAt(tRef), tiltPerShift);
+        step = measureCornerStep(tilted, next, tMov, tRef);
+        tilted = next;
+      }
+      if (step > 0.003) continue;
+      const start = rescaleHomography(tilted, tRef.width, tRef.height, tMov.width, tMov.height, refImg.width, refImg.height, src.width, src.height);
+      const scaled = opts.refineSubpixel(refImg, src, start, pointsAt(refImg), tiltPerShift);
+      if (measureCornerStep(start, scaled, src, refImg) > 0.006) continue;
+      const fwd = invertHomography(scaled);
+      if (!fwd || !isSaneHomography(fwd, src.width, src.height, refImg.width, refImg.height)) continue;
+      tiltPerShift ??= measureTiltPerShift(scaled, refImg, src);
+      fullBackH = scaled;
+    }
+    const isId = src.width === refImg.width && src.height === refImg.height && maxCornerDisplacement(fullBackH, refImg.width, refImg.height) < 0.08;
+    keptImages.set(i, isId ? src : warpRgbaFast(src, refImg.width, refImg.height, fullBackH));
+    opts.releaseInput?.(i);
+  }
+
   const keptIndices: number[] = [];
   const excludedIndices: number[] = [];
   for (let i = 0; i < count; i += 1) {
-    if (i === refIdx || pairMap.has(i)) keptIndices.push(i);
+    if (keptImages.has(i)) keptIndices.push(i);
     else excludedIndices.push(i);
   }
 
+  for (const i of excludedIndices) opts.releaseInput?.(i);
   if (keptIndices.length < 2) {
-    for (let i = 0; i < count; i += 1) if (i !== refIdx) opts.releaseInput?.(i);
     const notice = 'These photos do not show the same scene, so nothing was merged.';
     return { referenceIndex: 0, images: [images[refIdx]!], keptIndices: [refIdx], excludedIndices, alignedCount: 0, unalignedIndices: excludedIndices, notice };
-  }
-
-  const refImg = images[refIdx]!, sRef = smalls[refIdx]!;
-  const keptImages: RgbaImage[] = [];
-  let warpedDone = 0;
-  for (let i = 0; i < count; i += 1) {
-    if (i === refIdx) { keptImages.push(refImg); continue; }
-    const entry = pairMap.get(i);
-    if (!entry) { opts.releaseInput?.(i); continue; }
-    const src = images[i]!, sMov = smalls[i]!;
-    warpedDone += 1;
-    opts.onProgress?.(0.18 + (0.54 * warpedDone) / Math.max(1, keptIndices.length - 1), `Lining up shot ${warpedDone + 1} of ${keptIndices.length}…`);
-    let fullBackH = IDENTITY_HOMOGRAPHY;
-    if (!entry.isIdentity) {
-      const smallBackH = opts.refineSubpixel ? opts.refineSubpixel(sRef, sMov, entry.smallBackH) : entry.smallBackH;
-      let scaled = rescaleHomography(smallBackH, sRef.width, sRef.height, sMov.width, sMov.height, refImg.width, refImg.height, src.width, src.height);
-      if (opts.refineSubpixel) {
-        scaled = opts.refineSubpixel(refImg, src, scaled);
-      }
-      const fwd = invertHomography(scaled);
-      if (fwd && isSaneHomography(fwd, src.width, src.height, refImg.width, refImg.height)) fullBackH = scaled;
-    }
-    const isId = src.width === refImg.width && src.height === refImg.height && maxCornerDisplacement(fullBackH, refImg.width, refImg.height) < 0.08;
-    keptImages.push(isId ? src : warpRgbaFast(src, refImg.width, refImg.height, fullBackH));
-    opts.releaseInput?.(i);
   }
 
   const notice = excludedIndices.length > 0 ? formatExcludedNames(excludedIndices, opts.layerNames) : undefined;
   return {
     referenceIndex: keptIndices.indexOf(refIdx),
-    images: keptImages,
+    images: keptIndices.map((i) => keptImages.get(i)!),
     keptIndices,
     excludedIndices,
-    alignedCount: keptImages.length - 1,
+    alignedCount: keptIndices.length - 1,
     unalignedIndices: excludedIndices,
     ...(notice ? { notice } : {}),
   };
