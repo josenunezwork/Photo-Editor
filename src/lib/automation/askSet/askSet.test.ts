@@ -100,6 +100,15 @@ describe('one sentence for a whole set', () => {
     const { rows } = await runSet(job, 'page', { ...ports, look }, on());
     expect(rows[0]).toMatchObject({ state: 'check', why: 'only the print on its cover was cut out' }); expect(looks).toBe(2);
   });
+  it('looks twice at a new cut before it is called good, and makes nothing of one with a fault', async () => {
+    const own = ({ for: what }: SetAsk): string | undefined => (what === 'own' ? '{"box": [1, 1, 7, 7]}' : undefined), few = { ...job, files: files.slice(0, 3) }, run = async (says: (looks: readonly boolean[]) => boolean): Promise<{ looks: boolean[]; ran: string[]; state: string }> => {
+      const { ports, ran } = desk({ ask: own }), looks: boolean[] = [], look: SetPorts['look'] = (all, _signal, isAgain = false) => Promise.resolve(all.map(({ name, own: how }) => { if (how) looks.push(isAgain); return { wrong: name === '1.jpg' && (!how || says(looks)) ? 'the handle is missing' : null, isMended: false }; }));
+      const { rows } = await runSet(few, 'page', { ...ports, look }, on());
+      return { looks, ran, state: rows[0]!.state };
+    };
+    expect(await run(() => false)).toMatchObject({ looks: [false, true], ran: ['1.jpg', '2.jpg', '3.jpg', '1.jpg'], state: 'good' });
+    expect(await run((looks) => looks.length === 2)).toMatchObject({ looks: [false, true], ran: ['1.jpg', '2.jpg', '3.jpg'], state: 'check' });
+  });
   it('shows the person a cut made along the color of its ground, though both looks like it', async () => {
     const { ports } = desk({ know: { '3.jpg': { doubt: BY_GROUND } } });
     expect((await runSet(job, 'page', ports, on())).rows.map(({ state }) => state)).toEqual(['good', 'good', 'check', 'good', 'good']);

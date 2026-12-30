@@ -203,8 +203,9 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
     if (!said || !('own' in said)) { if (!made.has(name)) leave.set(name, said?.leave ?? why); return; }
     // A box for one thing among others stays until another one is given; that one gets room around it, or it would come to the same.
     const was = firstOwns.get(name), own = said.own.box ? said.own : { ...was, ...said.own }, isNewCut = Boolean((own.box && own.box !== was?.box) || (own.even && !was?.even) || (own.solid && !was?.solid));
-    // Where the look at the cut has named the fault and the cut stays, nothing that is made of it can come out better: it is neither made nor asked about again.
-    if (!isNewCut && flaws.get(name) && made.has(name) && (seen.get(name)?.bad ?? 3) < 3) return;
+    // Where the look at the cut names a fault, nothing that is made of it can come out better than what is there: it is neither made nor asked about.
+    const isInVain = (): boolean => Boolean(flaws.get(name)) && made.has(name) && (seen.get(name)?.bad ?? 3) < 3;
+    if (!isNewCut && isInVain()) return;
     owns.set(name, own); firstKnown.set(name, known.get(name)!);
     if (own.box || own.even || own.solid) {
       const now = await inCut(() => { isStopped(); return ports.know(name, own, signal); });
@@ -214,6 +215,7 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
     }
     // Only another cut can be without the fault that was seen: the same one, asked about again, is right by luck alone. For the same reason a new one has to pass twice.
     if (isNewCut) { await lookAtCuts([name]); if (flaws.get(name) === null) await lookAtCuts([name], true); }
+    if (isInVain()) { back(name); return; }
     const one = await inMake(() => run(program, name));
     if (!one.made) { second.set(name, one.why); back(name); return; }
     remade.set(name, one);
