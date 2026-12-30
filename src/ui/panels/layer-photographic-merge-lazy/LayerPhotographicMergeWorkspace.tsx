@@ -1,9 +1,9 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Grip, Layers, SunMedium, Users, X } from 'lucide-react';
 import { Aperture } from '@/ui/icons/moreIcons';
 
-import { multiLayerMergeMaxInputs, multiLayerMergeMinInputs, type MultiLayerMergeKind } from '@/lib/multiLayerMerge';
+import { DEFAULT_EXPOSURE_FUSION_STRENGTH, multiLayerMergeMaxInputs, multiLayerMergeMinInputs, type MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { useEditorStore } from '@/state/editorStore';
 import type { LayerReviewPhase } from '@/ui/panels/useLayerReview';
@@ -18,6 +18,7 @@ import { DialogChoiceCards, DialogPreviewStrip, type DialogChoice } from '@/ui/p
 import { IconButton } from '@/ui/primitives/IconButton';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { Tooltip } from '@/ui/primitives/Tooltip';
+import { ExposureFusionPreview } from './ExposureFusionPreview';
 import type { LayerPhotographicMergeReview } from './layerPhotographicMergeReviewModel';
 import { LAYER_PHOTOGRAPHIC_MERGE_REVIEW_COPY as COPY } from './layerPhotographicMergeReviewCopy';
 
@@ -29,7 +30,7 @@ export interface LayerPhotographicMergeWorkspaceProps {
   readonly message: string;
   readonly bindContent: (node: HTMLElement | null) => void;
   readonly onPresent: () => boolean;
-  readonly onApply: (kind: MultiLayerMergeKind) => void;
+  readonly onApply: (kind: MultiLayerMergeKind, strength?: number) => void;
   readonly onClose: () => void;
   readonly onRefresh: () => void;
 }
@@ -44,12 +45,19 @@ const KIND_ICON = {
 } as const;
 const ALL_KINDS: readonly MultiLayerMergeKind[] = ['exposure-fusion', 'focus-stack', 'take-people-away', 'less-noise'];
 
-/** Browsing and changing the draft never loads a kernel, reads pixels or changes selection; thumbnails are the Layers panel's published ones. */
+/**
+ * Review workspace for Photographic Merge. Browsing never writes History or changes selection;
+ * Exposure Fusion builds a cancellable, downsampled off-thread preview, while other merge types
+ * read no pixels until Apply.
+ */
 export function LayerPhotographicMergeWorkspace({ review, documentName, phase, message, bindContent, onPresent, onApply, onClose, onRefresh }: LayerPhotographicMergeWorkspaceProps) {
   const [kind, setKind] = useState<MultiLayerMergeKind>(() => (
     ALL_KINDS.find((k) => review.proposals[k] !== null && !review.memoryBlockedByKind[k]) ?? 'exposure-fusion'
   ));
+  const [exposureStrengthPct, setExposureStrengthPct] = useState(() => Math.round(DEFAULT_EXPOSURE_FUSION_STRENGTH * 100));
+  const [exposureUnmatched, setExposureUnmatched] = useState(false);
   const [page, setPage] = useState(0);
+  const memberIds = useMemo(() => review.members.map((member) => member.id), [review.members]);
   const contentRef = useRef<HTMLElement | null>(null);
   const composingRef = useRef(false);
   const fieldId = useId();
@@ -60,8 +68,9 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
   const kindMemoryBlocked = review.memoryBlockedByKind[kind];
   const start = page * PAGE_SIZE, end = Math.min(review.members.length, start + PAGE_SIZE);
   const refreshable = phase === 'refused' || phase === 'retired';
-  const blocked = !enabled || Boolean(review.reason) || !proposal || kindMemoryBlocked;
-  const closeLabel = phase === 'running' ? WORKFLOW.cancel : WORKFLOW.close;
+  const isExposureFusion = kind === 'exposure-fusion';
+  const blocked = !enabled || Boolean(review.reason) || !proposal || kindMemoryBlocked || (isExposureFusion && exposureUnmatched);
+  const closeLabel = phase === 'running' || (isExposureFusion && !settled) ? WORKFLOW.cancel : WORKFLOW.close;
   const statusId = fieldId + '-status';
   const primaryRef = useRef<HTMLButtonElement>(null);
   // The merge button leaves with the outcome; focus moves to the button that replaces it, but never from elsewhere.
@@ -102,12 +111,14 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
   // While something blocks the merge, only what to fix is listed: a promised result would contradict it.
   const facts: DialogFact[] = review.reason || !proposal || kindMemoryBlocked
     ? review.members.filter((member) => member.block).map((member): DialogFact => ({ label: COPY.blockedRow(member.path, member.block!), tone: 'danger' }))
-    : [
-      { label: COPY.name(proposal.name, proposal.above), tone: 'success' },
-      ...(proposal.parent === COPY.root ? [] : [{ label: COPY.parent(proposal.parent), tone: 'muted' as const }]),
-      { label: COPY.dimensions(review.width, review.height), tone: 'muted' },
-      { label: COPY.sources, tone: 'success' },
-    ];
+    : isExposureFusion && exposureUnmatched
+      ? []
+      : [
+        { label: COPY.name(proposal.name, proposal.above), tone: 'success' },
+        ...(proposal.parent === COPY.root ? [] : [{ label: COPY.parent(proposal.parent), tone: 'muted' as const }]),
+        { label: COPY.dimensions(review.width, review.height), tone: 'muted' },
+        { label: COPY.sources, tone: 'success' },
+      ];
   const factsHeading = review.reason || !proposal || kindMemoryBlocked ? COPY.toFix : COPY.placement;
   const status = message || review.reason || kindNotice || '';
   const statusTone = phase === 'running' ? 'bg-control-fill' : 'bg-warn-surface';
@@ -145,7 +156,7 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
             <IconButton label={closeMeta.ariaLabel} onClick={close} size="sm"><X aria-hidden="true" className="h-4 w-4" /></IconButton>
           </Tooltip>
         </div>
-        <div className={DIALOG_BODY_CLASS + ' space-y-4 pt-1'}>
+        <div className={DIALOG_BODY_CLASS + ' space-y-2.5 pt-1 [@media(max-height:779px)]:space-y-2'}>
           <section aria-labelledby={fieldId + '-members'} className="space-y-2">
             <h3 className={DIALOG_SECTION_LABEL_CLASS + ' break-words normal-case tracking-normal'} id={fieldId + '-members'}>
               {COPY.strip(review.members.length, documentName)}
@@ -158,7 +169,17 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
                 {review.members.length > STRIP_MAX ? <li className="numeric px-1 text-[12px] text-muted">+{review.members.length - STRIP_MAX}</li> : null}
               </ul>}
           </section>
-          <DialogChoiceCards choices={choices} label={COPY.operation} onChange={(value) => { if (enabled && !composingRef.current) setKind(value); }} value={kind} />
+          <DialogChoiceCards choices={choices} label={COPY.operation} onChange={(value) => { if (enabled && !composingRef.current) { setKind(value); setExposureUnmatched(false); } }} value={kind} />
+          {isExposureFusion && !review.reason && proposal && !kindMemoryBlocked && !settled ? (
+            <ExposureFusionPreview
+              disabled={phase === 'running'}
+              memberIds={memberIds}
+              onMatchStatusChange={setExposureUnmatched}
+              onStrengthChange={setExposureStrengthPct}
+              paused={phase === 'running'}
+              strengthPct={exposureStrengthPct}
+            />
+          ) : null}
           {facts.length > 0 ? <section aria-labelledby={fieldId + '-result'} className="space-y-2">
             <h3 className={DIALOG_SECTION_LABEL_CLASS} id={fieldId + '-result'}>{factsHeading}</h3>
             <DialogChecklist facts={facts} label={factsHeading} />
@@ -216,7 +237,7 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
             ref={primaryRef} type="button">{WORKFLOW.fresh}</button> : null}
           {settled ? null : <button aria-describedby={blocked && status ? statusId : undefined} aria-disabled={blocked}
             className={DIALOG_SUBMIT_BUTTON_CLASS + ' aria-disabled:hover:ring-0 aria-disabled:active:scale-100'}
-            onClick={() => { if (!blocked && !composingRef.current) onApply(kind); }} type="button"><SteadyLabel busy={phase === 'running'} rest={COPY.create} working={COPY.creating} /></button>}
+            onClick={() => { if (!blocked && !composingRef.current) onApply(kind, isExposureFusion ? exposureStrengthPct / 100 : undefined); }} type="button"><SteadyLabel busy={phase === 'running'} rest={isExposureFusion ? COPY.keep : COPY.create} working={isExposureFusion ? COPY.keeping : COPY.creating} /></button>}
         </div>
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>

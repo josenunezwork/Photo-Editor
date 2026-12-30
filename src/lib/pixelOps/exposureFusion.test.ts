@@ -274,4 +274,92 @@ describe('fuseExposures', () => {
     expect(moverSpotG).toBeGreaterThanOrEqual(250);
     expect(moverSpotB).toBeGreaterThanOrEqual(250);
   });
+
+  it('scales shadow lift and highlight roll-off monotonically from natural (0) to strong (1)', () => {
+    const w = 96;
+    const h = 64;
+    const linToSrgb = (v: number) => {
+      const c = Math.max(0, Math.min(1, v));
+      const s = c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
+      return Math.round(s * 255);
+    };
+    const render = (gain: number): RgbaImage => makeImage((x, y) => {
+      // Specular sun peak (lin 3.2), bright window (lin 1.15), midtone wall (lin 0.2), deep shadow (lin 0.035).
+      const lum = y < 4 ? 3.2 : y < 22 ? 1.15 : y < 44 ? 0.18 + (x / w) * 0.05 : 0.035;
+      return [linToSrgb(lum * gain), linToSrgb(lum * 0.98 * gain), linToSrgb(lum * 0.95 * gain), 255];
+    }, w, h);
+
+    const stack = [render(0.25), render(1.0), render(4.0)];
+    const natural = fuseExposures(stack, { strength: 0 });
+    const strong = fuseExposures(stack, { strength: 1 });
+
+    const [natShadow] = sampleRgb(natural, 48, 54);
+    const [strShadow] = sampleRgb(strong, 48, 54);
+    const [natHigh] = sampleRgb(natural, 48, 12);
+    const [strHigh] = sampleRgb(strong, 48, 12);
+    // Strong opens deep shadows further and rolls bright highlights further into readable tones.
+    expect(strShadow).toBeGreaterThan(natShadow + 4);
+    expect(strHigh).toBeLessThan(natHigh);
+    expect(strHigh).toBeGreaterThan(175);
+  });
+
+  it('applies monotonic tone balance on small-EV stacks that fall back to Mertens blending', () => {
+    const w = 64;
+    const h = 48;
+    const linToSrgb = (v: number) => {
+      const c = Math.max(0, Math.min(1, v));
+      const s = c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
+      return Math.round(s * 255);
+    };
+    // ±0.2 EV spread (< 0.45 EV threshold): uses Mertens fallback.
+    const render = (gain: number): RgbaImage => makeImage((x, y) => {
+      const lum = y < 16 ? 0.82 : y < 32 ? 0.25 + (x / w) * 0.05 : 0.04;
+      return [linToSrgb(lum * gain), linToSrgb(lum * 0.96 * gain), linToSrgb(lum * 0.92 * gain), 255];
+    }, w, h);
+    const smallEv = [render(0.87), render(1.0), render(1.15)];
+    const def = fuseExposures(smallEv);
+    const mid = fuseExposures(smallEv, { strength: 0.35 });
+    const nat = fuseExposures(smallEv, { strength: 0 });
+    const strong = fuseExposures(smallEv, { strength: 1 });
+
+    expect(Array.from(mid.data)).toEqual(Array.from(def.data));
+    // Strong lifts shadows and compresses highlights relative to default and natural.
+    expect(sampleRgb(strong, 32, 40)[0]).toBeGreaterThan(sampleRgb(def, 32, 40)[0] + 4);
+    expect(sampleRgb(strong, 32, 8)[0]).toBeLessThan(sampleRgb(def, 32, 8)[0] - 2);
+    // Natural shifts distinctly from Strong.
+    let diff = 0;
+    for (let i = 0; i < nat.data.length; i += 4) diff += Math.abs(strong.data[i]! - nat.data[i]!);
+    expect(diff).toBeGreaterThan(2000);
+  });
+
+  it('recovers warm clipped sky right up to a dark mountain edge without a white coarse-grid halo', () => {
+    const w = 128;
+    const h = 96;
+    const linToSrgb = (v: number) => {
+      const c = Math.max(0, Math.min(1, v));
+      const s = c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
+      return Math.round(s * 255);
+    };
+    // Diagonal dark ridge (lin 0.04) meeting a bright warm sky (lin R=2.4, G=2.0, B=1.5 -> clipped in 0 EV,
+    // unclipped in -2 EV), plus a midtone lake at bottom so bracket gain ratios measure cleanly.
+    const render = (gain: number): RgbaImage => makeImage((x, y) => {
+      if (y >= 64) {
+        const m = 0.14 + (x / w) * 0.05;
+        return [linToSrgb(m * gain), linToSrgb(m * 0.98 * gain), linToSrgb(m * 0.95 * gain), 255];
+      }
+      const isMountain = x > y + 28;
+      const r = isMountain ? 0.04 : 2.4;
+      const g = isMountain ? 0.04 : 2.0;
+      const b = isMountain ? 0.05 : 1.5;
+      return [linToSrgb(r * gain), linToSrgb(g * gain), linToSrgb(b * gain), 255];
+    }, w, h);
+
+    const out = fuseExposures([render(0.25), render(1.0), render(4.0)], { strength: 0.35 });
+    // Sky pixel 3 px beside the mountain ridge must match deep sky tone (not a blown-white 255 halo).
+    const [deepR, deepG, deepB] = sampleRgb(out, 12, 30);
+    const [nearR, nearG, nearB] = sampleRgb(out, 55, 30);
+    expect(Math.abs(nearR - deepR)).toBeLessThanOrEqual(4);
+    expect(Math.abs(nearG - deepG)).toBeLessThanOrEqual(4);
+    expect(Math.abs(nearB - deepB)).toBeLessThanOrEqual(4);
+  });
 });
