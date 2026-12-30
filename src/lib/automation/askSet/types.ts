@@ -79,7 +79,10 @@ export interface SetRecord {
 export interface SetAsk { readonly for: 'sort' | 'cut' | 'program' | 'look' | 'own'; readonly page: string; readonly words: string; readonly pictures: readonly Pixels[] }
 /** What somebody who sees the photos says of one. `lies`: seen from above. */
 export interface Sorted { /** `amid`: one product, with other things around it that are not sold. */ readonly is: 'product' | 'amid' | 'person' | 'print' | 'part' | 'scene'; readonly what: string; readonly lies: boolean; readonly box: Box | null }
+/** This photo cannot be read any more: it was moved, deleted or saved anew. It costs itself alone. */
+export class PhotoGone extends Error { constructor(readonly photo: string, options?: ErrorOptions) { super(`The photo ${photo} cannot be read.`, options); this.name = 'PhotoGone'; } }
 export interface SetPorts {
+  /** Each of these throws `PhotoGone` for a photo that cannot be read; `know` says it in its answer. */
   /** Free, on the device: the product cut out and measured. */
   readonly know: (name: string, how: Pick<Own, 'box' | 'near' | 'even' | 'solid'>, signal: AbortSignal) => Promise<PhotoFacts>;
   /** A small picture of the photo, of what was kept of it (`kept`), or of the product alone as it went into that, clear around it (`aloneIn`). */

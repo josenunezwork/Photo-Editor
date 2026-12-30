@@ -8,7 +8,7 @@ import { oneAfterAnother, partsInOrder, sideBySide } from './sideBySide';
 import { runSet, withEdges } from './runSet';
 import { shareOfThing } from './mostLost';
 import { threeThatDiffer } from './three';
-import type { PhotoFacts, RunOne, SetAsk, SetFacts, SetPorts, SetRow } from './types';
+import { PhotoGone, type PhotoFacts, type RunOne, type SetAsk, type SetFacts, type SetPorts, type SetRow } from './types';
 import { ownIn } from './words';
 import { BY_GROUND, PLAIN_DOUBT } from './byGround';
 
@@ -96,6 +96,18 @@ describe('one sentence for a whole set', () => {
     expect(kept.size).toBe(3);
     const next = desk({ kept }), { rows } = await runSet(job, 'page', next.ports, on());
     expect(next.ran).toHaveLength(2); expect(rows.every(({ state }) => state === 'good')).toBe(true);
+  });
+  it.each(['small', 'look', 'run'] as const)('leaves one photo alone that is gone at any moment, and makes the others: %s', async (where) => {
+    const nine = Array.from({ length: 9 }, (_, n) => `${(n + 1).toString()}.jpg`), { rows: whole } = await runSet({ ...job, files: nine }, 'page', desk().ports, on());
+    expect(whole.every(({ state }) => state === 'good')).toBe(true);
+    for (let from = 0; from < 40; from += 1) for (const gone of ['1.jpg', '5.jpg']) {
+      let calls = 0;
+      const { ports } = desk(), is = (name: string): void => { if ((calls += 1) > from && name === gone) throw new PhotoGone(name); };
+      const mine: SetPorts = { ...ports, ...(where === 'small' ? { small: async (one, edge) => { await Promise.resolve(); if ('name' in one) is(one.name); return ports.small(one, edge); } } : where === 'look' ? { look: async (all, ...more) => { await Promise.resolve(); for (const { name } of all) is(name); return ports.look(all, ...more); } } : { run: async (program, name, ...more) => { await Promise.resolve(); is(name); return ports.run(program, name, ...more); } }) };
+      const { rows } = await runSet({ ...job, files: nine }, 'page', mine, on()), others = rows.filter(({ name }) => name !== gone), one = rows.find(({ name }) => name === gone)!;
+      expect(others.map(({ state }) => state)).toEqual(others.map(() => 'good'));
+      if (one.state !== 'good') expect(one).toMatchObject({ state: 'alone', why: 'it could not be read', kept: null });
+    }
   });
   it('asks nothing more for a set once one question has failed', async () => {
     let asks = 0;

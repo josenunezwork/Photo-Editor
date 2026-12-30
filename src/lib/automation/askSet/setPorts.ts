@@ -16,7 +16,7 @@ import { packCut, unpackCut, type KeptCut } from './keptCuts';
 import { lookAtCuts, viewOf, type CutView } from './lookAtCut';
 import { bringsItsCut, knowPhoto, type KnownPhoto } from './photoFacts';
 import { places, type SideBySide } from './sideBySide';
-import type { PhotoFacts, Pixels, RunOne, SetPorts } from './types';
+import { PhotoGone, type PhotoFacts, type Pixels, type RunOne, type SetPorts } from './types';
 import { SOFT_WORDS, VERY_SOFT_WORDS, whyNot } from './words';
 
 export type SetStep = 'reading' | 'cutting' | 'asking' | 'making' | 'saving';
@@ -75,9 +75,10 @@ export function setPorts(hands: SetHands): SetPorts {
   const mended = new Map<string, KeptCut>();
   /** Whole photos opened for a look at once. */
   const opening = places(2);
-  const load = (name: string): Promise<Pixels> => timed('reading', () => hands.load(name));
+  const reading = async <T>(name: string, work: () => Promise<T>): Promise<T> => { try { return await work(); } catch (cause) { throw new PhotoGone(name, { cause }); } };
+  const load = (name: string): Promise<Pixels> => reading(name, () => timed('reading', () => hands.load(name)));
   const kept = async (name: string, how: KnowAsk['how'], signal: AbortSignal): Promise<KeptCut> => {
-    const print = await hands.print(name), id = cutId(print, how), before = mended.get(id) ?? cuts.get(id);
+    const print = await reading(name, () => hands.print(name)), id = cutId(print, how), before = mended.get(id) ?? cuts.get(id);
     // Two photos of the same bytes are one cut under two names.
     if (before) return { ...before, facts: { ...before.facts, name } };
     const under = pending.get(id);
@@ -100,7 +101,7 @@ export function setPorts(hands: SetHands): SetPorts {
         return { name, print: '', width: 0, height: 0, facts: null, product: null, not: 'unread', sides: [] };
       }
     },
-    small: async (from, edge) => smaller('name' in from ? await hands.load(from.name) : await hands.kept('kept' in from ? from.kept : from.aloneIn, 'aloneIn' in from), edge),
+    small: async (from, edge) => smaller('name' in from ? await load(from.name) : await hands.kept('kept' in from ? from.kept : from.aloneIn, 'aloneIn' in from), edge),
     ask: (ask, signal) => timed('asking', () => hands.ask(ask, signal)),
     async look(all, signal, isAgain = false) {
       // The very same question would be answered from what is kept.
