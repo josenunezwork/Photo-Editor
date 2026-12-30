@@ -64,7 +64,7 @@ it('buys an outline of all that the free look saw, also where the box that was a
 });
 
 /** A blue case on a white ground that no free cut finds, an image model that clears the ground around it, and a look that answers in turn. */
-function shop(looks: readonly { is?: boolean; whole: boolean; only: boolean }[], place = { left: 300, top: 300, right: 700, bottom: 700 }) {
+function shop(looks: readonly { is?: boolean; inside?: string; whole: boolean; only: boolean }[], place = { left: 300, top: 300, right: 700, bottom: 700 }) {
   const photo = blank(1000, 1000), said = [...looks], isIn = (x: number, y: number): boolean => x >= place.left && x < place.right && y >= place.top && y < place.bottom;
   for (let p = 0; p < 1_000_000; p += 1) { const x = p % 1000, y = Math.floor(p / 1000); photo.data.set(isIn(x, y) ? [40, 60, 90 + (x * 7 + y * 3) % 40, 255] : [235, 235, 235, 255], p * 4); }
   const paint = vi.fn(({ part }: { part: { width: number; height: number; data: Uint8ClampedArray } }) => { const patch = { ...part, data: part.data.slice() }; for (let at = 0; at < patch.data.length; at += 4) if (patch.data[at]! > 140) patch.data.set([0, 255, 0, 255], at); return Promise.resolve({ patch, usd: 0.06 }); });
@@ -78,6 +78,12 @@ it('buys one outline of a thing: asked for in other words and another box it com
   expect([first.ok, first.usd, paint.mock.calls.length]).toEqual([false, 0.06, 1]);
   expect(second).toMatchObject({ ok: true, usd: 0, doubt: expect.stringContaining('the tag is outside'), said: expect.stringContaining('not paid again'), made: { exact: true } });
   expect(second.ok && [second.made.box.left, second.made.box.right].map((x, n) => Math.abs(x - [300, 700][n]!) <= 3)).toEqual([true, true]);
+});
+
+it('gives it back also to a look that says it is not the thing, and names the thing all the same', async () => {
+  const { cutIt } = shop([{ whole: false, only: true }, { is: false, inside: 'the fabric body of the pouch, without the tassel', whole: false, only: true }]);
+  await cutIt('the pouch with its tag');
+  expect(await cutIt('the whole zipper pouch with its tassel')).toMatchObject({ ok: true, usd: 0, doubt: expect.stringContaining('the tag is outside') });
 });
 
 it('says nothing against a bought outline that the second look finds right', async () => {

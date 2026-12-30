@@ -32,14 +32,20 @@ Answer with one JSON object and nothing else, in this order:
 {"inside": "what lies inside the pink outline, in a few words", "is": true or false: that is the thing that was asked for, "see": "in a few words: is anything of the thing outside of the outline, is anything else inside it, and where", "whole": true or false: all of the thing is inside the outline, "only": true or false: nothing else is inside it, "solid": true, or false when one can see through the thing}
 A pixel or two at the edge does not matter; a missing handle, a piece of the ground or a second thing does. When the thing that was asked for is not in the picture at all, "is" is false.`;
 
-interface OutlineLook { /** The thing that was asked for lies in it, whole or not. */ readonly isIt: boolean; readonly isRight: boolean; /** Nothing else is inside it. */ readonly isAlone: boolean; readonly isSolid: boolean; readonly see: string }
+interface OutlineLook { /** The thing that was asked for lies in it, whole or not. */ readonly isIt: boolean; readonly inside: string; readonly faults: string; readonly isRight: boolean; /** Nothing else is inside it. */ readonly isAlone: boolean; readonly isSolid: boolean; readonly see: string }
+/** A color says nothing of what a thing is. */
+const COLOR = /^(?:black|white|gr[ae]y|silver|gold(?:en)?|red|pink|orange|yellow|green|blue|purple|brown|beige|cream|dark|light|pale|with|whole|from|that|this|small|large)$/u;
+const nounsOf = (words: string): string[] => (words.toLowerCase().match(/\p{L}{4,}/gu) ?? []).filter((one) => !COLOR.test(one));
+/** Whoever looked names what was asked for, whatever they say of it: “the body of the pouch” is the pouch. */
+const names = (inside: string, words: string): boolean => { const asked = nounsOf(words); return nounsOf(inside).some((one) => asked.includes(one)); };
+
 /** Null when nobody can read the answer. */
 function readLook(answer: string): OutlineLook | null {
   let raw: unknown;
   try { raw = JSON.parse(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1)); } catch { return null; }
   if (!isRecord(raw) || [raw.is, raw.whole, raw.only].some((one) => typeof one !== 'boolean')) return null;
   const isIt = raw.is === true, see = isIt ? raw.see : `inside it lies ${String(raw.inside)}`;
-  return { isIt, isRight: isIt && raw.whole === true && raw.only === true, isAlone: isIt && raw.only === true, isSolid: raw.solid === true, see: String(see).slice(0, 300) };
+  return { isIt, inside: String(raw.inside), faults: String(raw.see).slice(0, 300), isRight: isIt && raw.whole === true && raw.only === true, isAlone: isIt && raw.only === true, isSolid: raw.solid === true, see: String(see).slice(0, 300) };
 }
 
 const boxOf = ({ left, pixels: { height, width }, top }: Laid): Box => ({ left, top, right: left + width, bottom: top + height });
@@ -123,7 +129,7 @@ export const cutOut: CutOut = async ({ box, photo, words: given }, ports, signal
       usd += look.usd;
       isCutOff = endsThere && look.read?.isAlone !== false;
       // A bought outline comes back once more even against a look: that can be wrong. Another thing it is not.
-      if (before && look.read?.isIt && !look.read.isRight) doubt = look.read.see;
+      if (before && look.read && !look.read.isRight && (look.read.isIt || names(look.read.inside, words))) doubt = look.read.faults;
       else if (look.read ? !look.read.isRight : !exact) { why.push(look.read ? `A look at its outline says: ${look.read.see}.` : 'Nobody could say whether its outline is right.'); continue; }
       if (look.read?.isSolid) pixels = solid(photo, one);
       // The look at the outline tells which thing it is, and lets a rim pass that is half gone. The one that compares part by part does not.
