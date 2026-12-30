@@ -159,7 +159,7 @@ function levelled(of: Picture, middle: Corner, length: number, tall: number, tur
 function rewordLevel(of: Picture, { beside, letters: pieces, line: { bottom: b, left: l, right: r, top: t } }: Found, old: string, text: string, how: RewordOptions, letters: Letters, warn: (words: string) => void): Picture {
   const { height: H, width: W } = of, high = b - t;
   // What only goes need not be a type: all that stands in the box goes, a script too.
-  if (!pieces && text.trim()) throw new Error(`${CALL}: “${old}” is not found near that place. Look again and give the words exactly as printed, large and small letters too, and 4 corners close around that one line; words that stand on two lines take two calls. Hand lettering, script and very small print cannot be set by a type: then did: 'ask'.`);
+  if (!pieces && text.trim()) throw new Error(`${CALL}: “${old}” is not found near that place. Look again and give the words exactly as printed, large and small letters too, and 4 corners close around that one line.${/\s/u.test(old) ? ' Or they stand on two lines: then one call for each line, with only the words of that line.' : ''} Hand lettering, script and very small print cannot be set by a type: then did: 'ask'.`);
   if (high < 6) throw new Error(`${CALL}: these letters are too small in this photo to be set anew.`);
 
   const longer = Math.max(0, (r - l) * (text.length / Math.max(1, old.length) - 1)), x0 = Math.max(0, Math.round(l - high * 0.4 - longer)), y0 = Math.max(0, Math.round(t - high * 0.5)), w = Math.min(W, Math.round(r + high * 0.4 + longer)) - x0, h = Math.min(H, Math.round(b + high * 0.5)) - y0;
@@ -180,7 +180,7 @@ function rewordLevel(of: Picture, { beside, letters: pieces, line: { bottom: b, 
 
   // Its ink as a share of the light of the ground, so that a shadow over the words stays.
   const all = Array.from(isInk.keys()).filter((p) => isInk[p]), far = all.map(offOf), full = far.slice().sort((a, c) => a - c)[Math.floor(far.length * 0.8)]!, solid = all.filter((_, n) => far[n]! >= full * 0.92), light = (p: number, c: number): number => LINEAR[Math.round(ground(p, c))]! + 0.003;
-  const own = how.color === undefined ? null : readColor(how.color), ink = [0, 1, 2].map((c) => (own ? LINEAR[own[c]!]! / median(solid.map((p) => light(p, c))) : median(solid.map((p) => LINEAR[value(p, c)]! / light(p, c))))), shine = ink.map((one, c) => one * median(solid.map((p) => light(p, c))));
+  const own = how.color === undefined ? null : readColor(how.color), ink = [0, 1, 2].map((c) => (own ? LINEAR[own[c]!]! / median(solid.map((p) => light(p, c))) : median(solid.map((p) => LINEAR[value(p, c)]! / light(p, c))))), shine = ink.map((one, c) => one * median(solid.map((p) => light(p, c)))), bright = own || !ink.some((one) => one > 1.5) ? null : lightOf(solid, w, (p, c) => LINEAR[value(p, c)]!);
   const oldCover = fillCover(ir - il, ib - it, (x, y) => { const p = (y + it) * w + x + il; if (!isInk[p]) return 0; let much = 0, sum = 0; for (let c = 0; c < 3; c += 1) { const full = ink[c]! * light(p, c) - light(p, c), now = LINEAR[value(p, c)]! - light(p, c); much += full * now; sum += full * full; } return sum ? held(much / sum, 0, 1) : 1; });
 
   // The old ink goes: the light of the ground, with the grain of the ground above, below or beside it.
@@ -253,7 +253,7 @@ function rewordLevel(of: Picture, { beside, letters: pieces, line: { bottom: b, 
     if (!goes[p] && laid[p]! < 0.004) continue;
     const to = ((y0 + Math.floor(p / w)) * W + x0 + p % w) * 4;
     for (let c = 0; c < 3; c += 1) {
-      const bare = LINEAR[Math.round(held(now[p * 3 + c]!, 0, 255))]!, grain = (bare + 0.01) / (light(p, c) + 0.01), print = own || ink[c]! > 1.5 ? shine[c]! * light(p, c) / median3(light, solid, c) : ink[c]! * light(p, c);
+      const bare = LINEAR[Math.round(held(now[p * 3 + c]!, 0, 255))]!, rough = (bare + 0.01) / (light(p, c) + 0.01), grain = bright ? held(rough, 0.85, 1.15) : rough, print = bright ? bright(p, c) : own ? shine[c]! * light(p, c) / median3(light, solid, c) : ink[c]! * light(p, c);
       out.data[to + c] = laid[p]! < 0.004 ? Math.round(held(now[p * 3 + c]!, 0, 255)) : encodeLinear(held(bare + (print * (1 + (grain - 1) * 0.6) - bare) * laid[p]!, 0, 1));
     }
   }
@@ -316,6 +316,12 @@ function fillCover(width: number, height: number, at: (x: number, y: number) => 
   const data = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) data[(y * width + x) * 4 + 3] = at(x, y) * 255;
   return { width, height, left: 0, top: 0, data };
+}
+/** The color of ink that is lighter than its ground, where its own light falls off evenly: the color of the ground says nothing about it. Beyond the old words it stays as it was at their end. */
+function lightOf(solid: readonly number[], w: number, value: (p: number, c: number) => number): (p: number, c: number) => number {
+  const xs = solid.map((p) => p % w), from = Math.min(...xs), to = Math.max(from + 1, ...xs), at = (x: number): number => held((x - from) / (to - from), 0, 1), some = solid.filter((_, n) => n % Math.ceil(solid.length / 4000) === 0);
+  const fits = [0, 1, 2].map((c) => { const middles = [0, 1].map((half) => some.filter((p) => (at(p % w) > 0.5 ? 1 : 0) === half)).map((part) => (part.length > 20 ? { x: median(part.map((p) => at(p % w))), y: median(part.map((p) => value(p, c))) } : null)), [a, b] = middles; return a && b ? { a: a.y - (b.y - a.y) / (b.x - a.x) * a.x, b: (b.y - a.y) / (b.x - a.x) } : { a: median(some.map((p) => value(p, c))), b: 0 }; });
+  return (p, c) => Math.max(0, fits[c]!.a + fits[c]!.b * at(p % w));
 }
 /** What one smooth light leaves of the slow change of a ground, carried in under what stands on it. */
 function leftIn(w: number, h: number, cell: number, isBare: (p: number) => boolean, off: (p: number, c: number) => number): (p: number, c: number) => number {

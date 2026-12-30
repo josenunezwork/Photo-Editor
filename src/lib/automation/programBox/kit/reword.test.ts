@@ -58,6 +58,12 @@ describe('reword', () => {
     expect(off).toBeLessThan(14);
   });
 
+  it('keeps light ink as light as it was, however the ground under it changes', () => {
+    const dark = change(photoOf([]), (r, g, b, a, x, y) => { const is = isInkAt('BOLD', (x - 155) / CELL, (y - 130) / CELL), by = 0.15 + x / 1000; return is ? [230, 225, 210, a] : [r * by, g * by, b * by, a]; }), made = reword(dark, PLACE, 'BOLD', 'TEA', {}, letters, none);
+    // The upper bar of the T, and the lower one of the E.
+    for (const [x, y] of [[185, 132], [215, 162]] as const) expect(Math.abs(made.data[(y * 420 + x) * 4]! - 230)).toBeLessThan(14);
+  });
+
   it('follows the lean of the print, whatever lean was said', () => {
     const photo = photoOf(LINES, TURN), made = reword(photo, [[150, 128], [275, 128], [275, 170], [150, 170]], 'BOLD', 'TEA', {}, letters, none), want = photoOf([LINES[0]!, { text: 'TEA', x: 170, y: 130 }, LINES[2]!], TURN);
     let unlike = 0;
