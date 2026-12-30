@@ -80,8 +80,10 @@ it('puts what was not touched apart, counts what is saved, and has nothing to ke
   // Three first, and one of them was not touched.
   act(() => { send({ kind: 'started', who: 'Claude', files: names.slice(0, 3) }); for (const name of ['a.csv', 'b.csv']) send({ kind: 'made', name, from: name }); send({ kind: 'plans', plan: { words: 'These three first.', aboutUsd: 0, mostUsd: 0, gets: '', files: 2 } }); });
   expect(screen.getAllByText('Not changed')).toHaveLength(1);
+  // Read one after the other, and nothing given back yet: only the last one is in hand.
+  act(() => { send({ kind: 'started', who: 'Claude', files: names }); for (const name of names.slice(0, 4)) send({ kind: 'touching', places: [{ file: name }] }); });
+  expect(screen.getAllByRole('listitem', { name: /in hand/ }).map(tile => tile.title)).toEqual(['d.csv']);
   act(() => {
-    send({ kind: 'started', who: 'Claude', files: names }); for (const name of names) send({ kind: 'touching', places: [{ file: name }] });
     for (const name of ['a.csv', 'b.csv']) send({ kind: 'made', name, from: name });
     send({ kind: 'did', lines: ['Two are sorted.'], keeps: ['a.csv', 'b.csv', null] }); send({ kind: 'done', how: 'finished' });
   });
