@@ -1,0 +1,183 @@
+/**
+ * One layered file changed in one line: `layers('menu.psd').set({Title: 'Tomato soup', Photo: 'soup.jpg', Badge: null})`. The commands of one
+ * line are gathered, run once, saved beside the given file and said to the person, whether the program waits for them or not.
+ */
+import { faultsIn, lostIn, type CheckHow, type Fault } from './fileCheck';
+import { HEX, inLine, keyOf, lookOver, makeOne, pathed, patternOf, type Doubt, type Kind, type Pair } from './filledPattern';
+import { quoted } from './folder';
+import { filling, isFrame, photosFor, PICTURE, type Caution } from './intoPlace';
+import type { Doc, Layer } from './kit';
+import type { Picture } from './pictures';
+import { laidAnew } from './relay';
+
+type One = string | number | boolean | null;
+/** Words, the name of a picture, a color, null for hidden, true for shown; for several layers also a list, or a function of the old words. */
+export type LayerValue = One | readonly One[] | ((was: string, number: number) => One);
+export interface LayerSetTools {
+  readonly names: readonly string[];
+  openFile(name: string): Promise<Doc>;
+  readPicture(name: string): Promise<Picture>;
+  savePicture(picture: Picture, name: string, how?: { quality?: number }): void;
+  print(line: string): void;
+  /** The name a result got, and its bytes; `drop` takes it back. */
+  readonly saved: { last(): { readonly name: string; readonly bytes: Uint8Array }; drop(): void };
+  /** What the person hears when the program itself says nothing. */
+  say(words: string): void;
+  begin<T>(work: Promise<T>): Promise<T>;
+}
+export interface LayerSetMade { readonly ok: boolean; readonly names: readonly string[]; /** What to look at. */ readonly faults: readonly Fault[]; readonly said: string }
+
+const inPhoto = ({ layer, photo }: Doubt): string => `“${layer}”${photo ? `, ${photo}` : ''}`;
+const LOOK: Readonly<Record<Caution, (doubt: Doubt) => string>> = {
+  cut: (one) => `${inPhoto(one)}: its place cuts a part of the thing off, so take a photo with more room around it.`, busy: (one) => `${inPhoto(one)}: on its busy ground it cannot be told here whether something is cut off, so look at it.`, small: (one) => `${inPhoto(one)}: the photo is much smaller than its place and looks soft.`,
+  pale: (one) => `“${one.layer}” can hardly be told from what lies under it.`, restless: (one) => `“${one.layer}” lies on a restless part of the photo now: look whether it can be read.`, loose: (one) => `${inPhoto(one)}: the thing was cut out of its photo here, so look at its edge.`,
+};
+const LAYERED = /\.ps[db]$/iu;
+/** As Photoshop names them, by their number in the file. */
+const MODES: Readonly<Record<number, string>> = { 0: 'black and white', 1: 'grayscale', 2: 'indexed colors', 4: 'CMYK', 7: 'separate inks', 8: 'duotone', 9: 'Lab' };
+
+/** As a person reads: line by line, from left to right. */
+const asRead = (all: readonly Layer[]): Layer[] => [...all].sort((a, b) => (Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2) > Math.min(a.height, b.height) / 2 ? a.top - b.top : a.left - b.left));
+/** Layers of a name, of a path, or with a star in it all of a kind. */
+function layersFor(doc: Doc, wanted: string): Layer[] {
+  const exact = doc.find(wanted);
+  if (exact.length === 1 || !wanted.includes('*')) return [doc.one(wanted)];
+  // A star stands for a part of a name, and in a path for a part between two strokes.
+  const isPath = wanted.includes('/'), like = new RegExp(`^${wanted.trim().split('*').map((part) => part.replaceAll(/[.+?^${}()|[\]\\]/gu, '\\$&')).join(isPath ? '[^/]*' : '.*')}$`, 'iu');
+  const all = doc.all().filter(({ name, path }) => like.test(isPath ? path : name.trim())), found = all.filter(({ path }) => !all.some((one) => one.inside && path.startsWith(`${one.path}/`)));
+  if (!found.length) throw new Error(`No layer fits “${wanted}”. There are: ${quoted(doc.all().map(({ path }) => path))}.`);
+  // A group takes it for all that is in it: hidden, it hides them, and they stay as they are.
+  return asRead(found);
+}
+
+interface Wish { readonly layer: Layer; readonly kind: Kind; readonly value: string }
+function wishFor(doc: Doc, names: readonly string[], given: Layer, value: One): Wish {
+  if (value === null || value === false) return given.kind === 'text' && given.shown ? { layer: given, kind: 'words', value: '' } : { layer: given, kind: 'hide', value: 'hide' };
+  if (value === true) return { layer: given, kind: 'show', value: 'show' };
+  const said = String(value), text = said.trim(), isColor = HEX.test(text) && text.startsWith('#'), isPicture = PICTURE.test(text), fits = ({ kind }: Layer): boolean => (isPicture ? kind === 'picture' || kind === 'smart object' : isColor ? kind === 'shape' || kind === 'fill' : kind === 'text');
+  if (!text) return wishFor(doc, names, given, null);
+  // A badge is often a group: what is meant is the one layer in it that can take this.
+  const inner = given.inside ? doc.all().filter((one) => one.path.startsWith(`${given.path}/`) && fits(one)) : [], layer = inner.length === 1 ? inner[0]! : given, called = `“${given.name}”`;
+  if (layer.inside) throw new Error(`${called} is a group${inner.length ? `, and ${inner.length.toString()} layers in it could take “${text}”: ${quoted(inner.map(({ path }) => path))}` : ' without a layer that could take this'}. Name the layer itself.`);
+  if (layer.kind === 'adjustment') throw new Error(`${called} is an adjustment layer: it can only be hidden (null) or shown (true).`);
+  if (isColor) return { layer, kind: 'color', value: text };
+  if (layer.kind === 'text') { if (isPicture && photosFor(names, text).length) throw new Error(`${called} holds words and cannot take the picture “${text}”.`); return { layer, kind: 'words', value: said }; }
+  if (layer.kind === 'picture' || layer.kind === 'smart object') {
+    if (!photosFor(names, text).length) throw new Error(`${called} is a ${layer.kind} and takes the name of a picture or a color like #2f6b46. There is no picture “${text}”. There are: ${quoted(names.filter((name) => PICTURE.test(name)))}.`);
+    return { layer, kind: 'photo', value: text };
+  }
+  throw new Error(`${called} is a ${layer.kind} and takes a color like #2f6b46, not “${text}”.`);
+}
+
+/** '1:1', '4:5', '9:16', '1080x1350'. A share keeps the shorter side of the file. */
+function sizeFor(doc: Doc, wanted: string): { width: number; height: number } {
+  const [, a, sign, b] = /^\s*(\d+(?:\.\d+)?)\s*([:x×])\s*(\d+(?:\.\d+)?)\s*$/iu.exec(wanted === 'banner' ? '3:1' : String(wanted)) ?? [], wide = Number(a), high = Number(b);
+  if (!(wide > 0 && high > 0)) throw new Error(`sizes takes '1:1', '4:5', '9:16', '16:9', 'banner' or '1080x1350', not “${String(wanted)}”.`);
+  if (sign !== ':') return { width: Math.round(wide), height: Math.round(high) };
+  const side = Math.min(doc.width, doc.height), by = side / Math.min(wide, high);
+  return { width: Math.round(wide * by), height: Math.round(high * by) };
+}
+
+interface Steps { readonly values: (readonly [string, LayerValue])[]; readonly names: string[]; readonly sizes: string[]; how: CheckHow | null }
+const noSteps = (): Steps => ({ values: [], names: [], sizes: [], how: null });
+
+export class LayerSet implements PromiseLike<LayerSetMade> {
+  private steps = noSteps();
+  /** The line that is still being gathered, and the last one that was begun. */
+  private gathering: Promise<LayerSetMade> | null = null;
+  private begun: Promise<LayerSetMade> | null = null;
+  constructor(private readonly tools: LayerSetTools, private readonly file: string) {
+    if (typeof file !== 'string' || !LAYERED.test(file)) throw new Error("layers takes the name of a layered file: layers('menu.psd').set({Title: 'Tomato soup'}).");
+  }
+
+  /** `{Title: 'Tomato soup', Photo: 'soup.jpg', Plate: '#c0392b', Badge: null, 'Price *': ['$4', '$5']}` */
+  set(values: Readonly<Record<string, LayerValue>>): this {
+    if (typeof values !== 'object' || values === null || Array.isArray(values)) throw new Error("set takes {Layer: value}: set({Title: 'Tomato soup', Photo: 'soup.jpg', Badge: null}).");
+    this.steps.values.push(...Object.entries(values));
+    return this.goes();
+  }
+  /** The same design in other formats too, laid out anew. */
+  sizes(...all: (string | readonly string[])[]): this { this.steps.sizes.push(...all.flat()); return this.goes(); }
+  /** Other names than its own with “-new”, and only these; a .jpg or .png is the finished picture. */
+  save(...names: (string | readonly string[])[]): this { this.steps.names.push(...names.flat()); return this.goes(); }
+  /** What the file has to keep to: `{colors: ['#1b4332'], fonts: ['Inter'], smallest: 14, contrast: 4.5}`. By itself it only looks, and saves nothing. */
+  check(how: CheckHow = {}): this { this.steps.how = { ...this.steps.how, ...how }; return this.goes(); }
+  then<A = LayerSetMade, B = never>(done?: ((made: LayerSetMade) => A | PromiseLike<A>) | null, failed?: ((why: unknown) => B | PromiseLike<B>) | null): Promise<A | B> { return (this.begun ?? this.goes().begun!).then(done, failed); }
+
+  /** All that stands in one line belongs together, so the work begins behind it. */
+  private goes(): this {
+    this.gathering ??= this.begun = this.tools.begin(Promise.resolve().then(() => { const { steps } = this; this.steps = noSteps(); this.gathering = null; return this.work(steps); }));
+    return this;
+  }
+
+  private async work({ how, names, sizes, values }: Steps): Promise<LayerSetMade> {
+    const { tools } = this, given = await tools.openFile(this.file);
+    if (!values.length && !sizes.length && !names.length) {
+      if (!how) throw new Error(`Say what to change: layers('${this.file}').set({Layer: 'words'}). Its layers:\n${given.list({ show: ['place', 'text'] })}`);
+      const faults = faultsIn(given, given.stored() ?? given.draw(), how), said = faults.length ? `To look at in ${this.file}: ${faults.map((one) => one.say).join(' ')}` : `Nothing is wrong in ${this.file}.`;
+      tools.print(said); tools.say(said);
+      return { ok: !faults.length, names: [], faults, said };
+    }
+    const wishes = this.wishes(given, values), open = given.again(), all = pathed(open), shown: Layer[] = [];
+    const { depth, mode } = given.file, needs = wishes.some(({ kind, value }) => value !== '' && kind !== 'hide' && kind !== 'show');
+    if ((depth !== 8 || mode !== 3) && (needs || sizes.length || names.some((name) => !LAYERED.test(name)))) throw new Error(`Nothing was saved: “${this.file}” keeps its colors as ${mode === 3 ? '' : `${MODES[mode] ?? 'something else than RGB'}, `}${depth.toString()} bits each. In such a file layers can only be hidden and shown here. Save a copy from Photoshop with Image > Mode > RGB Color and 8 Bits/Channel, and use that.`);
+    // Who gives a hidden layer something wants to see it.
+    for (const { kind, layer } of wishes) if (kind !== 'hide' && !layer.shown) for (let up = all.get(keyOf(given, layer)) ?? null; up; up = up.parent) if (up.hidden) { up.hidden = false; shown.push(up); }
+    const pairs = wishes.map(({ kind, layer, value }): Pair => { const key = keyOf(given, layer); return { layer: all.get(key)!, key, take: () => value, kind }; }), own = { width: given.width, height: given.height };
+    // What was changed is wanted in its own size, too; without a change that file is there already.
+    const formats = [...(values.length || !sizes.length ? [own] : []), ...sizes.map((size) => sizeFor(given, size))].filter(({ height, width }, at, all) => all.findIndex((one) => one.width === width && one.height === height) === at);
+    /** Without a name of its own: the layered file, and beside it the finished picture wherever it can be drawn. */
+    const AS_PICTURE = '.jpg', wanted = names.length ? names : [this.file, AS_PICTURE], isLayered = (name: string): boolean => LAYERED.test(name) || name === AS_PICTURE, isOldFine = !sizes.length && wanted.every(isLayered), photos = new Map<string, Promise<Picture>>(), photoNamed = (name: string): Promise<Picture> => photos.get(name) ?? photos.set(name, tools.readPicture(name)).get(name)!;
+    const pattern = patternOf(open, 'own', false, pairs, { isOldFine, lookedLike: given }), { doc, doubts, faults: wrong, picture, touched } = await makeOne(tools.names, pattern, pairs, {}, photoNamed, { isOldFine });
+    if (wrong.length) throw new Error(`Nothing was saved: ${wrong.join('; ')}.`);
+    const made: string[] = [], faults: Fault[] = [], told = [...pattern.notes, ...(wanted.some((name) => LAYERED.test(name)) ? [] : doc.noted)], now = pathed(doc), changed = new Set([...touched, ...shown.map((layer) => keyOf(open, layer))]);
+    // Another format is laid out with the new words and photos in it: a wide shoe takes another place than the tall bag before it.
+    const laid = formats.map(({ height, width }) => ({ size: `${width.toString()}x${height.toString()}`, ...(width === given.width && height === given.height ? { isSame: true, made: doc } : { isSame: false, made: this.inSize(doc, width, height, told) }) }));
+    for (const { isSame, made: one, size } of laid) {
+      const whole = isSame && picture ? doc.outside(picture) : wanted.every(isLayered) && isSame ? null : one.draw(), look = faultsIn(one, whole, how ?? {}, how ? undefined : (layer) => changed.has(keyOf(one, layer)));
+      for (const name of wanted) {
+        if (name === AS_PICTURE) { if (whole) { tools.savePicture(whole, made.at(-1)!.replace(LAYERED, AS_PICTURE), { quality: 92 }); made.push(tools.saved.last().name); } continue; }
+        const dot = name.lastIndexOf('.'), called = isSame && (values.length || !sizes.length) ? name : `${name.slice(0, dot)}-${size}${name.slice(dot)}`;
+        if (LAYERED.test(name)) {
+          one.saveCopy(called, isSame ? picture ?? undefined : undefined);
+          if (isSame) this.readBack(given, doc, new Set([...changed].map((key) => now.get(key)!)));
+        } else tools.savePicture(whole!, called, /\.jpe?g$/iu.test(name) ? { quality: 92 } : undefined);
+        made.push(tools.saved.last().name);
+      }
+      faults.push(...look.filter((fault) => !faults.some((other) => other.say === fault.say)));
+    }
+    told.push(...doubts.filter(({ caution, layer }) => !(caution === 'busy' && doubts.some((one) => one.caution === 'cut' && one.layer === layer)) && !(caution === 'pale' && faults.some(({ what }) => what === 'contrast'))).map((one) => LOOK[one.caution](one)));
+    const what = wishes.map(({ kind, layer, value }) => `“${given.find(layer.name).length > 1 ? layer.path : layer.name}” ${kind === 'words' && value ? `says “${inLine(value)}”` : kind === 'photo' ? `shows ${value}` : kind === 'color' ? `is ${value}` : kind === 'show' ? 'is shown' : 'is hidden'}`);
+    const said = [`${made.join(', ')}: ${what.length ? `${what.slice(0, 12).join(', ')}${what.length > 12 ? ` and ${(what.length - 12).toString()} more` : ''}` : 'the same design'}.`, ...new Set([...told, ...faults.map((one) => one.say)])].join(' ');
+    tools.print(said); tools.say(said);
+    return { ok: !faults.length, names: made, faults, said };
+  }
+
+  /** A name counts before a star, and what is said last before what was said first. */
+  private wishes(doc: Doc, values: Steps['values']): Wish[] {
+    const by = new Map<string, Wish>(), put = (layer: Layer, value: One): void => { const wish = wishFor(doc, this.tools.names, layer, value), key = `${keyOf(doc, wish.layer)}|${wish.kind === 'color' ? 'color' : ''}`; by.delete(key); by.set(key, wish); };
+    const parted = values.map(([name, value]) => ({ name, value, found: layersFor(doc, name) })), named = new Set(parted.flatMap(({ found, name }) => (name.includes('*') ? [] : found.map(({ record }) => record))));
+    for (const { found, name, value } of parted) {
+      const all = name.includes('*') ? found.filter(({ record }) => !named.has(record)) : found;
+      if (Array.isArray(value) && value.length !== all.length) throw new Error(`“${name}” is ${all.length.toString()} layers and the list has ${value.length.toString()} values. As they are read, line by line: ${quoted(all.map(({ path }) => path))}.`);
+      for (const [n, layer] of all.entries()) put(layer, typeof value === 'function' ? value(layer.text ?? '', n + 1) : Array.isArray(value) ? (value as readonly One[])[n]! : value as One);
+    }
+    return [...by.values()];
+  }
+  private inSize(doc: Doc, width: number, height: number, told: string[]): Doc {
+    const cannot = (why: string): Error => new Error(`Nothing was saved, for ${width.toString()}x${height.toString()} cannot be made: ${why}. Leave this size out, or lay it out by hand.`);
+    let laid: Doc;
+    try { laid = laidAnew(doc.again(), width, height, { filling, isFrame, more: new Map() }); } catch (error) { throw cannot(error instanceof Error ? error.message : String(error)); }
+    const { notes, why } = lookOver(doc, laid);
+    if (why) throw cannot(why);
+    told.push(...notes);
+    return laid;
+  }
+  /** The file as Photoshop will find it, against the one that was given. */
+  private readBack(given: Doc, doc: Doc, changed: ReadonlySet<Layer>): void {
+    const order = doc.recordsNow(), named = new Set([...changed].map(({ record }) => order.indexOf(record))), lost = lostIn({ ...given.file, records: given.recordsNow() }, this.tools.saved.last().bytes, named);
+    if (!lost.length) return;
+    this.tools.saved.drop();
+    throw new Error(`Nothing was saved: read back, the new file has lost something that nobody named: ${lost.slice(0, 4).join('; ')}. Do this one with openFile, or in Photoshop.`);
+  }
+}
