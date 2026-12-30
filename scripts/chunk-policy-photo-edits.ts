@@ -813,6 +813,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/programBox/kit/newGround.ts',
     'src/lib/automation/programBox/kit/photoTools.ts',
     'src/lib/automation/programBox/kit/mainColor.ts',
+    'src/lib/automation/programBox/kit/mainTones.ts',
     'src/lib/automation/programBox/kit/places.ts',
     'src/lib/automation/programBox/kit/pulledLine.ts',
     'src/lib/automation/programBox/kit/setting.ts',

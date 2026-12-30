@@ -48,7 +48,7 @@ export function readColor(color: string): Rgb {
 export const colorText = (rgb: readonly number[]): string => `#${rgb.map((value) => Math.round(value).toString(16).padStart(2, '0')).join('')}`;
 
 /** The color in a word, as a person would say it: 'dark blue'. */
-const colorName = ([r, g, b]: readonly number[]): string => nearestBackgroundColourLabel(r!, g!, b!, false).toLowerCase();
+export const colorName = ([r, g, b]: readonly number[]): string => nearestBackgroundColourLabel(r!, g!, b!, false).toLowerCase();
 
 /** A picture of one color, or a clear one to paint on. */
 export function fill(width: number, height: number, color: string): Picture {

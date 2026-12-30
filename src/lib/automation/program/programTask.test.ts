@@ -4,8 +4,8 @@ import { expect, it } from 'vitest';
 
 import { DESKTOP_MAX_AI_PROMPT_LENGTH } from '@/lib/platform/host/desktopBridgeContract';
 
-import { pageAndTask, promptFor, type EarlierTry } from './programTask';
-import { LINES } from './writerPage';
+import { promptFor, type EarlierTry } from './programTask';
+import { isGroup, writerPage } from './writerPage';
 
 it('fits into what the bridge carries, whatever was read, written and printed, and keeps the task, the newest program and the signs', () => {
   const page = 'p'.repeat(13_000), task = { words: 'Paint it blue', about: 'a'.repeat(20_000), pictures: 1 };
@@ -26,16 +26,17 @@ it('lets a mend look first only while another program is left after it', () => {
   expect([2, 1].map((left) => /without `answer`/u.test(mend(left)))).toEqual([true, false]);
 });
 
-it('tells a wish only of the commands its files call for, and of all when a program stopped', () => {
-  const page = readFileSync('src/lib/automation/programBox/kit/PAGE.md', 'utf8'), told = (about: string, words = 'Paint it blue', earlier: readonly EarlierTry[] = []): string => promptFor(page, { words, about, pictures: 1 }, earlier, 1);
-  // Each line the table names is there once: a page that changed must not quietly tell every wish all of it.
-  for (const [begins] of LINES) expect(page.split('\n').filter((line) => line.startsWith(begins)), begins).toHaveLength(1);
-  const photos = told('mug.jpg: photo, 1600 × 1200'), photoshop = told('shop.psd:\nLogo, picture'), everything = told('“mug.jpg” is open, 1600 × 1200: `await openFile()`');
-  expect(photos).toContain('`things(photo)`'); expect(photos).toContain('`doc.add(picture'); expect(photos).not.toMatch(/\*\*A layer\*\*|doc\.find|saveCopy\('/u);
-  expect(photoshop).toContain('**A layer**'); expect(photoshop).not.toMatch(/`things\(photo\)`|all\.jpg/u);
-  for (const both of [everything, told('mug.jpg: photo', 'Give me a Photoshop file with two layers'), told('a.csv:\n1;2')]) expect(both).toContain(page.trim());
-  // The page stays as it was, so that it is paid once; what it left out comes beside the mistake, every line of it.
-  const stopped = told('mug.jpg: photo', 'Blue', [{ program: 'x', happened: 'It stopped: TypeError', pictures: [] }]);
-  expect(pageAndTask(stopped).page).toBe(pageAndTask(told('mug.jpg: photo', 'Blue')).page);
-  for (const line of page.split('```')[0]!.split('\n').filter(Boolean)) expect(stopped).toContain(line);
+it('explains to a wish the commands its files and words call for, names the others, and explains the rest once a program stopped', () => {
+  const [page, photo] = ['PAGE.md', 'PHOTO.md'].map((name) => readFileSync(`src/lib/automation/programBox/kit/${name}`, 'utf8')) as [string, string], road = `${page.trim()}\n\n${photo.trim()}`;
+  const told = (about: string, words: string, earlier: readonly EarlierTry[] = [], all = page): string => promptFor(all, { words, about, pictures: 1 }, earlier, 1), heads = (text: string): string[] => [...new Set([...text.matchAll(/^## (?!Program )(.+)$/gmu)].map(([, name]) => name!))];
+  // Each group of the page is one the table knows, and stands in the index with its commands: what is not explained is named at least.
+  for (const group of heads(road)) { expect(isGroup(group), group).toBe(true); expect(writerPage(road, new Set()), group).toContain(`- ${group}: \``); }
+  for (const name of [...road.replace(/^## Layers$[\s\S]*?(?=^## )/mu, '').matchAll(/^`(?:await )?((?:doc\.)?\w+)\(/gmu)].map(([, one]) => one!)) expect(writerPage(road, new Set()), name).toContain(`${name}(`);
+  expect(heads(told('shop.psd:\nLogo, picture', 'Move the logo down'))).toEqual(['Files and lists', 'Layers']);
+  expect(heads(told('mug.jpg: photo', 'The mug in teal (#2F7F83)', [], road))).toEqual(['Light and color']);
+  expect(heads(told('mug.jpg: photo', 'Take the yellow pencil out of the picture', [], road))).toEqual(['Take away and add']);
+  expect(heads(told('mug.jpg: photo', 'Setz die Tasse auf Beige', [], road))).toEqual(['Cut and place', 'Light and color', 'Text and layout', 'Take away and add']);
+  const stopped = [{ program: 'x', happened: 'It stopped: TypeError', pictures: [] }];
+  expect(new Set(heads(told('mug.jpg: photo', 'The mug in teal (#2F7F83)', stopped, road)))).toEqual(new Set(heads(road)));
+  expect(told('mug.jpg: photo', 'The mug in teal (#2F7F83)', stopped, road).startsWith(told('mug.jpg: photo', 'The mug in teal (#2F7F83)', [], road).split('# Your task')[0]!)).toBe(true);
 });

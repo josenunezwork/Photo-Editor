@@ -21,8 +21,8 @@ export const namesAPlace = (wish: string): boolean => NAMES_A_PLACE.test(wish.re
 const SIZE = 0.06, PLACE = 0.03, SHAPE = 0.02;
 /** One picture is the other in small when its sides fit so well and its light and dark lie so much alike. */
 const FITS = 0.02, ALIKE = 0.7, COPY = 16;
-/** So much of its fine texture must be left. */
-const TEXTURE = 0.6;
+/** So much of its fine texture must be left, against its coarse one FAR pixels apart: a new color changes both alike, only a blur takes the fine one alone. Steps under NOISE, of 255, are the grain and the JPEG of a photo. */
+const TEXTURE = 0.7, FAR = 6, NOISE = 4, /** A thing with finer steps than this, on the average, has a texture. */ FINE = 1;
 /** A place in one piece that took on another color: of 255 in a cell, that many cells along the longer side, and so many of them. */
 const COLOR = 20, CELLS = 64, LEAST = 4;
 /** Light that a thing throws on what lies around it goes with its color: so far, of the longer side. */
@@ -59,16 +59,16 @@ function placeNow({ box, pixels }: Thing, now: Pixels, laid: readonly Box[]): { 
   return null;
 }
 
-/** How rough the inside of a thing is, for its own light: a darker color has less of both. */
-function textureOf({ data, width }: Pixels, { box, pixels }: Thing): number {
-  let rough = 0, light = 0;
-  for (let y = 2; y < pixels.height - 2; y += 1) for (let x = 2; x < pixels.width - 2; x += 1) {
+/** How fine the inside of a thing is: the steps from pixel to pixel, and those as a share of the steps farther apart. */
+function textureOf({ data, width }: Pixels, { box, pixels }: Thing): { readonly fine: number; readonly share: number } {
+  let fine = 0, coarse = 0, count = 0;
+  for (let y = FAR; y < pixels.height - FAR; y += 1) for (let x = FAR; x < pixels.width - FAR; x += 1) {
     const p = y * pixels.width + x;
-    if ([p, p - 2, p + 2, p - 2 * pixels.width, p + 2 * pixels.width].some((one) => pixels.data[one * 4 + 3]! < 255)) continue;
-    const at = ((y + box.top) * width + x + box.left) * 4, here = lightOf(data, at);
-    rough += Math.abs(4 * here - lightOf(data, at - 4) - lightOf(data, at + 4) - lightOf(data, at - width * 4) - lightOf(data, at + width * 4)); light += here;
+    if ([p, p - FAR, p + FAR, p - FAR * pixels.width, p + FAR * pixels.width].some((one) => pixels.data[one * 4 + 3]! < 255)) continue;
+    const at = ((y + box.top) * width + x + box.left) * 4, here = 4 * lightOf(data, at), step = (by: number): number => Math.max(0, Math.abs(here - lightOf(data, at - by * 4) - lightOf(data, at + by * 4) - lightOf(data, at - by * width * 4) - lightOf(data, at + by * width * 4)) - NOISE);
+    fine += step(1); coarse += step(FAR); count += 1;
   }
-  return rough / Math.max(1, light);
+  return { fine: fine / Math.max(1, count), share: fine / Math.max(1, coarse) };
 }
 
 /** The largest place away from the things that has another color now. Only where a thing got one: a new ground is another matter. */
@@ -106,7 +106,7 @@ export function unaskedIn(wish: string, photo: Pixels, now: Pixels, { isDrawn, l
   if (!isSame || isMoved) return found;
   for (const { thing, words } of things) {
     const before = textureOf(photo, thing);
-    if (before > 0.02 && textureOf(now, thing) < before * TEXTURE) found.push({ why: `${nameOf(words)} is softer than in your photo: its fine texture is gone.`, box: thing.box });
+    if (before.fine > FINE && textureOf(now, thing).share < before.share * TEXTURE) found.push({ why: `${nameOf(words)} is softer than in your photo: its fine texture is gone.`, box: thing.box });
   }
   const elsewhere = isDrawn ? null : colorElsewhere(photo, now, things);
   if (elsewhere) found.push({ why: 'Something else changed its color too, though nobody asked for it.', box: elsewhere });
