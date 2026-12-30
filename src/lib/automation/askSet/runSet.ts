@@ -26,7 +26,7 @@ const AT_ONCE = 4;
 /** Traits that follow from the shape of a product and are no mistake: a pen is never as large as a jug. */
 const BY_SHAPE: ReadonlySet<Trait> = new Set(['size', 'foot', 'shadow', 'side', 'tint']);
 
-export class SetError extends Error { constructor(readonly code: 'cancelled' | 'none-fit' | 'no-program' | 'too-busy', message: string) { super(message); this.name = 'SetError'; } }
+export class SetError extends Error { constructor(readonly code: 'cancelled' | 'none-fit' | 'no-program' | 'too-busy', message: string, options?: ErrorOptions) { super(message, options); this.name = 'SetError'; } }
 export interface SetEnd { readonly program: string; readonly three: readonly string[]; readonly rows: readonly SetRow[]; readonly before: Evenness; readonly after: Evenness; /** One sentence for the person. */ readonly say: string }
 
 async function each<T, R>(all: readonly T[], most: number, work: (one: T, at: number) => Promise<R>): Promise<R[]> {
@@ -116,7 +116,7 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
   const pictures = await Promise.all(three.map((name) => ports.small({ name }, OWN_EDGE)));
   let program = '', wrong = 'You gave no whole ```js block.', earlier = '';
   for (let left = PROGRAMS; ; left -= 1) {
-    if (left === 0) throw new SetError('no-program', `No program came to a result. The last one stopped: ${wrong}`);
+    if (left === 0) throw new SetError('no-program', 'It did not work, and mending it did not help. Nothing has changed. Say it in other words, then try again.', { cause: wrong });
     program = programIn(await ports.ask({ for: 'program', page: `${page}\n\n${SET_PAGE}`, words: `# ${about}${earlier}`, pictures }, signal));
     goesOn();
     if (program) {
