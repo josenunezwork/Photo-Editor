@@ -37,7 +37,7 @@ let giveLink: (() => Promise<string | null>) | null = null;
 
 /** Told at the start (main.tsx): where the link of a connected engine is held. That part of the app lies above those that ask the engine. */
 export function setEngineLinkGiver(giver: (() => Promise<string | null>) | null): void { giveLink = giver; }
-/** The engine's address with its one-run token; null without a connection. It connects to nothing. */
+/** The engine's address with its one-run token; null without a connection. Asked for the first time it looks once for an engine this browser was connected to before, as the Ask panel does when it opens. */
 export const engineLink = (): Promise<string | null> => giveLink?.() ?? Promise.resolve(null);
 
 /**

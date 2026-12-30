@@ -28,7 +28,7 @@ export function tooSmall({ height, width }: Pixels, given: readonly Pixels[], wi
 
 export async function finishedIn({ results }: ProgramBoxOutcome, files: readonly string[], photo: (name: string) => Promise<Pixels | null>, lists: string): Promise<Finished[]> {
   const given = (await Promise.all(files.map(photo))).filter((one) => one !== null), sheet = given.length ? sheetOf(given.slice(0, ON_SHEET).map((one) => smaller({ ...one, left: 0, top: 0 }, EDGE)), EDGE) : null;
-  return results.flatMap((one) => (one.kind === 'picture' ? [one] : [])).slice(0, MOST_LOOKED_AT).map(({ bytes, height, laid, name, width }) => {
+  return results.flatMap((one) => (one.kind === 'picture' && !one.packed ? [one] : [])).slice(0, MOST_LOOKED_AT).map(({ bytes, height, laid, name, width }) => {
     const now: Pixels = { width, height, data: new Uint8ClampedArray(bytes.buffer as ArrayBuffer, bytes.byteOffset, bytes.byteLength) }, [best] = given.map((was) => ({ was, share: shareLeft(was, now) })).sort((a, b) => b.share - a.share), before = best && best.share >= LEAST_LEFT ? best.was : null;
     return { name, now, before, given: before && given.length === 1 ? null : sheet, known: lists && `Their lists:\n${lists}`, ...(laid ? { laid } : {}) };
   });

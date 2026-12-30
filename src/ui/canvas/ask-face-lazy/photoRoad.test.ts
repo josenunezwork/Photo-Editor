@@ -34,7 +34,7 @@ vi.mock('./photoPorts', async original => ({ ...await original<object>(), readOp
 import { photoPage } from './photoRoad';
 import { programRoad } from './programRoad';
 
-const HAND = "const photo = await readPicture('a.jpg'); const done = await imagine(photo, 'Take the hand away'); savePicture(done, 'a.jpg'); answer({say: 'The hand is gone.'});";
+const HAND = "const photo = await readPicture('a.jpg'); const done = await imagine(photo, 'Take the hand away'); savePicture(done, 'a-new.jpg'); answer({say: 'The hand is gone.'});";
 const fine = { see: 'x', ok: true }, eyes = (bad: boolean) => vi.fn((one: ModelAsk) => Promise.resolve({ usd: 0, ms: 1, text: JSON.stringify(one.page === WALK_PAGE ? { asked: [fine], stands: [], whole: [fine], first: fine } : { close: Array.from({ length: Number(/(\d+) close-up/u.exec(one.words)?.[1] ?? 0) }, () => (bad ? { see: 'a finger is left', ok: false } : fine)) }) }));
 const paint = vi.fn(() => Promise.resolve({ usd: 0.06 })), file = (name: string): File => new File(['x'], name);
 const events: AskFaceEvent[] = [], send = (event: AskFaceEvent): void => { events.push(event); };

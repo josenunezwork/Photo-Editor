@@ -102,7 +102,7 @@ if (import.meta.env.DEV || import.meta.env.VITE_GIMPSHOP_DRIVER === 'true') void
 void import('./lib/platform/storageDiary').then(m => m.keepStorageDiary()).catch(() => undefined);
 
 scheduleSafetyCopies(async () => (await import('./ui/projects/safety-copies-lazy/safetyCopiesStore')).loadSafetyCopies());
-setEngineLinkGiver(async () => (await import('./ui/automation/agentRun/generalImage/generalImageConnection')).generalImageSessionAddress());
+setEngineLinkGiver(async () => { const link = await import('./ui/automation/agentRun/generalImage/generalImageConnection'); await link.probeEngineOnAskOpen(); return link.generalImageSessionAddress(); });
 
 // Register the service worker in production builds only, so the dev server is
 // never shadowed by a cached shell. Resolved against BASE_URL so it works from

@@ -2,7 +2,7 @@
 import { programPort } from '@/lib/automation/askChain/programPort';
 import { NoAnswer, type ChainPorts, type Pixels } from '@/lib/automation/askChain/types';
 import { programBoxPort } from '@/lib/automation/program/programBoxPort';
-import { chainCan, chainEngineAt, engineAsk, enginePaint, type ChainCan } from '@/lib/automation/generalImage/chainClient';
+import { chainCan, engineAsk, enginePaint, type ChainCan } from '@/lib/automation/generalImage/chainClient';
 import { resampleRgbaCatmullRom } from '@/lib/automation/generalImage/detailTransfer';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
@@ -10,7 +10,6 @@ import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import type { Document } from '@/model/Document';
 import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
-import { generalImageSessionAddress } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { createSelectionFillWorker } from '@/ui/canvas/pixelOps/selectionFillWorkerFactory';
 import { runSelectionFillWorker } from '@/ui/canvas/pixelOps/selectionFillWorkerHost';
 import { nativeSegment, type NativeMask } from '@/ui/canvas/segmentation-lazy/desktopNativeSegmentation';
@@ -19,13 +18,10 @@ import type { OpenPhoto } from './chainJob';
 
 const NOTHING: ChainCan = { ask: false, paint: false, say: '' };
 
-/** Before every question: the engine may have been started anew since, with another link. */
-const atEngine = <T>(call: () => Promise<T>): Promise<T> => { chainEngineAt(generalImageSessionAddress()); return call(); };
-
 /** Only where the shell has the cut-out model: in the web app, and before the engine answers, nothing is offered. */
 export async function chainAble(signal?: AbortSignal): Promise<ChainCan> {
   const status = await getPlatformHost().models?.status({});
-  return status?.ok && status.value.available.includes('isnet') ? atEngine(() => chainCan(signal)) : NOTHING;
+  return status?.ok && status.value.available.includes('isnet') ? chainCan(signal) : NOTHING;
 }
 
 /** The model's soft mask at the size of the photo, brought there as the harness does it (`localTools` in desktop/scripts/askHarness/chainPorts.ts). */
@@ -43,8 +39,8 @@ function coverAt({ alpha, height: high, width: wide }: NativeMask, width: number
 export const appPorts = (canPaint: boolean): ChainPorts => ({
   // Only where the shell has a box for programs.
   ...(programBoxPort() ? { program: programPort(programBoxPort()!) } : {}),
-  ask: (one, signal) => atEngine(() => engineAsk(one, signal)),
-  ...(canPaint ? { paint: (one, signal) => atEngine(() => enginePaint(one, signal)) } : {}),
+  ask: engineAsk,
+  ...(canPaint ? { paint: enginePaint } : {}),
   async cutout({ data, height, width }, signal) {
     const found = await nativeSegment('isnet', { width, height, rgba: new Uint8Array(data) }, { signal });
     if (!found) throw new NoAnswer('The cut-out model on this Mac did not answer.');

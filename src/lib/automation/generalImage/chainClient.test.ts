@@ -64,7 +64,7 @@ it('sends its pictures as JPEG, and passes on what the engine says is missing', 
 
 it('says that nothing was sent when the engine is busy, so that the same may be asked again', async () => {
   engine({ 'POST /v1/chain/ask': [[429, { code: 'busy' }]], [POST]: [[429, { code: 'busy' }]] });
-  await expect(engineAsk(asked, on)).rejects.toBeInstanceOf(NotSent);
+  await expect(over(engineAsk(asked, on))).rejects.toBeInstanceOf(NotSent);
   await expect(over(enginePaint(paintAsk, on))).rejects.toBeInstanceOf(NotSent);
 });
 
