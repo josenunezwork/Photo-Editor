@@ -12,6 +12,7 @@ They work outside this program and are remembered: when you write it again, a st
 `arrange(things, {left, top, right, bottom, columns, gap, same, heights})` in rows in that space, as large as it allows, each row on one line, none touching. `same: true` all equally tall; `heights: [24, 9]` as tall as they really are to each other
 `turn(thing, degrees)` clockwise by any angle: what lay or was held askew stands level
 `straight(photo, [top left, top right, bottom right, bottom left], {width, height})` a flat thing (card, book, frame, sheet) by its corners, seen from the front. What lies over it must go before, with imagine
+`inLight(stand(thing, {…}), photo)` a thing from one photo that is to stand in another photo, not on an even ground: as dim and as warm as things are at that place. Its shadow from what it gives
 `recolor(thing, '#2f6b46')` a thing of one color in another, its light and shade stay · `recolor(photo, thing, '#2f6b46')` where it stands in the photo
 
 **Which way**
