@@ -3,7 +3,6 @@ import { NoAnswer, type Pixels } from '@/lib/automation/askChain/types';
 import type { ToolPorts } from '@/lib/automation/askRoad/contract';
 import { coverAside } from '@/lib/automation/askSet/coverAside';
 import { cutOutAside } from '@/lib/automation/cutTool/cutOutAside';
-import { sureCutAside } from '@/lib/automation/cutTool/sureCutAside';
 import { samCutFinder } from '@/lib/automation/cutTool/samCutFinder';
 import { chainCan, engineAsk, enginePaint, type ChainCan } from '@/lib/automation/generalImage/chainClient';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
@@ -26,7 +25,7 @@ export async function photoToolsCan(hasClaude: boolean, signal: AbortSignal): Pr
 }
 
 export const photoPorts = async (canPaint: boolean): Promise<ToolPorts> => ({
-  ask: engineAsk, sam: await samCutFinder(), cut: cutOutAside(), sure: sureCutAside(),
+  ask: engineAsk, sam: await samCutFinder(), cut: cutOutAside(),
   ...(canPaint ? { paint: enginePaint } : {}),
   async cutout({ data, height, width }, signal) {
     const found = await nativeSegment('isnet', { width, height, rgba: new Uint8Array(data) }, { signal })

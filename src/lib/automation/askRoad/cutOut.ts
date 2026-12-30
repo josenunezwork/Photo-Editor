@@ -185,7 +185,7 @@ export const cutOut: CutOut = async ({ box, photo, words: given }, ports, signal
     const made: Thing = { box: boxOf(one), pixels, foot: one.report.foot?.y ?? one.report.box.bottom, cutOff: one.report.cutOff, exact };
     const said = `${saidOf(words, made)}${before ? `. That outline was bought for “${before.words}” and is not paid again` : ''}`;
     // The finders share their mistakes and a look is small: last, the photo itself says whether the edge can be right.
-    const fault = exact ? '' : await (ports.sure ?? sureCut)({ photo, one, eye }, signal);
+    const fault = exact ? '' : sureCut({ photo, one });
     if (fault) return { ok: true, usd, made, said: `${said}. It was measured: ${fault}. Look at it there, and let \`answer\` say it when one sees it in the result`, doubt: `Please look close: ${fault}.` };
     return doubt ? { ok: true, usd, made, said: `${said}. A look at it says: ${doubt}. Look yourself: if that is so, go another way than cutOut; if not, use it. Either way let \`answer\` say it`, doubt: `The outline of ${words} was bought once and not again. A look at it found: ${doubt}.` } : { ok: true, usd, made, said };
   }
