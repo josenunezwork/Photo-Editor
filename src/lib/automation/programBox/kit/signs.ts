@@ -35,9 +35,9 @@ function tooLong(before: Doc, now: Doc): string[] {
   });
 }
 
-/** Things that lay apart, or words that are new, and now lie on each other. What fills most of the page is its ground. */
+/** Things that lay apart, or words that are new, and now lie on each other. What fills most of the page is its ground, and what is clipped to a layer lies on it on purpose. */
 function onEachOther(before: Doc, now: Doc): string[] {
-  const things = (doc: Doc): Layer[] => seenIn(doc).filter(({ height, width }) => width * height < doc.width * doc.height * 0.5), old = new Map(things(before).map((layer) => [layer.path, layer])), all = things(now), found: string[] = [];
+  const things = (doc: Doc): Layer[] => seenIn(doc).filter(({ clipping, height, width }) => !clipping && width * height < doc.width * doc.height * 0.5), old = new Map(things(before).map((layer) => [layer.path, layer])), all = things(now), found: string[] = [];
   if (all.length > 300) return [];
   const shared = (a: Layer, b: Layer): number => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)) / Math.min(a.width * a.height, b.width * b.height);
   for (const [index, one] of all.entries()) for (const other of all.slice(index + 1)) {
