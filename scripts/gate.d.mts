@@ -9,7 +9,7 @@ export interface TestGroup {
 export const TEST_GROUPS: TestGroup[];
 export function classifyUnitTest(file: string): string;
 export function pinCheckArgs(env?: Record<string, string | undefined>): string[];
-export function bundleBudgetArgs(env?: Record<string, string | undefined>): string[];
+export function bundleBudgetArgs(): string[];
 export function listFiles(root?: string, folder?: string): string[];
 export function assertClassified(files: string[]): void;
 export function excludedUnitTests(selected: string[], files: string[]): string[];

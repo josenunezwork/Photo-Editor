@@ -1,6 +1,5 @@
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 
@@ -14,27 +13,23 @@ import { evaluateRemoteModelArtifacts } from './remote-model-artifacts';
 import { checkStampedServiceWorker, isInstallPrecachedImageDecodeAssetPath } from './sw-build';
 import { HEAD_SCRIPTS, offlineDecisionErrors } from './offline-plan';
 import { evaluateOfflineDeadCode, findOfflineDeadCode, type OfflineDeadCode } from './offline-dead-code';
-import { decodeVlqSegment } from './source-map-segments';
-import { findRoundedBaselineDrift, parseRoundedBundleBaseline, roundBundleBaseline, type BundleGrowthTotals, type RoundedBundleBaseline } from './roundedBundleBaseline';
 import {
   computeWorkerEvaluatedClosures,
   evaluateWorkerEvaluatedClosures,
   formatWorkerEvaluatedClosuresSummary,
   type WorkerEvaluatedClosureMetric,
 } from './worker-closure-guard';
-import { isRecord } from '@/lib/guards';
 import { buildCspMetaValue, type CspBuildMode } from '@/lib/security/cspPolicy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Boundary Evaluator Imports              — Import markers and deferred evaluators compose the standalone artifact checks once.
-//   2. Budget Rationale and Limits             — Experience-tied ceilings, per-change alarms, first-use caps, and approved WASM allowlists stay auditable together.
+//   2. Budget Rationale and Limits             — Experience-tied ceilings, first-use caps, and approved WASM allowlists stay auditable together.
 //   3. Source Pins and Forbidden Graphs        — Source-path pins and eager/boot exclusions define the expected bundle shape.
 //   4. Chunk and Precache Routing              — Chunk-name fences, on-demand paths, roots, and extensions share install-cost policy.
 //   5. Agent Artifact Fence                    — Reserved roots and forbidden literals keep provider credentials and companions unshipped.
 //   6. Report Contracts and Policy Evaluation  — Bundle, WASM, precache, and first-use closure shapes feed their pure evaluators.
-//   7. Sourcemap Attribution, Baselines and Allowances — VLQ span attribution, baseline schemas, allowance validation, and growth alarms evaluate per-change deltas.
-//   8. JavaScript Bundle Evaluation            — Perceptual ceilings, per-chunk caps, closure limits, and source-shape checks produce one ordered diagnostic list.
-//   9. Distribution Readers and CLI            — Dist scanners, git merge-base comparison, structured reports, and process exit share filesystem context.
+//   7. JavaScript Bundle Evaluation            — Perceptual ceilings, per-chunk caps, closure limits, and source-shape checks produce one ordered diagnostic list.
+//   8. Distribution Readers and CLI            — Dist scanners, structured reports, and process exit share filesystem context.
 // Search for "── N." to jump.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -71,17 +66,6 @@ const { evaluateSegmentationLazyArtifact } = await import('./check-segmentation-
 const KB = 1000;
 const MB = 1_000_000;
 
-export const BUNDLE_BASELINE_PATH = 'scripts/bundle-baseline.json';
-export const BUNDLE_GROWTH_ALLOWANCES_PATH = 'scripts/bundle-growth-allowances.json';
-export const DEFAULT_SOURCE_DIFF_TOP_N = 15;
-// Every gzip figure in this file comes from measureGzipBytes: pako 2.1.0, a
-// pure-JS port of stock zlib, at level 6 (zlib's default), so one dist measures
-// the same bytes on every Node. node:zlib differed by Node build (Node 24 ships
-// Chromium's zlib 1.3.2.1 fork, Node 26 stock zlib 1.2.12: precache 2,500.05 vs
-// 2,502.20 kB on one dist), so a branch could be green on one Node and red on
-// the other. pako matches stock zlib byte for byte; fflate was 2-3% larger on
-// JS text. Baselines record GZIP_MEASURER_ID in runtime.zlib; older pins hold a
-// real zlib version string and still load.
 export const GZIP_MEASURER_ID = 'pako-2.1.0/level-6';
 export const gzipMeasureStats = { calls: 0 };
 // pako comes from ag-psd's exact `"pako": "2.1.0"` dependency, resolved through
@@ -97,15 +81,6 @@ export function measureGzipBytes(bytes: Uint8Array): number {
   gzipMeasureStats.calls += 1;
   return pakoGzip(bytes, { level: 6 }).byteLength;
 }
-
-// Vite embeds `git rev-parse --short HEAD` (`__BUILD_SHA__`), which perturbs
-// content-hash strings across chunks by ~1-15 B gzip per chunk (~120 B total)
-// after a commit lands even with identical `src/`. Keep 0 B exact matching on
-// the same revision and bound post-commit / cross-runtime hash entropy tightly.
-export const BASELINE_PIN_REVISION_HASH_TOTAL_TOLERANCE_BYTES = 512;
-export const BASELINE_PIN_REVISION_HASH_CHUNK_TOLERANCE_BYTES = 64;
-export const BASELINE_PIN_CROSS_RUNTIME_TOTAL_TOLERANCE_BYTES = 1_024;
-export const BASELINE_PIN_CROSS_RUNTIME_CHUNK_TOLERANCE_BYTES = 128;
 
 // ADR 0162: hard ceiling for the entry chunk (`assets/index-*.js`).
 // Measured basis: on Profile (b) (4x CPU, 20 Mbps / 40 ms RTT), entry evaluates at
@@ -133,21 +108,6 @@ export const PRECACHE_JS_HARD_CEILING_GZIP_BYTES = 2_720 * KB;
 // Measured basis: standalone precache is 5.50 MB raw across 142 URLs (5.61 MB Cache
 // Storage); 10.0 MB raw caps offline browser storage with ~82% headroom.
 export const PRECACHE_TOTAL_RAW_CEILING_BYTES = 10_000 * KB;
-
-// ADR 0162: per-change growth alarm for entry JS vs git merge base (~5.4 ms on
-// Profile (b) at 53.86 ms / 100 kB gzip). Catches accidental eager imports into
-// shell/canvas modules unless covered by a single-base growth allowance.
-export const ENTRY_ALARM_DELTA_GZIP_BYTES = 10 * KB;
-
-// ADR 0162: per-change growth alarm for boot JS vs git merge base (~7.6 ms on
-// Profile (b) at 50.71 ms / 100 kB gzip). Absorbs routine feature edits while
-// failing unplanned boot regressions without a single-base growth allowance.
-export const BOOT_ALARM_DELTA_GZIP_BYTES = 15 * KB;
-
-// ADR 0162: per-change growth alarm for install-precached JS vs git merge base
-// (~16 ms offline install transfer on Profile (b) at ~460 ms / MB gzip). Stops
-// single-digit-kB churn while catching accidental precaching of first-use code.
-export const PRECACHE_ALARM_DELTA_GZIP_BYTES = 35 * KB;
 
 // ADR 0162: soft warning (exit 0) for any single first-use chunk's own gzip size
 // (~76 ms isolated wire+eval on Profile (b) at 50.71 ms / 100 kB gzip). Flags
@@ -1455,7 +1415,6 @@ export interface PrecachePolicy {
 
 const kb = (bytes: number): string => `${(bytes / KB).toFixed(2)} kB`;
 const mb = (bytes: number): string => `${(bytes / MB).toFixed(2)} MB`;
-const signedKb = (bytes: number): string => `${bytes >= 0 ? '+' : ''}${(bytes / KB).toFixed(2)} kB`;
 const pct = (value: number, ceiling: number): string =>
   ceiling > 0 ? `${((value / ceiling) * 100).toFixed(1)}%` : '0.0%';
 
@@ -2339,79 +2298,6 @@ export function computeFirstUseStaticClosures(
   );
 }
 
-// ── 7. Sourcemap Attribution, Baselines and Allowances ────────────────────────
-
-/**
- * Apportions a chunk's measured `gzipBytes` across its sourcemap `sources[]` in
- * proportion to generated column spans. Needs no `sourcesContent` and zero
- * external dependencies.
- */
-export function attributeChunkSourcesGzip(
-  jsCode: string,
-  mapJson: { sources?: unknown; mappings?: unknown },
-  chunkGzipBytes: number,
-): Record<string, number> {
-  if (!Array.isArray(mapJson.sources) || mapJson.sources.length === 0) return {};
-  const sources = mapJson.sources
-    .filter((entry): entry is string => typeof entry === 'string')
-    .map((source) => source.replace(/^(\.\.\/)+/u, '').replace(/^\0/u, ''));
-  if (sources.length === 0) return {};
-  if (sources.length === 1) return { [sources[0]!]: chunkGzipBytes };
-
-  const jsLines = jsCode.split('\n');
-  const mapLines = typeof mapJson.mappings === 'string' ? mapJson.mappings.split(';') : [];
-  const spansBySource = new Float64Array(sources.length);
-
-  let sourceIndex = 0;
-  for (let lineIndex = 0; lineIndex < mapLines.length; lineIndex += 1) {
-    const lineMappings = mapLines[lineIndex];
-    if (!lineMappings) continue;
-    const lineLength = (jsLines[lineIndex] ?? '').length;
-    const rawSegments = lineMappings.split(',');
-    let generatedColumn = 0;
-    const decoded: { generatedColumn: number; sourceIndex: number }[] = [];
-    for (const rawSegment of rawSegments) {
-      if (!rawSegment) continue;
-      const fields = decodeVlqSegment(rawSegment);
-      generatedColumn += fields[0] ?? 0;
-      let segmentSource = -1;
-      if (fields.length >= 4) {
-        sourceIndex += fields[1] ?? 0;
-        segmentSource = sourceIndex;
-      }
-      decoded.push({ generatedColumn, sourceIndex: segmentSource });
-    }
-    for (let i = 0; i < decoded.length; i += 1) {
-      const current = decoded[i]!;
-      if (current.sourceIndex < 0 || current.sourceIndex >= sources.length) continue;
-      const next = decoded[i + 1];
-      const nextColumn = next ? next.generatedColumn : Math.max(current.generatedColumn, lineLength);
-      const span = Math.max(0, nextColumn - current.generatedColumn);
-      spansBySource[current.sourceIndex] = (spansBySource[current.sourceIndex] ?? 0) + span;
-    }
-  }
-
-  let totalSpan = 0;
-  for (let i = 0; i < spansBySource.length; i += 1) {
-    totalSpan += spansBySource[i] ?? 0;
-  }
-
-  const out: Record<string, number> = {};
-  if (totalSpan <= 0) {
-    const share = chunkGzipBytes / sources.length;
-    for (const source of sources) out[source] = (out[source] ?? 0) + share;
-    return out;
-  }
-  for (let i = 0; i < sources.length; i += 1) {
-    const span = spansBySource[i] ?? 0;
-    if (span > 0) {
-      const source = sources[i]!;
-      out[source] = (out[source] ?? 0) + (chunkGzipBytes * span) / totalSpan;
-    }
-  }
-  return out;
-}
-
 /** Strips Rollup's 8-character content hash and `.js` suffix while preserving directory roots. */
 export function logicalChunkStem(distRelativePath: string): string {
   const normalized = distRelativePath.replace(/\\/g, '/').replace(/^\.?\/+/u, '');
@@ -2422,7 +2308,7 @@ export function logicalChunkStem(distRelativePath: string): string {
   return directory ? `${directory}/${stem}` : stem;
 }
 
-export interface BundleBaselineTotals {
+export interface BundleTotals {
   readonly entryGzipBytes: number;
   readonly bootGzipBytes: number;
   readonly precacheJsGzipBytes: number;
@@ -2432,691 +2318,7 @@ export interface BundleBaselineTotals {
   readonly nonAgentOnDemandGzipBytes: number;
 }
 
-export interface BundleBaselineSources {
-  readonly entry: Readonly<Record<string, number>>;
-  readonly boot: Readonly<Record<string, number>>;
-  readonly precache: Readonly<Record<string, number>>;
-  readonly firstUse: Readonly<Record<string, number>>;
-}
-
-export interface BundleBaseline {
-  readonly schemaVersion: 1;
-  readonly mode: CspBuildMode;
-  readonly editorRevision: string;
-  readonly runtime: {
-    readonly node: string;
-    readonly zlib: string;
-  };
-  readonly totals: BundleBaselineTotals;
-  readonly chunks: Readonly<Record<string, number>>;
-  readonly sources: BundleBaselineSources;
-}
-
-export type CommittedBundleBaseline = BundleBaseline | RoundedBundleBaseline;
-
-function parseNonNegativeInteger(value: unknown, label: string): number {
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
-    throw new Error(`${label} must be a non-negative integer.`);
-  }
-  return value;
-}
-
-function parseByteMap(value: unknown, label: string): Record<string, number> {
-  if (!isRecord(value)) throw new Error(`${label} must be an object map.`);
-  const out: Record<string, number> = {};
-  for (const [key, raw] of Object.entries(value)) {
-    if (key.trim() === '') throw new Error(`${label} contains an empty key.`);
-    out[key] = parseNonNegativeInteger(raw, `${label}["${key}"]`);
-  }
-  return out;
-}
-
-/** Validates and parses `scripts/bundle-baseline.json` strictly, failing closed on corruption. */
-export function parseBundleBaseline(raw: unknown, sourceLabel = BUNDLE_BASELINE_PATH): CommittedBundleBaseline {
-  if (!isRecord(raw)) throw new Error(`${sourceLabel}: expected a JSON object.`);
-  if (raw.schemaVersion !== 1 && raw.schemaVersion !== 2) {
-    throw new Error(`${sourceLabel}: unsupported schemaVersion "${String(raw.schemaVersion)}" (expected 1 or 2).`);
-  }
-  const mode = raw.mode;
-  if (mode !== 'standalone' && mode !== 'hosted' && mode !== 'agentic') {
-    throw new Error(`${sourceLabel}: invalid mode "${String(mode)}".`);
-  }
-  if (raw.schemaVersion === 2) return parseRoundedBundleBaseline(raw.totals, mode, sourceLabel);
-  if (typeof raw.editorRevision !== 'string' || !/^[0-9a-f]{40}$/u.test(raw.editorRevision)) {
-    throw new Error(`${sourceLabel}: editorRevision must be a 40-character lowercase hex SHA.`);
-  }
-  if (!isRecord(raw.runtime) || typeof raw.runtime.node !== 'string' || typeof raw.runtime.zlib !== 'string') {
-    throw new Error(`${sourceLabel}: runtime must declare string node and zlib versions.`);
-  }
-  if (!isRecord(raw.totals)) throw new Error(`${sourceLabel}: totals must be an object.`);
-  const totals: BundleBaselineTotals = {
-    entryGzipBytes: parseNonNegativeInteger(raw.totals.entryGzipBytes, `${sourceLabel}.totals.entryGzipBytes`),
-    bootGzipBytes: parseNonNegativeInteger(raw.totals.bootGzipBytes, `${sourceLabel}.totals.bootGzipBytes`),
-    precacheJsGzipBytes: parseNonNegativeInteger(raw.totals.precacheJsGzipBytes, `${sourceLabel}.totals.precacheJsGzipBytes`),
-    precacheTotalRawBytes: parseNonNegativeInteger(raw.totals.precacheTotalRawBytes, `${sourceLabel}.totals.precacheTotalRawBytes`),
-    precacheTotalGzipBytes: parseNonNegativeInteger(raw.totals.precacheTotalGzipBytes, `${sourceLabel}.totals.precacheTotalGzipBytes`),
-    agentOnDemandGzipBytes: parseNonNegativeInteger(raw.totals.agentOnDemandGzipBytes, `${sourceLabel}.totals.agentOnDemandGzipBytes`),
-    nonAgentOnDemandGzipBytes: parseNonNegativeInteger(raw.totals.nonAgentOnDemandGzipBytes, `${sourceLabel}.totals.nonAgentOnDemandGzipBytes`),
-  };
-  const chunks = parseByteMap(raw.chunks, `${sourceLabel}.chunks`);
-  if (!isRecord(raw.sources)) throw new Error(`${sourceLabel}: sources must be an object.`);
-  const sources: BundleBaselineSources = {
-    entry: parseByteMap(raw.sources.entry, `${sourceLabel}.sources.entry`),
-    boot: parseByteMap(raw.sources.boot, `${sourceLabel}.sources.boot`),
-    precache: parseByteMap(raw.sources.precache, `${sourceLabel}.sources.precache`),
-    firstUse: parseByteMap(raw.sources.firstUse, `${sourceLabel}.sources.firstUse`),
-  };
-  return {
-    schemaVersion: 1,
-    mode,
-    editorRevision: raw.editorRevision,
-    runtime: { node: raw.runtime.node, zlib: raw.runtime.zlib },
-    totals,
-    chunks,
-    sources,
-  };
-}
-
-function sortedIntegerMap(map: Readonly<Record<string, number>>): Record<string, number> {
-  return Object.fromEntries(
-    Object.entries(map)
-      .map(([key, value]) => [key, Math.round(value)] as const)
-      .filter(([, value]) => value > 0)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-  );
-}
-
-export function buildBundleBaseline(params: {
-  readonly mode: CspBuildMode;
-  readonly editorRevision: string;
-  readonly nodeVersion: string;
-  readonly zlibVersion: string;
-  readonly totals: BundleBaselineTotals;
-  readonly chunksByStem: Readonly<Record<string, number>>;
-  readonly sourcesByGroup: {
-    readonly entry: Readonly<Record<string, number>>;
-    readonly boot: Readonly<Record<string, number>>;
-    readonly precache: Readonly<Record<string, number>>;
-    readonly firstUse: Readonly<Record<string, number>>;
-  };
-}): BundleBaseline {
-  return {
-    schemaVersion: 1,
-    mode: params.mode,
-    editorRevision: params.editorRevision,
-    runtime: {
-      node: params.nodeVersion,
-      zlib: params.zlibVersion,
-    },
-    totals: {
-      entryGzipBytes: Math.round(params.totals.entryGzipBytes),
-      bootGzipBytes: Math.round(params.totals.bootGzipBytes),
-      precacheJsGzipBytes: Math.round(params.totals.precacheJsGzipBytes),
-      precacheTotalRawBytes: Math.round(params.totals.precacheTotalRawBytes),
-      precacheTotalGzipBytes: Math.round(params.totals.precacheTotalGzipBytes),
-      agentOnDemandGzipBytes: Math.round(params.totals.agentOnDemandGzipBytes),
-      nonAgentOnDemandGzipBytes: Math.round(params.totals.nonAgentOnDemandGzipBytes),
-    },
-    chunks: Object.fromEntries(
-      Object.entries(params.chunksByStem)
-        .map(([key, value]) => [key, Math.round(value)] as const)
-        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-    ),
-    sources: {
-      entry: sortedIntegerMap(params.sourcesByGroup.entry),
-      boot: sortedIntegerMap(params.sourcesByGroup.boot),
-      precache: sortedIntegerMap(params.sourcesByGroup.precache),
-      firstUse: sortedIntegerMap(params.sourcesByGroup.firstUse),
-    },
-  };
-}
-
-/**
- * Verifies that the committed `scripts/bundle-baseline.json` pin matches the
- * current build output:
- * - Same revision & same gzip measurer (GZIP_MEASURER_ID on any Node, or
- *   the same Node+zlib for older node:zlib pins): 0 B exact match.
- * - Different commit revision (e.g., after committing the pin itself, which
- *   rotates Vite's embedded `__BUILD_SHA__` and shifts gzip entropy of chunk
- *   hash strings by a few bytes): exact chunk set, <= 64 B per chunk, <= 512 B
- *   per group total.
- * - Different measurer (or Node+zlib runtime): exact chunk set, <= 128 B per chunk,
- *   <= 1,024 B per group total.
- * - A schema 2 pin holds only the three rounded growth totals: <= 1,512 B each.
- */
-export function verifyBundleBaselinePin(
-  current: BundleBaseline,
-  pinned: CommittedBundleBaseline,
-): string[] {
-  if (current.mode !== pinned.mode) {
-    return [
-      `Bundle baseline pin is for mode "${pinned.mode}", cannot verify against "${current.mode}" build.`,
-    ];
-  }
-  const totalDrift = (key: keyof BundleBaselineTotals, pinnedBytes: number): string =>
-    `totals.${key} pinned ${pinnedBytes.toString()} B vs built ${current.totals[key].toString()} B (delta ${signedKb(current.totals[key] - pinnedBytes)})`;
-  const stalePin = (drifts: readonly string[]): string[] =>
-    drifts.length === 0 ? [] : [`Bundle baseline pin is stale; run npm run pins. (${drifts.join('; ')})`];
-  if (pinned.schemaVersion === 2) {
-    return stalePin(findRoundedBaselineDrift(current.totals, pinned.totals).map((key) => totalDrift(key, pinned.totals[key])));
-  }
-  // Pure-JS measuring (GZIP_MEASURER_ID) gives the same bytes on every Node,
-  // so the Node version only matters for pins measured with node:zlib.
-  const sameRuntime = current.runtime.zlib === pinned.runtime.zlib
-    && (current.runtime.zlib === GZIP_MEASURER_ID || current.runtime.node === pinned.runtime.node);
-  const sameRevision = current.editorRevision === pinned.editorRevision;
-  const totalTolerance = !sameRuntime
-    ? BASELINE_PIN_CROSS_RUNTIME_TOTAL_TOLERANCE_BYTES
-    : sameRevision
-      ? 0
-      : BASELINE_PIN_REVISION_HASH_TOTAL_TOLERANCE_BYTES;
-  const chunkTolerance = !sameRuntime
-    ? BASELINE_PIN_CROSS_RUNTIME_CHUNK_TOLERANCE_BYTES
-    : sameRevision
-      ? 0
-      : BASELINE_PIN_REVISION_HASH_CHUNK_TOLERANCE_BYTES;
-  const drifts: string[] = [];
-
-  const totalKeys: readonly (keyof BundleBaselineTotals)[] = [
-    'entryGzipBytes',
-    'bootGzipBytes',
-    'precacheJsGzipBytes',
-    'precacheTotalRawBytes',
-    'precacheTotalGzipBytes',
-    'agentOnDemandGzipBytes',
-    'nonAgentOnDemandGzipBytes',
-  ];
-  for (const key of totalKeys) {
-    const diff = Math.abs(current.totals[key] - pinned.totals[key]);
-    if (diff > totalTolerance) {
-      drifts.push(totalDrift(key, pinned.totals[key]));
-    }
-  }
-
-  const chunkKeys = new Set([...Object.keys(pinned.chunks), ...Object.keys(current.chunks)]);
-  const chunkDrifts: string[] = [];
-  for (const key of [...chunkKeys].sort()) {
-    const pinnedBytes = pinned.chunks[key];
-    const builtBytes = current.chunks[key];
-    if (pinnedBytes === undefined) {
-      chunkDrifts.push(`${key} (added: ${kb(builtBytes ?? 0)})`);
-    } else if (builtBytes === undefined) {
-      chunkDrifts.push(`${key} (removed: was ${kb(pinnedBytes)})`);
-    } else if (Math.abs(builtBytes - pinnedBytes) > chunkTolerance) {
-      chunkDrifts.push(`${key} (${kb(pinnedBytes)} -> ${kb(builtBytes)})`);
-    }
-  }
-  if (chunkDrifts.length > 0) {
-    const preview = chunkDrifts.slice(0, 5).join(', ');
-    const more = chunkDrifts.length > 5 ? `, +${(chunkDrifts.length - 5).toString()} more` : '';
-    drifts.push(`chunks drifted (${chunkDrifts.length.toString()}): ${preview}${more}`);
-  }
-
-  return stalePin(drifts);
-}
-
-export type BundleGrowthGroup = 'entry' | 'boot' | 'precache';
-
-export const BUNDLE_GROWTH_GROUPS: readonly BundleGrowthGroup[] = ['entry', 'boot', 'precache'];
-
-const BUNDLE_GROWTH_GROUP_CEILINGS: Readonly<Record<BundleGrowthGroup, number>> = {
-  entry: ENTRY_HARD_CEILING_GZIP_BYTES,
-  boot: BOOT_HARD_CEILING_GZIP_BYTES,
-  precache: PRECACHE_JS_HARD_CEILING_GZIP_BYTES,
-};
-
-export interface BundleGrowthAllowance {
-  readonly baseCommit: string;
-  readonly date: string;
-  readonly group: BundleGrowthGroup;
-  readonly maxGrowthGzipBytes: number;
-  readonly reason: string;
-}
-
-export interface BundleGrowthAllowancesFile {
-  readonly schemaVersion: 1;
-  readonly allowances: readonly BundleGrowthAllowance[];
-}
-
-const PLACEHOLDER_REASON_PHRASES = new Set([
-  'n a',
-  'na',
-  'none',
-  'todo',
-  'wip',
-  'tbd',
-  'fixme',
-  'xxx',
-  'temp',
-  'temporary',
-  'test',
-  'testing',
-  'placeholder',
-  'needed',
-  'because',
-  'growth',
-  'bundle growth',
-  'fix later',
-  'will fix',
-  'not applicable',
-  'work in progress',
-]);
-
-const PLACEHOLDER_REASON_WORDS = new Set([
-  'todo',
-  'wip',
-  'tbd',
-  'fixme',
-  'na',
-  'none',
-  'temp',
-  'temporary',
-  'placeholder',
-  'xxx',
-  'test',
-  'testing',
-  'later',
-  'soon',
-  'bump',
-  'growth',
-  'needed',
-  'because',
-]);
-
-/**
- * Rejects empty, repetitive, or placeholder allowance reasons (`n/a`, `todo`,
- * `wip`, `tbd`, `fixme`, etc.) so every growth allowance carries a real
- * engineering explanation.
- */
-export function isPlaceholderAllowanceReason(reason: string): boolean {
-  const trimmed = reason.trim();
-  if (trimmed.length < 12) return true;
-  if (/[\r\n]/u.test(trimmed)) return true;
-  if (/^(?:todo|wip|tbd|fixme|n\/a|na|placeholder)\b(?:\s*[:\-–—]|\s|$)/iu.test(trimmed)) {
-    return true;
-  }
-  const normalized = trimmed.toLowerCase().replace(/[^a-z0-9\s]/gu, ' ').replace(/\s+/gu, ' ').trim();
-  if (PLACEHOLDER_REASON_PHRASES.has(normalized)) return true;
-  const words = normalized.split(' ').filter((word) => word.length >= 2 && /[a-z]/u.test(word));
-  const uniqueWords = new Set(words);
-  if (uniqueWords.size < 2) return true;
-  const substantiveWords = [...uniqueWords].filter((word) => !PLACEHOLDER_REASON_WORDS.has(word));
-  return substantiveWords.length === 0;
-}
-
-function isValidIsoDate(dateString: string): boolean {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(dateString);
-  if (!match) return false;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const parsed = new Date(Date.UTC(year, month - 1, day));
-  return parsed.getUTCFullYear() === year
-    && parsed.getUTCMonth() === month - 1
-    && parsed.getUTCDate() === day;
-}
-
-const ALLOWED_ALLOWANCE_ENTRY_KEYS = new Set([
-  'baseCommit',
-  'date',
-  'group',
-  'maxGrowthGzipBytes',
-  'reason',
-]);
-
-/**
- * Validates `scripts/bundle-growth-allowances.json` fail-closed.
- * Refuses wildcard groups, structural-guard exemptions, non-40-hex commits,
- * placeholder reasons, duplicate `(baseCommit, group)` pairs, and invalid bytes.
- */
-export function parseBundleGrowthAllowances(
-  raw: unknown,
-  sourceLabel = BUNDLE_GROWTH_ALLOWANCES_PATH,
-): BundleGrowthAllowancesFile {
-  if (!isRecord(raw)) throw new Error(`${sourceLabel}: expected a JSON object.`);
-  for (const key of Object.keys(raw)) {
-    if (key !== 'schemaVersion' && key !== 'allowances') {
-      throw new Error(`${sourceLabel}: unexpected top-level property "${key}".`);
-    }
-  }
-  if (raw.schemaVersion !== 1) {
-    throw new Error(`${sourceLabel}: unsupported schemaVersion "${String(raw.schemaVersion)}" (expected 1).`);
-  }
-  if (!Array.isArray(raw.allowances)) {
-    throw new Error(`${sourceLabel}: allowances must be an array.`);
-  }
-
-  const seen = new Set<string>();
-  const allowances: BundleGrowthAllowance[] = [];
-  for (let i = 0; i < raw.allowances.length; i += 1) {
-    const entry = raw.allowances[i];
-    const prefix = `${sourceLabel}.allowances[${i.toString()}]`;
-    if (!isRecord(entry)) throw new Error(`${prefix}: expected an object.`);
-    for (const key of Object.keys(entry)) {
-      if (!ALLOWED_ALLOWANCE_ENTRY_KEYS.has(key)) {
-        throw new Error(
-          `${prefix}: unexpected property "${key}" (no structural guard or wildcard exemptions are permitted).`,
-        );
-      }
-    }
-    if (typeof entry.baseCommit !== 'string' || !/^[0-9a-f]{40}$/u.test(entry.baseCommit)) {
-      throw new Error(
-        `${prefix}.baseCommit must be a 40-character lowercase hex commit SHA (got "${String(entry.baseCommit)}").`,
-      );
-    }
-    if (typeof entry.date !== 'string' || !isValidIsoDate(entry.date)) {
-      throw new Error(`${prefix}.date must be a valid YYYY-MM-DD date (got "${String(entry.date)}").`);
-    }
-    const group = entry.group;
-    if (group !== 'entry' && group !== 'boot' && group !== 'precache') {
-      throw new Error(
-        `${prefix}.group "${String(group)}" is invalid: must be "entry", "boot", or "precache" (no wildcard groups and no structural-guard allowances).`,
-      );
-    }
-    const maxGrowth = entry.maxGrowthGzipBytes;
-    if (typeof maxGrowth !== 'number' || !Number.isInteger(maxGrowth) || maxGrowth < 1) {
-      throw new Error(`${prefix}.maxGrowthGzipBytes must be a positive integer.`);
-    }
-    const groupCeiling = BUNDLE_GROWTH_GROUP_CEILINGS[group];
-    if (maxGrowth > groupCeiling) {
-      throw new Error(
-        `${prefix}.maxGrowthGzipBytes (${kb(maxGrowth)}) cannot exceed the ${group} hard ceiling (${kb(groupCeiling)}).`,
-      );
-    }
-    if (typeof entry.reason !== 'string' || isPlaceholderAllowanceReason(entry.reason)) {
-      throw new Error(
-        `${prefix}.reason must be a single-line explanatory sentence (at least 12 chars, not a placeholder like "n/a", "todo", or "wip").`,
-      );
-    }
-    const pairKey = `${entry.baseCommit}:${group}`;
-    if (seen.has(pairKey)) {
-      throw new Error(`${prefix}: duplicate allowance for (${entry.baseCommit}, ${group}).`);
-    }
-    seen.add(pairKey);
-    allowances.push({
-      baseCommit: entry.baseCommit,
-      date: entry.date,
-      group,
-      maxGrowthGzipBytes: maxGrowth,
-      reason: entry.reason.trim(),
-    });
-  }
-
-  return { schemaVersion: 1, allowances };
-}
-
-export interface GrowthAlarmConfig {
-  readonly entryAlarmDeltaGzipBytes: number;
-  readonly bootAlarmDeltaGzipBytes: number;
-  readonly precacheAlarmDeltaGzipBytes: number;
-  readonly entryHardCeilingGzipBytes: number;
-  readonly bootHardCeilingGzipBytes: number;
-  readonly precacheJsHardCeilingGzipBytes: number;
-}
-
-export const DEFAULT_GROWTH_ALARM_CONFIG: GrowthAlarmConfig = {
-  entryAlarmDeltaGzipBytes: ENTRY_ALARM_DELTA_GZIP_BYTES,
-  bootAlarmDeltaGzipBytes: BOOT_ALARM_DELTA_GZIP_BYTES,
-  precacheAlarmDeltaGzipBytes: PRECACHE_ALARM_DELTA_GZIP_BYTES,
-  entryHardCeilingGzipBytes: ENTRY_HARD_CEILING_GZIP_BYTES,
-  bootHardCeilingGzipBytes: BOOT_HARD_CEILING_GZIP_BYTES,
-  precacheJsHardCeilingGzipBytes: PRECACHE_JS_HARD_CEILING_GZIP_BYTES,
-};
-
-export interface GrowthAlarmGroupResult {
-  readonly group: BundleGrowthGroup;
-  readonly label: string;
-  readonly baselineBytes: number;
-  readonly currentBytes: number;
-  readonly deltaBytes: number;
-  readonly alarmDeltaBytes: number;
-  readonly hardCeilingBytes: number;
-  readonly activeAllowance: BundleGrowthAllowance | null;
-  readonly status: 'pass' | 'covered-by-allowance' | 'fail';
-  readonly error: string | null;
-}
-
-export interface GrowthAlarmEvaluation {
-  readonly results: readonly GrowthAlarmGroupResult[];
-  readonly errors: readonly string[];
-  readonly staleAllowances: readonly BundleGrowthAllowance[];
-}
-
-/**
- * Evaluates per-change growth alarms against the resolved merge-base baseline.
- * An allowance matches ONLY when `entry.baseCommit === mergeBase`, and is
- * rejected if its `maxGrowthGzipBytes` exceeds the remaining distance from the
- * baseline to the group's hard ceiling.
- */
-export function evaluateGrowthAlarms(
-  currentTotals: BundleGrowthTotals,
-  baselineTotals: BundleGrowthTotals,
-  mergeBase: string,
-  allowances: readonly BundleGrowthAllowance[],
-  config: GrowthAlarmConfig = DEFAULT_GROWTH_ALARM_CONFIG,
-): GrowthAlarmEvaluation {
-  const shortBase = mergeBase.slice(0, 9);
-  const specs: readonly {
-    group: BundleGrowthGroup;
-    label: string;
-    currentBytes: number;
-    baselineBytes: number;
-    alarmDeltaBytes: number;
-    hardCeilingBytes: number;
-  }[] = [
-    {
-      group: 'entry',
-      label: 'Entry JS',
-      currentBytes: currentTotals.entryGzipBytes,
-      baselineBytes: baselineTotals.entryGzipBytes,
-      alarmDeltaBytes: config.entryAlarmDeltaGzipBytes,
-      hardCeilingBytes: config.entryHardCeilingGzipBytes,
-    },
-    {
-      group: 'boot',
-      label: 'Boot JS',
-      currentBytes: currentTotals.bootGzipBytes,
-      baselineBytes: baselineTotals.bootGzipBytes,
-      alarmDeltaBytes: config.bootAlarmDeltaGzipBytes,
-      hardCeilingBytes: config.bootHardCeilingGzipBytes,
-    },
-    {
-      group: 'precache',
-      label: 'Install precache JS',
-      currentBytes: currentTotals.precacheJsGzipBytes,
-      baselineBytes: baselineTotals.precacheJsGzipBytes,
-      alarmDeltaBytes: config.precacheAlarmDeltaGzipBytes,
-      hardCeilingBytes: config.precacheJsHardCeilingGzipBytes,
-    },
-  ];
-
-  const results: GrowthAlarmGroupResult[] = [];
-  const errors: string[] = [];
-
-  for (const spec of specs) {
-    const deltaBytes = spec.currentBytes - spec.baselineBytes;
-    const activeAllowance = allowances.find(
-      (entry) => entry.baseCommit === mergeBase && entry.group === spec.group,
-    ) ?? null;
-    const remainingToCeiling = Math.max(0, spec.hardCeilingBytes - spec.baselineBytes);
-
-    if (activeAllowance !== null && activeAllowance.maxGrowthGzipBytes > remainingToCeiling) {
-      const error = `${spec.label} allowance at ${shortBase} requests +${kb(activeAllowance.maxGrowthGzipBytes)}, exceeding the remaining distance to the ${kb(spec.hardCeilingBytes)} hard ceiling (${kb(remainingToCeiling)}).`;
-      errors.push(error);
-      results.push({
-        group: spec.group,
-        label: spec.label,
-        baselineBytes: spec.baselineBytes,
-        currentBytes: spec.currentBytes,
-        deltaBytes,
-        alarmDeltaBytes: spec.alarmDeltaBytes,
-        hardCeilingBytes: spec.hardCeilingBytes,
-        activeAllowance,
-        status: 'fail',
-        error,
-      });
-      continue;
-    }
-
-    if (deltaBytes <= spec.alarmDeltaBytes) {
-      results.push({
-        group: spec.group,
-        label: spec.label,
-        baselineBytes: spec.baselineBytes,
-        currentBytes: spec.currentBytes,
-        deltaBytes,
-        alarmDeltaBytes: spec.alarmDeltaBytes,
-        hardCeilingBytes: spec.hardCeilingBytes,
-        activeAllowance,
-        status: 'pass',
-        error: null,
-      });
-      continue;
-    }
-
-    if (activeAllowance !== null && deltaBytes <= activeAllowance.maxGrowthGzipBytes) {
-      results.push({
-        group: spec.group,
-        label: spec.label,
-        baselineBytes: spec.baselineBytes,
-        currentBytes: spec.currentBytes,
-        deltaBytes,
-        alarmDeltaBytes: spec.alarmDeltaBytes,
-        hardCeilingBytes: spec.hardCeilingBytes,
-        activeAllowance,
-        status: 'covered-by-allowance',
-        error: null,
-      });
-      continue;
-    }
-
-    const error = activeAllowance !== null
-      ? `${spec.label} grew by ${signedKb(deltaBytes)} vs ${shortBase} (${kb(spec.baselineBytes)} -> ${kb(spec.currentBytes)}), exceeding active allowance +${kb(activeAllowance.maxGrowthGzipBytes)} ("${activeAllowance.reason}") by ${kb(deltaBytes - activeAllowance.maxGrowthGzipBytes)}.`
-      : `${spec.label} grew by ${signedKb(deltaBytes)} vs ${shortBase} (${kb(spec.baselineBytes)} -> ${kb(spec.currentBytes)}; alarm +${kb(spec.alarmDeltaBytes)}) without an active entry in ${BUNDLE_GROWTH_ALLOWANCES_PATH} for baseCommit ${mergeBase}.`;
-    errors.push(error);
-    results.push({
-      group: spec.group,
-      label: spec.label,
-      baselineBytes: spec.baselineBytes,
-      currentBytes: spec.currentBytes,
-      deltaBytes,
-      alarmDeltaBytes: spec.alarmDeltaBytes,
-      hardCeilingBytes: spec.hardCeilingBytes,
-      activeAllowance,
-      status: 'fail',
-      error,
-    });
-  }
-
-  const staleAllowances = allowances.filter((entry) => entry.baseCommit !== mergeBase);
-  return { results, errors, staleAllowances };
-}
-
-/**
- * Separates allowances that are still active for `mergeBase` from consumed
- * entries whose `baseCommit` is strictly behind `mergeBase` (pruned by `pins`).
- */
-export function pruneConsumedAllowances(
-  allowances: readonly BundleGrowthAllowance[],
-  mergeBase: string,
-  isAncestorOfMergeBase: (commit: string) => boolean,
-): { kept: BundleGrowthAllowance[]; pruned: BundleGrowthAllowance[] } {
-  const kept: BundleGrowthAllowance[] = [];
-  const pruned: BundleGrowthAllowance[] = [];
-  for (const entry of allowances) {
-    if (entry.baseCommit !== mergeBase && isAncestorOfMergeBase(entry.baseCommit)) {
-      pruned.push(entry);
-    } else {
-      kept.push(entry);
-    }
-  }
-  return { kept, pruned };
-}
-
-export interface ContributorDiffRow {
-  readonly key: string;
-  readonly beforeBytes: number;
-  readonly afterBytes: number;
-  readonly deltaBytes: number;
-  readonly status: 'added' | 'removed' | 'changed';
-}
-
-export interface GroupDiffSummary {
-  readonly attributionMode: 'sourcemap' | 'chunk';
-  readonly degradedReason: string | null;
-  readonly totalChangedCount: number;
-  readonly netDeltaBytes: number;
-  readonly rows: readonly ContributorDiffRow[];
-}
-
-/**
- * Computes the top-N signed byte contributors for one bundle group. Uses VLQ
- * sourcemap attribution when complete; degrades cleanly to chunk-level
- * attribution with an explicit note whenever sourcemaps are absent.
- */
-export function computeGroupDiffs(params: {
-  readonly beforeSources: Readonly<Record<string, number>>;
-  readonly afterSources: Readonly<Record<string, number>>;
-  readonly beforeChunks: Readonly<Record<string, number>>;
-  readonly afterChunks: Readonly<Record<string, number>>;
-  readonly missingSourcemaps: readonly string[];
-  readonly topN?: number;
-}): GroupDiffSummary {
-  const topN = params.topN ?? DEFAULT_SOURCE_DIFF_TOP_N;
-  const hasBeforeSources = Object.keys(params.beforeSources).length > 0;
-  const hasAfterSources = Object.keys(params.afterSources).length > 0;
-  const hasAnyChunks = Object.keys(params.beforeChunks).length > 0 || Object.keys(params.afterChunks).length > 0;
-
-  let degradedReason: string | null = null;
-  if (params.missingSourcemaps.length > 0) {
-    const sample = params.missingSourcemaps.slice(0, 3).join(', ');
-    const extra = params.missingSourcemaps.length > 3
-      ? `, +${(params.missingSourcemaps.length - 3).toString()} more`
-      : '';
-    degradedReason = `sourcemaps absent for ${params.missingSourcemaps.length.toString()} chunk(s) (${sample}${extra}); degraded to chunk-level attribution`;
-  } else if (hasAnyChunks && (!hasAfterSources || (!hasBeforeSources && Object.keys(params.beforeChunks).length > 0))) {
-    degradedReason = 'sourcemap attribution unavailable in current or baseline report; degraded to chunk-level attribution';
-  }
-
-  const attributionMode: 'sourcemap' | 'chunk' = degradedReason === null ? 'sourcemap' : 'chunk';
-  const beforeMap = attributionMode === 'sourcemap' ? params.beforeSources : params.beforeChunks;
-  const afterMap = attributionMode === 'sourcemap' ? params.afterSources : params.afterChunks;
-
-  const keys = new Set([...Object.keys(beforeMap), ...Object.keys(afterMap)]);
-  const diffs: ContributorDiffRow[] = [];
-  let netDeltaBytes = 0;
-  for (const key of keys) {
-    const beforeBytes = beforeMap[key] ?? 0;
-    const afterBytes = afterMap[key] ?? 0;
-    const deltaBytes = afterBytes - beforeBytes;
-    if (deltaBytes === 0) continue;
-    netDeltaBytes += deltaBytes;
-    diffs.push({
-      key,
-      beforeBytes,
-      afterBytes,
-      deltaBytes,
-      status: beforeBytes === 0 ? 'added' : afterBytes === 0 ? 'removed' : 'changed',
-    });
-  }
-
-  diffs.sort((a, b) => {
-    const absDiff = Math.abs(b.deltaBytes) - Math.abs(a.deltaBytes);
-    if (absDiff !== 0) return absDiff;
-    if (b.deltaBytes !== a.deltaBytes) return b.deltaBytes - a.deltaBytes;
-    return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
-  });
-
-  return {
-    attributionMode,
-    degradedReason,
-    totalChangedCount: diffs.length,
-    netDeltaBytes,
-    rows: diffs.slice(0, topN),
-  };
-}
-
-// ── 8. JavaScript Bundle Evaluation ───────────────────────────────────────────
+// ── 7. JavaScript Bundle Evaluation ───────────────────────────────────────────
 
 export interface FirstUseEvaluation {
   readonly chunks: readonly FirstUseChunkMetric[];
@@ -3409,7 +2611,7 @@ export function formatInstallPrecacheMeasurement(mode: CspBuildMode, bytes: numb
   return mode === 'hosted' ? 'N/A' : kb(bytes);
 }
 
-// ── 9. Distribution Readers and CLI ───────────────────────────────────────────
+// ── 8. Distribution Readers and CLI ───────────────────────────────────────────
 
 /**
  * Every shipped JavaScript file must belong to a measured root. `sw.js` is a
@@ -3702,136 +2904,6 @@ export function readPrecacheStorageTotals(
   return { totalRawBytes, totalGzipBytes, countsByExt, errors };
 }
 
-interface DistAttributionSummary {
-  readonly chunksByStem: Record<string, number>;
-  readonly chunksByGroup: {
-    readonly entry: Record<string, number>;
-    readonly boot: Record<string, number>;
-    readonly precache: Record<string, number>;
-    readonly firstUse: Record<string, number>;
-  };
-  readonly sourcesByGroup: {
-    readonly entry: Record<string, number>;
-    readonly boot: Record<string, number>;
-    readonly precache: Record<string, number>;
-    readonly firstUse: Record<string, number>;
-  };
-  readonly missingSourcemapsByGroup: {
-    readonly entry: string[];
-    readonly boot: string[];
-    readonly precache: string[];
-    readonly firstUse: string[];
-  };
-}
-
-function readDistAttribution(
-  dist: string,
-  report: BundleReport,
-  javaScriptArtifacts: Readonly<Record<string, string>>,
-): DistAttributionSummary {
-  const chunksByStem: Record<string, number> = {};
-  const chunksByGroup = {
-    entry: {} as Record<string, number>,
-    boot: {} as Record<string, number>,
-    precache: {} as Record<string, number>,
-    firstUse: {} as Record<string, number>,
-  };
-  const sourcesByGroup = {
-    entry: {} as Record<string, number>,
-    boot: {} as Record<string, number>,
-    precache: {} as Record<string, number>,
-    firstUse: {} as Record<string, number>,
-  };
-  const missingSourcemapsByGroup = {
-    entry: [] as string[],
-    boot: [] as string[],
-    precache: [] as string[],
-    firstUse: [] as string[],
-  };
-
-  const bootSet = new Set(report.bootChunks);
-  const addAttribution = (target: Record<string, number>, attribution: Readonly<Record<string, number>>): void => {
-    for (const [source, bytes] of Object.entries(attribution)) {
-      target[source] = (target[source] ?? 0) + bytes;
-    }
-  };
-
-  const processChunk = (
-    outputPath: string,
-    gzipBytes: number,
-    groups: readonly ('entry' | 'boot' | 'precache' | 'firstUse')[],
-    expectSourcemap: boolean,
-  ): void => {
-    const stem = logicalChunkStem(outputPath);
-    chunksByStem[stem] = (chunksByStem[stem] ?? 0) + gzipBytes;
-    for (const group of groups) {
-      chunksByGroup[group][stem] = (chunksByGroup[group][stem] ?? 0) + gzipBytes;
-    }
-    if (!expectSourcemap) return;
-
-    const mapPath = resolve(dist, `${outputPath}.map`);
-    const jsCode = javaScriptArtifacts[outputPath] ?? '';
-    const isCommonJsHelper = /^assets\/_commonjsHelpers-[A-Za-z0-9_-]+\.js$/u.test(outputPath);
-    if (!existsSync(mapPath)) {
-      if (!isCommonJsHelper) {
-        for (const group of groups) missingSourcemapsByGroup[group].push(outputPath);
-      }
-      return;
-    }
-    let mapJson: { sources?: unknown; mappings?: unknown } | null = null;
-    try {
-      const parsed: unknown = JSON.parse(readFileSync(mapPath, 'utf8'));
-      if (isRecord(parsed)) mapJson = parsed;
-    } catch {
-      mapJson = null;
-    }
-    if (!mapJson || !Array.isArray(mapJson.sources) || mapJson.sources.length === 0) {
-      if (!isCommonJsHelper) {
-        for (const group of groups) missingSourcemapsByGroup[group].push(outputPath);
-      }
-      return;
-    }
-    const attributed = attributeChunkSourcesGzip(jsCode, mapJson, gzipBytes);
-    for (const group of groups) addAttribution(sourcesByGroup[group], attributed);
-  };
-
-  for (const [name, gzipBytes] of Object.entries(report.chunkGzipBytes)) {
-    const groups: ('entry' | 'boot' | 'precache')[] = ['precache'];
-    if (bootSet.has(name)) groups.push('boot');
-    if (name === report.entryChunk) groups.push('entry');
-    processChunk(`assets/${name}`, gzipBytes, groups, true);
-  }
-  for (const [name, gzipBytes] of Object.entries(report.headScriptGzipBytes ?? {})) {
-    processChunk(name, gzipBytes, ['entry', 'boot', 'precache'], false);
-  }
-  for (const [path, gzipBytes] of Object.entries(report.precachedImageDecodeChunkGzipBytes ?? {})) {
-    processChunk(path, gzipBytes, ['precache'], true);
-  }
-  for (const [root, chunks] of Object.entries(report.onDemandChunkGzipBytes)) {
-    for (const [name, gzipBytes] of Object.entries(chunks)) {
-      processChunk(`${root}/${name}`, gzipBytes, ['firstUse'], true);
-    }
-  }
-  for (const [root, chunks] of Object.entries(report.nonAgentOnDemandChunkGzipBytes)) {
-    const expectSourcemap = root !== 'raw-wasm' && root !== 'litert-wasm';
-    for (const [name, gzipBytes] of Object.entries(chunks)) {
-      processChunk(`${root}/${name}`, gzipBytes, ['firstUse'], expectSourcemap);
-    }
-  }
-
-  return {
-    chunksByStem,
-    chunksByGroup,
-    sourcesByGroup: {
-      entry: sortedIntegerMap(sourcesByGroup.entry),
-      boot: sortedIntegerMap(sourcesByGroup.boot),
-      precache: sortedIntegerMap(sourcesByGroup.precache),
-      firstUse: sortedIntegerMap(sourcesByGroup.firstUse),
-    },
-    missingSourcemapsByGroup,
-  };
-}
-
 function readBundleArtifactMode(dist: string): CspBuildMode {
   return classifyBundleArtifactMode(readFileSync(resolve(dist, 'index.html'), 'utf8'));
 }
@@ -3927,91 +2999,14 @@ function readLiteRtRuntimeArtifacts(dist: string): HashedArtifactReport {
   return files;
 }
 
-export type ComparisonBaselineResolution =
-  | {
-      readonly status: 'resolved';
-      readonly baseRef: string;
-      readonly mergeBase: string;
-      readonly baseline: CommittedBundleBaseline;
-    }
-  | {
-      readonly status: 'missing-at-base';
-      readonly baseRef: string;
-      readonly mergeBase: string;
-      readonly baseline: null;
-    }
-  | {
-      readonly status: 'base-unresolvable';
-      readonly baseRef: string;
-      readonly mergeBase: null;
-      readonly baseline: null;
-    };
-
-function gitOutputOrNull(repoRoot: string, args: readonly string[]): string | null {
-  try {
-    return execFileSync('git', [...args], {
-      cwd: repoRoot,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      maxBuffer: 16 * 1024 * 1024,
-    }).trim();
-  } catch {
-    return null;
-  }
-}
-
-function gitIsAncestor(repoRoot: string, ancestor: string, descendant: string): boolean {
-  try {
-    execFileSync('git', ['merge-base', '--is-ancestor', ancestor, descendant], {
-      cwd: repoRoot,
-      stdio: ['ignore', 'ignore', 'ignore'],
-    });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Resolves the merge base against `baseRef` (`BUNDLE_BASE || GATE_BASE || 'origin/main'`)
- * and loads `scripts/bundle-baseline.json` at that exact commit via `git show`.
- */
-export function resolveComparisonBaseline(
-  repoRoot: string,
-  baseRef: string,
-  baselineRepoPath = BUNDLE_BASELINE_PATH,
-): ComparisonBaselineResolution {
-  const mergeBase = gitOutputOrNull(repoRoot, ['merge-base', 'HEAD', baseRef]);
-  if (!mergeBase || !/^[0-9a-f]{40}$/u.test(mergeBase)) {
-    return { status: 'base-unresolvable', baseRef, mergeBase: null, baseline: null };
-  }
-  const rawJson = gitOutputOrNull(repoRoot, ['show', `${mergeBase}:${baselineRepoPath}`]);
-  if (rawJson === null) {
-    return { status: 'missing-at-base', baseRef, mergeBase, baseline: null };
-  }
-  const parsed: unknown = JSON.parse(rawJson);
-  const baseline = parseBundleBaseline(parsed, `${mergeBase.slice(0, 9)}:${baselineRepoPath}`);
-  return { status: 'resolved', baseRef, mergeBase, baseline };
-}
-
 export interface BundleGuardCliOptions {
   readonly distDir: string | null;
-  readonly writeBaselinePath: string | null;
-  readonly verifyBaselinePin: boolean;
-  readonly baseRef: string | null;
-  readonly allowancesPath: string | null;
-  readonly baselinePinPath: string | null;
   /** `--desktop`: check against the desktop renderer table (agentic dist only). Default false: today's tables. */
   readonly desktop: boolean;
 }
 
 export function parseBundleGuardCliArgs(argv: readonly string[]): BundleGuardCliOptions {
   let distDir: string | null = null;
-  let writeBaselinePath: string | null = null;
-  let verifyBaselinePin = false;
-  let baseRef: string | null = null;
-  let allowancesPath: string | null = null;
-  let baselinePinPath: string | null = null;
   let desktop = false;
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -4019,27 +3014,7 @@ export function parseBundleGuardCliArgs(argv: readonly string[]): BundleGuardCli
     if (arg === '--desktop') {
       desktop = true;
     } else if (arg === '--verify-baseline-pin') {
-      verifyBaselinePin = true;
-    } else if (arg === '--write-baseline') {
-      const next = argv[i + 1];
-      if (!next || next.startsWith('--')) throw new Error('--write-baseline requires a file path.');
-      writeBaselinePath = next;
-      i += 1;
-    } else if (arg === '--base') {
-      const next = argv[i + 1];
-      if (!next || next.startsWith('--')) throw new Error('--base requires a git ref.');
-      baseRef = next;
-      i += 1;
-    } else if (arg === '--allowances') {
-      const next = argv[i + 1];
-      if (!next || next.startsWith('--')) throw new Error('--allowances requires a file path.');
-      allowancesPath = next;
-      i += 1;
-    } else if (arg === '--baseline-pin') {
-      const next = argv[i + 1];
-      if (!next || next.startsWith('--')) throw new Error('--baseline-pin requires a file path.');
-      baselinePinPath = next;
-      i += 1;
+      // Accepted for older landing callers; the baseline pin is gone.
     } else if (arg.startsWith('--')) {
       throw new Error(`Unknown CLI flag: ${arg}`);
     } else if (distDir === null) {
@@ -4049,44 +3024,7 @@ export function parseBundleGuardCliArgs(argv: readonly string[]): BundleGuardCli
     }
   }
 
-  return {
-    distDir,
-    writeBaselinePath,
-    verifyBaselinePin,
-    baseRef,
-    allowancesPath,
-    baselinePinPath,
-    desktop,
-  };
-}
-
-function baselineChunksForGroup(
-  baselineChunks: Readonly<Record<string, number>>,
-  group: 'entry' | 'boot' | 'precache' | 'firstUse',
-  currentGroupChunks: Readonly<Record<string, number>>,
-): Record<string, number> {
-  if (group === 'entry') {
-    const out: Record<string, number> = {};
-    for (const key of Object.keys(currentGroupChunks)) {
-      if (baselineChunks[key] !== undefined) out[key] = baselineChunks[key]!;
-    }
-    return out;
-  }
-  if (group === 'boot') {
-    const out: Record<string, number> = {};
-    for (const key of Object.keys(currentGroupChunks)) {
-      if (baselineChunks[key] !== undefined) out[key] = baselineChunks[key]!;
-    }
-    return out;
-  }
-  if (group === 'precache') {
-    return Object.fromEntries(
-      Object.entries(baselineChunks).filter(([key]) => key.startsWith('assets/')),
-    );
-  }
-  return Object.fromEntries(
-    Object.entries(baselineChunks).filter(([key]) => !key.startsWith('assets/')),
-  );
+  return { distDir, desktop };
 }
 
 function formatPrecacheExtBreakdown(countsByExt: Readonly<Record<string, number>>): string {
@@ -4095,73 +3033,16 @@ function formatPrecacheExtBreakdown(countsByExt: Readonly<Record<string, number>
   return `: ${entries.map(([ext, count]) => `${count.toString()} ${ext.replace(/^\./u, '').toUpperCase()}`).join(', ')}`;
 }
 
-export interface WorkingTreeBaselineLoadResult {
-  readonly path: string;
-  readonly baseline: CommittedBundleBaseline | null;
-  readonly error: string | null;
-}
-
-/**
- * Loads the committed working-tree `scripts/bundle-baseline.json` (or explicit
- * `--baseline-pin` override) without throwing, so callers can both verify the
- * pin and use it as the fallback attribution baseline on first landings.
- */
-export function loadWorkingTreeBaseline(
-  repoRoot: string,
-  baselineRelPath: string = BUNDLE_BASELINE_PATH,
-): WorkingTreeBaselineLoadResult {
-  const pinFilePath = resolve(repoRoot, baselineRelPath);
-  if (!existsSync(pinFilePath)) {
-    return {
-      path: baselineRelPath,
-      baseline: null,
-      error: `Missing ${baselineRelPath}; run npm run pins.`,
-    };
-  }
-  try {
-    const baseline = parseBundleBaseline(
-      JSON.parse(readFileSync(pinFilePath, 'utf8')),
-      baselineRelPath,
-    );
-    return { path: baselineRelPath, baseline, error: null };
-  } catch (error) {
-    return {
-      path: baselineRelPath,
-      baseline: null,
-      error: error instanceof Error ? error.message : String(error),
-    };
-  }
-}
-
-/**
- * Returns true when the working-tree standalone baseline pin must be verified
- * against the built artifact. Always runs when `--verify-baseline-pin` is
- * passed OR when the comparison base is unresolvable (so shallow clones and
- * missing refs still verify the committed working-tree pin).
- */
-export function shouldVerifyWorkingTreeBaselinePin(
-  mode: CspBuildMode,
-  verifyFlag: boolean,
-  comparisonStatus: ComparisonBaselineResolution['status'],
-): boolean {
-  return mode === 'standalone' && (verifyFlag || comparisonStatus === 'base-unresolvable');
-}
-
 export function formatBundleGuardReport(params: {
   readonly mode: CspBuildMode;
   readonly distDisplay: string;
   readonly report: BundleReport;
   readonly budget: BundleBudget;
-  readonly totals: BundleBaselineTotals;
+  readonly totals: BundleTotals;
   readonly startupResidency: StartupResidencySummary;
   readonly precacheReport: PrecacheReport;
   readonly wasmReport: WasmReport;
   readonly firstUseEvaluation: FirstUseEvaluation;
-  readonly comparison: ComparisonBaselineResolution;
-  readonly workingTreeBaseline?: WorkingTreeBaselineLoadResult | null;
-  readonly growthEvaluation: GrowthAlarmEvaluation | null;
-  readonly attribution: DistAttributionSummary;
-  readonly crossModeNotice: string | null;
   readonly workerEvaluatedClosures?: readonly WorkerEvaluatedClosureMetric[];
   readonly structuralStatus: {
     readonly precacheImportClean: boolean;
@@ -4173,59 +3054,23 @@ export function formatBundleGuardReport(params: {
   };
 }): string {
   const lines: string[] = [];
-  const baseLabel = params.comparison.mergeBase !== null
-    ? `${params.comparison.mergeBase.slice(0, 9)} (merge-base with ${params.comparison.baseRef})`
-    : `unresolvable (ref: ${params.comparison.baseRef})`;
 
-  lines.push(`Bundle guard report — mode: ${params.mode} | dist: ${params.distDisplay} | base: ${baseLabel}`);
+  lines.push(`Bundle guard report — mode: ${params.mode} | dist: ${params.distDisplay}`);
   lines.push(`Runtime: Node ${process.version} / gzip ${GZIP_MEASURER_ID}`);
   lines.push('');
 
-  if (params.comparison.status === 'missing-at-base') {
-    lines.push(
-      `Baseline comparison: skipped per-change alarms — no ${BUNDLE_BASELINE_PATH} at merge base ${params.comparison.mergeBase.slice(0, 9)} (first landing); enforcing hard ceilings, per-chunk caps, closure caps, and structural guards.`,
-    );
-    lines.push('');
-  } else if (params.comparison.status === 'base-unresolvable') {
-    lines.push(
-      `Baseline comparison: skipped per-change alarms — could not resolve merge base with "${params.comparison.baseRef}"; enforcing hard ceilings, per-chunk caps, closure caps, and structural guards.`,
-    );
-    lines.push('');
-  } else if (params.crossModeNotice !== null) {
-    lines.push(params.crossModeNotice);
-    lines.push('');
-  }
-
-  lines.push('1. Start-up & Offline Ceilings + Per-Change Alarms');
+  lines.push('1. Start-up & Offline Ceilings');
   const entryOk = params.totals.entryGzipBytes <= params.budget.entryGzipBytes;
   lines.push(`  Entry JS (assets/${params.report.entryChunk})`);
   lines.push(
     `    size:    ${kb(params.totals.entryGzipBytes).padStart(10)} gzip  (ceiling ${kb(params.budget.entryGzipBytes)}, ${pct(params.totals.entryGzipBytes, params.budget.entryGzipBytes)} used)  [${entryOk ? 'PASS' : 'FAIL'}]`,
   );
-  const entryAlarm = params.growthEvaluation?.results.find((r) => r.group === 'entry');
-  if (entryAlarm && params.comparison.mergeBase) {
-    const tag = entryAlarm.status === 'covered-by-allowance'
-      ? `COVERED BY ALLOWANCE: "${entryAlarm.activeAllowance?.reason ?? ''}"`
-      : entryAlarm.status.toUpperCase();
-    lines.push(
-      `    change:  ${signedKb(entryAlarm.deltaBytes).padStart(10)} vs ${params.comparison.mergeBase.slice(0, 9)} (${kb(entryAlarm.baselineBytes)} -> ${kb(entryAlarm.currentBytes)}; alarm +${kb(entryAlarm.alarmDeltaBytes)})  [${tag}]`,
-    );
-  }
 
   const bootOk = params.totals.bootGzipBytes <= params.budget.bootGzipBytes;
   lines.push(`  Boot JS (entry + ${Math.max(0, params.report.bootChunks.length - 1).toString()} modulepreloads)`);
   lines.push(
     `    size:    ${kb(params.totals.bootGzipBytes).padStart(10)} gzip  (ceiling ${kb(params.budget.bootGzipBytes)}, ${pct(params.totals.bootGzipBytes, params.budget.bootGzipBytes)} used)  [${bootOk ? 'PASS' : 'FAIL'}]`,
   );
-  const bootAlarm = params.growthEvaluation?.results.find((r) => r.group === 'boot');
-  if (bootAlarm && params.comparison.mergeBase) {
-    const tag = bootAlarm.status === 'covered-by-allowance'
-      ? `COVERED BY ALLOWANCE: "${bootAlarm.activeAllowance?.reason ?? ''}"`
-      : bootAlarm.status.toUpperCase();
-    lines.push(
-      `    change:  ${signedKb(bootAlarm.deltaBytes).padStart(10)} vs ${params.comparison.mergeBase.slice(0, 9)} (${kb(bootAlarm.baselineBytes)} -> ${kb(bootAlarm.currentBytes)}; alarm +${kb(bootAlarm.alarmDeltaBytes)})  [${tag}]`,
-    );
-  }
 
   const residentRootsDetail = params.startupResidency.roots
     .map((root) => `+${root.chunkPathPrefix.replace(/^assets\//u, '').replace(/-$/u, '')} ${kb(root.addedGzipBytes)}`)
@@ -4245,15 +3090,6 @@ export function formatBundleGuardReport(params: {
     lines.push(
       `    js size: ${kb(params.totals.precacheJsGzipBytes).padStart(10)} gzip  (ceiling ${kb(params.budget.precachedGzipBytes)}, ${pct(params.totals.precacheJsGzipBytes, params.budget.precachedGzipBytes)} used)  [${precacheJsOk ? 'PASS' : 'FAIL'}]`,
     );
-    const precacheAlarm = params.growthEvaluation?.results.find((r) => r.group === 'precache');
-    if (precacheAlarm && params.comparison.mergeBase) {
-      const tag = precacheAlarm.status === 'covered-by-allowance'
-        ? `COVERED BY ALLOWANCE: "${precacheAlarm.activeAllowance?.reason ?? ''}"`
-        : precacheAlarm.status.toUpperCase();
-      lines.push(
-        `    change:  ${signedKb(precacheAlarm.deltaBytes).padStart(10)} vs ${params.comparison.mergeBase.slice(0, 9)} (${kb(precacheAlarm.baselineBytes)} -> ${kb(precacheAlarm.currentBytes)}; alarm +${kb(precacheAlarm.alarmDeltaBytes)})  [${tag}]`,
-      );
-    }
   } else {
     lines.push('  Hosted assets/ JS (no install precache manifest — service-worker kill switch)');
     lines.push(
@@ -4265,16 +3101,11 @@ export function formatBundleGuardReport(params: {
   const allFirstUse = params.firstUseEvaluation.chunks;
   const totalFirstUseBytes = params.totals.agentOnDemandGzipBytes + params.totals.nonAgentOnDemandGzipBytes;
   const largestClosure = [...allFirstUse].sort((a, b) => b.closureGzipBytes - a.closureGzipBytes)[0] ?? null;
-  // A schema 2 base lists no first-use total and no parts: without this every chunk below would read "(new)".
-  const partsBase = params.comparison.baseline?.schemaVersion === 1 ? params.comparison.baseline : null;
-  const firstUseDeltaText = partsBase !== null && params.comparison.mergeBase !== null
-    ? ` (${signedKb(totalFirstUseBytes - (partsBase.totals.agentOnDemandGzipBytes + partsBase.totals.nonAgentOnDemandGzipBytes))} vs ${params.comparison.mergeBase.slice(0, 9)})`
-    : '';
   lines.push(
     `2. First-Use Chunks (${allFirstUse.length.toString()} chunks; per-chunk warn > ${kb(params.budget.firstUseChunkWarnGzipBytes)}, fail > ${kb(params.budget.firstUseChunkHardCeilingGzipBytes)}; closure warn > ${kb(params.budget.firstUseClosureWarnGzipBytes)}, fail > ${kb(params.budget.firstUseClosureHardCeilingGzipBytes)}; no aggregate gate)`,
   );
   lines.push(
-    `  Informational totals: ${kb(totalFirstUseBytes)} gzip${firstUseDeltaText} — Agent roots ${kb(params.totals.agentOnDemandGzipBytes)}, non-Agent roots ${kb(params.totals.nonAgentOnDemandGzipBytes)}`,
+    `  Informational totals: ${kb(totalFirstUseBytes)} gzip — Agent roots ${kb(params.totals.agentOnDemandGzipBytes)}, non-Agent roots ${kb(params.totals.nonAgentOnDemandGzipBytes)}`,
   );
   if (largestClosure !== null) {
     lines.push(
@@ -4303,96 +3134,12 @@ export function formatBundleGuardReport(params: {
       || chunk.closureGzipBytes > params.budget.firstUseClosureWarnGzipBytes
     );
     const status = isFail ? '[FAIL]' : isWarn ? '[WARN]' : '[OK]  ';
-    const stem = logicalChunkStem(chunk.path);
-    const prevBytes = partsBase?.chunks[stem];
-    const deltaNote = partsBase !== null
-      ? prevBytes === undefined
-        ? ' (new)'
-        : ` (${signedKb(chunk.ownGzipBytes - prevBytes)})`
-      : '';
     const chunkLabel = chunk.closureChunkPaths.length === 1 ? '1 chunk ' : `${chunk.closureChunkPaths.length.toString().padStart(2)} chunks`;
     lines.push(
-      `    ${status} ${kb(chunk.ownGzipBytes).padStart(9)} gz | closure ${kb(chunk.closureGzipBytes).padStart(9)} (${chunkLabel}) | ${chunk.path}${deltaNote}`,
+      `    ${status} ${kb(chunk.ownGzipBytes).padStart(9)} gz | closure ${kb(chunk.closureGzipBytes).padStart(9)} (${chunkLabel}) | ${chunk.path}`,
     );
   }
   lines.push('');
-
-  const attributionBase: CommittedBundleBaseline | null = params.comparison.baseline
-    ?? params.workingTreeBaseline?.baseline
-    ?? null;
-  if (attributionBase?.schemaVersion === 2) {
-    lines.push(`3. Top Contributors Since ${params.comparison.mergeBase?.slice(0, 9) ?? 'Merge Base'}`);
-    lines.push('  (no list of parts for this base)');
-    lines.push('');
-  } else if (attributionBase !== null) {
-    const heading = params.comparison.baseline !== null && params.comparison.mergeBase !== null
-      ? `3. Top Contributors Since ${params.comparison.mergeBase.slice(0, 9)} (top ${DEFAULT_SOURCE_DIFF_TOP_N.toString()} per changed group)`
-      : `3. Top Contributors vs Working-Tree Baseline (${params.workingTreeBaseline?.path ?? BUNDLE_BASELINE_PATH}, rev ${attributionBase.editorRevision.slice(0, 9)}) (top ${DEFAULT_SOURCE_DIFF_TOP_N.toString()} per changed group)`;
-    lines.push(heading);
-    const groupSpecs: readonly {
-      readonly key: 'entry' | 'boot' | 'precache' | 'firstUse';
-      readonly label: string;
-      readonly beforeTotal: number;
-      readonly afterTotal: number;
-    }[] = params.mode === attributionBase.mode
-      ? [
-          { key: 'entry', label: 'Entry', beforeTotal: attributionBase.totals.entryGzipBytes, afterTotal: params.totals.entryGzipBytes },
-          { key: 'boot', label: 'Boot', beforeTotal: attributionBase.totals.bootGzipBytes, afterTotal: params.totals.bootGzipBytes },
-          { key: 'precache', label: 'Install precache JS', beforeTotal: attributionBase.totals.precacheJsGzipBytes, afterTotal: params.totals.precacheJsGzipBytes },
-          {
-            key: 'firstUse',
-            label: 'First-use JS',
-            beforeTotal: attributionBase.totals.agentOnDemandGzipBytes + attributionBase.totals.nonAgentOnDemandGzipBytes,
-            afterTotal: params.totals.agentOnDemandGzipBytes + params.totals.nonAgentOnDemandGzipBytes,
-          },
-        ]
-      : [
-          { key: 'entry', label: 'Entry (cross-mode info)', beforeTotal: attributionBase.totals.entryGzipBytes, afterTotal: params.totals.entryGzipBytes },
-          { key: 'boot', label: 'Boot (cross-mode info)', beforeTotal: attributionBase.totals.bootGzipBytes, afterTotal: params.totals.bootGzipBytes },
-        ];
-
-    for (const groupSpec of groupSpecs) {
-      const diff = computeGroupDiffs({
-        beforeSources: attributionBase.sources[groupSpec.key],
-        afterSources: params.attribution.sourcesByGroup[groupSpec.key],
-        beforeChunks: baselineChunksForGroup(attributionBase.chunks, groupSpec.key, params.attribution.chunksByGroup[groupSpec.key]),
-        afterChunks: params.attribution.chunksByGroup[groupSpec.key],
-        missingSourcemaps: params.attribution.missingSourcemapsByGroup[groupSpec.key],
-        topN: DEFAULT_SOURCE_DIFF_TOP_N,
-      });
-      const netGroupDelta = groupSpec.afterTotal - groupSpec.beforeTotal;
-      const unitLabel = diff.attributionMode === 'sourcemap' ? 'source(s)' : 'chunk(s)';
-      lines.push(
-        `  [${groupSpec.label}] ${signedKb(netGroupDelta)} net (${kb(groupSpec.beforeTotal)} -> ${kb(groupSpec.afterTotal)}) across ${diff.totalChangedCount.toString()} changed ${unitLabel}:`,
-      );
-      if (diff.degradedReason !== null) {
-        lines.push(`    Note: ${diff.degradedReason}.`);
-      }
-      if (diff.rows.length === 0) {
-        lines.push('    (no changed contributors)');
-      } else {
-        for (const row of diff.rows) {
-          const suffix = row.status === 'added'
-            ? ' (new in group)'
-            : row.status === 'removed'
-              ? ' (evicted)'
-              : '';
-          lines.push(
-            `    ${signedKb(row.deltaBytes).padStart(9)}  (${kb(row.beforeBytes)} -> ${kb(row.afterBytes)})  ${row.key}${suffix}`,
-          );
-        }
-      }
-    }
-    lines.push('');
-  } else {
-    const workingTreePath = params.workingTreeBaseline?.path ?? BUNDLE_BASELINE_PATH;
-    const skipReason = params.comparison.status === 'missing-at-base'
-      ? `no ${BUNDLE_BASELINE_PATH} at merge base ${params.comparison.mergeBase.slice(0, 9)} and no working-tree ${workingTreePath} to compare`
-      : `could not resolve merge base "${params.comparison.baseRef}" and no working-tree ${workingTreePath} to compare`;
-    lines.push('3. Top Contributors Since Merge Base');
-    lines.push(`  (skipped: ${skipReason})`);
-    lines.push('');
-  }
 
   const wasmEntries = Object.entries(params.wasmReport.files);
   const wasmRaw = wasmEntries.reduce((sum, [, size]) => sum + size.rawBytes, 0);
@@ -4400,7 +3147,7 @@ export function formatBundleGuardReport(params: {
   const lazyPaths = Object.keys(matchLazyWasmModules(params.wasmReport, LAZY_WASM_MODULES).matched);
   const lazyRaw = lazyPaths.reduce((sum, path) => sum + params.wasmReport.files[path]!.rawBytes, 0);
   const lazyGzip = lazyPaths.reduce((sum, path) => sum + params.wasmReport.files[path]!.gzipBytes, 0);
-  lines.push('4. Structural, Provenance & Offline Boundaries');
+  lines.push('3. Structural, Provenance & Offline Boundaries');
   lines.push(
     params.precacheReport.offlineArtifact
       ? `  Precache -> first-use static import fence: ${params.structuralStatus.precacheImportClean ? 'PASS' : 'FAIL'} (${Object.keys(params.report.chunkGzipBytes).length.toString()} assets JS chunks checked)`
@@ -4419,11 +3166,6 @@ export function formatBundleGuardReport(params: {
       `  Worker evaluated-closure & page-chunk fence: ${(params.structuralStatus.workerClosureClean ?? true) ? 'PASS' : 'FAIL'} (${params.workerEvaluatedClosures.length.toString()} workers checked)`,
     );
     lines.push(...formatWorkerEvaluatedClosuresSummary(params.workerEvaluatedClosures));
-  }
-  if (params.growthEvaluation && params.growthEvaluation.staleAllowances.length > 0) {
-    lines.push(
-      `  Note: ${params.growthEvaluation.staleAllowances.length.toString()} stale allowance entry(s) in ${BUNDLE_GROWTH_ALLOWANCES_PATH} grant 0 B and will be pruned by npm run pins.`,
-    );
   }
 
   return lines.join('\n');
@@ -4468,7 +3210,6 @@ function run(): void {
   const report = readBundleReport(dist);
   const precacheStorageErrors = report.precacheStorageErrors ?? [];
   const javaScriptArtifacts = readJavaScriptArtifacts(dist);
-  const attribution = readDistAttribution(dist, report, javaScriptArtifacts);
 
   const headBytes = headScriptBytes(report);
   const entryGzipBytes = (report.chunkGzipBytes[report.entryChunk] ?? 0) + headBytes;
@@ -4485,7 +3226,7 @@ function run(): void {
     .flatMap((chunks) => Object.values(chunks))
     .reduce((sum, bytes) => sum + bytes, 0);
 
-  const totals: BundleBaselineTotals = {
+  const totals: BundleTotals = {
     entryGzipBytes,
     bootGzipBytes,
     precacheJsGzipBytes,
@@ -4494,27 +3235,6 @@ function run(): void {
     agentOnDemandGzipBytes,
     nonAgentOnDemandGzipBytes,
   };
-
-  const headRevision = gitOutputOrNull(repoRoot, ['rev-parse', 'HEAD']) ?? '0'.repeat(40);
-  const currentBaseline = buildBundleBaseline({
-    mode: artifactMode,
-    editorRevision: headRevision,
-    nodeVersion: process.version,
-    zlibVersion: GZIP_MEASURER_ID,
-    totals,
-    chunksByStem: attribution.chunksByStem,
-    sourcesByGroup: attribution.sourcesByGroup,
-  });
-
-  if (cli.writeBaselinePath !== null) {
-    const outPath = resolve(repoRoot, cli.writeBaselinePath);
-    mkdirSync(dirname(outPath), { recursive: true });
-    writeFileSync(outPath, `${JSON.stringify(roundBundleBaseline(artifactMode, totals), null, 2)}\n`);
-    console.log(
-      `Wrote ${cli.writeBaselinePath} (${artifactMode}, rounded to 1 kB from entry ${kb(totals.entryGzipBytes)}, boot ${kb(totals.bootGzipBytes)}, precache JS ${kb(totals.precacheJsGzipBytes)}).`,
-    );
-    return;
-  }
 
   let budget: BundleBudget;
   try {
@@ -4600,78 +3320,6 @@ function run(): void {
   const commandPaletteErrors = evaluateCommandPaletteArtifact(dist);
   const segmentationErrors = evaluateSegmentationLazyArtifact(dist);
 
-  const allowancesFilePath = resolve(repoRoot, cli.allowancesPath ?? BUNDLE_GROWTH_ALLOWANCES_PATH);
-  let allowancesFile: BundleGrowthAllowancesFile = { schemaVersion: 1, allowances: [] };
-  const allowanceValidationErrors: string[] = [];
-  if (existsSync(allowancesFilePath)) {
-    try {
-      const parsedAllowances: unknown = JSON.parse(readFileSync(allowancesFilePath, 'utf8'));
-      allowancesFile = parseBundleGrowthAllowances(
-        parsedAllowances,
-        cli.allowancesPath ?? BUNDLE_GROWTH_ALLOWANCES_PATH,
-      );
-    } catch (error) {
-      allowanceValidationErrors.push(error instanceof Error ? error.message : String(error));
-    }
-  } else if (cli.allowancesPath !== null) {
-    allowanceValidationErrors.push(`Allowances file not found: ${cli.allowancesPath}`);
-  }
-
-  const baseRef = cli.baseRef ?? process.env.BUNDLE_BASE ?? process.env.GATE_BASE ?? 'origin/main';
-  let comparison: ComparisonBaselineResolution;
-  const baselineErrors: string[] = [];
-  try {
-    comparison = resolveComparisonBaseline(repoRoot, baseRef);
-  } catch (error) {
-    baselineErrors.push(error instanceof Error ? error.message : String(error));
-    comparison = { status: 'base-unresolvable', baseRef, mergeBase: null, baseline: null };
-  }
-
-  if (comparison.mergeBase !== null) {
-    for (const entry of allowancesFile.allowances) {
-      if (!gitIsAncestor(repoRoot, entry.baseCommit, 'HEAD')) {
-        allowanceValidationErrors.push(
-          `Allowance for ${entry.group} references baseCommit ${entry.baseCommit}, which is not an ancestor of HEAD.`,
-        );
-      }
-    }
-  }
-
-  let growthEvaluation: GrowthAlarmEvaluation | null = null;
-  let crossModeNotice: string | null = null;
-  if (comparison.status === 'resolved') {
-    if (comparison.baseline.mode === artifactMode) {
-      growthEvaluation = evaluateGrowthAlarms(
-        totals,
-        comparison.baseline.totals,
-        comparison.mergeBase,
-        allowancesFile.allowances,
-      );
-    } else {
-      crossModeNotice = `Cross-mode comparison: current mode is ${artifactMode} while baseline at ${comparison.mergeBase.slice(0, 9)} is ${comparison.baseline.mode}; per-change alarms apply only when modes match (enforcing hard ceilings, per-chunk caps, closure caps, and structural guards).`;
-    }
-  }
-
-  const baselinePinRelPath = cli.baselinePinPath ?? BUNDLE_BASELINE_PATH;
-  const verifyWorkingTreePin = shouldVerifyWorkingTreeBaselinePin(
-    artifactMode,
-    cli.verifyBaselinePin,
-    comparison.status,
-  );
-  const workingTreeBaseline: WorkingTreeBaselineLoadResult | null =
-    verifyWorkingTreePin || comparison.status !== 'resolved'
-      ? loadWorkingTreeBaseline(repoRoot, baselinePinRelPath)
-      : null;
-
-  const baselinePinErrors: string[] = [];
-  if (verifyWorkingTreePin) {
-    if (workingTreeBaseline === null || workingTreeBaseline.error !== null || workingTreeBaseline.baseline === null) {
-      baselinePinErrors.push(workingTreeBaseline?.error ?? `Missing ${baselinePinRelPath}; run npm run pins.`);
-    } else {
-      baselinePinErrors.push(...verifyBundleBaselinePin(currentBaseline, workingTreeBaseline.baseline));
-    }
-  }
-
   const allErrors = [
     ...bundleErrors,
     ...startupResidencyErrors,
@@ -4690,10 +3338,6 @@ function run(): void {
     ...remoteModelErrors,
     ...commandPaletteErrors,
     ...segmentationErrors,
-    ...allowanceValidationErrors,
-    ...baselineErrors,
-    ...(growthEvaluation?.errors ?? []),
-    ...baselinePinErrors,
   ];
 
   const shapeErrors = bundleErrors.filter(
@@ -4714,11 +3358,6 @@ function run(): void {
     precacheReport,
     wasmReport,
     firstUseEvaluation,
-    comparison,
-    workingTreeBaseline,
-    growthEvaluation,
-    attribution,
-    crossModeNotice,
     workerEvaluatedClosures,
     structuralStatus: {
       precacheImportClean:

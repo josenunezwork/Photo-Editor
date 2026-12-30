@@ -41,8 +41,6 @@ function makeTempRepo(files: Record<string, string>): string {
 
 describe('contractLinks registry and matcher', () => {
   it('respects exclude patterns and refuses forbidden photo, .tmp and heldout paths', () => {
-    expect(matchingContractTests(['scripts/bundle-baseline.json']))
-      .not.toContain('src/ui/canvas/segmentation-lazy/desktopNativeSegmentation.test.ts');
     expect(matchingContractTests(['scripts/featureProjects/workingSet/editor-source.json']))
       .not.toContain('src/ui/canvas/segmentation-lazy/desktopNativeSegmentation.test.ts');
     expect(matchingContractTests(['src/engine/Compositor.test.ts']))

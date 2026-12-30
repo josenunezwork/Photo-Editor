@@ -1,27 +1,22 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 
 import { stampServiceWorker } from './sw-build';
-import { roundBundleBaseline } from './roundedBundleBaseline';
 import {
   readServiceWorkerStampErrors,
-  type BundleBaseline,
   type BundleBudget,
-  type BundleGrowthAllowance,
   type BundleReport,
   AGENTIC_FIRST_USE_CLOSURE_WARN_GZIP_BYTES,
   APPROVED_LITERT_RUNTIME_ARTIFACTS,
   APPROVED_WASM_ARTIFACTS,
   AGENT_COMPANION_FORBIDDEN_ARTIFACT_LITERALS,
   AGENT_ON_DEMAND_JS_ROOTS,
-  BOOT_ALARM_DELTA_GZIP_BYTES,
   BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES,
   BOOT_FORBIDDEN_SOURCE_PREFIXES,
   BOOT_HARD_CEILING_GZIP_BYTES,
-  ENTRY_ALARM_DELTA_GZIP_BYTES,
   ENTRY_FORBIDDEN_SOURCE_PREFIXES,
   ENTRY_HARD_CEILING_GZIP_BYTES,
   FIRST_USE_CHUNK_HARD_CEILING_GZIP_BYTES,
@@ -29,7 +24,6 @@ import {
   FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES,
   FIRST_USE_CLOSURE_WARN_GZIP_BYTES,
   NON_AGENT_ON_DEMAND_JS_ROOTS,
-  PRECACHE_ALARM_DELTA_GZIP_BYTES,
   PRECACHE_JS_HARD_CEILING_GZIP_BYTES,
   PRECACHE_ON_DEMAND_EXTENSIONS,
   PRECACHE_ON_DEMAND_PATH_SEGMENTS,
@@ -39,16 +33,12 @@ import {
   SOURCE_PATH_PINS,
   TOTAL_WASM_GZIP_BUDGET_BYTES,
   TOTAL_WASM_RAW_BUDGET_BYTES,
-  attributeChunkSourcesGzip,
-  buildBundleBaseline,
   classifyBundleArtifactMode,
   computeFirstUseStaticClosures,
-  computeGroupDiffs,
   defaultBundleBudgetForMode,
   evaluateAgentCompanionArtifactAbsence,
   evaluateBundleBudget,
   evaluateFirstUseChunks,
-  evaluateGrowthAlarms,
   evaluateLiteRtRuntimeArtifacts,
   evaluatePrecacheManifest,
   evaluatePrecacheStaticImportBoundary,
@@ -61,27 +51,18 @@ import {
   formatBundleBudgetLimits,
   formatBundleGuardReport,
   formatInstallPrecacheMeasurement,
-  isPlaceholderAllowanceReason,
   isRawDecoderWasmPath,
-  loadWorkingTreeBaseline,
   logicalChunkStem,
-  parseBundleBaseline,
-  parseBundleGrowthAllowances,
   parseBundleGuardCliArgs,
   parseStaticImportSpecifiers,
-  pruneConsumedAllowances,
   readBundleReport,
   readPrecacheStorageTotals,
-  resolveComparisonBaseline,
-  shouldVerifyWorkingTreeBaselinePin,
   summarizeStartupResidency,
-  verifyBundleBaselinePin,
   type PrecachePolicy,
   type SourcePathPin,
   type WasmBudget,
   type WasmReport,
 } from './check-bundle-budget';
-import { decodeVlqSegment } from './source-map-segments';
 import { WORKER_OUTPUT_FILE_KINDS, workerOutputFileName } from './chunk-policy';
 import { buildPrecacheManifest } from './sw-build';
 import { buildCspMetaValue } from '@/lib/security/cspPolicy';
@@ -807,14 +788,11 @@ describe('evaluateBundleBudget', () => {
     expect(errors.join('\n')).toContain('No JavaScript chunks');
   });
 
-  it('pins the ADR 0162 experience-tied ceilings, per-change alarms, and first-use caps', () => {
+  it('pins the ADR 0162 experience-tied ceilings and first-use caps', () => {
     expect(ENTRY_HARD_CEILING_GZIP_BYTES).toBe(450 * KB);
     expect(BOOT_HARD_CEILING_GZIP_BYTES).toBe(655 * KB);
     expect(PRECACHE_JS_HARD_CEILING_GZIP_BYTES).toBe(2_720 * KB);
     expect(PRECACHE_TOTAL_RAW_CEILING_BYTES).toBe(10_000 * KB);
-    expect(ENTRY_ALARM_DELTA_GZIP_BYTES).toBe(10 * KB);
-    expect(BOOT_ALARM_DELTA_GZIP_BYTES).toBe(15 * KB);
-    expect(PRECACHE_ALARM_DELTA_GZIP_BYTES).toBe(35 * KB);
     expect(FIRST_USE_CHUNK_WARN_GZIP_BYTES).toBe(150 * KB);
     expect(FIRST_USE_CHUNK_HARD_CEILING_GZIP_BYTES).toBe(500 * KB);
     expect(FIRST_USE_CLOSURE_WARN_GZIP_BYTES).toBe(750 * KB);
@@ -1061,382 +1039,21 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
     }
   });
 
-  it('fails a +30 kB boot addition without an allowance, passes with a matching one, and fails again once the base moves', () => {
-    const baseSha = 'a'.repeat(40);
-    const movedSha = 'b'.repeat(40);
-    const baselineTotals = {
-      entryGzipBytes: 285 * KB,
-      bootGzipBytes: 600 * KB,
-      precacheJsGzipBytes: 1_550 * KB,
-    };
-    const grownTotals = {
-      ...baselineTotals,
-      bootGzipBytes: 630 * KB,
-    };
-
-    const withoutAllowance = evaluateGrowthAlarms(grownTotals, baselineTotals, baseSha, []);
-    expect(withoutAllowance.errors).toEqual([expect.stringContaining('Boot JS grew by +30.00 kB')]);
-
-    const allowance: BundleGrowthAllowance = {
-      baseCommit: baseSha,
-      date: '2026-11-18',
-      group: 'boot',
-      maxGrowthGzipBytes: 32 * KB,
-      reason: 'Offline ICC soft-proofing LUT interpolator in editor-core',
-    };
-    const withMatchingAllowance = evaluateGrowthAlarms(grownTotals, baselineTotals, baseSha, [allowance]);
-    expect(withMatchingAllowance.errors).toEqual([]);
-    expect(withMatchingAllowance.results.find((r) => r.group === 'boot')?.status).toBe('covered-by-allowance');
-
-    const afterBaseMoves = evaluateGrowthAlarms(grownTotals, baselineTotals, movedSha, [allowance]);
-    expect(afterBaseMoves.errors).toEqual([expect.stringContaining('Boot JS grew by +30.00 kB')]);
-    expect(afterBaseMoves.staleAllowances).toEqual([allowance]);
-  });
-
-  it('refuses an allowance that exceeds the remaining distance to the hard ceiling', () => {
-    const baseSha = 'c'.repeat(40);
-    const baselineTotals = {
-      entryGzipBytes: 420 * KB,
-      bootGzipBytes: 625 * KB,
-      precacheJsGzipBytes: 2_450 * KB,
-    };
-    const allowance: BundleGrowthAllowance = {
-      baseCommit: baseSha,
-      date: '2026-11-18',
-      group: 'boot',
-      maxGrowthGzipBytes: 40 * KB,
-      reason: 'Allowance exceeding remaining 30 kB distance to 655 kB boot ceiling',
-    };
-    const evaluation = evaluateGrowthAlarms(baselineTotals, baselineTotals, baseSha, [allowance]);
-    expect(evaluation.errors).toEqual([
-      expect.stringContaining('exceeding the remaining distance to the 655.00 kB hard ceiling (30.00 kB)'),
-    ]);
-  });
-
-  it('rejects malformed, wildcard, structural-guard, duplicate, and placeholder allowance entries', () => {
-    const validSha = 'd'.repeat(40);
-    const validEntry = {
-      baseCommit: validSha,
-      date: '2026-11-18',
-      group: 'boot',
-      maxGrowthGzipBytes: 30_000,
-      reason: 'Offline ICC soft-proofing LUT interpolator in editor-core',
-    };
-    expect(parseBundleGrowthAllowances({ schemaVersion: 1, allowances: [validEntry] }).allowances).toHaveLength(1);
-
-    // Wildcard groups and structural-guard exemptions are refused.
-    for (const badGroup of ['*', 'all', 'shape', 'wasm', 'precache-boundary', 'firstUse']) {
-      expect(() => parseBundleGrowthAllowances({
-        schemaVersion: 1,
-        allowances: [{ ...validEntry, group: badGroup }],
-      })).toThrow('no wildcard groups and no structural-guard allowances');
-    }
-    // Extra properties (such as trying to waive a structural guard) are refused.
-    expect(() => parseBundleGrowthAllowances({
-      schemaVersion: 1,
-      allowances: [{ ...validEntry, allowStructuralViolation: true }],
-    })).toThrow('unexpected property');
-
-    // Non-40-hex commits and invalid dates are refused.
-    for (const badCommit of ['*', 'main', 'deadbeef', 'A'.repeat(40)]) {
-      expect(() => parseBundleGrowthAllowances({
-        schemaVersion: 1,
-        allowances: [{ ...validEntry, baseCommit: badCommit }],
-      })).toThrow('40-character lowercase hex');
-    }
-    for (const badDate of ['2026-02-30', '2026-13-01', 'today']) {
-      expect(() => parseBundleGrowthAllowances({
-        schemaVersion: 1,
-        allowances: [{ ...validEntry, date: badDate }],
-      })).toThrow('YYYY-MM-DD');
-    }
-
-    // Placeholder, blank, short, and multi-line reasons are refused.
-    for (const badReason of [
-      '',
-      '   ',
-      'n/a',
-      'N/A - not applicable',
-      'todo',
-      'TODO: fill in later',
-      'wip',
-      'WIP: temporary bump',
-      'todo todo todo',
-      'temp bump growth',
-      'aaaaaaaaaaaa',
-      'Real reason\nwith newline',
-    ]) {
-      expect(isPlaceholderAllowanceReason(badReason)).toBe(true);
-      expect(() => parseBundleGrowthAllowances({
-        schemaVersion: 1,
-        allowances: [{ ...validEntry, reason: badReason }],
-      })).toThrow('explanatory sentence');
-    }
-
-    // Duplicate (baseCommit, group) pairs and invalid byte counts are refused.
-    expect(() => parseBundleGrowthAllowances({
-      schemaVersion: 1,
-      allowances: [validEntry, validEntry],
-    })).toThrow('duplicate allowance');
-    expect(() => parseBundleGrowthAllowances({
-      schemaVersion: 1,
-      allowances: [{ ...validEntry, maxGrowthGzipBytes: 0 }],
-    })).toThrow('positive integer');
-    expect(() => parseBundleGrowthAllowances({
-      schemaVersion: 1,
-      allowances: [{ ...validEntry, maxGrowthGzipBytes: BOOT_HARD_CEILING_GZIP_BYTES + 1 }],
-    })).toThrow('hard ceiling');
-  });
-
-  it('prunes consumed allowances behind the merge base while retaining active entries', () => {
-    const oldSha = '1'.repeat(40);
-    const currentSha = '2'.repeat(40);
-    const oldEntry: BundleGrowthAllowance = {
-      baseCommit: oldSha,
-      date: '2026-11-17',
-      group: 'boot',
-      maxGrowthGzipBytes: 25_000,
-      reason: 'Consumed boot allowance from previous merge base',
-    };
-    const activeEntry: BundleGrowthAllowance = {
-      baseCommit: currentSha,
-      date: '2026-11-18',
-      group: 'entry',
-      maxGrowthGzipBytes: 15_000,
-      reason: 'Active entry allowance for current merge base',
-    };
-    const result = pruneConsumedAllowances([oldEntry, activeEntry], currentSha, (sha) => sha === oldSha);
-    expect(result.pruned).toEqual([oldEntry]);
-    expect(result.kept).toEqual([activeEntry]);
-  });
-
-  it('decodes VLQ segments, apportions chunk gzip bytes across sourcemap spans, and degrades cleanly when sourcemaps are absent', () => {
-    expect(decodeVlqSegment('AAAA')).toEqual([0, 0, 0, 0]);
-    expect(decodeVlqSegment('UCAA')).toEqual([10, 1, 0, 0]);
-
-    const jsCode = 'const a=1;const b=22222222222222222222;';
-    // Col 0 -> source 0 (length 10), col 10 -> source 1 (length 29).
-    const attributed = attributeChunkSourcesGzip(
-      jsCode,
-      { sources: ['../src/a.ts', '../src/b.ts'], mappings: 'AAAA,UCAA' },
-      3900,
-    );
-    expect(Math.round(attributed['src/a.ts'] ?? 0)).toBe(1000);
-    expect(Math.round(attributed['src/b.ts'] ?? 0)).toBe(2900);
-
-    // Top-15 contributor limit with signed bytes.
-    const beforeSources: Record<string, number> = {};
-    const afterSources: Record<string, number> = {};
-    for (let i = 1; i <= 20; i += 1) {
-      beforeSources[`src/file${i.toString().padStart(2, '0')}.ts`] = 1000;
-      afterSources[`src/file${i.toString().padStart(2, '0')}.ts`] = 1000 + (i % 2 === 0 ? i * 500 : -i * 400);
-    }
-    const sourceDiff = computeGroupDiffs({
-      beforeSources,
-      afterSources,
-      beforeChunks: { 'assets/index': 20_000 },
-      afterChunks: { 'assets/index': 25_000 },
-      missingSourcemaps: [],
-    });
-    expect(sourceDiff.attributionMode).toBe('sourcemap');
-    expect(sourceDiff.degradedReason).toBeNull();
-    expect(sourceDiff.totalChangedCount).toBe(20);
-    expect(sourceDiff.rows).toHaveLength(15);
-    expect(sourceDiff.rows[0]?.key).toBe('src/file20.ts');
-    expect(sourceDiff.rows[0]?.deltaBytes).toBe(10_000);
-
-    // Degrade to chunk-level attribution with an explicit note when sourcemaps are absent.
-    const degradedDiff = computeGroupDiffs({
-      beforeSources: { 'src/a.ts': 10_000 },
-      afterSources: {},
-      beforeChunks: { 'assets/editor-core': 100_000 },
-      afterChunks: { 'assets/editor-core': 130_000 },
-      missingSourcemaps: ['assets/editor-core-abc12345.js'],
-    });
-    expect(degradedDiff.attributionMode).toBe('chunk');
-    expect(degradedDiff.degradedReason).toContain('sourcemaps absent');
-    expect(degradedDiff.rows).toEqual([
-      {
-        key: 'assets/editor-core',
-        beforeBytes: 100_000,
-        afterBytes: 130_000,
-        deltaBytes: 30_000,
-        status: 'changed',
-      },
-    ]);
-  });
-
-  it('verifies baseline pin freshness and resolves missing-at-base, unresolvable-base, and valid baselines from git', () => {
+  it('strips chunk hashes cleanly and parses CLI flags while accepting --verify-baseline-pin as a no-op', () => {
     expect(logicalChunkStem('assets/editor-core-CGwgApe4.js')).toBe('assets/editor-core');
     expect(logicalChunkStem('litert-wasm/litert_wasm_compat_internal.js')).toBe('litert-wasm/litert_wasm_compat_internal');
-
-    const rev = 'e'.repeat(40);
-    const baseline: BundleBaseline = buildBundleBaseline({
-      mode: 'standalone',
-      editorRevision: rev,
-      nodeVersion: 'v24.20.0',
-      zlibVersion: '1.3.2',
-      totals: {
-        entryGzipBytes: 285_000,
-        bootGzipBytes: 653_000,
-        precacheJsGzipBytes: 1_547_000,
-        precacheTotalRawBytes: 5_500_000,
-        precacheTotalGzipBytes: 1_588_000,
-        agentOnDemandGzipBytes: 462_000,
-        nonAgentOnDemandGzipBytes: 919_000,
-      },
-      chunksByStem: { 'assets/index': 285_000 },
-      sourcesByGroup: {
-        entry: { 'src/main.tsx': 285_000 },
-        boot: { 'src/main.tsx': 285_000 },
-        precache: { 'src/main.tsx': 285_000 },
-        firstUse: {},
-      },
-    });
-    expect(parseBundleBaseline(baseline)).toEqual(baseline);
-    expect(verifyBundleBaselinePin(baseline, baseline)).toEqual([]);
-    const drifted = {
-      ...baseline,
-      totals: { ...baseline.totals, entryGzipBytes: 285_100 },
-    };
-    expect(verifyBundleBaselinePin(drifted, baseline)).toEqual([
-      expect.stringContaining('Bundle baseline pin is stale; run npm run pins.'),
-    ]);
-    // Post-commit `__BUILD_SHA__` churn (same runtime, new revision) permits
-    // <= 512 B total / <= 64 B per chunk while still refusing real drift or chunk changes.
-    const postCommitChurn: BundleBaseline = {
-      ...baseline,
-      editorRevision: 'f'.repeat(40),
-      totals: { ...baseline.totals, precacheJsGzipBytes: baseline.totals.precacheJsGzipBytes + 120 },
-      chunks: { 'assets/index': 285_010 },
-    };
-    expect(verifyBundleBaselinePin(postCommitChurn, baseline)).toEqual([]);
-    const postCommitRealGrowth: BundleBaseline = {
-      ...postCommitChurn,
-      totals: { ...baseline.totals, entryGzipBytes: baseline.totals.entryGzipBytes + 800 },
-    };
-    expect(verifyBundleBaselinePin(postCommitRealGrowth, baseline)).toEqual([
-      expect.stringContaining('Bundle baseline pin is stale; run npm run pins.'),
-    ]);
-    // Different runtime permits <= 1,024 B total / <= 128 B per chunk drift.
-    const crossRuntime = { ...drifted, runtime: { node: 'v22.0.0', zlib: '1.2.12' } };
-    expect(verifyBundleBaselinePin(crossRuntime, baseline)).toEqual([]);
-
-    // The small form: three rounded totals, compared within the rounding step plus the commit-id churn.
-    const rounded = { schemaVersion: 2, mode: 'standalone', totals: { entryGzipBytes: 280_000, bootGzipBytes: 653_000, precacheJsGzipBytes: 1_500_000 } } as const;
-    expect(parseBundleBaseline(rounded)).toEqual(rounded);
-    expect(roundBundleBaseline('standalone', { entryGzipBytes: 279_500, bootGzipBytes: 653_499, precacheJsGzipBytes: 1_500_000 })).toEqual(rounded);
-    expect(() => parseBundleBaseline({ ...rounded, totals: { ...rounded.totals, bootGzipBytes: 653_001 } })).toThrow('rounded to 1000 bytes');
-    expect(() => parseBundleBaseline({ ...rounded, totals: { entryGzipBytes: 280_000 } })).toThrow('bootGzipBytes');
-    expect(() => parseBundleBaseline({ ...rounded, schemaVersion: 3 })).toThrow('unsupported schemaVersion');
-    const builtWith = (entryGzipBytes: number): BundleBaseline => ({ ...baseline, totals: { ...baseline.totals, ...rounded.totals, entryGzipBytes } });
-    expect(verifyBundleBaselinePin(builtWith(281_512), rounded)).toEqual([]);
-    expect(verifyBundleBaselinePin(builtWith(281_513), rounded)).toEqual([expect.stringContaining('totals.entryGzipBytes')]);
-    expect(evaluateGrowthAlarms(builtWith(292_000).totals, rounded.totals, 'a'.repeat(40), []).errors)
-      .toEqual([expect.stringContaining('Entry JS grew by +12.00 kB')]);
-
-    // Exercise real git resolution: missing-at-base (first landing), resolved, and unresolvable ref.
-    const repo = mkdtempSync(resolve(tmpdir(), 'gimpshop-bundle-base-'));
-    try {
-      const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, stdio: 'pipe' }).toString().trim();
-      git('init', '-b', 'main');
-      git('config', 'user.email', 'test@example.com');
-      git('config', 'user.name', 'Test');
-      mkdirSync(resolve(repo, 'scripts'), { recursive: true });
-      writeFileSync(resolve(repo, 'README.md'), 'init\n');
-      git('add', 'README.md');
-      git('commit', '-m', 'base without baseline');
-      git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-
-      const firstLanding = resolveComparisonBaseline(repo, 'origin/main');
-      expect(firstLanding.status).toBe('missing-at-base');
-      expect(firstLanding.mergeBase).toMatch(/^[0-9a-f]{40}$/u);
-
-      const unresolvable = resolveComparisonBaseline(repo, 'refs/remotes/origin/does-not-exist');
-      expect(unresolvable).toEqual({
-        status: 'base-unresolvable',
-        baseRef: 'refs/remotes/origin/does-not-exist',
-        mergeBase: null,
-        baseline: null,
-      });
-
-      writeFileSync(resolve(repo, 'scripts/bundle-baseline.json'), JSON.stringify(baseline, null, 2));
-      git('add', 'scripts/bundle-baseline.json');
-      git('commit', '-m', 'add baseline');
-      git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-
-      const resolved = resolveComparisonBaseline(repo, 'origin/main');
-      expect(resolved.status).toBe('resolved');
-      if (resolved.status === 'resolved') {
-        expect(resolved.baseline.totals.bootGzipBytes).toBe(653_000);
-      }
-    } finally {
-      rmSync(repo, { force: true, recursive: true });
-    }
-  });
-
-  it('parses CLI flags cleanly and rejects unknown flags', () => {
-    expect(parseBundleGuardCliArgs(['dist-agentic', '--verify-baseline-pin', '--base', 'HEAD'])).toEqual({
+    expect(parseBundleGuardCliArgs(['dist-agentic', '--verify-baseline-pin'])).toEqual({
       distDir: 'dist-agentic',
-      writeBaselinePath: null,
-      verifyBaselinePin: true,
-      baseRef: 'HEAD',
-      allowancesPath: null,
-      baselinePinPath: null,
       desktop: false,
+    });
+    expect(parseBundleGuardCliArgs(['--desktop', 'dist-agentic'])).toEqual({
+      distDir: 'dist-agentic',
+      desktop: true,
     });
     expect(() => parseBundleGuardCliArgs(['--unknown-flag'])).toThrow('Unknown CLI flag');
   });
 
-  it('prints source attribution against the working-tree baseline on first landing, explains when absent, and verifies the pin on an unresolvable base regardless of flag', () => {
-    // Unresolvable base forces working-tree pin verification on standalone even without --verify-baseline-pin.
-    expect(shouldVerifyWorkingTreeBaselinePin('standalone', false, 'base-unresolvable')).toBe(true);
-    expect(shouldVerifyWorkingTreeBaselinePin('standalone', false, 'missing-at-base')).toBe(false);
-    expect(shouldVerifyWorkingTreeBaselinePin('standalone', false, 'resolved')).toBe(false);
-    expect(shouldVerifyWorkingTreeBaselinePin('standalone', true, 'resolved')).toBe(true);
-    expect(shouldVerifyWorkingTreeBaselinePin('hosted', false, 'base-unresolvable')).toBe(false);
-    expect(shouldVerifyWorkingTreeBaselinePin('agentic', false, 'base-unresolvable')).toBe(false);
-
-    const rev = 'a'.repeat(40);
-    const mergeBase = 'b'.repeat(40);
-    const workingBaseline: BundleBaseline = buildBundleBaseline({
-      mode: 'standalone',
-      editorRevision: rev,
-      nodeVersion: 'v24.20.0',
-      zlibVersion: '1.3.2',
-      totals: {
-        entryGzipBytes: 280_000,
-        bootGzipBytes: 640_000,
-        precacheJsGzipBytes: 1_500_000,
-        precacheTotalRawBytes: 5_400_000,
-        precacheTotalGzipBytes: 1_540_000,
-        agentOnDemandGzipBytes: 450_000,
-        nonAgentOnDemandGzipBytes: 900_000,
-      },
-      chunksByStem: { 'assets/index': 280_000 },
-      sourcesByGroup: {
-        entry: { 'src/main.tsx': 280_000 },
-        boot: { 'src/main.tsx': 280_000, 'src/state/editorStore.ts': 360_000 },
-        precache: { 'src/main.tsx': 280_000 },
-        firstUse: {},
-      },
-    });
-
-    const repo = mkdtempSync(resolve(tmpdir(), 'gimpshop-wt-baseline-'));
-    try {
-      const missingLoad = loadWorkingTreeBaseline(repo);
-      expect(missingLoad.baseline).toBeNull();
-      expect(missingLoad.error).toContain('Missing scripts/bundle-baseline.json');
-
-      mkdirSync(resolve(repo, 'scripts'), { recursive: true });
-      writeFileSync(resolve(repo, 'scripts/bundle-baseline.json'), JSON.stringify(workingBaseline));
-      const presentLoad = loadWorkingTreeBaseline(repo);
-      expect(presentLoad.error).toBeNull();
-      expect(presentLoad.baseline).toEqual(workingBaseline);
-    } finally {
-      rmSync(repo, { force: true, recursive: true });
-    }
-
+  it('formats the bundle guard report cleanly without a baseline file', () => {
     const sampleReport = cleanReport({
       chunkGzipBytes: { 'index-abc.js': 285_000, 'vendor-def.js': 365_000 },
       bootChunks: ['index-abc.js', 'vendor-def.js'],
@@ -1450,29 +1067,13 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
       agentOnDemandGzipBytes: 450_000,
       nonAgentOnDemandGzipBytes: 900_000,
     };
-    const sampleAttribution = {
-      chunksByStem: { 'assets/index': 285_000 },
-      chunksByGroup: {
-        entry: { 'assets/index': 285_000 },
-        boot: { 'assets/index': 285_000, 'assets/vendor': 365_000 },
-        precache: { 'assets/index': 285_000 },
-        firstUse: {},
-      },
-      sourcesByGroup: {
-        entry: { 'src/main.tsx': 285_000 },
-        boot: { 'src/main.tsx': 285_000, 'src/state/editorStore.ts': 365_000 },
-        precache: { 'src/main.tsx': 285_000 },
-        firstUse: {},
-      },
-      missingSourcemapsByGroup: { entry: [], boot: [], precache: [], firstUse: [] },
-    };
     const sampleStartup = summarizeStartupResidency(
       sampleReport,
       { 'assets/index-abc.js': '', 'assets/vendor-def.js': '' },
       [],
     );
-    const sharedFormatParams = {
-      mode: 'standalone' as const,
+    const output = formatBundleGuardReport({
+      mode: 'standalone',
       distDisplay: 'dist',
       report: sampleReport,
       budget: defaultBundleBudgetForMode('standalone'),
@@ -1481,9 +1082,6 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
       precacheReport: { offlineArtifact: true, urls: ['./', './index.html'] },
       wasmReport: { files: {} },
       firstUseEvaluation: { chunks: [], errors: [], warnings: [] },
-      growthEvaluation: null,
-      attribution: sampleAttribution,
-      crossModeNotice: null,
       structuralStatus: {
         precacheImportClean: true,
         shapeClean: true,
@@ -1491,59 +1089,10 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
         wasmClean: true,
         provenanceAndRoutingClean: true,
       },
-    };
-
-    // First landing WITH working-tree baseline: prints source contributor report against working tree.
-    const firstLandingWithWt = formatBundleGuardReport({
-      ...sharedFormatParams,
-      comparison: { status: 'missing-at-base', baseRef: 'origin/main', mergeBase, baseline: null },
-      workingTreeBaseline: { path: 'scripts/bundle-baseline.json', baseline: workingBaseline, error: null },
     });
-    expect(firstLandingWithWt).toContain('skipped per-change alarms');
-    expect(firstLandingWithWt).toContain('3. Top Contributors vs Working-Tree Baseline');
-    expect(firstLandingWithWt).toContain('src/main.tsx');
-    expect(firstLandingWithWt).toContain('+5.00 kB');
-
-    // A base in the small form has no parts: one line says so instead of calling every part new.
-    const roundedBase = formatBundleGuardReport({
-      ...sharedFormatParams,
-      firstUseEvaluation: { chunks: [{ path: 'agent-lazy/agent-leaf-abcdefgh.js', root: 'agent-lazy', family: 'agent', ownGzipBytes: 68_000, closureGzipBytes: 68_000, closureChunkPaths: ['agent-lazy/agent-leaf-abcdefgh.js'] }], errors: [], warnings: [] },
-      comparison: {
-        status: 'resolved', baseRef: 'origin/main', mergeBase,
-        baseline: { schemaVersion: 2, mode: 'standalone', totals: { entryGzipBytes: 280_000, bootGzipBytes: 645_000, precacheJsGzipBytes: 1_500_000 } },
-      },
-    });
-    expect(roundedBase).toContain('(no list of parts for this base)');
-    expect(roundedBase).not.toMatch(/\(new\)|new in group|NaN|undefined/u);
-
-    // First landing WITHOUT working-tree baseline: says in one line why there is nothing to compare.
-    const firstLandingWithoutWt = formatBundleGuardReport({
-      ...sharedFormatParams,
-      comparison: { status: 'missing-at-base', baseRef: 'origin/main', mergeBase, baseline: null },
-      workingTreeBaseline: {
-        path: 'scripts/bundle-baseline.json',
-        baseline: null,
-        error: 'Missing scripts/bundle-baseline.json; run npm run pins.',
-      },
-    });
-    expect(firstLandingWithoutWt).toContain('3. Top Contributors');
-    expect(firstLandingWithoutWt).toContain('no scripts/bundle-baseline.json at merge base');
-    expect(firstLandingWithoutWt).toContain('no working-tree scripts/bundle-baseline.json');
-
-    // Unresolvable base: keeps the printed skip line.
-    const unresolvableOutput = formatBundleGuardReport({
-      ...sharedFormatParams,
-      comparison: {
-        status: 'base-unresolvable',
-        baseRef: 'refs/remotes/origin/missing',
-        mergeBase: null,
-        baseline: null,
-      },
-      workingTreeBaseline: { path: 'scripts/bundle-baseline.json', baseline: workingBaseline, error: null },
-    });
-    expect(unresolvableOutput).toContain(
-      'Baseline comparison: skipped per-change alarms — could not resolve merge base with "refs/remotes/origin/missing"',
-    );
+    expect(output).toContain('1. Start-up & Offline Ceilings');
+    expect(output).toContain('2. First-Use Chunks');
+    expect(output).toContain('3. Structural, Provenance & Offline Boundaries');
   });
 });
 

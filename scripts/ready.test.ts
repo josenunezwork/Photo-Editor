@@ -9,7 +9,10 @@ import { changedText, checkReady, folderListingTests, longTests, mergeState, sav
 import { listsOnlyOwnTemporaryFolders } from './ready/ownTemporaryFolders.mjs';
 
 const LINKS = 'scripts/gate/contractLinks.json';
-const PIN = 'scripts/bundle-baseline.json';
+const PIN = 'scripts/featureProjects/workingSet/editor-source.json';
+const PIN_MAIN = '{"version":3,"extraPaths":[]}\n';
+const PIN_LANE = '{"version":3,"extraPaths":["src/a.ts"]}\n';
+const PIN_MOVED = '{"version":3,"extraPaths":["vite.config.ts"]}\n';
 const COVERED = 'src/lib/marketplace/plainBackgroundCutout.ts';
 const FIX = ' Fix: ';
 const quiet = async (): Promise<Finished> => ({ status: 0, output: '' });
@@ -37,7 +40,7 @@ function repository() {
   if (!template) {
     template = temporary();
     git(template, 'init', '-q', '-b', 'main');
-    commit(template, { [LINKS]: `${JSON.stringify({ links: [], nonScanners: [] }, null, 2)}\n`, [PIN]: '{ "total": 1 }\n', 'src/a.ts': 'one\n' });
+    commit(template, { [LINKS]: `${JSON.stringify({ links: [], nonScanners: [] }, null, 2)}\n`, [PIN]: PIN_MAIN, 'vite.config.ts': 'export default {};\n', 'src/a.ts': 'one\n' });
     git(template, 'switch', '-qc', 'cx/My_lane');
   }
   const root = temporary();
@@ -54,10 +57,10 @@ const WALKS = "import { readdirSync } from 'node:fs';\nreaddirSync('src');\n";
 describe('merge state', () => {
   it('passes a clean branch, also one that main has moved past without a conflict', async () => {
     const root = repository();
-    commit(root, { 'src/b.ts': 'lane\n', [PIN]: '{ "total": 3 }\n' });
+    commit(root, { 'src/b.ts': 'lane\n', [PIN]: PIN_LANE });
     expect(await ready(root)).toEqual({ stops: [], fixed: [], notes: [] });
     git(root, 'switch', '-q', 'main');
-    commit(root, { 'src/a.ts': 'main\n', [PIN]: '{ "total": 2 }\n' });
+    commit(root, { 'src/a.ts': 'main\n', [PIN]: PIN_MOVED });
     git(root, 'switch', '-q', 'cx/My_lane');
     const { stops, notes } = mergeState(root, 'main', false);
     expect(stops).toEqual([]);
@@ -66,9 +69,9 @@ describe('merge state', () => {
 
   it('names a coming conflict, then takes main\'s pins and leaves the rest to a person', async () => {
     const root = repository();
-    commit(root, { 'src/a.ts': 'lane\n', [PIN]: '{ "total": 3 }\n' });
+    commit(root, { 'src/a.ts': 'lane\n', [PIN]: PIN_LANE });
     git(root, 'switch', '-q', 'main');
-    commit(root, { 'src/a.ts': 'main\n', [PIN]: '{ "total": 2 }\n' });
+    commit(root, { 'src/a.ts': 'main\n', [PIN]: PIN_MOVED });
     git(root, 'switch', '-q', 'cx/My_lane');
     expect(mergeState(root, 'main', false).stops).toEqual([expect.stringMatching(/^src\/a\.ts: will conflict with main\. Fix: git merge main/)]);
 
@@ -76,7 +79,7 @@ describe('merge state', () => {
     expect(mergeState(root, 'main', false).stops).toHaveLength(2);
     const { stops, fixed } = await ready(root, true);
     expect(fixed).toEqual([expect.stringContaining(PIN)]);
-    expect(readFileSync(join(root, PIN), 'utf8')).toBe('{ "total": 2 }\n');
+    expect(readFileSync(join(root, PIN), 'utf8')).toBe(PIN_MOVED);
     expect(stops).toEqual([expect.stringMatching(/^src\/a\.ts: merge conflict/)]);
 
     git(root, 'add', '.'); // the markers are still in the file

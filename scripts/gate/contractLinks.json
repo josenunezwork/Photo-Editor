@@ -62,7 +62,7 @@
       "test": "src/ui/canvas/segmentation-lazy/desktopNativeSegmentation.test.ts",
       "reason": "Runs git grep across automation, project, segmentation and script trees (including tests) so only editor actions reach native models.",
       "include": ["^(?:src/lib/automation|src/automationRuntime|src/ui/projects|src/ui/automation|scripts|src/lib/segmentation)/"],
-      "exclude": ["^scripts/featureProjects/workingSet/editor-source\\.json$", "^scripts/bundle-baseline\\.json$"],
+      "exclude": ["^scripts/featureProjects/workingSet/editor-source\\.json$"],
       "scopes": ["fast", "gate"]
     },
     {
