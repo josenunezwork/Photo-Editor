@@ -2,12 +2,12 @@ import type { SideBySide } from '@/lib/automation/askSet/sideBySide';
 import { moneyText } from '@/lib/automation/askFace/moneyText';
 import { countNoun } from '@/lib/shell/copyFormat';
 
-/** By trial: a set of 60 photos took 14 cents and two of 20 took 2 and 4, with a close look at each cut. */
+/** By trial: four sets of 60 photos took 13 to 15 cents and two of 20 took 3, with a close look at each cut. */
 export const centsFor = (photos: number): number => Math.max(1, Math.round(0.7 + photos * 0.22));
 /** Said on the card. No question is sent from five cents below it: what is under way at that moment is still answered. */
 export const mostCentsFor = (photos: number): number => centsFor(photos) * 2 + 7;
-/** `cuts`: photos this Mac cuts out at once, each about six a minute; `asks`: questions at once, each photo has about two of six seconds (60 photos took 204 seconds). The slower of the two counts, for they run side by side. */
-const minutes = (photos: number, { asks, cuts }: Pick<SideBySide, 'asks' | 'cuts'>): string => (photos <= 20 ? 'two to five minutes' : `about ${Math.max(5, Math.round(2 + Math.max(photos / (6 * cuts), photos * 0.2 / asks))).toString()} minutes`);
+/** `cuts`: photos this Mac cuts out at once, each about six a minute; `asks`: questions at once, each photo has about two of six seconds (60 photos took 278 seconds with four questions at once). The slower of the two counts, for they run side by side. */
+const minutes = (photos: number, { asks, cuts }: Pick<SideBySide, 'asks' | 'cuts'>): string => (photos <= 20 ? 'one to three minutes' : `about ${Math.max(3, Math.round(2 + Math.max(photos / (6 * cuts), photos * 0.2 / asks))).toString()} minutes`);
 
 export const SET_RUN_COPY = {
   region: 'One look for the set',

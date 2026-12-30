@@ -122,9 +122,14 @@ describe('one sentence for a whole set', () => {
     expect((await runSet({ ...job, files: files.slice(0, 3) }, 'page', { ...ports, look }, on())).rows[0]).toMatchObject({ state: 'good', kept: '1.jpg.own.jpg' });
     expect(looks).toEqual(['1.jpg 2.jpg 3.jpg', '1.jpg', '1.jpg again']);
   });
+  it('looks again only at the cuts that passed and that the cutter doubts, and believes the second look', async () => {
+    const { ports } = desk({ know: { '1.jpg': { doubt: 'One place in it has the color of the ground.' }, '2.jpg': { doubt: BY_GROUND }, '4.jpg': { doubt: 'It may be ragged.' } } }), again: string[] = [], look: SetPorts['look'] = (all, _signal, isAgain) => Promise.resolve(all.map(({ name }) => { if (isAgain) again.push(name); return { wrong: name === '4.jpg' || (isAgain && name === '1.jpg') ? 'old ground is left in its gap' : null, isMended: false }; }));
+    const { rows } = await runSet(job, 'page', { ...ports, look }, on());
+    expect(again).toEqual(['1.jpg']); expect(rows.map(({ state }) => state)).toEqual(['check', 'check', 'good', 'check', 'good']);
+  });
   it('makes nothing of a new cut that has a fault again', async () => {
     const own = ({ for: what }: SetAsk): string | undefined => (what === 'own' ? '{"box": [1, 1, 7, 7]}' : undefined), few = { ...job, files: files.slice(0, 3) }, { ports, ran } = desk({ ask: own }), looks: boolean[] = [];
-    const look: SetPorts['look'] = (all, _signal, isAgain = false) => Promise.resolve(all.map(({ name, own: how }) => { if (how) looks.push(isAgain); return { wrong: name === '1.jpg' && (!how || isAgain) ? 'the handle is missing' : null, isMended: false }; }));
+    const look: SetPorts['look'] = (all, _signal, isAgain = false) => Promise.resolve(all.map(({ fault, name, own: how }) => { expect(fault).toBe(isAgain ? 'the handle is missing' : undefined); if (how) looks.push(isAgain); return { wrong: name === '1.jpg' && (!how || isAgain) ? 'the handle is missing' : null, isMended: false }; }));
     const { rows } = await runSet(few, 'page', { ...ports, look }, on());
     expect(looks).toEqual([false, true]); expect([...ran].sort()).toEqual(['1.jpg', '2.jpg', '3.jpg']); expect(rows[0]).toMatchObject({ state: 'check', kept: '1.jpg.jpg' });
   });

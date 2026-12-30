@@ -97,16 +97,20 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
   };
   /** What a close look at each cut found plainly wrong with it. */
   const flaws = new Map<string, string | null>(), looked = new Map<string, Promise<void>>();
-  /** Looks beside all else, a few cuts in one question; `looked` tells when a cut has had its look. */
-  const lookAtCuts = (names: readonly string[], isAgain = false): Promise<unknown> => Promise.all(inParts(names, ON_LOOK).map((some) => {
-    const work = lookTurn(() => orAllEnd(async () => {
-      const seenCuts = await ports.look(some.map((name) => ({ name, own: owns.get(name) ?? null, thing: sorted.get(name)!.what })), signal, isAgain);
-      for (const [n, name] of some.entries()) {
-        const { isMended, wrong } = seenCuts[n]!;
-        flaws.set(name, wrong);
-        if (isMended) { const { doubt, ...rest } = known.get(name)!; known.set(name, { ...rest, ...(doubt === BY_GROUND ? { doubt } : {}), isMended }); }
-      }
-    }));
+  /** Looks beside all else, a few cuts in one question; `looked` tells when a cut has had its look. One look misses a fault now and then, so a cut that passes is looked at again by itself where the cutter doubts it, or where it takes the place of one with a fault; then it is said which, as a stand that is part of the product's name was let through. */
+  const lookAtCuts = (names: readonly string[], isNew = false, fault = ''): Promise<unknown> => Promise.all(inParts(names, ON_LOOK).map((some) => {
+    const work = (async () => {
+      const see = (few: readonly string[], isAgain: boolean): Promise<void> => lookTurn(() => orAllEnd(async () => {
+        const seenCuts = await ports.look(few.map((name) => ({ name, own: owns.get(name) ?? null, thing: sorted.get(name)!.what, ...(isAgain && fault ? { fault } : {}) })), signal, isAgain);
+        for (const [n, name] of few.entries()) {
+          const { isMended, wrong } = seenCuts[n]!;
+          flaws.set(name, wrong);
+          if (isMended) { const { doubt, ...rest } = known.get(name)!; known.set(name, { ...rest, ...(doubt === BY_GROUND ? { doubt } : {}), isMended }); }
+        }
+      })), unsure = some.filter((name) => { const { doubt } = known.get(name)!; return isNew || (doubt && doubt !== BY_GROUND); });
+      await see(some, false);
+      await Promise.all(unsure.filter((name) => flaws.get(name) === null).map((name) => see([name], true)));
+    })();
     work.catch(() => undefined);
     for (const name of some) looked.set(name, work);
     return work;
@@ -226,8 +230,8 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
       const { doubt: _before, isMended: _was, ...rest } = known.get(name)!;
       known.set(name, { ...rest, ...(now.doubt ? { doubt: now.doubt } : {}), ...(now.isMended ? { isMended: now.isMended } : {}) });
     }
-    // Only another cut can be without the fault that was seen: the same one, asked about again, is right by luck alone. For the same reason a new one has to pass twice.
-    if (isNewCut) { await lookAtCuts([name]); if (flaws.get(name) === null) await lookAtCuts([name], true); }
+    // Only another cut can be without the fault that was seen: the same one, asked about again, is right by luck alone.
+    if (isNewCut) await lookAtCuts([name], true, flaws.get(name) ?? seen.get(name)?.see);
     if (isInVain()) { back(name); return; }
     const one = await making(() => run(program, name));
     if (!one.made) { second.set(name, one.why); back(name); return; }

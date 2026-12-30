@@ -42,7 +42,7 @@ export interface SetHands {
   readonly timed: <T>(step: SetStep, work: () => Promise<T>) => Promise<T>;
 }
 
-const ALONE = 640, ANEW = 'It was cut out anew. Look at every part of it.';
+const ALONE = 640, AGAIN = 'This is a second look: go over every part of it.', stillThere = (fault: string): string => ` An earlier cut had this fault: “${fault}” Answer "no" where it is still there, whatever the thing is called.`;
 /** How often the same run is tried again when the box, not the program, gave up: on a busy Mac it stops after some silence. */
 const BOX_AGAIN = 2;
 const isOfMac = (error: unknown): boolean => error instanceof ProgramBoxError && ['crashed', 'reply', 'busy', 'unavailable'].includes(error.code);
@@ -102,12 +102,12 @@ export function setPorts(hands: SetHands): SetPorts {
     ask: (ask, signal) => timed('asking', () => hands.ask(ask, signal)),
     async look(all, signal, isAgain = false) {
       // The very same question would be answered from what is kept.
-      const eye: CutEye = ({ page, pictures, words }, stop) => timed('asking', () => hands.ask({ for: 'cut', page, words: isAgain ? `${words}\n${ANEW}` : words, pictures }, stop));
+      const eye: CutEye = ({ page, pictures, words }, stop) => timed('asking', () => hands.ask({ for: 'cut', page, words: isAgain ? `${words}\n${AGAIN}${all[0]?.fault ? stillThere(all[0].fault) : ''}` : words, pictures }, stop));
       const seen = await Promise.all(all.map((one) => opening(async () => {
         const { known: { cover, facts: { facts }, product }, photo } = await know(one.name, one.own ?? {}, signal);
         return { one, view: product && !bringsItsCut(photo) ? viewOf(photo, cover, facts?.isEven ? facts.ground : null) : null };
       }))), some = seen.flatMap(({ one, view }): { one: (typeof all)[number]; view: CutView }[] => (view ? [{ one, view }] : []));
-      const looks = await lookAtCuts(some.map(({ one, view }) => ({ view, thing: one.thing, inFull: async () => { const { known, photo } = await know(one.name, one.own ?? {}, signal); return { photo, cover: known.cover }; } })), eye, signal), found = new Map(some.map(({ one }, n) => [one, looks[n]!]));
+      const looks = await lookAtCuts(some.map(({ one, view }) => ({ view, thing: one.thing, inFull: async () => { const { known, photo } = await know(one.name, one.own ?? {}, signal); return { photo, cover: known.cover }; } })), eye, signal, isAgain), found = new Map(some.map(({ one }, n) => [one, looks[n]!]));
       return Promise.all(all.map(async (one) => {
         const { opened = null, wrong = null } = found.get(one) ?? {};
         if (!opened) return { wrong, isMended: false };
