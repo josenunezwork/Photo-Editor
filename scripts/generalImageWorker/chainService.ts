@@ -19,7 +19,7 @@ import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { createAnsweredModelGuard, isAnsweredAsModel } from './answeredModel';
-import { agyOfEngine, agyPainter } from './chainAgy';
+import { agyPainter } from './chainAgy';
 import { chainPainter, type SendPicture } from './chainPaint';
 import { PlannerExecutableChangedError, PlannerExecutableProfileError, recheckClaudeExecutable, verifyClaudeExecutable, type ClaudeCliExecutableProfile, type VerifiedClaudeExecutable } from './claudeCliProcess';
 import { diagnoseClaudeFailureStream } from './claudeCliProtocol';
@@ -86,15 +86,17 @@ const unsent = (say: string, usd = 0, isRefusal = true): Error => Object.assign(
 
 /**
  * From what the engine was started with. `door`: the way to Google, opened by the launcher, which has the key; null without
- * one. An engine whose planner and critic are other tools has no approved `claude`.
+ * one. `agy`: the person's Antigravity, made by the launcher (launcherAgy.ts). An engine whose planner and critic are other tools has no
+ * approved `claude`.
  */
 export function chainMeans(
   configuration: GeneralImageLauncherBackendConfiguration,
   door: GeminiInteractions | null,
+  agy: AgyImageService | null = null,
 ): ChainMeans {
   const { criticExecutable, criticExecutableProfile, criticProvider, imageCost, imageProvider, imageProviders, plannerExecutable, plannerExecutableProfile, plannerProvider } = configuration;
   const [path, approved] = plannerProvider === 'claude-cli' ? [plannerExecutable, plannerExecutableProfile] : criticProvider === 'claude-cli' ? [criticExecutable, criticExecutableProfile] : [];
-  const order = imageProviders ?? [imageProvider], isOn = imageCost !== null && order.includes('gemini'), agy = agyOfEngine(configuration);
+  const order = imageProviders ?? [imageProvider], isOn = imageCost !== null && order.includes('gemini');
   return {
     claude: path === undefined ? null : { path, ...(approved ? { profile: { version: 'approved at launch', bytes: approved.bytes, sha256: approved.sha256 } } : {}) },
     google: isOn ? door ?? 'no key' : 'off',

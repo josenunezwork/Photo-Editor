@@ -13,7 +13,7 @@ afterEach(clearDesk);
 const drawing = () => Promise.resolve({ bytes: new Uint8Array(Buffer.from(png(scene(false)), 'base64')), mimeType: 'image/png' });
 function service(answer: () => ReturnType<AgyImageService['draw']> = drawing) {
   const draw = vi.fn(answer);
-  return { draw, agy: { status: () => Promise.resolve({ model: 'gemini-nano-banana-3' }), usable: () => Promise.resolve(true), draw } as unknown as AgyImageService };
+  return { draw, agy: { status: () => Promise.resolve({ model: 'gemini-nano-banana-3', executionRevision: 'played' }), usable: () => Promise.resolve(true), draw } as unknown as AgyImageService };
 }
 const failing = (mark?: (failure: ImageServiceFailure) => void) => () => { const failure = new ImageServiceFailure(mark ? 'rate' : 'invalid', 'sent'); mark?.(failure); return Promise.reject(failure); };
 

@@ -1,30 +1,19 @@
 /**
  * Ask's pictures through the person's own Antigravity. The service that is there makes them, with every check of its own
  * (agyImageService.ts); here stand only the books of a job in steps and what the person is told.
+ * The service itself is made by the launcher (launcherAgy.ts): the engine without it reaches no provider.
  */
 import { randomBytes } from 'node:crypto';
 import { PLAN_SHAPES } from '@/lib/automation/askChain/part';
 import { AGY_IMAGE_NOMINAL_CEILING_MICROS } from '@/lib/shell/agyPlan';
 import { GENERAL_IMAGE_SERVICE_FAILURE_COPY } from '@/lib/automation/generalImage/errors';
-import { AGY_IMAGE_EXECUTION_REVISION, createAgyImageService, type AgyImageService } from './agyImageService';
+import type { AgyImageService } from './agyImageService';
 import type { SendPicture } from './chainPaint';
 import { IMAGE_NO_ROOM_COOLDOWN_MS, IMAGE_PROVIDER_COOLDOWN_MS } from './imageProviderFallback';
 import { IMAGE_ESCALATION_RECIPIENTS } from './imageEscalationReceipt';
 import type { ImageReservationLedger } from './imageReservationLedger';
 import { DEFAULT_IMAGE_FAILURE_MESSAGE, ImageServiceFailure, isImageNoRoomRefusal, isImageQuotaRefusal } from './imageServiceFailure';
-import type { GeneralImageLauncherBackendConfiguration } from './launcherBackend';
 import { attachAdapterSettlementEvidence, type PaidImageCallRunner } from './paidImageCall';
-
-/** The person's agy where it is chosen for pictures, by the same file and the same approval as the engine's other pictures; else null. */
-export function agyOfEngine({ agyImageChoiceFile, agyImageExecutable, agyImageExecutableProfile, criticExecutable, criticExecutableProfile, criticProvider, imageCost, imageProvider, imageProviders, plannerExecutable, plannerExecutableProfile, plannerProvider }: GeneralImageLauncherBackendConfiguration): AgyImageService | null {
-  if (imageCost === null || !(imageProviders ?? [imageProvider]).includes('agy')) return null;
-  const [path, approved] = agyImageExecutable !== undefined ? [agyImageExecutable, agyImageExecutableProfile] : plannerProvider === 'agy-cli' ? [plannerExecutable, plannerExecutableProfile] : criticProvider === 'agy-cli' ? [criticExecutable, criticExecutableProfile] : [];
-  return createAgyImageService({
-    ...(path ? { executablePath: path } : {}),
-    ...(approved ? { executableProfile: { version: 'approved at launch', versionLine: approved.versionLine ?? '', bytes: approved.bytes, sha256: approved.sha256 } } : {}),
-    ...(agyImageChoiceFile === undefined ? {} : { choiceFile: agyImageChoiceFile }),
-  });
-}
 
 /** Nothing here is billed, so `usd` is always 0. `isRefusal`: other words do not help, and this wish asks for no more pictures. */
 const told = (say: string, more: { readonly notSent?: true; readonly isRefusal?: true; readonly isPlan?: true }): Error => Object.assign(new Error(say), { usd: 0, ...more });
@@ -59,8 +48,8 @@ export function agyPainter(agy: Pick<AgyImageService, 'draw' | 'status'>, { call
       if (reservationId === null) throw told(ledger().healthMessage() ?? NOT_WRITTEN, { notSent: true, isRefusal: true });
       return await new Promise((give, fail) => {
         void calls.dispatchReserved({ reservationId, assignmentId, reservedMicros: HOLD, signal: never, dispatch: async (late) => {
-          const isWritten = await ledger().recordImageEscalation({
-            recipient: IMAGE_ESCALATION_RECIPIENTS.agy, model: (await agy.status(late)).model, executionRevision: AGY_IMAGE_EXECUTION_REVISION, requestBytes: images.reduce((sum, { bytes }) => sum + bytes.length, Buffer.byteLength(words)), crop: { x: 0, y: 0, width, height }, quotedMicros: 0, reservationId,
+          const { executionRevision, model } = await agy.status(late), isWritten = await ledger().recordImageEscalation({
+            recipient: IMAGE_ESCALATION_RECIPIENTS.agy, model, executionRevision, requestBytes: images.reduce((sum, { bytes }) => sum + bytes.length, Buffer.byteLength(words)), crop: { x: 0, y: 0, width, height }, quotedMicros: 0, reservationId,
             consent: { intentEpoch: 0, editArea: whole ? 'whole-photo' : 'engine-mask', originalReference: false, approvedReferences: others.length },
           }, late);
           if (!isWritten || late.aborted) throw new ImageServiceFailure('billing', 'notSent', NOT_WRITTEN);
