@@ -17,13 +17,14 @@ import { parseArgs } from 'node:util';
 
 import { remembered } from '@/lib/automation/askChain/memory';
 import { cut, sized } from '@/lib/automation/askChain/picture';
+import { sentOf } from '@/lib/automation/askChain/shown';
 import { NoAnswer, type Box, type PaintAsk, type Painted, type Pixels } from '@/lib/automation/askChain/types';
 import { clearAway } from '@/lib/automation/askRoad/clearAway';
 import { cutOut } from '@/lib/automation/askRoad/cutOut';
 import { cutOut as cutFree } from '@/lib/automation/cutTool/cutOut';
 import type { Imagine } from '@/lib/automation/askRoad/contract';
 import { pairOf } from '@/lib/automation/askLook/pairs';
-import { imagine, sentOf } from '@/lib/automation/askRoad/imagine';
+import { imagine } from '@/lib/automation/askRoad/imagine';
 import { cardOf, newMemory } from '@/lib/automation/askRoad/passes';
 import { takeRoad } from '@/lib/automation/askRoad/road';
 import { lookAtFiles, lookAtOutcome, type LookTools } from '@/lib/automation/program/programLook';
