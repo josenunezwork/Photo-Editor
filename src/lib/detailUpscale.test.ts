@@ -103,6 +103,68 @@ describe('Detail', () => {
     expect(cutOut.at(24, 24)[3]).toBe(1);
   });
 
+  it('cleans 8x8 JPEG-like block seams in flat areas without inventing pattern on smooth ramps', () => {
+    const blocky: Picture = {
+      width: 32, height: 32,
+      at: (x, y) => {
+        // Two flat 8x8 blocks with a small JPEG-like step on the x=8 boundary (about 4 sRGB steps).
+        const base = x < 8 ? 0.25 : x < 16 ? 0.268 : 0.268;
+        const ramp = y * 0.0005;
+        return [base + ramp, base + ramp, base + ramp, 1];
+      },
+    };
+    const enlarged = enlarge(blocky, 2, 0.5);
+    // Across the x=8 boundary (at output x=15..16), the step is softened rather than sharpened.
+    const jump = Math.abs(Math.sqrt(enlarged.at(16, 32)[0]) - Math.sqrt(enlarged.at(15, 32)[0]));
+    const rawJump = Math.abs(Math.sqrt(0.268) - Math.sqrt(0.25));
+    expect(jump).toBeLessThan(rawJump * 0.65);
+    // Flat interior stays completely calm.
+    expect(Math.abs(enlarged.at(24, 32)[0] - enlarged.at(25, 32)[0])).toBeLessThan(0.002);
+  });
+
+  it('shows no tile or band seam on layers with partial transparency', () => {
+    const base = edge(360, 48);
+    // Single clear pixel at (0, 0) makes Tile 0 non-opaque while Tile 1 stays opaque across x = 512.
+    const oneClear: Picture = {
+      ...base,
+      at: (x, y) => (x === 0 && y === 0 ? [0.2, 0.2, 0.2, 0] : base.at(x, y)),
+    };
+    const enlarged = enlarge(oneClear, 3, 0.5, 512);
+    const opaqueRef = enlarge(base, 3, 0.5, 512);
+    // Far from (0, 0), especially across the Tile 0 / Tile 1 seam at x = 511..512, RGB must match the opaque run.
+    let maxSeamDiff = 0;
+    for (let y = 0; y < enlarged.height; y += 1) {
+      for (let x = 480; x < 544; x += 1) {
+        const a = enlarged.at(x, y), b = opaqueRef.at(x, y);
+        for (let c = 0; c < 3; c += 1) maxSeamDiff = Math.max(maxSeamDiff, Math.abs(Math.sqrt(a[c]!) - Math.sqrt(b[c]!)));
+      }
+    }
+    expect(maxSeamDiff).toBeLessThan(0.5 / 255);
+  });
+
+  it('does not corrupt premultiplied RGB on semi-transparent layers along 8 px boundaries', () => {
+    const cases: readonly [rgb: number, aLeft: number, aRight: number][] = [
+      [0.5, 0.0002, 0.002],
+      [0.8, 0.0005, 0.0025],
+      [0.5, 0.05, 0.08],
+    ];
+    for (const [rgb, aLeft, aRight] of cases) {
+      const layer: Picture = {
+        width: 32, height: 32,
+        at: (x) => [rgb, rgb, rgb, x < 8 ? aLeft : aRight],
+      };
+      const enlarged = enlarge(layer, 2, 0.5);
+      let maxErr = 0;
+      for (let y = 4; y < 60; y += 1) {
+        for (let x = 4; x < 60; x += 1) {
+          const [r, g, b] = enlarged.at(x, y);
+          maxErr = Math.max(maxErr, Math.abs(r - rgb), Math.abs(g - rgb), Math.abs(b - rgb));
+        }
+      }
+      expect(maxErr).toBeLessThan(0.005);
+    }
+  });
+
   it('does without workers where none start, and stops when one breaks or the person cancels', async () => {
     const pixels = pixelsOf(edge(8, 8));
     const run = (createWorker: () => Worker, signal = new AbortController().signal) => {
