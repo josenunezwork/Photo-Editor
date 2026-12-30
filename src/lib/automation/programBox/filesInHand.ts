@@ -10,7 +10,7 @@ export type Made = string | Pick<ProgramBoxResult, 'kind' | 'name' | 'read'>;
 interface Group { read: readonly string[]; readonly results: string[]; readonly before: ReadonlySet<string>; /** The one photo that was in hand. */ hand: string | null }
 
 const shapeOf = (name: string): string => name.replace(/\d+/gu, '#');
-const wordsOf = (name: string): string => ` ${name.split('/').at(-1)!.replace(/\.[^.]*$/u, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+const wordsOf = (name: string): string => ` ${name.split('/').at(-1)!.replace(/\.[^.]*$/u, '').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim()} `;
 
 function groupsIn(made: readonly Made[], isPhoto: ReadonlySet<string>): Group[] {
   const groups: Group[] = [], before = new Set<string>();

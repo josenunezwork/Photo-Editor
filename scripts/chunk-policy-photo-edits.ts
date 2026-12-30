@@ -834,6 +834,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/programBox/kit/clear.ts',
     'src/lib/automation/programBox/kit/clearMask.ts',
     'src/lib/automation/programBox/kit/clearKept.ts',
+    'src/lib/automation/programBox/kit/clearGround.ts',
     'src/lib/automation/programBox/kit/contact.ts',
     'src/lib/automation/programBox/kit/enlarge.ts',
     'src/lib/automation/programBox/kit/maskColors.ts',
@@ -863,6 +864,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/ask-face-lazy/hardLimits.ts',
     'src/ui/canvas/ask-face-lazy/hardRoad.ts',
     'src/ui/canvas/ask-face-lazy/photoPorts.ts',
+    'src/lib/automation/program/photoGuide.ts',
     'src/ui/canvas/ask-face-lazy/photoRoad.ts',
   ],
   // What Ask's photo tools and a set both use: pictures, masks and the way to the engine.

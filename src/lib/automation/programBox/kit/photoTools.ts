@@ -4,8 +4,9 @@
  */
 import { SEEN_EDGE } from '@/lib/automation/programBox/seenWords';
 import { clear as clearEven, clearDrawn, NO_WAY } from './clear';
+import { offClear } from './clearGround';
 import { clearCover } from './clearMask';
-import { laidIn, Mask, type WrongPlace } from './maskOf';
+import { laidIn, Mask, maskOf, type WrongPlace } from './maskOf';
 import { partsBack } from './keptParts';
 import { MOST_OUTLINE } from './outline';
 import { checkedPicture, type Box, type Picture } from './pictures';
@@ -130,20 +131,21 @@ export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: st
   /** On an even ground the ground's own light goes on, in here. Elsewhere the app fills it from what lies around. */
   const clear = (photo: Picture, what: unknown, { keep }: { keep?: unknown } = {}): Picture | Promise<Picture> => {
     // A mask says itself to the pixel what goes.
-    if (what instanceof Mask) { const { box, data } = what; if (!box.right) throw new Error('clear(photo, mask): that mask is empty.'); if (what.width !== photo.width || what.height !== photo.height) throw new Error('clear(photo, mask): that mask is of a photo of another size.'); return clearCover(checkedPicture(photo), data, box); }
+    if (what instanceof Mask) { const { box, data } = what; if (!box.right) throw new Error('clear(photo, mask): that mask is empty.'); if (what.width !== photo.width || what.height !== photo.height) throw new Error('clear(photo, mask): that mask is of a photo of another size.'); return clearCover(checkedPicture(photo), data, box, keep === undefined || keep === null ? null : maskOf(photo, keep).data); }
     const of = checkedPicture(photo), goes = marksOf(of, what, 'what goes'), stays = marksOf(of, keep ?? [], '`keep`'), left: number[][] = [];
     if (!goes.boxes.length && !goes.outlines.length && !goes.things.length) throw new Error('clear(photo, what): the list of what goes is empty. If that comes from a search, it found nothing: search in another way, or leave this step out.');
     const held = [...stays.boxes.map(([l, t, r, b]) => [l!, t!, r!, t!, r!, b!, l!, b!]), ...stays.outlines, ...stays.things as Picture[]];
-    let now = of;
+    const lifted = offClear(of, goes.things as Picture[], held);
+    let now = lifted.picture;
     for (const box of goes.boxes) { try { now = clearEven(now, box, [], held); } catch (error) { if (!(error as Error).message.includes(NO_WAY)) throw error; left.push(box); } }
     let outlines = goes.outlines;
     // Drawn, on an even ground: all of it in one go, for a shadow is often drawn by itself. Where the ground's own light does not do, the app tries.
     if (outlines.length) { try { now = clearDrawn(now, outlines, held); outlines = []; } catch { /* The app says why, if it cannot either. */ } }
     const places = [...left, ...outlines];
-    if (!places.length && !goes.things.length) return now;
+    if (!places.length && !lifted.left.length) return now;
     // The app takes twelve at a time: many small ones go in turns, each on what the turn before it left.
     const fill = async (from: number): Promise<Picture> => {
-      const ref = refOf(now), { header, payload } = await ask({ tool: 'clear', words: 'clear', of: ref ?? { own: { width: now.width, height: now.height } }, box: null, see: listOf(stays.things, 'keep', MOST_KEEP), keep: from ? [] : listOf(goes.things, 'keep', MOST_KEEP), places: places.slice(from, from + MOST_KEEP), keepPlaces: [...stays.boxes, ...stays.outlines] }, ref ? null : now.data);
+      const ref = refOf(now), { header, payload } = await ask({ tool: 'clear', words: 'clear', of: ref ?? { own: { width: now.width, height: now.height } }, box: null, see: listOf(stays.things, 'keep', MOST_KEEP), keep: from ? [] : listOf(lifted.left, 'keep', MOST_KEEP), places: places.slice(from, from + MOST_KEEP), keepPlaces: [...stays.boxes, ...stays.outlines] }, ref ? null : now.data);
       failed(header);
       now = known({ width: of.width, height: of.height, left: of.left || 0, top: of.top || 0, data: header.same === true ? now.data.slice() : payload }, typeof header.step === 'string' ? { step: header.step } : { standIn: true });
       return from + MOST_KEEP < places.length ? fill(from + MOST_KEEP) : now;

@@ -21,8 +21,13 @@ it.each<[string, string[], string[], string[], string[]]>([
   ['a list alone is no work left', ['prices.csv', '1.jpg', '> x1.csv'], ['prices.csv', '1.jpg'], [], []],
   ['all read first, results named after them', ['oak.jpg', 'elm.jpg', 'ash.jpg', '> oak-new.csv'], ['oak.jpg', 'elm.jpg', 'ash.jpg'], ['elm.jpg', 'ash.jpg'], []],
   ['all read first, and no name tells', ['1.jpg', '2.jpg', '3.jpg', '> x1.csv'], ['1.jpg', '2.jpg', '3.jpg', '4.jpg'], ['4.jpg'], ['1.jpg', '2.jpg']],
+  ['a logo that is called by its name goes along again', ['logo.png', '1.jpg', '> x1.csv'], ['logo.png', '1.jpg', '2.jpg'], ['logo.png', '2.jpg'], []],
 ])('knows which files are left: %s', (_what, steps, given, others, unsure) => {
-  expect(saw(...steps).notReached(given)).toEqual({ others, unsure });
+  expect(saw(...steps).notReached(given, "await readPicture('logo.png')")).toEqual({ others, unsure });
+});
+
+it('offers no second half of many made from one layered file: its list names those that are done, too', () => {
+  expect(saw('card.psd', 'all.csv', '1.jpg', '> 1.psd').notReached(['card.psd', 'all.csv', '1.jpg', '2.jpg'], "await variants('card.psd', 'all.csv')").others).toEqual([]);
 });
 
 it('believes a program that lied in nothing, and one that made room for a name first', () => {

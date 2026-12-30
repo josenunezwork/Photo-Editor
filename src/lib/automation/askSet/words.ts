@@ -36,7 +36,7 @@ or {"leave": "why, in at most eight words"} when no box can help: the photo ends
 
 /** The part of the writer's page that is only there for a set; the page of the box's own commands comes before it. */
 export const SET_PAGE = `# One program for a whole set
-The program is written once and then runs for each photo of the set by itself: \`files[0]\` is the photo, always just one; other files are lists. It never sees the others, so everything that makes the set even is a fixed number or color in the program, the same for every photo. No \`if\` for a file name, a size or a kind of product. These commands are there besides:
+The program is written once and then runs for each photo of the set by itself: \`files[0]\` is the photo, always just one. It never sees the others, so everything that makes the set even is a fixed number or color in the program, the same for every photo. No \`if\` for a file name, a size or a kind of product. These commands are there besides:
 \`await cutOut()\` → the product of this photo alone, clean, on clear ground. The app knows which thing it is
 \`evenLight(product)\` → the same in neutral light, as bright as the others. Always, unless the person wants the light left as it is
 \`fit(product, {centerX, foot, width, height})\` → as large as goes into width × height, its foot at y = foot. Or \`centerY\` instead of \`foot\`: its middle there, also when they say centered or in the middle. It may enlarge ${MOST_LARGER.toString()} times at most, and stops when more is needed

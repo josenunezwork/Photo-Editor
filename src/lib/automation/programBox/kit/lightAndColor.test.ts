@@ -169,3 +169,11 @@ it('gives both sides of a cream box the new color, though the shaded one has the
   expect(shaded[0]).toBeLessThan(lit[0]!);
   expect(shaded[2]! - shaded[0]!).toBeGreaterThan(30);
 });
+
+it('gives the half clear rim of a cut-out the new color in full, also when its print is kept', () => {
+  const data = new Uint8ClampedArray(60 * 60 * 4);
+  for (let p = 0; p < 3600; p += 1) { const x = p % 60, y = Math.floor(p / 60), isPrint = x > 20 && x < 40 && y > 25 && y < 35; data.set(isPrint ? [255, 255, 255, 255] : [210, 35, 35, x < 3 ? 128 : 255], p * 4); }
+  const made = recolor({ width: 60, height: 60, left: 0, top: 0, data }, '#1e5aa8', { keep: ['#ffffff'] }), at = (x: number, y: number): number[] => [...made.data.slice((y * 60 + x) * 4, (y * 60 + x) * 4 + 4)];
+  expect(at(1, 30).slice(0, 3)).toEqual(at(10, 10).slice(0, 3));
+  expect([at(1, 30)[3], at(30, 30)]).toEqual([128, [255, 255, 255, 255]]);
+});

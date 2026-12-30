@@ -45,6 +45,11 @@ describe('printOn', () => {
     expect(run(photo, [[60, 150], [340, 150], [340, 280], [60, 280]], { on: 'flat', width: 0.3 }).said).toEqual([]);
   });
 
+  it('lays a print without a word on its size as a medium one, as its guide promises', () => {
+    const photo = fill(400, 300, '#aaaaaa'), corners: Corner[] = [[50, 30], [350, 30], [350, 270], [50, 270]], tall = painted(100, 200, () => RED);
+    expect(run(photo, corners, { on: 'cloth' }, tall).made.data).toEqual(run(photo, corners, { on: 'cloth', size: 'medium' }, tall).made.data);
+  });
+
   it('lets a shadow fall over the logo', () => {
     const photo = painted(300, 300, (x) => { const light = 180 - 90 * Math.min(1, Math.max(0, (x - 110) / 80)); return [light, light, light, 255]; }), { made } = run(photo, [[20, 20], [280, 20], [280, 280], [20, 280]], { on: 'cloth', width: 0.6 });
     expect(at(made, 110, 150)[0]! - at(made, 190, 150)[0]!).toBeGreaterThan(60);
@@ -55,7 +60,7 @@ describe('printOn', () => {
     expect(() => run(plain, corners, { on: 'flat' })).toThrow('are not where you say');
     expect(() => run(fill(300, 300, '#c81e28'), corners, { on: 'cloth' })).toThrow('hardly be seen');
     expect(run(fill(300, 300, '#c81e28'), corners, { on: 'cloth', anyway: true }).said).toEqual([]);
-    expect(() => run(painted(300, 300, (x) => (x < 140 ? [128, 128, 128, 255] : [40, 80, 200, 255])), corners, { on: 'cloth' })).toThrow('something else');
+    expect(() => run(painted(300, 300, (x) => (x < 140 ? [128, 128, 128, 255] : [40, 80, 200, 255])), corners, { on: 'cloth', width: 0.5 })).toThrow('something else');
   });
 
   it('counts a word of size, and keeps a print on cloth on one side of a seam', () => {
@@ -87,4 +92,14 @@ describe('freeLogo', () => {
     expect(at(freeLogo(painted(100, 100, (x) => (x > 40 && x < 60 ? RED : [243, 234, 215, 255]))), 2, 2)[3]).toBe(255);
     expect(at(freeLogo(painted(100, 100, (x, y) => (Math.max(Math.abs(x - 50), Math.abs(y - 50)) === 47 ? RED : [255, 255, 255, 255]))), 50, 50)[3]).toBe(255);
   });
+});
+
+it('prints at the edge of a cut-out in the same light, whatever color lies under what is clear', () => {
+  const whole = fill(100, 100, '#1414e6'), corners: Corner[] = [[60, 40], [340, 40], [340, 280], [60, 280]];
+  const [dark, bright] = [0, 255].map((under) => {
+    const photo = painted(400, 320, (x, y) => (x < 60 || x >= 340 || y < 40 || y >= 280 ? [under, under, under, 0] : BOX)), { made } = run(photo, corners, { on: 'flat', width: 1, ground: 'stays' }, whole);
+    expect(at(made, 5, 5)).toEqual([under, under, under, 0]);
+    return Array.from({ length: 280 * 240 }, (_, n) => at(made, 60 + n % 280, 40 + Math.floor(n / 280)).join());
+  });
+  expect(dark!.filter((one, n) => one !== bright![n]).length).toBe(0);
 });

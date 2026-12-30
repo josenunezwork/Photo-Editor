@@ -1,4 +1,5 @@
 /** A mask as a thing of its own: what of a photo belongs to something, 0 to 255 for each pixel, with small exact tools. Each gives a new mask; the photo is never written. */
+import { ofSeen, onPlain } from './clearGround';
 import { flooded, ofColor, toEdge, withoutGround } from './maskColors';
 import { evened } from './maskEven';
 import { biggest, grown, HALF, hangingTogether, holesFilled, shrunk, softened, stroke, withoutThin } from './maskPixels';
@@ -84,16 +85,16 @@ export class Mask {
     return made;
   }
   only(what: unknown): Mask { const on = maskOf(this.photo, what).data, out = new Uint8Array(on.length); for (let p = 0; p < out.length; p += 1) out[p] = Math.min(this.data[p]!, on[p]!); return new Mask(this.photo, out); }
-  toEdge(px = 6): Mask { inRange(px, 1, 100, 'toEdge(px)'); return this.on(Math.ceil(px) + 9, (cover, size, at) => evenWhereFaint(this.photo, cover, toEdge(this.photo, cover, size, px, at, true), size, px, at)); }
+  toEdge(px = 6): Mask { inRange(px, 1, 100, 'toEdge(px)'); const { picture } = onPlain(this.photo); return this.on(Math.ceil(px) + 9, (cover, size, at) => evenWhereFaint(picture, cover, toEdge(picture, cover, size, px, at, true), size, px, at)); }
 
   color(at: unknown, { all = false, apart = 12, where }: NearColor = {}): Mask {
-    const spot = this.spot(at, 'color([x, y])'), made = ofColor(this.photo, spot, inRange(apart, 1, 200, 'apart'), this.where(where));
+    const spot = this.spot(at, 'color([x, y])'), made = ofColor(onPlain(this.photo).picture, spot, inRange(apart, 1, 200, 'apart'), this.where(where));
     return this.bounded(all ? made : hangingTogether(made, this, spot), where);
   }
   flood(at: unknown, { apart, where }: Near = {}): Mask {
     const spot = this.spot(at, 'flood([x, y])'), box = this.where(where);
     if (spot[0] < box.left || spot[0] >= box.right || spot[1] < box.top || spot[1] >= box.bottom) throw new Error('flood([x, y], {where}): the spot lies outside of `where`.');
-    return this.bounded(flooded(this.photo, spot, apart === undefined ? null : inRange(apart, 1, 200, 'apart'), box), where);
+    return this.bounded(flooded(onPlain(this.photo).picture, spot, apart === undefined ? null : inRange(apart, 1, 200, 'apart'), box), where);
   }
   line(points: unknown, width: number): Mask {
     if (!Array.isArray(points) || points.length < 2 || !points.every(isPoint)) throw new Error('line([[x, y], [x, y], …], width) needs two points or more: seen(photo, [[x, y], [x, y], [x, y]]).');
@@ -101,23 +102,24 @@ export class Mask {
   }
 
   /** Its rim one even line where it is a haze and the photo's edge faint; the same mask when it is so nowhere. */
-  evenFaint(px: number): Mask { let isSame = true; const made = this.on(px + 9, (cover, size, at) => { const now = evenWhereFaint(this.photo, cover, cover, size, px, at, true); isSame = now === cover; return now; }); return isSame ? this : made; }
+  evenFaint(px: number): Mask { let isSame = true; const { picture } = onPlain(this.photo), made = this.on(px + 9, (cover, size, at) => { const now = evenWhereFaint(picture, cover, cover, size, px, at, true); isSame = now === cover; return now; }); return isSame ? this : made; }
   /** Only the letters, lines and fine marks in it, of the one ink that stands out from its ground; `px`: the widest stroke. */
   letters(px?: number): Mask {
-    const { box } = this, side = Math.min(box.right - box.left, box.bottom - box.top), made = new Mask(this.photo, strokesIn(this.photo, box, px === undefined ? Math.min(80, Math.max(8, side / 8)) : inRange(px, 1, 200, 'letters(px)'), this.data));
+    const { box } = this, side = Math.min(box.right - box.left, box.bottom - box.top), made = new Mask(this.photo, strokesIn(onPlain(this.photo).picture, box, px === undefined ? Math.min(80, Math.max(8, side / 8)) : inRange(px, 1, 200, 'letters(px)'), this.data));
     if (!made.box.right) throw new Error('letters(): no letters or lines stand out from their ground there. Give a box or an outline close around them, or the width of the widest stroke: letters(12).');
     return made;
   }
 
   /** The thing by itself, as `cutOut` gives one. */
   cut(name = 'the thing'): CutThing {
-    const { photo } = this, { bottom, left, right, top } = this.box, ends = new Set<string>();
+    // Where the photo itself is clear, nothing is cut out of it.
+    const { photo } = this, own = ofSeen(this.data, photo), { bottom, left, right, top } = new Mask(photo, own).box, ends = new Set<string>();
     if (!right) throw new Error('This mask is empty, so there is nothing to cut out.');
     const at = { left: Math.max(0, left - ROOM), top: Math.max(0, top - ROOM), right: Math.min(this.width, right + ROOM), bottom: Math.min(this.height, bottom + ROOM) }, wide = at.right - at.left, size = { width: wide, height: at.bottom - at.top }, cover = new Uint8Array(size.width * size.height);
-    for (let y = 0; y < size.height; y += 1) cover.set(this.data.subarray((y + at.top) * this.width + at.left, (y + at.top) * this.width + at.right), y * wide);
+    for (let y = 0; y < size.height; y += 1) cover.set(own.subarray((y + at.top) * this.width + at.left, (y + at.top) * this.width + at.right), y * wide);
     const all = withoutGround(photo, cover, size, at), width = right - left, height = bottom - top, data = new Uint8ClampedArray(width * height * 4);
     for (let y = 0; y < height; y += 1) { const from = ((y + top - at.top) * wide + left - at.left) * 4; data.set(all.subarray(from, from + width * 4), y * width * 4); }
-    const isAt = (x: number, y: number): boolean => this.data[y * this.width + x]! >= HALF;
+    const isAt = (x: number, y: number): boolean => own[y * this.width + x]! >= HALF;
     let foot = top;
     for (let y = top; y < bottom; y += 1) { if (isAt(0, y)) ends.add('left'); if (isAt(this.width - 1, y)) ends.add('right'); }
     for (let x = left; x < right; x += 1) { if (isAt(x, 0)) ends.add('top'); if (isAt(x, this.height - 1)) ends.add('bottom'); }
@@ -143,7 +145,7 @@ export function maskOf(photo: Picture, what?: unknown): Mask {
   if (Array.isArray(what)) {
     if (what.length === 4 && what.every((one) => Number.isFinite(one))) { const [left, top, right, bottom] = (what as number[]).map(Math.round); return new Mask(photo, laidIn(photo, () => 255, { left: left!, top: top!, width: right! - left!, height: bottom! - top! })); }
     if (what.length >= 3 && what.every(isPoint)) return new Mask(photo, inside(what, width, height).map((is) => is * 255));
-    if (what.length && !what.every((one) => typeof one === 'number')) return new Mask(photo, what.map((one) => maskOf(photo, one).data).reduce(join));
+    if (what.length && !what.every((one) => typeof one === 'number')) return new Mask(photo, what.map((one) => maskOf(photo, one).data).reduce((one, two) => join(one, two, width)));
   }
   if (typeof what === 'object') {
     const { bottom, data, left, right, top, ...of } = what as Record<string, unknown>;
