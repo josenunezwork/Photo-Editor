@@ -17,7 +17,7 @@ export const PROGRAM_BOX_SWITCH = 'program-box';
 export interface ProgramBoxSectionDeps {
   /** Started with `--program-box`: on whatever the person chose, and without the card about it. */
   readonly isForced: () => boolean;
-  readonly box: () => Pick<ProgramBox, 'start' | 'step' | 'end'>;
+  readonly box: () => Pick<ProgramBox, 'start' | 'step' | 'end' | 'getReady'>;
 }
 
 /** A quarter of the Mac's memory at most, so that a program at its limit never pushes the app itself out. */
@@ -63,7 +63,8 @@ export function createSection({ userDataPath }: SectionContext, deps?: ProgramBo
       'programBox.known': () => change({ isKnown: true }),
       'programBox.start': ({ frame }) => opened().start(frame),
       'programBox.step': ({ frame }) => opened().step(frame),
-      'programBox.end': end,
+      // Most requests run several programs, one after the other.
+      'programBox.end': () => { end(); if (isOn()) box?.getReady(); return null; },
     },
     stop: () => { end(); },
     pageGone: () => { mayEnd = false; end(); },
