@@ -9,6 +9,7 @@ import type { Box, NotForSet, Own, PhotoFacts, Side, Sorted } from './types';
 export const SORT_PAGE = `You look at the photos of a small shop, many on one sheet, each with its number. The shop wants its products to look like one set: each product cut out of its photo and put alone on the same plain ground. Say for each number what it is.
 "is":
 - "product": a thing the shop sells, or a few things sold together (a kit, a pair, a pack with what is in it), that could stand alone on a plain ground. All of it is in the photo. What is around it does not matter.
+- "amid": one thing that the shop sells, whole in the photo and with nothing in front of it, but among other things that are not sold (flowers, a towel, cups, fruit) or with a headline over the photo. Nobody holds it
 - "part": the edge of the photo clearly cuts through the product itself, or only its material is seen close up. When only a table, a stand or a cloth under it is cut, or the product just reaches the edge, it is a product
 - "person": somebody wears it, holds it or stands beside it, or a hand is in it
 - "scene": several things of which one cannot tell which is sold, a room, food on a set table, or something else stands in front of the product
@@ -25,7 +26,7 @@ Answer with JSON alone, one entry for each number: [{"n": 1, "ok": true}, {"n": 
 
 export const OWN_PAGE = `A shop's photos were made into one set by one program: each product cut out and put on the same ground, in the same place and size. One photo did not come out right. You see the photo, and beside it what came out, when something did. What is whole in the photo and broken, ragged or missing in what came out is a fault of the cut, and can be mended here. The program stays as it is; you may give this one photo a small change of its own, or leave it alone.
 Answer with JSON alone, with only what is needed:
-"box": [left, top, right, bottom], in pixels of the photo as you see it: the product and all that belongs to it, with a little room around. It is then looked for only there. Give it when something beside the product came along, or a part of it is missing
+"box": [left, top, right, bottom], in pixels of the photo as you see it: the product and all that belongs to it, with a little room around. It is then looked for only there. Give it when something beside the product came along, or a part of it is missing. Where another thing touches the product, go close along the product there
 "even": true, when behind the whole product there is one plain color: it is then cut out along that color, which keeps thin and light parts that got lost
 "solid": true, when a light or shining part of the product came out clear or broken, though nothing in it is open: a cloth, a box, a card, a book, a jar. Not for a ring, a basket or a handle
 "turn": degrees clockwise, -15 to 15, when the product leans though it should be upright
@@ -74,7 +75,7 @@ function byNumber<T>(text: string, take: (row: Record<string, unknown>) => T | n
   for (const row of Array.isArray(all) ? all as unknown[] : []) { if (!isRecord(row) || typeof row.n !== 'number') continue; const one = take(row); if (one !== null) out.set(row.n, one); }
   return out;
 }
-const KINDS = ['product', 'person', 'print', 'part', 'scene'] as const;
+const KINDS = ['product', 'amid', 'person', 'print', 'part', 'scene'] as const;
 const short = (value: unknown, most: number): string => (typeof value === 'string' ? value.replace(/\s+/gu, ' ').trim().slice(0, most) : '');
 export const sortedIn = (text: string): Map<number, Sorted> => byNumber(text, ({ is, lies, what }) => { const kind = KINDS.find((one) => one === is); return kind ? { is: kind, what: short(what, 80), lies: lies === true, box: null } : null; });
 export interface Seen { readonly ok: boolean; readonly see: string; readonly bad: number }
@@ -102,4 +103,4 @@ export function whyNot(not: NotForSet, sides: readonly Side[] = []): string {
   }[not];
 }
 export const SOFT_WORDS = 'the photo is small, so it looks softer than the others';
-export const NOT_A_PRODUCT: Readonly<Record<Exclude<Sorted['is'], 'product'>, string>> = { person: 'a person is in it', print: 'it is a print or a page, not a product', part: 'the photo does not show the whole product', scene: 'one cannot tell which thing is the product' };
+export const NOT_A_PRODUCT: Readonly<Record<Exclude<Sorted['is'], 'product' | 'amid'>, string>> = { person: 'a person is in it', print: 'it is a print or a page, not a product', part: 'the photo does not show the whole product', scene: 'one cannot tell which thing is the product' };

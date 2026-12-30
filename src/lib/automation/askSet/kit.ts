@@ -15,7 +15,7 @@ export interface ToldProduct extends Pick<Box, 'left' | 'top'> {
   readonly none: string | null;
   /** It lies flat and is seen from above. */
   readonly lies: boolean;
-  readonly own: Omit<Own, 'box' | 'even' | 'solid'> | null;
+  readonly own: Omit<Own, 'box' | 'near' | 'even' | 'solid'> | null;
 }
 
 /** Enlarged more than this it is softer than the others, which one sees; the person is told and decides. No size is chosen for which most would be enlarged more than `WELL`; past `MOST_LARGER` it is not made at all. */

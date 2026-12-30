@@ -41,6 +41,8 @@ export interface PhotoFacts extends Size {
 export interface Own {
   /** Where the product is, in pixels of the photo: it is looked for only there. */
   readonly box?: Box;
+  /** Other things touch it: the box is taken as it is, with hardly any room around it. */
+  readonly near?: true;
   /** Cut out along the one even color of its ground. */
   readonly even?: true;
   /** Nothing inside its outline is open or see-through. */
@@ -68,10 +70,10 @@ export interface SetRecord {
 
 export interface SetAsk { readonly for: 'sort' | 'program' | 'look' | 'own'; readonly page: string; readonly words: string; readonly pictures: readonly Pixels[] }
 /** What somebody who sees the photos says of one. `lies`: seen from above. */
-export interface Sorted { readonly is: 'product' | 'person' | 'print' | 'part' | 'scene'; readonly what: string; readonly lies: boolean; readonly box: Box | null }
+export interface Sorted { /** `amid`: one product, with other things around it that are not sold. */ readonly is: 'product' | 'amid' | 'person' | 'print' | 'part' | 'scene'; readonly what: string; readonly lies: boolean; readonly box: Box | null }
 export interface SetPorts {
   /** Free, on the device: the product cut out and measured. */
-  readonly know: (name: string, how: Pick<Own, 'box' | 'even' | 'solid'>, signal: AbortSignal) => Promise<PhotoFacts>;
+  readonly know: (name: string, how: Pick<Own, 'box' | 'near' | 'even' | 'solid'>, signal: AbortSignal) => Promise<PhotoFacts>;
   /** A small picture of the photo, of what was kept of it (`kept`), or of the product alone as it went into that, clear around it (`aloneIn`). */
   readonly small: (from: { readonly name: string } | { readonly kept: string } | { readonly aloneIn: string }, edge: number) => Promise<Pixels>;
   readonly ask: (ask: SetAsk, signal: AbortSignal) => Promise<string>;

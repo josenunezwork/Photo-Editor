@@ -59,21 +59,21 @@ function portsFor(set: string, folder: string, bill: Bill): SetPorts {
   const printOf = (name: string): string => hash(readFileSync(join(photos, set, name)));
   /** Only the last photo is kept: a set of hundreds does not fit into the memory. */
   let last: { key: string; photo: Pixels; known: KnownPhoto } | null = null;
-  const know = (name: string, { box: looked, even, solid }: Pick<Own, 'box' | 'even' | 'solid'> = {}): Promise<{ photo: Pixels; known: KnownPhoto }> => timed(bill, 'know', async () => {
-    const print = printOf(name), at = (box: Box | undefined): string => `${print}${box ? `-${[box.left, box.top, box.right, box.bottom].join('-')}` : ''}`, id = `${at(looked)}${even ? ' even' : ''}${solid ? ' solid' : ''}`;
+  const know = (name: string, how: Pick<Own, 'box' | 'near' | 'even' | 'solid'> = {}): Promise<{ photo: Pixels; known: KnownPhoto }> => timed(bill, 'know', async () => {
+    const { box: looked, near } = how, print = printOf(name), at = (box: Box | undefined): string => `${print}${box ? `-${[box.left, box.top, box.right, box.bottom].join('-')}${near ? '-near' : ''}` : ''}`, id = `${at(looked)}${how.even ? ' even' : ''}${how.solid ? ' solid' : ''}`;
     if (last?.key === id) return last;
     const photo = load(name);
     let raw: Uint8Array, box = looked;
     if (!box) raw = await cutter.cover(photo, print);
-    else for (let left = WIDER; ; left -= 1) {
+    else for (let left = near ? 0 : WIDER; ; left -= 1) {
       // Looked for in that part alone, with some ground around it for the model.
-      const part = roomAround(box, photo), wide = part.right - part.left, found = await cutter.cover(cut(photo, part), at(box)), wider = left > 0 ? widerBox(box, photo, part, found) : null;
+      const part = roomAround(box, photo, near), wide = part.right - part.left, found = await cutter.cover(cut(photo, part), at(box)), wider = left > 0 ? widerBox(box, photo, part, found) : null;
       if (wider) { box = wider; continue; }
       raw = new Uint8Array(photo.width * photo.height);
       for (let y = 0; y < part.bottom - part.top; y += 1) raw.set(found.subarray(y * wide, (y + 1) * wide), (part.top + y) * photo.width + part.left);
       break;
     }
-    last = { key: id, photo, known: knowPhoto(name, print, photo, raw, { ...(box ? { box } : {}), ...(even ? { even } : {}), ...(solid ? { solid } : {}) }) };
+    last = { key: id, photo, known: knowPhoto(name, print, photo, raw, { ...how, ...(box ? { box } : {}) }) };
     return last;
   });
   return {
@@ -94,7 +94,7 @@ function portsFor(set: string, folder: string, bill: Bill): SetPorts {
       return answer.text;
     },
     async run(program, name, { lies, own }, signal): Promise<RunOne> {
-      const { known } = await know(name, own ?? {}), { box: _box, even: _even, solid: _solid, ...rest } = own ?? {}, told: ToldProduct = { left: known.product?.left ?? 0, top: known.product?.top ?? 0, light: known.light, none: known.product ? null : whyNot('nothing'), lies, own: own ? rest : null };
+      const { known } = await know(name, own ?? {}), { box: _box, near: _near, even: _even, solid: _solid, ...rest } = own ?? {}, told: ToldProduct = { left: known.product?.left ?? 0, top: known.product?.top ?? 0, light: known.light, none: known.product ? null : whyNot('nothing'), lies, own: own ? rest : null };
       const photo = last!.photo, all = new Map<string, () => ProgramBoxGiven>([[`photo/${name}`, () => given(photo)], [CUT, () => given(known.product!)], [TOLD, () => ({ bytes: new TextEncoder().encode(JSON.stringify(told)) })]]);
       bill.made += 1;
       try {

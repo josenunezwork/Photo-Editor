@@ -56,7 +56,8 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
   const toMend = new Map<string, string>();
   for (const name of readable) {
     const { not, sides } = known.get(name)!, { is } = sorted.get(name)!;
-    if (is !== 'product') leave.set(name, NOT_A_PRODUCT[is]);
+    if (is === 'amid') toMend.set(name, 'other things are around it');
+    else if (is !== 'product') leave.set(name, NOT_A_PRODUCT[is]);
     else if (not === 'fills') leave.set(name, whyNot('fills'));
     else if (not !== null && not !== 'text') toMend.set(name, whyNot(not, sides));
   }
@@ -132,7 +133,7 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
     goesOn();
     const photo = known.get(name)!, was = made.get(name), small = await ports.small({ name }, OWN_EDGE);
     const said = ownIn(await ports.ask({ for: 'own', page: OWN_PAGE, words: `The product: ${sorted.get(name)!.what}. The first picture is the photo, ${small.width.toString()} by ${small.height.toString()} pixels${was ? '; the second is what came out' : ''}. What is wrong: ${why}.`, pictures: [small, ...(was ? [await ports.small({ kept: was.made.kept }, OWN_EDGE)] : [])] }, signal), photo, photo.width / small.width);
-    if (said && 'own' in said) { owns.set(name, said.own); again.push(name); tell({ kind: 'again', name, why }); return; }
+    if (said && 'own' in said) { owns.set(name, said.own.box && sorted.get(name)!.is === 'amid' ? { ...said.own, near: true } : said.own); again.push(name); tell({ kind: 'again', name, why }); return; }
     if (!was) leave.set(name, said?.leave ?? why);
   });
   // In the order of the photos, whichever answer came first.
