@@ -255,7 +255,7 @@ describe('agy image service', () => {
   });
 
   it('asks for a photo in 5:4, 4:5 or 21:9 in the nearest shape agy’s tool takes, and lays it back where it was; one far longer is not sent', async () => {
-    const BACK = `const file = fs.readdirSync('.').find(name => name.startsWith('image-1.')), bytes = fs.readFileSync(file);
+    const BACK = `const file = 'image-1.png', bytes = fs.readFileSync(file);
 fs.writeFileSync(path.join(root, 'asked'), JSON.stringify([/AspectRatio "([^"]+)"/.exec(brief)[1], bytes.readUInt32BE(16), bytes.readUInt32BE(20), /Return exactly (\\d+ by \\d+)/.exec(brief)[1]]));
 fs.copyFileSync(file, path.join(folder, 'edit_1.png')); reply(path.join(folder, 'edit_1.png'));`;
     for (const [width, height, asked] of [[1000, 800, ['4:3', 1152, 864, '1152 by 864']], [800, 1000, ['3:4', 864, 1152, '864 by 1152']], [1200, 514, ['16:9', 1344, 756, '1344 by 756']]] as const) {

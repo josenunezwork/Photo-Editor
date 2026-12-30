@@ -89,7 +89,7 @@ process.stdout.write(JSON.stringify(answer));
 `;
 }
 const quoted = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
-async function writeGate(directory: string, imagePaths: readonly string[], prompt: string): Promise<string> {
+export async function writeGate(directory: string, imagePaths: readonly string[], prompt: string): Promise<string> {
   const folder = join(directory, GATE_FOLDER), record = join(folder, GATE_RECORD), gate = join(folder, 'gate.cjs');
   await mkdir(folder, { mode: 0o700 });
   await writeFile(gate, agyImageGate(imagePaths, prompt, record), { flag: 'wx', mode: 0o600 });
@@ -106,7 +106,7 @@ async function writeGate(directory: string, imagePaths: readonly string[], promp
  * Whether a picture was sent, from the gate's own record; null when the record cannot tell. That is so when the gate never
  * ran, let more than one image call through, or did not see an image call that agy finished.
  */
-async function readGate(record: string): Promise<boolean | null> {
+export async function readGate(record: string): Promise<boolean | null> {
   const lines = (await readFile(record, 'utf8').catch(() => '')).split('\n');
   const count = (line: string) => lines.filter(entry => entry === JSON.stringify(line)).length;
   const allowed = count(ALLOWED + IMAGE_TOOL);
@@ -153,7 +153,7 @@ function guardChild(pid: number, folder: string): () => void {
   return () => { guard.kill('SIGKILL'); };
 }
 
-async function runChild(call: Readonly<{ path: string; args: readonly string[]; cwd: string; signal: AbortSignal; deadline: number; killGraceMs: number; input?: string; started?: (pid: number) => void }>): Promise<ChildOutcome> {
+export async function runChild(call: Readonly<{ path: string; args: readonly string[]; cwd: string; signal: AbortSignal; deadline: number; killGraceMs: number; input?: string; started?: (pid: number) => void }>): Promise<ChildOutcome> {
   const child = spawn(call.path, [...call.args], { cwd: call.cwd, env: agyCliEnvironment(), detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
   const pid = child.pid;
   if (pid !== undefined) call.started?.(pid);
@@ -280,7 +280,7 @@ async function attempt(call: AgyImageCall, deadline: number): Promise<Uint8Array
   }
 }
 
-async function readOutcome(outcome: ChildOutcome, sent: boolean | null, startedAt: number, resultRoot: string): Promise<Uint8Array> {
+export async function readOutcome(outcome: ChildOutcome, sent: boolean | null, startedAt: number, resultRoot: string): Promise<Uint8Array> {
   const envelope = streamResult(outcome.stdout), result = isRecord(envelope) ? envelope : {};
   const made = await picturesMade(result.conversation_id, resultRoot);
   if (sent === null || !sent && made) throw new AgyImageFailure('unconfirmed', true, AGY_IMAGE_UNCHECKED);

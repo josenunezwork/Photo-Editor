@@ -14,6 +14,8 @@ Goes with [2084](2084-draft-adr-image-edits-through-the-person-s-own-agy-sign-in
 - **A yes on a card before every picture,** though it costs no money. The card names what goes, that it goes to Google through the
   person's Antigravity sign-in, the terms of 2110, and that their own rules and hooks apply. It names no price and says nothing is free.
   At most six pictures go for one wish.
+- **With the engine off, the saved choice counts.** Where Antigravity or a Google key is chosen for pictures, Ask says so before the
+  wish goes, offers to turn the engine on when a picture is wanted, and only then shows the card for the picture. Not Now draws none.
 - **An edit that comes back softer than the photo is not refused here, but the card says so.** 2097 refuses it where no card can say it.
 - **A picture made once is kept** under the same name as one from Google, and serves both.
 
@@ -27,8 +29,10 @@ Goes with [2084](2084-draft-adr-image-edits-through-the-person-s-own-agy-sign-in
 
 ## Consequences
 - An engine from before this refuses nothing and offers nothing new: it does not say `by`, so the app never asks it for Antigravity.
-- agy's image tool takes seven shapes and refuses a call with another one, unsent. Ask cuts what goes to agy in one of those
+- agy's image tool takes seven shapes and refuses a call with another one, unsent. Ask and the older photo edits send what goes to agy in one of those
   (`PLAN_SHAPES`), so a photo in 5:4 or 4:5 is squeezed by some 7 %, one in 21:9 by almost a third, and drawn back into its own shape, and a picture kept from Google in one of
-  these three is not found again for agy. The engine refuses such a shape before it starts agy.
+  these three is not found again for agy. The engine refuses such a shape before it starts agy. In the older edits
+  the photo and its mask are squeezed alike in `agyImageService.ts`; a photo as long as 4:1 is not sent, and whether an edit comes back too soft is told by what agy really draws.
 - Only agy 1.6.4 and 1.6.6 may draw (`AGY_IMAGE_VERSIONS`). When agy updates itself, Ask's pictures stop with that sentence until the gate is
-  tried on the new version and it is added by hand.
+  tried on the new version and it is added by hand. `npm run engine:agy-gate -- --pictures` tries it with made-up pictures (three are drawn
+  on the plan) and prints what held; it adds nothing.
