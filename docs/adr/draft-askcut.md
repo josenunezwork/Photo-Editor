@@ -17,8 +17,8 @@ Status: draft. The tools are in `src/lib/automation/cutTool/`; nothing in the ap
 - **`stand` refuses rather than guesses:** a side at which the photo ended the thing may only lie on that edge of the new
   picture, nothing is enlarged more than 1.3 times, and nothing whole hangs over an edge.
 - **The shadow where a thing touches is deeper in a real place than on paper.** The soft shadow the app gives a product on white
-  looked thin between other things: in blind pairs the deeper one was better in 8 of 11 and worse in none. A shadow thrown to
-  one side gets one where the thing touches as well.
+  looked thin between other things: in blind pairs the deeper one was better in all eight places where it differs. A shadow
+  thrown to one side gets one where the thing touches as well.
 
 ## What was tried and left out
 - Asking the model again about only the lower part, to see whether something stands in front: it missed the hard case and
