@@ -320,6 +320,8 @@ it('finds things without their shadows, a gray one on a gray ground too, and the
   expect(all.map(({ number, parts }) => [number, parts.length])).toEqual([[1, 0], [2, 0], [3, 1]]);
   for (const [index, left, top, right, bottom] of [[0, 40, 60, 100, 140], [1, 170, 50, 240, 140], [2, 300, 60, 360, 140]] as const) for (const [side, value] of Object.entries({ left, top, right, bottom })) expect(Math.abs(all[index]![side as 'left'] - value)).toBeLessThanOrEqual(2);
   expect(measure(all[0]!.picture).color).toBe('#a03030');
+  const { bottom, left, right, top } = all[1]!;
+  expect(all[1]!.box).toEqual({ left, top, right, bottom }); expect(JSON.stringify(all[1])).not.toContain('box');
 });
 
 it('puts things in a new order: each keeps its colors, its row and its shadow, and the ground its light', () => {
