@@ -105,7 +105,64 @@ it('lays one picture made of the open photo over it, and sends nothing of anothe
   useEditorStore.getState().setDocument({ ...createBlankDocument(80, 60), name: 'other.jpg' });
   work!.still('The ring, too', 0);
   await until('done', 2);
-  expect([fake.sent.length - asked, of('done').at(-1)!.words]).toEqual([0, 'The photo has changed. Ask again.']);
+  // Its layer fits no other photo; the picture was paid, so it stays as a file.
+  expect([fake.sent.length - asked, of('did').at(-1)!.lines[0], of('did').at(-1)!.keeps]).toEqual([0, 'The photo has changed. Ask again.', ['a-new.jpg']]);
+});
+
+it('sends and pays nothing of a photo that has changed while its price stood there', async () => {
+  await begun(null);
+  await until('plans');
+  useEditorStore.getState().setDocument({ ...createBlankDocument(80, 60), name: 'a.jpg' });
+  work!.agree(0.5);
+  await until('done');
+  await new Promise((done) => { setTimeout(done, 30); });
+  expect([paint.mock.calls.length, of('done').map(({ words }) => words)]).toEqual([0, ['The photo has changed. Ask again.']]);
+});
+
+it('Stop while somebody looks gives the drawing that is paid, and says that nobody has looked', async () => {
+  let isAsked = false;
+  fake.eyes = () => { isAsked = true; return new Promise(() => undefined); };
+  await begun([file('a.jpg')]);
+  await until('plans');
+  expect(work!.holds()).toBe(false);
+  work!.agree(0.5);
+  await vi.waitFor(() => { expect(isAsked).toBe(true); });
+  expect(work!.holds()).toBe(true);
+  work!.stop();
+  await until('done');
+  expect([of('did')[0]!.keeps, of('did')[0]!.lines[0], of('did')[0]!.doubts!.map(({ why }) => why).join(' ')]).toEqual([['a.jpg'], 'It ended early. This is what it had made so far.', expect.stringContaining('Nobody could look')]);
+});
+
+it('Back at the price of a second sentence shows the first result again', async () => {
+  await begun(null);
+  await until('plans');
+  work!.agree(0.5);
+  await until('done');
+  fake.says = [HAND.replaceAll('Take the hand away', 'Take the hand and the ring away')];
+  work!.still('The ring, too: take the hand and the ring away', 0);
+  await until('plans', 2);
+  work!.stop();
+  await until('done', 2);
+  expect([paint.mock.calls.length, of('did').at(-1)!.lines.join(' '), work!.holds()]).toEqual([1, expect.stringContaining('The hand is gone.'), true]);
+});
+
+it('does not call a picture done in which nothing is changed', async () => {
+  const COPIED = "const photo = await readPicture('a.jpg'); savePicture(photo, 'a-new.jpg'); answer({say: 'The scratch is gone.'});";
+  fake.says = [COPIED, COPIED, COPIED];
+  await begun(null);
+  await until('done');
+  expect([of('done')[0]!.words, of('did').length, fake.drafts.length]).toEqual([expect.stringContaining('Nothing has changed'), 0, 0]);
+  fake.says = [COPIED, COPIED, COPIED];
+  await begun([file('a.jpg')]);
+  await until('did');
+  expect(of('did')[0]!.doubts!.map(({ why }) => why)).toContain('Nothing is changed in this picture: it is the same as the one you gave.');
+});
+
+it('says who looks, and that a small photo leaves whole', async () => {
+  const told = await begun(null);
+  expect(told).toMatch(/so small that the picture is the whole photo[\s\S]*Claude looks at it close up/u);
+  expect(told).not.toContain('beginning of your lists');
+  expect(await begun([file('a.jpg'), file('list.csv')])).toContain('the beginning of your lists');
 });
 
 it('goes the plain way without an engine, without the pictures, and with too many photos', async () => {

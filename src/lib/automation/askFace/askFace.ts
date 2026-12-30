@@ -46,7 +46,7 @@ export type AskFaceEvent =
    * Right before `done`: what was done, one short sentence each, and what the person should look at. `keeps`: what Keep would keep, one entry for each
    * new file or layer: the chosen file it was made from, null when it comes from none or from several. Empty: there was only something to say.
    */
-  | { readonly kind: 'did'; readonly lines: readonly string[]; readonly doubts?: readonly AskFaceDoubt[]; readonly keeps?: readonly (string | null)[] };
+  | { readonly kind: 'did'; readonly lines: readonly string[]; readonly doubts?: readonly AskFaceDoubt[]; readonly keeps?: readonly (string | null)[]; /** It ended early: so many files it had not come to. `agree` does them, too. */ readonly others?: number };
 
 export interface AskRoad {
   /** Reads what would be sent; sends nothing. Null when nobody is there to ask. */
@@ -58,16 +58,20 @@ export interface AskRoad {
 export interface AskRoadRun {
   /** In the click under a plan. */
   agree(mostUsd: number): void;
-  /** In the click on Stop. What was there stays. */
+  /** In the click on Stop, or on Back while something is in hand: what was finished, was there before, or was paid for stays. */
   stop(): void;
+  /** Whether something would be lost with the run: then nobody drops it without a question. */
+  holds(): boolean;
   /** “Still wrong?”, the answer to a question, a thing to be left out: goes on from here and begins with `started`. `agreedUsd`: the price that stood on the pressed button, 0 under plain words. What costs more comes back as a plan first. */
   still(words: string, agreedUsd: number): void;
   /** While it is held down the photo shows how it was. */
   before(shows: boolean): void;
   /** Null: kept, as one step of Undo, or saved. Otherwise a sentence why not. `leaveOut`: files the person does not want. */
   keep(leaveOut: readonly string[], onStep: (words: string) => void): Promise<string | null>;
-  /** Closed without Keep: nothing of it stays. */
+  /** Thrown away on purpose: nothing of it stays. */
   drop(): void;
+  /** The bar went away and nobody was asked: files that lie nowhere else are offered by the next one. */
+  leave(): void;
 }
 
 export interface AskFaceNow {
@@ -79,9 +83,11 @@ export interface AskFaceNow {
   readonly doubts: readonly AskFaceDoubt[];
   /** Null: the road did not say. */
   readonly keeps: readonly (string | null)[] | null;
+  /** Files it had not come to when it ended early. */
+  readonly others: number;
 }
 
-export const NOTHING_ASKED: AskFaceNow = { phase: 'say', live: NOTHING_LIVE, plan: null, spentUsd: 0, did: [], doubts: [], keeps: null };
+export const NOTHING_ASKED: AskFaceNow = { phase: 'say', live: NOTHING_LIVE, plan: null, spentUsd: 0, did: [], doubts: [], keeps: null, others: 0 };
 
 /** One event more. `agreed` is the person's own press. After an end only a new start moves anything. */
 export function nextAskFace(now: AskFaceNow, event: AskFaceEvent | { readonly kind: 'agreed' }): AskFaceNow {
@@ -91,7 +97,7 @@ export function nextAskFace(now: AskFaceNow, event: AskFaceEvent | { readonly ki
   switch (event.kind) {
     case 'agreed': return now.phase === 'plans' ? { ...now, phase: 'works' } : now;
     case 'plans': return { ...now, phase: 'plans', plan: event.plan };
-    case 'did': return { ...now, did: event.lines, doubts: event.doubts ?? [], keeps: event.keeps ?? null };
+    case 'did': return { ...now, did: event.lines, doubts: event.doubts ?? [], keeps: event.keeps ?? null, others: event.others ?? 0 };
     case 'started': return { ...NOTHING_ASKED, phase: 'works', live: nextAskLive(now.live, event), spentUsd: now.spentUsd };
     default: {
       const live = nextAskLive(now.live, event);

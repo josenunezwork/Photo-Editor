@@ -34,7 +34,7 @@ const openSample = (edge: number) => {
 };
 
 /** `open`: the picture the card shows, before it became a JPEG. New layers are looked at on it, and on no later one. */
-export interface Glance extends Look { readonly open: OpenSample | null; /** The one picture is the whole photo, as large as it is: nothing was made smaller. */ readonly isWhole?: boolean }
+export interface Glance extends Look { readonly open: OpenSample | null; /** The one picture is the whole photo, as large as it is: nothing was made smaller. */ readonly isWhole?: boolean; /** The long side of the smallest photo, as it is; null when nothing tells. */ readonly leastEdge?: number | null }
 
 /** `flat`: the photo is handed over as one flat file of this name, too, and places are read off the small picture. */
 export async function glanceAtOpen(document: Document, flat: { readonly name: string; readonly edge: number } | null = null): Promise<Glance> {
@@ -45,17 +45,17 @@ export async function glanceAtOpen(document: Document, flat: { readonly name: st
     'Its layers, top first, each as large as the canvas:',
     ...[...layers].reverse().map(({ blendMode, groups, id, name, opacity, visible }) => asData(`${oneLine([...groups, name].join('/'))}${visible ? '' : ', hidden'}${opacity < 1 ? `, opacity ${opacity.toFixed(2)}` : ''}${blendMode && blendMode !== 'normal' ? `, blend mode ${blendMode}` : ''}${at.get(id)?.type === 'adjustment' ? ', an adjustment of what lies below: not in doc.draw()' : ''}`)),
   ].join('\n');
-  return { words, open: small && { picture: small, width: document.width }, isWhole: small !== null && small.width >= document.width && small.height >= document.height, pictures: small ? [{ jpeg: await jpegOf({ ...small, bytes: small.data }), width: small.width, height: small.height }] : [] };
+  return { words, open: small && { picture: small, width: document.width }, leastEdge: Math.max(document.width, document.height), isWhole: small !== null && small.width >= document.width && small.height >= document.height, pictures: small ? [{ jpeg: await jpegOf({ ...small, bytes: small.data }), width: small.width, height: small.height }] : [] };
 }
 
 /** `each`: every photo as a picture of its own, for a writer that reads places off them. */
 export async function glanceAtFiles(files: readonly File[], port: ProgramBoxPort, signal: AbortSignal, each = false): Promise<Glance> {
   const tools = toolsFor(port, files, signal);
-  let photo: number | null = null;
-  const look = await lookAtFiles({ ...tools, readFile: async (name) => { const given = await tools.readFile(name); if (given && 'width' in given) photo = Math.max(given.width, given.height); return given; } }, files.map(({ name }) => name), each);
+  let photo: number | null = null, least: number | null = null;
+  const look = await lookAtFiles({ ...tools, readFile: async (name) => { const given = await tools.readFile(name); if (given && 'width' in given) { photo = Math.max(given.width, given.height); least = Math.min(least ?? photo, photo); } return given; } }, files.map(({ name }) => name), each);
   const [picture] = look.pictures, edge = picture ? Math.max(picture.width, picture.height) : 0;
   // How large a Photoshop file is only the box knows: under the edge nothing was made smaller.
-  return { ...look, open: null, isWhole: files.length === 1 && edge > 0 && (photo === null ? edge < EDGE : edge >= photo) };
+  return { ...look, open: null, leastEdge: least, isWhole: files.length === 1 && edge > 0 && (photo === null ? edge < EDGE : edge >= photo) };
 }
 
 /** What a program made, for its writer; new layers lie on the open photo as the card showed it. */

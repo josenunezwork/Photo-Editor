@@ -37,6 +37,8 @@ export interface RoadJob extends Omit<PassJob, 'memory' | 'standsBy'> {
   readonly together?: (outcome: ProgramBoxOutcome) => ProgramBoxOutcome;
   readonly jpeg: (picture: Pixels) => Promise<Uint8Array<ArrayBuffer>>;
   readonly onStage: WishJob['onStep'];
+  /** Hears of what stands so far, each time that changes: who stops now keeps this, and what was paid for it. Without `looks` nobody has looked yet. */
+  readonly onStands?: (stands: Omit<RoadEnd, 'memory'>) => void;
 }
 export interface RoadEnd extends WrittenProgram { /** Of each finished picture that was looked at close; what is still in doubt is told to the person. */ readonly looks: readonly Looked[]; readonly memory: Memory }
 
@@ -84,7 +86,7 @@ async function sentBack(seen: readonly { readonly finished: Finished; readonly l
 }
 
 export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
-  const { files, glance, jpeg, lists, look: gear, memory = newMemory(), onStage, page, photo, pictures, signal, task, together = (one) => one, wish, write } = job, ports = inLanes(job.ports);
+  const { files, glance, jpeg, lists, look: gear, memory = newMemory(), onStage, onStands, page, photo, pictures, signal, task, together = (one) => one, wish, write } = job, ports = inLanes(job.ports);
   const judged: (Omit<RoadEnd, 'doubts' | 'memory'>)[] = [];
   let program = '', written = 0, mends = 0, usesTools = false, isPlain = false, last: (typeof judged)[number] | null = null, early: string | null = null, standsBy = false;
   /** Without an answer nobody has looked: that is told, and the result is not lost with it. */
@@ -101,6 +103,7 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
         catch (error) { if (error instanceof NotDrawnYet) early = text; throw error; }
       },
       lookAt: async (outcome) => {
+        if (!judged.length && outcome.answer?.did === 'done' && outcome.results.length) onStands?.({ program, outcome, looks: [], doubts: [] });
         // What a photo tool made is looked at close, always: its faults are small, and no sign tells of them. Many pictures without one are the work of one simple rule: a glance at a sheet.
         const shown = together(outcome), count = shown.results.filter(({ kind }) => kind === 'picture').length;
         if (outcome.answer?.did !== 'done' || count === 0 || (!usesTools && (gear !== 'always' || count > MOST_LOOKED_AT))) { const seen = await glance(outcome); isPlain = outcome.answer !== null && gear === 'never' && !signsOf(seen.words).length; return seen; }
@@ -110,6 +113,7 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
         }));
         last = { program, outcome, looks: seen.map(({ looked }) => looked) };
         judged.push(last);
+        onStands?.(best());
         return sentBack(seen, memory, jpeg);
       },
       ask: async (prompt, seen, stop) => {

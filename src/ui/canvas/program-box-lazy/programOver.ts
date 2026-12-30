@@ -43,7 +43,7 @@ export function runProgramOver({ document, finished, isWish, live, over, photos 
   const chosen = new Map((over ?? []).map(file => [file.name, file])), { open, at } = !over && document ? describeForProgram(document) : { open: null, at: new Map<number, never>() };
   const bad = new Set<string>(), pictures = picturePacker(), cannotRead = (name: string): void => { unread.add(name); bad.add(name); };
   const comesTo = (name: string): void => { looked.add(name); finished.comesTo(name); live()?.reads({ file: name }); };
-  let reads = 0, hangs = 0;
+  let reads = 0, hangs = 0, hasCrashed = false;
   looked.clear(); unread.clear(); stoppedAt.clear(); layers.clear();
   const once = (names: readonly string[]): Promise<ProgramBoxOutcome> => runProgramInBox(port, {
     folder: { files: names, open }, program, ...(photos ? { tools: photos.tools } : {}),
@@ -74,6 +74,8 @@ export function runProgramOver({ document, finished, isWish, live, over, photos 
     finished.startTry();
     try { const outcome = await once(names); if (!outcome.answer) finished.onlyLooked(); return outcome; }
     catch (error) {
+      // A Mac short of memory ends the box: that says nothing about the program, so nobody mends it for that.
+      if (isWish && !hasCrashed && !signal.aborted && error instanceof ProgramBoxError && error.code === 'crashed') { hasCrashed = true; finished.startTry(); return once(names); }
       const { inHand } = finished;
       if (!(error instanceof ProgramBoxError) || inHand === null) throw error;
       // Its bytes could be read, but they are no whole file.

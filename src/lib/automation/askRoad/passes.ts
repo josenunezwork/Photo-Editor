@@ -37,6 +37,8 @@ export interface Step {
   /** Refused for want of money or of an answer, and not for what was asked. */
   isOnlyNow?: boolean;
   made: Lifted | { readonly picture: Pixels } | null;
+  /** What the person has to look at, whatever anybody says of the result. */
+  doubt?: string;
   said: string;
   usd: number;
   ms: number;
@@ -244,7 +246,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
       try {
         const { usd, ...did } = await run(gate.portsFor({ tool: step.tool, of: step.of, others, words: step.words, at: step.at }, step.key));
         step.usd += usd;
-        if (did.ok) { step.made = 'box' in did.made ? { thing: did.made, on: { width: of.width, height: of.height } } : { picture: did.made }; step.said = did.said; step.state = 'done'; } else { step.said = did.say; step.state = 'refused'; }
+        if (did.ok) { step.made = 'box' in did.made ? { thing: did.made, on: { width: of.width, height: of.height } } : { picture: did.made }; step.said = did.said; step.state = 'done'; if (did.doubt) step.doubt = did.doubt; } else { step.said = did.say; step.state = 'refused'; }
       } catch (error) {
         step.state = 'noted';
         // The program can do without it, or say so: that is for its writer to decide.

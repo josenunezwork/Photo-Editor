@@ -41,6 +41,8 @@ function lay({ data, height, width }: Pixels, over: Pixels, left: number, top: n
 /** What is sent of a photo: one place goes with ground around it, as sharp as it is. */
 export const sentOf = (at: Box | null, photo: Pixels): Box => (at ? roomy(at, photo, 0.5) : whole(photo));
 
+const DRAWN_LETTERS = 'The image model drew lettering in it, and that can be wrong. Read it before you use the picture.';
+
 export const imagine: Imagine = async ({ at, keep, photo, see, words }, ports, signal) => {
   let usd = 0;
   const no = (say: string): Tooled<Pixels> => ({ ok: false, usd, say: `imagine “${words}”: ${say}` });
@@ -65,5 +67,5 @@ export const imagine: Imagine = async ({ at, keep, photo, see, words }, ports, s
   const data = photo.data.slice(), wide = here.width;
   for (let y = area.top; y < area.bottom; y += 1) data.set(done.data.subarray((y - area.top) * wide * 4, (y - area.top + 1) * wide * 4), (y * photo.width + area.left) * 4);
   const changed = taken.places.flatMap(({ box, taken: is, why }) => (is ? [`${told({ left: box.left + area.left, top: box.top + area.top, right: box.right + area.left, bottom: box.bottom + area.top }, photo)} ${why}`] : []));
-  return { ok: true, usd, made: { width: photo.width, height: photo.height, data }, said: [`imagine “${words}”: ${changed.length ? `changed ${changed.join('; ')}` : 'drew what was clear'}. Every other pixel is as it was.`, ...taken.say].join(' ') };
+  return { ok: true, usd, ...(taken.letters.length ? { doubt: DRAWN_LETTERS } : {}), made: { width: photo.width, height: photo.height, data }, said: [`imagine “${words}”: ${changed.length ? `changed ${changed.join('; ')}` : 'drew what was clear'}. Every other pixel is as it was.`, ...taken.say].join(' ') };
 };
