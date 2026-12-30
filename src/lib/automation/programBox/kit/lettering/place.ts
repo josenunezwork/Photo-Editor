@@ -78,7 +78,7 @@ function placeIn(photo: Picture, calm: Calm, keep: readonly Box[], { at, blocks,
     const unit = most * part, w = (block.width + padX * 2) * unit, h = (block.height + padY * 2) * unit, held = keep.map((box) => wider(box, isCorner ? free : Math.max(margin * 0.6, unit * 0.42))), right = width - margin - w, bottom = height - margin - h;
     if (right < margin || bottom < margin || w > width * wide) continue;
     const inX = (x: number): boolean => x >= margin - 1 && x <= right + 1, inY = (y: number): boolean => y >= margin - 1 && y <= bottom + 1;
-    const xs = [margin, right, (width - w) / 2, ...(isCorner ? [] : [...keep.map((box) => (box.left + box.right - w) / 2), ...(thing ? [(thing.left - w) / 2, (thing.right + width - w) / 2, thing.left] : []), ...spots.map((n) => margin + (right - margin) * n)])].filter(inX);
+    const xs = isStrict && /left|right/u.test(at!) ? [at!.includes('left') ? margin : right] : [margin, right, (width - w) / 2, ...(isCorner ? [] : [...keep.map((box) => (box.left + box.right - w) / 2), ...(thing ? [(thing.left - w) / 2, (thing.right + width - w) / 2, thing.left] : []), ...spots.map((n) => margin + (right - margin) * n)])].filter(inX);
     const ys = isStrict ? [at!.includes('top') ? margin : bottom] : [margin, bottom, ...(isCorner && !at ? [] : [(height - h) / 2, middleY - h / 2, ...(thing ? [(thing.top - h) / 2, (thing.bottom + height - h) / 2] : []), ...spots.map((n) => margin + (bottom - margin) * n)])].filter(inY);
     for (const x of xs) for (const y of ys) {
       const box = { left: x, top: y, right: x + w, bottom: y + h }, cx = (x + w / 2) / width, cy = (y + h / 2) / height;

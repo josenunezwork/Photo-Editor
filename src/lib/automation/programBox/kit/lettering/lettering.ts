@@ -111,26 +111,32 @@ function find(desk: Desk, called: string, wanted: Wanted): Found {
   return found;
 }
 
-export interface Write extends Free { /** As a poster has it: as large as there is room. */ readonly big?: boolean; /** As a caption has it: one small line. */ readonly small?: boolean }
+/** Large is large, also where no part of the photo is calm. Where there is only room for small words, the program hears of it. */
+function findLarge(desk: Desk, called: string, wanted: Wanted): Found {
+  const found = [0.08, 0.055].reduce<Found | null>((one, least) => one ?? findPlace(desk.out, desk.calm, desk.keep, { ...wanted, least: desk.size * least }), null);
+  if (!found) throw new Error(`${called}: no free place here is large enough for big words. Give a slanting or round thing in keep as an outline, seen(photo, [[x, y], …]), so that its empty corners are free, and leave out at; or take post(photo, lines, {keep, width: photo.width, height: …}), which sets them large on a strip under the photo.`);
+  return found;
+}
+
+export interface Write extends Free { /** As a poster has it: as large as there is room. */ readonly big?: boolean; /** As a caption has it: one small line. */ readonly small?: boolean; /** Every line counts the same: two languages, a verse. */ readonly even?: boolean }
 type Entry = string | readonly string[];
 /** A title with what belongs below it, or a list whose second words stand in a column. */
 export function write(letters: Letters, photo: Picture, text: Entry | readonly Entry[], how: Write = {}): Picture {
   const called = 'write(photo, [title, line], {keep})', desk = deskOf(letters, photo, how, called), entries = (Array.isArray(text) ? text : [text]) as readonly Entry[];
   if (!entries.length) throw new Error(`${called} needs its words.`);
-  const isList = (entry: Entry): entry is readonly string[] => Array.isArray(entry), hasTitle = !isList(entries[0]!), only = entries.every(isList), { big = false, color, small = false } = how;
+  const isList = (entry: Entry): entry is readonly string[] => Array.isArray(entry), hasTitle = !isList(entries[0]!), only = entries.every(isList), { big = false, color, even = false, small = false } = how;
   const rowsOf = (title: readonly string[], lines: number): Row[] => [
     ...title.map((one): Row => ({ cells: [{ text: one, size: 1, weight: big || how.look === 'classic' ? 600 : 500 }] })),
     ...entries.slice(hasTitle ? 1 : 0).flatMap((entry, n): Row[] => {
-      const size = only ? 1 : 0.44, gap = n || !hasTitle ? size * (isList(entry) ? 0.5 : 0.18) : 0.34;
+      const size = only || even ? 1 : isList(entry) ? 0.6 : 0.44, gap = even ? 0.22 : n || !hasTitle ? size * (isList(entry) ? 0.5 : 0.18) : 0.34;
       if (isList(entry)) return [{ isList: true, gap, cells: entry.slice(0, 2).map((one, at) => ({ text: wordsOf(one, called), size, weight: at ? 600 : 500 })) }];
       const line = wordsOf(entry, called), broken = breaksOf(line, line.length > 22 ? 3 : 1);
-      return broken[Math.min(lines, broken.length) - 1]!.map((one, at) => ({ gap: at ? 0.04 : gap, cells: [{ text: one, size, weight: 500 }] }));
+      return broken[Math.min(lines, broken.length) - 1]!.map((one, at) => ({ gap: at ? 0.04 : gap, cells: [{ text: one, size, weight: big && even ? 600 : 500 }] }));
     })];
   const titles = hasTitle ? breaksOf(wordsOf(entries[0], called)) : [[]], aligns: readonly Align[] = how.at?.includes('left') ? ['left'] : only ? ['left'] : ['left', 'center'];
   const blocks = titles.flatMap((title) => (entries.length > 1 && !only ? [1, 2] : [1]).flatMap((lines) => aligns.map((align) => desk.type.block(rowsOf(title, lines), align))));
-  const most = desk.size * (only ? 0.05 : small ? 0.036 : big ? 0.15 : 0.09), least = Math.max(12, desk.size * (only || small ? 0.024 : 0.032)), wanted: Wanted = { blocks, most, least, wide: big || small ? 0.88 : 0.6, large: big ? 2 : 1, perLine: small ? 0.5 : big ? 0.16 : 0.07, calm: big ? 1.2 : 1, at: how.at };
-  // Large is large, also where no part of the photo is calm; smaller only when there is no room.
-  const found = (big && findPlace(desk.out, desk.calm, desk.keep, { ...wanted, least: desk.size * 0.08 })) || find(desk, called, wanted);
+  const most = desk.size * (only ? 0.05 : small ? 0.036 : big ? 0.15 : even ? 0.06 : 0.09), least = Math.max(12, desk.size * (only || small || even ? 0.024 : 0.032)), wanted: Wanted = { blocks, most, least, wide: big || small || even ? 0.88 : 0.6, large: big ? 2 : 1, perLine: small || even ? 0.5 : big ? 0.16 : 0.07, calm: big ? 1.2 : 1, at: how.at };
+  const found = big ? findLarge(desk, called, wanted) : find(desk, called, wanted);
   setBlock(desk, found, found.left, found.top, inkFor(desk, found, found.unit, color ? readColor(color) : undefined));
   return done(desk, [found]);
 }
@@ -170,9 +176,9 @@ export function badge(letters: Letters, photo: Picture, text: string, how: Badge
   return done(desk, [found]);
 }
 
-export interface Price extends Free { /** The price before, struck through. */ readonly was?: string; /** On a paper tag. */ readonly tag?: boolean }
+export interface Price extends Free { /** The price before, struck through. */ readonly was?: string; /** On a paper tag. */ readonly tag?: boolean; readonly big?: boolean }
 export function price(letters: Letters, photo: Picture, text: string, how: Price = {}): Picture {
-  const called = "price(photo, '$24.00', {keep})", desk = deskOf(letters, photo, how, called), words = wordsOf(text, called).split(/\s+/u), main = Math.max(0, words.findIndex(isAmount)), { tag = false, was } = how;
+  const called = "price(photo, '$24.00', {keep})", desk = deskOf(letters, photo, how, called), words = wordsOf(text, called).split(/\s+/u), main = Math.max(0, words.findIndex(isAmount)), { big = false, tag = false, was } = how;
   const now = words.map((one, n): Cell => (n === main ? { text: one, size: 1, weight: 600, role: 'accent' } : { text: one, size: 0.46, weight: 500 })), before = was === undefined ? [] : wordsOf(was, called).split(/\s+/u).map((one): Cell => ({ text: one, size: 0.46, weight: 500, isStruck: isAmount(one) }));
   const lines: Row[] = [...(before.length ? [{ cells: before }] : []), { cells: now, gap: 0.12 }], own = how.color ? readColor(how.color) : null;
   if (tag) {
@@ -185,7 +191,7 @@ export function price(letters: Letters, photo: Picture, text: string, how: Price
     setBlock(desk, found, left + (pad[0] + nose) * unit, top + pad[1] * unit, ink, own ? ink : readable(desk.tones.accent ?? ink, lightOf(paper), 4.5) ?? ink);
     return done(desk, [found]);
   }
-  const blocks = (['left', 'center'] as const).map((align) => desk.type.block(lines, align)), found = find(desk, called, { blocks, most: desk.size * 0.09, least: desk.size * 0.034, at: how.at });
+  const blocks = (['left', 'center'] as const).map((align) => desk.type.block(lines, align)), wanted: Wanted = { blocks, most: desk.size * (big ? 0.16 : 0.09), least: desk.size * 0.034, at: how.at, large: big ? 2 : 0.9 }, found = big ? findLarge(desk, called, wanted) : find(desk, called, wanted);
   const ink = inkFor(desk, found, found.unit, own ?? undefined), { high, low } = groundsOf(desk.out, found), accent = was !== undefined && desk.tones.accent ? readable(desk.tones.accent, lightOf(ink) < 0.4 ? low : high, 4.5) : null;
   setBlock(desk, found, found.left, found.top, ink, own ?? accent ?? ink);
   return done(desk, [found]);

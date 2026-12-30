@@ -52,3 +52,12 @@ it('sets every word it was given, with the marks print has, and says why when th
   expect(() => write(letters, photo(), 'Hello')).toThrow(/needs keep/u);
   expect(() => write(letters, photo(), 'Hello', { keep: [0, 0, W, H] })).toThrow(/no free place/u);
 });
+
+it('shows the goods whole in a post, also when the place read for them is a little too narrow', () => {
+  const from = photo(), narrow = [GOODS[0] + 10, GOODS[1] + 10, GOODS[2] - 8, GOODS[3] - 10] as const, isRed = ({ data }: Picture, p: number): boolean => data[p * 4]! - data[p * 4 + 2]! > 80;
+  for (const [width, height] of [[1080, 1080], [400, 1000], [1000, 400]] as const) {
+    const made = post(letters, from, ['Back in stock'], { keep: [...narrow], width, height }), red = [...Array(width * height).keys()].filter((p) => isRed(made, p)), xs = red.map((p) => p % width), ys = red.map((p) => Math.floor(p / width));
+    const wide = xs.reduce((one, other) => Math.max(one, other)) - xs.reduce((one, other) => Math.min(one, other)) + 1, tall = ys.reduce((one, other) => Math.max(one, other)) - ys.reduce((one, other) => Math.min(one, other)) + 1;
+    expect(wide / tall).toBeCloseTo((GOODS[2] - GOODS[0]) / (GOODS[3] - GOODS[1]), 1);
+  }
+});
