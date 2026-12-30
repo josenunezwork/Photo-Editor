@@ -29,3 +29,18 @@ it('leaves a narrow rim, and one with a clear edge, as they are', () => {
   expect(withoutHaze(faint, narrow)).toBe(narrow);
   expect(withoutHaze(clear, wide)).toBe(wide);
 });
+it('takes the paper out of the rim of a round white thing, and nothing out of the thing', () => {
+  const MID = 60, data = new Uint8ClampedArray(SIDE * SIDE * 4), cover = new Uint8Array(SIDE * SIDE);
+  for (let y = 0; y < SIDE; y += 1) for (let x = 0; x < SIDE; x += 1) { const p = y * SIDE + x, far = Math.hypot(x - MID, y - MID); data.fill(far <= 40 ? 236 : 255, p * 4, p * 4 + 3); data[p * 4 + 3] = 255; cover[p] = Math.round(255 * Math.min(1, Math.max(0, (52 - far) / 12))); }
+  const photo: Picture = { data, height: SIDE, left: 0, top: 0, width: SIDE }, thing = maskOf(photo, { data: cover, height: SIDE, width: SIDE }).cut('plate'), clean = withoutHaze(photo, thing);
+  expect(alphaAt(thing, MID + 44, MID)).toBeGreaterThan(120);
+  expect(alphaAt(clean, MID + 44, MID)).toBeLessThan(8);
+  expect(alphaAt(clean, MID + 37, MID)).toBe(255);
+  expect([clean.width, clean.left, clean.name]).toEqual([thing.width, thing.left, 'plate']);
+});
+it('leaves the soft rim of a thing out of focus', () => {
+  const data = new Uint8ClampedArray(SIDE * SIDE * 4), cover = new Uint8Array(SIDE * SIDE);
+  for (let y = 0; y < SIDE; y += 1) for (let x = 0; x < SIDE; x += 1) { const p = y * SIDE + x, share = Math.min(1, Math.max(0, (54 - Math.hypot(x - 60, y - 60)) / 20)); data.fill(240 - share * 50, p * 4, p * 4 + 3); data[p * 4 + 3] = 255; cover[p] = Math.round(255 * share); }
+  const photo: Picture = { data, height: SIDE, left: 0, top: 0, width: SIDE }, thing = maskOf(photo, { data: cover, height: SIDE, width: SIDE }).cut('the ball');
+  expect(withoutHaze(photo, thing)).toBe(thing);
+});

@@ -51,7 +51,8 @@ import { openBox } from './boxPort';
 import { takeDeskByCommand } from './deskByCommand';
 import { factsOf } from './wishFolder';
 import { fillHere } from './fillHere';
-import { answersIn, askClaude, localTools, paintBy, takeSecrets, talkClaude } from './chainPorts';
+import { talkInWords } from '@/lib/automation/askDesk/talkInWords';
+import { answersIn, askClaude, eyeByCommand, localTools, paintBy, takeSecrets, talkClaude } from './chainPorts';
 import { openMadeTruth, PLAYED_SORTS, playedPainter, savedFirst, type PlayedReply } from './playedPainter';
 import { Purse } from './purse';
 import { openShellModels } from './shellModels';
@@ -62,7 +63,7 @@ const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) =>
 const without = new Set(args.without.split(',').filter(Boolean)), isLeftOut = (line: string): boolean => { const name = /^(?:- )?`(?:await )?(\w+)\(/u.exec(line)?.[1]; return name !== undefined && without.has(name); };
 if (args.writer !== 'app' && args.writer !== 'turns') throw new Error('--writer is app or turns.');
 const isApp = args.writer === 'app', gear = gearOf('claude'), [talker, talks = 'small'] = (args.desk ?? '').split(':');
-if (args.desk !== undefined && talker !== 'command' && talks !== 'small' && talks !== 'large') throw new Error('--desk is a file, and may end in :small or :large.');
+if (args.desk !== undefined && talker !== 'command' && talks !== 'small' && talks !== 'large' && !(talker === 'words' && talks === 'lead')) throw new Error('--desk is a file, and may end in :small or :large; `words` may end in :lead, too.');
 const [paintWay, whosePaint = 'google', paintSort = 'mixed'] = (args.paint ?? '').split(':');
 if (args.paint !== undefined && (paintWay !== 'played' || !['google', 'agy'].includes(whosePaint) || !['mixed', ...PLAYED_SORTS].includes(paintSort) || args.painter || args.cases)) throw new Error('--paint is played, played:google or played:agy, and may end in :good, :usual or :bad. It goes with neither --painter nor --cases.');
 if (args.replies !== undefined && !args.paint) throw new Error('--replies goes with --paint played.');
@@ -108,7 +109,7 @@ function drawingsOf(id: string, note: (line: string) => void, halt: AbortControl
   };
 }
 
-const shell = args.shell ? await openShellModels(args.shell) : null, tools = shell ? { cutout: shell.cutout, close: () => { void shell.close(); } } : localTools(), sam = args['no-sam'] ? null : shell?.sam ?? null, box = await openBox(), asker = args.asker ? askClaude({ asker: resolve(args.asker), env, desk: join(out, 'asked'), effort: 'low', purse }) : null, talk = talker && talker !== 'command' ? talkClaude({ asker: resolve(talker), env, desk: join(out, 'asked'), effort: args.effort, purse }) : null, painter = args.painter ? paintBy(resolve(args.painter), join(beside, 'paid'), env, purse) : null;
+const shell = args.shell ? await openShellModels(args.shell) : null, tools = shell ? { cutout: shell.cutout, close: () => { void shell.close(); } } : localTools(), sam = args['no-sam'] ? null : shell?.sam ?? null, box = await openBox(), asker = args.asker ? askClaude({ asker: resolve(args.asker), env, desk: join(out, 'asked'), effort: 'low', purse }) : null, talk = talker === 'words' ? talkInWords(askClaude({ asker: talks === 'lead' ? null : resolve(args.asker!), env, desk: join(out, 'asked'), effort: args.effort, purse })) : talker && talker !== 'command' ? talkClaude({ asker: resolve(talker), env, desk: join(out, 'asked'), effort: args.effort, purse }) : null, painter = args.painter ? paintBy(resolve(args.painter), join(beside, 'paid'), env, purse) : null;
 const only = args.only?.split(','), list = readdirSync(jobs).filter((id) => (only ? only.includes(id) : /^J\d+$/u.test(id)));
 /** The model on this Mac gives the same outline for the same pixels, and takes long on a busy Mac: what it found once lies in <out>/../covers. */
 const covers = join(beside, shell ? 'covers-mac' : 'covers');
@@ -199,7 +200,7 @@ await Promise.all(list.map(async (id) => {
       }); },
     };
     const runDesk: Parameters<typeof takeDesk>[0]['run'] = (program, still, kept) => { passes += 1; written += 1; writeFileSync(join(desk, `program-${written.toString()}.js`), program); return inTurn(() => timed(() => runProgramInBox(box.port, { folder: { files: [...files, ...kept.names], open: null }, program, tools: still, readFile: (name) => { const own = kept.read(name); return own ? Promise.resolve(own) : readFile(name); }, readFacts: (name) => factsOf(join(home, 'in'), name), pack: (one) => { kept.onResult(one); return Promise.resolve(one); } }, signal))); };
-    const deskTask = { ...road, run: runDesk, photo: (name) => photo(name), page: deskPage(readFileSync(join(KIT, '../../askDesk/DESK.md'), 'utf8'), page, Boolean(drawn ?? playing ?? painter)), limits: { usd: Number(args['desk-usd']), ms: (Number(args.minutes) - 0.5) * 60_000 }, onTurn: note }, toDesk = (): ReturnType<typeof takeDesk> => (talk ? takeDesk({ ...deskTask, model: talks as 'small' | 'large', talk }) : takeDeskByCommand(deskTask, { model: talks, effort: args.effort, desk: join(desk, 'views') }));
+    const deskTask = { ...road, run: runDesk, photo: (name) => photo(name), page: deskPage(readFileSync(join(KIT, '../../askDesk/DESK.md'), 'utf8'), page, Boolean(drawn ?? playing ?? painter)), limits: { usd: Number(args['desk-usd']), ms: (Number(args.minutes) - 0.5) * 60_000 }, onTurn: note, freshEye: ((small, large): NonNullable<Parameters<typeof takeDesk>[0]['freshEye']> => (eyePage, said, size) => (size === 'large' ? large(eyePage, said) : small(eyePage, said)))(talk ? async (eyePage, said) => { const { blocks, usd } = await talk({ page: eyePage, tools: [], turns: [{ by: 'desk', said, replies: [] }], model: 'small' }, signal); return { text: blocks.map((one) => (one.type === 'text' && typeof one.text === 'string' ? one.text : '')).join(''), usd }; } : eyeByCommand(join(desk, 'views'), signal, 'small'), eyeByCommand(join(desk, 'views'), signal)) }, toDesk = (): ReturnType<typeof takeDesk> => (talk ? takeDesk({ ...deskTask, model: talks as 'small' | 'large' | 'lead', talk }) : takeDeskByCommand(deskTask, { model: talks, effort: args.effort, desk: join(desk, 'views') }));
     const end = talker ? await toDesk().then((one) => { note(`the desk: ${one.turns.toString()} turns, $${one.usd.toFixed(4)}${one.isCutOff ? ', cut off' : ''}`); return one; }) : args['stages-after'] ? await takeOneFirst(road) : args.stages ? await takeLoop(road) : await takeRoad({ ...road, run: (program, still) => road.run(program, still, files) });
     await keep(end.outcome, desk);
     answered = end.outcome.answer?.say ?? '';

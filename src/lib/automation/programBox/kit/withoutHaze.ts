@@ -12,5 +12,14 @@ export function withoutHaze<Thing extends Named>(photo: Picture, thing: Thing): 
   for (let y = 0; y < height; y += 5) for (let x = y % 7; x < width; x += 7) { const p = (y * width + x) * 4, q = ((y + top) * photo.width + x + left) * 4; if (data[p + 3] !== 255 || x + left < 0 || y + top < 0 || x + left >= photo.width || y + top >= photo.height) continue; many += 1; own += Number(Math.abs(data[p]! - photo.data[q]!) + Math.abs(data[p + 1]! - photo.data[q + 1]!) + Math.abs(data[p + 2]! - photo.data[q + 2]!) < 6); }
   if (many < 20 || own < many * 0.98) return thing;
   const found = maskOf(photo, thing), made = found.evenFaint(OWN);
-  return made === found ? thing : { ...thing, ...made.cut(thing.name), cutOff: thing.cutOff };
+  if (made === found) return thing;
+  // In the frame it came in, for the app knows it by that.
+  const clean = made.cut(thing.name), out = data.slice(), dx = thing.left - clean.left, dy = thing.top - clean.top;
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const p = (y * width + x) * 4, u = x + dx, v = y + dy, q = (v * clean.width + u) * 4, is = u >= 0 && v >= 0 && u < clean.width && v < clean.height ? clean.data[q + 3]! : 0;
+    if (is === data[p + 3]) continue;
+    if (is) out.set(clean.data.subarray(q, q + 3), p);
+    out[p + 3] = is;
+  }
+  return { ...thing, data: out };
 }

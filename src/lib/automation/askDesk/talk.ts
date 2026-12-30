@@ -4,7 +4,7 @@
  */
 import type { Pixels } from '@/lib/automation/askChain/types';
 
-export type DeskModel = 'small' | 'large';
+export type DeskModel = 'small' | 'large' | 'lead';
 export interface Tool { readonly name: string; readonly description: string; readonly input_schema: Readonly<Record<string, unknown>> }
 /** A part of what the model said. What this code does not know goes back as it came. */
 export type Block = Readonly<Record<string, unknown>> & { readonly type: string };

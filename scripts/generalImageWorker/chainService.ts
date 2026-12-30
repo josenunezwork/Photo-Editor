@@ -66,7 +66,7 @@ export interface ChainExchange {
 interface Reply { readonly status: number; readonly body: Readonly<Record<string, unknown>> }
 interface Job { /** What is to stay is no part of the key: the paid reply is the same, how it is laid over is not. */ readonly question: PaintAsk; done: Reply | null; /** The page has had the answer, with its cost. */ isTold: boolean; /** Nothing left, so the same question may be sent. */ isUnsent: boolean }
 
-const MODELS: Readonly<Record<string, string>> = { small: 'claude-haiku-5-5', large: 'claude-sonnet-5-6' };
+const MODELS: Readonly<Record<string, string>> = { small: 'claude-haiku-5-5', large: 'claude-sonnet-5-6', /** Only the desk, which works in many steps. */ lead: 'claude-opus-5-6' };
 const PAINTER = 'gemini-nano-banana-3';
 const MOST_PICTURES = 12, MOST_EDGE = 1000, MOST_PART_EDGE = 2048, LARGE_PART_EDGE = 1100, MOST_PAGE = 120_000, MOST_WORDS = 60_000, MOST_PAINT_WORDS = 8000, MOST_BODY = 40 * 1024 * 1024;
 const ASK_MS = 240_000, REPLY_MS = 240_000, CHECK_MS = 30_000, MOST_ASKS = asksAtOnce(totalmem()), MOST_PAINTS = 4, MOST_KEPT = 6, MOST_SAID = 4 * 1024 * 1024;
@@ -106,22 +106,23 @@ export function chainMeans(
 }
 
 // ── A question to Claude ──
-interface Question { readonly model: string; readonly page: string; readonly words: string; readonly jpegs: readonly string[] }
+interface Question { /** The desk plans several steps ahead; every other question is one look. */ readonly effort: 'low' | 'medium'; readonly model: string; readonly page: string; readonly words: string; readonly jpegs: readonly string[] }
 /** The question, or what is wrong with it. */
 function questionIn(value: unknown): Question | string {
   if (!isExactDataRecord(value) || !Array.isArray(value.pictures)) return 'This is no question.';
   const { for: what, model, page, pictures, words } = value;
   if (typeof model !== 'string' || !Object.hasOwn(MODELS, model)) return 'Only the small and the large model can be asked.';
+  if (model === 'lead' && what !== 'desk') return 'Only the small and the large model can be asked.';
   if (typeof what !== 'string' || !(ASKED_FOR as readonly string[]).includes(what) || !isText(page, MOST_PAGE) || !isText(words, MOST_WORDS)) return 'This is no question.';
   if (pictures.length > MOST_PICTURES) return `At most ${MOST_PICTURES.toString()} pictures go with a question.`;
-  const jpegs: string[] = [], edge = what === 'changes' ? CHANGES_EDGE : MOST_EDGE;
+  const jpegs: string[] = [], edge = what === 'changes' || what === 'desk' ? CHANGES_EDGE : MOST_EDGE;
   for (const one of pictures as unknown[]) {
     const bytes = isRecord(one) && typeof one.jpeg === 'string' ? Buffer.from(one.jpeg, 'base64') : null, size = bytes && readGeminiJpegGeometry(bytes);
     if (!bytes || !size) return 'A picture cannot be read.';
     if (Math.max(size.width, size.height) > edge) return `A picture of ${size.width.toString()}x${size.height.toString()} is too large: at most ${edge.toString()} on the long edge.`;
     jpegs.push(bytes.toString('base64'));
   }
-  return { model: MODELS[model]!, page, words, jpegs };
+  return { effort: what === 'desk' ? 'medium' : 'low', model: MODELS[model]!, page, words, jpegs };
 }
 
 function endGroup(pid: number | undefined, how: NodeJS.Signals): void { if (pid !== undefined) try { process.kill(-pid, how); } catch { /* It is gone. */ } }
@@ -288,10 +289,10 @@ export function createChainRoutes({ calls, ledger, ledgerPath, means, slot }: Ch
     try {
       const claude = await command(signal);
       if (typeof claude === 'string') return refused(409, claude);
-      const { jpegs, model, page, words } = question, from = Date.now(), late = AbortSignal.timeout(ASK_MS);
+      const { effort, jpegs, model, page, words } = question, from = Date.now(), late = AbortSignal.timeout(ASK_MS);
       const content = [...jpegs.map((data) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } })), { type: 'text', text: words }];
       const args = ['--safe-mode', '--print', '--system-prompt', page, '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--disable-slash-commands', '--no-session-persistence', '--no-chrome', '--prompt-suggestions', 'false',
-        '--permission-mode', 'dontAsk', '--model', model, '--max-turns', '1', '--max-budget-usd', '1', '--effort', 'low', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'];
+        '--permission-mode', 'dontAsk', '--model', model, '--max-turns', '1', '--max-budget-usd', '1', '--effort', effort, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'];
       let said: Awaited<ReturnType<typeof commandSays>>;
       try { said = await commandSays(claude, args, `${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`, page.length >= PAGE_WORTH_KEEPING, AbortSignal.any([signal, late])); } catch {
         signal.throwIfAborted();

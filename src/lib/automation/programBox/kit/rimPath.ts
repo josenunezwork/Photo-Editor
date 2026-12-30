@@ -18,6 +18,10 @@ const FAINT_WAY = 10;
 const FULL = 235, NONE = 20;
 /** A rim that is this many pixels wide from full to nothing is as a photo has it, one of the second is haze. */
 const HAZE = [5, 8] as const;
+/** Haze is taken off up to clearer edges too. But where the photo's own step is less than this share of the whole change of color from in to out, the thing is out of focus and its soft rim is true. */
+const CLEAR_OF_HAZE = [40, 60] as const, SHARP = [0.3, 0.5] as const;
+/** Haze shows on an even ground, one that varies by no more than the first over two pixels; beside cloth or wood nothing is drawn anew unasked. */
+const GROUND = [2, 5] as const;
 /** The colors on both sides are read so far from the line, twice. */
 const SIDES = [1, 2] as const;
 /** A step from place to place across costs so much, and so does each pixel away from the rough line; both against a step of color of 1 to 60. */
@@ -148,8 +152,10 @@ export function evenWhereFaint(photo: Picture, cover: Cover, exact: Cover, size:
     const strength = evenAlong(seen, STRETCH), wide = by + 4, howFaint = new Float64Array(long);
     const at = (a: number, b: number): number => { const s = Math.floor(b), q = Math.floor(a); return s < 0 || q < 0 || s >= height || q >= width ? 0 : cover[s * width + q]!; };
     const isRim = Float64Array.from(x, (one, i) => ([1, 4, 8].some((d) => at(one - u[i]! * (by + d), y[i]! - v[i]! * (by + d)) >= FULL) && [1, 4, 8].some((d) => at(one + u[i]! * (by + d), y[i]! + v[i]! * (by + d)) <= NONE) ? 1 : 0)), mostlyRim = evenAlong(isRim, STRETCH / 2);
-    const wideRim = onlyHaze ? evenAlong(Float64Array.from(x, (one, i) => { let sum = 0; for (let d = -by - 4; d <= by + 4; d += 1) { const c = at(one + u[i]! * d, y[i]! + v[i]! * d); sum += Number(c > NONE && c < FULL); } return sum; }), STRETCH / 2) : null;
-    for (let i = 0; i < long; i += 1) howFaint[i] = isFree[i] ? Math.min(1, Math.max(0, (CLEAR[1] - strength[i]!) / (CLEAR[1] - CLEAR[0]))) * Math.min(1, Math.max(0, mostlyRim[i]! * 2 - 1)) * (wideRim ? Math.min(1, Math.max(0, (wideRim[i]! - HAZE[0]) / (HAZE[1] - HAZE[0]))) : 1) : 0;
+    const clear = onlyHaze ? CLEAR_OF_HAZE : CLEAR, wideRim = onlyHaze ? evenAlong(Float64Array.from(x, (one, i) => { let sum = 0; for (let d = -by - 4; d <= by + 4; d += 1) { const c = at(one + u[i]! * d, y[i]! + v[i]! * d); sum += Number(c > NONE && c < FULL); } return sum; }), STRETCH / 2) : null;
+    const change = onlyHaze ? evenAlong(Float64Array.from(x, (one, i) => { let sum = 0; for (let c = 0; c < 3; c += 1) sum += (color(one - u[i]! * (by + 2), y[i]! - v[i]! * (by + 2), c) - color(one + u[i]! * (by + 2), y[i]! + v[i]! * (by + 2), c)) ** 2; return Math.sqrt(sum); }), STRETCH / 2) : null;
+    const unrest = onlyHaze ? evenAlong(Float64Array.from(x, (one, i) => { let most = 0; for (const d of [by + 5, by + 8]) { let sum = 0; for (let c = 0; c < 3; c += 1) sum += Math.abs(color(one + u[i]! * d, y[i]! + v[i]! * d, c) - color(one + u[i]! * (d + 2), y[i]! + v[i]! * (d + 2), c)); most = Math.max(most, sum / 3); } return most; }), STRETCH) : null;
+    for (let i = 0; i < long; i += 1) howFaint[i] = isFree[i] ? Math.min(1, Math.max(0, (clear[1] - strength[i]!) / (clear[1] - clear[0]))) * Math.min(1, Math.max(0, mostlyRim[i]! * 2 - 1)) * (wideRim ? Math.min(1, Math.max(0, (wideRim[i]! - HAZE[0]) / (HAZE[1] - HAZE[0]))) : 1) * (change && change[i]! > 20 ? Math.min(1, Math.max(0, (strength[i]! / change[i]! - SHARP[0]) / (SHARP[1] - SHARP[0]))) : 1) * (unrest ? Math.min(1, Math.max(0, (GROUND[1] - unrest[i]!) / (GROUND[1] - GROUND[0]))) : 1) : 0;
     for (let i = 0; i < long; i += 2) {
       const share = howFaint[i]!;
       if (share < 0.02) continue;

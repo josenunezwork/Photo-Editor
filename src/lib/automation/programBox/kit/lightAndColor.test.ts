@@ -63,7 +63,7 @@ it('keeps the lit side of a white candle dark red, and still lets a small gleam 
   const [r, g] = at(6, 20);
   expect(r! - g!).toBeGreaterThan(80);
   expect(at(6, 20)[0]).toBeGreaterThan(at(94, 20)[0]!);
-  expect(at(50, 2)[1]).toBeGreaterThan(g! + 30);
+  expect(at(50, 2)[1]).toBeGreaterThan(g! + 15);
 });
 it('makes a photo lighter without burning out, and white by a white place', () => {
   const dark = change(cloth, (r, g, b) => [r * 0.3, g * 0.3, b * 0.3]), lit = fixLight(dark), before = measure(dark).light!, now = measure(lit).light!;

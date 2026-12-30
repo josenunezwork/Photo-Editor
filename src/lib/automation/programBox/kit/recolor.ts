@@ -73,7 +73,7 @@ const TOE = 0.12, evenly = (light: number, much: number): number => (light < TOE
 /** White letters are all as bright as a gleam. Lighter than the thing by less than this, in its lightness, nothing on it gleams. */
 const NO_GLEAM = 0.05;
 /** On a white thing the side in the light is nearly as bright as a gleam, but it is wide: from PALE on a gleam is only what is brighter than most of the thing, or the lit side of a white candle would be milky in dark red. */
-const PALE = 0.7, MOST = 0.92;
+const PALE = 0.7, MOST = 0.98;
 function litOklab(data: Uint8ClampedArray, mean: number): number {
   const much = Math.min(1, Math.max(0, (mean - PALE) / 0.15));
   if (!much) return mean;
