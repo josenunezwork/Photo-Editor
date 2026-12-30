@@ -1,11 +1,11 @@
 /**
  * One sentence for each of some folders of photos, as the app would do it, with what it takes and how even each set is before and after.
- *   npx vite-node desktop/scripts/askHarness/runSets.ts -- --photos <folder of folders> --out <folder> --wishes <wishes.json> [--only S07,S09] [--answers <folder>] [--masks <folder>]
- * wishes.json: {"S07": "…"}. It asks through the signed-in `claude` command, no API. What was answered, cut out or made
+ *   npx vite-node desktop/scripts/askHarness/runSets.ts -- --photos <folder of folders> --out <folder> --wishes <wishes.json> [--only S07,S09] [--answers <folder>] [--masks <folder>] [--asker <file.mjs> --cap 1]
+ * wishes.json: {"S07": "…"}. It asks through the signed-in `claude` command, or with `--asker` over the API, up to `--cap` dollars. What was answered, cut out or made
  * before is not done again, so a run that was stopped goes on when it is started again.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -20,11 +20,11 @@ import { answersIn, askClaude, takeSecrets } from './chainPorts';
 import { Purse } from './purse';
 import { cutterIn } from './setCuts';
 
-const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { photos: { type: 'string' }, out: { type: 'string' }, wishes: { type: 'string' }, only: { type: 'string' }, answers: { type: 'string' }, masks: { type: 'string' }, effort: { type: 'string', default: 'low' } } });
+const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { photos: { type: 'string' }, out: { type: 'string' }, wishes: { type: 'string' }, only: { type: 'string' }, answers: { type: 'string' }, masks: { type: 'string' }, effort: { type: 'string', default: 'low' }, asker: { type: 'string' }, cap: { type: 'string', default: '0' } } });
 if (!args.photos || !args.out || !args.wishes) throw new Error('It needs --photos, --out and --wishes.');
 const env = takeSecrets(), photos = resolve(args.photos), out = resolve(args.out), wishes = JSON.parse(readFileSync(args.wishes, 'utf8')) as Record<string, string>, only = args.only?.split(',');
 const page = readFileSync('src/lib/automation/programBox/kit/PAGE.md', 'utf8'), memory = answersIn(resolve(args.answers ?? join(out, 'answers'))), cutter = cutterIn(resolve(args.masks ?? join(out, 'masks'))), box = await openBox();
-const claude = askClaude({ asker: null, env, desk: join(out, 'asked'), effort: args.effort, purse: new Purse(join(out, 'spent.jsonl'), { claude: 0, pictures: 0 }) });
+const claude = askClaude({ asker: args.asker ? resolve(args.asker) : null, env, desk: join(out, 'asked'), effort: args.effort, purse: new Purse(join(out, 'spent.jsonl'), { claude: Number(args.cap), pictures: 0 }) });
 const hash = (...parts: readonly (string | Uint8Array)[]): string => { const sum = createHash('sha256'); for (const part of parts) sum.update(part); return sum.digest('hex').slice(0, 24); };
 const bytesOf = ({ data }: Pixels): Uint8Array => new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
 /** Whole or not at all, also when two runs write the same one. */
@@ -83,7 +83,7 @@ const ends: { set: string; end: SetEnd; bill: Bill; seconds: number }[] = [];
 for (const set of readdirSync(photos).filter((name) => wishes[name] !== undefined && (!only || only.includes(name))).sort()) {
   const files = readdirSync(join(photos, set)).filter((name) => /\.(?:jpe?g|png|webp)$/iu.test(name)).sort(), folder = join(out, set), bill: Bill = { ms: {}, asks: {}, usd: 0, repeated: 0, made: 0, found: 0 }, from = Date.now();
   try {
-    const end = await runSet({ words: wishes[set]!, files, lists: [] }, page, portsFor(set, folder, bill), stop.signal), seconds = Math.round((Date.now() - from) / 1000);
+    const end = await runSet({ words: wishes[set]!, files, lists: [] }, page, portsFor(set, folder, bill), stop.signal, (event) => { appendFileSync(join(folder, 'steps.jsonl'), `${JSON.stringify({ at: Date.now() - from, ...event })}\n`); }), seconds = Math.round((Date.now() - from) / 1000);
     ends.push({ set, end, bill, seconds });
     save(join(folder, 'end.json'), JSON.stringify({ ...end, bill, seconds }, null, 1));
     writeFileSync(join(folder, 'program.js'), end.program);
