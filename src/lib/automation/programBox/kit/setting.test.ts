@@ -8,7 +8,8 @@ type Rgb = readonly [number, number, number];
 interface Doc { width: number; add(picture: Picture, how?: { name?: string; left?: number; top?: number }): unknown; draw(): Picture }
 interface Names {
   newFile(size: { width: number; height: number }): Doc;
-  turn(picture: Picture, degrees: number): Picture;
+  turn(picture: Picture, degrees: number, how?: { level?: boolean }): Picture;
+  cut(picture: Picture, place: readonly number[]): Picture;
   stand(thing: Picture, how: { centerX: number; foot: number; height?: number }): Picture;
   shadow(thing: Picture, how?: { on?: 'wall' }): Picture;
   arrange(things: readonly Picture[], how: Record<string, unknown>): Picture[];
@@ -120,4 +121,22 @@ it('sets a thing by what one sees of it: a faint haze round its cut makes it nei
   expect(seen(kit().stand(clear, { centerX: 200, foot: 300, height: 100 }))).toEqual([170, 200, 230, 300]);
   const [a, b] = kit().arrange([jar, box(60, 100)], { left: 0, top: 0, right: 400, bottom: 100, gap: 20 }).map(seen) as [number[], number[]];
   expect([a[3]! - a[1]!, b[3]! - b[1]!, a[2]! - a[0]!]).toEqual([100, 100, 60]);
+});
+
+it('leaves white print white in a new color, and turns the light of the thing on the table with it', () => {
+  const isPrint = (x: number, y: number): boolean => x > 24 && x < 36 && y > 14 && y < 26, thing = painted(60, 40, (x, y) => (isPrint(x, y) ? [250, 250, 250, 1] : [190, 60, 50, 1]), { left: 70, top: 30 });
+  const photo = painted(200, 200, (x, y) => (x >= 70 && x < 130 && y >= 30 && y < 70 ? (isPrint(x - 70, y - 30) ? [250, 250, 250, 1] : [190, 60, 50, 1]) : y >= 72 && y < 84 && x >= 70 && x < 130 ? [244, 228, 226, 1] : [240, 240, 240, 1]));
+  const green = kit().recolor(photo, thing, '#4f8a50'), [r, g] = pixel(green, 100, 76) as [number, number];
+  expect(near(pixel(green, 100, 50), [250, 250, 250], 2)).toBe(true);
+  expect(near(pixel(green, 80, 40), [79, 138, 80], 12)).toBe(true);
+  // It was 16 redder than green.
+  expect(r - g).toBeLessThan(3);
+});
+
+it('turns until the lines of the thing itself stand level, and takes a place as seen gives it', () => {
+  const card = painted(300, 200, (x, y) => (x > 40 && x < 260 && y > 40 && y < 160 ? [180, 40, 40, 1] : [240, 240, 240, 1])), { cut, turn } = kit(), askew = turn(card, -17), level = turn(askew, 22, { level: true });
+  // The left edge of the card stands in one column, far up and far down.
+  const edge = (y: number): number => { for (let x = 0; x < level.width; x += 1) { const [r, g, , a] = pixel(level, x, y); if (a! > 200 && r! - g! > 70) return x; } return -1; }, middle = level.height >> 1;
+  expect(Math.abs(edge(middle - 45) - edge(middle + 45))).toBeLessThanOrEqual(1);
+  expect(cut(card, [40, 40, 90, 100])).toMatchObject({ width: 50, height: 60 });
 });
