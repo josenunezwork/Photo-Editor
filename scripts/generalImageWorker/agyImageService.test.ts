@@ -66,7 +66,7 @@ describe('agy image service', () => {
   });
 
   it.each([
-    ['1.7.0', /^Antigravity 1\.7\.0 hasn’t been checked with this app, so it can’t make pictures here\. Checked versions: 1\.6\.4\.$/],
+    ['1.7.0', /^Antigravity 1\.7\.0 hasn’t been checked with this app, so it can’t make pictures here\. Checked versions: 1\.6\.4 and 1\.6\.6\.$/],
     ['1.6.40', /^Antigravity 1\.6\.40 hasn’t/],
     ['1.6.4 beta', /^This version of Antigravity hasn’t/],
     ['1.5.15', /^Antigravity 1\.5\.15 hasn’t/],
