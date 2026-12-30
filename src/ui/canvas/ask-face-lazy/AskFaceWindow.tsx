@@ -23,7 +23,8 @@ export function AskFaceWindow() {
 
 function FirstTime() {
   const host = document.getElementById('canvas-workspace');
-  return host ? createPortal(<section aria-label="Ask" className="absolute bottom-3 left-1/2 z-[9] w-[calc(100%-24px)] max-w-[560px] -translate-x-1/2 rounded-dialog bg-panel p-4 text-primary shadow-xl" data-automation-workspace-host="true"><NewAskCard /></section>, host) : null;
+  return host ? createPortal(<section aria-label="Ask" className="absolute z-[9] max-w-[560px] -translate-x-1/2 rounded-dialog bg-panel p-4 text-primary shadow-xl" data-ask-draft-bar="true" data-automation-workspace-host="true"
+    style={{ bottom: 'var(--canvas-draft-bottom, 12px)', left: 'var(--canvas-draft-x, 50%)', width: 'var(--canvas-draft-width, calc(100% - 24px))' }}><NewAskCard /></section>, host) : null;
 }
 
 /** Turned off meanwhile: what was in the bar could be finished, and then it goes. */

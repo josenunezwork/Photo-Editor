@@ -9,7 +9,7 @@ const COPY = {
   title: 'Ask can do more now',
   lines: [
     'It writes small programs for what the tools here cannot do. They run closed off on this Mac, with no way to the internet.',
-    'The Claude or other account you have connected writes them and looks at the results. It gets your words and pictures of your photos. Each time you see who gets what before you send.',
+    'The AI accounts you have connected write them and look at the results. They get your words and pictures of your photos. Each time you see who gets what before you send.',
     'Some wishes need a picture made by the paid image service. You see the price and who gets the photo first, and nothing is paid before you say yes.',
   ],
   where: 'You can turn this off in Preferences, under Ask.', off: 'Turn Off', goOn: 'Go On', failed: 'This could not be saved. Try again.',
