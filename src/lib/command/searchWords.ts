@@ -24,7 +24,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Image > Darken the Bottom', 'Image > Darken the Top'], ['darker bottom', 'dark bottom', 'bottom darker', 'darken floor']],
   [['Tool Options > Darken by Painting', 'Image > Darken the Top', 'Image > Exposure'], ['darken part', 'darken area', 'darken spot', 'darken corner', 'darken here', 'darken only part', 'paint darker', 'paint dark']],
   [['Tool Options > Lighten by Painting', 'Image > Shadows-Highlights'], ['lighten part', 'brighten part', 'lighten area', 'brighten area', 'lighten spot', 'brighten spot', 'paint lighter', 'paint light']],
-  [['Image > Curves', 'Image > Shadows-Highlights', 'Image > Levels'], ['dark room', 'room too dark', 'bright window', 'window too bright']],
+  [['Image > Curves', 'Image > Shadows-Highlights', 'Image > Levels', 'Layer > Merge Selected as HDR (Exposure Fusion)'], ['dark room', 'room too dark', 'bright window', 'window too bright']],
   [['Image > More Contrast', 'Image > Brightness-Contrast', 'Image > Levels', 'Image > Curves'], [
     'more contrast', 'increase contrast', 'add contrast', 'flat', 'looks flat', 'washed out']],
   [['Image > Brightness-Contrast', 'Image > Levels', 'Image > Curves'], [
