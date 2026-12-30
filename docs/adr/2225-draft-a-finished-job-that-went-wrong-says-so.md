@@ -13,7 +13,7 @@ Status: draft, lane saysdone, 29 December 2026. The signs of our own code (1, 2)
 
 A doubt goes to the writer first, which may write one more program. What is still in doubt afterwards is told to the person in a sentence. A look that got no answer, a photo that cannot be read and photos beyond the first 36 are no doubt: they are named as not looked at a second time.
 
-**One look, not two.** What a photo tool made, and every picture in which our own code finds a sign, is looked at close while the program is written (draft-askroad.md). Such a result is asked about no second time. The second look is for the rest: plain pictures, and what is said of photos. A photo that was turned or mirrored is measured by our own code (`askLook/turned.ts`), and whoever looks is told that this is on purpose.
+**One look, not two.** What a photo tool made, and every picture in which our own code finds a sign, is looked at close while the program is written (ADR 2208). Such a result is asked about no second time. The second look is for the rest: plain pictures, and what is said of photos. A photo that was turned or mirrored is measured by our own code (`askLook/turned.ts`), and whoever looks is told that this is on purpose.
 
 **What is sent.** With the second look, the given photos go to the model provider once more, at up to 760 pixels, a doubted one at up to 1000, with the beginnings of the person's lists. Until now the photos of an answer without a picture left only small. The Send card says so before the yes; it also says when a photo is so small that it leaves whole. Who keeps the pictures back gets no second look, and nothing of them leaves. The writer may be asked once more, within the number of times the card names. The new Ask itself is off by default.
 
