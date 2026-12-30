@@ -55,6 +55,13 @@ export class ObjectSegmentationPort {
     });
   }
 
+  /** `input` as `preprocessForSalientObject` makes it; it goes over and is gone here. */
+  async segmentPrepared(input: Float32Array, signal?: AbortSignal, storedOnly = false): Promise<SalientObjectProbability> {
+    const result = await this.request({ kind: 'object', input, ...(storedOnly ? { storedOnly } : {}) }, [input.buffer], signal);
+    if (!result || typeof result !== 'object' || !('alpha' in result)) throw new Error('Local object segmentation returned an invalid response.');
+    return result;
+  }
+
   model(signal?: AbortSignal, storedOnly = false): LocalObjectModelPorts {
     const askAboutPeople = (kind: 'people' | 'body-share', working: Frame) => {
       const rgba = working.rgba.slice();
@@ -63,10 +70,7 @@ export class ObjectSegmentationPort {
     return {
       segmentObject: async source => {
         signal?.throwIfAborted();
-        const input = preprocessForSalientObject(source.rgba, source.width, source.height);
-        const result = await this.request({ kind: 'object', input, ...(storedOnly ? { storedOnly } : {}) }, [input.buffer], signal);
-        if (!result || typeof result !== 'object' || !('alpha' in result)) throw new Error('Local object segmentation returned an invalid response.');
-        return result;
+        return this.segmentPrepared(preprocessForSalientObject(source.rgba, source.width, source.height), signal, storedOnly);
       },
       segmentPeople: async working => {
         const result = await askAboutPeople('people', working);

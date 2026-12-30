@@ -15,6 +15,7 @@ import { openWaits } from '@/lib/automation/askDesk/waits';
 import { clearAwayAside } from '@/lib/automation/askRoad/clearAwayAside';
 import { cutOut } from '@/lib/automation/askRoad/cutOut';
 import { imagine } from '@/lib/automation/askRoad/imagine';
+import { asFinder } from '@/lib/automation/cutTool/smallFind';
 import { lookAside } from '@/lib/automation/askRoad/overLookAside';
 import { edgeOnce } from '@/lib/automation/askRoad/edgeOnce';
 import { goingOn, newMemory, type Memory, type PassPlan, type Paying, type Step } from '@/lib/automation/askRoad/passes';
@@ -44,7 +45,7 @@ import type { ProgramLive } from '@/ui/canvas/program-box-lazy/programLive';
 
 import { lacksModel } from './cutterHere';
 import { DESK_MINUTES, DESK_STEPS } from './hardLimits';
-import { photoPorts, readOpenPhoto, type PhotoToolsCan } from './photoPorts';
+import { photoPorts, readOpenPhoto, restCutter, warmCutter, type PhotoToolsCan } from './photoPorts';
 
 const LISTED = new Intl.ListFormat('en', { type: 'conjunction', style: 'long' });
 const COPY = {
@@ -195,19 +196,22 @@ function planWords({ aboutUsd, mostUsd, pictures }: PassPlan, isPlan: boolean): 
 /** What is known from sentence to sentence of one wish: what was drawn and cut out, and what that cost. */
 export interface PhotoDesk { memory: Memory | null; readonly photo: (name: string) => Promise<Pixels | null> }
 /** `signal`: until the bar is closed. */
-export const photoDesk = (files: readonly File[] | null, document: Document | null, signal: AbortSignal, beside: File | null = null, /** Waits until the open photo is in front. */ inFront: () => Promise<void> = () => Promise.resolve()): PhotoDesk => ({
-  memory: null,
-  photo: held(async (name) => {
-    if (!files && name !== beside?.name) {
-      if (!document) return null;
-      await inFront();
-      // The person may turn away while it is read.
-      return await readOpenPhoto(document, signal) ?? (useEditorStore.getState().document === document ? null : inFront().then(() => readOpenPhoto(document, signal)));
-    }
-    const file = name === beside?.name ? beside : files?.find((one) => one.name === name), given = file && isPicture(name) ? await readForProgram(file) : null;
-    return given && 'data' in given ? { width: given.width, height: given.height, data: new Uint8ClampedArray(given.data) } : null;
-  }),
-});
+export const photoDesk = (files: readonly File[] | null, document: Document | null, signal: AbortSignal, beside: File | null = null, /** Waits until the open photo is in front. */ inFront: () => Promise<void> = () => Promise.resolve()): PhotoDesk => {
+  signal.addEventListener('abort', restCutter, { once: true });
+  return {
+    memory: null,
+    photo: held(async (name) => {
+      if (!files && name !== beside?.name) {
+        if (!document) return null;
+        await inFront();
+        // The person may turn away while it is read.
+        return await readOpenPhoto(document, signal) ?? (useEditorStore.getState().document === document ? null : inFront().then(() => readOpenPhoto(document, signal)));
+      }
+      const file = name === beside?.name ? beside : files?.find((one) => one.name === name), given = file && isPicture(name) ? await readForProgram(file) : null;
+      return given && 'data' in given ? { width: given.width, height: given.height, data: new Uint8ClampedArray(given.data) } : null;
+    }),
+  };
+};
 
 const listsIn = async (files: readonly File[]): Promise<string> => (await Promise.all(files.filter(isList).map(async (file) => `${file.name}:\n${wholeList(await file.text())}`))).join('\n');
 const jpegFrom = ({ data, height, width }: Pixels): Promise<Uint8Array<ArrayBuffer>> => jpegOf({ width, height, bytes: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
@@ -271,6 +275,7 @@ export interface PhotoEnd { readonly program: string; readonly outcome: ProgramB
 
 export async function takePhotoRoad({ agree: agreed, ask, looks: eyes, leftUsd, checkStillOpen, desk, document, files, live, look, onDesk, onStands, page, port, read, ready: isReady, run, send, signal, task, way: { asks, beside, by, canPaint, flat, look: { isMarked, open, pictures } }, wish }: PhotoJob): Promise<PhotoEnd> {
   const names = flat === null ? files!.map(({ name }) => name) : [flat, ...(beside ? [beside.name] : [])], own = flat === null ? null : await desk.photo(flat), isPlan = by !== undefined, ports = await photoPorts(canPaint, by, asks, eyes), memory = desk.memory ? goingOn(desk.memory) : newMemory();
+  warmCutter();
   const lists = await listsIn(files ?? []), before = new Set(memory.steps.values());
   if (flat !== null && !own) throw new ProgramBoxError('input');
   /** The steps of the photo tools that a result was made with. */
@@ -304,6 +309,7 @@ export async function takePhotoRoad({ agree: agreed, ask, looks: eyes, leftUsd, 
   };
   /** The person reads a price or an offer meanwhile: nobody works. */
   const waits = openWaits(), ready = waits.during(isReady), agree = waits.during(agreed);
+  const cutterReady = async (): Promise<void> => { if (!await ready('cut')) throw new NoAnswer('The cut-out model is not on this Mac.'); };
   const job: RoadJob = {
     wish, files: names, lists, page: photoPage(page, canPaint), photo: desk.photo, memory, cutOut, clear: clearAwayAside(), eyes: lookAside(), imagine, signal, look, pictures, task,
     jpeg: jpegFrom,
@@ -319,7 +325,7 @@ export async function takePhotoRoad({ agree: agreed, ask, looks: eyes, leftUsd, 
     standsOut: async (part, stop) => { const { hasSpare, model } = await lacksModel(); return model && !hasSpare ? null : ports.cutout(part, stop); },
     onStep, onStage: (step) => { if (!signal.aborted) live.step(step); },
     ports: {
-      ...ports, cutout: async (part, stop) => { if (!await ready('cut')) throw new NoAnswer('The cut-out model is not on this Mac.'); return ports.cutout(part, stop); },
+      ...ports, cutout: asFinder(async (part: Pixels, stop: AbortSignal) => { await cutterReady(); return ports.cutout(part, stop); }, ports.cutout, cutterReady),
       ask: async (one, stop) => { if (!await ready('look')) throw Object.assign(new NoAnswer('The image engine is off.'), { usd: 0 }); leaves(); if (isLook(one)) send({ kind: 'checking', words: COPY.checks }); return ports.ask(one, stop); },
       ...(ports.paint ? { paint: (one: PaintAsk, stop: AbortSignal) => { leaves(); return ports.paint!(one, stop); } } : {}),
     },
