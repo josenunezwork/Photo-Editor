@@ -13,9 +13,9 @@ export interface AskSentenceFacts {
   readonly isFollowUp: boolean;
   /** The person painted a mark in the panel, or added an image there. */
   readonly hasMarkOrImage: boolean;
-  /** The panel does it on this Mac at once: nothing is sent, nothing is paid. */
+  /** The panel does the whole sentence on this Mac at once, and nothing of it is left over (`isOneSimpleChange`): nothing is sent, nothing is paid. */
   readonly isServedHere: boolean;
-  /** The words name the image engine or a command of the app, or ask, report or order something that is no change of the photo. */
+  /** The words name the image engine, a layer, a selection, an earlier edit or a command of the app, or ask, report or order something that is no change of the photo. */
   readonly namesItsOwnWay: boolean;
   /** An open photo, or photos of a project: there is something to do it with. */
   readonly hasPhoto: boolean;
