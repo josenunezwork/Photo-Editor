@@ -48,6 +48,30 @@ describe('a mask is mended with small tools', () => {
     // The ground inside of the handle has the same color, and hangs together with none of the rest.
     expect(box.color([5, 100], { all: true }).size - box.color([5, 100]).size).toBeGreaterThan(1000);
   });
+  it('joins a list as it joins two: no line stays between a jar and its lid', () => {
+    const part = (at: (y: number) => number): Mask => new Mask(photo, Uint8Array.from({ length: W * H }, (_, p) => at(Math.floor(p / W)))), lid = part((y) => (y < 20 ? 255 : y === 20 ? 128 : 0)), jar = part((y) => (y > 20 ? 255 : y === 20 ? 127 : 0));
+    expect(maskOf(photo, [lid, jar]).data).toEqual(lid.join(jar).data);
+    expect(maskOf(photo, [lid, jar]).data[20 * W + 9]).toBe(255);
+  });
+  it('floods from the edge of the photo without going round to its other side', () => {
+    const wall = { ...photo, data: photo.data.map((one, n) => (n % 4 === 3 ? one : (n >> 2) % W > 80 && (n >> 2) % W < 140 ? 30 : 240)) };
+    expect(maskOf(wall).flood([0, 90]).box.right).toBeLessThan(90);
+  });
+  it('takes clear ground for no color, whatever lies under it, and cuts nothing solid out of it', () => {
+    const dark = { ...photo, data: photo.data.map((one, n) => (n % 4 === 3 ? cover[n >> 2]! : cover[n >> 2] ? one / 6 : 0)) };
+    expect(off(maskOf(dark).color([110, 100], { apart: 20 }))).toBeLessThan(200);
+    const thing = maskOf(dark, [50, 40, 210, 160]).cut('the mug');
+    expect(thing.data[3]).toBe(0);
+    expect(off(maskOf(dark, thing))).toBe(0);
+  });
+  it('clears by a mask up to what is kept, and leaves clear ground clear', () => {
+    const beside: Picture = { ...photo, data: photo.data.map((_, n) => { const x = (n >> 2) % W; return n % 4 === 3 ? (x < 30 ? 0 : 255) : x < 30 ? 0 : x >= 70 ? [20, 60, 210][n % 4]! : x >= 62 ? [200, 40, 40][n % 4]! : 190; }) }, mark = maskOf(beside, [62, 0, 70, H]), blue = maskOf(beside, [70, 0, W, H]);
+    const made = clearCover(beside, mark.data, mark.box, blue.data), at = (x: number, y: number): number[] => [...made.data.slice((y * W + x) * 4, (y * W + x) * 4 + 4)];
+    expect(at(71, 60)).toEqual([20, 60, 210, 255]);
+    expect(at(66, 60)[2]).toBeGreaterThan(180);
+    const gone = clearCover({ ...photo, data: photo.data.map((one, n) => (n % 4 === 3 ? cover[n >> 2]! : one)) }, good.data, good.box);
+    expect(gone.data.some((one, n) => n % 4 === 3 && one > 0)).toBe(false);
+  });
   it('takes the old ground out of the rim, and says where the thing lies', () => {
     const thing = good.grow(1).cut('the mug');
     expect(thing).toMatchObject({ left: 59, top: 49, foot: 151, cutOff: [], name: 'the mug' });

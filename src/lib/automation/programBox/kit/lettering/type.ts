@@ -1,5 +1,6 @@
 /** Words as blocks of type: real quotation marks, lines that break evenly, sizes that belong together. A block is reckoned in heights of its largest letters and drawn once its size is known. */
 import type { Lettering } from '@/lib/automation/programBox/kit/folder';
+import { isFromRight, isUnspaced, piecesOf } from '@/lib/automation/programBox/kit/lineBreaks';
 import { inkBox, type Picture } from '@/lib/automation/programBox/kit/pictures';
 
 export type Look = 'modern' | 'classic';
@@ -26,14 +27,14 @@ export const typeset = (text: string): string => text
 /** All ways to break words into one to three lines, the evenest of each. */
 export function breaksOf(text: string, most = 3): string[][] {
   if (text.includes('\n')) return [text.split('\n').map((line) => line.trim()).filter(Boolean)];
-  const words = text.split(/\s+/u), found: string[][] = [[words.join(' ')]];
+  const all = text.replaceAll(/\s+/gu, ' '), words = piecesOf(all), lineOf = (from: number, to?: number): string => words.slice(from, to).join('').trim(), found: string[][] = [[all]];
   for (let lines = 2; lines <= Math.min(most, words.length); lines += 1) {
     let best: string[] = [], least = Infinity;
     const go = (from: number, made: string[]): void => {
-      if (made.length === lines - 1) { const all = [...made, words.slice(from).join(' ')], long = Math.max(...all.map((one) => one.length)); if (long < least) { least = long; best = all; } return; }
-      for (let to = from + 1; to <= words.length - (lines - 1 - made.length); to += 1) go(to, [...made, words.slice(from, to).join(' ')]);
+      if (made.length === lines - 1) { const all = [...made, lineOf(from)], long = Math.max(...all.map((one) => one.length)); if (long < least) { least = long; best = all; } return; }
+      for (let to = from + 1; to <= words.length - (lines - 1 - made.length); to += 1) go(to, [...made, lineOf(from, to)]);
     };
-    if (words.length <= 16) go(0, []);
+    if (words.length <= (isUnspaced(all) ? 40 : 16)) go(0, []);
     if (best.length) found.push(best);
   }
   return found;
@@ -60,7 +61,8 @@ export class Type {
     this.inks.set(key, ink);
     return ink;
   }
-  block(rows: readonly Row[], align: Align): Block {
+  block(rows: readonly Row[], given: Align): Block {
+    const align = given === 'left' && rows.every(({ cells, isList }) => !isList && isFromRight(cells[0]?.text ?? '')) ? 'right' : given;
     const all = rows.map((row) => row.cells.map((cell) => { const ink = this.ink(cell.text, cell.weight); return { cell, ink, wide: (ink.right - ink.left) * cell.size }; }));
     const list = [0, 1].map((n) => Math.max(0, ...rows.flatMap((row, at) => (row.isList ? [all[at]![n]?.wide ?? 0] : [])))), widthOf = (at: number): number => all[at]!.reduce((sum, { cell, wide }, n) => sum + wide + (n ? SPACE * cell.size : 0), 0);
     const width = Math.max(rows.some(({ isList }) => isList) ? list[0]! + list[1]! + 1.4 : 0, ...rows.map((_, at) => widthOf(at))), pieces: Piece[] = [];

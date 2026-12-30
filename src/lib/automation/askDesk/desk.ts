@@ -16,6 +16,7 @@ import { isRecord } from '@/lib/guards';
 
 import { ALL_FACTS, isFrom, outsideFacts, placeFacts, rimFacts, signFacts, Ways, type Facts } from './facts';
 import { BESIDE_EDGE, difference, placeOf, ruled, VIEW_EDGE } from './ruled';
+import { saidAtDesk } from './page';
 
 type Outside = Exclude<ProgramBoxResult, { kind: 'layer' | 'move' | 'picture' }>;
 export interface KeptPicture { readonly pixels: Pixels; readonly facts: KeptFacts; readonly laid?: readonly ProgramBoxPlace[]; /** Shown since it is as it is. */ isSeen: boolean }
@@ -135,17 +136,17 @@ export class Desk {
     for (const name of this.job.memory.prints.keys()) if (isKeptName(name)) this.job.memory.prints.delete(name);
     const photo = (name: string): Promise<Pixels | null> => (isKeptName(name) ? Promise.resolve(this.pictures.get(plain(name.slice(KEPT.length)))?.pixels ?? null) : this.job.photo(name));
     try {
-      const outcome = await runInPasses(program, { ...this.job, photo, madeThing: (name, on) => this.thing(name, on), run: (text, tools) => {
+      const outcome = await runInPasses(program, { ...this.job, ports: { ...this.job.ports, inOwnPixels: true }, photo, madeThing: (name, on) => this.thing(name, on), run: (text, tools) => {
         caught.length = 0; isStandIn = false;
         return this.job.run(text, { ...tools, answer: async (question, signal) => { const given = await tools.answer(question, signal); if (typeof given.header.refused !== 'string' && typeof given.header.step !== 'string') isStandIn = true; return given; } }, this.files((one) => { caught.push(one); }));
       } });
-      printed = outcome.printed;
+      printed = saidAtDesk(outcome.printed);
     } catch (error) {
       if (this.job.signal.aborted || !(error instanceof ProgramBoxError) || error.code === 'cancelled') throw error;
-      printed = error.printed;
+      printed = saidAtDesk(error.printed);
       isKilled = error.code === 'time' || error.code === 'memory' || error.code === 'crashed';
       if (isStandIn || error instanceof NotDrawnYet) caught.splice(0, caught.length, ...Desk.sure(caught));
-      trouble = error.code === 'program' ? `It stopped${error.line ? ` in line ${error.line.toString()}` : ''}: ${error.detail}` : DIED[error.code] ?? `The box could not run it (${error.code}${error.detail ? `: ${error.detail}` : ''}).`;
+      trouble = error.code === 'program' ? `It stopped${error.line ? ` in line ${error.line.toString()}` : ''}: ${saidAtDesk(error.detail)}` : DIED[error.code] ?? `The box could not run it (${error.code}${error.detail ? `: ${error.detail}` : ''}).`;
     }
     const names = this.take(caught), gone = this.makeRoom(names), facts = await this.measured(names).catch((error: unknown) => { if (this.job.signal.aborted) throw error; return [] as string[]; });
     return {

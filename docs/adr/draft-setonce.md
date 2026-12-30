@@ -14,7 +14,9 @@ work (`askSet/onceForAll.ts`):
    tries it on both just as it will run on the rest, and mends it by the lines that change.
 3. The program runs on each photo by itself, in the box, with the photo tools of a single photo and without an image model.
 4. It says of each whether it is sure. Code measures each result, and which one has another size or ground than the others.
-5. Sheets of pairs, eight to a question, go to the large model with those doubts. When four or more come back, the desk first
+5. Sheets of pairs, eight to a question, go to the large model with those doubts. For every pair it says
+   what of the things named in the wish is on the left, a clear stand as well as a hand, and what became of it on the right. A pair
+   it does not speak of counts as not looked at. When four or more come back, the desk first
    mends the program once for them, from the two of them least alike; it runs over these alone and they are looked at again. What is
    still wrong goes to the desk one by one, with the program, its note and what is wrong. Nothing else is touched.
 6. The grid shows them all, those to look at first. Only Keep changes the project, and Undo All takes it back.

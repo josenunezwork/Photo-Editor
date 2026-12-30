@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 
 import type { Made } from './filesInHand';
-import { sourcesOf } from './manyNames';
+import { sourceOf, sourcesOf } from './manyNames';
 
 /** What the app saw: “10.jpg” is asked for, “> product-2.jpg” comes out, “= prices.csv” is a list. */
 function saw(steps: string): Made[] {
@@ -44,4 +44,9 @@ it.each<[string, string, string[], (string | null)[]]>([
 ])('lays each picture on the photo it was made of, or on none: %s', (_what, steps, given, from) => {
   const made = saw(steps), of = sourcesOf(made, given, { anyKind: true });
   expect(made.map(one => of(typeof one === 'string' ? one : one.name))).toEqual(from);
+});
+
+it('finds the photo of a result whose name spells its accents another way', () => {
+  for (const name of ['Królik', 'Κούπα', 'バッグ', 'كُوب']) expect(sourceOf(`${name.normalize('NFC')}-web.jpg`, [`${name.normalize('NFD')}.jpg`, 'other.jpg'])).toBe(`${name.normalize('NFD')}.jpg`);
+  expect(sourceOf('バス-web.jpg', ['パス.jpg', 'other.jpg'])).toBeNull();
 });

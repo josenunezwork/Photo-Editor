@@ -2,6 +2,7 @@
  * Work on a photo in another form of it, where the work is easy: a face at a slant seen from the front, a round body rolled out. Only what the work
  * changed comes back. Every other pixel is the photo's own, to the byte, for nothing is ever read from the form where it was not changed.
  */
+import { edgeCarried } from './clearGround';
 import { checkedPicture, type Picture } from './pictures';
 import { cornersIn, faceOf, keptInFront, type PrintOptions } from './printOn';
 import type { Corner } from './straight';
@@ -104,7 +105,8 @@ function carried(place: Place | null | undefined, move: (one: Corner) => Corner 
 }
 
 export function openForm(photo: Picture, form: Form): Opened {
-  const of = checkedPicture(photo), kinds = Object.keys(form ?? {}).filter((kind) => kind !== 'bow'), on = kinds[0] as 'flat' | 'round' | 'asGiven';
+  // Its light goes on under what is clear.
+  const source = checkedPicture(photo), of = edgeCarried(source), kinds = Object.keys(form ?? {}).filter((kind) => kind !== 'bow'), on = kinds[0] as 'flat' | 'round' | 'asGiven';
   if (kinds.length !== 1 || !['flat', 'round', 'asGiven'].includes(on)) throw new Error(`${CALL}: a form is {flat: the 4 corners of a face} or {round: 6 points on the outline of a body}.`);
   const face = faceOf(of, cornersIn(of, (form as Record<string, readonly Corner[]>)[on], on, `through(photo, {${on}: …})`), on);
   const bow = 'bow' in form && form.bow || 0, bent = (u: number): number => bow * (2 * u - 1) ** 2, { shape } = face;
@@ -118,7 +120,7 @@ export function openForm(photo: Picture, form: Form): Opened {
   const given = picture.data.slice(), left = of.left || 0, top = of.top || 0;
 
   const back = (edited: Picture, keep?: PrintOptions['keep']): Picture => {
-    const { data } = checkedPicture(edited), out = { ...of, data: of.data.slice() };
+    const { data } = checkedPicture(edited), out = { ...of, data: source.data.slice() };
     if (edited.width !== width || edited.height !== height) throw new Error(`${CALL}: the work must give the whole working picture back, ${width.toString()} by ${height.toString()} as it was, not ${edited.width.toString()} by ${edited.height.toString()}.`);
     // What was made clear shows what was there.
     const now = data.slice(), isChanged = new Uint8Array(width * height);
@@ -179,7 +181,7 @@ export function openForm(photo: Picture, form: Form): Opened {
       if (pieces.length && isChanged[p]) addGrain(x, y, fx, fy, fresh[p]!);
       for (let c = 0; c < 3; c += 1) out.data[to + c] = after(fx, fy, c) + much * (of.data[to + c]! - before(fx, fy, c)) + added[c]!;
     }
-    keptInFront(of, out, keep);
+    keptInFront(source, out, keep);
     return out;
   };
   return {

@@ -11,7 +11,7 @@ import { AskFaceTable } from './AskFaceTable';
 let send: (event: AskFaceEvent) => void = () => undefined;
 const run = { goWithout: vi.fn(), agree: vi.fn(), stop: vi.fn(), still: vi.fn(), before: vi.fn(), keep: vi.fn((): Promise<string | null> => Promise.resolve(null)), drop: vi.fn(), leave: vi.fn(), holds: vi.fn(() => false) };
 const begin = vi.fn((_wish: unknown, to: typeof send) => { send = to; return run; });
-const road: AskRoad = { sends: () => Promise.resolve({ short: 'Claude gets your words.', full: () => 'All of it.', pictures: [], text: () => 'the text' }), begin };
+const road: AskRoad = { sends: () => Promise.resolve({ short: () => 'Claude gets your words.', full: () => 'All of it.', pictures: [], text: () => 'the text' }), begin };
 const file = (name: string) => new File([new Uint8Array(4)], name, { type: 'text/csv' });
 
 beforeEach(() => { const host = document.createElement('div'); host.id = 'canvas-workspace'; document.body.append(host); });
@@ -134,4 +134,14 @@ it('shows a new picture that belongs to none of the files, before it is saved', 
   const tiles = [...document.querySelectorAll('[data-ask-live-tile]')].map((one) => one.textContent);
   // It stands first, and only the two that were given are said to be as they were.
   expect(tiles).toEqual([expect.stringMatching(/^(?:both\.png)+$/u), expect.stringMatching(/a\.png.*Not changed/u), expect.stringMatching(/b\.png.*Not changed/u)]);
+});
+
+it('says under an answer that it is sent and what it costs, also where the work began in the panel', async () => {
+  let tell: typeof send = () => undefined;
+  render(<AskFace begun={{ words: 'Add our number', files: null, run, pays: 'API key · about 2 cents, 20 at most', hears: (to) => { tell = to; } }} firstWish="" onClose={vi.fn()} road={road} />);
+  await act(async () => { await Promise.resolve(); });
+  act(() => { tell({ kind: 'started', who: 'Claude' }); tell({ kind: 'asks', question: 'Which number?' }); });
+  expect(screen.queryByText(/is sent/u)).toBeNull();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Your answer' }), { target: { value: '12' } });
+  expect(screen.getByText(/20 at most\. Your answer is sent/u)).toBeTruthy();
 });

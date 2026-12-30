@@ -5,7 +5,7 @@ import { oneLine } from './fileNames';
 import { isList, isPicture, namesOf } from './manyNames';
 import type { ProgramBoxAnswer, ProgramBoxResult } from './programBox';
 
-const plain = (words: string): string => ` ${words.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+const plain = (words: string): string => ` ${words.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim()} `;
 
 /** What the program called a file, and the given one it is. */
 export interface Named { readonly name: string; readonly from: string | null }

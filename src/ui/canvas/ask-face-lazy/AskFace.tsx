@@ -50,6 +50,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
   const [wish, setWish] = useState(firstWish), [files, setFiles] = useState(firstFiles), [added, setAdded] = useState(firstAdded), [pictures, setPictures] = useState(true), [showsSent, setShowsSent] = useState(false);
   /** Undefined while it is still looking. */
   const [sends, setSends] = useState<AskSends | null | undefined>(undefined), [cannot, setCannot] = useState<string | null>(null), [about, setAbout] = useState<string | null>(null);
+  const [begunPays, setBegunPays] = useState<string>(), pays = sends?.pays ?? begunPays;
   const [reply, setReply] = useState(''), [answered, setAnswered] = useState<ReadonlySet<number>>(new Set()), [left, setLeft] = useState(NONE), [trouble, setTrouble] = useState<string | null>(null), [saving, setSaving] = useState<string | null>(null), [closes, setCloses] = useState(false), /** Kept, and where it all went. */ [went, setWent] = useState<string | null>(null), [height, setHeight] = useState(0), [earlier, setEarlier] = useState(filesLeftBehind);
   const { phase, live, plan } = now, /** The open photo as it is right now, while nothing is asked yet. */ looksAt = useEditorStore(state => (phase === 'say' && !files ? state.document : null)), line = useSteadyLine(live), sources = useMemo(() => new Map((files ?? []).filter(isPhotoFile).map(file => [file.name, () => smallPhoto(file)])), [files]);
   const open = now.doubts.map((doubt, at) => ({ ...doubt, at })).filter(({ at }) => !answered.has(at)), places = phase === 'plans' ? plan?.places ?? live.places : live.places, isDone = phase === 'done', hasTable = went === null && (live.tiles.length > 0 || (isDone && now.fresh.length > 0));
@@ -62,7 +63,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
     if (!begun) return undefined;
     let isHere = true;
     // A moment later, for the same reason.
-    queueMicrotask(() => { if (!isHere || run.current) return; run.current = begun.run; setWish(begun.words); setFiles(begun.files); setShowsSent(false); setAbout(begun.files ? null : useEditorStore.getState().document?.id ?? null); begun.hears(send); onBegun?.(); });
+    queueMicrotask(() => { if (!isHere || run.current) return; run.current = begun.run; setBegunPays(begun.pays); setWish(begun.words); setFiles(begun.files); setShowsSent(false); setAbout(begun.files ? null : useEditorStore.getState().document?.id ?? null); begun.hears(send); onBegun?.(); });
     return () => { isHere = false; };
   }, [begun, onBegun, send]);
   const standsUnsaid = unsaid.current.wish;
@@ -99,7 +100,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
   }, [closes, host, phase]);
 
   const again = () => { setReply(''); setAnswered(new Set()); setLeft(NONE); setTrouble(null); setCloses(false); };
-  const back = () => { run.current?.drop(); run.current = null; again(); send(null); };
+  const back = () => { run.current?.drop(); run.current = null; setBegunPays(undefined); again(); send(null); };
   /** One step back, from a price or a question: to what is in hand, or else to the words. */
   const aside = () => { if (!run.current?.holds()) { back(); return; } setReply(''); send({ kind: 'agreed' }); run.current.stop(); };
   const toEarlier = () => { const refusal = onEarlier?.(wish.trim()) ?? null; if (refusal !== null) { setTrouble(refusal); return; } wasGiven.current = true; run.current?.drop(); run.current = null; onClose(false); };
@@ -144,6 +145,8 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
       <button className={reply.trim() === '' ? BUTTON_SECONDARY : BUTTON_ASK} disabled={reply.trim() === ''} onClick={act} type="button">{button}</button>
     </div>
   );
+  /** What a reply sends and costs, said before it goes. */
+  const goes = reply.trim() === '' ? '' : `${pays === undefined ? '' : `${pays}. `}${phase === 'asks' ? COPY.answerGoes : COPY.goesAlong}`;
   // Escape goes one step back wherever the keyboard stands in it: on the bar, in the close look, on the files.
   const escape = (event: KeyboardEvent) => { if (event.key !== 'Escape') return; event.stopPropagation(); event.preventDefault(); if (closes) setCloses(false); else close(); };
   return <div className="contents" onKeyDown={escape}>{createPortal(<>
@@ -163,7 +166,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
           <button aria-label={COPY.close} className={BUTTON_ICON} onClick={() => onClose(false)} type="button"><X aria-hidden="true" className="h-3.5 w-3.5" /></button>
         </div>
         <div className="flex items-center gap-2">
-          <p className={`${SMALL} min-w-0 flex-1 text-secondary`} role="status">{sends === undefined ? COPY.looking : sends === null ? cannot ?? COPY.nobody : <>{sends.pays === undefined ? null : <span className="numeric block font-medium text-primary">{sends.pays}</span>}{sends.short} <button aria-expanded={showsSent} className="focus-ring rounded underline underline-offset-2 hover:text-primary" onClick={() => setShowsSent(shows => !shows)} type="button">{COPY.showSent}</button></>}{onOlder ? <> <button className="focus-ring rounded underline underline-offset-2 hover:text-primary" onClick={() => onOlder(wish.trim())} type="button">{COPY.older}</button></> : null}</p>
+          <p className={`${SMALL} min-w-0 flex-1 text-secondary`} role="status">{sends === undefined ? COPY.looking : sends === null ? cannot ?? COPY.nobody : <>{sends.pays === undefined ? null : <span className="numeric block font-medium text-primary">{sends.pays}</span>}{sends.short(pictures || sends.needsPictures === true)} <button aria-expanded={showsSent} className="focus-ring rounded underline underline-offset-2 hover:text-primary" onClick={() => setShowsSent(shows => !shows)} type="button">{COPY.showSent}</button></>}{onOlder ? <> <button className="focus-ring rounded underline underline-offset-2 hover:text-primary" onClick={() => onOlder(wish.trim())} type="button">{COPY.older}</button></> : null}</p>
           {sends === null ? earlierButton : null}
           {added && !files ? <button aria-label={COPY.withoutImage(added.name)} className={`${BUTTON_SECONDARY} max-w-40`} onClick={() => setAdded(null)} title={COPY.withoutImage(added.name)} type="button"><span className="truncate">{added.name}</span><X aria-hidden="true" className="h-3 w-3 shrink-0" /></button> : null}
           <button className={BUTTON_SECONDARY} onClick={() => { if (files && !firstFiles) setFiles(null); else chooser.current?.click(); }} title={files && !firstFiles ? COPY.photo : undefined} type="button">{files ? <>{COPY.someFiles(files.length)}{firstFiles ? '…' : <X aria-hidden="true" className="h-3 w-3" />}</> : COPY.files}</button>
@@ -189,8 +192,8 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
           <button className={BUTTON_ASK_LARGE} onClick={agree} type="button">{plan.offer ? plan.offer.yes : plan.files !== undefined && plan.mostUsd <= 0 ? COPY.doAll(plan.files + live.tiles.length) : COPY.send}</button>
         </div>
       ) : null}
-      {phase === 'plans' && plan?.files !== undefined ? field(COPY.still, COPY.send, () => still(reply)) : null}
-      {phase === 'asks' ? <><p className={LINE} role="status">{live.line}</p>{field(COPY.answer, COPY.send, () => still(reply))}</> : null}
+      {phase === 'plans' && plan?.files !== undefined ? <>{field(COPY.still, COPY.send, () => still(reply))}{goes === '' ? null : <p className={`numeric ${SMALL} text-secondary`}>{goes}</p>}</> : null}
+      {phase === 'asks' ? <><p className={LINE} role="status">{live.line}</p>{field(COPY.answer, COPY.send, () => still(reply))}{goes === '' ? null : <p className={`numeric ${SMALL} text-secondary`}>{goes}</p>}</> : null}
       {phase === 'ended' ? <div className="flex items-center gap-2"><p className="min-w-0 flex-1 text-[13px] leading-[18px]" role="status">{live.line}{COPY.paid(now) ? <span className={`numeric ${SMALL} block text-secondary`}>{COPY.paid(now)}</span> : null}{trouble ? <span className="block" role="alert">{trouble}</span> : null}</p>{live.end === 'gave up' ? earlierButton : null}<button className={BUTTON_SECONDARY} data-ask-face-first="true" onClick={back} type="button">{COPY.again}</button></div> : null}
       {isDone && closes && went === null ? <div className="flex items-center gap-2"><p className={`${LINE} flex-1`} role="alert">{trouble ?? COPY.notKept}</p><button className={BUTTON_SECONDARY} onClick={throwAway} type="button">{COPY.throwAway}</button><button className={BUTTON_PRIMARY} data-ask-face-first="true" onClick={() => setCloses(false)} type="button">{COPY.back}</button></div> : null}
       {went !== null ? <div className="flex items-center gap-2"><p className={`${LINE} flex-1`} role="status">{went}</p><button className={BUTTON_PRIMARY} data-ask-face-first="true" onClick={() => onClose(true)} type="button">{COPY.okay}</button></div> : null}
@@ -205,7 +208,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
         {field(COPY.still, COPY.send, () => still(reply))}
         {trouble ? <p className="text-[13px] leading-[18px]" role="alert">{trouble}</p> : null}
         {COPY.paid(now) || reply.trim() !== '' || live.text !== '' ? <div className={`${SMALL} flex items-start gap-3 text-secondary`}>
-          <p className="numeric flex-1">{[COPY.paid(now), reply.trim() === '' ? '' : `${sends?.pays === undefined ? '' : `${sends.pays}. `}${COPY.goesAlong}`].filter(Boolean).join(' ')}</p>
+          <p className="numeric flex-1">{[COPY.paid(now), goes].filter(Boolean).join(' ')}</p>
           {live.text === '' ? null : <details className="max-w-full open:w-full"><summary className="focus-ring cursor-pointer rounded text-right hover:text-primary">{COPY.program}</summary><pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-inset p-2 font-mono text-[11px] [overflow-wrap:anywhere]">{live.text}</pre></details>}
         </div> : null}
       </> : null}

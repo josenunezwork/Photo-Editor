@@ -3,6 +3,7 @@
  * like the picture the file holds: then the font, the size and the place are known, not guessed.
  */
 import type { KitFolder, Lettering } from './folder';
+import { piecesOf } from './lineBreaks';
 import { blankPicture, cut, inkBox, readColor, type Box, type Picture } from './pictures';
 
 export interface WordStyle { readonly font: string; /** In pixels on the canvas. */ readonly size: number; readonly color: string; /** Pixels from one line to the next. */ readonly leading: number; /** Thousandths of the size. */ readonly tracking: number; readonly isCaps: boolean; readonly isStruck: boolean; readonly isUnderlined: boolean; readonly bold: boolean; readonly italic: boolean; readonly raised: number }
@@ -15,10 +16,12 @@ export interface Wording {
 export interface Drawn { readonly picture: Picture; /** The size of the letters, as a share of what it was. */ readonly scale: number; /** The words, with the breaks that were put in. */ readonly text: string; /** What the fonts have no letters for: another font drew it. */ readonly lacking: readonly { readonly font: string; readonly letters: string }[] }
 
 const WEIGHTS: Readonly<Record<string, number>> = { thin: 100, hairline: 100, extralight: 200, ultralight: 200, light: 300, regular: 400, roman: 400, book: 400, normal: 400, medium: 500, semibold: 600, demibold: 600, demi: 600, bold: 700, extrabold: 800, ultrabold: 800, heavy: 800, black: 900 };
+/** How this Mac's Japanese fonts are called in a file, and as a family. */
+const FAMILIES: Readonly<Record<string, string>> = { HiraKakuPro: 'Hiragino Kaku Gothic Pro', HiraKakuProN: 'Hiragino Kaku Gothic ProN', HiraMaruPro: 'Hiragino Maru Gothic Pro', HiraMaruProN: 'Hiragino Maru Gothic ProN', HiraMinPro: 'Hiragino Mincho Pro', HiraMinProN: 'Hiragino Mincho ProN' };
 /** 'TimesNewRomanPS-BoldItalicMT' → Times New Roman, 700, slanted. Null for cuts that a family and a weight do not name. */
 export function familyOf(font: string): { family: string; weight: number; italic: boolean } | null {
-  const [name = '', cutName = ''] = font.replace(/(?:PS)?MT$/u, '').split('-'), italic = /(?:italic|oblique|it)$/iu.test(cutName), weight = WEIGHTS[cutName.replace(/(?:italic|oblique|it)$/iu, '').toLowerCase() || 'regular'];
-  return weight === undefined ? null : { family: name.replace(/PS$/u, '').replace(/(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/gu, ' '), weight, italic };
+  const [name = '', cutName = ''] = font.replace(/(?:PS)?MT$/u, '').split('-'), italic = /(?:italic|oblique|it)$/iu.test(cutName), own = /^W(\d)$/u.exec(cutName)?.[1], weight = own === undefined ? WEIGHTS[cutName.replace(/(?:italic|oblique|it)$/iu, '').toLowerCase() || 'regular'] : Math.max(100, Number(own) * 100);
+  return weight === undefined ? null : { family: FAMILIES[name] ?? name.replace(/PS$/u, '').replace(/(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/gu, ' '), weight, italic };
 }
 
 /** How much is painted around each pixel, three by three: letters set half a pixel further on look alike in it. */
@@ -89,10 +92,11 @@ class Setter {
       if (this.boxWidth === null) add(start, start + part.length);
       else {
         let from = 0, last = 0;
-        for (const { 0: word, index } of part.matchAll(/\S+/gu)) {
-          const end = index + word.length;
+        let index = 0;
+        for (const piece of piecesOf(part, true)) {
+          const end = index + piece.trimEnd().length;
           if (last > from && this.piecesOf(part.slice(from, end), of.slice(start + from, start + end), scale).width > this.boxWidth + 0.5) { add(start + from, start + last); from = index; }
-          last = end;
+          last = end; index += piece.length;
         }
         add(start + from, start + part.length);
       }
@@ -130,8 +134,11 @@ class Setter {
 /** The evenest places for one break. */
 function broken({ of, text }: Styled, wide: (one: Styled) => number): Styled | null {
   let best: Styled | null = null, least = Infinity;
-  for (const { index } of text.matchAll(/ +/gu)) {
-    const one = { of, text: `${text.slice(0, index)}\n${text.slice(index + 1)}` }, width = wide(one);
+  let index = 0;
+  for (const piece of piecesOf(text).slice(0, -1)) {
+    index += piece.length;
+    // The break takes the place of a space, or one of its own.
+    const isSpace = /\s$/u.test(piece), one = isSpace ? { of, text: `${text.slice(0, index - 1)}\n${text.slice(index)}` } : { of: [...of.slice(0, index), of[index - 1]!, ...of.slice(index)], text: `${text.slice(0, index)}\n${text.slice(index)}` }, width = wide(one);
     if (width < least) { least = width; best = one; }
   }
   return best;

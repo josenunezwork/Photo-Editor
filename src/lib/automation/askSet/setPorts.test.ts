@@ -6,6 +6,7 @@ import type { cutOut } from '@/lib/automation/cutTool/cutOut';
 import { knowCut, type KnowAsk } from './knowCut';
 import { packCut, unpackCut } from './keptCuts';
 import type { KnownPhoto } from './photoFacts';
+import { CUT, TOLD, wrapped } from './kit';
 import { setPorts, type SetHands } from './setPorts';
 import { Unanswered, type SetAsk } from './types';
 
@@ -78,4 +79,10 @@ it('asks a question that got no answer once more, and ends when nothing is answe
   expect(said).toEqual([true, true, true, true, true, false]);
   asks = 0;
   await expect(says(() => { asks += 1; return Promise.reject(new Error('The Claude plan is used up for now.')); }).ask(one, signal)).rejects.toThrow('used up'); expect(asks).toBe(1);
+});
+it('shows a program of a set its photo alone, and not what the app lays beside it for its own helpers', async () => {
+  const files = Object.assign(['photo/mug.jpg', CUT, TOLD], { photos: ['photo/mug.jpg', CUT] }), seen: unknown[] = [];
+  const program = new Function('files', 'readText', 'newFile', 'answer', 'saveFile', 'savePicture', 'show', `return (async () => { ${wrapped('show([...files], [...files.photos]);')} })();`) as (...given: unknown[]) => Promise<void>;
+  await program(files, () => Promise.resolve('{}'), () => null, () => undefined, () => undefined, () => undefined, (...all: unknown[]) => { seen.push(...all); });
+  expect(seen).toEqual([['photo/mug.jpg'], ['photo/mug.jpg']]);
 });

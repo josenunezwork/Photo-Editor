@@ -122,6 +122,8 @@ export interface LeavingOut {
   readonly suspect?: () => string | null;
   /** False while a model writes the program: a mistake goes back to it, and is not blamed on a file. */
   readonly searches?: boolean;
+  /** What the program needs beside each file (`helpersIn`): never tried without, and no proof that it can do a file. */
+  readonly helpers?: ReadonlySet<string>;
   readonly onLeaveOut?: (names: readonly string[]) => void;
   /** Hears of a file that can be read, but at which the program stops. */
   readonly onStoppedAt?: (name: string) => void;
@@ -133,10 +135,11 @@ export interface LeavingOut {
  * more round, and are not ten new beginnings. A file is to blame only when the program can do another one: a mistake in the
  * program stays its own.
  */
-export async function leavingOutUnread<T>(names: readonly string[], unread: ReadonlySet<string>, run: (names: readonly string[]) => Promise<T>, { onLeaveOut, onStoppedAt, readRest, searches = true, suspect }: LeavingOut = {}): Promise<T> {
+export async function leavingOutUnread<T>(names: readonly string[], unread: ReadonlySet<string>, run: (names: readonly string[]) => Promise<T>, { helpers = new Set(), onLeaveOut, onStoppedAt, readRest, searches = true, suspect }: LeavingOut = {}): Promise<T> {
   let left = names, hasWorked = false;
   const isMistake = (error: unknown): boolean => error instanceof ProgramBoxError && error.code === 'program';
-  const stopsAt = async (some: readonly string[]): Promise<boolean> => { try { await run(some); hasWorked = true; return false; } catch (error) { if (isMistake(error)) return true; throw error; } };
+  const stops = async (some: readonly string[]): Promise<boolean> => { try { await run(some); hasWorked ||= !some.every(name => helpers.has(name)); return false; } catch (error) { if (isMistake(error)) return true; throw error; } };
+  const stopsAt = async (some: readonly string[]): Promise<boolean> => { const all = left.filter(name => some.includes(name) || helpers.has(name)); return await stops(some) && (all.length === some.length || all.length === left.length || await stops(all)); };
   /** The first bad one of some at which the program has just stopped; null when none of them is to blame. */
   const badIn = async (some: readonly string[]): Promise<string | null> => {
     const known = some.find(name => unread.has(name));
@@ -148,7 +151,7 @@ export async function leavingOutUnread<T>(names: readonly string[], unread: Read
       isSure = await stopsAt(half);
       group = isSure ? half : group.slice(half.length);
     }
-    const [bad] = group, other = left.find(name => name !== bad);
+    const [bad] = group, other = left.find(name => name !== bad && !helpers.has(name));
     if (!isSure && !await stopsAt(group)) return null;
     if (!hasWorked && (other === undefined || await stopsAt([other]))) return null;
     onStoppedAt?.(bad!);

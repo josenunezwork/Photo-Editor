@@ -11,6 +11,7 @@ import { NoAnswer, NotSent, type Box, type Pixels, type Size } from '@/lib/autom
 import type { PhotoTool, PictureRef } from '@/lib/automation/programBox/kit/photoTools';
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
+import { isOver } from '@/lib/automation/askDesk/isOver';
 import { isRecord } from '@/lib/guards';
 
 import { boughtIn, mayBeOne, type BoughtOutline } from './boughtOutlines';
@@ -157,6 +158,9 @@ const usedUp = ({ pictures, usd }: typeof AGREED, isPlan: boolean): string => `T
 const costOf = (error: unknown): number | null => (error instanceof NotSent ? 0 : isRecord(error) && typeof error.usd === 'number' ? error.usd : null);
 const isLost = (error: unknown): boolean => isRecord(error) && error.isLost === true;
 
+/** So many pictures can be begun with this money: before each the full hold must be free, as at the gate itself, so that nobody says yes to one that is then refused. */
+const roomFor = (usd: number): number => Math.floor((usd - PICTURE_HOLD_USD) / PICTURE_USD + 1e-6) + 1;
+
 /**
  * The one gate before a picture is paid, for a drawing and for the edge of a cut-out alike. The steps of a round wait here until
  * each of them has come to the gate or to its end: then one card names all that is about to leave, and its yes is for that alone.
@@ -167,7 +171,7 @@ function gateFor({ agree, agreed = AGREED, memory: { paid }, onSpent, ports, sig
   const waiting: { readonly what: Paying; readonly go: (no: Error | null) => void }[] = [], forRoom: (() => void)[] = [], { paint } = ports;
   let busy = steps;
   const ask = async (): Promise<void> => {
-    const all = waiting.splice(0), fits = all.slice(0, Math.max(0, Math.min(agreed.pictures - paid.pictures, isPlan ? Infinity : Math.floor((agreed.usd - paid.usd) / PICTURE_USD + 1e-6))));
+    const all = waiting.splice(0), fits = all.slice(0, Math.max(0, Math.min(agreed.pictures - paid.pictures, isPlan ? Infinity : roomFor(agreed.usd - paid.usd))));
     busy += all.length;
     let no: Error | null = null;
     try {
@@ -205,13 +209,13 @@ function gateFor({ agree, agreed = AGREED, memory: { paid }, onSpent, ports, sig
           const usd = costOf(error) ?? price;
           paid.usd += usd;
           // One that went out on the plan counts, though it cost no money.
-          if (isPlan ? costOf(error) === 0 && error instanceof NoAnswer && !isLost(error) : usd === 0) paid.pictures -= 1;
+          if (isOver(error) || (isPlan ? costOf(error) === 0 && error instanceof NoAnswer && !isLost(error) : usd === 0)) paid.pictures -= 1;
           if (costOf(error) === null) paid.guessed.set(key, usd); else if (isRecord(error) && error.isGuess === true) paid.guessed.set(`${key} ${paid.pictures.toString()}`, usd);
           if (error instanceof Error && 'isRefusal' in error) paid.refusal = error.message;
           // Asked anew, and that needs a yes of its own.
           if (isLost(error) && paid.refusal === null && !stop.aborted) continue;
           // A reply that cannot be used is no end of the job: its writer hears of it, like of one that never came.
-          throw stop.aborted || error instanceof NoAnswer ? error : Object.assign(new NoAnswer(error instanceof Error ? error.message : String(error)), { usd, ...(error instanceof Error && 'isRefusal' in error ? { isRefusal: true } : {}) });
+          throw stop.aborted || isOver(error) || error instanceof NoAnswer ? error : Object.assign(new NoAnswer(error instanceof Error ? error.message : String(error)), { usd, ...(error instanceof Error && 'isRefusal' in error ? { isRefusal: true } : {}) });
         } finally { paid.held -= 1; tell(); for (const go of forRoom.splice(0)) go(); }
       }
     } }),

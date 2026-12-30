@@ -1,4 +1,5 @@
 /** Takes away exactly what a mask covers: the light of the ground runs through from rim to rim, and the ground's own grain lies on it. For letters, lines and small marks on any ground, and for larger things on a soft one. */
+import { CLEAR } from './clearGround';
 import type { Box, Picture } from './pictures';
 
 /** Beside letters a photo holds the ringing of its JPEG and a sharpened rim, lighter than the ground: so many pixels more go along. */
@@ -71,24 +72,28 @@ function grainOf(rest: Plane, known: Uint8Array, width: number, height: number):
   return out;
 }
 
-/** The photo without what `cover` holds, 0 to 255 for each of its pixels;  */
-export function clearCover(photo: Picture, cover: Uint8Array, box: Box): Picture {
-  const left = Math.max(0, box.left - ROOM), top = Math.max(0, box.top - ROOM), right = Math.min(photo.width, box.right + ROOM), bottom = Math.min(photo.height, box.bottom + ROOM), width = right - left, height = bottom - top, known = new Uint8Array(width * height).fill(1), color = new Float32Array(width * height * 3), at = (p: number): number => (Math.floor(p / width) + top) * photo.width + p % width + left;
-  for (let p = 0; p < known.length; p += 1) {
+/** The photo without what `cover` holds, 0 to 255 for each of its pixels; what `kept` holds stays to the pixel, and is no ground to go by. */
+export function clearCover(photo: Picture, cover: Uint8Array, box: Box, kept: Uint8Array | null = null): Picture {
+  const left = Math.max(0, box.left - ROOM), top = Math.max(0, box.top - ROOM), right = Math.min(photo.width, box.right + ROOM), bottom = Math.min(photo.height, box.bottom + ROOM), width = right - left, height = bottom - top, goes = new Uint8Array(width * height), color = new Float32Array(width * height * 3), at = (p: number): number => (Math.floor(p / width) + top) * photo.width + p % width + left;
+  for (let p = 0; p < goes.length; p += 1) {
     const q = at(p);
     for (let c = 0; c < 3; c += 1) color[p * 3 + c] = photo.data[q * 4 + c]!;
-    if (cover[q]! >= 40) for (let v = -MORE; v <= MORE; v += 1) for (let u = -MORE; u <= MORE; u += 1) { const x = p % width + u, y = Math.floor(p / width) + v; if (x >= 0 && y >= 0 && x < width && y < height) known[y * width + x] = 0; }
+    if (cover[q]! >= 40) for (let v = -MORE; v <= MORE; v += 1) for (let u = -MORE; u <= MORE; u += 1) { const x = p % width + u, y = Math.floor(p / width) + v; if (x >= 0 && y >= 0 && x < width && y < height) goes[y * width + x] = 1; }
   }
-  const ground = known.reduce((sum, is) => sum + is, 0);
-  if (ground < known.length * 0.05) throw new Error('clear(photo, mask): that mask leaves no ground around it to go on with.');
-  const from: Level = { width, height, color, known }, even: Level = { width, height, color: smooth(from, SOFT), known }, rest = new Float32Array(color.length);
+  const isKept = (p: number): boolean => kept !== null && kept[at(p)]! >= CLEAR, seen = (p: number): number => photo.data[at(p) * 4 + 3]!, bare = Uint8Array.from(goes, (is, p) => Number(!is && !isKept(p)));
+  if (bare.reduce((sum, is) => sum + is, 0) < bare.length * 0.05) throw new Error('clear(photo, mask): that mask leaves no ground around it to go on with.');
+  // Clear ground goes on as clear ground, and the color under it is none.
+  const known = bare.map((is, p) => Number(is && seen(p) >= CLEAR)), from: Level = { width, height, color, known }, even: Level = { width, height, color: smooth(from, SOFT), known }, rest = new Float32Array(color.length), alpha = Array.from(goes.keys()).some((p) => seen(p) < 255) ? Float32Array.from({ length: color.length }, (_, n) => seen(Math.floor(n / 3))) : null;
   for (let p = 0; p < known.length; p += 1) if (known[p]) for (let c = 0; c < 3; c += 1) rest[p * 3 + c] = color[p * 3 + c]! - even.color[p * 3 + c]!;
   run(even);
+  if (alpha) run({ width, height, color: alpha, known: bare });
   const grain = grainOf(rest, known, width, height), data = new Uint8ClampedArray(photo.data);
-  for (let p = 0; p < known.length; p += 1) {
-    // One pixel soft at the rim.
-    const x = p % width, isNear = known[p] && ((x > 0 && !known[p - 1]) || (x < width - 1 && !known[p + 1]) || (p >= width && !known[p - width]) || (p + width < known.length && !known[p + width])), share = known[p] ? (isNear ? 0.4 : 0) : 1;
-    if (share) for (let c = 0; c < 3; c += 1) { const q = at(p) * 4 + c; data[q] = photo.data[q]! * (1 - share) + (even.color[p * 3 + c]! + (known[p] ? rest[p * 3 + c]! : grain[p * 3 + c]!)) * share; }
+  for (let p = 0; p < goes.length; p += 1) {
+    if (!goes[p] || isKept(p)) continue;
+    const q = at(p) * 4;
+    if (alpha && alpha[p * 3]! < CLEAR) { data.fill(0, q, q + 4); continue; }
+    for (let c = 0; c < 3; c += 1) data[q + c] = even.color[p * 3 + c]! + grain[p * 3 + c]!;
+    if (alpha) data[q + 3] = alpha[p * 3]!;
   }
   return { ...photo, data };
 }

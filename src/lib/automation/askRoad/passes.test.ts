@@ -166,6 +166,15 @@ it('begins no picture that could take the wish past its limit, however many sent
   expect([memory.paid.usd <= 0.5 + 1e-9, paint.mock.calls.length, most > 1]).toEqual([true, 5, true]);
 });
 
+it('asks for no yes to a picture that its limit would refuse right after', async () => {
+  for (const [usd, asked] of [[0.42, 0], [0.4, 1]] as const) {
+    const memory = newMemory(), paint = paid(), agree = vi.fn(() => Promise.resolve(true));
+    Object.assign(memory.paid, { pictures: 5, usd });
+    await runInPasses(TWO.replace(/, done = .*?\}\)/u, ', done = one'), job({ memory, imagine: vi.fn(paying), ports: { paint } as never, agree })).catch(() => null);
+    expect([agree.mock.calls.length, paint.mock.calls.length]).toEqual([asked, asked]);
+  }
+});
+
 it('counts nothing for what never left, and a stopped picture once', async () => {
   const memory = newMemory(), ONE = TWO.replace(/, done = .*?\}\)/u, ', done = one'), stop = new AbortController(), spent: number[] = [];
   const refused = vi.fn(() => Promise.reject(Object.assign(new NoAnswer('The engine is not running.'), { usd: 0 })));
@@ -177,6 +186,14 @@ it('counts nothing for what never left, and a stopped picture once', async () =>
   const last = goingOn(next);
   await runInPasses(ONE, job({ memory: last, imagine: vi.fn(paying), ports: { paint: paid() } as never, onSpent: (usd) => { spent.push(Math.round(usd * 100)); } }));
   expect([Math.round(next.paid.usd * 100), spent]).toEqual([7, [6]]);
+});
+
+it('ends at once when the photo has changed before a picture leaves, counts none, and lets whoever called know why', async () => {
+  for (const by of [undefined, 'agy']) {
+    const memory = newMemory(), gone = Object.assign(new Error('changed'), { code: 'changed', usd: 0 }), ONE = TWO.replace(/, done = .*?\}\)/u, ', done = one');
+    await expect(runInPasses(ONE, job({ memory, imagine: vi.fn(paying), ports: { paint: () => Promise.reject(gone), by } as never }))).rejects.toBe(gone);
+    expect(memory.paid).toMatchObject({ pictures: 0, usd: 0 });
+  }
 });
 
 it('asks no more once the image model draws nothing for anybody, and asks anew with the next sentence', async () => {

@@ -27,7 +27,7 @@ const SMALL = 640, ON_SHEET = 2, ON_GLANCE = 8, /** On the sheet for the writer;
 /** So many that come back are first done by a mended program, and only what is still wrong then goes to the desk one by one. */
 const SEVERAL = 4;
 /** What one piece of the work may take: the writing, the program mended for those that came back, and one photo that is still not right. */
-export const ONCE_LIMITS = { write: { usd: 3, ms: 20 * 60_000, steps: 40 }, again: { usd: 1.5, ms: 10 * 60_000, steps: 20 }, mend: { usd: 0.6, ms: 6 * 60_000, steps: 14 } } as const;
+export const ONCE_LIMITS = { write: { usd: 3, ms: 20 * 60_000, steps: 40 }, again: { usd: 1.5, ms: 10 * 60_000, steps: 20 }, mend: { usd: 1, ms: 8 * 60_000, steps: 18 } } as const;
 
 type DeskWork = Pick<DeskTask, 'agree' | 'clear' | 'cutOut' | 'eyes' | 'imagine' | 'model' | 'page' | 'ports' | 'stronger' | 'talk'>;
 export interface OnceHands extends Pick<SetPorts, 'record'> {
@@ -49,21 +49,23 @@ export interface OnceHands extends Pick<SetPorts, 'record'> {
 }
 
 const GLANCE_PAGE = `You are the last pair of eyes before a small shop puts its photos up. One program did the same work on every photo of a set. Each sheet shows pairs with their number: left the shop's photo, right the finished picture.
-Go through ALL pairs one by one. Along the whole outline of the thing, its foot, each opening, the part that was to change: is anything of the old ground or the old color left on, anything missing, bitten off or spilled over, anything changed that the shop did not name? Does it look like the others of its set?
-Send back what a strict owner would send back when they see it as large as here. What the photo itself shows is no fault, and neither is a taste. A program may be unsure of some and say why: see for yourself whether it is so.
-Answer with one JSON object alone: {"back": [{"n": 3, "why": "in at most 15 words what is wrong and where"}]}, with an empty list when all are right.`;
+First read off the wish everything it names: what must go, what must change and into what, what must stay. Then go through ALL pairs one by one and hold the right picture against the left, for exactly these.
+- What must go: find on the left all that belongs to it, also where it is clear, pale, thin or half hidden: whatever carries, holds, props or touches the thing from below, behind or the side, with its edges, its foot and what shines through it. Then look at the same places on the right. Any part of it that is still there sends the photo back, however small or clear, and so does a hole or a flat cut where it was.
+- What must change: is all of it changed, up to its outline and into each opening, and nothing beside it?
+- What must stay: is anything of the thing missing, bitten off, filled in or painted over? Is anything changed that the wish does not name? Does it look like the others of its set?
+Send back what a strict owner would send back. What the photo itself shows and the wish does not name is no fault, and neither is a taste. A program may be unsure of some and say why: see for yourself whether it is so.
+Answer with one JSON object alone, with one entry for EVERY pair: {"pairs": [{"n": 1, "was": "in at most 8 words what of the named is on the left, and where", "now": "in at most 8 words what is in that place on the right", "back": "in at most 15 words what is wrong and where, or empty when it is right"}]}`;
 
 const madeBy = async (print: string, program: string): Promise<string> => hashOf(`once ${MADE_BY.toString()}`, print, program);
 const inParts = <T>(all: readonly T[], most: number): T[][] => Array.from({ length: Math.ceil(all.length / most) }, (_, n) => all.slice(n * most, (n + 1) * most));
-/** The numbers that are sent back; null when it is no answer. */
-export function backIn(text: string, count: number): Map<number, string> | null {
+/** What is said of each pair, '' where it is right. A pair that is not spoken of is not in it: nobody has looked there. */
+export function verdictsIn(text: string, count: number): Map<number, string> {
   const from = text.indexOf('{'), to = text.lastIndexOf('}');
-  if (from < 0 || to < from) return null;
   try {
-    const said: unknown = JSON.parse(text.slice(from, to + 1));
-    if (!isRecord(said) || !Array.isArray(said.back)) return null;
-    return new Map(said.back.flatMap((one: unknown): [number, string][] => { const n = isRecord(one) ? Number(one.n) : Number(one); return Number.isInteger(n) && n >= 1 && n <= count ? [[n, isRecord(one) && typeof one.why === 'string' ? one.why.trim().slice(0, 160) : 'it is not right']] : []; }));
-  } catch { return null; }
+    const said: unknown = JSON.parse(text.slice(Math.max(from, 0), to + 1));
+    if (!isRecord(said) || !Array.isArray(said.pairs)) return new Map();
+    return new Map(said.pairs.flatMap((one: unknown): [number, string][] => { const n = isRecord(one) ? Number(one.n) : NaN; return isRecord(one) && typeof one.back === 'string' && Number.isInteger(n) && n >= 1 && n <= count ? [[n, one.back.trim().slice(0, 160)]] : []; }));
+  } catch { return new Map(); }
 }
 
 /** For a person, on a small tile: the first of it, in whole sentences. */
@@ -178,9 +180,9 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
     if (!pairs.length) return;
     const unsure = pairs.flatMap(({ name }, n) => { const why = [stands.get(name)!.doubt, odd.get(name)].filter(Boolean).join('; '); return why ? [`${(n + 1).toString()}: ${why.slice(0, 240)}`] : []; });
     const ask: ModelAsk = { for: 'steer', model: 'large', page: GLANCE_PAGE, words: `The shop had asked: “${words}”\n${countNoun(Math.ceil(pairs.length / ON_SHEET), 'sheet')}, ${countNoun(pairs.length, 'pair')} in all, numbered through.${unsure.length ? `\nNot sure of itself, or odd by measure:\n${unsure.join('\n')}` : ''}`, pictures: inParts(pairs, ON_SHEET).map((all, n) => pairsSheet(all.map(({ pair }) => pair), n * ON_SHEET)) };
-    let back: Map<number, string> | null = null;
-    for (let tries = 0; tries < 2 && !back; tries += 1) try { goesOn(); back = backIn((await work.ports.ask(tries ? { ...ask, words: `${ask.words}\nThe JSON alone, no word before or after it.` } : ask, signal)).text, pairs.length); } catch (error) { goesOn(); if (isOverPrice(error)) break; if (!(error instanceof NoAnswer)) throw error; }
-    if (back) for (const [n, { name }] of pairs.entries()) verdicts.set(name, back.get(n + 1) ?? '');
+    let seen = new Map<number, string>();
+    for (let tries = 0; tries < 2 && seen.size < pairs.length; tries += 1) try { goesOn(); const now = verdictsIn((await work.ports.ask(tries ? { ...ask, words: `${ask.words}\nThe JSON alone, no word before or after it, with an entry for each of the ${countNoun(pairs.length, 'pair')}.` } : ask, signal)).text, pairs.length); if (now.size > seen.size) seen = now; } catch (error) { goesOn(); if (isOverPrice(error)) break; if (!(error instanceof NoAnswer)) throw error; }
+    for (const [n, why] of seen) verdicts.set(pairs[n - 1]!.name, why);
   };
   const oddNow = async (): Promise<Map<string, string>> => oddOnesIn((await Promise.all([...stands].map(async ([name, { one }]) => { const small = await orGone(() => hands.small({ kept: one.made.kept }, SMALL)); return small ? [{ name, own: smallOf.get(name)!, small }] : []; }))).flat());
   // Photos that are alike stand on one sheet: there one that is not like the others shows.

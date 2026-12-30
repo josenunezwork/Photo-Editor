@@ -138,9 +138,10 @@ function recolorOnPhoto(photo: Named, thing: Named, color: string, whole?: Named
     for (let x = 0; x < own.width; x += 1) {
       const px = offsetX + x;
       if (px < 0 || px >= base.width) continue;
-      const from = (y * own.width + x) * 4, cover = own.data[from + 3]! / 255;
-      if (cover === 0) continue;
-      const to = (py * base.width + px) * 4;
+      const from = (y * own.width + x) * 4, to = (py * base.width + px) * 4, seen = base.data[to + 3]!;
+      if (own.data[from + 3] === 0 || seen === 0) continue;
+      // Of a pixel that is itself half clear, the color is all the thing's: only the share of what is there counts.
+      const cover = Math.min(1, own.data[from + 3]! / seen);
       for (let c = 0; c < 3; c += 1) out[to + c] = base.data[to + c]! + cover * (fresh.data[from + c]! - own.data[from + c]!);
     }
   }

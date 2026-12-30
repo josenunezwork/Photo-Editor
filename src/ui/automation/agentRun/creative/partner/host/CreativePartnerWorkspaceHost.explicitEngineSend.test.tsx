@@ -394,7 +394,7 @@ describe('the box of the panel with the new Ask on', () => {
   beforeEach(() => {
     Object.assign(road, { looks: 0, sent: [], wait: Promise.resolve() });
     askRoads.make = () => ({
-      sends: async () => { road.looks += 1; await road.wait; return { short: SHORT, full: () => SHORT, pictures: [new Uint8Array(1)], text: () => '' }; },
+      sends: async () => { road.looks += 1; await road.wait; return { short: () => SHORT, full: () => SHORT, pictures: [new Uint8Array(1)], text: () => '' }; },
       begin: (asked) => { road.sent.push(asked); return { leave: () => undefined } as never; },
     });
   });
