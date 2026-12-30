@@ -809,6 +809,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/programBox/kit/enlarge.ts',
     'src/lib/automation/programBox/kit/newGround.ts',
     'src/lib/automation/programBox/kit/photoTools.ts',
+    'src/lib/automation/programBox/kit/places.ts',
+    'src/lib/automation/programBox/kit/mainColor.ts',
     'src/lib/automation/programBox/kit/setting.ts',
     'src/lib/automation/programBox/kit/sheet.ts',
     'src/lib/automation/programBox/kit/standing.ts',

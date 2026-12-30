@@ -20,7 +20,7 @@ export function inRange(value: unknown, least: number, most: number, name: strin
 /** What was handed over instead of a picture, and how to come to one. */
 function whatItIs(value: unknown): string {
   if (value instanceof Promise) return 'a promise: put `await` before it';
-  if (Array.isArray(value)) return 'a list: take one of it, like list[0]';
+  if (Array.isArray(value)) return value.length === 4 && value.every((one) => typeof one === 'number') ? 'a place: cut(photo, {left, top, right, bottom}) gives the picture in it' : 'a list: take one of it, like list[0]';
   if (typeof value !== 'object' || value === null) return typeof value === 'string' ? `the text “${value.slice(0, 60)}”: read a file with await readPicture(name)` : String(value);
   const { data, height, picture, width, ...rest } = value as Record<string, unknown>;
   if (picture instanceof Function) return 'a layer: use layer.picture() or layer.draw()';

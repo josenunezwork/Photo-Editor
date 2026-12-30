@@ -3,6 +3,7 @@ import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
 import type { CutThing } from './photoTools';
 import { checkedPicture, inRange, type Picture } from './pictures';
+import { rememberLine } from './places';
 
 /** Of the longer side of the thing: so far from the line its edge may lie. Both sides are read in a strip three times as wide. */
 const OFF = 0.03, LEAST_OFF = 3;
@@ -88,5 +89,5 @@ export function traced(photo: Picture, name: string, points: unknown): CutThing 
   const out = new Uint8ClampedArray((right0 - left0) * (bottom0 - top0) * 4);
   for (let y = top0; y < bottom0; y += 1) out.set(pixels.subarray((y * width + left0) * 4, (y * width + right0) * 4), (y - top0) * (right0 - left0) * 4);
   const cutOff = ['left', 'top', 'right', 'bottom'].filter((one) => ends.has(one));
-  return { width: right0 - left0, height: bottom0 - top0, left: left + left0 + (atX || 0), top: top + top0 + (atY || 0), data: out, name: name.trim().slice(0, 60), foot: top + bottom0 + (atY || 0), cutOff };
+  return rememberLine({ width: right0 - left0, height: bottom0 - top0, left: left + left0 + (atX || 0), top: top + top0 + (atY || 0), data: out, name: name.trim().slice(0, 60), foot: top + bottom0 + (atY || 0), cutOff }, all, photo);
 }
