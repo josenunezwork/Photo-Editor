@@ -1840,6 +1840,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'editor-coach', match: 'exact', path: 'src/ui/canvas/editor-coach-lazy/editorGuardTypes.ts' },
   // Local segmentation uses exact reviewed entry modules. A filename or path
   // substring would let unrelated canvas code escape install caching unchecked.
+  // No model and no code of one: it asks the Mac app, for Ask's photo tools alone.
+  { chunk: 'menu-rare-ask-steps', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/desktopNativeSegmentation.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/subjectSelectionCanvas.ts' }, { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/subjectOneLayer.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/layerSubject.ts' },

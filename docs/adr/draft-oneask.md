@@ -29,6 +29,12 @@ result that is not wanted and a wish that failed were said in different words on
 - Photo tools take up to eight loose files. More of them get a program without the tools; put into a project they are a set.
 - The free finder is the Mac's own for a photo and the page's for a set. Both are the same model.
 
+## To be decided by the owner
+Kept rule 3 (ADR 0263) says that the Mac's own models answer only what a person does in the editor. A set now asks SAM, too,
+as its lane was told to. It is a person's own press on Send, and no saved Method and no job on a schedule can come this way;
+but the rule should name the exception. Its test does not see this, nor two older files: it searches with `\b`, which the git
+that Apple ships never matches. The test was left as it is.
+
 ## Turned down
 - **The set's own cut as a second opinion.** Two ways to cut are two places to mend. It stays only where it is asked for by
   name (an even ground, a solid thing) and where the tool gives nothing.
