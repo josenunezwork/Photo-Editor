@@ -30,6 +30,10 @@ describe('the first three of a large set', () => {
     const three = chooseFirstThree([...hard, easy[0]!], 'background');
     expect(three[2]).toEqual({ id: 'easy-0', reason: 'easy', hardest: false });
     expect(chooseFirstThree([...hard, easy[0]!], 'other').some(({ reason }) => reason === 'easy')).toBe(false);
+    // A photo without a small picture is shown too, but not in the easy one's place.
+    const withUnread = chooseFirstThree([...hard, easy[0]!, { id: 'unread', width: 0, height: 0, rgba: null }], 'background');
+    expect(withUnread.map(({ reason }) => reason).slice(1)).toEqual(['unread', 'easy']);
+    expect(withUnread[0]!.hardest).toBe(true);
   });
   it('starts with the photo that burns out first where the wish is brighter', () => {
     expect(chooseFirstThree([...easy.map((_, i) => picture(`mid-${i}`, [120, 120, 120], [90 + i, 60, 50])), picture('pale', [228, 228, 226], [210, 208, 204])], 'brighter')[0]!.id).toBe('pale');

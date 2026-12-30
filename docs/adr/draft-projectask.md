@@ -16,6 +16,14 @@ count and the thread's count disagreed. "Tell me which are doubtful" was read as
 - **The suggested look rests** while a set of Ask's is open in the project, and begins again after.
 - **The worker draws the full-size background at Keep**, with the same code as before (`askSetFullSizeFill.ts`), so the
   window stays free. Without a worker the page draws it itself.
+- **A set waits while another project or photo is open.** It goes on drafting, unseen, and stands there on return. The rule
+  that says which place a set belongs to (`judgeAskSet`) is unchanged; `askSetLeftBehind` only says that such a set may wait.
+  A set whose work goes to the image engine still stops at once, as before. A new wish elsewhere is answered with where Ask
+  is still working, never by dropping the drafts.
+- **During a Keep the list of projects stays in reach.** A press on a project's card goes through, nothing else there does.
+- **Two drafts at a time** in a large set, where no photo leans on another (`SET_LANES`). The drafts are the same as one at a time.
+- **One of the first three is an easy one** when the wish is a new background, so the person sees the usual result too.
+- **Closing the window asks first** from ten unkept drafts on. Unkept drafts are held in memory only and do not survive it.
 
 ## Not chosen
 A second set beside the first for the photos in doubt: it would have had its own Keep and its own Undo.

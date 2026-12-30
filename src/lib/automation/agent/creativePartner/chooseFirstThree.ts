@@ -143,7 +143,9 @@ export function chooseFirstThree(pictures: readonly SmallPicture[], kind: SetWis
       chosen.push({ id: next.id, hardest: taken.length === 1, reason: chosen.some(one => one.reason === reason) ? 'unlike-others' : reason });
     }
   }
-  if (unread.length > 0) chosen.splice(chosen.length === 3 ? 2 : chosen.length, 1, { id: unread[0]!.id, reason: 'unread', hardest: chosen.length === 0 });
+  // It takes the last place, or the middle one where the last is the easy photo that shows what the wish looks like.
+  const place = chosen.length < 3 ? chosen.length : chosen[2]!.reason === 'easy' ? 1 : 2;
+  if (unread.length > 0) chosen.splice(place, 1, { id: unread[0]!.id, reason: 'unread', hardest: chosen.length === 0 });
   for (const { id } of unread.slice(1)) if (chosen.length < 3) chosen.push({ id, reason: 'unread', hardest: false });
   return chosen;
 }

@@ -1,5 +1,5 @@
 import { ASK_SET_DOUBT_COPY } from '@/ui/projects/askSetDoubts';
-import { AlignVerticalJustifyCenter, ArrowDownToLine, ArrowUpToLine, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { AlignVerticalJustifyCenter, ArrowDownToLine, ArrowUpToLine, ChevronLeft, ChevronRight, LayoutGrid, X } from 'lucide-react';
 import * as Popover from '@radix-ui/react-popover';
 import { lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from 'react';
 import { ProgressFill } from '@/ui/primitives/ProgressFill';
@@ -37,7 +37,7 @@ import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectMo
 import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
 import { askSetProgress, askSetTileRuns, canKeepSetTile, countAskSetOutcomes, isReadySetDraft, needsSetProductChoice, type AskSetTileRun } from './askSetProgress';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
-import { BUTTON_DANGER, BUTTON_GHOST, BUTTON_GHOST_WRAPPING, BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
+import { BUTTON_DANGER, BUTTON_GHOST, BUTTON_GHOST_WRAPPING, BUTTON_ICON, BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { ASK_HEADER_ICON_CLASS } from './AskHeader';
 import { AskTip } from './AskTip';
@@ -2006,7 +2006,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             </button>
           ) : null}
 
-          {props.onShowOnGrid ? <button type="button" data-ask-set-show-on-grid="true" className={BUTTON_GHOST} title={ASK_SET_DOUBT_COPY.onGridMeaning} onClick={props.onShowOnGrid}>{ASK_SET_DOUBT_COPY.onGrid}</button> : null}
+          {props.onShowOnGrid ? <button type="button" data-ask-set-show-on-grid="true" className={BUTTON_ICON} aria-label={ASK_SET_DOUBT_COPY.onGrid} title={ASK_SET_DOUBT_COPY.onGridMeaning} onClick={props.onShowOnGrid}><LayoutGrid aria-hidden="true" className="h-3.5 w-3.5" /></button> : null}
           {showOptions ? (
             <Popover.Root open={optionsOpen} onOpenChange={setOptionsOpen}>
               <Popover.Trigger asChild>

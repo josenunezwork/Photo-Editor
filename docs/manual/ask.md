@@ -109,7 +109,7 @@ which.
 - "clean up all photos" measures each photo and mends its own light and color. Say "a lot brighter" after it to add more; what Ask could not do is named under "Not done".
 - "make #2 cooler" and "skip #3" change single ones.
 - Untick what you do not want, then **Keep 3 Selected**. **Before** shows the photos without the drafts. If a photo cannot be kept, Ask names it and says why, and its tile shows the reason.
-- Photos Ask is not sure about come first when it is done, each with the reason under it, and are not ticked. Press a reason to see only those. **Change These 19…** takes your next sentence for just the photos shown, for example "just crop them square"; **One by One** shows them under each other.
+- Photos Ask is not sure about come first when it is done, each with the reason under it, and are not ticked. Press a reason to see only those. **Change These 19…** takes your next sentence for just the photos shown, for example "just crop them square"; **One by One** shows them under each other. You can open another project meanwhile; Ask goes on, and the drafts are there when you come back. Closing the window loses drafts you have not kept.
 - After a Keep All, **Undo All** takes the whole set back in one press (even after closing and opening the project); any photo edited since stays as it is and is named.
 - Ask also knows its own work: "what did you do", "what is left", "is everything saved" or "which ones changed since the export" is answered on your computer, and "undo that on photo 3" takes back only that photo.
 - Once a set is kept, undone or discarded, the next request starts fresh; when one photo is open in the editor, Ask changes only that photo unless you say "all of them", "the whole set" or "now the others too".
