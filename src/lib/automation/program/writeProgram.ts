@@ -16,7 +16,7 @@ import type { PlatformAiSection } from '@/lib/platform/host/platformHost';
 
 import { isLookWorth } from './lookWorth';
 import type { Look } from './programLook';
-import { doneIn, happenedIn, keptIn, pageAndTask, picturesFor, programIn, PROGRAMS_AFTER_A_LOOK, PROGRAMS_FOR_A_WISH, promptFor, turnsFor, WRITER_SYSTEM, type EarlierTry, type ProgramTask, type SeenPicture } from './programTask';
+import { doneIn, happenedIn, keptIn, largeIn, pageAndTask, picturesFor, programIn, PROGRAMS_AFTER_A_LOOK, PROGRAMS_FOR_A_WISH, promptFor, turnsFor, WRITER_SYSTEM, type EarlierTry, type ProgramTask, type SeenPicture } from './programTask';
 import { signForPerson, signsOf } from '@/lib/automation/programBox/seenWords';
 import { gearOf, type WriterGear } from './writerGears';
 
@@ -82,6 +82,8 @@ export interface WishJob {
   readonly run: (program: string) => Promise<ProgramBoxOutcome>;
   /** What a program made, as its writer sees it. Where nobody looks, our own code still does: a sign that something went wrong goes back once. */
   readonly lookAt: (outcome: ProgramBoxOutcome, number: number) => Promise<Look>;
+  /** Some of many files made from one, large, by their numbers on the sheets it was shown. */
+  readonly lookLarge?: (outcome: ProgramBoxOutcome, numbers: readonly number[]) => Promise<Look>;
   /** The number of the program a mend starts from, when somebody knows of a better one than the last; null for the last. */
   readonly startFrom?: () => number | null;
   readonly look: WriterGear['look'];
@@ -98,7 +100,7 @@ const NO_ANSWER = 'The app asked the AI once more about this result, and no answ
 const NOT_COMPARED = 'The result could not be compared with what you gave, so nobody has looked for mistakes in it.';
 
 /** The program that counts, with what it gave. Throws the last program's `ProgramBoxError` when none came to an answer, or a `WriterError`. */
-export async function writeProgram({ ask, look, lookAt, onStep, page, pictures, run, signal, startFrom, task }: WishJob): Promise<WrittenProgram> {
+export async function writeProgram({ ask, look, lookAt, lookLarge, onStep, page, pictures, run, signal, startFrom, task }: WishJob): Promise<WrittenProgram> {
   const doubtsIn = (signs: readonly string[]): string[] => signs.map(signForPerson), earlier: EarlierTry[] = [], answered = new Map<number, WrittenProgram>();
   /** A finished result is never lost because its writer is silent, or the box does not open again: it goes to the person, with what is open about it. */
   const asItIs = (error: unknown): WrittenProgram => { const last = [...answered.values()].at(-1); if (!last || signal.aborted) throw error; return { ...last, doubts: [...unsettled, NO_ANSWER] }; };
@@ -117,6 +119,14 @@ export async function writeProgram({ ask, look, lookAt, onStep, page, pictures, 
     if (kept !== null) return answered.get(kept) ?? [...answered.values()].at(-1)!;
     if (left === 0) return { ...[...answered.values()].at(-1)!, doubts: [NOT_KEPT_IN_WORDS] };
     left -= 1;
+    // A second look costs one of its programs, so nobody is asked more often than was said.
+    const large = isCheck && lookLarge ? largeIn(text) : null, seenLast = earlier.at(-1);
+    if (large && seenLast) {
+      const close = await lookLarge!([...answered.values()].at(-1)!.outcome, large).catch(() => null);
+      if (signal.aborted) throw new WriterError('cancelled');
+      earlier[earlier.length - 1] = { ...seenLast, happened: `${seenLast.happened}\nYou asked to see ${large.join(', ')} large: ${close?.pictures.length ? 'they stand after the sheets, whole.' : 'they cannot be shown.'} Decide now.`, pictures: [...seenLast.pictures, ...(pictures.length > 0 ? close?.pictures ?? [] : [])] };
+      continue;
+    }
     const before = earlier.at(-1), done = before?.isUnsaid ? doneIn(text) : null, number = earlier.length + 1;
     // It runs once more, with its sentence: what the photo tools made is remembered, and nobody has to write it twice.
     const program = done === null ? programIn(text) : `${before!.program}\nanswer({say: ${JSON.stringify(done)}, did: 'done'});`;

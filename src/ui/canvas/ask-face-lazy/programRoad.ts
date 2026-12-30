@@ -26,7 +26,7 @@ import { bitmapOf } from '@/ui/canvas/program-box-lazy/packedPictures';
 import { plainSay, PROGRAM_BOX_COPY, sentWords, writerName, writerTrouble } from '@/ui/canvas/program-box-lazy/programBoxCopy';
 import { openProgramBoxDraft, type ProgramBoxDraft } from '@/ui/canvas/program-box-lazy/programBoxDraft';
 import { notesOf, recordOf, saveResults } from '@/ui/canvas/program-box-lazy/programBoxResults';
-import { glanceAtFiles, glanceAtOpen, glanceAtOutcome, type Glance } from '@/ui/canvas/program-box-lazy/programGlance';
+import { glanceAtFiles, glanceAtOpen, glanceAtOutcome, glanceLarge, type Glance } from '@/ui/canvas/program-box-lazy/programGlance';
 import { programLive, type ProgramLive } from '@/ui/canvas/program-box-lazy/programLive';
 import { newRecord, runProgramOver, type RunRecord } from '@/ui/canvas/program-box-lazy/programOver';
 import { checkStillThere, fixWhatMayLeave, untilInFront } from '@/ui/canvas/program-box-lazy/whatMayLeave';
@@ -260,7 +260,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
         });
       }
       let written: Ended = made ?? (leaving
-        ? await writeProgram({ ask: leaving.ask, look: gearOf(writer.id).look, lookAt: outcome => glanceAtOutcome(outcome, leaving.open, over ?? [], port, signal), page, pictures, signal, task, run: text => run(text), onStep: (step) => { if (!signal.aborted) says.step(step); } })
+        ? await writeProgram({ ask: leaving.ask, look: gearOf(writer.id).look, lookAt: outcome => glanceAtOutcome(outcome, leaving.open, over ?? [], port, signal), lookLarge: (outcome, numbers) => glanceLarge(outcome, numbers, over ?? [], port, signal), page, pictures, signal, task, run: text => run(text), onStep: (step) => { if (!signal.aborted) says.step(step); } })
         : { program: before!.program, outcome: await run(before!.program), doubts: [] });
       if (signal.aborted) return;
       const { answer } = written.outcome;

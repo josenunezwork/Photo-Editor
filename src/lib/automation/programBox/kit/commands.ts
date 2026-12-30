@@ -27,8 +27,9 @@ import { straight } from './straight';
 import { through } from './through';
 import { traced } from './traced';
 import { overview } from './overview';
+import { showVariants, type VariantRow } from './variantLook';
 import { variants, type ListRow, type VariantsHow } from './variants';
-import { dpiOn, laidOn } from './whole';
+import { dpiOn, laidOn, rememberVariant, variantOf } from './whole';
 import { showCameOut, showGiven, type CameOutRow, type FolderRow } from './looks';
 import * as records from './records';
 import * as own from './ownPlaces';
@@ -141,7 +142,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     if (!data.length) throw new Error('This picture is empty: there is nothing to save.');
     if (quality !== undefined) inRange(quality, 1, 100, 'quality', '90 is good, 60 is small.');
     if (/\.jpe?g$/iu.test(path)) for (let at = 0; at < bytes.length; at += 4) { const a = bytes[at + 3]! / 255; for (let channel = 0; channel < 3; channel += 1) bytes[at + channel] = 255 - (255 - bytes[at + channel]!) * a; bytes[at + 3] = 255; }
-    giveResult(folder, { kind: 'picture', name: path, width, height, quality: quality === undefined ? null : Math.round(quality), ...laidOn(picture), ...dpiOn(picture), bytes }, PICTURE, 'savePicture writes .png, .jpg, .webp or .tif. For layers use doc.saveCopy(path).');
+    giveResult(folder, { kind: 'picture', name: path, width, height, quality: quality === undefined ? null : Math.round(quality), ...laidOn(picture), ...dpiOn(picture), ...variantOf(picture), bytes }, PICTURE, 'savePicture writes .png, .jpg, .webp or .tif. For layers use doc.saveCopy(path).');
     for (const sign of standingSignsOf(picture)) folder.print(`${CAREFUL}in ${path} ${sign}`);
   };
   /** Text or bytes as they are: a table, a list, the file of a smart object. */
@@ -210,17 +211,17 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     return groupDoubles(all);
   };
   /** The files, and one sheet with all of them for the person. */
-  const manyFrom = async (pattern: string, list: string | readonly ListRow[], how: VariantsHow = {}): Promise<{ made: string[]; wrong: readonly { name: string; why: string }[]; put: string; said: string }> => {
+  const manyFrom = async (pattern: string, list: string | readonly ListRow[], how: VariantsHow = {}): Promise<{ made: number; names: string[]; wrong: readonly { name: string; why: string }[]; put: string; said: string }> => {
     const { put, said: toSay, variants: all, wrong } = await variants({ names: folder.names, openFile, readPicture, readText, savePicture, ...(folder.makeRoom ? { makeRoom: folder.makeRoom } : {}) }, pattern, list, how), good = all.filter(({ faults }) => !faults.length);
-    if (good.length > 1) savePicture(overview(letters, good), `${how.folder === '' ? '' : `${how.folder ?? 'variants'}/`}overview.jpg`);
+    if (good.length > 1) savePicture(rememberVariant(overview(letters, good), nameOf(pattern), null), `${how.folder === '' ? '' : `${how.folder ?? 'variants'}/`}overview.jpg`);
     print(`${put}\n${toSay}`);
     texts.push(toSay, put);
-    return { made: good.map(({ name }) => name), wrong, put, said: toSay };
+    return { made: good.length, names: good.map(({ name }) => name), wrong, put, said: toSay };
   };
   return {
     said: () => { checkNames(folder); return said; },
     names: {
-      showGiven: (how?: { each?: boolean }) => showGiven(tools, how), showCameOut: (rows: readonly CameOutRow[], folders?: readonly FolderRow[]) => showCameOut(tools, rows, folders),
+      showGiven: (how?: { each?: boolean }) => showGiven(tools, how), showVariants: (pattern: { readonly name: string; readonly now: string }, rows: readonly VariantRow[], how?: Parameters<typeof showVariants>[3]) => showVariants({ ...tools, letters }, pattern, rows, how), showCameOut: (rows: readonly CameOutRow[], folders?: readonly FolderRow[]) => showCameOut(tools, rows, folders),
       files: Object.freeze(Object.assign([...folder.names], { photos: Object.freeze(folder.names.filter((name) => PICTURE.test(name))) })), console: Object.freeze({ log: print, info: print, warn: print, error: print, debug: print }),
       fileFacts: (path: string) => awaited(fileFacts(path), 'fileFacts'),
       openFile: (path?: string) => awaited(openFile(path), 'openFile'), readPicture: (path: string) => awaited(readPicture(path), 'readPicture'), readText: (path: string) => awaited(readText(path), 'readText'),

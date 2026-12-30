@@ -14,10 +14,11 @@ import { leftOut, needsOf, writerPage } from './writerPage';
 export const PROGRAMS_FOR_A_WISH = 3;
 /** Programs a writer may add after it has seen what came out. */
 export const PROGRAMS_AFTER_A_LOOK = 2;
-/** More pictures than `most`, twice what a writer sees at once: the first three are tried before the rest, with every list beside them. Null when all may run at once. */
+/** More pictures than `most`, twice what a writer sees at once: the first three are tried before the rest, with every list beside them, and the one or two layered files that such a list fills. Null when all may run at once. */
 export function firstThree<T extends { readonly name: string }>(files: readonly T[], most = MOST_SEEN * 2): readonly T[] | null {
-  const pictures = files.filter(({ name }) => !isList(name));
-  return pictures.length > most ? [...pictures.slice(0, 3), ...files.filter(({ name }) => isList(name))] : null;
+  const layered = files.filter(({ name }) => /\.ps[db]$/iu.test(name)), isPattern = layered.length > 0 && layered.length < 3 && files.some(({ name }) => isList(name));
+  const goesAlong = (one: T): boolean => isList(one.name) || (isPattern && layered.includes(one)), pictures = files.filter((one) => !goesAlong(one));
+  return pictures.length > most ? [...pictures.slice(0, 3), ...files.filter(goesAlong)] : null;
 }
 /** The most often a writer is asked for one wish: the last look needs an answer, too. Without looks there are still two: a mend when something looks wrong to the app, and one more by the next model when it still does. */
 export const turnsFor = (look: 'never' | 'worth' | 'always'): number => (look === 'never' ? PROGRAMS_FOR_A_WISH + 2 : PROGRAMS_FOR_A_WISH + PROGRAMS_AFTER_A_LOOK + 1);
@@ -143,6 +144,12 @@ export function programIn(text: string): string {
 export function keptIn(text: string): number | null {
   const kept = text.includes('```') ? null : /^\W*KEEP\b\W*(\d*)/u.exec(text);
   return kept && Number(kept[1]);
+}
+
+/** It wants to see some of many files whole before it says anything: their numbers on the sheets (kit/variantLook.ts). */
+export function largeIn(text: string): readonly number[] | null {
+  const asked = text.includes('```') ? null : /^\W*LARGE\b[^\d]*((?:\d+\D+)*\d+)/u.exec(text)?.[1];
+  return asked ? [...asked.matchAll(/\d+/gu)].map(([one]) => Number(one)).filter((one) => one > 0).slice(0, 3) : null;
 }
 
 const STOPPED = 'It stopped';

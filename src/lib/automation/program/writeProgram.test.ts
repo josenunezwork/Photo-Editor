@@ -63,6 +63,21 @@ it('shows a writer its result where its gear says so, and gives the person only 
   await expect(wish(aiThatSays(block('one()'), block('two()'), block('three()'), 'Hm.'), run, 'always')).resolves.toMatchObject({ program: 'three()', doubts: [expect.stringMatching(/did not say/u)] });
 });
 
+it('shows some of many large when its writer asks for their numbers, and takes that from the programs it has left', async () => {
+  const lookLarge = vi.fn(() => Promise.resolve({ words: '', pictures: [{ jpeg: new Uint8Array(), width: 9, height: 9 }] })), run = vi.fn(() => Promise.resolve(answered)), given = [{ jpeg: new Uint8Array(), width: 1, height: 1 }];
+  const ask = (...replies: string[]) => writeProgram({
+    ask: askConnected(aiThatSays(...replies), consentToWrite(writer, 'photo', 'always')), look: 'always', lookAt: () => Promise.resolve({ words: 'Many.', pictures: [] }), lookLarge, page: 'PAGE',
+    task: { words: 'All of them', about: 'a.psd', pictures: 1 }, pictures: given, run, onStep: () => undefined, signal: new AbortController().signal,
+  });
+  await expect(ask(block('one()'), 'LARGE 3, 17', 'KEEP')).resolves.toMatchObject({ program: 'one()' });
+  expect(lookLarge.mock.calls).toEqual([[answered, [3, 17]]]);
+  expect([run.mock.calls.length, sent.length]).toEqual([1, 3]);
+  expect(sent[2]).toContain('You asked to see 3, 17 large');
+  sent.length = 0;
+  await expect(ask(block('one()'), 'LARGE 3')).resolves.toMatchObject({ program: 'one()' });
+  expect(sent).toHaveLength(4);
+});
+
 it('goes back once when our own code finds a sign, also where nobody looks, and keeps the first result when the mend fails', async () => {
   const says = (say: string) => Promise.resolve({ ...answered, answer: { ...answered.answer!, say } }), look = (words: string) => ({ lookAt: () => Promise.resolve({ words, pictures: [] }) });
   const ask = (...replies: string[]) => writeProgram({

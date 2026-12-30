@@ -22,7 +22,7 @@ import * as records from './records';
 import { wordsDrawnAnew, type Styled, type WordStyle } from './redraw';
 import { noSlip } from './slips';
 import { rememberSigns } from './standing';
-import { checkWhole, rememberDpi, rememberLaid, rememberLayer } from './whole';
+import { checkWhole, rememberDpi, rememberLaid, rememberLayer, variantOf } from './whole';
 
 const LABELS: readonly LayerColor[] = ['none', 'red', 'orange', 'yellow', 'green', 'blue', 'violet', 'gray'];
 const EFFECTS: ReadonlySet<string> = new Set(['disabled', 'scale', 'dropShadow', 'innerShadow', 'outerGlow', 'innerGlow', 'bevel', 'solidFill', 'satin', 'stroke', 'gradientOverlay', 'patternOverlay']);
@@ -663,7 +663,7 @@ export class Doc {
     if (path === undefined) return this.giveLayers();
     const { file, original } = this, now = this.inside.flatMap((layer) => recordsOf(layer)), notes = [...this.notes];
     const save = (parts: PsdParts): SaveReport => {
-      giveResult(this.folder, { kind: 'photoshop', name: path, notes, bytes: joinPsd(parts) }, file.version === 2 ? /\.psb$/iu : /\.psd$/iu, `saveCopy writes a .${file.version === 2 ? 'psb' : 'psd'} here. For a flat picture use savePicture(doc.draw(), path).`);
+      giveResult(this.folder, { kind: 'photoshop', name: path, notes, ...variantOf(picture), bytes: joinPsd(parts) }, file.version === 2 ? /\.psb$/iu : /\.psd$/iu, `saveCopy writes a .${file.version === 2 ? 'psb' : 'psd'} here. For a flat picture use savePicture(doc.draw(), path).`);
       return { notes };
     };
     const isChanged = now.length !== original.records.length || now.some((record, index) => record !== original.records[index]) || file.width !== original.width || file.height !== original.height;

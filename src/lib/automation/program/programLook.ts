@@ -3,7 +3,7 @@
  * program made of them. The looking itself runs in the closed box (src/lib/automation/programBox/kit/looks.ts), so no Photoshop file is
  * opened outside it; here is only what is handed over and the words around it.
  */
-import type { ProgramBoxGiven, ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import type { ProgramBoxGiven, ProgramBoxOutcome, ProgramBoxResult, ProgramBoxVariant } from '@/lib/automation/programBox/programBox';
 import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
 
 import { groupsOf, isPicture, MANY, MOST_SEEN, movesInWords, namesOf, numbersFor, sourcesOf, touchedBy } from '@/lib/automation/programBox/manyNames';
@@ -67,12 +67,47 @@ function foldersOf(results: readonly ProgramBoxResult[], given: readonly string[
   return moves.length > MANY && moves.length <= MOST_SEEN ? groupsOf(moves, ({ to }) => to) : [];
 }
 
+interface VariantResult { readonly one: Extract<ProgramBoxResult, { kind: 'picture' | 'photoshop' }>; readonly of: string; readonly places: ProgramBoxVariant['places'] }
+/** Of more than this a writer sees half of these by size of what differs, where the longest words are, and half spread evenly; code has checked all. */
+const MOST_ON_SHEETS = 60;
+function extremes(rows: readonly VariantResult[]): VariantResult[] {
+  if (rows.length <= MOST_ON_SHEETS) return [...rows];
+  const area = ({ places }: VariantResult): number => places!.reduce((sum, one) => sum + (one.right - one.left) * (one.bottom - one.top), 0);
+  const largest = new Set([...rows].sort((a, b) => area(b) - area(a)).slice(0, MOST_ON_SHEETS / 2)), rest = rows.filter((one) => !largest.has(one)), step = rest.length / (MOST_ON_SHEETS / 2);
+  for (let n = 0; n < MOST_ON_SHEETS / 2; n += 1) largest.add(rest[Math.floor(n * step)]!);
+  return rows.filter((one) => largest.has(one));
+}
+
+/** Each once: the flat picture where there is one, else the layered file. `large`: these numbers of the sheets, whole. */
+async function lookAtVariants(tools: LookTools, variants: readonly VariantResult[], large: readonly number[] = []): Promise<Look> {
+  const seen: Look[] = [];
+  for (const [of, some] of groupsOf(variants, (one) => one.of)) {
+    const bare = (name: string): string => name.replace(/\.[^./]+$/u, ''), once = new Map<string, VariantResult>();
+    for (const one of some) if (one.places && (!once.has(bare(one.one.name)) || one.one.kind === 'picture')) once.set(bare(one.one.name), one);
+    const handed = new Map<string, () => Promise<ProgramBoxGiven | null>>([['pattern' + endingOf(of), () => tools.readFile(of)]]);
+    const rows = extremes([...once.values()]).map(({ one, places }, n) => {
+      const now = `now/${n.toString()}${endingOf(one.name)}`;
+      handed.set(now, one.kind === 'picture' ? pixelsOf(tools, one) : async () => ({ bytes: await bytesOf(one) }));
+      return { name: oneLine(bare(one.name)), now, places };
+    });
+    if (rows.length > 0) seen.push(await look(tools, [...handed.keys()], `await showVariants(${JSON.stringify({ name: of, now: 'pattern' + endingOf(of) })}, ${JSON.stringify(rows)}, ${JSON.stringify({ count: once.size, large })});`, (name) => handed.get(name)?.() ?? Promise.resolve(null)));
+  }
+  return { words: seen.map(({ words }) => words).join('\n'), pictures: seen.flatMap(({ pictures }) => pictures) };
+}
+/** Some of many files made from one, large, by their numbers on the sheets. */
+export async function lookLarge(tools: LookTools, { results }: ProgramBoxOutcome, numbers: readonly number[]): Promise<Look> {
+  return lookAtVariants(tools, results.flatMap((one) => ((one.kind === 'picture' || one.kind === 'photoshop') && one.variant ? [{ one, ...one.variant }] : [])), numbers);
+}
+const pixelsOf = (tools: LookTools, one: Extract<ProgramBoxResult, { kind: 'picture' | 'layer' }>) => (): Promise<ProgramBoxGiven | null> => (one.packed ? tools.unpack?.(one.packed.file) ?? Promise.resolve(null) : Promise.resolve({ width: one.width, height: one.height, data: one.bytes }));
+
 /** `open`: how the open photo looks, small, and how wide it really is. New layers are shown on it. */
-export async function lookAtOutcome(tools: LookTools, given: readonly string[], { answer, printed, results }: ProgramBoxOutcome, open: { readonly picture: ProgramBoxGiven; readonly width: number } | null = null): Promise<Look> {
+export async function lookAtOutcome(tools: LookTools, given: readonly string[], { answer, printed, results: all }: ProgramBoxOutcome, open: { readonly picture: ProgramBoxGiven; readonly width: number } | null = null): Promise<Look> {
+  // Files the kit made from one layered file have a look of their own; what the program made besides is looked at as always.
+  const variants = all.flatMap((one) => ((one.kind === 'picture' || one.kind === 'photoshop') && one.variant && given.includes(one.variant.of) ? [{ one, ...one.variant }] : [])), results = all.filter((one) => !variants.some((variant) => variant.one === one));
   const handed = new Map<string, () => Promise<ProgramBoxGiven | null>>(), rows: object[] = [], said: string[] = [], layers: object[] = [], layerNames: string[] = [];
   const hand = (folder: string, name: string, read: () => Promise<ProgramBoxGiven | null>): string => { const as = `${folder}/${handed.size.toString()}${endingOf(name)}`; handed.set(as, read); return as; };
   const comesFrom = sourcesOf(results.map(({ name }) => name), given), made = results.filter(({ kind }) => kind === 'picture' || kind === 'photoshop'), isLook = !answer && made.length > 0 && made.length <= SHEETS_TO_LOOK_AT && made.every(one => one.kind === 'picture' && comesFrom(one.name) === null);
-  const pixels = (one: Extract<ProgramBoxResult, { kind: 'picture' | 'layer' }>) => () => (one.packed ? tools.unpack?.(one.packed.file) ?? Promise.resolve(null) : Promise.resolve({ width: one.width, height: one.height, data: one.bytes }));
+  const pixels = (one: Extract<ProgramBoxResult, { kind: 'picture' | 'layer' }>) => pixelsOf(tools, one);
   said.push(...movesInWords(results.flatMap(one => (one.kind === 'move' ? [one] : []))));
   for (const result of results) {
     if (result.kind === 'move') continue;
@@ -93,7 +128,9 @@ export async function lookAtOutcome(tools: LookTools, given: readonly string[], 
     // The first ones are told and shown; of the others a writer needs what is wrong with them.
     seen = at === 0 ? part : { ...seen, words: [seen.words, ...signsOf(part.words)].filter(Boolean).join('\n') };
   }
-  const touched = touchedBy(results, given), left = given.filter(name => !touched.has(name));
+  const many = variants.length > 0 ? await lookAtVariants(tools, variants) : null;
+  if (many) seen = { words: [many.words, seen.words].filter(Boolean).join('\n'), pictures: [...many.pictures, ...seen.pictures] };
+  const touched = new Set([...touchedBy(results, given), ...variants.map(({ of }) => of), ...(variants.length > 0 ? given.filter(isPicture) : [])]), left = given.filter(name => !touched.has(name));
   if (results.length > 0 && left.length > 0) said.push(`Nothing new was made of${left.length > MANY ? ` (${left.length.toString()})` : ''}: ${namesOf(left, 200)}.`);
   // Only a list that is there as words: names come from it or they do not.
   const names = results.flatMap(one => ((one.kind === 'move' || one.kind === 'picture') && answer?.did === 'done' ? [{ name: one.name, from: one.kind === 'move' ? one.from : comesFrom(one.name) }] : [])), ours: string[] = [];
@@ -107,7 +144,7 @@ export async function lookAtOutcome(tools: LookTools, given: readonly string[], 
     words: [
       answer ? `It ran to its end. It answered ${JSON.stringify(answer)}.` : 'It ended without `answer`, so nothing it made is kept.',
       printed ? `It printed:\n${asData(printed)}` : '',
-      results.length > 0 ? `What came out, compared by program with what was given:\n${[asData(said.join('\n')), seen.words, ...ours].filter(Boolean).join('\n')}` : ['It made no file and changed nothing.', ...ours].join('\n'),
+      all.length > 0 ? `What came out, compared by program with what was given:\n${[asData(said.join('\n')), seen.words, ...ours].filter(Boolean).join('\n')}` : ['It made no file and changed nothing.', ...ours].join('\n'),
     ].filter(Boolean).join('\n'),
     pictures: seen.pictures,
   };

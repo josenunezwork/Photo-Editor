@@ -13,6 +13,7 @@ import { recolor } from './recolor';
 import { holds, isGround, meets, placedIn, roomOf, type Placed, type Room } from './room';
 import { things } from './things';
 import { widen } from './ground';
+import { rememberVariant } from './whole';
 
 export type ListRow = Readonly<Record<string, string>>;
 type Take = string | ((row: ListRow) => string | number | null);
@@ -312,13 +313,15 @@ export async function variants(tools: VariantTools, pattern: string, list: strin
     let own = `${nameOf(row, at)}${patterns.length > 1 ? `-${one.size}` : ''}`;
     for (let n = 2, plainName = own; taken.has(nameKey(own)); n += 1) own = `${plainName}-${n.toString()}`;
     taken.add(nameKey(own));
-    const { cautions, doc, faults, picture, places } = await makeOne(tools, one, pairs, row, photoNamed), where = `${folder ? `${folder}/` : ''}${own}`;
+    const { cautions, doc, faults, picture: drawn, places } = await makeOne(tools, one, pairs, row, photoNamed), where = `${folder ? `${folder}/` : ''}${own}`;
+    // Among other sizes a cut-out of one looks like a picture that lacks something.
+    const differs = patterns.length === 1 ? places : [{ left: 0, top: 0, right: drawn.width, bottom: drawn.height }], picture = rememberVariant({ ...drawn }, pattern, differs), shown = rememberVariant(doc.outside(picture), pattern, differs);
     // What is known to be wrong is named and not handed over as if it were done.
     if (faults.length) wrong.push({ name: own, why: faults.join('; ') });
-    else for (const kind of kinds) { if (kind === 'psd') doc.saveCopy(`${where}${/\.psb$/iu.test(pattern) ? '.psb' : '.psd'}`, picture); else tools.savePicture(doc.outside(picture), `${where}.${kind}`, kind === 'jpg' ? { quality: 92 } : undefined); }
+    else for (const kind of kinds) { if (kind === 'psd') doc.saveCopy(`${where}${/\.psb$/iu.test(pattern) ? '.psb' : '.psd'}`, picture); else tools.savePicture(shown, `${where}.${kind}`, kind === 'jpg' ? { quality: 92 } : undefined); }
     await tools.makeRoom?.();
     if (!faults.length) { if (cautions.includes('cut')) cutOff.push(own); else if (cautions.includes('busy')) busy.push(own); }
-    const small = resize(doc.outside(picture), { width: 900, height: 900, fit: 'inside' }), by = small.width / picture.width;
+    const small = resize(shown, { width: 900, height: 900, fit: 'inside' }), by = small.width / picture.width;
     made.push({ name: own, row, size: one.size, faults, picture: small.width < picture.width ? small : picture, places: places.map((place) => ({ left: place.left * by, top: place.top * by, right: place.right * by, bottom: place.bottom * by })) });
   }
   const layerWords = pairs.map(({ kind, layer, take }) => `“${layer.name}” ← ${typeof take === 'string' ? `“${take}”` : 'your own words'}${kind === 'words' ? '' : ` (${kind})`}`).join(', '), done = made.length - wrong.length, notes = [...new Set(patterns.flatMap((one) => one.notes))];

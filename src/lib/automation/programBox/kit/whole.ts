@@ -1,7 +1,7 @@
 /** Guards against placing a cut-off thing free in the open where the flat edge of its source photo would show. */
-import type { ProgramBoxPlace } from '@/lib/automation/programBox/programBox';
+import type { ProgramBoxPlace, ProgramBoxVariant } from '@/lib/automation/programBox/programBox';
 
-import type { Picture } from './pictures';
+import type { Box, Picture } from './pictures';
 import { rememberStood } from './standing';
 
 export interface PlacedLayer {
@@ -56,6 +56,14 @@ const paper = new WeakMap<Picture, number>();
 /** Pixels for each inch of paper, for this very picture: one that is made smaller or cut out of it has none. */
 export function rememberDpi(picture: Picture, dpi: number | null): Picture { if (dpi) paper.set(picture, dpi); return picture; }
 export const dpiOn = (picture: Picture): { readonly dpi?: number } => { const dpi = paper.get(picture); return dpi ? { dpi } : {}; };
+const variants = new WeakMap<Picture, ProgramBoxVariant>();
+/** For whoever looks at one of many files made from one: only where it differs is there anything to see. */
+export function rememberVariant(picture: Picture, of: string, places: readonly Box[] | null): Picture {
+  const { height, width } = picture;
+  variants.set(picture, { of, places: places && places.map((one) => ({ left: Math.max(0, Math.floor(one.left)), top: Math.max(0, Math.floor(one.top)), right: Math.min(width, Math.ceil(one.right)), bottom: Math.min(height, Math.ceil(one.bottom)) })).filter((one) => one.right > one.left && one.bottom > one.top) });
+  return picture;
+}
+export const variantOf = (picture: Picture | undefined): { readonly variant?: ProgramBoxVariant } => { const variant = picture && variants.get(picture); return variant ? { variant } : {}; };
 export const laidOn = (picture: Picture): { readonly laid?: readonly ProgramBoxPlace[] } => { const places = laid.get(picture); return places ? { laid: places } : {}; };
 
 /** Tight [left, top, right, bottom] bounds of solid pixels in canvas coordinates, or null when nothing is solid. */
