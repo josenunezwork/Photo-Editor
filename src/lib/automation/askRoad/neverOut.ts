@@ -19,16 +19,16 @@ const AREAS = 24, MOVED = 3.5;
 /** Whether it is a given photo as it was. Alone that is no fault: the photo may have been right already. */
 export const isUntouched = (now: Pixels, given: readonly Pixels[]): boolean => given.some((one) => {
   if (one.width !== now.width || one.height !== now.height) return false;
-  const sums = new Float64Array(AREAS * AREAS * 4), { height, width } = now;
+  const sums = new Float64Array(AREAS * AREAS * 4), sizes = new Float64Array(AREAS * AREAS), { height, width } = now;
   let other = 0;
   for (let y = 0, at = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, at += 4) {
     const area = (Math.floor(y * AREAS / height) * AREAS + Math.floor(x * AREAS / width)) * 4;
     let isOther = false;
+    sizes[area / 4]! += 1;
     for (let c = 0; c < 4; c += 1) { const by = now.data[at + c]! - one.data[at + c]!; sums[area + c]! += by; if (by > OTHER || by < -OTHER) isOther = true; }
     if (isOther) other += 1;
   }
-  const most = MOVED * width * height / AREAS ** 2;
-  return other < SEEN * width * height && !sums.some((sum) => Math.abs(sum) > most);
+  return other < SEEN * width * height && !sums.some((sum, n) => Math.abs(sum) > MOVED * sizes[Math.floor(n / 4)]!);
 });
 
 /** What a look says of a picture whose thing is not there any more. */
