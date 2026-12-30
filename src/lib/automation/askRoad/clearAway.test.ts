@@ -72,3 +72,9 @@ it('leaves the corner of a neighbor in the box, takes the end that sticks out of
   const isGround = (color: number[]): boolean => color.every((one, c) => Math.abs(one - GROUND[c]!) < 12);
   expect([at(done.made, 134, 58), isGround(at(done.made, 88, 79)), isGround(at(done.made, 115, 85))]).toEqual([[230, 220, 40], true, true]);
 });
+
+it('lets a thing stand that lies wholly inside of what goes, and is named as staying', async () => {
+  const done = await clear({ places: [[92, 52, 188, 108]], keep: [[145, 58, 186, 102]] });
+  if (!done.ok) throw new Error(done.say);
+  expect([at(done.made, 120, 80), at(done.made, 160, 80)]).toEqual([GROUND, [190, 30, 30]]);
+});

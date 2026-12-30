@@ -1,6 +1,7 @@
 /** A part of a photo by its color: the stripes, the letters, the orange of a scarf; with a soft edge, as a thing that was cut out. */
 import { besideOf } from './beside';
 import { samplesOf, tonesIn } from './colorsIn';
+import { foldsOf } from './foldsOf';
 import { checkedPicture, colorText, cut, readColor, type Box, type Picture } from './pictures';
 import type { Named } from './setting';
 import { apart, MIXED, toSame, type Tone } from './tones';
@@ -14,6 +15,7 @@ const FROM = 0.42, OVER = 0.2, FAR = [26, 44] as const;
 /** An edge is as wide as this part of the longer side, 2 pixels at least. */
 const EDGE = 700;
 /** The color a writer reads off a small picture may lie so far from the real one. */
+const /** A gray that lies in the folds of a part with more than this share of it is their shade, and no color of its own. */ IN_FOLDS = 0.5, /** So many pixels at the rim of a fold go in its light. */ RIMS = 3;
 const SAID = 60, NEAR = 40, LEAST = 20, LARGER = 4, AS_NEAR = 1.75, NEAR_HUE = 0.4;
 /** A box is read off a small picture and seldom fits. The part is followed out of it, so far as this part of its longer side; and what is larger outside than in the box is no part but a ground. */
 const FOLLOWS = 1, SOFT = 2, /** From pixel to pixel its light changes no more than this; to a paler color of its own it does. */ STEP = 8;
@@ -56,13 +58,13 @@ function meantOf(found: readonly { readonly tone: Tone; readonly share: number }
 }
 
 /** What of the part lies in the box, and what goes on from there, from pixel to pixel. Null when it goes on and on. */
-function followed(shares: Float32Array, toneAt: (p: number) => Tone, isOwn: (one: Tone) => boolean, { height, left, top, width }: Picture, box: Box, photo: Picture): Uint8Array | null {
+function followed(shares: Float32Array, toneAt: (p: number) => Tone, isOwn: (one: Tone) => boolean, { height, left, top, width }: Picture, box: Box, photo: Picture, folds: Uint8Array | null): Uint8Array | null {
   const is = new Uint8Array(shares.length), isReached = new Uint8Array(shares.length), all: number[] = [];
   let edge: number[] = [], inside = 0;
   for (let y = Math.max(0, box.top - top); y < Math.min(height, box.bottom - top); y += 1) for (let x = Math.max(0, box.left - left); x < Math.min(width, box.right - left); x += 1) {
     const p = y * width + x;
     is[p] = 1;
-    if (shares[p]! > 0.5) { inside += 1; if (isOwn(toneAt(p))) { isReached[p] = 1; edge.push(p); } }
+    if (shares[p]! > 0.5) { inside += 1; if (folds?.[p] || isOwn(toneAt(p))) { isReached[p] = 1; edge.push(p); } }
   }
   while (edge.length) {
     const next: number[] = [];
@@ -71,7 +73,7 @@ function followed(shares: Float32Array, toneAt: (p: number) => Tone, isOwn: (one
       for (const [u, v] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]] as const) {
         if (u < 0 || v < 0 || u >= width || v >= height) { if (u + left >= photo.left && v + top >= photo.top && u + left < photo.left + photo.width && v + top < photo.top + photo.height) return null; continue; }
         const q = v * width + u;
-        if (isReached[q] || shares[q]! <= 0.5 || (apart(toneAt(q), toneAt(p)) >= STEP && !isOwn(toneAt(q)))) continue;
+        if (isReached[q] || shares[q]! <= 0.5 || (apart(toneAt(q), toneAt(p)) >= STEP && !folds?.[q] && !isOwn(toneAt(q)))) continue;
         isReached[q] = 1; next.push(q);
         if (!is[q]) { is[q] = 1; all.push(q); }
       }
@@ -83,6 +85,18 @@ function followed(shares: Float32Array, toneAt: (p: number) => Tone, isOwn: (one
   let rim = all;
   for (let step = 0; step < SOFT; step += 1) { const next: number[] = []; for (const p of rim) { const x = p % width; for (const q of [x > 0 ? p - 1 : -1, x < width - 1 ? p + 1 : -1, p - width, p + width]) if (q >= 0 && q < is.length && !is[q]) { is[q] = 1; next.push(q); } } rim = next; }
   return is;
+}
+
+/** Right beside a fold a pixel is a mixture in the light of that fold: its light, as a share of that of the part. */
+function lightBeside(data: Uint8ClampedArray, folds: Uint8Array, width: number, height: number, own: Tone): Float32Array {
+  const lit = new Float32Array(folds.length), light = Math.max(1, lightOf(...own));
+  let edge: number[] = [];
+  folds.forEach((is, p) => { if (!is) return; const x = p % width; if ((x > 0 && !folds[p - 1]) || (x < width - 1 && !folds[p + 1]) || (p >= width && !folds[p - width]) || (p + width < folds.length && !folds[p + width])) edge.push(p); });
+  // The rim of the fold itself may hold some of the other color: a step farther in it does not.
+  const inner = (p: number): number => { const x = p % width, y = (p - x) / width; let best = 0; for (let v = Math.max(0, y - 2); v <= Math.min(height - 1, y + 2); v += 1) for (let u = Math.max(0, x - 2); u <= Math.min(width - 1, x + 2); u += 1) { const q = v * width + u; if (folds[q]) best = Math.max(best, lightOf(data[q * 4]!, data[q * 4 + 1]!, data[q * 4 + 2]!)); } return best; };
+  const from = new Map(edge.map((p) => [p, Math.min(1.2, Math.max(0.2, inner(p) / light))] as const));
+  for (let step = 0; step < RIMS; step += 1) { const next: number[] = []; for (const p of edge) { const x = p % width, by = from.get(p)!; for (const q of [x > 0 ? p - 1 : -1, x < width - 1 ? p + 1 : -1, p - width, p + width]) if (q >= 0 && q < folds.length && !folds[q] && !lit[q]) { lit[q] = by; from.set(q, by); next.push(q); } } edge = next; }
+  return lit;
 }
 
 export function partOf(photo: Picture, place: Box | Picture | null, color: string): Part {
@@ -100,7 +114,7 @@ export function partOf(photo: Picture, place: Box | Picture | null, color: strin
   const fits = (one: Tone): boolean => fit(...one).sure >= 0.5;
   const strong = Math.max(...own) - Math.min(...own) < HUED ? Infinity : Math.hypot(own[0] - own[1], own[2] - own[1]);
   let gleams = false;
-  const others = found.filter(({ share, tone }) => {
+  const known = found.filter(({ share, tone }) => {
     const { off, side, strength, white } = fit(...tone);
     if (!fits(tone)) return true;
     const steps = stepsTo(some.filter(fits), own, tone);
@@ -111,24 +125,38 @@ export function partOf(photo: Picture, place: Box | Picture | null, color: strin
     return !isGleam;
   }).map(({ tone }) => tone);
   // First what is plainly of that color; then the pixels beside it, which at an edge hold some of both.
-  const shares = new Float32Array(width * height), isSure = new Uint8Array(width * height), pixels = new Uint8ClampedArray(data.length);
-  for (let p = 0; p < shares.length; p += 1) {
-    if (data[p * 4 + 3]! === 0) continue;
-    const r = data[p * 4]!, g = data[p * 4 + 1]!, b = data[p * 4 + 2]!, { side, sure, ...told } = fit(r, g, b), off = gleams ? side : told.off;
-    if (sure === 0) continue;
-    let toOther = Infinity;
-    for (const other of others) toOther = Math.min(toOther, toSame([r, g, b], other));
-    shares[p] = others.length ? sure * between(toOther / Math.max(1e-6, off + toOther), FROM, FROM + OVER) : sure;
-    if (shares[p]! > 0.9) isSure[p] = 1;
+  const plainly = (others: readonly Tone[]): { readonly shares: Float32Array; readonly isSure: Uint8Array } => {
+    const shares = new Float32Array(width * height), isSure = new Uint8Array(width * height);
+    for (let p = 0; p < shares.length; p += 1) {
+      if (data[p * 4 + 3]! === 0) continue;
+      const r = data[p * 4]!, g = data[p * 4 + 1]!, b = data[p * 4 + 2]!, { side, sure, ...told } = fit(r, g, b), off = gleams ? side : told.off;
+      if (sure === 0) continue;
+      let toOther = Infinity;
+      for (const other of others) toOther = Math.min(toOther, toSame([r, g, b], other));
+      shares[p] = others.length ? sure * between(toOther / Math.max(1e-6, off + toOther), FROM, FROM + OVER) : sure;
+      if (shares[p]! > 0.9) isSure[p] = 1;
+    }
+    return { shares, isSure };
+  };
+  const isInOf = (of1: Float32Array, folds: Uint8Array | null): Uint8Array | null => box && followed(of1, (p) => [data[p * 4]!, data[p * 4 + 1]!, data[p * 4 + 2]!], (one) => nearestTo(one) === nearest && (!isOwnGray || isGray(one)), from, { left: box.left, top: box.top, right: box.left + box.width, bottom: box.top + box.height }, of, folds);
+  let others = known, { shares, isSure } = plainly(others), isIn = isInOf(shares, null);
+  const folds = isGray(own) && (!box || isIn) ? foldsOf(from, isSure, own) : null;
+  if (folds) {
+    // The shade in a fold was found as a gray of its own: where the way to it is one of small steps, it is none.
+    const isShade = (tone: Tone): boolean => { let all = 0, inside = 0; for (let p = 0; p < folds.length; p += 7) if (data[p * 4 + 3]! > 250 && toSame([data[p * 4]!, data[p * 4 + 1]!, data[p * 4 + 2]!], tone) < LEAST) { all += 1; inside += folds[p]!; } return inside > all * IN_FOLDS; };
+    const left = known.filter((tone) => !isGray(tone) || !isShade(tone)), now = plainly(left);
+    folds.forEach((is, p) => { if (is) { now.shares[p] = 1; now.isSure[p] = 1; } });
+    const isNowIn = isInOf(now.shares, folds);
+    if (!box || isNowIn) { others = left; ({ shares, isSure } = now); isIn = isNowIn; }
   }
-  const isIn = box && followed(shares, (p) => [data[p * 4]!, data[p * 4 + 1]!, data[p * 4 + 2]!], (one) => nearestTo(one) === nearest && (!isOwnGray || isGray(one)), from, { left: box.left, top: box.top, right: box.left + box.width, bottom: box.top + box.height }, of);
+  const pixels = new Uint8ClampedArray(data.length), litAs = folds ? lightBeside(data, folds, width, height, own) : null;
   if (box && !isIn) throw new Error(`${CALL}: this color goes on far beyond the box, so the part would end in a straight line. Take a box with all of the part in it, or null for all of the photo, or, where there is cutOut, the thing it gives as the place.`);
   const beside = others.length ? besideOf(isSure, width, height, EDGE) : null;
   let painted = 0;
   for (let p = 0; p < shares.length; p += 1) {
     const at = p * 4, alpha = data[at + 3]!;
     if (alpha === 0 || isIn?.[p] === 0) continue;
-    const one = [data[at]!, data[at + 1]!, data[at + 2]!];
+    const lit = litAs?.[p] || 1, one = [data[at]! / lit, data[at + 1]! / lit, data[at + 2]! / lit];
     let share = shares[p]!;
     if (share < 0.98 && beside && beside[p]! > 0) {
       let best = Infinity, held = 0;
@@ -145,7 +173,7 @@ export function partOf(photo: Picture, place: Box | Picture | null, color: strin
     }
     if (share < 0.02) continue;
     painted += share;
-    pixels[at] = one[0]!; pixels[at + 1] = one[1]!; pixels[at + 2] = one[2]!; pixels[at + 3] = alpha * share;
+    pixels[at] = one[0]! * lit; pixels[at + 1] = one[1]! * lit; pixels[at + 2] = one[2]! * lit; pixels[at + 3] = alpha * share;
   }
   if (painted < 4) throw notThere();
   const part = cut({ width, height, left: from.left, top: from.top, data: pixels });

@@ -63,8 +63,13 @@ export function things(picture: Picture): Thing[] {
 }
 export const arrange = (picture: Picture, order: readonly Thing[]): Picture => ({ ...arrangeOnCanvas(atZero(picture), order), left: picture.left, top: picture.top });
 export const inset = (picture: Picture, place: PlaceIn, how?: Inset): Picture => ({ ...insetOnCanvas(atZero(picture), cut, boxOf(place), how), left: picture.left, top: picture.top });
-/** `white`: a box or `seen`, in the count of this picture. */
-export function fixLight(photo: Picture, how: { readonly by?: number; readonly white?: PlaceIn } = {}): Picture {
-  const { white, ...rest } = how, made = fixLightOf(atZero(photo), white === undefined || white === null ? rest : { ...rest, white: boxOf(white) });
+/** 0 black to 1 white: a place that was to be white and is darker than this still looks gray. */
+const LOOKS_WHITE = 0.88;
+/** `white`: a box or `seen`, in the count of this picture. `warn` says what its writer has to look at. */
+export function fixLight(photo: Picture, how: { readonly by?: number; readonly white?: PlaceIn } = {}, warn: (words: string) => void = () => undefined): Picture {
+  const { white, ...rest } = how, box = white === undefined || white === null ? null : boxOf(white), made = fixLightOf(atZero(photo), box ? { ...rest, white: box } : rest);
+  // Opened only so far, or the rest of the photo would burn out: a middle gray ground gets clean, not white.
+  const light = box && how.by === undefined ? measureOnCanvas(cutOnCanvas(made, box)).brightness ?? 1 : 1;
+  if (light < LOOKS_WHITE) warn(`the place that was to be white has lost its tint, but it is still gray, ${Math.round(light * 100).toString()} % light. More would burn out the rest of the photo. A plain ground gets white with newGround(photo, things, '#ffffff'), and {by: 0.6} makes the whole photo lighter.`);
   return { ...made, left: photo.left, top: photo.top };
 }

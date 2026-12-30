@@ -84,6 +84,16 @@ describe('reword', () => {
     expect(unlike / (120 * 160)).toBeLessThan(0.02);
   });
 
+  it('takes the printed shadow off with the words, but no stripe behind them', () => {
+    const bare = photoOf([]), inked = (x: number, y: number): boolean => isInkAt('BOLD', (x - 140) / CELL, (y - 130) / CELL), printed = (behind: (x: number, y: number) => boolean): Picture => change(bare, (r, g, b, a, x, y) => { const by = inked(x, y) ? 0.2 : behind(x, y) ? 0.82 : 1; return [r * by, g * by, b * by, a]; });
+    const off = (now: Picture, is: (x: number, y: number) => boolean): number => { let most = 0; for (let y = 100; y < 200; y += 1) for (let x = 100; x < 300; x += 1) if (is(x, y)) most = Math.max(most, Math.abs(now.data[(y * 420 + x) * 4]! - bare.data[(y * 420 + x) * 4]!)); return most; };
+    const place = [140, 130, 140 + 23 * CELL, 130 + 7 * CELL], said: string[] = [];
+    expect(off(reword(printed((x, y) => inked(x - 5, y - 5)), place, 'BOLD', '', {}, letters, (one) => said.push(one)), () => true)).toBeLessThan(12);
+    const stripe = (x: number, y: number): boolean => y >= 140 && y < 154, striped = printed(stripe), now = reword(striped, place, 'BOLD', 'SAT', {}, letters, (one) => said.push(one));
+    for (let x = 265; x < 295; x += 1) expect(now.data[(147 * 420 + x) * 4]).toBe(striped.data[(147 * 420 + x) * 4]);
+    expect(said.filter((one) => one.includes('shadow'))).toEqual([]);
+  });
+
   it('says what to do where it cannot', () => {
     expect(() => reword(photoOf(LINES), PLACE, 'HASTE', 'TEA', {}, letters, none)).toThrow(/is not found near|is not what stands/);
     expect(() => reword(photoOf(LINES), [300, 20, 400, 45], 'BOLD', '', {}, letters, none)).toThrow('no lettering');
