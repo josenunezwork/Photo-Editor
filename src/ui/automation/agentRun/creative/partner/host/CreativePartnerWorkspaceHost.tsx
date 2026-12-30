@@ -2888,7 +2888,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (!ownEarlierKeep) {
       if (reuse === 'previous' || setHandlesWords(text)) return null;
       const effectiveSetCount = Math.max(availableSet.availableCount, detectAvailableAskSetContext().availableCount);
-      if (effectiveSetCount > 0 && readAskSetRequest(text, { hasOpenDocument: currentDocumentId !== null, availableSetCount: effectiveSetCount }) !== null) return null;
+      const raw = effectiveSetCount > 0 ? readAskSetRequest(text, { hasOpenDocument: currentDocumentId !== null, availableSetCount: effectiveSetCount }) : null; if (raw !== null && (currentDocumentId !== null || usableSetRequest(raw, text)?.engineStepWords === null || newAskDoor.which(text) === 'earlier')) return null;
     }
     if (newAskDoor.which(text) !== 'earlier') return 'new-ask'; if (!generalImageTasksAvailable) return null;
     if (currentDocumentId && (isExplicitImageEngineRequest(text) || isGlassRealismEdit(text))) return 'explicit';
@@ -3032,7 +3032,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const attachedImageRoute = !draftHasWords || generalImageOpen || projectScopeId ? null
     : sendRoute === 'device' && generalImageTasksAvailable && engineRequestIsRemoval(draft.text) ? null : sendRoute;
   const keepsDraftFirst = draftWaits && draftHasWords && onePicture.makes(draft.text) && engineSendFor(draft.text, false, true) === 'usual';
-  const routeLine = newAskDoor.isOn && draftHasWords && sendWayFor(draft.text) === 'new-ask' ? newAskDoor.line : askRouteLine({
+  const goesToNewAsk = newAskDoor.isOn && draftHasWords && sendWayFor(draft.text) === 'new-ask', routeLine = goesToNewAsk ? newAskDoor.line(draft.text) : askRouteLine({
     onePicture: keepsDraftFirst ? 'keeps-draft' : onePicture.route(draft.text, draftHasWords && sendRoute === 'engine' && !generalImageOpen, enginePicture),
     hasWords: draftHasWords,
     route: sendRoute,
@@ -3406,7 +3406,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
             }} onFinishSample={askSet.finishSample} /></Suspense> : null,
           setPlaceholder: aimWords ? aimWords : setOnGrid && !askSet.view.settled ? ASK_COMPOSER_COPY.placeholderDrafts : listedPhotos > 0 ? ASK_COMPOSER_COPY.placeholderListed(listedPhotos) : undefined,
           submitLabel: draftHasWords ? askSubmitLabel({ route: submitRoute, needsAnswer: false, steer: false, engineOpen: submitRoute === 'engine' ? askSendEngineTargetFor(draft.text) : undefined }) : undefined,
-          engineEstimate: routeLine === null ? null : <div data-engine-estimate="true" className="text-[11px] leading-4 text-secondary"><span data-ask-route-line="true" className="inline-block pl-[13px] text-muted">{routeLine}</span>{routeLineEngine && engineSetup && estimate.costMicros !== null && estimate.costMicros > engineSetup.maxModelCostMicros + engineSetup.maxImageCostMicros ? <p>{ENGINE_CONNECTION_COPY.exceeds}</p> : null}</div>,
+          estimateOnProject: goesToNewAsk, engineEstimate: routeLine === null ? null : <div data-engine-estimate="true" className="text-[11px] leading-4 text-secondary"><span data-ask-route-line="true" className="inline-block pl-[13px] text-muted">{routeLine}</span>{routeLineEngine && engineSetup && estimate.costMicros !== null && estimate.costMicros > engineSetup.maxModelCostMicros + engineSetup.maxImageCostMicros ? <p>{ENGINE_CONNECTION_COPY.exceeds}</p> : null}</div>,
           selectedAreaAction: session ? <AskSelectedAreaAction session={session} isCurrent={() => sessionRef.current === session} onInput={input => onInput(input)} /> : null, workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <details data-general-image-engine="absent" className="group mb-2 text-[11px] leading-4 text-muted"><summary className="focus-ring inline-flex cursor-pointer list-none items-center gap-1 rounded [&::-webkit-details-marker]:hidden"><svg aria-hidden="true" focusable="false" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.25 * 16 / 12} strokeLinecap="round" strokeLinejoin="round" className="shrink-0 transition-transform duration-[var(--mo-exit)] ease-pro group-open:rotate-90 motion-reduce:transition-none"><path d="M6 3.75L10.25 8L6 12.25" /></svg>{ASK_THREAD_COPY.engineAbsentSummary}</summary><p className="mt-1">{COPY.engineAbsent}</p></details> : null}{generalImageTasksAvailable ? <GeneralImageThreadContext.Provider value={engineThreadSeat}><GeneralImageTaskEntry onExportKept={exportEngineKept} exportKeptEnabled={engineExportCommandEnabled && !askOwnKeptRow} onOpenEngineDoor={engineStatusShown ? () => setEngineDoorOpenRequest(value => value + 1) : undefined} onKept={result => {
             const admitted = keptUndo.admit(result.before, result.layerId);
             if (admitted) recordEngineKeepCommand(useEditorStore.getState().history.undoStack.at(-1));

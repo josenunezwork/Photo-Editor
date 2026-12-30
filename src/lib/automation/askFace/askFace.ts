@@ -56,6 +56,9 @@ export interface AskRoad {
   begin(wish: AskWish, send: (event: AskFaceEvent) => void): AskRoadRun;
 }
 
+/** Work that began with the press in the Ask panel's box, which had said beforehand who gets what. The bar takes it over as it is. */
+export interface AskBegun { readonly words: string; readonly files: readonly File[] | null; readonly run: AskRoadRun; /** Everything the work has said so far, then all that follows. */ readonly hears: (send: (event: AskFaceEvent) => void) => void }
+
 export interface AskRoadRun {
   /** In the click under a plan. */
   agree(mostUsd: number): void;
@@ -67,8 +70,10 @@ export interface AskRoadRun {
   still(words: string, agreedUsd: number): void;
   /** While it is held down the photo shows how it was. */
   before(shows: boolean): void;
-  /** Null: kept, as one step of Undo, or saved. Otherwise a sentence why not. `leaveOut`: files the person does not want. */
-  keep(leaveOut: readonly string[], onStep: (words: string) => void): Promise<string | null>;
+  /** Null: kept, as one step of Undo, or saved. `went`: the same, and where each went. Otherwise a sentence why not. `leaveOut`: files the person does not want. */
+  keep(leaveOut: readonly string[], onStep: (words: string) => void): Promise<string | null | { readonly went: string }>;
+  /** What was made goes back into the project its photos are from. */
+  readonly intoProject?: boolean;
   /** Thrown away on purpose: nothing of it stays. */
   drop(): void;
   /** The bar went away and nobody was asked: files that lie nowhere else are offered by the next one. */

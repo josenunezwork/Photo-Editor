@@ -2042,7 +2042,7 @@ export function AskExperience(props: AskExperienceProps) {
         <AskSetStarters sendable={starterSendable} renderChip={starterButton} /></Suspense> : null}
       <div data-ask-engine-receipt="true" className="px-3 empty:hidden" />
       {slots?.setScope}
-      <AskComposer estimate={hasOpenPhoto && draft.text.trim() ? slots?.engineEstimate : null}
+      <AskComposer estimate={(hasOpenPhoto || slots?.estimateOnProject) && draft.text.trim() ? slots?.engineEstimate : null}
         placeholder={slots?.setPlaceholder ?? (projectSetWords ? (setSelectedCount > 0 ? ASK_COMPOSER_COPY.placeholderSelection(setSelectedCount) : ASK_COMPOSER_COPY.placeholderSet(setJobSize))
           // The engine's open request takes the photo's clicks away, so the box does not offer them.
           : taskWorkspaceActive ? ASK_COMPOSER_COPY.placeholder : undefined)} onePicture={enginePicture === 'coming' ? 'coming' : enginePicture ? 'waits' : null}

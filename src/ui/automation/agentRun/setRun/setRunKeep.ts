@@ -2,6 +2,7 @@
 import { keepsAtOnce, oneAfterAnother } from '@/lib/automation/askSet/sideBySide';
 import type { Pixels } from '@/lib/automation/askSet/types';
 import { findArchivedHeadVersion } from '@/lib/library/projectHeadRevert';
+import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { matchesProjectPhotoHead, projectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import type { ProjectSnapshotHashScope } from '@/lib/library/projectDocuments';
@@ -47,30 +48,35 @@ export function entryOf(before: LibraryDocumentRef, saved: LibraryDocumentRef, f
   };
 }
 
+/** A picture as a photo of one layer. */
+export function onePhoto(name: string, { data, height, width }: Pixels) {
+  const composite = { width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }, size = { name, width, height }, layer = createRasterLayer(size), document = createDocument({ ...size, layers: [layer], activeLayerId: layer.id });
+  return { composite, document, reads: { readLayerPixels: ({ id }: { readonly id: string }) => (id === layer.id ? composite : null), readMaskPixels: () => null } };
+}
+
 /** What the photos of one Keep share: the list of what is stored, and whose turn it is to enter the project. */
 interface KeepTogether { readonly stored: ProjectSnapshotHashScope; readonly turn: () => Promise<void> }
 async function keepOne(projectId: string, { file, picture, ref: sent }: ToKeep, { stored, turn }: KeepTogether): Promise<{ readonly saved: LibraryDocumentRef; readonly entry: StoredAskSetKeepEntry | null } | string> {
   if (unsavedIn(projectId).has(sent.id)) return COPY.unsaved;
   const at = projectPhotoHead(sent), ref = useLibraryStore.getState().projects.find((one) => one.id === projectId)?.documents.find((one) => one.id === sent.id);
   if (!ref || !at || !matchesProjectPhotoHead(ref, { tileDocumentId: at.tileDocumentId })) return COPY.changed;
-  const pixels = await picture(), composite = { width: pixels.width, height: pixels.height, data: new Uint8Array(pixels.data.buffer, pixels.data.byteOffset, pixels.data.byteLength) };
-  const size = { name: ref.title, width: pixels.width, height: pixels.height }, layer = createRasterLayer(size), document = createDocument({ ...size, layers: [layer], activeLayerId: layer.id });
+  const { composite, document, reads } = onePhoto(ref.title, await picture());
   const saved = await withProjectPhotoWrite(projectId, ref.id, () => saveProjectEdit(projectId, ref, document, { showToast: () => undefined } as unknown as Parameters<typeof saveProjectEdit>[3], 'editable', {
     expectedHead: projectPhotoHead(ref), bakedAskVisits: Promise.resolve(undefined),
     photo: {
       document, thumbnail: () => Promise.resolve(pixelsToLibraryThumbnail(composite)),
-      store: async () => { const saved = await (await loadProjectDocuments()).saveProjectDocumentSnapshotAtIdV1({ document, fidelity: 'editable', composite, readLayerPixels: ({ id }) => (id === layer.id ? composite : null), readMaskPixels: () => null }, createId('library-doc'), stored); await turn(); return saved; },
+      store: async () => { const saved = await (await loadProjectDocuments()).saveProjectDocumentSnapshotAtIdV1({ document, fidelity: 'editable', composite, ...reads }, createId('library-doc'), stored); await turn(); return saved; },
     },
   }));
   return typeof saved === 'string' ? COPY.isOpen : { saved, entry: entryOf(ref, saved, file) };
 }
 
 /** Gives the name of the Keep, for Undo All. After each photo its way back is stored, so that a Keep that is cut off can be undone as far as it came. */
-export async function keepSet(projectId: string, all: readonly ToKeep[], words: string, signal: AbortSignal, tell: (one: KeptOne) => void): Promise<string | null> {
+export async function keepSet(projectId: string, all: readonly ToKeep[], words: string, signal: AbortSignal, tell: (one: KeptOne) => void, /** What else belongs to the same step, done after the photos: gives the step its last form. */ andThen: (change: ProjectChange | null) => Promise<ProjectChange | null> = change => Promise.resolve(change)): Promise<string | null> {
   const project = useLibraryStore.getState().projects.find((one) => one.id === projectId);
   if (!project) return null;
   const { keepStep: { beginAskSetKeepStep }, keepUndo: { tellAskProject, undoStoredAskSetKeepBatch }, keptBatches: { recordAskSetKeepBatch } } = askParts();
-  const actionId = createId('ask-set'), finish = beginAskSetKeepStep(projectId, actionId, undoStoredAskSetKeepBatch, words), release = useEditorStore.getState().hubOpen ? beginHubKeep() : null, kept: AskSetKeptPhoto[] = [];
+  const actionId = createId('ask-set'), finish = beginAskSetKeepStep(projectId, actionId, undoStoredAskSetKeepBatch, words, andThen), release = useEditorStore.getState().hubOpen ? beginHubKeep() : null, kept: AskSetKeptPhoto[] = [];
   try {
     // Photos are read and stored side by side, but enter the project and its way back one at a time: a Keep that is cut off never leaves more than one photo without the other.
     const stored: ProjectSnapshotHashScope = {}, turns = oneAfterAnother();
@@ -94,5 +100,5 @@ export async function keepSet(projectId: string, all: readonly ToKeep[], words: 
     await Promise.all(Array.from({ length: Math.min(all.length, keepsAtOnce(navigator.hardwareConcurrency || 1)) }, keepNext));
     if (kept.length) await followProjectPhotos(projectId, new Set(kept.map(({ refId }) => refId)));
     return kept.length ? actionId : null;
-  } finally { release?.(); await finish(kept); }
+  } finally { try { await finish(kept); } finally { release?.(); } }
 }

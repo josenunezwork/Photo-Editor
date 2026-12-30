@@ -33,5 +33,6 @@ export const SET_RUN_COPY = {
   label: 'One look', check: 'Needs a look', alone: 'Left as it was',
   kept: (count: number) => `${countNoun(count, 'photo')} kept.`,
   keptOf: (count: number, of: number) => `Kept ${count.toString()} of ${countNoun(of, 'photo')}.`,
+  takenOut: (count: number) => `${countNoun(count, 'new photo')} taken out again.`, stayed: (count: number) => `${countNoun(count, 'new photo')} changed since and stayed.`,
   isOpen: 'Not kept: the photo is open in another window.', changed: 'Not kept: the photo was changed since.', unsaved: 'Not kept: the photo has changes that are not saved.', failed: 'Not kept: it could not be saved.',
 } as const;

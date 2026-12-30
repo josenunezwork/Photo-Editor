@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 /** What leaves the page before a press, with everything that can send or pay behind one counter. */
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
-import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
+import { openProgramForWish, useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -33,6 +34,7 @@ vi.mock('./photoPorts', async original => ({ ...await original<object>(), readOp
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => ({}) }));
 vi.mock('@/lib/export/encoderWorker', () => ({ encodeInWorker: () => Promise.resolve({ arrayBuffer: () => Promise.resolve(new ArrayBuffer(1)) }) }));
 
+import { lookAhead } from './askAhead';
 import { AskFaceWindow } from './AskFaceWindow';
 import { chooseNewAsk, whatIsNotKept } from './newAskSetting';
 
@@ -48,7 +50,7 @@ beforeEach(() => {
   document.body.innerHTML = '<div id="canvas-workspace"></div>';
   useEditorStore.setState({ resourceBridge: { captureCompositeSample: () => ({ width: 1, height: 1, data: new Uint8Array(4) }) } as never });
   useEditorStore.getState().setDocument(createBlankDocument(20, 20));
-  useProgramBoxWindow.setState({ on: true, isNew: true, isAlive: false, older: false, open: true, wish: 'Paint the wall', files: null, wantsEarlier: false, unsaid: '' });
+  useProgramBoxWindow.setState({ on: true, isNew: true, isAlive: false, older: false, open: true, wish: 'Paint the wall', files: null, begun: null, wantsEarlier: false, unsaid: '' });
   useAskWorkspaceDraftStore.setState({ pending: null, composerOccupied: false });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); useEditorStore.setState({ resourceBridge: null }); });
@@ -69,6 +71,8 @@ it('says before Ask that Claude looks at the result with the photos once more, a
   useProgramBoxWindow.setState({ isNew: false });
   fake.asks = true;
   render(<AskFaceWindow />);
+  // The line that one press in Ask's box sends by says it, too.
+  expect((await lookAhead({} as never, null, new AbortController().signal))?.says).toMatch(/^Claude \S+ gets your words and a small picture.*Claude looks at the result, too\./u);
   await press('See What Is Sent');
   await screen.findByText(/Before you see the result, Claude looks at it close up.*the photos you gave once more, small/su);
   expect(sent()).toEqual([]);
@@ -114,6 +118,24 @@ it('gives unsent words back to the panel, whether it is closed or turned off, an
   await act(async () => { await chooseNewAsk(false); });
   await waitFor(() => { expect(useProgramBoxWindow.getState().unsaid).toBe('Paint the wall'); });
   expect(sent()).toEqual([]);
+});
+
+it('goes on with what a press in the box has begun: it is sent once, and never again by a bar put up anew', async () => {
+  useProgramBoxWindow.setState({ isNew: false, open: false });
+  const ahead = await lookAhead({} as never, null, new AbortController().signal);
+  expect(ahead?.says).toMatch(/^Claude \S+ gets your words/u);
+  expect(sent()).toEqual([]);
+  act(() => { openProgramForWish('Paint the wall', null, ahead!.begin('Paint the wall')); });
+  expect(useProgramBoxWindow.getState().isAlive).toBe(true);
+  render(<StrictMode><AskFaceWindow /></StrictMode>);
+  await screen.findByRole('button', { name: 'Stop' });
+  await waitFor(() => { expect(sent()).toEqual(['writer']); });
+  expect(useProgramBoxWindow.getState()).toMatchObject({ begun: null, isAlive: true });
+  cleanup();
+  useProgramBoxWindow.setState({ open: true });
+  render(<AskFaceWindow />);
+  await screen.findByRole('button', { name: 'Ask' });
+  expect(sent()).toEqual(['writer']);
 });
 
 it('offers the earlier Ask when it gives up: the words go there once, by a press, and nothing is sent by it', async () => {
