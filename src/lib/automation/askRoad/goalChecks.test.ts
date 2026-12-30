@@ -31,6 +31,8 @@ describe('the goals of a wish', () => {
     const answer = (check: object): string => `Here: ${JSON.stringify({ points: [{ what: 'It stands there.', work: 'picture', check }] })}`;
     expect(goalsIn(answer({ size: [1200, 1500], name: 'lamp.jpg', ground: '#F3ECDD' }), wish)![0]!.check).toEqual({ size: [1200, 1500], name: 'lamp.jpg', ground: '#f3ecdd' });
     expect(goalsIn(answer({ size: [1000, 1000], name: 'S11-09.jpg', ground: '#abcdef' }), wish)![0]!.check).toEqual({});
+    const files = JSON.stringify({ points: [{ what: 'The file is called S11-09.jpg.', work: 'file', check: {} }, { what: 'It is saved as a PNG.', work: 'file', check: {} }] });
+    expect(goalsIn(files, wish)!.map(({ what }) => what)).toEqual(['It is saved as a PNG.']);
     expect([goalsIn('none', wish), goalsIn('{"points": []}', wish)]).toEqual([null, null]);
   });
   it('gives turns only to a wish with real steps', () => {

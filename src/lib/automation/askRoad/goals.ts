@@ -55,7 +55,9 @@ export function goalsIn(answer: string, wish: string): Draft[] | null {
   try { raw = JSON.parse(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1)); } catch { return null; }
   const all = isRecord(raw) && Array.isArray(raw.points) ? raw.points as unknown[] : [];
   const points = all.flatMap((one): Draft[] => { const work = isRecord(one) ? WORKS.find((name) => name === one.work) : undefined; return isRecord(one) && work && typeof one.what === 'string' && one.what.trim() ? [{ what: one.what.trim().slice(0, 400), work, check: checkIn(one.check, wish) }] : []; });
-  return points.length ? points.slice(0, 7) : null;
+  // A file whose name they never said has no goal: the list likes to give one.
+  const said = wish.toLowerCase(), own = points.filter(({ check, what: words, work }) => work !== 'file' || check.name !== undefined || !(words.toLowerCase().match(/[\p{L}\d_-]+\.(?:jpe?g|png|webp|tiff?|psd|pdf)\b/gu) ?? []).some((name) => !said.includes(name)));
+  return own.length ? own.slice(0, 7) : null;
 }
 
 /** So many goals of real work make turns worth their price. */
