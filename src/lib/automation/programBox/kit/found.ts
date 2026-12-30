@@ -4,7 +4,6 @@
  */
 import { CAREFUL } from '@/lib/automation/programBox/seenWords';
 
-import { clear } from './clear';
 import { clearCover } from './clearMask';
 import { boxAt, coverInBox, edgeShare } from './inBox';
 import { alongEdge } from './rimPath';
@@ -25,7 +24,7 @@ interface FoundKit {
   readonly newGround: (photo: Picture, thing: CutThing, color: string, how?: object) => Picture;
 }
 /** Below this share of its rim on an edge of the photo a find is a guess. */
-const SURE = 0.55, RIM = 3;
+const SURE = 0.55, RIM = 3, /** What goes takes its soft rim along. */ AROUND = 2;
 const listed = <T>(value: T | readonly T[] | undefined): readonly T[] => (value === undefined ? [] : Array.isArray(value) ? (value as readonly T[]) : [value as T]);
 
 /** One thing. Its steps wait for each other, so a chain needs one `await` or a `return`. */
@@ -57,7 +56,7 @@ export class Found {
   recolor(color: string, how?: ChangeHow): Promise<Picture> { return this.color(color, how); }
   /** The photo without it: the ground goes on in its place. */
   away({ keep }: ChangeHow = {}): Promise<Picture> {
-    return this.end((async () => { const { photo, mask } = await this.read(), { masks } = await this.stays(keep), kept = masks.reduce<Mask | null>((all, one) => (all ? all.join(one) : one), null), near = mask.grow(2); return kept ? clearCover(photo, near.data, near.box, kept.data) : clear(photo, near as never); })());
+    return this.end((async () => { const { photo, mask } = await this.read(), { masks } = await this.stays(keep), kept = masks.reduce<Mask | null>((all, one) => (all ? all.join(one) : one), null); const going = mask.grow(AROUND); return clearCover(photo, going.data, going.box, kept?.data ?? null); })());
   }
   /** It alone: on nothing, or on a plain new ground. */
   async cut(name = 'the thing'): Promise<CutThing> { return (await this.read()).mask.cut(name); }

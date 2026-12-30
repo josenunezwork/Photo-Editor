@@ -153,13 +153,13 @@ async function search(photo: Pixels, standsOut: Finder | undefined, signal: Abor
 }
 function cut1(cover: Uint8Array, width: number, { bottom, left, right, top }: Box): Uint8Array { const out = new Uint8Array((right - left) * (bottom - top)); for (let y = top; y < bottom; y += 1) out.set(cover.subarray(y * width + left, y * width + right), (y - top) * (right - left)); return out; }
 /** Where a part ends with its whole, the finder's rim is the finer one; but only as far as the part's own line runs along it, or a piece of the neighbor hangs on where the two part. */
-const ALONG = 1.2, STEP = 6;
+const ALONG = 1.2, STEP = 0.01;
 function endedWith(cover: Uint8Array, whole: One, small: Size, photo: Pixels): Uint8Array {
   const rim = laidOn(whole.small.map((_, p) => (atRim(whole.small, p, small) ? 255 : 0)), small, photo, true), { bottom, left, right, top } = boxOf(cover, photo), box = { left: Math.max(0, left - 8), top: Math.max(0, top - 8), right: Math.min(photo.width, right + 8), bottom: Math.min(photo.height, bottom + 8) }, size = { width: box.right - box.left, height: box.bottom - box.top };
   const own = cut1(cover, photo.width, box), wide = grown(own, size, ALONG), narrow = shrunk(own, size, ALONG), out = new Uint8Array(cover.length), made = new Uint8Array(own.length);
   for (let y = 0, q = 0; y < size.height; y += 1) for (let x = 0; x < size.width; x += 1, q += 1) { const p = (y + box.top) * photo.width + x + box.left, finer = whole.cover[p]!; made[q] = rim[p] && wide[q]! > 0 && narrow[q]! < 255 ? finer : own[q]!; }
-  // The two lines meet with a step of a pixel or two: it is evened out, and nothing else moves.
-  const even = evened(made, size, STEP);
+  // The two lines meet with a step of a pixel or two: it is evened out over a hundredth of the thing.
+  const even = evened(made, size, Math.min(20, Math.max(3, Math.max(size.width, size.height) * STEP)));
   for (let y = 0, q = 0; y < size.height; y += 1) for (let x = 0; x < size.width; x += 1, q += 1) out[(y + box.top) * photo.width + x + box.left] = even[q]!;
   return out;
 }
