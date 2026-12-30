@@ -136,7 +136,8 @@ export async function cutOutInBox(picture: SmallPicture, box: PixelBox): Promise
     const after = cut(width, height, pull, arcs()), isSame = after.every((value, at) => value === thing[at]);
     thing = after;
     // The window may draw between two rounds.
-    await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+    // The box in which programs run has no clock, and no page that waits.
+    if (typeof setTimeout === 'function') await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
     if (isSame) break;
   }
   const found = thing.reduce((total, value) => total + value, 0);

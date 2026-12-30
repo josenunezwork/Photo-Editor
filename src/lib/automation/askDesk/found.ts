@@ -146,10 +146,17 @@ async function search(photo: Pixels, standsOut: Finder | undefined, signal: Abor
       const rest = laidOn(besides, photo, small);
       if (isNew(rest)) found.push({ small: rest, cover: besides, of });
     }
-    if (whole && inside) for (const { cover } of thinPartsOf(photo, whole.cover, inside, size, step, [box.left, box.top])) found.push({ small: laidOn(cover, photo, small), cover, of, isThin: true });
-    parts.push(...found.slice(0, PARTS), ...found.slice(PARTS).filter((one) => one.isThin));
+    if (whole) found.push(...thinIn(photo, whole.cover, of, small));
+    else for (const [n, one] of found.slice(0, PARTS).entries()) found.push(...thinIn(photo, one.cover, n, small));
+    const solids = found.filter((one) => !one.isThin);
+    parts.push(...solids.slice(0, whole ? PARTS : PARTS + 1), ...found.filter((one) => one.isThin));
   }
   return [...wholes, ...parts].slice(0, MOST).map(({ cover, isThin = false, of }): FoundThing => ({ cover, box: boxOf(cover, photo), partOf: of >= 0 ? of + 1 : null, isThin, color: mostly(photo, cover) }));
+}
+/** What stands out of one of them, on an enlarged copy of its own place. */
+function thinIn(photo: Pixels, cover: Uint8Array, of: number, small: Size): One[] {
+  const box = scaledBox(boxOf(cover, photo), 1, photo, 6), part = { width: box.right - box.left, height: box.bottom - box.top }, by = Math.max(1, Math.max(part.width, part.height) / EDGE), size = { width: Math.max(1, Math.round(part.width / by)), height: Math.max(1, Math.round(part.height / by)) };
+  return thinPartsOf(photo, cover, laidOn(cut1(cover, photo.width, box), part, size), size, part.width / size.width, [box.left, box.top]).map((one): One => ({ small: laidOn(one.cover, photo, small), cover: one.cover, of, isThin: true }));
 }
 function cut1(cover: Uint8Array, width: number, { bottom, left, right, top }: Box): Uint8Array { const out = new Uint8Array((right - left) * (bottom - top)); for (let y = top; y < bottom; y += 1) out.set(cover.subarray(y * width + left, y * width + right), (y - top) * (right - left)); return out; }
 /** Where a part ends with its whole, the finder's rim is the finer one; but only as far as the part's own line runs along it, or a piece of the neighbor hangs on where the two part. */
