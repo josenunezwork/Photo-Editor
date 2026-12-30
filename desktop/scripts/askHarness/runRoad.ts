@@ -2,12 +2,13 @@
  * Takes jobs down the whole road: write, passes with the photo tools, look, mend (docs/adr/2208-one-wish-one-program-and-the-program-calls-the-photo-tools.md). It writes nothing
  * but its folder.
  *
- *   npx vite-node desktop/scripts/askHarness/runRoad.ts -- --jobs <folder> --out <folder> [--only J01,J02] [--programs <folder of ID.js>] [--cases <cases.json>] [--asker <file.mjs>] [--painter <file.mjs>] [--cap 1] [--picture-cap 0] [--minutes 8] [--writer app]
+ *   npx vite-node desktop/scripts/askHarness/runRoad.ts -- --jobs <folder> --out <folder> [--only J01,J02] [--programs <folder of ID.js>] [--cases <cases.json>] [--asker <file.mjs>] [--painter <file.mjs>] [--cap 1] [--picture-cap 0] [--minutes 8] [--writer app] [--shell <folder of a desktop.json>] [--no-sam]
  *
  * Every program is written by the model of the app, and looked at when the app looks (writerGears.ts). `--writer turns` lets the small model
  * write the first two and always looks: answers that were saved that way are only found again with it. `--first-only` stops when the first program is written. With `--programs` the first program of each job is the given one, and ID-2.js to ID-6.js the next; the asked model writes the rest. For nothing: `--cases` lays pictures that were paid for before; answers of eyes come from <out>/../answers when they were given before. Without `--asker` nobody is asked
  * anew, without `--painter` nothing is drawn anew. `--stop-at-price` ends a job where the person would see the price of its first
- * picture, and keeps what that card says in ID/price.json.
+ * picture, and keeps what that card says in ID/price.json. With `--shell` things are cut out as in the Mac app: its own models section, set up by that
+ * `desktop.json`, gives the free finder and SAM (`--no-sam`: as on a Mac without it). Without it the free finder is the web's and there is no SAM.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -18,6 +19,7 @@ import { remembered } from '@/lib/automation/askChain/memory';
 import { cut, sized } from '@/lib/automation/askChain/picture';
 import { NoAnswer, type Box, type PaintAsk, type Painted, type Pixels } from '@/lib/automation/askChain/types';
 import { cutOut } from '@/lib/automation/askRoad/cutOut';
+import { cutOut as cutFree } from '@/lib/automation/cutTool/cutOut';
 import type { Imagine } from '@/lib/automation/askRoad/contract';
 import { pairOf } from '@/lib/automation/askLook/pairs';
 import { imagine, sentOf } from '@/lib/automation/askRoad/imagine';
@@ -33,8 +35,9 @@ import { loadHandImage, saveHandImage } from '../../../scripts/hand/io';
 import { openBox } from './boxPort';
 import { answersIn, askClaude, localTools, paintBy, takeSecrets } from './chainPorts';
 import { Purse } from './purse';
+import { openShellModels } from './shellModels';
 
-const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { jobs: { type: 'string' }, programs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, cases: { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, cap: { type: 'string', default: '1' }, 'picture-cap': { type: 'string', default: '0' }, 'first-only': { type: 'boolean', default: false }, minutes: { type: 'string', default: '8' }, 'stop-at-price': { type: 'boolean', default: false }, writer: { type: 'string', default: 'app' } } });
+const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { jobs: { type: 'string' }, programs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, cases: { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, cap: { type: 'string', default: '1' }, 'picture-cap': { type: 'string', default: '0' }, 'first-only': { type: 'boolean', default: false }, minutes: { type: 'string', default: '8' }, 'stop-at-price': { type: 'boolean', default: false }, writer: { type: 'string', default: 'app' }, shell: { type: 'string' }, 'no-sam': { type: 'boolean', default: false } } });
 if (args.writer !== 'app' && args.writer !== 'turns') throw new Error('--writer is app or turns.');
 const isApp = args.writer === 'app', gear = gearOf('claude');
 if (!args.jobs || !args.out) throw new Error('Usage: runRoad.ts -- --jobs <folder> --out <folder>');
@@ -78,10 +81,10 @@ function drawingsOf(id: string, note: (line: string) => void, halt: AbortControl
   };
 }
 
-const tools = localTools(), box = await openBox(), asker = args.asker ? askClaude({ asker: resolve(args.asker), env, desk: join(out, 'asked'), effort: 'low', purse }) : null, painter = args.painter ? paintBy(resolve(args.painter), join(beside, 'paid'), env, purse) : null;
+const shell = args.shell ? await openShellModels(args.shell) : null, tools = shell ? { cutout: shell.cutout, close: () => { void shell.close(); } } : localTools(), sam = args['no-sam'] ? null : shell?.sam ?? null, box = await openBox(), asker = args.asker ? askClaude({ asker: resolve(args.asker), env, desk: join(out, 'asked'), effort: 'low', purse }) : null, painter = args.painter ? paintBy(resolve(args.painter), join(beside, 'paid'), env, purse) : null;
 const only = args.only?.split(','), list = readdirSync(jobs).filter((id) => (only ? only.includes(id) : /^J\d+$/u.test(id)));
 /** The model on this Mac gives the same outline for the same pixels, and takes long on a busy Mac: what it found once lies in <out>/../covers. */
-const covers = join(beside, 'covers');
+const covers = join(beside, shell ? 'covers-mac' : 'covers');
 mkdirSync(covers, { recursive: true });
 const cutout: typeof tools.cutout = async (photo, signal) => {
   const path = join(covers, `${createHash('sha256').update(`${photo.width.toString()} ${photo.height.toString()} `).update(photo.data).digest('hex')}.cover`), size = photo.width * photo.height;
@@ -90,6 +93,7 @@ const cutout: typeof tools.cutout = async (photo, signal) => {
   writeFileSync(`${path}.${process.pid.toString()}`, found); renameSync(`${path}.${process.pid.toString()}`, path);
   return found;
 };
+console.log(`Cuts out with ${shell ? 'the Mac app’s' : 'the web’s'} free finder and ${sam ? 'SAM' : 'no SAM'}.`);
 let isFree: Promise<unknown> = Promise.resolve();
 /** One box: jobs beside each other wait for it, not for each other's tools. */
 const inTurn = <T,>(work: () => Promise<T>): Promise<T> => { const mine = isFree.then(work); isFree = mine.catch(() => undefined); return mine; };
@@ -126,7 +130,11 @@ await Promise.all(list.map(async (id) => {
       wish, files, lists, page, photo, memory, cutOut, imagine: told, signal, look: isApp ? gear.look : 'always', jpeg, pictures: about.pictures, task: { words: wish, about: about.words, pictures: about.pictures.length },
       onStage: (stage) => { note(stage); },
       onStep: ({ ms, of, said, state, tool, words }) => { note(`${state} ${tool} “${words.slice(0, 60)}” of ${of}${state === 'doing' || state === 'noted' ? '' : ` in ${(ms / 1000).toFixed(1)} s: ${said}`}`); },
-      ports: { cutout, ask: async (one, stop) => { const got = await ask(one, stop); note(`eyes (${one.for}): ${got.text.replace(/\s+/gu, ' ').slice(0, 700)}`); return got; }, ...(drawn ? { paint: drawn } : painter ? { paint: painter } : {}) },
+      ports: { cutout, sam, cut: async (how, stop) => {
+        const start = Date.now(), one = await cutFree(how, stop);
+        note(`cut “${how.thing.slice(0, 60)}” ${sam ? 'with' : 'without'} SAM in ${((Date.now() - start) / 1000).toFixed(1)} s: ${one.ok ? `${one.use}, found by ${one.report.by}` : 'nothing found'}`);
+        return one;
+      }, ask: async (one, stop) => { const got = await ask(one, stop); note(`eyes (${one.for}): ${got.text.replace(/\s+/gu, ' ').slice(0, 700)}`); return got; }, ...(drawn ? { paint: drawn } : painter ? { paint: painter } : {}) },
       glance: (outcome) => inTurn(() => lookAtOutcome(looking, files, outcome)),
       write: async (prompt, pictures, who, stop) => {
         const first = given.shift();
