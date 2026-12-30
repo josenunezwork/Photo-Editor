@@ -53,10 +53,13 @@ export function ofMainColor(part: Named, photo: Named, gaps: unknown, labOf: (r:
   for (let p = 0; p < is.length; p += 1) out[p * 4 + 3] = out[p * 4 + 3]! * is[p]! * kept[p]!;
   return { ...part, data: out };
 }
+const NO_GAPS = 'none of these';
+/** Null when nobody has said it yet: an empty list says nothing of the places that are there. */
 const gapsIn = (gaps: unknown): readonly number[][] | null => {
-  if (gaps === undefined || gaps === null) return null;
+  if (gaps === NO_GAPS) return [];
+  if (gaps === undefined || gaps === null || (Array.isArray(gaps) && !gaps.length)) return null;
   const all = boxIn(gaps) ? [boxIn(gaps)] : Array.isArray(gaps) ? gaps.map(boxIn) : [null];
-  if (all.includes(null)) throw new Error('recolor(photo, box, color, {gaps}): `gaps` is a list of boxes, seen(photo, [left, top, right, bottom]), or [] when there are none.');
+  if (all.includes(null)) throw new Error('recolor(photo, box, color, {gaps}): `gaps` is a list of boxes, seen(photo, [left, top, right, bottom]).');
   return all as number[][];
 };
 /** 1 where the ground and its rim are, 0 on islands that are no gaps. */
@@ -64,7 +67,7 @@ function groundOf(is: Float32Array, { height, width }: Named, [offX, offY]: read
   const { components, labels } = labelComponents(Uint8Array.from(is, (one) => Number(one > 0.5)), width, height, 4), out = new Uint8Array(is.length);
   const most = components.reduce((all, { pixels }) => Math.max(all, pixels), 0), islands = components.filter(({ pixels }) => pixels < most * ISLAND && pixels >= most * SPECK).sort((one, other) => other.pixels - one.pixels);
   const boxOf = ({ box: { height: high, width: wide, x, y } }: (typeof components)[number]): number[] => [x + offX, y + offY, x + wide + offX, y + high + offY];
-  if (!gaps && islands.length) throw new Error(`recolor(photo, box, color): that color also lies by itself in ${islands.length === 1 ? 'one place' : `${islands.length.toString()} places`}, in the photo's own pixels: ${islands.slice(0, MOST_NAMED).map((one) => `[${boxOf(one).join(', ')}]`).join(', ')}. Look at the photo: where the ground shows through a gap, as in a handle or a loop, give those boxes, {gaps: [[…], […]]}; print, flowers and the like on a thing stay when they are not named; {gaps: []} when none is a gap.`);
+  if (!gaps && islands.length) throw new Error(`recolor(photo, box, color): that color also lies by itself in ${islands.length === 1 ? 'one place' : `${islands.length.toString()} places`}, in the photo's own pixels: ${islands.slice(0, MOST_NAMED).map((one) => `[${boxOf(one).join(', ')}]`).join(', ')}. Look at the photo: where the ground shows through a gap, as in a handle or a loop, give those boxes, {gaps: [[…], […]]}; print, flowers and the like on a thing stay when they are not named. {gaps: '${NO_GAPS}'} when the ground shows through nowhere.`);
   const isGap = (one: (typeof components)[number]): boolean => { const [l, t, r, b] = boxOf(one) as [number, number, number, number], x = (l + r) / 2, y = (t + b) / 2; return (gaps ?? []).some(([left, top, right, bottom]) => x >= left! && x <= right! && y >= top! && y <= bottom!); };
   const goes = new Set(components.filter((one) => one.pixels >= most * ISLAND || isGap(one)).map(({ id }) => id));
   for (let p = 0; p < out.length; p += 1) out[p] = Number(goes.has(labels[p]!));

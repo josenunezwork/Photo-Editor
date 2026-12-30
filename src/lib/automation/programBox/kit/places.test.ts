@@ -42,10 +42,10 @@ it('gives a cloth a new color by its place, and leaves alone what lies on it', (
   // Print of the ground's own color on a thing is no ground.
   const printed = picture((x, y) => (x > 60 && x < 120 && y > 40 && y < 110 && !(x > 85 && x < 95 && y > 60 && y < 90) ? [22, 22, 24] : [50, 104, 116]));
   const whole = [0, 0, WIDE, HIGH];
-  expect(at(recolor(printed, whole, '#7a2030', { gaps: [] }), 90, 75)).toEqual([50, 104, 116]);
+  expect(at(recolor(printed, whole, '#7a2030', { gaps: 'none of these' }), 90, 75)).toEqual([50, 104, 116]);
   expect(at(recolor(printed, whole, '#7a2030', { gaps: [[80, 55, 100, 95]] }), 90, 75)[0]).toBeGreaterThan(100);
   // Only who sees the photo knows which of both it is.
-  expect(() => recolor(printed, whole, '#7a2030')).toThrow(/one place.*\[86, 61, 95, 90\]/u);
+  for (const how of [{}, { gaps: [] }]) expect(() => recolor(printed, whole, '#7a2030', how)).toThrow(/one place.*\[86, 61, 95, 90\]/u);
   // Lettering on a white mug: painting all of the box would be wrong, and nobody can tell what was meant.
   expect(() => recolor(picture((x) => (x % 20 < 3 ? [60, 130, 140] : [240, 240, 240])), [0, 0, WIDE, HIGH], '#7a2030')).toThrow(/no main color/u);
 });
