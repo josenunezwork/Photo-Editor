@@ -75,9 +75,10 @@ const STRIP = 10;
 const LEVELS = 256;
 /**
  * Water rises from what is surely inside and surely outside, and the two meet on the strongest step of color between them. A strip
- * thinner than the way it may go keeps its middle line, or it would be drowned.
+ * thinner than the way it may go keeps its middle line, or it would be drowned. `mayBeRight`: the line was no rough one, and stays
+ * where the step of color at the new place is not clearly larger.
  */
-export function toEdge(photo: Picture, cover: Cover, size: Size, by: number, from: Box): Cover {
+export function toEdge(photo: Picture, cover: Cover, size: Size, by: number, from: Box, mayBeRight = false): Cover {
   const { height, width } = size, body = new Uint8Array(cover.length), clear = new Uint8Array(cover.length);
   for (let p = 0; p < cover.length; p += 1) { body[p] = cover[p]! >= HALF ? 1 : 0; clear[p] = 1 - body[p]!; }
   const out = nearestSet(body, size, by, apartFrom(body, size, by)), into = nearestSet(clear, size, by, apartFrom(clear, size, by)), side = new Uint8Array(cover.length), at = (p: number): number => ((Math.floor(p / width) + from.top) * photo.width + p % width + from.left) * 4, { data } = photo;
@@ -98,7 +99,35 @@ export function toEdge(photo: Picture, cover: Cover, size: Size, by: number, fro
   for (let p = 0; p < side.length; p += 1) if (!side[p]) { const x = p % width; if (x > 0 && side[p - 1]) seeds.push(p - 1); if (x < width - 1 && side[p + 1]) seeds.push(p + 1); if (p >= width && side[p - width]) seeds.push(p - width); if (p < side.length - width && side[p + width]) seeds.push(p + width); }
   seeds.forEach(round);
   for (; level < LEVELS; level += 1) { const here = waits[level]!; for (let n = 0; n < here.length; n += 1) round(here[n]!); }
+  if (mayBeRight) stayWhereRight(side, body, size, step, (p) => Math.sqrt((body[p] ? into : out).far(p)), by);
   return rimByColor(data, side, size, at, cover);
+}
+/** The steps of so many pixels round a place are looked at together: grain is alone, an edge is not. */
+const TOGETHER = 7;
+/** With a step so many times as large as the old one the line begins to move, and may go all the way; and so much larger it is at least, in tones. */
+const BETTER = [1.15, 1.6] as const, AT_LEAST = 4;
+/** Takes back what the line went for no clearly larger step. Between the two it goes a part of the way, so no notch comes where one ends. */
+function stayWhereRight(side: Uint8Array, body: Uint8Array, { height, width }: Size, step: (p: number) => number, far: (p: number) => number, by: number): void {
+  const wide = width + 1, sums = [0, 1, 2, 3].map(() => new Float64Array(wide * (height + 1))), isIn = (of: Uint8Array, p: number): boolean => of[p] === 1;
+  const isRim = (of: Uint8Array, p: number, x: number): boolean => { const own = isIn(of, p); return (x > 0 && isIn(of, p - 1) !== own) || (x < width - 1 && isIn(of, p + 1) !== own) || (p >= width && isIn(of, p - width) !== own) || (p < side.length - width && isIn(of, p + width) !== own); };
+  for (let y = 0, p = 0; y < height; y += 1) {
+    const row = [0, 0, 0, 0];
+    for (let x = 0; x < width; x += 1, p += 1) {
+      const isOld = isRim(body, p, x), isNew = isRim(side, p, x), much = isOld || isNew ? step(p) : 0;
+      if (isOld) { row[0]! += much; row[1]! += 1; }
+      if (isNew) { row[2]! += much; row[3]! += 1; }
+      for (let n = 0; n < 4; n += 1) sums[n]![(y + 1) * wide + x + 1] = sums[n]![y * wide + x + 1]! + row[n]!;
+    }
+  }
+  const back: number[] = [];
+  for (let p = 0; p < side.length; p += 1) {
+    if (isIn(side, p) === isIn(body, p)) continue;
+    const x = p % width, y = (p - x) / width, l = Math.max(0, x - TOGETHER), t = Math.max(0, y - TOGETHER), r = Math.min(width, x + TOGETHER + 1), b = Math.min(height, y + TOGETHER + 1), [old, olds, now, nows] = sums.map((of) => of[b * wide + r]! - of[t * wide + r]! - of[b * wide + l]! + of[t * wide + l]!);
+    if (!olds! || !nows!) continue;
+    const was = old! / olds!, is = now! / nows!, share = is - was < AT_LEAST ? 0 : (is / Math.max(1, was) - BETTER[0]) / (BETTER[1] - BETTER[0]);
+    if (share < 1 && far(p) > share * by) back.push(p);
+  }
+  for (const p of back) side[p] = 2 - body[p]!;
 }
 /** So far from the line a pixel is sure, and so far those are looked for. */
 const SURE = 2, LOOKS = 5;

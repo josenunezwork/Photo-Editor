@@ -32,6 +32,15 @@ describe('a mask is mended with small tools', () => {
     for (const rough of [good.grow(4), good.shrink(2), good.join(good.line([[62, 78], [80, 58]], 8))]) { const before = off(rough); expect(before).toBeGreaterThan(60); expect(off(rough.toEdge(6))).toBeLessThan(before / 5); }
     expect(off(good.toEdge(6))).toBeLessThan(30);
   });
+  it('leaves a line that lies right where it is, also where the thing is dark in a shadow and all is grain', () => {
+    const data = new Uint8ClampedArray(W * H * 4);
+    let seed = 7;
+    for (let p = 0; p < cover.length; p += 1) { const share = cover[p]! / 255; seed = (seed * 16807) % 2147483647; const grain = seed % 17 - 8; for (let c = 0; c < 3; c += 1) data[p * 4 + c] = 44 * share + 58 * (1 - share) + grain; data[p * 4 + 3] = 255; }
+    const right = new Mask({ ...photo, data }, cover);
+    // It went 345 pixels astray when it moved for every larger step.
+    expect(off(right.toEdge(4))).toBeLessThan(80);
+    expect(off(good.toEdge(6))).toBeLessThan(5);
+  });
   it('finds an even ground from a spot up to the thing, and a color', () => {
     const box = maskOf(photo, [0, 0, W, H]);
     expect(off(box.without(box.flood([5, 100])).without(box.flood([180, 100])))).toBeLessThan(200);
