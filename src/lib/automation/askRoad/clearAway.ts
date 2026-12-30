@@ -11,6 +11,7 @@ import type { Pixels } from '@/lib/automation/askChain/types';
 
 import { ownIn, wholeMark } from './clearMark';
 import type { ClearAway, Thing, ToolPorts } from './contract';
+import { softSeam } from './softSeam';
 import { strangenessOf } from './strange';
 import { tracedMark } from './tracedMark';
 
@@ -23,6 +24,9 @@ const PLAN = 1400;
 /** A shadow begins at the foot; where that leaves one on a wall behind the thing, beside any part of it. */
 const ANYWHERE = 0;
 const NO_WAY = '`imagine` is the way here.';
+
+/** A step of light at the edge of a filling runs out over so much of the photo's long side. */
+const SEAM = 0.006;
 
 type Mark = Uint8Array;
 
@@ -73,7 +77,8 @@ async function filledIn(photo: Pixels, small: Pixels, mark: Mark, stays: Mark, f
     const filled = await fill(image, roles.slice(), signal);
     signal.throwIfAborted();
     if (!filled) return null;
-    for (let p = roles.indexOf(FILL_HOLE); p >= 0; p = roles.indexOf(FILL_HOLE, p + 1)) { const to = ((Math.floor(p / image.width) + top) * photo.width + (p % image.width) + left) * 4; for (let c = 0; c < 3; c += 1) now.data[to + c] = filled[p * 4 + c]!; }
+    const even = softSeam(image, filled, roles, Math.max(3, Math.round(SEAM * Math.max(photo.width, photo.height))));
+    for (let p = roles.indexOf(FILL_HOLE); p >= 0; p = roles.indexOf(FILL_HOLE, p + 1)) { const to = ((Math.floor(p / image.width) + top) * photo.width + (p % image.width) + left) * 4; for (let c = 0; c < 3; c += 1) now.data[to + c] = even[p * 4 + c]!; }
     labels.forEach((label, at) => { if (label === id) labels[at] = 0; });
   }
   return now;

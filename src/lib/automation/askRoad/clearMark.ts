@@ -46,6 +46,12 @@ export function ownIn(photo: Pixels, mark: Uint8Array): Uint8Array {
   const { by, own, wide } = marked(photo, mark, new Uint8Array(mark.length), true);
   return mark.map((is, p) => Number(is && own[Math.floor(Math.floor(p / photo.width) / by) * wide + Math.floor((p % photo.width) / by)]));
 }
+/** Cells are square, and a straight step in a filling shows: what they added gets a round outline. */
+function rounded(cells: Uint8Array, mark: Uint8Array, width: number, by: number): Uint8Array {
+  const height = cells.length / width, sums = new Uint32Array((width + 1) * (height + 1)), row = width + 1, off = Math.max(1, Math.round(by * 1.5));
+  for (let y = 0; y < height; y += 1) for (let x = 0, line = 0; x < width; x += 1) { line += cells[y * width + x]!; sums[(y + 1) * row + x + 1] = sums[y * row + x + 1]! + line; }
+  return mark.map((is, p) => { const x = p % width, y = (p - x) / width, l = Math.max(0, x - off), r = Math.min(width, x + off + 1), t = Math.max(0, y - off), b = Math.min(height, y + off + 1); return Number(is || (sums[b * row + r]! - sums[t * row + r]! - sums[b * row + l]! + sums[t * row + l]!) * 2 >= (r - l) * (b - t)); });
+}
 function marked(photo: Pixels, mark: Uint8Array, stays: Uint8Array, isDrawn: boolean): { readonly whole: Uint8Array; readonly own: Uint8Array; readonly by: number; readonly wide: number } {
   const { height, width } = photo, off = Math.max(STEPS, Math.max(width, height) * (isDrawn ? OFF_DRAWN : OFF_CUT)), cells = cellsOf(photo, Math.max(1, Math.round(off / STEPS))), { by, colors, high, wide } = cells;
   const inside = new Uint8Array(wide * high), kept = new Uint8Array(wide * high);
@@ -86,5 +92,5 @@ function marked(photo: Pixels, mark: Uint8Array, stays: Uint8Array, isDrawn: boo
   // The cells beside what was added show a little of it, too.
   const added = Uint8Array.from(goes, (is, at) => Number(is && !inside[at])), beside = stepsFrom(added, wide, high, 1), out = mark.slice();
   for (let p = 0; p < out.length; p += 1) { const at = Math.floor(Math.floor(p / width) / by) * wide + Math.floor((p % width) / by); if (added[at] || (beside[at] === 1 && !kept[at] && (inside[at] || far[at]! <= STEPS + 1))) out[p] = 1; }
-  return { whole: out, own, by, wide };
+  return { whole: rounded(out, mark, width, by), own, by, wide };
 }
