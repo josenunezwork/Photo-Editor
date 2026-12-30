@@ -47,9 +47,16 @@ const handed = new WeakMap<object, { readonly ref: PictureRef; readonly print: n
 /** Quick, and only to see whether a program wrote into the pixels it was handed. */
 function printOf({ data }: Picture): number {
   const all = new Uint32Array(data.buffer, data.byteOffset, data.byteLength >> 2);
-  let print = 0x811c9dc5;
-  for (const value of all) print = Math.imul(print ^ value, 0x01000193) ^ (print >>> 15);
-  return print >>> 0;
+  // Four prints side by side: each waits for its own last step only.
+  let one = 0x811c9dc5, two = 0x9e3779b1, three = 0x85ebca6b, four = 0xc2b2ae35;
+  const end = all.length & ~3;
+  for (let at = 0; at < end; at += 4) {
+    one = Math.imul(one ^ all[at]!, 0x01000193) ^ (one >>> 15); two = Math.imul(two ^ all[at + 1]!, 0x01000193) ^ (two >>> 15);
+    three = Math.imul(three ^ all[at + 2]!, 0x01000193) ^ (three >>> 15); four = Math.imul(four ^ all[at + 3]!, 0x01000193) ^ (four >>> 15);
+  }
+  for (let at = end; at < all.length; at += 1) one = Math.imul(one ^ all[at]!, 0x01000193) ^ (one >>> 15);
+  for (const other of [two, three, four]) one = Math.imul(one ^ other, 0x01000193) ^ (one >>> 15);
+  return one >>> 0;
 }
 /** Remembers what a picture is, so that it goes back by its name and not by its pixels. */
 export function known<T extends Picture>(picture: T, ref: PictureRef): T { handed.set(picture, { ref, print: printOf(picture) }); return picture; }

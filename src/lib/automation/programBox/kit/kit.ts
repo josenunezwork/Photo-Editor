@@ -570,7 +570,7 @@ export class Layer {
     return {
       blendMode, clipping, facts, fillOpacity, hidden, name, opacity: record.opacity / 255, isStale: old.has(record), whyStale: this.whyOld,
       inside: inside && inside.map((layer) => layer.drawable()), coverage: () => this.coverage(),
-      pixels: () => records.readPixels(this.doc.file, record) ?? this.plainFill(),
+      pixels: () => records.readPixels(this.doc.file, record, true) ?? this.plainFill(),
     };
   }
   private plainFill(): Picture | null {
