@@ -14,3 +14,5 @@ Status: draft, lane saysdone, 29 December 2026. The signs of our own code (1, 2)
 A doubt goes to the writer first, which may write one more program. What is still in doubt afterwards is told to the person in a sentence. When no clear answer came, that is said, too.
 
 **What is sent.** With the second look, the given photos go to the model provider once more, at up to 760 pixels, a doubted one at up to 1200, with the beginnings of the person's lists. Until now the photos of an answer without a picture left only small. Whoever connects this to the app must say so where the person presses Send. Nothing is on by default.
+
+**Measured.** 319 wishes, Haiku, one run each on the same day. Wrong and silent: 35 before; 29 with the signs alone; 15 with the second looks, which mended 7 more, spoiled none and put a doubt on 7. Right: 281 before, 294 after. Doubted though the judge says right: 6, of which 3 show a real fault, 2 are false and 1 only says that no answer came.
