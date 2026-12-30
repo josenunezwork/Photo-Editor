@@ -1,4 +1,5 @@
 /** Ticks goals off by script, on finished files as well as on what a turn saved: what a script can say for certain, nobody is asked. */
+import { cut, sized } from '@/lib/automation/askChain/picture';
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
 import { outlineAngle } from '@/lib/automation/programBox/kit/outlineAngle';
 import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
@@ -58,28 +59,56 @@ export function stillLeans(goals: readonly Draft[], numbers: readonly number[], 
   }) : []));
 }
 
-/** So far may its light be off, of 255, when it was laid on another ground; and so much of it may be covered by a word or a badge. */
-const OFF = 14, COVERED = 0.06, ROWS = 64;
-/** What is wrong with a saved thing where it was laid in a finished picture: squeezed, or covered. Null when it is as it was saved, or when nobody knows where it lies. */
-export function spoiledIn(thing: Pixels, now: Pixels, laid: readonly Box[]): 'squeezed' | 'covered' | null {
-  let left = thing.width, top = thing.height, right = 0, bottom = 0;
-  for (let y = 0, at = 3; y < thing.height; y += 1) for (let x = 0; x < thing.width; x += 1, at += 4) if (thing.data[at]! >= 32) { left = Math.min(left, x); right = Math.max(right, x + 1); top = Math.min(top, y); bottom = y + 1; }
-  if (right <= left) return null;
-  const wide = right - left, high = bottom - top;
-  let best: { readonly off: number; readonly covered: number; readonly by: number } | null = null;
-  for (const box of laid) {
-    const w = box.right - box.left, h = box.bottom - box.top, by = (w / h) / (wide / high);
-    if (w < 24 || h < 24 || Math.abs(by - 1) > 0.3) continue;
-    let sum = 0, all = 0, far = 0;
-    for (let row = 0; row < ROWS; row += 1) for (let column = 0; column < ROWS; column += 1) {
-      const u = (column + 0.5) / ROWS, v = (row + 0.5) / ROWS, x = Math.floor(box.left + u * w), y = Math.floor(box.top + v * h), from = ((top + Math.floor(v * high)) * thing.width + left + Math.floor(u * wide)) * 4;
-      if (thing.data[from + 3]! < 250 || x < 0 || y < 0 || x >= now.width || y >= now.height) continue;
-      const to = (y * now.width + x) * 4, off = Math.max(...[0, 1, 2].map((c) => Math.abs(thing.data[from + c]! - now.data[to + c]!)));
-      sum += Math.min(off, 60); all += 1; if (off > 90) far += 1;
+/** Both are looked at in so many cells each way. Within `OFF` of 255 a cell is the same; of the thing so much may be under a word or a badge, and so much in one piece may be otherwise. */
+const CELLS = 64, OFF = 45, COVERED = 0.06, OTHERWISE = 0.025;
+/** The cover of a thing: the box around what is not clear. */
+function coverOf({ data, height, width }: Pixels): Box | null {
+  let left = width, top = height, right = 0, bottom = 0;
+  for (let y = 0, at = 3; y < height; y += 1) for (let x = 0; x < width; x += 1, at += 4) if (data[at]! >= 32) { left = Math.min(left, x); right = Math.max(right, x + 1); top = Math.min(top, y); bottom = y + 1; }
+  return right > left ? { left, top, right, bottom } : null;
+}
+/** Cells of the largest piece that hangs together. */
+function largestOf(isIn: Uint8Array): number {
+  const left = isIn.slice();
+  let most = 0;
+  for (let from = 0; from < left.length; from += 1) {
+    if (!left[from]) continue;
+    const todo = [from];
+    let size = 0;
+    left[from] = 0;
+    for (let at = todo.pop(); at !== undefined; at = todo.pop()) {
+      size += 1;
+      const x = at % CELLS, y = Math.floor(at / CELLS);
+      for (let v = Math.max(0, y - 1); v <= Math.min(CELLS - 1, y + 1); v += 1) for (let u = Math.max(0, x - 1); u <= Math.min(CELLS - 1, x + 1); u += 1) if (left[v * CELLS + u]) { left[v * CELLS + u] = 0; todo.push(v * CELLS + u); }
     }
-    if (all && (!best || sum / all < best.off)) best = { off: sum / all, covered: far / all, by };
+    most = Math.max(most, size);
+  }
+  return most;
+}
+/** What is wrong with a saved thing where it was laid in a finished picture: squeezed, covered, or a part of it is not as it was saved. Null when it is as it was, or when nobody knows where it lies. */
+export function spoiledIn(thing: Pixels, now: Pixels, laid: readonly Box[]): 'squeezed' | 'covered' | 'changed' | null {
+  const cover = coverOf(thing);
+  if (!cover) return null;
+  const own = sized(cut(thing, cover), { width: CELLS, height: CELLS }).data, shape = (cover.right - cover.left) / (cover.bottom - cover.top);
+  let best: { readonly mean: number; readonly by: number; readonly box: Box; readonly isOff: Uint8Array; readonly all: number } | null = null;
+  for (const place of laid) {
+    const box = { left: Math.round(place.left), top: Math.round(place.top), right: Math.round(place.right), bottom: Math.round(place.bottom) }, wide = box.right - box.left, high = box.bottom - box.top, by = wide / high / shape;
+    if (wide < 24 || high < 24 || Math.abs(by - 1) > 0.3 || box.left < 0 || box.top < 0 || box.right > now.width || box.bottom > now.height) continue;
+    const seen = sized(cut(now, box), { width: CELLS, height: CELLS }).data, isOff = new Uint8Array(CELLS * CELLS);
+    let sum = 0, all = 0;
+    for (let cell = 0, at = 0; cell < CELLS * CELLS; cell += 1, at += 4) {
+      if (own[at + 3]! < 250) continue;
+      const off = Math.max(...[0, 1, 2].map((c) => Math.abs(own[at + c]! - seen[at + c]!)));
+      sum += Math.min(off, 60); all += 1; if (off > OFF) isOff[cell] = 1;
+    }
+    if (all && (!best || sum / all < best.mean)) best = { mean: sum / all, by, box, isOff, all };
   }
   // Another light or color was asked for, or it is another thing: that is for eyes.
-  if (!best || best.off > OFF * 2) return null;
-  return Math.abs(best.by - 1) > 0.03 ? 'squeezed' : best.covered > COVERED ? 'covered' : null;
+  if (!best || best.mean > OFF * 0.6) return null;
+  if (Math.abs(best.by - 1) > 0.03) return 'squeezed';
+  const { all, box, isOff } = best, wide = box.right - box.left, high = box.bottom - box.top;
+  // What lies under a word or a badge is covered, and what is otherwise without one was changed.
+  const under = isOff.map((one, cell) => { const x = box.left + (cell % CELLS + 0.5) / CELLS * wide, y = box.top + (Math.floor(cell / CELLS) + 0.5) / CELLS * high; return one && laid.some((other) => (other.right - other.left) * (other.bottom - other.top) < wide * high * 0.9 && x >= other.left && x < other.right && y >= other.top && y < other.bottom) ? 1 : 0; });
+  if (under.reduce((sum, one) => sum + one, 0) > all * COVERED) return 'covered';
+  return largestOf(isOff.map((one, cell) => (one && !under[cell] ? 1 : 0))) > all * OTHERWISE ? 'changed' : null;
 }

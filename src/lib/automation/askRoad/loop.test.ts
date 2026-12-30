@@ -1,0 +1,86 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import type { ModelAsk, Pixels } from '@/lib/automation/askChain/types';
+import { WALK_PAGE } from '@/lib/automation/askLook/look';
+import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
+
+import { GOALS_PAGE } from './goals';
+import { takeLoop, type LoopJob } from './loop';
+import { printOf } from './passes';
+import type { AskRecord } from './record';
+
+const WISH = 'Cut the jar out, set it straight, and put it on plain white, 60 by 60, as jar.png';
+const GOALS = JSON.stringify({ points: [
+  { what: 'The jar with its lid is cut out whole.', work: 'thing', check: {} }, { what: 'The jar stands straight.', work: 'thing', check: {} },
+  { what: 'It is on plain white, 60 by 60, called jar.png.', work: 'picture', check: { size: [60, 60], name: 'jar.png', ground: '#ffffff' } },
+] });
+/** A dark block in the middle of a ground. */
+const block = (size: number, ground: readonly number[], light = 40): Pixels => ({ width: size, height: size, data: Uint8ClampedArray.from({ length: size * size * 4 }, (_, n) => { const p = n >> 2, x = p % size, y = Math.floor(p / size), isIn = x > size * 0.3 && x < size * 0.7 && y > size * 0.2 && y < size * 0.9; return isIn ? (n % 4 === 3 ? 255 : light + (x * 5 + y * 3) % 20) : ground[n % 4]!; }) });
+const CLEAR = [0, 0, 0, 0], WHITE = [255, 255, 255, 255], PHOTO = block(90, [150, 140, 130, 255]);
+const shown = (name: string, { data, height, width }: Pixels): ProgramBoxOutcome => ({ printed: '', answer: { did: 'done', say: `${name} is there.`, value: null }, results: [{ kind: 'picture', name, width, height, quality: null, bytes: new Uint8Array(data) }] });
+
+/** Programs are only names here: `gives` says what each of them makes. `faults`: what whoever looks at the whole sees missing, look by look. */
+function job(gives: Record<string, ProgramBoxOutcome>, writes: string[], faults: readonly (string | null)[] = [], over: Partial<LoopJob> = {}) {
+  const pictures = new Map<string, Pixels>(), records: AskRecord[] = [], made = new Map<string, Pixels>(), ran: { readonly program: string; readonly files: readonly string[] }[] = [];
+  let looks = -1;
+  const write = vi.fn<LoopJob['write']>(() => { const text = writes.shift(); return text === undefined ? Promise.reject(new Error('The writer was asked once too often.')) : Promise.resolve(text === 'KEEP' ? text : `\`\`\`js\n${text}\n\`\`\``); });
+  const ask = vi.fn((question: ModelAsk) => {
+    if (question.page === GOALS_PAGE) return Promise.resolve({ usd: 0, ms: 1, text: GOALS });
+    if (question.page === WALK_PAGE) looks += 1;
+    const fine = { see: 'x', ok: true }, fault = question.page === WALK_PAGE ? faults[looks] ?? null : null;
+    return Promise.resolve({ usd: 0, ms: 1, text: JSON.stringify({ asked: [fault === null ? fine : { what: fault, see: fault, ok: false }], stands: [], whole: [fine], first: fine, close: Array.from({ length: Number(/(\d+) close-up/u.exec(question.words)?.[1] ?? 0) }, () => fine) }) });
+  });
+  const mine: LoopJob = {
+    wish: WISH, files: ['a.jpg'], lists: '', page: 'THE PAGE', task: { words: WISH, about: 'a.jpg: photo', pictures: 1 }, pictures: [{ jpeg: new Uint8Array(1), width: 90, height: 90 }],
+    made, seen: (names) => Promise.resolve({ words: names.join(', '), pictures: [] }),
+    desk: { put: async (picture) => { const print = await printOf(picture); pictures.set(print, picture); return print; }, get: (print) => Promise.resolve(pictures.get(print) ?? null), save: (record) => { records.push(structuredClone(record)); return Promise.resolve(); } },
+    run: (program, _tools, files) => { ran.push({ program, files }); return Promise.resolve(gives[program.trim()]!); }, photo: () => Promise.resolve(PHOTO), ports: { ask, cutout: vi.fn() } as never, cutOut: vi.fn(), imagine: vi.fn(), signal: new AbortController().signal,
+    write, glance: () => Promise.resolve({ words: 'It answered.', pictures: [] }), look: 'always', jpeg: () => Promise.resolve(new Uint8Array(2)), onStage: () => undefined, agree: () => Promise.resolve(false), ...over,
+  };
+  return { mine, ran, records, write };
+}
+const promptOf = (write: { readonly mock: { readonly calls: readonly (readonly unknown[])[] } }, n: number): string => String(write.mock.calls[n]![0]);
+const CUT = shown('jar.png', block(80, CLEAR)), BETTER = shown('jar whole.png', block(80, CLEAR, 60)), LAID = shown('jar.png', block(60, WHITE)), AGAIN = shown('jar.png', block(60, WHITE, 60));
+
+describe('the loop of a wish with several steps', () => {
+  it('makes the things first, saves them, and goes on from what was saved and not from the photo', async () => {
+    const { mine, ran, records, write } = job({ cut: CUT, lay: LAID }, ['cut', 'lay']), { outcome, record } = await takeLoop(mine);
+    expect(ran.map(({ files }) => files)).toEqual([['a.jpg'], ['jar.png']]);
+    expect(promptOf(write, 0)).toContain('A later step makes this, so leave it out:\n- It is on plain white');
+    expect(promptOf(write, 1)).toContain('- “jar.png”, 80 × 80');
+    expect(record!.end).toEqual({ is: 'whole', say: 'jar.png is there.' });
+    expect([outcome.results[0]!.name, outcome.answer!.say]).toEqual(['jar.png', 'jar.png is there.']);
+    // Saved at the start, after each step, and at the end.
+    expect(records.map(({ now, states }) => [now, states.length])).toEqual([[0, 1], [1, 2], [2, 3], [2, 3]]);
+  });
+
+  it('goes back once to before the step that a fault at the end comes from, and gives the better of both', async () => {
+    const lid = 'The jar lost its lid, it is not cut out whole', { mine, ran, write } = job({ cut: CUT, lay: LAID, better: BETTER, again: AGAIN }, ['cut', 'lay', 'KEEP', 'KEEP', 'better', 'again'], [null, lid]), { outcome, record } = await takeLoop(mine);
+    expect(ran.map(({ files, program }) => [program.trim(), files])).toEqual([['cut', ['a.jpg']], ['lay', ['jar.png']], ['better', ['a.jpg']], ['again', ['jar whole.png']]]);
+    const told = write.mock.calls.map(([prompt]) => prompt).find((prompt) => prompt.includes('made once before'))!;
+    expect(told).toContain(lid);
+    expect(told).toContain('```js\ncut\n```');
+    expect(record!.steps.map(({ kind }) => kind)).toEqual(['work', 'work', 'return', 'work', 'work']);
+    expect([record!.end!.is, record!.best, record!.states.length]).toEqual(['whole', 4, 5]);
+    expect([...outcome.results[0]!.bytes]).toEqual([...AGAIN.results[0]!.bytes]);
+  });
+
+  it('says what is missing when the end is not whole', async () => {
+    const small = shown('jar.png', block(50, WHITE)), { mine } = job({ cut: CUT, lay: small }, ['cut', 'lay', 'KEEP', 'KEEP', 'KEEP']), { outcome, record } = await takeLoop(mine);
+    expect(record!.end!.is).toBe('part');
+    expect(outcome.answer!.say).toContain('2 of 3 steps are done. Not done: Not done: It is on plain white');
+  });
+
+  it('goes on after a stop without making a step twice, and begins anew when the photo is another one', async () => {
+    const first = job({ cut: CUT }, ['cut']);
+    await expect(takeLoop(first.mine)).rejects.toThrow('once too often');
+    const record = first.records.at(-1)!, on = job({ lay: LAID }, ['lay'], [], { desk: first.mine.desk, record }), end = await takeLoop(on.mine);
+    expect([on.ran.map(({ files }) => files), end.record!.end!.is]).toEqual([[['jar.png']], 'whole']);
+    const other = job({ cut: CUT, lay: LAID }, ['cut', 'lay'], [], { desk: first.mine.desk, record, photo: () => Promise.resolve(block(90, [90, 140, 130, 255])) });
+    await takeLoop(other.mine);
+    expect(other.ran.map(({ program }) => program.trim())).toEqual(['cut', 'lay']);
+    const gone = job({ cut: CUT, lay: LAID }, ['cut', 'lay'], [], { record });
+    await takeLoop(gone.mine);
+    expect(gone.ran.length).toBe(2);
+  });
+});

@@ -48,6 +48,12 @@ const GO_ON = 'Earlier steps are made, looked at and saved, and their pictures a
 const DONE = 'Done already, and seen in these pictures. Whatever they asked for here is no longer to be done, and what you still see is what stays:';
 const ALREADY = 'What was to go is gone from the saved pictures, and somebody has looked at them. What you still see is what stays. Lay the saved pictures out as they are.';
 
+const SPOILED = {
+  squeezed: (thing: string, picture: string) => `“${thing}” has other proportions in “${picture}” than it was saved with: lay it with \`stand\`, which keeps them.`,
+  covered: (thing: string, picture: string) => `Something was laid over “${thing}” in “${picture}”: give it a place of its own.`,
+  changed: (thing: string, picture: string) => `A part of “${thing}” is not in “${picture}” as it was saved: something was taken from it or painted over. Lay it as it is.`,
+};
+
 /** Saved pictures that the present state goes on from; empty while it is still the given files. */
 const savedIn = (record: AskRecord): readonly SavedFile[] => { const given = new Set(stateOf(record, 0).files.map(({ name }) => name)); return stateOf(record).files.filter(({ name }) => !given.has(name)); };
 const timesOf = ({ steps }: AskRecord, kind: 'work' | 'return', goal: number): number => steps.filter((one) => one.kind === kind && one.goals.includes(goal)).length;
@@ -140,7 +146,7 @@ export async function takeLoop(job: LoopJob): Promise<LoopEnd> {
     const about = saved.length ? await seen(names) : { words: task.about, pictures: job.pictures }, words = stepWords(work, now);
     const things = saved.flatMap(({ name }) => { const pixels = made.get(name); return pixels && hasClear(pixels) ? [{ name, pixels }] : []; }), isLaying = saved.length > 0 && now.every((n) => goals[n]!.work === 'picture' || goals[n]!.work === 'file');
     const missed = ({ results }: ProgramBoxOutcome): Mark[] => (isLast
-      ? [...missedByScript(goals, sofar, results), ...things.flatMap(({ name, pixels }) => results.flatMap((one) => { const how = isShown(one) && one.laid ? spoiledIn(pixels, pixelsOf(one), one.laid) : null; return how ? [{ goal: now[0]!, why: how === 'squeezed' ? `“${name}” has other proportions in “${one.name}” than it was saved with: lay it with \`stand\`, which keeps them.` : `Something was laid over “${name}” in “${one.name}”: give it a place of its own.` }] : []; }))]
+      ? [...missedByScript(goals, sofar, results), ...things.flatMap(({ name, pixels }) => results.flatMap((one) => { const how = isShown(one) && one.laid ? spoiledIn(pixels, pixelsOf(one), one.laid) : null; return how ? [{ goal: now[0]!, why: SPOILED[how](name, one.name) }] : []; }))]
       : stillLeans(goals, now, results)).map((one) => ({ ...one, by: 'script' }));
     const spent = (): Spent => ({ usd: paid.usd - before.usd, guessUsd: Math.max(0, guessed(memory) - before.guessUsd), pictures: paid.pictures - before.pictures, tokens: 0, ms: Date.now() - from });
     const failed = (said: string, text: string): Promise<void> => save(withKept(withStep(work, { kind: 'work', text, went: 'failed', said, goals: now, spent: spent() }), keptOf(memory)));
