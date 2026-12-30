@@ -1,13 +1,9 @@
 /** What a program can say about a mask before anybody uses it. */
-import { detectAttachedObjectShadow, measureAttachedShadowConfidence } from '@/lib/automation/generalImage/objectShadowGrounding';
-
 import { boxOf, cutCover, wider, within } from './picture';
 import { stepsTo } from './stepsTo';
 import type { Box, MaskReport, Pixels, Size } from './types';
 
 const SOLID = 128, CLEAR = 25, FULL = 230;
-/** The shadow finder was measured on pictures about this large; its reach is a number of pixels. */
-const FINDER = 1536;
 
 /** `cover`, larger by `by` pixels on every side, solid. */
 export const grown = (cover: Uint8Array, width: number, by: number): Uint8Array => Uint8Array.from(stepsTo((p) => cover[p]! >= 40, width, cover.length / width, by + 1), (d) => (d <= by ? 255 : 0));
@@ -30,16 +26,8 @@ function piecesIn(cover: Uint8Array, width: number, least: number): number {
   return count;
 }
 
-/** The shadow a thing throws where it stands. `null` of the finder means that it could not tell, not that there is none. */
-export function shadowOf(photo: Pixels, cover: Uint8Array): { readonly state: MaskReport['shadow']; readonly cover: Uint8Array | null } {
-  if (Math.max(photo.width, photo.height) > FINDER * 1.5) return { state: 'unknown', cover: null };
-  const source = { width: photo.width, height: photo.height, data: new Uint8Array(photo.data.buffer, photo.data.byteOffset, photo.data.byteLength) }, found = detectAttachedObjectShadow({ source, core: cover });
-  if (!found || !measureAttachedShadowConfidence({ source, core: cover, shadow: found.mask }).confident) return { state: 'unknown', cover: null };
-  return { state: 'found', cover: found.mask };
-}
-
 /** What can be measured of an outline alone. `looked`: the part of the picture the thing was looked for in. */
-export function outlineOn({ height, width }: Size, cover: Uint8Array, looked: Box): Omit<MaskReport, 'shadow'> | null {
+export function outlineOn({ height, width }: Size, cover: Uint8Array, looked: Box): MaskReport | null {
   const box = boxOf(cover, width, SOLID);
   if (!box) return null;
   const area = within(wider(box, 2), { height, width }), part = cutCover(cover, width, area), wide = area.right - area.left, high = area.bottom - area.top;
@@ -51,10 +39,3 @@ export function outlineOn({ height, width }: Size, cover: Uint8Array, looked: Bo
     touches: [box.left <= looked.left && 'left' as const, box.top <= looked.top && 'top' as const, box.right >= looked.right && 'right' as const, box.bottom >= looked.bottom && 'bottom' as const].filter((side) => side !== false),
   };
 }
-export function reportOn(photo: Pixels, cover: Uint8Array, looked: Box): { readonly report: MaskReport; readonly shadow: Uint8Array | null } | null {
-  const outline = outlineOn(photo, cover, looked);
-  if (!outline) return null;
-  const { cover: shadow, state } = shadowOf(photo, cover);
-  return { shadow, report: { ...outline, shadow: state } };
-}
-

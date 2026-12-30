@@ -16,7 +16,6 @@ export interface MaskReport {
   readonly pieces: number;
   /** Share of the thing that is half there although it lies deeper than its edge: a ghost, or glass. */
   readonly unsureInside: number;
-  readonly shadow: 'found' | 'none' | 'unknown' | 'longer';
 }
 
 /** What a question is about. The engine takes these and no others (chainService.ts). */

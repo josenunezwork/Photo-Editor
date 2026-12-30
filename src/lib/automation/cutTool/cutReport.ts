@@ -1,7 +1,7 @@
 /** What code can say about a cut before anybody uses it: is it whole, did something else come along, does its rim fade out, where did it stand. */
-import { reportOn } from '@/lib/automation/askChain/maskReport';
+import { outlineOn } from '@/lib/automation/askChain/maskReport';
 import { boxOf, scaled, whole } from '@/lib/automation/askChain/picture';
-import type { Box, MaskReport, Pixels } from '@/lib/automation/askChain/types';
+import type { Box, Pixels } from '@/lib/automation/askChain/types';
 import type { Side } from '@/lib/automation/askChain/wholeness';
 import { measureOutline } from '@/lib/marketplace/outlineFault';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
@@ -46,7 +46,6 @@ export interface CutReport {
   readonly agrees: number | null;
   /** Places in it that have the color of the ground, and nobody told whether they are holes or its own print. */
   readonly unclear: number;
-  readonly shadow: MaskReport['shadow'];
   /** Where it touched the ground, in pixels of the photo; `tilt` in degrees, clockwise. */
   readonly foot: { readonly y: number; readonly left: number; readonly right: number; readonly tilt: number } | null;
   /** All that speaks against it in one number; 0 for a clean one. */
@@ -71,11 +70,11 @@ export interface CutToRead {
 export function readCut({ agrees, area, asked, by: way, cover: full, ends, filled, isLeftOut, loose, photo: given, thing, touches, unclear = 0 }: CutToRead): { readonly report: CutReport; readonly use: 'yes' | 'look' | 'no'; readonly say: readonly string[] } {
   const photo = scaled(given, READ_EDGE), by = given.width / photo.width, gray: Pixels = { width: given.width, height: given.height, data: new Uint8ClampedArray(full.length * 4) };
   full.forEach((value, p) => { gray.data[p * 4 + 3] = value; });
-  const small = scaled(gray, READ_EDGE), cover = new Uint8Array(photo.width * photo.height).map((_, p) => small.data[p * 4 + 3]!), first = reportOn(photo, cover, whole(photo));
-  const box: Box = first ? { left: Math.round(area.left + first.report.box.left * by), top: Math.round(area.top + first.report.box.top * by), right: Math.round(area.left + first.report.box.right * by), bottom: Math.round(area.top + first.report.box.bottom * by) } : area;
+  const small = scaled(gray, READ_EDGE), cover = new Uint8Array(photo.width * photo.height).map((_, p) => small.data[p * 4 + 3]!), first = outlineOn(photo, cover, whole(photo));
+  const box: Box = first ? { left: Math.round(area.left + first.box.left * by), top: Math.round(area.top + first.box.top * by), right: Math.round(area.left + first.box.right * by), bottom: Math.round(area.top + first.box.bottom * by) } : area;
   const holes = labelComponents(cover.map((value) => Number(value < 128)), photo.width, photo.height, 4).components.filter(({ touchesFrame }) => !touchesFrame).length;
   const stands = footOf(cover, photo.width), report: Omit<CutReport, 'doubt'> = {
-    by: way, box, cutOff: ends, touches, pieces: first?.report.pieces ?? 0, loose, holes, unsureInside: insideOf(cover, photo.width, photo.height), filled, soft: softOf(cover, photo.width, photo.height), ragged: measureOutline({ width: photo.width, height: photo.height, rgba: photo.data }, cover).find(({ reason }) => reason === 'outline-ragged')?.amount ?? 0, rim: checkRim(photo, cover), isRimShared: false, isLeftOut, beside: strangers(aroundOf(photo, cover)), empty: mostOf(asked, box, 1), past: pastOf(asked, box), agrees, unclear, shadow: first?.report.shadow ?? 'unknown',
+    by: way, box, cutOff: ends, touches, pieces: first?.pieces ?? 0, loose, holes, unsureInside: insideOf(cover, photo.width, photo.height), filled, soft: softOf(cover, photo.width, photo.height), ragged: measureOutline({ width: photo.width, height: photo.height, rgba: photo.data }, cover).find(({ reason }) => reason === 'outline-ragged')?.amount ?? 0, rim: checkRim(photo, cover), isRimShared: false, isLeftOut, beside: strangers(aroundOf(photo, cover)), empty: mostOf(asked, box, 1), past: pastOf(asked, box), agrees, unclear,
     foot: stands && { y: Math.round(area.top + stands.y * by), left: Math.round(area.left + stands.left * by), right: Math.round(area.left + stands.right * by), tilt: stands.tilt },
   };
   const { doubt, say, use } = judged(report, thing);
