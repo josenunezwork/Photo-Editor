@@ -250,6 +250,9 @@ it('keeps a print by its color, about as somebody sees it, and refuses one that 
   const isPrint = (x: number, y: number): boolean => x % 12 < 4 && y > 40 && y < 80, shirt = painted(140, 120, (x, y) => (isPrint(x, y) ? [30, 58, 138, 1] : [140 - y % 20, 124 - y % 20, 170 - y % 20, 1])), now = kit().recolor(shirt, shirt, '#5B6B3A', { keep: ['#2b4680'] });
   expect([pixel(now, 24, 60), pixel(now, 29, 60)[1]! > pixel(now, 29, 60)[2]! + 20]).toEqual([[30, 58, 138, 255], true]);
   expect(() => kit().recolor(shirt, shirt, '#5B6B3A', { keep: ['#80709a'] })).toThrow(/cannot be told apart/u);
+  // The pink cheek of a red berry stays, the same pink where the light runs along its edge does not.
+  const berry = painted(180, 180, (x, y) => (Math.hypot(x - 110, y - 110) < 12 || x < 2 ? [248, 128, 140, 1] : [222, 34, 40, 1])), pink = kit().recolor(berry, berry, '#4F8FB0', { keep: ['#f8808c'] });
+  expect([pixel(pink, 110, 110), pixel(pink, 1, 60)[0]! < 190]).toEqual([[248, 128, 140, 255], true]);
 });
 
 it('gives a pixel that print and cloth share only the share of the cloth in the new color, and takes no gleam away from the print for one', () => {

@@ -26,10 +26,17 @@ function shareOf(one: Tone, print: Tone, main: Tone): { readonly share: number; 
   return { light, off: apart(one, [print[0] * p + main[0] * m, print[1] * p + main[1] * m, print[2] * p + main[2] * m]), share: Math.min(1, Math.max(0, (p / Math.max(1e-6, light) - NOISE) / (1 - 2 * NOISE))) };
 }
 
+/** Pink on red is halfway from the thing to white, as each gleam on it is: on the rim of the thing it counts for a gleam. A print that is nearly white itself is none, and on black or gray cloth a gray print stands out from the few gleams. */
+const PALE = [0.15, 0.75] as const, STRONG = 60;
+function isGleam(print: Tone, main: Tone): boolean {
+  const way = main.map((value) => 255 - value), by = way.reduce((sum, value, c) => sum + value * (print[c]! - main[c]!), 0) / Math.max(1, way.reduce((sum, value) => sum + value * value, 0));
+  return Math.max(...main) - Math.min(...main) > STRONG && by > PALE[0] && by < PALE[1] && apart(print, [main[0] + way[0]! * by, main[1] + way[1]! * by, main[2] + way[2]! * by]) < TOLD_APART;
+}
+
 /** 1 within so many pixels of a sure one, 0 from twice as far on: elsewhere it is shade or a gleam that looks like a mixture. */
-const BESIDE = 250;
-function besideOf(isSure: Uint8Array, width: number, height: number): Float32Array {
-  const reach = Math.max(2, Math.round(Math.max(width, height) / BESIDE)), far = Float32Array.from(isSure, (one) => (one ? 0 : Infinity)), near = (p: number, q: number): void => { if (far[q]! + 1 < far[p]!) far[p] = far[q]! + 1; };
+const BESIDE = 250, /** The rim of a thing is wider: light runs round it. */ RIM = 90;
+function besideOf(isSure: Uint8Array, width: number, height: number, part = BESIDE): Float32Array {
+  const reach = Math.max(2, Math.round(Math.max(width, height) / part)), far = Float32Array.from(isSure, (one) => (one ? 0 : Infinity)), near = (p: number, q: number): void => { if (far[q]! + 1 < far[p]!) far[p] = far[q]! + 1; };
   for (let p = 0; p < far.length; p += 1) { if (p % width) near(p, p - 1); if (p >= width) near(p, p - width); }
   for (let p = far.length - 1; p >= 0; p -= 1) { if (p % width < width - 1) near(p, p + 1); if (p < far.length - width) near(p, p + width); }
   return far.map((one) => Math.min(1, Math.max(0, 2 - one / reach)));
@@ -49,10 +56,10 @@ function withoutPrint(thing: Named, color: string): Named {
   const nearerOf = (one: Tone): number => { const to = toShaded(one, main), from = apart(one, own); return Math.min(1, Math.max(0, (to / Math.max(1e-6, to + from) - FROM) / OVER)); };
   const { height, width } = thing, isSure = new Uint8Array(width * height);
   for (let at = 0; at < isSure.length; at += 1) isSure[at] = data[at * 4 + 3]! > 128 && nearerOf([data[at * 4]!, data[at * 4 + 1]!, data[at * 4 + 2]!]) === 1 ? 1 : 0;
-  const beside = besideOf(isSure, width, height);
+  const beside = besideOf(isSure, width, height), rim = isGleam(said, first) ? besideOf(Uint8Array.from(isSure, (_, at) => { const x = at % width; return x === 0 || x === width - 1 || at < width || at >= isSure.length - width || data[at * 4 + 3]! < 128 ? 1 : 0; }), width, height, RIM) : null;
   return { ...thing, ...change(thing, (r, g, b, a, x, y) => {
     const one: Tone = [r, g, b], { light, off, share } = shareOf(one, own, main), nearer = nearerOf(one);
-    const sure = light < SHADE[0] ? 0 : Math.min(1, Math.max(0, (MIXED[1] - off) / (MIXED[1] - MIXED[0]))) * beside[(y - thing.top) * width + x - thing.left]!, print = nearer + (share - nearer) * sure, rest = (value: number, c: number): number => (print < 1 ? value + (Math.min(255, Math.max(0, (value - print * light * own[c]!) / (1 - print))) - value) * sure : value);
+    const sure = light < SHADE[0] ? 0 : Math.min(1, Math.max(0, (MIXED[1] - off) / (MIXED[1] - MIXED[0]))) * beside[(y - thing.top) * width + x - thing.left]!, print = (nearer + (share - nearer) * sure) * (1 - (rim?.[(y - thing.top) * width + x - thing.left] ?? 0)), rest = (value: number, c: number): number => (print < 1 ? value + (Math.min(255, Math.max(0, (value - print * light * own[c]!) / (1 - print))) - value) * sure : value);
     return [rest(r, 0), rest(g, 1), rest(b, 2), a * (1 - print)];
   }), left: thing.left, top: thing.top };
 }
