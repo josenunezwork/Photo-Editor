@@ -164,7 +164,7 @@ export function fillSmooth(
   const across = Math.ceil((x1 - x0 + 1) / step) + 1;
   // Half-overlapping tiles under windows whose squares sum to one keep the grain's strength.
   const window = Float32Array.from({ length: long }, (_, i) => Math.sin((Math.PI * (i + 0.5)) / long));
-  const drawRow = (row: number): Int32Array => Int32Array.from({ length: across }, (_, column) => {
+  const drawRow = (row: number): Int32Array<ArrayBuffer> => Int32Array.from({ length: across }, (_, column) => {
     let best = (rand() * tiles.length) | 0;
     const x = x0 + (column - 1) * step, y = y0 + (row - 1) * step;
     const far = (n: number): number => (tiles[n]!.x - x) ** 2 + (tiles[n]!.y - y) ** 2;
