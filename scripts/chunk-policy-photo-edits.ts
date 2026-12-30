@@ -126,6 +126,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/programBox/fileNames.ts',
     'src/lib/automation/programBox/manyNames.ts',
     'src/lib/automation/programBox/programBox.ts',
+    'src/lib/automation/programBox/programBoxQuestion.ts',
     'src/lib/automation/programBox/programBoxRun.ts',
     'src/lib/automation/programBox/seenWords.ts',
     'src/lib/export/convertPhotos/cameraData.ts',

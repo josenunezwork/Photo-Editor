@@ -1,5 +1,5 @@
 /**
- * The engine's side of a job in steps (docs/adr/draft-askchain.md): the page asks, the engine alone holds the sign-in, the
+ * The engine's side of Ask's photo tools (docs/adr/draft-askroad.md): the page asks, the engine alone holds the sign-in, the
  * key and the money. A question to Claude ends with the page's connection. A picture question goes on without the page:
  * `chainPaint.ts` keeps its reply on disk, and the page comes back for it under its key.
  */
