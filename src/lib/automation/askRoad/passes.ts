@@ -158,6 +158,9 @@ const usedUp = ({ pictures, usd }: typeof AGREED, isPlan: boolean): string => `T
 const costOf = (error: unknown): number | null => (error instanceof NotSent ? 0 : isRecord(error) && typeof error.usd === 'number' ? error.usd : null);
 const isLost = (error: unknown): boolean => isRecord(error) && error.isLost === true;
 
+/** So many pictures can be begun with this money: before each the full hold must be free, as at the gate itself, so that nobody says yes to one that is then refused. */
+const roomFor = (usd: number): number => Math.floor((usd - PICTURE_HOLD_USD) / PICTURE_USD + 1e-6) + 1;
+
 /**
  * The one gate before a picture is paid, for a drawing and for the edge of a cut-out alike. The steps of a round wait here until
  * each of them has come to the gate or to its end: then one card names all that is about to leave, and its yes is for that alone.
@@ -168,7 +171,7 @@ function gateFor({ agree, agreed = AGREED, memory: { paid }, onSpent, ports, sig
   const waiting: { readonly what: Paying; readonly go: (no: Error | null) => void }[] = [], forRoom: (() => void)[] = [], { paint } = ports;
   let busy = steps;
   const ask = async (): Promise<void> => {
-    const all = waiting.splice(0), fits = all.slice(0, Math.max(0, Math.min(agreed.pictures - paid.pictures, isPlan ? Infinity : Math.floor((agreed.usd - paid.usd) / PICTURE_USD + 1e-6))));
+    const all = waiting.splice(0), fits = all.slice(0, Math.max(0, Math.min(agreed.pictures - paid.pictures, isPlan ? Infinity : roomFor(agreed.usd - paid.usd))));
     busy += all.length;
     let no: Error | null = null;
     try {

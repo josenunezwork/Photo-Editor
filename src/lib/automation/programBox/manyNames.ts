@@ -14,10 +14,18 @@ const PHOTO = /\.(?:png|jpe?g|webp|tiff?)$/iu, PHOTOSHOP = /\.ps[db]$/iu;
 export const isPicture = (name: string): boolean => PHOTO.test(name) || PHOTOSHOP.test(name);
 /** A list, whose beginning a writer is told. Of any other file that is no picture it is told the name alone. */
 export const isList = (name: string): boolean => /\.(?:csv|tsv|txt|json|md)$/iu.test(name);
+/**
+ * Files a program needs beside each photo and does no work of its own on: lists, and a logo or a layered file that it calls by its
+ * name while other photos come by turns. Empty when that would be all of them.
+ */
+export function helpersIn(program: string, given: readonly string[]): ReadonlySet<string> {
+  const called = (name: string): boolean => [name, last(name)].some(own => ['\'', '"', '`'].some(sign => program.includes(`${sign}${own}${sign}`))), pictures = given.filter(isPicture), own = pictures.filter(called);
+  return new Set(pictures.length === 0 ? [] : given.filter(name => (isPicture(name) ? own.length < pictures.length && own.includes(name) : true)));
+}
 /** The one photo without another picture beside it: a writer is told the things on it, too, with their places and colors. */
 export function photoAlone(names: readonly string[]): string | null { const pictures = names.filter(isPicture); return pictures.length === 1 && PHOTO.test(pictures[0]!) ? pictures[0]! : null; }
 const last = (name: string): string => name.split('/').at(-1)!, bare = (name: string): string => last(name).replace(/\.[^.]*$/u, '');
-const stemOf = (name: string): string => ` ${bare(name).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+const stemOf = (name: string): string => ` ${bare(name).normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim()} `;
 
 /**
  * For each result the given file it comes from. Of a picture the app's own record tells it (filesInHand.ts); without one it is the file whose name stands in its name as whole words, or the only one there is.

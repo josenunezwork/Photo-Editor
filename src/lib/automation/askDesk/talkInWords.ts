@@ -84,12 +84,16 @@ export function inWords(turns: readonly Turn[]): { readonly words: string; reado
   return { pictures: kept.map((k) => all[k]!.pixels), words: lines.map((one) => (typeof one === 'string' ? one : kept.includes(one) ? `[picture ${(kept.indexOf(one) + 1).toString()}]` : '(This view was taken out to make room. Look again if you need it.)')).join('\n').trim() };
 }
 
+const pageHere = (page: string): string => `${page.trim()}\n\n---\n\n${HOW}`;
+/** What stands in the first question, for the person who wants to read it before. */
+export const firstQuestion = (page: string, wish: string): string => `${pageHere(page)}\n\n${FIRST_WORDS}\n${wish}`;
+
 export function talkInWords(ask: ChainPorts['ask']): Talk {
   let count = 0;
   return Object.assign(async ({ model, page, tools, turns }: Parameters<Talk>[0], signal: AbortSignal): ReturnType<Talk> => {
     const { pictures, words: all } = inWords(turns), words = tools.length ? all : all.slice(FIRST_WORDS.length).trim();
     try {
-      const { ms, text, usd } = await ask({ for: 'desk', model, page: tools.length ? `${page.trim()}\n\n---\n\n${HOW}` : page, words, pictures }, signal);
+      const { ms, text, usd } = await ask({ for: 'desk', model, page: tools.length ? pageHere(page) : page, words, pictures }, signal);
       return { blocks: tools.length ? blocksIn(text, `call-${(count += 1).toString()}`) : [{ type: 'text', text }], usd, ms, isCut: false };
     } catch (error) {
       // Too long an answer is no failure of the line: who gave it hears that it was cut.

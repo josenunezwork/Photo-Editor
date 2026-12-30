@@ -205,7 +205,9 @@ export function keptInFront(of: Picture, out: Picture, keep: PrintOptions['keep'
 }
 
 /** `warn` says what its writer has to look at. */
-export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[], how: PrintOptions, warn: (words: string) => void): Picture {
+export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[], given: PrintOptions, warn: (words: string) => void, /** Its writer reads places in the photo's own pixels. */ inOwnPixels = false): Picture {
+  // Without a word on it a print is of medium size, as its guide says.
+  const how: PrintOptions = given && given.size === undefined && given.width === undefined ? { ...given, size: 'medium' } : given;
   const of = checkedPicture(photo), place = `\`${CALL}\`: `, { on } = how ?? {};
   if (on !== 'flat' && on !== 'round' && on !== 'cloth') throw new Error(`${CALL}: on is 'flat' (box, card, book), 'round' (mug, bottle, candle) or 'cloth' (bag, shirt, cushion).`);
   const count = on === 'round' ? 6 : 4;
@@ -216,11 +218,11 @@ export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[
   if (Array.isArray(how.at)) (how.at as readonly number[]).forEach((one) => inRange(one, 0, 1, `${place}at`, 'It is a share of the face, from its top left.'));
   if (how.ground !== undefined && !['gone', 'outside', 'stays'].includes(how.ground)) throw new Error(`${CALL}: ground is 'stays' (a label with its ground), 'outside' (white inside the logo stays) or 'gone'.`);
   const doubts: string[] = [], doubt = (words: string): void => { doubts.push(words); };
-  const given = corners.map(([x, y]): Corner => [inRange(x, -30_000, 30_000, `${place}x`) - (of.left || 0), inRange(y, -30_000, 30_000, `${place}y`) - (of.top || 0)]);
+  const points = corners.map(([x, y]): Corner => [inRange(x, -30_000, 30_000, `${place}x`) - (of.left || 0), inRange(y, -30_000, 30_000, `${place}y`) - (of.top || 0)]);
 
   const free = freeLogo(checkedPicture(logo), how.ground), box = inkBox(free);
   if (!box) throw new Error(`${CALL}: this logo is empty.`);
-  const own = cut(free, box), laid = on === 'round' ? onRound(of, given, own, how) : onFlat(of, given, own, how);
+  const own = cut(free, box), laid = on === 'round' ? onRound(of, points, own, how) : onFlat(of, points, own, how);
   const x0 = Math.max(0, Math.floor(Math.min(...laid.outline.map(([x]) => x))) - 2), y0 = Math.max(0, Math.floor(Math.min(...laid.outline.map(([, y]) => y))) - 2);
   const w = Math.min(of.width, Math.ceil(Math.max(...laid.outline.map(([x]) => x))) + 3) - x0, h = Math.min(of.height, Math.ceil(Math.max(...laid.outline.map(([, y]) => y))) + 3) - y0;
   if (w < 4 || h < 4) throw new Error(`${CALL}: that place lies outside of the photo.`);
@@ -293,11 +295,11 @@ export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[
   }
   const crease = on === 'flat' ? creaseOf(laid, (x, y) => soft[held(Math.round(y) - top, 0, down - 1) * across + held(Math.round(x) - left, 0, across - 1)]!) : null;
   if (crease) {
-    const by = Math.max(1, Math.max(of.width, of.height) / SEEN_EDGE), face = (all: readonly Corner[]): string => `[${all.map(([x, y]) => `[${Math.round(x / by).toString()}, ${Math.round(y / by).toString()}]`).join(', ')}]`, [tl, tr, br, bl] = laid.corners as [Corner, Corner, Corner, Corner], isLevel = Math.abs(crease[1][0] - crease[0][0]) > Math.abs(crease[1][1] - crease[0][1]);
+    const by = inOwnPixels ? 1 : Math.max(1, Math.max(of.width, of.height) / SEEN_EDGE), face = (all: readonly Corner[]): string => `[${all.map(([x, y]) => `[${Math.round(x / by).toString()}, ${Math.round(y / by).toString()}]`).join(', ')}]`, [tl, tr, br, bl] = laid.corners as [Corner, Corner, Corner, Corner], isLevel = Math.abs(crease[1][0] - crease[0][0]) > Math.abs(crease[1][1] - crease[0][1]);
     const [one, other] = isLevel ? [meet(crease, [tl, bl]), meet(crease, [tr, br])] : [meet(crease, [tl, tr]), meet(crease, [bl, br])];
     // Beside the face the edge says nothing about where the two faces meet.
     const isWithin = (at: Corner, a: Corner, b: Corner): boolean => Math.abs(far(at, a) + far(at, b) - far(a, b)) < far(a, b) * 0.05, cutsIt = isLevel ? isWithin(one, tl, bl) && isWithin(other, tr, br) : isWithin(one, tl, tr) && isWithin(other, bl, br);
-    doubt(`an edge runs across the logo, so it lies on two faces, like a box and its lid. ${!cutsIt ? 'Give the corners of the one that is meant' : `On the small picture they are ${isLevel ? `the upper one ${face([tl, tr, other, one])} and the lower one ${face([one, other, br, bl])}` : `the left one ${face([tl, one, other, bl])} and the right one ${face([one, tr, br, other])}`}. Take the one that is meant`}`);
+    doubt(`an edge runs across the logo, so it lies on two faces, like a box and its lid. ${!cutsIt ? 'Give the corners of the one that is meant' : `${inOwnPixels ? 'In the photo' : 'On the small picture'} they are ${isLevel ? `the upper one ${face([tl, tr, other, one])} and the lower one ${face([one, other, br, bl])}` : `the left one ${face([tl, one, other, bl])} and the right one ${face([one, tr, br, other])}`}. Take the one that is meant`}`);
   }
   if (!how.size && laid.share < (how.width ?? 0.5) * 0.8) warn(`there is only room for ${laid.share.toFixed(2)} of the width, not ${(how.width ?? 0.5).toFixed(2)}.`);
   if (doubts.length && !how.anyway) throw new Error(`${CALL}: ${doubts.join('. Also, ')}. If all is right as it is, say anyway: true.`);

@@ -10,6 +10,7 @@ import { newMemory } from '@/lib/automation/askRoad/passes';
 import { takeRoad, type RoadEnd } from '@/lib/automation/askRoad/road';
 import { cutOut as cutFree } from '@/lib/automation/cutTool/cutOut';
 import { lookAtFiles, lookAtOutcome, type LookTools } from '@/lib/automation/program/programLook';
+import { photoGuide } from '@/lib/automation/program/photoGuide';
 import { pageAndTask } from '@/lib/automation/program/programTask';
 import { gearOf } from '@/lib/automation/program/writerGears';
 import { ProgramBoxError, type ProgramBoxGiven } from '@/lib/automation/programBox/programBox';
@@ -25,7 +26,6 @@ import type { Given } from './askFiles';
 import { Sentence } from './askWords';
 
 const KIT = join(import.meta.dirname, '../../../src/lib/automation/programBox/kit');
-const NO_PAINTER = 'No image model is there for this wish: `imagine` refuses, and a hard edge cannot be had. Do it with the other commands, or let `answer` say what is missing.';
 
 /** Read before anything is sent: one that cannot be read ends the run while it is still free. */
 export function readPhotos({ folder, names }: Given): ReadonlyMap<string, Pixels> {
@@ -48,7 +48,7 @@ export async function runWish({ asker, given: { folder, names }, onStage, photos
   try {
     const about = await inTurn(() => lookAtFiles(looking, names, true));
     const end = await takeRoad({
-      wish, files: names, lists: '', page: [...['PAGE.md', 'PHOTO.md'].map((name) => readFileSync(join(KIT, name), 'utf8').trim()), NO_PAINTER].join('\n\n'),
+      wish, files: names, lists: '', page: photoGuide(readFileSync(join(KIT, 'PAGE.md'), 'utf8'), readFileSync(join(KIT, 'PHOTO.md'), 'utf8'), false),
       photo: (name) => Promise.resolve(photos.get(name) ?? null), memory, cutOut, clear: clearAway, imagine, signal, look: gearOf('claude').look, jpeg, standsOut: cutout,
       pictures: about.pictures, task: { words: wish, about: about.words, pictures: about.pictures.length },
       agree: () => Promise.resolve(false), onStage,

@@ -864,6 +864,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/ask-face-lazy/hardLimits.ts',
     'src/ui/canvas/ask-face-lazy/hardRoad.ts',
     'src/ui/canvas/ask-face-lazy/photoPorts.ts',
+    'src/lib/automation/program/photoGuide.ts',
     'src/ui/canvas/ask-face-lazy/photoRoad.ts',
   ],
   // What Ask's photo tools and a set both use: pictures, masks and the way to the engine.

@@ -5,7 +5,7 @@
 import type { ChainPorts, ModelAsk } from '@/lib/automation/askChain/types';
 import { deskPage } from '@/lib/automation/askDesk/page';
 import { takeDesk, type DeskEnd, type DeskTask } from '@/lib/automation/askDesk/takeDesk';
-import { FIRST_WORDS, talkInWords } from '@/lib/automation/askDesk/talkInWords';
+import { FIRST_WORDS, firstQuestion, talkInWords } from '@/lib/automation/askDesk/talkInWords';
 import type { ProgramTask } from '@/lib/automation/program/programTask';
 
 import { DESK_MINUTES, DESK_STEPS } from './hardLimits';
@@ -17,6 +17,9 @@ const talkedIn = ({ answers = [] }: ProgramTask): string => answers.map(({ asked
 const RUNAWAY = 6;
 /** Who looks at what is handed in is no step of the work. */
 export const isStep = ({ for: what, words }: Pick<ModelAsk, 'for' | 'words'>): boolean => what === 'desk' && words.startsWith(FIRST_WORDS);
+
+/** What the desk is asked first, to be read before. */
+export const hardText = (page: string, canPaint: boolean, about: ProgramTask): string => firstQuestion(deskPage(DESK, page, canPaint, about), about.words);
 
 export const takeHardRoad = ({ about, ask, canPaint, leftUsd, page, ...task }: Omit<DeskTask, 'freshEye' | 'limits' | 'model' | 'talk'> & { readonly ask: ChainPorts['ask']; readonly canPaint: boolean; readonly about: ProgramTask; /** With the person's key: what is left of the most that the card named. */ readonly leftUsd?: number }): Promise<DeskEnd> =>
   takeDesk({ ...task, talked: talkedIn(about), page: deskPage(DESK, page, canPaint, about), model: 'large', /** With a key only models are asked whose price is known (askWay.ts). */ ...(leftUsd === undefined ? { stronger: 'lead' as const } : {}), talk: talkInWords(ask), limits: { usd: leftUsd === undefined ? RUNAWAY : Math.max(leftUsd, 0.001), ms: DESK_MINUTES * 60_000, steps: DESK_STEPS } });

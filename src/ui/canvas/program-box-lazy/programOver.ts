@@ -2,6 +2,7 @@
 import { readProgramBoxFacts } from '@/lib/automation/generalImage/capability/programBoxFacts';
 import type { Pixels } from '@/lib/automation/askChain/types';
 import type { DeskFiles } from '@/lib/automation/askDesk/desk';
+import { helpersIn } from '@/lib/automation/programBox/manyNames';
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import { runProgramInBox, type ProgramBoxPort, type ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
@@ -100,7 +101,7 @@ export function runProgramOver({ document, finished, inFront, isWish, live, over
       throw new ProgramBoxError('program', error.detail, error.line, error.printed);
     }
   }, {
-    searches: !isWish, suspect: () => finished.inHand, onLeaveOut: names => live()?.leavesOut(names), onStoppedAt: (name) => { stoppedAt.add(name); },
+    searches: !isWish, helpers: helpersIn(program, [...chosen.keys()]), suspect: () => finished.inHand, onLeaveOut: names => live()?.leavesOut(names), onStoppedAt: (name) => { stoppedAt.add(name); },
     readRest: async (names) => { for (const name of names) { const file = chosen.get(name); if (signal.aborted) return; if (file && isPhotoFile(file) && !looked.has(name) && !await readForProgram(file)) cannotRead(name); } },
   });
 }
