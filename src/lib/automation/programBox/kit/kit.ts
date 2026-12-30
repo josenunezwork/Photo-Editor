@@ -248,9 +248,11 @@ export class Layer {
     if (!this.clipping && other && where === 'above') while (stay[at]?.clipping) at += 1;
     if (!this.clipping && where === 'below') while (at > 0 && stay[at]?.clipping) at -= 1;
     if (!this.clipping && at === 0 && stay[0]?.clipping) throw new Error(`“${stay[0].name}” is the lowest here and clipped to nothing, so all of it shows. With “${this.name}” under it, only the part over that would. Set its clipping to false first.`);
+    const before = this.frame()?.record;
     for (const one of moving) one.takeOut();
     list.splice(at, 0, ...moving);
     for (const one of moving) one.owner = owner;
+    if (this.frame()?.record !== before) this.tellFrame();
     return this;
   }
   /** What it is clipped to; null when it is not, or lies lowest. */
@@ -258,6 +260,8 @@ export class Layer {
     const list = this.owner?.inside ?? this.doc.inside, at = list.findIndex(({ record }) => record === this.record);
     return this.clipping ? list.slice(0, Math.max(0, at)).reverse().find(({ clipping }) => !clipping) ?? null : null;
   }
+  /** A clipped layer on another one shows only there, or nothing of it. */
+  private tellFrame(): void { const frame = this.frame(); if (frame) this.doc.note(`“${this.name}” is clipped to “${frame.name}” now and shows only inside it.`, `frame of ${String(this.facts.id)}`); }
   /** What is clipped to it, bottom first. */
   tied(): Layer[] {
     const list = this.owner?.inside ?? this.doc.inside, from = list.findIndex(({ record }) => record === this.record) + 1;
@@ -297,6 +301,7 @@ export class Layer {
       made.owner = this.owner;
     } else {
       to.inside.push(made);
+      made.tellFrame();
       const shift = { x: 0, y: 0, from: this.doc.file, to: to.file };
       if (to.width !== this.doc.width || to.height !== this.doc.height) made.shift(shift);
     }
