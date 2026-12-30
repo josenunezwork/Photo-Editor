@@ -34,6 +34,8 @@ export interface DeskTask extends DeskJob {
   readonly isCompared?: boolean;
   /** What the road before found and why it did not end well, in words. */
   readonly handed?: string;
+  /** What the owner was asked before and answered, each in a line: “Yes” alone says nothing. No rule reads it for a wish. */
+  readonly talked?: string;
   /** Each turn in a line, for a record. */
   readonly onTurn?: (line: string) => void;
   /** What could be handed out if somebody stopped now. */
@@ -78,7 +80,7 @@ export interface AtDesk {
   readonly nothing: () => DeskEnd;
 }
 export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): Promise<AtDesk> {
-  const { eyes = lookHere, files, freshEye, handed = '', limits, lists, memory, onStands, onTurn, photo, signal, wish } = task;
+  const { eyes = lookHere, files, freshEye, handed = '', limits, lists, memory, onStands, onTurn, photo, signal, talked = '', wish } = task;
   // Whoever is asked by a photo tool or looks at the end is paid from the same money.
   const ask = askInLanes(async (one, stop) => { const got = await task.ports.ask(one, stop); usd += got.usd; return got; }, task.ports.asks), small = eyesOf(ask, signal), large = eyesOf(ask, signal, 'large');
   const desk = new Desk({ ...task, ports: { ...task.ports, ask } }), from = Date.now(), photos = files.filter(isPicture);
@@ -240,7 +242,7 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
   return {
     first: [
       ...first.flatMap(({ pixels, shows }): Said[] => [{ is: 'words', text: shows }, { is: 'picture', pixels }]),
-      { is: 'words', text: [`Given: ${files.join(', ')}.${photos.length > first.length ? ` Only ${first.length.toString()} are shown here.` : ''}`, lists ? `The lists among them:\n${lists}` : '', handed ? `Somebody tried it with one program before you, and it did not end well. What they found:\n${handed}` : '', `You have about ${Math.max(1, Math.round(limits.ms / 60_000)).toString()} minutes.`, `The owner's words: ${wish}`].filter(Boolean).join('\n\n') },
+      { is: 'words', text: [`Given: ${files.join(', ')}.${photos.length > first.length ? ` Only ${first.length.toString()} are shown here.` : ''}`, lists ? `The lists among them:\n${lists}` : '', handed ? `Somebody tried it with one program before you, and it did not end well. What they found:\n${handed}` : '', `You have about ${Math.max(1, Math.round(limits.ms / 60_000)).toString()} minutes.`, `The owner's words: ${wish}`, talked ? `What was said between you and the owner, in turn:\n${talked}` : ''].filter(Boolean).join('\n\n') },
     ],
     call: async (call) => { const reply = await doCall(call); if (!('outcome' in reply)) onTurn?.(`  ${call.name}: ${reply.words.replace(/\s+/gu, ' ').slice(0, 500)}`); return reply; },
     note: () => {

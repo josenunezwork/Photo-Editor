@@ -489,6 +489,16 @@ it('takes no added image where a program could not be handed it, and one of the 
   expect(await road.sends(null, new AbortController().signal, file('b.jpg'))).toMatchObject({ cannot: expect.stringContaining('Leave') });
 });
 
+it('at the desk an answer comes with the question it belongs to', async () => {
+  const says = ['{"tool": "ask", "question": "Should the ring stay?"}', '{"tool": "ask", "question": "Which hand?"}'], asked: string[] = [];
+  Object.assign(fake, { can: { ask: true, paint: true, say: '', asks: 3 }, desk: (one: ModelAsk) => { asked.push(one.words); return Promise.resolve({ usd: 0, ms: 1, text: says.shift() ?? '{}' }); } });
+  await begun([file('a.jpg')]);
+  await until('asks');
+  work!.still('Yes', 0);
+  await until('asks', 2);
+  expect(asked[1]).toContain('You asked: “Should the ring stay?” They said: “Yes”');
+});
+
 it('does what is hard step by step over the same door: the card names the most of it, each step sees what was kept, and the last word is checked', async () => {
   const says = [
     '{"tool": "run", "look": [{"of": "result"}]}\n```js\nconst photo = await readPicture("a.jpg"); for (let p = 0; p < 4000; p += 4) photo.data[p] = 0; keep("result", photo);\n```',
