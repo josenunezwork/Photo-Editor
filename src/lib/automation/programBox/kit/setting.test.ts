@@ -61,6 +61,13 @@ it('colors a thing in its photo without a rim of the old color, and leaves the g
   expect([near(pixel(alone, 60, 60), [125, 140, 90], 14), pixel(alone, 2, 2)[3]]).toEqual([true, 0]);
 });
 
+it('keeps a clay thing clay on its lit side, without an edge where the light begins, and a gleam white', () => {
+  const mug = painted(120, 20, (x) => (x > 114 ? [250, 246, 242, 1] : [...[150, 86, 57].map((one) => one * (0.6 + x / 120)) as unknown as Rgb, 1])), made = kit().recolor(mug, '#b8603c'), chroma = (x: number): number => { const [r, , b] = pixel(made, x, 10) as [number, number, number]; return (r - b) / r; };
+  expect(chroma(105)).toBeGreaterThan(chroma(48) * 0.85);
+  for (let x = 1; x < 114; x += 1) expect([x, Math.abs(chroma(x) - chroma(x - 1)) < 0.05]).toEqual([x, true]);
+  expect(chroma(117)).toBeLessThan(0.2);
+});
+
 it('takes the old color out of the light around a thing on an even ground, and leaves a grained ground and other things alone', () => {
   const clay: Rgb = [190, 90, 60], wall: Rgb = [230, 226, 218], isThing = (x: number, y: number): boolean => Math.hypot(x - 150, y - 150) < 40, thing = painted(80, 80, (x, y) => [...clay, isThing(x + 110, y + 110) ? 1 : 0], { left: 110, top: 110 });
   // The clay shines faintly on the wall close to it, and another clay thing stands farther right.
