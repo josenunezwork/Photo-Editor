@@ -49,8 +49,8 @@ export function wrongIn(photo: Pixels, thing: Pick<Thing, 'box' | 'pixels'>, oth
   return found.sort((a, b) => b.weight - a.weight).slice(0, MOST).map(({ place }) => place);
 }
 const NAMES = { missing: 'something missing', ground: 'too much', hole: 'a hole' };
-/** The worst of them, short: a refusal has room for 1000 letters. In pixels of the small picture, as its writer reads places. */
-export const toldWrong = (all: readonly WrongPlace[], { height, width }: Pick<Pixels, 'height' | 'width'>): string => { const by = Math.max(1, Math.max(width, height) / SEEN_EDGE); return all.slice(0, 3).map(({ bottom, left, right, top, what }) => `${NAMES[what]} at seen(photo, [${[left, top, right, bottom].map((at) => Math.round(at / by)).join(', ')}])`).join(', '); };
+/** The worst of them, short: a refusal has room for 1000 letters. In pixels of the small picture, as its writer reads places, or in the photo's own. */
+export const toldWrong = (all: readonly WrongPlace[], { height, width }: Pick<Pixels, 'height' | 'width'>, inOwnPixels = false): string => { const by = inOwnPixels ? 1 : Math.max(1, Math.max(width, height) / SEEN_EDGE); return all.slice(0, 3).map(({ bottom, left, right, top, what }) => { const box = `[${[left, top, right, bottom].map((at) => Math.round(at / by)).join(', ')}]`; return `${NAMES[what]} at ${inOwnPixels ? box : `seen(photo, ${box})`}`; }).join(', '); };
 
 /** The photo as its writer has it before them, just as large, with the outline of a refused cut on it. */
 export function refusedOn(photo: Pixels, { box: { left, top }, pixels }: Pick<Thing, 'box' | 'pixels'>): Pixels {
