@@ -6,6 +6,9 @@ import { setInWords } from './three';
 import { MOST_LARGER } from './kit';
 import type { Box, NotForSet, Own, PhotoFacts, Side, Sorted } from './types';
 
+/** What a cut along the color of its ground says of itself: it follows that color into every gap, and stops short of it at a soft rim. */
+export const BY_GROUND = 'It was cut along the color of its ground: see whether torn or bright rests of that ground stand along its rim, or between its threads.';
+
 export const SORT_PAGE = `You look at the photos of a small shop, many on one sheet, each with its number. The shop wants its products to look like one set: each product cut out of its photo and put alone on the same plain ground. Say for each number what it is.
 "is":
 - "product": a thing the shop sells, or a few things sold together (a kit, a pair, a pack with what is in it), that could stand alone on a plain ground. All of it is in the photo. What is around it does not matter.

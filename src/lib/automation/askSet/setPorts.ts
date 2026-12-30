@@ -7,12 +7,12 @@ import { isRecord } from '@/lib/guards';
 import { CUT, isEnlargedTooMuch, LAID, LINES_BEFORE, PLACED, SOFT, TOLD, wrapped, type ToldProduct } from './kit';
 import { measureSetPhoto } from './measure';
 import type { CutEye } from '@/lib/automation/cutTool/cutEye';
-import { BY_GROUND, bringsItsCut, knowPhoto, type KnownPhoto } from './photoFacts';
+import { bringsItsCut, knowPhoto, type KnownPhoto } from './photoFacts';
 import { lookAtCuts, viewOf, type CutView } from './lookAtCut';
 import { packCut, unpackCut, type KeptCut } from './keptCuts';
 import { cutProduct, type CutHands } from './productCut';
 import type { Own, PhotoFacts, Pixels, RunOne, SetPorts } from './types';
-import { SOFT_WORDS, whyNot } from './words';
+import { BY_GROUND, SOFT_WORDS, whyNot } from './words';
 
 export type SetStep = 'reading' | 'cutting' | 'asking' | 'making' | 'saving';
 export interface SetHands extends CutHands {

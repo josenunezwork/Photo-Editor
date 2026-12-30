@@ -3,11 +3,11 @@ import { describe, expect, it } from 'vitest';
 import type { Pixels } from '@/lib/automation/askChain/types';
 
 import { howEven, measureSetPhoto, standsOut, usualOf } from './measure';
-import { BY_GROUND, evenLightOf, knowPhoto, roomAround, withoutFalseHoles } from './photoFacts';
+import { evenLightOf, knowPhoto, roomAround, withoutFalseHoles } from './photoFacts';
 import { runSet } from './runSet';
 import { threeThatDiffer } from './three';
 import type { PhotoFacts, RunOne, SetAsk, SetFacts, SetPorts } from './types';
-import { ownIn } from './words';
+import { BY_GROUND, ownIn } from './words';
 
 /** A gray ground with a red box on it and, if wanted, a shadow beside it. */
 function photo({ box, ground = 230, shade = 0 }: { box: readonly [number, number, number, number]; ground?: number; shade?: number }): { picture: Pixels; cover: Uint8Array } {

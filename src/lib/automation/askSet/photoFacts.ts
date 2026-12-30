@@ -8,6 +8,7 @@ import type { ProductCut } from './productCut';
 
 import { luma, measureSetPhoto, tintOf } from './measure';
 import type { Box, NotForSet, Own, PhotoFacts, Pixels, Rgb, SetFacts, Size } from './types';
+import { BY_GROUND } from './words';
 
 const SOLID = 128;
 /** Loose bits smaller than this share of the product, and further than this from its largest part, are none of it. */
@@ -235,8 +236,6 @@ async function onEvenGround({ data, height, width }: Pixels): Promise<Uint8Array
   return busy ? null : evidence.alpha;
 }
 
-/** What a cut along the color of its ground says of itself: it follows that color into every gap, and stops short of it at a soft rim. */
-export const BY_GROUND = 'It was cut along the color of its ground: see whether torn or bright rests of that ground stand along its rim, or between its threads.';
 /** `raw`: the mask of the product, and `cut` where it comes from. `box`: a box around the product; `even`: go by the color of the ground. The ground is also tried when the model is not sure, when the cut was found by its colors alone, or when what lies around its cut is not even though the ground is: then it cut into the product. */
 export async function knowPhoto(name: string, print: string, photo: Pixels, raw: Uint8Array, { even, ...how }: Pick<Own, 'box' | 'near' | 'even' | 'solid'> = {}, cut?: Pick<ProductCut, 'made' | 'doubt' | 'isByColors'>): Promise<KnownPhoto> {
   const own = ownMask(photo);
