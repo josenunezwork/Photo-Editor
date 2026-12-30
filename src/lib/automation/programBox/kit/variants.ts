@@ -148,7 +148,7 @@ function standsOnCut({ data, height, width }: Picture, isWide: boolean): boolean
   return [1, (isWide ? width : height) - 2].some((line) => jumps(line) >= 1);
 }
 /** What is done and still worth a look: the frame cuts into the thing · nobody can tell whether it does · a photo much smaller than its frame · a thing cut out of its photo here. */
-type Caution = 'cut' | 'busy' | 'small' | 'loose';
+type Caution = 'cut' | 'busy' | 'small' | 'loose' | 'pale';
 /** Photos of which a part had to be cut off to fill their frame: true when the thing is known, false when its ground is too busy to tell. */
 const cutInto = new WeakMap<Picture, boolean>();
 /** Where the thing is, from one end of the photo to the other. */
@@ -246,6 +246,22 @@ function covered(one: Layer, other: Layer): number {
   let both = 0;
   for (let y = top; y < bottom; y += 1) for (let x = left; x < right; x += 1) if (a.data[((y - a.top) * a.width + x - a.left) * 4 + 3]! > 100 && b.data[((y - b.top) * b.width + x - b.left) * 4 + 3]! > 100) both += 1;
   return both;
+}
+
+/** Below this contrast words are hard to tell from what lies under them. */
+const HARD_TO_TELL = 2;
+/** The contrast of words to what is seen around them, from 1 to 21. */
+function standsOut(picture: Picture, layer: Layer): number {
+  const { data, height, left, top, width } = layer.picture(), sums = [0, 0], counts = [0, 0], linear = (value: number): number => ((value / 255 + 0.055) / 1.055) ** 2.4;
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const alpha = data[(y * width + x) * 4 + 3]!, own = alpha > 220 ? 0 : alpha < 8 ? 1 : -1, px = Math.round(left) + x, py = Math.round(top) + y;
+    if (own < 0 || px < 0 || py < 0 || px >= picture.width || py >= picture.height) continue;
+    const at = (py * picture.width + px) * 4;
+    sums[own]! += 0.2126 * linear(picture.data[at]!) + 0.7152 * linear(picture.data[at + 1]!) + 0.0722 * linear(picture.data[at + 2]!); counts[own]! += 1;
+  }
+  if (!counts[0] || !counts[1]) return 21;
+  const [words, around] = sums.map((sum, own) => sum / counts[own]! + 0.05) as [number, number];
+  return Math.max(words, around) / Math.min(words, around);
 }
 
 /** The pattern in one size, with all that is the same for each of its variants. */
@@ -380,7 +396,12 @@ async function makeOne(tools: VariantTools, pattern: Pattern, pairs: readonly Pa
   if (faults.length) return { cautions, empty, doc, picture: pattern.base, places, faults };
   const area = around(places), can = near(doc.drawables(), doc.inside, area), cannot = whatCannotBeDrawn(can);
   if (cannot.length) { faults.push(`its finished picture cannot be drawn here: ${cannot.slice(0, 3).join('; ')}`); return { cautions, empty, doc, picture: pattern.base, places, faults }; }
-  return { cautions, empty, doc, picture: patched(pattern.base, can, places), places, faults };
+  const picture = patched(pattern.base, can, places);
+  for (const [key, layer] of layers) if (layer.kind === 'text' && layer.shown && places.some((place) => meets(place, layer))) {
+    const before = pathed(from).get(key), now = standsOut(picture, layer);
+    if (before && now < HARD_TO_TELL && now < standsOut(pattern.base, before) * 0.75) { cautions.push('pale'); break; }
+  }
+  return { cautions, empty, doc, picture, places, faults };
 }
 
 const OPTIONS = ['put', 'name', 'sizes', 'as', 'folder', 'only'];
@@ -405,6 +426,7 @@ const CAUTIONS: Readonly<Record<Caution, (names: string) => string>> = {
   cut: (names) => `The frame cuts a part of the thing off on ${names}.`,
   busy: (names) => `On a busy ground it cannot be told by code whether the frame cuts something off, so look at the photos of ${names}.`,
   small: (names) => `The photo is much smaller than its frame and looks soft on ${names}.`,
+  pale: (names) => `Words can hardly be told from the color under them on ${names}.`,
   loose: (names) => `The thing was cut out of its photo here, so look at its edge on ${names}.`,
 };
 
