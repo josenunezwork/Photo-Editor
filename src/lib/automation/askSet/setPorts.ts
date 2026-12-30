@@ -5,6 +5,7 @@ import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/programBo
 import { isRecord } from '@/lib/guards';
 
 import { CUT, isEnlargedTooMuch, LAID, LINES_BEFORE, PLACED, SOFT, TOLD, wrapped, type ToldProduct } from './kit';
+import { MADE_BY } from './madeBy';
 import { measureSetPhoto } from './measure';
 import type { KnowAsk } from './knowCut';
 import type { KnownPhoto } from './photoFacts';
@@ -30,6 +31,8 @@ export interface SetHands {
   /** Cuts a photo out and measures it (`knowCut`), several at once: in workers, or in processes of their own. */
   readonly know: (ask: KnowAsk, photo: () => Promise<Pixels>, signal: AbortSignal) => Promise<KeptCut>;
   readonly atOnce?: SideBySide;
+  /** Cuts that outlive this window: a set that was broken off does not cut out its photos again. The keys change with `MADE_BY`. */
+  readonly keptCuts?: { readonly get: (key: string) => Promise<KeptCut | null>; readonly put: (key: string, one: KeptCut) => Promise<void> };
   /** Cuts made before in this window: after a stop none is made twice. */
   readonly cuts?: Map<string, KeptCut>;
   /** Where the time goes. */
@@ -67,7 +70,12 @@ export function setPorts(hands: SetHands): SetPorts {
     if (before) return { ...before, facts: { ...before.facts, name } };
     const under = pending.get(id);
     if (under) return under.then((one) => ({ ...one, facts: { ...one.facts, name } }));
-    const ask = { name, print, how }, photo = (): Promise<Pixels> => load(name), making = timed('cutting', () => hands.know(ask, photo, signal)).then((made) => { cuts.set(id, made); return made; }).finally(() => { pending.delete(id); });
+    const ask = { name, print, how }, photo = (): Promise<Pixels> => load(name), key = `${MADE_BY.toString()} ${id}`, making = (async (): Promise<KeptCut> => {
+      const made = await hands.keptCuts?.get(key) ?? await timed('cutting', () => hands.know(ask, photo, signal));
+      cuts.set(id, made);
+      await hands.keptCuts?.put(key, made);
+      return { ...made, facts: { ...made.facts, name } };
+    })().finally(() => { pending.delete(id); });
     pending.set(id, making);
     return making;
   };

@@ -775,16 +775,17 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askSet/keptCuts.ts',
     'src/lib/automation/askSet/knowCutAside.ts',
     'src/lib/automation/askSet/setPorts.ts',
-    'src/lib/automation/askSet/sideBySide.ts',
     'src/ui/automation/agentRun/setRun/setCutters.ts',
     'src/ui/canvas/segmentation-lazy/objectSegmentationFinders.ts',
   ],
   // One look over a set, from Ask on a project: loaded only in the Mac app started with `--program-box`.
   'menu-rare-ask-set-run': [
     'src/lib/automation/askSet/kit.ts',
+    'src/lib/automation/askSet/madeBy.ts',
     'src/lib/automation/askSet/measure.ts',
     'src/lib/automation/askSet/runSet.ts',
     'src/lib/automation/askSet/sheets.ts',
+    'src/lib/automation/askSet/sideBySide.ts',
     'src/lib/automation/askSet/three.ts',
     'src/lib/automation/askSet/types.ts',
     'src/lib/automation/askSet/words.ts',

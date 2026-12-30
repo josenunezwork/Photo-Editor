@@ -113,6 +113,8 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
       ...files, cuts, know, atOnce: { ...atOnce, asks: tool.asks }, box: tool.box, timed, ask: (ask, given) => asked(ask, given, tool),
       // Without the model no photo can be cut out: that is no fault of the photos, and nothing is asked for them.
       unread: (_name, error) => { if (error instanceof Error && error.message === OBJECT_MODEL_NOT_ALLOWED) { hasNoModel = true; stop.abort(error); } },
+      // Only a help: without room for it the photo is cut out again after a stop.
+      keptCuts: { get: (key) => store.cut(key).catch(() => null), put: (key, one) => store.putCut(key, one).catch(() => undefined) },
       record: {
         get: async (key) => { const one = await store.run(key).catch(() => null); return one?.made && !(await store.picture(one.made.kept).catch(() => null)) ? null : one; },
         put: (key, one) => store.putRun(key, one),
