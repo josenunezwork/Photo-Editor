@@ -40,7 +40,7 @@
   version by then.
 - **Nobody else may change agy.** The engine asks the path rule the shell found agy by again before every start, so a folder
   opened to others while it runs stops agy with nothing sent.
-- **Which versions may.** Only builds on which the image gate was really tried: today 1.6.4 (`AGY_IMAGE_VERSIONS`), whichever
+- **Which versions may.** Only builds on which the image gate was really tried: today 1.6.4 and 1.6.6 (`AGY_IMAGE_VERSIONS`), whichever
   setting named the build. The version is asked of the program that runs, and the same file is checked again before each
   start and run by its real path. A launcher script is refused by name, since its answer is not that of what it starts next.
   Any other version is refused before the sign-in is asked about or a picture is written anywhere. The app says so before it
@@ -54,10 +54,24 @@
 | Version | Which bytes | Image gate tried on it |
 |---|---|---|
 | 1.6.4 | Those found at the start, held for the run and refused if they change | Yes, ADR 2084 |
+| 1.6.6 | The same; tried on the build with sha256 `af5cb9c6a6a336a42dbaa3333a123dafc7f2bfc2403c030a88a95295007057fc` | Yes, 30 December 2026, below |
 | Any other, the once pinned 1.5.15 included | Refused | No record |
 
   It keeps ADR 2084's protections: a private folder, session rules that refuse agy's other tools, the gate that allows one
   image call on exactly the given pictures, and sent or not sent decided from the gate's record, never from agy's words.
+
+**1.6.6, tried on 30 December 2026** with the service's own folder, gate and arguments and made-up pictures, read in the gate's
+record, in agy's own transcript and on the disk:
+
+- A picture outside the folder was refused by the gate, and its last-read time did not change.
+- Shell, file read, file write, web search and MCP were refused by the gate for the main agent, and nothing was written, read or
+  called. The `image-generator` subagent has only file read and MCP of these; both were refused. A subagent that has all of them
+  (let in for the trial only) was refused each one too. agy offered its web page reader to no agent, so that tool was not seen refused.
+- A second image call was refused, and the picture of the first arrived.
+- Changed words, and a path in the picture's name, were refused by the gate. An argument that is not in the tool's schema was
+  refused by agy itself before it asked the gate.
+- Without `hooks.json` agy did make a picture; with no record of the gate it was thrown away as sent without the usual check. The
+  same was said when the gate's program was gone and when its command could not start.
 
 ## Google's terms, read 2026-12-24
 

@@ -27,5 +27,8 @@ Goes with [2084](2084-draft-adr-image-edits-through-the-person-s-own-agy-sign-in
 
 ## Consequences
 - An engine from before this refuses nothing and offers nothing new: it does not say `by`, so the app never asks it for Antigravity.
-- Only agy 1.6.4 may draw (`AGY_IMAGE_VERSIONS`). When agy updates itself, Ask's pictures stop with that sentence until the gate is
+- agy's image tool takes seven shapes and refuses a call with another one, unsent. Ask cuts what goes to agy in one of those
+  (`PLAN_SHAPES`), so a photo in 5:4 or 4:5 is squeezed by some 7 %, one in 21:9 by almost a third, and drawn back into its own shape, and a picture kept from Google in one of
+  these three is not found again for agy. The engine refuses such a shape before it starts agy.
+- Only agy 1.6.4 and 1.6.6 may draw (`AGY_IMAGE_VERSIONS`). When agy updates itself, Ask's pictures stop with that sentence until the gate is
   tried on the new version and it is added by hand.
