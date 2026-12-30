@@ -38,7 +38,7 @@ function useAskFace(): readonly [AskFaceNow, (event: AskFaceEvent | { readonly k
  * Ask as one place: one bar under the photo that says one thing at a time; everything else is seen on the photo itself, or on
  * the files, which lie over the canvas as on a light table. `road` does the work (askFace.ts).
  */
-export function AskFace({ firstWish, onClose, road }: { readonly road: AskRoad; /** Words the person has said already. */ readonly firstWish: string; readonly onClose: (isKept: boolean) => void }) {
+export function AskFace({ firstWish, onClose, onOlder, road }: { readonly road: AskRoad; /** Opens the window with the saved buttons, with these words in it. */ readonly onOlder?: (wish: string) => void; /** Words the person has said already. */ readonly firstWish: string; readonly onClose: (isKept: boolean) => void }) {
   const host = document.getElementById('canvas-workspace'), openId = useEditorStore(state => state.document?.id ?? null);
   const [now, send] = useAskFace(), run = useRef<AskRoadRun | null>(null), root = useRef<HTMLElement>(null), isOpened = useRef(true), chooser = useRef<HTMLInputElement>(null);
   const [wish, setWish] = useState(firstWish), [files, setFiles] = useState<readonly File[] | null>(null), [pictures, setPictures] = useState(true), [showsSent, setShowsSent] = useState(false);
@@ -118,7 +118,7 @@ export function AskFace({ firstWish, onClose, road }: { readonly road: AskRoad; 
           <button aria-label={COPY.close} className={BUTTON_ICON} onClick={() => onClose(false)} type="button"><X aria-hidden="true" className="h-3.5 w-3.5" /></button>
         </div>
         <div className="flex items-center gap-2">
-          <p className={`${SMALL} min-w-0 flex-1 text-secondary`} role="status">{sends === undefined ? COPY.looking : sends === null ? COPY.nobody : <>{sends.short} {COPY.priceFirst} <button aria-expanded={showsSent} className="focus-ring rounded underline underline-offset-2 hover:text-primary" onClick={() => setShowsSent(shows => !shows)} type="button">{COPY.showSent}</button></>}</p>
+          <p className={`${SMALL} min-w-0 flex-1 text-secondary`} role="status">{sends === undefined ? COPY.looking : sends === null ? COPY.nobody : <>{sends.short} {COPY.priceFirst} <button aria-expanded={showsSent} className="focus-ring rounded underline underline-offset-2 hover:text-primary" onClick={() => setShowsSent(shows => !shows)} type="button">{COPY.showSent}</button></>}{onOlder ? <> <button className="focus-ring rounded underline underline-offset-2 hover:text-primary" onClick={() => onOlder(wish.trim())} type="button">{COPY.older}</button></> : null}</p>
           <button className={BUTTON_SECONDARY} onClick={() => { if (files) setFiles(null); else chooser.current?.click(); }} title={files ? COPY.photo : undefined} type="button">{files ? <>{COPY.someFiles(files.length)}<X aria-hidden="true" className="h-3 w-3" /></> : COPY.files}</button>
           <button className={BUTTON_ASK} disabled={wish.trim() === '' || !sends || (!files && !openId)} onClick={ask} type="button">{COPY.ask}</button>
           <input accept={PROGRAM_BOX_FILES} className="hidden" data-ask-face-files="true" multiple onChange={(event) => { const chosen = [...event.target.files ?? []]; event.target.value = ''; choose(chosen); }} ref={chooser} type="file" />

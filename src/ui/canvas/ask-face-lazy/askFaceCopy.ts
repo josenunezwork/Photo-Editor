@@ -4,7 +4,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 export const ASK_FACE_COPY = {
   name: 'Ask', wish: 'What should happen?', ask: 'Ask', close: 'Close', files: 'Files…', someFiles: (count: number) => countNoun(count, 'File'), photo: 'This Photo',
-  priceFirst: 'If it costs money, you see the price first.', looking: 'Looking at what you have', nobody: 'Nobody is connected who could do this. Connect one in Accounts.', showSent: 'See What Is Sent', pictures: 'Send the small pictures, too',
+  priceFirst: 'If it costs money, you see the price first.', looking: 'Looking at what you have', nobody: 'Nobody is connected who could do this. Connect one in Accounts.', showSent: 'See What Is Sent', older: 'Your Buttons and Programs', pictures: 'Send the small pictures, too',
   back: 'Back', send: 'Send', stop: 'Stop', keep: 'Keep', keepAnyway: 'Keep Anyway', before: 'Before', now: 'Now', still: 'Still wrong? Say what', answer: 'Your answer',
   fine: 'Fine', mend: 'Fix This', mendFor: (usd: number) => `Fix This, about ${moneyText(usd)}`, leaveOut: 'Leave Out', takeBack: 'Take It Back In', leave: (name: string) => `Leave “${name}” as it is`, stays: (name: string) => `${name}: this stays as it is.`,
   paid: (usd: number) => `Paid so far: ${moneyText(usd)}.`, goesAlong: 'These words are sent like the first ones, with small pictures of the result.',
