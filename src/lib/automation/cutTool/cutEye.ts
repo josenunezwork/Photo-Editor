@@ -10,7 +10,11 @@ import type { Box, Pixels } from '@/lib/automation/askChain/types';
 import { grown } from './grown';
 import type { Spots } from './spots';
 
-export interface CutEyeAsk { readonly page: string; readonly words: string; readonly pictures: readonly Pixels[] }
+export interface CutEyeAsk {
+  readonly page: string; readonly words: string; readonly pictures: readonly Pixels[];
+  /** Asked once more about places where the first answer and the photo do not say the same. It is for a stronger model: a small one took gaps in a basket for wire. Who has none answers null. */
+  readonly isAgain?: boolean;
+}
 /** The answer in the model's own words, or null when there was none. */
 export type CutEye = (ask: CutEyeAsk, signal: AbortSignal) => Promise<string | null>;
 /** Places that lie together, as the letters of a word do: one question for all of them. */
@@ -20,7 +24,7 @@ const NEAR = 0.02, LETTERS = 4, MOST = 8, EDGE = 768, CLOSE = 448;
 /** The long side of the pictures in which the whole cut is compared; the room round it; and the flat ground, which no product has. */
 const WHOLE = 900, AROUND = 0.15, MAGENTA = [214, 0, 170];
 /** Around a place, as a share of its size, and at least so many pixels of the copy. */
-const ROOM = 0.8, LEAST = 24;
+const ROOM = 0.8, ROOM_AGAIN = 2.5, LEAST = 24;
 
 export const PLACES_PAGE = `You check how a thing was cut out of a photo. The first picture is the photo there. The second is the same frame with only the thing that was cut out, on flat magenta: magenta is what was taken away. Each further picture shows one place of the photo close up, with a thin green line round the spot that is asked about.
 For each place answer "background" when the spot shows what lies behind the thing: a drilled hole, a slot, the inside of a handle or a ring, a gap between leaves, links or wires, or a piece of backdrop beside its edge. Answer "thing" when the spot is a part of the thing itself: its print, a label, white paint, a stone or an inlay, a gloss, a pale side of it.
@@ -56,18 +60,18 @@ function sides(photo: Pixels, cover: Uint8Array): { readonly area: Box; readonly
 /** Who calls a place a part of the thing and a hole in one breath has not told which. */
 const HOLE = /\b(?:gap|hole|opening|slot)s?\b/iu;
 /** Of each place, whether the ground is seen there; null where the answer does not say. `photo` and `cover` are the copy in which the places were found. */
-export async function lookAtPlaces(photo: Pixels, cover: Uint8Array, thing: string, places: readonly Place[], eye: CutEye, signal: AbortSignal): Promise<readonly (boolean | null)[]> {
+export async function lookAtPlaces(photo: Pixels, cover: Uint8Array, thing: string, places: readonly Place[], eye: CutEye, signal: AbortSignal, isAgain = false): Promise<readonly (boolean | null)[]> {
   const asked = places.slice(0, MOST), { width } = photo, seen = sides(photo, cover);
   if (!seen) return [];
   const close = asked.map(({ cells }) => {
-    const box = boxOfCells(cells, width), frame = within(wider(box, Math.max(LEAST, Math.max(box.right - box.left, box.bottom - box.top) * ROOM)), photo), part = cut(photo, frame), w = frame.right - frame.left, h = frame.bottom - frame.top, by = Math.max(1, Math.min(6, Math.floor(CLOSE / Math.max(w, h)))), large: Pixels = { width: w * by, height: h * by, data: new Uint8ClampedArray(w * by * h * by * 4) }, spot = new Uint8Array(w * by * h * by);
+    const box = boxOfCells(cells, width), frame = within(wider(box, Math.max(LEAST, Math.max(box.right - box.left, box.bottom - box.top) * (isAgain ? ROOM_AGAIN : ROOM))), photo), part = cut(photo, frame), w = frame.right - frame.left, h = frame.bottom - frame.top, by = Math.max(1, Math.min(6, Math.floor(CLOSE / Math.max(w, h)))), large: Pixels = { width: w * by, height: h * by, data: new Uint8ClampedArray(w * by * h * by * 4) }, spot = new Uint8Array(w * by * h * by);
     const mine = new Set(cells);
     for (let p = 0; p < spot.length; p += 1) { const x = Math.floor(p % large.width / by), y = Math.floor(Math.floor(p / large.width) / by), from = (y * w + x) * 4; large.data.set(part.data.subarray(from, from + 4), p * 4); spot[p] = Number(mine.has((y + frame.top) * width + x + frame.left)); }
     const line = grown(spot, large.width, large.height, 2);
     line.forEach((value, p) => { if (value && !spot[p]) large.data.set([0, 200, 80, 255], p * 4); });
     return scaled(large, CLOSE);
   });
-  const answer = await eye({ page: PLACES_PAGE, words: `The thing is “${thing}”. ${asked.length.toString()} place${asked.length > 1 ? 's' : ''} to answer about, from the third picture on.`, pictures: [scaled(cut(photo, seen.area), EDGE), scaled(cut(seen.only, seen.area), EDGE), ...close] }, signal);
+  const answer = await eye({ page: PLACES_PAGE, words: `The thing is “${thing}”. ${asked.length.toString()} place${asked.length > 1 ? 's' : ''} to answer about, from the third picture on.`, pictures: [scaled(cut(photo, seen.area), EDGE), scaled(cut(seen.only, seen.area), EDGE), ...close], ...(isAgain ? { isAgain } : {}) }, signal);
   signal.throwIfAborted();
   const said = jsonOf(answer).places;
   return Array.from({ length: places.length }, (_, n) => { const one: unknown = Array.isArray(said) ? said[n] : null, { is, see } = typeof one === 'object' && one !== null ? one as { is?: unknown; see?: unknown } : { is: one, see: '' }; return is === 'background' ? true : is === 'thing' && !(typeof see === 'string' && HOLE.test(see)) ? false : null; });

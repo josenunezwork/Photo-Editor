@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { blank } from '@/lib/automation/askChain/picture';
 import type { Pixels } from '@/lib/automation/askChain/types';
 
-import type { CutEye } from './cutEye';
+import type { CutEye, CutEyeAsk } from './cutEye';
 import { cutOut, finished, type FindThing, type Finish } from './cutOut';
 import { settled } from './settleCut';
 
@@ -64,4 +64,10 @@ it('asks for the paid outline once, for a doubtful cut only where that was wishe
 it('takes an answer that names a hole and calls it the thing for none', async () => {
   const eye: CutEye = ({ page, pictures }) => Promise.resolve(JSON.stringify(page.includes('"places"') ? { places: pictures.slice(2).map(() => ({ see: 'a white label at the center hole', is: 'thing' })) } : { whole: 'yes', only: 'yes' }));
   expect(await cutOut({ ...ask, eye }, signal)).toMatchObject({ use: 'look', report: { unclear: 1 } });
+});
+
+it('asks a stronger eye once more about a place that the first one could not tell', async () => {
+  const answers = (is: string) => (askedOf: CutEyeAsk): Promise<string | null> => Promise.resolve(JSON.stringify(askedOf.page.includes('"places"') ? { places: askedOf.pictures.slice(2).map(() => ({ see: 'a round', is: askedOf.isAgain ? is : 'unsure' })) } : { whole: 'yes', only: 'yes' }));
+  expect(await cutOut({ ...ask, eye: answers('thing') }, signal)).toMatchObject({ use: 'yes', report: { unclear: 0 } });
+  expect(await cutOut({ ...ask, eye: answers('background') }, signal)).toMatchObject({ use: 'look', report: { unclear: 1 } });
 });

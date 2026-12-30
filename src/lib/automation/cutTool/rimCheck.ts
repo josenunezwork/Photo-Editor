@@ -5,7 +5,7 @@ import { lookAt } from '@/lib/selection/groundAround';
 export interface RimCheck {
   /** The longest stretch of the outline, as a share of it, with the photo's edge outside of it; inside of it; and with no edge at all. */
   readonly bitten: number; readonly beyond: number; readonly open: number;
-  /** All those together that are too short to count alone: a ragged line has many. */
+  /** All those together that miss an edge the photo shows, too short to count alone: a ragged line has many. */
   readonly short: number;
 }
 /** So far from the line another edge is looked for, from and to, in pixels of the copy; how strong it must be, in Lab, and how weak the step at the line itself beside it. */
@@ -14,13 +14,13 @@ const FROM = 4, TO = 12, EDGE = 10, WEAK = 0.4, FAINT = 6;
 const NONE = 5, NEAR = 3;
 
 /** From these shares on a stretch speaks against a cut. */
-export const RIM_DOUBT: RimCheck = { bitten: 0.0105, beyond: 0.0105, open: 0.03, short: 0.045 };
+export const RIM_DOUBT: RimCheck = { bitten: 0.0105, beyond: 0.0105, open: 0.03, short: 0.028 };
 /** One stretch of the outline that does not lie on the photo's edge: its pixels, and its share of the outline. */
 export interface RimStretch { readonly kind: 'bitten' | 'beyond' | 'open'; readonly cells: readonly number[]; readonly share: number }
 
 export function checkRim(photo: Pixels, cover: Uint8Array): RimCheck {
   const most = { bitten: 0, beyond: 0, open: 0, short: 0 };
-  for (const { kind, share } of rimStretches(photo, cover)) { most[kind] = Math.max(most[kind], share); if (share <= RIM_DOUBT[kind]) most.short += share; }
+  for (const { kind, share } of rimStretches(photo, cover)) { most[kind] = Math.max(most[kind], share); if (kind !== 'open' && share <= RIM_DOUBT[kind]) most.short += share; }
   return most;
 }
 
