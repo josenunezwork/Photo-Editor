@@ -172,8 +172,13 @@ function lightestOf({ data }: Pixels, cover: Uint8Array): Rgb {
   return levels.map((counts) => { let level = 255; for (let past = counts[255]!; level > 0 && past <= seen * 0.003; past += counts[level]!) level -= 1; return level; }) as unknown as Rgb;
 }
 
+const RIM = 0.025;
 /** A box read off a small picture is a little too tight as often as not, and would cut a rim off: so much more on every side, of its longer one. */
-export const roomAround = (box: Box, { height, width }: Size, near = false): Box => { const more = Math.round(Math.max(box.right - box.left, box.bottom - box.top) * (near ? 0.015 : 0.06)); return { left: Math.max(0, box.left - more), top: Math.max(0, box.top - more), right: Math.min(width, box.right + more), bottom: Math.min(height, box.bottom + more) }; };
+export function roomAround(box: Box, { height, width }: Size, near = false): Box {
+  const more = Math.round(Math.max(box.right - box.left, box.bottom - box.top) * (near ? 0.015 : 0.06)), left = box.left - more, top = box.top - more, right = box.right + more, bottom = box.bottom + more;
+  // Nearly at the edge of the photo is at the edge: or nobody would see that the product goes on beyond it.
+  return { left: left < width * RIM ? 0 : left, top: top < height * RIM ? 0 : top, right: right > width * (1 - RIM) ? width : right, bottom: bottom > height * (1 - RIM) ? height : bottom };
+}
 /** `found`: the product in the `part` that a box led to. Where it runs on over a side of the part, the box was too small there: a wider one, or null when it was not. */
 export function widerBox(box: Box, { height, width }: Size, part: Box, found: Uint8Array): Box | null {
   const wide = part.right - part.left, tall = part.bottom - part.top, more = Math.round(Math.max(wide, tall) * 0.15);

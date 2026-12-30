@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Pixels } from '@/lib/automation/askChain/types';
 
 import { howEven, measureSetPhoto, standsOut, usualOf } from './measure';
-import { evenLightOf, knowPhoto, widerBox, withoutFalseHoles } from './photoFacts';
+import { evenLightOf, knowPhoto, roomAround, widerBox, withoutFalseHoles } from './photoFacts';
 import { runSet } from './runSet';
 import { threeThatDiffer } from './three';
 import type { PhotoFacts, RunOne, SetAsk, SetFacts, SetPorts } from './types';
@@ -143,5 +143,6 @@ describe('the product alone', () => {
     expect(widerBox(box, size, box, found)).toBeNull();
     for (let y = 10; y < 40; y += 1) found[y * 50 + 49] = 255;
     expect(widerBox(box, size, box, found)).toEqual({ ...box, right: 108 });
+    expect(roomAround({ left: 6, top: 40, right: 100, bottom: 90 }, size)).toEqual({ left: 0, top: 34, right: 106, bottom: 96 });
   });
 });
