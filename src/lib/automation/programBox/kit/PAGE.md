@@ -9,7 +9,7 @@ Write the body of an async JavaScript function with these names; import nothing.
 **To put a picture together:** `newFile({width, height})` → an empty doc · `doc.add(picture, {name, left, top})` → layer on top · `doc.draw()` → the finished picture · `fill(width, height, color)`, or 'transparent' · `resize(picture, {width, height, fit})` fit 'inside', 'cover', 'stretch'; one side is enough · `cut(picture, {left, top, right, bottom})`; no box: trims clear edges
 
 **More commands.** What your task needs is explained below; these work just as they stand here:
-- Files and lists: `await variants(pattern, list, {put, name, sizes, as})` `await layered(photo, {words})` `await openFile(name)` `await readText(name)` `await fileFacts(name)` `await doubles(files)` `doc.saveCopy(name)` `saveFile(text, name)` `rename(name, newName)`
+- Files and lists: `layers(name).set({Layer: value})` `await variants(pattern, list, {put, name, sizes, as})` `await layered(photo, {words})` `await openFile(name)` `await readText(name)` `await fileFacts(name)` `await doubles(files)` `doc.saveCopy(name)` `saveFile(text, name)` `rename(name, newName)`
 - Layers: `doc.find(what)` `doc.one(what)` `doc.all()` `doc.list({show, where})` `doc.group(layers, name)` `doc.crop(box)`, and what a layer can do
 - Look and measure: `measure(picture, place)` `areas(picture, isPart, {min})` `things(photo)`
 - Cut and place: `cut(picture, box, {round})` `arrange(photo, things)`
@@ -21,6 +21,7 @@ Not possible: new text (copy one, or `layered`) or adjustment layers, `Buffer`, 
 ## Files and lists
 `await fileFacts(name)` → `{bytes, taken, width, height, kind}` as shown; `taken` '2026-03-09 14:05:33' by the camera, or null
 `await openFile(name)` .psd .psb, or a photo as one layer → doc · `await readText(name)`
+`layers('menu.psd').set({Title: 'Tomato soup', Photo: 'soup.jpg', Plate: '#2f6b46', Badge: null})` a whole program for other words, photos and colors in one layered file, by layer name or path: it fits them into their places, keeps smart objects, checks, saves `menu-new.psd` and tells the person. null hides, true shows, `'Price *'` all of a kind: one value, a list, or `(was) => '…'`. Behind it `.save('a.psd', 'a.jpg')` `.sizes('4:5', '9:16')` `.check({colors, fonts, smallest, contrast})`
 `await variants('card.psd', 'list.csv', {name: 'sku'})` many of one layered file: products, languages, colors, sizes. A .psd and .jpg a row, an overview → `{made, wrong, said}`. It finds each column's layer (else `put: {'Layer': 'column'}` or `(row) => '…'`), fits words and photos, colors a product or shape by the list, checks all: tell `said`; `sizes: ['1080x1350', '1920x1080']` lays it out anew
 `await layered(photo, {words: [{text: 'Terra Mug', box: [60, 1125, 432, 1205], name: 'name'}]})` a flat finished picture, .jpg or .png → doc with ground, product, plates and words as layers. Name every text on it, as printed, its box close around it in pixels of the photo. For many like it: `doc.saveCopy('pattern.psd')`, then `await variants('pattern.psd', list)`
 `await doubles(files)` → groups of names, the largest photo first: one and the same photo, smaller or saved again. Only for a person who wants to be rid of doubles
