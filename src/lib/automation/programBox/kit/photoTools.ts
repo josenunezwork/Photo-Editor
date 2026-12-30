@@ -3,6 +3,7 @@
  * (askRoad/passes.ts). In a first pass the app may answer with a stand-in; a program cannot tell, and need not.
  */
 import { clear as clearEven, clearDrawn, NO_WAY } from './clear';
+import { clearCover } from './clearMask';
 import { laidIn, Mask, type WrongPlace } from './maskOf';
 import { partsBack } from './keptParts';
 import { checkedPicture, type Box, type Picture } from './pictures';
@@ -124,6 +125,8 @@ export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: st
   };
   /** On an even ground the ground's own light goes on, in here. Elsewhere the app fills it from what lies around. */
   const clear = (photo: Picture, what: unknown, { keep }: { keep?: unknown } = {}): Picture | Promise<Picture> => {
+    // A mask says itself to the pixel what goes.
+    if (what instanceof Mask) { const { box, data } = what; if (!box.right) throw new Error('clear(photo, mask): that mask is empty.'); if (what.width !== photo.width || what.height !== photo.height) throw new Error('clear(photo, mask): that mask is of a photo of another size.'); return clearCover(checkedPicture(photo), data, box); }
     const of = checkedPicture(photo), goes = marksOf(of, what, 'what goes'), stays = marksOf(of, keep ?? [], '`keep`'), left: number[][] = [];
     if (!goes.boxes.length && !goes.outlines.length && !goes.things.length) throw new Error('clear(photo, what): the list of what goes is empty. If that comes from a search, it found nothing: search in another way, or leave this step out.');
     let now = of;

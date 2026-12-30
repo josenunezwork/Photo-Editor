@@ -2,12 +2,13 @@
 import type { Doc } from './kit';
 import { checkedPicture, fill, type Picture } from './pictures';
 import { shadow, type Named } from './setting';
+import { withoutHaze } from './withoutHaze';
 
 /** `on`: where the shadow falls; false for none. */
 export interface GroundOptions { readonly on?: 'floor' | 'wall' | false }
 
 export function newGround(newFile: (size: { width: number; height: number }) => Doc, photo: Picture, things: Named | readonly Named[], color: string, { on = 'floor' }: GroundOptions = {}): Picture {
-  const { height, left = 0, top = 0, width } = checkedPicture(photo), all = (Array.isArray(things) ? things as readonly Named[] : [things as Named]).map((one): Named => { const { left: x, top: y } = checkedPicture(one); return { ...one, left: x - left, top: y - top }; });
+  const { height, left = 0, top = 0, width } = checkedPicture(photo), all = (Array.isArray(things) ? things as readonly Named[] : [things as Named]).map((one): Named => { const { left: x, top: y } = checkedPicture(one), clean = withoutHaze(photo, { ...one, left: x, top: y }); return { ...clean, left: clean.left - left, top: clean.top - top }; });
   const place = '`newGround(photo, thing, color)`: ';
   if (!all.length) throw new Error(`${place}it needs what cutOut gave of that photo.`);
   if (on !== false && on !== 'floor' && on !== 'wall') throw new Error(`${place}on is 'floor', 'wall' or false, not ${String(on)}.`);
