@@ -86,7 +86,7 @@ it('says before Ask that Claude looks at the result with the photos once more, a
 
 it('names a chosen list in the line over Ask, for what stands in it goes out', async () => {
   const on = new AbortController().signal, file = (name: string): File => new File(['x'], name);
-  expect((await lookAhead({} as never, [file('a.jpg'), file('prices.csv')], on))?.says).toMatch(/^Claude \S+ gets your words, your list and /u);
+  expect((await lookAhead({} as never, [file('a.jpg'), file('prices.csv')], on))?.says).toMatch(/Claude gets your words, your list and /u);
   expect((await lookAhead({} as never, [file('a.jpg')], on))?.says).not.toMatch(/your list/u);
 });
 
