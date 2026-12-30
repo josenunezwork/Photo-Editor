@@ -20,7 +20,7 @@ export async function withoutEmpty(wish: string, outcomes: readonly ProgramBoxOu
   for (const outcome of [...outcomes].reverse()) {
     const pictures = pixelsIn(outcome), given = pictures.length ? (await Promise.all(files.map((name) => photo(name).catch(() => null)))).filter((one) => one !== null) : [], emptied = new Set(pictures.filter(([, one]) => isEmptied(wish, one, given)).map(([name]) => name));
     if (!emptied.size) return outcome;
-    const { outcome: left } = withoutHeld({ outcome, looks: [] }, { wish, program: '', used: [], memory: newMemory(), looks: [], emptied, canPaint: false });
+    const { outcome: left } = withoutHeld({ outcome, looks: [] }, { wish, program: '', used: [], memory: newMemory(), looks: [], emptied, untouched: new Set(), canPaint: false });
     if (left.answer?.did === 'done') return left;
     words ??= left;
   }

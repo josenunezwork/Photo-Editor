@@ -4,19 +4,26 @@ import type { Pixels } from '@/lib/automation/askChain/types';
 import type { Doubt } from '@/lib/automation/askLook/look';
 
 import { isEmptied } from './emptied';
-import { endInWords, withoutHeld, type Judged } from './neverOut';
+import { endInWords, isUntouched, withoutHeld, type Judged } from './neverOut';
 import { newMemory, type Step } from './passes';
 
 const plain = (paint: (x: number) => readonly number[]): Pixels => { const data = new Uint8ClampedArray(100 * 100 * 4); for (let p = 0; p < 10000; p += 1) data.set([...paint(p % 100), 255], p * 4); return { width: 100, height: 100, data }; };
 const white = plain(() => [255, 255, 255]), photo = plain((x) => (x > 20 && x < 80 ? [x * 2, 40, 90] : [240, 240, 240]));
 const cut = { key: 'k', tool: 'cutOut', words: 'the green tube, lying flat', of: 'a.jpg', from: ['a.jpg'], at: null, state: 'refused' } as unknown as Step;
 const end = (names: readonly string[], doubts: readonly Doubt[] = []) => ({ outcome: { answer: { did: 'done', value: null, say: 'Here they are.' }, results: names.map((name) => ({ kind: 'picture', name })) }, looks: [{ name: names[0]!, doubts, close: { places: [], isPair: false, ground: null } }] }) as unknown as Parameters<typeof withoutHeld>[0];
-const judged = (over: Partial<Judged>): Judged => ({ wish: 'Remove the label.', program: '', used: [], memory: newMemory(), looks: [], emptied: new Set(), canPaint: false, ...over });
+const judged = (over: Partial<Judged>): Judged => ({ wish: 'Remove the label.', program: '', used: [], memory: newMemory(), looks: [], emptied: new Set(), untouched: new Set(), canPaint: false, ...over });
 
 it('never hands out an empty picture, or one that a look calls blank, and says so', () => {
   expect([isEmptied('Take the label off', white, [photo]), isEmptied('Take the label off', photo, [photo]), isEmptied('Make a blank page', white, [photo])]).toEqual([true, false, false]);
   const empty = withoutHeld(end(['a.png']), judged({ emptied: new Set(['a.png']) })), gone = end(['b.png'], [{ place: null, why: 'Only a blank white page is left.', isMissed: true } as Doubt]), told = withoutHeld(gone, judged({ looks: gone.looks }));
   for (const { outcome } of [empty, told]) expect([outcome.results.length, outcome.answer?.did, outcome.answer?.say.includes('your photo is as it was')]).toEqual([0, 'refuse', true]);
+});
+
+it('never hands out the photo as it was with words that something was done, but lets one stand that was right already', () => {
+  const saved = plain((x) => (x > 20 && x < 80 ? [x * 2 + 3, 42, 90] : [240, 240, 240])), left = end(['a.png'], [{ place: null, why: 'The writing is still on the mug.', isMissed: true } as Doubt]), untouched = new Set(['a.png']);
+  expect([isUntouched(saved, [photo]), isUntouched(white, [photo])]).toEqual([true, false]);
+  expect(withoutHeld(left, judged({ looks: left.looks, untouched })).outcome.answer?.say).toMatch(/^It was not done, and your photo is as it was: the writing/u);
+  expect(withoutHeld(end(['a.png']), judged({ untouched })).outcome.results.length).toBe(1);
 });
 
 it('gives the good ones of several and names the one that is held back', () => {
@@ -28,4 +35,11 @@ it('ends with words that name the thing and a way on', () => {
   const memory = newMemory(); memory.steps.set('k', cut);
   expect(endInWords(memory, false)).toMatch(/^The green tube.* could not be cut out cleanly.*Quick Selection/u);
   expect(endInWords(newMemory(), false)).toContain('nothing was made');
+});
+
+it('holds no picture back for a cut that failed in another photo of the set', () => {
+  const memory = newMemory(); memory.steps.set('k', cut);
+  const doubt = [{ place: null, why: 'A bit is bitten off.', isMissed: true } as Doubt], program = "newFile({width: 9, height: 9}); traced(photo, 'the green tube', [[1, 1]])", files = ['a.jpg', 'b.jpg'];
+  const held = (name: string): number => { const one = end([name], doubt); return withoutHeld(one, judged({ program, memory, looks: one.looks, files })).outcome.results.length; };
+  expect([held('a-white.png'), held('b-white.png')]).toEqual([0, 1]);
 });
