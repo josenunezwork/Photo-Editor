@@ -5,6 +5,7 @@
  */
 import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions/personRecolorWords';
 import { cut } from '@/lib/automation/askChain/picture';
+import { PICTURE_HOLD_USD, PICTURE_USD } from '@/lib/automation/askChain/picturePrice';
 import { sentOf } from '@/lib/automation/askChain/shown';
 import { NoAnswer, NotSent, type Box, type Pixels, type Size } from '@/lib/automation/askChain/types';
 import type { PhotoTool, PictureRef } from '@/lib/automation/programBox/kit/photoTools';
@@ -67,12 +68,10 @@ export const newMemory = (): Memory => ({ steps: new Map(), prints: new Map(), o
 /** For the next sentence about the same files: what was done stays done, what nobody paid for or answered may be asked again, and after a no the person may be asked anew. What was paid counts for all of the wish. */
 export const goingOn = ({ outlines, paid, prints, steps }: Memory): Memory => ({ outlines, paid: { ...paid, held: 0, isRefused: false, refusal: null }, prints, steps: new Map([...steps].filter(([, { isOnlyNow }]) => !isOnlyNow)) });
 /**
- * What a wish may cost with all its sentences, what one picture costs, and what one is held for until its price is known. The
- * image model takes no limit for a single picture: `HOLD` is what it reaches at most with six thousand tokens of thought, three
- * times more than was ever seen (scripts/generalImageWorker/imagePrices.ts).
+ * What a wish may cost with all its sentences. What one picture costs, and what one is held for until its price is known, is in
+ * askChain/picturePrice.ts.
  */
 export const AGREED = { pictures: 6, usd: 0.5 };
-const PICTURE = 0.07, HOLD = 0.1;
 /** Antigravity draws in about one megapixel, whatever it is sent. */
 const PLAN_DRAWS = 1024 * 1024;
 const sharpOf = (at: Box | null, photo: Pixels): number => { const { bottom, left, right, top } = sentOf(at, photo); return Math.min(1, Math.sqrt(PLAN_DRAWS / ((right - left) * (bottom - top)))); };
@@ -164,11 +163,11 @@ const isLost = (error: unknown): boolean => isRecord(error) && error.isLost === 
  */
 function gateFor({ agree, agreed = AGREED, memory: { paid }, onSpent, ports, signal }: PassJob, steps: number): { readonly portsFor: (what: Omit<Paying, 'isAgain'>, key: string) => ToolPorts; readonly isOver: () => void } {
   /** A plan has no price: only the number of pictures is held to. */
-  const isPlan = ports.by === 'agy', price = isPlan ? 0 : PICTURE;
+  const isPlan = ports.by === 'agy', price = isPlan ? 0 : PICTURE_USD;
   const waiting: { readonly what: Paying; readonly go: (no: Error | null) => void }[] = [], forRoom: (() => void)[] = [], { paint } = ports;
   let busy = steps;
   const ask = async (): Promise<void> => {
-    const all = waiting.splice(0), fits = all.slice(0, Math.max(0, Math.min(agreed.pictures - paid.pictures, isPlan ? Infinity : Math.floor((agreed.usd - paid.usd) / PICTURE + 1e-6))));
+    const all = waiting.splice(0), fits = all.slice(0, Math.max(0, Math.min(agreed.pictures - paid.pictures, isPlan ? Infinity : Math.floor((agreed.usd - paid.usd) / PICTURE_USD + 1e-6))));
     busy += all.length;
     let no: Error | null = null;
     try {
@@ -184,7 +183,7 @@ function gateFor({ agree, agreed = AGREED, memory: { paid }, onSpent, ports, sig
   const tell = (): void => { const guess = [...paid.guessed.values()].reduce((sum, one) => sum + one, 0); onSpent?.(paid.usd - guess, guess); };
   /** Nobody is asked for a yes to a picture that nobody draws. */
   const stopRefused = (): void => { if (paid.refusal !== null) throw Object.assign(new NoAnswer(paid.refusal), { usd: 0, isRefusal: true }); };
-  const isTooMuch = (): boolean => !isPlan && paid.usd + (paid.held + 1) * HOLD > agreed.usd + 1e-9;
+  const isTooMuch = (): boolean => !isPlan && paid.usd + (paid.held + 1) * PICTURE_HOLD_USD > agreed.usd + 1e-9;
   return {
     isOver: () => { busy -= 1; next(); },
     portsFor: (what, key) => (!paint ? ports : { ...ports, paint: async (question, stop) => {
@@ -344,7 +343,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
           step.state = 'noted';
           // The program can do without it, or say so: that is for its writer to decide.
           if (!(error instanceof NotPaid || error instanceof NoAnswer)) throw error;
-          step.state = 'refused'; step.isOnlyNow = true; step.usd += error instanceof NoAnswer ? costOf(error) ?? (job.ports.by === 'agy' ? 0 : PICTURE) : 0;
+          step.state = 'refused'; step.isOnlyNow = true; step.usd += error instanceof NoAnswer ? costOf(error) ?? (job.ports.by === 'agy' ? 0 : PICTURE_USD) : 0;
           step.said = error instanceof NotPaid ? error.message : 'isRefusal' in error ? `${step.tool} “${step.words}”: no picture can be had for this wish, in any words. ${error.message} The app tells the person that by itself, so do not repeat it. Do it with the kit where that truly gives what they asked for, or refuse with \`answer\`.` : `${step.tool} “${step.words}”: no picture came. ${error.message} Say it in other words, do it with the kit, or let \`answer\` say what is missing.`;
         } finally { gate.isOver(); step.ms += Date.now() - from; onStep?.(step); }
       }));

@@ -94,7 +94,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'agent-lazy/generalImageConnection.worker': 4 * KB,
   'agent-lazy/generalImageStatus.worker': 24 * KB,
   // 2026-12-27: raised from 333 kB; it reads a wish said in many words (plainWish.ts) with Ask's other readers (335.83 kB measured).
-  'agent-lazy/pixelPreparation.worker': 338 * KB,
+  // 2026-12-30: raised from 338 kB; the agentic build was never measured here, and there the pixel code it shares with the page keeps the page's half (344.17 kB measured; 336.71 in the plain build).
+  'agent-lazy/pixelPreparation.worker': 348 * KB,
   'agent-lazy/subjectCutoutFull.worker': 7 * KB,
   'segmentation-lazy/largeFill.worker': 215 * KB,
   'segmentation-lazy/objectSegmentation.worker': 208 * KB,

@@ -13,14 +13,14 @@ const SETUP: DesktopEngineSetup = {
   runtime: 'bundled', sandbox: 'ready', nativeModels: 'not-configured', planner: { chosen: 'claude-cli', saved: 'claude-cli', choices: ['claude-cli', 'codex-cli', 'gemini'] },
   pictures: { chosen: 'gemini', saved: 'gemini', choices: ['gemini', 'openai', 'none'] }, keyUse: { openai: false, gemini: true }, picturesInUse: null,
 };
-async function mount(isOn: boolean, claude: 'yes' | 'no' = 'yes', saved: readonly ('gemini' | 'openai')[] = ['gemini']) {
+async function mount(isOn: boolean, claude: 'yes' | 'no' = 'yes', saved: readonly ('gemini' | 'openai')[] = ['gemini'], hasKey = true) {
   useProgramBoxWindow.setState({ on: isOn });
   const host = {
     window: { focus: () => undefined },
     keys: { describe: ok({ providers: saved.map(provider => ({ provider, hint: '7Qx2' })) }) },
     accounts: { list: ok({ clis: [{ id: 'claude', installed: true, signedIn: claude }, { id: 'codex', installed: false, signedIn: 'unknown' }] }), refresh: vi.fn(), signIn: vi.fn(), onChanged: () => () => undefined },
     engine: { status: ok({ state: 'stopped' }), onChanged: () => () => undefined, setup: ok(SETUP) },
-    askWay: { state: ok({ chosen: null, hasKey: true, hint: 'abcd' }) },
+    askWay: { state: ok({ chosen: null, hasKey, hint: hasKey ? 'abcd' : null }) },
   } as unknown as PlatformHost;
   render(<DesktopAccountsDialog open onOpenChange={vi.fn()} host={host} keyStore={{ list: async () => [...saved], set: vi.fn(), forget: vi.fn() }} />);
   await act(async () => { for (let i = 0; i < 5; i += 1) await new Promise(resolve => setTimeout(resolve, 0)); });
@@ -58,10 +58,21 @@ it('says where to get a tool that is not here in the list that offers it', async
 });
 
 it('with the new Ask off is the screen it was', async () => {
-  await mount(false);
+  await mount(false, 'yes', ['gemini'], false);
   expect(screen.queryByRole('radiogroup', { name: COPY.heading })).toBeNull();
+  expect(all('[data-saved-claude-key]')).toEqual([]);
   expect(all('[data-cli-row]').map(row => row.getAttribute('data-cli-row'))).toEqual(['claude', 'codex']);
   expect(all('[data-power-engine]')).toEqual([]);
+});
+
+it('shows a saved Claude key once, whether the new Ask is on or off', async () => {
+  await mount(false);
+  expect(screen.getByRole('button', { name: COPY.forgetNamed })).toBeTruthy();
+  expect(all('[data-ask-way]')).toEqual([]);
+  cleanup();
+  await mount(true);
+  expect(all('[data-saved-claude-key]')).toEqual([]);
+  expect(all('[data-ask-way]')).toHaveLength(1);
 });
 
 it('names the key for pictures in its menu', async () => {

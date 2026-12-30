@@ -84,7 +84,7 @@ export class Mask {
     return made;
   }
   only(what: unknown): Mask { const on = maskOf(this.photo, what).data, out = new Uint8Array(on.length); for (let p = 0; p < out.length; p += 1) out[p] = Math.min(this.data[p]!, on[p]!); return new Mask(this.photo, out); }
-  toEdge(px = 6): Mask { inRange(px, 1, 100, 'toEdge(px)'); return this.on(Math.ceil(px) + 9, (cover, size, at) => evenWhereFaint(this.photo, cover, toEdge(this.photo, cover, size, px, at), size, px, at)); }
+  toEdge(px = 6): Mask { inRange(px, 1, 100, 'toEdge(px)'); return this.on(Math.ceil(px) + 9, (cover, size, at) => evenWhereFaint(this.photo, cover, toEdge(this.photo, cover, size, px, at, true), size, px, at)); }
 
   color(at: unknown, { all = false, apart = 12, where }: NearColor = {}): Mask {
     const spot = this.spot(at, 'color([x, y])'), made = ofColor(this.photo, spot, inRange(apart, 1, 200, 'apart'), this.where(where));

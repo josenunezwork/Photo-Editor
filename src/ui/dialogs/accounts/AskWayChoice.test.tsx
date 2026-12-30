@@ -130,6 +130,8 @@ describe('how Ask runs', () => {
       expect(within(screen.getByRole('menu')).getByText('Ends in abcd')).toBeTruthy();
       press(screen.getByRole('menuitem', { name: 'Test' }));
       await flush();
+      // The menu gives the focus back in a timer of its own; opened before that, it closes again.
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
     }
     expect(shell.testKey).toHaveBeenCalledTimes(2);
     expect(screen.getByText(COPY.tests.ok)).toBeTruthy();

@@ -37,6 +37,7 @@ import {
   thinkingRequest, type AccountFacts, type KeyTestResult, type PicturesHeld, type PlannerReadiness, type PowerSource, type PowerSuggestion, type SourceAccount, type SourceState,
 } from './accountsCopy';
 import { AskWayChoice } from './AskWayChoice';
+import { SavedClaudeKey } from './SavedClaudeKey';
 import { ASK_WAY_CHOICE_COPY, enginePlannerLine } from './askWayChoiceCopy';
 import { REFUSED, desktopAccountsActionsFor, type DesktopAccountsActions, type RestartOutcome } from './desktopAccountsActions';
 import { hasDesktopAccounts, providerKeyStoreForAccounts, useDesktopAccounts, type AccountsKeyStore } from './useDesktopAccounts';
@@ -364,6 +365,7 @@ export function DesktopAccountsDialog({
             })}
             {host.keys !== null ? KEY_TILES.map(provider => keyTile(provider)) : null}
           </div>
+          {host.askWay ? <SavedClaudeKey askWay={host.askWay} /> : null}
         </Section>
         {mac}
       </div>}

@@ -18,6 +18,10 @@ export const ASK_WAY_CHOICE_COPY = Object.freeze({
   usedAtOnce: 'Ask then uses it, and you pay for each request.',
   readFailed: 'Couldn’t read how Ask runs.',
   forget: 'Forget this key on this Mac?',
+  /** While the new Ask is off (SavedClaudeKey.tsx). */
+  newAskOff: 'For the new Ask, which is off',
+  forgetNamed: 'Forget the Claude API key',
+  forgotten: 'The Claude key is gone from this Mac.',
   forgetChosen: 'Forget this key on this Mac? Ask then can’t run until you add another one or pick your Claude plan.',
   keyGone: 'You picked your API key, but there is none. Ask can’t run until you add one or pick your Claude plan.',
   keyGoneNoPlan: 'You picked your API key, but there is none. Ask can’t run until you add one, or sign in to Claude and pick your plan.',
