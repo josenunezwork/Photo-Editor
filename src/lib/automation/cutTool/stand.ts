@@ -40,6 +40,8 @@ const MOST_ENLARGED = 1.3;
 const THING = 512, LIGHT = 256;
 /** How far around it the light is read, as a share of its size; and how little a ground differs from place to place that is paper and not a place. */
 const ROUND = 0.75, EVEN = 3.5;
+/** Between other things the soft shadow of a product on paper looks thin: the light it leaves is taken so many times. */
+const IN_A_PLACE = 2.2;
 /** A shadow toward one side, in stops at its darkest. */
 const STOPS = 2.2;
 /** The lowest part of a thing touches the ground, as a share of its height. */
@@ -60,10 +62,10 @@ export async function stand(ground: Pixels, thing: CutThing, at: StandAt, signal
   if (wrong) return { ok: false, say: wrong };
   const around = within(wider(box, Math.round(Math.max(box.right - box.left, box.bottom - box.top) * ROUND)), ground), isPlace = !isEvenIn(ground, around), say: string[] = [];
   const lit = at.light !== false && isPlace ? inLightOf(pixels, thing.seen, ground, around) : pixels, laid: StoodLayer = { name: thing.thing, left, top, pixels: lit };
-  const stands = at.shadow === 0 || thing.report.cutOff.includes('bottom') ? null : await shadowUnder(ground, laid, box, at, signal);
+  const under = at.shadow === 0 || thing.report.cutOff.includes('bottom') ? [] : await shadowsUnder(ground, laid, box, at, isPlace, signal);
   signal.throwIfAborted();
   if (isPlace) { const edge = standsAt(ground, laid); if (edge && edge.edge > edge.foot) say.push(standingSays(thing.thing, edge, ground.height)); }
-  return { ok: true, layers: [...(stands ? [{ ...stands, name: `Shadow of ${thing.thing}` }] : []), laid], box, say };
+  return { ok: true, layers: [...under, laid], box, say };
 }
 
 /** Where the photo ended it, it may only lie on that edge of the picture; and nothing whole hangs over one. */
@@ -92,11 +94,15 @@ function inLightOf(pixels: Pixels, seen: Picture, ground: Pixels, around: Box): 
   return out;
 }
 
-/** Black, as dark as its alpha says, under the thing. */
-async function shadowUnder(ground: Pixels, laid: StoodLayer, box: Box, { lightFrom, shadow = 1 }: StandAt, signal: AbortSignal): Promise<Omit<StoodLayer, 'name'> | null> {
-  const made = lightFrom ? await thrown(ground, laid, box, lightFrom, signal) : soft(ground, laid);
-  if (!made || shadow === 1) return made;
-  for (let p = 3; p < made.pixels.data.length; p += 4) made.pixels.data[p] = Math.round(made.pixels.data[p]! * Math.min(1, shadow));
+/** Black, as dark as its alpha says, under the thing: the one it throws, where the side of the light is known, and always the one where it touches. */
+async function shadowsUnder(ground: Pixels, laid: StoodLayer, box: Box, { lightFrom, shadow = 1 }: StandAt, isPlace: boolean, signal: AbortSignal): Promise<StoodLayer[]> {
+  const throws = lightFrom ? await thrown(ground, laid, box, lightFrom, signal) : null, touches = soft(ground, laid);
+  return [throws && { ...faded(throws, 1, shadow), name: `Shadow of ${laid.name}` }, touches && { ...faded(touches, isPlace ? IN_A_PLACE : 1, shadow), name: `${throws ? 'Contact shadow' : 'Shadow'} of ${laid.name}` }].filter((one) => one !== null);
+}
+
+function faded(made: Omit<StoodLayer, 'name'>, times: number, shadow: number): Omit<StoodLayer, 'name'> {
+  const { data } = made.pixels;
+  if (times !== 1 || shadow < 1) for (let p = 3; p < data.length; p += 4) data[p] = Math.round(255 * (1 - (1 - data[p]! / 255) ** times) * Math.min(1, shadow));
   return made;
 }
 
