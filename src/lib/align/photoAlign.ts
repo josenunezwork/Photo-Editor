@@ -6,6 +6,7 @@
 import { applyHomography, invertHomography, quadSignedArea, type Homography, type QuadCorners } from '@/lib/homography';
 import { solveLinearSystem } from '@/lib/linearSystem';
 import type { MultiLayerMergeKind } from '@/lib/multiLayerMerge';
+import { selectMiddleExposureIndex } from '@/lib/pixelOps/exposureFusion';
 import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
 import { countNoun } from '@/lib/shell/copyFormat';
 
@@ -14,6 +15,7 @@ import {
   matchFeaturePair, maxCornerDisplacement, multiplyHomography, refineHomographyLm, rescaleHomography,
   rgbaToWorkingGray, sampleGrayBilinear, type FeatureSet, type GrayFloatImage,
 } from './featureMatch';
+import { alignExposureBracketStack } from './exposureBracketAlign';
 import { alignFocusStackChained } from './focusStackAlign';
 
 export { IDENTITY_HOMOGRAPHY, maxCornerDisplacement };
@@ -298,29 +300,8 @@ export function warpRgbaHomography(src: RgbaImage, outW: number, outH: number, b
   return { width: outW, height: outH, data: out };
 }
 
-/**
- * Picks the lower-middle exposure by Rec. 709 luma (skipping transparent pixels) so odd brackets
- * pick the center frame and even brackets (e.g. 2-shot `-1 / +1 EV`) anchor on the darker
- * highlight-safe frame. Matches `selectMiddleExposureIndex` in `exposureFusion.ts`.
- */
-export function pickMiddleExposureIndex(images: readonly RgbaImage[]): number {
-  if (images.length <= 1) return 0;
-  const nPix = images[0]!.width * images[0]!.height;
-  const st = Math.max(1, Math.floor(nPix / 5000));
-  const scores = images.map((img, index) => {
-    const n = img.width * img.height;
-    const d = img.data;
-    let sum = 0, c = 0;
-    for (let i = 0; i < n; i += st) {
-      const p = i * 4;
-      if (d[p + 3]! < 200) continue;
-      sum += 0.2126 * d[p]! + 0.7152 * d[p + 1]! + 0.0722 * d[p + 2]!;
-      c += 1;
-    }
-    return { index, mean: c > 0 ? sum / c : 128 };
-  }).sort((a, b) => a.mean - b.mean);
-  return scores[(scores.length - 1) >> 1]!.index;
-}
+/** Re-export of the single lower-middle Rec. 709 luma exposure picker. */
+export const pickMiddleExposureIndex = selectMiddleExposureIndex;
 
 /** Noise-subtracted edge sharpness (top-1.5% minus median smoothed interior gradient) so shaken shots score well below sharp ones even under high-ISO noise and small subjects. */
 export function frameSharpnessScore(img: RgbaImage, maxLongEdge = 900): number {
@@ -405,6 +386,7 @@ export interface PhotographicMergeAlignment {
   readonly images: readonly RgbaImage[];
   readonly alignedCount: number;
   readonly unalignedIndices: readonly number[];
+  readonly excludedIndices?: readonly number[];
   readonly sharpnessScores?: readonly number[];
   readonly notice?: string;
 }
@@ -418,16 +400,39 @@ export function alignForPhotographicMerge(
   kind: MultiLayerMergeKind,
   images: readonly RgbaImage[],
   opts: {
+    readonly layerNames?: readonly string[];
     readonly onProgress?: (fraction: number, step: string) => void;
     readonly releaseInput?: (index: number) => void;
   } = {},
 ): PhotographicMergeAlignment {
+  if (kind === 'exposure-fusion') {
+    const preparedCache = new Map<number, PreparedAlignPhoto>();
+    const getPrepared = (idx: number, img: RgbaImage): PreparedAlignPhoto => {
+      let entry = preparedCache.get(idx);
+      if (!entry) {
+        entry = prepareAlignPhoto(img, 640);
+        preparedCache.set(idx, entry);
+      }
+      return entry;
+    };
+    const aligned = alignExposureBracketStack(images, {
+      layerNames: opts.layerNames,
+      fallbackAlignPair: (refIdx, movIdx, ref, mov) => alignPreparedPair(
+        getPrepared(refIdx, ref),
+        getPrepared(movIdx, mov),
+        { minOverlap: 0.35, refineSubpixel: true },
+      ),
+      refineSubpixel: (ref, mov, initBackH) => refineHomographySubpixel(ref, mov, initBackH, [], false, true),
+      fallbackWarp: warpRgbaHomography,
+      onProgress: opts.onProgress,
+      releaseInput: opts.releaseInput,
+    });
+    return aligned;
+  }
   let referenceIndex = 0;
   let sharpnessScores: number[] | undefined;
   const chainAdjacent = kind === 'focus-stack';
-  if (kind === 'exposure-fusion') {
-    referenceIndex = pickMiddleExposureIndex(images);
-  } else if (kind === 'focus-stack') {
+  if (kind === 'focus-stack') {
     referenceIndex = images.length >> 1;
   } else if (kind === 'less-noise') {
     sharpnessScores = images.map((img) => frameSharpnessScore(img));

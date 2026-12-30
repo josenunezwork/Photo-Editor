@@ -92,8 +92,10 @@ export const LATER_EDIT_SOURCE_PATHS = {
   ],
   // Exposure Fusion, Focus Stack, Take People Away, and Less Noise, with shared alignment and worker host.
   'menu-rare-photographic-merge': [
+    'src/lib/align/exposureBracketAlign.ts',
     'src/lib/align/featureMatch.ts',
     'src/lib/align/focusStackAlign.ts',
+    'src/lib/align/ngfSimilarityAlign.ts',
     'src/lib/align/photoAlign.ts',
     'src/lib/linearSystem.ts',
     'src/lib/pixelOps/exposureFusion.ts',

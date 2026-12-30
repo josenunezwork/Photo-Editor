@@ -36,6 +36,7 @@ import {
   type ShotDimensions,
   type SolvedPanoramaGeometry,
 } from './panoramaGeometry';
+import { choosePanoramaProjection, preservePanoramaProjectionIfSafe } from './panoramaProjection';
 import type {
   ExcludedPanoramaPhoto,
   ManualShotPlacement,
@@ -261,6 +262,7 @@ async function analyze(requestId: number, inputs: readonly PanoramaPhotoInput[],
     if (rescued) geometry = solvePanoramaGeometry(shotDims, features, pairs);
   }
   if (!geometry.ok) throw new Error(geometry.message);
+  geometry = choosePanoramaProjection(geometry, shots.map((s) => rgbaToLuminance(s.previewRgba, s.previewWidth, s.previewHeight)));
 
   const built = buildSessionFromGeometry(shots, shotDims, features, pairs, unreadableNames, geometry, geometry, limits, report);
   session = built;
@@ -325,9 +327,14 @@ function describeFound(made: PanoramaSession) {
 }
 
 function applyManualPlacement(requestId: number, made: PanoramaSession, placement: ManualShotPlacement | null): void {
-  const nextGeometry = placement
+  let nextGeometry = placement
     ? placeManualPanoramaShot(made.baseGeometry, placement.shotIndex, made.shotDims[placement.shotIndex]!, placement.side, placement.overlapFrac, placement.shiftYFrac)
     : made.baseGeometry;
+  if (placement) {
+    nextGeometry = placement.commit
+      ? choosePanoramaProjection(nextGeometry, made.shots.map((s) => rgbaToLuminance(s.previewRgba, s.previewWidth, s.previewHeight)))
+      : preservePanoramaProjectionIfSafe(made.baseGeometry, nextGeometry);
+  }
   const nextBase = placement?.commit ? nextGeometry : made.baseGeometry;
   const updated = buildSessionFromGeometry(made.shots, made.shotDims, made.features, made.pairs, made.unreadableNames, nextBase, nextGeometry, made.limits);
   session = updated;
