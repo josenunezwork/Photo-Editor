@@ -17,7 +17,7 @@ export const PROGRAM_BOX_SWITCH = 'program-box';
 export interface ProgramBoxSectionDeps {
   /** Started with `--program-box`: on whatever the person chose, and without the card about it. */
   readonly isForced: () => boolean;
-  readonly box: () => Pick<ProgramBox, 'start' | 'step' | 'end'>;
+  readonly box: () => Pick<ProgramBox, 'start' | 'step' | 'end' | 'getReady'>;
   /** Boxes this Mac may have side by side. */
   readonly most: () => number;
 }
@@ -69,7 +69,8 @@ export function createSection({ userDataPath }: SectionContext, deps?: ProgramBo
       'programBox.known': () => change({ isKnown: true }),
       'programBox.start': ({ box, frame }) => opened(box).start(frame),
       'programBox.step': ({ box, frame }) => opened(box).step(frame),
-      'programBox.end': ({ box = 0 }) => { boxes.get(box)?.end(); return null; },
+      // Most requests run several programs, one after the other: this box gets the page for its next one ready.
+      'programBox.end': ({ box = 0 }) => { const one = boxes.get(box); one?.end(); if (isOn()) one?.getReady(); return null; },
     },
     stop: endAll,
     pageGone: () => { mayEnd = false; endAll(); },

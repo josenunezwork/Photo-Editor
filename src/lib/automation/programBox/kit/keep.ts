@@ -18,12 +18,13 @@ const plainName = (name: unknown): string => {
 const isPicture = (value: unknown): value is Picture => typeof value === 'object' && value !== null && 'data' in value && 'width' in value && 'height' in value;
 /** A mask has one number for each pixel. It goes out as a gray picture, so that it can be looked at. */
 const isMask = (value: unknown): value is Mask => value instanceof Mask || (isPicture(value) && value.data.length === value.width * value.height);
-const grayOf = (data: ArrayLike<number>): Uint8Array => { const out = new Uint8Array(data.length * 4); for (let at = 0; at < data.length; at += 1) { out.fill(data[at]!, at * 4, at * 4 + 3); out[at * 4 + 3] = 255; } return out; };
+const grayOf = (data: ArrayLike<number>): Uint8Array => { const out = new Uint8Array(data.length * 4), pixels = new Uint32Array(out.buffer); for (let at = 0; at < data.length; at += 1) pixels[at] = (0xff000000 | data[at]! * 0x010101) >>> 0; return out; };
 const oneOf = ({ data }: Picture): Uint8Array => { const out = new Uint8Array(data.length / 4); for (let at = 0; at < out.length; at += 1) out[at] = data[at * 4]!; return out; };
 
 /** A mask as it is kept: 0 to 255. One that was reckoned from 0 to 1 would be black, so it is refused. */
 function bytesOf(name: string, data: Iterable<number> & ArrayLike<number>): Uint8Array {
   let most = 0;
+  if (data instanceof Uint8Array) { for (let at = 0; at < data.length && most < 2; at += 1) if (data[at]! > most) most = data[at]!; } else
   // What stands a hair beside the range comes from rounding.
   for (const one of data) { if (!Number.isFinite(one) || one < -0.5 || one > 255.5) throw new Error(`“${name}” is no mask: it holds ${String(one)}, and a mask goes from 0 to 255.`); most = Math.max(most, one); }
   if (most > 0 && most <= 1) throw new Error(`“${name}”: a mask goes from 0 to 255, this one from 0 to 1. Multiply it by 255.`);

@@ -97,9 +97,12 @@ function tableOf(mode: BlendMode): Uint8Array {
 function mix(ground: Picture, over: Picture, mode: BlendMode, share: number, coverage: ((x: number, y: number) => number) | null, keepsShape: boolean): void {
   const table = mode === 'normal' || mode === 'pass through' ? null : tableOf(mode), to = ground.data, from = over.data;
   const first = Math.max(ground.left, over.left), last = Math.min(ground.left + ground.width, over.left + over.width);
+  // Where a layer covers wholly, or nothing lies below it, the pixel is that of the layer.
+  const isPlain = !table && share === 1 && !coverage && !keepsShape && to.byteOffset % 4 === 0 && from.byteOffset % 4 === 0, pixelsTo = isPlain ? new Uint32Array(to.buffer, to.byteOffset, to.length >> 2) : null, pixelsFrom = isPlain ? new Uint32Array(from.buffer, from.byteOffset, from.length >> 2) : null;
   for (let y = Math.max(ground.top, over.top); y < Math.min(ground.top + ground.height, over.top + over.height); y += 1) {
     let at = ((y - ground.top) * ground.width + first - ground.left) * 4, source = ((y - over.top) * over.width + first - over.left) * 4;
     for (let x = first; x < last; x += 1, at += 4, source += 4) {
+      if (pixelsTo) { const cover = from[source + 3]!; if (cover === 0) continue; if (cover === 255 || to[at + 3] === 0) { pixelsTo[at >> 2] = pixelsFrom![source >> 2]!; continue; } }
       let above = from[source + 3]! / 255 * share;
       if (above > 0 && coverage) above *= coverage(x, y) / 255;
       if (above === 0) continue;
