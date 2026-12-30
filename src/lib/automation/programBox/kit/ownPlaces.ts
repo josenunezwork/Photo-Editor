@@ -7,7 +7,7 @@ import { fixLight as fixLightOf } from './fixLight';
 import { inset as insetOnCanvas, type Inset } from './layout';
 import { areas as areasOnCanvas, change as changeOnCanvas, checkedPicture, cut as cutOnCanvas, measure as measureOnCanvas, type Area, type Box, type Measured, type Picture } from './pictures';
 import { partOf as partIn, type Part } from './partOf';
-import { arrange as arrangeOnCanvas, evenThings, type Thing } from './things';
+import { arrange as arrangeOnCanvas, evenThings, withAsked, type Thing } from './things';
 
 const atZero = (picture: Picture): Picture => ({ ...checkedPicture(picture), left: 0, top: 0 });
 
@@ -44,8 +44,7 @@ export function partOf(photo: Picture, place: PlaceIn | Picture | null | undefin
 }
 /** The things of a part that was cut out know where they lie on the canvas, too, once each is a picture alone. */
 function withPlace(thing: Thing, { left, top }: Picture): Thing {
-  const own = { ...thing, parts: thing.parts.map((part) => withPlace(part, { left, top } as Picture)) } as unknown as Thing;
-  return Object.defineProperty(own, 'picture', { enumerable: false, get: () => { const alone = thing.picture; return { ...alone, left: alone.left + left, top: alone.top + top }; } });
+  return withAsked({ ...thing, parts: thing.parts.map((part) => withPlace(part, { left, top } as Picture)) }, () => { const alone = thing.picture; return { ...alone, left: alone.left + left, top: alone.top + top }; });
 }
 export function things(picture: Picture): Thing[] {
   const all = evenThings(atZero(picture));

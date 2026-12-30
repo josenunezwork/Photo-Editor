@@ -48,3 +48,44 @@ it('makes a photo lighter without burning out, and white by a white place', () =
   expect(() => fixLight(warm, { white: [32, 2, 58, 38] })).toThrow(/cannot be white in truth/u);
   expect(() => fixLight(bright)).toThrow(/as light as photos usually are/u);
 });
+
+it('gets a white thing white and not only gray, and leaves what is pure white already as it is', () => {
+  // A gray-pink wall in dim light, a clay figure before it, and a window that is burnt out.
+  const wall = drawn((x, y) => (y < 8 ? [255, 255, 255] : x < 35 ? [205, 192, 186] : [150, 105, 75])), made = fixLight(wall, { white: [2, 12, 30, 38] });
+  const ground = at(made, 10, 25), clay = at(made, 50, 25);
+  expect(Math.min(...ground)).toBeGreaterThan(222); expect(Math.max(...ground)).toBeLessThan(252);
+  expect(at(made, 10, 3)).toEqual([255, 255, 255]);
+  expect(clay[0]! - clay[2]!).toBeGreaterThan(60);
+  // Said how light, that counts: only the tint goes then.
+  expect(Math.max(...at(fixLight(wall, { by: 0, white: [2, 12, 30, 38] }), 10, 25))).toBeLessThan(205);
+});
+
+it('gives a black thing a new color without the blocks of its JPEG', () => {
+  // Black, one step of 256 off it, three steps off it: nobody sees a difference, and nobody shall in blue.
+  const lid = drawn((x) => (x < 20 ? [0, 0, 0] : x < 40 ? [1, 1, 1] : [3, 3, 3])), blue = recolor(lid, '#1E3A6E');
+  expect(at(blue, 50, 9)[2]! - at(blue, 10, 9)[2]!).toBeLessThan(6);
+  expect(Math.abs(at(blue, 30, 9)[2]! - 0x6e)).toBeLessThan(12);
+});
+
+it('leaves none of the old color where a kept thing ends softly', () => {
+  // A white towel on orange, its edge half and half; the orange turns blue.
+  const photo = drawn((x) => (x < 30 ? ORANGE : x === 30 ? [240, 183, 148] : [254, 254, 254])), towel = { ...photo, data: photo.data.map((value, n) => { const x = (n >> 2) % 60; return n % 4 < 3 ? value : x < 30 ? 0 : x === 30 ? 128 : 255; }) };
+  const [r, , b] = at(recolor(photo, partOf(photo, null, '#e2702a'), '#3060c0', { keep: [towel] }), 30, 20);
+  expect(b! - r!).toBeGreaterThan(40);
+});
+
+it('takes a wide outline: the ground at its rim gets the new color, a flower of that color in the middle does not', () => {
+  // A white towel from x 20 to 40 on orange, with an orange flower; the outline is two pixels too wide on each side.
+  const isTowel = (x: number, y: number): boolean => x >= 20 && x < 40 && y >= 8 && y < 32, isFlower = (x: number, y: number): boolean => Math.hypot(x - 30, y - 20) < 5;
+  const photo = drawn((x, y) => (isTowel(x, y) && !isFlower(x, y) ? [250, 250, 250] : ORANGE)), towel = { ...photo, data: photo.data.map((value, n) => { const p = n >> 2, x = p % 60, y = Math.floor(p / 60); return n % 4 < 3 || (x >= 18 && x < 42 && y >= 6 && y < 34) ? value : 0; }), byHand: true };
+  const made = recolor(photo, partOf(photo, null, '#e2702a'), '#3060c0', { keep: [towel] });
+  for (const [x, y] of [[5, 5], [19, 20], [41, 20], [30, 7]] as const) { const [r, , b] = at(made, x, y); expect(b!, `${x} ${y}`).toBeGreaterThan(r! + 60); }
+  expect(at(made, 30, 20)).toEqual([...ORANGE]); expect(at(made, 22, 10)).toEqual([250, 250, 250]);
+});
+
+it('knows what is meant when `keep` names the thing with the color on it, and says so when only the thing is named', () => {
+  const lid = drawn((x) => (x > 20 && x < 30 ? [250, 250, 250] : [20, 20, 22])), plain = recolor(lid, lid, '#1E3A6E', { keep: ['#ffffff'] });
+  expect(recolor(lid, lid, '#1E3A6E', { keep: [lid, '#ffffff'] }).data).toEqual(plain.data);
+  expect(recolor(lid, lid, '#1E3A6E', { keep: [[lid, '#ffffff']] }).data).toEqual(plain.data);
+  expect(() => recolor(lid, lid, '#1E3A6E', { keep: [lid] })).toThrow(/holds the thing itself/u);
+});

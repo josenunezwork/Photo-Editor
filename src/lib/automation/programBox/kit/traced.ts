@@ -41,7 +41,10 @@ function mainOf(all: readonly Tone[]): Tone[] {
   return means;
 }
 
-export function traced(photo: Picture, name: string, points: unknown): CutThing {
+/** What an outline by hand gave: it can lie a good way beside the thing. */
+export const isByHand = (picture: Picture): boolean => (picture as { readonly byHand?: true }).byHand === true;
+
+export function traced(photo: Picture, name: string, points: unknown): CutThing & { readonly byHand: true } {
   const place = '`traced(photo, \'the blouse\', seen(photo, [[x, y], [x, y], …]))`: ', { data, height: high, left: atX, top: atY, width: wide } = checkedPicture(photo);
   if (typeof name !== 'string' || name.trim().length < 3) throw new Error(`${place}it needs a name for the thing.`);
   if (!Array.isArray(points) || points.length < 3 || points.length > MOST_POINTS || points.some((one: unknown) => !Array.isArray(one) || one.length !== 2 || one.some((value) => !Number.isFinite(value)))) throw new Error(`${place}it needs 3 to ${MOST_POINTS.toString()} points [x, y] round the thing, one after the other.`);
@@ -88,5 +91,5 @@ export function traced(photo: Picture, name: string, points: unknown): CutThing 
   const out = new Uint8ClampedArray((right0 - left0) * (bottom0 - top0) * 4);
   for (let y = top0; y < bottom0; y += 1) out.set(pixels.subarray((y * width + left0) * 4, (y * width + right0) * 4), (y - top0) * (right0 - left0) * 4);
   const cutOff = ['left', 'top', 'right', 'bottom'].filter((one) => ends.has(one));
-  return { width: right0 - left0, height: bottom0 - top0, left: left + left0 + (atX || 0), top: top + top0 + (atY || 0), data: out, name: name.trim().slice(0, 60), foot: top + bottom0 + (atY || 0), cutOff };
+  return { width: right0 - left0, height: bottom0 - top0, left: left + left0 + (atX || 0), top: top + top0 + (atY || 0), data: out, name: name.trim().slice(0, 60), foot: top + bottom0 + (atY || 0), cutOff, byHand: true };
 }

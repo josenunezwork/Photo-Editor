@@ -10,6 +10,7 @@ export interface Thing extends Box {
   readonly width: number; readonly height: number; readonly color: string; readonly name: string;
   /** Smaller things on it, like the clasp of a bag. */ readonly parts: readonly Thing[];
   /** It alone, without its shadow; clear around it. */ readonly picture: Picture;
+  /** Its own place once more: layers and what `measure` tells have a `box`, too. */ readonly box: Box;
 }
 
 /** The longer side of the picture that is searched. */
@@ -253,10 +254,13 @@ function makeThing(picture: Picture, small: Picture, scale: number, isIn: (at: n
   };
   const one = new Uint8ClampedArray([...sum.map((all) => all / Math.max(1, count)), 255]);
   let alone: Picture | null = null;
-  const thing = { number, ...at, width: at.right - at.left, height: at.bottom - at.top, color, name: measure({ width: 1, height: 1, left: 0, top: 0, data: one }).name!, parts } as Thing;
-  // Made only when it is asked for, and no part of what a program prints of a thing.
-  Object.defineProperty(thing, 'picture', { enumerable: false, get: () => alone ??= takeOut(picture, small, scale, isIn, at) });
-  return thing;
+  const thing = { number, ...at, width: at.right - at.left, height: at.bottom - at.top, color, name: measure({ width: 1, height: 1, left: 0, top: 0, data: one }).name!, parts };
+  return withAsked(thing, () => alone ??= takeOut(picture, small, scale, isIn, at));
+}
+/** Its picture, made only when it is asked for, and its box: no part of what a program prints of a thing. */
+export function withAsked(thing: Omit<Thing, 'picture' | 'box'>, picture: () => Picture): Thing {
+  const { bottom, left, right, top } = thing;
+  return Object.defineProperties(thing, { picture: { enumerable: false, get: picture }, box: { enumerable: false, value: { left, top, right, bottom } } }) as Thing;
 }
 
 /** What lies on a thing and differs from it: patches inside its outline that are not its largest even area. */

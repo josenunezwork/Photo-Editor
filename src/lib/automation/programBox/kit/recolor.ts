@@ -66,16 +66,18 @@ const carried = ({ cutOff, name }: Named): { readonly name?: string; readonly cu
 const COLORED = 0.05, BLENDED = 0.3, LIT = 0.1;
 /** A thing of a pale or a dark color, still from this chroma on, has a color, too: only what lies on the other side of gray is no part of it, like the leather on a navy bag or the wax in a pale blue jar. */
 const /** Below this lightness a small difference is noise in the black, and no light that a new color should show as much. */ DIM = 0.35, LESS = 0.6, TINGED = 0.02, OTHER = -0.7, SAME = -0.2;
+/** Next to black one step of the 256 in a file is a large step in this lightness, and a black thing has only the blocks of its JPEG there: below TOE it goes on straight, so they stay as faint in the new color. `much`: 1 for a black thing, 0 for one on which black is another stuff. */
+const TOE = 0.12, evenly = (light: number, much: number): number => (light < TOE ? light + ((light ** 3 / TOE ** 2 + 2 * TOE) / 3 - light) * much : light);
 
 function recolorAlone(thing: Named, color: string): Named {
   const source = checkedPicture(thing);
   const [tr, tg, tb] = readColor(color);
   const [targetL, targetA, targetB] = rgbToOklab(tr, tg, tb);
-  const [meanL, meanA, meanB] = meanOklab(source.data);
+  const [mean, meanA, meanB] = meanOklab(source.data), black = Math.min(1, Math.max(0, DIM - mean) * 10), meanL = evenly(mean, black);
   // A thing of a clear color can carry print or metal that has none of it: that is not the thing's color, and stays.
   const strong = Math.hypot(meanA, meanB), isColored = strong > COLORED, isTinged = strong > TINGED, dim = Math.max(0, DIM - meanL);
   const painted = change(source, (r, g, b, alpha) => {
-    const [x, y, z] = rgbToOklab(r, g, b);
+    const [bare, y, z] = rgbToOklab(r, g, b), x = evenly(bare, black);
     const share = isTinged ? (y * meanA + z * meanB) / strong / (strong * Math.min(1, Math.max(0.05, x / Math.max(meanL, 0.01)))) : 1, own = Math.min(1, Math.max(0, isColored ? share / BLENDED : (share - OTHER) / (SAME - OTHER)));
     if (own === 0) return [r, g, b, alpha];
     // A lit side is a little less lighter in the new color than it was in the old one, or the eye takes it for another color; only a gleam goes on to white.
@@ -146,6 +148,6 @@ export function recolor(thing: Named, color: string, how?: RecolorOptions): Name
 export function recolor(photo: Named, thing: Named, color: string, how?: RecolorOptions): Named;
 export function recolor(first: Named, second: Named | string, third?: string | RecolorOptions, fourth?: RecolorOptions): Named {
   if (typeof second === 'string' && typeof third !== 'string') { const thing = checkedPicture(first), { parts, rest } = keptParts(third ?? {}, thing); return rest === thing ? recolorAlone(first, second) : partsBack(recolorOnPhoto(first, rest, second), first, parts); }
-  if (typeof third === 'string') { const thing = checkedPicture(second as Named), { parts, rest } = keptParts(fourth ?? {}, thing); return partsBack(recolorOnPhoto(first, rest === thing ? second as Named : rest, third, isPart(second as Named) ? undefined : thing), first, parts); }
+  if (typeof third === 'string') { const thing = checkedPicture(second as Named), isColor = isPart(second as Named), { parts, rest } = keptParts(fourth ?? {}, thing, isColor); return partsBack(recolorOnPhoto(first, rest === thing ? second as Named : rest, third, isColor ? undefined : thing), first, parts); }
   throw new Error("recolor takes (thing, '#rrggbb') or (photo, thing, '#rrggbb'), and then {keep: [what stays]}.");
 }
