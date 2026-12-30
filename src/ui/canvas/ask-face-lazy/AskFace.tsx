@@ -113,7 +113,7 @@ export function AskFace({ at, begun = null, firstFiles = null, firstWish, onAliv
     run.current = road.begin(said, send);
   };
   const still = (words: string, agreedUsd = 0) => { if (words.trim() === '' || !run.current || saving !== null) return; const said = words.trim(); again(); run.current.still(said, agreedUsd); };
-  const agree = () => { if (!plan) return; send({ kind: 'agreed' }); run.current?.agree(plan.mostUsd); };
+  const agree = (click: { readonly type: string }) => { if (!plan) return; send({ kind: 'agreed' }); if (plan.offer) run.current?.agree(0, click); else run.current?.agree(plan.mostUsd); };
   const keep = async () => {
     if (!run.current || saving !== null) return;
     setTrouble(null); setSaving('');
@@ -183,8 +183,8 @@ export function AskFace({ at, begun = null, firstFiles = null, firstWish, onAliv
       {phase === 'plans' && plan ? (
         <div className="flex items-center gap-2">
           <div className="min-w-0 flex-1" role="status"><p className={LINE}>{plan.words}</p><p className={`numeric ${SMALL} max-h-20 overflow-y-auto text-secondary`}>{priceLine(plan)}</p></div>
-          <button className={BUTTON_GHOST} onClick={aside} type="button">{COPY.back}</button>
-          <button className={BUTTON_ASK_LARGE} onClick={agree} type="button">{plan.files !== undefined && plan.mostUsd <= 0 ? COPY.doAll(plan.files + live.tiles.length) : COPY.send}</button>
+          <button className={BUTTON_GHOST} onClick={plan.offer ? () => { send({ kind: 'agreed' }); run.current?.goWithout(); } : aside} type="button">{plan.offer?.no ?? COPY.back}</button>
+          <button className={BUTTON_ASK_LARGE} onClick={agree} type="button">{plan.offer ? plan.offer.yes : plan.files !== undefined && plan.mostUsd <= 0 ? COPY.doAll(plan.files + live.tiles.length) : COPY.send}</button>
         </div>
       ) : null}
       {phase === 'plans' && plan?.files !== undefined ? field(COPY.still, COPY.send, () => still(reply)) : null}

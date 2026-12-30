@@ -7,25 +7,29 @@ import { samCutFinder } from '@/lib/automation/cutTool/samCutFinder';
 import { chainCan, engineAsk, enginePaint, type ChainCan } from '@/lib/automation/generalImage/chainClient';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
-import { getPlatformHost } from '@/lib/platform/host/platformHost';
+import type { Lacks } from '@/lib/shell/askLacks';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import type { Document } from '@/model/Document';
 import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { nativeSegment } from '@/ui/canvas/segmentation-lazy/desktopNativeSegmentation';
+import { pageObjectSegmentation } from '@/ui/canvas/segmentation-lazy/objectSegmentationClient';
 
-const NOTHING: ChainCan = { ask: false, paint: false, say: '' };
+import { isDeclined, isEngineOff, lacksModel } from './cutterHere';
 
-/** Only where the shell has the cut-out model: in the web app, and before the engine answers, a wish goes the plain way. */
-export async function photoToolsCan(signal: AbortSignal): Promise<ChainCan> {
-  const status = await getPlatformHost().models?.status({});
-  return status?.ok && status.value.available.includes('isnet') ? chainCan(signal) : NOTHING;
+export interface PhotoToolsCan extends ChainCan { /** The engine is off: the first question to it offers to turn it on. */ readonly isEngineOff: boolean }
+
+/** What is missing here and can be had is offered once a wish needs it (photoRoad.ts). After Not Now a wish goes the plain way. */
+export async function photoToolsCan(hasClaude: boolean, signal: AbortSignal): Promise<PhotoToolsCan> {
+  const [can, isOff, model] = await Promise.all([chainCan(signal), isEngineOff(), lacksModel()]), canStart = !can.ask && isOff && hasClaude, lacks: Lacks = { model, engine: canStart };
+  return { ...can, ask: (can.ask || canStart) && !isDeclined(lacks), isEngineOff: canStart };
 }
 
 export const photoPorts = async (canPaint: boolean): Promise<ToolPorts> => ({
   ask: engineAsk, sam: await samCutFinder(), cut: cutOutAside(),
   ...(canPaint ? { paint: enginePaint } : {}),
   async cutout({ data, height, width }, signal) {
-    const found = await nativeSegment('isnet', { width, height, rgba: new Uint8Array(data) }, { signal });
+    const found = await nativeSegment('isnet', { width, height, rgba: new Uint8Array(data) }, { signal })
+      ?? await pageObjectSegmentation().model(signal).segmentObject({ width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }).catch(() => { signal.throwIfAborted(); return null; });
     if (!found) throw new NoAnswer('The cut-out model on this Mac did not answer.');
     return coverAt(found, { width, height });
   },

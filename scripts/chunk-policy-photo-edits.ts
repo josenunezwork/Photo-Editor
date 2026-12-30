@@ -789,6 +789,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/generalImage/chainClient.ts',
     'src/lib/automation/programBox/kit/pictures.ts',
     'src/lib/automation/programBox/kit/resample.ts',
+    'src/ui/canvas/ask-face-lazy/cutterHere.ts',
   ],
   // How a set's photos are cut out and measured: loaded once one is made.
   'menu-rare-ask-set-photo': [
@@ -817,6 +818,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/automation/agentRun/setRun/keepAskFiles.ts',
     'src/ui/automation/agentRun/setRun/setRunAskParts.ts',
     'src/ui/automation/agentRun/setRun/atOnceHere.ts',
+    'src/ui/automation/agentRun/setRun/fetchLacks.ts',
     'src/ui/automation/agentRun/setRun/setRunCopy.ts',
     'src/ui/automation/agentRun/setRun/setRunDesk.ts',
     'src/ui/automation/agentRun/setRun/setRunHears.ts',

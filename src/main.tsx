@@ -5,6 +5,7 @@ import App from './App';
 import { applyAppearance, loadAppearance, watchSystemAppearance } from './lib/platform/appearance';
 import { installGlobalErrorHandlers } from './lib/platform/errorLog';
 import { startProjectTabPresence } from './lib/library/libraryNotifications';
+import { setLacksHands } from './lib/shell/askLacks';
 import { consumeEngineOfferFromLocation, setEngineLinkGiver, watchEngineLinks } from './lib/shell/engineOffer';
 import { applyExperienceMode, loadExperienceMode } from './lib/shell/experienceMode';
 import { useAgentWorkspaceStore } from './lib/shell/agentWorkspaceLayout';
@@ -103,6 +104,7 @@ void import('./lib/platform/storageDiary').then(m => m.keepStorageDiary()).catch
 
 scheduleSafetyCopies(async () => (await import('./ui/projects/safety-copies-lazy/safetyCopiesStore')).loadSafetyCopies());
 setEngineLinkGiver(async () => { const link = await import('./ui/automation/agentRun/generalImage/generalImageConnection'); await link.probeEngineOnAskOpen(); return link.generalImageSessionAddress(); });
+setLacksHands(async () => (await import('./ui/automation/agentRun/setRun/fetchLacks')).LACKS_HANDS);
 
 // Register the service worker in production builds only, so the dev server is
 // never shadowed by a cached shell. Resolved against BASE_URL so it works from

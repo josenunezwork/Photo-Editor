@@ -31,6 +31,8 @@ export interface AskPlan {
   readonly places?: readonly AskLivePlace[];
   /** How many files are still to come. */
   readonly files?: number;
+  /** Something this Mac lacks for the work, to be had with one press. The words on its two buttons; no goes on without it. */
+  readonly offer?: { readonly yes: string; readonly no: string };
 }
 
 /** `box`: where it is on the open photo. `before`: the same place as it was; `picture` is then the place now, alone. `mendUsd`: what fixing it is about to cost; 0 or none: nothing. */
@@ -61,7 +63,9 @@ export interface AskBegun { readonly words: string; readonly files: readonly Fil
 
 export interface AskRoadRun {
   /** In the click under a plan. */
-  agree(mostUsd: number): void;
+  agree(mostUsd: number, click?: { readonly type: string }): void;
+  /** In the click on the no of an offer. */
+  goWithout(): void;
   /** In the click on Stop, or on Back while something is in hand: what was finished, was there before, or was paid for stays. */
   stop(): void;
   /** Whether something would be lost with the run: then nobody drops it without a question. */
