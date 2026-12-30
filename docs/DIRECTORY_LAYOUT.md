@@ -115,6 +115,7 @@ src/
         trust/        # authority profiles, external consent, trust policy, graduation, and persistence
       generalImage/   # explicit task assets, sandbox protocol, and candidate admission
         sources/      # closed LayerProgram Source plugins and matte-clamped execution seam
+      imagine/        # takes over from a picture an image model drew only what was wanted; the rest stays the photo's
       core/           # shared parsers, canonical data/digests, budgets, witnesses
       procedure/      # reviewed V1/V2/V3 procedure parsing and local execution policy
       project/        # project planning and durable jobs/

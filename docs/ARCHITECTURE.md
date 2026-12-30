@@ -344,6 +344,7 @@ Everything under `src/`. A new folder needs its place here and in [DIRECTORY_LAY
 | `src/lib/automation/project/` | Plans for projects, saved looks, long runs |
 | `src/lib/automation/generalImage/`, `sources/` | The app's half of the image engine, and where its new pixels come from |
 | `spatial/`, `studio/` | Drafts of areas; the formats of Creative Studio |
+| `src/lib/automation/imagine/` | Takes over from a picture an image model drew only what was wanted; the rest stays the photo's |
 | `src/lib/automation/agent/` | What a model may do and how it is checked, in the folders below |
 | `brief/`, `plan/`, `creativePlanner/`, `ghost/` | The task, the plan, a model's proposals, previews of a plan |
 | `capability/`, `operation/`, `trust/`, `delegation/` | What exists, what is allowed, what the person permitted, longer assignments |
