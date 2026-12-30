@@ -5,12 +5,12 @@
 import { oneLine } from '@/lib/automation/programBox/fileNames';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import jpeg from 'jpeg-js';
-import type { BlendMode, Layer as PsdLayer, LayerColor, LayerEffectsInfo, TextStyle } from 'ag-psd';
+import type { BlendMode, Layer as PsdLayer, LayerColor, LayerEffectsInfo, PlacedLayer, TextStyle } from 'ag-psd';
 
 import { PSD_TO_EDITOR_BLEND } from '@/lib/project/photoshopMixing';
 import { readPhotoshopFile } from '@/lib/project/photoshopColorModes';
 
-import { joinPsd, type LayerRecord, type PsdParts, type Resource } from './container';
+import { joinPsd, type Block, type LayerRecord, type PsdParts, type Resource } from './container';
 import { drawLayers, whatCannotBeDrawn, type Drawable } from './draw';
 import { effectsOn } from './effects';
 import { colorsOf, haveSameNumbers, SAME as PLAIN, withEffectColors, type FileColors } from './fileColors';
@@ -22,6 +22,7 @@ import { boxIn } from './places';
 import * as records from './records';
 import { wordsDrawnAnew, type Styled, type WordStyle } from './redraw';
 import { noSlip } from './slips';
+import { photoInto } from './smartObject';
 import { rememberSigns } from './standing';
 import { checkWhole, rememberDpi, rememberLaid, rememberLayer, variantOf } from './whole';
 
@@ -184,6 +185,15 @@ export class Layer {
     return !effects ? null : colors === PLAIN ? effects : withEffectColors(effects, colors.outColor);
   }
   get adjustment(): string | null { return this.facts.adjustment?.type ?? null; }
+  get placed(): PlacedLayer | null { return this.facts.placedLayer ?? null; }
+  /** Another picture inside a smart object, as large as the old one; its place, turn, warp, mask and effects stay. */
+  async replaceContents(photo: Picture): Promise<this> { this.assertPixels('replaceContents'); await photoInto(this, checked(photo), `${this.name}.png`, () => undefined); return this; }
+  /** What `replaceContents` has made (smartObject.ts): the number of the new file inside, and what the layer shows of it. */
+  takeContents(id: string, shown: Picture, blocks: readonly Block[]): void {
+    this.doc.takeBlocks(blocks);
+    this.doc.noteColors();
+    this.become(records.withPixels(this.doc.file, records.pointedAt(this.record, this.placed!.id, id), this.doc.colors.into(shown), false), null);
+  }
   /** The file inside a smart object: { name, data }. */
   get embedded(): { name: string; data: Uint8Array } | null {
     const id = this.facts.placedLayer?.id, found = id ? this.doc.linkedFiles().find((file) => file.id === id) : undefined;
@@ -375,7 +385,7 @@ export class Layer {
     this.assertPixels('setPicture');
     const { kind } = this;
     if (kind === 'adjustment') throw new Error(`“${this.name}” is an adjustment layer and shows no picture. Use doc.add(picture, { name }).`);
-    if (kind !== 'picture' && !turnIntoPicture) throw new Error(`“${this.name}” is a ${kind}: as a plain picture it can no longer be edited as one. ${kind === 'text' ? 'For other words use setText(), for another size resize({ width }). ' : ''}If that is wanted: setPicture(picture, { turnIntoPicture: true }).`);
+    if (kind !== 'picture' && !turnIntoPicture) throw new Error(`“${this.name}” is a ${kind}: as a plain picture it can no longer be edited as one. ${kind === 'text' ? 'For other words use setText(), for another size resize({ width }). ' : kind === 'smart object' ? 'To put it inside the smart object: await layer.replaceContents(picture). ' : ''}If that is wanted: setPicture(picture, { turnIntoPicture: true }).`);
     this.doc.noteColors();
     rememberLayer(this, picture);
     return this.become(records.withPixels(this.doc.file, this.record, this.ownNumbers(checked(picture)), kind !== 'picture'), null);
@@ -656,6 +666,7 @@ export class Doc {
   linkedFiles(): { id: string; name: string; data?: Uint8Array }[] {
     return this.linked ??= readPhotoshopFile(joinPsd({ ...this.file, records: [], resources: [], picture: new Uint8Array(2) }), { skipCompositeImageData: true, skipLayerImageData: true, skipThumbnail: true }).linkedFiles ?? [];
   }
+  takeBlocks(blocks: readonly Block[]): void { this.file.blocks = blocks; this.linked = null; }
   /** Photoshop's second list of all words. It makes a new one from the layers; an old one would bring the old words back. */
   forgetTextIndex(): void { this.file.blocks = this.file.blocks.filter(({ key }) => key !== 'Txt2'); }
   assertCanWritePixels(command: string): void {

@@ -6,6 +6,7 @@ import { photoFor, photosFor, type Caution } from './intoPlace';
 import type { Doc, Layer } from './kit';
 import { blankPicture, type Box, type Picture } from './pictures';
 import { recolor } from './recolor';
+import { photoInto, withContents } from './smartObject';
 import { holds, isGround, meets, placedIn, roomOf, roughUnder, type Placed, type Room } from './room';
 
 export type ListRow = Readonly<Record<string, string>>;
@@ -139,11 +140,14 @@ export async function makeOne(names: readonly string[], pattern: Pattern, pairs:
         const [name, ...more] = photosFor(names, value);
         if (!name) throw new Error(`there is no photo “${value}”`);
         if (more.length) throw new Error(`“${value}” can be ${quoted([name, ...more])}: write the folder, too`);
-        layer.setPicture(await photoFor(layer, await photoNamed(name), (caution) => { cautions.push(caution); }), { turnIntoPicture: true });
+        const photo = await photoNamed(name), tell = (caution: Caution): void => { cautions.push(caution); };
+        if (layer.kind === 'smart object') await photoInto(layer, photo, name, tell); else layer.setPicture(photoFor(layer, photo, tell));
       } else {
         if (!HEX.test(value)) throw new Error(`“${value}” is no color: write it like #2f6b46`);
         const color = hexOf(value), over = layer.effects?.solidFill?.[0];
-        if (layer.kind === 'picture' || layer.kind === 'smart object') { const { left, top } = layer; layer.setPicture({ ...recolor(layer.picture() as Parameters<typeof recolor>[0], color), left, top }, { turnIntoPicture: true }); }
+        const inColor = (picture: Picture): Picture => ({ ...recolor(picture as Parameters<typeof recolor>[0], color), left: picture.left, top: picture.top });
+        if (layer.kind === 'picture') layer.setPicture(inColor(layer.picture()));
+        else if (layer.kind === 'smart object') await withContents(layer, `${layer.name}.png`, (old) => { if (!old) throw new Error('its contents cannot be opened here to color them'); return inColor(old); });
         else layer.setColor(color, { from: 'all' });
         // A color laid over it by an effect is the one that is seen.
         if (over?.enabled !== false && over && layer.effects) layer.setEffects({ ...layer.effects, solidFill: [{ ...over, color: color as never }] });

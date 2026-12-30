@@ -105,8 +105,10 @@ function goesPast(made: Picture, frame: Picture): boolean | null {
 /** So much larger than it is, a photo looks soft. */
 const MOST_ENLARGED = 2;
 /** The new photo as it goes into the place of the old one. */
-export async function photoFor(layer: Layer, photo: Picture, tell: (caution: Caution) => void): Promise<Picture> {
-  const { isHeld, picture: old } = seenOf(layer), { height, left, top, width } = old;
+export const photoFor = (layer: Layer, photo: Picture, tell: (caution: Caution) => void): Picture => laidInPlace(seenOf(layer), photo, tell);
+/** `isHeld`: a mask or the layer it is clipped to gives the old picture its shape. */
+export function laidInPlace({ isHeld, picture: old }: { readonly picture: Picture; readonly isHeld: boolean }, photo: Picture, tell: (caution: Caution) => void): Picture {
+  const { height, left, top, width } = old;
   if (Math.min(width / photo.width, height / photo.height) > MOST_ENLARGED) tell('small');
   if (isFrame(old) || isHeld) {
     const made = filling(photo, width, height), isKnown = cutInto.get(made), isPast = goesPast(made, old);
