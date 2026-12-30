@@ -221,8 +221,8 @@ export interface PhotoJob {
   readonly checkStillOpen: () => void;
   readonly live: ProgramLive;
   readonly send: (event: AskFaceEvent) => void;
-  /** Before a cut-out or a look: what this Mac lacks for it is offered first. False: the person goes on without it. */
-  readonly ready: (what: 'cut' | 'look') => Promise<boolean>;
+  /** Before a cut-out, a picture or a look: what this Mac lacks for it is offered first. False: the person goes on without it. */
+  readonly ready: (what: 'cut' | 'draw' | 'look') => Promise<boolean>;
   /** Waits for the press under the price. */
   readonly agree: (plan: AskPlan) => Promise<boolean>;
   readonly signal: AbortSignal;
@@ -265,7 +265,7 @@ export async function takePhotoRoad({ agree, ask, checkStillOpen, desk, document
     wish, files: names, lists, page: photoPage(page, canPaint), photo: desk.photo, memory, cutOut, imagine, signal, look, pictures, task,
     jpeg: jpegFrom,
     // Money that is gone is told, also when its picture comes after Stop.
-    agree: (plan) => agree(planWords(plan, isPlan)), onSpent: (usd, guessUsd) => { send({ kind: 'spent', usd, guessUsd }); },
+    agree: async (plan) => await ready('draw') && agree(planWords(plan, isPlan)), onSpent: (usd, guessUsd) => { send({ kind: 'spent', usd, guessUsd }); },
     onStep, onStage: (step) => { if (!signal.aborted) live.step(step); },
     ports: {
       ...ports, cutout: async (part, stop) => { if (!await ready('cut')) throw new NoAnswer('The cut-out model is not on this Mac.'); return ports.cutout(part, stop); },

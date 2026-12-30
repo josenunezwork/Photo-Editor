@@ -15,11 +15,11 @@ import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 
-const fake = vi.hoisted(() => ({ can: { ask: true, paint: true, say: '' }, says: [] as string[], sent: [] as string[], eyes: null as unknown, paint: null as unknown, open: null as unknown, drafts: [] as unknown[][], turns: [] as unknown[], /** The program lays its picture as a layer, in this way. */ mixes: null as string | null, /** The cut-out model is on this Mac. */ isHere: true, fetched: 0, cut: null as unknown }));
+const fake = vi.hoisted(() => ({ can: { ask: true, paint: true, say: '' }, says: [] as string[], sent: [] as string[], eyes: null as unknown, paint: null as unknown, open: null as unknown, drafts: [] as unknown[][], turns: [] as unknown[], /** The program lays its picture as a layer, in this way. */ mixes: null as string | null, /** The cut-out model is on this Mac. */ isHere: true, /** The app's engine, and what the person chose to draw with. */ engine: 'ready', chosen: 'none', fetched: 0, cut: null as unknown }));
 vi.mock('@/ui/canvas/cutout-finder/subjectObjectFinder', () => ({ isSubjectObjectModelOnDevice: () => Promise.resolve(fake.isHere) }));
 vi.mock('@/lib/automation/program/programBoxPort', () => ({ programBoxPort: () => ({}) }));
 vi.mock('@/lib/automation/programBox/programBoxRun', () => ({ runProgramInBox: async (_port: unknown, { pack, program, tools }: ProgramBoxJob) => { const ran = await runInKit(program, tools!); return { ...ran, results: await Promise.all(ran.results.map((one) => (fake.mixes && one.kind === 'picture' ? { kind: 'layer', name: 'Clean', left: 0, top: 0, width: one.width, height: one.height, opacity: 1, blendMode: fake.mixes, bytes: one.bytes } as unknown as typeof one : one)).map((one) => pack?.(one) ?? one)) }; } }));
-vi.mock('@/lib/platform/host/platformHost', async (original) => { const own = await original<{ getPlatformHost: () => object }>(); return { ...own, getPlatformHost: () => ({ ...own.getPlatformHost(), ai: {}, models: { status: () => Promise.resolve({ ok: true, value: { available: [] } }) } }) }; });
+vi.mock('@/lib/platform/host/platformHost', async (original) => { const own = await original<{ getPlatformHost: () => object }>(); return { ...own, getPlatformHost: () => ({ ...own.getPlatformHost(), ai: {}, engine: { status: () => Promise.resolve({ ok: true, value: { state: fake.engine } }), setup: () => Promise.resolve({ ok: true, value: { pictures: { chosen: fake.chosen } } }) }, models: { status: () => Promise.resolve({ ok: true, value: { available: [] } }) } }) }; });
 vi.mock('@/lib/automation/generalImage/chainClient', () => ({ chainCan: () => Promise.resolve(fake.can), engineAsk: (one: unknown) => (fake.eyes as (one: unknown) => unknown)(one), enginePaint: (one: unknown) => (fake.paint as (one: unknown) => unknown)(one) }));
 vi.mock('@/lib/automation/program/writeProgram', async original => ({
   ...await original<object>(), programWriters: () => Promise.resolve([{ id: 'claude', label: 'Claude Code', kind: 'cli', billing: 'own-account', availability: 'offered' }]),
@@ -60,7 +60,7 @@ async function begun(files: readonly File[] | null, pictures = true): Promise<st
 }
 
 beforeEach(() => {
-  Object.assign(fake, { can: { ask: true, paint: true, say: '' }, says: [HAND, HAND, HAND], sent: [], eyes: eyes(false), paint, open: photos['a.jpg'], drafts: [], turns: [], mixes: null, isHere: true, fetched: 0, cut: vi.fn(() => Promise.resolve(new Uint8Array(80 * 60))) });
+  Object.assign(fake, { can: { ask: true, paint: true, say: '' }, says: [HAND, HAND, HAND], sent: [], eyes: eyes(false), paint, open: photos['a.jpg'], drafts: [], turns: [], mixes: null, isHere: true, engine: 'ready', chosen: 'none', fetched: 0, cut: vi.fn(() => Promise.resolve(new Uint8Array(80 * 60))) });
   resetCutoutFinderPromptForTests();
   setLacksHands(() => Promise.resolve({ offer: () => ({ words: 'offer', aboutUsd: 0, mostUsd: 0, gets: '', offer: { yes: 'Yes', no: 'No' } }), bring: () => { fake.fetched += 1; fake.isHere = true; return Promise.resolve(null); } }));
   events.length = 0;
@@ -97,6 +97,29 @@ it('through the person\'s own Antigravity: says so before and on the card, names
   work!.agree(plan.mostUsd);
   await until('done');
   expect([drawn.mock.calls.length, drawn.mock.calls[0]![0].by, of('spent').at(-1)?.usd, work!.holds()]).toEqual([1, 'agy', 0, true]);
+});
+
+it('offers to turn the engine on before a picture where Antigravity is chosen, and only then asks for the picture; without the engine none is drawn', async () => {
+  const drawn = vi.fn((_: PaintAsk) => Promise.resolve({ usd: 0 })), off = { can: { ask: false, paint: false, say: '' }, engine: 'stopped', chosen: 'agy', paint: drawn };
+  setLacksHands(() => Promise.resolve({ offer: ({ draws }) => ({ words: draws ? 'draws' : 'looks', aboutUsd: 0, mostUsd: 0, gets: '', offer: { yes: 'Yes', no: 'No' } }), bring: () => { fake.engine = 'ready'; return Promise.resolve(null); } }));
+  Object.assign(fake, off);
+  expect(await begun([file('a.jpg')])).toContain('through your Antigravity sign-in');
+  await until('plans');
+  expect(of('plans')[0]!.plan.words).toBe('draws');
+  work!.agree(0, { type: 'click' } as never);
+  await until('plans', 2);
+  expect([of('plans')[1]!.plan.words.includes('Antigravity plan'), drawn.mock.calls.length]).toEqual([true, 0]);
+  work!.agree(0);
+  await until('done');
+  expect(drawn.mock.calls.map(([{ by }]) => by)).toEqual(['agy']);
+  // Not Now: no engine and no picture, asked once.
+  events.length = 0; drawn.mockClear();
+  Object.assign(fake, off, { says: [HAND, 'answer({say: "It cannot be done."});', 'FINE'] });
+  await begun([file('a.jpg')]);
+  await until('plans');
+  work!.goWithout();
+  await until('done');
+  expect([drawn.mock.calls.length, of('plans').length]).toEqual([0, 1]);
 });
 
 it('shows what is still wrong as a close pair of that file, and pays nothing twice when the person goes on', async () => {
