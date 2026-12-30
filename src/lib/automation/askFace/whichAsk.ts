@@ -15,7 +15,7 @@ export interface AskSentenceFacts {
   readonly hasMarkOrImage: boolean;
   /** The panel does it on this Mac at once: nothing is sent, nothing is paid. */
   readonly isServedHere: boolean;
-  /** The words name the image engine or a command of the app. */
+  /** The words name the image engine or a command of the app, or ask, report or order something that is no change of the photo. */
   readonly namesItsOwnWay: boolean;
   /** An open photo, or photos of a project: there is something to do it with. */
   readonly hasPhoto: boolean;

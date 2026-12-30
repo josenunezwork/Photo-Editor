@@ -6,6 +6,7 @@ import { readInPlaceWish } from '@/lib/automation/agent/creativePartner/inPlaceW
 import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions/personRecolorWords';
 import { whichAsk, type WhichAsk } from '@/lib/automation/askFace/whichAsk';
 import { localResizeDimensions, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
+import { asksForNoChange } from '@/lib/automation/generalImage/noChangeRequest';
 import { sureCommands } from '@/lib/command/askEditorCommands';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
@@ -69,7 +70,7 @@ export function useNewAskDoor(panel: PanelNow) {
       isFollowUp: panel.hasOwnWork() || isAssignmentStageActiveV1(view?.execution ?? 'idle') || decision !== undefined && decision !== 'keep-review' && decision !== 'partial' || getAskAreaRawState().pendingRequest !== null,
       hasMarkOrImage: open !== null && (isAskMarkedArea(resolveActiveAskArea(open)) || peekAskReference(open.id, text) !== null),
       isServedHere: open !== null && (panel.servesHere(text) || readInPlaceWish(text) !== null || askFrameGoesToCard(text) || Boolean(resize && localResizeDimensions(resize, open))),
-      namesItsOwnWay: isExplicitImageEngineRequest(text) || isUndressingWish(text) || sureCommands(panel.commands(), text).length > 0,
+      namesItsOwnWay: isExplicitImageEngineRequest(text) || asksForNoChange(text) || isUndressingWish(text) || sureCommands(panel.commands(), text).length > 0,
     });
   };
   const photosOfProject = (): readonly LibraryDocumentRef[] => { const { photos, project } = panel.photosMeant(), chosen = new Set(photos.map(({ id }) => id)); return project?.documents.filter(({ id }) => chosen.has(id)) ?? []; };

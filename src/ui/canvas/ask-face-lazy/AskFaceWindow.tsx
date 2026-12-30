@@ -15,18 +15,21 @@ const ProgramBoxWindow = lazy(async () => ({ default: (await import('@/ui/canvas
 
 /** Ask in the Mac app (lazyPhotoControls.tsx, behind its setting). What only the older window has is one press away in it. */
 export function AskFaceWindow() {
-  const open = useProgramBoxWindow(state => state.open), wish = useProgramBoxWindow(state => state.wish), files = useProgramBoxWindow(state => state.files), at = usePlace(files !== null);
+  const open = useProgramBoxWindow(state => state.open), wish = useProgramBoxWindow(state => state.wish), files = useProgramBoxWindow(state => state.files), page = useProjectPage(files !== null && open), [layer, setLayer] = useState<HTMLElement | null>(null);
   const older = useProgramBoxWindow(state => state.older), /** Never in the place of work that is there. */ isNew = useProgramBoxWindow(state => state.isNew && !state.isAlive);
   if (older) return <Suspense fallback={null}><ProgramBoxWindow /></Suspense>;
-  if (open && isNew) return <FirstTime at={at} wish={wish} />;
-  return open ? <Opened at={at} files={files} key={[wish, ...files?.map(({ name }) => name) ?? []].join('\n')} wish={wish} /> : null;
+  const at = page ? layer : document.getElementById('canvas-workspace');
+  // Above the page's own head, which stays in sight while the page is scrolled.
+  const place = page ? createPortal(<div className="pointer-events-none absolute inset-0 z-30 [&>*]:pointer-events-auto" ref={setLayer} />, page) : null;
+  if (open && isNew) return <>{place}<FirstTime at={at} wish={wish} /></>;
+  return open ? <>{place}<Opened at={at} files={files} key={[wish, ...files?.map(({ name }) => name) ?? []].join('\n')} wish={wish} /></> : null;
 }
 
-/** Over the photo; with photos of a project on its page, as long as that is what is open. */
-function usePlace(isOfProject: boolean): HTMLElement | null {
+/** The page of the project whose photos the bar holds, as long as that is what is open. */
+function useProjectPage(isAsked: boolean): HTMLElement | null {
   const hubOpen = useEditorStore(state => state.hubOpen), [page, setPage] = useState<HTMLElement | null>(null);
-  useLayoutEffect(() => { setPage(isOfProject && hubOpen ? document.getElementById('project-hub') : null); }, [hubOpen, isOfProject]);
-  return page ?? document.getElementById('canvas-workspace');
+  useLayoutEffect(() => { setPage(isAsked && hubOpen ? document.getElementById('project-hub') : null); }, [hubOpen, isAsked]);
+  return page;
 }
 
 function FirstTime({ at, wish }: { readonly at: HTMLElement | null; readonly wish: string }) {
