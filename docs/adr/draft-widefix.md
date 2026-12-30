@@ -38,7 +38,8 @@ Asked live, every question to Haiku, about $1.70 in all; the pictures judged by 
   eight mugs of one height.
 - **48 fresh requests, old against new.** Right: 28 before, 31 now. Five are new (two mugs or titles, a wall, a disc, a set of cards), two were lost by another first
   program of the writer, which is written before any of this code runs. **Wrong pictures handed out: 13 before, 2 now**; no new silent one. The aim of 6 more right
-  in 24 was not met. Three of the five were mended after a miss in this same round, so they are no blind proof.
+  in 24 was not met. Two of the five, and a ring set that now gives 3 of its 4, were mended after a miss in this same round, so they are no blind proof: as it ran
+  first it was 29 right and 3 wrong ones handed out.
 - Of 177 boxes that saved programs gave to `clear`, 44 went the free way before and go it unchanged; 5 more do now, all clean.
 
 ## What was tried and dropped
