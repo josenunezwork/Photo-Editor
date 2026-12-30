@@ -1,4 +1,4 @@
-# Ask cuts out in every Mac app, with the app's own model and engine, offered once a wish needs them
+# ADR 2228 — Ask cuts out in every Mac app, with the app's own model and engine, offered once a wish needs them
 
 Decided by the lane `cutterforall`, 30 December 2026, on the owner's page of that night.
 
@@ -14,7 +14,8 @@ at cuts and results, was off until a person found its button in Power, and off a
   same above its Send button.
 - Not Now goes on without the photo tools: edges are traced by hand, and the result says so. It holds until the app is opened
   again. For the model that is the one answer that Ask and the menus share already.
-- A set uses the app's own model, which runs several times at once, and the shell's only where the app's own was not fetched.
+- A set uses the app's own model only, which runs several at once. The shell's model stays out of the sets: it answers
+  a person's own editor action only (ADR 0263, kept rule 3). Where the app's own is missing, the set's card offers it.
 
 **What may now happen.** The engine may be started from the bar and from the card of a set. As before it takes a person's own
 click on a button that names it (ADR 0255, rule 3): `desktopEngineStart.start` refuses anything else.

@@ -542,3 +542,8 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2224 | [Ask keeps its word: one yes for what the card names, and nothing made is lost](2224-ask-keeps-its-word-one-yes-for-what-the-card-names-and.md) |
 | 2225 | [Draft: a finished job that went wrong says so](2225-draft-a-finished-job-that-went-wrong-says-so.md) |
 | 2226 | [No photo of a set is called good while something in it is plainly wrong](2226-no-photo-of-a-set-is-called-good-while-something-in-it-is.md) |
+| 2227 | [What New Ask counts as paid, goes on with, and sends along after a Keep](2227-what-new-ask-counts-as-paid-goes-on-with-and-sends-along.md) |
+| 2228 | [Ask cuts out in every Mac app, with the app's own model and engine, offered once a wish needs them](2228-ask-cuts-out-in-every-mac-app-with-the-app-s-own-model-and.md) |
+| 2229 | [Draft: Ask follows every edge before it says done](2229-draft-ask-follows-every-edge-before-it-says-done.md) |
+| 2230 | [Ask: a wish of one step comes out right more often, by better tools](2230-ask-a-wish-of-one-step-comes-out-right-more-often-by-better.md) |
+| 2231 | [SAM goes first and gives way where it doubts itself most, and the measuring runners have it too](2231-sam-goes-first-and-gives-way-where-it-doubts-itself-most-and.md) |
