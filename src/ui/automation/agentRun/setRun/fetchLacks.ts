@@ -1,7 +1,7 @@
 /** What Ask lacks, in words, and its two hands: the download of the cut-out model and the start of the app's engine. Nothing is fetched or started without the person's yes. */
 import type { AskPlan } from '@/lib/automation/askFace/askFace';
 import { chainCan } from '@/lib/automation/generalImage/chainClient';
-import { currentObjectModelDownload, subscribeObjectModelDownload, subscribeObjectModelDownloadSettlement } from '@/lib/segmentation/objectModelDownload';
+import { currentObjectModelDownload, currentObjectModelDownloadSettlement, subscribeObjectModelDownload, subscribeObjectModelDownloadSettlement } from '@/lib/segmentation/objectModelDownload';
 import { SALIENT_OBJECT_MODEL_BYTES } from '@/lib/segmentation/salientObjectModelFacts';
 import type { Lacks, LacksClick, LacksHands } from '@/lib/shell/askLacks';
 import { isSubjectObjectModelOnDevice } from '@/ui/canvas/cutout-finder/subjectObjectFinder';
@@ -35,7 +35,8 @@ function fetchModel(isAsked: boolean, onStep: (words: string) => void, signal: A
     const end = (act: () => void): void => { clearTimeout(late); for (const one of off) one(); signal.removeEventListener('abort', halt); act(); };
     // A fetch that never begins may say nothing at all.
     const late = setTimeout(() => { void isSubjectObjectModelOnDevice().then((here) => { end(() => { resolve(here ? null : failed()); }); }); }, OBJECT_MODEL_NO_PROGRESS_MS);
-    const off = [subscribeObjectModelDownload(tell), subscribeObjectModelDownloadSettlement(() => { void isSubjectObjectModelOnDevice().then((here) => { end(() => { resolve(here ? null : failed()); }); }); })];
+    // Without room to store it the model is here all the same, until the app is closed.
+    const off = [subscribeObjectModelDownload(tell), subscribeObjectModelDownloadSettlement(() => { const isHere = currentObjectModelDownloadSettlement()?.outcome === 'ready'; end(() => { resolve(isHere ? null : failed()); }); })];
     // A yes from before this wish stays; one that was given for it goes with it.
     const stop = allowObjectModelDownload(), halt = (): void => { end(() => { if (isAsked) withdrawObjectModelDownload(); else stop(); reject(signal.reason as Error); }); };
     signal.addEventListener('abort', halt, { once: true });
