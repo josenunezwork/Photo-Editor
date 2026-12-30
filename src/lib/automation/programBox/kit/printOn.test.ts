@@ -90,7 +90,11 @@ describe('freeLogo', () => {
 });
 
 it('prints at the edge of a cut-out in the same light, whatever color lies under what is clear', () => {
-  const box = (under: number): Picture => { const data = new Uint8ClampedArray(200 * 160 * 4); for (let p = 0; p < 32_000; p += 1) data.set(p % 200 >= 60 ? [90, 120, 100, 255] : [under, under, under, 0], p * 4); return { width: 200, height: 160, left: 0, top: 0, data }; };
-  const logo: Picture = { width: 40, height: 40, left: 0, top: 0, data: new Uint8ClampedArray(6400).map((_, n) => [20, 20, 230, 255][n % 4]!) }, shown = [0, 255].map((under) => printOn(box(under), logo, [[45, 50], [130, 50], [130, 110], [45, 110]], { on: 'flat' }, () => undefined).data.map((one, n, all) => (all[n - n % 4 + 3] ? one : 0)));
-  expect(shown[0]).toEqual(shown[1]);
+  const whole = fill(100, 100, '#1414e6'), corners: Corner[] = [[60, 40], [340, 40], [340, 280], [60, 280]];
+  const [dark, bright] = [0, 255].map((under) => {
+    const photo = painted(400, 320, (x, y) => (x < 60 || x >= 340 || y < 40 || y >= 280 ? [under, under, under, 0] : BOX)), { made } = run(photo, corners, { on: 'flat', width: 1, ground: 'stays' }, whole);
+    expect(at(made, 5, 5)).toEqual([under, under, under, 0]);
+    return Array.from({ length: 280 * 240 }, (_, n) => at(made, 60 + n % 280, 40 + Math.floor(n / 280)).join());
+  });
+  expect(dark!.filter((one, n) => one !== bright![n]).length).toBe(0);
 });

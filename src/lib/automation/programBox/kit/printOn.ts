@@ -45,8 +45,9 @@ const EDGES: readonly Corner[] = shares(24).flatMap((n): Corner[] => [[n, 0], [n
 /** A writer reads a corner off up to this share of the photo beside its place. */
 const REACH = 0.06;
 const reachOf = (photo: Picture): number => Math.max(6, Math.max(photo.width, photo.height) * REACH);
-function edgesOf(photo: Picture): Edges {
-  const by = Math.max(1, Math.max(photo.width, photo.height) / SEEN_EDGE);
+/** Of a cut-out, against a plain ground. */
+function edgesOf(given: Picture): Edges {
+  const { picture: photo } = onPlain(given), by = Math.max(1, Math.max(photo.width, photo.height) / SEEN_EDGE);
   return { by, photo, small: by > 1 ? resize(photo, { width: Math.round(photo.width / by) }) : photo };
 }
 /** How wide a flat face is for its height, seen from the front: its perspective tells, together with the middle of the photo. */
@@ -128,7 +129,7 @@ function onRound(photo: Picture, given: readonly Corner[], logo: Picture, how: P
   const wide = (far(topLeft, topRight) + far(footLeft, footRight)) / 2;
   const side = Math.min(reachOf(photo), wide * 0.25), left = edgeLine(edges, topLeft, footLeft, side), right = edgeLine(edges, topRight, footRight, side);
   if (!isWhole && !left && !right) throw new Error(`${CALL}: the sides of this body are not where you say. Look at the small picture again and give ${ROUND}. If they cannot be seen, answer with did: 'ask'.`);
-  const [a, d] = left ?? [topLeft, footLeft], [b, c] = right ?? [topRight, footRight], top = bowOf(photo, a, b, topMiddle, reach), foot = bowOf(photo, d, c, footMiddle, reach);
+  const [a, d] = left ?? [topLeft, footLeft], [b, c] = right ?? [topRight, footRight], top = bowOf(edges.photo, a, b, topMiddle, reach), foot = bowOf(edges.photo, d, c, footMiddle, reach);
   const long = far(between(a, b, 0.5), between(d, c, 0.5));
   if (wide < 8 || long < 8 || Math.max(Math.abs(top), Math.abs(foot)) > wide * 0.45) throw new Error(`${CALL} on: 'round' needs ${ROUND}.`);
   const radiusAt = (v: number): number => far(between(a, d, v), between(b, c, v)) / 2, bowAt = (v: number): number => top + (foot - top) * v;
@@ -205,7 +206,7 @@ export function keptInFront(of: Picture, out: Picture, keep: PrintOptions['keep'
 
 /** `warn` says what its writer has to look at. */
 export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[], how: PrintOptions, warn: (words: string) => void): Picture {
-  const of = edgeCarried(checkedPicture(photo)), place = `\`${CALL}\`: `, { on } = how ?? {};
+  const of = checkedPicture(photo), place = `\`${CALL}\`: `, { on } = how ?? {};
   if (on !== 'flat' && on !== 'round' && on !== 'cloth') throw new Error(`${CALL}: on is 'flat' (box, card, book), 'round' (mug, bottle, candle) or 'cloth' (bag, shirt, cushion).`);
   const count = on === 'round' ? 6 : 4;
   if (!Array.isArray(corners) || corners.length !== count || corners.some((one) => !Array.isArray(one) || one.length !== 2)) throw new Error(`${CALL} on: '${on}' needs ${on === 'round' ? ROUND : on === 'flat' ? `${FLAT} of the face itself` : `${FLAT} of the piece of cloth, leaning as it leans`}, as seen(photo, [[x, y], …]).`);
@@ -219,16 +220,16 @@ export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[
 
   const free = freeLogo(checkedPicture(logo), how.ground), box = inkBox(free);
   if (!box) throw new Error(`${CALL}: this logo is empty.`);
-  const own = cut(free, box), { picture: plain } = onPlain(checkedPicture(photo)), laid = on === 'round' ? onRound(plain, given, own, how) : onFlat(plain, given, own, how);
+  const own = cut(free, box), laid = on === 'round' ? onRound(of, given, own, how) : onFlat(of, given, own, how);
   const x0 = Math.max(0, Math.floor(Math.min(...laid.outline.map(([x]) => x))) - 2), y0 = Math.max(0, Math.floor(Math.min(...laid.outline.map(([, y]) => y))) - 2);
   const w = Math.min(of.width, Math.ceil(Math.max(...laid.outline.map(([x]) => x))) + 3) - x0, h = Math.min(of.height, Math.ceil(Math.max(...laid.outline.map(([, y]) => y))) + 3) - y0;
   if (w < 4 || h < 4) throw new Error(`${CALL}: that place lies outside of the photo.`);
   if (laid.width > own.width * 1.5) warn(`the logo is only ${own.width.toString()} pixels wide and was enlarged to ${Math.round(laid.width).toString()}: it looks soft. Lay it smaller, or say so.`);
   if (laid.width < 80 && laid.width < own.width * 0.5) warn(`the logo is only ${Math.round(laid.width).toString()} pixels wide in this photo: fine lines and small lettering in it cannot be read. Give it more width if there is room, and tell the person.`);
 
-  // Light is read with some room around, so that a fold at the edge of the logo is known.
-  const room = Math.ceil(laid.span * 0.12), left = Math.max(0, x0 - room), top = Math.max(0, y0 - room), across = Math.min(of.width, x0 + w + room) - left, down = Math.min(of.height, y0 + h + room) - top, light = new Float32Array(across * down);
-  for (let y = 0; y < down; y += 1) for (let x = 0; x < across; x += 1) { const p = ((y + top) * of.width + x + left) * 4; light[y * across + x] = lightOf(LINEAR[of.data[p]!]!, LINEAR[of.data[p + 1]!]!, LINEAR[of.data[p + 2]!]!); }
+  // Light is read with some room around, so that a fold at the edge of the logo is known, and goes on under what is clear.
+  const near = edgeCarried(of), room = Math.ceil(laid.span * 0.12), left = Math.max(0, x0 - room), top = Math.max(0, y0 - room), across = Math.min(of.width, x0 + w + room) - left, down = Math.min(of.height, y0 + h + room) - top, light = new Float32Array(across * down);
+  for (let y = 0; y < down; y += 1) for (let x = 0; x < across; x += 1) { const p = ((y + top) * of.width + x + left) * 4; light[y * across + x] = lightOf(LINEAR[near.data[p]!]!, LINEAR[near.data[p + 1]!]!, LINEAR[near.data[p + 2]!]!); }
   const soft = blurred(light, across, down, laid.span * (on === 'cloth' ? 0.008 : 0.02)), bend = on === 'cloth' ? blurred(light, across, down, laid.span * 0.03) : null;
 
   // As large as it will lie, so that nothing is sampled out of four pixels of many.
@@ -260,7 +261,7 @@ export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[
   if (!under.length) throw new Error(`${CALL}: the logo would be too small to see there. Give it more width.`);
 
   // Ink takes its full color where the thing is well lit, and no white is whiter than the photo's own.
-  const lit = under.map((p) => soft[lightAt(p % w, Math.floor(p / w))]!).sort((a, b) => a - b), usual = Math.max(0.004, lit[Math.floor(lit.length * 0.7)]!), whites = Array.from({ length: 5000 }, (_, n) => { const p = Math.floor((n + 0.5) / 5000 * of.width * of.height) * 4; return lightOf(LINEAR[of.data[p]!]!, LINEAR[of.data[p + 1]!]!, LINEAR[of.data[p + 2]!]!); }).sort((a, b) => a - b)[4900]!;
+  const lit = under.map((p) => soft[lightAt(p % w, Math.floor(p / w))]!).sort((a, b) => a - b), usual = Math.max(0.004, lit[Math.floor(lit.length * 0.7)]!), whites = Array.from({ length: 5000 }, (_, n) => { const p = Math.floor((n + 0.5) / 5000 * of.width * of.height) * 4; return lightOf(LINEAR[near.data[p]!]!, LINEAR[near.data[p + 1]!]!, LINEAR[near.data[p + 2]!]!); }).sort((a, b) => a - b)[4900]!;
   // Paint follows a coarse weave down into its gaps. With less of them it would lie over it like a clear film.
   const rough = held((median(under.filter((_, n) => n % 7 === 0).map((p) => { const q = lightAt(p % w, Math.floor(p / w)); return Math.abs(Math.log((light[q]! + 0.004) / (soft[q]! + 0.004))); })) - 0.12) / 0.15, 0, 1), depth = on === 'cloth' ? 0.9 : 0.5 + 0.35 * rough;
   const level = 0.95 * held(Math.sqrt(whites / 0.7), 0.75, 1), floor = usual * 0.15 + 0.004, out = { ...of, data: of.data.slice() };
@@ -270,7 +271,7 @@ export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[
     const q = lightAt(p % w, Math.floor(p / w)), to = ((y0 + Math.floor(p / w)) * of.width + x0 + p % w) * 4, wide = held((soft[q]! + floor) / (usual + floor), 0.2, 1.12), grain = held((light[q]! + floor) / (soft[q]! + floor), 0.6 - 0.25 * rough, 1.4);
     const shade = wide * (1 + (grain - 1) * depth), shine = on === 'round' ? Math.max(0, light[q]! - usual * 1.7 - 0.06) * 0.4 : 0;
     for (let c = 0; c < 3; c += 1) {
-      const base = LINEAR[of.data[to + c]!]!, print = Math.min(1, color[p * 3 + c]! / cover[p]! * shade * level + shine * base / Math.max(0.01, light[q]!));
+      const base = LINEAR[near.data[to + c]!]!, print = Math.min(1, color[p * 3 + c]! / cover[p]! * shade * level + shine * base / Math.max(0.01, light[q]!));
       out.data[to + c] = encodeLinear(base + (print - base) * much);
     }
   }
@@ -278,9 +279,9 @@ export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[
 
   // What was under it, and whether it can be seen on it.
   const sample = under.filter((_, n) => n % Math.ceil(under.length / 4000) === 0), at = (p: number): number => ((y0 + Math.floor(p / w)) * of.width + x0 + p % w) * 4, lab = (from: Uint8ClampedArray, p: number): ReturnType<typeof srgb8ToLab> => srgb8ToLab(from[at(p)]!, from[at(p) + 1]!, from[at(p) + 2]!);
-  const before = sample.map((p) => lab(of.data, p)), usualA = median(before.map(({ a }) => a)), usualB = median(before.map(({ b }) => b)), other = before.filter(({ a, b, l }) => Math.hypot(a - usualA, b - usualB) > 14 + l * 0.08).length / before.length;
+  const before = sample.map((p) => lab(near.data, p)), usualA = median(before.map(({ a }) => a)), usualB = median(before.map(({ b }) => b)), other = before.filter(({ a, b, l }) => Math.hypot(a - usualA, b - usualB) > 14 + l * 0.08).length / before.length;
   // Its color as it is where it covers fully: a stroke thinner than a pixel is faint, but its color is not the reason.
-  const full = (p: number, c: number): number => { const base = LINEAR[of.data[at(p) + c]!]!; return encodeLinear(held(base + (LINEAR[out.data[at(p) + c]!]! - base) / Math.min(1, cover[p]!), 0, 1)); }, steps = sample.map((p, n) => deltaE2000Lab(before[n]!, srgb8ToLab(full(p, 0), full(p, 1), full(p, 2))));
+  const full = (p: number, c: number): number => { const base = LINEAR[near.data[at(p) + c]!]!; return encodeLinear(held(base + (LINEAR[out.data[at(p) + c]!]! - base) / Math.min(1, cover[p]!), 0, 1)); }, steps = sample.map((p, n) => deltaE2000Lab(before[n]!, srgb8ToLab(full(p, 0), full(p, 1), full(p, 2))));
   const rim = Array.from({ length: own.width }, (_, x) => [own.data[x * 4 + 3]!, own.data[((own.height - 1) * own.width + x) * 4 + 3]!]).flat(), isLabel = rim.filter((one) => one > 250).length > rim.length * 0.85;
   // Lettering carries a sign that is itself near the color of the thing, and more so a label with its paper.
   if (steps.filter((one) => one < 14).length > steps.length * 0.5 && steps.filter((one) => one > 25).length < steps.length * (isLabel ? 0.02 : 0.1)) doubt('the logo has nearly the color of what it lies on and can hardly be seen. Never recolor it by yourself: answer with did: \'ask\' for another color of it, or whether a label may go under it');
