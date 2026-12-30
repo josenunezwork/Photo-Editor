@@ -28,7 +28,7 @@ import { through } from './through';
 import { traced } from './traced';
 import { overview } from './overview';
 import { variants, type ListRow, type VariantsHow } from './variants';
-import { laidOn } from './whole';
+import { dpiOn, laidOn } from './whole';
 import { showCameOut, showGiven, type CameOutRow, type FolderRow } from './looks';
 import * as records from './records';
 import * as own from './ownPlaces';
@@ -141,7 +141,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     if (!data.length) throw new Error('This picture is empty: there is nothing to save.');
     if (quality !== undefined) inRange(quality, 1, 100, 'quality', '90 is good, 60 is small.');
     if (/\.jpe?g$/iu.test(path)) for (let at = 0; at < bytes.length; at += 4) { const a = bytes[at + 3]! / 255; for (let channel = 0; channel < 3; channel += 1) bytes[at + channel] = 255 - (255 - bytes[at + channel]!) * a; bytes[at + 3] = 255; }
-    giveResult(folder, { kind: 'picture', name: path, width, height, quality: quality === undefined ? null : Math.round(quality), ...laidOn(picture), bytes }, PICTURE, 'savePicture writes .png, .jpg, .webp or .tif. For layers use doc.saveCopy(path).');
+    giveResult(folder, { kind: 'picture', name: path, width, height, quality: quality === undefined ? null : Math.round(quality), ...laidOn(picture), ...dpiOn(picture), bytes }, PICTURE, 'savePicture writes .png, .jpg, .webp or .tif. For layers use doc.saveCopy(path).');
     for (const sign of standingSignsOf(picture)) folder.print(`${CAREFUL}in ${path} ${sign}`);
   };
   /** Text or bytes as they are: a table, a list, the file of a smart object. */
@@ -211,7 +211,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
   };
   /** The files, and one sheet with all of them for the person. */
   const manyFrom = async (pattern: string, list: string | readonly ListRow[], how: VariantsHow = {}): Promise<{ made: string[]; wrong: readonly { name: string; why: string }[]; put: string; said: string }> => {
-    const { put, said: toSay, variants: all, wrong } = await variants({ names: folder.names, openFile, readPicture, readText, savePicture }, pattern, list, how), good = all.filter(({ faults }) => !faults.length);
+    const { put, said: toSay, variants: all, wrong } = await variants({ names: folder.names, openFile, readPicture, readText, savePicture, ...(folder.makeRoom ? { makeRoom: folder.makeRoom } : {}) }, pattern, list, how), good = all.filter(({ faults }) => !faults.length);
     if (good.length > 1) savePicture(overview(letters, good), `${how.folder === '' ? '' : `${how.folder ?? 'variants'}/`}overview.jpg`);
     print(`${put}\n${toSay}`);
     texts.push(toSay, put);

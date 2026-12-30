@@ -77,6 +77,13 @@ const ask = (what: Record<string, unknown>, own?: Uint8Array): Promise<Given> =>
   return answer;
 };
 
+/** Without a question: a program that makes many files out of one reads none on its way. */
+const leave = (): Promise<void> => {
+  const left = asking.then(() => new Promise<void>((resolve) => { if (!answers) { resolve(); return; } whenSent = resolve; sendNext(); }));
+  asking = left;
+  return left;
+};
+
 /** The next piece of the results, or what follows them. The app asks for each piece, so the box never holds a queue of copies. New names go last: until the end a program may change them. */
 function sendNext(): void {
   const next = sending ? undefined : outgoing.find(one => !gone.has(one) && (isOver || one.kind !== 'move'));
@@ -168,6 +175,7 @@ function openFolder({ files, open }: ProgramBoxFolder, printed: string[], hasToo
       if (header.unread === true) return null;
       return typeof header.width === 'number' ? { width: header.width, height: header.height as number, left: 0, top: 0, data: evenly(payload) } : payload;
     },
+    makeRoom: () => leave(),
     facts: async (name) => { const { header } = await ask({ facts: name }); return header.unread === true ? null : header.facts as ProgramBoxFacts; },
     readLayer: async id => (await ask({ layer: id })).payload.slice(),
     print: (line) => {

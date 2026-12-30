@@ -8,7 +8,7 @@ export type PictureResult = Extract<ProgramBoxResult, { readonly kind: 'picture'
 const MOST_PIXEL_BYTES = 512 * 1024 * 1024;
 const FORMATS: Readonly<Record<string, ExportFormat>> = { png: 'png', jpg: 'jpeg', jpeg: 'jpeg', webp: 'webp', tif: 'tiff', tiff: 'tiff' };
 const formatOf = ({ name }: PictureResult): ExportFormat => FORMATS[/[^.]*$/u.exec(name)![0].toLowerCase()] ?? 'png';
-const howTo = (format: ExportFormat, { quality }: PictureResult): EncodeOptions => (format === 'jpeg' || format === 'webp' ? { format, quality: (quality ?? 92) / 100 } : { format });
+const howTo = (format: ExportFormat, { dpi, quality }: PictureResult): EncodeOptions => ({ format, ...(format === 'jpeg' || format === 'webp' ? { quality: (quality ?? 92) / 100 } : {}), ...(dpi ? { resolution: dpi } : {}) });
 
 /** Two photos with the same print have the same pixels. */
 const printOf = async ({ data, width }: { readonly width: number; readonly data: Uint8Array }): Promise<string> => `${String(width)} ${[...new Uint8Array(await crypto.subtle.digest('SHA-256', data as Uint8Array<ArrayBuffer>))].join(' ')}`;

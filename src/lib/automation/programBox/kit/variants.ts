@@ -37,6 +37,8 @@ export interface VariantTools {
   readText(name: string): Promise<string>;
   savePicture(picture: Picture, name: string, how?: { quality?: number }): void;
   cutOut?(photo: Picture): Promise<Picture>;
+  /** Lets finished files out, so that many have room. */
+  makeRoom?(): Promise<void>;
 }
 
 const PICTURE = /\.(?:png|jpe?g|webp|tiff?|heic)$/iu, HEX = /^#?[0-9a-f]{6}$/iu;
@@ -111,6 +113,16 @@ function isFrame(picture: Picture): boolean {
   return painted > width * height * 255 * 0.7 && differ < painted * 0.04;
 }
 const hasClear = ({ data }: Picture): boolean => { let clear = 0; for (let at = 3; at < data.length; at += 4) if (data[at]! < 20) clear += 1; return clear > data.length / 4 * 0.04; };
+/** Whether something stands on the line where a photo was cut: along it the picture jumps, which an even ground does not. */
+function standsOnCut({ data, height, width }: Picture, isWide: boolean): boolean {
+  const long = isWide ? height : width, jumps = (line: number): number => {
+    const at = (n: number, channel: number): number => data[((isWide ? n * width + line : line * width + n)) * 4 + channel]!, step = Math.max(2, Math.round(long / 150));
+    let count = 0;
+    for (let n = 0; n + step < long; n += step) if ([0, 1, 2].some((channel) => Math.abs(at(n, channel) - at(n + step, channel)) > 40)) count += 1;
+    return count;
+  };
+  return [1, (isWide ? width : height) - 2].some((line) => jumps(line) >= 1);
+}
 /** Photos of which a part had to be cut off to fill their frame: true when the thing is known, false when its ground is too busy to tell. */
 const cutInto = new WeakMap<Picture, boolean>();
 /** Where the thing is, from one end of the photo to the other. */
@@ -130,13 +142,17 @@ function filling(photo: Picture, width: number, height: number): Picture {
   const isWide = photo.width / photo.height > width / height, long = isWide ? photo.width : photo.height, side = Math.min(long, isWide ? photo.height * width / height : photo.width * height / width), [from, to, isKnown] = seenAlong(photo, isWide), air = (to - from) * 0.07;
   const strip = (one: Picture, start: number, size: number): Picture => resize(cut(one, isWide ? { left: Math.round(start), right: Math.round(start + size), top: 0, bottom: one.height } : { left: 0, right: one.width, top: Math.round(start), bottom: Math.round(start + size) }), { width, height, fit: 'stretch' });
   const startFor = (size: number): number => Math.min(long - size, Math.max(0, (from + to) / 2 - size / 2)), needs = Math.min(long, to - from + air * 2);
-  // On a busy ground the restless part need not be the thing: every photo that loses a strip there has to be looked at.
-  if (needs <= side || to - from <= side * 0.98) { const made = strip(photo, startFor(side), side); if (!isKnown && long > side * 1.04) cutInto.set(made, false); return made; }
+  // On a busy ground the restless part need not be the thing: every photo that loses a strip there has to be looked at, and each where something stands on the cut.
+  const cutTo = (): Picture => {
+    const made = strip(photo, startFor(side), side);
+    if (long > side * 1.04 && isKnown && to - from > side * 1.04) cutInto.set(made, true);
+    else if (long > side * 1.04 && (!isKnown || standsOnCut(made, isWide))) cutInto.set(made, false);
+    return made;
+  };
+  if (needs <= side || to - from <= side * 0.98) return cutTo();
   const more = Math.ceil((needs / side - 1) * (isWide ? photo.height : photo.width) / 2);
   try { return strip({ ...widen(photo, isWide ? { top: more, bottom: more } : { left: more, right: more }), left: 0, top: 0 }, startFor(needs), needs); } catch { /* Its ground cannot go on. */ }
-  const made = strip(photo, startFor(side), side);
-  if (to - from > side * 1.04) cutInto.set(made, isKnown);
-  return made;
+  return cutTo();
 }
 /** The new photo as it goes into the place of the old one. */
 async function photoFor(tools: VariantTools, layer: Layer, photo: Picture, tell: (isKnown: boolean) => void): Promise<Picture> {
@@ -299,9 +315,10 @@ export async function variants(tools: VariantTools, pattern: string, list: strin
     const { cautions, doc, faults, picture, places } = await makeOne(tools, one, pairs, row, photoNamed), where = `${folder ? `${folder}/` : ''}${own}`;
     // What is known to be wrong is named and not handed over as if it were done.
     if (faults.length) wrong.push({ name: own, why: faults.join('; ') });
-    else for (const kind of kinds) { if (kind === 'psd') doc.saveCopy(`${where}${/\.psb$/iu.test(pattern) ? '.psb' : '.psd'}`, picture); else tools.savePicture(picture, `${where}.${kind}`, kind === 'jpg' ? { quality: 92 } : undefined); }
+    else for (const kind of kinds) { if (kind === 'psd') doc.saveCopy(`${where}${/\.psb$/iu.test(pattern) ? '.psb' : '.psd'}`, picture); else tools.savePicture(doc.outside(picture), `${where}.${kind}`, kind === 'jpg' ? { quality: 92 } : undefined); }
+    await tools.makeRoom?.();
     if (!faults.length) { if (cautions.includes('cut')) cutOff.push(own); else if (cautions.includes('busy')) busy.push(own); }
-    const small = resize(picture, { width: 900, height: 900, fit: 'inside' }), by = small.width / picture.width;
+    const small = resize(doc.outside(picture), { width: 900, height: 900, fit: 'inside' }), by = small.width / picture.width;
     made.push({ name: own, row, size: one.size, faults, picture: small.width < picture.width ? small : picture, places: places.map((place) => ({ left: place.left * by, top: place.top * by, right: place.right * by, bottom: place.bottom * by })) });
   }
   const layerWords = pairs.map(({ kind, layer, take }) => `“${layer.name}” ← ${typeof take === 'string' ? `“${take}”` : 'your own words'}${kind === 'words' ? '' : ` (${kind})`}`).join(', '), done = made.length - wrong.length, notes = [...new Set(patterns.flatMap((one) => one.notes))];

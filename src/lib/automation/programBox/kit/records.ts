@@ -296,6 +296,24 @@ export function onlyColor(picture: Picture): string | null {
   for (let at = 0; at < data.length; at += 4) if (data[at + 3]! > 32 && [0, 1, 2].some((channel) => Math.abs(data[at + channel]! - data[first + channel]!) > 3 + 160 / data[at + 3]!)) return null;
   return colorText([data[first]!, data[first + 1]!, data[first + 2]!]);
 }
+/** Exactly two flat colors with soft edges between them, one of them `from`: that one gets the new color. False, and nothing is changed, when the picture is anything else. */
+export function oneOfTwo({ data }: Picture, from: string, to: string): boolean {
+  const a = readColor(from), c = readColor(to), far = (at: number, one: readonly number[]): number => Math.max(...[0, 1, 2].map((channel) => Math.abs(data[at + channel]! - one[channel]!))), counts = new Map<number, number>();
+  for (let at = 0; at < data.length; at += 4) if (data[at + 3]! > 250 && far(at, a) > 6) { const own = data[at]! << 16 | data[at + 1]! << 8 | data[at + 2]!; counts.set(own, (counts.get(own) ?? 0) + 1); }
+  const [other] = [...counts].sort((x, y) => y[1] - x[1])[0] ?? [];
+  if (other === undefined) return false;
+  const b = [other >>> 16, other >>> 8 & 255, other & 255], way = [0, 1, 2].map((channel) => b[channel]! - a[channel]!), long = way.reduce((sum, one) => sum + one * one, 0), next = new Uint8ClampedArray(data);
+  let isThere = false;
+  for (let at = 0; at < data.length; at += 4) {
+    if (data[at + 3]! < 9) continue;
+    const share = Math.min(1, Math.max(0, way.reduce((sum, one, channel) => sum + one * (data[at + channel]! - a[channel]!), 0) / long));
+    if (far(at, a.map((one, channel) => one + way[channel]! * share)) > 4 + 160 / data[at + 3]!) return false;
+    if (share < 0.02) isThere = true;
+    for (let channel = 0; channel < 3; channel += 1) next[at + channel] = c[channel]! * (1 - share) + b[channel]! * share;
+  }
+  if (isThere) data.set(next);
+  return isThere;
+}
 export const withFillColor = (file: PsdParts, record: LayerRecord, color: string): LayerRecord => {
   const [r, g, b] = readColor(color);
   const made = makeRecord(file, { vectorFill: { type: 'color', color: { r, g, b } } });

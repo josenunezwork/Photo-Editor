@@ -13,6 +13,7 @@ import { readPhotoshopFile } from '@/lib/project/photoshopColorModes';
 import { joinPsd, type LayerRecord, type PsdParts, type Resource } from './container';
 import { drawLayers, whatCannotBeDrawn, type Drawable } from './draw';
 import { effectsOn } from './effects';
+import { colorsOf, SAME as PLAIN, type FileColors } from './fileColors';
 import { storedPicture } from './finished';
 import { giveResult, quoted, type KitFolder } from './folder';
 import { blankPicture, checkedPicture as checked, colorText, fill, inRange, readColor, resize, type Box, type Picture } from './pictures';
@@ -21,7 +22,7 @@ import * as records from './records';
 import { wordsDrawnAnew, type Styled, type WordStyle } from './redraw';
 import { noSlip } from './slips';
 import { rememberSigns } from './standing';
-import { checkWhole, rememberLaid, rememberLayer } from './whole';
+import { checkWhole, rememberDpi, rememberLaid, rememberLayer } from './whole';
 
 const LABELS: readonly LayerColor[] = ['none', 'red', 'orange', 'yellow', 'green', 'blue', 'violet', 'gray'];
 const EFFECTS: ReadonlySet<string> = new Set(['disabled', 'scale', 'dropShadow', 'innerShadow', 'outerGlow', 'innerGlow', 'bevel', 'solidFill', 'satin', 'stroke', 'gradientOverlay', 'patternOverlay']);
@@ -59,7 +60,10 @@ export interface Place { left?: number; top?: number; right?: number; bottom?: n
 export type Wanted = string | RegExp | ((layer: Layer) => unknown) | Partial<Record<'name' | 'kind' | 'path' | 'text' | 'hidden' | 'shown' | 'clipping' | 'blendMode' | 'opacity' | 'hasMask' | 'layerColor' | 'parent' | 'adjustment' | 'color', unknown>>;
 
 const factsKept = new WeakMap<LayerRecord, PsdLayer>();
-const staleRecords = new WeakSet<LayerRecord>(), whyStale = new WeakMap<LayerRecord, string>();
+/** Layers whose picture is not what they say: what it still shows, why it could not be drawn, and whether that is their words or their color. */
+interface Old { readonly shows: LayerRecord; readonly why: string; readonly what: 'words' | 'color' }
+const old = new WeakMap<LayerRecord, Old>();
+const carry = (from: LayerRecord, to: LayerRecord): LayerRecord => { const own = old.get(from); if (own) old.set(to, own); return to; };
 
 export class Layer {
   /** Bottom first, as in the file. */
@@ -76,9 +80,9 @@ export class Layer {
     if (!facts) factsKept.set(this.record, facts = records.readFacts(this.doc.file, this.end ? [this.end, this.record] : [this.record]));
     return facts;
   }
-  /** `isPictureOld`: what the picture shows is no longer what the layer says. */
-  private become(record: LayerRecord, isPictureOld = staleRecords.has(this.record)): this {
-    if (isPictureOld) { staleRecords.add(record); const why = whyStale.get(this.record); if (why) whyStale.set(record, why); }
+  /** `now`: what the picture shows is no longer what the layer says; null when it is again. */
+  private become(record: LayerRecord, now?: Old | null): this {
+    if (now) old.set(record, now); else if (now === undefined) carry(this.record, record);
     this.record = record;
     return this;
   }
@@ -148,11 +152,12 @@ export class Layer {
     const sizes = this.styles.flatMap(({ fontSize }) => fontSize ?? []), scale = this.facts.text?.transform;
     return sizes.length ? Math.round(Math.max(...sizes) * (scale ? Math.hypot(scale[2] ?? 0, scale[3] ?? 1) : 1) * 10) / 10 : null;
   }
-  /** Of words, a fill or a shape; words can have several. */
-  get colors(): string[] {
+  /** Of words, a fill or a shape; words can have several. In the numbers of the file. */
+  private get ownColors(): string[] {
     const { vectorFill } = this.facts, colors = vectorFill ? [vectorFill.type === 'color' ? vectorFill.color : undefined] : this.styles.flatMap(({ fillColor }) => fillColor ?? []);
     return [...new Set(colors.flatMap((color) => (color && 'r' in color ? colorText([color.r, color.g, color.b]) : [])))];
   }
+  get colors(): string[] { return [...new Set(this.ownColors.map((color) => this.doc.colors.outColor(color)))]; }
   /** The one color; null when there is none or more than one. */
   get color(): string | null { return this.colors.length === 1 ? this.colors[0]! : null; }
   get effects(): LayerEffectsInfo | null { return this.facts.effects ?? null; }
@@ -210,12 +215,24 @@ export class Layer {
     if (other && other.doc.file !== this.doc.file) throw new Error('That layer is in another file. Use copy(otherDoc) first.');
     if (where === 'inside' && !other!.inside) throw new Error(`“${other!.name}” is no group. Make one with doc.group([layers], name).`);
     for (let up: Layer | null | undefined = other; up; up = up.owner) if (up.record === this.record) throw new Error(`“${this.name}” cannot be put into or beside itself.`);
-    this.takeOut();
+    const tied = this.tied();
+    if (other && where !== 'inside' && tied.some(({ record }) => record === other.record)) throw new Error(`“${other.name}” is clipped to “${this.name}” and goes where it goes. To part them, set its clipping to false first.`);
+    for (const one of [this as Layer, ...tied]) one.takeOut();
     const owner = where === 'inside' ? other! : other ? other.owner : this.owner, list = owner?.inside ?? this.doc.inside;
-    const at = other && where !== 'inside' ? list.findIndex(({ record }) => record === other.record) + (where === 'above' ? 1 : 0) : where === 'bottom' ? 0 : list.length;
-    list.splice(at, 0, this);
-    this.owner = owner;
+    let at = other && where !== 'inside' ? list.findIndex(({ record }) => record === other.record) + (where === 'above' ? 1 : 0) : where === 'bottom' ? 0 : list.length;
+    // Between a frame and what is clipped to it nothing else goes: over all of it, or under the frame.
+    if (!this.clipping && other && where === 'above') while (list[at]?.clipping) at += 1;
+    if (!this.clipping && where === 'below') while (at > 0 && list[at]?.clipping) at -= 1;
+    list.splice(at, 0, this, ...tied);
+    for (const one of [this as Layer, ...tied]) one.owner = owner;
     return this;
+  }
+  /** What is clipped to it, bottom first. */
+  private tied(): Layer[] {
+    const list = this.owner?.inside ?? this.doc.inside, from = list.findIndex(({ record }) => record === this.record) + 1;
+    let to = from;
+    if (from > 0 && !this.clipping) while (list[to]?.clipping) to += 1;
+    return list.slice(from, to);
   }
   private takeOut(): void {
     const list = this.owner?.inside ?? this.doc.inside, at = list.findIndex(({ record }) => record === this.record);
@@ -231,7 +248,7 @@ export class Layer {
     this.takeOut();
   }
 
-  /** A second one right above it, or on top of another file. */
+  /** A second one right above it and what is clipped to it, or on top of another file. What is clipped to it is not copied. */
   copy(to: Doc = this.doc): Layer {
     const all = [this as Layer, ...inOrder(this.inside ?? [])];
     const isSameFile = to.file === this.doc.file;
@@ -244,7 +261,7 @@ export class Layer {
     const made = this.clone(to);
     if (isSameFile) {
       const list = this.owner?.inside ?? to.inside;
-      list.splice(list.findIndex(({ record }) => record === this.record) + 1, 0, made);
+      list.splice(list.findIndex(({ record }) => record === this.record) + 1 + this.tied().length, 0, made);
       made.owner = this.owner;
     } else {
       to.inside.push(made);
@@ -255,7 +272,7 @@ export class Layer {
   }
   private clone(to: Doc): Layer {
     const made = new Layer(to, records.withId(to.file, this.record, to.freshId()), this.end && { ...this.end });
-    if (staleRecords.has(this.record)) staleRecords.add(made.record);
+    carry(this.record, made.record);
     for (const layer of this.inside ?? []) { const child = layer.clone(to); child.owner = made; made.inside!.push(child); }
     return made;
   }
@@ -289,7 +306,8 @@ export class Layer {
   picture(): Picture {
     if (this.inside) this.assertPixels('picture');
     if (this.kind === 'adjustment') throw new Error(`“${this.name}” is an adjustment layer and has no picture: ask layer.kind first.`);
-    return records.readPixels(this.doc.file, this.record) ?? { width: 0, height: 0, left: this.left, top: this.top, data: new Uint8ClampedArray() };
+    const stored = records.readPixels(this.doc.file, this.record);
+    return stored ? this.doc.colors.out(stored) : { width: 0, height: 0, left: this.left, top: this.top, data: new Uint8ClampedArray() };
   }
   setPicture(picture: Picture, { turnIntoPicture = false }: { turnIntoPicture?: boolean } = {}): this {
     this.assertPixels('setPicture');
@@ -298,13 +316,13 @@ export class Layer {
     if (kind !== 'picture' && !turnIntoPicture) throw new Error(`“${this.name}” is a ${kind}: as a plain picture it can no longer be edited as one. ${kind === 'text' ? 'For other words use setText(), for another size resize({ width }). ' : ''}If that is wanted: setPicture(picture, { turnIntoPicture: true }).`);
     this.doc.noteColors();
     rememberLayer(this, picture);
-    return this.become(records.withPixels(this.doc.file, this.record, checked(picture), kind !== 'picture'), false);
+    return this.become(records.withPixels(this.doc.file, this.record, this.doc.colors.into(checked(picture)), kind !== 'picture'), null);
   }
   /** As it shows alone on a clear canvas, with mask and opacity. */
   draw(): Picture {
     const { bottom, left, right, top } = this.box;
     if (right <= left || bottom <= top) throw new Error(`“${this.name}” is empty: there is nothing to draw.`);
-    return drawLayers(blankPicture(right - left, bottom - top, left, top), [{ ...this.drawable(), hidden: false, clipping: false, blendMode: 'normal' }]);
+    return this.doc.colors.out(drawLayers(blankPicture(right - left, bottom - top, left, top), [{ ...this.drawable(), hidden: false, clipping: false, blendMode: 'normal' }]));
   }
 
   /** Its picture with mask and Fill in it, without opacity and blend mode: those go beside it. */
@@ -312,7 +330,7 @@ export class Layer {
     if (effectsOn(this.effects ?? undefined).length) throw new Error(`“${this.name}”: it has layer effects, and the open picture takes new layers only as pictures with an opacity and a blend mode. Paint that as a picture of its own: doc.add(picture, { name }).`);
     const { bottom, left, right, top } = this.box, plain: Drawable = { ...this.drawable(), hidden: false, clipping: false, blendMode: 'normal', opacity: 1 }, [why] = whatCannotBeDrawn([plain]);
     if (why) throw new Error(`${why}, and the open picture takes new layers only as pictures with an opacity and a blend mode. Paint that as a picture of its own: doc.add(picture, { name }).`);
-    return !this.hasMask && plain.fillOpacity === 1 ? this.picture() : drawLayers(blankPicture(right - left, bottom - top, left, top), [plain]);
+    return !this.hasMask && plain.fillOpacity === 1 ? this.picture() : this.doc.colors.out(drawLayers(blankPicture(right - left, bottom - top, left, top), [plain]));
   }
 
   /** The mask over the whole canvas: white shows, black hides. */
@@ -344,20 +362,23 @@ export class Layer {
   }
   /** Words that became larger, drawn anew in their new size. Where that cannot be, the enlarged picture stays. */
   sharpWords(): this {
-    if (this.kind !== 'text' || staleRecords.has(this.record)) return this;
+    if (this.kind !== 'text' || old.has(this.record)) return this;
     const drawn = this.drawnAnew(this.record, this.text!);
-    return 'why' in drawn ? this : this.become({ ...records.withPixels(this.doc.file, this.record, drawn.picture, false), flags: this.record.flags }, false);
+    return 'why' in drawn ? this : this.become({ ...records.withPixels(this.doc.file, this.record, drawn.picture, false), flags: this.record.flags }, null);
   }
   /** Why its new words could not be drawn here; null when its picture shows what it says. */
-  get whyOld(): string | null { return staleRecords.has(this.record) ? whyStale.get(this.record) ?? 'only Photoshop can draw its new words' : null; }
+  get whyOld(): string | null { return old.get(this.record)?.why ?? null; }
   /** The changed words in the font of the old ones. Where they cannot be drawn here, only Photoshop can, and the notes say so. */
   private withDrawnWords(changed: LayerRecord, now: string, fit?: { inside: Box; lines: number }): this {
     const drawn = this.drawnAnew(changed, now, fit);
-    if ('why' in drawn) { this.become(changed, true); whyStale.set(this.record, drawn.why); return this; }
+    if ('why' in drawn) {
+      const shows = old.get(this.record)?.shows ?? this.record, sameRuns = JSON.stringify(this.runsOf(changed)) === JSON.stringify(this.runsOf(shows));
+      return this.become(changed, sameRuns && records.wordsIn(shows) === now ? null : { shows, why: drawn.why, what: 'words' });
+    }
     let record = changed;
     if (drawn.text !== now) ({ record } = records.withWords(record, drawn.text));
     if (drawn.scale < 1) record = records.withLetterSize(record, drawn.scale, this.runsOf(record).map(({ style }) => ({ fontSize: style.fontSize ?? 12, leading: style.autoLeading === false ? style.leading ?? null : null })));
-    return this.become({ ...records.withPixels(this.doc.file, record, drawn.picture, false), flags: record.flags }, false);
+    return this.become({ ...records.withPixels(this.doc.file, record, drawn.picture, false), flags: record.flags }, null);
   }
   /** Each style of the words with all that holds for it, and how many letters have it. */
   private runsOf(record: LayerRecord): { length: number; style: TextStyle }[] {
@@ -365,8 +386,8 @@ export class Layer {
     return styleRuns.length ? styleRuns.map((run) => ({ length: run.length, style: { ...style, ...run.style } })) : [{ length: text.length, style: style ?? {} }];
   }
   private drawnAnew(record: LayerRecord, now: string, fit?: { inside: Box; lines: number }): ReturnType<typeof wordsDrawnAnew> {
-    const { text: old } = this, { boxBounds, paragraphStyle, paragraphStyleRuns, shapeType, transform = [1, 0, 0, 1, 0, 0], warp } = this.facts.text!, stored = records.readPixels(this.doc.file, this.record);
-    if (staleRecords.has(this.record) || old === null || !stored?.data.length) return { why: 'the file holds no picture of its old words' };
+    const shows = old.get(this.record)?.shows ?? this.record, was = this.facts.text ? records.wordsIn(shows) : null, { boxBounds, paragraphStyle, paragraphStyleRuns, shapeType, transform = [1, 0, 0, 1, 0, 0], warp } = this.facts.text!, stored = records.readPixels(this.doc.file, this.record);
+    if (was === null || !stored?.data.length) return { why: 'the file holds no picture of its old words' };
     if (this.doc.file.depth !== 8 || this.doc.file.mode !== 3) return { why: 'the colors of the file are not 8-bit RGB' };
     if (Math.abs(transform[1]!) + Math.abs(transform[2]!) > 0.001 || Math.abs(transform[0]! - transform[3]!) > 0.01 * Math.abs(transform[3]!)) return { why: 'its words are turned or stretched' };
     if (warp?.style && warp.style !== 'none') return { why: 'its words are bent' };
@@ -384,34 +405,38 @@ export class Layer {
       while (of.length < text.length) of.push(of.at(-1) ?? 0);
       return { text, of };
     };
-    const before = styledAs(this.record, old), after = styledAs(record, now);
+    const before = styledAs(shows, was), after = styledAs(record, now);
     if (!before || !after) return { why: 'its letters are small capitals, stretched, or of a kind this kit does not read' };
     return wordsDrawnAnew({ letters: this.doc.letters, ...(this.doc.advance ? { advance: this.doc.advance } : {}) }, stored, { styles, old: before, now: after, align, boxWidth: shapeType === 'box' && boxBounds ? (boxBounds[3]! - boxBounds[1]!) * by : null, ...(fit ? { room: fit.inside, mostLines: fit.lines } : {}) });
   }
   /** Of words, a fill or a shape. Words in several colors need `from`: which of them, or 'all'. */
   setColor(color: string, { from, on }: { from?: string; /** Only these words of a text. */ on?: string | readonly string[] } = {}): this {
-    const { colors, kind } = this, [r, g, b] = readColor(color);
+    const { colors, kind } = this, own = this.doc.colors.intoColor(colorText(readColor(color))), [r, g, b] = readColor(own);
     if (on !== undefined) {
       if (typeof on !== 'string') { for (const part of on) this.setColor(color, { on: part }); return this; }
       const words = this.text, start = words?.indexOf(on) ?? -1;
       if (words === null || !on || start < 0 || words.includes(on, start + 1)) throw new Error(`on is a part of the words of a text layer that stands there once, in the same capitals. “${this.name}” ${words === null ? `is a ${kind}` : `says ${JSON.stringify(words)}`}.`);
       this.doc.forgetTextIndex();
-      return this.withDrawnWords(records.withColorOn(this.record, color, start, on.length), words);
+      return this.withDrawnWords(records.withColorOn(this.record, own, start, on.length), words);
     }
     if (kind !== 'text' && kind !== 'fill' && kind !== 'shape') throw new Error(`“${this.name}” is a ${kind} and has no color of its own. Change its pixels: layer.setPicture(change(layer.picture(), (r, g, b) => […])).`);
     if (from === undefined ? colors.length > 1 : from !== 'all' && !colors.includes(from.toLowerCase())) throw new Error(`“${this.name}” has ${colors.length > 1 ? 'words in several colors' : 'the color'}: ${colors.join(', ')}. Say which one to change: setColor('${color}', { from: '${colors[0] ?? 'all'}' })${colors.length > 1 ? ", or from: 'all'" : ''}${kind === 'text' ? ", or on: 'only these words'" : ''}.`);
     this.doc.assertCanWritePixels('setColor');
     this.doc.noteColors();
-    const pixels = records.readPixels(this.doc.file, this.record), only = pixels && records.onlyColor(pixels), one = from === undefined || from === 'all' ? null : from.toLowerCase();
-    let next = kind === 'text' ? records.withTextColor(this.record, color, one) : records.withFillColor(this.doc.file, this.record, color);
+    const pixels = records.readPixels(this.doc.file, this.record), only = pixels && records.onlyColor(pixels), one = from === undefined || from === 'all' ? null : this.ownColors.find((each) => this.doc.colors.outColor(each) === from.toLowerCase())!;
+    if (kind === 'text' && one !== null && colors.length > 1) { this.doc.forgetTextIndex(); return this.withDrawnWords(records.withTextColor(this.record, own, one), this.text!); }
+    let next = kind === 'text' ? records.withTextColor(this.record, own, one) : records.withFillColor(this.doc.file, this.record, own);
     if (kind === 'text') this.doc.forgetTextIndex();
     // The stored picture has one color with soft edges, so it can take the new one exactly.
-    const takesIt = pixels && only && (colors.length < 2 || one === null);
-    if (takesIt) {
-      for (let at = 0; at < pixels.data.length; at += 4) { pixels.data[at] = r; pixels.data[at + 1] = g; pixels.data[at + 2] = b; }
+    let takesIt = only !== null && (colors.length < 2 || one === null);
+    if (pixels && takesIt) for (let at = 0; at < pixels.data.length; at += 4) { pixels.data[at] = r; pixels.data[at + 1] = g; pixels.data[at + 2] = b; }
+    // A button and its border: the border keeps its color.
+    else if (pixels && kind !== 'text' && this.ownColors.length === 1) takesIt = records.oneOfTwo(pixels, this.ownColors[0]!, own);
+    if (pixels && takesIt) {
       next = { ...records.withPixels(this.doc.file, next, pixels, false), flags: next.flags };
     }
-    return this.become(next, staleRecords.has(this.record) || (pixels !== null && !takesIt));
+    if (kind !== 'text') return this.become(next, pixels && !takesIt ? { shows: this.record, why: 'its picture has several colors, and which of them is its fill cannot be told here', what: 'color' } : null);
+    return this.become(next, old.get(this.record) ?? (pixels && !takesIt ? { shows: this.record, why: 'its letters have several colors, which cannot be drawn anew here', what: 'words' } : null));
   }
   /** ag-psd's effects, all of them; null takes them away. */
   setEffects(effects: LayerEffectsInfo | null): this {
@@ -419,7 +444,7 @@ export class Layer {
     if (wrong) throw new Error(`There is no effect “${wrong}”. There are: ${[...EFFECTS].join(', ')}.`);
     for (const key of ['dropShadow', 'innerShadow', 'solidFill', 'stroke', 'gradientOverlay'] as const) if (effects?.[key] && !Array.isArray(effects[key])) throw new Error(`${key} is a list: ${key}: [{ … }].`);
     if (effects && this.effects && !records.canWriteEffects(this.doc.file, this.record, this.effects)) this.doc.note(`“${this.name}” had effects with settings this kit does not know. Its effects were written anew without them: look at them in Photoshop.`);
-    return this.become(records.withEffects(this.doc.file, this.record, effects && filledIn(effects)));
+    return this.become(records.withEffects(this.doc.file, this.record, effects && filledIn(effects, this.doc.colors)));
   }
 
   // ── For drawing ──
@@ -436,14 +461,14 @@ export class Layer {
   drawable(): Drawable {
     const { blendMode, clipping, facts, fillOpacity, hidden, inside, name, record } = this;
     return {
-      blendMode, clipping, facts, fillOpacity, hidden, name, opacity: record.opacity / 255, isStale: staleRecords.has(record), whyStale: this.whyOld,
+      blendMode, clipping, facts, fillOpacity, hidden, name, opacity: record.opacity / 255, isStale: old.has(record), whyStale: this.whyOld,
       inside: inside && inside.map((layer) => layer.drawable()), coverage: () => this.coverage(),
       pixels: () => records.readPixels(this.doc.file, record) ?? this.plainFill(),
     };
   }
   private plainFill(): Picture | null {
     const { vectorFill, vectorMask } = this.facts;
-    return vectorFill?.type === 'color' && !vectorMask && this.color ? fill(this.doc.width, this.doc.height, this.color) : null;
+    return vectorFill?.type === 'color' && !vectorMask && this.ownColors[0] ? fill(this.doc.width, this.doc.height, this.ownColors[0]) : null;
   }
 }
 
@@ -451,9 +476,9 @@ const share = (value: number, name: string): number => inRange(value, 0, 1, name
 /** What ag-psd wants as `{ units, value }`, with the most Photoshop takes. A plain number means pixels. */
 const EFFECT_SIZES: Readonly<Record<string, number>> = { size: 250, distance: 30_000, choke: 250, soften: 16 };
 /** ag-psd writes an effect only with these said; a person means them on. Plain numbers and '#rrggbb' are taken, and every number is looked at. */
-function filledIn(effects: LayerEffectsInfo): LayerEffectsInfo {
+function filledIn(effects: LayerEffectsInfo, { intoColor }: FileColors): LayerEffectsInfo {
   const plain = (effect: Record<string, unknown>, name: string): Record<string, unknown> => Object.fromEntries(Object.entries(effect).map(([key, value]) => {
-    if (typeof value === 'string' && /color/iu.test(key)) { const [r, g, b] = readColor(value); return [key, { r, g, b }]; }
+    if (typeof value === 'string' && /color/iu.test(key)) { const [r, g, b] = readColor(intoColor(colorText(readColor(value)))); return [key, { r, g, b }]; }
     if (key === 'opacity' || key === 'highlightOpacity' || key === 'shadowOpacity') return [key, inRange(value, 0, 1, `${name}'s ${key}`, '40 % is 0.4.')];
     if (key === 'angle') return [key, inRange(value, -360, 360, `${name}'s angle`, 'It is in degrees: 90 is light from above.')];
     const most = EFFECT_SIZES[key], units = typeof value === 'object' && value !== null && 'value' in value ? value as { units?: string; value: number } : null;
@@ -470,6 +495,7 @@ const topFirst = (layers: readonly Layer[]): Layer[] => [...layers].reverse().fl
 const SHOWN = ['place', 'text', 'fonts', 'color', 'look', 'effects'] as const;
 /** How the note of a layer ends whose new words only Photoshop can draw. */
 export const OLD_WORDS = ': the words are changed, but the file still shows the old ones until Photoshop opens it and updates the text.';
+const OLD_COLOR = ': its new color is in the file, but the picture still shows the old one until Photoshop draws it anew.';
 /** What a person should know about the copy. The box tells them, too, whatever the program does with it. */
 export interface SaveReport { readonly notes: string[] }
 
@@ -530,9 +556,10 @@ export class Doc {
     if (this.file.depth !== 8 || this.file.mode !== 3) throw new Error(`${command} works on files with 8-bit RGB colors; this one has ${this.file.depth.toString()} bits in color mode ${this.file.mode.toString()}. Names, order, visibility, opacity and places can be changed; for pixels, convert a copy in Photoshop first.`);
   }
   note(sentence: string): void { this.notes.add(sentence); }
+  /** Between the numbers of this file and sRGB, which is all that a program sees. */
+  get colors(): FileColors { return colorsOf(this.file.resources) ?? PLAIN; }
   noteColors(): void {
-    const profile = this.file.resources.find(({ id }) => id === 1039)?.data;
-    if (profile && !/sRGB/u.test(new TextDecoder('latin1').decode(profile).replaceAll('\0', ''))) this.note('This file has a color profile that is not sRGB. New colors and pictures went in with their sRGB numbers and can look a little different.');
+    if (!colorsOf(this.file.resources)) this.note('This file has a color profile that is not sRGB. New colors and pictures went in with their sRGB numbers and can look a little different.');
   }
 
   /** Every layer at any depth, top first, as in the Layers panel. */
@@ -579,7 +606,7 @@ export class Doc {
   add(picture: Picture, { name, left = picture.left, top = picture.top }: { name: string; left?: number; top?: number }): Layer {
     this.assertCanWritePixels('add');
     this.noteColors();
-    return rememberLayer(this.lay({ ...checked(picture), left: Math.round(left), top: Math.round(top) }, name), picture);
+    return rememberLayer(this.lay({ ...this.colors.into(checked(picture)), left: Math.round(left), top: Math.round(top) }, name), picture);
   }
   lay(picture: Picture, name: string): Layer {
     const [record] = records.makeRecords(this.file, { name, id: this.freshId() }, picture);
@@ -606,7 +633,7 @@ export class Doc {
     if (this.file.channels > 4) throw new Error('This file holds saved selections, which would no longer fit. Crop it in Photoshop.');
     const shift = { x: -Math.round(left), y: -Math.round(top), from: { width: this.width, height: this.height }, to }, all = inOrder(this.inside);
     const made = all.map((layer) => records.shifted(layer.record, shift, layer.name));
-    all.forEach((layer, index) => { if (staleRecords.has(layer.record)) staleRecords.add(made[index]!); layer.record = made[index]!; });
+    all.forEach((layer, index) => { layer.record = carry(layer.record, made[index]!); });
     this.file.resources = this.file.resources.flatMap((resource) => croppedResource(resource, shift));
     Object.assign(this.file, to);
     return this;
@@ -615,8 +642,12 @@ export class Doc {
   draw(): Picture {
     if (this.file.depth !== 8 || this.file.mode !== 3) this.assertCanWritePixels('draw');
     checkWhole(this.width, this.height, inOrder(this.inside));
-    return rememberSigns(rememberLaid(drawLayers(blankPicture(this.width, this.height), this.inside.map((layer) => layer.drawable())), inOrder(this.inside)), inOrder(this.inside));
+    if (!colorsOf(this.file.resources)) this.folder.print('This file has a color profile that cannot be read here: in pictures of it colors can look a little different than in Photoshop.');
+    return rememberSigns(rememberLaid(this.outside(this.drawnHere()), inOrder(this.inside)), inOrder(this.inside));
   }
+  private drawnHere(): Picture { return drawLayers(blankPicture(this.width, this.height), this.inside.map((layer) => layer.drawable())); }
+  /** A finished picture of this file, for whoever gets it without the file: in sRGB, and as large on paper. */
+  outside(picture: Picture): Picture { return rememberDpi({ ...this.colors.out(picture) }, this.dpi); }
 
   /** The finished picture that lies in the file, Photoshop's own; null when it holds none. */
   stored(): Picture | null { return this.path === null ? null : storedPicture(this.file); }
@@ -639,7 +670,7 @@ export class Doc {
     const looks = (list: readonly LayerRecord[]): readonly unknown[] => list.flatMap((record) => [...lookOf(record), null]), before = looks(original.records), after = looks(now);
     const looksTheSame = before.length === after.length && before.every((part, index) => part === after[index]) && file.width === original.width && file.height === original.height;
     if (!isChanged && !picture) return save({ ...file, records: original.records });
-    for (const layer of this.all()) if (staleRecords.has(layer.record)) notes.push(`“${layer.name}”${OLD_WORDS}`);
+    for (const layer of this.all()) { const own = old.get(layer.record); if (own) notes.push(`“${layer.name}”${own.what === 'words' ? OLD_WORDS : OLD_COLOR}`); }
     const parts: PsdParts = { ...file, records: now, resources: keptResources(file.resources, original.records, now, notes) };
     return save({ ...parts, ...(looksTheSame && !picture ? {} : this.finished(parts, notes, picture)) });
   }
@@ -658,7 +689,7 @@ export class Doc {
     let differ = 0, painted = 0, solid = 0;
     const isSameSize = this.width === this.original.width && this.height === this.original.height, canDraw = isSameSize && whatCannotBeDrawn([...now, ...laid]).length === 0;
     if (canDraw) {
-      const wanted = this.draw().data, gets = drawLayers(blankPicture(this.width, this.height), laid).data, rows = new Uint8Array(this.width);
+      const wanted = this.drawnHere().data, gets = drawLayers(blankPicture(this.width, this.height), laid).data, rows = new Uint8Array(this.width);
       for (let at = 0, x = 0, run = 0; at < wanted.length; at += 4, x = (x + 1) % this.width) {
         const a = wanted[at + 3]!, b = gets[at + 3]!, isOther = Math.abs(a - b) > 12 || [0, 1, 2].some((channel) => Math.abs(wanted[at + channel]! * a - gets[at + channel]! * b) > 12 * 255);
         if (isOther) differ += 1;
@@ -681,7 +712,7 @@ export class Doc {
       notes.push(`The finished picture inside the file is the old one, because ${reasons.join('; ')}. Previews show it until Photoshop saves the file again.`);
       return { resources: parts.resources.filter(({ id }) => id !== 1036).map((resource) => (resource.id === 1057 && resource.data.length > 4 ? { ...resource, data: Uint8Array.from(resource.data, (value, at) => (at === 4 ? 0 : value)) } : resource)) };
     }
-    const picture = given ?? this.draw(), { width, height, data } = picture, made = records.makeParts(parts, { width, height, imageData: { width, height, data } });
+    const picture = given ?? this.drawnHere(), { width, height, data } = picture, made = records.makeParts(parts, { width, height, imageData: { width, height, data } });
     return { picture: made.picture, channels: made.channels, mergedAlpha: made.channels > 3, resources: parts.resources.map((resource) => (resource.id === 1036 ? { ...resource, data: preview(picture) } : resource)) };
   }
 }

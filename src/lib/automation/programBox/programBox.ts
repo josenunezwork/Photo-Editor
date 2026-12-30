@@ -100,8 +100,8 @@ export interface ProgramBoxPlace { readonly left: number; readonly top: number; 
 export type ProgramBoxResultHead =
   /** A new layer for the open picture. */
   | { readonly kind: 'layer'; readonly name: string; readonly left: number; readonly top: number; readonly width: number; readonly height: number; readonly opacity: number; /** In Photoshop's words. The app takes one it does not know as 'normal'. */ readonly blendMode: string }
-  /** `laid`: where the program laid things and words on it. Only told to whoever looks at it close; a program may say anything there. */
-  | { readonly kind: 'picture'; readonly name: string; readonly width: number; readonly height: number; readonly quality: number | null; readonly laid?: readonly ProgramBoxPlace[] }
+  /** `laid`: where the program laid things and words on it. Only told to whoever looks at it close; a program may say anything there. `dpi`: of a finished Photoshop file, how large it is on paper. */
+  | { readonly kind: 'picture'; readonly name: string; readonly width: number; readonly height: number; readonly quality: number | null; readonly laid?: readonly ProgramBoxPlace[]; readonly dpi?: number }
   /** `notes`: what a person must know about this copy, said by the kit and not by the program. */
   | { readonly kind: 'photoshop'; readonly name: string; readonly notes: readonly string[] }
   | { readonly kind: 'file'; readonly name: string }
@@ -193,7 +193,7 @@ export function checkResultHead(input: unknown, bytes: number): ProgramBoxResult
     if (bytes !== width * height * 4) return refuse('bytes do not match the size');
     if (input.kind === 'picture') {
       const laid = (Array.isArray(input.laid) ? input.laid as unknown[] : []).slice(0, MOST_PLACES).flatMap(one => (isRecord(one) && isWhole(one.left, 0, width) && isWhole(one.top, 0, height) && isWhole(one.right, one.left + 1, width) && isWhole(one.bottom, one.top + 1, height) ? [{ left: one.left, top: one.top, right: one.right, bottom: one.bottom }] : []));
-      return { kind: 'picture', name: resultPath(input.name, PICTURE_ENDINGS), width, height, quality: isWhole(input.quality, 1, 100) ? input.quality : null, ...(laid.length ? { laid } : {}) };
+      return { kind: 'picture', name: resultPath(input.name, PICTURE_ENDINGS), width, height, quality: isWhole(input.quality, 1, 100) ? input.quality : null, ...(laid.length ? { laid } : {}), ...(typeof input.dpi === 'number' && input.dpi >= 1 && input.dpi <= 9600 ? { dpi: input.dpi } : {}) };
     }
     const { left, top } = input;
     if (!isWhole(left, -edge, edge) || !isWhole(top, -edge, edge)) return refuse('place');

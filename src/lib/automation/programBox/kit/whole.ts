@@ -52,6 +52,10 @@ export function rememberLaid(picture: Picture, layers: readonly PlacedLayer[]): 
   if (places.length) laid.set(picture, places);
   return picture;
 }
+const paper = new WeakMap<Picture, number>();
+/** Pixels for each inch of paper, for this very picture: one that is made smaller or cut out of it has none. */
+export function rememberDpi(picture: Picture, dpi: number | null): Picture { if (dpi) paper.set(picture, dpi); return picture; }
+export const dpiOn = (picture: Picture): { readonly dpi?: number } => { const dpi = paper.get(picture); return dpi ? { dpi } : {}; };
 export const laidOn = (picture: Picture): { readonly laid?: readonly ProgramBoxPlace[] } => { const places = laid.get(picture); return places ? { laid: places } : {}; };
 
 /** Tight [left, top, right, bottom] bounds of solid pixels in canvas coordinates, or null when nothing is solid. */
