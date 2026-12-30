@@ -126,3 +126,17 @@ it('takes the four corners of a box for a box, and another outline as a place', 
   expect(partOf(card, [[14, 6], [46, 6], [50, 20], [46, 34], [14, 34]], '#e2702a').width).toBeGreaterThan(17);
   expect(() => partOf(cloth, [[10, 28], [50, 28], [50, 38], [10, 38]], '#d86c2c')).toThrow(/goes on far beyond the box/u);
 });
+
+it('gives a thing with print on it exactly the new color, and leaves colored print and a hand beside it alone', () => {
+  const black = drawn((x, y) => (y >= 28 ? [250, 250, 250] : [28, 28, 30])), white = drawn((x, y) => (y >= 28 ? [200, 30, 35] : [235, 235, 235]));
+  at(recolor(black, '#c02020'), 5, 5).forEach((value, c) => { expect(Math.abs(value - [192, 32, 32][c]!)).toBeLessThan(3); });
+  expect(at(recolor(white, '#1f2a52'), 5, 35)).toEqual([200, 30, 35]);
+  const SKIN: Rgb = [225, 172, 148], scene = drawn((x, y) => (x >= 80 && x < 160 && y >= 40 && y < 120 ? [200, 60, 30] : x >= 160 && x < 220 && y > 60 && y < 100 ? SKIN : [225, 224, 220]), 4), mug = { width: 80, height: 80, left: 80, top: 40, data: new Uint8ClampedArray(25_600).map((_, n) => [200, 60, 30, 255][n % 4]!) };
+  expect(at(recolor(scene, mug, '#2f6b46'), 172, 80)).toEqual([...SKIN]);
+});
+
+it('keeps the light on a thing that turns white, and no glaring patches on a white one that turns dark', () => {
+  const red = drawn((x) => [190 * (0.4 + x / 66), 40 * (0.4 + x / 66), 35 * (0.4 + x / 66)]), pale = drawn((x) => { const light = 215 + x * 40 / 59; return [light, light, light]; }), now = recolor(red, '#ffffff'), dark = recolor(pale, '#202020');
+  expect(at(now, 58, 5)[1]! - at(now, 32, 5)[1]!).toBeGreaterThan(5); expect(Math.max(...at(now, 3, 5)) - Math.min(...at(now, 3, 5))).toBeLessThan(5);
+  expect(at(dark, 59, 5)[0]!).toBeLessThan(60);
+});
