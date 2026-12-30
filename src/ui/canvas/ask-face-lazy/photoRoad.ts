@@ -281,8 +281,8 @@ export async function takePhotoRoad({ agree: agreed, ask, looks: eyes, leftUsd, 
     };
   };
   desk.memory = memory;
-  /** Before each question that goes out: nothing of a photo that has changed, and nothing of it is paid. */
-  const leaves = (): void => { try { checkStillOpen(); } catch { throw Object.assign(new NoAnswer('The photo has changed.'), { usd: 0 }); } };
+  /** Before each question that goes out: nothing of a photo that has changed, and nothing of it is paid. It stays the error it is, for whoever ends the work has to know it (askDesk/isOver.ts). */
+  const leaves = (): void => { try { checkStillOpen(); } catch (error) { throw Object.assign(error as Error, { usd: 0 }); } };
   /** Drawn for this sentence, and in no result yet. */
   let fresh: Step[] = [];
   const onStep = (step: Step): void => {

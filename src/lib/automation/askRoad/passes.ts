@@ -11,6 +11,7 @@ import { NoAnswer, NotSent, type Box, type Pixels, type Size } from '@/lib/autom
 import type { PhotoTool, PictureRef } from '@/lib/automation/programBox/kit/photoTools';
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
+import { isOver } from '@/lib/automation/askDesk/isOver';
 import { isRecord } from '@/lib/guards';
 
 import { boughtIn, mayBeOne, type BoughtOutline } from './boughtOutlines';
@@ -205,13 +206,13 @@ function gateFor({ agree, agreed = AGREED, memory: { paid }, onSpent, ports, sig
           const usd = costOf(error) ?? price;
           paid.usd += usd;
           // One that went out on the plan counts, though it cost no money.
-          if (isPlan ? costOf(error) === 0 && error instanceof NoAnswer && !isLost(error) : usd === 0) paid.pictures -= 1;
+          if (isOver(error) || (isPlan ? costOf(error) === 0 && error instanceof NoAnswer && !isLost(error) : usd === 0)) paid.pictures -= 1;
           if (costOf(error) === null) paid.guessed.set(key, usd); else if (isRecord(error) && error.isGuess === true) paid.guessed.set(`${key} ${paid.pictures.toString()}`, usd);
           if (error instanceof Error && 'isRefusal' in error) paid.refusal = error.message;
           // Asked anew, and that needs a yes of its own.
           if (isLost(error) && paid.refusal === null && !stop.aborted) continue;
           // A reply that cannot be used is no end of the job: its writer hears of it, like of one that never came.
-          throw stop.aborted || error instanceof NoAnswer ? error : Object.assign(new NoAnswer(error instanceof Error ? error.message : String(error)), { usd, ...(error instanceof Error && 'isRefusal' in error ? { isRefusal: true } : {}) });
+          throw stop.aborted || isOver(error) || error instanceof NoAnswer ? error : Object.assign(new NoAnswer(error instanceof Error ? error.message : String(error)), { usd, ...(error instanceof Error && 'isRefusal' in error ? { isRefusal: true } : {}) });
         } finally { paid.held -= 1; tell(); for (const go of forRoom.splice(0)) go(); }
       }
     } }),
