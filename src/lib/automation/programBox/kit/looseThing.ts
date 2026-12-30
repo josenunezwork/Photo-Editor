@@ -3,7 +3,7 @@
  * better a variant that is named as not made than one with a torn edge.
  */
 import type { Picture } from './pictures';
-import { patches, things } from './things';
+import { isScene, patches, things, type Thing } from './things';
 
 /** Opaque from here on. */
 const SOLID = 128;
@@ -56,16 +56,17 @@ function withoutShadow(thing: Picture, ground: readonly number[]): Picture | nul
   return { ...thing, data };
 }
 
+/** None where the photo has no ground that can be told. */
+function thingsOn(photo: Picture): Thing[] { try { return things(photo); } catch { return []; } }
+
 export function looseThing(photo: Picture): Picture | null {
-  try {
-    const [only, ...more] = things(photo);
-    if (!only || more.length || only.left <= 1 || only.top <= 1 || only.right >= photo.width - 1 || only.bottom >= photo.height - 1) return null;
-    const thing = withoutShadow(only.picture, groundColor(photo));
-    if (!thing) return null;
-    const { data, height, width } = thing, outside = fromOutside((at) => data[at * 4 + 3]! >= SOLID, width, height);
-    let holes = 0;
-    for (let at = 0; at < width * height; at += 1) if (data[at * 4 + 3]! < SOLID && !outside[at]) holes += 1;
-    // The hole in the handle of a mug is one of its own; crumbs of ground all over it are not.
-    return holes > 0 && holes < width * height * 0.01 && holes > width * height * 0.0008 ? null : thing;
-  } catch { return null; }
+  const all = thingsOn(photo), [only, ...more] = all;
+  if (!only || more.length || isScene(photo, all) || only.left <= 1 || only.top <= 1 || only.right >= photo.width - 1 || only.bottom >= photo.height - 1) return null;
+  const thing = withoutShadow(only.picture, groundColor(photo));
+  if (!thing) return null;
+  const { data, height, width } = thing, outside = fromOutside((at) => data[at * 4 + 3]! >= SOLID, width, height);
+  let holes = 0;
+  for (let at = 0; at < width * height; at += 1) if (data[at * 4 + 3]! < SOLID && !outside[at]) holes += 1;
+  // The hole in the handle of a mug is one of its own; crumbs of ground all over it are not.
+  return holes > 0 && holes < width * height * 0.01 && holes > width * height * 0.0008 ? null : thing;
 }
