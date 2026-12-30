@@ -20,6 +20,7 @@ export const SET_RUN_COPY = {
   price: (photos: number, atOnce: Pick<SideBySide, 'asks' | 'cuts'>) => `About ${moneyText(centsFor(photos) / 100)} of your Claude plan, never more than ${moneyText(mostCentsFor(photos) / 100)}. It takes ${minutes(photos, atOnce)}.`,
   once: {
     title: (photos: number, project: string) => `The same work on ${countNoun(photos, 'photo')} of ${project}`,
+    goes: 'Your words, small pictures of these photos and of the results, and enlarged parts of a few of them go to your own Claude account. The files themselves stay on this Mac, and so do their names.',
     price: (photos: number) => `About ${moneyText(onceCents(photos)[0] / 100)} of your Claude plan, never more than ${moneyText(onceCents(photos)[1] / 100)}. Claude works it out on two photos, then this Mac does them all: about ${Math.round(12 + photos * 0.5).toString()} minutes.`,
     start: 'Looking at the photos', reads: (done: number, of: number) => `Looking at the photos: ${done.toString()} of ${of.toString()}`, writes: 'Claude is working it out on two of them. This takes the longest',
   },

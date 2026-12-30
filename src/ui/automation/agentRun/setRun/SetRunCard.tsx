@@ -41,7 +41,7 @@ export function SetRunCard({ job }: { readonly job: SetRunJob }) {
   return <section aria-label={COPY.region} aria-busy={show === 'working'} data-set-run-card={show} className="grid min-w-0 grid-cols-1 gap-3 rounded-panel bg-panel-raised p-3 animate-pop-in">
     {show === 'card' ? <>
       <p data-set-run-title="true" className={`${LINE} font-medium`}>{titleOf(job.work)(job.photos.length, project)}</p>
-      <p className={LINE}>{COPY.goes}</p>
+      <p className={LINE}>{job.work === 'once' ? COPY.once.goes : COPY.goes}</p>
       <p data-set-run-price="true" className={LINE}>{isUnderWay ? COPY.again : job.work === 'once' ? COPY.once.price(job.photos.length) : COPY.price(job.photos.length, atOnceHere())}</p>
       {replaces === null ? null : <p data-set-run-replaces="true" className={LINE}>{COPY.replaces(replaces)}</p>}
       {job.leftOut > 0 ? <p className={NOTE}>{COPY.leftOut(job.leftOut)}</p> : null}
