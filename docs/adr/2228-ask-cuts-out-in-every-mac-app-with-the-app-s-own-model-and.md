@@ -1,4 +1,4 @@
-# Ask cuts out in every Mac app, with the app's own model and engine, offered once a wish needs them
+# ADR 2228 — Ask cuts out in every Mac app, with the app's own model and engine, offered once a wish needs them
 
 Decided by the lane `cutterforall`, 30 December 2026, on the owner's page of that night.
 

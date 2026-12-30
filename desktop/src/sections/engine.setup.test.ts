@@ -149,7 +149,8 @@ describe('picturesInUse', () => {
     });
     const files = new Map([['engine-preferences.json', JSON.stringify(preferences)]]);
     const askPictures = vi.fn<(question: string) => Promise<DesktopPicturesInUse>>(async () => report([]));
-    const created = createSection(context(), { setup: { ...setupDeps(), resourcesPath: userData, isNative: async () => true,
+    // Never the real port: an app that is open on this Mac holds it.
+    const created = createSection(context(), { isListening: async () => false, setup: { ...setupDeps(), resourcesPath: userData, isNative: async () => true,
       exec: async (file, args) => (file === agy && args[0] === '--version' ? version() : ''),
       keys: { list: async () => Object.keys(keys) as never, get: async provider => keys[provider] ?? null },
       readText: path => files.get(nodePath.basename(path)) ?? null, writeAtomic: async (path, text) => { files.set(nodePath.basename(path), text); } } });
@@ -240,7 +241,7 @@ describe('keysInUse', () => {
     forked.fork.mockClear().mockImplementation(() => { queueMicrotask(() => child.emit('spawn')); return child; });
     let preferences = JSON.stringify({ planner: 'openai', keyUse: { openai: true, gemini: false }, pictures: 'none' });
     const stored = new Map([['openai', 'synthetic-invalid-openai']]);
-    const created = createSection(context(), { setup: { ...setupDeps(), resourcesPath: userData,
+    const created = createSection(context(), { isListening: async () => false, setup: { ...setupDeps(), resourcesPath: userData,
       readText: path => (path.endsWith('engine-preferences.json') ? preferences : null),
       keys: { list: async () => [...stored.keys()] as never, get: async provider => stored.get(provider) ?? null } } });
     const ask = async (channel: 'engine.setup' | 'engine.start') => DESKTOP_CHANNELS[channel].response(await (created.handlers[channel] as unknown as (request: null) => Promise<unknown>)(null));

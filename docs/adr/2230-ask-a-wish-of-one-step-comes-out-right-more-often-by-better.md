@@ -1,4 +1,4 @@
-# Ask: a wish of one step comes out right more often, by better tools
+# ADR 2230 — Ask: a wish of one step comes out right more often, by better tools
 
 Status: draft. Lane onestep, 30 December 2026. Off: only in the Mac app started with `--program-box`.
 

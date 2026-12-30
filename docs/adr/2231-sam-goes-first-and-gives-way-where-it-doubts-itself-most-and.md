@@ -1,4 +1,4 @@
-# SAM goes first and gives way where it doubts itself most, and the measuring runners have it too
+# ADR 2231 — SAM goes first and gives way where it doubts itself most, and the measuring runners have it too
 
 Status: accepted, lane samroad, 30 December 2026. Goes with
 [SAM says which thing is cut out](2209-sam-says-which-thing-is-cut-out-the-free-finder-says-where.md).

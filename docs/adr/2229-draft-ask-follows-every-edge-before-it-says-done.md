@@ -1,4 +1,4 @@
-# Draft: Ask follows every edge before it says done
+# ADR 2229 — Draft: Ask follows every edge before it says done
 
 Status: draft, lane lastlook, 30 December 2026. Decided by the lane, for the item "Ask does not say done over a result with a small visible fault". In the app wherever the road of Ask looks at a finished picture (`askRoad/road.ts`); the second look at plain answers (`askLook/again.ts`) is as it was.
 
