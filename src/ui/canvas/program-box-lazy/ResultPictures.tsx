@@ -31,7 +31,7 @@ function Small({ label, load }: { readonly label: string; readonly load: () => P
 export function ResultPictures({ files, results }: { readonly files: readonly File[]; readonly results: readonly ProgramBoxResult[] }) {
   const pictures = results.filter((one): one is PictureResult => one.kind === 'picture').slice(0, MOST);
   if (pictures.length === 0) return null;
-  const photos = files.filter(isPhotoFile), comesFrom = sourcesOf(results.map(({ name }) => name), photos.map(({ name }) => name));
+  const photos = files.filter(isPhotoFile), comesFrom = sourcesOf(results, photos.map(({ name }) => name));
   return (
     <ul className="grid gap-2">
       {pictures.map((picture) => {

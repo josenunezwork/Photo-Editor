@@ -82,7 +82,7 @@ const taskFor = (seen: Seen, wish: AskWish, answers: NonNullable<ProgramTask['an
 
 /** The chosen file each result was made from; null for a layer, a list, and a picture made of several. */
 const fromWhich = ({ over, results }: Pick<Result, 'over' | 'results'>): (string | null)[] => {
-  const from = sourcesOf(results.map(({ name }) => name), (over ?? []).map(({ name }) => name), { anyKind: true });
+  const from = sourcesOf(results, (over ?? []).map(({ name }) => name), { anyKind: true });
   return results.map(one => (one.kind === 'layer' ? null : one.kind === 'move' ? one.from : from(one.name) ?? null));
 };
 

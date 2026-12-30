@@ -70,7 +70,7 @@ export function programLive(send: (event: AskLiveEvent) => void, { allFiles, fil
     reads(place) { send({ kind: 'touching', places: [place] }); },
     leavesOut(names) { send({ kind: 'went back', why: COPY.leavesOut(names.length) }); },
     made({ results }, isElsewhere = false) {
-      const comesFrom = sourcesOf(results.map(({ name }) => name), files ?? [], { anyKind: true });
+      const comesFrom = sourcesOf(results, files ?? [], { anyKind: true });
       for (const one of results) {
         if (one.kind === 'layer') { const box = isElsewhere ? null : paintedBox(one); send({ kind: 'made', name: one.name, ...(box ? { box } : {}) }); continue; }
         // A list, or a picture made of several, belongs to no single file: it stands under Results.

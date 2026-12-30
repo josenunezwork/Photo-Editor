@@ -1,6 +1,7 @@
 /** Folders of more files than anyone reads one by one, in words: which result comes from which file, files that are alike as a group, and what was left alone. Used in the closed box and around it. */
 import { countNoun } from '@/lib/shell/copyFormat';
 import { oneLine } from './fileNames';
+import { readingsOf, type Made } from './filesInHand';
 import type { ProgramBoxResult } from './programBox';
 
 /** More pictures than this are shown small, forty on a sheet, each with its number. */
@@ -19,16 +20,20 @@ const last = (name: string): string => name.split('/').at(-1)!, bare = (name: st
 const stemOf = (name: string): string => ` ${bare(name).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
 
 /**
- * For each result the given file it comes from: the one whose name stands in its name as whole words, or the only one there is.
- * A name that is a number alone stands in many others (“page-1”): behind other words it counts only when most of such files are met.
+ * For each result the given file it comes from: what the app itself saw the program read for it, where it worked file by file; else the
+ * one whose name stands in its name as whole words, or the only one there is.
+ * A name that is a number alone stands in many others (“page-1”): behind other words it counts only when most of such files are met, and
+ * never against the order in which the files were read: “product-2” may be the second of them and not the file “2”.
  * `anyKind`: a PNG may come from a Photoshop file, too; without it only what can be compared is named.
  */
-export function sourcesOf(made: readonly string[], given: readonly string[], { anyKind = false } = {}): (result: string) => string | null {
+export function sourcesOf(made: readonly Made[], given: readonly string[], { anyKind = false } = {}): (result: string) => string | null {
+  const madeNames = made.map(one => (typeof one === 'string' ? one : one.name)), readings = readingsOf(made, given.filter(isPicture));
   const stems = new Map(given.map(name => [name, stemOf(name)])), numbers = given.filter(name => /^ \d+ $/u.test(stems.get(name)!)), isNumber = new Set(numbers);
   let areNumbered: boolean | null = null;
-  const mostAreMet = (): boolean => { const words = made.map(stemOf); return numbers.filter(name => words.some(one => one.includes(stems.get(name)!))).length * 2 > numbers.length; };
+  const mostAreMet = (): boolean => { const words = madeNames.map(stemOf); return numbers.filter(name => words.some(one => one.includes(stems.get(name)!))).length * 2 > numbers.length; };
+  const namesIn = (words: string, among: readonly string[]): string[] => among.filter((name) => { const stem = stems.get(name)!; return words.includes(stem) && (!isNumber.has(name) || words.startsWith(stem) || (areNumbered ??= mostAreMet())); });
   const namedIn = (result: string, among: readonly string[]): string | null => {
-    const words = stemOf(result), named = among.filter((name) => { const stem = stems.get(name)!; return words.includes(stem) && (!isNumber.has(name) || words.startsWith(stem) || (areNumbered ??= mostAreMet())); });
+    const named = namesIn(stemOf(result), among);
     const [longest] = [...named].sort((a, b) => stems.get(b)!.length - stems.get(a)!.length);
     // “mug red” holds “mug”, too; “cat and dog” is made of both, and so of neither alone.
     if (longest === undefined || !named.every(name => stems.get(longest)!.includes(stems.get(name)!))) return null;
@@ -37,8 +42,19 @@ export function sourcesOf(made: readonly string[], given: readonly string[], { a
   };
   const photoshop = given.filter(name => PHOTOSHOP.test(name)), others = given.filter(name => !PHOTOSHOP.test(name));
   return (result) => {
-    const [like, unlike] = PHOTOSHOP.test(result) ? [photoshop, others] : [others, photoshop];
-    return namedIn(result, like) ?? (anyKind ? namedIn(result, unlike) : null) ?? (like.length === 1 ? like[0]! : null);
+    const [like, unlike] = PHOTOSHOP.test(result) ? [photoshop, others] : [others, photoshop], reading = readings.get(result);
+    if (reading?.sure && (anyKind || like.includes(reading.sure))) {
+      const words = namesIn(stemOf(result), given).filter(name => !isNumber.has(name));
+      // Its name tells of another file: nobody can say which of the two is right.
+      return words.length === 0 || words.includes(reading.sure) ? reading.sure : null;
+    }
+    if (reading?.likely && (anyKind || like.includes(reading.likely))) {
+      const { likely } = reading, words = namesIn(stemOf(result), given);
+      if (words.includes(likely) && (!isNumber.has(likely) || stemOf(result).startsWith(stems.get(likely)!)) && !words.some(name => name !== likely && stems.get(name)!.includes(stems.get(likely)!))) return likely;
+    }
+    const named = namedIn(result, like) ?? (anyKind ? namedIn(result, unlike) : null);
+    if (named !== null) return reading?.speaksAgainst(named, isNumber) ? null : named;
+    return like.length === 1 ? like[0]! : null;
   };
 }
 export const sourceOf = (result: string, given: readonly string[]): string | null => sourcesOf([result], given)(result);
@@ -70,7 +86,7 @@ export function movesInWords(moves: readonly Move[]): string[] {
 
 /** The given files that results came from. */
 export function touchedBy(results: readonly ProgramBoxResult[], given: readonly string[]): ReadonlySet<string> {
-  const from = sourcesOf(results.map(({ name }) => name), given, { anyKind: true });
+  const from = sourcesOf(results, given, { anyKind: true });
   return new Set(results.flatMap(one => (one.kind === 'layer' ? [] : [one.kind === 'move' ? one.from : from(one.name) ?? ''])));
 }
 

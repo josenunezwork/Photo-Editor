@@ -17,7 +17,7 @@ const whyOf = (step: Step | null): string => (step ? step.tool === 'cutOut' ? `$
 export function withoutThem(outcome: ProgramBoxOutcome, files: readonly string[], without: Without): ProgramBoxOutcome | null {
   const { answer, results } = outcome, photos = files.filter(isPicture);
   if (answer?.did !== 'done' || !without.size || without.has('')) return null;
-  const from = sourcesOf(results.map(({ name }) => name), photos), left = results.filter((one) => { const source = 'from' in one && typeof one.from === 'string' ? one.from : from(one.name); return source !== null && !without.has(source); });
+  const from = sourcesOf(results, photos), left = results.filter((one) => { const source = 'from' in one && typeof one.from === 'string' ? one.from : from(one.name); return source !== null && !without.has(source); });
   if (!left.some(({ kind }) => kind === 'picture')) return null;
   const done = new Set(left.map(({ name }) => from(name))).size, named = [...without].map(([name, step]) => `${name}, because ${whyOf(step)}`).join('; ');
   return { ...outcome, results: left, answer: { ...answer, say: `Done for ${countNoun(done, 'photo')}. Not done: ${named}. ${without.size === 1 ? 'That photo is as it was. Ask for it' : 'Those photos are as they were. Ask for them'} alone, or cut the thing out there with Quick Selection (Q).` } };
@@ -29,7 +29,7 @@ const stem = (name: string): string => name.split('/').at(-1)!.replace(/\.[^.]*$
 export function unmadeIn(wish: string, files: readonly string[], { answer, results }: ProgramBoxOutcome, isAgain = false): Looked[] {
   const photos = files.filter(isPicture), pictures = results.filter(({ kind }) => kind === 'picture');
   if (photos.length < 3 || !ALL.test(wish) || answer?.did !== 'done') return [];
-  const from = sourcesOf(pictures.map(({ name }) => name), photos), made = new Set(pictures.map(({ name }) => from(name)));
+  const from = sourcesOf(pictures, photos), made = new Set(pictures.map(({ name }) => from(name)));
   // One sheet of them all, or a few that were picked: then it was not one for each.
   if ((made.size * 2 <= photos.length && !isAgain) || made.has(null)) return [];
   return photos.filter((name) => !made.has(name) && !answer.say.includes(stem(name))).map((name) => ({ name, doubts: [{ place: null, why: 'Nothing was made of this photo.', isMissed: true }], close: { places: [], isPair: false, ground: null } }));

@@ -111,8 +111,9 @@ export type ProgramBoxResultHead =
 /**
  * `packed`: a picture the app holds as the file it will be saved as, because a hundred photos do not fit into the memory as
  * pixels; then `bytes` is empty. `same`: the given photo whose pixels it has, one for one.
+ * `read`: the given files the program asked for since the result before this one, as the app saw it.
  */
-export type ProgramBoxResult = ProgramBoxResultHead & { readonly bytes: Uint8Array; readonly packed?: { readonly file: Blob; readonly same: string | null } };
+export type ProgramBoxResult = ProgramBoxResultHead & { readonly bytes: Uint8Array; readonly read?: readonly string[]; readonly packed?: { readonly file: Blob; readonly same: string | null } };
 
 /** What a program says at its end. `value` is the bare answer to a question, whatever JSON it is. */
 export interface ProgramBoxAnswer { readonly did: 'done' | 'ask' | 'refuse'; readonly say: string; readonly value: unknown }
