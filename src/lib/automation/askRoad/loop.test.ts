@@ -65,6 +65,13 @@ describe('the loop of a wish with several steps', () => {
     expect([...outcome.results[0]!.bytes]).toEqual([...AGAIN.results[0]!.bytes]);
   });
 
+  it('makes a saved picture anew when the writer of the next step says that it is bad, and believes that once', async () => {
+    const bad = (say: string): ProgramBoxOutcome => ({ printed: '', results: [], answer: { did: 'refuse', say: `BACK: ${say}`, value: null } }), { mine, ran, write } = job({ cut: CUT, bad: bad('the lid is cut off'), better: BETTER, again: AGAIN }, ['cut', 'bad', 'KEEP', 'better', 'again']), { record } = await takeLoop(mine);
+    expect(ran.map(({ files, program }) => [program.trim(), files])).toEqual([['cut', ['a.jpg']], ['bad', ['jar.png']], ['better', ['a.jpg']], ['again', ['jar whole.png']]]);
+    expect([promptOf(write, 1).includes('BACK: what is wrong'), promptOf(write, 3).includes('somebody saw: the lid is cut off'), promptOf(write, 4).includes('BACK: what is wrong')]).toEqual([true, true, false]);
+    expect([record!.end!.is, record!.steps.map(({ kind }) => kind)]).toEqual(['whole', ['work', 'return', 'work', 'work']]);
+  });
+
   it('says what is missing when the end is not whole', async () => {
     const small = shown('jar.png', block(50, WHITE)), { mine } = job({ cut: CUT, lay: small }, ['cut', 'lay', 'KEEP', 'KEEP', 'KEEP']), { outcome, record } = await takeLoop(mine);
     expect(record!.end!.is).toBe('part');

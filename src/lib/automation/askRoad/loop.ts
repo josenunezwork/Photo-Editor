@@ -46,6 +46,9 @@ const listOf = (goals: readonly Goal[], numbers: readonly number[]): string => n
 const SAVE = 'Save what the next step goes on from, with `savePicture`, as .png and in full size: a thing that gets a new ground or another place, alone, as `cutOut` gave it, on clear ground, each thing in a picture of its own with a name that says which it is; what keeps the ground of its photo, as the whole photo with this change. Also save what you leave as it is and what a later step needs. Nothing else: no new ground, no shadow, no words, no frame, no other size. `answer` says in one sentence what is saved.';
 const GO_ON = 'Earlier steps are made, looked at and saved, and their pictures are among the files. Go on from them; make nothing of them anew. One that shows a thing alone on clear ground is what `cutOut` gives: `const jar = await readPicture(\'jar.png\')`, then `stand(jar, {centerX, foot, height})` and `shadow`. It has the size it had in the photo: in a picture of a named size give a height, as large as the guide says and `tallest(jar)` allows. No `cutOut`, `recolor`, `turn` or `clear` of it again.';
 const DONE = 'Done already, and seen in these pictures. Whatever they asked for here is no longer to be done, and what you still see is what stays:';
+/** What a writer says who will not go on from a saved picture. */
+const BACK = /^\s*BACK:\s*/u;
+const GO_BACK = 'Look at the saved pictures first. When one is plainly bad (a part of the thing is missing or cut straight off, a piece of something else sticks to it), nothing you lay around it helps: then the program is only `answer({did: \'refuse\', say: \'BACK: what is wrong with which picture\'})`, and it is made anew. This can be said once; a small flaw at an edge is no reason.';
 const ALREADY = 'What was to go is gone from the saved pictures, and somebody has looked at them. What you still see is what stays. Lay the saved pictures out as they are.';
 
 const SPOILED = {
@@ -60,6 +63,7 @@ const timesOf = ({ steps }: AskRecord, kind: 'work' | 'return', goal: number): n
 /** The goals of the next step: not true yet, and tried no more often than the work went back for them. */
 const dueIn = (record: AskRecord): number[] | null => openGoals(record).find((all) => all.some((n) => timesOf(record, 'work', n) <= timesOf(record, 'return', n))) ?? null;
 
+const mayGoBack = ({ left, steps }: AskRecord): boolean => left.steps >= 2 && !steps.some(({ kind }) => kind === 'return');
 /** What the writer is told of its step, beside the whole wish. */
 function stepWords(record: AskRecord, now: readonly number[]): string {
   const { goals, steps } = record, { holds } = stateOf(record), { turn } = goals[now[0]!]!, all = goals.map((_, n) => n).filter((n) => !now.includes(n)), saved = savedIn(record);
@@ -71,6 +75,7 @@ function stepWords(record: AskRecord, now: readonly number[]): string {
     missed.length ? `This could not be done. Leave it as it is, and let \`answer\` say so:\n${missed.map((n) => `- ${goals[n]!.what} (${whyNot(record, n)})`).join('\n')}` : '',
     `Your program makes ${later.length ? 'only this now, and makes it well' : 'the rest, and only this'}:\n${listOf(goals, now)}`,
     before ? `It was made once before, and at the end somebody saw: ${back.said}\nMake it so that this does not come again. The program of that time, for what was right in it:\n\`\`\`js\n${before.text}\n\`\`\`` : '',
+    saved.length && mayGoBack(record) ? GO_BACK : '',
     later.length ? `A later step makes this, so leave it out:\n${listOf(goals, later)}\n${SAVE}` : 'With it all of the wish is done. `answer` says in one or two sentences what the person gets, the earlier steps with it.',
   ].filter(Boolean).join('\n\n');
 }
@@ -139,6 +144,12 @@ export async function takeLoop(job: LoopJob): Promise<LoopEnd> {
     return { ...end, record: work };
   };
 
+  /** To the state before the step that made a goal; that goal and all after it are made anew. */
+  const goBack = (goal: number, why: string): Promise<void> => {
+    const { made: first = null } = work.steps.find((one) => one.made !== null && one.goals.includes(goal)) ?? {}, to = first === null ? 0 : stateOf(work, first).from ?? 0;
+    return save(withStep(goneBack(work, to), { kind: 'return', text: to.toString(), went: 'good', said: why, goals: goals.flatMap((one, n) => (one.turn >= goals[goal]!.turn ? [n] : [])), spent: NOTHING_SPENT }));
+  };
+
   for (;;) {
     const now = dueIn(work), from = Date.now(), before = { usd: paid.usd, guessUsd: guessed(memory), pictures: paid.pictures };
     if (!now || work.left.steps <= 0 || work.left.ms <= 0) return finish();
@@ -169,7 +180,9 @@ export async function takeLoop(job: LoopJob): Promise<LoopEnd> {
     }
     const { answer, results } = end.outcome, shown = results.filter(isShown);
     if (answer?.did !== 'done' || (!isLast && !shown.length)) {
-      await failed(answer?.say.trim() || 'It gave nothing to go on from.', end.program);
+      const said = answer?.say.trim() ?? '', last = goals.map((goal, n) => goal.turn < turn && state.holds[n]!.is === 'yes').lastIndexOf(true);
+      if (BACK.test(said) && last >= 0 && mayGoBack(work)) { await goBack(goals.findIndex((goal) => goal.turn === goals[last]!.turn), said.replace(BACK, '')); continue; }
+      await failed(said.replace(BACK, '') || 'It gave nothing to go on from.', end.program);
       // What it asks, or says when there is nothing to go on from, is the answer.
       if (!ends.length && (answer?.did === 'ask' || !canGoOn)) return { ...end, record: work };
       continue;
@@ -190,8 +203,7 @@ export async function takeLoop(job: LoopJob): Promise<LoopEnd> {
     ends.push({ end, state: work.now });
     // A goal of an earlier step that does not hold in the end comes from that step: no other layout cures it. A remark on an edge does not send the work back: that edge was looked at when it was saved, and is told.
     const cause = marks.find(({ goal }) => goals[goal]!.turn < turn);
-    if (!cause || ends.length > 1 || work.left.steps < 2 || paid.isRefused) return finish();
-    const made0 = work.steps.find((one) => one.made !== null && one.goals.includes(cause.goal))?.made, to = made0 === undefined || made0 === null ? 0 : stateOf(work, made0).from ?? 0;
-    await save(withStep(goneBack(work, to), { kind: 'return', text: to.toString(), went: 'good', said: cause.why, goals: goals.flatMap((one, n) => (one.turn >= goals[cause.goal]!.turn ? [n] : [])), spent: NOTHING_SPENT }));
+    if (!cause || ends.length > 1 || !mayGoBack(work) || paid.isRefused) return finish();
+    await goBack(cause.goal, cause.why);
   }
 }

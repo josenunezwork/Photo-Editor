@@ -41,7 +41,8 @@ export async function openBox(): Promise<{ readonly port: ProgramBoxPort; close(
   await ready;
   const call = (op: number, frame: Uint8Array): Promise<Answer> => new Promise((resolve) => { waiting = resolve; child.stdin.write(packed(op, frame)); });
   return {
-    port: { start: (frame) => call(BOX_OPS.start, frame), step: (frame) => call(BOX_OPS.step, frame), end: () => { tell({ frame: null, failed: 'cancelled' }); child.stdin.write(packed(BOX_OPS.end)); } },
+    // On a full machine its page may not open at the first try.
+    port: { start: async (frame) => { const first = await call(BOX_OPS.start, frame); return first.failed === 'unavailable' ? call(BOX_OPS.start, frame) : first; }, step: (frame) => call(BOX_OPS.step, frame), end: () => { tell({ frame: null, failed: 'cancelled' }); child.stdin.write(packed(BOX_OPS.end)); } },
     close: () => { child.stdin.end(); child.once('exit', () => rmSync(folder, { recursive: true, force: true })); setTimeout(() => child.kill('SIGKILL'), 3000).unref(); },
   };
 }
