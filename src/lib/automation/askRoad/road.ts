@@ -247,8 +247,8 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
       },
     });
   } catch (error) {
-    // Never an end without a word: what stood in the way, and the way on.
-    const isOver = !judged.length && !signal.aborted && ((error instanceof ProgramBoxError && error.code === 'program') || (error instanceof WriterError && (error.code === 'not-kept' || error.code === 'no-program'))), why = isOver ? cannotClear(memory) ?? endInWords(memory, canPaint) : null;
+    // Never an end without a word: what stood in the way, and the way on. A step of several is no end: the loop goes another way (loop.ts).
+    const isOver = task.stage === undefined && !judged.length && !signal.aborted && ((error instanceof ProgramBoxError && error.code === 'program') || (error instanceof WriterError && (error.code === 'not-kept' || error.code === 'no-program'))), why = isOver ? cannotClear(memory) ?? endInWords(memory, canPaint) : null;
     if (why) return { program, outcome: { answer: { did: 'refuse', say: why, value: null }, printed: '', results: [] }, doubts: [], looks: [], memory };
     // What was good is not lost with a mend that failed.
     if (!judged.length || signal.aborted || !(error instanceof ProgramBoxError || error instanceof WriterError || error instanceof NoAnswer)) throw error;
