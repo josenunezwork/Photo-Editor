@@ -72,6 +72,16 @@ export function talkClaude({ asker, desk, effort, env, purse }: Omit<AskOptions,
   };
 }
 
+/** One question over the signed-in `claude` command, words and pictures in the order they are said. No key and no other sign-in goes along. */
+export function eyeByCommand(desk: string, signal: AbortSignal, model: 'small' | 'large' = 'large', effort = 'low') {
+  let count = 0;
+  mkdirSync(desk, { recursive: true });
+  return async (page: string, said: readonly Said[]): Promise<{ readonly text: string; readonly usd: number }> => {
+    const n = (count += 1).toString(), content = await Promise.all(said.map(async (one, k) => (one.is === 'words' ? { type: 'text', text: one.text } : { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await jpeg(one.pixels, join(desk, `${process.pid.toString()}-eye-${n}-${k.toString()}.jpg`)) } })));
+    return byCommand(MODELS[model].name, page, content, effort, Date.now(), signal, Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'CLAUDE_CONFIG_DIR' && !/ANTHROPIC|KEY|TOKEN|SECRET/u.test(name))));
+  };
+}
+
 function commandSays(command: string, args: readonly string[], given: string, signal: AbortSignal, env = process.env): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'inherit'], signal, env });
@@ -83,8 +93,8 @@ function commandSays(command: string, args: readonly string[], given: string, si
   });
 }
 
-async function byCommand(model: string, page: string, content: unknown, effort: string, from: number, signal: AbortSignal): Promise<ModelAnswer> {
-  const out = await commandSays('claude', ['-p', '--model', model, '--effort', effort, '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--system-prompt', page, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], `${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`, signal, page.length < PAGE_WORTH_KEEPING ? { ...process.env, DISABLE_PROMPT_CACHING: '1' } : process.env);
+async function byCommand(model: string, page: string, content: unknown, effort: string, from: number, signal: AbortSignal, env = process.env): Promise<ModelAnswer> {
+  const out = await commandSays('claude', ['-p', '--model', model, '--effort', effort, '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--system-prompt', page, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], `${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`, signal, page.length < PAGE_WORTH_KEEPING ? { ...env, DISABLE_PROMPT_CACHING: '1' } : env);
   const last = out.split('\n').filter((line) => line.includes('"type":"result"')).map((line) => JSON.parse(line) as { is_error?: boolean; result?: string; total_cost_usd?: number }).at(-1);
   if (!last || last.is_error || typeof last.result !== 'string') throw new NoAnswer(`claude gave no answer${last?.result ? `: ${last.result.slice(0, 200)}` : ''}.`);
   return { text: last.result, usd: last.total_cost_usd ?? 0, ms: Date.now() - from };

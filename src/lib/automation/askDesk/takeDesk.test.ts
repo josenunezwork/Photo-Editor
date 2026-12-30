@@ -53,6 +53,16 @@ describe('the desk', () => {
     expect(wordsOf(heard[4]!.at(-1))).toContain('nothing a person sees was changed');
     expect(end.outcome.answer).toMatchObject({ did: 'ask', say: 'How dark?' });
   });
+  it('asks the large model only about what the small one lets pass, and sends back what that one finds', async () => {
+    const asked: string[] = [], wick = '{"faults":[{"piece":1,"at":[0,0,500,500],"why":"The wick is red"}]}', says = ['{"faults":[{"piece":1,"at":[0,0,500,500],"why":"A rim"}]}', '{"faults":[]}', wick, '{"faults":[]}', '{"faults":[]}'];
+    let level = 150;
+    const again = [call('run', { program: 'x', look: [{ of: 'result' }] }), call('finish', done)], { heard, task: one } = task([...again, ...again, ...again], (_text, desk) => { for (const result of picture('result', 1, flat(level -= 20, 40))) desk.onResult(result); });
+    const end = await takeDesk({ ...one, freshEye: (_page, _said, size) => { asked.push(size); return Promise.resolve({ text: says.shift()!, usd: 0 }); } });
+    expect(asked).toEqual(['small', 'small', 'large', 'small', 'large']);
+    expect(wordsOf(heard[2]!.at(-1))).toContain('A rim');
+    expect(wordsOf(heard[4]!.at(-1))).toContain('The wick is red');
+    expect(end.looks).toEqual([]);
+  });
   it('gives the best state, and says so, when the money is used up', async () => {
     const more = Array.from({ length: 9 }, () => call('run', { program: 'x' })), { task: one } = task(more, (_text, desk) => { for (const result of picture('result', 1, flat(120, 60))) desk.onResult(result); }, { usd: 0.05, ms: 60_000 });
     const end = await takeDesk(one);

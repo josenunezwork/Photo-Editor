@@ -24,8 +24,8 @@ export interface DeskTask extends DeskJob {
   readonly limits: DeskLimits;
   /** Measures what is handed over: in the app away from the window. */
   readonly eyes?: LookPort;
-  /** One question to somebody who did not make it (freshEye.ts). Our own conversation asks its own model; without it the closer look of the road is taken. */
-  readonly freshEye?: (page: string, said: readonly Said[]) => Promise<{ readonly text: string; readonly usd: number }>;
+  /** One question to somebody who did not make it (freshEye.ts). The small model is asked each time; what it lets pass the large one sees, too, which finds twice as much for seventeen times the price. Without this the closer look of the road is taken. */
+  readonly freshEye?: (page: string, said: readonly Said[], size: 'small' | 'large') => Promise<{ readonly text: string; readonly usd: number }>;
   /** What the road before found and why it did not end well, in words. */
   readonly handed?: string;
   /** Each turn in a line, for a record. */
@@ -46,7 +46,7 @@ export const DESK_TOOLS: readonly Tool[] = [
 export const saidOf = (reply: DeskReply): Said[] => [...(reply.words ? [{ is: 'words', text: reply.words } as const] : []), ...reply.pictures.flatMap(({ pixels, shows }: Shown): Said[] => [{ is: 'words', text: shows }, { is: 'picture', pixels }])];
 const MOST_TURNS = 80, EARLY = 0.7, LATE = 0.88, WORDLESS = 2;
 /** What is not right goes back while so little of the money and time is used, and so often at most. */
-const ROOM = 0.6, MOST_BACK = 3, MOST_NO = 2, MOST_LOOKED_AT = 4, MOST_CLOSE = 4;
+const /** Looks by the large model, for one request, and up to which share of the money. */ MOST_STRICT = 2, STRICT_ROOM = 0.75, ROOM = 0.6, MOST_BACK = 3, MOST_NO = 2, MOST_LOOKED_AT = 4, MOST_CLOSE = 4;
 /** What is not what they asked for weighs more than a bad place in it. */
 const weightOf = ({ isMissed, place }: Doubt): number => (place && !isMissed ? 1 : 2);
 const boxText = ({ bottom, left, right, top }: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }): string => `[${[left, top, right, bottom].map(Math.round).join(', ')}]`;
@@ -75,7 +75,7 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
   /** All that was handed in to be finished, for the best of it. */
   const tried: { readonly outcome: ProgramBoxOutcome; readonly told: readonly Doubt[]; readonly weight: number }[] = [];
   /** The pictures that were sent back last, as they were then. */
-  let sent: readonly unknown[] = [], /** It went back once for nothing but its own remark: that is enough. */ wasOwnWord = false;
+  let strict = 0, sent: readonly unknown[] = [], /** It went back once for nothing but its own remark: that is enough. */ wasOwnWord = false;
   const share = (): number => Math.max(usd / limits.usd, (Date.now() - from) / limits.ms);
 
   /** The kept pictures as files. */
@@ -106,10 +106,10 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     return endOf(outcomeOf(resultsOf(pictures), 'done', 'This is the best state it had when the work was ended.'), [{ place: null, why: 'The work was ended before it was finished, so nobody has checked this state to its end.' }], true);
   };
 
-  const lookFresh = async (one: Finished, eye: NonNullable<DeskTask['freshEye']>): Promise<{ readonly looked: Pick<Looked, 'doubts' | 'name'> }> => {
+  const lookFresh = async (one: Finished, eye: NonNullable<DeskTask['freshEye']>, size: 'small' | 'large'): Promise<{ readonly looked: Pick<Looked, 'doubts' | 'name'> }> => {
     const { read, said } = eyeAsk(wish, one);
     // Without an answer nobody has looked: the result is not lost with it.
-    const text = await eye(EYE_PAGE, said).then((got) => { usd += got.usd; return got.text; }, (error: unknown) => { if (signal.aborted || !(error instanceof NoAnswer)) throw error; return ''; });
+    const text = await eye(EYE_PAGE, said, size).then((got) => { usd += got.usd; return got.text; }, (error: unknown) => { if (signal.aborted || !(error instanceof NoAnswer)) throw error; return ''; });
     return { looked: { name: one.name, doubts: read(text) } };
   };
   /** Hands over, or says once what a script found. */
@@ -128,7 +128,9 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     // Looked at already, and nobody pays for that twice.
     if (isSame && last) { const best = tried.reduce((one, other) => (other.weight <= one.weight ? other : one)); return endOf(best.outcome, best.told); }
     const outcome = outcomeOf(results, 'done', words), { faults, finished, given } = await faultsIn(outcome, { wish, files, photo, lists, memory, compare: (...all) => eyes.compare(all, signal) }), never = faults.find((one) => one.never), canGoBack = !isLast && backs < MOST_BACK && share() < ROOM;
-    const looked = never ? [] : await Promise.all(finished.slice(0, MOST_LOOKED_AT).map((one) => (freshEye ? lookFresh(one, freshEye) : eyes.over({ wish, one, known: one.known, pictures: finished.length, given, canMend: false }, small, large, signal))));
+    const looked = never ? [] : await Promise.all(finished.slice(0, MOST_LOOKED_AT).map((one) => (freshEye ? lookFresh(one, freshEye, 'small') : eyes.over({ wish, one, known: one.known, pictures: finished.length, given, canMend: false }, small, large, signal))));
+    // What passes the small one is looked at once more before it goes out, while there is money for it.
+    if (freshEye && !never && !faults.length && finished.length <= MOST_STRICT && strict < MOST_STRICT && share() < STRICT_ROOM && !looked.some(({ looked: { doubts } }) => doubts?.length)) { strict += finished.length; looked.push(...await Promise.all(finished.map((one) => lookFresh(one, freshEye, 'large')))); }
     const seen = looked.flatMap(({ looked: { doubts, name } }) => (doubts ?? []).map((one) => ({ name, one }))), told: Doubt[] = [...faults.map(({ why }) => ({ place: null, why })), ...seen.map(({ one }) => one), ...(left ? [{ place: null, why: left }] : [])];
     onTurn?.(`  handed in: ${told.map(({ place, why }) => `${place ? `${boxText(place.box)} ` : ''}${why}`).join(' | ').slice(0, 900) || 'nothing found'}`);
     // Its own remarks do not weigh: who says honestly what is not perfect would lose against who says nothing.
@@ -186,7 +188,7 @@ export const lineOf = (blocks: readonly Block[]): string => `${textIn(blocks).re
 
 export async function takeDesk(task: DeskTask): Promise<DeskEnd> {
   const { model, onTurn, page, signal, talk } = task;
-  const freshEye: DeskTask['freshEye'] = async (eyePage, said) => { const { blocks, usd } = await talk({ page: eyePage, tools: [], turns: [{ by: 'desk', said, replies: [] }], model }, signal); return { text: textIn(blocks), usd }; };
+  const freshEye: DeskTask['freshEye'] = async (eyePage, said, size) => { const { blocks, usd } = await talk({ page: eyePage, tools: [], turns: [{ by: 'desk', said, replies: [] }], model: size }, signal); return { text: textIn(blocks), usd }; };
   const desk = await atDesk({ freshEye, ...task });
   let turns: readonly Turn[] = [{ by: 'desk', replies: [], said: desk.first }], wordless = 0;
   for (let count = 0; count < MOST_TURNS; count += 1) {

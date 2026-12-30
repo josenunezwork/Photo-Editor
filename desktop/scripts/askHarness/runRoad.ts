@@ -51,7 +51,7 @@ import { openBox } from './boxPort';
 import { takeDeskByCommand } from './deskByCommand';
 import { factsOf } from './wishFolder';
 import { fillHere } from './fillHere';
-import { answersIn, askClaude, localTools, paintBy, takeSecrets, talkClaude } from './chainPorts';
+import { answersIn, askClaude, eyeByCommand, localTools, paintBy, takeSecrets, talkClaude } from './chainPorts';
 import { openMadeTruth, PLAYED_SORTS, playedPainter, savedFirst, type PlayedReply } from './playedPainter';
 import { Purse } from './purse';
 import { openShellModels } from './shellModels';
@@ -199,7 +199,7 @@ await Promise.all(list.map(async (id) => {
       }); },
     };
     const runDesk: Parameters<typeof takeDesk>[0]['run'] = (program, still, kept) => { passes += 1; written += 1; writeFileSync(join(desk, `program-${written.toString()}.js`), program); return inTurn(() => timed(() => runProgramInBox(box.port, { folder: { files: [...files, ...kept.names], open: null }, program, tools: still, readFile: (name) => { const own = kept.read(name); return own ? Promise.resolve(own) : readFile(name); }, readFacts: (name) => factsOf(join(home, 'in'), name), pack: (one) => { kept.onResult(one); return Promise.resolve(one); } }, signal))); };
-    const deskTask = { ...road, run: runDesk, photo: (name) => photo(name), page: deskPage(readFileSync(join(KIT, '../../askDesk/DESK.md'), 'utf8'), page, Boolean(drawn ?? playing ?? painter)), limits: { usd: Number(args['desk-usd']), ms: (Number(args.minutes) - 0.5) * 60_000 }, onTurn: note }, toDesk = (): ReturnType<typeof takeDesk> => (talk ? takeDesk({ ...deskTask, model: talks as 'small' | 'large', talk }) : takeDeskByCommand(deskTask, { model: talks, effort: args.effort, desk: join(desk, 'views') }));
+    const deskTask = { ...road, run: runDesk, photo: (name) => photo(name), page: deskPage(readFileSync(join(KIT, '../../askDesk/DESK.md'), 'utf8'), page, Boolean(drawn ?? playing ?? painter)), limits: { usd: Number(args['desk-usd']), ms: (Number(args.minutes) - 0.5) * 60_000 }, onTurn: note, freshEye: ((small, large): NonNullable<Parameters<typeof takeDesk>[0]['freshEye']> => (eyePage, said, size) => (size === 'large' ? large(eyePage, said) : small(eyePage, said)))(talk ? async (eyePage, said) => { const { blocks, usd } = await talk({ page: eyePage, tools: [], turns: [{ by: 'desk', said, replies: [] }], model: 'small' }, signal); return { text: blocks.map((one) => (one.type === 'text' && typeof one.text === 'string' ? one.text : '')).join(''), usd }; } : eyeByCommand(join(desk, 'views'), signal, 'small'), eyeByCommand(join(desk, 'views'), signal)) }, toDesk = (): ReturnType<typeof takeDesk> => (talk ? takeDesk({ ...deskTask, model: talks as 'small' | 'large', talk }) : takeDeskByCommand(deskTask, { model: talks, effort: args.effort, desk: join(desk, 'views') }));
     const end = talker ? await toDesk().then((one) => { note(`the desk: ${one.turns.toString()} turns, $${one.usd.toFixed(4)}${one.isCutOff ? ', cut off' : ''}`); return one; }) : args['stages-after'] ? await takeOneFirst(road) : args.stages ? await takeLoop(road) : await takeRoad({ ...road, run: (program, still) => road.run(program, still, files) });
     await keep(end.outcome, desk);
     answered = end.outcome.answer?.say ?? '';
