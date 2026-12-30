@@ -36,3 +36,34 @@ export function slopeOf(letters: readonly { readonly left: number; readonly top:
   const tops = slope(({ top }) => top), feet = slope(({ bottom }) => bottom);
   return Math.abs(tops - feet) < 2.5 && Math.abs(tops + feet) < 24 ? (tops + feet) / 2 : 0;
 }
+
+/** y = a + b · x + c · x² nearest to the points. */
+function curve(points: readonly (readonly [number, number])[]): readonly [number, number, number] {
+  const sum = (power: number, isY = false): number => points.reduce((all, [x, y]) => all + x ** power * (isY ? y : 1), 0), [n, x, xx, xxx, xxxx] = [0, 1, 2, 3, 4].map((power) => sum(power)) as [number, number, number, number, number], [y, xy, xxy] = [0, 1, 2].map((power) => sum(power, true)) as [number, number, number];
+  const three = (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number): number => a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g), all = three(n, x, xx, x, xx, xxx, xx, xxx, xxxx) || 1;
+  return [three(y, x, xx, xy, xx, xxx, xxy, xxx, xxxx) / all, three(n, y, xx, x, xy, xxx, xx, xxy, xxxx) / all, three(n, x, y, x, xx, xy, xx, xxx, xxy) / all];
+}
+/** How one line of letters bends, as on a jar: y = bend · x², x from `middle`, and the degrees it falls there; null where its feet, and its tops if they are all capitals, do not show it plainly. */
+export function bendOf(letters: readonly { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }[], middle: number, isUpper: boolean): { readonly turn: number; readonly bend: number } | null {
+  const tallest = Math.max(...letters.map(({ bottom, top }) => bottom - top)), all = letters.filter(({ bottom, top }) => bottom - top > tallest * 0.5);
+  if (all.length < 5) return null;
+  const line = (at: (one: (typeof all)[number]) => number): readonly number[] | null => {
+    let kept = all.map((one) => [(one.left + one.right) / 2 - middle, at(one)] as const), found: readonly number[] = [];
+    for (let round = 0; round < 4; round += 1) {
+      const far = Math.max(1, ...kept.map(([x]) => Math.abs(x)));
+      const [a, b, c] = curve(kept.map(([x, y]) => [x / far, y]));
+      found = [a, b / far, c / far ** 2];
+      const offs = kept.map(([x, y]) => Math.abs(y - a - found[1]! * x - found[2]! * x * x)), worst = Math.max(...offs);
+      if (worst < Math.max(1.6, tallest * 0.08)) return found;
+      // The tail of a g or a comma is not on the line.
+      if (kept.length < 5 || kept.length <= all.length * 0.6) return null;
+      kept = kept.filter((_, n) => offs[n]! < worst);
+    }
+    return null;
+  };
+  const feet = line(({ bottom }) => bottom), tops = isUpper ? line(({ top }) => top) : feet;
+  if (!feet || !tops) return null;
+  const half = (Math.max(...all.map(({ right }) => right)) - Math.min(...all.map(({ left }) => left))) / 2, bend = (feet[2]! + tops[2]!) / 2;
+  if (Math.abs(bend) * half * half < tallest * 0.04 || Math.abs(feet[2]! - tops[2]!) > Math.abs(bend)) return null;
+  return { bend, turn: Math.atan((feet[1]! + tops[1]!) / 2) / RAD };
+}

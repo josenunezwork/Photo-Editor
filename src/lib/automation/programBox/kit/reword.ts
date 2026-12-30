@@ -2,7 +2,7 @@
 import { encodeLinear, median, SRGB8_TO_LINEAR as LINEAR } from '@/lib/marketplace/color';
 import type { Lettering } from './folder';
 import { checkedPicture, cut, inkBox, readColor, resize, type Box, type Picture } from './pictures';
-import { leanOf, slopeOf } from './leanOf';
+import { bendOf, leanOf, slopeOf } from './leanOf';
 import { linesIn, type Run } from './lineNear';
 import type { Corner } from './straight';
 import { patches, solve, termsAt } from './things';
@@ -35,12 +35,13 @@ function unlike(one: Float32Array, other: Float32Array): number {
 const coverOf = (picture: Picture): Float32Array => { const small = resize(picture, { ...GRID, fit: 'stretch' }); return blurred(Float32Array.from({ length: GRID.width * GRID.height }, (_, p) => small.data[p * 4 + 3]! / 255), GRID.width, GRID.height, 4); };
 
 /** One smooth light through the ground of a place, and how far each of its pixels lies from it. */
-function groundIn({ data, width }: Picture, { bottom, left, right, top }: Box, isNear: (x: number) => boolean): { readonly value: (p: number, c: number) => number; readonly ground: (p: number, c: number) => number; readonly offOf: (p: number) => number; readonly usual: number } {
+function groundIn({ data, width }: Picture, { bottom, left, right, top }: Box, isNear: (x: number, y: number) => boolean): { readonly value: (p: number, c: number) => number; readonly ground: (p: number, c: number) => number; readonly offOf: (p: number) => number; readonly usual: number } {
   const w = right - left, h = bottom - top, value = (p: number, c: number): number => data[((top + Math.floor(p / w)) * width + left + p % w) * 4 + c]!, step = Math.max(1, Math.round(Math.sqrt(w * h / 9000))), places: number[] = [];
-  for (let y = step >> 1; y < h; y += step) for (let x = step >> 1; x < w; x += step) if (isNear(x + left)) places.push(y * w + x);
+  for (let y = step >> 1; y < h; y += step) for (let x = step >> 1; x < w; x += step) if (isNear(x + left, y + top)) places.push(y * w + x);
   const row = (p: number): number[] => termsAt(p % w / w, Math.floor(p / w) / h), start = [0, 1, 2].map((c) => median(places.map((p) => value(p, c))));
   let fits: Float64Array[] = start.map((one) => Float64Array.from([one, 0, 0, 0, 0, 0])), reach = 45, usual = 0;
-  const ground = (p: number, c: number): number => { const terms = row(p), fit = fits[c]!; let sum = 0; for (let i = 0; i < 6; i += 1) sum += terms[i]! * fit[i]!; return held(sum, 0, 255); }, offOf = (p: number): number => Math.max(...[0, 1, 2].map((c) => Math.abs(value(p, c) - ground(p, c))));
+  // Asked for every pixel, so nothing is made anew for it.
+  const ground = (p: number, c: number): number => { const fit = fits[c]!, x = p % w / w, y = Math.floor(p / w) / h; return held(fit[0]! + fit[1]! * x + fit[2]! * y + fit[3]! * x * x + fit[4]! * x * y + fit[5]! * y * y, 0, 255); }, offOf = (p: number): number => Math.max(Math.abs(value(p, 0) - ground(p, 0)), Math.abs(value(p, 1) - ground(p, 1)), Math.abs(value(p, 2) - ground(p, 2)));
   for (let round = 0; round < 7; round += 1) {
     const offs = places.map(offOf), kept = places.filter((_, n) => offs[n]! <= reach);
     if (kept.length < 60) break;
@@ -54,6 +55,16 @@ function groundIn({ data, width }: Picture, { bottom, left, right, top }: Box, i
 const isAllCapitals = (words: string): boolean => /\p{Lu}{3,}/u.test(words) && !/\p{Ll}/u.test(words);
 /** Three plain types are enough to tell which line is meant. */
 const PLAIN = ['Helvetica Neue', 'Times New Roman', 'Arial Narrow'].flatMap((font) => [{ font, bold: false, italic: false }, { font, bold: true, italic: false }]);
+interface Plain { readonly type: Type; readonly isSmall: boolean; readonly line: Picture; readonly cover: Float32Array; readonly long: number }
+const plains = new WeakMap<Letters, { readonly old: string; readonly types: readonly Plain[] }>();
+/** The words in the plain types; they are looked for with these several times. */
+function plainOf(letters: Letters, old: string): readonly Plain[] {
+  const known = plains.get(letters);
+  if (known?.old === old) return known.types;
+  const types = PLAIN.flatMap((look) => { const type = typeOf(letters, look); return (isAllCapitals(old) ? [false, true] : [false]).flatMap((isSmall) => { const line = type && lineOf(type, old, 0, isSmall); return type && line ? [{ type, isSmall, line, cover: coverOf(line), long: line.width / line.height }] : []; }); });
+  plains.set(letters, { old, types });
+  return types;
+}
 /** So far beside the place that was read off the words are looked for. */
 const marginOf = (of: Picture, high: number): number => Math.round(Math.max(high * 1.3, Math.max(of.width, of.height) * 0.035));
 /** Which way the print around this place runs. */
@@ -72,30 +83,36 @@ export function leanAt(of: Picture, [x, y]: Corner, long: number, tall: number):
 /** The words themselves near the place that was read off; the place as it was given where they are not found. */
 function found(of: Picture, said: Box, old: string, letters: Letters, isGoing: boolean): Found {
   // Close by first: farther off the ground is often another one.
-  const high = said.bottom - said.top, close = foundWithin(of, said, old, letters, Math.round(high * 0.6));
-  if (close && close.off < SURE) return close.found;
-  const wide = foundWithin(of, said, old, letters, marginOf(of, high)), best = [close, wide].flatMap((one) => (one ? [one] : [])).sort((one, other) => one.off - other.off)[0];
-  return best && best.off < (isGoing ? SURE : LIKELY) ? best.found : { line: said, beside: [], letters: null };
+  const high = said.bottom - said.top, look = (more: number): ReturnType<typeof foundWithin> => { const one = foundWithin(of, said, old, letters, more), other = one && one.off < 0.4 ? null : foundWithin(of, said, old, letters, more, FAINT); return one && !(other && other.off < one.off) ? one : other; }, close = look(Math.round(high * 0.6));
+  if (close && close.off < SURE) return { ...close.found, off: close.off };
+  const wide = look(marginOf(of, high)), best = [close, wide].flatMap((one) => (one ? [one] : [])).sort((one, other) => one.off - other.off)[0];
+  return best && best.off < (isGoing ? SURE : LIKELY) ? { ...best.found, off: best.off } : { line: said, beside: [], letters: null, off: Infinity };
 }
 /** How unlike the old words a line may be to be taken at once, and at all. */
 const SURE = 0.5, LIKELY = 0.72;
 /** A type farther than this from the old one looks like another print, not like a change of words. */
 const FARTHEST = 0.5;
-function foundWithin(of: Picture, said: Box, old: string, letters: Letters, more: number): { readonly found: Found; readonly off: number } | null {
+/** Less than this share of the farthest from the ground is the soft rim of the letters, or the grain of the ground. */
+const FAINT = 0.36;
+/** The light that a pixel has to be off the ground: at the least so much, and that share of what the plain ink there is off. */
+function strong(offs: ArrayLike<number>, least: number, share: number): number {
+  const ink = Array.from(offs).filter((off) => off > least).sort((a, b) => a - b);
+  return ink.length ? Math.max(least, ink[Math.floor(ink.length * 0.85)]! * share) : least;
+}
+function foundWithin(of: Picture, said: Box, old: string, letters: Letters, more: number, share = 0): { readonly found: Omit<Found, 'off'>; readonly off: number } | null {
   const high = said.bottom - said.top, area: Box = { left: Math.max(0, said.left - more), top: Math.max(0, said.top - more), right: Math.min(of.width, said.right + more), bottom: Math.min(of.height, said.bottom + more) }, w = area.right - area.left, h = area.bottom - area.top;
-  const { offOf, usual } = groundIn(of, area, () => true), least = Math.max(OFF * 1.5, usual * GRAINS), isOff = new Uint8Array(w * h);
-  for (let p = 0; p < isOff.length; p += 1) if (offOf(p) > least) isOff[p] = 1;
-  const isUpper = isAllCapitals(old), many = [...old].filter((one) => one.trim()).length;
-  const types = PLAIN.flatMap((look) => { const type = typeOf(letters, look); return (isUpper ? [false, true] : [false]).flatMap((isSmall) => { const line = type && lineOf(type, old, 0, isSmall); return type && line ? [{ type, isSmall, line, cover: coverOf(line), long: line.width / line.height }] : []; }); });
+  const { offOf, usual } = groundIn(of, area, () => true), offs = Float32Array.from({ length: w * h }, (_, p) => offOf(p)), least = strong(offs, Math.max(OFF * 1.5, usual * GRAINS), share), isOff = Uint8Array.from(offs, (off) => (off > least ? 1 : 0));
+  const many = [...old].filter((one) => one.trim()).length;
+  const types = plainOf(letters, old);
   if (!types.length) return null;
   const x = (said.left + said.right) / 2 - area.left, y = (said.top + said.bottom) / 2 - area.top, gaps = Math.max(1, [...old].length - 1), { lines, runs } = linesIn(isOff, w, h, high);
   const away = (line: Box): number => 0.12 * Math.hypot(((line.left + line.right) / 2 - x) / (w / 2), ((line.top + line.bottom) / 2 - y) / (h / 2)), longOf = (line: Box): number => (line.right - line.left) / (line.bottom - line.top);
   const near = runs.filter((line: Run) => line.letters.length >= many * 0.4 && line.bottom - line.top >= 5 && types.some((type) => longOf(line) > type.long * 0.6 && longOf(line) < type.long * 1.35 + gaps * 0.6)).map((line) => { const cover = coverOf(fillCover(line.right - line.left, line.bottom - line.top, (px, py) => isOff[(py + line.top) * w + px + line.left]!)); return { line, cover, off: Math.min(...types.map((type) => unlike(type.cover, cover))) + away(line) }; }).sort((one, other) => one.off - other.off).slice(0, 16);
   // The likely ones once more, with the old words spaced as those letters are.
-  const sure = near.map(({ cover, line }) => ({ line, off: away(line) + Math.min(...types.map(({ isSmall, line: plain, type }) => { const space = held((longOf(line) * plain.height - plain.width) / gaps, -0.05 * PROBE, 0.7 * PROBE), set = lineOf(type, old, space, isSmall)!, shape = coverOf(set); return unlike(shape, cover) + 0.25 * Math.abs(Math.log(weightOf(shape) / weightOf(cover))) + 0.5 * Math.abs(Math.log(longOf(line) / (set.width / set.height))) + 0.08 * Math.max(0, space) / PROBE; })) })).sort((one, other) => one.off - other.off), [best] = sure;
+  const sure = near.map(({ cover, line }) => ({ line, off: away(line) + Math.min(...types.map(({ isSmall, line: plain, type }) => { const space = held((longOf(line) * plain.height - plain.width) / gaps, -0.05 * PROBE, 0.7 * PROBE), set = lineOf(type, old, space, isSmall)!, shape = coverOf(set); return unlike(shape, cover) + 0.25 * Math.abs(Math.log(weightOf(shape) / weightOf(cover))) + 0.5 * Math.abs(Math.log(longOf(line) / (set.width / set.height))) + 0.08 * Math.max(0, space) / PROBE; })) })).map((one) => ({ ...one, off: one.off + 0.25 * Math.max(0, 1 - one.line.letters.length / many) })).sort((one, other) => one.off - other.off), [best] = sure;
   if (!best) return null;
   const room = Math.max(1, Math.round((best.line.bottom - best.line.top) * 0.06)), moved = ({ bottom, left, right, top }: Box, by: number): Box => ({ left: Math.max(0, left + area.left - by), top: Math.max(0, top + area.top - by), right: Math.min(of.width, right + area.left + by), bottom: Math.min(of.height, bottom + area.top + by) });
-  return { off: best.off, found: { letters: best.line.letters, line: moved(best.line, room), beside: lines.filter((line) => line.bottom <= best.line.top || line.top >= best.line.bottom).map((line) => moved(line, 0)) } };
+  return { off: best.off, found: { letters: best.line.letters.map((one) => moved(one, 0)), line: moved(best.line, room), beside: lines.filter((line) => line.bottom <= best.line.top || line.top >= best.line.bottom).map((line) => moved(line, 0)) } };
 }
 
 const weightOf = (cover: Float32Array): number => Math.max(0.01, cover.reduce((sum, one) => sum + one, 0) / cover.length);
@@ -110,43 +127,50 @@ export function reword(photo: Picture, where: readonly number[] | readonly (read
   // How long and how tall the line is, whichever way it was thought to lean.
   const sides = corners?.length === 4 ? [0, 1, 2, 3].map((n) => Math.hypot(corners[n]![0]! - corners[(n + 1) % 4]![0]!, corners[n]![1]! - corners[(n + 1) % 4]![1]!)) : [place[2]! - place[0]!, place[3]! - place[1]!, place[2]! - place[0]!, place[3]! - place[1]!];
   const length = (sides[0]! + sides[2]!) / 2, tallSaid = Math.max(4, (sides[1]! + sides[3]!) / 2), middle: Corner = [(place[0]! + place[2]!) / 2, (place[1]! + place[3]!) / 2], lean = leanAt(photo0, middle, length, tallSaid), longer = Math.max(0, text.length / Math.max(1, old.length) - 1);
-  let level = levelled(photo0, middle, length, tallSaid, lean.turn, lean.slant, longer), line = found(level.picture, level.box, old.trim(), letters, !text.trim());
-  // A few letters alone do not tell how they lean by their rows, but by their tops and feet, once they are found.
-  const more = line.letters ? slopeOf(line.letters) : 0;
-  if (Math.abs(more) > 0.8) { level = levelled(photo0, middle, length, tallSaid, lean.turn + more, lean.slant, longer); line = found(level.picture, level.box, old.trim(), letters, !text.trim()); }
+  const looked = (turn: number, slant: number, bend = 0): Look => { const level = levelled(photo0, middle, length, tallSaid, turn, slant, longer, bend); return { level, slant, turn, line: found(level.picture, level.box, old.trim(), letters, !text.trim()) }; };
+  let best = looked(lean.turn, lean.slant);
+  const better = (turn: number, slant: number, bend = 0): void => { const other = looked(turn, slant, bend); if (other.line.off < best.line.off + (slant === best.slant ? 0.01 : -0.01)) best = other; };
+  // Strokes tell less than lines: letters may as well stand upright on their line, or in the photo.
+  for (const slant of [0, -lean.turn]) if (best.line.off > 0.3 && Math.abs(slant - lean.slant) > 3) better(best.turn, slant);
+  // A few letters alone do not tell how they lean by their rows, but by their tops and feet, once they are found. On a jar they stand on a bow, too.
+  const more = best.line.letters ? slopeOf(best.line.letters) : 0;
+  if (Math.abs(more) > 0.8) better(best.turn + more, best.slant);
+  const { form, picture } = best.level, bow = best.line.letters && bendOf(best.line.letters, form ? picture.width / 2 : middle[0], isAllCapitals(old));
+  if (bow) better(best.turn + bow.turn, best.slant, bow.bend * (form ? picture.width / form.wide : 1));
+  const { level, line } = best;
   const made = rewordLevel(level.picture, line, old.trim(), text, how, letters, warn);
   return { ...(level.form ? level.form.back(made) : made), left: photo.left || 0, top: photo.top || 0 };
 }
 
-interface Found { readonly line: Box; readonly beside: readonly Box[]; /** Null where the words were not found and the place is only what was said. */ readonly letters: readonly Box[] | null }
+interface Look { readonly level: ReturnType<typeof levelled>; readonly line: Found; readonly turn: number; readonly slant: number }
+interface Found { readonly line: Box; readonly beside: readonly Box[]; /** Null where the words were not found and the place is only what was said. */ readonly letters: readonly Box[] | null; readonly off: number }
 
 /** The print set level, a good piece of its ground with it; only what is new in it comes back. */
-function levelled(of: Picture, middle: Corner, length: number, tall: number, turn: number, slant: number, longer: number): { readonly picture: Picture; readonly box: Box; readonly form: Opened | null } {
+function levelled(of: Picture, middle: Corner, length: number, tall: number, turn: number, slant: number, longer: number, bend = 0): { readonly picture: Picture; readonly box: Box; readonly form: (Opened & { /** In pixels of the photo. */ readonly wide: number }) | null } {
   const boxOf = (l: number, t: number, r: number, b: number): Box => ({ left: held(Math.round(l), 0, of.width * 9), top: held(Math.round(t), 0, of.height * 9), right: Math.round(r), bottom: Math.round(b) });
-  if (Math.abs(turn) < 0.6 && Math.abs(slant) < 3) return { picture: of, form: null, box: boxOf(middle[0] - length / 2, middle[1] - tall / 2, Math.min(of.width, middle[0] + length / 2), Math.min(of.height, middle[1] + tall / 2)) };
+  if (!bend && Math.abs(turn) < 0.6 && Math.abs(slant) < 3) return { picture: of, form: null, box: boxOf(middle[0] - length / 2, middle[1] - tall / 2, Math.min(of.width, middle[0] + length / 2), Math.min(of.height, middle[1] + tall / 2)) };
   const cos = Math.cos(turn * Math.PI / 180), sin = Math.sin(turn * Math.PI / 180), lean = Math.tan(slant * Math.PI / 180), more = marginOf(of, tall), half = length * (0.5 + longer * 0.6) + more + tall * 2, high = tall * 1.5 + more;
-  const at = (u: number, v: number): Corner => { const x = u - v * lean; return [middle[0] + x * cos - v * sin, middle[1] + x * sin + v * cos]; }, form = openForm(of, { asGiven: [at(-half, -high), at(half, -high), at(half, high), at(-half, high)] }), scale = form.picture.width / (half * 2);
-  return { form, picture: form.picture, box: boxOf((half - length / 2) * scale, (high - tall / 2) * scale, (half + length / 2) * scale, (high + tall / 2) * scale) };
+  const at = (u: number, v: number): Corner => { const x = u - v * lean; return [middle[0] + x * cos - v * sin, middle[1] + x * sin + v * cos]; }, form = openForm(of, { asGiven: [at(-half, -high), at(half, -high), at(half, high), at(-half, high)], bow: bend * half * half / (high * 2) }), scale = form.picture.width / (half * 2);
+  return { form: { ...form, wide: half * 2 }, picture: form.picture, box: boxOf((half - length / 2) * scale, (high - tall / 2) * scale, (half + length / 2) * scale, (high + tall / 2) * scale) };
 }
 
 function rewordLevel(of: Picture, { beside, letters: pieces, line: { bottom: b, left: l, right: r, top: t } }: Found, old: string, text: string, how: RewordOptions, letters: Letters, warn: (words: string) => void): Picture {
   const { height: H, width: W } = of, high = b - t;
   // What only goes need not be a type: all that stands in the box goes, a script too.
-  if (!pieces && text.trim()) throw new Error(`${CALL}: “${old}” is not found near that place. Look again and give the words exactly as printed, large and small letters too, and 4 corners close around that one line. Hand lettering, script and very small print cannot be set by a type: then did: 'ask'.`);
+  if (!pieces && text.trim()) throw new Error(`${CALL}: “${old}” is not found near that place. Look again and give the words exactly as printed, large and small letters too, and 4 corners close around that one line; words that stand on two lines take two calls. Hand lettering, script and very small print cannot be set by a type: then did: 'ask'.`);
   if (high < 6) throw new Error(`${CALL}: these letters are too small in this photo to be set anew.`);
 
   const longer = Math.max(0, (r - l) * (text.length / Math.max(1, old.length) - 1)), x0 = Math.max(0, Math.round(l - high * 0.4 - longer)), y0 = Math.max(0, Math.round(t - high * 0.5)), w = Math.min(W, Math.round(r + high * 0.4 + longer)) - x0, h = Math.min(H, Math.round(b + high * 0.5)) - y0;
-  const { ground, offOf, usual, value } = groundIn(of, { left: x0, top: y0, right: x0 + w, bottom: y0 + h }, (x) => x > l - high * 0.4 && x < r + high * 0.4);
+  const { ground, offOf, usual, value } = groundIn(of, { left: x0, top: y0, right: x0 + w, bottom: y0 + h }, (x, y) => x > l - high * 0.4 && x < r + high * 0.4 && y > t - high * 0.2 && y < b + high * 0.2);
   if (usual > UNEVEN) throw new Error(`${CALL}: the ground under this lettering is a picture or a pattern, not one even color, so it cannot be put back. Say so with did: 'ask', or take the lettering off with imagine first.`);
 
-  const least = Math.max(OFF, usual * GRAINS), isOff = new Uint8Array(w * h);
-  for (let p = 0; p < isOff.length; p += 1) if (offOf(p) > least) isOff[p] = 1;
+  const offs = Float32Array.from({ length: w * h }, (_, p) => offOf(p)), least = strong(offs.filter((_, p) => { const x = p % w + x0, y = Math.floor(p / w) + y0; return x >= l && x < r && y >= t && y < b; }), Math.max(OFF, usual * GRAINS), FAINT), isOff = Uint8Array.from(offs, (off) => (off > least ? 1 : 0));
   const { map, sizes } = patches(isOff, w, h, true), inside = new Int32Array(sizes.length), room = high * 0.12;
   for (let p = 0; p < map.length; p += 1) if (map[p]) { const x = p % w + x0, y = Math.floor(p / w) + y0; if (x >= l - room && x < r + room && y >= t - room && y < b + room) inside[map[p]!]! += 1; }
   // The line itself crosses the middle of the box. Dots, commas and accents do not: they lie wholly in the box, and a line above or below does not.
   const crosses = new Uint8Array(sizes.length), whole = new Int32Array(sizes.length);
   for (let p = 0; p < map.length; p += 1) if (map[p]) { const x = p % w + x0, y = Math.floor(p / w) + y0; if (x >= l - room && x < r + room && y >= t + high * 0.35 && y < b - high * 0.35) crosses[map[p]!] = 1; if (x >= l && x < r && y >= t && y < b) whole[map[p]!]! += 1; }
-  const isInk = Uint8Array.from(map, (one) => (one && sizes[one]! >= 3 && (!pieces ? inside[one]! > sizes[one]! * 0.45 : crosses[one] ? inside[one]! > sizes[one]! * 0.7 : whole[one]! > sizes[one]! * 0.97) ? 1 : 0));
+  const isInk = Uint8Array.from(map, (one) => (one && sizes[one]! >= Math.max(3, high * high * 0.002) && (!pieces ? inside[one]! > sizes[one]! * 0.45 : crosses[one] ? inside[one]! > sizes[one]! * 0.7 : whole[one]! > sizes[one]! * 0.97) ? 1 : 0));
   let il = w, ir = 0, it = h, ib = 0;
   // Specks do not say how tall the letters are.
   for (let p = 0; p < isInk.length; p += 1) if (isInk[p] && sizes[map[p]!]! > high * high * 0.006) { const x = p % w, y = Math.floor(p / w); il = Math.min(il, x); ir = Math.max(ir, x + 1); it = Math.min(it, y); ib = Math.max(ib, y + 1); }
@@ -174,26 +198,30 @@ function rewordLevel(of: Picture, { beside, letters: pieces, line: { bottom: b, 
   // The nearest type, by laying the old words over themselves, spaced as they are.
   const seen = coverOf(oldCover), wide = ir - il, tallOld = ib - it, styles = [false, true].flatMap((bold) => [false, true].map((italic) => ({ bold, italic }))).filter(({ bold, italic }) => (how.bold ?? bold) === bold && (how.italic ?? italic) === italic);
   // Small capitals: words all in capitals, or given as they are read, whose first letters stand out.
-  const mayBeSmall = isAllCapitals(old) && !how.italic;
-  const tries = (how.font ? [how.font] : isAllCapitals(old) ? FONTS : [...FONTS, ...SCRIPTS]).flatMap((font) => styles.flatMap((style) => (mayBeSmall ? [false, true] : [false]).flatMap((isSmall) => {
-    const type = typeOf(letters, { font, ...style }), plain = type && lineOf(type, old, 0, isSmall);
-    if (!type || !plain) return [];
+  const mayBeSmall = isAllCapitals(old) && !how.italic, signs = [...old].filter((one) => one.trim()), single = lettersIn(oldCover), alone = single.length === signs.length ? single.map((box) => signOf(oldCover, box)) : null;
+  const looks = (how.font ? [how.font] : isAllCapitals(old) ? FONTS : [...FONTS, ...SCRIPTS]).flatMap((font) => styles.flatMap((style) => { const type = typeOf(letters, { font, ...style }); return type ? (mayBeSmall ? [false, true] : [false]).map((isSmall) => { const told = alone && signsOff(alone, signs, type, isSmall); return { type, isSmall, font, told, off: told ? told.off + (style.italic ? 0.02 : 0) : (font.startsWith('Courier') || font.startsWith('American') ? 0.06 : 0) + (style.italic ? 0.05 : 0) }; }) : []; })).sort((one, other) => one.off - other.off);
+  // How much farther two words stand from each other than two letters.
+  const stops = [...old.replace(/\s+/gu, ' ')].flatMap((one, n, all) => (n && one !== ' ' ? [all[n - 1] === ' '] : [])), roomOf = (isWord: boolean): number[] => stops.flatMap((is, n) => (is === isWord ? [single[n + 1]!.left - single[n]!.right] : [])), wordGap = alone && stops.includes(true) && stops.includes(false) ? median(roomOf(true)) - median(roomOf(false)) : 0;
+  // Where each letter told, the nearest type is known. Else the whole line has to.
+  const [best] = (alone ? looks.slice(0, 1) : looks).flatMap(({ font, isSmall, off, told, type }) => {
+    const plain = lineOf(type, old, 0, isSmall);
+    if (!plain) return [];
     // What the old line is wider or narrower than this type sets it lies between its letters, as far as a printer would go; the rest is the width of the letters.
-    const scale = tallOld / plain.height, gaps = Math.max(1, [...old].length - 1), space = held((wide / scale - plain.width) / gaps, -0.05 * PROBE, 0.7 * PROBE), line = lineOf(type, old, space, isSmall)!, stretch = wide / (line.width * scale);
-    return [{ type, scale, space, stretch, line, font, isSmall, off: unlike(coverOf(line), seen) + 0.8 * Math.abs(Math.log(stretch)) + 0.35 * Math.abs(Math.log(weightOf(coverOf(line)) / weightOf(seen))) + 0.08 * space / PROBE + (font.startsWith('Courier') || font.startsWith('American') ? 0.06 : 0) + (style.italic ? 0.05 : 0) }];
-  }))).sort((one, other) => one.off - other.off), [best] = tries;
+    const scale = told?.scale ?? tallOld / plain.height, own = told?.wide ?? 1, gaps = Math.max(1, [...old].length - 1), between = told && wordGap ? wordGap / (scale * own) - type.advance(' ') : 0, words = told && wordGap ? old.split(/\s+/u).length - 1 : 0, space = held((wide / (scale * own) - plain.width - words * between) / Math.max(1, gaps - words), -0.05 * PROBE, 0.7 * PROBE), word = words ? held(between - space, -0.3 * PROBE, 0.6 * PROBE) : 0, line = lineOf(type, old, space, isSmall, word)!, stretch = wide / (line.width * scale), cover = alone ? null : coverOf(line);
+    return [{ type, scale, space, word, stretch, line, font, isSmall, off: cover ? off + unlike(cover, seen) + 0.8 * Math.abs(Math.log(stretch)) + 0.35 * Math.abs(Math.log(weightOf(cover) / weightOf(seen))) + 0.08 * space / PROBE : off }];
+  }).sort((one, other) => one.off - other.off);
   if (!best) throw new Error(`${CALL}: the font “${how.font ?? ''}” is not on this Mac. Leave it out, and the nearest one is found.`);
-  if (best.off > FARTHEST) throw new Error(`${CALL}: “${old}” is not what stands in that box, or the box holds more than that one line. Look again and give the words exactly as printed, large and small letters too, with a box close around them. Hand lettering and drawn letters cannot be set by a type: then did: 'ask'.`);
-  if (best.off > 0.42) warn(`“${old}” is in a type that is not on this Mac; the new words are in ${best.font}, the nearest. Say so in your answer.`);
+  if (best.off > (alone ? 0.42 : FARTHEST)) throw new Error(`${CALL}: “${old}” is not what stands in that box, or the box holds more than that one line. Look again and give the words exactly as printed, large and small letters too, with a box close around them. Hand lettering and drawn letters cannot be set by a type: then did: 'ask'.`);
+  if (best.off > (alone ? 0.36 : 0.42)) warn(`“${old}” is in a type that is not on this Mac; the new words are in ${best.font}, the nearest. Say so in your answer.`);
 
-  const { scale } = best, stretch = held(best.stretch, 0.8, 1.25), made = lineOf(best.type, text, best.space, best.isSmall);
+  const { scale } = best, stretch = held(best.stretch, 0.8, 1.25), made = lineOf(best.type, text, best.space, best.isSmall, best.word);
   if (!made) throw new Error(`${CALL}: the new words have nothing to print.`);
   // Set as the lines above and below it are: on one middle, or from one edge.
   const offBy = (at: (box: Box) => number, own: number): number => Math.min(Infinity, ...beside.filter((line) => line.right - line.left > high * 2).map((line) => Math.abs(at(line) - own))), atMiddle = offBy(({ left, right }) => (left + right) / 2, x0 + (il + ir) / 2), atLeft = offBy(({ left }) => left, x0 + il), atRight = offBy(({ right }) => right, x0 + ir);
   const align = how.align ?? (Math.min(atLeft, atRight) < high * 0.15 && atMiddle > high * 0.6 ? (atLeft <= atRight ? 'left' : 'right') : 'center');
   let shift = 0, tight = 1, tall = made.height * scale, long = made.width * scale * stretch;
   // Both lines stand on one foot line, whatever hangs below it.
-  const foot = it + (PROBE * 1.25 - best.line.top) * scale, topOf = (): number => foot + shift * high - (PROBE * 1.25 - made.top) * scale * tight, leftOf = (): number => (align === 'center' ? (il + ir) / 2 - long / 2 : align === 'right' ? ir - long : il);
+  const foot = (it + ib) / 2 + (PROBE * 1.25 - best.line.top - best.line.height / 2) * scale, topOf = (): number => foot + shift * high - (PROBE * 1.25 - made.top) * scale * tight, leftOf = (): number => (align === 'center' ? (il + ir) / 2 - long / 2 : align === 'right' ? ir - long : il);
   // Never over other print, nor close at it, nor over the edge of the ground.
   const beyond = Math.max(1, Math.round(high * 0.04)), isOther = (p: number): boolean => isOff[p] === 1 && !isInk[p] && sizes[map[p]!]! > 6;
   const isFree = (): boolean => {
@@ -240,14 +268,40 @@ function typeOf(letters: Letters, look: { readonly font: string; readonly bold: 
     advance: (letter) => { let one = advances.get(letter); if (one === undefined) { one = ((letters((letter === ' ' ? '\u00a0' : letter).repeat(MANY), { ...how, size: SMALLER })?.width ?? SMALLER * 2) - SMALLER * 2) / MANY * PROBE / SMALLER; advances.set(letter, one); } return one; },
   };
 }
-/** One line, `space` more between its letters, cut to its ink; `top` is where that lies when the foot line is at 1.25 of the size. */
-function lineOf({ advance, glyph }: Type, text: string, space: number, isSmall: boolean): Picture | null {
+/** One line, `space` more between its letters and `word` more between its words, cut to its ink; `top` is where that lies when the foot line is at 1.25 of the size. */
+function lineOf({ advance, glyph }: Type, text: string, space: number, isSmall: boolean, word = 0): Picture | null {
   let pen = PROBE;
-  const all = [...text], laid = all.flatMap((given, n) => { const small = isSmall && /\p{L}/u.test(given) && n > 0 && /\p{L}/u.test(all[n - 1]!) ? SMALL : 1, letter = isSmall ? given.toUpperCase() : given, full = glyph(letter), one = full && small < 1 ? { ...resize(full, { width: Math.max(1, Math.round(full.width * small)), height: Math.max(1, Math.round(full.height * small)), fit: 'stretch' }), left: PROBE + (full.left - PROBE) * small, top: Math.round(PROBE * 1.25 - (PROBE * 1.25 - full.top) * small) } : full, left = one ? one.left + pen - PROBE : 0; pen += advance(letter) * small + space; return one ? [{ one, left: Math.round(left) }] : []; });
+  const all = [...text], laid = all.flatMap((given, n) => { const small = isSmall && /\p{L}/u.test(given) && n > 0 && /\p{L}/u.test(all[n - 1]!) ? SMALL : 1, letter = isSmall ? given.toUpperCase() : given, full = glyph(letter), one = full && small < 1 ? { ...resize(full, { width: Math.max(1, Math.round(full.width * small)), height: Math.max(1, Math.round(full.height * small)), fit: 'stretch' }), left: PROBE + (full.left - PROBE) * small, top: Math.round(PROBE * 1.25 - (PROBE * 1.25 - full.top) * small) } : full, left = one ? one.left + pen - PROBE : 0; pen += advance(letter) * small + space + (letter === ' ' ? word : 0); return one ? [{ one, left: Math.round(left) }] : []; });
   if (!laid.length) return null;
   const left = Math.min(...laid.map((each) => each.left)), top = Math.min(...laid.map(({ one }) => one.top)), width = Math.max(...laid.map((each) => each.left + each.one.width)) - left, height = Math.max(...laid.map(({ one }) => one.top + one.height)) - top, data = new Uint8ClampedArray(width * height * 4);
   for (const { left: at, one } of laid) for (let y = 0; y < one.height; y += 1) for (let x = 0; x < one.width; x += 1) { const to = ((y + one.top - top) * width + x + at - left) * 4 + 3; data[to] = Math.max(data[to]!, one.data[(y * one.width + x) * 4 + 3]!); }
   return { width, height, left, top, data };
+}
+
+/** One letter alone, whatever its size: its shape, how wide it is to its height, and how high it is. */
+interface Sign { readonly cover: Float32Array; readonly wide: number; readonly high: number }
+const SIGN = { width: 40, height: 56 };
+function signOf(of: Picture, box: Box): Sign {
+  const small = resize(cut({ ...of, left: 0, top: 0 }, box), { ...SIGN, fit: 'stretch' });
+  return { cover: blurred(Float32Array.from({ length: SIGN.width * SIGN.height }, (_, p) => small.data[p * 4 + 3]! / 255), SIGN.width, SIGN.height, 4), wide: (box.right - box.left) / (box.bottom - box.top), high: box.bottom - box.top };
+}
+/** The letters of a line from left to right; a dot belongs to the letter under it. */
+function lettersIn(of: Picture): Box[] {
+  const { height, width } = of, { map, sizes } = patches(Uint8Array.from({ length: width * height }, (_, p) => (of.data[p * 4 + 3]! > 110 ? 1 : 0)), width, height, true), boxes = sizes.map(() => ({ left: width, top: height, right: 0, bottom: 0 }));
+  for (let p = 0; p < map.length; p += 1) if (map[p]) { const box = boxes[map[p]!]!, x = p % width, y = (p - x) / width; box.left = Math.min(box.left, x); box.right = Math.max(box.right, x + 1); box.top = Math.min(box.top, y); box.bottom = Math.max(box.bottom, y + 1); }
+  const out: Box[] = [];
+  for (const box of boxes.filter((_, n) => n && sizes[n]! > height * height * 0.003).sort((a, b) => a.left - b.left)) {
+    const last = out.at(-1);
+    if (last && Math.min(last.right, box.right) - box.left > Math.min(last.right - last.left, box.right - box.left) * 0.6) out[out.length - 1] = { left: Math.min(last.left, box.left), top: Math.min(last.top, box.top), right: Math.max(last.right, box.right), bottom: Math.max(last.bottom, box.bottom) }; else out.push(box);
+  }
+  return out;
+}
+/** How unlike the letters of a type are to the old ones, each against its own: neither a bow nor the room between them counts. `wide`: how much wider the old ones are; `scale`: how tall, to the type at its probe size. */
+function signsOff(old: readonly Sign[], signs: readonly string[], { glyph }: Type, isSmall: boolean): { readonly off: number; readonly wide: number; readonly scale: number } {
+  const found = signs.map((sign) => glyph(isSmall ? sign.toUpperCase() : sign)), tall = Math.max(...found.map((one) => one?.height ?? 0)), tallest = Math.max(...old.map(({ high }) => high));
+  if (found.some((one) => !one)) return { off: 1, wide: 1, scale: 1 };
+  const all = found.map((one, n) => { const sign = signOf(one!, { left: 0, top: 0, right: one!.width, bottom: one!.height }), mine = old[n]!; return { off: unlike(sign.cover, mine.cover), wide: Math.log(mine.wide / sign.wide), high: Math.abs(mine.high / tallest - (isSmall && n ? SMALL : 1) * sign.high / tall) }; }), usual = median(all.map(({ wide }) => wide));
+  return { wide: Math.exp(usual), scale: median(found.map((one, n) => old[n]!.high / (one!.height * (isSmall && n ? SMALL : 1)))), off: all.reduce((sum, { high, off, wide }) => sum + off + 0.4 * Math.min(0.5, Math.abs(wide - usual)) + 0.6 * high, 0) / all.length + 0.4 * Math.abs(usual) };
 }
 
 const usualLight = new WeakMap<readonly number[], number[]>();

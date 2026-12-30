@@ -18,7 +18,7 @@ const MOST = 90;
 export function linesIn(isOff: Uint8Array, width: number, height: number, high: number): { readonly lines: readonly Box[]; readonly runs: readonly Run[] } {
   const { map, sizes } = patches(isOff, width, height, true), boxes = sizes.map(() => ({ left: width, top: height, right: 0, bottom: 0 }));
   for (let p = 0; p < map.length; p += 1) { const box = boxes[map[p]!]!; if (!map[p]) continue; const x = p % width, y = (p - x) / width; if (x < box.left) box.left = x; if (x >= box.right) box.right = x + 1; if (y < box.top) box.top = y; if (y >= box.bottom) box.bottom = y + 1; }
-  const all = boxes.flatMap((box, n): Piece[] => (n && sizes[n]! >= 3 && highOf(box) < high * 2.2 && wideOf(box) < high * 14 ? [{ ...box, pixels: sizes[n]! }] : [])), large = all.filter((one) => highOf(one) > high * 0.28).slice(0, 700), small = all.filter((one) => highOf(one) <= high * 0.28 && highOf(one) > high * 0.05);
+  const all = boxes.flatMap((box, n): Piece[] => (n && sizes[n]! >= 3 && highOf(box) < high * 2.2 && wideOf(box) < high * 14 ? [{ ...box, pixels: sizes[n]! }] : [])), large = all.filter((one) => highOf(one) > high * 0.28).slice(0, 700), small = all.filter((one) => highOf(one) <= high * 0.28 && highOf(one) > high * 0.09);
   // Letters beside each other at one height are one line.
   const lines: Piece[][] = [];
   for (const one of large.sort((a, b) => a.left - b.left)) {
