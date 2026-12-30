@@ -2,7 +2,7 @@
  * Takes jobs down the whole road: write, passes with the photo tools, look, mend (docs/adr/draft-askroad.md). It writes nothing
  * but its folder.
  *
- *   npx vite-node desktop/scripts/askHarness/runRoad.ts -- --jobs <folder> --out <folder> [--only J01,J02] [--programs <folder of ID.js>] [--cases <cases.json>] [--asker <file.mjs>] [--painter <file.mjs>] [--cap 1] [--picture-cap 0]
+ *   npx vite-node desktop/scripts/askHarness/runRoad.ts -- --jobs <folder> --out <folder> [--only J01,J02] [--programs <folder of ID.js>] [--cases <cases.json>] [--asker <file.mjs>] [--painter <file.mjs>] [--cap 1] [--picture-cap 0] [--minutes 8]
  *
  * `--first-only` stops when the first program is written. With `--programs` the first program of each job is the given one; the asked model writes the rest. For nothing: `--cases` lays pictures that were paid for before; answers of eyes come from <out>/../answers when they were given before. Without `--asker` nobody is asked
  * anew, without `--painter` nothing is drawn anew.
@@ -31,7 +31,7 @@ import { openBox } from './boxPort';
 import { answersIn, askClaude, localTools, paintBy, takeSecrets } from './chainPorts';
 import { Purse } from './purse';
 
-const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { jobs: { type: 'string' }, programs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, cases: { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, cap: { type: 'string', default: '1' }, 'picture-cap': { type: 'string', default: '0' }, 'first-only': { type: 'boolean', default: false } } });
+const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { jobs: { type: 'string' }, programs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, cases: { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, cap: { type: 'string', default: '1' }, 'picture-cap': { type: 'string', default: '0' }, 'first-only': { type: 'boolean', default: false }, minutes: { type: 'string', default: '8' } } });
 if (!args.jobs || !args.out) throw new Error('Usage: runRoad.ts -- --jobs <folder> --out <folder>');
 const KIT = join(import.meta.dirname, '../../../src/lib/automation/programBox/kit'), page = ['PAGE.md', 'PHOTO.md'].map((name) => readFileSync(join(KIT, name), 'utf8').trim()).join('\n\n');
 const env = takeSecrets(), jobs = resolve(args.jobs), programs = args.programs ? resolve(args.programs) : null, out = resolve(args.out), beside = dirname(out);
@@ -87,7 +87,7 @@ const inTurn = <T,>(work: () => Promise<T>): Promise<T> => { const mine = isFree
 
 const NO_WRITER = 'Nobody was asked for a program.', isPhoto = (name: string): boolean => /\.(?:jpe?g|png|webp)$/iu.test(name);
 await Promise.all(list.map(async (id) => {
-  const home = join(jobs, id), { files, words: wish } = JSON.parse(readFileSync(join(home, 'job.json'), 'utf8')) as { files: string[]; words: string }, desk = join(out, id), from = Date.now(), memory = newMemory(), seen = new Map<string, Pixels>(), signal = AbortSignal.timeout(8 * 60_000);
+  const home = join(jobs, id), { files, words: wish } = JSON.parse(readFileSync(join(home, 'job.json'), 'utf8')) as { files: string[]; words: string }, desk = join(out, id), from = Date.now(), memory = newMemory(), seen = new Map<string, Pixels>(), signal = AbortSignal.timeout(Number(args.minutes) * 60_000);
   mkdirSync(desk, { recursive: true });
   const photo = (name: string): Promise<Pixels | null> => { if (!isPhoto(name)) return Promise.resolve(null); const known = seen.get(name) ?? pixelsOf(join(home, 'in', name)); seen.set(name, known); return Promise.resolve(known); };
   const drawn = drawingsOf(id, (line) => { note(line); });
@@ -109,7 +109,7 @@ await Promise.all(list.map(async (id) => {
       wish, files, lists, page, photo, memory, cutOut, imagine: told, signal, look: 'always', jpeg, pictures: about.pictures, task: { words: wish, about: about.words, pictures: about.pictures.length },
       onStage: (stage) => { note(stage); },
       onStep: ({ ms, of, said, state, tool, words }) => { note(`${state} ${tool} “${words.slice(0, 60)}” of ${of}${state === 'doing' || state === 'noted' ? '' : ` in ${(ms / 1000).toFixed(1)} s: ${said}`}`); },
-      ports: { cutout, ask, ...(drawn ? { paint: drawn } : painter ? { paint: painter } : {}) },
+      ports: { cutout, ask: async (one, stop) => { const got = await ask(one, stop); note(`eyes (${one.for}): ${got.text.replace(/\s+/gu, ' ').slice(0, 700)}`); return got; }, ...(drawn ? { paint: drawn } : painter ? { paint: painter } : {}) },
       glance: (outcome) => inTurn(() => lookAtOutcome(looking, files, outcome)),
       write: async (prompt, pictures, who, stop) => {
         const first = given.shift();
