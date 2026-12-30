@@ -134,6 +134,8 @@ const bytesOf = ({ data }: Pixels): Uint8Array => new Uint8Array(data.buffer, da
 
 const NO_MONEY = 'The person does not want to pay for pictures. Do it with the kit, or let `answer` say what is missing.';
 const NO_PLAN = 'The person does not want pictures to be drawn for this. Do it with the kit, or let `answer` say what is missing.';
+/** No to one more picture is no word against those that are there. */
+const NO_MORE = 'The person wants no more pictures than are drawn. Use those, by the same words; do the rest with the kit, or let `answer` say what is still wrong.';
 const usedUp = ({ pictures, usd }: typeof AGREED, isPlan: boolean): string => `This wish may cost ${pictures.toString()} pictures${isPlan ? '' : ` and $${usd.toFixed(2)}`} at most, and that is used up. Use the pictures that are drawn, by the same words; do the rest with the kit, or let \`answer\` say what is missing.`;
 /** What an answer that cannot be used has cost; null when nobody knows, and then it counts as paid. */
 const costOf = (error: unknown): number | null => (error instanceof NotSent ? 0 : isRecord(error) && typeof error.usd === 'number' ? error.usd : null);
@@ -156,7 +158,7 @@ function gateFor({ agree, agreed = AGREED, memory: { paid }, onSpent, ports, sig
       signal.throwIfAborted();
       if (fits.length && !paid.isRefused) paid.isRefused = !await agree({ pictures: fits.map(({ what }) => what), aboutUsd: fits.length * price, mostUsd: isPlan ? 0 : agreed.usd });
       signal.throwIfAborted();
-      if (paid.isRefused) no = new NotPaid(isPlan ? NO_PLAN : NO_MONEY);
+      if (paid.isRefused) no = new NotPaid(paid.pictures > 0 ? NO_MORE : isPlan ? NO_PLAN : NO_MONEY);
     } catch (error) { no = error as Error; }
     for (const [n, { go }] of all.entries()) go(no ?? (n < fits.length ? null : new NotPaid(usedUp(agreed, isPlan))));
   };

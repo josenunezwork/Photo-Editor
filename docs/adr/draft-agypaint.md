@@ -28,6 +28,7 @@ Goes with [2084](2084-draft-adr-image-edits-through-the-person-s-own-agy-sign-in
   service then asks agy once more under the same yes, and no third time.
 - agy rests 15 minutes after 429 and 90 seconds after 503. Ask counts its rests apart from the engine's other pictures.
 - Stop ends the waiting, not a picture that has left: it is kept for the next time, as with Google.
+- A no to one more picture is no word against the one that is drawn: the program is told to use it again by the same words, for nothing.
 
 ## Consequences
 - An engine from before this refuses nothing and offers nothing new: it does not say `by`, so the app never asks it for Antigravity.

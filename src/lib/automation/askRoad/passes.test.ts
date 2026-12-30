@@ -91,6 +91,16 @@ it('asks the person once before the first picture is paid, for all of them, and 
   expect(spent).toEqual([6, 12]);
 });
 
+it('tells the program after a no to one more picture that the drawn one is still there, and gives it again for nothing', async () => {
+  const paint = vi.fn(() => Promise.resolve({ usd: 0.06 })), agree = vi.fn(() => Promise.resolve(true)), mine = job({ imagine: vi.fn(paying), ports: { paint } as never, agree });
+  const one = `const photo = await readPicture('a.jpg'); const done = await imagine(photo, 'the jar in green'); ${END}`;
+  await runInPasses(one, mine);
+  agree.mockResolvedValue(false);
+  await expect(runInPasses(one.replace(END, `const more = await imagine(done, 'the jar in navy'); ${END}`), mine)).rejects.toMatchObject({ detail: expect.stringContaining('no more pictures than are drawn') });
+  expect((await runInPasses(one, mine)).results).toHaveLength(1);
+  expect([agree.mock.calls.length, paint.mock.calls.length]).toEqual([2, 1]);
+});
+
 it('pays nothing after a no, says so to the program, and may ask again with the next sentence', async () => {
   const paint = vi.fn(() => Promise.resolve({ usd: 0.06 })), agree = vi.fn(() => Promise.resolve(false)), mine = job({ imagine: vi.fn(paying), ports: { paint } as never, agree });
   await expect(runInPasses(TWO, mine)).rejects.toMatchObject({ detail: expect.stringContaining('does not want to pay') });
@@ -114,7 +124,7 @@ const paid = (): ReturnType<typeof vi.fn> => vi.fn(() => Promise.resolve({ usd: 
 it('a yes to one edge lets no other photo and no other words go: each card names all that leaves', async () => {
   const plans: PassPlan[] = [], paint = paid();
   const mine = job({ cutOut: vi.fn(edging), imagine: vi.fn(paying), ports: { paint } as never, agree: (plan) => { plans.push(plan); return Promise.resolve(plans.length === 1); } });
-  await expect(runInPasses(`const photo = await readPicture('a.jpg'), other = await readPicture('b.jpg'); const jar = ${CUT}, cup = await cutOut(other, 'the cup', [0, 0, 30, 30]); const done = await imagine(photo, 'Take the hand away', {see: [other]}); ${END}`, mine)).rejects.toMatchObject({ detail: expect.stringContaining('does not want to pay') });
+  await expect(runInPasses(`const photo = await readPicture('a.jpg'), other = await readPicture('b.jpg'); const jar = ${CUT}, cup = await cutOut(other, 'the cup', [0, 0, 30, 30]); const done = await imagine(photo, 'Take the hand away', {see: [other]}); ${END}`, mine)).rejects.toMatchObject({ detail: expect.stringContaining('wants no more pictures than are drawn') });
   expect(plans.map(({ pictures }) => pictures.map(({ of, others, tool, words }) => [tool, of, others, words]))).toEqual([
     [['cutOut', 'a.jpg', [], 'the jar'], ['cutOut', 'b.jpg', [], 'the cup']], [['imagine', 'a.jpg', ['b.jpg'], 'Take the hand away']],
   ]);

@@ -79,6 +79,10 @@ sent without the usual check". Now the same rules run in the JavaScript of macOS
 Node when it was started from a terminal; only reading, noting, taking a name once and answering are written twice. A gate that crashes
 or cannot write still refuses the call. On 1.6.6 the tries above that draw no picture were run again with it, and all held.
 
+Behind the gate two more faults had kept every such picture from the photo, and both would have met a Google picture as well: the reader
+of JPEG pictures shipped beside the engine without its library (`desktop/scripts/buildEngine.mjs` bundles it now), and the engine refused
+the sheet of close pairs above 1,000 pixels, though it is up to 1,480 tall (record 2203; one number for both now, `CHANGES_EDGE`).
+
 ## Google's terms, read 2026-12-24
 
 - [Terms](https://antigravity.google/terms), sections 3 and 5: Google may use what is sent to improve its products, and staff
