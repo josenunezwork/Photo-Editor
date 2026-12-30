@@ -21,6 +21,7 @@ import { edgeOnce } from '@/lib/automation/askRoad/edgeOnce';
 import { goingOn, newMemory, type Memory, type PassPlan, type Paying, type Step } from '@/lib/automation/askRoad/passes';
 import { finishedIn, MOST_LOOKED_AT } from '@/lib/automation/askRoad/finishedIn';
 import { askInLanes, eyesOf, seenAgain, takeRoad, type RoadEnd, type RoadJob } from '@/lib/automation/askRoad/road';
+import { withoutLettering } from '@/lib/automation/askRoad/lettering';
 import { tracedByHand } from '@/lib/automation/askRoad/tracedByHand';
 import { stepsIn } from '@/lib/automation/askRoad/whatStands';
 import { hasCanvasSizedMaskV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
@@ -76,7 +77,7 @@ const hasDesk = ({ asks, look }: { readonly asks?: number; readonly look: Pick<G
 export async function deskTextOf(way: PhotoWay, page: string): Promise<(task: ProgramTask, wish: string) => string | null> {
   if (!hasDesk(way)) return () => null;
   const { hardText } = await import('./hardRoad');
-  return (task, wish) => (hardKind(wish) ? hardText(photoPage(page, true), way.canPaint, task) : null);
+  return (task, wish) => (hardKind(withoutLettering(wish)) ? hardText(photoPage(page, true), way.canPaint, task) : null);
 }
 
 /** The most photos of one wish: each is a picture of its own beside the text, so that places can be read off it. */
@@ -365,7 +366,7 @@ export async function takePhotoRoad({ agree: agreed, ask, looks: eyes, leftUsd, 
   // Before the desk has looked, the short way shows nobody a price: whether a picture is needed is not for its small writer to say.
   const short = (agree: RoadJob['agree'] = job.agree, watched: (one: RoadJob['cutOut']) => RoadJob['cutOut'] = (one) => one): Promise<RoadEnd> => takeRoad({ ...job, agree, cutOut: watched(job.cutOut) });
   // Beside a mark nothing may change, and at the desk nobody is told where it lies. And an engine that is off is first offered for what the short way needs it for.
-  const end = await (!hasDesk({ asks, look: { isMarked } }) ? short() : roadOrDesk({ wish, files: names, signal, road: short, desk: atDesk })).catch((error: unknown) => {
+  const end = await (!hasDesk({ asks, look: { isMarked } }) ? short() : roadOrDesk({ wish: withoutLettering(wish), files: names, signal, road: short, desk: atDesk })).catch((error: unknown) => {
     // The photo is gone before the program could go on with what was drawn: what is paid goes to the person as it came.
     const file = flat !== null && error instanceof WriterError && error.code === 'changed' ? drawnFile(fresh, flat, isPlan) : null;
     if (!file) throw error;
