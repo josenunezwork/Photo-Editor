@@ -171,12 +171,9 @@ function hills(next: () => number, { height, width }: Size, cell: number): (x: n
   return (x, y) => { const u = x / cell, v = y / cell, i = Math.floor(u), j = Math.floor(v), a = ease(u - i), b = ease(v - j), p = j * wide + i; return (net[p]! * (1 - a) + net[p + 1]! * a) * (1 - b) + (net[p + wide]! * (1 - a) + net[p + wide + 1]! * a) * b; };
 }
 
-/** What each service draws in: Google up to about four megapixels when asked for a large one, Antigravity always one. */
-const SIZES: Readonly<Record<string, readonly [number, number]>> = { '1:1': [1024, 1024], '5:4': [1120, 896], '4:5': [896, 1120], '4:3': [1168, 876], '3:4': [864, 1152], '3:2': [1248, 832], '2:3': [832, 1248], '16:9': [1344, 756], '9:16': [756, 1344], '21:9': [1493, 640] };
-export function drawnSize(shape: string, by: PlayedBy, isLarge: boolean): Size {
-  const [width, height] = SIZES[shape] ?? SIZES['1:1']!, times = by === 'google' && isLarge ? 2 : 1;
-  return { width: width * times, height: height * times };
-}
+/** What each service gives back, to the pixel: our reader takes no other. Google draws large when asked to, Antigravity never. */
+const SIZES: Readonly<Record<string, readonly [small: Size, large: Size]>> = Object.fromEntries(([['1:1', 1024, 1024, 2048, 2048], ['5:4', 1120, 895, 2272, 1817], ['4:3', 1152, 864, 2336, 1752], ['3:2', 1248, 832, 2496, 1664], ['16:9', 1344, 756, 2720, 1530], ['21:9', 1493, 640, 3061, 1312]] as const).flatMap(([shape, a, b, c, d]) => [[shape, [{ width: a, height: b }, { width: c, height: d }]], [shape.split(':').reverse().join(':'), [{ width: b, height: a }, { width: d, height: c }]]]));
+export const drawnSize = (shape: string, by: PlayedBy, isLarge: boolean): Size => (SIZES[shape] ?? SIZES['1:1']!)[by === 'google' && isLarge ? 1 : 0]!;
 
 interface Plane { readonly pixels: Pixels; readonly by: readonly [number, number] }
 /** Ready to be read at about one pixel for one. */
