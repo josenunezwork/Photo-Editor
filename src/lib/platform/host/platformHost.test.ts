@@ -692,7 +692,9 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
     goodReply: { openAtLogin: true },
     badReplies: [null, { openAtLogin: null }],
   },
-  'programBox.status': { good: {}, badRequests: [{ on: true }], goodReply: { on: false }, badReplies: [null, {}, { on: 1 }, { on: true, path: '/a' }] },
+  'programBox.status': { good: {}, badRequests: [{ on: true }], goodReply: { on: false, isForced: false, isKnown: false }, badReplies: [null, {}, { on: true }, { on: 1, isForced: false, isKnown: false }, { on: true, isForced: false, isKnown: true, path: '/a' }] },
+  'programBox.choose': { good: { on: true }, badRequests: [{}, { on: 'yes' }, { on: true, isForced: true }, { on: true, path: '/a' }], goodReply: { on: true, isForced: false, isKnown: false }, badReplies: [null, { on: true }] },
+  'programBox.known': { good: {}, badRequests: [{ on: true }], goodReply: { on: true, isForced: false, isKnown: true }, badReplies: [{ isKnown: true }] },
   'programBox.start': {
     good: { frame: BYTES }, badRequests: [{}, { frame: 'text' }, { frame: new Uint8Array(0) }, { frame: BYTES, seconds: 900 }],
     goodReply: { frame: BYTES, failed: null }, badReplies: [null, { frame: null, failed: null }, { frame: null, failed: 'other' }, { frame: BYTES, failed: 'time' }],

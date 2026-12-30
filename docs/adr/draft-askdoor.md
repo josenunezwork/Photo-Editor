@@ -43,3 +43,27 @@ on the owner's order that Ask should reach for code where it has no command.
 - **The Mac app** hands new layers back, not a new canvas size: a wider photo comes as a new file. Changed words in a Photoshop
   file are not drawn again; the app says so with the file.
 - `widen` lets even ground go on with its light and grain. An edge that a thing reaches is refused, never guessed.
+
+## Amendment: the Ask panel's box leads to the new Ask
+Decided by lane askdoor on 29 December 2026, on the owner's word "on by default if good". Only with New Ask on in the Mac app
+(draft-askswitch.md) and with a connected account that can do the work. Otherwise nothing of this runs.
+
+**The rule** (`src/lib/automation/askFace/whichAsk.ts`; what is there is read in `host/useNewAskDoor.ts`, no model is asked):
+- First the panel reads what only it understands: undo, keep, export, a question about its own work, a set this Mac makes itself.
+- It also keeps what this Mac does at once, where nothing is sent or paid (light, color, crop, cutout, a shadow); a mark painted or
+  an image added in the panel; an answer to its own question, draft, set or running work; its own buttons; and words that name the
+  image engine or a command of the app.
+- Everything else goes to the bar of the new Ask: for the open photo, or for the photos of a project that the box names, as files.
+  A selection goes along: the writer is told where it is, and only that part can change.
+- While the bar has work, other words wait in the box. Two results on one photo would hide each other.
+
+**What may now happen:** Enter in the panel's box moves the words into the bar. It sends nothing; the bar's own Ask is the consent, as before.
+What a project sentence would have made a paid set of the image engine opens the bar, too.
+
+**The way back:** where the new Ask gives up, or no account is there, *Use Earlier Ask* puts the same words into the panel's box. That press
+sends and pays nothing either: the panel shows its own price and has its own Send. Words that nobody sent go back to the box when the
+bar is closed or the setting is turned off.
+
+**Turned down:** sending at once from the panel's box (nobody would have read who gets what), and *Use Earlier Ask* sending by itself
+(after a paid try it could pay a second time without a price).
+

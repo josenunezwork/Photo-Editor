@@ -172,6 +172,7 @@ import { smartObjectPreviewCopy } from '@/ui/canvas/hooks/smartObjectPreviewCopy
 import { documentTabLimitMessage } from '@/lib/document/documentTabLimit';
 import type { DocumentTabSummary, SmartObjectContentsEdit } from '@/lib/document/documentTabs';
 import type { LayerFill, NewDocumentFill } from '@/model/EditorValueTypes';
+import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { detachedProjectPhotos, useProjectDocumentLinkStore, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
@@ -314,6 +315,7 @@ export function MenuBar() {
   // A boolean, not the tool: the menu bar must not re-render on every tool switch.
   const activeToolHidesActionBar = useEditorStore((state) => toolHidesNextStepsStrip(state.activeTool) && !state.document?.selection?.bounds);
   const dirty = useEditorStore((state) => state.dirty);
+  const hasNewAsk = useProgramBoxWindow((state) => state.on);
   const documentStartContext = useEditorStore((state) => state.documentStartContext);
   const recentFiles = useEditorStore((state) => state.recentFiles);
   const recentColors = useEditorStore((state) => state.recentColors);
@@ -1923,7 +1925,7 @@ export function MenuBar() {
         copyActiveTextLayer, copyLayerStackSummary, cropLayerToBounds, deleteLayer, deleteSelectedLayers, document,
         editingSmartObjectContents, expandAllGroupsMeta, exposureFusionMeta, fillLayerToBounds,
         fitLayerToBounds, fitTextLayerToBounds, fitTextLayerToWidth, focusStackMeta, goToPanel, groupActiveLayer, hasActiveLayer,
-        hasDocument, hasPhotoLayout, hasSelection, isolateLayerVisibility, layerBlocks, layerBoundsToSelection,
+        hasDocument, hasNewAsk, hasPhotoLayout, hasSelection, isolateLayerVisibility, layerBlocks, layerBoundsToSelection,
         lessNoiseMeta, lineUpPhotosMeta, maskClipboard, mergeDownMeta, mergeDownOrSelection, mergeKeyMergesSelection, mergeLayersMeta,
         mergeVisibleMeta, moveActiveLayer, moveActiveLayerToBoundary, openAddFromAnotherPhoto, openApplyLayerMaskDialog,
         openDeleteLayerMaskDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog, openLayerViaCopy,
@@ -2038,7 +2040,7 @@ export function MenuBar() {
     sortSavedPalette, stampVisibleMeta, textLayerToSelection, toggleCompareEffects, toggleGuideSnapping,
     toggleAnnotations, toggleGuides, toggleLayerMaskEnabled, togglePanels, togglePerfHud, togglePixelGrid,
     toggleRulers, twoUpOpen, twoUpPossible, undoLabel, undoNewest, undoSavedPaletteChange, vectorLayerToSelection, windowMenuTriggerRef, zenMode,
-    hubOpen, hubFileCommands, projectUndoMenu, projectUndoLabel, projectUndoStuck, projectRedoName, photoMenus, photoMenusFailed,
+    hubOpen, hubFileCommands, projectUndoMenu, projectUndoLabel, projectUndoStuck, projectRedoName, photoMenus, photoMenusFailed, hasNewAsk,
   ]);
 
   // Use the same Hub menu allowlist for rendering and command availability so

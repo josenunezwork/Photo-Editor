@@ -136,9 +136,11 @@ export interface PlatformFilesSection {
   onOpened(listener: (opened: DesktopEventTable['files.opened']) => void): Unsubscribe;
 }
 
-/** The closed box for a program on one file at a time (programBoxRun.ts); only in the Mac app, and off unless it was started so. */
+/** The new Ask's setting, and its closed box for a program on one file at a time (programBoxRun.ts); only in the Mac app. `choose` answers a person's click only. */
 export interface PlatformProgramBoxSection {
   readonly status: Call<'programBox.status'>;
+  readonly choose: Call<'programBox.choose'>;
+  readonly known: Call<'programBox.known'>;
   readonly start: Call<'programBox.start'>;
   readonly step: Call<'programBox.step'>;
   readonly end: Call<'programBox.end'>;

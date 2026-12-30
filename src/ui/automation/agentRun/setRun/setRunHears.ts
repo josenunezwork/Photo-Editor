@@ -7,6 +7,7 @@ import { closeSetRun, lookWhatIsHere, openSetRun, useSetRunDesk } from './setRun
 import { MOST_PHOTOS } from './setRunJob';
 import { asksForOneLook } from './setRunWords';
 
+export { NewAskCard } from '@/ui/canvas/ask-face-lazy/NewAskCard';
 export { SetRunCard } from './SetRunCard';
 export { useSetRunDesk } from './setRunDesk';
 

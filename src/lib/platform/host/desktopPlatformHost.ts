@@ -143,7 +143,7 @@ export async function createDesktopPlatformHost(bridge: DesktopBridge): Promise<
       })
       : null,
     programBox: has('programBox')
-      ? Object.freeze({ status: call('programBox.status'), start: call('programBox.start'), step: call('programBox.step'), end: call('programBox.end') })
+      ? Object.freeze({ status: call('programBox.status'), choose: call('programBox.choose'), known: call('programBox.known'), start: call('programBox.start'), step: call('programBox.step'), end: call('programBox.end') })
       : null,
   } satisfies PlatformHost;
   return Object.freeze(host);

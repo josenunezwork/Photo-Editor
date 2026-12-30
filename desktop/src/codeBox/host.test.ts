@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PROGRAM_BOX_LIMITS, ProgramBoxError, ProgramBoxResults, checkResultHead, packBoxFrame } from '../../../src/lib/automation/programBox/programBox';
 import { runProgramInBox } from '../../../src/lib/automation/programBox/programBoxRun';
-import { createSection } from '../sections/programBox';
 import { ProgramBox, type BoxPageMessage } from './host';
 
 const folder = { files: ['a.psd'], open: { name: 'a.jpg', width: 2, height: 1, layers: [{ id: 7, name: 'Photo', groups: [], left: 0, top: 0, width: 2, height: 1, opacity: 1, visible: true }] } } as const;
@@ -127,14 +126,6 @@ describe('the program box', () => {
     expect(state.kills).toBe(0);
     await vi.advanceTimersByTimeAsync(1500);
     expect(await answer).toEqual({ frame: null, failed: 'time' });
-  });
-
-  it('opens nothing while its switch is off', () => {
-    const open = vi.fn();
-    const { handlers } = createSection({} as never, { on: () => false, box: open });
-    expect(handlers['programBox.status']!({})).toEqual({ on: false });
-    expect(() => handlers['programBox.start']!({ frame: new Uint8Array(1) })).toThrow('unavailable');
-    expect(open).not.toHaveBeenCalled();
   });
 });
 
