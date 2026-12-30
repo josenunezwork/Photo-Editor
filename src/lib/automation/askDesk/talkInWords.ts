@@ -14,10 +14,11 @@ import { callsIn, TAKEN_OUT, textIn, type Block, type Said, type Talk, type Turn
  */
 const MOST = MOST_DESK_PICTURES, FIRST = 12, NEW = 8;
 const HOW = `**How you call a tool here.** What stands last is the newest: answer with your next step. Up to six views fit into one call. Think briefly, then end your answer with exactly one call: one line of JSON, and after it, for \`run\`, the program in a js block. Nothing else calls a tool.
-{"tool": "run", "look": [{"of": "result", "at": [0, 0, 400, 400]}]}
+{"tool": "run", "done": "The jar is green now."}
 \`\`\`js
-const photo = await readPicture('mug.jpg');
+return found[1].color('#2f6b46');
 \`\`\`
+\`done\` when this program does all of the wish: it is checked and handed over in the same step. Without it you go on. Changed lines alone, of the program before: {"tool": "run", "lines": [3, 3], "done": "…"} and those lines in the js block.
 or {"tool": "look", "views": [{"of": "mug.jpg", "at": [100, 80, 600, 500], "line": "mask"}, {"of": "result", "against": "mug.jpg"}, {"of": "result", "at": [100, 80, 600, 500], "strong": true}]}
 or {"tool": "finish", "pictures": [{"kept": "result", "as": "mug.png"}], "say": "what was done", "open": "what is not right"}
 or {"tool": "ask", "question": "one question"}`;

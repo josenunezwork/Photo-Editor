@@ -116,9 +116,14 @@ function drawn(lines: readonly Line[], { height, width }: Size): Cover {
   return Uint8Array.from(sum, (value) => Math.round(255 * Math.min(1, value)));
 }
 
+/** The whole rim anew, one even line along the photo's own edge, at most `by` pixels from the rough one; `coarse`: so many pixels wide are the steps of the rough line. */
+export function alongEdge(photo: Picture, cover: Cover, size: Size, by: number, from: Box, coarse = 1): Cover {
+  return evenWhereFaint(photo, cover, cover, size, by, from, false, Math.max(EVEN, coarse * 3));
+}
+
 /** `exact`, but where the photo's edge is faint the rim runs along one even line there, at most `by` pixels from where it was in `cover`; `from`: where the window lies in the photo; `onlyHaze`: a rim that is narrow already stays. */
-export function evenWhereFaint(photo: Picture, cover: Cover, exact: Cover, size: Size, by: number, from: Box, onlyHaze = false): Cover {
-  const { height, width } = size, { data } = photo, reach = Math.round(by / STEP), many = reach * 2 + 1;
+export function evenWhereFaint(photo: Picture, cover: Cover, exact: Cover, size: Size, by: number, from: Box, onlyHaze = false, /** All of it, and the rough line is evened so far first. */ all = 0): Cover {
+  const { height, width } = size, even = all || EVEN, inside = all ? 0 : INSIDE, { data } = photo, reach = Math.round(by / STEP), many = reach * 2 + 1;
   const color = (x: number, y: number, c: number): number => {
     const u = Math.min(photo.width - 1.001, Math.max(0, x + from.left - 0.5)), v = Math.min(photo.height - 1.001, Math.max(0, y + from.top - 0.5)), l = Math.floor(u), t = Math.floor(v), a = u - l, b = v - t, p = (t * photo.width + l) * 4 + c, q = p + photo.width * 4;
     return (data[p]! * (1 - a) + data[p + 4]! * a) * (1 - b) + (data[q]! * (1 - a) + data[q + 4]! * a) * b;
@@ -127,7 +132,7 @@ export function evenWhereFaint(photo: Picture, cover: Cover, exact: Cover, size:
   const faint = new Float32Array(cover.length);
   let isAny = false;
   const lines = outlines(cover, size).filter(({ x }) => x.length >= SHORTEST).map((rough): Line => {
-    const long = rough.x.length, x = evenAlong(rough.x, EVEN), y = evenAlong(rough.y, EVEN), sx = evenAlong(rough.x, EVEN * 1.5), sy = evenAlong(rough.y, EVEN * 1.5), u = new Float64Array(long), v = new Float64Array(long), isFree = new Uint8Array(long);
+    const long = rough.x.length, x = evenAlong(rough.x, even), y = evenAlong(rough.y, even), sx = evenAlong(rough.x, even * 1.5), sy = evenAlong(rough.y, even * 1.5), u = new Float64Array(long), v = new Float64Array(long), isFree = new Uint8Array(long);
     for (let i = 0; i < long; i += 1) {
       const a = sx[(i + 1) % long]! - sx[(i + long - 1) % long]!, b = sy[(i + 1) % long]! - sy[(i + long - 1) % long]!, far = Math.hypot(a, b) || 1;
       // Outward: the thing lies on the right of the way.
@@ -163,9 +168,10 @@ export function evenWhereFaint(photo: Picture, cover: Cover, exact: Cover, size:
       for (let b = Math.max(0, Math.floor(y[i]! - wide)); b < Math.min(height, y[i]! + wide); b += 1) for (let a = Math.max(0, Math.floor(x[i]! - wide)); a < Math.min(width, x[i]! + wide); a += 1) faint[b * width + a] = Math.max(faint[b * width + a]!, share);
     }
     const way = wayThrough(cost, long, many), off = evenBySight(Float64Array.from(way, (k) => (k - reach) * STEP), seen, howFaint);
-    return { x: Float64Array.from(x, (one, i) => (isFree[i] ? one + u[i]! * (off[i]! - INSIDE) : rough.x[i]!)), y: Float64Array.from(y, (one, i) => (isFree[i] ? one + v[i]! * (off[i]! - INSIDE) : rough.y[i]!)) };
+    return { x: Float64Array.from(x, (one, i) => (isFree[i] || all ? one + u[i]! * (off[i]! - inside) : rough.x[i]!)), y: Float64Array.from(y, (one, i) => (isFree[i] || all ? one + v[i]! * (off[i]! - inside) : rough.y[i]!)) };
   });
-  if (!isAny) return exact;
+  if (!isAny && !all) return exact;
   const line = drawn(lines, size);
+  if (all) return line;
   return exact.map((one, p) => Math.round(one * (1 - faint[p]!) + line[p]! * faint[p]!));
 }

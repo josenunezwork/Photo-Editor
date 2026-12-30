@@ -101,9 +101,9 @@ export function outsideFacts(name: string, of: string, before: Pixels, after: Pi
 interface Sight { readonly of: string; readonly box: Box; readonly program: number }
 const COMMANDS = /\b(cutOut|clear|traced|recolor|newGround|maskOf)\s*\(/gu;
 const OTHER: Readonly<Record<string, string>> = {
-  cutOut: 'trace it from points that you read off along its rim, in enlarged pieces (`traced`)',
+  cutOut: '`find` with a box around it, or a spot on it and its color',
   traced: 'let the finder see it large: cut that part out, enlarge it three times, take `cutOut` or `maskOf` there, and lay the mask back',
-  maskOf: 'draw the outline from points along its rim, read off in enlarged pieces (`traced`)',
+  maskOf: '`find` with a box around it, or a spot on it and its color, then `.rim(4)`',
   clear: 'make the surface from the ring round the place: an even run of its light from side to side, with the grain of the ground on it',
   recolor: 'make a better mask of the part first, from points along its rim, and begin from the photo again',
   newGround: 'lay the cut-out on a ground of your own, and take its shadow from the photo',
