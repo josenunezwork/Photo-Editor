@@ -2,11 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { ModelAsk, Pixels } from '@/lib/automation/askChain/types';
 import { WALK_PAGE } from '@/lib/automation/askLook/look';
-import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
+import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 
 import { GOALS_PAGE } from './goals';
 import { takeLoop, type LoopJob } from './loop';
-import { printOf } from './passes';
+import { newMemory, printOf, type Step } from './passes';
 import type { AskRecord } from './record';
 
 const WISH = 'Cut the jar out, set it straight, and put it on plain white, 60 by 60, as jar.png';
@@ -70,6 +70,15 @@ describe('the loop of a wish with several steps', () => {
     expect(ran.map(({ files, program }) => [program.trim(), files])).toEqual([['cut', ['a.jpg']], ['bad', ['jar.png']], ['better', ['a.jpg']], ['again', ['jar whole.png']]]);
     expect([promptOf(write, 1).includes('BACK: what is wrong'), promptOf(write, 3).includes('somebody saw: the lid is cut off'), promptOf(write, 4).includes('BACK: what is wrong')]).toEqual([true, true, false]);
     expect([record!.end!.is, record!.steps.map(({ kind }) => kind)]).toEqual(['whole', ['work', 'return', 'work', 'work']]);
+  });
+
+  it('takes an outline drawn by hand only when no finder could get the thing twice', async () => {
+    const memory = newMemory(), ran: string[] = [], refused = (name: string): never => { memory.steps.set(name, { key: name, tool: 'cutOut', state: 'refused', words: 'the jar', of: 'a.jpg', at: null, made: null, said: 'Its lid is missing.', from: ['a.jpg'], usd: 0, ms: 0 } satisfies Step); throw new ProgramBoxError('program', 'cutOut could not get it'); };
+    const run: LoopJob['run'] = (program) => { ran.push(program.trim()); return Promise.resolve().then(() => (program.startsWith('try') ? refused(program) : program.startsWith('traced') ? CUT : LAID)); };
+    const { mine, write } = job({}, ['try', 'traced(photo)', 'try again', 'traced(photo, 2)', 'lay'], [], { memory, run }), { record } = await takeLoop(mine);
+    expect(ran).toEqual(['try', 'try again', 'traced(photo, 2)', 'lay']);
+    expect([0, 1, 2, 3, 4].map((n) => promptOf(write, n).includes('so far it was asked once'))).toEqual([false, false, true, false, false]);
+    expect(record!.end!.is).toBe('whole');
   });
 
   it('says what is missing when the end is not whole', async () => {

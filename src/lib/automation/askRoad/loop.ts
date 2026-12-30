@@ -49,6 +49,8 @@ const DONE = 'Done already, and seen in these pictures. Whatever they asked for 
 /** What a writer says who will not go on from a saved picture. */
 const BACK = /^\s*BACK:\s*/u;
 const GO_BACK = 'Look at the saved pictures first. When one is plainly bad (a part of the thing is missing or cut straight off, a piece of something else sticks to it), nothing you lay around it helps: then the program is only `answer({did: \'refuse\', say: \'BACK: what is wrong with which picture\'})`, and it is made anew. This can be said once; a small flaw at an edge is no reason.';
+/** An outline drawn from a few places cuts corners off, and all later steps stand on it: whoever finds the thing itself is asked twice before. */
+const DRAWN = /\btraced\s*\(/u, ASK_AGAIN = '`traced` is for a thing that `cutOut` could not get twice, and so far it was asked once. Ask `cutOut` again for the same thing: a box with all of it and a little ground on every side, and words that name what belongs to it and what beside it does not.';
 const ALREADY = 'What was to go is gone from the saved pictures, and somebody has looked at them. What you still see is what stays. Lay the saved pictures out as they are.';
 
 const SPOILED = {
@@ -163,6 +165,7 @@ export async function takeLoop(job: LoopJob): Promise<LoopEnd> {
     const failed = (said: string, text: string): Promise<void> => save(withKept(withStep(work, { kind: 'work', text, went: 'failed', said, goals: now, spent: spent() }), keptOf(memory)));
     /** What was taken away or cut out in an earlier step is not worked on a second time: that would take what stays. */
     const guarded = (tools: ProgramBoxTools): ProgramBoxTools => (isLaying ? { ...tools, answer: (asked, ...more) => (asked.tool === 'clear' || (asked.tool === 'cutOut' && 'file' in asked.of && things.some(({ name }) => 'file' in asked.of && asked.of.file === name)) ? Promise.resolve({ header: { refused: ALREADY } }) : tools.answer(asked, ...more)) } : tools);
+    const earlier = new Set(memory.steps.values()), isDrawnEarly = (text: string): boolean => !isLaying && DRAWN.test(text) && !/\b(?:cutOut|clear)\s*\(/u.test(text) && [...memory.steps.values()].filter((step) => step.tool === 'cutOut' && step.state === 'refused' && !earlier.has(step)).length === 1;
     // What could not be taken away stays, and the rest is made on the photo. Without a clean cut there is no rest.
     const canGoOn = saved.length > 0 || ends.length > 0 || (!isLast && now.every((n) => goals[n]!.work === 'away'));
     let end: RoadEnd;
@@ -170,6 +173,7 @@ export async function takeLoop(job: LoopJob): Promise<LoopEnd> {
       end = await takeRoad({
         ...job, memory, look: 'always', pictures: about.pictures, wish: isLast ? wish : lookWords(goals, now), task: { ...task, about: about.words, pictures: about.pictures.length, stage: words },
         photo: async (name) => made.get(name) ?? photo(name), run: (text, tools) => job.run(text, guarded(tools), names), mustBe: (outcome) => missed(outcome).map(({ why }) => why),
+        write: async (prompt, ...more) => { const text = await job.write(prompt, ...more); return isDrawnEarly(text) ? job.write(`${prompt}\n\n${ASK_AGAIN}`, ...more) : text; },
         // Between the steps there is nothing yet that a person could keep.
         ...(isLast ? {} : { onStands: undefined }),
       });
