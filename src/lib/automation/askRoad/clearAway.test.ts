@@ -53,3 +53,10 @@ it('holds the edge of a thing that stays where it was drawn too small, also insi
   if (!done.ok) throw new Error(done.say);
   expect([at(done.made, 120, 80), at(done.made, 142, 80), at(done.made, 144, 70)]).toEqual([GROUND, [190, 30, 30], [190, 30, 30]]);
 });
+
+it('keeps of a box round what stays only the thing in it, and no ground', async () => {
+  // The box of the red block holds a strip of the blue one and ground on every side; the finder sees both.
+  const seen = vi.fn(fill), done = await clear({ places: [[92, 52, 140, 108]], keep: [[132, 50, 190, 110]] }, { fill: seen, cutout: sees((r, b) => b > r || r > 185) });
+  if (!done.ok) throw new Error(done.say);
+  expect([at(done.made, 120, 80), at(done.made, 136, 56), at(done.made, 150, 80)]).toEqual([GROUND, GROUND, [190, 30, 30]]);
+});

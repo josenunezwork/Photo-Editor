@@ -103,6 +103,19 @@ const isSame = (one: Pixels, other: Pixels): boolean => one.data.every((value, a
 const changedBy = ({ data }: Pixels, made: readonly Pixels[], marked: Mark): Mark => marked.map((is, p) => Number(is || made.some((one) => [0, 1, 2].some((c) => Math.abs(one.data[p * 4 + c]! - data[p * 4 + c]!) > 1))));
 const join = (size: number, ...marks: readonly Mark[]): Mark => { const out = new Uint8Array(size); for (const mark of marks) for (let p = 0; p < size; p += 1) if (mark[p]) out[p] = 1; return out; };
 
+/** Of a piece that the finder sees in a box round what stays, so much lies in what goes: then it goes, too. */
+const GOES = 0.7;
+/** A box round a thing that stays holds ground as well, and ground that stays is left as patches in the filling. So of the box only the thing stays; null where the finder sees none. */
+async function inBox(small: Pixels, box: Mark, asked: Mark, cutout: ToolPorts['cutout'], signal: AbortSignal): Promise<Mark | null> {
+  if (!box.some((is, p) => is && asked[p])) return null;
+  const seen = await tracedMark(small, box, { cutout }, signal);
+  if (!seen) return null;
+  const { components, labels } = labelComponents(seen.thing, small.width, small.height), into = new Uint32Array(components.length + 1);
+  seen.thing.forEach((is, p) => { if (is && asked[p]) into[labels[p]!]! += 1; });
+  const stay = new Set(components.filter(({ id, pixels }) => into[id]! < GOES * pixels).map(({ id }) => id));
+  return stay.size ? seen.thing.map((is, p) => Number(is && stay.has(labels[p]!))) : null;
+}
+
 const SAYS: Readonly<Record<FillFault['what'], string>> = { edge: 'filled from around it, a straight edge breaks', patch: 'filled from around it, a patch shows that fits nothing beside it', thing: 'filled from around it, it takes something along of what stays' };
 /** Where a fault lies, as a person would point at it. */
 const whereIn = ({ height, width }: Pixels, { at: [left, top, right, bottom] }: FillFault): string => { const third = (one: number, names: readonly string[]): string => names[Math.min(2, Math.floor(one * 3))]!, down = third((top + bottom) / 2 / height, ['at the top', '', 'at the bottom']), across = third((left + right) / 2 / width, ['on the left', '', 'on the right']); return [down, across].filter(Boolean).join(' ') || 'in the middle'; };
@@ -112,11 +125,15 @@ export const clearAway: ClearAway = async ({ keep, photo, places, things }, { cu
   if (!fill) return no(`the ground here is not even. ${NO_WAY}`);
   const small = scaled(photo, PLAN), by = small.width / photo.width, size = small.width * small.height, empty = (): Mark => new Uint8Array(size), draw = (mark: Mark, place: readonly number[]): Mark => { markPlace(mark, small, place.map((one) => one * by)); return mark; };
   const exact = empty(), lifted = empty(), named = empty(), cutKept = empty(), outlines: Mark[] = [], traces: (Mark | null)[] = [];
-  for (const one of keep) if ('pixels' in one) markThing(cutKept, small, one, by); else draw(named, one);
   // A box round a thing has its own room; an outline and a cut-out may miss some of it.
   for (const place of places) if (place.length === 4) draw(exact, place); else outlines.push(draw(empty(), place));
   for (const one of things) markThing(lifted, small, one, by);
   const asked = join(size, exact, lifted, ...outlines);
+  for (const one of keep) {
+    if ('pixels' in one) { markThing(cutKept, small, one, by); continue; }
+    const seen = one.length === 4 ? await inBox(small, draw(empty(), one), asked, cutout, signal) : null;
+    if (seen) seen.forEach((is, p) => { if (is) cutKept[p] = 1; }); else draw(named, one);
+  }
   const beside = empty();
   for (const one of outlines) { const seen = await tracedMark(small, one, { cutout }, signal); traces.push(seen && join(size, seen.thing, ownIn(small, one))); seen?.beside.forEach((is, p) => { if (is && !asked[p]) beside[p] = 1; }); }
   // Drawn by eye or only seen, a neighbor's own colors say where it ends; what was cut out ends where it was cut.
