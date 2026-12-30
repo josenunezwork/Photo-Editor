@@ -43,6 +43,8 @@ const TROUBLE: Readonly<Record<WriterTrouble | ProgramBoxError['code'], string>>
   'no-program': 'No usable answer came back. Say it in other words, then try again.', 'not-kept': PROGRAM_BOX_COPY.notMended, changed: 'The photo has changed. Ask again.', failed: writerTrouble('failed'), program: PROGRAM_BOX_COPY.notMended, result: PROGRAM_BOX_COPY.notMended,
   time: 'This took too long and was stopped.', memory: 'This needed too much memory and was stopped.', crashed: 'The work ended unexpectedly. Nothing has changed.', reply: 'The work ended unexpectedly. Nothing has changed.', input: 'This is too much at once, or cannot be read.', busy: 'Something else is still at work. Try again in a moment.', unavailable: 'The work could not begin. Try again.',
 };
+/** These end a wish by themselves, whatever the image model said before. */
+const OF_ITS_OWN: ReadonlySet<string> = new Set(['cancelled', 'changed', 'consent', 'too-long']);
 const NOTHING_CAME = 'It finished, and nothing had to be changed.';
 const draftWords = (words: string): string => (words === PROGRAM_BOX_COPY.changed ? TROUBLE.changed : words);
 
@@ -185,14 +187,14 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
   /** A finished run as the person sees it, its layers lying on the photo as a draft. In words: why it cannot be shown. */
   const resultOf = async ({ goesOn, isFirstThree, over, record: { looked, stoppedAt, unread } }: Turn, { doubts, notes = [], outcome, program }: Ended, made: PhotoEnd | null, signal: AbortSignal): Promise<Result | string> => {
     const { document } = useEditorStore.getState(), { answer, printed } = outcome, results = [...goesOn?.results ?? [], ...outcome.results], layers = outcome.results.filter((one): one is LayerResult => one.kind === 'layer');
-    if (made?.isSame) return COPY.noChange;
+    if (made?.isSame) return refusal() ?? COPY.noChange;
     const isGone = layers.length > 0 && (!document || document !== seen?.document), draft = isGone ? TROUBLE.changed : document && layers.length > 0 ? await openProgramBoxDraft(actions, document, layers, signal, hinder, { frame: made?.frame ?? null, hidesPhoto: made?.hidesPhoto ?? false }) : null;
     if (typeof draft === 'string') {
       // It cannot lie on the photo, but it is made, and perhaps paid: it can be saved.
       const files = [...results.filter(({ kind }) => kind !== 'layer'), ...(made?.picture ? [made.picture] : [])];
       return files.length === 0 ? draftWords(draft) : { program, over: goesOn?.over ?? over, results: files, outcome: { ...outcome, results: files }, lines: [draftWords(draft), COPY.filesStay], doubts: made?.doubts ?? [], draft: null, picture: null, isFirstThree, saved: goesOn?.saved ?? new Set() };
     }
-    const lines = [answer ? plainSay(answer.say) : printed, ...(layers.length > 0 && seen?.look.isMarked ? [PROGRAM_BOX_COPY.onlyMarked] : []), ...notes, ...notesOf(results), ...(over ? recordOf(over, new Set([...looked, ...results.flatMap(one => (one.kind === 'move' ? [one.from] : []))]), unread, [], answer?.say, stoppedAt) : []), ...(over && results.length > 0 ? [COPY.originals] : [])].filter(Boolean);
+    const lines = [answer ? plainSay(answer.say) : printed, ...(layers.length > 0 && seen?.look.isMarked ? [PROGRAM_BOX_COPY.onlyMarked] : []), refusal() ?? '', ...notes, ...notesOf(results), ...(over ? recordOf(over, new Set([...looked, ...results.flatMap(one => (one.kind === 'move' ? [one.from] : []))]), unread, [], answer?.say, stoppedAt) : []), ...(over && results.length > 0 ? [COPY.originals] : [])].filter(Boolean);
     return { program, over: goesOn?.over ?? over, results, outcome: { ...outcome, results }, lines: results.length === 0 && lines.length === 0 ? [NOTHING_CAME] : lines, doubts: doubts.map(why => (typeof why === 'string' ? { why } : why)), draft, picture: made?.picture ?? null, isFirstThree, saved: goesOn?.saved ?? new Set() };
   };
 
@@ -232,8 +234,8 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
         : { program: before!.program, outcome: await run(before!.program), doubts: [] });
       if (signal.aborted) return;
       const { answer } = written.outcome;
-      if (answer?.did === 'ask') { now = null; question = { asked: answer.say, program: written.program }; send({ kind: 'asks', question: answer.say }); return; }
-      if (answer?.did === 'refuse') { fail(plainSay(answer.say), mine); return; }
+      if (answer?.did === 'ask') { now = null; question = { asked: answer.say, program: written.program }; send({ kind: 'asks', question: [refusal(), answer.say].filter(Boolean).join(' ') }); return; }
+      if (answer?.did === 'refuse') { fail(refusal() ?? plainSay(answer.say), mine); return; }
       if (!made && leaving && over && seen.hasEyes && look.pictures.length > 0 && wish.pictures) {
         const road = await import('./photoRoad'), first = written as WrittenProgram;
         desk ??= road.photoDesk(wish.files, null, closed.signal);
@@ -250,7 +252,8 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
       show(one, null, false);
     } catch (error) {
       if (signal.aborted) return;
-      fail(over && was.record.unread.size === over.length ? PROGRAM_BOX_COPY.unreadable(over.length) : TROUBLE[error instanceof WriterError || error instanceof ProgramBoxError ? error.code : 'crashed'], mine, error);
+      const code = error instanceof WriterError || error instanceof ProgramBoxError ? error.code : 'crashed';
+      fail(over && was.record.unread.size === over.length ? PROGRAM_BOX_COPY.unreadable(over.length) : (OF_ITS_OWN.has(code) ? null : refusal()) ?? TROUBLE[code], mine, error);
     }
   };
   const pressed = (plan: AskPlan, signal: AbortSignal): Promise<boolean> => new Promise((done) => {
@@ -260,6 +263,8 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     priced = end; send({ kind: 'plans', plan });
   });
   const refuses = (words: string): boolean => { if (!isUndressingWish(words)) return false; send({ kind: 'started', who: null }); fail(COPY.notThis, stop); return true; };
+  /** Why the image model draws nothing now. The app says it by itself, once: a writer may leave it out, or say that other words would help. */
+  const refusal = (): string | null => desk?.memory?.paid.refusal ?? null;
   const hasPaid = (): boolean => (desk?.memory?.paid.usd ?? 0) > 0;
   /** Nobody waits any more for what still runs. */
   const halt = (): Turn | null => { const was = now; stop.abort(); stop = new AbortController(); live = null; now = null; question = null; return was; };

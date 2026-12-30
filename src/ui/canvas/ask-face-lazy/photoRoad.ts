@@ -252,7 +252,7 @@ export async function takePhotoRoad({ agree, ask, checkStillOpen, desk, document
     wish, files: names, lists, page: photoPage(page, canPaint), photo: desk.photo, memory, cutOut, imagine, signal, look, pictures, task,
     jpeg: jpegFrom,
     // Money that is gone is told, also when its picture comes after Stop.
-    agree: (plan) => agree(planWords(plan)), onSpent: (usd) => { send({ kind: 'spent', usd }); },
+    agree: (plan) => agree(planWords(plan)), onSpent: (usd, guessUsd) => { send({ kind: 'spent', usd, guessUsd }); },
     onStep, onStage: (step) => { if (!signal.aborted) live.step(step); },
     ports: {
       ...ports, ask: (one, stop) => { leaves(); if (isLook(one)) send({ kind: 'checking', words: COPY.checks }); return ports.ask(one, stop); },

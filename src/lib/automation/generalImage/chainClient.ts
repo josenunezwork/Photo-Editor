@@ -49,9 +49,9 @@ async function gateway() {
 const statusOf = (error: unknown): number | null => (isRecord(error) && typeof error.status === 'number' ? error.status : null);
 /** The engine's refusal as the conductor knows it. What came back but could not be used is an ordinary error: another try may do. */
 function told(error: unknown): Error {
-  const { lost, say, unusable, usd } = isRecord(error) ? error : {}, status = statusOf(error);
+  const { guess, lost, refusal, say, unusable, usd } = isRecord(error) ? error : {}, status = statusOf(error);
   const words = typeof say === 'string' && say ? say : status === 429 ? 'The engine is busy. Try again in a moment.' : status === 404 ? 'This engine is too old for jobs in steps. Restart it.' : 'The engine did not take the question.';
-  return Object.assign(status === 429 ? new NotSent(words) : unusable === true || status === 400 ? new Error(words) : new NoAnswer(words), { ...(typeof usd === 'number' ? { usd } : {}), ...(lost === true ? { isLost: true } : {}) });
+  return Object.assign(status === 429 ? new NotSent(words) : unusable === true || status === 400 ? new Error(words) : new NoAnswer(words), { ...(typeof usd === 'number' ? { usd } : {}), ...(lost === true ? { isLost: true } : {}), ...(refusal === true ? { isRefusal: true } : {}), ...(guess === true ? { isGuess: true } : {}) });
 }
 function wait(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((done, fail) => {
@@ -90,12 +90,12 @@ export const engineAsk: ChainPorts['ask'] = async ({ for: what, model, page, pic
 };
 
 async function painted(got: Readonly<Record<string, unknown>>, { asDrawn, part }: PaintAsk): Promise<Painted> {
-  const { isNew, patch, placed, shift, usd } = got, cost = typeof usd === 'number' ? { usd } : {};
+  const { guess, isNew, patch, placed, shift, usd } = got, cost = typeof usd === 'number' ? { usd } : {};
   try {
     if (typeof patch !== 'string' || typeof shift !== 'number' || typeof usd !== 'number' || typeof isNew !== 'boolean' || (placed !== 'known' && placed !== 'unknown' && placed !== 'other')) throw new Error('fields');
     const { data, height, width } = await (await import('@/lib/image/pngDecoder')).decodePngPixels(Uint8Array.from(atob(patch), (one) => one.charCodeAt(0)));
     if (!asDrawn && (width !== part.width || height !== part.height)) throw new Error('size');
-    return { patch: { width, height, data: new Uint8ClampedArray(data) }, placed, shift, usd, isNew };
+    return { patch: { width, height, data: new Uint8ClampedArray(data) }, placed, shift, usd, isNew, ...(guess === true ? { isGuess: true } : {}) };
   } catch (error) { throw Object.assign(new Error('The picture the engine gave back cannot be read.', { cause: error }), cost); }
 }
 
