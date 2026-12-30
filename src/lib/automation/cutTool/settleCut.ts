@@ -17,8 +17,6 @@ const RIM = 22;
 const SAID = 0.2;
 /** Of 255: what is covered less is see-through. */
 const SOLID = 230;
-/** So begins what the look at the whole cut found. */
-export const CLOSE_LOOK = 'A close look at it says:';
 
 /** `others` are cuts of the same thing by another finder. */
 export async function settled(made: Kept, how: Finish, others: readonly Kept[], eye: CutEye | null, finish: Finisher, signal: AbortSignal): Promise<Kept> {
@@ -52,7 +50,7 @@ export async function settled(made: Kept, how: Finish, others: readonly Kept[], 
     last = { ...again, ...withRimShared(again.report, how.thing) };
   }
   const wrong = await lookAtWhole(small, shrunk(cover, part, small), how.thing, eye, signal);
-  return wrong ? { ...last, use: 'look', say: [...last.say, `${CLOSE_LOOK} ${wrong}`], report: { ...last.report, doubt: last.report.doubt + SAID } } : last;
+  return wrong ? { ...last, use: 'look', say: [...last.say, `A close look at it says: ${wrong}`], report: { ...last.report, doubt: last.report.doubt + SAID } } : last;
 }
 
 /** A place with all that is not solid and runs on from it; the place alone where that would lead out of the thing. */
