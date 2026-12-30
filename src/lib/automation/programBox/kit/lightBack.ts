@@ -26,6 +26,12 @@ const LAST = 0.7, NEARER = 0.12;
 const SEEN = 0.012, BLACK = 0.95;
 /** It has to explain that much more than a slope of light does, beside its like so much; to stand out so far from the grain; and to lie along so much of the rim. */
 const CLEARLY = 12, BESIDE = 4, OUT = 3.5, ALONG = 0.08;
+/** One that ends sooner than that is the rim of the thing, that stands out of its mark: it goes with it. */
+const SLIVER = 0.2;
+/** So much lighter than the ground as a whole, or so many times what it varies, is something else. */
+const LIGHTER = 0.08, ABOVE = 4;
+/** Of the cells of the open ground beside it that share is no lighter than what a place may get. */
+const LIGHTEST = 0.8;
 /** The colors of a shadow are no farther from gray than that. */
 const GRAY = 0.2;
 /** A step across two cells that is the edge of something else, and a color so far from the ground's own. */
@@ -49,9 +55,9 @@ function solved(all: Float64Array[]): Float64Array | null {
 /** What is left of a shadow at a share of its way: 1 at the rim, 0 at its end. */
 const fall = (at: number, stays: number): number => { if (at >= 1) return 0; if (stays < 0) return (1 - at) ** 2; const u = Math.max(0, (at - stays) / (1 - stays)); return 1 - u * u * (3 - 2 * u); };
 
-interface Stretch { readonly x: number; readonly y: number; /** Missing light at the rim; 0 where there is no shadow. */ dark: number; readonly end: number; readonly stays: number; readonly tint: readonly number[]; readonly gain: number }
+interface Stretch { readonly x: number; readonly y: number; /** Missing light at the rim; 0 where there is no shadow. */ dark: number; readonly end: number; readonly stays: number; readonly tint: readonly number[]; readonly gain: number; /** The light of the open ground beside it: no place gets lighter than that. */ readonly most: number }
 
-/** Gives the ground beside the hole its light back: changes `image`. `roles` as of a filling. Null where too little ground is to be seen. */
+/** Gives the ground beside the hole its light back: changes `image`, and `roles` where a sliver of the thing stands out of its mark. `roles` as of a filling. Null where too little ground is to be seen. */
 export function lightRound(image: Pixels, roles: Uint8Array): Round | null {
   const { height, width } = image;
   let left = width, top = height, right = 0, bottom = 0;
@@ -61,7 +67,7 @@ export function lightRound(image: Pixels, roles: Uint8Array): Round | null {
   const room = Math.ceil(MOST_REACH * Math.max(right - left, bottom - top)) + SOME * 2, x0 = Math.max(0, left - room), y0 = Math.max(0, top - room), wide = Math.min(width, right + room) - x0, high = Math.min(height, bottom + room) - y0, part = new Uint8ClampedArray(wide * high * 4), own = new Uint8Array(wide * high);
   for (let y = 0; y < high; y += 1) { const from = (y + y0) * width + x0; part.set(image.data.subarray(from * 4, (from + wide) * 4), y * wide * 4); own.set(roles.subarray(from, from + wide), y * wide); }
   const told = around({ width: wide, height: high, data: part }, own, [left - x0, top - y0, right - x0, bottom - y0]);
-  if (told?.missing) for (let y = 0; y < high; y += 1) image.data.set(part.subarray(y * wide * 4, (y + 1) * wide * 4), ((y + y0) * width + x0) * 4);
+  if (told?.missing) for (let y = 0; y < high; y += 1) { const to = (y + y0) * width + x0; image.data.set(part.subarray(y * wide * 4, (y + 1) * wide * 4), to * 4); roles.set(own.subarray(y * wide, (y + 1) * wide), to); }
   return told;
 }
 /** The photo with the shadow given its light back that lies beside what goes; the same photo where there is none. Nothing of what stays changes. */
@@ -83,17 +89,18 @@ function around({ data, height, width }: Pixels, roles: Uint8Array, [left, top, 
   // The ground is what one gets to from the mark over no edge, and of its color: a box beside the thing is none.
   const tints = [0, 1].map((c) => { const all: number[] = []; for (let q = 0; q < size; q += 3) if (open[q]) all.push(calm[q * 3 + c]! - calm[q * 3 + c + 1]!); return all.sort((a, b) => a - b)[all.length >> 1] ?? 0; });
   const isHard = (q: number): boolean => { const x = q % wide; return [[x ? q - 1 : q, x < wide - 1 ? q + 1 : q], [q >= wide ? q - wide : q, q + wide < size ? q + wide : q]].some(([a, b]) => open[a!] && open[b!] && [0, 1, 2].some((c) => Math.abs(calm[a! * 3 + c]! - calm[b! * 3 + c]!) > HARD)); };
-  const isGround = (q: number): boolean => open[q] === 1 && tints.every((tint, c) => Math.abs(calm[q * 3 + c]! - calm[q * 3 + c + 1]! - tint) < OTHER) && !isHard(q), ground = new Uint8Array(size), reached: number[] = [];
+  // And nothing lighter than it: a white vase beside the thing would make its gray wall a shadow.
+  const usual = surfaceOf(calm, open, wide, high), isGround = (q: number): boolean => open[q] === 1 && usual.over(q) < 1 && tints.every((tint, c) => Math.abs(calm[q * 3 + c]! - calm[q * 3 + c + 1]! - tint) < OTHER) && !isHard(q), ground = new Uint8Array(size), reached: number[] = [];
   for (let q = 0; q < size; q += 1) if (rim.far(q) <= 3 + RIM / by && isGround(q)) { ground[q] = 1; reached.push(q); }
   for (const q of reached) for (const p of near(q)) if (!ground[p] && isGround(p)) { ground[p] = 1; reached.push(p); }
   // One stretch of the rim after the other.
   const stretches: Stretch[] = [], varied: number[] = [], cells: number[] = reached.filter((q) => rim.far(q) <= long), foot = (q: number): readonly [number, number] => [q % wide + rim.dx[q]!, Math.floor(q / wide) + rim.dy[q]!];
   for (const q of cells) { const [x, y] = foot(q); if (stretches.some((one) => Math.hypot(one.x - x, one.y - y) < long * EVERY)) continue; stretches.push(readAt(x, y)); }
   function readAt(x: number, y: number): Stretch {
-    const none: Stretch = { x, y, dark: 0, end: 1, stays: 0, tint: [1, 1, 1], gain: 0 }, side = Math.max(3, long * SIDE), own: number[] = [], weights: number[] = [];
+    const none: Stretch = { x, y, dark: 0, end: 1, stays: 0, tint: [1, 1, 1], gain: 0, most: 0 }, side = Math.max(3, long * SIDE), own: number[] = [], weights: number[] = [];
     for (const q of cells) { const [u, v] = foot(q), off = Math.hypot(u - x, v - y) / side; if (off < 1) { own.push(q); weights.push((1 - off * off) ** 2); } }
     if (own.length < 60) return none;
-    const mean = own.map((q) => (light[q * 3]! + light[q * 3 + 1]! + light[q * 3 + 2]!) / 3), base = own.map((q) => { const d = rim.far(q) / long; return [1, d, (q % wide - x) / long, (Math.floor(q / wide) - y) / long]; });
+    const mean = own.map((q) => lightIn(light, q)), base = own.map((q) => { const d = rim.far(q) / long; return [1, d, (q % wide - x) / long, (Math.floor(q / wide) - y) / long]; });
     let sure = weights.slice();
     const fit = (values: readonly number[], g: Float64Array | null): { readonly by: Float64Array; readonly left: number; readonly off: Float64Array } | null => {
       const many = g ? 5 : 4, all = Array.from({ length: many }, () => new Float64Array(many + 1));
@@ -122,7 +129,9 @@ function around({ data, height, width }: Pixels, roles: Uint8Array, [left, top, 
     varied.push(Math.sqrt(best.left / total));
     if (dark < SEEN || dark > BLACK || best.end > LAST || gain < BESIDE || dark < OUT * Math.sqrt(best.left / total)) return none;
     const own3 = [0, 1, 2].map((c) => -(fit(own.map((q) => light[q * 3 + c]!), best!.g)?.by[4] ?? -dark));
-    return { x, y, dark, end: best.end, stays: best.stays, tint: own3.map((one) => one / dark), gain };
+    const past = own.filter((q) => rim.far(q) / long >= best!.end * 0.9).map((q) => lightIn(calm, q)).sort((a, b) => a - b);
+    if (past.length < 10) return none;
+    return { x, y, dark, end: best.end, stays: best.stays, tint: own3.map((one) => one / dark), gain, most: past[Math.floor(past.length * LIGHTEST)]! };
   }
   const varies = varied.sort((a, b) => a - b)[varied.length >> 1] ?? 0, isBeside = (a: Stretch, b: Stretch): boolean => a !== b && b.dark > 0 && Math.hypot(a.x - b.x, a.y - b.y) < long * EVERY * 2.2;
   // A faint one counts beside a clear one, and none by itself.
@@ -133,17 +142,51 @@ function around({ data, height, width }: Pixels, roles: Uint8Array, [left, top, 
   if (!stretches.length) return null;
   if (found.length < Math.max(2, stretches.length * ALONG)) return { missing: 0, varies };
   const all = found.reduce((sum, { dark }) => sum + dark, 0), tint = [0, 1, 2].map((c) => Math.min(1 + GRAY, Math.max(1 - GRAY, found.reduce((sum, one) => sum + one.tint[c]! * one.dark, 0) / all)));
+  const slivers = found.filter(({ end }) => end < SLIVER).map((one) => ({ ...one }));
+  for (const one of found) if (one.end < SLIVER) one.dark = 0;
   // Between the stretches it changes slowly.
   const back = new Float32Array(size), near2 = (long * EVERY * 1.2) ** 2;
-  for (let q = 0; q < size; q += 1) { const d = hole[q] ? 0 : rim.far(q) / long; if (d >= 1) continue; const [x, y] = foot(q); let sum = 0, share = 0; for (const one of stretches) { const w = Math.exp(-((one.x - x) ** 2 + (one.y - y) ** 2) / near2); if (w < 1e-4) continue; share += w; if (one.dark) sum += w * one.dark * fall(d / one.end, one.stays); } if (share) back[q] = sum / share; }
+  for (let q = 0; q < size; q += 1) {
+    const d = rim.far(q) / long;
+    if (!ground[q] || d >= 1) continue;
+    const [x, y] = foot(q);
+    let sum = 0, share = 0, most = 0, lit = 0;
+    for (const one of stretches) { const w = Math.exp(-((one.x - x) ** 2 + (one.y - y) ** 2) / near2); if (w < 1e-4) continue; share += w; if (one.dark) { sum += w * one.dark * fall(d / one.end, one.stays); most += w * one.most; lit += w; } }
+    if (lit) back[q] = Math.min(sum / share, Math.max(0, most / lit - lightIn(calm, q)), Math.max(0, usual.room(q)));
+  }
+  // The outermost cells beside the mark show some of the thing: they get what the ground beside them gets.
+  let known = ground;
+  for (let round = 0; round < Math.ceil(RIM / by) + 2; round += 1) { const next = known.slice(); for (let q = 0; q < size; q += 1) if (!known[q] && rim.far(q) <= 3 + RIM / by) { const beside = near(q).filter((p) => known[p]); if (beside.length) { next[q] = 1; back[q] = beside.reduce((sum, p) => sum + back[p]!, 0) / beside.length; } } known = next; }
   const at = (i: number, j: number): number => back[Math.min(high - 1, Math.max(0, j)) * wide + Math.min(wide - 1, Math.max(0, i))]!;
   for (let y = t; y < Math.min(height, t + high * by); y += 1) for (let x = l; x < Math.min(width, l + wide * by); x += 1) {
     const p = y * width + x;
     if (roles[p] !== FILL_KNOWN) continue;
+    const q = Math.floor((y - t) / by) * wide + Math.floor((x - l) / by), d = rim.far(q) / long;
+    if (d < SLIVER && slivers.length) { const [fx, fy] = foot(q); if (slivers.some((one) => d <= one.end && Math.hypot(one.x - fx, one.y - fy) < long * EVERY * 0.6)) { roles[p] = FILL_HOLE; continue; } }
     const u = (x - l + 0.5) / by - 0.5, v = (y - t + 0.5) / by - 0.5, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, more = (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b;
     if (more > 0.001) for (let c = 0; c < 3; c += 1) data[p * 4 + c] = Math.round((data[p * 4 + c]! + 2) * Math.exp(more * tint[c]!) - 2);
   }
   return { missing: 1 - Math.exp(-all / stretches.length), varies };
+}
+
+const lightIn = (of: Plane, q: number): number => (of[q * 3]! + of[q * 3 + 1]! + of[q * 3 + 2]!) / 3;
+/** One smooth light through most of what is open. `over`: how far a cell lies above it, 1 where it is no ground any more. `room`: how much lighter it may get. */
+function surfaceOf(calm: Plane, open: Uint8Array, wide: number, high: number): { readonly over: (q: number) => number; readonly room: (q: number) => number } {
+  const some: number[] = [], every = Math.max(1, Math.floor(open.length / 4000));
+  for (let q = 0; q < open.length; q += every) if (open[q]) some.push(q);
+  const row = (q: number): number[] => { const x = (q % wide) / wide * 2 - 1, y = Math.floor(q / wide) / high * 2 - 1; return [1, x, y, x * x, y * y, x * y]; }, rows = some.map(row);
+  let by: Float64Array | null = null, spread = 1, offs = some.map(() => 0);
+  const at = (one: readonly number[]): number => one.reduce((sum, value, i) => sum + value * (by?.[i] ?? 0), 0);
+  for (let round = 0; round < 10; round += 1) {
+    const all = Array.from({ length: 6 }, () => new Float64Array(7));
+    rows.forEach((one, n) => { const w = round ? 1 / (1 + (offs[n]! / spread / 1.5) ** 2) ** 2 : 1; for (let i = 0; i < 6; i += 1) { for (let j = 0; j < 6; j += 1) all[i]![j]! += w * one[i]! * one[j]!; all[i]![6]! += w * one[i]! * lightIn(calm, some[n]!); } });
+    for (let i = 1; i < 6; i += 1) all[i]![i]! += rows.length * 1e-3;
+    by = solved(all);
+    if (!by) return { over: () => 0, room: () => Infinity };
+    offs = rows.map((one, n) => lightIn(calm, some[n]!) - at(one));
+    spread = 1.5 * (offs.map(Math.abs).sort((a, b) => a - b)[offs.length >> 1] ?? 0) + 1e-3;
+  }
+  return { over: (q) => (lightIn(calm, q) - at(row(q))) / Math.max(LIGHTER, ABOVE * spread), room: (q) => at(row(q)) + 2 * spread - lightIn(calm, q) };
 }
 
 /** The mean of what is known right around each cell. */

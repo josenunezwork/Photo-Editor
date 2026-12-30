@@ -138,7 +138,11 @@ export const clearAway: ClearAway = async ({ keep, photo, places, things }, { cu
   // Clear ground is no ground to go on from, and nothing is painted there.
   for (let p = 0; p < size; p += 1) if (small.data[p * 4 + 3]! < 128) cutKept[p] = 1;
   // A box round a thing has its own room; an outline and a cut-out may miss some of it.
-  for (const place of places) if (place.length === 4) { const one = draw(empty(), place), over = acrossEdge(small, one); for (let p = 0; p < size; p += 1) { if (one[p] || over?.ends[p]) exact[p] = 1; if (over?.neighbors[p]) aside[p] = 1; } } else outlines.push(draw(empty(), place));
+  // Boxes that lie over each other are one place: what of the one reaches into the other goes, too, and is no neighbor.
+  const boxes = places.filter((place) => place.length === 4), joined: (readonly number[])[][] = [];
+  for (const box of boxes) { const touching = joined.filter((group) => group.some((other) => box[0]! < other[2]! && other[0]! < box[2]! && box[1]! < other[3]! && other[1]! < box[3]!)); for (const group of touching) joined.splice(joined.indexOf(group), 1); joined.push([box, ...touching.flat()]); }
+  for (const group of joined) { const one = group.reduce((mark, box) => draw(mark, box), empty()), over = acrossEdge(small, one); for (let p = 0; p < size; p += 1) { if (one[p] || over?.ends[p]) exact[p] = 1; if (over?.neighbors[p]) aside[p] = 1; } }
+  for (const place of places) if (place.length !== 4) outlines.push(draw(empty(), place));
   for (const one of things) markThing(lifted, small, one, by);
   const asked = join(size, exact, lifted, ...outlines);
   for (const one of keep) {
