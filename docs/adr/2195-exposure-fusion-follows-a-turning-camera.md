@@ -1,4 +1,4 @@
-# Draft ADR: Exposure Fusion lines up shots of a turning camera and carries highlights past a shot's border
+# ADR 2195 — Exposure Fusion lines up shots of a turning camera and carries highlights past a shot's border
 
 - **Status:** accepted (2026-12-29), decided by the lane `rimfix`
 - **Changes:** ADR 2194 (alignment and warp of Exposure Fusion; its shared 4-DOF primitives and Focus Stack stay as they are)
