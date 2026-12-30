@@ -8,6 +8,7 @@ import type { ProgramTask } from './programTask';
 /** `[wish, program]`. Places are of the small picture. */
 export const CHAIN_EXAMPLES: readonly (readonly [wish: string, line: string])[] = [
   ['Our mug in dark green, the logo stays', "photo.find('the mug with its handle', [130, 90, 480, 420]).color('#1f4d3a', {keep: '#ffffff'})"],
+  ['This bag in olive, the leather straps and buckles stay', "photo.find('the bag with its straps', [130, 60, 480, 420]).color('#6b6b3a')"],
   ['The jar in rust, its label stays', "photo.find('the jar with its lid', [130, 90, 480, 420]).color('#a4502f', {keep: find('the label', [180, 210, 400, 330])})"],
   ['The tablecloth in burgundy, things stand on it', "photo.only([0, 260, 640, 480]).color('#5c1a1f')"],
   ['The brown cloth in navy, the brown box on it stays', "photo.only([0, 0, 640, 480]).color('#22335a', {keep: find('the box', [210, 150, 430, 340])})"],
