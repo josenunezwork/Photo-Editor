@@ -19,9 +19,9 @@ export interface MaskReport {
 }
 
 /** What a question is about. The engine takes these and no others (chainService.ts). */
-export const ASKED_FOR = ['steer', 'mask', 'changes', 'result', 'hunt'] as const;
+export const ASKED_FOR = ['steer', 'mask', 'changes', 'result', 'hunt', 'desk'] as const;
 export type AskFor = (typeof ASKED_FOR)[number];
-/** The sheet of close pairs in a `changes` question is this tall at most; every other picture stays under `MOST_EDGE` of `shown`. The engine holds to both. */
+/** The sheet of close pairs in a `changes` question, and a view with its ruler in a `desk` question, is this large at most; every other picture stays under `MOST_EDGE` of `shown`. The engine holds to both. */
 export const CHANGES_EDGE = 1480;
 /** Of two questions only the page is the same, never the pictures. The `claude` command keeps all of both for the next one, at a quarter more; with a page of fewer characters than this nothing of it is ever read again. */
 export const PAGE_WORTH_KEEPING = 4000;
