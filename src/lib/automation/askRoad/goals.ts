@@ -18,7 +18,7 @@ Each point:
 "work": who has to do it:
 - "away": something in the photo is taken away, and the photo around it stays
 - "thing": the goods themselves: cut out, a new color, set straight, repaired, lighter
-- "picture": all around them: ground, shadow, place, size, crop, words, prices, several versions
+- "picture": all around them: ground, shadow, place, size, crop, words, prices, several versions; also how things stand to each other: side by side, in a row, the same height
 - "file": only the name or the kind of a file
 "check": what a script can read off the finished file, only where they said it: "size": [width, height] in pixels; "shape": [4, 5] where they named a shape and no size (a square is [1, 1]); "name": "the-name.jpg"; "ground": "#rrggbb" of a plain ground, plain white is "#ffffff", or "clear"; "level": true for a flat or square thing that is to be set straight. Else {}.
 

@@ -82,6 +82,16 @@ describe('the loop of a wish with several steps', () => {
     expect(record!.end!.is).toBe('whole');
   });
 
+  it('makes the whole wish in one, with what was cut out already, when the first step dies of mistakes in its programs', async () => {
+    const ran: (readonly [string, readonly string[]])[] = [], run: LoopJob['run'] = (program, _tools, files) => { ran.push([program.trim(), files]); return program.startsWith('slip') ? Promise.reject(new ProgramBoxError('program', 'align is not bottom')) : Promise.resolve(LAID); };
+    const { mine } = job({}, ['slip 1', 'slip 2', 'slip 3', 'whole'], [], { run }), { outcome, record } = await takeLoop(mine);
+    expect(ran).toEqual([['slip 1', ['a.jpg']], ['slip 2', ['a.jpg']], ['slip 3', ['a.jpg']], ['whole', ['a.jpg']]]);
+    expect([outcome.results[0]!.name, record]).toEqual(['jar.png', null]);
+    // A box that does not open is no mistake of the writer, and nobody tries again.
+    const closed = job({}, ['x', 'y'], [], { run: () => Promise.reject(new ProgramBoxError('unavailable')) });
+    await expect(takeLoop(closed.mine)).rejects.toMatchObject({ code: 'unavailable' });
+  });
+
   it('gives what is saved when the person allowed no more questions', async () => {
     let asked = 0;
     const { mine } = job({ cut: CUT }, [], [], { write: () => ((asked += 1) === 1 ? Promise.resolve('```js\ncut\n```') : Promise.reject(new WriterError('consent'))) }), { outcome, record } = await takeLoop(mine);

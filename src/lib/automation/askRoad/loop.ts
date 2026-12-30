@@ -35,6 +35,9 @@ const MORE_STEPS = 3;
 /** Nobody waits longer than this for one photo. */
 const MOST_MS = 15 * 60_000;
 
+/** The writer's own mistake, and no fault of the box or of the net. */
+const isSlip = (error: unknown): boolean => (error instanceof ProgramBoxError && ['program', 'time', 'memory'].includes(error.code)) || (error instanceof WriterError && ['no-program', 'not-kept'].includes(error.code));
+
 type Shown = Extract<ProgramBoxResult, { kind: 'picture' }>;
 interface Mark { readonly goal: number; readonly why: string; readonly by: 'script' | 'look' }
 const isShown = (one: ProgramBoxResult): one is Shown => one.kind === 'picture' && !one.packed;
@@ -179,8 +182,11 @@ export async function takeLoop(job: LoopJob): Promise<LoopEnd> {
         ...(isLast ? {} : { onStands: undefined }),
       });
     } catch (error) {
-      if (signal.aborted || !(error instanceof ProgramBoxError || error instanceof WriterError || error instanceof NoAnswer) || !canGoOn) throw error;
+      if (signal.aborted || !(error instanceof ProgramBoxError || error instanceof WriterError || error instanceof NoAnswer)) throw error;
+      if (!canGoOn && !(isSlip(error) && work.left.steps > 1)) throw error;
       await failed('It was tried, and nothing came of it.', '');
+      // Its first program did not come to its end. What was cut out for it is kept, and one program tries the whole wish with that: step by step is never less than in one.
+      if (!canGoOn) return inOne(goals);
       continue;
     }
     const { answer, results } = end.outcome, shown = results.filter(isShown);
