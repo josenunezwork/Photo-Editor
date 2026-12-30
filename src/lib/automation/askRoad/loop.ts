@@ -179,7 +179,7 @@ export async function takeLoop(job: LoopJob): Promise<LoopEnd> {
       });
     } catch (error) {
       if (signal.aborted || !(error instanceof ProgramBoxError || error instanceof WriterError || error instanceof NoAnswer) || !canGoOn) throw error;
-      await failed('No program for it came to its end.', '');
+      await failed('It was tried, and nothing came of it.', '');
       continue;
     }
     const { answer, results } = end.outcome, shown = results.filter(isShown);

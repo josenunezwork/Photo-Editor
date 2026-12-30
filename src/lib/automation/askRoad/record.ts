@@ -127,10 +127,12 @@ export function spoiledBy(record: AskRecord, id = record.now): number[] {
 export const lastOf = <T>(all: readonly T[], is: (one: T) => boolean): T | undefined => all.filter(is).at(-1);
 /** Why a goal does not hold, in words for the person: by whoever checked it, else by the last step that failed at it. */
 export const whyNot = (record: AskRecord, goal: number, id = record.now): string => stateOf(record, id).holds[goal]!.why ?? (lastOf(record.steps, ({ goals, went }) => went === 'failed' && goals.includes(goal))?.said || record.goals[goal]!.what);
-/** An end that is not whole, given as that; empty when all is true. */
+/** An end that is not whole, given as that: what is missing, and why where somebody knows it. Empty when all is true. */
 export function howFar(record: AskRecord, id = record.now): string {
-  const { goals } = record, not = openGoals(record, id).flat();
-  return not.length ? `${(goals.length - not.length).toString()} of ${goals.length.toString()} steps are done. Not done: ${[...new Set(not.map((n) => whyNot(record, n, id).trim().replace(/[^.!?]$/u, '$&.')))].join(' ')}` : '';
+  const { goals } = record, not = openGoals(record, id).flat(), { holds } = stateOf(record, id), whole = (words: string): string => words.trim().replace(/[^.!?]$/u, '$&.');
+  // What somebody saw says itself what is missing; of a step that nobody came to, or that failed, the goal does.
+  const said = [...not.map((n) => holds[n]!.why ?? goals[n]!.what), ...not.flatMap((n) => (holds[n]!.why || whyNot(record, n, id) === goals[n]!.what ? [] : [whyNot(record, n, id)]))];
+  return not.length ? `${(goals.length - not.length).toString()} of ${goals.length.toString()} steps are done. Not done: ${[...new Set(said.map(whole))].join(' ')}` : '';
 }
 const count = ({ holds }: State, is: Holds['is']): number => holds.filter((one) => one.is === is).length;
 /** Above 0 when more holds in the first one, or as much and less is known to be wrong. */

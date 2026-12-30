@@ -100,7 +100,7 @@ describe('the loop of a wish with several steps', () => {
     const away = job({ no, lay: LAID }, ['no', 'KEEP', 'lay'], [], {}, goals('away')), end = await takeLoop(away.mine);
     expect(away.ran.map(({ files }) => files)).toEqual([['a.jpg'], ['a.jpg']]);
     expect(promptOf(away.write, 2)).toContain('This could not be done. Leave it as it is');
-    expect([end.record!.end!.is, end.outcome.answer!.say]).toEqual(['part', 'jar.png is there. 1 of 3 steps are done. Not done: The spoon left a crack behind.']);
+    expect([end.record!.end!.is, end.outcome.answer!.say]).toEqual(['part', 'jar.png is there. 1 of 3 steps are done. Not done: The jar with its lid is cut out whole. The jar stands straight. The spoon left a crack behind.']);
     const thing = job({ no }, ['no', 'KEEP']), { outcome } = await takeLoop(thing.mine);
     expect([thing.ran.length, outcome.answer!.did]).toEqual([1, 'refuse']);
   });
