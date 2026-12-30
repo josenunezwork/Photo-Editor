@@ -166,6 +166,15 @@ it('begins no picture that could take the wish past its limit, however many sent
   expect([memory.paid.usd <= 0.5 + 1e-9, paint.mock.calls.length, most > 1]).toEqual([true, 5, true]);
 });
 
+it('asks for no yes to a picture that its limit would refuse right after', async () => {
+  for (const [usd, asked] of [[0.42, 0], [0.4, 1]] as const) {
+    const memory = newMemory(), paint = paid(), agree = vi.fn(() => Promise.resolve(true));
+    Object.assign(memory.paid, { pictures: 5, usd });
+    await runInPasses(TWO.replace(/, done = .*?\}\)/u, ', done = one'), job({ memory, imagine: vi.fn(paying), ports: { paint } as never, agree })).catch(() => null);
+    expect([agree.mock.calls.length, paint.mock.calls.length]).toEqual([asked, asked]);
+  }
+});
+
 it('counts nothing for what never left, and a stopped picture once', async () => {
   const memory = newMemory(), ONE = TWO.replace(/, done = .*?\}\)/u, ', done = one'), stop = new AbortController(), spent: number[] = [];
   const refused = vi.fn(() => Promise.reject(Object.assign(new NoAnswer('The engine is not running.'), { usd: 0 })));
