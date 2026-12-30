@@ -3,7 +3,6 @@ import { lifted } from '@/lib/automation/askChain/lifted';
 import { boxOf, cutCover, scaled, sized } from '@/lib/automation/askChain/picture';
 import { stepsTo } from '@/lib/automation/askChain/stepsTo';
 import { cutOff } from '@/lib/automation/askChain/wholeness';
-import type { CutThing } from '@/lib/automation/cutTool/cutOut';
 
 import type { ProductCut } from './productCut';
 
@@ -199,7 +198,7 @@ function onWhite({ data, height, width }: Pixels): Pixels {
 }
 
 /** The cut as it is, without what was taken out of its cover since. */
-function onlyCovered({ left, pixels: { data, height, width }, top }: CutThing, cover: Uint8Array, wide: number): Pixels & { readonly left: number; readonly top: number } {
+function onlyCovered({ left, pixels: { data, height, width }, top }: NonNullable<ProductCut['made']>, cover: Uint8Array, wide: number): Pixels & { readonly left: number; readonly top: number } {
   const out = data.slice();
   for (let p = 0; p < width * height; p += 1) out[p * 4 + 3] = Math.min(out[p * 4 + 3]!, cover[(Math.floor(p / width) + top) * wide + p % width + left]!);
   return { width, height, data: out, left, top };

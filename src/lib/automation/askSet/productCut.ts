@@ -8,7 +8,7 @@ import type { Box, Pixels } from './types';
 export interface ProductCut {
   readonly cover: Uint8Array;
   /** Absent when the photo came cut out, when nothing was found, and when the tool itself says that its cut cannot be used. */
-  readonly made?: CutThing;
+  readonly made?: Pick<CutThing, 'left' | 'top' | 'pixels'>;
   /** What still speaks against it, for whoever looks at the result. */
   readonly doubt: string;
   readonly isRefused: boolean;
@@ -22,7 +22,7 @@ export interface CutHands {
 }
 
 const SOLID = 128;
-function coverOf({ left, pixels: { data, height, width }, top }: CutThing, photo: Pixels): Uint8Array {
+function coverOf({ left, pixels: { data, height, width }, top }: Pick<CutThing, 'left' | 'top' | 'pixels'>, photo: Pixels): Uint8Array {
   const cover = new Uint8Array(photo.width * photo.height);
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) cover[(y + top) * photo.width + x + left] = data[(y * width + x) * 4 + 3]!;
   return cover;

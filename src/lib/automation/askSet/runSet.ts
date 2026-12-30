@@ -19,6 +19,8 @@ const MADE_BY = 3;
 /** Programs a set may cost before one runs on the three. */
 const PROGRAMS = 3;
 const ON_SORT = 12, ON_LOOK = 3, OWN_EDGE = 640;
+/** Photos cut out side by side: each takes a few hundred megabytes. */
+const CUTS_AT_ONCE = 2;
 /** Questions side by side. */
 const AT_ONCE = 4;
 /** Traits that follow from the shape of a product and are no mistake: a pen is never as large as a jug. */
@@ -55,7 +57,7 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
     return read(await ports.ask({ ...ask, words: `${ask.words}\n\nAnswer with the JSON alone: no other word before or after it.` }, signal));
   };
   let cuts = 0;
-  for (const one of await each(files, 1, async (name) => { goesOn(); const now = await ports.know(name, {}, signal); cuts += 1; tell({ kind: 'cut', done: cuts, of: files.length }); return now; })) known.set(one.name, one);
+  for (const one of await each(files, CUTS_AT_ONCE, async (name) => { goesOn(); const now = await ports.know(name, {}, signal); cuts += 1; tell({ kind: 'cut', done: cuts, of: files.length }); return now; })) known.set(one.name, one);
   const readable = files.filter((name) => known.get(name)!.not !== 'unread');
   for (const name of files) if (known.get(name)!.not === 'unread') leave.set(name, whyNot('unread'));
 

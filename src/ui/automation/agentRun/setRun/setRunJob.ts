@@ -6,6 +6,7 @@ import { create } from 'zustand';
 
 import { keyOf } from '@/lib/automation/askChain/memory';
 import { runSet, SetError, type SetEnd } from '@/lib/automation/askSet/runSet';
+import type { KeptCut } from '@/lib/automation/askSet/keptCuts';
 import type { SetStep } from '@/lib/automation/askSet/setPorts';
 import type { SetAsk, SetEvent } from '@/lib/automation/askSet/types';
 import { isRecord } from '@/lib/guards';
@@ -57,7 +58,7 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
   const useView = create<SetRunView>(() => ({ show: 'card', isUnderWay: false, step: '', done: 0, made: new Set(), usd: 0, trouble: null, end: null })), set = useView.setState, view = useView.getState;
   /** The same words for the same photos in the same versions. */
   const what = JSON.stringify([words, photos.map(({ name, ref: { id, revisionAtAdd, source } }) => [name, id, source.kind === 'snapshot' ? source.tileDocumentId : null, revisionAtAdd ?? null])]);
-  const held = new Map<string, string>(), pending = new Map<string, Promise<string>>(), ms: Partial<Record<SetStep, number>> = {}, gone = new AbortController();
+  const cuts = new Map<string, KeptCut>(), held = new Map<string, string>(), pending = new Map<string, Promise<string>>(), ms: Partial<Record<SetStep, number>> = {}, gone = new AbortController();
   let stop = new AbortController(), last: Promise<unknown> = Promise.resolve(), isDropped = false, hasNoModel = false, going = 0;
   const free: (() => void)[] = [];
   void findSet(projectId).then((row) => { if (row?.words === what) set({ isUnderWay: true, usd: Math.max(view().usd, row.usd) }); }).catch(() => undefined);
@@ -102,7 +103,7 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
     if (row?.words === what) set({ usd: Math.max(view().usd, row.usd) });
     await remember();
     const [tool, { setPorts }, { samCutFinder }] = await Promise.all([tools(), import('@/lib/automation/askSet/setPorts'), import('@/ui/canvas/segmentation-lazy/samCutFinder')]), sam = await samCutFinder(), ports = setPorts({
-      ...files, sam, box: tool.box, timed, ask: (ask, given) => asked(ask, given, tool),
+      ...files, cuts, sam, box: tool.box, timed, ask: (ask, given) => asked(ask, given, tool),
       // Without the model no photo can be cut out: that is no fault of the photos, and nothing is asked for them.
       unread: (_name, error) => { if (error instanceof Error && error.message === OBJECT_MODEL_NOT_ALLOWED) { hasNoModel = true; stop.abort(error); } },
       record: {

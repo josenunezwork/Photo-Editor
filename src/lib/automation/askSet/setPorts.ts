@@ -7,6 +7,7 @@ import { isRecord } from '@/lib/guards';
 import { CUT, isEnlargedTooMuch, LAID, LINES_BEFORE, PLACED, SOFT, TOLD, wrapped, type ToldProduct } from './kit';
 import { measureSetPhoto } from './measure';
 import { knowPhoto, type KnownPhoto } from './photoFacts';
+import { packCut, unpackCut, type KeptCut } from './keptCuts';
 import { cutProduct, type CutHands } from './productCut';
 import type { Box, Own, PhotoFacts, Pixels, RunOne, SetPorts } from './types';
 import { SOFT_WORDS, whyNot } from './words';
@@ -25,6 +26,8 @@ export interface SetHands extends CutHands {
   readonly ask: SetPorts['ask'];
   readonly record: SetPorts['record'];
   readonly unread?: (name: string, error: unknown) => void;
+  /** Cuts made before in this window: after a stop none is made twice. */
+  readonly cuts?: Map<string, KeptCut>;
   /** Where the time goes. */
   readonly timed: <T>(step: SetStep, work: () => Promise<T>) => Promise<T>;
 }
@@ -52,13 +55,19 @@ function laidOver(picture: Pixels, laid: { readonly width: number; readonly heig
 export function setPorts(hands: SetHands): SetPorts {
   const { timed } = hands;
   /** Only the last photo is kept: a set of hundreds does not fit into the memory. */
+  const cuts = hands.cuts ?? new Map<string, KeptCut>();
+  /** Two photos may be cut out at once, but there is one finder. */
+  let turn: Promise<unknown> = Promise.resolve();
+  const cover: SetHands['cover'] = (...all) => { const mine = turn.then(() => hands.cover(...all)); turn = mine.catch(() => undefined); return mine; };
   let last: { key: string; photo: Pixels; known: KnownPhoto } | null = null;
   const know = async (name: string, how: Pick<Own, 'box' | 'near' | 'even' | 'solid'>, signal: AbortSignal): Promise<{ photo: Pixels; known: KnownPhoto }> => {
     const { box: looked, near } = how, print = await hands.print(name), at = (box: Box | undefined): string => `${print}${box ? `-${[box.left, box.top, box.right, box.bottom].join('-')}${near ? '-near' : ''}` : ''}`, id = `${at(looked)}${how.even ? ' even' : ''}${how.solid ? ' solid' : ''}`;
     if (last?.key === id) return last;
     const photo = await timed('reading', () => hands.load(name));
     return timed('cutting', async () => {
-      const cut = await cutProduct(photo, print, looked, hands, signal), known = await knowPhoto(name, print, photo, cut.cover, how, cut);
+      const before = cuts.get(id), cut = before ? unpackCut(photo, before) : await cutProduct(photo, print, looked, { ...hands, cover }, signal);
+      if (!before) cuts.set(id, packCut(photo, cut));
+      const known = await knowPhoto(name, print, photo, cut.cover, how, cut);
       last = { key: id, photo, known: cut.isRefused && known.facts.not === null && !how.even ? { ...known, facts: { ...known.facts, not: 'unsure' } } : known };
       return last;
     });

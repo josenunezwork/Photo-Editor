@@ -765,7 +765,9 @@ export const LATER_EDIT_SOURCE_PATHS = {
   ],
   // How a set's photos are cut out and measured: loaded once one is made.
   'menu-rare-ask-set-photo': [
+    'src/lib/automation/askSet/keptCuts.ts',
     'src/lib/automation/askSet/photoFacts.ts',
+    'src/lib/automation/askSet/productCut.ts',
     'src/lib/automation/askSet/setPorts.ts',
   ],
   // One look over a set, from Ask on a project: loaded only in the Mac app started with `--program-box`.

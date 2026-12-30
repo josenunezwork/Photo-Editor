@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest';
 import type { Pixels } from '@/lib/automation/askChain/types';
 import type { cutOut } from '@/lib/automation/cutTool/cutOut';
 
+import { packCut, unpackCut } from './keptCuts';
 import { setPorts, type SetHands } from './setPorts';
 
 const WIDE = 320, TALL = 240, box = { left: 30, top: 60, right: 90, bottom: 150 };
@@ -27,4 +28,14 @@ it('takes no cut that the tool itself refuses', async () => {
 it('leaves a photo alone that came cut out', async () => {
   const { cut, ports } = desk(made('yes', []), true);
   expect(await ports.know('a.png', {}, signal)).toMatchObject({ not: null, product: { width: 60, height: 90 } }); expect(cut).not.toHaveBeenCalled();
+});
+it('cuts a photo once, and has the same product again after another photo came between', async () => {
+  const { cut, ports } = desk(made('yes', [])), first = await ports.know('a.jpg', {}, signal);
+  await ports.know('a.jpg', { box }, signal);
+  expect(await ports.know('a.jpg', {}, signal)).toEqual(first); expect(cut).toHaveBeenCalledTimes(2);
+});
+it('keeps a cut small and gives it back to the pixel', () => {
+  const whole = photo(), pixels = { width: 60, height: 90, data: Uint8ClampedArray.from({ length: 60 * 90 * 4 }, (_, i) => (i % 4 === 3 ? (i >> 2) % 60 === 0 ? 90 : 255 : (i >> 2) % 60 === 0 ? 12 : [170, 40, 40][i % 4]!)) };
+  const soft = Uint8Array.from(cover, (value, p) => (value && p % WIDE === box.left ? 90 : value)), one = { cover: soft, doubt: 'look', isRefused: false, made: { left: box.left, top: box.top, pixels } }, kept = packCut(whole, one);
+  expect(unpackCut(whole, kept)).toEqual(one); expect(kept.place!.at).toHaveLength(90);
 });
