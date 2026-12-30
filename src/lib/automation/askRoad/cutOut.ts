@@ -11,6 +11,7 @@ import { EDGE, outlined, roomy, view } from '@/lib/automation/askChain/shown';
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
 import { keyWords } from '@/lib/automation/askChain/words';
 import { cutByMask, cutOut as cutFree, type CutThing } from '@/lib/automation/cutTool/cutOut';
+import type { CutEye } from '@/lib/automation/cutTool/cutEye';
 import { isRecord } from '@/lib/guards';
 
 import { askTwice, type CutOut, type Thing } from './contract';
@@ -66,6 +67,8 @@ export const cutOut: CutOut = async ({ box, photo, words }, ports, signal) => {
   const asked = within(box, photo), why: string[] = [];
   if (asked.right - asked.left < LEAST_SIDE || asked.bottom - asked.top < LEAST_SIDE) return { ok: false, usd: 0, say: `cutOut “${words}”: The box holds nothing of the picture. A box is [left, top, right, bottom].` };
   let usd = 0;
+  /** A cut that calls itself good is looked at too. */
+  const eye: CutEye = async (question, stop) => { const { text, usd: cost } = await ports.ask({ for: 'mask', model: 'small', ...question }, stop); usd += cost; return text; };
   /** What is the thing where an image model has made all else one flat color. */
   const cleared = async (here: Pixels): Promise<Uint8Array | null> => {
     const from = opaque(here), fits = wholePart(from);
@@ -80,7 +83,7 @@ export const cutOut: CutOut = async ({ box, photo, words }, ports, signal) => {
     return Uint8Array.from({ length: here.width * here.height }, (_, p) => own.data[p * 4 + 3]!);
   };
   for (const exact of ports.paint ? [false, true] : [false]) {
-    const ask = { photo, thing: words, box: asked }, one = exact ? await cutByMask(ask, cleared, signal) : await cutFree({ ...ask, find: ports.cutout }, signal);
+    const ask = { photo, thing: words, box: asked }, one = exact ? await cutByMask(ask, cleared, signal) : await cutFree({ ...ask, eye, find: ports.cutout }, signal);
     if (!one.ok || one.use === 'no') { why.push(one.ok ? one.say.join(' ') : one.say); continue; }
     let { pixels } = one;
     if (one.use === 'look') {
