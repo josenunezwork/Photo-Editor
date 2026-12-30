@@ -4,7 +4,7 @@ import { beginHubKeep, hubKeepLetsThrough, hubKeepRunning, useAgentWorkspaceStor
 
 beforeEach(() => {
   useAgentWorkspaceStore.setState({ hubKeepCount: 0 });
-  document.body.innerHTML = '<div data-project-detail><button id="page"></button></div><button id="other"></button>';
+  document.body.innerHTML = '<div data-project-detail><button id="page"></button></div><button id="card" data-project-card="p"></button><button id="other"></button>';
 });
 afterEach(() => { document.body.innerHTML = ''; });
 
@@ -33,6 +33,10 @@ describe('a Keep running behind the project page', () => {
     }
     for (const type of ['drop', 'paste', 'dragover']) expect(hubKeepLetsThrough(sent('page', new Event(type, { bubbles: true })))).toBe(false);
     expect(hubKeepLetsThrough(sent('other', new MouseEvent('click', { bubbles: true })))).toBe(false);
+    // A project's card leads to a page that refuses its own writes too; its keys and menu, which delete and rename, wait.
+    expect(hubKeepLetsThrough(sent('card', new MouseEvent('click', { bubbles: true })))).toBe(true);
+    expect(hubKeepLetsThrough(sent('card', new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true })))).toBe(false);
+    expect(hubKeepLetsThrough(sent('card', new MouseEvent('contextmenu', { bubbles: true })))).toBe(false);
     end();
     expect(hubKeepLetsThrough(press())).toBe(false);
   });

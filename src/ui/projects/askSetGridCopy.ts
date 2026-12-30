@@ -41,6 +41,9 @@ function draftedLine(drafts: number, total: number, label: string, rest: { reado
 
 /** A project Ask result painted on the grid: the bar across the top of the grid and the panel's one line. */
 export const ASK_SET_GRID_COPY = {
+  /** A new wish in one project while Ask's drafts wait in another. */
+  waitsIn: (project: string, making: { readonly done: number; readonly total: number } | null, drafts: number) =>
+    `Ask ${making ? `is still working in ${project}: ${countText(making.done)} of ${countText(making.total)}` : `still has ${countNoun(drafts, 'draft')} in ${project}`}. Keep or discard them there first.`,
   region: 'Ask drafts',
   /** The bar's line: count first, then what was asked. */
   barLine: (drafts: number, label: string) => {

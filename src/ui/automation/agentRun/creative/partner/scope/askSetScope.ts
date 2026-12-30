@@ -164,6 +164,16 @@ function judgeDuringOwnWork(projectId: string, facts: AskScopeFacts): AskSetVerd
   return { action: 'keep', reason: 'own-work' };
 }
 
+/**
+ * A verdict that closes a project's set only because the person looks at something else: they may come back. Whether
+ * the set may wait for that is the caller's to know (`useAskSetScopeWatcher`): not with image engine work in it, which
+ * must not go on unseen, and not once everything in it was kept.
+ */
+export function askSetLeftBehind(verdict: AskSetVerdict): boolean {
+  return verdict.action === 'close'
+    && (verdict.reason === 'other-project-page' || verdict.reason === 'photo-of-other-project' || verdict.reason === 'photo-of-no-project');
+}
+
 /** Whether a live set stays where the facts put the person now. */
 export function judgeAskSet(binding: AskSetBinding, facts: AskScopeFacts, reader: AskSetReader = 'live'): AskSetVerdict {
   if (binding.kind === 'tabs') return judgeTabs(binding, facts);

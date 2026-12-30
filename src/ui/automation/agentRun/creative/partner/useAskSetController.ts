@@ -161,6 +161,7 @@ export function useAskSetController(options: {
     bindingRef,
     boundProjectId,
     boundSetStays,
+    waitsElsewhere,
     settleAt,
     preparingRef,
     markPreparing,
@@ -579,6 +580,8 @@ export function useAskSetController(options: {
     tiles: tilesRef.current,
   }), [engineRepliesRunningRef, engineRunning, keepingAll, open, pendingReferenceRef, preparingRef, sample, tilesRef, undoingAll]);
 
+  /** A Keep that finds the person elsewhere ends itself; the set goes with it only when it may not wait for them. */
+  const retireUnlessWaiting = useCallback(() => { if (!waitsElsewhere()) retire(); }, [retire, waitsElsewhere]);
   const {
     undoSingleTileInternal,
     keepTile,
@@ -594,7 +597,7 @@ export function useAskSetController(options: {
     keptRecordsRef,
     internalMapRef,
     actionsRef,
-    retire,
+    retire: retireUnlessWaiting,
     resolveLiveTileSource,
     oldSetWritable,
     commitTiles,
@@ -1004,6 +1007,7 @@ export function useAskSetController(options: {
   // The one scope watcher (useAskSetScope): retires a set that no longer belongs where the person is.
   const { outOfScope } = useAskSetScopeWatcher(askSetScope, {
     open, intent, retire, scopeRef, setScope, settled,
+    mayWait: !engineRunning && !engineStarted && engineRepliesRunning === 0 && !tiles.some(tile => tile.engineTaskOpen || tile.engineDraft),
     viewWork: keepingAll || undoingAll || Boolean(inspection?.loading) || tiles.some(tile => tile.busyAction !== null),
   });
 
@@ -1182,14 +1186,21 @@ export function useAskSetController(options: {
     enginePhotoAsShown,
     requeueEngineTile,
     handleFollowUp,
-    takesWords,
-    hearAimed,
+    takesWords: (text: string, singlePhotoOpen = false) => !waitsElsewhere() && takesWords(text, singlePhotoOpen),
+    hearAimed: (text: string, record: () => AskSetReplyHandler) => !waitsElsewhere() && hearAimed(text, record),
+    /** What to say to a new wish while this set waits in another project with work in it; null when it does not wait. */
+    waitingLine: (): string | null => {
+      const { drafts, total } = countAskSetOutcomes(tilesRef.current);
+      return !waitsElsewhere() || !drafts && !preparing ? null
+        : ASK_SET_GRID_COPY.waitsIn(projectObj?.name ?? '', preparing ? { done: askSetPreparedCount(tilesRef.current), total } : null, drafts);
+    },
     /** Back from Ask's own review to the grid; null where the set is not in it by the person's choice, or has no grid to go to. */
     onShowOnGrid: inReview && askSetGridHosted(projectId, gridBridge) ? () => setReviewedKey(null) : null,
     /** The unkept drafts a new set would discard, and the kept photos it would leave. */
-    draftCounts: () => { const { drafts, kept } = countAskSetOutcomes(tilesRef.current); return { drafts, kept }; },
-    keepTile,
-    keepAll,
+    draftCounts: () => { const { drafts, kept } = countAskSetOutcomes(waitsElsewhere() ? [] : tilesRef.current); return { drafts, kept }; },
+    // A Keep begins only beside its own project; one already under way goes on while the person looks elsewhere.
+    keepTile: async (tileId: string) => { if (!waitsElsewhere()) await keepTile(tileId); },
+    keepAll: async () => { if (!waitsElsewhere()) await keepAll(); },
     undoAll,
     undoTile,
     toggleChecked,

@@ -420,8 +420,9 @@ it('Project-switch Stop during thumbnail read leaves Project A ghost review open
   held.open();
   await act(() => prepB);
 
-  // Workspace is now on Project B, so Project A's set review must NOT remain open on screen inside Project B.
-  expect(hook.result.current.view.open).toBe(false);
+  // Workspace is now on Project B, so Project A's set review must NOT remain open on screen inside Project B: it waits.
+  expect(hook.result.current.view.outOfScope).toBe(true);
+  expect(hook.result.current.waitingLine()).toContain('Project A');
 });
 
 it('Worker ok:false on "make #2 warmer" or "undo #2" targeting a skipped photo hides the failure and lies in the reply', async () => {
