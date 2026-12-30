@@ -42,7 +42,7 @@ it('names a chewed edge with its place, where the photo shows a straight one', a
 });
 it('says the same from its worker, passes the question on, and ends the worker', async () => {
   let isEnded = false;
-  const inside: { onmessage: ((event: { data: unknown }) => void) | null; postMessage: (said: unknown) => void } = { onmessage: null, postMessage: (said) => { const data = structuredClone(said); queueMicrotask(() => { if (!isEnded) outside.onmessage?.({ data } as MessageEvent); }); } };
+  const inside: { onmessage: ((event: { data: unknown }) => void) | null; postMessage: (said: unknown) => void } = { onmessage: null, postMessage: (said) => { const data = structuredClone(said); queueMicrotask(() => { if (!isEnded) outside.onmessage?.call(outside as never, { data } as MessageEvent); }); } };
   const outside: CutWorker = { onmessage: null, onerror: null, terminate: () => { isEnded = true; }, postMessage: (said: unknown) => { const data = structuredClone(said); queueMicrotask(() => inside.onmessage?.({ data })); } };
   vi.stubGlobal('self', inside);
   await import('./sureCut.worker');
