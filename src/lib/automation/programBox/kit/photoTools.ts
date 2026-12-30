@@ -46,6 +46,8 @@ function printOf({ data }: Picture): number {
 export function known<T extends Picture>(picture: T, ref: PictureRef): T { handed.set(picture, { ref, print: printOf(picture) }); return picture; }
 const refOf = (picture: Picture): PictureRef | null => { const one = handed.get(picture); return one && one.print === printOf(picture) ? one.ref : null; };
 
+/** The file it still is, when nobody wrote into it. */
+export const fileOf = (picture: Picture): string | null => { const ref = refOf(picture); return ref && 'file' in ref ? ref.file : null; };
 /** The step it still is, when nobody wrote into it. */
 export const stepOf = (picture: Picture): string | null => { const ref = refOf(picture); return ref && 'step' in ref ? ref.step : null; };
 

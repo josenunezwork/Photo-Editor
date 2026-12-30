@@ -22,11 +22,13 @@ export const textIn = (blocks: readonly Block[]): string => blocks.flatMap((one)
 /** So many pictures stay in the conversation at most, and so many are left when the old ones go. Each time that happens the rest is read anew at the full price, so they go together. */
 export const MOST_PICTURES = 18, LEFT_PICTURES = 6;
 const GONE: Said = { is: 'words', text: '(This view was taken out to make room. Look again if you need it.)' };
+/** A thought is signed for the very conversation it stood in. Once something before it was taken out it is refused, so the old thoughts go with the old pictures; what was said and called stays. */
+const isLasting = ({ type }: Block): boolean => type !== 'thinking' && type !== 'redacted_thinking';
 const picturesIn = (said: readonly Said[]): number => said.filter(({ is }) => is === 'picture').length;
 export function withoutOld(turns: readonly Turn[], first = 1): readonly Turn[] {
   const count = turns.reduce((sum, turn, n) => sum + (n < first || turn.by === 'model' ? 0 : picturesIn(turn.said) + turn.replies.reduce((all, one) => all + picturesIn(one.said), 0)), 0);
   if (count <= MOST_PICTURES) return turns;
   let over = count - LEFT_PICTURES;
   const thin = (said: readonly Said[]): readonly Said[] => said.map((one) => (one.is === 'picture' && over > 0 ? (over -= 1, GONE) : one));
-  return turns.map((turn, n) => (n < first || turn.by === 'model' || over <= 0 ? turn : { ...turn, said: thin(turn.said), replies: turn.replies.map((one) => ({ ...one, said: thin(one.said) })) }));
+  return turns.map((turn, n) => (turn.by === 'model' ? { ...turn, blocks: turn.blocks.filter(isLasting) } : n < first || over <= 0 ? turn : { ...turn, said: thin(turn.said), replies: turn.replies.map((one) => ({ ...one, said: thin(one.said) })) }));
 }

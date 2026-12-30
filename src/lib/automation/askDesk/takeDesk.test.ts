@@ -66,6 +66,9 @@ it('takes old pictures out together, never the given photos', () => {
   expect(left[0]).toBe(turns[0]);
   expect(count(left)).toBe(LEFT_PICTURES + 1);
   expect(withoutOld(left)).toBe(left);
+  const thought: Turn = { by: 'model', blocks: [{ type: 'thinking', signature: 'x' }, ...call('look', {})] };
+  expect(withoutOld([...turns, thought]).at(-1)).toEqual({ by: 'model', blocks: call('look', {}) });
+  expect(withoutOld([turns[0]!, thought])[1]).toBe(thought);
 });
 it.each([
   ['The mug on a soft sage green, #C9D3C0.', { ground: '#c9d3c0' }], ['The headphones in cream, #EDE6D8.', {}], ['The two bags on plain white.', { ground: '#ffffff' }], ['The white candle in dark red, #7C1F2B.', {}],
