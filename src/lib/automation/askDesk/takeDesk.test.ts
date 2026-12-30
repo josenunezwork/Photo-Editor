@@ -94,6 +94,21 @@ describe('the desk', () => {
   const namesOf = (end: { readonly outcome: { readonly results: readonly { readonly name: string }[] } }): string[] => end.outcome.results.map(({ name }) => name);
   const made = (...looks: string[]): Block[] => call('run', { program: 'x', look: looks.map((of) => ({ of })) });
   const looksOf = (...says: string[]): NonNullable<DeskTask['freshEye']> => () => Promise.resolve({ text: says.shift() ?? '{"faults":[]}', usd: 0 }), aRim = '{"faults":[{"piece":1,"at":[0,0,500,500],"why":"A rim"}]}';
+  it('holds a mend against what stands also for the last of three photos and under another ending, and sends one that is worse back', async () => {
+    const names = ['a.jpg', 'b.jpg', 'c.jpg'], all = { pictures: names.map((as) => ({ kept: as.slice(0, 1), as })), say: 'All.' }, later: string[] = [];
+    const watching: DeskTask['freshEye'] = (page, said) => { if (page === LATER_PAGE) { later.push(said.map((one) => (one.is === 'words' ? one.text : '')).join(' ')); return Promise.resolve({ text: '{"A":"dull","B":"dull","better":"A"}', usd: 0 }); } return Promise.resolve({ text: faults.shift() ?? '{"faults":[]}', usd: 0 }); };
+    let faults = ['{"faults":[]}', '{"faults":[]}', '{"faults":[{"piece":1,"at":[0,0,500,500],"why":"A rim"}]}'];
+    const show = ({ pictures }: typeof all): Block[] => call('run', { program: 'x', look: pictures.map(({ kept: of }) => ({ of })) }), { heard, task: one } = task([show(all), call('finish', all), call('run', { program: 'y', look: [{ of: 'c' }] }), call('finish', all), call('finish', { ...all, say: 'It stays so.' })], (text, desk) => { for (const name of text === 'x' ? ['a', 'b', 'c'] : ['c']) for (const result of picture(name, 1, flat(text === 'x' ? 130 : 110, 40))) desk.onResult(result); });
+    const eyes = { ...one.eyes!, compare: ([made]: readonly unknown[][]) => Promise.resolve(made!.map(() => ({ before: 0, given: null, known: '' }))) } as DeskTask['eyes'];
+    await takeDesk({ ...one, files: names, eyes, freshEye: watching });
+    expect(later.length).toBeGreaterThan(0);
+    expect(wordsOf(heard[4]?.at(-1))).toContain('would keep that one');
+    later.length = 0; faults = ['{"faults":[{"piece":1,"at":[0,0,500,500],"why":"A rim"}]}'];
+    const png = { pictures: [{ kept: 'result', as: 'a.png' }], say: 'Mended.' }, two = task([call('run', { program: 'x', look: [{ of: 'result' }] }), call('finish', done), call('run', { program: 'y', look: [{ of: 'result' }] }), call('finish', png), call('finish', png)], (text, desk) => { for (const result of picture('result', 1, flat(text === 'x' ? 130 : 110, 40))) desk.onResult(result); }).task;
+    const end = await takeDesk({ ...two, freshEye: watching });
+    expect(later.length).toBeGreaterThan(0);
+    expect((end.outcome.results[0] as { readonly bytes: Uint8Array }).bytes[60]).toBe(130);
+  });
   it('reads a plain name as the picture it is, and says it when the list cannot be read', async () => {
     const { heard, task: one } = task([made('result'), call('finish', { pictures: [{ file: 'result' }], say: 'x' }), call('finish', { pictures: 'result', say: 'It is darker.' })], (_text, desk) => { shot('result', 120, desk); }), end = await takeDesk(one);
     expect(wordsOf(heard[2]!.at(-1))).toContain('cannot be read');

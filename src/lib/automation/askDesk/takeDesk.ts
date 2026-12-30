@@ -4,7 +4,7 @@ import type { Doubt, Finished, Looked } from '@/lib/automation/askLook/look';
 import { pairOf } from '@/lib/automation/askLook/pairs';
 import { lookHere, type LookPort } from '@/lib/automation/askRoad/overLook';
 import { askInLanes, eyesOf } from '@/lib/automation/askRoad/road';
-import { besideOthers, losesGood } from '@/lib/automation/askRoad/whatStands';
+import { besideOthers, losesGood, olderOf } from '@/lib/automation/askRoad/whatStands';
 import { findName } from '@/lib/automation/programBox/kit/folder';
 import { isPicture } from '@/lib/automation/programBox/manyNames';
 import type { ProgramBoxAnswer, ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
@@ -143,11 +143,14 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     const standing = bestOf(tried);
     if (standing && losesGood(later, standing, files)) return 'Good pictures that you handed in before are missing now, and no name says whose place these take. What was handed in before stands for now. Hand in all pictures together, each named after its photo.';
     if (!freshEye || task.isCompared === false || !standing || !isClose(later, standing)) return null;
-    const pixelsOf = (name: string, { outcome }: Tried): Pixels | null => { const got = outcome.results.find((one) => one.kind === 'picture' && one.name === name); return got?.kind === 'picture' ? { width: got.width, height: got.height, data: new Uint8ClampedArray(got.bytes.buffer as ArrayBuffer, got.bytes.byteOffset, got.bytes.byteLength) } : null; };
-    for (const { name } of later.looks.slice(0, MOST_STRICT)) {
-      const is = pixelsOf(name, later), was = pixelsOf(name, standing), whole = finished.find((one) => one.name === name);
-      if (!is || !was) continue;
-      const got = await isLaterBetter({ wish, before: whole?.before ?? whole?.given ?? null, standing: was, later: is, eye: freshEye, signal }).catch((error: unknown): LaterBetter => { if (signal.aborted || isOver(error)) throw error; return { better: null, usd: 0, why: String(error) }; });
+    const pixelsOf = (name: string | undefined, { outcome }: Tried): Pixels | null => { const got = outcome.results.find((one) => one.kind === 'picture' && one.name === name); return got?.kind === 'picture' ? { width: got.width, height: got.height, data: new Uint8ClampedArray(got.bytes.buffer as ArrayBuffer, got.bytes.byteOffset, got.bytes.byteLength) } : null; };
+    // Those that are new: one that was handed in again as it was needs nobody's eye. A name may have another ending now.
+    const older = standing.outcome.results.filter(({ kind }) => kind === 'picture'), pairs = finished.flatMap((whole) => {
+      const is = pixelsOf(whole.name, later), was = pixelsOf(olderOf(whole.name, finished, older, files, { now: later.outcome.results, old: standing.outcome.results })?.name, standing);
+      return is && was && !(is.width === was.width && is.data.length === was.data.length && is.data.every((one, at) => one === was.data[at])) ? [{ whole, is, was }] : [];
+    });
+    for (const { is, was, whole } of pairs.slice(0, MOST_STRICT)) {
+      const got = await isLaterBetter({ wish, before: whole.before ?? whole.given ?? null, standing: was, later: is, eye: freshEye, signal }).catch((error: unknown): LaterBetter => { if (signal.aborted || isOver(error)) throw error; return { better: null, usd: 0, why: String(error) }; });
       usd += got.usd;
       onTurn?.(`  held against the one before: ${got.better === null ? 'not compared' : got.better ? 'better' : 'not better'}. ${got.why}`);
       if (got.better === false) return `Somebody held it against the one you handed in before and would keep that one: ${got.why} That one stands for now. Mend what is worse, or begin from that one again.`;
@@ -198,14 +201,14 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     const looks = [...(checked ? [] : results.map(({ name }): Looked => ({ name, doubts: null, close: NO_CLOSE }))), ...looksBefore, ...looked.map(({ looked: one }): Looked => ({ ...one, doubts: ((more: Doubt[]) => (one.doubts === null && !more.length ? null : [...more, ...(one.doubts ?? [])]))(faults.filter(({ name }) => name === one.name).map(({ why }) => ({ place: null, why }))) }))], ofNone = faults.filter(({ name }) => !looks.some((one) => one.name === name)).map(({ why }) => why);
     const seen = looked.flatMap(({ looked: { doubts, name } }) => (doubts ?? []).map((one) => ({ name, one }))), told: Doubt[] = [...faults.map(({ why }) => ({ place: null, why })), ...seen.map(({ one }) => one), ...(left ? [{ place: null, why: left }] : [])];
     onTurn?.(`  handed in: ${told.map(({ place, why }) => `${place ? `${boxText(place.box)} ` : ''}${why}`).join(' | ').slice(0, 900) || 'nothing found'}`);
-    const isOwnWord = !faults.length && !seen.length;
     const one: Tried = { outcome, looks, told: ofNone, open: left }, worse = never ? null : await worseThan(one, finished);
     if (worse) { told.push({ place: null, why: worse }); seen.push({ name: finished[0]?.name ?? '', one: { place: null, why: worse } }); }
+    const isOwnWord = !faults.length && !seen.length;
     const mine: Tried = worse ? { ...one, isWorse: true } : one;
     if (!never) tried.push(mine);
     atLook = null;
     if (told.length && canGoBack && !(isOwnWord && wasOwnWord)) {
-      backs += 1; sent = now; sentTried = never ? null : mine; sentWords = `${words}\n${left}`; wasOwnWord ||= isOwnWord; isOwnBack = isOwnWord && !worse;
+      backs += 1; sent = now; sentTried = never ? null : mine; sentWords = `${words}\n${left}`; wasOwnWord ||= isOwnWord; isOwnBack = isOwnWord;
       if (!isOwnWord) seenBacks += 1;
       tell();
       const close = seen.flatMap(({ name, one: { place, why } }) => (place ? [{ pixels: pairOf(place), shows: `${name}, inside ${boxText(place.box)}: ${why}` }] : [])).slice(0, MOST_CLOSE);
