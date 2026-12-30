@@ -39,6 +39,9 @@ it('gives a cloth a new color by its place, and leaves alone what lies on it', (
   expect([at(now, 90, 70), at(now, 180, 70)].map((one, n) => one.every((value, c) => Math.abs(value - at(cloth, n ? 180 : 90, 70)[c]!) <= 2))).toEqual([true, true]);
   const [r, g, b] = at(now, 20, 80) as [number, number, number];
   expect(r > g * 2 && r > b * 1.5).toBe(true);
+  // Print of the ground's own color on a thing is no ground.
+  const printed = picture((x, y) => (x > 60 && x < 120 && y > 40 && y < 110 && !(x > 85 && x < 95 && y > 60 && y < 90) ? [22, 22, 24] : [50, 104, 116]));
+  expect(at(recolor(printed, [0, 0, WIDE, HIGH], '#7a2030'), 90, 75)).toEqual([50, 104, 116]);
   // Lettering on a white mug: painting all of the box would be wrong, and nobody can tell what was meant.
   expect(() => recolor(picture((x) => (x % 20 < 3 ? [60, 130, 140] : [240, 240, 240])), [0, 0, WIDE, HIGH], '#7a2030')).toThrow(/no main color/u);
 });
