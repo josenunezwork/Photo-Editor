@@ -1,0 +1,108 @@
+/** Who answers the questions of one run: the person's Claude plan or their API key. Neither ever takes the place of the other. */
+import { readFileSync, rmSync } from 'node:fs';
+import { totalmem } from 'node:os';
+import { join } from 'node:path';
+
+import { NoAnswer, NotSent, type ChainPorts, type Pixels } from '@/lib/automation/askChain/types';
+import { asksAtOnce } from '@/lib/automation/askSet/sideBySide';
+import { KEY_ASKS } from '@/lib/automation/askWay/askByKey';
+import { ASK_WAY_COPY, KEY_TROUBLE_COPY, type KeyModel, type KeyTrouble, type wishPrice } from '@/lib/automation/askWay/askWay';
+import { moneyText } from '@/lib/automation/askFace/moneyText';
+
+import { askByKey, WishPurse, type KeyContent, type KeyDeps } from '../../../scripts/claudeKey/claudeByKey';
+import { diagnoseClaudeFailureStream } from '../../../scripts/generalImageWorker/claudeCliProtocol';
+import { saveHandImage } from '../../../scripts/hand/io';
+import { askClaude } from '../askHarness/chainPorts';
+import { Purse } from '../askHarness/purse';
+import { KEY_PLACE } from './askKey';
+
+export type Trouble = KeyTrouble | 'plan-used-up' | 'not-signed-in' | 'no-command' | 'plan-failed';
+export interface Asker {
+  readonly ask: ChainPorts['ask'];
+  /** Questions at once. */
+  readonly asks: number;
+  /** Why a question had no answer, unless a later one had. */
+  readonly trouble: () => Trouble | null;
+  /** What the run has cost so far, in a sentence. */
+  readonly cost: () => string;
+}
+
+const ASK_MS = 240_000, MODELS = { small: 'claude-haiku-5-5', large: 'claude-sonnet-5-6' } as const satisfies Record<string, KeyModel>;
+/** After these nothing more is sent: every other question would end the same way. */
+const LASTING: ReadonlySet<Trouble> = new Set<Trouble>(['plan-used-up', 'not-signed-in', 'no-command', 'no-key', 'key-refused', 'no-credit']);
+
+function kept(send: ChainPorts['ask']): { readonly ask: ChainPorts['ask']; readonly trouble: () => Trouble | null; readonly fail: (why: Trouble) => void } {
+  let trouble: Trouble | null = null;
+  return {
+    trouble: () => trouble, fail: (why) => { if (trouble === null || !LASTING.has(trouble)) trouble = why; },
+    ask: async (one, signal) => {
+      signal.throwIfAborted();
+      if (trouble && LASTING.has(trouble)) throw new NoAnswer('Nobody can be asked any more.');
+      const got = await send(one, signal);
+      // What the limit kept back stays untold otherwise.
+      if (trouble && trouble !== 'limit' && !LASTING.has(trouble)) trouble = null;
+      return got;
+    },
+  };
+}
+
+/** The signed-in `claude` command. `desk`: a folder of this run alone. */
+export function planAsker(desk: string): Asker {
+  const send = askClaude({ asker: null, env: {}, desk, effort: 'low', purse: new Purse(join(desk, 'none.jsonl'), { claude: 0, pictures: 0 }) });
+  let hasAnswered = false;
+  const { ask, fail, trouble } = kept(async (one, signal) => {
+    const late = AbortSignal.timeout(ASK_MS);
+    try { const { ms, text } = await send(one, AbortSignal.any([signal, late])); hasAnswered = true; return { text, ms, usd: 0 }; } catch (error) {
+      if (signal.aborted) throw error;
+      fail(late.aborted ? 'timeout' : planTrouble(error, MODELS[one.model]));
+      throw error instanceof NoAnswer ? error : new NoAnswer('The claude command gave no answer.');
+    }
+  });
+  return { ask, trouble, asks: asksAtOnce(totalmem()), cost: () => (hasAnswered ? 'It used your Claude plan and cost no money.' : 'It cost no money.') };
+}
+function planTrouble(error: unknown, model: string): Trouble {
+  const { code, heard } = error as { readonly code?: unknown; readonly heard?: unknown };
+  if (code === 'ENOENT' || code === 'EACCES') return 'no-command';
+  const why = typeof heard === 'string' ? diagnoseClaudeFailureStream(new TextEncoder().encode(heard), model) : null;
+  return why?.usageLimit ? 'plan-used-up' : why?.cliCause === 'not-signed-in' ? 'not-signed-in' : 'plan-failed';
+}
+
+/** The key, with one purse for the writer and for all who look. */
+export function keyAsker(key: string, mostUsd: number, deps: KeyDeps, desk: string): Asker {
+  const purse = new WishPurse(mostUsd);
+  let count = 0, isGuess = false;
+  const jpeg = async ({ data, height, width }: Pixels): Promise<KeyContent> => {
+    const path = join(desk, `${(count += 1).toString()}.jpg`);
+    await saveHandImage(path, width, height, data, { quality: 90 });
+    const bytes = readFileSync(path);
+    rmSync(path);
+    return { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: bytes.toString('base64') } };
+  };
+  const { ask, fail, trouble } = kept(async ({ model, page, pictures, words }, signal) => {
+    const from = Date.now(), content: KeyContent[] = [...await Promise.all(pictures.map(jpeg)), { type: 'text', text: words }];
+    const got = await askByKey(deps, key, { model: MODELS[model], effort: 'low', system: page, content }, purse, signal, ASK_MS);
+    if (got.is === 'answer') return { text: got.text, usd: got.usd, ms: Date.now() - from };
+    if (got.usd > 0) isGuess = true;
+    signal.throwIfAborted();
+    fail(got.why);
+    throw Object.assign(got.why === 'busy' ? new NotSent(KEY_TROUBLE_COPY.busy) : new NoAnswer(KEY_TROUBLE_COPY[got.why]), { usd: got.usd });
+  });
+  return { ask, trouble, asks: KEY_ASKS, cost: () => `It cost ${isGuess ? 'at most ' : ''}${moneyText(purse.spentUsd)} on your API key.` };
+}
+
+export const TO_THE_PLAN = 'Or use your Claude plan: add --with plan.';
+/** For the person at the command line, with the one step that helps. */
+export function troubleText(trouble: Trouble, price: ReturnType<typeof wishPrice>): string {
+  const toTheKey = `add --with key. ${ASK_WAY_COPY.usesKey(price)}`;
+  switch (trouble) {
+    case 'plan-used-up': return `Your Claude plan is used up for now. Wait until it starts again, or run this with your API key: ${toTheKey}`;
+    case 'not-signed-in': return `The claude command is not signed in. Run claude and sign in, or run this with your API key: ${toTheKey}`;
+    case 'no-command': return `The claude command is not on this Mac. Install Claude Code and sign in, or run this with your API key: ${toTheKey}`;
+    case 'no-key': return `There is no usable API key in ${KEY_PLACE}. Put one there: this command cannot read the key that the Mac app keeps, because only the app can unlock it. ${TO_THE_PLAN}`;
+    case 'key-refused': return `Claude did not accept the key in ${KEY_PLACE}. Put another one there. ${TO_THE_PLAN}`;
+    case 'no-credit': return `The key in ${KEY_PLACE} has no credit left. Add credit in the Claude Console. ${TO_THE_PLAN}`;
+    case 'limit': return `${KEY_TROUBLE_COPY.limit} Ask for less at once, then run it again.`;
+    case 'plan-failed': case 'failed': case 'timeout': case 'too-long': return `${KEY_TROUBLE_COPY[trouble === 'plan-failed' ? 'failed' : trouble]} Run it again.`;
+    default: return KEY_TROUBLE_COPY[trouble];
+  }
+}

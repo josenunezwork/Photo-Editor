@@ -66,7 +66,7 @@ function commandSays(command: string, args: readonly string[], given: string, si
 async function byCommand(model: string, page: string, content: unknown, effort: string, from: number, signal: AbortSignal): Promise<ModelAnswer> {
   const out = await commandSays('claude', ['-p', '--model', model, '--effort', effort, '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--system-prompt', page, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], `${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`, signal, page.length < PAGE_WORTH_KEEPING ? { ...process.env, DISABLE_PROMPT_CACHING: '1' } : process.env);
   const last = out.split('\n').filter((line) => line.includes('"type":"result"')).map((line) => JSON.parse(line) as { is_error?: boolean; result?: string; total_cost_usd?: number }).at(-1);
-  if (!last || last.is_error || typeof last.result !== 'string') throw new NoAnswer(`claude gave no answer${last?.result ? `: ${last.result.slice(0, 200)}` : ''}.`);
+  if (!last || last.is_error || typeof last.result !== 'string') throw Object.assign(new NoAnswer(`claude gave no answer${last?.result ? `: ${last.result.slice(0, 200)}` : ''}.`), { heard: out });
   return { text: last.result, usd: last.total_cost_usd ?? 0, ms: Date.now() - from };
 }
 

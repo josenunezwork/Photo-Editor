@@ -144,7 +144,7 @@ export async function askByKey({ address, fetch: send, lanes, wait }: KeyDeps, k
 
 /** The pictures of a wish go along with each of its questions: they are kept with the page. */
 function keptPictures(content: readonly KeyContent[]): readonly object[] {
-  const last = content.findLastIndex(({ type }) => type === 'image');
+  const last = content.map(({ type }) => type).lastIndexOf('image');
   return content.map((one, at) => (at === last ? { ...one, cache_control: { type: 'ephemeral' } } : one));
 }
 const codeOf = (error: unknown): string => { const cause = (error as { cause?: { code?: unknown } } | null)?.cause; return typeof cause?.code === 'string' ? cause.code : ''; };

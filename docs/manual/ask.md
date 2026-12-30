@@ -189,6 +189,12 @@ The sliders button at the top of Ask has what you need less often:
 In the new Ask of the Mac app you choose under **How Ask runs** in **Preferences > Power…** whether it uses your Claude plan or
 your own API key; with the key you pay for each request, and Ask never changes from the plan to the key by itself.
 
+The same works from the command line: `npm run ask -- --in photo.jpg --out results --say "make the background white"`, for
+one photo or a folder of up to 8. Your photos stay as they are and nothing in the results folder is overwritten. The first line says
+what is used and the most it can cost. `npm run ask:way` shows the choice, and `npm run ask:way -- key` or `-- plan` changes it, for
+the Mac app too; `--with key` or `--with plan` counts for one run. Put the key into `ANTHROPIC_API_KEY`, never into the
+command: the key you added in the Mac app can only be read by the app.
+
 Some versions of the app also have **Use a Model** there. It sends your words and a reduced picture to OpenAI or Google
 with a key of your own, and only after you have read a card with exactly what is sent. The provider may charge you for
 it. What comes back is a draft like any other, and only **Keep** changes the photo.
