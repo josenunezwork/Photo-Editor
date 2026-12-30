@@ -1,13 +1,9 @@
-// Browser half of the speed bench: one fresh Chromium context per run drives the shared preview through
-// cold start, folder import, first thumbnail, open, Auto Levels and batch export. Start events are the
-// trigger's own DOM event timeStamp; end events are recorded in the page (see docs/agents/speed-benchmark.md).
 import { readFile } from 'node:fs/promises';
 
 import type { Browser, BrowserContext, CDPSession, Page } from '@playwright/test';
 
 import { ADR0162_PROFILE, BENCH_VIEWPORT, BROWSER_STEPS, isLoopbackHost, type CpuProfile, type InputPhoto, type SpeedStep, type ThrottleProfile } from './core';
 
-/** A frame counts as settled when no canvas draw follows it for this long. */
 export const SETTLE_QUIET_MS = 500;
 const STEP_TIMEOUT_MS = 180_000;
 const PROJECT_NAME = 'Speed bench';
@@ -16,9 +12,7 @@ export interface BrowserRunOptions {
   readonly url: string;
   readonly inputs: readonly InputPhoto[];
   readonly profile: ThrottleProfile;
-  /** When set, record a CPU profile of this step's start→end window. */
   readonly cpuProfileStep?: SpeedStep | null;
-  /** Steps the caller wants; the pass stops after the last of them (earlier steps still run as setup). */
   readonly steps?: readonly SpeedStep[];
 }
 
@@ -37,20 +31,16 @@ interface PageMarks {
   lastDrawFrame: number;
   expected: number;
   exportError?: string;
-  /** Set by the Ask pass: every workspace draw with the frame that showed it. */
   drawLog?: { draw: number; frame: number; width: number; height: number }[];
 }
 
 export type MarkWindow = Window & { __speedbench?: PageMarks };
 
-/** Installed before any app script. Pure DOM; the strings it matches are the app's own visible labels. */
 export function installPageInstrumentation(): void {
   const w = window as MarkWindow;
   const marks: PageMarks = { armed: null, triggers: {}, ends: {}, draws: 0, lastDrawFrame: 0, expected: 0 };
   w.__speedbench = marks;
 
-  // 1. Usable Hub, as scripts/check-startup-timing.ts defines it: #project-hub with an enabled start button,
-  //    stamped in the next animation frame.
   const checkHub = (): void => {
     if (marks.hubFrame !== undefined) return;
     const hub = document.getElementById('project-hub');
@@ -71,7 +61,6 @@ export function installPageInstrumentation(): void {
     }
   }, 10);
 
-  // 2. Start events: the first armed event of the armed type, by its own timeStamp (same clock as performance.now).
   for (const type of ['click', 'dblclick']) {
     document.addEventListener(type, event => {
       const armed = marks.armed;
@@ -81,8 +70,6 @@ export function installPageInstrumentation(): void {
     }, true);
   }
 
-  // 3. Canvas draws inside the editor workspace (rulers and small canvases excluded). The frame after the last
-  //    draw is when the result is on screen.
   let framePending = false;
   let unframed: { frame: number }[] = [];
   const noteDraw = (canvas: unknown): void => {
@@ -114,7 +101,6 @@ export function installPageInstrumentation(): void {
   }
 }
 
-/** Untimed: write the inputs into OPFS and answer the app's folder pickers with those real directory handles. */
 async function stageInputs(page: Page, inputs: readonly InputPhoto[]): Promise<void> {
   const payload: [string, string][] = [];
   for (const input of inputs) payload.push([input.stagedName, (await readFile(input.path)).toString('base64')]);
@@ -147,7 +133,6 @@ export async function trigger(page: Page, name: string): Promise<number> {
   return value;
 }
 
-/** In-page frame loop: stamps `ends[name]` in the first animation frame where `predicate` holds. */
 async function startFrameWatch(page: Page, name: string, predicate: 'tiles' | 'thumbnail'): Promise<void> {
   await page.evaluate(([n, kind]) => {
     const marks = (window as MarkWindow).__speedbench!;
@@ -163,7 +148,6 @@ async function startFrameWatch(page: Page, name: string, predicate: 'tiles' | 't
   }, [name, predicate]);
 }
 
-/** In-page poll of the OPFS export folder: stamps `ends[name]` when every expected file has committed bytes. */
 async function startExportWatch(page: Page, name: string): Promise<void> {
   await page.evaluate(n => {
     const marks = (window as MarkWindow).__speedbench!;
@@ -191,7 +175,6 @@ async function waitForEnd(page: Page, name: string): Promise<number> {
   return (await handle.jsonValue()) as number;
 }
 
-/** Waits until a workspace canvas draw after `since` is followed by SETTLE_QUIET_MS without draws. */
 async function waitForSettledFrame(page: Page, since: number): Promise<number> {
   const handle = await page.waitForFunction(([after, quiet]) => {
     const marks = (window as MarkWindow).__speedbench!;
@@ -211,7 +194,6 @@ export async function stopProfiler(cdp: CDPSession): Promise<CpuProfile> {
   return profile as unknown as CpuProfile;
 }
 
-/** One measured pass over every browser step, in a fresh context. */
 export async function runBrowserPass(browser: Browser, options: BrowserRunOptions): Promise<BrowserRunResult> {
   const context: BrowserContext = await browser.newContext({ viewport: BENCH_VIEWPORT });
   const nonLoopback: string[] = [];
@@ -239,7 +221,6 @@ export async function runBrowserPass(browser: Browser, options: BrowserRunOption
     const done = (step: SpeedStep): boolean => !BROWSER_STEPS.slice(BROWSER_STEPS.indexOf(step) + 1).some(later => wanted.includes(later) || options.cpuProfileStep === later);
     const result = (): BrowserRunResult => ({ seconds, nonLoopbackRequests: nonLoopback, cpuProfile });
 
-    // 1. Cold start: navigation (time origin) → usable Hub frame.
     if (profiling('cold-start')) await startProfiler(cdp);
     await page.goto(options.url, { waitUntil: 'load', timeout: STEP_TIMEOUT_MS });
     const hub = await page.waitForFunction(() => (window as MarkWindow).__speedbench?.hubFrame ?? false, null, { timeout: STEP_TIMEOUT_MS, polling: 20 });
@@ -247,7 +228,6 @@ export async function runBrowserPass(browser: Browser, options: BrowserRunOption
     if (profiling('cold-start')) cpuProfile = await stopProfiler(cdp);
     if (done('cold-start')) return result();
 
-    // Untimed setup: an empty project, inputs staged in OPFS.
     await page.getByRole('button', { name: 'New Project…', exact: true }).click();
     await page.getByPlaceholder('Name this project').fill(PROJECT_NAME);
     await page.getByRole('button', { name: 'Create Project', exact: true }).click();
@@ -255,7 +235,6 @@ export async function runBrowserPass(browser: Browser, options: BrowserRunOption
     await addFolder.waitFor({ timeout: STEP_TIMEOUT_MS });
     await stageInputs(page, options.inputs);
 
-    // 2 + 3. Folder import: Add Folder… click → every photo listed / first thumbnail painted.
     await arm(page, 'import', 'click');
     await startFrameWatch(page, 'import-folder', 'tiles');
     await startFrameWatch(page, 'first-thumbnail', 'thumbnail');
@@ -269,7 +248,6 @@ export async function runBrowserPass(browser: Browser, options: BrowserRunOption
     seconds['first-thumbnail'] = (thumb - importStart) / 1000;
     if (done('first-thumbnail')) return result();
 
-    // 4. Open the first input: thumbnail double-click → first settled canvas frame.
     const photoTitle = options.inputs[0]!.stagedName.replace(/\.[^.]+$/u, '');
     const opener = page.locator('[data-project-photo-target]').and(page.getByRole('button', { name: photoTitle })).first();
     await opener.waitFor({ timeout: STEP_TIMEOUT_MS });
@@ -282,7 +260,6 @@ export async function runBrowserPass(browser: Browser, options: BrowserRunOption
     seconds['open-photo'] = (opened - openStart) / 1000;
     if (done('open-photo')) return result();
 
-    // 5. Image > Auto Levels (a non-destructive Levels node from the photo's histogram): click → settled frame.
     await page.getByRole('menuitem', { name: 'Image', exact: true }).or(page.getByRole('button', { name: 'Image', exact: true })).first().click();
     const autoLevels = page.getByRole('menuitem', { name: 'Auto Levels' }).first();
     await autoLevels.waitFor({ timeout: STEP_TIMEOUT_MS });
@@ -295,8 +272,6 @@ export async function runBrowserPass(browser: Browser, options: BrowserRunOption
     seconds['apply-edit'] = (edited - editStart) / 1000;
     if (done('apply-edit')) return result();
 
-    // 6. Export Photos… with the defaults a fresh device gets (JPEG, full size, 90%), Save N Photos to Folder…
-    //    click → the last file committed in the chosen folder.
     await page.getByText(PROJECT_NAME, { exact: true }).first().click();
     await page.getByRole('button', { name: 'Export Photos…', exact: true }).click();
     const save = page.getByRole('button', { name: `Save ${options.inputs.length.toString()} Photos to Folder…`, exact: true });

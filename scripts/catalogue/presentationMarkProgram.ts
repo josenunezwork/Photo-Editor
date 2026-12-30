@@ -149,7 +149,6 @@ export async function renderPresentationMark(
   let changedPixels = 0;
   let visibleChangedPixels = 0;
   let left = image.width, top = image.height, right = 0, bottom = 0;
-  // The supplied artwork owns the write boundary. A delta alone could certify a stray write.
   for (let y = 0; y < image.height; y++) {
     for (let x = 0; x < image.width; x++) {
       const pixel = y * image.width + x, offset = pixel * 4;

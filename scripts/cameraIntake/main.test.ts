@@ -188,7 +188,6 @@ describe('complete bounded appearance admission', () => {
     expect(() => admitAppearance(p, false)).toThrow('operator-srgb-assertion-required');
   });
   it.each([0, 1, 2, 3])('admits unused progressive selector %i without requiring that table', unused => {
-    // T.81 B.2.3/G.1: DC-first uses Td, AC uses Ta, DC refinement uses neither; only table 0 exists.
     const ac = unused << 4;
     const p = progressive(undefined, [unused, ac, ac, ac, ac | unused, ac, ac, ac]);
     expect(admitAppearance(p, true)).toMatchObject({ progressive: true, scans: 8, strictConsumerEligible: false });
@@ -310,7 +309,6 @@ describe('bounded v2 monitor metadata regressions', () => {
   });
 
   it('admits all five tags through appearance admission while strict consumers still refuse ICC', () => {
-    // v2 absolute XYZ permits nonzero luminance X/Z and different viewing/luminance Y values.
     const p = prepend(photo(), icc(matrixProfile(undefined, monitorMetadata())));
     expect(admitAppearance(p, false)).toMatchObject({ colourBasis: 'validated-rgb-icc', strictConsumerEligible: false,
       profile: { version: 2, model: 'rgb-matrix-trc', agreesWithSrgb: false } });
@@ -324,7 +322,6 @@ describe('bounded v2 monitor metadata regressions', () => {
       expect(() => validateProfile(edited(profile, b => { b.writeUInt32BE(offset, row + 4); })), `offset ${offset}`)
         .toThrow('icc-profile-unsupported-or-malformed');
     }
-    // Both payloads validate separately; embedding XYZ inside view makes the overlap itself the only refusal.
     const view = Buffer.from(tags[1]![1]); view.write('XYZ ', 16); view.writeUInt32BE(0, 20);
     const disjoint = matrixProfile(undefined, [['view', view], ['lumi', view.subarray(16)]]);
     expect(validateProfile(disjoint).model).toBe('rgb-matrix-trc');
@@ -378,7 +375,6 @@ describe('bounded v2 monitor metadata regressions', () => {
     for (const [name, edit] of edits) {
       expect(() => validateProfile(matrixProfile(undefined, [['vued', edited(data, edit)]])), name).toThrow('icc-profile-unsupported-or-malformed');
     }
-    // Include a structurally complete UTF-16 string so refusal tests the held encoding, not a length mismatch.
     const unicode = Buffer.concat([data.subarray(0, tail), Buffer.from([0, 65, 0, 0]), data.subarray(tail)]);
     unicode.writeUInt32BE(2, end + 4); reject('vued', unicode);
     reject('vued', edited(viewingDescription('View'), b => { b[b.length - 1] = 1; }));

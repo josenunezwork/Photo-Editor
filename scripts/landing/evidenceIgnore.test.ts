@@ -1,7 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 
-// Landing v2 lv1b: bulky evidence and photo-derived images are git-ignored; verdict JSON stays addable.
 function ignored(path: string): boolean {
   try {
     execFileSync('git', ['check-ignore', '-q', '--no-index', path], { stdio: 'ignore' });

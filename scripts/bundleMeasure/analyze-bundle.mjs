@@ -28,10 +28,6 @@ export function decodeVlqSegment(segment) {
   return out;
 }
 
-/**
- * Apportion a chunk's gzipBytes across its sourcemap sources[] by generated column spans.
- * Works with `sourcemapExcludeSources: true` (no sourcesContent needed, zero deps).
- */
 export function attributeChunkGzipBySourcemap(jsCode, mapJson, chunkGzipBytes) {
   const sources = (mapJson.sources ?? []).map((s) => s.replace(/^(\.\.\/)+/, ''));
   if (sources.length === 0) return {};
@@ -166,7 +162,6 @@ export function analyzeDist(distDir) {
     };
   }
 
-  // Build static import edges
   for (const [rel, info] of Object.entries(chunks)) {
     const dir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
     const edges = new Set();
@@ -178,7 +173,6 @@ export function analyzeDist(distDir) {
     info.staticImports = [...edges].sort();
   }
 
-  // Static closure helper
   const staticClosure = (seed) => {
     const seen = new Set();
     const stack = [seed];
@@ -202,7 +196,6 @@ export function analyzeDist(distDir) {
     info.nonPrecachedClosureRawBytes = nonPrecachedClosure.reduce((s, c) => s + chunks[c].rawBytes, 0);
   }
 
-  // Precache total (all files in precache-manifest.json, including non-JS)
   let precacheTotalRawBytes = 0;
   let precacheTotalGzipBytes = 0;
   const precacheByExt = {};
@@ -221,7 +214,6 @@ export function analyzeDist(distDir) {
     precacheByExt[ext].gzipBytes += gz;
   }
 
-  // Group source attributions
   const AGENT_ROOTS = new Set([
     'agent-lazy',
     'agent-brief-lazy',

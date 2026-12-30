@@ -1,4 +1,3 @@
-// The project screens, and one photo's edit given to every other photo of its project.
 import type { Stage } from '../stage';
 import { menu, openTile, SPRING } from './hand';
 import type { Clip, Still, Take } from './types';
@@ -22,7 +21,6 @@ const TRIP = [
   ['seaside-1960s', 'Promenade'], ['city-rain', 'Rainy night'], ['portrait-curls', 'Portrait'], ['mug-spoon', 'Morning coffee'],
 ] as const;
 
-/** Puts the suggested look away. */
 async function quietProject(s: Stage): Promise<void> {
   await s.idle();
   await s.click(s.role('button', 'Not Now'), 0);
@@ -31,7 +29,6 @@ async function quietProject(s: Stage): Promise<void> {
 }
 
 export const takes: Record<string, Take> = {
-  /** A look and one slider on one photo, then Edit > Give This Edit to… for the rest of the project. */
   oneEdit: {
     scheme: 'dark',
     models: false,
@@ -105,7 +102,6 @@ export const stills: Record<string, Still> = {
     prepare: async (s) => {
       await s.photoProject({ name: 'Spring collection', colorLabel: 'green', photos: SPRING });
       await quietProject(s);
-      // Four in a row, so the eight fill two rows.
       await s.click(s.role('button', 'View'), 0);
       await s.click(s.role('button', 'Large'), 0);
       await s.key('Escape');
@@ -116,9 +112,7 @@ export const stills: Record<string, Still> = {
   },
 };
 
-/** The Edit menu around Give This Edit to…. */
 const MENU = { x: 0, y: 210, width: 800 } as const;
-/** The photos of the dialog and its button row. */
 const DIALOG = { x: 240, y: 246, width: 800 } as const;
 
 export const clips: Record<string, Clip> = {

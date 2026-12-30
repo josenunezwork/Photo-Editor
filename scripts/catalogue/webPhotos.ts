@@ -1,7 +1,3 @@
-/**
- * A folder of pictures as JPEGs for a web page: at most so wide, at most so heavy, with names that work in a web address.
- * Uses the app's own color-managed decode, linear-light scaling, white matte and JPEG encoder.
- */
 import { readdir } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,22 +37,18 @@ with its reason. 1: refused.
 `;
 
 const LETTERS: Readonly<Record<string, string>> = { ß: 'ss', æ: 'ae', œ: 'oe', ø: 'o', đ: 'd', ł: 'l', þ: 'th' };
-/** Below this a photo shows blocks; it is held instead. */
 const LEAST_QUALITY = 50, BEST_QUALITY = 90;
 const DAMAGED_REASON = 'The file cannot be read as a picture. It may be damaged.';
 const JPEG_MAX_SIDE = 65_535;
-/** Raise when a change to the pictures makes earlier ones stale. */
 const WEB_PHOTOS_VERSION = 'photos-web-v2';
 const ANY_WIDTH = 16_384, ANY_WEIGHT = 1e9;
 
-/** The name of the JPEG of `file`, without its ending. */
 export function webName(file: string, names: 'keep' | 'web'): string {
   const own = /^\d{4,}-(.+\.[a-z0-9]+)-result\.png$/iu.exec(file)?.[1] ?? file, plain = own.slice(0, own.length - extname(own).length);
   if (names === 'keep') return plain;
   return plain.toLowerCase().replace(/[ßæœøđłþ]/gu, (letter) => LETTERS[letter]!).normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/gu, '-').replace(/^-+|-+$/gu, '') || 'photo';
 }
 
-/** Two photos that would share a name get -2, -3 and so on; letters of either size count as the same. */
 export function webNames(files: readonly string[], names: 'keep' | 'web'): Map<string, string> {
   const taken = new Set<string>(), given = new Map<string, string>();
   for (const file of files) {
@@ -97,7 +89,6 @@ async function make(
   }
   const width = Math.min(pixels.width, maxWidth), height = Math.max(1, Math.round((pixels.height * width) / pixels.width));
   if (width > JPEG_MAX_SIDE || height > JPEG_MAX_SIDE) return { reason: 'The picture is too large for a JPEG.' };
-  // Resize once with the app's own linear-light resampler before searching quality, so every quality try shares the pixels.
   if (width !== pixels.width || height !== pixels.height) {
     await preloadExportResizeWasm();
     pixels = resizeExportPixels(pixels, width, height);
@@ -168,7 +159,6 @@ export async function webPhotos({ continuing, input: folder, maxBytes, maxWidth,
   });
   for (const name of all.filter((one) => !files.includes(one))) say(`left out  ${name}: no PNG, JPEG or WebP.`);
   if (folders) say(`left out  ${String(folders)} ${folders === 1 ? 'folder' : 'folders'} inside it.`);
-  // A phone photo that is missing among the results must not be called done.
   const unread = all.filter((name) => !files.includes(name) && isPhotoLikeFileName(name)).length;
   say(`${String(files.length - held)} of ${String(files.length + unread)} pictures are in ${out}.`);
   return held || unread ? 2 : 0;

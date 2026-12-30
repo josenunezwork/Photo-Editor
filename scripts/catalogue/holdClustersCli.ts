@@ -48,8 +48,6 @@ async function readTreeClusters(treeDir: string, parsed: TreeShape): Promise<Hol
 async function readHoldClusters(path: string): Promise<HoldClusters> {
   const target = refuseHeldOutPath(resolve(path));
   if ((await lstat(target)).isDirectory()) {
-    // A recursive release keeps the root folder's own report.json beside the tree report; reading release-tree.json
-    // aggregates every folder instead of quietly covering only the root.
     const tree = join(target, RELEASE_TREE_REPORT);
     const treeFound = await lstat(tree).then(() => true, error => { if (missing(error)) return false; throw error; });
     if (treeFound) {
@@ -68,7 +66,6 @@ async function readHoldClusters(path: string): Promise<HoldClusters> {
   return holdClusters(parsed);
 }
 
-/** Exit 1 on invalid input, 0 otherwise. */
 export async function holdClustersCommand(argv: readonly string[],
   io: { out: (text: string) => void; err: (text: string) => void } = { out: text => process.stdout.write(text), err: text => process.stderr.write(text) }): Promise<number> {
   const args = argv.filter(arg => arg !== '--');

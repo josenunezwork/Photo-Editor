@@ -1,12 +1,3 @@
-/**
- * Spatial bank regularity filter for repeated-pane / multi-aperture SAM text detections.
- *
- * When SAM matches many repeated apertures (e.g. a 12x4 locker bank plus background wall windows),
- * this module clusters the dominant perspective lattice, drops shape/spatial/luminance outliers
- * (such as bright square wall windows), infers missing closed cells only when their surrounding
- * frame signature matches the closed panes (rejecting open doorless cubbies), and subtracts
- * overlapping person masks (dilated) and protruding hardware masks (keypads, handles).
- */
 import { erodeBinaryMask, samMaskSubtract } from './samMaskCleanup';
 
 export interface SamBankRect {
@@ -38,11 +29,8 @@ export interface SamBankFilterInput {
   readonly sourceRgba?: Uint8Array | null;
   readonly personMasks?: readonly Uint8Array[];
   readonly hardwareMasks?: readonly Uint8Array[];
-  /** Pixels to dilate person masks before subtracting from editable panes (default 2). */
   readonly personDilatePx?: number;
-  /** Pixels to dilate hardware masks (keypads, handles) before subtracting from editable panes (default 3). */
   readonly hardwareDilatePx?: number;
-  /** Pixels to erode each pane mask inward clear of surrounding frames/rails (default adaptive: 2 px for panes >= 24 px, 1 px for >= 12 px, 0 below). */
   readonly paneErodePx?: number;
 }
 
@@ -81,9 +69,7 @@ interface PaneInteriorStats {
 }
 
 interface PaneSideEdge {
-  /** Mean max-RGB contrast between the outer frame strip and inner pane strip (0..1). */
   readonly contrast: number;
-  /** Mean signed luma delta: outerLuma - innerLuma (-1..1). */
   readonly signedLuma: number;
 }
 
@@ -189,7 +175,6 @@ function compareEdgeBands(
   return { contrast, signedLuma: outer.luma - inner.luma };
 }
 
-/** Measures edge contrast across all four sides of a candidate pane rectangle against its immediate outer frame. */
 function measureSideEvidence(
   rgba: Uint8Array,
   width: number,
@@ -266,7 +251,6 @@ function rectMeanLuma(rgba: Uint8Array, width: number, height: number, rect: Sam
   return count > 0 ? sum / count : 0;
 }
 
-/** Samples the door-frame rail immediately above a pane aperture to distinguish closed doors from dark open voids. */
 function topRailMeanLuma(rgba: Uint8Array, width: number, height: number, rect: SamBankRect): number | null {
   const band = Math.max(6, Math.min(12, Math.round(rect.height * 0.1)));
   const y1 = Math.max(0, Math.min(height, Math.floor(rect.y) - 2));
@@ -437,7 +421,6 @@ export function filterRepeatedPaneBank(input: SamBankFilterInput): SamBankFilter
 
   if (acceptedBoxes.length < MIN_BANK_INSTANCES) return fallback();
 
-  // 1. Find the dominant aspect-ratio and height cluster among non-edge-clipped detections.
   const enriched = acceptedBoxes.map((box, index) => {
     const { x, y, width: bw, height: bh } = box.bbox;
     const aspect = bw / Math.max(1, bh);
@@ -478,7 +461,6 @@ export function filterRepeatedPaneBank(input: SamBankFilterInput): SamBankFilter
   }
   if (shapeInliers.length < MIN_BANK_INSTANCES) return fallback();
 
-  // 2. Group shape inliers into vertical columns by center-x proximity.
   const sortedByX = [...shapeInliers].sort((a, b) => a.cx - b.cx);
   interface ColumnGroup {
     cx: number;
@@ -506,7 +488,6 @@ export function filterRepeatedPaneBank(input: SamBankFilterInput): SamBankFilter
   columns.sort((a, b) => a.cx - b.cx);
   if (columns.length < 2) return fallback();
 
-  // 3. Keep the largest spatially contiguous bank of columns (allowing 1 skipped interior column while rejecting disconnected clusters).
   const pitches: number[] = [];
   for (let i = 1; i < columns.length; i += 1) {
     pitches.push(columns[i]!.cx - columns[i - 1]!.cx);
@@ -538,7 +519,6 @@ export function filterRepeatedPaneBank(input: SamBankFilterInput): SamBankFilter
   const bankColumns = columns.slice(bestRunStart, bestRunEnd);
   if (bankColumns.length < 2 || bestRunCount < MIN_BANK_INSTANCES) return fallback();
 
-  // 4. Determine row count from columns and fit 1st-order perspective row, width, and column-pitch models.
   for (const col of bankColumns) col.items.sort((a, b) => a.cy - b.cy);
   const columnCounts = bankColumns.map(col => col.items.length);
   let rowCount = Math.max(...columnCounts);
@@ -564,7 +544,6 @@ export function filterRepeatedPaneBank(input: SamBankFilterInput): SamBankFilter
       rowHeightModels.push(fitLine(heightPts));
     }
   } else {
-    // Sparse seed fallback (< 2 full columns): cluster detections into rows by cy proximity and fit perspective lines.
     const allBankItems = bankColumns.flatMap(col => col.items).sort((a, b) => a.cy - b.cy);
     interface RowCluster { cy: number; items: (typeof enriched[number])[] }
     const rowClusters: RowCluster[] = [];
@@ -628,7 +607,6 @@ export function filterRepeatedPaneBank(input: SamBankFilterInput): SamBankFilter
     }
   }
 
-  // Fit 1st-order perspective column width and column pitch slopes (clamped to +-28% gradual taper).
   const unclippedBankWidthPts: (readonly [number, number])[] = [];
   const distinctWidthCols = new Set<number>();
   for (let c = 0; c < bankColumns.length; c += 1) {
@@ -675,7 +653,6 @@ export function filterRepeatedPaneBank(input: SamBankFilterInput): SamBankFilter
     bankMedianPitch * (1 + MAX_PERSPECTIVE_TAPER),
   );
 
-  // Reconstruct any skipped interior columns between detected bank columns so missing full columns stay on the lattice.
   interface LatticeColumn {
     readonly cx: number;
     readonly items: readonly (typeof enriched[number])[];
@@ -698,7 +675,6 @@ export function filterRepeatedPaneBank(input: SamBankFilterInput): SamBankFilter
     latticeColumns.push({ cx: bankColumns[i]!.cx, items: bankColumns[i]!.items, virtual: false });
   }
 
-  // Assign each box in each lattice column to its nearest lattice row.
   const grid = new Map<string, (typeof enriched[number])>();
   const slotKey = (c: number, r: number) => `${c}:${r}`;
   for (let c = 0; c < latticeColumns.length; c += 1) {
@@ -731,7 +707,6 @@ export function filterRepeatedPaneBank(input: SamBankFilterInput): SamBankFilter
     }
   }
 
-  // Measure the closed-door top-rail luminance across well-fitting detected panes.
   const topRailSamples: number[] = [];
   if (sourceRgba) {
     for (let c = 0; c < latticeColumns.length; c += 1) {
@@ -751,7 +726,6 @@ export function filterRepeatedPaneBank(input: SamBankFilterInput): SamBankFilter
   }
   const medianTopRailLum = topRailSamples.length >= 4 ? median(topRailSamples) : null;
 
-  // 5. Inspect every lattice slot (c, r): validate detected cells, infer closed missing cells, reject open cubbies.
   const keptPanes: SamBankPaneSlot[] = [];
   const inferredPanes: SamBankPaneSlot[] = [];
   const excludedOpenSlots: { col: number; row: number; bbox: SamBankRect }[] = [];
@@ -778,7 +752,6 @@ export function filterRepeatedPaneBank(input: SamBankFilterInput): SamBankFilter
 
       const detected = grid.get(slotKey(c, r));
       if (detected) {
-        // Check if this detected cell is actually an oversized open cubby missing its door rail.
         const oversized = detected.box.bbox.width > colWidth * 1.24 || detected.box.bbox.height > predH * 1.18 || detected.box.bbox.y < predY - predH * 0.14;
         const rail = sourceRgba ? topRailMeanLuma(sourceRgba, width, height, predRect) : null;
         const missingDoorRail = medianTopRailLum !== null && medianTopRailLum >= 0.12 && rail !== null && rail < medianTopRailLum * OPEN_CUBBY_TOP_RAIL_RATIO;
@@ -789,9 +762,6 @@ export function filterRepeatedPaneBank(input: SamBankFilterInput): SamBankFilter
         }
         keptPanes.push({ col: c, row: r, bbox: detected.box.bbox, inferred: false, score: detected.box.score });
       } else {
-        // Missing lattice slot: accept an inferred cell ONLY when the image itself shows a pane there:
-        // edge evidence on at least 3 sides consistent with detected neighbours, and consistent interior statistics.
-        // Without source pixels or when in doubt, leave the cell out.
         if (!sourceRgba) {
           excludedOpenSlots.push({ col: c, row: r, bbox: predRect });
           continue;
@@ -815,7 +785,6 @@ export function filterRepeatedPaneBank(input: SamBankFilterInput): SamBankFilter
     }
   }
 
-  // 5b. Outward perspective column extension (only when source pixels exist and at least half of the column's slots verify).
   if (sourceRgba && allDetectedPeerRects.length >= MIN_BANK_INSTANCES) {
     const minVerifiedPerColumn = Math.max(2, Math.ceil(rowCount * 0.5));
     const probeColumn = (
@@ -871,12 +840,10 @@ export function filterRepeatedPaneBank(input: SamBankFilterInput): SamBankFilter
       let colIndex = direction < 0 ? -1 : latticeColumns.length;
       for (let step = 0; step < MAX_EXTRAPOLATED_COLUMNS; step += 1) {
         const modelStep = predictPitch(curCx);
-        // When pitch slope is unavailable (< 3 columns), track the last snapped pitch to follow oblique perspective taper.
         const stepPitch = pitchPts.length >= 2 ? modelStep : lastStep;
         const probed = probeColumn(curCx, stepPitch, direction, colIndex);
         if (probed.slots.length === 0) break;
         if (probed.slots.length < minVerifiedPerColumn) {
-          // A column with an open cubby or partial occluder may verify only 1 slot; accept it only if the next column confirms the bank continues.
           const lookaheadPitch = pitchPts.length >= 2 ? predictPitch(probed.cx) : stepPitch;
           const next = probeColumn(probed.cx, lookaheadPitch, direction, colIndex + direction);
           if (next.slots.length < minVerifiedPerColumn) break;
@@ -897,7 +864,6 @@ export function filterRepeatedPaneBank(input: SamBankFilterInput): SamBankFilter
     extendSide(1);
   }
 
-  // 6. Rebuild filtered alpha mask from kept SAM contours + inferred closed cells, then subtract person & hardware masks.
   const rebuilt = new Uint8Array(count);
   for (const pane of keptPanes) {
     const { x, y, width: bw, height: bh } = pane.bbox;
@@ -923,7 +889,6 @@ export function filterRepeatedPaneBank(input: SamBankFilterInput): SamBankFilter
     }
   }
 
-  // Erode each kept pane inward clear of surrounding frames and keypad bezels before subtracting occluders.
   const medianMinDim = keptPanes.length > 0
     ? median(keptPanes.map(pane => Math.min(pane.bbox.width, pane.bbox.height)))
     : 0;

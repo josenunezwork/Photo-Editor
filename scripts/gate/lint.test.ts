@@ -10,7 +10,6 @@ const lintScript = join(__dirname, 'lint.mjs');
 const tmps: string[] = [];
 afterEach(() => { for (const d of tmps.splice(0)) rmSync(d, { recursive: true, force: true }); });
 
-/** Fake oxlint/eslint binaries that append their name and arguments (one line, split by \x1f) to a log and exit with a code. */
 function fakeBins(oxExit: number, esExit: number) {
   const dir = mkdtempSync(join(tmpdir(), 'lint-fake-'));
   tmps.push(dir);
@@ -36,7 +35,6 @@ describe('lint rule split', () => {
     expect(Object.keys(covered).filter((n) => kept.includes(n))).toEqual([]);
     expect(Object.keys(covered).length).toBeGreaterThan(20);
     for (const keep of lint.KEEP_IN_ESLINT) expect(covered[keep]).toBeUndefined();
-    // custom/scoped rules the config relies on stay in eslint
     for (const n of ['no-restricted-syntax', 'no-restricted-imports', 'quotes', 'react-hooks/exhaustive-deps']) expect(kept).toContain(n);
   });
 

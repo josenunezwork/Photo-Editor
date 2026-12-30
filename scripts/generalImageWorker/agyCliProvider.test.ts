@@ -138,7 +138,6 @@ describe('Agy CLI routing policy', () => {
       'expert-critic': { model: 'gemini-4-hydrogen-low', effort: 'low' },
     });
 
-    // A suffixed --planner-model applies the family with per-route default efforts unless a route sets effort explicitly.
     const suffixed = resolveAgyCliRoutes({
       routine: { model: 'gemini-4-carbon-high' },
       repair: { model: 'gemini-4-carbon-high' },
@@ -152,7 +151,6 @@ describe('Agy CLI routing policy', () => {
       'expert-critic': { model: 'gemini-4-carbon-low', effort: 'low' },
     });
 
-    // Models lacking a low variant clamp to the lowest supported variant.
     const argon = resolveAgyCliRoutes({
       routine: { model: 'gemini-4-argon-high' },
       repair: { model: 'gemini-4-argon' },
@@ -230,7 +228,6 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
     expect(parseGeneralImageModelReceipt(longResult.receipt)).toEqual(longResult.receipt);
     expect(isModelUsageWithinPolicy(longResult.receipt.usage!, policy)).toBe(true);
 
-    // Even a completed turn exceeding 1M input / 64k output is recorded honestly and never refused for length.
     vi.mocked(runAgyCliProcess).mockResolvedValueOnce(success(stream(finish, {
       inputTokens: 1_120_000,
       outputTokens: 70_000,
@@ -312,7 +309,6 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
       expect((await failure(success(notice))).problem).toEqual({ ...used, until: NOW + 3 * HOUR });
       expect(await state()).toMatchObject({ kind: 'quota', until: NOW + 3 * HOUR });
 
-      // The line above stays in the server's error output after the plan is back: later failures carry it, and it is not theirs.
       vi.setSystemTime(NOW + 5 * HOUR);
       expect((await failure(refused(null, { failure: 'deadline' }))).refusalCause).toBe('turn-deadline');
       for (const message of [null, own('internal failure'), own('internal failure. Resets in 1h0m0s'), own('RESOURCE_EXHAUSTED: rate limit reached. Resets in 0m9s')]) {
@@ -438,13 +434,11 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
       const provider = backend({ haltCooldownMs: 60_000 });
       await provider.propose(request, signal());
       expect(verifyAgyExecutable).toHaveBeenCalledTimes(1);
-      // Halted: turns and readiness refuse without spawning or verifying.
       await expect(provider.propose(request, signal())).rejects.toMatchObject({ reason: 'model-provider-unavailable' });
       vi.advanceTimersByTime(59_000);
       expect((await provider.status(signal())).providerReady).toBe(false);
       expect(runAgyCliProcess).toHaveBeenCalledTimes(1);
       expect(verifyAgyExecutable).toHaveBeenCalledTimes(1);
-      // After the cooling-off period the next status probe re-verifies and reports ready, and turns run again.
       vi.advanceTimersByTime(1_000);
       expect((await provider.status(signal())).providerReady).toBe(true);
       expect(verifyAgyExecutable).toHaveBeenCalledTimes(2);
@@ -547,7 +541,6 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
     expect(feedbackBlock?.type).toBe('text');
     expect((feedbackBlock as { text: string }).text).toContain('finish proposal does not parse');
 
-    // Second consecutive invalid-proposal returns the repairable refusal with the receipt.
     vi.mocked(runAgyCliProcess).mockClear();
     vi.mocked(runAgyCliProcess)
       .mockResolvedValueOnce(success(stream(invalidFinish)))
@@ -558,7 +551,6 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
     expect(err.receipt?.usage?.inputTokens).toBe(360);
     expect(parseGeneralImageModelReceipt(err.receipt)).not.toBeNull();
 
-    // Feeds back capability-refusal details and skips retry when < 5s remains before deadline.
     vi.mocked(runAgyCliProcess).mockClear();
     const disallowed = { proposal: { kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 1, height: 1 } }] } };
     vi.mocked(runAgyCliProcess).mockResolvedValueOnce(success(stream(disallowed)));
@@ -632,14 +624,11 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
       return error instanceof UnsentModelTurnError ? 'unsent' : 'uncertain';
     };
     expect(await ends(neverSent, neverSent)).toBe('unsent');
-    // The first attempt's prompt may have reached agy: the second attempt's early refusal does not undo that.
     expect(await ends(attempt({}), neverSent)).toBe('uncertain');
     expect(await ends(attempt({ failure: 'inactivity' }), attempt({ failure: 'spawn-error', pid: null }))).toBe('uncertain');
-    // Timeouts and an unproved cleanup stay uncertain, whatever the runner says of the prompt.
     expect(await ends(attempt({ failure: 'deadline' }, { promptNeverSent: true }))).toBe('uncertain');
     expect(await ends(attempt({ failure: 'cleanup-uncertain', groupAbsent: false }, { promptNeverSent: true }))).toBe('uncertain');
 
-    // A runner that throws after naming its server may have written the prompt; one that throws before did not.
     for (const started of [true, false]) {
       vi.mocked(runAgyCliProcess).mockReset();
       vi.mocked(runAgyCliProcess).mockImplementationOnce(async input => { if (started) input.onStart?.(7); throw new Error('disk full'); });
@@ -655,14 +644,12 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
       const repairRequest = turn('planner', 'repair');
       const taskDeadline = Date.now() + 3_600_000;
 
-      // Default (turnTimeoutMs=300s) and higher --planner-turn-timeout-sec=600s both cap repair turns at 240s.
       const t0 = performance.now();
       await backend({ turnTimeoutMs: 600_000 }).propose(repairRequest, signal(), taskDeadline);
       const repairDeadline600 = vi.mocked(runAgyCliProcess).mock.calls[0]![0].deadline;
       expect(repairDeadline600 - t0).toBeGreaterThanOrEqual(239_000);
       expect(repairDeadline600 - t0).toBeLessThanOrEqual(241_000);
 
-      // Routine turns still get the full configured 600s turnTimeoutMs.
       vi.mocked(runAgyCliProcess).mockClear();
       const t1 = performance.now();
       await backend({ turnTimeoutMs: 600_000 }).propose(turn('planner', 'routine'), signal(), taskDeadline);
@@ -670,7 +657,6 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
       expect(routineDeadline600 - t1).toBeGreaterThanOrEqual(599_000);
       expect(routineDeadline600 - t1).toBeLessThanOrEqual(601_000);
 
-      // A lower --planner-turn-timeout-sec (e.g. 120s) overrides the 240s repair cap downward.
       vi.mocked(runAgyCliProcess).mockClear();
       const t2 = performance.now();
       await backend({ turnTimeoutMs: 120_000 }).propose(repairRequest, signal(), taskDeadline);
@@ -678,7 +664,6 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
       expect(repairDeadline120 - t2).toBeGreaterThanOrEqual(119_000);
       expect(repairDeadline120 - t2).toBeLessThanOrEqual(121_000);
 
-      // Process deadline failure surfaces refusalCause: 'turn-deadline'.
       vi.mocked(runAgyCliProcess).mockResolvedValueOnce({
         stdout: new Uint8Array(),
         receipt: { ...processReceipt, exitCode: null, failure: 'deadline' },
@@ -718,7 +703,6 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
     expect(call2.continuationPromptBlocks).toBeUndefined();
     expect(call2.promptBlocks.filter(b => b.type === 'image')).toHaveLength(1);
 
-    // Tool-refused turns still fail closed immediately.
     const toolStream = Buffer.from([
       { jsonrpc: '2.0', id: AGY_ACP_ID_INITIALIZE, result: { protocolVersion: 1 } },
       { jsonrpc: '2.0', id: AGY_ACP_ID_SESSION_NEW, result: { sessionId: 'sess-tool' } },
@@ -729,7 +713,6 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
     vi.mocked(runAgyCliProcess).mockResolvedValueOnce({ ...success(toolStream), sessionId: 'sess-tool' });
     await expect(provider.propose(req1, signal())).rejects.toMatchObject({ reason: 'provider-refused', detail: 'agy-cli:tool-refused' });
 
-    // Non-binding invalid-json (invalid UTF-8) fails closed immediately without retrying.
     vi.mocked(runAgyCliProcess).mockClear();
     vi.mocked(runAgyCliProcess).mockResolvedValueOnce({ ...success(Uint8Array.of(255)), sessionId: 'sess-utf8' });
     await expect(provider.propose(req2, signal())).rejects.toMatchObject({ reason: 'invalid-json', detail: 'agy-cli:invalid-utf8' });

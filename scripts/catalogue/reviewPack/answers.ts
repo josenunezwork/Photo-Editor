@@ -23,27 +23,21 @@ export interface RecordOptions {
 }
 export interface RecordedAnswers {
   readonly round: ReviewRound;
-  /** The same file from the same reviewer was recorded before: nothing was written. */
   readonly replayed: boolean;
   readonly counts: ReviewCounts;
-  /** Items the file says nothing about, and numbers it has that the pack does not. */
   readonly missing: readonly string[];
   readonly unknown: readonly string[];
-  /** The command with which a person accepts. */
   readonly personCommand: string;
-  /** Ready pictures the reviewer would not publish: either was wrong, so the owner should look. */
   readonly cleanRefused: readonly string[];
-  /** Where the owner finds the first pictures agents accepted on this computer. Absent when none of these answers did. */
   readonly firstAccepts?: FirstAccepts;
 }
 
-/** A closed answers file. Anything it says that a pack does not offer refuses the whole file, so a misread format records nothing. */
 function parseAnswers(bytes: Uint8Array, truths: readonly PackTruth[]): { truth: PackTruth; answers: ReadonlyMap<string, string>; unknown: string[] } {
   let value: unknown;
   try {
     const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
     if (hasNoDuplicateJsonKeys(text, 4)) value = JSON.parse(text);
-  } catch { /* Refused below. */ }
+  } catch {}
   if (!isRecord(value) || value.schema !== ANSWERS_SCHEMA || typeof value.pack !== 'string' || !isRecord(value.answers)) {
     throw new Error(`The answers file is not one that 0-READ-FIRST.txt describes, or it answers an item twice. Nothing was recorded.`);
   }
@@ -62,11 +56,9 @@ function parseAnswers(bytes: Uint8Array, truths: readonly PackTruth[]): { truth:
 
 /** Refusing a clean one harms nobody, and the tool may be the one that is wrong. So it never fails a reviewer; it only asks for another look. */
 const refusedTooMany = ({ clean, cleanAccepted }: Pick<CheckScore, 'clean' | 'cleanAccepted'>) => cleanAccepted * 2 < clean;
-/** One damaged product may slip through. What was left over from the photo may not: a reviewer who overlooks one kind of it would accept most stuck pictures. */
 const passes = (check: Omit<CheckScore, 'passed'>) => check.clean < 1 || check.faulty + check.clean < FEWEST_CHECKS ? null
   : check.faultyAccepted > 1 || check.leftoverAccepted ? false : refusedTooMany(check) ? null : true;
 
-/** How likely a reviewer who accepts one bad picture in three is to pass anyway: said beside every pass, so it is not read as proof. */
 export const luckyPass = ({ faulty, leftover }: Pick<CheckScore, 'faulty' | 'leftover'>): number => (2 / 3) ** faulty + (faulty - leftover) * (1 / 3) * (2 / 3) ** (faulty - 1);
 
 const quoted = (path: string) => `'${path.replaceAll("'", "'\\''")}'`;
@@ -86,20 +78,16 @@ async function record(run: ReviewRun, options: RecordOptions): Promise<RecordedA
 
   const before = rounds.find(round => round.pack === truth.pack && round.answersSha256 === answersSha256 && mine(round));
   if (before) {
-    // A command that was stopped after the record left the reports without it.
     await stampReport(run, rounds);
     const firstAccepts = before.effect === 'accepted' && reviewer.kind === 'agent' ? await firstAcceptsHere() : null;
     return { ...await done(before, rounds, true), ...(firstAccepts ? { firstAccepts } : {}) };
   }
-  // Counts, folders and packages go by the name alone, so one name must not stand for an agent and a person.
   if (rounds.some(round => reviewerId(round.reviewer.name) === reviewerId(reviewer.name) && round.reviewer.kind !== reviewer.kind)) {
     throw new Error(`${reviewer.name} is already the name of ${reviewer.kind === 'agent' ? 'a person' : 'an agent'} who answered in this run. Use another name; nothing was recorded.`);
   }
   if (reviewer.kind === 'agent') {
-    // Else leaving out what looks odd would pass for refusing it.
     if (missing.length) throw new Error(`These items have no answer: ${missing.join(', ')}. An agent answers every item, with "unsure" where it cannot tell. Nothing was recorded.`);
     if (rounds.some(round => round.pack === truth.pack)) throw new Error('This pack has been answered already. An agent looks once; nothing was recorded.');
-    // A second agent name could be the same agent trying again.
     if (rounds.some(round => round.effect === 'check-failed')) throw new Error('An agent failed the hidden checks of this run, so its photos stay for a person. Nothing was recorded.');
   }
 
@@ -109,15 +97,13 @@ async function record(run: ReviewRun, options: RecordOptions): Promise<RecordedA
     return photo?.state === 'stuck' && !photo.answeredOnPage && !agentIsDone(photo, item.candidates.map(({ picture }) => picture), rounds);
   })) throw new Error('No photo of this pack is left for an agent to answer. Nothing was recorded, and earlier answers stand; a person has to look now.');
 
-  // A folder that was deleted is not the one that was looked at; one that is still there may be, so all of those have to be whole.
   const dirs: string[] = [], again = 'Nothing was recorded. Write the pack again to a new folder and look at it there.';
   if (truth.changed) throw new Error(`A text in a folder of this pack was changed, so the pack takes no answers any more. ${again}`);
   for (const { path: dir, texts } of truth.dirs) if (await lstat(dir).then(() => true, error => { if (gone(error)) return false; throw error; })) {
     dirs.push(dir);
-    // The method and the instructions are part of what was looked at: with other words, it was another review.
     for (const [name, sha256] of Object.entries(texts)) {
       if (await batchRead(join(dir, name)).then(found => hash(found) === sha256, () => false)) continue;
-      // Kept, or deleting that folder would let the same answers count for another one.
+      // Persist changed: true before rejecting, or deleting the tampered folder would let the same answers count against another copy.
       await saveTruth(run.root, { ...truth, changed: true });
       throw new Error(`${name} in ${dir} is gone or was changed. These answers may be about something else, so this pack takes none any more. ${again}`);
     }
@@ -155,13 +141,10 @@ async function record(run: ReviewRun, options: RecordOptions): Promise<RecordedA
       ...(picked ? { files: picked.files } : {}), seen: item.candidates.map(candidate => candidate.picture) });
   }
   const passed = passes(check);
-  // A check that is gone may be one that was answered wrong.
   const score: CheckScore = { ...check, ...(damaged ? { damaged } : {}), passed: damaged && passed ? null : passed };
-  // A person's answers count whatever they score: they are the last word, and the score is for them to see.
   const effect = reviewer.kind === 'person' ? 'accepted' : score.passed === false ? 'check-failed' : AGENTS_MAY_ACCEPT && score.passed && ownerSaid ? 'accepted' : 'suggested';
   const round: ReviewRound = { pack: truth.pack, answersSha256, at: (options.now ?? new Date()).toISOString(), reviewer: { name: reviewer.name, kind: reviewer.kind },
     ...(ownerSaid ? { ownerSaid } : {}), check: score, effect, photos, void: voided };
-  // First, so that no agent's accept stands without being shown to the owner.
   const firstAccepts = effect === 'accepted' && reviewer.kind === 'agent' ? await keepFirstAccepts(run, round, truth, dirs[0]!) : undefined;
   const all = [...rounds, round];
   await batchJson(run.root, ACCEPTED_BY, roundsRecord(all));
@@ -169,7 +152,6 @@ async function record(run: ReviewRun, options: RecordOptions): Promise<RecordedA
   return { ...await done(round, all, false), ...(firstAccepts ? { firstAccepts } : {}) };
 }
 
-/** Records one reviewer's answers in the run the pack came from. It starts no batch and asks no model: the same file gives the same result again. */
 export const recordAnswers = (options: RecordOptions): Promise<RecordedAnswers> => lockedRun(options.out, run => record(run, options));
 
 export function answersText({ round, replayed, missing, unknown, cleanRefused, personCommand, firstAccepts }: RecordedAnswers): string[] {

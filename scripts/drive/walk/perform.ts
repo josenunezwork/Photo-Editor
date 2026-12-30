@@ -1,5 +1,3 @@
-// Performs one step of a walk with the real mouse and keyboard, and says what it found to press. It never waits for the
-// app beyond what a step needs: a step whose control is not there is skipped, as a person would look elsewhere.
 import type { Page } from '@playwright/test';
 
 import { TOOL_DEFINITIONS } from '@/model/toolRegistry';
@@ -8,24 +6,15 @@ import type { Pointer } from '../lib/pointer';
 import type { WalkArea, WalkControl } from '../page/walkProbe';
 import type { WalkStep } from './steps';
 
-/**
- * Never pressed: what asks Ask, a model download, a sign-in or another program for something, what opens a system dialog,
- * and what throws the person's stored projects away.
- */
 const NEVER = /\bask\b|\bengine\b|download|sign in|connect|account|subscription|\bAI\b|generat|automation|recipe|activity|diagnostic|browse|choose (?:a )?(?:file|folder)|import|open(?: recent| folder|…|$)|open (?:a )?(?:file|folder)|place as|replace contents|save (?:project )?as|export|marketplace|prepare image|linked file|delete project|empty trash|clear (?:all )?(?:data|storage)|reload|full ?screen|print|help|about|report|website|learn more|remove (?:background|object)|select subject|select sky|object select|install|search commands/iu;
 
-/** Buttons that finish a dialog, in the order a person would look for them. */
 const FINISH = /^(?:apply|ok|done|create|resize|rotate|keep|fill|add|rename|group|crop|trim|convert|merge|save|select|don.t save|discard(?: changes)?|close without saving|close anyway|close)\b/iu;
 const LEAVE = /^(?:cancel|close|not now|dismiss|don.t save)\b/iu;
 
 export interface Performed {
-  /** The step with what its fractions chose written in. */
   readonly step: WalkStep;
-  /** Why nothing was done, or null. */
   readonly skipped: string | null;
-  /** A dialog that was settled first, in words. */
   readonly first: string | null;
-  /** What was pressed and did nothing, with no notice on screen: a fault. */
   readonly ignored?: string;
 }
 
@@ -43,7 +32,6 @@ async function click(hand: Hand, at: { x: number; y: number }, hurry: boolean): 
   await hand.page.mouse.up();
 }
 
-/** A real double click: the browser counts it, which two single clicks do not make it do. */
 async function doubleClick(hand: Hand, at: { x: number; y: number }, hurry: boolean): Promise<void> {
   await hand.pointer.to(at.x, at.y, hurry ? 0 : 70, 4);
   await hand.page.mouse.dblclick(at.x, at.y, { delay: 20 });
@@ -53,7 +41,6 @@ function controls(page: Page, area: WalkArea, part?: string): Promise<WalkContro
   return page.evaluate((ask) => window.__gimpshopWalk!.controls(ask.area, ask.part), { area, part });
 }
 
-/** The control the step names, or the one its fraction picks among those of `roles`. */
 async function choose(page: Page, step: { area: WalkArea; part?: string; pick: number; on?: string }, roles: RegExp): Promise<WalkControl | null> {
   if (step.on !== undefined) await page.evaluate((ask) => window.__gimpshopWalk!.reveal(ask.area, ask.on, ask.part), { area: step.area, on: step.on, part: step.part });
   let found = (await controls(page, step.area, step.part)).filter((control) => roles.test(control.role) && control.name !== '' && !NEVER.test(control.name));
@@ -65,7 +52,6 @@ const PRESSED = /^(?:button|tab|menuitem|menuitemradio|menuitemcheckbox|option|s
 const SLID = /^slider$/u;
 const TYPED = /^(?:spinbutton|input|textbox)$/u;
 
-/** Settles whatever is open: sometimes Escape, sometimes a changed value and the button that finishes it. */
 export async function settleDialog(hand: Hand, how: number): Promise<string | null> {
   const { page } = hand;
   const name = (await page.evaluate(() => window.__gimpshopWalk!.read())).dialog;
@@ -121,10 +107,8 @@ async function chooseCommand(hand: Hand, step: Extract<WalkStep, { do: 'command'
 
 const LINKED_BACK = '[data-tab-return-project]';
 
-/** A photo on its project's grid that a double click did not open. */
 const WOULD_NOT_OPEN = 'A double click on a photo in its project did not open it, and nothing said why';
 
-/** Goes to the open photo's project and opens the photo `pick` chooses there, with a double click on its tile. Null when it opened. */
 async function throughProject(hand: Hand, pick: number | null): Promise<string | null> {
   const { page } = hand;
   if (!await page.evaluate(() => window.__gimpshopWalk!.read().hub)) {
@@ -139,7 +123,6 @@ async function throughProject(hand: Hand, pick: number | null): Promise<string |
     tiles = await page.evaluate(() => window.__gimpshopWalk!.tiles());
   }
   if (tiles.length === 0) return 'the project showed no photo';
-  // The grid still slides in and fills up: a person clicks once it stands still.
   for (let before = ''; before !== JSON.stringify(tiles) && Date.now() < deadline;) {
     before = JSON.stringify(tiles);
     await page.waitForTimeout(120);
@@ -158,7 +141,6 @@ async function throughProject(hand: Hand, pick: number | null): Promise<string |
   return onPhoto ? WOULD_NOT_OPEN : 'the double click met something else than the photo';
 }
 
-/** Back in the editor with a photo open; false when that did not work. */
 export async function returnToPhoto(hand: Hand): Promise<boolean> {
   if ((await hand.page.evaluate(() => window.__gimpshopWalk!.read().hub))) await throughProject(hand, 0);
   return hand.page.evaluate(() => { const now = window.__gimpshopWalk!.read(); return !now.hub && now.photo !== null; });
@@ -179,7 +161,6 @@ export async function perform(hand: Hand, step: WalkStep): Promise<Performed> {
       case 'tool': {
         const tool = TOOL_DEFINITIONS.find((entry) => entry.id === step.tool)!;
         const { shortcut } = tool;
-        // Tools that share a slot have no button of their own unless they were used last; a person takes the key then.
         const button = step.by === 'key' && shortcut ? undefined : (await controls(page, 'rail')).find((control) => control.name.startsWith(`${tool.label} tool`));
         if (!button && shortcut) {
           await page.keyboard.press(shortcut.kind === 'chord' ? shortcut.chord.replace('Cmd', 'Meta') : `${'shift' in shortcut && shortcut.shift ? 'Shift+' : ''}${shortcut.key}`);
@@ -289,7 +270,6 @@ export async function perform(hand: Hand, step: WalkStep): Promise<Performed> {
         return through(await throughProject(hand, null));
       }
       case 'resize': {
-        // A dragged window edge passes through many sizes.
         const from = page.viewportSize() ?? step;
         for (let part = 1; part <= 8; part += 1) {
           await page.setViewportSize({ width: Math.round(from.width + (step.width - from.width) * part / 8), height: Math.round(from.height + (step.height - from.height) * part / 8) });

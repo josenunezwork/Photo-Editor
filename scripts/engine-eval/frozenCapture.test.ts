@@ -22,7 +22,6 @@ async function makeTempDir(): Promise<string> {
 
 const SIZE = 64;
 
-/** A generated gradient with a red square: no photo is involved anywhere in these tests. */
 function syntheticSource(): RgbaImage {
   const data = new Uint8Array(SIZE * SIZE * 4);
   for (let y = 0; y < SIZE; y += 1) {

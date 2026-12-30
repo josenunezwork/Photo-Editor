@@ -26,7 +26,6 @@ import { chance } from './tuneSearch';
 declare const KEPT: Map<string, unknown>;
 const FILM = process.env.GIMPSHOP_FILM_PHOTOS ?? join(homedir(), '.gimpshop-tools/film-photos');
 const FOLDERS = [FILM, join(FILM, 'skin'), join(ROOT, 'src/ui/hub/samples'), join(ROOT, 'src/lib/image'), join(ROOT, 'src/ui/canvas/segmentation-lazy/__fixtures__/generated-products')];
-/** Other photos in each part. The last are the counted half of `light.ts`; the others are its work half and pictures the app brings along, both kinds in both parts. */
 const PHOTOS: Readonly<Record<Part, readonly string[]>> = {
   search: ['alpine-lake', 'bath-bottle', 'cat-bowl', 'cat-cushion', 'coral-shoe', 'green-sofa', 'cat-sneaker', 'desk-lamp', 'desk-lamp2', 'desk-lamp3', 'portrait-curls', 'mug-spoon', 'clay-mug', 'ribbed-vase', 'dark-headphones',
     'sample-photo-dog', 'sample-product-backpack', 'sample-product-lamp', 'sample-product-shoe', 'sample-product-vase', 'w03-sneaker', 'w05-bottle', 'w08-person-tote', 'w10-two-bottles'],
@@ -38,7 +37,6 @@ const linear = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) 
 const LINEAR = Float32Array.from({ length: 256 }, (_, i) => linear(i / 255));
 
 interface Light { readonly width: number; readonly height: number; readonly data: Float32Array }
-/** The photo in linear light, small enough to keep all of them. */
 function photo(name: string): Light {
   const had = KEPT.get(name) as Light | undefined;
   if (had) return had;
@@ -49,7 +47,6 @@ function photo(name: string): Light {
   KEPT.set(name, kept);
   return kept;
 }
-/** Means over a part of a photo, so large that its long side has `edge` pixels. */
 function smaller(from: Light, left: number, top: number, w: number, h: number, edge: number): Light {
   const by = Math.max(1, Math.max(w, h) / edge), width = Math.floor(w / by), height = Math.floor(h / by), data = new Float32Array(width * height * 3);
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
@@ -75,7 +72,6 @@ type Fault = readonly [kind: string, words: string, damage: (next: () => number)
 const between = (next: () => number, from: number, to: number) => from + (to - from) * next();
 const even = (light: number): Damage => ({ gain: [light, light, light] });
 const lit = (red: number, blue: number, light = 1, green = 1): Damage => ({ gain: [red * light, green * light, blue * light] });
-/** How strong a lamp or a shade is: the red it adds and the blue it takes go together, within a little. */
 const lamp = (next: () => number): readonly [number, number] => { const much = between(next, 0.3, 1); return [1 + 0.33 * much * between(next, 0.8, 1.15), 1 - 0.55 * much]; };
 const shade = (next: () => number): readonly [number, number] => { const much = between(next, 0.35, 1); return [1 - 0.32 * much * between(next, 0.85, 1.1), 1 + 0.5 * much]; };
 const tubes = (next: () => number): readonly [number, number, number] => { const much = between(next, 0.4, 1); return [1 - 0.22 * much, 1 + 0.12 * much, 1 - 0.3 * much]; };
@@ -86,7 +82,6 @@ const YELLOW: Fault = ['yellow lamp', 'it looks yellow', next => lit(...lamp(nex
 const GREEN: Fault = ['green tubes', 'it looks green', next => { const [r, g, b] = tubes(next); return lit(r, b, 1, g); }], HAZY: Fault = ['foggy', 'it looks washed out', next => haze(next)];
 const unnamed = ([kind, , damage]: Fault): Fault => [`unnamed: ${kind}`, 'fix this photo', damage];
 const GOOD: Fault = ['nothing wrong', 'fix this photo', () => ({})];
-/** Taken in turn, so that every part has the same share of each. */
 const FAULTS: readonly Fault[] = [
   DARK, YELLOW, GOOD, HAZY, BLUE, unnamed(DARK), BRIGHT, GREEN, GOOD,
   ['two: dark, yellow', 'it’s too dark and it looks yellow', next => { const [r, b] = lamp(next); return lit(r, b, between(next, 0.25, 0.55)); }], unnamed(YELLOW),
@@ -102,7 +97,6 @@ function prepare(part: Part, index: number): Ready {
   const next = chance(index * 7919 + { search: 1, choose: 500_009, closed: 900_001 }[part]);
   next();
   const names = PHOTOS[part], [kind, words, damageOf] = FAULTS[index % FAULTS.length]!, name = names[Math.floor(next() * names.length)]!, whole = photo(name);
-  // A part of the photo is another photo, with other things in it.
   const share = between(next, 0.62, 1), w = Math.round(whole.width * share), h = Math.round(whole.height * share);
   const seen = smaller(whole, Math.floor(next() * (whole.width - w)), Math.floor(next() * (whole.height - h)), w, h, EDGE);
   const damage = damageOf(next), was = pictureOf(seen, {}), damaged = pictureOf(seen, damage), size = { width: was.width, height: was.height };
@@ -110,7 +104,6 @@ function prepare(part: Part, index: number): Ready {
   return { kind, words, was, truth: patches(was), damaged, stats, one: { photo: name, half: 'work', kind: kind === 'nothing wrong' ? 'nothing wrong' : 'two faults', damage, large: false } };
 }
 
-/** The steps Ask would take, in the order in which the app works them out (`parseClause` and its caller in `intentCompiler.ts`). */
 export function stepsFor(stats: PhotoStatistics, words: string): readonly Operation[] {
   if (words === 'fix this photo') { const steps = enhancePhoto(stats, 'all'); return steps[0]?.kind === 'temperature' ? steps : inOrder(steps); }
   const clauses = words.split(' and '), all: Operation[] = [];
@@ -119,13 +112,11 @@ export function stepsFor(stats: PhotoStatistics, words: string): readonly Operat
     if (!cast && !wish) throw new Error(`Nothing is read in “${own}”.`);
     for (const step of cast ? colourCastOperations(seen, cast) : measuredEnhancement(seen, wish!)) {
       const at = all.findIndex(({ kind }) => kind === step.kind);
-      // One step of each kind: what is there already gets more.
       if (at < 0) all.push(step); else all[at] = Object.fromEntries(Object.entries(step).map(([key, value]) => [key, typeof value === 'number' ? value + (all[at] as unknown as Record<string, number>)[key]! : value])) as unknown as Operation;
     }
   }
   return inOrder(all);
 }
-/** As `clampField` does it: what is asked beyond the slider's end is its end. */
 const withinSliders = (step: Operation): Operation => Object.fromEntries(Object.entries(step).map(([field, value]) => {
   const range = creativeAssignmentFieldRangesV1('local')[step.kind]?.find(([name]) => name === field);
   return [field, range && typeof value === 'number' ? Math.min(range[2], Math.max(range[1], Math.round(value))) || 0 : value];
@@ -133,10 +124,6 @@ const withinSliders = (step: Operation): Operation => Object.fromEntries(Object.
 const inOrder = (steps: readonly Operation[]) => [...steps].sort((a, b) => CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1.indexOf(a.kind) - CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1.indexOf(b.kind));
 
 const clamp = (v: number) => Math.max(0, Math.min(1, v));
-/**
- * `src/engine/shaders/ops`: exposure in linear light, everything else on encoded values. All but Vibrance, which comes last,
- * look at one channel of one pixel, so each channel's 256 bytes go through the steps once instead of every pixel.
- */
 export function withSteps({ width, height, data }: Picture, steps: readonly Operation[]): Picture {
   const lines = [0, 1, 2].map(() => Float64Array.from({ length: 256 }, (_, i) => i / 255));
   const change = (own: (v: number, c: number) => number) => { lines.forEach((line, c) => { line.forEach((v, i) => { line[i] = clamp(own(v, c)); }); }); };

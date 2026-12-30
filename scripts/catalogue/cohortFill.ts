@@ -3,7 +3,6 @@ import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import { suppressCatalogueInkGhosts, type CohortInk } from './cohortGhostSuppression';
 
-/** Refine the registered footprint before shop-ready review audits its hardware and scope. */
 export function finishCohortFill(
   source: Raster, draft: Raster, permission: Uint8Array, ink: CohortInk, protectedPixels?: Uint8Array,
 ) {

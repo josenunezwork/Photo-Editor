@@ -1,4 +1,3 @@
-// One process of a photo check. It gets photos or scenes from photo.mjs, runs base and branch on each, and answers a verdict per case.
 import fs from 'node:fs';
 import path from 'node:path';
 import v8 from 'node:v8';
@@ -18,7 +17,6 @@ async function load(side, part) {
   return (code[`${side} ${part}`] ??= await import(pathToFileURL(sides[side].file[part]).href));
 }
 
-/** Product preparation's shared-logo evidence for one batch of photos, learnt once per side. */
 const marksFile = (side, batch) => stored(resultKey(checkerKey, sides[side].key.product, hash(...setup.batches[batch]), `marks ${batch}`));
 async function learn({ side, batch }) {
   const file = marksFile(side, batch); if (!fresh && fs.existsSync(file)) return;
@@ -28,7 +26,6 @@ async function learn({ side, batch }) {
 }
 function store(file, value) { fs.mkdirSync(path.dirname(file), { recursive: true }); const part = `${file}.${process.pid}`; fs.writeFileSync(part, v8.serialize(value)); fs.renameSync(part, file); }
 
-/** Lays a result back over the photo: for each point of a w x h grid over the photo, the result's colour there. */
 function overPhoto(picture, transform, im, w, h) {
   const out = new Uint8Array(w * h * 3), k = im.w / w, { scale, translateX, translateY } = transform;
   for (let y = 0; y < h; y++) { const Y = Math.max(0, Math.min(picture.height - 1, Math.floor((y + .5) * k * scale + translateY))); for (let x = 0; x < w; x++) { const X = Math.max(0, Math.min(picture.width - 1, Math.floor((x + .5) * k * scale + translateX))), o = (Y * picture.width + X) * 4; out.set(picture.rgba.subarray(o, o + 3), (y * w + x) * 3); } }
@@ -36,7 +33,6 @@ function overPhoto(picture, transform, im, w, h) {
 }
 const pick = (data, step, im, w, h) => { const out = new Uint8Array(w * h * step), k = im.w / w; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = Math.min(im.h - 1, Math.floor((y + .5) * k)) * im.w + Math.min(im.w - 1, Math.floor((x + .5) * k)); for (let c = 0; c < step; c++) out[(y * w + x) * step + c] = data[i * step + c]; } return out; };
 
-/** How far the visible product's middle is from the canvas middle, as a share of the canvas. Pale specks and faint pixels do not move it. */
 function offCentre(candidate) {
   const { width: w, height: h } = candidate.source, d = candidate.deferredRaster?.cleanedRgba ?? candidate.source.rgba, mask = candidate.mask, side = [[], [], []], on = new Uint8Array(w * h); let area = 0;
   const frame = i => { for (let c = 0; c < 3; c++) side[c].push(d[i * 4 + c]); }; for (let x = 0; x < w; x++) { frame(x); frame((h - 1) * w + x); } for (let y = 0; y < h; y++) { frame(y * w); frame(y * w + w - 1); }
@@ -52,7 +48,6 @@ function offCentre(candidate) {
   return Math.max(Math.abs(((x0 + x1 + 1) / 2 * scale + translateX) / candidate.width - .5), Math.abs(((y0 + y1 + 1) / 2 * scale + translateY) / candidate.height - .5));
 }
 
-/** Draws what Keep writes from the full-size product pixels, at the preview's size, to compare with the preview. */
 function keptPicture(B, candidate, background, route) {
   const native = B.prepareProjectMethodNativePixels(candidate, route === 'plain-background-glass', route === 'local-object-model'), { width: W, height: H, source: { width: w, height: h } } = candidate, { scale, translateX, translateY } = candidate.transform, bg = background.map(v => LIN[v]), out = new Uint8Array(W * H * 3), sum = new Float64Array(4);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { sum.fill(0); const u = (x + .5 - translateX) / scale - .5, v = (y + .5 - translateY) / scale - .5, x0 = Math.floor(u), y0 = Math.floor(v);
@@ -71,7 +66,6 @@ async function runProduct(side, im, unit, cases) {
     const frame = FRAMES[one.frame], fit = Math.min(1, 2000 / Math.max(im.w, im.h)), width = one.frame === 'own' ? Math.round(im.w * fit) : 1000, height = one.frame === 'own' ? Math.round(im.h * fit) : 1000;
     const look = await B.buildLook({ width, height, margin: frame.margin, maxEnlargement: frame.enlarge, ...(unit.batch ? { logos: { policy: 'remove' } } : {}) });
     look.artifact.targetProfile.background = `#${one.colour}`;
-    // The model is loaded only by a photo that needs it. Without a stored copy such a photo runs as it does offline.
     evidence ??= (await B.resolveMethodSubject(look.artifact, { ...source, markEvidence }, { getObjectModel: async () => (code[`${side} model`] ??= B.openLocalObjectModel()) })).evidence;
     const input = { ...source, markEvidence, evidence }, full = await B.runLocalMethod(look, input), review = await B.runLocalMethod(look, input, {}, undefined, undefined, 'review');
     const kept = review.status === 'review-draft' ? await B.finishLocalMethodReview(review.candidate, review.receipt, look.artifact.checks, {}) : null;
@@ -91,7 +85,6 @@ async function runProduct(side, im, unit, cases) {
 }
 
 let page = null;
-/** A commit whose fill takes something this checker does not know would be judged on a picture the app never shows. */
 class Unknown extends Error {}
 function refuseUnknown(side, inputs) {
   const unknown = unknownInputs(inputs); if (unknown) throw new Unknown(`${sides[side].label}: ${unknown}`);
@@ -103,9 +96,8 @@ async function shader(side, w, h, photo, mask, colour, found = {}) {
   const { out, settings, uniforms } = await page.evaluate(a => window[`side_${a[0]}`].draw(...a.slice(1)), [side, w, h, base64(photo), base64(mask), colour, found]);
   refuseUnknown(side, { settings, uniforms }); return new Uint8Array(Buffer.from(out, 'base64'));
 }
-/** Ask's outline and fill. Above 3 MP Ask previews on a smaller copy and Keep redraws at full size, so both are drawn. */
 async function runAsk(side, im, unit, cases) {
-  if (unit.outline) { // only the shader, given the scene's true outline: a cut-out fault cannot hide or cause a colour fault
+  if (unit.outline) {
     const cover = Uint8Array.from(im.truth.cover, v => Math.round(255 * v)), drawn = [];
     for (const one of cases) drawn.push({ state: 'done', why: '', w: im.w, h: im.h, mask: pack(cover), out: pack(await shader(side, im.w, im.h, im.d, cover.map(v => 255 - v), rgb(one.colour))) });
     return drawn;
@@ -128,7 +120,6 @@ async function runAsk(side, im, unit, cases) {
   return answers;
 }
 
-/** Original, base, branch, then the same close-up of each. */
 function strip(file, im, w, h, base, branch, at) {
   const T = 230, tiles = [], d = new Uint8Array(T * 6 * T * 4).fill(255), asPicture = out => { if (!out) return null; const p = new Uint8Array(w * h * 4).fill(255); for (let i = 0; i < w * h; i++) p.set(out.subarray(i * 3, i * 3 + 3), i * 4); return { w, h, d: p }; };
   const three = [im, asPicture(base), asPicture(branch)];

@@ -9,9 +9,6 @@ import { localMethodFixture, localMethodPixels } from '@/test/localMethodFixture
 
 const exec = promisify(execFile);
 
-// Every test here runs the method CLI in a child process, all of them concurrently: the two that process photos take
-// about 15-17 s on the Mac and about twice that on a GitHub runner, so the suite's 30 s default timed them out on CI,
-// and the shorter ones wait behind them for CPU.
 const CLI_PROCESS_TIMEOUT_MS = 120_000;
 const roots: string[] = [];
 afterAll(async () => {

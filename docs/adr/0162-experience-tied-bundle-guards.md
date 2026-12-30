@@ -22,12 +22,10 @@ non-Agent on-demand) and instead enforces rules tied to what a person feels:
    ceiling backstop against chains of chunks that each stay under the per-chunk cap).
 3. **Install precache:** generous ceilings expressed as total offline Cache Storage raw bytes and
    JavaScript offline-ready transfer size, paired with a per-change growth alarm.
-4. **Self-explaining reports:** every run prints the resolved comparison base short SHA and the top
-   15 contributors to growth since the merge base per changed group (apportioned from Rollup
-   sourcemaps via base64-VLQ decoding, degrading cleanly to chunk-level attribution with a printed
-   note when sourcemaps are absent) against `scripts/bundle-baseline.json`, refreshed by
-   `npm run pins`. Since 2026-12-24 that file holds only the three totals the growth alarms compare, rounded to 1 kB,
-   so the list of contributors is printed only against an older base that still names its parts.
+4. **Self-explaining reports:** the original design compared against a committed bundle baseline
+   pin refreshed by `npm run pins`. That baseline pin and per-change growth-alarm workflow were
+   retired so landings stop conflicting on byte totals while hard ceilings and structural guards stay
+   enforced.
 
 ## Kept without change
 
@@ -104,12 +102,8 @@ is `13.86 ms / 100 kB`):
   offline storage at `10.0 MB` (raw storage check is skipped in hosted mode where no
   `precache-manifest.json` ships). **Per-change alarm: `+35 kB` gzip JS**
   (`PRECACHE_ALARM_DELTA_GZIP_BYTES`, `16 ms` transfer on Profile b, derived from measurements).
-- **One-shot growth allowances (`scripts/bundle-growth-allowances.json`):** a change that
-  intentionally exceeds a per-change alarm records `{ baseCommit, date, group, maxGrowthGzipBytes,
-  reason }` keyed to the exact 40-character `mergeBase` SHA. Wildcard groups, structural-guard
-  waivers, placeholder reasons (`n/a`, `todo`, `wip`, etc.) and requests exceeding the remaining
-  distance to the hard ceiling fail closed. Once `origin/main` advances past `baseCommit`, the
-  entry grants `0 B` to subsequent changes and `npm run pins` prunes it.
+- **One-shot growth allowances (retired):** per-change growth alarms and their JSON allowance file
+  were removed together with the bundle baseline pin.
 - **Local cold startup timing threshold (`scripts/check-startup-timing.ts`):** `950 ms` usable Hub
   / `850 ms` FCP on Apple Silicon under Profile (b) (measured 7-run median: `765.3 ms` Hub /
   `672.0 ms` FCP).
@@ -135,10 +129,6 @@ medians and slopes, not direct runs at ceiling weight:
 
 ## How to change a number in future
 
-- **Per-change alarm tripped by an intentional feature:** add a dated, single-base entry to
-  `scripts/bundle-growth-allowances.json` explaining the feature, and run `npm run pins` at
-  integration to refresh the three rounded totals in `scripts/bundle-baseline.json` (and prune stale allowances). Do not edit
-  the hard ceiling constants in `scripts/check-bundle-budget.ts`.
 - **Hard ceiling, per-chunk cap or closure cap:** change only by a new ADR after re-running the
   measurement harnesses in `scripts/bundleMeasure/` (`measure-startup-and-offline.mjs`,
   `measure-first-use.mjs`, `analyze-bundle.mjs`) on a production build and committing the raw

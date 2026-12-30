@@ -14,7 +14,6 @@ afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { rec
 
 const picture = (shade: number) => encodeRgba8Png({ width: 8, height: 8, data: new Uint8Array(256).fill(shade) });
 
-/** A finished release folder with one drawn picture per row. */
 async function release(rows: (Record<string, unknown> & { source: string; status: string })[]) {
   await mkdir('.tmp', { recursive: true });
   const root = resolve(await mkdtemp('.tmp/catalogue-package-')); roots.push(root);

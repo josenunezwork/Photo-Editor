@@ -21,7 +21,6 @@ describe('General Image launcher collection journal lifecycle', () => {
       "  ? join(stateDirectory, 'collection-journal', 'journal.jsonl')",
       "  : join(stateDirectory, 'collection-journal.jsonl'));",
     ].join('\n'));
-    // The retired Set journal is neither opened nor removed; a file left from an earlier worker stays untouched.
     expect(source).not.toMatch(/cohort/i);
     const collectionIndex = source.indexOf('const collectionJournalState =');
     const serviceIndex = source.indexOf('const service = createGeneralImageWorkerService({');
@@ -38,7 +37,6 @@ describe('General Image launcher collection journal lifecycle', () => {
 
   it('keeps unavailable collection durability absent and never replaces it', () => {
     const collectionSetup = source.slice(source.indexOf('const collectionJournalState ='), source.indexOf('const service ='));
-    // Only the person's click in the app sets a damaged record aside; starting the engine never does.
     expect(collectionSetup).toContain('if (!collectionJournalState.journal()) process.stderr.write(');
     expect(source).not.toMatch(/setAside/);
     expect(collectionSetup).not.toMatch(/catch\s*\([^)]*error|\.message|\.stack|JSON\.stringify/);

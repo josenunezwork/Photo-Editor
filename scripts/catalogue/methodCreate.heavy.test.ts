@@ -40,7 +40,6 @@ it('authors an installed look with a portable replacement logo using the CLI', a
       maxEnlargement: 1.5, whenTooSmall: 'keep-size', keepSizeMinFill: 0.65,
       logos: { policy: 'replace', mark: { width: 8, height: 4, corner: 'top-left', size: 0.16, inset: 0.025 } },
     });
-    // A fully opaque logo keeps the earlier placement, so the Look is the one earlier versions wrote.
     const mark = invocation.method.artifact.logos?.policy === 'replace' ? invocation.method.artifact.logos.mark : null;
     expect(mark).not.toHaveProperty('placement');
     expect(mark).not.toHaveProperty('insetX');
@@ -59,16 +58,12 @@ function paintedPng(width: number, height: number, paint: (x: number, y: number)
   return encodeRgba8Png({ width, height, data });
 }
 
-/** A logo file with transparent padding around its ink, as exported from most design tools. */
 const paddedTransparentLogo = () => paintedPng(400, 100, (x, y) =>
   x >= 121 && x < 279 && y >= 30 && y < 70 ? [18, 40, 120, 255] : [0, 0, 0, 0]);
-/** An opaque red badge whose red fill is part of the artwork. */
 const opaqueRedBadge = () => paintedPng(100, 32, (x, y) =>
   y >= 10 && y < 22 && x >= 14 && x < 86 && (x - 14) % 12 < 8 ? [20, 30, 90, 255] : [210, 32, 32, 255]);
-/** An opaque logo with no single background colour to key out. */
 const unkeyableBadge = () => paintedPng(100, 32, x => x < 50 ? [210, 32, 32, 255] : [32, 32, 210, 255]);
 
-/** Three products on white sharing one corner badge, so the run learns a mark to replace. */
 async function badgedShopFolder(root: string) {
   const input = join(root, 'badged');
   await mkdir(input);
@@ -93,7 +88,6 @@ async function badgedShopFolder(root: string) {
   return input;
 }
 
-/** Applies the created Look's logo through the saved-look runner and returns the first 1000 × 1000 result. */
 async function renderCreatedLogo(look: string, input: string, out: string, brandMarks: 'auto' | 'off' = 'auto') {
   const created = JSON.parse(await readFile(look, 'utf8')) as { artifact: { logos: unknown } };
   const base = await localMethodFixture();
@@ -105,7 +99,6 @@ async function renderCreatedLogo(look: string, input: string, out: string, brand
   return { receipt, png: first ? await decodeRgba8Png(await readFile(join(out, first.path))) : null };
 }
 
-/** Horizontal extent of pixels matching `ink` in the bottom-right logo zone of a 1000 × 1000 result. */
 function inkSpan(png: { width: number; data: Uint8Array }, ink: (r: number, g: number, b: number) => boolean) {
   let minX = Infinity, maxX = -Infinity, count = 0;
   for (let y = 880; y < 1000; y++) for (let x = 640; x < 1000; x++) {
@@ -139,8 +132,6 @@ it('places a padded transparent logo by its ink, so the requested width is the l
   expect(inkSpan(placed.png!, isInk)).toMatchObject({ width: 150, minX: 830, maxX: 979 });
   const shrunk = await renderCreatedLogo(legacy, input, join(root, 'out-legacy'));
   expect(shrunk.receipt).toMatchObject({ written: 3, needsCheck: 0 });
-  // Legacy placement scales the whole padded canvas to the width, so the visible ink is 158/400 of 150 px (59.25 px):
-  // 58 px of solid ink plus one faint resampled column on each side.
   expect(inkSpan(shrunk.png!, isNavy).width).toBe(58);
   expect(inkSpan(shrunk.png!, isInk).width).toBe(60);
 }, 180_000);
@@ -166,7 +157,6 @@ it('keeps an opaque badge fill by default and keys or refuses it only on an expl
   expect(JSON.parse(await readFile(keyed, 'utf8')).artifact.logos.mark).toMatchObject({ placement: 'canvas-anchor' });
   const keyedRender = await renderCreatedLogo(keyed, input, join(root, 'out-keyed'));
   expect(keyedRender.receipt).toMatchObject({ written: 3, needsCheck: 0 });
-  // Canvas-anchor keys out the uniform red border, which is the documented cost of asking for it on an opaque badge.
   expect(inkSpan(keyedRender.png!, isRed).count).toBe(0);
   expect(inkSpan(keyedRender.png!, isNavy).count).toBeGreaterThan(500);
 
@@ -327,7 +317,6 @@ it('measures --reference-photo without embedding paths and delivers an editable 
   expect(exposure).toMatchObject({ enabled: true, params: { blackLevel: 0 } });
   expect(exposure?.params.exposure).toBeGreaterThan(0);
   expect(exposure?.params.exposure).toBeLessThanOrEqual(1);
-  // The archive re-encodes the hidden source layer (deflate level 1), so compare decoded pixels, not bytes.
   const archived = await decodeRgba8Png(archive['layers/source.png']!), expected = await decodeRgba8Png(fixture.sourceBytes);
   expect([archived.width, archived.height]).toEqual([expected.width, expected.height]);
   expect(Buffer.from(archived.data).equals(Buffer.from(expected.data))).toBe(true);

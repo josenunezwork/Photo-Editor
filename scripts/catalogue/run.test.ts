@@ -23,11 +23,6 @@ vi.mock('node:os', async importOriginal => {
   return { ...os, availableParallelism: vi.fn(os.availableParallelism) };
 });
 
-// One real headless editor session (Vite loopback server + Chromium) for the whole file. The editor separation stage
-// starts one per image when no session is passed in, and several cases here run it over four to ten images, so each
-// start is a browser launch. Cases share the one session through a wrapper whose close() is a no-op; afterAll closes
-// the real one. Its caches are keyed by the source sha, and every case that counts analysis or render calls does it on
-// its own wrapper around this session, so what a case asserts does not depend on what an earlier case warmed.
 const realStartEditorSession = editorSession.startCatalogueEditorSession;
 let sharedEditorSession = null as Promise<editorSession.CatalogueEditorSession> | null;
 beforeEach(() => {
@@ -118,11 +113,6 @@ async function parallelFixture(root: string) {
   return fixture.options;
 }
 
-// Concurrent Prepare starts one child process per slot to qualify outputs. Spawning and warming those children
-// dominates these tests under load; the pool's fallback is the in-process qualifier, which yields identical bytes,
-// so only the test that asserts the off-thread path starts real children.
-// `together` holds the first calls until that many sessions work at once. How far the photos overlap otherwise depends on
-// the machine's I/O, so a peak of 4 cannot be expected without it; when fewer can ever overlap, the test times out.
 function parallelSessions(reverse: boolean, failName?: string, inProcessQualify = true, together = 0) {
   if (inProcessQualify) {
     vi.spyOn(qualifyPool, 'startQualifyWorker').mockImplementation(() => ({ ...qualifyPool.inProcessQualifier, warm: async () => {} }));
@@ -304,7 +294,6 @@ it('parallel prepare drains an active worker after a fatal row error without pub
   } finally { releaseOther(); vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
 }, 30_000);
 
-// Real worker processes that die, around the synthetic frame: 'parallel-1' loses its first worker, 'parallel-2' every one.
 const LOSSY_WORKER = `
   import { existsSync, writeFileSync } from 'node:fs';
   process.on('message', ({ work }) => {
@@ -356,7 +345,6 @@ it('finishes a batch around dying workers, then continues it on the same argumen
     expect(await files()).toHaveLength(5);
     expect(logs.at(-1)).toMatch(/Done: 4\n {2}Retried and done: 1\n {4}parallel-1\.png\n {2}Failed: 1\n {4}parallel-2\.png: .*exited \(13\)/u);
 
-    // Power lost while parallel-5 was in flight: half a journal line, no row.json, a partial candidate. parallel-0 is then edited.
     const last = rows.at(-1)!.result;
     const journal = await readFile(join(options.out, 'rows.ndjson'), 'utf8');
     await writeFile(join(options.out, 'rows.ndjson'), journal.slice(0, -40));

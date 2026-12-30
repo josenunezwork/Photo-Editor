@@ -1,4 +1,3 @@
-/** Bind the scene builder, repair ladder and native publication to the independent pixel audit. */
 import { createSceneModelQueryResolver, runLayerProgramFlow } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
 import type { Doubt, LayerProgram, MatteExpr, PixelRect, Raster } from '@/lib/automation/generalImage/layerProgramTypes';

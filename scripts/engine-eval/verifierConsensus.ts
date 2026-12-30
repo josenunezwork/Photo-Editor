@@ -108,7 +108,6 @@ const CHECK_TYPE_TO_PRIMITIVE: Readonly<Record<string, Primitive>> = Object.free
   'straightening and dimensions': 'composition',
 });
 
-/** Maps a verifier check id or rubric check type to its §3 / D4 `Primitive`. */
 export function checkPrimitiveForRubric(checkId: string, rubricType?: string): Primitive {
   const byId = CHECK_ID_TO_PRIMITIVE[checkId];
   if (byId) return byId;
@@ -119,7 +118,6 @@ export function checkPrimitiveForRubric(checkId: string, rubricType?: string): P
   return 'intent';
 }
 
-/** Maps an evaluation task category to the D4 `ReviewLayerKind` bucket. */
 export function layerKindForTaskCategory(category: string): ReviewLayerKind {
   switch (category) {
     case 'exposure':
@@ -359,7 +357,6 @@ export function verifierConsensus(
     if (prediction?.admitted) admitted++;
     if (prediction?.admitted && checks.every(check => Object.hasOwn(prediction.checks, check.id))) complete++;
 
-    // Draft-level two-family consensus: fail if any rubric check is consensus fail, pass if all are consensus pass.
     let anyConsensusFail = false;
     let allConsensusPass = output.task.rubric.length > 0;
     for (const rubricCheck of output.task.rubric) {
@@ -500,10 +497,6 @@ export function verifierConsensus(
   };
 }
 
-/**
- * Loads the archived two-family corpus directly from `corpus.json` + vote JSONLs when raw PNGs were rotated,
- * binding each entry back to `tasks.json` by `runKey` and verified task digest.
- */
 export async function loadCorpusOnlyReference(replayDir: string, tasksFile = 'scripts/engine-eval/tasks.json') {
   assertDevPath(replayDir);
   assertDevPath(tasksFile);

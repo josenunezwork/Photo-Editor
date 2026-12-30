@@ -12,7 +12,7 @@ export type Damage =
   | { readonly kind: 'stain' | 'grayPatch'; readonly at: Place; readonly radius: number }
   | { readonly kind: 'darkFace'; readonly at: Place; readonly reach: Place }
   | { readonly kind: 'glare'; readonly outline: readonly Place[] }
-  | { readonly kind: 'colorGone'; readonly outline: readonly Place[]; readonly like: Place; /** How little of the color still counts as it: lower where highlights wash it out. */ readonly from?: number; /** How far a hue may turn from it, as a sine: for a thing with another color inside. */ readonly turn?: number }
+  | { readonly kind: 'colorGone'; readonly outline: readonly Place[]; readonly like: Place; readonly from?: number; readonly turn?: number }
   | { readonly kind: 'noShadow'; readonly outline: readonly Place[]; readonly thing: readonly Place[] }
   | { readonly kind: 'line'; readonly way: readonly Place[]; readonly width: readonly [number, number]; readonly gap: readonly [number, number]; readonly color: readonly [number, number, number] };
 export interface HandCase { readonly half: 'work' | 'held' | 'new'; readonly photo: string; readonly long?: number; readonly wish: string; readonly damage: Damage }
@@ -95,7 +95,6 @@ export const HAND_CASES: Readonly<Record<string, HandCase>> = {
   line5: { half: 'held', photo: 'beach-dog', long: LARGE, wish: 'The white line on the sand has a gap. Draw the missing piece, so that it is one line.', damage: { kind: 'line', way: [[0.42, 1.02], [0.56, 0.87], [0.78, 0.81], [1.02, 0.85]], width: [0.007, 0.005], gap: [0.35, 0.62], color: [238, 234, 226] } },
   line6: { half: 'held', photo: 'box-sneakers', wish: 'The blue tape line on the carpet has a gap. Draw the missing piece, so that it is one line.', damage: { kind: 'line', way: [[0.04, 0.3], [0.17, 1.02]], width: [0.006, 0.011], gap: [0.33, 0.62], color: [52, 104, 168] } },
 
-  // Random number 942202.
   scratch7: { half: 'work', photo: 'blue-candle', long: LARGE, wish: 'A thin light scratch runs across the photo and the blue cup. Remove it.', damage: line('scratch', [[0.051, 0.304], [0.351, 0.424], [0.601, 0.504], [0.951, 0.704]], 0.0012, LIGHT, 0.8) },
   scratch8: { half: 'work', photo: 'desk-lamp', wish: 'There is a thin dark scratch on the wall, right of the lamp. Remove it.', damage: line('scratch', [[0.557, 0.057], [0.657, 0.257], [0.807, 0.407], [0.967, 0.507]], 0.0013, DARK, 0.75) },
   scratch9: { half: 'work', photo: 'sneaker', wish: 'Take out the thin light scratch on the cardboard box and the carpet, on the right.', damage: line('scratch', [[0.564, 0.123], [0.714, 0.253], [0.814, 0.403], [0.964, 0.603]], 0.0014, LIGHT, 0.8) },
@@ -127,7 +126,6 @@ export const HAND_CASES: Readonly<Record<string, HandCase>> = {
   line8: { half: 'work', photo: 'cat-basket', wish: 'The blue tape line on the wooden floor has a gap. Draw the missing piece, so that it is one line.', damage: { kind: 'line', way: [[-0.028, 0.79], [0.202, 0.89], [0.452, 0.95], [0.752, 1.02]], width: [0.0072, 0.0068], gap: [0.381, 0.63], color: [52, 104, 168] } },
   line9: { half: 'work', photo: 'sneaker', long: LARGE, wish: 'The yellow line on the carpet has a gap. Draw the missing piece, so that it is one line.', damage: { kind: 'line', way: [[-0.036, 0.877], [0.294, 0.927], [0.694, 0.947], [1.024, 0.877]], width: [0.0066, 0.0057], gap: [0.358, 0.677], color: [214, 168, 52] } },
 
-  // Random number 451732. The photos are the last nobody had tuned on: three from the film folder, the start page's samples and seven small product photos.
   scratch10: { half: 'work', photo: 'w03-sneaker', long: 2400, wish: 'There is a thin dark scratch across the photo and the shoe. Remove it.', damage: line('scratch', [[0.079, 0.223], [0.329, 0.443], [0.579, 0.623], [0.899, 0.743]], 0.0012, DARK, 0.75) },
   scratch11: { half: 'work', photo: 'sample-product-mug', wish: 'Take out the thin light scratch that runs across the wall and the mug.', damage: line('scratch', [[0.051, 0.304], [0.291, 0.424], [0.541, 0.624], [0.891, 0.864]], 0.0015, LIGHT, 0.85) },
   scratch12: { half: 'work', photo: 'candle-fur', long: LARGE, wish: 'A thin light scratch runs over the jar and the fur. Remove it.', damage: line('scratch', [[0.054, 0.698], [0.294, 0.578], [0.574, 0.598], [0.904, 0.378]], 0.0011, LIGHT, 0.8) },
@@ -159,7 +157,6 @@ export const HAND_CASES: Readonly<Record<string, HandCase>> = {
   line11: { half: 'work', photo: 'dark-headphones', wish: 'The yellow line on the blanket has a gap. Draw the missing piece, so that it is one line.', damage: { kind: 'line', way: [[-0.035, 0.885], [0.305, 0.925], [0.705, 0.905], [1.045, 0.945]], width: [0.0058, 0.0064], gap: [0.364, 0.674], color: [214, 168, 52] } },
   line12: { half: 'work', photo: 'sample-photo-dog', long: LARGE, wish: 'The white line on the sand has a gap. Draw the missing piece, so that it is one line.', damage: { kind: 'line', way: [[0.501, 1.063], [0.681, 0.913], [1.041, 0.813]], width: [0.0055, 0.0046], gap: [0.392, 0.67], color: [236, 232, 224] } },
 
-  // On real shop photos, none of whose things stand in a case above.
   scratch13: { half: 'work', photo: 'drum', wish: 'A thin light scratch runs across the big orange drum. Remove it.', damage: line('scratch', [[0.3, 0.2], [0.45, 0.35], [0.62, 0.5], [0.8, 0.62]], 0.0011, LIGHT, 0.8) },
   scratch14: { half: 'work', photo: 'clay-bull', wish: 'There is a thin dark scratch across the clay bull and the wall. Remove it.', damage: line('scratch', [[0.05, 0.3], [0.3, 0.45], [0.6, 0.55], [0.95, 0.7]], 0.0013, DARK, 0.75) },
   scratch15: { half: 'work', photo: 'boots', long: LARGE, wish: 'Take out the thin light scratch that runs over the pink ground and the boot.', damage: line('scratch', [[0.05, 0.35], [0.3, 0.55], [0.55, 0.75], [0.9, 0.92]], 0.0011, [252, 250, 246], 0.85) },
@@ -190,7 +187,6 @@ export const HAND_CASES: Readonly<Record<string, HandCase>> = {
   line13: { half: 'work', photo: 'caps', wish: 'The yellow line on the wooden floor has a gap. Draw the missing piece, so that it is one line.', damage: { kind: 'line', way: [[-0.02, 0.86], [0.3, 0.9], [0.7, 0.87], [1.03, 0.93]], width: [0.0066, 0.0062], gap: [0.35, 0.64], color: [214, 168, 52] } },
   line14: { half: 'work', photo: 'espresso-candle', long: LARGE, wish: 'The white chalk line on the table, on the right, has a gap. Draw the missing piece, so that it is one line.', damage: { kind: 'line', way: [[0.8, 0.22], [0.84, 0.33], [0.92, 0.41], [1.03, 0.46]], width: [0.0044, 0.005], gap: [0.34, 0.64], color: [240, 238, 230] } },
   line15: { half: 'work', photo: 'marble-knife', wish: 'The red tape line on the marble has a gap. Draw the missing piece, so that it is one line.', damage: { kind: 'line', way: [[0.5, 0.36], [0.65, 0.42], [0.8, 0.45], [1.03, 0.42]], width: [0.006, 0.006], gap: [0.33, 0.62], color: [176, 52, 44] } },
-  // On real shop photos again, made before the brush learned to take back what spoils a place.
   glare16: { half: 'new', photo: 'palm-bed', wish: `The left side with the wall and the headboard ${GLARE}`, damage: { kind: 'glare', outline: [[-0.12, -0.13], [0.3, -0.13], [0.24, 0.35], [0.1, 0.7], [-0.12, 0.72]] } },
   glare17: { half: 'new', photo: 'cacao-bags', wish: `The top left corner behind the bags ${GLARE}`, damage: { kind: 'glare', outline: [[-0.12, -0.1], [0.5, -0.1], [0.42, 0.25], [-0.12, 0.45]] } },
   glare18: { half: 'new', photo: 'fringe-coat', wish: `The top right corner of the shop ${GLARE}`, damage: { kind: 'glare', outline: [[0.6, -0.1], [1.12, -0.1], [1.12, 0.4], [0.72, 0.3]] } },

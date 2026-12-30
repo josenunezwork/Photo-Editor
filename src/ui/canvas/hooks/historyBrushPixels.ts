@@ -8,7 +8,7 @@ import type { MutableRefObject } from 'react';
 
 import type { Compositor } from '@/engine/Compositor';
 import { graphicsMemoryJustRefused, TextureRefusedError } from '@/engine/gl/textureRefusedError';
-import type { LayerPixelMove } from '@/lib/document/layerPixelRecord';
+import { historyStartsAtOpening, type LayerPixelMove } from '@/lib/document/layerPixelRecord';
 import { layerPixelStory, sizeAfterMoves } from '@/lib/document/layerPixelStory';
 import { createDocument, type Document } from '@/model/Document';
 import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
@@ -91,7 +91,11 @@ function wantedPixels(document: Document | null): Wanted | string | null {
     const { undoStack } = useEditorStore.getState().history;
     const index = step ? undoStack.indexOf(step) : -1;
     if (step && index < 0) return REFUSALS.undoneStep;
-    return { documentId, layer, from: { step, layerId: layer.id }, moves: layerPixelStory(documentId, layer.id, { undoStack, index }).moves };
+    const { beganEmpty, moves } = layerPixelStory(documentId, layer.id, { undoStack, index });
+    if (!step && beganEmpty && pictureOf(layer) === null && historyStartsAtOpening(documentId) && undoStack.length > 0) {
+      return { documentId, layer, from: null, moves };
+    }
+    return { documentId, layer, from: { step, layerId: layer.id }, moves };
   }
   const { ids, beganEmpty, moves } = layerPixelStory(documentId, layer.id);
   const from = ids.flatMap((id) => opened.get(id) ?? [])[0] ?? null;
@@ -159,6 +163,13 @@ async function readOpenedLayer(compositor: Compositor, { source, index, size }: 
 async function readLayerAtStep(compositor: Compositor, { documentId, layer, moves }: Wanted, step: Command | null, id: string): Promise<boolean> {
   // The way there and back can hold up a large photo for a second. The mark and the words about it show first.
   await new Promise<void>((resolve) => { requestAnimationFrame(() => { setTimeout(resolve); }); });
+  const stillWanted = () => {
+    if (canvas?.current !== compositor) return false;
+    const { document } = useEditorStore.getState();
+    return document?.id === documentId && activeLayerOf(document)?.id === layer.id
+      && (historyBrushStepOf(documentId)?.step ?? null) === step;
+  };
+  if (!stillWanted()) throw INTERRUPTED;
   const { ids, beganEmpty } = layerPixelStory(documentId, layer.id);
   const { undoStack } = useEditorStore.getState().history;
   const index = step ? undoStack.indexOf(step) : -1;
@@ -171,7 +182,7 @@ async function readLayerAtStep(compositor: Compositor, { documentId, layer, move
     if (refusal) throw new Refusal(refusal);
     if (!compositor.copyLayerTexture(then.id, id)) throw new Error('The layer could not be copied.');
     return true;
-  }, () => canvas?.current === compositor);
+  }, stillWanted);
   if (copied === null) throw INTERRUPTED;
   return copied;
 }

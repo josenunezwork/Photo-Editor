@@ -46,9 +46,7 @@ const NEVER_WALKED_DIRS = new Set(['node_modules', '.git']);
 
 export interface DirEntry { readonly name: string; readonly kind: 'file' | 'dir' | 'other' }
 export interface BankIo {
-  /** Lists one directory. Called only for directories the walk enters. */
   readonly listDir: (path: string) => Promise<readonly DirEntry[]>;
-  /** Reads one text file, or null when it is larger than `maxBytes`. Called only for .json, .jsonl and .txt. */
   readonly readText: (path: string, maxBytes: number) => Promise<string | null>;
 }
 
@@ -95,7 +93,6 @@ function isCriticShaped(value: Rec): boolean {
   return keys.length === 1 || value.findings.some(item => isRec(item) && ('layerId' in item || 'l' in item));
 }
 
-/** The text a wrapper carries, or null when the value is not a wrapper. */
 function wrapperText(value: Rec): string | null {
   if ('role' in value && typeof value.text === 'string') return value.text;
   if ('request' in value && typeof value.response === 'string') return value.response;
@@ -107,7 +104,7 @@ function parseText(text: string): { ok: true; value: unknown } | { ok: false } {
   const trimmed = text.trim();
   const fenced = /^```(?:json)?\s*\n([\s\S]*?)\n```$/u.exec(trimmed);
   for (const candidate of fenced ? [trimmed, fenced[1]!] : [trimmed]) {
-    try { return { ok: true, value: JSON.parse(candidate) }; } catch { /* next */ }
+    try { return { ok: true, value: JSON.parse(candidate) }; } catch {}
   }
   return { ok: false };
 }
@@ -123,7 +120,6 @@ export function modeOfKind(kind: string): GeneralImageLayerProgramMode | null {
   }
 }
 
-// ── synthetic context ──────────────────────────────────────────────────────────────────────────────────────────
 const FULL_BOX = Object.freeze({ left: 0, top: 0, right: 10000, bottom: 10000 });
 
 function collectRefs(value: unknown, picks: Set<number>, parts: Set<string>): void {
@@ -141,7 +137,6 @@ function definedQueryIds(value: unknown, ids: Set<string>): void {
   for (const item of Object.values(value)) definedQueryIds(item, ids);
 }
 
-/** A scene with every capability on and one part per pick or part id the reply names (query ids excluded). */
 export function syntheticScene(raw: Rec, options: { readonly marked?: boolean; readonly perspective?: boolean } = {}): LayerProgramWireScene {
   const picks = new Set<number>();
   const parts = new Set<string>();
@@ -179,7 +174,6 @@ function program(pre: LayerProgram['pre'], reframe: LayerProgram['reframe']): La
   return { programId: 'bank', sourceSha256: '0'.repeat(64), steerEpoch: 0, intent: [], queries: [], pre, reframe, post: [], attempts: [] };
 }
 
-/** The context a reply's own fields can supply, or null when its mode needs one they cannot (admission `unknown`). */
 export function syntheticContext(raw: Rec, reply: GeneralImageLayerProgramReply | null): GeneralImageLayerProgramContext | null {
   const kind = typeof raw.kind === 'string' ? raw.kind : '';
   const usesPerspective = isRec(raw.reframe) && raw.reframe.kind === 'perspective';
@@ -207,12 +201,10 @@ export function syntheticContext(raw: Rec, reply: GeneralImageLayerProgramReply 
       };
     }
     default:
-      // repair-findings needs openFindings, diff needs currentProgram, rank needs candidate labels: none come from the reply.
       return null;
   }
 }
 
-// ── classification ─────────────────────────────────────────────────────────────────────────────────────────────
 interface Seen { readonly cls: Exclude<ReplyClass, 'wrapper'>; readonly value: unknown; readonly paths: string[] }
 
 export interface BankTotals {
@@ -234,7 +226,6 @@ class Collector {
     const sha = sha256(`${cls}\n${identity}`);
     const seen = this.bySha.get(sha);
     if (seen) seen.paths.push(path);
-    // Only replies keep their value (to judge them); admission records keep the verdict fields, others nothing.
     else this.bySha.set(sha, { cls, value: cls === 'planner' || cls === 'critic' ? value : cls === 'admission' ? pickAdmission(value) : null, paths: [path] });
   }
 
@@ -243,7 +234,6 @@ class Collector {
     if (!isRec(value)) return false;
     const text = wrapperText(value);
     if (text !== null) {
-      // A wrapper is never a reply: its text is parsed and the inner value classified on its own.
       this.totals.wrappers.occurrences += 1;
       const parsed = parseText(text);
       if (!parsed.ok) {
@@ -276,7 +266,6 @@ function pickAdmission(value: unknown): Rec {
   return { allowed: typeof rec.allowed === 'boolean' ? rec.allowed : null, reasons: Array.isArray(rec.reasons) ? rec.reasons.length : 0 };
 }
 
-// ── judging ────────────────────────────────────────────────────────────────────────────────────────────────────
 function admit(raw: Rec, context: GeneralImageLayerProgramContext | null, imageServices: boolean): { verdict: Verdict; reason: string | null } {
   if (!context) return { verdict: 'unknown', reason: null };
   let reason = null as string | null;
@@ -303,7 +292,6 @@ function judgePlanner(raw: Rec): Pick<BankRow, 'parsed' | 'refusal' | 'admission
   };
 }
 
-// ── usage and gaps ─────────────────────────────────────────────────────────────────────────────────────────────
 const LAYER_LISTS = ['pre', 'post', 'upsertPre', 'upsertPost', 'replacementLayers'];
 
 function replyParts(raw: Rec): { layers: Rec[]; queries: Rec[]; reframes: Rec[] } {
@@ -320,7 +308,6 @@ function replyParts(raw: Rec): { layers: Rec[]; queries: Rec[]; reframes: Rec[] 
   return { layers, queries, reframes };
 }
 
-/** Field -> value labels one reply uses (each label once per reply). */
 export function replyUsage(raw: Rec): Map<string, Set<string>> {
   const usage = new Map<string, Set<string>>();
   const add = (field: string, value: string) => { if (!usage.has(field)) usage.set(field, new Set()); usage.get(field)!.add(value); };
@@ -343,7 +330,6 @@ export function replyUsage(raw: Rec): Map<string, Set<string>> {
   return usage;
 }
 
-/** The `source.kind` labels one schema source variant offers: its first required key, `key:value` when that key is an enum. */
 function sourceLabels(variant: unknown, into: Set<string>): void {
   if (!isRec(variant) || !Array.isArray(variant.required) || !isRec(variant.properties)) return;
   const key = variant.required.find((name): name is string => typeof name === 'string' && name !== 'params');
@@ -359,7 +345,6 @@ function sourceLabels(variant: unknown, into: Set<string>): void {
   if (plain || enums.length === 0) into.add(key);
 }
 
-/** Collects every enum under a `query.kind`, `reframe.kind` or `node.type` property path of a schema. */
 export function schemaOffers(schema: Rec): { query: Set<string>; reframe: Set<string>; adjust: Set<string>; source: Set<string> } {
   const out = { query: new Set<string>(), reframe: new Set<string>(), adjust: new Set<string>(), source: new Set<string>() };
   const defs = isRec(schema.$defs) ? schema.$defs : {};
@@ -387,7 +372,6 @@ export function schemaOffers(schema: Rec): { query: Set<string>; reframe: Set<st
   return out;
 }
 
-/** Plan-mode offers over both image-services values, on a marked scene and on a perspective scene. */
 export function planModeOffers(): { query: string[]; reframe: string[]; adjust: string[]; op: string[]; sourceKind: string[] } {
   const all = { query: new Set<string>(), reframe: new Set<string>(), adjust: new Set<string>() };
   const sources = new Set<string>();
@@ -401,17 +385,13 @@ export function planModeOffers(): { query: string[]; reframe: string[]; adjust: 
   }
   return {
     query: [...all.query].sort(), reframe: [...all.reframe].sort(), adjust: [...all.adjust].sort(),
-    // Every registered operation; `sourceKind` is what the schema offers a patch layer on a full-capability scene.
     op: Object.keys(GENERAL_IMAGE_LAYER_OPERATIONS).sort(), sourceKind: [...sources].sort(),
   };
 }
 
-// ── captures census ────────────────────────────────────────────────────────────────────────────────────────────
 export interface CaptureCensus {
   readonly note: string;
-  /** Folders holding `programs.json` or `grounding-evidence.json` (a live run folder). */
   readonly runFolders: number;
-  /** Folders in capture layout (`programs/N.json`, no run artefacts): grounding was not recorded there. */
   readonly captureFolders: number;
   readonly withPrograms: number;
   readonly withEvidence: number;
@@ -419,19 +399,13 @@ export interface CaptureCensus {
   readonly zeroMaskEntries: number;
   readonly zeroMaskByKind: Record<string, number>;
   readonly findQueries: number;
-  /** Find queries whose exact text has evidence and every entry came back empty. */
   readonly findQueriesAllZero: number;
-  /** Find queries with no evidence entry of the same text (fallback texts, or no evidence file). */
   readonly findQueriesNoEvidence: number;
-  /** Distinct layers whose `where`/`protect` names a part from an all-zero find query. */
   readonly skippedGroundingLayers: number;
-  /** Of those, layers seen in an earlier program snapshot but absent from the last one. */
   readonly skippedAndDropped: number;
   readonly layers: number;
-  /** Saved programs (`programs/N.json`) read from capture-layout folders, and the field -> label counts they use (each once per program). */
   readonly programs: number;
   readonly programUsage: Record<string, Record<string, number>>;
-  /** Offered kinds none of those programs used (same offers as the bank's `gaps`). */
   readonly programGaps: { query: string[]; reframe: string[]; adjust: string[]; op: string[]; sourceKind: string[] };
 }
 
@@ -444,7 +418,6 @@ function partIds(value: unknown): Set<string> {
   return parts;
 }
 
-/** Reads one run folder's saved artefacts into `acc`. Texts are joined in memory and never stored. */
 function readRunFolder(programs: unknown, evidence: unknown, acc: Record<string, number>, kinds: Record<string, number>): void {
   const entries = Array.isArray(evidence) ? evidence.filter(isRec) : [];
   const samEntries = entries.filter(entry => Array.isArray(entry.masks));
@@ -483,7 +456,6 @@ function readRunFolder(programs: unknown, evidence: unknown, acc: Record<string,
   }
 }
 
-/** Counts zero-mask find queries and skipped-grounding layers over every run folder under `root`. Counts and kinds only. */
 export async function captureCensus(root: string, io: BankIo): Promise<CaptureCensus> {
   assertRootAllowed(root);
   const acc: Record<string, number> = {
@@ -549,7 +521,6 @@ export async function captureCensus(root: string, io: BankIo): Promise<CaptureCe
   };
 }
 
-// ── the walk ───────────────────────────────────────────────────────────────────────────────────────────────────
 export function isTextPath(name: string): boolean {
   return TEXT_EXTENSIONS.some(ext => name.endsWith(ext));
 }
@@ -579,7 +550,7 @@ function readDocument(text: string, name: string, rel: string, collector: Collec
   for (const line of text.split('\n')) {
     const trimmed = line.trim();
     if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) continue;
-    try { collector.walk(JSON.parse(trimmed), rel); any = true; } catch { /* not a JSON line */ }
+    try { collector.walk(JSON.parse(trimmed), rel); any = true; } catch {}
   }
   if (!any) collector.totals.documents.unparsable += 1;
 }
@@ -597,19 +568,15 @@ export interface ReplyBank {
   readonly byMode: Record<string, Record<string, number>>;
   readonly topRefusals: { parser: Record<string, number>; admissionOff: Record<string, number>; admissionOn: Record<string, number> };
   readonly usage: Record<string, Record<string, Record<string, number>>>;
-  /** Offered kinds no saved reply used. `op` = registered operations never named in `source.op`; `sourceKind` = schema source variants never used. */
   readonly gaps: { query: string[]; reframe: string[]; adjust: string[]; op: string[]; sourceKind: string[] };
   readonly offered: { query: string[]; reframe: string[]; adjust: string[]; op: string[]; sourceKind: string[] };
-  /** Replies using each op and source kind, across every mode (each once per reply). */
   readonly kindUse: { op: Record<string, number>; sourceKind: Record<string, number> };
-  /** Present only when `--captures` was given. */
   readonly captures?: CaptureCensus;
   readonly rows: BankRow[];
 }
 
 const bump = (record: Record<string, number>, key: string, by = 1) => { record[key] = (record[key] ?? 0) + by; };
 
-/** Walks `root` (already checked) through the injected io and builds the bank. */
 export async function buildReplyBank(root: string, io: BankIo, capturesRoot: string | null = null): Promise<ReplyBank> {
   assertRootAllowed(root);
   if (capturesRoot !== null) assertRootAllowed(capturesRoot);
@@ -701,7 +668,6 @@ export function serializeBank(bank: ReplyBank): string {
   return `${JSON.stringify(JSON.parse(canonicalJson(bank)), null, 1)}\n`;
 }
 
-// ── CLI ────────────────────────────────────────────────────────────────────────────────────────────────────────
 export const nodeIo: BankIo = {
   async listDir(path) {
     const entries = await readdir(path, { withFileTypes: true });

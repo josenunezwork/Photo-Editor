@@ -84,7 +84,6 @@ const admission = {
   isNet: { enabled: false, modelId: SALIENT_OBJECT_MODEL.id, sha256: SALIENT_OBJECT_MODEL.sha256, url: SALIENT_OBJECT_MODEL.url },
 };
 
-// The route check spans cold worker starts for both enabled and disabled settings.
 it('binds the actual CLI route settings and refuses to resume after either route is enabled or disabled', async () => {
   const fixture = await setup();
   const settings = join(fixture.root, 'engine.json');
@@ -102,7 +101,6 @@ it('binds the actual CLI route settings and refuses to resume after either route
   const fresh = { ...cli, out: join(fixture.root, 'fresh') };
   await runMethodFiles(fresh);
   expect(JSON.parse(await readFile(join(fresh.out, 'run.json'), 'utf8')).subjectAdmission).toEqual({
-    // The python under test has no compiled Core ML encoder beside it, so the run binds the MPS encoder.
     ...admission, sam31: { ...admission.sam31, enabled: true, encoder: 'mps' }, isNet: { ...admission.isNet, enabled: true },
   });
   expect((await runMethodFiles({ ...fresh, resume: true })).written).toBe(1);
@@ -130,7 +128,6 @@ it('stops when a worker sees different settings from the ones bound by the run',
   }
 });
 
-/** Ten photos run through stand-in workers, so the test counts the workers a run starts without starting any. */
 async function workerRun(photos: number) {
   const fixture = await setup();
   for (let i = 1; i < photos; i++) await writeFile(join(fixture.input, `${i}.png`), fixture.bytes);
@@ -151,7 +148,6 @@ async function workerRun(photos: number) {
   const { execute: _inProcess, jobs: _jobs, ...options } = fixture;
   return { options, prepare, captions, execute, started, budget, restore: () => [prepare, captions, started, budget].forEach(spy => spy.mockRestore()) };
 }
-/** In-flight `execute` calls, so a test can see how many workers photo work reached at once. */
 function trackConcurrency(execute: ReturnType<typeof vi.fn>, real: typeof executeMethodWork) {
   const seen = { now: 0, max: 0 };
   execute.mockImplementation(async (work: Parameters<typeof executeMethodWork>[0]) => {
@@ -176,7 +172,6 @@ it('sizes the set scans to the set and photo work to the photos left, with --job
     expect(execute).toHaveBeenCalledTimes(2);
     expect(seen.max).toBeLessThanOrEqual(2);
 
-    // An explicit --jobs 3 is a hard cap on both.
     budget.mockImplementation(requested => requested ?? 8);
     await expect(runMethodFiles({ ...crash, jobs: 3, out: join(options.root, 'capped') })).rejects.toThrow('simulated-crash');
     started.mockClear(); execute.mockClear();
@@ -235,15 +230,12 @@ it('round-trips a look with logos, maxEnlargement and whenTooSmall and supports 
   const runBinding = JSON.parse(await readFile(join(outAuto, 'run.json'), 'utf8')) as { brandMarksDigest?: string };
   expect(runBinding.brandMarksDigest).toMatch(/^[a-f0-9]{64}$/);
   const outPng = await decodeRgba8Png(await readFile(join(outAuto, '0001-a.png-result.png')));
-  // Old bottom-right corner mark was cleanly removed on the output canvas.
   const checkOffset = ((240 - 12) * 240 + (240 - 24)) * 4;
   expect(Array.from(outPng.data.slice(checkOffset, checkOffset + 4))).toEqual([255, 255, 255, 255]);
 
-  // Resume with a different --brand-marks setting fails the binding check.
   await expect(runMethodFiles({ method: roundTripped, input, out: outAuto, jobs: 1, execute: executeMethodWork, brandMarks: 'off', resume: true }))
     .rejects.toThrow('existing-output-hash-mismatch');
 
-  // A saved set learned from at least three different photos stands in for learning; the run reads it from the file.
   expect('parseBrandMarkSet' in methodBrandMarksModule).toBe(false);
   const marksFile = join(root, 'marks.json');
   const savedSet = serializeBrandMarkSet(learnBrandMarks(rasters));
@@ -259,7 +251,6 @@ it('round-trips a look with logos, maxEnlargement and whenTooSmall and supports 
   expect(fileReceipt).toMatchObject({ count: 3, written: 3, needsCheck: 0,
     brandMarks: { mode: 'file', source: 'marks.json', digest: hash(new TextEncoder().encode(savedSet)), photos: 3, templates: 1 } });
 
-  // CLI help documents the saved-file form and notes that marks are learned from at least three different photos.
   const execFileAsync = promisify(execFile);
   const helpResult = await execFileAsync(process.execPath, [
     './node_modules/vite-node/vite-node.mjs',
@@ -271,7 +262,6 @@ it('round-trips a look with logos, maxEnlargement and whenTooSmall and supports 
   expect(helpResult.stdout).toContain('[--allow-smaller]');
   expect(helpResult.stdout).toMatch(/at least three different photos/i);
 
-  // A look WITHOUT a `logos` field still learns marks by default on the CLI (`keep` behaviour), while `--brand-marks off` opts out and records `off` in receipt.json.
   const outDefaultNoLogos = join(root, 'out-default-no-logos'), outOptedOut = join(root, 'out-off');
   const methodWithoutLogos = {
     ...baseMethod,
@@ -296,12 +286,10 @@ it('round-trips a look with logos, maxEnlargement and whenTooSmall and supports 
   const offReceipt = await runMethodFiles({ method: methodWithoutLogos, input, out: outOptedOut, jobs: 1, execute: executeMethodWork, brandMarks: 'off' });
   expect(offReceipt.brandMarks).toBe('off');
   expect(JSON.parse(await readFile(join(outOptedOut, 'receipt.json'), 'utf8')).brandMarks).toBe('off');
-  // Without mark learning, the detached corner badge triggers more-than-one-product rather than sneaking into the matte.
   expect(offReceipt).toMatchObject({ count: 3, written: 0, needsCheck: 3 });
   expect(offReceipt.rows.every(r => r.failures.includes('more-than-one-product'))).toBe(true);
 });
 
-/** Paints one product on white with an optional bottom-right corner badge. */
 function shopPhoto(product: { x: number; y: number; pw: number; ph: number; rgb: readonly [number, number, number] }, badge: 'shop' | 'other' | null) {
   const w = 600, h = 600, rgba = new Uint8Array(w * h * 4).fill(255);
   for (let y = product.y; y < product.y + product.ph; y++) {
@@ -322,7 +310,6 @@ function shopPhoto(product: { x: number; y: number; pw: number; ph: number; rgb:
   return encodeRgba8Png({ width: w, height: h, data: rgba });
 }
 
-/** Three photos sharing the shop badge, single-photo SKU folders with the same or a different badge, and a replace Look. */
 async function savedMarkFixture() {
   const root = await mkdtemp(join(tmpdir(), 'local-method-saved-marks-'));
   roots.push(root);
@@ -360,7 +347,6 @@ it('saves marks learned on three photos and imports them on a one-photo folder w
   expect(saved).toMatchObject({ photos: 3, templates: [expect.objectContaining({ witnesses: 3 })] });
   expect(savedBytes.toString('utf8')).toBe(serializeBrandMarkSet(saved));
 
-  // Saving never replaces a file, and only a learned set with shared marks can be saved; each refusal happens before --out exists.
   await expect(run(fixture.folders.learn, 'out-again', { saveBrandMarks: fixture.marks })).rejects.toThrow(/never overwritten/);
   await expect(readdir(join(fixture.root, 'out-again'))).rejects.toMatchObject(ENOENT);
   expect(await readFile(fixture.marks)).toEqual(savedBytes);
@@ -382,7 +368,6 @@ it('saves marks learned on three photos and imports them on a one-photo folder w
     const receiptText = await readFile(join(fixture.root, 'out-sku', 'receipt.json'), 'utf8');
     expect(receiptText).not.toContain(fixture.root);
     const png = await decodeRgba8Png(await readFile(join(fixture.root, 'out-sku', '0001-mailbox.png-result.png')));
-    // The shop badge's blue is gone and the replacement's navy fills its 72 × 12 ink share of the 200 × 50 logo box.
     let oldBlue = 0, newNavy = 0;
     for (let y = 850; y < 1000; y++) for (let x = 700; x < 1000; x++) {
       const o = (y * 1000 + x) * 4, [r, g, b] = [png.data[o]!, png.data[o + 1]!, png.data[o + 2]!];
@@ -405,8 +390,6 @@ it('holds a photo whose corner mark differs from an imported set and writes no p
   const receipt = await runMethodFiles({ method: fixture.method, input: fixture.folders.other, out, jobs: 1,
     execute: executeMethodWork, brandMarks: fixture.marks });
   expect(receipt).toMatchObject({ count: 1, written: 0, needsCheck: 1, providerRequests: 0, providerSpend: 0 });
-  // The other badge is set aside as a corner mark before the product count (cx/batchlogo), but the imported set does
-  // not explain it and the corner is not empty, so the replace Look refuses it as an unverified logo and holds the photo.
   expect(receipt.rows[0]).toMatchObject({ status: 'needs-check', failures: ['logo-uncertain'], outputs: [], originalUnchanged: true });
   expect((await readdir(out, { recursive: true })).filter(path => /\.(png|gimpshop)$/.test(path))).toEqual([]);
   expect(await readFile(join(fixture.folders.other, 'mailbox.png'))).toEqual(fixture.otherBytes);
@@ -456,7 +439,6 @@ it('refuses to resume when the imported mark set or mark mode changes', async ()
   const execute = vi.fn(executeMethodWork);
   await expect(runMethodFiles({ ...options, execute, resume: true })).resolves.toEqual(first);
   for (const brandMarks of [otherMarks, 'auto', 'off'] as const) {
-    // The bound set is checked before the journal or any report is read.
     await expect(runMethodFiles({ ...options, execute, resume: true, brandMarks }), brandMarks)
       .rejects.toThrow('existing-output-hash-mismatch: The look, settings or prepared inputs changed');
   }
@@ -527,7 +509,7 @@ it('auto-learns brand marks on large images one at a time without retaining deco
   roots.push(root);
   const input = join(root, 'in'), out = join(root, 'out');
   await mkdir(input);
-  const w = 1600, h = 1200; // 7.68 MB RGBA each; 8 files = 61.44 MB decoded if kept in an array
+  const w = 1600, h = 1200;
   for (let i = 0; i < 8; i++) {
     const rgba = new Uint8Array(w * h * 4).fill(255);
     const px = 320 + i * 28, py = 160 + i * 10, pw = 620, ph = 680;
@@ -554,7 +536,6 @@ it('auto-learns brand marks on large images one at a time without retaining deco
   const receipt = await runMethodFiles({ method: baseMethod, input, out, jobs: 1, execute });
   expect(receipt.brandMarks).toEqual({ mode: 'auto', photos: 8, templates: 1 });
   expect(capturedMarkSet?.templates).toHaveLength(1);
-  // Sample was cropped from the bounded downscaled copy (<= 768 px long edge), never the 1600 px full raster.
   expect(capturedMarkSet!.templates[0]!.sample.width).toBeLessThan(200);
 });
 
@@ -619,7 +600,6 @@ it('keeps asymmetric replacement-logo insets and reports low contrast without wi
   expect(sheet).toContain('Result for locker-1.png');
   expect(sheet).toContain(METHOD_EXCEPTION_ACTION_TEXT['review-logo-contrast']);
   const outPng = await decodeRgba8Png(await readFile(join(out, '0001-locker-1.png-result.png')));
-  // At 1000x1000, 23% width = 230x58, insetX = 15 -> x=755..984, insetY = 21 -> y=921..978.
   const insideLogo = (950 * 1000 + 980) * 4;
   expect(Array.from(outPng.data.slice(insideLogo, insideLogo + 3))).toEqual([20, 42, 74]);
   const faintLogo = (950 * 1000 + 800) * 4;
@@ -629,7 +609,6 @@ it('keeps asymmetric replacement-logo insets and reports low contrast without wi
   const bottomMargin = (985 * 1000 + 900) * 4;
   expect(Array.from(outPng.data.slice(bottomMargin, bottomMargin + 3))).toEqual([255, 255, 255]);
 
-  // With brandMarks off (no shared logo learned), replace holds every photo rather than staging a replacement.
   const outOff = join(root, 'out-off');
   const offReceipt = await runMethodFiles({ method, input, out: outOff, jobs: 1, execute: executeMethodWork, brandMarks: 'off' });
   expect(offReceipt).toMatchObject({ count: 3, written: 0, needsCheck: 3 });
@@ -660,7 +639,6 @@ it('keeps asymmetric replacement-logo insets and reports low contrast without wi
   expect(await readdir(heldOut)).toEqual(['set-summary.json']);
 }, 180_000);
 
-// The parity check starts separate sandboxes for serial, parallel, and resumed runs.
 it('executes saved capabilities (including photo-and-set-summary) through the Node sandbox in runMethodFiles', async () => {
   const { buildMethodCapabilityBinding } = await import('@/lib/automation/generalImage/methodRecipeProtocol');
   const { CAPABILITY_RUNTIME_DIGEST } = await import('@/lib/automation/generalImage/capability/capabilityProof');
@@ -671,7 +649,6 @@ it('executes saved capabilities (including photo-and-set-summary) through the No
   const out = join(root, 'out');
   await mkdir(input);
 
-  // 3 normal product photos + 1 wider product photo so the verdict capability passes 3 and holds 1.
   const normal = localMethodPixels();
   await writeFile(join(input, 'a-normal-1.png'), encodeRgba8Png({ width: normal.width, height: normal.height, data: normal.rgba }));
   const normal2 = { ...normal, rgba: normal.rgba.slice() };

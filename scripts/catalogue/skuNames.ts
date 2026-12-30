@@ -3,7 +3,6 @@ import { isRecord } from '@/lib/guards';
 
 const NAME = /^[a-z\d][a-z\d_-]{0,63}$/iu, RESERVED = /^(?:aux|con|nul|prn|com[1-9]|lpt[1-9])$/iu;
 
-/** Reads the names for a package. Everything wrong with the list is said at once, so that it is put right in one go. */
 export function readSkuNames(bytes: Uint8Array, known: ReadonlySet<string>, needed: Iterable<string>): ReadonlyMap<string, string> {
   const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   if (!hasNoDuplicateJsonKeys(text, 2)) throw new Error('--sku-map requires a JSON object with unique source paths.');

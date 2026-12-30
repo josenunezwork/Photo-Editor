@@ -1,4 +1,3 @@
-/** Keep the worker slots busy while bounding how far CPU work may get ahead of ordered delivery. */
 export async function runOrderedMethodBatch<Item, Slot, Result>(
   items: readonly Item[],
   slots: readonly Slot[],
@@ -44,7 +43,6 @@ export async function runOrderedMethodBatch<Item, Slot, Result>(
     }
   } finally {
     stopped = true;
-    // Active workers still own their inputs and child sessions until they settle.
     await Promise.all(pending.values());
   }
 }

@@ -1,10 +1,3 @@
-/**
- * More cases for `light.ts`, made when the first hundred had been looked at too often. `new`: fifty on photos nobody tuned on, in
- * other strengths and with other shade edges, a third with two faults at once, as real photos have. `auto` and `auto work`: words
- * that name no fault, on twenty photos with one and twenty that are meant to be as they are (night, a lamp's light, a colored
- * wall). `side`: "fix this photo" on a side in hard or soft shade, on dark photos with haze, and on good photos that only look
- * one-sided (a window, a lamp, a dark thing on one side); written down before the code that mends them. The photos are found by name in the folder `GIMPSHOP_FILM_PHOTOS`; letters and numbers are a shop and its photo.
- */
 import type { Box, Case, Damage, Half, Kind } from './lightCases';
 
 const even = (light: number): Damage => ({ gain: [light, light, light] });
@@ -40,7 +33,6 @@ const NEW: readonly Row[] = [
   ['B18-09', 'two faults', shade('left', 0.3, 0.5, 0.5, 0.02, lit(1.15, 0.72)), `${SIDE} and ${YELLOW}`], ['B04-01', 'two faults', shade('right', 0.35, 0.45, 0.6, 0.02, lit(0.86, 1.18)), `${SIDE} and ${BLUE}`],
 ];
 
-/** What people say who do not say what is wrong. */
 const PLAIN = ['enhance', 'fix this photo', 'make it better', 'make it look good'] as const;
 type Auto = Readonly<{ faults: readonly (readonly [photo: string, kind: Kind, damage: Damage])[]; good: readonly string[] }>;
 const AUTO: Readonly<Record<'auto' | 'auto work', Auto>> = {
@@ -64,7 +56,6 @@ const AUTO: Readonly<Record<'auto' | 'auto work', Auto>> = {
   },
 };
 
-/** Ten hard shades, five soft ones, five dark photos with haze, ten good photos that are lighter on one side. */
 const ONE_SIDED: Auto = {
   faults: [
     ['cat-basket', 'half in shade', shade('left', 0.28, 0.48, 0.48, 0.0008)], ['brunch', 'half in shade', shade('left', 0.3, 0.52, 0.38, 0.0006)], ['cat-lamp', 'half in shade', shade('right', 0.25, 0.42, 0.62, 0.001)],

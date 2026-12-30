@@ -1,4 +1,3 @@
-/** The stored-run seed on fake IndexedDB: every kind reaches every ending it can, through the store's own calls. */
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { IDBFactory } from 'fake-indexeddb';

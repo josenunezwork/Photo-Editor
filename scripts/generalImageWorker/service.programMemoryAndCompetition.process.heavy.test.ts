@@ -26,9 +26,6 @@ import { createGeneralImageWorkerService, type GeneralImageComputeRunner, type G
 import { WorkerComputePool } from './computePool';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from './pythonToolContext';
 
-// The rank cases need a removal pair that reaches the pairwise ranker. Since cx/w5-tie, `compareRemovalDrafts` keeps the
-// incumbent at $0 when both drafts score clean, and both drafts on this synthetic panel do (penalty ~0.2), so those cases
-// turn only a 'clean' verdict into 'tie' and record every real verdict. The clean rule is pinned in removalDraftSignals.test.ts.
 const removalCompare = vi.hoisted(() => ({ cleanAsTie: false, decisions: [] as string[] }));
 vi.mock('@/lib/automation/generalImage/sources/removalDraftSignals', async importOriginal => {
   const actual = await importOriginal<typeof import('@/lib/automation/generalImage/sources/removalDraftSignals')>();
@@ -183,7 +180,6 @@ function makePhotoAsset(options: {
   }
   const captions = options.captions ?? 0;
   if (captions >= 1) {
-    // Centered top-margin caption, clear of the outer border band and product.
     const cx0 = Math.round(width * 0.36);
     const cx1 = Math.round(width * 0.64);
     for (let y = 12; y < 20; y += 1) {
@@ -196,7 +192,6 @@ function makePhotoAsset(options: {
     }
   }
   if (captions >= 2) {
-    // Centered bottom-margin second caption, clear of the outer border band and product.
     const cx0 = Math.round(width * 0.36);
     const cx1 = Math.round(width * 0.64);
     for (let y = height - 20; y < height - 12; y += 1) {
@@ -403,9 +398,6 @@ describe('real loopback worker path: program memory safety, slider steering safe
       return plan;
     }, createRealPythonRunner());
 
-    // Keep the wide, thin mark within the striped panel so the donor can compete without touching protected product.
-    // Four native-grid tiles exceed the default 1024 px preview width. Subtle surface grain keeps donor texture above
-    // flat match-ring's zero speckle so real /v1/layer-source finalists reach pairwise review without stubbing runSource.
     const largeStripedPhoto = makePhotoAsset({
       width: crossesProtectedPanel ? 460 : 680,
       height: 460,
@@ -430,20 +422,15 @@ describe('real loopback worker path: program memory safety, slider steering safe
       maxModelCostMicros: 1_000_000,
     });
 
-    // 1. Both ranking and review ran over real HTTP /v1/turn billed as role: 'critic', route: 'critic' (never 'planner'/'routine').
     expect(planRequests.length).toBe(1);
     expect(planRequests[0]?.role).toBe('planner');
     if (crossesProtectedPanel) {
-      // The donor has no writable mark pixels after the product and clean-surface limits, so it never reaches the
-      // finals. The measured mark removal (which now synthesises the covered surface instead of refusing, englama)
-      // may meet the flat baseline in one pairwise review.
       expect(rankRequests.length).toBeLessThanOrEqual(1);
       for (const request of rankRequests) expect(request.layerProgram?.review?.instructions).not.toContain('inpaint:donor');
       controller.dispose();
       return;
     }
     expect(layerSourceRequests.length).toBeGreaterThan(0);
-    // The real $0 comparison ran and judged the pair clean; only that verdict was turned into a tie above.
     expect(removalCompare.decisions).toContain('clean');
     expect(rankRequests.length).toBe(1);
     expect(rankRequests[0]?.role).toBe('critic');
@@ -454,7 +441,6 @@ describe('real loopback worker path: program memory safety, slider steering safe
       expect(reviewRequests[0]?.routing).toEqual({ route: 'critic', reason: 'critic' });
     }
 
-    // 2. Contact sheet arrived at native 1:1 resolution (> 1024 px wide, NEVER downscaled to 1024 px)!
     const sheetPreview = rankRequests[0]!.previews.find(p => p.assetId === CANDIDATE_CONTACT_SHEET_ID);
     expect(sheetPreview).toBeDefined();
     expect(sheetPreview!.width).toBeGreaterThan(1024);

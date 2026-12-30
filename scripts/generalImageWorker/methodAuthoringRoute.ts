@@ -35,7 +35,6 @@ export function createMethodAuthoringRoute(author: MethodAuthorTransport | undef
   const recipient = isProjectMethodAuthoringRecipient(author?.recipient) ? author.recipient : null;
   const ready = stateDirectory !== undefined && recipient !== null;
   return {
-    // The OpenAI status keeps its two fields, so an editor that knows no other recipient still reads it.
     status: () => ({ version: PROJECT_METHOD_AUTHORING.version, ready, ...(ready && recipient !== PROJECT_METHOD_AUTHORING.recipient ? { recipient } : {}) }),
     async receipt(runId: string): Promise<ProjectMethodAuthoringReceipt | null> {
       if (!stateDirectory || !isProjectMethodAuthoringRunId(runId)) return null;
@@ -54,7 +53,6 @@ export function createMethodAuthoringRoute(author: MethodAuthorTransport | undef
       const sent = parseProjectMethodAuthoringRequest(raw);
       if (!sent) return { status: 'invalid', spend: EMPTY_SPEND };
       if (!author || !ready || !stateDirectory) return { status: 'unavailable', spend: EMPTY_SPEND };
-      // Consent names one recipient. A grant for another is refused before the run is claimed or anything is read.
       if (sent.recipient !== author.recipient) return { status: 'unavailable', spend: EMPTY_SPEND };
       const admission: MethodAuthoringAdmission = { runId: sent.runId, request: sent.request, references: '', samples: sent.samples,
         recipient: sent.recipient, capMicros: sent.capMicros, expiresAt: Date.now() + PROJECT_METHOD_AUTHORING.milliseconds,
@@ -68,7 +66,6 @@ export function createMethodAuthoringRoute(author: MethodAuthorTransport | undef
       try {
         run = createMethodAuthoringRun(admission, { persist: async receipt => {
           try { await persistReceipt(directory, { calls, ledger: receipt }); }
-          // Recorded even when the receipt could not be written: the shared record is then the only trace of the call.
           finally { await recordAuthoringCall(spendLog, 'method-authoring', sent.runId, receipt.calls.at(-1), calls); }
           ledger = receipt;
         } });
@@ -76,7 +73,7 @@ export function createMethodAuthoringRoute(author: MethodAuthorTransport | undef
       try {
         signal.throwIfAborted();
         await ensureDurableJournalDirectory(stateDirectory);
-        // An exclusive directory claim keeps the same confirmation single-use even across restarts.
+        // Exclusive mkdir (never recursive) claims the confirmation as single-use across restarts.
         await mkdir(directory, { mode: 0o700 });
       } catch (error) {
         return { status: error instanceof Error && 'code' in error && error.code === 'EEXIST' ? 'already-started' : 'unavailable', spend: EMPTY_SPEND };
@@ -85,13 +82,11 @@ export function createMethodAuthoringRoute(author: MethodAuthorTransport | undef
       try {
         try { await syncDirectory(stateDirectory); }
         catch { return { status: 'unavailable', spend: EMPTY_SPEND }; }
-        // Only a settled response rejected by the parser is eligible for another attempt.
         for (let attempt = 0; attempt < PROJECT_METHOD_AUTHORING.calls; attempt++) {
           try {
             const release = await acquireModel();
             try {
               const method = await run.call(author, admission.samples, signal, async () => {
-                // A crash after dispatch can leave usage unknown, so retain the committed call count before sending.
                 await persistReceipt(directory, { calls: calls + 1, ledger: ledger! });
                 onCall(++calls);
               });

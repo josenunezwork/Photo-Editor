@@ -11,7 +11,6 @@ import { proof, report, seal } from './proof';
 import { thumbnail } from './compose';
 import { run, verify } from './workflow';
 
-// Isolate the post-reconstruction read boundary; filesystem reads and fences remain real.
 vi.mock('./engine', async importOriginal => ({ ...await importOriginal<typeof import('./engine')>(), build: vi.fn() }));
 const roots: string[] = [];
 afterEach(async () => {

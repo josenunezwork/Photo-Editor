@@ -243,7 +243,6 @@ describe('visibility', () => {
       await writeFile(join(options.input, 'black.png'), png(255));
       options.allowHeld = kind !== 'strict';
       if (kind === 'zero') await rm(join(options.input, 'black.png'));
-      // At 1%, white on black cannot reach 1.6; black on white is also below it.
       await expect(runAssets(options)).rejects.toThrow('delivery-refused');
       expect(await readdir(options.out)).not.toContain('COMPLETE.json');
       const receipt = JSON.parse(await readFile(join(options.out, 'receipt.json'), 'utf8')) as { report: Report };

@@ -207,8 +207,6 @@ describe('Agy process owner', () => {
     expect(authRes.notSignedIn).toBe(true);
     expect(authRes.stdout.length).toBe(0);
 
-    // Unrelated stderr mentioning bare "oauth" (such as authMethods metadata) is not misclassified as notSignedIn,
-    // while explicit "oauth token" / "re-authenticate" failures still map to notSignedIn.
     const benignOauth = await fixture(`
       const rl = require('node:readline').createInterface({ input: process.stdin });
       rl.on('line', line => {
@@ -285,7 +283,6 @@ describe('Agy warm ACP server runner', () => {
   it('marks a turn as never sent only when agy was refused before its prompt was written', async () => {
     const log = join(await mkdtemp(join(tmpdir(), 'gia-agy-log-')), 'methods');
     roots.push(join(log, '..'));
-    // The first system text picks the step agy refuses; the log is what agy itself received.
     const executable = await fixture(`
       const fs = require('node:fs');
       const rl = require('node:readline').createInterface({ input: process.stdin });
@@ -467,7 +464,6 @@ describe('Agy warm ACP server runner', () => {
       expect(parsed.map(p => p.promptText)).toEqual(['turn-1', 'concurrent-A', 'concurrent-B', 'turn-4']);
       expect(new Set(parsed.map(p => p.sid)).size).toBe(4);
       expect(parsed.every(p => p.priorTurns === 0)).toBe(true);
-      // Turn 4 sees that all 3 earlier sessions were explicitly closed.
       expect(parsed[3]!.closedSoFar).toBe(3);
 
       await runner.close();
@@ -517,7 +513,6 @@ describe('Agy warm ACP server runner', () => {
 
     const runner = createAgyAcpWarmRunner();
     try {
-      // 1. Abort an active prompt -> session/cancel + session/close keep the warm server healthy (same pid).
       const abortCtrl = new AbortController();
       const activeTurn = runner.runTurn({
         executable,
@@ -548,7 +543,6 @@ describe('Agy warm ACP server runner', () => {
       const summaryAfterAbort = JSON.parse((afterAbortAdmitted.proposal as { summary: string }).summary) as { pid: number; cancelled: string[] };
       expect(summaryAfterAbort.cancelled).toEqual(['s-1']);
 
-      // 2. Protocol error tears down the warm server and the next turn respawns a fresh pid.
       const errored = await runner.runTurn({
         executable,
         model: 'gemini-4-neon-low',
@@ -600,7 +594,6 @@ describe('Agy warm ACP server runner', () => {
 
     const runner = createAgyAcpWarmRunner();
     try {
-      // Warm up turn 1, then measure turn 2 post-final-frame latency on the resident warm server.
       await runner.runTurn({
         executable: warmExecutable,
         model: 'gemini-4-neon-low',
@@ -625,7 +618,6 @@ describe('Agy warm ACP server runner', () => {
       const warmEmittedAt = Number((warmAdmitted.proposal as { summary: string }).summary);
       expect(warmReturnedAt - warmEmittedAt).toBeLessThan(50);
 
-      // Warm server process is still alive after runTurn returns and is reaped cleanly on runner.close().
       const warmPid = warmRes.receipt.pid!;
       expect(() => process.kill(-warmPid, 0)).not.toThrow();
       await runner.close();
@@ -634,7 +626,6 @@ describe('Agy warm ACP server runner', () => {
       await runner.close().catch(() => undefined);
     }
 
-    // Single-turn runAgyCliProcess also wakes immediately on the child's close event (< 50 ms from final frame).
     const singleRes = await invoke(warmExecutable, { model: 'gemini-4-neon-low', effort: 'low' });
     const singleReturnedAt = Date.now();
     expect(singleRes.receipt).toMatchObject({ failure: null, exitCode: 0, groupAbsent: true, workspaceRemoved: true });
@@ -710,7 +701,6 @@ describe('Agy warm ACP server runner', () => {
     };
 
     try {
-      // Turn 1: cold session for planner key.
       const t1 = await runner.runTurn({
         executable, model: 'gemini-4-carbon-low', effort: 'low', systemAppend: 'planner',
         sessionKey: 'planner:task-1',
@@ -723,7 +713,6 @@ describe('Agy warm ACP server runner', () => {
       expect(p1.summary).toMatchObject({ sid: 'keyed-sess-1', promptText: 'full-turn-1', priorTurns: 0, nextSess: 1, setModelCount: 1, closedSessions: [] });
       expect(p1.usage).toMatchObject({ inputTokens: 20000, cachedInputTokens: 0 });
 
-      // Turn 2: same key + matching expectedSessionId reuses keyed-sess-1 without session/new or session/set_model and sends continuationPromptBlocks.
       const t2 = await runner.runTurn({
         executable, model: 'gemini-4-carbon-low', effort: 'low', systemAppend: 'planner',
         sessionKey: 'planner:task-1',
@@ -738,7 +727,6 @@ describe('Agy warm ACP server runner', () => {
       expect(p2.summary).toMatchObject({ sid: 'keyed-sess-1', promptText: 'delta-turn-2', priorTurns: 1, nextSess: 1, setModelCount: 1, closedSessions: [] });
       expect(p2.usage).toMatchObject({ inputTokens: 20200, cachedInputTokens: 20000 });
 
-      // Turn 3: mismatched expectedSessionId falls back to full promptBlocks even on a warm session.
       const t3 = await runner.runTurn({
         executable, model: 'gemini-4-carbon-low', effort: 'low', systemAppend: 'planner',
         sessionKey: 'planner:task-1',
@@ -750,7 +738,6 @@ describe('Agy warm ACP server runner', () => {
       expect(t3.sessionReused).toBe(true);
       expect(parse(t3).summary).toMatchObject({ sid: 'keyed-sess-1', promptText: 'full-turn-3', priorTurns: 2, nextSess: 1 });
 
-      // Different sessionKey gets its own isolated session.
       const c1 = await runner.runTurn({
         executable, model: 'gemini-4-carbon-low', effort: 'low', systemAppend: 'critic',
         sessionKey: 'critic:task-1:cand-1',
@@ -761,7 +748,6 @@ describe('Agy warm ACP server runner', () => {
       expect(c1.sessionReused).toBeUndefined();
       expect(parse(c1).summary).toMatchObject({ sid: 'keyed-sess-2', priorTurns: 0, nextSess: 2 });
 
-      // closeSession closes only the named key; next turn on that key opens a fresh session with full promptBlocks.
       await runner.closeSession!('planner:task-1');
       const t4 = await runner.runTurn({
         executable, model: 'gemini-4-carbon-low', effort: 'low', systemAppend: 'planner',

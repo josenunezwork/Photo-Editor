@@ -1,4 +1,3 @@
-/** Internal arm for checkMainIdentity.ts. Run from the exported revision with the shared replay inputs. */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -70,8 +69,6 @@ const landingNativeId = mode === 'landing' ? 'v2-native-3' : undefined;
 const replyCache = cache ? await developmentPath(cache) : undefined;
 
 async function forCases<T>(items: readonly T[], run: (item: T) => Promise<void>) {
-  // Each photo still uses main's serial candidate loop. Independent recordings share the
-  // same Docker runner, which bounds sandbox pressure while preserving request identity.
   const width = recordedReplies && concurrency === 1 ? 2 : 1;
   for (let index = 0; index < items.length; index += width) {
     const results = await Promise.allSettled(items.slice(index, index + width).map(run));
@@ -178,8 +175,6 @@ async function replayHistoricalBanks(recorded?: RehearsalWorker) {
   if (cases.length !== 52 || new Set(cases.map(item => item.id)).size !== 52 || cases.some(item => !/^[a-z][a-z0-9-]+$/.test(item.id))) {
     throw new Error('Expected all 52 distinct real-SAM cases.');
   }
-  // Retained photos include full-resolution donor requests. Give them a fresh sandbox
-  // with room for the entire input, independent of the fixed working-grid rehearsal.
   const retained = recorded ?? startRehearsalWorker();
   try {
     await forCases(liveTasks, async task => {

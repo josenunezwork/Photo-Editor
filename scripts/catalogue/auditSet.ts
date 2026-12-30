@@ -16,28 +16,22 @@ import { deriveSetTarget, SET_TARGET_LONG_EDGES, SET_TARGET_MAX_SAMPLES, SET_TAR
 import { NO_ORIGINALS, scanCatalogueFolder, type ReleaseSkipped } from './catalogueFolderInput';
 import { atomic, directory, message, outputPath } from './storage';
 
-/** Rows measured by default; each is one full decode, so a 300-photo folder costs 48 decodes, not 300. */
 export const AUDIT_SET_DEFAULT_LIMIT = 48;
-/** Rasters handed to the measurer: its thresholds are tuned for about 512 px. */
 const MEASURE_LONG_EDGE = 512;
 const HEADER_PREFIX_BYTES = 256 * 1024;
 const MAX_SOURCE_BYTES = 128 * 1024 ** 2;
 
 export interface AuditSetOptions {
   readonly input: string;
-  /** Receipt folder; nothing is written when absent. */
   readonly out?: string;
   readonly limit?: number;
-  /** Also read subfolders; rows are then named by their path relative to `input`. */
   readonly recursive?: boolean;
-  /** Write a derived `.look.json` from the audited target to this new file path. */
   readonly writeLook?: string;
 }
 
 export interface AuditDriftRow {
   readonly source: string;
   readonly reasons: readonly string[];
-  /** Counterfactuals: what a local, $0 change would do for this row. */
   readonly unlocks: readonly string[];
 }
 
@@ -49,7 +43,6 @@ export interface CatalogueSetAudit {
   readonly count: number;
   readonly measured: number;
   readonly sampleIds: readonly string[];
-  /** Null when fewer than 3 photos could be measured. */
   readonly target: CatalogueSetTarget | null;
   readonly setSummary: CatalogueSetMetrics;
   readonly drift: readonly AuditDriftRow[];
@@ -71,7 +64,6 @@ const METRIC_TEXT: Record<CatalogueSetMetric, { reason: string; unlock: string }
   'shadow-softness': { reason: 'shadow edge softness differs from the set', unlock: 'Match the shadow to the set style (shadow: keep or remove).' },
 };
 
-/** Evenly spaced picks, first and last included, in input order. */
 export function evenlySpaced<T>(items: readonly T[], count: number): T[] {
   if (items.length <= count) return [...items];
   if (count <= 1) return items.slice(0, count);
@@ -80,7 +72,6 @@ export function evenlySpaced<T>(items: readonly T[], count: number): T[] {
   return [...picked].map(i => items[i]!);
 }
 
-/** Box-average down to `MEASURE_LONG_EDGE` on the long side; smaller rasters pass through. */
 export function downscaleForSetMeasure(width: number, height: number, rgba: Uint8Array): Raster {
   const factor = Math.floor(Math.max(width, height) / MEASURE_LONG_EDGE);
   if (factor < 2) return { width, height, data: rgba };
@@ -113,13 +104,11 @@ async function readPrefix(path: string): Promise<{ bytes: Uint8Array; size: numb
   } finally { await handle.close(); }
 }
 
-/** Long edge of the original at `path` from its header, or null when the header does not say. */
 export async function fileHeaderLongEdge(path: string): Promise<number | null> {
   const { bytes, size } = await readPrefix(path);
   return headerLongEdge(bytes, size);
 }
 
-/** Long edge of an original from its header prefix, or null when the header does not say. */
 export function headerLongEdge(bytes: Uint8Array, totalBytes = bytes.byteLength): number | null {
   const size = parseImageMetadataDimensionsFromPrefix(bytes, totalBytes) ?? heicHeaderSize(bytes);
   return size ? Math.max(size.width, size.height) : null;
@@ -136,7 +125,6 @@ export async function skippedEntries(input: string, options: { readonly recursiv
   return [...(await scanCatalogueFolder(input, options)).skipped];
 }
 
-/** Image paths the batch CLI reads (relative to the input folder), sorted. Fixture banks and held-out paths are refused. */
 async function folderImages(requested: string, recursive: boolean): Promise<{ input: string; names: string[]; skipped: readonly ReleaseSkipped[] }> {
   if (/(^|\/)fixtures(\/|$)/u.test(requested)) throw new Error('Stage explicitly named fixture files outside the fixture bank first.');
   const input = await batchInput(requested);
@@ -146,21 +134,10 @@ async function folderImages(requested: string, recursive: boolean): Promise<{ in
   return { input, names: [...images], skipped };
 }
 
-/**
- * The one rule for unreadable headers, shared by the audit and the release default: unreadable headers are ignored and
- * the readable ones decide. An empty result means no header was readable (the audit then derives from decoded
- * samples; the release default keeps 2000 px).
- */
 export function readableFolderEdges(longEdges: readonly (number | null)[]): number[] {
   return longEdges.filter((edge): edge is number => edge !== null);
 }
 
-/**
- * The one canvas derivation for a folder whose photos are not decoded: `deriveSetTarget`'s cohort rule (25th
- * percentile of the qualifying long edges, snapped down to a standard size) over header-only long edges. The canvas
- * size depends on the readable edges alone, so neutral sample rows give the same edge a decoded sample would.
- * Unreadable headers are ignored (`readableFolderEdges`); an empty list, or none readable, keeps the 2000 px default.
- */
 export function folderCanvasEdge(longEdges: readonly (number | null)[]): number {
   const readable = readableFolderEdges(longEdges);
   if (!readable.length) return 2000;
@@ -169,10 +146,6 @@ export function folderCanvasEdge(longEdges: readonly (number | null)[]): number 
   return deriveSetTarget(samples, { folderLongEdges: readable }).target.height;
 }
 
-/**
- * The $0 advice for a source too small for the set canvas. A canvas is only offered when the source can fill it within
- * the enlargement limit; below the smallest canvas the honest advice is a cleaner original.
- */
 export function tooSmallUnlock(edge: number, maxEnlargement: number): string {
   const reach = edge * maxEnlargement;
   const fit = [...SET_TARGET_LONG_EDGES].reverse().find(size => size <= reach);
@@ -183,7 +156,6 @@ export function tooSmallUnlock(edge: number, maxEnlargement: number): string {
   return `Keep the native size (whenTooSmall: keep-size) or fit a ${fit} px canvas.`;
 }
 
-/** Measures a folder, derives its target from samples, and lists the rows that drift from the set, with reasons. */
 export async function auditCatalogueSet(options: AuditSetOptions): Promise<CatalogueSetAudit> {
   const limit = options.limit ?? AUDIT_SET_DEFAULT_LIMIT;
   if (!Number.isSafeInteger(limit) || limit < SET_TARGET_MIN_SAMPLES || limit > 500) {
@@ -219,7 +191,6 @@ export async function auditCatalogueSet(options: AuditSetOptions): Promise<Catal
 
   const rows: CatalogueSetRowMetrics[] = [];
   const unreadable: { source: string; reason: string }[] = [];
-  // WebP and colour-managed sources the CPU decoder declines (HEIC decodes in process) go through one Chromium decoder, started only when needed.
   let browser = null as Promise<BrowserColorDecoder> | null;
   try {
     for (const name of evenlySpaced(names, limit)) {
@@ -244,7 +215,6 @@ export async function auditCatalogueSet(options: AuditSetOptions): Promise<Catal
     notes.push(`Measured ${rows.length} of ${names.length} photos (--limit ${limit}); size drift covers every photo.`);
   }
 
-  // A photo whose header cannot be read is left out of the size rule; say so even when it was not a decoded sample.
   for (const [name, edge] of headerEdges) {
     if (edge === null && !unreadable.some(item => item.source === name)) unreadable.push({ source: name, reason: 'header-unreadable: empty, damaged or not a PNG, JPEG, WebP or HEIC' });
   }
@@ -314,7 +284,6 @@ export async function auditCatalogueSet(options: AuditSetOptions): Promise<Catal
   return audit;
 }
 
-/** A short plain table of the audit, for a person; the JSON is the receipt. */
 export function formatAuditTable(audit: CatalogueSetAudit): string {
   const lines: string[] = [];
   const t = audit.target?.target;
@@ -338,7 +307,6 @@ export const AUDIT_SET_USAGE = 'npm run catalogue:prepare -- audit-set --in DIR 
   + '--write-look writes a runnable .look.json derived from the set target to a new file.\n'
   + 'The table goes to stderr, the JSON to stdout. -h, --help prints this and exits 0.';
 
-/** Runs `audit-set` for either entry point (`catalogue:prepare` and `method`); `--help` prints the usage and exits 0. */
 export async function runAuditSetCommand(
   args: readonly string[],
   io: { readonly out: (line: string) => void; readonly err: (line: string) => void } = { out: console.log, err: console.error },

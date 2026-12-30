@@ -1,13 +1,6 @@
-/**
- * The sets of `match.ts`: which six photos, what each was harmed by. The first photo of a set is never harmed, so it can
- * be named as the pattern. Photos are named, never kept in git.
- */
 import type { Cast, Harm, Rgb, Scene, Shot } from './matchScene';
 
-/**
- * `pale`: more sets for work, of products as pale as their paper. `count` was counted four times, `new` and `opened` once: all
- * are work since. `sealed` is to be counted, not looked at: products that no other set shows, metal, glass, four to six photos.
- */
+// Held-out split: `sealed` is counted only, never inspected, and uses products absent from all other splits.
 export const HALVES = ['work', 'count', 'pale', 'new', 'opened', 'sealed'] as const;
 export type Half = (typeof HALVES)[number];
 export const KINDS = ['light', 'tint', 'contrast and color', 'size and place', 'backdrop', 'a bit of all', 'a stranger'] as const;
@@ -15,10 +8,8 @@ export type Kind = (typeof KINDS)[number];
 export interface Case { readonly half: Half; readonly kind: Kind; readonly scene: Scene; readonly mixed: boolean }
 
 type Look = Pick<Shot, 'photo' | 'hue' | 'glaze' | 'mirrored'>;
-/** One product six times, as the sides of one thing would be: some of them the other way round. */
 const same = (photo: string): Look[] => [{ photo }, { photo, mirrored: true }, { photo }, { photo, mirrored: true }, { photo }, { photo, mirrored: true }];
 
-/** Both halves show other products. */
 const SAME: Readonly<Record<'work' | 'count', readonly string[]>> = { work: ['coral-shoe', 'navy-backpack', 'clay-mug'], count: ['cat-mug', 'ribbed-vase', 'knit-sneaker'] };
 const MIXED: Readonly<Record<'work' | 'count', readonly (readonly Look[])[]>> = {
   work: [
@@ -34,7 +25,6 @@ const STRANGERS: Readonly<Record<'work' | 'count', readonly string[]>> = { work:
 
 const warm = (by: number): Rgb => [1 + 0.16 * by, 1, 1 - 0.2 * by];
 const green = (by: number): Rgb => [1 - 0.06 * by, 1 + 0.05 * by, 1 - 0.06 * by];
-/** Five harms, one for every photo but the first; about as much one way as the other. */
 const HARMS: Readonly<Record<Kind, readonly (readonly Harm[])[]>> = {
   light: [
     [{ stops: -0.7 }, { stops: 0.15 }, { stops: -1.3 }, { stops: -0.35 }, { stops: 0.25 }],
@@ -78,14 +68,12 @@ const PALE_MIX: readonly (readonly Look[])[] = [
   [{ photo: 'linen-lamp' }, { photo: 'cat-candle' }, { photo: 'bath-bottle' }, { photo: 'cream-headphones' }, { photo: 'blue-candle' }, { photo: 'cat-lamp' }],
   [{ photo: 'cat-candle' }, { photo: 'blue-candle', glaze: [214, 150, 130] }, { photo: 'cream-headphones' }, { photo: 'linen-lamp' }, { photo: 'cat-candle', glaze: [150, 170, 200] }, { photo: 'bath-bottle' }],
 ];
-/** Kind, which of its harms, one product or a mix of them, and on which paper. */
 const PALE: readonly (readonly [Kind, number, string | number, Rgb])[] = [
   ['light', 0, 'linen-lamp', [240, 240, 239]], ['light', 1, 0, [248, 248, 248]], ['tint', 2, 'cat-candle', [236, 230, 220]], ['tint', 1, 1, [240, 240, 239]],
   ['contrast and color', 1, 'blue-candle', [248, 248, 248]], ['size and place', 0, 'bath-bottle', [226, 226, 228]], ['backdrop', 1, 'cream-headphones', [240, 240, 239]], ['backdrop', 0, 0, [236, 230, 220]],
   ['a bit of all', 0, 'cat-lamp', [248, 248, 248]], ['a bit of all', 1, 1, [240, 240, 239]],
 ];
 
-/** The new sets: every second one shows pale products. */
 const NEW_SAME = ['cat-vase', 'cat-bowl', 'cat-sneaker', 'green-mug', 'steel-bottle', 'cat-cushion', 'new-sneaker'];
 const NEW_MIXED: readonly (readonly Look[])[] = [
   [{ photo: 'cat-sneaker' }, { photo: 'cat-vase' }, { photo: 'new-sneaker' }, { photo: 'steel-bottle' }, { photo: 'cat-vase', glaze: [226, 214, 190] }, { photo: 'cat-sneaker', mirrored: true }],
@@ -154,7 +142,6 @@ const OPENED_MIXED: Readonly<Record<string, readonly Look[]>> = {
 };
 const SHINE: Cast = { dark: 0.6, reach: 2.6 };
 const paper = (...all: readonly (Rgb | number)[]): Harm[] => all.map(one => typeof one === 'number' ? { slope: one } : { paper: one });
-/** Kind, which product or mix, the backdrop, the frame, what each photo but the first is harmed by, and a hard light from one side. The first five stand on papers of several colors. */
 const OPENED: readonly (readonly [Kind, string, Rgb, readonly [number, number], readonly Harm[], Cast?])[] = [
   ['backdrop', 'neutral', [246, 246, 246], [1500, 1200], paper([214, 230, 216], [216, 217, 218], 0.34, [238, 222, 212], [232, 232, 232])],
   ['backdrop', 'kitchen', [224, 233, 226], [1500, 1500], paper([238, 238, 237], 0.3, [214, 214, 215], [226, 226, 225], [212, 224, 240]), SHINE],
@@ -225,7 +212,6 @@ export function matchCases(): Case[] {
     for (const kind of KINDS) for (const harms of HARMS[kind]) {
       const mixed = next % 3 === 1;
       const looks = mixed ? MIXED[half][mixedNext++ % MIXED[half].length]! : same(SAME[half][sameNext++ % SAME[half].length]!);
-      // The other half gets the same amounts in another order.
       const order = half === 'work' || kind === 'a stranger' ? harms : [...harms.slice(2), ...harms.slice(0, 2)];
       const [width, height] = next % 10 === 4 ? [6000, 4000] : FRAMES[next % FRAMES.length]!;
       const shots = looks.map((look, i): Shot => kind === 'a stranger' && i === 3

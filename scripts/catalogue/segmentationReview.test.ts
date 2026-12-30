@@ -28,7 +28,6 @@ it('records room-scene evidence alongside an existing person cutout hold', () =>
     segmentationStatus: 'uncertain', segmentationReason: 'subject-matte-needs-check',
     holdReason: LIFESTYLE_SOURCE_HOLD,
   });
-  // A table and a wall are no scene: without a person the photo stays held, for its ground.
   expect(reviewCatalogueSegmentation({ ...room, hasPerson: false, busyScene: { variedBackdrop: true, contrastFrameContact: null, studioBorder: false } }))
     .toMatchObject({ segmentationStatus: 'uncertain', holdReason: GROUND_NOT_PLAIN_HOLD });
   expect(reviewCatalogueSegmentation({ ...room, method: 'plain-background', hasSweep: true }))

@@ -41,11 +41,9 @@ function paintedPng(width: number, height: number, paint: (x: number, y: number)
   return encodeRgba8Png({ width, height, data });
 }
 
-/** A logo file with transparent padding around its ink, as exported from most design tools. */
 const paddedTransparentLogo = () => paintedPng(400, 100, (x, y) =>
   x >= 121 && x < 279 && y >= 30 && y < 70 ? [18, 40, 120, 255] : [0, 0, 0, 0]);
 
-/** Applies the created Look's logo through the saved-look runner and returns the first 1000 × 1000 result. */
 async function renderCreatedLogo(look: string, input: string, out: string, brandMarks: 'auto' | 'off' = 'auto') {
   const created = JSON.parse(await readFile(look, 'utf8')) as { artifact: { logos: unknown } };
   const base = await localMethodFixture();
@@ -123,7 +121,6 @@ function spawnMethodCli(args: readonly string[], settings?: string) {
   });
 }
 
-/** Counts in-process CLI runs, so a test can show the fast path executed rather than a spawn. */
 let inProcessCliRuns = 0;
 let cliTurn: Promise<unknown> = Promise.resolve();
 

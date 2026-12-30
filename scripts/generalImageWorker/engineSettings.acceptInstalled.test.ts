@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-// Where a tool is looked for when no path is set: a folder of this test, never a tool installed on this computer.
 const usual = vi.hoisted(() => ({ folder: `${(process.env.TMPDIR ?? '/tmp').replace(/\/$/, '')}/gia-usual-${String(process.pid)}-${String(Date.now())}` }));
 vi.mock('./agyCliProcess', async original => ({ ...await original<typeof import('./agyCliProcess')>(), AGY_CLI_DEFAULT_EXECUTABLE: `${usual.folder}/agy` }));
 vi.mock('./codexCliProcess', async original => ({ ...await original<typeof import('./codexCliProcess')>(), CODEX_CLI_DEFAULT_EXECUTABLE: `${usual.folder}/codex` }));
@@ -20,8 +19,6 @@ import {
 } from './engineSettings';
 import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration, generalImageLauncherRestart } from './launcherBackend';
 
-// Each row starts an engine the way engine.ts does, reads the refusal, takes the command the page would copy, and starts
-// again with exactly that command's flags. The tools are stand-ins that only answer --version.
 let root = '';
 const tool = (name: string) => join(root, name);
 beforeAll(async () => {
@@ -36,7 +33,6 @@ const OLD = `5:${'0'.repeat(64)}:0.9`;
 const OLD_CLAUDE = `5:${'0'.repeat(64)}`;
 const commandFlags = (command: string) => (command.split(' -- ')[1] ?? '').split(' ').filter(Boolean).map(part => part.replace(/^'|'$/g, ''));
 
-/** Offline launcher ports: never runs Docker or touches real keys. */
 function testPorts(keys: Readonly<{ hasGeminiKey: boolean; hasOpenAIKey: boolean }> = { hasGeminiKey: true, hasOpenAIKey: true }, extra?: Partial<EngineDoctorPorts>): EngineDoctorPorts {
   return {
     exists: path => access(path).then(() => true, () => false),
@@ -52,7 +48,6 @@ function testPorts(keys: Readonly<{ hasGeminiKey: boolean; hasOpenAIKey: boolean
   };
 }
 
-/** What a start hands the restart comparison. Once it is handed over, the live ports refuse to answer: only the record may be read. */
 async function launched(typed: readonly string[], activeSaved: EngineSettings, usualSaved: EngineSettings, live: EngineDoctorPorts, resolveProfile = installedPlannerProfile) {
   let over = false;
   const late: string[] = [];
@@ -92,7 +87,6 @@ async function startWith(
   try {
     await whileRunning?.();
     const status = await backend.status(new AbortController().signal);
-    // As the page reads it: the service adds what a copied command does with typed settings.
     const problem = status.engineProblem && parseGeneralImageEngineProblemHeader(formatGeneralImageEngineProblemHeader({ ...status.engineProblem, ...generalImageLauncherRestart(started) }));
     return { status: { ...status, engineProblem: problem }, configuration };
   } finally { await backend.close?.(); }
@@ -136,10 +130,8 @@ describe('the start command copied for an engine set to one fixed version', () =
   });
 
   it('offers no command when it could change the other side, or when the saved settings are not what is running', async () => {
-    // A reviewing codex without its own pin would follow an installed planner.
     const both: EngineSettings = { 'planner-provider': 'agy-cli', 'planner-executable': tool('agy'), 'planner-executable-profile': OLD, 'critic-provider': 'codex-cli', 'critic-executable': tool('codex') };
     expect((await start([], both)).status.engineProblem).toEqual({ kind: 'cli-not-accepted', tool: 'agy-cli' });
-    // With its own pin it does not.
     const pinnedBoth = { ...both, 'critic-executable-profile': OLD };
     expect(await acceptInstalledSides((await launched([], pinnedBoth, pinnedBoth, testPorts())).input)).toEqual(['planner', 'critic']);
     // Typed once and never saved: the copied command would start another engine.
@@ -168,7 +160,6 @@ describe('the start command copied for an engine set to one fixed version', () =
     let offered = 0, sameTool = 0;
     for (const { saved, planner, critic } of cases) {
       const name = JSON.stringify(saved).replaceAll(root, '');
-      // A second Claude needs a path; without one no engine runs, so no page asks.
       const before = await start([], saved).catch((error: unknown) => { expect(String(error), name).toContain('needs --'); return null; });
       const problem = before?.status.engineProblem;
       if (problem?.kind !== 'cli-not-accepted') continue;
@@ -178,7 +169,6 @@ describe('the start command copied for an engine set to one fixed version', () =
       offered += 1; if (planner === critic) sameTool += 1;
       const after = await start(commandFlags(copied(problem)!), saved).catch((error: unknown) => { throw new Error(`${name}: ${String(error)}`); });
       expect(after.status.engineProblem?.kind === 'cli-not-accepted' && after.status.engineProblem.pin === problem.pin, name).toBe(false);
-      // What the page may offer next follows from what was typed, so it differs too.
       const others = (configuration: object) => ({ ...configuration, acceptInstalled: null, [`${problem.pin!}ExecutableProfile`]: null });
       expect(others(after.configuration), name).toEqual(others(before!.configuration));
     }
@@ -204,7 +194,6 @@ describe('the start command copied for an engine set to one fixed version', () =
     };
     const good = await start(tool('agy'));
     expect(good.setup).toMatchObject({ plannerProvider: 'claude-cli', imageProvider: 'agy', imageCost: 1, agyImageChoiceFile: '/nonexistent/engine-preferences.json', agyImageExecutable: tool('agy'), agyImageExecutableProfile: { versionLine: '1.0.0', followsInstall: true } });
-    // The stand-in calls itself 1.0.0, which was never tried: the start says so by name, and the image service refuses it.
     expect(good.notes.at(-1)).toBe('Antigravity 1.0.0 hasn’t been checked with this app, so it can’t make pictures here. Checked versions: 1.6.4.');
     expect(good.detail).toMatch(/your own Antigravity plan\. This app charges nothing for it and cannot see whether Google counts it/u);
     expect(good.detail).not.toMatch(/not billed|free/iu);
@@ -212,7 +201,6 @@ describe('the start command copied for an engine set to one fixed version', () =
     expect(bad.setup).toMatchObject({ imageProvider: 'agy', agyImageExecutable: tool('no-such-agy') });
     expect(bad.setup).not.toHaveProperty('agyImageExecutableProfile');
     expect(bad.notes.at(-1)).toMatch(/could not be checked/u);
-    // Another image service, or none, never carries it.
     for (const other of [['--image-provider', 'none'], ['--image-provider', 'gemini'], ['--image-providers', 'gemini,openai']]) expect(mergeEngineSettings(other, saved(tool('agy'))).join(' ')).not.toContain('--agy-image');
   });
 
@@ -238,7 +226,6 @@ describe('the start command copied for an engine set to one fixed version', () =
     const after = await start(commandFlags(command!), saved);
     expect(after.status.engineProblem).toBeUndefined();
     expect([after.configuration.reasoningEffort, after.configuration.plannerTurnTimeoutSec]).toEqual([before.configuration.reasoningEffort, before.configuration.plannerTurnTimeoutSec]);
-    // A spending limit comes only from the saved settings, and images turned off for this start stay off.
     expect(command).not.toMatch(/cost|gemini|openai|docker/);
     expect(after.configuration.imageCost).toBe(typed.includes('none' as never) ? null : 1_500_000);
     const plain = engineProblemSentence({ kind: 'cli-not-accepted', tool: 'agy-cli', pin: 'planner' }, { desktop: false });
@@ -246,13 +233,11 @@ describe('the start command copied for an engine set to one fixed version', () =
     expect(engineProblemSentence(problem, { desktop: true })).toBe(plain);
   });
 
-  // Money: turning images off for one start must survive the command either button copies, and a changed image limit refuses a command.
   it.each(['Copy Start Command', 'Copy Restart Command'])('%s keeps images off when they were turned off for this start, and refuses a changed image limit', async label => {
     const path = tool('agy-updated'), restarts = label === 'Copy Restart Command';
     await place(path);
     const saved: EngineSettings = { 'planner-provider': 'agy-cli', 'planner-executable': path, ...(restarts ? { 'planner-executable-profile': 'installed' } : {}), 'image-provider': 'gemini', 'image-cost-micros': '1500000' };
     const update = restarts ? () => writeFile(path, '#!/bin/sh\necho 2.0.0\n') : undefined;
-    // Images turned off for this start: carried and stays off.
     const offBefore = await start(['--image-provider', 'none', '--planner-turn-timeout-sec', '60', '--critic-reasoning-effort', 'low'], saved, update);
     const offProblem = offBefore.status.engineProblem!;
     expect(offProblem.kind).toBe(restarts ? 'cli-updated' : 'cli-not-accepted');
@@ -262,7 +247,6 @@ describe('the start command copied for an engine set to one fixed version', () =
     expect(offCommand).not.toMatch(/cost|gemini|openai/);
     expect([offAfter.configuration.reasoningEffort, offAfter.configuration.plannerTurnTimeoutSec]).toEqual([{ critic: 'low' }, 60]);
     expect(offProblem.omits).toBeUndefined();
-    // Image limit changed on the command line (either higher or lower than saved): no command offered.
     for (const cost of ['1700000', '1000000']) {
       if (restarts) await place(path);
       const changed = await start(['--image-provider', 'gemini', '--image-cost-micros', cost, '--planner-turn-timeout-sec', '60'], saved, update);
@@ -291,7 +275,6 @@ describe('the start command copied for an engine set to one fixed version', () =
     expect(await restart(['--planner-executable-profile', 'installed'], agy)).toEqual({ carry: 'planner-executable-profile:installed' });
     expect(await restart(['--planner-provider', 'agy-cli', '--planner-executable', tool('agy'), '--planner-executable-profile', 'installed', '--routine-reasoning-effort', 'max', '--planner-turn-timeout-sec', '60', '--image-provider', 'none'], { 'planner-provider': 'gemini' }))
       .toEqual({ omits: 'models' });
-    // The raw worker reads no settings file, so a start with the saved ones could be any engine.
     expect(generalImageLauncherRestart(['--planner-provider', 'agy-cli'])).toEqual({ omits: 'models' });
   });
 
@@ -311,7 +294,6 @@ describe('the start command copied for an engine set to one fixed version', () =
     for (const pin of ['planner', 'critic', undefined] as const) expect(engineProblemFix({ kind: 'cli-not-accepted', tool: 'agy-cli', checked: true, ...(pin ? { pin } : {}) }, { desktop: true, now: 0 })).toEqual([]);
   });
 
-  // Reviewer round-3b attacks (review-3-agy-neon.report.md)
   it('review-3b #1: alternate settings file with images off never turns usual-file paid images back on', async () => {
     const agy = tool('agy-r3b-1');
     await place(agy);
@@ -352,9 +334,7 @@ describe('the start command copied for an engine set to one fixed version', () =
     expect(copied(problem)).toBeNull();
   });
 
-  // Property over every setting and saved value the launcher accepts, plus a second settings file (GIMPSHOP_ENGINE_SETTINGS).
   it('property: across every launcher setting, saved value, and second settings file, every offered command resolves to the same setup under the rules, never spends more, and never loosens a pin', async () => {
-    // Fast deterministic resolver so hundreds of setups run offline without spawning any real CLI or Docker.
     const fakeProfile = async (provider: string, executable: string) => {
       const tag = executable.split('/').at(-1) ?? 'bin';
       const bytes = 100 + tag.length;
@@ -397,7 +377,6 @@ describe('the start command copied for an engine set to one fixed version', () =
     const noKeys = { hasGeminiKey: false, hasOpenAIKey: false };
     const openaiOnly = { hasGeminiKey: false, hasOpenAIKey: true };
 
-    // 1. Every carried setting (timeout, efforts, installed profiles, image-provider:none) over saved values.
     const carriedEntries: readonly (readonly [string, string, readonly (string | undefined)[], EngineSettings])[] = [
       ['planner-turn-timeout-sec', '60', [undefined, '60', '300', '900'], agyBase],
       ['planner-turn-timeout-sec', '900', [undefined, '60'], splitBase],
@@ -422,7 +401,6 @@ describe('the start command copied for an engine set to one fixed version', () =
       }
     }
 
-    // 2. Every non-carried setting in both directions (typed over saved, AND in usualSaved while absent from activeSaved via GIMPSHOP_ENGINE_SETTINGS).
     const settingsUnderTest: readonly (readonly [string, readonly string[], EngineSettings, EngineSettings])[] = [
       ['planner-provider', ['--planner-provider', 'claude-cli', '--planner-executable', tool('claude')], agyBase, { 'planner-provider': 'claude-cli', 'planner-executable': tool('claude') }],
       ['planner-executable', ['--planner-executable', tool('agy2')], agyBase, { ...agyBase, 'planner-executable': tool('agy2') }],
@@ -461,14 +439,10 @@ describe('the start command copied for an engine set to one fixed version', () =
       ['unknown extra flag', ['--future-setting', 'yes'], agyBase, agyBase],
     ];
     for (const [label, typed, base, alt] of settingsUnderTest) {
-      // Typed on command line over base saved file.
       cases.push({ label: `typed: ${label}`, typed, activeSaved: base, usualSaved: base, keys: bothKeys, sessionInstalled: label === 'credential-source' });
-      // GIMPSHOP_ENGINE_SETTINGS: active = alt, usual = base (active has extra setting).
       cases.push({ label: `alt-has: ${label}`, typed: [], activeSaved: alt, usualSaved: base, keys: bothKeys, sessionInstalled: label === 'credential-source' });
-      // GIMPSHOP_ENGINE_SETTINGS: active = base, usual = alt (usual has extra setting!).
       cases.push({ label: `usual-has: ${label}`, typed: [], activeSaved: base, usualSaved: alt, keys: bothKeys, sessionInstalled: label === 'credential-source' });
     }
-    // Second settings file with missing keys (Attack #1 class) and partial keys (openai-only vs automatic gemini,openai).
     cases.push({
       label: 'alt no-images no-keys vs usual paid gemini + effort + timeout',
       typed: [],
@@ -507,12 +481,10 @@ describe('the start command copied for an engine set to one fixed version', () =
         const pinSides: readonly (('planner' | 'critic') | undefined)[] = kind === 'cli-not-accepted' ? (acceptSides.length ? acceptSides : [undefined]) : [undefined];
         for (const pin of pinSides) {
           const problem = { kind, tool: 'agy-cli' as const, ...(pin ? { pin } : {}), ...restart };
-          // Round-trip through the real header format/parser so any malformed carry/omits fails immediately.
           const roundTripped = parseGeneralImageEngineProblemHeader(formatGeneralImageEngineProblemHeader(problem));
           expect(roundTripped, `${spec.label} (${kind})`).toEqual(problem);
           const command = copied(roundTripped);
           const sentence = engineProblemSentence(roundTripped!, { desktop: false });
-          // Never put a key, path or secret in a command or message.
           for (const text of [sentence, ...(command ? [command] : [])]) {
             expect(text, spec.label).not.toContain(root);
             expect(text, spec.label).not.toMatch(/sk-test-secret|AIza-test-secret|session-secret/);
@@ -528,14 +500,11 @@ describe('the start command copied for an engine set to one fixed version', () =
           const acceptedKey = pin === 'planner' ? 'plannerExecutableProfile' : pin === 'critic' ? 'criticExecutableProfile' : null;
           const diff = compareResolvedSetups(running, after, acceptedKey ? new Set([acceptedKey]) : new Set());
 
-          // Rule 2: every 'same' key matches in both directions.
           expect(diff.sameDiffer, `${spec.label} (${kind}/${String(pin)})`).toEqual([]);
-          // Rule 2: any differing 'may-differ' key is announced in the message.
           if (diff.mayDiffer.length > 0) {
             expect(problem.omits, `${spec.label} (${kind})`).toBe('other');
             expect(sentence, `${spec.label} (${kind})`).toContain('leaves out');
           }
-          // Spending invariant: never able to spend more, even if all keys become available later.
           if (running.imageCost === null) {
             expect(after.imageCost, `${spec.label} (${kind})`).toBeNull();
             expect(afterWithKeys.imageCost, `${spec.label} (${kind})`).toBeNull();
@@ -559,7 +528,6 @@ describe('the start command copied for an engine set to one fixed version', () =
     }
     expect(checkedCommands).toBeGreaterThan(80);
     expect(refusedCommands).toBeGreaterThan(80);
-    // Sanity check: every key of RESOLVED_SETUP_RULES has one of the three rules.
     expect(Object.values(RESOLVED_SETUP_RULES).every(rule => rule === 'same' || rule === 'may-differ' || rule === 'ignore')).toBe(true);
   }, 60_000);
 

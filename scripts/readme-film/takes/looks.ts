@@ -1,9 +1,7 @@
-// Looks and live adjustments on the mountain lake, and the README's first picture.
 import type { Stage } from '../stage';
 import { ASIDE, setField } from './hand';
 import type { Clip, Still, Take } from './types';
 
-/** Turns the wheel over the Adjust panel the way a hand does, in small steps. */
 async function scrollPanel(s: Stage, distance: number): Promise<void> {
   for (let step = 0; step < 10; step += 1) {
     await s.page.mouse.wheel(0, distance / 10);
@@ -14,18 +12,15 @@ async function scrollPanel(s: Stage, distance: number): Promise<void> {
 
 const look = (s: Stage, name: string) => s.role('button', new RegExp(`^Apply ${name}`));
 
-/** The peak, its reflection and the sliders. */
 const SLIDERS = { x: 440, y: 275, width: 840 };
 
 export const takes: Record<string, Take> = {
-  /** Looks change the photo as the pointer passes over them; then its colours follow two sliders. */
   looks: {
     scheme: 'dark',
     models: false,
     prepare: async (s) => {
       await s.openPhoto('alpine-lake');
       await s.idle();
-      // Four rows of looks in view, so the panel sits still while the pointer passes over them.
       await s.hover({ x: 1136, y: 640 }, 0);
       await scrollPanel(s, 130);
       await s.hover(await s.photo(0.86, 0.62), 0);
@@ -62,7 +57,6 @@ export const takes: Record<string, Take> = {
       await s.pause(1900);
     },
   },
-  /** A headline is typed over the evening lake, goes behind the mountain with one press on it, and rises from there. */
   peak: {
     scheme: 'dark',
     models: true,
@@ -102,7 +96,6 @@ export const takes: Record<string, Take> = {
       await s.page.getByText('The layer now stands behind it').first().waitFor({ timeout: 30_000 });
       await s.mark('behind');
       await s.pause(700);
-      // It rises from behind the mountain to where it stands in the first picture.
       await s.key('v');
       await s.hover(letter, 700);
       await s.pause(200);
@@ -121,7 +114,6 @@ export const takes: Record<string, Take> = {
   },
 };
 
-/** Types a value into a field in the bar of the tool in hand. */
 async function setNumber(s: Stage, label: string, value: number): Promise<void> {
   await s.click(s.role('spinbutton', label), 0);
   await s.key('Meta+a');
@@ -147,7 +139,6 @@ async function rename(s: Stage, layer: string, name: string): Promise<void> {
   await s.tidy();
 }
 
-/** Off camera: the lake graded to dusk with one slider and one curve, and white as the color for words. */
 async function evening(s: Stage): Promise<void> {
   await s.click(s.role('button', 'Add'), 0);
   await s.pause(500);
@@ -161,7 +152,6 @@ async function evening(s: Stage): Promise<void> {
   await s.drag([at(0.75, 0.25), at(0.75, 0.42)], 300);
   await s.drag([at(0.25, 0.8), at(0.25, 0.8)], 100);
   await s.tidy();
-  // White words: the text tool takes the foreground color.
   await s.click(s.role('button', /^Swap/), 0);
 }
 
@@ -186,7 +176,6 @@ async function addWords(s: Stage, words: Words): Promise<void> {
   await s.tidy();
 }
 
-/** Right-click on the words, Put Behind…, then a press on what stands in front. */
 async function putBehind(s: Stage, words: { x: number; y: number }, front: { x: number; y: number }): Promise<void> {
   await s.page.mouse.click(words.x, words.y, { button: 'right' });
   await s.click(s.role('menuitem', /^Put Behind/), 0);
@@ -198,7 +187,6 @@ async function putBehind(s: Stage, words: { x: number; y: number }, front: { x: 
 }
 
 export const stills: Record<string, Still> = {
-  /** The first picture of the README: a headline behind the peak, graded with one adjustment layer. */
   editor: {
     file: 'readme-editor-layers.jpg',
     models: true,
@@ -211,7 +199,6 @@ export const stills: Record<string, Still> = {
       await putBehind(s, await s.photo(0.15, 0.26), await s.photo(0.62, 0.42));
       await s.click(s.role('button', 'Collapse group'), 0);
       await s.click(s.anchor('layers-panel').getByText('Dusk', { exact: true }).first(), 0);
-      // The whole curve in view, from its channels down to its points: the Layers panel has room to spare.
       const divider = await s.point(s.page.getByRole('separator', { name: /^Resize panel groups/ }));
       await s.drag([divider, { x: divider.x, y: divider.y - 22 }], 300);
       await s.hover({ x: divider.x, y: 620 }, 0);
@@ -225,7 +212,6 @@ export const stills: Record<string, Still> = {
 
 export const clips: Record<string, Clip> = {
   looks: { file: 'clip-looks.webp', width: 1280, fps: 12, quality: 57, segments: [
-    // Hard cuts between views: a gliding camera costs a .webp more than everything else in it.
     { take: 'looks', from: 'start+0.2', to: 'chosen' },
     { take: 'looks', from: 'chosen', to: 'balance', seconds: 1.2 },
     { take: 'looks', from: 'balance+0.1', to: 'balanced', seconds: 1.9, view: SLIDERS },

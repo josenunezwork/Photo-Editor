@@ -1,6 +1,4 @@
 // @ts-check
-// The gate's production build records what it was built from, so `npm run pins -- --reuse-dist dist` can measure the
-// bundle baseline on the same bytes instead of running a second `vite build` on an identical tree.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, posix, resolve } from 'node:path';
@@ -54,7 +52,6 @@ export function viteConfigImports(root) {
  * @param {string} root @param {string[]} [extra] further inputs to include
  */
 export function buildInputDigest(root, extra = []) {
-  // The WASM modules that src imports by relative path.
   const native = filesBelow(root, 'native', 1).filter(file => file.endsWith('.wasm'));
   const files = [...native, ...readdirSync(root).filter(name => ROOT_INPUTS.test(name)), ...INPUT_FOLDERS.flatMap(folder => filesBelow(root, folder)), ...viteConfigImports(root), ...extra];
   const hash = createHash('sha256');

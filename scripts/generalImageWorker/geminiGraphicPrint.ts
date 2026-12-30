@@ -17,20 +17,14 @@ import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImagePixels, GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 
-/** The request shape that means "print the approved graphic into this outline"; nothing else sends a reference with a crop. */
 export function isGeminiGraphicPrintRequest(request: GeneralImageServiceRequest): boolean {
   return isGraphicPrintServiceShape(request);
 }
 
-/**
- * The graphic's share of the price quote, as input tokens: 258 per 768 px tile, counted twice like the carriers. The
- * regional quote adds text bytes one for one as tokens, so the caller adds this to the prompt's byte count.
- */
 export function geminiGraphicReferenceTokens(width: number, height: number): number {
   return 2 * Math.ceil(width / 768) * Math.ceil(height / 768) * 258;
 }
 
-/** The approved graphic as an opaque PNG on white paper, which is how the route's measured requests showed it. */
 export function geminiGraphicReferencePng(asset: GeneralImagePixels): string | null {
   const rgba = decodeGeneralImagePixels(asset);
   if (!rgba) return null;
@@ -44,7 +38,6 @@ export function geminiGraphicReferencePng(asset: GeneralImagePixels): string | n
   return png;
 }
 
-/** The mask as sent: white exactly where the device may write, black elsewhere, opaque. Returns the editable count. */
 export function geminiGraphicMaskPlane(mask: Uint8Array, width: number, height: number): { rgba: Uint8Array; editablePixels: number } {
   const pixels = width * height;
   if (mask.length !== pixels * 4) throw new Error('Graphic print mask dimensions are invalid.');
@@ -82,25 +75,16 @@ export function geminiGraphicPrintInput(options: {
 }
 
 export interface GeminiGraphicPrintComposition {
-  /** Paid ink in the ring just outside the outline, as a share of the placement's ink (see `inkOutsideMask`). */
   readonly outsideInk: number;
-  /** True when that share is over the route's limit: the print is larger than its outline and would be clipped. */
   readonly spilled: boolean;
-  /** The window with the reply inside the mask and the source everywhere else; null when spilled. */
   readonly window: Uint8Array | null;
   readonly writtenPixels: number;
 }
 
-/**
- * Puts the reply into its window: reply pixels where the mask is editable, source bytes everywhere else. The ring
- * outside the outline is only read, to refuse a print that outgrew it. All planes are on the window grid.
- */
 export function composeGeminiGraphicPrint(input: {
   readonly source: Uint8Array;
   readonly reply: Uint8Array;
-  /** RGBA mask; alpha above zero is editable. */
   readonly mask: Uint8Array;
-  /** One byte per pixel; nonzero is the on-device placement's ink. */
   readonly ink: Uint8Array;
   readonly width: number;
   readonly height: number;
@@ -127,7 +111,6 @@ export function composeGeminiGraphicPrint(input: {
   return { outsideInk, spilled: false, window, writtenPixels };
 }
 
-/** Copies a composed window back onto a copy of the full source at the window's own position. */
 export function placeGeminiGraphicWindow(
   source: Uint8Array, sourceWidth: number, window: Uint8Array, rect: Readonly<{ x: number; y: number; width: number; height: number }>,
 ): Uint8Array {

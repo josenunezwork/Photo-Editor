@@ -19,11 +19,9 @@ Nothing is written into RUN before --keep or --leave. --missing and --left-over 
 const ACTS = ['--number', '--box', '--add', '--remove', '--back', '--finish', '--keep', '--leave', '--undo'] as const;
 const SWITCHES = ['--back', '--finish', '--keep', '--undo', '--person'], VALUES = ['--out', '--photo', '--pictures', '--number', '--box', '--add', '--remove', '--leave', '--missing', '--left-over', '--reviewer', '--owner-said'];
 
-/** Numbers from 0 to 100, as shares of the photo. */
 function shares(text: string, count: number, flag: string): number[] {
   const values = text.split(',').map(part => part.trim() === '' ? NaN : Number(part));
   if (values.length !== count || values.some(value => !(value >= 0 && value <= 100))) throw new Error(`${flag} takes ${count} numbers from 0 to 100, percent of the photo's width and height.`);
-  // Programs also write shares of one. Nobody means a place within the first percent of both sides.
   return values.every(value => value <= 1) ? values : values.map(value => value / 100);
 }
 export function readGesture(flag: string, text: string): ShowGesture {
@@ -41,7 +39,6 @@ export function readGesture(flag: string, text: string): ShowGesture {
   const [x, y] = shares(text, 2, flag) as [number, number];
   return { kind, at: { x, y } };
 }
-/** Only these answers say that nothing is wrong: a doubt, or an answer that is not understood, leaves the photo to a person. */
 export const isNothing = (answer: string): boolean => /^(?:nothing|none|no)\.?$/iu.test(answer.trim());
 export const doubtOf = (missing: string, leftOver: string): string | null =>
   !isNothing(missing) ? `Something of the product may be missing: ${missing.trim()}` : !isNothing(leftOver) ? `Something that is not the product may be left: ${leftOver.trim()}` : null;

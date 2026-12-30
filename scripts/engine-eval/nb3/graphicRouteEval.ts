@@ -1,15 +1,4 @@
-/**
- * Live evaluation of the add-a-graphic route (`graphicPrintRoute.ts`) on generated demo photos. Eval only.
- *
- *   prepare <root> <probe-graphic-dir> [--arms tight:0.1,loose:0.3] [--graphics kite,fern] [--repeats 3] [--cap 6]
- *     Local placement per product and graphic, the route's plan (surface check, mask, prompt), and
- *     <root>/<run>/job.json for nb3Client.ts. A refused surface produces no call.
- *   judge <root> <probe-graphic-dir> <run>
- *     Runs `judgeGraphicPrint` on every saved reply; writes <root>/<run>/results.json and per-case tiles
- *     (clean, local, raw reply, composite) under <root>/<run>/tiles/.
- *
- * Photos are the saved nb3 probe inputs (generated demo products); graphics are synthetic test marks.
- */
+// Usage: npx vite-node scripts/engine-eval/nb3/graphicRouteEval.ts -- prepare <root> <probe-graphic-dir> [--arms ...] [--graphics ...] [--repeats 3] [--cap 6] | judge <root> <probe-graphic-dir> <run>
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PNG } from 'pngjs';
@@ -34,7 +23,6 @@ function writePng(path: string, image: RgbaImage): void {
   writeFileSync(path, PNG.sync.write(png));
 }
 
-/** An opaque mark on white, unmixed per pixel as white plus the nearest of its known inks. */
 function logoWithAlpha(logo: RgbaImage, inks: readonly number[][]): RgbaImage {
   const data = new Uint8Array(logo.data.length);
   for (let i = 0; i < logo.width * logo.height; i++) {
@@ -60,7 +48,6 @@ function project(source: RgbaImage, asset: RgbaImage, box: Rect): { image: RgbaI
     { x: box.x, y: box.y }, { x: box.x + box.width, y: box.y },
     { x: box.x + box.width, y: box.y + box.height }, { x: box.x, y: box.y + box.height },
   ];
-  // Inset so the mask margin still lies inside the marked region.
   const corners = fitSurfaceArtwork(asset, boxCorners, Math.round(Math.min(box.width, box.height) * 0.08));
   if (!corners) return null;
   const placement = { kind: 'surface-quad', corners } as const;
@@ -184,7 +171,6 @@ function judge(args: string[]): void {
       const started = performance.now();
       const verdict = judgeGraphicPrint({ before: src, paid, localProjection: placed.image, inkAlpha: placed.ink, mask: plan.mask, region: c.box, inkColours: inks });
       const ms = Math.round(performance.now() - started);
-      // The pixel lock, counted: composite pixels outside the mask that differ from the original.
       let outsideChanged = 0;
       if (verdict.composite) for (let i = 0; i < plan.mask.length; i++) {
         if (plan.mask[i]) continue;

@@ -83,6 +83,6 @@ export function requestTargetRects(request: unknown): readonly GeneralImageInspe
     if (Array.isArray(value?.targetRects) && value.targetRects.length) return value.targetRects as GeneralImageInspectionRect[];
     const footprint = value?.repairInput?.footprint;
     if (footprint && footprint.kind === 'finding-scoped' && Array.isArray(footprint.boxes) && footprint.boxes.length) return footprint.boxes as GeneralImageInspectionRect[];
-  } catch { /* defensive read */ }
+  } catch {}
   return null;
 }

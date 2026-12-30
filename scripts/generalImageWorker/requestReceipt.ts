@@ -55,8 +55,6 @@ const active = new AsyncLocalStorage<Trace>();
 const workerSalt = randomUUID();
 
 export function workerRequestId(header: unknown): string {
-  // The caller's ID is derived, never copied into diagnostics. Equal IDs share a trace
-  // across the planner and sandbox on this worker without recording caller-supplied text.
   if (typeof header !== 'string' || !UUID_V4.test(header)) return randomUUID();
   return createHash('sha256').update(workerSalt).update(header).digest('hex').slice(0, 32);
 }

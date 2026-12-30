@@ -1,12 +1,10 @@
 import { Buffer } from 'node:buffer';
 import { formatGeneralImageProposalDiagnostic, proposalDiagnosticFromDetail } from '@/lib/automation/generalImage/proposalDiagnostic';
 
-/** Shared retry constants and validation-feedback wording for local CLI planner/critic adapters. */
-
 /** Abort a silent CLI turn after this many ms with zero output activity; distinct from the overall turn timeout so slow streaming models are never cut short. */
 export const CLI_PLANNER_INACTIVITY_TIMEOUT_MS = 120_000;
 
-/** What each closed contract path admits, longest prefix first; the text is fixed here, never read from the reply. */
+// Keep longest prefix first; hint text must stay static and never echo content from the model reply.
 const PATH_HINTS: readonly (readonly [string, string])[] = [
   ['proposal.intent.layerId', 'Each intent layerId must be the id of one of your pre or post layers, or "reframe" for the reframe.'],
   ['proposal.intent', 'Give at least one intent, each naming one of your layer ids or "reframe".'],
@@ -18,20 +16,13 @@ const PATH_HINTS: readonly (readonly [string, string])[] = [
   ['proposal.kind', 'Use a proposal kind the schema offers on this turn.'],
 ];
 
-/** The root refusal for a pick or part the request does not offer (proposalDiagnostic maps only that to proposal: invalid-value). */
 export const UNKNOWN_REFERENCE_HINT = 'Every pick or part you reference must be one of the numbered scene picks the request lists or one of your own query ids; do not invent ids.';
 
-/**
- * Formats the exact structural or capability refusal reason for a single in-turn retry prompt. When the reason projects
- * to a contract path (the closed diagnostic, field names only), the message also names that path, what it admits, and
- * asks for the same plan with only that field corrected, so the one retry is spent on the failing field.
- */
 export function formatInvalidProposalRetryMessage(role: 'planner' | 'critic', rawDetail: string | null | undefined): string {
   const detail = rawDetail?.trim() || 'The proposal did not match the output schema or request capabilities.';
   const base = `Your previous response was rejected by schema/contract validation: ${detail}. Return exactly one valid ${role} JSON object matching the output schema and allowed capabilities for this request.`;
   const diagnostic = rawDetail?.trim() ? proposalDiagnosticFromDetail(rawDetail.trim()) : null;
   if (diagnostic?.path === 'proposal' && diagnostic.reason === 'invalid-value') {
-    // Only an unknown pick or part projects to the bare root with invalid-value; the hint is fixed text, never the reply's id.
     return `${base} ${UNKNOWN_REFERENCE_HINT} Return the same ${role === 'planner' ? 'plan' : 'answer'} with only that reference corrected; keep everything else as it was.`;
   }
   if (!diagnostic || diagnostic.path === 'proposal') return base;
@@ -39,13 +30,11 @@ export function formatInvalidProposalRetryMessage(role: 'planner' | 'critic', ra
   return `${base} The failing field is ${formatGeneralImageProposalDiagnostic(diagnostic)}.${hint ? ` ${hint}` : ''} Return the same ${role === 'planner' ? 'plan' : 'answer'} with only that field corrected; keep everything else as it was.`;
 }
 
-/** Formats a short in-session format correction when a model turn emits prose or malformed JSON instead of one raw JSON object. */
 export function formatInvalidJsonRetryMessage(role: 'planner' | 'critic', compactSchemaReminder?: string): string {
   const lead = `Your previous reply could not be parsed as one raw JSON object. Return ONLY one raw JSON object {"proposal": ...} for this ${role} turn with no prose, no markdown fences, and no tool calls.`;
   return compactSchemaReminder ? `${lead}\n${compactSchemaReminder}` : lead;
 }
 
-/** Byte cap on the schema-derived reminder appended to a JSON-format retry. */
 export const CLI_PLANNER_SCHEMA_REMINDER_MAX_BYTES = 200;
 
 function schemaKinds(choice: unknown): readonly string[] {
@@ -58,11 +47,6 @@ function schemaKinds(choice: unknown): readonly string[] {
   return values.filter((value): value is string => typeof value === 'string');
 }
 
-/**
- * Names the top-level keys a reply needs (the schema's `required` list) and, while it fits, the `kind` values each
- * required object key admits, read from the request's own JSON Schema text; at most 200 UTF-8 bytes, or undefined when
- * the schema names no required key.
- */
 export function formatSchemaTopLevelReminder(schemaText: string): string | undefined {
   let schema: unknown;
   try { schema = JSON.parse(schemaText); } catch { return undefined; }

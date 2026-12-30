@@ -49,7 +49,6 @@ export async function openEditor(url: string, backend: Backend = 'metal') {
   } catch (error) { await close(); throw error; }
 }
 
-/** Local installed-face proof precedes loading the private comparison face. */
 export async function calibrate(page: Page, font: Buffer, strings: Array<{ text: string; size: number }>) {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('DOM.enable'); await cdp.send('CSS.enable');
@@ -118,7 +117,6 @@ export async function nativePixels(page: Page, layer: Layer): Promise<Buffer> {
   return Buffer.from(base64, 'base64');
 }
 
-/** Compare supplied and installed faces in the editor's actual rasterizer and backend. */
 export async function nativeTextCalibration(page: Page, font: Buffer, layer: Layer) {
   const result = await page.evaluate(async ({ layer, base64 }) => {
     const path = '/src/lib/text/text.ts';

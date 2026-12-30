@@ -16,13 +16,10 @@ import { formatGeneralImageMoney } from '@/lib/automation/generalImage/money';
 import type { GeneralImageSpendLedgerSnapshot } from '@/lib/automation/generalImage/types';
 import type { StandinJournalEntry } from './journal';
 
-/** What the page helper's `record()` returns (pageRun.ts); the agent writes it to page.json. */
 export interface StandinPageRecord {
   readonly version: 1;
   readonly origin: string;
-  /** The page's engine state when the record was taken; `replay` for the stand-in. */
   readonly engineState: string;
-  /** Whether the page showed the stand-in's own words (card line, spend line or chip tip) during the run. */
   readonly standInShown: boolean;
   readonly seed: Readonly<{
     mode: string;
@@ -30,21 +27,14 @@ export interface StandinPageRecord {
     heldRefIds: readonly string[];
     readyRefIds: readonly string[];
     reason: string;
-    /** Stand-in picture index (0-based) by ref id. */
     pictureIndex: Readonly<Record<string, number>>;
   }> | null;
-  /** The held photo the single Ask fix was made on (the first held one). */
   readonly keptRefId: string | null;
-  /** Wall-clock milliseconds of each press the report places journal entries against. */
   readonly marks: Readonly<{ approve?: number; release?: number; stop?: number; keepAll?: number }>;
-  /** The names the card listed under Show Names, as shown. */
   readonly cardNames: readonly string[] | null;
   readonly keepAll: Readonly<{ offered: boolean; enabled: boolean; changedRefIds: readonly string[] }> | null;
-  /** Money as the page wrote it: the card's spent line and the set's Reserved · Spent · Remaining line. */
   readonly spend: Readonly<{ card: string | null; setLine: string | null }>;
-  /** Assignment ids the page asked the engine's ledger about, read from the page's own request log. */
   readonly assignmentIds: readonly string[];
-  /** Page errors the driver recorded. */
   readonly errors: readonly string[];
 }
 
@@ -71,7 +61,6 @@ export interface FlowReport {
   readonly sentAfterStop: FlowNumber;
   readonly keptByBulkKeep: FlowNumber;
   readonly spend: FlowSpend;
-  /** Further checks: each must hold for the run to pass. */
   readonly checks: readonly Readonly<{ name: string; ok: boolean; detail: string }>[];
   readonly maxInFlight: number;
   readonly sentTotal: number;
@@ -79,13 +68,11 @@ export interface FlowReport {
 
 const STANDIN_NAME = /standin-(\d{2,})/i;
 
-/** The picture index a shown name carries (`standin-07` is index 6), or null. */
 export function pictureIndexOfName(name: string): number | null {
   const match = STANDIN_NAME.exec(name);
   return match ? Number(match[1]) - 1 : null;
 }
 
-/** The first dollar amount in a line of page text, as written (`$0.033`), or null. */
 export function moneyIn(text: string | null, after?: RegExp): string | null {
   if (!text) return null;
   const from = after ? text.search(after) : 0;
@@ -93,7 +80,6 @@ export function moneyIn(text: string | null, after?: RegExp): string | null {
   return /\$\d[\d,]*(?:\.\d+)?/.exec(text.slice(from))?.[0] ?? null;
 }
 
-/** The page's spent figure: the set's line (`Spent $x`) when present, else the card's (`$x spent`). */
 export function pageSpent(spend: StandinPageRecord['spend']): string | null {
   return moneyIn(spend.setLine, /Spent\s/) ?? moneyIn(spend.card);
 }
@@ -115,7 +101,6 @@ export function computeFlowReport(
   const { approve, release, stop, keepAll } = page.marks;
   const sent = journal.filter(entry => entry.sent);
 
-  // 1. Names on the card: exactly the held photos other than the one fixed by hand.
   const held = page.seed?.heldRefIds ?? [];
   const indexOf = (refId: string) => page.seed?.pictureIndex[refId] ?? null;
   const expectedIndices = held.filter(refId => refId !== page.keptRefId).map(indexOf).filter((index): index is number => index !== null).sort((a, b) => a - b);
@@ -130,19 +115,16 @@ export function computeFlowReport(
     ok: namedCount === expectedIndices.length && sameSet && expectedIndices.length > 0,
   };
 
-  // 2 and 3. Sends placed against the presses.
   const beforeRelease = approve === undefined || release === undefined ? null : sentIn(journal, approve, release).length;
   const sentBeforeRelease = number('sent before release', beforeRelease, 1, release === undefined ? 'release was not pressed' : `${String(beforeRelease)} sent between approve and release`);
   const afterStop = stop === undefined ? null : sent.filter(entry => entry.t > stop).length;
   const inFlightAtStop = stop === undefined ? 0 : sent.filter(entry => entry.t <= stop && (approve === undefined || entry.t >= approve)).length;
   const sentAfterStop = number('sent after Stop', afterStop, 0, stop === undefined ? 'Stop was not pressed' : `${inFlightAtStop.toString()} group photos sent before Stop`);
 
-  // 4. Bulk Keep never takes an engine result.
   const bulk = page.keepAll;
   const keptByBulkKeep = number('engine results taken by Keep All', bulk === null ? null : bulk.changedRefIds.length, 0,
     bulk === null ? 'Keep All was not tried' : !bulk.offered ? 'not offered' : !bulk.enabled ? 'offered but disabled' : `pressed at ${String(keepAll)}`);
 
-  // 5. Money: the page, the journal and the ledger, as the page formats it.
   const taskIds = new Set(ledgers.flatMap(ledger => ledger.calls.map(call => call.taskId)));
   const journalMicros = taskIds.size > 0
     ? journal.filter(entry => taskIds.has(entry.taskId)).reduce((sum, entry) => sum + entry.reportedMicros, 0)

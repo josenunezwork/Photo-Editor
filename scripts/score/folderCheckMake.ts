@@ -1,11 +1,9 @@
-/** Makes the pictures of `folderCheckCases.ts`. Every fault is arithmetic in linear light on the good photo at its own size. */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { decodeSourceSrgb } from '../marketplaceBatch/decode';
 import { encodeOutput } from '../marketplaceBatch/exportImage';
 import { dealIntoFolders, folderCheckCases, type Case, type Fault, type Half } from './folderCheckCases';
 
-/** Linear light, three numbers a pixel. */
 interface Light { readonly width: number; readonly height: number; readonly rgb: Float32Array }
 const LINEAR = Float32Array.from({ length: 256 }, (_, v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
 const byte = (v: number) => { const c = Math.max(0, Math.min(1, v)); return Math.round(255 * (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055)); };
@@ -21,7 +19,6 @@ function bytesOf({ width, height, rgb }: Light, quality = 92): Uint8Array {
   return encodeOutput(rgba, width, height, 'jpeg', quality).bytes;
 }
 
-/** Mean over the places `spots` round each pixel; row runs keep a wide disk quick. */
 function smear({ width, height, rgb }: Light, spots: readonly (readonly [dx: number, dy: number, weight: number])[]): Light {
   const out = new Float32Array(rgb.length), all = spots.reduce((sum, [, , weight]) => sum + weight, 0);
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
@@ -35,7 +32,6 @@ function smear({ width, height, rgb }: Light, spots: readonly (readonly [dx: num
   }
   return { width, height, rgb: out };
 }
-/** How much of each pixel a disk of this radius, or a line of this length at 20 degrees, covers: 8 by 8 places in a pixel. */
 function spotsOf(radius: number, length: number): (readonly [number, number, number])[] {
   const found = new Map<string, [number, number, number]>(), add = (x: number, y: number) => {
     const dx = Math.round(x), dy = Math.round(y), key = `${String(dx)} ${String(dy)}`, spot = found.get(key) ?? [dx, dy, 0];
@@ -46,7 +42,6 @@ function spotsOf(radius: number, length: number): (readonly [number, number, num
   return [...found.values()];
 }
 
-/** Picture of `width` by `height` whose pixel comes from `from`, four by four neighbors (Catmull-Rom). */
 function redraw(photo: Light, width: number, height: number, from: (x: number, y: number) => readonly [number, number]): Light {
   const rgb = new Float32Array(width * height * 3), weights = (t: number) => [((2 - t) * t - 1) * t / 2, ((3 * t - 5) * t * t + 2) / 2, ((4 - 3 * t) * t + 1) * t / 2, (t - 1) * t * t / 2];
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
@@ -64,7 +59,6 @@ function turned(photo: Light, degrees: number): Light {
   const w = Math.floor(width * scale), h = Math.floor(height * scale);
   return redraw(photo, w, h, (x, y) => { const dx = x - w / 2, dy = y - h / 2; return [width / 2 + c * dx + s * dy, height / 2 - s * dx + c * dy]; });
 }
-/** Each new pixel is the mean of the old ones under it. */
 function shrunk(photo: Light, long: number): Light {
   const by = Math.max(photo.width, photo.height) / long, width = Math.round(photo.width / by), height = Math.round(photo.height / by), rgb = new Float32Array(width * height * 3);
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
@@ -106,11 +100,9 @@ async function pageOf(kind: 'prices' | 'window'): Promise<Uint8Array> {
   } finally { await browser.close(); }
 }
 
-/** The work photos are up to 24 megapixels, on which a wide blur takes minutes: those are spoiled at this long side. */
 const WORK_LONG = 2400;
 
 export interface Made { readonly folder: string; readonly file: string; readonly case: Case }
-/** Writes the folders of one half under `out`; a picture that is there already is kept. `part` of `parts`: every so many only, to make them side by side. */
 export async function makeFolders(half: Half, photos: string, out: string, [part, parts]: readonly [number, number] = [0, 1]): Promise<Made[]> {
   const made: Made[] = [];
   let number = 0;

@@ -251,7 +251,6 @@ describe('paid carrier cassette replay check', () => {
     sharedDir = await mkdtemp(join(tmpdir(), 'paid-carrier-shared-'));
     entries = await generateBank(sharedDir);
     const shared = async (dir: string) => { await cp(sharedDir, dir, { recursive: true }); return entries; };
-    // pass, extra and missing replay the same cassettes with the real composition: it runs once per cassette for all three.
     const real = memoiseComposition(composePaidCarrierResult);
     const [pass, stricter, looser, extra, missing] = await Promise.all([
       runPaidCarrierCassetteReplayCheck({ generate: shared, compose: real.compose }),
@@ -273,7 +272,6 @@ describe('paid carrier cassette replay check', () => {
     expect(check.reason).toBeNull();
     expect(check.executed).toMatchObject({ acceptedCassettes: 8, refusedCassettes: 4 });
     expect(check.metrics).toMatchObject({ cassetteVerdictChanges: 0, replayPixelsChanged: 0, networkCalls: 0 });
-    // The real composition ran once per distinct cassette input across pass, extra and missing.
     expect(realComposeCalls).toBe(12);
   });
 
@@ -301,10 +299,6 @@ describe('paid carrier cassette replay check', () => {
 });
 
 describe('paidCarrierCassette', () => {
-// Synthetic only: a textured surface with a dark mark (the removal target) and, outside the mask, a light "bowl".
-// A fake paid service composes exactly like the Gemini adapter (same plane names and check record), wrapped in the real
-// archive writer, so the cassette on disk is the one a live run files. The replay must reproduce the recorded verdict,
-// checks and pixels offline, and report a change when the composition changes.
 const W = 192, H = 160;
 const FOCUS = { x: 16, y: 16, width: 160, height: 128 };
 const inMark = (x: number, y: number) => x >= 84 && x < 108 && y >= 68 && y < 92;
@@ -327,7 +321,6 @@ const softZone = new Uint8Array(W * H * 4);
 for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const p = (y * W + x) * 4; softZone[p] = inMark(x, y) ? 255 : 0; softZone[p + 3] = 255; }
 const pixels = (data: Uint8Array): GeneralImagePixels => encodeGeneralImagePixels(W, H, data)!;
 const focus: GeminiFocusWindow = { sourceWidth: W, sourceHeight: H, ...FOCUS, mapping: createGeminiFrameMapping(FOCUS.width, FOCUS.height, FOCUS.width * 2, FOCUS.height * 2)! };
-// Carriers on the focus-window grid: a clean return, and one that also erases the bowl outside the mask.
 const cleanCarrier = cropGeminiFocusWindow(raster((x, y) => inBowl(x, y) ? 230 : surface(x, y) + Math.round(2 * (hash(x, y, 7) - 0.5))), focus);
 
 const request = (withSoftZone: boolean): GeneralImageServiceRequest => ({
@@ -337,7 +330,6 @@ const request = (withSoftZone: boolean): GeneralImageServiceRequest => ({
   maxCostMicros: 500_000, cropOnly: true, patchKind: 'remove', ...(withSoftZone ? { softZone: pixels(softZone) } : {}),
 });
 
-/** The Gemini adapter's composition step, verbatim in shape: planes, then compose with a check trace, then the record. */
 function fakeGemini(carrier: Uint8Array) {
   return {
     status: async () => ({ available: true }),
@@ -389,7 +381,7 @@ it('replays a recorded accepted paid carrier offline with the same verdict, chec
   const fetchSpy = vi.spyOn(globalThis, 'fetch');
   const { root, call, accepted } = await record(cleanCarrier);
   expect(accepted).toBe(true);
-  expect(relative(process.cwd(), root).startsWith('..')).toBe(true); // cassettes never live in the repository
+  expect(relative(process.cwd(), root).startsWith('..')).toBe(true);
   expect((await readdir(call)).sort()).toEqual(['checks-0.json', 'plane-frame.png', 'plane-target-mask.png', 'plane-target-source.png', 'receipt.json',
     'replay-mask.png', 'replay-request.json', 'replay-result-0.png', 'replay-result.json', 'replay-soft-zone.png', 'replay-source.png']);
   expect(await findPaidCarrierCassettes(root)).toEqual([call]);
@@ -398,7 +390,7 @@ it('replays a recorded accepted paid carrier offline with the same verdict, chec
     fidelity: 'full', targetMatchesRequest: true, recorded: { verdict: 'accepted' }, replay: { verdict: 'accepted', outsideMaskChangedPixels: 0 },
     verdictChanged: false, rejectedCheckChanged: false, checkDeltas: [], pixels: { changedPixels: 0, maxChannelDelta: 0 }, networkCalls: 0,
   });
-  expect(report.replay.measurements?.softZoneRingSamples).toBeGreaterThan(0); // the soft zone travelled through the cassette
+  expect(report.replay.measurements?.softZoneRingSamples).toBeGreaterThan(0);
   expect(report.witness?.changed).toBe(false);
   expect(fetchSpy).not.toHaveBeenCalled();
 });

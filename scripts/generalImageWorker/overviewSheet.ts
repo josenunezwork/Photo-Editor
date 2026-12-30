@@ -1,11 +1,3 @@
-/**
- * Compact synchronous PNG overview builder for the Node general-image worker.
- *
- * Packs before/after pairs into one side-by-side overview sheet (at most 512 px wide for
- * downsampled photos, fitting a single OpenAI tile and keeping Claude/Gemini pixel area
- * modest) and packs multiple region overlays into one labeled grid sheet so planner and
- * critic turns start with a cheap overview and request 100% or 200% zoom crops on demand.
- */
 import { Buffer } from 'node:buffer';
 import { inflateSync } from 'node:zlib';
 import { GENERAL_IMAGE_PREVIEW_EDGE } from '@/lib/automation/generalImage/types';
@@ -95,7 +87,6 @@ function paethPredictor(a: number, b: number, c: number): number {
   return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
 }
 
-/** Synchronously decodes a standard 8-bit non-interlaced PNG data URL to RGBA8; returns null for non-PNG inputs. */
 export function decodePngDataUrlSync(dataUrl: string): DecodedRgbaImage | null {
   const prefix = 'data:image/png;base64,';
   if (!dataUrl.startsWith(prefix)) return null;
@@ -207,7 +198,6 @@ function encodePngDataUrl(width: number, height: number, data: Uint8Array): stri
   return `data:image/png;base64,${Buffer.from(png.buffer, png.byteOffset, png.byteLength).toString('base64')}`;
 }
 
-/** Area-averaged RGBA downsample that avoids aliasing on thin edges and text strokes. */
 function downsampleRgba(src: DecodedRgbaImage, dstWidth: number, dstHeight: number): Uint8Array {
   if (src.width === dstWidth && src.height === dstHeight) return src.data;
   const out = new Uint8Array(dstWidth * dstHeight * 4);
@@ -331,7 +321,6 @@ const beforeAfterMemo = new Map<string, BeforeAfterOverviewSheet | null>();
 const regionSheetMemo = new Map<string, RegionOverviewSheet | null>();
 const multiCandidateSheetMemo = new Map<string, MultiCandidateOverviewSheet | null>();
 
-/** Downsamples a single PNG preview to at most `maxEdge` on its longest side; returns null when already small or non-PNG. */
 export function downsampleOverviewPng(
   dataUrl: string,
   maxEdge = GENERAL_IMAGE_OVERVIEW_SINGLE_MAX_EDGE,
@@ -354,11 +343,6 @@ export function downsampleOverviewPng(
   }));
 }
 
-/**
- * Composites BEFORE (left) and AFTER (right) previews into one side-by-side overview sheet.
- * When `keepNative` is true and both images fit within `GENERAL_IMAGE_OVERVIEW_NATIVE_MAX_EDGE`,
- * pixels stay 1:1 native in the single sheet so small photos keep 100% evidence without a second turn.
- */
 export function buildBeforeAfterOverviewSheet(
   beforeDataUrl: string,
   afterDataUrl: string,
@@ -406,7 +390,6 @@ export function buildBeforeAfterOverviewSheet(
   }));
 }
 
-/** Packs 2..4 region overlay previews into one compact labeled grid sheet (<= 512 px wide). */
 export function buildRegionOverviewSheet(
   overlays: readonly Readonly<{ assetId: string; dataUrl: string }>[],
   maxCellEdge = GENERAL_IMAGE_OVERVIEW_PANEL_MAX_EDGE,
@@ -456,10 +439,6 @@ export function buildRegionOverviewSheet(
   }));
 }
 
-/**
- * Packs ORIG plus 2..3 candidate previews (labelled A, B, C) into ONE compact 2x2 contact sheet
- * (<= 512 px wide) so a single critic call can rank all K candidates before requesting top-2 crops.
- */
 export function buildMultiCandidateOverviewSheet(
   source: Readonly<{ assetId: string; dataUrl: string }>,
   candidates: readonly Readonly<{ label: 'A' | 'B' | 'C'; assetId: string; dataUrl: string }>[],

@@ -61,7 +61,6 @@ function decodeRefusalMessage(reason: string): string {
   return reason.replace(/^[a-z0-9-]+:\s*/i, '');
 }
 
-/** Loads PNG, JPEG, WebP, or TIFF as upright sRGB RGBA8 without a browser, preserving ICC and EXIF camera data. */
 export function loadHandImage(filePath: string): LoadedHandImage {
   assertAllowedPath(filePath);
   if (!existsSync(filePath)) throw new Error(`There is no file ${filePath}`);
@@ -128,7 +127,6 @@ export function loadHandImage(filePath: string): LoadedHandImage {
   throw new Error(decodeRefusalMessage(direct.reason));
 }
 
-/** Splices an ICC profile into a freshly encoded JPEG (after JFIF APP0 if present, chunked if large). */
 function embedJpegIcc(source: Uint8Array, profile: Uint8Array): Uint8Array {
   const total = Math.ceil(profile.length / MAX_ICC_CHUNK);
   if (total === 0 || total > 255) return source;
@@ -178,7 +176,6 @@ async function encodeWebpNode(data: Uint8Array | Uint8ClampedArray, width: numbe
   return encoded ?? encodeWebpLossless({ width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
 }
 
-/** Writes RGBA8 pixels as JPEG, PNG, WebP, or TIFF according to extension, keeping ICC profile and EXIF camera data. */
 export async function saveHandImage(
   filePath: string,
   width: number,
@@ -233,7 +230,6 @@ export async function saveHandImage(
   throw new Error(`Unsupported output format ${ext}. Use .jpg, .png, .webp, or .tif.`);
 }
 
-/** Straight-alpha Porter-Duff source-over onto a transparent RGBA buffer (for see-through `--paint` PNGs). */
 export function compositeTransparentPatches(
   width: number,
   height: number,

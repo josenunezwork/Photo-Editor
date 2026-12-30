@@ -7,10 +7,6 @@ import { afterAll, expect, it } from 'vitest';
 const roots: string[] = [];
 afterAll(async () => { await Promise.all(roots.map(root => rm(root, { recursive: true, force: true }))); });
 
-/**
- * Runs the real `releaseCli.ts` under vite-node with `./release` swapped for a stub whose run does `body`. The stub
- * prints a Prepare line and a Method line first, as the real release does, so the CLI has a last stage to name.
- */
 async function cli(body: string, args: string[] = ['--in', 'unused', '--out', 'unused']) {
   await mkdir('.tmp', { recursive: true });
   const root = resolve(await mkdtemp('.tmp/release-cli-unsettled-'));
@@ -57,7 +53,6 @@ it.concurrent('keeps the exit code a finished run chose', async () => {
   expect(clean.code, clean.stderr).toBe(0);
   for (const result of [held, clean]) {
     expect(result.stderr).not.toContain('stopped before finishing');
-    // The tap only reads stderr: the stub's progress lines and the summary arrive unchanged.
     expect(result.stderr).toContain('Method: 1 held original(s), 1 worker(s).\nstub summary\n');
   }
   expect(JSON.parse(held.stdout)).toEqual({ exitCode: 2 });

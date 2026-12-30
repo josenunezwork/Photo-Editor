@@ -1,4 +1,3 @@
-/** Synthetic scene recipes shared by the host and worker pixel audits. */
 import type { PixelRect, Rgb } from '@/lib/automation/generalImage/layerProgramTypes';
 import { attackGrid, sampleCell, type Grid, type NeighbourCase } from './neighbourAttackHarness';
 

@@ -1,4 +1,3 @@
-/** Exercise the checked-out host repair ladder on deterministic post-draft inputs. */
 import { devPhotosPath } from '@/test/devPhotos';
 import * as jpeg from 'jpeg-js';
 import { execFileSync } from 'node:child_process';
@@ -501,10 +500,6 @@ export async function loadDevelopmentContextFrame(
   return frame;
 }
 
-/**
- * Input-only deterministic provider mock: reads ONLY the dispatched carrier source and mask,
- * never the bank truth, bridging masked gaps in linear light from the unmasked surround.
- */
 export function synthesizeHonestSurgicalCarrier(source: Raster, mask: Raster): Raster {
   const { width, height } = source;
   if (mask.width !== width || mask.height !== height) {
@@ -578,7 +573,6 @@ export async function createHonestMockGeminiSurgicalContext(
     if (images.length < 2) {
       return new Response(JSON.stringify({ error: { code: 'invalid_argument', message: 'Expected source and mask PNGs.' } }), { status: 400 });
     }
-    // Regional sources are sent as opaque JPEG; masks stay PNG.
     const decodeImagePart = async (part: { mime_type?: string; data?: string }) => {
       const bytes = new Uint8Array(Buffer.from(part.data!, 'base64'));
       if (part.mime_type === 'image/jpeg') {
@@ -611,7 +605,6 @@ export async function createHonestMockGeminiSurgicalContext(
     fetcher,
   });
   const serviceStatus = await service.status(signal);
-  // Offline mock settles $0 per call; use a generous virtual ledger ceiling so all cases exercise the real carrier path.
   const ledger = createLiveSpendLedger(10_000_000, 0, LIVE_SINGLE_CALL_ABORT_MICROS);
   return { service, serviceStatus, ledger };
 }
@@ -649,8 +642,6 @@ export async function dispatchLiveGeminiSurgicalCrop(
   const offX = useContext ? contextFrame.roiOffsetX : 0;
   const offY = useContext ? contextFrame.roiOffsetY : 0;
 
-  // Send the post-local-removal checkpoint (never item.source with the printed mark painted on it),
-  // embedded inside its real surrounding photo context when available so cropOnly=true exercises the product path.
   const frameData = useContext ? contextFrame.data.slice() : inputRaster.data.slice();
   if (useContext) {
     for (let ry = 0; ry < roiH; ry++) {
@@ -1102,7 +1093,6 @@ export async function replayRepairCase(
   const program: LayerProgram = {
     programId: row.id, sourceSha256, steerEpoch: 0,
     intent: [{ id: 'remove-mark', layerId, say: request }],
-    // The fixture supplies the result of this grounding query, including its native mask.
     queries: options.nativeScale ? [{ id: 'target', query: { kind: 'find', noun: 'printed mark', count: 'one' } }] : [],
     reframe: null, post: [], attempts: [],
     pre: [{
@@ -1123,7 +1113,6 @@ export async function replayRepairCase(
   let simulatedModelTurns = 0;
   let oracleCalls = 0;
   let oracleRanks = 0;
-  // Assigned inside the dispatch callback, so keep the declared type instead of the narrowed `null`.
   let lastLiveEntry = null as LiveSpendLedgerEntry | null;
   let lastCandidateCrop = null as RgbCrop | null;
   const unexpectedOracleRequests: string[] = [];
@@ -1177,7 +1166,6 @@ export async function replayRepairCase(
               throw error;
             }
           }
-          // Explicitly labeled upper bound only (--surgical-oracle-upper-bound): slices ground truth directly.
           const truthCrop = { ...crop, data: sliceDestinationRoi(item.truth, crop.roi) };
           lastCandidateCrop = truthCrop;
           return truthCrop;
@@ -1197,7 +1185,6 @@ export async function replayRepairCase(
       corners: [], parts: [], logoReference: false, upscale: false, inpaintDonorAvailable: true,
       ...(surgical ? { markRemoval: true, generativeEditAvailable: true } : {}),
     },
-    // The review adapter is in-process. The flag only allows the flow to invoke that adapter.
     atlas,
     pace: 'until-complete', imageServicesAllowed: surgicalDispatchesProvider, sharePreviews: supplyFindings || Boolean(surgical),
     ...(surgical ? {
@@ -1286,7 +1273,6 @@ export async function replayRepairCase(
   const keepPreview = options.nativeScale
     ? downsampleWholePhotoRgba(published.after.data, published.after.width, published.after.height, size.width, size.height)
     : published.after.data;
-  // Preview rounds each retained native operation to sRGB before the next one applies its linear delta.
   const keepMatchesPreview = keepPreview.every((byte, i) =>
     Math.abs(byte - execution.raster.data[i]!) <= (options.nativeScale && i % 4 !== 3 ? 1 : 0));
   const attemptList = [...attempts.values()];

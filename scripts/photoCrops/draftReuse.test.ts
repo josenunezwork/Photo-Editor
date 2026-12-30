@@ -7,8 +7,6 @@ import { prepare, render, verify, type Job, type Render } from './workflow';
 import { hash, json, sha256, selection, type Framing } from './contract';
 import { Pass } from './io';
 import { readHistorical, seedDraft } from './draftReuse';
-// implementation() re-hashes the producer's whole import graph on every call (about a second each, many calls here).
-// The sources do not change during this file, so compute it once; everything else in ./io stays real.
 vi.mock('./io', async importOriginal => {
   const actual = await importOriginal<typeof import('./io')>(); let once: Promise<string> | null = null;
   return { ...actual, implementation: () => (once ??= actual.implementation()) };

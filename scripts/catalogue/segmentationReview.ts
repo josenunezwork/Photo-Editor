@@ -4,7 +4,6 @@ import type { MaskSanity } from '@/lib/marketplace/maskSanity';
 import type { SourceSubjectEvidence } from '@/lib/marketplace/subject';
 import { GROUND_NOT_PLAIN_HOLD, sceneHoldReason, type CatalogueHoldReason } from './lifestyleSource';
 
-/** A plausible silhouette and white output cannot qualify an unreviewed image estimate. */
 export function reviewCatalogueSegmentation(input: {
   readonly method: SubjectCutoutMethod | 'none';
   readonly matteConfidence?: 'high' | 'low';

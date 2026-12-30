@@ -1,6 +1,3 @@
-// Where a batch finds its built files. In a process started from source this looks for a build of the commit that is checked
-// out, makes one if there is none, and falls back to the source, saying so, when that fails or the cache gives any trouble.
-// In a build `foundBuild` names its folder (build.mjs), so a built worker starts others from its own build.
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
@@ -11,23 +8,18 @@ import { foundBuild } from './foundBuild';
 import { WORKERS } from './workers.mjs';
 
 const ROOT = resolve(import.meta.dirname, '../..');
-/** The workers of one stage start together; the next stage looks again, so an edit in between is not missed. */
 const CHECK_AGAIN_AFTER_MS = 3_000;
-/** A failed build would most likely fail again, and each try holds the run up. */
 const BUILD_AGAIN_AFTER_MS = 10 * 60_000;
 let checked = null as { readonly folder: string | null; readonly at: number } | null;
-/** The builds this process started workers from. They stay marked until it ends. */
 const used = new Set<string>();
 let said = '';
 
-/** Why this process does without built files, printed once per reason. */
 function readingSource(reason: string): null {
   if (reason !== said) console.error(`${reason} ${SOURCE_INSTEAD}`);
   said = reason;
   return null;
 }
 const text = (error: unknown) => error instanceof Error ? error.message : String(error);
-/** False once someone deleted the build a run was using. */
 const present = (folder: string) => existsSync(join(folder, INDEX_FILE));
 const deleted = () => readingSource('The built batch files were deleted during the run.');
 
@@ -37,7 +29,6 @@ function keep(folder: string): string {
   return folder;
 }
 
-/** Vite's settings evaluated now, as a digest. Asked at most once per look. */
 function settingsReader(): () => string {
   let digest = '';
   return () => {
@@ -48,12 +39,10 @@ function settingsReader(): () => string {
   };
 }
 
-/** The folder of built files of the commit that is checked out, or null when there can be none: edited code always runs from source. */
 function matchingBuild(): string | null {
   const { commit, reason: changed } = checkedOutCommit(ROOT);
   if (changed !== undefined) return readingSource(`Built batch files are used only for a clean checkout (${changed}).`);
   const settings = settingsReader();
-  // Marked before it is checked: another run may be removing old builds at this moment.
   const found = buildFolders(ROOT).find(folder => {
     const marked = markRunning(folder);
     if (marked && staleReason(ROOT, folder, commit, process.env, settings) === null) return true;
@@ -78,15 +67,9 @@ function matchingBuild(): string | null {
   return folder;
 }
 
-/**
- * Null for source: under a test runner, whose tests are about the source in front of them, and with
- * `GIMPSHOP_BATCH_BUILD=off`, for comparing the two and for tests that start a command without the runner's environment
- * (sourceWorkers.ts).
- */
 function build(): string | null {
   if (foundBuild) return present(foundBuild) ? foundBuild : deleted();
   if (process.env.VITEST || process.env.GIMPSHOP_BATCH_BUILD === 'off') return null;
-  // A source worker reads the settings of the folder it is started in.
   if (process.cwd() !== ROOT) return readingSource(`The batch was not started in ${ROOT}.`);
   if (checked?.folder && !present(checked.folder)) checked = null;
   if (!checked || performance.now() - checked.at > (checked.folder ? CHECK_AGAIN_AFTER_MS : BUILD_AGAIN_AFTER_MS)) {
@@ -97,11 +80,9 @@ function build(): string | null {
   return checked.folder;
 }
 
-/** What to run, after Node itself, for a worker written as the TypeScript file `source`: its build, or vite-node and the source. Never throws. */
 export function workerProgram(source: string): [program: string, ...args: string[]] {
   const folder = WORKERS.includes(relative(ROOT, source)) ? build() : null;
   return folder ? [join(ROOT, 'scripts/batchBuild/run.mjs'), folder, source] : [join(ROOT, 'node_modules/vite-node/vite-node.mjs'), source];
 }
 
-/** The built Prepare page, or null when this process runs from source, or its build is gone: its page then comes from source too. */
 export const builtEditorPage = (): string | null => foundBuild && (present(foundBuild) ? join(foundBuild, 'page') : deleted());

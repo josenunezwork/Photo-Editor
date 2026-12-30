@@ -18,7 +18,7 @@ export function createGeminiWarmup() {
         queue.push(async () => { await Promise.resolve().then(work).then(resolve, reject); });
         startNext();
       });
-      // The scoring batch consumes the original rejection after the edit stage drains.
+      // Attach a no-op catch to prevent Node UnhandledPromiseRejection; the scoring batch consumes the original rejection after the edit stage drains.
       void value.catch(() => undefined);
       pending.set(key, value);
       return value;

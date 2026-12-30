@@ -3,16 +3,8 @@ import { access } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { LineBuffer } from './lineBuffer';
 
-/**
- * Frozen DINOv2 ViT-S/14 patch tokens from a warm local Python child (embedNative.py), for offline measures such as
- * the background departure E (scripts/engine-eval/backgroundDeparture.ts). Same contract and lifecycle as the native
- * LaMa runner (lamaNativeRunner.ts): NDJSON over stdio, a ready line naming the pinned weights, one request at a
- * time, timeouts, a restart back-off, `python -I` with a minimal environment and absolute paths only. Nothing in the
- * engine calls it yet.
- */
 export const EMBED_NATIVE_VERSION = 'embed-native-v1';
 export const EMBED_NATIVE_MODEL_ID = 'dinov2-vits14-lvd142m-v1';
-/** sha256 of timm's `vit_small_patch14_dinov2.lvd142m` model.safetensors (Apache-2.0); the child refuses any other file before loading. */
 export const EMBED_NATIVE_WEIGHTS_SHA256 = '04d27f3400d059fc0cfd7d17dd1909a75bf3ea8fb3eeb48b97cb99e57ee20081';
 const SCRIPT = resolve(import.meta.dirname, 'embedNative.py');
 const STARTUP_TIMEOUT_MS = 120_000;
@@ -30,9 +22,7 @@ export type EmbedTokensResult =
 
 export type EmbedNativeSpawn = (command: string, args: readonly string[], options: Readonly<{ env: NodeJS.ProcessEnv }>) => ChildProcessWithoutNullStreams;
 export interface EmbedNativeRunnerOptions {
-  /** Absolute path of a Python with torch, timm, safetensors and Pillow. */
   readonly python: string;
-  /** Absolute path of the pinned model.safetensors. */
   readonly weights: string;
   readonly spawn?: EmbedNativeSpawn;
   readonly verifyRuntime?: () => Promise<void>;
@@ -48,18 +38,12 @@ export interface EmbedNativeStats {
   readonly refused: number;
   readonly failures: number;
   readonly embedMs: number;
-  /** Time from spawn to the ready line of the last child that became ready. */
   readonly startMs: number | null;
   readonly peakRssBytes: number | null;
 }
 
 interface Pending { readonly id: string; resolve(value: EmbedTokensResult): void }
 
-/**
- * One warm child, one crop at a time. A failure makes the runner unavailable for a back-off (1 s, 3 s, 8 s by default);
- * the next request after it starts a new child. The fourth failure in a row, with no five healthy minutes between,
- * ends it for good, as does a ready line naming other weights, model or version.
- */
 export class EmbedNativeRunner {
   private readonly spawn: EmbedNativeSpawn;
   private readonly requestTimeoutMs: number;
@@ -101,13 +85,10 @@ export class EmbedNativeRunner {
       embedMs: Math.round(this.embedMs), startMs: this.startMs, peakRssBytes: this.peakRssBytes };
   }
 
-  /** Why the runner last failed (for a CLI's error message); null when it has not. */
   failureReason(): string | null { return this.lastFailure; }
 
-  /** Loads the model ahead of the first request; never throws. True when the child is ready. */
   warmup(): Promise<boolean> { return this.start(); }
 
-  /** Tokens of one RGB crop (width*height*3 bytes) after `block` transformer blocks. */
   async embed(rgb: Uint8Array, width: number, height: number, block: number, signal?: AbortSignal): Promise<EmbedTokensResult> {
     if (![width, height, block].every(Number.isInteger) || width <= 0 || height <= 0 || width > MAX_CROP_SIDE || height > MAX_CROP_SIDE
       || block < 1 || rgb.length !== width * height * 3) return { kind: 'refused', reason: 'Invalid embedding request.' };
@@ -190,7 +171,6 @@ export class EmbedNativeRunner {
       if (this.ready) {
         const ok = value.kind === 'ready' && value.version === EMBED_NATIVE_VERSION && value.modelId === EMBED_NATIVE_MODEL_ID
           && value.weightsSha256 === EMBED_NATIVE_WEIGHTS_SHA256 && typeof value.backend === 'string' && BACKENDS.has(value.backend);
-        // Other weights, model or backend (or the child's own digest refusal): a restart cannot fix it.
         if (!ok) { this.fail(value.kind === 'failed' && typeof value.reason === 'string' ? value.reason.slice(0, 80) : 'not-ready', false); return; }
         this.backend = value.backend as string;
         const ready = this.ready; this.ready = null; ready(true); continue;
@@ -225,7 +205,6 @@ export class EmbedNativeRunner {
     if (child && child.exitCode === null && !child.killed) child.kill('SIGKILL');
   }
 
-  /** Ends the child and returns once a start in flight has settled, so no child is alive after it. */
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
@@ -250,7 +229,6 @@ function decodeTokens(value: Record<string, unknown>): EmbedTokensResult {
   const bytes = Buffer.from(tokensBase64, 'base64');
   const count = (grid as number) * (grid as number) * (dim as number);
   if (bytes.byteLength !== count * 4) return { kind: 'unavailable', reason: 'The embedding child returned a token grid of the wrong size.' };
-  // Copy into an aligned buffer and read little-endian explicitly.
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const tokens = new Float32Array(count);
   for (let k = 0; k < count; k++) tokens[k] = view.getFloat32(k * 4, true);

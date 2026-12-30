@@ -1,7 +1,4 @@
 // @vitest-environment node
-// Run by hand: DRIVE_REAL_BROWSER=1. Starts one headless Chromium through `launchDriveBrowser` and checks the
-// network block from a page, a worker, a service worker and a WebSocket. The outside names end in .invalid,
-// which never resolves, so nothing leaves the machine even if the block is broken.
 import { createServer } from 'node:http';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -51,7 +48,6 @@ describe.skipIf(process.env.DRIVE_REAL_BROWSER !== '1')('app:drive network block
       return text;
     });
     expect(loopback).toBe('here');
-    // This error is the proxy's refusal; a name that merely failed to resolve reads ERR_NAME_NOT_RESOLVED.
     expect(failures.get('page.invalid')).toBe('net::ERR_TUNNEL_CONNECTION_FAILED');
     expect(failures.get('worker.invalid')).toBe('net::ERR_TUNNEL_CONNECTION_FAILED');
     const blocked = events.egress.blocked();
@@ -65,7 +61,6 @@ describe.skipIf(process.env.DRIVE_REAL_BROWSER !== '1')('app:drive network block
     const details = events.egress.blockedDetails();
     const page = new URL(origin).host;
     expect(details).toContainEqual({ address: 'page.invalid/p', type: 'fetch', askedBy: page });
-    // Playwright reports neither of these; only the net log names them.
     expect(details).toContainEqual({ address: 'shared.invalid/s', type: 'request', askedBy: page });
     expect(details.some((detail) => detail.address === 'preconnect.invalid' && detail.type === 'preconnect')).toBe(true);
     expect(details.every((detail) => detail.address.includes('.invalid')), JSON.stringify(details)).toBe(true);

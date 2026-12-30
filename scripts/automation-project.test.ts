@@ -9,7 +9,6 @@ import {
 } from './automation-project-adapter';
 
 const timers = vi.hoisted(() => ({ skipWaits: false }));
-// The half second between two status reads; only tests that end by themselves skip it.
 vi.mock('node:timers/promises', async original => {
   const real = await original<typeof import('node:timers/promises')>();
   return { ...real, setTimeout: (...args: Parameters<typeof real.setTimeout>) => timers.skipWaits ? Promise.resolve() : real.setTimeout(...args) };
@@ -109,7 +108,6 @@ describe('closed project CLI adapter', () => {
       expect(print).not.toHaveBeenCalled();
       await expect(access(output)).rejects.toMatchObject({ code: 'ENOENT' });
 
-      // Bridge wait checks readiness.state === 'ready', not merely presence of window.gimpshopAutomation.
       const predicate = waitForFunction.mock.calls[0]?.[0] as (() => boolean) | undefined;
       expect(typeof predicate).toBe('function');
       const prevWindow = (globalThis as { window?: unknown }).window;

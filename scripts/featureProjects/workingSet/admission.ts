@@ -7,7 +7,6 @@ import { CAPS, demand, sha256, parseRow } from '../../productFeatures/contract';
 import type { Admitted } from '../admission';
 import { selections, type Options } from './options';
 
-/** Reconstruct the whole producer once; selection never weakens its source/review checks. */
 export async function admit(options: Options, checkStop: () => void) {
   checkStop(); selections(options.selected.join(','));
   const approvalBytes = await read(options.approval, CAPS.json);

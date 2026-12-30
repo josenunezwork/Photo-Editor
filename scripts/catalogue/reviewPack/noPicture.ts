@@ -3,7 +3,6 @@ import type { ReviewPhoto } from './runs';
 
 export interface WithoutPicture { readonly why: string; readonly next: string; readonly photos: readonly string[] }
 
-/** Stuck photos nothing was made for, by reason, the largest group first. In the words and with the next step that every other command gives. */
 export function whyWithoutPicture(photos: readonly Pick<ReviewPhoto, 'source' | 'why'>[]): WithoutPicture[] {
   const groups = new Map<string, string[]>();
   for (const { source, why } of photos) {

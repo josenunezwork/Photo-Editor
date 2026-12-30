@@ -1,12 +1,3 @@
-/**
- * Deterministic post-edit plate restoration for overlay-text removals.
- *
- * Runs unmix_overlay_text(..., mode='plates', base_rgba=<edit result>, clean_white_backdrop=True)
- * directly in the worker sandbox after an image edit on an overlay-text removal mask whenever the
- * overlay is purely translucent with no drop shadow (hasDropShadow == 0) and at least one plate
- * or label area is recovered. Keeps outside-mask pixels bit-exact and records compact telemetry
- * plus recovered plate rectangles for the critic review gate.
- */
 import { parseGeneralImageExperimentOutcome } from '@/lib/automation/generalImage/protocol';
 import {
   GENERAL_IMAGE_LIMITS,
@@ -25,28 +16,14 @@ export const OVERLAY_FLAT_PANEL_MAX_RECTS = 4;
 const MAX_MEASUREMENTS = 32;
 const MAX_SUMMARY = 4000;
 
-/**
- * Family-regex overlay routing is retired (engine v3, 43cb09942): prompt wording cannot tell overlay lettering from
- * a sticker or a defect, and this predicate also steers planner guidance and the paid mask footprint, so it stays false.
- * Post-edit plate restoration runs on `isOverlayPlateRestoreIntent` plus measured pixel evidence instead.
- */
 export function isOverlayTextRemovalTask(_texts: readonly (string | null | undefined)[], _proposedEdits?: readonly string[]): boolean {
   return false;
 }
 
-/**
- * The person asked for something to be removed. Intent alone never triggers restoration: the sandbox must also measure
- * the substrate showing through the mark (`overlaySubstrateTransmits`), so a misread prompt does nothing.
- */
 export function isOverlayPlateRestoreIntent(texts: readonly (string | null | undefined)[]): boolean {
   return isRemovalRequest(texts.filter((text): text is string => typeof text === 'string').join('. '));
 }
 
-/**
- * Pixel evidence for the restore path: reuses the removal entrypoint's `_removal_substrate_transmits`, which is true
- * only for translucent ink whose substrate edges continue inside the mark at one attenuated contrast. An opaque
- * sticker (or a mask drawn loose around one) is false. The program names no shipped helper, so no second prelude is added.
- */
 export const OVERLAY_SUBSTRATE_EVIDENCE_PROGRAM = [
   measuredMarkRemovalProgram(false, false),
   'def edit(images, context):',
@@ -58,7 +35,6 @@ export const OVERLAY_SUBSTRATE_EVIDENCE_PROGRAM = [
   "    return {'kind': 'observation', 'summary': 'Measured substrate transmission through the mark.', 'measurements': {'overlaySubstrateTransmits': 1 if transmits else 0}}",
 ].join('\n');
 
-/** Deterministic worker program that runs plate restoration and flat-panel tonal levelling inside the sandboxed Python toolkit. */
 export const OVERLAY_PLATE_RESTORE_PROGRAM = generalImageShippedHelperSource([
   'def edit(images, context):',
   "    src = images[context['sourceAssetId']]",
@@ -226,7 +202,6 @@ function parseRectPrefix(
   return Object.freeze(rects);
 }
 
-/** Extracts typed overlay-plate and flat-panel levelling measurements and clamped source-pixel rectangles from the worker program report. */
 export function parseOverlayPlateRestoreMeasurements(
   measurements: Readonly<Record<string, number>>,
   width: number,
@@ -267,7 +242,6 @@ export function parseOverlayPlateRestoreMeasurements(
   });
 }
 
-/** Merges overlay-plate measurements into an image-edit result while keeping total keys within the 32-key wire cap. */
 export function mergeOverlayPlateMeasurements(
   existing: Readonly<Record<string, number>>,
   plateMetrics: Readonly<Record<string, number>>,
@@ -291,10 +265,8 @@ export interface PostEditOverlayPlateRestoreRunner {
   experiment(request: GeneralImageExperimentRequest, signal: AbortSignal): Promise<GeneralImageExperimentOutcome>;
 }
 
-/** What this task's local (pass-1) remove-mark runs measured, tallied per task. Refused runs report nothing and count as neither. */
 export interface LocalRemovalEvidence { opaque: number; translucent: number }
 
-/** Tally one successful local remove-mark outcome. Unmix (method 2) or a translucent-ink flag is translucent; fill/LaMa/patch are not. */
 export function recordLocalRemovalEvidence(
   evidence: LocalRemovalEvidence | undefined,
   measurements: Readonly<Record<string, number>>,
@@ -306,13 +278,11 @@ export function recordLocalRemovalEvidence(
   return next;
 }
 
-/** True when pass 1 removed at least one mark locally and none of them showed translucent ink: the probe cannot find any. */
 export function localRemovalProvesOpaque(evidence: LocalRemovalEvidence | undefined): boolean {
   return evidence !== undefined && evidence.opaque > 0 && evidence.translucent === 0;
 }
 
 export interface RunPostEditOverlayPlateRestoreInput {
-  /** Pass 1 already showed every local target opaque: skip the sandbox substrate probe. */
   readonly skipSubstrateProbe?: boolean;
   readonly taskId: string;
   readonly intentEpoch: number;
@@ -344,7 +314,6 @@ function explicitFailureFallback(
   });
 }
 
-/** True only when the sandbox measured translucent ink over a visible substrate. Any failure counts as no evidence. */
 async function substrateTransmitsThroughMark(input: RunPostEditOverlayPlateRestoreInput): Promise<boolean> {
   const { source, mask } = input;
   try {
@@ -365,11 +334,6 @@ async function substrateTransmitsThroughMark(input: RunPostEditOverlayPlateResto
   }
 }
 
-/**
- * Runs deterministic post-edit unmix_overlay_text(mode='plates', clean_white_backdrop=True) inside the worker sandbox.
- * Returns null when the substrate-transmission evidence is absent (or pass 1 already proved the targets opaque), the image exceeds pixel limits or a test stub omits plate telemetry; parse failures,
- * refusals, and execution errors return an explicit fallback with a visible failure note instead of dropping silently.
- */
 export async function runPostEditOverlayPlateRestore(
   input: RunPostEditOverlayPlateRestoreInput,
 ): Promise<PostEditOverlayPlateRestoreOutcome | null> {

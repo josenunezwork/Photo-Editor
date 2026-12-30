@@ -1,5 +1,3 @@
-// One `app:drive` run end to end: server, browser, scenario, run.json, cleanup. The CLI is a thin
-// wrapper over `driveScenario`; an agent's own script can call it too, or use the pieces directly.
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -23,7 +21,6 @@ export async function listScenarios(): Promise<string[]> {
   return (await readdir(SCENARIO_DIR)).filter((file) => file.endsWith('.json')).map((file) => file.slice(0, -'.json'.length)).sort();
 }
 
-/** A scenario by name (scripts/drive/scenarios/<name>.json) or by a path ending in .json. */
 export async function loadScenario(nameOrPath: string): Promise<DriveScenario> {
   refuseHeldOutPath(nameOrPath, 'scenario');
   const file = nameOrPath.endsWith('.json') ? resolve(nameOrPath) : join(SCENARIO_DIR, `${nameOrPath}.json`);
@@ -37,14 +34,12 @@ export async function loadScenario(nameOrPath: string): Promise<DriveScenario> {
   return parseScenario(text, basename(file));
 }
 
-/** What an agent's own script is given: Playwright's page, and `play`, which runs one scenario step. */
 export interface DriveScriptTools {
   readonly page: Page;
   readonly play: (step: DriveStep) => Promise<void>;
   readonly outDir: string;
 }
 
-/** The default export of a script file passed to `app:drive`. */
 export type DriveScript = (tools: DriveScriptTools) => Promise<void>;
 
 const SCRIPT_FILE = /\.[cm]?[jt]s$/u;
@@ -60,7 +55,6 @@ function loadScript(path: string): DriveScript {
   return loaded.default as DriveScript;
 }
 
-/** Reads a committed sample by its scenario name (`samples/<file>`); refuses anything else. */
 export async function readSample(file: string): Promise<SeedFile> {
   if (!SAMPLE_FILE.test(file) || file.includes('..')) throw new Error(`Not a committed sample: ${file}`);
   return seedFileFrom(basename(file), new Uint8Array(await readFile(join(REPO_ROOT, file))));
@@ -84,13 +78,11 @@ async function buildSha(url: string): Promise<string | null> {
 export interface DriveResult {
   readonly outDir: string;
   readonly record: RunRecord;
-  /** With `beforeUrl`: that run's record, the sheets of pairs, and why there are none. */
   readonly before?: { readonly record: RunRecord; readonly sheets: readonly string[]; readonly failure: string | null };
 }
 
 const PAIRS_PER_SHEET = 6;
 
-/** Lays the pairs out in the browser that took the second half of them. Returns the sheets' paths. */
 async function photographPairs(browser: DriveBrowser, outDir: string, before: readonly DrivePicture[], after: readonly DrivePicture[]): Promise<string[]> {
   const pairs = pairPictures(before, after);
   const sheets: string[] = [];
@@ -105,7 +97,6 @@ async function photographPairs(browser: DriveBrowser, outDir: string, before: re
   return sheets;
 }
 
-/** Runs one scenario or script with the parsed options, on both apps when there is a `beforeUrl`; always stops what it started. */
 export async function driveScenario(options: DriveOptions, log: (line: string) => void = (line) => console.log(line)): Promise<DriveResult> {
   const script = SCRIPT_FILE.test(options.scenario!) ? loadScript(options.scenario!) : null;
   const scenario = script ? scriptScenario(options.scenario!) : await loadScenario(options.scenario!);
@@ -127,13 +118,11 @@ export async function driveScenario(options: DriveOptions, log: (line: string) =
   return { outDir, record, before: { record: before, sheets, failure } };
 }
 
-/** A script's run has a name and no steps of its own. */
 function scriptScenario(path: string): DriveScenario {
   const name = basename(path).replace(SCRIPT_FILE, '').toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-|-$/gu, '').slice(0, 48) || 'script';
   return { name, description: 'A script.', steps: [] };
 }
 
-/** True when a step moves the pointer in a way its picture should show. */
 function showsPointer(step: DriveStep): boolean {
   return step.step === 'hover' || step.step === 'drag' || step.step === 'record' || ('strip' in step && step.strip !== undefined);
 }
@@ -171,7 +160,6 @@ async function driveOnce(scenario: DriveScenario, script: DriveScript | null, as
     }
     const url = server?.url ?? options.url!;
     if (enginePort !== null) {
-      // Loaded only here: the stand-in brings the engine service with it, which most takes do not need.
       const [{ startStandinEngine }, { loadStandinScenario }] = await Promise.all([import('../../standin/backend'), import('../../standin/scenario')]);
       engine = await startStandinEngine({ scenario: loadStandinScenario('default'), origin: new URL(url).origin, port: enginePort, journalPath: join(outDir, 'engine.jsonl') });
     }
@@ -180,7 +168,6 @@ async function driveOnce(scenario: DriveScenario, script: DriveScript | null, as
     browser = await launchDriveBrowser({ ...options, ...(scenario.limits ? { limits: scenario.limits } : {}), stopEngine }, events, new URL(url).origin, log);
     const opened = browser;
     await browser.page.goto(engine?.link ?? url, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-    // The driver installs after the app mounts; give it the time a cold dev server needs.
     await browser.page.waitForFunction(() => window.__gimpshopDriver !== undefined, null, { timeout: 60_000 }).catch(() => undefined);
     const record = await runScenario(scenario, { page: browser.drivePage, events, outDir, readSample, log,
       ...(script ? { script: (play: (step: DriveStep) => Promise<void>) => script({ page: opened.page, play, outDir }) } : {}),

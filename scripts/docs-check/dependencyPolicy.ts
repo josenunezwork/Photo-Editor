@@ -1,13 +1,3 @@
-/**
- * Stack and dependency policy (docs:check).
- *
- * The editor stays client-side and offline-first: no Electron, native addons,
- * backend frameworks or Prettier. `scripts/dependency-policy.json` holds a
- * hard ban list (glob patterns, `*` only) and an allowlist with one reason per
- * dependency. The set of declared dependency names must equal the allowlist,
- * so adding a dependency means writing down why, in the same change.
- */
-
 export interface DependencyPolicy {
   banned: string[];
   allowed: Record<string, string>;

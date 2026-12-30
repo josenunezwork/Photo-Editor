@@ -38,7 +38,6 @@ const capturedUsage = {
   total_tool_use_tokens: 0, total_thought_tokens: 0,
 };
 
-// Tiny or protected-only masks leave no calibration ring (2); full-frame permission has no outside at all (1).
 const driftSkipped = (code: number) => ({ driftDeltaEOutsideBefore: 0, driftDeltaEOutsideAfter: 0, driftCalibrationPixels: 0, driftSkipCode: code });
 function service(fetcher: typeof fetch) { return createGeminiImageService({ model, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher }); }
 
@@ -134,7 +133,6 @@ describe('Gemini image service', () => {
     expect(second).toEqual(first);
     const result = await adapter.imageEdit(request, signal());
     expect(fetcher).toHaveBeenCalledTimes(2);
-    // The masked pixel uses the 2 px inward linear-light feather. The protected pixels and alpha stay exact.
     expect(decodeGeneralImagePixels(result.pixels)).toEqual(Uint8Array.from([10, 20, 30, 42, 114, 117, 121, 255, 0, 0, 0, 0, 106, 106, 106, 4]));
     expect(result).toMatchObject({
       chargedMicros: 41_942, costStatus: 'actual', reservedMicros: cap,
@@ -162,9 +160,7 @@ describe('Gemini image service', () => {
     const inconsistent = { ...capturedUsage, output_tokens_by_modality: [{ modality: 'image', tokens: 1341 }] };
     const fetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? output(image, { usage: inconsistent }) : catalog());
     const result = await service(fetcher).imageEdit(request, signal());
-    // Totals price 1,161 x $1.50 + 1,340 x $30 = $0.0419, below the $0.5988 quote, so the quote is recorded as actual.
     expect(result).toMatchObject({ chargedMicros: 598_848, costStatus: 'actual', usage: { textInputTokens: 1161, imageInputTokens: 0, imageOutputTokens: 1340 } });
-    // Totals above the quote are recorded at their own price.
     const heavy = { ...inconsistent, total_input_tokens: 60_000, initial_input_tokens: 60_000, total_output_tokens: 20_000, total_thought_tokens: 10_000, total_tokens: 90_000 };
     const heavyFetcher = vi.fn<typeof fetch>(async (_url, init) => init?.method === 'POST' ? output(image, { usage: heavy }) : catalog());
     expect(await service(heavyFetcher).imageEdit(request, signal())).toMatchObject({ chargedMicros: 60_000 * 1.5 + 20_000 * 30 + 10_000 * 7.5, costStatus: 'actual' });
@@ -354,7 +350,6 @@ it('re-injects source texture the model softened under its edit after detail res
     const value = Math.round(128 + 30 * Math.sin(1.3 * x + 0.5 * y) + 22 * Math.sin(1.1 * y - 0.4 * x));
     textured.set([value, Math.max(0, value - 20), Math.min(255, value + 15), 255], (y * size + x) * 4);
   }
-  // A recolor that also blurs the fine texture inside the central block (3x3 box, 20% darker).
   softened.set(textured);
   for (let y = 256; y < 768; y++) for (let x = 256; x < 768; x++) for (let c = 0; c < 3; c++) {
     let sum = 0;
@@ -582,10 +577,8 @@ it('does not abort an already-sent Gemini fetch on Stop, letting a 25s or 2m lat
     const settled = pending.catch((error: unknown) => error);
     await started;
     abort.abort();
-    // 25 seconds after Stop: upstream fetch is STILL alive (never killed by a 20s timer).
     await vi.advanceTimersByTimeAsync(25_000);
     expect(upstreamAborted).toBe(false);
-    // 2 minutes after Stop: upstream reply arrives and settles at actual usage.
     await vi.advanceTimersByTimeAsync(95_000);
     expect(upstreamAborted).toBe(false);
     resolveFetch(output(Buffer.from('ignored').toString('base64'), { usage: capturedUsage }));
@@ -661,7 +654,6 @@ it('Ruling 7: settles Gemini no-usage failures honestly ($0 on 400/5xx per docs,
   expect(expected1KPrice).toBe(33_600);
   expect(expected2KPrice).toBe(50_400);
 
-  // Case 1: HTTP 500 without usage -> $0 not billed (provider documentation: https://ai.google.dev/gemini-api/docs/billing)
   const fetcher500 = vi.fn<typeof fetch>(async (_url, init) => {
     if (init?.method !== 'POST') return catalog();
     return new Response(JSON.stringify({ model, error: { code: 500, message: 'internal error' } }), { status: 500, headers: { 'Content-Type': 'application/json' } });
@@ -679,7 +671,6 @@ it('Ruling 7: settles Gemini no-usage failures honestly ($0 on 400/5xx per docs,
     },
   });
 
-  // Case 2: HTTP 200 error/empty envelope without usage and NO image -> published single-image price at requested size (estimated)
   const fetcherInvalid200 = vi.fn<typeof fetch>(async (_url, init) => {
     if (init?.method !== 'POST') return catalog();
     return new Response(JSON.stringify({ model, status: 'completed', steps: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -697,7 +688,6 @@ it('Ruling 7: settles Gemini no-usage failures honestly ($0 on 400/5xx per docs,
     },
   });
 
-  // Case 2b: 2K HTTP 200 failed status with no image and no usage -> published 2K single-image price ($0.0504, estimated)
   const fetcherFailed2K = vi.fn<typeof fetch>(async (_url, init) => {
     if (init?.method !== 'POST') return catalog();
     return new Response(JSON.stringify({ model, status: 'failed', steps: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -715,7 +705,6 @@ it('Ruling 7: settles Gemini no-usage failures honestly ($0 on 400/5xx per docs,
     },
   });
 
-  // Case 3: Invalid JSON on HTTP 200 without usage (cannot prove no image was generated) -> keeps full upper-bound quote
   const fetcherBadJson = vi.fn<typeof fetch>(async (_url, init) => {
     if (init?.method !== 'POST') return catalog();
     return new Response('{not valid json', { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -732,7 +721,6 @@ it('Ruling 7: settles Gemini no-usage failures honestly ($0 on 400/5xx per docs,
     },
   });
 
-  // Case 4: HTTP 200 that returned an image (wrong JPEG/mime) with NO usage -> keeps full upper-bound quote (never under-counts!)
   const fetcherImageNoUsage = vi.fn<typeof fetch>(async (_url, init) => {
     if (init?.method !== 'POST') return catalog();
     return new Response(JSON.stringify({
@@ -760,7 +748,6 @@ it('settles the $0.041942 parsed usage receipt ($0 unconfirmed) when Stop arrive
     return output(image, { usage: capturedUsage });
   });
 
-  // Case 1: Stop arrives while decodeGeminiJpeg is running -> $0.041942 settled, $0 unconfirmed.
   let decodeStarted!: () => void;
   const started = new Promise<void>(resolve => { decodeStarted = resolve; });
   const decodeSpy = vi.spyOn(jpegDecode, 'decodeGeminiJpeg').mockImplementationOnce(async (_bytes, _w, _h, decodeSignal) => {
@@ -810,7 +797,6 @@ it('settles the $0.041942 parsed usage receipt ($0 unconfirmed) when Stop arrive
     decodeSpy.mockRestore();
   }
 
-  // Case 2: decodeGeminiJpeg fails locally (e.g. decoder timeout / exit without receipt) -> $0.041942 still settled, $0 unconfirmed.
   const failDecodeSpy = vi.spyOn(jpegDecode, 'decodeGeminiJpeg').mockRejectedValueOnce(
     new ImageServiceFailure('unknown', 'sent', 'Gemini JPEG decode timed out.'),
   );
@@ -851,7 +837,6 @@ it('records bounded, sanitized upstream reason (HTTP status, finishReason, block
   const jpegBase64 = `/9j/${'A'.repeat(120)}`;
   const longMessage = `Request rejected for x-goog-api-key=${secretKey} Bearer tok_1234567890abcdef inline data:image/jpeg;base64,${jpegBase64} raw=${jpegBase64} because the prompt matched CUSTOM watermark policy. ${'extra detail '.repeat(30)}`;
 
-  // Recorded HTTP 400 fixture with finishReason "CUSTOM", promptFeedback blockReason, and sensitive payload in error.message.
   const fetcher400Custom = vi.fn<typeof fetch>(async (_url, init) => {
     if (init?.method !== 'POST') return catalog();
     return new Response(JSON.stringify({
@@ -898,7 +883,6 @@ it('records bounded, sanitized upstream reason (HTTP status, finishReason, block
     expect(recordedMsg).not.toContain('data:image/');
   }
 
-  // Persisted ledger call entry retains the exact sanitized upstreamFailure across ledger syncs.
   const snap = ledger.assignmentSnapshot('asg-not-billed-reason')!;
   expect(snap.settledMicros).toBe(0);
   expect(snap.calls[0]?.upstreamFailure).toMatchObject({
@@ -909,7 +893,6 @@ it('records bounded, sanitized upstream reason (HTTP status, finishReason, block
   expect(JSON.stringify(snap.calls[0])).not.toContain(secretKey);
   expect(JSON.stringify(snap.calls[0])).not.toContain(jpegBase64);
 
-  // Recorded HTTP 503 fixture with candidate-level finishReason and safetyRatings blocked category.
   const fetcher503Safety = vi.fn<typeof fetch>(async (_url, init) => {
     if (init?.method !== 'POST') return catalog();
     return new Response(JSON.stringify({
@@ -936,7 +919,6 @@ it('records bounded, sanitized upstream reason (HTTP status, finishReason, block
     },
   });
 
-  // Recorded HTTP 400 Interactions image_safety error surfaces error.code as blockReason and classifies as content.
   const fetcher400ImageSafety = vi.fn<typeof fetch>(async (_url, init) => {
     if (init?.method !== 'POST') return catalog();
     return new Response(JSON.stringify({
@@ -1006,7 +988,6 @@ it('books reported usage on Ask cropOnly HTTP 200 no-image replies and keeps the
     return { outcome, snap, quote };
   };
 
-  // 1. cropOnly empty reply with valid usage + text breakdown -> books 12,140 micros (NOT $0).
   const textBreakdown = await runCropOnlyCase('asg-crop-noimg-text', {
     model,
     status: 'completed',
@@ -1035,7 +1016,6 @@ it('books reported usage on Ask cropOnly HTTP 200 no-image replies and keeps the
   }
   expect(textBreakdown.snap.settledMicros).toBe(12_140);
 
-  // 2. cropOnly empty reply with valid usage & no output breakdown -> books 32,547 micros (NOT $0).
   const unclassified = await runCropOnlyCase('asg-crop-noimg-unclassified', {
     model,
     status: 'completed',
@@ -1060,7 +1040,6 @@ it('books reported usage on Ask cropOnly HTTP 200 no-image replies and keeps the
   }
   expect(unclassified.snap.settledMicros).toBe(32_547);
 
-  // 3. cropOnly empty reply with malformed usage -> books upper-bound quote (NEVER $0), invalidUsageFlag: true.
   const malformed = await runCropOnlyCase('asg-crop-noimg-malformed', {
     model,
     status: 'completed',
@@ -1079,7 +1058,6 @@ it('books reported usage on Ask cropOnly HTTP 200 no-image replies and keeps the
   }
   expect(malformed.snap.settledMicros).toBe(malformed.quote);
 
-  // 4. cropOnly empty reply with missing usage -> books upper-bound quote (NEVER $0).
   const missing = await runCropOnlyCase('asg-crop-noimg-missing', {
     model,
     status: 'completed',
@@ -1095,7 +1073,6 @@ it('books reported usage on Ask cropOnly HTTP 200 no-image replies and keeps the
   }
   expect(missing.snap.settledMicros).toBe(missing.quote);
 
-  // 5. cropOnly HTTP 200 with invalid JSON -> books upper-bound quote (NEVER $0).
   const badJson = await runCropOnlyCase('asg-crop-noimg-badjson', '{not valid json');
   expect(badJson.outcome.kind).toBe('failed-settled');
   if (badJson.outcome.kind === 'failed-settled') {
@@ -1106,7 +1083,6 @@ it('books reported usage on Ask cropOnly HTTP 200 no-image replies and keeps the
   }
   expect(badJson.snap.settledMicros).toBe(badJson.quote);
 
-  // 6. Non-cropOnly HTTP 200 empty reply with valid usage also settles at reported no-image cost instead of invalidUsage upper bound.
   const fetcherFull = vi.fn<typeof fetch>(async (_url, init) => {
     if (init?.method !== 'POST') return catalog();
     return Response.json({

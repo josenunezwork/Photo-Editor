@@ -83,8 +83,6 @@ it('executes identical method bytes through the command parser and CLI with veri
   expect(cli.rows[0]?.originalUnchanged).toBe(true);
   expect(browser.status).toBe('checks-passed');
   if (!('outputs' in browser)) throw new Error('Missing output');
-  // Native archives include intake witnesses, so compare the visible PNG across the two decoder identities. The CLI
-  // saves with the pinned wasm PNG encoder (scripts/catalogue/pngWasmEncoder.ts): same decoded pixels, other bytes.
   const browserPng = browser.outputs.find(output => output.name === 'result.png')!;
   const browserBytes = Buffer.from(browserPng.base64, 'base64');
   const png = await readFile(join(fixture.out, '0001-product.png-result.png'));
@@ -92,7 +90,6 @@ it('executes identical method bytes through the command parser and CLI with veri
   expect({ width: cliPixels.width, height: cliPixels.height }).toEqual({ width: browserPixels.width, height: browserPixels.height });
   expect(Buffer.from(cliPixels.data).equals(Buffer.from(browserPixels.data))).toBe(true);
   for (const output of cli.rows[0]!.outputs) expect(hash(await readFile(join(fixture.out, output.path)))).toBe(output.sha256);
-  // The GIMPSHOP_PNG_ENCODER=js opt-out keeps the browser's exact bytes.
   vi.stubEnv('GIMPSHOP_PNG_ENCODER', 'js');
   const jsFixture = await setup();
   await runMethodFiles({ ...jsFixture, method: JSON.parse(methodJson) });
@@ -155,7 +152,6 @@ it.skipIf(process.platform === 'win32')('reports a named pipe and continues with
   const pipe = join(fixture.input, 'a-pipe.png');
   await promisify(execFile)('mkfifo', [pipe]);
 
-  // Rescue a blocked open so a regression can fail without leaving the test worker hung.
   let rescue: ReturnType<typeof open> | undefined;
   const deadline = setTimeout(() => { rescue = open(pipe, constants.O_RDWR | constants.O_NONBLOCK); }, 5_000);
   try {
@@ -431,7 +427,6 @@ it('writes a same-size fallback with native scale, actual fill and the applied L
 
 it('finishes the small photos of a folder with one answer, which is a setting of the run and changes no other photo', async () => {
   const fixture = await setup();
-  // The product of product.png is 100 px wide and needs 1.28 times its size here; the one of large.png fits as it is.
   const method = { ...fixture.method, artifact: { ...fixture.method.artifact,
     targetProfile: { ...fixture.method.artifact.targetProfile, width: 160, height: 160 } } };
   const large = { width: 200, height: 160, data: new Uint8Array(200 * 160 * 4) };
@@ -855,7 +850,6 @@ it('does not deliver a candidate when the original changes during execution', as
 it('verifies an orphan output after a crash and never overwrites conflicting bytes', async () => {
   const fixture = await setup();
   await expect(runMethodFiles({ ...fixture, onProgress: () => { throw new Error('crash'); } })).rejects.toThrow('crash');
-  // A crash before the append leaves files without their row; deterministic encoding can recover them.
   await writeFile(join(fixture.out, 'rows.ndjson'), '');
   const firstBytes = await readFile(join(fixture.out, '0001-product.png-result.png'));
   const result = await runMethodFiles({ ...fixture, resume: true });
@@ -870,20 +864,15 @@ it('budgets workers from the largest source with 1 GiB of headroom and a floor o
   expect(methodWorkerMemoryEstimate(12 * megapixels)).toBe(1.5 * gib + 12 * megapixels * 64);
   expect(methodWorkerMemoryEstimate(64 * megapixels)).toBe(5 * gib);
   const table: readonly (readonly [memory: number, cores: number, largest: number | undefined, expected: number])[] = [
-    // An unknown largest source keeps the 5 GiB allowance.
     [100, 18, undefined, 18], [35, 18, undefined, 6], [35, 18, 64, 6], [300, 64, 64, 32],
-    // 12 megapixels budgets about 2.2 GiB a worker.
     [35, 18, 12, 15], [17, 18, 12, 7], [17, 4, 12, 4],
-    // Small sources stop at the 2 GiB floor per worker.
     [17, 18, 1, 8], [300, 64, 1, 32],
-    // Too little memory still runs one worker.
     [3, 18, 12, 1], [2, 18, 12, 1], [0.5, 18, 12, 1], [100, 1, 12, 1],
   ];
   for (const [memory, cores, largest, expected] of table) {
     expect(methodWorkerCount(undefined, memory * gib, cores, largest === undefined ? undefined : largest * megapixels),
       JSON.stringify({ memory, cores, largest })).toBe(expected);
   }
-  // A run whose Look needs a subject with SAM 3.1 configured sets its one shared child aside first.
   const reserve = methodWorker.SHARED_SAM_RESERVE_BYTES;
   expect(methodWorkerCount(undefined, 32 * gib, 18, 1 * megapixels)).toBe(15);
   expect(methodWorkerCount(undefined, 32 * gib, 18, 1 * megapixels, reserve)).toBe(Math.floor((31 * gib - reserve) / (2 * gib)));
@@ -901,7 +890,6 @@ it('runs exactly the requested jobs whatever the memory and cores, and validates
   expect(() => methodWorkerCount(33)).toThrow('Jobs');
 });
 
-/** Ten photos run through stand-in workers, so the test counts the workers a run starts without starting any. */
 async function workerRun(photos: number) {
   const fixture = await setup();
   for (let i = 1; i < photos; i++) await writeFile(join(fixture.input, `${i}.png`), fixture.bytes);
@@ -965,11 +953,9 @@ it('resumes a finished run without starting a worker, preparing the set or scann
       .toEqual([[1, 4, true, '1.png'], [2, 4, true, '2.png'], [3, 4, true, '3.png'], [4, 4, true, 'product.png']]);
     expect(await runFiles(options.out)).toEqual(files);
 
-    // Every check the full resume makes still refuses: a changed setting, a changed report, a changed original.
     await expect(runMethodFiles({ ...options, resume: true, keepCaptions: true })).rejects.toThrow('The look, settings or prepared inputs changed');
     await expect(runMethodFiles({ ...options, resume: true, brandMarks: 'off' })).rejects.toThrow('The look, settings or prepared inputs changed');
     await expect(runMethodFiles({ ...options, resume: true, baseline: 0.9 })).rejects.toThrow('The look, settings or prepared inputs changed');
-    // The release policy lives only in run.json, so this one is refused by the binding and nothing else.
     await expect(runMethodFiles({ ...options, resume: true, catalogueRelease: true })).rejects.toThrow('The look, settings or prepared inputs changed');
     const sheet = join(options.out, 'needs-check.html'), sheetBytes = await readFile(sheet);
     await writeFile(sheet, 'edited');
@@ -991,7 +977,6 @@ it('starts no more workers than the photos left to run', async () => {
     started.mockClear(); execute.mockClear();
     const resumed = await runMethodFiles({ ...options, resume: true });
     expect(resumed).toMatchObject({ count: 10, written: 10 });
-    // The set scans visit all ten photos, so the pool is sized to the set; only the three left run photo work.
     expect(started).toHaveBeenCalledTimes(8);
     expect(execute).toHaveBeenCalledTimes(3);
 
@@ -1003,12 +988,10 @@ it('starts no more workers than the photos left to run', async () => {
 
 it('plans the shared SAM 3.1 children from memory and hands each group of workers one queued port', async () => {
   const { options, started, budget, restore } = await workerRun(6);
-  // A 64 GiB, 18-core machine whatever this one is, through the real plan.
   const realPlan = samWorkerPlanModule.methodRunSamWorkers;
   const plan = vi.spyOn(samWorkerPlanModule, 'methodRunSamWorkers').mockImplementation(input => realPlan({ ...input, available: 64 * 1024 ** 3, cores: 18 }));
   try {
     await runMethodFiles(options);
-    // No SAM 3.1 settings: no reserve, no cap, and every worker starts as before.
     expect(budget.mock.calls.at(-1)?.[4]).toBeUndefined();
     expect(started).toHaveBeenCalledTimes(6);
     expect(started.mock.calls.every(([workerOptions]) => workerOptions?.segmenter === undefined)).toBe(true);
@@ -1018,8 +1001,6 @@ it('plans the shared SAM 3.1 children from memory and hands each group of worker
     const run = await runMethodFiles({ ...options, out: join(options.root, 'with-sam') });
     expect(run).toMatchObject({ count: 6, written: 6 });
     expect(plan).toHaveBeenCalledOnce();
-    // The plan gives 8 workers on two children (5.25 GiB each); the six photos cap it at six, the first four on one
-    // child and the other two on a second. The old fixed reserve and cap gave four workers on one child.
     const ports = started.mock.calls.map(([workerOptions]) => workerOptions?.segmenter);
     expect(started).toHaveBeenCalledTimes(6);
     expect(new Set(ports.slice(0, methodWorker.SHARED_SAM_MAX_WORKERS)).size).toBe(1);
@@ -1034,7 +1015,6 @@ it('refuses to resume a finished run whose saved implementation digest differs, 
     await runMethodFiles(options);
     const path = join(options.out, 'run.json');
     const saved = JSON.parse(await readFile(path, 'utf8'));
-    // run.json already binds the implementation digest through subjectAdmission.
     expect(saved.subjectAdmission.localMethodImplementationDigest).toBe(LOOK_RUN_CODE_DIGEST);
     saved.subjectAdmission.localMethodImplementationDigest = '0'.repeat(64);
     await writeFile(path, JSON.stringify(saved) + '\n');
@@ -1042,7 +1022,6 @@ it('refuses to resume a finished run whose saved implementation digest differs, 
     started.mockClear();
     await expect(runMethodFiles({ ...options, resume: true })).rejects.toThrow('Local method implementation changed');
     expect(started).not.toHaveBeenCalled();
-    // A pre-change destination carries nothing the resume has to add; no file is written into it.
     expect((await readdir(options.out)).sort()).toEqual(before);
   } finally { restore(); }
 }, 120_000);
@@ -1131,7 +1110,6 @@ it('counts unreadable photos during CLI auto brand-mark learning and records mar
     }
     await writeFile(join(input, `good-${i}.png`), encodeRgba8Png({ width: w, height: h, data: rgba }));
   }
-  // Two corrupt PNG files that cannot be decoded during learning.
   await writeFile(join(input, 'corrupt-0.png'), new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 3]));
   await writeFile(join(input, 'corrupt-1.png'), new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]));
 
@@ -1276,7 +1254,6 @@ it('tries a photo whose worker died once more, records it when that fails too, a
   const { options, execute, started, restore } = await workerRun(4);
   const other = localMethodPixels();
   for (const name of ['1', '2', '3']) {
-    // Distinct bytes, so the stand-in can tell the photos apart.
     other.rgba[Number(name) * 4] = 250;
     await writeFile(join(options.input, `${name}.png`), encodeRgba8Png({ ...other, data: other.rgba }));
   }
@@ -1322,12 +1299,10 @@ it('continues an interrupted run, makes only a changed output again and keeps th
   expect(execute).toHaveBeenCalledTimes(1);
   expect(await readFile(output)).toEqual(made);
   expect(await readFile(join(fixture.out, '.replaced-outputs', receipt.rows[0]!.outputs[0]!.path), 'utf8')).toBe('edited by hand');
-  // A second replacement of the same file does not overwrite the first.
   await writeFile(output, 'edited again');
   await continueMethodRun(options, quiet);
   expect((await Promise.all((await readdir(join(fixture.out, '.replaced-outputs'))).map(name => readFile(join(fixture.out, '.replaced-outputs', name), 'utf8')))).sort())
     .toEqual(['edited again', 'edited by hand']);
-  // The delivery commands read the same journal strictly.
   expect((await openCompletedMethodRun(options)).written).toBe(2);
 });
 
@@ -1390,7 +1365,6 @@ it('makes photos again when what they depend on outside their own file changed: 
     const scanned = { ...options, out: join(options.root, 'scanned') };
     expect((await continueMethodRun(scanned, quiet)).receipt.brandMarks).toMatchObject({ unreadablePhotos: 1 });
     expect(await again(scanned, 'clean-scanned')).toBe(4);
-    // A strict caller (catalogue:release) can only start over, so its run ends before it writes anything.
     lost = 0;
     const strict = { ...options, out: join(options.root, 'strict') };
     await expect(runMethodFiles(strict)).rejects.toThrow('worker process ended');

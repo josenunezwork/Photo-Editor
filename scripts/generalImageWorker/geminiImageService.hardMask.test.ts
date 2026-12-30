@@ -66,7 +66,6 @@ type Mark = Readonly<{ x: number; y: number; w: number; h: number }>;
 type Part = { type: string; text?: string; mime_type?: string; data?: string; annotations?: { type: string; reference_type: string }[] };
 type Body = { model: string; input: Part[]; generation_config: Record<string, unknown>; response_format: Record<string, unknown> };
 
-/** Wood-grain photo with seeded noise; marks are painted red after the surface, so the clean photo is the same call without marks. */
 function photo(width: number, height: number, marks: readonly Mark[], opaque = true): { rgba: Uint8Array; mask: Uint8Array } {
   const rgba = new Uint8Array(width * height * 4), mask = new Uint8Array(rgba.length);
   let seed = 12345;
@@ -131,7 +130,6 @@ describe('Nano Banana 3 hard-mask regional request', () => {
     const mask = await decodePngPixels(Buffer.from(parts[1]!.data!, 'base64'));
     expect([mask.width, mask.height]).toEqual([base.width, base.height]);
     expect(Math.min(base.width, base.height)).toBeGreaterThanOrEqual(512);
-    // Lossless: the base is the photo's own pixels (the red mark is still there, unresampled).
     const clean = photo(1400, 1000, [{ x: 640, y: 460, w: 90, h: 50 }]).rgba;
     let redBase = 0, white = 0, whiteOnMark = 0, binary = true, opaque = true;
     for (let i = 0; i < base.width * base.height; i++) {
@@ -144,11 +142,9 @@ describe('Nano Banana 3 hard-mask regional request', () => {
     expect(binary && opaque).toBe(true);
     expect(redBase).toBe(90 * 50);
     expect(whiteOnMark).toBe(90 * 50);
-    // The mask is grown by the boundary margin past the mark, and black far from it.
     expect(white).toBeGreaterThan(90 * 50);
     expect(white).toBeLessThan(base.width * base.height / 4);
     expect(clean.length).toBe(1400 * 1000 * 4);
-    // The brief names the native crop size.
     expect(body!.input.map(part => part.text ?? '').join(' ')).toContain(`${String(base.width)}x${String(base.height)} px`);
   });
 
@@ -184,7 +180,6 @@ describe('hard-mask planning and mask content', () => {
     for (let i = 0; i < w * h; i++) source.set([200, 200, 200], i * 4);
     const core = new Uint8Array(w * h), protectedPixels = new Uint8Array(w * h);
     for (let y = 250; y < 300; y++) for (let x = 250; x < 350; x++) { core[y * w + x] = 255; source.set([30, 30, 200], (y * w + x) * 4); }
-    // Zone = core grown by 3 px; a cast shadow runs 8 px below the object, mostly outside the zone.
     for (let y = 247; y < 303; y++) for (let x = 247; x < 353; x++) mask[(y * w + x) * 4 + 3] = 255;
     for (let y = 300; y < 308; y++) for (let x = 250; x < 350; x++) source.set([110, 110, 110], (y * w + x) * 4);
     for (let y = 200; y < 600; y++) for (let x = 450; x < 600; x++) protectedPixels[y * w + x] = 255;
@@ -192,7 +187,6 @@ describe('hard-mask planning and mask content', () => {
     const at = (x: number, y: number) => plane.rgba[(y * w + x) * 4]!;
     expect(at(300, 275)).toBe(255);
     expect(at(245, 245)).toBe(255);
-    // Zone plus the 16 px margin ends at y = 318; only the shadow (to 307) plus margin reaches y = 321.
     expect(at(300, 321)).toBe(255);
     expect(at(200, 321)).toBe(0);
     expect(plane.shadowPixels).toBeGreaterThan(0);
@@ -203,7 +197,6 @@ describe('hard-mask planning and mask content', () => {
 
   describe('neighbour-safe plane', () => {
     const w = 600, h = 600;
-    // A blue target at (250..350, 250..300) inside a write zone that is a 120 px grown blob, as the engine builds it.
     const scene = (paint: (source: Uint8Array, core: Uint8Array) => void) => {
       const source = opaque(w, h), mask = new Uint8Array(w * h * 4), core = new Uint8Array(w * h);
       for (let i = 0; i < w * h; i++) source.set([200, 200, 200], i * 4);
@@ -223,7 +216,7 @@ describe('hard-mask planning and mask content', () => {
       expect(at(grown, 420, 280)).toBe(255);
       expect(at(safe, 420, 280)).toBe(0);
       expect(at(safe, 300, 275)).toBe(255);
-      expect(at(safe, 360, 275)).toBe(255); // the margin around the target stays editable
+      expect(at(safe, 360, 275)).toBe(255);
       expect(safe.neighbourOverlap).toBe(false);
     });
 
@@ -244,18 +237,15 @@ describe('hard-mask planning and mask content', () => {
     });
 
     it('keeps what the target encloses in the mask, and reports what it wraps without enclosing', () => {
-      // A ring: the hole is enclosed, so it goes with the target.
       const ring = scene((source, core) => { for (let y = 262; y < 288; y++) for (let x = 280; x < 320; x++) { core[y * w + x] = 0; source.set([240, 230, 180], (y * w + x) * 4); } });
       expect(ring.at(ring.safe, 300, 275)).toBe(255);
       expect(ring.safe.neighbourOverlap).toBe(false);
-      // A dish open at the top with a bar standing above its rim: a tight mask would cut the bar in half.
       const dish = scene((source, core) => { for (let y = 190; y < 288; y++) for (let x = 270; x < 330; x++) { core[y * w + x] = 0; source.set([240, 230, 180], (y * w + x) * 4); } });
       expect(dish.safe.neighbourOverlap).toBe(true);
     });
   });
 });
 
-// A soft-zone picture has no room beside a photo over about 2.8 megapixels; the paste zone travels at every size.
 describe('the mask sent for a photo too large for a soft-zone picture', () => {
   type Rgb = readonly [number, number, number];
   type Test = (x: number, y: number) => boolean;
@@ -264,12 +254,10 @@ describe('the mask sent for a photo too large for a soft-zone picture', () => {
   const box = (x0: number, y0: number, x1: number, y1: number): Test => (x, y) => x >= x0 && x < x1 && y >= y0 && y < y1;
   const target = box(900, 900, 1100, 1040), beside = box(1130, 900, 1260, 1036), above = box(900, 734, 1100, 870);
   const nothing: Test = () => false;
-  /** A shadow of this strength below the target, `length` px long with a `soft` px rim, drifting right by `slant` per px. */
   const below = (strength: number, length: number, soft = 10, slant = 0) => (x: number, y: number) => {
     const u = x - slant * Math.max(0, y - 1040), d = Math.max(905 - u, u - 1094, 1000 - y, y - 1039 - length);
     return strength * Math.max(0, Math.min(1, 0.5 - d / soft));
   };
-  /** A drawn photo and the zone the engine builds for removing the target, in both the forms the app can send it. */
   function drawn(objects: readonly (readonly [Test, Rgb])[], protectedPart: Test = nothing, core: Test = target, shade: (x: number, y: number) => number = () => 0, measured = true, { width, height } = size, relief: (x: number, y: number) => number = () => 0) {
     const rgba = new Uint8Array(width * height * 4), plane = (test: Test) => Uint8Array.from({ length: width * height }, (_, i) => test(i % width, Math.floor(i / width)) ? 1 : 0);
     let seed = 12345;
@@ -278,7 +266,7 @@ describe('the mask sent for a photo too large for a soft-zone picture', () => {
       const n = noise(), light = 170 + 30 * (x / width) + relief(x, y);
       rgba.set(target(x, y) ? [...TARGET, 255] : [...objects.find(([on]) => on(x, y))?.[1] ?? [light + n, light - 10 + n, light - 25 + n].map(v => Math.round(v * (1 - shade(x, y)))), 255], (y * width + x) * 4);
     }
-    const zone = buildRemovalZone({ width, height, core: plane(target), castShadow: measured ? plane((x, y) => !target(x, y) && shade(x, y) > 0.01) : null, solidProduct: null, plaques: plane(protectedPart), people: null, relightPer1024Px: 100 })!; // PAID_REMOVAL_RELIGHT_PER_1024_PX
+    const zone = buildRemovalZone({ width, height, core: plane(target), castShadow: measured ? plane((x, y) => !target(x, y) && shade(x, y) > 0.01) : null, solidProduct: null, plaques: plane(protectedPart), people: null, relightPer1024Px: 100 })!;
     const mask = new Uint8Array(rgba.length), picture = new Uint8Array(rgba.length), labels = new Uint8Array(width * height);
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
       const i = y * width + x, at = (y - zone.roi.y) * zone.roi.width + x - zone.roi.x, within = x >= zone.roi.x && x < zone.roi.x + zone.roi.width && y >= zone.roi.y && y < zone.roi.y + zone.roi.height;
@@ -294,12 +282,10 @@ describe('the mask sent for a photo too large for a soft-zone picture', () => {
       expect(body).not.toBeNull();
       return body!;
     };
-    /** Shadow pixels the sent mask leaves out, and whether the request is the one sent without a paste zone. */
     const shadowLeft = async () => {
       const today = await send({}), body = await send({ pasteZone });
       expect(tagged(body)).toBe(true);
       const [base, sent] = await Promise.all(images(body).map(part => decodePngPixels(Buffer.from(part.data!, 'base64'))));
-      // The target's first pixel places the crop on the photo.
       let first = 0;
       while (!TARGET.every((value, c) => base!.data[first * 4 + c] === value)) first++;
       const left = 900 - first % base!.width, top = 900 - Math.floor(first / base!.width);
@@ -312,7 +298,6 @@ describe('the mask sent for a photo too large for a soft-zone picture', () => {
       }
       return { shadow, out, asToday: JSON.stringify(body) === JSON.stringify(today) };
     };
-    /** The whole call, with a reply that repaints what the mask marks as the bare surface and keeps the rest. */
     const edited = async (zone: GeneralImageServiceRequest['pasteZone']) => {
       let sentMask = '';
       const respond = async (body: Body) => {
@@ -337,7 +322,6 @@ describe('the mask sent for a photo too large for a soft-zone picture', () => {
     return { ...photo, softZone, pasteZone, unmeasured, send, shadowLeft, edited };
   }
   const tagged = (body: Body) => images(body).some(part => part.annotations);
-  /** White pixels of the sent mask, in all and on each colour of the sent crop. */
   async function under(body: Body) {
     expect(tagged(body)).toBe(true);
     const [base, mask] = await Promise.all(images(body).map(part => decodePngPixels(Buffer.from(part.data!, 'base64'))));
@@ -355,7 +339,6 @@ describe('the mask sent for a photo too large for a soft-zone picture', () => {
     const { pasteZone, unmeasured, softZone, send } = drawn([[beside, NEIGHBOUR], [above, PRODUCT]], above, target, below(0.4, 40));
     const today = await send({}), body = await send({ pasteZone });
     const wide = await under(today), tight = await under(body);
-    // Without the target's outline the mask is the whole write zone: this is what the paste zone is read for.
     expect(wide.neighbour.white).toBeGreaterThan(3000);
     expect(wide.white / wide.target.pixels).toBeGreaterThan(2.5);
     expect(tight.neighbour).toEqual({ pixels: wide.neighbour.pixels, white: 0 });
@@ -363,12 +346,9 @@ describe('the mask sent for a photo too large for a soft-zone picture', () => {
     expect(tight.product.white).toBe(0);
     expect(tight.target).toEqual({ pixels: 200 * 140, white: 200 * 140 });
     expect(tight.white).toBeLessThan(0.6 * wide.white);
-    // Only the mask picture differs: the brief, the crop and its bytes, the size and the settings are the same.
     const maskless = (sent: Body) => JSON.stringify({ ...sent, input: sent.input.filter(part => part !== images(sent)[1]) });
     expect(maskless(body)).toBe(maskless(today));
-    // The same zone without a measured shadow leaves the request as it was: there may be one nobody measured.
     expect(JSON.stringify(await send({ pasteZone: unmeasured })) === JSON.stringify(today)).toBe(true);
-    // Where both forms travel the picture alone is read.
     expect(JSON.stringify(await send({ softZone, pasteZone })) === JSON.stringify(await send({ softZone }))).toBe(true);
   }, 60_000);
 
@@ -400,7 +380,6 @@ describe('the mask sent for a photo too large for a soft-zone picture', () => {
     expect(JSON.stringify(await apart.send({ pasteZone: apart.pasteZone })) === JSON.stringify(await apart.send({}))).toBe(true);
   }, 60_000);
 
-  // The wood of this file's own photo(): 20 sin(y / 37) + 10 sin(y / 3 + 2 sin(x / 41)); and plain boards 60 px wide, +-9 levels.
   const wood = (x: number, y: number) => 20 * Math.sin(y / 37) + 10 * Math.sin(y / 3 + Math.sin(x / 41) * 2), boards = (x: number) => Math.floor(x / 60) % 2 ? 9 : -9;
   it.each([['wood', wood, 0.06], ['wood', wood, 0.08], ['boards', boards, 0.1]] as const)('does not cut an unmeasured shadow on $0, $2 dark', async (_name, relief, strength) => {
     expect(await drawn([], nothing, target, below(strength, 40, 10), false, size, relief).shadowLeft()).toMatchObject({ out: 0, asToday: true });
@@ -426,7 +405,6 @@ describe('the mask sent for a photo too large for a soft-zone picture', () => {
   it('says on an envelope call that no mask was drawn from the paste zone', async () => {
     const { source, mask, pasteZone } = drawn([], nothing, target, below(0.4, 40));
     const { body, result, error } = await run({ mode: 'envelope', extra: { source, mask, pasteZone }, respond: sent => {
-      // The sent JPEG with the red target and its shadow painted over.
       const base = jpeg.decode(Buffer.from(images(sent)[0]!.data!, 'base64'), { useTArray: true });
       for (let i = 0; i < base.data.length; i += 4) if (base.data[i]! > base.data[i + 1]! + 40 || base.data[i]! < 150) base.data.set([184, 174, 159], i);
       return Response.json({ status: 'completed', model: sent.model, steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/jpeg', data: jpeg.encode(base, 100).data.toString('base64') }] }] });
@@ -452,7 +430,6 @@ describe('the mask sent for a photo too large for a soft-zone picture', () => {
 
 describe('an object that touches the target (touchingObjects)', () => {
   const w = 600, h = 600;
-  // A blue target at (250..350, 250..300) on a grey surface; the write zone is the target itself, as the catalogue sends it.
   const plane = (paint: (block: (x0: number, y0: number, x1: number, y1: number, rgb: readonly number[]) => void) => void, touchingObjects: boolean) => {
     const source = new Uint8Array(w * h * 4), mask = new Uint8Array(w * h * 4);
     for (let i = 0; i < w * h; i++) source.set([200, 200, 200, 255], i * 4);
@@ -472,16 +449,13 @@ describe('an object that touches the target (touchingObjects)', () => {
     const after = plane(touching, true);
     expect(after.neighbourTouchingPixels).toBeGreaterThanOrEqual(after.marginPx);
     expect(after.neighbourOverlap).toBe(true);
-    // The found object is kept out of the sent mask beyond the keep-out band.
     expect(after.rgba[(275 * w + 362) * 4]).toBe(0);
     expect(before.rgba[(275 * w + 362) * 4]).toBe(255);
   });
 
   it('does not fire on a plain surface, a surface line under the target, or a tray the target sits wholly inside', () => {
     expect(plane(() => undefined, true)).toMatchObject({ neighbourPixels: 0, neighbourOverlap: false });
-    // A dark seam runs across the whole frame under the target: both halves of the surface leave the frame.
     expect(plane(block => block(0, 272, w, 278, [60, 60, 60]), true)).toMatchObject({ neighbourTouchingPixels: 0, neighbourOverlap: false });
-    // A tray around the target: one bounded piece holds the whole rim.
     expect(plane(block => block(180, 180, 420, 370, [150, 170, 150]), true)).toMatchObject({ neighbourTouchingPixels: 0, neighbourOverlap: false });
   });
 
@@ -561,7 +535,6 @@ describe('geminiImageService.liteModel', () => {
       expect(previous.descriptor).toEqual({ provider: 'gemini', model: PREVIOUS_MODEL, maxCostMicrosPerCall: cap, executionRevision: 'gemini-image-jpeg-full-frame-v3' });
       expect(previous.body?.model).toBe(PREVIOUS_MODEL);
       expect(previous.body?.generation_config).toMatchObject({ max_output_tokens: 4096 });
-      // Same 3:2 ratio, but each model's own documented size.
       expect(previous.body?.response_format).toEqual({ type: 'image', mime_type: 'image/jpeg', aspect_ratio: '3:2', image_size: '1K' });
       expect(current.body?.response_format).toEqual(previous.body?.response_format);
       expect(selectGeminiFullFramePlan(1500, 1000, null, 'Recolor.', '1K', 'off', PREVIOUS_MODEL)?.canvas).toMatchObject({ width: 1264, height: 848 });
@@ -591,7 +564,6 @@ describe('geminiImageService.liteModel', () => {
     });
 
     it('decodes a Nano Banana 3 reply at its own canvas and settles the reported usage at the reviewed price', async () => {
-      // Usage shape and counts as returned live on 2026-12-08 (1K, thinking minimal: 217 thought tokens, 1,120 image tokens).
       const usage = { total_tokens: 2861, total_input_tokens: 1524, initial_input_tokens: 1524, total_cached_tokens: 0,
         input_tokens_by_modality: [{ modality: 'text', tokens: 404 }, { modality: 'image', tokens: 1120 }],
         total_output_tokens: 1120, output_tokens_by_modality: [{ modality: 'image', tokens: 1120 }], total_tool_use_tokens: 0, total_thought_tokens: 217 };
@@ -609,10 +581,8 @@ describe('geminiImageService.liteModel', () => {
       expect(posts).toHaveLength(1);
       expect(JSON.parse(posts[0]!)).toMatchObject({ model: DEFAULT_MODEL, response_format: { aspect_ratio: '3:2', image_size: '1K' } });
       expect(JSON.parse(posts[0]!).generation_config).not.toHaveProperty('max_output_tokens');
-      // 1,524 input at $1.50 + 1,120 image output at $30 + 217 thought at $7.50 per million.
       expect(result).toMatchObject({ costStatus: 'actual', chargedMicros: Math.ceil(1524 * 1.5 + 1120 * 30 + 217 * 7.5), reservedMicros: cap });
       expect(result.measurements).toMatchObject({ providerOutputWidth: 1248, providerOutputHeight: 832 });
-      // Twice the 131,072-token input limit raises the full-photo bound; it stays under the unchanged $1.50 hold.
       expect(geminiImageCostBound(DEFAULT_MODEL, '2K')).toBe(812_256);
       expect(geminiImageCostBound(PREVIOUS_MODEL, '2K')).toBe(615_648);
     });
@@ -620,9 +590,7 @@ describe('geminiImageService.liteModel', () => {
     it('keeps Lite to the ten aspect ratios every Gemini 3 image model documents', async () => {
       const standard = await fullFrameBody(undefined, cap, 2048, 512), lite = await fullFrameBody(GEMINI_IMAGE_LITE_MODEL, liteCap, 2048, 512);
       expect((standard.body?.response_format as { aspect_ratio: string }).aspect_ratio).toBe('4:1');
-      // No shared ratio maps a 4:1 source exactly, so Lite refuses it before any send instead of requesting an undocumented size.
       expect(lite.body).toBeNull();
-      // The padded carrier applies the same rule: a 4:1 source fits only the 2048x512 carrier, which Lite does not request.
       const padded = async (model: GeminiImageModel | undefined, maxCost: number) => {
         const { sent, fetcher } = recorder();
         const adapter = createGeminiImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: maxCost, fetcher, ...(model ? { model } : {}) });
@@ -693,7 +661,6 @@ describe('geminiImageService.liteModel', () => {
         expect(run.outcome.kind).toBe('ok');
         const quote = geminiImageCostBound(DEFAULT_MODEL, '1K')!;
         expect(run.ledger.get(run.first)).toMatchObject({ estimated: false });
-        // Both calls fit and each settles at max(conservative totals price, quote).
         expect(run.nextOutcome.kind).toBe('ok');
         expect(run.ledger.assignmentSnapshot('asg-nb3-totals').settledMicros).toBe(2 * Math.max(quote, Math.ceil(1524 * 1.5 + 1120 * 30 + 300 * 7.5)));
       });
@@ -702,8 +669,6 @@ describe('geminiImageService.liteModel', () => {
 });
 
 describe('geminiImageService.outbound', () => {
-// The lean runner rebinds every outbound body by sha256; response-side processing must never move these digests
-// (pinned at 024aa58ee, before drift correction).
 const model = 'gemini-nano-banana-2.1';
 const catalog = () => new Response(JSON.stringify({ models: [{ name: `models/${model}` }] }), { status: 200 });
 function fixture(width: number, height: number): Pick<GeneralImageServiceRequest, 'source' | 'mask'> {
@@ -768,8 +733,6 @@ describe('Gemini outbound request bytes', () => {
   });
 
   it('pins the regional removal wire: one JPEG q=92 crop, no mask image, place-anchored brief (igwire 2026-12-06; w2-maskgate 2026-12-07)', async () => {
-    // Deliberate pin change: regional removal, clean-plate and harmonise crops moved from RGBA PNG source + black/white mask
-    // PNG to a single JPEG q=92 source with the mask area named in text (live probe: the mask image tripled exterior drift).
     const width = 400, height = 300;
     const rgba = new Uint8Array(width * height * 4), maskBytes = new Uint8Array(rgba.length);
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
@@ -814,7 +777,6 @@ describe('Gemini outbound request bytes', () => {
     });
     const adapter = createGeminiFullFrameImageService({ model: nb3, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
     const imageService = await adapter.status(new AbortController().signal);
-    // A photo under 512 px a side cannot take the default removal hard mask, so the wire keeps the envelope shape.
     expect(imageService.executionRevision).toMatch(/-nb3-v1-mask-remove-v1$/u);
     await outboundDigest(adapter, {
       version: GENERAL_IMAGE_PROTOCOL, taskId: 'outbound-regional', intentEpoch: 0, prompt: 'Remove the mark.',
@@ -902,7 +864,6 @@ describe('Gemini outbound request bytes', () => {
       maxCostMicros: GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS,
     };
 
-    // 1. Adversarial cross-photo & tampered references MUST fail closed with 0 POST calls.
     const foreignBytes = sourceBytes.slice().fill(42);
     for (let i = 3; i < foreignBytes.length; i += 4) foreignBytes[i] = 255;
     const { ref: foreignRef } = makeSamePhotoRef(foreignBytes, width, height, { x: 16, y: 16, width: 128, height: 128 });
@@ -920,23 +881,14 @@ describe('Gemini outbound request bytes', () => {
       ...encodeGeneralImagePixels(257, 256, oversizedBytes)!,
     };
     const adversarialCases: readonly GeneralImageServiceRequest[] = [
-      // Cross-photo pixels disguised with the real task sourcePixelSha256 and matching foreign pixelSha256.
       { ...baseRequest, samePhotoReference: { ...foreignRef, sourcePixelSha256: validRef.sourcePixelSha256 } },
-      // Cross-photo reference with foreign sourcePixelSha256.
       { ...baseRequest, samePhotoReference: foreignRef },
-      // Tampered crop pixel with stale digest.
       { ...baseRequest, samePhotoReference: { ...validRef, asset: tamperedAsset } },
-      // Tampered crop pixel with recomputed pixelSha256 (still fails against task source extraction!).
       { ...baseRequest, samePhotoReference: { ...validRef, asset: tamperedAsset, pixelSha256: sha256(tamperedBytes) } },
-      // Mismatched pixelSha256.
       { ...baseRequest, samePhotoReference: { ...validRef, pixelSha256: '0'.repeat(64) } },
-      // Mismatched sourcePixelSha256.
       { ...baseRequest, samePhotoReference: { ...validRef, sourcePixelSha256: 'f'.repeat(64) } },
-      // Shifted rect whose source crop does not match asset digest.
       { ...baseRequest, samePhotoReference: { ...validRef, rect: { x: 17, y: 16, width: 128, height: 128 } } },
-      // Oversized >256px reference crop.
       { ...baseRequest, samePhotoReference: { rect: { x: 0, y: 0, width: 257, height: 256 }, asset: oversizedAsset, sourcePixelSha256: validRef.sourcePixelSha256, pixelSha256: sha256(oversizedBytes) } },
-      // Cross-photo approvedReference remains forbidden on cropOnly: true.
       { ...baseRequest, approvedReference: { asset: foreignRef.asset, purpose: 'Cross-photo reference.', disclosed: true, pixelSha256: foreignRef.pixelSha256 } },
     ];
     let rejected = 0;
@@ -949,7 +901,6 @@ describe('Gemini outbound request bytes', () => {
     }
     expect(sent).toHaveLength(0);
 
-    // 2. Valid same-photo reference attaches cleanly as Image 3 with compact 1-line label inside regional spend bound.
     await adapter.imageEdit({ ...baseRequest, samePhotoReference: validRef }, new AbortController().signal).catch(() => undefined);
     expect(sent).toHaveLength(1);
     const body = JSON.parse(sent[0]!) as {
@@ -968,7 +919,6 @@ describe('Gemini outbound request bytes', () => {
     expect(sentRefPng.height).toBe(128);
     expect(Array.from(sentRefPng.data)).toEqual(Array.from(cropBytes));
 
-    // 3. Regional spend bound accounts for Image 3's 258 image tokens + compact label bytes and fails closed below it.
     const editBrief = paidPatchPrompt(baseRequest.prompt, { kind: 'remove', width: 1024, height: 1024 });
     const withoutRefBound = geminiRegionalLowCostBound(model, 1024, 1024, geminiRegionalPromptBytes(1024, 1024, editBrief), 'minimal')!;
     const withRefBound = geminiRegionalLowCostBound(
@@ -984,7 +934,6 @@ describe('Gemini outbound request bytes', () => {
     });
     expect(sent).toHaveLength(0);
 
-    // 4. Downsampled >256px source bay crop (-> <=256px) is also admitted cleanly.
     await adapter.imageEdit({ ...baseRequest, samePhotoReference: downsampledRef }, new AbortController().signal).catch(() => undefined);
     expect(sent).toHaveLength(1);
     console.info(`samePhotoReference outbound guard reached=${rejected + 2} admitted=2 rejected=${rejected} bound=${withoutRefBound}->${withRefBound}`);
@@ -1013,7 +962,6 @@ describe('Gemini image model routing', () => {
     const { structural, routed } = fakes();
     structural.status.mockRejectedValue(new TypeError('catalog fetch failed'));
     await expect(routed.status(signal())).rejects.toMatchObject({ name: 'ImageServiceFailure', kind: 'model-unavailable', dispatch: 'notSent' });
-    // A non-routine request skips Lite and reaches the structural lookup inside imageEdit.
     await expect(routed.imageEdit(request({ patchKind: 'surgical-repair' }), signal())).rejects.toMatchObject({ name: 'ImageServiceFailure', kind: 'model-unavailable', dispatch: 'notSent' });
     expect(structural.imageEdit).not.toHaveBeenCalled();
   });
@@ -1060,7 +1008,6 @@ describe('Gemini image model routing', () => {
     expect(structural.imageEdit).not.toHaveBeenCalled();
     expect(await routed.imageEdit(request(), signal())).toMatchObject({ summary: 'structural' });
     expect(routine.imageEdit).toHaveBeenCalledTimes(1);
-    // A different target in the same task still starts on Lite.
     await routed.imageEdit(request({ targetRegionId: 'other' }), signal()).catch(() => undefined);
     expect(routine.imageEdit).toHaveBeenCalledTimes(2);
   });
@@ -1097,7 +1044,6 @@ describe('Gemini routed identity', () => {
 });
 
 describe('geminiOutlineRequest', () => {
-  /** Synthetic photo: a striped ellipse on a grey sweep lit from one side, and its truth matte. */
   function photo(width: number, height: number) {
     const rgba = new Uint8Array(width * height * 4), truth = new Uint8Array(width * height);
     const cx = width / 2, cy = height * 0.53, rx = width * 0.22, ry = height * 0.3;
@@ -1121,9 +1067,7 @@ describe('geminiOutlineRequest', () => {
       [4032, 3024, '4:3', 'resize'],
       [3024, 4032, '3:4', 'resize'],
       [3000, 3000, '1:1', 'resize'],
-      // 1300x832 is 4.2% off 3:2: stretched, not padded.
       [1300, 832, '3:2', 'resize'],
-      // 2:1 is 12.5% off 16:9: padded.
       [2000, 1000, '16:9', 'pad'],
     ] as const)('%dx%d -> %s by %s', (w, h, ratio, mode) => {
       const plan = planGeminiOutlineCanvas(w, h);
@@ -1158,7 +1102,6 @@ describe('geminiOutlineRequest', () => {
       const { raster, truth } = photo(1000, 500);
       const plan = planGeminiOutlineCanvas(1000, 500);
       const carrier = renderGeminiOutlineCarrier(raster, plan);
-      // The reply: carrier RGB under the truth matte rendered the same way the carrier was.
       const truthRgba = new Uint8Array(truth.length * 4);
       truth.forEach((a, i) => { truthRgba.fill(a, i * 4, i * 4 + 3); truthRgba[i * 4 + 3] = 255; });
       const truthCanvas = renderGeminiOutlineCarrier({ width: 1000, height: 500, rgba: truthRgba }, plan);
@@ -1191,7 +1134,6 @@ describe('geminiOutlineRequest', () => {
       expect(body.input[1].text).toBe(geminiOutlinePrompt('mug'));
       const decoded = jpeg.decode(Buffer.from(body.input[0].data, 'base64'));
       expect([decoded.width, decoded.height]).toEqual([1248, 832]);
-      // Re-encoded from pixels: no EXIF/APP1 segment can ride along.
       expect(Buffer.from(body.input[0].data, 'base64').includes(Buffer.from('Exif'))).toBe(false);
       expect(GEMINI_OUTLINE_REVISION).toBe('outline-v1');
     });
@@ -1238,8 +1180,6 @@ describe('geminiOutlineRequest', () => {
   });
 
   describe('Nano Banana 3 canvas table', () => {
-    // DUPLICATION: this file keeps its own copy of the NB3 1K table until cx/banana3 lands it in geminiImageService.ts.
-    // Once the service has the table this test compares the two; then export it there and delete the copy here.
     it("duplicates the service's Nano Banana 3 table (unify when cx/banana3 lands)", () => {
       const service = readFileSync(fileURLToPath(new URL('./geminiImageService.ts', import.meta.url)), 'utf8');
       const start = service.indexOf('const NANO_BANANA_3_CANVASES');

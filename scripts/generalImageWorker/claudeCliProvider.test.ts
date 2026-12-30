@@ -107,7 +107,6 @@ describe('Claude CLI planner/critic backend with injected process results', () =
     vi.mocked(runClaudeCliProcess).mockResolvedValueOnce(success(stream(finish, 'claude-fixture-expert')));
     const result = await backend({ routes }).propose(turn('critic', 'expert-critic', { ...request, routingPolicyId: custom.policyId }), signal()).catch((error: unknown) => error);
     expect(vi.mocked(runClaudeCliProcess).mock.calls[0]![0]).toMatchObject({ model: 'claude-fixture-expert', effort: 'high' });
-    // A planner-shaped answer on a critic route is the shared validator's repairable wrong-role, still carrying the turn receipt.
     expect(result).toBeInstanceOf(GeneralImageModelTurnError); expect((result as GeneralImageModelTurnError).reason).toBe('wrong-role');
     expect((result as GeneralImageModelTurnError).receipt).toMatchObject({ route: 'expert-critic', model: 'claude-fixture-expert', usage: { estimatedCostMicros: 0 } });
   });
@@ -154,7 +153,6 @@ describe('Claude CLI planner/critic backend with injected process results', () =
   });
   describe('when the plan is used up', () => {
     const NOW = Date.UTC(2026, 11, 1), HOUR = 3_600_000;
-    /** One refused turn whose limit event resets at `resetsAt`, in the CLI's own seconds. */
     const refused = (resetsAt: number) => Buffer.from([
       { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt, isUsingOverage: false } },
       { type: 'result', subtype: 'success', is_error: true, terminal_reason: 'api_error', num_turns: 1, modelUsage: {}, result: 'You\u2019ve hit your limit' },

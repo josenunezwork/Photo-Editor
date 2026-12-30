@@ -17,16 +17,12 @@ import { RELEASE_TREE_REPORT } from './release';
 import { parseSpec } from './spec';
 import { atomic, directory, inside, message, outputPath } from './storage';
 
-/**
- * The physical floors `summarizeCatalogueSetMetrics` uses before it flags a row, restated so a route split is judged by
- * the same bar (src/lib/automation/generalImage/catalogueSetSummary.ts): backdrop ΔE00 2 (:997), margins 0.03
- * (:1000-1003), ground line 0.03 (:1005). Keep both in step.
- */
+// Deliberate duplicate of summarizeCatalogueSetMetrics floors in catalogueSetSummary (margin 0.03, groundline 0.03, backdropDe00 2).
+// Keep both in step.
 export const RELEASE_DRIFT_FLOORS = { margin: 0.03, groundline: 0.03, backdropDe00: 2 } as const;
 
 export type ReleaseDriftRoute = 'prepare' | 'method' | 'outline';
 const ROUTES: readonly ReleaseDriftRoute[] = ['prepare', 'method', 'outline'];
-/** A route needs this many measured rows before its medians are compared. */
 const ROUTE_MIN_ROWS = 3;
 const IMAGE_OUTPUT = /\.(png|jpe?g|webp)$/iu;
 const MAX_OUTPUT_BYTES = 128 * 1024 ** 2;
@@ -34,16 +30,13 @@ const MARGINS = ['left', 'top', 'right', 'bottom'] as const;
 
 export interface ReleaseDriftOptions {
   readonly release: string;
-  /** Receipt folder for `release-drift.json`; nothing is written when absent. */
   readonly out?: string;
-  /** When true, the CLI exits 2 if the audit finds any drift, unreadable output, or changed sidecar. */
   readonly failOnDrift?: boolean;
 }
 
 type SplitMetric = 'margin-left' | 'margin-top' | 'margin-right' | 'margin-bottom' | 'groundline-y' | 'backdrop-de00';
 
 export interface ReleaseDriftRow {
-  /** Output path relative to the release folder (tree rows start with their folder). */
   readonly path: string;
   readonly source: string;
   readonly route: ReleaseDriftRoute;
@@ -65,7 +58,6 @@ interface RouteMedians {
 export interface ReleaseDriftSplit {
   readonly metric: SplitMetric;
   readonly routes: readonly [ReleaseDriftRoute, ReleaseDriftRoute];
-  /** Route medians (for `backdrop-de00`, the ΔE00 between the two route-median backdrops is `difference`). */
   readonly medians: readonly [number, number] | null;
   readonly difference: number;
   readonly floor: number;
@@ -78,35 +70,25 @@ export interface CatalogueReleaseDrift {
   readonly providerSpend: 0;
   readonly release: string;
   readonly folders: readonly string[];
-  /** Image outputs listed by released rows. */
   readonly images: number;
   readonly measured: number;
   readonly seconds: number;
   readonly byRoute: Readonly<Record<ReleaseDriftRoute, number>>;
   readonly rows: readonly ReleaseDriftRow[];
   readonly setSummary: CatalogueSetMetrics;
-  /** Null when fewer than two routes have 3 measured rows. */
   readonly routeSplit: { readonly routes: readonly RouteMedians[]; readonly splits: readonly ReleaseDriftSplit[] } | null;
   readonly look: {
     readonly background: string;
     readonly margin: number;
     readonly backdrop: { readonly set: string; readonly de00: number; readonly floor: number; readonly drift: boolean } | null;
-    /** Printed beside the Look margin, never flagged: see `LOOK_MARGIN_NOTE`. */
     readonly setMedianMargins: Record<(typeof MARGINS)[number], number | null>;
     readonly setMedianLimitingMargin: number | null;
   } | null;
   readonly unreadable: readonly { readonly path: string; readonly route: ReleaseDriftRoute; readonly reason: string }[];
-  /** Non-image outputs (the Method `.gimpshop` document) whose bytes no longer match the report; hashed, never decoded. */
   readonly sidecarsChanged: readonly { readonly path: string; readonly route: ReleaseDriftRoute }[];
   readonly notes: readonly string[];
 }
 
-/**
- * frame-subject fills `1 - 2 * margin` on the limiting axis only (methodLocalFraming.ts
- * `measureLocalMethodPlacement`, `fillError`), so the Look's margin is the smaller of the two per-axis mean gutters,
- * and only on the plain centre route: keep-size, clipped edges, a baseline or a reserved mark change it, and Prepare's
- * own framing is not that code. Printed, not flagged.
- */
 export const LOOK_MARGIN_NOTE = 'Look margin is the limiting-axis gutter of framing; shown for reference, not flagged.';
 
 interface ReleaseReportRow {
@@ -130,7 +112,6 @@ async function readJson(path: string): Promise<unknown> {
   return JSON.parse((await batchRead(path, 64 * 1024 ** 2)).toString('utf8'));
 }
 
-/** Resolves a path the release recorded, refusing one that leaves the release folder (lexically or through a link). */
 async function contained(root: string, base: string, path: string): Promise<string> {
   refuseHeldOutPath(path);
   const absolute = resolve(base, path);
@@ -140,7 +121,6 @@ async function contained(root: string, base: string, path: string): Promise<stri
   return refuseHeldOutPath(real);
 }
 
-/** The folders of a release: the tree's when `release-tree.json` is present, else the release folder itself (`''`). */
 async function releaseFolders(root: string): Promise<{ folder: string; report: string }[]> {
   const tree = await lstat(join(root, RELEASE_TREE_REPORT)).catch(error => { if (!missing(error)) throw error; });
   if (!tree) return [{ folder: '', report: 'report.json' }];
@@ -160,7 +140,6 @@ function routeMedians(route: ReleaseDriftRoute, rows: readonly (CatalogueSetRowM
   };
 }
 
-/** Pairs of routes whose medians differ by more than the per-row physical floors. */
 export function routeSplits(routes: readonly RouteMedians[]): ReleaseDriftSplit[] {
   const splits: ReleaseDriftSplit[] = [];
   for (let i = 0; i < routes.length; i++) for (let j = i + 1; j < routes.length; j++) {
@@ -179,11 +158,6 @@ export function routeSplits(routes: readonly RouteMedians[]): ReleaseDriftSplit[
   return splits;
 }
 
-/**
- * Measures every image a catalogue release delivered (Prepare, Method and, in older reports, paid-outline outputs) as one set:
- * the per-row set test, a route-split check between the routes' medians, and the set backdrop against the Look.
- * Read-only unless `out` is given.
- */
 export async function auditReleaseDrift(options: ReleaseDriftOptions): Promise<CatalogueReleaseDrift> {
   const started = performance.now();
   const root = await batchInput(refuseHeldOutPath(resolve(options.release)));
@@ -228,7 +202,6 @@ export async function auditReleaseDrift(options: ReleaseDriftOptions): Promise<C
   const unreadable: { path: string; route: ReleaseDriftRoute; reason: string }[] = [];
   const sidecarsChanged: { path: string; route: ReleaseDriftRoute }[] = [];
   let images = 0;
-  // WebP and colour-managed outputs the CPU decoder declines go through one Chromium decoder, started only when needed.
   let browser = null as Promise<BrowserColorDecoder> | null;
   try {
     for (const output of outputs) {
@@ -302,7 +275,6 @@ export async function auditReleaseDrift(options: ReleaseDriftOptions): Promise<C
 
 const fixed = (value: number | null) => value === null ? '-' : value.toFixed(3);
 
-/** A short plain table for a person; the JSON on stdout is the receipt. */
 export function formatReleaseDriftTable(result: CatalogueReleaseDrift): string {
   const lines = [`Release drift: ${result.measured} of ${result.images} image outputs measured `
     + `(prepare ${result.byRoute.prepare}, method ${result.byRoute.method}, outline ${result.byRoute.outline}) in ${result.seconds.toFixed(1)} s.`];
@@ -327,10 +299,6 @@ export function formatReleaseDriftTable(result: CatalogueReleaseDrift): string {
   return lines.join('\n');
 }
 
-/**
- * True when the audit found any per-row flag, cross-route split, backdrop drift against the Look, unreadable image
- * output, or changed sidecar. Informational notes do not count as drift.
- */
 export function hasReleaseDrift(result: CatalogueReleaseDrift): boolean {
   return result.rows.some(row => row.flags.length > 0)
     || (result.routeSplit?.splits.length ?? 0) > 0

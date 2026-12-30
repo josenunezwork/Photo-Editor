@@ -13,20 +13,16 @@ import { withdrawRemovedPhotos } from './withdrawPictures';
 const SETTINGS_FILE = 'batch-settings.json';
 const SETTINGS_SCHEMA = 'batch-settings-v1';
 
-/** What the person chose, by the name they know it by. A file's contents are recorded as a digest under "… contents". */
 export type BatchSettings = Readonly<Record<string, string | number | boolean | null>>;
 
 export interface BatchContinueOptions {
-  /** Continue although the recorded settings differ. */
   readonly resume?: boolean;
-  /** Make every photo again, replacing each finished file only when its new one is ready. */
   readonly fresh?: boolean;
   readonly log?: (line: string) => void;
 }
 
 const shown = (value: BatchSettings[string]): string => value === null ? 'not set' : value === true ? 'on' : value === false ? 'off' : String(value);
 
-/** Only settings both sides know are compared: one added by a later version is covered by each photo's own digest. */
 function differences(saved: Readonly<Record<string, unknown>>, now: BatchSettings): string[] {
   return Object.entries(now).flatMap(([name, value]) => {
     if (!Object.hasOwn(saved, name) || saved[name] === value) return [];
@@ -43,7 +39,6 @@ async function savedSettings(root: string): Promise<Record<string, unknown> | nu
   } catch { return null; }
 }
 
-/** What this run did with each photo; the review state is known only once the whole set is judged. */
 export class BatchRun {
   private readonly photos = new Map<string, { reused: boolean; retries: number; failed: string | null }>();
   private judged: ReadonlyMap<string, TriagePhoto> = new Map();
@@ -59,7 +54,6 @@ export class BatchRun {
     this.judged = new Map(photos.map(photo => [photo.photo, photo]));
   }
 
-  /** `verdicts` are the answers in the run's record: its review list also calls some held photos ones to look at. */
   tally(verdicts?: ReadonlyMap<string, RunVerdict>): BatchTally {
     const tally = emptyTallyWithHeld();
     for (const [photo, { reused, retries, failed }] of [...this.photos].sort(([a], [b]) => a < b ? -1 : 1)) {
@@ -74,11 +68,6 @@ export class BatchRun {
   }
 }
 
-/**
- * Runs `work` over an output folder that may already hold a run. Each photo is reused only when its journal row matches
- * its source bytes, its settings and its output bytes; the recorded settings only decide whether a person must first say
- * that a change of settings is meant.
- */
 export async function withContinuedBatch<T, R>(
   root: string, binding: { readonly stage: string; readonly input: string }, settings: BatchSettings, options: BatchContinueOptions,
   work: (journal: BatchJournal<T>, run: BatchRun) => Promise<R>,
@@ -94,13 +83,10 @@ export async function withContinuedBatch<T, R>(
     }
     await batchJson(root, SETTINGS_FILE, { schema: SETTINGS_SCHEMA, settings });
     const live = new LiveRun(log);
-    // Here --fresh leaves the rows of earlier photos in the journal until each is made again.
     if (options.fresh) await live.goesOn(holdsPhotos ? GO_ON.startOver : GO_ON.withoutFresh);
     live.finishedEarlier(finishedEarlier);
     if (holdsPhotos && !options.fresh) log('Continuing the run in --out: finished photos are kept. Use --fresh to make every photo again.');
     const run = new BatchRun(options.fresh ?? false, photo => live.answered(photo));
-    // With `--sam` the model works in this process's group, so a terminal's Ctrl+C ends it too and the photos at hand come out
-    // worse. The photo workers have groups of their own: what they finish after a stop is as good as before it.
     const modelHere = !['none', undefined].includes(settings['--sam'] as string | undefined);
     journal.stopping = {
       beforePhoto: () => live.signal.throwIfAborted(),
@@ -117,8 +103,7 @@ export async function withContinuedBatch<T, R>(
     };
     try {
       await live.open(root);
-      // Before the work, never after it: what this run answers with stays, also when its photo leaves the folder meanwhile, and
-      // a renamed photo finds its name free ("Blue_Mug.png" and "blue_mug.png" are one file on a Mac's disk).
+      // Must run before work, never after: preserves outputs from this run and frees case-insensitive rename targets on macOS (e.g. Blue_Mug.png vs blue_mug.png).
       const withdrawn = await withdrawRemovedPhotos(root, binding.input, journal);
       if (withdrawn) log(`Pictures whose photo is no longer in the photo folder: ${withdrawn}, moved to ${REPLACED}/ in --out.`);
       const result = await work(journal, run);

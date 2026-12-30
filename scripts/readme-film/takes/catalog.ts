@@ -1,4 +1,3 @@
-// One look for a whole catalogue: tried on samples, adjusted, used on every photo, and the odd ones reviewed first.
 import type { Stage } from '../stage';
 import { SPRING, suggestedLookButton, suggestedLookReady } from './hand';
 import type { Clip, Still, Take } from './types';
@@ -12,7 +11,6 @@ const catalogue: Take = {
   prepare: async (s) => {
     await s.photoProject({ name: 'Spring collection', photos: SPRING });
     await suggestedLookReady(s);
-    // The settings stay open once used, so the clip can start with them in view.
     await s.click(s.role('button', 'Adjust'), 0);
     await s.idle();
     await s.hover({ x: 1000, y: 560 }, 0);
@@ -69,7 +67,6 @@ export const takes: Record<string, Take> = {
 
 export const stills: Record<string, Still> = {};
 
-// The page close to the before and after pairs and their settings, and the review dialog without the page behind it.
 const PAIRS = { x: 180, y: 225, width: 780 };
 const REVIEW = { x: 80, y: 0, width: 1120 };
 

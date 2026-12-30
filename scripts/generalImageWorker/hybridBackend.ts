@@ -1,8 +1,4 @@
-/**
- * Composes separate planner (`routine`, `repair`) and critic (`critic`, `expert-critic`) model providers behind one
- * `GeneralImageWorkerBackend`. Both providers are checked on status, closed together, and stamped onto each turn's
- * receipt; requests pass through uncloned so WeakMap-bound review and Python tool contexts stay intact.
- */
+// Pass requests through uncloned so WeakMap-bound review and Python tool contexts stay intact.
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { generalImageRouteProvider } from '@/lib/automation/generalImage/modelRouting';
 import type {
@@ -28,7 +24,6 @@ function stampReceipt(
   return { ...receipt, policyId: hybridPolicyId, provider };
 }
 
-/** Routes routine/repair turns to `planner` and critic/expert-critic turns to `critic`, keeping receipts per provider. */
 export function createGeneralImageHybridBackend(
   options: Readonly<{ planner: GeneralImageWorkerBackend; critic: GeneralImageWorkerBackend }>,
 ): GeneralImageWorkerBackend {
@@ -59,14 +54,10 @@ export function createGeneralImageHybridBackend(
   return {
     async status(signal) {
       const { plannerStatus, criticStatus, resolved } = await resolvePolicies(signal);
-      // Collection sample selection and variant selection assume one homogeneous model policy; disable them in hybrid mode.
       const { collectionSelection: _collectionSelection, providerState: _plannerProviderState, engineProblem: _plannerEngineProblem, newerModels: plannerNewerModels = [], ...baseStatus } = plannerStatus;
-      // A limited critic stops review turns as surely as a limited planner stops planning; report whichever is set.
-      // When the hybrid is not ready, only the side that is not ready explains why; a ready side's advisory limit would mask it.
       const providerState = resolved.ready
         ? plannerStatus.providerState ?? criticStatus.providerState
         : (plannerStatus.providerReady ? undefined : plannerStatus.providerState) ?? (criticStatus.providerReady ? undefined : criticStatus.providerState);
-      // A side that cannot serve names why (a missing tool or key); a ready side's problem would mask it.
       const engineProblem = (plannerStatus.providerReady ? undefined : plannerStatus.engineProblem) ?? (criticStatus.providerReady ? undefined : criticStatus.engineProblem);
       const newerModels = [...new Set([...plannerNewerModels, ...criticStatus.newerModels ?? []])];
       return {

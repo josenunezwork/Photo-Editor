@@ -43,7 +43,6 @@ it('goes on after the limit is raised or a photo is added, sends only what is ne
   expect(await readFile(join(out, kept.path))).toEqual(bytes);
   expect(added.draft('a.png')!.sha256).toBe(kept.sha256);
 
-  // Another photo under an old name: its paid answer belongs to the old one and is not used.
   await rm(join(input, 'a.png')); await put('a.png');
   await run(2_000_000);
   expect(provider.sent).toEqual(['a.png']);
@@ -58,9 +57,7 @@ it('keeps the paid pictures in the report of a run that sends nothing', async ()
   expect(made).toEqual([]);
   expect(later('a.png')).toEqual(draft('a.png'));
   expect(report).toMatchObject({ complete: true, providerRequests: 0, providerSpend: 0, paidOutline: { sent: 0, cached: 1, spend: { capMicros: RESERVE + 10, thisRunMicros: 0 } } });
-  // A photo nobody asked about is not reported as refused money.
   expect(report.rows[1]!.reasons.join()).not.toContain('paid-outline');
-  // Then a run that may send still does: a finished local run does not stand in its way.
   await run(2_000_000);
   expect(provider.sent).toEqual(['b.png']);
   expect(hash(await readFile(join(out, draft('a.png')!.path)))).toBe(draft('a.png')!.sha256);
@@ -85,7 +82,6 @@ it('never gives a photo with a paid picture to the second model, also not while 
   expect(unread.report).toMatchObject({ complete: true });
   expect(unread.draft('a.png')).toBeUndefined();
   expect(second.tried).toHaveLength(1);
-  // That run does not count as finished, so both pictures are back once the record can be read.
   await writeFile(ledger, record);
   const { report, draft } = await run(undefined, second);
   expect(draft('a.png')).toEqual(first.draft('a.png'));

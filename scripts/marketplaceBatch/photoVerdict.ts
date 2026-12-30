@@ -1,4 +1,3 @@
-// One plain answer per photo from the checker's rules: pass (use it), look (a person should see it) or held (do not use).
 import type { MarketplaceReportImage } from '@/lib/marketplace';
 
 import type { PhotoVerdict } from '../catalogue/photoDamage';
@@ -16,7 +15,6 @@ const PLAIN: Readonly<Record<string, string>> = {
   subjectContrast: 'The cut-out does not follow a clear edge', segmentation: 'The cut-out is uncertain',
 };
 
-/** The words of the cut-out and of a file that could not be read. The first that fits is said; null is already said by another part of the same reason. */
 const CUT_OUT: readonly (readonly [RegExp, string | null])[] = [
   [/^nonuniform-background/u, 'The backdrop is not plain enough to cut the product out'],
   [/^frame-or-/u, 'The product could not be told from the backdrop'],
@@ -38,7 +36,6 @@ const CUT_OUT: readonly (readonly [RegExp, string | null])[] = [
   [/^(?:cmyk|icc|colour-space|16-bit|jpeg-precision|heic)[a-z0-9-]*-(?:unsupported|unavailable|requires-browser)/u, 'The color format of the file cannot be read here: save it as an 8-bit sRGB JPEG or PNG'],
 ];
 
-/** Every reason of one photo as a sentence for the page, the ones that decided first. `decided` is the photo's own reason in plain words, if it has one. */
 export function plainReasons(image: Pick<MarketplaceReportImage, 'error' | 'outputs' | 'segmentation'>, decided: string | null = null): string[] {
   const say = (reason: string) => {
     const found = CUT_OUT.find(([pattern]) => pattern.test(reason));
@@ -48,7 +45,6 @@ export function plainReasons(image: Pick<MarketplaceReportImage, 'error' | 'outp
   const cutOut = (image.segmentation?.reason ?? '').split('; ').filter(Boolean).map(say);
   const rules = image.outputs.flatMap(output => output.verdict.rules).filter(entry => entry.verdict !== 'pass');
   const checks = [...rules.filter(entry => entry.verdict === 'fail'), ...rules.filter(entry => entry.verdict !== 'fail')]
-    // Only repeats that the cut-out is uncertain, which its own reasons say better.
     .filter(entry => entry.rule !== 'segmentation' || !cutOut.length).map(entry => PLAIN[entry.rule] ?? entry.rule);
   return [...new Set([...decided?.split('; ') ?? [], ...checks, ...cutOut].filter(reason => reason !== null))];
 }

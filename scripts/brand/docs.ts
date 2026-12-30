@@ -4,27 +4,22 @@ import { join } from 'node:path';
 
 import { APP_NAME, APP_SHORT_NAME, A_SHORT_NAME } from '@/lib/brand';
 
-/** The README and the help. Not the change log, the decisions, the plans or anything generated: those keep the name of their day. */
 const PAGES = ['README.md', 'AGENTS.md', 'CLAUDE.md', 'GIMP_ALGORITHMS.md', 'desktop/README.md', 'docs/*.md', 'docs/manual/*.md', 'docs/screenshots/README.md'];
 
-/** What a page may quote but no rename may touch: code, addresses, and the names of the schemas a model is sent. */
 const FIXED = /`[^`\n]*`|https?:\/\/[^\s)>\]]+|\]\([^)\n]*\)/gu;
 const SCHEMA = String.raw`(?! (?:Visible Agent Command|Automation (?:Recipe|Variables|Variant Queue|Creative Brief|Job Sheet)))`;
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
 
-/** The article of the new name, with the capital of the old one. Both names start alike or take the same one. */
 function articleFor(old: string): string {
   const article = A_SHORT_NAME.slice(0, -APP_SHORT_NAME.length);
   return old.startsWith('A') ? article.replace(/^a/u, 'A') : article;
 }
 
-/** `old` is the long name before the short one. A long name broken over two lines leaves its line end behind the new name. */
 export function renamedText(text: string, old: { readonly name: string; readonly short: string }): { readonly text: string; readonly lines: number[] } {
   const lines = new Set<number>();
   const long = new RegExp(String.raw`(?<![\w/])(\b[Aa]n? )?` + escaped(old.name).replaceAll(' ', String.raw`(?: |(\n[ \t>]*))`) + String.raw`(?!\w)( ?)` + SCHEMA, 'gu');
   const short = new RegExp(String.raw`(?<![\w/])(\b[Aa]n? )?` + escaped(old.short) + String.raw`(?!\w)` + SCHEMA, 'gu');
-  // Ends of lines are matched too, so the fixed parts are cut out first and put back after.
   const kept: string[] = [];
   let fence = false;
   let work = text.split('\n').map((line) => {

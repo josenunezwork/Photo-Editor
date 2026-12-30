@@ -4,7 +4,6 @@ function scriptKind(fileName: string): ts.ScriptKind {
   return fileName.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
 }
 
-/** The inventory reads one file through two parsers in a row; only that last tree is kept, so memory stays flat. */
 let lastParse: { readonly fileName: string; readonly source: string; readonly sourceFile: ts.SourceFile } | null = null;
 
 export function parseSourceFile(source: string, fileName: string): ts.SourceFile {
@@ -20,7 +19,6 @@ export function parseSourceFile(source: string, fileName: string): ts.SourceFile
   return sourceFile;
 }
 
-/** `parseSourceFile`, refusing a text with a syntax error. */
 export function parseSourceFileStrict(source: string, fileName: string): ts.SourceFile {
   const sourceFile = parseSourceFile(source, fileName);
   const diagnostics = (sourceFile as ts.SourceFile & {

@@ -312,7 +312,6 @@ describe('release.fallback', () => {
     return { input, out: join(root, 'out') };
   }
 
-  /** Runs a release on fake stages and returns the Look and options Method was handed, and the saved Prepare spec. */
   async function release(files: Record<string, Uint8Array | string>) {
     const options = await folder(files);
     const names = Object.keys(files).sort();
@@ -466,7 +465,6 @@ describe('release.options', () => {
       const savedRun = JSON.parse(await readFile(join(options.out, 'sku1', 'release-run.json'), 'utf8')) as { brandMarksDigest?: string };
       expect(savedRun.brandMarksDigest).toMatch(/^[a-f0-9]{64}$/u);
 
-      // Resuming with the same marks succeeds; changing or dropping --brand-marks is refused with a clear reason.
       await expect(runCatalogueRelease({ ...options, recursive: true, brandMarks: marksA, jobs: 1, concurrency: 1 }, { prepare: prepareByFolder, method: runMethod }))
         .resolves.toMatchObject({ count: 2, released: 2, exitCode: 0 });
       await expect(runCatalogueRelease({ ...options, recursive: true, brandMarks: marksB, jobs: 1, concurrency: 1 }, { prepare: prepareByFolder, method: runMethod }))
@@ -482,7 +480,6 @@ describe('release.options', () => {
       const prepare = vi.fn(async () => [prepared('a.jpg', 'prepared'), prepared('b.jpg', 'held')]);
       const runMethod = vi.fn(async (opts: MethodRunOptions) => (opts.sources ?? []).map(source => methodRow(source, 'needs-check', ['not-separated'])));
 
-      // Existing file, missing parent, and path inside --in are refused before Prepare runs.
       await expect(runCatalogueRelease({ ...options, saveBrandMarks: existingFile }, { prepare, method: runMethod }))
         .rejects.toThrow(/never overwritten/u);
       await expect(runCatalogueRelease({ ...options, saveBrandMarks: join(options.out, 'marks.json') }, { prepare, method: runMethod }))
@@ -491,7 +488,6 @@ describe('release.options', () => {
         .rejects.toThrow(/outside the input and output/u);
       expect(prepare).not.toHaveBeenCalled();
 
-      // With --paid-outline, saveBrandMarks goes only to the first Method pass, never the second.
       const savePath = join(options.root, 'learned.json');
       const outline = vi.fn(async () => paidOutlineOutcome(join(options.root, 'mattes'), ['b.jpg']));
       await runCatalogueRelease({ ...options, saveBrandMarks: savePath, paidOutlineCapMicros: 1_000_000 }, { prepare, method: runMethod, outline });
@@ -499,7 +495,6 @@ describe('release.options', () => {
       expect(runMethod.mock.calls[0]![0]).toMatchObject({ saveBrandMarks: savePath });
       expect(runMethod.mock.calls[1]![0]).not.toHaveProperty('saveBrandMarks');
 
-      // With --paid-outline and --brand-marks, brandMarks goes to both Method passes.
       const paidWithMarks = await fixture(['a.jpg', 'b.jpg']);
       const marksPath = join(paidWithMarks.root, 'marks.json');
       await writeFile(marksPath, savedBrandMarksJson());
@@ -509,11 +504,9 @@ describe('release.options', () => {
       expect(runMethod2.mock.calls[0]![0]).toMatchObject({ brandMarks: marksPath });
       expect(runMethod2.mock.calls[1]![0]).toMatchObject({ brandMarks: marksPath });
 
-      // Without --brand-marks, release-run.json stays unchanged (no brandMarksDigest field).
       const binding = JSON.parse(await readFile(join(options.out, 'release-run.json'), 'utf8')) as Record<string, unknown>;
       expect(binding).not.toHaveProperty('brandMarksDigest');
 
-      // When Prepare releases all photos, Method does not run and stderr explains why no marks file was written.
       const allPrepared = await fixture(['a.jpg', 'b.jpg']);
       const stderr: string[] = [];
       const spy = vi.spyOn(console, 'error').mockImplementation((line: string) => { stderr.push(line); });
@@ -580,7 +573,6 @@ describe('release.options', () => {
       expect(runMethod.mock.calls[0]![0]).toMatchObject({ baseline: 0.85 });
       expect(runMethod.mock.calls[1]![0]).toMatchObject({ baseline: 0.85 });
 
-      // Resuming with a different or omitted --baseline refuses with --baseline changed.
       await expect(runCatalogueRelease({ ...withBase, baseline: 0.9, jobs: 1, concurrency: 1 }, { prepare, method: runMethod }))
         .rejects.toThrow(/--baseline changed/u);
       await expect(runCatalogueRelease({ ...withBase, jobs: 1, concurrency: 1 }, { prepare, method: runMethod }))
@@ -660,7 +652,6 @@ describe('release.person', () => {
       expect(b).toMatchObject({ status: 'held', route: null, outputs: [], reasons: [LIFESTYLE_SOURCE_HOLD] });
       expect(c).toMatchObject({ status: 'held', reasons: ['prepare:held', 'not-separated'] });
       expect(c).not.toHaveProperty('personCheck');
-      // SAM set the person-model mask aside: released as before, with the reading on the row.
       expect(d).toMatchObject({ status: 'released', route: 'prepare', outputs: [{ path: 'prepared/d.jpg' }], personCheck: { verdict: 'set-aside' } });
       expect(report.holdGroups.find(group => group.reason === 'room-scene')?.photos).toEqual(['a.jpg', 'b.jpg']);
     });
@@ -705,7 +696,6 @@ describe('release.recursive', () => {
     return { input, out: join(root, 'out') };
   }
 
-  /** A Prepare stand-in that releases every original its listings name, so each folder run is complete. */
   const prepareAll = vi.fn(async (options: Options) => {
     const { listings } = JSON.parse(await readFile(options.listings, 'utf8')) as { listings: { images: { path: string }[] }[] };
     return listings.map(listing => listing.images[0]!.path).map(source => ({ sourceImage: source, listingId: source, imageId: source,
@@ -725,7 +715,6 @@ describe('release.recursive', () => {
 
     it('hands originals Prepare cannot read (WebP, HEIC, .jpe) straight to Method, which decodes them', async () => {
       const options = await tree(['a.jpg', 'b.webp', 'c.jpe', 'd.heic']);
-      // Prepare's own refusal for anything but .png/.jpg/.jpeg: an error row, never a hold.
       const prepare = vi.fn(async () => ['a.jpg', 'b.webp', 'c.jpe', 'd.heic'].map(source => ({ sourceImage: source, listingId: source, imageId: source,
         status: source === 'a.jpg' ? 'prepared' as const : 'error' as const, complete: true, approvedForRelease: source === 'a.jpg',
         sourceSha256: 'a'.repeat(64), outputs: source === 'a.jpg' ? [{ path: source, sha256: 'b'.repeat(64) }] : [],
@@ -737,7 +726,6 @@ describe('release.recursive', () => {
       expect(method.mock.calls[0]![0].sources).toEqual(['b.webp', 'c.jpe', 'd.heic']);
       expect(report).toMatchObject({ count: 4, released: 4, held: 0, exitCode: 0 });
       expect(report.rows.map(row => [row.source, row.route])).toEqual([['a.jpg', 'prepare'], ['b.webp', 'method'], ['c.jpe', 'method'], ['d.heic', 'method']]);
-      // A Method hold names Method's reason only, not Prepare's format refusal.
       method.mockImplementationOnce(async ({ sources }) => (sources ?? []).map(source => ({ source, status: 'needs-check' as const,
         failures: ['not-separated'], sourceSha256: 'a'.repeat(64), originalUnchanged: true, outputs: [] })));
       const held = await runCatalogueRelease({ ...(await tree(['a.jpg', 'b.webp', 'c.jpe', 'd.heic'])), jobs: 1, concurrency: 1 }, { prepare, method });
@@ -764,12 +752,10 @@ describe('release.recursive', () => {
       expect(deep.rows.map(row => row.source)).toEqual(['c.png']);
       expect(deep.skipped).toEqual([{ source: 'd.avif', reason: 'unsupported-format', photo: true }]);
       expect(JSON.parse(await readFile(join(options.out, RELEASE_TREE_REPORT), 'utf8'))).toEqual(JSON.parse(JSON.stringify(report)));
-      // One canvas for the whole tree: every folder's Look has the same size.
       const sizes = await Promise.all(['', 'sub', 'sub/deep'].map(async folder =>
         JSON.parse(await readFile(join(options.out, folder, 'spec.json'), 'utf8')).sizes));
       expect(new Set(sizes.map(size => JSON.stringify(size))).size).toBe(1);
 
-      // The root run's output folder holds the nested runs; a rerun resumes instead of refusing them.
       expect(await runCatalogueRelease(run, { prepare: prepareAll, method: vi.fn() })).toEqual(report);
       expect(releaseTreeSummaryText(report, '/r/' + RELEASE_TREE_REPORT).split('\n')).toEqual([
         'Release complete: 3 of 3 photos released in 3 folder(s), 0 held, 2 not read.',
@@ -787,7 +773,6 @@ describe('release.recursive', () => {
     });
 
     it('logs folder progress, still stops on a folder startup error, and refuses stage-dir collisions', async () => {
-      // Stage-dir collisions when root holds originals alongside prepared/, method/, or outline/
       for (const stageDir of ['prepared', 'method', 'outline']) {
         const collision = await tree(['root.jpg', `${stageDir}/item.jpg`]);
         await expect(planCatalogueRelease({ ...collision, recursive: true, dryRun: true })).rejects.toThrow(new RegExp(stageDir, 'u'));
@@ -795,7 +780,6 @@ describe('release.recursive', () => {
         await expect(readdir(collision.out)).rejects.toThrow();
       }
 
-      // Folder progress; a folder that cannot start still stops the whole tree as before
       const options = await tree(['a/one.jpg', 'b/two.jpg']);
       const run = { ...options, recursive: true as const, jobs: 1, concurrency: 1 };
       const plan = await planCatalogueRelease({ ...run, dryRun: true });
@@ -813,7 +797,6 @@ describe('release.recursive', () => {
         expect(stderr).toContain('Folder [2/2]: b (1 photos)');
         expect(report).toMatchObject({ schema: 'catalogue-release-tree-v1', complete: true, exitCode: 0, count: 2, released: 2 });
 
-        // A later folder whose output is not a release run refuses before running; the tree throws as it did before.
         const second = await tree(['a/one.jpg', 'b/two.jpg']);
         await mkdir(join(second.out, 'b'), { recursive: true });
         await writeFile(join(second.out, 'b', 'stray.txt'), 'x');
@@ -849,7 +832,6 @@ describe('release.smaller', () => {
         prepared('d.jpg', 'held', ['qualification:enlargement'])];
       const report = combineReleaseReport(rows, [
         method('b.jpg', 'written', [], { fallback: 'smaller-frame', outputWidth: 1200, outputHeight: 1200 }),
-        // keep-size on the full frame: not enlarged, so the product shows smaller than the margin asks.
         method('c.jpg', 'written', [], { fallback: 'keep-size', outputWidth: 2000, outputHeight: 2000, outputFill: 0.534 }),
         method('d.jpg', 'needs-check', ['source-enlargement-required']),
       ], undefined, [], undefined, frame);
@@ -884,7 +866,6 @@ describe('release.smaller', () => {
       const report = combineReleaseReport(rows, [
         method('a.jpg', 'needs-check', ['source-enlargement-required']),
         { ...method('b.jpg', 'needs-check', ['not-separated'], routed('busy-scene')), holdReason: 'room-scene:lifestyle-source' },
-        // A candle on a radial vignette, mis-tagged a room scene: its route is not busy-scene, so it stays visible.
         { ...method('c.jpg', 'needs-check', ['not-separated'], routed('smooth-backdrop')), holdReason: 'room-scene:lifestyle-source' },
         method('d.jpg', 'needs-check', ['not-separated']),
       ], undefined, [], undefined, frame);
@@ -894,7 +875,6 @@ describe('release.smaller', () => {
         { reason: 'segmentation', count: 2, photos: ['c.jpg', 'd.jpg'] },
         { reason: 'source-too-small', count: 1, photos: ['a.jpg'] },
       ]);
-      // The rows keep every reason; only the grouping changed.
       expect(report.rows[0]?.reasons).toEqual(['segmentation', 'source-enlargement-required']);
       expect(report.rows[1]?.reasons).toEqual(['segmentation', 'room-scene:lifestyle-source', 'not-separated']);
     });
@@ -915,7 +895,6 @@ describe('release.smaller', () => {
       const runMethod = vi.fn(async () => [method('b.jpg', 'written', [], { fallback: 'smaller-frame', outputWidth: 1000, outputHeight: 1000 })]);
       const report = await runCatalogueRelease(options, { prepare, method: runMethod });
       expect(runMethod).toHaveBeenCalledWith(expect.objectContaining({ allowSmaller: true, catalogueRelease: true }));
-      // Two originals of unreadable size: the fallback Look keeps its 2000 px frame.
       expect(report.rows[1]?.smaller?.note).toBe('released at 1000x1000, smaller than the 2000x2000 frame: source too small');
       expect(JSON.parse(await readFile(join(options.out, 'release-run.json'), 'utf8'))).toHaveProperty('allowSmaller', true);
       await expect(runCatalogueRelease({ ...options, noSmaller: true }, { prepare, method: runMethod }))
@@ -936,7 +915,6 @@ describe('release.smaller', () => {
 describe('releasePersonCheck', () => {
   const SIZE = 64;
   const source = { width: SIZE, height: SIZE, rgba: new Uint8Array(SIZE * SIZE * 4).fill(255) };
-  /** A square mask on the 64x64 grid (the working grid equals the source below 768 px). */
   function square(x0: number, y0: number, x1: number, y1: number): Uint8Array {
     const mask = new Uint8Array(SIZE * SIZE);
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) mask[y * SIZE + x] = 255;
@@ -983,12 +961,11 @@ describe('releasePersonCheck', () => {
       expect(stub.segmentObject).toHaveBeenCalledTimes(1);
     });
     it('sets aside a speck off the product only when SAM confidently sees no person', async () => {
-      const speck = square(0, 0, 4, 4); // 16 of 4096 pixels: 0.4% of the frame, beside the product
+      const speck = square(0, 0, 4, 4);
       const stub = ports(speck, false);
       expect(await readReleasePerson(source, stub.built)).toMatchObject({ verdict: 'set-aside', samSeesPerson: false });
       expect(stub.segmentObject).not.toHaveBeenCalled();
       for (const sam of [true, null, undefined] as const) expect((await readReleasePerson(source, ports(speck, sam).built)).verdict).toBe('person');
-      // A small hand beside the product (above the speck share) is still held.
       expect((await readReleasePerson(source, ports(square(0, 0, 8, 8), false).built)).verdict).toBe('person');
     });
     it('holds a person mask when the object model is off (no product to measure it against)', async () => {

@@ -1,7 +1,4 @@
-// Hand-run, in no gate: `npx vite-node scripts/bench/qualify/measure.ts [--label <name>] [--overwrite]`. Times
-// `qualifyEncodedProductImage` on synthetic canvases built here (no photos, no file decoding): median of 9 runs after
-// 3 warm-ups per canvas, written as numbers only to `.tmp/bench/qualify/<label>.json`. An existing receipt for the
-// same label is kept unless `--overwrite` is passed.
+// Usage: npx vite-node scripts/bench/qualify/measure.ts [--label <name>] [--overwrite]
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { cpus, totalmem } from 'node:os';
@@ -15,7 +12,6 @@ export const SYNTHETIC_SHAPES: readonly SyntheticShape[] = ['ellipse', 'ring', '
 
 const BACKGROUND = [245, 245, 245] as const;
 
-/** Deterministic 32-bit generator, so every run builds the same canvases. */
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -27,7 +23,6 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-/** Signed distance (negative inside) of a pixel centre to the shape, in pixels. */
 function shapeDistance(shape: SyntheticShape, width: number, height: number): (x: number, y: number) => number {
   const cx = width / 2, cy = height / 2, s = Math.min(width, height);
   if (shape === 'ellipse') {
@@ -45,7 +40,6 @@ function shapeDistance(shape: SyntheticShape, width: number, height: number): (x
     };
   }
   if (shape === 'strap') {
-    // A 5 px band following a sine from 18 % to 82 % of the width, hanging from a small buckle.
     const half = 2.5, amp = 0.12 * height, x0 = 0.18 * width, x1 = 0.82 * width;
     return (x, y) => {
       const buckle = Math.max(Math.abs(x - cx) - 0.04 * s, Math.abs(y - (cy - amp - 0.05 * s)) - 0.03 * s);
@@ -65,7 +59,6 @@ function shapeDistance(shape: SyntheticShape, width: number, height: number): (x
   };
 }
 
-/** A product on a plain backdrop: soft 2 px edge, textured interior, ±1 encoder-like noise on the backdrop. */
 export function buildSyntheticQualifyInput(shape: SyntheticShape, width: number, height: number): QualifyEncodedProductInput {
   const N = width * height, rgba = new Uint8Array(N * 4), canvasAlpha = new Float32Array(N);
   const sd = shapeDistance(shape, width, height), rand = mulberry32(width * 7919 + height * 31 + shape.length);
@@ -101,7 +94,6 @@ function median(values: number[]): number {
   return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
 }
 
-/** Writes `<outDir>/<label>.json`; refuses to replace an existing receipt unless `overwrite` is set. */
 export function writeBenchReceipt(outDir: string, label: string, receipt: unknown, overwrite = false): string {
   const path = join(outDir, `${label}.json`);
   try {

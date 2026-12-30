@@ -1,6 +1,3 @@
-// Says what a change to product preparation or Ask's background replacement makes worse, photo by photo, against
-// another commit. Run by hand; see "Checking photos against main" in scripts/README.md.
-//   node scripts/laneCheck/photo.mjs --base main --set quick
 import { fork } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -57,7 +54,6 @@ function plan(photos) {
   return units.filter(u => args.part === 'both' || u.part === args.part).map(u => args.only ? { ...u, cases: u.cases.filter(c => c.id.includes(args.only)) } : u).filter(u => u.cases.length);
 }
 
-/** Runs jobs on a few processes. A job that kills its process or takes over five minutes counts against the side it was running. */
 async function pool(jobs, setup, onDone) {
   let next = 0; const children = new Set(), size = Math.min(Math.max(1, Number(args.jobs) || 1), jobs.length, os.availableParallelism());
   try { await Promise.all(Array.from({ length: size }, async () => { while (next < jobs.length) await new Promise((finished, broke) => {
@@ -100,7 +96,6 @@ const VERDICTS = ['WORSE', 'HELD', 'LOOK', 'BETTER', 'SAME'], count = (list, ver
 console.log(`\n${'part'.padEnd(10)}${VERDICTS.map(v => v.padStart(8)).join('')}`);
 for (const part of parts) if (!idle.includes(part)) console.log(part.padEnd(10) + VERDICTS.map(v => String(count(rows.filter(r => r.id.startsWith(part)), v)).padStart(8)).join(''));
 const shown = rows.filter(r => r.strip).slice(0, 40), replay = id => `node scripts/laneCheck/photo.mjs --base ${args.base}${args.head === '.' ? '' : ` --head ${args.head}`} --set ${args.set} --only '${id}'`;
-/** One entry per photo and reason; its other colours and frames are counted, and all of them are in results.json. */
 function list(verdict, title) {
   const groups = new Map(); for (const r of rows) if (r.verdict === verdict) { const key = r.id.split('/').slice(0, 2).join('/'); (groups.get(key) ?? groups.set(key, []).get(key)).push(r); }
   if (groups.size) console.log(`\n${title}`);
@@ -112,13 +107,13 @@ list('LOOK', 'LOOK: the branch takes out a patch the base kept. A gap or a shado
 if (broken.length) console.log(`\nNot checked, because the base itself failed: ${broken.map(r => `${r.id} (${r.why})`).slice(0, 10).join('; ')}`);
 const off = side => rows.filter(r => r[side].state === 'done' && r[side].centre > .02), keepOnly = side => rows.filter(r => r[side].refusedAtKeep).length, gap = side => rows.filter(r => r[side].keepGap > 1);
 if (parts.includes('product') && !idle.includes('product')) console.log(`\nFinished off centre: base ${off('base').length}, branch ${off('branch').length} of ${rows.filter(r => r.id.startsWith('product')).length}. First refused at Keep: base ${keepOnly('base')}, branch ${keepOnly('branch')}. Keep differs from the preview on over 1% of the product: base ${gap('base').length}, branch ${gap('branch').length}${gap('base').length ? ` (base: ${[...new Set(gap('base').map(r => r.id.split('/')[1]))].slice(0, 4).join(', ')})` : ''}.${off('base').length ? ` Off centre on base, for example: ${[...new Set(off('base').map(r => r.id.split('/')[1]))].slice(0, 5).join(', ')}.` : ''}`);
-if (args.noise) { // how much the base's own measures move when a photo is only saved again or cropped by a pixel: what a margin has to clear
+if (args.noise) {
   const asIs = new Map(rows.filter(r => r.m && r.id.includes('/as-is/')).map(r => [r.id, r])), read = { left: r => r.m.left[0], edge: r => r.m.edge[0], streaks: r => r.m.streak[0], centre: r => r.base.centre, keep: r => r.base.keepGap };
   for (const part of parts) { console.log(`\n${part}: base against itself on photos saved again or cropped by 1 px, less a tenth of the value`);
     for (const [k, f] of Object.entries(read)) { const moved = []; for (const r of rows) { const still = r.m && r.id.startsWith(part) && /\/(crop1|q85)\//.test(r.id) && asIs.get(r.id.replace(/\/(crop1|q85)\//, '/as-is/')); if (still && f(r) !== undefined && f(still) !== undefined) moved.push([Math.abs(f(r) - f(still)) - (k === 'centre' ? 0 : .1 * Math.min(f(r), f(still))), r.id]); }
       moved.sort((x, y) => x[0] - y[0]); if (moved.length) console.log(`  ${k.padEnd(8)} of ${moved.length}: ${[.9, .95, .99].map(q => `${q * 100}% under ${Math.max(0, moved[moved.length * q | 0][0]).toFixed(3)}`).join(', ')}; most: ${moved.slice(-3).reverse().map(([v, id]) => `${v.toFixed(3)} ${id}`).join(', ')}`); } }
 }
-if (shown.length) { // one sheet, worst first, numbered as in the lists
+if (shown.length) {
   const FONT = ['7555557', '2622227', '7117447', '7117117', '5557111', '7447117', '7447557', '7111111', '7557557', '7557117'];
   const strips = shown.map(r => loadPhoto(r.strip)), w = strips[0].w, h = strips[0].h + 6, sheet = { w, h: h * strips.length, d: new Uint8Array(w * h * strips.length * 4).fill(255) };
   strips.forEach((s, n) => { sheet.d.set(s.d, n * h * w * 4); [...String(n + 1)].forEach((digit, k) => { for (let y = -1; y < 22; y++) for (let x = -1; x < 10; x++) { const on = y >= 0 && x >= 0 && y < 21 && x < 9 && (Number(FONT[digit][y / 3 | 0]) >> (2 - (x / 3 | 0)) & 1), i = ((n * h + 5 + y) * w + 5 + k * 12 + x) * 4; sheet.d.set(on ? [210, 0, 40, 255] : [255, 255, 255, 255], i); } }); });

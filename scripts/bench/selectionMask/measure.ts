@@ -1,10 +1,4 @@
-// Hand-run bench (not in any gate): where selection-mask bytes live in a selection session, and what an 8-bit
-// history snapshot would save. Spike for the w-selection8bit card; the numbers feed docs/adr/0258-draft-8-bit-selection-masks-in-undo-history.md.
 // Usage: NODE_OPTIONS=--expose-gc npx vite-node scripts/bench/selectionMask/measure.ts [--mp 24] [--steps 10]
-//
-// The session mirrors editorStore.setSelectionDirect: every selection change makes a new Selection, and the history
-// command keeps the before/after Documents (so their selections) reachable through its do/undo closures. Nothing is
-// copied for history; each retained Float32 mask is a selection that some command still points at.
 import { featherSelectionFast } from '@/lib/selection/featherSelectionFast';
 import {
   growSelection,
@@ -34,7 +28,6 @@ function timed<T>(fn: () => T): { ms: number; value: T } {
   return { ms: performance.now() - t0, value };
 }
 
-// ── The 8-bit codec under test (prototype; lives here until a phase-1 card adopts it) ──
 const DECODE_LUT = (() => {
   const lut = new Float32Array(256);
   for (let i = 0; i < 256; i += 1) lut[i] = i / 255;
@@ -75,7 +68,6 @@ const maskMB = (width * height * 4) / MB;
 console.log(`document ${width}x${height} (${((width * height) / 1e6).toFixed(1)} MP); one Float32 mask = ${maskMB.toFixed(1)} MB, Uint8 = ${(maskMB / 4).toFixed(1)} MB`);
 if (!gc) console.log('note: run with NODE_OPTIONS=--expose-gc for retained figures after collection');
 
-// ── 1. Session: select -> feather -> grow -> invert -> further edits, `steps` history commands in all ──
 const base = heapArrayBuffers();
 let peak = 0;
 const sample = () => { peak = Math.max(peak, process.memoryUsage().arrayBuffers - base); };
@@ -88,7 +80,6 @@ const ops: Array<[string, (s: Selection) => Selection]> = [
   ['invert', (s) => invertSelection(s, width, height)],
   ['feather 4', (s) => featherSelectionFast(s, 4, true)],
 ];
-// Selections reachable from history (the before/after of each command); index 0 is "no selection".
 const history: Array<Selection | null> = [null];
 let live = timed(() => rasterizeEllipse(rect, { width, height, antialias: true })).value;
 history.push(live);
@@ -109,7 +100,6 @@ console.log(`ops: ${opMs.join(', ')}`);
 console.log(`retained after ${steps} commands: ${(retainedFloat / MB).toFixed(0)} MB in ${distinct} distinct Float32 masks`
   + ` (1 live + ${distinct - 1} reachable only from history); peak during session ${(peak / MB).toFixed(0)} MB`);
 
-// ── 2. Same session if history-only masks were held as Uint8 (live stays Float32) ──
 const encodeTimes: number[] = [];
 const encoded: Uint8Array[] = [];
 for (const s of masks) {
@@ -128,7 +118,6 @@ console.log(`with Uint8 history snapshots: ${(retained8 / MB).toFixed(0)} MB ret
 const decode = timed(() => decodeMask8(encoded[encoded.length - 1]!));
 console.log(`decode on undo: ${decode.ms.toFixed(1)} ms at ${mp} MP (budget < 30 ms); live mask ${keepLive.width}x${keepLive.height}`);
 
-// ── 3. Round-trip fidelity (budget: max <= 1/255, mean <= 0.5/255, hard masks exact, cycles stable) ──
 const hard = rasterizeEllipse(rect, { width, height, antialias: false });
 const aa = rasterizeEllipse(rect, { width, height, antialias: true });
 const cases: Array<[string, Selection]> = [
@@ -148,9 +137,6 @@ function median(values: number[]): number {
   return sorted.length ? sorted[Math.floor(sorted.length / 2)]! : 0;
 }
 
-// ── 4. Store session (w-sel8-deep): `select A, paint x3, select B, paint x3, select C` on the active tab ──
-// Run with --store (and --paint resource|document|both). Counts which Float32 masks history still keeps after the
-// sequence and how many bytes the selections retain, then times Undo back through every step (decode latency).
 if (process.argv.includes('--store')) await measureStoreSession();
 
 async function measureStoreSession(): Promise<void> {

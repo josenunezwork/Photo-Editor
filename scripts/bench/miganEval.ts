@@ -56,7 +56,6 @@ export interface SyntheticHoleScene {
   readonly holeBox: PixelRect;
   readonly clean: Raster;
   readonly marked: Raster;
-  /** Full-frame binary hole mask (255 inside hole, 0 outside). */
   readonly mask: Uint8Array;
   readonly ink: Raster;
   readonly shadow: Raster;
@@ -143,7 +142,6 @@ function renderCleanScene(kind: SyntheticSceneKind, width: number, height: numbe
       let b = 128;
 
       if (kind === 'structured-stripes') {
-        // Oblique crisp alternating stripes with gentle cross-frame shading.
         const coord = x * 0.8 + y * 0.6;
         const phase = ((coord % 20) + 20) % 20;
         const shade = (x / Math.max(1, width - 1) - 0.5) * 26 + (y / Math.max(1, height - 1) - 0.5) * 16;
@@ -152,7 +150,6 @@ function renderCleanScene(kind: SyntheticSceneKind, width: number, height: numbe
         g = (lightBand ? 202 : 76) + shade;
         b = (lightBand ? 182 : 108) + shade;
       } else if (kind === 'tiled-texture') {
-        // Periodic staggered brick/tile grid with mortar seams and per-tile bevel tone.
         const tileW = 28;
         const tileH = 18;
         const rowIdx = Math.floor(y / tileH);
@@ -172,7 +169,6 @@ function renderCleanScene(kind: SyntheticSceneKind, width: number, height: numbe
           b = 98 + tileHash * 2 + bevel * 0.6;
         }
       } else if (kind === 'gradient-with-edge') {
-        // Smooth illumination gradient split by a high-contrast diagonal edge through the hole.
         const edge = (x - width * 0.5) * 0.72 - (y - height * 0.5) * 0.69;
         const tX = x / Math.max(1, width - 1);
         const tY = y / Math.max(1, height - 1);
@@ -186,7 +182,6 @@ function renderCleanScene(kind: SyntheticSceneKind, width: number, height: numbe
           b = 46 + tX * 14 + tY * 14;
         }
       } else {
-        // Pseudo-Gaussian grain over a soft warm-neutral ramp.
         const g1 = (rand() + rand() + rand() - 1.5) * 32;
         const g2 = (rand() + rand() + rand() - 1.5) * 28;
         const g3 = (rand() + rand() + rand() - 1.5) * 26;
@@ -205,7 +200,6 @@ function renderCleanScene(kind: SyntheticSceneKind, width: number, height: numbe
   return data;
 }
 
-/** Generates one deterministic synthetic hole scene with a high-contrast planted mark inside the hole. */
 export function createSyntheticHoleScene(
   kind: SyntheticSceneKind,
   options: { readonly width?: number; readonly height?: number; readonly holeSize?: number } = {},
@@ -229,7 +223,6 @@ export function createSyntheticHoleScene(
       const i = y * width + x;
       mask[i] = 255;
       const o = i * 4;
-      // Distinct opaque red/magenta planted mark that guarantees measurable contrast against every background.
       markedData[o] = 228;
       markedData[o + 1] = 24;
       markedData[o + 2] = 74;
@@ -261,7 +254,6 @@ export function createSyntheticHoleScene(
   };
 }
 
-/** PSNR (dB) computed strictly over RGB pixels inside `mask > 0`. */
 export function measureHolePsnr(clean: Raster, result: Raster, mask: Uint8Array): number {
   let sqErr = 0;
   let count = 0;
@@ -280,10 +272,6 @@ export function measureHolePsnr(clean: Raster, result: Raster, mask: Uint8Array)
   return 10 * Math.log10((255 * 255) / mse);
 }
 
-/**
- * Local 7x7 luminance SSIM (Wang et al. 2004, C1=(0.01*255)^2, C2=(0.03*255)^2) averaged across
- * every pixel inside `mask > 0`, capturing structural stripe/edge alignment inside the hole.
- */
 export function measureHoleSsim(clean: Raster, result: Raster, mask: Uint8Array): number {
   const { width, height } = clean;
   const n = width * height;
@@ -342,10 +330,6 @@ export function measureHoleSsim(clean: Raster, result: Raster, mask: Uint8Array)
   return ssimSum / count;
 }
 
-/**
- * Raw edge-seam MAE (sRGB levels) across every 4-connected pixel pair straddling the hole boundary.
- * Lower values mean a cleaner visual transition at the mask perimeter.
- */
 export function measureEdgeSeamError(result: Raster, mask: Uint8Array): number {
   const { width, height, data } = result;
   let sum = 0;
@@ -372,7 +356,6 @@ export function measureEdgeSeamError(result: Raster, mask: Uint8Array): number {
   return pairs > 0 ? sum / pairs : 0;
 }
 
-/** Smooth Fill's draft (`fillSmooth`): a harmonic surface with the surround's grain. */
 export function runHarmonicDraft(scene: SyntheticHoleScene): Raster {
   const solved = fillSmooth({ width: scene.width, height: scene.height, data: new Uint8ClampedArray(scene.marked.data) }, scene.mask.map((v) => (v ? FILL_HOLE : FILL_KNOWN)), { seed: 1 });
   if (!solved) throw new Error('Smooth Fill found no known pixel beside the hole');
@@ -391,7 +374,6 @@ export function runHarmonicDraft(scene: SyntheticHoleScene): Raster {
   return { width: clamped.width, height: clamped.height, data: clamped.data };
 }
 
-/** Device donor / exemplar fill draft (`runDeviceDonorInpaint` from `inpaintSource.ts`). */
 export function runExemplarDraft(scene: SyntheticHoleScene): Raster {
   const baseCrop: RgbCrop = {
     width: scene.width,
@@ -404,7 +386,6 @@ export function runExemplarDraft(scene: SyntheticHoleScene): Raster {
   return { width: clamped.width, height: clamped.height, data: clamped.data };
 }
 
-/** PatchMatch content-aware fill draft (`inpaint` from `@/lib/patchMatch`). */
 export function runPatchMatchDraft(scene: SyntheticHoleScene): Raster {
   const filled = patchMatchInpaint(
     { width: scene.width, height: scene.height, data: new Uint8ClampedArray(scene.marked.data) },
@@ -420,7 +401,6 @@ export function runPatchMatchDraft(scene: SyntheticHoleScene): Raster {
   return { width: clamped.width, height: clamped.height, data: clamped.data };
 }
 
-/** Scores one filled draft against the synthetic scene truth and seam metrics. */
 export function evaluateInpaintDraft(
   scene: SyntheticHoleScene,
   method: EvalMethod,
@@ -453,7 +433,6 @@ function meanOf(values: readonly number[]): number {
   return finite.reduce((a, b) => a + b, 0) / finite.length;
 }
 
-/** Runs all synthetic scenes across harmonic, exemplar, PatchMatch, and (when supplied) MI-GAN. */
 export async function runMiganEvalSuite(options: RunMiganEvalOptions = {}): Promise<MiganEvalReport> {
   const width = options.width ?? 256;
   const height = options.height ?? 256;
@@ -504,7 +483,6 @@ export async function runMiganEvalSuite(options: RunMiganEvalOptions = {}): Prom
   return { width, height, holeSize, rows, summary };
 }
 
-/** Formats the evaluation report as a Markdown table suitable for lane reports. */
 export function formatMiganEvalMarkdown(report: MiganEvalReport): string {
   const fmt = (n: number, digits = 2) => (Number.isFinite(n) ? n.toFixed(digits) : 'inf');
   const lines: string[] = [
@@ -583,9 +561,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   } finally {
     try {
       await worker?.close();
-    } catch {
-      // ignore worker shutdown errors
-    }
+    } catch {}
     if (scratch) await rm(scratch, { recursive: true, force: true }).catch(() => undefined);
   }
 }

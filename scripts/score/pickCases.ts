@@ -1,17 +1,10 @@
-/** The cases of `pick.ts`: what a person points at, and how. The true lines stand in `pickLines.json`, with a sentence on what belongs to the thing. */
-
-/** `work` and `count` are the first cases; `work 2` and `count 2` were made later, from things nobody had tuned on, for clicks, rings and things with a hole; `count 3` later still, from photos of shops. */
 export type Half = 'work' | 'count' | 'work 2' | 'count 2' | 'count 3';
-/** Select > Subject; Select > Sky; one click with Quick Selection; a ring with the Lasso's Circle; one click with the Magic Wand; words to Ask. */
 export type Kind = 'subject' | 'sky' | 'click' | 'ring' | 'color' | 'words';
 export interface Case {
-  /** Its name in `pickLines.json`. */
   readonly thing: string;
   readonly half: Half; readonly kind: Kind; readonly large: boolean;
-  /** Where the click goes, in shares of the photo. */
   readonly at: readonly [number, number];
   readonly say?: string;
-  /** Everything but the thing. */
   readonly but?: boolean;
 }
 

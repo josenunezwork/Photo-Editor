@@ -47,22 +47,10 @@
       "scopes": ["fast", "gate"]
     },
     {
-      "test": "src/ui/dialogs/dialogTitles.contract.test.ts",
-      "reason": "Scans every .tsx under src/ (including tests) for Title Case on Dialog and ConfirmDialog.",
-      "include": ["^src/.*\\.tsx$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/ui/automation/agentRun/creative/partner/testing/strictRenderBacklog.test.ts",
-      "reason": "Scans every test file under src/ to prevent new Ask set mounts outside StrictMode.",
-      "include": ["^src/.*\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
       "test": "src/ui/canvas/segmentation-lazy/desktopNativeSegmentation.test.ts",
       "reason": "Runs git grep across automation, project, segmentation and script trees (including tests) so only editor actions reach native models.",
       "include": ["^(?:src/lib/automation|src/automationRuntime|src/ui/projects|src/ui/automation|scripts|src/lib/segmentation)/"],
-      "exclude": ["^scripts/featureProjects/workingSet/editor-source\\.json$", "^scripts/bundle-baseline\\.json$"],
+      "exclude": ["^scripts/featureProjects/workingSet/editor-source\\.json$"],
       "scopes": ["fast", "gate"]
     },
     {
@@ -119,20 +107,6 @@
       "include": ["^src/.*\\.[cm]?[jt]sx?$"],
       "exclude": ["\\.test\\."],
       "scopes": ["gate"]
-    },
-    {
-      "test": "src/ui/displayNumber.contract.test.ts",
-      "reason": "Scans src/ui and src/lib/shell sources for irregular countNoun calls.",
-      "include": ["^src/(?:ui|lib/shell)/.*\\.tsx?$"],
-      "exclude": ["\\.test\\."],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "scripts/boundaryClaims.contract.test.ts",
-      "reason": "Walks src/ and GitHub workflows to enforce UI-neutral automation, parity-decision and Cloudflare boundaries.",
-      "include": ["^src/.*\\.tsx?$", "^\\.github/workflows/.*\\.ya?ml$"],
-      "exclude": ["\\.(?:test|spec)\\.tsx?$"],
-      "scopes": ["fast", "gate"]
     },
     {
       "test": "scripts/catalogue/pngWasmEncoder.parity.test.ts",
@@ -347,10 +321,6 @@
   ],
   "nonScanners": [
     {
-      "test": "scripts/catalogue/showProduct/showProduct.test.ts",
-      "reason": "Lists only temporary folders its own cases make."
-    },
-    {
       "test": "scripts/catalogue/webPhotos.test.ts",
       "reason": "Lists only temporary folders its own cases make."
     },
@@ -379,20 +349,8 @@
       "reason": "Lists the temporary folders its own cases write."
     },
     {
-      "test": "scripts/quality/projectChoice.test.ts",
-      "reason": "Lists the temporary folder its own cases write."
-    },
-    {
-      "test": "scripts/quality/quality.test.ts",
-      "reason": "Lists the temporary folders its own cases write."
-    },
-    {
       "test": "scripts/catalogue/secondOutline.test.ts",
       "reason": "Lists the temporary output folders its own cases write."
-    },
-    {
-      "test": "scripts/quality/openFiles.test.ts",
-      "reason": "Lists only this process’s open file descriptors and its own temporary folder."
     },
     {
       "test": "scripts/run/runContract.test.ts",
@@ -415,18 +373,6 @@
       "reason": "Lists a temporary cache folder created inside the test."
     },
     {
-      "test": "scripts/vite.config.hosted-flag.test.ts",
-      "reason": "Reads the output of small temporary builds it creates inside each test."
-    },
-    {
-      "test": "scripts/ai-treatment-run.test.ts",
-      "reason": "Reads temporary CLI output directories created inside each test."
-    },
-    {
-      "test": "scripts/ai-treatment-run.heavy.test.ts",
-      "reason": "Reads temporary CLI output directories created inside each test."
-    },
-    {
       "test": "scripts/automation/recordedRun.test.ts",
       "reason": "Reads temporary output directories created inside each test."
     },
@@ -443,14 +389,6 @@
       "reason": "Reads temporary campaign-edition git fixture directories created inside each test."
     },
     {
-      "test": "scripts/campaignEditions/core/workflow.test.ts",
-      "reason": "Reads temporary campaign-edition workflow directories created inside each test."
-    },
-    {
-      "test": "scripts/campaignEditions/core/workflow.heavy.test.ts",
-      "reason": "Reads temporary campaign-edition workflow directories created inside each test."
-    },
-    {
       "test": "scripts/campaignLocations/workflow.test.ts",
       "reason": "Reads temporary campaign-location workflow directories created inside each test."
     },
@@ -459,20 +397,8 @@
       "reason": "Reads temporary campaign-location workflow directories created inside each test."
     },
     {
-      "test": "scripts/capability-author.test.ts",
-      "reason": "Asserts temporary sandbox work directories created during the test are cleaned up."
-    },
-    {
-      "test": "scripts/catalogCards/workflow.test.ts",
-      "reason": "Reads temporary catalog-card output directories created inside each test."
-    },
-    {
       "test": "scripts/catalogue/releaseDecisions.test.ts",
       "reason": "Lists only the temporary release folders it creates; does not walk the repository."
-    },
-    {
-      "test": "scripts/catalogue/batchContinue.test.ts",
-      "reason": "Reads only the temporary output folders it makes."
     },
     {
       "test": "scripts/catalogue/batchContinue.heavy.test.ts",
@@ -503,24 +429,8 @@
       "reason": "Reads temporary method-create output directories created inside each test."
     },
     {
-      "test": "scripts/catalogue/release.enlargement.test.ts",
-      "reason": "Lists the temporary release output folder its own recursive run writes."
-    },
-    {
       "test": "scripts/catalogue/methodCreate.heavy.test.ts",
       "reason": "Reads temporary method-create output directories created inside each test."
-    },
-    {
-      "test": "scripts/catalogue/methodEscalate.test.ts",
-      "reason": "Reads temporary method-escalate output directories created inside each test."
-    },
-    {
-      "test": "scripts/catalogue/methodPackage.test.ts",
-      "reason": "Reads temporary method-package output directories created inside each test."
-    },
-    {
-      "test": "scripts/catalogue/methodPackage.heavy.test.ts",
-      "reason": "Reads temporary method-package output directories created inside each test."
     },
     {
       "test": "scripts/catalogue/methodRun.test.ts",
@@ -529,18 +439,6 @@
     {
       "test": "scripts/catalogue/methodRun.heavy.test.ts",
       "reason": "Reads temporary method-run output directories created inside each test."
-    },
-    {
-      "test": "scripts/catalogue/projectRoleMethodFiles.test.ts",
-      "reason": "Reads temporary role-method fixture directories created inside each test."
-    },
-    {
-      "test": "scripts/catalogue/projectRoleMethodFiles.tone.test.ts",
-      "reason": "Reads temporary tone role-method fixture directories created inside each test."
-    },
-    {
-      "test": "scripts/catalogue/release.test.ts",
-      "reason": "Reads temporary release output directories created inside each test."
     },
     {
       "test": "scripts/catalogue/run.cleanup.process.heavy.test.ts",
@@ -557,10 +455,6 @@
     {
       "test": "scripts/engine-eval/resume.test.ts",
       "reason": "Reads temporary resume fixture directories created inside each test."
-    },
-    {
-      "test": "scripts/featureAnnotate/workflow.process.test.ts",
-      "reason": "Reads temporary feature-annotate workflow directories created inside each test."
     },
     {
       "test": "scripts/featureProjects/workingSet/entry.process.test.ts",
@@ -583,10 +477,6 @@
       "reason": "Reads temporary worker settlement directories created inside each test."
     },
     {
-      "test": "scripts/graphicsIntake/main.heavy.test.ts",
-      "reason": "Reads temporary graphics-intake output directories created inside each test."
-    },
-    {
       "test": "scripts/graphicsPack/pipeline.test.ts",
       "reason": "Reads temporary graphics-pack pipeline directories created inside each test."
     },
@@ -595,19 +485,11 @@
       "reason": "Reads temporary product-features workflow directories created inside each test."
     },
     {
-      "test": "scripts/spendTotal/spendTotal.test.ts",
-      "reason": "Lists only the temporary spend-record folder created for each test."
-    },
-    {
       "test": "scripts/ready.test.ts",
       "reason": "Lists nothing itself: its cases write sample tests that list folders into temporary repositories."
     },
     {
       "test": "scripts/studioAssets/main.test.ts",
-      "reason": "Reads temporary studio-assets output directories created inside each test."
-    },
-    {
-      "test": "scripts/studioAssets/main.heavy.test.ts",
       "reason": "Reads temporary studio-assets output directories created inside each test."
     },
     {
@@ -629,10 +511,6 @@
     {
       "test": "scripts/campaignEditions/changes/pdf.test.ts",
       "reason": "Reads temporary campaign-edition directories created inside each test."
-    },
-    {
-      "test": "scripts/catalogue/catalogue.process.heavy.test.ts",
-      "reason": "Reads temporary survey output directories created inside each test."
     },
     {
       "test": "scripts/catalogue/consistency.process.heavy.test.ts",

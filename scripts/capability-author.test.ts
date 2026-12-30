@@ -34,7 +34,6 @@ function makePngBuffer(width: number, height: number, draw: (rgba: Uint8Array) =
   return PNG.sync.write(png);
 }
 
-/** Draws a distinct neutral-grey silhouette (`layout`) plus an optional blue bottom-right badge. */
 function drawDistinctBadgePhoto(
   rgba: Uint8Array,
   width: number,
@@ -178,7 +177,6 @@ describe('capability-author CLI and Node sandbox integration', () => {
       const saved = parseSavedCapabilityJson(rawProof);
       expect(saved).not.toBeNull();
 
-      // Reconstruct the exact split entries with expected answers for verification.
       const byId = new Map<string, CapabilityAuthoringSample>();
       for (const f of files) {
         const raw = await readFile(join(photosDir, f.name));
@@ -253,7 +251,6 @@ function run(photo, std, summary) {
       limits: {
         maxAttempts: 4,
         maxFuel: 5_000_000,
-        // The longest limit there is: only the count of steps may end the first attempt.
         maxMilliseconds: 1_000,
       },
       openSandbox: (def) => openNodeCapabilitySandbox(def),
@@ -268,7 +265,6 @@ function run(photo, std, summary) {
     expect(result.attempts.map((a) => a.outcome)).toEqual(['refused', 'proven']);
     expect(seenCodes[1]).toBe('capability-fuel-exhausted');
 
-    // The most steps with the shortest limit: a busy machine only makes the same attempt later still.
     const lateCodes: Array<string | undefined> = [];
     const late = await authorCapability({
       task: { kind: 'mask', sentence: 'Mask the blue corner badge while keeping the product clear.', regionBound: { scope: 'corners', maxChangedFraction: 0.06 } },
@@ -287,7 +283,6 @@ function run(photo, std, summary) {
     try {
       const photosDir = join(work, 'photos');
       await mkdir(photosDir, { recursive: true });
-      // 1 positive sample + 3 held-out (2 positives + 1 negative): blind filler passes positive sample, fails negative held-out.
       await writeFile(join(photosDir, '01-badge.png'), makePngBuffer(32, 32, (r) => drawDistinctBadgePhoto(r, 32, 32, 0, true)));
       await writeFile(join(photosDir, '02-badge.png'), makePngBuffer(32, 32, (r) => drawDistinctBadgePhoto(r, 32, 32, 2, true)));
       await writeFile(join(photosDir, '03-clean.png'), makePngBuffer(32, 32, (r) => drawDistinctBadgePhoto(r, 32, 32, 3, false)));
@@ -381,7 +376,6 @@ function run(photo, std, summary) {
       const taskOk = join(work, 'task-ok.json');
       await writeFile(taskOk, JSON.stringify(validTask), 'utf8');
 
-      // 1. --out inside --photos is refused.
       const stderrInside: string[] = [];
       const resInside = await runCapabilityAuthorCli(
         ['--photos', photosDir, '--candidates', candidatesPath, '--task', taskOk, '--out', join(photosDir, 'proof.json')],
@@ -390,7 +384,6 @@ function run(photo, std, summary) {
       expect(resInside.exitCode).toBe(1);
       expect(stderrInside.join('\n')).toContain('outside the input photos directory');
 
-      // 2. Absolute referenceMaskPng outside photosDir is refused.
       const outsideMask = join(work, 'outside-mask.png');
       await writeFile(outsideMask, makePngBuffer(32, 32, () => {}));
       const taskOutsideAbs = join(work, 'task-outside-abs.json');
@@ -411,7 +404,6 @@ function run(photo, std, summary) {
       );
       expect(resOutsideAbs.exitCode).toBe(1);
 
-      // 3. Relative parent-traversal referenceMaskPng escaping photosDir is refused.
       const taskOutsideRel = join(work, 'task-outside-rel.json');
       await writeFile(
         taskOutsideRel,
@@ -430,7 +422,6 @@ function run(photo, std, summary) {
       );
       expect(resOutsideRel.exitCode).toBe(1);
 
-      // 3b. Symlink inside photosDir pointing outside photosDir as referenceMaskPng is ALSO refused.
       const escapedLink = join(photosDir, 'mask-escape-link.png');
       await symlink(outsideMask, escapedLink);
       const taskOutsideLink = join(work, 'task-outside-link.json');
@@ -452,7 +443,6 @@ function run(photo, std, summary) {
       expect(resOutsideLink.exitCode).toBe(1);
       await rm(escapedLink);
 
-      // 4. Symlink at --out pointing to an input PNG is refused and NEVER overwrites the PNG.
       const outLink = join(outDir, 'symlink-proof.json');
       await symlink(p1, outLink);
       const resLink = await runCapabilityAuthorCli(
@@ -462,7 +452,6 @@ function run(photo, std, summary) {
       expect(resLink.exitCode).toBe(1);
       expect((await readFile(p1)).equals(pngBuf)).toBe(true);
 
-      // 5. Dangling symlink at --out is also refused (exclusive create fails on links even if target does not exist).
       const danglingTarget = join(outDir, 'nonexistent-target.json');
       const danglingLink = join(outDir, 'dangling-proof.json');
       await symlink(danglingTarget, danglingLink);
@@ -473,7 +462,6 @@ function run(photo, std, summary) {
       expect(resDangling.exitCode).toBe(1);
       expect(existsSync(danglingTarget)).toBe(false);
 
-      // 6. Existing regular file at --out is refused (exclusive create never overwrites).
       const existingOut = join(outDir, 'existing.json');
       await writeFile(existingOut, '{"keep":true}\n', 'utf8');
       const resExisting = await runCapabilityAuthorCli(
@@ -483,7 +471,6 @@ function run(photo, std, summary) {
       expect(resExisting.exitCode).toBe(1);
       expect(await readFile(existingOut, 'utf8')).toBe('{"keep":true}\n');
 
-      // 7. Non-existent output directory is refused and NEVER created (script creates no directories).
       const missingDir = join(work, 'must-not-be-created');
       const resMissingDir = await runCapabilityAuthorCli(
         ['--photos', photosDir, '--candidates', candidatesPath, '--task', taskOk, '--out', join(missingDir, 'proof.json')],
@@ -492,7 +479,6 @@ function run(photo, std, summary) {
       expect(resMissingDir.exitCode).toBe(1);
       expect(existsSync(missingDir)).toBe(false);
 
-      // 8. Symlink output directory (even pointing outside --photos) is refused and creates nothing.
       const outDirLink = join(work, 'out-link');
       await symlink(outDir, outDirLink);
       const resOutDirLink = await runCapabilityAuthorCli(
@@ -502,8 +488,6 @@ function run(photo, std, summary) {
       expect(resOutDirLink.exitCode).toBe(1);
       expect(existsSync(join(outDir, 'via-link.json'))).toBe(false);
 
-      // 9. Symlink output parent pointing inside --photos with a non-existent child subdir is refused
-      // AND creates ZERO directories inside --photos.
       const linkToPhotos = join(work, 'link-to-photos');
       await symlink(photosDir, linkToPhotos);
       const resLinkIntoPhotos = await runCapabilityAuthorCli(
@@ -513,8 +497,6 @@ function run(photo, std, summary) {
       expect(resLinkIntoPhotos.exitCode).toBe(1);
       expect(existsSync(join(photosDir, 'sneaky-dir'))).toBe(false);
 
-      // 10. --task and --candidates named on the command line may live anywhere outside --photos,
-      // and script help explicitly documents this boundary.
       expect(CAPABILITY_AUTHOR_HELP).toContain('--candidates, --task');
       expect(CAPABILITY_AUTHOR_HELP).toContain('creates no directories');
       const externalConfigDir = await mkdtemp(join(tmpdir(), 'gimpshop-capauthor-extcfg-'));
@@ -533,8 +515,6 @@ function run(photo, std, summary) {
         await rm(externalConfigDir, { recursive: true, force: true });
       }
 
-      // 11. Deterministic parent-swap race: replacing outDir with a symlink to photosDir right after
-      // authoring finishes MUST NOT redirect the proof write into --photos.
       const raceOutDir = join(work, 'race-out');
       const raceMovedDir = join(work, 'race-out-moved');
       await mkdir(raceOutDir, { recursive: true });
@@ -557,9 +537,6 @@ function run(photo, std, summary) {
       expect(resRace.exitCode).toBe(1);
       expect(existsSync(join(photosDir, 'landed.json'))).toBe(false);
 
-      // 11b. Direct anchored-writer race: swap output parent to symlink -> photosDir IMMEDIATELY after
-      // openValidatedOutputDir (after realpath), before writeExclusiveAnchoredProof. The pinned-cwd
-      // child process MUST reject on device+inode mismatch and never write into photosDir.
       const directOutDir = join(work, 'direct-race-out');
       const directMovedDir = join(work, 'direct-race-moved');
       await mkdir(directOutDir, { recursive: true });
@@ -576,14 +553,11 @@ function run(photo, std, summary) {
         await anchor.close();
       }
 
-      // 12. --work option: uses caller-supplied existing empty real directory (creating no directories at all),
-      // refuses missing/non-empty/symlink/in-photos/outDir-aliased --work directories, and documents behaviour in help.
       expect(CAPABILITY_AUTHOR_HELP).toContain('--work');
       expect(CAPABILITY_AUTHOR_HELP).toContain('OS temp');
 
       const sandboxWorkDir = join(work, 'sandbox-work');
       await mkdir(sandboxWorkDir, { recursive: true });
-      // A private temp root for this run: other test files create sandbox folders in the shared one.
       const privateTmp = join(work, 'private-tmp');
       await mkdir(privateTmp, { recursive: true });
       const previousTmpdir = process.env.TMPDIR;
@@ -606,7 +580,6 @@ function run(photo, std, summary) {
       else process.env.TMPDIR = previousTmpdir;
       expect(await readdir(privateTmp)).toEqual([]);
 
-      // Missing --work directory is refused and NOT created.
       const missingWorkDir = join(work, 'missing-sandbox-work');
       const resMissingWork = await runCapabilityAuthorCli(
         ['--photos', photosDir, '--candidates', candidatesPath, '--task', taskOk, '--work', missingWorkDir, '--out', join(outDir, 'mw.json')],
@@ -615,7 +588,6 @@ function run(photo, std, summary) {
       expect(resMissingWork.exitCode).toBe(1);
       expect(existsSync(missingWorkDir)).toBe(false);
 
-      // Non-empty --work directory is refused.
       const nonEmptyWorkDir = join(work, 'nonempty-work');
       await mkdir(nonEmptyWorkDir, { recursive: true });
       await writeFile(join(nonEmptyWorkDir, 'keep.txt'), 'hi', 'utf8');
@@ -625,7 +597,6 @@ function run(photo, std, summary) {
       );
       expect(resNonEmptyWork.exitCode).toBe(1);
 
-      // Symlink --work directory is refused.
       const symlinkWorkDir = join(work, 'symlink-work');
       await symlink(sandboxWorkDir, symlinkWorkDir);
       const resSymlinkWork = await runCapabilityAuthorCli(
@@ -634,7 +605,6 @@ function run(photo, std, summary) {
       );
       expect(resSymlinkWork.exitCode).toBe(1);
 
-      // --work inside --photos is refused.
       const workInsidePhotos = join(photosDir, 'empty-sub');
       await mkdir(workInsidePhotos, { recursive: true });
       const resWorkInPhotos = await runCapabilityAuthorCli(
@@ -644,7 +614,6 @@ function run(photo, std, summary) {
       expect(resWorkInPhotos.exitCode).toBe(1);
       await rm(workInsidePhotos, { recursive: true, force: true });
 
-      // --work equal to --out directory is refused.
       const emptyOutDir = join(work, 'empty-out-dir');
       await mkdir(emptyOutDir, { recursive: true });
       const resWorkSameOut = await runCapabilityAuthorCli(
@@ -666,7 +635,6 @@ function run(photo, std, summary) {
       await mkdir(photosDir, { recursive: true });
       await mkdir(privateTmp, { recursive: true });
       const cmykBytes = await readFile(SMB_CMYK_LOCKER);
-      // Confirm raw decodeSource rejects this CMYK JPEG before decodeSourceSrgb handles it.
       expect(decodeSource(new Uint8Array(cmykBytes.buffer, cmykBytes.byteOffset, cmykBytes.byteLength)).ok).toBe(false);
       await writeFile(join(photosDir, '01-cmyk.jpg'), cmykBytes);
       await writeFile(join(photosDir, '02-srgb.png'), makePngBuffer(16, 16, () => {}));
@@ -870,7 +838,6 @@ describe('capability-author CLI --engine path (recorded worker fixture, zero pai
         const engineUri = `http://127.0.0.1:${port}#${token}`;
         const errs: string[] = [];
         const logs: string[] = [];
-        // Missing --confirm-share MUST refuse before contacting the worker.
         const unconfirmed = await runCapabilityAuthorCli(
           ['--photos', photosDir, '--engine', engineUri, '--task', taskPath, '--out', join(outDir, 'unconfirmed.json')],
           { stdout: (l) => logs.push(l), stderr: (l) => errs.push(l) },
@@ -896,7 +863,6 @@ describe('capability-author CLI --engine path (recorded worker fixture, zero pai
         expect(sent.sampleThumbnails).toBeUndefined();
         const saved = parseSavedCapabilityJson(await readFile(outPath, 'utf8'));
         expect(saved?.proof.status).toBe('proven');
-        // Only the tuning sample photos were sent; zero held-out photos left the device.
         const heldOutIds = new Set(saved!.proof.heldOut.map((h) => h.photoId));
         expect(sent.samples.map((s) => s.photoId)).toEqual(saved!.proof.samples.map((s) => s.photoId));
         expect(sent.samples.some((s) => heldOutIds.has(s.photoId))).toBe(false);

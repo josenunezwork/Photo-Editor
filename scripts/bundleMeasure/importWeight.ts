@@ -1,13 +1,4 @@
-/**
- * Import weight: what a branch adds to the files a person downloads the first time they use something, read from its source
- * imports and a stored build of main in seconds instead of a build. It warns; the bundle budget decides.
- *
- *   npx vite-node scripts/bundleMeasure/importWeight.ts --build <main's build folder> [--mode agentic] [--base main]
- *
- * Both sides are worked out the same way from the same stored build, so only their difference is a finding: one import of a
- * shared file can pull a whole bundle in, and that shows here. Not seen: what tree-shaking drops, a dependency's own size,
- * and imports a build plugin writes.
- */
+// Usage: npx vite-node scripts/bundleMeasure/importWeight.ts --build <main's build folder> [--mode agentic] [--base main]
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { posix, resolve } from 'node:path';
@@ -18,35 +9,27 @@ import { offlineTier } from '../offline-plan';
 import { attributeChunkGzipBySourcemap } from './analyze-bundle.mjs';
 
 const KB = 1000;
-/** A first use that grows by less is ordinary work. */
 export const REPORT_GROWTH_BYTES = 15 * KB;
-/** The budget's own first-use limit (its test holds the two together); importing that script would run it. */
+// Deliberate duplicate of the bundle budget's first-use limit; importing check-bundle-budget.ts would run it.
 export const FIRST_USE_LIMIT_BYTES = 1_830 * KB;
-/** Gzip size in a minified bundle against the same file transpiled alone; only for files main's build does not hold. */
 const NEW_FILE_SHARE = 0.55;
 
 export interface StoredChunk {
   readonly name: string;
   readonly installed: boolean;
   readonly gzipBytes: number;
-  /** Gzip bytes by repository source path. */
   readonly sources: Readonly<Record<string, number>>;
-  /** Names of the chunks this one loads with it. */
   readonly imports: readonly string[];
-  /** Fetched on its own by an `import()`. */
   readonly root: boolean;
 }
 
-/** A source file's text on one side, or null when that side has no such file. */
 export type ReadSource = (path: string) => string | null;
 
 export interface WeightInput {
   readonly chunks: readonly StoredChunk[];
   readonly before: ReadSource;
   readonly after: ReadSource;
-  /** Source files the branch changed, added or removed. */
   readonly changed: readonly string[];
-  /** The branch's own chunk for a source, when it moved a pin; undefined keeps the stored one. */
   readonly movedTo?: (path: string) => { readonly name: string; readonly installed: boolean } | undefined;
 }
 
@@ -54,7 +37,6 @@ export interface WeightGrowth {
   readonly root: string;
   readonly storedBytes: number;
   readonly growthBytes: number;
-  /** Bundles this use did not load before, each with the import that brings it in. */
   readonly added: readonly { readonly chunk: string; readonly bytes: number; readonly via: string }[];
 }
 
@@ -64,7 +46,6 @@ interface SourceFacts {
   readonly imports: readonly { readonly specifier: string; readonly names: readonly string[] | null }[];
   readonly reexports: ReadonlyMap<string, { readonly specifier: string; readonly name: string }>;
   readonly stars: readonly string[];
-  /** Has code besides passing names on, so asking it for a name another file owns still loads it. */
   readonly ownCode: boolean;
 }
 
@@ -74,7 +55,6 @@ function names(list: string): { from: string; as: string }[] {
     .map((part) => { const [from = '', as = from] = part.split(/\s+as\s+/u); return { from, as }; });
 }
 
-/** What a file loads with it. Types load nothing, and neither does `import()`. */
 export function readFacts(source: string): SourceFacts {
   const imports: { specifier: string; names: string[] | null }[] = [];
   const reexports = new Map<string, { specifier: string; name: string }>();
@@ -97,14 +77,12 @@ export function readFacts(source: string): SourceFacts {
   return { imports, reexports, stars, ownCode };
 }
 
-/** Transpiled first, so a comment or a type weighs nothing. */
 function gzipOf(path: string, source: string): number {
   return gzipSync(ts.transpileModule(source, {
     fileName: path, compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.ReactJSX, removeComments: true },
   }).outputText).length;
 }
 
-/** One side's sources: who loads whom, by file. */
 class SourceGraph {
   private readonly facts = new Map<string, SourceFacts | null>();
   private readonly loaded = new Map<string, readonly string[]>();
@@ -131,7 +109,6 @@ class SourceGraph {
     return candidates.find(candidate => this.factsOf(candidate) !== null) ?? null;
   }
 
-  /** The file a name really comes from: a file that only passes it on is not loaded for it. */
   private origin(path: string, name: string, seen = new Set<string>()): string | null {
     if (seen.has(path)) return null;
     seen.add(path);
@@ -213,9 +190,7 @@ function describeSide(input: WeightInput, side: 'before' | 'after'): Side {
     const path = queue[at]!;
     const chunk = home.get(path)!;
     for (const target of graph.loads(path)) {
-      // Main's build does not hold it: a pin decides, else it is taken to land beside the first file that loads it.
       if (!home.has(target)) {
-        // Code main already has but its build left out: the bundler folded its constants into their readers, so nothing loads it.
         if (!changed.has(target) && graph.hasOwnCode(target)) continue;
         home.set(target, place(target, chunk));
         add(home.get(target)!, gzipOf(target, read(target) ?? '') * NEW_FILE_SHARE);
@@ -225,7 +200,6 @@ function describeSide(input: WeightInput, side: 'before' | 'after'): Side {
       if (other === chunk) continue;
       let out = edges.get(chunk);
       if (!out) edges.set(chunk, out = new Map());
-      // The changed file is the one to name when several files make the same edge.
       if (!out.has(other) || (changed.has(path) && !changed.has(out.get(other)!.split(' -> ')[0]!))) out.set(other, `${path} -> ${target}`);
     }
   }
@@ -276,7 +250,6 @@ export function compareImportWeight(input: WeightInput): WeightReport {
 
 const kb = (bytes: number) => `${(bytes / KB).toFixed(1)} kB`;
 
-/** The lines a person reads. The first word is `OK` or `WARN`; nothing here fails a hand-in. */
 export function reportLines(report: WeightReport, limits: { readonly firstUse: number }): string[] {
   const grown = report.firstUses.filter(use => use.growthBytes >= REPORT_GROWTH_BYTES
     || (use.storedBytes <= limits.firstUse && use.storedBytes + use.growthBytes > limits.firstUse));
@@ -296,17 +269,14 @@ export function reportLines(report: WeightReport, limits: { readonly firstUse: n
 }
 
 interface ManifestEntry { readonly file: string; readonly imports?: readonly string[]; readonly isDynamicEntry?: boolean; readonly isEntry?: boolean }
-/** `assets/` is stored with the app by its folder; the table decides the rest. */
 const isInstalled = (file: string) => file.startsWith('assets/') || offlineTier(file) === 'install';
 export const chunkNameOf = (file: string) => posix.basename(file).replace(/-[\w-]{8}\.js$/u, '');
 
-/** Null when the folder is not a build with its manifest and source maps. */
 export function readStoredBuild(dir: string): StoredChunk[] | null {
   const manifestPath = resolve(dir, '.vite/manifest.json');
   if (!existsSync(manifestPath)) return null;
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, ManifestEntry>;
   const entries = [...new Map(Object.values(manifest).filter(entry => entry.file.endsWith('.js')).map(entry => [entry.file, entry])).values()];
-  // Two files can share a name; the second and later keep their hash.
   const nameOf = new Map<string, string>();
   const taken = new Set<string>();
   for (const { file } of entries) {
@@ -380,11 +350,9 @@ async function main(argv: readonly string[]): Promise<void> {
   for (const line of reportLines(report, { firstUse: FIRST_USE_LIMIT_BYTES })) console.log(line);
 }
 
-// Its test imports this file under vitest.
 if (!process.env.VITEST) {
   const started = Date.now();
   main(process.argv.slice(2)).catch((error: unknown) => {
-    // It advises a hand-in, so a fault in it is a line to read, never a stop.
     console.log(`SKIP import weight: ${error instanceof Error ? error.message.split('\n')[0]! : String(error)}`);
   }).finally(() => console.log(`import weight took ${((Date.now() - started) / 1000).toFixed(1)} s`));
 }

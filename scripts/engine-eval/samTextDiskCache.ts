@@ -20,7 +20,6 @@ import {
 
 const HELD_OUT = /hold[-_]?out|held[-_]?out/iu;
 
-/** The SAM build the entries belong to; part of every key. */
 export const SAM_TEXT_DISK_CACHE_BUILD = `${SAM31_VERSION}|${SAM31_MODEL_ID}|${SAM31_CHECKPOINT_SHA256}`;
 
 export interface DiskCachedSegmenter {
@@ -31,7 +30,6 @@ export interface DiskCachedSegmenter {
 export interface SamTextDiskCacheOptions {
   readonly dir: string;
   readonly inner: DiskCachedSegmenter;
-  /** Overrides the SAM build in the key (tests). */
   readonly build?: string;
   readonly now?: () => number;
 }
@@ -51,7 +49,6 @@ export class SamTextDiskCache implements DiskCachedSegmenter {
   hits = 0;
   misses = 0;
   passedThrough = 0;
-  /** Wall seconds of each question that reached the inner segmenter (misses and pass-throughs). */
   readonly samSeconds: number[] = [];
 
   private constructor(private readonly dir: string, private readonly options: SamTextDiskCacheOptions) {}

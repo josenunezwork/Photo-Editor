@@ -1,5 +1,3 @@
-// `npm run docs:pictures`: takes the pictures of the manual in the real app, all of them or the ones named, and puts them
-// into docs/screenshots. They are played on the README's film stage: a real pointer, the demo photos, no outside host.
 import { copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,7 +26,6 @@ interface Folders { readonly out: string; readonly media: string }
 
 const kiloBytes = (bytes: number): string => `${(bytes / 1000).toFixed(0)} kB`;
 
-/** Plays one piece of work on a fresh stage; an error on the page or a blocked request spoils it. */
 async function onStage<T>(options: Omit<Parameters<typeof Stage.open>[0], 'scheme' | 'width' | 'height'>, work: (stage: Stage) => Promise<T>): Promise<T> {
   await rm(options.outDir, { recursive: true, force: true });
   await mkdir(options.outDir, { recursive: true });
@@ -48,7 +45,6 @@ async function onStage<T>(options: Omit<Parameters<typeof Stage.open>[0], 'schem
 
 async function takeStill(target: string, picture: Still, url: string, outDir: string): Promise<string> {
   const { view, numbers = [] } = picture;
-  // The app itself draws as many pixels as the picture needs, so nothing is made larger or smaller afterwards.
   const scale = STILL_PICTURE.width / view.width;
   const drawn = await onStage({ url, outDir, models: picture.models ?? false, scale }, async (stage) => {
     await picture.prepare(stage);
@@ -93,7 +89,6 @@ async function take(name: CanonicalScreenshotName, url: string, { out, media }: 
   return `${kiloBytes((await stat(target)).size)}, ${note}`;
 }
 
-/** Every picture of the manual on one sheet; a clip as sixteen of its moments. */
 async function drawSheet({ out, media }: Folders): Promise<string> {
   const cells = await Promise.all(canonicalScreenshotNames.map(async (name) => {
     const moments = join(out, name.replace('.webp', ''), 'sheet.jpg');
@@ -131,7 +126,6 @@ async function main(): Promise<number> {
   const failed: string[] = [];
   try {
     for (const name of names) {
-      // A busy machine can make a page come too late. What fails twice is broken.
       const note = await take(name, url, folders).catch(() => take(name, url, folders)).catch((error: unknown) => {
         failed.push(name);
         return `failed. ${error instanceof Error ? error.message : String(error)}`;

@@ -11,7 +11,6 @@ function photo(width = W, height = H, seed = 11): Uint8Array {
   for (let i = 0; i < width * height; i++) {
     state = (state * 1103515245 + 12345) >>> 0;
     const x = i % width, y = (i - x) / width;
-    // A smooth scene (sky to ground gradient, a dark object) with fine texture, so alignment and detail are both measurable.
     const object = (x - 0.58 * width) ** 2 + (y - 0.56 * height) ** 2 < (0.22 * height) ** 2 ? -60 : 0;
     const value = Math.round(90 + y * 96 / height + 25 * Math.sin(0.9 * x * 120 / width + 0.4 * y * 80 / height) + object + ((state >>> 16) % 9) - 4);
     bytes.set([Math.min(255, Math.max(0, value + 20)), Math.min(255, Math.max(0, value)), Math.min(255, Math.max(0, value - 25)), 255], i * 4);
@@ -19,7 +18,6 @@ function photo(width = W, height = H, seed = 11): Uint8Array {
   return bytes;
 }
 const pixels = (bytes: Uint8Array, width = W, height = H): GeneralImagePixels => encodeGeneralImagePixels(width, height, bytes)!;
-/** The photo drawn smaller inside a filled canvas: padding added by mistake, or a mat, border or letterbox asked for. */
 function padded(source: Uint8Array, left: number, top: number, width: number, height: number, fill: readonly number[] = [255, 255, 255, 255], frameWidth = W, frameHeight = H): Uint8Array {
   const out = new Uint8Array(frameWidth * frameHeight * 4);
   for (let i = 0; i < frameWidth * frameHeight; i++) out.set(fill, i * 4);
@@ -34,7 +32,6 @@ function rectMask(x0: number, y0: number, x1: number, y1: number): Uint8Array {
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) mask.set([255, 255, 255, 255], (y * W + x) * 4);
   return mask;
 }
-/** Two-tone cells painted over a rectangle; `cellHeight` differing from `cellWidth` or 0 makes stripes. */
 function paint(target: Uint8Array, width: number, x0: number, y0: number, x1: number, y1: number, light: readonly number[], dark: readonly number[], cellWidth: number, cellHeight = cellWidth): Uint8Array {
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
     const on = (Math.floor(x / cellWidth) + (cellHeight === 0 ? 0 : Math.floor(y / cellHeight))) % 2 === 0;
@@ -42,7 +39,6 @@ function paint(target: Uint8Array, width: number, x0: number, y0: number, x1: nu
   }
   return target;
 }
-/** The worker's own outside-region rule: restore the source outside the mask and keep source alpha. */
 const restoreWith = (source: Uint8Array, mask: Uint8Array) => (candidate: GeneralImagePixels): GeneralImagePixels | null => {
   const bytes = decodeGeneralImagePixels(candidate)!;
   for (let offset = 0; offset < bytes.length; offset += 4) { if (mask[offset + 3] === 0) bytes.set(source.subarray(offset, offset + 4), offset); bytes[offset + 3] = source[offset + 3]!; }
@@ -63,7 +59,6 @@ describe('local critic: frames', () => {
   });
 
   it.each(['intended', 'unknown', undefined] as const)('leaves a requested or possibly requested frame alone and reports it uncertain (%s)', frameIntent => {
-    // A white mat, a cinematic letterbox and a transparent pad all look like padding; only the request can tell them apart.
     const source = photo();
     for (const result of [padded(source, 12, 8, 96, 64), padded(source, 0, 10, W, 60, [0, 0, 0, 255]), padded(source, 0, 10, W, 60, [0, 0, 0, 0])]) {
       const outcome = runGeneralImageLocalCritic({ source: pixels(source), result: pixels(result), mask: null, ...(frameIntent ? { frameIntent } : {}) })!;
@@ -205,7 +200,6 @@ describe('local critic at draft size', () => {
     expect(meanDifference(decodeGeneralImagePixels(outcome.pixels)!, source)).toBeLessThan(meanDifference(result, source) / 4);
     const checkered = paint(source.slice(), width, 600, 400, 1800, 1200, [255, 255, 255], [204, 204, 204], 16);
     expect(runGeneralImageLocalCritic({ source: pixels(source, width, height), result: pixels(checkered, width, height), mask: null })!.report.verdict).toBe('broken');
-    // A generous bound for a shared machine; the real-photo measurement is in the lane report.
     expect(elapsed).toBeLessThan(3000);
   });
 });

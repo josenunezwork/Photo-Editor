@@ -5,7 +5,6 @@ import { correct, cutout, KEEP_TONE_UNSURE_REASON, setTarget } from './consisten
 const SIZE = 240;
 type Rgb = readonly [number, number, number];
 
-/** A brown box with a label on a flat backdrop, with a soft shadow under it. */
 function drawBox(backdrop: number, label: Rgb): DecodedSource {
   const rgba = new Uint8Array(SIZE * SIZE * 4).fill(255);
   for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
@@ -63,7 +62,7 @@ describe('the product keeps its tone while the backdrop goes white', () => {
     const source = drawBox(255, [246, 246, 244]), { result, at } = render(source, true);
     expect(result.status).toBe('corrected-fully');
     for (let y = 56; y < 174; y += 3) for (let x = 76; x < 164; x += 3) {
-      if (Math.min(Math.abs(x - 95), Math.abs(x - 145), Math.abs(y - 85), Math.abs(y - 140)) < 4) continue; // the label's resampled rim
+      if (Math.min(Math.abs(x - 95), Math.abs(x - 145), Math.abs(y - 85), Math.abs(y - 140)) < 4) continue;
       const p = (y * SIZE + x) * 4;
       expect(at(x, y)).toEqual([...source.rgba.slice(p, p + 3)]);
     }

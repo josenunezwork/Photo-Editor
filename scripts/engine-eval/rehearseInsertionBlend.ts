@@ -125,7 +125,6 @@ export async function developmentPath(raw: string, newFile = false): Promise<str
   throw new Error('Too many development path redirects.');
 }
 
-/** The opt-in gap bank: 120 cases, 10 per split, size regime and gap family. */
 function readGapsManifest(manifest: Manifest): Manifest {
   if (manifest.cases?.length !== 120) throw new Error('Expected the 120-case gap bank.');
   const ids = new Set<string>();
@@ -233,8 +232,7 @@ export function openPacket(packet: Buffer, item: Item, size: Size) {
     if (!Number.isSafeInteger(offset) || offset < 0 || storedLength !== length || offset + length > packet.length) {
       throw new Error(`Invalid ${name} extent for ${item.id}.`);
     }
-    // Engine rasters rely on Uint8Array#slice making a copy. Buffer#slice
-    // would alias the original packet and invalidate before/after scoring.
+    // Wrap as a Uint8Array so later .slice() calls copy; Node Buffer#slice aliases the packet and invalidates before/after scoring.
     return new Uint8Array(packet.buffer, packet.byteOffset + offset, length);
   };
   return {
@@ -265,8 +263,6 @@ function atlasFor(size: Size, parts: Readonly<Record<string, Uint8Array>>): Part
   };
 }
 
-// Runs the prepared closed worker program against in-memory assets. The
-// rehearsal has no model, remote service, or Docker qualification dependency.
 const python = `
 import base64, json, sys
 import numpy as np
@@ -407,7 +403,6 @@ function encodedSpill(source: RgbaImage, image: RgbaImage, protect: Uint8Array) 
   return pixels;
 }
 
-// Orthogonal mark-replace gate thresholds.
 export const MARK_REPLACE_GATE_THRESHOLDS = {
   subjectDeltaE00P95Max: 2.0,
   placementCornerPxErrorMax: 1.5,
@@ -440,12 +435,9 @@ export interface ScoreMasks {
   readonly subject?: Uint8Array;
   readonly oldMark?: Uint8Array;
   readonly oldOnly?: Uint8Array;
-  /** Region for the studio-shadow shape score; absent on every other route. */
   readonly shapeRegion?: Uint8Array;
 }
 
-// Estimates the information-theoretic 8-bit quantization-midpoint MAE floor on
-// oldOnly directly from (source, truth) without hardcoding overlay opacity.
 export function estimateOracleQuantMidMae(
   source: RgbaImage,
   truth: RgbaImage,
@@ -525,9 +517,6 @@ export function estimateOracleQuantMidMae(
   return errorSum / (indices.length * 3);
 }
 
-// Measures residual old-badge chromaticity in oldOnly along the observed ink
-// vector above a tight clean surround ring so textured substrates are not
-// mistaken for leftover ink.
 export function computeResidualInkChromaP95(
   source: RgbaImage,
   image: RgbaImage,
@@ -603,10 +592,6 @@ export function computeResidualInkChromaP95(
 
 export const SHADOW_SHAPE_SUPPORT_THRESHOLD = 2;
 
-/**
- * Shape of the shadow, beside MAE: luminance drop maps (input minus render, input minus truth,
- * clamped at 0) inside `region`. The definitions were fixed before the bank ran; a change makes old scores incomparable.
- */
 export function shadowShape(source: RgbaImage, image: RgbaImage, truth: RgbaImage, region: Uint8Array) {
   const { width, height } = truth;
   const n = width * height;
@@ -649,10 +634,6 @@ export function shadowShape(source: RgbaImage, image: RgbaImage, truth: RgbaImag
   return { correlation, iou: union ? inter / union : null, contactRowOffsetPx, centroidColOffsetPx };
 }
 
-/**
- * Row of the largest per-row drop sum (input minus image, clamped at 0, inside `region`) for the render and for the
- * truth, first index on ties. `null` when a map is all zero. The studio-softbase rows report their difference.
- */
 export function peakDropRows(source: RgbaImage, image: RgbaImage, truth: RgbaImage, region: Uint8Array) {
   const { width, height } = truth;
   const luma = (d: Uint8Array, i: number) => srgbLuma709(d[4 * i]!, d[4 * i + 1]!, d[4 * i + 2]!);
@@ -969,7 +950,6 @@ async function replayPerspective(item: Item, packet: Packet, size: Size, assetSi
       const result = await runSourceWithContext(op, crop, alpha, ring, { resolveAsset: id => id === assetId ? asset : null });
       const box = maskBoundingBox(alpha, crop.width, crop.height, 1);
       if (!box) throw new Error(`Empty asset matte for ${item.id}.`);
-      // The same driver runs against main, which has the flat asset source.
       const panel = logoPlacement.measureSurfacePanel?.(crop, alpha, box);
       const fitted = panel && logoPlacement.fitSurfaceArtwork?.(asset, panel, 2);
       if (fitted) {
@@ -1089,7 +1069,6 @@ function observeDefaultRoutePlacement(input: {
   const fullBox = maskBoundingBox(fullAllowed, source.width, source.height, 1);
   if (!fullBox) throw new Error('Empty full-grid authorized mask.');
 
-  // Compatibility with older revisions that export measureSurfacePanel only.
   const lp = logoPlacement as typeof logoPlacement & {
     readonly detectImageSurfacePanel?: typeof logoPlacement.detectImageSurfacePanel;
   };
@@ -1404,7 +1383,6 @@ export async function replayDefaultRoute(
     }
   }
 
-  // Catalogue production caller (`catalogueLayerRunner.ts` via `createFallbackCataloguePorts`).
   defaultRouteCalls.catalogueCases++;
   const atlas = Object.assign(
     buildDefaultRouteAtlas({
@@ -1479,11 +1457,6 @@ export async function replayDefaultRoute(
 }
 
 // ── 6. Replay Dispatch and Legacy Cases ────────────────────────────────────────
-/**
- * The rehearsal's native Keep. The product's Keep (layerProgramFlow and the canvas host) hands the retained
- * operation's `productInterior` to the publication so the unmixed rim is restored; without it the bank scores a
- * Keep a person never gets (preview and Keep differed on 17 of 40 ground-composite cases).
- */
 export function renderRehearsalKeep(
   source: RgbaImage,
   retained: ReturnType<typeof buildLayerProgramOperationRaster>,
@@ -1503,8 +1476,6 @@ export async function replay(item: Item, packet: Packet, size: Size, assetSize: 
   const subject = packet.mask('subject');
   const floor = packet.optionalMask('floor');
   const shadow = packet.optionalMask('shadow');
-  // The gap studio families measure the soft matte band: it stays in the floor the route may shade, and only
-  // fully covered pixels are protected. The legacy studio-shadow cases keep excluding any nonzero coverage.
   const softMatte = item.family === 'studio-softedge' || item.family === 'studio-softbase';
   const allowed = route === 'studio-shadow'
     ? floor!.map((value, i) => subject[i] && !(softMatte && subject[i] < 255) ? 0 : value) : packet.mask('authorized');
@@ -1514,7 +1485,6 @@ export async function replay(item: Item, packet: Packet, size: Size, assetSize: 
     allowed, protect, shadow,
     ...(route === 'studio-shadow' ? { shapeRegion: allowed } : {}),
     inside: route === 'studio-shadow' ? shadow!.map((value, i) => allowed[i] ? value : 0) : packet.mask('inside'),
-    // The soft-matte studio families score the partial-coverage band as the halo (edge-share shading).
     halo: route === 'studio-shadow' && !softMatte ? null : packet.optionalMask('halo'),
     grain: route === 'studio-shadow' ? null : packet.optionalMask('grain'),
   };
@@ -1549,18 +1519,14 @@ export async function replay(item: Item, packet: Packet, size: Size, assetSize: 
     const { exposureEv } = item.parameters;
     if (item.family === 'layer-paste-crossscene' ? !Number.isFinite(exposureEv) || !exposureEv
       : exposureEv !== 1.2 && exposureEv !== -1.2) throw new Error('Missing planted exposure offset.');
-    // A supplied EV isolates the existing exposure correction from lighting
-    // inference. Colour and grain offsets remain hidden in this control.
     operation = { op: 'masked-tone', params: { exposureMilliEv: -1_000 * exposureEv! } };
     run = (src, crop, alpha, ring, stage) => {
       routeCalls.maskedTone++;
       return runSource(src, crop, alpha, ring, stage);
     };
   } else if (route === 'harmonize-appearance') {
-    // The planner's default call: wb-and-tone at 0.75 on the pasted object; the solver reads only the observed input.
     operation = { op: 'harmonize-appearance', params: { mode: 'wb-and-tone', strength: 0.75 } };
     if (floor) where = { part: 'product' };
-    // As in Ask, the op reads the scene ring from the stage raster around its tight crop.
     run = (src, crop, alpha, ring, stage) => {
       routeCalls.harmonize++;
       return runSourceWithContext(src, crop, alpha, ring, stage ? { fullPhoto: stage.raster } : {});
@@ -1580,8 +1546,6 @@ export async function replay(item: Item, packet: Packet, size: Size, assetSize: 
       program, atlas, workingSource: source, cache: createLayerRenderCache(),
       target: 'preview', resolveMatte: adaptResolveMatteForRunner(), runSource: run, signal,
       writePermissionMask: { size, alpha: allowed },
-      // This strip is outside every planted paste and comes from the observed
-      // input. The tone solver never receives the answer or the planted gains.
       readToneReference: route === 'match-reference-look'
         ? () => {
           routeCalls.toneReferenceReads++;
@@ -1603,7 +1567,6 @@ export async function replay(item: Item, packet: Packet, size: Size, assetSize: 
       status: 'rendered' as const, preview, native, inputSha256, previewSha256, nativeSha256,
       previewChangedPixels,
       placementCornerPxError: asset ? placementError(item, asset) : null,
-      // Soft-base cases know the contact row from the sharp geometry, so the row error is scored separately.
       ...(item.family === 'studio-softbase' ? { contactRow: peakDropRows(source, publication.after, truth, allowed) } : {}),
     };
   } catch (error) {

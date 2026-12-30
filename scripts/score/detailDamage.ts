@@ -1,4 +1,3 @@
-/** Puts the damages of `detailCases.ts` into a good photo. Runs in the page, in linear light where the damage happens before the camera counts to 255. */
 import type { Damage } from './detailCases';
 
 export interface Pixels { readonly width: number; readonly height: number; readonly data: Uint8ClampedArray }
@@ -7,7 +6,6 @@ const LINEAR = Float32Array.from({ length: 256 }, (_, i) => { const v = i / 255;
 const STEPS = 16384;
 const ENCODED = Uint8ClampedArray.from({ length: STEPS + 1 }, (_, i) => { const v = i / STEPS; return 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055); });
 
-/** A repeatable stream of normal numbers. */
 function normals(seed: number): () => number {
   let state = seed >>> 0;
   const uniform = () => { state = (state + 0x6d2b79f5) >>> 0; let t = state; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -20,7 +18,6 @@ function normals(seed: number): () => number {
   };
 }
 
-/** Weighted offsets of a disk or a line, each pixel by how much of it is covered. */
 function spread({ disk, smear }: Damage): { dx: number; dy: number; share: number }[] {
   const weights = new Map<string, number>(), fine = 8;
   const add = (x: number, y: number) => { const key = `${Math.round(x)},${Math.round(y)}`; weights.set(key, (weights.get(key) ?? 0) + 1); };
@@ -49,10 +46,6 @@ function blurred(plane: Float32Array, width: number, height: number, offsets: re
   return out;
 }
 
-/**
- * The noise of a small sensor: more light, more noise in light but less in what the eye sees. Red and blue sit on every
- * fourth pixel, need more gain, and are filled in from their neighbors, which makes the color blotches.
- */
 function addGrain(planes: readonly Float32Array[], width: number, height: number, share: number, seed: number): void {
   const next = normals(seed), shot = 0.0075 * share * share, read = 0.0002 * share * share;
   const gain = [1.6, 1, 1.8];
@@ -63,7 +56,6 @@ function addGrain(planes: readonly Float32Array[], width: number, height: number
       own[c]![i] = next() * Math.sqrt(shot * gain[c]! * planes[c]![i]! + read * gain[c]! * gain[c]!);
     }
   }
-  // Bilinear filling, as weights over the 3 by 3 neighbors: green 1/4 to each side, red and blue also over the corners.
   for (let c = 0; c < 3; c += 1) {
     const from = own[c]!, to = planes[c]!, corner = c === 1 ? 0 : 0.25, side = c === 1 ? 0.25 : 0.5;
     for (let y = 0; y < height; y += 1) {
@@ -77,7 +69,6 @@ function addGrain(planes: readonly Float32Array[], width: number, height: number
   }
 }
 
-/** The photo with its focus, hand and grain damage; `smaller` and `saves` are done by the canvas afterwards. */
 export function damagePixels({ width, height, data }: Pixels, damage: Damage, seed: number): Pixels {
   if (!damage.disk && !damage.smear && !damage.grain) return { width, height, data };
   let planes: Float32Array[] = [0, 1, 2].map((c) => { const plane = new Float32Array(width * height); for (let i = 0; i < plane.length; i += 1) plane[i] = LINEAR[data[i * 4 + c]!]!; return plane; });

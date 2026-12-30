@@ -1,4 +1,3 @@
-/** `--review-pack`, `--answers` and their flags, the same for `catalogue:release` and `method run`. Imports only what `--help` can wait for. */
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { APP_SLUG } from '@/lib/brand';
@@ -18,7 +17,6 @@ export const REVIEW_PACK_USAGE = `--review-pack DIR  When the run is finished, a
 const VALUES = ['--review-pack', '--answers', '--reviewer', '--owner-said'];
 const RESERVED = ['ready', 'you', 'person', 'owner', 'engine', APP_SLUG, 'gimpshop', 'item'];
 
-/** "Ready to sell", or "Ready" with a letter of another alphabet that looks the same. */
 const looksReady = (name: string) => name.normalize('NFKD').toLowerCase().split(/[^\p{L}\p{M}]+/u)
   .some(word => word === 'ready' || /\p{Script=Latin}/u.test(word) && /[\p{Script=Cyrillic}\p{Script=Greek}]/u.test(word));
 
@@ -43,7 +41,6 @@ export function takeReviewFlags(args: readonly string[]): { rest: string[]; flag
   return { rest, flags: { ...(pack !== undefined ? { pack } : {}), ...(answers !== undefined ? { answers } : {}), ...(reviewer !== undefined ? { reviewer } : {}), ...(ownerSaid !== undefined ? { ownerSaid } : {}), person } };
 }
 
-/** The value of a flag of the command itself. */
 const valueOf = (args: readonly string[], flag: string) => { const at = args.indexOf(flag); return at < 0 ? undefined : args[at + 1]; };
 
 interface PersonCheck { readonly env: NodeJS.ProcessEnv; readonly terminal: boolean; readonly ask: (question: string) => Promise<string> }
@@ -52,7 +49,6 @@ const here: PersonCheck = { env: process.env, terminal: Boolean(process.stdin.is
   const lines = createInterface({ input: process.stdin, output: process.stderr });
   try { return await lines.question(question); } finally { lines.close(); }
 } };
-/** `--person` skips every limit on agents, so an agent must not reach it by mistake. Told a lie, no check here can tell. */
 export async function confirmPerson(name: string, at: PersonCheck = here): Promise<void> {
   if (agentShell(at.env) || !at.terminal) {
     throw new Error('--person is for a person at a terminal, and this command was started by an agent or a script. An agent answers under its own name, with --owner-said.');
@@ -60,19 +56,11 @@ export async function confirmPerson(name: string, at: PersonCheck = here): Promi
   if ((await at.ask(`Type yes if you are ${name} and looked at these pictures yourself: `)).trim().toLowerCase() !== 'yes') throw new Error('Not confirmed; nothing was recorded.');
 }
 
-/**
- * Takes the flags out of a command line; only the command that runs a batch has them. A refusal waits until `run`, so that
- * it is reported as the command reports its own.
- */
 export function reviewStep(args: readonly string[], has = true) {
   let taken: ReturnType<typeof takeReviewFlags> = { rest: [...args], flags: { person: false } }, refused: unknown;
   try { if (has) taken = takeReviewFlags(args); } catch (error) { refused = error; }
   const { rest, flags } = taken, lines: string[] = [];
   let folder: string | undefined, failed = false;
-  /**
-   * After the batch: what named reviewers accepted earlier, and the pack when one was asked for. The fields go into the
-   * command's own JSON; the lines are printed last. Empty when nobody uses either.
-   */
   const add = async (out: string): Promise<{ reviewPack?: ReviewPackResult; accepted?: unknown; suggested?: unknown }> => {
     const [{ refreshNamed }, { countsText }] = await Promise.all([import('./report'), import('./accepted')]);
     const counts = await refreshNamed(resolve(out));
@@ -88,13 +76,11 @@ export function reviewStep(args: readonly string[], has = true) {
     }
     return { ...(reviewPack ? { reviewPack } : {}), ...(counts?.accepted.count ? { accepted: counts.accepted } : {}), ...(counts?.suggested.count ? { suggested: counts.suggested } : {}) };
   };
-  // The batch is finished by then, so a pack that could not be written must not hide its result.
   const after = (out: string) => add(out).catch((error: Error): Awaited<ReturnType<typeof add>> => {
     failed = true;
     lines.push('The batch is finished, but its review step is not: ' + error.message);
     return {};
   });
-  /** The pack of a run that is finished. Every photo and picture that goes in is still checked against the run's own record. */
   const packOnly = async (dir: string) => {
     const out = onlyOut(rest, '--review-pack without --in reads a finished run and starts nothing: pass only --out and --review-pack, or the whole command of the run.');
     console.error(NOTICE);
@@ -104,10 +90,8 @@ export function reviewStep(args: readonly string[], has = true) {
     for (const line of lines) console.error(line);
   };
   return {
-    /** The arguments that are the command's own. */
     rest: rest as readonly string[],
 
-    /** Records answers instead of running the batch, or checks where the pack goes and runs it. */
     async run(batch: () => Promise<void>): Promise<void> {
       if (refused) throw refused;
       if (flags.answers !== undefined) { process.exitCode = await answer(rest, flags); return; }
@@ -125,7 +109,6 @@ export function reviewStep(args: readonly string[], has = true) {
     },
 
     after,
-    /** `after` for a release: its report as it is on disk now, and the pack's own words before everything else. */
     async release<T extends object>(out: string, report: T, name: string): Promise<T> {
       if ('complete' in report && report.complete !== true) {
         if (folder !== undefined) lines.push('No review pack: the release is not finished.');
@@ -151,7 +134,6 @@ function packText({ dir, items, bytes, checked, leftOut, withoutPicture, personO
     ...(personOnly ? [PERSON_ONLY] : checked ? [] : ['There are too few Ready pictures left for hidden checks, so an agent\'s answers to this pack can only be suggestions.']), ...why];
 }
 
-/** The run folder, when the command's own arguments name nothing else. */
 function onlyOut(rest: readonly string[], otherwise: string): string {
   const own = rest.filter(arg => arg !== '--');
   if (own[0] === 'run') own.shift();

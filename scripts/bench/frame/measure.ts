@@ -1,7 +1,4 @@
-// Hand-run frame-render timing: `npx vite-node scripts/bench/frame/measure.ts [--label <name>]`.
-// Times `frameSubjectOnBackground` and `decontaminateSubjectForeground` on a synthetic product (soft-edged body,
-// studio-sweep backdrop, floor shade) at 2 MP and 12 MP: median of 9 runs after 3 warm-ups. Synthetic pixels only;
-// numbers go to .tmp/bench/frame/<label>.json and stdout. `--plain` times the plain (pre-fast-path) computation.
+// npx vite-node scripts/bench/frame/measure.ts [--label <name>]
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 
@@ -16,7 +13,6 @@ function argValue(name: string): string | null {
   return at >= 0 ? process.argv[at + 1] ?? null : null;
 }
 
-/** A lit studio sweep with a soft-edged rounded product and a grey floor shade under it. */
 function syntheticProduct(width: number, height: number) {
   const rgba = new Uint8Array(width * height * 4), subjectAlpha = new Uint8Array(width * height);
   const cx = width / 2, cy = height * 0.48, rx = width * 0.28, ry = height * 0.36, soft = Math.max(2, width / 600);

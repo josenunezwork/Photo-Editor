@@ -1,13 +1,3 @@
-/**
- * Starts the stand-in engine from the command line: the real engine service with the scripted backend (backend.ts).
- *
- *   npx vite-node scripts/standin/engine.ts -- [--scenario default] [--origin http://127.0.0.1:5173]
- *                                              [--port 48732] [--journal .tmp/standin/<time>/journal.jsonl]
- *
- * Start it with vite-node directly, never through `npm run engine`, which wraps the process in the key session.
- * This file runs on import, so code that wants the stand-in in its own process imports `startStandinEngine` from
- * backend.ts, not this file. Exit 1 with one line on stderr when it cannot start (busy port, bad option, bad scenario).
- */
 import { join, resolve } from 'node:path';
 import { STANDIN_DEFAULT_ORIGIN, STANDIN_DEFAULT_PORT, STANDIN_LABEL, startStandinEngine, type StandinEngine } from './backend';
 import { identifyStandinPicture } from './identify';

@@ -25,7 +25,6 @@ describe('the range of a push', () => {
   });
 
   it('stops instead of comparing with nothing', () => {
-    // A new branch reports forty zeros; anything else that is not a commit id must not reach a command line.
     for (const before of [undefined, '', '0'.repeat(40), 'main; true']) {
       expect(() => comparisonBase({ greens: [], before, distance: () => 1 })).toThrow(/No commit to compare/u);
     }
@@ -45,7 +44,6 @@ describe('the related tests of a push', () => {
   it('runs the mandatory guards even when nothing related changed', () => {
     const { selected, notes } = planRelatedTests({ changed: ['docs/DEPLOYMENT.md'], files });
     expect(selected).toContain('scripts/chunk-policy.test.ts');
-    // Two shards need two files at least; the guards alone keep every shard filled.
     expect(selected.length).toBeGreaterThan(20);
     expect(notes).toEqual([]);
   });

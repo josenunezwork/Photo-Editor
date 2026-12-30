@@ -4,10 +4,6 @@ import type { MethodAuthorTransport } from './methodAuthoring';
 type MethodAuthorConfiguration = Pick<GeneralImageLauncherBackendConfiguration,
   'plannerProvider' | 'plannerExecutable' | 'plannerExecutableProfile' | 'model' | 'modelServiceTier'>;
 
-/**
- * The look author follows the engine's planner, as the capability author does: the configured provider, executable
- * and model are the ones the person set for the engine. A planner with no author here leaves authoring unavailable.
- */
 export async function createConfiguredMethodAuthor(configuration: MethodAuthorConfiguration, environment: { readonly OPENAI_API_KEY?: string }): Promise<MethodAuthorTransport | undefined> {
   const provider = configuration.plannerProvider;
   if (provider === 'openai') {

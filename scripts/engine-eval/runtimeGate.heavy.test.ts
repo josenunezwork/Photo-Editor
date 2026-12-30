@@ -59,10 +59,7 @@ describe('runtime gate live offline checks', () => {
 
   it('blocks when a receipt verdict in the checked commit is blocked and fails when runtime budget is exceeded', async () => {
     const repo = resolve(import.meta.dirname, '../..');
-    // The refusal and the budget refusal share the cheapest check (guard-ratchet reads receipts, no pixel work), run together.
     const ratchet = { repo, only: ['guard-ratchet'] as ['guard-ratchet'],
-      // The cx/cf-b13c merge as it exists on main. The older id 1d1add7e2 was rewritten out of main's history and
-      // survives only in old local clones, so a fresh checkout (CI) could not resolve it and the check read no receipts.
       checkCommit: '00ae3838c64f' };
     const [blocked, overBudget] = await Promise.all([
       runRuntimeGate({ ...ratchet, budgetSeconds: 60 }),
@@ -79,10 +76,6 @@ describe('runtime gate live offline checks', () => {
 });
 
 describe('paidCarrierCassette', () => {
-// Synthetic only: a textured surface with a dark mark (the removal target) and, outside the mask, a light "bowl".
-// A fake paid service composes exactly like the Gemini adapter (same plane names and check record), wrapped in the real
-// archive writer, so the cassette on disk is the one a live run files. The replay must reproduce the recorded verdict,
-// checks and pixels offline, and report a change when the composition changes.
 const W = 192, H = 160;
 const FOCUS = { x: 16, y: 16, width: 160, height: 128 };
 const inMark = (x: number, y: number) => x >= 84 && x < 108 && y >= 68 && y < 92;
@@ -105,7 +98,6 @@ const softZone = new Uint8Array(W * H * 4);
 for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const p = (y * W + x) * 4; softZone[p] = inMark(x, y) ? 255 : 0; softZone[p + 3] = 255; }
 const pixels = (data: Uint8Array): GeneralImagePixels => encodeGeneralImagePixels(W, H, data)!;
 const focus: GeminiFocusWindow = { sourceWidth: W, sourceHeight: H, ...FOCUS, mapping: createGeminiFrameMapping(FOCUS.width, FOCUS.height, FOCUS.width * 2, FOCUS.height * 2)! };
-// Carriers on the focus-window grid: a clean return, and one that also erases the bowl outside the mask.
 const cleanCarrier = cropGeminiFocusWindow(raster((x, y) => inBowl(x, y) ? 230 : surface(x, y) + Math.round(2 * (hash(x, y, 7) - 0.5))), focus);
 const bowlErasingCarrier = cropGeminiFocusWindow(raster((x, y) => surface(x, y)), focus);
 
@@ -116,7 +108,6 @@ const request = (withSoftZone: boolean): GeneralImageServiceRequest => ({
   maxCostMicros: 500_000, cropOnly: true, patchKind: 'remove', ...(withSoftZone ? { softZone: pixels(softZone) } : {}),
 });
 
-/** The Gemini adapter's composition step, verbatim in shape: planes, then compose with a check trace, then the record. */
 function fakeGemini(carrier: Uint8Array) {
   return {
     status: async () => ({ available: true }),
@@ -198,7 +189,6 @@ it('replays an older archive without the request side as regional-only', async (
   expect(report).toMatchObject({ fidelity: 'regional-only', targetMatchesRequest: null, replay: { verdict: 'accepted' }, verdictChanged: false, pixels: null });
 });
 
-/** Runs a script under plain `vite-node <file>`, the way `npx vite-node` does. */
 function viteNode(script: string, args: readonly string[] = []) {
   return spawnSync(process.execPath, [join(process.cwd(), 'node_modules/vite-node/vite-node.mjs'), script, ...args], {
     cwd: process.cwd(), encoding: 'utf8', timeout: 120_000, env: { PATH: process.env.PATH, HOME: process.env.HOME },
@@ -215,7 +205,7 @@ it('the documented replay command prints its usage with no arguments and fails o
 }, 240_000);
 
 it('importing the replay module never runs main(), whatever the command line names', async () => {
-  // vite-node only loads files under the project root; .tmp/ is the ignored scratch folder.
+  // vite-node only loads files under the project root; keep scratch files in .tmp/, not the OS temp directory.
   await mkdir(join(process.cwd(), '.tmp'), { recursive: true });
   const dir = await mkdtemp(join(process.cwd(), '.tmp', 'cassette-importer-'));
   try {

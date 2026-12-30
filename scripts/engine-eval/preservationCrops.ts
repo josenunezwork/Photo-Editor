@@ -7,7 +7,6 @@ export function selectPreservationCrops(task: EvalTaskDefinition, source: RgbaIm
       throw new Error(`Task ${task.id}: preservation crop "${label}" is outside the ${source.width} × ${source.height} source.`);
     }
     const sourceBox = { x, y, width, height };
-    // Map both edges to the result's grid so each crop keeps its own original pixels.
     const resultX = Math.floor(x * result.width / source.width);
     const resultY = Math.floor(y * result.height / source.height);
     const resultBox = {

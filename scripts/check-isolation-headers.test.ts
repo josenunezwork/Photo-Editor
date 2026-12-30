@@ -9,7 +9,6 @@ import { checkIsolationReady, isolatesPage } from './check-isolation-ready';
 
 const HEADERS = readFileSync(resolve(import.meta.dirname, '..', 'public', '_headers'), 'utf8');
 const POLICY = '  Cross-Origin-Embedder-Policy: require-corp\n';
-// Step 1's shape: the header on each built folder and not on the page.
 const STEP_ONE = HEADERS.replace(POLICY, '').replace('/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n',
   `/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n${POLICY}\n/worker-lazy/*\n${POLICY}\n/segmentation-lazy/*\n${POLICY}`);
 const FOLDERS = ['assets', 'worker-lazy', 'segmentation-lazy'];
@@ -79,7 +78,6 @@ describe('isolation headers', () => {
   });
 
   it('refuses a header line longer than Cloudflare Pages reads, naming its rule', () => {
-    // A header line is measured without its indent: `Name: value`.
     const at = (length: number) => `/*\n${POLICY}  Content-Security-Policy: ${'x'.repeat(length - 'Content-Security-Policy: '.length)}\n`;
     expect(checkHeaderLimits(at(MAX_HEADER_LINE))).toEqual([]);
     expect(checkIsolationHeaders(at(MAX_HEADER_LINE + 1), [], true)).toEqual([
@@ -128,7 +126,6 @@ const liveWorker = (files: readonly string[]) => `const CACHE_VERSION = 'x';\nco
   install: Object.fromEntries(files.map((file) => [file, 'sha256-x'])), onDemand: {}, page: ['assets/app.js'],
 })};\n`;
 
-/** A fake host: `sends` says whether a path gets the header. Every request is recorded. */
 function host(worker: { status: number; body?: string }, sends: (path: string) => boolean) {
   const requested: string[] = [];
   const fetchImplementation = async (url: URL) => {

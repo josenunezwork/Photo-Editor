@@ -11,20 +11,6 @@ import { PAID_REPLAY_REQUEST_FILE } from '../generalImageWorker/paidResponseArch
 import { parsePasteZone } from '@/lib/automation/generalImage/pasteZone';
 import { pasteZonePlanes } from '../generalImageWorker/pasteZonePlanes';
 
-/**
- * A $0 replay cassette is one `call-*` directory of a development paid archive (GENERAL_IMAGE_EVAL_PAID_ARCHIVE; live-task
- * files it under `<out>/paid-responses`). The Gemini adapter files the planes its composition checked
- * (`plane-target-source|target-mask|frame|registration-reference.png`) and `checks-0.json` (verdict, focus window,
- * carrier registration, every regional check value); the archive wrapper files the request side
- * (`replay-request.json` + `replay-source|mask|soft-zone.png`) and the settled output (`replay-result.json` +
- * `replay-result-0.png`). Replaying re-runs `composePaidCarrierResult` (registration checks, drift, detail guard, pixel
- * lock, focus paste) on the current code, then the removal witness, and reports what changed against the recording.
- * Cassettes hold photo-derived pixels: they live outside the repository and are only ever read from a given path.
- *
- * Archives written before the request side existed replay as `regional-only`: the focus window is treated as the whole
- * frame and the prompt is absent, so the regional checks replay but the native paste and prompt-steered detail do not.
- * The worker never sets the collateral gate, task regions or drift mode, so the replay uses their worker defaults.
- */
 export interface PaidCarrierVerdict {
   readonly verdict: 'accepted' | 'refused';
   readonly rejectedCheck: string | null;
@@ -34,12 +20,10 @@ export interface PaidCarrierWitnessSummary { readonly defect: boolean; readonly 
 export interface PaidCarrierCassette {
   readonly directory: string;
   readonly fidelity: 'full' | 'regional-only';
-  /** False when the archived target planes do not match the native request cropped to the focus window. */
   readonly targetMatchesRequest: boolean | null;
   readonly recorded: PaidCarrierVerdict & { readonly checks: Readonly<Record<string, number | string>>; readonly resultPixels: Uint8Array | null };
   readonly patchKind: PaidPatchKind | null;
   readonly native: { readonly width: number; readonly height: number; readonly source: Uint8Array; readonly mask: Uint8Array | null };
-  /** Fresh input copies on every call: the composition zeroes its frame. */
   composition(checkTrace: Record<string, number | string>): PaidCarrierComposition;
 }
 export interface PaidCarrierCheckDelta { readonly check: string; readonly recorded: number | string | null; readonly replay: number | string | null }
@@ -52,10 +36,8 @@ export interface PaidCarrierReplayReport {
   readonly verdictChanged: boolean;
   readonly rejectedCheckChanged: boolean;
   readonly checkDeltas: readonly PaidCarrierCheckDelta[];
-  /** Replay output against the recorded settled output; null when either side refused or no output was recorded. */
   readonly pixels: { readonly changedPixels: number; readonly maxChannelDelta: number } | null;
   readonly witness: { readonly recorded: PaidCarrierWitnessSummary | null; readonly replay: PaidCarrierWitnessSummary | null; readonly changed: boolean } | null;
-  /** Fetch attempts during the replay; anything above zero is a defect (the replay must be offline). */
   readonly networkCalls: number;
 }
 
@@ -91,7 +73,6 @@ function verdictFrom(outcome: string | null, checks: Readonly<Record<string, num
     : { verdict: 'refused', rejectedCheck, message: outcome };
 }
 
-/** The focus window on the native grid; its carrier mapping only gates admission, so any admitted mapping replays. */
 function focusWindow(value: unknown, sourceWidth: number, sourceHeight: number): GeminiFocusWindow | null {
   if (!isRecord(value)) return null;
   const { x, y, width, height } = value;
@@ -183,7 +164,6 @@ export async function loadPaidCarrierCassette(directory: string): Promise<PaidCa
   };
 }
 
-/** A call directory (it holds checks-0.json) or an archive root: its direct `call-*` children, never a deeper walk. */
 export async function findPaidCarrierCassettes(path: string): Promise<string[]> {
   admitPath(path);
   if ((await stat(join(path, 'checks-0.json')).catch(() => null))?.isFile()) return [path];
@@ -223,10 +203,6 @@ function checkDeltas(recorded: Readonly<Record<string, number | string>>, replay
   });
 }
 
-/**
- * Re-runs the recorded composition on the current code. `compose` is injectable so a lane can replay a candidate
- * change before wiring it. Fetch is replaced for the duration, so a network attempt is counted and refused.
- */
 export function replayPaidCarrierCassette(cassette: PaidCarrierCassette, options: { readonly compose?: typeof composePaidCarrierResult } = {}): PaidCarrierReplayReport {
   const compose = options.compose ?? composePaidCarrierResult;
   const trace: Record<string, number | string> = {};

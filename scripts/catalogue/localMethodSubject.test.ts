@@ -36,7 +36,6 @@ import { deriveFaceConfidenceGridFromLogitsV1, projectPhotoPeopleV1 } from '@/li
 
 const W = 400, H = 320, CX = 200, CY = 160, R = 75;
 const inDisc = (x: number, y: number, cx = CX, cy = CY, r = R) => (x - cx) ** 2 + (y - cy) ** 2 <= r * r;
-/** A product disc on a shelf of differently coloured boxes: the classical routes refuse this scene. */
 function busyScene(): { width: number; height: number; rgba: Uint8Array } {
   const rgba = new Uint8Array(W * H * 4);
   const palette = [[200, 60, 40], [40, 140, 200], [230, 200, 60], [60, 170, 90], [150, 80, 170], [240, 240, 235]];
@@ -52,7 +51,6 @@ function mask(on: (x: number, y: number) => boolean): string {
   return Buffer.from(out).toString('base64');
 }
 const disc = mask((x, y) => inDisc(x, y));
-/** A local SAM stand-in answering the subject noun with `subject` and the people/animal nouns with `excluded`. */
 type ScoredMask = { alpha: string; score: number };
 function segmenter(answers: { text?: ScoredMask[]; box?: ScoredMask[]; product?: ScoredMask[]; person?: string[] }) {
   const calls: MethodSamRequest[] = [];
@@ -264,7 +262,6 @@ describe('agent-supplied mattes on the method CLI', () => {
 describe('localMethodObject', () => {
   const W = 400, H = 320;
   const inProduct = (x: number, y: number) => (x - 200) ** 2 / 90 ** 2 + (y - 160) ** 2 / 110 ** 2 <= 1;
-  /** A near-black product on dark checked cloth, which the classical routes refuse as not separated. */
   function darkOnDarkCloth() {
     const data = new Uint8Array(W * H * 4);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -393,7 +390,6 @@ describe('localMethod.releaseMinimum', () => {
 });
 
 describe('projectPhotoPeople.generated', () => {
-// Generated (not shop) photos at half size: five people-free products and two photos of a person.
 const FIXTURES = new URL('../../src/ui/canvas/segmentation-lazy/__fixtures__/generated-products/', import.meta.url);
 let loaded = null as Promise<{ module: LiteRtNodeModule; model: LiteRtNodeCompiledModel }> | null;
 const model = () => loaded ??= (async () => {

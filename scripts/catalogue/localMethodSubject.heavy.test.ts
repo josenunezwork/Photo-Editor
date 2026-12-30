@@ -31,7 +31,6 @@ import {
 
 const W = 400, H = 320, CX = 200, CY = 160, R = 75;
 const inDisc = (x: number, y: number, cx = CX, cy = CY, r = R) => (x - cx) ** 2 + (y - cy) ** 2 <= r * r;
-/** A product disc on a shelf of differently coloured boxes: the classical routes refuse this scene. */
 function busyScene(): { width: number; height: number; rgba: Uint8Array } {
   const rgba = new Uint8Array(W * H * 4);
   const palette = [[200, 60, 40], [40, 140, 200], [230, 200, 60], [60, 170, 90], [150, 80, 170], [240, 240, 235]];
@@ -47,7 +46,6 @@ function mask(on: (x: number, y: number) => boolean): string {
   return Buffer.from(out).toString('base64');
 }
 const disc = mask((x, y) => inDisc(x, y));
-/** A local SAM stand-in answering the subject noun with `subject` and the people/animal nouns with `excluded`. */
 type ScoredMask = { alpha: string; score: number };
 function segmenter(answers: { text?: ScoredMask[]; box?: ScoredMask[]; product?: ScoredMask[]; person?: string[] }) {
   const calls: MethodSamRequest[] = [];
@@ -136,11 +134,9 @@ describe('localMethod.releaseMinimum', () => {
       expect(release).toMatchObject({
         status: 'checks-passed',
         framingFallback: { kind: 'limited-enlargement' },
-        // 1.42x needed at 1200 px, 1.25x allowed: a 1060 px frame shows the product at its full share.
         candidate: { width: 1060, height: 1060 },
       });
       if (release.status !== 'checks-passed') throw new Error('Missing candidate.');
-      // HAND_BUILT_DEFAULTS sets no limit, so the Look's default of 1.25x applies.
       expect(release.candidate.transform.scale).toBeGreaterThan(1.23);
       expect(release.candidate.transform.scale).toBeLessThanOrEqual(1.25);
     });
@@ -160,8 +156,6 @@ describe('localMethod.releaseMinimum', () => {
 
   describe('catalogue release of a product just past the enlargement limit', () => {
     afterEach(() => vi.restoreAllMocks());
-    // The release's fallback Look and its compiled program, as `runMethodFiles` hands them to a worker. Logos are kept: a
-    // folder with no learned logo ends on the keep Look anyway, but that retry drops the program this must exercise.
     const releaseWork = async (product: number, extra: { maxEnlargement?: number; catalogueRelease?: boolean; baseline?: number } = {}) => {
       const { definition: method } = await handBuiltMethodVersion({ name: 'Catalogue fallback', request: '', size: { width: 1000, height: 1000 },
         background: '#ffffff', margin: 0.075, shadow: 'keep', maxEnlargement: extra.maxEnlargement ?? 1.5, logos: { policy: 'keep' } });
@@ -186,7 +180,6 @@ describe('localMethod.releaseMinimum', () => {
       const placed = result.captured!.scale;
       expect(placed).toBeGreaterThan(scale);
       expect(placed).toBeLessThanOrEqual(1.5);
-      // The outline's soft edge adds a few pixels to the span.
       if (fallback) expect(Math.abs(result.outputFill! - product * placed / 1000)).toBeLessThan(0.01);
       expect(result.outputs).toHaveLength(2);
     }, 180_000);
@@ -220,7 +213,6 @@ describe('localMethod.releaseMinimum', () => {
 });
 
 describe('projectPhotoPeople.generated', () => {
-// Generated (not shop) photos at half size: five people-free products and two photos of a person.
 const FIXTURES = new URL('../../src/ui/canvas/segmentation-lazy/__fixtures__/generated-products/', import.meta.url);
 let loaded = null as Promise<{ module: LiteRtNodeModule; model: LiteRtNodeCompiledModel }> | null;
 const model = () => loaded ??= (async () => {
@@ -252,14 +244,12 @@ describe('project photo people check on generated photos', () => {
   it.each(['w03-sneaker', 'w05-bottle', 'w06-backpack', 'w10-two-bottles'])('releases the people-free product %s', async name => {
     const e = await evidence(name);
     expect(e.face).toBeNull();
-    // The bug: the body-outline matte marks part of the product, so "any matte pixel" held it.
     expect(e.person?.some(v => v >= 128)).toBe(true);
     expect(personMatteShareV1(e.person)).toBeLessThan(PERSON_MATTE_HOLD_SHARE_V1);
     expect(projectPhotoPeopleV1(e)).toBe('clear');
   }, 180_000);
 });
 
-// Review round 1 (fable): a plain border around a real person must not turn their face into a "product mark".
 function padFrame(src: Uint8Array, w: number, h: number, px: number, py: number, bg: number) {
   const W = w + 2 * px, H = h + 2 * py, out = new Uint8Array(W * H * 4).fill(bg);
   for (let i = 3; i < out.length; i += 4) out[i] = 255;

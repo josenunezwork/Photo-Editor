@@ -1,4 +1,3 @@
-// Shared pure helpers for the M0-A synthetic benchmark harnesses (no CLI entry point).
 import { existsSync, linkSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -36,10 +35,7 @@ export const SCALES = [2, 3] as const;
 
 export type RecipeLook = GeneralImageMethodDefinition & { readonly artifact: GeneralImageMethodRecipeArtifact };
 
-/**
- * Mirrors `buildLook` from `methodLocalMarginTextTestFixtures.ts` without importing `vitest` (which throws
- * outside a Vitest worker under `vite-node`; `photoBuild.mjs` stubs `vitest` via esbuild for the same reason).
- */
+// Mirrors buildLook from methodLocalMarginTextTestFixtures.ts without importing vitest, which throws outside a Vitest worker under vite-node.
 export async function buildLook(options: {
   readonly width: number;
   readonly height: number;
@@ -96,7 +92,6 @@ export async function buildLook(options: {
   };
 }
 
-/** Atomic write that never replaces an earlier benchmark file. */
 export function writeBenchReceiptOnce(outDir: string, label: string, payload: unknown): string {
   const safeLabel = validateLabel(label);
   refuseHeldOut(outDir);

@@ -1,4 +1,3 @@
-/** Puts a thing, a cable, dust, a stain or words into a photo, so that what lies behind them is known. */
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { readHandPlan } from '@/lib/hand/contract';
@@ -12,12 +11,10 @@ import { makeSignCutout, ramp, randomFrom, SCENE_THINGS } from './sceneThings';
 export { randomFrom };
 
 const PHOTOS = join(homedir(), '.gimpshop-tools/film-photos');
-/** 6000 by 4000 or the same number of pixels in another shape. */
 const LARGE_PIXELS = 24_000_000;
 
 export type ThingName = keyof typeof SCENE_THINGS | 'sign';
 
-/** What to put where. `at` is the middle, in shares of the photo; `share` how much of the photo the thing hides. */
 export interface RemoveCase {
   readonly half: 'work' | 'count' | 'careless-work' | 'careless-count' | 'careless-new' | 'sealed' | 'careless-sealed' | 'rough-sealed';
   readonly photo: string;
@@ -27,36 +24,27 @@ export interface RemoveCase {
   readonly share?: number;
   readonly to?: readonly [number, number];
   readonly words?: string;
-  /** Words for Ask, with the thing marked. */
   readonly ask?: string;
   readonly shadow?: boolean;
   readonly large?: boolean;
-  /** What a careless mark leaves out: the shadow, a side of the thing (the handle of a cup), or the rim at its lower right. */
   readonly leaves?: 'shadow' | 'side' | 'rim';
-  /** The shadow is redder than its ground, or falls to the left. */
   readonly warm?: boolean;
   readonly toLeft?: boolean;
-  /** Another thing close by, which has to stay. */
   readonly beside?: { readonly thing: keyof typeof SCENE_THINGS; readonly at: readonly [number, number]; readonly share: number; readonly shadow?: boolean };
 }
 
-/** The damaged photo beside the photo as it was, how much of every pixel the thing hides or tints, and the way along a line. */
 export interface Scene {
   readonly truth: HandPhoto;
   readonly damaged: HandPhoto;
   readonly mark: Float32Array;
-  /** Whether a careless mark leaves this place out. */
   readonly leftOut?: (x: number, y: number) => boolean;
-  /** How much of every pixel the thing beside it hides. */
   readonly kept?: Float32Array;
   readonly box: Box;
   readonly way: readonly HandPoint[];
-  /** Radius of a brush that covers the damage, for spots and lines. */
   readonly radius: number;
 }
 export interface Box { x0: number; y0: number; x1: number; y1: number }
 
-/** Catmull-Rom to a larger size, with the grain a sensor of that size has: an enlarged photo alone is too smooth. */
 function enlarged(photo: HandPhoto, pixels: number): HandPhoto {
   const by = Math.sqrt(pixels / (photo.width * photo.height)), width = Math.round(photo.width * by), height = Math.round(photo.height * by);
   const weights = (n: number, from: number) => {
@@ -92,7 +80,7 @@ function photoOf(name: string, large: boolean): HandPhoto {
   return last.photo;
 }
 
-interface Cutout { readonly width: number; readonly height: number; /** Linear light times cover, and the cover. */ readonly data: Float32Array; readonly solid: number }
+interface Cutout { readonly width: number; readonly height: number; readonly data: Float32Array; readonly solid: number }
 const cutouts = new Map<string, Cutout>();
 
 async function selected(photo: HandPhoto, path: readonly (readonly number[])[]): Promise<Float32Array> {
@@ -116,7 +104,6 @@ async function cutoutOf(name: ThingName): Promise<Cutout> {
   const width = x1 - x0, height = y1 - y0, data = new Float32Array(width * height * 4);
   let solid = 0;
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
-    // Half a pixel of the old ground is cut off with the rim.
     const p = (y + y0) * photo.width + x + x0, a = Math.max(0, Math.min(1, cover[p]! * 1.5 - 0.5)), to = (y * width + x) * 4;
     for (let c = 0; c < 3; c += 1) data[to + c] = LINEAR[photo.data[p * 4 + c]!]! * a;
     data[to + 3] = a; solid += a;
@@ -126,7 +113,6 @@ async function cutoutOf(name: ThingName): Promise<Cutout> {
   return made;
 }
 
-/** The mean of the cut-out under one pixel of the photo, `by` pixels of it wide. */
 function sample({ width, height, data }: Cutout, x: number, y: number, by: number, out: Float32Array): void {
   out.fill(0);
   const n = Math.max(1, Math.ceil(by));
@@ -140,7 +126,6 @@ function sample({ width, height, data }: Cutout, x: number, y: number, by: numbe
   }
 }
 
-/** A warm shadow keeps more of its red and less of its blue. */
 const WARM = [0.88, 1, 1.08] as const;
 
 async function withThing(truth: HandPhoto, one: RemoveCase): Promise<Scene> {
@@ -149,7 +134,6 @@ async function withThing(truth: HandPhoto, one: RemoveCase): Promise<Scene> {
   const left = one.at[0] * width - w / 2, top = one.at[1] * height - h / 2, foot = top + h * 0.97, reach = one.shadow ? w * 0.75 : one.thing === 'sign' ? w * 0.05 : 0;
   let light = 0, seen = 0;
   for (let y = Math.max(0, Math.floor(top)); y < Math.min(height, top + h); y += 7) for (let x = Math.max(0, Math.floor(left)); x < Math.min(width, left + w); x += 7) { light += LINEAR[data[(y * width + x) * 4 + 1]!]!; seen += 1; }
-  // A thing in a dark room is dark too.
   const gain = Math.min(1.2, Math.max(0.3, (light / Math.max(1, seen) / 0.35) ** 0.5));
   const box: Box = { x0: Math.max(0, Math.floor(left - reach)), y0: Math.max(0, Math.floor(top)), x1: Math.min(width, Math.ceil(left + w + reach)), y1: Math.min(height, Math.ceil(top + h + Math.max(4, reach * 0.35))) };
   const px = new Float32Array(4), solid = (x: number, y: number): boolean => { sample(thing, (x - left) / by, (y - top) / by, 1 / by, px); return px[3]! > 0.5; };
@@ -157,7 +141,6 @@ async function withThing(truth: HandPhoto, one: RemoveCase): Promise<Scene> {
   for (let y = box.y0; y < box.y1; y += 1) for (let x = box.x0; x < box.x1; x += 1) {
     let dark = 0;
     if (one.shadow) {
-      // Light from the upper left: a soft pool to the right of the foot, and a dark line where it touches the ground.
       const u = ((one.toLeft ? 2 * left + w - x : x) - (left + w * 0.66)) / (w * 0.72), v = (y - foot) / (h * 0.09 + w * 0.05);
       const v2 = (y - foot) / Math.max(3, h * 0.025), u2 = (x - (left + w * 0.45)) / (w * 0.42);
       dark = Math.max(0.42 * ramp(1.05 - Math.hypot(u, v)), 0.6 * ramp(1 - Math.hypot(u2, v2)));
@@ -174,7 +157,6 @@ async function withThing(truth: HandPhoto, one: RemoveCase): Promise<Scene> {
   return { truth, damaged: { width, height, data }, mark, ...(one.leaves ? { leftOut } : {}), box, way: [], radius: 0 };
 }
 
-/** Draws strokes given as points: `paint` says what a pixel becomes at a distance from the line, in shares of its half width. */
 function withLines(truth: HandPhoto, lines: readonly (readonly HandPoint[])[], half: number, paint: (linear: number, c: number, off: number) => number, hides: (off: number) => number, soft = 1): Scene {
   const { width, height } = truth, data = truth.data.slice(), mark = new Float32Array(width * height), far = half + soft, box: Box = { x0: width, y0: height, x1: 0, y1: 0 };
   const near = new Map<number, number>();
@@ -195,7 +177,6 @@ function withLines(truth: HandPhoto, lines: readonly (readonly HandPoint[])[], h
   return { truth, damaged: { width, height, data }, mark, box, way: lines[0] ?? [], radius: far };
 }
 
-/** Straight strokes for the letters and figures that are used, on a grid of 4 by 6. */
 const LETTERS: Readonly<Record<string, string>> = {
   A: '06 20 46|13 33', C: '41 30 10 01 05 16 36 45', D: '00 06 26 45 41 20 00', E: '40 00 06 46|03 33', F: '40 00 06|03 33', I: '20 26', L: '00 06 46', N: '06 00 46 40',
   O: '10 01 05 16 36 45 41 30 10', P: '06 00 30 41 42 33 03', R: '06 00 30 41 42 33 03|23 46', S: '41 30 10 01 02 13 33 44 45 36 16 05', T: '00 40|20 26', Y: '00 23 40|23 26',
@@ -243,7 +224,6 @@ export async function sceneOf(one: RemoveCase, seed: number): Promise<Scene> {
   }
 }
 
-/** What a person marks: the thing with all of its shadow that shows, a little wider, by an unsteady hand. */
 export function roughMark({ mark, leftOut, box, way, radius, truth: { width, height } }: Scene, seed: number): { readonly hole: Uint8Array; readonly box: Box } {
   const long = Math.max(box.x1 - box.x0, box.y1 - box.y0), f = Math.max(1, way.length ? radius / 3 : long / 200), margin = (way.length ? radius + 4 : Math.max(6, 0.035 * long)) / f, random = randomFrom(seed + 99);
   const pad = Math.ceil(2 * margin) + 2, w = Math.ceil((box.x1 - box.x0) / f) + 2 * pad, h = Math.ceil((box.y1 - box.y0) / f) + 2 * pad;

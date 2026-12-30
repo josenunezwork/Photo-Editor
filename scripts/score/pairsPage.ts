@@ -1,11 +1,10 @@
-/** The half of `pairs.ts` that runs in a page of the app: it edits the photo by the known steps, and hands back both small. */
 import { applyAdjustmentNodeToRaster } from '@/lib/automation/generalImage/layerProgramAdjustments';
 import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import { readPairPicture } from '@/lib/automation/generalImage/learnFromPair/readPairPicture';
 import type { Case } from './pairsCases';
 
 export interface Picture { readonly width: number; readonly height: number; readonly rgba: string }
-export interface MadePair { readonly before: Picture; readonly after: Picture; /** The before with the true steps, nothing cut or replaced, small. */ readonly truth: Picture; readonly was: Picture; /** 255 where the after shows another thing. */ readonly other: string }
+export interface MadePair { readonly before: Picture; readonly after: Picture; readonly truth: Picture; readonly was: Picture; readonly other: string }
 interface Asked { readonly photo: string; readonly by: string | null; readonly one: Case; readonly outline: { readonly size: readonly [number, number]; readonly loops: readonly (readonly (readonly [number, number, ...unknown[]])[])[] } | null }
 
 const SMALL = 512;
@@ -26,7 +25,6 @@ function small(source: CanvasImageSource, width: number, height: number): Pictur
   return { width, height, rgba: text(pen.getImageData(0, 0, width, height).data) };
 }
 
-/** Lets what surrounds a hole grow into it, small and then large, as a careful retoucher would leave a calm ground. */
 function closeHole(photo: OffscreenCanvas, hole: OffscreenCanvas): void {
   const { width, height } = photo;
   const { canvas, pen } = sheet(width, height);
@@ -65,7 +63,6 @@ export async function makePair({ photo, by, one, outline }: Asked): Promise<Made
     for (const loop of outline.loops) { loop.forEach(([x, y], i) => { if (i) mask.pen.lineTo(x, y); else mask.pen.moveTo(x, y); }); mask.pen.closePath(); }
     mask.pen.fill('evenodd'); mask.pen.resetTransform();
     if (one.replaced!.how === 'gone') {
-      // A hand that takes a thing away marks a little more than the thing.
       mask.pen.lineWidth = Math.max(width, height) * 0.012; mask.pen.lineJoin = 'round'; mask.pen.stroke();
       const grown = sheet(width, height), reach = Math.max(width, height) * 0.006;
       for (let a = 0; a < 16; a += 1) grown.pen.drawImage(mask.canvas, Math.cos(a * Math.PI / 8) * reach, Math.sin(a * Math.PI / 8) * reach);
@@ -83,9 +80,7 @@ export async function makePair({ photo, by, one, outline }: Asked): Promise<Made
     }
   }
   const shown = small(mask.canvas, smallWidth, smallHeight), alpha = Uint8Array.from(atob(shown.rgba), letter => letter.charCodeAt(0)).filter((_, i) => i % 4 === 3);
-  // The after goes out as most programs save it: half the size, a JPEG of 80.
   const { left, top, right, bottom, turn } = one.crop ?? { left: 0, top: 0, right: 0, bottom: 0, turn: 0 };
-  // Cut so far in that no empty corner shows.
   const a = Math.abs(turn) * Math.PI / 180, inner = 1 / (Math.cos(a) + Math.sin(a) * Math.max(width / height, height / width));
   const w = width * (1 - left - right) * inner, h = height * (1 - top - bottom) * inner, cx = width * (left + (1 - left - right) / 2), cy = height * (top + (1 - top - bottom) / 2);
   const out = sheet(Math.round(w / 2), Math.round(h / 2));

@@ -45,7 +45,6 @@ it('records every uncapped path before its call and settles it after, without us
     const method = createMethodAuthoringRoute({ recipient: 'openai', model: 'stub-model', reserveMicros: 500_000,
       dispatch: async (_admission, _images, _signal, onPaidDispatch) => { await onPaidDispatch?.(); await duringCall(); return { method: {}, actualMicros: 120_000 }; } },
     join(state, 'method-authoring'), log);
-    // Each refused proposal is a billed call; the run may try four times.
     expect(await method.run(methodRequest(), signal(), acquire, () => undefined)).toMatchObject({ status: 'proposal-rejected', spend: { actualMicros: 480_000 } });
 
     const plates = await openCleanPlateLedger(join(state, 'plates.jsonl'), 3_000_000, log);
@@ -65,9 +64,7 @@ it('records every uncapped path before its call and settles it after, without us
     expect(held).toEqual(Array(7).fill('reserved'));
     const records = await readSpendRecords(state);
     expect(records.calls.every(call => !call.capped && call.chargedMicros !== null)).toBe(true);
-    // 4 x 120,000 + 50,000 + 41,000 + 30,000. The Method receipts are read too and must not count twice.
     expect(rollingDayMicros(records.calls)).toBe(601_000);
-    // The engine can still take its whole $5 day.
     expect(await ledger.ensureAssignment('photo', 5_000_000)).toBe(true);
     expect(await ledger.reserve({ reservationId: 'r1', assignmentId: 'photo', taskId: 't', reservedMicros: 5_000_000 })).toBe(true);
     expect((await entries())[0]).toEqual({ v: 1, event: 'reserved', at: expect.any(String), tool: 'method-authoring', run: expect.stringMatching(/^[a-f0-9]{12}$/u),
@@ -187,7 +184,6 @@ it('opens older spend files and does not count a call twice', async () => {
   await outline.settle('y', 41_000, 'actual');
   await outline.close();
   expect(rollingDayMicros((await readSpendRecords(state, { toolFiles: [fresh] })).calls)).toBe(41_000);
-  // A crash after the charge but before it was shared: the tool's own file closes the hold.
   await writeFile(log, (await entries()).slice(0, 1).map(entry => JSON.stringify(entry)).join('\n'));
   expect(rollingDayMicros((await readSpendRecords(state)).calls)).toBe(60_000);
   expect(rollingDayMicros((await readSpendRecords(state, { toolFiles: [fresh] })).calls)).toBe(41_000);
@@ -237,7 +233,6 @@ it('shares an in-memory engine ledger only when asked, and never from a test run
 it('leaves the real total alone when a stand-in engine names no shared record', async () => {
   vi.stubEnv('HOME', state);
   vi.stubEnv('VITEST', '');
-  // Outside a test runner the machine's record is live, so only the option keeps this engine's pretend charges out of it.
   expect(machineSpendLogPath()?.startsWith(state)).toBe(true);
   const port = await new Promise<number>(resolve => { const probe = createServer().listen(0, '127.0.0.1', () => { const { port: free } = probe.address() as AddressInfo; probe.close(() => resolve(free)); }); });
   const origin = 'http://127.0.0.1:53000', token = 'a'.repeat(64);

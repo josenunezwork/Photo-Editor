@@ -6,42 +6,27 @@ import type { FinishedQuality, RunQuality } from './choose';
 import type { AskToLeave, PaidRefusal } from './paidDoor';
 import type { PeopleBeforeSending } from './peopleBeforeSending';
 
-/**
- * The same door for the crops of `catalogue:fix`. Their spending record holds and sends in one step (`generate` in
- * `catalogue/generatedCleanPlateSpend.ts`), so it is handed this and asks it right before the hold.
- */
 export interface CropLeaves {
-  /** Asks everything about the whole photo the crop is from, and marks it as leaving. */
   ask(worstCaseMicros: number, committedMicros: number): Promise<boolean>;
-  /** What came of the call: nothing left the computer, an answer came back, or neither is known. `reason`: why there is no picture. */
   ended(how: 'never-left' | 'answered' | 'unclear', reason?: string, price?: PriceTrouble): Promise<void>;
-  /** A picture came back and this computer could not use it. */
   unusable(): void;
-  /** Why the last `ask` was refused. */
   readonly why: PaidRefusal | undefined;
 }
 
 export interface CropDoor {
   readonly folder: string;
   photo(photo: { readonly name: string; readonly path: string; readonly sha256: string }): CropLeaves;
-  /** What the run says and reports: photos a crop of which left, and why others stayed. */
   readonly sent: ReadonlySet<string>;
   readonly unclear: ReadonlySet<string>;
-  /** Photos Google answered without a picture that can be used: it rejected the request, sent none, or one that does not fit. */
   readonly unusable: ReadonlySet<string>;
-  /** What the calls without a clear answer may have cost. */
   readonly unclearMicros: () => number;
   readonly kept: ReadonlyMap<string, PaidRefusal>;
-  /** Nothing more leaves in this run. */
   readonly stopped: () => boolean;
-  /** Why a call was refused, such as `gemini-http-403` or `missing-gemini-key`, or what was wrong with its price (`PRICE`). */
   readonly refusals: readonly string[];
 }
 
-/** What ends the sending although an answer came: nobody can read its price, or it is more than was held. */
 export const PRICE = { unread: 'charge-unconfirmed', more: 'cost-more-than-held' } as const;
 type PriceTrouble = typeof PRICE[keyof typeof PRICE];
-/** After these, and after trouble with a price, nothing more leaves in this run, as with whole photos: a refused account, a busy service. */
 const REFUSED = /^gemini-http-(401|402|403|429)/u;
 
 export function openCropDoor(options: { readonly folder: string; readonly ask: AskToLeave; readonly answered: (sha256: string, root: string) => Promise<void> }): CropDoor {
@@ -59,7 +44,6 @@ export function openCropDoor(options: { readonly folder: string; readonly ask: A
           const may = await options.ask({ bytes: await readFile(path), sha256, worstCaseMicros, committedMicros: () => committedMicros });
           why = may.ok ? undefined : may.why;
           if (may.ok) { takeBack = may.takeBack; holdMicros = worstCaseMicros; return true; }
-          // A photo whose first crop left is a sent one, also when its second try was not allowed.
           if (!sent.has(name)) kept.set(name, may.why);
           return false;
         },
@@ -68,7 +52,6 @@ export function openCropDoor(options: { readonly folder: string; readonly ask: A
           ended ||= how === 'unclear' || price !== undefined || REFUSED.test(reason ?? '');
           if (how === 'never-left') return takeBack().catch(() => undefined);
           sent.add(name);
-          // The last try of a photo counts: an empty answer may be followed by a picture.
           if (how === 'answered' && reason !== undefined && !REFUSED.test(reason)) unusable.add(name); else unusable.delete(name);
           if (how === 'unclear') { unclear.add(name); unclearMicros += holdMicros; } else await options.answered(sha256, options.folder);
         },
@@ -92,12 +75,10 @@ export function cropRecord(record: RunQuality['record'], door: CropDoor, spend: 
     ...(denied ? spend.stopped || door.stopped() || endedBy !== undefined && endedBy !== 'spend-cap' ? { notTried: denied } : { overLimit: denied } : {}) };
 }
 
-/** The same for a run that ends at the first refusal that is not about one photo: every photo after it was not tried. */
 export function endedCropRecord(record: RunQuality['record'], door: CropDoor, spend: Spend, photos: { readonly all: readonly string[]; readonly done: readonly string[] }, endedBy?: PaidRefusal): CropRecord {
   return cropRecord(record, door, spend, photos.all.filter(name => !photos.done.includes(name) && !door.kept.has(name)).length, endedBy);
 }
 
-/** The lines after a run that was allowed to send crops. */
 export function cropLines(record: CropRecord): string[] {
   const kept = Object.values(record.kept ?? {}), count = (...why: PaidRefusal[]) => kept.filter(item => why.includes(item)).length;
   const refused = record.refusals?.map(reason => REFUSED.exec(reason)?.[1]).find(Boolean);
@@ -110,7 +91,6 @@ export function cropLines(record: CropRecord): string[] {
     stopped: record.notTried ?? 0 });
 }
 
-/** The door for one run over a folder, with this computer's people check and records. `folder` holds its spending record. */
 export async function openRunCropDoor(sending: NonNullable<RunQuality['sending']>, folder: string, stand: { readonly people?: PeopleBeforeSending; readonly shared?: string | null; readonly sentPhotos?: string } = {}):
 Promise<CropDoor & { close(): Promise<void> }> {
   const [{ askBeforeSending }, { openPeopleBeforeSending }, { sentPhotos }, { machineSpendDirectory, machineSpendLogPath }] = await Promise.all([

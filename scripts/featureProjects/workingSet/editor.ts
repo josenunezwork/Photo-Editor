@@ -6,7 +6,6 @@ import { demand } from '../../productFeatures/contract';
 import { openServer } from './source';
 import { headlessLaunchOptions } from '../../headlessBrowser/launchOptions.mjs';
 
-/** One native process, fresh disposable storage/context per target, no shared editor documents. */
 export async function openEditor(checkStop: () => void) {
   const server = await openServer(checkStop);
   let profile: string | undefined;

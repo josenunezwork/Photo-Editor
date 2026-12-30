@@ -30,21 +30,17 @@ import { draftPicture, finishedPicture, numberedPicture } from './pictures';
 import { placesToName } from './places';
 import { readReleaseLookDigest, readShownProducts, SHOWN_FOLDER, SHOWN_PRODUCTS, shownProductsRecord, type ShownPhotoRecord } from './record';
 
-/** As in the app's window: the longer side of the copy that outlines are drawn on. */
 export const SHOWN_EDGE = 1536;
 const STATE = 'show.json', SCHEMA = 'method-show-v1';
 
-/** `seen`: the outline looks torn there; whoever goes on with --finish after this place was named has answered for it. */
 interface NamedPlace { readonly name: string; readonly box: ShownBox; readonly what: 'left-out' | 'edge'; readonly seen?: ShownBox }
 interface Step { readonly did: string; readonly box: ShownBox | null; readonly file: string; readonly leftOut: string | null; readonly places: readonly NamedPlace[]; readonly stop: string | null }
 interface State {
   readonly schema: typeof SCHEMA; readonly out: string; readonly source: string; readonly sourceSha256: string;
   readonly boxes: readonly ShownBox[];
   readonly steps: readonly Step[];
-  /** The finished picture of the last step. A later step takes it away, so that nobody keeps what they did not look at. */
   readonly finished: { readonly step: number; readonly files: readonly { readonly path: string; readonly sha256: string }[] } | null;
 }
-/** The color a look lays behind the product, null where it keeps the photo's own. */
 export function lookBackground(look: unknown) {
   const method = parseStoredGeneralImageMethodDefinition(look);
   return method?.schema === 'general-image-method-v6' && method.artifact.helpers.some(({ op }) => op === 'background-fill') ? parseHexBackgroundColor(method.artifact.targetProfile.background) : null;
@@ -53,9 +49,7 @@ export type ShowGesture = { readonly kind: 'box'; readonly box: ShownBox } | { r
   | { readonly kind: 'add' | 'remove'; readonly at: { readonly x: number; readonly y: number } | { readonly name: string } };
 export interface ShownDraft {
   readonly picture: string;
-  /** Things that stand in the box and are not in the outline, and where its edge is not clear: named in the picture. */
   readonly places: readonly NamedPlace[];
-  /** Why the run would hold the photo with this outline all the same. */
   readonly wouldHold: string | null;
 }
 export interface Finished { readonly picture: string | null; readonly held: readonly string[] }
@@ -102,7 +96,6 @@ async function releaseMethodDir(photo: ReviewPhoto, localSource: string): Promis
   throw new Error('This photo has no Method stage in the release, so showing the product cannot re-run it.');
 }
 
-/** Held photos of a run that an outline may answer, as in the app. */
 export async function photosToShow(out: string): Promise<{ run: ReviewRun; photos: readonly ReviewPhoto[]; left: Readonly<Record<string, ShownPhotoRecord>> }> {
   const run = await openReviewRun(out);
   if (run.kind === 'look') {
@@ -120,15 +113,12 @@ export async function photosToShow(out: string): Promise<{ run: ReviewRun; photo
 const readState = (dir: string) => readFile(join(dir, STATE), 'utf8').then(text => JSON.parse(text) as State, error => { if (missing(error)) return null; throw error; });
 const PERSON_SEEN = 'The device sees a person in this photo, so it stays with a person.';
 const NOT_CHECKED = 'This device could not check the photo for a person just now, so nothing is shown. Try again when the computer is less busy.';
-/** The release's own person check. Null where it could not say: no reason to show the photo, and none to claim a person. */
 export async function personCheck(run: ReviewRun, look?: unknown) {
   const reader = openReleasePersonReader('/', look ?? await lookOf(run));
   return { sees: async (photo: ReviewPhoto): Promise<boolean | null> => { const reading = await reader.read(photo.original); return decisiveReading(reading) ? reading.verdict === 'person' : null; },
-    // An answer stands even if the reader does not end cleanly.
     close: () => reader.close().catch(() => undefined) };
 }
 
-/** One held photo, its outline and the pictures to look at, in a folder outside the run. The run itself changes only with `keep` and `leave`. */
 export async function openShow(options: { readonly out: string; readonly source: string; readonly pictures: string; readonly find?: FindObject; readonly seesPerson?: (photo: ReviewPhoto) => Promise<boolean | null> }) {
   const { run, photos } = await photosToShow(options.out), photo = photos.find(({ source }) => source === options.source);
   if (!photo) throw new Error(run.photos.some(({ source }) => source === options.source) ? `${options.source} is not held for its outline, so showing the product answers nothing.` : `This run has no photo ${options.source}.`);
@@ -165,7 +155,6 @@ export async function openShow(options: { readonly out: string; readonly source:
       await save({ schema: SCHEMA, out: run.root, source: photo.source, sourceSha256: photo.sourceSha256!, boxes, steps: [], finished: null });
     }
 
-    /** Takes one act of a person in the window: a box, a number, or a part added or taken away. Null where nothing stands out there. */
     const show = async (gesture: ShowGesture): Promise<ShownDraft | null> => {
       const before = last(), { boxes, steps } = state!;
       let outline: Uint8Array | null, box = before?.box ?? null, did: string;
@@ -196,7 +185,6 @@ export async function openShow(options: { readonly out: string; readonly source:
       return { picture: join(dir, `draft-${n}.jpg`), places, wouldHold: closer.stop };
     };
 
-    /** Makes the photo with the run's own look and all its checks, in this folder. */
     const finish = async (): Promise<Finished> => {
       const step = last();
       if (!step) throw new Error('Show the product first, with --number or --box.');
@@ -213,14 +201,12 @@ export async function openShow(options: { readonly out: string; readonly source:
       return { picture: join(dir, 'finished.jpg'), held: [] };
     };
 
-    /** Forgets the last act. */
     const back = async (): Promise<string | null> => {
       if (!state!.steps.length) throw new Error('There is nothing to take back.');
       await save({ ...state!, steps: state!.steps.slice(0, -1), finished: null });
       return last() ? join(dir, `draft-${state!.steps.length}.jpg`) : null;
     };
 
-    /** Puts the finished picture beside the run, with the name of who took it. The photo stays held in the run's own report. */
     const keep = async (reviewer: Reviewer, ownerSaid?: string) => {
       const finished = state!.finished;
       if (!finished || finished.step !== state!.steps.length) throw new Error('Make the finished picture with --finish and look at it first.');
@@ -234,7 +220,6 @@ export async function openShow(options: { readonly out: string; readonly source:
           await batchWrite(held.folder, name, made); files.push({ path: name, sha256 });
         }
         await batchJson(held.folder, SHOWN_PRODUCTS, shownProductsRecord({ ...records, [localSource]: { kept: [...kept, { sourceSha256: held.sourceSha256!, methodDigest, files, by: reviewer.name, at }] } }));
-        // An agent's word counts as far as the one switch for all agents says; here as in a review pack.
         const effect = reviewer.kind === 'person' || AGENTS_MAY_ACCEPT && ownerSaid ? 'accepted' as const : 'suggested' as const;
         const round: ReviewRound = { pack: 'method-show', answersSha256: hash(json(state)), at, reviewer, ...(ownerSaid ? { ownerSaid } : {}), effect, void: [],
           check: { faulty: 0, faultyAccepted: 0, leftover: 0, leftoverAccepted: 0, clean: 0, cleanAccepted: 0, passed: null },
@@ -250,7 +235,6 @@ export async function openShow(options: { readonly out: string; readonly source:
 }
 export type ShowSession = Awaited<ReturnType<typeof openShow>>;
 
-/** A place inside the thing itself: the middle of a ring lies beside it. */
 function middleOf(box: ShownBox, thing: Uint8Array | null, { width, height }: ShownPhoto): { x: number; y: number } {
   const x = (box.left + box.right) / 2, y = (box.top + box.bottom) / 2;
   if (!thing) return { x, y };
@@ -262,14 +246,12 @@ function middleOf(box: ShownBox, thing: Uint8Array | null, { width, height }: Sh
   return best;
 }
 
-/** What to learn again for a photo that a finished run made before: marks and captions only where that run had found some. */
 export function learnedAsIn(binding: Record<string, unknown>, { brandMarks: marks }: Record<string, unknown>, everySource: readonly string[]): Pick<MethodRunOptions, 'witnessSources' | 'keepCaptions' | 'brandMarks'> {
   const captions = binding.recurringCaptions, found = isRecord(marks) && marks.mode === 'auto' && Number(marks.templates) > 0 || isRecord(captions) && captions.digest != null;
   return { ...(found ? { witnessSources: everySource } : {}), ...(captions ? {} : { keepCaptions: true }),
     brandMarks: isRecord(marks) && marks.mode === 'file' ? String(marks.source) : isRecord(marks) && Number(marks.templates) > 0 ? 'auto' : 'off' };
 }
 
-/** The photo alone, with every setting of the finished run. */
 async function makeAgain(run: ReviewRun, photo: ReviewPhoto, out: string, execute: NonNullable<Parameters<typeof runMethodFiles>[0]['execute']>, method: unknown): Promise<MethodRunRow> {
   const localSource = localSourceOf(run, photo);
   const methodDir = run.kind === 'release' ? await releaseMethodDir(photo, localSource) : run.root;
@@ -293,7 +275,6 @@ async function current(now: ReviewRun, photo: ReviewPhoto, reviewer: Reviewer) {
   const rounds = await readRounds(now.root), records = await readShownProducts(held.folder), localSource = localSourceOf(now, held);
   if (rounds.some(({ reviewer: by }) => reviewerId(by.name) === reviewerId(reviewer.name) && by.kind !== reviewer.kind)) throw new Error(`${reviewer.name} is already the name of ${reviewer.kind === 'agent' ? 'a person' : 'an agent'} who answered in this run. Use another name.`);
   if (reviewer.kind === 'agent' && rounds.some(({ effect }) => effect === 'check-failed')) throw new Error('An agent failed the hidden checks of this run, so its photos stay for a person.');
-  // What a person took is not an agent's to replace.
   if (reviewer.kind === 'agent' && (await standingAnswers(now, rounds)).get(photo.source)?.by.kind === 'person') throw new Error('A person has answered for this photo, and that answer stays.');
   let methodDigest: string;
   if (now.kind === 'release') {
@@ -310,7 +291,6 @@ async function counted(root: string) {
   return { counts, text: countsText(counts) };
 }
 
-/** Leaves the photo to a person, with one sentence why. */
 export async function leavePhoto(out: string, source: string, why: string, reviewer: Reviewer): Promise<void> {
   const { run, photos } = await photosToShow(out), photo = photos.find(item => item.source === source);
   if (!photo) throw new Error(`${source} is not a photo of this run that is held for its outline.`);
@@ -321,7 +301,6 @@ export async function leavePhoto(out: string, source: string, why: string, revie
   });
 }
 
-/** Takes the last kept picture back: the one before it stands again, or the photo is held as the run left it. */
 export async function undoKept(out: string, source: string, reviewer: Reviewer): Promise<{ readonly picture: string | null; readonly text: string }> {
   const { run, photos } = await photosToShow(out), photo = photos.find(item => item.source === source);
   if (!photo) throw new Error(`${source} is not a photo of this run that is held for its outline.`);
@@ -330,7 +309,6 @@ export async function undoKept(out: string, source: string, reviewer: Reviewer):
     if (!gone) throw new Error('No picture was kept for this photo.');
     const { [localSource]: _photo, ...others } = records, rest = kept.slice(0, -1);
     await batchJson(held.folder, SHOWN_PRODUCTS, shownProductsRecord(rest.length ? { ...records, [localSource]: { kept: rest } } : others));
-    // Only files this command wrote, and only while they are what it wrote.
     for (const { path, sha256 } of gone.files) if (await batchRead(join(held.folder, path)).then(bytes => hash(bytes) === sha256, () => false)) await rm(join(held.folder, path));
     if (gone.files[0]) { const folder = join(held.folder, dirname(gone.files[0].path)); if (await lstat(folder).then(async () => !(await readdir(folder)).length, () => false)) await rm(folder, { recursive: true }); }
     if (now.kind === 'release') await stampReport(await openReviewRun(now.root), rounds);

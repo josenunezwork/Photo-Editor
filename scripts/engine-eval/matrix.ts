@@ -1,7 +1,3 @@
-/**
- * Runs a sequence of planner/critic configurations through `scripts/engine-eval/run.ts` into separate sub-folders
- * and writes one cross-config comparison table (`matrix-comparison.md` and `matrix-comparison.json`).
- */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { access, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -29,7 +25,6 @@ export interface MatrixPlannerConfig {
   readonly blockedReason?: string;
 }
 
-/** Standard owner comparison set across Codex CLI, Claude CLI, and Antigravity CLI. */
 export const DEFAULT_MATRIX_CONFIGS: readonly MatrixPlannerConfig[] = Object.freeze([
   Object.freeze({ id: `agy-${AGY_CLI_DEFAULT_MODEL}`, label: `agy-cli / ${AGY_CLI_DEFAULT_MODEL} (default)`, plannerProvider: 'agy-cli', plannerModel: AGY_CLI_DEFAULT_MODEL }),
   Object.freeze({ id: 'codex-cli', label: 'codex-cli', plannerProvider: 'codex-cli' }),
@@ -75,15 +70,6 @@ function parseRoleSpec(
   };
 }
 
-/**
- * Parses either `[id=]<provider>[:<model>[:<default|fast>]]` or
- * `[id=]planner=<provider>[:<model>[:<tier>]][,critic=<provider>[:<model>[:<tier>]]]` into a matrix config.
- * Examples:
- * - `agy-cli:gemini-4-neon-high`
- * - `codex-std=codex-cli:gpt-6.2-sol:default`
- * - `planner=codex-cli:gpt-6.2-sol:fast,critic=agy-cli:gemini-4-neon`
- * - `hybrid-fast-neon=planner=codex-cli:gpt-6.2-sol:fast,critic=agy-cli:gemini-4-neon`
- */
 export function parseMatrixConfigSpec(spec: string): MatrixPlannerConfig {
   const trimmed = spec.trim();
   const isKeyedSpec = trimmed.includes(',')
@@ -494,9 +480,7 @@ async function readRunRecords(subDir: string): Promise<EvalTaskRunRecord[]> {
   for (const name of names) {
     try {
       records.push(JSON.parse(await readFile(join(runsDir, name), 'utf8')) as EvalTaskRunRecord);
-    } catch {
-      // Ignore corrupt partial record.
-    }
+    } catch {}
   }
   return records;
 }
@@ -519,9 +503,7 @@ export async function buildMatrixComparisonReport(options: {
         if (typeof quotaData.reason === 'string' && quotaData.reason.trim()) {
           effectiveConfig = Object.freeze({ ...config, blockedReason: quotaData.reason.trim() });
         }
-      } catch {
-        // No quota-blocked marker recorded for this config.
-      }
+      } catch {}
     }
     configRows.push(aggregateConfigMetrics({
       config: effectiveConfig,
@@ -707,14 +689,14 @@ async function main(): Promise<void> {
   const handleSignal = (sig: NodeJS.Signals) => {
     if (shutdownSignal !== null) {
       if (activeChild && activeChild.exitCode === null) {
-        try { activeChild.kill('SIGKILL'); } catch { /* Already exited. */ }
+        try { activeChild.kill('SIGKILL'); } catch {}
       }
       process.exit(sig === 'SIGINT' ? 130 : 143);
     }
     shutdownSignal = sig;
     process.stderr.write(`\n[matrix] Received ${sig}; forwarding to active eval run and stopping...\n`);
     if (activeChild && activeChild.exitCode === null) {
-      try { activeChild.kill(sig); } catch { /* Already exited. */ }
+      try { activeChild.kill(sig); } catch {}
     }
   };
   const onSigint = () => handleSignal('SIGINT');

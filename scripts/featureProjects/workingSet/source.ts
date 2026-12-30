@@ -12,11 +12,9 @@ import { demand, sha256 } from '../../productFeatures/contract';
 
 export const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 let committedSource: ReturnType<typeof readCommittedEditorSource> | undefined;
-/** Read once: a commit made while the command runs must not change what its files are compared with. */
 const editorSource = () => committedSource ??= readCommittedEditorSource(repo);
 const ignoredDependencies = new Set(['.cache', '.vite', '.vite-temp', '.bin']);
 
-/** Bind actual installed runtime bytes as well as the lock; an npm metadata claim is insufficient. */
 export async function dependencies(root = join(repo, 'node_modules')) {
   const rows: Array<{ path: string; sha256: string; bytes: number }> = [];
   let bytes = 0;
@@ -54,17 +52,14 @@ async function sourceBytes(root: string, file: CommittedFile, served = false) {
 export async function checkSource(root = repo) {
   const { files, missing } = editorSource();
   demand(missing.length === 0, `qualified editor source mismatch: ${missing[0]}`);
-  // Sanity limits on the list, not a size budget: the editor passed 4,096 source files on 2026-12-17.
   demand(files.length <= 8192 && files.reduce((n, f) => n + f.bytes, 0) <= 128 * 1024 ** 2, 'editor source closure cap');
   for (const f of files) await sourceBytes(root, f);
 }
 
-/** A private immutable source copy owns its server, optimizer cache and lifecycle. */
 export async function openServer(checkStop: () => void) {
   checkStop(); await checkSource(); const runtime = await dependencies(); checkStop();
   const { revision, files } = editorSource();
   let lockSha256 = '';
-  // Vite treats files beneath node_modules as optimizable dependencies; source must stay outside it.
   const parent = join(repo, 'scripts/featureProjects/workingSet/.cache');
   await mkdir(parent, { recursive: true });
   const temporary = await mkdtemp(join(parent, 'run-')), source = join(temporary, 'source');
@@ -84,7 +79,6 @@ export async function openServer(checkStop: () => void) {
       const path = join(source, f.path); await mkdir(dirname(path), { recursive: true });
       await writeFile(path, bytes, { flag: 'wx', mode: 0o400 });
     }
-    // The frozen ordinary config resolves bare dependencies through this checkout's node_modules.
     demand(!['GIMPSHOP_LOCAL_AI', 'GIMPSHOP_MCP', 'VITE_AGENTIC_BUILD', 'VITE_HOSTED_ACCESS_ENABLED'].some(k => process.env[k] && process.env[k] !== '0' && process.env[k] !== 'false'), 'external editor mode is not qualified');
     server = await createServer({ root: source, configFile: join(source, 'vite.config.ts'), envFile: false,
       cacheDir: join(temporary, 'cache'), logLevel: 'error', clearScreen: false,

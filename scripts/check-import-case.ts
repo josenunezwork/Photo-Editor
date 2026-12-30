@@ -24,11 +24,9 @@ const SCANNED_EXTENSIONS = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/u;
 const EXCLUDED_PREFIX = 'tests/fixtures/photos';
 const HELD_OUT = /held-?out|hold-?out/iu;
 
-/** Extensions tried after the specifier as written, in TypeScript's bundler-resolution order. */
 const SOURCE_EXTENSIONS = [
   '.ts', '.tsx', '.d.ts', '.mts', '.d.mts', '.cts', '.d.cts', '.js', '.jsx', '.mjs', '.cjs', '.json',
 ] as const;
-/** A `.js`-family specifier may name its TypeScript source or declaration (`./foo.js` resolving to `foo.ts`). */
 const JS_TO_TS: Readonly<Record<string, readonly string[]>> = {
   '.js': ['.ts', '.tsx', '.d.ts'],
   '.jsx': ['.tsx', '.d.ts'],
@@ -40,11 +38,9 @@ export interface CaseViolation {
   file: string;
   line: number;
   specifier: string;
-  /** The repository-relative path the import reaches when case is ignored, in its on-disk case. */
   actual: string;
 }
 
-/** Whether a repository-relative path may be read or listed by this check, in any case and spelling. */
 export function isRefusedPath(relPath: string): boolean {
   const normal = posix.normalize(relPath.split(sep).join('/').replace(/\\/gu, '/')).replace(/^(?:\.\/)+/u, '').toLowerCase();
   return normal === EXCLUDED_PREFIX || normal.startsWith(`${EXCLUDED_PREFIX}/`) || HELD_OUT.test(normal);
@@ -59,7 +55,6 @@ function scriptKind(file: string): ts.ScriptKind {
   return ts.ScriptKind.TS;
 }
 
-/** Whether a call's callee is `require` or one of Vitest's module-mock calls (`vi.mock`, ...). */
 function isModuleCall(callee: ts.Expression): boolean {
   if (ts.isIdentifier(callee)) return callee.text === 'require';
   return ts.isPropertyAccessExpression(callee)
@@ -78,7 +73,6 @@ export function importSpecifiers(
   source: string,
   file = 'source.ts',
 ): { specifiers: Array<{ index: number; specifier: string }>; error: string | null } {
-  // JSDoc is not parsed: `@type {import('x')}` is not a runtime import.
   const options = { languageVersion: ts.ScriptTarget.Latest, jsDocParsingMode: ts.JSDocParsingMode.ParseNone };
   const sf = ts.createSourceFile(file, source, options, false, scriptKind(file));
   const specifiers: Array<{ index: number; specifier: string }> = [];
@@ -97,7 +91,6 @@ export function importSpecifiers(
     ts.forEachChild(node, visit);
   };
   visit(sf);
-  // parseDiagnostics is internal API but stable for years; it is the parser's own syntax-error list.
   const diagnostics = (sf as unknown as { parseDiagnostics?: readonly ts.Diagnostic[] }).parseDiagnostics ?? [];
   const first = diagnostics[0];
   const error = first === undefined ? null : `${ts.flattenDiagnosticMessageText(first.messageText, ' ')} `
@@ -105,11 +98,6 @@ export function importSpecifiers(
   return { specifiers, error };
 }
 
-/**
- * The repository-relative base path a specifier names, or null for a bare package specifier.
- * `directory` is set when the specifier can only name a folder (a trailing `/`, `.` or `..`), which
- * `path.resolve` would otherwise hide.
- */
 export function specifierBase(root: string, file: string, specifier: string): { base: string; directory: boolean } | null {
   const bare = specifier.replace(/[?#].*$/u, '');
   const directory = bare.endsWith('/') || /(?:^|\/)\.\.?$/u.test(bare);
@@ -121,14 +109,12 @@ export function specifierBase(root: string, file: string, specifier: string): { 
   return null;
 }
 
-/** The candidate files a base path may resolve to, in resolution order. */
 export function resolutionCandidates(base: string, directory = false): string[] {
   const candidates: string[] = [];
   if (directory) {
     for (const ext of SOURCE_EXTENSIONS) candidates.push(join(base, `index${ext}`));
     return candidates;
   }
-  // TypeScript substitutes a `.js`-family extension before it tries the file as written.
   for (const [js, tsList] of Object.entries(JS_TO_TS)) {
     if (base.endsWith(js)) for (const ts of tsList) candidates.push(base.slice(0, -js.length) + ts);
   }
@@ -146,7 +132,6 @@ export class DiskCase {
   private readonly lookups = new Map<string, DiskLookup>();
   constructor(private readonly root: string) {}
 
-  /** Exact entry names of a repository-relative directory, or null when it is absent or refused. */
   private list(dir: string): ReadonlySet<string> | null {
     const cached = this.listings.get(dir);
     if (cached !== undefined) return cached;
@@ -163,10 +148,6 @@ export class DiskCase {
     return names;
   }
 
-  /**
-   * How a repository-relative file exists on disk: `exact` when every segment matches, `folded` with
-   * the on-disk spelling when it exists only ignoring case, `absent` otherwise (a directory, or refused).
-   */
   lookup(relPath: string): DiskLookup {
     let found = this.lookups.get(relPath);
     if (found === undefined) {
@@ -194,14 +175,12 @@ export class DiskCase {
       exact = false;
       actual.push(match);
     }
-    // A directory is never a module: `./lib/brushes` must go on to `brushes/index.ts`.
     if (!statSync(join(this.root, ...actual), { throwIfNoEntry: false })?.isFile()) return { kind: 'absent' };
     if (exact) return { kind: 'exact' };
     return { kind: 'folded', actual: actual.join('/') };
   }
 }
 
-/** Every import-case violation in the given repository-relative files. */
 export function findImportCaseViolations(
   root: string,
   files: readonly string[],
@@ -237,7 +216,6 @@ export function findImportCaseViolations(
   return { violations, checked, unparsed };
 }
 
-/** The tracked source files under the scanned roots, never listing the photo fixtures. */
 export function readScannedFiles(root = ROOT): string[] {
   const out = execFileSync(
     'git',
@@ -271,5 +249,4 @@ function run(): void {
   );
 }
 
-// CLI entrypoint (vite-node scripts/check-import-case.ts). Vitest imports the pure pieces instead.
 if (!process.env.VITEST) run();

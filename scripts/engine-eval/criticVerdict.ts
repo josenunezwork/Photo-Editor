@@ -21,11 +21,6 @@ function classifyTurnVerdict(verdict: string | null): Exclude<CriticVerdictKind,
   return null;
 }
 
-/**
- * Reads whether the engine's own critic accepted the delivered result. LayerProgram runs record
- * "clean"/"look"/"partial" rather than "accept"/"revise", and end with rank turns whose verdict is a
- * candidate letter; reading only the classic words made every LayerProgram run look unreviewed.
- */
 export function classifyCriticVerdict(record: CriticVerdictRecord): CriticVerdictKind {
   const state = record.layerProgramVerdict?.state;
   if (state === 'clean') return 'accept';

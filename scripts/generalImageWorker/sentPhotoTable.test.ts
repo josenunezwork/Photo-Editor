@@ -1,9 +1,3 @@
-/**
- * Consent, at the bytes: for work the person marked an area for, a call that shows 90% of their photo or more is asked
- * about first, and every other call goes without a question. Each row builds the request as the page does, asks the
- * page's own check, hands the request to the real image service as the worker does, and measures how much of the photo is
- * in the picture that leaves. A stand-in fetch keeps the pictures; nothing reaches a provider.
- */
 import { createHash } from 'node:crypto';
 import * as jpeg from 'jpeg-js';
 import { describe, expect, it } from 'vitest';
@@ -23,7 +17,6 @@ import { createOpenAIImageService } from './openAIImageService';
 const signal = new AbortController().signal;
 type Picture = { width: number; height: number; data: Uint8Array };
 
-/** Red counts across the photo and green counts down it, so a picture says which part of the photo it shows. Blue stays low. */
 function photo(width: number, height: number, mark: number) {
   const rgba = new Uint8Array(width * height * 4), mask = new Uint8Array(rgba.length);
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
@@ -34,7 +27,6 @@ function photo(width: number, height: number, mark: number) {
   const source: GeneralImageAsset = { id: 'source', name: 'photo', role: 'source', ...encodeGeneralImagePixels(width, height, rgba)! };
   return { source, mask: { id: 'mask', name: 'mask', role: 'mask', ...encodeGeneralImagePixels(width, height, mask)! } satisfies GeneralImageAsset };
 }
-/** The share of the photo a sent picture shows; the added border is white, and high in blue. */
 function shareIn({ data }: Picture): number {
   const red = new Uint32Array(256), green = new Uint32Array(256);
   let total = 0;
@@ -64,7 +56,6 @@ async function geminiPictures(bodies: readonly string[]): Promise<Picture[]> {
   return Promise.all(first.map(async part => part.mime_type === 'image/png'
     ? decodePngPixels(Buffer.from(part.data!, 'base64')) : jpeg.decode(Buffer.from(part.data!, 'base64'), { useTArray: true })));
 }
-/** Each service with a way to send one request and get back the photo picture of every call that left. */
 const SERVICES = {
   openai: async (cap: number) => {
     const files: File[] = [];
@@ -95,7 +86,6 @@ function extended(width: number, height: number, by: number, mask: GeneralImageA
     padding: [250, 250, 250], expandsCanvas: true, permission: mask,
   };
 }
-/** The mask on the canvas the service sees. */
 function onCanvas(width: number, height: number, by: number, mark: number): GeneralImageAsset {
   const w = width + 2 * by, h = height + 2 * by, rgba = new Uint8Array(w * h * 4);
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
@@ -123,7 +113,6 @@ async function row(name: ServiceName, cap: number, [width, height]: readonly [nu
   const sent = await pictures();
   return { label: `${name} ${cap} ${width}x${height} mark ${mark}${canvas ? ` canvas +${canvas}` : ''}${cropOnly ? '' : ' not crop-only'}`, asked, planned: sentPhotoShare(request, 1), shown: Math.max(0, ...sent.map(shareIn)), sent: sent.length, pictures: sent };
 }
-/** What the worker does with a request before it hands it to its image service. */
 async function deliver(service: { imageEdit: (request: GeneralImageServiceRequest, signal: AbortSignal) => Promise<unknown> }, request: GeneralImageServiceRequest) {
   const { source } = request;
   const { framedInput, markedPhotoShare, maskOrigin: _origin, ...wire } = request;
@@ -136,18 +125,14 @@ describe('a marked area: the share of the photo that leaves decides whether the 
   const TABLE = (Object.keys(SERVICES) as ServiceName[]).flatMap(name => CAPS.flatMap(cap => [0, 300].map(canvas => ({ name, cap, canvas }))));
   it.each(TABLE)('$name, $cap, canvas $canvas', async ({ name, cap, canvas }) => {
     const seen = { asked: 0, crop: 0 };
-    // Every size on the photo itself; three sizes and marks on a larger canvas, where each row costs far more pixels.
     for (const size of canvas ? [SIZES[0], SIZES[2], SIZES[4]] : SIZES) for (const mark of canvas ? [0.12, 0.56, 0.95] : MARKS) for (const cropOnly of [true, false]) {
       const { label, asked, planned, shown, sent } = await row(name, cap, size, mark, canvas, true, cropOnly);
-      // The colours are read back from a resampled picture, so a share is known to about 3 points.
-      // Where a smaller model goes first, the plan is for whichever of the two shows more.
       const off = shown - planned;
       if (sent > 0) expect(name === 'gemini lite first' ? off : Math.abs(off), `${label}: planned ${planned}, shown ${shown}`).toBeLessThan(0.04);
       expect({ label, asked }).toEqual({ label, asked: planned >= 0.9 });
       if (!asked) expect(shown, label).toBeLessThan(0.94);
       if (sent > 0) seen[asked ? 'asked' : 'crop'] += 1;
     }
-    // Held to the crop call's price, a Gemini service refuses every whole photo itself; a canvas makes a crop of one.
     if (name === 'openai' || cap === CAPS[1] || canvas) expect(seen.asked).toBeGreaterThan(0);
     expect(seen.crop).toBeGreaterThan(0);
   }, 120_000);
@@ -166,7 +151,6 @@ describe('a marked area: the share of the photo that leaves decides whether the 
 });
 
 describe('the same rule through a whole turn', () => {
-  /** A turn that extends the canvas by 300 pixels a side and removes the marked sticker; returns what the page did and what then left. */
   async function extendAndRemove(name: ServiceName, mark: number) {
     const { service, pictures } = await SERVICES[name](CAPS[1]);
     const { source, mask } = photo(900, 600, mark), imageService = await service.status(signal);
@@ -209,8 +193,6 @@ describe('the same rule through a whole turn', () => {
 });
 
 describe('no marked area', () => {
-  /** The pictures main sent for these rows before this rule existed (recorded there with this same table). */
-  // Recorded again when sent pictures took the clamped Catmull-Rom resize (cx/pq-sharp-resize): only resized pixels changed.
   const MAIN: Readonly<Record<ServiceName, string>> = {
     openai: 'e4b6eea06bd7e860', 'gemini tagged mask': '2e7530c02d2327e6', 'gemini envelope': '307aa31cf37f6c50', 'gemini lite first': 'fffcf58dc58cc93d',
   };

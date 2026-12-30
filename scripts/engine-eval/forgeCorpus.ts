@@ -24,7 +24,6 @@ function isPeriodicFilename(name: string): boolean {
   return /vented|louver|perforat|ribbed|horizontal-mailbox|vertical-style|rack-ladder|4c-/i.test(name);
 }
 
-/** Lists all development shop photos under `smbRoot` while strictly refusing any held-out folder. */
 export async function listDevSmbPhotos(smbRoot = DEFAULT_DEV_SMB_ROOT): Promise<DevPhotoInventory> {
   assertDevForgePhotoPath(smbRoot);
   const root = resolve(smbRoot);
@@ -53,7 +52,6 @@ export async function listDevSmbPhotos(smbRoot = DEFAULT_DEV_SMB_ROOT): Promise<
   }
   const all = [...byDir.lockers, ...byDir['lockers-1000'], ...byDir.mailboxes];
   const periodic = all.filter(p => isPeriodicFilename(p));
-  // 1000x1000 lockers and mailboxes without existing corner badges are clean candidates for badge/framing forging.
   const cleanCorner = [...byDir['lockers-1000'], ...byDir.lockers.filter(p => !/55-|57-|65-/.test(p))];
   return {
     lockers: byDir.lockers,
@@ -86,7 +84,6 @@ const DEFAULT_FAMILY_WEIGHTS: Readonly<Record<ForgeFamily, number>> = {
   'masked-tone': 14,
 };
 
-/** Builds a deterministic ~204-recipe corpus balanced across all 12 forge families using DEV photos only. */
 export function buildForgeRecipes(inventory: DevPhotoInventory, spec: ForgeCorpusSpec = {}): readonly ForgeRecipe[] {
   if (inventory.all.length === 0) throw new Error('No development photos available to build forged corpus.');
   const seed = spec.seed ?? 20261125;
@@ -100,7 +97,6 @@ export function buildForgeRecipes(inventory: DevPhotoInventory, spec: ForgeCorpu
     return source[index % source.length]!;
   };
 
-  // Prefer higher-resolution (1000px) dev photos for recolor/framing/cutout/periodic so details match real work.
   const hiResLockers = inventory.lockers1000.length ? inventory.lockers1000 : inventory.lockers;
   const hiResAll = [...hiResLockers, ...inventory.mailboxes];
   const periodicPool = inventory.periodic.filter(p => p.includes('mailboxes') || p.includes('lockers-1000') || /92-|95-|97-/.test(p));
@@ -186,7 +182,6 @@ export function buildForgeRecipes(inventory: DevPhotoInventory, spec: ForgeCorpu
   return recipes;
 }
 
-/** Loads images (cached per photo path) and materializes forged cases from a recipe list. */
 export async function materializeForgedCases(recipes: readonly ForgeRecipe[]): Promise<readonly ForgedCase[]> {
   const imageCache = new Map<string, Awaited<ReturnType<typeof readImageRgba>>>();
   const cases: ForgedCase[] = [];
@@ -202,7 +197,6 @@ export async function materializeForgedCases(recipes: readonly ForgeRecipe[]): P
   return cases;
 }
 
-/** Lists real 12–16 MP store photos (outside held-out) for KT2 native detail-transfer tests. */
 export async function listHighResStorePhotos(storesRoot = DEFAULT_DEV_STORES_ROOT, minPixels = 12_000_000): Promise<readonly string[]> {
   assertDevForgePhotoPath(storesRoot);
   const root = resolve(storesRoot);
@@ -220,9 +214,7 @@ export async function listHighResStorePhotos(storesRoot = DEFAULT_DEV_STORES_ROO
       const safe = await resolveSafeDevPhotoPath(path);
       const img = await readImageRgba(safe);
       if (img.width * img.height >= minPixels) valid.push(safe);
-    } catch {
-      // Skip unavailable store fixtures cleanly.
-    }
+    } catch {}
   }
   return valid;
 }

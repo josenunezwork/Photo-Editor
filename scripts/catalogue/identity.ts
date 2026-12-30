@@ -25,7 +25,6 @@ export interface ListingImage extends Record<string, unknown> { path: string; id
 export interface PlannedImage { id: string; listing: Listing; image: ListingImage; index: number; originalFilename: string; filenames: string[] }
 export interface CatalogueRenderIdentity { fingerprint: string; renderFingerprint: string }
 
-// Bump for changes to the checkpoint payload or to its deterministic decode, matte or evidence dependencies.
 const CPU_SEPARATION_CHECKPOINT_REVISION = 1;
 
 export const CPU_SEPARATION_SOURCES = [
@@ -122,12 +121,10 @@ export function cpuSeparationKey(input: {
   toneAdjustment: unknown;
   settings: { subjectPolicy: string; holePolicy: string };
 }): string {
-  // The encoded digests bind EXIF orientation, ICC and any original alpha before decoding.
   return hash(canonical(input));
 }
 
 export function listingRenderDigest(listing: Listing): string {
-  // Only listing price is known to be unused by rendering, naming and QC. Keep unknown fields bound.
   const { price: _price, ...renderListing } = listing;
   return hash(canonical(renderListing));
 }
