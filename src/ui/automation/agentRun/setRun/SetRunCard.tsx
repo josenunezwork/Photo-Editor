@@ -5,7 +5,8 @@ import { energyView } from '@/ui/primitives/energy';
 import { EnergyMark } from '@/ui/primitives/energyMark';
 
 import type { Lacks } from '@/lib/shell/askLacks';
-import { isEngineOff, lacksModel } from '@/ui/canvas/ask-face-lazy/cutterHere';
+import { isEngineOff } from '@/ui/canvas/ask-face-lazy/cutterHere';
+import { isSubjectObjectModelOnDevice } from '@/ui/canvas/cutout-finder/subjectObjectFinder';
 
 import { atOnceHere } from './atOnceHere';
 import { LACKS_HANDS, setNeeds } from './fetchLacks';
@@ -30,7 +31,7 @@ export function SetRunCard({ job }: { readonly job: SetRunJob }) {
     if (!waits) return undefined;
     let isHere = true;
     setLacks(null);
-    void Promise.all([lacksModel(), isEngineOff()]).then(([model, engine]) => { if (isHere) setLacks({ model, engine }); });
+    void Promise.all([isSubjectObjectModelOnDevice().then((isHere) => !isHere), isEngineOff()]).then(([model, engine]) => { if (isHere) setLacks({ model, engine }); });
     return () => { isHere = false; };
   }, [trouble, waits]);
   const drop = (): void => closeSetRun(job), send = (click: { readonly type: string }): void => { if (lacks) void job.send(needs ? (onStep, signal) => LACKS_HANDS.bring(lacks, click, onStep, signal) : undefined); }, said = trouble ? <p role="alert" className={LINE}>{trouble}</p> : null;
