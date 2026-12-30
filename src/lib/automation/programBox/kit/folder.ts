@@ -43,17 +43,30 @@ export function checkNames(folder: KitFolder): void {
   if (taken.length) throw new Error(`Nothing was renamed or saved: some of the new names belong to files that keep them. Give those files another name in the same program, or take other names. They are: ${quoted(taken)}.`);
 }
 
+/** Given files that a program has saved a result under, by the key of their name. */
+const savedAs = new WeakMap<KitFolder, Set<string>>();
+/** Nobody loses a try over a name: what is saved under the name of a given file is the result of that file, and lies beside it. */
+function besideGiven(folder: KitFolder, name: string): string {
+  const used = savedAs.get(folder) ?? new Set<string>(), dot = name.lastIndexOf('.'), at = name.lastIndexOf('/') + 1, taken = [...folder.names, ...folder.results.flatMap((one) => (one.kind === 'layer' ? [] : [one.name]))];
+  if (used.has(nameKey(name))) throw new Error(`This program has made “${name}” before. Give each file a name of its own.`);
+  savedAs.set(folder, used.add(nameKey(name)));
+  for (let n = 1; ; n += 1) {
+    const end = `-new${n > 1 ? `-${n.toString()}` : ''}${name.slice(dot)}`, free = `${name.slice(0, at)}${name.slice(at, dot).slice(0, 240 - end.length)}${end}`;
+    if (!findName(taken, free)) return free;
+  }
+}
+
 /** The one place where a result gets its name: files that were handed in stay as they are, and no two results share a name. */
 export function giveResult(folder: KitFolder, given: KitResult, endings: RegExp, writes: string): void {
   let result = given;
   if (given.kind !== 'layer') {
-    const name = resultName(given.name);
+    let name = resultName(given.name);
     if (name === null) throw new Error(`“${String(given.name).slice(0, 300)}” is no name for a file here. Write 'name.ending' or 'folder/name.ending', at most two folders deep and 240 letters for each part; none begins with a point.`);
-    result = { ...given, name };
-    const dot = name.lastIndexOf('.');
     if (!endings.test(name)) throw new Error(`“${name}”: ${writes}`);
-    const moved = new Set(movesOf(folder).map(({ from }) => from)), other = movesOf(folder).find((one) => nameKey(one.name) === nameKey(name));
-    if (result.kind !== 'move' && findName(folder.names.filter((own) => !moved.has(own)), name)) throw new Error(`“${name}” was handed in and stays as it is. Save under another name, like “${name.slice(0, dot)}-new${name.slice(dot)}”.`);
+    const moved = new Set(movesOf(folder).map(({ from }) => from));
+    if (given.kind !== 'move' && findName(folder.names.filter((own) => !moved.has(own)), name)) name = besideGiven(folder, name);
+    result = { ...given, name };
+    const other = movesOf(folder).find((one) => nameKey(one.name) === nameKey(name));
     if (other) throw new Error(`“${name}” is the new name of “${other.from}” already: two files cannot share it. Take another name for one of them.`);
     if (findName(folder.results.flatMap((one) => (one.kind === 'layer' ? [] : [one.name])), name)) throw new Error(`This program has made “${name}” before. Give each file a name of its own.`);
   }
