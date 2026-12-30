@@ -31,6 +31,9 @@ import type {
   AskSetReplanTileData,
 } from './askSetTypes';
 
+/** Photos drafted side by side: reading and cutting out wait on each other, so two keep both busy. */
+export const SET_LANES = 2;
+
 /** The set's blur rule: very soft, or much softer than the set's median sharpness. */
 export function isBlurryAgainstSet(sharpness: number, median: number): boolean {
   return sharpness < 16 || (sharpness < median * 0.18 && sharpness < 34);

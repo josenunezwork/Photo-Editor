@@ -22,8 +22,11 @@ export function askSetDoubtKind(reason: string): NeedYouReasonKind {
 export const askSetDoubtWord = (kind: NeedYouReasonKind): string => NEED_YOU_REASON_COPY[kind].label;
 
 type Doubted = Pick<AskSetGridResult, 'refId' | 'doubt' | 'included' | 'setAside'>;
-/** A reason, or the good drafts the person took out of Keep themselves. */
-export type AskSetDoubtKind = NeedYouReasonKind | 'set-aside';
+/** A reason, the rare reasons together, or the good drafts the person took out of Keep themselves. */
+export type AskSetDoubtKind = NeedYouReasonKind | 'others' | 'set-aside';
+
+/** With more reasons than this the rare ones share one chip, so the row stays one line. */
+const MOST_REASONS = 4;
 
 export interface AskSetDoubtGroup { readonly kind: AskSetDoubtKind; readonly label: string; readonly refIds: readonly string[] }
 
@@ -35,22 +38,24 @@ export function askSetDoubtGroups(results: Iterable<Doubted>): readonly AskSetDo
     else if (doubt && !included) groups.set(doubt, [...groups.get(doubt) ?? [], refId]);
   }
   const sorted: AskSetDoubtGroup[] = [...groups].map(([kind, refIds]) => ({ kind, label: askSetDoubtWord(kind), refIds })).sort((a, b) => b.refIds.length - a.refIds.length);
+  if (sorted.length > MOST_REASONS) sorted.push({ kind: 'others', label: ASK_SET_DOUBT_COPY.others, refIds: sorted.splice(MOST_REASONS - 1).flatMap(({ refIds }) => refIds) });
   return out.length ? [...sorted, { kind: 'set-aside', label: NEED_YOU_COPY.setAsideLabel, refIds: out }] : sorted;
 }
 
 /** What the grid shows of a set: everything, or the photos with one reason. */
 export type AskSetShow = 'all' | AskSetDoubtKind;
 
-/** A photo ticked while its reason is shown stays in view until another chip is pressed: only its count changes. */
-export function askSetShows(show: AskSetShow, result: Pick<AskSetGridResult, 'doubt' | 'setAside'> | undefined): boolean {
-  if (show === 'all') return true;
-  return show === 'set-aside' ? result?.setAside === true : result?.doubt === show;
-}
-
-/** The set's order with only the photos a chip shows. */
+/**
+ * The set's order with only the photos a chip shows. A photo ticked while its reason is shown stays in view until another
+ * chip is pressed: only its count changes.
+ */
 export function askSetOnly<T>(order: ResultGridOrder<T>, idOf: (photo: T) => string, results: Pick<AskSetGridResults, 'byRef'>, show: AskSetShow): ResultGridOrder<T> {
   if (show === 'all') return order;
-  const shown = (photo: T) => askSetShows(show, results.byRef.get(idOf(photo)));
+  const named = show === 'others' ? new Set(askSetDoubtGroups(results.byRef.values()).map(({ kind }) => kind)) : null;
+  const shown = (photo: T) => {
+    const result = results.byRef.get(idOf(photo));
+    return show === 'set-aside' ? result?.setAside === true : named ? Boolean(result?.doubt) && !named.has(result!.doubt!) : result?.doubt === show;
+  };
   const ready = order.ready.filter(shown);
   return { pinned: [], ready, rest: [], order: ready };
 }
@@ -62,6 +67,7 @@ export function askSetSays(groups: readonly AskSetDoubtGroup[], show: AskSetShow
 
 export const ASK_SET_DOUBT_COPY = {
   row: 'Photos to check',
+  others: 'Other reasons',
   showOnly: 'Shows only these photos',
   showAll: 'Shows all photos again',
   reason: (label: string, count: number) => `${label} ${countText(count)}`,

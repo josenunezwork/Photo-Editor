@@ -4,6 +4,7 @@ import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartne
 import { aimAskSet, askSetAim } from '@/ui/projects/askSetAim';
 import { AIMED_COPY as COPY, readAimedWords } from './askSetOwnWish';
 import { isReadySetDraft } from './askSetProgress';
+import { SET_LANES } from './askSetTilePure';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { ASK_SET_REVIEW_COPY } from './askSetReviewCopy';
 import type { AskSetPrepContext, AskSetPrepInputs, AskSetPrepTarget, AskSetTileView, InternalTileData } from './askSetTypes';
@@ -25,9 +26,6 @@ interface AskSetOwnWishNeeds {
   /** The set's own way of changing drafts by words, for these photo numbers only. */
   readonly adjustOnly: (ordinals: readonly number[], words: string, reply: AskSetReplyHandler) => Promise<unknown>;
 }
-
-/** Photos drafted side by side; reading and cutting out wait on each other, so two keep both busy. */
-const LANES = 2;
 
 /**
  * Gives the photos chosen on the grid a wish of their own inside the live set. Only they are drafted again: every other
@@ -64,7 +62,7 @@ export function useAskSetOwnWish(needs: AskSetOwnWishNeeds) {
       const ready = inputs;
       ctx.inputs = ready;
       const queue = old.targets.filter(target => ids.has(target.id));
-      await Promise.all(Array.from({ length: LANES }, async () => {
+      await Promise.all(Array.from({ length: SET_LANES }, async () => {
         for (let entry = queue.shift(); entry && !abort.signal.aborted; entry = queue.shift()) await prepareSetTile(entry, ctx, ready, abort.signal, 'retry');
       }));
       return !abort.signal.aborted;

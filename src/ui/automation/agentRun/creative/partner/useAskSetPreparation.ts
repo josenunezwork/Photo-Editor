@@ -56,7 +56,9 @@ import type {
   AskSetPrepOutcome,
   AskSetReplanTileData,
 } from './askSetTypes';
+import { SHOW_THREE_FROM } from '@/lib/automation/agent/creativePartner/chooseFirstThree';
 import {
+  SET_LANES,
   isBlurryAgainstSet,
   setSharpnessMedian,
   sameWords,
@@ -1246,26 +1248,30 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       if (!inputs || abort.signal.aborted) return;
       const { toneMatchMod, referenceProfile } = inputs;
 
-      for (let idx = 0; idx < rawTargets.length; idx += 1) {
-        if (abort.signal.aborted) return;
-        const entry = rawTargets[idx]!;
-        const internal = internalMapRef.current.get(entry.id);
-        if (!internal) continue;
-        if (isTileFrozen(entry.id)) {
-          if (internal.toneSample) collectedToneSamples.set(entry.id, internal.toneSample);
+      // Side by side only where no photo's draft reads another's: a tone match plans on the photos before it, and an open
+      // photo is read in the one editor.
+      const lanes = rawTargets.length >= SHOW_THREE_FROM && !toneMatchMod && !referenceProfile && rawTargets.every(entry => entry.projectRefId) ? SET_LANES : 1;
+      let next = 0, prepared = 0;
+      const lane = async (): Promise<void> => {
+        for (let entry = rawTargets[next++]; entry && !abort.signal.aborted; entry = rawTargets[next++]) {
+          const internal = internalMapRef.current.get(entry.id);
+          if (!internal) continue;
+          if (isTileFrozen(entry.id)) {
+            if (internal.toneSample) collectedToneSamples.set(entry.id, internal.toneSample);
+            ctx.reached.add(entry.id);
+            setPreparedCount(prepared += 1);
+            continue;
+          }
+          const outcome = await prepareSetTile(entry, ctx, inputs, abort.signal, 'set');
+          if (outcome === 'aborted') return;
           ctx.reached.add(entry.id);
-          setPreparedCount(idx + 1);
-          continue;
+          if (outcome === 'dropped') continue;
+          setPreparedCount(prepared += 1);
+          if (outcome === 'choose') continue;
+          await new Promise<void>(resolve => setTimeout(resolve, 0));
         }
-
-        const outcome = await prepareSetTile(entry, ctx, inputs, abort.signal, 'set');
-        if (outcome === 'aborted') return;
-        ctx.reached.add(entry.id);
-        if (outcome === 'dropped') continue;
-        setPreparedCount(idx + 1);
-        if (outcome === 'choose') continue;
-        await new Promise<void>(resolve => setTimeout(resolve, 0));
-      }
+      };
+      await Promise.all(Array.from({ length: lanes }, lane));
 
       if (abort.signal.aborted) return;
 
