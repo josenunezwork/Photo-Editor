@@ -72,12 +72,12 @@ describe('the loop of a wish with several steps', () => {
     expect([record!.end!.is, record!.steps.map(({ kind }) => kind)]).toEqual(['whole', ['work', 'return', 'work', 'work']]);
   });
 
-  it('takes an outline drawn by hand only when no finder could get the thing twice', async () => {
+  it('takes an outline drawn by hand only when its writer stands by it after being asked for another cut', async () => {
     const memory = newMemory(), ran: string[] = [], refused = (name: string): never => { memory.steps.set(name, { key: name, tool: 'cutOut', state: 'refused', words: 'the jar', of: 'a.jpg', at: null, made: null, said: 'Its lid is missing.', from: ['a.jpg'], usd: 0, ms: 0 } satisfies Step); throw new ProgramBoxError('program', 'cutOut could not get it'); };
     const run: LoopJob['run'] = (program) => { ran.push(program.trim()); return Promise.resolve().then(() => (program.startsWith('try') ? refused(program) : program.startsWith('traced') ? CUT : LAID)); };
-    const { mine, write } = job({}, ['try', 'traced(photo)', 'try again', 'traced(photo, 2)', 'lay'], [], { memory, run }), { record } = await takeLoop(mine);
-    expect(ran).toEqual(['try', 'try again', 'traced(photo, 2)', 'lay']);
-    expect([0, 1, 2, 3, 4].map((n) => promptOf(write, n).includes('so far it was asked once'))).toEqual([false, false, true, false, false]);
+    const { mine, write } = job({}, ['try', 'traced(photo)', 'try again', 'traced(photo, 2)', 'traced(photo, 3)', 'lay'], [], { memory, run }), { record } = await takeLoop(mine);
+    expect(ran).toEqual(['try', 'try again', 'traced(photo, 3)', 'lay']);
+    expect([0, 1, 2, 3, 4, 5].map((n) => promptOf(write, n).includes('Not `traced` yet'))).toEqual([false, false, true, false, true, false]);
     expect(record!.end!.is).toBe('whole');
   });
 
