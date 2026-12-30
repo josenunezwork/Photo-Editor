@@ -4,7 +4,7 @@ import type { Pixels } from './types';
 
 interface Runs { readonly values: Uint8Array; readonly lengths: Uint32Array }
 /** A cut is the photo's own pixels but for its rim: only what differs is kept. */
-export interface KeptCut extends Pick<ProductCut, 'doubt' | 'isByColors' | 'isRefused'> { readonly cover: Runs; readonly place: { readonly left: number; readonly top: number; readonly width: number; readonly height: number; readonly at: Uint32Array; readonly colors: Uint8Array } | null }
+export interface KeptCut extends Pick<ProductCut, 'doubt' | 'isByColors' | 'isMended' | 'isRefused'> { readonly cover: Runs; readonly place: { readonly left: number; readonly top: number; readonly width: number; readonly height: number; readonly at: Uint32Array; readonly colors: Uint8Array } | null }
 
 function runsOf(all: Uint8Array): Runs {
   const values: number[] = [], lengths: number[] = [];

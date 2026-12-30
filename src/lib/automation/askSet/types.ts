@@ -36,6 +36,8 @@ export interface PhotoFacts extends Size {
   readonly not: NotForSet | null;
   /** What the cut says against itself, for whoever looks at the result. */
   readonly doubt?: string;
+  /** The cut was mended after a look at it: what was made with the one before does not count. */
+  readonly isMended?: true;
   readonly sides: readonly Side[];
 }
 
@@ -79,8 +81,8 @@ export interface SetPorts {
   /** A small picture of the photo, of what was kept of it (`kept`), or of the product alone as it went into that, clear around it (`aloneIn`). */
   readonly small: (from: { readonly name: string } | { readonly kept: string } | { readonly aloneIn: string }, edge: number) => Promise<Pixels>;
   readonly ask: (ask: SetAsk, signal: AbortSignal) => Promise<string>;
-  /** A close look at the cut that `run` works with, as a single photo gets it: what is plainly wrong with it, in a few words, or null. `thing`: the product in words. */
-  readonly fault: (name: string, own: Own | null, thing: string, signal: AbortSignal) => Promise<string | null>;
+  /** A close look at the cut that `run` works with, as a single photo gets it. `wrong`: what is plainly wrong with it, in a few words. `isMended`: old ground in its openings was taken out, and `run` works with that from now on. `thing`: the product in words. */
+  readonly look: (name: string, own: Own | null, thing: string, signal: AbortSignal) => Promise<{ readonly wrong: string | null; readonly isMended: boolean }>;
   readonly run: (program: string, name: string, how: { readonly own: Own | null; readonly lies: boolean }, signal: AbortSignal) => Promise<RunOne>;
   readonly record: SetRecord;
 }

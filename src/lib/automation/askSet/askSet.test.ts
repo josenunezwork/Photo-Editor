@@ -48,9 +48,9 @@ function desk(over: { readonly run?: SetPorts['run']; readonly ask?: (ask: SetAs
       ask: (ask) => {
         asked.push(ask.for);
         const many = Number(/shows (\d+)/u.exec(ask.words)?.[1] ?? 0), all = (of: object): string => JSON.stringify(Array.from({ length: many }, (_, n) => ({ n: n + 1, ...of })));
-        return Promise.resolve(over.ask?.(ask) ?? { sort: all({ is: 'product', what: 'a ring', lies: false }), program: '```js\nanswer({say: "x"});\n```', look: all({ ok: true }), cut: "", own: '{"leave": "hopeless"}' }[ask.for]);
+        return Promise.resolve(over.ask?.(ask) ?? { sort: all({ is: 'product', what: 'a ring', lies: false }), program: '```js\nanswer({say: "x"});\n```', look: all({ ok: true }), cut: '', own: '{"leave": "hopeless"}' }[ask.for]);
       },
-      fault: () => Promise.resolve(null),
+      look: () => Promise.resolve({ wrong: null, isMended: false }),
       run: over.run ?? ((_program, name, { own }) => { ran.push(name); return Promise.resolve({ made: { name, facts: USUAL, kept: `${name}${own ? '.own' : ''}.jpg` }, say: '' }); }),
       record: { get: (key) => Promise.resolve(kept.get(key) ?? null), put: (key, one) => { kept.set(key, one); return Promise.resolve(); } },
     },
@@ -84,10 +84,20 @@ describe('one sentence for a whole set', () => {
   });
   it('gives a photo that came out wrong one more try of its own, and keeps the better one', async () => {
     let looks = 0;
-    const { ports, asked } = desk({ ask: ({ for: what, words }) => { if (what === 'own') return '{"box": [1, 1, 7, 7], "turn": 3}'; if (what !== 'look') return undefined; looks += 1; return looks === 1 ? '[{"n":1,"ok":false,"see":"the handle is missing","bad":3},{"n":2,"ok":true},{"n":3,"ok":true}]' : words.includes('1 row') ? '[{"n":1,"ok":true}]' : undefined; } });
+    const { ports, asked } = desk({ ask: ({ for: what, words }) => { if (what === 'own') return '{"box": [1, 1, 7, 7], "turn": 3}'; if (what !== 'look') return undefined; looks += 1; return looks <= 2 ? '[{"n":1,"ok":false,"see":"the handle is missing","bad":3},{"n":2,"ok":true},{"n":3,"ok":true}]' : words.includes('1 row') ? '[{"n":1,"ok":true}]' : undefined; } });
     // One lot of looks after the other, so that the first answer is for the first three.
     const { rows } = await runSet({ ...job, files: files.slice(0, 3) }, 'page', ports, on());
     expect(asked.filter((one) => one === 'own')).toHaveLength(1); expect(rows[0]).toMatchObject({ state: 'good', kept: '1.jpg.own.jpg', own: { turn: 3 } });
+  });
+  it('calls nothing good that the close look at its cut has found wrong, though the sheet of three has not', async () => {
+    const { ports } = desk(), look: SetPorts['look'] = (name) => Promise.resolve({ wrong: name === '2.jpg' ? 'the right drum is missing' : null, isMended: false });
+    const { rows } = await runSet(job, 'page', { ...ports, look }, on());
+    expect(rows.map(({ state }) => state)).toEqual(['good', 'check', 'good', 'good', 'good']); expect(rows[1]!.why).toBe('the right drum is missing');
+  });
+  it('makes a photo anew whose cut was mended after a look at it', async () => {
+    const { ports, ran } = desk(), look: SetPorts['look'] = async (name) => { await new Promise((resolve) => { setTimeout(resolve, 5); }); return { wrong: null, isMended: name === '1.jpg' }; };
+    await runSet(job, 'page', { ...ports, look }, on());
+    expect(ran.filter((name) => name === '1.jpg')).toHaveLength(2); expect(ran).toHaveLength(6);
   });
   it('asks for no other program and keeps no fault when only the Mac was too busy', async () => {
     const busy = desk({ run: () => Promise.resolve({ made: null, why: 'too busy', isProgram: false, isMac: true }) });

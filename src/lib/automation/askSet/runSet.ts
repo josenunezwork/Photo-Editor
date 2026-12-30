@@ -104,7 +104,7 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
 
   const three = threeThatDiffer(ready.map((name) => ({ ...known.get(name)!, not: null }))), run = async (program: string, name: string): Promise<RunOne> => {
     goesOn();
-    const own = owns.get(name) ?? null, lies = sorted.get(name)?.lies ?? false, key = printOf(bytesOf(JSON.stringify([MADE_BY, known.get(name)!.print, wrapped(program), own, lies]))), before = await ports.record.get(key);
+    const own = owns.get(name) ?? null, lies = sorted.get(name)?.lies ?? false, key = printOf(bytesOf(JSON.stringify([MADE_BY, known.get(name)!.print, wrapped(program), own, lies, ...(known.get(name)!.isMended ? ['mended'] : [])]))), before = await ports.record.get(key);
     if (before) return before;
     const one = await ports.run(program, name, { own, lies }, signal);
     goesOn();
@@ -116,7 +116,7 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
   /** What a close look at each cut found plainly wrong with it. */
   const flaws = new Map<string, string | null>(), isOver = new AbortController();
   // One place is left for the writer of the program.
-  const lookAtCuts = async (names: readonly string[]): Promise<void> => { await each(names, AT_ONCE - 1, async (name) => { goesOn(); isOver.signal.throwIfAborted(); flaws.set(name, await ports.fault(name, owns.get(name) ?? null, sorted.get(name)!.what, signal)); }); };
+  const lookAtCuts = async (names: readonly string[]): Promise<void> => { await each(names, AT_ONCE - 1, async (name) => { goesOn(); isOver.signal.throwIfAborted(); const { isMended, wrong } = await ports.look(name, owns.get(name) ?? null, sorted.get(name)!.what, signal); flaws.set(name, wrong); if (isMended) { const { doubt: _settled, ...rest } = known.get(name)!; known.set(name, { ...rest, isMended }); } }); };
   // While the program is written: so the set hardly takes longer. One that ends without a program asks no further.
   const lookedAtCuts = lookAtCuts(ready);
   lookedAtCuts.catch(() => undefined);
@@ -144,6 +144,7 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
   const program = await written().catch((error: unknown) => { isOver.abort(); throw error; });
   tell({ kind: 'wrote', three });
 
+  await lookedAtCuts;
   let done = 0;
   for (const name of ready) {
     const one = await run(program, name);
@@ -154,14 +155,16 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
   /** What the cuts say against themselves goes to the eyes: they see whether it is so. */
   const unsure = (some: readonly string[]): string => { const all = some.flatMap((name, n) => { const { doubt } = known.get(name)!; return doubt ? [`${(n + 1).toString()}: ${doubt}`] : []; }); return all.length ? ` A program is not sure of these cuts, so look there closely: ${all.join('; ')}.` : ''; };
   const look = async (names: readonly string[]): Promise<Map<string, Seen>> => {
-    const out = new Map<string, Seen>();
-    await each(inParts(names, ON_LOOK), AT_ONCE, async (some) => {
+    const out = new Map<string, Seen>(), ask = async (some: readonly string[]): Promise<void> => {
       goesOn();
       const shown = await Promise.all(some.map(async (name): Promise<readonly [Pixels, Pixels, Pixels]> => { const { kept } = made.get(name)!.made; return [await ports.small({ name }, OWN_EDGE), await ports.small({ aloneIn: kept }, OWN_EDGE), await ports.small({ kept }, OWN_EDGE)]; }));
       const said = await asked({ for: 'look', page: LOOK_PAGE, words: `The sheet shows ${countNoun(some.length, 'row')}. The products: ${some.map((name, n) => `${(n + 1).toString()}: ${sorted.get(name)!.what}`).join('; ')}.${unsure(some)} Is each right one right?`, pictures: [looksSheet(shown)] }, seenIn, ({ size }) => size === 0);
       // Nobody has seen it, so nobody says that it is right.
       for (const [n, name] of some.entries()) out.set(name, said.get(n + 1) ?? { ok: false, see: 'nobody has looked at it', bad: 1 });
-    });
+    };
+    await each(inParts(names, ON_LOOK), AT_ONCE, ask);
+    // The close look saw nothing where the sheet of three has a fault: it may be the one of the row beside it, so that one is shown alone.
+    await each(names.filter((name) => names.length > 1 && !out.get(name)!.ok && flaws.get(name) === null), AT_ONCE, (name) => ask([name]));
     // What the close look at the cut has found stays, also where this one, three to a sheet, does not see it.
     for (const [name, one] of out) { const flaw = flaws.get(name); if (flaw && one.bad < 2) out.set(name, { ok: false, see: flaw, bad: 2 }); }
     return out;
@@ -172,7 +175,6 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
     for (const [name, { made: { facts } }] of made) if (!facts) out.set(name, 'the product is not where it should be');
     return out;
   };
-  await lookedAtCuts;
   const seen = await look(ready.filter((name) => made.has(name))), odd = oddOnes();
   for (const [name, { bad, ok, see }] of seen) if (!ok && bad >= 2) toMend.set(name, see);
   for (const [name, why] of odd) if (!toMend.has(name)) toMend.set(name, why);
@@ -189,14 +191,17 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
   });
   // In the order of the photos, whichever answer came first.
   const second = new Map<string, string>();
-  for (const name of files.filter((one) => again.includes(one))) {
+  for (const name of again.sort((a, b) => files.indexOf(a) - files.indexOf(b))) {
     const own = owns.get(name)!;
-    if (own.box || own.even || own.solid) { const now = await ports.know(name, own, signal); if (now.not !== null && now.not !== 'text') { second.set(name, whyNot(now.not, now.sides)); back(name); continue; } const { doubt: _before, ...rest } = known.get(name)!; known.set(name, { ...rest, ...(now.doubt ? { doubt: now.doubt } : {}) }); }
+    if (own.box || own.even || own.solid) { const now = await ports.know(name, own, signal); if (now.not !== null && now.not !== 'text') { second.set(name, whyNot(now.not, now.sides)); back(name); continue; } const { doubt: _before, isMended: _was, ...rest } = known.get(name)!; known.set(name, { ...rest, ...(now.doubt ? { doubt: now.doubt } : {}), ...(now.isMended ? { isMended: now.isMended } : {}) }); }
+  }
+  const recut = again.filter((name) => !second.has(name));
+  await lookAtCuts(recut);
+  for (const name of recut) {
     const one = await run(program, name);
     if (one.made) made.set(name, one); else { second.set(name, one.why); back(name); }
   }
-  const redone = files.filter((name) => again.includes(name) && !second.has(name));
-  await lookAtCuts(redone);
+  const redone = recut.filter((name) => !second.has(name));
   const seenAgain = await look(redone), oddNow = oddOnes();
   for (const name of redone) {
     const now = seenAgain.get(name)!, before = seen.get(name), was = first.get(name);

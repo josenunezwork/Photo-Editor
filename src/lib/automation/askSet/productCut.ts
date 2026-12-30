@@ -1,6 +1,5 @@
 /** The product of a set's photo, cut out by the one tool that cuts out for all of Ask (cutTool/cutOut.ts). */
-import { boxOf, cut as cutPart, cutCover, printOf, scaled, wider, within } from '@/lib/automation/askChain/picture';
-import { lookAtWhole, type CutEye } from '@/lib/automation/cutTool/cutEye';
+import { boxOf, printOf } from '@/lib/automation/askChain/picture';
 import { cutOut, SAM_HINTS, type CutAsk, type CutThing } from '@/lib/automation/cutTool/cutOut';
 
 import { bringsItsCut, withoutBits } from './photoFacts';
@@ -15,6 +14,8 @@ export interface ProductCut {
   readonly isRefused: boolean;
   /** The finder saw only a part of it, as the print on a cloth, and the tool is not sure of what the colors told it: on an even ground the ground itself tells more. */
   readonly isByColors?: true;
+  /** Somebody has seen old ground in its openings, and it was taken out there. */
+  readonly isMended?: true;
 }
 export interface CutHands {
   /** The free finder's soft mask, as large as the picture. `key`: the same for the same picture. */
@@ -42,16 +43,4 @@ export async function cutProduct(photo: Pixels, print: string, looked: Box | und
   if (!made.ok) return { cover: raw, doubt: '', isRefused: true };
   const doubt = made.say.filter((one) => !SAM_HINTS.has(one)).join(' ');
   return made.use === 'no' ? { cover: coverOf(made, photo), doubt, isRefused: true } : { cover: coverOf(made, photo), made, doubt, isRefused: false, ...(made.use !== 'yes' && made.report.by === 'colors' ? { isByColors: true as const } : {}) };
-}
-
-/** The long side of the copy that is looked at, and the room round the product in it, as a share of its size. */
-const COPY = 1000, ROOM = 0.2;
-/** The close look that a single photo's cut gets (cutTool/cutEye.ts), at the cut a set works with. Null: nothing is plainly wrong, or nobody could say. */
-export async function lookAtCut(photo: Pixels, cover: Uint8Array, thing: string, eye: CutEye, signal: AbortSignal): Promise<string | null> {
-  const box = boxOf(cover, photo.width);
-  if (!box) return null;
-  const area = within(wider(box, Math.max(box.right - box.left, box.bottom - box.top) * ROOM), photo), part = cutPart(photo, area), gray: Pixels = { width: part.width, height: part.height, data: new Uint8ClampedArray(part.data.length) };
-  cutCover(cover, photo.width, area).forEach((value, p) => { gray.data[p * 4 + 3] = value; });
-  const small = scaled(part, COPY), mask = scaled(gray, COPY).data;
-  return lookAtWhole(small, Uint8Array.from({ length: small.width * small.height }, (_, p) => mask[p * 4 + 3]!), thing, eye, signal);
 }

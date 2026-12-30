@@ -6,10 +6,12 @@ import { isRecord } from '@/lib/guards';
 
 import { CUT, isEnlargedTooMuch, LAID, LINES_BEFORE, PLACED, SOFT, TOLD, wrapped, type ToldProduct } from './kit';
 import { measureSetPhoto } from './measure';
+import type { CutEye } from '@/lib/automation/cutTool/cutEye';
 import { bringsItsCut, knowPhoto, type KnownPhoto } from './photoFacts';
+import { lookAtCut } from './lookAtCut';
 import { packCut, unpackCut, type KeptCut } from './keptCuts';
-import { cutProduct, lookAtCut, type CutHands } from './productCut';
-import type { Box, Own, PhotoFacts, Pixels, RunOne, SetPorts } from './types';
+import { cutProduct, type CutHands } from './productCut';
+import type { Own, PhotoFacts, Pixels, RunOne, SetPorts } from './types';
 import { SOFT_WORDS, whyNot } from './words';
 
 export type SetStep = 'reading' | 'cutting' | 'asking' | 'making' | 'saving';
@@ -52,6 +54,9 @@ function laidOver(picture: Pixels, laid: { readonly width: number; readonly heig
   return count > 0 && off < count * 0.05 ? cover : null;
 }
 
+/** Under which a cut is kept. */
+const cutId = (print: string, { box, even, near, solid }: Own): string => `${print}${box ? `-${[box.left, box.top, box.right, box.bottom].join('-')}${near ? '-near' : ''}` : ''}${even ? ' even' : ''}${solid ? ' solid' : ''}`;
+
 export function setPorts(hands: SetHands): SetPorts {
   const { timed } = hands;
   /** Only the last photo is kept: a set of hundreds does not fit into the memory. */
@@ -61,14 +66,14 @@ export function setPorts(hands: SetHands): SetPorts {
   const cover: SetHands['cover'] = (...all) => { const mine = turn.then(() => hands.cover(...all)); turn = mine.catch(() => undefined); return mine; };
   let last: { key: string; photo: Pixels; known: KnownPhoto } | null = null;
   const know = async (name: string, how: Pick<Own, 'box' | 'near' | 'even' | 'solid'>, signal: AbortSignal): Promise<{ photo: Pixels; known: KnownPhoto }> => {
-    const { box: looked, near } = how, print = await hands.print(name), at = (box: Box | undefined): string => `${print}${box ? `-${[box.left, box.top, box.right, box.bottom].join('-')}${near ? '-near' : ''}` : ''}`, id = `${at(looked)}${how.even ? ' even' : ''}${how.solid ? ' solid' : ''}`;
+    const { box: looked } = how, print = await hands.print(name), id = cutId(print, how);
     if (last?.key === id) return last;
     const photo = await timed('reading', () => hands.load(name));
     return timed('cutting', async () => {
       const before = cuts.get(id), cut = before ? unpackCut(photo, before) : await cutProduct(photo, print, looked, { ...hands, cover }, signal);
       if (!before) cuts.set(id, packCut(photo, cut));
-      const known = await knowPhoto(name, print, photo, cut.cover, how, cut);
-      last = { key: id, photo, known: cut.isRefused && known.facts.not === null && !how.even ? { ...known, facts: { ...known.facts, not: 'unsure' } } : known };
+      const known = await knowPhoto(name, print, photo, cut.cover, cut.isMended ? { ...(looked ? { box: looked } : {}), ...(how.near ? { near: true as const } : {}) } : how, cut);
+      last = { key: id, photo, known: cut.isRefused && known.facts.not === null && !how.even ? { ...known, facts: { ...known.facts, not: 'unsure' } } : cut.isMended ? { ...known, facts: { ...known.facts, isMended: true } } : known };
       return last;
     });
   };
@@ -82,9 +87,14 @@ export function setPorts(hands: SetHands): SetPorts {
     },
     small: async (from, edge) => smaller('name' in from ? await hands.load(from.name) : await hands.kept('kept' in from ? from.kept : from.aloneIn, 'aloneIn' in from), edge),
     ask: (ask, signal) => timed('asking', () => hands.ask(ask, signal)),
-    async fault(name, own, thing, signal) {
-      const { known, photo } = await know(name, own ?? {}, signal);
-      return bringsItsCut(photo) ? null : lookAtCut(photo, known.cover, thing, ({ page, pictures, words }, stop) => timed('asking', () => hands.ask({ for: 'cut', page, words, pictures }, stop)), signal);
+    async look(name, own, thing, signal) {
+      const { known, photo } = await know(name, own ?? {}, signal), { facts, product } = known, eye: CutEye = ({ page, pictures, words }, stop) => timed('asking', () => hands.ask({ for: 'cut', page, words, pictures }, stop));
+      if (!product || bringsItsCut(photo)) return { wrong: null, isMended: false };
+      const { opened, wrong } = await lookAtCut(photo, known.cover, facts.facts?.isEven ? facts.facts.ground : null, thing, eye, signal);
+      // From here on the set works with the mended one.
+      if (opened) cuts.set(cutId(facts.print, own ?? {}), packCut(photo, { cover: opened, made: { left: product.left, top: product.top, pixels: product }, doubt: '', isRefused: false, isMended: true }));
+      if (opened) last = null;
+      return { wrong, isMended: opened !== null };
     },
     async run(program, name, { lies, own }, signal): Promise<RunOne> {
       const { known, photo } = await know(name, own ?? {}, signal), { box: _box, near: _near, even: _even, solid: _solid, ...rest } = own ?? {}, told: ToldProduct = { left: known.product?.left ?? 0, top: known.product?.top ?? 0, light: known.light, none: known.product ? null : whyNot('nothing'), lies, own: own ? rest : null };
@@ -96,7 +106,7 @@ export function setPorts(hands: SetHands): SetPorts {
         if (made?.kind !== 'picture') return { made: null, why: 'It saved no picture.', isProgram: true };
         const picture: Pixels = { width: made.width, height: made.height, data: new Uint8ClampedArray(made.bytes) }, alone = laid?.kind === 'picture' ? { width: laid.width, height: laid.height, data: new Uint8ClampedArray(laid.bytes) } : null;
         const cover = laid?.kind === 'picture' && isRecord(placed) ? laidOver(picture, laid, Number(placed.left), Number(placed.top)) : null, place = isRecord(placed) && typeof placed.width === 'number' && typeof placed.height === 'number' ? { width: placed.width, height: placed.height } : null;
-        const kept = await timed('saving', () => hands.keep(name, hands.hash(JSON.stringify([known.facts.print, program, own, lies])), picture, alone && smaller(alone, ALONE)));
+        const kept = await timed('saving', () => hands.keep(name, hands.hash(JSON.stringify([known.facts.print, program, own, lies, ...(known.facts.isMended ? ['mended'] : [])])), picture, alone && smaller(alone, ALONE)));
         // The new ground says nothing of the light on the product: that is what the photo's own ground leaves over.
         const facts = cover && measureSetPhoto(picture, cover, place), tint = isRecord(placed) && placed.lit === true ? known.left : known.facts.facts?.tint ?? null;
         return { made: { name, kept, facts: facts && { ...facts, tint } }, say: isRecord(placed) && Number(placed.by) > SOFT ? SOFT_WORDS : '' };
