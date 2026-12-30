@@ -13,8 +13,9 @@ import { chooseDefaultLineUpBaseId } from '@/ui/canvas/line-up-lazy/lineUpBase';
 import { manualStageDisplaySize } from '@/ui/canvas/line-up-lazy/ManualPointsStage';
 import { buildLayerPhotographicMergeReview } from '@/ui/panels/layer-photographic-merge-lazy/layerPhotographicMergeReviewModel';
 
+import { fuseExposures } from '@/lib/pixelOps/exposureFusion';
 import { gaussianBlurPlane } from '@/lib/pixelOps/imagePyramid';
-import { isExposureConsistentPair, warpRgbaFastAffine } from './exposureBracketAlign';
+import { isExposureConsistentPair, warpRgbaFast } from './exposureBracketAlign';
 import { alignFocusPairNgf } from './focusStackAlign';
 import {
   alignForPhotographicMerge,
@@ -499,7 +500,7 @@ describe('src/lib/align photo alignment', () => {
     const solid: RgbaImage = { width: W, height: H, data: solidData };
     // Exact negative tilt `h3 = -0.01` hitting `v === maxV` (`y = 99, x = 2`) plus negative `h0`.
     const negTiltH: Homography = [1, 0, 0, -0.01, 1, 0.02, 0, 0, 1];
-    const warped = warpRgbaFastAffine(solid, W, H, negTiltH, warpRgbaHomography);
+    const warped = warpRgbaFast(solid, W, H, negTiltH);
     const pEdge = (99 * W + 2) * 4;
     expect([warped.data[pEdge], warped.data[pEdge + 1], warped.data[pEdge + 2], warped.data[pEdge + 3]])
       .toEqual([200, 150, 100, 255]);
@@ -515,5 +516,63 @@ describe('src/lib/align photo alignment', () => {
     // Sparse / near-black pair has < 24 valid midtone samples and must fail closed (`false`).
     const black: RgbaImage = { width: 64, height: 64, data: new Uint8ClampedArray(64 * 64 * 4).map((_, i) => (i % 4 === 3 ? 255 : 0)) };
     expect(isExposureConsistentPair(black, black, [1, 0, 0, 0, 1, 0, 0, 0, 1])).toBe(false);
+  });
+
+  describe('dark and bright shots held by hand', () => {
+    const W = 720, H = 480, FAR = 600;
+    const noise = (x: number, y: number) => {
+      const v = Math.sin(Math.floor(x) * 127.1 + Math.floor(y) * 311.7) * 43758.5453;
+      return v - Math.floor(v);
+    };
+    /** Linear light of a bright sky over dark, textured hills and trunks; the middle shot clips the sky. */
+    const sceneLight = (x: number, y: number): number => {
+      const ridge = 60 * Math.sin(x / 90) + 25 * Math.sin(x / 23) + 20;
+      const isTrunk = Math.abs(((x + 2000) % 170) - 85) < 9 + 4 * noise(x / 40, 3) && y > -150;
+      if (y < ridge && !isTrunk) return 1.7 - (y / H) * 0.5;
+      return 0.03 + 0.09 * noise(x / 9, y / 9) + 0.08 * noise(x / 31, y / 23);
+    };
+    /** The camera turned by these radians, `gain` times as bright; as a sensor sees it, white from 1 up. */
+    const shoot = (yaw: number, pitch: number, roll: number, gain: number): RgbaImage => {
+      const data = new Uint8ClampedArray(W * H * 4);
+      const cr = Math.cos(roll), sr = Math.sin(roll), cp = Math.cos(pitch), sp = Math.sin(pitch), cy = Math.cos(yaw), sy = Math.sin(yaw);
+      for (let py = 0; py < H; py += 1) for (let px = 0; px < W; px += 1) {
+        let sum = 0;
+        for (const [ox, oy] of [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]] as const) {
+          const dx = (px + ox - W / 2) / FAR, dy = (py + oy - H / 2) / FAR;
+          const rx = cr * dx - sr * dy, ry = sr * dx + cr * dy;
+          const ty = cp * ry - sp, tz = sp * ry + cp;
+          const depth = -sy * rx + cy * tz;
+          sum += Math.min(1, gain * sceneLight((FAR * (cy * rx + sy * tz)) / depth, (FAR * ty) / depth));
+        }
+        const light = sum / 4, p = (py * W + px) * 4;
+        const byte = 255 * (light <= 0.0031308 ? light * 12.92 : 1.055 * light ** (1 / 2.4) - 0.055);
+        data[p] = byte; data[p + 1] = byte; data[p + 2] = byte; data[p + 3] = 255;
+      }
+      return { width: W, height: H, data };
+    };
+    const middle = shoot(0, 0, 0, 1);
+
+    it('leaves no bright rim at dark edges and no pale strip at the border', () => {
+      const merge = (shots: readonly RgbaImage[]) => fuseExposures(alignForPhotographicMerge('exposure-fusion', shots).images);
+      const still = merge([shoot(0, 0, 0, 0.35), middle, shoot(0, 0, 0, 4)]).data;
+      const shaken = merge([shoot(0.02, 0.012, 0.012, 0.35), middle, shoot(-0.018, 0.014, -0.012, 4)]).data;
+      let rim = 0;
+      for (let y = 2; y < H - 2; y += 1) for (let x = 2; x < W - 2; x += 1) {
+        let brightest = 0;
+        for (let dy = -2; dy <= 2; dy += 1) for (let dx = -2; dx <= 2; dx += 1) {
+          brightest = Math.max(brightest, still[((y + dy) * W + x + dx) * 4]!);
+        }
+        if (shaken[(y * W + x) * 4]! > brightest + 6) rim += 1;
+      }
+      expect(rim).toBeLessThanOrEqual(5);
+    });
+
+    it('leaves out and names a shot that moved too far to line up', () => {
+      const res = alignForPhotographicMerge('exposure-fusion', [shoot(0.01, 0, 0, 0.35), middle, shoot(-0.13, 0, 0, 1.8)], {
+        layerNames: ['Dark', 'Middle', 'Moved'],
+      });
+      expect(res.excludedIndices).toEqual([2]);
+      expect(res.notice).toContain('Moved');
+    });
   });
 });
