@@ -7,13 +7,14 @@ import type { CreativePartnerProviderV1 } from '@/lib/automation/agent/creativeP
 import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA } from '@/lib/automation/generalImage/deliveryGateTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerPort, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
+import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_OFFER_COPY } from '@/ui/automation/agentRun/creative/partner/askOfferCopy';
 import { ASK_ROUTE_LINE_COPY } from '@/ui/automation/agentRun/creative/partner/askRouteLineCopy';
-import { resetAskAreaState } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { renderStrict } from '@/ui/automation/agentRun/creative/partner/testing/renderStrict';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { EditorCommandRegistryProvider, useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
@@ -31,8 +32,12 @@ const effects = vi.hoisted(() => ({
   connection: null as null | { phase: 'absent' | 'found' | 'connected'; worker: GeneralImageWorkerStatus | null; needsReconnect: boolean },
   handProviders: null as null | Promise<readonly CreativePartnerProviderV1[]>,
   handProviderSettled: 0,
+  writersAsked: 0,
 }));
 
+vi.mock('@/lib/automation/program/writeProgram', async importOriginal => ({
+  ...await importOriginal<object>(), programWriters: () => { effects.writersAsked += 1; return Promise.resolve([{ id: 'claude', label: 'Claude Code', kind: 'cli', billing: 'own-account', availability: 'offered' }]); },
+}));
 vi.mock('@/lib/automation/provider/agentBrowserProviderTurn', () => ({
   agentBrowserProviderTurnAvailable: () => effects.handProviders !== null,
 }));
@@ -368,4 +373,64 @@ describe('Ask explicit image-engine send', () => {
     unregister();
     expect(seen).toEqual(Object.fromEntries(Object.entries(wishes).map(([words, way]) => [words, [way, way]])));
   }, 60_000);
+});
+
+describe('the box of the panel with the new Ask on', () => {
+  const wish = 'Put a small red dot into each corner', bar = () => useProgramBoxWindow.getState();
+  beforeEach(() => { effects.writersAsked = 0; useProgramBoxWindow.setState({ on: true, open: false, isAlive: false, asked: false, older: false, wish: '', files: null, wantsEarlier: false, unsaid: '' }); });
+  afterEach(() => { useProgramBoxWindow.setState({ on: false, open: false, isAlive: false, asked: false, wish: '', wantsEarlier: false }); });
+  const say = (composer: HTMLElement, words: string) => { fireEvent.change(composer, { target: { value: words } }); fireEvent.keyDown(composer, { key: 'Enter' }); };
+  /** The host, once it knows that an account is there. */
+  const renderWithAccount = async () => { const host = await renderAskHost(); await waitFor(() => expect(effects.writersAsked).toBeGreaterThan(0), { timeout: 10_000 }); fireEvent.focus(window); await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); }); return host; };
+  const paidEngine = () => { effects.connection = { phase: 'connected', worker: status, needsReconnect: false }; generalImageSessionSetup.set(setup(true)); };
+  const sendCard = () => document.querySelector('[data-general-image-send-card="true"]');
+  const box = () => (screen.getByRole('textbox') as HTMLTextAreaElement).value;
+
+  it('with the setting off opens the panel’s own Send card as ever, looks for no account and opens no bar', async () => {
+    useProgramBoxWindow.setState({ on: false });
+    paidEngine();
+    const { composer, dispatch } = await renderAskHost();
+    say(composer, wish);
+    await waitFor(() => expect(sendCard()?.textContent).toContain(wish), { timeout: 5_000 });
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(bar()).toMatchObject({ asked: false, open: false, wish: '' });
+    expect(effects.writersAsked).toBe(0);
+  });
+
+  it('puts the words into the bar and sends nothing, also where the paid engine is set up', async () => {
+    paidEngine();
+    const { composer, dispatch } = await renderWithAccount();
+    fireEvent.change(composer, { target: { value: wish } });
+    expect(document.querySelector('[data-ask-route-line]')?.textContent).toBe('Opens under your photo · nothing is sent yet');
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    await waitFor(() => expect(bar()).toMatchObject({ asked: true, open: true, wish, files: null }));
+    await waitFor(() => expect(box()).toBe(''));
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(sendCard()).toBeNull();
+  });
+
+  it('keeps what this Mac does at once, and a painted mark, with the panel', async () => {
+    const { composer, dispatch } = await renderWithAccount();
+    say(composer, 'make it brighter');
+    await waitFor(() => expect(dispatch).toHaveBeenCalledTimes(1));
+    const photo = useEditorStore.getState().document!;
+    act(() => { setAskMarkedArea({ documentId: photo.id, documentRevision: photo.revision, width: 100, height: 100 } as never, new Float32Array(10_000).fill(1)); });
+    say(composer, wish);
+    await waitFor(() => expect(dispatch).toHaveBeenCalledTimes(2));
+    expect(bar().open).toBe(false);
+  });
+
+  it('holds the words while the bar has work, and answers them in the panel after the press for it', async () => {
+    paidEngine();
+    useProgramBoxWindow.setState({ open: true, isAlive: true });
+    const { composer, dispatch } = await renderWithAccount();
+    say(composer, wish);
+    await screen.findByText('Ask still has work open. Keep it or close it, then send this.');
+    expect(box()).toBe(wish);
+    expect(dispatch).not.toHaveBeenCalled();
+    act(() => { useProgramBoxWindow.setState({ open: false, isAlive: false, wantsEarlier: true }); });
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    await waitFor(() => expect(sendCard()?.textContent).toContain(wish), { timeout: 5_000 });
+    expect(bar().open).toBe(false);
+  });
 });

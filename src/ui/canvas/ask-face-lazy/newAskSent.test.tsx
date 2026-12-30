@@ -3,11 +3,12 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
 import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 
-const fake = vi.hoisted(() => ({ calls: [] as string[], choice: { on: true, isForced: false, isKnown: false }, isStored: true }));
+const fake = vi.hoisted(() => ({ calls: [] as string[], choice: { on: true, isForced: false, isKnown: false }, isStored: true, fails: false }));
 vi.mock('@/lib/platform/host/platformHost', async (original) => {
   const own = await original<{ getPlatformHost: () => object }>(), ok = (value: unknown) => Promise.resolve({ ok: true, value });
   const noted = (name: string, value: unknown) => () => { fake.calls.push(name); return ok(value); };
@@ -22,7 +23,7 @@ vi.mock('@/lib/platform/host/platformHost', async (original) => {
 vi.mock('@/lib/automation/program/writeProgram', async original => ({
   ...await original<object>(), consentToWrite: () => ({}),
   programWriters: () => { fake.calls.push('ai.list'); return Promise.resolve([{ id: 'claude', label: 'Claude Code', kind: 'cli', billing: 'own-account', availability: 'offered' }]); },
-  askConnected: () => () => { fake.calls.push('writer'); return new Promise(() => undefined); },
+  askConnected: () => () => { fake.calls.push('writer'); return fake.fails ? Promise.reject(new Error('no answer')) : new Promise(() => undefined); },
 }));
 vi.mock('@/lib/automation/generalImage/chainClient', () => ({
   chainCan: () => { fake.calls.push('engine.can'); return Promise.resolve({ ask: false, paint: false, say: '' }); },
@@ -39,14 +40,15 @@ const LOOKS = ['ai.list', 'models.status', 'engine.can'], sent = (): string[] =>
 const press = async (name: string): Promise<void> => { const button = await screen.findByRole('button', { name }); await waitFor(() => { expect(button.hasAttribute('disabled')).toBe(false); }); await act(async () => { fireEvent.click(button); await Promise.resolve(); }); };
 
 beforeEach(() => {
-  Object.assign(fake, { calls: [], choice: { on: true, isForced: false, isKnown: false }, isStored: true });
+  Object.assign(fake, { calls: [], choice: { on: true, isForced: false, isKnown: false }, isStored: true, fails: false });
   HTMLElement.prototype.checkVisibility = () => true;
   URL.createObjectURL = () => 'blob:none'; URL.revokeObjectURL = () => undefined;
   vi.stubGlobal('fetch', () => { fake.calls.push('fetch'); return Promise.reject(new Error('no net')); });
   document.body.innerHTML = '<div id="canvas-workspace"></div>';
   useEditorStore.setState({ resourceBridge: { captureCompositeSample: () => ({ width: 1, height: 1, data: new Uint8Array(4) }) } as never });
   useEditorStore.getState().setDocument(createBlankDocument(20, 20));
-  useProgramBoxWindow.setState({ on: true, isNew: true, isAlive: false, older: false, open: true, wish: 'Paint the wall' });
+  useProgramBoxWindow.setState({ on: true, isNew: true, isAlive: false, older: false, open: true, wish: 'Paint the wall', files: null, wantsEarlier: false, unsaid: '' });
+  useAskWorkspaceDraftStore.setState({ pending: null, composerOccupied: false });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); useEditorStore.setState({ resourceBridge: null }); });
 
@@ -84,4 +86,37 @@ it('leaves work in the bar where it is when it goes off in the middle, and goes 
   await press('Stop');
   await press('Try Again');
   await waitFor(() => { expect(useProgramBoxWindow.getState().open).toBe(false); });
+});
+
+const inBox = (): string | undefined => useAskWorkspaceDraftStore.getState().pending?.text;
+it('gives unsent words back to the panel, whether it is closed or turned off, and drops none for want of room', async () => {
+  useProgramBoxWindow.setState({ isNew: false });
+  render(<AskFaceWindow />);
+  await press('Close');
+  await waitFor(() => { expect(inBox()).toBe('Paint the wall'); });
+  expect(useProgramBoxWindow.getState()).toMatchObject({ open: false, wantsEarlier: false });
+  useAskWorkspaceDraftStore.setState({ pending: null, composerOccupied: true });
+  act(() => { useProgramBoxWindow.setState({ open: true }); });
+  await screen.findByRole('button', { name: 'Ask' });
+  await act(async () => { await chooseNewAsk(false); });
+  await waitFor(() => { expect(useProgramBoxWindow.getState().unsaid).toBe('Paint the wall'); });
+  expect(sent()).toEqual([]);
+});
+
+it('offers the earlier Ask when it gives up: the words go there once, by a press, and nothing is sent by it', async () => {
+  useProgramBoxWindow.setState({ isNew: false });
+  fake.fails = true;
+  render(<AskFaceWindow />);
+  await press('Ask');
+  await screen.findByRole('button', { name: 'Use Earlier Ask' });
+  const before = sent().length;
+  useAskWorkspaceDraftStore.setState({ composerOccupied: true });
+  await press('Use Earlier Ask');
+  await screen.findByText(/has other words in its box/u);
+  expect(useProgramBoxWindow.getState()).toMatchObject({ open: true, wantsEarlier: false });
+  useAskWorkspaceDraftStore.setState({ composerOccupied: false });
+  await press('Use Earlier Ask');
+  await waitFor(() => { expect(useProgramBoxWindow.getState()).toMatchObject({ open: false, wantsEarlier: true }); });
+  expect(inBox()).toBe('Paint the wall');
+  expect(sent()).toHaveLength(before);
 });

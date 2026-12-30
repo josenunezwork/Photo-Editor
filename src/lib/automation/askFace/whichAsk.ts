@@ -24,6 +24,8 @@ export interface AskSentenceFacts {
 }
 
 export function whichAsk(facts: AskSentenceFacts): WhichAsk {
-  if (!facts.isOn || !facts.hasPhoto || facts.wantsEarlier || facts.isPicked || facts.isFollowUp || facts.hasMarkOrImage || facts.isServedHere || facts.namesItsOwnWay) return 'earlier';
-  return facts.isBarBusy ? 'wait' : 'new';
+  if (!facts.isOn || !facts.hasPhoto || facts.isFollowUp) return 'earlier';
+  // Two results on one photo would each hide the other.
+  if (facts.isBarBusy) return 'wait';
+  return facts.wantsEarlier || facts.isPicked || facts.hasMarkOrImage || facts.isServedHere || facts.namesItsOwnWay ? 'earlier' : 'new';
 }
