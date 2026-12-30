@@ -84,15 +84,16 @@ function recolorAlone(thing: Named, color: string): Named {
 }
 
 /** How far the light of a thing shines on its ground, as a share of its shorter side, and how much of it is taken: a shadow is a little warm by itself. Stronger than FAINT it is no shine but another thing of that color, except right at the edge; and a ground less even than EVEN has colors of its own. */
-const SHINES = 0.7, FAINT = 0.05, EVEN = 0.012, TAKEN = 0.7, /** Of 255: a pixel of the edge that is covered less still has some of the old color. */ WHOLE = 235;
+const SHINES = 0.7, FAINT = 0.05, EVEN = 0.012, TAKEN = 0.7, /** Of 255: a pixel of the edge that is covered less still has some of the old color. */ WHOLE = 235, /** So many times its own height a mirror image reaches down before nothing of it is left. */ MIRRORED = 1.6;
 const middleOf = (list: number[]): number => list.sort((a, b) => a - b)[list.length >> 1] ?? 0;
 /** A clay mug throws a reddish light on the table around it. Once the mug is green, that light, and its mirror image on a table, are as much green as they were red; their brightness, and so the shadow, stays. */
 function shineAgain({ data, height, width }: Named, own: Named, fresh: Named, left: number, top: number): void {
-  const reach = Math.max(4, Math.round(Math.min(own.width, own.height) * SHINES)), room = Math.ceil(reach * 1.5), x0 = Math.max(0, left - room), y0 = Math.max(0, top - room), wide = Math.min(width, left + own.width + room) - x0, high = Math.min(height, top + own.height + room) - y0;
+  // A mirror image on a table is as tall as its thing: so far down the way counts less.
+  const reach = Math.max(4, Math.round(Math.min(own.width, own.height) * SHINES)), down = Math.min(1, reach / (own.height * MIRRORED)), room = Math.ceil(reach * 1.5), x0 = Math.max(0, left - room), y0 = Math.max(0, top - room), wide = Math.min(width, left + own.width + room) - x0, high = Math.min(height, top + own.height + Math.ceil(room / down)) - y0;
   if (wide <= 0 || high <= 0) return;
   const far = new Float32Array(wide * high).fill(Infinity), near = (p: number, q: number, by: number): void => { if (far[q]! + by < far[p]!) far[p] = far[q]! + by; };
   for (let y = 0; y < own.height; y += 1) for (let x = 0; x < own.width; x += 1) { const u = x + left - x0, v = y + top - y0; if (own.data[(y * own.width + x) * 4 + 3]! > WHOLE && u >= 0 && v >= 0 && u < wide && v < high) far[v * wide + u] = 0; }
-  for (let p = 0; p < far.length; p += 1) { if (p % wide) near(p, p - 1, 1); if (p >= wide) { near(p, p - wide, 1); if (p % wide) near(p, p - wide - 1, 1.41); if (p % wide < wide - 1) near(p, p - wide + 1, 1.41); } }
+  for (let p = 0; p < far.length; p += 1) { if (p % wide) near(p, p - 1, 1); if (p >= wide) { near(p, p - wide, down); if (p % wide) near(p, p - wide - 1, 1.41); if (p % wide < wide - 1) near(p, p - wide + 1, 1.41); } }
   for (let p = far.length - 1; p >= 0; p -= 1) { if (p % wide < wide - 1) near(p, p + 1, 1); if (p < far.length - wide) { near(p, p + wide, 1); if (p % wide) near(p, p + wide - 1, 1.41); if (p % wide < wide - 1) near(p, p + wide + 1, 1.41); } }
   const at = (p: number): number => ((Math.floor(p / wide) + y0) * width + p % wide + x0) * 4, labAt = (p: number): Lab => { const i = at(p); return rgbToOklab(data[i]!, data[i + 1]!, data[i + 2]!); }, ring: Lab[] = [];
   for (let p = 0; p < far.length; p += 7) if (far[p]! > reach && far[p]! <= room) { const lab = labAt(p); if (lab[0] > 0.2) ring.push(lab); }
@@ -105,7 +106,7 @@ function shineAgain({ data, height, width }: Named, own: Named, fresh: Named, le
     if (far[p]! === 0 || far[p]! >= reach) continue;
     const [l, a, b] = labAt(p), much = ((a - groundA * l) * toA + (b - groundB * l) * toB) / long;
     if (much <= 0) continue;
-    const rim = Math.max(0, 1 - far[p]! / (reach * 0.03 + 3)), most = FAINT * (1 + rim * 4), takes = much * Math.min(1, Math.max(0, 2 - much / most)) * (TAKEN + (1 - TAKEN) * rim) * Math.min(1, (1 - far[p]! / reach) / 0.6);
+    const u = p % wide + x0 - left, isBelow = u >= 0 && u < own.width && (p - p % wide) / wide + y0 - top > own.height * 0.95, rim = Math.max(0, 1 - far[p]! / (reach * 0.03 + 3)), most = FAINT * (1 + rim * 4), takes = much * Math.min(1, Math.max(0, 2 - much / most)) * (isBelow ? 1 : TAKEN + (1 - TAKEN) * rim) * Math.min(1, (1 - far[p]! / reach) / 0.6);
     if (takes > 0.001) data.set(oklabToRgb(l, a + byA / long * takes, b + byB / long * takes), at(p));
   }
 }
