@@ -5,7 +5,7 @@
 
 /** The four numbers of a pixel: its light, how far it is the thing's own (print is not), and two that only the caller reads. */
 export type ReadPixel = (r: number, g: number, b: number, into: Float32Array, at: number) => void;
-export const EACH = 4;
+const EACH = 4;
 
 /** The surroundings of a pixel reach so far, as a share of the shorter side of the thing, in pixels no less and no more than these. */
 const REACH = 1 / 64, LEAST = 3, MOST = 24;
