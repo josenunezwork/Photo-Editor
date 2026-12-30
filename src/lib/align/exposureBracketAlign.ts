@@ -9,14 +9,14 @@
  * Pure math, zero DOM/React dependencies. Pinned to `menu-rare-photographic-merge`.
  */
 
-import { invertHomography, type Homography } from '@/lib/homography';
+import { applyHomography, invertHomography, type Homography } from '@/lib/homography';
 import { selectMiddleExposureIndex } from '@/lib/pixelOps/exposureFusion';
 import { SRGB_TO_LIN } from '@/lib/pixelOps/imagePyramid';
 import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 import {
-  IDENTITY_HOMOGRAPHY, isSaneHomography, maxCornerDisplacement, rescaleHomography,
+  IDENTITY_HOMOGRAPHY, isSaneHomography, maxCornerDisplacement, rescaleHomography, sampleGrayBilinear,
   type GrayFloatImage,
 } from './featureMatch';
 import {
@@ -25,6 +25,10 @@ import {
 } from './ngfSimilarityAlign';
 
 const ALIGN_WORK_MAX_EDGE = 720;
+const TILT_WORK_MAX_EDGE = 360;
+const SAME_WAY = 0.9;
+/** Beyond this share of the long side a fit can look settled and still be many pixels off. */
+const MAX_MOVE = 0.08;
 
 /** Fast strided 2x2-sample box downsample centered symmetrically on each cell (`< 45 ms` at 24 MP). */
 export function downsampleForExposureAlign(src: RgbaImage, maxLongEdge = ALIGN_WORK_MAX_EDGE): RgbaImage {
@@ -87,6 +91,61 @@ function buildExposureNgfPyramid(img: RgbaImage): readonly NgfLevel[] {
   }));
 }
 
+interface EdgePoint { readonly x: number; readonly y: number }
+
+/** Where the reference has its clearest edges, strongest first, as shares of its width and height. */
+function strongestEdges(pyramid: readonly NgfLevel[]): readonly EdgePoint[] {
+  const { width, height, gx, gy, samples } = pyramid[pyramid.length - 1]!;
+  const strength = (i: number) => gx[i]! * gx[i]! + gy[i]! * gy[i]!;
+  return Array.from(samples).sort((a, b) => strength(b) - strength(a))
+    .map((i) => ({ x: ((i % width) + 0.5) / width, y: (Math.floor(i / width) + 0.5) / height }));
+}
+
+/**
+ * The reference's edges that this shot shows too. Next to blown white an edge seems to move, and one that runs another
+ * way here belongs to something that moved: both would pull the fit off.
+ */
+function pickSharedEdges(edges: readonly EdgePoint[], ref: RgbaImage, mov: RgbaImage, refLevel: NgfLevel, movLevel: NgfLevel, backH: Homography): readonly EdgePoint[] {
+  const isShown = (img: RgbaImage, x: number, y: number) => {
+    const i = (Math.round(y) * img.width + Math.round(x)) * 4;
+    const light = Math.max(img.data[i] ?? 0, img.data[i + 1] ?? 0, img.data[i + 2] ?? 0);
+    return light > 14 && light < 246;
+  };
+  const turn = Math.atan2(backH[3], backH[0]), c = Math.cos(turn), sn = Math.sin(turn);
+  return edges.filter((p) => {
+    const x = Math.floor(p.x * ref.width), y = Math.floor(p.y * ref.height), i = y * ref.width + x;
+    const at = applyHomography(backH, { x, y });
+    if (!at || at.x < 0 || at.y < 0 || at.x >= mov.width - 1 || at.y >= mov.height - 1) return false;
+    if (!isShown(ref, x, y) || !isShown(mov, at.x, at.y)) return false;
+    const ax = refLevel.gx[i]!, ay = refLevel.gy[i]!;
+    const bx = sampleGrayBilinear(movLevel.gx, mov.width, mov.height, at.x, at.y);
+    const by = sampleGrayBilinear(movLevel.gy, mov.width, mov.height, at.x, at.y);
+    return (c * ax - sn * ay) * bx + (sn * ax + c * ay) * by > SAME_WAY * Math.hypot(ax, ay) * Math.hypot(bx, by);
+  });
+}
+
+/** How far the farthest corner lands from where it was, as a share of the long side. */
+function measureCornerStep(from: Homography, to: Homography, mov: RgbaImage, ref: RgbaImage): number {
+  const steps = [[0, 0], [ref.width, 0], [0, ref.height], [ref.width, ref.height]].map(([x, y]) => {
+    const a = applyHomography(from, { x: x!, y: y! }), b = applyHomography(to, { x: x!, y: y! });
+    return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : Infinity;
+  });
+  return Math.max(...steps) / Math.max(mov.width, mov.height);
+}
+
+/** How much the photo tilts for each bit it shifts when this camera turns (large for a wide lens), or null when it hardly moved. */
+function measureTiltPerShift(backH: Homography, ref: RgbaImage, mov: RgbaImage): number | null {
+  const cx = ref.width / 2, cy = ref.height / 2, half = Math.hypot(cx, cy);
+  const w = backH[6] * cx + backH[7] * cy + backH[8];
+  const tx = ((backH[0] * cx + backH[1] * cy + backH[2]) / w - mov.width / 2) / half;
+  const ty = ((backH[3] * cx + backH[4] * cy + backH[5]) / w - mov.height / 2) / half;
+  const shift = tx * tx + ty * ty;
+  if (shift < 2.5e-6) return null;
+  const a = backH[0] / w, b = backH[3] / w;
+  const tilt = -half * (backH[6] * (a * tx + b * ty) + backH[7] * (a * ty - b * tx)) / (w * shift);
+  return Math.max(0, Math.min(2, tilt));
+}
+
 function alignExposurePyramids(pyrA: readonly NgfLevel[], pyrB: readonly NgfLevel[]) {
   const { sim: cur, costIdentity: costId, costFitted: costFit, fineA: fA, fineB: fB } = solveNgfPyramidSimilarity(pyrA, pyrB, {
     minSamples: 24,
@@ -109,83 +168,44 @@ function alignExposurePyramids(pyrA: readonly NgfLevel[], pyrB: readonly NgfLeve
   return { aligned, smallBackH: keepId ? IDENTITY_HOMOGRAPHY : backH, isIdentity: keepId, signedAgreement, overlapFraction };
 }
 
+const WARP_SPAN = 32;
+
 /**
- * Fast fixed-point bilinear warp for affine/similarity homographies (`h6 == 0, h7 == 0`).
- * Eliminates per-pixel perspective divisions and 16-tap cubic overhead (~25x faster at 24 MP).
- * Falls back to `fallbackWarp` for genuine perspective homographies.
+ * Fixed-point bilinear warp. A perspective row is walked in short spans that are exact at both ends, so it costs
+ * two divisions per span and stays within a hundredth of a pixel of the true position.
  */
-export function warpRgbaFastAffine(
-  src: RgbaImage,
-  outW: number,
-  outH: number,
-  backwardH: Homography,
-  fallbackWarp: (src: RgbaImage, outW: number, outH: number, backwardH: Homography) => RgbaImage,
-): RgbaImage {
+export function warpRgbaFast(src: RgbaImage, outW: number, outH: number, backwardH: Homography): RgbaImage {
   if (src.width === outW && src.height === outH && maxCornerDisplacement(backwardH, outW, outH) < 0.05) return src;
-  if (Math.abs(backwardH[6]) > 1e-10 || Math.abs(backwardH[7]) > 1e-10 || Math.abs(backwardH[8]) < 1e-10) {
-    return fallbackWarp(src, outW, outH, backwardH);
-  }
   const inv8 = 1 / backwardH[8];
-  const h0 = backwardH[0] * inv8, h1 = backwardH[1] * inv8, h2 = backwardH[2] * inv8;
-  const h3 = backwardH[3] * inv8, h4 = backwardH[4] * inv8, h5 = backwardH[5] * inv8;
+  const [h0, h1, h2, h3, h4, h5, h6, h7] = backwardH.map((v) => v * inv8) as unknown as Homography;
+  const isAffine = Math.abs(h6) < 1e-10 && Math.abs(h7) < 1e-10;
 
   const { width: sw, height: sh, data: sData } = src;
   const out = new Uint8ClampedArray(outW * outH * 4);
   const maxU = sw - 1, maxV = sh - 1, rowStride = sw * 4;
-  // Keep the fast interior span strictly inside `[safeMin, max - safeMin]` so `x0 < maxU`,
-  // `y0 < maxV`, and `p11 = (y0 + 1)*sw + (x0 + 1)` never index out of bounds even under
-  // negative `h0`/`h3` tilts or long-row floating-point accumulation; `sampleEdge` handles the 1 px rim.
-  const safeMin = 1e-3;
-  const safeMaxU = maxU - safeMin;
-  const safeMaxV = maxV - safeMin;
+  // The fast loop reads four neighbours without looking; the margin keeps rounding along a row from
+  // stepping past the last pixel, and `sampleEdge` does the rim.
+  const safeMin = 1e-3, safeMaxU = maxU - safeMin, safeMaxV = maxV - safeMin;
+  const isSafe = (u: number, v: number) => u >= safeMin && v >= safeMin && u <= safeMaxU && v <= safeMaxV;
 
-  for (let y = 0; y < outH; y += 1) {
-    let u = h1 * y + h2, v = h4 * y + h5;
-    let dst = y * outW * 4;
-
-    let xStart = 0, xEnd = outW;
-    if (safeMaxU <= safeMin || safeMaxV <= safeMin) {
-      xEnd = 0;
-    } else {
-      if (Math.abs(h0) > 1e-9) {
-        const t0 = (safeMin - u) / h0, t1 = (safeMaxU - u) / h0;
-        const lo = h0 > 0 ? t0 : t1, hi = h0 > 0 ? t1 : t0;
-        if (lo > xStart) xStart = Math.ceil(lo);
-        if (hi < xEnd) xEnd = Math.floor(hi);
-      } else if (u < safeMin || u > safeMaxU) xEnd = 0;
-      if (Math.abs(h3) > 1e-9) {
-        const t0 = (safeMin - v) / h3, t1 = (safeMaxV - v) / h3;
-        const lo = h3 > 0 ? t0 : t1, hi = h3 > 0 ? t1 : t0;
-        if (lo > xStart) xStart = Math.ceil(lo);
-        if (hi < xEnd) xEnd = Math.floor(hi);
-      } else if (v < safeMin || v > safeMaxV) xEnd = 0;
+  const sampleEdge = (px: number, y: number, dOff: number): void => {
+    const w = isAffine ? 1 : h6 * px + h7 * y + 1;
+    if (w <= 1e-4) return;
+    const uu = (h0 * px + h1 * y + h2) / w, vv = (h3 * px + h4 * y + h5) / w;
+    if (uu < -0.5 || vv < -0.5 || uu > maxU + 0.5 || vv > maxV + 0.5) return;
+    const cu = uu < 0 ? 0 : uu > maxU ? maxU : uu, cv = vv < 0 ? 0 : vv > maxV ? maxV : vv;
+    const x0 = cu | 0, y0 = cv | 0, x1 = x0 < maxU ? x0 + 1 : maxU, y1 = y0 < maxV ? y0 + 1 : maxV;
+    const fx = ((cu - x0) * 256) | 0, fy = ((cv - y0) * 256) | 0, ifx = 256 - fx, ify = 256 - fy;
+    const w00 = ifx * ify, w10 = fx * ify, w01 = ifx * fy, w11 = fx * fy;
+    const p00 = (y0 * sw + x0) * 4, p10 = (y0 * sw + x1) * 4, p01 = (y1 * sw + x0) * 4, p11 = (y1 * sw + x1) * 4;
+    for (let c = 0; c < 4; c += 1) {
+      out[dOff + c] = (sData[p00 + c]! * w00 + sData[p10 + c]! * w10 + sData[p01 + c]! * w01 + sData[p11 + c]! * w11 + 32768) >>> 16;
     }
-    if (xStart < 0) xStart = 0;
-    if (xEnd > outW) xEnd = outW;
+  };
 
-    const sampleEdge = (px: number, dOff: number): void => {
-      const uu = h0 * px + h1 * y + h2, vv = h3 * px + h4 * y + h5;
-      if (uu < -0.5 || vv < -0.5 || uu > maxU + 0.5 || vv > maxV + 0.5) return;
-      const cu = uu < 0 ? 0 : uu > maxU ? maxU : uu, cv = vv < 0 ? 0 : vv > maxV ? maxV : vv;
-      const x0 = cu | 0, y0 = cv | 0, x1 = x0 < maxU ? x0 + 1 : maxU, y1 = y0 < maxV ? y0 + 1 : maxV;
-      const fx = ((cu - x0) * 256) | 0, fy = ((cv - y0) * 256) | 0, ifx = 256 - fx, ify = 256 - fy;
-      const w00 = ifx * ify, w10 = fx * ify, w01 = ifx * fy, w11 = fx * fy;
-      const p00 = (y0 * sw + x0) * 4, p10 = (y0 * sw + x1) * 4, p01 = (y1 * sw + x0) * 4, p11 = (y1 * sw + x1) * 4;
-      out[dOff] = (sData[p00]! * w00 + sData[p10]! * w10 + sData[p01]! * w01 + sData[p11]! * w11 + 32768) >>> 16;
-      out[dOff + 1] = (sData[p00 + 1]! * w00 + sData[p10 + 1]! * w10 + sData[p01 + 1]! * w01 + sData[p11 + 1]! * w11 + 32768) >>> 16;
-      out[dOff + 2] = (sData[p00 + 2]! * w00 + sData[p10 + 2]! * w10 + sData[p01 + 2]! * w01 + sData[p11 + 2]! * w11 + 32768) >>> 16;
-      out[dOff + 3] = (sData[p00 + 3]! * w00 + sData[p10 + 3]! * w10 + sData[p01 + 3]! * w01 + sData[p11 + 3]! * w11 + 32768) >>> 16;
-    };
-
-    if (xEnd <= xStart) {
-      for (let x = 0; x < outW; x += 1, dst += 4) sampleEdge(x, dst);
-      continue;
-    }
-    for (let x = 0; x < xStart; x += 1, dst += 4) sampleEdge(x, dst);
-
-    u = h0 * xStart + h1 * y + h2;
-    v = h3 * xStart + h4 * y + h5;
-    for (let x = xStart; x < xEnd; x += 1, dst += 4, u += h0, v += h3) {
+  const fillSpan = (from: number, to: number, y: number, uFrom: number, vFrom: number, du: number, dv: number): void => {
+    let u = uFrom, v = vFrom;
+    for (let x = from, dst = (y * outW + from) * 4; x < to; x += 1, dst += 4, u += du, v += dv) {
       const x0 = u | 0, y0 = v | 0;
       const fx = ((u - x0) * 256) | 0, fy = ((v - y0) * 256) | 0, ifx = 256 - fx, ify = 256 - fy;
       const w00 = ifx * ify, w10 = fx * ify, w01 = ifx * fy, w11 = fx * fy;
@@ -195,7 +215,21 @@ export function warpRgbaFastAffine(
       out[dst + 2] = (sData[p00 + 2]! * w00 + sData[p10 + 2]! * w10 + sData[p01 + 2]! * w01 + sData[p11 + 2]! * w11 + 32768) >>> 16;
       out[dst + 3] = (sData[p00 + 3]! * w00 + sData[p10 + 3]! * w10 + sData[p01 + 3]! * w01 + sData[p11 + 3]! * w11 + 32768) >>> 16;
     }
-    for (let x = xEnd; x < outW; x += 1, dst += 4) sampleEdge(x, dst);
+  };
+
+  for (let y = 0; y < outH; y += 1) {
+    const at = (x: number): readonly [number, number] => {
+      const w = isAffine ? 1 : h6 * x + h7 * y + 1;
+      return w > 1e-4 ? [(h0 * x + h1 * y + h2) / w, (h3 * x + h4 * y + h5) / w] : [-1, -1];
+    };
+    let [u0, v0] = at(0);
+    for (let x = 0; x < outW; x += WARP_SPAN) {
+      const to = Math.min(outW, x + WARP_SPAN), n = to - x;
+      const [u1, v1] = at(to);
+      if (isSafe(u0, v0) && isSafe(u1, v1)) fillSpan(x, to, y, u0, v0, (u1 - u0) / n, (v1 - v0) / n);
+      else for (let px = x; px < to; px += 1) sampleEdge(px, y, (y * outW + px) * 4);
+      u0 = u1; v0 = v1;
+    }
   }
   return { width: outW, height: outH, data: out };
 }
@@ -270,8 +304,7 @@ export function alignExposureBracketStack(
   opts: {
     readonly layerNames?: readonly string[];
     readonly fallbackAlignPair?: (refIdx: number, movIdx: number, ref: RgbaImage, mov: RgbaImage) => { readonly aligned: boolean; readonly backwardH: Homography; readonly isIdentity: boolean };
-    readonly refineSubpixel?: (ref: RgbaImage, mov: RgbaImage, initBackH: Homography) => Homography;
-    readonly fallbackWarp: (src: RgbaImage, outW: number, outH: number, backwardH: Homography) => RgbaImage;
+    readonly refineSubpixel: (ref: RgbaImage, mov: RgbaImage, initBackH: Homography, edgePoints: readonly EdgePoint[], tiltPerShift: number | null) => Homography;
     readonly onProgress?: (fraction: number, step: string) => void;
     readonly releaseInput?: (index: number) => void;
   },
@@ -350,50 +383,70 @@ export function alignExposureBracketStack(
     }
   }
 
+  const refImg = images[refIdx]!, sRef = smalls[refIdx]!;
+  const keptImages = new Map<number, RgbaImage>([[refIdx, refImg]]);
+  const edges = strongestEdges(pyramids[refIdx]!);
+  // The shot that shows the most tells how this camera tilts; a mostly white one could not.
+  const clearestFirst = [...pairMap]
+    .map(([i, entry]) => ({ i, entry, shared: pickSharedEdges(edges, sRef, smalls[i]!, pyramids[refIdx]!.at(-1)!, pyramids[i]!.at(-1)!, entry.smallBackH) }))
+    .sort((a, b) => b.shared.length - a.shared.length);
+  let tiltPerShift: number | null = null;
+  let warpedDone = 0;
+  for (const { i, entry, shared } of clearestFirst) {
+    const src = images[i]!, sMov = smalls[i]!;
+    warpedDone += 1;
+    opts.onProgress?.(0.18 + (0.54 * warpedDone) / Math.max(1, clearestFirst.length), `Lining up shot ${warpedDone + 1} of ${clearestFirst.length + 1}…`);
+    let fullBackH = IDENTITY_HOMOGRAPHY;
+    if (!entry.isIdentity) {
+      const middle = applyHomography(entry.smallBackH, { x: sRef.width / 2, y: sRef.height / 2 });
+      if (!middle || Math.hypot(middle.x - sMov.width / 2, middle.y - sMov.height / 2) > MAX_MOVE * Math.max(sMov.width, sMov.height)) continue;
+      // A turned camera also tilts the picture, by many pixels in the corners of a large photo: a tiny copy finds
+      // most of that, the full photo the rest. A right fit soon stands still; a shot whose fit keeps moving is left out.
+      let fit = entry.smallBackH, fitRef = sRef, fitMov = sMov, step = 1;
+      for (const [ref, mov] of [[downsampleForExposureAlign(sRef, TILT_WORK_MAX_EDGE), downsampleForExposureAlign(sMov, TILT_WORK_MAX_EDGE)], [refImg, src]] as const) {
+        fit = rescaleHomography(fit, fitRef.width, fitRef.height, fitMov.width, fitMov.height, ref.width, ref.height, mov.width, mov.height);
+        const points = shared.map((p) => ({ x: p.x * ref.width, y: p.y * ref.height }));
+        step = 1;
+        for (let pass = 0; pass < 4 && step > 0.004; pass += 1) {
+          const next = opts.refineSubpixel(ref, mov, fit, points, tiltPerShift);
+          step = measureCornerStep(fit, next, mov, ref);
+          fit = next;
+        }
+        fitRef = ref;
+        fitMov = mov;
+      }
+      if (step > 0.004) continue;
+      const scaled = fit;
+      const fwd = invertHomography(scaled);
+      if (!fwd || !isSaneHomography(fwd, src.width, src.height, refImg.width, refImg.height)) continue;
+      tiltPerShift ??= measureTiltPerShift(scaled, refImg, src);
+      fullBackH = scaled;
+    }
+    const isId = src.width === refImg.width && src.height === refImg.height && maxCornerDisplacement(fullBackH, refImg.width, refImg.height) < 0.08;
+    keptImages.set(i, isId ? src : warpRgbaFast(src, refImg.width, refImg.height, fullBackH));
+    opts.releaseInput?.(i);
+  }
+
   const keptIndices: number[] = [];
   const excludedIndices: number[] = [];
   for (let i = 0; i < count; i += 1) {
-    if (i === refIdx || pairMap.has(i)) keptIndices.push(i);
+    if (keptImages.has(i)) keptIndices.push(i);
     else excludedIndices.push(i);
   }
 
+  for (const i of excludedIndices) opts.releaseInput?.(i);
   if (keptIndices.length < 2) {
-    for (let i = 0; i < count; i += 1) if (i !== refIdx) opts.releaseInput?.(i);
     const notice = 'These photos do not show the same scene, so nothing was merged.';
     return { referenceIndex: 0, images: [images[refIdx]!], keptIndices: [refIdx], excludedIndices, alignedCount: 0, unalignedIndices: excludedIndices, notice };
-  }
-
-  const refImg = images[refIdx]!, sRef = smalls[refIdx]!;
-  const keptImages: RgbaImage[] = [];
-  let warpedDone = 0;
-  for (let i = 0; i < count; i += 1) {
-    if (i === refIdx) { keptImages.push(refImg); continue; }
-    const entry = pairMap.get(i);
-    if (!entry) { opts.releaseInput?.(i); continue; }
-    const src = images[i]!, sMov = smalls[i]!;
-    warpedDone += 1;
-    opts.onProgress?.(0.18 + (0.54 * warpedDone) / Math.max(1, keptIndices.length - 1), `Lining up shot ${warpedDone + 1} of ${keptIndices.length}…`);
-    let fullBackH = IDENTITY_HOMOGRAPHY;
-    if (!entry.isIdentity) {
-      let scaled = rescaleHomography(entry.smallBackH, sRef.width, sRef.height, sMov.width, sMov.height, refImg.width, refImg.height, src.width, src.height);
-      if (opts.refineSubpixel) {
-        scaled = opts.refineSubpixel(refImg, src, scaled);
-      }
-      const fwd = invertHomography(scaled);
-      if (fwd && isSaneHomography(fwd, src.width, src.height, refImg.width, refImg.height)) fullBackH = scaled;
-    }
-    const isId = src.width === refImg.width && src.height === refImg.height && maxCornerDisplacement(fullBackH, refImg.width, refImg.height) < 0.08;
-    keptImages.push(isId ? src : warpRgbaFastAffine(src, refImg.width, refImg.height, fullBackH, opts.fallbackWarp));
-    opts.releaseInput?.(i);
   }
 
   const notice = excludedIndices.length > 0 ? formatExcludedNames(excludedIndices, opts.layerNames) : undefined;
   return {
     referenceIndex: keptIndices.indexOf(refIdx),
-    images: keptImages,
+    images: keptIndices.map((i) => keptImages.get(i)!),
     keptIndices,
     excludedIndices,
-    alignedCount: keptImages.length - 1,
+    alignedCount: keptIndices.length - 1,
     unalignedIndices: excludedIndices,
     ...(notice ? { notice } : {}),
   };

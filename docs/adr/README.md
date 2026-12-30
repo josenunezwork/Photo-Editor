@@ -510,3 +510,4 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2192 | [Draft ADR: Restoring a version keeps the photo's current name and Keep-forever pin](2192-draft-adr-restoring-a-version-keeps-the-photo-s-current-name.md) |
 | 2193 | [Draft ADR: on macOS every Claude that Anthropic signed is approved](2193-draft-adr-on-macos-every-claude-that-anthropic-signed-is.md) |
 | 2194 | [Fast exposure-bracket alignment, named stray-shot exclusion, and a Natural-to-Strong Exposure Fusion preview](2194-fast-exposure-bracket-alignment-and-a-live-hdr-preview.md) |
+| 2195 | [Exposure Fusion lines up shots of a turning camera and carries highlights past a shot's border](2195-exposure-fusion-follows-a-turning-camera.md) |

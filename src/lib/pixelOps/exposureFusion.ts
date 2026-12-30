@@ -22,6 +22,7 @@ import { DEFAULT_EXPOSURE_FUSION_STRENGTH } from '@/lib/multiLayerMerge';
 import {
   assertMergeInputs,
   blendImagesByWeightMaps,
+  fillHiddenPlane,
   gaussianBlurPlane,
   laplacian3x3,
   linToSrgbByte,
@@ -412,6 +413,88 @@ function estimatePeakRadiance(
   return samples[Math.min(samples.length - 1, Math.floor(samples.length * 0.996))]!;
 }
 
+/**
+ * How far a shot is from what the reference shows, in sRGB steps, where the reference is clipped. A clipped channel
+ * is only a lower bound; the others compare directly.
+ */
+function mismatchUnderClippedReference(refR: number, refG: number, refB: number, pr: number, pg: number, pb: number): number {
+  const dr = refR >= 245 ? 228 - pr : Math.abs(pr - refR);
+  const dg = refG >= 245 ? 228 - pg : Math.abs(pg - refG);
+  const db = refB >= 245 ? 228 - pb : Math.abs(pb - refB);
+  return Math.max(0, dr, dg, db);
+}
+
+/**
+ * Light of the blown highlights on the coarse grid, read from the darker shots and carried on to where none of them
+ * shows it: past the border of a shot that moved, and under something that moved. The fourth plane says how near that light was seen. Null when no darker shot helps.
+ */
+function buildHighlightLight(
+  images: readonly RgbaImage[],
+  bracket: BracketInfo,
+  linGains: readonly Float32Array[],
+  predSrgbLuts: readonly Uint8Array[],
+  pixCuts: readonly number[],
+  cw: number,
+  ch: number,
+  scale: number,
+  maps: readonly Float32Array[],
+): readonly Float32Array[] | null {
+  const { width, height } = images[0]!;
+  const { refIdx, relGains } = bracket;
+  const refD = images[refIdx]!.data;
+  const darker = relGains.flatMap((g, k) => (g < 0.85 ? [k] : []));
+  if (darker.length === 0) return null;
+  const step = Math.max(1, scale >> 1);
+  const sums = [0, 1, 2].map(() => new Float32Array(cw * ch));
+  const known = new Uint8Array(cw * ch);
+  const blown = new Uint8Array(cw * ch);
+  for (let ci = 0; ci < known.length; ci += 1) {
+    const cx = ci % cw, cy = (ci / cw) | 0;
+    let n = 0;
+    for (let y = cy * scale; y < Math.min(height, (cy + 1) * scale); y += step) {
+      for (let x = cx * scale; x < Math.min(width, (cx + 1) * scale); x += step) {
+        const p = (y * width + x) * 4;
+        const refR = refD[p]!, refG = refD[p + 1]!, refB = refD[p + 2]!;
+        if (refD[p + 3]! < 128 || Math.max(refR, refG, refB) < 246) continue;
+        blown[ci] = 1;
+        for (const k of darker) {
+          const d = images[k]!.data, lut = predSrgbLuts[k]!, lg = linGains[k]!;
+          const rb = d[p]!, gb = d[p + 1]!, bb = d[p + 2]!;
+          if (d[p + 3]! < 200 || maps[k]![ci]! < 0.9) continue;
+          if (mismatchUnderClippedReference(refR, refG, refB, lut[rb]!, lut[gb]!, lut[bb]!) > pixCuts[k]!) continue;
+          sums[0]![ci]! += lg[rb]!; sums[1]![ci]! += lg[gb]!; sums[2]![ci]! += lg[bb]!;
+          n += 1;
+        }
+      }
+    }
+    if (n === 0) continue;
+    known[ci] = 1;
+    for (const sum of sums) sum[ci]! /= n;
+  }
+  if (!known.includes(1)) return null;
+  // Light travels freely inside one blown area and fades over a hand's shake outside it, so a gloss spot does not
+  // take the color of a lamp at the other side of the photo.
+  const near = Float32Array.from(known);
+  const reach = Math.ceil(Math.max(cw, ch) / 30);
+  let frontier = Array.from(known.keys()).filter((ci) => known[ci] === 1);
+  for (let far = 0; far < reach && frontier.length > 0; far += 1) {
+    const outside: number[] = [];
+    for (let i = 0; i < frontier.length; i += 1) {
+      const ci = frontier[i]!, cx = ci % cw;
+      for (const next of [cx > 0 ? ci - 1 : -1, cx < cw - 1 ? ci + 1 : -1, ci - cw, ci + cw]) {
+        if (next < 0 || next >= near.length || near[next]! > 0) continue;
+        if (blown[next]) { near[next] = 1 - far / reach; frontier.push(next); } else outside.push(next);
+      }
+    }
+    frontier = outside.filter((ci) => {
+      if (near[ci]! > 0) return false;
+      near[ci] = 1 - (far + 1) / reach;
+      return true;
+    });
+  }
+  return [...sums.map((data) => fillHiddenPlane({ width: cw, height: ch, data }, known).data), near];
+}
+
 function fuseExposureBracketLinear(images: readonly RgbaImage[], bracket: BracketInfo, rawStrength: number): RgbaImage {
   const strength = Math.max(0, Math.min(1, Number.isFinite(rawStrength) ? rawStrength : DEFAULT_EXPOSURE_FUSION_STRENGTH));
   const count = images.length;
@@ -434,9 +517,10 @@ function fuseExposureBracketLinear(images: readonly RgbaImage[], bracket: Bracke
   const pixCuts = noiseFloors.map((f) => Math.max(20, f * 3.0 + 13));
   const expectedRefClipAtK = relGains.map((g) => (g > 1.15 ? linToSrgbByte(0.84 / g) : 255));
 
+  const highlightLight = buildHighlightLight(images, bracket, linGains, predSrgbLuts, pixCuts, cw, ch, scale, maps);
+
   // Frame order by ascending exposure gain for all-clipped highlight fallback.
   const darkestOrder = Array.from({ length: count }, (_, i) => i).sort((a, b) => radGains[a]! - radGains[b]!);
-  const darkestGain = radGains[darkestOrder[0]!]!;
 
   // Estimate highlight peak in < 3 ms so we can stream directly to `out` with zero 288 MB float planes.
   const yPeak = estimatePeakRadiance(images, bracket, linGains, cw, ch, scale, maps);
@@ -525,6 +609,7 @@ function fuseExposureBracketLinear(images: readonly RgbaImage[], bracket: Bracke
 
       let sR = 0, sG = 0, sB = 0, sA = 0, sW = 0;
       let anyOpaque = false;
+      let seenDarker = 0;
 
       for (let k = 0; k < count; k += 1) {
         const d = datas[k]!;
@@ -534,11 +619,14 @@ function fuseExposureBracketLinear(images: readonly RgbaImage[], bracket: Bracke
         const rb = d[p]!, gb = d[p + 1]!, bb = d[p + 2]!;
         const vMax = rb > gb ? (rb > bb ? rb : bb) : (gb > bb ? gb : bb);
         const u = vMax <= 220 ? 1 : UNCLIP_LUT[vMax]!;
-        if (u <= 0) continue;
+        const relG = relGains[k]!;
+        if (u <= 0) {
+          if (relG < 0.85) seenDarker = 1;
+          continue;
+        }
 
         let cEff = 1;
         if (k !== refIdx && refA >= 128) {
-          const relG = relGains[k]!;
           // A brighter (+EV) exposure can never recover highlights where ref already clipped.
           if (refClipped && relG > 1.15) continue;
           let c = 1;
@@ -567,11 +655,7 @@ function fuseExposureBracketLinear(images: readonly RgbaImage[], bracket: Bracke
             const expRef = expectedRefClipAtK[k]!;
             if (refMax + pixCuts[k]! < expRef) continue;
           } else if (refClipped && relG < 0.85) {
-            // Only channels clipped in ref act as a lower bound; unclipped channels (warm sky/candle) compare directly.
-            const dr = refR >= 245 ? (pr < 228 ? 228 - pr : 0) : (pr > refR ? pr - refR : refR - pr);
-            const dg = refG >= 245 ? (pg < 228 ? 228 - pg : 0) : (pg > refG ? pg - refG : refG - pg);
-            const db = refB >= 245 ? (pb < 228 ? 228 - pb : 0) : (pb > refB ? pb - refB : refB - pb);
-            const dp = dr > dg ? (dr > db ? dr : db) : (dg > db ? dg : db);
+            const dp = mismatchUnderClippedReference(refR, refG, refB, pr, pg, pb);
             const cut = pixCuts[k]!;
             if (dp > cut) {
               const t = (dp - cut) / (cut * 0.75);
@@ -585,6 +669,7 @@ function fuseExposureBracketLinear(images: readonly RgbaImage[], bracket: Bracke
             cEff = c2 * c2;
           }
         }
+        if (relG < 0.85 && cEff > seenDarker) seenDarker = cEff;
 
         const lg = linGains[k]!;
         const lr = lg[rb]!;
@@ -603,8 +688,28 @@ function fuseExposureBracketLinear(images: readonly RgbaImage[], bracket: Bracke
 
       if (!anyOpaque) continue;
 
+      if (highlightLight && refU < 1 && refA >= 128 && seenDarker < 1) {
+        // A channel the reference still shows sets how bright this pixel is; only the clipped ones are carried on.
+        const cx0 = cx0Col[x]!, cx1 = cx1Col[x]!, fx = fxCol[x]!;
+        const light = (plane: Float32Array) => (plane[cRow0 + cx0]! * (1 - fx) + plane[cRow0 + cx1]! * fx) * ify
+          + (plane[cRow1 + cx0]! * (1 - fx) + plane[cRow1 + cx1]! * fx) * fy;
+        const hR = light(highlightLight[0]!), hG = light(highlightLight[1]!), hB = light(highlightLight[2]!), near = light(highlightLight[3]!);
+        const lg = linGains[refIdx]!;
+        const lr = lg[refR]!, lgg = lg[refG]!, lb = lg[refB]!;
+        let shown = 0, around = 0;
+        if (refR < 245) { shown += lr; around += hR; }
+        if (refG < 245) { shown += lgg; around += hG; }
+        if (refB < 245) { shown += lb; around += hB; }
+        const s = around > 1e-6 ? shown / around : 1;
+        const w = 0.2 * (1 - refU) * (1 - seenDarker);
+        sR += (refR < 245 ? lr : lr + Math.max(0, hR * s - lr) * near) * w;
+        sG += (refG < 245 ? lgg : lgg + Math.max(0, hG * s - lgg) * near) * w;
+        sB += (refB < 245 ? lb : lb + Math.max(0, hB * s - lb) * near) * w;
+        sA += refA * w;
+        sW += w;
+      }
+
       let r = 0, g = 0, b = 0, a = 0;
-      let isClippedFallback = false;
 
       if (sW > 1e-7) {
         const invW = 1 / sW;
@@ -630,24 +735,10 @@ function fuseExposureBracketLinear(images: readonly RgbaImage[], bracket: Bracke
           g = lg[d[p + 1]!]!;
           b = lg[d[p + 2]!]!;
           a = d[p + 3]!;
-          if (radGains[picked]! > darkestGain * 1.15) isClippedFallback = true;
         }
       }
 
       if (a === 0) continue;
-
-      if (isClippedFallback) {
-        const cMax = r > g ? (r > b ? r : b) : (g > b ? g : b);
-        if (cMax > 1) {
-          const inv = 1 / cMax;
-          r *= inv; g *= inv; b *= inv;
-        }
-        out[p] = linToSrgbByte(r);
-        out[p + 1] = linToSrgbByte(g);
-        out[p + 2] = linToSrgbByte(b);
-        out[p + 3] = a;
-        continue;
-      }
 
       const yLin = 0.2126 * r + 0.7152 * g + 0.0722 * b;
       let yOut = yLin;
