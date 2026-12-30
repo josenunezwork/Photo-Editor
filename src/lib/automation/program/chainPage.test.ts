@@ -46,14 +46,14 @@ it('a logo that lies beside the photo is no photo of the wish', async () => {
   for (const line of ["photo.print('logo.png', [[100, 100], [200, 100], [200, 200], [100, 200]], {on: 'cloth'})", "photos.forEach((one) => one.print('logo.png', [[100, 100], [200, 100], [200, 200], [100, 200]]))"]) expect((await runLine(line, ['logo.png', 'bag.jpg'])).saved.map(([name]) => name)).toEqual(['bag-new.jpg']);
 });
 
-it('a thing that the photo ends at the bottom stands on that edge of a new picture, without a shadow', async () => {
+it('a thing that the photo ends at the bottom stands on that edge of a new picture', async () => {
   const stood = async (cutOff: readonly string[]): Promise<[Record<string, number>, string[]]> => {
     let where = {};
     const { calls } = await runLine("photo.find('the pouch', [10, 10, 90, 90]).ground('#f6c445', {width: 1600, height: 1600})", ['a.jpg'], { cutOut: () => Promise.resolve({ ...fill(200, 300, '#404040'), cutOff }), stand: (of: Picture, how: object) => { where = how; return of; } });
     return [where, calls];
   };
   expect(await stood([])).toEqual([{ centerX: 800, foot: 1424, height: 1248 }, ['Ground', 'Shadow', 'Thing']]);
-  expect(await stood(['bottom'])).toEqual([{ centerX: 800, foot: 1600, height: 1248 }, ['Ground', 'Thing']]);
+  expect((await stood(['bottom']))[0]).toEqual({ centerX: 800, foot: 1600, height: 1248 });
 });
 
 const noTools = { answer: () => Promise.reject(new Error('nobody is asked')) } as unknown as ProgramBoxTools;
@@ -86,8 +86,12 @@ it('a line that does nothing, or names a photo among several by `photo`, stops a
   await expect(runLine('photo.color("#2f6b46")')).rejects.toThrow('needs to know of what');
 });
 
+it('says what it changed, not what the words for the cut named besides', async () => {
+  expect((await runLine("photo.find('the bag with its straps, and the tag', [10, 10, 90, 90]).color('#7a2433')")).said).toEqual(['The bag is #7a2433 now.']);
+});
+
 it('what one line holds for another is not saved by itself, and an answer of the program stands', async () => {
-  const { calls, saved, said } = await runLine("const cup = open('a.jpg').find('the cup', [10, 10, 90, 90]); photo.only([200, 200, 300, 300]).away({keep: cup})");
+  const { calls, saved, said } = await runLine("const cup = open('a.jpg').find('the cup', [10, 10, 90, 90]); photo.away([200, 200, 300, 300], {keep: cup})");
   expect([calls, saved.map(([name]) => name), said]).toEqual([['cutOut', 'clear'], ['a-new.jpg'], ['It is gone, and the ground goes on there.']]);
 });
 

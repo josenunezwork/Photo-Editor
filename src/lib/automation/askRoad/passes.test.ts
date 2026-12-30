@@ -254,7 +254,7 @@ it('pays one outline for one thing, also when a program asks for it twice at onc
 
 it('a line that says `away` may clear a place, though the word `clear` stands nowhere in it', async () => {
   const clear = vi.fn<ClearAway>(({ photo }) => Promise.resolve({ ok: true, made: photo, said: 'clear: 1 place', usd: 0 }));
-  await runInPasses("open('a.jpg').only([[5, 5], [40, 6], [22, 40]]).away()", job({ clear }));
+  await runInPasses("open('a.jpg').away([[5, 5], [40, 6], [22, 40]])", job({ clear }));
   expect(clear).toHaveBeenCalledTimes(1);
 });
 

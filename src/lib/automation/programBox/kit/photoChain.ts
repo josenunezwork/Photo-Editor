@@ -35,6 +35,8 @@ const ROUND = 48, FILLS = 0.78, HOW_SOFT = 200;
 const flatOutline = (place: Place): readonly number[] | Outline => (isCircle(place) ? Array.from({ length: ROUND }, (_, n) => [place.cx + place.r * Math.cos(n / ROUND * 2 * Math.PI), place.cy + place.r * Math.sin(n / ROUND * 2 * Math.PI)]) : place);
 const newName = (name: string, isClear: boolean): string => { const [, stem = name, ending = '.jpg'] = /^(.*?)(\.[^./]+)?$/u.exec(name) ?? []; return `${stem}-new${isClear ? '.png' : /^\.(?:png|jpe?g|webp|tiff?)$/iu.test(ending) ? ending : '.jpg'}`; };
 const hasClear = ({ data }: Picture): boolean => { for (let at = 3; at < data.length; at += 4) if (data[at]! < 255) return true; return false; };
+/** 'the jar' of 'the jar with its lid': the rest says where to cut, and need not have changed. */
+const shortly = (what: string): string => what.replace(/\s*(?:,|\bwith\b|\bincluding\b|\band (?:its|their)\b).*$/u, '') || what;
 const sentence = (words: string): string => `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
 const call = <T>(command: Call<T>, ...given: unknown[]): T => (command as unknown as (...all: unknown[]) => T)(...given);
 
@@ -80,7 +82,7 @@ export class Work {
 
   /** The thing that the next steps are for. An outline of one's own instead of a box is taken as it is. */
   find(what: string, place: Place): this {
-    return this.next(async (state) => { const { photo } = state, at = this.inPhoto(photo, place, `find('${what}', place)`); return { ...state, soft: 0, called: what, isOld: false, on: isOutline(at) ? call(this.kit.traced, photo, what, at) : await call(this.kit.cutOut, photo, what, at) }; });
+    return this.next(async (state) => { const { photo } = state, at = this.inPhoto(photo, place, `find('${what}', place)`); return { ...state, soft: 0, called: shortly(what), isOld: false, on: isOutline(at) ? call(this.kit.traced, photo, what, at) : await call(this.kit.cutOut, photo, what, at) }; });
   }
   /** What has this color, in one place or, without one, everywhere. */
   part(color: string, place?: Place): this { return this.next((state) => ({ ...state, soft: 0, isOld: false, called: `what was ${color}`, on: call(this.kit.partOf, state.photo, place === undefined ? null : this.inPhoto(state.photo, place, 'part'), color) })); }
@@ -118,8 +120,9 @@ export class Work {
       const { called, photo, said } = state, { kit } = this, thing = this.cutThing(state, 'ground'), now = [...said, sentence(color === 'transparent' ? `${called ?? 'it'} has no ground any more` : `${called ?? 'it'} is on a plain ground now, ${color}`)];
       if (color !== 'transparent' && width === undefined && height === undefined) return { ...state, said: now, on: thing, isOld: false, photo: call(kit.newGround, photo, thing, color, on === undefined ? {} : { on }) };
       const isSized = width !== undefined || height !== undefined, size = { width: width ?? height ?? photo.width, height: height ?? width ?? photo.height }, at = isSized ? this.stood(thing, size) : thing, doc = call(kit.newFile, size);
-      // What the photo ends at the bottom has its foot outside: no shadow of it can be seen.
-      if (color !== 'transparent') { doc.add(call(kit.fill, size.width, size.height, color), { name: 'Ground' }); if (on !== false && (on === 'wall' || !thing.cutOff?.includes('bottom'))) doc.add(call(kit.shadow, at, on === undefined ? {} : { on }), { name: 'Shadow' }); }
+      // What the photo ends at the bottom has its foot outside: it lies there, with a soft edge of shade all around.
+      const under = on ?? (thing.cutOff?.includes('bottom') ? 'wall' : 'floor');
+      if (color !== 'transparent') { doc.add(call(kit.fill, size.width, size.height, color), { name: 'Ground' }); if (under) doc.add(call(kit.shadow, at, { on: under }), { name: 'Shadow' }); }
       doc.add(at, { name: 'Thing' });
       return { ...state, said: now, on: at, isOld: false, photo: doc.draw() };
     });
@@ -130,11 +133,14 @@ export class Work {
     const tall = Math.round(ends('top') && ends('bottom') ? height : ends('left') && ends('right') ? width / shape : Math.min(FILLS * height, call(this.kit.tallest, thing), FILLS * width / shape)), wide = tall * shape;
     return call(this.kit.stand, thing, { centerX: Math.round(ends('left') ? wide / 2 : ends('right') ? width - wide / 2 : width / 2), foot: ends('bottom') ? height : ends('top') ? tall : Math.round((height + tall) / 2), height: tall });
   }
-  away(how: { readonly keep?: Many<Stays> } = {}): this {
-    const { keep } = this.held(how);
+  /** `where`: a place or a list of places; without one, what the line is for. */
+  away(where?: Many<Place>, how: { readonly keep?: Many<Stays> } = {}): this {
+    if (where && !Array.isArray(where) && !isPlace(where)) return this.away(undefined, where as typeof how);
+    const { keep } = this.held(how), places = where === undefined ? null : isPlace(where) ? [where] : [where].flat() as readonly Place[];
     return this.makes('it is gone, and the ground goes on there', async ({ on, photo }) => {
-      if (!on) throw new Error('away needs to know what goes: photo.only([[x, y], [x, y], …]).away(), an outline close around it and its shadow.');
-      return call(this.kit.clear, photo, on, await this.stays(photo, keep, false));
+      const goes = places ? places.map((one) => this.inPhoto(photo, one, 'away(place)')) : on;
+      if (!goes) throw new Error('away needs to know what goes: photo.away([[x, y], [x, y], …]), an outline close around it and its shadow, or a list of places.');
+      return call(this.kit.clear, photo, goes, await this.stays(photo, keep, false));
     });
   }
   print(logo: string, corners: Outline, how: { readonly keep?: Many<Stays>; readonly [name: string]: unknown } = {}): this {
