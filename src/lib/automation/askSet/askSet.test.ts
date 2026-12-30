@@ -122,22 +122,6 @@ describe('one sentence for a whole set', () => {
     expect((await runSet({ ...job, files: files.slice(0, 3) }, 'page', { ...ports, look }, on())).rows[0]).toMatchObject({ state: 'good', kept: '1.jpg.own.jpg' });
     expect(looks).toEqual(['1.jpg 2.jpg 3.jpg', '1.jpg', '1.jpg again']);
   });
-  it('makes nothing of a new cut that has a fault again', async () => {
-    const own = ({ for: what }: SetAsk): string | undefined => (what === 'own' ? '{"box": [1, 1, 7, 7]}' : undefined), few = { ...job, files: files.slice(0, 3) }, { ports, ran } = desk({ ask: own }), looks: boolean[] = [];
-    const look: SetPorts['look'] = (all, _signal, isAgain = false) => Promise.resolve(all.map(({ name, own: how }) => { if (how) looks.push(isAgain); return { wrong: name === '1.jpg' && (!how || isAgain) ? 'the handle is missing' : null, isMended: false }; }));
-    const { rows } = await runSet(few, 'page', { ...ports, look }, on());
-    expect(looks).toEqual([false, true]); expect([...ran].sort()).toEqual(['1.jpg', '2.jpg', '3.jpg']); expect(rows[0]).toMatchObject({ state: 'check', kept: '1.jpg.jpg' });
-  });
-  it('gives a photo its second try while others are still made', async () => {
-    const own = ({ for: what }: SetAsk): string | undefined => (what === 'own' ? '{"box": [1, 1, 7, 7]}' : undefined), { ports } = desk({ ask: own }), order: string[] = [];
-    let goOn: () => void = () => undefined;
-    const second = new Promise<void>((resolve) => { goOn = resolve; });
-    // The last photo comes only when the first one has had its second try: whoever waits for all of them first never ends.
-    const run: SetPorts['run'] = async (...all) => { const [, name, { own: how }] = all; if (name === '5.jpg') await second; order.push(`${name}${how ? ' again' : ''}`); if (how) goOn(); return ports.run(...all); };
-    const look: SetPorts['look'] = (all) => Promise.resolve(all.map(({ name, own: how }) => ({ wrong: name === '1.jpg' && !how ? 'the handle is missing' : null, isMended: false })));
-    const { rows } = await runSet(job, 'page', { ...ports, look, run }, on());
-    expect(order.at(-1)).toBe('5.jpg'); expect(order).toContain('1.jpg again'); expect(rows.map(({ state }) => state)).toEqual(['good', 'good', 'good', 'good', 'good']);
-  });
   it('asks for no other program and keeps no fault when only the Mac was too busy', async () => {
     const busy = desk({ run: () => Promise.resolve({ made: null, why: 'too busy', isProgram: false, isMac: true }) });
     await expect(runSet(job, 'page', busy.ports, on())).rejects.toThrow('too busy');

@@ -185,19 +185,17 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
 
   /** What the cuts say against themselves goes to the eyes: they see whether it is so. */
   const unsure = (some: readonly string[]): string => { const all = some.flatMap((name, n) => { const { doubt } = known.get(name)!; return doubt ? [`${(n + 1).toString()}: ${doubt}`] : []; }); return all.length ? ` A program is not sure of these cuts, so look there closely: ${all.join('; ')}.` : ''; };
-  const look = async (some: readonly string[], out: Map<string, Seen>, from: typeof made): Promise<void> => {
-      const shown = await Promise.all(some.map(async (name): Promise<readonly [Pixels, Pixels, Pixels]> => { const { kept } = from.get(name)!.made; return [await ports.small({ name }, OWN_EDGE), await ports.small({ aloneIn: kept }, OWN_EDGE), await ports.small({ kept }, OWN_EDGE)]; }));
+  const look = async (some: readonly string[], out: Map<string, Seen>): Promise<void> => {
+      const shown = await Promise.all(some.map(async (name): Promise<readonly [Pixels, Pixels, Pixels]> => { const { kept } = made.get(name)!.made; return [await ports.small({ name }, OWN_EDGE), await ports.small({ aloneIn: kept }, OWN_EDGE), await ports.small({ kept }, OWN_EDGE)]; }));
       const said = await asked({ for: 'look', page: LOOK_PAGE, words: `The sheet shows ${countNoun(some.length, 'row')}. The products: ${some.map((name, n) => `${(n + 1).toString()}: ${sorted.get(name)!.what}`).join('; ')}.${unsure(some)} Is each right one right?`, pictures: [looksSheet(shown)] }, seenIn, ({ size }) => size === 0);
       // Nobody has seen it, so nobody says that it is right.
       for (const [n, name] of some.entries()) out.set(name, said.get(n + 1) ?? { ok: false, see: 'nobody has looked at it', bad: 1 });
   };
-  /** One sheet, and what else is known of its cuts. */
-  const sheet = async (some: readonly string[], out: Map<string, Seen>, from: typeof made): Promise<void> => {
-    await asking(() => look(some, out, from));
+  const withFlaws = async (names: readonly string[], out: Map<string, Seen>): Promise<void> => {
     // The close look saw nothing where the sheet of three has a fault: it may be the one of the row beside it, so that one is shown alone.
-    if (some.length > 1) await Promise.all(some.filter((name) => !out.get(name)!.ok && flaws.get(name) === null).map((name) => asking(() => look([name], out, from))));
+    await Promise.all(names.filter((name) => names.length > 1 && !out.get(name)!.ok && flaws.get(name) === null).map((name) => asking(() => look([name], out))));
     // What the close look at the cut has found stays, also where this one, three to a sheet, does not see it.
-    for (const name of some) { const flaw = flaws.get(name); if (flaw && out.get(name)!.bad < 2) out.set(name, { ok: false, see: flaw, bad: 2 }); }
+    for (const [name, one] of out) { const flaw = flaws.get(name); if (flaw && one.bad < 2) out.set(name, { ok: false, see: flaw, bad: 2 }); }
   };
   const oddOnes = (): Map<string, string> => {
     const all = [...made].flatMap(([name, { made: { facts } }]) => (facts ? [[name, facts] as const] : [])), usual = all.length ? usualOf(all.map(([, facts]) => facts)) : null, out = new Map<string, string>();
@@ -205,61 +203,67 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
     for (const [name, { made: { facts } }] of made) if (!facts) out.set(name, 'the product is not where it should be');
     return out;
   };
-  // One more try, each with its own small change. The program and its numbers stay, so nothing that comes out right here is off from the set.
-  // Each goes its own way as soon as it is known to be wrong, while others are still made; what comes of it counts only when all are made.
-  const seen = new Map<string, Seen>(), seenAgain = new Map<string, Seen>(), remade: typeof made = new Map(), firstOwns = new Map(owns), firstKnown = new Map<string, PhotoFacts>(), second = new Map<string, string>(), mends: Promise<void>[] = [], inHand = places(cutsAtOnce);
-  const making = <T>(work: () => Promise<T>): Promise<T> => inHand(() => orAllEnd(work));
-  /** The first try stands again, with what its own cut says against itself. */
-  const back = (name: string): void => { const was = firstOwns.get(name); if (was) owns.set(name, was); else owns.delete(name); known.set(name, firstKnown.get(name)!); };
-  const mendOne = async (name: string, why: string): Promise<void> => {
-    const said = await (early.get(name) ?? asking(() => askOwn(name, why)));
-    if (!said || !('own' in said)) { if (!made.has(name)) leave.set(name, said?.leave ?? why); return; }
-    // A box for one thing among others stays until another one is given; that one gets room around it, or it would come to the same.
-    const was = firstOwns.get(name), own = said.own.box ? said.own : { ...was, ...said.own }, isNewCut = Boolean((own.box && own.box !== was?.box) || (own.even && !was?.even) || (own.solid && !was?.solid));
-    // Where the look at the cut names a fault, nothing that is made of it can come out better than what is there: it is neither made nor asked about.
-    const isInVain = (): boolean => Boolean(flaws.get(name)) && made.has(name) && (seen.get(name)?.bad ?? 3) < 3;
-    if (!isNewCut && isInVain()) return;
-    owns.set(name, own); firstKnown.set(name, known.get(name)!);
-    if (isCutAnew(own)) {
-      const now = await making(() => ports.know(name, own, signal));
-      if (isUncut(now.not)) { second.set(name, whyNot(now.not, now.sides)); back(name); return; }
-      const { doubt: _before, isMended: _was, ...rest } = known.get(name)!;
-      known.set(name, { ...rest, ...(now.doubt ? { doubt: now.doubt } : {}), ...(now.isMended ? { isMended: now.isMended } : {}) });
-    }
-    // Only another cut can be without the fault that was seen: the same one, asked about again, is right by luck alone. For the same reason a new one has to pass twice.
-    if (isNewCut) { await lookAtCuts([name]); if (flaws.get(name) === null) await lookAtCuts([name], true); }
-    if (isInVain()) { back(name); return; }
-    const one = await making(() => run(program, name));
-    if (!one.made) { second.set(name, one.why); back(name); return; }
-    remade.set(name, one);
-    await sheet([name], seenAgain, remade);
-  };
-  const mend = (name: string, why: string): void => { toMend.set(name, why); const work = mendOne(name, why); work.catch((error: unknown) => { all.broke ??= { by: error }; }); mends.push(work); };
-  for (const [name, why] of [...toMend]) mend(name, why);
-  const looking = partsInOrder(ready, ON_LOOK, (name) => made.has(name), async (some) => {
-    await sheet(some, seen, made);
-    for (const name of some) { const { bad, ok, see } = seen.get(name)!; if (!ok && bad >= 2) mend(name, see); }
-  });
+  const seen = new Map<string, Seen>(), looking = partsInOrder(ready, ON_LOOK, (name) => made.has(name), (some) => asking(() => look(some, seen)));
   let done = 0;
-  await Promise.all(ready.map(async (name) => {
+  await cutting(ready, async (name) => {
     // A mended cut is another picture.
     await looked.get(name);
-    const one = await making(() => run(program, name));
+    const one = await run(program, name);
     done += 1;
-    if (one.made) { made.set(name, one); tell({ kind: 'made', name, done, of: ready.length }); } else if (one.isProgram) mend(name, 'nothing came out'); else leave.set(name, one.why);
+    if (one.made) { made.set(name, one); tell({ kind: 'made', name, done, of: ready.length }); } else if (one.isProgram) toMend.set(name, 'nothing came out'); else leave.set(name, one.why);
     looking.ready(name);
-  }));
+  });
   await looking.all();
-  for (const [name, why] of oddOnes()) if (!toMend.has(name)) mend(name, why);
-  for (const [name, why] of toMend) tell({ kind: 'again', name, why });
-  await Promise.all(mends);
+  await withFlaws(ready.filter((name) => made.has(name)), seen);
+  const odd = oddOnes();
+  for (const [name, { bad, ok, see }] of seen) if (!ok && bad >= 2) toMend.set(name, see);
+  for (const [name, why] of odd) if (!toMend.has(name)) toMend.set(name, why);
   goesOn();
-  for (const [name, one] of remade) {
-    const now = seenAgain.get(name)!, before = seen.get(name);
-    // The one with less wrong counts, not the newer one.
-    if (made.has(name) && before && now.bad >= before.bad && !now.ok) back(name); else { made.set(name, one); seen.set(name, now); }
-  }
+
+  // One more try, each with its own small change. The program and its numbers stay, so nothing that comes out right here is off from the set.
+  const again: string[] = [], first = new Map(made), firstOwns = new Map(owns), firstKnown = new Map(known);
+  /** The first try stands again, with what its own cut says against itself. */
+  const back = (name: string): void => { const was = firstOwns.get(name); if (was) owns.set(name, was); else owns.delete(name); known.set(name, firstKnown.get(name)!); };
+  const isNewCut = (name: string, { box, even, solid }: Own): boolean => { const was = firstOwns.get(name); return Boolean((box && box !== was?.box) || (even && !was?.even) || (solid && !was?.solid)); };
+  await Promise.all([...toMend].map(async ([name, why]) => {
+    const said = await (early.get(name) ?? asking(() => askOwn(name, why)));
+    // A box for one thing among others stays until another one is given; that one gets room around it, or it would come to the same.
+    if (said && 'own' in said) {
+      const own = said.own.box ? said.own : { ...owns.get(name), ...said.own };
+      // Where the look at the cut has named the fault and the cut stays, nothing that is made of it can come out better: it is neither made nor asked about again.
+      if (!isNewCut(name, own) && flaws.get(name) && made.has(name) && (seen.get(name)?.bad ?? 3) < 3) return;
+      owns.set(name, own); again.push(name); tell({ kind: 'again', name, why });
+      return;
+    }
+    if (!made.has(name)) leave.set(name, said?.leave ?? why);
+  }));
+  const second = new Map<string, string>(), isLeft = (name: string): boolean => again.includes(name) && !second.has(name);
+  await cutting(files.filter(isLeft), async (name) => {
+    const own = owns.get(name)!;
+    if (!isCutAnew(own)) return;
+    const now = await ports.know(name, own, signal);
+    if (isUncut(now.not)) { second.set(name, whyNot(now.not, now.sides)); back(name); return; }
+    const { doubt: _before, isMended: _was, ...rest } = known.get(name)!;
+    known.set(name, { ...rest, ...(now.doubt ? { doubt: now.doubt } : {}), ...(now.isMended ? { isMended: now.isMended } : {}) });
+  });
+  const recut = files.filter(isLeft);
+  // Only another cut can be without the fault that was seen: the same one, asked about again, is right by luck alone. For the same reason a new one has to pass twice.
+  const recutNow = recut.filter((name) => isNewCut(name, owns.get(name)!));
+  await lookAtCuts(recutNow);
+  await Promise.all(recutNow.filter((name) => flaws.get(name) === null).map((name) => lookAtCuts([name], true)));
+  await cutting(recut, async (name) => {
+    const one = await run(program, name);
+    if (one.made) made.set(name, one); else { second.set(name, one.why); back(name); }
+  });
+  const redone = recut.filter(isLeft), seenAgain = new Map<string, Seen>();
+  await Promise.all(inParts(redone, ON_LOOK).map((some) => asking(() => look(some, seenAgain))));
+  await withFlaws(redone, seenAgain);
   const oddNow = oddOnes();
+  for (const name of redone) {
+    const now = seenAgain.get(name)!, before = seen.get(name), was = first.get(name);
+    // The one with less wrong counts, not the newer one.
+    if (was && before && now.bad >= before.bad && !now.ok) { made.set(name, was); back(name); } else seen.set(name, now);
+  }
 
   const rows = files.map((name): SetRow => {
     const run = made.get(name), one = run?.made ?? null, row = { name, before: known.get(name)!.facts, own: owns.get(name) ?? null }, view = seen.get(name);
