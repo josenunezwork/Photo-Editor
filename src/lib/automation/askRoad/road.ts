@@ -10,7 +10,7 @@ import { gainOf } from '@/lib/automation/askLook/better';
 import { lastLook } from '@/lib/automation/askLook/edges';
 import { lookAt, type Finished, type Looked } from '@/lib/automation/askLook/look';
 import { mendedAt } from '@/lib/automation/askLook/mended';
-import { pairOf } from '@/lib/automation/askLook/pairs';
+import { pairOf, placeAt } from '@/lib/automation/askLook/pairs';
 import { signsOf as measuredIn } from '@/lib/automation/askLook/signs';
 import { breakerFor } from '@/lib/automation/crafts/providerBreaker';
 import type { Look } from '@/lib/automation/program/programLook';
@@ -23,6 +23,7 @@ import { signForPerson, signsOf } from '@/lib/automation/programBox/seenWords';
 import type { ToolPorts } from './contract';
 import { finishedIn, MOST_LOOKED_AT, standingIn, tooSmall } from './finishedIn';
 import { cardOf, newMemory, NotDrawnYet, runInPasses, type Memory, type PassJob } from './passes';
+import { thingsOf, unaskedIn } from './unasked';
 
 export interface RoadJob extends Omit<PassJob, 'memory' | 'standsBy'> {
   /** Of an earlier sentence about the same files: what was done then is not done again. */
@@ -121,7 +122,7 @@ async function sentBack(seen: readonly { readonly finished: Finished; readonly l
       'It ran to its end, but it does not reach the person yet. Somebody who did not make it looked at the result, whole and close, and says that the person would send it back:',
       ...bad.flatMap(({ looked: { doubts, name } }) => doubts!.map(({ place, why }) => `- ${name}${place ? `, inside ${said(place.box)} of its own pixels` : ''}: ${why}`)),
       `What the photo tools did:\n${cardOf(memory)}`,
-      'Look yourself, find what caused it and cure the cause. What imagine drew wrong: change its words, for the same words give the same picture again; or mend that one place of its picture with a second imagine and `at`. An edge: the words or the box of cutOut. A place, a size, a shadow, lettering: your own numbers. Leave the words and boxes of what was right as they are.',
+      'Look yourself, find what caused it and cure the cause. What imagine drew wrong: change its words, for the same words give the same picture again; or mend that one place of its picture with a second imagine and `at`. An edge: the words or the box of cutOut. A place, a size, a shadow, lettering: your own numbers. What nobody asked for goes back to how the photo has it: `newGround`, or `stand(thing)` without numbers. Leave the words and boxes of what was right as they are.',
     ].join('\n'),
     pictures: await Promise.all(shown.map(async ({ pixels, shows }) => ({ jpeg: await jpeg(pixels), width: pixels.width, height: pixels.height, shows }))),
   };
@@ -163,8 +164,8 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
         if (glanced && !isMade) { isPlain = outcome.answer !== null && gear === 'never' && !told.length; return glanced; }
         const finished = await finishedIn({ ...shown, results: [...shown.results.filter(isTold), ...shown.results.filter((one) => !isTold(one))] }, files, photo, lists);
         if (glanced && !told.length && !judged.length && !finished.some(({ before, now }) => measuredIn(before, now).length)) { isPlain = gear === 'never'; return glanced; }
-        const given = (await Promise.all(files.map(photo))).filter((one) => one !== null), seen = await Promise.all(finished.map(async (one) => {
-          const looked = await lastLook(wish, one, lookAt(wish, { ...one, known: [one.known, ...told.filter((sign) => sign.includes(one.name))].filter(Boolean).join('\n') }, look), finished.length, look, decide), small = tooSmall(one.now, given, wish), signs = [...(small ? [small] : []), ...standingIn(outcome.printed, one.name)].map((why) => ({ place: null, why }));
+        const photos = await Promise.all(files.map(photo)), given = photos.filter((one) => one !== null), alone = given.length === 1 ? { photo: given[0]!, ...thingsOf(memory, files[photos.findIndex((one) => one !== null)]!, given[0]!) } : null, seen = await Promise.all(finished.map(async (one) => {
+          const looked = await lastLook(wish, one, lookAt(wish, { ...one, known: [one.known, ...told.filter((sign) => sign.includes(one.name))].filter(Boolean).join('\n') }, look), finished.length, look, decide), small = tooSmall(one.now, given, wish), signs = [...[...(small ? [small] : []), ...standingIn(outcome.printed, one.name)].map((why) => ({ place: null, why })), ...(alone ? unaskedIn(wish, alone.photo, one.now, { ...alone, laid: one.laid }) : []).map(({ box, why }) => ({ place: box && placeAt(alone!.photo, one.now, box), why }))];
           // A layer lies on the photo, and only the picture of both was looked at: there is nothing to put back.
           const own = outcome.results.find((result) => result.kind === 'picture' && !result.packed && !result.laid?.length && result.name === one.name), after = own ? await mendedAt(wish, one, looked, given, decide) : { looked, now: one.now }, { doubts } = after.looked;
           return { finished: { ...one, now: after.now }, own: after.now === one.now ? null : own, looked: signs.length ? { ...after.looked, doubts: [...signs, ...doubts ?? []] } : after.looked };

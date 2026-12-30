@@ -40,16 +40,16 @@ function seenBox({ data, height, width }: Picture): Box {
   return right ? { left, top, right, bottom } : { left: 0, top: 0, right: width, bottom: height };
 }
 
-export interface Place { readonly centerX: number; readonly foot: number; readonly width?: number; readonly height?: number }
+export interface Place { readonly centerX?: number; readonly foot?: number; readonly width?: number; readonly height?: number }
 /** How tall it may stand and be sharp still. */
 export function tallest(thing: Named): number {
   const all = cut(checkedPicture(thing), inkBox(thing)), { bottom, top } = seenBox(all);
   return Math.max(1, Math.floor((bottom - top) * MOST_ENLARGED));
 }
 
-/** As tall (or as wide) as you say, its lowest point on y = foot. */
-export function stand(thing: Named, { centerX, foot, height, width }: Place): Named {
-  const place = '`stand(thing, {centerX, foot, height})`: ', all = cut(checkedPicture(thing), inkBox(thing)), seen = seenBox(all), wide = seen.right - seen.left, called = `“${thing.name ?? 'It'}”`;
+/** As tall (or as wide) as you say, its lowest point on y = foot. What is not said stays as it is. */
+export function stand(thing: Named, how: Place = {}): Named {
+  const place = '`stand(thing, {centerX, foot, height})`: ', all = cut(checkedPicture(thing), inkBox(thing)), seen = seenBox(all), wide = seen.right - seen.left, called = `“${thing.name ?? 'It'}”`, { centerX = all.left + (seen.left + seen.right) / 2, foot = all.top + lowest(all), height, width } = how;
   inRange(centerX, -30_000, 30_000, `${place}centerX`); inRange(foot, -30_000, 30_000, `${place}foot`);
   if (height !== undefined) inRange(height, 1, 30_000, `${place}height`); else if (width !== undefined) inRange(width, 1, 30_000, `${place}width`);
   const by = height !== undefined ? height / (seen.bottom - seen.top) : width !== undefined ? width / wide : 1;

@@ -10,7 +10,9 @@ interface Names {
   newFile(size: { width: number; height: number }): Doc;
   turn(picture: Picture, degrees: number, how?: { level?: boolean }): Picture;
   cut(picture: Picture, place: readonly number[]): Picture;
-  stand(thing: Picture, how: { centerX: number; foot: number; height?: number }): Picture;
+  stand(thing: Picture, how?: { centerX?: number; foot?: number; height?: number }): Picture;
+  newGround(photo: Picture, things: Picture | readonly Picture[], color: string, how?: { on?: 'wall' | false }): Picture;
+  traced(photo: Picture, name: string, points: readonly (readonly [number, number])[]): Picture;
   tallest(thing: Picture): number;
   shadow(thing: Picture, how?: { on?: 'wall' }): Picture;
   arrange(things: readonly Picture[], how: Record<string, unknown>): Picture[];
@@ -214,4 +216,24 @@ it('enlarges past 1.3 times with edges as sharp as the plain way has at 1.3, upr
   const plain = stand(step, { centerX: 300, foot: 400, height: 208 }), large = stand(step, { centerX: 300, foot: 400, height: 256 });
   expect([large.width, large.height, soft(large) <= soft(plain)]).toEqual([256, 256, true]);
   expect([near(pixel(large, 200, 60), [220, 220, 220], 6), near(pixel(large, 200, 200), [220, 160, 160], 6), pixel(large, 128, 128)[3]]).toEqual([true, true, 255]);
+});
+
+it('puts a new ground behind a thing that keeps its size, its place and its pixels, also at the edge of the photo', () => {
+  const photo = painted(400, 300, (x) => [90 + x % 7, 80, 70, 1]), jar = painted(80, 120, (x, y) => [150 + x % 9, 40 + y % 5, 30, 1], { left: 60, top: 100 }), cutOff = { ...painted(50, 90, () => [20, 60, 90, 1], { left: 350, top: 210 }), cutOff: ['right', 'bottom'] };
+  const now = kit().newGround(photo, [jar, cutOff], '#f0f0ee');
+  expect([now.width, now.height, pixel(now, 60, 100), pixel(now, 139, 219), pixel(now, 399, 299), pixel(now, 5, 5)]).toEqual([400, 300, pixel(jar, 0, 0), pixel(jar, 79, 119), [20, 60, 90, 255], [240, 240, 238, 255]]);
+  expect(pixel(now, 100, 224)[0]).toBeLessThan(225);
+  expect(pixel(kit().newGround(photo, jar, '#f0f0ee', { on: false }), 100, 224)).toEqual([240, 240, 238, 255]);
+  expect(() => kit().newGround(photo, { ...jar, left: 390 }, '#f0f0ee')).toThrow(/does not lie in that photo/u);
+});
+
+it('leaves a thing where and as large as it is when no number is given', () => {
+  const { height, left, top, width } = kit().stand(painted(80, 120, () => [150, 40, 30, 1], { left: 60, top: 100 }));
+  expect([left, top, width, height]).toEqual([60, 100, 80, 120]);
+});
+
+it('finds the edge of a thing near an outline that is a few pixels off', () => {
+  const photo = painted(300, 300, (x, y) => (Math.hypot(x - 150, y - 150) < 80 ? [190 + (x + y) % 5, 150, 60, 1] : [120, 80, 70 + x % 4, 1])), points = Array.from({ length: 24 }, (_, n): readonly [number, number] => { const by = n / 24 * Math.PI * 2, far = 80 + (n % 2 ? 2 : -2); return [150 + Math.cos(by) * far, 150 + Math.sin(by) * far]; });
+  const one = kit().traced(photo, 'the disk', points), wrong = one.data.filter((_, at) => at % 4 === 3).reduce((sum, cover, p) => { const x = p % one.width + one.left, y = Math.floor(p / one.width) + one.top, far = Math.hypot(x - 150, y - 150); return sum + Number(far < 78.5 ? cover < 200 : far > 81.5 && cover > 55); }, 0);
+  expect([Math.abs(one.width - 160) <= 4, wrong < 40]).toEqual([true, true]);
 });

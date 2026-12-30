@@ -13,6 +13,7 @@ import { isRecord } from '@/lib/guards';
 
 import { boughtIn, mayBeOne, type BoughtOutline } from './boughtOutlines';
 import type { CutOut, Imagine, Thing, Tooled, ToolPorts } from './contract';
+import { freeFirst } from './freeFirst';
 
 /** Runs of one program: cut-outs, a drawing, one on top of it, the result, and one more. */
 export const MOST_PASSES = 5;
@@ -246,6 +247,8 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
         const { box: { left, top }, cutOff, foot, pixels } = before.made.thing;
         return { header: { left, top, width: pixels.width, height: pixels.height, foot, cutOff, step: key }, data: bytesOf(pixels) };
       }
+      const free = tool === 'imagine' && !before && 'file' in of ? freeFirst(wish, program, job.memory, of.file) : null;
+      if (free !== null) return { header: { refused: free } };
       const step: Step = before ?? { key, tool, words, of: main.said, from: [...new Set([main, ...others, ...kept].flatMap((one) => one!.from))], at: box, state: 'noted', made: null, said: '', usd: 0, ms: 0 };
       steps.set(key, step);
       if (!before) onStep?.(step);
