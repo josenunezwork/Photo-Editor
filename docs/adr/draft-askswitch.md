@@ -8,7 +8,8 @@ Status: draft. Lane askswitch, 29 December 2026. The owner's words of that day: 
 - The main process keeps the choice in `new-ask.json` in the app's data folder and asks it before it opens the box.
 - Whoever never chose gets the default, `NEW_ASK_BY_DEFAULT` in `desktop/src/newAskChoice.ts`. Whoever chose off stays off when the
   default changes. A file that cannot be read counts as off, because it may have said so.
-- Before the first use one card says what is new. While it stands there no photo is read and no model or engine is asked.
+- Before the first use one card says what is new. While it stands there no photo is read
+  for it and no model is asked. With the setting on, Ask does ask the engine on this Mac whether it has a Claude; nothing leaves the Mac for that.
 
 ## What still may not happen
 - No agent, recipe, MCP tool or command line can turn it on or press Send: there is no command id.
