@@ -36,6 +36,12 @@ async function each<T, R>(all: readonly T[], most: number, work: (one: T, at: nu
   await Promise.all(Array.from({ length: Math.min(most, all.length) }, async () => { for (;;) { const at = next; next += 1; if (at >= all.length) return; try { out[at] = await work(all[at]!, at); } catch (error) { next = all.length; throw error; } } }));
   return out;
 }
+/** At most so many at once, in the order in which they come. */
+function turns(most: number): <T>(work: () => Promise<T>) => Promise<T> {
+  const free: (() => void)[] = [];
+  let going = 0;
+  return async (work) => { if (going >= most) await new Promise<void>((next) => { free.push(next); }); else going += 1; try { return await work(); } finally { const next = free.shift(); if (next) next(); else going -= 1; } };
+}
 const inParts = <T>(all: readonly T[], most: number): T[][] => Array.from({ length: Math.ceil(all.length / most) }, (_, n) => all.slice(n * most, (n + 1) * most));
 const bytesOf = (text: string): Uint8Array => new TextEncoder().encode(text);
 
@@ -47,7 +53,12 @@ function isFoundAt({ facts, height, not, width }: PhotoFacts, box: Box): boolean
   return both > (size(one) + size(box) - both) * 0.75;
 }
 
-export async function runSet({ files, lists, words }: SetJob, page: string, ports: SetPorts, signal: AbortSignal, tell: (event: SetEvent) => void = () => undefined): Promise<SetEnd> {
+export async function runSet(job: SetJob, page: string, ports: SetPorts, signal: AbortSignal, tell: (event: SetEvent) => void = () => undefined): Promise<SetEnd> {
+  const over = new AbortController();
+  // Whatever ends it, no look that still waits for its turn is asked and paid for.
+  try { return await setOf(job, page, ports, signal, tell, over.signal); } finally { over.abort(); }
+}
+async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPorts, signal: AbortSignal, tell: (event: SetEvent) => void, over: AbortSignal): Promise<SetEnd> {
   const goesOn = (): void => { if (signal.aborted) throw new SetError('cancelled', 'Stopped.'); };
   const known = new Map<string, PhotoFacts>(), sorted = new Map<string, Sorted>(), leave = new Map<string, string>(), owns = new Map<string, Own>();
   /** An answer that nobody can read is asked for once more; the words are kind and the form is not. */
@@ -57,18 +68,38 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
     goesOn();
     return read(await ports.ask({ ...ask, words: `${ask.words}\n\nAnswer with the JSON alone: no other word before or after it.` }, signal));
   };
-  let cuts = 0;
-  for (const one of await each(files, CUTS_AT_ONCE, async (name) => { goesOn(); const now = await ports.know(name, {}, signal); cuts += 1; tell({ kind: 'cut', done: cuts, of: files.length }); return now; })) known.set(one.name, one);
-  const readable = files.filter((name) => known.get(name)!.not !== 'unread');
-  for (const name of files) if (known.get(name)!.not === 'unread') leave.set(name, whyNot('unread'));
-
-  await each(inParts(readable, ON_SORT), AT_ONCE, async (names) => {
-    goesOn();
+  /** What a close look at each cut found plainly wrong with it. */
+  const flaws = new Map<string, string | null>(), inTurn = turns(AT_ONCE - 1), looks: Promise<void>[] = [];
+  const isStopped = (): void => { goesOn(); over.throwIfAborted(); }, lookAtCuts = (names: readonly string[]): Promise<unknown> => Promise.all(names.map((name) => inTurn(async () => {
+    isStopped();
+    const { isMended, wrong } = await ports.look(name, owns.get(name) ?? null, sorted.get(name)!.what, signal);
+    flaws.set(name, wrong);
+    if (isMended) { const { doubt: _settled, ...rest } = known.get(name)!; known.set(name, { ...rest, isMended }); }
+  })));
+  const fits = (name: string): boolean => { const { not } = known.get(name)!; return not === null || not === 'text'; };
+  const sort = async (names: readonly string[]): Promise<void> => {
+    isStopped();
+    if (!names.length) return;
     const sheet = photosSheet(await Promise.all(names.map((name) => ports.small({ name }, 250))));
     const said = await asked({ for: 'sort', page: SORT_PAGE, words: `The sheet shows ${countNoun(names.length, 'photo')}, numbered 1 to ${names.length.toString()}. What is each?`, pictures: [sheet] }, sortedIn, ({ size }) => size === 0);
     // One that got no answer is taken for what the device says it is.
     for (const [n, name] of names.entries()) sorted.set(name, said.get(n + 1) ?? { is: 'product', what: 'the product', lies: false, box: null });
+  };
+  // Cutting out keeps the Mac busy and asking does not: a sheet is sorted as soon as its photos are cut out, and its cuts are looked at while the next ones are made.
+  let cuts = 0;
+  const cutting = new Map<string, Promise<void>>(), isCut = new Map<string, () => void>();
+  for (const name of files) cutting.set(name, new Promise((resolve) => { isCut.set(name, resolve); }));
+  const sorting = inParts(files, ON_SORT).map(async (names) => {
+    await Promise.all(names.map((name) => cutting.get(name)));
+    const some = names.filter((name) => known.get(name)!.not !== 'unread');
+    await sort(some);
+    looks.push(lookAtCuts(some.filter((name) => sorted.get(name)!.is === 'product' && fits(name))).then(() => undefined));
+    looks.at(-1)!.catch(() => undefined);
   });
+  const cutAll = each(files, CUTS_AT_ONCE, async (name) => { isStopped(); known.set(name, await ports.know(name, {}, signal)); cuts += 1; tell({ kind: 'cut', done: cuts, of: files.length }); isCut.get(name)!(); });
+  await Promise.all([cutAll, ...sorting]);
+  const readable = files.filter((name) => known.get(name)!.not !== 'unread');
+  for (const name of files) if (known.get(name)!.not === 'unread') leave.set(name, whyNot('unread'));
   goesOn();
 
   const made = new Map<string, Extract<RunOne, { made: object }>>();
@@ -113,12 +144,8 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
     return one;
   };
 
-  /** What a close look at each cut found plainly wrong with it. */
-  const flaws = new Map<string, string | null>(), isOver = new AbortController();
-  // One place is left for the writer of the program.
-  const lookAtCuts = async (names: readonly string[]): Promise<void> => { await each(names, AT_ONCE - 1, async (name) => { goesOn(); isOver.signal.throwIfAborted(); const { isMended, wrong } = await ports.look(name, owns.get(name) ?? null, sorted.get(name)!.what, signal); flaws.set(name, wrong); if (isMended) { const { doubt: _settled, ...rest } = known.get(name)!; known.set(name, { ...rest, isMended }); } }); };
-  // While the program is written: so the set hardly takes longer. One that ends without a program asks no further.
-  const lookedAtCuts = lookAtCuts(ready);
+  // Those with a box of their own are looked at now, beside the writing of the program.
+  const lookedAtCuts = Promise.all([...looks, lookAtCuts(ready.filter((name) => sorted.get(name)!.is === 'amid'))]);
   lookedAtCuts.catch(() => undefined);
 
   const about = setAbout(words, files.map((name) => ({ ...known.get(name)!, not: ready.includes(name) ? null : 'look' as const })), ready.filter((name) => sorted.get(name)!.lies).length, three, lists);
@@ -141,7 +168,7 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
       earlier = `\n\n## The program you wrote before\n\`\`\`js\n${program}\n\`\`\`\nIt stopped: ${wrong}\nWrite the whole program anew.`;
     }
   };
-  const program = await written().catch((error: unknown) => { isOver.abort(); throw error; });
+  const program = await written();
   tell({ kind: 'wrote', three });
 
   await lookedAtCuts;
