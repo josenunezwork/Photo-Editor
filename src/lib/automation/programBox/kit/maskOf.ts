@@ -143,7 +143,7 @@ export function maskOf(photo: Picture, what?: unknown): Mask {
   if (Array.isArray(what)) {
     if (what.length === 4 && what.every((one) => Number.isFinite(one))) { const [left, top, right, bottom] = (what as number[]).map(Math.round); return new Mask(photo, laidIn(photo, () => 255, { left: left!, top: top!, width: right! - left!, height: bottom! - top! })); }
     if (what.length >= 3 && what.every(isPoint)) return new Mask(photo, inside(what, width, height).map((is) => is * 255));
-    if (what.length && !what.every((one) => typeof one === 'number')) return new Mask(photo, what.map((one) => maskOf(photo, one).data).reduce(join));
+    if (what.length && !what.every((one) => typeof one === 'number')) return new Mask(photo, what.map((one) => maskOf(photo, one).data).reduce((one, two) => join(one, two, width)));
   }
   if (typeof what === 'object') {
     const { bottom, data, left, right, top, ...of } = what as Record<string, unknown>;
