@@ -16,6 +16,9 @@ Status: draft. The tools are in `src/lib/automation/cutTool/`; nothing in the ap
   the thing itself.
 - **`stand` refuses rather than guesses:** a side at which the photo ended the thing may only lie on that edge of the new
   picture, nothing is enlarged more than 1.3 times, and nothing whole hangs over an edge.
+- **The shadow where a thing touches is deeper in a real place than on paper.** The soft shadow the app gives a product on white
+  looked thin between other things: in blind pairs the deeper one was better in 8 of 11 and worse in none. A shadow thrown to
+  one side gets one where the thing touches as well.
 
 ## What was tried and left out
 - Asking the model again about only the lower part, to see whether something stands in front: it missed the hard case and
@@ -27,3 +30,6 @@ Status: draft. The tools are in `src/lib/automation/cutTool/`; nothing in the ap
 ## What this does not do
 - It does not finish a part that is hidden or cut off; that is the image model's work.
 - A thing in front that ends inside of the box can still come along unnoticed.
+- With the free finder alone about two of three cuts of real shop photos can be used as they are (19 of 28 on photos never used
+  to tune it); the other nine asked for a look by themselves. Things partly hidden, fur on fur and pale cloth on a pale ground
+  are what is left, and they are for the paid cut or the image model.
