@@ -4,7 +4,7 @@
 // `parseRequest` on every renderer payload before acting; the renderer runs `parseResponse` on every
 // reply before using it. Both reject anything that is not exactly the documented shape: extra keys,
 // wrong types, unsafe paths, non-hex ids, NaN, negative or fractional counts, and over-cap sizes.
-// Errors cross the boundary as `{ ok: false, code }` and never carry a stack, path or payload text.
+// Errors cross the boundary as `{ ok: false, code }` (a used-up plan with a time) and never carry a stack, path or payload text.
 // No automation, agent or MCP tool may call `folders` or `engine.start/stop` (docs/adr/0255-draft-adr-one-platform-seam-for-a-desktop-shell.md).
 // `image` takes bytes only, never a path: the shell decodes them in its own private temp folder.
 // Wave 3 sections (keys, notify, models, files, memory, ai, photos, login) and which of their
@@ -72,7 +72,7 @@ export const DESKTOP_ERROR_CODES = Object.freeze([
   'timeout',
 ] as const);
 export type DesktopErrorCode = (typeof DESKTOP_ERROR_CODES)[number];
-export interface DesktopError { readonly ok: false; readonly code: DesktopErrorCode }
+export interface DesktopError { readonly ok: false; readonly code: DesktopErrorCode; /** Only with `plan-used-up`: when the plan starts again, where Claude said so. */ readonly until?: number }
 export type DesktopReply<T> = { readonly ok: true; readonly value: T } | DesktopError;
 
 export const DESKTOP_ENGINE_STATES = Object.freeze([
@@ -1358,6 +1358,7 @@ export function parseRequest<C extends DesktopChannel>(channel: C, input: unknow
 export function parseResponse<C extends DesktopChannel>(channel: C, input: unknown): DesktopReply<DesktopResponse<C>> {
   if (!isDesktopChannel(channel)) return { ok: false, code: 'bad-reply' };
   try {
+    if (hasExactKeys(input, ['ok', 'code', 'until']) && input.ok === false && input.code === 'plan-used-up' && Number.isSafeInteger(input.until)) return { ok: false, code: input.code, until: input.until as number };
     if (hasExactKeys(input, ['ok', 'code']) && input.ok === false) {
       return isOneOf(DESKTOP_ERROR_CODES, input.code) ? { ok: false, code: input.code } : { ok: false, code: 'bad-reply' };
     }

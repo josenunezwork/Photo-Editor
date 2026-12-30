@@ -1,6 +1,7 @@
 /** A whole photo lighter or darker, and without the color of the lamp: nothing burns out, black stays black, colors keep their hue. */
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 
+import { changedColors } from './byColor';
 import { samplesOf } from './colorsIn';
 import { checkedPicture, cut, inRange, type Box, type Picture } from './pictures';
 
@@ -60,17 +61,14 @@ export function fixLight<T extends Picture>(photo: T, how: LightOptions = {}): T
   // Said how light, that counts; else the white thing is to be white.
   let open = 1;
   if (how.by === undefined && cast[3] > NO_WHITE) while (open < MOST_OPENED && opened(cast[3], open) < WHITE) open += 0.02;
-  const times = MOST ** Math.abs(by), out = new Uint8ClampedArray(of.data.length), { data } = of;
-  for (let at = 0; at < data.length; at += 4) {
-    const alpha = data[at + 3]!;
-    if (alpha === 0) continue;
-    let r = LINEAR[data[at]!]!, g = LINEAR[data[at + 1]!]!, b = LINEAR[data[at + 2]!]!;
+  const times = MOST ** Math.abs(by), out = changedColors(of.data, (red, green, blue, into) => {
+    let r = LINEAR[red]!, g = LINEAR[green]!, b = LINEAR[blue]!;
     // What is pure white has no color of the lamp in it: without one taken out it stays white.
     const tinted = 1 - Math.min(1, Math.max(0, (Math.min(r, g, b) - NEARLY) / (1 - NEARLY) * 1.5));
     r *= 1 + (cast[0] - 1) * tinted; g *= 1 + (cast[1] - 1) * tinted; b *= 1 + (cast[2] - 1) * tinted;
     const most = Math.max(r, g, b), more = open > 1 && most > 0 ? opened(most, open) / most : timesFor(r, g, b, by, times);
     r *= more; g *= more; b *= more;
-    out[at] = shownOf(r); out[at + 1] = shownOf(g); out[at + 2] = shownOf(b); out[at + 3] = alpha;
-  }
+    into[0] = shownOf(r); into[1] = shownOf(g); into[2] = shownOf(b);
+  });
   return { ...photo, data: out };
 }

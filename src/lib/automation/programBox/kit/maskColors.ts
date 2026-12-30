@@ -109,23 +109,25 @@ const TOGETHER = 7;
 const BETTER = [1.15, 1.6] as const, AT_LEAST = 4;
 /** Takes back what the line went for no clearly larger step. Between the two it goes a part of the way, so no notch comes where one ends. */
 function stayWhereRight(side: Uint8Array, body: Uint8Array, { height, width }: Size, step: (p: number) => number, far: (p: number) => number, by: number): void {
-  const wide = width + 1, sums = [0, 1, 2, 3].map(() => new Float64Array(wide * (height + 1))), isIn = (of: Uint8Array, p: number): boolean => of[p] === 1;
+  const isIn = (of: Uint8Array, p: number): boolean => of[p] === 1, moved: number[] = [];
+  for (let p = 0; p < side.length; p += 1) if (isIn(side, p) !== isIn(body, p)) moved.push(p);
   const isRim = (of: Uint8Array, p: number, x: number): boolean => { const own = isIn(of, p); return (x > 0 && isIn(of, p - 1) !== own) || (x < width - 1 && isIn(of, p + 1) !== own) || (p >= width && isIn(of, p - width) !== own) || (p < side.length - width && isIn(of, p + width) !== own); };
-  for (let y = 0, p = 0; y < height; y += 1) {
-    const row = [0, 0, 0, 0];
-    for (let x = 0; x < width; x += 1, p += 1) {
-      const isOld = isRim(body, p, x), isNew = isRim(side, p, x), much = isOld || isNew ? step(p) : 0;
-      if (isOld) { row[0]! += much; row[1]! += 1; }
-      if (isNew) { row[2]! += much; row[3]! += 1; }
-      for (let n = 0; n < 4; n += 1) sums[n]![(y + 1) * wide + x + 1] = sums[n]![y * wide + x + 1]! + row[n]!;
+  // 1 on the old rim and 2 on the new one, with the step of color there; looked at only near a place that moved.
+  const rims = new Uint8Array(side.length), steps = new Uint8Array(side.length), isKnown = new Uint8Array(side.length), back: number[] = [];
+  const look = (q: number, u: number): void => { isKnown[q] = 1; const is = Number(isRim(body, q, u)) + Number(isRim(side, q, u)) * 2; if (is) { rims[q] = is; steps[q] = step(q); } };
+  for (const p of moved) {
+    const x = p % width, y = (p - x) / width, l = Math.max(0, x - TOGETHER), t = Math.max(0, y - TOGETHER), r = Math.min(width, x + TOGETHER + 1), b = Math.min(height, y + TOGETHER + 1);
+    let old = 0, olds = 0, now = 0, nows = 0;
+    for (let v = t; v < b; v += 1) for (let u = l, q = v * width + l; u < r; u += 1, q += 1) {
+      if (!isKnown[q]) look(q, u);
+      const is = rims[q]!;
+      if (is === 0) continue;
+      const much = steps[q]!;
+      if (is & 1) { old += much; olds += 1; }
+      if (is & 2) { now += much; nows += 1; }
     }
-  }
-  const back: number[] = [];
-  for (let p = 0; p < side.length; p += 1) {
-    if (isIn(side, p) === isIn(body, p)) continue;
-    const x = p % width, y = (p - x) / width, l = Math.max(0, x - TOGETHER), t = Math.max(0, y - TOGETHER), r = Math.min(width, x + TOGETHER + 1), b = Math.min(height, y + TOGETHER + 1), [old, olds, now, nows] = sums.map((of) => of[b * wide + r]! - of[t * wide + r]! - of[b * wide + l]! + of[t * wide + l]!);
-    if (!olds! || !nows!) continue;
-    const was = old! / olds!, is = now! / nows!, share = is - was < AT_LEAST ? 0 : (is / Math.max(1, was) - BETTER[0]) / (BETTER[1] - BETTER[0]);
+    if (!olds || !nows) continue;
+    const was = old / olds, is = now / nows, share = is - was < AT_LEAST ? 0 : (is / Math.max(1, was) - BETTER[0]) / (BETTER[1] - BETTER[0]);
     if (share < 1 && far(p) > share * by) back.push(p);
   }
   for (const p of back) side[p] = 2 - body[p]!;

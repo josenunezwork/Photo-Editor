@@ -45,9 +45,10 @@ export function sourcesOf(made: readonly Made[], given: readonly string[], { any
     const same = named.filter(name => stems.get(name) === stems.get(longest)), alike = same.filter(name => name.split('.').at(-1)!.toLowerCase() === result.split('.').at(-1)!.toLowerCase());
     return same.length === 1 ? longest : alike.length === 1 ? alike[0]! : null;
   };
-  const photoshop = given.filter(name => PHOTOSHOP.test(name)), others = given.filter(name => !PHOTOSHOP.test(name));
+  const photoshop = given.filter(name => PHOTOSHOP.test(name)), others = given.filter(name => !PHOTOSHOP.test(name)), flat = others.filter(name => !isList(name));
   return (result) => {
-    const [like, unlike] = PHOTOSHOP.test(result) ? [photoshop, others] : [others, photoshop], source = seen.get(result);
+    // No picture comes from a list, also where that is the only other file: whoever checks it would have nothing to hold it against.
+    const rest = isPicture(result) ? flat : others, [like, unlike] = PHOTOSHOP.test(result) ? [photoshop, rest] : [rest, photoshop], source = seen.get(result);
     if (source !== undefined) return source !== null && (anyKind || like.includes(source)) ? source : null;
     return namedIn(result, like) ?? (anyKind ? namedIn(result, unlike) : null) ?? (like.length === 1 ? like[0]! : null);
   };

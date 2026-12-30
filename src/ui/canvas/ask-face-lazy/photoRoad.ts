@@ -211,12 +211,14 @@ export const photoDesk = (files: readonly File[] | null, document: Document | nu
 });
 
 const listsIn = async (files: readonly File[]): Promise<string> => (await Promise.all(files.filter(isList).map(async (file) => `${file.name}:\n${wholeList(await file.text())}`))).join('\n');
+/** Whoever looks cannot be shown a layered file, so its own flaws would be taken for faults of the work. */
+const layeredIn = (names: readonly string[]): string => { const layered = names.filter((name) => /\.ps[db]$/iu.test(name)); return layered.length ? `${namesOf(layered)}: a layered file they gave, which is not shown to you. The finished picture is made of its layers. Specks, creases and rough edges on a thing in it were there before: they are no fault of this work, unless they asked to have them mended.` : ''; };
 const jpegFrom = ({ data, height, width }: Pixels): Promise<Uint8Array<ArrayBuffer>> => jpegOf({ width, height, bytes: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
 const isLook = ({ page }: Pick<ModelAsk, 'page'>): boolean => page === WALK_PAGE || page === TOLD_PAGE || page === CHECK_PAGE;
 
 /** The second look at what a program made of files without the photo tools. Only the photos a finished picture may come from are read for it. */
 export async function lookOverFiles({ ask, desk, looks: eyes = engineAsk, files, first, live, page, pictures, port, run, send, signal, task, wish }: Pick<PhotoJob, 'ask' | 'desk' | 'looks' | 'live' | 'page' | 'port' | 'send' | 'signal' | 'task' | 'wish'> & { readonly files: readonly File[]; readonly first: WrittenProgram; readonly pictures: Glance['pictures']; readonly run: (program: string) => Promise<ProgramBoxOutcome> }): Promise<Pick<PhotoEnd, 'doubts' | 'notes' | 'outcome' | 'program'> & { /** Of how many of the pictures somebody had a look: it can fail. */ readonly seen: 'all' | 'some' | 'none' }> {
-  const names = files.map(({ name }) => name), photos = names.filter(isPicture), lists = await listsIn(files), engine = askInLanes(eyes), step = (one: Parameters<ProgramLive['step']>[0]): void => { if (!signal.aborted) live.step(one); };
+  const names = files.map(({ name }) => name), photos = names.filter(isPicture), lists = [await listsIn(files), layeredIn(names)].filter(Boolean).join('\n\n'), engine = askInLanes(eyes), step = (one: Parameters<ProgramLive['step']>[0]): void => { if (!signal.aborted) live.step(one); };
   const { doubts, looks, notes = [], outcome, program, unseen } = await seenAgain({
     files: names, first, lists, page, photo: desk.photo, pictures, signal, task, wish, run, onStage: step, jpeg: jpegFrom,
     decide: eyesOf(engine, signal, 'large'), wordsIn: () => wordsIn(files, port, signal),

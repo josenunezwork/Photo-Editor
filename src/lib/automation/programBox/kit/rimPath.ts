@@ -98,8 +98,8 @@ function wayThrough(cost: Float32Array, long: number, many: number): Int16Array 
   return way;
 }
 
-/** How much of each pixel lies inside of these lines, by eight rows a pixel. */
-function drawn(lines: readonly Line[], { height, width }: Size): Cover {
+/** How much of each pixel lies inside of these lines, by eight rows a pixel; only where `counts` is not 0. */
+function drawn(lines: readonly Line[], { height, width }: Size, counts: Float32Array | null = null): Cover {
   const ROWS = 8, sum = new Float32Array(width * height), crossings: number[][] = Array.from({ length: height * ROWS }, () => []);
   for (const { x, y } of lines) for (let i = 0; i < x.length; i += 1) {
     const j = (i + 1) % x.length, [xa, ya, xb, yb] = y[i]! < y[j]! ? [x[i]!, y[i]!, x[j]!, y[j]!] : [x[j]!, y[j]!, x[i]!, y[i]!];
@@ -110,10 +110,12 @@ function drawn(lines: readonly Line[], { height, width }: Size): Cover {
     const start = Math.floor(row / ROWS) * width;
     for (let n = 0; n + 1 < all.length; n += 2) {
       const from = Math.max(0, all[n]!), to = Math.min(width, all[n + 1]!);
-      for (let x = Math.floor(from); x < to; x += 1) sum[start + x]! += (Math.min(to, x + 1) - Math.max(from, x)) / ROWS;
+      for (let x = Math.floor(from); x < to; x += 1) if (counts?.[start + x] !== 0) sum[start + x]! += (Math.min(to, x + 1) - Math.max(from, x)) / ROWS;
     }
   });
-  return Uint8Array.from(sum, (value) => Math.round(255 * Math.min(1, value)));
+  const out = new Uint8Array(sum.length);
+  for (let p = 0; p < out.length; p += 1) if (counts?.[p] !== 0) out[p] = Math.round(255 * Math.min(1, sum[p]!));
+  return out;
 }
 
 /** The whole rim anew, one even line along the photo's own edge, at most `by` pixels from the rough one; `coarse`: so many pixels wide are the steps of the rough line. */
@@ -170,8 +172,9 @@ export function evenWhereFaint(photo: Picture, cover: Cover, exact: Cover, size:
     const way = wayThrough(cost, long, many), off = evenBySight(Float64Array.from(way, (k) => (k - reach) * STEP), seen, howFaint);
     return { x: Float64Array.from(x, (one, i) => (isFree[i] || all ? one + u[i]! * (off[i]! - inside) : rough.x[i]!)), y: Float64Array.from(y, (one, i) => (isFree[i] || all ? one + v[i]! * (off[i]! - inside) : rough.y[i]!)) };
   });
-  if (!isAny && !all) return exact;
-  const line = drawn(lines, size);
-  if (all) return line;
-  return exact.map((one, p) => Math.round(one * (1 - faint[p]!) + line[p]! * faint[p]!));
+  if (all) return drawn(lines, size);
+  if (!isAny) return exact;
+  const line = drawn(lines, size, faint), out = exact.slice();
+  for (let p = 0; p < out.length; p += 1) if (faint[p] !== 0) out[p] = Math.round(exact[p]! * (1 - faint[p]!) + line[p]! * faint[p]!);
+  return out;
 }

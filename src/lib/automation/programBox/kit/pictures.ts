@@ -62,10 +62,15 @@ export function fill(width: number, height: number, color: string): Picture {
 
 export function inkBox({ data, height, left, top, width }: Picture): Box | null {
   let first = width, last = -1, high = -1, low = -1;
-  for (let y = 0, at = 3; y < height; y += 1) for (let x = 0; x < width; x += 1, at += 4) if (data[at]! > 0) {
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width * 4 + 3;
+    let x = 0;
+    while (x < width && data[row + x * 4] === 0) x += 1;
+    if (x === width) continue;
     if (high < 0) high = y;
     low = y;
     if (x < first) first = x;
+    for (x = width - 1; x > last && data[row + x * 4] === 0; x -= 1);
     if (x > last) last = x;
   }
   return high < 0 ? null : { left: left + first, top: top + high, right: left + last + 1, bottom: top + low + 1 };
@@ -97,13 +102,15 @@ function cutRound(picture: Picture, box: Box | null, round: 'inside' | 'around')
 function averaged({ data, height, width }: { readonly data: Uint8Array; readonly height: number; readonly width: number }, toWidth: number, toHeight: number): { width: number; height: number; data: Uint8Array } {
   const out = new Uint8Array(toWidth * toHeight * 4), across = width / toWidth, down = height / toHeight, line = new Float64Array(toWidth * 4), sum = new Float64Array(toWidth * 4);
   const add = (share: number): void => { for (let at = 0; at < sum.length; at += 1) sum[at]! += line[at]! * share; };
-  const put = (to: number, at: number, share: number): void => { line[to]! += data[at]! * share; line[to + 1]! += data[at + 1]! * share; line[to + 2]! += data[at + 2]! * share; line[to + 3]! += share; };
+  // Which new pixel each old one falls into, and how much of it: the rest goes into the next one.
+  const cells = new Int32Array(width), parts = new Float64Array(width);
+  for (let x = 0; x < width; x += 1) { const cell = Math.min(toWidth - 1, Math.floor(x / across)); cells[x] = cell * 4; parts[x] = cell === toWidth - 1 ? 1 : Math.min(1, (cell + 1) * across - x); }
   for (let y = 0, row = 0; y < height; y += 1) {
     line.fill(0);
     for (let x = 0, at = y * width * 4; x < width; x += 1, at += 4) {
-      const cell = Math.min(toWidth - 1, Math.floor(x / across)), part = cell === toWidth - 1 ? 1 : Math.min(1, (cell + 1) * across - x), a = data[at + 3]!;
-      put(cell * 4, at, a * part);
-      if (part < 1) put(cell * 4 + 4, at, a * (1 - part));
+      const to = cells[x]!, part = parts[x]!, a = data[at + 3]!, share = a * part;
+      line[to]! += data[at]! * share; line[to + 1]! += data[at + 1]! * share; line[to + 2]! += data[at + 2]! * share; line[to + 3]! += share;
+      if (part < 1) { const rest = a * (1 - part); line[to + 4]! += data[at]! * rest; line[to + 5]! += data[at + 1]! * rest; line[to + 6]! += data[at + 2]! * rest; line[to + 7]! += rest; }
     }
     const end = (row + 1) * down, part = row === toHeight - 1 ? 1 : Math.min(1, end - y);
     add(part);

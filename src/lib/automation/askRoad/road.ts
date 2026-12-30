@@ -17,6 +17,9 @@ import { ProgramBoxError, type ProgramBoxOutcome, type ProgramBoxResult } from '
 import { namesOf } from '@/lib/automation/programBox/manyNames';
 import { signsOf } from '@/lib/automation/programBox/seenWords';
 
+import { countNoun } from '@/lib/shell/copyFormat';
+
+
 import { withoutEmpty } from './bestLeft';
 import { FEWEST_ASKS, type ToolPorts } from './contract';
 import { cropCuts } from './cropCuts';
@@ -94,7 +97,8 @@ const inLanes = ({ ask, cutout, paint, ...more }: ToolPorts): ToolPorts => ({ ..
 export const eyesOf = (ask: ToolPorts['ask'], signal: AbortSignal, model: ModelAsk['model'] = 'small') => async (question: Omit<ModelAsk, 'model'>): Promise<string | null> => { try { return (await ask({ ...question, model }, signal)).text; } catch (error) { if (error instanceof NoAnswer && !signal.aborted) return null; throw error; } };
 
 const NOT_CLEAN = (why: string): string => `It could not be taken away cleanly, so your photo is as it was. ${why.replace(/[.\s]*$/u, '.')} What lies behind it has to be drawn there by an image model.`;
-const NOT_AGAIN = (names: readonly string[]): string => `Not looked at a second time: ${namesOf(names, 5)}.`;
+/** Of many the number says more than their names. */
+const NOT_AGAIN = (names: readonly string[]): string => (names.length > 2 ? `${countNoun(names.length, 'picture')} were not looked at a second time.` : `Not looked at a second time: ${namesOf(names)}.`);
 export interface AgainOver extends Pick<RoadJob, 'glance' | 'jpeg' | 'lists' | 'onStage' | 'page' | 'pictures' | 'signal' | 'task' | 'wish'> {
   readonly first: WrittenProgram; readonly files: readonly string[]; readonly photo: RoadJob['photo'];
   readonly ask: ReturnType<typeof eyesOf>; readonly decide: ReturnType<typeof eyesOf>; /** Every word in several Photoshop files (wordsInFiles). */ readonly wordsIn: () => Promise<string>; readonly write: (prompt: string, pictures: readonly SeenPicture[], who: Who) => Promise<string>; readonly run: (program: string) => Promise<ProgramBoxOutcome>;

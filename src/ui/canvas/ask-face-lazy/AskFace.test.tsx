@@ -88,6 +88,14 @@ it('makes the pair in doubt before the rest of three hundred, and never reads a 
   expect(read[2]).toBe('200.jpg');
 });
 
+it('does not call a list untouched that pictures were made by', () => {
+  const tile = (name: string, is: 'made' | 'waiting') => ({ name, is }), table = (list: 'made' | 'waiting') => <AskFaceTable fresh={['navy', 'moss', 'rose', 'plum'].map((name) => ({ name: `${name}.jpg` }))} bottom={0} doubts={[]} isOver left={new Set()} onAnswer={() => undefined} onTakeBack={() => undefined} sources={new Map()} tiles={[tile('bag.psd', 'waiting'), tile('colors.csv', list)] as never} />;
+  const { rerender } = render(table('waiting'));
+  expect([...screen.getByRole('list', { name: 'Nothing was done with this one' }).children].map((one) => (one as HTMLElement).title)).toEqual(['bag.psd']);
+  rerender(table('made'));
+  expect(screen.getByRole('list', { name: 'Done: 5' }).children).toHaveLength(5);
+});
+
 it('puts what was not touched apart, counts what is saved, and has nothing to keep after an answer in words', async () => {
   const onClose = vi.fn(), names = ['a', 'b', 'c', 'd', 'e'].map(name => `${name}.csv`);
   render(<AskFace firstWish="Sort them" onClose={onClose} road={road} />);

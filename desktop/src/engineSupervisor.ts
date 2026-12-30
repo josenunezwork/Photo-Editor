@@ -42,7 +42,7 @@ const TOKEN_HEX_LENGTH = 64;
 export const BUNDLED_ENGINE_ENTRY = ['engine', 'scripts', 'generalImageWorker', 'engine.mjs'] as const;
 export const ENGINE_SERVICE_NAME = `${APP_SHORT_NAME} Image Engine`;
 /** The only variables a bundled engine inherits; PATH and GIMPSHOP_ENGINE_SETTINGS are set, never inherited. */
-export const BUNDLED_ENV_KEYS = ['HOME', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'TMPDIR'] as const;
+export const BUNDLED_ENV_KEYS = ['HOME', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'TMPDIR', 'CLAUDE_CONFIG_DIR'] as const;
 /** How long the bundled `--smoke` may take before it counts as failed. */
 export const BUNDLED_SMOKE_TIMEOUT_MS = 60_000;
 const SMOKE_PASS = /^PASS: engine smoke/u;

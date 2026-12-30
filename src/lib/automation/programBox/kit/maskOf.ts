@@ -40,12 +40,14 @@ export class Mask {
   constructor(private readonly photo: Picture, readonly data: Uint8Array, readonly wrong: readonly WrongPlace[] = []) { this.width = photo.width; this.height = photo.height; }
 
   /** Its pixels, a half-covered one as half. */
-  get size(): number { let sum = 0; for (const value of this.data) sum += value; return Math.round(sum / 255); }
+  get size(): number { const { data } = this; let sum = 0; for (let p = 0; p < data.length; p += 1) sum += data[p]!; return Math.round(sum / 255); }
   /** Around all of it; without width where it is empty. */
   get box(): Box {
     const { data, height, width } = this;
     let left = width, top = height, right = 0, bottom = 0;
-    for (let y = 0; y < height; y += 1) { let x = 0; const row = y * width; while (x < width && !data[row + x]) x += 1; if (x === width) continue; let end = width; while (!data[row + end - 1]) end -= 1; left = Math.min(left, x); right = Math.max(right, end); top = Math.min(top, y); bottom = y + 1; }
+    // Most of a photo is outside of a mask: four pixels at a time tell it.
+    const fours = data.byteOffset % 4 ? null : new Uint32Array(data.buffer, data.byteOffset, data.length >> 2);
+    for (let y = 0; y < height; y += 1) { let x = 0; const row = y * width; while (x < width && !data[row + x]) x += fours && (row + x) % 4 === 0 && x + 4 <= width && !fours[(row + x) >> 2] ? 4 : 1; if (x === width) continue; let end = width; while (!data[row + end - 1]) end -= 1; left = Math.min(left, x); right = Math.max(right, end); top = Math.min(top, y); bottom = y + 1; }
     return right ? { left, top, right, bottom } : { left: 0, top: 0, right: 0, bottom: 0 };
   }
   /** Works on the mask's own place and some room, not on the whole photo. */
