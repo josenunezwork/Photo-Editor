@@ -6,6 +6,9 @@ export const lightOf = ([r, g, b]: readonly number[]): number => 0.2126 * part(r
 /** 1 to 21, as the rules for readable text count it. */
 export const between = (one: number, other: number): number => (Math.max(one, other) + 0.05) / (Math.min(one, other) + 0.05);
 
+/** How well letters read on a ground, as eyes see it: on middle tones light letters win, though the rule above prefers dark ones. 0.45 is enough for large words, 0.55 for small ones. */
+export const reads = (letters: number, ground: number): number => 1.14 * (ground > letters ? ground ** 0.56 - letters ** 0.57 : letters ** 0.62 - ground ** 0.65);
+
 export function toHsl([r, g, b]: readonly number[]): [number, number, number] {
   const [x, y, z] = [r! / 255, g! / 255, b! / 255], most = Math.max(x, y, z), least = Math.min(x, y, z), l = (most + least) / 2, d = most - least;
   if (!d) return [0, 0, l];

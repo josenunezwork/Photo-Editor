@@ -10,7 +10,7 @@ function lay(into: Picture, one: Picture, left: number, top: number): void {
   for (let y = 0; y < one.height; y += 1) into.data.set(one.data.subarray(y * one.width * 4, (y + 1) * one.width * 4), ((y + top) * into.width + left) * 4);
 }
 /** The photo in a frame of that shape. Only ground is cut away: where that would touch what is to be seen, all of it stays, on ground of its own color. */
-function framed(photo: Picture, width: number, height: number, keep: Box | null = null): Picture {
+function framed(photo: Picture, width: number, height: number, keep: Box | null = null, ground?: string): Picture {
   const isWide = photo.width / photo.height > width / height, long = isWide ? photo.width : photo.height, side = isWide ? photo.height * width / height : photo.width * height / width, calm = new Calm(photo);
   const strip = (from: number, to: number): Box => (isWide ? { left: from, right: to, top: 0, bottom: photo.height } : { left: 0, right: photo.width, top: from, bottom: to }), all = calm.at(strip(0, long)).busy;
   const held = (from: number, to: number): number => (all ? calm.at(strip(from, to)).busy / all : 1), bands = [...Array(40).keys()].map((n) => held(long * n / 40, long * (n + 1) / 40)), sum = bands.reduce((total, one) => total + one, 0), center = sum ? long * bands.reduce((total, one, n) => total + one * (n + 0.5), 0) / 40 / sum : long / 2;
@@ -20,7 +20,7 @@ function framed(photo: Picture, width: number, height: number, keep: Box | null 
   if (keep) start = Math.min(long - side, Math.max(0, (isWide ? keep.left + keep.right : keep.top + keep.bottom) / 2 - side / 2));
   const isWhole = keep ? (isWide ? keep.left >= start && keep.right <= start + side : keep.top >= start && keep.bottom <= start + side) : side > long * 0.9 || most > 0.9;
   if (isWhole) return resize(cut(photo, isWide ? { left: Math.round(start), right: Math.round(start + side), top: 0, bottom: photo.height } : { left: 0, right: photo.width, top: Math.round(start), bottom: Math.round(start + side) }), { width, height, fit: 'stretch' });
-  const small = resize(photo, { width, height, fit: 'inside' }), rim = Math.max(1, Math.round(photo.width * 0.02)), out = fill(width, height, colorText(mean([...samples(photo, { left: 0, top: 0, right: rim, bottom: photo.height }), ...samples(photo, { left: photo.width - rim, top: 0, right: photo.width, bottom: photo.height })])));
+  const small = resize(photo, { width, height, fit: 'inside' }), rim = Math.max(1, Math.round(photo.width * 0.02)), out = fill(width, height, ground ?? colorText(mean([...samples(photo, { left: 0, top: 0, right: rim, bottom: photo.height }), ...samples(photo, { left: photo.width - rim, top: 0, right: photo.width, bottom: photo.height })])));
   lay(out, small, Math.round((width - small.width) / 2), Math.round((height - small.height) / 2));
   return out;
 }
@@ -70,9 +70,12 @@ export function post(letters: Letters, photo: Picture, lines: string | readonly 
   if (!words.length) throw new Error(`${called} needs its words.`);
   const from: Desk = deskOf(letters, photo, how, called), { tones, type } = from, price = words.length > 1 && isAmount(words.at(-1)!) ? words.at(-1)! : null, said = price ? words.slice(0, -1) : words;
   inRange(width, 200, 12_000, 'width'); inRange(height, 200, 12_000, 'height');
-  const strip = Math.round(Math.min(height * 0.32, Math.min(width, height) * (0.17 + 0.045 * (said.length - 1)))), high = height - strip, margin = Math.round(width * 0.06), rim = Math.round(photo.height * 0.12), [h, s] = toHsl(mean([...samples(photo, { left: 0, top: 0, right: photo.width, bottom: rim }), ...samples(photo, { left: 0, top: photo.height - rim, right: photo.width, bottom: photo.height })]));
+  const thing = from.things.length ? around(from.things) : null, most = Math.min(height * 0.32, Math.min(width, height) * (0.17 + 0.045 * (said.length - 1))), margin = Math.round(width * 0.06), rim = Math.round(photo.height * 0.12), [h, s] = toHsl(mean([...samples(photo, { left: 0, top: 0, right: photo.width, bottom: rim }), ...samples(photo, { left: 0, top: photo.height - rim, right: photo.width, bottom: photo.height })]));
+  // The strip gives way a little before the photo would have to leave its frame.
+  const fits = (share: number): boolean => { const high = height - most * share, isWide = photo.width / photo.height > width / high; return !thing || (isWide ? thing.right - thing.left <= photo.height * width / high : thing.bottom - thing.top <= photo.width * high / width); };
+  const strip = Math.round(most * ([1, 0.92, 0.84, 0.78].find(fits) ?? 1)), high = height - strip;
   const paper = color ? readColor(color) : fromHsl(h, Math.min(s * 1.2, 0.5), 0.935), ink = lightOf(paper) > 0.3 ? tones.dark : tones.light, out = fill(width, height, colorText(paper)), room = width - margin * 2;
-  lay(out, framed(photo, width, high, from.things.length ? around(from.things) : null), 0, 0);
+  lay(out, framed(photo, width, high, thing, colorText(paper)), 0, 0);
   const rowsOf = (some: readonly string[]): Row[] => some.map((text, n) => ({ gap: n ? 0.12 : 0, cells: [{ text, size: n ? 0.62 : 1, weight: n ? 500 : 600 }] }));
   const right = price ? type.block([{ cells: [{ text: price, size: 1, weight: 600, role: 'accent' }] }], 'right') : null, broken = said.length === 1 && !price ? breaksOf(said[0]!, 2) : [said], left = broken.map((one) => type.block(rowsOf(one), price ? 'left' : 'center'));
   const sizeOf = (block: Block): number => Math.min(strip * (said.length > 1 ? 0.3 : 0.34), strip * 0.62 / block.height, room / (block.width + (right ? right.width + 1 : 0))), block = left.reduce((best, one) => (sizeOf(one) > sizeOf(best) * 1.25 ? one : best)), unit = sizeOf(block);

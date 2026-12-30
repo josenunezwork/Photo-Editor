@@ -3,10 +3,10 @@
  * contrast come from the photo. Each command gives the whole picture back, and remembers what is taken, so that the next one keeps off it.
  */
 import type { Lettering } from '../folder';
-import { checkedPicture, inRange, readColor, type Box, type Picture, type Rgb } from '../pictures';
+import { blankPicture, checkedPicture, inRange, readColor, type Box, type Picture, type Rgb } from '../pictures';
 import { clamp, disc, letter, line, paint, rounded, shape, sided, softShadow, wider, without, type Shape } from './paint';
 import { around, Calm, findPlace, marginOf, type Found, type Wanted } from './place';
-import { between, fromHsl, lightOf, mean, readable, samples, toHsl, tonesOf, type Tones } from './tones';
+import { between, fromHsl, lightOf, mean, readable, reads, samples, toHsl, tonesOf, type Tones } from './tones';
 import { breaksOf, Type, typeset, type Align, type Block, type Cell, type Look, type Row } from './type';
 
 export type Letters = (text: string, how: Lettering) => Picture | null;
@@ -54,28 +54,46 @@ function done({ keep, out }: Desk, used: readonly Box[]): Picture { taken.set(ou
 const wordsOf = (value: unknown, called: string): string => { if (typeof value !== 'string' && typeof value !== 'number' || !String(value).trim()) throw new Error(`${called} needs its words.`); return typeset(String(value).trim()); };
 export const isAmount = (word: string): boolean => /\d/u.test(word) && !/\p{L}{3,}/u.test(word);
 
-/** The ground's darkest or brightest part below lettering, of which only a twentieth is worse. */
-function groundsOf(photo: Picture, box: Box): { readonly low: number; readonly high: number } {
+/** The ground's darkest and brightest part below lettering, of which only a tenth is worse, or less. */
+function groundsOf(photo: Picture, box: Box, worse = 0.1): { readonly low: number; readonly high: number } {
   const all = samples(photo, box).map(lightOf).sort((one, other) => one - other);
-  return { low: all[Math.floor(all.length * 0.05)] ?? 0, high: all[Math.floor(all.length * 0.95)] ?? 1 };
+  return { low: all[Math.floor(all.length * worse)] ?? 0, high: all[Math.floor(all.length * (1 - worse))] ?? 1 };
 }
-/** Dark or light letters, whichever reads better there. A restless or half-bright ground is calmed: softly darker or lighter around the words, never over what stays free. */
-function inkFor({ calm, keep, out, tones }: Desk, boxes: readonly Box[], unit: number, own?: Rgb): Rgb {
-  const grounds = boxes.map((box) => groundsOf(out, box)), low = Math.min(...grounds.map((one) => one.low)), high = Math.max(...grounds.map((one) => one.high));
-  const { dark, light } = tones, asDark = between(lightOf(dark), low), asLight = between(lightOf(light), high), isDark = own ? lightOf(own) < 0.4 : asDark >= asLight, ink = own ?? (isDark ? dark : light), rough = Math.max(...boxes.map((box) => calm.at(box).rough));
-  const worst = isDark ? low : high, need = unit > out.height * 0.06 ? 4 : 5;
-  if (between(lightOf(ink), worst) >= need && rough < 0.085) return ink;
-  const [h, s] = toHsl(mean(boxes.flatMap((box) => samples(out, box)))), veil = fromHsl(h, Math.min(s, isDark ? 0.5 : 0.6), isDark ? 0.95 : 0.09), over = lightOf(veil);
-  let share = rough >= 0.085 ? 0.3 : 0.12;
-  while (share < 0.8 && between(lightOf(ink), worst + (over - worst) * share) < need) share += 0.05;
-  const soft = Math.max(unit * 2.4, marginOf(out) * 1.6), all = around(boxes), edge = marginOf(out) * 0.8;
-  paint(out, wider(all, soft), veil, (x, y) => {
-    let most = 0;
-    for (const box of boxes) { const off = 1 - clamp(Math.hypot(Math.max(box.left - x, x - box.right, 0), Math.max(box.top - y, y - box.bottom, 0)) / soft); most = Math.max(most, off * off * (3 - 2 * off)); }
-    for (const { bottom, left, right, top } of keep) most *= 0.25 + 0.75 * clamp(Math.hypot(Math.max(left - x, x - right, 0), Math.max(top - y, y - bottom, 0)) / edge);
+interface Ink { readonly ink: Rgb; readonly isDark: boolean; /** How well it reads where it reads worst. */ readonly worst: number }
+/** Dark or light letters, whichever reads better at all these places. */
+function inkOn({ out, tones: { dark, light } }: Desk, boxes: readonly Box[], own?: Rgb, worse?: number): Ink {
+  const grounds = boxes.map((box) => groundsOf(out, box, worse)), low = Math.min(...grounds.map((one) => one.low)), high = Math.max(...grounds.map((one) => one.high));
+  const asDark = reads(lightOf(own ?? dark), low), asLight = reads(lightOf(own ?? light), high), isDark = own ? lightOf(own) < 0.35 : asDark > asLight;
+  return { isDark, ink: own ?? (isDark ? dark : light), worst: Math.max(0, isDark ? asDark : asLight) };
+}
+/** For words that lie on the photo. A ground they would not read on goes evenly darker or lighter toward the nearest edge of the photo, as light falls off, and never over what stays free. */
+function inkFor(desk: Desk, box: Box, unit: number, own?: Rgb): Rgb {
+  const { calm, keep, out } = desk, { ink, isDark, worst } = inkOn(desk, [box], own), rough = calm.at(box).rough, need = unit > desk.size * 0.05 ? 0.5 : 0.6, isRough = rough > 0.09;
+  if (worst >= need && !isRough) return ink;
+  const [h, s] = toHsl(mean(samples(out, box))), veil = fromHsl(h, Math.min(s, 0.5), isDark ? 0.95 : 0.07), over = lightOf(veil), { high, low } = groundsOf(out, box), ground = isDark ? low : high;
+  let share = isRough ? 0.35 : 0.1;
+  while (share < 0.72 && reads(lightOf(ink), ground + (over - ground) * share) < need + 0.04) share += 0.04;
+  const soft = Math.max((box.bottom - box.top) * 0.9, marginOf(out) * 3);
+  // How far a place lies past the words, seen from each edge of the photo.
+  const ways: readonly { readonly past: Shape; readonly zone: Box }[] = [
+    { past: (_, y) => y - box.bottom, zone: { left: 0, right: out.width, top: 0, bottom: box.bottom + soft } }, { past: (_, y) => box.top - y, zone: { left: 0, right: out.width, top: box.top - soft, bottom: out.height } },
+    { past: (x) => x - box.right, zone: { left: 0, right: box.right + soft, top: 0, bottom: out.height } }, { past: (x) => box.left - x, zone: { left: box.left - soft, right: out.width, top: 0, bottom: out.height } }];
+  const area = ({ bottom, left, right, top }: Box): number => Math.max(0, right - left) * Math.max(0, bottom - top), cost = (zone: Box): number => area(zone) + 3 * keep.reduce((sum, one) => sum + area({ left: Math.max(one.left, zone.left), right: Math.min(one.right, zone.right), top: Math.max(one.top, zone.top), bottom: Math.min(one.bottom, zone.bottom) }), 0);
+  const { past, zone } = ways.reduce((one, other) => (cost(other.zone) < cost(one.zone) ? other : one)), edge = marginOf(out) * 2.5;
+  paint(out, zone, veil, (x, y) => {
+    const off = 1 - clamp(past(x, y) / soft);
+    let most = off * off * (3 - 2 * off);
+    for (const { bottom, left, right, top } of most ? keep : []) { const far = clamp(Math.hypot(Math.max(left - x, x - right, 0), Math.max(top - y, y - bottom, 0)) / edge); most *= 0.3 + 0.7 * far * far * (3 - 2 * far); }
     return most * share;
   });
   return ink;
+}
+/** For small names and sizes: the color of their lines, and small paper labels below the words where the ground is too restless for them. */
+function smallInk(desk: Desk, labels: readonly Box[], strips: readonly Box[], unit: number, own?: Rgb): { readonly ink: Rgb; readonly words: Rgb } {
+  const { ink, worst } = inkOn(desk, [...labels, ...strips], own, 0.04), { dark, light } = desk.tones;
+  if (worst >= 0.5 && !labels.some((box) => desk.calm.at(box).rough > 0.09)) return { ink, words: ink };
+  for (const label of labels) { const box = wider(label, unit * 0.42, unit * 0.3); shape(desk.out, box, light, rounded(box, Math.min(unit * 0.42, (box.bottom - box.top) / 2)), 0.95); }
+  return { ink: own ?? (strips.length ? inkOn(desk, strips).ink : light), words: own && reads(lightOf(own), lightOf(light)) > 0.5 ? own : dark };
 }
 
 function setBlock(desk: Desk, { block, unit }: Pick<Found, 'block' | 'unit'>, left: number, top: number, color: Rgb, accent: Rgb = color): void {
@@ -104,13 +122,13 @@ export function write(letters: Letters, photo: Picture, text: Entry | readonly E
     ...entries.slice(hasTitle ? 1 : 0).flatMap((entry, n): Row[] => {
       const size = only ? 1 : 0.44, gap = n || !hasTitle ? size * (isList(entry) ? 0.5 : 0.18) : 0.34;
       if (isList(entry)) return [{ isList: true, gap, cells: entry.slice(0, 2).map((one, at) => ({ text: wordsOf(one, called), size, weight: at ? 600 : 500 })) }];
-      const broken = breaksOf(wordsOf(entry, called), 3);
+      const line = wordsOf(entry, called), broken = breaksOf(line, line.length > 22 ? 3 : 1);
       return broken[Math.min(lines, broken.length) - 1]!.map((one, at) => ({ gap: at ? 0.04 : gap, cells: [{ text: one, size, weight: 500 }] }));
     })];
-  const titles = hasTitle ? breaksOf(wordsOf(entries[0], called)) : [[]], aligns: readonly Align[] = how.at?.includes('left') ? ['left'] : how.at?.includes('right') ? ['right', 'left'] : only ? ['left'] : ['left', 'center'];
+  const titles = hasTitle ? breaksOf(wordsOf(entries[0], called)) : [[]], aligns: readonly Align[] = how.at?.includes('left') ? ['left'] : only ? ['left'] : ['left', 'center'];
   const blocks = titles.flatMap((title) => (entries.length > 1 && !only ? [1, 2] : [1]).flatMap((lines) => aligns.map((align) => desk.type.block(rowsOf(title, lines), align))));
-  const most = desk.size * (only ? 0.05 : big ? 0.16 : 0.09), found = find(desk, called, { blocks, most, wide: big ? 0.84 : 0.6, large: big ? 1.8 : 1, least: Math.max(12, desk.size * (only ? 0.024 : 0.032)), at: how.at });
-  setBlock(desk, found, found.left, found.top, inkFor(desk, [found], found.unit, color ? readColor(color) : undefined));
+  const most = desk.size * (only ? 0.05 : big ? 0.16 : 0.09), found = find(desk, called, { blocks, most, wide: big ? 0.84 : 0.6, large: big ? 2 : 1, perLine: 0.07, calm: big ? 0.5 : 1, least: Math.max(12, desk.size * (only ? 0.024 : 0.032)), at: how.at });
+  setBlock(desk, found, found.left, found.top, inkFor(desk, found, found.unit, color ? readColor(color) : undefined));
   return done(desk, [found]);
 }
 
@@ -165,7 +183,7 @@ export function price(letters: Letters, photo: Picture, text: string, how: Price
     return done(desk, [found]);
   }
   const blocks = (['left', 'center'] as const).map((align) => desk.type.block(lines, align)), found = find(desk, called, { blocks, most: desk.size * 0.09, least: desk.size * 0.034, at: how.at });
-  const ink = inkFor(desk, [found], found.unit, own ?? undefined), { high, low } = groundsOf(desk.out, found), accent = was !== undefined && desk.tones.accent ? readable(desk.tones.accent, lightOf(ink) < 0.4 ? low : high, 4.5) : null;
+  const ink = inkFor(desk, found, found.unit, own ?? undefined), { high, low } = groundsOf(desk.out, found), accent = was !== undefined && desk.tones.accent ? readable(desk.tones.accent, lightOf(ink) < 0.4 ? low : high, 4.5) : null;
   setBlock(desk, found, found.left, found.top, ink, own ?? accent ?? ink);
   return done(desk, [found]);
 }
@@ -196,28 +214,27 @@ export function measured(letters: Letters, photo: Picture, thing: Kept, { height
   if (!given || all.length > 1 && all.length !== 12) throw new Error(`${called} takes one thing: what cutOut gave of it, or seen(photo, [left, top, right, bottom]).`);
   const desk = deskOf(letters, photo, { ...how, keep: [given, ...(how.keep === undefined ? [] : boxesOf(how.keep))] }, called), box = thing !== null && typeof thing === 'object' && 'data' in thing ? given : atEdges(photo, given), { out, type } = desk, gap = desk.size * 0.028, edge = marginOf(out) * 0.4;
   const cell = (text: string): Block => type.block([{ cells: [{ text: wordsOf(text, called), size: 1, weight: 600 }] }], 'center');
+  const wide = width === undefined ? null : cell(width), high = height === undefined ? null : cell(height), beside = Math.max(box.left, out.width - box.right), below = Math.max(box.top, out.height - box.bottom);
+  // Beside a thing with little room its height is written along the line, as on a plan.
+  const isAlong = high !== null && high.width * desk.size * 0.036 + gap + edge > beside, across = high === null ? 0 : isAlong ? high.height : high.width;
   let unit = desk.size * 0.042;
-  const lines: { readonly isUp: boolean; readonly at: number; readonly block: Block; readonly label: Box }[] = [];
-  if (width !== undefined) {
-    const block = cell(width), room = Math.max(out.height - box.bottom, box.top), need = (): number => gap * 0.6 + block.height * unit + edge * 0.6;
-    while (need() > room && unit > desk.size * 0.02) unit *= 0.94;
-    const isBelow = out.height - box.bottom >= need();
-    if (need() > room) throw new Error(`${called}: above and below the thing is no room for its width. Give the photo more ground first, with widen.`);
-    const at = isBelow ? Math.min(box.bottom + gap * 1.5, out.height - edge * 0.6 - block.height * unit / 2) : Math.max(box.top - gap * 1.5, edge * 0.6 + block.height * unit / 2), middle = (box.left + box.right) / 2;
-    lines.push({ isUp: false, at, block, label: { left: middle - block.width * unit / 2, right: middle + block.width * unit / 2, top: at - block.height * unit / 2, bottom: at + block.height * unit / 2 } });
+  const besideNeed = (): number => across * unit + gap * 0.6 + edge, belowNeed = (): number => gap * 0.6 + (wide?.height ?? 0) * unit + edge * 0.6;
+  while (unit > desk.size * 0.026 && (high && besideNeed() > beside || wide && belowNeed() > below)) unit *= 0.95;
+  if (high && besideNeed() > beside || wide && belowNeed() > below) throw new Error(`${called}: there is no room beside the thing for its ${high && besideNeed() > beside ? 'height' : 'width'}. Give the photo more ground first, with widen, and measure in the picture it gives.`);
+  const lines: { readonly isUp: boolean; readonly isAlong: boolean; readonly at: number; readonly block: Block; readonly label: Box }[] = [];
+  if (wide) {
+    const isBelow = out.height - box.bottom >= belowNeed(), half = wide.height * unit / 2, at = isBelow ? Math.min(box.bottom + Math.max(gap, half + gap * 0.6), out.height - edge * 0.6 - half) : Math.max(box.top - Math.max(gap, half + gap * 0.6), edge * 0.6 + half), middle = (box.left + box.right) / 2;
+    lines.push({ isUp: false, isAlong: false, at, block: wide, label: { left: middle - wide.width * unit / 2, right: middle + wide.width * unit / 2, top: at - half, bottom: at + half } });
   }
-  if (height !== undefined) {
-    const block = cell(height), room = { left: box.left, right: out.width - box.right }, need = (): number => block.width * unit + gap * 0.6 + edge;
-    while (need() > Math.max(room.left, room.right) && unit > desk.size * 0.02) unit *= 0.94;
-    if (need() > Math.max(room.left, room.right)) throw new Error(`${called}: beside the thing is no room for its height. Give the photo more ground first, with widen.`);
-    const calmness = (side: 'left' | 'right'): number => { const at = side === 'left' ? { left: box.left - need(), right: box.left - gap * 0.4 } : { left: box.right + gap * 0.4, right: box.right + need() }; return desk.calm.at({ ...at, top: box.top, bottom: box.bottom }).rough; };
-    const fits = (['left', 'right'] as const).filter((side) => room[side] >= need()), side = fits.length > 1 && calmness('right') < calmness('left') - 0.01 ? 'right' : fits[0]!, off = Math.max(gap, block.width * unit / 2 + gap * 0.6), at = side === 'left' ? box.left - off : box.right + off, middle = (box.top + box.bottom) / 2;
-    lines.push({ isUp: true, at, block, label: { left: at - block.width * unit / 2, right: at + block.width * unit / 2, top: middle - block.height * unit / 2, bottom: middle + block.height * unit / 2 } });
+  if (high) {
+    const need = besideNeed(), roughness = (side: 'left' | 'right'): number => { const at = side === 'left' ? { left: box.left - need, right: box.left - gap * 0.4 } : { left: box.right + gap * 0.4, right: box.right + need }; return desk.calm.at({ ...at, top: box.top, bottom: box.bottom }).rough; };
+    const fits = (['left', 'right'] as const).filter((side) => (side === 'left' ? box.left : out.width - box.right) >= need), side = fits.length > 1 && roughness('right') < roughness('left') - 0.01 ? 'right' : fits[0]!, half = across * unit / 2, off = Math.max(gap, half + gap * 0.6), at = side === 'left' ? box.left - off : box.right + off, middle = (box.top + box.bottom) / 2, tall = (isAlong ? high.width : high.height) * unit / 2;
+    lines.push({ isUp: true, isAlong, at, block: high, label: { left: at - half, right: at + half, top: middle - tall, bottom: middle + tall } });
   }
   const strips = lines.map(({ at, isUp, label }) => around([label, isUp ? { left: at - 2, right: at + 2, top: box.top, bottom: box.bottom } : { left: box.left, right: box.right, top: at - 2, bottom: at + 2 }]));
-  const ink = inkFor(desk, strips, unit, how.color ? readColor(how.color) : undefined), thick = Math.max(1.5, desk.size * 0.0028), tip = unit * 0.46;
-  for (const { at, block, isUp, label } of lines) {
-    const [low, high] = isUp ? [box.top, box.bottom] : [box.left, box.right], [from, to] = isUp ? [label.top, label.bottom] : [label.left, label.right], free = unit * 0.36;
+  const { ink, words } = smallInk(desk, lines.map(({ label }) => label), strips, unit, how.color ? readColor(how.color) : undefined), thick = Math.max(1.5, desk.size * 0.0028), tip = unit * 0.46;
+  for (const { at, block, isAlong: isTurned, isUp, label } of lines) {
+    const [low, high] = isUp ? [box.top, box.bottom] : [box.left, box.right], [from, to] = isUp ? [label.top, label.bottom] : [label.left, label.right], free = unit * (words === ink ? 0.36 : 0.62);
     const put = (a: number, b: number): readonly [number, number] => (isUp ? [b, a] : [a, b]), reach = Math.sign(at - (isUp ? box.left : box.top)) || 1, near = isUp ? (reach > 0 ? box.right : box.left) : reach > 0 ? box.bottom : box.top;
     for (const [end, way, inner] of [[low, 1, from - free], [high, -1, to + free]] as const) {
       // Short between its arrows, the line gives way to the words, which then stand on it alone.
@@ -227,7 +244,12 @@ export function measured(letters: Letters, photo: Picture, thing: Kept, { height
       shape(out, around(head.map(([x, y]) => ({ left: x, right: x, top: y, bottom: y }))), ink, sided(head));
       shape(out, wider(around([{ left: ex1, right: ex1, top: ey1, bottom: ey1 }, { left: ex2, right: ex2, top: ey2, bottom: ey2 }]), thick), ink, line(ex1, ey1, ex2, ey2, thick * 0.7), 0.5);
     }
-    setBlock(desk, { block, unit }, label.left, label.top, ink);
+    if (!isTurned) { setBlock(desk, { block, unit }, label.left, label.top, words); continue; }
+    for (const { left, picture, top } of type.draw(block, unit, 0, 0)) {
+      const { data, height: h, width: w } = picture, turned = blankPicture(h, w);
+      for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) turned.data[((w - 1 - x) * h + y) * 4 + 3] = data[(y * w + x) * 4 + 3]!;
+      letter(out, turned, Math.round(label.left + top), Math.round(label.bottom - left - w), words);
+    }
   }
   return done(desk, strips);
 }
@@ -271,14 +293,14 @@ export function pointed(letters: Letters, photo: Picture, list: readonly Pointer
       const wide = Math.max(0, ...some.map(({ block }) => block.width)) * unit, off = Math.min(room[side] - wide, margin * 1.2), from = side === 'left' ? thing.left - margin * 0.6 - off - wide : thing.right + margin * 0.6 + off;
       return some.map(({ block, point }, n) => ({ block, point, side, box: { left: side === 'left' ? from : from + wide - block.width * unit, top: tops[n]!, right: (side === 'left' ? from : from + wide - block.width * unit) + block.width * unit, bottom: tops[n]! + block.height * unit } }));
     });
-    const ink = inkFor(desk, set.map(({ box }) => box), unit, own), thick = Math.max(1.5, desk.size * 0.0026), edge: Rgb = lightOf(ink) > 0.4 ? [0, 0, 0] : [255, 255, 255];
+    const { ink, words } = smallInk(desk, set.map(({ box }) => box), [], unit, own), thick = Math.max(1.5, desk.size * 0.0026), edge: Rgb = lightOf(ink) > 0.4 ? [0, 0, 0] : [255, 255, 255];
     for (const { block, box, point, side } of set) {
-      const y = (box.top + box.bottom) / 2, x = side === 'left' ? box.right + unit * 0.4 : box.left - unit * 0.4, knee = side === 'left' ? Math.max(x + unit * 0.5, Math.min(point.x - Math.abs(point.y - y) * 0.6, thing.left - margin * 0.2)) : Math.min(x - unit * 0.5, Math.max(point.x + Math.abs(point.y - y) * 0.6, thing.right + margin * 0.2)), r = unit * 0.2;
+      const y = (box.top + box.bottom) / 2, x = side === 'left' ? box.right + unit * 0.5 : box.left - unit * 0.5, knee = side === 'left' ? Math.max(x + unit * 0.5, Math.min(point.x - Math.abs(point.y - y) * 0.6, thing.left - margin * 0.2)) : Math.min(x - unit * 0.5, Math.max(point.x + Math.abs(point.y - y) * 0.6, thing.right + margin * 0.2)), r = unit * 0.2;
       const bent = Math.abs(point.y - y) < unit * 0.12 ? point.x : knee, parts = [line(x, y, bent, y, thick), line(bent, y, point.x, point.y, thick)], both: Shape = (px, py) => Math.min(parts[0]!(px, py), parts[1]!(px, py), Math.hypot(px - point.x, py - point.y) - r), all = wider(around([{ left: x, right: x, top: y, bottom: y }, { left: bent, right: bent, top: y, bottom: y }, { left: point.x, right: point.x, top: point.y, bottom: point.y }]), r + thick * 2);
       // On a part as dark or as light as the line, a hair of the other tone keeps it visible.
       shape(out, all, edge, (px, py) => both(px, py) - thick * 0.6, 0.28);
       shape(out, all, ink, both);
-      setBlock(desk, { block, unit }, box.left, box.top, ink);
+      setBlock(desk, { block, unit }, box.left, box.top, words);
     }
     return done(desk, set.map(({ box }) => box));
   }

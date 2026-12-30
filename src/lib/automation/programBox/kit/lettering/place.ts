@@ -53,6 +53,8 @@ export interface Wanted {
   readonly wide?: number;
   /** How much its size counts. */
   readonly large?: number;
+  /** What each line after the first costs. */
+  readonly perLine?: number;
   /** How much a restless ground matters. */
   readonly calm?: number;
 }
@@ -61,7 +63,7 @@ export interface Found extends Box { readonly block: Block; readonly unit: numbe
 export const marginOf = ({ height, width }: { readonly width: number; readonly height: number }): number => Math.round(Math.min(width, height) * 0.06);
 const PLACE = /^(?:(top|bottom|middle)(?: (left|right))?|left|right)$/u;
 
-export function findPlace(photo: Picture, calm: Calm, keep: readonly Box[], { at, blocks, calm: matters = 1, isCorner = false, large = 0.9, least, most, pad: [padX, padY] = [0, 0], wide = 1 }: Wanted): Found | null {
+export function findPlace(photo: Picture, calm: Calm, keep: readonly Box[], { at, blocks, calm: matters = 1, isCorner = false, large = 0.9, least, most, pad: [padX, padY] = [0, 0], perLine = 0, wide = 1 }: Wanted): Found | null {
   if (at !== undefined && !PLACE.test(at)) throw new Error(`at is 'top', 'bottom', 'left', 'right', 'middle', 'top left' and so on, not '${at}'. Leave it out and the calmest free place is taken.`);
   const { height, width } = photo, margin = marginOf(photo), free = margin * 0.45, thing = keep.length ? around(keep) : null, spots = [...Array(11).keys()].map((n) => n / 10);
   const middleY = thing ? (thing.top + thing.bottom) / 2 : height / 2;
@@ -71,15 +73,15 @@ export function findPlace(photo: Picture, calm: Calm, keep: readonly Box[], { at
     if (right < margin || bottom < margin || w > width * wide) continue;
     const inX = (x: number): boolean => x >= margin - 1 && x <= right + 1, inY = (y: number): boolean => y >= margin - 1 && y <= bottom + 1;
     const xs = [margin, right, (width - w) / 2, ...(isCorner ? [] : [...keep.map((box) => (box.left + box.right - w) / 2), ...(thing ? [(thing.left - w) / 2, (thing.right + width - w) / 2, thing.left] : []), ...spots.map((n) => margin + (right - margin) * n)])].filter(inX);
-    const ys = [margin, bottom, ...(isCorner && !at ? [] : [(height - h) / 2, middleY - h / 2, ...(thing ? [(thing.top - h) / 2, (thing.bottom + height - h) / 2] : []), ...spots.map((n) => margin + (bottom - margin) * n)])].filter(inY);
+    const ys = [margin, bottom, ...(isCorner && (!at || /top|bottom/u.test(at)) ? [] : [(height - h) / 2, middleY - h / 2, ...(thing ? [(thing.top - h) / 2, (thing.bottom + height - h) / 2] : []), ...spots.map((n) => margin + (bottom - margin) * n)])].filter(inY);
     for (const x of xs) for (const y of ys) {
       const box = { left: x, top: y, right: x + w, bottom: y + h }, cx = (x + w / 2) / width, cy = (y + h / 2) / height;
       if (at?.includes('top') && cy > 0.42 || at?.includes('bottom') && cy < 0.58 || at?.includes('left') && cx > 0.46 || at?.includes('right') && cx < 0.54 || at?.startsWith('middle') && Math.abs(cy - 0.5) > 0.12) continue;
       if (held.some((one) => meet(one, box))) continue;
       const here = calm.at(box), near = calm.at(wider(box, Math.max(free, unit * 0.3))), isMiddle = Math.abs(cx * width - width / 2) < 2, isOver = keep.some((box) => Math.abs(x + w / 2 - (box.left + box.right) / 2) < 2 && box.right - box.left > w * 0.4 && box.right > x && box.left < x + w), isLeft = Math.abs(x - margin) < 2, isRight = Math.abs(x - right) < 2, isBetween = thing !== null && (Math.abs(x - (thing.left - w) / 2) < 2 || Math.abs(x - (thing.right + width - w) / 2) < 2);
-      const line = { left: isLeft ? 0.16 : thing && Math.abs(x - thing.left) < 2 ? 0.1 : 0, center: isOver ? 0.18 : isMiddle ? 0.16 : isBetween ? 0.12 : -0.12, right: isRight ? 0.1 : -0.1 }[block.align];
+      const line = { left: isLeft ? 0.16 : isBetween ? 0.1 : thing && Math.abs(x - thing.left) < 2 ? 0.08 : -0.08, center: isOver ? 0.18 : isMiddle ? 0.16 : isBetween ? 0.12 : -0.12, right: isRight ? 0.1 : -0.1 }[block.align];
       const upright = Math.abs(cy * height - middleY) < 2 && !isMiddle && !isOver ? 0.08 : Math.abs(y - margin) < 2 || Math.abs(y - bottom) < 2 ? 0.05 : 0;
-      const score = part * large - matters * (5 * here.rough + 2.5 * near.rough + 1.6 * here.uneven) + (isCorner ? (isLeft || isRight ? 0.1 : 0) + (cy < 0.5 ? 0.04 : 0) : line + upright);
+      const score = part * large - perLine * (new Set(block.pieces.filter((one) => one.size === 1).map((one) => one.base)).size - 1) - matters * (5 * here.rough + 2.5 * near.rough + 1.6 * here.uneven) + (isCorner ? (isLeft || isRight ? 0.1 : 0) + (cy < 0.5 ? 0.04 : 0) : line + upright);
       if (score > top) { top = score; best = { ...box, block, unit }; }
     }
   }
