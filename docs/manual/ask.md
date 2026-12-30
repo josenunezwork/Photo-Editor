@@ -66,6 +66,9 @@ without sending your photo.
 In the Mac app the new Ask offers this download when a wish first needs a clean cut, and turns on the image engine of the app with
 the same press, so that Claude can look at the result. After **Not Now** it traces the edges by hand and says so.
 
+A new background, shadow or color leaves the thing as large and in the same place as in your photo. Name a size or a place, or say
+"fill the picture", when you want it otherwise. If something else changed, Ask tells you in a line under the result.
+
 ## Change one thing in the photo
 
 1. **Click it** on the photo. An outline shows what Ask has found, and the box says **This Area**. If too much is
