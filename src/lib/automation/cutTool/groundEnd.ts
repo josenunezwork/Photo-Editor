@@ -26,8 +26,8 @@ const TINT = 0.45, UNDER = 0.7;
 const SAME = 1.5, SOFT_LEAST = 1.2, SOFT = 2, GRAIN = 3;
 /** A soft edge is so many cells wide, and what is no wider is only that. */
 const FRINGE = 2;
-/** An edge out of focus runs from the one color to the other over many cells: a part is no more than that when so much of it lies between them, in shares of the way and at most so far beside it, in Lab, and is even nowhere. The thing's own color is read so many cells further in. */
-const BLEND = 0.5, FROM = 0.08, TO = 0.85, ASIDE = 8, INWARD = 8;
+/** A part of the thing ends against the ground in a step of its own, so large from cell to cell in Lab; a deep shadow and an edge out of focus do not. */
+const SHARP = 3.5;
 /** The least part, as a share of the thing; and how much of its rim must lie against the cut. */
 const LEAST = 0.0006, HELD = 0.15;
 
@@ -51,20 +51,11 @@ export function groundEnd(photo: Pixels, cover: Uint8Array): GroundEnd {
   const isShade = (p: number): boolean => { const down = mid[0]! - lab[p * 3]!; return down > -1 && down < (isEven ? DEEP : 100) && Math.hypot(lab[p * 3 + 1]! - mid[1]!, lab[p * 3 + 2]! - mid[2]!) < Math.max(HUE, down * TINT); };
   const isUnder = (mine: readonly number[]): boolean => { const own = new Set(mine), touches = (by: number): number => mine.filter((p) => !own.has(p + by) && [1, 2, 3, 4].some((n) => on[p + by * n])).length, above = touches(-w); return above > UNDER * (above + touches(w) + touches(1) + touches(-1)); };
   const closed = parts(isLeft, isThing, CLOSED), taken = new Set(closed.flat());
-  /** The nearest color of the thing beyond a soft edge. */
-  const thingBeside = (p: number): number => { let best = -1, near = Infinity; const x = p % w, y = (p - x) / w; for (let v = -INWARD * 2; v <= INWARD * 2; v += 2) for (let u = -INWARD * 2; u <= INWARD * 2; u += 2) { const q = (y + v) * w + x + u, long = Math.hypot(u, v); if (x + u >= 0 && x + u < w && q >= 0 && q < w * h && on[q] && long >= INWARD && long < near && off(q) > 0) { near = long; best = q; } } return best; };
-  const isBlend = (mine: readonly number[]): boolean => {
-    let many = 0, blends = 0;
-    for (let n = 0; n < mine.length; n += Math.max(1, Math.floor(mine.length / 300))) {
-      const p = mine[n]!, q = thingBeside(p);
-      many += 1;
-      if (q < 0 || step(p) < soft) continue;
-      const way = [0, 1, 2].map((c) => lab[q * 3 + c]! - mid[c]!), mineWay = [0, 1, 2].map((c) => lab[p * 3 + c]! - mid[c]!), long = way.reduce((sum, one) => sum + one * one, 0) || 1, by = way.reduce((sum, one, c) => sum + one * mineWay[c]!, 0) / long;
-      if (by > FROM && by < TO && Math.hypot(...mineWay.map((one, c) => one - way[c]! * by)) < ASIDE) blends += 1;
-    }
-    return blends > many * BLEND;
+  const isSharp = (mine: readonly number[]): boolean => {
+    const own = new Set(mine), rim = mine.filter((p) => [p + 1, p - 1, p + w, p - w].some((q) => !on[q] && !own.has(q)));
+    return rim.length > 0 && middle(rim.map((p) => { let top = 0; for (let v = -FRINGE; v <= FRINGE; v += 1) for (let u = -FRINGE; u <= FRINGE; u += 1) if (isIn(p + v * w + u)) top = Math.max(top, step(p + v * w + u)); return top; })) > SHARP;
   };
-  const eaten = [...closed, ...parts((p) => isLeft(p) && !taken.has(p) && !isShade(p), isThing, HELD).filter((mine) => !isUnder(mine) && !isBlend(mine))];
+  const eaten = [...closed, ...parts((p) => isLeft(p) && !taken.has(p) && !isShade(p), isThing, HELD).filter((mine) => !isUnder(mine) && isSharp(mine))];
   return { eaten, isGround: ground.map((one, p) => Number(one === 1 || (!on[p] && !taken.has(p) && isShade(p)))), ground: parts((p) => on[p] === 1 && ground[p] === 1, (p) => on[p] === 0, HELD) };
 
   /** What is wider than a soft edge, with the soft edge around it. */
