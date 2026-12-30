@@ -9,6 +9,7 @@ import { lstat, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:
 import { tmpdir, totalmem } from 'node:os';
 import { dirname, join } from 'node:path';
 import { PART_SHAPES } from '@/lib/automation/askChain/part';
+import { inOrder } from '@/lib/automation/askChain/inOrder';
 import { ASKED_FOR, CHANGES_EDGE, NoAnswer, PAGE_WORTH_KEEPING, type PaintAsk, type Pixels } from '@/lib/automation/askChain/types';
 import { GENERAL_IMAGE_APPROVED_REFERENCE_LIMITS } from '@/lib/automation/generalImage/approvedReferences';
 import { asksAtOnce } from '@/lib/automation/askSet/sideBySide';
@@ -106,7 +107,7 @@ export function chainMeans(
 }
 
 // ── A question to Claude ──
-interface Question { /** The desk plans several steps ahead; every other question is one look. */ readonly effort: 'low' | 'medium'; readonly model: string; readonly page: string; readonly words: string; readonly jpegs: readonly string[] }
+interface Question { readonly isDesk: boolean; /** The desk plans several steps ahead; every other question is one look. */ readonly effort: 'low' | 'medium'; readonly model: string; readonly page: string; readonly words: string; readonly jpegs: readonly string[] }
 /** The question, or what is wrong with it. */
 function questionIn(value: unknown): Question | string {
   if (!isExactDataRecord(value) || !Array.isArray(value.pictures)) return 'This is no question.';
@@ -122,7 +123,7 @@ function questionIn(value: unknown): Question | string {
     if (Math.max(size.width, size.height) > edge) return `A picture of ${size.width.toString()}x${size.height.toString()} is too large: at most ${edge.toString()} on the long edge.`;
     jpegs.push(bytes.toString('base64'));
   }
-  return { effort: what === 'desk' ? 'medium' : 'low', model: MODELS[model]!, page, words, jpegs };
+  return { isDesk: what === 'desk', effort: what === 'desk' ? 'medium' : 'low', model: MODELS[model]!, page, words, jpegs };
 }
 
 function endGroup(pid: number | undefined, how: NodeJS.Signals): void { if (pid !== undefined) try { process.kill(-pid, how); } catch { /* It is gone. */ } }
@@ -149,6 +150,8 @@ async function commandSays(command: VerifiedClaudeExecutable, args: readonly str
   } finally { await rm(desk, { recursive: true, force: true }); }
 }
 
+/** It came to the most letters of one answer before its end. */
+const wasCut = (out: Buffer): boolean => /"stop_reason":\s*"max_tokens"/u.test(out.toString('utf8'));
 /** Whole or not at all: every line is read, the last one is the one result, and the model came to its end. */
 function answerIn(out: Buffer): { readonly text: string; readonly usd: number } | null {
   let lines: unknown[];
@@ -289,8 +292,9 @@ export function createChainRoutes({ calls, ledger, ledgerPath, means, slot }: Ch
     try {
       const claude = await command(signal);
       if (typeof claude === 'string') return refused(409, claude);
-      const { effort, jpegs, model, page, words } = question, from = Date.now(), late = AbortSignal.timeout(ASK_MS);
-      const content = [...jpegs.map((data) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } })), { type: 'text', text: words }];
+      const { effort, isDesk, jpegs, model, page, words } = question, from = Date.now(), late = AbortSignal.timeout(ASK_MS);
+      const shown = jpegs.map((data) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } }));
+      const content = isDesk ? inOrder(words, shown.length).map((one) => (typeof one === 'number' ? shown[one]! : { type: 'text', text: one })) : [...shown, { type: 'text', text: words }];
       const args = ['--safe-mode', '--print', '--system-prompt', page, '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--disable-slash-commands', '--no-session-persistence', '--no-chrome', '--prompt-suggestions', 'false',
         '--permission-mode', 'dontAsk', '--model', model, '--max-turns', '1', '--max-budget-usd', '1', '--effort', effort, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'];
       let said: Awaited<ReturnType<typeof commandSays>>;
@@ -299,13 +303,13 @@ export function createChainRoutes({ calls, ledger, ledgerPath, means, slot }: Ch
         return refused(409, 'The claude command could not be started.');
       }
       signal.throwIfAborted();
-      if (late.aborted) return refused(409, 'Claude did not answer in time.');
+      if (late.aborted) return refused(409, 'Claude did not answer in time.', { passing: true });
       const answer = said.code === 0 ? answerIn(said.out) : null;
       if (answer) { trouble = null; return { status: 200, body: { ...answer, ms: Date.now() - from } }; }
       const { cliCause, reportedCostUsd: usd, usageLimit } = diagnoseClaudeFailureStream(said.out, model);
       const say = usageLimit ? 'The Claude plan is used up for now. The claude command says when it starts again.' : cliCause === 'not-signed-in' ? 'The claude command is not signed in. Run it once, sign in, and try again.' : null;
       if (say) trouble = { say, until: Date.now() + TROUBLE_MS };
-      return refused(409, say ?? 'Claude gave no whole answer.', usd ? { usd } : {});
+      return refused(409, say ?? 'Claude gave no whole answer.', { ...(usd ? { usd } : {}), ...(say ? {} : wasCut(said.out) ? { cut: true } : { passing: true }) });
     } finally { asking -= 1; }
   }
 

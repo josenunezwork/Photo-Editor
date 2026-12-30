@@ -4,13 +4,14 @@ import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import { evened } from './maskEven';
 import type { CutThing } from './photoTools';
 import { checkedPicture, inRange, type Picture } from './pictures';
+import { MOST_OUTLINE } from './outline';
 import { rememberLine } from './places';
 import { pulledLine } from './pulledLine';
 import { APART, far, mainOf, nearest, toneOf, type Tone } from './mainTones';
 
 /** Of the longer side of the thing: so far from the pulled line the colors still decide. Both sides are read in a strip three times as wide. */
 const OFF = 0.006, LEAST_OFF = 3;
-const MOST_POINTS = 200;
+const MOST_POINTS = MOST_OUTLINE;
 /** Notches and steps smaller than this are of the pixels, not of the thing; in a small one less. */
 const EVEN = 3, EVEN_SHARE = 0.025;
 

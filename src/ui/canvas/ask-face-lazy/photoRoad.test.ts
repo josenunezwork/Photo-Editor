@@ -450,11 +450,11 @@ it('does what is hard step by step over the same door: the card names the most o
     '{"tool": "run", "look": [{"of": "result"}]}\n```js\nconst photo = await readPicture("a.jpg"); for (let p = 0; p < 4000; p += 4) photo.data[p] = 0; keep("result", photo);\n```',
     '{"tool": "finish", "pictures": [{"kept": "result", "as": "a.jpg"}], "say": "The hand is gone."}',
   ], asked: ModelAsk[] = [];
-  Object.assign(fake, { can: { ask: true, paint: true, say: '', asks: 3 }, desk: (one: ModelAsk) => { asked.push(one); return Promise.resolve({ usd: 0, ms: 1, text: one.model === 'lead' ? says.shift()! : '{"asked": [{"see": "x", "ok": true}], "faults": []}' }); } });
+  Object.assign(fake, { can: { ask: true, paint: true, say: '', asks: 3 }, desk: (one: ModelAsk) => { asked.push(one); return Promise.resolve({ usd: 0, ms: 1, text: one.words.startsWith('## What is asked') ? says.shift()! : '{"asked": [{"see": "x", "ok": true}], "faults": []}' }); } });
   const told = await begun([file('a.jpg')]);
   expect(told).toMatch(/in up to 40 steps and up to 8 minutes[\s\S]*places in them at full size/u);
   await until('done');
-  const steps = asked.filter(({ model }) => model === 'lead');
+  const steps = asked.filter(({ words }) => words.startsWith('## What is asked'));
   expect([steps.length, steps[0]!.words.includes('Take the hand away'), steps[1]!.words.includes('result'), fake.sent.length, paint.mock.calls.length]).toEqual([2, true, true, 0, 0]);
   expect([of('did')[0]!.keeps, of('did')[0]!.lines.join(' ').includes('The hand is gone.')]).toEqual([['a.jpg'], true]);
   // Nobody hears of what the desk keeps for itself as if it were a file of theirs.

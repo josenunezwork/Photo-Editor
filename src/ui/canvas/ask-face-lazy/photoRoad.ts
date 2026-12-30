@@ -9,7 +9,9 @@ import { CHECK_PAGE } from '@/lib/automation/askLook/checked';
 import { TOLD_PAGE } from '@/lib/automation/askLook/told';
 import { NoAnswer, type Box, type ModelAsk, type PaintAsk, type Pixels } from '@/lib/automation/askChain/types';
 import type { DeskFiles } from '@/lib/automation/askDesk/desk';
+import type { Weighed } from '@/lib/automation/askDesk/tries';
 import { roadOrDesk } from '@/lib/automation/askDesk/whoGoes';
+import { openWaits } from '@/lib/automation/askDesk/waits';
 import { clearAwayAside } from '@/lib/automation/askRoad/clearAwayAside';
 import { cutOut } from '@/lib/automation/askRoad/cutOut';
 import { imagine } from '@/lib/automation/askRoad/imagine';
@@ -246,7 +248,7 @@ export interface PhotoJob {
 }
 export interface PhotoEnd { readonly program: string; readonly outcome: ProgramBoxOutcome; readonly doubts: readonly AskFaceDoubt[]; /** For the person, beside what the program says. */ readonly notes: readonly string[]; /** Another size for the canvas. */ readonly frame: { readonly width: number; readonly height: number } | null; /** The new layer holds all there is to be seen. */ readonly hidesPhoto: boolean; /** Nothing at all is changed on the open photo, whatever the program says. */ readonly isSame: boolean; /** The whole picture that the new layer was made of: a file, for when the layer cannot lie there. */ readonly picture: ProgramBoxResult | null }
 
-export async function takePhotoRoad({ agree, ask, checkStillOpen, desk, document, files, live, look, onStands, page, port, read, ready, run, send, signal, task, way: { asks, beside, by, canPaint, flat, look: { isMarked, open, pictures } }, wish }: PhotoJob): Promise<PhotoEnd> {
+export async function takePhotoRoad({ agree: agreed, ask, checkStillOpen, desk, document, files, live, look, onStands, page, port, read, ready: isReady, run, send, signal, task, way: { asks, beside, by, canPaint, flat, look: { isMarked, open, pictures } }, wish }: PhotoJob): Promise<PhotoEnd> {
   const names = flat === null ? files!.map(({ name }) => name) : [flat, ...(beside ? [beside.name] : [])], own = flat === null ? null : await desk.photo(flat), isPlan = by !== undefined, ports = await photoPorts(canPaint, by, asks), memory = desk.memory ? goingOn(desk.memory) : newMemory();
   const lists = await listsIn(files ?? []), before = new Set(memory.steps.values());
   if (flat !== null && !own) throw new ProgramBoxError('input');
@@ -279,6 +281,8 @@ export async function takePhotoRoad({ agree, ask, checkStillOpen, desk, document
     send({ kind: 'saying', words: tool === 'cutOut' ? COPY.cuts(words) : tool === 'clear' ? COPY.clears : COPY.draws1 });
     if (at && flat !== null) send({ kind: 'touching', places: [{ name: words, box: { left: at.left, top: at.top, width: at.right - at.left, height: at.bottom - at.top } }] });
   };
+  /** The person reads a price or an offer meanwhile: nobody works. */
+  const waits = openWaits(), ready = waits.during(isReady), agree = waits.during(agreed);
   const job: RoadJob = {
     wish, files: names, lists, page: photoPage(page, canPaint), photo: desk.photo, memory, cutOut, clear: clearAwayAside(), eyes: lookAside(), imagine, signal, look, pictures, task,
     jpeg: jpegFrom,
@@ -314,12 +318,13 @@ export async function takePhotoRoad({ agree, ask, checkStillOpen, desk, document
   /** All that was used at the desk: what lies in its result may come from any of its programs. */
   const used = new Set<Step>();
   let steps = 0;
-  const atDesk = async (handed: string): Promise<RoadEnd> => {
+  const atDesk = async (handed: string, first: RoadEnd | null): Promise<Weighed> => {
     const { isStep, takeHardRoad } = await import('./hardRoad'), made = await takeHardRoad({
-      ...job, memory, handed, canPaint,
+      ...job, about: task, memory, handed, canPaint, wish, waited: waits.ms,
       ask: (one, stop) => { if (isStep(one)) send({ kind: 'saying', words: COPY.onStep(steps += 1) }); return job.ports.ask(one, stop); },
       run: async (text, tools, kept) => run(text, { ...tools, answer: async (question, stop) => { const given = await tools.answer(question, stop), step = typeof given.header.step === 'string' ? memory.steps.get(given.header.step) : undefined; if (step) used.add(step); return given; } }, kept),
-      onStands: (one) => { madeWith.set(one.outcome, [...used]); job.onStands?.(one); },
+      // A finished picture of the short way stays what stands until the desk has one that somebody looked at.
+      onStands: (one) => { if (first && one.isUnseen) return; madeWith.set(one.outcome, [...used]); job.onStands?.(one); },
     });
     madeWith.set(made.outcome, [...used]);
     return made;

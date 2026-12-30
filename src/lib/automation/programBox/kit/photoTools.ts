@@ -7,10 +7,12 @@ import { clear as clearEven, clearDrawn, NO_WAY } from './clear';
 import { clearCover } from './clearMask';
 import { laidIn, Mask, type WrongPlace } from './maskOf';
 import { partsBack } from './keptParts';
+import { MOST_OUTLINE } from './outline';
 import { checkedPicture, type Box, type Picture } from './pictures';
 import { boxIn, isOutline, lineOf, numbers } from './places';
 import { rememberKept } from './standing';
 import { withoutHaze } from './withoutHaze';
+import { isKeptName } from '@/lib/automation/programBox/keptNames';
 
 /** Where a picture came from, as the app knows it. A stand-in is never real. */
 export type PictureRef = { readonly file: string } | { readonly step: string } | { readonly standIn: true };
@@ -103,7 +105,7 @@ export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: st
   const listOf = (value: unknown, called: string, most: number): PictureRef[] => {
     const all = value === undefined ? [] : Array.isArray(value) ? value as Picture[] : [value as Picture];
     if (all.length > most) throw new Error(`\`${called}\` holds at most ${most.toString()}.`);
-    return all.map((one) => { const ref = refOf(checkedPicture(one)); if (!ref || (called === 'keep' && 'file' in ref)) throw new Error(called === 'keep' ? '`keep` and `clear` take what cutOut gave, as it gave it: not moved into another picture, resized or recolored.' : '`see` takes given photos and what cutOut or imagine gave, as they are.'); return ref; });
+    return all.map((one) => { const ref = refOf(checkedPicture(one)); /* A thing made by hand lies on the desk once it was kept: the app knows it from there. */ if (!ref || (called === 'keep' && 'file' in ref && !isKeptName(ref.file))) throw new Error(called === 'keep' ? '`keep` and `clear` take what cutOut gave, as it gave it: not moved into another picture, resized or recolored. A thing you made yourself they take once it was kept: keep(name, thing), and kept(name) in the next program.' : '`see` takes given photos and what cutOut or imagine gave, as they are.'); return ref; });
   };
   const imagine = async (photo: Picture, words: string, { at, keep, see }: { at?: unknown; keep?: unknown; see?: unknown } = {}): Promise<Picture> => {
     const of = checkedPicture(photo), ref = refOf(of), stays = keep === undefined || keep === null ? [] : [keep].flat() as CutThing[], drawn = stays.filter((one) => !refOf(one) && lineOf(one, of));
@@ -121,6 +123,8 @@ export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: st
     const all = boxIn(value) || isOutline(value) || !Array.isArray(value) ? [value] : value as unknown[], most = called === '`keep`' ? MOST_KEEP : MOST_BOXES, boxes: number[][] = [], outlines: number[][] = [], things: unknown[] = [];
     for (const one of all) { const box = boxIn(one), line = isOutline(one) ? one : lineOf(one, photo); if (box) boxes.push(roomy(box)); else if (line) outlines.push(line.flat()); else if (typeof one === 'object' && one !== null && 'data' in one) things.push(one); }
     if (boxes.length + outlines.length + things.length < all.length || all.length > most || things.length > MOST_KEEP) throw new Error(`clear(photo, what, {keep}): ${called} is a box, seen(photo, [left, top, right, bottom]), an outline, seen(photo, [[x, y], [x, y], [x, y]]), what cutOut or traced gave of this photo, or a list of at most ${MOST_KEEP.toString()} of these.`);
+    const long = outlines.find((one) => one.length > MOST_OUTLINE * 2);
+    if (long) throw new Error(`clear(photo, what, {keep}): an outline of ${(long.length / 2).toString()} points. Give at most ${MOST_OUTLINE.toString()}: every second or third one does.`);
     return { boxes, outlines, things };
   };
   /** On an even ground the ground's own light goes on, in here. Elsewhere the app fills it from what lies around. */

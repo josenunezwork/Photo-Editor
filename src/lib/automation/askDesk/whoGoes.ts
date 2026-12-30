@@ -2,8 +2,10 @@
  * Who goes to the desk: what one program seldom gets right, at once, and whatever came to nothing or to doubts down the road, with
  * what was found there. All else stays on the road, as quick and as cheap as it was.
  */
-import { NoAnswer } from '@/lib/automation/askChain/types';
 import type { RoadEnd } from '@/lib/automation/askRoad/road';
+
+import { isOver } from './isOver';
+import { againstOf, type Weighed } from './tries';
 
 /** `part`: one part of a thing gets another color. `away`: something goes and what is behind it has to be made. `apart`: some of several things, or one that is held or fine as hair, on a new ground. */
 export type HardKind = 'apart' | 'away' | 'part';
@@ -20,7 +22,11 @@ const NEW_GROUND = new RegExp(String.raw`\b${GROUND}\b|\bcut[- ]?outs?\b|\bcut (
 /** Only this one of what is there, the rest away. */
 const ONLY = /^\s*(?:please )?(?:just|only|keep only|nothing but)\b/iu;
 
+/** Whether that may go at all is decided on the short way, whose page says so first. */
+const MARKS = /watermark|©|copyright|(?:stock|maker|supplier|manufacturer|competitor|other shop|another shop)(?:['’]s)?\b[^.;]{0,40}\b(?:name|logo|brand|mark|sign)/iu;
+
 export function hardKind(wish: string): HardKind | null {
+  if (MARKS.test(wish)) return null;
   if (AWAY.test(wish.replace(ONLY_GROUND, ' '))) return 'away';
   if (ONLY.test(wish) || (NEW_GROUND.test(wish) && APART.test(wish))) return 'apart';
   return wish.split(/(?<=[.;!?])\s+|,\s+(?:and |then )?/u).some((part) => RECOLOR.test(part) && !NO_THING.test(part)) ? 'part' : null;
@@ -36,17 +42,26 @@ const MOST_HANDED = 6000;
 /** For the desk, in words: the program that was tried and what was wrong. */
 const handedOf = (end: RoadEnd): string => `${doubtsIn(end).map((one) => `- ${one}`).join('\n')}\nIts program, of which nothing is kept:\n${end.program}`.slice(0, MOST_HANDED);
 
-export interface Ways { readonly wish: string; readonly signal: AbortSignal; readonly road: () => Promise<RoadEnd>; readonly desk: (handed: string) => Promise<RoadEnd> }
+/** Somebody else's mark, or words that are not true: refused for that, it is no failure that another way could cure. */
+const NOT_ALLOWED = /watermark|©|copyright|trademark|(?:else['’]s|other|another) (?:\w+ ){0,2}(?:brand|shop|maker|name|logo|mark|company)|belongs? to|not (?:yours|true)|untrue|invented|false claim|mislead|counterfeit|\baward|test mark|earlier price/iu;
+export const isForbidden = ({ outcome }: Pick<RoadEnd, 'outcome'>): boolean => outcome.answer?.did === 'refuse' && !outcome.results.length && NOT_ALLOWED.test(outcome.answer.say);
+
+/** `first`: what the road made already, when it made something. */
+export interface Ways { readonly wish: string; readonly signal: AbortSignal; readonly road: () => Promise<RoadEnd>; readonly desk: (handed: string, first: RoadEnd | null) => Promise<Weighed> }
 export async function roadOrDesk({ desk, road, signal, wish }: Ways): Promise<RoadEnd> {
+  const mustEnd = (error: unknown): boolean => signal.aborted || isOver(error);
   if (hardKind(wish)) {
-    // Nobody there to lead: the short way is still open.
-    try { return await desk(''); } catch (error) { if (signal.aborted || !(error instanceof NoAnswer)) throw error; return road(); }
+    // Nobody there to lead, or it broke: the short way is still open.
+    try { return await desk('', null); } catch (error) { if (mustEnd(error)) throw error; return road(); }
   }
-  const first = await road(), against = doubtsIn(first);
-  if (!against.length) return first;
-  const second = await desk(handedOf(first)).catch((error: unknown) => { if (signal.aborted || !(error instanceof NoAnswer)) throw error; return null; });
+  const first = await road();
+  if (!doubtsIn(first).length || isForbidden(first)) return first;
+  const hasFirst = first.outcome.results.length > 0;
+  // What is done already is never lost with the desk.
+  const second = await desk(handedOf(first), hasFirst ? first : null).catch((error: unknown) => { if (mustEnd(error)) throw error; return null; });
   if (!second) return first;
-  if (!second.outcome.results.length && second.outcome.answer?.did !== 'ask') return first.outcome.results.length ? first : second;
+  if (!hasFirst) return second.outcome.results.length || second.outcome.answer?.did === 'ask' ? second : first;
+  if (second.isUnseen || !second.outcome.results.length) return second.outcome.answer?.did === 'ask' ? second : first;
   // The one with less against it; of two alike the one that took more care.
-  return first.outcome.results.length && doubtsIn(second).length > against.length ? first : second;
+  return againstOf(second) > againstOf(first) ? first : second;
 }
