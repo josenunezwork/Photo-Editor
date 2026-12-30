@@ -77,6 +77,13 @@ const ask = (what: Record<string, unknown>, own?: Uint8Array): Promise<Given> =>
   return answer;
 };
 
+/** Without a question: a program that makes many files out of one reads none on its way. */
+const leave = (): Promise<void> => {
+  const left = asking.then(() => new Promise<void>((resolve) => { if (!answers) { resolve(); return; } whenSent = resolve; sendNext(); }));
+  asking = left.catch(() => undefined);
+  return left;
+};
+
 /** The next piece of the results, or what follows them. The app asks for each piece, so the box never holds a queue of copies. New names go last: until the end a program may change them. */
 function sendNext(): void {
   const next = sending ? undefined : outgoing.find(one => !gone.has(one) && (isOver || one.kind !== 'move'));
@@ -96,16 +103,58 @@ function lineOf(error: unknown): number | null {
   return found ? Math.max(1, Number(found[1]) - 2) : null;
 }
 
+const fontText = (family: string, { bold, italic, size, weight }: Lettering): string => `${italic ? 'italic ' : ''}${weight === undefined ? bold ? 'bold ' : '' : `${String(weight)} `}${String(size)}px ${family}`;
+const plainName = (font: string): string => font.replace(/["\\\p{Cc}]/gu, '');
+const onThisMac = new Map<string, boolean>();
+/** A font that is not there is drawn in the one named after it: in two of them words get two widths. */
+function isOnThisMac(font: string): boolean {
+  const known = onThisMac.get(font), probe = new Sheet(1, 1).getContext('2d')!, wide = (family: string): number => { probe.font = `40px ${family}`; return probe.measureText('mmmiiiWW@').width; };
+  if (known !== undefined) return known;
+  const isThere = !['monospace', 'serif'].every(other => wide(`"${font}", ${other}`) === wide(other));
+  onThisMac.set(font, isThere);
+  return isThere;
+}
+function advance(text: string, how: Lettering): number | null {
+  const plain = plainName(how.font);
+  if (!isOnThisMac(plain)) return null;
+  const at = new Sheet(1, 1).getContext('2d')!;
+  at.font = fontText(`"${plain}"`, how);
+  at.letterSpacing = `${String(how.spacing ?? 0)}px`;
+  if (how.unkerned) at.fontKerning = 'none';
+  return at.measureText(text).width;
+}
+
+const isLacking = new Map<string, boolean>();
+/** Letters the font does not have: they change with the font that is named after it. */
+function lacking(text: string, font: string): string {
+  const plain = plainName(font), at = new Sheet(1, 1).getContext('2d')!;
+  if (!isOnThisMac(plain)) return '';
+  const shape = (family: string, letter: string): string => { at.font = `100px ${family}`; const { actualBoundingBoxAscent: up, actualBoundingBoxDescent: down, actualBoundingBoxLeft: left, actualBoundingBoxRight: right, width } = at.measureText(letter); return [width, up, down, left, right].join(); };
+  let out = '', isLast = false;
+  for (const letter of text) {
+    // Spaces, marks over a letter and joiners go with the letter before them.
+    if (!/^[\s\p{M}\p{C}]$/u.test(letter)) {
+      const key = `${plain}\n${letter}`;
+      isLast = isLacking.get(key) ?? new Set(['serif', 'monospace', '"Arial Unicode MS"'].map(other => shape(`"${plain}", ${other}`, letter))).size > 1;
+      isLacking.set(key, isLast);
+    }
+    if (isLast) out += letter;
+  }
+  return out.trim();
+}
+
 /** Words set by the browser, black on nothing and then colored, so that soft edges keep their color. Null when the font is not on this Mac. */
-function letters(text: string, { bold, color, font, italic, size, spacing = 0, weight }: Lettering): Picture | null {
-  const plain = font.replace(/["\\\p{Cc}]/gu, ''), lines = text.split('\n'), set = (family: string): string => `${italic ? 'italic ' : ''}${weight === undefined ? bold ? 'bold ' : '' : `${String(weight)} `}${String(size)}px ${family}`;
+function letters(text: string, how: Lettering): Picture | null {
+  const { color, font, size, spacing = 0 } = how;
+  const plain = plainName(font), lines = text.split('\n'), set = (family: string): string => fontText(family, how);
   const probe = new Sheet(1, 1).getContext('2d')!, widths = (family: string): number => { probe.font = set(family); return Math.max(...lines.map(line => probe.measureText(line).width), probe.measureText('mmmiiiWW@').width); };
   if (['monospace', 'serif'].every(other => widths(`"${plain}", ${other}`) === widths(other))) return null;
-  const width = Math.ceil(widths(`"${plain}"`) + size * 2), height = Math.ceil(size * (1.25 * lines.length + 1));
+  const width = Math.ceil(widths(`"${plain}"`) + Math.max(0, spacing) * Math.max(...lines.map(line => line.length)) + size * 2), height = Math.ceil(size * (1.25 * lines.length + 1));
   if (width * height > PROGRAM_BOX_LIMITS.pixels) throw new RangeError('These words are too large for one picture.');
   const at = new Sheet(width, height).getContext('2d', { willReadFrequently: true })!;
   at.font = set(`"${plain}"`);
   at.letterSpacing = `${String(spacing)}px`;
+  if (how.unkerned) at.fontKerning = 'none';
   lines.forEach((line, index) => { at.fillText(line, size, size * (1.25 * index + 1.25)); });
   const data = new Uint8ClampedArray(at.getImageData(0, 0, width, height).data), value = Number.parseInt(color.slice(1), 16);
   for (let pixel = 0; pixel < data.length; pixel += 4) { data[pixel] = value >>> 16; data[pixel + 1] = value >>> 8 & 255; data[pixel + 2] = value & 255; }
@@ -139,12 +188,13 @@ function holdStill({ now, seed }: { readonly now: number; readonly seed: number 
 function openFolder({ files, open }: ProgramBoxFolder, printed: string[], hasTools: boolean): KitFolder {
   let left = PROGRAM_BOX_LIMITS.printedLength - CUT_SHORT.length - 1, isCut = false;
   return {
-    names: files, open, results: outgoing, letters, ...(hasTools ? { ask: askTool } : {}),
+    names: files, open, results: outgoing, letters, advance, lacking, ...(hasTools ? { ask: askTool } : {}),
     read: async (name) => {
       const { header, payload } = await ask({ file: name });
       if (header.unread === true) return null;
       return typeof header.width === 'number' ? { width: header.width, height: header.height as number, left: 0, top: 0, data: evenly(payload) } : payload;
     },
+    makeRoom: () => leave(),
     facts: async (name) => { const { header } = await ask({ facts: name }); return header.unread === true ? null : header.facts as ProgramBoxFacts; },
     readLayer: async id => (await ask({ layer: id })).payload.slice(),
     print: (line) => {
@@ -168,13 +218,21 @@ function closeInnerWall(): void {
   Object.defineProperty(globalThis, 'console', { value: quiet });
 }
 
+/** Mistakes in what a program did not wait for. */
+const unheard = new Map<Promise<unknown>, unknown>();
+self.addEventListener('unhandledrejection', (event) => { event.preventDefault(); if (event.reason instanceof LastOne) event.reason.told(); else unheard.set(event.promise, event.reason); });
+self.addEventListener('rejectionhandled', (event) => { unheard.delete(event.promise); });
+/** The browser tells of such mistakes a while later, in the order they were made: when it tells of this one, it has told of all before it. */
+class LastOne { constructor(readonly told: () => void) {} }
+const allTold = (): Promise<void> => new Promise((resolve) => { void Promise.reject(new LastOne(resolve)); });
+
 async function start(header: Record<string, unknown>): Promise<void> {
   const printed: string[] = [];
   try {
     outgoing = [];
     const still = header.still as { readonly now: number; readonly seed: number } | undefined;
     if (still) holdStill(still);
-    const { names, said } = makeCommands(openFolder(header.folder as ProgramBoxFolder, printed, still !== undefined));
+    const { names, said, unfinished } = makeCommands(openFolder(header.folder as ProgramBoxFolder, printed, still !== undefined));
     if (PROGRAM_BOX_INNER_WALL) closeInnerWall();
     else Object.assign(globalThis, { post: (word: string) => (names.answer as (what: unknown) => void)({ say: word }), sendResult: (result: KitResult) => outgoing.push(result) });
     // As globals, the commands give way to a program's own names: as parameters, `const row = …` would not even start.
@@ -182,6 +240,9 @@ async function start(header: Record<string, unknown>): Promise<void> {
     for (const [name, value] of Object.entries(commands)) Object.defineProperty(globalThis, name, { value, writable: false, configurable: false });
     // The engine reads the text as the body of one function, so a program cannot close the function around it.
     await new makeFunction('console', `"use strict";${String(header.program)}\n`)(printer);
+    // Commands nobody waited for go on to their end, with all a program does after them, and what fails there is the program's mistake.
+    for (let last: unknown = null; last !== asking || unfinished.atWork.size > 0;) { last = asking; await Promise.allSettled([last, ...unfinished.atWork]); await allTold(); }
+    for (const error of [...unheard.values(), ...[unfinished.mistake() ?? []].flat().map((one) => one.error)]) throw error;
     // Questions nobody waited for still get their answer before the results go; later ones are refused.
     answers = false;
     await asking;

@@ -13,3 +13,18 @@ it('compares any number of results, in lots the box can take, and loses no sign 
   expect(words).toContain('told 1\nCareful: sign 1.\nCareful: sign 2.');
   expect(words).not.toContain('told 2');
 });
+
+it('shows files made from one layered file once each, with their pattern, and the rest as always', async () => {
+  const programs: string[] = [], answer = (frame: Uint8Array) => { programs.push(String(readBoxFrame(frame).header.program)); return Promise.resolve({ frame: packBoxFrame({ say: 'done', printed: 'told' }), failed: null }); };
+  const one = { width: 4, height: 4, quality: null, bytes: new Uint8Array(64) }, variant = { of: 'card.psd', places: [{ left: 0, top: 0, right: 2, bottom: 2 }] };
+  const results: ProgramBoxResult[] = [
+    { kind: 'photoshop', name: 'v/a.psd', notes: [], variant, bytes: new Uint8Array(4) }, { kind: 'picture', name: 'v/a.jpg', variant, ...one }, { kind: 'picture', name: 'v/b.jpg', variant, ...one },
+    { kind: 'picture', name: 'v/overview.jpg', variant: { of: 'card.psd', places: null }, ...one }, { kind: 'picture', name: 'other.jpg', ...one },
+  ];
+  const { words } = await lookAtOutcome({ port: { start: answer, step: answer, end: () => undefined }, readFile: () => Promise.resolve(null), jpeg: () => Promise.resolve(new Uint8Array()) }, ['card.psd', 'list.csv'], { results, printed: '', answer: { did: 'done', say: 'x', value: null } });
+  const [variants, others] = [programs.find((text) => text.includes('showVariants'))!, programs.find((text) => text.includes('showCameOut'))!];
+  expect([...variants.matchAll(/"name":"([^"]+)"/gu)].map(([, name]) => name)).toEqual(['card.psd', 'v/a', 'v/b']);
+  expect(others).toContain('other.jpg');
+  expect(others).not.toMatch(/v\/|overview/u);
+  expect(words).not.toContain('Nothing new was made of: card.psd');
+});

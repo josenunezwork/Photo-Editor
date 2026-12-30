@@ -42,7 +42,7 @@ import { resetCutoutFinderPromptForTests } from '@/lib/segmentation/objectModelC
 import { setLacksHands } from '@/lib/shell/askLacks';
 
 import { priceLine } from './askFaceCopy';
-import { photoPage } from './photoRoad';
+import { photoPage, photoWay } from './photoRoad';
 import { programRoad } from './programRoad';
 
 const CLOSED = 'The photo this was for is closed, so nothing was laid on it.';
@@ -500,4 +500,9 @@ it('does what is hard step by step over the same door: the card names the most o
   expect([of('did')[0]!.keeps, of('did')[0]!.lines.join(' ').includes('The hand is gone.')]).toEqual([['a.jpg'], true]);
   // Nobody hears of what the desk keeps for itself as if it were a file of theirs.
   expect(JSON.stringify(events)).not.toContain('~kept');
+});
+
+it('leaves a layered file and the list that fills it to one program: at the desk its many files would be lost', async () => {
+  const port = {} as Parameters<typeof photoWay>[3], files = ['card.psd', 'prices.csv', 'mug.jpg'].map((name) => new File(['x'], name));
+  await expect(photoWay(files, null, false, port, new AbortController().signal)).resolves.toBeNull();
 });
