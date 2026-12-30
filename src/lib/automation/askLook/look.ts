@@ -1,7 +1,7 @@
 /**
  * Somebody who did not make it looks at a finished picture before it reaches the person. Two questions side by side: a walk over
  * the whole of it in a fixed order, and close pairs of what was laid and changed. Measured on 57 results that two pairs of eyes had
- * judged (docs/adr/draft-askroad.md): asked in one, half as many faults are seen, and the given picture is taken for the finished one.
+ * judged (docs/adr/2208-one-wish-one-program-and-the-program-calls-the-photo-tools.md): asked in one, half as many faults are seen, and the given picture is taken for the finished one.
  */
 import { blank } from '@/lib/automation/askChain/picture';
 import { boxAt, MOST_EDGE, view } from '@/lib/automation/askChain/shown';

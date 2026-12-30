@@ -1,4 +1,4 @@
-# One wish over a folder of hundreds
+# ADR 2201 — One wish over a folder of hundreds
 
 Status: draft, a developer's tool; nothing in the app calls a model for this. Decided by lane askfolder on 29 December 2026.
 It changes what draft-askharness.md says of folders with more than twelve pictures.

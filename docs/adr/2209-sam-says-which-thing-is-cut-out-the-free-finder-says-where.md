@@ -1,4 +1,4 @@
-# SAM says which thing is cut out, the free finder says where its rim is
+# ADR 2209 — SAM says which thing is cut out, the free finder says where its rim is
 
 Status: draft. `cutOut` takes SAM as a new optional port, and nothing in the app hands it one yet. Decided by lane asksam on
 29 December 2026.

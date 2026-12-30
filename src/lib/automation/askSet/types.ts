@@ -1,4 +1,4 @@
-/** One sentence for a whole set of photos: one program, written once, run for each photo by itself (docs/adr/draft-askset.md). */
+/** One sentence for a whole set of photos: one program, written once, run for each photo by itself (docs/adr/2210-one-sentence-for-a-whole-set-of-photos.md). */
 import type { Side } from '@/lib/automation/askChain/wholeness';
 import type { Box, Pixels, Size } from '@/lib/automation/askChain/types';
 

@@ -1,5 +1,5 @@
 /**
- * The two photo tools a program may call (docs/adr/draft-askroad.md): pixels in, pixels and facts out. They hold no state and
+ * The two photo tools a program may call (docs/adr/2208-one-wish-one-program-and-the-program-calls-the-photo-tools.md): pixels in, pixels and facts out. They hold no state and
  * know no card; `passes.ts` decides when one is called, and remembers what it gave.
  */
 import type { ChainPorts, Box, ModelAsk, Pixels } from '@/lib/automation/askChain/types';

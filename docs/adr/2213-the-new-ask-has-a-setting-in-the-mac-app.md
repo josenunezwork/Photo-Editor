@@ -1,4 +1,4 @@
-# The new Ask has a setting in the Mac app
+# ADR 2213 — The new Ask has a setting in the Mac app
 
 Status: draft. Lane askswitch, 29 December 2026. The owner's words of that day: "on by default if good".
 

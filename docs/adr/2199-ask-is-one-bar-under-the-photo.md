@@ -1,4 +1,4 @@
-# Ask is one bar under the photo
+# ADR 2199 — Ask is one bar under the photo
 
 Status: draft, lane `askface`, 29 December 2026. Behind the Mac app's program switch, and not joined yet.
 

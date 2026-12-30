@@ -1,4 +1,4 @@
-# What a writer of programs is told without being asked, and what was tried and left out
+# ADR 2212 — What a writer of programs is told without being asked, and what was tried and left out
 
 Status: draft, a developer's tool; nothing in the app calls a model for this. Lane askskills, 29 December 2026, on the owner's
 question which habits of coding tools ("skills", checks, saved recipes, better errors) help a model write programs for a shop.

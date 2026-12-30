@@ -1,4 +1,4 @@
-# Draft: a finished picture is looked at close before "Done"
+# ADR 2204 — Draft: a finished picture is looked at close before "Done"
 
 Status: draft, lane asklook, 29 December 2026. The app calls it through `askRoad/road.ts` and, for what nobody has looked at, `askLook/again.ts` (draft-saysdone.md).
 

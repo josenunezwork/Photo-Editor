@@ -1,4 +1,4 @@
-# Ask: a new ground is no dark picture, a thing as large as it stays sharp, and one paid outline for one thing
+# ADR 2196 — Ask: a new ground is no dark picture, a thing as large as it stays sharp, and one paid outline for one thing
 
 Status: draft. Lane askcode, 29 December 2026. Off: only in the Mac app started with `--program-box`.
 

@@ -1,4 +1,4 @@
-# A thing goes from an even ground without a model, and a thing that does not stand is named
+# ADR 2220 — A thing goes from an even ground without a model, and a thing that does not stand is named
 
 Status: draft, behind the same switch as draft-codebox.md, which is off. Decided by lane kitpair on 29 December 2026.
 

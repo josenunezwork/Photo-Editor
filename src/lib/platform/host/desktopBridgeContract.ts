@@ -1261,8 +1261,8 @@ export const DESKTOP_CHANNELS = Object.freeze({
   'engine.startSandbox': { section: 'engine', request: empty, response: engineSetup },
   'login.get': { section: 'login', request: empty, response: loginState },
   'login.set': { section: 'login', request: loginState, response: loginState },
-  // A closed process for a program on one file at a time (docs/adr/draft-codebox.md). `choose` answers a person's click on the
-  // setting only (docs/adr/draft-askswitch.md). Frames are opaque here: `programBox.ts` checks everything a program gives back.
+  // A closed process for a program on one file at a time (docs/adr/2215-a-program-that-ask-wrote-may-run-in-a-closed-box-in-the-mac.md). `choose` answers a person's click on the
+  // setting only (docs/adr/2213-the-new-ask-has-a-setting-in-the-mac-app.md). Frames are opaque here: `programBox.ts` checks everything a program gives back.
   'programBox.status': {
     section: 'programBox',
     request: empty,

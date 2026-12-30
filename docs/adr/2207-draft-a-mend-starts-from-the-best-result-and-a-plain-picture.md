@@ -1,4 +1,4 @@
-# Draft: a mend starts from the best result, and a plain picture with a sign is looked at, too
+# ADR 2207 — Draft: a mend starts from the best result, and a plain picture with a sign is looked at, too
 
 Status: draft, lane askproof, 29 December 2026. Goes with [the one road of Ask](draft-askroad.md). Off by default, like the road itself.
 

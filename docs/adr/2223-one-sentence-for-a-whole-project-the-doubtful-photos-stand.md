@@ -1,4 +1,4 @@
-# One sentence for a whole project: the doubtful photos stand first on the grid
+# ADR 2223 — One sentence for a whole project: the doubtful photos stand first on the grid
 
 Status: draft. Lane projectask, 29 December 2026.
 

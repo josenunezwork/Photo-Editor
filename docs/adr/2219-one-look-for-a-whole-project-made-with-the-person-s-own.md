@@ -1,4 +1,4 @@
-# One look for a whole project, made with the person's own Claude
+# ADR 2219 — One look for a whole project, made with the person's own Claude
 
 Status: draft. Lane joinsets, 29 December 2026. Off: only in the Mac app started with `--program-box`.
 

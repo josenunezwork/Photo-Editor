@@ -1,4 +1,4 @@
-# What is taken over from a picture an image model drew
+# ADR 2203 — What is taken over from a picture an image model drew
 
 Status: draft, not reachable from the app by itself. Decided by lane askimagine on 29 December 2026.
 

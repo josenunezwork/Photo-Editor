@@ -1,4 +1,4 @@
-# A person sees Ask work while it works
+# ADR 2211 — A person sees Ask work while it works
 
 Status: accepted (lane askshow, 29 December 2026). Behind the Mac app's program switch, off by default.
 

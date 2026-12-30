@@ -1,5 +1,5 @@
 /**
- * The engine's side of Ask's photo tools (docs/adr/draft-askroad.md): the page asks, the engine alone holds the sign-in, the
+ * The engine's side of Ask's photo tools (docs/adr/2208-one-wish-one-program-and-the-program-calls-the-photo-tools.md): the page asks, the engine alone holds the sign-in, the
  * key and the money. A question to Claude ends with the page's connection. A picture question goes on without the page:
  * `chainPaint.ts` keeps its reply on disk, and the page comes back for it under its key.
  */
@@ -24,7 +24,8 @@ import { PlannerExecutableChangedError, PlannerExecutableProfileError, recheckCl
 import { diagnoseClaudeFailureStream } from './claudeCliProtocol';
 import { codexCliEnvironment } from './codexCliProcess';
 import { ensureDurableJournalDirectory } from './durableJournalDirectory';
-import { boundedErrorBodyAllowNonOk, GEMINI_GENERATION_BLOCK_CODES, MAX_CATALOG_BYTES, MAX_RESPONSE_BYTES, type GeminiInteractions } from './geminiImageService';
+import { boundedErrorBodyAllowNonOk, GEMINI_GENERATION_BLOCK_CODES, MAX_CATALOG_BYTES, MAX_RESPONSE_BYTES } from './chainReply';
+import type { GeminiInteractions } from './geminiImageService';
 import { readGeminiJpegGeometry } from './geminiJpegDecode';
 import { IMAGE_ESCALATION_RECIPIENTS } from './imageEscalationReceipt';
 import { geminiDirectPictureCostBound, geminiImageActualCost, geminiImagePublishedPrice, geminiNoImageActualCost, geminiTotalsOnlyCost } from './imagePrices';

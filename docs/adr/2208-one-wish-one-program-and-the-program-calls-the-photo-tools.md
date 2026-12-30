@@ -1,4 +1,4 @@
-# One wish, one program, and the program calls the photo tools
+# ADR 2208 — One wish, one program, and the program calls the photo tools
 
 Status: proposed, off (only in the Mac app started with `--program-box`). Lane askroad, 29 December 2026.
 

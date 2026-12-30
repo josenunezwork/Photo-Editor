@@ -119,7 +119,7 @@ export interface ProgramBoxAnswer { readonly did: 'done' | 'ask' | 'refuse'; rea
 /** `answer` is null when the program only looked; `printed` is what it wrote with console.log. */
 export interface ProgramBoxOutcome { readonly results: readonly ProgramBoxResult[]; readonly answer: ProgramBoxAnswer | null; readonly printed: string }
 
-/** `detail` and `printed` may repeat words out of the files. Who may read them: docs/adr/draft-askharness.md. */
+/** `detail` and `printed` may repeat words out of the files. Who may read them: docs/adr/2202-what-a-model-may-read-when-it-writes-a-program-for-the.md. */
 export class ProgramBoxError extends Error {
   constructor(readonly code: ProgramBoxFailureCode, readonly detail = '', readonly line: number | null = null, readonly printed = '') {
     super(`program-box:${code}`);

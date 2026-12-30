@@ -9,7 +9,9 @@ import { ASKED_FOR, type PaintAsk, type Pixels } from '@/lib/automation/askChain
 import { packedHole, paintKey } from '@/lib/automation/generalImage/chainClient';
 import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
+import * as chainReply from './chainReply';
 import type { ChainMeans } from './chainService';
+import * as geminiImageService from './geminiImageService';
 import { createGeminiInteractions } from './geminiImageService';
 import { createGeneralImageWorkerService, type GeneralImageWorkerBackend, type GeneralImageWorkerService, type GeneralImageWorkerServiceOptions } from './service';
 
@@ -174,6 +176,11 @@ it('sends a whole photo with the others beside it, books it as that, and refuses
   expect((await finished(key)).status).toBe(200);
   const sent = JSON.parse(String((post.mock.calls[0] as unknown as [string, { body: string }])[1].body)) as { input: { type: string }[] };
   expect(sent.input.map(({ type }) => type)).toEqual(['image', 'image', 'text']);
+  // The whole body, so that nothing more can go out unseen: the photo, the others, the words, and how to answer.
+  expect({ ...sent, input: sent.input.map((one) => (one.type === 'image' ? { ...one, data: 'a picture' } : one)) }).toEqual({
+    model: 'gemini-nano-banana-3', store: false, tools: [], generation_config: { tool_choice: 'none' }, response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: '5:4', image_size: '1K' },
+    input: [...[0, 1].map(() => ({ type: 'image', mime_type: 'image/png', data: 'a picture' })), { type: 'text', text: expect.stringContaining(asked.words) as string }],
+  });
   for (const wrong of [{ ...body, others: Array.from({ length: 5 }, () => png(lamp)) }, { others: [png(lamp)] }, { ...body, others: ['AAAA'] }]) expect((await said(call('paint', paintBody(wrong)))).status).toBe(400);
   expect(post).toHaveBeenCalledTimes(1);
 }, 30_000);
@@ -216,3 +223,11 @@ it('without a key or with too low a limit it says so and sends nothing', async (
   expect((await finished(await paintKey(asked))).body).toMatchObject({ usd: 0, say: expect.stringContaining('could cost more') as string });
   expect(post).not.toHaveBeenCalled();
 }, 30_000);
+
+it('reads a reply by the same limits and words as the engine\'s own service', async () => {
+  expect(chainReply.MAX_CATALOG_BYTES).toBe(geminiImageService.MAX_CATALOG_BYTES);
+  expect(chainReply.MAX_RESPONSE_BYTES).toBe(geminiImageService.MAX_RESPONSE_BYTES);
+  expect([...chainReply.GEMINI_GENERATION_BLOCK_CODES]).toEqual([...geminiImageService.GEMINI_GENERATION_BLOCK_CODES]);
+  expect(chainReply.boundedErrorBodyAllowNonOk.toString()).toBe(geminiImageService.boundedErrorBodyAllowNonOk.toString());
+  expect(await chainReply.boundedErrorBodyAllowNonOk(new Response('{"error":1}'), 100)).toEqual({ payload: { error: 1 }, rawText: '{"error":1}' });
+});

@@ -1,4 +1,4 @@
-# No photo of a set is called good while something in it is plainly wrong
+# ADR 2226 — No photo of a set is called good while something in it is plainly wrong
 
 Status: draft. Lane setlook, 29 December 2026. Off: only in the Mac app started with `--program-box`.
 

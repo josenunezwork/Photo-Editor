@@ -1,4 +1,4 @@
-# What Ask may send is fixed in the press, and what a program finished is never lost
+# ADR 2205 — What Ask may send is fixed in the press, and what a program finished is never lost
 
 Status: draft, behind the same switch as draft-codebox.md, which is off. Decided by lane askmend on 29 December 2026 on the
 owner's page, after lane askattack had found 17 kinds of holes.

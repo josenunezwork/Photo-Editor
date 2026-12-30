@@ -1,4 +1,4 @@
-# One Ask: a photo, a set and a project take the same road
+# ADR 2221 — One Ask: a photo, a set and a project take the same road
 
 Status: draft. Lane oneask, 29 December 2026. Off: only in the Mac app started with `--program-box`.
 
