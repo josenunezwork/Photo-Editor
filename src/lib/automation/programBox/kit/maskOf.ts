@@ -4,6 +4,8 @@ import { evened } from './maskEven';
 import { biggest, grown, HALF, hangingTogether, holesFilled, shrunk, softened, stroke, withoutThin } from './maskPixels';
 import type { CutThing } from './photoTools';
 import { checkedPicture, inRange, type Box, type Picture } from './pictures';
+import { evenWhereFaint } from './rimPath';
+import { strokesIn } from './strokes';
 import { inside } from './traced';
 
 /** A place where a cut that was refused is wrong, in the photo's own pixels. */
@@ -63,7 +65,7 @@ export class Mask {
   join(what: unknown): Mask { return new Mask(this.photo, join(this.data, maskOf(this.photo, what).data)); }
   without(what: unknown): Mask { const off = maskOf(this.photo, what).data, out = new Uint8Array(off.length); for (let p = 0; p < out.length; p += 1) out[p] = Math.min(this.data[p]!, 255 - off[p]!); return new Mask(this.photo, out); }
   only(what: unknown): Mask { const on = maskOf(this.photo, what).data, out = new Uint8Array(on.length); for (let p = 0; p < out.length; p += 1) out[p] = Math.min(this.data[p]!, on[p]!); return new Mask(this.photo, out); }
-  toEdge(px = 6): Mask { inRange(px, 1, 100, 'toEdge(px)'); return this.on(Math.ceil(px) + 3, (cover, size, at) => toEdge(this.photo, cover, size, px, at)); }
+  toEdge(px = 6): Mask { inRange(px, 1, 100, 'toEdge(px)'); return this.on(Math.ceil(px) + 9, (cover, size, at) => evenWhereFaint(this.photo, cover, toEdge(this.photo, cover, size, px, at), size, px, at)); }
 
   color(at: unknown, { all = false, apart = 12, where }: NearColor = {}): Mask {
     const spot = this.spot(at, 'color([x, y])'), made = ofColor(this.photo, spot, inRange(apart, 1, 200, 'apart'), this.where(where));
@@ -77,6 +79,15 @@ export class Mask {
   line(points: unknown, width: number): Mask {
     if (!Array.isArray(points) || points.length < 2 || !points.every(isPoint)) throw new Error('line([[x, y], [x, y], …], width) needs two points or more: seen(photo, [[x, y], [x, y], [x, y]]).');
     return new Mask(this.photo, stroke(points, this, inRange(width, 1, 2000, 'line(points, width)')));
+  }
+
+  /** Its rim one even line where it is a haze and the photo's edge faint; the same mask when it is so nowhere. */
+  evenFaint(px: number): Mask { let isSame = true; const made = this.on(px + 9, (cover, size, at) => { const now = evenWhereFaint(this.photo, cover, cover, size, px, at, true); isSame = now === cover; return now; }); return isSame ? this : made; }
+  /** Only the letters, lines and fine marks in it, of the one ink that stands out from its ground; `px`: the widest stroke. */
+  letters(px?: number): Mask {
+    const { box } = this, side = Math.min(box.right - box.left, box.bottom - box.top), made = new Mask(this.photo, strokesIn(this.photo, box, px === undefined ? Math.min(80, Math.max(8, side / 8)) : inRange(px, 1, 200, 'letters(px)'), this.data));
+    if (!made.box.right) throw new Error('letters(): no letters or lines stand out from their ground there. Give a box or an outline close around them, or the width of the widest stroke: letters(12).');
+    return made;
   }
 
   /** The thing by itself, as `cutOut` gives one. */

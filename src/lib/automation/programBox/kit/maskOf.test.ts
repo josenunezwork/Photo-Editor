@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { clearCover } from './clearMask';
 import { Mask, maskOf } from './maskOf';
 import type { Picture } from './pictures';
 
@@ -51,5 +52,17 @@ describe('a mask is mended with small tools', () => {
     expect(maskOf(photo, [[[10, 10], [20, 10], [20, 20], [10, 20]], [30, 30, 40, 40]]).size).toBe(200);
     expect(() => maskOf(photo, 'the mug')).toThrow('outline');
     expect(() => good.withoutThin(300)).toThrow('smaller');
+  });
+  it('takes letters off a ground that changes, and leaves what shows between them', () => {
+    const W = 260, H = 120, data = new Uint8ClampedArray(W * H * 4), isLetter = (x: number, y: number): boolean => y > 40 && y < 80 && x > 30 && x < 230 && (x % 20 < 5 || (y > 56 && y < 62)), ground = (x: number, y: number, c: number): number => 150 + x * 0.3 - y * 0.2 + c * 10 + (Math.abs(x - y - 60) < 3 ? 25 : 0);
+    for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) for (let c = 0; c < 4; c += 1) data[(y * W + x) * 4 + c] = c === 3 ? 255 : isLetter(x, y) ? [90, 50, 30][c]! : ground(x, y, c);
+    const photo: Picture = { width: W, height: H, left: 0, top: 0, data }, letters = maskOf(photo, [20, 30, 240, 90]).letters(), clean = clearCover(photo, letters.data, letters.box);
+    let missed = 0, off = 0, all = 0;
+    for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) if (isLetter(x, y)) { all += 1; missed += Number(!letters.data[y * W + x]); off += Math.abs(clean.data[(y * W + x) * 4]! - ground(x, y, 0)); }
+    expect(missed).toBe(0);
+    expect(off / all).toBeLessThan(5);
+    expect(letters.size).toBeLessThan(all * 1.6);
+    expect(clean.data[(10 * W + 10) * 4]).toBe(data[(10 * W + 10) * 4]);
+    expect(() => maskOf(photo, [0, 95, 20, 118]).letters()).toThrow('no letters');
   });
 });

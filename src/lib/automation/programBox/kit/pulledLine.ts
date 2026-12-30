@@ -1,4 +1,6 @@
 /** A rough outline by hand, pulled to the edge near it: the best way round, by the step in color across it, and not far from the hand. Colors alone fail where the thing and its ground look alike; a line that must hang together does not. */
+import { APART, far, mainOf, nearest, type Tone } from './mainTones';
+
 type At = readonly [number, number];
 interface Photo { readonly width: number; readonly height: number; readonly data: ArrayLike<number> }
 
@@ -10,6 +12,12 @@ const STEPS = 700;
 const AWAY = 1.2, BEND = 0.2;
 /** A step in color from here on is an edge for sure; one below the other is none. */
 const EDGE = 60, FAINT = 12;
+/** What a line costs that has all its way from the hand on the wrong side of the colors there: ground within, or thing without. The step alone would go over a white gap to the stronger edge of the next thing. */
+const WRONG = 3;
+/** Only a plain difference counts, this many times what tells two colors apart: a white cap on light gray says nothing either way. */
+const PLAIN = 2;
+/** The colors deep within and far without are read over so many places along the line, each time for so many of them. */
+const ALONG = 48, EACH = 16;
 
 function around(points: readonly At[], step: number): At[] {
   const out: At[] = [];
@@ -41,6 +49,19 @@ export function pulledLine({ data, height, width }: Photo, points: readonly At[]
     let most = FAINT;
     for (let d = 0; d < ways; d += 1) { const k = d + 2; steps[d] = gap(k - 1, k + 1) + gap(k - 2, k + 2) / 2; most = Math.max(most, steps[d]!); }
     for (let d = 0; d < ways; d += 1) cost[n * ways + d] = AWAY * ((d - off) / off) ** 2 - (Math.min(1, steps[d]! / EDGE) + steps[d]! / most) / 2;
+  }
+  // How much each pixel across looks like the ground there, against like the thing.
+  for (let first = 0; first < many; first += EACH) {
+    const read = (ks: readonly number[]): Tone[] => { const all: Tone[] = []; for (let n = first - ALONG; n < first + EACH + ALONG; n += 2) for (const k of ks) { const i = near(n) * row + k * 3; all.push([mean[i]! / 2, mean[i + 1]!, mean[i + 2]!]); } return mainOf(all, 0.04); };
+    const ins = read([0, 1, 2, 3]), outs = read([wide - 1, wide - 2, wide - 3, wide - 4]);
+    if (!ins.length || !outs.length) continue;
+    for (let n = first; n < Math.min(many, first + EACH); n += 1) {
+      const like = new Float32Array(wide);
+      for (let k = 0; k < wide; k += 1) { const i = n * row + k * 3, tone: Tone = [mean[i]! / 2, mean[i + 1]!, mean[i + 2]!], own = far(tone, ins[nearest(tone, ins)]!), other = far(tone, outs[nearest(tone, outs)]!); const by = (own - other) / APART; like[k] = Math.sign(by) * Math.min(1, Math.max(0, Math.abs(by) - PLAIN)); }
+      let wrong = 0;
+      for (let k = 2; k < wide; k += 1) wrong += Math.max(0, -like[k]!);
+      for (let d = 0; d < ways; d += 1) { const k = d + 2; wrong += Math.max(0, like[k]!) - Math.max(0, -like[k]!); cost[n * ways + d]! += WRONG * wrong / off; }
+    }
   }
   // Twice round, so that it ends where it began; the middle of that way is read.
   const from = new Int8Array(many * 2 * ways);
