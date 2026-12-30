@@ -31,11 +31,11 @@ function offerOf({ draws, engine, hasSpare, isStrong, model }: Lacks, trouble: s
 export const setNeeds = ({ engine, hasSpare, isStrong, model }: Lacks): { readonly words: string; readonly send: string; /** Sends it with the cut-out model that is here already. */ readonly without?: string } | null => (model || engine ? { words: [...(hasSpare ? [COPY.better, COPY.spare] : model ? [COPY.setModel(isStrong)] : []), ...(engine ? [COPY.setEngine] : [])].join(' '), send: model ? COPY.setDownload : COPY.setOn, ...(hasSpare ? { without: COPY.setSpare } : {}) } : null);
 
 /** The download the person's yes stands for. Stopped with the work that waits for it. */
-function fetchModel(isAsked: boolean, onStep: (words: string) => void, signal: AbortSignal, before = 0): Promise<string | null> {
+function fetchModel(isAsked: boolean, onStep: (words: string) => void, signal: AbortSignal): Promise<string | null> {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     const failed = (): string => (navigator.onLine ? MODEL.failed : MODEL.offline);
-    const tell = (): void => { const progress = currentObjectModelDownload(); if (progress) { clearTimeout(late); onStep(MODEL.cutoutFinderDownloading({ loaded: before + progress.loaded, total: before + progress.total })); } };
+    const tell = (): void => { const progress = currentObjectModelDownload(); if (progress) { clearTimeout(late); onStep(MODEL.cutoutFinderDownloading(progress)); } };
     const end = (act: () => void): void => { clearTimeout(late); for (const one of off) one(); signal.removeEventListener('abort', halt); act(); };
     // A fetch that never begins may say nothing at all.
     const late = setTimeout(() => { void isSubjectObjectModelOnDevice().then((here) => { end(() => { resolve(here ? null : failed()); }); }); }, OBJECT_MODEL_NO_PROGRESS_MS);
@@ -53,11 +53,8 @@ async function fetchStronger(isAlone: boolean, onStep: (words: string) => void, 
   const failed = (): string => (navigator.onLine ? MODEL.failed : MODEL.offline);
   try {
     const { fetchStrong } = await import('@/ui/canvas/segmentation-lazy/strongCutterClient');
-    const came = await fetchStrong(({ loaded, total }) => { onStep(MODEL.cutoutFinderDownloading({ loaded, total: isAlone ? total : BOTH_BYTES })); }, signal);
-    if (came !== 'here') return came === 'no-room' ? COPY.noRoom : failed();
-    // The better one is here: whatever becomes of the other, the wish goes on.
-    if (!isAlone && !await isSubjectObjectModelOnDevice()) await fetchModel(true, onStep, signal, STRONG_CUTTER_BYTES);
-    return null;
+    const came = await fetchStrong((progress) => { onStep(MODEL.cutoutFinderDownloading(progress)); }, signal, !isAlone);
+    return came === 'here' ? null : came === 'no-room' ? COPY.noRoom : failed();
   } catch { signal.throwIfAborted(); return failed(); }
 }
 

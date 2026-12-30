@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
 const fake = vi.hoisted(() => ({ calls: [] as string[], came: 'here' }));
-vi.mock('@/ui/canvas/segmentation-lazy/strongCutterClient', () => ({ fetchStrong: () => { fake.calls.push('strong'); return Promise.resolve(fake.came); } }));
+vi.mock('@/ui/canvas/segmentation-lazy/strongCutterClient', () => ({ fetchStrong: (_step: unknown, _signal: unknown, withSpare: boolean) => { fake.calls.push(withSpare ? 'both' : 'strong'); return Promise.resolve(fake.came); } }));
 vi.mock('@/ui/projects/away/objectModelAsk', () => ({ OBJECT_MODEL_NO_PROGRESS_MS: 30_000, allowObjectModelDownload: () => { fake.calls.push('download'); return () => { fake.calls.push('stop'); }; }, withdrawObjectModelDownload: () => { fake.calls.push('withdraw'); } }));
 vi.mock('@/ui/canvas/cutout-finder/subjectObjectFinder', () => ({ isSubjectObjectModelOnDevice: () => Promise.resolve(false) }));
 vi.mock('@/ui/automation/agentRun/generalImage/desktopEngineStart', () => ({ DESKTOP_ENGINE_COPY: {}, desktopEngineStart: { start: () => { fake.calls.push('engine'); return Promise.resolve(); }, get: () => ({ pending: false, pairingFailed: false, state: 'failed' }) } }));
@@ -44,14 +44,8 @@ it('brings the stronger model along with the one of before to a new person, alon
   expect(LACKS_HANDS.offer(strong, null).words).toMatch(/338 MB/u);
   expect(LACKS_HANDS.offer({ ...strong, hasSpare: true }, null)).toMatchObject({ words: expect.stringMatching(/162 MB/u), gets: expect.stringMatching(/finder you have/u) });
   expect([setNeeds(strong)?.without, setNeeds({ ...strong, hasSpare: true })?.without]).toEqual([undefined, 'Send Without It']);
-  expect(await bring({ ...strong, hasSpare: true })).toBeNull();
-  expect(fake.calls).toEqual(['strong']);
-  // The better one is here: that the other did not come stops nobody.
-  const both = bring(strong);
-  await vi.waitFor(() => { expect(fake.calls).toEqual(['strong', 'strong', 'download']); });
-  reportObjectModelDownload(null, 'failed');
-  expect(await both).toBeNull();
+  expect([await bring({ ...strong, hasSpare: true }), await bring(strong)]).toEqual([null, null]);
   fake.came = 'no-room';
   expect(await bring(strong)).toMatch(/free space/u);
-  expect(fake.calls).toEqual(['strong', 'strong', 'download', 'strong']);
+  expect(fake.calls).toEqual(['strong', 'both', 'both']);
 });

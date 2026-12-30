@@ -6,7 +6,7 @@ import { STRONG_MODEL_FILE, STRONG_RUNTIME_FILE } from '@/lib/segmentation/stron
 import { LOCAL_MODEL_CACHE } from './objectSegmentationRuntime';
 import type { FinderConnection } from './objectSegmentationFinders';
 
-export type ToStrongWorker = { readonly kind: 'fetch' | 'stop' };
+export type ToStrongWorker = { readonly kind: 'fetch'; /** The finder of before comes along. */ readonly withSpare?: boolean } | { readonly kind: 'stop' };
 export type StrongFetched = 'here' | 'failed' | /** It came, and could not be kept. */ 'no-room';
 export type FromStrongWorker = { readonly progress: { readonly loaded: number; readonly total: number } } | { readonly fetched: StrongFetched } | { readonly busy: 1 | -1 } | { readonly broke: true };
 
@@ -72,7 +72,7 @@ export async function strongSegment(source: { readonly width: number; readonly h
 }
 
 /** Call only in the person's press. What came whole stays, so a second press fetches only the rest. */
-export function fetchStrong(onProgress: (progress: { readonly loaded: number; readonly total: number }) => void, signal: AbortSignal): Promise<StrongFetched> {
+export function fetchStrong(onProgress: (progress: { readonly loaded: number; readonly total: number }) => void, signal: AbortSignal, withSpare = false): Promise<StrongFetched> {
   signal.throwIfAborted();
   const one = start();
   clearTimeout(one.rest);
@@ -83,6 +83,6 @@ export function fetchStrong(onProgress: (progress: { readonly loaded: number; re
     one.failures.set(id, () => { done(() => { resolve('failed'); }); });
     one.worker.addEventListener('message', hear);
     signal.addEventListener('abort', halt, { once: true });
-    one.worker.postMessage({ kind: 'fetch' } satisfies ToStrongWorker);
+    one.worker.postMessage({ kind: 'fetch', withSpare } satisfies ToStrongWorker);
   });
 }

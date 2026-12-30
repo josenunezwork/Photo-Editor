@@ -8,7 +8,7 @@ import * as ort from 'onnxruntime-web/jspi';
 import type { ObjectSegmentationControl, ObjectSegmentationReply, ObjectSegmentationRequest } from '@/lib/segmentation/objectSegmentationPort';
 import type { SalientObjectProbability } from '@/lib/segmentation/salientObjectModel';
 import { preparedForStrong, STRONG_MODEL_FILE, STRONG_RUNTIME_FILE, strongProbability, type PinnedFile } from '@/lib/segmentation/strongCutterModel';
-import { SALIENT_OBJECT_SIZE as SIZE } from '@/lib/segmentation/salientObjectModel';
+import { SALIENT_OBJECT_MODEL, SALIENT_OBJECT_SIZE as SIZE } from '@/lib/segmentation/salientObjectModel';
 
 import { loadSalientObjectModelBytes as loadPinned, openModelCache } from './objectSegmentationRuntime';
 import type { FromStrongWorker, StrongFetched, ToStrongWorker } from './strongCutterClient';
@@ -18,9 +18,10 @@ const NOT_HERE = 'The stronger cut-out model is not on this device.';
 const refuse: typeof fetch = () => Promise.reject(new Error(NOT_HERE));
 const say = (message: FromStrongWorker): void => { self.postMessage(message); };
 
-async function bringFiles(signal: AbortSignal): Promise<StrongFetched> {
+/** `withSpare`: the finder of before along with it, only kept and not started. */
+async function bringFiles(withSpare: boolean, signal: AbortSignal): Promise<StrongFetched> {
   let before = 0;
-  const total = STRONG_MODEL_FILE.byteLength + STRONG_RUNTIME_FILE.byteLength, one = async (file: PinnedFile): Promise<void> => {
+  const total = STRONG_MODEL_FILE.byteLength + STRONG_RUNTIME_FILE.byteLength + (withSpare ? SALIENT_OBJECT_MODEL.byteLength : 0), one = async (file: PinnedFile): Promise<void> => {
     await loadPinned({ signal, onProgress: (progress) => { if (progress) say({ progress: { loaded: before + progress.loaded, total } }); } }, file);
     before += file.byteLength;
   };
@@ -29,7 +30,10 @@ async function bringFiles(signal: AbortSignal): Promise<StrongFetched> {
   await one(STRONG_MODEL_FILE);
   // It is read from the store at every start, so one that could not be stored is not here.
   const cache = await openModelCache(caches), kept = await Promise.all([STRONG_RUNTIME_FILE, STRONG_MODEL_FILE].map(({ url }) => cache?.match(url)));
-  return kept.every(Boolean) ? 'here' : 'no-room';
+  if (!kept.every(Boolean)) return 'no-room';
+  // The better one is here: whatever becomes of the other, the wish goes on.
+  if (withSpare) await one(SALIENT_OBJECT_MODEL).catch(() => { signal.throwIfAborted(); });
+  return 'here';
 }
 
 let opened: Promise<ort.InferenceSession> | null = null;
@@ -94,6 +98,6 @@ self.onmessage = ({ data }: MessageEvent<ToStrongWorker | ObjectSegmentationCont
   else if (data.kind === 'stop') fetching?.abort();
   else {
     const mine = fetching = new AbortController();
-    bringFiles(mine.signal).then((fetched) => { say({ fetched }); }, () => { say({ fetched: 'failed' }); });
+    bringFiles(data.withSpare === true, mine.signal).then((fetched) => { say({ fetched }); }, () => { say({ fetched: 'failed' }); });
   }
 };
