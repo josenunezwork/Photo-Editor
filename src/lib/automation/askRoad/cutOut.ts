@@ -6,12 +6,12 @@
 import { coverFrom, keyFor } from '@/lib/automation/askChain/keyed';
 import { stepsTo } from '@/lib/automation/askChain/stepsTo';
 import { wholePart } from '@/lib/automation/askChain/part';
-import { cut, sized, whole, within } from '@/lib/automation/askChain/picture';
+import { cut, scaled, sized, whole, within } from '@/lib/automation/askChain/picture';
 import { EDGE, outlined, roomy, view } from '@/lib/automation/askChain/shown';
 import { NoAnswer, type Box, type Pixels } from '@/lib/automation/askChain/types';
 import { keyWords } from '@/lib/automation/askChain/words';
 import { cutByMask, cutOut as cutFree, type CutThing } from '@/lib/automation/cutTool/cutOut';
-import type { CutEye } from '@/lib/automation/cutTool/cutEye';
+import { lookAtWhole, type CutEye } from '@/lib/automation/cutTool/cutEye';
 import { isRecord } from '@/lib/guards';
 
 import { askTwice, type CutOut, type Thing } from './contract';
@@ -19,8 +19,12 @@ import { opaque } from './opaque';
 
 /** A box narrower than this holds nothing. */
 const LEAST_SIDE = 16;
-/** A solid thing that is half there deeper than its edge is a ghost. */
-const GHOST = 0.02;
+/** Light on the ground, and no thing: it has no edge that anybody could cut along, least of all for money. A shadow box is a thing. */
+const GLEAM = String.raw`(?:(?:the|its|their|a|an|all|only|soft|pale|faint|whole)\s+)*(?:reflections?|mirror images?|shadows?|shine|glow)(?=$|[,.]|\s+(?:on|in|under|below|beneath|beside|behind|from|of|and)\b)`;
+/** It alone; and it named along with a thing, which is then cut out without it. */
+const LIGHT = new RegExp(`^${GLEAM}`, 'iu'), WITH_LIGHT = new RegExp(String.raw`,?\s+(?:and|with|plus|including|(?:together|along) with)\s+${GLEAM}.*$`, 'iu');
+/** The long side of the copy that is compared part by part. */
+const COPY = 1000;
 
 const PAGE = `You look at one thing in a photo, for somebody who wants to cut it out. The first picture is the photo there, the second the same with a thin pink outline around what a program found.
 Answer with one JSON object and nothing else, in this order:
@@ -37,16 +41,30 @@ function readLook(answer: string): OutlineLook | null {
   return { isRight: isIt && raw.whole === true && raw.only === true, isAlone: isIt && raw.only === true, isSolid: raw.solid === true, see: String(see).slice(0, 300) };
 }
 
-const boxOf = ({ left, pixels: { height, width }, top }: CutThing): Box => ({ left, top, right: left + width, bottom: top + height });
+const boxOf = ({ left, pixels: { height, width }, top }: Laid): Box => ({ left, top, right: left + width, bottom: top + height });
 /** Whoever looks must see the place that was asked for, not only what was found there. */
 const around = (one: Box, other: Box): Box => ({ left: Math.min(one.left, other.left), top: Math.min(one.top, other.top), right: Math.max(one.right, other.right), bottom: Math.max(one.bottom, other.bottom) });
 
-/** The place in the photo, and the same with the outline of what was cut out. */
-function shown(photo: Pixels, asked: Box, one: CutThing): readonly Pixels[] {
+type Laid = Pick<CutThing, 'left' | 'pixels' | 'top'>;
+/** The place in the photo round a cut, and what the cut covers there. */
+function placeOf(photo: Pixels, asked: Box, one: Laid): { readonly area: Box; readonly mask: Uint8Array } {
   const area = roomy(around(asked, boxOf(one)), photo, 0.2), wide = area.right - area.left, mask = new Uint8Array(wide * (area.bottom - area.top)), { data, height, width } = one.pixels;
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) mask[(y + one.top - area.top) * wide + x + one.left - area.left] = data[(y * width + x) * 4 + 3]!;
-  const marked = outlined(cut(photo, area), mask);
+  return { area, mask };
+}
+
+/** The place in the photo, and the same with the outline of what was cut out. */
+function shown(photo: Pixels, asked: Box, one: Laid): readonly Pixels[] {
+  const { area, mask } = placeOf(photo, asked, one), marked = outlined(cut(photo, area), mask);
   return [view(photo, '', area, EDGE, true).pixels, view(marked, '', whole(marked), EDGE, true).pixels];
+}
+
+/** The place, small, and what the cut covers there. */
+function compared(photo: Pixels, asked: Box, one: Laid): { readonly small: Pixels; readonly cover: Uint8Array } {
+  const { area, mask } = placeOf(photo, asked, one), gray = cut(photo, area), small = scaled(gray, COPY);
+  mask.forEach((cover, p) => { gray.data[p * 4 + 3] = cover; });
+  const { data } = scaled(gray, COPY);
+  return { small, cover: Uint8Array.from({ length: small.width * small.height }, (_, p) => data[p * 4 + 3]!) };
 }
 
 /** Deeper inside than its edge it gets the photo's pixels in full. Where the photo ends it, there is no edge. */
@@ -63,9 +81,10 @@ function solid(photo: Pixels, { left, pixels, report: { cutOff }, top }: CutThin
 
 const saidOf = (words: string, { box, cutOff, exact, foot }: Thing): string => `cutOut “${words}”: ${(box.right - box.left).toString()} × ${(box.bottom - box.top).toString()} at [${[box.left, box.top].join(', ')}], stands on y ${foot.toString()}${cutOff.length ? `, cut off by the photo itself at the ${cutOff.join(' and the ')}` : ''}${exact ? '; its edge came from the image model' : ''}`;
 
-export const cutOut: CutOut = async ({ box, photo, words }, ports, signal) => {
-  const asked = within(box, photo), why: string[] = [];
+export const cutOut: CutOut = async ({ box, photo, words: given }, ports, signal) => {
+  const asked = within(box, photo), why: string[] = [], words = given.replace(WITH_LIGHT, '');
   if (asked.right - asked.left < LEAST_SIDE || asked.bottom - asked.top < LEAST_SIDE) return { ok: false, usd: 0, say: `cutOut “${words}”: The box holds nothing of the picture. A box is [left, top, right, bottom].` };
+  if (LIGHT.test(words)) return { ok: false, usd: 0, say: `cutOut “${words}”: that is light on the ground and no thing with an edge. \`recolor(photo, thing, color)\` changes it along with its thing, \`shadow\` makes a new one, and \`imagine\` takes one away.` };
   let usd = 0;
   /** A cut that calls itself good is looked at too. */
   const eye: CutEye = async (question, stop) => { const { text, usd: cost } = await ports.ask({ for: 'mask', model: 'small', ...question }, stop); usd += cost; return text; };
@@ -83,12 +102,13 @@ export const cutOut: CutOut = async ({ box, photo, words }, ports, signal) => {
     return Uint8Array.from({ length: here.width * here.height }, (_, p) => own.data[p * 4 + 3]!);
   };
   /** Where the photo itself ends the thing an image model cannot find more of it: that would be money for nothing. A cut with something else in it does not say so: what the photo ends may be the other thing. */
-  let isCutOff = false;
+  let isCutOff = false, reaches: Box | null = null;
   for (const exact of ports.paint ? [false, true] : [false]) {
     if (exact && isCutOff) break;
-    const ask = { photo, thing: words, box: asked }, one = exact ? await cutByMask(ask, cleared, signal) : await (ports.cut ?? cutFree)({ ...ask, eye, find: ports.cutout, sam: ports.sam ?? null }, signal);
+    const ask = { photo, thing: words, box: asked }, one = exact ? await cutByMask({ ...ask, reaches }, cleared, signal) : await (ports.cut ?? cutFree)({ ...ask, eye, find: ports.cutout, sam: ports.sam ?? null }, signal);
     const endsThere = one.ok && one.report.cutOff.length > 0;
     isCutOff = endsThere;
+    if (one.ok) reaches = boxOf(one);
     if (!one.ok || one.use === 'no') { why.push(one.ok ? one.say.join(' ') : one.say); continue; }
     let { pixels } = one;
     // An outline that an image model drew is always looked at. It is paid: when nobody can look now, it stays, and the finished picture is looked at.
@@ -97,7 +117,12 @@ export const cutOut: CutOut = async ({ box, photo, words }, ports, signal) => {
       usd += look.usd;
       isCutOff = endsThere && look.read?.isAlone !== false;
       if (look.read ? !look.read.isRight : !exact) { why.push(look.read ? `A look at its outline says: ${look.read.see}.` : 'Nobody could say whether its outline is right.'); continue; }
-      if (look.read?.isSolid && one.report.unsureInside > GHOST) pixels = solid(photo, one);
+      if (look.read?.isSolid) pixels = solid(photo, one);
+      // The look at the outline tells which thing it is, and lets a rim pass that is half gone. The one that compares part by part does not.
+      if (!exact) {
+        const { cover, small } = compared(photo, asked, { ...one, pixels }), wrong = await lookAtWhole(small, cover, words, eye, signal);
+        if (wrong) { why.push(`A close look at it says: ${wrong}`); continue; }
+      }
     }
     const made: Thing = { box: boxOf(one), pixels, foot: one.report.foot?.y ?? one.report.box.bottom, cutOff: one.report.cutOff, exact };
     return { ok: true, usd, made, said: saidOf(words, made) };

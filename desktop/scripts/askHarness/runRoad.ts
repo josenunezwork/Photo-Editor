@@ -5,7 +5,8 @@
  *   npx vite-node desktop/scripts/askHarness/runRoad.ts -- --jobs <folder> --out <folder> [--only J01,J02] [--programs <folder of ID.js>] [--cases <cases.json>] [--asker <file.mjs>] [--painter <file.mjs>] [--cap 1] [--picture-cap 0] [--minutes 8]
  *
  * `--first-only` stops when the first program is written. With `--programs` the first program of each job is the given one, and ID-2.js to ID-6.js the next; the asked model writes the rest. For nothing: `--cases` lays pictures that were paid for before; answers of eyes come from <out>/../answers when they were given before. Without `--asker` nobody is asked
- * anew, without `--painter` nothing is drawn anew.
+ * anew, without `--painter` nothing is drawn anew. `--stop-at-price` ends a job where the person would see the price of its first
+ * picture, and keeps what that card says in ID/price.json.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -31,7 +32,7 @@ import { openBox } from './boxPort';
 import { answersIn, askClaude, localTools, paintBy, takeSecrets } from './chainPorts';
 import { Purse } from './purse';
 
-const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { jobs: { type: 'string' }, programs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, cases: { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, cap: { type: 'string', default: '1' }, 'picture-cap': { type: 'string', default: '0' }, 'first-only': { type: 'boolean', default: false }, minutes: { type: 'string', default: '8' } } });
+const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { jobs: { type: 'string' }, programs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, cases: { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, cap: { type: 'string', default: '1' }, 'picture-cap': { type: 'string', default: '0' }, 'first-only': { type: 'boolean', default: false }, minutes: { type: 'string', default: '8' }, 'stop-at-price': { type: 'boolean', default: false } } });
 if (!args.jobs || !args.out) throw new Error('Usage: runRoad.ts -- --jobs <folder> --out <folder>');
 const KIT = join(import.meta.dirname, '../../../src/lib/automation/programBox/kit'), page = ['PAGE.md', 'PHOTO.md'].map((name) => readFileSync(join(KIT, name), 'utf8').trim()).join('\n\n');
 const env = takeSecrets(), jobs = resolve(args.jobs), programs = args.programs ? resolve(args.programs) : null, out = resolve(args.out), beside = dirname(out);
@@ -102,7 +103,7 @@ await Promise.all(list.map(async (id) => {
   const pixelsBehind = new WeakMap<Uint8Array, Pixels>(), jpeg = (picture: Pixels): Promise<Uint8Array<ArrayBuffer>> => { const token = new Uint8Array(1); pixelsBehind.set(token, picture); return Promise.resolve(token); };
   const looking: LookTools = { port: box.port, readFile, signal, jpeg: ({ bytes, height, width }) => jpeg({ width, height, data: new Uint8ClampedArray(bytes) }) };
   const ask = remembered(asker, answersIn(join(beside, 'answers'))), given = programs ? ['', '-2', '-3', '-4', '-5', '-6'].map((n) => `${id}${n}.js`).map((name) => join(programs, name)).filter((path) => existsSync(path)).map((path) => readFileSync(path, 'utf8')) : [];
-  let passes = 0, written = 0;
+  let passes = 0, written = 0, answered = '';
   const keep = async (outcome: ProgramBoxOutcome, folder: string): Promise<void> => {
     mkdirSync(folder, { recursive: true });
     for (const one of outcome.results) if (one.kind === 'picture') await saveHandImage(join(folder, one.name.replaceAll('/', '_').replace(/\.\w+$/u, '.png')), one.width, one.height, new Uint8ClampedArray(one.bytes.buffer as ArrayBuffer, one.bytes.byteOffset, one.bytes.byteLength)); else if (one.kind !== 'move') writeFileSync(join(folder, one.name.replaceAll('/', '_')), one.bytes);
@@ -111,7 +112,13 @@ await Promise.all(list.map(async (id) => {
     const about = await inTurn(() => lookAtFiles(looking, files, true)), lists = files.filter((name) => /\.(?:csv|txt)$/iu.test(name)).map((name) => `${name}:\n${readFileSync(join(home, 'in', name), 'utf8').slice(0, 2000)}`).join('\n');
     const end = await takeRoad({
       // The one who started this run said yes to its pictures; a reply that was lost is not paid a second time.
-      agree: ({ pictures }) => Promise.resolve(pictures.every(({ isAgain }) => !isAgain)),
+      agree: (plan) => {
+        note(`the price: about $${plan.aboutUsd.toFixed(2)} for ${plan.pictures.map(({ of, tool, words }) => `${tool} of ${of}: “${words}”`).join('; ')}`);
+        if (!args['stop-at-price']) return Promise.resolve(plan.pictures.every(({ isAgain }) => !isAgain));
+        writeFileSync(join(desk, 'price.json'), JSON.stringify(plan, null, 1));
+        halt.abort(new Error('It needs a picture that is paid.'));
+        return Promise.reject(halt.signal.reason as Error);
+      },
       wish, files, lists, page, photo, memory, cutOut, imagine: told, signal, look: 'always', jpeg, pictures: about.pictures, task: { words: wish, about: about.words, pictures: about.pictures.length },
       onStage: (stage) => { note(stage); },
       onStep: ({ ms, of, said, state, tool, words }) => { note(`${state} ${tool} “${words.slice(0, 60)}” of ${of}${state === 'doing' || state === 'noted' ? '' : ` in ${(ms / 1000).toFixed(1)} s: ${said}`}`); },
@@ -134,12 +141,14 @@ await Promise.all(list.map(async (id) => {
       }); },
     });
     await keep(end.outcome, desk);
+    answered = end.outcome.answer?.say ?? '';
     const doubts = end.looks.flatMap(({ doubts: found, name }) => (found === null ? [`${name}: nobody could say`] : found.map(({ place, why }) => `${name}${place ? ` at ${[place.box.left, place.box.top, place.box.right, place.box.bottom].join(', ')}` : ''}: ${why}`)));
     for (const [n, picture] of end.looks.flatMap(({ close, doubts: found }) => [...new Set([...(found ?? []).flatMap(({ place }) => place ?? []), ...close.places])].map(pairOf)).entries()) await saveHandImage(join(desk, `close-${(n + 1).toString()}.png`), picture.width, picture.height, picture.data);
     note(`${id} came to its end with program ${written.toString()}, ${passes.toString()} passes, ${memory.paid.pictures.toString()} pictures: ${end.outcome.results.map((one) => `${one.name} ${'width' in one ? `${one.width.toString()} × ${one.height.toString()}` : one.kind}`).join(', ')}. It says: ${end.outcome.answer?.say ?? 'nothing'}${doubts.length ? `\nStill in doubt:\n${doubts.join('\n')}` : ''}`);
   } catch (error) {
     note(`${id} stopped after ${passes.toString()} passes: ${error instanceof ProgramBoxError ? `${error.code}${error.line ? ` in line ${error.line.toString()}` : ''}: ${error.detail}` : error instanceof Error ? error.message : String(error)}`);
   }
+  writeFileSync(join(desk, 'result.json'), JSON.stringify({ say: answered, states: memory.steps.size + passes, programs: written, passes, seconds: Math.round((Date.now() - from) / 1000), usd: memory.paid.usd }, null, 1));
   console.log(log.at(-1));
 }));
 tools.close();

@@ -140,21 +140,45 @@ function wallShadow(thing: Named, strength: number, toRight: number): Shadow {
 
 /** Behind a shadow lying on the ground, seen from a little above: this much of its height. */
 const FLAT = 0.16;
+/** What ends higher than the foot by less than this share of the height stands on the floor too, farther back: the heel of a shoe, a hind leg. */
+const BACK = 0.2;
+/** Seen from a little above, a foot is flat below, or nearly so, for a little way on one side: one that rises faster is the round of a ball. */
+const FLAT_FOOT = 0.35, WAY = 0.03;
+/** Where the floor lies under each column: at the foot that stands there, and between two feet on the line from one to the other. What lies lower on both sides of it is a belly, and what rises faster than one to one is the side of the thing. */
+function floorUnder(data: Uint8ClampedArray, width: number, height: number, foot: number): Float32Array {
+  const under = Float32Array.from({ length: width }, (_, x) => { let y = foot; while (y > 0 && data[((y - 1) * width + x) * 4 + 3]! < 128) y -= 1; return y; }), floor = new Float32Array(width).fill(-1), stands: number[] = [];
+  const right = under.slice(), rightRise = under.slice();
+  for (let x = width - 2; x >= 0; x -= 1) { right[x] = Math.max(right[x]!, right[x + 1]!); rightRise[x] = Math.max(rightRise[x]!, rightRise[x + 1]! - 1); }
+  const step = Math.max(2, Math.round(width * WAY)), isFlat = (x: number): boolean => [x - step, x + step].some((beside) => beside >= 0 && beside < width && Math.abs(under[beside]! - under[x]!) <= step * FLAT_FOOT);
+  for (let x = 0, left = 0, leftRise = 0; x < width; x += 1) {
+    const at = under[x]!;
+    left = Math.max(left, at); leftRise = Math.max(leftRise - 1, at);
+    if (at > foot - height * BACK && isFlat(x) && at >= Math.min(left, right[x]!) - 1 && at >= Math.max(leftRise, rightRise[x]!) - 1) { floor[x] = at; stands.push(x); }
+  }
+  for (let n = 0; n <= stands.length; n += 1) {
+    const from = stands[n - 1], to = stands[n], first = from ?? -1, last = to ?? width, start = floor[from ?? to ?? 0]!, end = floor[to ?? from ?? 0]!;
+    for (let x = first + 1; x < last; x += 1) floor[x] = stands.length ? start + (end - start) * (x - first) / (last - first) : foot;
+  }
+  return floor;
+}
+
 /** The soft shadow of a thing that stands on a floor (default) or hangs on a wall (`on: 'wall'`). Add it before the thing. */
 export function shadow(thing: Named, { on, strength = 0.5, toRight = 0.3 }: { readonly on?: 'floor' | 'wall'; readonly strength?: number; readonly toRight?: number } = {}): Shadow {
   const { data, height, left, top, width } = checkedPicture(thing);
   inRange(strength, 0, 1, 'shadow(thing, {strength})'); inRange(toRight, -2, 2, 'shadow(thing, {toRight})');
   if (on !== undefined && on !== 'floor' && on !== 'wall') throw new Error(`shadow(thing, { on }) takes 'floor' or 'wall', not ${String(on)}.`);
   if (on === 'wall') return wallShadow(thing, strength, toRight);
-  const foot = lowest(thing), soft = Math.max(3, Math.round(Math.max(width, height) * 0.025)), room = soft * 4, lean = Math.round(Math.abs(toRight) * height * 0.5), across = width + lean + room * 2, up = Math.round(height * FLAT) + room, down = up + room, from = room + (toRight < 0 ? lean : 0), wide = new Float32Array(across * down), near = new Float32Array(across * down);
-  for (let y = 0; y < down; y += 1) for (let x = 0; x < across; x += 1) {
-    const back = (up - y - 0.5) / FLAT;
-    if (back < 0) continue;
-    const row = Math.round(foot - 1 - back), column = Math.round(x - from - toRight * back * 0.5);
-    if (row < 0 || column < 0 || column >= width) continue;
-    const solid = data[(row * width + column) * 4 + 3]! / 255;
-    wide[y * across + x] = solid * (1 - 0.75 * back / height);
-    if (back < height * 0.05) near[y * across + x] = solid;
+  const foot = lowest(thing), soft = Math.max(3, Math.round(Math.max(width, height) * 0.025)), room = soft * 4, lean = Math.round(Math.abs(toRight) * height * 0.5), across = width + lean + room * 2, /* A foot farther back throws its shadow as far as the foremost, from higher up. */ up = Math.round(height * (FLAT + BACK)) + room, down = up + room, from = room + (toRight < 0 ? lean : 0), wide = new Float32Array(across * down), near = new Float32Array(across * down);
+  const ground = floorUnder(data, width, height, foot);
+  for (let column = 0; column < width; column += 1) {
+    const stands = Math.round(ground[column]!), floor = up - foot + stands;
+    for (let y = 0; y < floor; y += 1) {
+      const back = (floor - y - 0.5) / FLAT, row = Math.round(stands - 1 - back), x = Math.round(column + from + toRight * back * 0.5);
+      if (row < 0 || x < 0 || x >= across) continue;
+      const solid = data[(row * width + column) * 4 + 3]! / 255, p = y * across + x;
+      wide[p] = Math.max(wide[p]!, solid * (1 - 0.75 * back / height));
+      if (back < height * 0.05) near[p] = Math.max(near[p]!, solid);
+    }
   }
   blurred(wide, across, down, soft); blurred(near, across, down, Math.max(1, Math.round(soft / 3)));
   const out = new Uint8ClampedArray(across * down * 4);

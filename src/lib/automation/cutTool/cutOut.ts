@@ -116,14 +116,16 @@ function holds(one: Kept, other: Kept): boolean {
   return both >= all * HOLDS;
 }
 
-async function byMask(photo: Pixels, asked: Box, thing: string, exact: NonNullable<CutAsk['exact']>, signal: AbortSignal): Promise<Found | null> {
-  const area = roomy(asked, 0.25, photo), clear = await exact(cut(photo, area), thing, signal), mine = clear && meant(clear, area, asked);
+/** `reaches`: how far a free look saw it go. The box that was asked for can end inside of it, and then a corner would be cut off. */
+async function byMask(photo: Pixels, asked: Box, thing: string, exact: NonNullable<CutAsk['exact']>, signal: AbortSignal, reaches: Box | null = null): Promise<Found | null> {
+  const near = roomy(asked, 0.25, photo), isPast = reaches !== null && (reaches.left < near.left || reaches.top < near.top || reaches.right > near.right || reaches.bottom > near.bottom), far = isPast ? roomy(reaches, 0.05, photo) : near;
+  const area: Box = { left: Math.min(near.left, far.left), top: Math.min(near.top, far.top), right: Math.max(near.right, far.right), bottom: Math.max(near.bottom, far.bottom) }, clear = await exact(cut(photo, area), thing, signal), mine = clear && meant(clear, area, asked);
   signal.throwIfAborted();
   return mine && { ...mine, area, grid: GRID };
 }
 /** The same with a mask that whoever calls gets elsewhere: from an image model that cleared the ground. */
-export async function cutByMask({ box, eye, photo, thing }: Pick<CutAsk, 'box' | 'eye' | 'photo' | 'thing'>, exact: NonNullable<CutAsk['exact']>, signal: AbortSignal): Promise<Cut> {
-  const asked = within(box ?? whole(photo), photo), one = await byMask(photo, asked, thing, exact, signal), how: Finish | null = one && { photo, thing, asked, one, agrees: null, by: 'exact' }, made = how && finished(how);
+export async function cutByMask({ box, eye, photo, reaches, thing }: Pick<CutAsk, 'box' | 'eye' | 'photo' | 'thing'> & { readonly reaches?: Box | null }, exact: NonNullable<CutAsk['exact']>, signal: AbortSignal): Promise<Cut> {
+  const asked = within(box ?? whole(photo), photo), one = await byMask(photo, asked, thing, exact, signal, reaches), how: Finish | null = one && { photo, thing, asked, one, agrees: null, by: 'exact' }, made = how && finished(how);
   return made ? chosen(await settled(made, how, [], eye ?? null, finished, signal)) : { ok: false, say: `The image model did not show “${thing}” where it lies in the photo.` };
 }
 
@@ -188,9 +190,18 @@ function filledBy(one: Found, colors: Found): Found {
   }
   return { ...one, cover: out, filled: all ? filled / all : 0 };
 }
+/** A spot inside of it is a fleck and no opening when nowhere more than so little is seen through it, and it is no larger than this share of the thing. */
+const FLECK = 100, FLECK_SHARE = 0.0005;
+/** The finder is unsure at single spots of a pattern: on another ground each of them would shine through. */
+function withoutFlecks(cover: Uint8Array, width: number, height: number): Uint8Array {
+  const { components, labels } = labelComponents(cover.map((value) => Number(value < SOLID)), width, height, 4), least = new Uint8Array(components.length + 1).fill(255), all = cover.reduce((sum, value) => sum + Number(value >= 128), 0);
+  labels.forEach((id, p) => { if (id) least[id] = Math.min(least[id]!, cover[p]!); });
+  const flecks = new Set(components.filter(({ id, pixels, touchesFrame }) => !touchesFrame && pixels <= all * FLECK_SHARE && least[id]! >= FLECK).map(({ id }) => id));
+  return flecks.size ? cover.map((value, p) => (flecks.has(labels[p]!) ? 255 : value)) : cover;
+}
 /** The outline on the photo's own edge, and the report. */
 export function finished({ agrees, asked, by, cover: known, one: { area, cover: rough, filled = 0, grid, isLeftOut = false, loose }, photo, thing, unclear }: Finish): Kept | null {
-  const part = cut(photo, area), size: Size = part, rgba = new Uint8Array(part.data.buffer), cover = known ?? outlineAtFullSize({ ...size, rgba }, rough, grid) ?? rough, box = boxOf(cover, size.width, 1);
+  const part = cut(photo, area), size: Size = part, rgba = new Uint8Array(part.data.buffer), cover = withoutFlecks(known ?? outlineAtFullSize({ ...size, rgba }, rough, grid) ?? rough, size.width, size.height), box = boxOf(cover, size.width, 1);
   if (!box) return null;
   const alpha = cutCover(cover, size.width, box), covered = (from: Pixels): Pixels => { const out = cut(from, box); for (let p = 0; p < alpha.length; p += 1) out.data[p * 4 + 3] = Math.round(out.data[p * 4 + 3]! * alpha[p]! / 255); return out; };
   const cleanRim = (): Pixels => {

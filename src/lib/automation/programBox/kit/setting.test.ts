@@ -8,7 +8,8 @@ type Rgb = readonly [number, number, number];
 interface Doc { width: number; add(picture: Picture, how?: { name?: string; left?: number; top?: number }): unknown; draw(): Picture }
 interface Names {
   newFile(size: { width: number; height: number }): Doc;
-  turn(picture: Picture, degrees: number): Picture;
+  turn(picture: Picture, degrees: number, how?: { level?: boolean }): Picture;
+  cut(picture: Picture, place: readonly number[]): Picture;
   stand(thing: Picture, how: { centerX: number; foot: number; height?: number }): Picture;
   shadow(thing: Picture, how?: { on?: 'wall' }): Picture;
   arrange(things: readonly Picture[], how: Record<string, unknown>): Picture[];
@@ -129,4 +130,44 @@ it('sets a white thing into the light of a dim warm photo, leaves it alone in it
   expect(r).toBeLessThan(225); expect(r).toBeGreaterThan(170); expect(r).toBeGreaterThan(b); expect(g).toBeGreaterThan(b);
   expect(inLight(white, table(235, 235, 235))).toBe(white);
   expect(() => inLight({ ...white, left: 900 }, table(110, 80, 50))).toThrow('Set it first');
+});
+
+it('leaves white print white in a new color, and turns the light of the thing on the table with it', () => {
+  const isPrint = (x: number, y: number): boolean => x > 24 && x < 36 && y > 14 && y < 26, thing = painted(60, 40, (x, y) => (isPrint(x, y) ? [250, 250, 250, 1] : [190, 60, 50, 1]), { left: 70, top: 30 });
+  const photo = painted(200, 200, (x, y) => (x >= 70 && x < 130 && y >= 30 && y < 70 ? (isPrint(x - 70, y - 30) ? [250, 250, 250, 1] : [190, 60, 50, 1]) : y >= 72 && y < 84 && x >= 70 && x < 130 ? [244, 228, 226, 1] : [240, 240, 240, 1]));
+  const green = kit().recolor(photo, thing, '#4f8a50'), [r, g] = pixel(green, 100, 76) as [number, number];
+  expect(near(pixel(green, 100, 50), [250, 250, 250], 2)).toBe(true);
+  expect(near(pixel(green, 80, 40), [79, 138, 80], 12)).toBe(true);
+  // It was 16 redder than green.
+  expect(r - g).toBeLessThan(3);
+});
+
+it('turns until the lines of the thing itself stand level, and takes a place as seen gives it', () => {
+  const card = painted(300, 200, (x, y) => (x > 40 && x < 260 && y > 40 && y < 160 ? [180, 40, 40, 1] : [240, 240, 240, 1])), { cut, turn } = kit(), askew = turn(card, -17), level = turn(askew, 22, { level: true });
+  // The left edge of the card stands in one column, far up and far down.
+  const edge = (y: number): number => { for (let x = 0; x < level.width; x += 1) { const [r, g, , a] = pixel(level, x, y); if (a! > 200 && r! - g! > 70) return x; } return -1; }, middle = level.height >> 1;
+  expect(Math.abs(edge(middle - 45) - edge(middle + 45))).toBeLessThanOrEqual(1);
+  expect(cut(card, [40, 40, 90, 100])).toMatchObject({ width: 50, height: 60 });
+});
+
+it('lets each foot touch its own shadow, the one farther back too, with no gray band below it', () => {
+  // A hind foot that ends at 350, a belly at 200, and the front foot at 400.
+  const animal = painted(300, 400, (x, y) => [200, 140, 140, Number(y < (x < 100 ? 350 : x < 200 ? 200 : 400))]), shade = kit().shadow(animal), alpha = (x: number, y: number): number => pixel(shade, x - shade.left, y - shade.top)[3]!;
+  expect([alpha(40, 351) > 60, alpha(250, 401) > 60]).toEqual([true, true]);
+  expect(alpha(40, 390)).toBeLessThan(5);
+  // It fades out inside of its own picture and is cut off nowhere.
+  expect(Math.max(...Array.from({ length: shade.width }, (_, x) => Math.max(pixel(shade, x, 0)[3]!, pixel(shade, x, shade.height - 1)[3]!)))).toBeLessThan(3);
+});
+
+it('takes the side of a thing that widens upward for no foot: its shadow stays down at the floor', () => {
+  // A pouch, 100 wide at its foot and 200 at its top.
+  const pouch = painted(200, 400, (x, y) => [240, 200, 90, Number(Math.abs(x - 100) < 100 - y / 8)]), shade = kit().shadow(pouch), alpha = (x: number, y: number): number => pixel(shade, x - shade.left, y - shade.top)[3]!;
+  // Beside its right corner the shadow lies on the floor, and none rises along its side.
+  expect(alpha(158, 392)).toBeGreaterThan(25);
+  expect(Math.max(...Array.from({ length: 60 }, (_, n) => alpha(200 + n, 300)))).toBeLessThan(5);
+});
+
+it('leaves the shadow of a round thing on the floor, below where it curves up', () => {
+  const ball = painted(300, 300, (x, y) => [200, 90, 60, Number(Math.hypot(x - 150, y - 150) < 149)]), shade = kit().shadow(ball), alpha = (x: number, y: number): number => pixel(shade, x - shade.left, y - shade.top)[3]!;
+  expect([alpha(70, 285) > 35, alpha(240, 285) > 35]).toEqual([true, true]);
 });

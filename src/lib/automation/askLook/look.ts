@@ -15,8 +15,8 @@ import { beside, closePlaces, placeAt, type Close, type Place } from './pairs';
 export const WALK_PAGE = `You check a finished picture for a person who runs a small shop, before it reaches them. A program made it from what they gave; you did not. They want to use it today, in their shop or in print. You see what they gave, and last the finished picture: it is the one with the red frame, and the frame is not part of it. All of them may be scaled for you: never judge size, sharpness or framing by that.
 
 Go through the finished picture in this order. Write what you see there, not what you expect to see.
-"asked": every single thing the person asked for, one by one. Is it done, wholly? What should be gone is gone with its shadow, its mirror image and every piece of it that lay over something else. What should have another color has it everywhere, and nothing else took that color. Words are there, spelled as asked, whole, on nothing they cover, and easy to read.
-"stands": every thing that stands, lies or hangs in the finished picture. Follow its foot from its left end to its right end: does all of it touch the ground, or does a side hang in the air? Is it upright, and level with what it stands on, or tipped? Does its shadow begin at its foot?
+"asked": every single thing the person asked for, one by one. Is it done, wholly? What should be gone is gone with its shadow, its mirror image and every piece of it that lay over something else. What should have another color has it everywhere, and nothing else took that color. Words and labels are there, spelled as asked, whole, and easy to read. Then look what lies under each word, label and panel that was added: no part of the thing for sale, not even a corner, and no part of another thing in the picture, unless they asked for that.
+"stands": every thing that stands, lies or hangs in the finished picture. Follow its foot from its left end to its right end: does all of it touch the ground, or does a side hang in the air? Is it upright, and level with what it stands on, or tipped? Does its shadow begin at its foot? What leans on something in what they gave leans rightly here too, as long as that is still there.
 "whole": every thing that was cut out, moved or uncovered. Is all of it there, or is a part sliced off, missing or covered? Does something stick to it that does not belong to it?
 "first": somebody sees this picture for the first time and does not know that it was made. What looks wrong to them first? When nothing does, say so.
 
@@ -38,6 +38,7 @@ Send back:
 - a shadow that ends in a hard line, or a thing that floats or is tipped where it should stand
 Fine:
 - everything they asked for, and what comes with it: other things around, another ground, other words and colors
+- what the edge of the close-up cuts through. It is a piece out of a larger picture: another thing, a word or a shadow that ends at the red frame goes on outside of it, and is no rest
 - what the left half already shows in the same way
 - grain, single specks, and differences that one has to search for
 
@@ -83,17 +84,24 @@ function saidIn(of: unknown): Said[] | null {
 /** So much of a side, and it is the picture as a whole that is meant. */
 const ALL = 0.8;
 
-function walkOver(wish: string, { before, given, known, name, now }: Finished): { readonly question: Question; readonly read: (answer: string) => Doubt[] | null } {
+/** Where something laid on later reaches over an edge of what was laid before it: a label over the corner of a thing. What lies wholly on it, or beside it, is none. */
+function reachesOver(laid: readonly Box[]): Box[] {
+  const both = (one: Box, other: Box): Box => ({ left: Math.max(one.left, other.left), top: Math.max(one.top, other.top), right: Math.min(one.right, other.right), bottom: Math.min(one.bottom, other.bottom) }), size = ({ bottom, left, right, top }: Box): number => Math.max(0, right - left) * Math.max(0, bottom - top);
+  return laid.flatMap((over, n) => laid.slice(0, n).flatMap((under) => { const part = both(over, under), share = size(part) / size(over); return size(over) < size(under) && share > 0.02 && share < 0.98 ? [part] : []; }));
+}
+
+function walkOver(wish: string, { before, given, known, laid = [], name, now }: Finished): { readonly question: Question; readonly read: (answer: string) => Doubt[] | null } {
   const shown = view(now, '', undefined, MOST_EDGE - FRAME * 2), seen = [...(given ? [{ pixels: given, words: 'the given pictures, small, on one sheet' }] : []), ...(before ? [{ pixels: before, words: 'the one this comes from, as it was given' }] : [])];
   const placeOf = (at: unknown): Place | null => {
     if (!Array.isArray(at) || at.length !== 4 || !at.every((one) => typeof one === 'number' && Number.isFinite(one))) return null;
     const [left, top, right, bottom] = (at as number[]).map((one) => one - FRAME) as [number, number, number, number], box = right > left && bottom > top ? boxAt(shown, { left, top, right, bottom }) : null;
     return !box || (box.right - box.left > now.width * ALL && box.bottom - box.top > now.height * ALL) ? null : placeAt(before, now, box);
   };
+  const by = shown.pixels.width / now.width, over = reachesOver(laid).slice(0, 4).map(({ bottom, left, right, top }) => `At [${[left, top, right, bottom].map((one) => Math.round(one * by) + FRAME).join(', ')}] of the picture with the red frame something that was added reaches over the edge of a thing laid there before. A program knows only their boxes. Look there and answer it in "asked", as a line of its own: is any of the thing for sale hidden under it? Then "ok" is false, however small the hidden part and whatever is on it, unless the person asked for it to lie over the thing.`).join('\n');
   return {
     question: {
       for: 'result', page: WALK_PAGE, pictures: [...seen.map(({ pixels }) => view(pixels, '', undefined, MOST_EDGE).pixels), framed(shown.pixels)],
-      words: [`The person said: ${quoted(wish)}`, `The finished picture is “${name}”, ${dimensionText(now.width, now.height)}. ${[...seen.map(({ words }) => words), 'the finished one, in the red frame'].map((words, n) => `Picture ${(n + 1).toString()}: ${words}.`).join(' ')}`, known && `${KNOWN}\n${known}`].filter(Boolean).join('\n\n'),
+      words: [`The person said: ${quoted(wish)}`, `The finished picture is “${name}”, ${dimensionText(now.width, now.height)}. ${[...seen.map(({ words }) => words), 'the finished one, in the red frame'].map((words, n) => `Picture ${(n + 1).toString()}: ${words}.`).join(' ')}`, over, known && `${KNOWN}\n${known}`].filter(Boolean).join('\n\n'),
     },
     read: (answer) => {
       const raw = answered(answer), [asked, stands, whole, first] = ['asked', 'stands', 'whole', 'first'].map((part) => (raw ? saidIn(raw[part]) : null));

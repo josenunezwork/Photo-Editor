@@ -72,3 +72,21 @@ it('asks a stronger eye once more about a place that the first one could not tel
   expect(await cutOut({ ...ask, eye: answers('thing') }, signal)).toMatchObject({ use: 'yes', report: { unclear: 0 } });
   expect(await cutOut({ ...ask, eye: answers('background') }, signal)).toMatchObject({ use: 'look', report: { unclear: 1 } });
 });
+
+it('opens the holes of a cut that is doubtful for another reason, too', async () => {
+  const made = await cutOut({ ...ask, box: { ...BOX, bottom: 215 }, eye: says('background') }, signal);
+  expect(made).toMatchObject({ use: 'look' });
+  expect(alphaAt(made, 180, 150)).toBe(0);
+});
+
+it('fills a small spot inside that is neither open nor solid', async () => {
+  const fleck: Is = (x, y) => x >= 120 && x < 123 && y >= 100 && y < 103, find: FindThing = async (part, stop) => { const cover = await finds(plate)(part, stop), pale = await finds((x, y) => plate(x, y) && !fleck(x, y))(part, stop); return cover.map((value, p) => (value !== pale[p] ? 150 : value)); };
+  expect(alphaAt(await cutOut({ ...ask, find, eye: says('thing') }, signal), 121, 101)).toBe(255);
+});
+
+it('makes print solid that the finder saw half as ground, with all that runs on from it', async () => {
+  // The lower part of the white round is found, the upper one is nearly open.
+  const upper: Is = (x, y) => hole(x, y) && y < 146, find: FindThing = async (part, stop) => { const cover = await finds(plate)(part, stop), pale = await finds((x, y) => plate(x, y) && !upper(x, y))(part, stop); return cover.map((value, p) => (value !== pale[p] ? 60 : value)); };
+  const made = await cutOut({ ...ask, find, eye: says('thing') }, signal);
+  expect([alphaAt(made, 180, 140), alphaAt(made, 180, 158)]).toEqual([255, 255]);
+});
