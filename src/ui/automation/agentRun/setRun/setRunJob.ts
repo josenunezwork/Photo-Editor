@@ -16,7 +16,6 @@ import { OBJECT_MODEL_NOT_ALLOWED } from '@/lib/segmentation/objectModelChoice';
 import type { ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
 
 import { mostCentsFor, SET_RUN_COPY as COPY } from './setRunCopy';
-import { setCutters } from './setCutters';
 import { setPhotos } from './setRunPhotos';
 import { findSet, forgetSet, saveSet, setRunStore, type SetRow } from './setRunStore';
 
@@ -109,7 +108,7 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
     if (row && sentenceOf(row) !== words) await forgetSet(projectId).catch(() => undefined);
     if (row?.words === what) set({ usd: Math.max(view().usd, row.usd) });
     await remember();
-    const [tool, { setPorts }, { samCutFinder }] = await Promise.all([tools(), import('@/lib/automation/askSet/setPorts'), import('@/lib/automation/cutTool/samCutFinder')]), { atOnce, close, know } = await setCutters(await samCutFinder()), ports = setPorts({
+    const [tool, { setPorts }, { setCutters }, { samCutFinder }] = await Promise.all([tools(), import('@/lib/automation/askSet/setPorts'), import('./setCutters'), import('@/lib/automation/cutTool/samCutFinder')]), { atOnce, close, know } = await setCutters(await samCutFinder()), ports = setPorts({
       ...files, cuts, know, atOnce: { ...atOnce, asks: tool.asks }, box: tool.box, timed, ask: (ask, given) => asked(ask, given, tool),
       // Without the model no photo can be cut out: that is no fault of the photos, and nothing is asked for them.
       unread: (_name, error) => { if (error instanceof Error && error.message === OBJECT_MODEL_NOT_ALLOWED) { hasNoModel = true; stop.abort(error); } },
