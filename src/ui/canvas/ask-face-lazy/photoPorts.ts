@@ -13,6 +13,8 @@ import type { Lacks } from '@/lib/shell/askLacks';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import type { Document } from '@/model/Document';
 import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
+import { createSelectionFillWorker } from '@/ui/canvas/pixelOps/selectionFillWorkerFactory';
+import { runSelectionFillWorker } from '@/ui/canvas/pixelOps/selectionFillWorkerHost';
 import { nativeSegment } from '@/ui/canvas/segmentation-lazy/desktopNativeSegmentation';
 import { pageObjectSegmentation } from '@/ui/canvas/segmentation-lazy/objectSegmentationClient';
 
@@ -53,6 +55,11 @@ const coverOr = (found: SalientObjectProbability | null, size: Pick<Pixels, 'hei
 export const photoPorts = async (canPaint: boolean, by?: PhotoToolsCan['by']): Promise<ToolPorts> => ({
   ask: engineAsk, sam: await samCutFinder(), cut: cutOutAside(),
   ...(canPaint ? by ? { by, paint: (one, signal) => enginePaint({ ...one, by }, signal) } : { paint: enginePaint } : {}),
+  async fill({ data, height: h, width: w }, state, signal) {
+    const made = await runSelectionFillWorker(createSelectionFillWorker, { kind: 'texture', region: { x: 0, y: 0, w, h }, pixels: data.slice(), state }, { signal, idea: 'if-here' });
+    signal.throwIfAborted();
+    return made.kind === 'ok' ? made.pixels : null;
+  },
   async cutout(photo, signal) {
     const { data, height, width } = photo;
     return coverOr(await strongFound({ width, height, rgba: new Uint8Array(data) }, signal) ?? await spareFound(photo, signal), { width, height });

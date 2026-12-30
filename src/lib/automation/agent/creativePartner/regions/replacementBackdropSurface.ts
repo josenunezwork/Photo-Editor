@@ -4,10 +4,10 @@ import { srgbToLinearChannel } from '@/lib/color/color';
 // what shows the backdrop from what only resembles it: both questions need its colour where the product hides it.
 
 /** Linear light by 8-bit code. */
-export const LINEAR: Float64Array = Float64Array.from({ length: 256 }, (_, code) => srgbToLinearChannel(code / 255));
+export const LINEAR: Float64Array = /* @__PURE__ */ Float64Array.from({ length: 256 }, (_, code) => srgbToLinearChannel(code / 255));
 const DEGREE = 4;
 /** Powers of x and y: light falls off in a curve, and once more where a wall meets the floor. */
-const TERMS: readonly (readonly [number, number])[] = Array.from({ length: (DEGREE + 1) ** 2 }, (_, n) => [Math.floor(n / (DEGREE + 1)), n % (DEGREE + 1)] as const).filter(([a, b]) => a + b <= DEGREE);
+const TERMS: readonly (readonly [number, number])[] = /* @__PURE__ */ Array.from({ length: (DEGREE + 1) ** 2 }, (_, n) => [Math.floor(n / (DEGREE + 1)), n % (DEGREE + 1)] as const).filter(([a, b]) => a + b <= DEGREE);
 /** Pixels between the points the surface is kept at. */
 export const CELL = 8;
 

@@ -7,8 +7,11 @@ import { WALK_PAGE, type Finished, type Looked } from '@/lib/automation/askLook/
 import type { AskFaceDoubt, AskFaceEvent, AskPlan } from '@/lib/automation/askFace/askFace';
 import { TOLD_PAGE } from '@/lib/automation/askLook/told';
 import { NoAnswer, type Box, type ModelAsk, type PaintAsk, type Pixels } from '@/lib/automation/askChain/types';
+import { clearAwayAside } from '@/lib/automation/askRoad/clearAwayAside';
 import { cutOut } from '@/lib/automation/askRoad/cutOut';
 import { imagine } from '@/lib/automation/askRoad/imagine';
+import { lookAside } from '@/lib/automation/askRoad/overLookAside';
+import { edgeOnce } from '@/lib/automation/askRoad/edgeOnce';
 import { goingOn, newMemory, type Memory, type PassPlan, type Paying, type Step } from '@/lib/automation/askRoad/passes';
 import { finishedIn, MOST_LOOKED_AT } from '@/lib/automation/askRoad/finishedIn';
 import { askInLanes, eyesOf, seenAgain, takeRoad, type RoadEnd } from '@/lib/automation/askRoad/road';
@@ -42,7 +45,7 @@ const COPY = {
   softer: (sharp: number) => (sharp >= 0.95 ? '' : ` What is new comes back ${sharp < 0.5 ? 'much ' : ''}softer than your photo.`),
   plan: (count: number) => (count === 1 ? 'The image model draws one picture for this.' : `The image model draws ${countNoun(count, 'picture')} for this.`), planEdge: (count: number) => (count === 1 ? 'The image model has to find an edge that this Mac cannot find.' : `The image model has to find ${String(count)} edges that this Mac cannot find.`), planBoth: (count: number) => `The image model draws ${countNoun(count, 'picture')} for this, some only to find an edge that this Mac cannot find.`,
   gets: ({ at, isAgain, of, others, sharp = 1, tool, words }: Paying, isPlan: boolean) => `Google gets ${tool === 'cutOut' ? `the part of ${of} around ${words}` : `${at ? `a part of ${of}` : of}${others.length > 0 ? `, together with ${LISTED.format(others)}` : ''}`}${isPlan ? ', through your Antigravity sign-in' : ''}, with these words: “${words}”${isAgain ? (isPlan ? ' It was sent before, and no picture came back.' : ' It was paid before, and its picture was lost on the way.') : ''}${COPY.softer(sharp)}`,
-  cuts: (words: string) => `Cutting out ${words}`, draws1: 'Drawing the change', checks: 'Looking at it close up', drew: 'An image model drew what is new in it.',
+  cuts: (words: string) => `Cutting out ${words}`, draws1: 'Drawing the change', clears: 'Filling the place from what is around it', checks: 'Looking at it close up', drew: 'An image model drew what is new in it.',
   hidden: 'Your own layers are still there, hidden under the new one.', asFile: 'It has another size than your photo, and a mask in your photo is made for the old one. So it is a new file, and your photo stays as it is.', same: 'Nothing is changed in this picture: it is the same as the one you gave.', sameKind: 'Only the kind of file is new. The picture itself is the same as the one you gave.',
   nobody: 'Nobody could look at this one close up. Please look yourself.', rest: (count: number) => `Nobody has looked at the other ${countNoun(count, 'picture')} close up. Please look yourself.`, layer: 'Ask',
 } as const;
@@ -245,11 +248,10 @@ export async function takePhotoRoad({ agree, ask, checkStillOpen, desk, document
       const source = one.kind === 'picture' && !one.packed ? from(one.name) : null, was = source ? await desk.photo(source) : null;
       if (source && was && isSamePicture(one as Picture, was)) same.push({ name: source, why: /[^.]*$/u.exec(source)![0].toLowerCase() === /[^.]*$/u.exec(one.name)![0].toLowerCase() ? COPY.same : COPY.sameKind });
     }
-    // First: they come one by one, and this one is of the whole edge.
-    const byHand = results.length > 0 ? tracedByHand(program, steps, memory, before) : null;
+    const edges = edgeOnce(results.length > 0 ? tracedByHand(wish, program, steps, memory, before) : null, steps, looks, (picture, file) => names.length === 1 || from(picture) === file, laid.lies);
     return {
       program, outcome: { answer, printed, results: laid.results }, frame: laid.frame, hidesPhoto: laid.hidesPhoto, isSame: laid.isSame, picture: laid.picture ?? (own && flat !== null ? paidPicture(outcome, steps, flat, own, isPlan) : null), notes: [...(steps.some(({ tool }) => tool === 'imagine') ? [COPY.drew] : []), ...(laid.note ? [laid.note] : []), ...(notes ?? [])],
-      doubts: [...same, ...(byHand ? [{ why: byHand }] : []), ...doubtsOf(looks, names, notes ? 0 : seen, laid.lies), ...(!notes && steps.length > 0 && looks.length === 0 && results.length > 0 ? [{ why: COPY.nobody }] : []), ...[...new Set(steps.flatMap(({ doubt }) => doubt ?? []))].map((why) => ({ why })), ...doubts.map((why) => ({ why }))],
+      doubts: [...same, ...(edges.byHand ? [{ why: edges.byHand }] : []), ...doubtsOf(looks, names, notes ? 0 : seen, laid.lies), ...(!notes && steps.length > 0 && looks.length === 0 && results.length > 0 ? [{ why: COPY.nobody }] : []), ...edges.steps.map((why) => ({ why })), ...doubts.map((why) => ({ why }))],
     };
   };
   desk.memory = memory;
@@ -261,11 +263,11 @@ export async function takePhotoRoad({ agree, ask, checkStillOpen, desk, document
     const { at, state, tool, words } = step;
     if (state === 'done') fresh.push(step);
     if (state !== 'doing') return;
-    send({ kind: 'saying', words: tool === 'cutOut' ? COPY.cuts(words) : COPY.draws1 });
+    send({ kind: 'saying', words: tool === 'cutOut' ? COPY.cuts(words) : tool === 'clear' ? COPY.clears : COPY.draws1 });
     if (at && flat !== null) send({ kind: 'touching', places: [{ name: words, box: { left: at.left, top: at.top, width: at.right - at.left, height: at.bottom - at.top } }] });
   };
   const end = await takeRoad({
-    wish, files: names, lists, page: photoPage(page, canPaint), photo: desk.photo, memory, cutOut, imagine, signal, look, pictures, task,
+    wish, files: names, lists, page: photoPage(page, canPaint), photo: desk.photo, memory, cutOut, clear: clearAwayAside(), eyes: lookAside(), imagine, signal, look, pictures, task,
     jpeg: jpegFrom,
     // Money that is gone is told, also when its picture comes after Stop.
     agree: async (plan) => {

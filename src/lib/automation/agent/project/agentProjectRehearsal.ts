@@ -35,9 +35,6 @@ import type { ProjectLookMutationStepV1 } from '@/lib/automation/recipe/libraryV
 /** The longest edge any rehearsal raster may have, on either side of the wipe. */
 export const PROJECT_LOOK_REHEARSAL_MAX_EDGE_PX = 192;
 
-/** At most one canary plus 23 others are ever rehearsed. */
-export const PROJECT_LOOK_REHEARSAL_MAX_TILES = 23;
-
 export type ProjectLookRehearsalRefusalV1 =
   | 'no-steps'
   | 'unsupported-step'

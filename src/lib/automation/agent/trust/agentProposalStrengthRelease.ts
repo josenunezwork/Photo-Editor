@@ -48,12 +48,6 @@ import {
   parseAgentSetLayerPropertiesV1,
   type AgentSetLayerPropertiesV1,
 } from '@/lib/automation/agent/agentDocumentGraph';
-import {
-  AGENT_OUTCOME_EXPECTATION_V1,
-  AGENT_OUTCOME_METRICS,
-  type AgentOutcomeAssertionV1,
-  type AgentOutcomeExpectationV1,
-} from '@/lib/automation/agent/agentOutcomeAssertion';
 import type { AgentPlanStepV1 } from '@/lib/automation/agent/agentRunProtocol';
 import type { AgentRunPlanStateV1 } from '@/lib/automation/agent/run/agentRunPlan';
 import type { Document } from '@/model/Document';
@@ -684,26 +678,6 @@ export async function mintAgentProposalStrengthReleaseV1(
   return Object.freeze({ ok: true as const, release });
 }
 
-/** Whether a value is a token this module minted (spent or not). */
-export function isAgentProposalStrengthReleaseV1(
-  value: unknown,
-): value is AgentProposalStrengthReleaseV1 {
-  return typeof value === 'object' && value !== null && SEALED.has(value);
-}
-
-/**
- * Kills a token without consuming it against an expectation: Escape,
- * pointercancel, Stop, source change, pending-review replacement, slow-device
- * withdrawal, unmount, or any failed check upstream. Returns whether a live
- * token was actually revoked.
- */
-export function revokeAgentProposalStrengthReleaseV1(token: unknown): boolean {
-  if (typeof token !== 'object' || token === null) return false;
-  if (!LIVE.has(token)) return false;
-  LIVE.delete(token);
-  return true;
-}
-
 /**
  * Validates and consumes one release against the exact call about to run.
  *
@@ -879,59 +853,4 @@ export function agentProposalStrengthReleaseAdmitsCallV1(
   if (parsed === null) return false;
   const canonical = canonicalProposal(sealed.family, parsed);
   return canonical !== null && canonical === sealed.releasedCanonical;
-}
-
-const INSPECTION_METRICS = new Set<string>(
-  Object.entries(AGENT_OUTCOME_METRICS)
-    .filter(([, spec]) => spec.source === 'inspection')
-    .map(([metric]) => metric),
-);
-
-/** The widest honest direction-only band, in basis points. */
-export const AGENT_PROPOSAL_STRENGTH_DIRECTION_RANGE_BP_V1 = Object.freeze([1, 10_000] as const);
-
-/**
- * Narrows a proposal's outcome expectation for a released strength.
- *
- * A magnitude band predicted for the model's or preset's value is not a claim
- * about a number the operator chose; reusing it would launder a prediction
- * into evidence about a human. So at 0 per mille every assertion is dropped —
- * the registry-neutral value may move the document in either direction — and
- * above 0 only inspection-sourced `increase`/`decrease` assertions survive,
- * with metric and direction kept and magnitude widened to the direction-only
- * band. `within`, `unchanged`, and diff-sourced assertions always drop.
- *
- * The result is outcome evidence, never a term of admission.
- */
-export function narrowAgentProposalStrengthExpectationV1(
-  expectation: AgentOutcomeExpectationV1 | null | undefined,
-  strengthPermille: number,
-): AgentOutcomeExpectationV1 | null {
-  if (!expectation) return null;
-  if (
-    typeof strengthPermille !== 'number'
-    || !Number.isSafeInteger(strengthPermille)
-    || strengthPermille <= AGENT_PROPOSAL_STRENGTH_MIN_PERMILLE_V1
-  ) {
-    return null;
-  }
-  const assertions: AgentOutcomeAssertionV1[] = [];
-  for (const assertion of expectation.assertions) {
-    if (assertion.comparator !== 'increase' && assertion.comparator !== 'decrease') continue;
-    if (!INSPECTION_METRICS.has(assertion.metric)) continue;
-    assertions.push(Object.freeze({
-      metric: assertion.metric,
-      comparator: assertion.comparator,
-      rangeBp: [
-        AGENT_PROPOSAL_STRENGTH_DIRECTION_RANGE_BP_V1[0],
-        AGENT_PROPOSAL_STRENGTH_DIRECTION_RANGE_BP_V1[1],
-      ] as const,
-    }));
-  }
-  if (assertions.length === 0) return null;
-  return Object.freeze({
-    version: AGENT_OUTCOME_EXPECTATION_V1,
-    scope: 'whole-image' as const,
-    assertions: Object.freeze(assertions),
-  });
 }

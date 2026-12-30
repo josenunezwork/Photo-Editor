@@ -2,6 +2,7 @@
 import { cutOut } from '@/lib/automation/cutTool/cutOut';
 import { knowCut } from '@/lib/automation/askSet/knowCut';
 import type { SamCall } from '@/lib/automation/askSet/knowCutCalls';
+import { plainTry } from '@/lib/automation/askSet/plainCut';
 import type { CutHands } from '@/lib/automation/askSet/productCut';
 
 import { readSetPhoto, type FromChild, type ToChild } from './knowAside';
@@ -19,6 +20,7 @@ process.on('message', (said: ToChild) => {
   let by = 'the photo itself';
   const hands: CutHands = {
     cover: (picture, key) => cutter.cover(picture, key),
+    plain: (...all) => Promise.resolve(plainTry(...all)),
     cut: async (how, signal) => { const one = await cutOut(how, signal); by = one.ok ? `${one.report.by} (${one.use})` : 'nobody'; return one; },
     ...(hasSam ? { sam: { byName: back('byName'), inBox: back('inBox') } as unknown as NonNullable<CutHands['sam']> } : {}),
   };

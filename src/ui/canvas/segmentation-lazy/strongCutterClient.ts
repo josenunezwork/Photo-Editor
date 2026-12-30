@@ -1,10 +1,9 @@
 /** The page's end of the stronger cut-out model: whether this device can run it and has it, its download on the person's press, and its one worker. */
 import { primeDeviceMemoryFromHost, readDeviceMemoryGb } from '@/lib/platform/deviceMemoryBudget';
-import { ObjectSegmentationPort, type ObjectSegmentationControl } from '@/lib/segmentation/objectSegmentationPort';
+import { ObjectSegmentationPort, type ObjectSegmentationConnection, type ObjectSegmentationControl } from '@/lib/segmentation/objectSegmentationPort';
 import { STRONG_MODEL_FILE, STRONG_RUNTIME_FILE } from '@/lib/segmentation/strongCutterModel';
 
 import { LOCAL_MODEL_CACHE } from './objectSegmentationRuntime';
-import type { FinderConnection } from './objectSegmentationFinders';
 
 export type ToStrongWorker = { readonly kind: 'fetch'; /** The finder of before comes along. */ readonly withSpare?: boolean } | { readonly kind: 'stop' };
 export type StrongFetched = 'here' | 'failed' | /** It came, and could not be kept. */ 'no-room';
@@ -55,12 +54,12 @@ function start(): Running {
   return one;
 }
 
-export function connectStrong(onFailure: () => void): FinderConnection {
+export function connectStrong(onFailure: () => void): ObjectSegmentationConnection {
   const one = start(), id = last += 1, { port1, port2 } = new MessageChannel();
   one.failures.set(id, onFailure);
   one.worker.postMessage({ kind: 'attach', id, port: port1, wasmUrl: '' } satisfies ObjectSegmentationControl, [port1]);
   clearTimeout(one.rest);
-  return { port: port2, worked: () => undefined, disconnect: () => { port2.close(); if (!one.failures.delete(id) || running !== one) return; one.worker.postMessage({ kind: 'detach', id } satisfies ObjectSegmentationControl); restSoon(one); } };
+  return { port: port2, disconnect: () => { port2.close(); if (!one.failures.delete(id) || running !== one) return; one.worker.postMessage({ kind: 'detach', id } satisfies ObjectSegmentationControl); restSoon(one); } };
 }
 
 /** One photo. It throws where the model cannot do it, and the finder of before is asked. */

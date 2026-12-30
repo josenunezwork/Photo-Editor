@@ -7,8 +7,9 @@ import { WALK_PAGE } from '@/lib/automation/askLook/look';
 import { MENDED_PAGE } from '@/lib/automation/askLook/mended';
 import { TOLD_PAGE, WHO_PAGE } from '@/lib/automation/askLook/told';
 
-import type { CutOut, Imagine } from './contract';
+import type { ClearAway, CutOut, Imagine } from './contract';
 import { files, photos, run, thing } from './kitRun.harness';
+import { lookHere } from './overLook';
 import { newMemory } from './passes';
 import { takeRoad, type RoadJob } from './road';
 
@@ -214,4 +215,37 @@ it('gives a fault at an edge to the tool that owns it and not to the writer, and
     return [mine.write.mock.calls.length, end.looks[0]!.doubts!.length, onMended.mock.calls.length, end.outcome === onMended.mock.calls[0]?.[1]];
   };
   expect([await mended(false), await mended(true)]).toEqual([[1, 1, 0, false], [1, 0, 1, true]]);
+});
+
+it('gives out no filling that somebody who looked close found a fault in: its writer goes another way, and without one the photo stays', async () => {
+  const filled: ClearAway = async (ask, ports, signal) => ({ ...await spot({ ...ask, words: '', see: [], at: null, keep: [] }, ports, signal), usd: 0, at: { left: 20, top: 15, right: 50, bottom: 45 } }) as never;
+  const FILL = js("const photo = await readPicture('a.jpg'); const done = await clear(photo, seen(photo, [[20, 15], [50, 15], [50, 45], [20, 45]])); savePicture(done, 'new.png'); answer({say: 'The hand is gone.'});");
+  const { mine } = job({ clear: filled, finds: [[false, true]], writes: [FILL, 'KEEP'] } as never), end = await takeRoad(mine);
+  expect(promptOf(mine, 1)).toContain('`imagine` is the way here. (refused)');
+  expect([end.outcome.answer?.did, end.outcome.answer?.say.includes('part 0 is bad'), end.outcome.results]).toEqual(['refuse', true, []]);
+  const { mine: drawn } = job({ clear: filled, finds: [[false, true], [false, false]], writes: [FILL, js(HAND)] } as never), good = await takeRoad(drawn);
+  expect([good.outcome.answer?.did, good.outcome.results.length]).toEqual(['done', 1]);
+  // A fault at the edge of the filling, which no tool could mend, sends its writer another way, too.
+  let looks = 0;
+  const eyes: RoadJob['eyes'] = { ...lookHere, over: ({ one: { name } }) => { looks += 1; return Promise.resolve({ now: null, looked: { name, close: { places: [], isPair: false, ground: null }, doubts: looks > 1 ? [] : [{ kind: 'rest' as const, why: 'A smear is left.', place: { box: { left: 22, top: 18, right: 40, bottom: 40 }, signs: [], before: null, now: photos['a.jpg']! } }] } }); } };
+  const { mine: smeared } = job({ clear: filled, eyes, writes: [FILL, js(HAND)] } as never), drew = await takeRoad(smeared);
+  expect([promptOf(smeared, 1).includes('A smear is left.'), drew.outcome.answer?.did, smeared.imagine.mock.calls.length]).toEqual([true, 'done', 1]);
+  const { mine: sound } = job({ clear: filled, finds: [[false, false]], writes: [FILL] } as never), kept = await takeRoad(sound);
+  expect([kept.outcome.answer?.did, kept.outcome.results.length]).toEqual(['done', 1]);
+});
+
+it('says where no filling passed when no other way worked either', async () => {
+  const none: ClearAway = () => Promise.resolve({ ok: false, usd: 0, say: 'clear: filled from around it, a straight edge breaks in the middle, so it was not used. `imagine` is the way here.' });
+  const FILL = "const photo = await readPicture('a.jpg'); const done = await clear(photo, seen(photo, [[20, 15], [50, 15], [50, 45], [20, 45]])); savePicture(done, 'new.png'); answer({say: 'The hand is gone.'});";
+  const { mine } = job({ clear: none, writes: [js(FILL), js(`${FILL} `), js(`${FILL}  `)] } as never), end = await takeRoad(mine);
+  expect([end.outcome.answer?.did, end.outcome.answer?.say]).toEqual(['refuse', 'It could not be taken away cleanly, so your photo is as it was. Filled from around it, a straight edge breaks in the middle, so it was not used. What lies behind it has to be drawn there by an image model.']);
+});
+
+it('names the free way after a refused cut before a picture is offered, but not when a thing goes or no other program can follow', async () => {
+  const no: CutOut = () => Promise.resolve({ ok: false, usd: 0, say: 'cutOut could not get the mug.' }), start = "const photo = await readPicture('a.jpg'); ", white = 'The mug on plain white';
+  const cut = (words: string): string => js(`${start}savePicture(await cutOut(photo, '${words}', [10, 10, 60, 50]), 'new.png'); answer({say: 'Done.'});`), drawn = js(`${start}savePicture(await imagine(photo, 'the mug on white'), 'new.png'); answer({say: 'Done.'});`);
+  const { mine } = job({ writes: [cut('the mug'), drawn, drawn] }), { mine: away } = job({ writes: [cut('the mug'), drawn] }), { mine: late } = job({ writes: [cut('the mug'), cut('the blue mug'), drawn] });
+  await takeRoad({ ...mine, wish: white, cutOut: no }); await takeRoad({ ...away, wish: 'Take the mug off the white ground', cutOut: no }); await takeRoad({ ...late, wish: white, cutOut: no });
+  expect([promptOf(mine, 1).includes('could not get the mug'), promptOf(mine, 2).includes('traced(photo')]).toEqual([true, true]);
+  expect([mine, away, late].map(({ imagine, write }) => [write.mock.calls.length, imagine.mock.calls.length])).toEqual([[3, 1], [2, 1], [3, 1]]);
 });

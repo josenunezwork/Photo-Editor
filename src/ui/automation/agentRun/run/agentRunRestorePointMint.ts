@@ -1,20 +1,9 @@
 import type { Document as EditorDocument } from '@/model/Document';
 import type { LibraryProject } from '@/lib/library/types';
-import {
-  MAX_DOCUMENT_VERSIONS,
-  type CapacitySafeVersionResultV1,
-  type ProjectMutationResult,
-} from '@/lib/library/libraryDb';
+import { MAX_DOCUMENT_VERSIONS, type CapacitySafeVersionResultV1 } from '@/lib/library/libraryDb';
 import { isVersionShelfFull } from '@/lib/library/libraryVersionActions';
 import type { assessProjectSnapshotCapacity } from '@/lib/library/projectDocuments';
-import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import type { ProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import type { ProjectLookVersionPreparationV1 } from '@/lib/automation/recipe/libraryVersionOutput';
-import {
-  AGENT_RUN_RESTORE_POINT_VERSION,
-  type AgentRunRestorePointRefusalV1,
-  type AgentRunRestorePointV1,
-} from '@/lib/automation/agent/run/agentRunRestorePoint';
 
 /*
  * AX21 — mint one Library restore point at the operator's own Run press.
@@ -44,39 +33,6 @@ import {
  * This module is JSX-free on purpose: the region-membership scanner walks
  * the extracted `agentRun/` sources, and this file mounts nothing.
  */
-
-export type MintedAgentRunRestorePointResultV1 =
-  | { readonly status: 'minted'; readonly point: AgentRunRestorePointV1 }
-  | { readonly status: 'refused'; readonly reason: AgentRunRestorePointRefusalV1 };
-
-export interface MintAgentRunRestorePointDepsV1 {
-  /** The exact live document object the run was consented on. */
-  readonly document: EditorDocument;
-  /** The in-memory live-document → Library-ref linkage (never persisted). */
-  readonly findLink: (documentId: string) => ProjectDocumentLink | undefined;
-  readonly readProjects: () => readonly LibraryProject[];
-  readonly assessCapacity: typeof assessProjectSnapshotCapacity;
-  readonly capture: CanvasActions['captureLibrarySnapshot'];
-  readonly pushVersion: (
-    projectId: string,
-    refId: string,
-    next: {
-      tileDocumentId: string;
-      estimatedBytes: number;
-      fidelity?: 'editable' | 'flattened';
-      title?: string;
-      width?: number;
-      height?: number;
-      layerCount?: number;
-      revision?: number;
-    },
-  ) => Promise<ProjectMutationResult>;
-  readonly now: () => number;
-}
-
-function refused(reason: AgentRunRestorePointRefusalV1): MintedAgentRunRestorePointResultV1 {
-  return { status: 'refused', reason };
-}
 
 /*
  * CR9 § 3A — the second arm of the same idea, for a target that is not the
@@ -248,86 +204,6 @@ export async function mintAgentRunLibraryTargetRestorePointV1(
       versionCountAfter: savedRef.versions?.length ?? versionCount + 1,
       projectUpdatedAtAfter: result.project.updatedAt,
       preparedAt: deps.now(),
-    },
-  };
-}
-
-export async function mintAgentRunRestorePointV1(
-  deps: MintAgentRunRestorePointDepsV1,
-): Promise<MintedAgentRunRestorePointResultV1> {
-  const { document } = deps;
-
-  // 1. Untracked documents get the remedy in words, and nothing else.
-  const link = deps.findLink(document.id);
-  if (!link) return refused('document-not-in-library');
-
-  // 2. The link must resolve to a live snapshot-backed ref right now.
-  const project = deps.readProjects().find((candidate) => candidate.id === link.projectId);
-  const ref = project?.documents.find((candidate) => candidate.id === link.refId);
-  if (!ref || ref.source.kind !== 'snapshot') return refused('document-source-not-snapshot');
-
-  // 3. Never evict a version the operator saved by hand. Refuse BEFORE any
-  //    capture or write, so `pushVersion` is provably never called at the cap.
-  if (isVersionShelfFull(ref, MAX_DOCUMENT_VERSIONS)) {
-    return refused('version-slots-full');
-  }
-
-  // 4. The capacity gate comes before any readback, and `offer-flattened` is
-  //    NOT a downgrade path here — the capture below is never called for it.
-  let decision: Awaited<ReturnType<typeof assessProjectSnapshotCapacity>>['decision'];
-  try {
-    decision = (await deps.assessCapacity(document, 'editable')).decision;
-  } catch {
-    return refused('snapshot-capacity-unavailable');
-  }
-  if (decision !== 'save-requested') return refused('snapshot-capacity-unavailable');
-
-  // 5. Exact capture, fenced on the exact document object and revision the
-  //    run was consented on: a document that moves mid-capture throws inside
-  //    the Canvas boundary rather than storing mislabelled bytes.
-  let saved: Awaited<ReturnType<CanvasActions['captureLibrarySnapshot']>>;
-  try {
-    saved = await deps.capture('editable', {
-      documentId: document.id,
-      expectedDocument: document,
-      expectedRevision: document.revision,
-    });
-  } catch {
-    return refused('capture-failed');
-  }
-
-  // 6. The write must prove it happened. On anything but `changed`, the
-  //    captured tile is referenced by nothing, becomes an orphan under the
-  //    provisioning grace window, and is reaped by tile-integrity
-  //    reconciliation — a point recorded on a no-op would silently rot.
-  //    The ref's existing title travels unchanged: minting a version must
-  //    never rename the operator's document.
-  let result: ProjectMutationResult;
-  try {
-    result = await deps.pushVersion(link.projectId, link.refId, {
-      ...saved,
-      title: ref.title,
-      width: document.width,
-      height: document.height,
-      layerCount: document.layers.length,
-      revision: document.revision,
-    });
-  } catch {
-    return refused('library-write-refused');
-  }
-  if (result.status !== 'changed') return refused('library-write-refused');
-
-  // 7. Store what came back, never what was requested.
-  return {
-    status: 'minted',
-    point: {
-      version: AGENT_RUN_RESTORE_POINT_VERSION,
-      projectId: link.projectId,
-      refId: link.refId,
-      tileDocumentId: saved.tileDocumentId,
-      capturedAt: deps.now(),
-      revisionAtCapture: document.revision,
-      fidelity: saved.fidelity,
     },
   };
 }

@@ -23,8 +23,6 @@ export interface AgentObservationSnapshotInput {
   readonly sha256: string;
 }
 
-export type AgentObservationStaleReason = 'document-missing' | 'document-id-changed' | 'document-revision-changed' | 'command-catalog-changed';
-
 type UnknownRecord = Record<string, unknown>;
 type PreviewSnapshot = Readonly<{
   dataUrl: string;
@@ -274,13 +272,4 @@ export async function buildAgentObservationV1(
   return nullRecord(validatedPreview
     ? { localBinding, summary, commandCatalogGeneration, ...(documentGraph ? { documentGraph } : {}), preview: validatedPreview, ...(previewManifest ? { previewManifest } : {}), observationDigest }
     : { localBinding, summary, commandCatalogGeneration, ...(documentGraph ? { documentGraph } : {}), ...(previewManifest ? { previewManifest } : {}), observationDigest });
-}
-
-export async function agentObservationFenceStaleness(observation: Pick<AgentObservationV1, 'localBinding' | 'commandCatalogGeneration'>, status: AutomationEditorStatus, _catalog: unknown): Promise<AgentObservationStaleReason | null> {
-  const current = binding(status);
-  if (!current) return 'document-missing';
-  if (!observation.localBinding || observation.localBinding.documentId !== current.documentId) return 'document-id-changed';
-  if (observation.localBinding.revision !== current.revision) return 'document-revision-changed';
-  const generation = await sha256(canonical(PROVIDER_SAFE_COMMAND_DESCRIPTORS));
-  return generation === observation.commandCatalogGeneration ? null : 'command-catalog-changed';
 }
