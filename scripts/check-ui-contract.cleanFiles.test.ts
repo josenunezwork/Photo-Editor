@@ -54,7 +54,7 @@ describe('the contract check with a record', () => {
   const files = [
     { file: 'src/ui/Clean.tsx', source: 'export const Clean = () => <div className="bg-panel">Hello</div>;' },
     { file: 'src/ui/Dead.tsx', source: 'export const Dead = () => <div className="bg-nonexistent">Hello</div>;' },
-    { file: 'src/ui/lineCopy.ts', source: 'export const text = `${count} nested layers`;' },
+    { file: 'src/ui/lineCopy.ts', source: "export const cls = 'border-accent/40';" },
     { file: 'src/ui/listed.ts', source: '// one\nexport const listed = "MARK";' },
     { file: 'src/ui/emptied.ts', source: 'export const emptied = 1;' },
     { file: backlogged, source: 'export const Emptied = () => <div className="bg-panel">Hello</div>;' },

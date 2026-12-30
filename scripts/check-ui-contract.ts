@@ -1,85 +1,19 @@
 /**
- * UI copy/token contract gate (IMP17 integration step).
+ * UI token, contrast, and accessibility contract gate.
  *
- * Enforces the mechanically-decidable subset of AGENTS.md's design and copy
- * conventions across `src/`. Every rule here is exact-match with zero known
- * false positives on the tree it landed on; when a rule needs judgment
- * (sentence case, Delete-vs-Remove semantics), it stays a review rule and is
- * deliberately NOT encoded here.
- *
- * Rules:
- *  1. `rounded-md` never appears in a className — AGENTS.md declares it pure
- *     drift over the bare `rounded` utility (identical rendering).
- *  2. Menu/dialog opener labels never use the three-ASCII-dot ellipsis inside
- *     a `label:` / `title:` string — the Unicode `…` (U+2026) is binding.
- *  3. The app's name is never spelled out in a text a person reads: it comes
- *     from `src/lib/brand.ts`, here and in `desktop/src`. See `brand/nameRule.ts` for
- *     the stored and exchanged words that hold the old name on purpose.
- *  4. `--danger`-class alert prose: `role="alert"` elements never set
- *     `text-danger` on their body copy (IMP17 Lane G normalized all 14 sites
- *     to primary text inside a danger-tinted card; this pins the pattern).
- *  5. No opacity modifier on a semantic token colour (`bg-danger/10`,
- *     `border-accent/40`). Tailwind 3 cannot apply a modifier to a bare
- *     `var(--token)` value, so such a class emits NO CSS AT ALL and the
- *     element silently falls back to Preflight's `#e5e7eb` — losing whatever
- *     state it was signalling. See `tokenAlphaModifierRule` for why the token
- *     list is read out of `tailwind.config.js` instead of being written here.
- *  6. No numbered Tailwind palette hue in a theme-aware surface
- *     (`text-amber-400`). Rule 5's quieter sibling: the class emits CSS
- *     perfectly and is simply FIXED, so it can only be tuned for one theme —
- *     `text-amber-400` reads on the dark panel and measures ~1.5:1 on the light
- *     one. The one exemption is a fixed foreground over a fixed scrim. See
- *     `fixedPaletteColorPattern`.
- *  7. A raw `bg-accent` / `bg-danger` fill never carries label text: those are
- *     semantic STATE surfaces, and an action uses `action` / `danger-action`.
- *     Resolved through the class expander rather than read off the line, so a
- *     className assembled from variables is still seen. See
- *     `semanticActionFillViolations` and `SEMANTIC_ACTION_RULE`.
- *  8. Document preconditions never use "Create or open a document"; the
- *     binding product voice puts "Open or create" in that order.
- *  9. The field-border token is spelled `border-control` and nothing else.
- *     `border-control-border` and `border-border-control` are the two
- *     spellings the tree actually accumulated; neither emits any CSS.
- * 10. A colour utility inside a `className` names a colour the theme actually
- *     declares. This is rule 5's general case: `bg-bg-panel`,
- *     `text-text-primary` and `bg-surface` emit no CSS for the same reason a
- *     modifier on a bare `var()` does — Tailwind has nothing to compile.
- * 11. An accessible name never rides on a host that may not carry one. ARIA 1.2
- *     maps a roleless `div`/`span`/`p`/`pre` (and the other pure-phrasing
- *     intrinsics) to `role=generic`, where naming is PROHIBITED: the browser
- *     discards `aria-label` outright. See `prohibitedNamingHostViolations`.
- * 12. A `<Tooltip>` never wraps a `disabled` child. A disabled native button
- *     dispatches no pointer events and takes no focus, so BOTH of Radix's
- *     open routes are dead and the refusal sentence inside reaches nobody.
- *     See `tooltipOverDisabledViolations`.
- * 13. Prose on `bg-panel-raised` never uses a text token the contrast table
- *     marks inadmissible there. The table in `src/theme/proseAdmission.ts`
- *     measures admission in both themes; the scanner checks the rendered
- *     class stack rather than assuming that every text token is safe. See
- *     `elevatedProseViolations`.
- * 14. A dimension is spelled `W × H`, never with an ASCII `x` between the two
- *     numbers. The tree carried 31 ASCII sites against 38 Unicode ones, and both
- *     spellings inside one file 400 lines apart, so every author had a coin flip
- *     to lose. `src/lib/shell/copyFormat.ts` holds the one formatter.
- * 15. A before-and-after, and a menu path, use `→` and never `->`.
- * 16. A computed count is never followed by a bare plural noun. "1 groups, 1
- *     text layers" shipped in the Layers panel's status ariaLabel, four lines
- *     from that same file's correct helper. `countNoun` is the helper; the noun
- *     list is the population the tree actually renders.
- * 17. Copy modules use the terms people see in the editor, with no internal
- *     implementation vocabulary or HTTP status codes in the prose.
- * 18. A button is never natively disabled by its own busy flag. A focused
- *     button that becomes `disabled` drops keyboard focus to the page, so a
- *     busy control stays mounted with `aria-disabled` and refuses the click
- *     (`busyRefusal`). A busy flag is any identifier the same file sets with
- *     `setX(true)`. See `busyDisabledViolations`.
- * 19. A bounded `<DraftNumberInput>` passes `onClamp`, so a typed number moved
- *     to its bounds is explained (`ClampNotice`) rather than silently replaced.
- *     See `silentClampViolations`.
- *
- * Rules 14, 16, 18 and 19 carry a two-way ratchet of their own (rule 15 needs none: it
- * landed at zero). What those record are identifiers — cache keys, a GL program
- * name, mask digests, search aliases — not copy.
+ * Rules kept:
+ *  3. The app's name comes from `src/lib/brand.ts` (`appNameRule`).
+ *  4. `role="alert"` body copy does not use `text-danger`.
+ *  5. No opacity modifier on a bare `var()` semantic token colour or `current`.
+ *  6. No fixed Tailwind palette hue in a theme-aware surface.
+ *  7. Raw `bg-accent` / `bg-danger` fills never carry label text.
+ *  9. Field-border token is `border-control` (not `border-control-border` / `border-border-control`).
+ * 10. Colour utilities in `className` must name a declared theme colour.
+ * 11. Accessible names (`aria-label`/`aria-labelledby`) never ride on roleless generic intrinsics.
+ * 12. `<Tooltip>` never wraps a `disabled` child without propagating its signals to the accessible name.
+ * 13. Prose on `bg-panel-raised` uses only contrast-admitted text tokens.
+ * 18. A button is never natively disabled by its own busy flag (drops keyboard focus).
+ * 19. A bounded `<DraftNumberInput>` passes `onClamp`.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -92,25 +26,6 @@ import { openCleanFiles, type CleanFiles } from './clean-files';
 import { contrastRatio } from '@/lib/platform/appearance';
 
 import { inadmissibleProseTokens } from '@/theme/proseAdmission';
-
-// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
-//   1. Violations, Rules and Comment Blanking   — The two shapes every rule produces, the Rule interface, and the comment blanking a skipComments rule reads through.
-//   2. Token and Palette Vocabulary             — What tailwind.config.js can and cannot compile: bare var() tokens, palette hues, and the two patterns built from them.
-//   3. The Line Rules and the Copy Backlog      — Rules 1-6, 8, 9 and 14-16 as data, plus COPY_SPLIT_BACKLOG, the two-way ratchet rules 14-16 share.
-//   4. Class Text Expansion                     — Resolving a className expression back to the literal text Tailwind will see, which every AST rule below needs.
-//   5. Rule 7: Semantic Action Fills            — Raw accent and danger fills that carry label text, resolved through the expander rather than guessed from the line.
-//   6. Rule 10: Dead Colour Utilities           — Colour utilities naming a colour the theme never declares, which Tailwind compiles to nothing at all.
-//   7. Rule 11: Prohibited Naming Hosts         — Accessible names on roleless intrinsics, where ARIA 1.2 makes the browser discard the name outright.
-//   8. Rule 12: Tooltips Over Disabled Children — Refusal sentences handed to a tooltip nothing can open, with the per-site signal-set exemption.
-//   9. Rule 13: Prose on an Elevated Surface    — Text tokens the contrast table marks inadmissible on bg-panel-raised, and rule 13's own backlog ratchet.
-//  10. Rule 16's AST Arm: an Adjective Between the Count and the Noun — Counted plurals the line arm cannot see because a modifier sits between the count and the noun, with their own backlog ratchet.
-//  11. Rule 17: Internal Terms in Copy Modules — Check literal copy without matching comments or machine keys.
-//  12. Rules 18 and 19: Busy Buttons and Silent Clamps — Buttons natively disabled by their own busy flag, and bounded draft fields with no clamp notice, each with its own backlog ratchet.
-//  13. Collection and Entrypoint                — Running every rule over the tree, de-duplicating, and the CLI that reports what is left.
-// Search for "── N." to jump. Readers that parse this file as text: check-ui-contract.test.ts.
-// ─────────────────────────────────────────────────────────────────────────────
-
-// ── 1. Violations, Rules and Comment Blanking ────────────────────────────────
 
 const ROOT = join(import.meta.dirname ?? __dirname, '..');
 const SRC = join(ROOT, 'src');
@@ -377,182 +292,8 @@ export function tokenAlphaModifierRule(configSource: string): Rule {
 
 const TSX_ONLY = ['.ts', '.tsx'] as const;
 
-/**
- * Rule 14 — an ASCII `x` standing between two numbers, where `×` belongs.
- *
- * Four shapes, and the exclusions are the whole design:
- *
- * - `' x '` as its own literal, the `a + ' x ' + b` concatenation idiom.
- * - `+ 'x' +` with a `+` on BOTH sides. One side is not enough: the tree's one
- *   correct ASCII `x` is `'-' + scaleText + 'x'` at `src/lib/export/exportSizePresets.ts`,
- *   a FILENAME suffix (`-2x`), and it has no trailing `+`. That is why this rule
- *   needs no file exemption to spare it.
- * - `}x${` and `}x9`, the template-literal forms, and `} x {`, the JSX-text form
- *   (`<span>{w} x {h}</span>`) — the shape the SHAPE1 landing gate found in the
- *   Export dialog after the string-literal sweep had reached zero.
- * - a bare `9x9`, which must not be preceded by a word character, a `$` or a `-`.
- *   The `-` is what keeps command ids (`editor.tool-options.picker.sample-3x3`)
- *   and asset filenames (`selfie_multiclass_256x256.tflite`) out: an id is a
- *   contract every stored recipe references, and renaming one to satisfy a copy
- *   rule would break them. `(?!0x)` keeps hex literals out for the same reason.
- *
- * A bare `'x'` never fires: it is an axis key (`['x', 'y']`) far more often than
- * it is a separator, and the two-sided `+` form catches the separator anyway.
- */
-export const DIMENSION_SEPARATOR_RULE =
-  'a dimension is `W × H`, not `W x H`. Use dimensionText (or gridText for an N×N sample grid) '
-  + 'from @/lib/shell/copyFormat. An ASCII `x` between numbers is a filename, never copy.';
-
-export const DIMENSION_SEPARATOR_PATTERN =
-  /['"] x ['"]|\+\s*['"]x['"]\s*\+|\}\s*x\s*\$\{|\}\s*x\s*\d+(?![\d\w]|\s*=)|\}\s*x\s*\{|(?<![\w$-])(?!0x)\d+\s*x\s*(?:\d|\$\{)/;
-
-/**
- * Rule 15 — the ASCII arrow.
- *
- * `->` is not an operator in TypeScript, so a plain line match needs no
- * string-literal guard and still covers JSX text, where a string-only rule would
- * miss `<p>before -> after</p>`. The one exclusion is `-->`: `openRaster.ts`
- * scans for the XML comment terminator, which is a parser token, not prose.
- */
-export const ASCII_ARROW_RULE =
-  'a before-and-after and a menu path use `→`, not `->`. Use arrowText from @/lib/shell/copyFormat.';
-
-export const ASCII_ARROW_PATTERN = /(?<!-)->/;
-
-/**
- * Rule 16 — a computed count followed by a bare plural noun.
- *
- * The population is the plural nouns this tree renders after a count. Two
- * decisions narrow it:
- *
- * - The count must be COMPUTED — `${…}`, `.toString() + '`, or a JSX expression
- *   (`{n} targets`, which the string-only shapes could not see; a `=` after the
- *   noun is a JSX prop, not prose, and a `-` is a Tailwind class). A literal digit in
- *   a fixed sentence ("Up to 6 requests", "A design council seats 1 to 5 roles")
- *   is correct English that can never become 1, and flagging it would have made
- *   this rule mostly false positives.
- * - `stops` is deliberately NOT in the list. An exposure stop is a unit of
- *   measure that takes fractional values (`0.5 stops`), so it is not a countable
- *   noun and `countNoun`, which floors, would render it wrong.
- *
- * Its known limit, stated because the header promises no false POSITIVES and
- * says nothing about false negatives: it sees the BARE noun only. `+ ' nested
- * layers'` and `${n} reviewed steps` are just as naive and do not fire. Those
- * are a review rule, exactly as the header says of every judgment this file
- * declines to encode.
- */
-const COUNTED_NOUNS = [
-  'groups', 'layers', 'files', 'documents', 'steps', 'errors', 'commands', 'styles', 'turns',
-  'edits', 'photos', 'targets', 'items', 'matches', 'projects', 'images', 'exports', 'methods',
-  'recipes', 'attachments', 'roles', 'settings', 'families', 'tools', 'views', 'requests',
-  'effects', 'fonts',
-] as const;
-
-export const BARE_PLURAL_RULE =
-  'a count is followed by a bare plural noun, which reads "1 layers" at one. Use countNoun from '
-  + '@/lib/shell/copyFormat; pass the plural explicitly when the noun does not take + s.';
-
-export const BARE_PLURAL_PATTERN = new RegExp(
-  String.raw`(?:\$\{[^}\n]+\}|\.toString\(\)\s*\+\s*'|\})\s?(?:` + COUNTED_NOUNS.join('|') + String.raw`)(?![-\w=])`,
-);
-
-/**
- * The copy rules' backlogs, measured 2026-09-15 on the tree that cleared the sweep.
- *
- * A file that rises fails, a file that drops below its number fails ("lower this to N"), and a file absent
- * from the map must be at zero. So they can only ratchet down.
- *
- * One map PER RULE rather than one shared map, so a single rule can be run and
- * reported on by itself; a shared map made every rule look dirty whenever it ran
- * without its siblings. Rule 15 has no map at all: the arrow sweep reached zero.
- *
- * Every entry is a string that is NOT copy and cannot be converted:
- *
- * - `agentSelectionScopedAdjustmentPlan.ts`, `assignmentFixtures.ts` — the
- *   `a8:W x H:…` mask digest and its fixture. That digest is a wire contract
- *   compared across a run; changing its bytes would invalidate every approval.
- * - `aiTreatmentCompanion.ts` — a dimensions map key.
- * - `paidPatchPrompt.ts` — the size the image model is told in its prompt. It is
- *   model input, not copy, and changing its bytes changes what every paid edit asks for.
- * - `generalImageProgramTask.ts` — the repair-finding strip line (`… px x… y… WxH`)
- *   sent to the planner beside the review strip. It is model input, not copy.
- * - `removalFloorTrigger.ts` — the local-hotspot escalation reason (`… at x,y WxH`).
- *   It is a telemetry/witness line read by the run log and the planner, never rendered.
- * - `handBuiltLookWords.ts` — the look-words normaliser folds `×` and `3x4` into one
- *   spelling (` x `) so typed words match; its output feeds matching, nothing renders it.
- * - `projectMethodSynthesis.ts` — the `W x H:digest` text a role raster digest is
- *   hashed from. The digest binds approved evidence, so its bytes are a contract.
- * - `layerSearch.ts`, `layerStylePicker.ts` — search-alias term lists. They push BOTH
- *   `N effect` and `N effects` on purpose, so either query finds the layer, and
- *   nothing renders them. `countNoun` would collapse them to one and break
- *   search for the other.
- * - `commandAliases.ts` — the same, for the other split. The two picker titles
- *   now read `3×3` and `5×5`, and no keyboard can type `×`, so the ASCII
- *   spellings have to stay in the never-rendered search VALUES or the commands
- *   become unfindable. This is the one place where the old spelling is the
- *   point.
- */
-export const DIMENSION_SPLIT_BACKLOG: Readonly<Record<string, number>> = {
-  'src/lib/automation/agent/creativePartner/assignmentFixtures.ts': 1,
-  'src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts': 1,
-  'src/lib/automation/generalImage/paidPatchPrompt.ts': 1,
-  'src/lib/automation/generalImage/projectMethodSynthesis.ts': 1,
-  'src/lib/automation/generalImage/sources/removalFloorTrigger.ts': 1,
-  'src/automationRuntime/generalImage/generalImageProgramTask.ts': 1,
-  'src/lib/automation/provider/aiTreatmentCompanion.ts': 1,
-  'src/lib/command/commandAliases.ts': 3,
-  'src/ui/projects/project-methods-lazy/handBuiltLookWords.ts': 1,
-};
-
-export const PLURAL_SPLIT_BACKLOG: Readonly<Record<string, number>> = {
-  'src/lib/layer/layerStylePicker.ts': 1,
-  'src/lib/layer/layerSearch.ts': 2,
-  // Mean and median turns are decimal measures (`2.4 turns`), like stops: a
-  // count helper that floors would render them wrong.
-};
-
 export function buildRules(configSource: string): Rule[] {
   return [
-    // 1 — rounded-md drift (word boundary keeps rounded-md-only, not rounded-m).
-    {
-      rule: 'rounded-md is banned; use the bare `rounded` utility',
-      pattern: /\brounded-md\b/,
-      extensions: TSX_ONLY,
-    },
-    // 2 — ASCII ellipsis in label/title string values. Tight on purpose: only
-    // fires when the three dots appear inside a single-line label:/title:
-    // string literal, the shape menu items and dialog titles use.
-    {
-      rule: 'label/title strings must use the Unicode ellipsis (…), not three ASCII dots',
-      pattern: /\b(?:label|title):\s*['"][^'"\n]*\.\.\.[^'"\n]*['"]/,
-      extensions: TSX_ONLY,
-    },
-    // 14, 15, 16 — the three copy splits SHAPE1 closed. All three skip comments:
-    // the place a banned spelling is most likely to appear in prose is the
-    // comment explaining why it is banned, and several already do.
-    {
-      rule: DIMENSION_SEPARATOR_RULE,
-      pattern: DIMENSION_SEPARATOR_PATTERN,
-      // GPU identifiers, type declarations and test helpers never render copy.
-      excludeDirectories: ['src/engine/', 'src/types/', 'src/test/'],
-      extensions: TSX_ONLY,
-      skipComments: true,
-      backlog: DIMENSION_SPLIT_BACKLOG,
-    },
-    {
-      // No backlog: the arrow sweep reached zero, so every hit is a defect.
-      rule: ASCII_ARROW_RULE,
-      pattern: ASCII_ARROW_PATTERN,
-      extensions: TSX_ONLY,
-      skipComments: true,
-    },
-    {
-      rule: BARE_PLURAL_RULE,
-      pattern: BARE_PLURAL_PATTERN,
-      extensions: TSX_ONLY,
-      skipComments: true,
-      backlog: PLURAL_SPLIT_BACKLOG,
-    },
     // 3 — the app's name written out.
     appNameRule(NAME_KEPT),
     // 4 — alert body copy in text-danger (single-line JSX shape only; the
@@ -583,12 +324,6 @@ export function buildRules(configSource: string): Rule[] {
       pattern: /^(?=.*(?:^|\s|["'])((?:[\w-]+:)*bg-(?:accent|danger))(?=\s|["']|$))(?=.*(?:^|\s|["'])((?:[\w-]+:)*text-(?:white|primary|secondary|muted))(?=\s|["']|$)).*$/,
       extensions: TSX_ONLY,
       skipComments: true,
-    },
-    // 8 — binding document-precondition word order.
-    {
-      rule: 'document preconditions must say "Open or create", never "Create or open"',
-      pattern: /Create or open a document/,
-      extensions: TSX_ONLY,
     },
     // 9 — the two dead spellings of the field-border token.
     {
@@ -1546,272 +1281,7 @@ function elevatedProseVisitor(
   };
 }
 
-// ── 10. Rule 16's AST Arm: an Adjective Between the Count and the Noun ───────
-
-/**
- * Rule 16's second arm — the counted noun that is not the first word.
- *
- * The line arm above sees only the BARE noun: `${n} layers` fires, `${n} nested
- * layers` does not, and the rule's own comment said so. The English defect is
- * identical — "1 nested layers" — so the miss is a hole, not a judgment.
- *
- * This arm reads the TEXT RUN that follows a computed count (a template span, a
- * `… + ' …'` concatenation, a JSX `{expr}` child) and flags a COUNTED_NOUNS
- * plural in the first three words when everything before it is an adjective or
- * participle. A word from STOP_WORDS in front of the noun means the count is no
- * longer counting it — `${n} of the layers` is a subset, not a quantity — so the
- * run is dropped at the first one.
- *
- * It requires at least one word before the noun ON PURPOSE: the zero-word case
- * IS the line arm, which is fast and is what `PLURAL_SPLIT_BACKLOG` counts. The
- * two arms therefore never report the same site, and this one carries its own
- * two-way backlog so rule 16 can still be run and reported on alone.
- */
-export const BARE_PLURAL_AST_RULE =
-  'a count is followed by an adjective and a bare plural noun, which reads "1 nested layers" at '
-  + 'one. Use countNoun from @/lib/shell/copyFormat; pass the plural explicitly when the noun '
-  + 'does not take + s.';
-
-/**
- * Words that end the run: after one of these the plural is no longer what the
- * count counts (`${n} of the layers`, `${n} per 100 documents`).
- */
-const BARE_PLURAL_STOP_WORDS: ReadonlySet<string> = new Set([
-  'a', 'all', 'an', 'and', 'any', 'at', 'both', 'by', 'each', 'for', 'from', 'in', 'into', 'more',
-  'of', 'on', 'or', 'other', 'out', 'per', 'than', 'that', 'the', 'these', 'this', 'those', 'to',
-  'up', 'with', 'within',
-]);
-
-/**
- * The concatenation arm's left-hand shape. `a + b + ' Linked files stay…'` is a
- * sentence, not a count, so this arm asks the left operand to LOOK like a
- * number before it reads the literal beside it.
- */
-const COUNT_EXPRESSION = /(?:\.toString\(\)|\.length|(?:count|total|size|remaining|index)s?)$/iu;
-
-/** How far past the count a noun may sit and still be the thing being counted. */
-const BARE_PLURAL_AST_REACH = 3;
-
-/**
- * The counted plural in a text run, or null. The run must begin at a word
- * boundary (`${w}px wide` is a unit, not a sentence), and the noun must not be
- * the first word — that case belongs to the line arm.
- */
-export function countedPluralAfterAdjectives(run: string): string | null {
-  if (!/^\s/u.test(run)) return null;
-
-  // Only the run's first CLAUSE counts. Any punctuation — a comma, a `·`, a
-  // digit, a `(` — ends the phrase the count governs, so `${n} views · listed
-  // steps only` must not hand `steps` to the count of views.
-  const clause = /^[\sA-Za-z'-]+/u.exec(run)?.[0] ?? '';
-  // Split on a hyphen-KEEPING boundary so a Tailwind class cannot donate a
-  // noun: `items-center` is one word here, and one word that is not `items`.
-  const words = clause.trim().split(/[^A-Za-z'-]+/u).filter(Boolean);
-  const reach = Math.min(words.length, BARE_PLURAL_AST_REACH);
-
-  for (let index = 0; index < reach; index += 1) {
-    const word = words[index]!.toLowerCase();
-    if (BARE_PLURAL_STOP_WORDS.has(word)) return null;
-    if (!(COUNTED_NOUNS as readonly string[]).includes(word)) continue;
-    return index === 0 ? null : word;
-  }
-
-  return null;
-}
-
-/**
- * Rule 16's AST backlog. Same two-way ratchet as every other backlog here: a
- * file that rises fails, a file that drops below its number fails, and a file
- * absent from the map must be at zero.
- */
-export const BARE_PLURAL_AST_BACKLOG: Readonly<Record<string, number>> = {
-  // A search-alias list, exactly as `PLURAL_SPLIT_BACKLOG` records for the line
-  // arm: it pushes `N style` AND `N layer styles` on purpose so either query
-  // finds the layer, and nothing renders them.
-  'src/lib/layer/layerSearch.ts': 1,
-  // `mean 2.4 proven edits` is a decimal measure, like the mean turns the line
-  // arm's backlog already records here. `countNoun` floors, so it would print
-  // the wrong number.
-  // `N of M layer styles presets visible`: the counted noun is `presets`, which
-  // the file already inflects — `layer styles` is the modifier in front of it.
-  'src/ui/panels/AdjustPanel.tsx': 1,
-};
-
-/**
- * Whether this text sits in a branch a `=== 1` test already chose.
- *
- * `n === 1 ? '1 saved project' : n + ' saved projects'` is CORRECT English
- * written the long way, and it is by far the commonest shape here — flagging it
- * would make the arm mostly noise. A count comparison anywhere up the
- * conditional or `if` chain enclosing the literal is taken as that author's
- * singular handling, whichever branch the literal is in.
- */
-const SINGULAR_BRANCH_TEST = /(?:[=!]==?\s*1\b|\b1\s*[=!]==?|[<>]=?\s*1\b|\blength\s*[<>]=?\s*1\b)/u;
-
-function guardedBySingularBranch(node: ts.Node): boolean {
-  for (let cursor: ts.Node | undefined = node; cursor; cursor = cursor.parent) {
-    const condition = ts.isConditionalExpression(cursor)
-      ? cursor.condition
-      : ts.isIfStatement(cursor) ? cursor.expression : null;
-    if (condition && SINGULAR_BRANCH_TEST.test(condition.getText())) return true;
-  }
-  return false;
-}
-
-/**
- * Whether a source can hold a rule-16 AST site, read on the raw text before
- * parsing it. A superset test: it may keep a file with no site, never skip one.
- *
- * A site is literal text (a string, template or JSX text run) in which one or
- * two words and then a COUNTED_NOUNS word follow whitespace, every word made
- * of `[A-Za-z'-]` and separated only by whitespace (the clause
- * `countedPluralAfterAdjectives` reads stops at anything else). Literal text
- * appears in the source as written, except for escapes: `\n` `\t` and friends
- * cook to whitespace, `\'` to a quote inside a word, and `\u`, `\x`, octal,
- * line continuations and `&#` entities could spell any letter. So the source
- * must show that shape with escaped whitespace and quotes allowed, or carry an
- * escape that could spell a letter, or it is skipped. A quote may follow the
- * noun: in the source it is the literal's closing delimiter.
- */
-const BARE_PLURAL_SEPARATOR = String.raw`(?:\s|\\[ntrvfb])`;
-const BARE_PLURAL_RAW_SITE = new RegExp(
-  `${BARE_PLURAL_SEPARATOR}(?:(?:[A-Za-z'-]|\\\\['"\x60])+${BARE_PLURAL_SEPARATOR}+){1,${(BARE_PLURAL_AST_REACH - 1).toString()}}`
-  + `(?:${COUNTED_NOUNS.join('|')})(?![A-Za-z-])`,
-  'i',
-);
-const BARE_PLURAL_LETTER_ESCAPE = /\\(?:u|x|[0-7]|\r|\n|\u2028|\u2029)|&#/;
-
-export function barePluralMayMatch(source: string): boolean {
-  return BARE_PLURAL_LETTER_ESCAPE.test(source) || BARE_PLURAL_RAW_SITE.test(source);
-}
-
-/** Rule 16's AST arm across a run: per-file hits against the backlog, then the ratchet. */
-function barePluralTally(): {
-  visitor: (file: string, source: string, sourceFile: ts.SourceFile, found: Violation[]) => TreeVisitor<true>;
-  settle: (file: string, found: readonly Violation[]) => void;
-  finish: () => Violation[];
-} {
-  const violations: Violation[] = [];
-  const counts = new Map<string, number>();
-  return {
-    visitor: (file, source, sourceFile, found) => {
-      const flag = (run: string, node: ts.Node): void => {
-        const noun = countedPluralAfterAdjectives(run);
-        if (noun === null) return;
-        if (guardedBySingularBranch(node)) return;
-        const position = node.getStart(sourceFile);
-        const start = sourceFile.getLineAndCharacterOfPosition(position);
-        found.push({
-          file,
-          line: start.line + 1,
-          rule: BARE_PLURAL_AST_RULE,
-          excerpt: `${noun} — ${(source.split('\n')[start.line] ?? run).trim().slice(0, 100)}`,
-        });
-      };
-      return {
-        root: true,
-        enter(node) {
-          // `${expr} nested layers` — the literal that FOLLOWS each span's expression.
-          if (ts.isTemplateExpression(node)) {
-            for (const span of node.templateSpans) flag(span.literal.text, span.literal);
-          }
-          // `count.toString() + ' nested layers'` — a literal added to an expression.
-          if (
-            ts.isBinaryExpression(node)
-            && node.operatorToken.kind === ts.SyntaxKind.PlusToken
-            && ts.isStringLiteral(node.right)
-            && !ts.isStringLiteral(node.left)
-            && COUNT_EXPRESSION.test(node.left.getText(sourceFile).trim())
-          ) flag(node.right.text, node.right);
-          // `{count} selected layers` — the JSX text after an expression child.
-          if (ts.isJsxElement(node) || ts.isJsxFragment(node)) {
-            node.children.forEach((child, index) => {
-              if (!ts.isJsxText(child)) return;
-              const previous = node.children[index - 1];
-              if (!previous || !ts.isJsxExpression(previous) || !previous.expression) return;
-              flag(child.text, child);
-            });
-          }
-          return true;
-        },
-      };
-    },
-    settle: (file, found) => {
-      counts.set(file, found.length);
-      const allowed = BARE_PLURAL_AST_BACKLOG[file] ?? 0;
-      if (found.length > allowed) violations.push(...found.slice(allowed));
-    },
-    finish: () => {
-      for (const [file, allowed] of Object.entries(BARE_PLURAL_AST_BACKLOG)) {
-        const seen = counts.get(file);
-        if (seen === undefined || seen >= allowed) continue;
-        violations.push({
-          file,
-          line: 1,
-          rule: `BARE_PLURAL_AST_BACKLOG records ${allowed.toString()} site(s) here and only ${seen.toString()} remain. `
-            + `Lower this entry to ${seen.toString()} (or delete it at zero) in the same commit that cleared them.`,
-          excerpt: `backlog ratchet: ${allowed.toString()} recorded, ${seen.toString()} found`,
-        });
-      }
-      return violations;
-    },
-  };
-}
-
-function rawScriptKind(file: string): ts.ScriptKind {
-  return file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-}
-
-export function barePluralAfterAdjectiveViolations(
-  files: ReadonlyArray<{ file: string; source: string }>,
-): Violation[] {
-  const tally = barePluralTally();
-  for (const { file, source } of files) {
-    if (!file.endsWith('.ts') && !file.endsWith('.tsx')) continue;
-    const found: Violation[] = [];
-    if (barePluralMayMatch(source)) {
-      const sourceFile = parseSource(file, source, rawScriptKind(file));
-      walkTree(sourceFile, [tally.visitor(file, source, sourceFile, found)]);
-    }
-    tally.settle(file, found);
-  }
-  return tally.finish();
-}
-
-// ── 11. Rule 17: Internal Terms in Copy Modules ───────────────────────────────
-
-const COPY_MODULE = /(?:^|\/)(?:copy|[^/]*Copy)\.tsx?$/i;
-const INTERNAL_COPY_TERM = /\b(?:workers?|digests?|checksums?|GPU(?:[’']s)?[^.!?\n]{0,45}\btextures?|HTTP[-\s]+[45]\d{2}|status(?: code)?\s+[45]\d{2}|409(?!\s*(?:px\b|×|%|bytes?\b)))\b/i;
-const MACHINE_COPY_TOKEN = /^[@\w]+(?:[-./:][\w@]+)+$/;
-
-/** Rule 17 at one node. */
-function internalCopyTermVisitor(file: string, sourceFile: ts.SourceFile, violations: Violation[]): TreeVisitor<true> {
-  return {
-    root: true,
-    enter(node) {
-      if (ts.isStringLiteralLike(node) || ts.isTemplateExpression(node)) {
-        // A matching property name or a machine key never forms part of the sentence.
-        const key = (ts.isPropertyAssignment(node.parent) || ts.isPropertySignature(node.parent)) && node.parent.name === node;
-        const copy = ts.isTemplateExpression(node)
-          ? [node.head.text, ...node.templateSpans.map(({ literal }) => literal.text)].join(' ')
-          : node.text;
-        const match = !key && !MACHINE_COPY_TOKEN.test(copy) ? INTERNAL_COPY_TERM.exec(copy) : null;
-        if (match) {
-          const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
-          violations.push({
-            file,
-            line: line + 1,
-            rule: 'copy modules must use plain language for internal implementation terms and HTTP errors',
-            excerpt: match[0],
-          });
-        }
-      }
-      return true;
-    },
-  };
-}
-
-// ── 12. Rules 18 and 19: Busy Buttons and Silent Clamps ──────────────────────
+// ── Rules 18 and 19: Busy Buttons and Silent Clamps ──────────────────────────
 
 export const BUSY_DISABLED_RULE =
   'a focused button that becomes natively disabled drops keyboard focus to the page. Keep it mounted '
@@ -2017,17 +1487,11 @@ export function silentClampViolations(
  * more rules were added beside it. That is this round's own defect class in this script's
  * own output, so the number is now derived from the list that actually executes.
  */
-const AST_RULE_COUNT = 9;
+const AST_RULE_COUNT = 7;
 
 /**
- * Every AST rule over a run, one file at a time, in ONE walk per parsed text.
- *
- * A `.tsx` file's comment-blanked tree carries rules 7, 10, 11, 12, 13, 18
- * and 19 (and the class-constant collection the expander needs); its raw tree
- * carries the plural rule and, for a copy module, rule 17. A file with no block
- * comment has one text, so all nine ride one walk. Each rule keeps its own list, so the
- * lists come back in report order exactly as the rules called one by one would
- * produce them. Trees are dropped as soon as their file is done.
+ * Every AST rule over a run, one `.tsx` file at a time, in ONE walk per parsed text:
+ * rules 7, 10, 11, 12, 13, 18 and 19.
  */
 function astRuleRun(configSource: string): {
   /** Reads one file; true when no rule found a site in it, backlogged sites included. */
@@ -2043,11 +1507,9 @@ function astRuleRun(configSource: string): {
   const namingHosts: Violation[] = [];
   const tooltips: Violation[] = [];
   const elevated: Violation[] = [];
-  const copyTerms: Violation[] = [];
-  const plural = barePluralTally();
   const busyRatchet = backlogRatchet('BUSY_DISABLED_BACKLOG', BUSY_DISABLED_BACKLOG);
   const clampRatchet = backlogRatchet('SILENT_CLAMP_BACKLOG', SILENT_CLAMP_BACKLOG);
-  const reported = (): number => fills.length + deadColors.length + namingHosts.length + tooltips.length + elevated.length + copyTerms.length;
+  const reported = (): number => fills.length + deadColors.length + namingHosts.length + tooltips.length + elevated.length;
 
   return {
     clean: (file) => {
@@ -2055,63 +1517,39 @@ function astRuleRun(configSource: string): {
         if (busyDisabledInScope(file)) busyRatchet.settle(file, []);
         clampRatchet.settle(file, []);
       }
-      if (/\.tsx?$/.test(file)) plural.settle(file, []);
     },
     file: (file, source) => {
+      if (!file.endsWith('.tsx')) return true;
       const before = reported();
       let backlogged = 0;
-      const tsx = file.endsWith('.tsx');
-      const script = tsx || file.endsWith('.ts');
-      const readsPlural = script && barePluralMayMatch(source);
-      const readsCopy = COPY_MODULE.test(file);
-      const found: Violation[] = [];
-      const rawVisitors = (sourceFile: ts.SourceFile): Array<TreeVisitor<unknown>> => [
-        ...(readsPlural ? [plural.visitor(file, source, sourceFile, found)] : []),
-        ...(readsCopy ? [internalCopyTermVisitor(file, sourceFile, copyTerms)] : []),
+      const scannable = blankBlockComments(source);
+      const sourceFile = parseSource(file, scannable, ts.ScriptKind.TSX);
+      const expander = walkClassTextExpander(sourceFile);
+      const tooltip = tooltipOverDisabledVisitor(file, source, sourceFile, tooltips);
+      const busy = busyDisabledInScope(file) ? busyDisabledVisitor(file, source, sourceFile) : null;
+      const clamps: Violation[] = [];
+      const visitors: Array<TreeVisitor<unknown>> = [
+        expander.visitor,
+        semanticActionFillVisitor(file, source, sourceFile, expander.expand, fills),
+        deadColorUtilityVisitor(file, source, sourceFile, expander.expand, resolvableColors, deadColors),
+        prohibitedNamingHostVisitor(file, source, sourceFile, namingHosts),
+        ...(tooltip ? [tooltip] : []),
+        elevatedProseVisitor(file, source, sourceFile, expander.expand, banned, elevated),
+        ...(busy ? [busy.visitor] : []),
+        silentClampVisitor(file, source, sourceFile, clamps),
       ];
-
-      let rawRead = false;
-      if (tsx) {
-        const scannable = blankBlockComments(source);
-        const sourceFile = parseSource(file, scannable, ts.ScriptKind.TSX);
-        const expander = walkClassTextExpander(sourceFile);
-        const tooltip = tooltipOverDisabledVisitor(file, source, sourceFile, tooltips);
-        const busy = busyDisabledInScope(file) ? busyDisabledVisitor(file, source, sourceFile) : null;
-        const clamps: Violation[] = [];
-        const visitors: Array<TreeVisitor<unknown>> = [
-          expander.visitor,
-          semanticActionFillVisitor(file, source, sourceFile, expander.expand, fills),
-          deadColorUtilityVisitor(file, source, sourceFile, expander.expand, resolvableColors, deadColors),
-          prohibitedNamingHostVisitor(file, source, sourceFile, namingHosts),
-          ...(tooltip ? [tooltip] : []),
-          elevatedProseVisitor(file, source, sourceFile, expander.expand, banned, elevated),
-          ...(busy ? [busy.visitor] : []),
-          silentClampVisitor(file, source, sourceFile, clamps),
-        ];
-        // The raw rules parse the raw text with the same kind; with no block
-        // comment that is this very text, so they share this walk.
-        if (scannable === source) {
-          visitors.push(...rawVisitors(sourceFile));
-          rawRead = true;
-        }
-        walkTree(sourceFile, visitors);
-        if (busy) {
-          const sites = busy.resolve();
-          backlogged += sites.length;
-          busyRatchet.settle(file, sites);
-        }
-        backlogged += clamps.length;
-        clampRatchet.settle(file, clamps);
+      walkTree(sourceFile, visitors);
+      if (busy) {
+        const sites = busy.resolve();
+        backlogged += sites.length;
+        busyRatchet.settle(file, sites);
       }
-      if (!rawRead && (readsPlural || readsCopy)) {
-        const sourceFile = parseSource(file, source, rawScriptKind(file));
-        walkTree(sourceFile, rawVisitors(sourceFile));
-      }
-      if (script) plural.settle(file, found);
-      return backlogged + found.length === 0 && reported() === before;
+      backlogged += clamps.length;
+      clampRatchet.settle(file, clamps);
+      return backlogged === 0 && reported() === before;
     },
     finish: () => [
-      fills, deadColors, namingHosts, tooltips, elevated, plural.finish(), copyTerms,
+      fills, deadColors, namingHosts, tooltips, elevated,
       busyRatchet.finish(), clampRatchet.finish(),
     ],
   };

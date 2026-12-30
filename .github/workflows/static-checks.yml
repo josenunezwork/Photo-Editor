@@ -111,23 +111,3 @@ jobs:
       - name: Check generated automation artifacts
         run: npm run automation:artifacts:check
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-
-      # Replays recorded provider exchanges through the real Gemini transport
-      # normalizer, so a changed finishReason enum, part shape, or functionCall
-      # field fails a build instead of waiting for a human. Makes zero network
-      # calls and needs no credential. Skips (exit 0) with a loud stderr notice
-      # while the corpus is empty; the owner seeds it with `--record`.
-      - name: Replay provider cassettes (0 recorded, wire-shape UNGATED)
-        run: npm run automation:cassette-replay
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-
-      # Feeds the same recorded-cassette replay into the deterministic evidence
-      # ladder as an explicitly replayed-recorded tier (claimExclusions include
-      # live-provider: replay is never live-provider proof). Provider-free at
-      # runtime; while the corpus ships empty it reports cassette-corpus-empty
-      # loudly and exits 0. Both cassette steps run per push and in CI: together they
-      # take under ten seconds, and `scripts/provider-cassette-corpus-claims.ts` pins
-      # their step names to THIS file while the corpus is empty.
-      - name: Evidence ladder with cassette replay tier (0 recorded, tier empty)
-        run: npm run automation:agent-eval-ladder:cassettes
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}

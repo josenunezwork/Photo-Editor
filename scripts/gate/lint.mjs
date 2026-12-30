@@ -29,6 +29,8 @@ export const KEEP_IN_ESLINT = new Set([
   // Scoped blocks (src only, layering, per-directory options) and plugin rules.
   // oxlint reports 38 test-file findings eslint does not (measured 2026-12-10): stays in eslint.
   'no-unsafe-optional-chaining',
+  // Configured with `{ allowEmptyCatch: true }`, whereas oxlintrc.json carries severities only.
+  'no-empty',
   'no-restricted-imports',
   'no-restricted-syntax',
   'no-console',

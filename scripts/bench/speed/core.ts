@@ -33,10 +33,7 @@ export type ThrottleProfile = 'none' | 'adr0162';
 
 export const BENCH_VIEWPORT = { width: 1440, height: 900 } as const;
 
-/**
- * ADR 0162 profile (b), copied from STARTUP_TIMING_PROFILE in scripts/check-startup-timing.ts because importing
- * that file starts its own timing run. core.test.ts fails if the two drift apart.
- */
+/** ADR 0162 profile (b): 4x CPU, 20 Mbps down / 5 Mbps up / 40 ms RTT, 1440x900 viewport. */
 export const ADR0162_PROFILE = {
   viewport: BENCH_VIEWPORT,
   cpuRate: 4,

@@ -1,6 +1,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { dependencyPolicyFailures, parseDependencyPolicy } from './docs-check/dependencyPolicy';
 import {
   privacyBacklogFailures,
   privacyHits,
@@ -8,6 +9,7 @@ import {
 import {
   privacyCheckedFiles,
 } from './docs-check/run';
+import { sameNameFailures } from './docs-check/sameNameFiles';
 
 describe('privacy', () => {
   const home = ['', 'Users', 'someone', 'x'].join('/');
@@ -53,5 +55,20 @@ describe('privacy', () => {
     expect(failures.some((line) => line.startsWith('  - docs/x.md: 1 line(s)'))).toBe(true);
     expect(privacyBacklogFailures(hits.set('automation-agent-kit/README.md', []), { 'docs/x.md': 1 })).toEqual([]);
     expect(privacyBacklogFailures(new Map(), { 'docs/x.md': 1 })[0]).toContain('Lower the privacy backlog entry to 0');
+  });
+});
+
+describe('dependency policy and same-name files', () => {
+  it('refuses banned or unlisted dependencies and accepts allowlisted ones', () => {
+    const policy = parseDependencyPolicy(JSON.stringify({ banned: ['electron*'], allowed: { react: 'UI' } }));
+    expect(dependencyPolicyFailures({ dependencies: { react: '^18.0.0' } }, policy)).toEqual([]);
+    const failures = dependencyPolicyFailures({ dependencies: { react: '^18.0.0', electron: '^30.0.0', extra: '^1.0.0' } }, policy);
+    expect(failures.some((line) => line.includes('electron is banned'))).toBe(true);
+    expect(failures.some((line) => line.includes('extra is not in'))).toBe(true);
+  });
+
+  it('flags files colliding by case or .ts/.tsx extension', () => {
+    expect(sameNameFailures(['src/Foo.ts', 'src/foo.tsx'])).not.toEqual([]);
+    expect(sameNameFailures(['src/Foo.ts', 'src/Bar.ts'])).toEqual([]);
   });
 });

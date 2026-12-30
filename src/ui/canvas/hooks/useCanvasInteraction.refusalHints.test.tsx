@@ -209,6 +209,43 @@ describe('live content paint refusal re-arms for a new target', () => {
 
     unmount();
   });
+
+  it('refuses brush strokes on smart-object and vector layers while leaving masks paintable', () => {
+    const showToast = vi.fn();
+    const bridge = useEditorStore.getState().resourceBridge!;
+    const base = createBlankDocument(64, 64, 'protected');
+    const smart = { ...createRasterLayer({ name: 'Photo', width: 64, height: 64 }), smartObject: { version: 1 as const, name: 'Product' } };
+    const shape = { ...createRasterLayer({ name: 'Shape', width: 64, height: 64 }), vector: {} as NonNullable<typeof smart.vector> };
+    const maskedText = { ...createRasterLayer({ name: 'Title', width: 64, height: 64, hasMask: true }), text: createTextContent(64, 64) };
+    act(() => useEditorStore.getState().setDocument(replaceLayers(base, [smart, shape, maskedText], smart.id)));
+
+    const { result, unmount } = renderHook(useHarness, {
+      initialProps: { activeTool: 'brush' as const, showToast },
+    });
+
+    const smartPress = pointerDown(12, 12);
+    act(() => result.current.onPointerDown(smartPress));
+    expect(smartPress.preventDefault).toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(bridge.copyLayer).not.toHaveBeenCalled();
+
+    act(() => useEditorStore.getState().setActiveLayer(shape.id));
+    const shapePress = pointerDown(12, 12);
+    act(() => result.current.onPointerDown(shapePress));
+    expect(shapePress.preventDefault).toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledTimes(2);
+    expect(bridge.copyLayer).not.toHaveBeenCalled();
+
+    act(() => {
+      useEditorStore.getState().setActiveLayer(maskedText.id);
+      useEditorStore.getState().setActiveEditTarget({ kind: 'mask', layerId: maskedText.id });
+    });
+    act(() => result.current.onPointerDown(pointerDown(12, 12)));
+    expect(showToast).toHaveBeenCalledTimes(2);
+    expect(bridge.copyMask).toHaveBeenCalledWith(maskedText.id, expect.any(String));
+
+    unmount();
+  });
 });
 
 describe('Gradient gestures', () => {

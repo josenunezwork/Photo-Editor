@@ -65,6 +65,14 @@ describe('automatic verification workflows', () => {
     },
   );
 
+  it('publishes through Cloudflare, never a GitHub Pages workflow', () => {
+    const workflowsDir = new URL('../.github/workflows/', import.meta.url);
+    const offenders = readdirSync(workflowsDir)
+      .filter((file) => /\.ya?ml$/u.test(file))
+      .filter((file) => /actions\/deploy-pages@/u.test(readFileSync(new URL(file, workflowsDir), 'utf8')));
+    expect(offenders, 'Cloudflare is the canonical host; do not add a GitHub Pages publisher').toEqual([]);
+  });
+
   it('requires static checks, unit shards and hosted database proof for the merge verdict', () => {
     expect(ci.on).toHaveProperty('workflow_dispatch');
     expect(ci.concurrency.group).toBe('ci-${{ github.event_name }}-${{ github.ref }}');

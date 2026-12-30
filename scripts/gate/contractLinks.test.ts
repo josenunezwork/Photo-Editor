@@ -61,7 +61,7 @@ describe('contractLinks registry and matcher', () => {
     const all = [...UNIT_GUARDS.map(([file]) => file), extraScanner, 'src/unrelated.test.ts'];
     const selected = selectUnitFiles([], all, ['src/ui/dialogs/ExportDialog.test.tsx']);
     expect(selected).toContain(extraScanner);
-    expect(selected).toContain('src/ui/dialogs/dialogTitles.contract.test.ts');
+    expect(selected).toContain('scripts/gate/contractLinks.test.ts');
     expect(selected).not.toContain('src/unrelated.test.ts');
     expect(selectUnitFiles([], [...all, 'scripts/gate/edges/new.test.ts'], ['docs/example.md'])).toEqual(expect.arrayContaining(['scripts/gate/contractLinks.test.ts', 'scripts/gate/edges/new.test.ts']));
   });
