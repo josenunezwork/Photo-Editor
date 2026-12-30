@@ -1,6 +1,6 @@
 # ADR 2207 — Draft: a mend starts from the best result, and a plain picture with a sign is looked at, too
 
-Status: draft, lane askproof, 29 December 2026. Goes with [the one road of Ask](draft-askroad.md). Off by default, like the road itself.
+Status: draft, lane askproof, 29 December 2026. Goes with [the one road of Ask](2208-one-wish-one-program-and-the-program-calls-the-photo-tools.md). Off by default, like the road itself.
 
 **Why.** A second program is sometimes worse than the first. The writer then mended the worse one. And a picture that no photo tool had a hand in was never looked at by somebody else, even when our own code had found a sign of a fault in it.
 
