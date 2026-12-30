@@ -1,0 +1,54 @@
+import { expect, it } from 'vitest';
+
+import { blankPicture, type Picture } from '@/lib/automation/programBox/kit/pictures';
+
+import { badge, measured, pointed, price, write, type Letters } from './lettering';
+import { post, sheet } from './sheet';
+import { typeset } from './type';
+
+const W = 640, H = 480, GOODS = [220, 140, 420, 400] as const;
+/** Every letter is a bar, and what was set is written down. */
+const set: string[] = [];
+const letters: Letters = (text, { size }) => {
+  set.push(text);
+  const out = blankPicture(Math.ceil(size * (2 + text.length * 0.6)), Math.ceil(size * 2.25));
+  for (let y = Math.ceil(size * 0.55); y < size * 1.25; y += 1) for (let x = Math.floor(size); x < size * (1 + text.length * 0.6); x += 1) out.data[(y * out.width + x) * 4 + 3] = 255;
+  return out;
+};
+const photo = (): Picture => {
+  const out = blankPicture(W, H);
+  for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) out.data.set(x >= GOODS[0] && x < GOODS[2] && y >= GOODS[1] && y < GOODS[3] ? [180, 60 + (x + y) % 40, 40, 255] : [214, 208, 198, 255], (y * W + x) * 4);
+  return out;
+};
+const changed = (one: Picture, other: Picture, isIn: (x: number, y: number) => boolean): number => { let count = 0; for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) if (isIn(x, y) && [0, 1, 2].some((n) => one.data[(y * W + x) * 4 + n] !== other.data[(y * W + x) * 4 + n])) count += 1; return count; };
+const onGoods = (x: number, y: number): boolean => x >= GOODS[0] && x < GOODS[2] && y >= GOODS[1] && y < GOODS[3];
+
+it('lays words, prices, badges and sizes beside the goods, never on them, and leaves the photo as large as it was', () => {
+  const from = photo(), before = from.data.slice(), keep = [...GOODS];
+  for (const made of [write(letters, from, ['Autumn at home', 'from Monday'], { keep }), write(letters, from, [['Tea', '$3'], ['Coffee', '$4']], { keep }), price(letters, from, 'Now $24', { keep, was: 'Was $30' }), price(letters, from, '$24.00', { keep, tag: true }), badge(letters, from, '30% off', { keep }), badge(letters, from, 'New', { keep }), measured(letters, from, keep, { height: '28 cm', width: '12 cm' })]) {
+    expect([made.width, made.height, changed(from, made, onGoods)]).toEqual([W, H, 0]);
+    expect(changed(from, made, () => true)).toBeGreaterThan(100);
+  }
+  expect(from.data).toEqual(before);
+});
+
+it('keeps off what a step before has set', () => {
+  const from = photo(), first = badge(letters, from, 'New', { keep: [...GOODS], at: 'top left' }), second = write(letters, first, 'Hello', { at: 'top left' });
+  const differ = (one: Picture, other: Picture, p: number): boolean => [0, 1, 2].some((n) => one.data[p * 4 + n] !== other.data[p * 4 + n]), all = [...Array(W * H).keys()], badged = all.filter((p) => differ(from, first, p));
+  const touched = badged.filter((p) => differ(first, second, p)).length;
+  expect(badged.length).toBeGreaterThan(100);
+  expect(all.some((p) => differ(first, second, p))).toBe(true);
+  expect(touched).toBe(0);
+});
+
+it('sets every word it was given, with the marks print has, and says why when there is no room', () => {
+  set.length = 0;
+  pointed(letters, photo(), [{ to: [300, 200], say: 'Brass arm' }, { to: [360, 350], say: "Potter's mark" }], { keep: [...GOODS] });
+  sheet(letters, [photo(), photo()], { labels: ['Before', 'After'] });
+  post(letters, photo(), ["It's back", '$32'], { keep: [...GOODS] });
+  const all = set.join(' ');
+  for (const word of ['Brass', 'arm', 'Potter’s', 'mark', 'Before', 'After', 'It’s', 'back', '$32']) expect(all).toContain(word);
+  expect(['It\'s', '"New"', 'Summer of \'62', '5\'10"', "rock 'n' roll", "'til May", '€18,50'].map(typeset)).toEqual(['It’s', '“New”', 'Summer of ’62', '5\'10"', 'rock ’n’ roll', '’til May', '€18,50']);
+  expect(() => write(letters, photo(), 'Hello')).toThrow(/needs keep/u);
+  expect(() => write(letters, photo(), 'Hello', { keep: [0, 0, W, H] })).toThrow(/no free place/u);
+});

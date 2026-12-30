@@ -1,5 +1,5 @@
 /** Several photos on one sheet with their numbers, names or prices, and one photo with a strip of words below it. */
-import { checkedPicture, colorText, cut, fill, inRange, readColor, resize, type Box, type Picture, type Rgb } from '../pictures';
+import { checkedPicture, colorText, cut, fill, inRange, readColor, resize, type Box, type Picture, type Rgb } from '@/lib/automation/programBox/kit/pictures';
 import { deskOf, isAmount, type Desk, type Free, type Letters } from './lettering';
 import { letter, rounded, shape } from './paint';
 import { around, Calm } from './place';

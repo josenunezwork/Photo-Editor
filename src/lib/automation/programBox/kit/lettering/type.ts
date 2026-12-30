@@ -1,6 +1,6 @@
 /** Words as blocks of type: real quotation marks, lines that break evenly, sizes that belong together. A block is reckoned in heights of its largest letters and drawn once its size is known. */
-import type { Lettering } from '../folder';
-import { inkBox, type Picture } from '../pictures';
+import type { Lettering } from '@/lib/automation/programBox/kit/folder';
+import { inkBox, type Picture } from '@/lib/automation/programBox/kit/pictures';
 
 export type Look = 'modern' | 'classic';
 type Letters = (text: string, how: Lettering) => Picture | null;
@@ -21,7 +21,7 @@ const MEASURED = 200, SPACE = 0.36;
 /** Straight marks from a keyboard become the ones that print has. Feet and inches behind a number stay. */
 export const typeset = (text: string): string => text
   .replace(/"([^"\n]+)"/gu, (all, inside: string, at: number) => (/\d/u.test(text[at - 1] ?? '') ? all : `“${inside}”`))
-  .replace(/(?<=\p{L})'/gu, '’').replace(/'(?=\d\ds?\b)/gu, '’').replace(/(?<=^|[\s(])'(?=\p{L}[^'’]*’(?:\s|$|[.,!?]))/gu, '‘').replace(/(?<=^|[\s(])'(?=\p{L})/gu, '’');
+  .replace(/(?<=\p{L})'/gu, '’').replace(/(?<!\d)'(?=\d\ds?\b)/gu, '’').replace(/(?<=^|[\s(])'(?=\p{L}{1,2}[’'])/gu, '’').replace(/(?<=^|[\s(])'(?=\p{L}[^'’]*’(?:\s|$|[.,!?]))/gu, '‘').replace(/(?<=^|[\s(])'(?=\p{L})/gu, '’');
 
 /** All ways to break words into one to three lines, the evenest of each. */
 export function breaksOf(text: string, most = 3): string[][] {

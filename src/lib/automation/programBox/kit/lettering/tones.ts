@@ -1,5 +1,5 @@
 /** Few colors, all from the photo: a dark and a light one with a breath of its own hue, and the color of the thing. */
-import type { Box, Picture, Rgb } from '../pictures';
+import type { Box, Picture, Rgb } from '@/lib/automation/programBox/kit/pictures';
 
 const part = (value: number): number => { const one = value / 255; return one <= 0.04045 ? one / 12.92 : ((one + 0.055) / 1.055) ** 2.4; };
 export const lightOf = ([r, g, b]: readonly number[]): number => 0.2126 * part(r!) + 0.7152 * part(g!) + 0.0722 * part(b!);

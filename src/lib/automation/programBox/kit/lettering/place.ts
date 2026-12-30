@@ -1,5 +1,5 @@
 /** Where on a photo lettering has room: on calm ground, off everything that has to stay free, in line with an edge or the middle of something. */
-import type { Box, Picture } from '../pictures';
+import type { Box, Picture } from '@/lib/automation/programBox/kit/pictures';
 import { wider } from './paint';
 import type { Block } from './type';
 

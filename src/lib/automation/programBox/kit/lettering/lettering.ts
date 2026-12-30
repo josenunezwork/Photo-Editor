@@ -2,8 +2,8 @@
  * Lettering on a photo that looks set by hand: a program says the words and what has to stay free, and size, place, color and
  * contrast come from the photo. Each command gives the whole picture back, and remembers what is taken, so that the next one keeps off it.
  */
-import type { Lettering } from '../folder';
-import { blankPicture, checkedPicture, inRange, readColor, type Box, type Picture, type Rgb } from '../pictures';
+import type { Lettering } from '@/lib/automation/programBox/kit/folder';
+import { blankPicture, checkedPicture, inRange, readColor, type Box, type Picture, type Rgb } from '@/lib/automation/programBox/kit/pictures';
 import { clamp, disc, letter, line, paint, rounded, shape, sided, softShadow, wider, without, type Shape } from './paint';
 import { around, Calm, findPlace, marginOf, meet, type Found, type Wanted } from './place';
 import { between, fromHsl, lightOf, mean, readable, reads, samples, toHsl, tonesOf, type Tones } from './tones';

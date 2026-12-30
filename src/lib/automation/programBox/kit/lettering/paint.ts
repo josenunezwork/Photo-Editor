@@ -1,5 +1,5 @@
 /** Shapes with soft edges, painted into a picture: a shape is how far a point lies outside of it, in pixels. */
-import type { Box, Picture, Rgb } from '../pictures';
+import type { Box, Picture, Rgb } from '@/lib/automation/programBox/kit/pictures';
 
 export type Shape = (x: number, y: number) => number;
 export const clamp = (value: number, least = 0, most = 1): number => Math.min(most, Math.max(least, value));
