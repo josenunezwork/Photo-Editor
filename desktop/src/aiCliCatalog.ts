@@ -32,8 +32,8 @@ const TOOLS_PROBE_OUTPUT_BUFFER = 4 * 1024 * 1024;
 export const CODEX_TOOLS_PROBE_TIMEOUT_MS = 15_000;
 /** Directories every CLI may need to find its own interpreter (`node` for npm-installed codex). Never the inherited PATH. */
 export const SCRUBBED_PATH = '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin';
-/** The only variables a CLI inherits. No provider key variable is on it: a CLI uses its own login. */
-export const INHERITED_ENV_KEYS = Object.freeze(['HOME', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'TMPDIR', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS'] as const);
+/** The only variables a CLI inherits. No provider key variable is on it: a CLI uses its own login. The last one says where claude keeps that (claudeFolder.ts). */
+export const INHERITED_ENV_KEYS = Object.freeze(['HOME', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'TMPDIR', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS', 'CLAUDE_CONFIG_DIR'] as const);
 
 export type AiRunnerKind = DesktopAiCli | 'ollama';
 

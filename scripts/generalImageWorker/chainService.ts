@@ -15,6 +15,7 @@ import { GENERAL_IMAGE_APPROVED_REFERENCE_LIMITS } from '@/lib/automation/genera
 import { asksAtOnce } from '@/lib/automation/askSet/sideBySide';
 import { paintKey, unpackedHole } from '@/lib/automation/generalImage/chainClient';
 import type { GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
+import { usedUpWords } from '@/lib/automation/askWay/usedUp';
 import { isExactDataRecord } from '@/lib/automation/guards';
 import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
@@ -24,6 +25,7 @@ import { agyPainter } from './chainAgy';
 import { chainPainter, type SendPicture } from './chainPaint';
 import { PlannerExecutableChangedError, PlannerExecutableProfileError, recheckClaudeExecutable, verifyClaudeExecutable, type ClaudeCliExecutableProfile, type VerifiedClaudeExecutable } from './claudeCliProcess';
 import { diagnoseClaudeFailureStream } from './claudeCliProtocol';
+import { planBackAt } from './claudePlanLimit';
 import { codexCliEnvironment } from './codexCliProcess';
 import { ensureDurableJournalDirectory } from './durableJournalDirectory';
 import { boundedErrorBodyAllowNonOk, GEMINI_GENERATION_BLOCK_CODES, MAX_CATALOG_BYTES, MAX_RESPONSE_BYTES } from './chainReply';
@@ -143,6 +145,7 @@ async function commandSays(command: VerifiedClaudeExecutable, args: readonly str
     return await new Promise((resolve, reject) => {
       // Only listed variables: no key of the engine reaches the command.
       const env = { ...codexCliEnvironment(process.env, command.requestedPath), CLAUDE_CODE_MAX_RETRIES: '2', CLAUDE_CODE_MAX_OUTPUT_TOKENS: '16000', DISABLE_AUTOUPDATER: '1', ...(isKept ? KEPT_WHOLE : { DISABLE_PROMPT_CACHING: '1' }) };
+      if (process.env.CLAUDE_CONFIG_DIR) Object.assign(env, { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR });
       const child = spawn(command.path, args, { cwd: desk, env, detached: true, stdio: ['pipe', 'pipe', 'ignore'] }), pieces: Buffer[] = [];
       let size = 0, late: ReturnType<typeof setTimeout> | undefined;
       const stop = (): void => { endGroup(child.pid, 'SIGTERM'); late ??= setTimeout(() => { endGroup(child.pid, 'SIGKILL'); }, 2000); };
@@ -314,7 +317,7 @@ export function createChainRoutes({ calls, ledger, ledgerPath, means, slot }: Ch
       const answer = said.code === 0 ? answerIn(said.out) : null;
       if (answer) { trouble = null; return { status: 200, body: { ...answer, ms: Date.now() - from } }; }
       const { cliCause, reportedCostUsd: usd, usageLimit } = diagnoseClaudeFailureStream(said.out, model);
-      const say = usageLimit ? 'The Claude plan is used up for now. The claude command says when it starts again.' : cliCause === 'not-signed-in' ? 'The claude command is not signed in. Run it once, sign in, and try again.' : null;
+      const say = usageLimit ? usedUpWords(planBackAt(said.out.toString('utf8'), Date.now())) : cliCause === 'not-signed-in' ? 'The claude command is not signed in. Run it once, sign in, and try again.' : null;
       if (say) trouble = { say, until: Date.now() + TROUBLE_MS };
       return refused(409, say ?? 'Claude gave no whole answer.', { ...(usd ? { usd } : {}), ...(say ? {} : wasCut(said.out) ? { cut: true } : { passing: true }) });
     } finally { asking -= 1; }

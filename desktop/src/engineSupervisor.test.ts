@@ -332,6 +332,7 @@ const BASE_ENV = {
   LANG: 'en_US.UTF-8',
   LC_ALL: 'en_US.UTF-8',
   TMPDIR: '/var/folders/xy/T/',
+  CLAUDE_CONFIG_DIR: '/Users/dev/.claude-work',
   PATH: '/Users/dev/shell/bin:/usr/bin',
   SHELL: '/bin/zsh',
   OPENAI_API_KEY: 'sk-not-a-real-key',

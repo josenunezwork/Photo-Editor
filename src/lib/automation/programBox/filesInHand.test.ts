@@ -46,6 +46,11 @@ it.each<[string, string, string[], (string | null)[]]>([
   expect(made.map(one => of(typeof one === 'string' ? one : one.name))).toEqual(from);
 });
 
+it('never says that a picture comes from a list, also where the list is the only other file', () => {
+  const given = ['backpack.psd', 'colors.csv'], strict = sourcesOf(['variants/Navy.jpg', 'colors-sheet.jpg'], given), loose = sourcesOf(['variants/Navy.jpg'], given, { anyKind: true });
+  expect([strict('variants/Navy.jpg'), strict('colors-sheet.jpg'), loose('variants/Navy.jpg'), strict('names.csv')]).toEqual([null, null, null, 'colors.csv']);
+});
+
 it('finds the photo of a result whose name spells its accents another way', () => {
   for (const name of ['Królik', 'Κούπα', 'バッグ', 'كُوب']) expect(sourceOf(`${name.normalize('NFC')}-web.jpg`, [`${name.normalize('NFD')}.jpg`, 'other.jpg'])).toBe(`${name.normalize('NFD')}.jpg`);
   expect(sourceOf('バス-web.jpg', ['パス.jpg', 'other.jpg'])).toBeNull();
