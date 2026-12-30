@@ -1,5 +1,5 @@
 /**
- * The contract of a job in steps (docs/adr/draft-askchain.md). One place decides (conductor.ts), one place holds the
+ * The contract of a job in steps. One place decides (conductor.ts), one place holds the
  * states (the store), and everything that goes from one part to another has one of the forms below: straight sRGB RGBA
  * of 8 bit, upright; places in whole pixels of the picture's frame, right and bottom not included; masks of one byte,
  * 255 for the thing.
