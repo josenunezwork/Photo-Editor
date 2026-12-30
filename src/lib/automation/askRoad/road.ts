@@ -193,7 +193,7 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
         for (const step of filled) { const why = faultIn(step, mine.looks); if (why) { step.state = 'refused'; step.said = `clear: it was filled, and somebody who looked at it says: ${why} So it was not used. \`imagine\` is the way here.`; } }
         const after = seen.map((one) => one.finished);
         if (await isBetter(mine, after)) standing = { one: mine, finished: after };
-        onStands?.(best());
+        onStands?.(bestOf());
         // A sign that eyes cannot settle, like a copy that nobody needs, is its writer's to answer.
         if (glanced && told.length && !faultsOf(mine.looks)) return glanced;
         last = mine;

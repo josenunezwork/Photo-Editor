@@ -196,7 +196,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
   const standing = async (was: Turn, end: () => Promise<Ended>): Promise<void> => {
     const mine = stop;
     send({ kind: 'started', who: null });
-    const one = await end().then(made => resultOf(was, made, 'isSame' in made ? made : null, mine.signal, false)).catch(() => null);
+    const one = await end().then(made => (made.outcome.answer?.did === 'refuse' ? plainSay(made.outcome.answer.say) : resultOf(was, made, 'isSame' in made ? made : null, mine.signal, false))).catch(() => null);
     if (mine !== stop) { if (one && typeof one !== 'string') one.draft?.drop(); return; }
     was.stands = null;
     if (one && typeof one !== 'string') { was.before?.draft?.drop(); show(one, COPY.soFar, true); } else endEarly(was, one);

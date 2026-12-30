@@ -403,3 +403,13 @@ it('shows nothing of a filling in which somebody who looked found a fault: the p
   await until('done');
   expect([of('did').length, of('done')[0]!.words]).toEqual([0, expect.stringContaining('It could not be taken away cleanly, so your photo is as it was. a finger is left.')]);
 });
+
+it('shows nothing of a bad filling either when the person says no to the picture that is offered instead', async () => {
+  const start = "const photo = await readPicture('a.jpg'); ", end = " savePicture(done, 'a-new.jpg'); answer({say: 'The hand is gone.'});";
+  Object.assign(fake, { says: [`${start}const done = await clear(photo, seen(photo, [[20, 15], [50, 15], [50, 45], [20, 45]]));${end}`, `${start}const done = await imagine(photo, 'Take the hand away');${end}`], eyes: eyes(true) });
+  await begun([file('a.jpg')]);
+  await until('plans');
+  work!.stop();
+  await until('done');
+  expect([paint.mock.calls.length, of('did').length, of('done')[0]!.words]).toEqual([0, 0, expect.stringContaining('It could not be taken away cleanly, so your photo is as it was.')]);
+});
