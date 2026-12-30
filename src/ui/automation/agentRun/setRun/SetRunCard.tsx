@@ -11,14 +11,14 @@ import { atOnceHere } from './atOnceHere';
 import { LACKS_HANDS, setNeeds } from './fetchLacks';
 import { askParts } from './setRunAskParts';
 import { SET_RUN_COPY as COPY } from './setRunCopy';
-import { closeSetRun } from './setRunDesk';
+import { closeSetRun, useSetRunDesk } from './setRunDesk';
 import type { SetRunJob } from './setRunJob';
 
 const WORKING = energyView('working'), LINE = 'break-words text-[13px] leading-5 text-primary', NOTE = 'break-words text-[12px] leading-4 text-secondary';
 
 /** Under the person's sentence: how many photos, what goes to Claude and what it costs; then how far it is. The results are on the grid. */
 export function SetRunCard({ job }: { readonly job: SetRunJob }) {
-  const { looks } = askParts();
+  const { looks } = askParts(), way = useSetRunDesk(state => state.way), byKey = way === 'key';
   const { end, isUnderWay, replaces, show, step, trouble, usd } = job.useView(), project = useLibraryStore(({ projects }) => projects.find(({ id }) => id === job.projectId)?.name ?? ''), [seconds, setSeconds] = useState(0), /** Null while it is looked up: Send waits for it. */ [lacks, setLacks] = useState<Lacks | null>(null), needs = lacks && setNeeds(lacks), waits = show === 'card' || show === 'stopped';
   useEffect(() => {
     if (show !== 'working') return undefined;
@@ -30,9 +30,9 @@ export function SetRunCard({ job }: { readonly job: SetRunJob }) {
     if (!waits) return undefined;
     let isHere = true;
     setLacks(null);
-    void Promise.all([lacksModel(true), isEngineOff()]).then(([model, engine]) => { if (isHere) setLacks({ ...model, engine }); });
+    void Promise.all([lacksModel(true), isEngineOff()]).then(([model, engine]) => { if (isHere) setLacks({ ...model, engine: engine && !byKey }); });
     return () => { isHere = false; };
-  }, [trouble, waits]);
+  }, [byKey, trouble, waits]);
   const drop = (): void => closeSetRun(job), send = (click: { readonly type: string }): void => { if (lacks) void job.send(needs ? (onStep, signal) => LACKS_HANDS.bring(lacks, click, onStep, signal) : undefined); }, sendWithout = (click: { readonly type: string }): void => {
     if (!lacks) return;
     keepSpare(!trouble);
@@ -41,14 +41,14 @@ export function SetRunCard({ job }: { readonly job: SetRunJob }) {
   return <section aria-label={COPY.region} aria-busy={show === 'working'} data-set-run-card={show} className="grid min-w-0 grid-cols-1 gap-3 rounded-panel bg-panel-raised p-3 animate-pop-in">
     {show === 'card' ? <>
       <p data-set-run-title="true" className={`${LINE} font-medium`}>{COPY.title(job.photos.length, project)}</p>
-      <p className={LINE}>{COPY.goes}</p>
-      <p data-set-run-price="true" className={LINE}>{isUnderWay ? COPY.again : COPY.price(job.photos.length, atOnceHere())}</p>
+      <p className={LINE}>{COPY.goes(byKey)}</p>
+      <p data-set-run-price="true" className={LINE}>{isUnderWay ? COPY.again : COPY.price(job.photos.length, atOnceHere(), byKey)}</p>
       {replaces === null ? null : <p data-set-run-replaces="true" className={LINE}>{COPY.replaces(replaces)}</p>}
       {job.leftOut > 0 ? <p className={NOTE}>{COPY.leftOut(job.leftOut)}</p> : null}
       {needs ? <p data-set-run-needs="true" className={LINE}>{needs.words}</p> : null}
       {said}
       <div data-ask-pill-avoid="true" className="grid gap-1">
-        <button type="button" data-set-run-send="true" className={`${looks.primary} w-full`} disabled={!lacks} onClick={send}>{needs?.send ?? (isUnderWay ? COPY.goOn : COPY.send)}</button>
+        <button type="button" data-set-run-send="true" className={`${looks.primary} w-full`} disabled={!lacks || !way} onClick={send}>{needs?.send ?? (isUnderWay ? COPY.goOn : COPY.send)}</button>
         {without}
         <button type="button" className={`${looks.quiet} justify-self-center`} onClick={drop}>{COPY.back}</button>
       </div>

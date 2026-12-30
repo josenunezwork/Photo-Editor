@@ -27,7 +27,7 @@ import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 
-import { diagnoseClaudeFailureStream } from '../../../scripts/generalImageWorker/claudeCliProtocol';
+import { isPlanUsedUp } from '../../../scripts/generalImageWorker/claudePlanLimit';
 import { DESKTOP_MAX_AI_REPLY_LENGTH, type DesktopAiRunRequest } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { canRunCli, codexRunOverrides, codexToolsCleared, detectAiCatalog, nodeCatalogDeps, scrubbedEnvironment, type AiCatalog, type CatalogEntry } from '../aiCliCatalog';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
@@ -326,7 +326,7 @@ export function createSection(context: SectionContext, overrides: Partial<AiDeps
       if (stopReason === 'timeout') throw new DesktopSectionError('timeout');
       if (stopReason === 'too-large' || stopReason === 'offline') throw new DesktopSectionError(stopReason);
       if (stopReason !== null) throw new DesktopSectionError('cancelled');
-      if (entry.kind === 'claude' && (outcome.code !== 0 || plan.reply(outcome.stdout, null) === null) && diagnoseClaudeFailureStream(outcome.stdout, request.model ?? '').usageLimit) throw new DesktopSectionError('plan-used-up');
+      if (entry.kind === 'claude' && (outcome.code !== 0 || plan.reply(outcome.stdout, null) === null) && isPlanUsedUp(outcome.stdout)) throw new DesktopSectionError('plan-used-up');
       if (outcome.code !== 0) throw new DesktopSectionError('failed');
       let lastMessage = null as string | null;
       if (plan.lastMessageFile !== undefined) {

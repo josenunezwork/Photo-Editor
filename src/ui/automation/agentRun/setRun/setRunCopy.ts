@@ -12,7 +12,7 @@ const minutes = (photos: number, { asks, cuts }: Pick<SideBySide, 'asks' | 'cuts
 export const SET_RUN_COPY = {
   region: 'One look for the set',
   title: (photos: number, project: string) => `One look for ${countNoun(photos, 'photo')} of ${project}`,
-  goes: 'Your words and small pictures of these photos and of the results go to your own Claude account. The photos themselves stay on this Mac, and so do their names.',
+  goes: (byKey: boolean) => `Your words and small pictures of these photos and of the results go to Claude, with ${byKey ? 'your API key' : 'your own sign-in'}. The photos themselves stay on this Mac, and so do their names.`,
   price: (photos: number, atOnce: Pick<SideBySide, 'asks' | 'cuts'>, byKey = false) => `About ${moneyText(centsFor(photos) / 100)} ${byKey ? 'on your API key' : 'of your Claude plan'}, never more than ${moneyText(mostCentsFor(photos) / 100)}. It takes ${minutes(photos, atOnce)}.`,
   again: 'This set was begun before. It goes on where it was: what Claude has answered is not asked again.',
   replaces: (words: string) => `An earlier set of this project is not kept yet${words ? `: “${words}”` : ''}. Send discards it. To go on with it, say its words again.`,

@@ -2,8 +2,8 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import type { ProgramBoxError } from '@/lib/automation/programBox/programBox';
 import { isList, isPicture, MOST_SEEN, namesOf, photoAlone } from '@/lib/automation/programBox/manyNames';
 import { turnsFor } from '@/lib/automation/program/programTask';
-import { ASK_WAY_COPY } from '@/lib/automation/askWay/askWay';
-import { priceOfPress, type ProgramWriter, type WriterTrouble } from '@/lib/automation/program/writeProgram';
+import { isByKey } from '@/lib/automation/askWay/askByKey';
+import type { ProgramWriter, WriterTrouble } from '@/lib/automation/program/writeProgram';
 import { gearOf } from '@/lib/automation/program/writerGears';
 
 /** “a, b and c”; of many the first five. */
@@ -44,8 +44,7 @@ export function sentWords(writer: ProgramWriter, files: readonly { readonly name
   const name = writerName(writer), { next } = gearOf(writer.id);
   const why = look === 'never' ? 'If the program has to look closer, has a mistake, or its result looks wrong to the app' : `So that ${name} can check the result`;
   const back = ['what it printed (this can hold words, sizes and dates from your files)', 'the layers and words of what it made', ...(pictures > 0 ? ['small pictures of it, with the changed part close up'] : [])];
-  const price = priceOfPress(writer, look, look !== 'never');
-  return `${name} gets ${what}, ${price ? `with your API key. ${ASK_WAY_COPY.usesKey(price)}` : 'with your own sign-in.'} ${isWhole ? (files && files.length > 1 ? 'Some of these photos are so small that their pictures are the whole photos.' : hasAdded ? 'One of the two is so small that its picture is all of it.' : 'This photo is so small that the picture is the whole photo.') : `The ${files ? 'files themselves stay' : hasAdded ? 'photo and the image themselves stay' : 'photo itself stays'} on this Mac${asksFirst === 'agy' ? ', unless you say yes to a picture' : asksFirst ? ', unless you say yes to a price' : ''}.`}\n${why}, this goes back, too, at most ${String(turnsFor(look) - 1)} times: ${back.slice(0, -1).join(', ')} and ${back.at(-1)!}.${next ? ` When two programs did not get there, ${next.name} writes the last one. That uses more of your plan.` : ''}`;
+  return `${name} gets ${what}, ${isByKey(writer) ? 'with your API key' : 'with your own sign-in'}. ${isWhole ? (files && files.length > 1 ? 'Some of these photos are so small that their pictures are the whole photos.' : hasAdded ? 'One of the two is so small that its picture is all of it.' : 'This photo is so small that the picture is the whole photo.') : `The ${files ? 'files themselves stay' : hasAdded ? 'photo and the image themselves stay' : 'photo itself stays'} on this Mac${asksFirst === 'agy' ? ', unless you say yes to a picture' : asksFirst ? ', unless you say yes to a price' : ''}.`}\n${why}, this goes back, too, at most ${String(turnsFor(look) - 1)} times: ${back.slice(0, -1).join(', ')} and ${back.at(-1)!}.${next ? ` When two programs did not get there, ${next.name} writes the last one. That uses more of your plan.` : ''}`;
 }
 
 /** What a program says at its end, without a “done” in front: the window says that itself. */

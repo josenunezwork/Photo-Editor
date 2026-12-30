@@ -31,7 +31,7 @@ export function askWayHandlers(context: Pick<SectionContext, 'emit' | 'userDataP
   };
   const ask = async ({ effort, images = [], model, mostUsd, once, pieces, prompt, runId, system, timeoutMs, wish }: DesktopAskWayRequest): Promise<DesktopAskWayAnswer> => {
     if (running.has(runId)) throw new DesktopSectionError('exists');
-    if (once !== true && readAskWay(folder) !== 'key') return { why: 'no-key', usd: 0 };
+    if (once !== true && readAskWay(folder) !== 'key') return { why: 'not-chosen', usd: 0 };
     const kinds = images.map(imageExtension);
     if (kinds.includes(null)) throw new DesktopSectionError('bad-request');
     const stop = new AbortController();
