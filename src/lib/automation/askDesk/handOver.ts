@@ -2,7 +2,7 @@
 import type { Pixels } from '@/lib/automation/askChain/types';
 import type { Finished } from '@/lib/automation/askLook/look';
 import { finishedIn, tooSmall, type Compare } from '@/lib/automation/askRoad/finishedIn';
-import { missedByScript } from '@/lib/automation/askRoad/goalChecks';
+import { wrongOf } from '@/lib/automation/askRoad/goalChecks';
 import { isEmptied } from '@/lib/automation/askRoad/emptied';
 import { isUntouched } from '@/lib/automation/askRoad/neverOut';
 import type { Memory } from '@/lib/automation/askRoad/passes';
@@ -26,7 +26,8 @@ export interface Fault { readonly name: string; readonly why: string; readonly n
 
 export async function faultsIn(outcome: ProgramBoxOutcome, { compare, files, lists, memory, photo, wish }: HandOver): Promise<{ readonly faults: Fault[]; readonly finished: readonly Finished[]; readonly given: readonly Pixels[] }> {
   const pictures = outcome.results.flatMap((one) => (one.kind === 'picture' ? [one] : [])), check = namedIn(wish), faults: Fault[] = [], given = (await Promise.all(files.filter(isPicture).slice(0, 12).map(photo))).filter((one) => one !== null);
-  if (check.size || check.shape || check.ground) for (const { why } of missedByScript([{ what: wish, work: 'picture', check }], [0], outcome.results)) faults.push({ name: pictures[0]?.name ?? '', why: `${why[0]!.toUpperCase()}${why.slice(1)}.` });
+  const wrong = wrongOf(outcome.results, check);
+  if (wrong) faults.push({ name: pictures[0]?.name ?? '', why: `${wrong[0]!.toUpperCase()}${wrong.slice(1)}.` });
   const finished = await finishedIn(outcome, files, photo, lists, compare);
   for (const one of finished) {
     if (isEmptied(wish, one.now, given)) { faults.push({ name: one.name, why: 'Nothing but an empty ground is left in it.', never: true }); continue; }

@@ -34,20 +34,24 @@ function wrongIn(one: ProgramBoxOutcome['results'][number], { ground, name, shap
   if (one.kind !== 'picture') return null;
   const { height, width } = one;
   if (size && (width !== size[0] || height !== size[1])) return `“${one.name}” is ${dimensionText(width, height)} and not ${dimensionText(...size)}`;
-  if (shape && Math.abs((width / height) / (shape[0] / shape[1]) - 1) > SHAPE + 1 / Math.min(width, height)) return `“${one.name}” is ${dimensionText(width, height)}, and that is not ${shape.join(' to ')}`;
+  if (shape && Math.abs((width / height) / (shape[0] / shape[1]) - 1) > SHAPE + 1 / Math.min(width, height)) return `“${one.name}” is ${dimensionText(width, height)}, and that is not ${shape.join(':')}`;
   if (ground && !one.packed && !hasGround(one as Shown, ground)) return ground === 'clear' ? `the ground of “${one.name}” is not clear` : `the ground of “${one.name}” is not ${ground} at its edges`;
   return null;
 }
 
-/** For each goal that a script finds not true: its number, and why, in words for the person. One finished file must have all that a goal asks for. */
+/** What is wrong with the finished files, or null: one of them must have all that is asked for. Of several the one that comes nearest is told: it has the name, or is at least a picture. */
+export function wrongOf(results: ProgramBoxOutcome['results'], check: GoalCheck): string | null {
+  const { ground, name, shape, size } = check;
+  if (!(size ?? shape ?? name ?? ground) || !results.length) return null;
+  const wrong = results.map((one) => wrongIn(one, check));
+  return wrong.includes(null) ? null : wrong.find((one) => one && !one.startsWith('there is no file')) ?? wrong[0]!;
+}
+
+/** For each goal that a script finds not true: its number, and why, in words for the person. */
 export function missedByScript(goals: readonly Draft[], numbers: readonly number[], results: ProgramBoxOutcome['results']): { readonly goal: number; readonly why: string }[] {
   return numbers.flatMap((goal) => {
-    const { check, what } = goals[goal]!, { ground, name, shape, size } = check;
-    if (!(size ?? shape ?? name ?? ground) || !results.length) return [];
-    const wrong = results.map((one) => wrongIn(one, check));
-    if (wrong.includes(null)) return [];
-    // Of several files the one that comes nearest is told: it has the name, or is at least a picture.
-    return [{ goal, why: `${what} But in the finished files ${wrong.find((one) => one && !one.startsWith('there is no file')) ?? wrong[0]!}.` }];
+    const { check, what } = goals[goal]!, wrong = wrongOf(results, check);
+    return wrong === null ? [] : [{ goal, why: `${what} But in the finished files ${wrong}.` }];
   });
 }
 

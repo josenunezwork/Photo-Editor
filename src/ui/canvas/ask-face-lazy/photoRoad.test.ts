@@ -411,7 +411,7 @@ it('takes Not Now at the desk as an answer: what is kept there stays, and the ne
   const says = [
     '{"tool": "run", "look": [{"of": "early"}]}\n```js\nconst photo = await readPicture("a.jpg"); for (let p = 0; p < 4000; p += 4) photo.data[p] = 0; keep("early", photo); try { keep("part", await cutOut(photo, "the hand", [10, 10, 60, 50])); } catch (error) { console.log(String(error)); }\n```',
     '{"tool": "finish", "pictures": [{"kept": "early", "as": "a.jpg"}], "say": "The hand is gone."}',
-  ], asked: ModelAsk[] = [];
+  ], all = [...says], asked: ModelAsk[] = [];
   Object.assign(fake, { isHere: false, can: { ask: true, paint: true, say: '', asks: 3 }, desk: (one: ModelAsk) => { asked.push(one); return Promise.resolve({ usd: 0, ms: 1, text: one.words.startsWith('## What is asked') ? says.shift()! : '{"asked": [{"see": "x", "ok": true}], "faults": []}' }); } });
   await begun([file('a.jpg')]);
   await until('plans');
@@ -421,6 +421,11 @@ it('takes Not Now at the desk as an answer: what is kept there stays, and the ne
   expect([steps.length, fake.fetched, fake.sent.length, of('plans').length]).toEqual([2, 0, 0, 1]);
   expect(steps[1]!.words).toMatch(/cut-out model is not on this Mac/u);
   expect(of('did')[0]!.lines.join(' ')).toMatch(/The hand is gone\.[\s\S]*without the cut-out model/u);
+  // It holds at the desk: the next hard wish is done there, too, and nobody is asked about the finder again.
+  work!.drop(); events.length = 0; asked.length = 0; says.push(...all);
+  await begun([file('a.jpg')]);
+  await until('done');
+  expect([asked.filter(({ words }) => words.startsWith('## What is asked')).length, of('plans').length, of('did')[0]!.lines.join(' ').includes('without the cut-out model')]).toEqual([2, 0, true]);
 });
 
 it('shows nothing of a filling in which somebody who looked found a fault: the photo stays, and the words say what it needs', async () => {

@@ -73,6 +73,8 @@ const asFiles = (one: Result): ProgramBoxResult[] => [...unsavedIn(one), ...(one
 const unsavedIn = ({ results, saved }: Result): ProgramBoxResult[] => results.filter(one => one.kind !== 'layer' && !saved.has(one));
 
 /** With the photo tools only when the small pictures go along: places are read off them. */
+/** Not Now to the finder at the desk holds there until the app is closed. The other ways ask for themselves. */
+let hasNoFinderAtDesk = false;
 const waysOf = ({ photos }: Seen, { pictures }: AskWish): PhotoWay | null => (pictures || photos?.beside ? photos : null);
 const newestStep = (): object | undefined => useEditorStore.getState().history.undoStack.at(-1);
 const taskFor = (seen: Seen, wish: AskWish, answers: NonNullable<ProgramTask['answers']>): ProgramTask => {
@@ -292,6 +294,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
   const getReady = async (what: 'cut' | 'draw' | 'look', signal: AbortSignal): Promise<boolean> => {
     const isCut = what === 'cut', cutter = isCut ? await lacksModel() : { model: false }, lacks: Lacks = { ...cutter, engine: !cutter.hasSpare && seen?.isEngineOff === true && await isEngineOff(), ...(what === 'draw' ? { draws: true } : {}) };
     if (!lacks.model && (isCut || !lacks.engine)) return true;
+    if (isCut && hasNoFinderAtDesk && now?.isAtDesk && !lacks.hasSpare) { isByHand = true; return false; }
     const isHere = await provide(lacks, (plan) => { offered = lacks; return pressed(plan, signal).finally(() => { offered = null; }); }, (words) => { if (!signal.aborted) send({ kind: 'saying', words }); }, signal);
     if (isHere && lacks.engine && seen) seen = { ...seen, isEngineOff: false };
     return isHere;
@@ -321,10 +324,11 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     },
     goWithout() {
       if (!priced || !offered || !seen) return;
+      // At the desk a new start would throw away what is kept there: it hears that there is no finder, and draws the outline itself.
+      if (now?.isAtDesk && offered.model && !offered.hasSpare) { hasNoFinderAtDesk = isByHand = true; priced(null); return; }
       declineLacks(offered);
       // The way without the photo tools knows no added image: there this one refuses, and the work goes on.
-      // And at the desk a new start would throw away what is kept there: it hears that there is no finder, and draws the outline itself.
-      if (!offered.model || offered.hasSpare || !now || now.isAtDesk || seen.photos?.beside) { isByHand ||= now?.isAtDesk === true && offered.model && !offered.hasSpare; priced(null); return; }
+      if (!offered.model || offered.hasSpare || !now || seen.photos?.beside) { priced(null); return; }
       // In the click itself, for the words are sent once more, without the photo tools.
       const { isFirstThree, over } = now;
       isByHand = true; seen = { ...seen, photos: null, hasEyes: over !== null && !offered.engine };
