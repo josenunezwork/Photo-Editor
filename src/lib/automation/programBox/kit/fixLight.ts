@@ -4,7 +4,7 @@ import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { samplesOf } from './colorsIn';
 import { checkedPicture, cut, inRange, type Box, type Picture } from './pictures';
 
-export interface LightOptions { /** -1 to 1: 0.3 is a little lighter, 0.6 clearly. */ readonly by?: number; /** A place that is white or gray in truth. */ readonly white?: Box }
+export interface LightOptions { /** -1 to 1: 0.3 is a little lighter, 0.6 clearly. */ readonly by?: number; /** A place that is white in truth: it gets white. */ readonly white?: Box }
 
 const LINEAR = Float32Array.from({ length: 256 }, (_, value) => srgbToLinearChannel(value / 255));
 const FINE = 4095, SHOWN = Uint8ClampedArray.from({ length: FINE + 1 }, (_, value) => Math.round(linearToSrgbChannel(value / FINE) * 255));
@@ -22,6 +22,10 @@ const USUAL = 0.5, BY_ITSELF = 0.8;
 /** Paper that is white in truth is not further off than this under any lamp, and not darker than this. */
 const /** Of the cast, as it is told; a rest of it stays, or what another light falls on turns blue. */ TAKEN = 0.85, MOST_CAST = 1.8, LEAST_WHITE = 0.12, BURNT = 251;
 
+/** So light, in linear light, is a white thing in a good photo; from this on a place is meant to be white and not gray; and no photo gets more than so many times its light for it. */
+const WHITE = 0.85, NO_WHITE = 0.17, MOST_OPENED = 2, /** Nearer to pure white than this a place begins to burn out. */ NEARLY = 0.86;
+/** As a longer exposure would have it: a dark thing beside the white one gets no paler, and what comes near to white runs out softly. */
+const opened = (light: number, times: number): number => (times === 1 ? light : Math.min(light * times, 1 - (1 - Math.min(1, light)) ** times));
 const lifted = (light: number, times: number): number => { const now = 1 + (times - 1) * light / (light + BLACK); return light * now / (1 + (now - 1) * light); };
 const lowered = (light: number, times: number): number => light / (times - (times - 1) * light);
 
@@ -37,7 +41,7 @@ function usualFor(picture: Picture): number {
   for (let turn = 0; turn < 7; turn += 1) { const half = (low + high) / 2; if (middle(half) < aim) low = half; else high = half; }
   return high;
 }
-function castOf(photo: Picture, white: Box): readonly [number, number, number] {
+function castOf(photo: Picture, white: Box): readonly [r: number, g: number, b: number, light: number] {
   const { data } = cut(photo, white), sum = [0, 0, 0];
   let count = 0, burnt = 0;
   for (let at = 0; at < data.length; at += 4) if (data[at + 3]! > 250) { count += 1; if (Math.min(data[at]!, data[at + 1]!, data[at + 2]!) > BURNT) burnt += 1; for (let c = 0; c < 3; c += 1) sum[c]! += LINEAR[data[at + c]!]!; }
@@ -46,19 +50,25 @@ function castOf(photo: Picture, white: Box): readonly [number, number, number] {
   const [r, g, b] = sum.map((value) => value / count) as [number, number, number], light = lumaOf(r, g, b), far = Math.max(r, g, b) / Math.max(1e-4, Math.min(r, g, b));
   if (burnt * 2 > count) throw new Error(`${place}that place is pure white already, so it does not tell the color of the lamp. Take one that is pale and a little darker, or leave \`white\` out.`);
   if (light < LEAST_WHITE || far > MOST_CAST ** 2) throw new Error(`${place}that place is ${light < LEAST_WHITE ? 'too dark' : 'of a color of its own'}, so it cannot be white in truth. Take paper, a label, a wall, or leave \`white\` out.`);
-  return [(light / r) ** TAKEN, (light / g) ** TAKEN, (light / b) ** TAKEN];
+  return [(light / r) ** TAKEN, (light / g) ** TAKEN, (light / b) ** TAKEN, light];
 }
 
 export function fixLight<T extends Picture>(photo: T, how: LightOptions = {}): T {
   const wrong = Object.keys(how).find((name) => name !== 'by' && name !== 'white');
   if (wrong) throw new Error(`fixLight takes {by, white}, not ${wrong}.`);
-  const of = checkedPicture(photo), cast = how.white ? castOf(of, how.white) : [1, 1, 1] as const, by = how.by === undefined ? how.white ? 0 : usualFor(of) : inRange(how.by, -1, 1, 'by', '0.3 is a little lighter, 0.6 clearly, -0.3 a little darker.');
+  const of = checkedPicture(photo), cast = how.white ? castOf(of, how.white) : [1, 1, 1, 1] as const, by = how.by === undefined ? how.white ? 0 : usualFor(of) : inRange(how.by, -1, 1, 'by', '0.3 is a little lighter, 0.6 clearly, -0.3 a little darker.');
+  // Said how light, that counts; else the white thing is to be white.
+  let open = 1;
+  if (how.by === undefined && cast[3] > NO_WHITE) while (open < MOST_OPENED && opened(cast[3], open) < WHITE) open += 0.02;
   const times = MOST ** Math.abs(by), out = new Uint8ClampedArray(of.data.length), { data } = of;
   for (let at = 0; at < data.length; at += 4) {
     const alpha = data[at + 3]!;
     if (alpha === 0) continue;
-    let r = LINEAR[data[at]!]! * cast[0], g = LINEAR[data[at + 1]!]! * cast[1], b = LINEAR[data[at + 2]!]! * cast[2];
-    const more = timesFor(r, g, b, by, times);
+    let r = LINEAR[data[at]!]!, g = LINEAR[data[at + 1]!]!, b = LINEAR[data[at + 2]!]!;
+    // What is pure white has no color of the lamp in it: without one taken out it stays white.
+    const tinted = 1 - Math.min(1, Math.max(0, (Math.min(r, g, b) - NEARLY) / (1 - NEARLY) * 1.5));
+    r *= 1 + (cast[0] - 1) * tinted; g *= 1 + (cast[1] - 1) * tinted; b *= 1 + (cast[2] - 1) * tinted;
+    const most = Math.max(r, g, b), more = open > 1 && most > 0 ? opened(most, open) / most : timesFor(r, g, b, by, times);
     r *= more; g *= more; b *= more;
     out[at] = shownOf(r); out[at + 1] = shownOf(g); out[at + 2] = shownOf(b); out[at + 3] = alpha;
   }

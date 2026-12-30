@@ -44,3 +44,14 @@ it('makes a photo lighter without burning out, and white by a white place', () =
   expect(() => fixLight(warm, { white: [32, 2, 58, 38] })).toThrow(/cannot be white in truth/u);
   expect(() => fixLight(bright)).toThrow(/as light as photos usually are/u);
 });
+
+it('gets a white thing white and not only gray, and leaves what is pure white already as it is', () => {
+  // A gray-pink wall in dim light, a clay figure before it, and a window that is burnt out.
+  const wall = drawn((x, y) => (y < 8 ? [255, 255, 255] : x < 35 ? [205, 192, 186] : [150, 105, 75])), made = fixLight(wall, { white: [2, 12, 30, 38] });
+  const ground = at(made, 10, 25), clay = at(made, 50, 25);
+  expect(Math.min(...ground)).toBeGreaterThan(222); expect(Math.max(...ground)).toBeLessThan(252);
+  expect(at(made, 10, 3)).toEqual([255, 255, 255]);
+  expect(clay[0]! - clay[2]!).toBeGreaterThan(60);
+  // Said how light, that counts: only the tint goes then.
+  expect(Math.max(...at(fixLight(wall, { by: 0, white: [2, 12, 30, 38] }), 10, 25))).toBeLessThan(205);
+});
