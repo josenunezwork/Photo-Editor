@@ -25,7 +25,7 @@ export interface PrintOptions {
 }
 export type PrintSize = 'small' | 'medium' | 'large';
 /** Shares of the width, and the most of the height, that a print of this name takes. */
-const SIZES: Readonly<Record<PrintSize, { readonly face: number; readonly round: number; readonly tall: number }>> = { small: { face: 0.2, round: 0.32, tall: 0.24 }, medium: { face: 0.4, round: 0.55, tall: 0.46 }, large: { face: 0.7, round: 0.78, tall: 0.62 } };
+const SIZES: Readonly<Record<PrintSize, { readonly face: number; readonly round: number; readonly tall: number }>> = { small: { face: 0.24, round: 0.32, tall: 0.24 }, medium: { face: 0.5, round: 0.55, tall: 0.46 }, large: { face: 0.74, round: 0.78, tall: 0.62 } };
 /** The least width of a print by its word, as a share of the photo's long side. */
 const READABLE = 0.055;
 /** Where a pixel of the photo lies on the logo, 0 to 1 each way; null beside the face. */
@@ -261,12 +261,12 @@ export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[
   // Ink takes its full color where the thing is well lit, and no white is whiter than the photo's own.
   const lit = under.map((p) => soft[lightAt(p % w, Math.floor(p / w))]!).sort((a, b) => a - b), usual = Math.max(0.004, lit[Math.floor(lit.length * 0.7)]!), whites = Array.from({ length: 5000 }, (_, n) => { const p = Math.floor((n + 0.5) / 5000 * of.width * of.height) * 4; return lightOf(LINEAR[of.data[p]!]!, LINEAR[of.data[p + 1]!]!, LINEAR[of.data[p + 2]!]!); }).sort((a, b) => a - b)[4900]!;
   // Paint follows a coarse weave down into its gaps. With less of them it would lie over it like a clear film.
-  const rough = held((median(under.filter((_, n) => n % 7 === 0).map((p) => { const q = lightAt(p % w, Math.floor(p / w)); return Math.abs(Math.log((light[q]! + 0.004) / (soft[q]! + 0.004))); })) - 0.12) / 0.15, 0, 1), depth = on === 'cloth' ? 0.9 : 0.5 + 0.5 * rough;
+  const rough = held((median(under.filter((_, n) => n % 7 === 0).map((p) => { const q = lightAt(p % w, Math.floor(p / w)); return Math.abs(Math.log((light[q]! + 0.004) / (soft[q]! + 0.004))); })) - 0.12) / 0.15, 0, 1), depth = on === 'cloth' ? 0.9 : 0.5 + 0.35 * rough;
   const level = 0.95 * held(Math.sqrt(whites / 0.7), 0.75, 1), floor = usual * 0.15 + 0.004, out = { ...of, data: of.data.slice() };
   for (let p = 0; p < cover.length; p += 1) {
     const much = Math.min(1, cover[p]!);
     if (much < 0.002) continue;
-    const q = lightAt(p % w, Math.floor(p / w)), to = ((y0 + Math.floor(p / w)) * of.width + x0 + p % w) * 4, wide = held((soft[q]! + floor) / (usual + floor), 0.2, 1.12), grain = held((light[q]! + floor) / (soft[q]! + floor), 0.6 - 0.45 * rough, 1.4);
+    const q = lightAt(p % w, Math.floor(p / w)), to = ((y0 + Math.floor(p / w)) * of.width + x0 + p % w) * 4, wide = held((soft[q]! + floor) / (usual + floor), 0.2, 1.12), grain = held((light[q]! + floor) / (soft[q]! + floor), 0.6 - 0.25 * rough, 1.4);
     const shade = wide * (1 + (grain - 1) * depth), shine = on === 'round' ? Math.max(0, light[q]! - usual * 1.7 - 0.06) * 0.4 : 0;
     for (let c = 0; c < 3; c += 1) {
       const base = LINEAR[of.data[to + c]!]!, print = Math.min(1, color[p * 3 + c]! / cover[p]! * shade * level + shine * base / Math.max(0.01, light[q]!));

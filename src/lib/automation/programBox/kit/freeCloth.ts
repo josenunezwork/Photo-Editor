@@ -10,6 +10,8 @@ const LIGHT_STEP = 0.16, COLOR_STEP = 0.07;
 const GAP = 3;
 /** Corners with at least so much free cloth between them, or in the place of the print, are the face itself. */
 const WHOLE = 0.8, CLEAR = 0.93;
+/** A print that is a little too large for the middle is still better there than beside it. */
+const NEARLY = 0.8;
 /** So much of a side may lie on something else. */
 const SPARE = 0.04;
 /** Corners that were read off are this far off at most; two edges that show the same lean differ by less than the second. */
@@ -74,8 +76,8 @@ export function freeCloth(edges: Edges, given: readonly Corner[], wanted: number
   const read = { across: (turnOf([tl, tr], false) + turnOf([bl, br], false)) / 2, down: (turnOf([tl, bl], true) + turnOf([tr, br], true)) / 2 };
   const isFree = (x: number, y: number): boolean => { const px = Math.round(x), py = Math.round(y); return px >= 0 && py >= 0 && px < small.width && py < small.height && piece[py * small.width + px] === 1; };
 
-  // Where a print as large as that lies clear in the middle of the corners, they are the face, and its middle is theirs, creases or not.
-  const half = [Math.max(4, Math.round(Math.hypot(tr[0] - tl[0], tr[1] - tl[1]) * 0.45)), Math.max(4, Math.round(Math.hypot(bl[0] - tl[0], bl[1] - tl[1]) * 0.45))] as const, share = shareIn(isFree, [tl, tr, br, bl]), inner = ([tl, tr, br, bl] as const).map((one): Corner => [middle[0] + (one[0] - middle[0]) * wanted, middle[1] + (one[1] - middle[1]) * wanted]) as [Corner, Corner, Corner, Corner], isWhole = share > WHOLE || shareIn(isFree, inner) > CLEAR;
+  // Where a print nearly as large as that lies clear in the middle of the corners, they are the face, and its middle is theirs, creases or not.
+  const half = [Math.max(4, Math.round(Math.hypot(tr[0] - tl[0], tr[1] - tl[1]) * 0.45)), Math.max(4, Math.round(Math.hypot(bl[0] - tl[0], bl[1] - tl[1]) * 0.45))] as const, share = shareIn(isFree, [tl, tr, br, bl]), inner = ([tl, tr, br, bl] as const).map((one): Corner => [middle[0] + (one[0] - middle[0]) * wanted * NEARLY, middle[1] + (one[1] - middle[1]) * wanted * NEARLY]) as [Corner, Corner, Corner, Corner], isWhole = share > WHOLE || shareIn(isFree, inner) > CLEAR;
 
   /** Grows a rectangle that leans by these two turns, side by side, as long as it stays on the piece. */
   const grown = (across: number, down: number, from: Corner = middle): Corner[] => {
