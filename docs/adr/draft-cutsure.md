@@ -19,8 +19,8 @@ part that every finder took for ground, or a line gnawed where the photo has no 
 **What still may not.** Nothing is bought, nothing is sent that Ask did not send before, and no cut is refused by this check:
 it mends or it names. The cuts of a set do not run through it.
 
-**Tried and left out.** Asking the small model whether a small opening is gloss: on nine cuts it mended none and closed one
-true opening. An opening that is gloss on a white ground is therefore still not seen.
+**Tried and left out.** Asking the small model whether a small opening is gloss: on nine cuts it rightly closed one and wrongly
+closed another, a true opening before a wooden table. Gloss that was opened as a hole is therefore still not seen.
 
 **Open.** On a ground that is neither even nor smooth only the line is measured. A line that is wrong but smooth, along a real
 edge inside the thing, is not seen.
