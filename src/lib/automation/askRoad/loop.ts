@@ -12,7 +12,7 @@ import { ProgramBoxError, type ProgramBoxOutcome, type ProgramBoxResult } from '
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 import { dimensionText } from '@/lib/shell/copyFormat';
 
-import { missedByScript, spoiledIn, stillLeans } from './goalChecks';
+import { missedByScript, namedOnly, spoiledIn, stillLeans } from './goalChecks';
 import { goalsIn, goalsQuestion, mayHaveSteps, planOf, type Draft } from './goals';
 import { AGREED, hashOf, newMemory, printOf, type Memory } from './passes';
 import { aheadBy, goneBack, howFar, lastOf, newRecord, NOTHING_SPENT, openGoals, stateOf, whyNot, withKept, withStep, type AskRecord, type Goal, type Holds, type Kept, type RecordDesk, type SavedFile, type Spent } from './record';
@@ -51,7 +51,7 @@ const GO_ON = 'Earlier steps are made, looked at and saved, and their pictures a
 const DONE = 'Done already, and seen in these pictures. Whatever they asked for here is no longer to be done, and what you still see is what stays:';
 /** What a writer says who will not go on from a saved picture. */
 const BACK = /^\s*BACK:\s*/u;
-const GO_BACK = 'Look at the saved pictures first. When one is plainly bad (a part of the thing is missing or cut straight off, a piece of something else sticks to it), nothing you lay around it helps: then the program is only `answer({did: \'refuse\', say: \'BACK: what is wrong with which picture\'})`, and it is made anew. This can be said once; a small flaw at an edge is no reason.';
+const GO_BACK = 'Look at the saved pictures first. When one is plainly bad (a part of the thing is missing or cut straight off, a piece of something else sticks to it), or one that you need is not there, nothing you lay around it helps: then the program is only `answer({did: \'refuse\', say: \'BACK: what is wrong with which picture\'})`, and it is made anew. This can be said once; a small flaw at an edge is no reason.';
 /** An outline drawn from a few places cuts corners off, and all later steps stand on it. The finder mostly fails for one part that nobody asked for, and has the thing at once without it. */
 const DRAWN = /\btraced\s*\(/u, ASK_AGAIN = 'Not `traced` yet: an outline drawn from a few places cuts corners off and keeps old ground, and all later steps stand on it. Ask `cutOut` once more, with a box with all of the thing and a little ground on every side, and with words that leave out by name what it failed for, when that is no part of what they sell: “the lamp with its shade, without its cord”, “the jar, without its reflection”. Only when no such words are left, `traced`, with a point at every bend.';
 const ALREADY = 'What was to go is gone from the saved pictures, and somebody has looked at them. What you still see is what stays. Lay the saved pictures out as they are.';
@@ -61,6 +61,8 @@ const SPOILED = {
   covered: (thing: string, picture: string) => `Something was laid over “${thing}” in “${picture}”: give it a place of its own.`,
   changed: (thing: string, picture: string) => `A part of “${thing}” is not in “${picture}” as it was saved: something was taken from it or painted over. Lay it as it is.`,
 };
+
+const notSaved = (names: readonly string[]): string => `${names.map((name) => `“${name}”`).join(', ')}: named in the answer, but not saved. Only what this program saves itself is there, also when an earlier one had saved it: save every picture of this step.`;
 
 /** Saved pictures that the present state goes on from; empty while it is still the given files. */
 const savedIn = (record: AskRecord): readonly SavedFile[] => { const given = new Set(stateOf(record, 0).files.map(({ name }) => name)); return stateOf(record).files.filter(({ name }) => !given.has(name)); };
@@ -163,9 +165,10 @@ export async function takeLoop(job: LoopJob): Promise<LoopEnd> {
     const { turn } = goals[now[0]!]!, state = stateOf(work), saved = savedIn(work), isLast = goals.every((goal, n) => goal.turn <= turn || state.holds[n]!.is === 'yes'), sofar = goals.flatMap((_, n) => (now.includes(n) || state.holds[n]!.is === 'yes' ? [n] : [])), names = state.files.map(({ name }) => name);
     const about = saved.length ? await seen(names) : { words: task.about, pictures: job.pictures }, words = stepWords(work, now);
     const things = saved.flatMap(({ name }) => { const pixels = made.get(name); return pixels && hasClear(pixels) ? [{ name, pixels }] : []; }), isLaying = saved.length > 0 && now.every((n) => goals[n]!.work === 'picture' || goals[n]!.work === 'file');
-    const missed = ({ results }: ProgramBoxOutcome): Mark[] => (isLast
+    const promised = ({ answer, results }: ProgramBoxOutcome): Omit<Mark, 'by'>[] => { const gone = answer?.did === 'done' ? namedOnly(answer.say, results, [...files, ...names]) : []; return gone.length ? [{ goal: now[0]!, why: notSaved(gone) }] : []; };
+    const missed = (outcome: ProgramBoxOutcome): Mark[] => { const { results } = outcome; return [...promised(outcome), ...(isLast
       ? [...missedByScript(goals, sofar, results), ...things.flatMap(({ name, pixels }) => results.flatMap((one) => { const how = isShown(one) && one.laid ? spoiledIn(pixels, pixelsOf(one), one.laid) : null; return how ? [{ goal: now[0]!, why: SPOILED[how](name, one.name) }] : []; }))]
-      : stillLeans(goals, now, results)).map((one) => ({ ...one, by: 'script' }));
+      : stillLeans(goals, now, results))].map((one) => ({ ...one, by: 'script' })); };
     const spent = (): Spent => ({ usd: paid.usd - before.usd, guessUsd: Math.max(0, guessed(memory) - before.guessUsd), pictures: paid.pictures - before.pictures, tokens: 0, ms: Date.now() - from });
     // The road speaks of a wish that ends there. Here the rest is made, and only this stays.
     const failed = (told: string, text: string, said = told.replace(', so your photo is as it was.', ', so it stays.')): Promise<void> => save(withKept(withStep(work, { kind: 'work', text, went: 'failed', said, goals: now, spent: spent() }), keptOf(memory)));

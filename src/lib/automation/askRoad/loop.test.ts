@@ -29,7 +29,7 @@ function job(gives: Record<string, ProgramBoxOutcome>, writes: string[], faults:
     if (question.page === GOALS_PAGE) return Promise.resolve({ usd: 0, ms: 1, text: goals });
     if (question.page === WALK_PAGE) looks += 1;
     const fine = { see: 'x', ok: true }, fault = question.page === WALK_PAGE ? faults[looks] ?? null : null;
-    return Promise.resolve({ usd: 0, ms: 1, text: JSON.stringify({ asked: [fault === null ? fine : { what: fault, see: fault, ok: false }], stands: [], whole: [fine], first: fine, close: Array.from({ length: Number(/(\d+) close-up/u.exec(question.words)?.[1] ?? 0) }, () => fine) }) });
+    return Promise.resolve({ usd: 0, ms: 1, text: JSON.stringify({ asked: [fault === null ? fine : { what: fault, see: fault, ok: false }], stands: [], whole: [fine], first: fine, faults: [], pieces: Array.from({ length: 12 }, (_, n) => ({ n: n + 1, see: 'x', fault: 'none', flaw: 'none', where: '', sure: 9 })), close: Array.from({ length: Number(/(\d+) close-up/u.exec(question.words)?.[1] ?? 0) }, () => fine) }) });
   });
   const mine: LoopJob = {
     wish: WISH, files: ['a.jpg'], lists: '', page: 'THE PAGE', task: { words: WISH, about: 'a.jpg: photo', pictures: 1 }, pictures: [{ jpeg: new Uint8Array(1), width: 90, height: 90 }],
@@ -64,6 +64,14 @@ describe('the loop of a wish with several steps', () => {
     expect(record!.steps.map(({ kind }) => kind)).toEqual(['work', 'work', 'return', 'work', 'work']);
     expect([record!.end!.is, record!.best, record!.states.length]).toEqual(['whole', 4, 5]);
     expect([...outcome.results[0]!.bytes]).toEqual([...AGAIN.results[0]!.bytes]);
+  });
+
+  it('sends a step back that speaks of pictures which it did not save', async () => {
+    const half: ProgramBoxOutcome = { ...CUT, answer: { did: 'done', say: 'jar.png and lid.png are saved.', value: null } }, both: ProgramBoxOutcome = { ...half, results: [...CUT.results, ...shown('lid.png', block(80, CLEAR, 90)).results] };
+    const { mine, ran, write } = job({ half, both, lay: LAID }, ['half', 'both', 'lay']), { record } = await takeLoop(mine);
+    expect(ran.map(({ files, program }) => [program.trim(), files])).toEqual([['half', ['a.jpg']], ['both', ['a.jpg']], ['lay', ['jar.png', 'lid.png']]]);
+    expect(promptOf(write, 1)).toContain('“lid.png”: named in the answer, but not saved.');
+    expect(record!.end!.is).toBe('whole');
   });
 
   it('makes a saved picture anew when the writer of the next step says that it is bad, and believes that once', async () => {

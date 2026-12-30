@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
 
-import { missedByScript, spoiledIn, stillLeans } from './goalChecks';
+import { missedByScript, namedOnly, spoiledIn, stillLeans } from './goalChecks';
 import { goalsIn, mayHaveSteps, planOf, type Draft } from './goals';
 
 const paint = (width: number, height: number, color: (x: number, y: number) => readonly number[]): Pixels => ({ width, height, data: Uint8ClampedArray.from({ length: width * height * 4 }, (_, n) => color((n >> 2) % width, Math.floor((n >> 2) / width))[n % 4]!) });
@@ -45,6 +45,10 @@ describe('the goals of a wish', () => {
     const leaning = paint(200, 200, (x, y) => { const u = (x - 100) * 0.8 + (y - 100) * 0.6, v = (y - 100) * 0.8 - (x - 100) * 0.6; return Math.abs(u) < 70 && Math.abs(v) < 35 ? [90, 60, 40, 255] : [0, 0, 0, 0]; }), saved = (name: string, { data, height, width }: Pixels) => ({ kind: 'picture' as const, name, width, height, quality: null, bytes: new Uint8Array(data) }), goals = [draft('thing', { isLevel: true })];
     expect(stillLeans(goals, [0], [saved('card.png', leaning)])[0]!.why).toMatch(/still leans: .* by -?37 degrees/u);
     expect(stillLeans(goals, [0], [saved('card-cut.png', leaning), saved('card.png', CARD)])).toEqual([]);
+  });
+  it('finds pictures that are only spoken of', () => {
+    const saved = ['out/scarf teal.png'].map((name) => ({ kind: 'picture' as const, name, width: 2, height: 2, quality: null, bytes: new Uint8Array(16) }));
+    expect(namedOnly('Saved scarf-olive.png and teal.png. The photo S24-08.jpg is unchanged; scarf-olive.png stands on y 1956.5.', saved, ['S24-08.jpg'])).toEqual(['scarf-olive.png']);
   });
   it('holds finished files against size, name and ground', () => {
     const goals = [draft('picture', { size: [240, 240], name: 'lamp.jpg', ground: '#ffffff' })], file = (name: string, { data, height, width }: Pixels) => [{ kind: 'picture' as const, name, width, height, quality: null, bytes: new Uint8Array(data) }];

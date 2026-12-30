@@ -61,6 +61,12 @@ export function stillLeans(goals: readonly Draft[], numbers: readonly number[], 
   return level.map((goal) => ({ goal, why: `“${name}” still leans: by its outline it is to be turned by ${Math.round(angle).toString()} degrees more, clockwise, to lie level.` }));
 }
 
+/** Pictures that the answer speaks of and nobody saved. A program that is mended easily makes only the part that failed and counts on the pictures of the one before it, which are gone with it. */
+export function namedOnly(say: string, results: ProgramBoxOutcome['results'], known: readonly string[]): string[] {
+  const there = [...results.map(({ name }) => baseName(name)), ...known.map(baseName)];
+  return [...new Set(say.match(/[\p{L}\p{N}_][\p{L}\p{N}_.-]*\.(?:png|jpe?g|webp)(?![\p{L}\p{N}])/giu) ?? [])].filter((name) => !there.some((one) => one.endsWith(name.toLowerCase())));
+}
+
 /** Both are looked at in so many cells each way. Within `OFF` of 255 a cell is the same; of the thing so much may be under a word or a badge, and so much in one piece may be otherwise. */
 const CELLS = 64, OFF = 45, COVERED = 0.06, OTHERWISE = 0.025;
 /** The cover of a thing: the box around what is not clear. */
