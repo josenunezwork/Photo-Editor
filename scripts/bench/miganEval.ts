@@ -561,9 +561,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   } finally {
     try {
       await worker?.close();
-    } catch {
-      // ignore worker shutdown errors
-    }
+    } catch {}
     if (scratch) await rm(scratch, { recursive: true, force: true }).catch(() => undefined);
   }
 }

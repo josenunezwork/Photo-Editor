@@ -1146,9 +1146,7 @@ function signalProcessGroup(child: ChildProcess, signal: NodeJS.Signals): void {
   }
   try {
     child.kill(signal);
-  } catch {
-    // Already exited.
-  }
+  } catch {}
 }
 
 async function resolveViteNodeEntry(): Promise<string | null> {
@@ -1397,9 +1395,7 @@ export async function loopbackHttpFetch(url: string, init?: RequestInit): Promis
               res.destroy();
               try {
                 streamController.error(err);
-              } catch {
-                // Already closed or errored.
-              }
+              } catch {}
             };
             signal?.addEventListener('abort', onAbortBody, { once: true });
             res.on('data', (chunk: Buffer) => {
@@ -1413,17 +1409,13 @@ export async function loopbackHttpFetch(url: string, init?: RequestInit): Promis
               signal?.removeEventListener('abort', onAbortBody);
               try {
                 streamController.close();
-              } catch {
-                // Already closed.
-              }
+              } catch {}
             });
             res.once('error', err => {
               signal?.removeEventListener('abort', onAbortBody);
               try {
                 streamController.error(err);
-              } catch {
-                // Already errored.
-              }
+              } catch {}
             });
           },
           cancel() {

@@ -57,7 +57,7 @@ async function readState(out: string): Promise<Record<string, unknown> | null> {
   try {
     const value: unknown = JSON.parse(bytes.toString('utf8'));
     if (isRecord(value) && value.schema === SCHEMA) return value;
-  } catch { /* Damaged. */ }
+  } catch {}
   return {};
 }
 

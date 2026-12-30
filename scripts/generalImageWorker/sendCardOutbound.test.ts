@@ -426,7 +426,7 @@ function readable(value: unknown): unknown {
   const image = /^(?:data:image\/[a-z]+;base64,)?([A-Za-z0-9+/]{40,}={0,2})$/u.exec(value);
   const label = image ? imageLabel(image[1]!) : null;
   if (label) return label;
-  if (/^[{[]/u.test(value)) try { return { json: readable(JSON.parse(value)) }; } catch { /* Plain text that starts with a bracket. */ }
+  if (/^[{[]/u.test(value)) try { return { json: readable(JSON.parse(value)) }; } catch {}
   return value.length <= 100 ? value : value.split(/(?<=[.;:?!]\s)|(?<=\n)/u);
 }
 

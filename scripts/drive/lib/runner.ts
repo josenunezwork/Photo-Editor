@@ -516,9 +516,7 @@ export async function runScenario(scenario: DriveScenario, ctx: RunContext): Pro
       try {
         await ctx.page.screenshot(join(ctx.outDir, 'failed.png'), null);
         run.shots.push('failed.png');
-      } catch {
-        // Best effort: the page may be gone.
-      }
+      } catch {}
       throw error;
     }
   };

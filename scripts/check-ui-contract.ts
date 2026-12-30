@@ -1,20 +1,3 @@
-/**
- * UI token, contrast, and accessibility contract gate.
- *
- * Rules kept:
- *  3. The app's name comes from `src/lib/brand.ts` (`appNameRule`).
- *  4. `role="alert"` body copy does not use `text-danger`.
- *  5. No opacity modifier on a bare `var()` semantic token colour or `current`.
- *  6. No fixed Tailwind palette hue in a theme-aware surface.
- *  7. Raw `bg-accent` / `bg-danger` fills never carry label text.
- *  9. Field-border token is `border-control` (not `border-control-border` / `border-border-control`).
- * 10. Colour utilities in `className` must name a declared theme colour.
- * 11. Accessible names (`aria-label`/`aria-labelledby`) never ride on roleless generic intrinsics.
- * 12. `<Tooltip>` never wraps a `disabled` child without propagating its signals to the accessible name.
- * 13. Prose on `bg-panel-raised` uses only contrast-admitted text tokens.
- * 18. A button is never natively disabled by its own busy flag (drops keyboard focus).
- * 19. A bounded `<DraftNumberInput>` passes `onClamp`.
- */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import ts from 'typescript';
@@ -41,22 +24,9 @@ export interface Violation {
 export interface Rule {
   rule: string;
   pattern: RegExp;
-  /** File extensions the rule inspects. */
   extensions: readonly string[];
-  /** Directories whose strings cannot render as copy for this rule. */
   excludeDirectories?: readonly string[];
-  /**
-   * Skip lines that are comment prose. Only rule 5 sets this: the two files
-   * that document the dead-class defect quote the class they are warning
-   * about, and a guard that cannot be written about is a guard nobody
-   * explains. A comment emits no CSS, so skipping them costs nothing.
-   */
   skipComments?: boolean;
-  /**
-   * This rule's own per-file backlog: an EXACT expected count per file, checked
-   * both ways. Only rules 14-16 carry one. It is per rule and not shared, so
-   * "rule 15 is clean" stays a true statement when rule 15 runs alone.
-   */
   backlog?: Readonly<Record<string, number>>;
 }
 
@@ -69,21 +39,6 @@ const VISIBLE_LABEL_TEXT = /(?<![\w-])(?:[\w-]+:)*text-(?:white|primary|secondar
 
 const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*)/;
 
-/**
- * Rule 9 — the two dead spellings of the field-border token.
- *
- * `tailwind.config.js` maps `--border-control` under the name `control`, so
- * the one utility Tailwind emits is `.border-control`. Both other spellings
- * read perfectly in a diff and emit NOTHING: the element keeps Preflight's
- * `border-color: #e5e7eb`, which is a near-white hairline on the dark chrome
- * and invisible on the light one.
- *
- * Both misspellings are reachable by an author who reads the CSS custom property
- * (`--border-control`) rather than the config key, which is why the tree carried
- * 20 of them against 48 correct sites before the key was renamed to `control`.
- * Rule 10 would also catch them, but only as "not a colour" — this one names the
- * repair.
- */
 export const DEAD_CONTROL_BORDER_RULE =
   'the field-border token is spelled `border-control`. `border-control-border` and '
   + '`border-border-control` emit no CSS at all, so the control falls back to Preflight\'s '
@@ -92,17 +47,6 @@ export const DEAD_CONTROL_BORDER_RULE =
 export const DEAD_CONTROL_BORDER_PATTERN =
   /(?<![\w-])border-(?:control-border|border-control)(?![\w-])/;
 
-/**
- * Blank the interior of every block comment, preserving line numbers.
- *
- * `COMMENT_LINE` alone tests each line in isolation, so it sees a JSDoc
- * continuation (`* …`) but not a JSX `{/* … *\/}` block whose continuation
- * lines start with prose. That gap matters more than it looks: the place a
- * banned pattern is most likely to appear in prose is a comment explaining why
- * it is banned. A guard that fires on its own documentation teaches people to
- * delete the explanation, which is the opposite of what it is for — and this
- * one did exactly that on the first comment written about `border-current/30`.
- */
 export function blankBlockComments(source: string): string {
   return source.replace(/\/\*[\s\S]*?\*\//g, (block) => block.replace(/[^\n]/g, ' '));
 }
@@ -142,7 +86,6 @@ export function blankLineComments(source: string): string {
     .join('\n');
 }
 
-/** Everything a `skipComments` rule must not read: both comment forms, blanked in place. */
 export function blankComments(source: string): string {
   return blankLineComments(blankBlockComments(source));
 }
@@ -161,17 +104,6 @@ function walk(dir: string, out: string[] = []): string[] {
 
 // ── 2. Token and Palette Vocabulary ──────────────────────────────────────────
 
-/**
- * Every colour in `tailwind.config.js` whose value is a bare `var(--token)`.
- *
- * This is the exact population the modifier defect applies to, and reading it
- * back out of the config is the point: Tailwind can only synthesise
- * `bg-x/40` when it can parse the underlying colour into channels, which it
- * cannot do for an opaque `var()`. So "is this name bannable?" is not a list
- * somebody maintains — it is a property of how the colour is declared. Give a
- * token an `<alpha-value>`-aware definition later and it drops out of the ban
- * automatically; add a new `var()` token and it is covered the same day.
- */
 export function bareVarColorTokens(configSource: string): string[] {
   const start = configSource.indexOf('colors: {');
   if (start < 0) throw new Error('check-ui-contract: tailwind.config.js has no `colors: {` block');
@@ -202,12 +134,6 @@ export function bareVarColorTokens(configSource: string): string[] {
   return [...names].sort((a, b) => b.length - a.length || a.localeCompare(b));
 }
 
-/**
- * Every Tailwind utility family that takes a colour and therefore accepts the
- * `/nn` opacity modifier syntax. `border` carries an optional side/axis letter
- * (`border-l-danger/60`), `divide` an optional axis, `ring` an optional
- * `-offset`.
- */
 const COLOR_UTILITY_PREFIXES =
   '(?:bg|text|border(?:-[xytrbles])?|divide(?:-[xy])?|ring(?:-offset)?|outline|from|via|to|placeholder|caret|accent|decoration|shadow|fill|stroke)';
 
@@ -229,10 +155,6 @@ const COLOR_UTILITY_PREFIXES =
  */
 export const NON_CONFIG_ALPHA_UNSAFE_COLORS = ['current'] as const;
 
-/**
- * Tailwind's own numbered palette hues. A class built from one of these is a FIXED colour: it does
- * not change between the light and dark themes, so it can only ever be tuned for one of them.
- */
 const TAILWIND_PALETTE_HUES = [
   'slate', 'gray', 'zinc', 'neutral', 'stone', 'red', 'orange', 'amber', 'yellow', 'lime',
   'green', 'emerald', 'teal', 'cyan', 'sky', 'blue', 'indigo', 'violet', 'purple', 'fuchsia',
@@ -294,18 +216,13 @@ const TSX_ONLY = ['.ts', '.tsx'] as const;
 
 export function buildRules(configSource: string): Rule[] {
   return [
-    // 3 — the app's name written out.
     appNameRule(NAME_KEPT),
-    // 4 — alert body copy in text-danger (single-line JSX shape only; the
-    // multi-line card pattern this pins renders prose in text-primary).
     {
       rule: 'role="alert" body copy renders as primary text inside the danger card, not text-danger',
       pattern: /role="alert"[^\n>]*className="[^"\n]*text-danger/,
       extensions: TSX_ONLY,
     },
-    // 5 — dead token-with-modifier classes.
     tokenAlphaModifierRule(configSource),
-    // 6 — fixed palette colours that can only be right on one theme.
     {
       rule:
         'no fixed Tailwind palette colour in a theme-aware surface — it can only be tuned for one ' +
@@ -316,16 +233,12 @@ export function buildRules(configSource: string): Rule[] {
       extensions: TSX_ONLY,
       skipComments: true,
     },
-    // 7 — raw accents and state-danger hues are not action fills.
-    // Their contrast is intentionally allowed to vary with the user's chosen
-    // accent, while action tokens are pinned for white button labels.
     {
       rule: SEMANTIC_ACTION_RULE,
       pattern: /^(?=.*(?:^|\s|["'])((?:[\w-]+:)*bg-(?:accent|danger))(?=\s|["']|$))(?=.*(?:^|\s|["'])((?:[\w-]+:)*text-(?:white|primary|secondary|muted))(?=\s|["']|$)).*$/,
       extensions: TSX_ONLY,
       skipComments: true,
     },
-    // 9 — the two dead spellings of the field-border token.
     {
       rule: DEAD_CONTROL_BORDER_RULE,
       pattern: DEAD_CONTROL_BORDER_PATTERN,
@@ -335,13 +248,6 @@ export function buildRules(configSource: string): Rule[] {
   ];
 }
 
-/**
- * JSX class expressions frequently split their stable label classes from a
- * ternary fill across lines. The line rules above stay useful for concise
- * diagnostics, but they cannot see that complete control. Parse each
- * `className` attribute and inspect its whole initializer so concatenated,
- * template, and conditional class expressions cannot escape rule 7.
- */
 interface ClassBinding {
   declaration: ts.VariableDeclaration;
   initializer: ts.Expression;
@@ -351,26 +257,13 @@ interface ClassBinding {
 
 // ── 4. Class Text Expansion ──────────────────────────────────────────────────
 
-/**
- * One parse and ONE walk per (file, text, script kind) in a collect run.
- *
- * Five AST rules read the same comment-blanked TSX text and two read the raw
- * source. Each rule is written as a {@link TreeVisitor}: what it does at one
- * node, and the state it hands that node's children. A collector parses each
- * distinct text once and runs every rule that reads it in a single preorder
- * walk ({@link walkTree}); a rule called on its own walks the same visitor over
- * its own parse, so both routes run identical per-node code in identical order.
- * Walks, not parses, were three quarters of the run before this.
- */
 const SKIP_SUBTREE: unique symbol = Symbol('skip subtree');
 
 interface TreeVisitor<S> {
   readonly root: S;
-  /** The state this rule hands `node`'s children, or SKIP_SUBTREE to read nothing below it. */
   enter(node: ts.Node, state: S): S | typeof SKIP_SUBTREE;
 }
 
-/** One preorder walk of `sourceFile`, dispatching every node to every visitor still reading there. */
 function walkTree(sourceFile: ts.SourceFile, visitors: ReadonlyArray<TreeVisitor<unknown>>): void {
   const count = visitors.length;
   const visit = (node: ts.Node, states: readonly unknown[]): void => {
@@ -437,7 +330,6 @@ function isSimpleClassInitializer(node: ts.Expression): boolean {
   return false;
 }
 
-/** The class constant `node` declares, or null. */
 function classBindingOf(node: ts.Node, sourceFile: ts.SourceFile): ClassBinding | null {
   if (
     !ts.isVariableDeclaration(node)
@@ -457,7 +349,6 @@ function classBindingOf(node: ts.Node, sourceFile: ts.SourceFile): ClassBinding 
   return { declaration: node, initializer: node.initializer, name: node.name.text, scope };
 }
 
-/** Every class constant in the file, in preorder. */
 function collectClassBindings(sourceFile: ts.SourceFile): ClassBinding[] {
   const bindings: ClassBinding[] = [];
   const collect = (node: ts.Node): void => {
@@ -469,23 +360,8 @@ function collectClassBindings(sourceFile: ts.SourceFile): ClassBinding[] {
   return bindings;
 }
 
-/** The `const` keyword; a word boundary keeps `constant` in a line comment from forcing a full collection. */
 const CONST_KEYWORD = /\bconst\b/;
 
-/**
- * The expander a collector's fused walk uses: it learns class constants from
- * the walk itself instead of walking the tree a second time beforehand.
- *
- * A lookup at `use` reads only bindings declared before `use` whose scope holds
- * it. Every node that starts before the node the walk is at has been seen, so
- * what can be missing is a declaration inside the current node. A statement
- * inside a JSX element or attribute lives in a function body inside it, so such
- * a declaration is in scope at `use` only inside the attribute that holds `use`,
- * and its `const` keyword then lies between that attribute's start and `use`.
- * When that text holds `const`, or `use` lies past the current node, the
- * expander collects the whole file once and answers from that, so the result is
- * always the eager expander's.
- */
 function walkClassTextExpander(sourceFile: ts.SourceFile): {
   visitor: TreeVisitor<true>;
   expand: (node: ts.Node) => string;
@@ -498,8 +374,6 @@ function walkClassTextExpander(sourceFile: ts.SourceFile): {
     if (all) return all;
     const position = use.getStart(sourceFile);
     if (position <= at.getStart(sourceFile)) return seen;
-    // A statement inside this node sits in a function body inside it, so a
-    // declaration in scope at `use` sits in the attribute that holds `use`.
     let holder: ts.Node = use;
     while (holder !== at && !ts.isJsxAttribute(holder) && holder.parent) holder = holder.parent;
     if (position > at.getEnd() || CONST_KEYWORD.test(text.slice(holder.getStart(sourceFile), position))) {
@@ -567,7 +441,6 @@ function buildClassTextExpander(
 
 // ── 5. Rule 7: Semantic Action Fills ────────────────────────────────────────
 
-/** The fill and text a JSX element inherits, and whether only its JSX children are read. */
 interface FillContext {
   readonly fill: boolean;
   readonly text: boolean;
@@ -582,11 +455,6 @@ function fillContext(fill: boolean, text: boolean, childrenOnly: boolean): FillC
   return FILL_CONTEXTS[(fill ? 4 : 0) + (text ? 2 : 0) + (childrenOnly ? 1 : 0)]!;
 }
 
-/**
- * Rule 7 at one node. A JSX element passes its fill and text down to its JSX
- * children only: neither its own attributes nor a self-closing element's are
- * read, so markup inside an attribute expression is outside this rule.
- */
 function semanticActionFillVisitor(
   file: string,
   source: string,
@@ -669,7 +537,6 @@ function semanticActionFillVisitor(
   };
 }
 
-/** Runs one comment-blanked-TSX rule visitor per `.tsx` file, each over its own parse. */
 function eachBlankedTsx(
   files: ReadonlyArray<{ file: string; source: string }>,
   visitorFor: (
@@ -710,28 +577,8 @@ export function semanticActionFillViolations(
  */
 export const BASE_COLOR_KEYWORDS = ['inherit', 'current', 'transparent', 'black', 'white'] as const;
 
-/** A regex that can never match; the families below that take only colours. */
 const NO_KEYWORDS = /(?!)/;
 
-/**
- * Tailwind's own non-colour utilities, per colour family (rule 10).
- *
- * `bg-`, `text-`, `border-` and friends are not colour namespaces — each is
- * shared with a pile of unrelated utilities (`bg-cover`, `text-center`,
- * `border-dashed`). The rule below flags a colour-family class whose name the
- * build cannot resolve to a colour, so it needs to know which names are a
- * different utility rather than a broken colour.
- *
- * These tables are deliberately WIDER than what `src/` uses today. An
- * over-tight table does not fail safely: it fails `npm run verify` on the next
- * lane that reaches for a legitimate Tailwind utility nobody happened to have
- * used yet. Every entry here is a documented Tailwind 3 utility.
- *
- * Names that begin with a digit (`text-2xl`, `border-2`, `ring-offset-4`)
- * never reach these tables: the rule only inspects names that start with a
- * lowercase letter, which is also why arbitrary values (`bg-[#fff]`) are
- * outside its scope entirely.
- */
 export const COLOR_FAMILY_KEYWORDS: Readonly<Record<string, RegExp>> = {
   bg: /^(?:none|cover|contain|auto|top|bottom|center|left|right|(?:left|right)-(?:top|bottom)|repeat|no-repeat|repeat-[xy]|repeat-(?:round|space)|fixed|local|scroll|clip-(?:border|padding|content|text)|origin-(?:border|padding|content)|blend-[a-z][a-z-]*|gradient-to-(?:tl|tr|bl|br|[trbl])|opacity-\d+)$/,
   text: /^(?:xs|sm|base|lg|xl|left|center|right|justify|start|end|ellipsis|clip|wrap|nowrap|balance|pretty|opacity-\d+)$/,
@@ -760,17 +607,13 @@ export const DEAD_COLOR_UTILITY_RULE =
   + 'the `colors` map in tailwind.config.js — note that the Tailwind name is NOT the CSS custom '
   + 'property name: `--bg-panel` is `bg-panel`, `--text-primary` is `text-primary`.';
 
-/** One colour-family class: family, then a name that starts with a letter. */
 const COLOR_UTILITY_CLASS =
   /^(bg|text|border(?:-[xytrbles])?|divide(?:-[xy])?|ring(?:-offset)?|outline|from|via|to|placeholder|caret|accent|decoration|shadow|fill|stroke)-([a-z][a-z\d-]*)$/;
 
-/** `hover:`, `data-[state=open]:`, `[&>svg]:` — any chain of them. */
 const VARIANT_PREFIX = /^(?:(?:[a-z][\w-]*(?:-\[[^\]\s]*\])?|\[[^\]\s]*\]):)+/;
 
-/** A trailing opacity modifier; rule 5 owns whether that modifier is legal. */
 const OPACITY_MODIFIER = /\/[\w.%-]+$/;
 
-/** `amber-300` and friends: a real, emitted colour. Rule 6 judges its theme fitness. */
 const SHADED_PALETTE_HUE = new RegExp(`^(?:${TAILWIND_PALETTE_HUES.join('|')})-\\d{2,3}$`);
 
 /**
@@ -789,18 +632,13 @@ export function deadColorUtilityNames(
   for (const raw of classText.split(/[\s'"`{}()+?;]+/)) {
     if (raw.length === 0) continue;
     const token = raw.replace(VARIANT_PREFIX, '').replace(OPACITY_MODIFIER, '');
-    // Arbitrary values and arbitrary properties are outside the rule's scope:
-    // whatever is inside the brackets is CSS, not a theme name.
     if (token.includes('[') || token.includes(']')) continue;
-    // Rule 9 already names the repair for these two, with the right spelling.
     if (DEAD_CONTROL_BORDER_PATTERN.test(token)) continue;
     const match = COLOR_UTILITY_CLASS.exec(token);
     if (!match) continue;
     const family = match[1] ?? '';
     const name = match[2] ?? '';
     if (resolvableColors.has(name)) continue;
-    // A palette hue always carries a shade (`amber-300`). Rule 6 decides
-    // whether it belongs in a theme-aware surface; it is not a dead class.
     if (SHADED_PALETTE_HUE.test(name)) continue;
     const keywords = COLOR_FAMILY_KEYWORDS[family.replace(/-[a-z]$/, '')] ?? NO_KEYWORDS;
     if (keywords.test(name)) continue;
@@ -853,7 +691,6 @@ function resolvableColorNames(configSource: string): ReadonlySet<string> {
   ]);
 }
 
-/** Rule 10 at one node. */
 function deadColorUtilityVisitor(
   file: string,
   source: string,
@@ -968,7 +805,6 @@ export function prohibitedNamingHostViolations(
   return violations;
 }
 
-/** Rule 11 at one node. */
 function prohibitedNamingHostVisitor(
   file: string,
   source: string,
@@ -1018,29 +854,12 @@ export const TOOLTIP_OVER_DISABLED_RULE =
   'a disabled native button dispatches no pointer events and takes no focus, so Radix never '
   + 'opens this tooltip; use TooltipIconButton, or put the reason in the accessible name';
 
-/**
- * `src/ui/primitives/TooltipIconButton.tsx` is the one legitimate `<Tooltip>` over a
- * `disabled=` child in the tree: its non-disabled branch forwards `disabled={disabled}`, which
- * is `false` there by construction, and its disabled branch is precisely the fix this rule
- * exists to point at — a `role="button"` span carrying `aria-disabled` and `tabIndex={0}`, which
- * keeps both of Radix's open routes alive. Skipping the file, rather than that one expression,
- * keeps the rule AST-only and out of dataflow.
- */
 const TOOLTIP_OVER_DISABLED_SKIP_FILES: ReadonlySet<string> = new Set([
   'src/ui/primitives/TooltipIconButton.tsx',
 ]);
 
-/** The props a child element uses to carry its accessible name. */
 const ACCESSIBLE_NAME_ATTRIBUTES: ReadonlySet<string> = new Set(['aria-label', 'label']);
 
-/**
- * Every identifier an attribute's expression reads — the signals it branches on.
- *
- * A property access contributes its ROOT object only (`ASK_ENTRY_COPY.legacyBusy` yields
- * `ASK_ENTRY_COPY`), and JSX tag names and attribute names contribute nothing, so a tooltip whose
- * content is markup is compared on the values it interpolates rather than on its wrapper.
- * Returns null when the attribute has no initializer, which is distinct from an empty set.
- */
 function attributeSignals(attribute: ts.JsxAttribute | null): ReadonlySet<string> | null {
   if (!attribute?.initializer) return null;
   const signals = new Set<string>();
@@ -1112,7 +931,6 @@ export function tooltipOverDisabledViolations(
   return violations;
 }
 
-/** Rule 12 at one node; null for the one file the rule skips. */
 function tooltipOverDisabledVisitor(
   file: string,
   source: string,
@@ -1146,7 +964,6 @@ function tooltipOverDisabledVisitor(
           }
           if (!disabled) continue;
 
-          // `disabled={false}` is a literal non-refusal: nothing is ever greyed out here.
           const initializer = disabled.initializer;
           const isLiteralFalse = Boolean(
             initializer
@@ -1156,7 +973,6 @@ function tooltipOverDisabledVisitor(
           );
           if (isLiteralFalse) continue;
 
-          // The reason already rides the accessible name — see the exemption above.
           const nameSignals = attributeSignals(accessibleName);
           if (
             contentSignals
@@ -1198,17 +1014,10 @@ const OWN_BACKGROUND_UTILITIES: ReadonlySet<string> = new Set([
   'bg-danger-surface', 'bg-accent-surface', 'bg-transparent',
 ]);
 
-/** Whether `classText` emits `token` UNPREFIXED by any Tailwind variant. */
 function emitsBareUtility(classText: string, token: string): boolean {
   return new RegExp("(^|[\\s'\"`])" + token + "(?=[\\s'\"`]|$)").test(classText);
 }
 
-/**
- * Walk the rendered class stack and reject prose tokens not admitted in both themes.
- * A descendant with its own background resets the surface; decorative aria-hidden glyphs
- * and variant-prefixed utilities are outside this prose check. There are no exemptions:
- * Graphite lifts every raised pair over AA, and a future regression must repair its users.
- */
 export function elevatedProseViolations(
   files: ReadonlyArray<{ file: string; source: string }>,
 ): Violation[] {
@@ -1220,7 +1029,6 @@ export function elevatedProseViolations(
   return violations;
 }
 
-/** Rule 13 at one node: the state is whether the node sits on the raised surface. */
 function elevatedProseVisitor(
   file: string,
   source: string,
@@ -1281,8 +1089,6 @@ function elevatedProseVisitor(
   };
 }
 
-// ── Rules 18 and 19: Busy Buttons and Silent Clamps ──────────────────────────
-
 export const BUSY_DISABLED_RULE =
   'a focused button that becomes natively disabled drops keyboard focus to the page. Keep it mounted '
   + 'with aria-disabled and refuse the click (busyRefusal in src/ui/primitives/busyRefusal.ts).';
@@ -1290,13 +1096,6 @@ export const BUSY_DISABLED_RULE =
 export const SILENT_CLAMP_RULE =
   'the field moves a typed number to its bounds without saying why. Pass onClamp and show ClampNotice.';
 
-/**
- * Rule 18 stays out of the paths another session is converting on its own
- * schedule (session R: the recorded Ask cards, the project methods screen and
- * the project run automation). Its sites there are that session's to move, and
- * a backlog entry here would make every one of its conversions a two-session
- * edit. Delete an entry to put that path under the guard.
- */
 export const BUSY_DISABLED_EXCLUDED_PATHS: readonly string[] = [
   'src/ui/panels/recorded-lazy/',
   'src/ui/projects/recorded-lazy/',
@@ -1304,7 +1103,6 @@ export const BUSY_DISABLED_EXCLUDED_PATHS: readonly string[] = [
   'ProjectRunAutomation',
 ];
 
-/** Whether rule 18 reads `file`: shipping TSX under `src/ui/`, minus the excluded paths. */
 export function busyDisabledInScope(file: string): boolean {
   if (!file.startsWith('src/ui/') || !file.endsWith('.tsx') || /\.test\.tsx$/.test(file)) return false;
   const name = file.slice(file.lastIndexOf('/') + 1);
@@ -1326,10 +1124,8 @@ export const BUSY_DISABLED_BACKLOG: Readonly<Record<string, number>> = {
   'src/ui/hosted/HostedAccessGateImpl.tsx': 1,
 };
 
-/** Rule 19's backlog. Both clamp sweeps took it to zero before the rule landed, so every hit is a defect. */
 export const SILENT_CLAMP_BACKLOG: Readonly<Record<string, number>> = {};
 
-/** One rule's per-file count against its backlog across a run, then the ratchet's other direction. */
 function backlogRatchet(name: string, backlog: Readonly<Record<string, number>>): {
   settle: (file: string, found: readonly Violation[]) => void;
   finish: () => Violation[];
@@ -1371,11 +1167,6 @@ function siteAt(file: string, source: string, sourceFile: ts.SourceFile, node: t
   return { file, line: line + 1, rule, excerpt: (source.split('\n')[line] ?? '').trim().slice(0, 120) };
 }
 
-/**
- * Rule 18 at one node. A busy setter can sit anywhere in the file, before or
- * after the button, so the walk collects both halves and `found` is decided
- * once the walk is over (`resolve`).
- */
 function busyDisabledVisitor(file: string, source: string, sourceFile: ts.SourceFile): {
   visitor: TreeVisitor<true>;
   resolve: () => Violation[];
@@ -1425,7 +1216,6 @@ function busyDisabledVisitor(file: string, source: string, sourceFile: ts.Source
   };
 }
 
-/** Rule 19 at one node: a `<DraftNumberInput>` given bounds (or a spread that may carry them) and no `onClamp`. */
 function silentClampVisitor(file: string, source: string, sourceFile: ts.SourceFile, found: Violation[]): TreeVisitor<true> {
   return {
     root: true,
@@ -1446,7 +1236,6 @@ function silentClampVisitor(file: string, source: string, sourceFile: ts.SourceF
   };
 }
 
-/** Rule 18 alone over `files`, each over its own parse, against `backlog`. */
 export function busyDisabledViolations(
   files: ReadonlyArray<{ file: string; source: string }>,
   backlog: Readonly<Record<string, number>> = BUSY_DISABLED_BACKLOG,
@@ -1462,7 +1251,6 @@ export function busyDisabledViolations(
   return ratchet.finish();
 }
 
-/** Rule 19 alone over `files`, each over its own parse, against `backlog`. */
 export function silentClampViolations(
   files: ReadonlyArray<{ file: string; source: string }>,
   backlog: Readonly<Record<string, number>> = SILENT_CLAMP_BACKLOG,
@@ -1489,14 +1277,8 @@ export function silentClampViolations(
  */
 const AST_RULE_COUNT = 7;
 
-/**
- * Every AST rule over a run, one `.tsx` file at a time, in ONE walk per parsed text:
- * rules 7, 10, 11, 12, 13, 18 and 19.
- */
 function astRuleRun(configSource: string): {
-  /** Reads one file; true when no rule found a site in it, backlogged sites included. */
   file: (file: string, source: string) => boolean;
-  /** Takes a file already known to hold no site: every ratchet still learns that it has none. */
   clean: (file: string) => void;
   finish: () => Violation[][];
 } {
@@ -1592,7 +1374,6 @@ export function collectUiContractViolations(
   return combineViolations(rules, files, run.finish(), run.lines);
 }
 
-/** An AST run that takes files in `known` as read, and records there each file in which neither rule set finds a site. */
 function recordedRun(configSource: string, known?: CleanFiles): { file: (file: string, source: string) => void; finish: () => Violation[][]; lines?: KnownLines } {
   const run = astRuleRun(configSource);
   if (!known) return run;
@@ -1610,15 +1391,8 @@ function recordedRun(configSource: string, known?: CleanFiles): { file: (file: s
   };
 }
 
-/** The record this checkout keeps for the shipping tree. It is valid for the rules of `buildRules` and nothing less. */
 export const openShippingRecord = (): CleanFiles => openCleanFiles(ROOT, 'ui-contract', ['scripts/check-ui-contract.ts', 'tailwind.config.js']);
 
-/**
- * `collectUiContractViolations` with the same result, yielding to the event
- * loop between files. The sync collector is one long call on the shipping tree,
- * long enough under load to starve a test worker's RPC heartbeat; the longest
- * step here is one file's parse and walk, then the line rules.
- */
 export async function collectUiContractViolationsAsync(
   rules: readonly Rule[],
   files: ReadonlyArray<{ file: string; source: string }>,
@@ -1635,7 +1409,6 @@ export async function collectUiContractViolationsAsync(
   return combineViolations(rules, files, run.finish(), run.lines);
 }
 
-/** `skip`: the file is known to hold no line-rule site. `clean`: told of each file read that turned out to hold none. */
 interface KnownLines {
   readonly skip: (file: string, source: string) => boolean;
   readonly clean: (file: string, source: string) => void;
@@ -1654,10 +1427,6 @@ export function collectViolations(
 
   for (const { file, source } of files) {
     const extension = file.slice(file.lastIndexOf('.'));
-    // Scan a copy with both comment forms blanked, so `skipComments` rules
-    // cannot fire on prose. Line numbers and offsets are preserved, and the
-    // ORIGINAL text is still used for the excerpt so a real violation reports
-    // what the author actually wrote.
     for (const [rule, found] of backlogged) {
       if (rule.extensions.includes(extension) && !rule.excludeDirectories?.some((path) => file.startsWith(path))) found.set(file, []);
     }
@@ -1741,7 +1510,6 @@ export const ASK_CONTRAST_PAIRS = [
   ['Ask focus on tint', 'ask-hover', 'ask-muted', 3],
 ] as const;
 
-/** Both themes keep Ask labels and frames legible independently of the personal accent. */
 export function askContrasts(tokens: string): { failures: string[]; measurements: string[] } {
   // Top-level theme blocks only: an indented `:root` (the reduced-motion media block) carries no
   // colours and would re-measure the light pairs under a third label.
@@ -1761,7 +1529,6 @@ export function askContrasts(tokens: string): { failures: string[]; measurements
   return { failures, measurements };
 }
 
-/** ADR 0112 reserves 3:1 outlines for increased contrast and measures ordinary fill steps. */
 export function graphiteControlContrasts(tokens: string, styles: string): { failures: string[]; measurements: string[] } {
   const dark = tokens.slice(tokens.indexOf(':root {'), tokens.indexOf('}'));
   const value = (name: string): string => {
@@ -1822,6 +1589,4 @@ function run(): void {
   );
 }
 
-// CLI entrypoint (vite-node scripts/check-ui-contract.ts). Vitest imports the
-// pure pieces and drives them with fixtures instead.
 if (!process.env.VITEST) run();

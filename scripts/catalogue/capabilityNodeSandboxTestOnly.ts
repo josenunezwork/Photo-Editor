@@ -86,7 +86,7 @@ export async function probeNodeChildEnvironmentForSecurityTest(
     childCwd = parsed.cwd;
     envKeys = parsed.env;
   } finally {
-    try { rmSync(tempDir, { recursive: true, force: true }); } catch { /* teardown is best-effort: the target may already be gone */ }
+    try { rmSync(tempDir, { recursive: true, force: true }); } catch {}
   }
 
   const initId = nextRandomCapabilityRunId();

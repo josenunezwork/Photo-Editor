@@ -29,20 +29,14 @@ import { buildCspMetaValue, type CspBuildMode } from '@/lib/security/cspPolicy';
 //   6. JavaScript Bundle Evaluation            — First-load ceilings and structural fences produce one ordered diagnostic list.
 //   7. Distribution Readers and CLI            — Dist scanners, structured reports, and process exit share filesystem context.
 // Search for "── N." to jump.
-// ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Boundary Evaluator Imports ─────────────────────────────────────────────
 
-// This script is also directly runnable. Mark the imported evaluator so it
-// does not execute its own CLI report while the central gate is composing it.
 process.env.SEGMENTATION_BOUNDARY_IMPORTED = '1';
 const { evaluateSegmentationLazyArtifact } = await import('./check-segmentation-lazy-boundary');
 
 // ── 2. Budget Rationale and Limits ─────────────────────────────────────────────
 
-// Production bundle guards: firm ceilings on web first-load (`entry` and `boot`),
-// informational reporting for precache and first-use chunks, and fail-closed
-// WASM, LiteRT, remote-model, companion, worker, and service-worker fences.
 const KB = 1000;
 const MB = 1_000_000;
 
@@ -56,17 +50,13 @@ const pakoGzip = (requireFromAgPsd('pako') as {
   readonly gzip: (data: Uint8Array, options: { readonly level: number }) => Uint8Array;
 }).gzip;
 
-/** Gzip byte size of `bytes` at level 6, identical on every Node runtime. */
 export function measureGzipBytes(bytes: Uint8Array): number {
   gzipMeasureStats.calls += 1;
   return pakoGzip(bytes, { level: 6 }).byteLength;
 }
 
-// ADR 0162: hard ceiling for the entry chunk (`assets/index-*.js`).
 export const ENTRY_HARD_CEILING_GZIP_BYTES = 450 * KB;
 
-// Hard ceiling for the first-load boot set (entry + index.html modulepreloads).
-// Everything loaded after first page load (precache JS, first-use chunks and closures) only informs.
 export const BOOT_HARD_CEILING_GZIP_BYTES = 850 * KB;
 // WASM is measured separately from JavaScript so a binary cannot hide outside
 // every gate. The current standalone baseline is the three LiteRT binaries this
@@ -80,10 +70,6 @@ export const TOTAL_WASM_GZIP_BUDGET_BYTES = 8_714 * KB;
 // one, listed in LAZY_WASM_MODULES as `raw-decode`.
 export const RAW_WASM_RAW_BUDGET_BYTES = 0;
 export const RAW_WASM_GZIP_BUDGET_BYTES = 0;
-// Path + digest allowlist for every WASM binary the product is permitted to
-// distribute today. Size budgets catch growth; this manifest catches a small,
-// renamed, or path-unclassified binary that would otherwise fit beneath them.
-// Update only with the licence/provenance review for that exact prebuilt file.
 export const APPROVED_WASM_ARTIFACTS = {
   'litert-wasm/litert_wasm_compat_internal.wasm':
     '5255c8ad06eabdbd2522cdebf6b22fc10faf74625c23a49b9e072570cd1fa41c',
@@ -93,49 +79,25 @@ export const APPROVED_WASM_ARTIFACTS = {
     'b5e54eca10f043497edf9a02186332707cae260c550d7ea22b2cae55669596cf',
 } as const satisfies Readonly<Record<string, string>>;
 
-/**
- * ADR 0011 amendment (2026-12-11): per-feature lazy WASM modules. Each is a compute kernel with a JavaScript
- * reference path, fetched on the feature's first use, built outside `npm run build` from `native/<feature>-wasm/`
- * and pinned here by SHA-256 with its own byte budget. Vite emits it once as `<dir>/<stem>-<hash>.wasm` (shared
- * by the page build and separate worker builds via `sharedLazyWasmPagePlugin` / `sharedLazyWasmWorkerPlugin`), so
- * the gate matches by digest and refuses duplicate copies. Rebuilding a module means changing its entry in the
- * same commit.
- */
 export interface LazyWasmModule {
-  /** Feature name used in gate messages. */
   readonly feature: string;
-  /** Repo-relative path of the committed binary; its file stem must start the emitted asset's name. */
   readonly sourcePath: string;
   readonly sha256: string;
   readonly rawBudgetBytes: number;
   readonly gzipBudgetBytes: number;
-  /**
-   * ADR 0011 amendment (2026-12-15): a photo codec with no JavaScript reference path, named in an ADR with its licence
-   * and origin. Its own budget replaces the per-module ceilings and the shared cap, and it ships exactly once.
-   */
   readonly reviewedCodec?: true;
 }
-/** Ceiling for any single feature module; an entry's own budget may be tighter, never looser. */
 export const LAZY_WASM_MODULE_MAX_RAW_BYTES = 512 * KB;
 export const LAZY_WASM_MODULE_MAX_GZIP_BYTES = 192 * KB;
-/** Shared cap over every feature module together, separate from the LiteRT TOTAL_WASM_* fences. */
 // Measured 2026-12-25 with the WebP encoder: 1,279.57 kB raw / 470.14 kB gzip across all nine non-reviewed modules
 // (filters, filters2, JPEG export, heal, fill, PNG export, ICC transform, MozJPEG encode, WebP encode); the total rose
 // by that encoder's own budget. Each module is emitted once and shared by the page and workers; lazy WASM is
 // fetched only on first use, so this total does not affect startup and entry/boot budgets are untouched.
 export const LAZY_WASM_TOTAL_RAW_BUDGET_BYTES = 1_342 * KB;
 export const LAZY_WASM_TOTAL_GZIP_BUDGET_BYTES = 492 * KB;
-/** A module at or under this gzip size may stay in the install precache (offline use); larger ones may not. */
 export const LAZY_WASM_PRECACHE_MAX_GZIP_BYTES = 64 * KB;
 export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
   {
-    // Median radius 1 and 2 (r=2 SIMD by pf-median), multi-scale retinex (rewritten by w-retinexfast), export
-    // resize (w-wasmfilters), Non-Local Means denoise (w-nlmwasm), anisotropic Kuwahara oil paint (w-oilpaintwasm),
-    // TV denoise and Perona-Malik anisotropic smooth (w-tvaniwasm), XDoG ink sketch and bilateral surface blur
-    // (w-sketchblurwasm), SLIC superpixel mosaic (w-slicmatchwasm), one-pass-per-row anisotropic smooth
-    // (w-anisof32), banded export resize (pf-wasmresize), Adaptive Equalize / CLAHE (pf-clahe), Catmull-Rom resample
-    // and detail-transfer compositing (pf-detailxfer), harmonic SOR and exemplar patch SSD inpainting (pf-inpaint):
-    // 149,522 B raw / 58,145 B gzip, under the 64 kB precache ceiling.
     feature: 'filters',
     sourcePath: 'native/filters-wasm/filters.wasm',
     sha256: '55ad01cd2abffb680db140aafdbec97b31e76e6087dce54daf295c9c635820bd',
@@ -143,9 +105,6 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     gzipBudgetBytes: 64 * KB,
   },
   {
-    // Image pyramid, focus stack, exposure fusion (pf-pyramid), Dark Channel Prior dehaze (pf-dehaze),
-    // Canny Edges (pf-canny) and photo noise reduction (NLM + collaborative BM3D on heavy grain):
-    // 125,320 B raw / 47,654 B gzip, under the 128 kB raw and 64 kB precache ceilings.
     feature: 'filters2',
     sourcePath: 'native/filters2-wasm/filters2.wasm',
     sha256: '865010658ee286d99ec3913def2c8c8bea477449c6724653d1e1e8ca19a7748f',
@@ -153,8 +112,6 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     gzipBudgetBytes: 64 * KB,
   },
   {
-    // JPEG export, the same binary the CLI exports use: native/jpeg-wasm/src/small.rs for the browser and
-    // jpeg-encoder 0.7.1 for the CLI, 79647 B raw / ~30.0 kB gzip. Under the precache ceiling, so offline export keeps it.
     feature: 'jpeg-export',
     sourcePath: 'native/jpeg-wasm/jpeg_encoder.wasm',
     sha256: '604027375dc7514c5089276ff5828a1693595eb28055183b230d69a7680e54ed',
@@ -162,8 +119,6 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     gzipBudgetBytes: 32 * KB,
   },
   {
-    // Linear-light red-black multigrid healing membrane solver (pf-healwasm):
-    // 30,137 B raw / 11,282 B gzip, under the precache ceiling.
     feature: 'heal',
     sourcePath: 'native/heal-wasm/heal.wasm',
     sha256: 'ded9b09c70f4a1f9d5f91eeb16f50a5a11aae03cb971bf68c8926c54c0fa8dcf',
@@ -171,8 +126,6 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     gzipBudgetBytes: 32 * KB,
   },
   {
-    // Content-Aware Fill's search, copy and seam loops, loaded by the fill's worker: 56,416 B raw / 22,981 B gzip,
-    // under the precache ceiling, so an offline fill is as fast.
     feature: 'fill',
     sourcePath: 'native/fill-wasm/fill.wasm',
     sha256: '345e0034d9418b36c9fba164a7c5b1b98997de771d62ac6c7b45ba11c30c9391',
@@ -180,8 +133,6 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     gzipBudgetBytes: 32 * KB,
   },
   {
-    // PNG export and PNG Size Pack (pf-pngwasm), the same binary the CLI Method save uses: png crate + fdeflate,
-    // ~98 KB raw / ~48.5 kB gzip (measured with measureGzipBytes). Under the precache ceiling, so offline export keeps it.
     feature: 'png-export',
     sourcePath: 'native/png-wasm/png_encoder.wasm',
     sha256: '6aa2d8e3ecf764b3b52959350525f983bf1a28f3578fc15e1c46c49fe3663705',
@@ -189,8 +140,6 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     gzipBudgetBytes: 56 * KB,
   },
   {
-    // libheif 1.23.5 (LGPL-3.0), unmodified from the `libheif-js` package: 1,463,506 B raw / ~484 kB gzip. Fetched when
-    // the first HEIC opens. It was base64 inside a precached JavaScript file, where this gate could not see it.
     feature: 'heic-decode',
     sourcePath: 'node_modules/libheif-js/libheif-wasm/libheif.wasm',
     sha256: '184d3d20f8323877f13e9f5254f9c6a0ce272c9a3a2f823b0b2bcd2ee9f73f80',
@@ -199,10 +148,6 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     reviewedCodec: true,
   },
   {
-    // In-place HEIC ICC colour conversion (pf-iccwasm): moxcms (BSD-3-Clause OR Apache-2.0) without WebP/CMYK/LUT
-    // codecs, built with +simd128 -C opt-level=z: 186,162 B raw / 84,455 B gzip. Emitted once in heic-lazy/ (shared
-    // by page and workers; never install-precached, over the 64 kB gzip precache ceiling); offline fallback uses the
-    // stand-in PNG + browser decode route.
     feature: 'icc-transform',
     sourcePath: 'native/colour-wasm/icc_transform.wasm',
     sha256: 'a98b9c2ff23d49ac541a13c7b7669302c85d6fcdf05dec318a101e5448c98bc0',
@@ -210,9 +155,6 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     gzipBudgetBytes: 100 * KB,
   },
   {
-    // Camera RAW (docs/adr/0323-camera-raw-opens-in-the-editor-dng-nef-arw.md): native/raw-wasm, this repo's DNG reader and develop step plus
-    // rawloader 0.37.2 (LGPL-2.1, see its NOTICE), built from source here. 1,044,947 B raw / ~275 kB gzip, in heic-lazy/,
-    // fetched when the first RAW opens and never before (`online-once` in offline-plan.ts).
     feature: 'raw-decode',
     sourcePath: 'native/raw-wasm/raw_decoder.wasm',
     sha256: '6839f9888b941b77dc84878d5ce9fdf0cd53bec650dd5720bc8e95ad9332b0b0',
@@ -221,10 +163,6 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     reviewedCodec: true,
   },
   {
-    // High-compression MozJPEG encoder (pf-mozjpeg): @jsquash/jpeg 1.6.0 (Apache-2.0 wrapper around MozJPEG,
-    // BSD-3-Clause / IJG / zlib), unmodified from node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm.
-    // 251,524 B raw / 58,953 B gzip, under the 64 kB precache ceiling; loaded only when high-compression JPEG
-    // export is explicitly chosen, never in boot bytes.
     feature: 'mozjpeg-encode',
     sourcePath: 'node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm',
     sha256: '24d4177f1c4963e2058b107189249651c61fdef125570e79b1dfb63c8bb49326',
@@ -278,8 +216,6 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   'agent-review-lazy',
   'agent-project-lazy',
   'agent-learn-lazy',
-  // Canvas Reply (north star §11 item 8): registry hygiene, so a reserved root
-  // can never be modulepreloaded even before a lane emits into it.
   'agent-look-lazy',
   'editor-coach-lazy',
   'text-format-',
@@ -327,25 +263,11 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   'saved-selection-management-',
   'batch-export-review-',
   'project-methods-',
-  // The whole-layer CPU filters. This one is not hygiene: the registry is
-  // ALREADY banned from the boot set by source prefix
-  // (BOOT_FORBIDDEN_SOURCE_PREFIXES, below), and this chunk-name ban is the
-  // second, independent arm — a preload of the emitted directory would put the
-  // graph back on the cold path without any source moving.
   'whole-layer-filters-lazy',
-  // The project automation workspace and the provider seat, evicted from
-  // install precache 2026-09-05 (north-star §11.38). Registry hygiene here, as
-  // for `whole-layer-filters-lazy` above: both roots are already banned from
-  // the boot set by source prefix, and this chunk-name ban is the second,
-  // independent arm — a preload of either emitted directory would put the graph
-  // back on the cold path without any source moving.
   'project-automation-lazy',
   'project-method-',
   'canvas-extension-',
   'agent-provider-lazy',
-  // Vite's separate worker build. Registry hygiene, reserved before any worker
-  // exists: worker output is fetched by `new Worker(url)` and can never
-  // legitimately appear as a `<link rel=modulepreload>` in index.html.
   'worker-lazy',
   'image-open-',
   'composite-export-',
@@ -365,22 +287,6 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   'menu-rare-',
 ] as const;
 
-// Install-precache membership guard for the standalone/PWA artifact.
-//
-// Byte budgets above measure what the build *emits*; they cannot see what the
-// service worker warms into Cache Storage at install time, which is a separate
-// and much larger cost. `CACHE_VERSION` is per-deploy and sw.js requests every
-// manifest URL with `{cache:'reload'}`, so anything listed in
-// dist/precache-manifest.json is re-downloaded by every client on every deploy
-// whether or not that client ever uses the feature.
-//
-// Every segment below is on-demand by decision, not by accident. What each root
-// holds, and why it earned an exemption, is the JSDoc on its own predicate in
-// `scripts/sw-build.ts`; this list is only the set of segments the gate expects
-// to find missing from the manifest. The worker's stale-while-revalidate fetch
-// handler still caches each root after its first real use, so
-// offline-after-first-use is preserved.
-// `scripts/sw-build.ts` does the filtering; this gate proves it stayed done.
 export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   'raw-wasm/',
   'litert-wasm/',
@@ -390,30 +296,17 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   'performance-lazy/',
   'cull-lazy/',
   'history-recorder-lazy/',
-  // Reserved rather than inferred: Creative Studio must opt into this root
-  // before it can avoid the offline install surface.
   'creative-studio-lazy/',
   'segmentation-lazy/',
-  // Designer Team (DT0). Reserved before the lanes emit anything, so a
-  // lane's first heavy module cannot reach install precache by default.
   'design-grammar-lazy/',
   'design-council-lazy/',
   'design-evaluators-lazy/',
   'design-substrate-lazy/',
   'design-delivery-lazy/',
-  // Agent Experience (AX3). Reserved before the lanes emit anything, so a
-  // lane's first heavy module cannot reach install precache by default.
-  // Unlike the Designer Team roots these are charged to the Agent on-demand
-  // fence, not the non-Agent aggregate — see AGENT_ON_DEMAND_JS_ROOTS below.
   'agent-brief-lazy/',
   'agent-review-lazy/',
   'agent-project-lazy/',
   'agent-learn-lazy/',
-  // Canvas Reply (north star §11 item 8). Reserved before CR6 and CR8 emit
-  // anything, on the same reasoning: `agent-look-lazy/` is fetched by a human
-  // Look gesture inside an already-open Agent Run workspace and is charged to
-  // the Agent family below; `editor-coach-lazy/` is reached from an ordinary
-  // editor commit with no workspace open, so it joins the non-Agent aggregate.
   'agent-look-lazy/',
   'editor-coach-lazy/',
   'content-aware-scale-lazy/',
@@ -423,9 +316,6 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   'desktop-host-lazy/',
   'photoshop-lazy/',
   'photoshop-vendor-lazy/',
-  // GPU brush and Clone dab evaluation, fetched when a paint tool is first chosen.
-  // Strokes fall back to CPU coverage until it has arrived, so painting works
-  // offline before the first fetch; it is not an install cost.
   'gpu-paint-lazy/',
   'automation-panel-lazy/',
   'automation-jobs-dialog-lazy/',
@@ -475,38 +365,13 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   'batch-export-review-lazy/',
   'project-methods-lazy/',
   'catalogue-check-lazy/',
-  // The 22 whole-layer CPU filters (Image > Filters), reserved 2026-09-03 with
-  // the non-Agent reprice below. The one root here whose bytes already shipped:
-  // CS3a-1's first-use `await import()` moved parse time, and with no on-demand
-  // route the chunk still landed in `assets/` and was warmed into every
-  // install. Charged to NON_AGENT_ON_DEMAND_JS_ROOTS — the fetcher is a person
-  // picking a filter from the editor menu, not an Agent Run workspace.
   'whole-layer-filters-lazy/',
-  // The project automation workspace (AI Treatment, Full Project Request,
-  // Local Region Cleanup) and the OpenAI-shaped provider seat, evicted
-  // 2026-09-05 with the non-Agent reprice below. Both are the
-  // `whole-layer-filters-lazy/` shape: code already behind an `await import()`
-  // that still emitted into `assets/` for want of a route, so every install
-  // warmed it. Charged to NON_AGENT_ON_DEMAND_JS_ROOTS — the fetchers are the
-  // editor's own Jobs launcher and the Automation panel's provider harness,
-  // not an open Agent Run workspace.
   'project-automation-lazy/',
   'project-method-lazy/',
   'canvas-extension-lazy/',
   'agent-provider-lazy/',
-  // The HEIC decoder's loader and `libheif.wasm` (ADR 0011, 2026-12-15).
   'heic-lazy/',
-  // u-raredialogs: MenuBar's About, Preferences and editor-handoff fallback, which no offline path needs.
   'menu-rare-lazy/',
-  // Everything Vite's SEPARATE worker build emits, reserved 2026-09-11 ahead
-  // of the CPU-kernel Worker migration. Unlike every root above it, this one
-  // is not reached by an `await import()` at all: a worker entry is fetched by
-  // `new Worker(url)`, and Vite bundles it through
-  // `config.worker.rollupOptions.output` — a second, independent output config
-  // that none of the main build's chunk routing governs, whose default is
-  // `assets/`. Before this reservation a worker's bytes were mandatory install
-  // cost by construction. Charged to NON_AGENT_ON_DEMAND_JS_ROOTS: the planned
-  // fetcher is a person picking a filter from the editor's own menu.
   'worker-lazy/',
 ] as const;
 
@@ -531,11 +396,6 @@ export const AGENT_ON_DEMAND_JS_ROOTS = [
   'agent-look-lazy',
 ] as const;
 
-/**
- * Every non-Agent first-use root that may emit JavaScript. Keep this exact and
- * reviewable: `readBundleReport` rejects an unknown `*-lazy/` directory so a
- * manual-chunk typo cannot quietly create an unmeasured exemption.
- */
 export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   'raw-wasm',
   'litert-wasm',
@@ -551,10 +411,6 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   'design-evaluators-lazy',
   'design-substrate-lazy',
   'design-delivery-lazy',
-  // Canvas Reply CR8's Guard coach: reached from a committed editor edit or an
-  // explicit Guard interaction, with no Agent Run workspace involved, so it is
-  // charged here rather than to the Agent family. The fence number does not
-  // move; the set of directories summed against it grows by one.
   'editor-coach-lazy',
   'content-aware-scale-lazy',
   'native-selection-lazy', 'photo-action-preview-lazy', 'image-codecs-lazy',
@@ -625,17 +481,6 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   // to the same aggregate either way, so no byte moved; kept registered because the pin's
   // source still exists and a future main-thread importer must land here, not in assets/.
   'whole-layer-filters-lazy',
-  // The two 2026-09-05 evictions, both arriving carrying weight rather than
-  // reserving space for it, exactly like the filters above.
-  //
-  // `project-automation-lazy` is the workspace `AutomationWorkspaceHost` has
-  // always fetched with `await import()`; `agent-provider-lazy` is the
-  // OpenAI-shaped protocol and mock harness the Automation panel and the
-  // automation bridge now reach the same way. Neither belongs to the Agent
-  // family: the fetcher is an editor user opening Jobs or the panel's harness.
-  // `agentProviderTurn.ts` under `agent-lazy/` is a second, stated fetcher of
-  // the provider seat — see the reprice comment on
-  // NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES.
   'project-automation-lazy',
   'project-method-lazy',
   'canvas-extension-lazy',
@@ -668,11 +513,6 @@ export const AGENT_COMPANION_FORBIDDEN_ARTIFACT_LITERALS = [
   '/__gimpshop/local-ai/agent',
   'generativelanguage.googleapis.com',
   AGENT_RUN_MODEL_LITERAL,
-  // DT5: the Anthropic Messages transport is a Node/loopback concern like the
-  // Gemini one, so its endpoint must not survive tree-shaking either. Listing
-  // it here makes "the council transport is not reachable from the shipped
-  // build" a build failure rather than a claim someone has to re-verify by
-  // reading imports.
   'api.anthropic.com',
 ] as const;
 
@@ -707,10 +547,6 @@ export function evaluateAgentCompanionArtifactAbsence(
       .some((prefix) => normalizedPath.startsWith(prefix));
     for (const literal of AGENT_COMPANION_FORBIDDEN_ARTIFACT_LITERALS) {
       if (mode === 'agentic' && (AGENTIC_ALLOWED_PROVIDER_ENDPOINT_LITERALS as readonly string[]).includes(literal)) continue;
-      // The model identifier is also data for the separate, existing project
-      // planning contract. It is not a companion route. Fence it where this
-      // lane adds reachability: Agent Run's own lazy artifact — and, since
-      // AX3, every reserved Agent Experience family root.
       if (literal === AGENT_RUN_MODEL_LITERAL && !/AgentRun/i.test(path) && !inReservedAgentFamilyRoot) continue;
       if (source.includes(literal)) {
         errors.push(
@@ -734,33 +570,19 @@ export interface FirstUseChunkMetric {
 }
 
 export interface BundleReport {
-  /** File name of the entry chunk referenced by index.html's module `<script>`. */
   entryChunk: string;
-  /** gzip byte size of every install-precached `dist/assets/*.js` chunk. */
   chunkGzipBytes: Record<string, number>;
-  /** The blocking scripts index.html names in its head (`HEAD_SCRIPTS`); they count as entry, boot and precached bytes. */
   headScriptGzipBytes?: Record<string, number>;
-  /** Install-precached image decoder chunks outside `dist/assets/`, keyed by emitted path. */
   precachedImageDecodeChunkGzipBytes?: Record<string, number>;
-  /** gzip byte sizes grouped by Agent-family on-demand root. */
   onDemandChunkGzipBytes: Record<string, Record<string, number>>;
-  /** gzip byte sizes grouped by reviewed non-Agent first-use root. */
   nonAgentOnDemandChunkGzipBytes: Record<string, Record<string, number>>;
-  /** First-use-looking output roots not admitted by the reviewed registry. */
   unknownOnDemandRoots: string[];
-  /** Entry chunk plus every JS chunk index.html eagerly references via `<link rel="modulepreload">`. */
   bootChunks: string[];
-  /** Repo-relative sources for every emitted Rollup chunk in every measured JS root. */
   allChunkSources?: Record<string, string[] | null>;
-  /** Total raw bytes across all URLs listed in `precache-manifest.json` (offline artifacts). */
   precacheTotalRawBytes?: number;
-  /** Total gzip bytes across all URLs listed in `precache-manifest.json` (offline artifacts). */
   precacheTotalGzipBytes?: number;
-  /** Count of precached URLs grouped by lowercase extension (e.g. `.js`, `.html`). */
   precacheUrlCountsByExt?: Record<string, number>;
-  /** Diagnostics for manifest entries that are directories, missing, or outside `dist/`. */
   precacheStorageErrors?: readonly string[];
-  /** Per-chunk own gzip and unprecached static-import closure metrics for first-use chunks (informational). */
   firstUseChunks?: readonly FirstUseChunkMetric[];
 }
 
@@ -772,7 +594,6 @@ export function defaultBundleBudgetForMode(_mode: CspBuildMode = 'standalone'): 
   };
 }
 
-/** The table a run checks: entry and boot keep firm limits; `--desktop` still requires an agentic dist. */
 export function bundleBudgetForRun(mode: CspBuildMode, desktop: boolean): BundleBudget {
   if (desktop && mode !== 'agentic') {
     throw new Error(`--desktop checks the desktop renderer, which is the agentic build; this dist is ${mode}.`);
@@ -787,7 +608,6 @@ export function formatBundleBudgetLimits(budget: BundleBudget): string {
 export interface BundleBudget {
   entryGzipBytes: number;
   bootGzipBytes: number;
-  /** Chunk-name prefixes that must never appear in the modulepreload list. */
   forbiddenBootChunkNamePrefixes: readonly string[];
 }
 
@@ -798,7 +618,6 @@ export interface WasmArtifactSize {
 }
 
 export interface WasmReport {
-  /** Paths relative to dist/, using forward slashes. */
   files: Record<string, WasmArtifactSize>;
 }
 
@@ -816,27 +635,15 @@ export interface WasmBudget {
   lazyModules?: readonly LazyWasmModule[];
 }
 
-/** SHA-256 values keyed by paths relative to dist/. */
 export type HashedArtifactReport = Readonly<Record<string, string>>;
 
 export interface PrecacheReport {
-  /**
-   * True when this dist is the standalone/PWA artifact. The hosted build
-   * deletes `manifest.webmanifest` and replaces sw.js with a self-unregistering
-   * kill switch, so it has no install precache to guard.
-   */
   offlineArtifact: boolean;
-  /**
-   * Scope-relative URLs parsed from dist/precache-manifest.json, or null when
-   * the file is absent or unreadable.
-   */
   urls: string[] | null;
 }
 
 export interface PrecachePolicy {
-  /** Path segments whose assets must be fetched on first use, never warmed. */
   onDemandPathSegments: readonly string[];
-  /** File extensions (lower-case, dot-prefixed) held to the same rule. */
   onDemandExtensions: readonly string[];
 }
 
@@ -851,13 +658,11 @@ export function isRawDecoderWasmPath(path: string): boolean {
   return normalized.startsWith('raw-wasm/') || normalized.includes('/raw-wasm/');
 }
 
-/** Pure WASM budget evaluation, independent from the JavaScript chunk graph. */
 export function evaluateWasmBudget(report: WasmReport, budget: WasmBudget): string[] {
   const allEntries = Object.entries(report.files);
   if (allEntries.length === 0) {
     return ['No WebAssembly artifacts were found in dist — did the complete production build run?'];
   }
-  // With feature modules declared, every hashed asset is judged (once) by evaluateLazyWasmModules instead.
   const entries = budget.lazyModules === undefined
     ? allEntries
     : allEntries.filter(([path]) => lazyWasmAssetStem(path) === null);
@@ -933,7 +738,6 @@ export function lazyWasmAssetStem(path: string): string | null {
 
 const sourceStem = (sourcePath: string): string => basename(sourcePath).replace(/\.wasm$/u, '');
 
-/** Emitted hashed `.wasm` files whose digest and stem match a listed feature module. */
 export function matchLazyWasmModules(
   report: WasmReport,
   modules: readonly LazyWasmModule[],
@@ -949,19 +753,10 @@ export function matchLazyWasmModules(
 }
 
 export interface LazyWasmContext {
-  /** Text of every entry/boot chunk (and index.html), keyed by dist-relative path; a module named in one fails. */
   readonly bootTexts: Readonly<Record<string, string>>;
-  /** Install-precache URLs, or null for a build with no install precache (hosted kill switch). */
   readonly precacheUrls: readonly string[] | null;
 }
 
-/**
- * ADR 0011 (2026-12-11) feature-module rule. Every hashed `.wasm` asset must be a listed module (digest + stem),
- * emitted at most once (shared by the page and workers), within its own budget and the per-module ceiling, the
- * modules together within the shared caps (a `reviewedCodec` answers to its own budget alone), never named by a boot
- * chunk or index.html, and out of the install precache above {@link LAZY_WASM_PRECACHE_MAX_GZIP_BYTES}. Every listed
- * module must be emitted. The fixed-name LiteRT and raw-wasm roots are left to {@link evaluateWasmBudget}.
- */
 export function evaluateLazyWasmModules(
   report: WasmReport,
   modules: readonly LazyWasmModule[],
@@ -1029,7 +824,6 @@ export function evaluateLazyWasmModules(
   return errors;
 }
 
-/** The LiteRT directory is an exact reviewed set, including the minified loader JavaScript. */
 export function evaluateLiteRtRuntimeArtifacts(
   report: HashedArtifactReport,
   approved: Readonly<Record<string, string>> = APPROVED_LITERT_RUNTIME_ARTIFACTS,
@@ -1046,17 +840,10 @@ export function evaluateLiteRtRuntimeArtifacts(
   return errors;
 }
 
-/**
- * Pure install-precache membership evaluation. Returns human-readable
- * violations (empty when the manifest is clean, or when this artifact has no
- * offline worker at all).
- */
 export function evaluatePrecacheManifest(
   report: PrecacheReport,
   policy: PrecachePolicy,
 ): string[] {
-  // Hosted artifacts ship the cache-clearing kill switch instead of the offline
-  // worker; there is no install precache to police.
   if (!report.offlineArtifact) return [];
 
   if (report.urls === null) {
@@ -1098,46 +885,13 @@ export function evaluatePrecacheManifest(
   return errors;
 }
 
-/**
- * STATIC import specifiers only — `import ... from "x"`, bare `import "x"`, and
- * `export ... from "x"`. Deliberately NOT `import("x")`: a dynamic import of a
- * first-use root is the whole point of that root existing.
- */
 export function parseStaticImportSpecifiers(source: string): string[] {
   const specifiers: string[] = [];
-  // `from"x"` / `from 'x'` covers `import{a}from"x"`, `import*as n from"x"`,
-  // and `export{a}from"x"`. `import"x"` covers the side-effect-only form.
-  // Neither can match `import("x")`, which has a parenthesis where these
-  // patterns require a quote.
   for (const match of source.matchAll(/\bfrom\s*["']([^"']+)["']/g)) specifiers.push(match[1]);
   for (const match of source.matchAll(/\bimport\s*["']([^"']+)["']/g)) specifiers.push(match[1]);
   return specifiers;
 }
 
-/**
- * The install-precache DEPENDENCY guard.
- *
- * `evaluatePrecacheManifest` above proves no first-use root is *listed* in the
- * manifest. That is necessary but not sufficient: it cannot see a precached
- * chunk that hard-depends on one. If an install-precached chunk STATICALLY
- * imports `agent-lazy/…` (or any other on-demand root), the service worker
- * warms the importer but deliberately never warms the import — so the first
- * offline use of that surface fails to resolve its own module graph and the
- * whole precached chunk fails to evaluate. The visitor does not lose one
- * optional row; they lose the feature that chunk implements.
- *
- * Every byte fence stays green through that regression, and so does the
- * boot-set shape guard, which reads only the entry chunk and the modulepreload
- * list — a dynamically-imported precached chunk such as CommandPalette-*.js is
- * in neither set. This guard is the one that sees it. It was written after
- * turning `commandPaletteAgentOffer.ts`'s debounced `await import()` into a
- * static import produced exactly this shape with a fully green gate.
- *
- * The rule is one-directional and matches how these roots are built: precached
- * → on-demand static edges are banned; dynamic edges are the intended
- * mechanism, and on-demand → precached edges are fine (the importer is only
- * ever fetched after the shell it depends on is already cached).
- */
 export function evaluatePrecacheStaticImportBoundary(
   artifacts: Record<string, string>,
   report: PrecacheReport,
@@ -1159,7 +913,6 @@ export function evaluatePrecacheStaticImportBoundary(
     const directory = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
     for (const specifier of parseStaticImportSpecifiers(source)) {
       if (!specifier.startsWith('.')) continue;
-      // Resolve the relative specifier against the importer's directory.
       const segments = directory === '' ? [] : directory.split('/');
       for (const part of specifier.split('/')) {
         if (part === '.' || part === '') continue;
@@ -1180,20 +933,11 @@ export function evaluatePrecacheStaticImportBoundary(
   return errors;
 }
 
-
-// ── Precache orphans ──────────────────────────────────────────────────────────
-
-/** One reviewed install-precached chunk that no precached code reaches, and why it stays precached. */
 export interface PrecacheOrphanAllowance {
-  /** Hash-free dist path, as `logicalChunkStem` prints it (e.g. `worker-lazy/codec-worker-export`). */
   readonly stem: string;
   readonly reason: string;
 }
 
-/**
- * Reviewed precache orphans. Add an entry only when the chunk must stay precached for a reason the chunk graph cannot
- * show; otherwise pin its modules into a first-use chunk their importers already load.
- */
 export const PRECACHE_ORPHAN_ALLOWANCES: readonly PrecacheOrphanAllowance[] = Object.freeze([]);
 
 /**
@@ -1208,7 +952,6 @@ export interface PrecacheOrphanChunk {
   readonly path: string;
   readonly stem: string;
   readonly gzipBytes: number;
-  /** Every emitted JS file that names this chunk (all unprecached, or themselves unreachable offline). */
   readonly referencedBy: readonly string[];
 }
 
@@ -1273,12 +1016,6 @@ export function findPrecacheOrphanChunks(
   }));
 }
 
-/**
- * The precache-orphan guard. Fails on an orphan of PRECACHE_ORPHAN_SMALL_CHUNK_GZIP_BYTES or more that is not on the
- * allowance list, and when the unallowed small ones together reach PRECACHE_ORPHAN_SMALL_TOTAL_GZIP_BYTES. Written
- * after Rollup parked a 10 kB shared chunk of Ask and Jobs-dialog modules in `assets/`, where it was precached while
- * only first-use chunks imported it, with every other fence green.
- */
 export function evaluatePrecacheOrphanChunks(
   orphans: readonly PrecacheOrphanChunk[],
   allowances: readonly PrecacheOrphanAllowance[] = PRECACHE_ORPHAN_ALLOWANCES,
@@ -1401,10 +1138,6 @@ export function evaluateWorkerArtifactRouting(
     const directory = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
     const constructions = /\bnew\s+(?:Shared)?Worker\s*\(/g;
     for (let match = constructions.exec(source); match; match = constructions.exec(source)) {
-      // The URL is the first argument, so the first path-shaped literal after
-      // the opening parenthesis is it. The window is wide enough for Vite's
-      // `"" + new URL(..., import.meta.url).href` wrapper and narrow enough
-      // that a later, unrelated literal cannot be mistaken for one.
       const reference = /["'`]([^"'`]*\.js)["'`]/.exec(source.slice(match.index, match.index + 240));
       if (!reference) continue;
       const resolved = resolveEmittedReference(directory, reference[1]);
@@ -1418,19 +1151,10 @@ export function evaluateWorkerArtifactRouting(
 }
 
 export interface FirstUseClosureOptions {
-  /**
-   * True when the artifact ships an install precache (standalone/agentic), so
-   * `assets/` chunks are already cached before any click. False for hosted
-   * builds (no precache manifest), where only boot chunks are already loaded.
-   */
   readonly hasInstallPrecache?: boolean;
-  /** Dist-relative chunk paths already loaded before a person opens a first-use surface. */
   readonly alreadyLoadedChunkPaths?: ReadonlySet<string> | readonly string[];
 }
 
-/**
- * Computes every first-use chunk's own gzip size and its static-import closure (informational).
- */
 export function computeFirstUseStaticClosures(
   report: BundleReport,
   artifacts: Readonly<Record<string, string>>,
@@ -1528,7 +1252,6 @@ export function computeFirstUseStaticClosures(
   );
 }
 
-/** Strips Rollup's 8-character content hash and `.js` suffix while preserving directory roots. */
 export function logicalChunkStem(distRelativePath: string): string {
   const normalized = distRelativePath.replace(/\\/g, '/').replace(/^\.?\/+/u, '');
   const slashIndex = normalized.lastIndexOf('/');
@@ -1592,7 +1315,6 @@ function firstUseMetricsFromReport(report: BundleReport): readonly FirstUseChunk
   );
 }
 
-/** First-use chunk metrics are informational only; they never fail a build. */
 export function evaluateFirstUseChunks(report: BundleReport): FirstUseEvaluation {
   return { chunks: firstUseMetricsFromReport(report), errors: [], warnings: [] };
 }
@@ -1600,11 +1322,6 @@ export function evaluateFirstUseChunks(report: BundleReport): FirstUseEvaluation
 const headScriptBytes = (report: BundleReport): number =>
   Object.values(report.headScriptGzipBytes ?? {}).reduce((sum, bytes) => sum + bytes, 0);
 
-/**
- * Pure budget evaluation: enforces firm entry and boot limits, registered
- * on-demand roots, and the lazy-chunk modulepreload ban. Everything loaded
- * after first page load only informs.
- */
 export function evaluateBundleBudget(
   report: BundleReport,
   budget: BundleBudget,
@@ -1664,11 +1381,6 @@ export function evaluateBundleBudget(
   return errors;
 }
 
-/**
- * Classifies a built artifact from the exact mode markers Vite emits. The
- * checker must inspect the artifact rather than trust the current shell
- * environment: a caller can point it at a previously built dist directory.
- */
 export function classifyBundleArtifactMode(indexHtml: string): CspBuildMode {
   const hostedMarker = '<meta name="gimpshop-hosted-build" content="true">';
   const modes = (['standalone', 'hosted', 'agentic'] as const).flatMap((mode) => {
@@ -1685,7 +1397,6 @@ export function classifyBundleArtifactMode(indexHtml: string): CspBuildMode {
   return modes[0];
 }
 
-/** Formats the install-time measurement only where the artifact has a precache. */
 export function formatInstallPrecacheMeasurement(mode: CspBuildMode, bytes: number): string {
   return mode === 'hosted' ? 'N/A' : kb(bytes);
 }
@@ -1805,8 +1516,6 @@ export function readBundleReport(dist: string): BundleReport {
     readSources(root, onDemandChunkGzipBytes[root] ?? {});
   }
   for (const root of NON_AGENT_ON_DEMAND_JS_ROOTS) {
-    // These roots contain reviewed prebuilt runtime/decoder scripts, not
-    // Rollup chunks; their exact artifacts are guarded by the WASM allowlists.
     if (root === 'raw-wasm' || root === 'litert-wasm') continue;
     readSources(root, nonAgentOnDemandChunkGzipBytes[root] ?? {});
   }
@@ -1868,12 +1577,6 @@ function isOutsideRoot(rootPath: string, candidatePath: string): boolean {
     || isAbsolute(rel);
 }
 
-/**
- * Measures raw and gzip storage across `precache-manifest.json` without ever
- * throwing `EISDIR` or reading outside `dist/`. Manifest path exclusions are
- * checked before any file bytes are read, and directory entries, missing files,
- * and paths escaping `dist/` each return the guard's own diagnostic.
- */
 export function readPrecacheStorageTotals(
   dist: string,
   precacheReport: PrecacheReport,
@@ -1940,8 +1643,6 @@ export function readPrecacheStorageTotals(
       continue;
     }
     if (isExcluded) {
-      // Excluded paths are already rejected by `evaluatePrecacheManifest`; do
-      // not read their bytes into precache storage totals.
       continue;
     }
 
@@ -1960,8 +1661,6 @@ function readBundleArtifactMode(dist: string): CspBuildMode {
 }
 
 function readPrecacheReport(dist: string): PrecacheReport {
-  // The hosted build deletes the web manifest and overwrites sw.js with the
-  // kill switch, so its presence is the artifact-kind discriminator.
   const offlineArtifact = existsSync(resolve(dist, 'manifest.webmanifest'));
   let urls: string[] | null = null;
   const manifestPath = resolve(dist, 'precache-manifest.json');
@@ -2052,7 +1751,6 @@ function readLiteRtRuntimeArtifacts(dist: string): HashedArtifactReport {
 
 export interface BundleGuardCliOptions {
   readonly distDir: string | null;
-  /** `--desktop`: check against the desktop renderer table (agentic dist only). Default false: today's tables. */
   readonly desktop: boolean;
 }
 
@@ -2290,9 +1988,7 @@ function run(): void {
     precacheReport,
     existsSync(indexHtmlPath) ? readFileSync(indexHtmlPath, 'utf8') : '',
   );
-  // Desktop registers no service worker, so nothing is install-precached there: orphans are reported, not failed.
   const precacheOrphanErrors = cli.desktop ? [] : evaluatePrecacheOrphanChunks(precacheOrphans);
-  // Desktop and hosted builds install nothing for offline use.
   const offlineDeadCode: OfflineDeadCode[] | null = cli.desktop || !precacheReport.offlineArtifact || precacheReport.urls === null ? null : findOfflineDeadCode({
     artifacts: javaScriptArtifacts,
     precached: precacheReport.urls,
@@ -2388,6 +2084,4 @@ function run(): void {
   }
 }
 
-// CLI entrypoint (vite-node scripts/check-bundle-budget.ts). Vitest imports the
-// pure evaluator without touching dist/ on disk.
 if (!process.env.VITEST) run();

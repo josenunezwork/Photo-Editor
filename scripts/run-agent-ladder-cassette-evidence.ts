@@ -25,7 +25,6 @@ import {
   type ReplayRunnerDependenciesV1,
 } from './run-cassette-replay-canaries';
 
-/** Closed argv: this wrapper takes no arguments at all. */
 export function parseCassetteLadderArguments(args: readonly string[]): boolean { return args.length === 0; }
 
 async function ignoreCiStatusSummary(): Promise<void> { return undefined; }
@@ -69,8 +68,6 @@ export async function runCassetteLadderEvidence(
     }
   }
   write(canonicalStableJson(report));
-  // Failure composes, never overwrites: the report status stays rung-derived,
-  // and the exit code is red if either the rungs or the replay failed.
   return report.status === 'failed' || cassetteEvidence.status === 'failed' ? 1 : 0;
 }
 

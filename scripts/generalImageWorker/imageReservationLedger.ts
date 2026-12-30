@@ -189,9 +189,7 @@ export async function resolveSpendLedgerRealPath(filePath: string): Promise<stri
       try {
         const realAncestor = await realpath(current);
         return join(realAncestor, ...trailing.reverse());
-      } catch {
-        // Continue walking up to an existing ancestor directory.
-      }
+      } catch {}
     }
   }
 }
@@ -210,9 +208,7 @@ async function tryLoopbackLock(port: number): Promise<Server | 'in-use' | 'unava
       server.off('listening', onListening);
       try {
         server.close();
-      } catch {
-        // Ignore close errors on an unbound listener.
-      }
+      } catch {}
       resolveLock(error.code === 'EADDRINUSE' ? 'in-use' : 'unavailable');
     };
     const onListening = () => {

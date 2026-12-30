@@ -386,7 +386,7 @@ export function createFrozenReplayRecorder(options: {
             const observed: GeneralImageWorkerPort['propose'] = async (request, signal) => {
               const turnIndex = recorder.beginTurn();
               const turn = await target.propose(request, signal);
-              try { recorder.observeProposal(turnIndex, request, turn.proposal); } catch { /* observation only */ }
+              try { recorder.observeProposal(turnIndex, request, turn.proposal); } catch {}
               return turn;
             };
             return observed;

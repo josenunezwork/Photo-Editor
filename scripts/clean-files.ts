@@ -30,7 +30,7 @@ export function openCleanFiles(root: string, name: string, seeds: readonly strin
   try {
     const stored = JSON.parse(readFileSync(path, 'utf8')) as { checker?: unknown; clean?: unknown };
     if (stored.checker === checker && Array.isArray(stored.clean)) recorded = new Set(stored.clean as string[]);
-  } catch { /* No record yet, or an unreadable one: every file is read. */ }
+  } catch {}
   const current = new Set<string>();
   const keyOf = (file: string, source: string): string => createHash('sha256').update(`${file}\0${source}`).digest('hex');
   return {

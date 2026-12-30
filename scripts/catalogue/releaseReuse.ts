@@ -45,7 +45,7 @@ export async function readReleaseWork(out: string): Promise<ReleaseWork | null> 
     if (isRecord(value) && value.schema === WORK_SCHEMA && typeof value.engine === 'string' && Array.isArray(value.method) && isRecord(value.people)) {
       return value as unknown as ReleaseWork;
     }
-  } catch { /* Damaged. */ }
+  } catch {}
   return newReleaseWork('damaged', true);
 }
 export const saveReleaseWork = (out: string, work: ReleaseWork) => atomic(out, RELEASE_WORK, work);

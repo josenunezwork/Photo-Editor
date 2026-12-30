@@ -33,7 +33,7 @@ function run(command: string): Promise<string> {
     let said = '';
     const hear = (part: Buffer) => { said += part.toString(); };
     child.stdout.on('data', hear); child.stderr.on('data', hear);
-    const clock = setTimeout(() => { said += '\n(stopped after 15 minutes)'; try { process.kill(-child.pid!, 'SIGTERM'); } catch { /* over already */ } }, LONGEST);
+    const clock = setTimeout(() => { said += '\n(stopped after 15 minutes)'; try { process.kill(-child.pid!, 'SIGTERM'); } catch {} }, LONGEST);
     child.on('close', (code) => {
       clearTimeout(clock);
       const plain = said.replace(/\u001b\[[0-9;]*m/gu, '');

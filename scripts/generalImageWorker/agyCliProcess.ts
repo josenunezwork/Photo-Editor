@@ -384,7 +384,7 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
     if (sessionId !== null && child?.stdin && !child.stdin.destroyed && !child.stdin.writableEnded) {
       try {
         child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId } }) + '\n');
-      } catch { /* Best-effort cancel before group teardown. */ }
+      } catch {}
     }
   };
 
@@ -769,7 +769,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
         if (server.child.stdin && !server.child.stdin.destroyed && !server.child.stdin.writableEnded) {
           server.child.stdin.end();
         }
-      } catch { /* Ignore stdin close error during teardown. */ }
+      } catch {}
       if (!server.closed && server.brokenReason !== 'output-limit') {
         const graceEnd = Math.min(performance.now() + 250, deadline - 1000);
         await waitUntilOrSettled(server.closePromise, graceEnd);

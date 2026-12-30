@@ -15,7 +15,7 @@ function findQualifiedNode(): string | null {
   if (process.version === qualified || process.env.CI) return process.execPath;
   const version = qualified.slice(1), npx = join(homedir(), '.npm/_npx');
   let cached: string[] = [];
-  try { cached = readdirSync(npx).map(name => join(npx, name, 'node_modules/node/bin/node')); } catch { /* no npx cache */ }
+  try { cached = readdirSync(npx).map(name => join(npx, name, 'node_modules/node/bin/node')); } catch {}
   const candidates = [join(homedir(), '.nvm/versions/node', qualified, 'bin/node'), `/opt/homebrew/Cellar/node@24/${version}/bin/node`, ...cached];
   return candidates.find(path => {
     try { return execFileSync(path, ['-v'], { encoding: 'utf8', stdio: 'pipe' }).trim() === qualified; } catch { return false; }

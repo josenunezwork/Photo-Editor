@@ -23,7 +23,7 @@ export async function readShownProducts(root: string): Promise<ShownProducts> {
   const bytes = await batchRead(join(root, SHOWN_PRODUCTS)).catch(error => { if (missing(error)) return null; throw error; });
   if (!bytes) return {};
   let value: unknown;
-  try { value = JSON.parse(bytes.toString('utf8')); } catch { /* Refused below. */ }
+  try { value = JSON.parse(bytes.toString('utf8')); } catch {}
   const isPicture = (item: unknown) => isRecord(item) && typeof item.sourceSha256 === 'string' && typeof item.methodDigest === 'string' && Array.isArray(item.files)
     && item.files.every(file => isRecord(file) && typeof file.path === 'string' && file.path.startsWith(SHOWN_FOLDER + '/') && typeof file.sha256 === 'string');
   if (!isRecord(value) || value.schema !== SCHEMA || !isRecord(value.photos)

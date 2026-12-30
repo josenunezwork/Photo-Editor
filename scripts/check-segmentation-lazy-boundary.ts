@@ -29,7 +29,6 @@ function isUnreviewedSegmentationImplementationSource(source: string): boolean {
     && !REVIEWED_EAGER_SEGMENTATION_SOURCES.some((suffix) => source.endsWith(suffix));
 }
 
-/** The fixed SAM 3.1 runner protocol is Node-only, including in agentic artifacts. */
 function nativeSamLeaks(directory: string): string[] {
   const leaked: string[] = [];
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
@@ -44,7 +43,6 @@ function nativeSamLeaks(directory: string): string[] {
   return leaked;
 }
 
-/** Report the first forbidden or unresolved static edge, including imports through shared chunks. */
 function staticChunkViolation(
   distPath: string,
   entry: string,
@@ -79,7 +77,6 @@ function staticChunkViolation(
 }
 
 function isProjectMethodOrAskChunk(path: string): boolean {
-  // The shared marketplace directory also contains two Ask-only chunks.
   return /^(?:project-methods?|agent(?:-[^/]+)?|ask(?:-[^/]+)?|canvas-extension)-lazy\//u.test(path)
     || /^marketplace-batch-lazy\/(?:agent-ask-set|ask-set-compare)-/u.test(path);
 }
@@ -93,7 +90,6 @@ function workerMathReachesUi(distPath: string, entry: string): boolean {
   }) !== undefined;
 }
 
-/** Proves the shipped first-use root, not merely the manual-chunk source rule. */
 export function evaluateSegmentationLazyArtifact(artifactPath = dist): string[] {
   const distPath = resolve(artifactPath);
   const errors: string[] = [];

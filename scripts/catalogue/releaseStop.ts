@@ -14,7 +14,7 @@ export function sayWhenStopped(place: () => ReleasePlace | null): () => void {
   const listeners = SIGNALS.map(signal => [signal, () => {
     quiet();
     // Must use writeSync: the process exits on signal before async stderr streams flush.
-    try { writeSync(2, stopText(place())); } catch { /* Nobody reads it. */ }
+    try { writeSync(2, stopText(place())); } catch {}
     if (!process.listenerCount(signal)) process.kill(process.pid, signal);
   }] as const);
   const quiet = () => { for (const [signal, listener] of listeners) process.off(signal, listener); };

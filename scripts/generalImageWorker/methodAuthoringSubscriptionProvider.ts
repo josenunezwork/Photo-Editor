@@ -123,7 +123,7 @@ export function createCodexCliMethodAuthor(options: {
           throw new Error(result.usageLimited ? 'Codex CLI reached its usage limit.' : 'Codex CLI turn failed.');
         }
         let text = null as string | null;
-        try { text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.from(result.lastMessage)).trim(); } catch { /* Not a proposal. */ }
+        try { text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.from(result.lastMessage)).trim(); } catch {}
         return { method: parseAnswer(text), actualMicros: 0, model };
       } catch (error) {
         if (dispatched || error instanceof MethodAuthoringBeforePaidDispatch) throw error;

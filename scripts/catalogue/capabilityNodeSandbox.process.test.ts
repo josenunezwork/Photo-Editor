@@ -622,7 +622,7 @@ describe('capabilityNodeSandbox red-team bypasses and raw child-process escape s
       await new Promise<void>((r) => unixServer.close(() => r()));
       await new Promise<void>((r) => tcpServer.close(() => r()));
       udpServer.close();
-      try { rmSync(sockDir, { recursive: true, force: true }); } catch { /* best effort cleanup */ }
+      try { rmSync(sockDir, { recursive: true, force: true }); } catch {}
     }
   });
 

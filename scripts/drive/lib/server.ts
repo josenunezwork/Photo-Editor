@@ -37,9 +37,7 @@ function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
   if (child.pid === undefined) return;
   try {
     process.kill(-child.pid, signal);
-  } catch {
-    // Already gone.
-  }
+  } catch {}
 }
 
 export async function startDevServer(repoRoot: string, log: (line: string) => void = () => undefined, env: Readonly<Record<string, string>> = {}, fixedPort?: number): Promise<DevServer> {
@@ -70,9 +68,7 @@ export async function startDevServer(repoRoot: string, log: (line: string) => vo
         log(`dev server ready at ${url} (pid ${String(child.pid)})`);
         return { url, pid: child.pid!, stop };
       }
-    } catch {
-      // Not listening yet.
-    }
+    } catch {}
     await new Promise((resolve) => setTimeout(resolve, 300));
   }
   await stop();

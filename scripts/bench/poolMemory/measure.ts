@@ -108,7 +108,7 @@ try {
       const cdp = await browser.newBrowserCDPSession();
       const info = await cdp.send('SystemInfo.getProcessInfo') as { processInfo: { type: string; id: number }[] };
       const renderers = info.processInfo.filter(process => process.type === 'renderer').map(process => process.id);
-      const sampler = setInterval(() => { try { peak = Math.max(peak, rendererRssMiB(renderers)); } catch { /* sampling only */ } }, 500);
+      const sampler = setInterval(() => { try { peak = Math.max(peak, rendererRssMiB(renderers)); } catch {} }, 500);
       let outcome = null as null | { allocated: number; failed: number; done: number; received: number; errors: number; messages: string[]; gaps: number[] };
       try {
         outcome = await page.evaluate(([n, bytes, plane, hold]) => (window as unknown as {

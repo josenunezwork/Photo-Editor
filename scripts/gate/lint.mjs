@@ -59,7 +59,7 @@ export function parseOxlintRules(text) {
 export function oxlintImplemented(oxlintBin = defaultOxlintBin) {
   const r = spawnSync(oxlintBin, ['--rules', '--format', 'json'], { encoding: 'utf8' });
   let listed = [];
-  try { listed = JSON.parse(r.stdout ?? ''); } catch { /* reported below as an empty list */ }
+  try { listed = JSON.parse(r.stdout ?? ''); } catch {}
   const map = parseOxlintRules(Array.isArray(listed) ? listed.map((rule) => `${rule.scope} ${rule.value}`).join('\n') : '');
   if (map.size === 0) {
     throw new Error(`${oxlintBin} --rules listed no eslint/typescript rules (status ${String(r.status)}${r.error ? `, ${r.error.message}` : ''})`);

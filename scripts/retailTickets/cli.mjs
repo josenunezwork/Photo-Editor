@@ -55,7 +55,7 @@ async function publishMarker(dir, approval) {
             try {
                 const currentDir = await lstat(dir), currentTemp = await lstat(temp);
                 if (owned && currentDir.isDirectory() && sameFile(directory, currentDir) && sameFile(owned, currentTemp)) await unlink(temp);
-            } catch { /* The temporary link may already be gone. */ }
+            } catch {}
         }
         // Keep the inode live until cleanup so a replacement cannot reuse its identity.
         try { await handle.close(); } catch { /* The checked close or earlier failure is already reported. */ }

@@ -554,9 +554,7 @@ export async function loadSortedPhotosFromDirectory(
       try {
         const decoder = await browserDecoderPromise;
         await decoder.close();
-      } catch {
-        // Best-effort close if browser decoder startup failed or already closed.
-      }
+      } catch {}
     }
   }
   return Object.freeze(photos);
@@ -1012,9 +1010,7 @@ export async function runCapabilityAuthorCli(
     if (outAnchor) {
       try {
         await outAnchor.close();
-      } catch {
-        // Best-effort close on teardown.
-      }
+      } catch {}
     }
   }
 }

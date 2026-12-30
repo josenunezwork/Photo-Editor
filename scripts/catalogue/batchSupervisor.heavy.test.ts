@@ -209,7 +209,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  for (const pid of grandchildren) { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } }
+  for (const pid of grandchildren) { try { process.kill(pid, 'SIGKILL'); } catch {} }
   await rm(root, { recursive: true, force: true });
 });
 

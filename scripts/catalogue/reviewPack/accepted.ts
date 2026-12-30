@@ -52,7 +52,7 @@ export async function readRounds(root: string): Promise<readonly ReviewRound[]> 
   const bytes = await batchRead(path, MAX_BYTES).catch(error => { if (missing(error)) return null; throw error; });
   if (!bytes) return [];
   let value: unknown;
-  try { value = JSON.parse(bytes.toString('utf8')); } catch { /* Refused below. */ }
+  try { value = JSON.parse(bytes.toString('utf8')); } catch {}
   const files = (list: unknown) => Array.isArray(list) && list.length > 0 && list.every(file => isRecord(file) && typeof file.path === 'string' && typeof file.sha256 === 'string');
   if (!isRecord(value) || value.schema !== SCHEMA || !Array.isArray(value.rounds) || !value.rounds.every(round => isRecord(round)
     && typeof round.pack === 'string' && typeof round.at === 'string' && isRecord(round.check) && ['accepted', 'suggested', 'check-failed'].includes(String(round.effect))

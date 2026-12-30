@@ -56,7 +56,7 @@ export function ledgerTotalUsd(ledgerPath: string): number {
   let total = 0;
   for (const line of readFileSync(ledgerPath, 'utf8').split('\n')) {
     if (!line.trim()) continue;
-    try { total += num((JSON.parse(line) as Record<string, unknown>).costUsd); } catch { /* skip a torn line */ }
+    try { total += num((JSON.parse(line) as Record<string, unknown>).costUsd); } catch {}
   }
   return total;
 }

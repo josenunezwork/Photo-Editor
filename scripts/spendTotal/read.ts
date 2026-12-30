@@ -54,7 +54,7 @@ const digest = (value: string, length: number) => createHash('sha256').update(va
 
 export function spendRunKey(folderOrRunId: string): string {
   let name = folderOrRunId;
-  try { name = realpathSync(folderOrRunId); } catch { /* A run id, or a folder that is gone. */ }
+  try { name = realpathSync(folderOrRunId); } catch {}
   return digest(name, 12);
 }
 export const spendCallKey = (tool: string, ...parts: readonly (string | number)[]) => digest([tool, ...parts].join('\n'), 24);

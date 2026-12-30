@@ -148,7 +148,7 @@ export function ensureJpegTurbo(overrides = {}) {
     deps.log(PREFIX + ' built native JPEG decoder (' + deps.addonPath + ', was ' + first.reason + ')');
     return 'built';
   } catch (error) {
-    try { deps.log(PREFIX + ' skipped (' + (error instanceof Error ? error.message : String(error)) + ')'); } catch { /* never fail */ }
+    try { deps.log(PREFIX + ' skipped (' + (error instanceof Error ? error.message : String(error)) + ')'); } catch {}
     return 'error';
   }
 }

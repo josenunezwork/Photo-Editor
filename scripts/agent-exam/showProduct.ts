@@ -48,7 +48,7 @@ async function ask(picture: string, question: string): Promise<Record<string, un
     });
     const last = said.split('\n').flatMap(line => { try { const value = JSON.parse(line) as { type?: string; result?: string }; return value.type === 'result' ? [value.result ?? ''] : []; } catch { return []; } }).at(-1) ?? '';
     const found = /\{[\s\S]*\}/u.exec(last)?.[0];
-    try { if (found) return JSON.parse(found) as Record<string, unknown>; } catch { /* Asked once more. */ }
+    try { if (found) return JSON.parse(found) as Record<string, unknown>; } catch {}
   }
   return {};
 }
@@ -56,7 +56,7 @@ const text = (value: unknown) => typeof value === 'string' ? value : Array.isArr
 function gestureOf(answer: Record<string, unknown>): ShowGesture | null {
   for (const [key, flag] of [['number', '--number'], ['box', '--box'], ['add', '--add'], ['remove', '--remove']] as const) {
     const value = key === 'number' && typeof answer.number === 'number' ? String(answer.number) : text(answer[key]);
-    if (value) try { return readGesture(flag, value); } catch { /* The next one. */ }
+    if (value) try { return readGesture(flag, value); } catch {}
   }
   return null;
 }

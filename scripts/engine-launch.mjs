@@ -20,7 +20,7 @@ function main() {
   const [command, ...rest] = engineLaunchCommand(process.argv.slice(2));
   // Its own process group, so a stop request reaches the engine too: the key wrapper does not forward signals.
   const child = spawn(command, rest, { stdio: 'inherit', detached: true });
-  const forward = signal => { try { process.kill(-child.pid, signal); } catch { /* already gone */ } };
+  const forward = signal => { try { process.kill(-child.pid, signal); } catch {} };
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => forward(signal));
   child.on('error', () => { process.stderr.write('Could not start the image engine.\n'); process.exitCode = 1; });
   child.on('exit', (code, signal) => { process.exitCode = code ?? (signal ? 1 : 0); });

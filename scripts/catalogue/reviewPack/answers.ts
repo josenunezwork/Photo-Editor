@@ -37,7 +37,7 @@ function parseAnswers(bytes: Uint8Array, truths: readonly PackTruth[]): { truth:
   try {
     const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
     if (hasNoDuplicateJsonKeys(text, 4)) value = JSON.parse(text);
-  } catch { /* Refused below. */ }
+  } catch {}
   if (!isRecord(value) || value.schema !== ANSWERS_SCHEMA || typeof value.pack !== 'string' || !isRecord(value.answers)) {
     throw new Error(`The answers file is not one that 0-READ-FIRST.txt describes, or it answers an item twice. Nothing was recorded.`);
   }

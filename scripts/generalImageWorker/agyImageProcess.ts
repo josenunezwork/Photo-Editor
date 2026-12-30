@@ -198,7 +198,7 @@ async function runChild(call: Readonly<{ path: string; args: readonly string[]; 
 function refusal(stderr: string, envelope: unknown, sent: boolean, again: boolean): AgyImageFailure | null {
   const reports = [envelope];
   for (const [, report] of stderr.matchAll(/^AGY_ERROR: (\{.*\})\s*$/gm)) {
-    try { reports.push(JSON.parse(report!)); } catch { /* Not a report. */ }
+    try { reports.push(JSON.parse(report!)); } catch {}
   }
   const says = (code: number, status: string) => reports.some(report => isRecord(report) && (Number(report.error_code) === code || report.status === status));
   if (says(401, 'UNAUTHENTICATED')) return new AgyImageFailure('signed-out', sent, AGY_IMAGE_SIGNED_OUT);
@@ -249,7 +249,7 @@ export async function readAgyImageResult(conversationId: unknown, reply: string,
 function streamResult(stdout: string): unknown {
   for (const line of stdout.trimEnd().split('\n').reverse()) {
     try { const event: unknown = JSON.parse(line); if (isRecord(event) && event.event === 'result') return event.result; }
-    catch { /* Not one of agy's events. */ }
+    catch {}
   }
   return null;
 }

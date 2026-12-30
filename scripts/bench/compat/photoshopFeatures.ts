@@ -137,7 +137,7 @@ async function main(): Promise<void> {
       const ours = fromB64(result.drawn), hasPicture = own !== undefined || known.has(name);
       const inFile = hasPicture ? fromB64(result.inFile) : null;
       let judge: Uint8Array | null = null;
-      try { judge = python && !judged[name]?.error ? new Uint8Array(readFileSync(join(folder, `${name}.judge.rgba`))) : null; } catch { /* It drew nothing. */ }
+      try { judge = python && !judged[name]?.error ? new Uint8Array(readFileSync(join(folder, `${name}.judge.rgba`))) : null; } catch {}
       if (ours) writeFileSync(join(folder, `${name}.ours.rgba`), ours);
       rows.push({
         name, area: areas.get(name) ?? '', oursToFile: difference(ours, inFile), judgeToFile: difference(judge, inFile), oursToJudge: difference(ours, judge),

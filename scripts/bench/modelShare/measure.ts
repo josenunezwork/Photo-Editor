@@ -150,7 +150,7 @@ async function isnetChild(): Promise<void> {
   gc();
   const after = process.memoryUsage();
   let footprintMb = null as number | null;
-  try { footprintMb = parseFootprint(execFileSync('footprint', ['--noCategories', '-f', 'bytes', String(process.pid)], { encoding: 'utf8' })).footprintMb; } catch { /* footprint unavailable */ }
+  try { footprintMb = parseFootprint(execFileSync('footprint', ['--noCategories', '-f', 'bytes', String(process.pid)], { encoding: 'utf8' })).footprintMb; } catch {}
   model.close();
   process.stdout.write(JSON.stringify({
     rssBeforeMb: round1(before.rss / MB), rssWithSourceMb: round1(withSource.rss / MB), rssAfterMb: round1(after.rss / MB),

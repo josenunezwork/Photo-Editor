@@ -168,7 +168,7 @@ async function main(): Promise<void> {
   for (const s of [...SURFACES].reverse()) console.log(formatReport(labels[s], results[s], scores[s]) + '\n');
 
   let commit = 'unknown';
-  try { commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim(); } catch { /* not a checkout */ }
+  try { commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim(); } catch {}
   const receipt = {
     version: 1,
     commit,

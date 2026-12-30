@@ -122,7 +122,7 @@ export async function endWorkerProcesses(mark: string): Promise<void> {
     { maxBuffer: 256 * 1024 ** 2 });
   for (const line of stdout.split('\n')) {
     if (!line.includes(WORKER_MARK_ENV + '=' + mark)) continue;
-    try { process.kill(Number.parseInt(line, 10), 'SIGKILL'); } catch { /* already gone */ }
+    try { process.kill(Number.parseInt(line, 10), 'SIGKILL'); } catch {}
   }
 }
 

@@ -81,9 +81,7 @@ async function tryReclaimStaleLock(lockPath: string): Promise<void> {
   try {
     await rename(lockPath, stalePath);
     await unlink(stalePath).catch(() => undefined);
-  } catch {
-    // Another process already moved or released the lock.
-  }
+  } catch {}
 }
 
 export async function withCrossProcessFileLock<T>(

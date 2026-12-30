@@ -54,7 +54,7 @@ function alive(child: ChildProcess): boolean {
 
 function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
   if (child.pid === undefined) return;
-  try { process.kill(-child.pid, signal); } catch { /* Already gone. */ }
+  try { process.kill(-child.pid, signal); } catch {}
 }
 
 const ownedPages = new Set<ChildProcess>();
@@ -87,9 +87,7 @@ export const startViteDevServer: StartPageServer = async (port, env, log) => {
         log(`dev server (engine build) ready at ${url} (pid ${String(child.pid)})`);
         return { url, pid: child.pid!, stop };
       }
-    } catch {
-      // Not listening yet.
-    }
+    } catch {}
     await new Promise(resolvePromise => setTimeout(resolvePromise, 300));
   }
   await stop();

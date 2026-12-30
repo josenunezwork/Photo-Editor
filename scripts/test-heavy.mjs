@@ -82,7 +82,7 @@ function killTree(pid) {
   const rows = spawnSync('ps', ['-axo', 'pid=,ppid='], { encoding: 'utf8' }).stdout.trim().split('\n').map(row => row.trim().split(/\s+/).map(Number));
   const tree = [pid];
   for (const parent of tree) for (const [child, of] of rows) if (of === parent && child) tree.push(child);
-  for (const id of tree) try { process.kill(id, 'SIGKILL'); } catch { /* already gone */ }
+  for (const id of tree) try { process.kill(id, 'SIGKILL'); } catch {}
 }
 
 async function main() {

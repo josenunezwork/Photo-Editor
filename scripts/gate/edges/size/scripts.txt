@@ -1,2 +1,2 @@
-2393 scripts/check-bundle-budget.ts
+2087 scripts/check-bundle-budget.ts
 3158 scripts/local-ai-companion-plugin.ts

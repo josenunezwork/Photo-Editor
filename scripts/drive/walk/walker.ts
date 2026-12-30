@@ -59,9 +59,7 @@ async function endBrowserOn(profile: string): Promise<void> {
   for (const pid of list.split('\n').map(Number).filter((entry) => entry > 1 && entry !== process.pid)) {
     try {
       process.kill(pid, 'SIGKILL');
-    } catch {
-      // Gone by itself.
-    }
+    } catch {}
   }
 }
 

@@ -15,7 +15,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const NPM = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const NPX = process.platform === 'win32' ? 'npx.cmd' : 'npx';
-/** The base Vitest test timeout (vitest.config.ts) and the multiple a lander run gives it. */
 const BASE_TEST_TIMEOUT_MS = 30_000;
 const LANDER_TIMEOUT_SCALE = 3;
 
@@ -26,7 +25,6 @@ const offlineDirectories = [
   'studioAssets', 'studioProof', 'webDelivery',
 ].map(name => `scripts/${name}/`);
 const editorScriptTests = new Set([
-  // Tooling tests in their own folders under scripts/ (landing and saved-Look digest steps).
   'landing/evidenceIgnore.test.ts',
   'methodLocalDigest/methodLocalDigest.test.ts',
   'agent-invariant-gemini-canary.test.ts',
@@ -76,7 +74,6 @@ const hostedCheckPaths = [
   '.github/workflows/static-checks.yml', '.github/workflows/hosted-database.yml',
 ];
 
-/** One classification table drives planning and Vitest exclusions. */
 export const TEST_GROUPS = [
   {
     id: 'editor-unit', always: true,
@@ -157,7 +154,6 @@ export function excludedUnitTests(selected, files) {
     && (!selected.includes(classifyUnitTest(file)) || (exact !== null && !exact.has(file))));
 }
 
-/** The heavy tier: left out of every unit step; `npm run test:heavy` runs it (see heavySteps). */
 const HEAVY_TEST_FILE = /\.heavy\.test\.tsx?$/;
 const INFRASTRUCTURE_TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const GLOBAL_TEST_SETUP_FILES = new Set([
@@ -172,8 +168,6 @@ export function isInfrastructure(path) {
   return /^(?:package(?:-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml)$/.test(path)
     || /^(?:vite|vitest)(?:[./-])/.test(path)
     || /^scripts\/(?:gate|refresh-pins)(?:[.-]|\/)/.test(path)
-    // Global test setup and runner modules affect every test file; narrow fixtures under src/test/
-    // trigger only the tests that import them through normal dependency discovery.
     || path.startsWith('tests/runner/') || GLOBAL_TEST_SETUP_FILES.has(path)
     || /^tsconfig.*\.json$/.test(path);
 }
@@ -225,7 +219,6 @@ export function changedFiles(root = ROOT, baseRef = process.env.GATE_BASE || 'or
   return [...new Set((diff.stdout + untracked.stdout).split('\0').filter(Boolean))].sort();
 }
 
-/** Scripts the gate starts by name; the closure below adds everything they run through npm. */
 export const GATE_SCRIPT_ROOTS = ['gate', 'gate:full', 'verify'];
 
 /** Script names a source text runs through npm, as a command line or as spawn arguments.
@@ -283,7 +276,6 @@ export function manifestChange(before, after, references, readSource) {
   const oldScripts = isRecord(old.scripts) ? old.scripts : {};
   const nextScripts = isRecord(next.scripts) ? next.scripts : {};
   const seeds = [...GATE_SCRIPT_ROOTS, ...references];
-  // Either side's wiring counts: a script the base reached and the edit detached still changed what ran.
   const invoked = new Set([...scriptClosure(oldScripts, seeds, readSource), ...scriptClosure(nextScripts, seeds, readSource)]);
   const edited = [...new Set([...Object.keys(oldScripts), ...Object.keys(nextScripts)])].sort()
     .filter(name => oldScripts[name] !== nextScripts[name]);
@@ -331,7 +323,6 @@ export function packageManifestChange(root = ROOT, baseRef = process.env.GATE_BA
 
 /** @param {string[] | null} changed @param {string[]} paths @param {Set<string>} [dependencies] */
 function groupTrigger(changed, paths, dependencies) {
-  // The working-set pin changes after source edits independently of the offline pipelines beside it.
   return changed?.find(file => file !== 'scripts/featureProjects/workingSet/editor-source.json'
     && (paths.some(path => matches(file, path)) || dependencies?.has(file)));
 }
@@ -381,7 +372,6 @@ export function competingJobs(output, pid) {
   });
 }
 
-/** These contracts read repositories, runtime boundaries or GPU output outside ordinary imports. */
 export const UNIT_GUARDS = [
   ['scripts/refresh-pins.test.ts', 'Protect deterministic pin refresh and read-only checks.'],
   ['scripts/gate-unit-shards.test.ts', 'Protect exact shard unions, sizing, pool routing and completed reports.'],
@@ -418,7 +408,6 @@ export const UNIT_GUARDS = [
   ['src/lib/automation/generalImage/methodLocalCatalogClosure.test.ts', 'Keep Method and catalogue saved-Look closures covered by LOCAL_METHOD_IMPLEMENTATION_FILES.'],
 ];
 
-// Broad patches use the complete corpus before paying dependency-discovery cost.
 export const MAX_CHANGED_FILES = 1200;
 
 /** @param {{ full?: boolean }} options @param {string[] | null} changed
@@ -431,7 +420,6 @@ export function unitFallback(options, changed, manifest) {
   if (infrastructure) return `shared test infrastructure changed: ${infrastructure === 'package.json' && manifest ? manifest : infrastructure}`;
   if (changed.some(path => path.startsWith('public/'))) return 'public assets or browser policy changed';
   if (changed.some(path => path.startsWith('src/') && !/\.(?:[cm]?[jt]sx?|css|glsl)$/.test(path))) return 'non-module source assets changed';
-  // Retained evidence under .artifacts/ is never imported or served; thousands of untracked receipts there are not a large change.
   const counted = changed.filter(path => !path.startsWith('.artifacts/'));
   if (counted.length > MAX_CHANGED_FILES) return `${counted.length} changed files exceed ${MAX_CHANGED_FILES}`;
   return null;
@@ -440,8 +428,6 @@ export function unitFallback(options, changed, manifest) {
 /** @param {number} selected @param {number} total */
 export const relatedCoversCorpus = (selected, total) => selected >= total * 0.9;
 
-/** Tests of the gate's own selectors and checks: a hole in one lets other changes land unproven, so every landing runs
- * all of them (about 5 s) and a new one needs no entry in UNIT_GUARDS. */
 const GATE_TESTS = 'scripts/gate/';
 
 /** @param {string[]} related @param {string[]} all @param {readonly string[]} [changed] */
@@ -562,15 +548,12 @@ export function pinCheckArgs(env = process.env) {
   return ['run', 'pins', '--', '--check', ...(only ? ['--only', only] : [])];
 }
 
-/** The bundle check. */
 export function bundleBudgetArgs() {
   return ['vite-node', 'scripts/check-bundle-budget.ts'];
 }
 
-/** What the production build and the checks that read it take from the repository, besides what their scripts import. */
 const ARTIFACT_INPUTS = /^(?:(?:src|public|native)\/|(?:index\.html|\.env[^/]*|\.npmrc|\.browserslistrc|[\w.-]+\.config\.[cm]?[jt]s|tsconfig[^/]*\.json|package(?:-lock)?\.json)$)/;
 const ARTIFACT_SCRIPTS = ['vite.config.ts', 'scripts/gate/build.mjs', 'scripts/check-bundle-budget.ts', 'scripts/check-chunk-evaluation.ts', 'scripts/inspect-client-privacy-dist.ts'];
-/** The gate steps that make or read the production build. */
 export const ARTIFACT_STEPS = ['build', 'privacy-inspection', 'bundle-budget', 'chunk-evaluation'];
 
 /** Every file the production build or a check that reads it can reach: a read of all of src/. @param {string} [root] */
@@ -594,7 +577,6 @@ export function artifactReason(options, changed, root = ROOT, imports = () => ar
   return trigger ? `changed: ${trigger}` : null;
 }
 
-/** The package `build` scripts that are exactly `tsc -b` followed by a plain Vite build; see staticSteps. */
 export const VITE_PACKAGE_BUILDS = new Set(['tsc -b && vite build', 'tsc -b && node node_modules/vite/bin/vite.js build', 'node scripts/gate/typecheck.mjs app && node node_modules/vite/bin/vite.js build', `node scripts/gate/typecheck.mjs app && node ${BUILD_HEAP_FLAG} node_modules/vite/bin/vite.js build`]);
 
 /** Keep verify intact; expose each check with the selected landing scope.
@@ -608,25 +590,18 @@ export function staticSteps(options = { full: true }, scripts = JSON.parse(readF
     if (!match) throw new Error(`Unsupported verify step: ${command}`);
     return match[1];
   });
-  // The package build is `tsc -b` then Vite (VITE_PACKAGE_BUILDS: the bare `vite` bin, or Vite's own entry run by node);
-  // tsconfig.json covers src (typecheck) and vite.config.ts (typecheck:scripts), so when both run first the gate
-  // builds with Vite alone (about 42 s less per landing). Any other build script keeps `npm run build`.
   const viteOnly = VITE_PACKAGE_BUILDS.has(scripts.build) && ['typecheck', 'typecheck:scripts'].every(name => names.indexOf(name) >= 0 && names.indexOf(name) < names.indexOf('build'));
   return names.map((/** @type {string} */ name) => ({ name,
     ...(name === 'build' && viteOnly ? { command: process.execPath, args: ['scripts/gate/build.mjs'] }
       : { command: NPM, args: ['run', name, ...(name === 'docs:check' && !options.full ? ['--', '--landing'] : [])] }),
     env: name === 'docs:check' ? { GATE_SCOPE: options.full ? 'full' : 'scoped' } : {},
-    // Source checks give the same verdict on a rerun; only the build (memory, workers) can fail transiently.
     ...(name === 'build' ? {} : { deterministic: true }),
-    // `tsc -b` shared an incremental cache with typecheck; the Vite-only build writes none and starts at once.
     ...(options.parallel && name === 'build' ? { after: viteOnly ? [] : ['typecheck'] } : { serialGroup: 'static' }) }))
     .filter((/** @type {{name: string}} */ step) => step.name !== 'hosted:check' || options.full || options.hosted)
     .filter((/** @type {{name: string}} */ step) => step.name !== 'build' || options.full || options.artifact !== false);
 }
 
-/** Paths whose change selects the desktop step: the shell itself and the host contract its bridge implements. */
 export const DESKTOP_TRIGGER_PATHS = ['desktop/', 'src/lib/platform/host/'];
-/** Shown when `desktop/node_modules` is missing, so the red verdict names the fix. */
 export const DESKTOP_INSTALL_HINT = 'desktop/node_modules is missing. Install it with: cp -cR ~/.gimpshop-tools/cache/desktop_node_modules/<hash>/node_modules desktop/node_modules'
   + ' (the hash is the one folder in that cache), or ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --prefix desktop';
 
@@ -658,9 +633,7 @@ export function desktopSteps(options, changed, root = ROOT, env = process.env) {
   ] };
 }
 
-/** What the agentic build and its two checks read outside src/; the scripts these import count too (importedFiles). */
 const AGENTIC_SCRIPTS = ['vite.config.ts', 'scripts/check-chunk-evaluation.ts', 'scripts/inspect-client-privacy-dist.ts'];
-/** Files under src/ that no build reads unless a source imports them (agenticReason looks). Fixtures always count. */
 const NOT_BUILT_ALONE = /^src\/.*\.(?:md|snap|(?:test|spec)\.[cm]?[jt]sx?)$/;
 
 /** Every file the agentic build or its checks can reach: a read of all of src/. @param {string} [root] */
@@ -688,7 +661,6 @@ export function agenticReason(options, changed, root = ROOT, imports = () => age
 }
 
 const AGENTIC_DIST = '.tmp/gate-agentic';
-/** Reads an artifact already built; which policy it holds it to comes from the same VITE_ flags the build had. */
 const PRIVACY_INSPECTION = ['vite-node', '--script', 'scripts/inspect-client-privacy-dist.ts'];
 
 /** The agentic build (the desktop app's) with its static import-cycle check and privacy inspection. The web build's checks say nothing about it:
@@ -703,8 +675,6 @@ export function agenticSteps(options, changed, root = ROOT, imports = undefined)
   if (options.only) return { lines: [], steps: [] };
   const reason = agenticReason(options, changed, root, imports);
   if (!reason) return { lines: ['SKIP agentic: no changed file reaches the agentic build or its checks'], steps: [] };
-  // Vite runs vite.config.ts's closing hook in the check too, so every step names the same folder and mode.
-  // The build reuses minified chunks like gate/build.mjs does: the emitted bytes are the same, and it takes 34-52 s for 59.
   const env = { VITE_AGENTIC_BUILD: 'true', VITE_HOSTED_ACCESS_ENABLED: '', GIMPSHOP_BUILD_OUT_DIR: AGENTIC_DIST };
   return { lines: [`SELECT agentic: ${reason}`], steps: [
     { name: 'agentic:build', command: process.execPath, args: [BUILD_HEAP_FLAG, viteBin(root, 'vite') ?? 'node_modules/vite/bin/vite.js', 'build'], env: { GIMPSHOP_BUILD_CACHE: process.env.GIMPSHOP_BUILD_CACHE ?? '1', ...env }, needsBuild: true, after: ['build'], serialGroup: 'agentic' },
@@ -794,7 +764,7 @@ function executeStep(step, signal) {
       output += chunk.toString();
     };
     const cancel = () => {
-      for (const pid of [...descendants(child.pid ?? -1), child.pid ?? -1]) { try { process.kill(pid, 'SIGTERM'); } catch { /* already gone */ } }
+      for (const pid of [...descendants(child.pid ?? -1), child.pid ?? -1]) { try { process.kill(pid, 'SIGTERM'); } catch {} }
     };
     if (signal?.aborted) cancel();
     signal?.addEventListener('abort', cancel, { once: true });
@@ -905,8 +875,6 @@ export function narrowRetry(step, _output, root = ROOT) {
     const failed = failedUnitFiles(step.unitReport, step.unitFiles, root);
     if (!failed) return step;
     const unitReport = step.unitReport.replace(/\.json$/, '.rerun.json');
-    // The rerun runs after every shard has finished, one failed file per Vitest child, so a file that failed under
-    // load is judged with nothing else of the gate beside it. Every file still has to pass; nothing is skipped.
     return { ...step, args: step.args.map(arg => arg.startsWith('--outputFile=') ? `--outputFile=${unitReport}` : arg),
       env: { ...step.env, GATE_UNIT_FILES: JSON.stringify(failed) }, unitFiles: failed, unitReport,
       unitChunks: failed.map(file => [file]), narrowed: `${failed.length} failed file(s), one at a time` };
@@ -1032,7 +1000,6 @@ export async function runSteps(steps, failFast, execute = executeStep, narrow = 
       const retry = settle(await run(narrow(member, outputs.get(member.name) ?? ''), true));
       completed.set(member.name, { ...retry, seconds: prior.seconds + retry.seconds });
     }
-    // A build recovered in isolation releases its previously skipped consumers, also in isolation.
     if (!stoppedBy && !buildFailed([...results, ...completed.values()])) for (const member of batch) {
       if (!skipped.includes(member.name) || ownBuildMissing(member, [...results, ...completed.values()])) continue;
       skipped.splice(skipped.indexOf(member.name), 1);
@@ -1098,7 +1065,6 @@ export async function main(argv = process.argv.slice(2)) {
   for (const line of desktop.lines) console.log(line);
   const agentic = agenticSteps(options, changed);
   for (const line of agentic.lines) console.log(line);
-  // The agentic steps start after the web build, so a change that selects them needs it too.
   const artifact = options.only ? null : artifactReason(options, changed) ?? (agentic.steps.length ? 'the agentic steps follow it' : null);
   if (!options.only) console.log(artifact ? `SELECT ${ARTIFACT_STEPS.join(', ')}: ${artifact}` : `SKIP ${ARTIFACT_STEPS.join(', ')}: no changed file reaches the production build or its checks`);
   const stopOnRed = stopsOnRed(options);
@@ -1128,8 +1094,6 @@ export async function main(argv = process.argv.slice(2)) {
   mkdirSync(artifactRoot, { recursive: true });
   const reportRoot = mkdtempSync(resolve(artifactRoot, 'run-'));
   const hosted = Boolean(fallback || needsHostedCheck(changed));
-  // Discovery (the related `vitest list --changed` takes 50-70 s) runs beside typecheck and build on a host that
-  // shards units; fail-fast and the serial route keep discovering first.
   const overlapDiscovery = capacity.parallel && !options.failFast && !options.only;
   const checks = options.only ? [] : staticSteps({ full: options.full, hosted, parallel: true, artifact: artifact !== null });
   const unitEnvironment = {
@@ -1157,13 +1121,12 @@ export async function main(argv = process.argv.slice(2)) {
       const listRelated = related && Boolean(changed?.length);
       const listing = unitGroupsSelected.length ? discoverUnitInventoryAsync(unitGroupsSelected) : Promise.resolve(null);
       const relatedListing = listRelated ? discoverUnitInventoryAsync(['editor-unit'], process.env.GATE_BASE || 'origin/main') : Promise.resolve([]);
-      relatedListing.catch(() => undefined); // reported where it is awaited, after the full listing is kept
+      relatedListing.catch(() => undefined);
       const discovered = await listing;
       if (discovered) { if (!discovered.length) throw new Error('Empty unit discovery for selected groups.'); inventory = discovered; allUnits = [...new Set(inventory.map(row => row.file))].sort(); }
       selectedUnits = allUnits;
       if (related) {
         const relatedEditor = [...new Set((await relatedListing).map(row => row.file))];
-        // Script groups follow their own reference graph instead of running every engine-worker and pipeline test.
         const nonEditor = allUnits.filter(file => classifyUnitTest(file) !== 'editor-unit' && scriptPlan.selected.has(file));
         selectedUnits = selectUnitFiles([...relatedEditor, ...nonEditor], allUnits, changed ?? []);
       }
@@ -1193,9 +1156,6 @@ export async function main(argv = process.argv.slice(2)) {
       args: ['run', 'test:parallel', '--', ...unitReportArgs(resolve(reportRoot, `${shard.id}.json`))],
       env: { ...unitEnvironment, GATE_UNIT_FILES: JSON.stringify(shard.files) },
       unitFiles: shard.files, unitReport: resolve(reportRoot, `${shard.id}.json`),
-      // The browsers shard waits only for chunk evaluation's browser, not for the CPU-only process shards. One
-      // unsharded command keeps the serial route: after the checks and the artifact checks. A late process
-      // controller waits for the source shard it replaces (planProcessShards).
       after: options.only ? shardStepAfter(shard) : !sharded ? (parallelUnits ? buildNames : [checks.at(-1)?.name ?? '']) : shard.browser && artifact ? ['chunk-evaluation'] : shardStepAfter(shard),
       browser: shard.browser && sharded,
     }));

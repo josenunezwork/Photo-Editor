@@ -818,9 +818,7 @@ async function main() {
               results[idx] = cached;
               continue;
             }
-          } catch {
-            // Cache miss -> call live subscription reviewer.
-          }
+          } catch {}
 
           if (liveCallsMade >= maxCalls) {
             throw new Error(`Hard subscription call cap reached (${maxCalls}).`);

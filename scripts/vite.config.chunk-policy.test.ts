@@ -1673,7 +1673,7 @@ function resolveSourceImports(path: string, specifiers: readonly string[]): stri
       : specifier.startsWith('.') ? resolve(process.cwd(), path, '..', specifier) : undefined;
     if (base === undefined || specifier.includes('?') || /\.(?:css|jpg|png|svg|webp)$/u.test(specifier)) return [];
     for (const candidate of [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`]) {
-      try { readFileSync(candidate); return [relative(process.cwd(), candidate)]; } catch { /* next */ }
+      try { readFileSync(candidate); return [relative(process.cwd(), candidate)]; } catch {}
     }
     throw new Error(`Cannot resolve ${specifier} from ${path}.`);
   });

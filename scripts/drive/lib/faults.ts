@@ -61,7 +61,7 @@ function fillStorage(on: boolean): void {
       const error = full();
       for (const target of [request, request.transaction!]) Object.defineProperty(target, 'error', { configurable: true, get: () => error });
       request.dispatchEvent(new Event('error', { bubbles: true, cancelable: true }));
-      try { request.transaction!.abort(); } catch { /* aborted */ }
+      try { request.transaction!.abort(); } catch {}
     }, { once: true });
     return request;
   };

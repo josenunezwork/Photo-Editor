@@ -60,7 +60,7 @@ async function holdsRun(root: string, input: string): Promise<boolean> {
   const names = (await readdir(root)).filter(name => ![LOCKS, PENDING, '.DS_Store'].includes(name));
   if (names.includes(BINDING)) {
     let binding: unknown;
-    try { binding = JSON.parse((await batchRead(join(root, BINDING))).toString('utf8')); } catch { /* refused below */ }
+    try { binding = JSON.parse((await batchRead(join(root, BINDING))).toString('utf8')); } catch {}
     if (!isRecord(binding) || binding.schema !== 'local-method-journal-v1') throw refuse('a run.json that no method run made');
     if (binding.input !== input) throw refuse('a run of a different photo folder');
     return true;
@@ -166,7 +166,7 @@ async function openContinuation(root: string, options: MethodContinueOptions, lo
         try {
           const receipt: unknown = JSON.parse(new TextDecoder().decode(reports.get('receipt.json')));
           if (isRecord(receipt) && Array.isArray(receipt.rows)) receiptRows = receipt.rows as MethodRunRow[];
-        } catch { /* The full path writes a new one. */ }
+        } catch {}
       }
       return { previous, reports, receiptRows };
     },

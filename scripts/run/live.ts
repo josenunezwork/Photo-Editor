@@ -156,7 +156,7 @@ export class LiveRun {
   };
 
   private readonly onExit = (): void => {
-    if (this.file) try { writeFileSync(this.file.path, this.text()); } catch { /* The folder is gone. */ }
+    if (this.file) try { writeFileSync(this.file.path, this.text()); } catch {}
   };
 }
 

@@ -61,7 +61,6 @@ export async function appendCiStatusSummary(
   await appendFile(summaryPath, formatCiStatusSummaryV1(notice), 'utf8');
 }
 
-/** Each recorded canary, with the exact argv its closed grammar requires. */
 export const REPLAY_CANARIES_V1 = Object.freeze([
   Object.freeze({
     args: Object.freeze(['--live', '--allow-remote-content', '--max-provider-dispatches=2']),
@@ -104,7 +103,6 @@ export interface ReplayRunnerReportV1 {
 }
 
 export interface ReplayRunnerDependenciesV1 {
-  /** Runs one canary in replay and reports its exit code and stdout. */
   readonly runCanary: (
     script: string,
     args: readonly string[],
@@ -160,8 +158,6 @@ export async function runCassetteReplayCanaries(
     const scoped = await dependencies.readCorpus(
       `${dependencies.corpusRoot}/${canary.id}`,
     );
-    // A canary with no recording of its own is not a failure; the corpus is
-    // seeded canary by canary, so an unrecorded one is simply not yet covered.
     if (scoped.cassettes.length === 0) continue;
     const { exitCode, stdout } = await dependencies.runCanary(canary.script, canary.args);
     outcomes.push({ cassettes: scoped.cassettes.length, exitCode, id: canary.id, stdout });

@@ -35,7 +35,7 @@ function engineCall(port: number, origin: string, path: string, bearer: string |
       let data = '';
       response.setEncoding('utf8').on('data', (chunk: string) => { data += chunk; }).on('end', () => {
         let parsed: Record<string, unknown> = {};
-        try { parsed = data ? JSON.parse(data) as Record<string, unknown> : {}; } catch { /* Not JSON. */ }
+        try { parsed = data ? JSON.parse(data) as Record<string, unknown> : {}; } catch {}
         resolvePromise({ status: response.statusCode ?? 0, body: parsed });
       });
     });

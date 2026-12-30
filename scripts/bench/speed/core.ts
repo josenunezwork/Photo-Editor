@@ -33,7 +33,6 @@ export type ThrottleProfile = 'none' | 'adr0162';
 
 export const BENCH_VIEWPORT = { width: 1440, height: 900 } as const;
 
-/** ADR 0162 profile (b): 4x CPU, 20 Mbps down / 5 Mbps up / 40 ms RTT, 1440x900 viewport. */
 export const ADR0162_PROFILE = {
   viewport: BENCH_VIEWPORT,
   cpuRate: 4,
@@ -538,9 +537,7 @@ export function shortenLocation(url: string, rootDir: string): string {
   if (path.startsWith('file://')) {
     try {
       path = decodeURIComponent(new URL(path).pathname);
-    } catch {
-      // keep the raw url
-    }
+    } catch {}
   }
   const root = rootDir.endsWith('/') ? rootDir : rootDir + '/';
   if (rootDir && path.startsWith(root)) return path.slice(root.length);
@@ -549,9 +546,7 @@ export function shortenLocation(url: string, rootDir: string): string {
   try {
     const parsed = new URL(path);
     if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return parsed.pathname.replace(/^\//u, '');
-  } catch {
-    // not a URL
-  }
+  } catch {}
   return path;
 }
 

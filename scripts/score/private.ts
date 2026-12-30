@@ -96,9 +96,7 @@ async function ensurePrivatePage(page: Page): Promise<{ count: number }> {
       try {
         const parsed = new URL(req.url());
         if (parsed.protocol.startsWith('http') && parsed.origin !== origin) tracker!.count += 1;
-      } catch {
-        // Ignore non-URL requests (data:, blob:).
-      }
+      } catch {}
     });
   }
   const hasApi = await page.evaluate(() => Boolean((window as PrivateWindow).privateScore));

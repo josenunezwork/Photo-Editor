@@ -381,7 +381,7 @@ async function sourceLineOf(owner: SampleOwner): Promise<string> {
   try {
     const line = declarationLine(await readFile(join(REPO_ROOT, owner.file), 'utf8'), owner.functionName);
     if (line !== null) return `${owner.file}:${String(line)}`;
-  } catch { /* fall through */ }
+  } catch {}
   return `${owner.file}:${String(owner.transformedLine ?? 0)} (transformed line)`;
 }
 

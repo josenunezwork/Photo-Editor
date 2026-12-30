@@ -57,7 +57,7 @@ export async function recordSpend(logPath: string | null, input: SpendRecordInpu
     const kept = await append(failedSpendLog(logPath), entry).then(() => true, () => false);
     // process.stderr.write can throw on a closed terminal; swallow errors because callers sit between a budget hold and its paid call.
     try { process.stderr.write(`SPEND RECORDING FAILED (${error instanceof Error && 'code' in error ? String(error.code) : 'unknown error'}): ${entry.tool} ${entry.event} $${(entry.micros / 1_000_000).toFixed(6)}. `
-      + (kept ? 'The line was kept in the fallback record.\n' : 'The spend total will be short by this amount.\n')); } catch { /* Nowhere left to say it. */ }
+      + (kept ? 'The line was kept in the fallback record.\n' : 'The spend total will be short by this amount.\n')); } catch {}
   } finally {
     if (held) await releaseLoopbackLock(held).catch(() => undefined);
   }

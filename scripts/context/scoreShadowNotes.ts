@@ -99,7 +99,7 @@ export function run(argv: readonly string[], out: (line: string) => void = conso
     if (real(jsonPath) === real(path) || sameInode()) { out('Refusing to overwrite the source dump: --json must name a different file.'); return 2; }
   }
   let dump: unknown = null;
-  try { dump = JSON.parse(readFileSync(path, 'utf8')); } catch { /* scored as malformed below */ }
+  try { dump = JSON.parse(readFileSync(path, 'utf8')); } catch {}
   const report = scoreDump(dump);
   out(formatTable(report));
   if (jsonPath) writeFileSync(jsonPath, `${JSON.stringify(report, null, 2)}\n`);

@@ -104,7 +104,7 @@ function parseText(text: string): { ok: true; value: unknown } | { ok: false } {
   const trimmed = text.trim();
   const fenced = /^```(?:json)?\s*\n([\s\S]*?)\n```$/u.exec(trimmed);
   for (const candidate of fenced ? [trimmed, fenced[1]!] : [trimmed]) {
-    try { return { ok: true, value: JSON.parse(candidate) }; } catch { /* next */ }
+    try { return { ok: true, value: JSON.parse(candidate) }; } catch {}
   }
   return { ok: false };
 }
@@ -550,7 +550,7 @@ function readDocument(text: string, name: string, rel: string, collector: Collec
   for (const line of text.split('\n')) {
     const trimmed = line.trim();
     if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) continue;
-    try { collector.walk(JSON.parse(trimmed), rel); any = true; } catch { /* not a JSON line */ }
+    try { collector.walk(JSON.parse(trimmed), rel); any = true; } catch {}
   }
   if (!any) collector.totals.documents.unparsable += 1;
 }

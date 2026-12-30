@@ -480,9 +480,7 @@ async function readRunRecords(subDir: string): Promise<EvalTaskRunRecord[]> {
   for (const name of names) {
     try {
       records.push(JSON.parse(await readFile(join(runsDir, name), 'utf8')) as EvalTaskRunRecord);
-    } catch {
-      // Ignore corrupt partial record.
-    }
+    } catch {}
   }
   return records;
 }
@@ -505,9 +503,7 @@ export async function buildMatrixComparisonReport(options: {
         if (typeof quotaData.reason === 'string' && quotaData.reason.trim()) {
           effectiveConfig = Object.freeze({ ...config, blockedReason: quotaData.reason.trim() });
         }
-      } catch {
-        // No quota-blocked marker recorded for this config.
-      }
+      } catch {}
     }
     configRows.push(aggregateConfigMetrics({
       config: effectiveConfig,
@@ -693,14 +689,14 @@ async function main(): Promise<void> {
   const handleSignal = (sig: NodeJS.Signals) => {
     if (shutdownSignal !== null) {
       if (activeChild && activeChild.exitCode === null) {
-        try { activeChild.kill('SIGKILL'); } catch { /* Already exited. */ }
+        try { activeChild.kill('SIGKILL'); } catch {}
       }
       process.exit(sig === 'SIGINT' ? 130 : 143);
     }
     shutdownSignal = sig;
     process.stderr.write(`\n[matrix] Received ${sig}; forwarding to active eval run and stopping...\n`);
     if (activeChild && activeChild.exitCode === null) {
-      try { activeChild.kill(sig); } catch { /* Already exited. */ }
+      try { activeChild.kill(sig); } catch {}
     }
   };
   const onSigint = () => handleSignal('SIGINT');

@@ -214,9 +214,7 @@ export async function listHighResStorePhotos(storesRoot = DEFAULT_DEV_STORES_ROO
       const safe = await resolveSafeDevPhotoPath(path);
       const img = await readImageRgba(safe);
       if (img.width * img.height >= minPixels) valid.push(safe);
-    } catch {
-      // Skip unavailable store fixtures cleanly.
-    }
+    } catch {}
   }
   return valid;
 }
