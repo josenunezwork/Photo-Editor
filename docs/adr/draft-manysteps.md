@@ -18,5 +18,9 @@ one step went wrong, all of it was written anew, from the photo; and a step that
   squeezed, covered or altered when it was laid out. What was taken away or cut out in one step cannot be worked on a second time in a later one.
 - **When a goal of an early step does not hold in the end, the work goes back to before it, once.** The better of both ends is given. A
   remark on an edge does not send it back: on a first try that cost three times the price for a fault that was none.
+- **The writer of a later step may choose to go back itself**: when a saved picture is plainly bad it says so instead of laying things around
+  it, once. It is the first step that the model chooses and not our code.
+- **An outline drawn by hand comes last.** All later steps stand on the first cut-out. After a refused cut the writer is asked for one more, with
+  words that leave out the part that failed (a cord, a reflection), before a crude outline of its own is taken.
 - **An end that is not whole is given as that**: how many steps are done, which one is not and why, with the best state kept. The same wish
   again goes on from there. A record of another wish, or of a photo that was replaced under its name, is not used.
