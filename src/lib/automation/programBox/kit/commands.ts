@@ -16,7 +16,7 @@ import { known, photoTools } from './photoTools';
 import { clear } from './clear';
 import { recolor } from './recolor';
 import { arrange as arrangeSet, shadow, stand, tallest, type ArrangeOptions, type Named } from './setting';
-import { noSlip } from './slips';
+import { isTable, noSlip } from './slips';
 import { standingSignsOf } from './standing';
 import { straight } from './straight';
 import { traced } from './traced';
@@ -173,6 +173,8 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     if (say.length > 2000) throw new Error('say is one or two sentences, 2000 letters at most. Longer lists go into a file: saveFile(text, name).');
     const plain = JSON.stringify(value) ?? 'null';
     if (plain.length > 100_000) throw new Error('value is too large. Put it into a file: saveFile(text, name).');
+    // The person reads what is said and gets files; a table in `value` would reach nobody.
+    if (did === 'done' && folder.results.length === 0 && typeof value === 'string' && isTable(value)) throw new Error('value holds a table, and no file was saved: nobody would get it. Save it with saveFile(text, "name.csv") and say what it is.');
     sound(say, 'say');
     sound(plain, 'value');
     said = { did, say, value: JSON.parse(plain) as unknown };
@@ -198,7 +200,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     said: () => { checkNames(folder); return said; },
     names: {
       showGiven: (how?: { each?: boolean }) => showGiven(tools, how), showCameOut: (rows: readonly CameOutRow[], folders?: readonly FolderRow[]) => showCameOut(tools, rows, folders),
-      files: Object.freeze([...folder.names]), console: Object.freeze({ log: print, info: print, warn: print, error: print, debug: print }),
+      files: Object.freeze(Object.assign([...folder.names], { photos: Object.freeze(folder.names.filter((name) => PICTURE.test(name))) })), console: Object.freeze({ log: print, info: print, warn: print, error: print, debug: print }),
       fileFacts: (path: string) => awaited(fileFacts(path), 'fileFacts'),
       openFile: (path?: string) => awaited(openFile(path), 'openFile'), readPicture: (path: string) => awaited(readPicture(path), 'readPicture'), readText: (path: string) => awaited(readText(path), 'readText'),
       newFile, savePicture, saveFile, rename, answer, words, fill, resize, turn: turnTo, row, widen, doubles: (paths?: readonly string[]) => awaited(doubles(paths), 'doubles'), shadow, stand, tallest, newGround: (photo: Picture, things: Named | readonly Named[], color: string, how?: GroundOptions) => newGround(newFile, photo, things, color, how), traced, straight, recolor, clear, inLight, learnLook, withLook, ...(folder.ask ? photoTools(folder.ask, awaited) : {}), ...own,

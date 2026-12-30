@@ -53,5 +53,8 @@ it('sees a list that was taken for a photo', () => {
   expect(listsAsPhotos(given, answer, [move('a.jpg'), move('names.csv')])).toHaveLength(1);
   expect(listsAsPhotos(given, { ...answer, value: ['b.jpg', 'names.csv'] }, [])).toHaveLength(1);
   expect(listsAsPhotos(given, { ...answer, value: ['b.jpg'] }, [move('a.jpg')])).toEqual([]);
+  expect(listsAsPhotos(given, { ...answer, value: 'b.jpg, names.csv' }, [])).toHaveLength(1);
+  expect(listsAsPhotos(given, { ...answer, say: 'These kept their names: b.jpg, names.csv.' }, [])).toHaveLength(1);
+  expect(listsAsPhotos(given, { ...answer, say: 'I named a.jpg by names.csv, and b.jpg is not in it.', value: 'b.jpg' }, [])).toEqual([]);
   expect(listsAsPhotos(given, answer, [move('names.csv')])).toEqual([]);
 });

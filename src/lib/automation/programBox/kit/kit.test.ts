@@ -426,3 +426,15 @@ it('lets no slip of a program reach words, a name or a file, unless the files sa
   own.saveFile(await own.readText('sizes.csv'), 'again.csv');
   expect(() => { own.answer({ say: 'One size is NaN.' }); }).not.toThrow();
 });
+
+it('takes no table for the bare answer: it has to be a file that the person gets', () => {
+  const table = 'article,view\n201,back\n204,detail', { saveFile } = kit as Names & { saveFile(text: string, name: string): void };
+  expect(() => { kit.answer({ say: 'Two photos are missing.', value: table }); }).toThrow(/no file was saved/u);
+  saveFile(table, 'missing.csv');
+  expect(() => { kit.answer({ say: 'Two photos are missing.', value: table }); }).not.toThrow();
+});
+
+it('gives the photos alone, too, without the lists and the Photoshop files', () => {
+  const { files } = makeCommands({ ...folder, names: ['a.psd', 'b.jpg', 'list.csv', 'c/d.PNG'] }).names as unknown as { files: readonly string[] & { photos: readonly string[] } };
+  expect([[...files], [...files.photos], JSON.stringify(files)]).toEqual([['a.psd', 'b.jpg', 'list.csv', 'c/d.PNG'], ['b.jpg', 'c/d.PNG'], '["a.psd","b.jpg","list.csv","c/d.PNG"]']);
+});

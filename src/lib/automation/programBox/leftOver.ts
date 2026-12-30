@@ -23,12 +23,19 @@ export function leftOverIn(list: { readonly name: string; readonly text: string 
   return left.length === 0 ? null : `${countNoun(photos.length, 'photo')} got no name from ${oneLine(list.name)} (${namesOf(photos, 12)}), and ${countNoun(left.length, 'row')} of it went to no photo (${left.slice(0, 12).join(' | ')}${left.length > 12 ? ` and ${(left.length - 12).toString()} more` : ''}). Does one belong to the other? The list may write a number or a thing in another way, and what is left on both sides often fits.`;
 }
 
+const namesIn = (text: string): string[] => text.split(/\s*(?:[,;\n]|\band\b)\s*/u).map((one) => one.replace(/^[\s“"']+|[\s”"'.]+$/gu, '')).filter(Boolean);
+/** In a row with a photo, “a.jpg, list.csv”; “by list.csv” is only where it was looked up. */
+function standsAmong(list: string, say: string, given: readonly string[]): boolean {
+  const told = namesIn(say);
+  return told.some((one, at) => one === list && [told[at - 1], told[at + 1]].some((beside) => beside !== undefined && given.some((name) => isPicture(name) && (beside.endsWith(name) || beside.startsWith(name)))));
+}
+
 /** `files` holds the lists, too, and a program that takes all of them for photos renames the list, or names it among the photos. */
 export function listsAsPhotos(given: readonly string[], answer: ProgramBoxAnswer | null, results: readonly ProgramBoxResult[]): string[] {
-  const lists = given.filter(isList), moved = results.flatMap((one) => (one.kind === 'move' ? [one.from] : [])), told = Array.isArray(answer?.value) ? answer.value.filter((one): one is string => typeof one === 'string') : [];
-  const among = (names: readonly string[]): string[] => (names.some((name) => isPicture(name)) ? lists.filter((name) => names.includes(name)) : []), sorted = among(moved), named = among(told);
+  const lists = given.filter(isList), moved = results.flatMap((one) => (one.kind === 'move' ? [one.from] : [])), bare = answer?.value, told = Array.isArray(bare) ? bare.filter((one): one is string => typeof one === 'string') : typeof bare === 'string' ? namesIn(bare) : [];
+  const among = (names: readonly string[]): string[] => (names.some((name) => isPicture(name)) ? lists.filter((name) => names.includes(name)) : []), sorted = among(moved), named = [...new Set([...among(told), ...lists.filter((name) => standsAmong(name, answer?.say ?? '', given))])];
   return [
-    ...(sorted.length ? [`${namesOf(sorted)} got a new name or place together with the photos, and is no photo. Unless they asked for that, leave out of \`files\` what is not a picture.`] : []),
-    ...(named.length ? [`${namesOf(named)} stands in the answer among the photos, and is none. Unless they asked for it, leave out of \`files\` what is not a picture, in \`say\`, too.`] : []),
+    ...(sorted.length ? [`${namesOf(sorted)} got a new name or place together with the photos, and is no photo. Unless they asked for that, take \`files.photos\` in place of \`files\`.`] : []),
+    ...(named.length ? [`${namesOf(named)} stands in the answer among the photos, and is none. Unless they asked for it, take \`files.photos\` in place of \`files\`, for \`say\`, too.`] : []),
   ];
 }

@@ -3,7 +3,7 @@
 Write the body of an async JavaScript function with these names; import nothing. Places are pixels from the top left of the canvas, opacity 0 to 1, colors '#rrggbb', layers listed **top first**. Given files never change; save under new names. End with `answer`.
 
 **Files**
-`files` → names of all, lists too, like 'old/b.jpg' · `await fileFacts(name)` → `{bytes, taken, width, height, kind}` as shown; `taken` '2026-03-09 14:05:33' by the camera, or null
+`files` → names of all, lists too, like 'old/b.jpg'; `files.photos` → the photos alone · `await fileFacts(name)` → `{bytes, taken, width, height, kind}` as shown; `taken` '2026-03-09 14:05:33' by the camera, or null
 `await openFile(name)` .psd .psb, or a photo as one layer → doc · `await readPicture(name)` a photo, upright → picture · `await readText(name)`
 `await doubles(files)` → groups of names, the largest photo first: one and the same photo, smaller or saved again. Only for a person who wants to be rid of doubles
 `newFile({width, height})` → empty doc · `doc.saveCopy(name)` · `savePicture(picture, name, {quality: 90})` .png .jpg .webp .tif · `saveFile(text, name)` .csv .txt .json
