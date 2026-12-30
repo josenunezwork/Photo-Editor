@@ -40,6 +40,8 @@ export interface PhotoFacts extends Size {
   readonly doubt?: string;
   /** The cut was mended after a look at it: what was made with the one before does not count. */
   readonly isMended?: true;
+  /** By measure the cut has less than half of what stands on the plain ground there. */
+  readonly isMostLost?: true;
   readonly sides: readonly Side[];
 }
 

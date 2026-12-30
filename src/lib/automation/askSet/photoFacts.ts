@@ -7,6 +7,7 @@ import { cutOff } from '@/lib/automation/askChain/wholeness';
 import { BY_GROUND } from './byGround';
 import type { ProductCut } from './productCut';
 
+import { isMostLost } from './mostLost';
 import { luma, measureSetPhoto, tintOf } from './measure';
 import type { Box, NotForSet, Own, PhotoFacts, Pixels, Rgb, SetFacts, Size } from './types';
 
@@ -226,7 +227,7 @@ async function knowOne(name: string, print: string, given: Pixels, raw: Uint8Arr
   const not: NotForSet | null = isTextPhoto(bytes(scaled(small, 320))) ? 'text' : solid > width * height * FILLS ? 'fills' : sides.length ? 'cut' : !isExact && unsure / solid > UNSURE + rim * 0.5 ? 'unsure' : null;
   const lights = lightestOf(photo, cover), light = facts ? evenLightOf(facts.ground, facts.isEven || facts.tint !== null, lights) : [1, 1, 1] as const, own = facts?.tint && !isColoredPaper(facts.ground, lights) ? facts.tint : null, wider = { left: Math.max(0, box.left - 3), top: Math.max(0, box.top - 3), right: Math.min(width, box.right + 3), bottom: Math.min(height, box.bottom + 3) };
   const product = asCut ? onlyCovered(asCut, cover, width) : { ...(isExact ? cut(given, wider) : lifted(photo, wider, cover)), left: wider.left, top: wider.top };
-  return { cover, light, left: own && facts ? tintOf(facts.ground.map((v, c) => v * light[c]!) as unknown as Rgb) : null, product, facts: { name, print, width, height, sides, not, ...(asCut && from?.doubt ? { doubt: from.doubt } : {}), facts: facts && { ...facts, tint: own }, product: { width: wide, height: tall, brightness: sum / solid / 255, stands: solid / (wide * tall), pieces } } };
+  return { cover, light, left: own && facts ? tintOf(facts.ground.map((v, c) => v * light[c]!) as unknown as Rgb) : null, product, facts: { name, print, width, height, sides, not, ...(asCut && from?.doubt ? { doubt: from.doubt } : {}), ...(!isExact && not === null && isMostLost(photo, cover) ? { isMostLost: true as const } : {}), facts: facts && { ...facts, tint: own }, product: { width: wide, height: tall, brightness: sum / solid / 255, stands: solid / (wide * tall), pieces } } };
 }
 
 /** What stands out from one plain ground, found by the color of the ground and not by a model: thin parts, light things and flat ones that a model misses. Null on any other ground. */
@@ -236,11 +237,11 @@ async function onEvenGround({ data, height, width }: Pixels): Promise<Uint8Array
   return busy ? null : evidence.alpha;
 }
 
-/** `raw`: the mask of the product, and `cut` where it comes from. `box`: a box around the product; `even`: go by the color of the ground. The ground is also tried when the model is not sure, when the cut was found by its colors alone, or when what lies around its cut is not even though the ground is: then it cut into the product. */
+/** `raw`: the mask of the product, and `cut` where it comes from. `box`: a box around the product; `even`: go by the color of the ground. The ground is also tried when the model is not sure, when the cut was found by its colors alone, when most of the thing is missing in it, or when what lies around its cut is not even though the ground is: then it cut into the product. */
 export async function knowPhoto(name: string, print: string, photo: Pixels, raw: Uint8Array, { even, ...how }: Pick<Own, 'box' | 'near' | 'even' | 'solid'> = {}, cut?: Pick<ProductCut, 'made' | 'doubt' | 'isByColors'>): Promise<KnownPhoto> {
   const own = ownMask(photo);
   if (own) return knowOne(name, print, photo, own, how, true);
-  const byModel = even ? null : await knowOne(name, print, photo, raw, how, false, cut), isSure = byModel !== null && byModel.facts.not !== 'unsure' && byModel.facts.not !== 'nothing';
+  const byModel = even ? null : await knowOne(name, print, photo, raw, how, false, cut), isSure = byModel !== null && byModel.facts.not !== 'unsure' && byModel.facts.not !== 'nothing' && !byModel.facts.isMostLost;
   if (isSure && !cut?.isByColors && byModel.facts.facts?.isEven !== false) return byModel;
   const cover = await onEvenGround(photo), found = cover && await knowOne(name, print, photo, cover, how), byGround = found && { ...found, facts: { ...found.facts, doubt: BY_GROUND } }, isWhole = byGround !== null && byGround.facts.not === null;
   if (isSure) return isWhole && byGround.facts.facts?.isEven ? byGround : byModel;

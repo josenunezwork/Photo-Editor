@@ -15,7 +15,7 @@ import { partsInOrder, places, type SideBySide } from './sideBySide';
 import { looksSheet, onStrong, photosSheet } from './sheets';
 import { threeThatDiffer } from './three';
 import type { Box, Own, PhotoFacts, Pixels, RunOne, SetAsk, SetEvent, SetFacts, SetJob, SetPorts, SetRow, Sorted } from './types';
-import { BY_GROUND_WORDS, LOOK_PAGE, NOT_A_PRODUCT, OWN_PAGE, ownIn, seenIn, SET_PAGE, setAbout, SORT_PAGE, sortedIn, whyNot, type Seen } from './words';
+import { BY_GROUND_WORDS, LOOK_PAGE, MOST_LOST_WORDS, NOT_A_PRODUCT, OWN_PAGE, ownIn, seenIn, SET_PAGE, setAbout, SORT_PAGE, sortedIn, whyNot, type Seen } from './words';
 
 /** Programs a set may cost before one runs on the three. */
 const PROGRAMS = 3;
@@ -98,13 +98,18 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
   /** What a close look at each cut found plainly wrong with it. */
   const flaws = new Map<string, string | null>(), looked = new Map<string, Promise<void>>();
   /** Looks beside all else, a few cuts in one question; `looked` tells when a cut has had its look. One look misses a fault now and then, so a cut that passes is looked at again by itself where the cutter doubts it, or where it takes the place of one with a fault; then it is said which, as a stand that is part of the product's name was let through. */
+  const isMostLost = (name: string): boolean => {
+    const { product, ...photo } = known.get(name)!, box = owns.get(name)?.box;
+    // Around one thing among others there is more that is not ground; there the box tells how large the thing is.
+    return Boolean(photo.isMostLost) && (box ? !product || product.width * product.height * 2 < (box.right - box.left) * (box.bottom - box.top) : sorted.get(name)!.is === 'product');
+  };
   const lookAtCuts = (names: readonly string[], isNew = false, fault = ''): Promise<unknown> => Promise.all(inParts(names, ON_LOOK).map((some) => {
     const work = (async () => {
       const see = (few: readonly string[], isAgain: boolean): Promise<void> => lookTurn(() => orAllEnd(async () => {
         const seenCuts = await ports.look(few.map((name) => ({ name, own: owns.get(name) ?? null, thing: sorted.get(name)!.what, ...(isAgain && fault ? { fault } : {}) })), signal, isAgain);
         for (const [n, name] of few.entries()) {
           const { isMended, wrong } = seenCuts[n]!;
-          flaws.set(name, wrong);
+          flaws.set(name, wrong ?? (isMostLost(name) ? MOST_LOST_WORDS : null));
           if (isMended) { const { doubt, ...rest } = known.get(name)!; known.set(name, { ...rest, ...(doubt === BY_GROUND ? { doubt } : {}), isMended }); }
         }
       })), unsure = some.filter((name) => { const { doubt } = known.get(name)!; return isNew || (doubt && doubt !== BY_GROUND); });
@@ -189,17 +194,26 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
 
   /** What the cuts say against themselves goes to the eyes: they see whether it is so. */
   const unsure = (some: readonly string[]): string => { const all = some.flatMap((name, n) => { const { doubt } = known.get(name)!; return doubt ? [`${(n + 1).toString()}: ${doubt}`] : []; }); return all.length ? ` A program is not sure of these cuts, so look there closely: ${all.join('; ')}.` : ''; };
-  const look = async (some: readonly string[], out: Map<string, Seen>, from: typeof made): Promise<void> => {
+  const look = async (some: readonly string[], out: Map<string, Seen>, from: typeof made, fault = ''): Promise<void> => {
       const shown = await Promise.all(some.map(async (name): Promise<readonly [Pixels, Pixels, Pixels]> => { const { kept } = from.get(name)!.made; return [await ports.small({ name }, OWN_EDGE), await ports.small({ aloneIn: kept }, OWN_EDGE), await ports.small({ kept }, OWN_EDGE)]; }));
-      const said = await asked({ for: 'look', page: LOOK_PAGE, words: `The sheet shows ${countNoun(some.length, 'row')}. The products: ${some.map((name, n) => `${(n + 1).toString()}: ${sorted.get(name)!.what}`).join('; ')}.${unsure(some)} Is each right one right?`, pictures: [looksSheet(shown)] }, seenIn, ({ size }) => size === 0);
+      const said = await asked({ for: 'look', page: LOOK_PAGE, words: `The sheet shows ${countNoun(some.length, 'row')}. The products: ${some.map((name, n) => `${(n + 1).toString()}: ${sorted.get(name)!.what}`).join('; ')}.${unsure(some)}${fault ? ` Somebody who looked before said: “${fault}”. See whether that is so.` : ''} Is each right one right?`, pictures: [looksSheet(shown)] }, seenIn, ({ size }) => size === 0);
       // Nobody has seen it, so nobody says that it is right.
       for (const [n, name] of some.entries()) out.set(name, said.get(n + 1) ?? { ok: false, see: 'nobody has looked at it', bad: 1 });
   };
+  /** Seen once as of no use: only another cut can end that. */
+  const ruined = new Set<string>();
   /** One sheet, and what else is known of its cuts. */
-  const sheet = async (some: readonly string[], out: Map<string, Seen>, from: typeof made): Promise<void> => {
-    await asking(() => look(some, out, from));
+  const sheet = async (some: readonly string[], out: Map<string, Seen>, from: typeof made, fault = ''): Promise<void> => {
+    await asking(() => look(some, out, from, fault));
     // The close look saw nothing where the sheet of three has a fault: it may be the one of the row beside it, so that one is shown alone.
-    if (some.length > 1) await Promise.all(some.filter((name) => !out.get(name)!.ok && flaws.get(name) === null).map((name) => asking(() => look([name], out, from))));
+    // Nobody calls it right on one word against another: a small fault goes when a second look that is told of it sees none either, and a photo that cannot be used is not made good by looks.
+    if (some.length > 1) await Promise.all(some.filter((name) => !out.get(name)!.ok && flaws.get(name) === null).map(async (name) => {
+      const { bad, see } = out.get(name)!;
+      await asking(() => look([name], out, from));
+      if (out.get(name)!.ok && bad < 3) await asking(() => look([name], out, from, see));
+      if (bad >= 3) ruined.add(name);
+      if (out.get(name)!.ok && bad >= 3) out.set(name, { ok: false, see, bad: 2 });
+    }));
     // What the close look at the cut has found stays, also where this one, three to a sheet, does not see it.
     for (const name of some) { const flaw = flaws.get(name); if (flaw && out.get(name)!.bad < 2) out.set(name, { ok: false, see: flaw, bad: 2 }); }
   };
@@ -227,8 +241,8 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
     if (isCutAnew(own)) {
       const now = await making(() => ports.know(name, own, signal));
       if (isUncut(now.not)) { second.set(name, whyNot(now.not, now.sides)); back(name); return; }
-      const { doubt: _before, isMended: _was, ...rest } = known.get(name)!;
-      known.set(name, { ...rest, ...(now.doubt ? { doubt: now.doubt } : {}), ...(now.isMended ? { isMended: now.isMended } : {}) });
+      const { doubt: _before, isMended: _was, isMostLost: _lost, product: _old, ...rest } = known.get(name)!;
+      known.set(name, { ...rest, product: now.product, ...(now.doubt ? { doubt: now.doubt } : {}), ...(now.isMended ? { isMended: now.isMended } : {}), ...(now.isMostLost ? { isMostLost: now.isMostLost } : {}) });
     }
     // Only another cut can be without the fault that was seen: the same one, asked about again, is right by luck alone.
     if (isNewCut) await lookAtCuts([name], true, flaws.get(name) ?? seen.get(name)?.see);
@@ -236,7 +250,8 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
     const one = await making(() => run(program, name));
     if (!one.made) { second.set(name, one.why); back(name); return; }
     remade.set(name, one);
-    await sheet([name], seenAgain, remade);
+    await sheet([name], seenAgain, remade, isNewCut ? '' : why);
+    if (!isNewCut && ruined.has(name) && seenAgain.get(name)!.ok) seenAgain.set(name, { ok: false, see: why, bad: 2 });
   };
   const mend = (name: string, why: string): void => { toMend.set(name, why); const work = mendOne(name, why); work.catch((error: unknown) => { all.broke ??= { by: error }; }); mends.push(work); };
   for (const [name, why] of [...toMend]) mend(name, why);

@@ -103,5 +103,6 @@ export function whyNot(not: NotForSet, sides: readonly Side[] = []): string {
   }[not];
 }
 export const BY_GROUND_WORDS = 'bits of the old background may be left along its edge';
+export const MOST_LOST_WORDS = 'most of the product may be missing';
 export const SOFT_WORDS = 'the photo is small, so it looks softer than the others';
 export const NOT_A_PRODUCT: Readonly<Record<Exclude<Sorted['is'], 'product' | 'amid'>, string>> = { person: 'a person is in it', print: 'it is a print or a page, not a product', part: 'the photo does not show the whole product', scene: 'one cannot tell which thing is the product' };

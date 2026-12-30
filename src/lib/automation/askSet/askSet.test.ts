@@ -6,6 +6,7 @@ import { howEven, measureSetPhoto, standsOut, usualOf } from './measure';
 import { evenLightOf, knowPhoto, roomAround, withoutFalseHoles } from './photoFacts';
 import { oneAfterAnother, partsInOrder, sideBySide } from './sideBySide';
 import { runSet } from './runSet';
+import { shareOfThing } from './mostLost';
 import { threeThatDiffer } from './three';
 import type { PhotoFacts, RunOne, SetAsk, SetFacts, SetPorts } from './types';
 import { ownIn } from './words';
@@ -95,6 +96,24 @@ describe('one sentence for a whole set', () => {
     const { ports } = desk(), look: SetPorts['look'] = (all) => Promise.resolve(all.map(({ name }) => ({ wrong: name === '2.jpg' ? 'the right drum is missing' : null, isMended: false })));
     const { rows } = await runSet(job, 'page', { ...ports, look }, on());
     expect(rows.map(({ state }) => state)).toEqual(['good', 'check', 'good', 'good', 'good']); expect(rows[1]!.why).toBe('the right drum is missing');
+  });
+  it('lets one ok of the look alone wipe out no bad of the look at three', async () => {
+    const said = (bad: number): Promise<Awaited<ReturnType<typeof runSet>>['rows']> => {
+      const { ports } = desk({ ask: ({ for: what, words }) => (what === 'own' ? '{"turn": 3}' : what === 'look' && words.includes('3 rows') ? `[{"n":1,"ok":false,"see":"only the siphon is left","bad":${bad.toString()}},{"n":2,"ok":true},{"n":3,"ok":true}]` : undefined) });
+      return runSet({ ...job, files: files.slice(0, 3) }, 'page', ports, on()).then(({ rows }) => rows);
+    };
+    expect((await said(3))[0]).toMatchObject({ state: 'check', why: 'only the siphon is left' });
+    // A small one may be the fault of the row beside it: it goes when two looks at this one alone, the second told of it, see nothing.
+    expect((await said(2))[0]).toMatchObject({ state: 'good' });
+  });
+  it('knows by measure that most of a thing was lost, whatever the looks say', async () => {
+    const { ports } = desk({ know: { '2.jpg': { isMostLost: true } } });
+    const { rows } = await runSet(job, 'page', ports, on());
+    expect(rows.map(({ state }) => state)).toEqual(['good', 'check', 'good', 'good', 'good']); expect(rows[1]!.why).toContain('most of the product');
+  });
+  it('measures how much of its thing a cut has, and says nothing on a ground that is not plain', () => {
+    const { cover, picture } = photo({ box: [100, 100, 300, 340], shade: 0.3 }), part = cover.map((v, p) => (p % 400 < 150 && p < 400 * 220 ? v : 0)), busy = { ...picture, data: picture.data.map((v, i) => (i % 4 === 3 ? v : (Math.floor(i / 160) % 2 ? 30 : v))) };
+    expect(shareOfThing(picture, cover)).toBeGreaterThan(0.9); expect(shareOfThing(picture, part)).toBeLessThan(0.3); expect(shareOfThing(busy, cover)).toBeNull();
   });
   it('keeps the fault of a cut that the second try did not touch, whatever a second look would say', async () => {
     let looks = 0;
