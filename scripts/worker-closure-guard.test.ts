@@ -62,9 +62,7 @@ describe('worker-closure-guard', () => {
     const thumb = closures[0]!;
     expect(thumb.stem).toBe('worker-lazy/projectThumbnail.worker');
     expect(thumb.ownGzipBytes).toBe(3_500);
-    // All three chunks — including both precached assets/ chunks — must be summed into evaluated closure.
     expect(thumb.evaluatedClosureGzipBytes).toBe(44_500);
-    // Unprecached transfer excludes assets/ chunks when install precache is active.
     expect(thumb.unprecachedTransferGzipBytes).toBe(3_500);
     expect(thumb.closureChunkStems).toEqual([
       'assets/openableImageFile',
@@ -73,7 +71,6 @@ describe('worker-closure-guard', () => {
     ]);
     expect(evaluateWorkerEvaluatedClosures(closures)).toEqual([]);
 
-    // Without install precache (hosted), unprecached transfer equals the full evaluated closure.
     const hostedClosures = computeWorkerEvaluatedClosures(report, artifacts, { hasInstallPrecache: false });
     expect(hostedClosures[0]!.unprecachedTransferGzipBytes).toBe(44_500);
   });
@@ -110,7 +107,6 @@ describe('worker-closure-guard', () => {
       expect(staticErrors).toHaveLength(1);
       expect(staticErrors[0]).toContain(target.stem);
 
-      // A dynamic import() to a lazy chunk is NOT part of the worker's static startup closure.
       const dynamicArtifacts: Record<string, string> = {
         'worker-lazy/projectThumbnail.worker-AAAA1111.js': `export const load = () => import("${relImport}");`,
         [target.file]: 'export const x = 1;',
@@ -120,7 +116,6 @@ describe('worker-closure-guard', () => {
       expect(evaluateWorkerEvaluatedClosures(dynamicClosures)).toEqual([]);
     }
 
-    // Forbidden React/Radix/Lucide and src/ui/**/*.tsx sourcemap sources fail closed even in an unnamed chunk.
     for (const badSource of [
       ...FORBIDDEN_WORKER_CLOSURE_SOURCE_PREFIXES.map((prefix) => `${prefix}index.js`),
       'src/ui/projects/ProjectTile.tsx',
@@ -150,9 +145,6 @@ describe('worker-closure-guard', () => {
   });
 
   it('fails hard on both forbidden page chunks and the per-worker ceiling for the rejected cx/mb-b-perf-1 graph', () => {
-    // Reproduces the rejected cx/mb-b-perf-1 regression where sharing projectThumbnail.worker
-    // without cutting page seams pulled AutomationRoot + editor-core + radix + icons + vendor
-    // (615.3 kB across 22 chunks).
     const assetsChunks: Record<string, number> = {
       'AutomationRoot-11111111.js': 158_500,
       'editor-core-22222222.js': 232_000,
@@ -183,7 +175,6 @@ describe('worker-closure-guard', () => {
     expect(closures).toHaveLength(1);
     expect(closures[0]!.closureChunkPaths).toHaveLength(22);
     expect(closures[0]!.evaluatedClosureGzipBytes).toBe(615_300);
-    // Transfer-only view would have seen only 3.8 kB — evaluated closure catches all 615.3 kB.
     expect(closures[0]!.unprecachedTransferGzipBytes).toBe(3_800);
 
     const errors = evaluateWorkerEvaluatedClosures(closures);

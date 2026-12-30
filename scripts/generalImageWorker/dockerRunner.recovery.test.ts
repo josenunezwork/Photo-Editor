@@ -10,7 +10,6 @@ const input = (taskId: string) => ({ version: GENERAL_IMAGE_PROTOCOL, taskId, in
   assets: [{ id: 'source', role: 'source' as const, name: 'Photo', width: 1, height: 1, rgbaBase64: 'AAAAAA==' }] });
 const candidate = JSON.stringify({ kind: 'candidate', pixels: { width: 1, height: 1, rgbaBase64: 'AAAAAA==' }, report: { summary: 'ok', measurements: {} } });
 
-/** A daemon with real container state. A create whose CLI is killed lands later, when the test says so. */
 function daemon() {
   const calls: string[][] = [];
   const containers = new Map<string, { name: string; memory: number; command: string[]; labels: string[] }>();
@@ -38,7 +37,6 @@ function daemon() {
         finish(JSON.stringify([{ Image: image, Config: { User: '65534:65534', Entrypoint: ['python'], Cmd: command }, NetworkSettings: { Networks: {} }, Mounts: [],
           HostConfig: { NetworkMode: 'none', ReadonlyRootfs: true, PidsLimit: 32, Memory: memory, MemorySwap: memory, NanoCpus: 1000000000, Privileged: false, CapDrop: ['ALL'], SecurityOpt: ['no-new-privileges', 'seccomp=builtin'], PidMode: '', IpcMode: 'private', UTSMode: '', Tmpfs: { '/tmp': 'rw,noexec,nosuid,size=67108864' } } }]));
       } else if (verb === 'start' && containers.get(id)?.command[0] === '-u') {
-        // A framed container greets, then answers its one frame when the test says so.
         child.stdin.on('end', () => { child.stdout.push(null); child.emit('close', 0); });
         child.stdin.on('data', () => { /* The frame's bytes are not read. */ });
         child.stdout.push('gimpshop-binary-v1\n');
@@ -75,7 +73,6 @@ describe('sandbox recovery after an uncertain cleanup', () => {
     await stallOneCreate(fake, runner);
     await expect(runner.available()).resolves.toBe(false);
     expect(runner.quarantineState()).toBe('recovering');
-    // Another task has nothing uncertain of its own, so releasing or stopping it works; the slow one's Stop does not.
     await expect(runner.releaseTask('unrelated')).resolves.toBeUndefined();
     await expect(runner.cancel('unrelated')).resolves.toBeUndefined();
     await expect(runner.cancel('task')).rejects.toThrow('uncertain');
@@ -150,9 +147,7 @@ describe('sandbox recovery after an uncertain cleanup', () => {
     const fake = daemon();
     const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
     const { signal } = new AbortController();
-    // A layer-source frame may run for 90 s, so it is still going when the check starts 60 s after the slow create.
     const live = runner.withLayerSourceSession('live', signal, frame => frame(input('live'), signal));
-    // A frame that ends while the sandbox is refused is not used, but its container is left alone until then.
     const refused = expect(live).rejects.toThrow('unavailable');
     await pass(1);
     expect(fake.state.held).toHaveLength(1);
@@ -182,7 +177,6 @@ describe('sandbox recovery after an uncertain cleanup', () => {
   it('shutdown ends the wait at once, still reports the uncertainty and starts no container', async () => {
     const fake = daemon();
     const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, layerSourceStandby: true });
-    // The background standby's create stalls beside the request's.
     await stallOneCreate(fake, runner, 2);
     await pass(62_000);
     const creates = fake.count('create');
@@ -212,7 +206,6 @@ describe('sandbox recovery after an uncertain cleanup', () => {
     const other = new GeneralImageDockerRunner({ spawn: fake.spawn });
     await slow.available(); await other.available();
     await stallOneCreate(fake, slow);
-    // The other engine's program (30 s at most) is running while the check looks for what the slow create left.
     await pass(55_000);
     const live = run(other, 'live');
     await pass(1);
@@ -225,7 +218,6 @@ describe('sandbox recovery after an uncertain cleanup', () => {
     await expect(live).resolves.toMatchObject({ kind: 'candidate' });
   });
 
-  // One late container makes the check run every kind of command: daemon, image, list, remove, prove, list again, daemon, image.
   it.each([1, 2, 3, 4, 5, 6, 7, 8])('stops at once when shutdown begins during command %i of a check', async step => {
     const fake = daemon(); const onRecovered = vi.fn();
     const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, onRecovered });
@@ -241,7 +233,6 @@ describe('sandbox recovery after an uncertain cleanup', () => {
     await drained;
     await pass(400_000);
     expect(fake.total()).toBe(commands);
-    // No later check is waiting either.
     expect(vi.getTimerCount()).toBe(0);
     expect(onRecovered).not.toHaveBeenCalled();
     await expect(runner.available()).resolves.toBe(false);
@@ -265,7 +256,6 @@ describe('sandbox recovery after an uncertain cleanup', () => {
     const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
     await stallOneCreate(fake, runner);
     fake.state.down = true;
-    // The second check fails 190 s in, so the next one by the clock is 240 s away.
     await pass(200_000);
     expect(runner.quarantineState()).toBe('blocked');
     fake.state.down = false;
@@ -327,7 +317,6 @@ describe('shutdown during start-up', () => {
   const leftover = 'f'.repeat(64);
   const crashed = (fake: ReturnType<typeof daemon>) => fake.containers.set(leftover, { name: 'crashed', memory: 1, command: [], labels: ['gimpshop.general-image-worker=1'] });
 
-  // The start-up check with one crashed container: daemon, image, list, remove, prove.
   it.each([1, 2, 3, 4, 5])('waits for start-up command %i, then sends no other', async step => {
     const fake = daemon(); crashed(fake); fake.state.holdCall = step; const onReconciled = vi.fn();
     const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, layerSourceStandby: true, onReconciled });
@@ -337,7 +326,6 @@ describe('shutdown during start-up', () => {
     let drained = false;
     const drain = runner.drain().then(() => { drained = true; });
     await pass(1_000);
-    // The service frees the port once this settles, so a command already sent must have ended first.
     expect(drained).toBe(false);
     fake.state.heldCall!();
     await drain;

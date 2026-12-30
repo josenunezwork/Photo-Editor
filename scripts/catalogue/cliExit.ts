@@ -33,16 +33,10 @@ export function exitLoudlyIfUnsettled<T>(label: string, run: Promise<T>, lastSta
     process.exitCode = 1;
   };
   process.on('beforeExit', onBeforeExit);
-  // A side chain that handles both outcomes, so a rejected run is still reported by the caller's own await only.
   run.then(() => { settled = true; }, () => { settled = true; });
   return run;
 }
 
-/**
- * Remembers the last stage a run reported on stderr, for `exitLoudlyIfUnsettled`. Every write still goes to stderr
- * unchanged; `classify` names the stage a line belongs to, or returns undefined to keep the current one. The answer is
- * the stage and the last line printed in it, e.g. `Method, after "Method [3/10] released …"`.
- */
 export function trackStderrStage(classify: (line: string) => string | undefined, initial = 'starting'): () => string {
   let stage = initial;
   let last = '';

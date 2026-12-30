@@ -7,7 +7,6 @@
  */
 const TYPESCRIPT_FILE = /^(.+?)(?:\.d\.ts|\.tsx?)$/u;
 
-/** Each group of same-name files, sorted. */
 export function sameNameFiles(tracked: readonly string[]): string[][] {
   const groups = new Map<string, string[]>();
   for (const path of tracked) {

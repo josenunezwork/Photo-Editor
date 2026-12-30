@@ -109,7 +109,6 @@ describe('catalogue ink ghost suppression', () => {
           sliverPixels.push(offset(x, y));
         }
       }
-      // Plant an adversarial colour with positive ink-axis projection but > 25 deg off-hue from each seed ink.
       const adversarial = seedInk.rgb[2] > 180
         ? [165, 52, 215, 255]
         : seedInk.rgb[1] > 120
@@ -139,13 +138,9 @@ describe('catalogue ink ghost suppression', () => {
 
   it('produces 0/20 false triggers across 20 gold, tan, sandstone, bronze, and red-product control fixtures', () => {
     const controls: readonly (readonly [number, number, number])[] = [
-      // Yellow / gold labels & brass plates
       [231, 166, 58], [240, 192, 68], [218, 172, 64], [202, 152, 48], [246, 210, 92],
-      // Warm tan / sandstone / cedar cabinets
       [119, 106, 89], [221, 204, 176], [198, 172, 138], [176, 148, 118], [154, 132, 106],
-      // Dark bronze & warm copper metal
       [92, 74, 58], [116, 86, 62], [138, 96, 66], [84, 62, 48], [108, 78, 56],
-      // Genuine red / terracotta product surfaces (clean exterior ring matches interior)
       [196, 62, 48], [182, 54, 44], [212, 78, 60], [168, 48, 42], [148, 52, 46],
     ];
     expect(controls.length).toBe(20);
@@ -157,7 +152,6 @@ describe('catalogue ink ghost suppression', () => {
       const permission = new Uint8Array(width * height);
       const isUniformRedProduct = idx >= 15;
       for (let i = 0; i < width * height; i++) {
-        // Uniform red-product controls fill the whole panel; gold/tan/bronze controls test isolated badges on grey too.
         const base = isUniformRedProduct ? [colour[0], colour[1], colour[2], 255] : grey;
         data.set(base, i * 4);
       }
@@ -192,12 +186,10 @@ describe('catalogue ink ghost suppression', () => {
     for (let y = 18; y < 96; y++) {
       for (let x = 18; x < 110; x++) permission[y * width + x] = 255;
     }
-    // Diagonal glyph stroke inside [34..78, 34..72].
     for (let y = 34; y < 72; y++) {
       for (let x = 34; x < 46; x++) inkMask[y * width + x] = 255;
       for (let x = 58; x < 70; x++) inkMask[y * width + x] = 255;
     }
-    // Protect a pixel right inside the shadow path.
     protectedPixels[50 * width + 50] = 255;
     permission[50 * width + 50] = 0;
 
@@ -225,7 +217,6 @@ describe('catalogue ink ghost suppression', () => {
         }
       }
     }
-    // Plant +18% bright deconvolution rim on left edge of stroke where cover < 0.06.
     for (let y = 36; y < 70; y++) {
       for (let x = 32; x < 34; x++) {
         const p = y * width + x;
@@ -259,7 +250,6 @@ describe('catalogue ink ghost suppression', () => {
     expect(maeAfter).toBeLessThan(maeBefore * 0.25);
     expect(maeAfter).toBeLessThanOrEqual(4.0);
 
-    // Clean sham (draft == clean) must be rejected cleanly with 0 pixels changed.
     const cleanRaster: Raster = { width, height, data: cleanData };
     const cleanCheck = liftCatalogueShadowCloud(source, cleanRaster, permission, { cover, inkMask, shadowRgb }, protectedPixels);
     expect(cleanCheck.stats.shadowTriggered).toBe(0);
@@ -292,8 +282,6 @@ describe('cohortMaskEngine.paidCleanPlate', () => {
         const inMark = x >= 68 && x < 124 && y >= 66 && y < 108;
         let tone = 162;
         if (structured) {
-          // Horizontal louvers crossed by a recessed vertical bezel and diagonal illumination gradient
-          // so local fill collapses while a G06 clean-plate recovers exact structure.
           const louver = y % 10 < 4 ? 54 : 186;
           const grad = Math.round(((x - 100) * 0.18) + ((y - 90) * 0.14));
           const inBezel = x >= 92 && x < 100;
@@ -434,7 +422,6 @@ describe('cohortMaskEngine.paidCleanPlate', () => {
         const control = await runCatalogueRemoval(item, dir, worker, ground, support);
         const controlSha = sha256(control.result!.data);
 
-        // 1. Worse clean-plate draft rejected by selector.
         const badImageEdit = vi.fn<GeneralImageWorkerPort['imageEdit']>(async request => {
           const maskBytes = decodeGeneralImagePixels(request.mask!)!;
           const out = marked.data.slice();
@@ -470,7 +457,6 @@ describe('cohortMaskEngine.paidCleanPlate', () => {
         });
         expect(sha256(rejected.result!.data)).toBe(controlSha);
 
-        // 2. Zero remaining budget refuses BEFORE dispatching.
         const zeroBudgetEdit = vi.fn<GeneralImageWorkerPort['imageEdit']>();
         const budgetBlocked = await runCatalogueRemoval(item, dir, worker, ground, support, undefined, {
           paidCleanPlate: {
@@ -491,7 +477,6 @@ describe('cohortMaskEngine.paidCleanPlate', () => {
         });
         expect(sha256(budgetBlocked.result!.data)).toBe(controlSha);
 
-        // 3. Adapter-level allowance refusal settles $0 and keeps local byte-identical.
         const adapterRefusedEdit = vi.fn<GeneralImageWorkerPort['imageEdit']>(async () => {
           throw new ImageServiceFailure('billing', 'notSent', 'Allowance insufficient.', undefined, 'allowance-insufficient');
         });

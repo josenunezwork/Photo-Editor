@@ -1,4 +1,3 @@
-/** Fast (<90 s), $0 offline pre-merge runtime gate through real engine entrypoints. */
 import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';

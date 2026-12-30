@@ -45,7 +45,6 @@ function decodePngBytes(bytes: Uint8Array): RgbaImage {
 }
 
 async function decodeCmykJpeg(raw: Uint8Array): Promise<RgbaImage> {
-  // Use the checksum-verified bytes and return packed rows to avoid a second full-sized PNG decode.
   const script = `
 import io, struct, sys
 from PIL import Image, ImageCms
@@ -80,7 +79,6 @@ with Image.open(io.BytesIO(sys.stdin.buffer.read()), formats=['JPEG']) as image:
   return { width, height, data: new Uint8Array(stdout.buffer, stdout.byteOffset + 8, stdout.length - 8) };
 }
 
-/** Decodes PNG, JPEG, or WebP from disk into straight RGBA8 pixels. */
 export async function readImageRgba(filePath: string, expectedSha256?: string): Promise<RgbaImage> {
   const raw = new Uint8Array(await readFile(filePath));
   if (expectedSha256 && createHash('sha256').update(raw).digest('hex') !== expectedSha256) {
@@ -100,7 +98,6 @@ export async function readImageRgba(filePath: string, expectedSha256?: string): 
     };
   }
   if (isWebp(raw)) {
-    // Node has no built-in WebP decoder; convert to PNG bytes in memory via Pillow.
     const py = [
       'import io, sys',
       'from PIL import Image',
@@ -124,7 +121,6 @@ export function encodePngBytes(image: RgbaImage): Uint8Array {
   return encodeRgba8Png({ width: image.width, height: image.height, data: image.data });
 }
 
-/** Builds a straight-RGBA mask where pixels inside any box have alpha 255 and outside pixels have alpha 0. */
 export function buildBoxMaskRgba(width: number, height: number, boxes: readonly EvalBox[]): RgbaImage {
   const data = new Uint8Array(width * height * 4);
   for (const box of boxes) {
@@ -145,7 +141,6 @@ export function buildBoxMaskRgba(width: number, height: number, boxes: readonly 
   return { width, height, data };
 }
 
-/** Converts an 8-bit single-channel alpha mask into a visible grayscale RGBA PNG. */
 export function alpha8ToRgba(width: number, height: number, alpha8: Uint8Array): RgbaImage {
   const data = new Uint8Array(width * height * 4);
   for (let i = 0; i < width * height; i += 1) {
@@ -173,7 +168,6 @@ export function boxesToAlpha8(width: number, height: number, boxes: readonly Eva
   return alpha;
 }
 
-/** Bilinearly resamples an 8-bit alpha mask when native Keep dimensions differ from a retained adjustment mask. */
 export function resizeAlpha8Bilinear(
   alpha: Uint8Array,
   srcW: number,
@@ -204,7 +198,6 @@ export function resizeAlpha8Bilinear(
   return out;
 }
 
-/** Bilinear resize to compare or display images with mismatched dimensions. */
 export function resizeRgbaBilinear(src: RgbaImage, dstWidth: number, dstHeight: number): RgbaImage {
   if (src.width === dstWidth && src.height === dstHeight) {
     return { width: dstWidth, height: dstHeight, data: src.data.slice() };
@@ -330,7 +323,6 @@ export function computeOutsideChangeReport(
   });
 }
 
-/** Renders an amplified heatmap of |result - source| over a dimmed grayscale source so leaks stand out. */
 export function renderDifferenceHeatmap(source: RgbaImage, rawResult: RgbaImage): RgbaImage {
   const result = rawResult.width === source.width && rawResult.height === source.height
     ? rawResult
@@ -365,7 +357,6 @@ export function renderDifferenceHeatmap(source: RgbaImage, rawResult: RgbaImage)
   return { width: source.width, height: source.height, data: out };
 }
 
-/** Tints masked pixels in translucent red over the source image for visual inspection. */
 export function renderMaskOverlay(source: RgbaImage, maskAlpha8: Uint8Array | null): RgbaImage {
   const out = source.data.slice();
   if (!maskAlpha8 || maskAlpha8.length !== source.width * source.height) {

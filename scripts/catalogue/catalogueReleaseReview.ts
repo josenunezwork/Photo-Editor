@@ -13,7 +13,6 @@ import { inside, shellQuote } from './storage';
 import { acceptedFolder } from './reviewPack/accepted';
 import type { NamedPicks } from './reviewPack/report';
 
-/** One release folder's sheet: `review.html`, `review.json` and `.batch-thumbnails/`, all inside the folder. */
 export const RELEASE_REVIEW_STEM = 'review';
 
 const IMAGE_OUTPUT = /\.(png|jpe?g|webp)$/iu;
@@ -57,17 +56,12 @@ function action(row: ReleaseReviewRow, shown = false): string {
   return row.paidOutline ? 'Released by Method with a paid outline' : 'Released by Method';
 }
 
-/**
- * A named reviewer's pick, in words. The photo stays in the group that needs a look: only the person's own answer settles
- * it, and nothing here says Ready.
- */
 function namedText(row: ReleaseReviewRow): string {
   const { acceptedBy, suggestedBy } = row;
   return acceptedBy ? `Accepted by ${acceptedBy.name} (${acceptedBy.kind}): goes in the package under ${acceptedFolder(acceptedBy.name)}. Your answer here replaces it. `
     : suggestedBy ? `Suggested by ${suggestedBy.name} (${suggestedBy.kind}), not accepted. ` : '';
 }
 
-/** Hashes a non-image output (Method's `.gimpshop`) against the report; it has no thumbnail to show a mismatch. */
 async function changed(root: string, output: { path: string; sha256: string }): Promise<boolean> {
   try {
     const path = await containedReleasePath(root, root, output.path);
@@ -75,10 +69,8 @@ async function changed(root: string, output: { path: string; sha256: string }): 
   } catch { return true; }
 }
 
-/** A folder's path in its release, `''` for the release itself. */
 const folderIn = (release: string, folder: string) => relative(release, folder).split(sep).join('/');
 
-/** The rows of one release folder's sheet, in report order. `answers` are the whole release's, when already read. */
 export async function releaseReviewRows(out: string, answers?: readonly ReleaseDecision[]): Promise<{ rows: TriagePhoto[]; report: ReleaseReviewReport }> {
   const root = await batchInput(refuseHeldOutPath(resolve(out)));
   const report = await readJson(root, 'report.json') as ReleaseReviewReport;
@@ -96,7 +88,6 @@ export async function releaseReviewRows(out: string, answers?: readonly ReleaseD
     const shownOut = held ? shownFiles(shown.photos, { source: row.source, sourceSha256: row.sourceSha256 ?? null }, shown.methodDigest) : undefined;
     const decidable = shownOut ? { ...row, shownOutputs: shownOut } : row;
     const images = rowPictures(decidable);
-    // A stage may finish a picture on a smaller frame than the Look's.
     const { width, height } = (held ? (shownOut ? undefined : row.draft) : row.smaller) ?? {};
     const dimensions = width && height ? { width, height } : { width: size.width, height: size.height };
     const variants: TriageVariant[] = images.map(output => ({
@@ -125,7 +116,6 @@ export async function releaseReviewRows(out: string, answers?: readonly ReleaseD
       stage: row.route ?? 'held',
       action: (answered ? answered.decision === 'accept' ? 'Accepted by you: goes in the package. ' : 'Rejected by you: left out of the package. ' : namedText(row)) + action(row, Boolean(shownOut)),
       reasons: [...new Set([...note, ...plainReasons, ...extra])],
-      // Show every distinct plain-English hold label on the card while keeping raw codes in review.json.
       rowReasons: [...new Set([...note, ...plainRowReasons, ...extra])],
       ...(rawReasons.length ? { reasonCodes: rawReasons } : {}),
       severity: [row.suggestedBy && !answered ? 1 : 0, held ? 1 : 0, row.reasons.length + outputChanged.length, marked || note.length ? 1 : 0],
@@ -139,7 +129,6 @@ export async function releaseReviewRows(out: string, answers?: readonly ReleaseD
   return { rows, report };
 }
 
-/** Writes one release folder's sheet; returns the page path. */
 async function writeFolderReview(out: string, answers: readonly ReleaseDecision[]): Promise<{ folder: string; html: string; rows: number }> {
   const { rows, report } = await releaseReviewRows(out, answers);
   await writeBatchTriage(out, 'Catalog Release', rows,
@@ -149,10 +138,6 @@ async function writeFolderReview(out: string, answers: readonly ReleaseDecision[
 
 const hasFile = async (path: string) => batchRead(path).then(() => true, error => { if (missing(error)) return false; throw error; });
 
-/**
- * Writes `review.html` and `review.json` in a finished release folder, or in every folder a recursive release's
- * `release-tree.json` lists. Reads only the release's own files and its originals; writes nothing outside `out`.
- */
 export async function writeReleaseReview(release: string): Promise<{ folder: string; html: string; rows: number }[]> {
   const out = await batchInput(refuseHeldOutPath(resolve(release)));
   const tree = await batchRead(join(out, 'release-tree.json')).catch(error => { if (missing(error)) return null; throw error; });
@@ -163,10 +148,8 @@ export async function writeReleaseReview(release: string): Promise<{ folder: str
   const written = [];
   for (const { folder } of folders) {
     if (typeof folder !== 'string') throw new Error('Invalid release tree folder.');
-    // `'.'` is the tree root, listed only when the root itself held originals.
     const path = folder === '.' ? out : resolve(out, refuseHeldOutPath(folder));
     if (path !== out && !inside(out, path)) throw new Error('Release tree folder is outside the release: ' + folder);
-    // Only a folder that holds a run and its report: any other has nothing to show.
     if (!await hasFile(join(path, 'release-run.json')) || !await hasFile(join(path, 'report.json'))) continue;
     written.push(await writeFolderReview(path, answers));
   }
@@ -174,14 +157,11 @@ export async function writeReleaseReview(release: string): Promise<{ folder: str
 }
 
 export interface ReleaseAnswers {
-  /** Photos named on the command line, relative to the release (`folder/photo.jpg` in a --recursive one). */
   readonly accept?: readonly string[];
   readonly reject?: readonly string[];
-  /** A file saved by the review sheet, or another release's `review-decisions.json`. */
   readonly file?: string;
 }
 
-/** What the last review sheet showed for a photo, as an answer about it; a reason when it showed no such picture. */
 async function shownAnswer(folder: string, source: string, decision: 'accept' | 'reject', now: Date): Promise<ReleaseDecision | string> {
   const sheet = await batchRead(join(folder, RELEASE_REVIEW_STEM + '.json')).catch(error => { if (missing(error)) return null; throw error; });
   if (!sheet) return 'there is no review sheet yet; run catalogue:review and look at the picture first';
@@ -194,7 +174,6 @@ async function shownAnswer(folder: string, source: string, decision: 'accept' | 
   return { source, decision, sourceSha256: row.answer.sourceSha256, pictures: row.answer.pictures, decidedAt: now.toISOString() };
 }
 
-/** Records a person's answers in the release they are about, whether it or one of its folders is given. Answers that cannot be tied to a present picture are returned as refused. */
 export async function answerRelease(release: string, answers: ReleaseAnswers, now = new Date()): Promise<DecisionOutcome> {
   const out = await batchInput(refuseHeldOutPath(resolve(release)));
   const root = await releaseRoot(out), within = folderIn(root, out);
@@ -217,7 +196,6 @@ export async function answerRelease(release: string, answers: ReleaseAnswers, no
   }
   if (!given.length) return { recorded: [], refused };
   const outcome = await recordReleaseDecisions(root, given, answers.file !== undefined ? 'file' : 'named');
-  // Named as the person knows them: from the folder they gave.
   const at = (source: string) => within && source.startsWith(within + '/') ? source.slice(within.length + 1) : source;
   return { recorded: outcome.recorded.map(at), refused: [...refused, ...outcome.refused.map(item => ({ ...item, source: at(item.source) }))] };
 }

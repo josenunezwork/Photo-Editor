@@ -9,10 +9,6 @@ async function soon(s: Stage, target: Locator, ms = 0, at?: { fx?: number; fy?: 
   await s.click(target, ms, at);
 }
 
-/**
- * Off camera: one word in the Poster style, nearly as wide as the photo. The app takes the notch between tongue and heel
- * for shoe, so the word has its open space there, between T and A.
- */
 async function bigWord(s: Stage): Promise<void> {
   await s.openPhoto('coral-shoe');
   await s.idle();
@@ -34,7 +30,6 @@ async function bigWord(s: Stage): Promise<void> {
   await s.pause(200);
   await s.key('Escape');
   await s.pause(500);
-  // The tips of the tools used on camera are closed here.
   for (const tool of ['h', 'v']) {
     await s.key(tool);
     await s.pause(600);
@@ -49,7 +44,6 @@ async function bigWord(s: Stage): Promise<void> {
 }
 
 export const takes: Record<string, Take> = {
-  /** A headline over the whole photo goes behind the shoe, and stays there when it is moved. */
   behind: {
     scheme: 'dark',
     models: true,
@@ -75,7 +69,6 @@ export const takes: Record<string, Take> = {
       await s.drag([{ x: 190, y: 310 }, { x: 190, y: 274 }], 1000);
       await s.pause(300);
       await s.mark('nudged');
-      // Another tool, so the frame round the word goes and the finished picture stands alone.
       await soon(s, s.role('button', /^Hand/), 800);
       await s.mark('done');
       await s.pause(2300);
@@ -85,14 +78,12 @@ export const takes: Record<string, Take> = {
 
 export const stills: Record<string, Still> = {};
 
-/** The photo and the notes above it, without the panels. */
 const CLOSE = { x: 60, y: 112, width: 920 };
 
 export const clips: Record<string, Clip> = {
   behind: { file: 'clip-behind.webp', width: 1280, fps: 15, segments: [
     { take: 'behind', from: 'start+0.3', to: 'menu-0.75' },
     { take: 'behind', from: 'menu-0.6', to: 'pressed+0.05', view: CLOSE },
-    // Finding the shoe takes a few seconds the first time.
     { take: 'behind', from: 'behind-0.4', to: 'end', view: CLOSE },
   ] },
 };

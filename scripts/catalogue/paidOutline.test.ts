@@ -14,7 +14,6 @@ import { paidOutlineCandidates, runPaidOutline as run } from './paidOutline';
 import { NANO_BANANA_3_OUTLINE_PRICING, openPaidOutlineLedger, paidOutlineSpendCap, type PaidOutlinePricing } from './paidOutlineSpend';
 import { combineReleaseReport, parseReleaseArgs, planCatalogueRelease, releaseSummaryText, runCatalogueRelease } from './release';
 
-// Synthetic only: a striped ellipse on a light sweep, and a "provider reply" that is the sent canvas with the ellipse cut out.
 const W = 1024, H = 1024;
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
@@ -30,7 +29,6 @@ function photo(seed: number) {
   return PNG.sync.write(png);
 }
 
-/** Replies with the exact canvas the request planned, cut to the ellipse; counts calls. */
 function provider(usage: unknown = { total_input_tokens: 1100, total_output_tokens: 1120, total_thought_tokens: 900 }) {
   const send = vi.fn(async (body: GeminiOutlineBody): Promise<PaidReply> => {
     void body;
@@ -58,7 +56,6 @@ async function folder(names: readonly string[]) {
   await mkdir(input); await mkdir(out);
   const rows: MethodRunRow[] = [];
   for (const [index, name] of names.entries()) {
-    // Each file is a different picture (the stripes move), so each has its own hash; only the first matches the reply.
     const bytes = photo(index + 1);
     await writeFile(join(input, name), bytes);
     rows.push(held(name, hash(bytes)));
@@ -134,7 +131,6 @@ describe('paid outline: the flag', () => {
       spend: { capMicros: 1_000_000, reservePerPhotoMicros: RESERVE, thisRunMicros: 0, ledgerMicros: 0 }, photos: [{ source: 'b.png', status: 'admitted' as const }] };
     const report = combineReleaseReport([cut('a.png'), cut('b.png')], [written('a.png'), held('b.png', 'a'.repeat(64))], undefined, [], { summary, rows: [written('b.png')] });
     expect(report.rows.map(row => [row.status, row.draft?.stage])).toEqual([['released', undefined], ['held', 'outline']]);
-    // The draft still says both to the person who looks at it.
     for (const row of report.rows) expect(row.advisory).toMatch(/logo kept: removal unsafe; the photo cuts the product off at the bottom$/u);
     expect(report).toMatchObject({ released: 1, held: 1, logoKeptUnsafe: 1, productCutOff: 1 });
     expect(releaseSummaryText(report, 'report.json')).toContain('1 of 2 photos released, 1 held, 1 with a logo kept, 1 to check because the photo cuts the product off.');
@@ -159,7 +155,6 @@ describe('paid outline: spend', () => {
     expect(ledger.map(entry => [entry.event, entry.micros])).toEqual([['reserved', RESERVE], ['settled', expected]]);
     const matte = PNG.sync.read(await readFile(join(out, 'outline', 'mattes', rows[0]!.sourceSha256 + '.png')));
     expect([matte.width, matte.height, matte.data[(520 * W + 512) * 4], matte.data[0]]).toEqual([W, H, 255, 0]);
-    // The saved answer is final: a rerun sends nothing and spends nothing.
     const second = await runPaidOutline({ input, out, rows, capMicros: 1_000_000, pricing, send });
     expect(send).toHaveBeenCalledTimes(1);
     expect(second.summary).toMatchObject({ sent: 0, admitted: 1, cached: 1 });
@@ -214,7 +209,6 @@ describe('paid outline: spend', () => {
         spend: { thisRunMicros: 0, ledgerMicros: RESERVE } });
     }
     expect(send).toHaveBeenCalledTimes(1);
-    // The person's explicit repeat: a second charge beside the first, and a clear answer then ends the doubt.
     const answered = provider();
     const { summary } = await runPaidOutline({ ...run, send: answered, retryUnknown: true });
     expect(summary).toMatchObject({ sent: 1, admitted: 1 });
@@ -232,13 +226,11 @@ describe('paid outline: spend', () => {
       + line('settled', charged, RESERVE, 'upper-bound') + line('reserved', refused, RESERVE) + line('settled', refused, 0, 'no-charge'));
     const send = provider(), run = { input, out, rows, capMicros: 5_000_000, pricing, send };
     const first = await runPaidOutline(run);
-    // The refused request cost nothing and was answered, so that photo is asked again as before.
     expect(first.summary.photos.filter(photo => photo.status === 'outcome-unknown').map(photo => photo.source)).toEqual(['charged.png', 'killed.png']);
     expect(send).toHaveBeenCalledTimes(1);
     const again = await runPaidOutline({ ...run, retryUnknown: true });
     expect(send).toHaveBeenCalledTimes(3);
     expect(again.summary).toMatchObject({ sent: 2 });
-    // The killed run's open reservation is charged in full beside the repeat.
     expect(again.summary.spend.ledgerMicros).toBe(2 * RESERVE + 3 * Math.ceil(1100 * 1.5 + 1120 * 30 + 900 * 7.5));
   });
 
@@ -262,7 +254,6 @@ describe('paid outline: spend', () => {
     const end = (path: string, args: string[]) => promisify(execFile)(path, args).then(() => null, (error: unknown) => error);
     expect(keyWrapperNeverStarted(await end(resolve('.tmp/no-such-wrapper'), []))).toBe(true);
     expect(keyWrapperNeverStarted(await end(process.execPath, ['-e', 'process.exit(2)']))).toBe(false);
-    // A wrapper without a key ends by itself and never lets the sender say that the request leaves.
     expect(nothingLeft(await end(process.execPath, ['-e', 'process.exit(1)']))).toBe(true);
     expect(nothingLeft(await end(process.execPath, ['-e', 'process.stderr.write("gimpshop: the request leaves now\\n", () => process.exit(1))']))).toBe(false);
     const stopped = promisify(execFile)(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { timeout: 50 }).then(() => null, (error: unknown) => error);

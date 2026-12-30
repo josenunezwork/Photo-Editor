@@ -114,7 +114,6 @@ it('refuses two photos whose results would be one file on a Mac, before anything
   await mkdir(assets);
   for (const name of names) await writeFile(join(assets, name), makeTinyProductPng(64, 64));
   await expect(runRoleProgramCatalogueFiles({ programOrMethod: framingProgram, photoPaths: names.map(name => join(assets, name)), outDir })).rejects.toThrow('names would collide');
-  // A dry run stops before any photo is rendered; the names are compared before that.
   await expect(runRoleProgramBatch({ program: framingProgram, assets, destination: outDir, names, dryRun: true, resume: false, log: () => undefined })).rejects.toThrow('names would collide');
   expect(await access(outDir).then(() => true, () => false)).toBe(false);
 });
@@ -122,20 +121,13 @@ it('refuses two photos whose results would be one file on a Mac, before anything
 describe('roleProgramCatalogue pool sizing, PNG encoding, and parallel streaming parity', () => {
   it('sizes the worker pool from availableParallelism, available memory, and photo count', () => {
     const GiB = 1024 ** 3;
-    // 30 cores, 64 GiB free, 4 MP photo -> capped at 12 auto workers
     expect(roleBatchWorkerCount(undefined, 300, { cores: 30, available: 64 * GiB, largestSourcePixels: 4_000_000 })).toBe(12);
-    // 30 cores, 8 GiB free, 24 MP photo (~2.93 GiB/worker) -> floor((8-1)/2.93) = 2
     expect(roleBatchWorkerCount(undefined, 300, { cores: 30, available: 8 * GiB, largestSourcePixels: 24_000_000 })).toBe(2);
-    // Low memory always yields at least 1
     expect(roleBatchWorkerCount(undefined, 300, { cores: 30, available: 2 * GiB, largestSourcePixels: 24_000_000 })).toBe(1);
-    // Unknown photo dimensions use conservative 5 GiB/worker estimate
     expect(roleBatchWorkerCount(undefined, 300, { cores: 30, available: 16 * GiB })).toBe(3);
-    // Capped to photoCount so small batches never start idle workers
     expect(roleBatchWorkerCount(undefined, 3, { cores: 30, available: 64 * GiB, largestSourcePixels: 4_000_000 })).toBe(3);
-    // Explicit override wins over auto sizing, capped to photoCount
     expect(roleBatchWorkerCount(6, 10, { cores: 4, available: 2 * GiB })).toBe(6);
     expect(roleBatchWorkerCount(6, 2, { cores: 30, available: 64 * GiB })).toBe(2);
-    // Invalid explicit counts throw
     for (const bad of [0, 33, -1, 1.5]) {
       expect(() => roleBatchWorkerCount(bad, 10)).toThrow(/Jobs must be an integer from 1 to 32/u);
     }
@@ -169,7 +161,6 @@ describe('roleProgramCatalogue pool sizing, PNG encoding, and parallel streaming
       expect(maxAbsDiff).toBe(0);
     }
 
-    // Simulated wasm failure falls back to JS reference bytes
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       const failingEncoder = { encodeRgba8: () => null, encodeMask: () => null };

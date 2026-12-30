@@ -13,13 +13,12 @@ import {
   matchingContractTests,
   trackedTestFiles,
 } from './contractLinks.mjs';
+import { listsOnlyOwnTemporaryFolders } from '../ready/ownTemporaryFolders.mjs';
 // @ts-expect-error plain .mjs module without declarations
 import * as testFast from './testFast.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../..');
 
-// Each reads every test or source in the repository, which can wait 20 s for the disk on a busy machine: read here, while
-// the file loads, no case's limit runs.
 const FAST_SELECTION = testFast.selectFastTests({ changed: ['scripts/check-segmentation-lazy-boundary.ts'] });
 const UNREGISTERED = findUnregisteredTreeWalkingTests({ root: REPO_ROOT });
 
@@ -41,8 +40,6 @@ function makeTempRepo(files: Record<string, string>): string {
 
 describe('contractLinks registry and matcher', () => {
   it('respects exclude patterns and refuses forbidden photo, .tmp and heldout paths', () => {
-    expect(matchingContractTests(['scripts/bundle-baseline.json']))
-      .not.toContain('src/ui/canvas/segmentation-lazy/desktopNativeSegmentation.test.ts');
     expect(matchingContractTests(['scripts/featureProjects/workingSet/editor-source.json']))
       .not.toContain('src/ui/canvas/segmentation-lazy/desktopNativeSegmentation.test.ts');
     expect(matchingContractTests(['src/engine/Compositor.test.ts']))
@@ -64,9 +61,8 @@ describe('contractLinks registry and matcher', () => {
     const all = [...UNIT_GUARDS.map(([file]) => file), extraScanner, 'src/unrelated.test.ts'];
     const selected = selectUnitFiles([], all, ['src/ui/dialogs/ExportDialog.test.tsx']);
     expect(selected).toContain(extraScanner);
-    expect(selected).toContain('src/ui/dialogs/dialogTitles.contract.test.ts');
+    expect(selected).toContain('scripts/gate/contractLinks.test.ts');
     expect(selected).not.toContain('src/unrelated.test.ts');
-    // The gate's own tests run whatever changed: a landing of scripts alone turned this file red on main (2026-12-22).
     expect(selectUnitFiles([], [...all, 'scripts/gate/edges/new.test.ts'], ['docs/example.md'])).toEqual(expect.arrayContaining(['scripts/gate/contractLinks.test.ts', 'scripts/gate/edges/new.test.ts']));
   });
 });
@@ -108,19 +104,25 @@ describe('tree-walking contract test registration meta-test', () => {
       const abs = resolve(REPO_ROOT, entry.test);
       expect(existsSync(abs), `stale nonScanner: ${entry.test}`).toBe(true);
       expect(entry.reason.length, entry.test).toBeGreaterThan(10);
+      const source = readFileSync(abs, 'utf8');
       expect(
-        isTreeWalkingTestSource(readFileSync(abs, 'utf8')),
+        isTreeWalkingTestSource(source),
         `remove ${entry.test} from nonScanners: it no longer matches the tree-walk detector`,
       ).toBe(true);
+      expect(
+        listsOnlyOwnTemporaryFolders(source),
+        `remove ${entry.test} from nonScanners: own-temp-folder tests are skipped automatically`,
+      ).toBe(false);
     }
   });
 
-  it('fails when a new unregistered test walks the tree and ignores plain or comment-only tests', () => {
+  it('fails when a new unregistered test walks the tree and auto-skips own-temp-folder or comment-only tests', () => {
     const root = makeTempRepo({
       'src/walkReaddir.test.ts': "import { readdirSync } from 'node:fs';\nexport const f = readdirSync('src');\n",
       'src/walkGlob.test.ts': "import { globSync } from 'node:fs';\nexport const f = globSync('src/**/*.ts');\n",
       'src/walkGitGrep.test.ts': "import { execFileSync } from 'node:child_process';\nexecFileSync('git', ['grep', '-l', 'foo', '--', 'src']);\n",
       'src/walkGitLsFiles.test.ts': "import { execFileSync } from 'node:child_process';\nexecFileSync('git', ['ls-files', '-z', '--', 'src']);\n",
+      'src/ownTemp.test.ts': "import { mkdtempSync, readdirSync } from 'node:fs';\nconst dir = mkdtempSync('x-');\nreaddirSync(dir);\n",
       'src/plain.test.ts': '// Mentioning readdirSync in a comment does not walk the tree.\nexport const ok = 1;\n',
     });
     const testFiles = [
@@ -128,6 +130,7 @@ describe('tree-walking contract test registration meta-test', () => {
       'src/walkGlob.test.ts',
       'src/walkGitGrep.test.ts',
       'src/walkGitLsFiles.test.ts',
+      'src/ownTemp.test.ts',
       'src/plain.test.ts',
     ];
     expect(findUnregisteredTreeWalkingTests({ root, testFiles, links: [], nonScanners: [] })).toEqual([

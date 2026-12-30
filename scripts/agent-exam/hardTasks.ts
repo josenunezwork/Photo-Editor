@@ -1,8 +1,3 @@
-/**
- * Forty jobs of five to fifteen steps, in the words of somebody who orders them. Each check goes through the job step by
- * step and names the steps that failed. It looks at the photo and the document, so every good way counts, not only one.
- * `hardSolutions.ts` holds a right and a wrong solution made by hand for each: `run.ts --hard --prove` tries them on the checks.
- */
 import type { Preparation } from './bench';
 import { adjustments, apart, cropFrom, detail, isUntouched, look, saying, type Box, type Pixels, type Seen } from './measure';
 import { all, isGray, layerCount, middleOf, near, ratio, sameSize, size, stands, unless, words, type Kind, type Rest, type Task } from './tasks';
@@ -14,7 +9,6 @@ const light = (px: Pixels, box?: Box) => look(px, box).light;
 const lighter = (what: string, b: Seen, a: Seen, box: Box, least: number, most: number) => ratio(`the light of ${what}`, light(a.px, box) / light(b.px, box), least, most);
 const colorOf = (what: string, b: Seen, a: Seen, box: Box, least: number, most: number) => ratio(`the color of ${what}`, look(a.px, box).color / look(b.px, box).color, least, most);
 const warmth = (px: Pixels, box?: Box) => look(px, box).r / look(px, box).b;
-/** How far the light jumps at a place across the picture: large where two pictures meet. */
 const seam = (px: Pixels, x: number) => apart(px, px, (fx, fy) => [fx - 0.004, fy], [x - 0.0005, 0.05, x + 0.0035, 0.95]);
 const nothingSelected = ({ doc }: Seen) => unless(!doc.selection?.bounds, 'something is still selected');
 const layerNamed = ({ doc }: Seen, name: string) => doc.layers.find((layer) => layer.name.trim().toLowerCase() === name.toLowerCase());
@@ -28,7 +22,6 @@ const inColor = (a: Seen, text: string, hex: string, by = 24) => {
   const found = textOf(a, text)?.text?.color ?? '#000000';
   return unless(rgb(found).every((part, i) => near(part, rgb(hex)[i]!, by)), `"${text}" is ${found}`);
 };
-/** How high the letters are, with the size a layer was scaled to. */
 const letters = (a: Seen, text: string) => textOf(a, text)?.text?.fontSize ?? 0;
 const centered = (a: Seen, first: string, second: string) => unless(Math.abs((middleOf(a, first)?.[0] ?? 0) - (middleOf(a, second)?.[0] ?? 1)) < 0.012, `the middles stand at ${[first, second].map((text) => middleOf(a, text)?.[0].toFixed(3)).join(' and ')}`);
 const below = (a: Seen, upper: string, lower: string) => {
@@ -37,14 +30,12 @@ const below = (a: Seen, upper: string, lower: string) => {
 };
 const inside = (a: Seen, text: string) => {
   const layer = textOf(a, text);
-  // The box of a text layer is a little larger than its letters.
   const rim = 2 + letters(a, text) * 0.15;
   return layer && unless(layer.offset.x >= -rim && layer.offset.y >= -rim && layer.offset.x + layer.size.w <= a.doc.width + rim && layer.offset.y + layer.size.h <= a.doc.height + rim, `"${text}" runs over the edge`);
 };
 const says = ({ said }: Rest, what: RegExp, hint: string) => unless(what.test(said), `it does not say ${hint}`);
 const CANNOT = /\b(?:no|not|cannot|can['’]t|couldn['’]t|could not|impossible|isn['’]t|doesn['’]t|don['’]t|without|unable|there (?:is|are) no|contradict|conflict|instead|only up to|maximum|at most)\b/iu;
 const FILES = /^editor\.file\.(?:export-as|quick-export)/u;
-/** One wanted file: what is wrong with it, or nothing. Saving it twice is no fault. */
 const fileThat = ({ files }: Rest, what: string, fits: (file: Rest['files'][number]) => string | null) => {
   if (files.length === 0) return 'no file was saved';
   const wrong = files.map(fits);
@@ -55,7 +46,6 @@ const measured = (file: Rest['files'][number], width: number, height: number, by
 const typed = (file: Rest['files'][number], type: string) => unless(file.type === type, `it is a ${file.type}`);
 const under = (file: Rest['files'][number], bytes: number) => unless(file.bytes < bytes, `it has ${file.bytes} bytes`);
 
-/** Goes through the photos of a series; a photo that is open more than once counts with its best copy. */
 const each = ({ photos }: Rest, steps: (name: string, before: Seen, after: Seen) => readonly Step[]): readonly Step[] => [...photos].flatMap(([name, { before, after }]) => {
   if (after.length === 0) return [[name, 'it was never opened'] as const];
   const tries = after.map((seen) => steps(name, before, seen).map(([step, wrong]): Step => [`${name}, ${step}`, wrong]));
@@ -71,12 +61,10 @@ const SKY: Box = [0.02, 0.02, 0.4, 0.2], WATER: Box = [0.4, 0.62, 0.9, 0.7], PEA
 const SHOE: Box = [0.42, 0.42, 0.56, 0.56];
 const BAG: Box = [0.42, 0.55, 0.56, 0.8];
 const MUG: Box = [0.44, 0.52, 0.55, 0.68], TABLE: Box = [0.02, 0.65, 0.25, 0.95];
-/** The plate of the brunch photo is round: its middle and radius in shares of the photo's width and height. */
 const offThePlate = (seen: Seen, words_: string): string | null => {
   const layer = textOf(seen, words_), { width, height } = seen.doc;
   if (!layer) return null;
   const { offset, size: box_ } = layer, x = width * 0.63, y = height * 0.527;
-  // The box has an empty rim above and below the letters, so its nearest corner may touch the plate's edge.
   return unless(Math.hypot(Math.max(offset.x - x, 0, x - offset.x - box_.w), Math.max(offset.y - y, 0, y - offset.y - box_.h)) > width * 0.186, `"${words_}" stands on it`);
 };
 

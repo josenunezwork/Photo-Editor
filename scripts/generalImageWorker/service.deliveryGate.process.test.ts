@@ -25,7 +25,6 @@ for (let i = 0; i < 64 * 64; i++) bytes.set([200, 40, 30, 255], i * 4);
 const source = encodeGeneralImagePixels(64, 64, bytes)!;
 const prepare = { version, taskId: 'task', source, productPrompts: [] };
 
-// The prepare parser from a53c96593^1 captures the exact boundary a paired worker can still enforce.
 function parseLegacyPrepareRequest(value: unknown): GeneralImageDeliveryGatePrepareRequest | null {
   const v = readExactDataRecord(value, { required: ['version', 'taskId', 'source', 'productPrompts'] });
   const source = v ? parseGeneralImagePixels(v.source) : null;
@@ -243,7 +242,6 @@ describe('delivery gate HTTP capability', () => {
     }));
     const client = new AbortController();
     if (timeout) {
-      // Expire the client deadline after the worker enters preparation, even when HTTP is slow.
       const deadline = new AbortController();
       const timeoutSignal = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal);
       const gate = createGeneralImageWorkerDeliveryGate(worker, { timeoutMs: 20 });
@@ -350,7 +348,6 @@ describe('delivery gate HTTP capability', () => {
       publish: vi.fn(async pub => ({ status: 'published' as const, historyEntryId: 'h-1', layerId: 'l-1', form: pub.form, binding: pub.binding, sourceKey: 'k-2' })),
     };
 
-    // 1. Product-only detection: intentional LayerProgram recolour passes delivery gate and reaches ready!
     const ctrl1 = createGeneralImageTaskController(worker, canvas, {
       createTaskId: () => 'task-lp-product',
       createPreview: async (p, assetId, role) => ({ assetId, role, width: p.width, height: p.height, dataUrl: 'data:image/png;base64,AA==' }),
@@ -402,7 +399,6 @@ describe('delivery gate HTTP capability', () => {
     expect(canvas.publish).toHaveBeenCalledOnce();
     ctrl1.dispose();
 
-    // 2. When a detected person occupies the altered area, delivery gate STILL vetoes with person-identity!
     detectPerson = true;
     const altBytes = bytes.slice();
     altBytes[0] = 199;

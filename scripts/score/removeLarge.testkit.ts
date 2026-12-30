@@ -1,8 +1,3 @@
-/**
- * The large fill model for `remove.ts --large`: it needs a graphics card, which Node has not, so one page of a browser
- * runs it (`--url`: the dev server), and the parts of the score ask that page. The weights are read from this computer.
- * With `--finder` the page also runs the object finder, as on a device where a person has once pointed at something.
- */
 import { createReadStream, readdirSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -18,7 +13,6 @@ const WEIGHTS = join(homedir(), '.gimpshop-tools/models/big-lama/big-lama.safete
 const FINDER = join(homedir(), '.gimpshop-tools/models/sam2-tiny');
 interface Find { readonly side: number; readonly rgba: string; readonly asks: readonly { readonly mode: PromptMode; readonly points: readonly PromptPoint[] }[]; readonly cells: number }
 
-/** Opens the page and answers views on a port of its own. */
 export async function serveModels(app: string, { large, finder }: { readonly large: boolean; readonly finder: boolean }): Promise<{ readonly port: number; readonly close: () => Promise<void> }> {
   const browser = await chromium.launch(headlessLaunchOptions({ args: ['--disable-features=LocalNetworkAccessChecks'] })), page = await browser.newPage();
   const server = createServer((asked, answer) => {
@@ -38,10 +32,10 @@ export async function serveModels(app: string, { large, finder }: { readonly lar
   await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
   const { port } = server.address() as AddressInfo, origin = new URL(app).origin;
   await page.route(`${origin}/large-fill-score`, (route) => route.fulfill({ contentType: 'text/html', body: '<base href="/"><input type="file" multiple>' }));
-  // No reload when the server makes a package ready.
+  // Stub `/@vite/client` so Vite does not reload the page when dependency pre-bundling finishes.
   await page.route('**/@vite/client', (route) => route.fulfill({ contentType: 'text/javascript', body: 'export const createHotContext=()=>({accept(){},dispose(){},prune(){},on(){},off(){},send(){},invalidate(){},data:{}});export const updateStyle=()=>{};export const removeStyle=()=>{};export const injectQuery=u=>u;' }));
   await page.goto(`${origin}/large-fill-score`);
-  // As text: what runs this file would rewrite an import in it.
+  // Keep `page.evaluate` body as a string; the script runner rewrites `import()` inside a function.
   if (large) await page.evaluate(`(async () => {
     const { findLamaCard, openLamaNet } = await import('/src/lib/fill/bigLamaNet.ts'), { packLamaWeights } = await import('/src/lib/fill/bigLamaWeights.ts');
     const card = await findLamaCard();
@@ -75,7 +69,6 @@ export async function serveModels(app: string, { large, finder }: { readonly lar
   return { port, close: async () => { server.close(); await browser.close(); } };
 }
 
-/** Stands in for the model's worker, so that the app's own client asks the page. */
 export async function askLargeFillAt(port: number): Promise<void> {
   class PageWorker {
     onmessage: ((event: { readonly data: LargeFillReply }) => void) | null = null;
@@ -100,13 +93,11 @@ export async function askLargeFillAt(port: number): Promise<void> {
   largeFillYes.remember();
 }
 
-/** Has the app's own look for the rest of a thing (restOfThing.ts) ask the page. */
 export async function askFinderAt(port: number): Promise<void> {
   const { rememberPromptObjectModelYes } = await import('@/lib/segmentation/promptObjectModelChoice'), { promptSegmentationClient } = await import('@/ui/canvas/segmentation-lazy/promptSegmentationClient');
   rememberPromptObjectModelYes();
   type Client = ReturnType<typeof promptSegmentationClient>;
   let picture = { side: 0, rgba: '' }, waiting: { readonly ask: Find['asks'][number]; readonly settle: (mask: Awaited<ReturnType<Client['decode']>>) => void }[] = [];
-  // The page keeps one photo at a time for all parts of the score: the questions about it go there together with it.
   const send = (cells: number): void => {
     const asked = waiting;
     waiting = [];

@@ -30,11 +30,6 @@ export interface Declaration {
   readonly lane: string; readonly files: readonly string[]; readonly kind: 'equivalent' | 'identity-change'; readonly reason: string;
 }
 
-/**
- * One covered file. `row` is what its part's fingerprint holds for it: the sha256 of the first content with this
- * behaviour, or empty when the file adds nothing (listed as equivalent, or taken off the list as an identity change).
- * `known` maps every content ever accepted to its row, so content seen before needs no declaration.
- */
 export interface FingerprintedFile {
   readonly file: string; readonly part: string; readonly row: string; readonly unlisted?: true; readonly known: Readonly<Record<string, string>>;
 }
@@ -82,7 +77,6 @@ function partFingerprints(files: readonly FingerprintedFile[]): PartFingerprints
     .filter(entry => entry.part === part && entry.row).map(entry => [entry.file, entry.row]).sort(([a], [b]) => (a! < b! ? -1 : 1))))]));
 }
 
-/** The manifest of a tree whose code is taken as the baseline named `digest`. */
 export async function baselineManifest(root: string, files: readonly string[], digest: string): Promise<FingerprintManifest> {
   const entries = await Promise.all([...files].sort().map(async (file): Promise<FingerprintedFile> => {
     const bytes = await sha256File(root, file);
@@ -92,19 +86,17 @@ export async function baselineManifest(root: string, files: readonly string[], d
   return { baseline: { digest, parts }, parts, files: entries };
 }
 
-/** Contents declared equivalent to the baseline by lanes that landed under the single digest: file to sha256. */
 async function preSplitEquivalents(root: string): Promise<ReadonlyMap<string, string>> {
   const path = join(root, PRE_SPLIT_ACCEPTED_FILE);
   if (!existsSync(path)) return new Map();
   const { epoch, rows } = JSON.parse(await readFile(path, 'utf8')) as { epoch: number; rows: { file: string; accepted?: string }[] };
-  // Every identity change under the single digest bumped the epoch, so a later epoch holds more than equivalents.
   if (epoch !== PRE_SPLIT_EPOCH) return new Map();
   return new Map(rows.flatMap(row => row.accepted ? [[row.file, row.accepted] as const] : []));
 }
 
 type Change = { readonly file: string; readonly change: 'edited' | 'added' | 'removed' };
 
-/** The refusal a lane sees; maingate reads the first line to declare the files of an automatic revert. */
+// maingate parses the first line of this refusal message to declare the files of an automatic revert.
 function undeclaredChangeMessage(changes: readonly Change[]): string {
   return [
     `covered files changed without a declaration in ${ENTRIES_DIR}/declare/: ${changes.map(c => `${c.file} (${c.change})`).join(', ')}`,
@@ -118,7 +110,6 @@ function undeclaredChangeMessage(changes: readonly Change[]): string {
 
 type Plan = { readonly refused: string } | { readonly refused?: undefined; readonly next: FingerprintManifest; readonly changed: readonly string[] };
 
-/** What the declarations make of this tree's bytes, or why they must be refused. */
 async function planSettle(root: string, files: readonly string[], manifest: FingerprintManifest, declarations: readonly Declaration[]): Promise<Plan> {
   const declared = (kind: Declaration['kind']) => new Set(declarations.filter(d => d.kind === kind).flatMap(d => d.files));
   const identity = declared('identity-change'), equivalent = declared('equivalent');
@@ -147,7 +138,7 @@ async function planSettle(root: string, files: readonly string[], manifest: Fing
     changed.push(file);
     let row = bytes;
     if (!identity.has(file)) {
-      if (entry && preSplit.get(file) === bytes) row = Object.values(entry.known)[0]!; // the baseline row, always first
+      if (entry && preSplit.get(file) === bytes) row = Object.values(entry.known)[0]!; // Relies on the baseline row always being the first entry in entry.known.
       else if (equivalent.has(file)) row = entry?.row ?? '';
       else undeclared.push({ file, change: entry ? 'edited' : 'added' });
     }
@@ -160,13 +151,9 @@ async function planSettle(root: string, files: readonly string[], manifest: Fing
 
 interface SettleReceipt { readonly base: string; readonly result: string; readonly declarations: readonly Declaration[] }
 
-/**
- * fingerprints.json may differ from its merge-base copy only as --settle left it: replaying the receipt's declarations from
- * the base copy on this tree's bytes must reproduce it exactly, so a lane that edits it (or settles itself) is refused.
- */
 async function verifyAgainstBases(root: string, files: readonly string[], current: string, bases: readonly (string | null)[]): Promise<string | null> {
   const known = bases.filter((text): text is string => text !== null);
-  if (!known.length || known.includes(current)) return null; // no base carries it yet: the change that introduces it
+  if (!known.length || known.includes(current)) return null;
   const refuse = `${FINGERPRINTS_FILE} differs from its merge-base copy without a matching ${RECEIPT_FILE}; it is written only by --settle at landing, declare in ${ENTRIES_DIR}/declare/ instead`;
   if (!existsSync(join(root, RECEIPT_FILE))) return refuse;
   const receipt = JSON.parse(await readFile(join(root, RECEIPT_FILE), 'utf8')) as SettleReceipt;
@@ -196,15 +183,8 @@ export function readBaseFingerprintTexts(root: string): (string | null)[] {
 export type SettleResult =
   | { readonly status: 'refused'; readonly reason: string }
   | { readonly status: 'unchanged' }
-  /** `movedParts` is empty when every changed file is equivalent: then no saved Look is affected. */
   | { readonly status: 'settled'; readonly files: readonly string[]; readonly movedParts: readonly CodePart[]; readonly lanes: readonly string[] };
 
-/**
- * Landing step on the merged tree. Every covered file whose content was never accepted before must be named by a pending
- * declaration; otherwise the landing is refused. Equivalent content keeps the file's row; an identity change gives it its own,
- * which moves only the parts that hold such a file. Declarations are then deleted and a receipt records them. `bases`
- * (see readBaseFingerprintTexts) refuses a manifest that --settle did not produce; leave it out only in fixtures without git.
- */
 export async function settleImplementationDigest(root: string, files: readonly string[],
   options: { write: boolean; bases?: readonly (string | null)[] }): Promise<SettleResult> {
   if (!existsSync(join(root, FINGERPRINTS_FILE))) return { status: 'refused', reason: `${FINGERPRINTS_FILE} is missing` };

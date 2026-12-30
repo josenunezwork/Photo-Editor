@@ -1,4 +1,3 @@
-/** Run with npm run engine:guards -- packing before changing host-shipped worker Python. */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -84,7 +83,6 @@ describe('worker entrypoint packing', () => {
     const raw = readFileSync(new URL('./measuredMarkRemoval.py', import.meta.url), 'utf8')
       + '\n_MEASURED_REMOVAL_INPAINT_QUALIFIED = False\n_MEASURED_REMOVAL_VENT_GUARD = False';
     const legacyHeadroom = generalImageProgramCharacterBudget(raw).previousProgramRemainingCharacters!;
-    // Reconstruct the overflow without depending on the old branch or a worker container.
     const overflow = raw + '#'.repeat(Math.max(0, legacyHeadroom + (33_150 - GENERAL_IMAGE_LIMITS.maxProgramCharacters)));
     expect(prepareGeneralImageProgram(overflow)).toBeNull();
   });

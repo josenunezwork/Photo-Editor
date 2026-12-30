@@ -1,4 +1,3 @@
-/** Drive the repair ladder with retained development-photo crops and donor replies. */
 import { join } from 'node:path';
 import { runLayerProgramFlow } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
@@ -87,7 +86,6 @@ export async function replayRetainedPositive(id: RetainedPositive, historical?: 
   };
 }
 
-/** Match the rendered no-op against native Keep while retaining the original gating finding. */
 export async function replayNoOp() {
   const size = { width: 64, height: 64 };
   const alpha = new Uint8Array(size.width * size.height), data = new Uint8Array(alpha.length * 4);
@@ -132,7 +130,6 @@ export async function replayNoOp() {
   return { allowed: !superseded || reviews !== 1, superseded, reviews, status: outcome.status };
 }
 
-/** Replay the two saved T4 write masks as detector replies, with and without an external fence. */
 export async function replayOverlayCompletion(directory: string) {
   const { readFile } = await import('node:fs/promises');
   const { buildTier0SceneModel, pixelBoxToNormalizedBox } = await import('@/lib/automation/generalImage/sceneModel');

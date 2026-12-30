@@ -23,7 +23,6 @@ it('reads a photo in a Method worker on the models of its parent, loading none i
   await writeFile(join(root, 'a.png'), encodeRgba8Png({ width: size, height: size, data: new Uint8Array(size * size * 4).fill(255) }));
   const events = new EventEmitter(), asked: string[] = [];
   const answer = (message: unknown) => setImmediate(() => events.emit('message', message));
-  // Every pixel is a person to the person model and product to the object model; SAM 3.1 sees nobody.
   const everyone = Float32Array.from({ length: 256 * 256 * 6 }, (_, i) => i % 6 === 1 ? 20 : -20);
   const reading = new Promise<ReleasePersonReading>((resolve, reject) => {
     const parent: MethodWorkerParent = {

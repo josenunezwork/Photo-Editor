@@ -1,12 +1,3 @@
-/**
- * Capped 20-case development pilot harness for paid image generation inside the
- * core remove / add -> blend -> repair flow.
- *
- * Refuses to execute without an explicit --spend-cap, never walks photo folders,
- * rejects any held-out path before opening it, and dispatches live API calls
- * solely through the local ai-keys session wrapper without reading or printing
- * credentials.
- */
 import { execFile as execFileCallback } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, open, readFile, readlink, realpath, writeFile } from 'node:fs/promises';
@@ -129,7 +120,6 @@ export type PilotProviderErrorClass =
   | 'invalid-request'
   | 'unknown';
 
-/** Classifies provider failure reasons into explicit retryable vs terminal error classes. */
 export function classifyProviderFailure(
   reason: string | undefined,
   fatalBillingOrAuth = false,
@@ -184,7 +174,6 @@ export const DEFAULT_MODELS: Readonly<Record<PilotProvider, string>> = Object.fr
   openai: 'gpt-image-2.6-sunburst',
 });
 
-/** Nano Banana 3 rejects max_output_tokens ("not supported for this model", live 2026-12-08); 2.1 and Lite keep the cap. */
 export const GEMINI_NANO_BANANA_3_MODEL = 'gemini-nano-banana-3';
 
 export const ADMITTED_MODELS: Readonly<Record<PilotProvider, readonly string[]>> = Object.freeze({
@@ -192,7 +181,6 @@ export const ADMITTED_MODELS: Readonly<Record<PilotProvider, readonly string[]>>
   openai: Object.freeze(['gpt-image-2.6-sunburst', 'gpt-image-2.5-sunburst']),
 });
 
-/** Exact 20-case development pilot cohort across the three target banks. */
 export const PILOT_CASE_IDS = Object.freeze({
   redArtwork: Object.freeze([
     'v2-catalogue-mask-0086',
@@ -553,10 +541,6 @@ export class PilotSpendLedger {
     }
   }
 
-  /**
-   * Records per-case diagnostic outcomes without halting subsequent cases:
-   * only the spend cap or the single-call $0.50 overage abort stops the pilot run.
-   */
   recordEscalationOutcome(outcome: Readonly<{
     collateralViolation: boolean;
     transportOrGuardFailed: boolean;
@@ -710,10 +694,6 @@ export interface SingleCallPayload {
   readonly ratio: string;
   readonly imageSize: '1K' | '2K';
   readonly quality: 'low' | 'high';
-  /**
-   * Nano Banana 3 tagged hard mask: `sourcePngBase64` is the opaque crop at its own size (`carrierWidth` x
-   * `carrierHeight`), `maskPngBase64` the black and white mask on the same grid, and `ratio` is not sent.
-   */
   readonly hardMask?: true;
 }
 
@@ -1000,14 +980,6 @@ function buildCompositeMasksForPilot(pilotCase: PilotCase): Readonly<{
   };
 }
 
-/**
- * Runs the full post-return core flow:
- * register returned candidate -> (G07 locked-subject irradiance ratio + floor shadow path for
- * cutout-composite-blend & surface-graphic-add, or ring drift match -> detail restore/guard ->
- * pixel lock + spill check -> B13 screened-Poisson blend -> match-grain repair) -> hard pixel-lock
- * & hallucination verification.
- * Returns a structured rejection (never throwing) when alignment, spill, or lock checks reject the candidate.
- */
 export function applyCoreFlowReturnPipeline(input: Readonly<{
   pilotCase: PilotCase;
   completedAlpha: Uint8Array;
@@ -1017,9 +989,7 @@ export function applyCoreFlowReturnPipeline(input: Readonly<{
   candidateWidth?: number;
   candidateHeight?: number;
   prompt: string;
-  /** Optional local clean-plate incumbent when comparing a paid clean-plate before local asset paste. */
   localComparisonRaster?: Raster;
-  /** True when evaluating a G06 clean-plate return prior to deterministic local asset projection. */
   cleanPlateMode?: boolean;
 }>): CoreFlowReturnMetrics {
   const { pilotCase, completedAlpha, plan, carrierCandidateRgba, prompt, cleanPlateMode = false } = input;
@@ -1038,8 +1008,6 @@ export function applyCoreFlowReturnPipeline(input: Readonly<{
   const taskClass = cleanPlateMode ? 'remove' : resolvePilotRegistrationTaskClass(pilotCase);
   const compositeMasks = useG07 ? buildCompositeMasksForPilot(pilotCase) : null;
 
-  // For cutout-composite-blend, lock the eroded subject interior as unmasked (0) registration anchors
-  // while checking maskInBounds against the full editable region.
   const effectiveAnchorExcludeFull = input.anchorExcludeAlpha
     ?? (pilotCase.family === 'cutout-composite-blend' && compositeMasks
       ? compositeMasks.registrationEditableMask
@@ -1107,8 +1075,6 @@ export function applyCoreFlowReturnPipeline(input: Readonly<{
     try {
       let cropForG07 = alignedCrop;
       if (isSurfaceGraphicAdd) {
-        // Remove global exposure/CCT carrier drift measured strictly on the unmasked exterior ring
-        // before seeding G07 with the newly added graphic.
         const drift = correctGenerativeDrift(plan.cropSource, alignedCrop, plan.cropMaskRgba, plan.cropWidth, plan.cropHeight, {
           apply: true,
           ringOnly: true,
@@ -1141,10 +1107,6 @@ export function applyCoreFlowReturnPipeline(input: Readonly<{
     let g07Source: Raster = pilotCase.source;
     let g07SubjectAlpha: Uint8Array = compositeMasks.subjectAlpha;
     if (isSurfaceGraphicAdd) {
-      // For surface-graphic-add, the newly added graphic lives in `alignedRaster` rather than the bare
-      // substrate `pilotCase.source`; seed G07's subject interior from the drift-matched graphic and
-      // promote semi-opaque graphic ink (>= 180) to opaque subject core so G07's erodedSubject + B13
-      // Neumann shadow boundary integrate the graphic and surrounding surface without clamping ink out.
       const seededData = sourceData.slice();
       const promotedSubject = new Uint8Array(compositeMasks.subjectAlpha.length);
       for (let i = 0; i < compositeMasks.subjectAlpha.length; i += 1) {
@@ -1327,8 +1289,7 @@ export function applyCoreFlowReturnPipeline(input: Readonly<{
     useContourColour ? { kind: 'contour-colour' } : undefined,
   );
 
-  // compositeWithInwardMaskLock already applies the single inward feather; applying a
-  // second inward ramp here would re-blend damaged source pixels back onto thin masks.
+  // compositeWithInwardMaskLock already applies the single inward feather; a second inward ramp here would re-blend damaged source pixels onto thin masks.
   const grainComposited = compositeDetailTransferPatch({
     destination: pilotCase.source,
     roi: { x: 0, y: 0, width, height },
@@ -1428,14 +1389,12 @@ export function applyCoreFlowReturnPipeline(input: Readonly<{
 }
 // ── 5. Development and Smoke Cases ─────────────────────────────────────────────
 
-/** Deterministic offline carrier stub for dry-run verification: returns a mildly shifted crop that exercises alignment and B13. */
 function dryRunCarrierCandidate(pilotCase: PilotCase, plan: PreparedCarrierPlan): Uint8Array {
   const targetFull = pilotCase.truth ?? pilotCase.incumbent;
   const cropTarget = plan.focus
     ? cropGeminiFocusWindow(targetFull.data, plan.focus)
     : targetFull.data.slice();
   const carrier = prepareGeminiFullFrame(cropTarget, plan.mapping);
-  // Apply a mild +3 RGB linear-visible offset strictly inside the editable mask so B13 and drift run on real signal.
   const carrierMask = prepareGeminiFullFrameMask(plan.cropMaskRgba, plan.mapping);
   for (let i = 0; i < carrier.length; i += 4) {
     if (carrierMask[i]! > 127) {
@@ -1447,7 +1406,6 @@ function dryRunCarrierCandidate(pilotCase: PilotCase, plan: PreparedCarrierPlan)
   return carrier;
 }
 
-/** Loads the 6 pilot cases from an insertionBlendTruthBank.py output directory via its explicit manifest. */
 export async function loadInsertionBankPilotCases(
   bankDir: string,
   pathGuard: ReturnType<typeof createPathGuard>,
@@ -1541,7 +1499,6 @@ export async function loadInsertionBankPilotCases(
   return loaded;
 }
 
-/** Loads the 6 pilot cases (5 damaged + 1 clean-sham) from a damageRepairTruthBank.py output directory. */
 export async function loadDamageBankPilotCases(
   bankDir: string,
   pathGuard: ReturnType<typeof createPathGuard>,
@@ -1593,7 +1550,6 @@ export async function loadDamageBankPilotCases(
   return loaded;
 }
 
-/** Loads the 8 red-artwork pilot cases from a cohortMaskBatch.py manifest directory (never lists photo folders). */
 export async function loadRedArtworkPilotCases(
   bankDir: string,
   pathGuard: ReturnType<typeof createPathGuard>,
@@ -1620,7 +1576,6 @@ export async function loadRedArtworkPilotCases(
     const authorized = new Uint8Array(pixels);
     const protectedMask = new Uint8Array(pixels);
     const defectMask = new Uint8Array(pixels);
-    // cohortMaskBatch packs ink=R, shadow=G, matte=B, unprotected=A.
     for (let i = 0; i < pixels; i += 1) {
       const p = i * 4;
       const unprotected = maskDecoded.data[p + 3]! > 0;
@@ -1652,7 +1607,6 @@ export async function loadRedArtworkPilotCases(
   return loaded;
 }
 
-/** Deterministic offline smoke cases exercising all 4 task templates, protected neighbours, and a clean-sham control. */
 export function buildOfflineSmokeCases(): PilotCase[] {
   const width = 256;
   const height = 256;
@@ -1751,7 +1705,6 @@ export async function invokeSingleCallViaAiKeys(
   const spec = buildAiKeysCommand(provider, scriptPath);
   const env = sanitizedOrchestratorEnv(process.env);
   const child = execFile(spec.executable, [...spec.args], { env, timeout: 110_000, maxBuffer: 48 * 1024 * 1024 });
-  // A wrapper that ends at once closes its input; its exit code says what happened.
   child.child.stdin?.on('error', () => undefined);
   child.child.stdin?.end(JSON.stringify(payload));
   const { stdout } = await child;
@@ -1762,7 +1715,6 @@ export async function invokeSingleCallViaAiKeys(
   return parsed;
 }
 
-/** Runs strictly inside the ai-keys wrapped child process; reads only the injected env key and never prints it. */
 async function runInternalSingleCall(): Promise<void> {
   if (process.env[AI_KEYS_WRAPPED_ENV] !== '1') {
     throw new Error('Internal single-call mode must be launched through the ai-keys pilot wrapper.');
@@ -1780,8 +1732,6 @@ export function buildGeminiInteractionsRequestBody(payload: SingleCallPayload): 
   const patchKind = payload.patchKind ?? detectPaidPatchKind(payload.prompt);
   const thinkingLevel = geminiThinkingLevelForPatchKind(patchKind, true);
   if (payload.hardMask) {
-    // The engine's own tagged body (geminiHardMaskRequestBody), so the batch translator reaches its hard-mask branch.
-    // Both pictures are PNGs of the carrier's own size, at most one megapixel, priced as the 1K image.
     const sized = [payload.sourcePngBase64, payload.maskPngBase64].every(data => {
       const geometry = readGeminiPngGeometry(Buffer.from(data.slice(0, 64), 'base64'));
       return geometry?.width === payload.carrierWidth && geometry.height === payload.carrierHeight;
@@ -2257,7 +2207,6 @@ export async function runPilot(
     } else if (mode === 'live' && !hooks?.onLedgerEntry) {
       process.stderr.write(`${JSON.stringify(fullEntry)}\n`);
     }
-    // A real call (no injected provider) is also counted, not capped, in the shared record.
     if (mode === 'live' && !hooks?.invokeProvider && fullEntry.event !== 'case-outcome') {
       await recordSpend(machineSpendLogPath(), { event: fullEntry.event === 'call-reserved' ? 'reserved' : 'settled', tool: 'eval-pilot', run: spendRun,
         call: spendCallKey('eval-pilot', spendRun, String(fullEntry.reservationId)), micros: fullEntry.settledMicros ?? fullEntry.reservedMicros,
@@ -2356,8 +2305,6 @@ export async function runPilot(
         continue;
       }
 
-      // Surface-graphic-add with an explicit RGBA asset and planar corners has no hidden substrate to synthesise:
-      // project deterministically on device at $0 rather than asking an image model to invent content.
       if (isG06SurfaceGraphicAdd || missingAssetPlacement) {
         const localProjected = isG06SurfaceGraphicAdd ? projectExplicitAssetLocally(
           pilotCase.source,
@@ -2394,9 +2341,6 @@ export async function runPilot(
         continue;
       }
 
-      // G06 Sandwich Mode A for mark-replace with an explicit replacement asset:
-      // recover clean substrate locally first, skip paid when local removal passes measured checks,
-      // and escalate ONLY clean-plate recovery when local fails, then project the exact asset locally.
       let g06LocalCleanPlate: Raster | null = null;
       let g06LocalProjected: Raster | null = null;
       if (isG06MarkReplace) {
@@ -2818,7 +2762,6 @@ export async function runPilot(
         const rawBytes = Buffer.from(finalReply.imageBase64, 'base64');
         const mimeType: 'image/jpeg' | 'image/png' = finalReply.mimeType === 'image/png' ? 'image/png' : 'image/jpeg';
         rawResponseSha256 = sha256Hex(rawBytes);
-        // Persist raw provider response bytes before decode/registration so rejected outputs remain replayable offline.
         if (outDirResolved) {
           const rawDir = join(outDirResolved, RAW_RESPONSES_DIRNAME);
           await mkdir(rawDir, { recursive: true });
@@ -2878,7 +2821,6 @@ export async function runPilot(
         }
       }
 
-      // Per-case isolation around registration, G07 composite grounding / B13 blend, truth-free selection, and repair.
       try {
         let result = applyCoreFlowReturnPipeline({
           pilotCase,

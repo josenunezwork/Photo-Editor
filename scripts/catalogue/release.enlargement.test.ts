@@ -39,9 +39,7 @@ describe('release enlargement limit', () => {
       overEnlarged: { review: true } });
     expect(report.rows[1]).toMatchObject({ status: 'released', route: 'method' });
     expect(report.rows[1]).not.toHaveProperty('overEnlarged');
-    // Held by Prepare for another reason as well: that hold stands.
     expect(report.rows[2]).toMatchObject({ status: 'held', outputs: [] });
-    // Method never ran: Prepare's picture still stands, as it did before the limit.
     expect(combineReleaseReport([past('a.jpg')], [], 'stopped', [], undefined, frame).rows[0]).toMatchObject({ status: 'released', route: 'prepare' });
     const person = combineReleaseReport([past('a.jpg')], [method('a.jpg', 'needs-check', ['not-separated'])], undefined, [], undefined, frame,
       new Map([['a.jpg', { verdict: 'person' as const }]]));
@@ -69,7 +67,6 @@ describe('release enlargement limit', () => {
     expect(logo.rows[0]!.smaller!.note).not.toContain('source too small');
     expect(releaseSummaryText(logo, 'r')).not.toContain('source too small');
     expect(releaseTreeSummaryText(combineReleaseTree([{ folder: 'x', report: logo }], []), 'r')).not.toContain('source too small');
-    // A product cut at one edge can stay at native scale although Method was asked to enlarge it to the limit.
     expect(release(made(1, { fallback: 'limited-enlargement' })).rows[0]!.smaller!.note).toContain('at native scale');
     expect(release(made(1.5, { fallback: 'limited-enlargement' })).rows[0]!.smaller!.note).toContain('enlarged only to the limit');
   });

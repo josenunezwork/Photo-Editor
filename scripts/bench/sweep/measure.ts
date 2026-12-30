@@ -101,9 +101,7 @@ for (const kind of KINDS) {
     const copy = new Uint8ClampedArray(data);
     for (const profile of PROFILES) {
       const fit = cutout.estimateStudioSweepField({ width, height, data }, profile.options) !== null;
-      // Fresh: the memory (when the build has one) is emptied before each call.
       const freshMs = time(() => cutout.estimateStudioSweepField({ width, height, data: copy }, profile.options), reset);
-      // Repeat: equal bytes in a different array after one call on the original.
       const repeatMs = time(() => cutout.estimateStudioSweepField({ width, height, data: copy }, profile.options),
         () => { reset?.(); cutout.estimateStudioSweepField({ width, height, data }, profile.options); });
       const compareMs = time(() => bytesEqual(data, copy));
@@ -125,5 +123,5 @@ await writeFile(scratch, `${JSON.stringify({ label, machine, memory: Boolean(res
 try {
   await link(scratch, outFile); // fails with EEXIST if a record appeared meanwhile; never replaces one
 } finally {
-  await unlink(scratch); // the scratch name only; the record (if linked) keeps its own name
+  await unlink(scratch);
 }

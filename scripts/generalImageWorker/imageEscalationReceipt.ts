@@ -9,7 +9,6 @@ import { ImageServiceFailure } from './imageServiceFailure';
 export const IMAGE_ESCALATION_RECIPIENTS = Object.freeze({
   openai: 'https://api.openai.com/v1/images/edits',
   gemini: 'https://generativelanguage.googleapis.com/v1beta/interactions',
-  /** The person's signed-in agy, which sends the picture to Google itself. */
   agy: 'agy-cli:image-generator',
 });
 type Recipient = typeof IMAGE_ESCALATION_RECIPIENTS[keyof typeof IMAGE_ESCALATION_RECIPIENTS];
@@ -54,7 +53,6 @@ export function auditsImageEscalation(): boolean {
   return context.getStore() !== undefined;
 }
 
-/** Save the exact encoded request metadata before the transport can attempt any upload. */
 export async function recordImageEscalation(body: OutboundImageBody, signal: AbortSignal): Promise<void> {
   const audit = context.getStore();
   if (audit) {

@@ -10,7 +10,6 @@ import * as methodWorker from './methodWorker';
 
 let root = '', out = '';
 let made = 0, said: string[] = [];
-/** What a worker does with a photo, before it makes it, and in the search for captions that all photos go through first. */
 let making: (photo: number) => void, searching: () => Promise<void>;
 
 beforeEach(async () => {
@@ -37,7 +36,6 @@ afterEach(async () => { vi.restoreAllMocks(); vi.unstubAllEnvs(); await rm(root,
 const run = async (to = 'out', parameters = {}, fresh = false) => continueMethodRun(
   { method: await localMethodFixture(), input: join(root, 'in'), out: join(root, to), brandMarks: 'off', jobs: 1, parameters }, { log: line => said.push(line), fresh });
 const rows = async () => (await readFile(join(out, 'rows.ndjson'), 'utf8')).trim().split('\n').map(line => (JSON.parse(line) as { source: string }).source);
-/** What `run:read` says when no process works in the folder. */
 const status = async () => runStatus(await readRunIn(out), [], await readNow(out));
 
 it.each(['ends', 'answers'])('finishes the photo in hand at Ctrl+C when its worker %s, and makes only the rest on the next run', async worker => {
@@ -81,7 +79,6 @@ it('keeps the finished photos of a run from before the app was renamed, under th
 it('says to leave out --fresh only once the run has started over, and what it says makes every photo again exactly once', async () => {
   await run();
   const stopped = async () => { const { goOn, problem } = await status(); return [goOn, problem]; };
-  // Before the first photo the journal is still the earlier run's: without --fresh its photos would all be kept.
   searching = async () => { process.emit('SIGINT', 'SIGINT'); };
   await expect(run('out', {}, true)).rejects.toThrow('Run the same command again to go on.');
   expect(await rows()).toHaveLength(3);
@@ -100,7 +97,6 @@ it('answers for itself, not for the run before, from the moment it has the folde
   making = photo => { if (photo === 2) process.emit('SIGINT', 'SIGINT'); };
   await expect(run()).rejects.toThrow('Stopped by you');
   const counts = { done: 0, doneEarlier: 2, left: 1, total: 3 };
-  // Killed now, a run leaves exactly these files.
   let killed: unknown;
   searching = async () => { killed ??= await status(); process.emit('SIGINT', 'SIGINT'); };
   await expect(run()).rejects.toThrow('Stopped by you');
@@ -108,7 +104,6 @@ it('answers for itself, not for the run before, from the moment it has the folde
   expect(await status()).toMatchObject({ state: 'stopped-by-you', ...counts });
   expect(said.at(-1)).toMatch(/not checked in this one: 2\n {2}Left for the next run: 1$/u);
 
-  // A run that is refused changes nothing, so what the last one did still stands.
   const last = await status();
   await expect(run('out', { margin: 0.2 })).rejects.toThrow('Nothing in it was changed');
   expect(await status()).toEqual(last);

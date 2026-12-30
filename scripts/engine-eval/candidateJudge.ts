@@ -11,8 +11,6 @@ import { checkType } from './labelPack';
 import type { EvalReportTrial } from './report';
 import type { CandidateJudgeCall, EvalTaskDefinition, EvalTaskSplit, JudgeCheckVerdict, JudgeResult } from './types';
 
-// These are the known types below the ledger's provisional contested threshold.
-// Checks absent from the calibration pack also require a second opinion.
 const SINGLE_JUDGE_TYPES = new Set([
   'badge removal', 'dimensions', 'framing', 'outside preservation', 'sharpness',
 ]);
@@ -76,7 +74,6 @@ export async function judgeCandidateResult(
     if (mode === 'qualification' && !geminiOnly) {
       return { id, pass: first.label === 'pass' && second?.label === 'pass', reason: `Gemini (${first.label}): ${first.reason} Sol (${second!.label}): ${second!.reason}` };
     }
-    // Match the archived Sol score on checks where calibration calls for escalation.
     const vote = second ?? first;
     return { id, pass: vote.label === 'pass', reason: vote.reason };
   });
@@ -122,7 +119,6 @@ export function hasQualificationEvidence({ item, record }: EvalReportTrial): boo
   });
 }
 
-/** Verifies single-judge Gemini evidence for protocol 5-neon runs without weakening dual-judge qualification. */
 export function hasSingleJudgeGeminiEvidence({ item, record }: EvalReportTrial): boolean {
   if (!record?.resultFile || record.modelRefusal) return true;
   const evidence = record.judge?.candidateEvidence;

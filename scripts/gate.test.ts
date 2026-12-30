@@ -26,8 +26,6 @@ const inheritedControl = Object.fromEntries(Object.entries(process.env).filter((
 beforeEach(() => { for (const key of Object.keys(process.env)) if (GATE_CONTROL.test(key)) delete process.env[key]; });
 afterAll(() => { Object.assign(process.env, inheritedControl); });
 
-// Reading this repository's sources is 1 s of work but can wait 20 s for the disk on a busy machine. Cases that judge the
-// real tree take it from here and from the constants in their describe: they load with the file, where no limit runs.
 const SCRIPT_REFERENCES = invokedScriptReferences();
 const CATALOGUE_CLI_SELECTION = scriptGroupSelection(['editor-unit', 'offline-pipelines'], listFiles(), ['scripts/catalogue/cli.ts'], null);
 
@@ -101,7 +99,6 @@ describe('gate scope', () => {
   });
   it('classifies every transitive import of src/test/setup.ts as infrastructure so global setup changes never skip tests', () => {
     const setup = readFileSync('src/test/setup.ts', 'utf8');
-    // A module the setup only stands in for loads with the tests that import it, and their own imports already lead there.
     const standIns = new Set([...setup.matchAll(/vi\.mock\(\s*'([^']+)'/g)].map(match => match[1]));
     const imports = [...setup.matchAll(/['"]((?:@\/|\.{1,2}\/)[^'"\s]+)['"]/g)].map(match => match[1]!).filter(path => !standIns.has(path));
     const seeds = imports.map(path => path.startsWith('@/') ? `src/${path.slice(2)}.ts` : `src/test/${path.slice(2)}.ts`);
@@ -167,8 +164,7 @@ describe('test inventory', () => {
     expect(() => classifyUnitTest('scripts/not-a-test.ts')).toThrow('Not a test');
     expect(pinCheckArgs({})).toEqual(['run', 'pins', '--', '--check']);
     expect(pinCheckArgs({ GATE_PINS_ONLY: 'generated' })).toEqual(['run', 'pins', '--', '--check', '--only', 'generated']);
-    expect(bundleBudgetArgs({})).toContain('--verify-baseline-pin');
-    expect(bundleBudgetArgs({ GATE_PINS_ONLY: 'generated' })).not.toContain('--verify-baseline-pin');
+    expect(bundleBudgetArgs()).toEqual(['vite-node', 'scripts/check-bundle-budget.ts']);
     const files = new Set(listFiles());
     for (const group of TEST_GROUPS) {
       for (const file of group.testFiles) expect(files.has(file), file).toBe(true);
@@ -217,7 +213,6 @@ it('collects branch, staged, unstaged, deleted and untracked changes against the
   writeFileSync(resolve(root, 'tests/fixtures/photos/heldout/fixture.ts'), 'local photo metadata');
   expect(changedFiles(root)).toEqual(['branch', 'deleted', 'staged', 'unstaged', 'untracked']);
   rmSync(resolve(root, 'tests'), { recursive: true });
-  // A named base narrows the comparison to what changed since that commit; an unknown one is not trusted.
   git('add', '.'); git('commit', '-m', 'second');
   writeFileSync(resolve(root, 'later'), 'new');
   expect(changedFiles(root, 'HEAD')).toEqual(['later']);
@@ -259,13 +254,9 @@ async function listParallelConfig(env: Record<string, string>, extra: string[] =
 
 const qualifiedRuntime = qualification.candidatePlatforms.includes(process.platform)
   && qualification.candidateNodeMajors.includes(Number(process.versions.node.split('.')[0]));
-/** The unit groups the parallel-config describe lists through a real `vitest list`: all of them, and the unset default. */
 const LISTED_GROUPS = ['', 'editor-unit', 'engine-worker', 'offline-pipelines'];
 const EXACT_FILES = ['scripts/check-docs.test.ts', 'src/engine/blendReference.test.ts'];
 const CHANGED_FILE = 'src/engine/blendReference.test.ts';
-/** Every real `vitest list` of this file, started together once before the first case so the listings share one wall
- * slot (and overlap the synchronous cases) instead of running one after another. Each case awaits only its own
- * promise; a failure names its listing. Each child is still a whole real run of vitest.parallel.config.ts. */
 const parallelListings = new Map<string, Promise<string>>();
 beforeAll(() => {
   const start = (name: string, env: Record<string, string>, extra: string[] = []) => {
@@ -277,7 +268,6 @@ beforeAll(() => {
   };
   for (const value of LISTED_GROUPS) start(`group ${JSON.stringify(value)}`, { GATE_UNIT_GROUPS: value });
   start('exact files', { GATE_UNIT_FILES: JSON.stringify(EXACT_FILES) });
-  // The changed-file case returns before listing on an unsupported runtime, so its listing is never started there.
   if (qualifiedRuntime) start('changed files', { GATE_UNIT_GROUPS: 'editor-unit', GATE_UNIT_FILES: JSON.stringify([CHANGED_FILE]) }, ['--changed', 'HEAD']);
 });
 
@@ -417,11 +407,10 @@ it('uses exact unit paths without accidentally including similarly prefixed file
 it('pins mandatory safety families independently of the production table', () => {
   expect(UNIT_GUARDS.map(([file]) => file)).toEqual(expect.arrayContaining([
     'scripts/gate.test.ts', 'scripts/gate-unit-shards.test.ts', 'scripts/gate-python-runtime.test.ts', 'scripts/refresh-pins.test.ts', 'scripts/check-bundle-budget.test.ts',
-    'scripts/check-bundle-budget.startupResidency.test.ts', 'scripts/chunk-policy.test.ts',
+    'scripts/chunk-policy.test.ts',
     'scripts/check-chunk-evaluation.test.ts',
     'scripts/vite.config.chunk-policy.test.ts', 'scripts/check-ui-contract.test.ts',
     'scripts/check-comment-conventions.test.ts', 'scripts/check-docs.test.ts',
-    'scripts/check-docs-indexes.test.ts',
     'scripts/check-agent-parity.test.ts', 'scripts/check-automation-artifacts.test.ts',
     'scripts/check-hosted-readiness.test.ts', 'src/lib/security/cspPolicy.test.ts',
     'src/theme/tokens.contrast.test.ts',
@@ -434,9 +423,6 @@ it('pins mandatory safety families independently of the production table', () =>
     'scripts/campaignEditions/core/installation.contract.test.ts',
     'scripts/source-closure.test.ts',
     'src/lib/automation/recipe/recipes.surfacePin.test.ts',
-    'src/ui/displayNumber.contract.test.ts',
-    'src/ui/dialogs/dialogTitles.contract.test.ts',
-    'src/ui/automation/agentRun/creative/partner/testing/strictRenderBacklog.test.ts',
     'src/ui/canvas/segmentation-lazy/desktopNativeSegmentation.test.ts',
     'src/ui/automation/agentRun/creative/partner/askSetEffects.test.ts',
     'src/engine/canvas2dBoundary.contract.test.ts',
@@ -588,7 +574,6 @@ it('collects thrown execution errors and rejects ambiguous or forward dependenci
 
 it('builds with Vite alone after the type checks cover tsc -b, and keeps the package build otherwise', () => {
   const parallel = staticSteps({ full: true, parallel: true });
-  // tsconfig.json (src + vite.config.ts) is covered by typecheck and typecheck:scripts, which verify runs first.
   expect(parallel.find(step => step.name === 'build')).toMatchObject({ command: process.execPath, args: ['scripts/gate/build.mjs'], after: [] });
   expect(parallel.find(step => step.name === 'build')?.deterministic).toBeUndefined();
   expect(parallel.filter(step => step.name !== 'build').every(step => step.deterministic === true)).toBe(true);
@@ -596,7 +581,6 @@ it('builds with Vite alone after the type checks cover tsc -b, and keeps the pac
   for (const build of ['tsc -b && vite build', 'tsc -b && node node_modules/vite/bin/vite.js build']) {
     expect(staticSteps({ full: true }, { ...scripts, build }).find(step => step.name === 'build')).toMatchObject({ command: process.execPath, args: ['scripts/gate/build.mjs'] });
   }
-  // A build script that does more, or a verify without the script typecheck first, keeps `npm run build` and its order.
   for (const variant of [{ ...scripts, build: 'tsc -b && vite build && node stamp.mjs' }, { ...scripts, build: 'tsc -b && node node_modules/vite/bin/vite.js build --mode x' }, { ...scripts, verify: 'npm run typecheck && npm run build', build: 'tsc -b && vite build' }]) {
     const build = staticSteps({ full: true, parallel: true }, variant).find(step => step.name === 'build');
     expect(build).toMatchObject({ args: ['run', 'build'], after: ['typecheck'] });
@@ -657,15 +641,12 @@ describe('package.json as shared infrastructure', () => {
     expect(manifestChange(base, manifest({ prebuild: 'node scripts/stamp.mjs' }), [])).toBe('package.json script prebuild changed');
     expect(manifestChange(base, manifest({ 'test:parallel': 'vitest run --bail' }), ['test:parallel'])).toContain('test:parallel');
     expect(manifestChange(base, manifest({ 'automation:check': 'node a.mjs' }), ['automation:check'])).toContain('automation:check');
-    // A script reached through a file another reached script runs counts; a tool's own usage text does not.
     const sources: Record<string, string> = { 'scripts/pins.mjs': "spawnSync('npm', ['run', 'automation:check'])" };
     const withPins = manifest({ pins: 'node scripts/pins.mjs', 'automation:check': 'node a.mjs' });
     const pinsBase = manifest({ pins: 'node scripts/pins.mjs', 'automation:check': 'node b.mjs' });
     expect(manifestChange(pinsBase, withPins, ['pins'], file => sources[file] ?? '')).toBe('package.json script automation:check changed');
     expect(manifestChange(pinsBase, withPins, [], file => sources[file] ?? '')).toBeNull();
-    // A test checking displayed command guidance is conservatively treated as a reference.
     expect(SCRIPT_REFERENCES.has('method')).toBe(true);
-    // A script the base reached and the edit detached still changed what runs.
     expect(manifestChange(base, manifest({ verify: 'npm run build' }), [])).toBe('package.json script verify changed');
   });
   it.each([
@@ -745,7 +726,6 @@ describe('narrow reruns after a failure', () => {
     expect(narrowed.unitReport).toBe(resolve(root, 'shard.rerun.json'));
     expect(narrowed.args).toContain(`--outputFile=${resolve(root, 'shard.rerun.json')}`);
     expect(narrowed.args).not.toContain(`--outputFile=${path}`);
-    // One failed file per Vitest child.
     expect(narrowed.unitChunks).toEqual([['src/b.test.ts'], ['src/d.test.ts']]);
     expect(narrowed.narrowed).toBe('2 failed file(s), one at a time');
   });
@@ -772,15 +752,12 @@ describe('narrow reruns after a failure', () => {
     expect(calls.map(call => call.name)).toEqual(['unit:source-1', 'typecheck', 'unit:source-1', 'typecheck']);
     expect(JSON.parse(calls[2].files ?? '[]')).toEqual(['src/b.test.ts']);
     expect(calls[3].args).toEqual(staticStep.args);
-    // A repeated failure stays red only after its own rerun.
     const repeated = await runSteps([staticStep, { ...staticStep, name: 'peer' }], false, async step => ({ code: step.name === 'peer' ? 0 : 1, output: 'Error: fixture' }));
     expect(repeated.results.map(row => row.code)).toEqual([1, 0]);
   });
 });
 
 describe('path-scoped script groups', () => {
-  // A small pipeline: a unit test per module, a process test that starts the CLI by path, a Python helper only the
-  // CLI names, and an unrelated pipeline beside it.
   function pipelineRoot() {
     const root = temporaryRoot();
     const files: Record<string, string> = {
@@ -807,17 +784,12 @@ describe('path-scoped script groups', () => {
   it('selects only the tests a scripts/catalogue change reaches, plus the process tests beside it', () => {
     const { root, files } = pipelineRoot();
     const pick = (changed: string[]) => [...scriptGroupSelection(both, files, changed, null, root).selected].sort();
-    // a.ts: its unit test, the CLI's process test (by the quoted path), and the worker test importing it across folders.
     expect(pick(['scripts/catalogue/a.ts'])).toEqual(['scripts/catalogue/a.test.ts', 'scripts/catalogue/cli.process.test.ts', 'scripts/generalImageWorker/worker.test.ts']);
-    // b.ts: its unit test and the folder's process test; nothing in other pipelines.
     expect(pick(['scripts/catalogue/b.ts'])).toEqual(['scripts/catalogue/b.test.ts', 'scripts/catalogue/cli.process.test.ts']);
     expect(pick(['scripts/webDelivery/w.ts'])).toEqual(['scripts/webDelivery/w.test.ts']);
-    // A file no test names (a Python helper, a fixture read from a directory) runs its whole pipeline folder.
     expect(pick(['scripts/catalogue/helper.py'])).toEqual(['scripts/catalogue/a.test.ts', 'scripts/catalogue/b.test.ts', 'scripts/catalogue/cli.process.test.ts']);
-    // A deleted module still selects the test that imported it.
     rmSync(resolve(root, 'scripts/catalogue/b.ts'));
     expect(pick(['scripts/catalogue/b.ts'])).toContain('scripts/catalogue/b.test.ts');
-    // The landing adds every mandatory guard to the related tests.
     const all = [...files.filter(file => file.endsWith('.test.ts')), ...UNIT_GUARDS.map(([file]) => file)];
     const landing = selectUnitFiles(pick(['scripts/catalogue/a.ts']), all);
     for (const [guard] of UNIT_GUARDS) expect(landing).toContain(guard);
@@ -833,7 +805,6 @@ describe('path-scoped script groups', () => {
     expect([...scriptGroupSelection(both, files, ['scripts/catalogue/a.ts', 'scripts/gate.mjs'], reason, root).selected].sort()).toEqual(tests);
     expect([...scriptGroupSelection(both, files, null, null, root).selected].sort()).toEqual(tests);
     expect(scriptGroupSelection(both, files, ['vitest.config.ts'], unitFallback({}, ['vitest.config.ts']), root).lines.join('\n')).toMatch(/PLAN_UNITS offline-pipelines: all 4 tests/);
-    // An unselected group contributes nothing.
     expect([...scriptGroupSelection(['editor-unit', 'offline-pipelines'], files, ['scripts/catalogue/a.ts'], null, root).selected]).not.toContain('scripts/generalImageWorker/worker.test.ts');
   });
 
@@ -845,7 +816,6 @@ describe('path-scoped script groups', () => {
       'scripts/catalogue/inventory.test.ts': "import './inventory';",
     })) { mkdirSync(resolve(root, path, '..'), { recursive: true }); writeFileSync(resolve(root, path), text); }
     const result = relatedScriptTests({ tests: ['scripts/catalogue/inventory.test.ts'], changed: ['scripts/catalogue/x.ts'], root });
-    // Not reached through the inventory string; the folder fallback still runs the folder's tests.
     expect(result.reasons.get('scripts/catalogue/inventory.test.ts')).toContain('its folder runs');
   });
 
@@ -881,7 +851,6 @@ describe('landing stops and deterministic reruns', () => {
     const result = await runSteps(steps, false, (step, signal) => new Promise(done => {
       events.push(`start:${step.name}`);
       if (step.name === 'typecheck') { setImmediate(() => done({ code: 2, output: 'error TS2322: fixture' })); return; }
-      // A long unit shard ends only when the gate cancels it.
       signal?.addEventListener('abort', () => { events.push(`cancel:${step.name}`); done({ code: 143, output: '' }); });
     }), narrowRetry, { stopOnRed: true });
     expect(events).toEqual(['start:typecheck', 'start:unit:process-1', 'cancel:unit:process-1']);
@@ -951,7 +920,7 @@ describe('the production build and the checks that read it', () => {
   const reason = (changed: string[]) => artifactReason({}, changed, undefined, () => imports);
   it('are needed by anything the build or those checks take in', () => {
     for (const file of ['src/App.tsx', 'src/App.test.tsx', 'src/index.css', 'public/_headers', 'index.html', 'package.json', 'package-lock.json', 'tailwind.config.js', 'postcss.config.js',
-      'vite.config.ts', 'tsconfig.app.json', '.env.production', 'native/heal-wasm/heal.wasm', 'scripts/bundle-baseline.json', 'scripts/bundle-growth-allowances.json',
+      'vite.config.ts', 'tsconfig.app.json', '.env.production', 'native/heal-wasm/heal.wasm',
       'scripts/chunk-policy.ts', 'scripts/sw-build.ts', 'scripts/check-bundle-budget.ts', 'scripts/worker-closure-guard.ts', 'scripts/check-chunk-evaluation.ts', 'scripts/inspect-client-privacy-dist.ts', 'scripts/remote-model-artifacts.ts', 'scripts/gate/build.mjs']) {
       expect(reason(['docs/example.md', file]), file).toBe(`changed: ${file}`);
     }
@@ -971,7 +940,6 @@ describe('the agentic chunk step', () => {
   const askSource = 'src/ui/automation/agentRun/generalImage/GeneralImageTaskEntry.tsx';
 
   it('is selected by any source the build can hold, and by none of what it cannot', () => {
-    // The first two landed the project-page cycle that kept Ask from opening in the desktop build (2026-12-22).
     for (const file of ['src/ui/projects/families-lazy/ProjectProductFamiliesGrid.tsx', 'src/lib/library/types.ts', 'src/a-new-folder/new.ts',
       'src/driver/parts/canvas.part.ts', 'package-lock.json', 'scripts/worker-build-gate.ts', askSource, 'src/ui/canvas/agent/partner/askSetFullSizeKeep.ts', 'src/lib/automation/generalImage/types.ts',
       'src/lib/automation/agent/creativePartner/documentUnits.ts', 'src/automationRuntime/generalImage/generalImageMethods.ts',
@@ -980,7 +948,7 @@ describe('the agentic chunk step', () => {
     }
     expect(agenticSteps({ full: true }, ['docs/example.md']).lines).toEqual(['SELECT agentic: full']);
     expect(agenticSteps({}, null).lines).toEqual(['SELECT agentic: changed files unknown']);
-    for (const file of ['scripts/catalogue/run.ts', 'scripts/gate.mjs', 'scripts/bundle-baseline.json', 'scripts/chunk-policy.test.ts', askSource.replace('.tsx', '.test.tsx'), 'docs/vite.config.ts']) {
+    for (const file of ['scripts/catalogue/run.ts', 'scripts/gate.mjs', 'scripts/chunk-policy.test.ts', askSource.replace('.tsx', '.test.tsx'), 'docs/vite.config.ts']) {
       expect(stepsFor([file])).toEqual({ lines: ['SKIP agentic: no changed file reaches the agentic build or its checks'], steps: [] });
     }
     expect(agenticSteps({ only: 'editor-unit' }, [askSource])).toEqual({ lines: [], steps: [] });

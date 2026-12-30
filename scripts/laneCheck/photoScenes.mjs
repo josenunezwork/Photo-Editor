@@ -1,5 +1,3 @@
-// Pictures for the photo check: loading, the small changes every fix must survive, and generated scenes whose true
-// product outline, colours and shadow are known.
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url), jpeg = require('jpeg-js'), { PNG } = require('pngjs');
@@ -16,7 +14,7 @@ export const saveJpeg = (file, im) => fs.writeFileSync(file, jpeg.encode({ width
 export const LIN = Float32Array.from({ length: 256 }, (_, c) => { c /= 255; return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; });
 export const toSrgb = v => 255 * (v <= .0031308 ? Math.max(0, v) * 12.92 : 1.055 * Math.min(1, v) ** (1 / 2.4) - .055);
 
-function remap(im, w, h, at) { // bilinear; `at(x, y)` answers the source point
+function remap(im, w, h, at) {
   const d = new Uint8Array(w * h * 4);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     let [u, v] = at(x, y); u = Math.max(0, Math.min(im.w - 1, u)); v = Math.max(0, Math.min(im.h - 1, v));
@@ -25,7 +23,7 @@ function remap(im, w, h, at) { // bilinear; `at(x, y)` answers the source point
   }
   return { w, h, d };
 }
-export function shrink(im, longest) { // area average
+export function shrink(im, longest) {
   const s = longest / Math.max(im.w, im.h);
   if (s >= 1) return im;
   const w = Math.max(1, Math.round(im.w * s)), h = Math.max(1, Math.round(im.h * s)), sum = new Float32Array(w * h * 4), n = new Float32Array(w * h), d = new Uint8Array(w * h * 4);
@@ -36,7 +34,6 @@ export function shrink(im, longest) { // area average
 const resave = (im, quality) => ({ ...im, d: new Uint8Array(jpeg.decode(jpeg.encode({ width: im.w, height: im.h, data: Buffer.from(im.d) }, quality).data, { maxMemoryUsageInMB: 4096, maxResolutionInMP: 200 }).data) });
 const TURN = 2 * Math.PI / 180, turn = (x, y, w, h, a) => [(x - w / 2) * Math.cos(a) + (y - h / 2) * Math.sin(a) + w / 2, (y - h / 2) * Math.cos(a) - (x - w / 2) * Math.sin(a) + h / 2];
 
-/** Changes a person would not notice. A photo may hold alpha, which a JPEG drops, so `q85` leaves such a photo as it is. */
 export const CHANGES = ['mirror', 'crop1', 'q85', 'x115', 'turn2'];
 export function change(im, name) {
   if (name === 'mirror') return remap(im, im.w, im.h, (x, y) => [im.w - 1 - x, y]);
@@ -47,7 +44,6 @@ export function change(im, name) {
   return im;
 }
 
-// Generated scenes are drawn in a 512 x 512 space. A shape answers true/false, or a 0..1 share for soft edges.
 const oval = (cx, cy, rx, ry) => (x, y) => ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 < 1;
 const box = (x0, y0, x1, y1) => (x, y) => x >= x0 && x < x1 && y >= y0 && y < y1;
 const line = (x0, y0, x1, y1, r) => (x, y) => { const t = Math.max(0, Math.min(1, ((x - x0) * (x1 - x0) + (y - y0) * (y1 - y0)) / ((x1 - x0) ** 2 + (y1 - y0) ** 2))); return Math.hypot(x - x0 - t * (x1 - x0), y - y0 - t * (y1 - y0)) < r; };
@@ -59,7 +55,6 @@ const under = pool(250, 389, 140, 11, .65), beside = both(pool(370, 372, 95, 26,
 const near = (bg, k) => bg.map(v => v * k), GAP = 'gap';
 const clay = [176, 96, 66], navy = [40, 52, 84], green = [60, 110, 80], brown = [104, 66, 42], black = [34, 33, 34];
 
-/** Loose hairs around a ball: each is a thin curved line that fades towards its tip. */
 function furBall(cx, cy, r, hairs) {
   const N = 1024, map = new Float32Array(N * N); let seed = 5;
   const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
@@ -90,10 +85,6 @@ const SCENES = {
 export const SCENE_NAMES = Object.keys(SCENES);
 export const BACKDROPS = { white: [254, 254, 254], cream: [228, 220, 207], grey: [200, 202, 205] };
 
-/**
- * One scene as a photo, with what is true of it: `cover` the product's share of each pixel, `fg` that share's linear
- * light, `light` how much of the backdrop's light a shadow leaves. Light mixes in linear space, as in a camera.
- */
 export function drawScene(name, backdrop, scale, changed) {
   const bg = BACKDROPS[backdrop], scene = SCENES[name](bg), k = scale * (changed === 'x115' ? 1.15 : 1), size = Math.round(512 * k) - (changed === 'crop1' ? 1 : 0), shift = changed === 'crop1' ? 1 : 0;
   const n = size * size, d = new Uint8Array(n * 4), cover = new Float32Array(n), fg = new Float32Array(n * 3), light = new Float32Array(n), steps = scale > 2 ? 2 : 3, linear = bg.map(v => LIN[v]);

@@ -1,10 +1,3 @@
-/**
- * Virtual turned-camera synthesizer for `scripts/score/panorama.ts`.
- * Projects a sharp film photo onto a cylindrical world, photographs it with 2..6 pinhole cameras (exact 3D rotations,
- * 24..50 mm focal lengths, exposure, CIE D-illuminant white balance, radial vignetting, sensor noise, optional EXIF
- * FocalLengthIn35mmFilm, optional moving objects in the overlap, optional unrelated photo), and computes exact
- * ground-truth union coverage and largest inscribed full rectangle in both cylindrical and planar projections.
- */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -47,7 +40,6 @@ const GAUSS_LUT = new Float32Array(GAUSS_LUT_SIZE);
   }
 }
 
-/** Fast linear bilinear interpolation (zero heap allocations; shared with `panoramaMeasure.ts`). */
 export function sampleLinearBilinear(lin: Float32Array, w: number, h: number, u: number, v: number, out: Float32Array): void {
   const cx = u < 0 ? 0 : u > w - 1.001 ? w - 1.001 : u;
   const cy = v < 0 ? 0 : v > h - 1.001 ? h - 1.001 : v;
@@ -80,7 +72,6 @@ function mat3T(A: Mat3): Mat3 {
   return [A[0], A[3], A[6], A[1], A[4], A[7], A[2], A[5], A[8]];
 }
 
-/** CIE D-illuminant white point in linear sRGB (normalized so G = 1), for physically realistic WB shifts. */
 function daylightLinearRgb(kelvin: number): readonly [number, number, number] {
   const T = Math.max(4000, Math.min(25000, kelvin));
   const invT = 1000 / T;
@@ -91,7 +82,6 @@ function daylightLinearRgb(kelvin: number): readonly [number, number, number] {
   const X = x / y;
   const Y = 1;
   const Z = (1 - x - y) / y;
-  // XYZ -> linear sRGB
   const r = 3.2406 * X - 1.5372 * Y - 0.4986 * Z;
   const g = -0.9689 * X + 1.8758 * Y + 0.0415 * Z;
   const b = 0.0557 * X - 0.2040 * Y + 1.0570 * Z;
@@ -104,31 +94,26 @@ function wbMultipliers(deltaK: number): readonly [number, number, number] {
   return [cur[0] / ref[0], 1, cur[2] / ref[2]];
 }
 
-/** Splices a minimal valid APP1 EXIF header carrying `FocalLengthIn35mmFilm` right after JPEG SOI. */
 function spliceExifFocal35mm(jpegBytes: Uint8Array, focal35mm: number): Uint8Array {
   if (jpegBytes.length < 4 || jpegBytes[0] !== 0xff || jpegBytes[1] !== 0xd8) return jpegBytes;
-  // TIFF (LE): 8B header + IFD0 (2 + 12 + 4 = 18B) + ExifIFD (2 + 12 + 4 = 18B) = 44B
   const tiff = new Uint8Array(44);
   const dv = new DataView(tiff.buffer);
-  tiff[0] = 0x49; tiff[1] = 0x49; // II (LE)
+  tiff[0] = 0x49; tiff[1] = 0x49;
   dv.setUint16(2, 42, true);
-  dv.setUint32(4, 8, true); // IFD0 offset = 8
-  // IFD0 at 8
-  dv.setUint16(8, 1, true); // 1 entry
-  dv.setUint16(10, 0x8769, true); // ExifIFD pointer
-  dv.setUint16(12, 4, true); // LONG
+  dv.setUint32(4, 8, true);
+  dv.setUint16(8, 1, true);
+  dv.setUint16(10, 0x8769, true);
+  dv.setUint16(12, 4, true);
   dv.setUint32(14, 1, true);
-  dv.setUint32(18, 26, true); // ExifIFD offset = 26
-  dv.setUint32(22, 0, true); // next IFD = 0
-  // ExifIFD at 26
-  dv.setUint16(26, 1, true); // 1 entry
-  dv.setUint16(28, 0xa405, true); // FocalLengthIn35mmFilm
-  dv.setUint16(30, 3, true); // SHORT
+  dv.setUint32(18, 26, true);
+  dv.setUint32(22, 0, true);
+  dv.setUint16(26, 1, true);
+  dv.setUint16(28, 0xa405, true);
+  dv.setUint16(30, 3, true);
   dv.setUint32(32, 1, true);
   dv.setUint16(36, Math.round(focal35mm), true);
   dv.setUint32(40, 0, true);
 
-  // APP1 segment: FF E1 <len(2)> "Exif\0\0"(6) + tiff(44) -> len = 2 + 6 + 44 = 52
   const app1 = new Uint8Array(2 + 52);
   app1[0] = 0xff; app1[1] = 0xe1;
   app1[2] = 0; app1[3] = 52;
@@ -151,7 +136,6 @@ function encodeJpegFast(rgba: Uint8Array, width: number, height: number, quality
   return new Uint8Array(jpeg.encode({ width, height, data: Buffer.from(rgba.buffer, rgba.byteOffset, rgba.byteLength) }, quality).data);
 }
 
-/** Catmull-Rom cubic interpolation of a linear RGB float buffer `(w x h x 3)`, zero allocations per pixel. */
 function sampleLinearBicubic(lin: Float32Array, w: number, h: number, u: number, v: number, out: Float32Array): void {
   const cx = u < 0 ? 0 : u > w - 1 ? w - 1 : u;
   const cy = v < 0 ? 0 : v > h - 1 ? h - 1 : v;
@@ -215,7 +199,6 @@ export interface VirtualCamera {
 export interface MovingPlacement {
   readonly camA: number;
   readonly camB: number;
-  /** World cylinder coordinates `(theta, ySlope)` of the object center in camA and camB, plus half-extents. */
   readonly thetaA: number;
   readonly yA: number;
   readonly thetaB: number;
@@ -241,10 +224,8 @@ export interface GroundTruthWorld {
   readonly cameras: readonly VirtualCamera[];
   readonly moving: MovingPlacement | null;
   readonly strangerName: string | null;
-  /** Exact largest-inscribed-rectangle area in normalized projection units `(width/F)*(height/F)`. */
   readonly possibleAreaCyl: number;
   readonly possibleAreaPlanar: number | null;
-  /** Expected uncropped cylindrical and planar angular spans, for initializing alignment. */
   readonly cylBounds: { readonly minTheta: number; readonly maxTheta: number; readonly minY: number; readonly maxY: number };
   readonly planarBounds: { readonly minX: number; readonly maxX: number; readonly minY: number; readonly maxY: number } | null;
   readonly files: readonly ShotFileSpec[];
@@ -256,7 +237,6 @@ function viewDimensions(one: PanoramaCase): { readonly w: number; readonly h: nu
   }
   const views = one.rows * one.cols;
   if (one.large) {
-    // 24+ MP input/stitched scenes: 6000x4000 for 2-view, scaled so 3..6 views produce >= 24 MP panoramas cleanly.
     const long = views <= 2 ? 6000 : views <= 3 ? 4800 : views === 4 ? 4200 : 3800;
     const short = Math.round((long * 2) / 3);
     return one.orientation === 'landscape' ? { w: long, h: short } : { w: short, h: long };
@@ -288,7 +268,6 @@ function largestInscribedRectArea(mask: Uint8Array, w: number, h: number): numbe
   return best;
 }
 
-/** Exact largest inscribed full-rectangle area in normalized coordinates for the union of `cameras`. */
 function computePossibleInscribedArea(
   cameras: readonly VirtualCamera[],
   proj: 'cylindrical' | 'planar',
@@ -353,7 +332,6 @@ function computePossibleInscribedArea(
   return { area: bestCells * stepA * stepB, bounds: { minA, maxA, minB, maxB } };
 }
 
-/** Synthesizes (or loads from disk cache) all view JPEGs and exact ground-truth world metadata for one case. */
 export function buildPanoramaCase(one: PanoramaCase): GroundTruthWorld {
   const srcPath = fileOf(one.photo);
   const srcStat = statSync(srcPath);
@@ -403,7 +381,6 @@ export function buildPanoramaCase(one: PanoramaCase): GroundTruthWorld {
       const rollDeg = Math.max(-3, Math.min(3, rollRaw));
       const yawDeg = (baseYaw + yawJit) / deg;
       const pitchDeg = (basePitch + pitchJit) / deg;
-      // R = R_y(yaw) * R_x(pitch) * R_z(roll)
       const R = mat3Mul(rodrigues(0, yawDeg * deg, 0), mat3Mul(rodrigues(pitchDeg * deg, 0, 0), rodrigues(0, 0, rollDeg * deg)));
       const frac = totalViews > 1 ? idx / (totalViews - 1) - 0.5 : 0;
       const ev = (frac * 0.7 + (rng() - 0.5) * 0.3) * one.exposureStops;
@@ -428,7 +405,6 @@ export function buildPanoramaCase(one: PanoramaCase): GroundTruthWorld {
     }
   }
 
-  // Exact world cylinder coverage bounds across all views.
   const cyl = computePossibleInscribedArea(cameras, 'cylindrical')!;
   const planar = computePossibleInscribedArea(cameras, 'planar');
   const { minA: minTheta, maxA: maxTheta, minB: minY, maxB: maxY } = cyl.bounds;
@@ -439,7 +415,6 @@ export function buildPanoramaCase(one: PanoramaCase): GroundTruthWorld {
   const worldFocal = Math.min((srcW - 8) / spanTheta, (srcH - 8) / spanY) * 0.96;
   const biasShiftPx = (one.bandBiasY ?? 0) * Math.max(0, srcH - spanY * worldFocal);
 
-  // Optional moving object cut cleanly from `moverPhoto` (same half) and placed at two positions inside overlap (0, 1).
   let moving: MovingPlacement | null = null;
   let moverLin: Float32Array | null = null;
   let moverW = 0;
@@ -460,7 +435,6 @@ export function buildPanoramaCase(one: PanoramaCase): GroundTruthWorld {
     const ovTheta = hfovRad * one.overlap;
     const halfTheta = Math.min(0.055 * hfovRad, 0.14 * ovTheta);
     const halfY = 0.12 * vfovRad;
-    // Moves in the pan direction (left in camA, right in camB) with clean margin on both outer edges of the overlap.
     moving = {
       camA,
       camB,
@@ -473,7 +447,6 @@ export function buildPanoramaCase(one: PanoramaCase): GroundTruthWorld {
     };
   }
 
-  // Render each camera view in linear light and save as JPEG (with optional EXIF 35mm focal length).
   const rawFiles: ShotFileSpec[] = [];
   const rgb = new Float32Array(3);
   const movRgb = new Float32Array(3);
@@ -572,7 +545,6 @@ export function buildPanoramaCase(one: PanoramaCase): GroundTruthWorld {
   let strangerName: string | null = null;
   if (one.kind === 'stranger' && strangerPath) {
     const loaded = loadHandImage(strangerPath).photo;
-    // Resize stranger to match view dimensions so it looks like a real photo from the same camera.
     const sw = loaded.width, sh = loaded.height;
     const sLin = new Float32Array(sw * sh * 3);
     for (let i = 0, p = 0, o = 0; i < sw * sh; i += 1, p += 4, o += 3) {
@@ -605,7 +577,6 @@ export function buildPanoramaCase(one: PanoramaCase): GroundTruthWorld {
     rawFiles.push({ name: `${strangerName}.jpg`, path: filePath, isStranger: true });
   }
 
-  // Deterministic non-trivial shuffle when `one.shuffle` is set.
   const files = [...rawFiles];
   if (one.shuffle && files.length >= 3) {
     for (let i = files.length - 1; i > 0; i -= 1) {

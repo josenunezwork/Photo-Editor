@@ -13,19 +13,15 @@ export type AgyJsonRepairKind = 'preamble' | 'smart-quote-keys' | 'trailing-comm
 
 export type AgyJsonRepair = Readonly<{ value: Record<string, unknown>; repairs: readonly AgyJsonRepairKind[] }>;
 
-/** Longest reply text the repair reads; longer replies are left to the retry. */
 const MAX_REPAIR_CHARS = 262_144;
 
-/** Smart double quotes a model may put around a key. */
 const SMART_QUOTE = /[“”„‟]/u;
 
-/** Returns the repaired object and the repairs used, or null when the text is not one object with mechanical defects. */
 export function repairAgyJsonText(raw: string): AgyJsonRepair | null {
   if (raw.length > MAX_REPAIR_CHARS) return null;
   const repairs: AgyJsonRepairKind[] = [];
   let text = raw.trim();
 
-  // One ```json fence: its body, whether or not the closing fence survived a cut-off.
   const fences = text.match(/```/g)?.length ?? 0;
   if (fences > 0) {
     if (fences > 2) return null;
@@ -43,7 +39,6 @@ export function repairAgyJsonText(raw: string): AgyJsonRepair | null {
   const start = text.indexOf('{');
   if (start < 0) return null;
   if (start > 0) {
-    // Prose before the object: refused when it holds a bracket (a second or partial object) or a colon-led key.
     if (/[{}[\]"“”]/u.test(text.slice(0, start))) return null;
     if (!repairs.includes('preamble')) repairs.push('preamble');
     text = text.slice(start);
@@ -108,11 +103,6 @@ function swapSmartQuotedKeys(text: string): string {
   return out;
 }
 
-/**
- * Walks one top-level object outside strings: drops commas that sit right before a closing bracket and, when the text
- * ends with brackets still open after a complete value, returns the closers to append. Null when the text is not one
- * object (any text after it closes, a stray closer) or the cut is not clean.
- */
 function scan(text: string): Readonly<{ text: string; closers: string; trailingCommas: number }> | null {
   const stack: string[] = [];
   let out = '';
@@ -134,7 +124,6 @@ function scan(text: string): Readonly<{ text: string; closers: string; trailingC
       out += char;
       continue;
     }
-    // Anything after the closed object is outside the repair set: refused, never dropped.
     if (closedAt >= 0) return null;
     if (char === '}' || char === ']') {
       const expected = stack.pop();
@@ -160,7 +149,6 @@ function scan(text: string): Readonly<{ text: string; closers: string; trailingC
   }
   if (inString) return null;
   if (stack.length === 0) return { text: out, closers: '', trailingCommas };
-  // A cut-off tail: drop one dangling comma, then close only after a complete string, literal, or bracket.
   let body = out.trimEnd();
   if (pendingComma >= 0) body = body.slice(0, -1).trimEnd();
   if (!/(?:["}\]]|\btrue|\bfalse|\bnull)$/u.test(body)) return null;

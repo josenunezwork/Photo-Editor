@@ -16,7 +16,6 @@ import { type GeneralImageComputeRunner } from './service';
 describe('worker /v1/layer-source real loopback execution & refusal routing (competition)', () => {
   it('converts an unavailable/refused Source into a refused Attempt and routes repair around it instead of failing the task', async () => {
     const source = makeStudioProductPhoto(128, 128);
-    // Put a textured multi-color sticker on the cabinet so remove-mark without LaMa cannot flat-fill or unmix it.
     const raw = decodeGeneralImagePixels(source)!;
     for (let y = 40; y < 60; y += 1) {
       for (let x = 44; x < 64; x += 1) {
@@ -30,7 +29,6 @@ describe('worker /v1/layer-source real loopback execution & refusal routing (com
 
     let repairSeenRefusedRungs: readonly string[] = [];
     const { worker } = await startLoopbackWorker({
-      // Runner is NOT qualified -> /v1/layer-source returns { kind: 'refused' } if called; test also exercises unavailable source in flow.
       runner: createRealPythonRunner({ qualified: false }),
       propose: async req => {
         if (req.layerProgram?.mode === 'review') {
@@ -66,8 +64,6 @@ describe('worker /v1/layer-source real loopback execution & refusal routing (com
     const canvas: GeneralImageCanvasPort = { capture: vi.fn(async () => null), publish: vi.fn() };
     const controller = createGeneralImageTaskController(worker, canvas, {
       layerProgramHooks: {
-        // Deliberately supply a scene claiming inpaintLamaAvailable so the model proposes lama,
-        // proving that when the real runtime lacks LaMa it becomes a refused Attempt (NEVER `failed`)!
         buildSceneAndAtlas: () => ({
           scene: {
             native: { width: 128, height: 128 },
@@ -105,10 +101,8 @@ describe('worker /v1/layer-source real loopback execution & refusal routing (com
     });
 
     const snap = controller.getSnapshot();
-    // Must NEVER abort as `failed` — repair routed around the unavailable `inpaint:lama` Source cleanly!
     expect(snap.phase).toBe('ready');
     expect(snap.layerProgram?.attempts.some(att => att.sourceKind === 'source:inpaint:lama' && att.outcome === 'refused')).toBe(true);
-    // Either host-step routed to donor (0 extra repair calls) or model repair saw `source:inpaint:lama` refused.
     expect(
       snap.layerProgram?.attempts.some(att => att.rung === 'host:retry-source:inpaint:donor' && att.outcome === 'applied')
       || repairSeenRefusedRungs.includes('source:inpaint:lama'),
@@ -194,7 +188,6 @@ describe('worker /v1/layer-source real loopback execution & refusal routing (com
 
   it('executes real measuredMarkRemoval.py (op:remove-mark) and ground-composite (op:ground-composite) via /v1/layer-source', async () => {
     const source = makeStudioProductPhoto(128, 128);
-    // Stamp a small dark sticker onto the white studio margin (clean fill) and test op:remove-mark through the real worker.
     const raw = decodeGeneralImagePixels(source)!;
     for (let y = 10; y < 22; y += 1) {
       for (let x = 104; x < 116; x += 1) {
@@ -303,15 +296,12 @@ describe('worker /v1/layer-source real loopback execution & refusal routing (com
     const snap = controller.getSnapshot();
     expect(snap.phase).toBe('ready');
     const out = decodeGeneralImagePixels(snap.candidates[0]!.pixels)!;
-    // Red sticker at (110, 16) was cleaned to white backdrop (252,252,252).
     const stickerOff = (16 * 128 + 110) * 4;
     expect(out[stickerOff]!).toBeGreaterThan(240);
     expect(out[stickerOff + 1]!).toBeGreaterThan(240);
     expect(out[stickerOff + 2]!).toBeGreaterThan(240);
-    // Floor beneath cabinet (y=110, x=64) received subtle contact darkening (< 252).
     const floorShadowOff = (110 * 128 + 64) * 4;
     expect(out[floorShadowOff]!).toBeLessThan(252);
-    // Top-left studio corner outside all mattes stayed byte-identical.
     expect(Array.from(out.slice(0, 4))).toEqual([252, 252, 252, 255]);
     controller.dispose();
   });
@@ -387,7 +377,6 @@ describe('worker /v1/layer-source real loopback execution & refusal routing (com
   it('advertises and dispatches inpaint:lama over /v1/layer-source only when inpaintRegion is qualified', async () => {
     const source = makeStudioProductPhoto(64, 64);
     const runner = createRealPythonRunner({ qualified: true, includeLama: true });
-    // Wrap experiment so we verify the real worker builds the `inpaint_local_region` program and dispatches it.
     let sawLamaCall = false;
     const wrappedRunner: GeneralImageComputeRunner = {
       available: runner.available,
@@ -396,7 +385,6 @@ describe('worker /v1/layer-source real loopback execution & refusal routing (com
       async experiment(req, signal) {
         if (req.program.includes('inpaint_local_region')) {
           sawLamaCall = true;
-          // Execute a real Python patch inside the same harness providing `inpaint_local_region`.
           const withLama: GeneralImageExperimentRequest = {
             ...req,
             program: [
@@ -484,7 +472,6 @@ describe('worker /v1/layer-source real loopback execution & refusal routing (com
   });
 
   it('keeps the physical winner after a real-worker comparison flips and attaches a concrete look fix', async () => {
-    // Subtle surface grain keeps donor's micro-texture above flat match-ring's zero speckle so both finalists reach swapped review.
     const { asset, cleanData, markBox } = makePeriodicStripedPhoto(140, 140, 4);
     const rankingRequests: GeneralImageModelRequest[] = [];
     let preferPlannedSource = false;
@@ -503,7 +490,6 @@ describe('worker /v1/layer-source real loopback execution & refusal routing (com
           return generalImageTestTurn(req, proposal);
         }
         if (req.layerProgram?.mode === 'review') {
-          // Return an advisory 'look' doubt with a localized box to verify concrete fix attachment.
           return generalImageTestTurn(req, {
             kind: 'layer-program-review',
             findings: [{
@@ -519,7 +505,6 @@ describe('worker /v1/layer-source real loopback execution & refusal routing (com
             summary: 'Check the removed mark edge.',
           });
         }
-        // Plan proposes flat match-ring baseline; per-layer competition must run real worker donorInpaint.py alongside it and pick donor!
         return generalImageTestTurn(req, {
           kind: 'layer-program-plan',
           intent: [{ id: 'i-1', say: 'Remove the red mark from the louvers.', layerId: 'l-mark' }],
@@ -591,11 +576,8 @@ describe('worker /v1/layer-source real loopback execution & refusal routing (com
     const finalistOrder = (request: GeneralImageModelRequest) => request.layerProgram?.review?.instructions
       .split('\n').filter(line => /^- [AB] \(/.test(line)).map(line => line.slice(4));
     expect(finalistOrder(rankingRequests[1]!)).toEqual(finalistOrder(rankRequest)?.reverse());
-    // Competition promoted a real worker source over the planned fill:match-ring baseline. Removal sources replace
-    // exactly their matte (englama), so the measured mark removal now beats the donor patch on this panel.
     const wonLayer = snap.layerProgram?.pre[0];
     expect(wonLayer?.kind === 'patch' && wonLayer.source).toMatchObject({ op: 'remove-mark' });
-    // Advisory `'look'` verdict MUST carry a concrete, person-choosable touch-up fix!
     expect(snap.layerProgramVerdict?.state).toBe('look');
     const lookDoubt = snap.layerProgramVerdict?.doubts[0];
     expect(lookDoubt?.suggestedFix).toBeDefined();
@@ -620,13 +602,10 @@ describe('worker /v1/layer-source real loopback execution & refusal routing (com
       }
     }
     expect(maxOutside).toBe(0);
-    // The real worker removal recovered the periodic stripes far better than flat fill:match-ring.
     expect(insideErr / (insideN * 3)).toBeLessThan(6);
 
     preferPlannedSource = true;
     await controller.start({ ...task, sourceKey: 'k-compete-ranked-baseline' });
-    // The exact-matte measured removal is physically dominant over the flat baseline, so the second run asks the ranker
-    // once and keeps it even when the ranker prefers the planned source.
     expect(rankingRequests).toHaveLength(3);
     const rankedLayer = controller.getSnapshot().layerProgram?.pre[0];
     expect(rankedLayer?.kind === 'patch' && rankedLayer.source).toMatchObject({ op: 'remove-mark' });

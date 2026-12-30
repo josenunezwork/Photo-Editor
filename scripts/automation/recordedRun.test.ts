@@ -18,7 +18,6 @@ import { decodeSource } from '../marketplaceBatch/decode';
 import { ROLE_RUN_CODE_DIGEST } from '../methodLocalDigest/runCode';
 import { recordedCatalogueHold, recordedRunReport, runRecordedAutomation, type RecordedRunReport } from './recordedRun';
 
-/** On a USB stick (exFAT) macOS puts a `._` file beside every folder it makes. */
 const stick = vi.hoisted(() => ({ on: false }));
 vi.mock('node:fs/promises', async (original) => {
   const fs = await original<typeof import('node:fs/promises')>();
@@ -162,7 +161,6 @@ describe('automation:run', () => {
     }
     expect(await readdir(dir)).not.toContain('same-out');
 
-    // Two runs at once into one new folder: one has it, the other says so.
     const both = await Promise.all([go('twice1', 'twice-out', { 'a.png': photo(80, 96, 120) }), go('twice2', 'twice-out', { 'a.png': photo(96, 80, 90) })]);
     expect(both.map(({ code }) => code).sort()).toEqual([0, 1]);
     expect((await readdir(join(dir, 'twice-out'))).sort()).toEqual(['a-result.png', 'report.json']);
@@ -261,7 +259,6 @@ describe('automation:run', () => {
       constraints: [{ kind: 'frame', width: 64, height: 64, margin: 0.1 }],
       steps: [exposureStep],
     };
-    // Stale compiled built without applying constraints (no frame).
     const stale: RecordedAutomationV1 = { ...base, compiled: storedCompiledV1(compileRecordedV1(base)) };
     const autoPath = await write('f1b.automation.json', recordedAutomationFileTextV1(stale)!);
     const logs: string[] = [];
@@ -489,7 +486,6 @@ describe('automation:run', () => {
     const logs: string[] = [];
     expect(await runRecordedAutomation(['--automation', autoPath, '--in', inDir, '--out', outDir], line => logs.push(line))).toBe(0);
 
-    // In-app role-method runner on the exact same compiled program and synthetic photos.
     const program = toProjectRoleMethodProgram(compileRecordedForReplayV1(automation));
     expect(program).not.toBeNull();
     const first = specs[0]!;
@@ -607,7 +603,6 @@ describe('automation:run', () => {
     const inDir = join(dir, 'nosubj-in');
     const outDir = join(dir, 'nosubj-out');
     await mkdir(inDir);
-    // Uniform white raster: no foreground subject exists.
     const blank = new Uint8Array(64 * 64 * 4).fill(255);
     await writeFile(join(inDir, 'blank.png'), encodeRgba8Png({ width: 64, height: 64, data: blank }));
     const autoPath = await write('nosubj.automation.json', recordedAutomationFileTextV1(recordedAutomationFromDraftV1({
@@ -708,11 +703,8 @@ describe('automation:run', () => {
     expect(check(fullFrameTemplate, { outsideMatteMaxDelta: 8 })?.reason).toBe('needs-a-look');
     expect(check(fullFrameTemplate, { personDetected: true }, true)?.reason).toBe('has-a-person');
     expect(check(fullFrameTemplate, { personDetected: true }, false)?.reason).toBe('needs-a-look');
-    // Unframed full-frame edit must not falsely hold for framing/backdrop-only outlier rules.
     expect(check(fullFrameTemplate, { backgroundResidualRms: 60, subjectFound: false, subjectReliable: false, center: [0.25, 0.5] })).toBeNull();
-    // Framing fill/centering outlier rules are not part of the in-app role-method holds (F3).
     expect(check(framingTemplate, { fill: 0.53, center: [0.35, 0.5] })).toBeNull();
-    // No-measured-change hold matches renderProjectRolePhoto when output pixels and size equal source (F1).
     expect(check(fullFrameTemplate, {}, false, 'a'.repeat(64))?.notes.join(' ')).toMatch(/no measured change/iu);
     expect(check(fullFrameTemplate, {}, false, 'b'.repeat(64))).toBeNull();
   });
@@ -922,9 +914,6 @@ describe('automation:run', () => {
     expect(code).toBe(0);
   }, 60_000);
 
-  // Review round 2, F4: the app's set-median tone check (projectMethodSynthesis scoreAgainstRun) has to hold the
-  // same rows in the CLI. Both cases are sample-independent: the CLI has no approved samples, the app's check here
-  // depends only on the program, the run median and the tone move.
   async function toneSyncedParity(label: string, steps: unknown[], shades: readonly number[]) {
     const draft = recordedAutomationFromDraftV1({
       id: 'recorded-' + label, name: 'Tone ' + label, createdAt: '2026-12-13T00:00:00.000Z', steerText: '', constraints: [], steps,

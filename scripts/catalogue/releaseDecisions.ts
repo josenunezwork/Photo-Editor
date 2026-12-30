@@ -7,13 +7,8 @@ import { refuseWorkingRelease, RELEASE_STAGES } from './releaseState';
 import { readReleaseShown, shownFiles } from './showProduct/record';
 import { inside, message } from './storage';
 
-/**
- * A person's accept and reject answers: one record at the root of the release, flat or recursive. The same format is what
- * the review sheet saves, so an answers file from another release can be read in too: only answers about identical pictures count.
- */
 export const RELEASE_DECISIONS = 'review-decisions.json';
 export const RELEASE_DECISIONS_SCHEMA = 'catalogue-release-decisions-v1';
-/** `savedBy` in a file the review page saved. Only such a file can say which answers it was given over. */
 export const REVIEW_PAGE = 'review-page';
 const MAX_DECISIONS_BYTES = 64 * 1024 ** 2;
 const SHA256_HEX = /^[a-f0-9]{64}$/u;
@@ -22,26 +17,20 @@ export interface ReleaseDecision {
   readonly source: string;
   readonly decision: 'accept' | 'reject';
   readonly sourceSha256: string | null;
-  /** SHA-256 of every picture shown for the photo, in order. The answer is about these bytes and no others. */
   readonly pictures: readonly string[];
   readonly decidedAt: string;
-  /** Monotonic order in which this machine recorded the answer; absent in browser downloads and older files. */
   readonly recordedOrder?: number;
-  /** Two answers whose order nobody recorded disagreed, so this reject counts until the person looks again. */
   readonly disputed?: true;
-  /** In a review-page download only: the `answerId` of every answer this one was given over, '' for none. Never saved. */
   readonly over?: readonly string[];
 }
 
 interface ReleaseFile { readonly path: string; readonly sha256: string }
-/** The parts of a release report row that decide what a person is shown and what a package may take. */
 export interface DecidableRow {
   readonly source: string;
   readonly status: 'released' | 'held';
   readonly sourceSha256?: string | null;
   readonly outputs: readonly ReleaseFile[];
   readonly draft?: { readonly stage: 'prepare' | 'method' | 'outline' | 'second-outline' | 'first-outline'; readonly outputs: readonly ReleaseFile[] };
-  /** Files from `method show` kept in `shown-products.json` for this row; populated in memory by readers. */
   readonly shownOutputs?: readonly ReleaseFile[];
   readonly advisory?: string;
   readonly smaller?: { readonly note: string; readonly review?: boolean };
@@ -51,7 +40,6 @@ export interface DecidableRow {
 
 const IMAGE_OUTPUT = /\.(png|jpe?g|webp)$/iu;
 
-/** Resolves a path recorded by a release report, refusing escapes or symlinks outside the release root. */
 export async function containedReleasePath(root: string, base: string, target: string): Promise<string> {
   refuseHeldOutPath(target);
   if (!target || target.includes('\0') || target.includes('\\')) {
@@ -69,27 +57,21 @@ export async function containedReleasePath(root: string, base: string, target: s
   return refuseHeldOutPath(absolute);
 }
 
-/** The outputs that stand for a row: released outputs, or for a held row its kept `method show` files or draft. */
 export function rowOutputs(row: Pick<DecidableRow, 'status' | 'outputs' | 'draft' | 'shownOutputs'>): readonly ReleaseFile[] {
   return row.status === 'released' ? row.outputs : row.shownOutputs?.length ? row.shownOutputs : row.draft?.outputs ?? [];
 }
 
-/** The pictures a person judges for a photo: what was released, or the finished picture/draft of a held photo. */
 export function rowPictures(row: Pick<DecidableRow, 'status' | 'outputs' | 'draft' | 'shownOutputs'>): readonly ReleaseFile[] {
   return rowOutputs(row).filter(output => IMAGE_OUTPUT.test(output.path));
 }
 
-/** What a person is told about a `disputed` answer. */
 export const DISPUTED = 'two of your earlier answers about this picture disagree, and nothing says which came last; it stays out until you look and answer again';
 
-/** What a person must look for in a picture cut out with a model's outline: Method checks the outline, not that it holds the whole product. */
 export const MODEL_OUTLINE_NOTE = 'an online model drew the outline: check that the whole product is there';
 
-/** Older reports count such a picture as released and say nothing else about it. A new one is the draft of a held photo. */
 export const oldModelOutline = (row: Pick<DecidableRow, 'status' | 'paidOutline'>): string[] =>
   row.status === 'released' && row.paidOutline ? [MODEL_OUTLINE_NOTE] : [];
 
-/** Why a released picture still needs a person's look. The review sheet and the package must agree on this. */
 export function releaseReviewMarks(row: Pick<DecidableRow, 'status' | 'advisory' | 'smaller' | 'overEnlarged' | 'paidOutline'>): string[] {
   return [...oldModelOutline(row), ...(row.advisory ? [row.advisory] : []), ...(row.smaller?.review ? [row.smaller.note] : []),
     ...(row.overEnlarged ? [row.overEnlarged.note] : [])];
@@ -97,28 +79,18 @@ export function releaseReviewMarks(row: Pick<DecidableRow, 'status' | 'advisory'
 
 const samePictures = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((sha, index) => sha === b[index]);
 
-/**
- * What an answer is about: the original's bytes and the pictures shown, never the name, which may move to another photo.
- * Only an answer that recorded no original is told apart by name.
- */
 const subject = (about: { source: string; sourceSha256?: string | null }, pictures: readonly string[]) =>
   canonical([about.sourceSha256 ? { sha256: about.sourceSha256 } : { source: about.source }, pictures]);
 
 const isAbout = (item: ReleaseDecision, row: DecidableRow, pictures: readonly string[]) => pictures.length > 0 && samePictures(item.pictures, pictures)
   && (item.sourceSha256 ? item.sourceSha256 === row.sourceSha256 : item.source === row.source);
 
-/** One answer: what it is about, the decision, and when the person gave it. */
 const sameAnswer = (a: ReleaseDecision, b: ReleaseDecision) => a.decision === b.decision && a.decidedAt === b.decidedAt
   && subject(a, a.pictures) === subject(b, b.pictures);
 
-/** How `over` names an answer about the same pictures. The review page's script builds the same text. */
+// Must match the exact text built by the review page's script so 'over' references match.
 const answerId = (answer: ReleaseDecision) => answer.decision + ' ' + answer.decidedAt;
 
-/**
- * The answer that stands for the row's present original and pictures, whatever the photo was called when it was given.
- * `changed`: there is none, but the person answered about other pictures of this original, or about a photo that had this
- * name, so they must be asked again. Recording order wins (never the clock from the file).
- */
 export function standingDecision(row: DecidableRow, decisions: readonly ReleaseDecision[]): ReleaseDecision | 'changed' | null {
   const pictures = rowPictures(row).map(picture => picture.sha256);
   let seen = false;
@@ -165,14 +137,11 @@ export function parseReleaseDecisions(bytes: Uint8Array, label: string): Release
   });
 }
 
-/** A release's one answers record. Photos are named by their path in the release. */
 interface AnswersRecord {
   readonly decisions: readonly ReleaseDecision[];
-  /** The answers files of single folders, from before there was one record, that are already in it. */
   readonly readIn: readonly string[];
 }
 
-/** The answers files recursive releases once kept in each folder, also in folders whose photos have left the release. */
 async function folderAnswers(root: string): Promise<{ id: string; decisions: ReleaseDecision[] }[]> {
   const found: { id: string; decisions: ReleaseDecision[] }[] = [];
   const visit = async (folder: string) => {
@@ -191,10 +160,6 @@ async function folderAnswers(root: string): Promise<{ id: string; decisions: Rel
   return found;
 }
 
-/**
- * Reads the record, with any folder's old answers file taken in after it. Such files share no order, so when the last
- * answers of two of them about the same picture differ, the reject counts and is marked `disputed`. Writes nothing.
- */
 async function readAnswers(root: string): Promise<AnswersRecord> {
   const path = join(root, RELEASE_DECISIONS);
   const bytes = await batchRead(path, MAX_DECISIONS_BYTES).catch(error => { if (missing(error)) return null; throw error; });
@@ -221,12 +186,10 @@ async function readAnswers(root: string): Promise<AnswersRecord> {
   return { decisions, readIn: [...readIn, ...fresh.map(({ id }) => id)] };
 }
 
-/** Every answer of a release, given its root (`releaseRoot`). A damaged file is an error, never "no answers". */
 export async function readReleaseDecisions(root: string): Promise<readonly ReleaseDecision[]> {
   return (await readAnswers(root)).decisions;
 }
 
-/** A row or answer under the name its photo has in the whole release. */
 export const rowIn = <T extends { readonly source: string }>(folder: string, row: T): T => folder ? { ...row, source: folder + '/' + row.source } : row;
 
 export interface DecisionOutcome {
@@ -253,17 +216,6 @@ function onePerPicture(answers: readonly ReleaseDecision[], about: (answer: Rele
   });
 }
 
-/**
- * Saves answers at the root of the release they are about. Each is kept only while the picture on disk is byte for byte the one
- * it names; the others are returned as refused, are not remembered, and can be tried again. Earlier answers are never
- * removed: the whole file is replaced in one step, under the lock a running release holds, so neither a crash nor a
- * second writer can lose one.
- *
- * `named` answers, about photos the person names in a command, replace an earlier one. An answer from a `file` fills a
- * photo without one, and replaces only an answer listed in its `over`: without that, nothing shows the person had seen
- * the present answer, and a rejected photo could be packaged. An answer already saved here is never applied again.
- * `decidedAt` identifies an answer and never orders two: it is a file's clock.
- */
 export async function recordReleaseDecisions(
   release: string,
   answers: readonly ReleaseDecision[],
@@ -294,7 +246,6 @@ export async function recordReleaseDecisions(
         rows.set(row.source, row); bases.set(row.source, base);
       }
     }
-    // The photo may have another name since the person saw it; of two identical photos, the one they named.
     const shown = (answer: ReleaseDecision) => [...rows.has(answer.source) ? [rows.get(answer.source)!] : [], ...rows.values()]
       .find(row => isAbout(answer, row, rowPictures(row).map(picture => picture.sha256)));
     const { decisions: saved, readIn } = await readAnswers(root);

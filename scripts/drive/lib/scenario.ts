@@ -1,7 +1,3 @@
-// The scenario file format for `app:drive` and its validator. A scenario is plain JSON: a list of steps
-// that move a real mouse and keyboard, call the test-only driver's fixed methods, and take frames.
-// There is deliberately no step that evaluates code or calls the automation bridge: an agent that needs
-// that writes its own script against `scripts/drive/lib`.
 import { DRIVER_ANCHORS } from '@/driver/driverAnchors';
 import { isRecord } from '@/lib/guards';
 import { STORED_RUN_ENDINGS, STORED_RUN_KINDS, type StoredRunEnding, type StoredRunKind } from '../page/storedRuns';
@@ -12,36 +8,26 @@ export const SCENARIO_SCHEMA = 'drive-scenario-v1';
 
 export type PhotoFraction = readonly [number, number];
 
-/** Where a pointer step goes: exactly one of an anchor, a fraction of the open photo, a test id, or an accessible role and name. */
 export interface DriveTarget {
   readonly anchor?: string;
   readonly photo?: PhotoFraction;
   readonly testId?: string;
   readonly role?: string;
-  /** Without a name, the first visible element of the role. */
   readonly name?: string;
-  /** With role + name: false matches a case-insensitive part of the name (for names that carry live counts). Default true. */
   readonly exact?: boolean;
 }
 
-/** An element on screen, or a box `[x, y, width, height]` in CSS pixels of the window: what a picture is cut to. */
 export interface DrivePart extends Omit<DriveTarget, 'photo'> {
   readonly box?: readonly [number, number, number, number];
 }
 
-/** How a picture is cut: to `of`, with `margin` CSS pixels around it. Without `of` it is the whole window. */
 export interface DriveCut {
   readonly of?: DrivePart;
   readonly margin?: number;
 }
 
-/**
- * Frames of one movement in one picture, the time under each. A drag is filmed from press to release and `ms` more
- * (default 0); a click, hover or key for `ms` (default 400) from the press or the arrival.
- */
 export interface DriveStrip extends DriveCut {
   readonly name: string;
-  /** Default 8. */
   readonly frames?: number;
   readonly ms?: number;
 }
@@ -50,21 +36,17 @@ export type DriveViewName = '1440-dark' | '1440-light' | '1280-light' | '1280-da
 
 interface DragPace {
   readonly ms?: number;
-  /** How many pointer moves the drag is made of; default one per 16 ms. */
   readonly steps?: number;
   readonly strip?: DriveStrip;
 }
 
-/** Drags the open photo along points, or a control: by pixels, onto another target, or a slider to a fraction of its range. */
 export type DragStep =
   | ({ readonly step: 'drag'; readonly photo: readonly PhotoFraction[] } & DragPace)
   | ({
     readonly step: 'drag';
-    /** Where on the control the pointer presses, as fractions of its box; default its middle. */
     readonly at?: PhotoFraction;
     readonly by?: readonly [number, number];
     readonly to?: DriveTarget & { readonly at?: PhotoFraction };
-    /** Where in its range to leave a horizontal slider, 0 to 1. */
     readonly slide?: number;
   } & Omit<DriveTarget, 'photo'> & { readonly photo?: undefined } & DragPace);
 
@@ -102,11 +84,8 @@ export type DriveStepKind = DriveStep['step'];
 export interface DriveScenario {
   readonly name: string;
   readonly description: string;
-  /** Exact hosts outside this machine the app may reach, such as a model host; every other one is blocked. */
   readonly allowHosts?: readonly string[];
-  /** `stand-in`: starts the scripted engine (scripts/standin) and opens the app connected to it. Needs `--serve dev`. */
   readonly engine?: 'stand-in';
-  /** Lower size limits, in bytes, for the whole take, so a small sample can go over one. Needs a dev server. */
   readonly limits?: DriveLimits;
   readonly steps: readonly DriveStep[];
 }
@@ -137,7 +116,6 @@ const STEP_KEYS: Readonly<Record<DriveStepKind, readonly string[]>> = {
 
 export const DRIVE_STEP_KINDS = Object.keys(STEP_KEYS) as DriveStepKind[];
 
-/** A seed file: a committed synthetic sample, by name. Nothing else can be read by a scenario. */
 export const SAMPLE_FILE = /^samples\/[A-Za-z0-9][A-Za-z0-9._-]*\.(png|jpe?g|webp)$/u;
 const SHOT_NAME = /^[a-z0-9][a-z0-9-]{0,47}$/u;
 const FOLDER_NAME = /^[A-Za-z0-9][A-Za-z0-9 -]*$/u;
@@ -271,7 +249,6 @@ function dragControl(raw: Record<string, unknown>, where: string, anchors: Reado
   }
 }
 
-/** Checks one step; `where` names it in errors. */
 export function validateStep(raw: unknown, where: string, anchors: ReadonlySet<string> = knownAnchors()): DriveStep {
   if (!isRecord(raw)) fail(where, 'needs an object');
   const kind = raw.step;
@@ -406,15 +383,10 @@ export function validateStep(raw: unknown, where: string, anchors: ReadonlySet<s
   return raw as unknown as DriveStep;
 }
 
-/** The anchor names a scenario may use: the driver's catalogue. */
 export function knownAnchors(): ReadonlySet<string> {
   return new Set(Object.keys(DRIVER_ANCHORS));
 }
 
-/**
- * Validates a parsed scenario and returns it typed. Throws with the first problem's location
- * (`steps[3].anchor: unknown anchor ...`). Also checks that recordings are started before they stop.
- */
 export function validateScenario(raw: unknown, anchors: ReadonlySet<string> = knownAnchors()): DriveScenario {
   if (!isRecord(raw)) fail('scenario', 'needs a JSON object');
   if (raw.allowNetwork !== undefined) fail('scenario.allowNetwork', 'was replaced by "allowHosts", a list of exact host names');
@@ -452,7 +424,6 @@ export function validateScenario(raw: unknown, anchors: ReadonlySet<string> = kn
   return raw as unknown as DriveScenario;
 }
 
-/** Parses scenario JSON text; `source` names the file in errors. */
 export function parseScenario(text: string, source: string, anchors?: ReadonlySet<string>): DriveScenario {
   let parsed: unknown;
   try {

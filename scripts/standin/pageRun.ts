@@ -1,17 +1,3 @@
-/**
- * The page side of the scripted group run, for an agent with a browser tool. Loaded into the engine build of the dev
- * page with `window.standinFlow = await import('/scripts/standin/pageRun.ts')`; the numbered steps (steps.ts) say
- * when to call what.
- *
- * It reads the page's own stores and DOM and clicks the page's own buttons, found by the attributes the components
- * write (or, on the group card, by the card's own words). It never writes a store, never talks to the engine and never
- * decides anything a person would: it presses what the step names. What it keeps is what only the page knows: when
- * approve, release, Stop and Keep All were pressed, the names the card listed, which project heads moved across Keep
- * All, the money as the page wrote it, and the ledger assignment ids the page asked about (from its own request log).
- * Every count of what was sent comes from the stand-in's journal, never from here.
- *
- * Dev page only, like pageSeed.ts: a production build serves no `/scripts/` URL.
- */
 import type {} from '@/driver/driverApi';
 import { photoDeliveryHeadWitness } from '@/lib/library/projectDeliveryLedger';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -26,10 +12,6 @@ type Wait = 'send-card' | 'draft' | 'engine-draft' | 'offer' | 'card' | 'first-s
 
 const POLL_MS = 250;
 const KEEP_ALL_SETTLE_MS = 3000;
-/**
- * A browser tool's page-script call gives up after about 45 s, so no call here waits longer than this by default:
- * a wait that runs out resolves with what the page shows instead of hanging the tool.
- */
 const DEFAULT_WAIT_MS = 30_000;
 const IDLE_WAIT_MS = 15_000;
 
@@ -48,7 +30,6 @@ function driver() {
   return value as Required<typeof value>;
 }
 
-/** Ledger reads the page made, from its own resource timing: the set's assignment ids, without asking the page's code. */
 function noteLedgerUrl(url: string): void {
   if (!url.includes('/v1/spend/ledger')) return;
   const id = new URL(url).searchParams.get('assignmentId');
@@ -73,9 +54,7 @@ export interface PageLook {
   readonly engineState: string;
   readonly standInWords: boolean;
   readonly draft: boolean;
-  /** The draft on the photo is the image engine's result (its canvas result carries the bar), not a device draft. */
   readonly engineDraft: boolean;
-  /** The engine's send card is open, with its main Send with photo button. */
   readonly sendCard: boolean;
   readonly offer: Readonly<{ kind: string | null; text: string }> | null;
   readonly card: Readonly<{ phase: string | null; text: string; names: readonly string[] | null }> | null;
@@ -84,7 +63,6 @@ export interface PageLook {
   readonly cardSpend: string | null;
 }
 
-/** What the page shows now. Also notes, once seen, that the stand-in's words were on screen. */
 export function look(): PageLook {
   const connection = generalImageConnection.get();
   const engineState = engineConnectionState(connection, connection.working === true);
@@ -110,7 +88,6 @@ export function look(): PageLook {
   };
 }
 
-/** Checks the page before anything is seeded: origin, driver, agentic build. Starts noting ledger reads. */
 export async function begin() {
   observeLedgerReads();
   const page = driver();
@@ -124,17 +101,12 @@ export async function begin() {
   return { ok: checks.origin && checks.driver && checks.agentic, origin, checks, engineState: look().engineState };
 }
 
-/**
- * The held run (see pageSeed.ts). The step list passes its numbers; this file imports nothing from the node side, so
- * the dev server can serve it to the page.
- */
 export async function seed(held: number, ready: number) {
   observeLedgerReads();
   seeded = await seedHeldRun({ held, ready });
   return { mode: seeded.mode, held: seeded.heldRefIds.length, ready: seeded.readyRefIds.length, reason: seeded.reason, projectId: seeded.projectId };
 }
 
-/** Opens the first held photo in the editor with Ask open, through the driver's guarded project open. */
 export async function openHeld() {
   if (!seeded) throw new Error('Seed first: await standinFlow.seed().');
   keptRefId = seeded.heldRefIds[0]!;
@@ -154,10 +126,6 @@ function reached(now: PageLook, what: Wait): boolean {
   }
 }
 
-/**
- * Waits up to `timeoutMs` (30 s by default, under a browser tool's own limit) for `what`. Always resolves: `ok` says
- * whether it showed, and `look` is what the page shows at that moment. Call it again to wait longer.
- */
 export async function until(what: Wait, timeoutMs = DEFAULT_WAIT_MS): Promise<Readonly<{ ok: boolean; what: Wait; look: PageLook }>> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
@@ -190,7 +158,6 @@ function find(control: Control): HTMLButtonElement | null {
 
 const MARK_OF: Partial<Record<Control, Mark>> = { approve: 'approve', release: 'release', stop: 'stop', 'keep-all': 'keepAll' };
 
-/** Presses one control by its own attribute or words, noting the time when the report needs it. */
 export async function press(control: Control) {
   const button = find(control);
   const disabled = !button || button.disabled || button.getAttribute('aria-disabled') === 'true';
@@ -220,7 +187,6 @@ export async function press(control: Control) {
   return { pressed: true, t };
 }
 
-/** Everything the run needs from the page, as one JSON-ready object: write it, unchanged, to the run's page.json. */
 export function record(): StandinPageRecord {
   const now = look();
   return {

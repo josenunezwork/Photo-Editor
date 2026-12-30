@@ -1,4 +1,3 @@
-// Make Shop-Ready: a project of eight product photos, and one photo in the editor.
 import type { Stage } from '../stage';
 import { menu, SPRING } from './hand';
 import type { Clip, Still, Take } from './types';
@@ -6,7 +5,6 @@ import type { Clip, Still, Take } from './types';
 const tile = (s: Stage, title: string) => s.page.getByRole('gridcell').filter({ hasText: title }).locator('img').first();
 
 export const takes: Record<string, Take> = {
-  /** Eight product photos go on white, the same size, with a soft shadow. */
   shop: {
     scheme: 'dark',
     models: true,
@@ -47,7 +45,6 @@ export const takes: Record<string, Take> = {
       await s.hover({ x: 700, y: 122 }, 600);
       await s.mark('done');
       await s.pause(500);
-      // The made photos are square, so their rows are taller: a short scroll, to where the first row stands close under the bar, shows all eight.
       const [row, bar] = [await s.box(tile(s, SPRING[0][1])), await s.box(s.page.getByPlaceholder('Find a photo…'))];
       const way = row.y - bar.y - bar.height - 16;
       for (let step = 0; step < 10; step += 1) { await s.page.mouse.wheel(0, way / 10); await s.pause(30); }
@@ -58,7 +55,6 @@ export const takes: Record<string, Take> = {
     },
   },
 
-  /** One photo made shop-ready in the editor; its card switches the white background off and on. */
   shopone: {
     scheme: 'dark',
     models: true,
@@ -93,7 +89,6 @@ export const takes: Record<string, Take> = {
 
 export const stills: Record<string, Still> = {};
 
-/** The dialog, and the grid of eight. */
 const DIALOG = { x: 165, y: 110, width: 950 };
 const GRID = { x: 170, y: 100, width: 1110 };
 

@@ -1,20 +1,3 @@
-/**
- * Paired frozen replay: run the frozen solver on two revisions over the same captures and report
- * what changed, at $0. No planner, critic, judge or paid image call; ties are decided on raster digests.
- *
- *   npm run engine:replay-ab -- --arm A=<rev> --arm B=<rev> --bank <dir> --out <private dir>
- *     --docker-image <tag|build> [--docker-context <name>] [--split tune|check|all] [--only ids]
- *     [--workers n] [--stale-after landings] [--require-reach] [--keep-arms] [--ranking source|compete]
- *
- * `--ranking source` (default) replays the source each program recorded, so a change to a competitor the program did
- * not name never shows. `--ranking compete` runs the frozen solver's proposal and layer competition with deterministic
- * ranking (see FrozenSolverRankingMode); its first line states the competitions each arm ran, and `--require-reach`
- * treats zero competitions as no evidence. Both arms must hold a solver that knows the mode.
- *
- * The bank is read through its own manifest.json; nothing here lists a photo or fixture folder.
- * Each arm is a detached clone of its revision that runs this same file as a child (`arm-worker`),
- * so both arms share one harness and differ only in engine code and, when asked, sandbox image.
- */
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { copyFile, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
@@ -55,8 +38,6 @@ const FORBIDDEN_PATH = /hold[-_ ]?out|held[-_ ]?out/i;
 const CROP_PAD_PX = 24;
 const CROP_MAX_EDGE_PX = 1024;
 
-// ── Paths ────────────────────────────────────────────────────────────────────────────────────
-
 function refuseHeldOut(path: string): string {
   if (FORBIDDEN_PATH.test(path)) throw new Error('Replay A/B accepts development paths only.');
   return path;
@@ -69,7 +50,6 @@ export async function replayAbPath(path: string, mayCreate = false): Promise<str
     return refuseHeldOut(await realpath(absolute));
   } catch (error) {
     if (!mayCreate || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    // A dangling symlink would let a later mkdir land somewhere this check never saw.
     if (await lstat(absolute).then(() => true, () => false)) throw new Error('Replay A/B refuses a dangling link.');
     const parent = dirname(absolute);
     if (parent === absolute) throw error;
@@ -77,7 +57,6 @@ export async function replayAbPath(path: string, mayCreate = false): Promise<str
   }
 }
 
-/** Results and crops are photo-derived: they may not land in a repository checkout outside its ignored scratch folder. */
 export function assertPrivateOutDir(outDir: string, repositoryRoot: string): void {
   const inside = relative(repositoryRoot, outDir);
   if (inside.startsWith('..') || isAbsolute(inside)) return;
@@ -87,19 +66,14 @@ export function assertPrivateOutDir(outDir: string, repositoryRoot: string): voi
   }
 }
 
-// ── Bank ─────────────────────────────────────────────────────────────────────────────────────
-
 export interface BankCapture {
   readonly id: string;
-  /** Resolved capture directory (holds `runs/<runKey>.json` and the files it names). */
   readonly dir: string;
-  /** The capture's run inside a shared bank directory (its id); null when the capture has a directory of its own. */
   readonly runKey: string | null;
   readonly family: string;
   readonly sourceSha256: string;
   readonly engineRevision: string | null;
   readonly split: ReplayAbSplit;
-  /** Planted truth raster for the capture, when the bank holds one. */
   readonly truthFile: string | null;
 }
 
@@ -152,15 +126,8 @@ export async function loadCaptureBank(
     && (!only || only.has(capture.id)));
 }
 
-// ── One arm ──────────────────────────────────────────────────────────────────────────────────
-
 export type ArmResults = ReadonlyMap<string, ReplayAbArmOutcome>;
 
-/**
- * Replays captures through the frozen solver of the code this module was loaded from, by default with the
- * program's own source choice (`ranking: 'source'`). A refusal or a crash is an outcome, not an abort:
- * the capture stays in the denominator.
- */
 export async function replayCapturesInProcess(input: {
   readonly captures: readonly Pick<BankCapture, 'id' | 'dir' | 'runKey'>[];
   readonly worker: GeneralImageWorkerPort;
@@ -174,7 +141,6 @@ export async function replayCapturesInProcess(input: {
 }): Promise<Map<string, ReplayAbArmOutcome>> {
   const solver = await import('./rehearseFrozenSolver');
   const ranking = input.ranking ?? 'source';
-  // An older arm's solver reads an unknown mode as `off`, which would measure the two arms under different rankings.
   const modes = (solver as { readonly FROZEN_SOLVER_RANKING_MODES?: readonly string[] }).FROZEN_SOLVER_RANKING_MODES;
   if (ranking !== 'source' && !modes?.includes(ranking)) {
     throw new Error(`This arm's frozen solver predates --ranking ${ranking}; pick revisions that both have it.`);
@@ -191,7 +157,6 @@ export async function replayCapturesInProcess(input: {
         ...(capture.runKey ? { only: [capture.runKey] } : {}),
       });
       await input.afterCapture?.(capture.id);
-      // The solver's `only` also matches task ids; the capture is exactly its own run.
       const cases = capture.runKey ? report.cases.filter(item => item.runKey === capture.runKey) : report.cases;
       if (!cases.length) throw new Error('The capture holds no replayable run.');
       results.set(capture.id, {
@@ -201,7 +166,6 @@ export async function replayCapturesInProcess(input: {
           runKey: item.runKey, sha256: item.sha256, width: item.width, height: item.height, file: join(outDir, `${item.runKey}.png`),
         })),
         wallMs: Math.round(performance.now() - start),
-        // Only this capture's runs: the solver's report also counts the siblings its `only` matched.
         competitionsRun: cases.reduce((sum, item) => sum + item.competitionsRun, 0),
       });
     } catch (error) {
@@ -227,7 +191,6 @@ interface ArmWorkerPlan {
   readonly ranking?: ReplayAbRanking;
 }
 
-/** Child entry: runs inside an arm checkout, so every import below resolves to that arm's engine code. */
 async function armWorkerMain(planFile: string, signal: AbortSignal) {
   const plan = JSON.parse(await readFile(planFile, 'utf8')) as ArmWorkerPlan;
   const { startOfflineRunner, offlineWorker } = await import('./rehearseStructuredRemoval');
@@ -240,7 +203,6 @@ async function armWorkerMain(planFile: string, signal: AbortSignal) {
       const outcome = (await replayCapturesInProcess({
         captures: [capture], worker: offlineWorker(sandbox.runner), outDir: plan.outDir,
         dockerImageId: plan.dockerImageId, memory: plan.memory, signal, ranking: plan.ranking ?? 'source',
-        // A sandbox killed at the memory limit must read as this arm's failure on this capture.
         afterCapture: () => sandbox.assertHealthy(),
       })).get(capture.id)!;
       results[capture.id] = outcome;
@@ -255,7 +217,6 @@ async function armWorkerMain(planFile: string, signal: AbortSignal) {
   await writeFile(plan.resultFile, `${JSON.stringify(results)}\n`, { mode: 0o600 });
 }
 
-/** The arm child gets no inherited environment: no provider key or engine setting can reach it. */
 export function armChildEnv(temp: string): NodeJS.ProcessEnv {
   return { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: temp, VITE_AGENTIC_BUILD: 'true' };
 }
@@ -264,7 +225,6 @@ function docker(context: string, args: readonly string[], signal: AbortSignal, c
   return exec('docker', ['--context', context, ...args], { cwd, signal, maxBuffer: 4 * 1024 * 1024 });
 }
 
-/** Arguments of the one container this wrapper starts itself (to read the image's baked Python). */
 export function bakedPythonProbeArgs(name: string, imageId: string): string[] {
   const read = [
     'import hashlib,json,pathlib',
@@ -297,7 +257,6 @@ export function assertImageMatchesArm(
 
 async function armPythonDigests(checkout: string): Promise<Record<string, string>> {
   const digests: Record<string, string> = {};
-  // Host helpers first so a runtime file of the same name wins, as in the image.
   for (const directory of [HOST_WORKER, RUNTIME]) {
     for (const file of (await readdir(join(checkout, directory))).filter(name => /^[\w-]+\.py$/.test(name))) {
       digests[file] = createHash('sha256').update(await readFile(join(checkout, directory, file))).digest('hex');
@@ -333,7 +292,6 @@ async function exportArm(root: string, name: ReplayAbArmName, revision: string, 
   const [armLock, ownLock] = await Promise.all([readFile(join(checkout, 'package-lock.json')), readFile(join(repositoryRoot, 'package-lock.json'))]);
   if (!armLock.equals(ownLock)) throw new Error(`Arm ${name} needs dependencies from a different lockfile.`);
   await exec('cp', [...(process.platform === 'darwin' ? ['-Rc'] : ['-a', '--reflink=auto']), dependencies, join(checkout, 'node_modules')], { signal });
-  // Both arms run this harness, not the one their revision may hold.
   await copyFile(join(repositoryRoot, SELF), join(checkout, SELF));
   await copyFile(join(repositoryRoot, REPORT_MODULE), join(checkout, REPORT_MODULE));
   return checkout;
@@ -388,8 +346,6 @@ async function runArmChildren(input: {
   return results;
 }
 
-// ── Measures on changed items (evaluator code, identical for both arms) ───────────────────────
-
 function isRemovalLayer(layer: Layer): boolean {
   if (layer.kind !== 'patch') return false;
   const source = layer.source;
@@ -414,15 +370,10 @@ function sideBySide(left: RgbaImage, right: RgbaImage): RgbaImage {
   return { width, height: left.height, data };
 }
 
-/**
- * Deterministic measures for one capture whose two arms delivered different pixels. Both drafts are
- * measured against the same captured source and mattes with the evaluator's rulers.
- */
 export async function measureChangedCapture(input: {
   readonly capture: BankCapture;
   readonly A: Extract<ReplayAbArmOutcome, { status: 'ok' }>;
   readonly B: Extract<ReplayAbArmOutcome, { status: 'ok' }>;
-  /** Crops are written here (tune items only); null writes none. */
   readonly cropDir: string | null;
 }): Promise<ReplayAbMeasures> {
   const [solver, signals, witness, scale, matteExpr, { cropRgba }] = await Promise.all([
@@ -457,7 +408,6 @@ export async function measureChangedCapture(input: {
     };
     const drafts = { A: toWorking(images.A), B: toWorking(images.B) };
 
-    // Scope = every captured matte plus its ring, on the native grid.
     const count = native.width * native.height;
     const scope = new Uint8Array(count);
     for (const entry of loaded.mattesByLayerId.values()) {
@@ -537,7 +487,6 @@ export async function measureChangedCapture(input: {
   return { A: finish('A'), B: finish('B'), signalVotes: votes, changedPixels, cropFiles };
 }
 
-/** Captured rank picks that no longer describe the replayed program, read from the receipts alone. */
 export async function readCaptureStaleness(capture: BankCapture, runKeys: readonly string[]): Promise<Omit<ReplayAbStaleness, 'ageLandings'>> {
   const { parseLayerProgram } = await import('@/lib/automation/generalImage/layerProgramContract');
   const { describeSourceKind } = await import('@/lib/automation/generalImage/sources/types');
@@ -563,8 +512,6 @@ export async function readCaptureStaleness(capture: BankCapture, runKeys: readon
   return { stalePicks, rankDisagreements };
 }
 
-// ── The paired run ───────────────────────────────────────────────────────────────────────────
-
 export interface ReplayAbArm {
   readonly revision: string;
   readonly imageId: string | null;
@@ -574,15 +521,12 @@ export interface ReplayAbArm {
 export async function runReplayAb(input: {
   readonly captures: readonly BankCapture[];
   readonly arms: Readonly<Record<ReplayAbArmName, ReplayAbArm>>;
-  /** Private directory for crops and the report. */
   readonly outDir: string;
   readonly memory: string;
   readonly workers: number;
   readonly staleAfterLandings: number;
   readonly evaluatorRevision: string | null;
-  /** Landings between a capture's engine revision and arm A; null when unknown. */
   readonly landingsBehind?: (revision: string) => Promise<number | null>;
-  /** The ranking both arms ran; labels the report. Defaults to source. */
   readonly ranking?: ReplayAbRanking;
 }): Promise<ReplayAbReport> {
   const start = performance.now();
@@ -608,7 +552,6 @@ export async function runReplayAb(input: {
   }
   for (const arm of ['A', 'B'] as const) {
     const errors = items.filter(item => item.arms[arm].status === 'error');
-    // Every capture crashing in one arm is a broken sandbox or export, not a finding about the change.
     if (errors.length === items.length && items.length > 1) {
       const first = errors[0]!.arms[arm];
       throw new Error(`Arm ${arm} failed on every capture: ${first.status === 'error' ? first.message : ''}`);
@@ -626,8 +569,6 @@ export async function runReplayAb(input: {
     ...(input.ranking ? { ranking: input.ranking } : {}),
   });
 }
-
-// ── Command line ─────────────────────────────────────────────────────────────────────────────
 
 export interface ReplayAbCliOptions {
   readonly arms: Readonly<Record<ReplayAbArmName, string>>;

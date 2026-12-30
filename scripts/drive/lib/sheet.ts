@@ -1,17 +1,12 @@
-// The two pictures made of pictures: frames of one movement as a strip, and before/after pairs. Both are plain HTML
-// that the driven browser photographs, so nothing else on the machine is needed. Pure: no browser, no file system.
 import type { Box, DrivePicture } from './runner';
 
 export interface TimedFrame {
-  /** A JPEG of the whole window, base64. */
   readonly data: string;
-  /** Milliseconds, wall clock. */
   readonly at: number;
 }
 
 export interface SheetHtml {
   readonly html: string;
-  /** The window width the sheet is laid out for, CSS pixels. */
   readonly width: number;
 }
 
@@ -35,10 +30,6 @@ h1{font-size:14px;margin:0 0 ${GAP.toString()}px}.grid{display:flex;flex-wrap:wr
   };
 }
 
-/**
- * `count` frames spread evenly from `from` to `to` (milliseconds, wall clock). The browser sends a frame only when it
- * has painted, so a moment shows the last one painted by then; `same` marks one already shown in the cell before.
- */
 export function pickFrames(frames: readonly TimedFrame[], from: number, to: number, count: number): { ms: number; frame: TimedFrame; same: boolean }[] {
   if (frames.length === 0) throw new Error('the browser sent no frame for the strip');
   let last = null as TimedFrame | null;
@@ -51,7 +42,6 @@ export function pickFrames(frames: readonly TimedFrame[], from: number, to: numb
   });
 }
 
-/** The strip: each picked frame cut to `box`, left to right and then down, its time under it. */
 export function stripSheet(title: string, picked: ReturnType<typeof pickFrames>, box: Box, window: { width: number; height: number }): SheetHtml {
   const zoom = Math.min(1, STRIP_CELL_WIDTH / box.width);
   const width = Math.max(120, box.width * zoom);
@@ -88,11 +78,9 @@ export function pairPictures(before: readonly DrivePicture[], after: readonly Dr
   });
 }
 
-/** One sheet of pairs, side by side; a picture much wider than high goes above its partner instead. `bytes` are PNGs. */
 export function pairSheet(title: string, pairs: readonly (PicturePair & { readonly beforeBytes: Buffer | null; readonly afterBytes: Buffer | null })[]): SheetHtml {
   const isWide = (size: DrivePicture['size']): boolean => size.width > size.height * 2.4;
   const widths = pairs.flatMap((pair) => [pair.before, pair.after]).map((picture) => (picture ? picture.size.width / (isWide(picture.size) ? 2 : 1) : 0));
-  // As narrow as the widest picture allows, so that a small part's pair stands close together.
   const column = Math.min(PAIR_WIDTH, Math.max(260, Math.ceil(Math.max(...widths))));
   const rows = pairs.map((pair) => {
     const shown = pair.after ?? pair.before!;

@@ -22,7 +22,7 @@ import { isRecord } from '@/lib/guards';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
-/** Witness scores that must all read ~0 for the measured-flat rule (mirrors MEASURED_FLAT_SCORE_KEYS in layerProgramFlow). */
+// Must mirror MEASURED_FLAT_SCORE_KEYS in layerProgramFlow.
 export const FLAT_SCORE_KEYS = [
   'haloFraction', 'seamStep', 'surroundStep', 'interiorHighPassStd', 'surroundHighPassStd', 'interiorDeparture',
   'interiorBlotchShare', 'tonalRingFraction', 'labSeamStep', 'chromaSeamStep', 'coherentSeamStep', 'chromaHaloFraction',
@@ -40,7 +40,6 @@ interface Finding { layerId?: string; result?: string; box?: Box | null }
 export interface TaskRow {
   readonly path: string;
   readonly levels: readonly RuleLevel[];
-  /** The first review's failed findings could not be read (no saved critic text). */
   readonly unevaluable: boolean;
   readonly changedDelivery: boolean;
   readonly appliedRungs: readonly string[];
@@ -85,7 +84,6 @@ export function receiptDirs(root: string): string[] {
   return out.sort();
 }
 
-/** The first pass-1 witness batch: one event per layer, ending at the first repeated layer or non-witness event. */
 export function firstWitnessBatch(trace: readonly TraceEvent[]): Map<string, TraceEvent> {
   const batch = new Map<string, TraceEvent>();
   for (const event of trace) {
@@ -104,22 +102,19 @@ export function readIsFlat(read: WitnessRead): boolean {
   if (scores.retainedContour !== 0) return false;
   return FLAT_SCORE_KEYS.every(key => {
     const value = scores[key];
-    // A key an older receipt did not record is not read against the rule; a recorded null (not measured) fails it.
     return value === undefined || (typeof value === 'number' && Math.abs(value) <= FLAT_EPSILON);
   });
 }
 
-/** Grid slack past the matte box (mirrors MEASURED_FLAT_FINDING_MARGIN in layerProgramFlow). */
+// Must mirror MEASURED_FLAT_FINDING_MARGIN in layerProgramFlow.
 export const FINDING_MARGIN = 250;
 
-/** Whether a finding box lies wholly inside the matte box widened by FINDING_MARGIN (mirrors findingBoxWithinWitnessedMatte). */
 export function boxWithinMatte(box: Box | null | undefined, matte: Box | null | undefined): boolean {
   if (!box || !matte) return false;
   const m = FINDING_MARGIN;
   return box.left >= matte.left - m && box.top >= matte.top - m && box.right <= matte.right + m && box.bottom <= matte.bottom + m;
 }
 
-/** Rule levels the first draft meets, or null when the first review's findings are unreadable. */
 export function ruleLevels(batch: ReadonlyMap<string, TraceEvent>, findings: readonly Finding[] | null): RuleLevel[] | null {
   if (!batch.size || ![...batch.values()].every(event => event.witness === 'clean')) return [];
   if (findings === null) return null;
@@ -175,7 +170,6 @@ export function analyseTask(dir: string, root: string): TaskRow | null {
     delivered,
     secondsAfterReview: Math.max(0, wallMs - reviewEnd) / 1000,
     turnsAfterReview: after.filter(event => event.kind === 'model-turn').length,
-    // Paid spend is charged to the post-review ladder only when no paid call ran before the first review.
     paidMicros: paidBefore.length === 0 && typeof receipt.imageCostMicros === 'number' ? receipt.imageCostMicros : 0,
     paidCallsAfterReview: paidAfter.length,
   };
@@ -235,10 +229,8 @@ function main(argv: readonly string[]): void {
   const out = arg('--json');
   if (out) {
     refuseHeldOut(out);
-    // Numbers and receipt-relative paths only.
     writeFileSync(out, `${JSON.stringify({ summary: summarise(rows), rows }, null, 2)}\n`);
   }
 }
 
-// vite-node puts its own binary in argv[1]; under vitest the module is imported for its functions only.
 if (!process.env.VITEST) main(process.argv.slice(2));

@@ -80,14 +80,13 @@ async function alphaMetadata(bytes: Buffer, metadata: Pick<ArchivedImage, 'forma
 }
 
 async function receipt(archive: Archive, outcome: 'pending' | 'success' | 'failure'): Promise<void> {
-  // Explicit fields exclude model text, prompts, headers and credentials from this diagnostic archive.
+  // List fields explicitly so prompts, model text, headers, and credentials are never written to the diagnostic archive.
   await writeFile(join(archive.directory, 'receipt.json'), JSON.stringify({
     schema: 1, provider: archive.provider, taskSha256: archive.taskSha256, outcome,
     responses: archive.responses, invalidImages: archive.invalidImages, images: archive.images, inputs: archive.inputs,
   }, null, 2) + '\n', { mode: 0o600 });
 }
 
-/** Archive only image fields, never the multipart text fields or JSON instruction text. */
 export async function archivePaidProviderInputs(body: FormData | string): Promise<void> {
   const archive = context.getStore();
   if (!archive) return;
@@ -111,7 +110,6 @@ export async function archivePaidProviderInputs(body: FormData | string): Promis
   await receipt(archive, 'pending');
 }
 
-/** Retain encoded images before geometry, decoding or registration can discard a paid return. */
 export async function archivePaidProviderResponse(payload: unknown): Promise<void> {
   const archive = context.getStore();
   if (!archive) return;
@@ -151,7 +149,6 @@ export async function archivePaidProviderResponse(payload: unknown): Promise<voi
 export interface PaidCarrierDiagnostics {
   plane(name: string, width: number, height: number, rgba: Uint8Array): void;
   checks(record: Readonly<Record<string, unknown>>): void;
-  /** Waits for queued writes; a disk error is reported once and never replaces the call's own outcome. */
   flush(): Promise<void>;
 }
 export function paidCarrierDiagnostics(): PaidCarrierDiagnostics | null {
@@ -207,7 +204,6 @@ async function archiveReplayRequest(directory: string, request: ReplayRequest): 
     await writeFile(join(directory, PAID_REPLAY_REQUEST_FILE), JSON.stringify(record, null, 2) + '\n', { mode: 0o600 });
   } catch { console.warn('[eval] Paid replay request write failed.'); }
 }
-/** The settled output and its wire measurements, so a replay can diff pixels against what the call returned. */
 async function archiveReplayResults(directory: string, results: readonly GeneralImageServiceResult[]): Promise<void> {
   try {
     const rows = [];
@@ -218,7 +214,6 @@ async function archiveReplayResults(directory: string, results: readonly General
   } catch { console.warn('[eval] Paid replay result write failed.'); }
 }
 
-/** Only evaluator-launched development workers opt in; ordinary services perform no archive I/O. */
 export function withPaidResponseArchive(service: GeneralImageImageService, root: string | undefined, provider: string): GeneralImageImageService {
   if (!root) return service;
   developmentPath(root);
@@ -236,7 +231,7 @@ export function withPaidResponseArchive(service: GeneralImageImageService, root:
         await receipt(archive, 'success').catch(() => { console.warn('[eval] Paid image archive final status write failed.'); });
         return result;
       } catch (error) {
-        // A disk error must not replace the adapter's settlement evidence after a paid failure.
+        // Swallow archive write errors so a disk failure never replaces the adapter's settlement evidence after a paid failure.
         await receipt(archive, 'failure').catch(() => undefined);
         throw error;
       }

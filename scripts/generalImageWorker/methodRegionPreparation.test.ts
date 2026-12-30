@@ -659,17 +659,14 @@ describe('taskRegionRegistry', () => {
       expect(caught).toBeInstanceOf(GeneralImageRegionAdmissionError);
       expect(generalImageRegionRefusalReason(caught)).toBe('already-grown');
 
-      // Subtracting a sub-region still carries alreadyGrown so a subsequent dilate is also refused.
       const subtracted = registry.derive({ kind: 'derive', operation: 'subtract', regionIds: ['region_1_1', 'region_1_2'] });
       expect(subtracted.alreadyGrown).toBe(true);
       expect(() => registry.derive({ kind: 'derive', operation: 'dilate', regionIds: [subtracted.id], radiusPx: 4 })).toThrow('already-grown');
 
-      // Inverting clears alreadyGrown (the inverted background is not a grown text halo).
       const inverted = registry.derive({ kind: 'derive', operation: 'invert', regionIds: ['region_1_1'] });
       expect(inverted.alreadyGrown).toBeUndefined();
       expect(() => registry.derive({ kind: 'derive', operation: 'dilate', regionIds: [inverted.id], radiusPx: 1 })).not.toThrow();
 
-      // A region-chain that attempts to dilate an already-grown text mask stops with an explicit note and retains the single-grown region.
       const chainProposal = {
         kind: 'chain' as const,
         steps: [
@@ -714,23 +711,19 @@ describe('taskRegionRegistry', () => {
         width, height, provenance: 'model' as const, modelId: 'sam', checkpointSha256: 'a'.repeat(64),
         version: 1, scoreKind: 'predicted-iou' as const, parentIds: [] as readonly string[], overlayPreviewId: null,
       };
-      // No regions yet -> null footprint.
       expect(registry.overlayTextFootprint()).toBeNull();
       registry.admitNative([
         { ...base, id: 'region_1_1', maskSha256: digest(cap1), bounds: { x: 1, y: 2, width: 4, height: 3 }, coverage: 0.06, score: 0.88, alpha8Base64: Buffer.from(cap1).toString('base64') },
         { ...base, id: 'region_1_2', maskSha256: digest(cap2), bounds: { x: 7, y: 2, width: 4, height: 3 }, coverage: 0.06, score: 0.86, alpha8Base64: Buffer.from(cap2).toString('base64') },
         { ...base, id: 'region_1_3', maskSha256: digest(huge), bounds: { x: 0, y: 0, width, height }, coverage: 1, score: 0.9, alpha8Base64: Buffer.from(huge).toString('base64') },
       ]);
-      // Geometric-box SAM detections without alreadyGrown still provide a bounded footprint.
       const fallback = registry.overlayTextFootprint();
       expect(fallback).not.toBeNull();
       expect(fallback![2 * width + 8]).toBe(255);
-      // A derived union/dilate target region on the original is returned when explicitly targeted.
       const combined = registry.derive({ kind: 'derive', operation: 'union', regionIds: ['region_1_1', 'region_1_2'] });
       const targeted = registry.overlayTextFootprint(combined.id)!;
       expect(targeted[2 * width + 2]).toBe(255);
       expect(targeted[2 * width + 8]).toBe(255);
-      // Oversized (>= 35%) targets are never returned as an overlay stroke footprint.
       expect(registry.overlayTextFootprint('region_1_3')![0]).toBe(0);
     });
   });

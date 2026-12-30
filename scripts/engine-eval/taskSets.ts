@@ -470,7 +470,6 @@ const retiredHoldoutIds = new Set(existingTasks.filter(task => task.split === 'h
 export const isRetiredHoldout = (task: EvalTaskDefinition): boolean =>
   task.split === 'dev' && retiredHoldoutIds.has(task.id);
 
-// Keep the old IDs for repeat selection and scoreboard comparisons within the development split.
 export const ADDITIONAL_EVAL_TASKS: readonly EvalTaskDefinition[] = [
   ...existingTasks.map(task => retiredHoldoutIds.has(task.id) ? { ...task, split: 'dev' as const } : task),
   ...newHoldout,

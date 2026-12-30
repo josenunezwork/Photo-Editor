@@ -12,8 +12,6 @@ import * as io from '../campaignEditions/core/io';
 
 const roots: string[] = [];
 afterEach(async () => { vi.restoreAllMocks(); for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
-// Building the released-evidence fixture (full-size PNGs, ZIP, verifier) dominates the run, so build it once
-// and give every test a byte-for-byte copy in its own temp root (timestamps kept, no path is embedded in it).
 let template = null as Awaited<ReturnType<typeof fixture>> | null;
 beforeAll(async () => { template = await fixture(); }, 180_000);
 afterAll(async () => { if (template) await rm(template.root, { recursive: true, force: true }); });

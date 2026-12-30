@@ -71,7 +71,6 @@ export async function construct(v: Admitted, page: Page, checkStop: () => void =
   const trialProof: Array<{ text: string; size: number; changedAlpha: number; changedRgb: number }> = [];
   const nativeText = async (name: string, key: string, t: TextLayer) => {
     const origin = t.result.proof.origin as { x: number; y: number };
-    // Centered number masks move their placement, while their original scratch baseline stays fixed.
     const x = origin.x + t.result.proof.x - t.slot.x;
     const baseline = origin.y + t.result.proof.y - t.slot.y;
     const sidecar: TextContent = { content: t.result.proof.text, fontFamily: 'Arial', fontWeight: 700,
@@ -91,7 +90,6 @@ export async function construct(v: Admitted, page: Page, checkStop: () => void =
     for (let i = 0; i < expected.length; i++) { const diff = Math.abs(data[i * 4 + 3]! - expected[i]!); if (diff) changedAlpha++; maxAlpha = Math.max(diff, maxAlpha); }
     const nativeCalibration = await nativeTextCalibration(page, v.inputs.font, layer);
     textProof.push({ nativeCalibration, id: layer.id, content: sidecar.content, size: sidecar.fontSize, x: sidecar.x, y: sidecar.y, changedAlpha, maxAlpha });
-    // Approved software masks remain measured separately from exact same-backend face calibration.
     demand(maxAlpha <= 2, `${name}: native glyph diverges from approved mask; hold`);
     pixels.set(layer.id, data);
   };

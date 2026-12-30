@@ -14,7 +14,6 @@ function samePath(a: string, b: string): boolean {
   }
 }
 
-/** The command line of this process as the OS reports it, or '' when it cannot be read. */
 function ownCommandLine(): string {
   const result = spawnSync('ps', ['-o', 'command=', '-p', String(process.pid)], { encoding: 'utf8' });
   return result.status === 0 ? result.stdout : '';

@@ -1,19 +1,3 @@
-/**
- * Pure scoring for the planner replay (`plannerReplay.ts`): what one planner reply asks for, whether today's contract
- * admits it in the turn's own context, and how often K repeats of the same turn agree with each other and with a
- * reference program.
- *
- * A reply's signature is read from its wire shape, which the saved LayerProgram shares (`pre`, `post`, `reframe`,
- * `queries`), so the captured live program can be scored with the same functions as a fresh reply.
- *
- * - layers: `pre` / `post` of a plan or saved program; `upsertPre` / `upsertPost` of a diff.
- * - op kind: `adjust:<node type>`, `patch:<source kind>` (an `op` source names its operation), `reframe:<kind>`; a
- *   reply that is not a plan (question, cannot-meet) is the single op kind `reply:<kind>`.
- * - source kind: `op`, `fill`, `inpaint`, `asset`, `generative` (patch layers only).
- * - query kind and noun: every `queries[].query`; nouns lower-cased and trimmed.
- * - per layer: its op kind, source kind and the query kinds and nouns its `where` reaches (`pick`, `part:<id>` for
- *   scene parts that are not queries).
- */
 import {
   generalImageLayerProgramReplyAllowed,
   generalImageLayerProgramSchema,
@@ -40,7 +24,6 @@ export interface ReplySignature {
   readonly opKinds: readonly string[];
   readonly sourceKinds: readonly string[];
   readonly queryKinds: readonly string[];
-  /** Lower-cased. Private: written only to the out dir, never to a committed file. */
   readonly queryNouns: readonly string[];
   readonly layers: readonly LayerSignature[];
 }
@@ -65,7 +48,6 @@ function opKindOf(layer: Rec): string {
 
 const noun = (value: unknown) => typeof value === 'string' ? value.trim().toLowerCase() : null;
 
-/** Every part reference inside a matte expression: `{part}` ids and `{pick}` numbers. */
 function matteRefs(value: unknown, out: { parts: string[]; picks: number }): void {
   if (Array.isArray(value)) { for (const item of value) matteRefs(item, out); return; }
   if (!isRec(value)) return;
@@ -74,7 +56,6 @@ function matteRefs(value: unknown, out: { parts: string[]; picks: number }): voi
   for (const item of Object.values(value)) if (typeof item === 'object') matteRefs(item, out);
 }
 
-/** The signature of one reply or saved program; null for a value that is not a planner reply. */
 export function replySignature(raw: unknown): ReplySignature | null {
   if (!isRec(raw)) return null;
   const isProgram = typeof raw.kind !== 'string' && Array.isArray(raw.pre);
@@ -85,7 +66,6 @@ export function replySignature(raw: unknown): ReplySignature | null {
     for (const entry of raw.queries) if (isRec(entry) && typeof entry.id === 'string' && isRec(entry.query)) queries.set(entry.id, entry.query);
   }
   const layers: LayerSignature[] = [];
-  // A diff reply carries its layers as `upsertPre` / `upsertPost`.
   const isDiff = kind === 'layer-program-diff';
   for (const section of ['pre', 'post'] as const) {
     const list = raw[isDiff ? (section === 'pre' ? 'upsertPre' : 'upsertPost') : section];
@@ -134,21 +114,13 @@ export type AttemptOutcome = 'admitted' | 'contract-refused' | 'provider-refused
 
 export interface AttemptScore {
   readonly outcome: AttemptOutcome;
-  /** Reason code for a refusal or error (never reply text). */
   readonly reason: string | null;
-  /** Schema check on the turn's own context (compact prompt, as the agy worker sends); null when there is no reply. */
   readonly schemaValid: boolean | null;
   readonly signature: ReplySignature | null;
 }
 
-/** Provider error reasons that mean the planner answered and the contract refused it. */
 const CONTRACT_REASONS = new Set(['invalid-proposal', 'invalid-json']);
 
-/**
- * Scores one attempt. `reply` is the provider's proposal (already past the worker's own validation); `error` is the
- * provider's error reason when it threw. Admission re-runs the flow's own check (`parseGeneralImageLayerProgramReply`
- * then `generalImageLayerProgramReplyAllowed`) in the rebuilt context.
- */
 export function scoreAttempt(
   input: Readonly<{ reply: unknown; error: string | null; context: GeneralImageLayerProgramContext; imageServicesAllowed: boolean }>,
 ): AttemptScore {
@@ -161,7 +133,6 @@ export function scoreAttempt(
   const schema = generalImageLayerProgramSchema(input.context, input.imageServicesAllowed, true);
   const schemaValid = matchesJsonSchema({ proposal: raw }, schema);
   if (isRec(raw) && raw.kind === 'question') {
-    // The flow's own checks: the proposal parser (question text, at most four options) and the mode gate.
     const question = parseGeneralImageProposal(raw);
     if (!question || question.kind !== 'question') return { outcome: 'contract-refused', reason: 'parse', schemaValid, signature };
     const ok = generalImageLayerProgramReplyAllowed(question, input.context, input.imageServicesAllowed);
@@ -177,16 +148,12 @@ export function scoreAttempt(
 const multisetKey = (values: readonly string[]) => JSON.stringify(sorted(values));
 
 export interface Agreement {
-  /** Replies with a signature (provider errors and refusals without a reply are left out). */
   readonly replies: number;
   readonly pairs: number;
-  /** Share of repeat pairs with the same multiset of op kinds; null with fewer than two replies. */
   readonly opKinds: number | null;
-  /** Share of repeat pairs with the same multiset of lower-cased query nouns. */
   readonly queryNouns: number | null;
 }
 
-/** Self-agreement across the repeats of one turn. */
 export function selfAgreement(signatures: readonly (ReplySignature | null)[]): Agreement {
   const present = signatures.filter((value): value is ReplySignature => value !== null);
   let pairs = 0, sameOps = 0, sameNouns = 0;
@@ -204,7 +171,6 @@ export function selfAgreement(signatures: readonly (ReplySignature | null)[]): A
   };
 }
 
-/** Share of attempts whose op-kind multiset equals the reference's (an attempt without a reply counts as a miss). */
 export function referenceAgreement(signatures: readonly (ReplySignature | null)[], reference: ReplySignature | null): number | null {
   if (!reference || signatures.length === 0) return null;
   const key = multisetKey(reference.opKinds);
@@ -213,7 +179,6 @@ export function referenceAgreement(signatures: readonly (ReplySignature | null)[
 
 export interface SignTest { readonly n: number; readonly bWins: number; readonly aWins: number; readonly ties: number; readonly p: number }
 
-/** Two-sided exact sign test on paired per-capture values (ties dropped); p = 1 when nothing differs. */
 export function exactSignTest(pairs: readonly Readonly<{ a: number; b: number }>[]): SignTest {
   let aWins = 0, bWins = 0, ties = 0;
   for (const { a, b } of pairs) {
@@ -223,7 +188,7 @@ export function exactSignTest(pairs: readonly Readonly<{ a: number; b: number }>
   if (n === 0) return { n, aWins, bWins, ties, p: 1 };
   const k = Math.min(aWins, bWins);
   let tail = 0;
-  let c = 1; // C(n, 0)
+  let c = 1;
   for (let i = 0; i <= k; i += 1) {
     tail += c;
     c = c * (n - i) / (i + 1);
@@ -238,7 +203,6 @@ export function median(values: readonly number[]): number | null {
   return s.length % 2 ? s[mid]! : (s[mid - 1]! + s[mid]!) / 2;
 }
 
-/** Counts of each label across signatures, for the committed-safe summary (kinds only, never nouns). */
 export function countKinds(signatures: readonly (ReplySignature | null)[], pick: (signature: ReplySignature) => readonly string[]): Record<string, number> {
   const counts: Record<string, number> = {};
   for (const signature of signatures) if (signature) for (const label of pick(signature)) counts[label] = (counts[label] ?? 0) + 1;

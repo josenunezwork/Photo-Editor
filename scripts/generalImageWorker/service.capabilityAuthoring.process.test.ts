@@ -242,22 +242,18 @@ it('enforces single-use runId across worker restarts, binds turns to taskDigest,
         spend: { calls: 1, actualMicros: 42_000, unsettledMicros: 0 },
       });
 
-      // Receipt was persisted with the reservation BEFORE upstream dispatch.
       expect(observedBeforeDispatch).toHaveLength(1);
       expect(observedBeforeDispatch[0]).toMatchObject({
         calls: 0,
         ledger: { calls: [{ ordinal: 1, status: 'reserved', reservedMicros: 350_000, chargedMicros: 350_000 }] },
       });
 
-      // Receipt never stores prompt text or thumbnails.
       const storedRaw = await readFile(receiptFile, 'utf8');
       expect(storedRaw).not.toContain(turn1.task.sentence);
       expect(storedRaw).not.toContain('data:image/');
 
-      // Replaying turn 1 returns already-started without calling dispatch again.
       expect(await (await post(turn1)).json()).toMatchObject({ status: 'already-started' });
 
-      // Attempting turn 2 with a different taskDigest is refused as task-mismatch.
       const mismatchedTurn2 = makeTurnRequest({
         runId,
         taskDigest: 'e'.repeat(64),
@@ -266,7 +262,6 @@ it('enforces single-use runId across worker restarts, binds turns to taskDigest,
       });
       expect(await (await post(mismatchedTurn2)).json()).toMatchObject({ status: 'task-mismatch' });
 
-      // Valid turn 2 succeeds and settles cumulative spend.
       const turn2 = makeTurnRequest({
         runId,
         taskDigest,
@@ -298,7 +293,6 @@ it('enforces single-use runId across worker restarts, binds turns to taskDigest,
       });
     }, directory);
 
-    // After worker restart, runId cannot be replayed and receipt remains readable.
     await withService(author, async ({ post, receipt }) => {
       expect(await (await receipt(runId)).json()).toEqual({
         active: false,
@@ -319,7 +313,6 @@ it('enforces spending cap reservations and halts on overage', async () => {
   await withService({ recipient: 'openai', model: 'test', reserveMicros: 350_000, dispatch }, async ({ post }) => {
     const runId = randomUUID();
     const taskDigest = 'f'.repeat(64);
-    // Cap of 700_000 covers exactly 2 reservations of 350_000 each.
     const capMicros = 700_000;
     expect(await (await post(makeTurnRequest({ runId, taskDigest, attempt: 1, capMicros }))).json()).toMatchObject({
       status: 'proposed',
@@ -370,7 +363,6 @@ it('createOpenAICapabilityAuthor sends zero images when shareThumbnails is false
     expect(res.spend.unsettledMicros).toBe(0);
   });
 
-  // Verify zero input_image parts and zero tools / image_generation authority on the wire.
   const responseCall = bodies.at(-1) as { input: Array<{ content: Array<{ type: string }> }>; tools?: unknown };
   expect(responseCall.tools).toBeUndefined();
   expect(responseCall.input[0]!.content.some(part => part.type === 'input_image')).toBe(false);

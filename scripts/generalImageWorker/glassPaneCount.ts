@@ -5,7 +5,6 @@ import {
 } from '@/lib/segmentation/sam31Protocol';
 import { filterRepeatedPaneBank, SAM_BANK_MIN_INSTANCES } from './samBankRegularity';
 
-/** Measures a repeated aperture bank in the source. This does not identify the panes requested for editing. */
 export async function measureGlassPaneCount(
   source: Sam31Source,
   segment: (request: Sam31Request, signal: AbortSignal) => Promise<Sam31Response>,

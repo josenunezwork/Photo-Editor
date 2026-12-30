@@ -15,7 +15,6 @@ import { escalateMethodRun } from './methodEscalate';
 const roots: string[] = [];
 afterEach(async () => { vi.unstubAllGlobals(); await Promise.all(roots.splice(0).map(path => rm(path, { recursive: true, force: true }))); });
 
-/** Two photos; a zero tolerance on product size makes the method's own proof check fail on both. */
 async function failingRun() {
   const root = await mkdtemp(join(tmpdir(), 'method-escalate-')); roots.push(root);
   const input = join(root, 'in'), out = join(root, 'out'); await mkdir(input);
@@ -93,12 +92,10 @@ it('plans one engine request per overlay at the per-photo cap and queues only ov
     { photo: 'c.png', reasons: ['overlay-text'] }, { photo: 'd.png', reasons: ['possible-overlay-text'] },
   ] });
   expect(readMethodReviewQueue(legacyQueue)).toEqual(readMethodReviewQueue(queue));
-  // Confirming twice never replaces a queue already written.
   await expect(escalateMethodRun({ input, out, receipt, method: 'white-background.look.json', perPhotoCapMicros: 410_000, yes: true })).rejects.toThrow();
   expect(fetch).not.toHaveBeenCalled();
 });
 
-/** A drawn product; `crimson` letters run across its edge, `stamp` is one blue word shared by the whole folder. */
 function lettered(kind: 'crimson' | 'stamp', variant = 0) {
   const image = canvas(400, 400);
   if (kind === 'crimson') {
@@ -127,7 +124,6 @@ it('says where the lettering is in each queued request, found again on device fr
   for (const variant of [0, 1, 2, 3]) await writeFile(join(input, `stamp${variant}.png`), lettered('stamp', variant));
   const receipt = await runMethodFiles({ method: await localMethodFixture(), input, out, jobs: 1, execute: executeMethodWork });
   expect(receipt.rows.map(row => row.failures[0])).toEqual(Array(5).fill('overlay-text'));
-  // Changed since the run: its boxes would describe a different picture.
   await writeFile(join(input, 'stamp3.png'), lettered('crimson'));
   const { queue: path, followUpHint } = await escalateMethodRun({ input, out, receipt, method: 'x.look.json', perPhotoCapMicros: 1, yes: true });
   const { requests } = JSON.parse(await readFile(path!, 'utf8')) as { requests: { photo: string; failureBoxes?: { x: number; y: number; width: number; height: number }[] }[] };

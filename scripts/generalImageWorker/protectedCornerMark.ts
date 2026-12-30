@@ -12,7 +12,6 @@ const PROTECTION = new RegExp(
   'iu',
 );
 
-/** The permission to change a corner mark leaves any separately named product protected. */
 export function protectedCornerMarkProduct(goal: string, directions: readonly string[]): ProtectedProduct | null {
   const instructions = [goal, ...directions].join('\n');
   if (!instructions.split(/[.!?;\n]/u).some(text => CORNER_MARK_EDIT.test(text) && CORNER_OR_BACKDROP.test(text))) return null;
@@ -30,7 +29,6 @@ export function subtractProtectedCornerMarkProduct(permission: GeneralImagePixel
   if (!rgba || productMasks.length === 0 || productMasks.some(mask => mask.length !== width * height)) return null;
   const support = new Uint8Array(width * height);
   for (let index = 0; index < support.length; index++) support[index] = rgba[index * 4 + 3]! > 0 ? 255 : 0;
-  // Protect the antialiased product outline while retaining the original soft marks outside it.
   const margin = Math.max(2, Math.min(8, Math.round(2 * Math.max(width, height) / 1000)));
   const allowed = samMaskSubtract(support, productMasks, width, height, margin);
   if (!allowed.some(alpha => alpha > 0)) return null;

@@ -86,7 +86,6 @@ describe('straight RGBA trim', () => {
 });
 
 describe('native logo source-over', () => {
-  // Independent scalar expectations are authored outside the implementation, with the exact sRGB transfer curve.
   it.each([
     [[0, 0, 0, 255], [255, 255, 255, 255], 50, [188, 188, 188, 255]],
     [[0, 0, 0, 255], [255, 255, 255, 128], 50, [137, 137, 137, 255]],

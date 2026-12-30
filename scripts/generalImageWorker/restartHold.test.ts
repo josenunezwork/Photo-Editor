@@ -25,7 +25,6 @@ it('[R2-a] asking again neither lengthens a hold nor starts the next one at once
   let time = 1_000;
   const hold = createRestartHold(() => NONE, () => time);
   expect(hold.take()).toBe(true);
-  // A page asking every second: work is refused for one hold, then served for the whole cooldown.
   let refused = 0;
   for (const end = time + RESTART_COOLDOWN_MS; time < end; time += 1_000) {
     if (time > 1_000) expect(hold.take()).toBe(false);

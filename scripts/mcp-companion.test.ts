@@ -694,7 +694,6 @@ describe('inbox lifecycle', () => {
     const kit = harness({ now: () => clock });
     const session = await kit.initialize();
 
-    /** Drive one sweep without enqueueing anything of its own. */
     const sweep = () => kit.post(
       {
         id: 9,
@@ -705,8 +704,6 @@ describe('inbox lifecycle', () => {
       { headers: kit.withSession(session) },
     );
 
-    // A full queue submitted to a tab whose panel is never opened. Every entry
-    // expires unseen; nothing is ever delivered, completed, or cancelled.
     for (let index = 0; index < MCP_INBOX_QUEUE_DEPTH; index += 1) {
       const res = await kit.post(
         { id: 1, jsonrpc: '2.0', method: 'tools/call', params: { arguments: {}, name: 'get-status' } },
@@ -716,8 +713,6 @@ describe('inbox lifecycle', () => {
         .toBe('pending-human-review');
     }
 
-    // Inside the retention window: expired work stays queryable, exactly as the
-    // lifecycle case above asserts. The queue-depth counter is already free.
     clock += MCP_INBOX_PENDING_TTL_MS;
     await sweep();
     expect(kit.companion.entriesForTest().length).toBe(MCP_INBOX_QUEUE_DEPTH);
@@ -738,8 +733,6 @@ describe('inbox lifecycle', () => {
     const session = await kit.initialize();
     const submissions = MCP_INBOX_MAX_PARKED_RESULTS + MCP_INBOX_QUEUE_DEPTH;
 
-    // Cancel, not complete: a cancelled entry carries no result text, so a cap
-    // that counted only parked results would never bind on this path.
     for (let index = 0; index < submissions; index += 1) {
       const call = await kit.post(
         { id: 1, jsonrpc: '2.0', method: 'tools/call', params: { arguments: {}, name: 'get-status' } },
@@ -809,7 +802,6 @@ describe('inbox lifecycle', () => {
 
     expect(parsedSnapshot.code).toBeNull();
     expect(parsedSnapshot.value?.entries[0]?.command).toBe('get-status');
-    // The snapshot carries no session identity to the browser.
     expect(JSON.stringify(snapshot)).not.toContain(kit.session);
   });
 });

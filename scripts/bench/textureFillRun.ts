@@ -1,4 +1,3 @@
-/** One benchmark run in a process of its own, so its peak memory is its own. Bundled and started by textureFill.ts. */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 
@@ -16,7 +15,6 @@ if (!found) throw new Error(`No such case: ${job.name}`);
 const { width, height, selected } = found;
 let photo: Uint8ClampedArray;
 if (job.raw) {
-  // The case's frame, cut from the top left of a larger decoded photo.
   const raw = readFileSync(job.raw);
   photo = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y += 1) photo.set(raw.subarray(y * job.rawWidth! * 4, (y * job.rawWidth! + width) * 4), y * width * 4);

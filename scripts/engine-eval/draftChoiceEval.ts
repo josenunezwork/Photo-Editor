@@ -31,9 +31,8 @@ import { developmentPath } from './removalPhysicsBank';
 import { isEntryModule } from '../lib/isEntryModule';
 
 export const DRAFT_CHOICE_DUMP_VERSION = 1;
-/** The dump is rendered at the worker memory a person gets. A dump made with more is refused on load. */
+// Must match the production worker memory limit; dumps rendered with more memory are refused on load.
 export const DRAFT_CHOICE_DUMP_MEMORY = '512m';
-/** Same screen as the error-budget study: a region error above this is visible. */
 const VISIBLE_RGB_MAE = 5;
 const EPSILON = 1e-9;
 const CASE_ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -51,39 +50,28 @@ export interface DraftChoiceTruthCandidate {
   readonly truth: DraftChoiceTruth;
 }
 
-/** Everything needed to score a choice. Selectors never receive this. */
 export interface DraftChoiceTruthCase {
   readonly id: string;
   readonly group: string;
   readonly sourceSha256: string;
-  /** The draft main delivered when the dump was made, or null when it delivered none. */
   readonly mainChoice: string | null;
   readonly noDraft: DraftChoiceTruth;
   readonly candidates: readonly DraftChoiceTruthCandidate[];
-  /**
-   * With `oracleBudget.ts --finalist-path`: the draft the ranker-configured production route delivered (previews
-   * shared, ranking deferred; the signal rule decides, a signal tie keeps the leader), or null for no draft. Its truth
-   * is scored from that route's own output, which a grain finish can make differ from the dumped draft of the same id.
-   */
   readonly productionChoice?: string | null;
   readonly productionTruth?: DraftChoiceTruth;
   readonly productionPath?: DraftChoiceProductionPath;
 }
 
-/** How the production finalist was reached; `oracleBudget.ts` `classifyFinalistPath` documents each label. */
 export type DraftChoiceProductionPath = 'rerun-differs' | 'ranker' | 'signal-challenger' | 'leader-kept';
 
 export interface DraftChoiceViewCandidate {
   readonly id: string;
-  /** Text after the last colon of the id, for example `lama` or `donor`. */
   readonly route: string;
   readonly hardChecks: boolean;
   readonly raster: Raster;
-  /** The physical ranking's measurements of this draft, when the dump recorded them. */
   readonly physical?: PhysicalDraftFeatures;
 }
 
-/** What a selector may read. It carries no truth value. */
 export interface DraftChoiceView {
   readonly before: Raster;
   readonly matte: ResolvedMatte;
@@ -93,9 +81,7 @@ export interface DraftChoiceView {
 
 export interface DraftChoiceCase {
   readonly truth: DraftChoiceTruthCase;
-  /** Null when the case came from a table of losses and has no rasters. */
   readonly view: DraftChoiceView | null;
-  /** How many competitions the case ran. Signals fit one matte, so a case with more than one has no view. */
   readonly frames: number;
 }
 
@@ -108,14 +94,11 @@ export interface DraftChoiceDumpCandidate extends DraftChoiceTruthCandidate {
   readonly physical?: PhysicalDraftFeatures;
 }
 
-/** Case-level context of the physical ranking (an infinite penalty is stored in JSON as null): what every draft's features were measured against. */
 export interface DraftChoicePhysicalContext {
   readonly noiseFloor: number;
   readonly witnesses: number;
   readonly ringContamination: number | null;
-  /** The draft the physical ranking put first, or null when none was ranked. */
   readonly leader: string | null;
-  /** True when compete.ts took the corner fast path and never ran the physical ranking. */
   readonly fastPathTaken: boolean;
 }
 
@@ -134,12 +117,10 @@ export interface DraftChoiceManifest {
   readonly memory: string;
   readonly complete: boolean;
   readonly cases: readonly { readonly id: string; readonly candidates: number }[];
-  /** Cases whose sandbox was killed (for example at the memory limit): no drafts, kept out of every number. */
   readonly skipped?: readonly { readonly id: string; readonly reason: string }[];
 }
 
 const VARIANT_SUFFIX = /-v[0-9]+-s[0-9]+$/;
-/** The registered case a seeded plant variant (`<case>-v<k>-s<seed>`) was planted from; a base case is its own base. */
 export const baseCaseId = (id: string) => id.replace(VARIANT_SUFFIX, '');
 
 type StoredCandidate = DraftChoiceTruthCandidate & {
@@ -157,10 +138,6 @@ type StoredCase = Omit<DraftChoiceTruthCase, 'candidates'> & {
 
 const sha256 = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
 
-/**
- * Resolves the directory a dump is written to. Dumps hold photo pixels, so the directory must be absolute, must not
- * reach a held-out folder through any link, and must lie outside the repository.
- */
 export async function privateDumpDirectory(directory: string, repository: string): Promise<string> {
   if (!isAbsolute(directory)) throw new Error('Supply an absolute private directory for the candidate dump.');
   const resolved = await developmentPath(directory, true);
@@ -192,7 +169,6 @@ function changedBox(before: Raster, after: Raster): PixelRect | null {
   return x1 < 0 ? null : { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
 }
 
-/** Writes one case. A draft is stored as the box of pixels that differ from `before`, which restores it exactly. */
 export async function writeDraftChoiceCase(directory: string, item: DraftChoiceDumpCase): Promise<void> {
   if (!CASE_ID.test(item.id)) throw new Error(`Unexpected case id ${item.id}.`);
   const { before, matte } = item;
@@ -233,7 +209,6 @@ export async function writeDraftChoiceCase(directory: string, item: DraftChoiceD
       ...(item.productionPath ? { productionPath: item.productionPath } : {}),
     } : {}),
   };
-  // Written last: a case folder without case.json is an interrupted write.
   await writeAtomic(join(folder, 'case.json'), JSON.stringify(stored, null, 2) + '\n');
 }
 
@@ -251,7 +226,6 @@ async function readChecked(path: string, length: number, expectedSha256?: string
   return data;
 }
 
-/** True when the case was written completely (case.json is the last file of a case). */
 export async function hasDraftChoiceCase(directory: string, id: string): Promise<boolean> {
   return readFile(join(directory, id, 'case.json')).then(() => true, () => false);
 }
@@ -301,7 +275,6 @@ async function loadCase(directory: string, id: string): Promise<DraftChoiceCase>
   };
 }
 
-/** Reads the manifest and then each case it names. It never lists a directory. */
 export async function loadDraftChoiceDump(directory: string, options: { allowIncomplete?: boolean } = {}) {
   const root = await developmentPath(directory);
   const manifest = JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8')) as DraftChoiceManifest;
@@ -334,15 +307,12 @@ function truthOf(item: DraftChoiceTruthCase, choice: string | null): DraftChoice
   return found.truth;
 }
 
-/** The route oracle of the error-budget study: the dumped draft with the lowest truth loss. Regret 0 by definition. */
 export const truthBestChooser: DraftChooser = item => best(item.truth)?.id ?? null;
 export const recordedMainChooser: DraftChooser = item => item.truth.mainChoice;
 
-/** Uniform choice among the dumped drafts from a fixed seed, as the "no skill" reference. */
 export function randomChooser(seed: number): DraftChooser {
   let state = seed >>> 0;
   return item => {
-    // mulberry32
     state = (state + 0x6d2b79f5) >>> 0;
     let t = state;
     t = Math.imul(t ^ (t >>> 15), t | 1);
@@ -360,13 +330,6 @@ export function selectorChooser(selector: DraftSelector): DraftChooser {
   };
 }
 
-/**
- * The production pairwise order (`compareRemovalDrafts`) run as a tournament over every dumped draft. Drafts that
- * pass the hard checks are taken in order of signal penalty; a later draft replaces the holder only when the
- * production comparison decides for it, and a tie keeps the holder. The live competition applies the same comparison
- * to its two finalists only, after its own physical ranking, so this number describes the comparison, not the
- * whole competition.
- */
 export const signalTournamentSelector: DraftSelector = view => {
   const passing = view.candidates.filter(candidate => candidate.hardChecks);
   const pool = passing.length ? passing : view.candidates;
@@ -383,23 +346,15 @@ export const signalTournamentSelector: DraftSelector = view => {
   return holder.candidate.id;
 };
 
-/** How the live route settles a saved case. `ranker` is a signal tie: live asks the model, the replay keeps the leader. */
 export type FinalistReplayPath = RemovalFinalistChoice['decidedBy'] | 'ranker' | 'uncontested' | 'recorded';
 
 export interface FinalistReplay {
   readonly choice: string | null;
   readonly path: FinalistReplayPath;
-  /** The two finalists, when the pair was contested. */
   readonly leader?: string;
   readonly challenger?: string;
 }
 
-/**
- * What the ranker-configured live route picks on a saved case with today's code, so a change to the draft choice can be
- * scored on every bank without Docker: the drafts are ordered by the saved physical penalty and the pair goes through
- * the steps of `runLayerCompetition` itself. The recorded choice stands where the dump has no ranking, took the corner
- * path, or delivered a draft the ranking did not put first (a structural recovery, which live also keeps).
- */
 export function replayFinalistChoice({ truth, view }: DraftChoiceCase): FinalistReplay {
   const recorded = { choice: truth.mainChoice, path: 'recorded' } as const;
   if (!view?.physical || view.physical.fastPathTaken) return recorded;
@@ -407,7 +362,6 @@ export function replayFinalistChoice({ truth, view }: DraftChoiceCase): Finalist
   const sigma = computePhotoPhysicsProfile(before).sigmaFlat;
   const passing = view.candidates.filter(candidate => candidate.hardChecks);
   const ranked = (passing.length ? passing : view.candidates).flatMap(({ id, raster, physical }) => physical ? [{ id, raster, physical }] : [])
-    // JSON stores an infinite penalty as null.
     .sort((a, b) => (a.physical.penalty ?? Infinity) - (b.physical.penalty ?? Infinity));
   const [first, second] = ranked.filter((entry, i) => !ranked.slice(0, i).some(other =>
     rastersIdenticalInRoi(other.raster, entry.raster, matte.roi)));
@@ -426,10 +380,8 @@ export function replayFinalistChoice({ truth, view }: DraftChoiceCase): Finalist
   return { choice: decided?.winner.proposal.id ?? first.id, path: decided?.choice.decidedBy ?? 'ranker', leader: first.id, challenger: second.id };
 }
 
-/** A smaller difference in truth loss is rounding, not a better or worse draft. */
 const REPLAY_LEVEL = 0.3;
 
-/** One line per rule: how often it settled a contested pair, and whether its swaps landed on the better draft. */
 export function formatFinalistReplayTable(cases: readonly DraftChoiceCase[], replays: ReadonlyMap<string, FinalistReplay>): string {
   const rules = new Map<FinalistReplayPath, { cases: number; kept: number[]; swapped: number[] }>();
   for (const { truth } of cases) {
@@ -449,36 +401,21 @@ export function formatFinalistReplayTable(cases: readonly DraftChoiceCase[], rep
       + (rule.kept.length + rule.swapped.length ? `, kept ${verdict(rule.kept)}, swapped ${verdict(rule.swapped)}` : ''))].join('\n');
 }
 
-/** Text after the last colon of a draft id, for example `lama` or `donor`. */
 const routeOf = (id: string) => id.slice(id.lastIndexOf(':') + 1);
 
-/** What the route prior may read about a draft: its id and whether it passed the hard checks. No truth value. */
 export interface RoutePriorDraft {
   readonly id: string;
   readonly hardChecks: boolean;
 }
 
-/**
- * A route prior, read from draft ids and hard checks only: when the recorded choice is the single-tone `match-ring`
- * fill and a `lama` draft passed the hard checks, take the `lama` draft; otherwise keep the recorded choice. The
- * physical ranking scores a draft on ring and boundary terms, which a fill built from the ring satisfies by
- * construction. The rule switches on the choice main recorded, which is the physical leader in all but a handful of
- * dumped cases; a fresh dump should count that gap again before the rule is read as "the leader yields".
- */
 export function matchRingYieldsToLama(recordedChoice: string | null, drafts: readonly RoutePriorDraft[]): string | null {
   if (recordedChoice === null || routeOf(recordedChoice) !== 'match-ring') return recordedChoice;
   return drafts.find(draft => draft.hardChecks && routeOf(draft.id) === 'lama')?.id ?? recordedChoice;
 }
 
-/**
- * `matchRingYieldsToLama` as a meter row. It hands the rule the recorded choice and each draft's id and hard-check
- * result, never a truth record. This row exists to confirm or kill that lead on a fresh dump; no engine code follows
- * it yet.
- */
 export const matchRingYieldsToLamaChooser: DraftChooser = ({ truth }) => matchRingYieldsToLama(
   truth.mainChoice, truth.candidates.map(({ id, hardChecks }) => ({ id, hardChecks })));
 
-/** One-sided sign test: the chance of at least `improved` wins among `improved + worse` when neither side is favoured. */
 export function signTestP(improved: number, worse: number): number {
   const n = improved + worse;
   if (n === 0) return 1;
@@ -494,7 +431,6 @@ export interface DraftChoiceRow {
   readonly id: string; readonly split: 'tune' | 'check'; readonly selectable: boolean;
   readonly choice: string | null; readonly loss: number; readonly mainLoss: number; readonly bestLoss: number;
   readonly regret: number;
-  /** True when the recorded main choice is below the visibility screen and this choice is above it. */
   readonly newlyVisible: boolean;
 }
 
@@ -502,19 +438,13 @@ export interface DraftChoiceSummary {
   readonly cases: number; readonly photos: number;
   readonly meanLoss: number; readonly meanMainLoss: number; readonly meanBestLoss: number;
   readonly meanRegret: number; readonly maxRegret: number;
-  /** Mean over source photos of each photo's mean regret: a photo with many variants counts once. */
   readonly photoMeanRegret: number;
-  /** Mean levels gained over the recorded main choice. */
   readonly meanGain: number;
-  /** Share of the route-oracle gain over main that the selector captured; null when the oracle gains nothing. */
   readonly gainCaptured: number | null;
   readonly casesImproved: number; readonly casesWorse: number;
   readonly photosImproved: number; readonly photosWorse: number;
-  /** Sign test over photos that changed against the recorded main choice. */
   readonly signTestP: number;
-  /** Largest loss increase of one case against the recorded main choice. */
   readonly worstCaseLoss: number;
-  /** Cases the recorded main choice left below the visibility screen and this choice put above it. */
   readonly newlyVisible: number;
 }
 
@@ -547,9 +477,7 @@ function summarize(rows: readonly DraftChoiceRow[], photoOf: ReadonlyMap<string,
   };
 }
 
-/** Regret of one source photo's cases: its registered cases and every seeded variant planted on it. */
 export interface DraftChoicePhotoGroup {
-  /** First 12 hex digits of the source photo sha256. */
   readonly photo: string;
   readonly baseCases: readonly string[];
   readonly cases: number;
@@ -561,14 +489,11 @@ export interface DraftChoicePhotoGroup {
 export interface DraftChoiceReport {
   /** Per-case rows for the tune split only: the check split is reported as totals so it cannot be tuned on. */
   readonly tuneRows: readonly DraftChoiceRow[];
-  /** Regret per source photo, tune photos only (check photos are in the check totals). */
   readonly tunePhotoGroups: readonly DraftChoicePhotoGroup[];
   readonly all: DraftChoiceSummary; readonly tune: DraftChoiceSummary; readonly check: DraftChoiceSummary;
-  /** The same totals on cases where at least one dumped draft is below the visibility screen. */
   readonly selectable: { readonly all: DraftChoiceSummary; readonly tune: DraftChoiceSummary; readonly check: DraftChoiceSummary };
 }
 
-/** Scores a choice: by default the dumped draft's truth. */
 export type DraftChoiceScorer = (item: DraftChoiceTruthCase, choice: string | null) => DraftChoiceTruth;
 
 export function evaluateDraftChoice(cases: readonly DraftChoiceCase[], choose: DraftChooser,
@@ -612,12 +537,6 @@ export function evaluateDraftChoice(cases: readonly DraftChoiceCase[], choose: D
 
 export const PRODUCTION_FINALIST_ROW = 'production finalist, ranker-configured route (signal rule; ties keep the leader)';
 
-/**
- * The production finalist row: cases dumped with `--finalist-path`, each scored from `productionTruth` (never from the
- * dumped draft of that id). Null when no case carries the fields. Counts the `ranker` cases (a signal tie production
- * sends to the model ranker; this row keeps the leader there) and the `rerun-differs` cases (the arm's pool was not the
- * main arm's, so its choice is from a different pool).
- */
 export function evaluateProductionFinalist(cases: readonly DraftChoiceCase[]) {
   const scored = cases.filter(item => item.truth.productionTruth);
   if (!scored.length) return null;
@@ -635,15 +554,9 @@ export interface ProductionFinalistComparison {
   readonly casesImproved: number; readonly casesWorse: number;
   readonly photosImproved: number; readonly photosWorse: number; readonly signTestP: number;
   readonly worstCaseLoss: number;
-  /** Cases whose production choice differs between the two dumps. */
   readonly choiceChanged: number;
 }
 
-/**
- * Pairs two `--finalist-path` dumps of the same bank (for example main and a branch that changes the finalist rule):
- * "improved" means `other` has a lower production loss than `base`. Refuses dumps whose cases, photos or dumped
- * draft pools differ, since then the two numbers do not describe the same choice.
- */
 export function compareProductionFinalists(base: readonly DraftChoiceCase[], other: readonly DraftChoiceCase[]): ProductionFinalistComparison {
   const byId = new Map(other.map(item => [item.truth.id, item.truth]));
   const pool = (truth: DraftChoiceTruthCase) => JSON.stringify(truth.candidates.map(({ id, truth: t }) => [id, t.loss]));
@@ -684,11 +597,6 @@ function parseCsv(text: string): Record<string, string>[] {
   });
 }
 
-/**
- * Rebuilds truth-only cases from the committed per-case table of the error-budget study. Each case offers the draft
- * main delivered and the route oracle's draft, so the truth-best choice over them must give back the committed
- * route arm. There are no rasters: selectors cannot run on these cases.
- */
 export function draftChoiceCasesFromBudgetCsv(text: string): DraftChoiceCase[] {
   const arms = new Map<string, Map<string, Record<string, string>>>();
   for (const row of parseCsv(text)) {
@@ -705,7 +613,6 @@ export function draftChoiceCasesFromBudgetCsv(text: string): DraftChoiceCase[] {
     const entry = (row: Record<string, string>) => ({ id: row.digest!, hardChecks: row.hardChecks === 'True', truth: truth(row) });
     const drafts = [main, route].filter(row => row.id !== 'no-draft');
     const candidates = drafts.filter((row, i) => drafts.findIndex(other => other.digest === row.digest) === i).map(entry);
-    // A no-draft row scores the untouched marked photo, which is the same in every arm.
     const untouched = [main, route].find(row => row.id === 'no-draft');
     return {
       truth: {
@@ -749,9 +656,7 @@ async function main() {
   const { values } = parseArgs({ options: {
     dump: { type: 'string' }, 'budget-csv': { type: 'string' }, study: { type: 'string' },
     seed: { type: 'string', default: '1' }, rows: { type: 'boolean' }, json: { type: 'boolean' },
-    // Scores the cases a dump holds so far (a subset run, or a full run still in progress).
     'allow-incomplete': { type: 'boolean' },
-    // A second --finalist-path dump of the same bank: pairs its production finalist losses against --dump's.
     'compare-dump': { type: 'string' },
   } });
   const started = performance.now();

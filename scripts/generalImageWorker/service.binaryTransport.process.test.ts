@@ -70,7 +70,6 @@ it('primes the raster cache via /v1/cache-asset so digest-only binary requests s
   await service.listen();
   const authHeaders = { Origin: origin, Authorization: `Bearer ${'a'.repeat(64)}` };
 
-  // Refuses malformed/non-source payloads before touching cache.
   const bad = await fetch('http://127.0.0.1:36903/v1/cache-asset', {
     method: 'POST',
     headers: { ...authHeaders, 'Content-Type': 'application/json' },
@@ -78,7 +77,6 @@ it('primes the raster cache via /v1/cache-asset so digest-only binary requests s
   });
   expect(bad.status).toBe(400);
 
-  // Prime cache via /v1/cache-asset without opening a task or requiring SAM.
   const primed = await fetch('http://127.0.0.1:36903/v1/cache-asset', {
     method: 'POST',
     headers: { ...authHeaders, 'Content-Type': 'application/json' },
@@ -89,7 +87,6 @@ it('primes the raster cache via /v1/cache-asset so digest-only binary requests s
   expect(primedJson).toMatchObject({ version: GENERAL_IMAGE_PROTOCOL, cached: true, width: 1, height: 1 });
   expect(primed.headers.get(IMAGE_PACKET_RASTERS_HEADER)).toBe(primedJson.sourceSha256);
 
-  // Open task and send a digest-only binary experiment packet immediately — zero 409 image-cache-miss!
   const planner: GeneralImageModelRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'primed-task', intentEpoch: 0, role: 'planner', routingPolicyId: candidateFixtureStatus.modelRouting.policyId, routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 1_500_000, planAllowed: true, goal: 'Local edit', assets: [{ id: source.id, name: source.name, role: source.role, width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: false, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Local edit', status: 'open' }], step: 1 };
   const turn = await encodeImagePacket(planner);
   expect((await fetch('http://127.0.0.1:36903/v1/turn', { method: 'POST', headers: { ...authHeaders, 'Content-Type': IMAGE_PACKET_TYPE }, body: new Blob([turn.bytes as Uint8Array<ArrayBuffer>]) })).status).toBe(200);

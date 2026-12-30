@@ -1,8 +1,3 @@
-/**
- * For each hard job one way to do it right and one way to get it wrong, made by hand, so that a check can be tried before
- * a program is (`run.ts --hard --prove`). Command ids stand without `editor.`; `file` lays a file onto the photo, `project`
- * opens a photo of the project, `tab` brings an open photo to the front. No program ever sees this file.
- */
 export type Call = readonly [id: string, given?: Readonly<Record<string, unknown>> | string | number];
 type Solution = Readonly<{ calls: readonly Call[]; said?: string }>;
 

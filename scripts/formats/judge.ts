@@ -1,4 +1,3 @@
-/** Pure verdicts for the formats scoreboard; `score.ts` feeds it what the in-page harness observed. */
 import type { CorpusEntry } from './pattern';
 import { PATTERN_HEIGHT, PATTERN_WIDTH, samplePoints } from './pattern';
 
@@ -29,7 +28,6 @@ export interface FormatVerdict {
   readonly detail: string;
 }
 
-/** Mean absolute RGB error over the four quadrant centres, or Infinity when the size is not the pattern's. */
 export function patternError(width: number, height: number, pixels: Uint8Array): number {
   if (width !== PATTERN_WIDTH || height !== PATTERN_HEIGHT || pixels.length < width * height * 4) return Infinity;
   let total = 0;

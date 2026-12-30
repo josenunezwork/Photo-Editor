@@ -95,7 +95,6 @@ async function fixture(publishable = false) {
   const request: Request = { catalog, brand: { name: 'Studio Goods', accent: '#28544c', priceLabel: 'Price' }, productField: 'product', priceField: 'price', allowHeld: true };
   const plan = join(root, 'baseline-plan'), release = join(root, 'release');
   let checked: Awaited<ReturnType<typeof prepare>>;
-  // A prior release is immutable and copied per case; republishing also needs the current catalog's tree identity.
   if (seed && !publishable) {
     await cp(seed.plan, plan, { recursive: true });
     await cp(seed.release, release, { recursive: true });
@@ -159,7 +158,6 @@ describe('one pinned previous campaign edition', () => {
     else if (fault === 'symlink') { await rm(pngPath); await symlink(join(f.plan, 'public/square/R1.png'), pngPath); }
     else if (fault === 'rewrite') {
       const p = structuredClone(f.checked.plan); p.request.brand.name = 'Rewritten';
-      // A consistent rewrite of every record still cannot satisfy the original pinned approval.
       if (p.version === 2) for (const c of p.render.cells) if (c.input && p.render.producer) { c.input.values.brand = 'Rewritten'; c.key = cellKey(p.render.producer, c.input); }
       await writeFile(join(f.release, 'private/plan.json'), json(p)); await writeFile(join(f.release, 'proof.html'), proof(p, f.checked.source)); await writeFile(join(f.release, 'private/approval.json'), json(seal(p, f.checked.source)));
     } else {
@@ -191,7 +189,6 @@ describe('one pinned previous campaign edition', () => {
   });
   it('treats an earlier held target as a miss, and refuses hidden outputs', async () => {
     const f = await fixture(true);
-    // Publish an explicitly held schema-2 cell, then recover it through current preflight.
     const p = structuredClone(f.checked.plan); p.rows[0]!.cells[0] = { target: 'square', status: 'held', reason: 'prior-fit-hold' };
     p.rows[0]!.status = 'partial'; p.rows[0]!.reasons = ['square: prior-fit-hold']; p.files = p.files.filter(x => x.path !== 'square/R1.png');
     const cell = render(p).cells[0]!; cell.outcome = 'held'; cell.reason = 'current-held'; cell.input = null; cell.key = null;

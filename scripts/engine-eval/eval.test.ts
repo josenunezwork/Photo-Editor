@@ -122,7 +122,6 @@ describe('parallel bench execution, atomic budget cap, failure recovery, and rep
     const dir = await mkdtemp(join(tmpdir(), 'engine-eval-budget-race-'));
     let scriptDir: string | null = null;
     try {
-      // 1. In-process race across 8 independent EvalBudgetTracker instances sharing one ledger file.
       const inProcLedger = join(dir, 'in-proc-ledger.json');
       const capMicros = 3_000_000;
       const holdMicros = 1_000_000;
@@ -159,11 +158,9 @@ describe('parallel bench execution, atomic budget cap, failure recovery, and rep
       expect(finalInProc.settledMicros()).toBe(grantedInProc.reduce((sum, o) => sum + o.actual, 0));
       expect(finalInProc.settledMicros()).toBeLessThanOrEqual(capMicros);
 
-      // 2. Real cross-process race: 6 independent OS processes racing to reserve from one shared ledger file.
       const crossProcLedger = join(dir, 'cross-proc-ledger.json');
-      // Node 26 dropped --experimental-transform-types and its built-in strip-only mode rejects
-      // budget.ts parameter properties, so each worker runs through the repo's vite-node runner.
-      // vite-node only serves files under the project root, hence the git-ignored .tmp/ script dir.
+      // Node 26 strip-only mode rejects parameter properties, so workers run through vite-node.
+      // vite-node loads files only under the repo root, so keep scratch scripts in .tmp/.
       await mkdir(resolve(process.cwd(), '.tmp'), { recursive: true });
       scriptDir = await mkdtemp(resolve(process.cwd(), '.tmp', 'engine-eval-budget-race-'));
       const workerScript = join(scriptDir, 'race-worker.mts');
@@ -233,10 +230,8 @@ describe('parallel bench execution, atomic budget cap, failure recovery, and rep
       expect(finalCross.settledMicros()).toBe(3_000_000);
       expect(finalCross.settledMicros()).toBeLessThanOrEqual(capMicros);
       expect(finalCross.snapshot().entries).toHaveLength(3);
-      // Lock file is cleaned up after release.
       await expect(access(`${crossProcLedger}.lock`)).rejects.toThrow();
 
-      // 3. Corrupt ledger fails closed instead of resetting cumulative spend to 0.
       const corruptLedger = join(dir, 'corrupt-ledger.json');
       await writeFile(corruptLedger, '{not-valid-json', 'utf8');
       await expect(EvalBudgetTracker.open(corruptLedger, capMicros)).rejects.toThrow(/Unreadable budget ledger/);
@@ -252,13 +247,11 @@ describe('parallel bench execution, atomic budget cap, failure recovery, and rep
       const ledgerPath = join(dir, 'ledger.json');
       const tracker = await EvalBudgetTracker.open(ledgerPath, 5_000_000);
 
-      // Fill $4.50 of temporary holds across 3 concurrent image edits against the $5.00 cap.
       const h1 = await tracker.reserveAtomic({ taskRunId: 'T1', kind: 'image-edit', holdMicros: 1_500_000 });
       const h2 = await tracker.reserveAtomic({ taskRunId: 'T2', kind: 'image-edit', holdMicros: 1_500_000 });
       const h3 = await tracker.reserveAtomic({ taskRunId: 'T3', kind: 'image-edit', holdMicros: 1_500_000 });
       expect(tracker.accountedMicros()).toBe(4_500_000);
 
-      // A 4th concurrent $1.50 hold waits until h1 settles down to $0.05, never exceeding $5.00.
       let peakAccounted = tracker.accountedMicros();
       const waitPromise = tracker.reserveAtomicWaiting(
         { taskRunId: 'T4', kind: 'image-edit', holdMicros: 1_500_000 },
@@ -275,7 +268,6 @@ describe('parallel bench execution, atomic budget cap, failure recovery, and rep
       expect(tracker.settledMicros()).toBe(200_000);
       expect(tracker.heldMicros()).toBe(0);
 
-      // Stale hold that never settles fails closed after maxWaitMs.
       const stale = await tracker.reserveAtomic({ taskRunId: 'T5', kind: 'image-edit', holdMicros: 4_000_000 });
       await expect(
         tracker.reserveAtomicWaiting(
@@ -285,7 +277,6 @@ describe('parallel bench execution, atomic budget cap, failure recovery, and rep
       ).rejects.toBeInstanceOf(EvalBudgetExceededError);
       await tracker.settleAtomic(stale, 4_000_000);
 
-      // When settled spend alone leaves less than requestedHold, fail closed immediately without waiting.
       const t0 = Date.now();
       await expect(
         tracker.reserveAtomicWaiting(
@@ -295,7 +286,6 @@ describe('parallel bench execution, atomic budget cap, failure recovery, and rep
       ).rejects.toBeInstanceOf(EvalBudgetExceededError);
       expect(Date.now() - t0).toBeLessThan(1_000);
 
-      // Experiment start-from classification distinguishes source, REPAIR parent, and previous-candidate.
       expect(classifyExperimentStart({ program: 'out = SOURCE.copy()' })).toBe('source');
       expect(
         classifyExperimentStart({

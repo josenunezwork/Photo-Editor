@@ -542,14 +542,14 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
     const headers = new Headers(init?.headers); if (worker) headers.set('Origin', ORIGIN);
     const startMs = ms(), requestBytes = typeof init?.body === 'string' ? Buffer.byteLength(init.body) : 0;
     let asked: Record<string, unknown> = {};
-    if (worker && typeof init?.body === 'string') { try { const body = JSON.parse(init.body) as Record<string, unknown>; asked = Object.fromEntries(Object.entries(body).filter(([key]) => ['role', 'operation', 'kind'].includes(key))); if (isRecord(body.routing)) asked.route = body.routing.route; } catch { /* not JSON */ } }
+    if (worker && typeof init?.body === 'string') { try { const body = JSON.parse(init.body) as Record<string, unknown>; asked = Object.fromEntries(Object.entries(body).filter(([key]) => ['role', 'operation', 'kind'].includes(key))); if (isRecord(body.routing)) asked.route = body.routing.route; } catch {} }
     const response = await original(url, { ...init, headers });
     const headersMs = ms();
     const text = await response.clone().text().catch(() => '');
     const route = worker ? (url.split('/v1/')[1] ?? url).split('?')[0] : new URL(url).pathname;
     timeline.push({ kind: worker ? 'worker' : 'provider', route, startMs, headersMs, endMs: ms(), status: response.status, requestBytes, responseBytes: Buffer.byteLength(text), ...asked, ...(worker ? {} : providerUsage(text) ?? {}) });
     // What the model answered, kept beside the timeline: a refused proposal otherwise shows only as a failed turn.
-    if (!worker && route === '/v1/responses') { try { const output = (JSON.parse(text) as { output_text?: unknown; output?: { content?: { type?: string; text?: string }[] }[] }); providerOutputs.push({ startMs, previews: previewMetadata(init?.body), text: typeof output.output_text === 'string' ? output.output_text : (output.output ?? []).flatMap(item => item.content ?? []).filter(part => part.type === 'output_text').map(part => part.text).join('') }); } catch { /* not JSON */ } }
+    if (!worker && route === '/v1/responses') { try { const output = (JSON.parse(text) as { output_text?: unknown; output?: { content?: { type?: string; text?: string }[] }[] }); providerOutputs.push({ startMs, previews: previewMetadata(init?.body), text: typeof output.output_text === 'string' ? output.output_text : (output.output ?? []).flatMap(item => item.content ?? []).filter(part => part.type === 'output_text').map(part => part.text).join('') }); } catch {} }
     await keepGroundingEvidence(options.out, route, init?.body, text, diagnostics, pngs);
     if (worker && response.status !== 200 && !url.endsWith('/cancel')) steps.push({ kind: 'refused', seconds: at(), route, status: response.status, body: text.slice(0, 4000), asked: refusedRequest(init?.body) });
     return response;

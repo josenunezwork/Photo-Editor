@@ -1,7 +1,3 @@
-/**
- * `npm run photos:check`: says of each photo in a folder whether it goes as it is or what is wrong with it, and with
- * `--straighten` turns the crooked ones upright. Nothing is sent anywhere and no original is changed.
- */
 import { extname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { ensureSalientObjectModel } from '../marketplaceBatch/localObjectModel';
@@ -47,9 +43,7 @@ a scene are not found.
 Exit 0: every photo goes as it is. 2: some do not. 1: refused.
 `;
 
-/** Raise when a change to the measures or to the turning makes earlier ones stale. */
 const PHOTO_CHECK_VERSION = 'photos-check-v1';
-/** Room for the largest photo on a busy computer; a worker that needs longer has stopped. */
 const PHOTO_MS = 180_000, MOST_WORKERS = 6, GIB = 1024 ** 3;
 
 const text = (value: string) => value.replace(/[&<>"']/gu, (sign) => `&#${String(sign.charCodeAt(0))};`);
@@ -77,9 +71,8 @@ function readWanted(args: string[]): Wanted {
   return { input: values.in, out: values.out, least: Number(values['at-least']), straighten: values.straighten, concurrency: values.concurrency === undefined ? undefined : Number(values.concurrency), continuing: { resume: values.resume, fresh: values.fresh } };
 }
 
-/** What the journal keeps: the small picture as text. */
 type ReadRow = Omit<PhotoRead, 'thumb' | 'made'> & { readonly thumb?: string };
-interface FileRow { readonly file?: string; readonly lean?: number; readonly size?: PhotoRead['size']; readonly thumb?: string; /** Why there is no file. */ readonly left?: string }
+interface FileRow { readonly file?: string; readonly lean?: number; readonly size?: PhotoRead['size']; readonly thumb?: string; readonly left?: string }
 const asText = (bytes: Uint8Array | undefined) => (bytes ? { thumb: Buffer.from(bytes).toString('base64') } : {});
 const GONE = 'ENOENT';
 
@@ -92,7 +85,6 @@ async function checkFolder(wanted: Wanted): Promise<number> {
 }
 
 async function checkPhotos(wanted: Wanted, input: string, images: readonly string[], skipped: Awaited<ReturnType<typeof scanCatalogueFolder>>['skipped'], to?: { readonly out: string; readonly run: FolderRun }): Promise<number> {
-  // Fetched here and not by each worker, whose time for a photo it would use up.
   const model = images.length > 0 && await ensureSalientObjectModel().then(() => true, (error: unknown) => { process.stderr.write(`Things cut off in front of a scene are not found this time: ${message(error)}\n`); return false; });
   const count = Math.min(Math.max(1, images.length), wanted.concurrency ?? machineWorkerCount(await readMachine(), consistencyWorkerBytes(await largestPhotoPixels(images.map((photo) => join(input, photo)))) + GIB, MOST_WORKERS));
   const restoreThreads = applyLiteRtThreadsForWorkers(count), workers = Array.from({ length: count }, () => new PersistentPhotoWorker<PhotoCheckWork, PhotoRead>('photo-check', PHOTO_MS));
@@ -112,14 +104,12 @@ async function checkPhotos(wanted: Wanted, input: string, images: readonly strin
       return result;
     });
     const twice = findTwice(images.map((photo, i) => ({ photo, ...read[i]! })).filter(({ sha256 }) => sha256)), thumbs = new Map<string, string>();
-    /** Puts a photo into NEW_DIR/photos, turned when `lean` says so. A photo that could not be turned, or was changed meanwhile, stays as it is. */
     const putPhoto = async (photo: string, turn?: { readonly lean: number; readonly sha256: string; readonly slot: number }): Promise<FileRow> => {
       const source = join(input, photo), bytes = await readListedPhoto(source), sha256 = bytes && hash(bytes);
       return (await to!.run.make<FileRow>(`photos/${photo}`, sha256, { version: PHOTO_CHECK_VERSION, lean: turn?.lean ?? null }, async () => {
         if (!bytes) return { result: { left: GONE } };
         const turned = turn ? await workers[turn.slot]!.request({ source, model, turn: -turn.lean }, photo).catch(() => null) : null;
         if (turn && turned?.made && turned.sha256 === turn.sha256 && sha256 === turn.sha256) {
-          // A HEIC or RAW comes back as a JPEG; its whole old name stays in the new one, so it takes nobody's place.
           const file = `photos/${photo}${/^\.(?:jpe?g|jfif|png|webp)$/iu.test(extname(photo)) ? '' : '.jpg'}`;
           return { result: { file, lean: turn.lean, size: turned.size!, ...asText(turned.thumb) }, picture: { file, bytes: turned.made } };
         }

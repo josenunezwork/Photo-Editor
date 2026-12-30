@@ -47,7 +47,6 @@ it('reaches the native catalogue runner with registered cases and preserves all 
   const ledger = vi.spyOn(spend, 'openCleanPlateLedger');
   try {
     await execute(resolveIsolatedPython(), ['-B', 'scripts/catalogue/cohortTextTests.py', '--prepare', base], { timeout: 10_000 });
-    // Only the named census inputs are eligible, even when the input directory holds other material.
     await writeFile(join(input, 'unlisted.png'), 'not a census image');
     const result = await removeCatalogueClassCascade(input, out, census, 'example-text', 'local-test');
     const report = JSON.parse(await readFile(join(out, 'cohort-removal.json'), 'utf8'));
@@ -87,7 +86,6 @@ it('reaches the native catalogue runner with registered cases and preserves all 
   }
 }, 180_000);
 
-/** `opaqueSource` drops the one translucent source pixel, so the photo can take the Nano Banana 3 hard-mask crop. */
 async function routesFixture(opaqueSource = false, nativeRoiAudit = false) {
   await mkdir('.tmp', { recursive: true });
   const base = await mkdtemp(join(process.cwd(), '.tmp', 'class-cascade-routes-'));
@@ -99,10 +97,6 @@ async function routesFixture(opaqueSource = false, nativeRoiAudit = false) {
   const ids = ['v2-catalogue-mask-0000', 'v2-catalogue-mask-0001', 'v2-catalogue-mask-0002'];
   const [opaque, sibling, localFailure] = ids;
   const inkRgb = [224, 36, 23] as const;
-  // Floors: the hard-mask crop is a 512 px window that must be at most half the photo (generatedCleanPlate
-  // prepareHardMaskPlate); the native-group case replays on a 1024 px working grid (rehearsalWorkingRaster), so the long
-  // edge must pass 1024 for the preview and native grids to differ (gridsFinished 2). Only the case that pins the
-  // 'roi-native' audit asks for more than shopReadyRubric's 2,000,000 working pixels, so it alone keeps the large scene.
   const [width, height] = nativeRoiAudit ? [1600, 1280] : [1100, 640];
   const seedBox = [44, 24, 124, 96] as const;
   const cohorts = { opaque: { inkRgb, opacity: 1 }, translucent: { inkRgb, opacity: 0.64 } };
@@ -229,7 +223,6 @@ it('holds an opaque plate, publishes a native sibling and sends only the remaini
     expect(run.mock.calls.map(([row]) => row.id)).toEqual([localFailure]);
     expect(reserve.mock.calls.map(([id]) => id)).toEqual([localFailure]);
     expect(send).toHaveBeenCalledOnce();
-    // This photo has a translucent pixel beside the mark, so no opaque hard-mask crop exists: the earlier envelope is sent.
     expect(send.mock.calls[0]![0]).toMatchObject({ model: 'gemini-nano-banana-2.1', imageSize: '1K' });
     expect(send.mock.calls[0]![0].hardMask).toBeUndefined();
     expect(report.rows[2].routing.attempts['clean-plate'].plate).toMatchObject({ route: 'envelope', model: 'gemini-nano-banana-2.1',
@@ -328,8 +321,6 @@ async function batchRun(runner: ReturnType<typeof batchRunner>, cap: string, pai
 it('refuses every stage\'s draft that changed the product print seen through the ink, and publishes nothing', async context => {
   skipWithoutPillow(context);
   const { base, input, out, census, run, send, sibling, localFailure } = await routesFixture();
-  // Any non-null read stands for print found under the ink; every check says it changed. Reverting a stage's guard
-  // lets that stage's draft through unchanged, which this test sees.
   const read = vi.spyOn(throughInk, 'readThroughInkPrint').mockImplementation(() => ({ printPixels: 64 }) as throughInk.ThroughInkPrint);
   const check = vi.spyOn(throughInk, 'checkThroughInkPrint').mockReturnValue({ printPixels: 64, keptPixels: 0, keptShare: 0,
     besidePrintPixels: 0, keptBesideShare: 1, unreadable: false, largestLoss: 64, addedEdgePixels: 0, addedInkUnder: 0,
@@ -343,7 +334,6 @@ it('refuses every stage\'s draft that changed the product print seen through the
     await removeCatalogueClassCascade(input, out, census, 'example-text', 'local-test', '0.50');
     const report = JSON.parse(await readFile(join(out, 'cohort-removal.json'), 'utf8'));
     const route = JSON.parse(await readFile(join(out, 'cascade-routing.json'), 'utf8'));
-    // The refused sibling falls through to the local and paid stages, so both photos send one plate.
     expect(send).toHaveBeenCalledTimes(2);
     const refused = { accepted: false, reason: 'product-print-changed' };
     expect(route.cases[sibling!].attempts).toMatchObject({ sibling: refused, cohort: refused, 'clean-plate': refused });
@@ -354,7 +344,6 @@ it('refuses every stage\'s draft that changed the product print seen through the
       expect(row.approvedForRelease).toBe(false);
       expect(await readFile(join(out, row.output))).toEqual(await readFile(join(input, row.path)));
     }
-    // Only the ink (packed 255) is read through, never the shadow band (packed 128) beside it.
     for (const [, footprint] of read.mock.calls) {
       expect(footprint.every(value => value === 0 || value === 1)).toBe(true);
       expect(footprint.reduce((sum, value) => sum + value, 0)).toBe(58 * 45);
@@ -371,14 +360,12 @@ it('batches the paid clean plate: one job, half-rate settlement from usage, resu
   const { summary, report, route, calls, requests } = await batchRun(runner, '0.50');
   expect(calls).toEqual({ send: 0, reserve: 0, runner: 1, defaultRunner: 0, finish: 1 });
   expect(summary).toMatchObject({ providerRequests: 1, spend: { settledMicros: 42_908, openReservedMicros: 0 } });
-  // The stub returns the unedited carrier, so the audit rightly holds it; what matters is that the unchanged path ran on it.
   expect(report.rows[2].routing).toMatchObject({ status: 'review', reason: 'shop-ready-review', attempts: { 'clean-plate': {
     accepted: false, evidence: { spend: { micros: 42_908, status: 'estimated-batch-rate-unconfirmed', batchRateMicros: 21_454, jobName: 'batches/test' },
       finish: { gridsFinished: 2 } } } } });
   expect(route.cases['v2-catalogue-mask-0002'].candidateSha256).toMatch(/^[0-9a-f]{64}$/u);
   expect(route.paidBatch).toMatchObject({ state: 'succeeded', jobName: 'batches/test' });
   expect(requests.split('\n').filter(Boolean)).toHaveLength(1);
-  // The translucent pixel keeps this photo on the envelope; the reason survives the replan that composes the reply.
   expect(requests.includes('imageMetadata')).toBe(false);
   expect(report.rows[2].routing.attempts['clean-plate'].plate).toMatchObject({ route: 'envelope', envelopeReason: 'no-hard-mask-window' });
 }, 180_000);
@@ -399,7 +386,6 @@ it('sends an opaque photo as the Nano Banana 3 hard mask, synchronously and in a
   const batch = await batchRun(runner, '0.50', true, true);
   expect(batch.calls).toEqual({ send: 0, reserve: 0, runner: 1, defaultRunner: 0, finish: 1 });
   expect(models).toEqual(['gemini-nano-banana-3']);
-  // The batch carries the tagged base and mask and no output cap; the reply is composed on the same native crop.
   expect(batch.requests.includes('"imageMetadata":{"referenceType":"BASE_IMAGE"}')).toBe(true);
   expect(batch.requests.includes('"imageMetadata":{"referenceType":"MASK"}')).toBe(true);
   expect(batch.requests.includes('maxOutputTokens')).toBe(false);
@@ -409,7 +395,6 @@ it('sends an opaque photo as the Nano Banana 3 hard mask, synchronously and in a
 
 it.for([false, true])('collects a pending batch on the route it was sent with: an envelope batch is composed as an envelope after the default moved (saved request deleted: %s)', { timeout: 75_000 }, async (requestsDeleted, context) => {
   skipWithoutPillow(context);
-  // An opaque photo: today's planner would choose the hard mask, so only the saved request says it was an envelope.
   const { base, input, out, census } = await routesFixture(true);
   try {
     await mkdir(input);
@@ -427,8 +412,6 @@ it.for([false, true])('collects a pending batch on the route it was sent with: a
     expect(requests.includes('imageMetadata')).toBe(false);
     expect(requests.includes('"maxOutputTokens":3072')).toBe(true);
     expect(models).toEqual(['gemini-nano-banana-2.1']);
-    // Collected with no route option: the saved request, not today's default, decides how the reply is registered.
-    // With that file gone, the reservation in the ledger does: the paid reply is still composed, never dropped.
     if (requestsDeleted) await rm(join(out, 'batch-requests.jsonl'));
     const finished = { run: vi.fn(async (spec: batchService.BatchJobSpec): Promise<batchService.BatchJobOutcome> => ({
       state: 'succeeded', jobName: spec.existingJobName, latencyMs: 2, results: requests.split('\n').filter(Boolean).map(line => {
@@ -452,7 +435,6 @@ it('keeps the on-device result and pays nothing when the batch job fails, never 
   const runner = batchRunner('failed');
   const { summary, report, calls } = await batchRun(runner, '0.50');
   expect(calls).toEqual({ send: 0, reserve: 0, runner: 1, defaultRunner: 0, finish: 0 });
-  // A failed job holds the reservation (it may still have billed) and stops further paid work.
   expect(summary.spend).toMatchObject({ openReservedMicros: 0, stopped: true });
   expect(summary.spend.settledMicros).toBeGreaterThan(0);
   expect(report.rows[2].routing).toMatchObject({ status: 'review', selected: null, reason: 'clean-plate-batch-failed',

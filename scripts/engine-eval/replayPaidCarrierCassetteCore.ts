@@ -1,6 +1,3 @@
-// $0 replay of recorded paid carrier calls on the current code (see paidCarrierCassette.ts for the cassette format).
-// Cassettes hold photo-derived pixels: keep them outside the repository (live-task files them under <out>/paid-responses).
-// Importing this module never runs main(); the command-line entry is replayPaidCarrierCassette.ts.
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { findPaidCarrierCassettes, loadPaidCarrierCassette, replayPaidCarrierCassette, type PaidCarrierReplayReport } from './paidCarrierCassette';

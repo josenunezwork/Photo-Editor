@@ -1,18 +1,8 @@
-/**
- * Twenty-four jobs about one place in a photo, as somebody says them who points with a finger. The first twelve are for
- * work, the last twelve are only counted.
- *
- * What is right was written down before the first run. `must` is the place, set by hand on the photo as corners and, where
- * the thing has a color of its own, by that color. `may` is ground somebody could mean too, and a rim round the place counts
- * for neither. Right is a photo where at least 80 % of the place changed as asked, and what changed elsewhere is less than a
- * tenth of the place (or 0.15 % of the photo, for tiny places).
- */
 import type { Pixels } from './measure';
 import { all, sameSize, unless, type Task } from './tasks';
 
 type Corner = readonly [number, number];
 type Rgb = readonly [number, number, number];
-/** Corners count in units of a picture 480 wide or high, as the photos were looked at. */
 interface Place { readonly corners: readonly Corner[]; readonly color?: (rgb: Rgb) => boolean; readonly without?: readonly (readonly Corner[])[] }
 type Wish = 'darker' | 'lighter' | 'gray' | 'red' | 'blue' | 'green' | 'yellow';
 interface PlaceTask { readonly id: string; readonly photo: string; readonly ask: string; readonly wish: Wish; readonly must: Place; readonly may?: Place }
@@ -36,7 +26,6 @@ export function placeMask(px: Pixels, { corners, color, without = [] }: Place): 
     const x = (i % px.width + 0.5) / unit, y = (Math.floor(i / px.width) + 0.5) / unit;
     raw[i] = within(corners, x, y) && !without.some((one) => within(one, x, y)) && (!color || color(at(px, i))) ? 1 : 0;
   }
-  // Single pixels of another color, in weave or grain, belong to the thing around them.
   for (let i = 0; i < raw.length; i += 1) {
     let n = 0, sum = 0;
     for (let dy = -2; dy <= 2; dy += 1) for (let dx = -2; dx <= 2; dx += 1) { const x = i % px.width + dx, y = Math.floor(i / px.width) + dy; if (x >= 0 && y >= 0 && x < px.width && y < px.height) { n += 1; sum += raw[y * px.width + x]!; } }
@@ -45,7 +34,6 @@ export function placeMask(px: Pixels, { corners, color, without = [] }: Place): 
   return out;
 }
 
-/** The mask made wider (`by` above 0) or narrower, in squares. */
 export function widened(mask: Uint8Array, width: number, height: number, by: number): Uint8Array {
   const wins = by > 0 ? 1 : 0, reach = Math.abs(by), pass = (from: Uint8Array, step: number, along: (i: number) => number, long: number) => from.map((v, i) => {
     if (v === wins) return v;
@@ -55,13 +43,11 @@ export function widened(mask: Uint8Array, width: number, height: number, by: num
   return pass(pass(mask, 1, (i) => i % width, width), width, (i) => Math.floor(i / width), height);
 }
 
-/** Whether one pixel became what was asked. */
 const BECAME: Readonly<Record<Wish, (before: Rgb, after: Rgb) => boolean>> = {
   darker: (b, a) => light(a) < light(b) * 0.96, lighter: (b, a) => light(a) > Math.min(250, light(b) * 1.03), gray: (_, a) => tint(a) < 14,
   red: (_, a) => a[0] > a[1] + 20 && a[0] > a[2] + 20, blue: (_, a) => a[2] > a[0] + 12 && a[2] >= a[1], green: (_, a) => a[1] > a[0] + 6 && a[1] > a[2] + 6, yellow: (_, a) => a[0] > a[2] + 25 && a[1] > a[2] + 15,
 };
 
-/** The jar of the candle, a little inside its outline. */
 const JAR: readonly Corner[] = [[62, 64], [80, 48], [145, 40], [212, 48], [229, 66], [231, 110], [232, 245], [212, 268], [170, 276], [112, 268], [68, 245], [61, 110]];
 
 const TASKS: readonly PlaceTask[] = [
@@ -111,5 +97,4 @@ const check = ({ must, may, wish }: PlaceTask): Task['check'] => (before, after)
 
 export const placesOf = (id: string): Pick<PlaceTask, 'must' | 'may'> => TASKS.find((task) => task.id === id)!;
 export const PLACE_TASKS: readonly Task[] = TASKS.map((task) => ({ id: task.id, kind: 'a place in the photo', photo: task.photo, ask: task.ask, check: check(task) }));
-/** The jobs that nobody looks into: they are counted, and no more. */
 export const COUNTED_ONLY: ReadonlySet<string> = new Set(TASKS.slice(12).map(({ id }) => id));

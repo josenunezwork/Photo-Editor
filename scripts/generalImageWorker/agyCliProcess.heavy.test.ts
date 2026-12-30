@@ -24,7 +24,6 @@ vi.mock('node:child_process', async importOriginal => {
   };
 });
 
-// The child acknowledges the RPC stage on stderr, outside the ACP transcript.
 function abortWhenFixtureIsReady(controller: AbortController) {
   return (pid: number) => {
     childStderr.get(pid)?.once('data', () => controller.abort());

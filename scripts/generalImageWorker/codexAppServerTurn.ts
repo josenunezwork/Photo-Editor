@@ -17,7 +17,6 @@ export class CodexAppServerTurnViolation extends Error {
   }
 }
 
-/** Binds one ephemeral fork's events before passing them to the shared Codex proposal admission. */
 export class CodexAppServerTurn {
   private turnId: string | null = null;
   private agentId: string | null = null;
@@ -99,7 +98,6 @@ export class CodexAppServerTurn {
 
   output(): { stdout: Uint8Array; lastMessage: Uint8Array } {
     if (!this.completed || this.message === null || this.usage === null) throw new Error('Incomplete Codex app-server turn.');
-    // The streamed text independently binds the completed item, like exec's last-message file binds its JSONL.
     const events = [
       { type: 'turn.started' },
       ...Array.from({ length: this.reasoningItems }, () => ({ type: 'item.completed', item: { type: 'reasoning' } })),

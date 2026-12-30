@@ -1,4 +1,3 @@
-// Every take, still and clip of the README, one file per subject.
 import * as behind from './behind';
 import * as shop from './shop';
 import * as heal from './heal';

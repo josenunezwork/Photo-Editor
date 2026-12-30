@@ -17,8 +17,8 @@ const OVERALL_PASS_RATE = 0.90;
 const GROUP_PASS_RATE = 0.80;
 const CALIBRATION_DELTA_E_BAR = 2.0;
 const TRANSFER_DELTA_E_BAR = 3.0;
-const SCENE_SCALE = 1; // 512x512 runs all Look checks directly without deferred-review deferral.
-const TARGETS_PER_GROUP = 10; // 1 calibration + 10 transfer targets per group = 50 evaluated transfer pictures.
+const SCENE_SCALE = 1;
+const TARGETS_PER_GROUP = 10;
 
 type FaultGroupName = 'too-dark' | 'too-bright-clipped' | 'colour-cast' | 'low-contrast' | 'uneven-light';
 
@@ -144,7 +144,6 @@ function makeSource(rgba: Uint8Array, w: number, h: number, identity: string): L
   };
 }
 
-/** Collects interior product pixels (cover >= 0.99, stride 2) and their ground-truth CIELAB values. */
 function buildBaseScene(sceneName: string, backdrop: keyof typeof BACKDROPS): BaseScene {
   const drawn = drawScene(sceneName, backdrop, SCENE_SCALE);
   const { w, h, d, truth } = drawn;
@@ -161,7 +160,6 @@ function buildBaseScene(sceneName: string, backdrop: keyof typeof BACKDROPS): Ba
   return { sceneName, backdrop, w, h, d, cover: truth.cover, fg: truth.fg, interiorIdx: Int32Array.from(indices), truthLab };
 }
 
-/** Mean CIEDE2000 over sampled interior product pixels on a source-aligned RGBA buffer. */
 function productMeanDeltaE(rgba: Uint8Array, base: BaseScene, stride = 1): number {
   let sum = 0;
   let count = 0;
@@ -176,7 +174,6 @@ function productMeanDeltaE(rgba: Uint8Array, base: BaseScene, stride = 1): numbe
   return count > 0 ? sum / count : 999;
 }
 
-/** Mean CIEDE2000 over interior product pixels projected through the Look's placement transform onto the rendered output. */
 function renderedProductMeanDeltaE(
   preview: { readonly width: number; readonly height: number; readonly rgba: Uint8Array },
   transform: { readonly scale: number; readonly translateX: number; readonly translateY: number },
@@ -201,7 +198,6 @@ function renderedProductMeanDeltaE(
   return count > 0 ? sum / count : 999;
 }
 
-/** Applies a camera/lighting fault to a synthetic scene photo. */
 function applyFault(base: BaseScene, group: FaultGroupName, variant: number): { rgba: Uint8Array; strength: string } {
   const { w, h, d } = base;
   const out = new Uint8Array(d.length);
@@ -253,9 +249,8 @@ function applyFault(base: BaseScene, group: FaultGroupName, variant: number): { 
     }
     return { rgba: out, strength: `contrast x${factor.toFixed(2)}` };
   }
-  // uneven-light: linear spatial gradient across the frame with varying slope, mean gain and angle.
   const specs: ReadonlyArray<readonly [number, number, number]> = [
-    [0.85, 0.55, 0],            // photo 0 (calibration)
+    [0.85, 0.55, 0],
     [0.95, 0.25, 0],
     [0.90, 0.35, Math.PI / 6],
     [0.88, 0.45, -Math.PI / 4],
@@ -283,7 +278,6 @@ function applyFault(base: BaseScene, group: FaultGroupName, variant: number): { 
   return { rgba: out, strength: `gain ${centerGain.toFixed(2)} slope ${slope.toFixed(2)} ang ${Math.round((angle * 180) / Math.PI)}deg` };
 }
 
-/** Coordinate-descent calibration on photo 0 using the app's exact tone operations to minimize product Delta E. */
 function calibrateOnFirstPhoto(faultedRgba: Uint8Array, base: BaseScene, group: FaultGroupName): {
   ops: CreativeAssignmentOperationValueV1[];
   params: ToneParams;
@@ -392,7 +386,6 @@ async function main(): Promise<void> {
   const size = 512 * SCENE_SCALE;
   const look = await buildOwnLook(size, size);
 
-  // Select synthetic (scene, backdrop) bases whose unfaulted render passes runLocalMethod cleanly.
   const passingBases: BaseScene[] = [];
   const backdrops = Object.keys(BACKDROPS) as Array<keyof typeof BACKDROPS>;
   for (const backdrop of backdrops) {
@@ -413,7 +406,6 @@ async function main(): Promise<void> {
 
   for (let g = 0; g < groups.length; g += 1) {
     const group = groups[g]!;
-    // Pick 11 distinct passing scenes per group (shifted per group so scenes vary across groups).
     const picked = Array.from({ length: TARGETS_PER_GROUP + 1 }, (_, i) => passingBases[(g * 7 + i * 3) % passingBases.length]!);
 
     const calBase = picked[0]!;

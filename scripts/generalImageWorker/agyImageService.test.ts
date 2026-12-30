@@ -17,7 +17,6 @@ import { createInMemoryImageReservationLedger } from './imageReservationLedger';
 import { createPaidImageCallRunner } from './paidImageCall';
 import { withPostedImageRequests, type PostedImageRequests } from './postedImageRequests';
 
-// The stand-ins are scripts, which the service refuses; the tests about that rule ask the real check.
 const { isNative } = vi.hoisted(() => ({ isNative: vi.fn(async (_path: string) => true) }));
 vi.mock('./nativeProgram', () => ({ isNativeProgram: isNative }));
 
@@ -25,7 +24,6 @@ const ID = '11111111-2222-4333-8444-555555555555';
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
 
-/** An agy that answers `--version` and `login --status`, and runs `body` for an edit; `reply.jpg` is the picture it makes. */
 async function fakeAgy(body: string, signedIn = true, asksGate = true, version = '1.6.4', choiceFile?: string) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'gia-agy-service-'))), path = join(root, 'agy'), results = join(root, 'brain');
   roots.push(root);
@@ -64,7 +62,6 @@ ${body}
 
 const WIDTH = 512, HEIGHT = 400, BOX = { x: 312, y: 216, w: 48, h: 40 };
 const inBox = (x: number, y: number) => x >= BOX.x && x < BOX.x + BOX.w && y >= BOX.y && y < BOX.y + BOX.h;
-/** A textured wall with a red mark; the mask covers the mark. */
 function photo() {
   const source = new Uint8Array(WIDTH * HEIGHT * 4), mask = new Uint8Array(WIDTH * HEIGHT * 4);
   for (let y = 0; y < HEIGHT; y++) for (let x = 0; x < WIDTH; x++) {
@@ -77,7 +74,6 @@ function photo() {
     patchKind: 'remove', maxCostMicros: AGY_IMAGE_NOMINAL_CEILING_MICROS } as GeneralImageServiceRequest };
 }
 const JPEG = JSON.stringify(createRequire(import.meta.url).resolve('jpeg-js'));
-/** Paints the red mark over from its left, changes every pixel a little, and answers at another size, as agy does. */
 const EDIT = `
 const jpeg = require(${JPEG}), input = jpeg.decode(fs.readFileSync(path.join(process.cwd(), 'image-1.jpg')), { useTArray: true });
 for (let y = 0; y < input.height; y++) for (let x = 0; x < input.width; x++) {
@@ -104,7 +100,6 @@ describe('agy image service', () => {
     ['1.7.0', /^Antigravity 1\.7\.0 hasn’t been checked with this app, so it can’t make pictures here\. Checked versions: 1\.6\.4\.$/],
     ['1.6.40', /^Antigravity 1\.6\.40 hasn’t/],
     ['1.6.4 beta', /^This version of Antigravity hasn’t/],
-    // The planner's reviewed version: no try of the image gate on it is recorded.
     ['1.5.15', /^Antigravity 1\.5\.15 hasn’t/],
   ])('refuses agy %s by its own version line before it is asked anything or given a picture, although the run approved its bytes', async (version, sentence) => {
     const agy = await fakeAgy(EDIT, true, true, version), { request } = photo();
@@ -119,7 +114,6 @@ describe('agy image service', () => {
   });
 
   const agyService = { provider: 'agy' as const, model: 'gemini-nano-banana-3', maxCostMicrosPerCall: 1, executionRevision: AGY_IMAGE_EXECUTION_REVISION };
-  /** An answer the app asks once more after: the picture was let through and none came back. */
   const NO_ROOM = `reply('503 No capacity available for model gemini-nano-banana-3');`;
 
   it('refuses a launcher script by name, since what it runs next cannot be checked, and starts nothing more', async () => {
@@ -140,7 +134,6 @@ describe('agy image service', () => {
   it('checks the program again before every try, so one that changed after the first is not started', async () => {
     const agy = await fakeAgy(`fs.appendFileSync(path.join(root, 'agy'), '\\n// updated'); ${NO_ROOM}`), { request } = photo();
     const failure = await failureOf(agy.service.imageEdit({ ...request, imageService: agyService }, never()));
-    // The first try did send a picture, and that is still said.
     expect(failure).toMatchObject({ dispatch: 'sent', message: 'The installed agy changed, so it was not used.' });
     expect(await agy.calls()).toHaveLength(1);
   });
@@ -157,7 +150,6 @@ describe('agy image service', () => {
     expect(refused.message).toMatch(OPEN);
     expect(await agy.calls()).toEqual([]);
     await expect(access(join(agy.root, 'asked-sign-in'))).rejects.toThrow();
-    // Closed again, it works with no restart.
     await chmod(agy.root, 0o700);
     await agy.service.imageEdit({ ...request, imageService: agyService }, never());
     expect(await agy.calls()).toHaveLength(1);
@@ -231,7 +223,6 @@ describe('agy image service', () => {
     expect(outcome.record).toMatchObject({ chargedMicros: 0 });
     expect(outcome.rawResult.summary).toMatch(/Made by Google with your Antigravity plan\. This app doesn’t charge for it and can’t see whether Google counts it as plan usage or AI credits\.$/);
     expect(outcome.rawResult.summary).not.toMatch(/not billed|free|no cost/i);
-    // The share the person is asked about is measured from this same window.
     const { crop } = record.mock.calls[0]![0];
     expect(sentPhotoShare({ ...request, imageService }, 1)).toBeCloseTo(crop.width * crop.height / (WIDTH * HEIGHT), 5);
     expect(record).toHaveBeenCalledWith(expect.objectContaining({ recipient: IMAGE_ESCALATION_RECIPIENTS.agy, executionRevision: AGY_IMAGE_EXECUTION_REVISION, quotedMicros: 0 }), expect.anything());
@@ -246,7 +237,6 @@ describe('agy image service', () => {
     const posted: PostedImageRequests = new Map(), used = await fakeAgy(`process.stderr.write('AGY_ERROR: {"status":"RESOURCE_EXHAUSTED","error_code":429}\\n'); reply('');`), imageService = await used.service.status(never());
     const send = (refuseRepeat: boolean) => failureOf(withPostedImageRequests(posted, refuseRepeat, () => used.service.imageEdit({ ...request, imageService }, never())));
     const quota = await send(false);
-    // An automatic second try never sends agy the picture it already had.
     expect(await send(true)).toMatchObject({ dispatch: 'notSent', reason: 'repeated-request' });
     expect(await used.calls()).toHaveLength(1);
     expect(quota).toMatchObject({ kind: 'rate', dispatch: 'sent', receipt: { chargedMicros: 0 } });
@@ -255,7 +245,6 @@ describe('agy image service', () => {
     const full = await (await edit(`process.stderr.write('AGY_ERROR: {"status":"UNAVAILABLE","error_code":503}\\n'); process.exitCode = 1;`)).failure;
     expect(full).toMatchObject({ kind: 'rate', dispatch: 'sent', reason: 'agy-no-room', receipt: { chargedMicros: 0 } });
     expect({ quota: isImageQuotaRefusal(full), noRoom: isImageNoRoomRefusal(full) }).toEqual({ quota: false, noRoom: true });
-    // Only agy's words say why, so nothing rests and no other service is offered.
     const silent = await edit(`reply('503 No capacity available for model gemini-nano-banana-3');`), empty = await silent.failure;
     expect(empty).toMatchObject({ kind: 'invalid', dispatch: 'sent', reason: 'agy-no-picture', receipt: { chargedMicros: 0 } });
     expect({ quota: isImageQuotaRefusal(empty), noRoom: isImageNoRoomRefusal(empty), calls: (await silent.agy.calls()).length }).toEqual({ quota: false, noRoom: false, calls: 4 });
@@ -265,7 +254,6 @@ describe('agy image service', () => {
     const unseen = await fakeAgy(`fs.writeFileSync(path.join(folder, 'edit_1.jpg'), 'a picture'); reply('done');`, true, false);
     expect(await failureOf(unseen.service.imageEdit({ ...request, imageService }, never()))).toMatchObject({ kind: 'invalid', dispatch: 'sent', reason: 'unchecked-send', receipt: { chargedMicros: 0 } });
     const stop = new AbortController(), stopped = await edit(`fs.writeFileSync(path.join(root, 'sent-ready'), ''); setInterval(() => {}, 1000);`, stop.signal);
-    // Wait until fakeAgy enters body (after PreInvocation + edits()), not just `calls` written at startup.
     await waitForUnderLoad(() => access(join(stopped.agy.root, 'sent-ready')));
     const calls = await stopped.agy.calls();
     stop.abort();
@@ -273,7 +261,6 @@ describe('agy image service', () => {
     await expect(access(calls[0]!)).rejects.toThrow();
   });
 
-  /** A plain picture of this size, asked for whole or with one marked area. */
   function plain(width: number, height: number, prompt: string, box?: Readonly<{ x: number; y: number; w: number; h: number }>, more: Partial<GeneralImageServiceRequest> = {}): GeneralImageServiceRequest {
     const rgba = new Uint8Array(width * height * 4).fill(255), mask = new Uint8Array(width * height * 4);
     for (let at = 0; at < rgba.length; at += 4) rgba[at] = at / 4 % width % 200;
@@ -305,7 +292,6 @@ describe('agy image service', () => {
 
     beforeAll(async () => {
       const agy = await fakeAgy(`reply('no');`), imageService = await agy.service.status(never());
-      // Keep the shared stand-in alive across the block instead of respawning --version and login per case.
       const index = roots.indexOf(agy.root);
       if (index !== -1) roots.splice(index, 1);
       sharedRoot = agy.root;
@@ -336,7 +322,6 @@ describe('agy image service', () => {
       expect({ outcomes: wide, ok: from > 0 && words.every((said, at) => said === (at < from ? 'sent' : 'agy-too-soft')) }).toEqual({ outcomes: wide, ok: true });
     }, 60_000); // Measured 7.4 s in taskpolicy -b; 60 s leaves headroom under heavy parallel load.
 
-    // Other shapes, places and photo sizes, some with the area filling most of the photo: a marked area is never told to be missing.
     it.each([
       [1000, 1000, 1100, 1100, 50, 50], [1000, 1050, 1100, 1100, 50, 25], [1000, 1000, 1200, 1200, 0, 0],
       [880, 880, 1600, 1600, 0, 0], [940, 940, 1600, 1600, 0, 0], [960, 960, 1600, 1600, 640, 640],

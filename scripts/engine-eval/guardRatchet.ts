@@ -1,4 +1,3 @@
-/** Compare complete engine guard receipts against the committed main ceilings and non-vacuous counter floors. */
 import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';

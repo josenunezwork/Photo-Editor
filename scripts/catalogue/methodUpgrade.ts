@@ -30,7 +30,6 @@ const ROLE_METHOD_FILE_MAX_BYTES = 250_000;
 export interface UpgradeMethodFileOptions {
   readonly input: string;
   readonly out: string;
-  /** A folder of sample photos the refreshed look is run on before it is written. */
   readonly sample?: string;
 }
 
@@ -39,10 +38,6 @@ export interface UpgradeMethodFileResult {
   readonly previousDigest: string;
   readonly methodDigest: string;
   readonly changed: boolean;
-  /**
-   * The sample run of a changed look: how many photos it finished, why it held the rest, and the folder of results to look at.
-   * A look file holds no earlier output, so nothing was compared; `note` says so.
-   */
   readonly sample?: { readonly photos: number; readonly written: number; readonly held: readonly string[]; readonly results: string; readonly note: string };
 }
 
@@ -66,7 +61,6 @@ function rejectUnsupportedSchema(raw: unknown): void {
   }
 }
 
-/** The run-relevant parts of a v6 Look with step identities, catalog limits and runtime defaults normalised away. */
 function runSettings(definition: GeneralImageMethodDefinition): string {
   if (definition.schema !== 'general-image-method-v6') return '';
   const { capabilityRevision: _revision, limits: _limits, helpers, checks, ...artifact } = definition.artifact;
@@ -95,7 +89,6 @@ function sameRunSettings(before: GeneralImageMethodDefinition, after: GeneralIma
   return runSettings(before) !== '' && runSettings(before) === runSettings(after);
 }
 
-/** Runs the refreshed look on the sample photos. It must finish at least one; the ones it holds are reported, as in any run. */
 async function trySample(method: GeneralImageMethodDefinition, sample: string | undefined, outCanonical: string) {
   if (!sample) {
     throw new Error('This look was made with other code, so it must be tried on photos before it is upgraded. Add --sample PHOTO_DIR with photos it is meant for: at least three different ones if it removes logos.');
@@ -113,11 +106,6 @@ async function trySample(method: GeneralImageMethodDefinition, sample: string | 
     note: 'The results were not compared with what the old look made. Look at them before you use the new look.' };
 }
 
-/**
- * Refreshes a saved `general-image-method-v6` Look against the installed local catalog and writes a new `.look.json`.
- * Reference-tone Looks and non-hand-built Looks that cannot be validated against the current catalog are refused before
- * any look file is written. New step identities are written only after the look has run on sample photos with this code.
- */
 export async function upgradeMethodFile(options: UpgradeMethodFileOptions): Promise<UpgradeMethodFileResult> {
   if (!options.out.endsWith('.look.json')) throw new Error('--out must end in .look.json.');
   const inputResolved = resolve(options.input);
@@ -210,7 +198,6 @@ export async function upgradeMethodFile(options: UpgradeMethodFileOptions): Prom
         logos: settings.logos ?? HAND_BUILT_LOGOS_DEFAULT,
         maxEnlargement: settings.maxEnlargement ?? HAND_BUILT_MAX_ENLARGEMENT_DEFAULT,
       }).catch(() => null);
-      // Write a rebuild only when it keeps every setting the old file ran with, apart from step identities and limits.
       if (rebuilt && sameRunSettings(definition, rebuilt.definition)) {
         upgraded = await resolveLocalMethodInvocation(rebuilt.definition).catch(() => null);
       }

@@ -1,9 +1,3 @@
-// Colour parity for the CLI decode: every tagged-source shape the CLI meets (matrix, LUT, grey and CMYK ICC profiles,
-// WebP, PNG cICP/gAMA) against the analytic sRGB expected, scored like the compat corpus (CIEDE2000 on 5x5 patch
-// means, scripts/bench/compat thresholds), with no Chromium and no Python by default.
-//
-// COLOUR_PARITY_REPORT=1 adds one manual cross-check that launches the old Chromium route on the same files and prints
-// a route/dE table; it never runs in a lane or gate by default.
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import jpeg from 'jpeg-js';
@@ -29,7 +23,6 @@ function fixture(name: string): Uint8Array {
   return new Uint8Array(readFileSync(url));
 }
 
-// Compat corpus tolerances (scripts/bench/compat/makeCorpus.ts TOL).
 const TOL = { lossless: 1.5, managed: 2, jpeg: 3, lossy: 4 } as const;
 
 interface Expected { readonly x: number; readonly y: number; readonly rgba: readonly [number, number, number, number] }
@@ -40,7 +33,6 @@ interface Cell {
   readonly height: number;
   readonly expected: readonly Expected[];
   readonly maxDeltaE: number;
-  /** The colour route the CLI takes with the default setting. */
   readonly route: 'js-untagged' | 'js-matrix' | 'wasm-transform' | 'wasm-webp' | 'wasm-cmyk';
   readonly alphaInput?: boolean;
 }
@@ -48,7 +40,6 @@ interface Cell {
 const to8 = (v: number) => Math.max(0, Math.min(255, Math.round(v * 255)));
 const centres = (index: number) => ({ x: (index % COLS) * P + P / 2, y: Math.floor(index / COLS) * P + P / 2 });
 
-/** Row-major RGBA8 chart: one flat colour per patch. */
 function chart(colour: (index: number) => readonly number[]): Uint8Array {
   const out = new Uint8Array(W * H * 4);
   for (let y = 0; y < H; y += 1) {
@@ -69,12 +60,9 @@ function encodeJpeg(rgba: Uint8Array, segments: readonly Uint8Array[]): Uint8Arr
   return segments.length ? insertJpegSegments(plain, segments) : plain;
 }
 
-/** The chart's sRGB colours re-encoded in `space`, so a decoder honouring the profile returns the chart. */
 function inSpace(space: RgbSpace): Uint8Array {
   return chart(i => srgbToSpace([opaqueRgb[i]![0] / 255, opaqueRgb[i]![1] / 255, opaqueRgb[i]![2] / 255], space).map(to8));
 }
-
-// ---------- ICC writers for the table (LUT) profiles ----------
 
 const s15 = (v: number) => Math.round(v * 65536);
 function asciiInto(out: Uint8Array, at: number, value: string) { for (let i = 0; i < 4; i += 1) out[at + i] = value.charCodeAt(i); }
@@ -95,7 +83,6 @@ function xyzTag(v: Rgb): Uint8Array {
   return out;
 }
 
-/** lut16Type with identity curves and matrix; `pcsXyz` maps a 0..1 device vector to XYZ (D50). */
 function lut16(inputs: number, grid: number, pcsXyz: (device: number[]) => Rgb): Uint8Array {
   const clutEntries = grid ** inputs;
   const out = new Uint8Array(52 + inputs * 2 * 2 + clutEntries * 3 * 2 + 3 * 2 * 2);
@@ -107,10 +94,8 @@ function lut16(inputs: number, grid: number, pcsXyz: (device: number[]) => Rgb):
   let at = 52;
   for (let i = 0; i < inputs; i += 1) { dv.setUint16(at, 0); dv.setUint16(at + 2, 65535); at += 4; }
   for (let entry = 0; entry < clutEntries; entry += 1) {
-    // First input channel varies slowest.
     const device: number[] = [];
     for (let c = inputs - 1, rest = entry; c >= 0; c -= 1) { device[c] = (rest % grid) / (grid - 1); rest = Math.floor(rest / grid); }
-    // XYZ in a lut16 is u1Fixed15: 1.0 is 0x8000.
     for (const v of pcsXyz(device)) { dv.setUint16(at, Math.max(0, Math.min(65535, Math.round(v * 32768)))); at += 2; }
   }
   for (let i = 0; i < 3; i += 1) { dv.setUint16(at, 0); dv.setUint16(at + 2, 65535); at += 4; }
@@ -142,10 +127,8 @@ function assembleProfile(colourSpace: 'RGB ' | 'CMYK', deviceClass: 'mntr' | 'pr
 }
 
 const SRGB_TO_D50 = spaceToD50Matrix(SPACES.srgb);
-/** XYZ (D50) of an sRGB-encoded colour, as the ICC PCS holds it. */
 const srgbXyz = (rgb: Rgb): Rgb => mul(SRGB_TO_D50, [srgbToLinear(rgb[0]), srgbToLinear(rgb[1]), srgbToLinear(rgb[2])]);
 
-/** Display P3 written as an RGB table profile (A2B0 and/or A2B1, no matrix/TRC tags). */
 function p3LutProfile(tables: readonly ('A2B0' | 'A2B1')[]): Uint8Array {
   const p3 = spaceToD50Matrix(SPACES['display-p3']);
   const table = lut16(3, 17, d => mul(p3, [srgbToLinear(d[0]!), srgbToLinear(d[1]!), srgbToLinear(d[2]!)]));
@@ -156,7 +139,6 @@ function p3LutProfile(tables: readonly ('A2B0' | 'A2B1')[]): Uint8Array {
   ]);
 }
 
-/** Naive CMYK (R = (1-C)(1-K), ...) as a CMYK table profile, on a 6-point grid whose nodes are multiples of 51. */
 function naiveCmykProfile(): Uint8Array {
   const table = lut16(4, 6, ([c, m, y, k]) => srgbXyz([(1 - c!) * (1 - k!), (1 - m!) * (1 - k!), (1 - y!) * (1 - k!)]));
   return assembleProfile('CMYK', 'prtr', [
@@ -171,7 +153,6 @@ const naiveCmykRgb = (ink: readonly number[]) => {
   return [to8((1 - c) * (1 - k)), to8((1 - m) * (1 - k)), to8((1 - y) * (1 - k)), 255] as const;
 };
 
-/** An sRGB colour as the 8-bit value a display-P3 decode of the same numbers gives (channel-clipped). */
 function p3NumbersAsSrgb(c: readonly number[]): readonly [number, number, number, number] {
   const lin = [srgbToLinear(c[0]! / 255), srgbToLinear(c[1]! / 255), srgbToLinear(c[2]! / 255)] as const;
   const srgbLin = mul(invert(SRGB_TO_D50), mul(spaceToD50Matrix(SPACES['display-p3']), lin));
@@ -182,7 +163,6 @@ function withWebpProfile(webp: Uint8Array, profile: Uint8Array): Uint8Array {
   return new Uint8Array(Buffer.concat(webpSrgbProfileParts(webp, profile).map(part => Buffer.from(part))));
 }
 
-/** Patch centres after EXIF orientation 6 (stored W x H becomes H x W upright). */
 const rotated6 = (expected: readonly Expected[], storedHeight: number): Expected[] =>
   expected.map(e => ({ x: storedHeight - 1 - e.y, y: e.x, rgba: e.rgba }));
 
@@ -237,7 +217,6 @@ function score(source: DecodedSource, cell: Cell): Score {
   return { maxDeltaE, maxAlphaDelta };
 }
 
-/** A browser getter that must never be called; counts calls and refuses. */
 function forbiddenBrowser() {
   const getter = vi.fn(async (): Promise<BrowserColorDecoder> => { throw new Error('Chromium was launched during a CLI decode'); });
   return getter;
@@ -263,7 +242,6 @@ describe('CLI colour decode without Chromium or Python', () => {
     expect(s.maxDeltaE, `${cell.name} max dE`).toBeLessThanOrEqual(cell.maxDeltaE);
     expect(s.maxAlphaDelta, `${cell.name} alpha`).toBeLessThanOrEqual(cell.alphaInput ? 0 : 3);
     if (cell.alphaInput !== undefined) expect(result.source.alphaInput).toBe(cell.alphaInput);
-    // The route counter proves which code converted it (the guard executes the changed path).
     const moved = Object.entries(decode.colourDecodeRoutes).filter(([route, n]) => n !== before[route as keyof typeof before]).map(([route]) => route);
     expect(moved).toEqual([cell.route]);
   });
@@ -277,8 +255,6 @@ describe('CLI colour decode without Chromium or Python', () => {
   });
 
   it('keeps untagged, sRGB-tagged and matrix-profile pixels byte-identical to the pre-WASM decoder', () => {
-    // The pins are jpeg-js rasters; the mozjpeg WASM default moves JPEG pixels by IDCT/upsampling rounding
-    // (jpegWasmDecode.test.ts), so the colour routes are pinned on the jpeg-js backend.
     vi.stubEnv('GIMPSHOP_JPEG_DECODER', 'js');
     const plain = chart(i => pattern.rgba[i]!);
     const srgbJpeg = encodeJpeg(plain, [iccSegment(buildIccProfile(SPACES.srgb))]);
@@ -294,7 +270,6 @@ describe('CLI colour decode without Chromium or Python', () => {
       'png-cicp-srgb-only': writePng({ width: W, height: H, bitDepth: 8, colorType: 6, samples: plain, cicp: [1, 13, 0, 1] }),
     };
     const hashes = Object.fromEntries(Object.entries(set).map(([name, bytes]) => [name, sha(decode.decodeSource(bytes))]));
-    // Pinned from decodeSource at main 1df173062d, before this change.
     expect(hashes).toEqual(BYTE_IDENTICAL_PINS);
   });
 
@@ -304,7 +279,6 @@ describe('CLI colour decode without Chromium or Python', () => {
     const lut = decode.decodeSource(byName.get('jpeg-lut-rgb-a2b0')!.bytes);
     expect(lut).toEqual({ ok: false, reason: expect.stringMatching(/^icc-lut-requires-browser: /) as unknown as string });
     expect(decode.decodeSource(byName.get('jpeg-cmyk-profiled')!.bytes)).toEqual({ ok: false, reason: expect.stringMatching(/^cmyk-icc-requires-managed-decode: /) as unknown as string });
-    // gAMA/cICP-only PNGs read as sRGB again (the old behaviour).
     const gama = decode.decodeSource(byName.get('png-gama-1.8-only')!.bytes);
     expect(gama.ok && gama.source.colorProfile).toBe(undefined);
     const fake: BrowserColorDecoder = { decodeToSrgb: vi.fn(async () => ({ ok: false as const, reason: 'fake-browser' })), close: vi.fn(async () => {}) };
@@ -318,7 +292,6 @@ describe('CLI colour decode without Chromium or Python', () => {
     const source = readFileSync(new URL('decode.ts', import.meta.url), 'utf8');
     expect(source).toContain(`'${decode.COLOUR_WASM_SHA256}'`);
     const local = readFileSync(new URL('../catalogue/localMethod.ts', import.meta.url), 'utf8');
-    // decode.ts and iccConvert.ts lead the identity list; the RAW decoder sources may follow them.
     expect(local).toMatch(/\['\.\.\/marketplaceBatch\/decode\.ts', '\.\.\/marketplaceBatch\/iccConvert\.ts'(, '[^']+')*\]/);
     const identity = local.slice(local.indexOf('function colourDecoderIdentity'));
     expect(identity.slice(0, identity.indexOf('\n}'))).toMatch(/rawSource\.ts[\s\S]*RAW_WASM_SHA256|RAW_WASM_SHA256[\s\S]*rawSource\.ts/);
@@ -327,7 +300,7 @@ describe('CLI colour decode without Chromium or Python', () => {
   });
 
   it('refuses a held-out fixture path', () => {
-    // Built at run time: a literal path here would read as a source pin to a missing file.
+    // Built at runtime so a literal path is not read as a source pin to a missing file.
     expect(() => fixture(['..', 'held' + 'out', 'x.jpg'].join('/'))).toThrow(/held-out/i);
   });
 });

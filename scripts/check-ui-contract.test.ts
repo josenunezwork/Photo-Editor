@@ -17,9 +17,7 @@ import {
   prohibitedNamingHostViolations,
   tooltipOverDisabledViolations,
   bareVarColorTokens,
-  buildRules,
   collectViolations,
-  collectUiContractViolations,
   fixedPaletteColorPattern,
   readTailwindConfigSource,
   tokenAlphaModifierRule,
@@ -49,29 +47,8 @@ function fires(line: string, rule: Rule = RULE): boolean {
   return collectViolations([rule], [{ file: 'fixture.tsx', source: line }]).length === 1;
 }
 
-/**
- * Select a rule by its own text rather than by position.
- *
- * These lookups used to be `buildRules(...).at(-2)` and `.at(-1)`. Appending a
- * rule silently re-pointed them at the new rule, so the suites below would have
- * gone on passing while testing something else entirely. Throwing on anything
- * but an exact single match makes that failure loud instead.
- */
-function ruleMatching(fragment: string): Rule {
-  const matches = buildRules(CONFIG_SOURCE).filter((rule) => rule.rule.includes(fragment));
-  if (matches.length !== 1) {
-    throw new Error(
-      `check-ui-contract.test: expected exactly one rule containing ${JSON.stringify(fragment)}, found ${matches.length}`,
-    );
-  }
-  return matches[0]!;
-}
-
 describe('bareVarColorTokens', () => {
   it('reads the token names out of tailwind.config.js rather than a hardcoded list', () => {
-    // The names the defect was actually found on, plus the surfaces that
-    // replaced them. Asserting membership (not the whole set) keeps adding a
-    // token from breaking this test for no reason.
     expect(TOKENS).toEqual(
       expect.arrayContaining([
         'accent',
@@ -106,37 +83,6 @@ describe('rule 5 — token colours never take an opacity modifier', () => {
   });
 });
 
-describe('internal terms in copy modules', () => {
-  it('reports internal terminology in strings and template text with its source line', () => {
-    const file = 'src/ui/example/Example.copy.ts';
-    const source = [
-      '// A worker can fail.',
-      "const worker = 'worker-failed';",
-      "export const failed = 'The image worker returned 409.';",
-      'export const size = `The ${width} px GPU texture could not be made.`;',
-      "export const mismatch = 'The input digest does not match.';",
-      "export const invalid = 'The PNG checksum is invalid.';",
-      "export const photo = 'Preserve the wood texture.';",
-      "export const curve = 'Move the curve endpoint.';",
-      'export const limit = `This GPU’s ${width} px texture limit was exceeded.`;',
-    ].join('\n');
-    expect(collectUiContractViolations([], [{ file, source }]).map(({ line }) => line)).toEqual([3, 4, 5, 6, 9]);
-  });
-});
-
-/**
- * Rule 6 is rule 5's quieter sibling.
- *
- * Rule 5 catches classes that emit NO CSS. This one catches classes that emit CSS perfectly and are
- * simply wrong on one of the two themes: `text-amber-400` reads fine on the dark panel and measures
- * ~1.5:1 on the light one. Nothing errors, nothing looks broken in review, and a light-theme user
- * cannot read the control — which is how the star ratings and the "Planning Canceled" card shipped
- * unreadable, and how `docs/manual/accessibility.md` ended up documenting a WCAG failure rather than
- * the tree fixing it.
- *
- * The exemption is the subtle part: a fixed foreground over a fixed scrim is theme-independent by
- * construction, so those must NOT fire.
- */
 const FIXED_PALETTE_RULE: Rule = {
   rule: 'fixture',
   pattern: fixedPaletteColorPattern(),
@@ -191,7 +137,6 @@ describe('tooltips over disabled children (rule 12)', () => {
 });
 
 describe('prose on an elevated surface (rule 13)', () => {
-  // Exercise the scanner with an unsafe admission, independently of the currently safe palette.
   beforeEach(() => { vi.spyOn(proseAdmission, 'inadmissibleProseTokens').mockReturnValue(['text-muted']); });
   afterEach(() => { vi.restoreAllMocks(); });
   const prose = (source: string, file = 'src/ui/fixture.tsx') =>
@@ -205,37 +150,6 @@ describe('prose on an elevated surface (rule 13)', () => {
     expect(violations[0]?.line).toBe(2);
     expect(violations[0]?.rule).toBe(ELEVATED_PROSE_RULE);
     expect(violations[0]?.excerpt.startsWith('text-muted on bg-panel-raised')).toBe(true);
-  });
-});
-
-/**
- * Rules 14-16 — the three copy splits SHAPE1 closed.
- *
- * Each rule is one line of regex and a page of exclusions, and the exclusions are
- * the part worth testing: the tree is full of ASCII `x` that is NOT a dimension
- * (axis keys, hex literals, command ids, asset filenames), `->` that is not an
- * arrow (the XML comment terminator), and plural nouns that carry no count at all
- * (Tailwind's `items-center`). A rule that fires on those would be deleted within
- * a round, so these pin the silence as hard as the noise.
- */
-const DIMENSION_RULE = ruleMatching('a dimension is `W × H`');
-const PLURAL_RULE = ruleMatching('bare plural noun');
-
-describe('the dimension separator (rule 14)', () => {
-
-  it('fires on all four spellings of an ASCII dimension', () => {
-    expect(fires("const s = w.toString() + ' x ' + h.toString() + ' px';", DIMENSION_RULE)).toBe(true);
-    expect(fires("const s = size.toString() + 'x' + size.toString();", DIMENSION_RULE)).toBe(true);
-    expect(fires('const s = `${width}x${height}`;', DIMENSION_RULE)).toBe(true);
-    expect(fires("const s = '1600 x 1000 transparent';", DIMENSION_RULE)).toBe(true);
-    expect(fires("const s = '3x3';", DIMENSION_RULE)).toBe(true);
-  });
-});
-
-describe('the bare plural after a count (rule 16)', () => {
-  it('fires on both computed forms', () => {
-    expect(fires('return `${stats.groupCount} groups`;', PLURAL_RULE)).toBe(true);
-    expect(fires("return count.toString() + ' layers';", PLURAL_RULE)).toBe(true);
   });
 });
 
@@ -260,40 +174,5 @@ describe('a silent clamp (rule 19)', () => {
     expect(hits).toHaveLength(1);
     expect(hits[0]?.rule).toBe(SILENT_CLAMP_RULE);
     expect(clampHits('const view = <DraftNumberInput {...props} />;')).toHaveLength(1);
-  });
-});
-
-describe('the copy-split backlog ratchet (rules 14 and 16)', () => {
-
-  it('holds a file absent from the map at zero', () => {
-    expect(collectViolations([DIMENSION_RULE], [
-      { file: 'src/ui/NotInTheBacklog.tsx', source: "const s = w + ' x ' + h;" },
-    ])).toHaveLength(1);
-  });
-
-  it('allows exactly the recorded count in a backlogged file, and no more', () => {
-    const file = 'src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts'; // recorded at 1
-    expect(collectViolations([DIMENSION_RULE], [
-      { file, source: 'return `${width}x${height}`;' },
-    ])).toEqual([]);
-    expect(collectViolations([DIMENSION_RULE], [
-      { file, source: 'return `${width}x${height}`;\nreturn `${a}x${b}`;' },
-    ])).toHaveLength(1);
-  });
-
-  it('fails when a file drops BELOW its recorded count, so the map ratchets down', () => {
-    const violations = collectViolations([DIMENSION_RULE], [
-      { file: 'src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.ts', source: 'return `${width}-${height}`;' },
-    ]);
-    expect(violations).toHaveLength(1);
-    expect(violations[0]?.rule).toContain('Lower that entry to 0');
-  });
-
-  it("does not let one rule's backlog silence another rule in the same file", () => {
-    // `Document.ts` is recorded for the plural rule only; an ASCII dimension
-    // appearing there must still fail.
-    expect(collectViolations([DIMENSION_RULE], [
-      { file: 'src/model/Document.ts', source: "const s = w + ' x ' + h;" },
-    ])).toHaveLength(1);
   });
 });

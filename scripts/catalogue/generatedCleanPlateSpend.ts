@@ -33,7 +33,6 @@ export function cleanPlateSpendCap(raw: string | undefined): number {
   return micros;
 }
 
-/** The cap binds this file only. Every hold and charge is also counted, not capped, in the shared `spendLog`. */
 export async function openCleanPlateLedger(path: string, cap: number, spendLog: string | null = machineSpendLogPath()) {
   if (!Number.isSafeInteger(cap) || cap < 1 || cap > HARD_CAP) throw new Error('Invalid clean-plate spend cap.');
   const file = await open(path, 'a', 0o600);
@@ -113,7 +112,6 @@ async function loadLedger(path: string, cap: number, append: (entry: Entry) => P
         const share = () => recordSpend(spendLog, { event: entry.status === 'transport-unknown' ? 'unconfirmed' : entry.event, tool: 'clean-plate',
           run, call: spendCallKey('clean-plate', run, id, attempt, reservedAt!), micros: entry.micros, reservedMicros: quote,
           model: payload.model, at: entry.timestamp });
-        // A hold that could not be written throws here and nothing is sent, so it is not shared. A charge always is.
         if (entry.event === 'reserved') { await append(entry); await share(); }
         else try { await append(entry); } finally { await share(); }
       };
@@ -123,7 +121,6 @@ async function loadLedger(path: string, cap: number, append: (entry: Entry) => P
       try {
         reply = await dispatch(payload);
       } catch (error) {
-        // A transport failure can occur after billing. Record the full hold and halt further dispatch.
         if (leaves && nothingLeft(error)) reply = { ok: false, chargedMicros: 0, costStatus: 'no-charge-reported', fatalBillingOrAuth: true, errorReason: 'missing-gemini-key', errorClass: 'auth' };
       }
       const confirmedNoCharge = reply?.costStatus === 'no-charge-reported'
@@ -137,7 +134,6 @@ async function loadLedger(path: string, cap: number, append: (entry: Entry) => P
       const durationMs = Math.round(performance.now() - started);
       await record({ event: 'settled', micros, status, usage: reply?.reportedUsage, durationMs,
         ...(isRetryableCleanPlateEmptyReply(reply, quote) ? { verifiedEmptyReply: true as const } : {}) });
-      // A failure nobody can price may have been billed, so it is no clear answer.
       await leaves?.ended(reply?.errorReason === 'missing-gemini-key' ? 'never-left' : reply && (reply.ok || status !== 'upper-bound') ? 'answered' : 'unclear', 
         reply && !reply.ok ? reply.errorReason ?? 'no-picture' : undefined,
         reply?.ok && status === 'upper-bound' ? PRICE.unread : micros > quote || micros > SINGLE_CALL_ABORT_MICROS ? PRICE.more : undefined);

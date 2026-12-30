@@ -10,7 +10,6 @@ const image = 'sha256:' + 'a'.repeat(64);
 const input = (taskId: string, program = 'def edit(images, context): pass') => ({ version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 0, program,
   assets: [{ id: 'source', role: 'source' as const, name: 'Photo', width: 1, height: 1, rgbaBase64: 'AAAAAA==' }] });
 
-/** A Docker CLI stand-in that runs framed containers and records which container served each frame. */
 function fakeDocker(options: { memTotal?: number } = {}) {
   const calls: string[][] = [];
   const served: string[] = [];
@@ -86,7 +85,6 @@ describe('drain vs an in-flight layer-source session', () => {
     await runner.drain();
     await session;
     await settle();
-    // The engine worker exits right after drain: whatever is left here outlives the engine.
     expect({ ready: runner.standbyStats().ready, containers: fake.containers.size, creates: fake.creates().length }).toEqual({ ready: false, containers: 0, creates: 1 });
   });
 });
@@ -96,14 +94,12 @@ describe('drain vs work that starts or finishes around it', () => {
     const fake = fakeDocker();
     const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, layerSourceStandby: true });
     await runner.available();
-    // The first standby is still starting, so drain is waiting on it when the session begins.
     const drained = runner.drain();
     const controller = new AbortController();
     const session = runner.withLayerSourceSession('b', controller.signal, run => run(input('b'), controller.signal));
     await drained;
     expect(((await session) as { kind: string }).kind).toBe('candidate');
     await settle();
-    // The session's own parked container is not a standby; only it may remain.
     expect({ ready: runner.standbyStats().ready, started: runner.standbyStats().started, extra: fake.containers.size - runner.idleStats().current })
       .toEqual({ ready: false, started: 0, extra: 0 });
   });

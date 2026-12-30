@@ -21,9 +21,7 @@ const raster = (tone: Tone, seed: number) => {
 };
 const plane = (test: (x: number, y: number) => boolean) => Uint8Array.from({ length: N }, (_, i) => test(i % W, Math.floor(i / W)) ? 255 : 0);
 const plain = () => 170;
-/** Board texture: sharp lines a shadow runs across. */
 const boards = (x: number, y: number) => 150 + (Math.floor(y / 9) % 2 ? 14 : 0) + (x % 37 < 2 ? -26 : 0);
-/** Shadow light kept (1 = none) falling from the target to the right, fading out 45 px past the zone. */
 const shadow = (x: number, y: number) => y < 85 || y > 135 || x < CORE.x + CORE.w ? 1
   : 1 - 0.35 * Math.max(0, 1 - (x - 170) / 65) * Math.min(1, (y - 84) / 12, (136 - y) / 12);
 
@@ -34,7 +32,6 @@ function run(options: { surface?: (x: number, y: number) => number; source?: Ton
   const protectedPixels = plane(options.protect ?? (() => false));
   const zone = plane((x, y) => inside(ZONE, x, y) && !options.protect?.(x, y)), core = plane((x, y) => inside(CORE, x, y));
   const roi = { x: 0, y: 0, width: W, height: H };
-  // The app's allowance at four times its reach, so this small scene measures the rule and not the limit.
   const follow = removalFollowPlane(zone, protectedPixels, roi).map((value, i) => value || (!zone[i] && !protectedPixels[i] ? 255 : 0));
   const followed = followLiftedShadow({ source, generated, zone, follow, protectedPixels, width: W, height: H });
   const mask = new Uint8Array(N * 4);
@@ -51,7 +48,6 @@ function run(options: { surface?: (x: number, y: number) => number; source?: Ton
   };
   return { source, generated, zone, follow, followed, count, compose, changed };
 }
-/** Mean remaining shadow just outside and just inside the zone's old edge at x = 190. */
 const meanTone = (pixels: Uint8Array, x0: number, x1: number) => {
   let sum = 0, n = 0;
   for (let y = 100; y < 120; y++) for (let x = x0; x < x1; x++) { sum += pixels[(y * W + x) * 4]!; n++; }
@@ -61,7 +57,6 @@ const meanTone = (pixels: Uint8Array, x0: number, x1: number) => {
 describe('a removal zone follows the shadow the reply lifted', () => {
 
   it('a neighbour keeps its own shadow where the two shadows meet', () => {
-    // The other object's shadow comes from the right and meets the target's; the reply kept it.
     const other = (x: number, y: number) => y < 85 || y > 135 || x < 215 ? 1 : 1 - 0.4 * Math.min(1, (x - 214) / 25);
     const scene = run({ source: (x, y) => inside(CORE, x, y) ? 235 : 170 * shadow(x, y) * other(x, y), reply: (x, y) => 170 * other(x, y) });
     expect(scene.count((x, y) => x < 210 && shadow(x, y) < 0.9)).toBeGreaterThan(300);
@@ -86,7 +81,6 @@ describe('a removal zone follows the shadow the reply lifted', () => {
   });
 
   it('a hard-edged shadow on grain is followed to its tip; one that light alone cannot explain is not', () => {
-    // A spoon's shadow: an even dark blade with a sharp rim, running out of the zone onto wood.
     const blade = (x: number, y: number) => x >= 170 && x < 236 && Math.abs(y - 110) < 16 * (236 - x) / 66 + 4;
     const wood = (x: number, y: number) => 150 + 12 * Math.sin(y / 1.6 + Math.sin(x / 19)) + (y % 23 < 2 ? -20 : 0);
     const spoon = (light: readonly [number, number, number]): Tone => (x, y) => inside(CORE, x, y) ? 235
@@ -95,10 +89,8 @@ describe('a removal zone follows the shadow the reply lifted', () => {
     const outside = plane((x, y) => blade(x, y) && x >= 192).reduce((n, v) => n + (v ? 1 : 0), 0);
     expect(scene.count((x, y) => blade(x, y) && x >= 192)).toBeGreaterThan(0.95 * outside);
     expect(scene.count((x, y) => Math.abs(y - 110) > 32)).toBe(0);
-    // Sunlight taken away leaves bluer light: still one light.
     expect(run({ surface: wood, source: spoon([0.47, 0.5, 0.53]) }).count(x => x >= 192)).toBeGreaterThan(0.9 * outside);
     expect(run({ surface: wood, source: spoon([0.35, 0.6, 0.7]) }).followed.stopped, 'a tinted thing is not a shadow').toBe(FOLLOW_STOP.tinted);
-    // The same darkness with another surface in it is a dark object, though its tone and colour fit a shadow exactly.
     const other = (x: number, y: number) => 150 + 16 * Math.sin(x / 1.7 + Math.sin(y / 13));
     expect(run({ surface: wood, source: (x, y) => inside(CORE, x, y) ? 235 : blade(x, y) ? other(x, y) * 0.5 : wood(x, y) }).followed.stopped, 'another texture').toBe(FOLLOW_STOP.otherSurface);
   }, 30_000);
@@ -153,12 +145,10 @@ describe('a reply whose colours drifted', () => {
 });
 
 describe('a small thing in the shadow that the reply erased', () => {
-  // A wide shadow on plain ground with a thing in it; the reply is bare ground. Nobody asked for the thing to go.
   const lit = (x: number, y: number) => x >= 170 && x < 290 && Math.abs(y - 110) < 50;
   const scene = (light: number, thing: (x: number, y: number) => number) => run({ protect: () => false, reply: () => 170,
     source: (x, y) => inside(CORE, x, y) ? 235 : 170 * (lit(x, y) ? light : 1) * thing(x, y) });
   const strokes = (x0: number, ink: number) => (x: number, y: number) => x >= x0 && x < x0 + 24 && Math.abs(y - 110) < 8 && (x - x0) % 6 < 2 ? ink : 1;
-  /** Brightness of the strokes against the gaps between them, as a natural log. */
   const contrast = (pixels: Uint8Array, x0: number) => {
     const sums = [0, 0], counts = [0, 0];
     for (let y = 104; y < 116; y++) for (let x = x0; x < x0 + 24; x++) { const n = (x - x0) % 6 < 2 ? 0 : (x - x0) % 6 === 4 ? 1 : -1; if (n >= 0) { sums[n]! += pixels[(y * W + x) * 4]!; counts[n]!++; } }
@@ -217,7 +207,6 @@ describe('removalFollowPlane', () => {
 
 describe('blendZoneEdgeMembrane', () => {
   it('samples no step where a followed shadow ends, so scattered write pixels there draw no rectangles', () => {
-    // Two lone write pixels past the zone, on grain: each differs from its neighbour by texture alone.
     const source = raster(boards, 1), generated = source.slice(), zone = plane((x, y) => inside(ZONE, x, y));
     const lone = [100 * W + 230, 120 * W + 238], settled = new Uint8Array(N);
     for (const i of lone) { zone[i] = 255; settled[i] = 1; generated.fill(90, i * 4, i * 4 + 3); }
@@ -228,7 +217,6 @@ describe('blendZoneEdgeMembrane', () => {
   });
 
   it('fades a correction out where the samples run out instead of stopping at their window', () => {
-    // A zone 20 levels too bright, whose right half of the top edge is settled: the left half is corrected, then nothing.
     const flat = raster(() => 120, 0), bright = raster(() => 140, 0), zone = plane((x, y) => y >= 60 && y < 200), settled = new Uint8Array(N);
     for (let i = 0; i < N; i++) settled[i] = i % W >= 150 ? 1 : 0;
     const { pixels } = blendZoneEdgeMembrane(flat, bright, zone, W, H, 24, settled), at = (x: number) => pixels[(60 * W + x) * 4]!;

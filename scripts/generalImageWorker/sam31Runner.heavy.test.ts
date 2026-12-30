@@ -39,7 +39,6 @@ function supervisedFixture() {
       sent.push(input.requestId);
       if (input.requestId === 'abort') {
         dispatches.emit('in-flight');
-        // The warm child finishes the cancelled request; its reply is stale and must be discarded.
         setTimeout(() => child.stdout.write(JSON.stringify(response(input)) + '\n'), 10);
         return;
       }

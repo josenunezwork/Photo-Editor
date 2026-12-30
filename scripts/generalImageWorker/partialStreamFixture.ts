@@ -9,11 +9,9 @@ import type { GeneralImageWorkerBackend } from './service';
 export const PARTIAL_STREAM_GOAL = 'Add a red balloon.';
 export const PARTIAL_STREAM_CAP = 500_000;
 
-/** The fixture swaps only the external image fetch and model turns. The worker decodes and relays the SSE itself. */
 export function partialStreamFixture(log: (stage: string) => void, maskAssetId: string | null = null) {
   let stream: ReadableStreamDefaultController<Uint8Array> | undefined;
   let width = 0, height = 0;
-  // Every provider request body, entry by entry (files as SHA-256), so a test can compare what left byte for byte.
   const sentRequests: string[][] = [];
   const encoder = new TextEncoder();
   const write = (text: string) => stream!.enqueue(encoder.encode(text));
@@ -88,7 +86,6 @@ export function partialStreamFixture(log: (stage: string) => void, maskAssetId: 
     partial(index: 0 | 1) {
       if (index === 0) {
         const event = frame(index, '\r\n');
-        // The two enqueues give the provider reader a CRLF split across consecutive reads.
         write(event.slice(0, -1));
         write('\n');
       } else {

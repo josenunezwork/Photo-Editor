@@ -1,4 +1,3 @@
-// Shared pure helpers for E2 (plantedDefects) and E7 (firstRowSignals), with no CLI entry point.
 import {
   BRAND_MARK_LEARN_MAX_EDGE,
   buildLocalMethodMarkEvidence,
@@ -57,7 +56,6 @@ export const DEFECT_KINDS: readonly DefectKindMeta[] = [
   { number: 10, id: 'patch-replaced-5pct', name: 'A patch of the product replaced', defectClass: 'product-pixels-altered' },
 ];
 
-/** Deterministic 32-bit PRNG matching `scripts/bench/qualify/measure.ts`. */
 export function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -120,7 +118,6 @@ export type FrameConfirmPlantResult =
   | { readonly status: 'no-limit' }
   | { readonly status: 'clipped-frame'; readonly baseFill: number; readonly targetFill: number };
 
-/** Reads the numeric `tolerance` for `subject-position` or `subject-fill` from a look's checks, or `null` if absent. */
 export function readLookCheckTolerance(
   look: RecipeLook,
   metric: 'subject-position' | 'subject-fill',
@@ -142,7 +139,6 @@ export function readLookCheckTolerance(
   return param && Number.isFinite(param.default) ? param.default : null;
 }
 
-/** Limiting-axis fraction of the output frame occupied by the candidate's placed subject box. */
 export function measureCandidateFill(candidate: LocalMethodCandidate): number {
   const { placedBox } = candidate.transform;
   const left = Math.max(0, placedBox.left);
@@ -231,7 +227,6 @@ function inHandleGap(x512: number, y512: number): boolean {
   return ((x512 - 334) / 28) ** 2 + ((y512 - 270) / 46) ** 2 < 1;
 }
 
-/** Finds a Lab delta along `axis` whose CIEDE2000 from `meanRgb` equals `targetDe` (5.0). */
 export function solveLabDeltaForDe(
   meanRgb: readonly [number, number, number],
   axis: NonNullable<PlantedTrialParams['toneAxis']>,
@@ -284,7 +279,6 @@ function dilateMaskDisk2(mask: Uint8Array, w: number, h: number): Uint8Array {
   return out;
 }
 
-/** Clones a review draft candidate and plants one defect onto its mask, clean pixels, or transform. */
 export function plantDefectOnDraft(base: PassingBaseCase, params: PlantedTrialParams): LocalMethodCandidate {
   const original = base.draft.candidate;
   const { w, h, truth: { cover } } = base.drawn;
@@ -295,8 +289,6 @@ export function plantDefectOnDraft(base: PassingBaseCase, params: PlantedTrialPa
 
   const { scale, translateX, translateY } = original.transform;
   const outW = original.width, outH = original.height;
-  // Project an output-frame patch back into source space so the planted mark actually lands inside the rendered draft,
-  // keeping a 4 px output-space gap from the product mask so it stays strictly outside the product.
   const padSrc = Math.max(1, Math.ceil(4 / scale));
   const nearProduct = (sx: number, sy: number): boolean => {
     for (let dy = -padSrc; dy <= padSrc; dy += 1) {
@@ -492,12 +484,6 @@ export function plantDefectOnDraft(base: PassingBaseCase, params: PlantedTrialPa
   };
 }
 
-/**
- * Plants a framing confirmation transform sized directly from the look's own tolerance checks:
- * `offset-past-limit` shifts by `(subject-position.tolerance + 0.01)` of frame width/height;
- * `scale-past-limit` scales around the placed centre so fill changes by `(subject-fill.tolerance + 0.01)`.
- * Returns `no-limit` when the look omits the matching check, or `clipped-frame` when scaling would clip the frame.
- */
 export function plantFrameConfirmOnDraft(
   base: PassingBaseCase,
   params: FrameConfirmPlantParams,
@@ -595,7 +581,6 @@ export function plantFrameConfirmOnDraft(
   };
 }
 
-/** Builds all base cases (15 scenes x 3 backdrops x 2 sizes on `shop` 1000x1000) where draft is shown and Keep passes. */
 export async function buildPassingBaseCases(options: {
   readonly scenes?: readonly string[];
   readonly backdrops?: readonly (keyof typeof BACKDROPS)[];

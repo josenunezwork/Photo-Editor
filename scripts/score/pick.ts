@@ -1,21 +1,4 @@
-/**
- * How well the app picks out what a person means. A photo is opened in the running app, the thing is pointed at the way a
- * person would, and the selection is held against its line in `pickLines.json`, drawn by eye on the enlarged photo.
- *   npx vite-node scripts/score/pick.ts -- --url http://127.0.0.1:5173/     every case, first the table, last one line of JSON
- *   … --half work | count | 'work 2' | 'count 2' | 'count 3', --only <pattern>, --out <folder>, --pages 3        as in `level.ts`
- *   … --times 3        every case so often, one after the other; right is then only what is right every time
- * The photos of `count 3` lie in no shared folder; GIMPSHOP_FILM_PHOTOS=<folder> names theirs. A case without its photo is left out.
- * The models a person has to download are not there, as on the first day; with --finder <folder>, Ask's object finder is.
- *
- * Right, written down before the first run, on the photo at 2000 pixels: nothing missing or added that is larger than a
- * fingertip (450 square pixels further than 2 pixels from the true edge), at least 90 % of the edge within 2 pixels, and
- * every hole open. Where the outline is marked unsure (hair, a shadow in the same tone) 10 pixels round it are not counted.
- *
- * The lines themselves: every thing that is clicked or ringed in `count`, and all of `work 2`, `count 2` and `count 3`, was
- * drawn without having seen any selection of the app; the others are older. Twelve things drawn twice lie 0.7 pixels apart on average (the worst one 1.4) and share 99 % of
- * their area, but 8 % of the edge lies further than 2 pixels apart (the worst one 24 %). So a case with only its edge off, by
- * less than a quarter of it, may be the line's fault; a part missing or too much is not.
- */
+// npx vite-node scripts/score/pick.ts -- --url http://127.0.0.1:5173/
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -38,7 +21,6 @@ function fill({ size: [width, height], loops }: Outline): Uint8Array {
   }
   return inside;
 }
-/** How far each pixel is from the nearest one that is set, near enough to a circle. */
 function farFrom(set: (at: number) => boolean, width: number, height: number): Float32Array {
   const far = new Float32Array(width * height);
   for (let i = 0; i < far.length; i += 1) far[i] = set(i) ? 0 : 1e6;
@@ -47,7 +29,6 @@ function farFrom(set: (at: number) => boolean, width: number, height: number): F
   for (let y = height - 1; y >= 0; y -= 1) for (let x = width - 1; x >= 0; x -= 1) { const i = y * width + x; if (x < width - 1) near(i, i + 1, 0.96); if (y < height - 1) { near(i, i + width, 0.96); if (x < width - 1) near(i, i + width + 1, 1.36); if (x) near(i, i + width - 1, 1.36); } }
   return far;
 }
-/** Every connected patch of what is set: its pixels. */
 function patches(set: (at: number) => boolean, width: number, height: number): number[][] {
   const seen = new Uint8Array(width * height), found: number[][] = [];
   for (let start = 0; start < seen.length; start += 1) {
@@ -92,7 +73,6 @@ const FINGERTIP = 450;
 const complaint = ({ missing, added, offEdge, closed, overlap }: Hold): string | null => (overlap < 0.5 ? 'something else' : missing > FINGERTIP ? 'part missing' : added > FINGERTIP ? 'too much' : closed ? 'hole closed' : offEdge > 0.1 ? 'edge off' : null);
 
 const isSelected = (page: Page) => page.evaluate(() => Boolean(window.__gimpshopDriver!.openDocument!()?.selection?.bounds));
-/** Picks a tool and its setting as its button and its option do. */
 const takeTool = (page: Page, tool: string, options: Record<string, unknown> = {}) => page.evaluate(`import('/src/state/editorStore.ts').then(({ useEditorStore }) => { const state = useEditorStore.getState(); state.setActiveTool(${JSON.stringify(tool)}); state.updateToolOptions(${JSON.stringify(options)}); })`);
 const placeOf = (page: Page, x: number, y: number) => page.evaluate(([fx, fy]) => { const { x: left, y: top } = window.__gimpshopDriver!.photoPoint!(fx!, fy!)!; return [left, top] as const; }, [x, y]);
 async function waitForSelection(page: Page, timeout: number): Promise<boolean> {
@@ -101,7 +81,6 @@ async function waitForSelection(page: Page, timeout: number): Promise<boolean> {
 }
 const shown = async (page: Page) => (await page.locator('[role="status"], [role="alert"]').allInnerTexts()).join(' ').replace(/\s+/gu, ' ').trim();
 
-/** Null when something was selected, otherwise what the app said. `asked` tells that it wanted a look at it first. */
 async function point(page: Page, one: Case, outline: Outline): Promise<{ readonly said: string | null; readonly asked: boolean }> {
   const [width, height] = outline.size;
   if (one.kind === 'words') return { said: await sayToAsk(page, one.say!, () => isSelected(page)), asked: false };
@@ -125,7 +104,6 @@ async function point(page: Page, one: Case, outline: Outline): Promise<{ readonl
   }
   if (one.kind === 'ring') {
     await takeTool(page, 'lasso', { lassoMode: 'ring-assist' });
-    // A rough ring: round the thing, a little way out and not even.
     const all = outline.loops[0]!, left = Math.min(...all.map(p => p[0])), right = Math.max(...all.map(p => p[0])), top = Math.min(...all.map(p => p[1])), bottom = Math.max(...all.map(p => p[1]));
     const places = Array.from({ length: 49 }, (_, i) => {
       const angle = i / 48 * 2 * Math.PI, c = Math.cos(angle), s = Math.sin(angle), wobble = 1.12 + 0.03 * Math.sin(3 * angle), round = (value: number) => Math.sign(value) * Math.abs(value) ** 0.6;
@@ -137,7 +115,6 @@ async function point(page: Page, one: Case, outline: Outline): Promise<{ readonl
     await page.mouse.up();
     for (const name of ['Find Local Match', 'Use Selected Region']) {
       const button = page.getByRole('button', { name, exact: true });
-      // The second one can be pressed once the search is over, which takes long on a busy machine.
       if (await button.waitFor({ timeout: 25_000 }).then(() => true, () => false)) await button.click({ timeout: 300_000 });
     }
     return { said: await waitForSelection(page, 20_000) ? null : await shown(page) || 'nothing selected', asked: false };
@@ -145,10 +122,8 @@ async function point(page: Page, one: Case, outline: Outline): Promise<{ readonl
   await takeTool(page, one.kind === 'click' ? 'quickSelect' : 'wand');
   const [x, y] = await placeOf(page, ...one.at);
   await page.mouse.move(x - 3, y); await page.mouse.click(x, y);
-  // A window that has just opened, on a busy machine, still starts its workers.
   if (!await waitForSelection(page, 40_000)) return { said: await shown(page) || 'nothing selected', asked: false };
   if (one.kind === 'click') {
-    // The patch stands there at once; the whole thing takes its place when it is found, and the canvas carries this mark until then.
     const idOf = () => page.evaluate(`import('/src/state/editorStore.ts').then(({ useEditorStore }) => useEditorStore.getState().document.selection?.id)`), patch = await idOf(), begun = Date.now();
     const looking = page.locator('[data-finding-thing]');
     let first = 0;
@@ -158,7 +133,7 @@ async function point(page: Page, one: Case, outline: Outline): Promise<{ readonl
   return { said: null, asked: false };
 }
 
-interface Result { readonly index: number; readonly case: Case; readonly said: string | null; readonly asked: boolean; readonly hold: Hold | null; readonly seconds: number; /** Tells one mask from another. */ readonly mask: string }
+interface Result { readonly index: number; readonly case: Case; readonly said: string | null; readonly asked: boolean; readonly hold: Hold | null; readonly seconds: number; readonly mask: string }
 async function runCase(page: Page, one: Case, index: number): Promise<Result> {
   const outline = outlines[one.thing]!, [width, height] = outline.size, photo = await readPhoto(page, outline.photo, one.large), begun = Date.now();
   await openPhoto(page, outline.photo, photo);
@@ -182,7 +157,6 @@ async function runCase(page: Page, one: Case, index: number): Promise<Result> {
   console.error(`${index.toString()} ${one.kind} ${one.thing}: ${hold ? complaint(hold) ?? 'right' : 'stopped'}`);
   return { index, case: one, said, asked, hold, seconds, mask };
 }
-/** The photo with what was not taken in red and the true outline in white. */
 async function writePicture(page: Page, index: number, outline: Outline, bits: string): Promise<void> {
   const jpeg = await page.evaluate(async given => {
     const [width, height] = given.size, canvas = document.createElement('canvas'), pen = canvas.getContext('2d')!;
@@ -209,7 +183,6 @@ async function main(): Promise<void> {
     console.log(`${String(r.index).padStart(3)} ${r.mark.padEnd(7)} ${r.case.half.padEnd(5)} ${r.case.kind.padEnd(8)} ${r.case.thing.padEnd(17)}${r.case.large ? '24 MP ' : '      '}${r.hold
       ? `missing${String(r.hold.missing).padStart(7)} added${String(r.hold.added).padStart(7)} edge off${(r.hold.offEdge * 100).toFixed(0).padStart(4)}% closed ${r.hold.closed.toString()} overlap ${r.hold.overlap.toFixed(3)} | ${r.why ?? ''}${r.asked ? ' (asked)' : ''}` : `| ${(r.said ?? '').slice(0, 130)}`} (${r.seconds.toFixed(1)} s)${times > 1 ? ` mask ${r.mask}` : ''}`);
   }
-  // Of a case that ran more than once, the worst counts.
   const worst = [...new Map(['right', 'stopped', 'wrong'].flatMap(mark => marked.filter(r => r.mark === mark)).map(r => [r.index, r])).values()];
   if (times > 1) console.log(`The same mask every time: ${worst.filter(({ index }) => new Set(marked.filter(r => r.index === index).map(r => r.mask)).size === 1).length.toString()} of ${worst.length.toString()}.`);
   reportMarks('picked', worst.map(r => ({ mark: r.mark, kind: r.case.kind, half: r.case.half })), cases.length / times);

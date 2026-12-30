@@ -1,4 +1,3 @@
-/** What `level.ts` and `pick.ts` share: the running app in several windows, one photo open in each at a time. */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,7 +5,6 @@ import { chromium, type Page } from '@playwright/test';
 import { headlessLaunchOptions } from '../headlessBrowser/launchOptions.mjs';
 
 export const option = (name: string): string | undefined => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1]; };
-/** The same folder as `scripts/readme-film/photos.ts`, which would load half the app for this one line. */
 const photos = process.env.GIMPSHOP_FILM_PHOTOS ?? join(homedir(), '.gimpshop-tools/film-photos');
 const find = (photo: string) => {
   const clean = photo.replace(/\.jpg$/u, '');
@@ -21,7 +19,6 @@ export const fileOf = (photo: string): string => {
 };
 export const idle = (page: Page, quietMs = 200) => page.evaluate(quiet => window.__gimpshopDriver!.idle!({ quietMs: quiet, timeoutMs: 15_000 }).catch(() => null), quietMs);
 
-/** A demo photo as base64, 6000 pixels long where `large`: made once and kept beside the other temporary files. */
 export async function readPhoto(page: Page, photo: string, large: boolean): Promise<string> {
   const as = readFileSync(fileOf(photo)).toString('base64'), kept = join(tmpdir(), 'large-demo-photos'), file = join(kept, `${photo}.jpg`);
   if (!large) return as;
@@ -40,7 +37,6 @@ export async function readPhoto(page: Page, photo: string, large: boolean): Prom
   return readFileSync(file).toString('base64');
 }
 
-/** Opens a photo given as base64. */
 export async function openPhoto(page: Page, name: string, jpeg: string): Promise<void> {
   await page.evaluate(async given => {
     await window.__gimpshopDriver!.seed!.openImage({ name: given.name, type: 'image/jpeg', bytes: given.jpeg });
@@ -57,7 +53,6 @@ export async function closePhoto(page: Page): Promise<void> {
   await idle(page, 100);
 }
 
-/** Says the words to Ask. `done` ends the wait with null; otherwise what Ask answered, once it has said nothing new for a while. */
 export async function sayToAsk(page: Page, words: string, done: () => Promise<boolean>): Promise<string | null> {
   await page.locator('textarea[data-ask-composer="true"]').fill(words);
   await page.locator('[data-testid="drive-ask-send"]').click();
@@ -74,7 +69,6 @@ export async function sayToAsk(page: Page, words: string, done: () => Promise<bo
   return said || 'no answer';
 }
 
-/** Puts the files of Ask's object finder from a folder on this Mac where the app keeps them, as after a person's yes. The app checks their length and hash itself. */
 async function giveFinder(page: Page, folder: string): Promise<void> {
   await page.evaluate(() => { document.body.append(Object.assign(document.createElement('input'), { type: 'file', id: 'finder-files', multiple: true })); });
   await page.locator('#finder-files').setInputFiles(readdirSync(folder).map(name => join(folder, name)));
@@ -94,7 +88,6 @@ export interface RunInAppOptions<Case, Result> {
   readonly onError?: (one: Case, message: string) => Result | undefined;
 }
 
-/** Runs every case in a few windows side by side. Nothing but the app itself can be reached. */
 export async function runInApp<Case, Result>(
   cases: readonly Case[],
   nameOf: (one: Case) => string,
@@ -116,7 +109,6 @@ export async function runInApp<Case, Result>(
       if (finder && ownContext) await giveFinder(page, finder);
       return { page, close: () => (ownContext ? ownContext.close() : page.close()).catch(() => undefined) };
     };
-    // The first window fills the cache for the others.
     const first = await openSlot();
     if (finder && sharedContext) await giveFinder(first.page, finder);
     await Promise.all(Array.from({ length: Math.min(cases.length, Number(option('--pages') ?? 3)) }, async (_, i) => {
@@ -144,7 +136,6 @@ export async function runInApp<Case, Result>(
 }
 
 export type Mark = 'right' | 'wrong' | 'stopped';
-/** The table by kind and the one line of JSON at the end. */
 export function reportMarks(area: string, marked: readonly Readonly<{ mark: Mark; kind: string; half: string }>[], asked: number): void {
   const count = (some: typeof marked, mark: Mark) => some.filter(r => r.mark === mark).length;
   console.log(`\n${'kind'.padEnd(15)}${['cases', 'right', 'wrong', 'stopped'].map(head => head.padStart(8)).join('')}   work  count`);

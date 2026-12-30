@@ -34,7 +34,6 @@ export interface TaskTally {
   readonly path: string;
   readonly attempts: readonly RungAttempt[];
   readonly criticTurns: readonly CriticTurn[];
-  /** Critic seconds assigned to each attempt (same order as `attempts`), 0 when it was not reviewed or unmatched. */
   readonly criticSecondsByAttempt: readonly number[];
 }
 export interface RungRow {
@@ -86,7 +85,6 @@ export function attemptsFromProgram(program: unknown): RungAttempt[] {
     .map(item => ({ rung: item.rung as string, outcome: item.outcome as string, ...(typeof item.reason === 'string' ? { reason: item.reason } : {}) }));
 }
 
-/** Ordered-tail assignment of critic turns to reviewed rungs (see the file comment). */
 export function assignCriticSeconds(attempts: readonly RungAttempt[], turns: readonly CriticTurn[]): number[] {
   const reviewed = attempts.map((attempt, index) => (wasReviewed(attempt) ? index : -1)).filter(index => index >= 0);
   const seconds = attempts.map(() => 0);
@@ -96,7 +94,6 @@ export function assignCriticSeconds(attempts: readonly RungAttempt[], turns: rea
   return seconds;
 }
 
-/** The final program of each run under `<task>/runs/`: the highest-numbered `programs/<n>.json`. */
 function finalPrograms(taskDir: string): string[] {
   const runs = join(taskDir, 'runs');
   if (!existsSync(runs)) return [];

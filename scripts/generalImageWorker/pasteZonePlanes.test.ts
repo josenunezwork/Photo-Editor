@@ -5,20 +5,13 @@ import { geminiHardMaskPlane } from './geminiHardMask';
 import { tightPasteZone } from './pasteZonePlanes';
 
 type Rgb = readonly [number, number, number];
-/** The colour a pixel of the piece shows, given the surface under it (its tone there, its grain) and the piece's cover, 0 to 1. */
 type Paint = (surface: Rgb, grain: number, cover: number, x: number) => Rgb;
 const SIDE = 1200, RADIUS = 34, CENTRE_Y = 570, TARGET_RIGHT = 700;
 const each = (paint: (c: 0 | 1 | 2) => number): Rgb => [paint(0), paint(1), paint(2)];
 
-/** Light falling on the surface: its tone and its grain, times a gain. */
 const lit = (gain: Rgb): Paint => (surface, grain, cover) => each(c => (surface[c] + grain) * (1 + cover * (gain[c] - 1)));
-/** An object standing in front of the surface, in its own colour, with its own print (levels) and the camera's grain. */
 const standing = (colour: Rgb, print: (x: number) => number = () => 0): Paint => (surface, grain, cover, x) => each(c => (1 - cover) * surface[c] + cover * (colour[c] + print(x)) + grain);
 
-/**
- * A target with a measured shadow on an even surface and one round piece to its right, `gap` px away, whose border is `rim`
- * px wide. Says which mask is used and how much of the piece lies under it and under the older, wide one.
- */
 function scene(paint: Paint | null, gap: number, rim: number) {
   const source = new Uint8Array(SIDE * SIDE * 4), core = new Uint8Array(SIDE * SIDE), castShadow = new Uint8Array(SIDE * SIDE), piece = new Uint8Array(SIDE * SIDE);
   let seed = 777;
@@ -78,7 +71,7 @@ describe('a piece lying apart from a removed object that has a measured shadow',
     const light = scene(lit(gain), 35, 20), neighbour = scene(standing(colour), 35, 20);
     let apart = 0;
     for (let i = 0; i < light.source.length; i++) apart = Math.max(apart, Math.abs(light.source[i]! - neighbour.source[i]!));
-    expect(apart).toBeLessThanOrEqual(3); // no more than the surface's own grain
+    expect(apart).toBeLessThanOrEqual(3);
     expect(light.wide).toBeGreaterThan(500);
     expect({ light: [light.tight, light.sent], neighbour: [neighbour.tight, neighbour.sent] }).toEqual({ light: [true, 0], neighbour: [true, 0] });
   }, 60_000);

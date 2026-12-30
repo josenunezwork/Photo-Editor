@@ -1,8 +1,3 @@
-/**
- * Saves one more thing in every store of `everyStoreBreak.testing.ts` in a real browser, kills the browser with SIGKILL
- * and starts it again. Needs `npx vite --port <port>`. Prints, for each store, how often the thing was still there.
- * node scripts/kill-every-store.mjs <port> <empty profile folder> <rounds> <ms between the save and the kill>
- */
 import { execFileSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { chromium } from 'playwright';
@@ -14,12 +9,10 @@ const start = async () => {
   const page = context.pages()[0];
   await page.goto(`http://127.0.0.1:${port}/`);
   await page.waitForFunction(() => document.querySelector('#root')?.children.length, null, { timeout: 60_000 });
-  // The keeper listens once it has put back what the kill took; at most ten seconds, for a version without it.
   const back = await page.waitForFunction(() => !String(Storage.prototype.setItem).includes('[native code]'), null, { timeout: 10_000 }).then(() => page.evaluate(() => Math.round(performance.now())), () => null);
   return { context, page, back };
 };
 const processes = () => execFileSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).split('\n').filter(line => line.includes(`--user-data-dir=${profile}`));
-/** Kills the browser itself, as a crash does, and gives back how long its helper processes went on after it. */
 const kill = async context => {
   const pids = processes().filter(line => !line.includes('--type=')).map(line => Number(line.trim().split(/\s+/)[0]));
   if (!pids.length) throw new Error('The browser process was not found.');

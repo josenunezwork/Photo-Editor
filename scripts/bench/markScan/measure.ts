@@ -25,7 +25,6 @@ function rect(img: BrandMarkRaster, x0: number, y0: number, w: number, h: number
   }
 }
 
-/** Product on white with a floor shadow and a thin-stroke caption, at the requested size. */
 function syntheticPhoto(): BrandMarkRaster {
   const img: BrandMarkRaster = { width, height, rgba: new Uint8Array(width * height * 4).fill(255) };
   const u = Math.min(width, height) / 600;

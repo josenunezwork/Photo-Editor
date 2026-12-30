@@ -18,7 +18,6 @@ export interface ParsedProjectCliArgs {
   readonly timeoutSeconds?: string;
 }
 
-/** Parses `automation:project` CLI flags, naming bad/duplicate/missing flags and refusing held-out paths. */
 export function parseProjectCliArgs(argv: readonly string[]): ParsedProjectCliArgs | 'help' {
   if (argv.includes('--help') || argv.includes('-h')) return 'help';
   const options: Record<string, string> = {};
@@ -45,7 +44,6 @@ export function parseProjectCliArgs(argv: readonly string[]): ParsedProjectCliAr
   };
 }
 
-/** Paths exist only in this explicitly invoked Node adapter; the browser admits image bytes, never file authority. */
 export async function prepareProjectCliCommand(input: unknown) {
   if (!isRecord(input)) throw new Error('A project command must be a JSON object.');
   let command = input;
@@ -81,7 +79,6 @@ export async function prepareProjectCliCommand(input: unknown) {
   return parsed.command;
 }
 
-/** Pipeline callers may reuse their existing page. Results come from the bridge, never panel scraping. */
 export async function runProjectCliCommand(page: Page, input: unknown, outputDirectory: string) {
   const command = await prepareProjectCliCommand(input);
   const output = refuseHeldOutPath(resolve(refuseHeldOutPath(outputDirectory)));
@@ -241,7 +238,6 @@ export async function runProjectCliWithReceipt(page: Page, input: unknown, outpu
     if (!isRecord(result) || typeof result.projectId !== 'string' || typeof result.jobId !== 'string') {
       throw new Error('The saved look job receipt is missing its project or job ID.');
     }
-    // The standalone runner tab owns a lease. Let it finish before closing the browser.
     await waitForProjectLookJob(page, { projectId: result.projectId, jobId: result.jobId }, wait);
   }
 }

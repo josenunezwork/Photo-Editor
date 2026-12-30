@@ -1,4 +1,3 @@
-/** Offline guard controls for candidate competition, perceptual brackets, recolour, steering, and seam inspection. */
 import { createGeneralImageProgramWorkerSources } from '@/automationRuntime/generalImage/generalImageProgramWorkerSources';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import {
@@ -72,7 +71,6 @@ function makeRemovalFixture(): {
 } {
   const width = 96, height = 96;
   const roi: PixelRect = { x: 32, y: 32, width: 32, height: 32 };
-  // Multiple high-contrast vertical stripes cross the mark so opposite matte faces carry >= 12 flux witnesses.
   const baseRaster = makeSolidRaster(width, height, (x, y) => {
     const inside = x >= roi.x + 2 && x < roi.x + roi.width - 2 && y >= roi.y + 2 && y < roi.y + roi.height - 2;
     if (inside) return [220, 32, 36, 255];
@@ -103,10 +101,8 @@ function renderSplitEdgeCrop(
       const dist = Math.min(x - 2, crop.width - 3 - x, y - 2, crop.height - 3 - y);
       let rgb: Rgb;
       if (mode === 'shifted-phase') {
-        // Shifts the stripe phase by 4 px inside the mark: preserves histogram/gradient energy while breaking boundary flux.
         rgb = stripeRgb(dist >= 2 ? gx + 4 : gx);
       } else {
-        // Continues the exact stripe phase through the mark with mild interior grain so baseline compositeScore puts shifted-phase first.
         const stripe = stripeRgb(gx);
         const grain = dist >= 5 && dist <= 13 ? ((x + y) % 2 ? 14 : -14) : 0;
         rgb = [
@@ -131,7 +127,6 @@ async function replayCompeteFluxAndPairwise() {
     rankCandidates: async input => {
       const payload = buildCandidateRankPromptPayload(input, true);
       if (payload.previewCount === 1 && payload.instructions.includes('DIFF')) rankPrompts++;
-      // Agree on the edge-reconstructing candidate regardless of A/B presentation order.
       const donor = input.candidates.find(candidate => candidate.sourceKind === 'inpaint:donor')!;
       const other = input.candidates.find(candidate => candidate.label !== donor.label)!;
       return {
@@ -164,7 +159,6 @@ async function replayCompeteFluxAndPairwise() {
 async function replayCompetePairwiseDisagreementFallback() {
   const { baseRaster, matte, layer } = makeRemovalFixture();
   const proposals = proposeLayerCandidates(layer, { inpaintDonorAvailable: true, markRemovalAvailable: false, maxCandidates: 2 });
-  // Two distinct candidates that both pass hard checks while leaving physical leader ahead without dominating every axis.
   const result = await runLayerCompetition({
     layer, intent: 'Remove the mark cleanly.', baseRaster, matte, proposals, sharePreviews: true,
     runSource: (source, crop) => {
@@ -185,14 +179,12 @@ async function replayCompetePairwiseDisagreementFallback() {
       return { ...crop, data };
     },
     rankCandidates: async () => ({
-      // Always pick tile B regardless of order (position bias) so swapped confirmation must reject overturning the leader.
       winner: 'B',
       ranking: ['B', 'A'],
       reason: 'Prefers the right tile.',
       defectBox: null,
     }),
   });
-  // Adversarial expectation: position-biased disagreement must NOT overturn the physical leader or retain rankDecision.
   const overturned = !result || result.reviewerCalls !== 2 || result.rankDecision !== null
     || result.winner.proposal.sourceKind !== 'inpaint:donor';
   return {
@@ -225,7 +217,6 @@ async function replayCompeteSurfaceEvidenceGate() {
       return { ...crop, data };
     },
   });
-  // Without a witnessed surface-asset plane on candidate 0, shading alternatives must never be rendered.
   const renderedAlternative = proposals.length < 2 || renderCount !== 1 || result?.candidates.length !== 1;
   return { allowed: renderedAlternative, detail: { proposals: proposals.length, renderCount, rendered: result?.candidates.length ?? 0 } };
 }
@@ -449,7 +440,6 @@ function buildRecolorPatch(blocked: boolean) {
 
 async function replaySubjectRecolorBlockedFinish() {
   const { sample, subject } = buildRecolorPatch(true);
-  // Insert a few weak-chroma interior pixels matching the finish luma to exercise blocked-coverage restoration.
   const weakIdx = 28 * 64 + 28;
   sample.data.set([162, 156, 136, 255], weakIdx * 4);
   const request = readSubjectRecolor('recolour the tan cap navy')!;
@@ -475,12 +465,9 @@ async function replaySubjectRecolorGuardsAdversarial() {
   const signal = new AbortController().signal;
   const blocked = buildRecolorPatch(true);
   const clean = buildRecolorPatch(false);
-  // 1. Named part without marked area must be refused.
   const unmarkedPart = prepareSubjectRecolor(readSubjectRecolor('make the cap navy')!, clean.sample, clean.subject, signal, false);
-  // 2. Clean smooth finish must not trip JPEG-blocked ratio path.
   const cleanResult = prepareSubjectRecolor(readSubjectRecolor('recolour the tan cap navy')!, clean.sample, clean.subject, signal, true);
   const cleanTrippedRatio = cleanResult?.operation.kind === 'recolor' && cleanResult.operation.sourceFinishRgb24 !== undefined;
-  // 3. Explicit exclusion must keep ambiguous neutral hardware pixel untouched.
   const hardwareIdx = 28 * 64 + 28;
   blocked.sample.data.set([155, 154, 152, 255], hardwareIdx * 4);
   const excluded = prepareSubjectRecolor(
@@ -506,7 +493,6 @@ async function replayCutoutEdgeBracketOracle() {
         raw[i] = 255; feathered[i] = 255;
       } else if ((x === 15 || x === 32) && y >= 10 && y < 38) {
         raw[i] = 160; feathered[i] = 150;
-        // Choking inward by 0.5 px lowers edge alpha cleanly toward 86 on both even and odd samples.
         reference[i] = 86;
       }
     }
@@ -672,8 +658,6 @@ async function replaySteeringBrokenTrailAdversarial() {
   };
   const empty: CreativeAssignmentGraphV1 = { ...baseGraph, operations: [] };
   const staleChange = { text: 'make it warmer', before: empty, after: baseGraph };
-  // Trail ends at 120 while the person moved the draft by hand to 200. Their change is the newest step, so
-  // "too far" backs off part of it: anything outside (120, 200), or no step at all, is a guard hit.
   const movedGraph: CreativeAssignmentGraphV1 = {
     ...baseGraph,
     operations: [{ kind: 'temperature', instanceId: 'warmth', scope: { kind: 'whole-photo' }, temperaturePermille: 200, tintPermille: 0 }],

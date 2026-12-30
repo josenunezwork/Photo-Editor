@@ -10,7 +10,6 @@ export interface LookMetrics {
 export type CastDirection = 'warm' | 'cool' | null;
 export type ClippingDirection = 'both' | 'high' | 'low' | null;
 export interface MeasureLookOptions { expectedCast?: CastDirection; expectedClipping?: ClippingDirection }
-/** Classifies requests that explicitly ask for warm or cool colour shifts so intended toning is not counted as an accidental cast. */
 export function expectedCastDirection(request: string): CastDirection {
   const s = request.trim().toLowerCase();
   const warm = /\b(?:warmer|warm|golden[\s-]*hour|sunset[\s-]*glow|autumn|sepia|vintage|retro)\b/u.test(s);
@@ -19,7 +18,6 @@ export function expectedCastDirection(request: string): CastDirection {
   if (cool && !warm) return 'cool';
   return null;
 }
-/** Classifies requests that explicitly ask for stark contrast, darkened shadows or blown highlights so intended extremes are not counted as clipping damage. */
 export function expectedClippingDirection(request: string): ClippingDirection {
   const s = request.trim().toLowerCase();
   if (/\btoo\s+(?:dark|bright|contrasty)\b/u.test(s)) return null;
@@ -35,7 +33,6 @@ function circularAngleDiff(a: number, b: number): number {
   const diff = Math.abs(a - b) % 360;
   return Math.min(diff, 360 - diff);
 }
-/** Hue has no direction on grey; measure the mean cast vector on source-neutral border pixels. */
 export function measureLook(before: PixelImage, after: PixelImage, options?: MeasureLookOptions): LookMetrics {
   if (before.width !== after.width || before.height !== after.height || before.data.length !== after.data.length
     || before.data.length !== before.width * before.height * 4 || !before.width || !before.height) throw Error('Images must have matching nonempty RGBA dimensions');

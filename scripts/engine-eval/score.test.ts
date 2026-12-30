@@ -134,7 +134,6 @@ it('keeps held-out writes and shared ledgers in private real directories', async
     await mkdir(child, { mode: 0o700 });
     expect((await lstat(join(scratch, '.git'))).mode & 0o777).toBe(0o700);
     expect(execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: child, encoding: 'utf8' }).trim()).toBe(scratch);
-    // Repeated calls on resume keep the isolated Git root private without failing.
     await preparePrivateEvalScratch(scratch);
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -421,7 +420,6 @@ it('withholds a win or loss verdict when the paired difference is below the dete
     const { comparison, formatted } = verdictFor(subMde.map(delta => sign * delta));
     const { difference, interval, detectableDifference } = comparison.allRequests!;
     expect(difference).toBeCloseTo(sign * 0.15);
-    // The bootstrap interval excludes zero, so the interval alone would have called this a result.
     expect(sign > 0 ? interval![0] > 0 : interval![1] < 0).toBe(true);
     expect(detectableDifference).toBeCloseTo(0.2075, 3);
     expect(formatted).toContain('**Verdict** Below MDE: do not call a win or loss.');
@@ -534,7 +532,6 @@ it('supports informational --frontier-lite under protocol 5-neon and rejects inv
   expect(() => parseCliArgs([...base, '--only', 'H09', '--split', 'heldout'])).toThrow();
   expect(() => parseCliArgs([...base, '--only', 'H09', '--repeats', '2'])).toThrow();
   expect(() => parseCliArgs([...base.filter(arg => arg !== '--frontier-lite'), '--only', 'H09'])).toThrow();
-  // Official non-frontier-lite registered scores still refuse --image-provider none.
   expect(() => parseCliArgs(noImage.filter(arg => arg !== '--frontier-lite'))).toThrow();
   expect(buildManagedEngineArgs({ ...parsedNoImage, computeSlots: undefined })).toEqual(
     expect.arrayContaining(['--image-provider', 'none']),

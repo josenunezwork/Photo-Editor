@@ -12,7 +12,6 @@ const image = 'sha256:' + 'a'.repeat(64);
 const input = (taskId: string, program = 'def edit(images, context): pass') => ({ version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 0, program,
   assets: [{ id: 'source', role: 'source' as const, name: 'Photo', width: 1, height: 1, rgbaBase64: 'AAAAAA==' }] });
 
-/** A Docker CLI stand-in that runs framed containers and records which container served each frame. */
 function fakeDocker(options: { memTotal?: number } = {}) {
   const calls: string[][] = [];
   const served: string[] = [];
@@ -84,7 +83,6 @@ describe('standby layer-source container', () => {
   it('serves the next task\'s first frame from a never-used container and never re-leases a used one', async () => {
     const fake = fakeDocker();
     const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, layerSourceStandby: true });
-    // The standby started at initialisation serves task a; its replacement starts when a's session ends.
     await frame(runner, 'a');
     await settle();
     expect(runner.standbyStats()).toMatchObject({ ready: true, started: 2, leased: 1 });
@@ -92,12 +90,10 @@ describe('standby layer-source container', () => {
     expect(fake.served).toEqual([first]);
     expect(fake.creates()).toHaveLength(2);
     await frame(runner, 'b');
-    // Task b's first frame ran in the standby, not in task a's parked container, and with no new create on its path.
     expect(fake.served).toEqual([first, standby]);
     await settle();
     expect(runner.standbyStats()).toMatchObject({ ready: true, started: 3, leased: 2 });
     const replacement = fake.createdIds()[2];
-    // Each task keeps its own container; the replacement standby has served nothing.
     await frame(runner, 'a');
     await frame(runner, 'b');
     expect(fake.served).toEqual([first, standby, first, standby]);
@@ -109,7 +105,6 @@ describe('standby layer-source container', () => {
   });
 
   it('creates the standby with exactly the cold container\'s confinement, without a request id, and verifies it', async () => {
-    // The standby now starts at initialisation, so the cold container comes from the same daemon with the standby off.
     const coldFake = fakeDocker();
     const coldRunner = new GeneralImageDockerRunner({ spawn: coldFake.spawn });
     await withWorkerRequestReceipt(workerRequestId('e1111111-1111-4111-8111-111111111111'), async () => { await frame(coldRunner, 'a'); await settle(); }, () => 200);
@@ -136,7 +131,6 @@ describe('standby layer-source container', () => {
     const fake = fakeDocker();
     const runner = new GeneralImageDockerRunner({ spawn: fake.spawn, layerSourceStandby: true });
     await frame(runner, 'a');
-    // The standby start is in flight here: create was issued in the same turn as the cold greeting.
     await runner.drain();
     await settle();
     expect(fake.containers.size).toBe(0);
@@ -148,5 +142,3 @@ describe('standby layer-source container', () => {
     expect(fake.containers.size).toBe(0);
   });
 });
-
-// Real Docker: the isolation and teardown claims only mean something against the real daemon and bootstrap.

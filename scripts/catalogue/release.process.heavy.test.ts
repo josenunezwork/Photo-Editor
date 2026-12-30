@@ -8,7 +8,6 @@ async function cli(args: string[]) {
   return promisify(execFile)(process.execPath, ['node_modules/vite-node/vite-node.mjs', 'scripts/catalogue/releaseCli.ts', ...args], { timeout: 90_000 })
     .then(result => ({ ...result, code: 0 }), (error: { code: number; stdout: string; stderr: string }) => error);
 }
-// A null exit code means the child was killed (the 90 s timeout, or a signal), not that it chose an exit code; say which.
 const why = (run: { code: number | null; stderr: string; signal?: string | null; killed?: boolean }) =>
   `signal=${run.signal ?? 'none'} killed=${run.killed ?? false}\n${run.stderr}`;
 

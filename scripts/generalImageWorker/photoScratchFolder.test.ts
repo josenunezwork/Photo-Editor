@@ -59,7 +59,6 @@ describe('photo scratch folders', () => {
     expect(await Promise.all([liveOld, liveFresh, otherProgram, untagged, badPid].map(gone))).toEqual([false, false, false, false, false]);
     expect(await gone(join(otherProgram, 'image-01.png'))).toBe(false);
     expect(await gone(join(liveOld, 'image-01.png'))).toBe(false);
-    // Double-check live PID did not get confused by a dead PID reuse check
     expect(basename(liveFresh)).toContain(`-${livePid}-`);
   });
 });

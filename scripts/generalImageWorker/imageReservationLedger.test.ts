@@ -94,12 +94,10 @@ import { GENERAL_IMAGE_SEND_CARD_COPY } from '@/ui/automation/agentRun/generalIm
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { createGeneralImageWorkerService, type GeneralImageWorkerService } from './service';
 
-/** Counts every change to the disk; from number `crashAt` on they all fail, as if the engine had died there. */
 const disk = vi.hoisted(() => ({ writes: 0, crashAt: Infinity, noMarkers: false, onLocked: null as null | (() => Promise<void>) }));
 vi.mock('node:fs/promises', async importOriginal => {
   const real = await importOriginal<typeof import('node:fs/promises')>();
   const guarded = Object.fromEntries((['writeFile', 'rename', 'symlink', 'mkdir', 'unlink'] as const).map(name => [name, async (...args: never[]) => {
-    // Leftover lock files are removed first thing once the lock is held.
     if (name === 'unlink' && String(args[0]).endsWith('.lock') && disk.onLocked) {
       const change = disk.onLocked;
       disk.onLocked = null;
@@ -123,7 +121,6 @@ async function closeServer(server: Server): Promise<void> {
 }
 
 async function startMinimalWorkerService(ledgerPath: string): Promise<{ service: GeneralImageWorkerService; port: number; origin: string; token: string }> {
-  // Below the ports macOS and Linux hand out, so no other program is given it while the service waits for the lock.
   let probe: Server | null = null;
   while (!probe) probe = await listenOn(20_000 + Math.floor(Math.random() * 12_000)).catch(() => null);
   const port = (probe.address() as AddressInfo).port;
@@ -168,14 +165,12 @@ async function startMinimalWorkerService(ledgerPath: string): Promise<{ service:
   return { service, port, origin, token };
 }
 
-/** Raises caps the way the app does: ask, then send the confirmation back with the same amounts. */
 async function raiseSpendCaps(ledger: ImageReservationLedger, caps: Parameters<ImageReservationLedger['setSpendCaps']>[0]): Promise<void> {
   const asked = await ledger.setSpendCaps(caps);
   if (asked?.code !== 'confirmation-required') throw new Error('Expected the raise to need a confirmation.');
   expect(await ledger.setSpendCaps(caps, asked.confirmation)).toBeNull();
 }
 
-/** Whether no other program holds a lock port of these records. */
 async function lockPortsFree(folder: string, files: readonly string[]): Promise<boolean> {
   const real = await resolveSpendLedgerRealPath(folder);
   const locks = await Promise.all(files.map(file => acquireLoopbackLock(join(real, file))));
@@ -183,7 +178,6 @@ async function lockPortsFree(folder: string, files: readonly string[]): Promise<
   return locks.every(lock => lock !== null);
 }
 
-/** A temporary folder for these records, skipping any whose lock port some other program holds. */
 async function recordFolder(prefix: string, ...files: string[]): Promise<string> {
   for (;;) {
     const folder = await mkdtemp(join(tmpdir(), prefix));
@@ -206,7 +200,6 @@ async function listenOn(port: number): Promise<Server> {
   return server;
 }
 
-/** Starts a separate process and resolves with its first line of output. */
 async function startEngine(args: readonly string[]): Promise<{ child: ChildProcess; state: string }> {
   const child = spawn(process.execPath, args, { stdio: ['ignore', 'pipe', 'inherit'] });
   engines.push(child);
@@ -221,7 +214,6 @@ async function kill(child: ChildProcess): Promise<void> {
   await exited;
 }
 
-/** This version's ledger as a separate process: opens the record, tries one hold, then stays open. */
 async function engineScript(folder: string): Promise<string> {
   const outfile = join(folder, 'engine.mjs');
   await build({
@@ -239,7 +231,7 @@ async function engineScript(folder: string): Promise<string> {
   return outfile;
 }
 
-/** The lock as engines before 2026-12-22 take it. Frozen: this must not follow later changes to the ledger. */
+// Frozen snapshot of the legacy engine lock behavior; do not update it to follow later ledger changes.
 const OLDER_ENGINE = `
   const port = 49152 + require('node:crypto').createHash('sha256').update(process.argv[1]).digest().readUInt32BE(0) % 16384;
   const server = require('node:net').createServer(socket => socket.destroy());
@@ -380,7 +372,6 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
       const beforeLowering = await ask(ledger);
       expect(await ledger.setSpendCaps(three)).toBeNull();
       expect(await ledger.setSpendCaps(twenty, beforeLowering)).toEqual(refused);
-      // Back to the first amounts: the old answer must still not count.
       await raiseSpendCaps(ledger, five);
       expect(await ledger.setSpendCaps(twenty, beforeLowering)).toEqual(refused);
       const older = await ask(ledger);
@@ -430,13 +421,11 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
       expect(await ledger.setSpendCaps({ ...lowered, dailyMicros: 20_000_000 })).toBeNull();
       const raw = await readFile(path, 'utf8');
       await ledger.close();
-      // Damaged on disk before a restart: only the text of the file still knows the caps.
       await writeFile(path, raw.slice(0, -1));
       const damaged = await openTracked(path);
       expect(damaged.health()).toBe('unreadable');
       expect((await damaged.resetUnreadable()).ok).toBe(true);
       expect(damaged.spendCaps()).toEqual(lowered);
-      // Deleted while the engine runs: only the running engine still knows them.
       await unlink(path);
       expect(await damaged.setSpendCaps(five)).toEqual({ code: 'spend-caps-unavailable' });
       expect((await damaged.resetUnreadable()).ok).toBe(true);
@@ -463,7 +452,6 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
   it('enforces allowance - settled - held - unconfirmed per assignment and refuses mismatched start allowances', async () => {
     const ledger = createInMemoryImageReservationLedger();
     expect((await ledger.checkOrCreateAssignment('asg-1', 2_000_000)).ok).toBe(true);
-    // Start request with a different allowance (higher or lower) must be refused with a snapshot refresh.
     const raised = await ledger.checkOrCreateAssignment('asg-1', 10_000_000);
     expect(raised.ok).toBe(false);
     expect(raised.snapshot?.allowanceMicros).toBe(2_000_000);
@@ -471,7 +459,6 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     expect(lowered.ok).toBe(false);
     expect(lowered.snapshot?.allowanceMicros).toBe(2_000_000);
 
-    // Hold $1.50 for task 1
     expect(await ledger.reserve({ reservationId: 'res-1', assignmentId: 'asg-1', taskId: 'task-1', reservedMicros: 1_500_000 })).toBe(true);
     expect(ledger.assignmentSnapshot('asg-1')).toMatchObject({
       allowanceMicros: 2_000_000,
@@ -481,10 +468,8 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
       remainingMicros: 500_000,
     });
 
-    // While res-1 is open, a second $1.50 hold on task-2 under the SAME assignment MUST be refused.
     expect(await ledger.reserve({ reservationId: 'res-2', assignmentId: 'asg-1', taskId: 'task-2', reservedMicros: 1_500_000 })).toBe(false);
 
-    // Even if res-1 becomes unconfirmed, the $1.50 stays counted and blocks task-2.
     expect(await ledger.markUnconfirmed('res-1')).toBe(true);
     expect(ledger.assignmentSnapshot('asg-1')).toMatchObject({
       settledMicros: 0,
@@ -494,7 +479,6 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     });
     expect(await ledger.reserve({ reservationId: 'res-2', assignmentId: 'asg-1', taskId: 'task-2', reservedMicros: 1_500_000 })).toBe(false);
 
-    // A late receipt settles an unconfirmed hold at actual usage ($0.047) and frees the remainder.
     const settled = await ledger.settle('res-1', { chargedMicros: 47_000, costStatus: 'actual', estimated: false });
     expect(settled).toMatchObject({ status: 'settled', chargedMicros: 47_000 });
     expect(ledger.assignmentSnapshot('asg-1')).toMatchObject({
@@ -510,7 +494,6 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     tempDir = await recordFolder('gimpshop-ledger-restart-', 'image-reservations.json');
     const filePath = join(tempDir, 'image-reservations.json');
 
-    // First worker process holds $1.50 and shuts down without settling.
     const first = await openTracked(filePath);
     expect(first.health()).toBe('ready');
     expect((await first.checkOrCreateAssignment('asg-restart', 2_000_000)).ok).toBe(true);
@@ -518,7 +501,6 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     await first.markAllHeldUnconfirmed();
     await first.close();
 
-    // Second worker process restarts from the same ledger file: hold stays counted as unconfirmed.
     const second = await openTracked(filePath);
     expect(second.health()).toBe('ready');
     expect(second.allUnconfirmed()).toEqual([
@@ -526,16 +508,13 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     ]);
     expect(await second.reserve({ reservationId: 'res-next', assignmentId: 'asg-restart', taskId: 'task-2', reservedMicros: 1_500_000 })).toBe(false);
 
-    // Mismatched assignmentId MUST be refused.
     expect(await second.clearUnconfirmed('wrong-asg', 'res-open')).toBe(false);
     expect(second.allUnconfirmed()).toHaveLength(1);
 
-    // Exact assignmentId + reservationId clears the unconfirmed hold.
     expect(await second.clearUnconfirmed('asg-restart', 'res-open')).toBe(true);
     expect(second.allUnconfirmed()).toEqual([]);
     expect(second.assignmentSnapshot('asg-restart').remainingMicros).toBe(2_000_000);
 
-    // Ruling 5: a hold cleared by the person and later receipted is settled at the receipt (clear never erases a real charge).
     const lateSettled = await second.settle('res-open', { chargedMicros: 1_300_000, costStatus: 'actual', estimated: false });
     expect(lateSettled).toMatchObject({ status: 'settled', chargedMicros: 1_300_000, settledAfterClear: true });
     expect(second.assignmentSnapshot('asg-restart')).toMatchObject({
@@ -549,7 +528,6 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     tempDir = await recordFolder('gimpshop-ledger-corrupt-', 'image-reservations.json');
     const filePath = join(tempDir, 'image-reservations.json');
 
-    // First-ever run creates marker and starts at zero.
     const initial = await openTracked(filePath);
     expect(initial.health()).toBe('ready');
     await access(`${filePath}.initialized`);
@@ -559,17 +537,14 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     const intactRaw = await readFile(filePath, 'utf8');
     await initial.close();
 
-    // Case A: Truncated JSON
     await writeFile(filePath, intactRaw.slice(0, Math.floor(intactRaw.length / 2)), 'utf8');
     const truncated = await openTracked(filePath);
     expect(truncated.health()).toBe('unreadable');
     expect(truncated.healthMessage()).toBe(SPEND_LEDGER_UNREADABLE_MESSAGE);
     expect(await truncated.reserve({ reservationId: 'res-2', assignmentId: 'asg-1', taskId: 't-2', reservedMicros: 1_500_000 })).toBe(false);
-    // Must not move or alter the unreadable file on its own.
     expect(await readFile(filePath, 'utf8')).toBe(intactRaw.slice(0, Math.floor(intactRaw.length / 2)));
     await truncated.close();
 
-    // Case B: Missing required field (chargedMicros) on settled record
     const parsed = JSON.parse(intactRaw) as { version: number; assignments: unknown[]; records: Record<string, unknown>[] };
     delete parsed.records[0]!.chargedMicros;
     await writeFile(filePath, JSON.stringify(parsed), 'utf8');
@@ -578,7 +553,6 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     expect(await missingField.reserve({ reservationId: 'res-3', assignmentId: 'asg-1', taskId: 't-3', reservedMicros: 1_500_000 })).toBe(false);
     await missingField.close();
 
-    // Case C: Unknown version
     const wrongVersion = JSON.parse(intactRaw) as { version: number };
     wrongVersion.version = 99;
     await writeFile(filePath, JSON.stringify(wrongVersion), 'utf8');
@@ -586,7 +560,6 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     expect(badVersion.health()).toBe('unreadable');
     expect(await badVersion.reserve({ reservationId: 'res-4', assignmentId: 'asg-1', taskId: 't-4', reservedMicros: 1_500_000 })).toBe(false);
 
-    // Explicit reset renames the unreadable file aside (kept!), sets priorSpendUnknown, and re-enables the ledger.
     const reset = await badVersion.resetUnreadable();
     expect(reset.ok).toBe(true);
     expect(reset.priorSpendUnknown).toBe(true);
@@ -597,14 +570,12 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     expect(badVersion.priorSpendUnknown()).toBe(true);
     await badVersion.close();
 
-    // Case D: Missing-but-expected (ledger deleted while .initialized marker exists)
     await unlink(filePath);
     const missingFile = await openTracked(filePath);
     expect(missingFile.health()).toBe('unreadable');
     expect(await missingFile.reserve({ reservationId: 'res-5', assignmentId: 'asg-1', taskId: 't-5', reservedMicros: 1_500_000 })).toBe(false);
     await missingFile.close();
 
-    // Case E: Released record carrying a charge -> unreadable (fail closed).
     const releasedWithCharge = JSON.parse(intactRaw) as { version: number; assignments: unknown[]; records: Record<string, unknown>[] };
     releasedWithCharge.records[0]!.status = 'released';
     await writeFile(filePath, JSON.stringify(releasedWithCharge), 'utf8');
@@ -613,7 +584,6 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     expect(await badReleased.reserve({ reservationId: 'res-6', assignmentId: 'asg-1', taskId: 't-6', reservedMicros: 1_500_000 })).toBe(false);
     await badReleased.close();
 
-    // Case F: Settled record missing costStatus -> unreadable (fail closed).
     const settledMissingCostStatus = JSON.parse(intactRaw) as { version: number; assignments: unknown[]; records: Record<string, unknown>[] };
     delete settledMissingCostStatus.records[0]!.costStatus;
     await writeFile(filePath, JSON.stringify(settledMissingCostStatus), 'utf8');
@@ -622,7 +592,6 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     expect(await badSettled.reserve({ reservationId: 'res-7', assignmentId: 'asg-1', taskId: 't-7', reservedMicros: 1_500_000 })).toBe(false);
     await badSettled.close();
 
-    // Case G: Record naming an assignmentId absent from assignments -> unreadable (fail closed).
     const orphanAssignment = JSON.parse(intactRaw) as { version: number; assignments: unknown[]; records: Record<string, unknown>[] };
     orphanAssignment.records[0]!.assignmentId = 'asg-missing';
     await writeFile(filePath, JSON.stringify(orphanAssignment), 'utf8');
@@ -642,18 +611,15 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     expect(port).toBeLessThanOrEqual(65_535);
     expect(deriveSpendLedgerLockPort(realPath)).toBe(port);
 
-    // Plant an empty leftover lock file and a leftover .recover file from the old scheme.
     await writeFile(`${filePath}.lock`, '', 'utf8');
     await writeFile(`${filePath}.lock.recover`, '{}', 'utf8');
 
     const writer1 = await openTracked(filePath);
     expect(writer1.health()).toBe('ready');
-    // Leftover lock files were ignored and removed; no lock file exists under the new scheme.
     const filesAfterOpen = await readdir(tempDir);
     expect(filesAfterOpen.some(name => name.endsWith('.lock') || name.endsWith('.lock.recover'))).toBe(false);
     await writer1.checkOrCreateAssignment('asg-lock', 2_000_000);
 
-    // Second worker on the same ledger path MUST open locked with the exact message and refuse paid calls.
     const writer2 = await openTracked(filePath);
     expect(writer2.health()).toBe('locked');
     expect(writer2.healthMessage()).toBe('The spending record is in use or its lock port is taken by another program.');
@@ -661,7 +627,6 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     expect(await writer2.reserve({ reservationId: 'res-w2', assignmentId: 'asg-lock', taskId: 't-2', reservedMicros: 1_500_000 })).toBe(false);
     expect(await writer1.reserve({ reservationId: 'res-w1', assignmentId: 'asg-lock', taskId: 't-1', reservedMicros: 1_500_000 })).toBe(true);
 
-    // Closing writer1 releases the loopback port; writer2 stays locked until explicit retryLock().
     await writer1.close();
     expect(writer2.health()).toBe('locked');
     expect(await writer2.retryLock()).toBe('ready');
@@ -676,7 +641,6 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     const realPath = await resolveSpendLedgerRealPath(filePath);
     const port = deriveSpendLedgerLockPort(realPath);
 
-    // Bind a foreign listener on the exact derived port.
     const foreign = createServer();
     openServers.push(foreign);
     await new Promise<void>((resolveListen, rejectListen) => {
@@ -692,7 +656,6 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     expect(locked.healthMessage()).toBe('The spending record is in use or its lock port is taken by another program.');
     expect(await locked.checkOrCreateAssignment('asg-foreign', 2_000_000)).toMatchObject({ ok: false, reason: 'ledger-locked' });
     expect(await locked.reserve({ reservationId: 'res-f1', assignmentId: 'asg-foreign', taskId: 't-1', reservedMicros: 1_500_000 })).toBe(false);
-    // Must not have created the ledger file or initialization marker while locked.
     expect(await readdir(tempDir)).toEqual([]);
   });
 
@@ -707,7 +670,6 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     expect(ledger.health()).toBe('ready');
     await ledger.close();
 
-    // The same for a turn that finds the record locked, and turns arriving together share the wait.
     foreign = await listenOn(port);
     const waiting = await openTracked(filePath);
     expect(waiting.health()).toBe('locked');
@@ -786,20 +748,6 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     expect((await openTracked(filePath)).health()).toBe('ready');
   });
 
-  /**
-   * What each state must do. `reads`: what every reader and a new engine say. `lost`: what they say once whatever stood at
-   * the path is gone. `reset`: what asking for a new record does; it changes nothing but the entry at the record's own path.
-   *
-   * record                                   | marker  | reads      | lost       | reset
-   * absent                                   | absent  | first run  | first run  | not offered
-   * absent                                   | present | unreadable | unreadable | new record, history unknown
-   * good, version 1, link to a good one      | any     | its spend  | unreadable | not offered
-   * damaged, link to a damaged one, to       | any     | unreadable | unreadable | new record, history unknown
-   *   nothing, to a folder, in a circle      |         |            |            |
-   * folder, no permission                    | any     | unreadable | unreadable | refused: says what to move
-   * inside a lost folder link                | none    | unreadable | (the marker is gone with the folder) | refused: says what to bring back
-   * Present is good or damaged alike: only that it exists counts. A crash at any write leaves one of these states.
-   */
   describe('every state of the record on disk', () => {
     const lowered = { sessionMicros: 1_000_000, dailyMicros: 2_000_000 };
     const spent = JSON.stringify({
@@ -829,7 +777,6 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     let made = 0;
     const setUp = async (row: Row, marker: string | null) => {
       tempDir ??= await mkdtemp(join(tmpdir(), 'gimpshop-ledger-states-'));
-      // Hundreds of records mean hundreds of lock ports: skip a folder whose port some other program holds.
       let base: string;
       do base = join(tempDir, String(made++));
       while (!await lockPortsFree(base, ['state/image-reservations.json', 'kept.json']));
@@ -841,14 +788,12 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
       if (marker !== null) await writeFile(`${path}.initialized`, marker);
       return { state, path };
     };
-    /** Everything under a folder by name: a link's target, a file's text. */
     const everything = async (folder: string): Promise<Record<string, string>> => Object.fromEntries((await Promise.all((await readdir(folder)).map(async name => {
       const at = join(folder, name);
       const info = await lstat(at);
       if (info.isSymbolicLink()) return [[at, `-> ${await readlink(at)}`]];
       return info.isDirectory() ? [[at, 'folder'], ...Object.entries(await everything(at))] : [[at, await readFile(at, 'utf8').catch(() => 'closed')]];
     }))).flat() as [string, string][]);
-    /** One answer from all three readers, which must agree. */
     const readAll = async (state: string, path: string) => {
       const file = await readSpendLedgerFile(path);
       const records = await readSpendRecords(state, { receipts: false });
@@ -900,7 +845,6 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
       const lost = reads === 'missing' ? 'missing' : 'unreadable';
       const expected = reads === 'ready' ? { state: 'ready', spent: 5_000_000, unknown: false } : { state: reads };
 
-      // Seen by a reader only, then lost.
       const read = await setUp(row, text);
       expect(await readAll(read.state, read.path)).toEqual(expected);
       if (!row.folderLost) {
@@ -908,7 +852,6 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
         expect(await readAll(read.state, read.path)).toEqual({ state: lost });
       }
 
-      // Seen by an engine only, then lost, then started again.
       const opened = await setUp(row, text);
       const engine = await openTracked(opened.path);
       expect(engine.health()).toBe(reads === 'unreadable' ? 'unreadable' : 'ready');
@@ -921,11 +864,9 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
         await startsNewRecord(opened.state, opened.path);
       }
 
-      // Started again as it is; the new record is guarded like any other.
       const reset = await setUp(row, text);
       const kept = join(reset.state, '..', 'kept.json');
       if (reads === 'ready' && await lstat(kept).catch(() => null)) {
-        // A link's target lost after an engine opened it: unreadable by the link and by its own path.
         const linked = await setUp(row, text);
         await (await openTracked(linked.path)).close();
         await unlink(join(linked.state, '..', 'kept.json'));
@@ -973,7 +914,6 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
           expect(await first.ensureAssignment('b', 1)).toBe(false);
         } else await first.close();
         const engines = name === 'opened before' ? [first, await openTracked(path)] : [await openTracked(path), await openTracked(path)];
-        // Holding the lock as unreadable already keeps the second engine out of a damaged record.
         const started = await Promise.all(engines.map(engine => engine.resetUnreadable()));
         expect(started.filter(result => result.ok)).toHaveLength(1);
         const winner = engines[started.findIndex(result => result.ok)]!;
@@ -987,7 +927,6 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
       }));
     });
 
-    /** What changes under an engine that is already open or opening. */
     const raised = spent.replace(JSON.stringify(lowered), JSON.stringify({ sessionMicros: 5_000_000, dailyMicros: 9_000_000 }));
     const moments: Record<string, (path: string, kept: string) => Promise<unknown>> = {
       'the record and its marker go, then a crash': async path => {
@@ -1050,7 +989,6 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
         await engine.close();
         for (const old of [spent.slice(0, -1), spent, version1, null]) {
           await (old === null ? rm(path) : writeFile(path, old));
-          // A damaged record is only refused, so the engine may start without the marker.
           if (old === spent.slice(0, -1)) expect((await openTracked(path)).health()).toBe('unreadable');
           else await expect(openTracked(path)).rejects.toThrow('no marker');
           if (old === null) expect(await readSpendLedgerFile(path)).toMatchObject({ state: 'ready', calls: [] });
@@ -1218,7 +1156,6 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     expect(service.spendLedgerSnapshot?.('asg-aborted').allowanceMicros).toBe(0);
     expect(await readdir(tempDir)).toEqual([]);
 
-    // Two callers share one wait: cancelling one stops it immediately without cancelling the other.
     const sharedPath = join(tempDir, 'shared-reservations.json');
     const sharedPort = deriveSpendLedgerLockPort(await resolveSpendLedgerRealPath(sharedPath));
     const sharedHolder = await listenOn(sharedPort);
@@ -1272,14 +1209,11 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
       { reservationId: 'opt-3', reservedMicros: 1_500_000 },
     ])).toBe(true);
 
-    // Running call settles with overage: $2.100001 settled + $4.50 held = $6.600001 > $6.00.
     await ledger.settle('res-run', { chargedMicros: 2_100_001, costStatus: 'actual', estimated: false });
 
-    // Option 1 no longer fits ($6.600001 > $6.00) -> refused and released as notSent!
     expect(await ledger.admitForDispatch('opt-1')).toBe(false);
     expect(ledger.get('opt-1')?.status).toBe('released');
 
-    // Now $2.100001 + $3.00 = $5.100001 <= $6.00 -> options 2 and 3 fit and dispatch.
     expect(await ledger.admitForDispatch('opt-2')).toBe(true);
     expect(await ledger.admitForDispatch('opt-3')).toBe(true);
     expect(ledger.assignmentSnapshot('asg-over-queue')).toMatchObject({
@@ -1297,20 +1231,16 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     const first = await ledger.settle('res-1', { chargedMicros: 1_300_000, costStatus: 'actual', estimated: false });
     expect(first).toMatchObject({ chargedMicros: 1_300_000 });
 
-    // Identical duplicate is a no-op (no conflict recorded).
     const dup = await ledger.settle('res-1', { chargedMicros: 1_300_000, costStatus: 'actual', estimated: false });
     expect(dup?.conflictCount).toBeUndefined();
     expect(dup?.chargedMicros).toBe(1_300_000);
 
-    // Different smaller receipt records a conflict and keeps $1.30 unchanged forever (does not reopen $1.50 hold!).
     const smaller = await ledger.settle('res-1', { chargedMicros: 47_000, costStatus: 'actual', estimated: false });
     expect(smaller).toMatchObject({ chargedMicros: 1_300_000, conflictCount: 1 });
     expect(smaller?.conflicts).toHaveLength(1);
     expect(smaller?.conflicts?.[0]).toMatchObject({ chargedMicros: 47_000 });
     expect(await ledger.reserve({ reservationId: 'res-2', assignmentId: 'asg-wonce', taskId: 't-2', reservedMicros: 1_500_000 })).toBe(false);
 
-    // Different larger receipt ($1.75) appends to conflicts WITHOUT overwriting the first receipt ($1.30);
-    // the amount that counts against the balance is the maximum ($1.75), derived on read.
     const larger = await ledger.settle('res-1', { chargedMicros: 1_750_000, costStatus: 'upper-bound', estimated: true });
     expect(larger).toMatchObject({ chargedMicros: 1_300_000, costStatus: 'actual', estimated: false, conflictCount: 2 });
     expect(larger?.conflicts).toHaveLength(2);
@@ -1320,7 +1250,6 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
       remainingMicros: 250_000,
     });
 
-    // Identical replay of the original $1.30 or any already-recorded conflict ($0.047, $1.75) is a no-op!
     const replayOriginal = await ledger.settle('res-1', { chargedMicros: 1_300_000, costStatus: 'actual', estimated: false });
     expect(replayOriginal?.conflictCount).toBe(2);
     expect(replayOriginal?.conflicts).toHaveLength(2);
@@ -1331,7 +1260,6 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     expect(replayLarger?.conflictCount).toBe(2);
     expect(replayLarger?.conflicts).toHaveLength(2);
 
-    // Receipt for an unknown id is recorded under unmatched and counted against the allowance.
     await ledger.settle('res-unknown-999', { chargedMicros: 250_000, costStatus: 'actual', estimated: false }, 'asg-wonce');
     const snap = ledger.assignmentSnapshot('asg-wonce');
     expect(snap.unmatchedMicros).toBe(250_000);
@@ -1344,11 +1272,9 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
     await ledger.checkOrCreateAssignment('asg-allow', 4_000_000);
     expect(await ledger.reserve({ reservationId: 'res-1', assignmentId: 'asg-allow', taskId: 't-1', reservedMicros: 1_500_000 })).toBe(true);
 
-    // Lower allowance to $1.00 while $1.50 is held -> remaining immediately becomes 0, nothing new admitted.
     const lowered = await ledger.setAllowance('asg-allow', 1_000_000);
     expect(lowered).toMatchObject({ allowanceMicros: 1_000_000, heldMicros: 1_500_000, remainingMicros: 0 });
     expect(await ledger.reserve({ reservationId: 'res-2', assignmentId: 'asg-allow', taskId: 't-2', reservedMicros: 1_500_000 })).toBe(false);
-    // Undispatched held call also fails dispatch-time admission after allowance was lowered below it!
     expect(await ledger.admitForDispatch('res-1')).toBe(false);
     expect(ledger.get('res-1')?.status).toBe('released');
 
@@ -1489,7 +1415,6 @@ describe('imagePrices', () => {
     expect(geminiImageCostBound('unreviewed', '1K')).toBeNull();
   });
   it('reserves computed Gemini input, output, thinking and per-image bounds', () => {
-    // The live v1 catalog (2026-12-06) lists inputTokenLimit 65,536 for Nano Banana 2.1, not 131,072.
     expect(geminiImageCostBound('gemini-nano-banana-2.1', '1K')).toBe(598848);
     expect(geminiImageCostBound('gemini-nano-banana-2.1', '2K')).toBe(615648);
     expect(geminiImageCostBound('gemini-3.1-flash-lite-image', '1K')).toBe(287552);
@@ -1499,35 +1424,27 @@ describe('imagePrices', () => {
   const geminiModel = 'gemini-nano-banana-2.1';
 
   it('prices Nano Banana 3 from its reviewed row and settles usage up to its own model limits', () => {
-    // https://aistudio.google.com/docs/pricing#gemini-nano-banana-3 and GET v1beta/models/gemini-nano-banana-3, read 2026-12-08.
     expect(IMAGE_PRICES['gemini-nano-banana-3']).toMatchObject({ input: 1.5, textOutput: 7.5, imageOutput: 30, maxInput: 131_072, image1K: 33_600, image2K: 50_400,
       source: 'https://aistudio.google.com/docs/pricing#gemini-nano-banana-3', reviewedAt: '2026-12-08' });
     expect(geminiImagePublishedPrice('gemini-nano-banana-3', '1K')).toBe(33_600);
     expect(geminiImagePublishedPrice('gemini-nano-banana-3', '2K')).toBe(50_400);
-    // Twice its 131,072 input limit at $1.50, the 4,096 output allowance at $30, 32,768 thought tokens at $7.50, one image.
     expect(geminiImageCostBound('gemini-nano-banana-3', '1K')).toBe(795_456);
     expect(geminiImageCostBound('gemini-nano-banana-3', '2K')).toBe(812_256);
-    // Regional quotes use the row's measured allowances (thought 4,096 minimal / 6,144 medium, 1,536 output beyond the image):
-    // 1K $0.1193 / $0.1347 (holds $0.15), 2K $0.1485 / $0.1639 (hold $0.20). 2.1 keeps its capped 3,072 output allowance.
     expect(geminiRegionalLowCostBound('gemini-nano-banana-3', 1120, 895, 400, 'minimal')).toBe(119_328);
     expect(geminiRegionalLowCostBound('gemini-nano-banana-3', 1120, 895, 400, 'medium')).toBe(134_688);
     expect(geminiRegional2KCostBound('gemini-nano-banana-3', 2496, 1664, 400, 'minimal')).toBe(148_512);
     expect(geminiRegional2KCostBound('gemini-nano-banana-3', 2496, 1664, 400, 'medium')).toBe(163_872);
-    // Every measured live call fits inside its quote: the largest medium crop call settled at $0.0495.
     expect(IMAGE_PRICES['gemini-nano-banana-3'].regionalThought).toEqual({ minimal: 4096, medium: 6144 });
     expect(geminiImageCostBound('gemini-nano-banana-4', '1K')).toBeNull();
     const usage = (input: number, image: number, thought: number) => ({ total_input_tokens: input, initial_input_tokens: input, total_cached_tokens: 0,
       input_tokens_by_modality: [{ modality: 'text', tokens: 100 }, { modality: 'image', tokens: input - 100 }],
       total_output_tokens: image, output_tokens_by_modality: [{ modality: 'image', tokens: image }], total_tool_use_tokens: 0, total_thought_tokens: thought, total_tokens: input + image + thought });
-    // The live 2026-12-08 probe shape: 1,120 image tokens and 217 thought tokens.
     expect(geminiImageActualCost('gemini-nano-banana-3', usage(1524, 1120, 217), '1K')?.chargedMicros).toBe(Math.ceil(1524 * 1.5 + 1120 * 30 + 217 * 7.5));
-    // Nano Banana 3 takes no output cap, so a reply beyond 2.1's request cap settles at its real cost instead of failing closed.
     expect(geminiImageActualCost('gemini-nano-banana-3', usage(100_000, 5000, 40_000), '2K')?.chargedMicros).toBe(Math.ceil(100_000 * 1.5 + 5000 * 30 + 40_000 * 7.5));
     expect(geminiImageActualCost(geminiModel, usage(100_000, 5000, 40_000), '2K')).toBeNull();
     expect(geminiImageActualCost(geminiModel, usage(1524, 5000, 217), '2K')).toBeNull();
     expect(geminiImageActualCost('gemini-nano-banana-3', usage(140_000, 1680, 0), '2K')).toBeNull();
     expect(geminiImageActualCost('gemini-nano-banana-3', usage(1524, 70_000, 0), '2K')).toBeNull();
-    // Totals that parse without a breakdown are priced conservatively; nothing parseable returns null.
     expect(geminiTotalsOnlyCost('gemini-nano-banana-3', { total_input_tokens: 2000, total_output_tokens: 3000, total_thought_tokens: 500 })?.chargedMicros).toBe(2000 * 1.5 + 3000 * 30 + 500 * 7.5);
     expect(geminiTotalsOnlyCost('gemini-nano-banana-3', { total_input_tokens: -1, total_output_tokens: 3000 })).toBeNull();
     expect(geminiTotalsOnlyCost('gemini-nano-banana-3', undefined)).toBeNull();
@@ -1538,7 +1455,6 @@ describe('imagePrices', () => {
   it('prices both crop tiers at the bounded output limit, including carrier size and medium-thinking thought allowance', () => {
     expect(GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS).toBe(3072);
     expect(GEMINI_REGIONAL_MEDIUM_THOUGHT_TOKEN_ALLOWANCE).toBe(1536);
-    // Two admitted carriers at 400 prompt bytes, for both minimal and medium thinking (default is conservative medium).
     expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400, 'minimal')).toBe(134_688);
     expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400, 'medium')).toBe(146_208);
     expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400)).toBe(146_208);
@@ -1571,7 +1487,6 @@ describe('imagePrices', () => {
     const maxRegionalPromptBytes = 650;
     const price = IMAGE_PRICES[geminiModel];
 
-    // Monotonicity across carrier tiles, prompt length, output tier, and thinking level.
     expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, 400, 'minimal')!)
       .toBeGreaterThan(geminiRegionalLowCostBound(geminiModel, 1376, 768, 400, 'minimal')!);
     expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, maxRegionalPromptBytes, 'medium')!)
@@ -1579,14 +1494,12 @@ describe('imagePrices', () => {
     expect(geminiRegional2KCostBound(geminiModel, 2528, 1696, maxRegionalPromptBytes, 'medium')!)
       .toBeGreaterThan(geminiRegionalLowCostBound(geminiModel, 1152, 928, maxRegionalPromptBytes, 'medium')!);
 
-    // Every admitted 1K focus carrier stays inside the $0.15 regional service ceiling even at medium thinking.
     for (const [w, h] of focus1KCarriers) {
       const minimal = geminiRegionalLowCostBound(geminiModel, w, h, maxRegionalPromptBytes, 'minimal')!;
       const medium = geminiRegionalLowCostBound(geminiModel, w, h, maxRegionalPromptBytes, 'medium')!;
       expect(medium - minimal).toBe(Math.ceil(GEMINI_REGIONAL_MEDIUM_THOUGHT_TOKEN_ALLOWANCE * price.textOutput));
       expect(medium).toBeLessThanOrEqual(GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS);
 
-      // Worst-case actual settled cost at max output tokens + medium thought allowance never exceeds the bound.
       const imageTokens = 2 * Math.ceil(w / 768) * Math.ceil(h / 768) * 258;
       const inputTokens = 2 * (imageTokens + maxRegionalPromptBytes + 512);
       const worstActual = geminiImageActualCost(geminiModel, {
@@ -1610,7 +1523,6 @@ describe('imagePrices', () => {
       ));
     }
 
-    // Heavy realistic medium thinking (4,096 thought tokens + 1K image + 512 text) also stays well under the 1K bound.
     const heavyThought = geminiImageActualCost(geminiModel, {
       total_input_tokens: 2715,
       initial_input_tokens: 2715,
@@ -1625,7 +1537,6 @@ describe('imagePrices', () => {
     expect(geminiRegionalLowCostBound(geminiModel, 1152, 928, maxRegionalPromptBytes, 'medium')!)
       .toBeGreaterThanOrEqual(heavyThought.chargedMicros);
 
-    // 2K regional medium bound covers worst-case 2K actual cost and stays well under the $0.20 2K regional budget.
     const bound2K = geminiRegional2KCostBound(geminiModel, 2528, 1696, maxRegionalPromptBytes, 'medium')!;
     expect(bound2K).toBeLessThanOrEqual(200_000);
     const input2K = 2 * (2 * Math.ceil(2528 / 768) * Math.ceil(1696 / 768) * 258 + maxRegionalPromptBytes + 512);
@@ -1738,14 +1649,12 @@ describe('imagePrices', () => {
         imageOutputTokens: 0,
       },
     });
-    // Partial text breakdown prices only classified text at text rate and remaining unclassified output at image rate.
     expect(geminiNoImageActualCost(geminiModel, {
       total_input_tokens: 3558,
       total_output_tokens: 907,
       total_thought_tokens: 100,
       output_tokens_by_modality: [{ modality: 'text', tokens: 400 }],
     })?.chargedMicros).toBe(Math.ceil(3558 * 1.5 + 507 * 30 + (400 + 100) * 7.5));
-    // Bills max(total_input_tokens, initial_input_tokens) and supports Lite rates.
     expect(geminiNoImageActualCost(geminiModel, {
       total_input_tokens: 3558,
       initial_input_tokens: 3600,
@@ -1754,12 +1663,10 @@ describe('imagePrices', () => {
     expect(geminiNoImageActualCost('gemini-3.1-flash-lite-image', withTextBreakdown)?.chargedMicros)
       .toBe(Math.ceil(3558 * 0.25 + 907 * 1.5));
 
-    // Image-reply pricing remains unchanged: no-image usage still fails geminiImageActualCost, and image usage keeps exact micros.
     expect(geminiImageActualCost(geminiModel, withTextBreakdown, '1K')).toBeNull();
     expect(geminiImageActualCost(geminiModel, withoutBreakdown, '1K')).toBeNull();
     expect(geminiImageActualCost(geminiModel, interactionsUsage, '1K')?.chargedMicros).toBe(45_870);
 
-    // Malformed or incomplete usage fails closed (returns null so caller keeps the upper-bound quote).
     const malformedCases: readonly unknown[] = [
       null,
       undefined,
@@ -1792,8 +1699,6 @@ describe('imagePrices', () => {
     expect(geminiNoImageActualCost('unreviewed', withoutBreakdown)).toBeNull();
     expect(geminiNoImageActualCost('gemini-3.1-flash-lite-image', { ...withoutBreakdown, total_input_tokens: 65_537, total_tokens: undefined })).toBeNull();
 
-    // Spending guard proof on a scratch copy (never modifying the production guard):
-    // removing the malformed-usage validation would let tool_use/negative/missing input leak through instead of returning null.
     const brokenScratchNoImageCost = (raw: Record<string, unknown>): number =>
       Math.ceil(Number(raw.total_input_tokens ?? 0) * 1.5 + Number(raw.total_output_tokens ?? 0) * 30);
     expect(brokenScratchNoImageCost({ total_output_tokens: 907 })).toBeGreaterThan(0);
@@ -1836,18 +1741,15 @@ describe('imagePrices', () => {
   });
   it('prices GPT Image 2.6 at 2.5 rates with the calculator scale at low and medium quality', () => {
     const next = { ...square, model: 'gpt-image-2.6-sunburst' };
-    // Auto still reserves max quality, which 2.6 does not scale.
     expect(openAIImageCostBound(next)).toBe(openAIImageCostBound(square));
     const low = (model: string) => openAIImageCostBound({ ...square, model, quality: 'low', inputTokens: 0 });
     const medium = (model: string) => openAIImageCostBound({ ...square, model, quality: 'medium', inputTokens: 0 });
-    // 1024x1024: 196 low and 439 medium output tokens on 2.5; the calculator gives 823 and 1449 on 2.6.
     expect(low('gpt-image-2.5-sunburst')).toBe(196 * 30);
     expect(low('gpt-image-2.6-sunburst')).toBe(824 * 30);
     expect(medium('gpt-image-2.6-sunburst')).toBe(1449 * 30);
     expect(openAIImageInputTokenBound({ model: next.model, images: [{ width: 1024, height: 1024 }], prompt: '' })).toBe(1162);
     const usage = { textInputTokens: 10, imageInputTokens: 100, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1000 };
     expect(openAIImageActualCost('gpt-image-2.6-sunburst', usage)).toBe(openAIImageActualCost('gpt-image-2.5-sunburst', usage));
-    // The 2.6 floor is the scaled low output, so usage below it is not trusted.
     const reported = (output: number) => ({ input_tokens: 110, output_tokens: output, input_tokens_details: { text_tokens: 10, image_tokens: 100 } });
     expect(openAIImageUsage(reported(500), { width: 1024, height: 1024, count: 1, partialImages: 0, model: 'gpt-image-2.5-sunburst' })).not.toBeNull();
     const usageContext = { width: 1024, height: 1024, count: 1, partialImages: 0, model: next.model };
@@ -1934,7 +1836,6 @@ describe('imageProviderFallback', () => {
       advance(IMAGE_PROVIDER_COOLDOWN_MS);
       expect(await service.status(signal)).toEqual(descriptor('gemini'));
       expect(refusal('gemini')).toBeUndefined();
-      // The recovered provider needs consent too.
       await expect(service.imageEdit(newRequest, signal)).rejects.toMatchObject({ dispatch: 'notSent' });
       expect(gemini.imageEdit).toHaveBeenCalledTimes(1);
       expect(openai.imageEdit).toHaveBeenCalledTimes(1);
@@ -2004,7 +1905,6 @@ describe('paidImageCall', () => {
       expect(runId).toBeTruthy();
       expect(opts).toHaveLength(3);
 
-      // Running call settles at $2.100001 (overage!).
       const runOutcome = await runner.dispatchReserved({
         reservationId: runId!,
         reservedMicros: 1_500_000,
@@ -2025,7 +1925,6 @@ describe('paidImageCall', () => {
       expect(opt1Outcome.kind).toBe('notSent');
       expect(ledger.get(opts![0]!)?.status).toBe('released');
 
-      // Options 2 and 3 now fit ($2.100001 + $3.00 <= $6.00).
       const opt2Outcome = await runner.dispatchReserved({
         reservationId: opts![1]!,
         reservedMicros: 1_500_000,
@@ -2077,7 +1976,6 @@ describe('paidImageCall', () => {
       expect(Number.isFinite(snap.remainingMicros)).toBe(true);
       expect(snap.settledMicros).toBe(795_456);
       expect(snap.remainingMicros).toBe(2_000_000 - 795_456);
-      // Balance cannot rise or admit another $1.50 hold under $2.00!
       expect(await runner.reserveSingle({ assignmentId: 'asg-bad', taskId: 't-2', reservedMicros: 1_500_000 })).toBeNull();
     });
 
@@ -2120,7 +2018,6 @@ describe('paidImageCall', () => {
       };
       const badUsage = { input_tokens: 1500, output_tokens: -1, total_tokens: 1499, input_tokens_details: { text_tokens: 500, image_tokens: 1000 } };
 
-      // A provider error with no image or usage supplies no charge evidence.
       {
         const ledger = createInMemoryImageReservationLedger();
         await ledger.checkOrCreateAssignment('asg-oai-500', 2_000_000);
@@ -2144,7 +2041,6 @@ describe('paidImageCall', () => {
         expect(ledger.get(resId)).toMatchObject({ estimated: false, usageStatus: 'no-charge-reported' });
       }
 
-      // Invalid usage remains visible even when the malformed reply produces no charge.
       {
         const ledger = createInMemoryImageReservationLedger();
         await ledger.checkOrCreateAssignment('asg-oai-neg', 2_000_000);
@@ -2168,7 +2064,6 @@ describe('paidImageCall', () => {
         expect(ledger.get(resId)).toMatchObject({ invalidUsageFlag: true, estimated: false, usageStatus: 'no-charge-reported' });
       }
 
-      // 3. OpenAI native 3-image HTTP 200 with negative usage -> settles at total quote ($0.664305) across 3 calls AND flags invalidUsageFlag.
       {
         const ledger = createInMemoryImageReservationLedger();
         await ledger.checkOrCreateAssignment('asg-oai-3', 2_000_000);
@@ -2196,7 +2091,6 @@ describe('paidImageCall', () => {
         expect(resIds.every(id => ledger.get(id)?.invalidUsageFlag === true && ledger.get(id)?.estimated === true)).toBe(true);
       }
 
-      // A failed native batch with no usage or image settles each reservation at zero.
       {
         const ledger = createInMemoryImageReservationLedger();
         await ledger.checkOrCreateAssignment('asg-oai-3-500', 2_000_000);
@@ -2220,7 +2114,6 @@ describe('paidImageCall', () => {
         expect(resIds.every(id => ledger.get(id)?.usageStatus === 'no-charge-reported')).toBe(true);
       }
 
-      // 5. Gemini HTTP 500 with negative usage -> settles at Gemini quote ($0.598848) and flags invalidUsageFlag.
       {
         const ledger = createInMemoryImageReservationLedger();
         await ledger.checkOrCreateAssignment('asg-gem-neg', 2_000_000);
@@ -2304,7 +2197,6 @@ describe('paidImageCall', () => {
       expect(outcome.kind).toBe('unconfirmed');
       expect(ledger.assignmentSnapshot('asg-late-fail').unconfirmedMicros).toBe(1_500_000);
 
-      // Late definite sent failure WITHOUT an attached receipt arrives after timeout -> settles at the quote ($0.795456)!
       rejectLate(new ImageServiceFailure('unknown', 'sent', 'Late HTTP 500 without receipt'));
       await vi.waitFor(() => {
         const snap = ledger.assignmentSnapshot('asg-late-fail');
@@ -2316,7 +2208,6 @@ describe('paidImageCall', () => {
     });
 
     it('settles failed no-image calls honestly ($0 when documented unbilled, published single-image price otherwise) and never under-counts calls that returned an image', async () => {
-      // 1. Documented unbilled provider error (no image, no usage) -> $0, not billed (provider documentation).
       const unbilled = resolvePaidImageSettlement({
         reported: { kind: 'none', failedWithoutImage: true, failedNoImageEstimateMicros: 33_600, notBilledPerProviderDocs: true },
         quoteMicros: 795_456,
@@ -2330,7 +2221,6 @@ describe('paidImageCall', () => {
         usageStatus: 'not-billed-provider-docs',
       });
 
-      // 2. Failed call without image and without documented non-billing -> published single-image price, estimated.
       const estimated1K = resolvePaidImageSettlement({
         reported: { kind: 'none', failedWithoutImage: true, failedNoImageEstimateMicros: 33_600 },
         quoteMicros: 795_456,
@@ -2344,7 +2234,6 @@ describe('paidImageCall', () => {
         usageStatus: 'estimated-failed-no-image',
       });
 
-      // 3. Call that returned an image with NO usage keeps the full upper-bound quote even if evidence tries to pass failedWithoutImage on a success path.
       const ledger = createInMemoryImageReservationLedger();
       await ledger.checkOrCreateAssignment('asg-image-no-usage', 2_000_000);
       const runner = createPaidImageCallRunner(() => ledger, 5_000);
@@ -2368,7 +2257,6 @@ describe('paidImageCall', () => {
       }
       expect(ledger.assignmentSnapshot('asg-image-no-usage').settledMicros).toBe(795_456);
 
-      // 4. Corrupt/invalid usage on a failed no-image call still fails closed at the full upper-bound quote with invalidUsageFlag.
       const invalidUsageFailure = resolvePaidImageSettlement({
         reported: { kind: 'none', failedWithoutImage: true, failedNoImageEstimateMicros: 33_600, notBilledPerProviderDocs: true, invalidUsageFlag: true },
         quoteMicros: 795_456,
@@ -2423,19 +2311,12 @@ describe('imageServiceFailure', () => {
 });
 
 describe('sharedAllowancePaidTurn.policy', () => {
-/**
- * Pins what happens when a sibling task spends a shared allowance between this task's planning and its extra paid
- * call: the worker's reservation ledger checks the shared remainder again when it reserves, so the call is refused
- * unsent. Two real task ledgers reserve through one real worker ledger; only the provider is a double.
- */
-
 const HOLD = 200_000;
 const SHARED = 'shared-photos';
 const source: GeneralImageAsset = { id: 'source', name: 'photo.webp', role: 'source', ...encodeGeneralImagePixels(4, 2, new Uint8Array(4 * 2 * 4).fill(120))! };
 const disposers: (() => void)[] = [];
 afterEach(() => { for (const dispose of disposers.splice(0)) dispose(); });
 
-/** One task's ledger. Its calls reserve in `workerLedger` before the provider double is reached, as the worker does. */
 function task(workerLedger: ImageReservationLedger, taskId: string, sent: string[], chargedMicros: number) {
   let calls = 0;
   const imageEdit: GeneralImageWorkerPort['imageEdit'] = async request => {
@@ -2475,13 +2356,11 @@ describe('an extra paid call on an allowance shared with a sibling task', () => 
     ['nobody else spends: the extra call is sent', null, ['a-1', 'a-2']],
   ] as const)('%s', async (_name, siblingSpends, expectedSent) => {
     const workerLedger = createInMemoryImageReservationLedger();
-    // The shared total covers exactly two holds, whoever takes them and for images or the model.
     expect((await workerLedger.checkOrCreateAssignment(SHARED, 2 * HOLD, { modelMicros: HOLD, totalMicros: 2 * HOLD })).ok).toBe(true);
     const sent: string[] = [];
     const a = task(workerLedger, 'a', sent, 47_000);
     const b = task(workerLedger, 'b', sent, HOLD);
 
-    // Task A reads the shared remainder ($0.40) and plans its first call and one retry beside it.
     a.spend.startAssignment(10 * HOLD, false, ['regional']);
     a.spend.planTurn(HOLD, workerLedger.assignmentSnapshot(SHARED).remainingMicros);
     expect(a.spend.pendingPaidTurn()).toEqual({ remainingImages: 2, pausedProposalImages: null, remainingExtraHolds: [HOLD] });
@@ -2490,7 +2369,6 @@ describe('an extra paid call on an allowance shared with a sibling task', () => 
       b.spend.startAssignment(10 * HOLD, false);
       await b.dispatch();
     } else if (siblingSpends === 'model') {
-      // Model spend leaves the image category untouched: only the shared total can refuse the extra call.
       const hold = { reservationId: 'b-model', assignmentId: SHARED, taskId: 'b', reservedMicros: HOLD };
       expect(await workerLedger.reserveAssignmentCall('model', hold, new AbortController().signal)).toBe(true);
       await workerLedger.settle('b-model', { chargedMicros: HOLD, costStatus: 'reported', estimated: false });
@@ -2498,7 +2376,6 @@ describe('an extra paid call on an allowance shared with a sibling task', () => 
     await a.dispatch();
     const beforeExtra = workerLedger.assignmentSnapshot(SHARED);
     if (siblingSpends) {
-      // A's own slot is still free, so A's ledger lets the call through; the worker's ledger refuses the reservation.
       expect(a.spend.turnSlots().freeExtraHolds).toEqual([HOLD]);
       expect(beforeExtra.remainingMicros).toBeLessThan(HOLD);
       await expect(a.dispatch()).rejects.toBeInstanceOf(GeneralImageImageServiceError);
@@ -2508,7 +2385,6 @@ describe('an extra paid call on an allowance shared with a sibling task', () => 
       await a.dispatch();
     }
     expect(sent).toEqual(expectedSent);
-    // Whatever the order, the shared total is never exceeded and nothing stays held.
     const end = workerLedger.assignmentSnapshot(SHARED);
     expect(end.settledMicros + end.heldMicros + end.unconfirmedMicros).toBeLessThanOrEqual(2 * HOLD);
     expect(end.calls.filter(call => call.status !== 'settled')).toEqual([]);
@@ -2516,7 +2392,6 @@ describe('an extra paid call on an allowance shared with a sibling task', () => 
 });
 });
 
-/** One whole-photo Gemini call through the paid runner: what the card shows, what is held, what the call is quoted at and what it costs. */
 describe('a whole photo in its own shape at 2K: shown, held, quoted and charged', () => {
   const model = 'gemini-nano-banana-3';
   async function send(width: number, height: number, reportsUsage: boolean) {
@@ -2529,7 +2404,6 @@ describe('a whole photo in its own shape at 2K: shown, held, quoted and charged'
         if (init?.method !== 'POST') return Response.json({ models: [{ name: `models/${model}` }] });
         const body = JSON.parse(String(init.body));
         sent.push(body);
-        // The stand-in returns the picture it was sent, as a JPEG of the same size.
         const picture = await decodePngPixels(Buffer.from(body.input.find((part: { type: string }) => part.type === 'image').data, 'base64'));
         const data = jpeg.encode({ width: picture.width, height: picture.height, data: Buffer.from(picture.data) }, 90).data.toString('base64');
         const image = body.response_format.image_size === '2K' ? 1680 : 1120;
@@ -2576,7 +2450,6 @@ describe('a whole photo in its own shape at 2K: shown, held, quoted and charged'
     expect(call.canvas).toMatchObject({ aspect_ratio: ratio, image_size: '2K' });
     expect(call.quoted).toBe(geminiImageCostBound(model, '2K'));
     expect(call.charged).toBe(usageCost(1680));
-    // The card names the most a call may hold; the hold is that amount and covers the 2K quote.
     expect(call.shown).toContain('up to $1.50 reserved per image');
     expect(call.held).toBe(1_500_000);
     expect(call.quoted).toBeLessThan(call.held);
@@ -2624,7 +2497,6 @@ it('archives an exact paid image before the adapter rejects its dimensions, with
   const files = await readdir(dir);
   const contents = await Promise.all(files.map(file => readFile(join(dir, file))));
   expect(contents.some(bytes => bytes.includes(Buffer.from('SECRET')))).toBe(false);
-  // The engine's own prompt is filed only in the replay request (a $0 replay needs it), never in the receipt.
   expect(files.filter((_, index) => contents[index]!.includes(Buffer.from(request.prompt)))).toEqual(['replay-request.json']);
   expect((await readdir(dir)).sort()).toEqual(['input-0.png', 'receipt.json', 'replay-request.json', 'replay-source.png', 'response-0-0.png']);
 });
@@ -2748,7 +2620,7 @@ it('files carrier planes and check measurements beside the paid response, and do
   const service = withPaidResponseArchive({ status: async () => ({ available: true }), imageEdit: async () => {
     const diagnostics = paidCarrierDiagnostics()!;
     diagnostics.plane('frame', 2, 1, plane);
-    plane.fill(0); // the composition zeroes its frame after the copy is taken
+    plane.fill(0);
     diagnostics.checks({ outcome: 'refused', checks: { exteriorResidual: 12.8, rejectedCheck: 'exterior-residual' } });
     await diagnostics.flush();
     throw new Error('refused');

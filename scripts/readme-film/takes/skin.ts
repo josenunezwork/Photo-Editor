@@ -1,11 +1,9 @@
-// Smooth Skin on a portrait: it finds the skin, evens out blotches and shine, and leaves pores, eyes and hair alone.
 import type { Stage } from '../stage';
 import { command } from './hand';
 import type { Clip, Still, Take } from './types';
 
 const smoothing = (s: Stage) => s.role('slider', 'Smoothing');
 
-/** 100 % with the face beside the panel, so one close view holds both. */
 async function closeOnFace(s: Stage): Promise<void> {
   await s.key('Meta+1');
   await s.idle();
@@ -54,7 +52,6 @@ export const takes: Record<string, Take> = {
       const at = (x: number) => ({ x, y: handle.y });
       await s.hover(handle, 600);
       await s.mark('grab');
-      // One drag there and back: the photo as it was opened comes in over the face, then goes.
       await s.drag([handle, at(890)], 900);
       await s.mark('before');
       await s.pause(350);
@@ -66,7 +63,6 @@ export const takes: Record<string, Take> = {
       await s.pause(2000);
     },
   },
-  /** The brush in Color mode on a cut-out mug: strokes run past its edge, the colour stays inside. For the long video. */
   brushmode: {
     scheme: 'dark',
     models: true,
@@ -81,7 +77,6 @@ export const takes: Record<string, Take> = {
       await s.key('Meta+j');
       await s.idle();
       await s.key('Meta+d');
-      // Subject takes a bit of the shadow under the mug's right side; the Eraser goes along outside the mug.
       await s.key('e');
       await s.drag(await Promise.all([[0.56, 0.808], [0.618, 0.787], [0.657, 0.76], [0.69, 0.725]].map(([x, y]) => s.photo(x!, y!))), 400);
       await s.idle();
@@ -122,9 +117,7 @@ export const takes: Record<string, Take> = {
 
 export const stills: Record<string, Still> = {};
 
-/** The face with the slider beside it. */
 const PANEL = { x: 420, y: 172, width: 860 };
-/** The photo with the Before and After labels in its corners. */
 const COMPARE = { x: 53, y: 112, width: 936 };
 const FACE = { x: 335, y: 215, width: 648 };
 

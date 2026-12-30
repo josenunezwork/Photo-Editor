@@ -1,22 +1,3 @@
-/**
- * Offline pre-live check. Run from the lane root with a locally installed worker image:
- * ~/.gimpshop-tools/scheduler/slot run --class test -- npx --no-install vite-node --script \
- *   scripts/engine-eval/checkMainIdentity.ts --photo-root <tests/fixtures/photos> --docker-image <local image> --out <new receipt.json>
- * Defaults to main versus HEAD. Use --base <ref>, --candidate <ref>, or --allow-changed <comma-separated exact case IDs>.
- * --prepared and --prepared-v2 reuse separately prepared banks. Both arms use the same input bytes.
- * --landing also requires --prepared-retained. It compares working pixels for all 94 removals
- * and checks native Keep on one 16 MP removal. Broad working mattes use the local ring-fill
- * fallback. Successful byte-identical sandbox requests share a cache confined to that
- * comparison. Catalogue and the full contender set run in nightly mode.
- * With no mode flag, the full comparison remains available for nightly runs.
- * --v1-only keeps the historical case set. --v2-only replays just the new bank for diagnosis.
- * --truth-audit scores routed and oracle drafts on the prepared development banks.
- * --competition runs separately from --landing. It records production sandbox replies on
- * serial main and replays identical requests through candidate dispatch, comparing every
- * draft and reporting worker-call overlap by case.
- * --reuse-replies resumes from a reply bank bound to the same main revision and worker image.
- * --catalogue-only and --skip-catalogue let the independent catalogue comparison run separately.
- */
 import { execFile, spawn } from 'node:child_process';
 import { constants } from 'node:fs';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -31,7 +12,6 @@ import { isEntryModule } from '../lib/isEntryModule';
 const exec = promisify(execFile);
 const here = import.meta.dirname;
 
-// Only the fixed replay drivers are shared. The engine, worker Python and runtime code come from each export.
 const DRIVERS = ['mainIdentityArm.ts', 'mainIdentityTruth.ts', 'rehearseStructuredRemoval.ts', 'removalPhysicsBank.ts'];
 
 export function compareMainIdentity(base: IdentityArm, candidate: IdentityArm, allowed: ReadonlySet<string>) {
@@ -76,7 +56,6 @@ async function exportArm(repo: string, scratch: string, name: string, revision: 
   const snapshot = join(scratch, name);
   const tar = join(scratch, `${name}.tar`);
   await mkdir(snapshot);
-  // The driver opens only the named external development inputs for both arms.
   await run('git', ['archive', '--format=tar', '--output', tar, revision, '--',
     'src', 'scripts', 'package.json', 'package-lock.json', 'tsconfig.json', 'vite.config.ts'], repo);
   await run('tar', ['-xf', tar, '-C', snapshot], repo);

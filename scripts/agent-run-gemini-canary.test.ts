@@ -98,10 +98,6 @@ describe('legacy Agent Run Gemini canary', () => {
   it('skips a replay with an empty corpus instead of reaching the network', async () => {
     const fetch = vi.fn(async () => new Response('{}'));
     vi.stubGlobal('fetch', fetch);
-    // The corpus root is injected so this asserts the abstinence contract
-    // rather than the current contents of `tests/cassettes`. Seeding one real
-    // cassette there previously made the branch under test unreachable, and the
-    // assertion below passed judgement on a run that never took it.
     const emptyCorpus = await mkdtemp(join(tmpdir(), 'agent-run-canary-corpus-'));
     try {
       const { dependencies, spies } = testDependencies();

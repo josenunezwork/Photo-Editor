@@ -40,13 +40,10 @@ describe('live task options', () => {
     const run = { maxImageCostMicros: 2_000_000, paidGraphicPrint: true, markedArea: false }, service = { imageCost: 1_500_000 };
     const plain = { assets: [{ id: 'source', role: 'source' }] };
     const graphic = { assets: [...plain.assets, { id: 'logo', role: 'reference' }], approvedImageReferences: [{ assetId: 'logo' }] };
-    // The live task's Start turn always carries the near-miss slot (LIVE_TASK_NEAR_MISS), so the line shows it too.
     expect(liveTaskPaidShownBeforeStart(run, service, plain, null)).toEqual({ images: 1, heldMicros: 1_700_000, tries: 2 });
     expect(liveTaskPaidShownBeforeStart(run, service, graphic, null)).toEqual({ images: 1, heldMicros: 1_900_000, tries: 3 });
     expect(liveTaskPaidShownBeforeStart({ ...run, paidGraphicPrint: false }, service, graphic, null)).toEqual({ images: 1, heldMicros: 1_700_000, tries: 2 });
-    // An allowance that covers only the first call shows one call, as the turn plans no extra.
     expect(liveTaskPaidShownBeforeStart({ ...run, maxImageCostMicros: 1_500_000 }, service, plain, null)).toEqual({ images: 1, heldMicros: 1_500_000, tries: 1 });
-    // Beside a marked area the panel shows the service's regional hold, which this tool does not read.
     expect(liveTaskPaidShownBeforeStart({ ...run, markedArea: true }, service, graphic, null)).toBeNull();
     expect(liveTaskPaidShownBeforeStart({ ...run, maxImageCostMicros: 0 }, service, graphic, null)).toBeNull();
     expect(liveTaskPaidShownBeforeStart(run, { imageCost: null }, graphic, null)).toBeNull();
@@ -129,7 +126,6 @@ describe('the live task near-miss slot (review round 2)', () => {
     const run = { maxImageCostMicros: 2_000_000, paidGraphicPrint: true, markedArea: false }, service = { imageCost: 1_500_000 };
     const plain = { assets: [{ id: 'source', role: 'source' }] } as never;
     const shownLine = liveTaskPaidShownBeforeStart(run, service, plain, view)!;
-    // What the controller plans for that Start turn (planTurn: the declared slots that fit the allowance).
     const plannedExtras = plannedExtraSlotHolds({ declared: view.paidStartExtraSlots ?? [], firstCallHoldMicros: 1_500_000, maxCallHoldMicros: 1_500_000, headroomMicros: run.maxImageCostMicros });
     expect(declaredExtraPaidSlots({ nearMissRefine: true })).toEqual(['near-miss']);
     expect(shownLine.tries ?? shownLine.images).toBeGreaterThanOrEqual(1 + plannedExtras.length);

@@ -22,7 +22,6 @@ import { saveTruth } from './reviewPack/truth';
 import { SHOWN_FOLDER, SHOWN_PRODUCTS, shownProductsRecord } from './showProduct/record';
 import { readReleaseDecisions, recordReleaseDecisions, RELEASE_DECISIONS, RELEASE_DECISIONS_SCHEMA, releaseReviewMarks, REVIEW_PAGE, standingDecision, type ReleaseDecision } from './releaseDecisions';
 
-/** Every write of a run, counted. The run dies after the one numbered `at`, or `inside` it, and writes nothing more. */
 const writes = vi.hoisted(() => ({ at: Infinity, inside: false, done: 0, async through<T>(write: () => Promise<T>, half: () => Promise<unknown>): Promise<T> {
   if (writes.done >= writes.at) throw new Error('killed');
   if (writes.inside && writes.done + 1 === writes.at) { writes.done++; await half(); throw new Error('killed'); }
@@ -36,7 +35,6 @@ vi.mock('./storage', async original => {
     () => writeFile(join(root, `${name}.pending-${randomUUID()}`), real.json(value).slice(0, 9))) };
 });
 
-/** Called before each file the release, the review and the package read. */
 const reads = vi.hoisted(() => ({ before: undefined as undefined | ((path: string) => Promise<void>) }));
 vi.mock('./batchJournal', async original => {
   const real = await original<typeof import('./batchJournal')>();
@@ -51,7 +49,6 @@ const picture = (shade: number, size = 24) => encodeRgba8Png({ width: size, heig
 const decodeHtml = (text: string) => text
   .replaceAll('&quot;', '"').replaceAll('&#39;', "'").replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
 
-/** Runs a review page's own script, clicks Accept on each card and Save answers, and parses the printed command via /bin/sh. */
 async function acceptOnReviewPage(htmlPath: string, homeDir: string, store = new Map<string, string>()): Promise<string[]> {
   const html = await readFile(htmlPath, 'utf8');
   const scriptMatch = /<script>([\s\S]*)<\/script>/u.exec(html);
@@ -114,10 +111,6 @@ async function acceptOnReviewPage(htmlPath: string, homeDir: string, store = new
   return stdout.split('\0').slice(0, -1);
 }
 
-/**
- * A real release over drawn photos with stand-in stages: `held` ends with a Method draft, `drawn` with only a Prepare
- * picture, `soft` is released but marked, `plain` is released. `shades` changes what a rerun renders.
- */
 async function released(recursive = false) {
   await mkdir('.tmp', { recursive: true });
   const root = resolve(await mkdtemp('.tmp/release-decisions-')); roots.push(root);
@@ -162,11 +155,6 @@ async function released(recursive = false) {
   return { root, out, folder, shades, run, pack, answered, file: join(out, RELEASE_DECISIONS) };
 }
 
-/**
- * A release over drawn photos whose stand-in stages keep their work the way the real ones do: Prepare by photo number
- * and file, Method in the folder it is given. `made` counts what each stage and the person check did in the last run.
- * A picture holds the tool version, for Method the logos it was checked with, and its original.
- */
 async function changing(names = Array.from({ length: 8 }, (_, n) => `p${n + 1}.png`), recursive = false, size = 24) {
   await mkdir('.tmp', { recursive: true });
   const root = resolve(await mkdtemp('.tmp/release-changes-')); roots.push(root);
@@ -216,7 +204,6 @@ async function changing(names = Array.from({ length: 8 }, (_, n) => `p${n + 1}.p
       },
       method: async options => {
         const rows: MethodRunRow[] = [];
-        // Always one logo; what it looks like and how many photos carry it change.
         const photos = options.witnessSources!.length, about = { id: '', witnesses: photos, members: photos }, bytes = Uint8Array.of(set.logo);
         await options.onSetLearned!({ markSet: { photos, templates: [{ ...about, corner: 'top-left', patchRgba: bytes, patchInk: bytes, sample: { width: 1, height: 1, rgba: bytes },
           scaleAnchors: [{ widthFraction: 0.1, heightFraction: 0.1, insetXFraction: 0, insetYFraction: 0, count: photos }] }],
@@ -244,7 +231,6 @@ async function changing(names = Array.from({ length: 8 }, (_, n) => `p${n + 1}.p
   };
   let count = 0;
   const pack = async () => (await packageCatalogueRelease({ release: out, dir: join(root, `package-${count++}`) }));
-  /** Packaged photos that are not the present original as the present tool, with the present logos, makes it. */
   const stale = async ({ destination, files }: Awaited<ReturnType<typeof pack>>) => {
     const wrong: string[] = [];
     for (const { source, name } of files) {
@@ -268,7 +254,6 @@ describe('a release whose photos change', () => {
     await writeReleaseReview(out);
     await answerRelease(out, { accept: ['p5.png', 'p6.png'], reject: ['p1.png', 'p7.png'] });
 
-    // One of each stage replaced, one added that sorts first, one removed.
     await put('p5.png', 105); await put('p2.png', 102); await put('a-new-p1.png', 101); await rm(join(input, 'p8.png'));
     const second = await run() as ReleaseReport;
     expect(made).toEqual({ prepare: ['a-new-p1.png', 'p2.png', 'p5.png'], method: ['p5.png'], people: ['a-new-p1.png', 'p2.png', 'p5.png'] });
@@ -282,7 +267,6 @@ describe('a release whose photos change', () => {
 
     expect(await run()).toEqual(second);
     expect(made).toEqual(NOTHING);
-    // The first photo comes back, and its answer with it. No held photo is new, so one is made again to learn the logos.
     await put('p5.png', 5);
     await run();
     expect([made.method, made.people]).toEqual([['p5.png'], []]);
@@ -310,7 +294,6 @@ describe('a release whose photos change', () => {
     await run();
     expect(made.method).toEqual(['p5.png']);
 
-    // Killed after another version started: the older pictures stay unproven until each one is made again.
     set.engine = 'v2'; set.killMethod = true;
     expect(await run()).toMatchObject({ complete: false, error: 'killed' });
     expect(made.prepare).toHaveLength(8);
@@ -354,7 +337,6 @@ describe('a release whose photos change', () => {
   it.each(([
     { name: 'the first run, flat', photos: FLAT, packaged: FLAT, leftOut: [] },
     { name: 'the first run, recursive', photos: TREE, packaged: TREE, leftOut: [] },
-    // Every changed photo passes Prepare, and together they teach another logo.
     { name: 'a rejected photo swapping names with another and a third replaced, flat', photos: FLAT, packaged: ['p3.png', 'p5.png', 'p6.png'],
       leftOut: [['p1.png', 'picture-changed'], ['p2.png', 'rejected']], before: async world => {
         await reject(world, 'p1.png');
@@ -364,7 +346,6 @@ describe('a release whose photos change', () => {
         await world.put('p3.png', 103);
         world.set.logo = 2;
       } },
-    // The second one is made with the new logo there, so it is asked about again.
     { name: 'rejected photos moving to another folder, recursive', photos: TREE, packaged: ['p5.png', 'A/p2.png'],
       leftOut: [['p7.png', 'picture-changed'], ['A/p4.png', 'rejected']], before: async world => {
         await reject(world, 'p1.png', 'A/p6.png');
@@ -378,7 +359,6 @@ describe('a release whose photos change', () => {
         Object.assign(world.set, { engine: 'v2', prepareFails: 'p2.png' });
       } })),
   ] satisfies Stopped[] as Stopped[]).flatMap(item => [{ ...item, inside: false, where: 'after' },
-    // Inside a write, the flat runs and one recursive run make every kind there is.
     ...(item.photos === FLAT || !item.before ? [{ ...item, inside: true, where: 'inside' }] : [])]))(
   'stopped $where any write, is never packaged half done, and the next run finishes it: $name', async ({ photos, before, packaged, leftOut, inside }) => {
     const packageable: number[] = [];
@@ -391,8 +371,6 @@ describe('a release whose photos change', () => {
       last = writes.done < at;
       writes.at = Infinity;
       const label = `killed at write ${at}`;
-      // The last write is the one that says the release is complete.
-      // Inside the first one nothing has changed yet: what was there before, if anything, still stands.
       const early = inside && at === 1 ? 'This release is not finished' : await world.pack().catch(String);
       if (typeof early === 'string') expect(early, label).toContain('This release is not finished');
       else { packageable.push(at); expect(await world.stale(early), label).toEqual([]); }
@@ -403,7 +381,6 @@ describe('a release whose photos change', () => {
       expect(done.files.map(file => file.source).sort(), label).toEqual([...packaged].sort());
       expect(done.leftOut.map(item => [item.source, item.why]), label).toEqual(leftOut);
     }
-    // Only after the last write, and the run nobody stopped.
     expect(packageable).toEqual(inside ? [at - 1] : [at - 2, at - 1]);
   }, 120_000);
 
@@ -423,7 +400,6 @@ describe('a release whose photos change', () => {
 
   it('lists every name it writes in a release, and nothing else', async () => {
     const seen = new Set<string>();
-    /** The entries of a release and its folders, a file the run stopped inside under its own name. What is in a stage or dot folder is that stage's business. */
     const look = async (folder: string, photoFolders: string[] = []) => {
       for (const name of await readdir(folder)) {
         if (photoFolders.includes(name)) { await look(join(folder, name)); continue; }
@@ -435,14 +411,12 @@ describe('a release whose photos change', () => {
       const at = recursive ? 'A/' : '', world = await changing(['p1.png', at + 'p2.png', at + 'hold.png'], recursive);
       await world.run();
       await writeReleaseReview(world.out);
-      // What a review pack and method show leave there. These drawn photos cannot be packed: their stand-in stages write more than a picture.
       await saveTruth(world.out, { number: 1, pack: '', seed: '', dirs: [], items: [] });
       await batchJson(world.out, ACCEPTED_BY, roundsRecord([]));
       await mkdir(join(world.out, SHOWN_FOLDER), { recursive: true });
       await batchJson(world.out, SHOWN_PRODUCTS, shownProductsRecord({}));
       await answerRelease(world.out, { reject: ['p1.png'], accept: [at + 'hold.png'] });
       await look(world.out, ['A']);
-      // A replaced held photo gets a Method run of its own.
       await world.put(at + 'hold.png', 99);
       await world.run();
       await look(world.out, ['A']);
@@ -458,7 +432,6 @@ describe('a release whose photos change', () => {
     guessed.set.firstOutline = true;
     await guessed.run();
     await look(guessed.out);
-    // One photo that Prepare releases and one that it holds: every file a run writes, and each of them half written.
     for (let at = 1, stopped = true; stopped; at++) {
       const world = await changing(['p1.png', 'hold.png']);
       Object.assign(writes, { at, inside: true, done: 0 });
@@ -474,7 +447,6 @@ describe('a release whose photos change', () => {
     const { input, out, run } = await changing(['p1.png'], recursive);
     const start = [() => planCatalogueRelease({ input, out, ...(recursive ? { recursive } : {}) }), run];
     await mkdir(out);
-    // All it can leave in a folder without a run: an empty JSON file stands for a damaged one.
     for (const [name, kind] of Object.entries(RELEASE_ENTRIES)) {
       if (kind === 'folder') await mkdir(join(out, name));
       if (kind === 'start' && !/tree|run/u.test(name)) for (const half of ['', '.pending-' + randomUUID()]) await writeFile(join(out, name + half), '{}');
@@ -486,12 +458,10 @@ describe('a release whose photos change', () => {
       for (const go of start) await expect(go(), name).rejects.toThrow('not a release run');
       await rm(join(out, name));
     }
-    // A folder is only a release's own when all in it is.
     await mkdir(join(out, 'A/B'), { recursive: true });
     await writeFile(join(out, 'A/B/notes.txt'), '');
     for (const go of start) await expect(go()).rejects.toThrow('not a release run');
     await rm(join(out, 'A'), { recursive: true });
-    // Finished work without the run it belongs to proves nothing, and may be somebody else's.
     for (const [name, kind] of Object.entries(RELEASE_ENTRIES)) if (kind === 'run' || kind === 'stage') {
       await writeFile(join(out, name), '');
       for (const go of start) await expect(go(), name).rejects.toThrow(`holds "${name}" but no release-run.json`);
@@ -531,7 +501,6 @@ describe('a release whose photos change', () => {
     reads.before = async path => {
       if (path !== join(out, 'B', 'report.json')) return;
       reads.before = undefined;
-      // Folder A's report is read; the run that stops does so before it reaches folder B.
       Object.assign(writes, { at, inside: false, done: 0 });
       await run().catch(() => null);
       writes.at = Infinity;
@@ -573,7 +542,6 @@ describe('a release whose photos change', () => {
     await run(); await writeReleaseReview(out); await answerRelease(out, { reject: ['B/p2.png'] });
     await rename(join(input, 'B/p2.png'), join(input, 'A/p2.png'));
     await put('B/p3.png', 103);
-    // Folder B's first write comes after A is complete.
     let at = 0;
     for (let stopped = false; !stopped;) {
       Object.assign(writes, { at: ++at, inside: false, done: 0 });
@@ -590,7 +558,6 @@ describe('a release whose photos change', () => {
     expect((await pack()).files.map(file => file.source)).toEqual(['A/p1.png', 'B/p3.png']);
   });
 
-  // The person answers twice about one held photo. In between it stays, moves, moves away and back, gets a copy, or leaves for a while.
   type Step = (world: World, to: (from: string, to: string) => Promise<void>) => Promise<string>;
   const PLACES: Record<string, { step: Step; after?: Step; ends: string[] }> = {
     'in the same folder': { step: async () => 'A/hold.png', ends: ['A/hold.png'] },
@@ -612,7 +579,6 @@ describe('a release whose photos change', () => {
     };
     const answer = async (decision: 'accept' | 'reject', source: string) => {
       await writeReleaseReview(world.out);
-      // The clock says the opposite of the order.
       expect(await answerRelease(world.out, { [decision]: [source] }, new Date(decision === second ? 0 : 1e12))).toEqual({ recorded: [source], refused: [] });
     };
     await world.run();
@@ -623,7 +589,6 @@ describe('a release whose photos change', () => {
     const packed = await world.pack();
     expect(packed.files.map(file => file.source)).toEqual(second === 'accept' ? [...ends, 'B/p2.png'].sort() : ['B/p2.png']);
     expect(packed.leftOut.map(item => [item.source, item.why])).toEqual(second === 'accept' ? [] : ends.map(source => [source, 'rejected']));
-    // One folder of the release says the same.
     const one = await packageCatalogueRelease({ release: join(world.out, 'B'), dir: join(world.out, '..', 'one') });
     expect(one.files.map(file => file.source)).toEqual(second === 'accept' && ends.includes('B/hold.png') ? ['hold.png', 'p2.png'] : ['p2.png']);
   });
@@ -632,7 +597,6 @@ describe('a release whose photos change', () => {
     const world = await changing(['A/hold.png', 'B/hold.png', 'C/hold.png', 'C/p1.png'], true);
     for (const name of ['B/hold.png', 'C/hold.png']) await world.put(name, 1);
     await world.run();
-    // As the version before left it: no state, and an answers file in each folder, one of a folder that has since gone.
     const { rows } = await releaseReviewRows(join(world.out, 'A'));
     const old = (folder: string, ...decisions: ('accept' | 'reject')[]) => writeFile(join(world.out, folder, RELEASE_DECISIONS), JSON.stringify({ schema: RELEASE_DECISIONS_SCHEMA,
       decisions: decisions.map((decision, index) => ({ ...rows[0]!.answer!, decision, decidedAt: new Date(index).toISOString(), recordedOrder: index + 1 })) }));
@@ -648,7 +612,6 @@ describe('a release whose photos change', () => {
     await writeReleaseReview(world.out);
     await answerRelease(join(world.out, 'C'), { accept: ['hold.png'] });
     expect((await world.pack()).leftOut).toEqual([]);
-    // Read in once: the old files stay as they were and do not speak again.
     await answerRelease(world.out, { reject: ['A/hold.png'] });
     const saved = await readReleaseDecisions(world.out);
     expect(saved.map(item => item.recordedOrder)).toEqual(saved.map((_, index) => index + 1));
@@ -673,7 +636,6 @@ describe("a person's answers about a release", () => {
     expect(after.files['held.png']).toEqual(Buffer.from(picture(90)));
     expect(after.leftOut).toEqual({ 'plain.png': 'rejected' });
     expect(after.result).toMatchObject({ exitCode: 2, accepted: 3, packagedPhotos: 3, released: 2, held: 2 });
-    // The release's own verdict is never rewritten.
     expect(JSON.parse(await readFile(join(out, 'report.json'), 'utf8')).rows[1]).toMatchObject({ status: 'held', outputs: [] });
   });
 
@@ -691,7 +653,6 @@ describe("a person's answers about a release", () => {
     expect(report.rows.map(row => releaseReviewMarks(row))).toEqual([['the photo cuts the product off at the bottom'],
       ['logo kept: removal unsafe; the photo cuts the product off at the top and right'], [], []]);
     expect(combineReleaseReport([rows[0]!, rows[3]!], []).exitCode).toBe(0);
-    // Method's own outline stays clear of the border: what ran out of the photo was backdrop in the outline it refused.
     expect(combineReleaseReport([rows[1]!], [method('b.jpg', [], { subject: { borderContact: 0 } })]).productCutOff).toBe(0);
     expect(combineReleaseReport([rows[1]!], [method('b.jpg', [], { subject: { borderContact: 0.1 } })]).productCutOff).toBe(1);
   });
@@ -706,7 +667,6 @@ describe("a person's answers about a release", () => {
     const changed = await pack();
     expect(changed.names).toEqual(['soft.png']);
     expect(changed.leftOut).toEqual({ 'drawn.png': 'held', 'held.png': 'picture-changed', 'plain.png': 'picture-changed' });
-    // The sheet on screen still shows the old picture, so an answer from it is about something else.
     expect((await answerRelease(out, { accept: ['held.png'] })).refused).toMatchObject([{ source: 'held.png' }]);
     const [sheet] = (await releaseReviewRows(out)).rows.filter(row => row.photo === 'held.png');
     expect(sheet).toMatchObject({ status: 'review' });
@@ -714,7 +674,6 @@ describe("a person's answers about a release", () => {
     await writeReleaseReview(out);
     expect((await answerRelease(out, { accept: ['held.png'] })).refused).toEqual([]);
     expect((await pack()).names).toEqual(['held.png', 'soft.png']);
-    // The first picture coming back brings its own answer back.
     shades['held.png'] = 90;
     await run();
     expect((await pack()).names).toEqual(['held.png', 'soft.png']);
@@ -766,7 +725,6 @@ describe("a person's answers about a release", () => {
     if (results[1]!.status === 'rejected') await second();
     expect((await answered()).decisions.map(item => item.source).sort()).toEqual(['held.png', 'soft.png']);
 
-    // A page download given over the present answers wins regardless of whether its clock is behind (2026-01-01) or ahead (2026-12-22T12:10).
     const olderFile = join(root, 'older-clock-skew.json');
     await writeFile(olderFile, JSON.stringify({ schema: RELEASE_DECISIONS_SCHEMA, savedBy: REVIEW_PAGE, decisions: [
       answer('held.png', 'reject', '2026-01-01T00:00:00.000Z'), answer('soft.png', 'reject', '2026-12-22T12:10:00.000Z')]
@@ -777,11 +735,9 @@ describe("a person's answers about a release", () => {
     expect(await answerRelease(out, { file: olderFile }, t1)).toEqual({ recorded: ['held.png', 'soft.png'], refused: [] });
     expect((await pack()).leftOut).toEqual({ 'drawn.png': 'held', 'held.png': 'rejected', 'soft.png': 'rejected' });
 
-    // A later answer recorded on this machine wins even when the earlier file's clock was in the future.
     expect(await answerRelease(out, { accept: ['soft.png'] }, t2)).toEqual({ recorded: ['soft.png'], refused: [] });
     expect((await pack()).names).toEqual(['plain.png', 'soft.png']);
 
-    // Replaying the older file changes nothing on disk and names only the answer that would overturn a newer one.
     const beforeReplay = await readFile(file, 'utf8');
     const replay = await answerRelease(out, { file: olderFile }, t3);
     expect(replay.recorded).toEqual([]);
@@ -790,13 +746,11 @@ describe("a person's answers about a release", () => {
     expect(await readFile(file, 'utf8')).toBe(beforeReplay);
     expect((await pack()).names).toEqual(['plain.png', 'soft.png']);
 
-    // Files written without the optional recordedOrder still read in recording order.
     const legacy = JSON.parse(beforeReplay) as { schema: string; decisions: Record<string, unknown>[] };
     for (const item of legacy.decisions) delete item.recordedOrder;
     await writeFile(file, JSON.stringify({ schema: legacy.schema, decisions: legacy.decisions }));
     expect((await pack()).names).toEqual(['plain.png', 'soft.png']);
 
-    // Crash-between-writes recovery: dead-PID lock and orphan pending file lose no prior decisions.
     await mkdir(join(out, '.batch-locks'), { recursive: true });
     await writeFile(join(out, '.batch-locks', '999999-00000000-0000-4000-8000-000000000001'), '');
     await mkdir(join(out, '.batch-pending'), { recursive: true });
@@ -823,7 +777,6 @@ describe("a person's answers about a release", () => {
 
   it('carries answers over only to photos without one, and names every conflict', async () => {
     const before = await released(), fresh = await released();
-    // The old answers have the later clock: a date in a file is no reason to believe it.
     await answerRelease(before.out, { accept: ['plain.png', 'held.png'], reject: ['soft.png'] }, new Date('2030-01-01T00:00:00.000Z'));
     await answerRelease(fresh.out, { reject: ['plain.png'], accept: ['soft.png'] }, new Date('2026-01-01T00:00:00.000Z'));
     const outcome = await answerRelease(fresh.out, { file: before.file });
@@ -835,10 +788,8 @@ describe("a person's answers about a release", () => {
   it('keeps an unsaved click on the page only while the answer it was given over still stands, and records it over that one', async () => {
     const { root, out, pack } = await released(), store = new Map<string, string>(), page = join(out, 'review.html');
     await acceptOnReviewPage(page, root, store);
-    // Rejected by name afterwards, on a computer whose clock is behind.
     await answerRelease(out, { reject: ['plain.png'] }, new Date('2020-01-01T00:00:00.000Z'));
     await writeReleaseReview(out);
-    // The page clicks Accept on every card again: that takes back a kept click, and is a new answer where none was kept.
     const argv = await acceptOnReviewPage(page, root, store);
     const { decisions } = JSON.parse(await readFile(argv.at(-1)!, 'utf8')) as { decisions: ReleaseDecision[] };
     expect(decisions.map(item => item.source)).toEqual(['plain.png']);
@@ -875,13 +826,11 @@ describe("a person's answers about a release", () => {
         else await rm(join(out, photos[i]!), { force: true });
       };
       for (const i of photos.keys()) await show(i);
-      // The model: for each picture, the answers recorded about it, oldest first. The last one stands.
       const model = new Map<string, ReleaseDecision[]>(), files: File[] = [], failed = new Set<ReleaseDecision>();
       for (let step = 0; step < 16; step++) {
         const move = pick(6);
         if (move === 0) { const i = pick(2); shown[i] = pick(2); there[i] = pick(3) > 0; await show(i); continue; }
         let file: File | undefined = files[pick(files.length || 1)];
-        // Often enough, the picture of a refused answer comes back and its file is run again.
         const missed = move === 1 ? [...failed].at(-1) : undefined;
         if (missed) {
           const i = photos.indexOf(missed.source);
@@ -896,7 +845,6 @@ describe("a person's answers about a release", () => {
           file = { origin, answers: Array.from({ length: 1 + pick(4) }, (_, order): ReleaseDecision => {
             const i = pick(2);
             const sha = shas[i]![pick(4) ? shown[i]! : 1 - shown[i]!]!, past = model.get(sha) ?? [];
-            // A page made now, or one still open from before the last answer.
             const inView = past.at(pick(3) ? -1 : -2);
             return { source: photos[i]!, decision: pick(2) ? 'accept' : 'reject', sourceSha256: null, pictures: [sha],
               ...(origin === 'page' ? { over: [inView ? `${inView.decision} ${inView.decidedAt}` : ''] } : {}),
@@ -935,7 +883,6 @@ describe("a person's answers about a release", () => {
         }
       }
     }
-    // Every kind of step really happened.
     expect(Object.entries(seen).filter(([, times]) => times < 2)).toEqual([]);
   });
 
@@ -945,7 +892,6 @@ describe("a person's answers about a release", () => {
     expect((await pack()).names).toEqual(['lockers/held.png', 'lockers/plain.png']);
     const other = await released();
     await copyFile(join(out, RELEASE_DECISIONS), join(other.root, 'before.json'));
-// Read at the top of the release, it says nothing new.
     expect(await answerRelease(out, { file: join(other.root, 'before.json') })).toEqual({ recorded: [], refused: [] });
     await answerRelease(other.out, { file: join(other.root, 'before.json') });
     expect((await other.pack()).names).toEqual(['held.png', 'plain.png']);
@@ -989,11 +935,9 @@ describe("a person's answers about a release", () => {
     const written = await writeReleaseReview(out);
     expect(written.map(sheet => sheet.html).sort()).toEqual([join(out, 'review.html'), join(out, sub, 'review.html')].sort());
 
-    // Read the exact command printed by each folder's review.html and run catalogueReleaseReviewCli.main with it.
     for (const sheet of written) {
       const argv = await acceptOnReviewPage(sheet.html, home);
       expect(await reviewCliMain(argv, {})).toBe(0);
-      // Replaying the same command changes nothing and exits 0.
       expect(await reviewCliMain(argv, {})).toBe(0);
     }
 
@@ -1023,7 +967,6 @@ describe("a person's answers about a release", () => {
     };
     expect(await recordReleaseDecisions(out, [decision])).toEqual({ recorded: ['a.png'], refused: [] });
 
-    // A picture reached through a symlinked directory outside the release folder is refused with the same escape reason.
     const outside = join(tmpRoot, 'outside');
     await mkdir(outside, { recursive: true });
     await writeFile(join(outside, 'escape.png'), bytes);

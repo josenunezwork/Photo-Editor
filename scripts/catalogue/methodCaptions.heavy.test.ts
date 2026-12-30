@@ -25,7 +25,6 @@ import { readRegularMethodFile } from './methodFileIO';
 
 const roots: string[] = [];
 afterEach(async () => { for (const path of roots.splice(0)) await rm(path, { recursive: true, force: true }); });
-// One default margin run is shared by the tests that only read it (inputs and outputs are never mutated).
 let sharedDefault = null as Promise<{ options: Awaited<ReturnType<typeof setup>>; result: Awaited<ReturnType<typeof runMethodFiles>> }> | null;
 function defaultRun() {
   sharedDefault ??= (async () => {
@@ -104,10 +103,6 @@ describe('methodRecurringCaptions', () => {
 const roots: string[] = [];
 afterEach(async () => { for (const path of roots.splice(0)) await rm(path, { recursive: true, force: true }); });
 
-/**
- * The single-process loop this module ran before photos were measured on workers, kept word for word as the
- * reference: the worker path must return exactly what this returns.
- */
 async function serialReference(
   input: string, entries: readonly string[], maximumBytes: number, markSet?: BrandMarkSet, signal?: AbortSignal,
 ) {
@@ -159,7 +154,6 @@ async function serialReference(
 }
 
 type Caption = 'strip' | 'tall' | 'touching' | 'none';
-/** A product on white with one of two detached caption strips, a strip that touches the product, or none. */
 function photo(variant: number, caption: Caption) {
   const rgba = new Uint8Array(600 * 600 * 4).fill(255);
   paintRect(rgba, 600, 290, 60, 240, 480, [68 + variant, 76, 88]);
@@ -187,7 +181,6 @@ async function setup() {
     await writeFile(join(input, name), encodeRgba8Png({ width: 600, height: 600, data: photo(index, caption) }));
     entries.push(name);
   }
-  // Entries the scan must count or skip in place: a photo that will not decode, one that is missing, and a non-photo.
   await writeFile(join(input, '05-broken.png'), 'not a png');
   await writeFile(join(input, 'notes.txt'), 'not a photo');
   entries.push('05-broken.png', '07-missing.png', 'notes.txt');
@@ -195,7 +188,6 @@ async function setup() {
 }
 const noBrowser = () => Promise.reject(new Error('These photos decode without a browser.'));
 
-/** Workers that answer out of order and pass every reply through the structured clone the child process uses. */
 function shuffledWorkers(count: number) {
   let calls = 0;
   const caption = vi.fn(async (request: CaptionPhoto) => {
@@ -210,7 +202,6 @@ function shuffledWorkers(count: number) {
 it('learns the same captions from workers answering out of order as the serial loop does', async () => {
   const { input, entries } = await setup();
   const reference = await serialReference(input, entries, 10_000_000);
-  // The fixture has to exercise grouping, or equality would prove nothing.
   expect(reference.receipt).toMatchObject({ recurringGroups: 2, overflow: false,
     reasons: { 'decode-refused': 1, 'read-refused': 1 } });
   expect(reference.setting).not.toBeNull();
@@ -220,7 +211,6 @@ it('learns the same captions from workers answering out of order as the serial l
   const { caption, workers } = shuffledWorkers(4);
   const parallel = await learnRecurringCatalogueCaptions(input, entries, 10_000_000, undefined, undefined, workers);
   expect(parallel).toEqual(reference);
-  // The receipt is hashed into run.json, so key order counts as well as values.
   expect(JSON.stringify(parallel.receipt)).toBe(JSON.stringify(reference.receipt));
   expect(caption).toHaveBeenCalledTimes(13);
 }, 180_000);

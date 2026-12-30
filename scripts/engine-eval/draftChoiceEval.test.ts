@@ -33,7 +33,6 @@ const SIZE = 128;
 const ROI = { x: 32, y: 32, width: 64, height: 64 };
 const inMark = (x: number, y: number) => x >= 52 && x < 76 && y >= 52 && y < 76;
 
-/** A lightly grained grey wall, optionally with a dark square mark and a grey level painted over the mark. */
 function wall(mark: boolean, fill?: number): Raster {
   const data = new Uint8Array(SIZE * SIZE * 4);
   for (let y = 0; y < SIZE; y++) {
@@ -100,7 +99,6 @@ describe('candidate dump', () => {
     for (const candidate of view.candidates) expect(Object.keys(candidate).sort()).toEqual(['hardChecks', 'id', 'raster', 'route']);
     expect(JSON.stringify(view, (key, value) => key === 'data' || key === 'alpha' || key === 'band' ? undefined : value))
       .not.toMatch(/loss|truth|ink|shadow|digest|mainChoice/);
-    // The unchanged draft needs no pixel file.
     expect(existsSync(join(directory, 'synthetic-01', 'candidate-1.rgba.gz'))).toBe(true);
     expect(existsSync(join(directory, 'synthetic-01', 'candidate-2.rgba.gz'))).toBe(false);
   });
@@ -129,8 +127,6 @@ describe('candidate dump', () => {
       proposal: { id: candidate.id }, raster: candidate.raster,
       score: scoreLayerCandidate({ kind: 'removal', before, after: candidate.raster, matte: written.matte }),
     }));
-    // A draft compete.ts adds after ranking: identical to the clean one and listed first, so only the
-    // structural exclusion keeps it from leading.
     const rail = { ...candidates[1]!, proposal: { id: 'remove-planted-mark:extrude-rail' } };
     const all = physicalFeatures(before, written.matte, { fastPathTaken: false, candidates: [rail, ...candidates] });
     expect(all.context.leader).toBe('remove-planted-mark:clean');
@@ -154,7 +150,6 @@ describe('candidate dump', () => {
 
   it('keeps the production finalist of a --finalist-path dump and scores it from its own truth', async () => {
     const directory = await temporary();
-    // The route chose the clean draft, whose grain finish lands at loss 4 where the dumped (unfinished) draft is 1.
     await writeDraftChoiceCase(directory, {
       ...dumpCase('synthetic-01'), productionChoice: 'remove-planted-mark:clean', productionTruth: truth(4),
       productionPath: 'signal-challenger',
@@ -170,7 +165,6 @@ describe('candidate dump', () => {
     });
     const production = evaluateProductionFinalist(cases)!;
     expect(production).toMatchObject({ cases: 2, ranker: 1, rerunDiffers: 0, signalChallenger: 1, leaderKept: 0 });
-    // Scored from productionTruth (4), not from the dumped clean draft (1): mean of 4 and 60.
     expect(production.report.all.meanLoss).toBeCloseTo(32);
     expect(evaluateDraftChoice(cases, item => item.truth.productionChoice ?? null).all.meanLoss).toBeCloseTo(30.5);
     for (const item of cases) {
@@ -178,7 +172,6 @@ describe('candidate dump', () => {
         .not.toMatch(/loss|truth|ink|shadow|digest|mainChoice|productionChoice|productionTruth|productionPath/);
     }
 
-    // Two dumps of the same bank pair case by case; a different pool is refused.
     const other = cases.map(item => ({ ...item, truth: { ...item.truth, productionChoice: 'remove-planted-mark:clean', productionTruth: truth(4) } }));
     expect(compareProductionFinalists(cases, other)).toMatchObject({
       cases: 2, photos: 1, meanLoss: 32, meanOtherLoss: 4, casesImproved: 1, casesWorse: 0, photosImproved: 1, choiceChanged: 1,
@@ -303,7 +296,6 @@ describe('regret scoring', () => {
 
 describe('seeded plant variants', () => {
   const photo = (n: number) => n.toString(16).padStart(64, '0');
-  // 30 photos, each with two registered cases and three variants of each: variant ids follow `<case>-v<k>-s<seed>`.
   const bank = Array.from({ length: 30 }, (_, p) => ['a', 'b'].flatMap(base => [`p${p}-${base}`,
     ...[1, 2, 3].map(k => `p${p}-${base}-v${k}-s7`)].map((id, i) =>
     truthCase(id, photo(p + 1), [20 + i, 4 + (p % 5), 9], p % 2)))).flat();
@@ -329,7 +321,6 @@ describe('seeded plant variants', () => {
     expect(group.variants).toBe(6);
     expect(group.baseCases).toHaveLength(2);
     expect(group.baseCases.every(id => !/-v[0-9]+-s[0-9]+$/.test(id))).toBe(true);
-    // Main chooses c0 (regret 16 + i - p % 5, i = 0..3) or c1 (regret 0) per photo; each photo's mean is its own.
     for (const entry of report.tunePhotoGroups) expect([0, 17.5, 16.5, 15.5, 14.5, 13.5]).toContain(entry.meanRegret);
     const perPhoto = report.tunePhotoGroups.reduce((sum, entry) => sum + entry.meanRegret, 0) / report.tunePhotoGroups.length;
     expect(report.tune.photoMeanRegret).toBeCloseTo(perPhoto, 12);
@@ -371,7 +362,6 @@ describe('production comparison as a selector', () => {
     expect(signalTournamentSelector(cases[0]!.view!)).toBe('remove-planted-mark:clean');
     const report = evaluateDraftChoice(cases, selectorChooser(signalTournamentSelector));
     expect(report.all).toMatchObject({ meanRegret: 0, casesImproved: 1, meanGain: 59 });
-    // 400 drafts must fit in 30 s, so one three-draft case has to stay far below a second of pure measurement.
     expect(performance.now() - started).toBeLessThan(5000);
   });
 
@@ -380,7 +370,6 @@ describe('production comparison as a selector', () => {
   });
 });
 
-/** Follows static and dynamic import specifiers from one source file through the repository. */
 function importGraph(entry: string): Set<string> {
   const seen = new Set<string>();
   const queue = [entry];
@@ -395,7 +384,6 @@ function importGraph(entry: string): Set<string> {
         : specifier.startsWith('.') ? resolve(dirname(file), specifier) : null;
       if (!base) continue;
       const found = [base, `${base}.ts`, `${base}.tsx`, join(base, 'index.ts')].find(path => /\.tsx?$/.test(path) && existsSync(path));
-      // Files that are not TypeScript (worker scripts, JSON, raw text) cannot import the truth loader.
       if (!found && existsSync(base) && statSync(base).isFile()) continue;
       if (!found) throw new Error(`Could not resolve ${specifier} from ${file}.`);
       queue.push(found);
@@ -405,7 +393,6 @@ function importGraph(entry: string): Set<string> {
 }
 
 describe('live finalist replay', () => {
-  /** A saved case whose physical ranking put `first` ahead of `second`. */
   const ranked = (first: Raster, second: Raster, over: Partial<DraftChoiceCase['truth']> = {}): DraftChoiceCase => {
     const physical = (penalty: number) => ({ penalty, axes: [penalty], outerInkResidualPixels: 0 }) as unknown as PhysicalDraftFeatures;
     const draft = (id: string, raster: Raster, penalty: number) => ({ id: `m:${id}`, route: id, hardChecks: true, raster, physical: physical(penalty) });
@@ -424,7 +411,6 @@ describe('live finalist replay', () => {
     const item = ranked(wall(true, 60), wall(true, 150));
     const guarded: DraftChoiceCase = { ...item, truth: { ...item.truth,
       get candidates(): never { throw new Error('the replay read the draft truths'); } } };
-    // The leader is a ghost of the mark: the penalty rule, not leftover alone, brings the clean fill in.
     expect(replayFinalistChoice(guarded)).toEqual({ choice: 'm:second', path: 'penalty', leader: 'm:first', challenger: 'm:second' });
     expect(replayFinalistChoice(ranked(wall(true, 150), wall(true, 60)))).toMatchObject({ choice: 'm:first', path: 'residue' });
   });
@@ -490,7 +476,6 @@ describe('truth isolation', () => {
     expect(graph).toContain('src/lib/automation/generalImage/photoPhysicsProfile.ts');
     expect(graph.filter(file => !file.startsWith('src/'))).toEqual([]);
     expect(graph.filter(file => /draftChoice|oracleBudget|truth/i.test(file))).toEqual([]);
-    // The walker does see the truth loader when a module imports it.
     const evalGraph = [...importGraph(join(repository, 'scripts/engine-eval/oracleBudget.ts'))].map(file => file.slice(repository.length + 1));
     expect(evalGraph).toContain('scripts/engine-eval/draftChoiceEval.ts');
     expect(evalGraph).toContain('scripts/engine-eval/oracleBudgetMetrics.ts');

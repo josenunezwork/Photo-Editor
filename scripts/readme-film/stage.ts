@@ -1,5 +1,3 @@
-// One filmed take: a real browser with every outside host blocked, a real mouse and keyboard with an eased pointer,
-// and a 2x screencast with named marks that cut.ts cuts on. Built from the `app:drive` library (scripts/drive/lib).
 import { join } from 'node:path';
 
 import type { Locator, Page } from '@playwright/test';
@@ -17,11 +15,8 @@ export interface StageOptions {
   readonly scheme: 'dark' | 'light';
   readonly width: number;
   readonly height: number;
-  /** Picture pixels for each page pixel; 2 when left out. */
   readonly scale?: number;
-  /** Copy the on-device models into this browser first; see models.ts. */
   readonly models: boolean;
-  /** Takes a picture at every mark instead of filming, to work on a take quickly. */
   readonly rehearse?: boolean;
 }
 
@@ -29,9 +24,7 @@ export type Target = Locator | { readonly x: number; readonly y: number };
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** A filmed hand keeps its time: on a busy machine it leaves out the points it is late for, or its drags would grow longer. */
 class Hand extends Pointer {
-  /** Where it has been: `pointerJumps` in cut.ts holds it against the pictures. */
   readonly way: Step[] = [];
 
   constructor(private readonly own: DriveMouse, start: { readonly x: number; readonly y: number }) {
@@ -80,23 +73,18 @@ export class Stage {
     return stage;
   }
 
-  /** Stops the browser and says what would make this take unusable. */
   async close(): Promise<string[]> {
     const errors = await this.page.evaluate(() => (window.__gimpshopDriver?.errors?.() ?? []).map((entry) => JSON.stringify(entry))).catch(() => []);
-    // The browser says this when a layout needs one more frame to settle; nothing is wrong on screen.
     const problems = [...this.events.pageErrors, ...errors].filter((text) => !text.includes('ResizeObserver loop')).map((text) => `page error: ${text}`);
     await this.browser.close();
     return [...problems, ...this.events.egress.blocked().map((address) => `blocked request: ${address}`)];
   }
-
-  // Set-up, off camera.
 
   async sampleProject(): Promise<void> {
     this.projectId = (await this.page.evaluate(() => window.__gimpshopDriver!.seed!.sampleProject())).projectId;
     await this.goto('project');
   }
 
-  /** A project of demo photos, opened. The photos keep the order given; `[photo, title]` gives one its own title. */
   async photoProject(project: { readonly name: string; readonly colorLabel?: ColorLabelId; readonly photos: readonly (string | readonly [photo: string, title: string])[] }): Promise<void> {
     const files = await Promise.all(project.photos.map((photo) => (typeof photo === 'string' ? readPhoto(photo) : readPhoto(...photo))));
     const { projectId } = await this.page.evaluate((arg) => window.__gimpshopDriver!.seed!.project({ name: arg.name, colorLabel: arg.colorLabel, files: arg.files.map((file) => ({ ...file })) }), { name: project.name, colorLabel: project.colorLabel ?? 'none', files });
@@ -104,7 +92,6 @@ export class Stage {
     await this.goto('project');
   }
 
-  /** Opens a demo photo as its own tab, or places it as a layer. */
   async openPhoto(name: string, o: { as?: 'document' | 'layer'; ask?: 'open' | 'closed'; workspace?: 'simple' | 'pro' } = {}): Promise<void> {
     const { as = 'document', ...view } = o;
     await this.page.evaluate((arg) => window.__gimpshopDriver!.seed!.openImage({ ...arg.file }, { as: arg.as }), { file: await readPhoto(name), as });
@@ -124,13 +111,10 @@ export class Stage {
     await this.page.evaluate((o) => window.__gimpshopDriver!.idle!(o), { timeoutMs, quietMs });
   }
 
-  /** Clears toasts and the focus ring that set-up leaves behind. */
   async tidy(): Promise<void> {
     await this.page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
     await this.page.evaluate(() => window.__gimpshopDriver!.clearToasts!());
   }
-
-  // The camera.
 
   async record(): Promise<void> {
     if (!this.options.rehearse) await this.browser.drivePage.startScreencast(join(this.options.outDir, 'frames'));
@@ -139,19 +123,17 @@ export class Stage {
 
   async stop(): Promise<void> {
     await this.mark('end');
-    // The screencast sends a frame only when the page changes; one more move flushes the last state.
+    // The screencast sends a frame only when the page changes; move the mouse by 1 px to flush the final state.
     await this.page.mouse.move(this.pointer.x + 1, this.pointer.y);
     await sleep(300);
     if (!this.options.rehearse) await this.browser.drivePage.stopScreencast(this.marks);
   }
 
-  /** With `at`, the mark also says where a finished picture lies on the page: the opening shows it again. */
   async mark(label: string, at?: Box): Promise<void> {
     this.marks.push({ label, t: Date.now() / 1000, ...(at && { at }) });
     if (this.options.rehearse) await this.shot(label);
   }
 
-  /** One finished 2x picture without the pointer. */
   async still(path: string): Promise<void> {
     await this.pointer.to(this.options.width - 1, this.options.height - 1, 0);
     await this.page.evaluate(() => { document.getElementById('__drive-cursor')?.remove(); });
@@ -159,13 +141,10 @@ export class Stage {
     await this.browser.drivePage.screenshot(path, null);
   }
 
-  /** A rehearsal still. */
   async shot(name: string): Promise<void> {
     this.shots += 1;
     await this.browser.drivePage.screenshot(join(this.options.outDir, `${String(this.shots).padStart(2, '0')}-${name}.png`), null);
   }
-
-  // The hand.
 
   role(role: Parameters<Page['getByRole']>[0], name: string | RegExp, within: Page | Locator = this.page): Locator {
     return within.getByRole(role, typeof name === 'string' ? { name, exact: true } : { name }).locator('visible=true').first();
@@ -225,7 +204,6 @@ export class Stage {
     await this.pointer.drag(points, ms);
   }
 
-  /** Drags a slider from its current value through fractions of its range, pausing at each. */
   async slide(slider: Locator, fractions: readonly number[], each = 900, hold = 250): Promise<void> {
     const own = await this.box(slider);
     const track = await sliderTrackBox(slider, own);
@@ -255,7 +233,6 @@ export class Stage {
     await this.page.keyboard.press(key);
   }
 
-  /** On a busy machine the last frame of a change can get lost, and no other comes while nothing moves: a long pause asks for one. */
   async pause(ms: number): Promise<void> {
     const until = Date.now() + ms;
     while (until - Date.now() > 500) {

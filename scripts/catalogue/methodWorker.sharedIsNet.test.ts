@@ -11,8 +11,6 @@ const OUTPUT_LENGTH = SALIENT_OBJECT_SIZE * SALIENT_OBJECT_SIZE;
 const roots: string[] = [];
 beforeEach(async () => {
   const root = await mkdtemp(join(tmpdir(), 'method-shared-isnet-')); roots.push(root);
-  // No SAM 3.1 runtime, and an empty model cache whose download is refused: a worker that compiles its own object
-  // model fails visibly instead of loading one.
   vi.stubEnv('GIMPSHOP_ENGINE_SETTINGS', join(root, 'missing-engine.json'));
   vi.stubEnv('GIMPSHOP_LOCAL_OBJECT_MODEL', 'on');
 });
@@ -21,7 +19,6 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map(path => rm(path, { recursive: true, force: true })));
 });
 
-/** A stand-in shared child: answers each input with a plane derived from it, dies on input[0] = -1, hangs on -2. */
 function fakeChildren() {
   const started: { child: SharedObjectModelChild; seen: number[] }[] = [];
   const fork = (): SharedObjectModelChild => {

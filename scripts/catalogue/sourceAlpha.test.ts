@@ -6,7 +6,6 @@ import { readReleasePerson } from './releasePersonCheck';
 import { cutoutDoubt, flattenStraightAlphaOverColor, hasTransparency, hasUnsureOutline, isCutoutPhoto, preparePixels } from './sourceAlpha';
 
 const W = 16, H = 12, PRODUCT = [60, 90, 150] as const;
-/** A product with a half-transparent top row on clear pixels that hide `hidden`. */
 function cutout(hidden: readonly number[]): Uint8Array {
   const rgba = new Uint8Array(W * H * 4);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -15,7 +14,6 @@ function cutout(hidden: readonly number[]): Uint8Array {
   }
   return rgba;
 }
-// The same cutout over hidden [20, 190, 60], as a lossless WebP that kept the hidden colour.
 const WEBP = 'UklGRkIAAABXRUJQVlA4TDUAAAAvD8ACEBcgEEjyZ5hlToFAioMYYoFAigObZAFB0XOmx6UfgUDSZiVXckHPI0T0fwLYFeoxAwA=';
 
 it('shows the same picture for transparent PNG and WebP originals, whatever their clear pixels hide', async () => {
@@ -49,7 +47,6 @@ it('takes alpha as the outline only when a real share of the frame is clear, and
   const cut = cutout([0, 0, 0]), opaque = photo(() => 255);
   expect(isCutoutPhoto(cut)).toBe(true);
   for (const photo of [{ width: W, height: H, data: cut }, { width: 40, height: 40, data: opaque }]) expect(preparePixels(photo)).toBe(photo);
-  // One faint pixel, one clear pixel, noise, a half-clear edge line, 15 clear pixels (under 1%), and a frame with nothing visible.
   for (const alphaAt of [(i: number) => i ? 255 : 254, (i: number) => i ? 255 : 0, (i: number) => 252 + i % 4,
     (i: number) => i < 40 ? 128 : 255, (i: number) => i < 15 ? 0 : 255, () => 0]) {
     const rgba = photo(alphaAt), { data: shown, unsureOutline } = preparePixels({ width: 40, height: 40, data: rgba });
@@ -74,7 +71,6 @@ it('is unsure of a photo whose few clear pixels turn round the corners, and not 
   expect(unsure((_x, y) => y === 0)).toBe(false);
   expect(unsure((x, y) => corner(x, y) && x < 200 && y < 200)).toBe(false);
   expect(unsure(() => false)).toBe(false);
-  // A real share is clear: that is `cutoutDoubt`'s question, not this one.
   expect(unsure((_x, y) => y < 40)).toBe(false);
 });
 
@@ -92,9 +88,7 @@ it('doubts a photo whose own backdrop runs along the frame beside clear bars, a 
   }
   const box = (x0: number, y0: number, x1: number, y1: number) => (x: number, y: number) => x >= x0 && x < x1 && y >= y0 && y < y1;
   expect(doubt(box(80, 60, 320, 340))).toEqual([null, null]);
-  // Trimmed to its own outline: it touches all four sides, and the frame's corners are clear.
   expect(doubt((x, y) => Math.hypot(x - 199.5, y - 199.5) <= 200)).toEqual([null, null]);
-  // A tall product padded to a square, and a pair: a plain PNG of either is a cutout; a bitmap-only one was always held.
   expect(doubt(box(150, 0, 250, S))).toEqual([null, 'cropped-at-source-frame']);
   expect(doubt((x, y) => box(40, 60, 180, 340)(x, y) || box(220, 60, 360, 340)(x, y))).toEqual([null, 'more-than-one-product']);
 });

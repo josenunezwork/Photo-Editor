@@ -295,11 +295,9 @@ describe('worker service /v1/image-edit NDJSON partial streaming', () => {
     }, new AbortController().signal, partial => partials.push(partial));
 
     expect(partials).toHaveLength(1);
-    // Pixel 0 is inside the mask (edited to 200,30,30); pixel 1 is outside the mask and restored to source (40,50,60).
     expect(Array.from(decodeGeneralImagePixels(partials[0]!.pixels)!)).toEqual([200, 30, 30, 255, 40, 50, 60, 255]);
     expect(streamed.pixels).toEqual(rawFinal);
 
-    // Calling without onPartial uses plain JSON without invoking streaming framing.
     const plain = await client.imageEdit({
       version: GENERAL_IMAGE_PROTOCOL,
       taskId: 'task-ndjson',

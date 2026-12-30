@@ -20,12 +20,9 @@ import { promisify } from 'node:util';
 import { METHOD_SAM_MAX_PIXELS, METHOD_SAM_VERSION, type MethodSamRequest, type MethodSamResponse } from '@/lib/automation/generalImage/methodSamProtocol';
 import { SAM31_VERSION, type Sam31Request, type Sam31Response, type Sam31Source, type Sam31TextRequest } from '@/lib/segmentation/sam31Protocol';
 
-/** The text prompts the Method asks first on every photo that reaches SAM (`EXCLUDED_NOUNS` in methodLocalSam.ts). */
 export const EXCLUDED_PROMPTS = ['person', 'animal'] as const;
-/** The subject noun the three-prompt arms add (the saved subject prompt a Method usually carries). */
 export const SUBJECT_PROMPT = 'bottle';
 
-/** The size a 4000x3000 (12 MP) photo is downscaled to before SAM (`downscaleForSam`). */
 export function methodSamSize(width = 4000, height = 3000): { width: number; height: number } {
   const scale = Math.min(1, Math.sqrt(METHOD_SAM_MAX_PIXELS / (width * height)));
   return { width: Math.max(1, Math.floor(width * scale)), height: Math.max(1, Math.floor(height * scale)) };
@@ -45,9 +42,6 @@ export function stats(values: readonly number[]): Stats {
     p10: quantile(sorted, 0.1), p90: quantile(sorted, 0.9) };
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Synthetic frames
-
 export type Backdrop = 'plain' | 'gradient' | 'textured';
 export type Shape = 'bottle' | 'box' | 'bag' | 'shoe';
 export interface Frame { readonly width: number; readonly height: number; readonly rgba: Uint8Array; readonly backdrop: Backdrop; readonly shape: Shape }
@@ -60,7 +54,6 @@ function prng(seed: number) {
   return () => ((state = (Math.imul(state ^ (state >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0) / 2 ** 32);
 }
 
-/** Whether (u, v), in frame-relative units centred on the product, lies inside `shape`. */
 function insideShape(shape: Shape, u: number, v: number): boolean {
   switch (shape) {
     case 'bottle': return (Math.abs(u) <= 0.16 && v >= -0.18 && v <= 0.42) || (Math.abs(u) <= 0.06 && v >= -0.42 && v < -0.18);
@@ -70,7 +63,6 @@ function insideShape(shape: Shape, u: number, v: number): boolean {
   }
 }
 
-/** A product-like shape on a plain, gradient or textured backdrop; deterministic per index. */
 export function makeFrame(index: number, size = methodSamSize()): Frame {
   const random = prng(index * 7919 + 17);
   const backdrop = BACKDROPS[index % BACKDROPS.length]!, shape = SHAPES[Math.floor(index / BACKDROPS.length) % SHAPES.length]!;
@@ -97,10 +89,6 @@ export function frameSource(frame: Pick<Frame, 'width' | 'height' | 'rgba'>): Sa
     sha256: createHash('sha256').update(frame.rgba).digest('hex') };
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Arms
-
-/** The slice of Sam31Runner the bench drives; tests pass a fake. */
 export interface BenchRunner {
   segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>;
   segmentTextBatch(requests: readonly Sam31TextRequest[], signal: AbortSignal): Promise<readonly Sam31Response[]>;
@@ -117,12 +105,9 @@ export interface ArmSample {
   readonly frame: number;
   readonly repeat: number;
   readonly wallMs: number;
-  /** The child's own reported encode + decode time over the arm's answers. */
   readonly childMs: number;
   readonly childEncodeMs: number;
-  /** Parent time spent decoding mask base64 into bytes (what the Method's `decode` does per answer). */
   readonly parentDecodeMs: number;
-  /** One digest per answer over its masks and scores, in prompt order. */
   readonly answerDigests: readonly string[];
   readonly peakRssMiB: number | null;
 }
@@ -143,7 +128,6 @@ function decodeMasks(response: Sam31Response): number {
 const textRequest = (source: Sam31Source, text: string, id: string): Sam31TextRequest =>
   ({ version: SAM31_VERSION, requestId: id, source, mode: 'text', text });
 
-/** Peak RSS of `pid` sampled every `everyMs` until `stop()`; null when ps cannot read it. */
 export function sampleRss(pid: number | undefined, everyMs = 50, read: (pid: number) => Promise<number | null> = readRssKiB) {
   let peak = null as number | null, running = pid !== undefined;
   const loop = (async () => {
@@ -199,17 +183,12 @@ export async function runArm(runner: BenchRunner, source: Sam31Source, arm: ArmN
   };
 }
 
-/** Arm order for one frame and repeat: alternated so neither mode always runs first after the prewarm. */
 export function armOrder(frame: number, repeat: number): readonly ArmName[] {
   return (frame + repeat) % 2 ? ['batch2', 'serial2', 'batch3', 'serial3'] : ['serial2', 'batch2', 'serial3', 'batch3'];
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Method request counting
-
 export interface PhotoSamCount { readonly frame: number; readonly text: number; readonly interactive: number; readonly samMs: number; readonly route: string }
 
-/** A MethodSamPort wrapper that counts requests by kind and the time spent waiting on them. */
 export function countingPort(inner: { segment(request: MethodSamRequest, signal: AbortSignal): Promise<MethodSamResponse> }, now = () => performance.now()) {
   const tally = { text: 0, interactive: 0, samMs: 0 };
   return {
@@ -225,21 +204,15 @@ export function countingPort(inner: { segment(request: MethodSamRequest, signal:
   };
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Report
-
 export interface Report {
   readonly frames: number;
   readonly repeats: number;
   readonly size: { width: number; height: number };
   readonly arms: Readonly<Record<ArmName, { wall: Stats; child: Stats; parent: Stats; parentDecode: Stats; peakRssMiB: number | null }>>;
-  /** Per frame and repeat, serial wall minus batched wall (positive = batch faster). */
   readonly saved2: Stats;
   readonly saved3: Stats;
-  /** The same differences over the parent's share only (wall minus the child's reported compute): the IPC saving alone. */
   readonly savedParent2: Stats;
   readonly savedParent3: Stats;
-  /** batch3 wall minus serial2 wall: what batching the subject noun costs when the early exit would have skipped it. */
   readonly batch3OverSerial2: Stats;
   readonly answersEqual: { readonly compared: number; readonly mismatched: number };
   readonly counting: { readonly photos: number; readonly reachedSam: number; readonly text: Stats; readonly interactive: Stats; readonly samMs: Stats } | null;
@@ -309,9 +282,6 @@ export function formatReport(report: Report): string {
   return lines.join('\n');
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Main
-
 function arg(name: string, fallback: string): string {
   const at = process.argv.indexOf(`--${name}`);
   return at >= 0 && process.argv[at + 1] ? process.argv[at + 1]! : fallback;
@@ -338,21 +308,18 @@ async function main(): Promise<void> {
   const counts: PhotoSamCount[] = [];
   try {
     const signal = new AbortController().signal;
-    // Load the child and warm the model on a throwaway frame first.
     await runner.prewarmPhoto(frameSource(makeFrame(9999, size)), signal);
     await runner.segment(textRequest(frameSource(makeFrame(9999, size)), 'person', 'bench-warm'), signal);
     for (let frame = 0; frame < frames; frame++) {
       const source = frameSource(makeFrame(frame, size));
       for (let repeat = 0; repeat < repeats; repeat++) {
         for (const arm of armOrder(frame, repeat)) {
-          // Each arm starts warm: the frame's encoding is in the child's one-photo cache.
           await runner.prewarmPhoto(source, signal);
           samples.push(await runArm(runner, source, arm, frame, repeat));
         }
       }
       process.stdout.write(`frame ${frame + 1}/${frames}\n`);
     }
-    // The Method's own requests per photo, through a counting port over the same child.
     const { resolveMethodSubject } = await import('@/lib/automation/generalImage/methodLocalSam');
     const { localMethodFixture } = await import('@/test/localMethodFixture');
     const { parseStoredGeneralImageMethodDefinition } = await import('@/lib/automation/generalImage/methodProtocol');
