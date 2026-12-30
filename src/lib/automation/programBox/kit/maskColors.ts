@@ -35,8 +35,10 @@ const ROUGHER = 1.6, LEAST_STEP = 4, MOST_APART = 12, BESIDE = 8;
 /** From a spot up to the next edge. It goes through no gap that is not three steps of the copy wide, and then lies down on the edge in the photo itself. */
 export function flooded(photo: Picture, spot: readonly [number, number], given: number | null, where: Box): Cover {
   const { data, height, width } = photo, by = Math.max(1, Math.max(width, height) / WAY), w = Math.ceil(width / by), h = Math.ceil(height / by), small = new Float32Array(w * h * 3), many = new Uint32Array(w * h), out = new Uint8Array(width * height);
+  // Of a large photo every second or third pixel is enough for a mean, and each step of the copy still gets two by two of them.
+  const each = Math.max(1, Math.floor(by / 2));
   const column = Uint16Array.from({ length: width }, (_, x) => Math.min(w - 1, Math.floor(x / by)));
-  for (let y = 0; y < height; y += 1) for (let x = 0, at = y * width * 4, row = Math.min(h - 1, Math.floor(y / by)) * w; x < width; x += 1, at += 4) { const q = row + column[x]!; small[q * 3]! += light(data, at); small[q * 3 + 1]! += red(data, at); small[q * 3 + 2]! += blue(data, at); many[q]! += 1; }
+  for (let y = 0; y < height; y += each) for (let x = 0, at = y * width * 4, row = Math.min(h - 1, Math.floor(y / by)) * w; x < width; x += each, at += 4 * each) { const q = row + column[x]!; small[q * 3]! += light(data, at); small[q * 3 + 1]! += red(data, at); small[q * 3 + 2]! += blue(data, at); many[q]! += 1; }
   for (let q = 0; q < many.length; q += 1) for (let c = 0; c < 3; c += 1) small[q * 3 + c]! /= many[q]! * SCALE;
   const off = (p: number, q: number): number => Math.hypot(small[p * 3]! - small[q * 3]!, small[p * 3 + 1]! - small[q * 3 + 1]!, small[p * 3 + 2]! - small[q * 3 + 2]!), edge = new Uint8Array(w * h), start = Math.min(h - 1, Math.floor(spot[1] / by)) * w + column[spot[0]]!;
   const stepAt = (x: number, y: number): number => { const p = y * w + x; return Math.max(off(x ? p - 1 : p, x < w - 1 ? p + 1 : p), off(y ? p - w : p, y < h - 1 ? p + w : p)); };
