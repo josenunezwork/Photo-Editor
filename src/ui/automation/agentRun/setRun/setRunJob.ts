@@ -46,6 +46,8 @@ export type SetRunJob = ReturnType<typeof createSetRun>;
 
 const lockName = (projectId: string): string => `${scopedResourceName(PROCESS_RESOURCE_NAMES.askSetJob)}:${projectId}`;
 const isNoRoom = (error: unknown): boolean => isRecord(error) && error.name === 'QuotaExceededError';
+/** The run and the engine say what is wrong in plain words; a fault of the code or of the browser says it in its own. */
+const isForAPerson = (error: unknown): error is Error => error instanceof Error && error.message !== '' && ![TypeError, RangeError, ReferenceError, DOMException].some((kind) => error instanceof kind);
 const orStopped = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> => new Promise((resolve, reject) => {
   const stop = (): void => { reject(signal.reason as Error); };
   if (signal.aborted) { stop(); return; }
@@ -131,7 +133,7 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
         await (last = navigator.locks.request(lockName(projectId), { ifAvailable: true }, async (lock) => {
           if (!lock) { set({ show: was, step: '', trouble: COPY.elsewhere, isUnderWay: true }); return; }
           try { await run(signal); } catch (error) {
-            const trouble = hasNoModel ? COPY.noModel : signal.aborted ? null : isNoRoom(error) ? COPY.noRoom : error instanceof Error && error.message ? error.message : COPY.broke;
+            const trouble = hasNoModel ? COPY.noModel : signal.aborted ? null : isNoRoom(error) ? COPY.noRoom : isForAPerson(error) ? error.message : COPY.broke;
             set({ show: 'stopped', step: '', trouble });
           }
           // Whoever makes this set next finds these answers.

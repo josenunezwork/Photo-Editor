@@ -7,6 +7,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 const held = vi.hoisted(() => ({ runSet: vi.fn() }));
 vi.mock('@/lib/automation/askSet/runSet', async (original) => ({ ...await original<object>(), runSet: held.runSet }));
 
+import { SET_RUN_COPY } from './setRunCopy';
 import { createSetRun, type SetTools } from './setRunJob';
 import { asksForOneLook } from './setRunWords';
 
@@ -71,6 +72,16 @@ describe('one look for a set', () => {
     // It is one set: what the other window paid is told here, and counts for the limit.
     expect(there.useView.getState()).toMatchObject({ show: 'ended', usd: 0.01 });
     expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  it('says in plain words why it stopped, and never in those of the code', async () => {
+    const one = job(vi.fn());
+    held.runSet.mockRejectedValueOnce(new TypeError("Cannot read properties of undefined (reading 'width')"));
+    await one.send();
+    expect(one.useView.getState()).toMatchObject({ show: 'stopped', trouble: SET_RUN_COPY.broke });
+    held.runSet.mockRejectedValueOnce(new Error('The engine is busy. Try again in a moment.'));
+    await one.send();
+    expect(one.useView.getState().trouble).toBe('The engine is busy. Try again in a moment.');
   });
 
   it('stops when it takes far more than was said', async () => {
