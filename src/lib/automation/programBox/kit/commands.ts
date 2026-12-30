@@ -26,6 +26,8 @@ import { standingSignsOf } from './standing';
 import { straight } from './straight';
 import { through } from './through';
 import { traced } from './traced';
+import { overview } from './overview';
+import { variants, type ListRow, type VariantsHow } from './variants';
 import { laidOn } from './whole';
 import { showCameOut, showGiven, type CameOutRow, type FolderRow } from './looks';
 import * as records from './records';
@@ -207,6 +209,14 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     for (const path of paths as readonly string[]) if (PICTURE.test(path)) all.push(smallCopyOf(path, await readPicture(path)));
     return groupDoubles(all);
   };
+  /** The files, and one sheet with all of them for the person. */
+  const manyFrom = async (pattern: string, list: string | readonly ListRow[], how: VariantsHow = {}): Promise<{ made: string[]; wrong: readonly { name: string; why: string }[]; put: string; said: string }> => {
+    const { put, said: toSay, variants: all, wrong } = await variants({ names: folder.names, openFile, readPicture, readText, savePicture }, pattern, list, how), good = all.filter(({ faults }) => !faults.length);
+    if (good.length > 1) savePicture(overview(letters, good), `${how.folder === '' ? '' : `${how.folder ?? 'variants'}/`}overview.jpg`);
+    print(`${put}\n${toSay}`);
+    texts.push(toSay, put);
+    return { made: good.map(({ name }) => name), wrong, put, said: toSay };
+  };
   return {
     said: () => { checkNames(folder); return said; },
     names: {
@@ -214,7 +224,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
       files: Object.freeze(Object.assign([...folder.names], { photos: Object.freeze(folder.names.filter((name) => PICTURE.test(name))) })), console: Object.freeze({ log: print, info: print, warn: print, error: print, debug: print }),
       fileFacts: (path: string) => awaited(fileFacts(path), 'fileFacts'),
       openFile: (path?: string) => awaited(openFile(path), 'openFile'), readPicture: (path: string) => awaited(readPicture(path), 'readPicture'), readText: (path: string) => awaited(readText(path), 'readText'),
-      newFile, savePicture, saveFile, rename, answer, words, fill, resize, turn: turnTo, row, widen, doubles: (paths?: readonly string[]) => awaited(doubles(paths), 'doubles'), shadow, stand, tallest, newGround: (photo: Picture, things: Named | readonly Named[], color: string, how?: GroundOptions) => newGround(newFile, photo, things, color, how), traced, straight, printOn: (photo: Picture, logo: Picture, corners: readonly (readonly [number, number])[], how: PrintOptions) => printOn(photo, logo, corners, how, (words) => { folder.print(`${CAREFUL}${words}`); }), reword: (photo: Picture, place: Parameters<typeof reword>[1], old: string, text: string, how: RewordOptions = {}) => reword(photo, place, old, text, how, (line, look) => folder.letters(line, look), (words) => { folder.print(`${CAREFUL}${words}`); }), through: (...given: Parameters<typeof through>) => awaited(through(...given), 'through'), recolor, clear, inLight, ...lettered, learnLook, withLook, ...(folder.ask ? photoTools(folder.ask, awaited) : {}), ...own,
+      variants: (pattern: string, list: string | readonly ListRow[], how?: VariantsHow) => awaited(manyFrom(pattern, list, how), 'variants'), newFile, savePicture, saveFile, rename, answer, words, fill, resize, turn: turnTo, row, widen, doubles: (paths?: readonly string[]) => awaited(doubles(paths), 'doubles'), shadow, stand, tallest, newGround: (photo: Picture, things: Named | readonly Named[], color: string, how?: GroundOptions) => newGround(newFile, photo, things, color, how), traced, straight, printOn: (photo: Picture, logo: Picture, corners: readonly (readonly [number, number])[], how: PrintOptions) => printOn(photo, logo, corners, how, (words) => { folder.print(`${CAREFUL}${words}`); }), reword: (photo: Picture, place: Parameters<typeof reword>[1], old: string, text: string, how: RewordOptions = {}) => reword(photo, place, old, text, how, (line, look) => folder.letters(line, look), (words) => { folder.print(`${CAREFUL}${words}`); }), through: (...given: Parameters<typeof through>) => awaited(through(...given), 'through'), recolor, clear, inLight, ...lettered, learnLook, withLook, ...(folder.ask ? photoTools(folder.ask, awaited) : {}), ...own,
       arrange: (first: unknown, second: unknown) => (Array.isArray(first) ? arrangeSet(first as readonly Named[], second as ArrangeOptions) : own.arrange(first as Picture, second as Parameters<typeof own.arrange>[1])),
     },
   };

@@ -293,7 +293,7 @@ export function onlyColor(picture: Picture): string | null {
     if (first < 0 || data[at + 3]! > data[first + 3]!) first = at;
   }
   if (first < 0) return null;
-  for (let at = 0; at < data.length; at += 4) if (data[at + 3]! > 32 && [0, 1, 2].some((channel) => Math.abs(data[at + channel]! - data[first + channel]!) > 3)) return null;
+  for (let at = 0; at < data.length; at += 4) if (data[at + 3]! > 32 && [0, 1, 2].some((channel) => Math.abs(data[at + channel]! - data[first + channel]!) > 3 + 160 / data[at + 3]!)) return null;
   return colorText([data[first]!, data[first + 1]!, data[first + 2]!]);
 }
 export const withFillColor = (file: PsdParts, record: LayerRecord, color: string): LayerRecord => {

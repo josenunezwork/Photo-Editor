@@ -163,7 +163,7 @@ export function wordsDrawnAnew(folder: Pick<KitFolder, 'letters' | 'advance'>, s
       const fitsBy = (one: Styled, high: number): number => Math.min(1, roomWide / Math.max(1, wide(one)), roomHigh / high), one = fitsBy(now, now.text.includes('\n') ? picture.height : 1), two = one < 0.86 && mostLines > 1 && !now.text.includes('\n') ? broken(now, wide) : null;
       const twoHigh = two && setter.draw(setter.lines(two, 1), 1)?.height, byTwo = two && twoHigh ? fitsBy(two, twoHigh) : 0;
       scale = one;
-      if (two && byTwo > one * 1.1) { scale = byTwo; said = two; }
+      if (two && byTwo > one * 1.25) { scale = byTwo; said = two; }
     } else for (; scale > SMALLEST && (picture === null || picture.height > roomHigh || picture.width > boxWidth + 2); scale -= 0.04) picture = setter.draw(setter.lines(now, scale - 0.04), scale - 0.04);
     if (scale < SMALLEST) return { why: `“${now.text}” is too long for its place, even at ${Math.round(SMALLEST * 100).toString()} % of the size` };
     // Bounds of letters are a little wider than their steps: a hair smaller is on the safe side.

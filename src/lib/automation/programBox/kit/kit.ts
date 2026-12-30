@@ -26,11 +26,11 @@ import { checkWhole, rememberLaid, rememberLayer } from './whole';
 const LABELS: readonly LayerColor[] = ['none', 'red', 'orange', 'yellow', 'green', 'blue', 'violet', 'gray'];
 const EFFECTS: ReadonlySet<string> = new Set(['disabled', 'scale', 'dropShadow', 'innerShadow', 'outerGlow', 'innerGlow', 'bevel', 'solidFill', 'satin', 'stroke', 'gradientOverlay', 'patternOverlay']);
 const LAYER_WORDS = {
-  can: 'name hidden opacity fillOpacity blendMode clipping layerColor maskOff (these can be set); kind path parent layers shown left top right bottom width height text fonts fontSize color colors effects adjustment hasMask embedded whyOld (read only); move resize put copy copyFor remove picture setPicture draw maskPicture setMask setText setColor setEffects (commands)',
+  can: 'name hidden opacity fillOpacity blendMode clipping layerColor maskOff (these can be set); kind path parent layers shown left top right bottom width height text fonts fontSize color colors effects adjustment hasMask embedded whyOld (read only); move resize sharpWords put copy copyFor remove picture setPicture draw maskPicture setMask setText setColor setEffects (commands)',
   instead: { visible: 'hidden', children: 'layers (top first)', blend: 'blendMode', mask: 'hasMask, maskPicture() and setMask()', bounds: 'left, top, right, bottom', x: 'left', y: 'top', delete: 'remove()', duplicate: 'copy()', type: 'kind', imageData: 'picture()', canvas: 'picture()', fill: 'color and setColor()', moveTo: 'move({ left, top })', moveBy: 'move({ byX, byY })', font: 'fonts', rename: 'name = …', scale: 'resize({ width })', size: 'resize({ width })', setFontSize: 'resize({ fontSize })' } as Record<string, string>,
 };
 const DOC_WORDS = {
-  can: 'width height dpi layers (read only); all find one list add group crop draw saveCopy stored drawables (commands)',
+  can: 'width height dpi layers (read only); all find one list add group crop draw saveCopy (commands)',
   instead: { children: 'layers (top first)', save: 'saveCopy(path)', resize: 'crop(box), or resize() on pictures', export: 'savePicture(doc.draw(), path)', composite: 'draw()', flatten: 'draw()' } as Record<string, string>,
 };
 const READ_ONLY_INSTEAD: Record<string, string> = { text: 'setText()', color: 'setColor()', colors: 'setColor()', effects: 'setEffects()', left: 'move()', top: 'move()', right: 'move()', bottom: 'move()', width: 'resize({ width })', height: 'resize({ height })', fontSize: 'resize({ fontSize })', parent: 'put()', layers: 'put()' };
@@ -342,6 +342,12 @@ export class Layer {
     if (losesStyle) this.doc.note(`“${this.name}” had words in several styles. One style has no words any more and is gone.`);
     return this.withDrawnWords(record, text, inside && { inside, lines });
   }
+  /** Words that became larger, drawn anew in their new size. Where that cannot be, the enlarged picture stays. */
+  sharpWords(): this {
+    if (this.kind !== 'text' || staleRecords.has(this.record)) return this;
+    const drawn = this.drawnAnew(this.record, this.text!);
+    return 'why' in drawn ? this : this.become({ ...records.withPixels(this.doc.file, this.record, drawn.picture, false), flags: this.record.flags }, false);
+  }
   /** Why its new words could not be drawn here; null when its picture shows what it says. */
   get whyOld(): string | null { return staleRecords.has(this.record) ? whyStale.get(this.record) ?? 'only Photoshop can draw its new words' : null; }
   /** The changed words in the font of the old ones. Where they cannot be drawn here, only Photoshop can, and the notes say so. */
@@ -614,11 +620,14 @@ export class Doc {
 
   /** The finished picture that lies in the file, Photoshop's own; null when it holds none. */
   stored(): Picture | null { return this.path === null ? null : storedPicture(this.file); }
+  /** A second one just like it, to be changed apart from it. */
+  again(): Doc { return new Doc({ ...this.file, records: this.inside.flatMap((layer) => recordsOf(layer)) }, this.path, this.folder); }
   /** What the layers in it are for drawing, bottom first. */
   drawables(): Drawable[] { return this.inside.map((layer) => layer.drawable()); }
 
   /** A copy under a new name. Without a name, for the picture that is open: its new and changed layers, as new layers on top. */
-  saveCopy(path?: string): SaveReport {
+  /** `picture`: the finished picture, when it is drawn already. */
+  saveCopy(path?: string, picture?: Picture): SaveReport {
     checkWhole(this.width, this.height, inOrder(this.inside));
     if (path === undefined) return this.giveLayers();
     const { file, original } = this, now = this.inside.flatMap((layer) => recordsOf(layer)), notes = [...this.notes];
@@ -629,10 +638,10 @@ export class Doc {
     const isChanged = now.length !== original.records.length || now.some((record, index) => record !== original.records[index]) || file.width !== original.width || file.height !== original.height;
     const looks = (list: readonly LayerRecord[]): readonly unknown[] => list.flatMap((record) => [...lookOf(record), null]), before = looks(original.records), after = looks(now);
     const looksTheSame = before.length === after.length && before.every((part, index) => part === after[index]) && file.width === original.width && file.height === original.height;
-    if (!isChanged) return save({ ...file, records: original.records });
+    if (!isChanged && !picture) return save({ ...file, records: original.records });
     for (const layer of this.all()) if (staleRecords.has(layer.record)) notes.push(`“${layer.name}”${OLD_WORDS}`);
     const parts: PsdParts = { ...file, records: now, resources: keptResources(file.resources, original.records, now, notes) };
-    return save({ ...parts, ...(looksTheSame ? {} : this.finished(parts, notes)) });
+    return save({ ...parts, ...(looksTheSame && !picture ? {} : this.finished(parts, notes, picture)) });
   }
   private giveLayers(): SaveReport {
     if (!this.atStart) throw new Error(`saveCopy needs a name for the copy, like 'name-new.psd'.`);
@@ -664,15 +673,15 @@ export class Doc {
     if (canDraw ? solid > 16 || differ > Math.max(16, painted * 0.05) : !isSameSize || this.original.records.some((record) => !records.has(record))) throw new Error('Nothing was handed back: on the open picture new layers can only be laid on top, and what is there stays as it is. So it would not look like doc.draw(): something there was moved, hidden, taken away or made clearer, the size is another, or a new layer lies below what is there. Paint what should be seen into one new layer that covers it, for example a part cut out of doc.draw(), or save doc.draw() as a new file with savePicture. If neither is what the person wants, answer with did: \'refuse\' and say what they can do by hand.');
   }
   /** The flattened picture and the small preview, which other programs show. */
-  private finished(parts: PsdParts, notes: string[]): Partial<PsdParts> {
-    const causes = parts.depth !== 8 || parts.mode !== 3 ? ['its colors are not 8-bit RGB'] : parts.channels > 4 || (parts.channels === 4 && !parts.mergedAlpha) ? ['the file holds saved selections'] : whatCannotBeDrawn(this.inside.map((layer) => layer.drawable()));
+  private finished(parts: PsdParts, notes: string[], given?: Picture): Partial<PsdParts> {
+    const causes = parts.depth !== 8 || parts.mode !== 3 ? ['its colors are not 8-bit RGB'] : parts.channels > 4 || (parts.channels === 4 && !parts.mergedAlpha) ? ['the file holds saved selections'] : given ? [] : whatCannotBeDrawn(this.inside.map((layer) => layer.drawable()));
     const reasons = causes.length > 5 ? [...causes.slice(0, 5), `and ${(causes.length - 5).toString()} more reasons`] : causes, isResized = this.width !== this.original.width || this.height !== this.original.height;
     if (reasons.length) {
       if (isResized) throw new Error(`The canvas has a new size, so the file needs a new finished picture, and it cannot be drawn here because ${reasons.join('; ')}. Hide those layers, or crop in Photoshop.`);
       notes.push(`The finished picture inside the file is the old one, because ${reasons.join('; ')}. Previews show it until Photoshop saves the file again.`);
       return { resources: parts.resources.filter(({ id }) => id !== 1036).map((resource) => (resource.id === 1057 && resource.data.length > 4 ? { ...resource, data: Uint8Array.from(resource.data, (value, at) => (at === 4 ? 0 : value)) } : resource)) };
     }
-    const picture = this.draw(), { width, height, data } = picture, made = records.makeParts(parts, { width, height, imageData: { width, height, data } });
+    const picture = given ?? this.draw(), { width, height, data } = picture, made = records.makeParts(parts, { width, height, imageData: { width, height, data } });
     return { picture: made.picture, channels: made.channels, mergedAlpha: made.channels > 3, resources: parts.resources.map((resource) => (resource.id === 1036 ? { ...resource, data: preview(picture) } : resource)) };
   }
 }
