@@ -8,7 +8,7 @@ import { CUT, isEnlargedTooMuch, LAID, LINES_BEFORE, PLACED, SOFT, TOLD, wrapped
 import { measureSetPhoto } from './measure';
 import type { CutEye } from '@/lib/automation/cutTool/cutEye';
 import { bringsItsCut, knowPhoto, type KnownPhoto } from './photoFacts';
-import { lookAtCut } from './lookAtCut';
+import { lookAtCuts, viewOf, type CutView } from './lookAtCut';
 import { packCut, unpackCut, type KeptCut } from './keptCuts';
 import { cutProduct, type CutHands } from './productCut';
 import type { Own, PhotoFacts, Pixels, RunOne, SetPorts } from './types';
@@ -35,6 +35,8 @@ export interface SetHands extends CutHands {
 }
 
 const ALONE = 640;
+/** Small copies that wait for their look: a set is looked at a dozen or two behind the cutting. */
+const VIEWS = 36;
 /** How often the same run is tried again when the box, not the program, gave up: on a busy Mac it stops after some silence. */
 const BOX_AGAIN = 2;
 const isOfMac = (error: unknown): boolean => error instanceof ProgramBoxError && ['crashed', 'reply', 'busy', 'unavailable'].includes(error.code);
@@ -77,9 +79,13 @@ export function setPorts(hands: SetHands): SetPorts {
       return last;
     });
   };
+  const views = new Map<string, CutView | null>(), keepView = (id: string, { known: { cover: covered, facts: { facts }, product }, photo }: { photo: Pixels; known: KnownPhoto }): void => {
+    views.set(id, product && !bringsItsCut(photo) ? viewOf(photo, covered, facts?.isEven ? facts.ground : null) : null);
+    for (const [first] of views) if (views.size > VIEWS) views.delete(first); else break;
+  };
   return {
     know: async (name, how, signal): Promise<PhotoFacts> => {
-      try { return (await know(name, how, signal)).known.facts; } catch (error) {
+      try { const now = await know(name, how, signal); keepView(cutId(now.known.facts.print, how), now); return now.known.facts; } catch (error) {
         signal.throwIfAborted();
         hands.unread?.(name, error);
         return { name, print: '', width: 0, height: 0, facts: null, product: null, not: 'unread', sides: [] };
@@ -87,14 +93,28 @@ export function setPorts(hands: SetHands): SetPorts {
     },
     small: async (from, edge) => smaller('name' in from ? await hands.load(from.name) : await hands.kept('kept' in from ? from.kept : from.aloneIn, 'aloneIn' in from), edge),
     ask: (ask, signal) => timed('asking', () => hands.ask(ask, signal)),
-    async look(name, own, thing, signal) {
-      const { known, photo } = await know(name, own ?? {}, signal), { facts, product } = known, eye: CutEye = ({ page, pictures, words }, stop) => timed('asking', () => hands.ask({ for: 'cut', page, words, pictures }, stop));
-      if (!product || bringsItsCut(photo)) return { wrong: null, isMended: false };
-      const { opened, wrong } = await lookAtCut(photo, known.cover, facts.facts?.isEven ? facts.facts.ground : null, thing, eye, signal);
-      // From here on the set works with the mended one.
-      if (opened) cuts.set(cutId(facts.print, own ?? {}), packCut(photo, { cover: opened, made: { left: product.left, top: product.top, pixels: product }, doubt: '', isRefused: false, isMended: true }));
-      if (opened) last = null;
-      return { wrong, isMended: opened !== null };
+    async look(all, signal) {
+      const eye: CutEye = ({ page, pictures, words }, stop) => timed('asking', () => hands.ask({ for: 'cut', page, words, pictures }, stop)), again = (one: (typeof all)[number]): ReturnType<typeof know> => know(one.name, one.own ?? {}, signal);
+      const seen = await Promise.all(all.map(async (one) => {
+        const id = cutId(await hands.print(one.name), one.own ?? {});
+        if (!views.has(id)) keepView(id, await again(one));
+        const view = views.get(id) ?? null;
+        views.delete(id);
+        return { id, one, view };
+      })), some = seen.flatMap(({ one, view }) => (view ? [{ one, view }] : []));
+      const looks = await lookAtCuts(some.map(({ one, view }) => ({ view, thing: one.thing, inFull: async () => { const { known, photo } = await again(one); return { photo, cover: known.cover }; } })), eye, signal), found = new Map(some.map(({ one }, n) => [one, looks[n]!]));
+      const out: { wrong: string | null; isMended: boolean }[] = [];
+      for (const { id, one } of seen) {
+        const { opened = null, wrong = null } = found.get(one) ?? {};
+        if (opened) {
+          const { known: { product }, photo } = await again(one);
+          // From here on the set works with the mended one.
+          if (product) cuts.set(id, packCut(photo, { cover: opened, made: { left: product.left, top: product.top, pixels: product }, doubt: '', isRefused: false, isMended: true }));
+          if (last?.key === id) last = null;
+        }
+        out.push({ wrong, isMended: opened !== null });
+      }
+      return out;
     },
     async run(program, name, { lies, own }, signal): Promise<RunOne> {
       const { known, photo } = await know(name, own ?? {}, signal), { box: _box, near: _near, even: _even, solid: _solid, ...rest } = own ?? {}, told: ToldProduct = { left: known.product?.left ?? 0, top: known.product?.top ?? 0, light: known.light, none: known.product ? null : whyNot('nothing'), lies, own: own ? rest : null };

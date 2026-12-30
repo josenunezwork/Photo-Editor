@@ -70,11 +70,14 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
   };
   /** What a close look at each cut found plainly wrong with it. */
   const flaws = new Map<string, string | null>(), inTurn = turns(AT_ONCE - 1), looks: Promise<void>[] = [];
-  const isStopped = (): void => { goesOn(); over.throwIfAborted(); }, lookAtCuts = (names: readonly string[]): Promise<unknown> => Promise.all(names.map((name) => inTurn(async () => {
+  const isStopped = (): void => { goesOn(); over.throwIfAborted(); }, lookAtCuts = (names: readonly string[]): Promise<unknown> => Promise.all(inParts(names, ON_LOOK).map((some) => inTurn(async () => {
     isStopped();
-    const { isMended, wrong } = await ports.look(name, owns.get(name) ?? null, sorted.get(name)!.what, signal);
-    flaws.set(name, wrong);
-    if (isMended) { const { doubt: _settled, ...rest } = known.get(name)!; known.set(name, { ...rest, isMended }); }
+    const all = await ports.look(some.map((name) => ({ name, own: owns.get(name) ?? null, thing: sorted.get(name)!.what })), signal);
+    for (const [n, name] of some.entries()) {
+      const { isMended, wrong } = all[n]!;
+      flaws.set(name, wrong);
+      if (isMended) { const { doubt: _settled, ...rest } = known.get(name)!; known.set(name, { ...rest, isMended }); }
+    }
   })));
   const fits = (name: string): boolean => { const { not } = known.get(name)!; return not === null || not === 'text'; };
   const sort = async (names: readonly string[]): Promise<void> => {

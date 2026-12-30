@@ -81,8 +81,8 @@ export interface SetPorts {
   /** A small picture of the photo, of what was kept of it (`kept`), or of the product alone as it went into that, clear around it (`aloneIn`). */
   readonly small: (from: { readonly name: string } | { readonly kept: string } | { readonly aloneIn: string }, edge: number) => Promise<Pixels>;
   readonly ask: (ask: SetAsk, signal: AbortSignal) => Promise<string>;
-  /** A close look at the cut that `run` works with, as a single photo gets it. `wrong`: what is plainly wrong with it, in a few words. `isMended`: old ground in its openings was taken out, and `run` works with that from now on. `thing`: the product in words. */
-  readonly look: (name: string, own: Own | null, thing: string, signal: AbortSignal) => Promise<{ readonly wrong: string | null; readonly isMended: boolean }>;
+  /** A close look at the cuts that `run` works with, as a single photo gets it, a few in one question. `wrong`: what is plainly wrong with one, in a few words. `isMended`: old ground in its openings was taken out, and `run` works with that from now on. `thing`: the product in words. */
+  readonly look: (all: readonly { readonly name: string; readonly own: Own | null; readonly thing: string }[], signal: AbortSignal) => Promise<readonly { readonly wrong: string | null; readonly isMended: boolean }[]>;
   readonly run: (program: string, name: string, how: { readonly own: Own | null; readonly lies: boolean }, signal: AbortSignal) => Promise<RunOne>;
   readonly record: SetRecord;
 }
