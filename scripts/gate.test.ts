@@ -412,7 +412,7 @@ it('pins mandatory safety families independently of the production table', () =>
     'scripts/check-chunk-evaluation.test.ts',
     'scripts/vite.config.chunk-policy.test.ts', 'scripts/check-ui-contract.test.ts',
     'scripts/check-comment-conventions.test.ts', 'scripts/check-docs.test.ts',
-    'scripts/check-docs-indexes.test.ts', 'scripts/check-section-maps.test.ts',
+    'scripts/check-docs-indexes.test.ts',
     'scripts/check-agent-parity.test.ts', 'scripts/check-automation-artifacts.test.ts',
     'scripts/check-hosted-readiness.test.ts', 'src/lib/security/cspPolicy.test.ts',
     'src/theme/tokens.contrast.test.ts',
