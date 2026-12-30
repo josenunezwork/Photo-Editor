@@ -10,6 +10,7 @@ export const ASK_FACE_COPY = {
   paid: (usd: number) => `Paid so far: ${moneyText(usd)}.`, goesAlong: 'These words are sent like the first ones, with small pictures of the result.',
   save: (count: number) => (count === 1 ? 'Save 1 File' : `Save ${String(count)} Files`), saved: (count: number) => `${countNoun(count, 'file')} saved in Downloads.`, look: (count: number) => (count === 1 ? 'Please look at this one before you save' : `Please look at these ${String(count)} before you save`),
   notKept: 'Nothing is kept yet.', throwAway: 'Throw Away', doAll: (count: number) => `Do All ${String(count)}`, again: 'Try Again', program: 'Show the Program', kept: 'done', tile: { waiting: 'waiting', read: 'in hand', made: 'done' }, yourFiles: 'Your files',
+  notChanged: 'Not changed', untouched: (count: number) => (count === 1 ? 'Nothing was done with this one' : `Nothing was done with these ${String(count)}`), changed: (count: number) => `Done: ${String(count)}`, okay: 'Done',
   didNothing: 'Nothing had to be changed.',
 } as const;
 

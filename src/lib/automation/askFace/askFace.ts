@@ -42,8 +42,11 @@ export type AskFaceEvent =
   | { readonly kind: 'plans'; readonly plan: AskPlan }
   /** All that was paid for this wish so far. */
   | { readonly kind: 'spent'; readonly usd: number }
-  /** Right before `done`: what was done, one short sentence each, and what the person should look at. */
-  | { readonly kind: 'did'; readonly lines: readonly string[]; readonly doubts?: readonly AskFaceDoubt[] };
+  /**
+   * Right before `done`: what was done, one short sentence each, and what the person should look at. `keeps`: what Keep would keep, one entry for each
+   * new file or layer: the chosen file it was made from, null when it comes from none or from several. Empty: there was only something to say.
+   */
+  | { readonly kind: 'did'; readonly lines: readonly string[]; readonly doubts?: readonly AskFaceDoubt[]; readonly keeps?: readonly (string | null)[] };
 
 export interface AskRoad {
   /** Reads what would be sent; sends nothing. Null when nobody is there to ask. */
@@ -74,9 +77,11 @@ export interface AskFaceNow {
   readonly spentUsd: number;
   readonly did: readonly string[];
   readonly doubts: readonly AskFaceDoubt[];
+  /** Null: the road did not say. */
+  readonly keeps: readonly (string | null)[] | null;
 }
 
-export const NOTHING_ASKED: AskFaceNow = { phase: 'say', live: NOTHING_LIVE, plan: null, spentUsd: 0, did: [], doubts: [] };
+export const NOTHING_ASKED: AskFaceNow = { phase: 'say', live: NOTHING_LIVE, plan: null, spentUsd: 0, did: [], doubts: [], keeps: null };
 
 /** One event more. `agreed` is the person's own press. After an end only a new start moves anything. */
 export function nextAskFace(now: AskFaceNow, event: AskFaceEvent | { readonly kind: 'agreed' }): AskFaceNow {
@@ -86,7 +91,7 @@ export function nextAskFace(now: AskFaceNow, event: AskFaceEvent | { readonly ki
   switch (event.kind) {
     case 'agreed': return now.phase === 'plans' ? { ...now, phase: 'works' } : now;
     case 'plans': return { ...now, phase: 'plans', plan: event.plan };
-    case 'did': return { ...now, did: event.lines, doubts: event.doubts ?? [] };
+    case 'did': return { ...now, did: event.lines, doubts: event.doubts ?? [], keeps: event.keeps ?? null };
     case 'started': return { ...NOTHING_ASKED, phase: 'works', live: nextAskLive(now.live, event), spentUsd: now.spentUsd };
     default: {
       const live = nextAskLive(now.live, event);
