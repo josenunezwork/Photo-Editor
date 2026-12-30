@@ -14,6 +14,8 @@ export const FEWEST_ASKS = 4;
 export interface ToolPorts {
   /** Soft cover of what stands out in a photo; free, on this Mac. */
   readonly cutout: ChainPorts['cutout'];
+  /** Another finder, free too: asked only where the cut of the first one is refused, before an image model is paid or an edge is traced by hand. */
+  readonly cutoutElse?: ChainPorts['cutout'];
   /** SAM, where this Mac has it: asked first. */
   readonly sam?: CutAsk['sam'];
   /** The same cutting tool away from the window, where there is a window to keep free. */

@@ -98,6 +98,9 @@ function compared(photo: Pixels, asked: Box, one: Laid): { readonly small: Pixel
 const SHADE = 24;
 const isSame = (one: Uint8Array, other: Uint8Array): boolean => one.length === other.length && one.every((value, p) => Math.abs(value - other[p]!) <= SHADE);
 
+/** How near a refused cut came to the thing that was asked for. */
+const nearTo = (is: Nearly['is']): number => (is === 'it' ? 3 : is === 'more' || is === 'part' ? 2 : is === null ? 1 : 0);
+
 /** A closed clear place smaller than this share of the thing, or than so many pixels, is a speck in its print, and no opening. */
 const SPECK = 0.00005, SPECK_LEAST = 4;
 /** From this step on, a half-clear place is no edge when at least half of the rim around it is full at the same depth: it is print as pale as the ground. A soft edge is full nowhere at that depth. */
@@ -171,18 +174,19 @@ export const cutOut: CutOut = async ({ box, photo, words: given }, ports, signal
     const tell = kept.tell.replace(/[.\s]*$/u, ''), fault = one.thing.exact ? '' : sureCut({ photo, one: { left: kept.thing.box.left, top: kept.thing.box.top, pixels: kept.thing.pixels, thing: words } }), doubt = [tell, fault].filter(Boolean).join('; ');
     return { ok: true, usd, made: kept.thing, said: `${saidOf(words, kept.thing)}${tell ? `. All of it is there but for this: ${tell}. No other words or box give a better one, and an outline by eye is worse. The person reads of it beside the result, so \`answer\` says nothing of it` : ''}`, ...(doubt ? { doubt: `Please look close: ${doubt}.` } : {}) };
   };
-  for (const exact of ports.paint ? [false, true] : [false]) {
+  for (const by of [ports.cutout, ...(ports.cutoutElse ? [ports.cutoutElse] : []), ...(ports.paint ? ['paint' as const] : [])]) {
+    const exact = by === 'paint';
     if (exact) { const free = await afterAll(false); if (free) return free; }
     if (exact && isCutOff) break;
     if (exact) before = ports.bought?.of(asked, reaches, words) ?? null;
     if (before && !before.cover) { why.push(`The image model was paid for its outline before (“${before.words}”), and nothing could be read from what it drew.`); break; }
-    const ask = { photo, thing: words, box: asked }, one = exact ? await cutByMask({ ...ask, reaches }, cleared, signal) : await (ports.cut ?? cutFree)({ ...ask, eye, find: ports.cutout, sam: ports.sam ?? null }, signal);
+    const ask = { photo, thing: words, box: asked }, one = exact ? await cutByMask({ ...ask, reaches }, cleared, signal) : await (ports.cut ?? cutFree)({ ...ask, eye, find: by, sam: ports.sam ?? null }, signal);
     const endsThere = one.ok && one.report.cutOff.length > 0;
     isCutOff = endsThere;
     if (one.ok) reaches = boxOf(one);
     let pixels = one.ok ? one.pixels : null, doubt = '';
-    /** Refused, but not thrown away: whoever drew an outline by eye in its place may have made a worse one. */
-    const no = (is: Nearly['is'], reason: string): void => { why.push(reason); if (one.ok && pixels && !(exact && nearly)) nearly = { is, why: reason, thing: { box: boxOf(one), pixels, foot: one.report.foot?.y ?? one.report.box.bottom, cutOff: one.report.cutOff, exact } }; };
+    /** Refused, but not thrown away: whoever drew an outline by eye in its place may have made a worse one. Of two finders the one that came nearer to the thing counts, and of two alike the first. */
+    const no = (is: Nearly['is'], reason: string): void => { why.push(reason); if (one.ok && pixels && !(exact && nearly) && (!nearly || nearTo(is) > nearTo(nearly.is))) nearly = { is, why: reason, thing: { box: boxOf(one), pixels, foot: one.report.foot?.y ?? one.report.box.bottom, cutOff: one.report.cutOff, exact } }; };
     if (!one.ok || !pixels || one.use === 'no') { no(null, one.ok ? one.say.join(' ') : one.say); continue; }
     if (exact) {
       // An outline that an image model drew is always looked at. It is paid: when nobody can look now, it stays, and the finished picture is looked at.

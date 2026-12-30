@@ -18,7 +18,7 @@ scripts/openai-automation-smoke.ts | key | live-check | Sends an instruction and
 scripts/project-analysis-gemini-canary.ts | key fetch | live-check | Sends made-up pictures to Gemini, only with --live and --allow-remote-content.
 scripts/project-target-criteria-gemini-canary.ts | key fetch | live-check | Sends fixed text to Gemini, only with --live and --allow-remote-content.
 scripts/provider-cassette-io.ts | fetch | live-check | Passes a canary's requests to the real provider in live and record modes; replay sends nothing.
-scripts/remote-model-artifacts.ts | host:huggingface.co | sends-nothing | The approved list of model addresses a build may contain.
+scripts/remote-model-artifacts.ts | host:cdn.jsdelivr.net host:huggingface.co | sends-nothing | The approved list of model addresses a build may contain.
 scripts/smoke-hosted-deployment.ts | fetch | deploy-check | Reads the live hosted site after a publish.
 scripts/smoke-hosted-functions.ts | host:supabase.co fetch | deploy-check | Sends an empty preflight request to each live hosted function.
 scripts/smoke-static-deployment.ts | fetch | deploy-check | Reads the live site's files after a publish.

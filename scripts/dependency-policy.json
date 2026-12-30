@@ -39,6 +39,7 @@
     "jpeg-js": "Pure-JavaScript JPEG codec for workers and Node scripts without a canvas.",
     "libheif-js": "HEIC and HEIF decoding, downloaded only when such a file is first opened (ADR 0011, 2026-12-15); LGPL-3.0, used unmodified.",
     "lucide-react": "Icon set.",
+    "onnxruntime-web": "Runs the stronger cut-out model on this device (WebGPU), loaded only in its own worker after the person's yes. LiteRT, the runtime the app has, does not run this model from any published file (`strongCutterModel.ts`). Its 18 MB WebAssembly file comes with the model's download and is never in the build.",
     "oxlint": "Native linter, dev-only candidate for faster linting; ESLint stays the gate.",
     "react": "UI framework.",
     "react-dom": "React DOM renderer.",

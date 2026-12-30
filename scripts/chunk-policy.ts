@@ -525,6 +525,11 @@ const STRAY_SOURCE_HOMES = [
   ['agent-run', 'src/lib/photoBlurReading.ts'],
   ['project-methods', 'src/lib/automation/project/decide/index.ts'],
   ...(['lib/fill/bigLamaNet', 'lib/fill/bigLamaShaders', 'lib/fill/bigLamaWeights', 'lib/segmentation/largeFillModel', 'ui/canvas/segmentation-lazy/largeFill.worker'] as const).map((name) => ['largeFill.worker', `src/${name}.ts`] as const),
+  // The stronger cut-out model: the page's end of it, and its worker with the runtime (onnxruntime-web). What both read lies apart from the page's code.
+  ['strong-cutter', 'src/ui/canvas/segmentation-lazy/strongCutterClient.ts'],
+  ['segmentation-worker-math', 'src/lib/segmentation/strongCutterModel.ts'],
+  ['strongCutter.worker', 'src/ui/canvas/segmentation-lazy/strongCutter.worker.ts'],
+  ['menu-rare-model-offer', 'src/lib/segmentation/strongCutterFacts.ts'],
   ...(['lib/segmentation/photoWholes', 'lib/segmentation/fillModel', 'lib/fill/holeView', 'ui/canvas/segmentation-lazy/behindHole'] as const).map((name) => ['promptSegmentation.worker', `src/${name}.ts`] as const),
   // Not on demand: a photo is opened and saved with it, by the page and by the projects' code.
   ['worker-codec-core', 'src/lib/library/deepHalfPixelPack.ts'],
@@ -994,6 +999,8 @@ export const LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'objectSegmentation.worker',
   'promptSegmentation.worker',
   'largeFill.worker',
+  'strongCutter.worker',
+  'strong-cutter',
   'litert-runtime',
 ] as const);
 /** Exact reviewed Creative Studio workspace and local artifact-rendering entries. */

@@ -60,6 +60,7 @@ A few large parts are not included, because many people never need them. Each is
 | Part | Needed for | Size |
 | --- | --- | --- |
 | Finding the product | White backgrounds, cut-outs and looks that cut out the product | 176 MB |
+| The better finder | Cut-outs of the new Ask in the Mac app | 162 MB |
 | Finding what you click | Clicking or brushing an object for Ask | 97 MB |
 | Filling larger areas | Removing a large thing in front of a busy background | 204 MB, or 16 MB where the computer is too slow for it |
 | Selecting a subject, enlarging, camera RAW | **Select Subject**, enlarging a photo, opening a RAW file | smaller |
@@ -79,7 +80,7 @@ These are the exceptions, and each starts only with you:
 
 | When | What is sent | To |
 | --- | --- | --- |
-| You agree to download one of the large parts above | Only the request for the file. The other side sees your network address, as with every download | Hugging Face, which stores the files |
+| You agree to download one of the large parts above | Only the request for the file. The other side sees your network address, as with every download | Hugging Face, which stores the files; for the better finder also jsDelivr |
 | You turn on the [image engine](general-image-editing.md) and press **Send** | The photo or a part of it, and your words. A card first shows what goes out, and to whom | The service the card names |
 | You use a model with your own key in Ask, in versions that have it | A reduced picture and your words, after you have seen both. When Ask works by hand, close-ups of that photo too, and the card says so | OpenAI or Google, whichever you chose |
 | You use a version with a [sign-in](hosted-access.md) | Your email address and that you are active; a project only if you turn on its cloud backup | The service that runs that version |
