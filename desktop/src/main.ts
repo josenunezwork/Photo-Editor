@@ -29,6 +29,7 @@ import {
 } from './ipcRouter';
 import { APP_MENU_NAME, createAppMenu } from './appMenu';
 import { APP_SHORT_NAME } from './brand';
+import { claudeFolder } from './claudeFolder';
 import { batchProofRequest, createBatchCommand } from './batch/command';
 import { electronBatchDeps } from './batch/electron';
 import { readClipboardPicture } from './clipboardPicture';
@@ -83,6 +84,9 @@ const smokeUserData = throwaway ? (argValue('--smoke-user-data') ?? mkdtempSync(
 // app is called (src/lib/brand.ts), or every saved key is lost with a new one.
 app.setName('GIMPshop');
 app.setPath('userData', smokeUserData ?? nodePath.join(app.getPath('appData'), 'GIMPshop Desktop'));
+// Before anything runs the `claude` command: where the person keeps its sign-in, if it is not the usual folder.
+const signInFolder = claudeFolder(process.env, app.getPath('home'));
+if (signInFolder !== null) process.env.CLAUDE_CONFIG_DIR = signInFolder;
 protocol.registerSchemesAsPrivileged([{
   scheme: APP_SCHEME,
   // No `allowServiceWorkers`: `register()` rejects into main.tsx's existing catch.

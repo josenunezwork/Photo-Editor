@@ -102,7 +102,7 @@ export async function recheckClaudeExecutable(value: VerifiedClaudeExecutable, s
 function groupAbsent(pid: number): boolean { try { process.kill(-pid, 0); return false; } catch (error) { return isRecord(error) && error.code === 'ESRCH'; } }
 function killGroup(pid: number, signal: NodeJS.Signals): void { try { process.kill(-pid, signal); } catch (error) { if (!isRecord(error) || error.code !== 'ESRCH') throw new Error('The planner process group could not be collected.'); } }
 /**
- * Allow-listed environment: no provider keys, no NODE_OPTIONS, no inherited CLI configuration overrides.
+ * Allow-listed environment: no provider keys, no NODE_OPTIONS, no inherited CLI configuration overrides but the folder of the sign-in.
  * MAX_STRUCTURED_OUTPUT_RETRIES is the CLI's cap on failed StructuredOutput calls, so it equals the attempt cap: the pinned
  * 2.1.314 ends error_max_structured_output_retries once failures reach it (at '1', after the first malformed answer). Wave 36
  * lost 9 of 14 expert reviews to that first failure; with three attempts every replay was admitted in two or three.
@@ -110,7 +110,7 @@ function killGroup(pid: number, signal: NodeJS.Signals): void { try { process.ki
  */
 function environment(maxOutputTokens: number, executable: string): NodeJS.ProcessEnv {
   const value: NodeJS.ProcessEnv = {};
-  for (const key of ['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TMPDIR', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS']) if (process.env[key] !== undefined) value[key] = process.env[key];
+  for (const key of ['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TMPDIR', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS', 'CLAUDE_CONFIG_DIR']) if (process.env[key] !== undefined) value[key] = process.env[key];
   const { PATH } = codexCliEnvironment(process.env, executable);
   if (PATH !== undefined) value.PATH = PATH;
   return { ...value, CLAUDE_CODE_MAX_RETRIES: '0', MAX_STRUCTURED_OUTPUT_RETRIES: String(CLAUDE_CLI_MAX_STRUCTURED_OUTPUT_ATTEMPTS), CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(maxOutputTokens), CLAUDE_CODE_DISABLE_FAST_MODE: '1', DISABLE_AUTOUPDATER: '1' };
