@@ -61,7 +61,7 @@ export const imagine: Imagine = async ({ at, keep, photo, see, words }, ports, s
     } catch (error) { if (signal.aborted || !(error instanceof NoAnswer)) throw error; return ''; }
   } });
   signal.throwIfAborted();
-  if (!taken.ok) return no(`${taken.say}${taken.why === 'other' ? ' Say what stays exactly where it is and as it is, or name one place with `at`.' : ''}`);
+  if (!taken.ok) return { ...no(`${taken.say}${taken.why === 'other' ? ' Say what stays exactly where it is and as it is, or name one place with `at`.' : ''}`), ...(taken.why === 'same' ? { isSame: true } : {}) };
   const done: Pixels = { width: here.width, height: here.height, data: here.data.slice() };
   lay(done, taken.layer, taken.left, taken.top);
   const data = photo.data.slice(), wide = here.width;

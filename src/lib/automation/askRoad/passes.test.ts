@@ -29,6 +29,14 @@ it('draws two pictures of one photo at once, and one of a drawing only when that
   expect([rounds, middle(outcome)]).toEqual([[200, 200, 150], 100]);
 });
 
+it('keeps the good first picture when a second step finds nothing to do in it, and refuses the same on a photo', async () => {
+  const same: Imagine = ({ photo, words }, ...rest) => (words.includes('last piece') ? Promise.resolve({ ok: false, isSame: true, usd: 0.05, say: 'imagine: Nothing that was wanted was done.' }) : darker({ photo, words } as never, ...rest));
+  const mine = job({ wish: 'Take the hand away, the last piece too', imagine: vi.fn(same) }), outcome = await runInPasses(`const photo = await readPicture('a.jpg'); const first = await imagine(photo, 'Take the hand away'), done = await imagine(first, 'Take the last piece away'); ${END}`, mine);
+  expect([mine.imagine.mock.calls.length, middle(outcome), [...mine.memory.steps.values()].map(({ state }) => state)]).toEqual([2, 150, ['done', 'done']]);
+  expect(cardOf(mine.memory)).toContain('gave the picture back as it got it');
+  await expect(runInPasses(`const photo = await readPicture('a.jpg'); const done = await imagine(photo, 'Take the last piece away'); ${END}`, job({ wish: 'Take the last piece away', imagine: vi.fn(same) }))).rejects.toMatchObject({ detail: expect.stringContaining('Nothing that was wanted was done') });
+});
+
 it('remembers every step: the program written again pays only for what is new', async () => {
   const memory = newMemory(), first = job({ memory }), PROGRAM = `const photo = await readPicture('a.jpg'); const jar = ${CUT}; const done = await imagine(photo, 'Take the hand away', {keep: [jar]}); ${END}`;
   await runInPasses(PROGRAM, first);

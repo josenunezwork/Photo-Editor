@@ -140,6 +140,13 @@ it('keeps what it had when the last program only fails', async () => {
   expect([end.outcome.answer?.say, end.looks[0]!.doubts!.length]).toEqual(['The hand is gone.', 1]);
 });
 
+it('does not lose a result with a small fault to a writer who cannot cure it, but takes the refusal when something asked for is missing', async () => {
+  const no = js("answer({did: 'refuse', say: 'The notch cannot be smoothed.'});"), { mine } = job({ finds: [[false, true]], writes: [js(HAND), no, 'KEEP'] }), end = await takeRoad(mine);
+  expect([end.outcome.answer?.did, end.outcome.results.length, end.looks[0]!.doubts!.length]).toEqual(['done', 1, 1]);
+  const { mine: missing } = job({ finds: [[true, false]], writes: [js(HAND), no, 'KEEP'] });
+  expect((await takeRoad(missing)).outcome.answer?.did).toBe('refuse');
+});
+
 it('runs a program on when its writer says that the mistake only comes from the picture that is not drawn yet', async () => {
   const program = HAND.replace("savePicture(done, 'new.png');", "if (done.data[(30 * 80 + 35) * 4] === 200) throw new Error('nothing changed'); savePicture(done, 'new.png');");
   const { mine } = job({ writes: [js(program), 'KEEP'] }), end = await takeRoad(mine);
@@ -223,6 +230,11 @@ it('gives out no filling that somebody who looked close found a fault in: its wr
   const { mine } = job({ clear: filled, finds: [[false, true]], writes: [FILL, 'KEEP'] } as never), end = await takeRoad(mine);
   expect(promptOf(mine, 1)).toContain('`imagine` is the way here. (refused)');
   expect([end.outcome.answer?.did, end.outcome.answer?.say.includes('part 0 is bad'), end.outcome.results]).toEqual(['refuse', true, []]);
+  // Money that brought nothing into it changes nothing.
+  const memory = newMemory(), paid = { key: 'jar', tool: 'cutOut', state: 'refused', words: 'the jar', of: 'a.jpg', at: null, made: null, said: 'no picture came', from: ['a.jpg'], usd: 0.05, ms: 0 } as const;
+  memory.steps.set('jar', { ...paid });
+  const { mine: lost } = job({ clear: filled, finds: [[false, true]], memory, writes: [FILL, 'KEEP'] } as never);
+  expect((await takeRoad(lost)).outcome.results).toEqual([]);
   const { mine: drawn } = job({ clear: filled, finds: [[false, true], [false, false]], writes: [FILL, js(HAND)] } as never), good = await takeRoad(drawn);
   expect([good.outcome.answer?.did, good.outcome.results.length]).toEqual(['done', 1]);
   // A fault at the edge of the filling, which no tool could mend, sends its writer another way, too.

@@ -1,8 +1,11 @@
 /** Turns a picture until its own long straight lines stand upright and level. An angle that was read off a small picture is a few degrees wrong; the lines are not. */
+import { outlineAngle } from './outlineAngle';
 import { checkedPicture, resize, turn, type Picture } from './pictures';
 
 /** Degrees to each side of the named angle that are tried, first and then finer; the longer side it is measured on; and the most edge points. Where the lines still come together better at the end of that, it goes on, up to so far from the named angle. */
 const REACH = 10, FARTHEST = 20, STEP = 0.25, FINE = 0.05, EDGE = 700, POINTS = 24_000;
+/** Whoever names no angle has not seen one: a thing whose outline is a rectangle is then tried all the way round to the next side, and one farther off is taken when its lines come together so many times better than any near. The lines alone do not say it: a cap, a fan of cards and a cloth with a pattern stand upright, and have long lines that do not. */
+const HALFWAY = 43, FAR_BETTER = 1.3;
 /** A line counts for an angle when it runs within so many degrees of upright or level there. */
 const ALONG = 4;
 /** The best angle is taken only when its lines come together so many times better than usual among those tried. */
@@ -65,9 +68,20 @@ function finest(points: readonly EdgePoint[], near: number): number {
 
 /** The angle near `degrees` at which its straight lines stand upright and level; `degrees` itself where it has none. */
 export function levelAngle(picture: Picture, degrees: number): number {
+  const own = isWhole(picture) ? null : outlineAngle(picture), byLines = lineAngle(picture, degrees, degrees === 0 && own !== null);
+  // The lines of a pattern may come together at an angle that is not the one of the thing.
+  if (own === null || Math.abs(own - byLines) <= REACH || Math.abs(own - byLines) >= 90 - REACH || (degrees !== 0 && Math.abs(own - degrees) > FARTHEST)) return byLines;
+  const points = edgePoints(picture), near = Array.from({ length: ALONG * 2 / STEP + 1 }, (_, n) => own - ALONG + n * STEP).map((angle) => ({ angle, much: together(points, angle) })).reduce((most, one) => (one.much > most.much ? one : most));
+  return finest(points, near.angle);
+}
+function lineAngle(picture: Picture, degrees: number, isAllRound: boolean): number {
   const points = edgePoints(checkedPicture(picture));
   if (isWhole(picture)) return points.length ? finest(points, middleAngle(points, degrees)) : degrees;
   let best = { angle: degrees, much: 0 };
+  if (isAllRound && points.length) {
+    const round = Array.from({ length: Math.round(HALFWAY * 2 / STEP) + 1 }, (_, n) => { const angle = n * STEP - HALFWAY; return { angle, much: together(points, angle) }; }), most = (some: typeof round): (typeof round)[number] => some.reduce((one, other) => (other.much > one.much ? other : one)), usual = round.map(({ much }) => much).sort((a, b) => a - b)[round.length >> 1]!, all = most(round);
+    if (Math.abs(all.angle) > REACH && all.much > usual * PLAIN && all.much > FAR_BETTER * most(round.filter(({ angle }) => Math.abs(angle) <= REACH)).much) return finest(points, all.angle);
+  }
   for (let middle = degrees; ; middle = best.angle) {
     const tried = Array.from({ length: Math.round(REACH * 2 / STEP) + 1 }, (_, n) => { const angle = middle - REACH + n * STEP; return { angle, much: together(points, angle) }; }).filter(({ angle }) => Math.abs(angle - degrees) <= FARTHEST);
     const usual = tried.map(({ much }) => much).sort((a, b) => a - b)[tried.length >> 1]!, now = tried.reduce((most, one) => (one.much > most.much ? one : most));
