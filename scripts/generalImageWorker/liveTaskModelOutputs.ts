@@ -17,53 +17,33 @@ import type { GeneralImageWorkerBackend } from './service';
 export const MODEL_OUTPUT_TEXT_LIMIT = 16_000;
 export const MODEL_OUTPUT_MAX_TURNS = 400;
 const GRADE_LIMIT = 64;
-/** Bound on the validator sentence kept on a refused turn. */
 export const REFUSAL_DETAIL_LIMIT = 512;
-/** Caps on the request-side record: at most this many ids, each this long, so a 2 MB request adds a record of a few hundred bytes. */
 export const REQUEST_FACT_LIST_LIMIT = 16;
 export const REQUEST_FACT_ID_CHARS = 64;
-/** The prompt-bytes walk reads at most this many nodes and this many scanned characters of review text. */
 const REQUEST_WALK_NODE_LIMIT = 50_000;
 const REVIEW_TEXT_SCAN_CHARS = 200_000;
 const AGY_INBOX_LIMIT = 64;
 
 export interface LiveCriticGrade { readonly severity?: string; readonly actionable?: boolean; readonly preExisting?: boolean }
-/** Request-side facts of one turn: text and counts only, never an image, the prompt text, a key or a header. */
 export interface LiveRequestFacts {
   readonly mode: string | null; readonly targetLayerId: string | null; readonly requestStringBytes: number;
-  /** utf-8 bytes of the text agy is sent (system append plus every text block of `projectAgyRequest`, images excluded); null off the agy route or when the request cannot be projected. */
   readonly projectedPromptBytes: number | null;
   readonly previewCount: number; readonly previewIds: readonly string[];
   readonly failureBriefCodes: readonly string[]; readonly dossierLines: number; readonly uncoveredEntries: number;
   readonly surfaceFactParts: number;
 }
-/** What the agy provider reported for the turn (retries spent and the envelope outcome); present only for an agy turn. */
 export interface LiveAgyTurnFacts {
   readonly invalidJson: number; readonly invalidProposal: number; readonly inactivityRetries: number; readonly protocolErrorRetries: number;
   readonly proposalEnvelope: 'host-wrapped' | 'missing' | null; readonly stage: string; readonly delivery: string;
-  /**
-   * Opt-in session reuse (GIA_AGY_SESSION_REUSE=task-role): whether the turn ran under a (task, role) key, reused a warm
-   * session, and sent only the continuation blocks. All false on the default stateless route.
-   */
   readonly sessionKeyed: boolean; readonly sessionReused: boolean; readonly continuationSent: boolean;
-  /**
-   * The turn's input tokens served from cache, and the rest (fresh plus cache-written). Total input grows with session
-   * history, so the uncached count is the one that shows what reuse saved. Null when the turn reported no usage.
-   */
   readonly cachedInputTokens: number | null; readonly uncachedInputTokens: number | null;
 }
 export interface LiveModelOutput {
   readonly startMs: number; readonly role: string; readonly route: string; readonly model: string; readonly kind: string | null;
   readonly text: string; readonly truncated: boolean; readonly grades: readonly LiveCriticGrade[];
   readonly request?: LiveRequestFacts; readonly agy?: LiveAgyTurnFacts;
-  /**
-   * Present only on a turn that threw: the provider's closed failure reason (never its text). The entry then has no reply
-   * text. `detail` is the validator's operator sentence (it names the failing check, never provider text; bounded) and
-   * `diagnostic` its closed path + reason, so a refused plan in this private receipt says which contract check fired.
-   */
   readonly refusal?: { readonly reason: string; readonly detail?: string; readonly diagnostic?: string };
 }
-/** The request fields `cliModelOutput` may read: a structural subset of GeneralImageModelRequest, so the shared type is not widened. */
 export interface LiveModelRequest {
   readonly role: string; readonly routing: { readonly route: string };
   readonly taskId?: string;
@@ -74,7 +54,6 @@ export interface LiveModelRequest {
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** Every record in the proposal that carries a grade field, in document order. */
 export function criticGrades(proposal: unknown): LiveCriticGrade[] {
   const grades: LiveCriticGrade[] = [];
   const walk = (value: unknown, depth: number): void => {
@@ -94,7 +73,6 @@ export function criticGrades(proposal: unknown): LiveCriticGrade[] {
 const DOSSIER_LINE = /^\[[^\]]+\] (?:Removal witness |Witness hotspot |Product )/u;
 const UNCOVERED_LINE = /^(?:Changed regions|Flagged spots) no attached crop shows at 1:1/u;
 
-/** Sums the utf-8 bytes of every string in the raw request (ids and fields the agy projection drops included), skipping image data URLs, within a node cap. It is not the prompt size: see `projectedPromptBytes`. */
 function requestStringBytes(request: LiveModelRequest): number {
   let bytes = 0, nodes = 0;
   const walk = (value: unknown, key: string): void => {
@@ -107,7 +85,6 @@ function requestStringBytes(request: LiveModelRequest): number {
   return bytes;
 }
 
-/** Counts, from the review text the critic was sent, its dossier lines and the entries of its uncovered-regions line. */
 function reviewCounts(instructions: string): { dossierLines: number; uncoveredEntries: number } {
   let dossierLines = 0, uncoveredEntries = 0;
   for (const line of instructions.slice(0, REVIEW_TEXT_SCAN_CHARS).split('\n')) {
@@ -121,7 +98,6 @@ function reviewCounts(instructions: string): { dossierLines: number; uncoveredEn
   return { dossierLines, uncoveredEntries };
 }
 
-/** The utf-8 bytes of the text agy really receives, from the same projection the provider calls on the same request; null when it refuses the request. */
 function projectedPromptBytes(request: LiveModelRequest): number | null {
   try {
     const projected = projectAgyRequest(request as unknown as GeneralImageModelRequest);
@@ -131,7 +107,6 @@ function projectedPromptBytes(request: LiveModelRequest): number | null {
   } catch { return null; }
 }
 
-/** The bounded request-side record for a turn; `projectAgy` adds the projected prompt size (agy turns only). */
 export function requestFacts(request: LiveModelRequest, projectAgy = false): LiveRequestFacts {
   const program = request.layerProgram;
   const { dossierLines, uncoveredEntries } = program?.review ? reviewCounts(program.review.instructions) : { dossierLines: 0, uncoveredEntries: 0 };
@@ -150,12 +125,6 @@ export function requestFacts(request: LiveModelRequest, projectAgy = false): Liv
   };
 }
 
-/**
- * Holds the agy diagnostics of turns that finished (emitted in the provider's `finally`, so before `propose` settles),
- * so each model-outputs record can take its own. `mark()` is taken before a turn starts and `take(.., since)` only reads
- * diagnostics pushed after it, so a turn that threw before the provider's `finally` (abort, halted, route mismatch,
- * allowance, in-flight cap) cannot take a sibling's earlier diagnostic; the match is route + task id + pushed since the mark.
- */
 export function createAgyDiagnosticInbox(): { readonly push: (diagnostic: AgyCliTurnDiagnostic) => void; readonly mark: () => number; readonly take: (route: string, taskId?: string, since?: number) => LiveAgyTurnFacts | undefined } {
   const held: { seq: number; diagnostic: AgyCliTurnDiagnostic }[] = [];
   let seq = 0;
@@ -190,7 +159,6 @@ export function cliModelOutput(request: LiveModelRequest, result: { readonly pro
   };
 }
 
-/** The record of a turn that threw: request facts, the agy block when one belongs to this turn, the closed failure reason with the validator's detail, and no reply text. */
 export function cliRefusedModelOutput(request: LiveModelRequest, error: unknown, startMs: number, agy?: LiveAgyTurnFacts, projectAgy = false): LiveModelOutput {
   const turnError = error instanceof GeneralImageModelTurnError ? error : null;
   const reason = turnError ? turnError.reason : error instanceof Error && error.name === 'AbortError' ? 'aborted' : 'other';
@@ -207,7 +175,6 @@ export function cliRefusedModelOutput(request: LiveModelRequest, error: unknown,
   };
 }
 
-/** Wraps `propose` so each CLI-provider turn (the planner's, or the critic's when it has its own provider) is appended to `sink`, up to the turn cap. API providers are read from their HTTP bodies instead. */
 export function captureCliModelTurns(backend: GeneralImageWorkerBackend, configuration: Pick<GeneralImageLauncherBackendConfiguration, 'plannerProvider' | 'criticProvider'>, startClock: () => number, sink: LiveModelOutput[], inbox?: ReturnType<typeof createAgyDiagnosticInbox>): void {
   const propose = backend.propose.bind(backend);
   const criticProvider = configuration.criticProvider ?? configuration.plannerProvider;

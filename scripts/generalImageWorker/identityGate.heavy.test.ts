@@ -30,7 +30,6 @@ describe('identity gate', () => {
       { kind: 'person', id: 'p0', mask: bigPerson },
       { kind: 'person', id: 'p1', mask: smallPerson },
     ];
-    // 1. Uniform warm edit -> PASS
     const warm = new Uint8Array(src.length);
     for (let i = 0; i < ln; i++) {
       const p = i * 4;
@@ -42,7 +41,6 @@ describe('identity gate', () => {
     const warmRes = evaluateIdentityGate({ source: src, candidate: warm, width: lw, height: lh, instances: inst });
     expect(warmRes.pass, 'downscaled uniform warm edit must pass').toBe(true);
 
-    // 2. Local cooling/greying on bigPerson -> FAIL
     const dmgBig = new Uint8Array(src);
     for (let y = 150; y < 400; y++) for (let x = 700; x < 1000; x++) {
       const p = (y * lw + x) * 4;
@@ -52,7 +50,6 @@ describe('identity gate', () => {
     expect(dmgBigRes.pass, 'downscaled local person damage must fail').toBe(false);
     expect(dmgBigRes.failures).toContain('person-identity');
 
-    // 3. Local damage on small distant person -> FAIL (not lost to downscale)
     const dmgSmall = new Uint8Array(src);
     for (let y = 700; y < 760; y++) for (let x = 250; x < 262; x++) {
       const p = (y * lw + x) * 4;
@@ -68,7 +65,6 @@ describe('identity gate', () => {
     expect(IDENTITY_GATE_SMALL_PERSON_MIN_SHORT_EDGE).toBe(24);
     const lw = 2800, lh = 1600, ln = lw * lh;
     const clamp8 = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
-    // Shared large-photo background (>1400 px so the bounded working size path runs).
     const base = new Uint8Array(ln * 4);
     for (let y = 0; y < lh; y++) for (let x = 0; x < lw; x++) {
       const p = (y * lw + x) * 4;
@@ -87,7 +83,6 @@ describe('identity gate', () => {
       const headEnd = Math.max(4, Math.round(heightPx * 0.25));
       const torsoEnd = Math.max(headEnd + 4, Math.round(heightPx * 0.65));
       for (let dy = 0; dy < heightPx; dy++) {
-        // Taper legs slightly to match a realistic silhouette and hit exact 248 px for the 40-px worker.
         const rowW = dy >= torsoEnd ? Math.max(4, Math.round(widthPx * 0.5)) : widthPx;
         const padL = Math.floor((widthPx - rowW) / 2);
         for (let dx = padL; dx < padL + rowW; dx++) {
@@ -102,7 +97,6 @@ describe('identity gate', () => {
           else { src[p] = 58; src[p + 1] = 72; src[p + 2] = 94; }
         }
       }
-      // Subtle Attempt-B-derived cooling + desaturation (~4.0 Lab ab / ~18% chroma loss on skin/shirt).
       const applyBDamage = (inputRgba: Uint8Array) => {
         const out = new Uint8Array(inputRgba);
         for (let y = y0; y < y0 + heightPx; y++) for (let x = x0; x < x0 + widthPx; x++) {

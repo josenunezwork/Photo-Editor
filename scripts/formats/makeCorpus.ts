@@ -1,12 +1,4 @@
-/**
- * Regenerates the synthetic format corpus in `tests/fixtures/formats/`.
- *
- *   npx vite-node scripts/formats/makeCorpus.ts
- *
- * macOS only: HEIC, TIFF, AVIF, CMYK and profiled JPEGs come from `sips`, lossless
- * WebP from `cwebp`. Every file encodes the generated quadrant pattern in
- * `pattern.ts`; nothing here reads a photograph.
- */
+// npx vite-node scripts/formats/makeCorpus.ts
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -34,7 +26,6 @@ function pngChunk(type: string, body: Uint8Array): Uint8Array {
   return out;
 }
 
-/** RGBA 16-bit PNG; each 8-bit value v is widened to v * 257 so it decodes back exactly. */
 function png16(width: number, height: number, rgba8: Uint8Array): Uint8Array {
   const ihdr = new Uint8Array(13);
   const header = new DataView(ihdr.buffer);
@@ -56,7 +47,6 @@ function png16(width: number, height: number, rgba8: Uint8Array): Uint8Array {
   return out;
 }
 
-/** Inserts a minimal little-endian EXIF APP1 carrying only Orientation right after the JPEG SOI. */
 function withExifOrientation(jpeg: Uint8Array, orientation: number): Uint8Array {
   const tiff = [0x49, 0x49, 0x2a, 0x00, 8, 0, 0, 0, 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, orientation, 0, 0, 0, 0, 0, 0, 0];
   const payload = [0x45, 0x78, 0x69, 0x66, 0, 0, ...tiff];
@@ -93,7 +83,6 @@ function main(): void {
     sips(['-s', 'format', 'tiff', rgbJpeg, '--out', rgbTiff]);
     sips(['-m', `${PROFILES}/Generic CMYK Profile.icc`, rgbJpeg, '--out', out('jpeg-cmyk.jpg')]);
     sips(['-m', `${PROFILES}/Generic CMYK Profile.icc`, rgbTiff, '--out', out('tiff-cmyk.tif')]);
-    // Stored rotated 90° counter-clockwise; orientation 6 tells a reader to turn it back clockwise.
     const portrait = join(work, 'portrait.jpg');
     sips(['-s', 'format', 'jpeg', '-s', 'formatOptions', '90', '-r', '270', basePng, '--out', portrait]);
     writeFileSync(out('jpeg-exif-rotate90.jpg'), withExifOrientation(readFileSync(portrait), 6));
@@ -103,7 +92,6 @@ function main(): void {
     sips(['-s', 'format', 'tiff', basePng, '--out', out('tiff-rgb.tif')]);
     sips(['-s', 'format', 'tiff', '-s', 'formatOptions', 'lzw', basePng, '--out', out('tiff-lzw.tif')]);
 
-    // Two layers: the full pattern, and a copy of its top-right quadrant on top, so the composite is the pattern.
     const qw = width / 2;
     const qh = height / 2;
     const quadrant = new Uint8ClampedArray(qw * qh * 4);

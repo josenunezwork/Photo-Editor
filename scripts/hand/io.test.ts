@@ -15,25 +15,20 @@ import { loadHandImage, saveHandImage } from './io';
 const temps: string[] = [];
 const tempDir = () => { const dir = mkdtempSync(join(tmpdir(), 'hand-io-')); temps.push(dir); return dir; };
 
-/** Minimal valid little-endian TIFF EXIF block carrying Make = "TestCam" and Orientation = 6. */
 function makeExifBlock(): Uint8Array {
   const buf = new Uint8Array(64);
   const view = new DataView(buf.buffer);
   buf[0] = 0x49; buf[1] = 0x49; view.setUint16(2, 42, true); view.setUint32(4, 8, true);
   view.setUint16(8, 2, true);
-  // Entry 1: Make (0x010f), ASCII (2), count 8, offset 38
   view.setUint16(10, 0x010f, true); view.setUint16(12, 2, true); view.setUint32(14, 8, true); view.setUint32(18, 38, true);
-  // Entry 2: Orientation (0x0112), SHORT (3), count 1, value 6
   view.setUint16(22, 0x0112, true); view.setUint16(24, 3, true); view.setUint32(26, 1, true); view.setUint16(30, 6, true);
   view.setUint32(34, 0, true);
   buf.set(new TextEncoder().encode('TestCam\0'), 38);
   return buf;
 }
 
-/** Patches the on-disk EXIF Orientation tag from 1 to `orientation` (updating PNG eXIf CRC when needed). */
 function patchOnDiskOrientation(bytes: Uint8Array, ext: 'jpg' | 'png' | 'webp', orientation: number): Uint8Array {
   const out = bytes.slice();
-  // Little-endian IFD entry: tag 0x0112, type SHORT (3), count 1, value 1.
   const needle = [0x12, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00];
   let at = -1;
   for (let i = 0; i <= out.length - needle.length; i += 1) {
@@ -88,7 +83,6 @@ describe('hand CLI image I/O', () => {
     const width = 64, height = 32;
     const pixels = new Uint8ClampedArray(width * height * 4);
     for (let i = 0; i < pixels.length; i += 4) { pixels[i] = 40; pixels[i + 1] = 50; pixels[i + 2] = 60; pixels[i + 3] = 255; }
-    // Paint a solid bright marker block in raw top-left (0..7, 0..7); Orientation = 6 rotates it to upright top-right (24..31, 0..7).
     for (let y = 0; y < 8; y += 1) for (let x = 0; x < 8; x += 1) {
       const p = (y * width + x) * 4;
       pixels[p] = 240; pixels[p + 1] = 230; pixels[p + 2] = 20; pixels[p + 3] = 255;
@@ -122,7 +116,6 @@ describe('hand CLI image I/O', () => {
     const p3 = iccProfileForNclx({ colorPrimaries: 12, transferCharacteristics: 13 })!;
     const width = 32, height = 32;
     const pixels = new Uint8ClampedArray(width * height * 4);
-    // In Display P3, (60, 210, 60) converts to a noticeably different sRGB green/red mix.
     for (let i = 0; i < pixels.length; i += 4) { pixels[i] = 60; pixels[i + 1] = 210; pixels[i + 2] = 60; pixels[i + 3] = 255; }
 
     for (const ext of ['jpg', 'png', 'webp'] as const) {
@@ -131,7 +124,6 @@ describe('hand CLI image I/O', () => {
       expect(extractColorProfileFromBytes(new Uint8Array(readFileSync(path))).summary.name).toContain('Display P3');
       const loaded = loadHandImage(path);
       const mid = (16 * width + 16) * 4;
-      // Display P3 green has lower R after mapping to sRGB than raw 60.
       expect(loaded.photo.data[mid]!).toBeLessThan(35);
       expect(loaded.meta.colorProfile).toEqual(srgbIccProfile());
     }
@@ -197,7 +189,6 @@ describe('hand CLI image I/O', () => {
       .rejects.toThrow(`${existingLook} is already there and was not made by this command: choose another name.`);
     expect(readFileSync(existingLook)).toEqual(sentinel);
 
-    // Owned results and their recorded --sheet / --paint files update cleanly on adjust, while foreign files stay refused.
     const ownPaint = join(dir, 'paint.png');
     await runHandCli(['play', photoPath, planPath, '--out', freshOut, '--sheet', '--paint', ownPaint], silent);
     await runHandCli(['adjust', freshOut, '--stroke', '1', '--strength', '0.5', '--sheet', '--paint', ownPaint], silent);
@@ -208,7 +199,6 @@ describe('hand CLI image I/O', () => {
 
   it('measures the light at "like", keeps it as a plain number, and takes a sheet named with a space', async () => {
     const dir = tempDir(), at = (name: string) => join(dir, name), silent = { log: () => undefined }, data = new Uint8ClampedArray(320 * 240 * 4);
-    // Gray 188 is half of the light of white, 137 a quarter: one stop apart.
     for (let i = 0; i < data.length; i += 4) data.set([...new Array<number>(3).fill(i / 4 % 320 < 160 ? 137 : 188), 255], i);
     await saveHandImage(at('photo.png'), 320, 240, data);
     const stroke = { tool: 'lighten', area: true, corners: true, like: [250, 120], path: [[20, 40], [120, 40], [120, 200], [20, 200]] };
@@ -219,11 +209,9 @@ describe('hand CLI image I/O', () => {
     expect(entry!.stroke).not.toHaveProperty('like');
     expect(loadHandImage(at('out.png')).photo.data[(120 * 320 + 70) * 4]).toBeGreaterThan(184);
     expect(readFileSync(at('close.jpg')).length).toBeGreaterThan(0);
-    // A number given beside it counts for nothing, and a wall without a line is not taken for one.
     writeFileSync(at('both.json'), JSON.stringify({ strokes: [{ ...stroke, amount: 0.2 }] }));
     await runHandCli(['play', at('photo.png'), at('both.json'), '--out', at('two.png')], silent);
     expect(readFileSync(at('two.png'))).toEqual(readFileSync(at('out.png')));
-    // A color the person named does count: a mug "about #544e34" does not turn gray for the gray wall beside it.
     writeFileSync(at('tint.json'), JSON.stringify({ strokes: [{ ...stroke, tool: 'tint', color: '#544e34' }] }));
     await runHandCli(['play', at('photo.png'), at('tint.json'), '--out', at('tint.png')], silent);
     expect((JSON.parse(readFileSync(at('tint.png.hand.json'), 'utf8')) as { entries: { stroke: Record<string, unknown> }[] }).entries[0]!.stroke.color).toBe('#544e34');

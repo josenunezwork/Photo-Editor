@@ -1,10 +1,3 @@
-/**
- * Forty face-retouch cases, half for work (`portrait-curls`, `portrait-day`, `skin/man-dark-skin`) and half only counted
- * at the end (`skin/freckles-fair-skin`, `skin/woman-dark-skin`) — strictly disjoint people between halves.
- * Covers all six drawn faults plus ten untouched clean faces, light and dark skin, sizes 1,200 to 6,000 px (14 at 24+ MP),
- * and all four tools: Touch Up Portrait, Find Specks, Smooth Skin, and the "level" brush stroke.
- */
-
 export type PortraitId =
   | 'portrait-curls'
   | 'portrait-day'
@@ -29,20 +22,14 @@ export type FaceTool =
   | 'level';
 
 export type Point2 = readonly [number, number];
-/** Fractional `[x0, y0, x1, y1]` in 0..1 of photo width/height. */
 export type FracBox = readonly [number, number, number, number];
 
 export interface FaceLandmarks {
   readonly skin: 'light' | 'dark';
-  /** Face bounding box for crop/measurement. */
   readonly faceBox: FracBox;
-  /** Approximate face width as a share of photo width. */
   readonly faceWidth: number;
-  /** Under-eye crescent centerlines (left eye, right eye), strictly below lower lashes. */
   readonly underEyes: readonly [readonly Point2[], readonly Point2[]];
-  /** Protected anatomical features that must stay intact. */
   readonly features: Readonly<Record<string, FracBox>>;
-  /** Pimples and scabs the untouched photo really has: [x, y, radius as a share of face width]. Healing one is right, so a clean face is not judged there. */
   readonly blemishes?: readonly (readonly [number, number, number])[];
 }
 
@@ -121,7 +108,6 @@ export const FACES: Readonly<Record<PortraitId, FaceLandmarks>> = {
       nostrils: [0.352, 0.460, 0.474, 0.494],
       lips: [0.342, 0.522, 0.514, 0.568],
     },
-    // Two real red pimples stacked on her right cheek; healing them is right.
     blemishes: [[0.543, 0.481, 0.032], [0.531, 0.462, 0.036]],
   },
 };
@@ -132,22 +118,15 @@ export interface FaceCase {
   readonly photo: PortraitId;
   readonly kind: FaultKind;
   readonly tool: FaceTool;
-  /** Target long edge in pixels (1200 to 6000; 6000 is 24–27 MP). */
   readonly longEdge: number;
-  /** Sub-variant label (e.g. 'small' | 'medium' | 'large' | 'pale' | 'dark'). */
   readonly detail: string;
-  /** Primary fault anchor(s) in fractional photo coordinates. */
   readonly at?: readonly Point2[];
-  /** End point for a scratch, or second corner/radii hint for a patch. */
   readonly to?: Point2;
-  /** Fault radius as a share of face width. */
   readonly size?: number;
-  /** Optional closed outline hint for the "level" stroke (in fractional coordinates). */
   readonly outline?: readonly Point2[];
 }
 
 export const FACE_CASES: readonly FaceCase[] = [
-  // ===================== WORK HALF (20 cases: portrait-curls, portrait-day, man-dark-skin) =====================
   {
     id: 'w01-pimple-small-light', half: 'work', photo: 'portrait-curls', kind: 'pimple', tool: 'touch-up-portrait',
     longEdge: 1200, detail: 'small', at: [[0.595, 0.282], [0.652, 0.448]], size: 0.010,
@@ -233,7 +212,6 @@ export const FACE_CASES: readonly FaceCase[] = [
     outline: [[0.562, 0.258], [0.628, 0.258], [0.634, 0.286], [0.626, 0.312], [0.564, 0.312], [0.558, 0.286]],
   },
 
-  // ===================== COUNT HALF (20 cases: freckles-fair-skin, woman-dark-skin) =====================
   {
     id: 'c01-pimple-small-light', half: 'count', photo: 'skin/freckles-fair-skin', kind: 'pimple', tool: 'touch-up-portrait',
     longEdge: 1200, detail: 'small', at: [[0.435, 0.258], [0.625, 0.482]], size: 0.010,
@@ -320,10 +298,6 @@ export const FACE_CASES: readonly FaceCase[] = [
   },
 ];
 
-/**
- * Twenty-four more, half on light and half on dark skin, written down before the second round of cures and counted once after
- * it (`--half fresh`). They are not part of the forty.
- */
 export const FRESH_FACE_CASES: readonly FaceCase[] = [
   {
     id: 'f01-pimple-light', half: 'fresh', photo: 'skin/freckles-fair-skin', kind: 'pimple', tool: 'touch-up-portrait',
@@ -425,7 +399,6 @@ export const FRESH_FACE_CASES: readonly FaceCase[] = [
   },
 ];
 
-/** Twenty-four more for the third round, written down before its first line of code and counted once after it (`--half sealed`). */
 export const SEALED_FACE_CASES: readonly FaceCase[] = [
   {
     id: 'g01-pimple-light', half: 'sealed', photo: 'skin/freckles-fair-skin', kind: 'pimple', tool: 'touch-up-portrait',
@@ -527,10 +500,6 @@ export const SEALED_FACE_CASES: readonly FaceCase[] = [
   },
 ];
 
-/**
- * Twenty-four sealed cases for the skinrest round (8 blotches, 5 rings, 5 pimples, 6 clean; spread over light, middle
- * and dark skin; 8 at 24+ MP), written down before the first line of production code (`--half round4`).
- */
 export const ROUND4_FACE_CASES: readonly FaceCase[] = [
   {
     id: 'r01-blotches-light', half: 'round4', photo: 'skin/freckles-fair-skin', kind: 'red-blotches', tool: 'smooth-skin',

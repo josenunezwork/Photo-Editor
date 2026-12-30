@@ -20,8 +20,6 @@ export interface ReleaseEncoder {
 }
 
 export interface ReleaseEncodePool extends ReleaseEncoder {
-  /** Workers started and still running (`open`, 0 once closed); `pooled` counts encodes a worker answered, `fallbacks`
-   * the jobs handed back to this thread. */
   readonly stats: { readonly size: number; readonly open: number; readonly pooled: number; readonly fallbacks: number };
 }
 
@@ -31,7 +29,6 @@ export const inThreadEncoder: ReleaseEncoder = {
   close: async () => undefined,
 };
 
-/** Cores left after the editor sessions, at least one, and never more than the slots that can ask at once. */
 export function releaseEncodePoolSize(editorSessions: number, cores: number): number {
   return Math.max(1, Math.min(editorSessions, cores - editorSessions));
 }
@@ -42,8 +39,6 @@ const MODULES = {
   pngWriter: pathToFileURL(resolve(SRC, 'lib/export/pngWriter.ts')).href,
 };
 
-// The worker loads the TypeScript sources with Node's type stripping; the hook maps the `@/` alias to src/ and adds
-// the `.ts` (or `/index.ts`) the repo's extensionless imports leave out. Plain CommonJS so `eval: true` runs it.
 export const RELEASE_ENCODE_WORKER_SOURCE = String.raw`
 const { registerHooks } = require('node:module');
 const { existsSync } = require('node:fs');
@@ -96,9 +91,7 @@ type Reply = { id: number; ok: true; bytes: Uint8Array; format?: 'png' | 'jpeg';
 type Slot = { readonly worker: Worker; job: Job | null; dead: boolean };
 
 export interface ReleaseEncodePoolOptions {
-  /** One line per worker that stopped (cannot start or crashed) and per encode a worker refused. */
   readonly onFallback?: (reason: string) => void;
-  /** Test seam: the worker's CommonJS source (defaults to the real encoder). */
   readonly workerSource?: string;
 }
 
@@ -122,8 +115,7 @@ export function startReleaseEncodePool(size: number, options: ReleaseEncodePoolO
       if (!job) return;
       slot.job = job;
       slot.worker.ref();
-      // One copy into a buffer the worker owns; the caller's pixels stay readable for the inline fallback.
-      // (An explicit copy: a Buffer's slice() is a view, and transferring it would detach the caller's memory.)
+      // Copy into a new Uint8Array before transferring: Buffer.slice() is a view, and transferring it would detach the caller's memory needed by the inline fallback.
       const rgba = new Uint8Array(job.rgba.byteLength);
       rgba.set(job.rgba);
       slot.worker.postMessage({ id: job.id, ...job.message, rgba: rgba.buffer }, [rgba.buffer]);
@@ -149,7 +141,6 @@ export function startReleaseEncodePool(size: number, options: ReleaseEncodePoolO
       onFallback(`encode worker ${index + 1} could not start: ${message(error).split('\n', 1)[0]}`);
       continue;
     }
-    // An idle worker never holds the process open; a busy one does until its answer arrives.
     worker.unref();
     const slot: Slot = { worker, job: null, dead: false };
     slots.push(slot);
@@ -190,7 +181,6 @@ export function startReleaseEncodePool(size: number, options: ReleaseEncodePoolO
     async close() {
       if (closed) return;
       closed = true;
-      // Anything still queued or in flight finishes here rather than being dropped.
       for (const job of queue.splice(0)) inline(job);
       await Promise.all(slots.map(async slot => {
         const job = slot.job;

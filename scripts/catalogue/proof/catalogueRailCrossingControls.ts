@@ -1,4 +1,3 @@
-/** Regenerate missing before/after pairs from one network-disabled worker run per photo. */
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';

@@ -228,7 +228,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     const editA = makeEdit('task-stop');
     const editB = { ...editA, prompt: 'Remove the sticker.' };
     expect((await f.call('image-edit', editA)).status).toBe(200);
-    // Ordinary repeat of edit B (no run id: older client) never clears edit A; edit A's automatic second try is still refused.
     expect((await f.call('image-edit', editB)).status).toBe(200);
     expect((await f.call('image-edit', editB)).status).toBe(200);
     const refused = await f.call('image-edit', editA, undefined, secondTry);
@@ -236,26 +235,21 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     expect(await refused.json()).toEqual({ code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'repeated-request' });
     expect(post).toHaveBeenCalledTimes(3);
     expect(f.service.spendLedgerSnapshot!('asg-stop')).toMatchObject({ heldMicros: 0, settledMicros: 120_000, unconfirmedMicros: 0 });
-    // Explicit Try Again (new run id) starts a fresh run; a new turn (advanceIntent) clears prior turns.
     expect((await f.call('image-edit', editA, undefined, 'application/json; repeats=refused; run=try-2')).status).toBe(200);
     expect((await f.call('image-edit', editA, undefined, 'application/json; repeats=refused; run=try-2')).status).toBe(422);
     expect((await f.call('turn', { ...makeContext('task-stop', 'asg-stop', 1_690_000, 1_690_000), intentEpoch: 1 })).status).toBe(200);
     expect((await f.call('edit-scope/whole-photo', { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-stop', turnId: 1 })).status).toBe(200);
     expect((await f.call('image-edit', { ...editA, intentEpoch: 1 }, undefined, secondTry)).status).toBe(200);
     expect(post).toHaveBeenCalledTimes(5);
-    // Engine restart between two calls: in-memory hashes are gone, old task is 409, and on a re-admitted task the repeat
-    // goes out while the on-disk spending limit still refuses calls once remaining allowance falls below the hold.
     await f.service.close();
     services.pop();
     const restarted = await startFixture({ ledgerPath: f.ledgerPath, skipInitialTask: true });
     vi.mocked(restarted.backend.imageEdit).mockImplementation(replyFor);
     expect((await restarted.call('image-edit', editA, undefined, secondTry)).status).toBe(409);
     expect(post).toHaveBeenCalledTimes(5);
-    // Allowance $1.69 - $0.20 already settled = $1.49 < $1.50 hold -> disk spending limit refuses even though nothing is remembered.
     await restarted.admitTask('task-after-restart-cap', 'asg-stop', 1_690_000, 1_690_000);
     expect((await restarted.call('image-edit', makeEdit('task-after-restart-cap'), undefined, secondTry)).status).toBe(409);
     expect(post).toHaveBeenCalledTimes(5);
-    // With room in the allowance, nothing is remembered across restart so the same body is sent once, then refused in that run.
     await restarted.admitTask('task-after-restart-room', 'asg-room', 1_600_000, 1_600_000);
     expect((await restarted.call('image-edit', makeEdit('task-after-restart-room'), undefined, secondTry)).status).toBe(200);
     expect((await restarted.call('image-edit', makeEdit('task-after-restart-room'), undefined, secondTry)).status).toBe(422);
@@ -299,14 +293,11 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     const editPending = f.call('image-edit', makeEdit('task-stop'));
     await started;
 
-    // While in flight, the hold is recorded on disk and exposed by GET /v1/spend/ledger.
     const duringLedger = await (await f.call('spend/ledger?assignmentId=asg-stop')).json() as { assignment: { heldMicros: number; settledMicros: number; remainingMicros: number } };
     expect(duringLedger.assignment).toMatchObject({ heldMicros: 1_500_000, settledMicros: 0, remainingMicros: 500_000 });
 
-    // Cancel acknowledges promptly while the upstream call keeps settling in the background.
     expect((await f.call('cancel', { taskId: 'task-stop' })).status).toBe(200);
 
-    // Hold is STILL counted until the provider replies!
     const afterCancel = await (await f.call('spend/ledger?assignmentId=asg-stop')).json() as { assignment: { heldMicros: number; remainingMicros: number } };
     expect(afterCancel.assignment).toMatchObject({ heldMicros: 1_500_000, remainingMicros: 500_000 });
 
@@ -363,7 +354,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     const cancels = await Promise.all(tasks.map(taskId => f.call('cancel', { taskId })));
     expect(cancels.map(response => response.status)).toEqual([200, 200, 200]);
 
-    // Resolve all three upstream calls late at 47,000 each.
     const usage = { textInputTokens: 40, imageInputTokens: 200, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1120 };
     for (const resolve of resolvers) {
       resolve({
@@ -406,11 +396,9 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     const browserAbort = new AbortController();
     const editPending = f.call('image-edit', makeEdit('task-stop'), browserAbort.signal).catch(() => null);
     await started;
-    // Simulate user leaving the panel / closing tab mid-call.
     browserAbort.abort();
     await editPending;
 
-    // Late receipt arrives after browser disconnected.
     const leaveUsage = { textInputTokens: 40, imageInputTokens: 200, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1120 };
     resolveEdit({
       pixels: { width: 1, height: 1, rgbaBase64: source.rgbaBase64 },
@@ -442,7 +430,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     expect((await f.call('cancel', { taskId: 'task-stop' })).status).toBe(200);
     await editPending;
 
-    // After provider request timeout with no reply, hold becomes UNCONFIRMED and stays counted!
     const unconfirmedLedger = await (await f.call('spend/ledger?assignmentId=asg-stop')).json() as {
       assignment: { heldMicros: number; unconfirmedMicros: number; remainingMicros: number };
       unconfirmed: readonly { reservationId: string; reservedMicros: number; status: string }[];
@@ -451,7 +438,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     expect(unconfirmedLedger.unconfirmed).toHaveLength(1);
     const reservationId = unconfirmedLedger.unconfirmed[0]!.reservationId;
 
-    // Restart worker from the same disk ledger path: unconfirmed hold MUST stay counted!
     await f.service.close();
     services.pop();
     const restarted = await startFixture({ ledgerPath: f.ledgerPath, skipInitialTask: true });
@@ -459,12 +445,10 @@ describe('worker single settlement path across edits, variants, stop, disconnect
       expect.objectContaining({ reservationId, reservedMicros: 1_500_000, status: 'unconfirmed' }),
     ]);
 
-    // A continuation task under the SAME assignment MUST be refused while the unconfirmed hold counts!
     await restarted.admitTask('task-after-restart', 'asg-stop', 2_000_000, 2_000_000);
     expect((await restarted.call('image-edit', makeEdit('task-after-restart'))).status).toBe(409);
     expect(restarted.backend.imageEdit).not.toHaveBeenCalled();
 
-    // Person's explicit "I checked my provider account: clear this" click clears the unconfirmed hold.
     const cleared = await restarted.call('spend/clear-unconfirmed', {
       version: GENERAL_IMAGE_PROTOCOL,
       reservationId,
@@ -478,7 +462,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
       unconfirmed: [],
     });
 
-    // Now the continuation call is admitted!
     const validUsage = { textInputTokens: 40, imageInputTokens: 200, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1120 };
     vi.mocked(restarted.backend.imageEdit).mockResolvedValueOnce({
       pixels: { width: 1, height: 1, rgbaBase64: source.rgbaBase64 },
@@ -493,7 +476,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
   });
 
   it('S4: enforces assignment allowance across Start Again while call 1 is still open ($2.00 refuses, $4.00 admits)', async () => {
-    // 1. $2.00 allowance: call 1 holds $1.50 -> Stop -> task 2 under SAME assignmentId MUST be refused!
     const f = await startFixture({ allowanceMicros: 2_000_000 });
     let entered!: () => void;
     let resolveFirst!: (result: GeneralImageServiceResult) => void;
@@ -507,13 +489,11 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     await started;
     expect((await f.call('cancel', { taskId: 'task-stop' })).status).toBe(200);
 
-    // Start Again opens task-2 under the SAME assignmentId while call 1 is still open.
     await f.admitTask('task-2', 'asg-stop', 2_000_000, 2_000_000);
     const refused = await f.call('image-edit', makeEdit('task-2'));
     expect(refused.status).toBe(409);
     expect(f.backend.imageEdit).toHaveBeenCalledTimes(1);
 
-    // Even when call 1 later settles at $1.30, remainder is $0.70 < $1.50 so task-2 is STILL refused!
     const usageFirst = { textInputTokens: 40, imageInputTokens: 200, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1120 };
     resolveFirst({
       pixels: { width: 1, height: 1, rgbaBase64: source.rgbaBase64 },
@@ -528,7 +508,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     expect((await f.call('image-edit', makeEdit('task-2'))).status).toBe(409);
     expect(f.backend.imageEdit).toHaveBeenCalledTimes(1);
 
-    // 2. $4.00 allowance: call 1 holds $1.50 -> Stop -> remainder $2.50 >= $1.50 -> task 2 IS admitted!
     await f.admitTask('task-big-1', 'asg-big', 4_000_000, 4_000_000);
     let enteredBig!: () => void;
     let resolveBig1!: (result: GeneralImageServiceResult) => void;
@@ -586,7 +565,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     const afterErr = await (await f.call('spend/ledger?assignmentId=asg-stop')).json() as { assignment: { settledMicros: number; heldMicros: number } };
     expect(afterErr.assignment).toMatchObject({ settledMicros: 41_942, heldMicros: 0 });
 
-    // Overage ($2.10 on $1.50 hold) is recorded in full.
     const overUsage = { textInputTokens: 40, imageInputTokens: 200, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1120 };
     await f.admitTask('task-over', 'asg-over', 2_000_000, 2_000_000);
     vi.mocked(f.backend.imageEdit).mockResolvedValueOnce({
@@ -633,7 +611,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-spend-r1-'));
     const ledgerPath = join(tempDir, 'image-reservations.json');
 
-    // First worker settles $1.30 with actual usage tokens and verifies shared browser parser accepts the wire response!
     const w1 = await startFixture({ ledgerPath, allowanceMicros: 2_000_000 });
     const usage = { textInputTokens: 40, imageInputTokens: 200, cachedTextInputTokens: 10, cachedImageInputTokens: 20, imageOutputTokens: 1120 };
     vi.mocked(w1.backend.imageEdit).mockResolvedValueOnce({
@@ -654,7 +631,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     await w1.service.close();
     services.pop();
 
-    // Corrupt the ledger by truncating it, then restart worker.
     const intact = await readFile(ledgerPath, 'utf8');
     await writeFile(ledgerPath, intact.slice(0, 20), 'utf8');
     const w2 = await startFixture({ ledgerPath, skipInitialTask: true });
@@ -663,13 +639,11 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     expect(snap2?.ledgerState).toBe('unreadable');
     expect(snap2?.ledgerMessage).toBe(SPEND_LEDGER_UNREADABLE_MESSAGE);
 
-    // Start request with imageServicesAllowed MUST be refused with spend-ledger-unreadable.
     const refusedTurn = await w2.call('turn', makeContext('task-corrupt', 'asg-stop', 2_000_000, 2_000_000));
     expect(refusedTurn.status).toBe(409);
     expect(await refusedTurn.json()).toMatchObject({ code: 'spend-ledger-unreadable', message: SPEND_LEDGER_UNREADABLE_MESSAGE });
     expect(w2.backend.imageEdit).not.toHaveBeenCalled();
 
-    // Explicit reset renames the corrupt file aside and restores ready with priorSpendUnknown: true.
     const resetRes = await w2.call('spend/reset-unreadable', { version: GENERAL_IMAGE_PROTOCOL });
     expect(resetRes.status).toBe(200);
     const resetBody = await resetRes.json() as { reset: boolean; archivedPath?: string; priorSpendUnknown: boolean; ledgerState: string };
@@ -698,8 +672,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     expect(w2.backend.imageEdit).not.toHaveBeenCalled();
     expect(w1.backend.imageEdit).not.toHaveBeenCalled();
 
-    // After w1 exits cleanly, read-only ledger polling on w2 does NOT retry the bind,
-    // while a new paid action on w2 retries, acquires the lock, and proceeds.
     await w1.service.close();
     services.splice(services.indexOf(w1.service), 1);
     const stillLockedOnRead = parseGeneralImageWorkerSpendLedgerResponse(await (await w2.call('spend/ledger?assignmentId=asg-stop')).json());
@@ -717,7 +689,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     const realPath = await resolveSpendLedgerRealPath(ledgerPath);
     const lockPort = deriveSpendLedgerLockPort(realPath);
 
-    // 1. Spawn a separate child process holding the ledger's loopback lock port with a live $1.50 hold on disk.
     await writeFile(ledgerPath, JSON.stringify({
       version: 2,
       assignments: [{ assignmentId: 'asg-crash', allowanceMicros: 2_000_000 }],
@@ -732,7 +703,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
       }],
     }), 'utf8');
     await writeFile(`${ledgerPath}.initialized`, JSON.stringify({ version: 1, createdAt: Date.now() }), 'utf8');
-    // Also plant an empty leftover .lock file from the old scheme.
     await writeFile(`${ledgerPath}.lock`, '', 'utf8');
 
     const holder = spawn(process.execPath, [
@@ -755,7 +725,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
         holder.once('exit', code => rejectReady(new Error(`Lock holder exited early with ${String(code)}`)));
       });
 
-      // While the foreign/holder process owns that port, a worker fails closed and refuses paid calls.
       const blocked = await startFixture({ ledgerPath, skipInitialTask: true });
       const blockedTurn = await blocked.call('turn', makeContext('task-blocked', 'asg-crash', 2_000_000, 2_000_000));
       expect(blockedTurn.status).toBe(409);
@@ -766,7 +735,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
       await blocked.service.close();
       services.splice(services.indexOf(blocked.service), 1);
 
-      // SIGKILL the holder abruptly: the OS kernel releases the loopback listener immediately.
       const exited = new Promise<void>(resolveExit => holder.once('exit', () => resolveExit()));
       holder.kill('SIGKILL');
       await exited;
@@ -776,8 +744,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
       }
     }
 
-    // Next worker starts immediately, acquires the lock at once, cleans up the empty leftover .lock file,
-    // and transitions the crashed worker's open $1.50 hold to unconfirmed.
     const recovered = await startFixture({ ledgerPath, skipInitialTask: true });
     const files = await readdir(tempDir);
     expect(files.some(name => name.endsWith('.lock'))).toBe(false);
@@ -794,7 +760,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
   it('graceful shutdown keeps the ledger lock while draining in-flight upstream settlement up to a bounded deadline (120s default)', async () => {
     expect(WORKER_SHUTDOWN_SETTLEMENT_DRAIN_MS).toBe(120_000);
 
-    // 1. Definite $2.10 reply arriving during graceful shutdown settles into the ledger before close() returns.
     {
       tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-spend-drain-ok-'));
       const ledgerPath = join(tempDir, 'image-reservations.json');
@@ -811,11 +776,9 @@ describe('worker single settlement path across edits, variants, stop, disconnect
       const editPending = f.call('image-edit', makeEdit('task-stop'));
       await started;
 
-      // Begin graceful shutdown while the upstream call is still in flight.
       const closePromise = f.service.close();
       services.splice(services.indexOf(f.service), 1);
 
-      // Give close() a tick to enter drain; the worker MUST still hold the loopback lock!
       await new Promise(resolve => setTimeout(resolve, 20));
       const contender = await startFixture({ ledgerPath, skipInitialTask: true });
       const contenderSnap = parseGeneralImageWorkerSpendLedgerResponse(await (await contender.call('spend/ledger?assignmentId=asg-stop')).json());
@@ -823,7 +786,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
       await contender.service.close();
       services.splice(services.indexOf(contender.service), 1);
 
-      // Deliver the definite $2.10 reply while draining: shutdown must record it before releasing the lock.
       const usage = { textInputTokens: 120, imageInputTokens: 258, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1120 };
       resolveEdit({
         pixels: { width: 1, height: 1, rgbaBase64: source.rgbaBase64 },
@@ -837,7 +799,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
       await closePromise;
       await editPending.catch(() => undefined);
 
-      // Restarting after graceful shutdown sees $2.10 settled, $0 held, $0 unconfirmed.
       const restarted = await startFixture({ ledgerPath, skipInitialTask: true });
       const snap = parseGeneralImageWorkerSpendLedgerResponse(await (await restarted.call('spend/ledger?assignmentId=asg-stop')).json());
       expect(snap?.ledgerState).toBe('ready');
@@ -851,7 +812,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
       services.splice(services.indexOf(restarted.service), 1);
     }
 
-    // 2. Upstream call still open past the drain deadline exits at the deadline and leaves the hold unconfirmed.
     {
       const drainDir = await mkdtemp(join(tmpdir(), 'gimpshop-spend-drain-timeout-'));
       try {
@@ -897,7 +857,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
   it('Ruling 5 & 6: requires exact assignmentId on clear-unconfirmed, refuses mismatched start allowances, and applies explicit allowance lowering immediately', async () => {
     const f = await startFixture({ allowanceMicros: 4_000_000, taskId: 'task-a', assignmentId: 'asg-auth', providerTimeoutMs: 60 });
 
-    // Start request with a different allowance ($1.00 vs stored $4.00) is refused with 409 allowance-mismatch + refresh!
     const mismatchRes = await f.call('turn', makeContext('task-b', 'asg-auth', 1_000_000, 1_000_000));
     expect(mismatchRes.status).toBe(409);
     expect(await mismatchRes.json()).toMatchObject({
@@ -905,7 +864,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
       assignment: { assignmentId: 'asg-auth', allowanceMicros: 4_000_000 },
     });
 
-    // Hold $1.50 and let it time out to unconfirmed.
     vi.mocked(f.backend.imageEdit).mockImplementationOnce(() => new Promise(() => undefined));
     const timedOut = await f.call('image-edit', makeEdit('task-a'));
     expect(timedOut.status).toBe(422);
@@ -913,18 +871,15 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     const holdId = snapUnconfirmed?.unconfirmed[0]?.reservationId;
     expect(holdId).toBeTruthy();
 
-    // Clear without assignmentId -> 400; clear with wrong assignmentId -> 409!
     expect((await f.call('spend/clear-unconfirmed', { version: GENERAL_IMAGE_PROTOCOL, reservationId: holdId })).status).toBe(400);
     expect((await f.call('spend/clear-unconfirmed', { version: GENERAL_IMAGE_PROTOCOL, assignmentId: 'other-asg', reservationId: holdId })).status).toBe(409);
 
-    // Lower allowance via explicit /v1/spend/allowance to $1.00 (below the $1.50 unconfirmed hold) -> takes effect immediately!
     const lowerRes = await f.call('spend/allowance', { version: GENERAL_IMAGE_PROTOCOL, assignmentId: 'asg-auth', allowanceMicros: 1_000_000 });
     expect(lowerRes.status).toBe(200);
     expect(await lowerRes.json()).toMatchObject({
       assignment: { assignmentId: 'asg-auth', allowanceMicros: 1_000_000, unconfirmedMicros: 1_500_000, remainingMicros: 0 },
     });
 
-    // A second tab still using old $4.00 allowance is refused with 409 allowance-mismatch showing $1.00!
     const staleTab = await f.call('turn', makeContext('task-c', 'asg-auth', 4_000_000, 4_000_000));
     expect(staleTab.status).toBe(409);
     expect(await staleTab.json()).toMatchObject({
@@ -932,7 +887,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
       assignment: { assignmentId: 'asg-auth', allowanceMicros: 1_000_000 },
     });
 
-    // Exact assignmentId + holdId clears the unconfirmed hold.
     const clearedRes = await f.call('spend/clear-unconfirmed', { version: GENERAL_IMAGE_PROTOCOL, assignmentId: 'asg-auth', reservationId: holdId });
     expect(clearedRes.status).toBe(200);
     expect(await clearedRes.json()).toMatchObject({ cleared: true, reservationId: holdId, assignmentId: 'asg-auth', unconfirmed: [] });
@@ -974,8 +928,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     try {
       const client = createGeneralImageWorkerClient(`${GENERAL_IMAGE_WORKER_ORIGIN}/#${token}`);
 
-      // 1. Worker settles three image edits with actual usage tokens on disk;
-      //    real client.spendLedger() parses every entry (including usage tokens!) without rejecting.
       await f.admitTask('task-3opt', 'asg-3opt', 6_000_000, 6_000_000);
       vi.mocked(f.backend.imageEdit).mockResolvedValue({
         pixels: { width: 1, height: 1, rgbaBase64: source.rgbaBase64 },
@@ -997,7 +949,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
       expect(threeOptResp.assignment?.calls).toHaveLength(3);
       expect(threeOptResp.assignment?.calls[0]?.usage).toEqual(usage);
 
-      // 2. Overage ($2.100001 with usage tokens) parses through real client and formats as $2.101.
       await f.admitTask('task-over', 'asg-over', 2_000_000, 2_000_000);
       vi.mocked(f.backend.imageEdit).mockResolvedValueOnce({
         pixels: { width: 1, height: 1, rgbaBase64: source.rgbaBase64 },
@@ -1020,7 +971,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
         overage: { reportedMicros: 2_100_001, heldMicros: 1_500_000 },
       })).toContain('The service reported $2.101 for a $1.50 hold.');
 
-      // 3. Timeout -> unconfirmed -> late $1.30 receipt after timeout -> real client + controller updates!
       await f.admitTask('task-late', 'asg-late', 2_000_000, 2_000_000);
       let resolveLate!: (result: GeneralImageServiceResult) => void;
       vi.mocked(f.backend.imageEdit).mockImplementationOnce(() => new Promise(resolve => { resolveLate = resolve; }));
@@ -1035,7 +985,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
         expect(ctrl.getSnapshot().imageUnconfirmedMicros).toBe(1_500_000);
         expect(ctrl.getSnapshot().unconfirmedHolds).toHaveLength(1);
 
-        // Late $1.30 receipt arrives AFTER provider timeout -> controller polling updates automatically!
         resolveLate({
           pixels: { width: 1, height: 1, rgbaBase64: source.rgbaBase64 },
           summary: 'Late after timeout',
@@ -1052,7 +1001,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
         ctrl.dispose();
       }
 
-      // 4. Restart & re-pair: unconfirmed hold persists across worker restart and fresh controller exposes it for Details!
       await f.admitTask('task-crash', 'asg-crash', 2_000_000, 2_000_000);
       vi.mocked(f.backend.imageEdit).mockImplementationOnce(() => new Promise(() => undefined));
       expect((await f.call('image-edit', makeEdit('task-crash'))).status).toBe(422);
@@ -1084,7 +1032,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     const ledgerPath = join(tempDir, 'image-reservations.json');
     const f = await startFixture({ ledgerPath, allowanceMicros: 4_000_000, skipInitialTask: true });
 
-    // 1. Unknown assignment returns assignment: null (never a synthetic $0.00 snapshot).
     const unknownSnap = parseGeneralImageWorkerSpendLedgerResponse(
       await (await f.call('spend/ledger?assignmentId=does-not-exist')).json(),
     );
@@ -1092,7 +1039,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     expect(unknownSnap?.ledgerState).toBe('ready');
     expect(unknownSnap?.assignment).toBeNull();
 
-    // 2. Lowering assignment allowance ($4.00 -> $3.00) does NOT break an already-admitted task whose own ceiling is $2.00.
     await f.admitTask('task-sep', 'asg-sep', 2_000_000, 4_000_000);
     expect((await f.call('spend/allowance', {
       version: GENERAL_IMAGE_PROTOCOL,
@@ -1102,7 +1048,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     const followTurn = await f.call('turn', makeContext('task-sep', 'asg-sep', 2_000_000, 3_000_000));
     expect(followTurn.status).toBe(200);
 
-    // 3. Fresh controller + fresh worker over real HTTP: $2.00 chosen -> Start -> registers $2.00 and dispatches 1 image with $1.50 held.
     const activeWorkerOrigin = new URL(f.service.pairUri).origin;
     const realFetch = globalThis.fetch;
     const prevAgentic = (globalThis as Record<string, unknown>).__AGENTIC_PROVIDERS__;
@@ -1164,7 +1109,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     });
 
     const client = createGeneralImageWorkerClient(`${GENERAL_IMAGE_WORKER_ORIGIN}/#${token}`);
-    // The area Start plans a whole-photo call, so it answers the whole-photo hold re-ask (ADR draft-paidturns3).
     const ctrl1 = withSimulatedWholePhotoHoldYes(createGeneralImageTaskController(client, canvas, {
       createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
       spendLedgerPollMs: 25,
@@ -1201,7 +1145,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
         remainingMicros: 500_000,
       });
 
-      // 4. Stale tab tries to Start on the same assignment with $4.00 instead of $2.00 -> refused, zero extra dispatches, refreshed $2.00 shown.
       await ctrl2.start({
         assignmentId: 'asg-fresh-start',
         assignmentAllowanceMicros: 4_000_000,
@@ -1314,5 +1257,4 @@ describe('worker single settlement path across edits, variants, stop, disconnect
   });
 });
 
-// Ensure unused import lint stays clean if schema constant is used.
 void GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA;

@@ -18,7 +18,6 @@ const readRows = async (destination: string): Promise<BatchRow<unknown>[]> =>
   (await readFile(join(destination, 'rows.ndjson'), 'utf8')).trim().split('\n').map(line => JSON.parse(line) as BatchRow<unknown>);
 
 describe('resumes a CPU catalogue after interruption on either side of checkpoint publication', () => {
-  // One clean run is shared; the two kill/resume scenarios use their own output folders and run side by side.
   let prepared = null as Promise<{ root: string; command: string[]; expected: Manifest['rows'][number] }> | null;
   const readRow = async (out: string) => {
     const manifest = JSON.parse(await readFile(join(out, 'manifest.json'), 'utf8')) as Manifest;
@@ -72,7 +71,6 @@ describe('resumes a CPU catalogue after interruption on either side of checkpoin
       expect(await readdir(join(out, '.batch-pending'))).toHaveLength(point === 'before' ? 1 : 0);
       expect(await readdir(join(out, '.separation-checkpoints'))).toHaveLength(point === 'before' ? 0 : 1);
       await expect(stat(join(out, 'manifest.json'))).rejects.toMatchObject({ code: 'ENOENT' });
-      // The same command continues the run; it needs no flag.
       await execute(process.execPath, args, { timeout: 90_000 });
       const row = await readRow(out);
       expect(row.marketplace?.verdict).toEqual(expected.marketplace?.verdict);
@@ -145,7 +143,6 @@ async function interruptedRun(root: string, input: string, clean: string, checkp
 }
 
 describe('resumes the overlay CLI after three SIGKILL points around atomic publish and row sync', () => {
-  // One clean run is shared; the three kill/resume scenarios use their own output folders and run side by side.
   let prepared = null as Promise<{ root: string; input: string; clean: string }> | null;
   const prepare = () => prepared ??= (async () => {
     await mkdir('.tmp', { recursive: true });

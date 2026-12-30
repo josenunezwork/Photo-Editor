@@ -1,13 +1,9 @@
-// Writes an animated .webp from raw frames. ffmpeg's own animation encoder leaves out pixels that differ by up to about
-// five levels from the frame before, so a slow change of color leaves patches of older frames standing in a sky. Here a
-// block of the picture is either shown as it was or drawn again whole.
+// Custom block encoder avoids ffmpeg's WebP animation encoder dropping <=5-level deltas, which leaves stale patches in slow gradients.
 import { spawn } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import type { Readable } from 'node:stream';
 
-/** The size of the blocks WebP itself works in. */
 const BLOCK = 16;
-/** A block is drawn again when it is off by this much on average, or by `PEAK` at one pixel. */
 const MEAN = 0.5;
 const PEAK = 4;
 
@@ -15,7 +11,6 @@ export interface WebpClip {
   readonly width: number;
   readonly height: number;
   readonly fps: number;
-  /** 0 to 100. While most of the picture moves, less is spent; it is drawn once more in full quality when it comes to rest. */
   readonly quality: number;
 }
 
@@ -35,11 +30,7 @@ function blockDiffers(now: Buffer, shown: Buffer, part: Part, stride: number): b
   return sum > MEAN * part.width * part.height * 3;
 }
 
-/**
- * Colors the clear places of a picture. The encoder smooths across a seam, and a strange color beside it shows as a thin
- * line. So the edge of a drawn block goes on into the clear blocks around it; farther away one color stands, which costs
- * next to nothing.
- */
+// Extend drawn edge colors into adjacent transparent blocks because lossy WebP smooths across seams and shows a thin line.
 function fillClear(pixels: Buffer, part: Part, isDrawn: (column: number, row: number) => boolean): void {
   const copy = (toX: number, toY: number, fromX: number, fromY: number): void => { pixels.copyWithin((toY * part.width + toX) * 4, (fromY * part.width + fromX) * 4, (fromY * part.width + fromX + 1) * 4); };
   for (let row = 0; row * BLOCK < part.height; row += 1) for (let column = 0; column * BLOCK < part.width; column += 1) {
@@ -67,7 +58,6 @@ function fillClear(pixels: Buffer, part: Part, isDrawn: (column: number, row: nu
   }
 }
 
-/** One still .webp out of raw RGBA pixels. */
 function encodeStill(pixels: Buffer, { width, height }: Part, quality: number): Promise<Buffer> {
   return new Promise((done, fail) => {
     const run = spawn(process.env.FFMPEG ?? 'ffmpeg', ['-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${width.toString()}x${height.toString()}`, '-i', '-',
@@ -88,7 +78,6 @@ function chunk(name: string, body: Buffer): Buffer {
   return Buffer.concat(body.length % 2 === 0 ? [head, body] : [head, body, Buffer.alloc(1)]);
 }
 
-/** One part of a still file: `VP8 ` is its color, `ALPH` what is see-through; nothing when the file has no such part. */
 function pictureChunk(still: Buffer, name: 'VP8 ' | 'ALPH'): Buffer {
   for (let at = 12; at + 8 <= still.length;) {
     const size = still.readUInt32LE(at + 4);
@@ -98,10 +87,9 @@ function pictureChunk(still: Buffer, name: 'VP8 ' | 'ALPH'): Buffer {
   return Buffer.alloc(0);
 }
 
-/** Puts still pictures together as one endless clip (https://developers.google.com/speed/webp/docs/riff_container). */
 function animation({ width, height, fps }: WebpClip, frames: readonly { readonly part: Part; readonly over: boolean; readonly picture: Buffer; readonly frames: number }[]): Buffer {
   const head = Buffer.alloc(10);
-  head[0] = 0x12; // it moves, and it has see-through places
+  head[0] = 0x12;
   head.writeUIntLE(width - 1, 4, 3);
   head.writeUIntLE(height - 1, 7, 3);
   let played = 0;
@@ -114,7 +102,7 @@ function animation({ width, height, fps }: WebpClip, frames: readonly { readonly
     const start = Math.round((played * 1000) / fps);
     played += count;
     frame.writeUIntLE(Math.round((played * 1000) / fps) - start, 12, 3);
-    frame[15] = over ? 0 : 2; // laid over what stands there, or in place of it
+    frame[15] = over ? 0 : 2;
     return chunk('ANMF', Buffer.concat([frame, picture]));
   });
   const body = Buffer.concat([Buffer.from('WEBP', 'latin1'), chunk('VP8X', head), chunk('ANIM', Buffer.alloc(6)), ...pictures]);
@@ -124,7 +112,6 @@ function animation({ width, height, fps }: WebpClip, frames: readonly { readonly
   return Buffer.concat([riff, body]);
 }
 
-/** Reads raw RGBA frames and writes the clip. */
 export async function writeWebp(raw: Readable, target: string, clip: WebpClip): Promise<void> {
   const { width, height, quality } = clip;
   const columns = Math.ceil(width / BLOCK);
@@ -175,7 +162,6 @@ export async function writeWebp(raw: Readable, target: string, clip: WebpClip): 
     const changed: number[] = [];
     for (let index = 0; index < columns * rows; index += 1) if (drawn.length === 0 || blockDiffers(now, shown, block(index), width)) changed.push(index);
     const moving = drawn.length > 0 && changed.length > columns * rows * 0.2;
-    // At rest again: what was drawn in a hurry is drawn once more.
     if (!moving) for (let index = 0; index < rough.length; index += 1) if (rough[index] === 1 && !changed.includes(index)) changed.push(index);
     if (changed.length === 0) { drawn.at(-1)!.frames += 1; return; }
     changed.sort((a, b) => a - b);

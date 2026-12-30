@@ -20,13 +20,11 @@ export interface MethodEscalationOptions {
   readonly method: string;
   readonly target?: Size;
   readonly perPhotoCapMicros: number;
-  /** Without it the plan is only reported; with it the planned requests are written to the engine queue file. */
   readonly yes: boolean;
 }
 export interface MethodEscalationOutcome {
   readonly plan: MethodEscalationPlan | null;
   readonly groups: readonly MethodExceptionGroup[];
-  /** The queue file written for the engine, or null when the plan was only reported. */
   readonly queue: string | null;
   readonly followUpHint?: string;
 }
@@ -70,14 +68,8 @@ async function letteringBoxes(input: string, rows: readonly MethodRunRow[], phot
   } finally { await (await decoder)?.close(); }
 }
 
-/**
- * Plans one ordinary engine request per photo whose recommended next step is overlay removal, each under the same cap. This makes no
- * network request and reserves nothing: confirming writes a queue file, and the engine's own command line, with its
- * own live-call flag and limits, is what sends.
- */
 export async function escalateMethodRun(options: MethodEscalationOptions): Promise<MethodEscalationOutcome> {
   const { exceptions, groups } = methodExceptionReport(options.receipt.methodDigest, options.receipt.rows, options.target);
-  // Nobody pays for a photo that has an accepted picture.
   const accepted = await namedAccepts(options.out);
   const plan = planMethodEscalation(exceptions.filter(exception => exception.recommendedNextStep === 'engine-overlay-text' && !accepted.has(exception.photo.split(sep).join('/'))),
     options.perPhotoCapMicros);

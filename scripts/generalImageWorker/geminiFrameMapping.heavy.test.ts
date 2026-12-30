@@ -8,7 +8,6 @@ describe('Gemini full-frame mapping', () => {
 
   describe('global translation and scale registration', () => {
     const rw = 200, rh = 160;
-    // Rich non-periodic exterior pattern + masked interior rectangle [60..140, 48..112].
     const regSource = new Uint8Array(rw * rh * 4);
     const regMask = new Uint8Array(rw * rh * 4);
     for (let y = 0; y < rh; y++) {
@@ -61,7 +60,6 @@ describe('Gemini full-frame mapping', () => {
         return out;
       };
 
-      // Scene 1: studio-white crop with crisp left cabinet column, top bar, and thin crossing rail in sparse right sector.
       const studio = new Uint8Array(size * size * 4).fill(255);
       const studioMask = new Uint8Array(size * size * 4);
       for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
@@ -108,7 +106,6 @@ describe('Gemini full-frame mapping', () => {
         recovered++;
       }
 
-      // Truly misaligned adversaries (rotation and out-of-range zoom) must still fail closed.
       for (const cand of [
         transformCarrier(studioPrep, 0, 0, 1, 1, 2.5),
         transformCarrier(studioPrep, 0, 0, 1.08, 1.08, 0),
@@ -123,7 +120,6 @@ describe('Gemini full-frame mapping', () => {
         adversarialRejected++;
       }
 
-      // Scene 2: periodic vertical grid (mailbox columns) must not alias onto +24 px periodic columns.
       const periodic = new Uint8Array(size * size * 4);
       const periodicMask = new Uint8Array(size * size * 4);
       for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
@@ -151,7 +147,6 @@ describe('Gemini full-frame mapping', () => {
       expect(Math.abs(periodicReg.scaleY - 1.02)).toBeLessThanOrEqual(0.005);
       recovered++;
 
-      // Aligned reply remains byte-identical.
       const aligned = registerGeminiCarrierFrame({
         candidate: studioPrep, candidateWidth: 1024, candidateHeight: 1024,
         reference: studioRef, mask: studioMask, targetWidth: size, targetHeight: size, mapping, requireFarAgreement: true,
@@ -168,7 +163,6 @@ describe('geminiFrameMapping.studioWhite', () => {
   const width = 320, height = 256;
   const mask = new Uint8Array(width * height * 4);
   for (let y = 40; y < 216; y++) for (let x = 50; x < 270; x++) {
-    // A protected hardware island inside the edit and a one-pixel strip on its border.
     if (!(x >= 222 && x < 229 && y >= 88 && y < 96) && x !== 83) mask[(y * width + x) * 4 + 3] = 255;
   }
   const clamp = (value: number) => Math.max(0, Math.min(1, value));

@@ -1,4 +1,3 @@
-// The `app:drive` library, for an agent's own script: the same pieces the CLI uses.
 export { DRIVE_USAGE, parseDriveArgs, type DriveOptions } from './args';
 export { cachesToDelete, chromiumArgs, launchDriveBrowser, seedFileFrom, sliderTrackBox, type DriveBrowser, type DriveBrowserOptions } from './browser';
 export { EgressLog, blockedHostsLine, egressArgs, startEgressProxy, watchEgress, type EgressProxy } from './egress';

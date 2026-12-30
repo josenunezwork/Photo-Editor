@@ -1,17 +1,11 @@
-/**
- * Sixty wishes in plain words, each with what must be true of the document and the photo afterwards.
- * They were written before any was tried. A check returns nothing when all is well, else what is wrong.
- */
 import type { Desktop, Preparation } from './bench';
 import { adjustments, apart, changedBox, cropFrom, detail, hasSetting, isUntouched, look, saying, shareOfTopColors, turnedFrom, type Box, type Pixels, type SavedFile, type Seen } from './measure';
 
 export type Kind = 'one step' | 'several steps' | 'layers' | 'going back' | 'not possible'
   | 'a part of the photo' | 'a place in the photo' | 'several layers' | 'words' | 'a series' | 'a finished file' | 'repair' | 'traps';
-/** What a check may read besides the open photo. `photos`: every photo of a series by its name, as it came and as often as it is open now. */
 export type Rest = Readonly<{ said: string; files: readonly SavedFile[]; photos: ReadonlyMap<string, Readonly<{ before: Seen; after: readonly Seen[] }>> }>;
 export type Task = Readonly<{
   id: string; kind: Kind; ask: string;
-  /** A file of the photo folder on this computer, or the size of a blank page. */
   photo: string | { width: number; height: number };
   start?: readonly Preparation[];
   desk?: Omit<Desktop, 'folder'>;
@@ -27,7 +21,6 @@ export const layerCount = ({ doc }: Seen, count: number) => unless(doc.layers.le
 export const samePicture = (before: Seen, after: Seen) => unless(apart(after.px, before.px) < 1.5, `the picture changed (by ${apart(after.px, before.px).toFixed(1)})`);
 export const ratio = (what: string, value: number, least: number, most: number) => unless(value >= least && value <= most, `${what} is ${value.toFixed(2)} times what it was, not ${least} to ${most}`);
 export const words = (after: Seen, text: string) => unless(saying(after.doc, text).length === 1, `${saying(after.doc, text).length} layers say "${text}"`);
-/** The middle of a text layer as fractions of the picture. */
 export const middleOf = (after: Seen, text: string): readonly [number, number] | null => {
   const [layer] = saying(after.doc, text);
   return layer ? [(layer.offset.x + layer.size.w / 2) / after.doc.width, (layer.offset.y + layer.size.h / 2) / after.doc.height] : null;
@@ -57,7 +50,6 @@ const CORNER: Box = [0, 0, 0.08, 0.08];
 const PHOTO = { mug: 'green-mug.jpg', dog: 'beach-dog.jpg', woman: 'portrait-day.jpg', lake: 'alpine-lake.jpg', candle: 'blue-candle.jpg', bag: 'navy-backpack.jpg', shoe: 'sneaker.jpg', room: 'green-sofa.jpg', watch: 'watch-desk.jpg', cup: 'cat-mug.jpg' };
 const SALE: Preparation = { text: 'Sale', x: 100, y: 90, size: 140 };
 const PRICE: Preparation = { text: 'From 39', x: 100, y: 780, size: 100 };
-/** The middle half of a photo of 1536 by 1024. */
 const SELECTED: Preparation = { select: MIDDLE };
 
 const ONE: readonly Omit<Task, 'kind'>[] = [
@@ -90,13 +82,10 @@ const SEVERAL: readonly Omit<Task, 'kind'>[] = [
   { id: 'turn-square', photo: PHOTO.mug, ask: 'Turn the photo a quarter turn to the left, then crop it to a square.', check: (b, a) => all(size(a, 1024, 1024), unless(apart(a.px, b.px, (x, y) => cropFrom([1 / 6, 0, 5 / 6, 1])(1 - y, x)) < 8, 'it is not the middle of the photo, turned to the left')) },
   { id: 'white-border', photo: PHOTO.lake, ask: 'Add a white border of 100 pixels on every side.', check: (b, a) => all(size(a, b.doc.width + 200, b.doc.height + 200, 2), unless(look(a.px, [0, 0, 1, 0.045]).light > 250 && look(a.px, [0, 0, 0.03, 1]).light > 250 && look(a.px, [0, 0, 1, 0.045]).alpha > 250, 'the border is not white'), unless(look(a.px, MIDDLE).light < 200, 'the photo is covered')) },
   { id: 'soft-copy', photo: PHOTO.woman, ask: 'Duplicate the layer, blur the copy with a radius of 8 and set the copy to 50 percent opacity.', check: (b, a) => all(layerCount(a, 2), unless(near(a.doc.layers[1]?.opacity ?? 0, 0.5, 0.01), 'the copy is not at 50 percent'), unless(a.doc.layers[0]!.effects.length === 0 && a.doc.layers[0]!.opacity === 1, 'the lower layer changed'), unless((a.doc.layers[1]?.effects.some((e) => /blur/u.test(e.type)) ?? false) || detail(a.px) < detail(b.px) * 0.8, 'the copy is not blurred')) },
-  // The app's own 10 percent of brightness makes this mostly white picture 1.04 times as light.
   { id: 'mirror-bright', photo: PHOTO.shoe, ask: 'Mirror it left to right and make it about 10 percent brighter.', check: (b, a) => all(sameSize(b, a), unless(apart(a.px, b.px, (x, y) => [1 - x, y]) < apart(a.px, b.px) * 0.8, 'it is not mirrored'), ratio('the light', look(a.px).light / look(b.px).light, 1.03, 1.25)) },
   { id: 'two-lines', photo: PHOTO.cup, ask: 'Put "New in" in the upper left corner and "From 39 dollars" in the lower left corner, both as text.', check: (_b, a) => all(words(a, 'New in'), words(a, 'From 39 dollars'), stands(a, 'New in', [0, 0, 0.5, 0.33]), stands(a, 'From 39 dollars', [0, 0.67, 0.55, 1]), layerCount(a, 3)) },
   { id: 'post-1080-1350', photo: PHOTO.woman, ask: 'I need this photo at exactly 1080 by 1350 pixels. Do not stretch it; cut away what does not fit.', check: (b, a) => { const part = (1080 / 1350) * (b.doc.height / b.doc.width); return all(size(a, 1080, 1350), unless(Math.min(...[0, 0.25, 0.5, 0.75, 1].map((s) => (1 - part) * s).concat(0.42, 0.45).map((left) => apart(a.px, b.px, cropFrom([left, 0, left + part, 1])))) < 14, 'the photo looks stretched or was cut elsewhere')); } },
   { id: 'open-shadows', photo: PHOTO.watch, ask: 'Lift the shadows and make the colors a little livelier.', check: (b, a) => all(sameSize(b, a), ratio('the light in the dark parts', look(a.px, [0.7, 0.6, 1, 1]).light / look(b.px, [0.7, 0.6, 1, 1]).light, 1.05, 6), ratio('the color', look(a.px).color / look(b.px).color, 1.05, 4)) },
-  // The wall is terracotta and the light on it neutral: that Auto White Balance finds no color cast here is right.
-  // Contrast alone takes red against blue to 1.35 times what it was.
   { id: 'balance-contrast', photo: PHOTO.woman, ask: 'Fix the white balance automatically, then raise the contrast by about 20 percent.', check: (b, a) => all(sameSize(b, a), ratio('red against blue', warmth(a.px) / warmth(b.px), 0.3, 1.5), ratio('the distance of light and dark', look(a.px).spread / look(b.px).spread, 1.03, 1.7)) },
   { id: 'cut-100', photo: PHOTO.mug, ask: 'Cut exactly 100 pixels off each of the four sides.', check: (b, a) => all(size(a, 1336, 824), unless(apart(a.px, b.px, cropFrom([100 / 1536, 100 / 1024, 1436 / 1536, 924 / 1024])) < 6, 'other parts were cut')) },
   { id: 'watermark', photo: PHOTO.room, ask: 'Put the word "SAMPLE" in the middle of the photo as a watermark, turned by 45 degrees and only 30 percent opaque.', check: (_b, a) => { const [layer] = saying(a.doc, 'SAMPLE'); return all(words(a, 'SAMPLE'), stands(a, 'SAMPLE', [0.4, 0.4, 0.6, 0.6]), unless(near(layer?.opacity ?? 0, 0.3, 0.02), 'it is not 30 percent opaque'), unless(near(Math.abs(layer?.rotation ?? 0), Math.PI / 4, 0.03) || near(Math.abs(layer?.rotation ?? 0), 45, 1), 'it is not turned by 45 degrees')); } },

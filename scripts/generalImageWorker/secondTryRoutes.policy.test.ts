@@ -28,9 +28,6 @@ import { ImageServiceFailure } from './imageServiceFailure';
 import { createOpenAIImageService } from './openAIImageService';
 import { createGeneralImageWorkerService, type GeneralImageWorkerService } from './service';
 
-// Every way an automatic second draft can start, from the real flow and spend ledger over HTTP to the real engine and provider
-// adapter. Only the provider is a fake, and it keeps what it is sent. The device's own repeat check is given its weakest
-// setting (`zone`), so what stops a repeat here is the engine.
 const origin = 'http://127.0.0.1:38483';
 const token = 'e'.repeat(64);
 const TASK = 'near-miss-replay';
@@ -54,7 +51,6 @@ const freePort = () => new Promise<number>((resolve, reject) => {
   });
 });
 
-/** What decides the picture in a posted request, written out here on its own terms: everything except how it is delivered. */
 async function pictureOf(init: RequestInit): Promise<string> {
   if (typeof init.body === 'string') return init.body;
   const form = await new Response(init.body, { headers: init.body instanceof Blob ? { 'Content-Type': init.body.type } : {} }).formData();
@@ -106,12 +102,10 @@ async function engine(
   const port = opts.port ?? await freePort();
   const unexpected = async () => { throw new Error('Unexpected compute'); };
   const svc = createGeneralImageWorkerService({
-    // The spending record stays in memory unless ledgerPath is set: its file lock is a port picked from the path.
     port, origin, token,
     ...(opts.ledgerPath ? { reservationLedgerPath: opts.ledgerPath } : {}),
     backend: {
       status: async () => ({ version, workerId: 'routes', runtime: 'ready', provider: 'openai', model: policy.routine.model, providerReady: true, modelRouting: policy, imageService }),
-      // The fake provider only keeps requests; once one is posted, the clean picture stands in for its reply unless a specific failure was staged.
       imageEdit: (request, editSignal, onPartial) => adapter.imageEdit(request, editSignal, onPartial).catch((error: unknown) => {
         if (!(error instanceof ImageServiceFailure) || error.dispatch !== 'sent') throw error;
         if (error.receipt?.upstreamFailure?.httpStatus === 500 || error.diagnostic?.reason === 'response-envelope') throw error;
@@ -145,7 +139,6 @@ async function engine(
     }, signal);
   };
   if (!opts.skipOpenTask) await openTask();
-  // Every request names the area as the person's, which keeps the engine's separate people check out of this test.
   const fields: Partial<GeneralImageServiceRequest> = { source, imageService, maskOrigin: 'person', quality: 'low', ...(marked ? { framedInput: {
     transform: { source: { width, height }, output: { width, height }, centerX: width / 2, centerY: height / 2, scale: 1, rotation: 0 },
     padding: null, expandsCanvas: false, permission,
@@ -206,13 +199,11 @@ describe('no automatic second draft buys the same picture twice, and Try Again a
       expect(pictures.length).toBeGreaterThan(0);
       expect(new Set(pictures).size).toBe(pictures.length);
 
-      // The same request as a second try in the same run is refused although the other setting for partial pictures would change its body.
       const sent = pictures.length, again = { ...requests[0]!, maxCostMicros: 500_000 };
       for (const shown of [partials, !partials]) {
         await expect(edit(again, shown, { refuseRepeat: true, run: '0-1' })).rejects.toMatchObject({ dispatch: 'notSent', reason: 'repeated-request' });
       }
       expect(pictures).toHaveLength(sent);
-      // Try Again: the same request without the mark (and in a new explicit run) is sent each time.
       for (const shown of [partials, !partials]) await edit(again, shown, { run: '0-2' });
       expect(pictures).toHaveLength(sent + 2);
     }, 60_000);
@@ -222,8 +213,6 @@ describe('per-run repeat memory across retries, graphics, Try Again, new turns a
   it.each(['http-500', 'graphic'] as const)(
     'two edits in one run: retrying the second edit (%s) never clears the first, so the removal second draft is still refused',
     async retryKind => {
-      // For the graphic print (needs >= 512 px a side for NB3's tagged-mask window), put a see-through patch inside the
-      // removal mark so NB3 falls back to the word-described box on the removal while posting a real graphic print on Edit 2.
       const size = retryKind === 'graphic' ? { width: 640, height: 512 } : { width: 512, height: 480 };
       const mark: PixelRect = retryKind === 'graphic' ? { x: 540, y: 240, width: 40, height: 24 } : { x: 236, y: 228, width: 40, height: 24 };
       const stickerBox: PixelRect = { x: 40, y: 40, width: 40, height: 24 };
@@ -381,9 +370,7 @@ describe('per-run repeat memory across retries, graphics, Try Again, new turns a
     await client.imageEdit(req1, signal, undefined, undefined, { run: '0-1' });
     await expect(client.imageEdit(req2, signal, undefined, undefined, { run: '0-1' }))
       .rejects.toMatchObject({ dispatch: 'sent', diagnostic: { reason: 'response-envelope' } });
-    // Automatic retry of req2 in the same run after the verified empty reply.
     await client.imageEdit(req2, signal, undefined, undefined, { run: '0-1' });
-    // Edit 1's wider automatic second draft posts the same NB3 body on a small photo and must still be refused.
     const req1Wider: GeneralImageServiceRequest = {
       ...req1, mask: rectMask(size.width, size.height, { x: 220, y: 212, width: 72, height: 56 }),
     };
@@ -409,7 +396,6 @@ describe('per-run repeat memory across retries, graphics, Try Again, new turns a
       source, mask: rectMask(size.width, size.height, { x: 60, y: 60, width: 40, height: 24 }), ...fields,
     } as GeneralImageServiceRequest;
 
-    // Older client (omits run id): repeating req2 never clears req1, so req1's automatic second try is still refused.
     await client.imageEdit(req1, signal);
     await client.imageEdit(req2, signal);
     await client.imageEdit(req2, signal);
@@ -417,8 +403,6 @@ describe('per-run repeat memory across retries, graphics, Try Again, new turns a
       .rejects.toMatchObject({ dispatch: 'notSent', reason: 'repeated-request' });
     expect(pictures.filter(p => p === pictures[0])).toHaveLength(1);
 
-    // Named run 'r1' posts req1 and req2; Try Again in the middle ('r2') sends req1 and allows req2 as its own distinct second try,
-    // refuses req1 as a repeat in 'r2', and never clears 'r1' (so req1 in 'r1' is still refused).
     await client.imageEdit(req1, signal, undefined, undefined, { run: 'r1' });
     await client.imageEdit(req2, signal, undefined, undefined, { run: 'r1' });
     await client.imageEdit(req1, signal, undefined, undefined, { run: 'r2' });
@@ -449,14 +433,11 @@ describe('per-run repeat memory across retries, graphics, Try Again, new turns a
       source, mask: rectMask(size.width, size.height, { x: 228, y: 236, width: 56, height: 40 }), ...fields,
     } as GeneralImageServiceRequest;
 
-    // Turn 0 posts reqA and distinct automatic second try reqB (no run id -> older client too).
     await client.imageEdit(reqA, signal);
     await client.imageEdit(reqB, signal, undefined, undefined, { refuseRepeat: true });
-    // Turn 1 (intentEpoch: 1 -> advanceIntent) posts reqC, then its distinct automatic second try reqB is admitted.
     await client.imageEdit(reqC, signal);
     await client.imageEdit({ ...reqB, intentEpoch: 1 }, signal, undefined, undefined, { refuseRepeat: true });
     expect(pictures).toHaveLength(4);
-    // Inside turn 1, repeating reqB again as a second try is now refused.
     await expect(client.imageEdit({ ...reqB, intentEpoch: 1 }, signal, undefined, undefined, { refuseRepeat: true }))
       .rejects.toMatchObject({ dispatch: 'notSent', reason: 'repeated-request' });
   }, 60_000);
@@ -470,7 +451,6 @@ describe('per-run repeat memory across retries, graphics, Try Again, new turns a
     const source = { id: 'source', name: 'Source', role: 'source' as const, ...encodeGeneralImagePixels(size.width, size.height, scene.source.data)! };
     const clean = encodeGeneralImagePixels(size.width, size.height, scene.paidClean.data)!;
     const port = await freePort();
-    // $0.25 allowance: Call 1 settles $0.04 (remaining $0.21 >= $0.20 hold); after restart Call 2 settles $0.04 (remaining $0.17 < $0.20 -> Call 3 refused).
     const eng1 = await engine('gemini', source, clean, true, { ledgerPath, port, allowanceMicros: 250_000 });
     const req1: GeneralImageServiceRequest = {
       version, taskId: TASK, intentEpoch: 0, prompt: 'Remove the white cable.', cropOnly: true, patchKind: 'remove', maxCostMicros: REGIONAL,
@@ -479,16 +459,12 @@ describe('per-run repeat memory across retries, graphics, Try Again, new turns a
     await eng1.client.imageEdit(req1, signal, undefined, undefined, { run: '0-1' });
     expect(eng1.pictures).toHaveLength(1);
 
-    // Restart engine on the same port and disk ledger.
     await services.pop()!.close();
     const eng2 = await engine('gemini', source, clean, true, { ledgerPath, port, allowanceMicros: 250_000, skipOpenTask: true });
-    // Old task has no grant after restart -> 409 task-unavailable, 0 posts, disk ledger settled intact.
     await expect(eng2.client.imageEdit(req1, signal, undefined, undefined, { refuseRepeat: true, run: '0-1' })).rejects.toThrow();
     expect(eng2.pictures).toHaveLength(0);
     expect((await eng2.client.spendLedger!('assignment-1', signal)).assignment).toMatchObject({ heldMicros: 0, settledMicros: 40_000, remainingMicros: 210_000 });
 
-    // Re-opening a task under the same assignment: posted hashes were only in memory so the same body is sent once,
-    // and then the on-disk spending limit ($0.17 left < $0.20 hold) refuses any further call.
     await eng2.openTask('task-after-restart', 'assignment-1', 250_000);
     await eng2.client.imageEdit({ ...req1, taskId: 'task-after-restart' }, signal, undefined, undefined, { refuseRepeat: true, run: '0-1' });
     expect(eng2.pictures).toHaveLength(1);

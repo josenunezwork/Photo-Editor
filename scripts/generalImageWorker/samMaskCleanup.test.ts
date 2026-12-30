@@ -62,7 +62,6 @@ describe('cleanSamMask', () => {
   });
 
   it('keeps a part exactly at the floor and removes one pixel smaller', () => {
-    // Largest part 6400 px: the floor is max(24, ceil(12.8)) = 24.
     const blob = rect(10, 10, 90, 90);
     const at = cleanSamMask(mask(100, 100, (x, y) => blob(x, y) || rect(92, 0, 98, 4)(x, y)), 100, 100);
     expect(at.removedPixels).toBe(0);
@@ -71,7 +70,6 @@ describe('cleanSamMask', () => {
   });
 
   it('scales the floor with the largest part', () => {
-    // Largest part 40000 px: the floor is ceil(0.002 x 40000) = 80, so a 70 px part goes and a 90 px part stays.
     const blob = rect(0, 0, 200, 200);
     const alpha = mask(300, 300, (x, y) => blob(x, y) || rect(250, 10, 260, 17)(x, y) || rect(250, 100, 260, 109)(x, y));
     const result = cleanSamMask(alpha, 300, 300);
@@ -100,14 +98,12 @@ describe('cleanSamMask', () => {
   });
 
   it('returns the original when cleanup would change more than 5% of the foreground', () => {
-    // 1600 px subject and 100 one-pixel specks: 101 of 1700 is about 5.9%.
     const alpha = mask(100, 100, (x, y) => rect(10, 10, 50, 50)(x, y) || (x >= 60 && x % 4 === 0 && y % 4 === 0 && y < 40));
     const specks = count(alpha) - 1600;
     expect(specks).toBe(100);
     const result = cleanSamMask(alpha, 100, 100);
     expect(result.guarded).toBe(true);
     expect(result.alpha).toBe(alpha);
-    // 80 specks (80 of 1680, 4.8%) are under the guard and are cleaned.
     let kept = 0;
     const fewer = mask(100, 100, (x, y) => rect(10, 10, 50, 50)(x, y) || (x >= 60 && x % 4 === 0 && y % 4 === 0 && y < 64 && x < 100 && kept++ < 80));
     const cleaned = cleanSamMask(fewer, 100, 100);
@@ -202,14 +198,12 @@ describe('growTextOverlayMask shadow and halo dilation', () => {
     const w = 1000;
     const h = 1000;
     const rgba = makeRgba(w, h, [235, 235, 235, 255]);
-    // Dark drop shadow extending 10 px down and right from the red lettering bar
     paintRect(rgba, w, 304, 454, 326, 46, [55, 55, 55, 255]);
     paintRect(rgba, w, 300, 450, 320, 40, [225, 55, 48, 255]);
     const textMask = mask(w, h, rect(300, 450, 620, 490));
     const grown = growTextOverlayMask(textMask, rgba, w, h);
     expect(grown.radiusPx).toBeGreaterThanOrEqual(10);
     expect(grown.radiusPx).toBeLessThanOrEqual(16);
-    // The full drop shadow bottom-right corner at (x=629, y=499) is covered.
     expect(grown.alpha[499 * w + 629]).toBe(255);
   });
 
@@ -217,7 +211,6 @@ describe('growTextOverlayMask shadow and halo dilation', () => {
     const w = 1000;
     const h = 1000;
     const rgba = makeRgba(w, h, [45, 45, 50, 255]);
-    // Light halo extending 11 px outward around dark text
     paintRect(rgba, w, 289, 439, 342, 62, [235, 235, 240, 255]);
     paintRect(rgba, w, 300, 450, 320, 40, [20, 20, 25, 255]);
     const textMask = mask(w, h, rect(300, 450, 620, 490));
@@ -231,13 +224,10 @@ describe('growTextOverlayMask shadow and halo dilation', () => {
     const w = 1000;
     const h = 1000;
     const rgba = makeRgba(w, h, [166, 166, 164, 255]);
-    // Soft Gaussian drop shadow extending down-left from the red lettering bar:
-    // strong core (~0.24 luma drop) out to 10 px, fading smoothly through 0.03-0.07 out to 19 px.
     for (let y = 450; y < 520; y += 1) {
       for (let x = 270; x < 640; x += 1) {
         const dx = x < 300 ? 300 - x : x >= 620 ? x - 619 : 0;
         const dy = y < 450 ? 450 - y : y >= 490 ? y - 489 : 0;
-        // Cast down-left: shift shadow center (-6, +6)
         const sdx = x < 294 ? 294 - x : x >= 614 ? x - 613 : 0;
         const sdy = y < 456 ? 456 - y : y >= 496 ? y - 495 : 0;
         const dist = Math.hypot(sdx, sdy);
@@ -256,7 +246,6 @@ describe('growTextOverlayMask shadow and halo dilation', () => {
     const grown = growTextOverlayMask(textMask, rgba, w, h);
     expect(grown.radiusPx).toBeGreaterThanOrEqual(19);
     expect(grown.radiusPx).toBeLessThanOrEqual(24);
-    // The soft drop-shadow tail 19 px left and 19 px below the red bar is covered in one step.
     expect(grown.alpha[(489 + 19) * w + (300 - 19)]).toBe(255);
   });
 });
@@ -266,27 +255,20 @@ describe('refineRecolorProductMask', () => {
     const w = 160;
     const h = 120;
     const rgba = makeRgba(w, h, [255, 255, 255, 255]);
-    // Grey steel locker panel [30..120) x [20..100)
     paintRect(rgba, w, 30, 20, 90, 80, [176, 174, 171, 255]);
-    // Studio-white diamond/square vent holes inside the panel
     paintRect(rgba, w, 85, 35, 6, 6, [255, 255, 255, 255]);
     paintRect(rgba, w, 100, 55, 6, 6, [255, 255, 255, 255]);
-    // Dark corner badge separated by a 2 px white gap at x=122..145
     paintRect(rgba, w, 122, 85, 23, 18, [30, 50, 80, 255]);
-    // SAM mask stops 4 px short on top and right, and erroneously covers the white vent holes
     const sam = mask(w, h, rect(30, 24, 116, 100));
 
     const refined = refineRecolorProductMask(sam, rgba, w, h);
     expect(refined.studioWhiteBackground).toBe(true);
     expect(refined.excludedWhiteHolePixels).toBe(72);
     expect(refined.dilatedPixels).toBeGreaterThan(500);
-    // White vent holes are excluded
     expect(refined.alpha[37 * w + 87]).toBe(0);
     expect(refined.alpha[57 * w + 102]).toBe(0);
-    // Missed 4 px steel edge is included
     expect(refined.alpha[20 * w + 70]).toBe(255);
     expect(refined.alpha[60 * w + 119]).toBe(255);
-    // Exterior white background and badge across the 2 px gap remain 0
     expect(refined.alpha[19 * w + 70]).toBe(0);
     expect(refined.alpha[60 * w + 120]).toBe(0);
     expect(refined.alpha[92 * w + 130]).toBe(0);
@@ -305,7 +287,6 @@ describe('refineRecolorProductMask', () => {
     expect(refined.alpha[19 * w + 70]).toBe(0);
     expect(refined.alpha[60 * w + 120]).toBe(0);
 
-    // White product on white background must not be erased
     const whiteRgba = makeRgba(w, h, [255, 255, 255, 255]);
     paintRect(whiteRgba, w, 30, 20, 90, 80, [245, 245, 245, 255]);
     const whiteMask = mask(w, h, rect(30, 20, 120, 100));
@@ -323,7 +304,6 @@ function mask(fill: (x: number, y: number) => boolean, width = size, height = si
   return alpha;
 }
 const rect = (x0: number, y0: number, x1: number, y1: number) => mask((x, y) => x >= x0 && x < x1 && y >= y0 && y < y1);
-/** The 31-bit LCG the reference values were generated with (Lane 6's `roughness` in Python, numpy). */
 function speckled(): Uint8Array {
   const alpha = rect(10, 10, 30, 30); let seed = 12345n;
   for (let index = 0; index < 300; index += 1) { seed = (seed * 1103515245n + 12345n) % 2147483648n; alpha[Number(seed % 4096n)] = 255; }
@@ -332,11 +312,9 @@ function speckled(): Uint8Array {
 
 describe('SAM region roughness', () => {
   it('matches the measurement definition on known shapes', () => {
-    // Reference values from the Lane 6 `roughness` function on the same masks.
     expect(samMaskRoughness(mask((x, y) => (x - 31.5) ** 2 + (y - 31.5) ** 2 <= 400), size, size)).toBeCloseTo(4.500351603704096, 12);
     expect(samMaskRoughness(speckled(), size, size)).toBeCloseTo(40.96153846153846, 12);
     expect(samMaskRoughness(rect(10, 10, 30, 30), size, size)).toBe(4);
-    // The image border is not boundary: a 5 x 5 corner square has 10 edges over sqrt(25).
     expect(samMaskRoughness(mask((x, y) => x < 5 && y < 5, 10, 10), 10, 10)).toBe(2);
     expect(samMaskRoughness(new Uint8Array(16), 4, 4)).toBeNaN();
   });
@@ -345,15 +323,12 @@ describe('SAM region roughness', () => {
     expect(isUnreliableSamMask(speckled(), size, size)).toBe(true);
     expect(isUnreliableSamMask(rect(10, 10, 30, 30), size, size)).toBe(false);
     expect(isUnreliableSamMask(new Uint8Array(size * size), size, size)).toBe(false);
-    // 400 isolated pixels: 1,600 edges, less the 40 on the image border, over sqrt(400) = 78.
     const sparse = mask((x, y) => x % 2 === 0 && y % 2 === 0 && x < 40 && y < 40);
     expect(samMaskRoughness(sparse, size, size)).toBe(78);
     expect(isUnreliableSamMask(sparse, size, size)).toBe(true);
     expect(() => samMaskRoughness(new Uint8Array(3), 2, 2)).toThrow(RangeError);
   });
   it('treats a clean multi-instance pane bank union as reliable even when total roughness scales with sqrt(N), while still flagging noisy unions', () => {
-    // 48 disjoint 12x24 rectangular panes on a 240x160 grid: each pane has roughness ~4.24,
-    // so total roughness is ~4.24 * sqrt(48) ~= 29.4..33+ (exceeding 30 as aspect or count grows).
     const w = 320;
     const h = 200;
     const bank = new Uint8Array(w * h);
@@ -370,11 +345,9 @@ describe('SAM region roughness', () => {
     }
     expect(panes).toBe(56);
     expect(samMaskRoughness(bank, w, h)).toBeGreaterThan(SAM_REGION_UNRELIABLE_ROUGHNESS);
-    // Single-mask check keeps its raw threshold, whereas the multi-instance union check evaluates per-component compactness.
     expect(isUnreliableSamMask(bank, w, h)).toBe(true);
     expect(isUnreliableSamMask(bank, w, h, panes)).toBe(false);
 
-    // A speckled/scattered multi-instance mask still fails the union reliability check.
     const noisy = speckled();
     expect(isUnreliableSamMask(noisy, size, size, 4)).toBe(true);
   });
@@ -406,7 +379,6 @@ describe('SAM name cross-check helpers', () => {
     expect(union).not.toBeNull();
     expect(union!.instances).toBe(2);
     expect(union!.score).toBe(0.5);
-    // The box covers 16..39, grown to 13..42: the straddling bar is clipped to rows 13..42.
     expect(union!.alpha).toEqual(mask((x, y) => (x >= 20 && x < 30 && y >= 20 && y < 30) || (x >= 25 && x < 35 && y >= 13 && y < 43)));
     expect(samNameUnion([{ alpha: outside, score: 0.99 }], size, size, [[0.5, 0.5], [0.9, 0.9]])).toBeNull();
     expect(samDetectionUnion([{ alpha: inside, score: 0.8 }, { alpha: outside, score: 0.7 }], size, size)).toMatchObject({ instances: 2, score: 0.7 });
@@ -418,7 +390,6 @@ describe('SAM name cross-check helpers', () => {
     const wrong = samNameCheck(backdrop, [{ alpha: object, score: 0.93 }], size, size, box);
     expect(wrong.iou).toBeCloseTo(400 / 900, 12);
     expect(wrong.replacement).toMatchObject({ instances: 1, score: 0.93, alpha: object });
-    // 400 / 441 = 0.907: agreement keeps the box answer.
     expect(samNameCheck(rect(20, 20, 41, 41), [{ alpha: object, score: 0.93 }], size, size, box)).toEqual({ iou: 400 / 441, replacement: null });
     expect(samNameCheck(backdrop, [{ alpha: rect(0, 0, 4, 4), score: 0.93 }], size, size, box)).toEqual({ iou: null, replacement: null });
     expect(samNameCheck(backdrop, [], size, size, box)).toEqual({ iou: null, replacement: null });
@@ -430,66 +401,50 @@ describe('samBankRegularity', () => {
 const WIDTH = 1380;
 const HEIGHT = 698;
 
-/**
- * Recorded 12-column x 4-row locker bank geometry from `warehouse-lockers-composite.webp` (1380 x 698),
- * plus the 8 bright square warehouse wall windows (`x > 880`) and open doorless cubby at Col 6 Row 0.
- */
 const RECORDED_CLOSED_PANES: readonly Readonly<{ col: number; row: number; x: number; y: number; width: number; height: number }>[] = [
-  // Col 0 (clipped at left border x=0)
   { col: 0, row: 0, x: 0, y: 142, width: 43, height: 107 },
   { col: 0, row: 1, x: 0, y: 286, width: 43, height: 108 },
   { col: 0, row: 2, x: 0, y: 429, width: 43, height: 112 },
   { col: 0, row: 3, x: 0, y: 573, width: 43, height: 115 },
-  // Col 1
   { col: 1, row: 0, x: 79, y: 142, width: 48, height: 103 },
   { col: 1, row: 1, x: 79, y: 281, width: 48, height: 106 },
   { col: 1, row: 2, x: 79, y: 420, width: 48, height: 109 },
   { col: 1, row: 3, x: 79, y: 558, width: 48, height: 113 },
-  // Col 2
   { col: 2, row: 0, x: 161, y: 141, width: 47, height: 101 },
   { col: 2, row: 1, x: 161, y: 276, width: 47, height: 102 },
   { col: 2, row: 2, x: 161, y: 410, width: 47, height: 106 },
   { col: 2, row: 3, x: 161, y: 545, width: 47, height: 109 },
-  // Col 3
   { col: 3, row: 0, x: 242, y: 141, width: 46, height: 97 },
   { col: 3, row: 1, x: 242, y: 271, width: 46, height: 99 },
   { col: 3, row: 2, x: 242, y: 401, width: 46, height: 103 },
   { col: 3, row: 3, x: 242, y: 531, width: 46, height: 106 },
-  // Col 4
   { col: 4, row: 0, x: 320, y: 140, width: 44, height: 95 },
   { col: 4, row: 1, x: 320, y: 266, width: 44, height: 97 },
   { col: 4, row: 2, x: 320, y: 392, width: 44, height: 100 },
   { col: 4, row: 3, x: 320, y: 518, width: 44, height: 103 },
-  // Col 5
   { col: 5, row: 0, x: 395, y: 140, width: 43, height: 91 },
   { col: 5, row: 1, x: 395, y: 261, width: 43, height: 94 },
   { col: 5, row: 2, x: 395, y: 383, width: 43, height: 97 },
   { col: 5, row: 3, x: 395, y: 505, width: 43, height: 100 },
-  // Col 6 (Row 0 is the open doorless cubby — omitted here)
   { col: 6, row: 1, x: 469, y: 257, width: 41, height: 91 },
   { col: 6, row: 2, x: 469, y: 375, width: 41, height: 94 },
   { col: 6, row: 3, x: 469, y: 493, width: 41, height: 96 },
-  // Col 7 (Row 0 is the swung-open glass door leaf)
   { col: 7, row: 0, x: 534, y: 132, width: 40, height: 93 },
   { col: 7, row: 1, x: 537, y: 253, width: 40, height: 88 },
   { col: 7, row: 2, x: 537, y: 367, width: 40, height: 91 },
   { col: 7, row: 3, x: 537, y: 482, width: 40, height: 93 },
-  // Col 8
   { col: 8, row: 0, x: 603, y: 139, width: 40, height: 83 },
   { col: 8, row: 1, x: 603, y: 249, width: 40, height: 86 },
   { col: 8, row: 2, x: 603, y: 360, width: 40, height: 88 },
   { col: 8, row: 3, x: 603, y: 470, width: 40, height: 91 },
-  // Col 9
   { col: 9, row: 0, x: 668, y: 138, width: 37, height: 82 },
   { col: 9, row: 1, x: 668, y: 245, width: 37, height: 83 },
   { col: 9, row: 2, x: 668, y: 352, width: 37, height: 86 },
   { col: 9, row: 3, x: 668, y: 460, width: 37, height: 87 },
-  // Col 10
   { col: 10, row: 0, x: 731, y: 138, width: 36, height: 79 },
   { col: 10, row: 1, x: 731, y: 241, width: 36, height: 81 },
   { col: 10, row: 2, x: 731, y: 345, width: 36, height: 83 },
   { col: 10, row: 3, x: 731, y: 449, width: 36, height: 85 },
-  // Col 11
   { col: 11, row: 0, x: 791, y: 138, width: 35, height: 76 },
   { col: 11, row: 1, x: 791, y: 237, width: 35, height: 79 },
   { col: 11, row: 2, x: 791, y: 338, width: 35, height: 81 },
@@ -523,7 +478,6 @@ function fillRectAlpha(mask: Uint8Array, width: number, height: number, rect: Re
 
 function buildSyntheticLockerScene(): Uint8Array {
   const rgba = new Uint8Array(WIDTH * HEIGHT * 4);
-  // Steel locker body tone (measured from warehouse-lockers-composite: ~[72, 71, 68]).
   for (let y = 0; y < HEIGHT; y += 1) {
     for (let x = 0; x < WIDTH; x += 1) {
       const at = (y * WIDTH + x) * 4;
@@ -534,7 +488,6 @@ function buildSyntheticLockerScene(): Uint8Array {
       rgba[at + 3] = 255;
     }
   }
-  // Closed pane interiors (darker recessed interior ~[48, 52, 56]) surrounded by painted steel rails.
   for (const pane of RECORDED_CLOSED_PANES) {
     for (let y = pane.y; y < pane.y + pane.height; y += 1) {
       for (let x = pane.x; x < pane.x + pane.width; x += 1) {
@@ -545,7 +498,6 @@ function buildSyntheticLockerScene(): Uint8Array {
       }
     }
   }
-  // Open doorless cubby at Col 6 Row 0: pitch-black interior void extending above the normal rail height (~[8, 7, 7]).
   for (let y = OPEN_CUBBY.y; y < OPEN_CUBBY.y + OPEN_CUBBY.height; y += 1) {
     for (let x = OPEN_CUBBY.x; x < OPEN_CUBBY.x + OPEN_CUBBY.width; x += 1) {
       const at = (y * WIDTH + x) * 4;
@@ -554,7 +506,6 @@ function buildSyntheticLockerScene(): Uint8Array {
       rgba[at + 2] = 7;
     }
   }
-  // Bright warehouse wall windows (~[232, 234, 232]).
   for (const win of RECORDED_WALL_WINDOWS) {
     for (let y = win.y; y < win.y + win.height; y += 1) {
       for (let x = win.x; x < win.x + win.width; x += 1) {
@@ -571,7 +522,6 @@ function buildSyntheticLockerScene(): Uint8Array {
 describe('filterRepeatedPaneBank on the recorded locker bank geometry', () => {
   it('recovers all 47 closed panes, infers missed closed cells, and excludes the open cubby and 8 wall windows', () => {
     const sourceRgba = buildSyntheticLockerScene();
-    // Simulate SAM detecting 43 of the 47 closed panes (4 missed on the right) + 8 wall windows = 51 total matches.
     const missedIndices = new Set([30, 34, 39, 43]);
     const detectedPanes = RECORDED_CLOSED_PANES.filter((_, index) => !missedIndices.has(index));
     const boxes: SamBankAcceptedBox[] = [
@@ -605,7 +555,6 @@ describe('filterRepeatedPaneBank on the recorded locker bank geometry', () => {
     expect(result.excludedOutliers).toHaveLength(8);
     expect(result.excludedOpenSlots).toHaveLength(1);
 
-    // Every one of the 8 warehouse wall windows must be completely unmasked.
     for (const win of RECORDED_WALL_WINDOWS) {
       let inside = 0;
       for (let y = win.y; y < win.y + win.height; y += 1) {
@@ -616,7 +565,6 @@ describe('filterRepeatedPaneBank on the recorded locker bank geometry', () => {
       expect(inside).toBe(0);
     }
 
-    // Col 6 Row 0 open doorless cubby must stay completely unmasked.
     let openCubbyPixels = 0;
     for (let y = OPEN_CUBBY.y; y < OPEN_CUBBY.y + OPEN_CUBBY.height; y += 1) {
       for (let x = OPEN_CUBBY.x; x < OPEN_CUBBY.x + OPEN_CUBBY.width; x += 1) {
@@ -625,7 +573,6 @@ describe('filterRepeatedPaneBank on the recorded locker bank geometry', () => {
     }
     expect(openCubbyPixels).toBe(0);
 
-    // Every one of the 47 closed panes (including the 4 inferred ones) must be covered.
     for (const pane of RECORDED_CLOSED_PANES) {
       const cx = Math.floor(pane.x + pane.width / 2);
       const cy = Math.floor(pane.y + pane.height / 2);
@@ -662,7 +609,6 @@ describe('filterRepeatedPaneBank on the recorded locker bank geometry', () => {
     expect(result.applied).toBe(true);
     expect(result.keptPanes).toHaveLength(47);
     expect(result.excludedOpenSlots.length + result.excludedOutliers.length).toBeGreaterThanOrEqual(9);
-    // Open cubby center must not be editable.
     expect(result.alpha[(OPEN_CUBBY.y + 40) * WIDTH + (OPEN_CUBBY.x + 30)]).toBe(0);
   });
 
@@ -676,11 +622,9 @@ describe('filterRepeatedPaneBank on the recorded locker bank geometry', () => {
     const unionAlpha = new Uint8Array(WIDTH * HEIGHT);
     for (const box of boxes) fillRectAlpha(unionAlpha, WIDTH, HEIGHT, box.bbox);
 
-    // Worker's khaki sleeve overlapping Col 11 Rows 1-2.
     const personMask = new Uint8Array(WIDTH * HEIGHT);
     fillRectAlpha(personMask, WIDTH, HEIGHT, { x: 805, y: 220, width: 90, height: 170 });
 
-    // Protruding keypad intruding 5 px into the left edge of Col 5 Row 1.
     const keypadMask = new Uint8Array(WIDTH * HEIGHT);
     fillRectAlpha(keypadMask, WIDTH, HEIGHT, { x: 389, y: 290, width: 11, height: 32 });
 
@@ -694,25 +638,21 @@ describe('filterRepeatedPaneBank on the recorded locker bank geometry', () => {
       hardwareMasks: [keypadMask],
     });
 
-    // Zero overlap with personMask (and 2 px border around it).
     for (let y = 218; y < 392; y += 1) {
       for (let x = 803; x < 897; x += 1) {
         expect(result.alpha[y * WIDTH + x]).toBe(0);
       }
     }
-    // Zero overlap with keypad protrusion AND 3 px clearance around the keypad bezel.
     for (let y = 287; y < 325; y += 1) {
       for (let x = 386; x < 403; x += 1) {
         expect(result.alpha[y * WIDTH + x]).toBe(0);
       }
     }
-    // Outer 2 px frame border of interior panes (e.g. Col 5 Row 1: x=395..438, y=261..355) is eroded clear of frames.
     const col5Row1 = RECORDED_CLOSED_PANES.find(p => p.col === 5 && p.row === 1)!;
     expect(result.alpha[col5Row1.y * WIDTH + (col5Row1.x + 20)]).toBe(0);
     expect(result.alpha[(col5Row1.y + 1) * WIDTH + (col5Row1.x + 20)]).toBe(0);
     expect(result.alpha[(col5Row1.y + col5Row1.height - 1) * WIDTH + (col5Row1.x + 20)]).toBe(0);
     expect(result.alpha[(col5Row1.y + 40) * WIDTH + (col5Row1.x + col5Row1.width - 1)]).toBe(0);
-    // Unoccluded right interior of Col 5 Row 1 stays editable.
     expect(result.alpha[305 * WIDTH + 420]).toBe(255);
   });
 
@@ -724,7 +664,6 @@ describe('filterRepeatedPaneBank on the recorded locker bank geometry', () => {
       grey.set([128, 128, 128, 255], i * 4);
     }
 
-    // 4 cols x 3 rows = 12 lattice slots; omit (col=3, row=2).
     const boxes: SamBankAcceptedBox[] = [];
     const unionAlpha = new Uint8Array(w * h);
     for (let r = 0; r < 3; r += 1) {
@@ -748,7 +687,6 @@ describe('filterRepeatedPaneBank on the recorded locker bank geometry', () => {
     expect(result.inferredPanes).toHaveLength(0);
     expect(result.keptPanes).toHaveLength(11);
     expect(result.keptPanes.every(p => !p.inferred)).toBe(true);
-    // The 12th slot at (280, 190, 48, 60) must have 0 masked pixels.
     let inventedPixels = 0;
     for (let y = 190; y < 250; y += 1) {
       for (let x = 280; x < 328; x += 1) {
@@ -772,7 +710,6 @@ describe('filterRepeatedPaneBank on the recorded locker bank geometry', () => {
       }
     }
 
-    // Without image pixels, never infer.
     const noImage = filterRepeatedPaneBank({
       unionAlpha,
       acceptedBoxes: boxes,
@@ -782,7 +719,6 @@ describe('filterRepeatedPaneBank on the recorded locker bank geometry', () => {
     });
     expect(noImage.inferredPanes).toHaveLength(0);
 
-    // Draw real dark panes for all 11 detected slots, but only a 2-sided corner (top + left bar) at the 12th slot.
     const twoSided = new Uint8Array(w * h * 4);
     for (let i = 0; i < w * h; i += 1) twoSided.set([110, 110, 108, 255], i * 4);
     for (const box of boxes) {
@@ -792,7 +728,6 @@ describe('filterRepeatedPaneBank on the recorded locker bank geometry', () => {
         }
       }
     }
-    // At the 12th slot (280..328, 190..250): darken a large open region extending right & down so only top and left have edges.
     for (let y = 190; y < h; y += 1) {
       for (let x = 280; x < w; x += 1) {
         twoSided.set([48, 52, 56, 255], (y * w + x) * 4);
@@ -820,7 +755,7 @@ describe('filterRepeatedPaneBank on the recorded locker bank geometry', () => {
       for (let c = 0; c < 4; c += 1) {
         const bbox = { x: 40 + c * 80, y: 30 + r * 80, width: 48, height: 60 };
         const color: readonly [number, number, number, number] = c === 3 && r === 2
-          ? [195, 40, 40, 255] // red sign, NOT a dark glass pane
+          ? [195, 40, 40, 255]
           : [48, 52, 56, 255];
         for (let y = bbox.y; y < bbox.y + bbox.height; y += 1) {
           for (let x = bbox.x; x < bbox.x + bbox.width; x += 1) {
@@ -846,7 +781,6 @@ describe('filterRepeatedPaneBank on the recorded locker bank geometry', () => {
   it('activates at 4 detections (SAM_BANK_MIN_INSTANCES) and recovers a 4-pane sparse oblique grid', () => {
     expect(SAM_BANK_MIN_INSTANCES).toBe(4);
     const sourceRgba = buildSyntheticLockerScene();
-    // Only 4 panes detected: Col 2 Rows 0-1 and Col 3 Rows 0-1 (2 columns x 2 rows = 4 detections).
     const sparse = RECORDED_CLOSED_PANES.filter(p => (p.col === 2 || p.col === 3) && (p.row === 0 || p.row === 1));
     expect(sparse).toHaveLength(4);
     const boxes: SamBankAcceptedBox[] = sparse.map((pane, index) => ({
@@ -866,7 +800,6 @@ describe('filterRepeatedPaneBank on the recorded locker bank geometry', () => {
     });
 
     expect(result.applied).toBe(true);
-    // Perspective outward column extension recovers closed cells along the oblique locker bank without touching wall windows.
     expect(result.keptPanes.length).toBeGreaterThanOrEqual(16);
     expect(result.inferredPanes.length).toBeGreaterThanOrEqual(12);
     for (const win of RECORDED_WALL_WINDOWS) {
@@ -883,7 +816,6 @@ describe('filterRepeatedPaneBank on the recorded locker bank geometry', () => {
 
   it('reconstructs an entire missing interior column with perspective width and pitch taper', () => {
     const sourceRgba = buildSyntheticLockerScene();
-    // Drop ALL 4 panes of Col 5 (x=395, width=43) so SAM completely missed an interior column.
     const detectedPanes = RECORDED_CLOSED_PANES.filter(p => p.col !== 5);
     const boxes: SamBankAcceptedBox[] = detectedPanes.map((pane, index) => ({
       score: 0.9 - index * 0.002,
@@ -913,7 +845,6 @@ describe('filterRepeatedPaneBank on the recorded locker bank geometry', () => {
 
   it('recovers a 4-row oblique bank with zero full 4-row columns via perspective fan slopes', () => {
     const sourceRgba = buildSyntheticLockerScene();
-    // 6 panes spanning 3 columns and all 4 rows, with zero full 4-row columns (max 2 per column).
     const sparse = RECORDED_CLOSED_PANES.filter(p =>
       (p.col === 1 && (p.row === 0 || p.row === 3))
       || (p.col === 2 && (p.row === 1 || p.row === 2))
@@ -1159,11 +1090,9 @@ describe('sceneModelWorkerAdapter', () => {
         cache,
       })!;
 
-      // #1 is product, #2 is backdrop.
       expect(scene.getPartByPick(1)?.name).toBe('product');
       expect(scene.getPartByPick(2)?.name).toBe('backdrop');
 
-      // `within: { pick: 1 }` rejects the higher-scoring outsideSpill mask and selects the handle inside product.
       const grounded = await scene.groundPartQuery('door_handle', {
         kind: 'find',
         noun: 'metal handle',
@@ -1177,12 +1106,10 @@ describe('sceneModelWorkerAdapter', () => {
       const atlas = scene.toPartAtlas();
       const resolved = resolveMatte({ minus: [{ pick: 1 }, { part: 'door_handle' }] }, undefined, atlas, 'working');
       expect(resolved.reliable).toBe(true);
-      // Inside handle is excluded (0), inside product outside handle is included (255).
       expect(resolved.alpha[60 * photo.width + 70]).toBe(0);
       expect(resolved.alpha[35 * photo.width + 45]).toBe(255);
       expect(resolved.alpha[5 * photo.width + 5]).toBe(0);
 
-      // Second call hits the worker cache for the same revision and source digest.
       const cached = resolveWorkerSceneModel({
         source: photo.pixels,
         documentRevision: 'worker-rev-1',

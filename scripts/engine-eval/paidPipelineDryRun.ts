@@ -1,16 +1,3 @@
-// $0 end-to-end dry run of the paid regional removal chain, on SYNTHETIC live-shaped photos computed here (no photograph,
-// crop or receipt; nothing is written to disk). It drives the real code from the removal brief to the composed pixels:
-//   paidRemovalBriefFields/paidRemovalBrief (the flow's structured brief) -> buildRemovalZone (core + halo + relight band)
-//   -> generativeSourcePlugin (client paidPatchPrompt + soft zone) -> the request the program task dispatches, through the
-//   protocol parser -> createGeminiFullFrameImageService (worker paidPatchPrompt, mask gate, mask-free brief, JPEG carrier,
-//   serialized POST) -> a scripted fake Gemini reply rendered from the clean truth on the carrier the service planned
-//   -> registration, alignment checks and composePaidCarrierResult inside the service.
-// The fetcher is a local stub: the catalog GET and the one POST are answered here, and the POST JSON is captured and checked
-// (prompt text, image parts, mask bytes and geometry). Live check 10 (2026-12-07) regressed on four seams no leaf test
-// covered: the brief lost the target's name, the gate read one mask and sent another, a soft-zone rim/stipple/drift was
-// composed into the photo. The name, mask-geometry, rim and reframe assertions were each shown to fail with their defect put
-// back. The stipple and dark-drift bounds pass on main but did NOT fire when the live-10
-// grain-scope or local-offset fix was reverted on these synthetic scenes: treat them as regression bounds, not proof.
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageServiceRequest } from '@/lib/automation/generalImage/protocol';
 import type { LayerProgramWirePart } from '@/lib/automation/generalImage/layerProgramContract';
@@ -41,30 +28,18 @@ import {
 import { createGeminiFullFrameImageService, GEMINI_HARD_MASK_AUTO_REVISION_SUFFIX, GEMINI_IMAGE_DEFAULT_MODEL, GEMINI_IMAGE_MIN_RESERVATION_MICROS, selectGeminiFullFramePlan } from '../generalImageWorker/geminiImageService';
 
 const W = 1200, H = 900;
-/** Wire part boxes are on the scene model's 0..10,000 grid. */
 const G = SCENE_MODEL_GRID;
 const MODEL = GEMINI_IMAGE_DEFAULT_MODEL;
 const PROVIDER_HOST = /generativelanguage\.googleapis\.com/u;
-/**
- * A short plug lead: a thin diagonal core (the mask gate alone would keep a mask image for it) whose relight-fattened zone
- * fills its box (so the zone that is sent travels mask-free), crossing a dark and a light part of a wood-like surface.
- */
 const CABLE = { ax: 600, ay: 420, bx: 655, by: 468, radius: 6 } as const;
-/** Faint contact rim just outside the cable's matte (below the soft-zone noise ramp): the live-10 sneaker/sticker ring. */
 const RIM = { from: 6, to: 8.5, depth: 4 } as const;
-/** Coarse grain beside the lead (fabric, a shadow edge), inside the zone past the rim fade and kept: no clean exterior for grain. */
 const WEAVE = { from: 13, to: 22, amplitude: 6 } as const;
 
 export const PAID_PIPELINE_DRY_RUN_LIMITS = Object.freeze({
-  /** Mean |result - truth| on the band just outside the cable's matte (levels). */
   outlineRing: 2.5,
-  /** High-pass std of the result over the written core, relative to the truth's. */
   stippleRatio: 1.6,
-  /** Mean signed result - truth over the written core in the dark area (levels). */
   darkDrift: 2.5,
-  /** Mean |result - truth| over the core (levels): the removal really happened. */
   coreError: 12,
-  /** Share of the source's cast-shadow pixels still darker than the truth by more than 8 levels (the zone cut the shadow). */
   shadowLeft: 0.02,
 });
 
@@ -74,7 +49,6 @@ function segmentDistance(x: number, y: number, ax: number, ay: number, bx: numbe
 }
 const cableDistance = (x: number, y: number) => segmentDistance(x, y, CABLE.ax, CABLE.ay, CABLE.bx, CABLE.by);
 const hash = (x: number, y: number) => { const n = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return n - Math.floor(n); };
-/** Dark left part of the frame (dark wood), light elsewhere, with a soft 12 px transition across the lead. */
 const darkness = (x: number, _y: number) => Math.max(0, Math.min(1, (628 - x) / 12 + 0.5));
 const surface = (x: number, y: number) => {
   const base = 150 - 100 * darkness(x, y);
@@ -125,7 +99,6 @@ function cableScene(): Scene {
   };
 }
 
-/** Two separate marks: the zone that would be sent has two regions, so the mask image must travel (and match). */
 function twoMarkScene(): Scene {
   const inMark = (x: number, y: number) => Math.hypot(x - 520, y - 450) <= 16 || Math.hypot(x - 700, y - 450) <= 16;
   const truth = raster((x, y) => surface(x, y) + 40);
@@ -135,11 +108,6 @@ function twoMarkScene(): Scene {
   return { truth, source, core, targetNoun: null, parts: [{ id: 'marks', kind: 'mark', label: 'marks', box: { left: 0.4 * G, top: 0.45 * G, right: 0.6 * G, bottom: 0.55 * G }, reliable: true }] };
 }
 
-/**
- * A long thin lead on lit wood under a low light from the right: its cast shadow runs LONG_SHADOW.length px to the left
- * of the lead (the last LONG_SHADOW.penumbra px fading out). Live check w6 (cable photo): the relight band ended inside
- * such a shadow, so the reply's shadow-free surface met the kept shadow in a straight step at the zone's edge.
- */
 const LONG_SHADOW = { x: 640, top: 120, bottom: 780, radius: 5, length: 80, penumbra: 8, ratio: 0.6 } as const;
 function longShadowScene(): Scene {
   const lit: Pixel = (x, y) => 150 + 5 * Math.sin(x / 9) * Math.cos(y / 11) + 4 * (hash(x, y) - 0.5);
@@ -160,7 +128,6 @@ function longShadowScene(): Scene {
     parts: [{ id: 'cable', kind: 'object', label: 'white charging cable', box: box(634, 114, 646, 786), reliable: true }] };
 }
 
-/** How the scripted reply departs from the clean truth on the carrier the service planned. */
 type ReplyShape = 'clean' | 'dark-lift' | 'reframed';
 
 export interface DryRunScenario {
@@ -168,12 +135,9 @@ export interface DryRunScenario {
   readonly describes: string;
   readonly scene: 'cable' | 'two-marks' | 'long-shadow';
   readonly reply: ReplyShape;
-  /** The flow brief's input: 'structured' = paidRemovalBrief on the grounded noun; else the finding fallback wording. */
   readonly brief: 'structured' | 'no-trace-fallback';
   readonly expect: 'accepted' | 'refused';
-  /** Whether the mask image must be on the wire. */
   readonly maskImage: boolean;
-  /** 'hard-mask' leaves the service on its default mask mode and answers with a PNG at the base's size; else the envelope chain. */
   readonly transport?: 'hard-mask';
 }
 
@@ -201,17 +165,13 @@ export interface DryRunScenarioResult {
   readonly refusal: string | null;
   readonly posts: number;
   readonly sentImages: number;
-  /** Set on the scenario that ran the default tagged hard mask. */
   readonly transport?: 'hard-mask';
   readonly targetMentions: number | null;
-  /** The edit instruction exactly as serialized in the POST. */
   readonly instruction: string | null;
   readonly metrics: Readonly<Record<string, number>>;
-  /** SHA-256 prefixes of the serialized POST and of the scripted reply bytes: a rerun compares them to place a flake. */
   readonly wire: Readonly<{ post: string | null; reply: string | null }>;
 }
 
-/** Brief, zone, client source step and the dispatched request, as the flow and program task build them. */
 async function buildRequest(scenario: DryRunScenario, scene: Scene, imageService: GeneralImageServiceRequest['imageService']) {
   const zone = buildRemovalZone({ width: W, height: H, core: scene.core, relightPer1024Px: PAID_REMOVAL_RELIGHT_PER_1024_PX });
   if (!zone) throw new Error('The synthetic removal zone is empty.');
@@ -219,7 +179,6 @@ async function buildRequest(scenario: DryRunScenario, scene: Scene, imageService
   const fields = paidRemovalBriefFields({ where, parts: scene.parts, roi: zone.roi, working: { width: W, height: H } });
   const structured = paidRemovalBrief(scene.targetNoun ? { ...fields, target: scene.targetNoun, keep: fields.keep.filter(label => label !== scene.targetNoun) } : fields);
   const brief = scenario.brief === 'structured' ? structured : 'surrounding surface texture with no trace of the white cable';
-  // layerProgramFlow.regionalRepairDetail: one flat clause for the template's detail slot.
   const detail = brief.replace(/[.!?;\s]+/gu, ' ').trim().slice(0, 320);
   const source: Source = { generative: { kind: 'remove', prompt: detail, refs: [] } } as Source;
   registerPaidRemovalZone(source, zone);
@@ -233,7 +192,6 @@ async function buildRequest(scenario: DryRunScenario, scene: Scene, imageService
   });
   if (!captured) throw new Error('The generative source did not dispatch.');
   const req: GenerativeSourceRequest = captured;
-  // generalImageProgramTask.dispatchGenerativeSource: the stage mask is the matte; the soft zone is red = core, green = protect.
   const maskRgba = new Uint8Array(W * H * 4), softRgba = new Uint8Array(W * H * 4);
   for (let i = 3; i < softRgba.length; i += 4) softRgba[i] = 255;
   for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
@@ -267,7 +225,6 @@ function zoomAboutCentre(rgba: Uint8Array, width: number, height: number, scale:
   return out;
 }
 
-/** The scripted reply: the clean truth on the planned carrier, departed from as the scenario says, JPEG as Gemini returns. */
 function renderReply(shape: ReplyShape, truth: Uint8Array, focus: GeminiFocusWindow): Buffer {
   const { carrierWidth: cw, carrierHeight: ch } = focus.mapping;
   let carrier = prepareGeminiFullFrame(cropGeminiFocusWindow(truth, focus), focus.mapping);
@@ -284,7 +241,6 @@ function renderReply(shape: ReplyShape, truth: Uint8Array, focus: GeminiFocusWin
 
 const luma = (rgba: Uint8Array, i: number) => rgba[i * 4]!;
 
-/** Result metrics against the clean truth, on the full frame. */
 function measureResult(result: Uint8Array, scene: Scene, zoneMask: Uint8Array, cable: boolean) {
   let outsideChanged = 0;
   for (let i = 0; i < W * H; i++) {
@@ -326,7 +282,6 @@ const round2 = (value: number) => Math.round(value * 100) / 100;
 
 type WirePart = { type: string; text?: string; mime_type?: string; data?: string; annotations?: readonly { reference_type?: string }[] };
 
-/** `wrapService` lets the cassette bank file the call with the real archive writer (withPaidResponseArchive). */
 export async function runPaidPipelineDryRunScenario(
   scenario: DryRunScenario,
   options: Readonly<{ wrapService?: (service: GeneralImageImageService) => GeneralImageImageService }> = {},
@@ -349,19 +304,15 @@ export async function runPaidPipelineDryRunScenario(
     }), { status: 200 });
   }) as typeof fetch;
   const adapter = createGeminiFullFrameImageService({ apiKey: 'local-dry-run-key', maxCostMicrosPerCall: GEMINI_IMAGE_MIN_RESERVATION_MICROS, fetcher, imageSize: 'auto', focusWindow: 'auto',
-    // The envelope scenarios walk the JPEG carrier, mask gate and mask-free brief; the hard-mask scenario leaves the
-    // service on its default, which sends an isolated removal as the tagged hard mask.
     ...(hard ? {} : { regionalMask: 'envelope' as const }) });
   const imageService = await adapter.status(new AbortController().signal);
   const service = options.wrapService ? options.wrapService(adapter as unknown as GeneralImageImageService) : adapter as unknown as GeneralImageImageService;
   const { request, maskRgba, softRgba } = await buildRequest(scenario, scene, imageService);
 
-  // The carrier the service will plan (same inputs); checked below against the source image it really sent.
   const avoid = geminiPlaneComponentBoxes(softRgba, W, H, 1, GEMINI_AVOID_BISECT_MIN_PIXELS);
   const plan = selectGeminiFullFramePlan(W, H, maskRgba, request.prompt, '1K', 'auto', MODEL, scene.source, true, request.patchKind, avoid);
   if (!plan?.focus) return { name: scenario.name, issues: ['the synthetic crop has no regional focus plan'], outcome: 'refused', refusal: null, posts: 0, sentImages: 0, targetMentions: null, instruction: null, metrics: {}, wire: { post: null, reply: null } };
   const focus = plan.focus;
-  // The hard mask sends the planned crop grown to the model's minimum, at its own size; the reply is a PNG on that grid.
   const hardWindow = hard ? planGeminiHardMaskWindow(focus, scene.source) : null;
   if (hard && !hardWindow) issues.push('the scene has no hard-mask window');
   reply = hardWindow
@@ -380,16 +331,13 @@ export async function runPaidPipelineDryRunScenario(
   }
   const outcome = resultPixels ? 'accepted' : 'refused';
 
-  // Network: only the stub answered; nothing may have gone anywhere else.
   if (posts.length !== 1) issues.push(`expected exactly 1 POST to the stubbed provider, saw ${posts.length}`);
   if (!urls.every(url => PROVIDER_HOST.test(url))) issues.push('the service fetched a URL outside the provider host');
 
-  // The serialized POST: prompt text, image parts, mask bytes and geometry.
   let sentImages = 0, targetMentions = null as number | null, sentInstruction = null as string | null;
   const body = posts[0] ? JSON.parse(posts[0]) as { input: WirePart[]; response_format?: { image_size?: string } } : null;
   let sentMask = null as Uint8Array | null;
   if (body && hardWindow) {
-    // The tagged pair: the base is the grown crop itself, lossless; the mask is binary on the same grid.
     const images = body.input.filter(part => part.type === 'image');
     sentImages = images.length;
     sentInstruction = body.input.find(part => part.type === 'text')?.text ?? null;
@@ -409,7 +357,6 @@ export async function runPaidPipelineDryRunScenario(
     sentInstruction = instruction || null;
     if (!instruction) issues.push('the POST carries no edit instruction');
     const { carrierWidth: cw, carrierHeight: ch } = focus.mapping;
-    // The source the service sent must be the planned carrier (so the reply and the geometry checks read the same frame).
     const sentSource = images[0]?.data ? jpeg.decode(Buffer.from(images[0].data, 'base64'), { useTArray: true }) : null;
     if (!sentSource || sentSource.width !== cw || sentSource.height !== ch) issues.push('the sent source image is not the planned carrier');
     else {
@@ -418,7 +365,6 @@ export async function runPaidPipelineDryRunScenario(
       for (let i = 0; i < expected.length; i += 4) diff += Math.abs(expected[i]! - sentSource.data[i]!);
       if (diff / (cw * ch) > 3) issues.push(`the sent source image departs from the planned carrier (mean ${round2(diff / (cw * ch))} levels)`);
     }
-    // The gate's mask: the zone the request carries, on the carrier grid (the nearest-neighbour guide the service builds).
     const guide = prepareGeminiFullFrameMask(cropGeminiFocusWindow(maskRgba, focus), focus.mapping);
     const gateNeedsMask = geminiRegionalMaskImageNeeded(request.patchKind, guide, cw, ch, 0);
     if (images.length > 2) issues.push(`the POST carries ${images.length} images; a regional removal sends at most source and mask`);
@@ -429,7 +375,6 @@ export async function runPaidPipelineDryRunScenario(
         let mismatched = 0;
         for (let i = 0; i < guide.length; i += 4) if ((guide[i]! > 0) !== (sent.data[i]! > 0)) mismatched++;
         if (mismatched > 0) issues.push(`the sent mask image differs from the zone geometry on ${mismatched} carrier pixels`);
-        // A mask image is only sent when its own geometry needs it: a blob the brief can name travels mask-free.
         if (!geminiRegionalMaskImageNeeded(request.patchKind, sent.data, cw, ch, 0)) issues.push('a mask image was sent although its own geometry admits the mask-free brief (the gate read a different mask)');
       }
       if (!/Image 2/u.test(instruction)) issues.push('a mask image was sent but the instruction does not refer to it');
@@ -456,7 +401,6 @@ export async function runPaidPipelineDryRunScenario(
     if (metrics.shadowLeft !== undefined && metrics.shadowLeft > limits.shadowLeft) issues.push(`the zone cut the target's cast shadow: ${Math.round(metrics.shadowLeft * 100)}% of it is left (> ${Math.round(limits.shadowLeft * 100)}%)`);
     if (metrics.darkDrift !== undefined && Math.abs(metrics.darkDrift) > limits.darkDrift) issues.push(`the written core drifted in the dark area (${metrics.darkDrift} levels, limit ${limits.darkDrift})`);
     if (hardWindow && sentMask) {
-      // The composite writes only where the sent mask, grown by its own boundary margin, allowed the model to edit.
       const margin = geminiHardMaskMarginPx(hardWindow.width, hardWindow.height);
       const editable = new Uint8Array(hardWindow.width * hardWindow.height);
       for (let i = 0; i < editable.length; i++) editable[i] = sentMask[i * 4]! ? 1 : 0;
@@ -475,7 +419,6 @@ export async function runPaidPipelineDryRunScenario(
     }
   }
   if (hard) {
-    // The receipt: the default revision names the removal hard mask, the call is measured as one, and spend settles from usage.
     if (!imageService.executionRevision.endsWith(GEMINI_HARD_MASK_AUTO_REVISION_SUFFIX)) issues.push(`the default service revision ${imageService.executionRevision} does not name the removal hard mask`);
     if (receipt?.measurements?.regionalHardMask !== 1) issues.push('the receipt does not record a hard-mask call');
     if (receipt?.costStatus !== 'actual' || !(receipt.chargedMicros! > 0)) issues.push(`the receipt does not settle spend from usage (${String(receipt?.costStatus)}, ${String(receipt?.chargedMicros)})`);
@@ -485,13 +428,6 @@ export async function runPaidPipelineDryRunScenario(
 }
 const sha = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex').slice(0, 16);
 
-/**
- * CI run 48358445437 refused cable-dark-lift once (alignment-outside-mask, textured residual 19.78) while the same process
- * accepted it on the next run, and no Mac run reproduces it: the chain reads no clock, random, file or env on this path.
- * An outcome that departs from the scenario's expectation is therefore run once more, for the record only: the issue stays,
- * and it says whether the rerun agreed and whether the POST and reply bytes were identical, which places the next
- * occurrence before the wire (brief, zone, encoding) or after it (decode, registration, composition).
- */
 function rerunNote(first: DryRunScenarioResult, again: DryRunScenarioResult): string {
   const same = (a: string | null, b: string | null) => a === b ? 'identical' : `differs (${String(a)} vs ${String(b)})`;
   return `rerun in the same process was ${again.outcome}${again.refusal ? ` (${again.refusal})` : ''}; POST body ${same(first.wire.post, again.wire.post)}; reply ${same(first.wire.reply, again.wire.reply)}`;
@@ -500,11 +436,9 @@ function rerunNote(first: DryRunScenarioResult, again: DryRunScenarioResult): st
 export interface PaidPipelineDryRunReport {
   readonly scenarios: readonly DryRunScenarioResult[];
   readonly issues: readonly string[];
-  /** Calls that reached the process-wide fetch for the provider host while the dry run ran (must stay 0). */
   readonly networkCalls: number;
 }
 
-/** Runs every scenario; `globalThis.fetch` is watched for the provider host so a stub bypass shows as a network call. */
 export async function runPaidPipelineDryRun(scenarios: readonly DryRunScenario[] = PAID_PIPELINE_DRY_RUN_SCENARIOS): Promise<PaidPipelineDryRunReport> {
   const original = globalThis.fetch;
   let networkCalls = 0;

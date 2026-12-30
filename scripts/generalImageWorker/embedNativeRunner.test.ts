@@ -17,14 +17,9 @@ import {
 
 type FakeOptions = {
   weightsSha256?: string; backend?: string; firstLine?: string;
-  /** Per request: 'tokens', 'refuse', 'crash' (exit without a reply), 'short' (a token grid of the wrong size). */
   behaviour?: readonly string[];
 };
 
-/**
- * A stand-in child speaking the embedNative.py line protocol. Token k of patch p is (p + k) / 1000 as float32, so the
- * decode can be checked exactly; each request also echoes back the byte count it received.
- */
 function fakeChild(options: FakeOptions = {}) {
   const ready = options.firstLine ?? JSON.stringify({ kind: 'ready', version: EMBED_NATIVE_VERSION, modelId: EMBED_NATIVE_MODEL_ID,
     weightsSha256: options.weightsSha256 ?? EMBED_NATIVE_WEIGHTS_SHA256, backend: options.backend ?? 'mps', depth: 12 });
@@ -66,7 +61,6 @@ describe('EmbedNativeRunner', () => {
       if (result.kind !== 'tokens') return;
       expect([result.grid, result.dim]).toEqual([2, 3]);
       expect(Array.from(result.tokens)).toEqual([0, 1, 2, 1, 2, 3, 2, 3, 4, 3, 4, 5].map(v => Math.fround(v / 1000)));
-      // The child saw 48 RGB bytes and block 1.
       expect(result.elapsedMs).toBeCloseTo(7 + 48 / 1e6 + 1e-9, 12);
       expect(runner.stats()).toMatchObject({ state: 'ready', backend: 'mps', embedded: 1, refused: 0, failures: 0, peakRssBytes: 1001 });
       expect(runner.stats().startMs).toBeGreaterThanOrEqual(0);
@@ -99,7 +93,7 @@ describe('EmbedNativeRunner', () => {
     try {
       expect(await runner.embed(rgb(), 4, 4, 1)).toEqual({ kind: 'unavailable', reason: 'Embedding child child-closed.' });
       expect(runner.stats()).toMatchObject({ state: 'backoff', failures: 1 });
-      expect((await runner.embed(rgb(), 4, 4, 1)).kind).toBe('unavailable'); // inside the back-off: no wait, no spawn
+      expect((await runner.embed(rgb(), 4, 4, 1)).kind).toBe('unavailable');
       expect(spawned).toHaveLength(1);
       await wait(40);
       // The new child runs the plan from the start, so give it a fresh plan by crashing only once per child: its
@@ -113,7 +107,6 @@ describe('EmbedNativeRunner', () => {
     const { runner, spawned } = fakeChild();
     try {
       await runner.warmup();
-      // Kill the warm child from outside, as an out-of-memory exit would.
       process.kill(spawned[0]!, 'SIGKILL');
       await wait(100);
       expect(runner.stats()).toMatchObject({ state: 'backoff', failures: 1 });
@@ -161,10 +154,6 @@ describe('EmbedNativeRunner', () => {
   });
 });
 
-/**
- * The real child, only when EMBED_NATIVE_PYTHON and EMBED_NATIVE_WEIGHTS name an installed runtime and the pinned
- * weights. A skip here is not a pass: the protocol tests above use a fake child.
- */
 const realPython = process.env.EMBED_NATIVE_PYTHON, realWeights = process.env.EMBED_NATIVE_WEIGHTS;
 describe.skipIf(!realPython || !realWeights || !existsSync(realPython) || !existsSync(realWeights))('embedNative.py (real model)', () => {
   it('returns a 37 x 37 grid of unit tokens that E can score, and refuses a block past the model depth', async () => {
@@ -189,7 +178,6 @@ describe.skipIf(!realPython || !realWeights || !existsSync(realPython) || !exist
 });
 
 describe('lamaNativeRunner', () => {
-/** A stand-in child speaking the lamaNative.py line protocol: every tile comes back with RGB set to 77. */
 function fakeChild(options: { weightsSha256?: string; backend?: string; delayFirstMs?: number } = {}) {
   const ready = JSON.stringify({ kind: 'ready', version: LAMA_NATIVE_VERSION, modelId: LAMA_NATIVE_MODEL_ID, weightsSha256: options.weightsSha256 ?? LAMA_NATIVE_WEIGHTS_SHA256, backend: options.backend ?? 'mps' });
   const script = `
@@ -265,7 +253,6 @@ describe('LamaNativeRunner', () => {
   });
 });
 
-/** A scripted child: announces ready at once, answers every tile with its own pixels, and can be made to close. */
 function scriptedChild(readyLine = true, replies = true) {
   const child = new EventEmitter() as EventEmitter & Record<string, unknown>;
   const stdout = new PassThrough(), stdin = new PassThrough();
@@ -302,7 +289,6 @@ describe('LamaNativeRunner restart', () => {
     expect((await run(runner)).kind).toBe('pixels');
     expect(spawns()).toBe(2);
     expect(runner.stats()).toMatchObject({ state: 'ready', failures: 1 });
-    // A late close of the replaced child does not fail the new one.
     children[0]!.emit('close');
     expect(runner.stats().state).toBe('ready');
   });
@@ -386,7 +372,6 @@ describe('LamaNativeRunner restart', () => {
 
 describe('LamaNativeRunner close during start', () => {
   afterEach(() => { vi.useRealTimers(); });
-  /** A scripted child that exits when killed, like a real one. */
   const dyingChild = (readyLine: boolean) => {
     const child = scriptedChild(readyLine);
     (child.kill as ReturnType<typeof vi.fn>).mockImplementation(() => { child.killed = true; child.exitCode = null; queueMicrotask(() => { child.exitCode = 137; child.emit('close'); }); return true; });

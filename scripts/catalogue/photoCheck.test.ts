@@ -1,10 +1,8 @@
-// `photos:check --straighten` turns the right way by the measured angle, and a photo that could not be read never passes.
 import { describe, expect, it } from 'vitest';
 import { answerPhoto, findTwice } from './photoCheck';
 import { measurePixels } from './photoCheckMeasure';
 import { turnPhoto } from './photoStraighten';
 
-/** A pale wall with a dark shelf and a door, leaning by `degrees` (positive clockwise). */
 function wall(degrees: number) {
   const width = 900, height = 640, data = new Uint8Array(width * height * 4).fill(255), lean = degrees * Math.PI / 180, c = Math.cos(lean), s = Math.sin(lean);
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {

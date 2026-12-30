@@ -1,61 +1,45 @@
-// Draws every picture of a clip. It runs in a page that reel.ts opens, as one function that gets everything it needs in
-// `score`: it may use nothing from outside itself.
 import type { Caption, Enter, Scene } from './cut';
 
 export interface Score {
   readonly width: number;
   readonly height: number;
   readonly fps: number;
-  /** Which pictures to draw: `count` of them from number `first` on, every `step`th. */
   readonly first: number;
   readonly count: number;
   readonly step: number;
-  /** Only the contact sheet is wanted. */
   readonly sheetOnly: boolean;
-  /** The app's page in CSS pixels. */
   readonly page: { readonly width: number; readonly height: number };
   readonly scenes: readonly (Omit<Scene, 'pictures'> & { readonly pictures: readonly { readonly at: number; readonly file: number }[] })[];
   readonly captions: readonly Caption[];
-  /** SVG markup by the name a caption gives. */
   readonly icons: Readonly<Record<string, string>>;
   readonly enterSeconds: Readonly<Record<Enter, number>>;
-  /** The app as a window on a soft backdrop. */
   readonly backdrop: boolean;
-  /** The windows stand side by side on one desk and the camera moves over it; else the window stands still and the view changes in it. */
   readonly travels: boolean;
-  /** Raw pixels with clear round corners for a .webp; else JPEG. */
   readonly raw: boolean;
   readonly sheet: { readonly count: number; readonly columns: number };
 }
 
-/** What reel.ts gives the page. Pictures go both ways as base64. */
 interface Line {
   readonly readPicture: (file: number) => Promise<string>;
-  /** Picture `number` of the clip, or the contact sheet when it is null. */
   readonly givePicture: (number: number | null, data: string) => Promise<void>;
 }
 
 export async function drawPictures(score: Score): Promise<void> {
   const { width: W, height: H, fps, first, count, step, page, scenes, captions, travels } = score;
   const { readPicture, givePicture } = globalThis as unknown as Line;
-  // The type library does not know these yet.
   const fromBase64 = (text: string): Uint8Array<ArrayBuffer> => (Uint8Array as unknown as { fromBase64: (text: string) => Uint8Array<ArrayBuffer> }).fromBase64(text);
   const toBase64 = (bytes: ArrayBuffer): string => (new Uint8Array(bytes) as unknown as { toBase64: () => string }).toBase64();
-  const k = W / 1280; // one unit of type and line, so that a clip looks the same at every size
+  const k = W / 1280;
   const MELT = 0.1;
   const GLIDE = 0.85;
-  /** From one window's left edge to the next one's, in page points: neighbours stay out of sight. */
   const DESK = 1500;
   const RADIUS = score.backdrop ? 15 : 14;
-  /** Where the frame stands on the opening's picture when it unfolds, in shares of that picture, and the lake's width in it. */
   const UNFOLD = { x: 190 / 1280, y: 120 / 800, width: 900 / 1280, height: 560 / 800, photo: { x: 190 / 1280, y: 100 / 800, width: 1000 / 1280 } };
-  /** Where the app shows a 3:2 photo that fits, in page points. */
   const PHOTO = { x: 108, y: 168.4, width: 824 };
 
   type Context = OffscreenCanvasRenderingContext2D;
   interface Camera { readonly x: number; readonly y: number; readonly width: number }
   interface Box { readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly radius: number }
-  /** What is seen of a scene, and where the whole of its picture lies; in pixels of the clip. */
   interface Place { readonly seen: Box; readonly picture: { readonly x: number; readonly y: number; readonly width: number } }
   type Part = (typeof scenes)[number];
 
@@ -65,12 +49,9 @@ export async function drawPictures(score: Score): Promise<void> {
   const leap = (u: number): number => { const v = clamp(u) - 1; return 1 + 2.4 * v * v * v + 1.4 * v * v; };
   const lastAt = <T>(list: readonly T[], at: (entry: T) => number, t: number): number => { let index = -1; while (index + 1 < list.length && at(list[index + 1]!) <= t + 1e-4) index += 1; return index; };
 
-  // The camera, in page points.
-
   const inset = score.backdrop ? Math.round(W * 0.045) : 0;
   const rest: Camera = { x: page.width / 2, y: page.height / 2, width: (page.width * W) / (W - 2 * inset) };
   const windowAtRest: Box = { x: inset, y: (H - ((W - 2 * inset) * page.height) / page.width) / 2, width: W - 2 * inset, height: ((W - 2 * inset) * page.height) / page.width, radius: (RADIUS * (W - 2 * inset)) / page.width };
-  /** A view fills the picture when the camera travels, else the window. */
   const aim = (view: Part['shots'][number]['view']): Camera => {
     if (travels) return view === null ? rest : { x: view.x + view.width / 2, y: view.y + (view.width * H) / W / 2, width: view.width };
     const width = Math.min(view?.width ?? page.width, page.width);
@@ -94,14 +75,11 @@ export async function drawPictures(score: Score): Promise<void> {
       return { seen: windowAtRest, picture: { x: x - (camera.x - camera.width / 2) * scale, y: y - (camera.y - (camera.width * page.height) / page.width / 2) * scale, width: page.width * scale } };
     }
     const scale = W / camera.width;
-    // The opening's picture is as large as all that the camera sees at rest.
     const own = scene.full ? { x: rest.x - rest.width / 2, y: rest.y - (rest.width * H) / W / 2, width: rest.width, height: (rest.width * H) / W, radius: 24 } : { x: 0, y: 0, ...page, radius: RADIUS };
     const x = (own.x - camera.x) * scale + W / 2;
     const y = (own.y - camera.y) * scale + H / 2;
     return { seen: { x, y, width: own.width * scale, height: own.height * scale, radius: own.radius * scale }, picture: { x, y, width: own.width * scale } };
   };
-
-  // Pictures, loaded a little ahead.
 
   const loading = new Map<number, Promise<ImageBitmap>>();
   const load = (file: number): Promise<ImageBitmap> => {
@@ -112,13 +90,11 @@ export async function drawPictures(score: Score): Promise<void> {
     }
     return bitmap;
   };
-  /** The scene that is on, and the one it comes in over. */
   const playing = (t: number): { readonly scene: Part; readonly before: Part | null } => {
     const index = Math.max(0, lastAt(scenes, (scene) => scene.from, t));
     const scene = scenes[index]!;
     return { scene, before: index > 0 && t < scene.from + score.enterSeconds[scene.enter] ? scenes[index - 1]! : null };
   };
-  /** The picture to show and, just after a skip, the one that melts away under it. */
   const shownAt = (scene: Part, t: number): { readonly file: number; readonly over: number | null; readonly melt: number } => {
     const index = Math.max(0, lastAt(scene.pictures, (picture) => picture.at, t));
     const skip = travels ? scene.skips[lastAt(scene.skips, (at) => at, t)] : undefined;
@@ -132,8 +108,6 @@ export async function drawPictures(score: Score): Promise<void> {
     const { scene, before } = playing(t);
     return [scene, ...(before ? [before] : [])].flatMap((part) => { const { file, over } = shownAt(part, t); return over === null ? [file] : [file, over]; });
   };
-
-  // The sharp scaler and the backdrop, on the graphics chip: drawImage would blur small type.
 
   const glass = new OffscreenCanvas(W, H);
   const gl = glass.getContext('webgl2', { antialias: false, alpha: true, premultipliedAlpha: true })!;
@@ -149,7 +123,6 @@ export async function drawPictures(score: Score): Promise<void> {
     gl.linkProgram(made);
     return { use: () => { gl.useProgram(made); gl.uniform2f(gl.getUniformLocation(made, 'size'), W, H); }, at: (name) => gl.getUniformLocation(made, name) };
   };
-  // Lanczos over two lobes, as wide as one pixel of the clip.
   const scaler = program(`uniform sampler2D picture;uniform vec3 lies;uniform float alpha;
     float lobe(float x){x=abs(x);if(x<1e-4)return 1.;if(x>=2.)return 0.;float p=3.14159265*x;return 2.*sin(p)*sin(p*.5)/(p*p);}
     void main(){
@@ -161,8 +134,6 @@ export async function drawPictures(score: Score): Promise<void> {
       for(int y=first.y;y<=last.y;y++){float down=lobe((float(y)+.5-at.y)/wide);
         for(int x=first.x;x<=last.x;x++){float w=down*lobe((float(x)+.5-at.x)/wide);sum+=w*texelFetch(picture,clamp(ivec2(x,y),ivec2(0),ivec2(whole)-1),0).rgb;all+=w;}}
       color=vec4(clamp(sum/all,0.,1.),1.)*alpha;}`);
-  // The near-black of the opening (LOOK in intro/make.mjs) with one soft gray light from above, so that the dark window has
-  // an edge; the grain keeps the light free of steps. It stands still while the windows travel over it.
   const desk = program(`void main(){
       vec2 p=vec2(gl_FragCoord.x,size.y-gl_FragCoord.y)/size;float far=clamp(1.-length((p-vec2(.5,-.1))/vec2(1.05,.95)),0.,1.);
       vec3 c=(vec3(11,11,12)+vec3(15,15,16)*far*far*(3.-2.*far))/255.;
@@ -195,7 +166,6 @@ export async function drawPictures(score: Score): Promise<void> {
 
   const outline = (into: Context, { x, y, width, height, radius }: Box): void => { into.beginPath(); into.roundRect(x, y, width, height, radius); };
   const covers = ({ x, y, width, height, radius }: Box): boolean => { const r = radius * 0.3; return x <= -r && y <= -r && x + width >= W + r && y + height >= H + r; };
-  /** One scene's picture in its place; `line` is the frame's own line while it unfolds. */
   const drawScene = (into: Context, scene: Part, shown: ReturnType<typeof shownAt>, own: ReadonlyMap<number, WebGLTexture>, { seen, picture }: Place, o: { readonly alpha?: number; readonly line?: number } = {}): void => {
     wipe();
     scaler.use();
@@ -210,7 +180,6 @@ export async function drawPictures(score: Score): Promise<void> {
     const size = seen.width / page.width;
     if (score.backdrop && !covers(seen)) {
       into.save();
-      // Only round the window: under one that is still fading in, the shadow would darken the picture.
       outline(into, seen);
       into.rect(0, 0, W, H);
       into.clip('evenodd');
@@ -236,7 +205,6 @@ export async function drawPictures(score: Score): Promise<void> {
     into.restore();
   };
 
-  /** Everything but the caption. `t` says where the camera is; the pictures are those of `now`. */
   const drawAll = (into: Context, t: number, now: number, own: ReadonlyMap<number, WebGLTexture>): void => {
     const { scene, before } = playing(now);
     const u = before ? (t - scene.from) / score.enterSeconds[scene.enter] : 1;
@@ -252,7 +220,6 @@ export async function drawPictures(score: Score): Promise<void> {
       const from = placeOf(before, left).seen;
       drawScene(into, before, shownAt(before, now), own, placeOf(before, left));
       drawDesk(into, clamp(u * 1.7));
-      // The lake lies in the app where it lay in the opening, then both come to rest.
       const scale = (from.width * UNFOLD.photo.width) / PHOTO.width;
       const start: Camera = { width: W / scale, x: PHOTO.x + (W / 2 - from.x - from.width * UNFOLD.photo.x) / scale, y: PHOTO.y + (H / 2 - from.y - from.height * UNFOLD.photo.y) / scale };
       const place = placeOf(scene, blend(start, camera, e));
@@ -261,7 +228,6 @@ export async function drawPictures(score: Score): Promise<void> {
       drawScene(into, scene, shownAt(scene, now), own, { ...place, seen }, { alpha: clamp(u * 9), line: 1 - ease(u * 1.25) });
       return;
     }
-    // Over the desk to the next window, a little higher on the way.
     const e = ease(u);
     const way = blend(left, { ...camera, x: camera.x + DESK }, e);
     const high = { ...way, width: way.width * (1 + 0.13 * Math.sin(Math.PI * e) ** 2) };
@@ -269,15 +235,12 @@ export async function drawPictures(score: Score): Promise<void> {
     drawScene(into, before, shownAt(before, now), own, placeOf(before, high));
     drawScene(into, scene, shownAt(scene, now), own, placeOf(scene, { ...high, x: high.x - DESK }));
   };
-  /** How far the picture moves from one frame to the next, in pixels. */
   const speedAt = (t: number): number => {
     const { scene, before } = playing(t);
     if (before && scene.enter === 'travel') { const v = (at: number) => ease((at - scene.from) / score.enterSeconds.travel); return (Math.abs(v(t + 0.5 / fps) - v(t - 0.5 / fps)) * DESK * W) / rest.width; }
     const [a, b] = [placeOf(scene, cameraAt(scene, t - 0.5 / fps)).picture, placeOf(scene, cameraAt(scene, t + 0.5 / fps)).picture];
     return Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y), Math.abs(b.x + b.width - a.x - a.width));
   };
-
-  // Captions: a pill with the app's icon. While one follows the other the words change in it. Where cuts are hard, so are its.
 
   const FONT = `600 ${(26 * k).toString()}px -apple-system, "Helvetica Neue", Arial, sans-serif`;
   const icons = new Map<string, HTMLImageElement>();
@@ -336,13 +299,10 @@ export async function drawPictures(score: Score): Promise<void> {
     into.restore();
   };
 
-  // One picture after another.
-
   const canvas = new OffscreenCanvas(W, H);
   const context = canvas.getContext('2d', { willReadFrequently: score.raw })!;
   const layer = new OffscreenCanvas(W, H);
   const under = layer.getContext('2d')!;
-  // Many thin layers add up here, so it counts finer than a screen does.
   const exposure = new OffscreenCanvas(W, H);
   const film = exposure.getContext('2d', { colorType: 'float16' } as CanvasRenderingContext2DSettings)!;
   const cell = { width: 480, height: Math.round((480 * H) / W), gap: 6 };
@@ -365,7 +325,6 @@ export async function drawPictures(score: Score): Promise<void> {
     const blur = travels ? Math.min(28, Math.ceil(speedAt(t) / 4)) : 1;
     if (blur <= 1) drawAll(context, t, t, own);
     else {
-      // A camera's shutter is open for half a frame: without that, fast moves stutter.
       for (let part = 0; part < blur; part += 1) {
         drawAll(under, t + ((part + 0.5) / blur - 0.5) * (0.5 / fps), t, own);
         film.globalAlpha = 1 / (part + 1);
@@ -390,7 +349,6 @@ export async function drawPictures(score: Score): Promise<void> {
       board.fillText(`${t.toFixed(1)} s`, x + 8, y + 17);
       moment += 1;
     }
-    // The canvas is copied at the call, so the next picture is drawn while this one is still being packed.
     if (score.sheetOnly) continue;
     const packed = score.raw ? Promise.resolve(context.getImageData(0, 0, W, H).data.buffer) : canvas.convertToBlob({ type: 'image/jpeg', quality: 0.98 }).then((file) => file.arrayBuffer());
     const sent = packed.then((bytes) => givePicture(n, toBase64(bytes))).then(() => { sending.delete(sent); });

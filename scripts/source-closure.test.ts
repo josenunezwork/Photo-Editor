@@ -20,10 +20,6 @@ interface WalkResult {
   readonly unresolved: string[];
 }
 
-/**
- * Walk emitted runtime value imports (static imports, re-exports, and string/const dynamic imports)
- * transitively from `entries`. Type-only imports are erased by TypeScript transpilation.
- */
 function walkRuntimeImportGraph(
   entries: readonly string[],
   options: { readonly root?: string; readonly stopAt?: ReadonlySet<string> } = {},
@@ -191,7 +187,6 @@ describe('hand-kept source-closure lists cover their real import graphs', () => 
   });
 
   it('src/lib/automation/generalImage/methodLocalCatalog.ts LOCAL_METHOD_IMPLEMENTATION_FILES covers core local-method algorithms', () => {
-    // methodLocalCatalog.ts holds the digest itself and cannot hash its own bytes.
     const selfFile = new Set(['src/lib/automation/generalImage/methodLocalCatalog.ts']);
     // Wording decides no pixel, matte or hold, so a change to it must not stale a saved Look.
     const copy = ['src/lib/automation/agent/creativePartner/setFramingCopy.ts', 'src/lib/shell/copyFormat.ts'];
@@ -252,7 +247,6 @@ describe('hand-kept source-closure lists cover their real import graphs', () => 
   });
 
   it('CAPABILITY_RUNTIME_SOURCE_FILES covers the capability compiler, stdlib, worker, and sandboxes', () => {
-    // capabilityProtocol.ts references capabilityProof.ts which imports capabilityRuntimeManifest.ts (self-hash boundary).
     const protocolBoundary = new Set(['src/lib/automation/generalImage/capability/capabilityProtocol.ts']);
     assertClosureCoversGraph(
       'CAPABILITY_RUNTIME_SOURCE_FILES',

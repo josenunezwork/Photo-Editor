@@ -1,5 +1,3 @@
-// The README's opening, where the app's icons turn into what they do: made anew from the app's drawn name and its icons and
-// from results of its own (intro/), then filmed for the video as a take called `intro`.
 import { spawnSync } from 'node:child_process';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -12,7 +10,6 @@ import { APP_NAME, APP_TAGLINE } from '@/lib/brand';
 import { photoFolder } from './photos';
 
 const MAKER = fileURLToPath(new URL('./intro/', import.meta.url));
-/** Moments of the story in intro/make.mjs, in seconds, for the video to cut on. */
 const MARKS = { start: 0, brush: 1, crop: 3.25, framed: 4.78, shop: 14.1, home: 16.25, end: 17 };
 const FPS = 60;
 
@@ -21,10 +18,6 @@ function node(script: string, args: readonly string[]): void {
   if (run.status !== 0) throw new Error(`intro/${script} failed.`);
 }
 
-/**
- * Writes the .svg twice: on the app's black, and on a light ground for a light page. The app's results in it come out of the
- * takes `peak`, `recolour` and `shop`, which mark where they lie.
- */
 export async function makeIntro(out: string, dark: string, light: string): Promise<void> {
   const kit = join(out, 'intro');
   await mkdir(kit, { recursive: true });
@@ -35,7 +28,6 @@ export async function makeIntro(out: string, dark: string, light: string): Promi
   node('make.mjs', [kit, small, light, 'light']);
 }
 
-/** The opening's first moment as a picture, clear outside its round corners: for people who have moving pictures switched off. */
 export async function stillIntro(svg: string, picture: string): Promise<void> {
   const browser = await chromium.launch();
   try {
@@ -48,7 +40,6 @@ export async function stillIntro(svg: string, picture: string): Promise<void> {
   }
 }
 
-/** Films the opening picture by picture in the video's shape: the ground goes on above and below the stage. */
 export async function filmIntro(out: string, svg: string): Promise<void> {
   const dir = join(out, 'intro', 'frames');
   await rm(dir, { recursive: true, force: true });
@@ -75,7 +66,6 @@ export async function filmIntro(out: string, svg: string): Promise<void> {
       });
       await page.waitForTimeout(400);
       for (let index = tab; index < count; index += tabs) {
-        // The very last moment is the first one again.
         await page.evaluate((t) => { document.querySelector('svg')!.setCurrentTime(t); return new Promise((done) => { requestAnimationFrame(() => { requestAnimationFrame(done); }); }); }, index === count - 1 ? 0 : index / FPS);
         await page.screenshot({ path: join(dir, name(index)), type: 'jpeg', quality: 95 });
       }

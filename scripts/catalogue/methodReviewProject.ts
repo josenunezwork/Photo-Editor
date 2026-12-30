@@ -25,7 +25,6 @@ async function toPortableSnapshot(native: Uint8Array, pngSha256: string) {
   if (!asset || !composite || createHash('sha256').update(composite).digest('hex') !== pngSha256) {
     throw new Error('The editable result does not match its recorded PNG.');
   }
-  // The rendered Result layer is already the exact composite. Point portable import to those pixels.
   const manifest = { ...parsed.manifest, document: { ...parsed.manifest.document, compositeAsset: asset } };
   const bytes = zipSync({ ...parsed.files, 'manifest.json': strToU8(JSON.stringify(manifest)) },
     { level: 0, mtime: new Date(1980, 0, 1) });

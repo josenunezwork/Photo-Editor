@@ -6,7 +6,6 @@ import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors
  */
 export class UnsentModelTurnError extends GeneralImageModelTurnError {}
 
-/** A refusal met while the turn was still being written for the provider. Only for code that runs before any attempt. */
 export async function refusedBeforeSending<T>(build: () => Promise<T>): Promise<T> {
   try {
     return await build();

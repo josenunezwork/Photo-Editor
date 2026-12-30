@@ -3,11 +3,9 @@ import { COMMAND_READER_FORMAT, type CommandReader } from '@/lib/command/learned
 const largest = (table: Float32Array): number => table.reduce((max, value) => Math.max(max, Math.abs(value)), 1e-6);
 const step = (value: number, scale: number, most: number): number => Math.max(-most, Math.min(most, Math.round(value / scale)));
 
-/** Writes the file `openCommandReader` reads; the form is told there. */
 export function packCommandReader({ ids, parts }: CommandReader): Uint8Array {
   const { places, width } = parts[0]!;
   const scales = parts.map(({ pull, bias, answers, vectors }) => {
-    // A few far values would leave the many near ones no steps: the vectors are cut at three times their usual size.
     const usual = Math.sqrt(vectors.reduce((sum, value) => sum + value * value, 0) / vectors.length);
     return [largest(pull) / 127, largest(bias) / 127, largest(answers) / 127, usual * 3 / 7].map(value => Number(value.toPrecision(6)));
   });

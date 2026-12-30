@@ -43,9 +43,8 @@ let service = null as GeneralImageWorkerService | null;
 let directory = '';
 afterEach(async () => { vi.restoreAllMocks(); await service?.close(); service = null; await rm(directory, { recursive: true, force: true }); });
 
-/** Past the quiet time, so only what is really open can say no. */
 async function later(): Promise<void> {
-  // The engine notes the end of a request just after its reply arrives here.
+  // Wait briefly after the client receives the HTTP reply because the server records request completion slightly afterward.
   await new Promise(resolve => setTimeout(resolve, 50));
   const real = Date.now();
   vi.spyOn(Date, 'now').mockReturnValue(real + RESTART_QUIET_MS + 1);
@@ -60,7 +59,6 @@ async function start(dispatch: MethodAuthorTransport['dispatch']) {
   });
   const backend = {
     status: async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'w', runtime: 'ready', provider: 'openai', model: 'routine', providerReady: true, modelRouting: policy, imageService }),
-    // The task stops here and waits for the person's answer.
     propose: async (request: { taskId: string; intentEpoch: number }) => ({
       proposal: { kind: 'question', question: 'Ready?', options: [] },
       receipt: { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route: 'routine', model: 'routine', reservedMicros: 10,
@@ -92,7 +90,6 @@ it('a Method being written is work: no restart, and its paid call goes on', asyn
     await onPaidDispatch?.();
     signal.addEventListener('abort', () => { aborted = true; });
     sent();
-    // Only the first call is held; an empty answer is asked again.
     if (!waited) { waited = true; await new Promise<void>(resolve => { finish = resolve; }); }
     return { method: null, actualMicros: 1234 };
   });
@@ -104,7 +101,6 @@ it('a Method being written is work: no restart, and its paid call goes on', asyn
   finish();
   expect((await reply).status).toBe(200);
   await (await reply).text();
-  // Between two calls of the same run the engine holds nothing, and is still in use.
   expect(await f.hold()).toBe(409);
 });
 

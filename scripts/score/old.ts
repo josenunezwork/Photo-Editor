@@ -1,17 +1,4 @@
-/**
- * How well does the app bring an old print back? A good photo gets scratches, a fold, stains, faded colors or an album page
- * around it by program, is opened in the running app and repaired with Restore Old Photo as its window opens (the same
- * command, the same values), and compared with the photo as it was. No model judges, nothing leaves this computer.
- *   npx vite-node scripts/score/old.ts -- --url http://127.0.0.1:5173/    every case, first the table, last one line of JSON
- *   … --half work | count      one half; look at the pictures of the work half only
- *   … --only <text>            cases whose name matches this pattern
- *   … --out <folder>           writes each case as pictures (was, damaged, now, and one place of each at 100 percent) and what `--read` needs;
- *                              `oldFrame.ts` makes the second count of them: would you frame it?
- *   … --read <folder>          judges an earlier run again, without a browser
- *   … --pages 2                windows side by side
- *   … --browser <address>      a browser that already runs (its debugging address), which has the app in its cache
- * Needs a development server and the demo photos (`GIMPSHOP_FILM_PHOTOS`, see scripts/readme-film/photos.ts).
- */
+// npx vite-node scripts/score/old.ts -- --url http://127.0.0.1:5173/
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -23,22 +10,16 @@ import { verdictOf, type Judged, type Small } from './oldJudge';
 
 const option = (name: string): string | undefined => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1]; };
 const url = option('--url') ?? 'http://127.0.0.1:5173/', only = option('--only'), half = option('--half'), out = option('--out');
-/** The same folder as `scripts/readme-film/photos.ts`, which would load half the app for this one line. */
 const photos = process.env.GIMPSHOP_FILM_PHOTOS ?? join(homedir(), '.gimpshop-tools/film-photos');
-/** About as large as the photo stands on a screen. */
 const EDGE = 1200;
 
-/** The one place that is looked at in full size: so large, and where the most damage is. */
 const NEAR = { width: 640, height: 860 } as const;
 
-/** How long a window may take to come up: a busy computer needs minutes for the first. */
 const PATIENCE = 420_000;
 
-/** What the page holds of the case that is open. The pictures stay there: to send them out takes longer than to judge them. */
 interface Opened { readonly full: { readonly width: number; readonly height: number }; readonly was: Small; readonly photo: Small; readonly cover: Uint8Array; readonly near: { readonly x: number; readonly y: number; readonly was: string; readonly damaged: string } | null }
 type OldWindow = typeof window & { readonly oldDamage: typeof import('./oldDamage'); readonly oldJudge: typeof import('./oldJudge'); oldOpened: Opened };
 
-/** Runs in the page: damages the photo at full size and opens it. */
 async function openDamaged({ bytes, one, edge, near }: { bytes: string; one: OldCase; edge: number; near: typeof NEAR | null }): Promise<void> {
   const { oldDamage: { damagePrint }, oldJudge: { onScreen } } = window as OldWindow;
   const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(bytes), (letter) => letter.charCodeAt(0))]));
@@ -72,10 +53,8 @@ async function openDamaged({ bytes, one, edge, near }: { bytes: string; one: Old
   await window.__gimpshopDriver!.goto!('editor', { workspace: 'simple' });
 }
 
-/** Runs in the page: judges the photo as it is now, and packs what `--read` and the eye need when `isKept`. */
 async function judgeOpened({ one, edge, near }: { one: OldCase; edge: number; near: typeof NEAR | null }) {
   const { oldOpened: { full, was, photo, cover, near: place }, oldJudge: { onScreen, verdictOf } } = window as OldWindow, driver = window.__gimpshopDriver!;
-  // Read at full size and made smaller just as the photo before it: a quicker way picks single pixels out of the grain, and the rest of a large scan looks damaged.
   const size = driver.openDocument!()!, read = driver.photoPixels!(Math.max(size.width, size.height))!, isCut = size.width !== full.width || size.height !== full.height;
   const letterCodes = atob(read.rgba), pixels = new Uint8Array(letterCodes.length);
   for (let i = 0; i < pixels.length; i += 1) pixels[i] = letterCodes.charCodeAt(i);
@@ -98,7 +77,6 @@ async function judgeOpened({ one, edge, near }: { one: OldCase; edge: number; ne
 const idle = (page: Page, quietMs = 150) => page.evaluate((quiet) => window.__gimpshopDriver!.idle!({ quietMs: quiet, timeoutMs: 15_000 }).catch(() => null), quietMs);
 
 interface Result { readonly case: OldCase; readonly mark: 'right' | 'wrong' | 'stopped'; readonly why: string; readonly found: string; readonly judged: Judged | null; readonly seconds: number }
-/** What one case left behind beside its pixels: enough to judge it again. */
 type Seen = Pick<Result, 'case' | 'found' | 'seconds'> & { readonly isCut: boolean; readonly isRepaired: boolean };
 type Kept = Seen & Record<'width' | 'height' | 'wide' | 'high', number>;
 
@@ -177,10 +155,8 @@ async function main(): Promise<void> {
       await page.waitForFunction(() => 'oldJudge' in window, undefined, { timeout: PATIENCE });
       return page;
     };
-    // The first window fills the cache for the others.
     const first = await openPage(), pages = new Set([first]);
     await Promise.all(Array.from({ length: Math.min(cases.length, Number(option('--pages') ?? 2)) }, async (_, index) => {
-      // On a busy computer one more window may not come up. The others do its cases.
       let page = index ? await openPage().catch(() => null) : first;
       if (!page) return;
       pages.add(page);

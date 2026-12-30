@@ -3,7 +3,6 @@ import type { EvalReportTrial } from './report';
 import { compareRubricScores, scoreRubricReceipts } from './score';
 import type { RecordedPlannerTurn } from './types';
 
-// Two-family archival disagreement is at most 15% for these rubric types.
 const uncontestedTypes = new Set([
   'badge removal', 'composite integration', 'dimensions', 'dimensions and background', 'framing',
   'product and people preservation', 'product preservation', 'sharpness',

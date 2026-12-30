@@ -2,20 +2,16 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import jpeg from 'jpeg-js';
 import { applyOrientation, decodeSource } from './decode';
 
-// These tests compare byte for byte with jpeg-js, so they pin decodeSource to its jpeg-js backend (the WASM default's
-// raster ownership is checked in jpegWasmDecode.test.ts).
 const previousDecoder = process.env.GIMPSHOP_JPEG_DECODER;
 process.env.GIMPSHOP_JPEG_DECODER = 'js';
 afterAll(() => { if (previousDecoder === undefined) delete process.env.GIMPSHOP_JPEG_DECODER; else process.env.GIMPSHOP_JPEG_DECODER = previousDecoder; });
 
-// decodeSource decodes JPEGs through the vendored decoder; record what it returns so the release test can see the raster.
 const decoded = vi.hoisted(() => ({ seen: [] as Uint8Array[] }));
 vi.mock('./jpegDecodeRgba', async importOriginal => {
   const real = await importOriginal<typeof import('./jpegDecodeRgba')>();
   return { ...real, decodeJpegRgba: (...args: Parameters<typeof real.decodeJpegRgba>) => { const out = real.decodeJpegRgba(...args); decoded.seen.push(out.data); return out; } };
 });
 
-/** Big-endian EXIF APP1 segment carrying only the orientation tag. */
 function exifSegment(orientation: number): Buffer {
   const tiff = Buffer.alloc(26);
   tiff.write('MM', 0, 2, 'ascii');
@@ -37,7 +33,6 @@ function syntheticJpeg(width: number, height: number, orientation: number): Uint
   return new Uint8Array(Buffer.concat([encoded.subarray(0, 2), exifSegment(orientation), encoded.subarray(2)]));
 }
 
-/** Private copy of the pre-change orientation mapping, so the shipped one is checked against an independent one. */
 function referenceOrient(rgba: Uint8Array, width: number, height: number, orientation: number) {
   const swap = orientation >= 5;
   const outW = swap ? height : width; const outH = swap ? width : height;
@@ -92,7 +87,7 @@ describe('decodeSource releases the pre-orientation raster', () => {
         expect(seen[0]!.buffer.byteLength).toBe(33 * 65 * 4);
       } else {
         expect(Object.is(result.source.rgba, seen[0])).toBe(false);
-        expect(seen[0]!.buffer.byteLength).toBe(0); // released before the render starts
+        expect(seen[0]!.buffer.byteLength).toBe(0);
       }
     }
   });

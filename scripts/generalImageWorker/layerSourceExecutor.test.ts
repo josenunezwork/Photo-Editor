@@ -34,7 +34,6 @@ function fixture(width: number, height: number, mask: (x: number, y: number) => 
     if (source.width > 512 || source.height > 512) {
       return { kind: 'refused', diagnostic: { stage: 'execute', code: 'program-error', exceptionClass: 'ValueError', programLine: 1 } };
     }
-    // The host owns the exact write boundary even if a solver modifies extra pixels.
     out.fill(25);
     return { kind: 'candidate', pixels: encodeGeneralImagePixels(source.width, source.height, out)!,
       report: { summary: 'Reconstructed the region.', measurements: { inpaintPixels: activeX } } };
@@ -316,12 +315,10 @@ it('splits an admitted three-asset source before it can exceed the experiment pi
 }, 15_000);
 
 describe('worker-grown removal coverage', () => {
-  // A 3 px horizontal cable: thin enough that the worker widens it before solving.
   const width = 120, height = 40;
   const cable = (x: number, y: number) => x >= 10 && x < 110 && y >= 18 && y < 21;
   const grownOf = (result: Awaited<ReturnType<typeof executeWorkerLayerSource>>) => {
     if (result.kind !== 'pixels') throw new Error(result.reason);
-    // The client parser must accept the new key, or the whole reply is dropped.
     const parsed = parseGeneralImageLayerSourceResult(JSON.parse(JSON.stringify(result)));
     expect(parsed).toEqual(result);
     expect(result.grownCoverage8Base64).toBeDefined();
@@ -340,7 +337,6 @@ describe('worker-grown removal coverage', () => {
       : { ...request, kind, inpaintQualified: false, ventGuard: false }, runner, new AbortController().signal);
     const grown = grownOf(result);
     expect(grown).toHaveLength(width * height);
-    // Grown coverage sits outside the requested matte, next to it, and nowhere far away.
     expect([...grown].every((value, i) => value === 0 || (value === 255 && !alpha[i]))).toBe(true);
     expect(grown[16 * width + 60]).toBe(255);
     expect(grown[22 * width + 60]).toBe(255);
@@ -358,7 +354,6 @@ describe('worker-grown removal coverage', () => {
   it('carries the grown coverage through the client reader and the Source boundary', async () => {
     const { runner } = fixture(16, 16, () => false);
     const pixels = new Uint8Array(width * height * 4);
-    // Textured stripes so the device does not take the flat match-ring shortcut.
     for (let i = 0; i < width * height; i++) pixels.set(Math.floor(i / width) % 4 < 2 ? [40, 60, 80, 255] : [200, 210, 220, 255], i * 4);
     const alpha = new Uint8Array(width * height);
     for (let i = 0; i < alpha.length; i++) if (cable(i % width, Math.floor(i / width))) alpha[i] = 255;
@@ -387,7 +382,6 @@ describe('worker-grown removal coverage', () => {
     const crop = { width, height: roi.height, roi, data: pixels.slice(roi.y * width * 4, (roi.y + roi.height) * width * 4) };
     const result = await runSource({ op: 'remove-mark', params: {} }, crop, cropAlpha, new Uint8Array(cropAlpha.length),
       { raster: photo, atlas, grid: 'working', frame: null });
-    // The Source boundary still writes only the requested matte.
     expect(result.data.every((value, i) => i % 4 === 3 || cropAlpha[Math.floor(i / 4)] ? true : value === crop.data[i])).toBe(true);
     const grown = result.grownCoverage;
     expect(grown).toBeDefined();

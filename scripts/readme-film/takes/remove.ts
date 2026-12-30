@@ -1,10 +1,8 @@
-// The passer-by far down the beach is taken out with a loose lasso and Content-Aware Fill, on the device.
 import type { Stage } from '../stage';
 import type { Clip, Still, Take } from './types';
 
 type Loop = readonly (readonly [number, number])[];
 
-/** Loose around the walker and the reflection, closer at the legs, so the tip of the sand stays the photo's own. */
 const WALKER: Loop = [[0.243, 0.245], [0.228, 0.275], [0.222, 0.32], [0.222, 0.345], [0.234, 0.352], [0.234, 0.37], [0.226, 0.38], [0.232, 0.396], [0.256, 0.394], [0.258, 0.375], [0.254, 0.36], [0.256, 0.335], [0.263, 0.32], [0.258, 0.27]];
 
 const fill = (s: Stage) => s.role('button', /^Run Content-Aware Fill/);
@@ -32,7 +30,6 @@ export const takes: Record<string, Take> = {
       await lasso(s, WALKER, 2200);
       await s.pause(500);
       await s.mark('area');
-      // Pressed on arrival: a moment later its tip would come up and go again at once.
       await s.hover(fill(s), 700);
       await s.mark('press');
       await s.click(fill(s), 0);

@@ -1,15 +1,4 @@
-/**
- * The whole way of a wish: somebody types what they want for their photo, and the app makes a picture of it.
- *
- *   npx vite-node scripts/score/wish.ts --out FOLDER [--url http://127.0.0.1:5173/]
- *
- * FOLDER/wishes.json holds the wishes: [{ "id": "f01", "photo": "clay-mug", "words": "can u brighten it? ..." }, ...], with a film photo by
- * its name or a file by its path ("shop": true keeps its pictures in FOLDER/private), "scheme" dark or light, and if wanted one
- * everyday "fault" with its "amount". It makes the photos, seals the list, types each wish into the app, takes the first offer and keeps
- * the picture, and lays before and after beside each other. What is done in FOLDER is not done again; `--only photos|run|sheets` does one
- * step, `--again ID,ID` runs those anew, `--pages 2` opens two windows, `--models` is somebody who said yes to the object finder and the large fill before. Nothing leaves this Mac, and a card that wants to send the
- * photo is never pressed. Where Ask asks for a tap, the wish's `taps` say where a person taps, twice at most; without one the question is skipped. The verdict is a person's: `verdict.json`.
- */
+// npx vite-node scripts/score/wish.ts --out FOLDER [--url http://127.0.0.1:5173/]
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -24,7 +13,6 @@ import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 
 type Fault = 'dark' | 'yellow' | 'tilted' | 'soft' | 'noisy' | 'stray';
 interface Wish { readonly id: string; readonly photo: string; readonly words: string; readonly shop?: boolean; readonly fault?: Fault | null; readonly amount?: number; readonly scheme?: 'dark' | 'light';
-  /** Where a person would tap when Ask asks for a thing: a word of the question, and the places in shares of the photo, the second for a second try. */
   readonly taps?: Readonly<Record<string, readonly (readonly [number, number])[]>> }
 
 const out = option('--out') ?? join(tmpdir(), 'wishes'), closed = join(out, 'private'), url = option('--url') ?? 'http://127.0.0.1:5173/';
@@ -33,8 +21,6 @@ const save = (name: string, value: unknown): void => writeFileSync(join(out, nam
 const load = <T>(name: string): T => JSON.parse(readFileSync(join(out, name), 'utf8')) as T;
 const MODELS = process.argv.includes('--models');
 const ONLY = option('--only'), wants = (step: string): boolean => !ONLY || ONLY === step;
-
-// 1. The photos, with one everyday fault in half of them.
 
 async function makePhoto(page: Page, one: Wish): Promise<void> {
   const amount = one.amount ?? 0;
@@ -85,16 +71,12 @@ async function several<T>(items: readonly T[], hands: number, work: (item: T, ha
   await Promise.all(Array.from({ length: Math.min(hands, items.length) }, async (_, hand) => { for (let next = waiting.shift(); next; next = waiting.shift()) await work(next, hand); }));
 }
 
-// 2. The run: open the photo, open Ask, type, Enter, take the first offer, Keep.
-
 interface Outcome { readonly id: string; end: 'kept' | 'asks to send' | 'no picture' | 'error'; seconds: number | null; keptAt: number | null; presses: string[]; taps?: string[]; questions: string[]; said: string; trail: { readonly at: number; readonly shows: string }[]; load: number; note?: string }
 interface Offer { readonly at: number; readonly name: string; readonly sends: boolean; readonly starter: boolean }
 interface Seen { readonly keep: boolean; readonly busy: boolean; readonly said: string; readonly question: string; readonly offers: Offer[] }
 
-/** Names that are not an offer: the box's own controls, and what does nothing to the photo. */
 const NO_OFFER = 'Write a Reply|Clear Steps|Back to .*|Earlier.*|Copy.*|Ask Again.*|Ideas|Add Image|Brush|Clear|Close.*|.*No change|More Options|More Ideas|Discard|Before|After|Keep|Edit Words|Edges|Undo|Cancel.*|Not Now|Stop|Send|Set It Aside|Engine .*|Request .*|.*Panels|Try Again|Show .*|Hide .*|Draft Steps|\\\\d.*';
 
-/** What a person sees of Ask at this moment. */
 const look = (page: Page, none: string, words: string): Promise<Seen> => page.evaluate(({ names, sent }) => {
   const seen = (element: Element) => { const box = element.getBoundingClientRect(); return box.width > 0 && box.height > 0 && getComputedStyle(element).visibility !== 'hidden'; };
   const flat = (text: string | null | undefined) => (text ?? '').replace(/\s+/gu, ' ').trim(), nameOf = (button: HTMLElement) => flat(button.innerText || button.ariaLabel), not = new RegExp(`^(?:${names})$`, 'u');
@@ -115,24 +97,20 @@ const look = (page: Page, none: string, words: string): Promise<Seen> => page.ev
 
 const blankPage = async (page: Page): Promise<void> => {
   await page.goto(new URL('icon-192.png', url).href);
-  // Every wish is somebody's first: only the model files and the loaded program stay.
   await page.evaluate(async yes => { localStorage.clear(); sessionStorage.clear(); for (const key of yes) localStorage.setItem(key, '1'); for (const { name } of await indexedDB.databases()) if (name) await new Promise(done => { const gone = indexedDB.deleteDatabase(name); gone.onsuccess = gone.onerror = gone.onblocked = done; }); }, MODELS ? ['gimpshop.objectFinderAllowed.v1', 'gimpshop.largeFillAllowed.v1'] : []);
 };
-/** Where the app keeps its model files (`objectSegmentationRuntime.ts`), and where this Mac has them already. */
 const MODEL_CACHE = 'gimpshop-local-models-v1';
 const localModelFiles = (): readonly { readonly url: string; readonly file: string }[] => {
   const { encoder, decoder, promptConst } = PROMPT_OBJECT_MODEL.files, last = (address: string) => address.split('/').at(-1)!;
   return [{ url: SALIENT_OBJECT_MODEL.url, file: join(homedir(), '.cache/gimpshop/models', SALIENT_OBJECT_MODEL.fileName) },
     ...[encoder, decoder, promptConst].map(part => ({ url: part.url, file: join(homedir(), '.gimpshop-tools/models/sam2-tiny', last(part.url)) }))];
 };
-/** The app's own model files, handed to the window as files: no download, and far faster than through a route. */
 async function giveModels(page: Page): Promise<void> {
   await blankPage(page);
   await page.evaluate(() => { document.body.append(Object.assign(document.createElement('input'), { type: 'file', multiple: true })); });
   await page.locator('input').setInputFiles(localModelFiles().map(({ file }) => file));
   await page.evaluate(async ({ cache, urls }) => { const kept = await caches.open(cache), files = [...document.querySelector('input')!.files!]; for (const [i, address] of urls.entries()) await kept.put(address, new Response(files[i], { headers: { 'content-type': 'application/octet-stream' } })); }, { cache: MODEL_CACHE, urls: localModelFiles().map(({ url: address }) => address) });
 }
-/** The open photo as the app shows it, as a JPEG at its own size (at most 3000 pixels long). */
 async function picture(page: Page): Promise<Buffer> {
   return Buffer.from(await page.evaluate(async () => {
     const { width, height, rgba } = window.__gimpshopDriver!.photoPixels!(3000)!, canvas = new OffscreenCanvas(width, height), data = new Uint8ClampedArray(width * height * 4), text = atob(rgba);
@@ -167,7 +145,6 @@ async function runWish(page: Page, one: Wish): Promise<Outcome> {
     if (now.question && result.questions.at(-1) !== now.question) result.questions.push(now.question);
     result.said = now.said || result.said;
     const quiet = Date.now() - quietSince;
-    // "Where is the marble? Tap it.": a person taps it, and once more where the first tap missed.
     const tap = page.locator('[data-ask-tap]:is([data-ask-tap="aim"], [data-ask-tap="unclear"])');
     if (!now.busy && quiet > 900 && await tap.count() > 0) {
       const asks = (await tap.first().innerText()).split('\n')[0]!, again = /^(?:I can’t tell|That didn’t work)/u.test(asks);
@@ -212,7 +189,6 @@ async function runWish(page: Page, one: Wish): Promise<Outcome> {
 }
 
 const browserWith = () => chromium.launch(headlessLaunchOptions({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] }));
-/** A window with a profile of its own. All but the app's own server goes to a proxy that is not there, sockets and other ports of this Mac too; blocking request by request would switch the cache off. It reaches the app's own server and nothing else. The profile with the models is written once and cloned, which costs no disk. */
 async function windowOf(hand: number): Promise<Page> {
   const own = new URL(url), first = join(out, 'work/profile'), mine = join(out, `work/profile-${hand.toString()}`);
   const launch = async (folder: string) => {
@@ -226,7 +202,6 @@ async function windowOf(hand: number): Promise<Page> {
     await page.waitForFunction(() => window.__gimpshopDriver?.ready !== undefined, undefined, { timeout: 240_000 });
     await page.evaluate(() => window.__gimpshopDriver!.ready!({ timeoutMs: 120_000 }));
     if (MODELS) {
-      // The large fill, read from this Mac and kept the way the app keeps it (`largeFill.worker.ts`).
       await page.evaluate(() => { document.body.append(Object.assign(document.createElement('input'), { type: 'file', id: 'large-fill' })); });
       await page.locator('#large-fill').setInputFiles(join(homedir(), '.gimpshop-tools/models/big-lama/big-lama.safetensors'));
       await page.evaluate(`(async () => {
@@ -240,8 +215,6 @@ async function windowOf(hand: number): Promise<Page> {
   if (!existsSync(mine)) execFileSync('/bin/cp', ['-cR', first, mine]);
   return launch(mine);
 }
-
-// 3. Before and after beside each other, one page for each wish.
 
 const picturesOf = (file: string): string => `data:image/${file.endsWith('png') ? 'png' : 'jpeg'};base64,${readFileSync(file).toString('base64')}`;
 const plain = (text: string): string => text.replace(/[&<>]/gu, letter => `&#${letter.charCodeAt(0).toString()};`);
@@ -281,7 +254,6 @@ try {
       }
       results.set(one.id, result);
       save('results.json', wishes.flatMap(({ id }) => results.get(id) ?? []));
-      // A window that has read ten photos holds gigabytes; the next wish gets a fresh one.
       const read = (count.get(key) ?? 0) + 1; count.set(key, read);
       if (result.end === 'error' || read % 10 === 0) { await page.context().close().catch(() => undefined); windows.delete(key); }
       console.log(`${one.id} (${((Date.now() - began) / 1000).toFixed(0)} s in all) ${result.end} ${String(result.seconds)} s ${result.presses.join(' > ')} :: ${result.note ?? result.said.slice(0, 160)}`);
@@ -294,7 +266,6 @@ try {
   }
 } finally { await (shared as Browser | null)?.close(); }
 
-// 4. The table, once a person has looked: verdict.json is { "f01": { "verdict": "right", "link": "", "kind": "light" }, … }.
 if (existsSync(join(out, 'verdict.json'))) {
   const verdicts = load<Record<string, { verdict: 'right' | 'half' | 'wrong' | 'nothing'; link?: string; kind: string }>>('verdict.json'), of = Object.values(verdicts), names = ['right', 'half', 'wrong', 'nothing'] as const;
   const row = (name: string, some: typeof of) => console.log(name.padEnd(34) + names.map(which => String(some.filter(({ verdict }) => verdict === which).length).padStart(9)).join(''));

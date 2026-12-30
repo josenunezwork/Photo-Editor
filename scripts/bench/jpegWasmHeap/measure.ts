@@ -1,14 +1,4 @@
-/**
- * The mozjpeg WASM decoder's heap and process memory across a run of mixed 12 MP / 64 MP JPEGs (synthetic, encoded
- * here). Arms: "keep" keeps one instance for the process and copies every frame (before desk-wasmheap); "copy" drops
- * the instance after a decode above JPEG_WASM_RESET_PIXELS and copies every frame (before desk-decodeview); "view"
- * drops it and returns every frame over the glue's buffer without a second copy (today's default; large frames only
- * before desk-decodeinto). Each arm and run length runs in its own child process, so peak RSS is that
- * run's own. Reports the WASM heap and RSS after the run (after a forced GC), peak RSS, and per-decode ms for 12 MP and
- * 64 MP files; the whole matrix repeats --runs times and the medians are printed.
- * Run: npx vite-node scripts/bench/jpegWasmHeap/measure.ts [--runs 3] [--arms keep,copy,view] [--cache <dir>] [--out <file.json>]
- * Inputs are synthetic only; a path containing "holdout" or "heldout" is refused.
- */
+// Usage: npx vite-node scripts/bench/jpegWasmHeap/measure.ts [--runs 3] [--arms keep,copy,view] [--cache <dir>] [--out <file.json>]
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -50,16 +40,11 @@ function refuseHeldOut(path: string): string {
   return path;
 }
 
-/**
- * The decode orders: "mixed" is a 64 MP file first and every fourth file after it, 12 MP otherwise; "12", "24" and "36"
- * repeat one size (36 MP is above the reset threshold, so it re-instantiates on every file: the worst case for speed).
- */
 type Mix = 'mixed' | '12' | '24' | '36';
 function sequence(length: number, mix: Mix): Size[] {
   return Array.from({ length }, (_, i) => (mix === 'mixed' ? (i % 4 === 0 ? '64' : '12') : mix));
 }
 
-/** Gradients, hard edges and a little noise, so the file is photo-sized rather than a flat block. */
 async function syntheticJpeg(size: Size, cache: string): Promise<Uint8Array> {
   const path = join(cache, `synthetic-${size}mp.jpg`);
   if (existsSync(path)) return new Uint8Array(readFileSync(path));
@@ -105,7 +90,6 @@ async function child(arm: Arm, mix: Mix, length: number, cache: string): Promise
     const elapsed = performance.now() - start;
     if (out.backend !== 'wasm') throw new Error('the WASM decoder did not run');
     (ms[size] ??= []).push(elapsed);
-    // The CLI and Method pipelines await I/O between photos; no forced GC here, so peak RSS is what V8 does by itself.
     await new Promise((done) => setImmediate(done));
   }
   gc();
@@ -159,8 +143,6 @@ async function parent(): Promise<void> {
           await new Promise((done) => setTimeout(done, 15_000));
           load = loadavg()[0]!;
         }
-        // The child is this script again under vite-node (which rewrites argv to [node, script]); its case travels in the
-        // environment. One process per case, so peak RSS is that case's own.
         const env = { ...process.env, JPEG_WASM_HEAP_CHILD: JSON.stringify({ arm, mix: c.mix, length: c.length, cache }) };
         const proc = spawnSync(process.argv[0]!, [...process.execArgv, VITE_NODE, fileURLToPath(import.meta.url)], { encoding: 'utf8', maxBuffer: 64 * MB, env });
         const line = proc.stdout.split('\n').find((l) => l.startsWith('RESULT '));

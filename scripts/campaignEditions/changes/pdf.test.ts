@@ -38,7 +38,6 @@ describe('narrow PDF date comparison', () => {
 describe('integration', () => {
   const release = process.env.CAMPAIGN_CHANGES_VERIFIED_RELEASE;
 
-  // Opt-in replay consumes an already approved release; it never mints an approval or rerenders it.
   describe.skipIf(!release)('real core verifier integration', () => {
     it('replays a no-op with production admission and rejects copied source ZIP tampering', async () => {
       expect(release && isAbsolute(release)).toBe(true);

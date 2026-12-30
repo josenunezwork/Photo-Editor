@@ -5,16 +5,11 @@ import { parse } from 'node:path';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 
 const LINEAR = Float64Array.from({ length: 256 }, (_, i) => srgbToLinearChannel(i / 255));
-/** Below this alpha the unmixed color is mostly noise, so it leans on the nearest solid product pixel. */
 const LOW_ALPHA = 0.25;
 
-/** The mask file for one photo, or why none can be chosen. */
 export interface MaskChoice { readonly name: string | null; readonly conflict?: string }
 
-/**
- * Finds each photo's mask by name in the folder listing. Asking the disk instead would let `Mug.jpg` take the mask of
- * `mug.png` where names ignore case, and output stems (`a b` and `a_b` both give `a_b`) would cross the same way.
- */
+// Match mask names from the folder listing, not disk probes, so case-insensitive filesystems never match Mug.jpg to mug.png.
 export function chooseMasks(photos: ReadonlyMap<string, string>, listing: readonly string[]): Map<string, MaskChoice> {
   const names = new Map([...photos.keys()].map(file => [file, parse(file).name]));
   const claims = new Map<string, string[]>(), out = new Map<string, MaskChoice>();
@@ -37,11 +32,9 @@ export function chooseMasks(photos: ReadonlyMap<string, string>, listing: readon
 
 export interface SuppliedCutout {
   readonly alpha: Float32Array;
-  /** RGB. A pixel the mask marks fully (255) keeps the photo's bytes. */
   readonly foreground: Uint8Array;
 }
 
-/** Gaussian-like (two box passes) softening of the mask edge, `px` source pixels wide. */
 function feathered(mask: Uint8Array, width: number, height: number, px: number): Float32Array {
   let plane = Float32Array.from(mask, value => value / 255);
   for (let pass = 0; pass < 2; pass++) for (const [count, length, step, stride] of [[height, width, 1, width], [width, height, width, 1]] as const) {
@@ -59,7 +52,6 @@ function feathered(mask: Uint8Array, width: number, height: number, px: number):
   return plane.map(value => value > 1 - 1e-4 ? 1 : value < 1e-4 ? 0 : value);
 }
 
-/** For each pixel, the index of a near pixel where `known` holds (two chamfer passes), or -1. */
 function nearestKnown(known: (index: number) => boolean, width: number, height: number): Int32Array {
   const n = width * height, near = new Int32Array(n).fill(-1), distance = new Float64Array(n).fill(Infinity);
   for (let i = 0; i < n; i++) if (known(i)) { near[i] = i; distance[i] = 0; }
@@ -97,8 +89,6 @@ export function suppliedCutout(rgba: Uint8Array, mask: Uint8Array, width: number
     const a = alpha[i]!;
     if (a <= 0 || a >= 1 || backdrop[i]! < 0) continue;
     const solid = product[i]!;
-    // A photo's own edge is blurred, so a mask often claims a little more product than the pixel holds and the rest of
-    // the old backdrop would stay as a gray rim. Next to solid product the color therefore comes mostly from there.
     const beside = solid >= 0 && (i % width - solid % width) ** 2 + (Math.floor(i / width) - Math.floor(solid / width)) ** 2 <= 5;
     const lean = solid < 0 ? 0 : beside ? 1 - a * a : Math.max(0, 1 - a / LOW_ALPHA);
     for (let c = 0; c < 3; c++) {

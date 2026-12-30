@@ -61,29 +61,15 @@ describe('provider-neutral admitted model contract', () => {
     const logo = prepareGeneralImageModelContract({ ...attached, goal: 'Replace the old logo with the attached artwork.' }, true);
     const protectGuidance = ` ${COPY.protectNounGuidance}`;
     expect(logo.instructions.endsWith(protectGuidance)).toBe(true);
-    // tl5-vocabtraps: the logo copy pairs box:null with contain only, since corner-inset takes no box.
-    // tl4-surfacestats cut "in one turn" and "(no GoalSpec or checklists)" from the plan copy to pay for the surface-facts hint.
-    // q4-reframepad: the crop hint pads with the backdrop when the whole subject must stay, instead of refusing by default.
-    // ag-partialdecline added PARTIAL_DECLINE_HINT to the plan copy; without it the copy is unchanged.
-    // cx-mb-eng-dropped added GOAL_COVERAGE_HINT right after it, the same way.
-    // cx-mb-textoverlay: the local-removal hint names the overlay-strokes query for lettering printed over a product.
     expect(logo.instructions).toContain(PARTIAL_DECLINE_HINT);
     expect(createHash('sha256').update(logo.instructions.slice(0, -protectGuidance.length).replace(PARTIAL_DECLINE_HINT + GOAL_COVERAGE_HINT, '')).digest('hex'))
       .toBe('60d6e57c35d665c66c3c482ae537b9e6f47c384ad692512884ed3939294fc041');
-    // tl10-defshoist: plan turns share part refs, rects and rgb under $defs; the schema accepts the same values.
-    // tl10-offertrim: blend left the patch layer schema.
-    // tl11-personselgate: this scene has no hasUserMask, so the person-selection query left the query menu.
-    // ag-partialdecline: the plan's optional `declined` list is pinned in layerProgramDeclined.test.ts; without it the schema is unchanged.
     const declinedSchema = JSON.stringify({ declined: (match.schema as { properties: { proposal: { anyOf: { properties: Record<string, unknown> }[] } } })
       .properties.proposal.anyOf[0]!.properties.declined });
-    // cx-mb-eng-dropped: the optional `coverage` list sits beside it, +217 B.
     const coverageSchema = JSON.stringify({ coverage: (match.schema as { properties: { proposal: { anyOf: { properties: Record<string, unknown> }[] } } })
       .properties.proposal.anyOf[0]!.properties.coverage });
     const withoutDeclined = JSON.stringify(match.schema).replace(`,${declinedSchema.slice(1, -1)}`, '').replace(`,${coverageSchema.slice(1, -1)}`, '');
     expect(withoutDeclined.length).toBe(JSON.stringify(match.schema).length - declinedSchema.length - coverageSchema.length + 2);
-    // ag-mirrorplan: both frame reframes gained the optional mirror and keepReadable keys, pinned in
-    // layerProgramContract.mirrorPlan.test.ts; without them the schema is unchanged.
-    // cx-mb-textoverlay: the plan schema gained the overlay-strokes query variant.
     let mirrorFrames = 0;
     const withoutMirror = JSON.stringify(JSON.parse(withoutDeclined, (_key, value: unknown) => {
       if (!value || typeof value !== 'object' || !('mirror' in value) || !('keepReadable' in value)) return value;
@@ -93,15 +79,6 @@ describe('provider-neutral admitted model contract', () => {
     }));
     expect(mirrorFrames).toBe(2);
     expect(createHash('sha256').update(withoutMirror).digest('hex')).toBe('94ef1ec82327721fd4c77d4a543a90f056ecdc63888deb4148be867b24a617b8');
-    // repair-compression and repair-glare left the schema (no compression or glare wording), as they had already left the menu.
-    // tl2-harmonizewire: adjust-tone-colour left the patch menu (adjust nodes keep it editable), -582 B.
-    // tl5-vocabtraps: capability-mask left the query menu (-182 B) and corner-inset became its own logo variant (+148 B).
-    // tl10-defshoist: shared part refs, rects and rgb, -2847 B.
-    // tl10-offertrim (2026-12-08): blend left the patch layer schema, -347 B.
-    // tl11-personselgate (2026-12-08): person-selection left the unmarked query menu, -177 B.
-    // ag-partialdecline (2026-12-11): the plan's optional declined list, +332 B.
-    // ag-mirrorplan (2026-12-11): mirror and keepReadable on the two frame reframes, +392 B each.
-    // cx-mb-textoverlay (2026-12-18): the overlay-strokes query variant, +172 B.
     expect(Buffer.byteLength(JSON.stringify(match.schema))).toBe(8654 + 332 + 2 * 392 + 172 + 217);
     expect(match.instructions).toContain('artwork to place or a look or framing to match');
     expect(match.instructions).not.toContain('Place it with a patch whose source is {asset:"logo"}');
@@ -456,8 +433,6 @@ function isNativeSchema(value: unknown): boolean {
 
 describe('native adjustment continuation planner boundary', () => {
   it('emits no schema keyword the provider’s strict format refuses, with or without native steps and regions', () => {
-    // A live run found `uniqueItems` in the native-adjustment branch: the provider answered HTTP 400 to every turn
-    // that carried it, which is every app-side turn once a region exists.
     const refused = new Set(['uniqueItems']);
     const offenders: string[] = [];
     const walk = (value: unknown, path: string): void => {
@@ -766,7 +741,6 @@ describe('negotiated localized critic evidence', () => {
     expect(validateGeneralImageModelProposal(qualityProposal([sheetFinding], sheet), { ...downRequest, qualityEvidence: sheet })).toMatchObject({ verdict: 'uncertain', qualityEvidence: { findings: [sheetFinding] } });
     const incidentalSheetFinding = { ...sheetFinding, viewIds: ['sheet-0', 'sheet-1'], confidence: 'low' as const };
     expect(validateGeneralImageModelProposal(qualityProposal([incidentalSheetFinding], withSheet), { ...qualityRequest, qualityEvidence: withSheet, previews: [...qualityPreviews, ...downRequest.previews] })).toMatchObject({ verdict: 'accept', metRequirementIds: ['req-1'], qualityEvidence: { findings: [incidentalSheetFinding] } });
-    // An advisory finding that overstates sheet-triage evidence is dropped; the review itself survives.
     expect(validateGeneralImageModelProposal(qualityProposal([seam], sheet), { ...downRequest, qualityEvidence: sheet })).toMatchObject({ qualityEvidence: { findings: [] } });
   });
 
@@ -777,9 +751,7 @@ describe('negotiated localized critic evidence', () => {
       ...crops.flatMap(crop => ['source', 'candidate'].map(assetId => ({ assetId, role: assetId as 'source' | 'candidate', width: crop.width, height: crop.height, crop: { ...crop, sourceWidth: side, sourceHeight: side }, dataUrl: 'data:image/png;base64,cHJldmlldw==' })))];
     const context: GeneralImageQualityReviewContext = { ...qualityContext, sourceWidth: side, sourceHeight: side, views: previews.map((preview, previewIndex) => ({ viewId: `view-${previewIndex}`, previewIndex, assetId: preview.assetId, role: preview.role, kind: previewIndex < 2 ? 'individual-full' : 'native-detail', width: preview.width, height: preview.height, sourceRect: previewIndex < 2 ? { x: 0, y: 0, width: side, height: side } : crops[(previewIndex - 2) >> 1]!, scale: previewIndex < 2 ? 'downsampled' : 'native', previewSha256: 'd'.repeat(64) })) };
     const sideRequest: GeneralImageModelRequest = { ...qualityRequest, assets: [{ ...qualityRequest.assets[0]!, width: side, height: side }], previews, qualityEvidence: context };
-    // s03: three-decimal edges end 0.18 px below the crop, inside the 0.25 px cap but outside the four-decimal slack.
     const roundedEdge = { ...seam, viewIds: ['view-2', 'view-3'], bbox: { x: 0.021, y: 0.397, width: 0.229, height: 0.313 }, origin: 'intentional-or-valid' as const, disposition: 'nonissue' as const, severity: 'none' as const, suggestedIntervention: 'none' as const };
-    // s02: the box starts 7 px above the cited crop.
     const overshoot = { ...roundedEdge, viewIds: ['view-4', 'view-5'], bbox: { x: 0.4625, y: 0.2066, width: 0.2642, height: 0.4385 } };
     const disjoint = { ...roundedEdge, viewIds: ['view-2', 'view-3'], bbox: { x: 0.8, y: 0.05, width: 0.1, height: 0.1 } };
     const result = validateGeneralImageModelProposal(qualityProposal([roundedEdge, overshoot, disjoint], context), sideRequest);
@@ -809,7 +781,6 @@ describe('negotiated localized critic evidence', () => {
     expect(() => validateGeneralImageModelProposal({ proposal: { ...wrong.proposal, sourceComparison: { ...wrong.proposal.sourceComparison, localizedEvidence: { ...wrong.proposal.sourceComparison.localizedEvidence, viewSetDigest: 'e'.repeat(64) } } } }, qualityRequest)).toThrow();
     const crop = { ...qualityContext, views: qualityContext.views.map(view => ({ ...view, kind: 'native-detail' as const, width: 10, height: 10, sourceRect: { x: 10, y: 10, width: 10, height: 10 } })) };
     const crops = qualityPreviews.map(preview => ({ ...preview, width: 10, height: 10, crop: { x: 10, y: 10, width: 10, height: 10, sourceWidth: 100, sourceHeight: 100 } }));
-    // A box overlapping the cited crop is clamped to it; a disjoint box is dropped. Neither discards the review (crop-only coverage stays uncertain).
     expect(validateGeneralImageModelProposal(qualityProposal([seam], crop), { ...qualityRequest, qualityEvidence: crop, previews: crops })).toMatchObject({ kind: 'critique', verdict: 'uncertain', qualityEvidence: { findings: [{ ...seam, bbox: { x: 0.1, y: 0.1, width: 0.1, height: 0.1 } }] } });
     expect(validateGeneralImageModelProposal(qualityProposal([{ ...seam, bbox: { x: 0.5, y: 0.5, width: 0.2, height: 0.2 } }], crop), { ...qualityRequest, qualityEvidence: crop, previews: crops })).toMatchObject({ kind: 'critique', verdict: 'uncertain', qualityEvidence: { findings: [] } });
     expect(() => prepareGeneralImageModelContract({ ...qualityRequest, qualityEvidence: { ...qualityContext, taskId: 'other-task' } })).toThrow();
@@ -900,15 +871,12 @@ describe('negotiated localized critic evidence', () => {
       ],
     });
     expect(modelText(contract)).toContain('partialApplicationReview contains advisory worker-measured enclosed unchanged islands');
-    // The count is a validator rule, not a per-capture schema value, so the critic schema stays cache-stable.
     expect(JSON.stringify(contract.schema)).not.toContain('"minItems":2,"maxItems":12');
 
-    // Fewer findings than surfaced locations is a repairable invalid proposal; one finding that misses a surfaced box is not established
     expect(() => validateGeneralImageModelProposal(qualityProposal([]), partialRequest)).toThrow(expect.objectContaining({ reason: 'invalid-proposal', detail: expect.stringContaining('2 surfaced partial-application findings') }));
     expect(() => validateGeneralImageModelProposal(qualityProposal([seam]), partialRequest)).toThrow(expect.objectContaining({ reason: 'invalid-proposal' }));
     expect(validateGeneralImageModelProposal(qualityProposal([seam, seam]), partialRequest)).toMatchObject({ verdict: 'uncertain', uncertainReason: 'insufficient-evidence', metRequirementIds: [] });
 
-    // Addressing both surfaced locations as defects with revise is accepted
     const islandFinding: GeneralImageQualityFinding = {
       ...seam,
       bbox: { x: 0.12, y: 0.14, width: 0.1, height: 0.1 },
@@ -928,7 +896,6 @@ describe('negotiated localized critic evidence', () => {
       qualityEvidence: { findings: [islandFinding, fringeFinding] },
     });
 
-    // Advisory: addressing surfaced locations as nonissues when they are valid source features is also permitted
     const validIsland: GeneralImageQualityFinding = {
       ...islandFinding,
       origin: 'intentional-or-valid',
@@ -1111,14 +1078,11 @@ describe('modelContract.layerProgram', () => {
       const repair = projectAgyRequest(makeRequest({ mode: 'repair', scene, refusedRungs: [] }, { previews: [] }));
       expect(repair.systemAppend).toBe(plan.systemAppend);
       expect(repair.promptBlocks[0]).toEqual(plan.promptBlocks[0]);
-      // A repair keeps the plan's layer and part-ref definitions; both mattes name part refs from $defs, and the repair's
-      // offers the inner ring.
       const repairDefs = JSON.parse(repair.schemaText).$defs, planDefs = JSON.parse(plan.schemaText).$defs;
       expect(repairDefs.layer).toEqual(planDefs.layer);
       expect(repairDefs.ref).toEqual(planDefs.ref);
       expect(planDefs.matte.anyOf[0]).toEqual({ $ref: '#/$defs/ref' });
       expect(JSON.stringify(repairDefs.matte)).toContain('"px":{"anyOf":[{"type":"integer","minimum":-64,"maximum":-1}');
-      // Instructions go before the per-task metadata so the shared prefix runs through them (es-planprompt).
       expect(repair.promptBlocks[3]).toMatchObject({ text: repair.stableMetadata });
       expect(repair.promptBlocks[2]).toMatchObject({ text: expect.stringContaining('Copy targetLayerId from repair.targetLayerId.') });
     });
@@ -1194,11 +1158,9 @@ describe('modelContract.layerProgram', () => {
       const prepared = prepareGeneralImageModelContract(req);
       expect(prepared.instructions).toContain('LayerProgram');
       expect(prepared.previews).toHaveLength(1);
-      // Must project cleanly through agyCliProtocol (enforces <= 65,536 byte schema limit).
       const projected = projectAgyRequest(req);
       expect(projected.imageCount).toBe(1);
       expect(Buffer.byteLength(projected.schemaText)).toBeLessThan(48_000);
-      // Stateless enforcement: never reuse a warm append-only ACP session for LayerProgram turns.
       expect(resolveAgySessionKey(req, 'gemini-4-neon-low', 'low', projected.systemAppend)).toBeNull();
     });
 

@@ -1,31 +1,20 @@
-/** What an eye finds wrong where something was taken out, each fault by a measure of its own. */
 import type { HandPhoto } from '@/lib/hand/snapPath';
 import type { Box } from './removeScene';
 
 export interface Faults {
-  /** A patch of the wrong brightness or color, in levels beyond what the ground itself varies by. */
   readonly light: number;
-  /** The same in its worst small place: a leftover piece of something. */
   readonly scrap: number;
-  /** The same outside the marked area: a shadow or rim left behind. */
   readonly left: number;
-  /** The share of long edges running into the hole that do not go on in it. */
   readonly broken: number;
-  /** Long edges in the hole that were never there, in lengths of the hole. */
   readonly invented: number;
-  /** A step along the hole's border, in levels. */
   readonly seam: number;
-  /** Fine texture against that of the true ground, in doublings: below zero is blurred. */
   readonly texture: number;
-  /** The share of the hole made of pieces that show three times or more. */
   readonly repeated: number;
-  /** Share of the photo (in percent) in the largest patch outside the mark that moved more than 12 levels. */
   readonly outside: number;
 }
 
 interface Plane { readonly w: number; readonly h: number; readonly data: Float32Array }
 
-/** Light and two colors of a part of the photo, `f` pixels to one. */
 function planes(photo: HandPhoto, { x0, y0, x1, y1 }: Box, f: number): Plane[] {
   const w = Math.floor((x1 - x0) / f), h = Math.floor((y1 - y0) / f), out = [0, 1, 2].map(() => ({ w, h, data: new Float32Array(w * h) }));
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
@@ -37,7 +26,6 @@ function planes(photo: HandPhoto, { x0, y0, x1, y1 }: Box, f: number): Plane[] {
   return out;
 }
 
-/** Three box blurs, near enough to a soft round one. */
 function blurred({ w, h, data }: Plane, radius: number): Plane {
   let from = data;
   const r = Math.max(0, Math.round(radius));
@@ -64,7 +52,6 @@ function edges({ w, h, data }: Plane): Edges {
   return { gx, gy, size };
 }
 
-/** Edges that go on for `least` pixels or more, as the ridge of their slope. */
 function longEdges({ gx, gy, size }: Edges, w: number, h: number, strong: number, least: number): Uint8Array {
   const ridge = new Uint8Array(w * h), long = new Uint8Array(w * h);
   for (let y = 2; y < h - 2; y += 1) for (let x = 2; x < w - 2; x += 1) {
@@ -91,7 +78,6 @@ function longEdges({ gx, gy, size }: Edges, w: number, h: number, strong: number
   return long;
 }
 
-/** The share of `marked` pixels inside the hole with no such edge near them in `other`. */
 function missing(marked: Uint8Array, own: Edges, other: Edges, inside: Uint8Array, w: number, h: number, reach: number): { readonly all: number; readonly gone: number } {
   let all = 0, gone = 0;
   for (let p = 0; p < marked.length; p += 1) {
@@ -109,13 +95,11 @@ function missing(marked: Uint8Array, own: Edges, other: Edges, inside: Uint8Arra
   return { all, gone };
 }
 
-/** `hole` is what the person marked, a byte for every pixel of the photo; `box` lies around it. */
 export function faultsOf(truth: HandPhoto, result: HandPhoto, hole: Uint8Array, box: Box, checkOutside = false): Faults {
   const pad = Math.round(16 + 0.3 * Math.max(box.x1 - box.x0, box.y1 - box.y0));
   const view: Box = { x0: Math.max(0, box.x0 - pad), y0: Math.max(0, box.y0 - pad), x1: Math.min(truth.width, box.x1 + pad), y1: Math.min(truth.height, box.y1 + pad) };
   let pixels = 0;
   for (let y = box.y0; y < box.y1; y += 1) for (let x = box.x0; x < box.x1; x += 1) if (hole[y * truth.width + x]) pixels += 1;
-  // A long line is looked at as the whole photo on a screen is.
   const f = Math.max(1, Math.round(Math.sqrt(pixels) / 160), Math.ceil(Math.sqrt((view.x1 - view.x0) * (view.y1 - view.y0) / 1_200_000))), was = planes(truth, view, f), is = planes(result, view, f), { w, h } = was[0]!;
   const inside = new Uint8Array(w * h);
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) inside[y * w + x] = hole[(view.y0 + y * f + (f >> 1)) * truth.width + view.x0 + x * f + (f >> 1)] ? 1 : 0;
@@ -131,11 +115,9 @@ export function faultsOf(truth: HandPhoto, result: HandPhoto, hole: Uint8Array, 
   }
   const varies = at(own, 0.7);
 
-  // Lines: a little softened, so that grain is none.
   const ea = edges(blurred(was[0]!, 1)), eb = edges(blurred(is[0]!, 1)), strong = Math.max(7, 3.5 * at([...ea.size], 0.5)), least = Math.max(10, 0.3 * size);
   const lost = missing(longEdges(ea, w, h, strong, least), ea, eb, inside, w, h, 4), added = missing(longEdges(eb, w, h, strong, least), eb, ea, inside, w, h, 4);
 
-  // The border, a stretch at a time: the mean of what differs in the first pixels inside.
   const cells = new Map<number, number[]>(), wide = 10;
   for (let y = 3; y < h - 3; y += 1) for (let x = 3; x < w - 3; x += 1) {
     const p = y * w + x;
@@ -148,7 +130,6 @@ export function faultsOf(truth: HandPhoto, result: HandPhoto, hole: Uint8Array, 
   const steps: number[] = [];
   for (const cell of cells.values()) if (cell[4]! >= 8) { const n = cell[4]!; steps.push(Math.max(0, Math.hypot(cell[0]! / n, cell[1]! / n, cell[2]! / n) - Math.sqrt(cell[3]! / n) / Math.sqrt(n / 4))); }
 
-  // Texture at full size, in tiles.
   const fine = [planes(truth, box, 1)[0]!, planes(result, box, 1)[0]!].map((plane) => { const smooth = blurred(plane, 1); return plane.data.map((v, p) => v - smooth.data[p]!); });
   const bw = box.x1 - box.x0, tile = Math.max(8, Math.round(Math.sqrt(pixels) / 12)), sharper: number[] = [];
   for (let y = 0; y + tile <= box.y1 - box.y0; y += tile) for (let x = 0; x + tile <= bw; x += tile) {
@@ -167,7 +148,6 @@ export function faultsOf(truth: HandPhoto, result: HandPhoto, hole: Uint8Array, 
   };
 }
 
-/** Largest 8-connected patch outside `hole` whose pixels moved by more than 12 levels, in percent of the photo. */
 function outsidePatchPercent(truth: HandPhoto, result: HandPhoto, hole: Uint8Array): number {
   const { width: w, height: h, data: td } = truth, rd = result.data, total = w * h;
   const moved = new Uint8Array(total);
@@ -204,7 +184,6 @@ function outsidePatchPercent(truth: HandPhoto, result: HandPhoto, hole: Uint8Arr
   return (100 * largest) / total;
 }
 
-/** Pieces with something to see in them that show three times or more in the result, and did not in the truth. */
 function repeatedShare(is: Plane, was: Plane, inside: Uint8Array): number {
   const { w, h } = is, side = 14, step = 7, spread = (data: Float32Array, x: number, y: number): readonly [number, number] => {
     let sum = 0, square = 0, n = 0;

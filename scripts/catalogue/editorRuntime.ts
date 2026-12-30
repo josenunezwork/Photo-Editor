@@ -58,29 +58,16 @@ import { mendOutline } from '@/lib/marketplace/outlineFromPhoto';
 import { solidSourceAlpha } from '@/lib/selection/sourceAlphaCoverage';
 import { cutoutDoubt, flattenStraightAlphaOverColor, isCutoutPhoto, preparePixels, readTransparentBitmap, type PreparePixels } from './sourceAlpha';
 
-/**
- * Options every Prepare render passes to `frameSubjectOnBackground`, as the Method's renders do: a product's body is
- * read as clear glass showing the backdrop only inside backdrop its outline encloses (a mug's handle gap), since Prepare
- * has no glass recognition. Without it an opaque product near its backdrop's colour was repainted as backdrop in blocks.
- * It also turns on the product-body check whose `bodyAltered` `prepareRenderHolds` reads.
- */
+// Keep aligned with Method renders: without glassBodyOnlyWhenRecognised, opaque pale products repaint in blocks.
+// This option also enables the bodyAltered check read by prepareRenderHolds.
 export const PREPARE_FRAME_OPTIONS = { glassBodyOnlyWhenRecognised: true } as const;
 
-/**
- * A Prepare size's render holds: the outline's, then `product-body-altered` when the render changed the product's body, then
- * `background-residual` when it left old backdrop in openings it could not tell from printed faces, and
- * what `mendOutline` could not mend.
- */
 export function prepareRenderHolds(outlineHolds: string[], evidence: { readonly bodyAltered?: boolean; readonly backdropInOpenings?: number;
   readonly outlineHeld?: string | null }): string[] {
   return [...outlineHolds, ...(evidence.bodyAltered ? ['product-body-altered'] : []), ...(evidence.backdropInOpenings ? ['background-residual'] : []),
     ...(evidence.outlineHeld ? [evidence.outlineHeld] : [])];
 }
 
-/**
- * The sides of the photo that cut its product off, by Prepare's own outline. None when that outline took in a lit piece of
- * the backdrop: the piece runs out of the photo, not the product, and the Look that finishes such a photo refuses the outline.
- */
 export function findProductCuts(source: Size & { readonly rgba: Uint8Array }, outline: Uint8Array, sweep: StudioSweepField | null): FrameCut[] | null {
   const cuts = findFrameCuts(source, outline, sweep);
   if (!cuts?.length) return cuts;
@@ -88,13 +75,11 @@ export function findProductCuts(source: Size & { readonly rgba: Uint8Array }, ou
   return outlineHoldsBackdrop(resampleAlphaArea(outline, source.width, source.height, working.width, working.height), working, estimateStudioSweepField(working)) ? [] : cuts;
 }
 
-/** What a person should look at before using a Prepare render. A note never holds the photo and changes no pixel. */
 export function prepareRenderNotes(frameCuts: readonly FrameCut[] | null): string[] {
   return frameCuts?.length
     ? [`product-touches-photo-edge(${frameCuts.map(({ side, share }) => `${side}=${share.toFixed(3)}`).join(',')},limit=${FRAME_CUT_LIMIT})`] : [];
 }
 
-/** The placement of a product with a long shadow to one side, as the Method frames it; undefined leaves the frame as it was. */
 export function prepareShadowPlacement(source: Size, box: Rect, product: Rect, target: RenderSizeSpec, margin: number): LayoutTransform | undefined {
   const canvas = { width: target.width, height: target.height };
   const base = planLayout(box, source, { fill: { min: null, targetMin: 0, targetMax: 1, layoutTarget: 1 - 2 * margin }, exportCanvas: canvas });
@@ -133,7 +118,6 @@ export interface RenderSizeSpec {
   readonly width: number;
   readonly height: number;
   readonly markBox?: Rect | null;
-  /** Receives the size's rgba, canvas alpha (Float32 bytes) and shadow footprint as one body (postRenderedOutput). */
   readonly outputPutUrl: string;
 }
 
@@ -160,11 +144,8 @@ export interface RenderCandidateSizeResult {
   readonly continuation: PresentationFrameContinuation;
   readonly baseline?: BaselineEvidence;
   readonly expectedSubjectCenterY?: number;
-  /** Where the outline belongs when the product alone is centred and its shadow is not. */
   readonly expectedFramingBox?: LayoutTransform['placedBox'];
-  /** Reasons the render itself must not be released, whatever produced them. */
   readonly renderHolds?: readonly string[];
-  /** Reasons a person should look at the render, which can still be released (`prepareRenderNotes`). */
   readonly renderNotes?: readonly string[];
 }
 
@@ -181,7 +162,6 @@ export interface RenderCandidateResponse {
   readonly sourceCutoutNormBbox: Rect | null;
   readonly sourceEnvelope: SourceObjectEnvelope | null;
   readonly renderedSizes: readonly RenderCandidateSizeResult[];
-  /** In-page time spent posting rendered sizes to Node; kept out of `timingsMs` so reports are unchanged. */
   readonly transferMs: number;
   readonly timingsMs: {
     readonly decodeMs: number;
@@ -244,7 +224,6 @@ function closeTexSource(bitmap: TexImageSource): void {
   }
 }
 
-/** JPEG has no alpha channel, so the common photo skips the transparency readback. */
 async function isJpegBlob(blob: Blob): Promise<boolean> {
   const head = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
   return head[0] === 0xff && head[1] === 0xd8;
@@ -279,7 +258,6 @@ async function fetchSourceDocument(
   });
   let openedPixels: PreparePixels | null = opened.pixels && !opened.resized ? opened.pixels : null;
   try {
-    // A bitmap alone says nothing about transparency: read on, its hidden colours would be cut as if they were the photo.
     if (!openedPixels && !await isJpegBlob(blob)) openedPixels = readTransparentBitmap(opened.bitmap, opened.width, opened.height);
     if (openedPixels) {
       openedPixels = preparePixels(openedPixels);
@@ -301,10 +279,6 @@ async function fetchSourceDocument(
   };
 }
 
-/**
- * The analyze step's studio-sweep field and source envelope on one working raster: the field is measured once and
- * handed to the envelope, which would otherwise look it up again on the same bytes.
- */
 export function measureWorkingSweepAndEnvelope(working: { width: number; height: number; data: Uint8Array }): {
   sweep: ReturnType<typeof estimateStudioSweepField>;
   sourceEnvelope: SourceObjectEnvelope | null;
@@ -489,7 +463,6 @@ async function computeWorkingAnalysisForDocument(
     hasSweep: sweep !== null,
     contrast: subjectEv.contrast,
     busyScene,
-    // The selected portrait can carry a face grid even when the wider portrait evidence is weak.
     hasPerson: hasPerson || (cutoutMethod === 'portrait' && hasFace),
   });
 
@@ -578,16 +551,12 @@ export async function analyzeSourceInBrowser(request: AnalyzeSourceRequest): Pro
   }
 }
 
-/** Header naming each part's byte length; editorSession.ts splits the body by it (same literal there). */
+// Must match OUTPUT_PART_LENGTHS_HEADER in editorSession.ts, which splits the body by these byte lengths.
 const OUTPUT_PART_LENGTHS_HEADER = 'x-catalogue-part-lengths';
 
-/**
- * Posts one rendered size's parts as a single Blob body. Chromium uploads an ArrayBuffer body to the loopback
- * origin about 7x slower than a Blob of the same bytes (9 MB per 1000x1000 size: ~210 ms against ~30 ms), and
- * one request beats three. The Blob takes its own copy, so the caller may reuse the views afterwards.
- */
+// Chromium uploads ArrayBuffer bodies to loopback ~7x slower than a Blob (~210 ms vs ~30 ms for 9 MB).
+// Posting all parts in one Blob also copies the views so callers may reuse them.
 async function postRenderedOutput(url: string, parts: readonly ArrayBufferView[]): Promise<void> {
-  // Rendered views are never SharedArrayBuffer-backed, which is all BlobPart's ArrayBuffer typing excludes.
   const body = new Blob(parts as ArrayBufferView<ArrayBuffer>[]);
   const res = await fetch(url, {
     method: 'POST',
@@ -597,7 +566,6 @@ async function postRenderedOutput(url: string, parts: readonly ArrayBufferView[]
   if (!res.ok) throw new Error(`Failed posting binary output (${res.status})`);
 }
 
-/** A mask as large as it stands in the output, for checks that count output pixels. */
 function atScale(mask: Uint8Array, from: Size, scale: number): { alpha: Float32Array; size: Size } {
   const size = { width: Math.max(1, Math.round(from.width * scale)), height: Math.max(1, Math.round(from.height * scale)) };
   return { alpha: Float32Array.from(resampleAlphaArea(mask, from.width, from.height, size.width, size.height), v => v / 255), size };
@@ -677,11 +645,9 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
       fullRgba = compositor.readCompositePixelsSrgb(loaded.document).data;
     }
     compositor.resources.disposeAll();
-    // An outline that took in old backdrop, or left product out, is redrawn where the photo's own edge runs.
     const outline = cached.cutoutMethod === 'none' || cached.cutoutMethod === 'alpha-input' ? null
       : mendOutline({ width, height, rgba: fullRgba }, fullAlpha, backgroundRgb);
     if (outline) fullAlpha = outlineAtFullSize({ width, height, rgba: fullRgba }, outline.mask) ?? outline.mask;
-    // On the photo as it came, before any tone change. A photo with its own transparency is trimmed to its product on purpose.
     const renderNotes = cached.cutoutMethod === 'none' || cached.cutoutMethod === 'alpha-input' ? []
       : prepareRenderNotes(findProductCuts({ width, height, rgba: fullRgba }, fullAlpha, cached.sweep));
 
@@ -751,7 +717,6 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
         resampleAlphaArea(fullAlpha, width, height, working.width, working.height), estimateStudioSweepField(working));
     }
 
-    // The speck check reads only the source outline: computed once, on the first size that needs it.
     let sourceSpeck: boolean | undefined;
     for (const target of request.sizes) {
       const targetSize: Size = { width: target.width, height: target.height };
@@ -865,7 +830,6 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
           path: `candidates/${target.name}`,
           format: 'png',
           presetHash,
-          // The catalogue size is exact, so the canvas is fixed and the full-canvas scale is the scale used.
           canvasChoice: { ...targetSize, reason: 'fixed', fullScale: framed.transform.scale, scale: framed.transform.scale },
           metrics: checked.metrics,
           verdict: checked.verdicts[0]!,

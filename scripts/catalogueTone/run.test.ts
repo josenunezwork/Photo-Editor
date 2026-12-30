@@ -35,7 +35,6 @@ function fakeRenderer(): ToneRenderer {
   };
 }
 
-/** A square product on plain paper, `light` times as bright and with a cast. */
 function shot(product: readonly number[], light = 1, cast: readonly number[] = [1, 1, 1]): Uint8Array {
   const data = new Uint8Array(240 * 240 * 4);
   for (let y = 0; y < 240; y++) for (let x = 0; x < 240; x++) {
@@ -68,7 +67,6 @@ it('evens out a folder without a rules file: corrects the photo that is off and 
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-/** Rows of small dark marks on white paper. */
 function textPage(): Uint8Array {
   const data = new Uint8Array(240 * 240 * 4).fill(255);
   for (let row = 0; row < 8; row++) for (let letter = 0; letter < 16; letter++) for (let y = 0; y < 8; y++) for (let x = 0; x < 6; x++) data.set([20, 20, 20, 255], ((20 + row * 25 + y) * 240 + 20 + letter * 12 + x) * 4);
@@ -79,7 +77,6 @@ it('raises a pale thing only as far as its light parts allow, leaves a page of t
   const root = await mkdtemp(join(tmpdir(), 'catalogue-tone-white-')), input = join(root, 'input'), page = textPage();
   try {
     await mkdir(input);
-    // White china, 246 of 255, on paper that is darker than the others'.
     for (const [name, bytes] of Object.entries({ bag: shot([40, 60, 110]), candle: shot([60, 90, 150]), china: shot([296, 296, 295], 0.83), list: page, mug: shot([90, 140, 80]), shoe: shot([210, 90, 80]) })) await writeFile(join(input, `${name}.png`), bytes);
     const given: unknown[] = [], renderer = fakeRenderer();
     const summary = await runCatalogueTone({ input, out: join(root, 'out'), cohere: true, assumeSrgb: true }, { ...renderer, render: (source, operations, ...rest) => { given.push(...operations); return renderer.render(source, operations, ...rest); } });
@@ -123,7 +120,6 @@ describe('catalogue:tone preflight and --dry-run', () => {
       expect(plan).toMatchObject({
         dryRun: true,
         supportedFormats: ['.png', '.jpg', '.jpeg'],
-        // A run reads the same names it always has: dotfiles with a photo extension included, .dng never listed.
         count: 2,
         files: ['._good.jpg', 'good.png'],
         unsupportedCount: 1,

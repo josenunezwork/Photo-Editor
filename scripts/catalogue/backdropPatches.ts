@@ -3,20 +3,14 @@ import type { DecodedSource } from '../marketplaceBatch/decode';
 import type { PlainSweepAnalysis } from './consistency';
 import { fadeOf, type PaintArea } from './consistencyPaint';
 
-/** Longest side of the grid the backdrop is judged on; keeps the cost flat for large photos. */
 const JUDGE_SIDE = 800;
-/** A backdrop level this much darker than its smooth surface, in linear light, is a shadow when a product stands by it. */
 const SHADOW_DEPTH = 0.09, SHADOW_FOOT = 0.03, SHADOW_RISE = 0.025;
-/** A darker area no shadow explains, deeper than uneven light makes: left for the hold check, not cleared. */
 const UNEXPLAINED = 0.22;
 const PRODUCT_TINT = 0.06, PRODUCT_LIGHT = 1.06, PLAIN_TINT = 0.02, PLAIN_LIGHT = 1.12;
-/** A whole area averages its noise away, so a smaller tint than one cell's already marks it as product. */
 const PATCH_TINT = 0.04;
 
 export interface BackdropMend {
-  /** The three-band analysis matte with the mended areas read as backdrop or shadow. */
   readonly analysisAlpha: Uint8Array;
-  /** The product mask without the mended areas, or null when no mended pixel had been taken for the product. */
   readonly rawSubject: Uint8Array | null;
   readonly patches: number;
   readonly pixels: number;
@@ -36,7 +30,6 @@ const linearOf = (v: number): number => {
   return toLinear[i]! + (toLinear[i + 1]! - toLinear[i]!) * (c - i);
 };
 
-/** Chamfer distance (3 per pixel, capped at 15) to the nearest set pixel. */
 export function chamferDistance(mask: Uint8Array, width: number, height: number, cap = 15): Uint8Array {
   const n = width * height, dist = new Uint8Array(n);
   for (let i = 0; i < n; i++) dist[i] = mask[i] ? 0 : cap;
@@ -67,7 +60,6 @@ export function chamferDistance(mask: Uint8Array, width: number, height: number,
   return dist;
 }
 
-/** Separable box mean, in place; outside the grid counts as zero. */
 function boxBlur(values: Float64Array, w: number, h: number, radius: number, passes: number): Float64Array {
   const size = 2 * radius + 1, row = new Float64Array(w + 1), columns = new Float64Array((h + 1) * w);
   for (let p = 0; p < passes; p++) {
@@ -76,7 +68,6 @@ function boxBlur(values: Float64Array, w: number, h: number, radius: number, pas
       for (let x = 0; x < w; x++) row[x + 1] = row[x]! + values[start + x]!;
       for (let x = 0; x < w; x++) values[start + x] = (row[x + radius + 1 < w ? x + radius + 1 : w]! - row[x > radius ? x - radius : 0]!) / size;
     }
-    // Column sums are kept row by row, so memory is read in order.
     for (let j = 0; j < w * h; j++) columns[j + w] = columns[j]! + values[j]!;
     for (let y = 0; y < h; y++) {
       const start = y * w, below = (y + radius + 1 < h ? y + radius + 1 : h) * w, above = (y > radius ? y - radius : 0) * w;
@@ -86,7 +77,6 @@ function boxBlur(values: Float64Array, w: number, h: number, radius: number, pas
   return values;
 }
 
-/** Local means of `value` over cells of positive weight; `blurred` is that weight after the same blur. */
 function weightedMean(value: (j: number) => number, weight: ArrayLike<number>, blurred: Float64Array, w: number, h: number, radius: number): Float64Array {
   const out = new Float64Array(w * h);
   for (let j = 0; j < out.length; j++) if (weight[j]) out[j] = value(j);
@@ -95,11 +85,9 @@ function weightedMean(value: (j: number) => number, weight: ArrayLike<number>, b
   return out;
 }
 
-/** Fewer strongly contrasting pixels than this, apart from the product, are dust; more are lettering or a small part. */
 export const DETACHED_PART_PIXELS = 40;
 const DETACHED_CONTRAST = 64;
 
-/** Bounds of small parts, which the subject box leaves out, that `transform` would push off the canvas. */
 export function detachedPartsBeyond(source: DecodedSource, sweep: PlainSweepAnalysis, transform: LayoutTransform): { x: number; y: number; width: number; height: number } | null {
   const { rawSubject, closedSubject, borderRgb } = sweep;
   if (!rawSubject || !closedSubject) return null;
@@ -119,7 +107,6 @@ export function detachedPartsBeyond(source: DecodedSource, sweep: PlainSweepAnal
   return count >= DETACHED_PART_PIXELS ? { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 } : null;
 }
 
-/** Strongly contrasting pixels that a cutout matte would erase, away from the matte's own edge. */
 export function erasedDetachedPixels(source: DecodedSource, alpha: Uint8Array, backdrop: readonly number[]): number {
   const { width, height, rgba } = source, n = width * height;
   const near = chamferDistance(alpha, width, height);
@@ -131,7 +118,6 @@ export function erasedDetachedPixels(source: DecodedSource, alpha: Uint8Array, b
   return count;
 }
 
-/** Plain loop: `Uint8Array.from` with a callback walks an iterator and is many times slower at this size. */
 function flags(length: number, test: (j: number) => boolean | number): Uint8Array {
   const out = new Uint8Array(length);
   for (let j = 0; j < length; j++) if (test(j)) out[j] = 1;
@@ -185,22 +171,14 @@ function floodComponents(mask: Uint8Array, w: number, h: number, queue: Int32Arr
   }
 }
 
-/** The backdrop judged again on a grid of `k` × `k` source pixels a cell; every array holds one entry a cell. */
 export interface JudgedBackdrop {
   readonly k: number; readonly w: number; readonly h: number; readonly clearance: number;
   readonly mean: Float64Array; readonly soft: Float64Array; readonly surface: Float64Array; readonly field: Float64Array;
-  /** Steepest step to a neighbor cell, in sRGB steps. */
   readonly grade: Float64Array;
-  /** Reached from the photo's border over smooth steps: bare backdrop and its soft shadows. */
   readonly backdrop: Uint8Array;
   readonly unsure: Uint8Array; readonly pocket: Uint8Array;
 }
 
-/**
- * Finds the backdrop, also where the sweep's coarse field missed it (uneven light, a horizon, a pocket between parts).
- * Growth crosses only smooth steps and never a gap narrower than the clearance, so a pale product joined to the
- * backdrop by a soft edge stays a product. A darker area that stands by the product and falls off from it stays a shadow.
- */
 export function judgeBackdrop(source: DecodedSource, sweep: PlainSweepAnalysis): JudgedBackdrop | null {
   const { width, height, rgba } = source;
   const k = Math.max(1, Math.ceil(Math.max(width, height) / JUDGE_SIDE));
@@ -217,7 +195,6 @@ export function judgeBackdrop(source: DecodedSource, sweep: PlainSweepAnalysis):
     for (let c = 0; c < 3; c++) mean[j * 3 + c]! /= k * k;
     cleanShare[j]! /= k * k;
   }
-  // Slightly blurred copy: gradients and levels read through compression noise.
   const soft = new Float64Array(m * 3), everywhere = new Uint8Array(m).fill(1), everywhereBlurred = boxBlur(new Float64Array(m).fill(1), w, h, 1, 2);
   for (let c = 0; c < 3; c++) {
     const channel = weightedMean(j => mean[j * 3 + c]!, everywhere, everywhereBlurred, w, h, 1);
@@ -257,7 +234,6 @@ export function judgeBackdrop(source: DecodedSource, sweep: PlainSweepAnalysis):
     if (lo >= 0.3 && hi <= 1.12 && hi - lo <= 0.11) open[j] = 1;
   }
   const reach = (j: number): void => { if (open[j] && !backdrop[j]) { backdrop[j] = 1; queue[tail++] = j; } };
-  // Only the frame's own border seeds the growth: the coarse sweep may already have claimed part of a pale product.
   const rim = clearance + 1;
   const seedRim = (): void => {
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if ((x <= rim || y <= rim || x >= w - 1 - rim || y >= h - 1 - rim) && cleanShare[y * w + x] === 1) reach(y * w + x);
@@ -271,7 +247,6 @@ export function judgeBackdrop(source: DecodedSource, sweep: PlainSweepAnalysis):
     }
   };
   spread(reach);
-  // Give back the clearance ring, up to the edge itself.
   const back = (mask: Uint8Array): void => {
     for (let step = 0; step < clearance + 1; step++) {
       const add: number[] = [];
@@ -285,7 +260,6 @@ export function judgeBackdrop(source: DecodedSource, sweep: PlainSweepAnalysis):
   };
   back(backdrop);
 
-  // Robust smooth surface: cells darker than it (shadows) lose their say.
   const stride = Math.max(1, Math.floor(Math.sqrt(m / 12000)));
   const cells: number[] = [];
   for (let y = 0; y < h; y += stride) for (let x = 0; x < w; x += stride) if (backdrop[y * w + x]) cells.push(y * w + x);
@@ -329,8 +303,6 @@ export function judgeBackdrop(source: DecodedSource, sweep: PlainSweepAnalysis):
     depth[j] = 1 - have / Math.max(0.05, want);
   }
 
-  // Growth can enter a pale product through a blurred edge. Uneven light only darkens the backdrop and keeps its
-  // hue, so a brighter or differently tinted area is the product; growth restarts without it.
   const tint = new Float64Array(m * 3), backdropBlurred = boxBlur(new Float64Array(backdrop), w, h, 3, 2);
   for (let c = 0; c < 3; c++) {
     const channel = weightedMean(j => linearOf(soft[j * 3 + c]!) / Math.max(0.05, linearOf(surface[j * 3 + c]!)), backdrop, backdropBlurred, w, h, 3);
@@ -345,7 +317,6 @@ export function judgeBackdrop(source: DecodedSource, sweep: PlainSweepAnalysis):
       lo = Math.min(lo, r); hi = Math.max(hi, r);
     }
     const product = lo < 0.3 || hi - lo > PRODUCT_TINT || lo > (hi - lo <= PLAIN_TINT ? PLAIN_LIGHT : PRODUCT_LIGHT);
-    // The surface now judges every cell, including those the coarse sweep had misread.
     open[j] = product || fromEdge[j]! <= clearance * 3 ? 0 : 1;
     if (known && product) foreign[j] = 1;
   }
@@ -353,7 +324,6 @@ export function judgeBackdrop(source: DecodedSource, sweep: PlainSweepAnalysis):
   seedRim(); spread(reach); back(backdrop);
   for (let j = 0; j < m; j++) if (foreign[j]) backdrop[j] = 0;
 
-  // Shadows: smooth dark areas beside the product, traced out to their faint foot.
   const product = new Uint8Array(m);
   for (let j = 0; j < m; j++) product[j] = backdrop[j] ? 0 : 1;
   const byProduct = chamferDistance(product, w, h, 60);
@@ -372,7 +342,6 @@ export function judgeBackdrop(source: DecodedSource, sweep: PlainSweepAnalysis):
     const pass = (q: number): void => { if (depth[q]! <= v + SHADOW_RISE) offer(q, v); };
     if (x > 0) pass(j - 1); if (x < w - 1) pass(j + 1); if (j >= w) pass(j - w); if (j < m - w) pass(j + w);
   }
-  // A deeper core that the walk could not climb into still belongs to the shadow around it; one that runs off the frame does not.
   const core = flags(m, j => backdrop[j] === 1 && !shadow[j]);
   floodComponents(core, w, h, queue, (cellsOf, count) => {
     for (let s = 0; s < count; s++) { const j = cellsOf[s]!, x = j % w; if (x === 0 || x === w - 1 || j < w || j >= m - w) return; }
@@ -380,7 +349,6 @@ export function judgeBackdrop(source: DecodedSource, sweep: PlainSweepAnalysis):
   });
   for (let j = 0; j < m; j++) if (backdrop[j] && !shadow[j] && depth[j]! > UNEXPLAINED) unsure[j] = 1;
 
-  // Final field: the photo's own backdrop where it is unshadowed, bridged under shadows and products.
   const field = new Float64Array(m * 3);
   const radius = Math.max(2, Math.round(Math.min(w, h) * 0.008));
   const wide = Math.max(6, Math.round(Math.min(w, h) * 0.04));
@@ -395,7 +363,6 @@ export function judgeBackdrop(source: DecodedSource, sweep: PlainSweepAnalysis):
     }
   }
 
-  // Pockets: flat openings inside the product that carry the backdrop's own colour.
   const pocket = new Uint8Array(m), flat = new Uint8Array(m), own = new Uint8Array(m);
   for (let j = 0; j < m; j++) if (!backdrop[j] && !edge[j] && fromEdge[j]! > 3) {
     let lo = Infinity, hi = -Infinity;
@@ -407,8 +374,6 @@ export function judgeBackdrop(source: DecodedSource, sweep: PlainSweepAnalysis):
     let x0 = w, x1 = 0, y0 = h, y1 = 0;
     for (let s = 0; s < count; s++) { const j = cellsOf[s]!, x = j % w, y = (j - x) / w; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
     if (count / ((x1 - x0 + 1) * (y1 - y0 + 1)) > 0.88) return;
-    // Even tone at the backdrop's own level, and a strong step to whatever surrounds it: a pale label or a
-    // glint fails one of these.
     for (let c = 0; c < 3; c++) {
       let sum = 0, square = 0;
       for (let s = 0; s < count; s++) { const j = cellsOf[s]!, r = linearOf(soft[j * 3 + c]!) / Math.max(0.05, linearOf(field[j * 3 + c]!)); sum += r; square += r * r; }
@@ -437,7 +402,6 @@ export function judgeBackdrop(source: DecodedSource, sweep: PlainSweepAnalysis):
   return { k, w, h, clearance, mean, soft, surface, field, grade, backdrop, unsure, pocket };
 }
 
-/** Copies the rim that `paint` fades beside a padded side. */
 function copyRim(source: DecodedSource, from: Uint8Array, to: Uint8Array): void {
   const { width, height } = source, rim = Math.min(fadeOf(source), width, height);
   for (let y = 0; y < height; y++) {
@@ -448,7 +412,6 @@ function copyRim(source: DecodedSource, from: Uint8Array, to: Uint8Array): void 
   }
 }
 
-/** The sweep on the judged grid: it knows the backdrop the first one missed. */
 function secondSweep({ width, height, rgba }: DecodedSource, sweep: PlainSweepAnalysis, { k, w, h, soft, field, backdrop, pocket }: JudgedBackdrop): PlainSweepAnalysis {
   const x0T = new Int32Array(width), x1T = new Int32Array(width), fxT = new Float64Array(width);
   const y0T = new Int32Array(height), y1T = new Int32Array(height), fyT = new Float64Array(height);
@@ -472,11 +435,9 @@ function secondSweep({ width, height, rgba }: DecodedSource, sweep: PlainSweepAn
   return { ...sweep, gw: w, gh: h, grid: field, x0T, x1T, fxT, y0T, y1T, fyT, cleanSweep, sweepShadow, analysisAlpha, dist3: chamferDistance(cleanSweep, width, height) };
 }
 
-/** Paints the backdrop the first sweep missed into `today`. */
 export function mendBackdropPatches(source: DecodedSource, sweep: PlainSweepAnalysis, judged: JudgedBackdrop, today: Uint8Array, paint: PaintSweep, earlier?: MendDraft): BackdropMend | null {
   const { width, height } = source, { k, w, h, clearance, mean, soft, surface, field, backdrop, unsure, pocket } = judged, m = w * h;
   const queue = new Int32Array(m);
-  // Painting again doubles the cost, and most photos hold nothing to mend.
   let promising = 0;
   for (let y = 0; y < h && promising < 12; y++) for (let x = 0; x < w; x++) {
     const j = y * w + x;
@@ -493,7 +454,6 @@ export function mendBackdropPatches(source: DecodedSource, sweep: PlainSweepAnal
   if (earlier) copyRim(source, today, after);
   paint(mended, after, { unlessWhite: true, border: earlier !== undefined });
 
-  // Mend only where a visible patch goes away; every other pixel keeps today's rendering.
   const gain = new Float64Array(m);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const j = y * w + x;
@@ -515,14 +475,12 @@ export function mendBackdropPatches(source: DecodedSource, sweep: PlainSweepAnal
       if (gain[j]! >= 5) visible++; if (gain[j]! >= 9) plain++;
       for (let c = 0; c < 3; c++) hue[c]! += linearOf(soft[j * 3 + c]!) / Math.max(0.05, linearOf(surface[j * 3 + c]!)) / count;
     }
-    // Each area answers for itself: beside a real patch, a faint one may be a white garment or the tail of a shadow.
     if (visible < Math.max(24, m * 0.0003) || plain < 12 || Math.max(...hue) - Math.min(...hue) > PATCH_TINT) return;
     patches++;
     pixels += count * k * k;
     for (let s = 0; s < count; s++) chosen[cellsOf[s]!] = 1;
   });
   if (!patches) return null;
-  // Take in the product's edge beside a patch, then fade out over cells that look the same either way.
   const bounds = chamferDistance(chosen, w, h, 60);
   const analysis = sweep.analysisAlpha.slice(), rawSubject = sweep.rawSubject?.slice();
   let freed = 0;

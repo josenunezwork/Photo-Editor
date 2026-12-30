@@ -126,7 +126,6 @@ describe('Python imports', () => {
     const viaImport = relatedScriptTests({ tests, changed: ['scripts/catalogue/cohortTextModel.py'], root });
     expect(viaImport.selected).toEqual(['scripts/catalogue/cohortText.unit.test.ts']);
     expect(viaImport.reasons.get('scripts/catalogue/cohortText.unit.test.ts')).toBe('references scripts/catalogue/cohortTextModel.py');
-    // A Python file nothing names or imports still runs its folder.
     const orphan = relatedScriptTests({ tests, changed: ['scripts/catalogue/orphan.py'], root });
     expect(orphan.selected).toEqual([...tests].sort());
     expect(orphan.reasons.get('scripts/catalogue/unrelated.test.ts')).toContain('its folder runs');

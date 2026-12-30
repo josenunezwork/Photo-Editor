@@ -32,8 +32,6 @@ async function records(): Promise<void> {
   await writeFile(join(run, 'COMPLETE.json'), json({ version: 1, approval: seal(plan).digest }));
 }
 
-// These fixtures isolate the adapter boundary. The qualification CLI exercises the
-// real catalog reconstruction; no mocked result is used as end-to-end evidence.
 beforeEach(async () => {
   root = await mkdtemp(join(await realpath(tmpdir()), 'catalog-intake-')); run = join(root, 'run');
   for (const directory of ['deliverables', 'evidence/batch', 'evidence/photos', 'evidence/previews']) {

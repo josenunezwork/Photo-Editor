@@ -1,4 +1,3 @@
-/** Recompute the rail witness on frozen catalogue masks before replaying any worker fills. */
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';

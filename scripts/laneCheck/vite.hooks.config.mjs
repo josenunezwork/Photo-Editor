@@ -1,11 +1,8 @@
-// The app's own build plus four read points for the checker. They exist only in the checker's build:
-// nothing here is in the product, and any commit can be built this way without changing its files.
 import { join } from 'node:path';
 import { loadConfigFromFile, mergeConfig } from 'vite';
 
 const source = process.env.LANE_CHECK_SOURCE ?? process.cwd();
 
-/** file, the line to find (null: the end of the file), what to add after it. A moved line stops the build. */
 const HOOKS = [
   ['src/state/editorStore.ts', null, '(globalThis.__laneCheck ??= {}).store = useEditorStore;'],
   ['src/lib/platform/recoveryCheckpointPort.ts', null, '(globalThis.__laneCheck ??= {}).autosave = flushRecoveryCheckpoint;'],

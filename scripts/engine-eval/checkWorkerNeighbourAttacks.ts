@@ -1,4 +1,3 @@
-/** Run the shared matrix against the offline Python worker with npm run engine:guards -- worker. */
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';

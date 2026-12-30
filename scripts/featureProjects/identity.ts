@@ -3,7 +3,6 @@ import { fileURLToPath } from 'node:url';
 import { snapshot, read } from '../productFeatures/io';
 import { sha256, digest } from '../productFeatures/contract';
 
-/** Bind executable companion sources separately from the protected producer's unchanged fingerprint. */
 export async function companionIdentity() {
   const root = dirname(fileURLToPath(import.meta.url));
   const files = (await snapshot(root)).entries.filter(e => !e.directory && e.name.endsWith('.ts') && !e.name.includes('.test.'));

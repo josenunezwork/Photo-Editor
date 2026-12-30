@@ -51,7 +51,6 @@ function supervisedFixture() {
       sent.push(input.requestId);
       if (input.requestId === 'abort') {
         dispatches.emit('in-flight');
-        // The warm child finishes the cancelled request; its reply is stale and must be discarded.
         setTimeout(() => child.stdout.write(JSON.stringify(response(input)) + '\n'), 10);
         return;
       }
@@ -179,7 +178,6 @@ describe('SAM 3.1 native runner lifecycle', () => {
   });
   it('reads a twelve-mask text answer larger than the request bound in one line', async () => {
     const { runner, child } = fixture(); const status = runner.warmup(new AbortController().signal); await turn(); ready(child); await status;
-    // 2048 x 1600: twelve base64 masks make a 52 MB line, past the 48 MiB request bound and under the response bound.
     const width = 2048, height = 1600, rgba = Buffer.alloc(width * height * 4, 7);
     const input: Sam31Request = { version: SAM31_VERSION, requestId: 'sam31_big', source: { width, height, rgbaBase64: rgba.toString('base64'), sha256: createHash('sha256').update(rgba).digest('hex') }, mode: 'text', text: 'bottle' };
     const alpha = Buffer.alloc(width * height); alpha.fill(255, 0, width * 10); const alpha8Base64 = alpha.toString('base64');
@@ -294,8 +292,8 @@ describe('SAM 3.1 native runner lifecycle', () => {
     const next = { ...input, requestId: 'next' };
     const following = runner.segment(next, new AbortController().signal);
     await turn();
-    expect(sent).toHaveLength(1); // the next request waits for the child to finish the cancelled one
-    child.stdout.write(JSON.stringify(response(input)) + '\n'); // stale reply, discarded
+    expect(sent).toHaveLength(1);
+    child.stdout.write(JSON.stringify(response(input)) + '\n');
     await turn();
     expect(sent).toHaveLength(2);
     child.stdout.write(JSON.stringify(response(next)) + '\n');
@@ -321,7 +319,6 @@ describe('SAM 3.1 native runner lifecycle', () => {
     expect(JSON.stringify(sent[1]).length).toBeLessThan(1024);
     expect(sent[1].source).toEqual({ sourceRef: { sha256: first.source.sha256, width: 1, height: 1 } });
     child.stdout.write(JSON.stringify(response(second)) + '\n'); await two;
-    // A cache-miss answer makes the runner resend the pixels once, then the answer arrives normally.
     const third = { ...first, requestId: 'three' }; const three = runner.segment(third, new AbortController().signal); await turn();
     expect(sent[2].source.sourceRef).toBeDefined();
     child.stdout.write(JSON.stringify({ kind: 'cache-miss', sourceSha256: first.source.sha256 }) + '\n'); await turn();

@@ -1,8 +1,3 @@
-/**
- * What `npm run app:walk` reads in the page: the open photo, its History, its drawn pixels, the notices and the controls
- * that can be pressed. Loaded into a dev-server page with `import('/scripts/drive/page/walkProbe.ts')`; nothing under
- * `src/` imports it, so it is in no build. It reads only: the walk itself presses real keys and a real mouse.
- */
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { commandPaletteDisplayTitle } from '@/lib/command/commandPaletteCopy';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -19,10 +14,8 @@ export interface WalkControl {
 }
 
 export interface WalkReading {
-  /** The words of a "stopped working" panel, or null. */
   readonly stopped: string | null;
   readonly errors: readonly { readonly message: string; readonly stack: string | null }[];
-  /** Failure notices on screen now (tone `error`). */
   readonly failures: readonly string[];
   readonly undo: number;
   readonly redo: number;
@@ -30,9 +23,7 @@ export interface WalkReading {
   readonly tabs: number;
   readonly dialog: string | null;
   readonly hub: boolean;
-  /** Changing photos or saving right now. */
   readonly busy: boolean;
-  /** The longest time the page's own clock stood still since the last reading. */
   readonly stoodStillMs: number;
 }
 
@@ -41,16 +32,13 @@ export interface WalkPicture {
   readonly width: number;
   readonly height: number;
   readonly hash: string;
-  /** Any pixel that is not fully see-through. */
   readonly filled: boolean;
-  /** More than one flat colour: a window that shows one is not showing this. */
   readonly varied: boolean;
 }
 
 export interface WalkDifference {
   readonly pixels: number;
   readonly share: number;
-  /** The largest difference in one channel, 0 to 255, colour weighed by how far it shows. */
   readonly largest: number;
 }
 
@@ -68,7 +56,6 @@ export type WalkArea = keyof typeof AREAS;
 const CONTROL = 'button, [role="tab"], [role="slider"], [role="spinbutton"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [role="combobox"], input';
 const SAMPLE_EDGE = 512;
 
-/** A number for each layer list and History: Undo gives a revision number out twice, an object only once, and cut pixels leave the list as it was. */
 const states = new WeakMap<object, number>();
 let lastState = 0;
 function stateOf(value: object): number {
@@ -98,13 +85,11 @@ function nameOf(node: Element): string {
   return (label || node.textContent || '').replace(/\s+/gu, ' ').trim();
 }
 
-/** The dialog on top, or the open menu. A list that belongs to a panel is not in anybody's way. */
 function openDialog(): Element | null {
   const all = [...document.querySelectorAll(`${AREAS.dialog}, ${AREAS.menu}`)].filter((node) => shown(node) && node.getAttribute('aria-hidden') !== 'true' && !node.closest(AREAS.dock));
   return all.at(-1) ?? null;
 }
 
-/** The panel of the dock with this name, by the button in its header; Looks stand inside Adjust. */
 function panel(name: string): Element | null {
   if (name === 'Looks') return document.querySelector(`${AREAS.dock} [data-look-preset-id]`)?.parentElement?.parentElement ?? null;
   const header = [...document.querySelectorAll(`${AREAS.dock} button[aria-label]`)]
@@ -145,14 +130,12 @@ const walk = {
     return report;
   },
 
-  /** What can be pressed in one part of the window; `part` names a panel of the dock. */
   controls(area: WalkArea, part?: string): WalkControl[] {
     const root = area === 'dialog' ? openDialog() : part ? panel(part) : document.querySelector(AREAS[area]);
     if (!root) return [];
     return [...root.querySelectorAll(CONTROL)].map(reach).filter((control) => control !== null);
   },
 
-  /** Scrolls the first control of this name into view, so that `controls` lists it. */
   reveal(area: WalkArea, name: string, part?: string): boolean {
     const root = area === 'dialog' ? openDialog() : part ? panel(part) : document.querySelector(AREAS[area]);
     const node = [...root?.querySelectorAll(CONTROL) ?? []].find((entry) => nameOf(entry) === name);
@@ -166,7 +149,6 @@ const walk = {
       .filter((name) => name !== undefined);
   },
 
-  /** The photos of the open project, on its grid. */
   tiles(): WalkControl[] {
     return [...document.querySelectorAll('[data-project-photo-target]')].map(reach).filter((control) => control !== null);
   },
@@ -181,7 +163,6 @@ const walk = {
     return (list?.listEditorCommands({ limit: 2000, includeDisabled: false }).commands ?? []).map((command) => ({ id: command.id, title: commandPaletteDisplayTitle(command), group: command.group }));
   },
 
-  /** The part of the photo that is on screen, in client pixels. */
   stage(): { x: number; y: number; width: number; height: number; whole: boolean } | null {
     const photo = window.__gimpshopDriver?.photoRect?.();
     const room = document.querySelector(AREAS.view)?.getBoundingClientRect();
@@ -207,7 +188,6 @@ const walk = {
     });
   },
 
-  /** Draws the open photo small and keeps it under `key`. Null while the app cannot draw it. */
   picture(key: string): WalkPicture | null {
     let drawn;
     try {
@@ -234,7 +214,6 @@ const walk = {
     return { key, width, height, hash: hash.toString(16), filled, varied: lightest - darkest > 40 };
   },
 
-  /** The picture once two in a row agree: for a moment after an edit the app still shows a quick preview of it. */
   async steadyPicture(key: string): Promise<WalkPicture | null> {
     let last = walk.picture(key);
     for (let tries = 0; tries < 12; tries += 1) {
@@ -246,7 +225,6 @@ const walk = {
     return last;
   },
 
-  /** How much of two kept pictures differs by more than `tolerance`; null when their shapes differ. */
   difference(a: string, b: string, tolerance: number): WalkDifference | null {
     const one = pictures.get(a);
     const two = pictures.get(b);
@@ -255,7 +233,6 @@ const walk = {
     let largest = 0;
     for (let index = 0; index < one.data.length; index += 4) {
       let most = 0;
-      // A see-through pixel keeps a colour nobody sees, which a save drops: colour counts as far as it shows.
       const [shownOne, shownTwo] = [one.data[index + 3]!, two.data[index + 3]!];
       most = Math.abs(shownOne - shownTwo);
       for (let channel = 0; channel < 3; channel += 1) most = Math.max(most, Math.round(Math.abs(one.data[index + channel]! * shownOne - two.data[index + channel]! * shownTwo) / 255));
@@ -265,7 +242,6 @@ const walk = {
     return { pixels, share: pixels / (one.data.length / 4), largest };
   },
 
-  /** Kept pictures outlive a reload through the walk itself. */
   exportPicture(key: string): { width: number; height: number; data: string } | null {
     const kept = pictures.get(key);
     if (!kept) return null;
@@ -280,13 +256,11 @@ const walk = {
     pictures.clear();
   },
 
-  /** The photo of this project the open tab shows, by its name: a walk's photos have names of their own. */
   projectPhoto(projectId: string): string | null {
     const name = useEditorStore.getState().document?.name;
     const project = useLibraryStore.getState().projects.find((entry) => entry.id === projectId);
     return document.querySelector('[data-tab-return-project]') ? project?.documents.find((photo) => photo.title === name)?.id ?? null : null;
   },
-  /** What the save state in the status bar says. */
   isSaved(): boolean {
     return document.querySelector('[aria-label^="Document save state: Saved in"]') !== null;
   },
@@ -294,7 +268,6 @@ const walk = {
     return (useLibraryStore.getState().projects.find((project) => project.id === projectId)?.documents ?? []).map((photo) => photo.id);
   },
 
-  /** Photographs drawn here: soft light, edges and grain, so every tool has something to work on. */
   async drawPhotos(sizes: readonly (readonly [number, number])[]): Promise<{ name: string; type: string; bytes: string }[]> {
     const files = [];
     for (const [number, [width, height]] of sizes.entries()) {

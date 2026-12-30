@@ -1,5 +1,3 @@
-// Has a clip drawn by a page (reelPage.ts) and gives its pictures, in order, to the encoder. It opens no connection: pictures
-// go into the page and out of it over Playwright's own line.
 import { spawn } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { Readable } from 'node:stream';
@@ -20,24 +18,18 @@ export interface Reel {
   readonly page: { readonly width: number; readonly height: number };
   readonly backdrop: boolean;
   readonly travels: boolean;
-  /** 0 to 100, for a .webp. */
   readonly quality: number;
-  /** A .webp, or an .mp4. */
   readonly target: string;
-  /** The contact sheet: `count` moments of the clip. */
   readonly sheet: { readonly path: string; readonly count: number };
-  /** Only the contact sheet, or only the pictures between two seconds. */
   readonly only?: 'sheet' | readonly [from: number, to: number];
 }
 
-/** Copies of the drawings in src/ui/icons and of Ask's mark (src/ui/primitives/AskMark.tsx), which scripts may not import: one that is drawn anew there is copied again. */
 function iconMarkup(name: string): string {
   const markup = (ICONS as Readonly<Record<string, string>>)[name];
   if (markup === undefined) throw new Error(`No icon "${name}" in scripts/readme-film/icons.json.`);
   return markup;
 }
 
-/** An .mp4 every browser plays, out of JPEG pictures. */
 async function writeMp4(pictures: Readable, target: string, fps: number): Promise<void> {
   const run = spawn(process.env.FFMPEG ?? 'ffmpeg', ['-v', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', fps.toString(), '-i', '-',
     '-vf', 'scale=in_color_matrix=bt601:in_range=pc:out_color_matrix=bt709:out_range=tv,format=yuv420p', '-an', '-c:v', 'libx264', '-preset', 'slower', '-crf', '32', '-x264-params', 'aq-mode=3:qcomp=0.5',
@@ -66,11 +58,9 @@ export async function drawReel(reel: Reel): Promise<void> {
     sheet: { count: reel.sheet.count, columns: 4 },
   };
 
-  // Pictures come back a few at a time and out of order; the page goes on when the encoder has taken one.
   const waiting = new Map<number, { readonly body: Buffer; readonly taken: () => void }>();
   let next = 0;
   const pictures = new Readable({ read: () => { flush(); } });
-  // Whoever broke off says why; without a listener the stream's own error would end the program.
   pictures.on('error', () => undefined);
   const flush = (): void => {
     for (let own = waiting.get(next); own; own = waiting.get(next)) {

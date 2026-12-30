@@ -17,7 +17,6 @@ import { leavePhoto, openShow, photosToShow, undoKept } from './session';
 const made: string[] = [];
 afterAll(async () => { for (const dir of made) await rm(dir, { recursive: true, force: true }); });
 
-/** A run that holds one photo: a dark block on a brown table. */
 async function heldRun() {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'method-show-'))); made.push(root);
   const input = join(root, 'in'), out = join(root, 'out'), side = 240, rgba = new Uint8Array(side * side * 4);
@@ -32,7 +31,6 @@ async function heldRun() {
   await writeFile(join(out, 'receipt.json'), JSON.stringify({ schema: 'local-method-files-v1', methodDigest, brandMarks: 'off', rows }));
   return { root, out };
 }
-/** Finds what is dark. */
 const find: FindObject = async ({ width, height, rgba }) => ({ width, height, alpha: Uint8Array.from({ length: width * height }, (_, i) => rgba[i * 4]! < 90 ? 255 : 0) });
 const agent = { name: 'Robin', kind: 'agent' as const };
 
@@ -44,7 +42,6 @@ it('writes nothing into the run before the keep, keeps under a name and never as
   expect(await session.finish()).toMatchObject({ held: [] });
   expect((await openReviewRun(out)).photos[0]!.candidates).toEqual([]);
   const { effect, picture } = await session.keep(agent, 'yes');
-  // Another act after the finished picture: what was looked at is no longer what would be kept.
   await session.show({ kind: 'number', number: 1 });
   await expect(session.keep(agent, 'yes')).rejects.toThrow('--finish');
   await session.close();
@@ -104,7 +101,6 @@ it('supports keep, package, undo, and leave against a catalogue:release folder (
   await session.show({ kind: 'number', number: 1 });
   expect(await session.finish()).toMatchObject({ held: [] });
 
-  // Agent suggestion -> review.html shows the shown-products PNG (not the old Prepare draft) -> owner accepts -> package uses it.
   const keptAgent = await session.keep(agent, 'fix outline');
   expect(keptAgent.effect).toBe('suggested');
   expect(keptAgent.picture).toContain(join(release, 'shown-products'));
@@ -119,7 +115,6 @@ it('supports keep, package, undo, and leave against a catalogue:release folder (
   expect(packedAccepted).toMatchObject({ packagedPhotos: 1, accepted: 1, exitCode: 0 });
   expect(hash(await readFile(join(root, 'pkg-accepted', 'a.png')))).toBe(shownSha);
 
-  // Undo agent suggestion (after clearing on-page decision), then person keep -> package under accepted-by-sam -> undo -> leave.
   await rm(join(release, 'review-decisions.json'));
   expect((await undoKept(release, 'a.png', agent)).picture).toBeNull();
   const { effect, picture } = await session.keep(person);

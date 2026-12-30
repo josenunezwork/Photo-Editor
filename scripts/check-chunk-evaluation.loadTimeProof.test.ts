@@ -5,16 +5,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Manifest } from 'vite';
 import * as checker from './check-chunk-evaluation';
 
-/**
- * w-chunkevalproof: an allow-listed cycle passes `--whole-manifest` only when no module of one chunk reads, while it
- * loads, a binding it imports from a module of the other chunk (the providerStageComposition.ts TDZ shape).
- */
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
-// Guarded so the failing-first run on the old script fails on its verdicts, not on a missing export.
 beforeEach(() => { if ('loadTimeProofCounters' in checker) Object.assign(checker.loadTimeProofCounters, { cycles: 0, crossImports: 0 }); });
 
-/** A fake build: `src/` modules, and a dist whose two chunks import each other and map back to those modules. */
 function fakeBuild(sources: Record<string, string>, chunks: Record<string, { file: string; modules: string[]; imports: string[] }>): string {
   const root = mkdtempSync(join(tmpdir(), 'chunk-eval-proof-'));
   roots.push(root);
@@ -30,7 +24,6 @@ function fakeBuild(sources: Record<string, string>, chunks: Record<string, { fil
     const js = join(dist, chunk.file);
     mkdirSync(dirname(js), { recursive: true });
     writeFileSync(js, '');
-    // Rollup writes `sources` relative to the map file, as the production build does.
     const up = chunk.file.split('/').length;
     writeFileSync(`${js}.map`, JSON.stringify({ version: 3, sources: chunk.modules.map(module => `${'../'.repeat(up)}${module}`), mappings: '' }));
   }
@@ -59,7 +52,6 @@ describe('--whole-manifest load-time proof for allow-listed cycles', () => {
     const verdict = await run(dist);
     expect(verdict.code).toBe(0);
     expect(verdict.out).toContain('allowed (0 load-time reads): assets/alpha-AAAAAAAA.js → assets/beta-BBBBBBBB.js → assets/alpha-AAAAAAAA.js');
-    // Rule 12: the proof ran for this cycle and reached both cross-chunk value imports.
     expect(checker.loadTimeProofCounters).toEqual({ cycles: 1, crossImports: 2 });
   });
 
@@ -76,8 +68,6 @@ describe('--whole-manifest load-time proof for allow-listed cycles', () => {
   });
 
   it('fails a top-level reference to an imported function declaration as well as a top-level call of it', async () => {
-    // fix-chunkcycle2 round 2: a stored function can still run at load (through a sibling, an IIFE, a called local
-    // function, a computed name, await using), so storing is a load-time read; only LOAD_TIME_REFERENCE_ALLOWANCES pass.
     const b = "import { a } from './a';\nexport const B = 1;\nexport function build(): number { return B; }\nexport function b() { return a(); }\n";
     const stored = await run(fakeBuild({ 'src/a.ts': "import { build } from './b';\nconst defaults = { build };\nconst more = { make: build, list: [build] };\nexport function a() { return defaults.build() + more.list.length; }\n", 'src/b.ts': b }, pair));
     expect(stored.code).toBe(1);
@@ -106,8 +96,6 @@ describe('--whole-manifest load-time proof for allow-listed cycles', () => {
   });
 
   it('proves the whole allowed component: a load-time read off the shortest cycle still fails (fix-chunkcycle2)', async () => {
-    // alpha <-> beta is the shortest cycle; gamma joins the component through beta -> gamma -> alpha, and gamma reads
-    // a constant from alpha at top level: the agent-run component shape (agent-provider beside agent-ask-draft).
     const dist = fakeBuild({
       'src/a.ts': "import { B } from './b';\nexport const A = ['x'] as const;\nexport function a() { return B; }\n",
       'src/b.ts': "import { a } from './a';\nimport { c } from './c';\nexport const B = 1;\nexport function b() { return a() + c(); }\n",

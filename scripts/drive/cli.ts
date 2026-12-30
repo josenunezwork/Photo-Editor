@@ -1,5 +1,3 @@
-// `npm run app:drive -- <scenario> [options]`: drive the real app through a JSON scenario or a script with a
-// real mouse and keyboard, and save 2x frames and run.json. Scenarios: scripts/drive/scenarios/*.json.
 import { DRIVE_USAGE, parseDriveArgs } from './lib/args';
 import { blockedHostsLine } from './lib/egress';
 import type { RunRecord } from './lib/runner';

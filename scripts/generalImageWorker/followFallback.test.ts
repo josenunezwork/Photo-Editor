@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { composePaidCarrierResult } from './composePaidCarrierResult';
 import { FOLLOW_STOP } from './followShadow';
 
-// Synthetic only. The hardware check is the stand-in for any later check: it refuses by where the zone was written.
 const audit = vi.hoisted(() => ({ refuses: null as null | ((zone: Uint8Array) => Partial<Record<string, number>>), zones: [] as number[] }));
 vi.mock('@/lib/automation/generalImage/throughInkHardware', async load => {
   const real = await load<typeof import('@/lib/automation/generalImage/throughInkHardware')>();
@@ -15,7 +14,6 @@ vi.mock('@/lib/automation/generalImage/throughInkHardware', async load => {
 afterEach(() => { audit.refuses = null; audit.zones = []; });
 
 const W = 320, H = 240, N = W * H;
-/** A target whose shadow runs 40 px past the write zone, at x = 190. */
 const inZone = (x: number, y: number) => x >= 110 && x < 190 && y >= 70 && y < 150;
 const inCore = (x: number, y: number) => x >= 130 && x < 170 && y >= 90 && y < 130;
 const shade = (x: number, y: number) => y < 85 || y > 135 || x < 170 ? 1 : 1 - 0.35 * Math.max(0, 1 - (x - 170) / 65) * Math.min(1, (y - 84) / 12, (136 - y) / 12);
@@ -79,7 +77,6 @@ describe('a followed shadow that makes a later check refuse', () => {
     expect(audit.zones).toHaveLength(1);
     audit.zones = [];
     audit.refuses = () => ({ erasedCount: 1 });
-    // This reply kept the shadow, so nothing was followed and a second try could only repeat the refusal.
     expect(() => compose(true, {}, (x, y) => 170 * shade(x, y))).toThrow('erased=1');
     expect(audit.zones).toHaveLength(1);
   });

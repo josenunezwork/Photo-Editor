@@ -17,11 +17,9 @@ afterEach(async () => { vi.restoreAllMocks(); for (const root of roots.splice(0)
 
 const SIDE = 64, NAMES = ['ready.png', 'mug.png', 'hand.png', 'words.png'];
 const square = (x: number, y: number) => x >= 20 && x < 44 && y >= 20 && y < 44;
-/** Sees one square thing in the middle of the whole photo, wherever the piece it is asked about begins. */
 const finder = () => vi.fn<FindObject>(async piece => ({ width: piece.width, height: piece.height,
   alpha: Uint8Array.from({ length: piece.width * piece.height }, (_, i) => piece.rgba[i * 4]! < 128 ? 255 : 0) }));
 
-/** Prepare releases `ready`; the others are held, `words` for its text and not its outline. A person stands in `hand`. `cutOff`: the photo's left side cuts through the mug. */
 async function shop(cutOff = false) {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   await mkdir('.tmp', { recursive: true });
@@ -58,10 +56,8 @@ it('gives a photo held for its outline a picture to look at, keeps it held, and 
   expect(report).toMatchObject({ released: 1, held: 3, firstOutline: { asked: 1, shown: 1 } });
   expect(rowOf(report, 'mug.png')).toMatchObject({ status: 'held', route: null, outputs: [], draft: { stage: 'first-outline' } });
   for (const source of ['hand.png', 'words.png']) expect(rowOf(report, source).draft?.stage).toBe('prepare');
-  // The person seen on the way is what holds the photo, not its ground.
   expect(rowOf(report, 'hand.png').reasons).toContain('room-scene:lifestyle-source');
   expect(rowOf(report, 'mug.png').reasons).toContain('room-scene:ground-not-plain');
-  // As Show the Product finishes it: nothing learned where the run had found nothing.
   expect(method.mock.lastCall![0]).toMatchObject({ sources: ['mug.png'], brandMarks: 'off' });
   expect(await packageCatalogueRelease({ release: out, dir: join(root, 'package') })).toMatchObject({ packagedPhotos: 1 });
   expect((await releaseReviewRows(out)).rows.find(({ photo }) => photo === 'mug.png')).toMatchObject({ status: 'review', otherwise: { command: expect.stringContaining('--photo mug.png') as string } });

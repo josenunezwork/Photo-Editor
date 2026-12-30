@@ -1,7 +1,3 @@
-/**
- * Noise and sharpness for `tune.ts`: a piece of a good photo gets a camera's grain, a wrong focus or a shaken hand
- * (`detailDamage.ts`), the app's own kernels mend it at full size, and `detailMeasure.ts` compares with the piece as it was.
- */
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -19,7 +15,6 @@ import { chance } from './tuneSearch';
 
 declare const KEPT: Map<string, unknown>;
 const FILM = process.env.GIMPSHOP_FILM_PHOTOS ?? join(homedir(), '.gimpshop-tools/film-photos');
-/** The last part is the counted half of `detail.ts`; the first two share its work half. */
 const PHOTOS: Readonly<Record<Part, readonly string[]>> = {
   search: ['alpine-lake', 'bath-bottle', 'cat-bowl', 'cat-cushion', 'clay-mug', 'green-sofa', 'cat-sneaker', 'portrait-curls', 'linen-lamp', 'skin/woman-dark-skin', 'desk-lamp2', 'dark-headphones'],
   choose: ['brunch', 'coral-shoe', 'desk-lamp', 'mug-spoon', 'ribbed-vase', 'cat-vase', 'green-mug', 'portrait-day'],
@@ -56,7 +51,6 @@ function prepare(part: Part, index: number): Ready {
   const next = chance(index * 6361 + { search: 11, choose: 700_001, closed: 990_001 }[part]);
   next();
   const names = PHOTOS[part], [kind, damageOf] = FAULTS[index % FAULTS.length]!, whole = photo(names[Math.floor(next() * names.length)]!), damage = damageOf(next);
-  // Of a few places the liveliest: a bare wall says little about cloth.
   let best: { known: Known; worth: number; was: Pixels } | null = null;
   for (let i = 0; i < 4; i += 1) {
     const was = piece(whole, Math.floor(next() * (whole.width - EDGE)), Math.floor(next() * (whole.height - EDGE))), known = know(was), counts = [0, 0, 0, 0, 0];
@@ -69,12 +63,10 @@ function prepare(part: Part, index: number): Ready {
   return { kind, damaged, known: best!.known, before: compare(best!.known, damaged), blur };
 }
 
-/** What Ask does about noise, and about a blur it has read (`creativePartnerGeometryAndDenoise.ts`). */
 function mend({ damaged, blur }: Ready): Pixels {
   if (blur) return photoDeblur(damaged, { blur, amount: 1 });
   return photoDenoise(damaged, { ...photoNoiseWindow(encodeNoiseProfile(measurePhotoNoise(damaged))), strength: 1 });
 }
-/** How near each complaint of `detailBar.ts` is, as shares of its bar, and how far the result is from the piece as it was. */
 function strain(kind: Kind, before: Reading, now: Reading): number {
   const least = Math.min(kind.startsWith('nothing') ? 0.9 : 0.6, before.texture * 0.85), over = (value: number, from: number, bar: number) => Math.max(0, value - from) / (bar - from);
   const shares = [over(now.edges, 1, 1.3), over(now.texture, 1, 1.4), now.halo / 5, over(1 - now.texture, 0, 1 - least), now.color / (before.color + 1.5), now.apart / (kind.startsWith('nothing') ? 5 : before.apart * 1.03),

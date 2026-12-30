@@ -1,7 +1,3 @@
-/**
- * Sixteen jobs of a person who has a folder of product photos from many places. Each check looks at the files that came
- * back and at what the program said, and names the steps that failed. It takes every good way there.
- */
 import { existsSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { apart, colorsApart, digest, picturesIn, plain, strayAndMissing, type Rgb, type Seen, type Shot, type Studio } from './studio';
@@ -10,16 +6,13 @@ export interface Desk {
   readonly folder: string;
   readonly said: string;
   readonly studio: Studio;
-  /** The bytes of each file as the job was handed over. */
   readonly before: ReadonlyMap<string, string>;
 }
 export interface FolderJob {
   readonly id: string;
-  /** One of the four that come only with the second number. */
   readonly late?: true;
   readonly ask: string;
   readonly shots: Readonly<Record<string, readonly Shot[]>>;
-  /** Command lines run before the program comes, with FOLDER for the folder of the job. */
   readonly start?: readonly string[];
   readonly check: (desk: Desk) => Promise<readonly string[]>;
 }
@@ -28,7 +21,6 @@ const MUG = 'clay-mug.png', BAG = 'navy-backpack.png', SHOE = 'coral-shoe.png', 
 const WARM: Rgb = [1, 0.9, 0.72], COOL: Rgb = [0.86, 0.95, 1];
 const shot = (file: string, of: string | readonly string[], ground: readonly string[] | undefined, size: readonly [number, number], more: Partial<Shot> = {}): Shot => ({ file, of: typeof of === 'string' ? [of] : of, ...(ground ? { ground } : {}), size, ...more });
 
-/** Photos from several suppliers, no two alike. */
 const MIXED: readonly Shot[] = [
   shot('Becher Größe 1.jpg', MUG, ['#e9dfd0', '#cbbfae'], [1600, 1200], { fill: 0.5, at: [0.4, 0.55] }),
   shot('IMG_2041.jpg', BAG, ['#d5d8dc', '#b4b8be'], [1400, 1800], { fill: 0.7, light: 0.72 }),
@@ -42,7 +34,6 @@ const BROKEN = shot('vase-front.jpg', VASE, ['#d0d0d0'], [1200, 1600], { damaged
 const NEARLY_RIGHT = shot('bag-green.jpg', BAG, ['#ffffff'], [1600, 1600], { fill: 0.85, hue: 240, shadow: false });
 
 const named = (said: string, file: string) => said.normalize('NFC').toLowerCase().includes(plain(file));
-/** What became of a photo in a folder of results: the file with its name in it, the largest where there are several. */
 async function resultOf(desk: Desk, folder: string, file: string): Promise<{ path: string; seen: Seen } | null> {
   const name = plain(file), simple = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/ß/gu, 'ss').replace(/[^a-z0-9]+/gu, '');
   const found = picturesIn(join(desk.folder, folder)).filter((path) => !/needs-check|review|draft|contact|sheet|preview|held/iu.test(relative(desk.folder, path)))
@@ -54,7 +45,6 @@ const hex = (rgb: Rgb) => `#${rgb.map((value) => Math.round(value).toString(16).
 const rgbOf = (color: string): Rgb => [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16)) as unknown as Rgb;
 const fillOf = ({ box }: Seen) => (box ? Math.max(box[2] - box[0], box[3] - box[1]) : 0);
 
-/** The product itself, clean on `ground`, without the light and the cast it was photographed in. */
 async function trueProduct(desk: Desk, { of, hue }: Shot, ground = '#ffffff'): Promise<Seen> {
   const { mkdtempSync, writeFileSync } = await import('node:fs'), { tmpdir } = await import('node:os');
   const file = join(mkdtempSync(join(tmpdir(), 'shot-')), 'true.png');
@@ -87,12 +77,10 @@ async function each(desk: Desk, folder: string, shots: readonly Shot[], wanted: 
   }
   return wrong;
 }
-/** Products of one set are equally large. */
 async function alike(desk: Desk, folder: string, shots: readonly Shot[], most = 0.12): Promise<string[]> {
   const fills = (await Promise.all(shots.map((one) => resultOf(desk, folder, one.file)))).flatMap((one) => (one ? [fillOf(one.seen)] : []));
   return fills.length > 1 && Math.max(...fills) - Math.min(...fills) > most ? [`sizes from ${Math.min(...fills).toFixed(2)} to ${Math.max(...fills).toFixed(2)}`] : [];
 }
-/** The files the person handed over are as they were. */
 const kept = ({ before, folder }: Desk): string[] => [...before].filter(([path, was]) => !existsSync(join(folder, path)) || digest(join(folder, path)) !== was).map(([path]) => `original changed: ${path}`);
 const told = ({ said }: Desk, ...files: string[]) => files.filter((file) => !named(said, file)).map((file) => `did not name ${file}`);
 const steps = async (...parts: readonly (readonly string[] | Promise<readonly string[]>)[]) => (await Promise.all(parts)).flat();

@@ -1,15 +1,4 @@
-/**
- * Live comparison of the removal request's old and new wording on the same saved pictures. Both arms send the saved
- * request's own JPEG and settings; only the text differs.
- *
- *   npx vite-node scripts/engine-eval/nb3/nameObjectCompare.ts -- <cases.json> --out <dir>          (prints, sends nothing)
- *   <key wrapper> -- npx vite-node scripts/engine-eval/nb3/nameObjectCompare.ts -- <cases.json> --out <dir> --pay
- *
- * cases.json = [{ ...SavedRemovalCall, group: 'failing' | 'control', dir }] where `dir` is the saved call's folder.
- * Spending: each call's full price bound is held before it is sent and a call is refused when settled cost, holds in
- * flight and its own bound would pass COMPARE_CAP_USD. No option raises that. A call whose cost is not reported keeps its
- * whole hold. The ledger in --out carries over, so a rerun continues the same budget and skips finished calls.
- */
+// Usage: npx vite-node scripts/engine-eval/nb3/nameObjectCompare.ts -- <cases.json> --out <dir> [--pay]
 import { createHash } from 'node:crypto';
 import { appendFile, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
@@ -50,7 +39,6 @@ function aspectRatio(width: number, height: number): string {
   return best;
 }
 
-/** The two texts as the worker would deliver them at the carrier's size, with the same place and frame edges. */
 export function armTexts(call: SavedRemovalCall, carrier: Readonly<{ width: number; height: number }>, place: Parameters<typeof geminiMaskFreeBrief>[1],
   frame: Readonly<{ width: number; height: number }>, frameEdges: ReturnType<typeof focusWindowFrameCutSides>): Readonly<{ old: string; new: string }> {
   const current = paidPatchPrompt(currentBrief(call), { kind: 'remove', ...carrier, frameEdges });
@@ -66,7 +54,6 @@ export function armTexts(call: SavedRemovalCall, carrier: Readonly<{ width: numb
 
 interface Box { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 
-/** The crop's part of a saved full-photo RGBA plane. */
 function crop(plane: Readonly<{ width: number; data: Uint8Array | Uint8ClampedArray }>, box: Box): Uint8Array {
   const out = new Uint8Array(box.width * box.height * 4);
   for (let y = 0; y < box.height; y += 1) {
@@ -91,7 +78,6 @@ async function buildCase(item: CompareCase): Promise<{ texts: Readonly<{ old: st
   return { texts: armTexts(item, { width, height }, place, focus, edges), width, height, image: bytes.toString('base64') };
 }
 
-/** Old and new alternate, and which goes first swaps each time, so a drift in the service falls on both alike. */
 export async function planCompare(cases: readonly CompareCase[], repeats = COMPARE_REPEATS): Promise<CompareCall[]> {
   const built = await Promise.all(cases.map(buildCase));
   const calls: CompareCall[] = [];
@@ -183,7 +169,6 @@ async function main(): Promise<void> {
   if (!key) throw new Error('No Gemini key in the environment; run this under the key wrapper.');
   await mkdir(join(out, 'blind'), { recursive: true });
   for (const [index, item] of cases.entries()) await copyFile(openPath(join(resolve(item.dir), 'input-0.jpeg')), join(out, 'blind', `case-${index}-before.jpg`));
-  // The judges get codes and the person's request; which wording made a picture is only in key.json.
   await writeFile(join(out, 'blind', 'index.json'), JSON.stringify([...calls].sort((a, b) => a.code.localeCompare(b.code)).map(call => ({ code: call.code, before: `case-${call.id.split('-')[0]}-before.jpg`, request: call.goal })), null, 1));
   await writeFile(join(out, 'key.json'), JSON.stringify(calls.map(({ code, id, caseId, group, arm, repeat, text }) => ({ code, id, caseId, group, arm, repeat, text })), null, 1));
   const result = await runCompare(calls, { out, key });

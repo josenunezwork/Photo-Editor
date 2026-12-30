@@ -61,8 +61,6 @@ describe('Gemini full-frame mapping', () => {
     expect(geminiFrameMappingMeasurements(mapping)).toEqual({ frameMappingVersion: 1, sourceToCarrierScaleX: 64 / 37, sourceToCarrierScaleY: 48 / 29, carrierSourceX: 0, carrierSourceY: 0, carrierSourceAreaFraction: 1, transportResampled: 1 });
   });
   describe('feathered paste', () => {
-    // A 20x12 frame with an opaque 0/255 source, an edit of 255 everywhere and a mask covering x 0..13 (touching the left,
-    // top and bottom frame edges), so the only mask edge is the vertical one between x 13 and x 14.
     const w = 20, h = 12;
     const base = Uint8Array.from({ length: w * h * 4 }, (_, index) => index % 4 === 3 ? (index >> 2) % w === 3 && (index >> 2) < w ? 0 : 200 : 30);
     const edit = new Uint8Array(w * h * 4).fill(255);
@@ -108,7 +106,6 @@ describe('Gemini full-frame mapping', () => {
       expect(GEMINI_FOCUS_WINDOW_LIMITS.maxBoxAreaFraction).toBe(0.68);
       expect(GEMINI_FOCUS_WINDOW_LIMITS.marginOfLongSide).toBe(0.24);
       expect(GEMINI_FOCUS_WINDOW_LIMITS.minLinearScaleGain).toBe(1.25);
-      // 840x634 locker bank inside 1380x698 warehouse composite (55.3% area), comparing 2K 3:2 crop vs 1K 16:9 full-frame.
       const bank = boxMask(1380, 698, 500, 32, 840, 634);
       const win = planGeminiFocusWindow(bank, 1380, 698, 2528, 1696, { width: 1376, height: 768 });
       expect(win).not.toBeNull();
@@ -122,10 +119,8 @@ describe('Gemini full-frame mapping', () => {
     });
 
     it('returns null when mask area exceeds 0.68 or linear scale gain is below 1.25x', () => {
-      // > 68% area fraction (85% of 1000x1000).
       const huge = boxMask(1000, 1000, 40, 40, 920, 920);
       expect(planGeminiFocusWindow(huge, 1000, 1000, 1024, 1024)).toBeNull();
-      // 44.4% area (400x400 in 600x600), padded to 592x592 -> gain 600/592 = 1.0135 < 1.25x -> returns null.
       const medium = boxMask(600, 600, 100, 100, 400, 400);
       expect(planGeminiFocusWindow(medium, 600, 600, 1024, 1024)).toBeNull();
     });
@@ -149,7 +144,6 @@ describe('Gemini full-frame mapping', () => {
   describe('global translation and scale registration', () => {
     const rw = 200, rh = 160, cw = 256, ch = 192;
     const regMapping = createGeminiFrameMapping(rw, rh, cw, ch)!;
-    // Rich non-periodic exterior pattern + masked interior rectangle [60..140, 48..112].
     const regSource = new Uint8Array(rw * rh * 4);
     const regMask = new Uint8Array(rw * rh * 4);
     for (let y = 0; y < rh; y++) {
@@ -175,7 +169,6 @@ describe('Gemini full-frame mapping', () => {
     }
     const roundTrippedRef = mapGeminiFullFrame(prepareGeminiFullFrame(regSource, regMapping), regMapping);
 
-    /** Simulates a model returning `edited` shifted by (dx, dy) and scaled by `scale` about frame center in carrier space. */
     function transformToCarrier(img: Uint8Array, dx: number, dy: number, scale: number, exposureOffset = 0, angleDeg = 0): Uint8Array {
       const carrierBase = prepareGeminiFullFrame(img, regMapping);
       const out = new Uint8Array(cw * ch * 4);
@@ -186,7 +179,6 @@ describe('Gemini full-frame mapping', () => {
         const my = (ky + 0.5) / regMapping.scaleY - 0.5;
         for (let kx = 0; kx < cw; kx++) {
           const mx = (kx + 0.5) / regMapping.scaleX - 0.5;
-          // Inverse of mx = cx + ((tx - cx)*cos - (ty - cy)*sin)*scale + dx
           const ux = (mx - cx - dx) / scale;
           const uy = (my - cy - dy) / scale;
           const tx = cx + ux * cos + uy * sin;
@@ -210,7 +202,6 @@ describe('Gemini full-frame mapping', () => {
 
     it('recovers multi-pixel translation and sub-pixel shifts so the registered frame passes alignment', () => {
       const shiftedCarrier = transformToCarrier(regEdited, 4.5, -3.25, 1.0);
-      // Without global registration, the direct map fails the alignment check.
       const unaligned = alignCandidateToSourceOutsideMask(roundTrippedRef, mapGeminiFullFrame(shiftedCarrier, regMapping), regMask, rw, rh);
       expect(unaligned.ok).toBe(false);
 
@@ -298,7 +289,6 @@ describe('Gemini full-frame mapping', () => {
       }
       const mapping = createGeminiFrameMapping(size, size, 1024, 1024)!;
       const ref = mapGeminiFullFrame(prepareGeminiFullFrame(patterned, mapping), mapping);
-      // Shift by (-1.0, +0.75) target px and scale 0.985 (below coarseStep=3 on a periodic 6-px striped crop).
       const carrier = new Uint8Array(1024 * 1024 * 4);
       const prep = prepareGeminiFullFrame(patterned, mapping);
       const cx = 511.5, cy = 511.5;
@@ -334,7 +324,6 @@ describe('geminiFrameMapping.studioWhite', () => {
   const width = 320, height = 256;
   const mask = new Uint8Array(width * height * 4);
   for (let y = 40; y < 216; y++) for (let x = 50; x < 270; x++) {
-    // A protected hardware island inside the edit and a one-pixel strip on its border.
     if (!(x >= 222 && x < 229 && y >= 88 && y < 96) && x !== 83) mask[(y * width + x) * 4 + 3] = 255;
   }
   const clamp = (value: number) => Math.max(0, Math.min(1, value));
@@ -435,13 +424,9 @@ describe('geminiFocusWindow', () => {
     it('keeps the full frame for no mask, an empty mask, an oversized box or a window under 1.25x gain', () => {
       expect(planGeminiFocusWindow(null, 1000, 800, 1024, 1024)).toBeNull();
       expect(planGeminiFocusWindow(new Uint8Array(1000 * 800 * 4), 1000, 800, 1024, 1024)).toBeNull();
-      // 850 x 640 is exactly 68% of the 1000 x 800 frame (at maxBoxAreaFraction).
       expect(planGeminiFocusWindow(boxMask(1000, 800, 50, 50, 900, 690), 1000, 800, 1024, 1024)).toBeNull();
-      // 500 x 400 (25% of frame) is under 68% and gains 1000 / 720 = 1.39x linear over full frame.
       expect(planGeminiFocusWindow(boxMask(1000, 800, 100, 100, 600, 500), 1000, 800, 1024, 1024)).not.toBeNull();
-      // Long thin box whose 24%-padded span (820 px) falls under the 1.25x linear scale gain gate.
       expect(planGeminiFocusWindow(boxMask(1000, 800, 100, 100, 680, 104), 1000, 800, 1024, 1024)).toBeNull();
-      // Narrower thin box whose 24%-padded span (770 px) clears 1.25x linear scale gain.
       expect(planGeminiFocusWindow(boxMask(1000, 800, 100, 100, 640, 104), 1000, 800, 1024, 1024)).not.toBeNull();
     });
     it('adds the minimum 64-pixel margin and snaps a square carrier about the box centre', () => {
@@ -452,7 +437,6 @@ describe('geminiFocusWindow', () => {
     it('adds 24% per-axis context margin (minimum 64 px) and clamps at the frame edge', () => {
       const small = planGeminiFocusWindow(boxMask(1000, 800, 100, 100, 300, 200), 1000, 800, 1024, 1024)!;
       expect({ x: small.x, y: small.y, width: small.width, height: small.height }).toEqual({ x: 36, y: 0, width: 328, height: 328 });
-      // 300 px wide -> ceil(0.24 * 300) = 72 px margin (> 64 px floor), clamped at x = 0 and y = 0.
       const wider = planGeminiFocusWindow(boxMask(1000, 800, 50, 50, 350, 150), 1000, 800, 1024, 1024)!;
       expect({ x: wider.x, y: wider.y, width: wider.width, height: wider.height }).toEqual({ x: 0, y: 0, width: 422, height: 422 });
       const corner = planGeminiFocusWindow(boxMask(1000, 800, 960, 770, 990, 790), 1000, 800, 1024, 1024)!;
@@ -493,7 +477,6 @@ describe('geminiFocusWindow', () => {
     });
 
     it('rejects focus windows that introduce severe anamorphic stretch or strip minimum context margin (T2 repair 2-rect regression)', () => {
-      // Exact T2-composite repair IE1 finding-scoped mask: two padded rects inside 1376x695 spanning x=147..776, y=173..646 (629x473).
       const width = 1376, height = 695;
       const mask = new Uint8Array(width * height * 4);
       const fillRect = (x: number, y: number, w: number, h: number) => {
@@ -502,11 +485,9 @@ describe('geminiFocusWindow', () => {
       fillRect(625, 580, 151, 66);
       fillRect(147, 173, 76, 74);
 
-      // Portrait 3:4 (896x1200) and 4:5 (928x1152) carriers would stretch this landscape repair box by ~24% and crush left/right margins to 7 px.
       expect(planGeminiFocusWindow(mask, width, height, 896, 1200, { width: 1376, height: 768 })).toBeNull();
       expect(planGeminiFocusWindow(mask, width, height, 928, 1152, { width: 1376, height: 768 })).toBeNull();
 
-      // Landscape 3:2 (1264x848) fits with near-1:1 aspect ratio and full context margins on both axes.
       const landscape = planGeminiFocusWindow(mask, width, height, 1264, 848, { width: 1376, height: 768 })!;
       expect(landscape).not.toBeNull();
       const distortion = Math.max(landscape.mapping.scaleX / landscape.mapping.scaleY, landscape.mapping.scaleY / landscape.mapping.scaleX);
@@ -554,7 +535,6 @@ describe('geminiFocusWindow', () => {
       const block = boxMask(width, height, 180, 140, 220, 200), blockWindow = planGeminiFocusWindow(block, width, height, 1024, 1024)!;
       const edited = new Uint8Array(blockWindow.width * blockWindow.height * 4).fill(7);
       const result = pasteGeminiFocusWindow(edited, source, block, blockWindow);
-      // Row 170 crosses the mask's left edge at x 180: x 180 and 181 ramp, x 182 is fully pasted, x 179 is the source's.
       const at = (x: number) => Array.from(result.subarray((170 * width + x) * 4, (170 * width + x) * 4 + 4));
       const src = (x: number) => Array.from(source.subarray((170 * width + x) * 4, (170 * width + x) * 4 + 4));
       const toward = (x: number, weight: number) => src(x).map((value, channel) => channel === 3 ? value : Math.round(value + weight * (7 - value)));
@@ -586,15 +566,11 @@ describe('geminiFocusWindow', () => {
   describe('paid crop sides cut by the photo frame', () => {
     const window = (x: number, y: number, w: number, h: number) => ({ x, y, width: w, height: h });
     it('names the frame-clamped sides the edit zone runs into, where no crop shift can keep a cut neighbour whole', () => {
-      // The cable case: a 986 px crop clamped to the top and right of a 1536 x 1024 photo, the zone touching the top
-      // row and ending 16-31 px from the right edge.
       const mask = boxMask(1536, 1024, 630, 0, 1505, 696);
       expect(focusWindowFrameCutSides(mask, 1536, 1024, window(550, 0, 986, 986))).toEqual(['top', 'right']);
     });
     it('names nothing when the zone keeps the planned margin from a clamped side, or the side is inside the photo', () => {
-      // The sneaker case: a 512 px crop clamped to the right edge, the zone 93 px from it.
       expect(focusWindowFrameCutSides(boxMask(1536, 1024, 1176, 178, 1443, 435), 1536, 1024, window(1024, 51, 512, 512))).toEqual([]);
-      // A zone touching the crop's bottom edge where the crop ends inside the photo: the crop can still move.
       expect(focusWindowFrameCutSides(boxMask(1536, 1024, 700, 300, 900, 600), 1536, 1024, window(500, 100, 500, 500))).toEqual([]);
       expect(focusWindowFrameCutSides(new Uint8Array(1536 * 1024 * 4), 1536, 1024, window(0, 0, 500, 500))).toEqual([]);
     });
@@ -641,7 +617,6 @@ describe('paidFocusWindow', () => {
 
 describe('sharper transport resize', () => {
   type Shade = (x: number, y: number) => number;
-  /** A drawn photo: `shade` averaged over 4x4 points per pixel, as a camera pixel does. */
   function draw(w: number, h: number, shade: Shade): Uint8Array {
     const out = new Uint8Array(w * h * 4);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -652,7 +627,6 @@ describe('sharper transport resize', () => {
     return out;
   }
   const GLYPHS = ['111100111001111', '101101101101111', '111010010010111', '111010010010010', '111100111100111', '111001111100111', '010110010010111', '101101111001001'];
-  /** Bands of fine slanted lines, thin rules and 13 px lettering ("SUIT E214") on a softly shaded surface. */
   const print: Shade = (x, y) => {
     const band = y % 72, paper = 214 + 12 * Math.sin(x / 40);
     if (band < 20) return (x + y * 0.3) % 7 < 2 ? 60 : paper;
@@ -660,7 +634,6 @@ describe('sharper transport resize', () => {
     const row = Math.floor((band - 38) / 2.6), column = Math.floor(x / 2.6), glyph = GLYPHS[Math.floor(column / 4) % 8]!;
     return band >= 38 && row < 5 && column % 4 < 3 && glyph[row * 3 + column % 4] === '1' ? 40 : paper;
   };
-  /** The share of the original's finest texture that survives in place, and the mean error in levels. */
   function kept(original: Uint8Array, result: Uint8Array, w: number, h: number): { detail: number; error: number } {
     let own = 0, shared = 0, error = 0;
     const fine = (bytes: Uint8Array, at: number) => bytes[at]! - (bytes[at - 4]! + bytes[at + 4]! + bytes[at - w * 4]! + bytes[at + w * 4]!) / 4;
@@ -679,7 +652,6 @@ describe('sharper transport resize', () => {
   const same = (a: Uint8Array, b: Uint8Array) => Buffer.from(a).equals(Buffer.from(b));
 
   it.each([
-    // Two taps kept 59%, 58% and 52%, with mean errors of 8.8, 8.9 and 10.4 levels.
     [312, 208, 624, 416, 0.69, 4.5], [400, 400, 512, 512, 0.68, 5.5], [600, 400, 632, 424, 0.62, 7],
   ] as const)('keeps fine lines and small print through a send and a return: %i x %i at %i x %i', (w, h, cw, ch, detail, error) => {
     const photo = draw(w, h, print), result = kept(photo, roundTrip(photo, createGeminiFrameMapping(w, h, cw, ch)!), w, h);
@@ -700,7 +672,6 @@ describe('sharper transport resize', () => {
           expect([least, most], `${cw}x${ch} ${low}-${high}`).toEqual([low, high]);
         }
       }
-      // Across the straight edge the sent values only rise: no dark or light line on either side.
       const edge = new Uint8Array(120 * 90 * 4);
       for (let pixel = 0; pixel < 120 * 90; pixel++) edge.set([pixel % 120 < 53 ? low : high, 0, 0, 255], pixel * 4);
       const sent = prepareGeminiFullFrame(edge, frame);
@@ -758,7 +729,6 @@ describe('sharper transport resize', () => {
     });
     const register = (cw: number, ch: number, regional: boolean) => {
       const frame = createGeminiFrameMapping(w, h, cw, ch)!;
-      // Drawn afresh at the reply's size, so no resize of ours made it.
       const moved = draw(cw, ch, (x, y) => scene(x * w / cw - 1.5, y * h / ch + 1));
       return registerGeminiCarrierFrame({ candidate: moved, candidateWidth: cw, candidateHeight: ch, reference: roundTrip(photo, frame), mask: permission,
         targetWidth: w, targetHeight: h, mapping: frame, requireFarAgreement: regional });
@@ -778,7 +748,6 @@ describe('sharper transport resize', () => {
       const native = createGeminiFrameMapping(w, h, w, h)!, before = filtersWasmCallCount();
       expect(same(prepareGeminiFullFrame(photo, native), photo)).toBe(true);
       expect(same(mapGeminiFullFrame(photo, native), photo)).toBe(true);
-      // The moved reply too: this hash is from before the sharper resize.
       const result = register(w, h, true);
       expect(result.reRegistered).toBe(true);
       expect(createHash('sha256').update(result.pixels).digest('hex')).toBe('1cd7cf63f60865a245b1b35d69ccb85c9aa26f36f7e2dda48f317adf1d6ca7d9');

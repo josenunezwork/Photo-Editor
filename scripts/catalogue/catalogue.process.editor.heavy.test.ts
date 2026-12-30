@@ -10,7 +10,6 @@ import { hash } from './identity';
 import { redecode } from '../marketplaceBatch/exportImage';
 import type { Manifest } from './report';
 
-// CATALOGUE_TEST_LOAD_SCALE stretches every timeout when the machine is busy (default 1).
 const loadScale = Number(process.env.CATALOGUE_TEST_LOAD_SCALE ?? 1);
 const execute = promisify(execFile), fixtures = resolve('scripts/catalogue/fixtures');
 const read = async (root: string): Promise<Manifest> => JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8')) as Manifest;
@@ -223,7 +222,6 @@ it.each([{ withBaseline: false }, { withBaseline: true }])('exports approved cro
   }
 }, 370_000 * loadScale);
 
-/** The PNG with an Exif chunk (a big-endian TIFF header, empty directory): the editor then opens it as a bitmap only. */
 function withExif(png: Buffer): Buffer {
   const body = Buffer.concat([Buffer.from('eXIf', 'latin1'), Buffer.from([0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0])]);
   const head = Buffer.alloc(4), tail = Buffer.alloc(4);
@@ -237,7 +235,6 @@ it('never cuts or shows the colour hidden under the clear pixels of a transparen
     const out = join(base, 'out'), assets = join(base, 'assets'), specFile = join(base, 'spec.json'), listings = join(base, 'listings.json');
     await mkdir(assets);
     const width = 320, height = 260;
-    // White with a dark block beside the product: read as the photo itself, the block was cut out and released.
     const hides = { black: () => [0, 0, 0], white: () => [255, 255, 255], colour: () => [20, 190, 60],
       block: (x: number, y: number) => x > 40 && x < 280 && y > 50 && y < 210 ? [150, 150, 145] : [255, 255, 255] };
     const images: { id: string; path: string }[] = [];
@@ -271,7 +268,6 @@ it('never cuts or shows the colour hidden under the clear pixels of a transparen
   }
 }, 55_000 * loadScale);
 
-/** A 16-bit RGBA PNG of 8-bit pixels: the editor opens such a file as a bitmap only, with or without an Exif chunk. */
 function png16(width: number, height: number, rgba: Uint8Array): Buffer {
   const chunk = (type: string, data: Buffer) => {
     const body = Buffer.concat([Buffer.from(type, 'latin1'), data]), out = Buffer.alloc(body.length + 8);
@@ -289,7 +285,6 @@ it('shows white, never the hidden black, round and through a see-through tray, i
   try {
     const out = join(base, 'out'), assets = join(base, 'assets'), specFile = join(base, 'spec.json'), listings = join(base, 'listings.json');
     await mkdir(assets);
-    // A light tray with two handle holes and a half-clear window; every fully clear pixel hides black.
     const width = 600, height = 500, data = new Uint8Array(width * height * 4);
     const inside = (x: number, y: number, left: number, top: number, right: number, bottom: number) => x >= left && x < right && y >= top && y < bottom;
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
@@ -307,7 +302,6 @@ it('shows white, never the hidden black, round and through a see-through tray, i
     expect(rows.map(row => row.status)).toEqual(Object.keys(files).map(() => 'prepared'));
     for (const row of rows) {
       const shown = redecode({ format: 'png', bytes: await readFile(join(out, row.outputs[0]!.path)), encoder: { name: 'disk-reopen' } });
-      // The tray keeps its size and is centred: x as in the photo, y 50 px lower.
       const at = (x: number, y: number) => [...shown.rgba.subarray((y * 600 + x) * 4, (y * 600 + x) * 4 + 3)];
       let darkest = 255;
       for (let p = 0; p < shown.rgba.length; p += 4) darkest = Math.min(darkest, Math.max(shown.rgba[p]!, shown.rgba[p + 1]!, shown.rgba[p + 2]!));
@@ -347,12 +341,9 @@ it('separates a photo with a stray clear pixel from its own backdrop, and holds 
       framing: { rule: 'centre', margin: 0.1 }, mark: null, filename: '{imageId}-{size}.{ext}', blockingQc: ['segmentation'], stages: { separation: 'editor', tone: 'none' } }));
     await cli(out, [], specFile, listings, assets);
     const { rows } = await read(out);
-    // A photo with rounded corners looks the same as a box trimmed to its edge, whose print alone would be cut out.
-    // Beside clear bars or a patch the alpha keeps the whole backdrop.
     expect(rows.map(row => row.status)).toEqual(['prepared', 'prepared', 'held', 'held', 'held', 'held', 'held', 'held']);
     for (const row of rows.slice(0, 2)) {
       const shown = redecode({ format: 'png', bytes: await readFile(join(out, row.outputs[0]!.path)), encoder: { name: 'disk-reopen' } });
-      // The 280x240 product fills the 240 px frame, 206 px high. Taken as the outline, the whole photo would: a small product on grey.
       const at = (x: number, y: number) => [...shown.rgba.subarray((y * 300 + x) * 4, (y * 300 + x) * 4 + 3)];
       expect(at(150, 40), row.image.id).toEqual([255, 255, 255]);
       expect(at(150, 58)[0], row.image.id).toBeLessThan(100);

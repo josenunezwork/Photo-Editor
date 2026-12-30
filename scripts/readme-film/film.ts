@@ -1,4 +1,3 @@
-// `npm run readme:film`: films the README's takes in the real app and cuts its clips, its opening and its video from them.
 import { spawnSync } from 'node:child_process';
 import { access, mkdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -15,7 +14,6 @@ import type { Clip, Still, Take } from './takes/types';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const PAGE = { width: 1280, height: 800 };
-/** The opening: an .svg for the README, and a take of that name for the video. */
 const INTRO = 'intro';
 const USAGE = `Usage: npm run readme:film -- (--url URL | --serve dev) all                films all of it and cuts all of it; goes on when a part fails
        npm run readme:film -- (--url URL | --serve dev) take NAME...       films takes
@@ -41,7 +39,6 @@ function ffmpeg(args: readonly string[]): void {
   if (run.status !== 0) throw new Error(`ffmpeg failed (${String(run.error ?? run.status)}). FFMPEG names the program to use.`);
 }
 
-/** Plays one piece of work on a fresh stage and says what makes it unusable. */
 async function onStage(options: Parameters<typeof Stage.open>[0], failed: string, work: (stage: Stage) => Promise<void>): Promise<string[]> {
   const stage = await Stage.open(options);
   const problems: string[] = [];
@@ -54,7 +51,6 @@ async function onStage(options: Parameters<typeof Stage.open>[0], failed: string
   return [...problems, ...(await stage.close())];
 }
 
-/** A take is filmed beside the one that is there and takes its place only when it is usable. */
 async function recordTake(name: string, take: Take, url: string, { out }: Folders, rehearse: boolean): Promise<string> {
   const dir = join(out, rehearse ? 'rehearsals' : 'filming', name);
   await rm(dir, { recursive: true, force: true });
@@ -120,7 +116,6 @@ async function makeOpening({ out, media }: Folders): Promise<string> {
   return `${svg}, ${((await stat(svg)).size / 1024).toFixed(0)} kB, the same on a light ground, and its still`;
 }
 
-/** Does one part, prints one line about it, and says whether it went well. */
 async function part(name: string, work: () => Promise<string>, whole: boolean): Promise<boolean> {
   try {
     console.log(`${name}: ${await work()}`);
@@ -132,7 +127,6 @@ async function part(name: string, work: () => Promise<string>, whole: boolean): 
   }
 }
 
-/** Everything README.md shows. Its video and its first clip come first, so a run that is broken off gives those. */
 async function filmAll(url: string, folders: Folders): Promise<string[]> {
   const failed: string[] = [];
   const run = async (name: string, work: () => Promise<string>): Promise<void> => { if (!(await part(name, work, false))) failed.push(name); };
@@ -148,7 +142,6 @@ async function filmAll(url: string, folders: Folders): Promise<string[]> {
     if (take?.off !== undefined) console.log(`${name}: left out, because ${take.off}`);
     else if (take && !(await part(name, () => recordTake(name, take, url, folders, false), false))) again.push(name);
   }
-  // A busy machine can make a page come too late. What fails twice is broken.
   for (const name of again) await run(name, () => recordTake(name, TAKES[name]!, url, folders, false));
   for (const [name, still] of Object.entries(STILLS)) await run(`still ${name}`, () => takeStill(name, still, url, folders));
   await run(INTRO, () => makeOpening(folders));
@@ -179,7 +172,6 @@ async function main(): Promise<number> {
   }
   const folders: Folders = { out: resolve(ROOT, values.out), media: resolve(ROOT, values.media) };
   await mkdir(folders.media, { recursive: true });
-  // Better now than after a quarter of an hour of filming.
   if (action !== 'take' && action !== 'rehearse' && !values.glance) {
     try { ffmpeg(['-version']); } catch (error) { console.error((error as Error).message); return 1; }
   }

@@ -27,7 +27,6 @@ export function refuseHeldOutPath(path: string): string {
 }
 
 function sceneSignature(source: { width: number; height: number; rgba: Uint8Array }): string {
-  // Cropped artwork and filename changes cannot turn the same underlying photograph into extra evidence.
   const { width, height, rgba } = source, crop = sharedOverlayRegion(width, height);
   const pixels: number[] = [];
   for (let row = 0; row < 48; row++) {
@@ -445,7 +444,6 @@ function extractConsensusTaps(frames: readonly CohortAlignedFrame[], roi: Cohort
       if (bestFull) fullTaps.push(bestFull);
     }
   }
-  // Prefer Cr/Cb chroma gradients when strong: translucent ink luma flips sign between dark and light photos.
   if (chromaTaps.length >= 16) {
     chromaTaps.sort((a, b) => b.power - a.power);
     return { taps: chromaTaps.slice(0, 256), chromaOnly: true };
@@ -486,10 +484,6 @@ function alignToAnchor(anchorTaps: readonly CohortTap[], candidate: CohortAligne
   return best;
 }
 
-/**
- * Verify scene distinctness and opponent-gradient alignment across a candidate cohort.
- * Rejects duplicate copies of the same photograph and frames below the NCC threshold.
- */
 export function verifyCohortAlignments(
   frames: readonly CohortAlignedFrame[],
   options: Pick<DekelCohortOptions, 'roi' | 'minCorrelation'> = {},
@@ -596,7 +590,6 @@ function integrateGradientMedian(
       }
     }
   }
-  // Small screening term suppresses low-frequency drift from non-conservative median gradients.
   const screen = 0.015;
   const invDiag = 1 / (4 + screen);
   const omega = 1.65;
@@ -620,10 +613,6 @@ function integrateGradientMedian(
   return out;
 }
 
-/**
- * Invert one aligned frame using a verified Dekel cohort estimate in gamma-encoded sRGB,
- * keeping exterior, protected, and alpha bytes untouched.
- */
 export function unmixDekelCohortFrame(
   frame: CohortAlignedFrame,
   estimate: DekelCohortEstimate,
@@ -785,7 +774,6 @@ export function estimateDekelCohortOverlay(
   }
   if (queue.length < 16 || queue.length > pixels * 0.75) return fallback('insufficient-overlay-support');
 
-  // Dilate 2 px to cover baked 4:2:0 chroma transitions around sharp luma edges.
   const support = new Uint8Array(pixels);
   const unknownList: number[] = [];
   for (let ry = 0; ry < rh; ry++) {
@@ -831,7 +819,6 @@ export function estimateDekelCohortOverlay(
     return planes;
   });
 
-  // Bracket smooth exterior substrate anchors along horizontal/vertical chords to avoid attenuation bias.
   const bracketSubstrate = (
     member: { frame: CohortAlignedFrame; dx: number; dy: number },
     rx: number,
@@ -874,7 +861,6 @@ export function estimateDekelCohortOverlay(
     return hDiff <= vDiff ? hRgb : vRgb;
   };
 
-  // Fit core opacity and ink colour strictly on eroded interior pixels (excluding antialiased rims).
   const isErodedCore = (i: number) => {
     if (!connected[i]) return false;
     const x = i % rw, y = (i - x) / rw;
@@ -987,7 +973,6 @@ export function estimateDekelCohortOverlay(
     const yVotes = yVotesBracketed.length >= 3 ? yVotesBracketed : yVotesAll;
     const cVotes = cVotesBracketed.length >= 3 ? cVotesBracketed : cVotesAll;
     const aC = cVotes.length >= 3 ? weightedTrimmedEstimate(cVotes) : (yVotes.length >= 3 ? weightedTrimmedEstimate(yVotes) : 0);
-    // Inside solid eroded cores, luma and chroma share the true scalar opacity without 4:2:0 rim spread.
     const rawAY = yVotes.length >= 4 ? weightedTrimmedEstimate(yVotes) : aC;
     const aY = singleInk && isErodedCore(i) && Math.abs(aC - globalOpacity) < 0.10 ? globalOpacity : rawAY;
     const finalAC = singleInk && isErodedCore(i) && Math.abs(aC - globalOpacity) < 0.10 ? globalOpacity : aC;

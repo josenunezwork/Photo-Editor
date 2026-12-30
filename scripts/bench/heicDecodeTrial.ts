@@ -116,7 +116,6 @@ export function refuseBenchPath(targetPath: string, label = 'path'): string {
   return targetPath;
 }
 
-/** Deterministic synthetic photographic RGBA raster (multi-frequency texture, shaded ellipsoid, crisp bars, sensor grain). */
 export function generateSyntheticRgba(width: number, height: number, seed = 42): Uint8Array {
   const data = new Uint8Array(width * height * 4);
   let state = seed >>> 0;
@@ -171,7 +170,6 @@ function commandOnPath(name: string): string | null {
   }
 }
 
-/** Finds a local HEIC encoder (`sips` on macOS ImageIO, or `heif-enc` from libheif), or null when absent. */
 export function detectHeicEncoder(): LocalHeicEncoder | null {
   if (existsSync('/usr/bin/sips')) return { kind: 'sips', bin: '/usr/bin/sips' };
   const sips = commandOnPath('sips');

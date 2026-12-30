@@ -1,10 +1,4 @@
-/**
- * The second count of old prints, as a person sees them: would you frame it? Takes the pictures `old.ts --out <folder>` wrote, puts each print
- * (as it fits into a window of 1440 × 900, and beside it one place at 100 percent) before, after and undamaged under numbers in mixed order, and
- * keeps which is which in a file of its own until the answers are in. Nothing leaves this computer.
- *   npx vite-node scripts/score/oldFrame.ts -- --from <folder> --out <folder>              writes 001.jpg … and key.json, which is not to be read
- *   npx vite-node scripts/score/oldFrame.ts -- --out <folder> --yes 1,4,7                  the numbers that would be framed: prints the count
- */
+// npx vite-node scripts/score/oldFrame.ts -- --from <folder> --out <folder>
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';

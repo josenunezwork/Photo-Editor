@@ -1,37 +1,22 @@
-// How far a cutout made on this device can be trusted, measured on the photo itself: does the outline run along edges the
-// photo has, is backdrop left inside it, and was anything left outside it. It decides between pass, look and held.
 import { backdropOf, edges, groups, soften, spread } from '../catalogue/photoDamage';
 
 export interface CutConfidence {
-  /** Share of the outline that lies on an edge of the photo. */
   readonly edgeSupport: number;
-  /** Longest stretch of outline without an edge under it, as a share of the outline. */
   readonly openStretch: number;
-  /** Largest area inside the cutout that has the backdrop's own color, as a share of the cutout. */
   readonly backdropInside: number;
-  /** Edges in the photo that the cutout left outside, against the length of its outline. */
   readonly edgesOutside: number;
-  /** The same for faint edges: a pale part of the product, or a shadow, was left outside. */
   readonly faintOutside: number;
-  /** Largest colored area left outside that no neutral shadow explains, as a share of the cutout. */
   readonly areaOutside: number;
-  /** Whiskers and nicks along the outline, in pixels per outline pixel. */
   readonly ragged: number;
   readonly pieces: number;
-  /** Share of the photo's border the cutout touches. */
   readonly atFrame: number;
-  /** 90th percentile of the backdrop's own unevenness, in sRGB steps. */
   readonly grain: number;
 }
 
 const GRID = 700;
-/** The weakest edge, in sRGB steps, that JPEG noise on an even backdrop does not reach. */
 const FAINT_EDGE = 7;
 
-/**
- * Set on 305 real shop photos looked at one by one. `look` lets a cutout out for a person to check: every cutout there that
- * had lost a part of its product, or kept a room, fell outside it. `pass` also asks for a backdrop with nothing left on it.
- */
+// Calibrated on 305 real shop photos reviewed one by one so missing-product and room-keeping cutouts fall outside look.
 export const CUT_LIMITS = {
   look: { grain: 8, atFrame: 0, edgeSupport: 0.985, openStretch: 0.01, backdropInside: 0.015, edgesOutside: 0.13, areaOutside: 0.012, quietOutside: 0.03 },
   pass: { atFrame: 0, edgeSupport: 0.995, openStretch: 0.003, backdropInside: 0.002, faintOutside: 0.02, areaOutside: 0.002, ragged: 0.3, paleInside: 0.01, difference: 0.003 },
@@ -53,7 +38,7 @@ function reduced({ width, height, rgba }: { width: number; height: number; rgba:
   return { w, h, on, image: soften(image, w, h) };
 }
 
-/** Share of the photo's border the cutout covers, on the photo's own pixels: the reduced grid drops the last row and column. */
+// Measure border contact on the photo's full-resolution pixels: the reduced grid drops the last row and column.
 function frameShare({ width, height }: { width: number; height: number }, alpha: ArrayLike<number>): number {
   let on = 0;
   for (let x = 0; x < width; x++) on += +(alpha[x]! >= 128) + +(alpha[(height - 1) * width + x]! >= 128);
@@ -61,7 +46,6 @@ function frameShare({ width, height }: { width: number; height: number }, alpha:
   return on / (2 * (width + height) - 4);
 }
 
-/** `alpha` is 0 to 255 on the photo's own grid. Null when there is no cutout, or no backdrop, to measure. */
 export function measureCut(source: { width: number; height: number; rgba: Uint8Array }, alpha: ArrayLike<number>): CutConfidence | null {
   const { w, h, on, image } = reduced(source, alpha), n = w * h, off = Uint8Array.from(on, v => 1 - v);
   if (w < 16 || h < 16) return null;
@@ -108,7 +92,6 @@ export function measureCut(source: { width: number; height: number; rgba: Uint8A
   };
 }
 
-/** Why a person must look at this cutout, or null when nothing measured speaks against it. */
 export function cutDoubt(cut: CutConfidence | null): string | null {
   const limit = CUT_LIMITS.pass;
   if (!cut) return 'there is no backdrop to measure the cutout against';
@@ -119,11 +102,6 @@ export function cutDoubt(cut: CutConfidence | null): string | null {
   return cut.ragged > limit.ragged ? 'the outline is ragged' : null;
 }
 
-/**
- * Why a person must look at a cutout the photo came with. Its backdrop is gone, so only two things can be seen: it is cut off
- * by the frame, or an even pale gray area is left in it, which is how a studio backdrop shows through a hole. A steel or white
- * product can have such an area too; it gets a look.
- */
 export function suppliedDoubt(source: { width: number; height: number; rgba: Uint8Array }, alpha: ArrayLike<number>): string | null {
   if (frameShare(source, alpha) > CUT_LIMITS.pass.atFrame) return 'the cutout touches the edge of the photo';
   const { w, h, on, image } = reduced(source, alpha), step = edges(image, w, h), core = spread(on, w, h, 3, true);
@@ -135,14 +113,12 @@ export function suppliedDoubt(source: { width: number; height: number; rgba: Uin
   return (groups(pale, pale, w, h)[0]?.count ?? 0) > area * CUT_LIMITS.pass.paleInside ? 'an even pale area inside the cutout may be backdrop' : null;
 }
 
-/** Good enough to show a person in place of no picture. Colored light under a product may be left out, a part with edges of its own may not. */
 export function cutUsable(cut: CutConfidence | null): cut is CutConfidence {
   const limit = CUT_LIMITS.look;
   return cut !== null && cut.grain <= limit.grain && cut.atFrame <= limit.atFrame && cut.edgeSupport >= limit.edgeSupport && cut.openStretch <= limit.openStretch
     && cut.backdropInside <= limit.backdropInside && cut.edgesOutside <= limit.edgesOutside && (cut.areaOutside <= limit.areaOutside || cut.edgesOutside <= limit.quietOutside);
 }
 
-/** The largest place where two cutouts of one photo disagree, as a share of the first; their outlines may lie a pixel apart. */
 export function cutDifference(a: ArrayLike<number>, b: ArrayLike<number>, width: number, height: number): number {
   const apart = new Uint8Array(width * height);
   let area = 0;

@@ -1,10 +1,4 @@
-/**
- * Probe 2 baseline: runs the app's orthographic cylinder detector (`detectCylindricalSurface`) on each
- * synthetic scene with the TRUTH object mask (an oracle matte, so only the geometry model is judged)
- * and writes its image-plane axis and projected radius to <root>/geometry/local/cylinders.json.
- *
- *   npx vite-node scripts/engine-eval/nb3/localCylinder.ts -- <root>/geometry
- */
+// Usage: npx vite-node scripts/engine-eval/nb3/localCylinder.ts -- <root>/geometry
 import { readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { PNG } from 'pngjs';

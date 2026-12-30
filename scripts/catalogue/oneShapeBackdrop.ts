@@ -1,31 +1,21 @@
-// Carries a plain backdrop on past the edge of a photo, for `catalogue:one-shape`: a smooth field is fitted to the clear
-// backdrop beside the edge, continued outward, and given the photo's own grain. Product pixels are never read or written.
 export type Side = 'left' | 'right' | 'top' | 'bottom';
 export const SIDES: readonly Side[] = ['left', 'right', 'top', 'bottom'];
 export interface Raster { width: number; height: number; rgba: Uint8Array }
-/** The part of the canvas the photo covers, whole pixels only. */
 export interface Window { left: number; top: number; right: number; bottom: number }
-/** Whether a canvas pixel is backdrop and nothing else. */
 export type Clear = (x: number, y: number) => boolean;
 
 export interface BackdropEdge {
-  /** Canvas pixels to be added on this side. */
   readonly gap: number;
-  /** Root mean square and largest departure from a smooth fit, in sRGB steps; `swing` is the fit's own steepest change. */
   readonly rms: number; readonly peak: number; readonly swing: number;
-  /** Strongest line running along the edge, in sRGB steps: far fainter than grain, but it shows as a join and repeats. */
   readonly line: number;
-  /** Unevenness in patches of 8 pixels: cloth, stains and soft shapes, which grain is not. */
   readonly blotch: number;
 }
 
 const CHANNELS = [0, 1, 2] as const;
 
-/** Addresses one side of the window as (along the edge, depth inward); negative depth is the gap to fill. */
 function sideView(raster: Raster, window: Window, side: Side) {
   const across = side === 'left' || side === 'right';
   const from = across ? window.top : window.left, to = across ? window.bottom : window.right;
-  // Both run in the inner loops over every pixel, so they are plain sums.
   const inward = side === 'left' || side === 'top' ? 1 : -1, first = side === 'left' ? window.left : side === 'right' ? window.right - 1 : side === 'top' ? window.top : window.bottom - 1;
   const place = (along: number, depth: number) => across ? { x: first + inward * depth, y: from + along } : { x: from + along, y: first + inward * depth };
   const start = (across ? from * raster.width + first : first * raster.width + from) * 4;
@@ -47,7 +37,6 @@ function smoothed(values: ArrayLike<number>, sigma: number): Float64Array {
       continue;
     }
     for (let k = -radius; k <= radius; k++) {
-      // Point reflection about the end value keeps a slope going at both ends.
       const j = i + k;
       const value = j < 0 ? 2 * values[0]! - values[Math.min(n - 1, -j)]! : j >= n ? 2 * values[n - 1]! - values[Math.max(0, 2 * n - 2 - j)]! : values[j]!;
       sum += value * kernel[k + radius]!;
@@ -63,11 +52,9 @@ const running = (values: Float64Array): Float64Array => {
   return sums;
 };
 
-/** The backdrop beside one edge as a value at the edge and an inward slope for every position along it, from clear pixels only. */
 export function fitEdge(raster: Raster, window: Window, side: Side, depth: number, clear: Clear) {
   const view = sideView(raster, window, side), { length, index, place } = view;
   const open = new Uint8Array(length * depth);
-  // Sums over depth at every position: weight, depth, depth squared, then value and value times depth for each color.
   const sums = Array.from({ length: 9 }, () => new Float64Array(length));
   for (let a = 0; a < length; a++) for (let d = 0; d < depth; d++) {
     const { x, y } = place(a, d);
@@ -80,7 +67,6 @@ export function fitEdge(raster: Raster, window: Window, side: Side, depth: numbe
   const flat = sums.map(running), leaning = sums.map(values => running(values.map((value, a) => value * a))), square = running(sums[0]!.map((value, a) => value * a * a));
   const within = (totals: Float64Array, a: number, half: number) => totals[Math.min(length, a + half + 1)]! - totals[Math.max(0, a - half)]!;
   const reach = (a: number, half: number) => {
-    // Where the product takes up most of the strip, look further along the edge.
     let wide = half;
     while (wide < length && within(flat[0]!, a, wide) < 0.35 * (2 * half + 1) * depth) wide = Math.ceil(wide * 1.5);
     return wide;
@@ -136,17 +122,13 @@ export function edgeQuality(fit: Fit): Omit<BackdropEdge, 'gap'> {
   return { rms: Math.sqrt(squares / Math.max(1, count)), peak: ranked[Math.floor(ranked.length * 0.998)] ?? 0, swing, line, blotch: Math.sqrt(uneven / Math.max(1, whole)) };
 }
 
-/** A fixed pattern in [0, 1): rounding a smooth fade with it leaves no bands, and the same photo gives the same bytes. */
 const dither = (x: number, y: number) => { const v = (Math.imul(x + 1, 0x9e3779b1) ^ Math.imul(y + 1, 0x85ebca77)) >>> 0; return ((Math.imul(v ^ (v >>> 15), 0x2c1b3c6d) >>> 8) & 0xffff) / 65536; };
 
-/** The most of a soft patch or a mark beside the edge, in sRGB steps, that is mirrored outward: more would show as its ghost. */
 const SOFT_MAX = 1;
 
 export function continueBackdrop(raster: Raster, fit: Fit): void {
   const { length, depth } = fit, fade = depth * 2;
   const whole = Array.from({ length }, (_, a) => a).filter(a => { for (let d = 0; d < depth; d++) if (!fit.isOpen(a, d)) return false; return true; });
-  // Beside the product a column has too little backdrop of its own, so its grain comes from a clear column of the same edge.
-  // Every further turn of the strip starts elsewhere along the edge: the same grain over and over would show as a pattern.
   const lenders = Array.from({ length: Math.ceil(fit.gap / depth) }, (_, turn) => {
     const shift = turn ? Math.floor(dither(turn, 977) * length) : 0;
     return Int32Array.from({ length }, (_value, a) => {
@@ -156,29 +138,24 @@ export function continueBackdrop(raster: Raster, fit: Fit): void {
     });
   });
   const own = CHANNELS.map(c => Array.from({ length: depth }, (_, d) => Float64Array.from({ length }, (_value, a) => fit.isOpen(a, d) ? fit.residual(a, d, c) : 0)));
-  // Only fine grain may repeat: a soft patch in the strip would otherwise come back as a pattern.
   let squares = 0, count = 0;
   for (const rows of own) for (const row of rows) for (const value of row) if (value) { squares += value * value; count++; }
   const most = Math.max(1, 2.5 * Math.sqrt(squares / Math.max(1, count)));
-  // Beside the product only the open pixels count, or its outline would come back as a faint contour.
   const share = Array.from({ length: depth }, (_, d) => {
     const row = Float64Array.from({ length }, (_value, a) => fit.isOpen(a, d) ? 1 : 0);
     return row.includes(0) ? smoothed(row, 3) : row;
   });
   const patch = own.map(rows => rows.map((row, d) => smoothed(row, 3).map((value, a) => value / Math.max(0.1, share[d]![a]!))));
-  // What a whole column has in common would run on as a streak.
   const streak = own.map((rows, c) => Float64Array.from({ length }, (_, a) => { let sum = 0, open = 0; for (let d = 0; d < depth; d++) if (fit.isOpen(a, d)) { sum += rows[d]![a]! - patch[c]![d]![a]!; open++; } return sum / Math.max(1, open); }));
   const nearness = Float64Array.from({ length: fit.gap + 1 }, (_, out) => Math.exp(-out / depth));
   const leaning = Float64Array.from({ length: fit.gap + 1 }, (_, out) => 1 - Math.exp(-out / fade));
   for (let a = 0; a < length; a++) {
     for (let out = 1; out <= fit.gap; out++) {
-      // The photo's own grain, mirrored at the edge, sits on the continued field, so level and grain both meet at the join.
       const turn = Math.floor((out - 1) / depth), into = (out - 1) % depth, mirrored = turn % 2 ? depth - 1 - into : into;
       const p = fit.index(a, -out), near = nearness[out]!, round = 0.05 + 0.9 * dither(a, out), open = fit.isOpen(a, mirrored);
       const from = !turn && open ? a : lenders[turn]![a]!;
       for (let c = 0; c < 3; c++) {
         const drift = Math.max(-3, Math.min(3, -fit.slope[c]![a]! * fade * leaning[out]!));
-        // Unevenness along the edge would run on as streaks, so it fades out within a strip's depth.
         const level = fit.broad[c]![a]! + (fit.level[c]![a]! - fit.broad[c]![a]!) * near;
         const fine = from < 0 ? 0 : own[c]![mirrored]![from]! - patch[c]![mirrored]![from]! - streak[c]![from]!;
         const soft = open ? Math.max(-SOFT_MAX, Math.min(SOFT_MAX, patch[c]![mirrored]![a]!)) * near : 0;
@@ -189,10 +166,6 @@ export function continueBackdrop(raster: Raster, fit: Fit): void {
   }
 }
 
-/**
- * The strongest change of color across each join, over 16 pixels along it and 3 on either side, in sRGB steps. Everything
- * in the photo counts here, also what the fit left out: a soft smear or shadow that ends at the old edge shows as cut off.
- */
 export function joinSteps(raster: Raster, window: Window): Record<Side, number> {
   const along = 16, deep = 3, steps = { left: 0, right: 0, top: 0, bottom: 0 };
   for (const side of SIDES) {

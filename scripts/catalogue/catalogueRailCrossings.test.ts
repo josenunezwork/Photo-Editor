@@ -269,15 +269,12 @@ describe('throughInkPrint', () => {
 const W = 240, H = 160;
 const INK = { rgb: [223, 29, 44] as const, opacity: 0.6 };
 type Rect = readonly [number, number, number, number];
-/** A plate with a printed number (two bars and a crossbar) and its outline, under the banner's letters. */
 const PLATE: Rect = [60, 40, 130, 110];
 const STROKES: readonly Rect[] = [[78, 52, 86, 98], [104, 52, 112, 98], [78, 72, 112, 79]];
-/** The banner's letters: thick bars crossing the plate, as a stacked italic banner crosses a door label. */
 const LETTERS: readonly Rect[] = [[40, 46, 200, 66], [40, 84, 200, 104], [150, 30, 176, 130]];
 
 const inside = (x: number, y: number, [x0, y0, x1, y1]: Rect) => x >= x0 && x < x1 && y >= y0 && y < y1;
 
-/** The product (grained surface, optional plate with print), then the banner composited at its opacity with a soft shadow. */
 function scene(options: { print?: boolean; shift?: number; opacity?: number; banner?: boolean; letters?: readonly Rect[] } = {}) {
   const { print = true, shift = 0, opacity = INK.opacity, banner = true, letters = LETTERS } = options;
   const product: Raster = { width: W, height: H, data: new Uint8Array(W * H * 4) };
@@ -301,7 +298,6 @@ function scene(options: { print?: boolean; shift?: number; opacity?: number; ban
   const source: Raster = { width: W, height: H, data: product.data.slice() };
   if (banner) for (let i = 0; i < footprint.length; i++) {
     if (!footprint[i]) continue;
-    // The overlay's own shadow darkens part of what lies under its letters (offset copy of the letters).
     const x = i % W, y = (i - x) / W;
     const shade = letters.some(rect => inside(x - 4, y - 3, rect)) && !letters.some(rect => inside(x - 8, y - 6, rect)) ? 0.7 : 1;
     for (let c = 0; c < 3; c++) {
@@ -333,7 +329,6 @@ describe('through-ink print', () => {
   it('fails a draft that erased, garbled or shifted the print', () => {
     const surface = scene({ print: false }).product;
     expect(checkThroughInkPrint(read, surface).kept).toBe(false);
-    // Garbled: the number's strokes become a solid dark block.
     const garbled = withPixels(product, (x, y) => inside(x, y, [78, 52, 112, 98]) ? 20 : null);
     expect(checkThroughInkPrint(read, garbled).kept).toBe(false);
     const shifted = scene({ shift: 6 }).product;
@@ -359,7 +354,6 @@ describe('through-ink print', () => {
 });
 
 describe('print the banner\'s letters do not cover', () => {
-  /** The number's strokes painted out only where the letters leave the plate in view (the gaps of open lettering). */
   const erasedInGaps = (product: Raster, footprint: Uint8Array) => withPixels(product, (x, y) =>
     STROKES.some(rect => inside(x, y, rect)) && !footprint[y * W + x] ? 246 : null);
 
@@ -381,7 +375,6 @@ describe('print the banner\'s letters do not cover', () => {
     expect(checkThroughInkPrint(read, printed.product).kept).toBe(true);
     expect(checkThroughInkPrint(read, erasedInGaps(printed.product, printed.footprint)).kept).toBe(false);
     expect(checkThroughInkPrint(read, scene({ print: false, letters: thin }).product).kept).toBe(false);
-    // Nothing readable under 6 px letters and no print beside them: unknown, so the photo is held, not called bare.
     const bare = scene({ print: false, letters: thin });
     const blind = readThroughInkPrint(bare.source, bare.footprint, INK, bare.permission)!;
     expect(blind).toMatchObject({ unreadable: true });
@@ -447,7 +440,6 @@ describe('the clean plate asks to keep print under see-through ink', () => {
       expect(without).not.toContain('left intact');
       expect(Object.keys(seeThroughRest)).toEqual(Object.keys(opaqueRest));
       expect(seeThrough.route).toBe(opaque.route);
-      // Same photo, ink fitted or not: one request apart from the clause.
       const { prompt: unfitted, ...unknownRest } = plan(0.6, route, false).payload;
       expect(withClause.replace(`, and ${CLEAN_PLATE_PRINT_PRESERVE} left intact`, '')).toBe(unfitted);
       expect(seeThroughRest).toEqual(unknownRest);

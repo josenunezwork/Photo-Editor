@@ -1,11 +1,4 @@
-/**
- * Time and memory for a 24-megapixel Photoshop file with many layers: written by ag-psd, read by ag-psd, by the editor's
- * reader and by psd-tools, each in a process of its own so that every peak is its own.
- *
- *   npx vite-node scripts/bench/compat/photoshopLoad.ts [-- --python <python with psd-tools>] [--layers 5,30,100]
- *
- * One layer and the flattened picture cover the canvas; every other layer is 2000 by 1500. Files are deleted at the end.
- */
+// npx vite-node scripts/bench/compat/photoshopLoad.ts [-- --python <python with psd-tools>] [--layers 5,30,100]
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -17,7 +10,6 @@ const ROOT = resolve(import.meta.dirname, '../../..');
 const OUT = join(ROOT, '.tmp/bench/photoshop-load');
 const WIDTH = 6000, HEIGHT = 4000, PATCH_WIDTH = 2000, PATCH_HEIGHT = 1500;
 
-/** Smooth areas and grain by turns, which PackBits packs about as well as it does a photo with a plain ground. */
 function picture(width: number, height: number): PixelData {
   const data = new Uint8ClampedArray(width * height * 4);
   let seed = 7;

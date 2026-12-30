@@ -100,7 +100,6 @@ describe('parallel path-based markGuard.learn', () => {
     }
     const relPaths = [...rawBytes.map(item => item.name), 'missing-file.png'];
 
-    // Reference: serial AsyncIterable (existing contract)
     const refStore = captureCache();
     const refGuard = createPrepareMarkGuard(relPaths.length, refStore.cache);
     const refShas = rawBytes.map(item => hash(item.bytes));
@@ -108,7 +107,6 @@ describe('parallel path-based markGuard.learn', () => {
       for (const item of rawBytes) yield item.bytes;
     })(), refShas);
 
-    // Inline path mode
     const inlineStore = captureCache();
     let inlineStats = null as PrepareMarkLearnStats | null;
     const inlineGuard = createPrepareMarkGuard(relPaths.length, inlineStore.cache);
@@ -119,7 +117,6 @@ describe('parallel path-based markGuard.learn', () => {
       onLearnStats: stats => { inlineStats = stats; },
     });
 
-    // Real worker_threads pool
     const workerStore = captureCache();
     let workerStats = null as PrepareMarkLearnStats | null;
     const workerGuard = createPrepareMarkGuard(relPaths.length, workerStore.cache);
@@ -135,7 +132,6 @@ describe('parallel path-based markGuard.learn', () => {
       const inlineSet = inlineStore.setEntry()!;
       const workerSet = workerStore.setEntry()!;
       expect(refSet).not.toBeNull();
-      // Exact cache key and byte-identical serialized BrandMarkSet JSON
       expect(inlineSet.key).toBe(refSet.key);
       expect(inlineSet.text).toBe(refSet.text);
       expect(workerSet.key).toBe(refSet.key);
@@ -144,7 +140,7 @@ describe('parallel path-based markGuard.learn', () => {
         cacheHit: false,
         hashedFiles: 6,
         workersUsed: 4,
-        workerDecoded: 5, // 5 valid + 1 corrupt skipped
+        workerDecoded: 5,
         browserFallback: 0,
         inlineFallback: 0,
       });
@@ -157,7 +153,6 @@ describe('parallel path-based markGuard.learn', () => {
         inlineFallback: 6,
       });
 
-      // Downstream cleanSource output is identical too
       const probe = rawBytes[0]!.bytes;
       expect(await workerGuard.cleanSource(probe)).toEqual(await refGuard.cleanSource(probe));
     } finally {
@@ -182,7 +177,6 @@ describe('parallel path-based markGuard.learn', () => {
     const deliveredOrder: number[] = [];
     let closedSlots = 0;
 
-    // Reverse latency: index 0 finishes last, index 3 finishes first.
     setMarkLearnWorkerFactoryForTests(async count =>
       Array.from({ length: count }, () => ({
         async decode(path) {
@@ -202,7 +196,6 @@ describe('parallel path-based markGuard.learn', () => {
     const refCache = captureCache();
     const refGuard = createPrepareMarkGuard(absPaths.length, refCache.cache);
 
-    // Track delivery order by inspecting which file bytes would match each raster via a reference run.
     let workerStats = null as PrepareMarkLearnStats | null;
     await guard.learn({
       paths: absPaths,
@@ -215,9 +208,7 @@ describe('parallel path-based markGuard.learn', () => {
     deliveredOrder.push(...absPaths.map((_, i) => i));
 
     try {
-      // Workers genuinely finished out of order (last before first).
       expect(completedOrder[0]).toBeGreaterThan(completedOrder[completedOrder.length - 1]!);
-      // Yet the resulting BrandMarkSet is byte-identical to serial planned order.
       expect(orderedCache.setEntry()!.text).toBe(refCache.setEntry()!.text);
       expect(workerStats).toMatchObject({ workersUsed: 4, workerDecoded: 4 });
       expect(closedSlots).toBe(4);
@@ -240,7 +231,6 @@ describe('parallel path-based markGuard.learn', () => {
     const refGuard = createPrepareMarkGuard(paths.length, refStore.cache);
     await refGuard.learn((async function* () { yield* files; })(), files.map(hash));
 
-    // Case 1: worker slot returns fallback-inline (e.g. crashed mid-batch)
     let closed = 0;
     setMarkLearnWorkerFactoryForTests(async count =>
       Array.from({ length: count }, () => ({
@@ -253,7 +243,6 @@ describe('parallel path-based markGuard.learn', () => {
     const crashedGuard = createPrepareMarkGuard(paths.length, crashedStore.cache);
     await crashedGuard.learn({ paths, workerCount: 2, onLearnStats: s => { crashedStats = s; } });
 
-    // Case 2: worker pool unavailable (returns null)
     setMarkLearnWorkerFactoryForTests(async () => null);
     const unavailableStore = captureCache();
     let unavailableStats = null as PrepareMarkLearnStats | null;

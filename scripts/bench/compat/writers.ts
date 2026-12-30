@@ -1,26 +1,15 @@
-/**
- * Minimal byte writers for the corpus formats that need control the stock CLI encoders do not give:
- * PNG chunk layouts, TIFF tag sets, flat PSD/PSB, BMP, and JPEG APP segments. Each follows the
- * published format specification; none is used by the editor.
- */
 import { crc32, deflateSync } from 'node:zlib';
-
-// ---------- PNG ----------
 
 export interface PngSpec {
   readonly width: number;
   readonly height: number;
   readonly bitDepth: 8 | 16;
-  /** 0 grey, 2 RGB, 3 palette, 4 grey+alpha, 6 RGBA. */
   readonly colorType: 0 | 2 | 3 | 4 | 6;
-  /** Row-major samples: 8-bit in a Uint8Array, 16-bit in a Uint16Array (host order). */
   readonly samples: Uint8Array | Uint16Array;
   readonly palette?: Uint8Array;
   readonly trns?: Uint8Array;
   readonly iccProfile?: { readonly name: string; readonly bytes: Uint8Array };
-  /** gAMA value times 100000. */
   readonly gamma?: number;
-  /** cICP: colour primaries, transfer function, matrix coefficients, full-range flag (ITU-T H.273). */
   readonly cicp?: readonly [number, number, number, number];
 }
 
@@ -78,10 +67,6 @@ export function writePng(spec: PngSpec): Uint8Array {
   return new Uint8Array(Buffer.concat(parts));
 }
 
-/**
- * Animated PNG: the first frame is also the default image (IDAT), so a decoder without APNG support
- * shows the same first frame. Every frame is full size, 1 second, no disposal, source blending.
- */
 export function writeApng(spec: PngSpec, laterFrames: readonly (Uint8Array | Uint16Array)[]): Uint8Array {
   const parts = pngHead(spec);
   const actl = Buffer.alloc(8);
@@ -111,26 +96,17 @@ export function writeApng(spec: PngSpec, laterFrames: readonly (Uint8Array | Uin
   return new Uint8Array(Buffer.concat(parts));
 }
 
-// ---------- TIFF (one strip, chunky) ----------
-
 export interface TiffSpec {
   readonly width: number;
   readonly height: number;
   readonly bitsPerSample: 8 | 16 | 32;
-  /** 1 min-is-black, 2 RGB, 5 separated (CMYK). */
   readonly photometric: 1 | 2 | 5;
   readonly samplesPerPixel: number;
-  /** Count of trailing unassociated-alpha samples. */
   readonly extraAlpha: 0 | 1;
-  /** 8/16-bit unsigned integers, or 32-bit IEEE floats (SampleFormat 3) in a Float32Array. */
   readonly samples: Uint8Array | Uint16Array | Float32Array;
-  /** 1 none, 8 Adobe Deflate. */
   readonly compression: 1 | 8;
-  /** Embedded ICC profile (tag 34675, InterColorProfile). */
   readonly iccProfile?: Uint8Array;
-  /** Photoshop layer data (tag 37724, ImageSourceData), already wrapped by {@link photoshopImageSourceData}. */
   readonly imageSourceData?: Uint8Array;
-  /** Write a big-endian ('MM') file. Default little-endian ('II'). */
   readonly bigEndian?: boolean;
 }
 
@@ -206,11 +182,6 @@ export function writeTiff(spec: TiffSpec): Uint8Array {
   return new Uint8Array(out);
 }
 
-/**
- * Wraps a PSD "layer info" block (the layer and mask section's layer info, without its length) as
- * the TIFF ImageSourceData payload Photoshop writes for a layered TIFF: the signature string, then
- * one `8BIMLayr` tagged block. Big-endian, for a big-endian TIFF.
- */
 export function photoshopImageSourceData(layerInfo: Uint8Array): Uint8Array {
   const padded = Math.ceil(layerInfo.length / 4) * 4;
   const header = Buffer.from('Adobe Photoshop Document Data Block\0', 'latin1');
@@ -222,18 +193,15 @@ export function photoshopImageSourceData(layerInfo: Uint8Array): Uint8Array {
   return new Uint8Array(out);
 }
 
-/** Extracts the layer info block (without its 4-byte length) from a PSD file written by ag-psd. */
 export function psdLayerInfo(psd: Uint8Array): Uint8Array {
   const b = Buffer.from(psd);
   let p = 26;
-  p += 4 + b.readUInt32BE(p); // colour mode data
-  p += 4 + b.readUInt32BE(p); // image resources
-  p += 4; // layer and mask information length
+  p += 4 + b.readUInt32BE(p);
+  p += 4 + b.readUInt32BE(p);
+  p += 4;
   const length = b.readUInt32BE(p);
   return new Uint8Array(b.subarray(p + 4, p + 4 + length));
 }
-
-// ---------- BMP (24-bit, bottom-up) ----------
 
 export function writeBmp(width: number, height: number, rgba: Uint8Array): Uint8Array {
   const rowBytes = Math.ceil((width * 3) / 4) * 4;
@@ -262,18 +230,13 @@ export function writeBmp(width: number, height: number, rgba: Uint8Array): Uint8
   return new Uint8Array(out);
 }
 
-// ---------- Flat PSD / PSB (composite image data only, raw) ----------
-
 export interface FlatPsdSpec {
   readonly width: number;
   readonly height: number;
   readonly depth: 8 | 16 | 32;
-  /** 1 greyscale, 3 RGB, 4 CMYK. */
   readonly mode: 1 | 3 | 4;
-  /** Planar channel data, one array per channel, in the file's stored sense. */
   readonly channels: readonly (Uint8Array | Uint16Array | Float32Array)[];
   readonly psb?: boolean;
-  /** Embedded ICC profile (image resource 1039). */
   readonly iccProfile?: Uint8Array;
 }
 
@@ -283,7 +246,6 @@ export function writeFlatPsd(spec: FlatPsdSpec): Uint8Array {
   let resources = Buffer.alloc(0);
   if (spec.iccProfile) {
     const icc = Buffer.from(spec.iccProfile);
-    // 8BIM, id, empty Pascal name (padded to even), size, data (padded to even).
     resources = Buffer.alloc(4 + 2 + 2 + 4 + icc.length + (icc.length % 2));
     resources.write('8BIM', 0, 'latin1');
     resources.writeUInt16BE(1039, 4);
@@ -299,7 +261,6 @@ export function writeFlatPsd(spec: FlatPsdSpec): Uint8Array {
   out.writeUInt32BE(spec.width, 18);
   out.writeUInt16BE(spec.depth, 22);
   out.writeUInt16BE(spec.mode, 24);
-  // Colour mode data and layer/mask info are empty; then compression 0 (raw).
   out.writeUInt32BE(resources.length, 30);
   resources.copy(out, 34);
   let p = header;
@@ -314,17 +275,13 @@ export function writeFlatPsd(spec: FlatPsdSpec): Uint8Array {
   return new Uint8Array(out);
 }
 
-// ---------- Layered PSD in any color mode (raw planes), for what ag-psd does not write ----------
-
 export interface PlanarLayer {
   readonly name: string;
   readonly left: number;
   readonly top: number;
   readonly width: number;
   readonly height: number;
-  /** One plane per color channel in the file's stored sense, then alpha. */
   readonly planes: readonly (readonly number[])[];
-  /** What follows the name of the layer, such as the block of an adjustment. */
   readonly blocks?: Uint8Array;
 }
 
@@ -349,7 +306,6 @@ export function writeLayeredPsd(spec: {
   });
   let info = Buffer.concat([u16(spec.layers.length), ...records, ...spec.layers.flatMap(({ planes }) => planes.map((values) => Buffer.concat([u16(0), plane(values)])))]);
   if (info.length % 4) info = Buffer.concat([info, Buffer.alloc(4 - info.length % 4)]);
-  // Photoshop keeps deeper layers in a block of their own and leaves the usual place empty.
   const layers = spec.layers.length === 0 ? Buffer.alloc(0)
     : spec.depth === 8 ? Buffer.concat([block(info), u32(0)]) : Buffer.concat([u32(0), u32(0), Buffer.from('8BIMLr16', 'latin1'), block(info)]);
   return new Uint8Array(Buffer.concat([
@@ -358,9 +314,6 @@ export function writeLayeredPsd(spec: {
   ]));
 }
 
-// ---------- JPEG APP segments ----------
-
-/** Inserts `segments` (each a full marker segment) right after SOI and any JFIF APP0. */
 export function insertJpegSegments(jpeg: Uint8Array, segments: readonly Uint8Array[]): Uint8Array {
   if (jpeg[0] !== 0xff || jpeg[1] !== 0xd8) throw new Error('not a JPEG');
   let at = 2;
@@ -377,7 +330,6 @@ function segment(marker: number, payload: Uint8Array): Uint8Array {
   return new Uint8Array(out);
 }
 
-/** APP1 Exif segment carrying only IFD0 Orientation. */
 export function exifOrientationSegment(orientation: number): Uint8Array {
   const tiff = Buffer.alloc(8 + 2 + 12 + 4);
   tiff.write('II', 0, 'latin1');
@@ -392,7 +344,6 @@ export function exifOrientationSegment(orientation: number): Uint8Array {
   return segment(0xe1, Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), tiff]));
 }
 
-/** APP1 XMP segment whose only property is tiff:Orientation (no Exif segment). */
 export function xmpOrientationSegment(orientation: number): Uint8Array {
   const packet = '<?xpacket begin="\uFEFF" id="W5M0MpCehiHzreSzNTczkc9d"?>'
     + '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
@@ -401,12 +352,9 @@ export function xmpOrientationSegment(orientation: number): Uint8Array {
   return segment(0xe1, Buffer.concat([Buffer.from('http://ns.adobe.com/xap/1.0/\0', 'latin1'), Buffer.from(packet, 'utf8')]));
 }
 
-/** APP2 ICC_PROFILE segment (single chunk; the corpus profiles are well under 64 KB). */
 export function iccSegment(profile: Uint8Array): Uint8Array {
   return segment(0xe2, Buffer.concat([Buffer.from('ICC_PROFILE\0', 'latin1'), Buffer.from([1, 1]), Buffer.from(profile)]));
 }
-
-// ---------- PNM (input for cjpeg) ----------
 
 export function writePnm(width: number, height: number, rgba: Uint8Array, grey: boolean): Uint8Array {
   const header = Buffer.from(`${grey ? 'P5' : 'P6'}\n${width.toString()} ${height.toString()}\n255\n`, 'latin1');

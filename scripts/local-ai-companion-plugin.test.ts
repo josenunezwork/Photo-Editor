@@ -3113,17 +3113,10 @@ describe('local Project Intent route', () => {
     });
   });
 
-  // ADR 0009: these turns run the real provider-turn module behind the route,
-  // mocking only the Gemini responder, so the wire prompt/schema and the
-  // fail-closed narration/feedback boundaries are proven end to end.
   const realAgentTurnModule = {
     AgentProviderTurnError: RealAgentProviderTurnError,
     runAgentProviderTurnV1,
   };
-  /**
-   * Route middleware over the real provider-turn module with only the Gemini
-   * responder mocked; collapses the repeated positional routeServer tail.
-   */
   const agentTurnRoute = (
     options: {
       environment?: Record<string, string | undefined>;
@@ -3273,11 +3266,6 @@ describe('local Project Intent route', () => {
     }
   });
 
-  // ADR 0013. The operator's Plan Mode arming gesture reaches the turn builder
-  // through this header and nothing else, so this is the one place the whole
-  // wire is provable: header present → turn one offers `gimpshop_propose_plan`
-  // and a plan proposal comes back; header absent → the request is exactly the
-  // pre-Plan-Mode request and the same provider reply fails closed.
   it('offers the plan function on an armed first turn and on no other request', async () => {
     const planCall = agentProviderCall('gimpshop_propose_plan', {
       steps: [
@@ -3312,7 +3300,6 @@ describe('local Project Intent route', () => {
     );
     expect(JSON.stringify(armedSent.input)).toContain('propose_plan');
 
-    // Anything but the literal "1" is un-armed, and so is an absent header.
     for (const header of [undefined, '0', 'true', 'yes']) {
       const unarmedRequests: unknown[] = [];
       const unarmed = agentTurnState();
@@ -3354,9 +3341,6 @@ describe('local Project Intent route', () => {
   });
 
   it('strips oversized or dirty Gemini intent and accepts the call without echoing it to the browser', async () => {
-    // ADR 0032 (defect D2): narration is display-only and never call-fatal.
-    // The malformed field is stripped, the executable call survives, and the
-    // dirty text still never reaches the browser in any byte.
     const oversized = 'a'.repeat(281);
     for (const dirtyIntent of [oversized, '\u200b\u200b']) {
       const state = agentTurnState();
@@ -3517,10 +3501,6 @@ describe('local Project Intent route', () => {
   });
 
   it('streams a dirty-narration call as a stripped proposal without echoing provider narration', async () => {
-    // ADR 0032 (defect D2): the zero-width narration used to be call-fatal;
-    // now the display-only field is stripped and the executable call streams
-    // as an ordinary proposal. The security property is unchanged \u2014 no event
-    // ever carries a byte of the dirty text.
     const state = agentTurnState();
     await agentTurnRoute({
       providerResponses: [
@@ -3549,7 +3529,6 @@ describe('local Project Intent route', () => {
       (call) => JSON.parse(String(call[0])) as Record<string, unknown>,
     );
     events.forEach((event, index) => expect(event.seq).toBe(index + 1));
-    // No intent survives the strip, so nothing is deltable.
     expect(events.filter((event) => event.kind === 'intent-delta')).toHaveLength(0);
     const proposalEvents = events.filter((event) => event.kind === 'proposal');
     expect(proposalEvents).toHaveLength(1);
@@ -3597,7 +3576,6 @@ describe('local Project Intent route', () => {
   });
 
   it('uses the wrapper-scoped bridge to emit dispatch headers while keeping live evaluation on blocking JSON', async () => {
-    // No Accept header: the pre-streaming wire stays byte-identical.
     const blocking = agentTurnState();
     await agentTurnRoute({
       providerResponses: [
@@ -3617,8 +3595,6 @@ describe('local Project Intent route', () => {
       proposal: { kind: 'finish', outcomeCode: 'completed' },
     });
 
-    // Live evaluation carries dispatch evidence in response headers, so it
-    // must stay on the blocking JSON reply even when a stream is requested.
     const liveEval = agentTurnState();
     const singleDispatchTurn = vi.fn(
       async (options: {

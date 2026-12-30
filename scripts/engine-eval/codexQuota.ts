@@ -18,7 +18,6 @@ export function weeklyCodexUsedPercent(result: unknown): number | null {
   return weekly.length ? Math.max(...weekly) : null;
 }
 
-/** Reads only the account's usage gauge. The probe starts no thread or model turn. */
 export async function readCodexWeeklyUsage(signal: AbortSignal, executable = CODEX_CLI_DEFAULT_EXECUTABLE): Promise<number | null> {
   const probeSignal = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
   probeSignal.throwIfAborted();
@@ -74,7 +73,6 @@ export function createCodexQuotaPause(options: {
   const wait = async (signal: AbortSignal): Promise<void> => {
     signal.throwIfAborted();
     while (!terminal.signal.aborted && pause) {
-      // Waiting for the same pause must not keep a cancelled task alive.
       const current = pause;
       await new Promise<void>((resolve, reject) => {
         const abort = () => reject(signal.reason);
@@ -120,7 +118,6 @@ export function createCodexQuotaPause(options: {
           if (refusal === 'billing') stop('billing');
           if (refusal !== 'usage' || terminal.signal.aborted || options.signal.aborted) throw error;
           if (!pause) {
-            // A single retry turn tests the account before dispatch opens again.
             const recovery = recover(call, signal);
             pause = recovery.then(() => undefined, () => undefined).finally(() => { pause = null; });
             await wait(signal);

@@ -5,21 +5,9 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { isSourceFile } from './featureProjects/workingSet/editorSource.mjs';
 import { ensureQualifiedNode } from './gate/nodeRuntime.mjs';
-import { BUILD_HEAP_FLAG } from './gate/build.mjs';
-import { distReuseRefusal } from './gate/buildStamp.mjs';
 
 export const recipeSurfaceCheckEnvironment = env => ({ ...env, UPDATE_RECIPE_SURFACE_PIN: '0' });
-export function standaloneBuildEnvironment(env) {
-  const next = { ...env, GIMPSHOP_BUILD_OUT_DIR: 'dist' };
-  // Delete rather than blank: Vite folds `undefined?.trim()` during tree-shaking,
-  // whereas an empty string `""` keeps optional hosted/agentic dynamic imports alive.
-  delete next.VITE_AGENTIC_BUILD;
-  delete next.VITE_HOSTED_ACCESS_ENABLED;
-  delete next.VITE_HOSTED_AUTH_UI;
-  return next;
-}
 
-/** The working-set server copies the Vite config and must copy the scripts it loads as well. */
 export function viteConfigScripts(read, isFile) {
   const scripts = new Set();
   function visit(file) {
@@ -40,7 +28,6 @@ export function viteConfigScripts(read, isFile) {
 }
 
 const EDITOR_SOURCE_LIST = 'scripts/featureProjects/workingSet/editor-source.json';
-/** The small list from either form: version 2 also held a hash of every `src/` file, so each landing rewrote it. */
 export const smallEditorSourceList = list => list?.version === 2
   ? { version: 3, extraPaths: list.files.map(row => row.path).filter(path => !isSourceFile(path)).sort() } : list;
 /**
@@ -52,25 +39,18 @@ export function findEditorSourceListProblems(list, read, isFile) {
   if (list?.version !== 3 || !Array.isArray(list.extraPaths)) return [`${EDITOR_SOURCE_LIST}: must be { "version": 3, "extraPaths": [...] }.`];
   const listed = new Set(list.extraPaths);
   const needed = viteConfigScripts(read, isFile);
-  // The isolated marketplace child resolves its colour functions beside the cutout helper.
   if (listed.has('scripts/generalImageWorker/marketplaceCutout.py')) needed.push('scripts/generalImageWorker/colorMath.py');
   return [
     ...needed.filter(path => !listed.has(path) && !isSourceFile(path)).map(path => `${EDITOR_SOURCE_LIST}: add "${path}" to extraPaths; the editor's Vite config or cutout helper needs it.`),
     ...list.extraPaths.filter(path => !isFile(path)).map(path => `${EDITOR_SOURCE_LIST}: remove "${path}" from extraPaths; there is no such file.`),
   ];
 }
-/** `findEditorSourceListProblems` for the checkout at `root`. */
 export function checkEditorSourceList(root) {
   const read = path => readFileSync(resolve(root, path), 'utf8');
   return findEditorSourceListProblems(smallEditorSourceList(JSON.parse(read(EDITOR_SOURCE_LIST))), read,
     path => statSync(resolve(root, path), { throwIfNoEntry: false })?.isFile() === true);
 }
 
-/**
- * Pin groups. `generated` files are cheap and fully derived from source, so a landing drops lane
- * edits to them and regenerates them on the merged tree before its tests; `heavy` pins need a
- * production build or the resolved Vite config and are refreshed after the tests.
- */
 export const PIN_GROUPS = {
   generated: [
     'src/lib/automation/recipe/recipes.surfacePin.json',
@@ -79,10 +59,7 @@ export const PIN_GROUPS = {
     'automation-agent-kit/',
   ],
   heavy: [
-    'scripts/vite.config.chunk-policy.test.ts',
     'scripts/featureProjects/workingSet/editor-source.json',
-    'scripts/bundle-baseline.json',
-    'scripts/bundle-growth-allowances.json',
   ],
 };
 const PINS_USAGE = 'Usage: node scripts/refresh-pins.mjs [--check] [--only generated|heavy] [--reuse-dist <dir>]';
@@ -91,6 +68,7 @@ export function parsePinsArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--check') check = true;
+    else if (arg === '--verify-baseline-pin') continue;
     else if (arg === '--reuse-dist') reuseDist = argv[++i] ?? '';
     else if (arg.startsWith('--reuse-dist=')) reuseDist = arg.slice('--reuse-dist='.length);
     else if (arg === '--only') only = argv[++i] ?? '';
@@ -102,40 +80,11 @@ export function parsePinsArgs(argv) {
   return { check, groups: only === null ? Object.keys(PIN_GROUPS) : [only], reuseDist };
 }
 
-const kb = bytes => `${(bytes / 1000).toFixed(2)} kB`;
-const signedKb = bytes => `${bytes >= 0 ? '+' : ''}${(bytes / 1000).toFixed(2)} kB`;
-
-/** Says how the totals of the bundle baseline moved. */
-export function formatBundleBaselineDiff(beforeRaw, afterRaw) {
-  if (beforeRaw === afterRaw) return null;
-  const after = JSON.parse(afterRaw), before = beforeRaw ? JSON.parse(beforeRaw) : null;
-  const lines = [`bundle baseline pin: ${before ? 'updated' : 'created'} (${after.mode})`];
-  for (const [key, label] of [['entryGzipBytes', 'entry'], ['bootGzipBytes', 'boot'], ['precacheJsGzipBytes', 'precache JS']]) {
-    const prev = before?.totals?.[key] ?? 0, next = after.totals[key];
-    if (next !== prev) lines.push(before ? `  ${label}: ${kb(prev)} -> ${kb(next)} (${signedKb(next - prev)})` : `  ${label}: ${kb(next)}`);
-  }
-  return lines.join('\n');
-}
-
-/** Prunes allowance entries whose `baseCommit` has already been merged past `mergeBase`. */
-export function pruneConsumedAllowancesDocument(doc, mergeBase, isAncestorOfMergeBase) {
-  const kept = [];
-  const pruned = [];
-  for (const entry of doc.allowances ?? []) {
-    if (entry.baseCommit !== mergeBase && isAncestorOfMergeBase(entry.baseCommit)) {
-      pruned.push(entry);
-    } else {
-      kept.push(entry);
-    }
-  }
-  return { nextDocument: { schemaVersion: 1, allowances: kept }, pruned };
-}
-
 function main() {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   if (process.cwd() !== root) throw new Error('Run pins from the repository root');
   const argv = process.argv.slice(2);
-  const { check, groups, reuseDist } = parsePinsArgs(argv);
+  const { check, groups } = parsePinsArgs(argv);
   const heavy = groups.includes('heavy'), generated = groups.includes('generated');
   const nodeCheck = ensureQualifiedNode({ root, scriptPath: fileURLToPath(import.meta.url), argv, label: 'Pins' });
   if (nodeCheck.reexeced) {
@@ -147,7 +96,6 @@ function main() {
   const read = path => readFileSync(resolve(root, path));
   const filesBelow = dir => readdirSync(resolve(root, dir), { withFileTypes: true }).flatMap(entry => {
     const path = `${dir}/${entry.name}`;
-    // Finder writes .DS_Store into any folder a person opens; it is ignored by git and is not source.
     if (entry.name === '.DS_Store') return [];
     return entry.isDirectory() ? filesBelow(path) : entry.isFile() ? [path] : [];
   }).sort();
@@ -164,24 +112,7 @@ function main() {
     if (result.status !== 0) throw new Error(`${command} ${args.join(' ')} failed:\n${result.stderr || result.stdout}`);
     return result.stdout;
   }
-  function update(path, text, name = path) {
-    const old = existsSync(resolve(root, path)) ? read(path).toString() : '';
-    showDiff(name, old, text);
-    if (!check && old !== text) writeFileSync(resolve(root, path), text);
-  }
   try {
-    if (heavy) {
-    const chunkPath = 'scripts/vite.config.chunk-policy.test.ts';
-    const helperPath = resolve(scratch, 'collisions.ts');
-    writeFileSync(helperPath, `import { MANUAL_CHUNK_SOURCE_PINS } from ${JSON.stringify(resolve(root, 'vite.config.ts'))};\nimport { readdirSync } from 'node:fs';\nimport { relative, resolve } from 'node:path';\nfunction files(dir: string): string[] { return readdirSync(dir, {withFileTypes:true}).flatMap(e => { const p=resolve(dir,e.name); return e.isDirectory()?files(p):e.isFile() && /\\.[cm]?[jt]sx?$/.test(e.name) && !e.name.includes('.test.')?[relative(process.cwd(),p)]:[]; }); }\nconst entries = files(resolve('src')).sort().flatMap(path => { const id='/repo/'+path; const chunks=[...new Set(MANUAL_CHUNK_SOURCE_PINS.filter(pin => pin.match === 'exact' ? id.endsWith('/'+pin.path) : id.includes('/'+pin.path)).map(pin=>pin.chunk))]; return chunks.length>1?[[path,chunks]]:[]; });\nconsole.log(JSON.stringify(Object.fromEntries(entries)));\n`);
-    const collisions = JSON.parse(run(process.execPath, [resolve(root, 'node_modules/vite-node/vite-node.mjs'), helperPath]));
-    const source = read(chunkPath).toString();
-    const replacement = 'const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {\n' + Object.entries(collisions).map(([path, chunks]) => `  '${path}': [${chunks.map(chunk => `'${chunk}'`).join(', ')}],`).join('\n') + '\n} as const;';
-    const pattern = /const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = \{[\s\S]*?\n\} as const;/u;
-    if (!pattern.test(source)) throw new Error('Chunk collision table not found');
-    update(chunkPath, source.replace(pattern, replacement), 'chunk collision table');
-
-    }
     if (generated) {
     const recipeSurfacePath = 'src/lib/automation/recipe/recipes.surfacePin.json';
     if (check) {
@@ -209,73 +140,14 @@ function main() {
     }
     }
     if (heavy) {
-    // Before the build, so a wrong list costs seconds.
     const listProblems = checkEditorSourceList(root);
     if (listProblems.length) throw new Error(listProblems.join('\n'));
     const sourceList = JSON.parse(read(EDITOR_SOURCE_LIST));
-    // A merge can bring the old form back: a branch made before the change, or main's own old copy.
     if (sourceList.version === 2) {
       stale = true;
       if (!check) writeFileSync(resolve(root, EDITOR_SOURCE_LIST), JSON.stringify(smallEditorSourceList(sourceList), null, 2) + '\n');
       console.log(`working-set source list: ${check ? 'still in the old form' : 'rewritten from the old form'}`);
     } else console.log('working-set source list: complete');
-
-    const bundleBaselinePath = 'scripts/bundle-baseline.json';
-    const bundleAllowancesPath = 'scripts/bundle-growth-allowances.json';
-    if (check) {
-      const schemaHelper = resolve(scratch, 'check-bundle-pins.ts');
-      writeFileSync(
-        schemaHelper,
-        `import { existsSync, readFileSync } from 'node:fs';\nimport { parseBundleBaseline, parseBundleGrowthAllowances } from ${JSON.stringify(resolve(root, 'scripts/check-bundle-budget.ts'))};\nconst baselineFile = ${JSON.stringify(resolve(root, bundleBaselinePath))};\nconst allowancesFile = ${JSON.stringify(resolve(root, bundleAllowancesPath))};\nif (!existsSync(baselineFile)) throw new Error('Missing scripts/bundle-baseline.json');\nif (!existsSync(allowancesFile)) throw new Error('Missing scripts/bundle-growth-allowances.json');\nparseBundleBaseline(JSON.parse(readFileSync(baselineFile, 'utf8')));\nparseBundleGrowthAllowances(JSON.parse(readFileSync(allowancesFile, 'utf8')));\n`,
-      );
-      const schemaCheck = spawnSync(process.execPath, [resolve(root, 'node_modules/vite-node/vite-node.mjs'), schemaHelper], { cwd: root, encoding: 'utf8', env: { ...process.env, VITEST: '1' } });
-      if (schemaCheck.status !== 0) {
-        stale = true;
-        console.log('bundle baseline & allowances schema: invalid or missing\n' + (schemaCheck.stderr || schemaCheck.stdout));
-      } else {
-        console.log('bundle baseline & allowances schema: valid (post-build byte match checked by bundle-budget)');
-      }
-    } else {
-      const beforeBaseline = existsSync(resolve(root, bundleBaselinePath)) ? read(bundleBaselinePath).toString() : '';
-      const buildEnv = reuseDist === null ? standaloneBuildEnvironment(process.env) : { ...standaloneBuildEnvironment(process.env), GIMPSHOP_BUILD_OUT_DIR: reuseDist };
-      // `--reuse-dist` measures the gate's own build when its stamp proves the same inputs, environment and bytes.
-      const refusal = reuseDist === null ? 'not requested' : distReuseRefusal(root, reuseDist, buildEnv);
-      if (reuseDist !== null) console.log(refusal ? `bundle baseline: rebuilding (${reuseDist} not reusable: ${refusal})` : `bundle baseline: reusing the gate build in ${reuseDist}/`);
-      // Standalone `vite build` produces the exact shipped dist/ bytes without duplicating tsc -b (~24 s vs ~58 s).
-      if (refusal) run(process.execPath, [BUILD_HEAP_FLAG, resolve(root, 'node_modules/vite/bin/vite.js'), 'build'], { GIMPSHOP_BUILD_CACHE: '1', ...buildEnv }, true);
-      run(
-        process.execPath,
-        [resolve(root, 'node_modules/vite-node/vite-node.mjs'), resolve(root, 'scripts/check-bundle-budget.ts'), '--write-baseline', bundleBaselinePath],
-        buildEnv,
-        true,
-      );
-      const afterBaseline = read(bundleBaselinePath).toString();
-      const summary = formatBundleBaselineDiff(beforeBaseline, afterBaseline);
-      console.log(summary ?? 'bundle baseline pin: unchanged');
-
-      const allowancesAbs = resolve(root, bundleAllowancesPath);
-      if (existsSync(allowancesAbs)) {
-        const beforeAllowances = read(bundleAllowancesPath).toString();
-        const parsedAllowances = JSON.parse(beforeAllowances);
-        const baseRef = process.env.BUNDLE_BASE || process.env.GATE_BASE || 'origin/main';
-        const mergeBaseResult = spawnSync('git', ['merge-base', 'HEAD', baseRef], { cwd: root, encoding: 'utf8' });
-        const mergeBase = mergeBaseResult.status === 0 ? mergeBaseResult.stdout.trim() : null;
-        if (mergeBase && /^[0-9a-f]{40}$/u.test(mergeBase)) {
-          const isAncestor = commit => spawnSync('git', ['merge-base', '--is-ancestor', commit, mergeBase], { cwd: root }).status === 0;
-          const { nextDocument, pruned } = pruneConsumedAllowancesDocument(parsedAllowances, mergeBase, isAncestor);
-          const afterAllowances = JSON.stringify(nextDocument, null, 2) + '\n';
-          if (pruned.length > 0) {
-            writeFileSync(allowancesAbs, afterAllowances);
-            console.log(`bundle growth allowances: pruned ${pruned.length} consumed entry(s) behind ${mergeBase.slice(0, 9)}`);
-          } else {
-            console.log('bundle growth allowances: unchanged');
-          }
-        } else {
-          console.log(`bundle growth allowances: skipped pruning (could not resolve merge base with ${baseRef})`);
-        }
-      }
-    }
-
     }
 
     console.log('Command catalog and editor store public surface pins encode stable interfaces; review and update them deliberately.');

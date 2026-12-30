@@ -1,4 +1,3 @@
-/** The paid removal text today's code writes for a saved call, from its saved plan and goal. Words only; nothing is sent. */
 import { removalTargetNoun } from '@/automationRuntime/generalImage/layerProgramFlow';
 import type { LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
 import { paidPatchPrompt, PAID_PATCH_PROMPT_LIMIT, type PaidFrameEdge } from '@/lib/automation/generalImage/paidPatchPrompt';
@@ -11,7 +10,6 @@ export interface SavedRemovalCall {
   readonly sent: string;
   readonly width: number;
   readonly height: number;
-  /** The call travelled without a mask picture, so the worker rewrote the text to name a place in the crop. */
   readonly maskFree: boolean;
   readonly box: Readonly<{ x: number; y: number; width: number; height: number }> | null;
   readonly program: LayerProgram & { readonly layers?: LayerProgram['pre'] };
@@ -20,10 +18,6 @@ export interface SavedRemovalCall {
 const WITNESS_BRIEF_RE = /^the surrounding surface continuing where (.+?) was/iu;
 const FIXED_BRIEF_RE = /^the surface continuing unbroken where the (.+?) was(?:, and (.+) left intact)?$/iu;
 
-/**
- * The brief today's flow writes for the saved layer: its text find, else the part label its saved brief carries. The
- * witness brief travels as saved; a planner's own words and a reviewer's note never do.
- */
 export function currentBrief(call: SavedRemovalCall): string {
   const layer = [...(call.program.layers ?? []), ...(call.program.pre ?? []), ...(call.program.post ?? [])]
     .find(item => item.kind === 'patch' && 'generative' in item.source);

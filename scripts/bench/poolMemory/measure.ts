@@ -1,8 +1,3 @@
-// Hand-run measurement behind the project-method pool's memory ceiling (not in any gate).
-// Headless Chromium opens a page this script serves on 127.0.0.1 (no app, no photos). N dedicated workers each
-// allocate and write the buffers one worker's estimate stands for (64 MiB + 64 B/px; a 4 MP photo is about 308 MiB,
-// held as RGBA8 and Float32 planes), hold them 5 s and transfer one fresh 16 MiB buffer to the page each second, while
-// the page records requestAnimationFrame gaps. Prints one table; numbers go to .tmp/bench/poolMemory/.
 // Usage: npx vite-node scripts/bench/poolMemory/measure.ts [--runs 3] [--totals-mib 768,1024,1536,2048,3072]
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -14,7 +9,7 @@ import { headlessLaunchOptions } from '../../headlessBrowser/launchOptions.mjs';
 
 const MIB = 1024 ** 2;
 const PIXELS = 4_000_000;
-const WORKER_BYTES = 64 * MIB + 64 * PIXELS; // projectBatchWorkerPeakBytes(4 MP)
+const WORKER_BYTES = 64 * MIB + 64 * PIXELS;
 const PLANE_BYTES = 16 * MIB;
 const HOLD_MS = 5_000;
 const repoRoot = resolve(import.meta.dirname, '../../..');
@@ -78,7 +73,6 @@ window.measure = (workers, perWorker, plane, holdMs) => new Promise(resolve => {
 interface RunResult { totalMiB: number; run: number; workers: number; ok: boolean; crashed: boolean; failedAllocations: number;
   allocated: number; received: number; p95GapMs: number; worstGapMs: number; rendererPeakMiB: number; note: string }
 
-/** Largest resident size among the renderer processes (the page and its workers live in one), in MiB. */
 function rendererRssMiB(pids: readonly number[]): number {
   if (!pids.length) return 0;
   const out = execFileSync('ps', ['-o', 'rss=', '-p', pids.join(',')], { encoding: 'utf8' });
@@ -114,7 +108,7 @@ try {
       const cdp = await browser.newBrowserCDPSession();
       const info = await cdp.send('SystemInfo.getProcessInfo') as { processInfo: { type: string; id: number }[] };
       const renderers = info.processInfo.filter(process => process.type === 'renderer').map(process => process.id);
-      const sampler = setInterval(() => { try { peak = Math.max(peak, rendererRssMiB(renderers)); } catch { /* sampling only */ } }, 500);
+      const sampler = setInterval(() => { try { peak = Math.max(peak, rendererRssMiB(renderers)); } catch {} }, 500);
       let outcome = null as null | { allocated: number; failed: number; done: number; received: number; errors: number; messages: string[]; gaps: number[] };
       try {
         outcome = await page.evaluate(([n, bytes, plane, hold]) => (window as unknown as {

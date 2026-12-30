@@ -23,7 +23,6 @@ import { encodePngBytes, readImageRgba, resizeRgbaBilinear } from './imageIo';
 import type { CodexQuotaPause } from './codexQuota';
 import type { EvalTaskDefinition } from './types';
 
-// A 512 px RGBA PNG fits the authoring request limit even when the preview cannot be compressed.
 const CATALOGUE_SAMPLE_EDGE = Math.min(512, PROJECT_METHOD_AUTHORING.previewEdge);
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const save = async (path: string, value: unknown) => {
@@ -117,14 +116,12 @@ async function authorCatalogueMethod(input: CatalogueSetInput, paths: readonly s
   const removeBadge = /(?:^|[.!?]\s+)remove (?:the|any|a|an) (?:[a-z-]+ ){0,3}corner (?:brand )?(?:badge|logo)\b/i.test(goal);
   const logos = { policy: removeBadge ? 'remove' : 'keep' } as const;
   if (!input.route) {
-    // The offline fixture derives layout from the same user prompt the live planner receives.
     return handBuiltMethodVersion({
       name: 'Catalogue framing', request: goal, size: { width, height },
       margin, background: '#ffffff', shadow: 'remove',
       logos,
     });
   }
-  // First, middle and last are selected without consulting the judge, labels, or any result.
   const indexes = [0, Math.floor(paths.length / 2), paths.length - 1];
   const samples = [];
   for (const index of indexes) {
@@ -154,7 +151,7 @@ async function authorCatalogueMethod(input: CatalogueSetInput, paths: readonly s
   const dispatch = () => {
     input.signal.throwIfAborted();
     onDispatch();
-    // A live authoring claim can be retried only after its method has been saved or dispatch was prevented.
+    // Ignore caller abort while finishing live authoring: a live claim may retry only after its method is saved or dispatch was prevented.
     const signal = input.finishLiveAuthoring ? new AbortController().signal : input.signal;
     return (input.askPlanner ?? askCataloguePlanner)(admission, route, signal);
   };
@@ -172,7 +169,6 @@ async function authorCatalogueMethod(input: CatalogueSetInput, paths: readonly s
     || artifact.capabilities?.length || !artifact.helpers.some(helper => helper.op === 'background-fill')) {
     throw new Error('The authored method does not match the catalogue layout request.');
   }
-  // Badge removal uses the installed repeated-mark capability, which is outside the planner's authoring grammar.
   return newProjectMethodVersion({
     ...method, artifact: { ...method.artifact, limits: admission.catalog.limits, logos },
   }, input.route.model);
@@ -217,8 +213,6 @@ export async function runEvalCatalogueSet(input: CatalogueSetInput) {
   if (!saved) {
     if (input.expectedMethodDigest) throw new Error('The saved method for the existing catalogue receipts is missing.');
     input.signal.throwIfAborted();
-    // A killed live authoring call has an uncertain dispatch. Keep its claim and require a new run.
-    // Offline authoring has no side effect and can be retried up to the point the method is committed.
     if (input.route) {
       try { await save(claimPath, { binding }); }
       catch (error) {
@@ -263,7 +257,6 @@ export async function runEvalCatalogueSet(input: CatalogueSetInput) {
   return { receipt, localRoot, sourceDigests, authoringMs, authorCalls: input.route ? 1 : 0 };
 }
 
-/** A verified local output stays local. Each refusal carries its own source and reason to the exception runner. */
 export async function dispatchCataloguePhotos<Photo extends { readonly photoIndex: number }, Result>(
   batch: readonly MethodRunRow[], photos: readonly Photo[], signal: AbortSignal,
   local: (photo: Photo, row: MethodRunRow) => Promise<Result>,
@@ -271,7 +264,6 @@ export async function dispatchCataloguePhotos<Photo extends { readonly photoInde
 ): Promise<readonly Result[]> {
   const members = photos.map(photo => ({ photo, row: batch[photo.photoIndex]! }));
   const results: Result[] = [];
-  // Retain the local results before an exception can exhaust the run's allowance.
   for (const [status, run] of [['written', local], ['needs-check', exception]] as const) {
     for (const { photo, row } of members) {
       if (signal.aborted) return results;

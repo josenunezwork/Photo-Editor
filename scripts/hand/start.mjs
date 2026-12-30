@@ -1,5 +1,4 @@
 // @ts-check
-// Starts `npm run hand` from its built file. Where none can be made it reads the source, which starts slower.
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { builtFile } from './builtFile.mjs';

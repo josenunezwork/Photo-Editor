@@ -77,9 +77,9 @@ describe('headless Chromium behind the egress sink', () => {
 
     const otherPort = new URL(other.origin).port;
     const elsewhere = [
-      other.origin, // another loopback port
-      `http://localhost:${new URL(allowed.origin).port}/`, // same port under another host name
-      'http://192.0.2.1/', // TEST-NET-1, never routed
+      other.origin,
+      `http://localhost:${new URL(allowed.origin).port}/`,
+      'http://192.0.2.1/',
       `ws://127.0.0.1:${otherPort}/`,
     ];
     const results = await page.evaluate(async urls => Promise.all(urls.map(async url => {

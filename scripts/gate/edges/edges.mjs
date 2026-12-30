@@ -40,8 +40,6 @@ export const LAYERS = JSON.parse(readFileSync(join(HERE, 'layers.json'), 'utf8')
 const NETWORK = JSON.parse(readFileSync(join(HERE, 'network.json'), 'utf8'));
 
 export const SIZE_LIMIT = 2000;
-/** Lines a file may pass its record (or the limit) by, so a small fix lands. The record never rises, so this is shared by
- * everyone who edits the file, not given again to each landing. */
 export const SIZE_ALLOWANCE = 20;
 /** Lines a giant may sit below its record before the record must follow: small cuts by two lanes then do not meet there. */
 export const SIZE_SLACK = 100;
@@ -58,7 +56,6 @@ const escaped = (/** @type {string} */ text) => text.replace(/[.*+?^${}()|[\]\\/
 const HOST = new RegExp(`(?:[\\w-]+\\.)*(?:${NETWORK.hosts.map(escaped).join('|')})(?![\\w-])`, 'g');
 const KEY = new RegExp(`(?<![\\w-])(?:${NETWORK.keyNames.join('|')})(?![\\w-])`);
 const PACKAGE = new RegExp(`^(?:node:)?(?:${NETWORK.packages.map(escaped).join('|')})(?:/|$)`);
-// Any other outside address: what an image, a script tag, a stylesheet, a form or a link would be pointed at.
 const ADDRESS = /(?:(?:https?|wss?):|^)\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)/gi;
 const INERT_HOST = new RegExp(`^(?:${NETWORK.inertHosts.map(escaped).join('|')}|[\\d.]+|.*\\.(?:invalid|localhost))$`, 'i');
 const SOCKETS = new Set(['XMLHttpRequest', 'WebSocket', 'WebSocketStream', 'EventSource', 'RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport', 'sendBeacon', 'importScripts']);
@@ -67,13 +64,10 @@ const LOCATION = /^(?:(?:window|globalThis|self|document|top|parent)\.)?location
 const NETWORK_HINT = new RegExp([
   '(?:https?|wss?)://', '[\'"`]//[\\w-]+\\.', '\\b(?:globalThis|window|self|navigator)\\s*\\[\\s*[\'"`[(]', '\\blocation(?:\\.href)?\\s*=[^=]',
   '\\blocation\\.(?:assign|replace)\\b', '\\.open\\(', '\\bopenExternal\\b', '\\.rpc\\(', '\\.storage\\b', '[\'"`]electron[\'"`]', '\\bfetch\\b', ...SOCKETS, `['"\`](?:node:)?(?:${NETWORK.packages.map(escaped).join('|')})[/'"\`]`,
-  // Their endings only: the leading repeats of HOST and KEY make a whole-tree search slow.
   ...NETWORK.hosts.map(escaped), ...NETWORK.keyNames.map(name => name.replace(/^\[A-Z\]\[[^\]]*\]\*/, '')), ...NETWORK.keyModules.map(path => posix.basename(path)),
 ].join('|'));
 const LOCAL = /^(?:@\/|\.{1,2}\/|\/src\/)/;
 const LOCAL_SPECIFIER = /['"`]((?:@\/|\.{1,2}\/|\/src\/)[^'"`\s]+)['"`]/g;
-
-// ---- layers -----------------------------------------------------------------------------------------------------------
 
 const PREFIXES = Object.entries(LAYERS.paths).flatMap(([layer, paths]) => paths.map(path => ({ layer, path })))
   .sort((a, b) => b.path.length - a.path.length);
@@ -108,8 +102,6 @@ export function wrongWay(from, to) {
     ? 'a tool people run may not depend on evaluation or research code. Move the shared part out of the research folder' : null;
 }
 
-// ---- one file ---------------------------------------------------------------------------------------------------------
-
 /** @param {string} from @param {string} specifier */
 function localBase(from, specifier) {
   const bare = specifier.replace(/[?#].*$/, '');
@@ -140,7 +132,6 @@ export function inspect(file, text, root = ROOT) {
   for (const [, specifier] of text.matchAll(LOCAL_SPECIFIER)) {
     const base = localBase(file, specifier);
     if (file.startsWith('src/') && TEST.test(`${base}.ts`)) importsTestFile = true;
-    // Asked of the bare path first: nearly every import points down, and then no file has to be looked up.
     if (upward.has(specifier) || !(wrongWay(file, base) || wrongWay(file, `${base}/index`))) continue;
     const to = resolveLocal(base, root);
     if (to && CODE.test(to) && wrongWay(file, to)) upward.set(specifier, to);
@@ -157,7 +148,6 @@ export function inspect(file, text, root = ROOT) {
     if (!specifier || !ts.isStringLiteralLike(specifier)) return;
     if (kind !== 'type' && PACKAGE.test(specifier.text)) use(`package:${specifier.text.replace(/^node:/, '')}`, specifier);
     if (kind !== 'type' && NETWORK.keyModules.includes(localBase(file, specifier.text).replace(/\.ts$/, ''))) use('key', specifier);
-    // Test files are not read, so app code that runs one would carry an unread door.
     if (kind !== 'type' && importsTestFile && LOCAL.test(specifier.text) && TEST.test(`${localBase(file, specifier.text)}.ts`)) use('test-file', specifier);
     const to = upward.get(specifier.text);
     const known = to && imports.get(to);
@@ -190,9 +180,8 @@ export function inspect(file, text, root = ROOT) {
       else if (ts.isIdentifier(node.expression) && node.expression.text === 'require') link(node.arguments[0], 'value');
       else if (ts.isPropertyAccessExpression(node.expression)) {
         const owner = node.expression.expression.getText(tree), method = node.expression.name.text;
-        // The content policy does not limit where a page may navigate, and the address can carry data.
+        // CSP does not limit where a page may navigate, and the destination URL can carry data out.
         if ((method === 'open' && GLOBAL.test(owner)) || (/^(?:assign|replace)$/.test(method) && LOCATION.test(owner)) || method === 'openExternal') use('leave-page', node);
-        // The hosted client is handed around as a plain object, so its calls are the only sign of it.
         if (file.startsWith('src/') && (method === 'rpc' || (method === 'from' && /\bstorage$/.test(owner)))) use('hosted-client', node);
       }
     }
@@ -238,13 +227,10 @@ function readsFetch(ts, node) {
   const { parent } = node;
   if (ts.isPropertyAccessExpression(parent) || ts.isShorthandPropertyAssignment(parent)) return true;
   if (ts.isBindingElement(parent) && ts.isVariableDeclaration(parent.parent.parent)) return true;
-  // `({ fetch: send } = window)`
   if (ts.isPropertyAssignment(parent) && ts.isBinaryExpression(parent.parent.parent) && parent.parent.parent.left === parent.parent) return true;
   const named = /** @type {{ name?: unknown, propertyName?: unknown }} */ (/** @type {unknown} */ (parent));
   return named.name !== node && named.propertyName !== node && !ts.isTypeNode(parent);
 }
-
-// ---- records ----------------------------------------------------------------------------------------------------------
 
 /** The record file an area's lines live in: the first folders of the path. @param {string} file */
 export function areaOf(file) {
@@ -329,8 +315,6 @@ export function problemsOf(file, found, records) {
   }
   return problems;
 }
-
-// ---- whole tree -------------------------------------------------------------------------------------------------------
 
 /** @param {string} root @param {string[]} args */
 function git(root, args) {
@@ -429,7 +413,6 @@ function rewrite(tree, records, all, first) {
 
 /** @type {Records | undefined} */
 let lintRecords;
-/** The per-file half of this check as an eslint plugin. Deleted files and grown records need the whole-tree run. */
 export const eslintPlugin = {
   meta: { name: 'edges' },
   rules: {

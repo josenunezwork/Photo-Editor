@@ -25,7 +25,6 @@ async function makeTempDir(): Promise<string> {
 
 const SIZE = 64;
 
-/** A generated gradient with a red square; `seed` makes a different "photo". No photo is involved in these tests. */
 function syntheticSource(seed: number): RgbaImage {
   const data = new Uint8Array(SIZE * SIZE * 4);
   for (let y = 0; y < SIZE; y += 1) {
@@ -40,7 +39,6 @@ function syntheticSource(seed: number): RgbaImage {
 
 const rgbaSha = (image: RgbaImage) => createHash('sha256').update(image.data).digest('hex');
 
-/** Writes one receipt with a capture, in the layout a scored run or a live task leaves. */
 async function writeReceipt(receiptDir: string, runKey: string, seed: number, extra: Record<string, unknown> = {}): Promise<RgbaImage> {
   const runDir = join(receiptDir, 'runs', runKey);
   await mkdir(join(runDir, 'programs'), { recursive: true });
@@ -92,7 +90,6 @@ it('refuses a held-out receipt path, a symlink into one, and a held-out bank, be
   await expect(addCapturesToBank({ bank: join(root, 'dev', 'bank-link', 'bank'), receiptDirs: [join(root, 'ok')] })).rejects.toThrow(/development paths only/);
   await expect(access(join(root, 'holdout-fixtures', 'bank'))).rejects.toMatchObject({ code: 'ENOENT' });
 
-  // A capture file that is a symlink, or a record marked held-out, is refused too.
   await writeReceipt(join(root, 'linked'), 'linked', 6);
   await rm(join(root, 'linked', 'runs', 'linked', 'source.png'));
   await symlink(join(root, 'ok', 'runs', 'fine', 'source.png'), join(root, 'linked', 'runs', 'linked', 'source.png'));
@@ -124,17 +121,14 @@ it('allows a bank inside a repository only where that repository git-ignores it;
   const ignored = join(repo, 'engine-captures');
   await addCapturesToBank({ bank: ignored, receiptDirs: [join(root, 'ok')] });
   expect((await readCaptureBankManifest(ignored)).captures).toHaveLength(1);
-  // An unignored path in the same repository is refused, and nothing is written.
   const open = join(repo, 'elsewhere');
   await expect(addCapturesToBank({ bank: open, receiptDirs: [join(root, 'ok')] })).rejects.toThrow(/outside any repository/);
   await expect(access(open)).rejects.toMatchObject({ code: 'ENOENT' });
-  // A link outside the repository that lands in the unignored part is refused; one landing in the ignored part is allowed.
   await mkdir(open);
   await symlink(open, join(root, 'link-open'));
   await expect(addCapturesToBank({ bank: join(root, 'link-open', 'bank'), receiptDirs: [join(root, 'ok')] })).rejects.toThrow(/outside any repository/);
   await symlink(ignored, join(root, 'link-ignored'));
   await addCapturesToBank({ bank: join(root, 'link-ignored'), receiptDirs: [join(root, 'ok')] });
-  // A held-out path is refused even where it is git-ignored.
   gitInit(join(root, 'r2'), 'holdout-bank/\n');
   await expect(addCapturesToBank({ bank: join(root, 'r2', 'holdout-bank'), receiptDirs: [join(root, 'ok')] })).rejects.toThrow(/development paths only/);
 });

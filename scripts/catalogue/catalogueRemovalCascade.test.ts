@@ -100,7 +100,6 @@ it.each([
       atlas: { limit: permission, work: permission, workProtected: new Uint8Array(permission.length) },
       matte: { roi: { x: 0, y: 0, width: 180, height: 180 }, alpha: permission, band: permission.map(value => value ? 0 : 255), reliable: true },
     }, async () => ({ ...ledger, generate }), 'auto', leaves);
-    // Only an answer with a picture that gave no draft is said to be unusable here; the ledger says it of the others.
     expect(leaves.unusable).toHaveBeenCalledTimes(dispatches === 2 && !twice && !result.draft ? 1 : 0);
     expect(send).toHaveBeenCalledTimes(dispatches);
     expect(ledger.snapshot().attempted).toBe(dispatches);

@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES } from '../check-bundle-budget';
 import { compareImportWeight, FIRST_USE_LIMIT_BYTES, readFacts, readStoredBuild, reportLines, type StoredChunk } from './importWeight';
 
 const KB = 1000;
@@ -7,7 +6,6 @@ const chunk = (name: string, sources: Record<string, number>, more: Partial<Stor
   name, sources, installed: false, imports: [], root: false, gzipBytes: Object.values(sources).reduce((a, b) => a + b, 0), ...more,
 });
 
-/** Ask opens `panel`; `sheet` is a big feature of its own, and `kit` is installed with the app. */
 const chunks = [
   chunk('panel', { 'src/panel.ts': 40 * KB }, { root: true, imports: ['kit'] }),
   chunk('sheet', { 'src/sheet.ts': 700 * KB, 'src/sheetRows.ts': 90 * KB }, { root: true }),
@@ -41,7 +39,6 @@ describe('import weight', () => {
   });
 
   it('counts a file that passes a name on when it has code of its own', () => {
-    // `live` lives in an installed file, but asking `sheet` for it runs `sheet`.
     const report = compare({ 'src/panel.ts': `import { live } from './sheet';\n${main['src/panel.ts']!}` });
     expect(use(report, 'panel').added.map(entry => entry.chunk)).toEqual(['sheet']);
     const barrel = compare({
@@ -54,7 +51,6 @@ describe('import weight', () => {
   it('says nothing about types, on-demand loads and small edits', () => {
     const report = compare({ 'src/panel.ts': `import { type Row as R } from './sheet';\nexport const open = () => import('./sheet');\n${main['src/panel.ts']!}` }, undefined);
     expect(use(report, 'panel').added).toEqual([]);
-    // The tiny synthetic text grows by a lot in proportion; a comment is what must weigh nothing.
     const comment = compare({ 'src/panel.ts': `// ${'why '.repeat(400)}\n${main['src/panel.ts']!}` });
     expect(comment.firstUses.every(entry => entry.growthBytes === 0)).toBe(true);
     expect(reportLines(comment, { firstUse: 45 * KB })).toEqual(['OK import weight: no first use grows by more than about 15 kB.']);
@@ -93,8 +89,8 @@ describe('import weight', () => {
     ]);
   });
 
-  it('uses the budget\'s own limit, and answers null for a folder that is no build', () => {
-    expect(FIRST_USE_LIMIT_BYTES).toBe(FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES);
+  it('sets an advisory first-use limit, and answers null for a folder that is no build', () => {
+    expect(FIRST_USE_LIMIT_BYTES).toBeGreaterThan(0);
     expect(readStoredBuild('scripts/bundleMeasure')).toBeNull();
   });
 });

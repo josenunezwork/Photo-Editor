@@ -11,7 +11,6 @@ import {
   type CohortAlignedFrame,
 } from './sharedOverlayIO';
 
-// Development photos are git-ignored: resolve them from this checkout (or GIMPSHOP_PHOTO_ROOT for a lane worktree).
 const PHOTO_ROOT = process.env.GIMPSHOP_PHOTO_ROOT ?? fileURLToPath(new URL('../../tests/fixtures/photos', import.meta.url));
 const DEV_COHORT_FILES = [
   'smb/lockers-1000/01-61362GY-A_f1.jpg',
@@ -36,7 +35,6 @@ function cropRgba(rgba: Uint8Array, width: number, x0: number, y0: number, w: nu
 
 function buildWatermarkMask(width: number, height: number): Float32Array {
   const mask = new Float32Array(width * height);
-  // Crisp geometric letter-like strokes inside [30..130, 30..110] with antialiased 1 px rim.
   const rect = (x0: number, y0: number, x1: number, y1: number) => {
     for (let y = y0; y < y1; y++) {
       for (let x = x0; x < x1; x++) {
@@ -88,7 +86,6 @@ function syntheticScene(index: number, width: number, height: number): Uint8Arra
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const i = (y * width + x) * 4;
-      // Add scene-specific structural bars at distinct positions so K=2 has colliding edges.
       const bar = ((x + index * 23) % 71) < 8 ? (index % 2 ? 28 : -24) : 0;
       const shade = Math.round((x / width - 0.5) * 18 + (y / height - 0.5) * 12);
       rgba[i] = Math.max(0, Math.min(255, base + bar + shade));
@@ -142,7 +139,6 @@ describe('sharedOverlayIO Dekel cohort gate (K >= 6) and automatic single-photo 
     for (const k of [2, 3, 5]) {
       fallbackCalls.length = 0;
       const frames = Array.from({ length: k }, (_, i) => makeFrame(i));
-      // Even if a caller asks for minAlignments: 2, the K >= 6 stabilization floor holds.
       const result = estimateDekelCohortOverlay(frames, {
         minAlignments: 2,
         singlePhotoFallback: fallback,
@@ -158,7 +154,6 @@ describe('sharedOverlayIO Dekel cohort gate (K >= 6) and automatic single-photo 
       expect(fallbackCalls.length).toBe(k);
     }
 
-    // 6 frames where 2 are renamed duplicates of frame 0 (only 5 distinct scenes) must also be rejected.
     fallbackCalls.length = 0;
     const five = Array.from({ length: 5 }, (_, i) => makeFrame(i));
     const spoofed: CohortAlignedFrame[] = [
@@ -173,8 +168,6 @@ describe('sharedOverlayIO Dekel cohort gate (K >= 6) and automatic single-photo 
     expect(fallbackCalls.length).toBe(6);
   });
 
-  // Needs all eight real development photos (absent on CI); the synthetic K < 6 and clean-cohort cases above and below
-  // cover the gate itself everywhere.
   it.skipIf(!DEV_COHORT_PRESENT)('activates Dekel gamma-sRGB cohort estimation at K = 8 on real dev photos with insideRgbMae <= 4.0 and 0 exterior writes', async () => {
     const width = 160, height = 140;
     const glyph = buildWatermarkMask(width, height);
@@ -199,7 +192,6 @@ describe('sharedOverlayIO Dekel cohort gate (K >= 6) and automatic single-photo 
     for (let y = 20; y < 120; y++) {
       for (let x = 20; x < 140; x++) authorizedMask[y * width + x] = 255;
     }
-    // Protect a 4x4 hardware rivet inside the authorized region.
     for (let y = 50; y < 54; y++) {
       for (let x = 50; x < 54; x++) {
         protectedMask[y * width + x] = 255;

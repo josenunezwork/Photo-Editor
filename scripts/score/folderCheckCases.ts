@@ -6,29 +6,21 @@
 export type Half = 'work' | 'count';
 export type Word = 'good' | 'blurred' | 'crooked' | 'too dark' | 'too bright' | 'tinted' | 'cut off' | 'too small' | 'twice' | 'not a photo';
 export interface Fault {
-  /** Radius of a lens out of focus, as a share of the long side; or the length of a shake, at 20 degrees. */
   readonly disk?: number; readonly shake?: number;
-  /** Degrees, positive clockwise; what would be empty is cropped away. */
   readonly turn?: number;
-  /** What the light is multiplied by: red, green, blue, in linear light. */
   readonly gain?: readonly [number, number, number];
-  /** What is left of the photo: left, top, right, bottom as shares. */
   readonly keep?: readonly [number, number, number, number];
-  /** Long side in pixels. */
   readonly long?: number;
-  /** The same bytes again, or saved again at this long side. */
   readonly again?: 'bytes' | number;
-  /** A page with prices, or a window with a table, instead of a photo. */
   readonly page?: 'prices' | 'window';
 }
-export interface Case { readonly half: Half; readonly photo: string; readonly word: Word; readonly fault: Fault; /** The strongest of its kind: never to be called good. */ readonly full: boolean }
+export interface Case { readonly half: Half; readonly photo: string; readonly word: Word; readonly fault: Fault; readonly full: boolean }
 
 const even = (light: number): Fault => ({ gain: [light, light, light] });
 const YELLOW = [[1.3, 1, 0.5], [1.2, 1, 0.65]] as const, BLUE = [[0.72, 0.98, 1.4], [0.82, 1, 1.25]] as const, GREEN = [[0.82, 1.1, 0.76], [0.9, 1.08, 0.86]] as const;
 
 type Row = readonly [photo: string, word: Word, fault: Fault, full?: 'full'];
 const GOOD: Readonly<Record<Half, readonly string[]>> = {
-  // Leaning on purpose, a soft background, a dark mood, a warm evening, plain product photos, a room, people, a landscape.
   count: ['coral-shoe', 'cat-cushion', 'watch-desk', 'green-mug', 'skin/freckles-fair-skin', 'dark-headphones', 'city-rain', 'desk-lamp2', 'beach-dog', 'alpine-lake',
     'brunch', 'candle-fur', 'cat-bowl', 'cat-sneaker', 'cream-headphones', 'blue-candle', 'navy-backpack', 'portrait-curls', 'ribbed-vase', 'green-sofa'],
   work: ['B01-01', 'B01-02', 'B03-05', 'B03-06', 'B03-11', 'B03-12', 'B13-01', 'B13-03', 'B13-05', 'B13-06', 'B15-01', 'B15-07', 'B15-12', 'B17-01', 'B17-03', 'B17-08', 'B17-10', 'B19-03', 'B19-06', 'B19-11', 'B21-08',
@@ -70,7 +62,6 @@ export function folderCheckCases(half: Half): Case[] {
     ...SPOILED[half].map(([photo, word, fault, full]): Case => ({ half, photo, word, fault, full: full !== undefined }))];
 }
 
-/** Dealt into folders as a person has them: no photo twice in one, but the ones that are meant to be. */
 export function dealIntoFolders(cases: readonly Case[]): Case[][] {
   const folders: { cases: Case[]; photos: Set<string> }[] = [];
   for (const one of cases) {

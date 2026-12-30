@@ -92,7 +92,6 @@ export function matchesJsonSchema(value: unknown, schema: unknown, rootDefs?: Re
   }
 }
 
-/** Materializes omitted nullable keys as explicit `null` to mirror what strict structured-output planners emit. */
 function withStrictNullableKeys(value: unknown, schema: unknown, rootDefs?: Record<string, unknown>): unknown {
   if (!schema || typeof schema !== 'object' || Array.isArray(schema)) return value;
   const raw = schema as Record<string, unknown>;
@@ -153,7 +152,6 @@ const DEFAULT_WIRE_SCENE: LayerProgramWireScene = Object.freeze<LayerProgramWire
   ],
 });
 
-/** 40 diverse open-ended user requests covering single-layer, compound, follow-up, and edge cases (KT5). */
 export const KT5_OPEN_REQUESTS: readonly Readonly<{ id: string; goal: string; kind: string }>[] = Object.freeze([
   { id: 'open-01', goal: 'Brighten the whole photo slightly.', kind: 'adjust-exposure' },
   { id: 'open-02', goal: 'Lift the shadows on the subject without changing the white backdrop.', kind: 'adjust-masked-shadows' },
@@ -737,7 +735,6 @@ export function checkLayerProgramAdmission(
     const projected = projectAgyRequest(parsed);
     agyProjected = true;
     statelessSession = resolveAgySessionKey(parsed, 'gemini-4-neon-low', 'low', projected.systemAppend) === null;
-    // Rough upper bound: ~4 chars/token for text + 1,120 tokens per image.
     const textChars = projected.systemAppend.length + projected.stableMetadata.length + projected.schemaLead.length;
     estimatedPlanTokens = Math.ceil(textChars / 4) + projected.imageCount * 1_120;
   } catch {
@@ -773,10 +770,6 @@ export interface LoopBoundsReplayEntry {
   readonly withinBounds: boolean;
 }
 
-/**
- * Replays the 89 non-delivery archetypes and top-10 token-sink archetypes through `runLayerProgramFlow`
- * to prove KT5 loop bounds: ≤ 5 total model calls, ≤ 50k tokens, ≤ 1 repeated rung (0 expected).
- */
 export async function replayKt5LoopBounds(): Promise<{
   readonly nonDeliveries: readonly LoopBoundsReplayEntry[];
   readonly tokenSinks: readonly LoopBoundsReplayEntry[];
@@ -849,7 +842,6 @@ export async function replayKt5LoopBounds(): Promise<{
         : { kind: 'resolved', id: entry.id, reliable: true, box: { left: 0, top: 0, right: 10_000, bottom: 10_000 } },
       review: async () => {
         reviews += 1;
-        // Token sinks trigger 1–2 gating doubts (host-first repair resolves at $0 or exhausts cleanly).
         if (category === 'token-sink' && reviews === 1) {
           const doubt: Doubt = {
             layerId: 'l-1',
@@ -863,7 +855,6 @@ export async function replayKt5LoopBounds(): Promise<{
           return { state: 'look', doubts: [doubt] };
         }
         if (category === 'non-delivery' && mode === 3) {
-          // Persistent unfixable defect -> escalates host rungs then stops via cannot-meet!
           return {
             state: 'look',
             doubts: [{
@@ -905,7 +896,6 @@ export async function replayKt5LoopBounds(): Promise<{
             summary: 'Clean target.',
           };
         }
-        // Repair turn: either returns cannot-meet (for persistent unfixable cases) or a clean replacement.
         if (category === 'non-delivery' && mode === 3) {
           return { kind: 'layer-program-cannot-meet', layerId: 'l-1', reason: 'Exhausted local sources.', deliverBestDraft: true, summary: 'Best draft delivered.' };
         }
@@ -925,7 +915,6 @@ export async function replayKt5LoopBounds(): Promise<{
     const repairSteps = 'repairSteps' in outcome ? outcome.repairSteps : 0;
     const totalCalls = modelCalls + reviewCalls;
     const repeatedRungs = countRepeats(outcome.program);
-    // Stateless token model (§3): ~8k Plan, ~13k Review, ~6k Repair.
     const repairModelCalls = Math.max(0, modelCalls - 1);
     const estimatedTokens = (modelCalls > 0 ? 8_000 : 0) + repairModelCalls * 6_000 + reviewCalls * 13_000;
     const withinBounds = totalCalls <= 5 && estimatedTokens <= 50_000 && repeatedRungs <= 1;
@@ -934,7 +923,6 @@ export async function replayKt5LoopBounds(): Promise<{
     };
   };
 
-  // Replay all 89 non-delivery archetypes and all 10 top token sinks.
   const nonDeliveries: LoopBoundsReplayEntry[] = [];
   for (let i = 0; i < 89; i += 1) {
     nonDeliveries.push(await runCase(`nd-${String(i + 1).padStart(2, '0')}`, 'non-delivery', i));
@@ -972,17 +960,14 @@ export async function runKt5Replay() {
     devResults.push(checkLayerProgramAdmission(task.id, task.prompt, reply));
   }
 
-  // 2. Forged families (all 12 ForgeFamily kinds).
   const forgedResults = KT5_FORGED_FAMILIES.map(family =>
     checkLayerProgramAdmission(`forge-${family}`, `Apply ${family} edit to the photo.`, compileSamplePlan(family)),
   );
 
-  // 3. 40 open requests.
   const openResults = KT5_OPEN_REQUESTS.map(req =>
     checkLayerProgramAdmission(req.id, req.goal, compileSamplePlan(req.kind)),
   );
 
-  // 4. Loop bounds replay across 89 non-deliveries + top-10 token sinks.
   const loopBounds = await replayKt5LoopBounds();
 
   const rate = (items: readonly AdmissionCheckOutcome[]) =>
@@ -1005,7 +990,6 @@ export async function runKt5Replay() {
   };
 }
 
-// Execute directly when invoked as a CLI script via `vite-node --script`.
 if (isEntryModule(import.meta.url)) {
   const report = await runKt5Replay();
   console.log(JSON.stringify(report, null, 2));

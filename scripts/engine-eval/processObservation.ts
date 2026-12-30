@@ -21,7 +21,6 @@ export function classifyEvalCliProcess(command: string): EvalCliProcessObservati
   return null;
 }
 
-/** Samples managed workers' children for process starts without retaining arguments or observing unrelated CLI sessions. */
 export function observeEvalCliProcesses(workers: ReadonlySet<ManagedEngine>) {
   const observed = new Map<string, EvalCliProcessObservation>();
   let samples = 0;
@@ -42,7 +41,6 @@ export function observeEvalCliProcesses(workers: ReadonlySet<ManagedEngine>) {
     }
     samples += 1;
     if (!children.size) return;
-    // A short-lived child may exit between the two reads. Only long-lived samples support restart counts.
     const scoped = await exec('/bin/ps', ['-ww', '-p', [...children.keys()].join(','), '-o', 'pid=,command='], { timeout: 1_000 })
       .catch(error => {
         if ((error as { code?: unknown }).code === 1) return { stdout: '' };

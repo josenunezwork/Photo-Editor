@@ -59,11 +59,9 @@ afterEach(async () => {
   for (const service of services.splice(0)) await service.close();
 });
 
-/** A real worker service with a counting SAM stub, and a paired client whose scene-query bodies are recorded. */
 async function harness(options: {
   sceneSamSources?: SceneSamSourceStore;
   failSam?: () => boolean;
-  /** Answers every source-reference body 400, as a worker from before source references does. */
   oldWorker?: boolean;
 } = {}) {
   const status: Sam31Status = {
@@ -113,7 +111,6 @@ async function harness(options: {
     return response;
   }) as typeof fetch;
   const worker = createGeneralImageWorkerClient(`${PAIRED}#${TEST_TOKEN}`);
-  /** What a client before this change sent: the parsed full request, every time. */
   const askInline = async (request: GeneralImageSceneSamRequest): Promise<string> => {
     const response = await originalFetch(`http://127.0.0.1:${port}/v1/sam/scene-query`, {
       method: 'POST',
@@ -142,7 +139,6 @@ describe('scene-query source references', () => {
       expect('source' in ref).toBe(false);
       expect(parseGeneralImageSceneSamSourceRefRequest(JSON.parse(JSON.stringify(ref)))).toEqual(ref);
       expect(JSON.stringify(withSceneSamSource(ref, full.source))).toBe(JSON.stringify(full));
-      // A body with pixels is never read as a reference, and a reference is never read as a full request.
       expect(parseGeneralImageSceneSamSourceRefRequest(full)).toBeNull();
       expect(parseGeneralImageSceneSamRequest(ref)).toBeNull();
     }
@@ -153,13 +149,12 @@ describe('scene-query source references', () => {
     const b = photo(60);
     const { worker, sent } = await harness({ sceneSamSources: new SceneSamSourceStore(1) });
     await worker.sceneSamQuery!(text(a, 'sign'), signal());
-    await worker.sceneSamQuery!(text(b, 'sign'), signal()); // evicts photo a from the worker's one-entry store
+    await worker.sceneSamQuery!(text(b, 'sign'), signal());
     const answer = await worker.sceneSamQuery!(box(a), signal());
     expect(sent.map(s => [s.body.sourceSha256 === a.sourceSha256 ? 'a' : 'b', 'source' in s.body ? 'full' : 'ref', s.status])).toEqual([
       ['a', 'full', 200], ['b', 'full', 200], ['a', 'ref', 409], ['a', 'full', 200],
     ]);
     expect(answer.kind === 'masks' && answer.masks.length).toBe(1);
-    // The resent source is held again: the next new question about it goes by reference.
     await worker.sceneSamQuery!(points(a), signal());
     expect(sent.at(-1)).toMatchObject({ status: 200 });
     expect('source' in sent.at(-1)!.body).toBe(false);

@@ -13,7 +13,6 @@ import { framing, parse, selection, type Photo, type Row } from './contract';
 import { COPY } from './copy';
 import { deflateSync } from 'node:zlib';
 
-/** Exhaustive integer rectangles use cross products and containment, without the production interval algebra. */
 function scalar(s: Size, t: Size, m: Marks): Box | null {
   let found: Box | null = null, area = -1, distance = Infinity;
   const fx = m.focus?.x ?? (Math.min(...m.regions.map(r => r.left)) + Math.max(...m.regions.map(r => r.right))) / 2;

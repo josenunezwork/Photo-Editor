@@ -1,11 +1,9 @@
-// What only a movement explains.
 import type { CanonicalScreenshotName } from '../../docs-screenshot-manifest';
 import type { Stage } from '../../readme-film/stage';
 import { TAKES } from '../../readme-film/takes';
 import { ASIDE, menu } from '../../readme-film/takes/hand';
 import { addAdjustment, openWith, settle, type Clip } from '../picture';
 
-/** From side to side down the cushion, in shares of the photo, half a brush inside its edge. */
 const CUSHION = [
   [0.261, 0.195], [0.377, 0.246], [0.539, 0.297], [0.725, 0.283], [0.874, 0.246],
   [0.829, 0.353], [0.696, 0.371], [0.464, 0.362], [0.348, 0.353], [0.262, 0.3],
@@ -21,7 +19,6 @@ async function brushOf(s: Stage, size: number): Promise<void> {
 }
 
 export const clips = {
-  /** A black and white layer covers the photo; painting on its mask hides it where the cushion is. The sofa is gray anyway. */
   'layers-mask.webp': {
     prepare: async (s) => {
       await openWith(s, 'cat-cushion', 'b', 'Cushion');
@@ -83,7 +80,6 @@ export const clips = {
     ],
   },
   'adjustments-slider.webp': {
-    // The whole photo changes with every picture of this clip, so it has fewer of them, and a photo with plain ground.
     fps: 10,
     prepare: async (s) => {
       await openWith(s, 'coral-shoe', 'v');
@@ -103,7 +99,6 @@ export const clips = {
     },
     segments: [{ from: 'start', to: 'end', view: { x: 300, y: 187, width: 980 } }],
   },
-  /** On this device: one click marks the shoe, one sentence gives it a new color. */
   'ask-recolor.webp': {
     ...TAKES.recolour!,
     models: true,

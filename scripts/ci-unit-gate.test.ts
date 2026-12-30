@@ -24,12 +24,6 @@ import {
 
 const FIXTURES = fileURLToPath(new URL('./fixtures/ci-unit-gate/', import.meta.url));
 
-/**
- * The two CI runs this gate exists for, trimmed to the tail that carries the
- * summary, the unhandled-error block and the coverage report. Raw bytes: the
- * reporters' SGR sequences and the job log's timestamp prefix are part of what
- * the classifier must read through.
- */
 function fixture(name: string): string {
   return readFileSync(join(FIXTURES, name), 'utf8');
 }
@@ -37,12 +31,6 @@ function fixture(name: string): string {
 const GREEN_WITH_LOST_ACK = fixture('run-35164234638-green-with-lost-ack.log');
 const ONE_FAILED_TEST = fixture('run-35155061752-one-failed-test.log');
 
-/**
- * Both recorded runs predate the JSON reporter this gate adds, so their report
- * object is reconstructed from the summary each log prints — 1511/1511 files for
- * the green run, 1 failed of 1504 for the other. The log itself stays the
- * evidence for everything the classifier reads out of the output.
- */
 function report(options: {
   files: number;
   failedFiles?: number;
@@ -96,8 +84,6 @@ describe('the unit gate classifier', () => {
   });
 
   it('refuses that run on its FAIL line alone, even if the report claimed green', () => {
-    // The two fences are independent: a report that disagreed with the log
-    // would still have to survive the log.
     const verdict = classifyUnitRun({
       exitCode: 1,
       output: ONE_FAILED_TEST,
@@ -367,7 +353,6 @@ describe('a stopped child', () => {
   });
 
   it('reads the report, not the log, so a test title about unhandled errors cannot turn a green run red', () => {
-    // Review round 1: an unanchored log regex matched this file's own test titles.
     expect(stalledExitCode(green, false, 0)).toBe(0);
     expect(stalledExitCode.length).toBe(3);
   });
@@ -377,7 +362,6 @@ describe('a stopped child', () => {
     expect(stalledExitCode({ ...report({ files: 3, failedTests: 1 }), success: true }, false, 0)).toBe(1);
     expect(stalledExitCode(report({ files: 3 }), false, 0)).toBe(1);
     expect(stalledExitCode(null, false, 0)).toBe(1);
-    // A coverage run reports coverage after the JSON report: stopped there, its thresholds were never checked.
     expect(stalledExitCode(green, true, 0)).toBe(1);
   });
 
@@ -389,7 +373,6 @@ describe('a stopped child', () => {
   });
 });
 
-/** vitest's own summary sentence, built here so no test title carries it. */
 const caughtLine = (count: number): string =>
   `Vitest caught ${count} unhandled error${count > 1 ? 's' : ''} during the test run.`;
 

@@ -8,9 +8,6 @@ import type { MethodRunRow } from '../methodRun';
 import { combineReleaseReport, RELEASE_BLOCKING_QC, releaseFallbackEdge, releaseLongEdge } from '../release';
 import type { ImageRow } from '../report';
 
-// This proof reads registered development filenames only; the folder commands see staging copies.
-// The hand route runs the documented steps of docs/manual/catalogue.md as separate CLI processes
-// with inputs written the way that page writes them, so nothing is shared with the command's run.
 const [rootArg, receiptArg, smbArg] = process.argv.slice(2);
 if (!rootArg || !receiptArg) throw new Error('Supply a fresh .tmp staging path, a numeric receipt path and optionally the smb root.');
 const root = refuseHeldOutPath(resolve(rootArg));
@@ -76,7 +73,6 @@ try {
   const manualStart = performance.now();
   const work = join(root, 'manual'); await mkdir(work);
   const files = sourceRecords.map(record => record.source).sort();
-  // The documented hand route sizes its Look the way the command's default does.
   const edge = releaseFallbackEdge(longEdges);
   await writeFile(join(work, 'listings.json'), JSON.stringify({
     listings: files.map((path, i) => ({ id: `product-${i + 1}`, title: `Product ${i + 1}`, images: [{ path }] })),
@@ -99,7 +95,6 @@ try {
   const look = join(work, 'remove-logo.look.json');
   await step('scripts/method.ts', ['create', '--file', look, '--name', 'Catalogue fallback', '--size', `${edge}x${edge}`,
     '--background', '#ffffff', '--margin', '0.075', '--shadow', 'keep', '--remove-logo'], [0]);
-  // The command runs Method with one worker; the hand route names the same worker count.
   if (held.length) await step('scripts/method.ts', ['run', '--method', look, '--in', input, '--out', join(work, 'method'),
     '--sources', '@' + join(work, 'prepare-held-sources.json'), '--witness-sources', '@' + join(work, 'witness-sources.json'), '--catalogue-release', '--json', '--jobs', '1'], [0, 2]);
   const manualMs = performance.now() - manualStart;
@@ -111,7 +106,6 @@ try {
   const commandHeld = await json<string[]>(join(out, 'prepare-held-sources.json'));
   if (canonical([...held].sort()) !== canonical(commandHeld)) mismatches.push('prepare-held-sources');
   if (handMethod?.methodDigest !== commandMethod?.methodDigest) mismatches.push('method-digest');
-  // Stage rows compared field by field; stack lines below a reason's first line are diagnostics.
   let stackOnlyDifferences = 0;
   const key = (row: ImageRow) => row.listingId + '\u0000' + row.imageId;
   const handPrepare = new Map(manifest.rows.map(row => [key(row), row]));
@@ -128,7 +122,6 @@ try {
     if (!hand || canonical(methodFacts(hand, firstLine)) !== canonical(methodFacts(row, firstLine))) mismatches.push('method:' + row.source);
     else if (canonical(methodFacts(hand, text => text)) !== canonical(methodFacts(row, text => text))) stackOnlyDifferences++;
   }
-  // The combined report built from the hand-run stage files must equal the command's report.
   const handReport = combineReleaseReport(manifest.rows, handMethod?.rows ?? []);
   const reportEqual = canonical(handReport) === canonical(release);
   if (!reportEqual) mismatches.push('combined-report');

@@ -64,12 +64,12 @@ function countOverlap(regionAlpha: Uint8Array, personAlpha: Uint8Array): number 
   return count;
 }
 
-const PERSON_RECT = [24, 24, 34, 34] as const; // exactly 10 x 10 = 100 person pixels
-const WALL_RECT = [8, 8, 56, 56] as const;     // large single region completely covering the 100 person pixels
-const HALF_WALL_HALF_PERSON_RECT = [14, 24, 34, 34] as const; // 20 x 10 = 200 pixels: 100 wall + 100 person (50% person < 80%)
-const MOSTLY_PERSON_RECT = [22, 24, 34, 34] as const; // 12 x 10 = 120 pixels: 100 person + 20 wall (83.3% >= 80%)
-const ADJACENT_WALL_RECT = [12, 24, 24, 34] as const; // touches left edge of PERSON_RECT so dilate grows into person
-const CORNER_RECT = [0, 0, 16, 16] as const;   // disjoint from person so outside (invert) covers all 100 person pixels
+const PERSON_RECT = [24, 24, 34, 34] as const;
+const WALL_RECT = [8, 8, 56, 56] as const;
+const HALF_WALL_HALF_PERSON_RECT = [14, 24, 34, 34] as const;
+const MOSTLY_PERSON_RECT = [22, 24, 34, 34] as const;
+const ADJACENT_WALL_RECT = [12, 24, 24, 34] as const;
+const CORNER_RECT = [0, 0, 16, 16] as const;
 const personMask = makeRect(...PERSON_RECT);
 const wallMask = makeRect(...WALL_RECT);
 const halfWallHalfPersonMask = makeRect(...HALF_WALL_HALF_PERSON_RECT);
@@ -142,7 +142,6 @@ async function startFixture(options?: {
     status: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready' as const, provider: 'openai', model: 'routine', providerReady: true, modelRouting: policy, imageService })),
     propose: vi.fn(async request => turn(request, options?.proposal ?? { kind: 'question', question: 'Proceed?', options: [] })),
     imageEdit: vi.fn(async request => {
-      // Simulate a model that tries to paint over the entire photo including the person.
       const out = new Uint8Array(sourceBytes);
       for (let i = 0; i < out.length; i += 4) {
         out[i] = Math.min(255, out[i]! + 30);
@@ -282,7 +281,6 @@ describe('people in auto-derived vs person-class vs user-pointed/drawn regions',
 
     const model = { modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, executionRevision: GENERAL_IMAGE_METHOD_REGION_PREPARATION_MODEL_REVISION };
 
-    // V3 inside ('wall' overlaps person): 0/100 person pixels editable or changed.
     const v3Inside = await runPrepare({
       schema: 'general-image-method-v3', name: 'Wall', purpose: 'Adjust wall', appliesWhen: 'Wall', excludes: '', guidance: '',
       parameters: [], referenceSlots: [],
@@ -292,7 +290,6 @@ describe('people in auto-derived vs person-class vs user-pointed/drawn regions',
     expect(countOverlap(new Uint8Array(Buffer.from(v3Inside.prepared.region.alpha8Base64, 'base64')), personMask)).toBe(0);
     expect(countChangedPersonPixels(v3Inside.edited)).toBe(0);
 
-    // V3 outside ('corner' is disjoint from person, so inverting puts all 100 person pixels inside): 0/100 editable or changed.
     const v3Outside = await runPrepare({
       schema: 'general-image-method-v3', name: 'Outside corner', purpose: 'Adjust outside corner', appliesWhen: 'Corner', excludes: '', guidance: '',
       parameters: [], referenceSlots: [],
@@ -302,7 +299,6 @@ describe('people in auto-derived vs person-class vs user-pointed/drawn regions',
     expect(countOverlap(new Uint8Array(Buffer.from(v3Outside.prepared.region.alpha8Base64, 'base64')), personMask)).toBe(0);
     expect(countChangedPersonPixels(v3Outside.edited)).toBe(0);
 
-    // V5 support-set outside ('corner' group inverted): 0/100 person pixels editable or changed.
     const v5Outside = await runPrepare({
       schema: 'general-image-method-v5', name: 'Support outside corner', purpose: 'Adjust outside corner', appliesWhen: 'Corner', excludes: '', guidance: '',
       parameters: [], referenceSlots: [],
@@ -312,7 +308,6 @@ describe('people in auto-derived vs person-class vs user-pointed/drawn regions',
     expect(countOverlap(new Uint8Array(Buffer.from(v5Outside.prepared.region.alpha8Base64, 'base64')), personMask)).toBe(0);
     expect(countChangedPersonPixels(v5Outside.edited)).toBe(0);
 
-    // V3 person-class inside ('person'): exception stands, 100/100 person pixels preserved.
     const v3Person = await runPrepare({
       schema: 'general-image-method-v3', name: 'Person', purpose: 'Adjust person', appliesWhen: 'Person', excludes: '', guidance: '',
       parameters: [], referenceSlots: [],
@@ -341,7 +336,6 @@ describe('people in auto-derived vs person-class vs user-pointed/drawn regions',
       extraAssets: [{ id: userMask.id, name: userMask.name, role: 'mask', width: W, height: H }],
     });
 
-    // 1) User-pointed region via /v1/sam/segment needs no auxiliary person detection -> 200.
     const pointedRes = await call('sam/segment', {
       version: SAM_SELECTION_VERSION,
       requestId: 'user-point-failclosed',
@@ -350,7 +344,6 @@ describe('people in auto-derived vs person-class vs user-pointed/drawn regions',
     });
     expect(pointedRes.status).toBe(200);
 
-    // 2) User-drawn mask on /v1/image-edit with explicit maskOrigin: 'person' needs no auxiliary person detection -> 200.
     const editRes = await call('image-edit', {
       version: GENERAL_IMAGE_PROTOCOL,
       taskId: 'task-people-policy',

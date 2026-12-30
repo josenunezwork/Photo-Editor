@@ -7,7 +7,6 @@ const text = (value: unknown, max: number, empty = false): value is string => ty
 const integer = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value);
 const fail = (): never => { throw new GeneralImageModelTurnError('provider-refused'); };
 
-/** Only declarative applicability and the labelled sheet cross this model boundary. */
 export function prepareGeneralImageCollectionSampleModelContract(request: GeneralImageCollectionSampleModelRequest) {
   if (!text(request.selectionId, 80) || !/^[a-f0-9]{64}$/.test(request.routingPolicyId) || !text(request.model, 100) || !integer(request.modelCeilingMicros) || request.modelCeilingMicros < 1 || !text(request.goal, 4000) || !Array.isArray(request.visualRequirements) || request.visualRequirements.length > 16) fail();
   const sampleContext = request.sampleContext === undefined ? null : readExactDataRecord(request.sampleContext, { required: ['kind'] });

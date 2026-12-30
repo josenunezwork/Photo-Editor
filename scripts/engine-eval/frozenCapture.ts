@@ -1,11 +1,3 @@
-/**
- * The frozen replay capture: the files a finished image task leaves so its LayerProgram can be replayed later
- * through the production executor with no planner, critic or judge (`rehearseFrozenSolver.ts`).
- *
- * `writeFrozenReplayCapture` is the writer that used to sit inside `run.ts`; it writes the same bytes and returns
- * the same record. `createFrozenReplayRecorder` gathers what the writer needs from any task controller, and
- * `writeLiveTaskReplayCapture` lays a live task's capture out as a capture directory the frozen solver accepts.
- */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, realpath, writeFile } from 'node:fs/promises';
@@ -42,7 +34,6 @@ const execFileAsync = promisify(execFile);
 
 const SAFE_CAPTURE_SEGMENT = /^[a-zA-Z0-9._-]+$/;
 
-/** Parses layer ID and candidate label -> sourceKind mappings from a competition ranking prompt. */
 export function parseCompetitionRankInstructions(instructions: string | null | undefined): Readonly<{
   layerId: string | null;
   candidateSourceKinds: Readonly<Record<string, string>>;
@@ -91,7 +82,6 @@ export function expandRoiMaskToFullFrame(
   return full;
 }
 
-/** Preserve actual working-grid protections; omitted masks stay explicitly unknown. */
 export function serializeFrozenAtlasMeta(atlas: PartAtlas): RecordedFrozenAtlasMeta {
   const listPartMeta = [...(atlas.listPartMeta?.() ?? [])];
   const listEdgeProtectedParts = [...(atlas.listEdgeProtectedParts?.() ?? [])];
@@ -127,30 +117,21 @@ export function serializeFrozenAtlasMeta(atlas: PartAtlas): RecordedFrozenAtlasM
 export type CapturedProgramTurnMode = 'plan' | 'repair' | 'diff';
 
 export interface FrozenReplayCaptureInput {
-  /** `<receipt root>/runs/<runKey>`; every file is written inside it. */
   readonly runDir: string;
   readonly runKey: string;
   readonly workingWidth: number;
   readonly workingHeight: number;
   readonly capturedPrograms: ReadonlyMap<number, Readonly<{ mode: CapturedProgramTurnMode | 'final'; program: LayerProgram }>>;
-  /** Plan turns: the planner's parsed reply as it arrived, before the host rebound the turn to what it applied. */
   readonly capturedReplies?: ReadonlyMap<number, LayerProgram>;
-  /** Plan turns: the image-service facts of the request the planner was sent. */
   readonly capturedPlanRequests?: ReadonlyMap<number, RecordedPlanRequestStamp>;
   readonly capturedRankPicks: readonly RecordedCompetitionRankPick[];
   readonly pendingProgramTurn: Readonly<{ turnIndex: number; mode: CapturedProgramTurnMode }> | null;
-  /** The program the task ended with. */
   readonly finalProgram: LayerProgram | null | undefined;
-  /** The retained frame of the delivered draft, or the last one the task retained. */
   readonly retainedFrame: GeneralImageRetainedFrame | null | undefined;
   readonly observedWorkingMattes: ReadonlyMap<string, ResolvedMatte>;
   readonly observedWorkingAtlas: PartAtlas | null;
 }
 
-/**
- * Writes a plan turn's own reply beside its applied program; undefined when there is none or the write failed. A
- * fault here leaves the applied program and the rest of the capture as they would be without it.
- */
 async function writeReplyProgram(runDir: string, runKey: string, turnIndex: number, reply: LayerProgram | undefined): Promise<string | undefined> {
   if (!reply) return undefined;
   try {
@@ -162,10 +143,6 @@ async function writeReplyProgram(runDir: string, runKey: string, turnIndex: numb
   } catch { return undefined; }
 }
 
-/**
- * Writes turn programs, executed and authored mattes and the atlas metadata under `runDir`, and returns the record
- * that names them; undefined when the task left nothing to replay. Paths in the record are relative to the receipt root.
- */
 export async function writeFrozenReplayCapture(input: FrozenReplayCaptureInput): Promise<RecordedFrozenReplayCapture | undefined> {
   const { runDir, runKey, workingWidth, workingHeight, capturedPrograms, capturedRankPicks, pendingProgramTurn,
     observedWorkingMattes, observedWorkingAtlas } = input;
@@ -250,8 +227,6 @@ export async function writeFrozenReplayCapture(input: FrozenReplayCaptureInput):
         );
         const patchStep = patchSteps[patchCursor];
         if (patchStep) patchCursor += 1;
-        // A recolour's retained mask can already encode the worker's hardware decisions.
-        // Rehearse both solvers against the authored matte when it is available.
         const useObserved = observed && 'op' in layer.source && layer.source.op === 'recolor-surface';
         if (!useObserved && patchStep?.patch.mask && patchStep.patch.sourceSize.width === workingWidth && patchStep.patch.sourceSize.height === workingHeight) {
           const stepRoi = patchStep.patch.roi ?? { x: 0, y: 0, width: workingWidth, height: workingHeight };
@@ -312,7 +287,6 @@ export async function writeFrozenReplayCapture(input: FrozenReplayCaptureInput):
 type ProposeRequest = Parameters<GeneralImageWorkerPort['propose']>[0];
 type Proposal = Awaited<ReturnType<GeneralImageWorkerPort['propose']>>['proposal'];
 
-/** The image-service facts of a plan-mode request, as sent; null for any other request. */
 export function planRequestStamp(request: ProposeRequest): RecordedPlanRequestStamp | null {
   const context = request.layerProgram;
   if (context?.mode !== 'plan' || typeof request.imageServicesAllowed !== 'boolean') return null;
@@ -324,49 +298,30 @@ export function planRequestStamp(request: ProposeRequest): RecordedPlanRequestSt
   };
 }
 
-/** The first plan turn's stamp in a capture, or null when the capture predates stamping. */
 export function firstPlanRequestStamp(capture: Pick<RecordedFrozenReplayCapture, 'programs'>): RecordedPlanRequestStamp | null {
   const plan = capture.programs.filter(entry => entry.mode === 'plan').sort((a, b) => a.turnIndex - b.turnIndex)[0];
   return plan?.planRequest ?? null;
 }
 
 export interface FrozenReplayRecorder {
-  /** Counts a model turn; call before the request is sent, as failed turns keep their number. */
   beginTurn(): number;
-  /**
-   * Records what a returned proposal contributes: a planned program, the program a repair started from, a rank pick.
-   * True when the turn now holds a program (its file will be `programs/<turnIndex>.json`).
-   */
   observeProposal(turnIndex: number, request: ProposeRequest, proposal: Proposal): boolean;
-  /** A worker port whose model turns are recorded; every other member is passed through untouched. */
   observeWorker<T extends GeneralImageWorkerPort>(worker: T): T;
-  /** The production matte resolver, recording each working-grid matte and the atlas it came from. */
   readonly resolveMatte: ResolveMatteFn;
   onRetainedFrame(pixels: object, frame: GeneralImageRetainedFrame): void;
-  /**
-   * Call on every controller change: binds the program the task now holds to the turn that produced it. Returns
-   * that turn's index when this call bound a program, else null.
-   */
   observeView(view: Pick<GeneralImageTaskView, 'layerProgram'>): number | null;
   retainedFrameFor(pixels: object | null | undefined): GeneralImageRetainedFrame | null;
   write(runDir: string, view: Pick<GeneralImageTaskView, 'layerProgram'>, deliveredPixels?: object | null): Promise<RecordedFrozenReplayCapture | undefined>;
 }
 
-/**
- * Gathers a task's replay capture from the seams every controller exposes: its worker port (model turns), the
- * `layerProgramHooks.resolveMatte` hook, `onRetainedFrame` and its change subscription. It observes only: the
- * resolver returns exactly what the production resolver returns.
- */
 export function createFrozenReplayRecorder(options: {
   readonly runKey: string;
   readonly workingWidth: number;
   readonly workingHeight: number;
-  /** sha256 of the working-grid RGBA bytes, as the program contract records it. */
   readonly workingSourceSha256: string;
 }): FrozenReplayRecorder {
   const { runKey, workingWidth, workingHeight, workingSourceSha256 } = options;
   const capturedPrograms = new Map<number, { mode: CapturedProgramTurnMode | 'final'; program: LayerProgram }>();
-  // observeView rebinds capturedPrograms to what the host applied; the planner's own plan replies stay here.
   const capturedReplies = new Map<number, LayerProgram>();
   const capturedPlanRequests = new Map<number, RecordedPlanRequestStamp>();
   const capturedRankPicks: RecordedCompetitionRankPick[] = [];
@@ -431,8 +386,7 @@ export function createFrozenReplayRecorder(options: {
             const observed: GeneralImageWorkerPort['propose'] = async (request, signal) => {
               const turnIndex = recorder.beginTurn();
               const turn = await target.propose(request, signal);
-              // The capture is a by-product; a recording fault must not change what the task receives.
-              try { recorder.observeProposal(turnIndex, request, turn.proposal); } catch { /* observation only */ }
+              try { recorder.observeProposal(turnIndex, request, turn.proposal); } catch {}
               return turn;
             };
             return observed;
@@ -488,7 +442,6 @@ export function createFrozenReplayRecorder(options: {
 
 const HELD_OUT_PATH = /hold[-_]?out|held[-_]?out/i;
 
-/** Throws when the path, or what it resolves to through symlinks, names held-out data. Missing tails are allowed. */
 export async function assertCaptureDevelopmentPath(path: string): Promise<string> {
   const absolute = resolve(path);
   const refuse = (value: string): string => {
@@ -508,10 +461,6 @@ export async function assertCaptureDevelopmentPath(path: string): Promise<string
   return absolute;
 }
 
-/**
- * Identifies the program contract a capture was planned under: the LayerProgram feature, its limits and adjust
- * rules, and the worker toolkit revision. A capture whose digest differs from the current one is stale.
- */
 export function layerProgramContractDigest(toolkitRevision: string): string {
   return createHash('sha256').update(JSON.stringify([
     GENERAL_IMAGE_LAYER_PROGRAM_FEATURE,
@@ -522,7 +471,6 @@ export function layerProgramContractDigest(toolkitRevision: string): string {
   ])).digest('hex');
 }
 
-/** The checked-out revision, with `-dirty` when tracked files differ from it; null outside a repository. */
 export async function engineRevisionStamp(cwd: string = process.cwd()): Promise<string | null> {
   try {
     const revision = (await execFileAsync('git', ['rev-parse', 'HEAD'], { cwd })).stdout.trim();
@@ -534,26 +482,18 @@ export async function engineRevisionStamp(cwd: string = process.cwd()): Promise<
 
 export const LIVE_TASK_CAPTURE_RUN_KEY = 'live-task';
 
-/** What the frozen solver reads from a scored receipt, plus the stamps a capture bank files a capture under. */
 export interface LiveTaskCaptureRecord extends Pick<EvalTaskRunRecord,
   'schemaVersion' | 'runKey' | 'taskId' | 'prompt' | 'approvedArea' | 'workingWidth' | 'workingHeight'
   | 'sourceFile' | 'resultFile' | 'plannerProvider' | 'plannerModel'> {
   readonly captureKind: 'live-task';
   readonly capturedReplay: RecordedFrozenReplayCapture;
-  /** sha256 of the source photo's RGBA bytes. */
   readonly sourceSha256: string;
   readonly engineRevision: string | null;
   readonly contractDigest: string;
   readonly capturedAt: string;
-  /** The first plan request's `imageServicesAllowed` (see `RecordedPlanRequestStamp`); absent on older captures. */
   readonly imageServicesAllowed?: boolean;
 }
 
-/**
- * Writes a live task's capture beside its receipt as a capture directory: `<out>/runs/live-task.json` and, under
- * `<out>/runs/live-task/`, the source, the delivered result, turn programs, mattes and atlas metadata. Returns the
- * record's path relative to `out`, or null when the task left nothing to replay.
- */
 export async function writeLiveTaskReplayCapture(input: {
   readonly out: string;
   readonly recorder: FrozenReplayRecorder;

@@ -37,8 +37,6 @@ it('holds an actual outlined caption even when every glyph is inside the product
 
 interface SyntheticPhoto { readonly width: number; readonly height: number; readonly data: Uint8Array }
 
-// Encoding a 1000 px synthetic photo costs about as much as cleaning it, and the same few photos recur in most tests,
-// so each is encoded once per file. Callers get a copy, so a worker transfer or a mutation cannot leak between tests.
 const encodedPhotos = new Map<string, Uint8Array>();
 function png<O>(photo: (variant: number, options?: O) => SyntheticPhoto, variant: number, options?: O) {
   const key = `${photo.name}:${variant}:${JSON.stringify(options ?? {})}`;
@@ -47,9 +45,6 @@ function png<O>(photo: (variant: number, options?: O) => SyntheticPhoto, variant
   return bytes.slice();
 }
 
-// The first guard per learned set learns it from the decoded photos; later guards restore it through the resume cache,
-// the path a resumed run takes. Only the set is cached: per-photo "nothing to clean" answers are never stored, so every
-// cleanSource still inspects and cleans its photo.
 const learnedSets = new Map<string, string>();
 const learnedSetCache: PrepareMarkGuardCache = {
   read: async name => name.startsWith('set-') ? learnedSets.get(name) ?? null : null,
@@ -63,7 +58,6 @@ async function learnedFrom(photoCount: number, set: readonly Uint8Array[]) {
 
 const studioSize = 256;
 
-// A gentle vertical studio sweep, so cleaned corners are judged against the backdrop they sit on.
 function sweepAt(y: number): readonly [number, number, number] {
   const value = 248 + Math.round(6 * y / (studioSize - 1));
   return [value, value, Math.min(255, value + 1)];
@@ -88,7 +82,6 @@ function studioPhoto(variant: number, options: StudioOptions = {}) {
   };
   paint(88 - variant * 16, 35 + variant * 12, 80 + variant * 32, 150 - variant * 24, [36, 70, 115]);
   if (options.leg) {
-    // A pale grey leg joined to the product that reaches 3 px into the badge.
     paint(150, 168, 66, 8, [210, 212, 215]);
     paint(205, 168, 11, 60, [210, 212, 215]);
   }
@@ -365,7 +358,6 @@ describe('template fallback', () => {
       const result = validate(...args);
       if (result.ok && result.mark?.cleanedRgba) {
         const cleanedRgba = args[0].rgba.slice();
-        // One real ink pixel clears while the rest of the badge survives for the residual detector.
         const at = (920 * 1000 + 840) * 4;
         cleanedRgba.set(result.mark.cleanedRgba.subarray(at, at + 4), at);
         return { ...result, mark: { ...result.mark, cleanedRgba } };

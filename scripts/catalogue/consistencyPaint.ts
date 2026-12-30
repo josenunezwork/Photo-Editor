@@ -1,4 +1,3 @@
-// Paints the photo on a white backdrop from the sweep analysis: backdrop to white, soft shadows kept, product in its own tone.
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import type { DecodedSource } from '../marketplaceBatch/decode';
 import type { PlainSweepAnalysis } from './consistency';
@@ -10,7 +9,6 @@ const smoothstep = (edge0: number, edge1: number, value: number): number => {
 };
 
 const encode = (value: number): number => Math.round(linearToSrgbChannel(value) * 255);
-/** Smallest linear value that encodes to each step, so `srgbByte` gives the same bytes as `encode` without a power per pixel. */
 const stepAt = Float64Array.from({ length: 257 }, (_, step) => {
   if (step === 0) return -Infinity;
   if (step === 256) return Infinity;
@@ -33,20 +31,15 @@ export interface SweepPaint {
   readonly gains: readonly number[];
   readonly exposureFactor: number;
   readonly alpha: Uint8Array;
-  /** Sides where the new canvas shows past the photo, so a shadow must fade out before the photo's end. */
   readonly pads: { readonly left: boolean; readonly right: boolean; readonly top: boolean; readonly bottom: boolean };
 }
-/** How far from a padded side the photo fades to white. */
 export const fadeOf = ({ width, height }: Pick<DecodedSource, 'width' | 'height'>): number => Math.max(4, Math.round(Math.min(width, height) * 0.02));
 
 export interface PaintArea {
-  /** Skips pixels `out` already holds as pure white. */
   readonly unlessWhite?: boolean;
-  /** Paints only the rim that the pads can fade. */
   readonly border?: boolean;
 }
 
-/** Paints into `out` and returns how many channels it clipped. */
 export function paintSweep({ width, height, rgba }: DecodedSource, sweep: PlainSweepAnalysis, { gains, exposureFactor, alpha, pads }: SweepPaint, out: Uint8Array, { unlessWhite, border }: PaintArea = {}): number {
   const { noiseSigma, sweepThreshold, gw, grid, x0T, x1T, fxT, y0T, y1T, fyT, cleanSweep, sweepShadow, dist3 } = sweep;
   const deadband = Math.max(2.5, Math.min(5, noiseSigma * 1.5)), fade = fadeOf({ width, height });

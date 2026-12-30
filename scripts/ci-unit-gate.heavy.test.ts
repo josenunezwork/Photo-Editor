@@ -8,7 +8,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { classifyUnitRun, runChild, stalledExitCode, type VitestJsonReport } from './ci-unit-gate';
 
-/** True while a process with this pid still exists. */
 function alive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -20,18 +19,11 @@ function alive(pid: number): boolean {
 
 const strays: number[] = [];
 afterEach(() => {
-  // A red run must not leave its synthetic children behind.
   for (const pid of strays.splice(0)) if (alive(pid)) process.kill(pid, 'SIGKILL');
 });
 
-/** A green report as vitest's json reporter writes it. */
 const GREEN_REPORT = JSON.stringify({ numTotalTests: 2, success: true });
 
-/**
- * Runs a synthetic node child through the gate's runner. The child gets the
- * report path as `process.argv[1]`; every pid it prints on a `pid:` line is
- * recorded so the test can check (and clean up) what is left.
- */
 async function runNode(script: string, options: { graceMs: number; killAfterTermMs?: number }) {
   const directory = mkdtempSync(join(tmpdir(), 'ci-unit-gate-'));
   const reportPath = join(directory, 'vitest-report.json');
@@ -62,7 +54,6 @@ const HOLD = 'setInterval(() => {}, 1000);';
 
 describe('the child runner', () => {
   it('does not hang when vitest writes its report and then keeps a handle open', async () => {
-    // Run 48358445437: summary and JSON report written, then no exit for 96 minutes.
     const { result, output, pids } = await runNode(
       `console.log('pid:' + process.pid); ${WRITE_REPORT} ${HOLD}`,
       { graceMs: 300 },
@@ -99,7 +90,6 @@ describe('the child runner', () => {
   });
 
   it('leaves a healthy child alone when its output merely mentions a JSON report', async () => {
-    // Review round 1: the watchdog armed on that text anywhere in either stream.
     const { result } = await runNode(
       "console.log('JSON report written to /tmp/other.json'); setTimeout(() => process.exit(0), 900);",
       { graceMs: 200 },
@@ -109,7 +99,6 @@ describe('the child runner', () => {
   });
 
   it('arms on the report file whatever the streams interleave', async () => {
-    // Review round 1: a stderr chunk between two halves of the marker line kept the watchdog from arming.
     const { result } = await runNode(
       "process.stdout.write('JSON report '); process.stderr.write('noise\\n');"
       + ` process.stdout.write('written to elsewhere\\n'); ${WRITE_REPORT} ${HOLD}`,
@@ -137,17 +126,13 @@ describe('the child runner', () => {
 });
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
-/**
- * A scratch directory under the git-ignored `.tmp/`: vite serves and vitest
- * loads files only inside the repo, not from the OS temp directory.
- */
+// Use a scratch directory inside the repo (.tmp/): Vite serves and Vitest loads files only inside the repo, not from the OS temp directory.
 function repoScratch(prefix: string): string {
   mkdirSync(join(ROOT, '.tmp'), { recursive: true });
   return mkdtempSync(join(ROOT, '.tmp', prefix));
 }
 describe("vitest's unhandled-error count", () => {
   it('judges a stalled real vitest run whose test left a late rejection exactly like one that exited: red', async () => {
-    // Review round 2: vitest 3.2.7 writes success:true for this run and exits 1.
     const directory = repoScratch('ci-unit-gate-vitest-');
     try {
       writeFileSync(join(directory, 'vitest.config.mjs'), 'export default {};\n');
@@ -161,7 +146,6 @@ describe("vitest's unhandled-error count", () => {
       ].join('\n'));
       const reportPath = join(directory, 'report.json');
       let output = '';
-      // vitest exits, then the shell keeps the group alive: the stalled shape, on real vitest output.
       const run = await runChild(process.execPath, [
         join(ROOT, 'node_modules/vitest/vitest.mjs'), 'run', '--root', directory,
         '--reporter=default', '--reporter=json', `--outputFile.json=${reportPath}`, 'late.test.ts',

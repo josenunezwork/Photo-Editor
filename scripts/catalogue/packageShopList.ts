@@ -1,4 +1,3 @@
-/** The product list a shop imports, for the pictures of a package: the app's own Shop List, made on the command line. */
 import { lstat, realpath } from 'node:fs/promises';
 import { basename, dirname, join, posix, resolve } from 'node:path';
 import { pictureAddressStart, readShopTable, shopListFromTable, type ShopListPhoto, type ShopTableProblem } from '@/lib/library/deliverables/shopList';
@@ -15,18 +14,14 @@ const PROBLEMS: Readonly<Record<ShopTableProblem, string>> = {
 };
 
 export interface PackageShopListOptions {
-  /** The new list to write. An existing file is refused. */
   readonly file: string;
-  /** The product list exported from the shop; only read. */
   readonly products: string;
-  /** Web address of one uploaded picture or of its folder. Without it the list names each file in its own column. */
   readonly pictureAddress?: string;
   readonly titleAsAltText?: boolean;
 }
 
 export interface PackagedPicture {
   readonly source: string;
-  /** Path inside the package. */
   readonly name: string;
   readonly sku?: string;
 }
@@ -36,15 +31,12 @@ export interface PackageShopList {
   readonly products: number;
   readonly replaced: number;
   readonly added: number;
-  /** Photos in the package that no product in the list fits. */
   readonly unplaced: readonly string[];
-  /** The address names a file that is not in the package, so the shop may have changed the names. */
   readonly otherName?: string;
   readonly bytes: number;
   readonly sha256: string;
 }
 
-/** Works the whole list out and refuses what is wrong with it, before the package is written. `save` then writes it. */
 export async function planPackageShopList(
   options: PackageShopListOptions, pictures: readonly PackagedPicture[], separateFrom: readonly string[],
 ): Promise<{ readonly save: () => Promise<PackageShopList> }> {
@@ -88,7 +80,6 @@ export async function planPackageShopList(
   if (made.replaced + made.added === 0) {
     throw new Error('No picture can go into the shop list: no product in --products fits any of these photos. Name them by handle or product code, or pass --sku-map.');
   }
-  // A shop keeps uploaded files in one folder, so two pictures of one name would show the same picture on both products.
   const byName = new Map<string, string[]>();
   named.forEach((photo, index) => {
     if (unplaced.has(photo)) return;

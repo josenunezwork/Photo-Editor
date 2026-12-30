@@ -1,8 +1,3 @@
-/**
- * The in-page half of `move.ts`: builds Scene A and Truth B, opens Scene A in the running app, moves and scales the
- * `Moved Thing` layer to Place B through the app's own placement actions, reads the WebGL2 composite at full resolution
- * over the union box, computes `MoveFaults`, and creates side-by-side inspection pictures when requested.
- */
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { openMoveThing } from '@/lib/shell/moveThingState';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
@@ -15,7 +10,6 @@ import { buildMoveScene, type BuiltMoveScene } from './moveScene';
 interface ActiveCase {
   readonly one: MoveCase;
   readonly scene: BuiltMoveScene;
-  /** The photo as the app shows it before anything is lifted. */
   readonly before: Uint8ClampedArray;
   result?: Uint8ClampedArray;
 }
@@ -46,14 +40,12 @@ async function readUnion({ union: { x0, x1, y0, y1 } }: BuiltMoveScene): Promise
   return new Uint8ClampedArray(pixels.data.buffer, pixels.data.byteOffset, pixels.data.byteLength);
 }
 
-/** Opens the interactive Move a Thing pick surface on the open document, the same call Edit ▸ Move a Thing… makes. */
 export function startMoveThing(): void {
   const doc = useEditorStore.getState().document;
   if (!doc) throw new Error('No open document for Move a Thing.');
   openMoveThing(doc.id);
 }
 
-/** How far the photo with the thing lifted, and not moved yet, lies off the photo as it was. */
 export async function putBackOff(): Promise<number> {
   if (!active) throw new Error('No active Move a Thing case.');
   return furthestOff(active.before, await readUnion(active.scene));
@@ -65,7 +57,6 @@ export interface MovedLayerInfo {
   readonly thingBox?: { x: number; y: number; w: number; h: number };
 }
 
-/** Moves (and scales, if `scaleRatio !== 1`) the `Moved Thing` layer from Place A to Place B using the store's placement actions. */
 export function moveThingToB(): MovedLayerInfo {
   if (!active) throw new Error('No active Move a Thing case.');
   const { centerA, centerB, scaleRatio } = active.scene;
@@ -88,7 +79,6 @@ export function moveThingToB(): MovedLayerInfo {
   return { found: true, ...(filledBox ? { filledBox } : {}), thingBox };
 }
 
-/** Reads the final WebGL2 composited union region at full 1:1 resolution and measures all MoveFaults against Truth B. */
 export async function measureNow(putBack: number): Promise<MoveFaults> {
   if (!active) throw new Error('No active Move a Thing case.');
   const { scene } = active;
@@ -107,7 +97,6 @@ export async function measureNow(putBack: number): Promise<MoveFaults> {
   });
 }
 
-/** Side-by-side JPEG of Scene A | Result | Truth B (over the union region) plus 1:1 crops of A and B underneath. */
 export function comparisonPicture(): string {
   if (!active) throw new Error('No active Move a Thing case.');
   const { scene, result } = active;
@@ -117,7 +106,6 @@ export function comparisonPicture(): string {
   const pw = Math.max(1, Math.round(uw * scale)), ph = Math.max(1, Math.round(uh * scale));
   const gap = 8;
 
-  // Also add a second row showing tight zooms of Place A (Result vs Truth) and Place B (Result vs Truth).
   const cropBox = (box: typeof scene.boxA) => {
     const pad = Math.round(12 + 0.1 * Math.max(box.x1 - box.x0, box.y1 - box.y0));
     return {
@@ -154,7 +142,6 @@ export function comparisonPicture(): string {
     ctx.fillText(labels[i]!, ox + 9, 17);
   });
 
-  // Bottom row: 4 zoomed tiles (Old place A Result, Old place A Truth, Moved B Result, Moved B Truth).
   const zW = Math.floor((canvas.width - gap * 3) / 4);
   const zooms: readonly [OffscreenCanvas, typeof cA, string][] = [
     [srcs[1]!, cA, 'Old A: Result'],

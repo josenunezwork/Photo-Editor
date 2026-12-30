@@ -10,7 +10,6 @@ import type { Manifest } from './report';
 import { hash } from './identity';
 import { describe } from 'vitest';
 
-// CATALOGUE_TEST_LOAD_SCALE stretches every timeout when the machine is busy (default 1).
 const loadScale = Number(process.env.CATALOGUE_TEST_LOAD_SCALE ?? 1);
 const execute = promisify(execFile), fixtures = resolve('scripts/catalogue/fixtures');
 const read = async (root: string): Promise<Manifest> => JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8')) as Manifest;
@@ -92,7 +91,6 @@ it.each([
 }, 260_000 * loadScale);
 
 describe('catalogue.process.clearance', () => {
-  // CATALOGUE_TEST_LOAD_SCALE stretches every timeout when the machine is busy (default 1).
   const loadScale = Number(process.env.CATALOGUE_TEST_LOAD_SCALE ?? 1);
   const execute = promisify(execFile), fixtures = resolve('scripts/catalogue/fixtures');
   const read = async (root: string): Promise<Manifest> => JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8')) as Manifest;
@@ -229,7 +227,6 @@ describe('catalogue.process.clearance', () => {
     const mark = plantedMark(1250, 850);
     await withPlantedCatalogue(mark, async run => {
       const { root, row, stdout } = await run('relative', { ...relativeMarkSpec, stages: { separation, tone: 'none' } });
-      // The checks are written down in full; the screen shows their table only when one of them stops the run.
       expect(JSON.parse(await readFile(join(root, 'preflight.json'), 'utf8'))).toContainEqual(expect.objectContaining({ stage: 'mark', status: 'ready' }));
       expect(stdout).not.toContain('| Stage | Status |');
       expect(row.outputs).toHaveLength(1);
@@ -243,7 +240,6 @@ describe('catalogue.process.clearance', () => {
 });
 
 describe('catalogue.process.relativeMark', () => {
-  // CATALOGUE_TEST_LOAD_SCALE stretches every timeout when the machine is busy (default 1).
   const loadScale = Number(process.env.CATALOGUE_TEST_LOAD_SCALE ?? 1);
   const execute = promisify(execFile), fixtures = resolve('scripts/catalogue/fixtures');
   const read = async (root: string): Promise<Manifest> => JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8')) as Manifest;
@@ -321,23 +317,17 @@ describe('catalogue.process.relativeMark', () => {
 });
 
 describe('catalogue.process.survey', () => {
-// CATALOGUE_TEST_LOAD_SCALE stretches every timeout when the machine is busy (default 1).
 const loadScale = Number(process.env.CATALOGUE_TEST_LOAD_SCALE ?? 1);
 const execute = promisify(execFile), fixtures = resolve('scripts/catalogue/fixtures');
 const read = async (root: string): Promise<Manifest> => JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8')) as Manifest;
 async function cli(root: string, args: string[] = [], spec = join(fixtures, 'shop-presentation.json'), listings = join(fixtures, 'listings.json'), assets = fixtures, timeout = 55_000 * loadScale) {
   return execute(process.execPath, ['node_modules/vite-node/vite-node.mjs', 'scripts/catalogue/cli.ts', '--listings', listings, '--assets', assets,
     '--spec', spec, '--out', root, '--local-only', '--on-error', 'report-and-continue', ...args], { timeout, maxBuffer: 2 * 1024 ** 2 })
-    // Exit 1: the run finished and a photo failed, as the corrupt and missing sources here do.
     .catch((error: { code?: number; stdout: string; stderr: string }) => { if (error.code === 1) return error; throw error; });
 }
 
-
-// The round trip runs separate time-limited CLI processes for each prepare and retry; the three first runs overlap.
 it('conducts six survey listings through actual shipped stages, with corruption, deterministic bytes and resumable selective retries', async () => {
   const base = await mkdtemp(join(tmpdir(), 'catalogue-process-')), first = join(base, 'first'), second = join(base, 'second');
-  // The dry run, `first` and `second` write to separate roots and share no lock or cache, so they run at once;
-  // `first` and `second` are still two independent processes for the byte-determinism check below.
   const [dry, initial, repeat] = await Promise.all([cli(join(base, 'dry'), ['--dry-run']), cli(first), cli(second)]);
   expect(dry.stdout).toContain('Dry run');
   expect(dry.stdout).toContain('"action":"prepare"');
@@ -354,7 +344,6 @@ it('conducts six survey listings through actual shipped stages, with corruption,
     status: 'held',
     exceptions: expect.arrayContaining([
       expect.objectContaining({ stage: 'qc', blocking: true, reason: 'segmentation:fail', evidence: expect.anything() }),
-      // The Pillow-exact JPEG decode no longer trips debris on this photo; the hold now carries fringe and components warnings.
       expect.objectContaining({ stage: 'qc', blocking: false, reason: 'fringe:warn', evidence: expect.anything() }),
       expect.objectContaining({ stage: 'qc', blocking: false, reason: 'components:warn', evidence: expect.anything() }),
     ]),

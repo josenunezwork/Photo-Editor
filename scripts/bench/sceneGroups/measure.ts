@@ -1,7 +1,4 @@
-// Hand-run (in no gate): npx vite-node scripts/bench/sceneGroups/measure.ts [--seeds tune|score] [--label <name>]
-// Scores photoSceneClass across 240 original synthetic scenes (60 per backdrop class) plus 60 plain-with-soft-light
-// scenes at native photo-prep size. Uses only scenes generated in code (scripts/laneCheck/photoScenes.mjs); writes
-// numbers only to .tmp/bench/sceneGroups/<label>.json without replacing an existing file.
+// Usage: npx vite-node scripts/bench/sceneGroups/measure.ts [--seeds tune|score] [--label <name>]
 import { createHash } from 'node:crypto';
 import { existsSync, linkSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -13,7 +10,7 @@ import { drawScene, LIN, REFUSED, SCENE_NAMES, toSrgb } from '../../laneCheck/ph
 export const CLASSES: readonly PhotoSceneBackdrop[] = ['plain-light', 'plain-dark', 'plain-colour', 'textured'];
 export const PER_CLASS = 60;
 export const PASS_BAR_PER_CLASS = 57;
-export const SCENE_SCALE = 2; // 1024x1024 native frame; prepareProjectMethodItem passes source.rgba at full native size.
+export const SCENE_SCALE = 2;
 export const SOFT_LIGHT_FALLOFF = 0.10;
 export const SOFT_LIGHT_VIGNETTE = 0.08;
 
@@ -103,14 +100,12 @@ function clamp8(v: number): number {
   return v <= 0 ? 0 : v >= 255 ? 255 : Math.round(v);
 }
 
-/** Deterministic integer hash in [0, 1) for spatial textures. */
 function hash2(x: number, y: number, seed: number): number {
   let h = Math.imul(x * 374761393 + y * 668265263 + seed * 1442695041, 1274126177) >>> 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-/** Smooth 2D value noise at block size `cell` pixels. */
 function valueNoise(x: number, y: number, cell: number, seed: number): number {
   const gx = x / cell;
   const gy = y / cell;
@@ -137,7 +132,6 @@ export function backdropFromParams(params: BackdropParams): BackdropFn {
       };
     }
     case 'soft-light': {
-      // Smooth top-to-bottom fall-off plus radial corner vignette (0 at centre, `vignette` at the four corners).
       const { base, falloff, vignette } = params;
       return (x, y, w, h) => {
         const nx = (x / w - 0.5) * 2;
@@ -280,7 +274,6 @@ function renderSeedAt(idx: number, seedSplit: SeedSplit): number {
   return seedSplit === 'score' ? 7001 + idx * 97 : 100003 + idx * 101;
 }
 
-/** Builds the 240 original cases plus the 60 soft-light cases for `seedSplit`. Score's first 240 stay byte-identical. */
 export function buildCases(seedSplit: SeedSplit = 'score'): CaseSpec[] {
   const cases: CaseSpec[] = [];
   const sceneShift = seedSplit === 'score' ? 0 : 3;
@@ -298,7 +291,6 @@ export function buildCases(seedSplit: SeedSplit = 'score'): CaseSpec[] {
   };
   const tuneDelta = seedSplit === 'score' ? 0 : 1;
 
-  // 1. plain-light: 20 near-white, 20 cream, 20 light grey.
   for (let i = 0; i < 20; i += 1) {
     const v = 244 + (i % 6) * 2 - tuneDelta * 2;
     push(`plain-light/near-white/${i}`, 'plain-light', 'plain-light', 'near-white', sceneAt(i),
@@ -315,7 +307,6 @@ export function buildCases(seedSplit: SeedSplit = 'score'): CaseSpec[] {
       { kind: 'plain', base: [v, v + 1, v + 3], falloff: 0.04 + (i % 4) * 0.01 });
   }
 
-  // 2. plain-dark: 30 charcoal, 30 near-black.
   for (let i = 0; i < 30; i += 1) {
     const v = 42 + (i % 6) * 6 + tuneDelta * 2;
     push(`plain-dark/charcoal/${i}`, 'plain-dark', 'plain-dark', 'charcoal', sceneAt(i),
@@ -327,7 +318,6 @@ export function buildCases(seedSplit: SeedSplit = 'score'): CaseSpec[] {
       { kind: 'plain', base: [v, v, v + 2], falloff: 0.04 + (i % 3) * 0.01 });
   }
 
-  // 3. plain-colour: 20 each of three saturated colours (terracotta red, cobalt blue, studio green).
   for (let i = 0; i < 20; i += 1) {
     const shift = (i % 5) * 6 + tuneDelta * 2;
     push(`plain-colour/red/${i}`, 'plain-colour', 'plain-colour', 'saturated-red', sceneAt(i),
@@ -344,7 +334,6 @@ export function buildCases(seedSplit: SeedSplit = 'score'): CaseSpec[] {
       { kind: 'plain', base: [50 + (shift >> 1), 156 - shift, 84 + (shift >> 1)], falloff: 0.04 + (i % 3) * 0.015 });
   }
 
-  // 4. textured: 20 wood stripes, 20 coarse noise, 20 wall-and-floor split with gradient.
   for (let i = 0; i < 20; i += 1) {
     push(`textured/wood-stripes/${i}`, 'textured', 'textured', 'wood-stripes', sceneAt(i),
       woodStripesParams(i, seedSplit));
@@ -358,16 +347,12 @@ export function buildCases(seedSplit: SeedSplit = 'score'): CaseSpec[] {
       wallFloorSplitParams(i, seedSplit));
   }
 
-  // 5. plain with soft light: 60 cases (20 per plain class), 10% top-to-bottom luma fall-off + 8% corner vignette.
   const plainSources = [
-    // 20 plain-light: 7 near-white, 7 cream, 6 light-grey
     ...cases.slice(0, 7),
     ...cases.slice(20, 27),
     ...cases.slice(40, 46),
-    // 20 plain-dark: 10 charcoal, 10 near-black
     ...cases.slice(60, 70),
     ...cases.slice(90, 100),
-    // 20 plain-colour: 7 red, 7 blue, 6 green
     ...cases.slice(120, 127),
     ...cases.slice(140, 147),
     ...cases.slice(160, 166),
@@ -387,7 +372,6 @@ export function buildCases(seedSplit: SeedSplit = 'score'): CaseSpec[] {
   return cases;
 }
 
-/** Deterministic SHA-256 over the serialisable parameters of a case list (used to pin the 240 original score cases). */
 export function hashCaseListParams(cases: readonly CaseSpec[]): string {
   const payload = cases.map(({ id, trueClass, substyle, sceneName, seed, params }) => ({
     id, trueClass, substyle, sceneName, seed, params,
@@ -395,7 +379,6 @@ export function hashCaseListParams(cases: readonly CaseSpec[]): string {
   return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
 }
 
-/** Collects every render and procedural texture seed used by `cases` so tune/score disjointness can be checked. */
 export function collectCaseSeeds(cases: readonly CaseSpec[]): Set<number> {
   const seeds = new Set<number>();
   for (const c of cases) {
@@ -409,7 +392,6 @@ export function collectCaseSeeds(cases: readonly CaseSpec[]): Set<number> {
   return seeds;
 }
 
-/** Composites one scene's true linear foreground and cover over an arbitrary backdrop with slight camera grain. */
 export function renderOverBackdrop(truth: SceneTruth, backdrop: BackdropFn, seed: number): Uint8Array {
   const { w, h, cover, fg, light } = truth;
   const rgba = new Uint8Array(w * h * 4);

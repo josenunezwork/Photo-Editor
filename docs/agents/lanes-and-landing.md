@@ -56,7 +56,7 @@ It is not a second review of each lane. A fault goes back as a fix with its own 
 | Tests a change is likely to reach | `npm run test:fast` | `scripts/gate/testFast.mjs` |
 | Import directions and file sizes | `npm run edges:check` | `scripts/gate/edges/` |
 | Start-up imports, without a build | `node scripts/gate/boundary.mjs` | `scripts/gate/boundary.mjs` |
-| Docs, links and indexes | `npm run docs:check` | `scripts/check-docs.ts`, `scripts/check-docs-indexes.ts` |
+| Docs, privacy and dependency policy | `npm run docs:check` | `scripts/check-docs.ts` |
 | Comments | `npm run comments:check` | `scripts/check-comment-conventions.ts` |
 | UI contract | `npm run ui:contract:check` | `scripts/check-ui-contract.ts` |
 | Download size | part of the gate | `scripts/check-bundle-budget.ts` |

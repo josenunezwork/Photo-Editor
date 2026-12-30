@@ -2,20 +2,17 @@ import { createHash } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
 import { deserialize, serialize } from 'node:v8';
 
-/** The parts of a release that only turn values into values: every call the tests make is recorded and made again. */
 export const RECORDED = ['combineReleaseReport', 'releaseReport', 'releaseSummaryText', 'releaseTreeSummaryText', 'combineReleaseTree',
   'parseReleaseArgs', 'heldReleaseSources', 'releaseFallbackEdge'] as const;
 
 export interface RecordedCall { readonly name: string; readonly file: string; readonly args: string; readonly result: string }
 
-/** What a call gave, as the bytes a report would be written with; a refusal by its words. */
 export function outcomeOf(call: () => unknown): string {
   try {
     return JSON.stringify(call(), (_key, value: unknown) => value instanceof Map ? { map: [...value] } : value) ?? 'undefined';
   } catch (error) { return 'refused: ' + (error instanceof Error ? error.message : String(error)); }
 }
 
-/** The words around the first place where two texts part. */
 export function firstDifference(before: string, after: string): string {
   let at = 0;
   while (at < before.length && before[at] === after[at]) at++;
@@ -24,7 +21,6 @@ export function firstDifference(before: string, after: string): string {
 }
 
 const seen = new Set<string>();
-/** Wraps one function so that each different call is added to the file `RELEASE_SAME_CALLS` names. Its answer is untouched. */
 export function recorded<A extends unknown[], R>(name: string, file: string, real: (...args: A) => R): (...args: A) => R {
   return (...args) => {
     const to = process.env.RELEASE_SAME_CALLS;
@@ -43,7 +39,6 @@ export function recorded<A extends unknown[], R>(name: string, file: string, rea
   };
 }
 
-/** The same module with its recorded functions wrapped, for calls from tests and from inside the module; null when it defines none. */
 export function withRecording(code: string, file: string, recorder: string): string | null {
   const found: string[] = [];
   const renamed = code.replace(new RegExp(`^export function (${RECORDED.join('|')})(?=[(<])`, 'gmu'), (_all, name: string) => {

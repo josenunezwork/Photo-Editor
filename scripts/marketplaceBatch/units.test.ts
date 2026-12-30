@@ -104,7 +104,6 @@ describe('marketplace batch arguments', () => {
 
 describe('marketplace batch decoding', () => {
   it('applies EXIF orientation 6 (rotate 90° clockwise) and 3', () => {
-    // 2×1 source: red, green. Orientation 6 → 1×2 upright: red on top, green below.
     const source = new Uint8Array([255, 0, 0, 255, 0, 255, 0, 255]);
     const six = applyOrientation(source, 2, 1, 6);
     expect([six.width, six.height]).toEqual([1, 2]);
@@ -125,7 +124,6 @@ describe('marketplace batch decoding', () => {
     const jpg = new Uint8Array(jpeg.encode({ width: 8, height: 8, data: solid(8, 8, [200, 100, 50]) }, 90).data);
     const frame = jpegFrameInfo(jpg)!;
     expect(frame).toEqual({ precision: 8, components: 3 });
-    // Turn the SOF component count to 4: the frame header alone decides the rejection when no ICC profile is present.
     const sof = jpg.findIndex((value, index) => value === 0xff && jpg[index + 1] === 0xc0);
     const cmyk = jpg.slice(); cmyk[sof + 9] = 4;
     expect(decodeSource(cmyk)).toEqual({ ok: false, reason: expect.stringMatching(/^cmyk-unsupported/) });
@@ -170,7 +168,6 @@ describe('marketplace batch decoding', () => {
       seg[0] = 0xff; seg[1] = 0xe2; seg.writeUInt16BE(2 + payload.length, 2); payload.copy(seg, 4);
       return seg;
     };
-    // Adobe RGB (1998) primaries in D50 PCS.
     const adobeIcc = buildIcc([
       tag('desc', descTag('Adobe RGB (1998)')),
       tag('wtpt', xyzTag(0.9642, 1.0, 0.8249)),
@@ -188,7 +185,6 @@ describe('marketplace batch decoding', () => {
     expect(untaggedDecoded.ok && adobeDecoded.ok).toBe(true);
     if (untaggedDecoded.ok && adobeDecoded.ok) {
       expect(adobeDecoded.source.colorProfile).toBe('Adobe RGB (1998)');
-      // Adobe RGB [180, 60, 60] expands to a higher red channel in sRGB than untagged [180, 60, 60].
       expect(adobeDecoded.source.rgba[0]!).toBeGreaterThan(untaggedDecoded.source.rgba[0]! + 12);
     }
 
@@ -270,9 +266,8 @@ describe('marketplace SAM routing', () => {
       const input = { source: { width, height, rgba }, alphaMask: null, stem: 's', sourceDigest: 'a'.repeat(64), maskDir: null, cacheDir, sam: 'sam31' as const, textPrompt: 'product', ports: { sam31 }, samLock: <T>(work: () => Promise<T>) => work(), skipWhite: true };
       const first = await segmentSource(input);
       expect([first.route, first.status, first.candidate]).toEqual(['sam31-box', 'ok', 'sam31-box#0']);
-      // The caller's prompt first, then the fixed nouns, then the SAM 3.1 box.
       expect(seen.slice(0, 3)).toEqual(['sam31:product', 'sam31:object', 'sam31:item']);
-      expect(JSON.parse(seen[3]!.slice(4))).toEqual([[19 / 64, 9 / 48], [45 / 64, 31 / 48]]); // 1 px pad (2 % of 64) around x 20..43, y 10..29
+      expect(JSON.parse(seen[3]!.slice(4))).toEqual([[19 / 64, 9 / 48], [45 / 64, 31 / 48]]);
       const second = await segmentSource(input);
       expect([second.route, second.cachedRoute]).toEqual(['mask-cache', 'sam31-box']);
       expect(Array.from(second.mask!)).toEqual(Array.from(first.mask!));
@@ -284,14 +279,11 @@ describe('marketplace SAM routing', () => {
 });
 
 describe('segmentation', () => {
-  // Polarity and candidate choice in the marketplace segmentation stage, with fake SAM ports.
-
 
 
   const W = 64;
   const H = 48;
 
-  /** A red product (x 20..43, y 10..29) on a green, slightly textured backdrop. */
   function scene(): Uint8Array {
     const rgba = new Uint8Array(W * H * 4);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -308,9 +300,7 @@ describe('segmentation', () => {
   }
 
   const PRODUCT = rect(20, 10, 44, 30);
-  /** What a box prompt sometimes returns on these photos: the backdrop, with the product cut out. */
   const BACKDROP = complementMask(PRODUCT);
-  /** Top half of the frame: it and its complement both touch half the border, so neither is sane. */
   const TOP_HALF = rect(0, 0, W, 24);
 
   const b64 = (mask: Uint8Array) => Buffer.from(mask).toString('base64');
@@ -320,7 +310,6 @@ describe('segmentation', () => {
     return { version: SAM31_VERSION, requestId: request.requestId, sourceSha256: request.source.sha256, width: W, height: H, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: request.mode, masks: masks.map(([mask, score]) => ({ alpha8Base64: b64(mask), score, scoreKind })), detectedCount: masks.length, hasMore: false, elapsedMs: { encode: 0, decode: 0 } };
   }
 
-  /** A SAM 3.1 port whose text queries find nothing, so every image reaches the box and point fallback. */
   function interactiveOnly(answer: (prompts: Sam31InteractivePrompts) => readonly (readonly [Uint8Array, number])[]): NonNullable<SegmenterPorts['sam31']> {
     return { segment: async (request: Sam31Request) => {
       expect(parseSam31Request(request)).not.toBeNull();
@@ -448,7 +437,6 @@ describe('segmentation', () => {
       expect(other.route).toBe('sam31-text');
       expect(other.notes.join(' ')).toMatch(/mask cache ignored/);
       expect(calls).toBe(2);
-      // SAM off never reads the cache.
       expect((await segmentSource(input({ sam31 }, { sam: 'none' }))).route).toBe('source-retained');
     });
 
@@ -469,7 +457,6 @@ describe('segmentation', () => {
     it('matches the cutout child: a product standing on the frame edge still takes the fast path', async () => {
       const width = 100; const height = 80;
       const rgba = new Uint8Array(width * height * 4).fill(255);
-      // A dark product touching the bottom edge over 30 % of its width: 15 % of the 2 px ring.
       for (let y = 30; y < height; y++) for (let x = 35; x < 65; x++) rgba.set([40, 30, 20, 255], (y * width + x) * 4);
       const fraction = whiteBorderFraction({ width, height, rgba });
       expect(fraction).toBeCloseTo(1 - 60 / 704, 6);
@@ -477,7 +464,6 @@ describe('segmentation', () => {
       expect(fraction).toBeLessThan(0.97);
       const result = await segmentSource({ ...input({}), skipWhite: false, source: { width, height, rgba } });
       expect(result.route).toBe('plain-background');
-      // Not white: the median border colour is more than ΔE2000 10 from white.
       expect(whiteBorderFraction({ width: W, height: H, rgba: scene() })).toBe(0);
     });
   });

@@ -9,9 +9,7 @@ import type { ReleasePersonReading } from './releasePersonCheck';
 import { atomic, directory } from './storage';
 import { exists } from '../run/replaced';
 
-/** What a release folder keeps so that a later run can prove which of its finished work still stands. */
 export const RELEASE_WORK = 'release-work.json';
-/** Later Method runs of the same release; the first one stays in `method`. Nothing in an earlier one is changed. */
 export const METHOD_UPDATES = 'method-updates';
 const WORK_SCHEMA = 'catalogue-release-work-v1';
 const MAX_WORK_BYTES = 64 * 1024 ** 2;
@@ -19,36 +17,26 @@ const MAX_WORK_BYTES = 64 * 1024 ** 2;
 export interface ReleaseSource { readonly source: string; readonly sha256: string }
 interface MethodPart {
   readonly folder: string;
-  /** Digest of every photo in the folder when it ran: shared logos and captions are learned from all of them. */
   readonly inputs: string;
   readonly sources: readonly string[];
   done?: true;
-  /** Digest of the shared logos and captions each of these photos is checked with; absent when the run did not say. */
   learned?: string;
 }
 export interface ReleaseWork {
   readonly schema: typeof WORK_SCHEMA;
-  /** The code and models that made everything recorded here (`releaseEngine`). */
   readonly engine: string;
-  /** Prepare must make every photo again, or the ones with these listing ids: their earlier work is not proven. */
   prepareAgain?: true | string[];
   method: MethodPart[];
-  /** The highest photo number ever given out: a removed photo's number, and the work kept under it, is not used again. */
   lastNumber?: number;
-  /** Person-check readings by the original's SHA-256. */
   people: Record<string, ReleasePersonReading>;
-  /** SHA-256 of the report of a run that left nothing to try again. */
   finished?: string;
-  /** The models the last run could give a photo a second outline with (`secondOutline.ts`); absent when it had none. */
   secondOutlines?: string;
 }
-/** A Method row and the folder, relative to the release, its outputs are in. */
 export type ReleaseMethodRow = MethodRunRow & { readonly folder?: string };
 
 export const newReleaseWork = (engine: string, prepareAgain: boolean): ReleaseWork =>
   ({ schema: WORK_SCHEMA, engine, ...(prepareAgain ? { prepareAgain: true as const } : {}), method: [], people: {} });
 
-/** Null when the folder has no record. A damaged one matches no engine, so nothing is reused on its word. */
 export async function readReleaseWork(out: string): Promise<ReleaseWork | null> {
   const bytes = await batchRead(join(out, RELEASE_WORK), MAX_WORK_BYTES).catch(error => { if (missing(error)) return null; throw error; });
   if (!bytes) return null;
@@ -57,7 +45,7 @@ export async function readReleaseWork(out: string): Promise<ReleaseWork | null> 
     if (isRecord(value) && value.schema === WORK_SCHEMA && typeof value.engine === 'string' && Array.isArray(value.method) && isRecord(value.people)) {
       return value as unknown as ReleaseWork;
     }
-  } catch { /* Damaged. */ }
+  } catch {}
   return newReleaseWork('damaged', true);
 }
 export const saveReleaseWork = (out: string, work: ReleaseWork) => atomic(out, RELEASE_WORK, work);
@@ -65,11 +53,6 @@ export const saveReleaseWork = (out: string, work: ReleaseWork) => atomic(out, R
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const ENTRIES = ['run.ts', 'editorRuntime.ts', 'batchPhotoWorker.ts', 'releaseQualifyWorker.ts', 'methodRun.ts', 'methodWorker.ts', 'releasePersonCheck.ts', 'firstOutline.ts'];
 
-/**
- * The version of everything that decides a release's pictures and holds: the bundled code of both stages, the editor
- * page and the person check without its comments, the data files it loads, the installed packages, Node, and the models
- * this machine would use. Anything unread gives an identity no other run has, so nothing is reused.
- */
 export async function releaseEngine(method: unknown): Promise<string> {
   try {
     const [{ build }, { openCatalogueSubjectSupport }, { methodSubjectAdmission }] = await Promise.all([
@@ -80,7 +63,7 @@ export async function releaseEngine(method: unknown): Promise<string> {
       platform: 'node', outdir: 'out', packages: 'external', alias: { '@': resolve(ROOT, 'src') }, logLevel: 'silent',
       minifyWhitespace: true, legalComments: 'none',
       plugins: [{ name: 'release-data-files', setup(builder) {
-        // Go reads these filters, so no `u` flag. `./x.worker?worker&url`, `./x.glsl?raw`, and files that are not code: their bytes count, not what a bundler makes of them.
+        // Go evaluates esbuild onResolve filters, so do not add the JS /u flag.
         builder.onResolve({ filter: /\?/ }, async args => {
           const found = await builder.resolve(args.path.split('?')[0]!, { kind: args.kind, resolveDir: args.resolveDir, importer: args.importer });
           return found.errors.length ? { errors: found.errors } : { path: found.path, namespace: 'data' };
@@ -90,7 +73,6 @@ export async function releaseEngine(method: unknown): Promise<string> {
         builder.onLoad({ filter: /\.(wasm|glsl|frag|vert|png|jpe?g|webp|css|svg|tflite|onnx|woff2|py|txt)$/ }, data);
       } }],
     });
-    // Workers, WebAssembly and models are opened by address, which no bundler follows.
     for (const input of Object.keys(bundled.metafile.inputs)) {
       if (!/\.(ts|tsx|mjs|js)$/u.test(input) || input.startsWith('data:')) continue;
       const path = resolve(ROOT, input);
@@ -123,10 +105,6 @@ async function savedRows(out: string, part: MethodPart): Promise<Map<string, Met
   return rows;
 }
 
-/**
- * One digest of everything a run learned or was given that a photo is checked against: logos, overlays, captions and set
- * summaries. How many photos carry each one is left out, so one more photo with a known logo changes nothing.
- */
 function learnedDigest({ markSet, captions, capabilitySummariesDigest }: MethodSetLearned): string {
   return hash(canonical({
     marks: markSet?.templates.map(({ corner, patchRgba, patchInk, scaleAnchors }) => ({ corner, patch: hash(patchRgba), ink: hash(patchInk),
@@ -135,12 +113,6 @@ function learnedDigest({ markSet, captions, capabilitySummariesDigest }: MethodS
     captions: captions ? { digest: captions.digest, overflow: captions.overflow } : null, set: capabilitySummariesDigest ?? null }));
 }
 
-/**
- * Method's rows for the held photos. A finished row is kept while its original, its output files and (by `work.engine`)
- * the code that made it are the same; the rest go to a Method run of their own beside the earlier ones. When the folder
- * now teaches other shared logos or captions than a kept row was made with, that photo is made again too. Only a Method run
- * learns them, so when no held photo needs one, a kept photo is made again to find out.
- */
 export async function releaseMethodRows(options: {
   readonly out: string; readonly work: ReleaseWork; readonly sources: readonly ReleaseSource[]; readonly held: readonly string[];
   readonly run: (part: { readonly out: string; readonly sources: string[]; readonly onSetLearned: (learned: MethodSetLearned) => Promise<void> }) => Promise<readonly MethodRunRow[]>;
@@ -163,7 +135,6 @@ export async function releaseMethodRows(options: {
     if (folder !== 'method') await directory(join(out, METHOD_UPDATES));
     const part: MethodPart = { folder, inputs, sources: [...names] };
     work.method.push(part);
-    // Before the run: a killed one is found and continued.
     await saveReleaseWork(out, work);
     await run(part);
   };
@@ -178,7 +149,6 @@ export async function releaseMethodRows(options: {
   if (interrupted) await run(interrupted);
   const need = held.filter(source => !rows.has(source));
   if (need.length) {
-    // The same photos, only with holds worth another try: that run tries them again itself.
     if (last?.inputs === inputs && need.every(source => again.has(source) && last.sources.includes(source))) await run(last);
     else await start(need);
   }

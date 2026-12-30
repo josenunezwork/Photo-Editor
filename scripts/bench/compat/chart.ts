@@ -1,15 +1,8 @@
-/**
- * The procedural test chart every corpus file is made from. Never a photograph: an 8x4 grid of
- * 30x40 cells holding saturated patches, a grey ramp, a horizontal gradient, text-like edges,
- * mid-tone colours and an alpha ramp. Values are sRGB-encoded floats in 0..1.
- */
-
 export const CHART_WIDTH = 240;
 export const CHART_HEIGHT = 160;
 const CELL_W = 30;
 const CELL_H = 40;
 
-/** Float RGBA image, sRGB-encoded, straight alpha, 0..1. */
 export interface FloatImage {
   readonly width: number;
   readonly height: number;
@@ -22,7 +15,6 @@ export interface SamplePoint {
   readonly y: number;
 }
 
-/** Half-width of the averaging window around each sample point (a 5x5 window). */
 export const SAMPLE_RADIUS = 2;
 
 const PATCHES_ROW0: readonly [string, number, number, number][] = [
@@ -36,7 +28,6 @@ const MIDS: readonly [string, number, number, number][] = [
 const ALPHA_COLOUR = [40, 160, 80] as const;
 const ALPHAS = [0, 64, 128, 255];
 
-/** The chart at its natural orientation, with its alpha region. */
 export function makeChart(): FloatImage {
   const width = CHART_WIDTH;
   const height = CHART_HEIGHT;
@@ -57,7 +48,6 @@ export function makeChart(): FloatImage {
         g = 64;
         b = 255 * t;
       } else if (row === 2) {
-        // Text-like edges: 1px and 2px bars, then blocky glyph strokes.
         const lx = x - CELL_W * 4;
         const ly = y - CELL_H * 2;
         const on = col === 4 ? lx % 2 === 0
@@ -79,7 +69,6 @@ export function makeChart(): FloatImage {
   return { width, height, data };
 }
 
-/** Sample points: every cell centre except the text-like edge cells. */
 export function samplePoints(): SamplePoint[] {
   const points: SamplePoint[] = [];
   const centre = (col: number, row: number) => ({ x: col * CELL_W + CELL_W / 2, y: row * CELL_H + CELL_H / 2 });
@@ -103,12 +92,10 @@ export function mapPixels(image: FloatImage, fn: (r: number, g: number, b: numbe
   return { width: image.width, height: image.height, data };
 }
 
-/** Composites over white in sRGB-encoded space, as an editor flattening for an opaque format does. */
 export function flattenOverWhite(image: FloatImage): FloatImage {
   return mapPixels(image, (r, g, b, a) => [r * a + (1 - a), g * a + (1 - a), b * a + (1 - a), 1]);
 }
 
-/** Rec. 709 luma on encoded values: the corpus's definition of the greyscale variant. */
 export function toGrey(image: FloatImage): FloatImage {
   return mapPixels(image, (r, g, b, a) => {
     const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -116,23 +103,17 @@ export function toGrey(image: FloatImage): FloatImage {
   });
 }
 
-/** Rounds every channel to `bits` of precision, as the file stores it. */
 export function quantize(image: FloatImage, bits: 8 | 16): FloatImage {
   const max = bits === 8 ? 255 : 65535;
   return mapPixels(image, (r, g, b, a) => [Math.round(r * max) / max, Math.round(g * max) / max, Math.round(b * max) / max, Math.round(a * max) / max]);
 }
 
-/**
- * Rotates a stored image so that applying EXIF orientation `orientation` restores `image`.
- * Orientation 6 displays rotated 90 degrees clockwise, so the stored image is rotated counter-clockwise.
- */
 export function storeForOrientation(image: FloatImage, orientation: 6 | 8): FloatImage {
   const width = image.height;
   const height = image.width;
   const data = new Float64Array(image.data.length);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
-      // Display (dx, dy) of stored (x, y).
       const dx = orientation === 6 ? image.width - 1 - y : y;
       const dy = orientation === 6 ? x : image.height - 1 - x;
       const s = (dy * image.width + dx) * 4;
@@ -143,7 +124,6 @@ export function storeForOrientation(image: FloatImage, orientation: 6 | 8): Floa
   return { width, height, data };
 }
 
-/** Mean sRGB 8-bit RGBA over the sample window. */
 export function sampleFloat(image: FloatImage, point: SamplePoint): [number, number, number, number] {
   const sum = [0, 0, 0, 0];
   let n = 0;

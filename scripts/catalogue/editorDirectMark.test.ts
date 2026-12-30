@@ -31,7 +31,6 @@ vi.mock('./presentationMarkProgram', { spy: true });
 
 const fixtures = resolve('scripts/catalogue/fixtures');
 const sizes = [{ name: 'shop', width: 256, height: 256 }, { name: 'wide', width: 320, height: 224 }];
-// Digests of the existing staged PNG handoff on these same framed inputs.
 const stagedDigests = {
   png: [
     '51792203f134e1d0a7e5eb4036832543d5b4b2d09be3048cb9cc2d9ea421230e',
@@ -60,7 +59,6 @@ async function fixture(format: 'png' | 'jpeg', overrides: Record<string, unknown
   const assets = join(root, 'assets'), listings = join(root, 'listings.json'), spec = join(root, 'spec.json');
   const out = join(root, 'out'), logo = join(root, 'shop-mark.png');
   await mkdir(assets);
-  // Reuse two checked-in development inputs across the replayed editor boundary.
   const sources = ['SKU-005__01.png', 'SKU-005__02.png'];
   for (const name of sources) await copyFile(await batchInput(join(fixtures, 'inputs', name)), join(assets, name));
   await copyFile(await batchInput(join(fixtures, 'shop-mark.png')), logo);
@@ -313,7 +311,6 @@ it('retains the original framed branding detail and hides it when the crop bytes
   const cropLink = `href="./${relative(out, proof)}"`;
   expect((await readFile(join(out, 'triage.html'), 'utf8')).includes(cropLink)).toBe(true);
 
-  // Change the pixels while keeping a valid PNG on the exact same grid.
   clipped.rgba[0] = (clipped.rgba[0]! + 1) % 256;
   await writeFile(proof, encodeRgba8Png({ data: clipped.rgba, width, height }));
   const resumed = (await run(true))!;

@@ -16,7 +16,6 @@ type Mark = Readonly<{ x: number; y: number; w: number; h: number }>;
 type Part = { type: string; text?: string; mime_type?: string; data?: string; annotations?: { type: string; reference_type: string }[] };
 type Body = { model: string; input: Part[]; generation_config: Record<string, unknown>; response_format: Record<string, unknown> };
 
-/** Wood-grain photo with seeded noise; marks are painted red after the surface, so the clean photo is the same call without marks. */
 function photo(width: number, height: number, marks: readonly Mark[], opaque = true): { rgba: Uint8Array; mask: Uint8Array } {
   const rgba = new Uint8Array(width * height * 4), mask = new Uint8Array(rgba.length);
   let seed = 12345;
@@ -70,7 +69,6 @@ async function run(options: {
 }
 const images = (body: Body) => body.input.filter(part => part.type === 'image');
 
-/** The model's answer: the base with every red mark pixel filled from the nearest clean pixel to its left. */
 async function fillMarks(body: Body): Promise<Uint8Array> {
   const base = await decodePngPixels(Buffer.from(images(body)[0]!.data!, 'base64'));
   const { width, height, data } = base;
@@ -85,9 +83,6 @@ async function fillMarks(body: Body): Promise<Uint8Array> {
 describe('Nano Banana 3 hard-mask regional request', () => {
 
   it('keeps the envelope when a 2K-tier native crop would exceed the hold, and sends it within a larger hold', async () => {
-    // Since the NB3 price row, this 1600x1120 native crop bounds at ~$0.136-0.140 and the envelope's 2K canvas at $0.1486, so
-    // both now fit the $0.15 regional hold. Below the crop's own bound the hard mask steps aside and the call is exactly the
-    // envelope's; between the two bounds the native crop is the cheaper request and goes.
     const big = { size: { width: 1600, height: 1200 }, marks: [{ x: 300, y: 300, w: 1000, h: 700 }] };
     const at = async (mode: GeminiRegionalMaskMode, maxCostMicros: number) => run({ mode, ...big, extra: { maxCostMicros, quality: undefined } });
     const held = await at('hard-mask', 135_000), envelopeHeld = await at('envelope', 135_000);
@@ -118,7 +113,6 @@ describe('Nano Banana 3 hard-mask regional request', () => {
     const removal = await run({}), forced = await run({ mode: 'hard-mask' });
     expect(removal.revision).toBe('gemini-image-jpeg-full-frame-auto-v4-nb3-v1-mask-remove-v1');
     expect(forced.revision).not.toBe(removal.revision);
-    // The default removal body is exactly the forced hard-mask body: tagged base and mask, PNG reply.
     expect(JSON.stringify(removal.body)).toBe(JSON.stringify(forced.body));
     expect(images(removal.body!).map(part => part.annotations?.[0]?.reference_type)).toEqual(['base_image', 'mask']);
     for (const kind of ['clean-plate', 'surgical-repair', 'add-integrate', 'composite-relight'] as const) {
@@ -135,7 +129,6 @@ describe('Nano Banana 3 hard-mask regional request', () => {
     const alone = await run({ mode: 'auto', extra: { softZone: softZone() } });
     expect(String(alone.error)).not.toMatch(/editable|could not read/iu);
     expect(images(alone.body!).map(part => part.annotations?.[0]?.reference_type)).toEqual(['base_image', 'mask']);
-    // A second mark right beside the target is a neighbour the mask would cut: the call goes as the envelope.
     const crowded = await run({ mode: 'auto', marks: [{ x: 640, y: 460, w: 90, h: 50 }, { x: 733, y: 440, w: 80, h: 90 }], extra: { softZone: softZone() } });
     expect(images(crowded.body!).some(part => part.annotations)).toBe(false);
   });
@@ -160,7 +153,6 @@ describe('Nano Banana 3 hard-mask regional request', () => {
   });
 
   it('accepts the PNG reply at native size, composites it under the lock with ~0 registration shift, and settles from usage', async () => {
-    // One call captures the body; a second identical call is answered with the base, its marks filled.
     let captured: Body | null = null;
     await run({ mode: 'hard-mask', respond: body => { captured = body; return new Response('{}', { status: 400 }); } });
     const filledBytes = await fillMarks(captured!);
@@ -237,7 +229,6 @@ describe('geminiImageService.liteModel', () => {
       if (status === 200) expect(first.receipt!.chargedMicros).toBe(geminiImageCostBound(DEFAULT_MODEL, '1K'));
       await expect(edit()).rejects.toMatchObject({ kind: 'model-unavailable', reason: 'model-replaced', dispatch: 'notSent' });
       expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
-      // The service stays the named recipient: a listed second provider never takes its place.
       expect(await adapter.status(new AbortController().signal)).toEqual(imageService);
     });
 

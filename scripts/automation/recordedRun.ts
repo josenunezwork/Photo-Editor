@@ -1,15 +1,3 @@
-/**
- * `npm run automation:run -- --automation FILE --in DIR --out DIR [--recursive]`
- *
- * Repeats a recorded automation (draft ADR rec-automate, decision 12) on a
- * folder of photos, headless and offline. Only the "same on every photo" tier
- * runs here, through the role-program catalogue runner. Steps that change the
- * document (text, layer properties) need the app: every photo is then held as
- * `needs-the-app` and nothing is written but `report.json`.
- *
- * Exit codes: 0 every photo released, 2 at least one photo held, 1 the file,
- * folders or flags are not usable. No provider is imported or called.
- */
 import { randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, readdir, realpath, rmdir, stat, lstat, unlink } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
@@ -53,11 +41,9 @@ export interface RecordedRunRow {
   readonly status: 'released' | 'held';
   readonly output: string | null;
   readonly reason: RecordedRunHoldReason | null;
-  /** Plain-language notes for a held row. */
   readonly notes: readonly string[];
 }
 
-/** Something in the photo folder that is no photo this run takes. Links are never followed. */
 export interface RecordedRunLeftOut {
   readonly name: string;
   readonly kind: 'link' | 'other-file' | 'subfolder';
@@ -66,12 +52,10 @@ export interface RecordedRunLeftOut {
 export interface RecordedRunReport {
   readonly schema: 'recorded-run-report-v1';
   readonly automation: { readonly name: string };
-  /** The code that made these photos (scripts/methodLocalDigest/runCode.ts). Reports written before it was recorded lack it. */
   readonly code: string;
   readonly counts: { readonly photos: number; readonly released: number; readonly held: number };
   readonly heldByReason: Readonly<Record<string, number>>;
   readonly rows: readonly RecordedRunRow[];
-  /** Reports written before it was recorded lack it. */
   readonly leftOut?: readonly RecordedRunLeftOut[];
 }
 
@@ -116,8 +100,6 @@ async function readAutomation(path: string): Promise<RecordedAutomationV1> {
   if (!info?.isFile()) throw new Usage('The automation file was not found.');
   if (info.size > RECORDED_AUTOMATION_LIMITS.maxJsonBytes * 2) throw new Usage('The automation file is too large.');
   const text = await readFile(checked, 'utf8');
-  // File rules only: duplicate keys, size, and steps a file may not carry.
-  // Any stored `compiled` field is stripped by import and rebuilt on-device.
   if (!hasNoDuplicateJsonKeys(text, 64)) throw new Usage('This automation file cannot be used: repeated keys.');
   const imported = importRecordedAutomationFileV1(text);
   if (imported.status === 'refused') throw new Usage('This automation file cannot be used: ' + imported.errors.join(' '));
@@ -137,9 +119,7 @@ function matteRefersTo(expr: RoleMatteExpr, role: string): boolean {
 }
 
 function outlierReasonApplies(template: RoleProgram, reason: CatalogueOutlierReason): boolean {
-  // The in-app role-method path has no absolute fill or centering hold; keeping
-  // detectCatalogueOutliers' backdrop-threshold fill/centering checks over-holds
-  // clean framed edits (for example when brightening a pale surround).
+  // Suppress fill-outlier and centering-outlier to match the in-app role-method path; keeping them over-holds clean framed edits.
   if (reason === 'fill-outlier' || reason === 'centering-outlier') return false;
   const hasFrame = template.reframe?.kind === 'frame';
   const layers = [...template.pre, ...template.post];
@@ -185,7 +165,6 @@ export function recordedCatalogueHold(
   }
   const outlier = finalized.outlier;
   if (outlier) {
-    // detectCatalogueOutliers pushes one extra doubt per non-gating-doubt reason in order.
     const extraDoubts = outlier.doubts.slice(rawVerdict.doubts.length);
     let extraIndex = 0;
     for (const reason of outlier.reasons) {
@@ -233,7 +212,7 @@ function hasSetMedianLayer(template: RoleProgram): boolean {
 async function setMedianToneScorer(template: RoleProgram): Promise<ProjectRoleMethod | null> {
   const program = projectRoleProgram(template);
   if (!program) return null;
-  // Same limits as projectMethodSynthesis' METHOD_BUDGET; a record past them fails the read, which holds every row.
+  // Must match METHOD_BUDGET in projectMethodSynthesis; records past these limits fail to read and hold every row.
   const budget = { maxDepth: 24, maxNodes: 4_200, maxStringCodeUnits: 120_000, maxUtf8Bytes: 250_000 };
   const hashRecord = (record: object, domain: string) => sha256Text(canonicalStableJson(record, budget), { domain });
   const placeholder = await sha256Text('no approved samples', { domain: 'recorded-run-tone-check-v1' });
@@ -245,17 +224,15 @@ async function setMedianToneScorer(template: RoleProgram): Promise<ProjectRoleMe
   return readProjectRoleMethod({ ...body, contentDigest: await hashRecord(body, ROLE_METHOD_SCHEMA) }).catch(() => null);
 }
 
-/** Plain notes for the app's set-median holds on one photo, or none when the app's tone check passes it. */
 async function setMedianToneHold(scorer: ProjectRoleMethod | null, photo: CataloguePhotoInput,
   setSummary: NonNullable<RoleProgramCatalogueContext['preSetSummary']>): Promise<readonly string[]> {
   if (!scorer) return [TONE_UNCHECKED_NOTE];
-  // Person protection stays with the CLI's own holds; `clear` only lets the app path reach its tone check.
+  // Person protection is enforced by the CLI's own holds; 'clear' only lets the app helper reach its tone check.
   const result = await runProjectRoleMethodPhoto(scorer, { photoId: photo.photoId, source: photo.source, setSummary, peopleChecked: 'clear' })
     .catch(() => null);
   if (!result) return [TONE_UNCHECKED_NOTE];
   if (result.raster) return [];
   const notes = result.confidence.reasons.flatMap(reason => TONE_NOTES[reason] ?? []);
-  // Any other hold by the app's runner here is one the CLI's own checks missed: hold it too (fail-closed).
   return notes.length ? notes : ['The app holds this photo too: ' + (result.confidence.reasons.join(', ') || 'needs a look') + '.'];
 }
 
@@ -296,11 +273,9 @@ async function listPhotos(root: string, recursive: boolean): Promise<{ names: st
     }
   }
   await walk('');
-  // Plain code-unit order: the same on every machine.
   return { names: found.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)), leftOut: leftOut.sort((a, b) => (a.name < b.name ? -1 : 1)) };
 }
 
-/** What the folder held beside the photos, in one sentence, or nothing when it held nothing else. */
 function leftOutWords(leftOut: readonly RecordedRunLeftOut[]): string {
   if (!leftOut.length) return '';
   const count = (kind: RecordedRunLeftOut['kind'], one: string, many: string) => {
@@ -320,21 +295,19 @@ async function requireEmptyOutput(out: string): Promise<void> {
   if ((await readdir(out)).length) throw new Usage(NOT_EMPTY);
 }
 
-/** Takes the empty output folder for this run alone: of two runs started together, `mkdir` lets one through. */
 async function claimOutput(out: string): Promise<void> {
   await requireEmptyOutput(out);
   await mkdir(out, { recursive: true });
   await mkdir(join(out, STAGING)).catch((error: unknown) => {
     throw (error as NodeJS.ErrnoException).code === 'EEXIST' ? new Usage('Another run is writing into the output folder. Choose a new or empty folder.') : error;
   });
-  // The other run may have finished between the two looks. On a USB stick macOS adds a `._` file to every folder made there.
+  // Also ignore '._' + STAGING because macOS writes AppleDouble metadata files beside directories on exFAT/USB volumes.
   if ((await readdir(out)).some(name => name !== STAGING && name !== '._' + STAGING)) {
     await rmdir(join(out, STAGING));
     throw new Usage(NOT_EMPTY);
   }
 }
 
-/** A result has a longer name than its photo; found out here, not after the whole folder is rendered. */
 async function requireShortNames(out: string, names: readonly string[], outputs: readonly string[]): Promise<void> {
   for (const [index, output] of outputs.entries()) {
     await lstat(join(out, basename(output))).catch((error: unknown) => {
@@ -359,7 +332,6 @@ export function recordedRunReport(name: string, rows: readonly RecordedRunRow[],
   };
 }
 
-/** Runs the whole command; returns the exit code and never throws for a usage problem. */
 export async function runRecordedAutomation(
   argv: readonly string[],
   log: (line: string) => void,
@@ -427,8 +399,7 @@ export async function runRecordedAutomation(
         const decoded = await decodeSourceSrgb(bytes, () => decoder ??= startBrowserColorDecoder());
         if (!decoded.ok) throw new Error(decoded.reason);
         const { width, height, rgba } = decoded.source;
-        // Omit sourceSha256 so runRoleProgramPhoto hashes decoded RGBA pixels, matching
-        // renderProjectRolePhoto's no-measured-change comparison against outputSha256.
+        // Omit sourceSha256 so runRoleProgramPhoto hashes decoded RGBA pixels, matching renderProjectRolePhoto's comparison against outputSha256.
         return { photoId: source.name, source: { width, height, data: rgba } };
       };
       type RenderedPhotoEvidence = Omit<Awaited<ReturnType<typeof runRoleProgramPhoto>>, 'raster'>;
@@ -450,8 +421,6 @@ export async function runRecordedAutomation(
           }
         };
         const context: RoleProgramCatalogueContext = await prepareRoleProgramCatalogue({ template }, ports, readable.length, photos);
-        // The app holds rows of a set-median tone-synced run that its tone check cannot pass (projectRoleBatch). Only
-        // when the run has a set summary (3 or more photos), as in the app; otherwise the tone layer runs as recorded.
         const toneSetSummary = hasSetMedianLayer(template) ? context.preSetSummary : undefined;
         const toneScorer = toneSetSummary ? await setMedianToneScorer(template) : null;
         const sourcesByName = new Map(sources.map(source => [source.name, source]));
@@ -483,8 +452,6 @@ export async function runRecordedAutomation(
             continue;
           }
           const { raster, ...evidence } = rendered;
-          // Stage provisionally clean PNGs on disk so RAM stays O(1) across 300-photo catalogues
-          // and no held photo is ever published as `<name>-result.png`.
           const unchanged = evidence.sourceSha256 === evidence.outputSha256
             && evidence.measurement.width === evidence.measurement.outputWidth
             && evidence.measurement.height === evidence.measurement.outputHeight;
@@ -549,7 +516,6 @@ export async function runRecordedAutomation(
   }
 }
 
-// vite-node hides the script path from argv, so the only guard is "not under the test runner".
 if (!process.env.VITEST) {
   runRecordedAutomation(process.argv.slice(2), line => console.log(line), line => console.error(line)).then(code => { process.exitCode = code; });
 }

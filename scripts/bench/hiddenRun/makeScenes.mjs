@@ -22,7 +22,6 @@ export function refuseHeldoutPath(targetPath) {
   return resolved;
 }
 
-/** Deterministic list of all 3,600 scene specs: 15 scenes x 3 backdrops x 80 scales (1.000..2.975). */
 export function buildSceneSpecs() {
   const backdrops = Object.keys(BACKDROPS);
   const specs = [];
@@ -42,7 +41,6 @@ export function buildSceneSpecs() {
   return specs;
 }
 
-/** Writes the requested slice of synthetic scene JPEGs into a newly created directory. */
 export async function generateHiddenRunScenes(targetDir, options = {}) {
   const outDir = refuseHeldoutPath(targetDir);
   if (fs.existsSync(outDir)) {

@@ -9,7 +9,6 @@ import { createGeneralImageLauncherBackend, FOLLOWS_INSTALL_PREFIX, generalImage
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 
-// The stand-ins for agy are scripts, which its image service refuses (agyImageService.test.ts tests that).
 vi.mock('./nativeProgram', () => ({ isNativeProgram: async () => true }));
 
 describe('General Image launcher recipient configuration', () => {
@@ -118,10 +117,8 @@ describe('General Image launcher recipient configuration', () => {
     expect(await report(['--image-providers', 'gemini,openai', '--image-cost-micros', '1500000'])).toEqual(both);
     expect(await report(['--image-providers', 'gemini,openai', '--image-cost-micros', '1500000'], { OPENAI_API_KEY: 'fixture-openai' })).toEqual({ uses: ['openai'], holds: ['openai'] });
     expect(await report(['--image-providers', 'gemini,openai', '--image-cost-micros', '1500000'], { GEMINI_API_KEY: 'fixture-gemini' })).toEqual({ uses: ['gemini'], holds: ['gemini'] });
-    // The key does the thinking only.
     expect(await report(['--image-provider', 'none'])).toEqual(nothing);
     expect(await report([])).toEqual(nothing);
-    // An agy whose version could not be read at the start has no approval, so none of its pictures are made either.
     expect(await report(['--image-provider', 'agy', '--agy-image-executable', process.execPath])).toEqual(nothing);
   });
 
@@ -138,9 +135,7 @@ describe('General Image launcher recipient configuration', () => {
       const status = async (args: string[]) => (await createGeneralImageLauncherBackend(generalImageLauncherBackendConfiguration(args), { OPENAI_API_KEY: 'fixture' }, 'worker-1', vi.fn<typeof fetch>(async () => Response.json({ data: [] })))
         .status(new AbortController().signal)).imageService;
       expect(await status([...base, '--agy-image-executable-profile', profile])).toMatchObject({ provider: 'agy' });
-      // Without an approval the reviewed pin still refuses this build.
       expect(await status(base)).toBeNull();
-      // An approval of the bytes is not enough: a version that was not tried is refused, also when the planner or critic names it.
       const untried = await install('1.7.0');
       expect(await status([...base, '--agy-image-executable-profile', untried])).toBeNull();
       const named = (side: string) => createGeneralImageLauncherBackend(generalImageLauncherBackendConfiguration(['--planner-provider', side === 'planner' ? 'agy-cli' : 'openai', ...(side === 'critic' ? ['--critic-provider', 'agy-cli'] : []),
@@ -240,7 +235,6 @@ describe('General Image launcher recipient configuration', () => {
     const sha = 'ab'.repeat(32);
     expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'claude-cli', '--planner-executable', '/opt/claude', '--planner-executable-profile', `323686048:${sha}`]).plannerExecutableProfile).toEqual({ bytes: 323686048, sha256: sha });
     expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--planner-executable-profile', `246642624:${sha}:codex-cli 0.163.0`]).plannerExecutableProfile).toEqual({ bytes: 246642624, sha256: sha, versionLine: 'codex-cli 0.163.0' });
-    // The launcher marks a profile it read from the installed build at this start, so a later update can say that restarting helps.
     expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'agy-cli', '--planner-executable-profile', `${FOLLOWS_INSTALL_PREFIX}5:${sha}:1.6.2`]).plannerExecutableProfile).toEqual({ bytes: 5, sha256: sha, versionLine: '1.6.2', followsInstall: true });
     for (const args of [
       ['--planner-provider', 'openai', '--planner-executable-profile', `1:${sha}`],
@@ -263,17 +257,14 @@ describe('General Image launcher recipient configuration', () => {
       maxCostMicrosPerCall: 1_500_000,
       executionRevision: 'gemini-image-jpeg-full-frame-auto-v4-nb3-v1-mask-remove-v1',
     });
-    // A saved configuration that names 2.1 keeps 2.1 and its unchanged revision.
     const saved = generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000', '--gemini-image-model', 'nano-banana-2.1']);
     const savedBackend = createGeneralImageLauncherBackend({ ...saved, plannerExecutable: '/nonexistent/codex' }, { GEMINI_API_KEY: 'local-test-key' }, 'worker-1', fetcher);
     expect((await savedBackend.status(new AbortController().signal)).imageService).toEqual({
       provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'gemini-image-jpeg-full-frame-auto-v4',
     });
-    // --gemini-regional-mask hard-mask opts Nano Banana 3 into the tagged mask, under its own revision.
     const masked = generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000', '--gemini-regional-mask', 'hard-mask']);
     const maskedBackend = createGeneralImageLauncherBackend({ ...masked, plannerExecutable: '/nonexistent/codex' }, { GEMINI_API_KEY: 'local-test-key' }, 'worker-1', fetcher);
     expect((await maskedBackend.status(new AbortController().signal)).imageService?.executionRevision).toBe('gemini-image-jpeg-full-frame-auto-v4-nb3-v1-mask-v1');
-    // --gemini-regional-mask envelope turns the default removal hard mask off, back to the plain Nano Banana 3 revision.
     const envelope = generalImageLauncherBackendConfiguration(['--planner-provider', 'codex-cli', '--image-provider', 'gemini', '--image-cost-micros', '1500000', '--gemini-regional-mask', 'envelope']);
     const envelopeBackend = createGeneralImageLauncherBackend({ ...envelope, plannerExecutable: '/nonexistent/codex' }, { GEMINI_API_KEY: 'local-test-key' }, 'worker-1', fetcher);
     expect((await envelopeBackend.status(new AbortController().signal)).imageService?.executionRevision).toBe('gemini-image-jpeg-full-frame-auto-v4-nb3-v1');
@@ -386,7 +377,6 @@ describe('General Image launcher recipient configuration', () => {
       'expert-critic': { model: 'gemini-4-carbon-low' },
     });
 
-    // Per-route effort flags work across all three CLI providers and reject unsupported efforts.
     expect(generalImageLauncherBackendConfiguration([
       '--planner-provider', 'codex-cli', '--routine-reasoning-effort', 'medium', '--critic-reasoning-effort', 'high',
     ]).reasoningEffort).toEqual({ routine: 'medium', critic: 'high' });
@@ -444,7 +434,6 @@ describe('General Image launcher recipient configuration', () => {
     };
     const noFetch = vi.fn<typeof fetch>(async () => { throw new Error('CLI providers must not fetch.'); });
 
-    // Hybrid CLI planner (codex-cli) + CLI critic (agy-cli): agy-cli as critic provider caps expert-critic at low effort.
     const hybrid = generalImageLauncherBackendConfiguration([
       '--planner-provider', 'codex-cli',
       '--planner-model', 'gpt-6.2-sol',
@@ -480,7 +469,6 @@ describe('General Image launcher recipient configuration', () => {
       'expert-critic': { model: 'gemini-4-carbon-low', provider: 'agy-cli', adapterRevision: 'agy-cli-acp-v1' },
     });
 
-    // Without explicit effort, --critic-provider agy-cli also resolves expert-critic to low (never medium).
     const hybridDefaultEffort = generalImageLauncherBackendConfiguration([
       '--planner-provider', 'codex-cli',
       '--planner-model', 'gpt-6.2-sol',
@@ -499,7 +487,6 @@ describe('General Image launcher recipient configuration', () => {
     });
     expect(noFetch).not.toHaveBeenCalled();
 
-    // Same provider with distinct --critic-model keeps single-provider policy while using criticModel on critic routes.
     const sameProviderSplitModel = generalImageLauncherBackendConfiguration([
       '--planner-provider', 'codex-cli',
       '--planner-model', 'gpt-6.2-sol',
@@ -525,7 +512,6 @@ describe('General Image launcher recipient configuration', () => {
     });
     expect(sameStatus.modelRouting.critic.provider).toBeUndefined();
 
-    // Hybrid CLI planner + Gemini API critic reads only GEMINI_API_KEY and validates critic model pricing.
     const hybridApi = generalImageLauncherBackendConfiguration([
       '--planner-provider', 'codex-cli',
       '--critic-provider', 'gemini',
@@ -549,7 +535,6 @@ describe('General Image launcher recipient configuration', () => {
       'expert-critic': { provider: 'gemini', adapterRevision: 'gemini-generate-content-v1' },
     });
 
-    // Reject invalid critic flags, mismatched efforts, and unpriced critic models.
     const sha = 'ef'.repeat(32);
     for (const bad of [
       ['--planner-provider', 'codex-cli', '--critic-provider', 'other'],

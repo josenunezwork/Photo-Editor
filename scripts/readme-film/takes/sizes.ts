@@ -1,5 +1,3 @@
-// One design made again as a square, a story and a banner. Two parts on a plain color: a headline baked into or laid
-// beside something in a flat photo ends up on top of it once the photo is cropped.
 import type { Locator } from '@playwright/test';
 
 import type { Stage } from '../stage';
@@ -10,20 +8,17 @@ const FONT = 'Serif';
 const COLOR = '14213d';
 const GROUND = 'ffcb57';
 
-/** Off camera: fails soon when the control is not there. */
 async function pick(s: Stage, target: Locator): Promise<void> {
   await target.waitFor({ timeout: 5000 });
   await s.click(target, 0);
 }
 
-/** Waits for the photo of the tab in front: until it is open, the panels are covered. */
 async function opened(s: Stage): Promise<void> {
   await s.idle();
   await s.page.locator('[data-photo-wait]').first().waitFor({ state: 'hidden', timeout: 30_000 });
   await s.pause(200);
 }
 
-/** Sets a line of text in the photo; the top left corner is a fraction of it. */
 async function line(s: Stage, text: string, size: number, fx: number, fy: number): Promise<void> {
   await s.key('t');
   await s.pause(300);
@@ -39,7 +34,6 @@ async function line(s: Stage, text: string, size: number, fx: number, fy: number
   await s.pause(500);
 }
 
-/** Puts what the photo shows on one color: a cut-out layer over a plain one. */
 async function cutOutOnColor(s: Stage, hex: string): Promise<void> {
   await menu(s, 'Select', /^Subject/);
   await s.role('button', /Mask from Selection/).waitFor({ timeout: 25_000 });
@@ -68,7 +62,6 @@ async function cutOutOnColor(s: Stage, hex: string): Promise<void> {
   await s.idle();
 }
 
-/** Font and color for the lines that follow. */
 async function typeStyle(s: Stage): Promise<void> {
   await s.key('t');
   await s.pause(400);
@@ -98,7 +91,6 @@ export const takes: Record<string, Take> = {
       await s.pause(400);
       await s.drag([await s.photo(0.5, 0.5), await s.photo(0.6, 0.5), await s.photo(0.72, 0.5)], 500);
       await s.idle();
-      // Off the mask, which would take the text color as a gray.
       await pick(s, s.role('button', /^Backdrop 1/));
       await typeStyle(s);
       await line(s, 'Pack\nlight', 240, 0.06, 0.21);

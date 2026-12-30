@@ -1,4 +1,3 @@
-/** Runs one image edit through the person's signed-in Antigravity CLI: one `agy -p` child, one private folder, one picture back. */
 import { spawn } from 'node:child_process';
 import { constants } from 'node:fs';
 import { lstat, mkdir, open, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
@@ -9,13 +8,10 @@ import { isRecord } from '@/lib/guards';
 import { agyCliEnvironment, type VerifiedClaudeExecutable } from './agyCliProcess';
 import { createPhotoScratchFolder, sweepPhotoScratchFolders } from './photoScratchFolder';
 
-/** Where agy keeps each conversation's own files; only the folder of this call's conversation is ever read. */
 export const AGY_IMAGE_RESULT_ROOT = join(homedir(), '.gemini', 'antigravity-cli', 'brain');
 export const AGY_IMAGE_WALL_MS = 180_000;
 export const AGY_IMAGE_MAX_RESULT_BYTES = 16 * 1024 * 1024;
-/** The agent that only relays the request; the picture itself is made by agy's image tool. */
 export const AGY_IMAGE_AGENT_MODEL = 'gemini-4-hydrogen-low';
-/** How often one edit may ask agy, all inside the same time limit; a try starts only with this much of it left. */
 const MAX_TRIES = 4;
 const MIN_TRY_MS = 45_000;
 const RETRY_WAIT_MS = 5_000;
@@ -24,17 +20,13 @@ const MAX_OUTPUT_CHARACTERS = 1024 * 1024;
 const CONVERSATION_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const IMAGE_NAME = /\.(?:jpe?g|png|webp)$/i;
 
-/**
- * Session-only rules, never saved: agy's shell, file, web and MCP tools are refused for the main agent and its
- * subagents. Its image tool is not bound by these rules; the gate below binds it.
- */
+// agy's session settings refuse shell, file, web, and MCP tools, but do not bind its image tool; the workspace gate below binds the image tool.
 export const AGY_IMAGE_SESSION_SETTINGS = JSON.stringify({
   permissions: { allow: [], deny: ['command(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)', 'mcp(*)'] },
 });
 
 export type AgyImageFailureReason = 'capacity' | 'quota' | 'signed-out' | 'no-image' | 'no-picture' | 'stopped' | 'timeout' | 'failed' | 'refused' | 'unconfirmed';
 export class AgyImageFailure extends Error {
-  /** `again`: the same request may be tried once more. */
   constructor(readonly reason: AgyImageFailureReason, readonly sent: boolean, message: string, readonly again = false) {
     super(message);
     this.name = 'AgyImageFailure';
@@ -43,12 +35,7 @@ export class AgyImageFailure extends Error {
 
 export interface AgyImageInput { readonly bytes: Uint8Array; readonly extension: 'png' | 'jpg' }
 export interface AgyImageCall {
-  /**
-   * Asked right before every start, a second try included: the exact file to run, just checked. It throws an
-   * `AgyImageFailure` when agy may not run now, and then nothing is started.
-   */
   readonly program: () => Promise<string>;
-  /** The picture to edit first, then any guide pictures, in the order the prompt names them. */
   readonly images: readonly AgyImageInput[];
   readonly prompt: string;
   readonly aspectRatio?: string;
@@ -60,30 +47,17 @@ export interface AgyImageCall {
 }
 
 const FILE_WORDS: readonly RegExp[] = [
-  // A backslash, `~/`, `$HOME/`, `$(`, `file:/`, `./`, `../`, `//`, or a path that ends in a picture's name.
   /\\|(?:^|[^\p{L}\p{N}])~[\p{L}\p{N}_.-]*\/|\$(?:\(|\{?[\p{L}_]\w*\}?\/)|file:\/|\.\.?\/|\/\/|\/\S*\.(?:jpe?g|png|webp|heic|gif|tiff?)\b/iu,
-  // A folder at the top of a Mac's disk, whatever stands before the slash unless it is a letter or a digit.
   /(?:^|[^\p{L}\p{N}])\/(?:applications|bin|cores|dev|etc|home|library|mnt|network|opt|private|proc|sbin|srv|system|tmp|users|usr|var|volumes)(?![\p{L}\p{N}])/iu,
-  // Any other path from the root: a hidden name, a folder with something in it, or a name with an ending. A slash right
-  // after a closed word, as in `"OPEN"/CLOSED`, `(left)/right` and `50%/half`, joins words.
   /(?<![\p{L}\p{N}]|[\p{L}\p{N}][)\]"'”’»%]{1,2})\/(?:[_.]|[\p{L}\p{N}_-]+(?:\/|\.[\p{L}\p{N}]))/iu,
 ];
-/**
- * Whether an instruction names a file on this device. Ordinary words with a slash, such as "50/50" and "red /blue", pass.
- * This is the cheap first check; the gate below is what holds the image tool to the given pictures.
- */
 export function agyImagePromptNamesFile(prompt: string): boolean {
   return FILE_WORDS.some(words => words.test(prompt));
 }
 
 const GATE_FOLDER = '.agents', GATE_RECORD = 'gate.jsonl';
 const READY = 'ready', ALLOWED = 'allowed ', FINISHED = 'finished ', IMAGE_TOOL = 'generate_image';
-/**
- * agy asks this small program before its first model turn and before every tool call, its subagents' calls too. It lets
- * through one image subagent and one `generate_image`, on exactly the pictures and the words of this call, with no
- * argument it does not know, and refuses the rest. Everything it sees is written down first: agy goes ahead when a gate
- * cannot run, so what was sent is decided from this record (`readGate`), never from agy's own words.
- */
+// agy goes ahead when a workspace hook cannot run, so the gate records every call first and readGate—never agy's own words—decides what was sent.
 export function agyImageGate(imagePaths: readonly string[], prompt: string, record: string): string {
   return `const fs = require('fs');
 const paths = ${JSON.stringify(JSON.stringify(imagePaths))}, words = text => text.trim().replace(/\\s+/g, ' '), prompt = words(${JSON.stringify(prompt)});
@@ -115,7 +89,6 @@ process.stdout.write(JSON.stringify(answer));
 `;
 }
 const quoted = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
-/** The gate as agy's workspace hook. A gate that cannot start is answered with a refusal by the shell. */
 async function writeGate(directory: string, imagePaths: readonly string[], prompt: string): Promise<string> {
   const folder = join(directory, GATE_FOLDER), record = join(folder, GATE_RECORD), gate = join(folder, 'gate.cjs');
   await mkdir(folder, { mode: 0o700 });
@@ -151,7 +124,7 @@ export function agyImageBrief(imagePaths: readonly string[], prompt: string, asp
   ].join('\n');
 }
 
-/** Never `--dangerously-skip-permissions`: the image tool runs without it. The brief goes in on stdin, so no other program can read it. */
+// Never pass --dangerously-skip-permissions; send the brief on stdin rather than argv so other local processes cannot read it.
 export function agyImageArguments(directory: string, timeoutSeconds: number): string[] {
   return ['--model', AGY_IMAGE_AGENT_MODEL, '--sandbox', '--no-server', '--disable-slash-commands', '--settings', AGY_IMAGE_SESSION_SETTINGS,
     '--add-dir', directory, '--print-timeout', `${String(timeoutSeconds)}s`, '--input-format', 'stream-json', '--output-format', 'stream-json'];
@@ -164,7 +137,6 @@ const pause = (ms: number, signal: AbortSignal) => new Promise<void>(resolve => 
   signal.addEventListener('abort', finish, { once: true });
 });
 
-/** Signals the child's whole group; false once nothing of it is left. */
 function signalGroup(pid: number, signal: NodeJS.Signals | 0): boolean {
   try { process.kill(-pid, signal); return true; }
   catch (error) { return !isRecord(error) || error.code !== 'ESRCH'; }
@@ -172,10 +144,6 @@ function signalGroup(pid: number, signal: NodeJS.Signals | 0): boolean {
 
 interface ChildOutcome { readonly code: number | null; readonly stdout: string; readonly stderr: string; readonly ended: 'exit' | 'stopped' | 'timeout' | 'output-limit' | 'spawn-error' }
 
-/**
- * Waits on a pipe that only this process holds open. When this process ends in any way, a crash included, the pipe closes:
- * agy's group is killed and the folder with the pictures is removed.
- */
 const GUARD = 'read -r _; kill -KILL "-$1" 2>/dev/null; case "$2" in */gimpshop-photo-scratch-agy-image-*) rm -rf -- "$2";; esac';
 function guardChild(pid: number, folder: string): () => void {
   const guard = spawn('/bin/sh', ['-c', GUARD, 'gimpshop-agy-guard', String(pid), folder], { cwd: '/', env: {}, detached: true, stdio: ['pipe', 'ignore', 'ignore'] });
@@ -185,7 +153,6 @@ function guardChild(pid: number, folder: string): () => void {
   return () => { guard.kill('SIGKILL'); };
 }
 
-/** Runs agy in its own process group and returns only after that whole group is gone. */
 async function runChild(call: Readonly<{ path: string; args: readonly string[]; cwd: string; signal: AbortSignal; deadline: number; killGraceMs: number; input?: string; started?: (pid: number) => void }>): Promise<ChildOutcome> {
   const child = spawn(call.path, [...call.args], { cwd: call.cwd, env: agyCliEnvironment(), detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
   const pid = child.pid;
@@ -231,7 +198,7 @@ async function runChild(call: Readonly<{ path: string; args: readonly string[]; 
 function refusal(stderr: string, envelope: unknown, sent: boolean, again: boolean): AgyImageFailure | null {
   const reports = [envelope];
   for (const [, report] of stderr.matchAll(/^AGY_ERROR: (\{.*\})\s*$/gm)) {
-    try { reports.push(JSON.parse(report!)); } catch { /* Not a report. */ }
+    try { reports.push(JSON.parse(report!)); } catch {}
   }
   const says = (code: number, status: string) => reports.some(report => isRecord(report) && (Number(report.error_code) === code || report.status === status));
   if (says(401, 'UNAUTHENTICATED')) return new AgyImageFailure('signed-out', sent, AGY_IMAGE_SIGNED_OUT);
@@ -243,21 +210,14 @@ export const AGY_IMAGE_UNCHECKED = GENERAL_IMAGE_SERVICE_FAILURE_COPY['unchecked
 export const AGY_IMAGE_SIGNED_OUT = 'agy is not signed in. Open agy, sign in, and try again.';
 
 const noImage = (message: string) => new AgyImageFailure('no-image', true, message);
-/**
- * What agy's image tool answers when it has no room: agy then ends well, with the error only in its reply. Those words can
- * also come from the photo or the instruction, so they mean "try again" and nothing else.
- */
+// When agy's image tool has no capacity, agy exits cleanly with the 503 error only in its reply; because those words can come from the photo or prompt, treat a match only as retryable.
 const saysNoRoom = (reply: string) => /\b503\b/.test(reply) && /\b(?:no capacity|unavailable|overloaded)\b/i.test(reply);
 
 const pictureNames = async (directory: string) => (await readdir(directory).catch(() => [])).filter(name => IMAGE_NAME.test(name));
-/** How many pictures this conversation's own folder holds; null when agy did not say which conversation it was. */
 const picturesMade = async (conversationId: unknown, resultRoot: string) =>
   typeof conversationId === 'string' && CONVERSATION_ID.test(conversationId) ? (await pictureNames(join(resultRoot, conversationId))).length : null;
 
-/**
- * Reads the one picture this conversation made. The reply is never followed: a path it names must be in this
- * conversation's own folder, and the picture is found by listing that folder.
- */
+// Never follow a path from agy's reply: any named path must stay in this conversation's own folder, and the image is found only by listing that folder.
 export async function readAgyImageResult(conversationId: unknown, reply: string, startedAt: number, resultRoot = AGY_IMAGE_RESULT_ROOT): Promise<Uint8Array> {
   if (typeof conversationId !== 'string' || !CONVERSATION_ID.test(conversationId)) throw noImage('agy did not say which conversation made the image.');
   const directory = join(resultRoot, conversationId);
@@ -286,16 +246,14 @@ export async function readAgyImageResult(conversationId: unknown, reply: string,
   } finally { await file.close(); }
 }
 
-/** The last `result` line of agy's stream. */
 function streamResult(stdout: string): unknown {
   for (const line of stdout.trimEnd().split('\n').reverse()) {
     try { const event: unknown = JSON.parse(line); if (isRecord(event) && event.event === 'result') return event.result; }
-    catch { /* Not one of agy's events. */ }
+    catch {}
   }
   return null;
 }
 
-/** One agy run in a private folder of its own, which is gone again before this returns. */
 async function attempt(call: AgyImageCall, deadline: number): Promise<Uint8Array> {
   const directory = await createPhotoScratchFolder('agy-image');
   let unguard = null as (() => void) | null;
@@ -322,7 +280,6 @@ async function attempt(call: AgyImageCall, deadline: number): Promise<Uint8Array
   }
 }
 
-/** `sent` is the gate's answer. It comes before anything agy reports, whatever the outcome. */
 async function readOutcome(outcome: ChildOutcome, sent: boolean | null, startedAt: number, resultRoot: string): Promise<Uint8Array> {
   const envelope = streamResult(outcome.stdout), result = isRecord(envelope) ? envelope : {};
   const made = await picturesMade(result.conversation_id, resultRoot);
@@ -330,10 +287,9 @@ async function readOutcome(outcome: ChildOutcome, sent: boolean | null, startedA
   if (outcome.ended === 'stopped') throw new AgyImageFailure('stopped', sent, 'The image edit was stopped.');
   if (outcome.ended === 'timeout') throw new AgyImageFailure('timeout', sent, 'agy did not finish the image in time.');
   if (outcome.ended === 'output-limit') throw new AgyImageFailure('failed', sent, 'agy’s reply was too long.');
-  // A second try may not follow a picture: either none was sent, or the one call that was let through left none.
   const again = !sent || made === 0;
   const refused = refusal(outcome.stderr, envelope, sent, again);
-  // agy can exit 0 with an error envelope.
+  // agy can exit 0 while still returning an error envelope, so check result.status as well as outcome.code.
   if (outcome.code !== 0 || result.status !== 'SUCCESS') throw refused ?? new AgyImageFailure('failed', sent, 'agy could not run the image request.');
   if (!sent) throw refused ?? new AgyImageFailure('no-image', false, 'agy did not use its image tool, so no picture was sent.');
   const reply = typeof result.response === 'string' ? result.response : '';
@@ -344,15 +300,10 @@ async function readOutcome(outcome: ChildOutcome, sent: boolean | null, startedA
   }
 }
 
-/** Removes the photo scratch folders of engines that ended without cleaning up (a power cut, for example). */
 export async function sweepAgyImageFolders(parent = tmpdir()): Promise<void> {
   await sweepPhotoScratchFolders(parent);
 }
 
-/**
- * One image edit. When Google has no room, the same pictures and words go to the same agy again, up to four times inside
- * the same time limit. A try that may have sent a picture counts for the whole edit, whatever the later ones did.
- */
 export async function runAgyImageCall(call: AgyImageCall): Promise<Uint8Array> {
   const deadline = performance.now() + (call.wallMs ?? AGY_IMAGE_WALL_MS), wait = call.retryWaitMs ?? RETRY_WAIT_MS;
   let sent = false;
@@ -363,7 +314,6 @@ export async function runAgyImageCall(call: AgyImageCall): Promise<Uint8Array> {
       if (!(error instanceof AgyImageFailure)) throw error;
       sent ||= error.sent;
       if (!error.again || tries === MAX_TRIES || deadline - performance.now() - wait < MIN_TRY_MS) {
-        // Several clean tries without a picture is the app's own count, not agy's words.
         if (error.again && error.reason === 'no-image' && tries > 1) throw new AgyImageFailure('no-picture', sent, `agy made no image in ${String(tries)} tries.`);
         throw new AgyImageFailure(error.reason, sent, error.message);
       }
@@ -372,7 +322,6 @@ export async function runAgyImageCall(call: AgyImageCall): Promise<Uint8Array> {
   }
 }
 
-/** Asks agy whether it is signed in; no credential is read here. */
 export async function agySignedIn(executable: VerifiedClaudeExecutable, signal: AbortSignal): Promise<boolean> {
   const outcome = await runChild({
     path: executable.path, args: ['login', '--status'], cwd: tmpdir(), signal, deadline: performance.now() + 10_000, killGraceMs: 500,

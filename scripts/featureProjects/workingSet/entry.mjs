@@ -12,7 +12,6 @@ const npmKeys = new Set(['npm_execpath', 'npm_node_execpath', 'npm_command', 'np
   'npm_package_json', 'npm_package_name', 'npm_package_version', 'npm_package_engines_node',
   ...[...configKeys].map(key => 'npm_config_' + key)]);
 
-/** Validate dispatch before loading Vite; no injected runtime or npm lifecycle route inherits qualification. */
 export async function entryEnvironment(root, env = process.env, execArgv = process.execArgv) {
   if (execArgv.length || Object.keys(env).some(key => /^(NODE_OPTIONS|NODE_PATH|DYLD_|LD_)/u.test(key))) fail('injected runtime options');
   if (Object.keys(env).some(key => /^(VITE_|GIMPSHOP_|FEATURE_WORKING_SET_)/u.test(key))) fail('editor or worker environment override');
@@ -26,7 +25,6 @@ export async function entryEnvironment(root, env = process.env, execArgv = proce
     try { await lstat(path); } catch (error) { if (error.code === 'ENOENT') return; throw error; }
     fail('unqualified resolution or dotenv override');
   };
-  // vite-node loads the ordinary config and dotenv before cli.ts can run its source fences.
   for (const name of ['.env', '.env.local', '.env.development', '.env.development.local']) await absent(join(root, name));
   for (const scope of ['scripts', 'scripts/featureProjects', 'scripts/featureProjects/workingSet']) {
     const directory = join(root, scope);
@@ -59,7 +57,6 @@ export async function entryEnvironment(root, env = process.env, execArgv = proce
   if (await realpath(loader) !== loader || hash(await readFile(loader)) !== runtime.viteNodeSha256) fail('qualified vite-node loader mismatch');
   const identity = { route: npm ? 'npm' : 'direct-supervised', script, command, pre: null, post: null,
     npmVersion: npm ? runtime.npm : null, packageVersion: metadata.version, nodeEnv: 'development', packageMetadataSha256: hash(projected) };
-  // The renderer consumes the checked version in either supervised route, never ambient scripts or npm settings.
   const childEnv = { HOME: env.HOME, ...(env.TMPDIR ? { TMPDIR: env.TMPDIR } : {}),
     PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8', TZ: 'UTC',
     NODE_ENV: 'development', npm_package_version: metadata.version,

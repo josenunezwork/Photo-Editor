@@ -6,12 +6,6 @@ import {
   summarizeAgentParityTiers,
 } from './check-agent-parity';
 
-/**
- * A minimal clean world: two commands, one reachable and tiered `agent-run`, one
- * local and tiered `reviewed-local`, over a single one-member registry. Every
- * case below is this fixture with exactly one thing broken, so a failure names
- * the rule rather than the fixture.
- */
 function cleanInputs(): AgentParityInputs {
   return {
     pinnedIds: ['editor.demo.reachable', 'editor.demo.local'],

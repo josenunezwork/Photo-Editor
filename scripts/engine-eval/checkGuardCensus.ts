@@ -1,4 +1,3 @@
-/** Offline pre-live census. Run npm run engine:guards -- census --replay-dir <52 prepared cases> [--out report.json]. */
 import { readFile, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -63,7 +62,6 @@ try {
     for (const item of bank) {
       const id = `replay/${item.id}`;
       if (baseline && typeof baseline[id] !== 'boolean') throw new Error(`Baseline has no replay admission for ${id}.`);
-      // All 52 pinned SAM inputs admitted on the main reference revision.
       await observe(id, 'replay', baseline?.[id] === false ? null : true, async () => {
         const caseDirectory = await developmentPath(join(directory, item.id));
         const source = await developmentPath(join(caseDirectory, 'marked.png'));
@@ -86,7 +84,6 @@ try {
     const physicsCases = await readPhysicsCases<RehearsalCase>(directory);
     for (const item of physicsCases) {
       const id = `physics-v2/${item.id}`;
-      // All pinned v2 inputs ground on the reference revision, including cases whose draft fails quality.
       await observe(id, 'physics-v2', baseline?.[id] ?? true, async () => {
         const { grounded, working, scene } = await groundCase(item, join(directory, item.id), rehearsalMaskMode(item, sam));
         if (grounded.status === 'resolved') {
@@ -114,7 +111,6 @@ try {
     }
   }
 
-  // Each control names its own expected decision. Historical contacts with known pixel writes are handled by the pixel audit.
   const controls = groundingRecipes.filter(recipe => recipe.require);
   for (const recipe of controls) {
     const expected = recipe.require === 'resolved';

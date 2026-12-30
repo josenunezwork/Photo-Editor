@@ -11,7 +11,6 @@ import type { SecondOutlineModel } from './secondOutline';
 const SIZE = 640;
 const inside = (x: number, y: number) => ((x - 320) / 165) ** 2 + ((y - 325) / 125) ** 2 <= 1;
 
-/** A striped ellipse on a light sweep: synthetic, and another picture for every seed. */
 export function drawnPhoto(seed: number): Buffer {
   const png = new PNG({ width: SIZE, height: SIZE });
   for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
@@ -23,12 +22,10 @@ export function drawnPhoto(seed: number): Buffer {
 
 const USAGE = { total_input_tokens: 1100, total_output_tokens: 1120, total_thought_tokens: 900 };
 
-/** Google's stand-in: cuts the ellipse out of whichever drawn photo it was sent, and lists what it was sent. */
 export function drawnProvider(usage: unknown = USAGE) {
   const sent: string[] = [], replies = new Map<string, { name: string; reply: PNG }>();
   return {
     sent,
-    /** Learns the request a photo makes, so the reply matches it. */
     knows(name: string, bytes: Buffer) {
       const plan = planGeminiOutlineCanvas(SIZE, SIZE), carrier = renderGeminiOutlineCarrier({ width: SIZE, height: SIZE, rgba: new Uint8Array(PNG.sync.read(bytes).data) }, plan);
       const reply = new PNG({ width: carrier.width, height: carrier.height });
@@ -47,7 +44,6 @@ export function drawnProvider(usage: unknown = USAGE) {
   };
 }
 
-/** A free second model for the photos in `names`, which `tried` lists as it outlines them. */
 export function drawnSecondOutline(names: readonly string[]) {
   const tried: number[] = [];
   const model: SecondOutlineModel = { name: 'free', identity: 'free:1', asks: row => names.includes(row.source),
@@ -57,10 +53,6 @@ export function drawnSecondOutline(names: readonly string[]) {
 
 type Ports = NonNullable<Parameters<typeof runCatalogueRelease>[1]>;
 
-/**
- * A release folder of drawn photos that no free outline separates. Its Method stand-in is as strict as Method's own journal:
- * one folder refuses another list of photos. `made` lists what it rendered with a paid outline.
- */
 export async function drawnRelease(photos: readonly string[], provider = drawnProvider()) {
   await mkdir('.tmp', { recursive: true });
   const root = resolve(await mkdtemp('.tmp/release-outline-')), input = join(root, 'in'), out = join(root, 'out');
