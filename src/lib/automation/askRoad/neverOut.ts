@@ -49,7 +49,9 @@ const NOTHING_DONE = (why: string): string => `It was not done, and your photo i
 const LAID = /\b(?:newGround|newFile|arrange|stand)\s*\(/u;
 /** The photos that a tool was asked about. */
 const photosIn = ({ steps }: Memory): readonly string[] => [...new Set([...steps.values()].map(({ of }) => of).filter(isPicture))];
-export interface Judged { readonly wish: string; readonly program: string; readonly used: readonly Step[]; readonly memory: Memory; readonly looks: readonly Looked[]; /** The names of the pictures in which nothing is left. */ readonly emptied: ReadonlySet<string>; /** The names of those that are a given photo as it was. */ readonly untouched: ReadonlySet<string>; readonly canPaint: boolean; /** The given ones, where there are several: a cut that failed in one photo says nothing of a picture made of another. */ readonly files?: readonly string[] }
+/** Whether a step worked on this photo, or on a picture that was made of it. */
+export const isStepOf = ({ from, of }: Pick<Step, 'from' | 'of'>, source: string): boolean => of === source || (!isPicture(of) && from.includes(source));
+export interface Judged { readonly wish: string; readonly program: string; readonly used: readonly Step[]; readonly memory: Memory; readonly looks: readonly Looked[]; /** The names of the pictures in which nothing is left. */ readonly emptied: ReadonlySet<string>; /** The names of those that are a given photo as it was. */ readonly untouched: ReadonlySet<string>; readonly canPaint: boolean; /** The given ones, where there are several: a cut that failed in one photo says nothing of a picture made of another. */ readonly files?: readonly string[]; /** The program of a picture that is not of this one. */ readonly programOf?: ReadonlyMap<string, string>; /** Pictures that are held back for another reason. */ readonly also?: ReadonlyMap<string, string> }
 /** Why a finished picture is not handed out, for the person; null when it is. */
 function heldFor(name: string, { canPaint, emptied, looks, memory, files = photosIn(memory), program, untouched, used, wish }: Judged): string | null {
   if (emptied.has(name)) return NOTHING_LEFT;
@@ -57,7 +59,7 @@ function heldFor(name: string, { canPaint, emptied, looks, memory, files = photo
   if (gone) return THING_GONE(gone.why);
   const missed = untouched.has(name) ? doubts.find(({ isMissed }) => isMissed) : undefined;
   if (missed) return NOTHING_DONE(missed.why);
-  const source = files.length > 1 ? sourceOf(name, files) : null, isOf = ({ from, of }: Step): boolean => source === null || of === source || (!isPicture(of) && from.includes(source)), own = { steps: new Map([...memory.steps].filter(([, step]) => isOf(step))) };
+  const source = files.length > 1 ? sourceOf(name, files) : null, isOf = (step: Step): boolean => source === null || isStepOf(step, source), own = { steps: new Map([...memory.steps].filter(([, step]) => isOf(step))) };
   const hand = doubts.length ? tracedByHand(wish, program, used.filter(isOf), own) : null, worst = hand && (doubts.find(({ isMissed }) => isMissed) ?? (LAID.test(program) ? doubts[0] : undefined));
   return hand && worst ? noCleanCut(hand.step.words, worst.why, canPaint) : null;
 }
@@ -66,7 +68,7 @@ function heldFor(name: string, { canPaint, emptied, looks, memory, files = photo
 export function withoutHeld<T extends { readonly outcome: ProgramBoxOutcome; readonly looks: readonly Looked[] }>(end: T, judged: Judged): T {
   const { answer, results } = end.outcome;
   if (answer?.did !== 'done') return end;
-  const held = new Map(results.flatMap((one) => { const why = one.kind === 'picture' ? heldFor(one.name, judged) : null; return why ? [[one.name, why] as const] : []; }));
+  const held = new Map(results.flatMap((one) => { const why = one.kind === 'picture' ? judged.also?.get(one.name) ?? heldFor(one.name, { ...judged, program: judged.programOf?.get(one.name) ?? judged.program }) : null; return why ? [[one.name, why] as const] : []; }));
   if (!held.size) return end;
   const left = results.filter(({ name }) => !held.has(name)), [[, why]] = [...held] as [[string, string]];
   // What is no picture tells of pictures that are not there any more.

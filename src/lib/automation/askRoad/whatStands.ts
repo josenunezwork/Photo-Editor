@@ -1,0 +1,122 @@
+/**
+ * The best that a wish has come to so far, and by what it may be replaced. A program after a look often makes only the one picture again
+ * that was sent back, or ends in a no for one photo: the good pictures of the other photos are not lost with that. And what somebody
+ * says of one picture is held against the steps of that picture alone, in the place where they worked.
+ */
+import type { Box, Size } from '@/lib/automation/askChain/types';
+import type { Doubt, Finished, Looked } from '@/lib/automation/askLook/look';
+import { inPhoto } from '@/lib/automation/askLook/partOf';
+import { isPicture, namesOf, sourcesOf } from '@/lib/automation/programBox/manyNames';
+import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
+import { countNoun } from '@/lib/shell/copyFormat';
+
+import { isBetterThanNo } from './bestLeft';
+import { isStepOf } from './neverOut';
+import type { Step } from './passes';
+
+/** A result that was looked at. */
+export interface Judgement {
+  readonly program: string;
+  /** Of its program, as the writer knows it. */
+  readonly number: number;
+  readonly outcome: ProgramBoxOutcome;
+  /** As it came, before anything was mended in it. */
+  readonly ran: ProgramBoxOutcome;
+  readonly looks: readonly Looked[];
+  /** What `clear` filled for it. */
+  readonly filled: readonly Step[];
+  /** The steps it was made with. */
+  readonly used: readonly Step[];
+  /** Its pictures with nothing left on them. */
+  readonly emptied: ReadonlySet<string>;
+  /** And those on which nothing was done. */
+  readonly untouched: ReadonlySet<string>;
+  /** Pictures of an earlier program that it holds, too, with that program. */
+  readonly programOf: ReadonlyMap<string, string>;
+}
+/** One finished picture and what was said of it. */
+export interface SeenOne { readonly finished: Finished; readonly looked: Looked }
+
+const picturesIn = ({ results }: ProgramBoxOutcome): string[] => results.flatMap(({ kind, name }) => (kind === 'picture' ? [name] : []));
+const isMissedWhole = ({ doubts }: Looked): boolean => doubts?.some(({ isMissed, place }) => isMissed && !place) ?? false;
+
+/** The steps that what is handed out was made with: of photos whose pictures were left out nothing is told. */
+export function stepsIn(steps: readonly Step[], { results }: ProgramBoxOutcome, files: readonly string[]): readonly Step[] {
+  const photos = files.filter(isPicture), names = picturesIn({ results } as ProgramBoxOutcome), from = sourcesOf(names, photos), sources = names.map(from);
+  if (photos.length < 2 || !names.length || sources.includes(null)) return steps;
+  return steps.filter((step) => sources.some((source) => isStepOf(step, source!)) || !photos.some((photo) => isStepOf(step, photo)));
+}
+
+/** The same result with the good pictures of all photos that it made nothing of, each with its look. Only where every name says which photo it is of. */
+export function withOthers(one: Judgement, seen: readonly SeenOne[], old: { readonly one: Judgement; readonly seen: readonly SeenOne[] } | null, files: readonly string[]): { readonly one: Judgement; readonly seen: readonly SeenOne[] } {
+  const photos = files.filter(isPicture), { answer, results } = one.outcome, names = picturesIn(one.outcome), same = { one, seen };
+  if (!old || photos.length < 2 || answer?.did !== 'done' || !names.length || [...results, ...old.one.outcome.results].some(({ kind }) => kind === 'layer')) return same;
+  const before = picturesIn(old.one.outcome), from = sourcesOf(names, photos), was = sourcesOf(before, photos), made = new Set(names.map(from));
+  if (made.has(null) || before.some((name) => was(name) === null)) return same;
+  const missing = before.filter((name) => !made.has(was(name)) && !names.includes(name)), isBad = (name: string): boolean => old.one.emptied.has(name) || old.one.looks.some((look) => look.name === name && isMissedWhole(look));
+  const kept = new Set(missing.filter((name) => !isBad(name))), left = missing.filter(isBad), sources = [...new Set([...kept].map((name) => was(name)!))];
+  if (!missing.length) return same;
+  const words = [answer.say, ...(kept.size ? [`${kept.size === 1 ? 'The picture' : 'The pictures'} of ${namesOf(sources, 5)} ${kept.size === 1 ? 'is' : 'are'} from the try before.`] : []), ...(left.length ? [`Left out, because it was not right: ${namesOf(left, 5)}.`] : [])];
+  const others = old.seen.filter(({ finished }) => kept.has(finished.name)), more = (steps: readonly Step[], own: readonly Step[]): Step[] => [...new Set([...own, ...steps.filter((step) => sources.some((source) => isStepOf(step, source)))])], join = (own: ReadonlySet<string>, all: ReadonlySet<string>): ReadonlySet<string> => new Set([...own, ...[...all].filter((name) => kept.has(name))]);
+  return {
+    seen: [...seen, ...others],
+    one: {
+      ...one, outcome: { ...one.outcome, answer: { ...answer, say: words.join(' ') }, results: [...results, ...old.one.outcome.results.filter(({ name }) => kept.has(name))] }, looks: [...one.looks, ...others.map(({ looked }) => looked)],
+      filled: more(old.one.filled, one.filled), used: more(old.one.used, one.used), emptied: join(one.emptied, old.one.emptied), untouched: join(one.untouched, old.one.untouched),
+      programOf: new Map([...one.programOf, ...[...kept].map((name) => [name, old.one.programOf.get(name) ?? old.one.program] as const)]),
+    },
+  };
+}
+
+/** Whether good pictures would go with the older result, because no name says whose place the newer ones take. A sheet of all photos that is made again takes the place of what lay beside it. */
+export function losesGood(one: Judgement, old: Judgement, files: readonly string[]): boolean {
+  const photos = files.filter(isPicture), names = picturesIn(one.outcome), before = picturesIn(old.outcome);
+  if (photos.length < 2 || names.length >= before.length) return false;
+  const was = sourcesOf(before, photos), isBad = (name: string): boolean => old.looks.some((look) => look.name === name && isMissedWhole(look)), good = before.filter((name) => !names.includes(name) && !isBad(name));
+  // Which is told apart from a mended one of several by the names of the others: those say their photo.
+  const isSheet = before.some((name) => was(name) === null && isBad(name)) && good.every((name) => was(name) !== null), from = sourcesOf(names, photos), made = new Set(names.map(from));
+  return good.some((name) => { const source = was(name); return source === null || made.has(null) || !made.has(source); }) && !isSheet;
+}
+
+/** The older picture that a new one is to be better than. */
+export function olderOf(name: string, now: readonly Finished[], old: readonly Finished[], files: readonly string[]): Finished | undefined {
+  const same = old.find((one) => one.name === name), photos = files.filter(isPicture);
+  if (same || photos.length < 2) return same ?? old[now.findIndex((one) => one.name === name)];
+  const source = sourcesOf(now.map((one) => one.name), photos)(name), was = sourcesOf(old.map((one) => one.name), photos);
+  return (source === null ? undefined : old.find((one) => was(one.name) === source)) ?? (old.length === now.length ? old[now.findIndex((one) => one.name === name)] : undefined);
+}
+
+/**
+ * What is handed out beside a no or a question that ended the work: the pictures that are what was asked for, each by itself. The others and
+ * the photos nobody made are named with that no. Null when it is the better answer: no picture is left, or nobody can tell them apart.
+ */
+export function besideNo<T extends { readonly looks: readonly Looked[]; readonly outcome: ProgramBoxOutcome }>(one: Judgement, no: string, files: readonly string[], endOf: (one: Judgement, also: ReadonlyMap<string, string>) => T): T | null {
+  const names = new Set(picturesIn(one.outcome)), isAlone = isBetterThanNo(one.looks), missed = isAlone ? [] : one.looks.filter(isMissedWhole).map(({ name }) => name);
+  if (!isAlone && (files.filter(isPicture).length < 2 || one.outcome.results.some(({ kind }) => kind === 'layer'))) return null;
+  const held = new Map(missed.filter((name) => names.has(name)).map((name) => [name, no])), unmade = missed.filter((name) => !names.has(name)), end = endOf(one, held), { answer, results } = end.outcome;
+  if (answer?.did !== 'done') return null;
+  if (!unmade.length) return end;
+  const say = held.size || results.length < one.outcome.results.length ? `${answer.say} Not done: ${namesOf(unmade, 5)}.${held.size ? '' : ` ${no}`}` : `Done for ${countNoun(names.size, 'picture')}. Not done: ${namesOf(unmade, 5)}. ${no}`;
+  return { ...end, looks: end.looks.filter(({ name }) => !unmade.includes(name)), outcome: { ...end.outcome, answer: { ...answer, say: say.trim() } } };
+}
+
+/** Where a doubt lies, and in a picture of which size: after a crop a place of the picture is another one in the photo, and the steps know only that. */
+export const withPlaces = (looked: Looked, { now, part }: Finished, photo: Size | undefined): Looked => ({ ...looked, doubts: looked.doubts && looked.doubts.map((doubt) => (doubt.place ? { ...doubt, place: { ...doubt.place, ...(part && photo ? { was: inPhoto(doubt.place.box, part), on: photo } : { on: now }) } } : doubt)) });
+
+/** So much of the smaller of two boxes lies in the other one: the box of a look is often larger than a stamp, and seldom exact. */
+const SAME = 0.4;
+const isSamePlace = (one: Box, other: Box): boolean => {
+  const area = ({ bottom, left, right, top }: Box): number => Math.max(0, right - left) * Math.max(0, bottom - top);
+  return area({ left: Math.max(one.left, other.left), top: Math.max(one.top, other.top), right: Math.min(one.right, other.right), bottom: Math.min(one.bottom, other.bottom) }) >= SAME * Math.max(1, Math.min(area(one), area(other)));
+};
+/** Whether a doubt lies where the step worked. In a picture of another size the same numbers are another place. */
+export function isIn({ at, made, places }: Step, { place }: Doubt): boolean {
+  const box = place?.was ?? place?.box, on = place?.on, picture = made && 'picture' in made ? made.picture : null;
+  if (!box || (on && picture && (on.width !== picture.width || on.height !== picture.height))) return false;
+  return (places?.length ? places : at ? [at] : []).some((one) => isSamePlace(one, box));
+}
+/** The looks at pictures of the photo that the step worked on. Where no name says it, only that of a picture that is alone, or any (`orUnknown`). */
+export function looksOf(step: Step, looks: readonly Looked[], files: readonly string[], orUnknown = false): readonly Looked[] {
+  const photos = files.filter(isPicture), from = sourcesOf(looks.map(({ name }) => name), photos);
+  return photos.length < 2 ? looks : looks.filter(({ name }) => { const source = from(name); return source === null ? orUnknown || looks.length === 1 : isStepOf(step, source); });
+}

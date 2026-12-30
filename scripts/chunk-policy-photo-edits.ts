@@ -776,6 +776,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askRoad/tracedMark.ts',
     'src/lib/automation/askRoad/unasked.ts',
     'src/lib/automation/askRoad/withoutHoles.ts',
+    'src/lib/automation/askRoad/whatStands.ts',
     'src/lib/automation/askRoad/withoutOne.ts',
     'src/lib/automation/crafts/providerBreaker.ts',
     'src/lib/automation/cutTool/cleanEdge.ts',

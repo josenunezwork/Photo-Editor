@@ -68,7 +68,7 @@ export interface ClearAsk {
 }
 /** `said`: one line for the writer. A refusal says which step would mend it. */
 export type Tooled<T> =
-  | { readonly ok: true; readonly made: T; readonly said: string; readonly usd: number; /** For the person, whoever looked: what our own code knows to be uncertain. */ readonly doubt?: string; /** The place that it filled. */ readonly at?: Box }
+  | { readonly ok: true; readonly made: T; readonly said: string; readonly usd: number; /** For the person, whoever looked: what our own code knows to be uncertain. */ readonly doubt?: string; /** The place that it filled. */ readonly at?: Box; /** And where these are several, each by itself. */ readonly places?: readonly Box[] }
   | { readonly ok: false; readonly say: string; readonly usd: number; /** It came to nothing because nothing was left to do, as far as can be told. */ readonly isSame?: true; /** What a cutter found all the same, and why it was not given. */ readonly nearly?: Nearly };
 /** A cut that was refused: `is` says whether it holds the thing that was asked for (`it`, with a flaw; `more` or `part` of it) or another one. Null when nobody could say. */
 export interface Nearly { readonly thing: Thing; readonly is: 'it' | 'more' | 'part' | 'other' | null; readonly why: string }
