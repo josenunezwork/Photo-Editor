@@ -42,8 +42,8 @@ const ROOM = 0.08, MORE_ROOM = 0.3, WIDENED = 2;
 const GRID = 1024;
 /** A part this small beside the largest is a crumb; and so much of a part must lie in the box to be meant. */
 const CRUMB = 0.004, MEANT = 0.5;
-/** So many steps of the finder's grid from its outline a thing's inside begins. An opening smaller than this share of the thing is a doubt of the finder; so near to the ground's color, in levels, it is ground, and a single pixel must be nearer; and gaps of so many steps of the grid in what is around it are the finder's. */
-const RIM = 4, OPENING = 0.001, LIKE_GROUND = 26, JUST_GROUND = 8, GAP = 2;
+/** So many steps of the finder's grid from its outline a thing's inside begins; there what is less than solid is pale, unless it is quite clear, and pale spots are small below this share of it. An opening smaller than this share of the thing is a doubt of the finder; so near to the ground's color, in levels, it is ground, and a single pixel must be nearer; and gaps of so many steps of the grid in what is around it are the finder's. */
+const RIM = 4, SOLID = 230, QUITE_CLEAR = 20, SPOTS = 0.05, OPENING = 0.001, LIKE_GROUND = 26, JUST_GROUND = 8, GAP = 2;
 /** The long side of the small picture that tells its light. */
 const SEEN = 512;
 /** Openings smaller than this share of the thing are doubts of the finder, not holes. */
@@ -158,15 +158,19 @@ function voted(all: readonly [Found, Found, Found], photo: Size, asked: Box): Fo
   const mine = meant(raw, area, asked);
   return mine && { ...mine, area, grid: GRID };
 }
-/** Pale parts of a thing are see-through to the finder: away from its outer rim it is as solid as its colors say. */
+/** Pale parts of a thing are see-through to the finder: away from its outer rim it is as solid as its colors say, and small pale spots are solid in any case. An opening is quite clear, not pale. */
 function filledBy(one: Found, colors: Found): Found {
   const { area, cover, grid } = one, width = area.right - area.left, height = area.bottom - area.top, { components, labels } = labelComponents(cover.map((value) => Number(value < 128)), width, height, 4), outside = new Set(components.filter(({ touchesFrame }) => touchesFrame).map(({ id }) => id));
-  const rim = grown(Uint8Array.from(labels, (id) => Number(outside.has(id))), width, height, Math.ceil(RIM * Math.max(width, height) / grid)), out = cover.slice(), wide = colors.area.right - colors.area.left;
-  let all = 0, filled = 0;
+  const rim = grown(Uint8Array.from(labels, (id) => Number(outside.has(id))), width, height, Math.ceil(RIM * Math.max(width, height) / grid)), out = cover.slice(), wide = colors.area.right - colors.area.left, seen = new Float64Array(components.length + 1), sizes = new Float64Array(components.length + 1);
+  for (let p = 0; p < cover.length; p += 1) { seen[labels[p]!]! += cover[p]!; sizes[labels[p]!]! += 1; }
+  const isPale = (p: number): boolean => !rim[p] && cover[p]! < SOLID && (!labels[p] || seen[labels[p]!]! / sizes[labels[p]!]! > QUITE_CLEAR);
+  let all = 0, filled = 0, pale = 0;
+  for (let p = 0; p < cover.length; p += 1) { if (cover[p]! >= 128) all += 1; if (isPale(p)) pale += 1; }
+  const areSpots = pale < all * SPOTS;
   for (let p = 0; p < out.length; p += 1) {
-    const x = p % width + area.left, y = Math.floor(p / width) + area.top, says = !rim[p] && x >= colors.area.left && x < colors.area.right && y >= colors.area.top && y < colors.area.bottom ? colors.cover[(y - colors.area.top) * wide + x - colors.area.left]! : 0;
+    if (rim[p]) continue;
+    const x = p % width + area.left, y = Math.floor(p / width) + area.top, isIn = x >= colors.area.left && x < colors.area.right && y >= colors.area.top && y < colors.area.bottom, says = areSpots && isPale(p) ? 255 : isIn ? colors.cover[(y - colors.area.top) * wide + x - colors.area.left]! : 0;
     if (says > out[p]!) { if (says - out[p]! > 64) filled += 1; out[p] = says; }
-    if (out[p]! >= 128) all += 1;
   }
   return { ...one, cover: out, filled: all ? filled / all : 0 };
 }

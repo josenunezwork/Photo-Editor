@@ -159,7 +159,7 @@ function judged(report: Omit<CutReport, 'doubt'>, thing: string, byModel: boolea
   const tell = (by: number, tooMuch: boolean, words: string): void => { doubt += by; isBad ||= tooMuch; say.push(words); };
   if (empty.share > LOOK.empty) tell(empty.share * 2, empty.share > REFUSE.empty, `Only a part of “${thing}” was found: ${share(empty.share)} of the box stays empty at the ${empty.side}. Give a box close around all of it.`);
   if (unsureInside > LOOK.unsure) tell(unsureInside * 3, unsureInside > REFUSE.unsure, `It is half see-through in ${share(unsureInside)} of its inside: glass, or a part that was not told from the ground.`);
-  if (filled > LOOK.filled) tell(filled, false, `${share(filled)} of its inside is as pale as the ground and was filled in: see whether there is an opening.`);
+  if (filled > LOOK.filled) tell(filled / 2, false, `${share(filled)} of its inside is as pale as the ground and was filled in: see whether there is an opening.`);
   if (soft > LOOK.soft) tell(soft * 5, false, 'A part of its rim fades out: fur or haze on it, or no clear edge there.');
   if (agrees !== null && agrees < LOOK.agrees) tell((1 - agrees) * 1.5, agrees < REFUSE.agrees, `Two looks at it agree on only ${share(agrees)}: something beside it was taken for a part of it, or a part is missing.`);
   if (past.share > (past.side === 'bottom' ? LOWER : LOOK.past)) tell(past.share, false, `It reaches ${share(past.share)} past the ${past.side} of the box: something in front of it or beside it may have come along.`);
