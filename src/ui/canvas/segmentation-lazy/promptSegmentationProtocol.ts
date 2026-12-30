@@ -1,4 +1,3 @@
-import type { PromptBox } from '@/lib/segmentation/sam2BoxPrompt';
 import type { ThingPrint } from '@/lib/segmentation/sameThing';
 
 // Messages between the page and the prompt-segmentation worker. Types only: nothing here is emitted into a chunk.
@@ -50,9 +49,6 @@ export interface PromptThing {
   readonly picture: { readonly size: number; readonly rgba: Uint8ClampedArray };
 }
 
-/** One reading of what lies in a box: 0 or 255 per pixel of the picture that was sent, and the finder's own score. */
-export interface PromptBoxOutline { readonly alpha: Uint8Array; readonly score: number }
-
 /** Where a photo shows what looks the same as a marked thing (sameThingLook.ts); the outline is one bit per cell of `THING_PLANE`. */
 export interface SameThingFound {
   readonly bits: Uint32Array;
@@ -99,8 +95,6 @@ export type PromptSegmentationRequest =
   | { readonly kind: 'print'; readonly id: number; readonly wasmUrl: string; readonly frame: PromptFrame; readonly outline: Uint32Array }
   /** Looks for the remembered thing in another photo; with `at` (shares of the photo) somebody pointed it out. */
   | { readonly kind: 'same-thing'; readonly id: number; readonly wasmUrl: string; readonly frame: PromptFrame; readonly print: ThingPrint; readonly at?: PromptPoint }
-  /** The three readings of what lies in a box of a picture, the likeliest first. The resident photo stays; nothing is downloaded. */
-  | { readonly kind: 'in-box'; readonly id: number; readonly wasmUrl: string; readonly frame: PromptFrame; readonly box: PromptBox }
   /** What may stand behind a hole, for a fill to start from (behindHole.ts). `view` is `VIEW_SIZE` square and clear in the hole; `download` is the yes to that model. */
   | { readonly kind: 'behind-hole'; readonly id: number; readonly wasmUrl: string; readonly view: Uint8Array; readonly download?: true }
   /** Downloads (with `download`) and compiles the fill model on WebGPU without reading a photo. */
@@ -125,7 +119,6 @@ export type PromptSegmentationReply =
   | { readonly id: number; readonly kind: 'somebody'; readonly isSomebody: boolean }
   | { readonly id: number; readonly kind: 'print'; readonly print: ThingPrint | null }
   | { readonly id: number; readonly kind: 'same-thing'; readonly found: SameThingFound | null }
-  | { readonly id: number; readonly kind: 'in-box'; readonly outlines: readonly PromptBoxOutline[] }
   /** Null where somebody who stays in the photo stands at the hole. */
   | { readonly id: number; readonly kind: 'behind-hole'; readonly picture: Uint8ClampedArray<ArrayBuffer> | null }
   | { readonly id: number; readonly kind: 'unavailable'; readonly reason: PromptUnavailableReason; readonly detail?: string };

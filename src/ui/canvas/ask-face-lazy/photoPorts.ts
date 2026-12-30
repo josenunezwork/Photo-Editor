@@ -11,7 +11,6 @@ import type { Lacks } from '@/lib/shell/askLacks';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import type { Document } from '@/model/Document';
 import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
-import { boxCutFinder } from '@/ui/canvas/segmentation-lazy/boxCutFinder';
 import { nativeSegment } from '@/ui/canvas/segmentation-lazy/desktopNativeSegmentation';
 import { pageObjectSegmentation } from '@/ui/canvas/segmentation-lazy/objectSegmentationClient';
 
@@ -26,7 +25,7 @@ export async function photoToolsCan(hasClaude: boolean, signal: AbortSignal): Pr
 }
 
 export const photoPorts = async (canPaint: boolean): Promise<ToolPorts> => ({
-  ask: engineAsk, sam: await samCutFinder(), second: await boxCutFinder().catch(() => null), cut: cutOutAside(),
+  ask: engineAsk, sam: await samCutFinder(), cut: cutOutAside(),
   ...(canPaint ? { paint: enginePaint } : {}),
   async cutout({ data, height, width }, signal) {
     const found = await nativeSegment('isnet', { width, height, rgba: new Uint8Array(data) }, { signal })

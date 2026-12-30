@@ -13,8 +13,6 @@ export interface ToolPorts {
   readonly cutout: ChainPorts['cutout'];
   /** SAM, where this Mac has it: asked first. */
   readonly sam?: CutAsk['sam'];
-  /** Another free finder, told where the thing lies: asked once a cut is refused, where there is no SAM. */
-  readonly second?: CutAsk['sam'];
   /** The same cutting tool away from the window, where there is a window to keep free. */
   readonly cut?: typeof cutOut;
   /** Asks the image model: paid, and never twice for one question. Absent without a key. */
