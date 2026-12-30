@@ -12,6 +12,8 @@ const GOES = 0.7, STAYS = 0.25;
 const DRAWN = 0.018, OTHERS = 0.02, THING = 5;
 /** A shadow leaves at least so much of the light, and of each color alike, within so much of 255. */
 const SHADE = 0.45, ALIKE = 12;
+/** Of the pieces that grain is taken from the calm ones count, without the very calmest, which a gloss has wiped clean: the busy ones hold the edge of a shade, and that would stand as a block in the place. */
+const CALM = [0.1, 0.5] as const;
 /** Ends what is said where the ground is not even. */
 export const NO_WAY = '`imagine` is the way here.';
 
@@ -154,6 +156,24 @@ export function clear(photo: Picture, box: readonly number[], drawn: readonly (r
   return { width, height, left: atX, top: atY, data: out };
 }
 
+/** The light in a piece: the mean of each of its cells, so large that grain is none of it. */
+const CELLS = 4;
+function meansOf(data: Picture['data'], width: number, [left, top]: readonly [number, number], long: number): Float32Array {
+  const means = new Float32Array(CELLS * CELLS * 3), many = new Uint16Array(CELLS * CELLS);
+  for (let v = 0; v < long; v += 1) for (let u = 0; u < long; u += 1) { const cell = Math.floor(v / long * CELLS) * CELLS + Math.floor(u / long * CELLS), at = ((top + v) * width + left + u) * 4; many[cell]! += 1; for (let c = 0; c < 3; c += 1) means[cell * 3 + c]! += data[at + c]!; }
+  return means.map((sum, n) => sum / Math.max(1, many[Math.floor(n / 3)]!));
+}
+/** Between the middles of the cells, and on past the last ones as it goes there. */
+function between(means: Float32Array, u: number, v: number, c: number): number {
+  const i = Math.min(CELLS - 2, Math.max(0, Math.floor(u))), j = Math.min(CELLS - 2, Math.max(0, Math.floor(v))), a = u - i, b = v - j, get = (x: number, y: number): number => means[(y * CELLS + x) * 3 + c]!;
+  return (get(i, j) * (1 - a) + get(i + 1, j) * a) * (1 - b) + (get(i, j + 1) * (1 - a) + get(i + 1, j + 1) * a) * b;
+}
+/** How far the light in a piece goes up and down, slopes and all. */
+function unrest(data: Picture['data'], width: number, place: readonly [number, number], long: number): number {
+  const means = meansOf(data, width, place, long), all = [0, 1, 2].map((c) => means.filter((_, n) => n % 3 === c));
+  return Math.max(...all.map((one) => Math.max(...one) - Math.min(...one)));
+}
+
 /** The grain of bare places, in pieces laid over each other so that it stays as strong as it was. */
 function grainFrom({ data, width }: Picture, { bottom, left, right, top }: Box, by: number, isBare: (x: number, y: number) => boolean): Float32Array {
   const wide = right - left, high = bottom - top, out = new Float32Array(wide * high * 3), places: (readonly [number, number])[] = [];
@@ -169,18 +189,18 @@ function grainFrom({ data, width }: Picture, { bottom, left, right, top }: Box, 
     places.length = 0;
   }
   if (!places.length) return out;
-  const lap = Math.floor(long / 3), step = long - lap, up = (at: number): number => (at < lap ? (at + 0.5) / lap : at >= step ? (long - at - 0.5) / lap : 1), mid = (long - 1) / 2, spread = long * long * (long * long - 1) / 12;
+  const wild = places.map((place) => ({ place, by: unrest(data, width, place, long) })).sort((a, b) => a.by - b.by), from = Math.floor(wild.length * CALM[0]), calm = wild.slice(from, Math.max(from + 1, Math.ceil(wild.length * CALM[1]))).map(({ place }) => place);
+  const lap = Math.floor(long / 3), step = long - lap, up = (at: number): number => (at < lap ? (at + 0.5) / lap : at >= step ? (long - at - 0.5) / lap : 1);
   let seed = 7;
   const next = (): number => { seed = (Math.imul(seed ^ (seed >>> 15), 0x2c1b3c6d) + 0x9e3779b9) | 0; return ((seed ^ (seed >>> 13)) >>> 0) / 0x1_0000_0000; };
   for (let y = -lap; y < high; y += step) for (let x = -lap; x < wide; x += step) {
-    const [fromX, fromY] = places[Math.floor(next() * places.length)]!, isTurned = next() < 0.5, sum = [0, 0, 0], aside = [0, 0, 0], below = [0, 0, 0];
-    // The light in the piece, as a plane, is taken out of it: what is left is grain.
-    for (let v = 0; v < long; v += 1) for (let u = 0; u < long; u += 1) for (let c = 0; c < 3; c += 1) { const one = data[((fromY + v) * width + fromX + u) * 4 + c]!; sum[c]! += one; aside[c]! += one * (u - mid); below[c]! += one * (v - mid); }
+    const [fromX, fromY] = calm[Math.floor(next() * calm.length)]!, isTurned = next() < 0.5, means = meansOf(data, width, [fromX, fromY], long);
+    // The light in the piece is taken out of it, also where it bends: what is left is grain.
     for (let v = 0; v < long; v += 1) for (let u = 0; u < long; u += 1) {
       const toX = x + u, toY = y + v;
       if (toX < 0 || toY < 0 || toX >= wide || toY >= high) continue;
       const share = Math.sqrt(up(u) * up(v)), fromU = isTurned ? long - 1 - u : u;
-      for (let c = 0; c < 3; c += 1) out[(toY * wide + toX) * 3 + c]! += share * (data[((fromY + v) * width + fromX + fromU) * 4 + c]! - sum[c]! / (long * long) - aside[c]! / spread * (fromU - mid) - below[c]! / spread * (v - mid));
+      for (let c = 0; c < 3; c += 1) out[(toY * wide + toX) * 3 + c]! += share * (data[((fromY + v) * width + fromX + fromU) * 4 + c]! - between(means, (fromU + 0.5) / long * CELLS - 0.5, (v + 0.5) / long * CELLS - 0.5, c));
     }
   }
   return out;

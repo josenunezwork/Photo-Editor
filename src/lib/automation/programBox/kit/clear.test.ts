@@ -63,3 +63,13 @@ it('leaves it to the app where a line of the ground runs behind what was drawn',
   const table = (x: number, y: number): readonly number[] | null => (isIn(x, y, [30, 30, 270, 205]) ? [40, 60, 80] : y >= 110 && y < 116 ? [140, 134, 128] : null);
   expect(() => clearDrawn(ground(table), [[28, 28, 272, 28, 272, 207, 28, 207]])).toThrow(/imagine/u);
 });
+
+it('lays no block of a shade beside the place into it: letters on a round glaze leave only its light', () => {
+  // The light lies flat in the middle and falls off fast at the sides, as on a mug.
+  const light = (x: number): number => 230 - 30 * Math.abs((x - 150) / 78) ** 6, bare = (x: number, y: number): readonly number[] => { const one = light(x) + (x * 7 + y * 13) % 3 - 1; return [one, one, one]; };
+  const { data } = clear(ground((x, y) => (x > 118 && x < 182 && y > 80 && y < 160 && y % 16 < 9 && x % 10 < 6 ? [60, 60, 60] : bare(x, y))), [112, 74, 188, 166]), means: number[][] = [];
+  // Means of four by four, for grain is none of it.
+  for (let y = 80; y < 160; y += 4) means.push(Array.from({ length: 16 }, (_, n) => { let sum = 0; for (let v = 0; v < 4; v += 1) for (let u = 0; u < 4; u += 1) sum += data[((y + v) * WIDE + 118 + n * 4 + u) * 4]! / 16; return sum; }));
+  const steps = means.flatMap((row, j) => row.flatMap((one, i) => [Math.abs(one - (row[i + 1] ?? one)), Math.abs(one - (means[j + 1]?.[i] ?? one))]));
+  expect(Math.max(...steps)).toBeLessThan(1.15);
+});
