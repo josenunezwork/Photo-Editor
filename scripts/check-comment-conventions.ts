@@ -389,7 +389,6 @@ export function readChangesSinceBase(
  * width, a constructor the comment mirrors). New citations use a symbol name.
  */
 export const CITATION_BACKLOG: Readonly<Record<string, number>> = {
-  'scripts/check-bundle-budget.ts': 1,
   'scripts/provider-cassette-io.ts': 1,
   'scripts/smoke-hosted-deployment.ts': 1,
   'src/engine/blendReference.ts': 1,

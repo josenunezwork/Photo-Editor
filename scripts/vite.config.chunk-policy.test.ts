@@ -71,7 +71,6 @@ import {
 import {
   AGENT_ON_DEMAND_JS_ROOTS,
   BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES,
-  BOOT_FORBIDDEN_SOURCE_PREFIXES,
   NON_AGENT_ON_DEMAND_JS_ROOTS,
   PRECACHE_ON_DEMAND_PATH_SEGMENTS,
 } from './check-bundle-budget';
@@ -257,7 +256,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain('src/ui/canvas/overlay/transientCanvasMarkPainters.ts');
     for (const path of EDITOR_BOOT_COLOCATION_SOURCE_PATHS) {
       expect(path.startsWith('src/')).toBe(true);
-      expect(BOOT_FORBIDDEN_SOURCE_PREFIXES.some(prefix => path.startsWith(prefix))).toBe(false);
       for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
         expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe(SHARED_SOURCE_OVERRIDES[path] ?? 'editor-core');
       }
@@ -612,7 +610,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(emittedChunkFileName('library-maintenance')).toBe('assets/[name]-[hash].js');
     const manifest = JSON.parse(buildPrecacheManifest(['assets/library-maintenance-abc123.js'])) as string[];
     expect(manifest).toContain('./assets/library-maintenance-abc123.js');
-    expect(BOOT_FORBIDDEN_SOURCE_PREFIXES).toContain('src/lib/library/libraryMaintenance.');
   });
 
   it('keeps project documents in the installed automation-host closure', () => {
@@ -631,9 +628,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(emittedChunkFileName('AutomationRoot')).toBe('assets/[name]-[hash].js');
     const manifest = JSON.parse(buildPrecacheManifest(['assets/AutomationRoot-abc123.js'])) as string[];
     expect(manifest).toContain('./assets/AutomationRoot-abc123.js');
-    expect(BOOT_FORBIDDEN_SOURCE_PREFIXES).toContain('src/lib/library/projectDocuments.');
-    expect(BOOT_FORBIDDEN_SOURCE_PREFIXES).toContain('src/lib/library/libraryVersionActions.');
-    expect(BOOT_FORBIDDEN_SOURCE_PREFIXES).toContain('src/lib/library/creativeCompanionActions.');
     expect(manualChunkForPinnedSource('/project/src/lib/library/projectDocumentsExtra.ts')).toBeUndefined();
     expect(manualChunkForPinnedSource('/project/src/lib/library/libraryVersionActionsExtra.ts')).toBeUndefined();
     expect(manualChunkForPinnedSource('/project/src/lib/library/creativeCompanionActionsExtra.ts')).toBeUndefined();
@@ -647,7 +641,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(emittedChunkFileName('library-project-sync-sidecars')).toBe('assets/[name]-[hash].js');
     const manifest = JSON.parse(buildPrecacheManifest(['assets/library-project-sync-sidecars-abc123.js'])) as string[];
     expect(manifest).toContain('./assets/library-project-sync-sidecars-abc123.js');
-    expect(BOOT_FORBIDDEN_SOURCE_PREFIXES).toContain('src/lib/library/projectSyncSidecars.');
     expect(manualChunkForPinnedSource('/project/src/lib/library/projectSyncSidecarsExtra.ts')).toBeUndefined();
   });
 

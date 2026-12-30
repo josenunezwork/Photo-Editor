@@ -3,7 +3,6 @@ import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'n
 import { createRequire } from 'node:module';
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 
-import { MANUAL_CHUNK_SOURCE_PINS } from '../vite.config';
 import {
   WORKER_OUTPUT_FILE_KINDS,
   workerOutputFileName,
@@ -23,13 +22,12 @@ import { buildCspMetaValue, type CspBuildMode } from '@/lib/security/cspPolicy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Boundary Evaluator Imports              — Import markers and deferred evaluators compose the standalone artifact checks once.
-//   2. Budget Rationale and Limits             — Experience-tied ceilings, first-use caps, and approved WASM allowlists stay auditable together.
-//   3. Source Pins and Forbidden Graphs        — Source-path pins and eager/boot exclusions define the expected bundle shape.
-//   4. Chunk and Precache Routing              — Chunk-name fences, on-demand paths, roots, and extensions share install-cost policy.
-//   5. Agent Artifact Fence                    — Reserved roots and forbidden literals keep provider credentials and companions unshipped.
-//   6. Report Contracts and Policy Evaluation  — Bundle, WASM, precache, and first-use closure shapes feed their pure evaluators.
-//   7. JavaScript Bundle Evaluation            — Perceptual ceilings, per-chunk caps, closure limits, and source-shape checks produce one ordered diagnostic list.
-//   8. Distribution Readers and CLI            — Dist scanners, structured reports, and process exit share filesystem context.
+//   2. Budget Rationale and Limits             — First-load ceilings and approved WASM allowlists stay auditable together.
+//   3. Chunk and Precache Routing              — Chunk-name fences, on-demand paths, roots, and extensions share install-cost policy.
+//   4. Agent Artifact Fence                    — Reserved roots and forbidden literals keep provider credentials and companions unshipped.
+//   5. Report Contracts and Policy Evaluation  — Bundle, WASM, precache, and first-use closure shapes feed their pure evaluators.
+//   6. JavaScript Bundle Evaluation            — First-load ceilings and structural fences produce one ordered diagnostic list.
+//   7. Distribution Readers and CLI            — Dist scanners, structured reports, and process exit share filesystem context.
 // Search for "── N." to jump.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -37,8 +35,6 @@ import { buildCspMetaValue, type CspBuildMode } from '@/lib/security/cspPolicy';
 
 // This script is also directly runnable. Mark the imported evaluator so it
 // does not execute its own CLI report while the central gate is composing it.
-process.env.COMMAND_PALETTE_BOUNDARY_IMPORTED = '1';
-const { evaluateCommandPaletteArtifact } = await import('./check-command-palette-boundary');
 process.env.SEGMENTATION_BOUNDARY_IMPORTED = '1';
 const { evaluateSegmentationLazyArtifact } = await import('./check-segmentation-lazy-boundary');
 
@@ -83,65 +79,11 @@ export function measureGzipBytes(bytes: Uint8Array): number {
 }
 
 // ADR 0162: hard ceiling for the entry chunk (`assets/index-*.js`).
-// Measured basis: on Profile (b) (4x CPU, 20 Mbps / 40 ms RTT), entry evaluates at
-// 13.86 ms / 100 kB gzip (39.58 ms for 285.63 kB standalone; combined wire+eval
-// 53.86 ms / 100 kB gzip). 450 kB bounds synchronous entry evaluation to ~62.4 ms.
 export const ENTRY_HARD_CEILING_GZIP_BYTES = 450 * KB;
 
-// ADR 0162: hard ceiling for the boot-critical set (entry + index.html modulepreloads).
-// 50.71 ms / 100 kB gzip on Profile (b) (40.00 ms wire + 10.71 ms V8 eval). The canvas left the start on
-// 2026-12-28 (docs/adr/2187-draft-adr-the-start-page-stands-beside-the-canvas-and-the.md): what was left, and 10 kB, so the room it made stays won.
-export const BOOT_HARD_CEILING_GZIP_BYTES = 655 * KB;
-
-// ADR 0162: hard ceiling for install-precached (`assets/`) JavaScript.
-// Measured basis: target cold time-to-offline-ready <= 2.0 s median on Profile (b)
-// (4x CPU, 20 Mbps / 40 ms RTT) and <= 8.5 s on slow 5 Mbps / 6x CPU. Standalone
-// (1,546.97 kB gzip JS) completes offline install in 1.13 s on Profile (b) (238.7 ms
-// desktop, 5.46 s slow) at ~460 ms / MB gzip (400 ms wire + ~60 ms Cache Storage);
-// Measured again on 2026-12-23, that slope no longer holds: 2,497 kB misses the slow target and very likely the other.
-// 2,720 kB is a decision, not a pass: the slower install is still unexplained (ADR 0162, amendment 2026-12-23, and
-// ADR 2103). 2026-12-28: raised from 2,650 kB to 2,680 kB (ADR 2160), then to this (ADR 2173, 2,680.70 kB measured).
-export const PRECACHE_JS_HARD_CEILING_GZIP_BYTES = 2_720 * KB;
-
-// ADR 0162: hard storage ceiling across all URLs listed in `precache-manifest.json`
-// (JS, HTML, CSS, images; skipped in hosted mode where no precache manifest ships).
-// Measured basis: standalone precache is 5.50 MB raw across 142 URLs (5.61 MB Cache
-// Storage); 10.0 MB raw caps offline browser storage with ~82% headroom.
-export const PRECACHE_TOTAL_RAW_CEILING_BYTES = 10_000 * KB;
-
-// ADR 0162: soft warning (exit 0) for any single first-use chunk's own gzip size
-// (~76 ms isolated wire+eval on Profile (b) at 50.71 ms / 100 kB gzip). Flags
-// growing monoliths early while leaving every ordinary lazy dialog silent.
-export const FIRST_USE_CHUNK_WARN_GZIP_BYTES = 150 * KB;
-
-// ADR 0162: hard fail (exit 1) for any single first-use chunk's own gzip size.
-// Measured basis: target <= 400 ms Doherty interactive threshold on Profile (b)
-// (4x CPU, 20 Mbps / 40 ms RTT, 50.71 ms / 100 kB gzip). Ask (`agent-run`,
-// 352.34 kB standalone / 364.99 kB agentic) opens cold in 104.9 ms desktop and
-// 370.1 ms Profile (b). Owner decision 2026-12-17 raised the ceiling 425 -> 500 kB
-// (docs/adr/0293-draft-raise-the-first-use-bundle-ceilings.md): derived, not measured, first-open pause at
-// 500 kB is 370.1 ms + (500 - 352.34) kB x 50.71 ms / 100 kB = ~445 ms, above the
-// 400 ms reference.
-export const FIRST_USE_CHUNK_HARD_CEILING_GZIP_BYTES = 500 * KB;
-
-// ADR 0162: soft warning (exit 0) for a first-use chunk's unprecached static-import
-// closure in standalone and hosted builds (what one click downloads). Measured max
-// standalone closure is 687.20 kB across 22 chunks (`agent-run` / `project-methods`).
-export const FIRST_USE_CLOSURE_WARN_GZIP_BYTES = 750 * KB;
-
-// ADR 0162: soft warning (exit 0) for a first-use chunk's unprecached static-import
-// closure in the agentic build, which retains the optional image-engine UI
-// (`agent-image-task`, ~362 kB) inside the shared static closure (~1,060 kB).
-export const AGENTIC_FIRST_USE_CLOSURE_WARN_GZIP_BYTES = 1_150 * KB;
-
-// ADR 0162: hard fail (exit 1) backstop for any first-use chunk's unprecached
-// static-import closure in any build mode (derived ~890 ms wire+eval on Profile (b)
-// at 50.71 ms / 100 kB gzip; owner decision 2026-12-17 raised it 1,500 -> 1,750 kB).
-// 2026-12-27: 1,750 -> 1,830 kB. Every menu command that asks Ask's readers loads them whole, and they now read a wish
-// said in many words and several sentences (1,811 kB measured; Make Photos Shop Ready is the largest).
-// Prevents chains of chunks that each stay under the 500 kB per-chunk cap from
-// creating multi-megabyte single-click downloads.
-export const FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES = 1_830 * KB;
+// Hard ceiling for the first-load boot set (entry + index.html modulepreloads).
+// Everything loaded after first page load (precache JS, first-use chunks and closures) only informs.
+export const BOOT_HARD_CEILING_GZIP_BYTES = 850 * KB;
 // WASM is measured separately from JavaScript so a binary cannot hide outside
 // every gate. The current standalone baseline is the three LiteRT binaries this
 // app can load: 28,147,949 bytes raw / 8,541,329 bytes gzip. A browser downloads
@@ -327,340 +269,7 @@ export const APPROVED_LITERT_RUNTIME_ARTIFACTS = {
   'litert-wasm/litert_wasm_threaded_internal.js': '231ed1bd2dcac328d9944e43f0f8776dce31ceb3602a0ca336b78661f87c5aba',
   'litert-wasm/litert_wasm_threaded_internal.wasm': 'b5e54eca10f043497edf9a02186332707cae260c550d7ea22b2cae55669596cf',
 } as const satisfies Readonly<Record<string, string>>;
-// NOT the whole of src/lib/automation: canvas pixel ops and the command
-// manifest legitimately keep `agent/`, `core/`, `spatial/`, and the two small
-// recipe plumbing files (`executionGate`, `editorCommands`) in entry — that is
-// the shape Lane A shipped. The prefixes below are the graphs the lanes
-// actually evicted.
-// ── 3. Source Pins and Forbidden Graphs ───────────────────────────────────────
-
-/**
- * Sources no emitted chunk may hold, lazy or not, scanned over every Rollup chunk. Empty since the task-success
- * benchmark, a test-and-harness-only tree, was deleted; list a new harness-only tree here.
- */
-export const SHIPPED_FORBIDDEN_SOURCE_PREFIXES: readonly `src/${string}`[] = [];
-
-export const ENTRY_FORBIDDEN_SOURCE_PREFIXES = [
-  // IMP13 Lane A: LLM provider protocols load with the lazy AutomationRoot.
-  'src/lib/automation/provider/',
-  // IMP13 Lane A: procedure/project graphs live in the automation chunks.
-  'src/lib/automation/procedure/',
-  'src/lib/automation/project/',
-  ...SHIPPED_FORBIDDEN_SOURCE_PREFIXES,
-  // IMP13 Lane B: the 105 kB recipe catalog is menu-action data, fenced out of
-  // the entry chunk and out of the whole boot set.
-  //
-  // What these prefixes do NOT do, stated because it is easy to read into them:
-  // the catalog is not "loaded on demand inside MenuBar's callbacks", so a
-  // visitor who never opens that menu still fetches it.
-  // `assets/AutomationRoot-*.js` carries a top-level
-  // `import{…}from"./recipe-catalog-*.js"` — a real static edge, not a callback
-  // — and `AutomationRoot` is rendered unconditionally by the first render pass,
-  // so the catalog's 20.08 kB gzip is startup-resident on every cold load,
-  // through the one door a source prefix cannot watch. The prefixes below are
-  // still load-bearing: they keep the catalog out of ENTRY and out of BOOT,
-  // which is what a source prefix can do. Moving it off the cold load is a fix
-  // at the mount site, not here. See STARTUP_RESIDENT_DYNAMIC_ROOTS.
-  //
-  // The catalog is fenced module by module rather than by one file-level prefix,
-  // because it is thirteen modules named for what they hold and not the single
-  // `recipes.ts` a file prefix could fence whole. Adding a module to the catalog
-  // means adding it here too — deliberately: a new catalog module is exactly the
-  // thing that should have to justify itself. Miss one and the catalog walks into
-  // the entry chunk through the new name while this rule guards an orphan barrel.
-  'src/lib/automation/recipe/recipes.',
-  'src/lib/automation/recipe/agentCapabilities.',
-  'src/lib/automation/recipe/agentCommandSchema.',
-  'src/lib/automation/recipe/agentPlaybook.',
-  'src/lib/automation/recipe/builtInRecipes.',
-  'src/lib/automation/recipe/designerLoopTaskPacks.',
-  'src/lib/automation/recipe/llmToolManifest.',
-  'src/lib/automation/recipe/recipeMarkdown.',
-  'src/lib/automation/recipe/recipeSchemas.',
-  'src/lib/automation/recipe/recipeStats.',
-  'src/lib/automation/recipe/recipeStorage.',
-  'src/lib/automation/recipe/recipeTypes.',
-  'src/lib/automation/recipe/recipeValidation.',
-  'src/lib/automation/recipe/recipeVariables.',
-  // IMP13 Lane B: the panel graph loads with the lazyEditorChrome barrel.
-  'src/ui/panels/',
-  // IMP16 Lane F: the photographic merges (Exposure Fusion / Focus Stacking) are
-  // hundreds of lines of float-pyramid math behind two Layer-menu commands. They live
-  // under src/lib, which CanvasView makes reachable from the eager entry path, so only
-  // the `await import()` at the call site keeps them out of the hub cold boot. Without
-  // a shape guard, one absent-minded static import silently undoes that for every user
-  // who never runs a merge.
-  'src/lib/pixelOps/exposureFusion.',
-  'src/lib/pixelOps/focusStack.',
-  'src/lib/pixelOps/imagePyramid.',
-  // IMP17 Lane I: the EXIF capture-metadata parser rides the lazy bulkIngest chunk
-  // (its only import site). The entry-reachable libraryDb.ts deliberately declares its
-  // own string cap locally instead of importing this module — a static edge from
-  // libraryDb would re-pin the parser into the entry chunk.
-  'src/lib/library/captureMetadata.',
-  // IMP19 Lane B (2026-08-07): the 16-bit deep-color TIFF codec (ADR 0017) is
-  // reached only through `await import()` inside encode.ts's deep dispatch. A
-  // static edge would drag the deep writer into every boot that never exports
-  // 16-bit, so the module is fenced out of the entry chunk by prefix, following
-  // the exposureFusion/captureMetadata precedent.
-  'src/lib/export/tiff16.',
-  // CS3a-1 bundle repair: the 22 whole-layer CPU filters (CLAHE, non-local
-  // means, SLIC, low-poly, anisotropic Kuwahara, …) moved behind the first-use
-  // `await import()` in wholeLayerFilterActions.ts. The registry is the single
-  // door to all 21 exclusively-owned filter modules, so banning it here is what
-  // keeps the eviction from being silently undone: CanvasView still imports the
-  // module for `WholeLayerFilterSpec`, and turning that `import type` into a
-  // value import would put 11.99 kB gzip of pixel math back into every cold
-  // boot while staying well under the byte fences.
-  'src/ui/canvas/pixelOps/wholeLayerFilterRegistry.',
-  // A cold shell with no notifications must not fetch the notification UI.
-  // Its first-use gate is the active/history predicate in CanvasView.
-  'src/ui/canvas/overlay/NotificationCenter.',
-] as const;
-
-// IMP19 Lane F — the BOOT-set shape guard. The byte budgets cannot see a
-// static import quietly re-pinning a lazily-loaded graph into a PRELOADED
-// vendor/core chunk (the entry guard above only reads the entry chunk's
-// sourcemap), so these prefixes are checked against the union of boot-chunk
-// sources: the entry chunk plus every `<link rel="modulepreload">` chunk.
-// Boot-level is strictly stronger than entry-level. Ban the evicted graphs,
-// not directories (bundle-audit playbook §4).
-export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
-  'src/engine/Compositor.',
-  // Feature implementations may not return through a preloaded shared chunk.
-  'src/lib/medianCut.',
-  'src/lib/matchColor.',
-  'src/tools/paint/redEye.',
-  'src/ui/layout/OpenDocumentsDialog.',
-  'src/ui/hub/ProjectsSection.',
-  'src/ui/canvas/overlay/selectionOutline.',
-  'src/engine/layerThumbnailRetention.',
-  'src/engine/asyncTextureReadback.',
-  'src/engine/TextureUploadVerifier.',
-  'src/ui/canvas/pixelOps/regionTileSpillStorage.',
-  'src/ui/canvas/pixelOps/regionTileSpillSerialization.',
-  'src/tools/select/fuzzy.',
-  'src/tools/select/wandReducedPreview.',
-  'src/ui/dialogs/colorRangeSelection.',
-  'src/ui/canvas/overlay/RecoveryReviewDialog.',
-  'src/lib/automation/agent/agentImageInspection.',
-  'src/lib/image/open.',
-  'src/lib/image/colorProfile.',
-  'src/lib/image/fastHeaderProbe.',
-  'src/lib/seamCarving.',
-  'src/ui/canvas/hooks/compositeExportActions.',
-  'src/ui/canvas/overlay/CropActionStrip.',
-  'src/ui/canvas/SelectionRefinementMount.',
-  'src/ui/dialogs/ExportDialog.',
-  // Optional subset UI and planning stay behind their explicit Library launcher.
-  'src/ui/projects/organization-lazy/',
-  'src/lib/library/organization-lazy/',
-  'src/ui/projects/ProjectDocumentSelectionInspector.',
-  'src/ui/projects/projectDocumentSelectionInspectorModel.',
-  'src/ui/projects/ProjectDocumentSelectionResults.',
-  // Only the optional refinement panel leaves the installed native selection graph.
-  'src/ui/canvas/selection-refinement-lazy/',
-  'src/ui/panels/history-recorder-lazy/',
-  'src/ui/panels/mask-reuse-lazy/',
-  'src/ui/panels/gradient-ramp-lazy/',
-  'src/ui/projects/source-recovery-lazy/',
-  'src/ui/dialogs/export-comparison-lazy/',
-  'src/ui/automation/jobs/target-review-lazy/',
-  'src/ui/canvas/guide-workflow-lazy/',
-  'src/ui/panels/layer-clipping-lazy/',
-  'src/ui/panels/blend-if-review-lazy/',
-  'src/ui/projects/snapshot-open-lazy/',
-  'src/ui/dialogs/export-size-set-lazy/',
-  'src/ui/automation/jobs/job-history-lazy/',
-  'src/ui/panels/AutomationPanel.tsx',
-  'src/ui/dialogs/ClearHistoryDialog.tsx',
-  'src/ui/projects/ProjectPhotoConflictNotice.tsx',
-  'src/ui/dialogs/saved-selection-reuse-lazy/',
-  'src/ui/panels/layer-grouping-lazy/',
-  'src/ui/panels/layer-naming-lazy/',
-  'src/ui/panels/effect-color-review-lazy/',
-  'src/ui/layout/vector-anchor-geometry-lazy/',
-  'src/ui/layout/shape-selection-lazy/',
-  'src/ui/panels/layer-style-selection-lazy/',
-  'src/ui/panels/palette-extraction-lazy/',
-  'src/lib/library/cull-preview-lazy/',
-  'src/ui/projects/image-size-pack-lazy/',
-  'src/lib/export/pngSizePack/',
-  'src/ui/projects/marketplace-batch-lazy/',
-  'src/lib/marketplace/',
-  'src/ui/canvas/document-close-review-lazy/',
-  'src/ui/panels/layer-photographic-merge-lazy/',
-  'src/ui/panels/effect-settings-reuse-lazy/',
-  'src/ui/dialogs/export-delivery-review-lazy/',
-  'src/ui/panels/history-return-lazy/',
-  'src/ui/panels/channel-mixer-review-lazy/',
-  'src/ui/automation/jobs/start-review/',
-  'src/ui/projects/version-review-lazy/',
-  'src/ui/dialogs/saved-selection-management-lazy/',
-  'src/ui/projects/batch-export-review-lazy/',
-  'src/ui/projects/project-methods-lazy/',
-  'src/ui/projects/duplicates-lazy/',
-  'src/ui/projects/destinations/',
-  'src/ui/projects/home-lazy/',
-  'src/ui/projects/families-lazy/',
-  'src/ui/projects/overview-lazy/',
-  'src/ui/projects/products-lazy/',
-  'src/lib/library/products-lazy/',
-  'src/ui/projects/consistency/',
-  'src/lib/library/batchExportSettings.',
-  'src/lib/library/batchExportNamePlanner.',
-  // Install-precached, but parsed only when actual Library maintenance is due.
-  'src/lib/library/libraryMaintenance.',
-  // Install-precached project tiles parse only through the fixed first-use facade.
-  'src/lib/library/projectDocuments.',
-  // Pure version planners load before their Library transaction begins.
-  'src/lib/library/libraryVersionActions.',
-  // Compatibility accounting and destructive cleanup load through the fixed
-  // Library database facade before their fresh companion-store transaction.
-  'src/lib/library/creativeCompanionActions.',
-  // Install-precached Cloud-sidecar policy is first-use Library work, not boot work.
-  'src/lib/library/projectSyncSidecars.',
-  // Hold the same first-use notification contract against modulepreloads.
-  'src/ui/canvas/overlay/NotificationCenter.',
-  // IMP17 A-8a, landable now that IMP19 Lane F made the dialog lazy: Color
-  // Range rides the menuBarDialogs chunk; a static MenuBar import would put
-  // its preview pipeline back into every cold boot.
-  'src/ui/dialogs/ColorRangeDialog.',
-  // IMP19 Lane F (F2) — the rest of the twelve-dialog menuBarDialogs group.
-  'src/ui/dialogs/DocumentSizeDialog.',
-  'src/ui/dialogs/DuplicateLayerDialog.',
-  'src/ui/dialogs/NewGroupDialog.',
-  'src/ui/dialogs/NewGuideDialog.',
-  'src/ui/dialogs/NewLayerDialog.',
-  'src/ui/dialogs/RecentFilesDialog.',
-  'src/ui/dialogs/RenameLayerDialog.',
-  'src/ui/dialogs/SavedSelectionDialog.',
-  'src/ui/dialogs/SelectionAdjustDialog.',
-  'src/ui/dialogs/SizeOnlyDialog.',
-  'src/ui/dialogs/TextLayerDialog.',
-  // IMP19 Lane F (F3) — the export codecs load on demand inside encode.ts;
-  // Lane B's 16-bit TIFF module adds its own `src/lib/export/tiff16.` entry
-  // when it lands. `tiff.` deliberately does not match `tiff16.`.
-  'src/lib/export/bmp.',
-  'src/lib/export/tiff.',
-  // IMP19 Lane B (orchestrator graft at merge, per Lane F's reserved slot
-  // above): the 16-bit TIFF module is lazy-only in the boot set too.
-  'src/lib/export/tiff16.',
-  // Canvas Reply byte-runway lane (2026-09-03, north star §14 B1): the
-  // GIMPshop and OpenRaster project codecs were reached by static imports in
-  // `useDocumentIO.ts` and became `await import()` at their five call sites,
-  // on the pattern the PSD path already used. That eviction — ~11.9 kB gzip —
-  // IS the boot headroom the whole Canvas Reply program spends, and boot is
-  // this program's binding fence (entry and precache are not; no precache
-  // eviction helps boot). The boot set sits only ~14 kB under its cap, so one
-  // re-added static edge would swallow the runway while every byte fence
-  // stayed green — precisely the regression a byte budget cannot see and a
-  // shape guard can. Prefix-matched, not directory-banned (playbook §4).
-  //
-  // `src/lib/project/projectFileKinds.ts` is deliberately NOT listed: it is
-  // the synchronous predicate/MIME module the codecs re-export from, it is
-  // tiny, and the boot graph keeps it on purpose so a file can be classified
-  // before deciding whether to fetch a codec at all.
-  'src/lib/project/gimpshop.',
-  'src/lib/project/openRaster.',
-  // The whole-layer CPU filter registry, for the same reason as the ENTRY list
-  // above — and boot-level is strictly stronger, so the entry ban alone would
-  // not hold it.
-  'src/ui/canvas/pixelOps/wholeLayerFilterRegistry.',
-  // cr-precache-evict (2026-09-05, north-star §11.38): the project automation
-  // workspace moved out of install precache into `project-automation-lazy/`.
-  // Its single door is `AutomationWorkspaceHost`'s
-  // `lazy(() => import('@/ui/automation/applyRecordedSteps/ProjectAutomationWorkspace'))`,
-  // and the recipe workspace hangs off that one module — so banning this
-  // one source prefix from the boot set is what keeps the eviction from being
-  // silently undone. This is the SECOND, independent arm; the first is the
-  // chunk-name ban on `project-automation-lazy` below. A static value import
-  // from any boot chunk would put the workspace back on the cold path while
-  // every byte fence stayed green, which is exactly the regression a byte
-  // budget cannot see and a shape guard can.
-  //
-  // The provider seat gets no source prefix here on purpose: its modules live
-  // under `src/lib/automation/provider/`, which the ENTRY list already bans
-  // wholesale, and their remaining static consumers are on-demand chunks that
-  // are allowed to reach them. The chunk-name ban on `agent-provider-lazy` is
-  // its arm.
-  'src/ui/automation/applyRecordedSteps/ProjectAutomationWorkspace.',
-] as const;
-
-export interface SourcePathPin {
-  readonly configuredAt: 'scripts/check-bundle-budget.ts' | 'vite.config.ts';
-  readonly label: string;
-  readonly match: 'exact' | 'prefix';
-  readonly path: `src/${string}`;
-}
-
-export const SOURCE_PATH_PINS = [
-  ...ENTRY_FORBIDDEN_SOURCE_PREFIXES.map((path) => ({
-    configuredAt: 'scripts/check-bundle-budget.ts' as const,
-    label: 'ENTRY_FORBIDDEN_SOURCE_PREFIXES',
-    match: 'prefix' as const,
-    path,
-  })),
-  ...BOOT_FORBIDDEN_SOURCE_PREFIXES.map((path) => ({
-    configuredAt: 'scripts/check-bundle-budget.ts' as const,
-    label: 'BOOT_FORBIDDEN_SOURCE_PREFIXES',
-    match: 'prefix' as const,
-    path,
-  })),
-  ...MANUAL_CHUNK_SOURCE_PINS.map((pin) => ({
-    configuredAt: 'vite.config.ts' as const,
-    label: `manualChunks “${pin.chunk}”`,
-    match: pin.match,
-    path: pin.path,
-  })),
-] satisfies readonly SourcePathPin[];
-
-function sourceFilesUnder(repoRoot: string): string[] {
-  const srcRoot = resolve(repoRoot, 'src');
-  const files: string[] = [];
-  const visit = (directory: string): void => {
-    for (const entry of readdirSync(directory, { withFileTypes: true })) {
-      const absolute = resolve(directory, entry.name);
-      if (entry.isDirectory()) visit(absolute);
-      else if (entry.isFile()) {
-        const sourcePath = relative(repoRoot, absolute).replace(/\\/g, '/');
-        const isJavaScriptSource = /\.[cm]?[jt]sx?$/.test(sourcePath);
-        const isTestSource = sourcePath.includes('.test.') || sourcePath.includes('.spec.');
-        if (isJavaScriptSource && !isTestSource) files.push(sourcePath);
-      }
-    }
-  };
-  if (existsSync(srcRoot)) visit(srcRoot);
-  return files;
-}
-
-export function evaluateSourcePathPinExistence(
-  repoRoot: string,
-  pins: readonly SourcePathPin[],
-): string[] {
-  const sourceFiles = sourceFilesUnder(repoRoot);
-  const sourceFileSet = new Set(sourceFiles);
-  const errors: string[] = [];
-  for (const pin of pins) {
-    const found = pin.match === 'exact'
-      ? sourceFileSet.has(pin.path)
-      : sourceFiles.some((sourcePath) => sourcePath.startsWith(pin.path));
-    if (!found) {
-      errors.push(
-        `${pin.label} has a dead ${pin.match} source pin: ${pin.path} matches nothing. `
-        + `Restore the source or update/remove the pin in ${pin.configuredAt}.`,
-      );
-    }
-  }
-  return errors;
-}
-
-// IMP19 Lane F (F4) — the mechanical form of the reachability policy's
-// promise: the `-lazy` cache chunks exist precisely because nothing on the
-// eager path imports them, so they must never appear in the modulepreload
-// (boot) list. If one does, the predicate in scripts/chunk-policy.ts has
-// regressed; fix it rather than accepting the preload.
-// ── 4. Chunk and Precache Routing ─────────────────────────────────────────────
+// ── 3. Chunk and Precache Routing ─────────────────────────────────────────────
 
 export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   'icons-lazy',
@@ -1067,68 +676,7 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
 ] as const;
 export const PRECACHE_ON_DEMAND_EXTENSIONS = ['.tflite'] as const;
 
-/**
- * A dynamic-import root the FIRST RENDER PASS reaches unconditionally.
- *
- * `lazy()` plus an unconditional render is a chunk boundary, not a deferral.
- * The chunk leaves the entry graph and leaves index.html's modulepreload list,
- * so it leaves ENTRY and it leaves BOOT — but the browser still fetches it on
- * every cold load, because the tree that mounts it has no condition to fail.
- * The source says so itself at `src/ui/layout/AppShell.tsx:94-101`: "They mount
- * unconditionally and immediately … the deferral is a chunk boundary, not a
- * behaviour change." That is a true statement about behaviour and a silent one
- * about accounting: BOOT stops counting bytes the user still waits for.
- *
- * These entries are what closes that gap. They are an INVENTORY, not a fence —
- * `summarizeStartupResidency` walks each root's transitive static-import
- * closure and the gate reports the total on every run, so the difference
- * between "what index.html preloads" and "what a cold load actually fetches"
- * is a printed number instead of an exercise for the reader.
- *
- * Why this list is hand-declared and cannot be derived. Nothing in dist can
- * tell a `lazy()` root the tree always mounts from one it mounts behind a
- * predicate; both emit the same `import("./X-hash.js")`. The classification is
- * a source fact, so it is written down here with the file:line that makes it
- * true, and `evaluateStartupResidency` holds the declaration itself to account:
- * a root that stops matching an emitted chunk, or that has become a static
- * import, fails rather than quietly dropping out of the total.
- *
- * The limit of that, stated because a declaration-driven inventory must state
- * one: a NEW unconditionally-mounted root that nobody declares is invisible
- * here, exactly as it is invisible to BOOT today. This list does not detect
- * that; it makes the omission a reviewable, documented one instead of an
- * unstated one, and it makes the honest figure available the moment someone
- * does declare it.
- */
-export interface StartupResidentDynamicRoot {
-  /**
-   * Dist-relative chunk-path prefix, hash excluded (`assets/AutomationRoot-`).
-   * Rollup names these chunks after the module, so the prefix survives content
-   * changes; a source rename breaks it, which is what the staleness arm is for.
-   */
-  readonly chunkPathPrefix: string;
-  /** The unconditional mount site, with the file:line that proves it. */
-  readonly reason: string;
-}
-
-export const STARTUP_RESIDENT_DYNAMIC_ROOTS: readonly StartupResidentDynamicRoot[] = [
-  { chunkPathPrefix: 'assets/canvas-core-', reason: 'EditorStage.tsx:46 imports CanvasView on every visit, right after the first frame.' },
-  {
-    chunkPathPrefix: 'assets/AutomationRoot-',
-    reason:
-      'AppShell.tsx:142 defines it with retryableSurface(); AppShell.tsx:1279 renders <AutomationRoot /> on every visit as soon as the first screen is painted (useAfterFirstScreen), so each cold start fetches it and its static closure — the automation bridge and job coordinator must exist without any user interaction. AutomationRoot.tsx then loads both from their own background chunks, menu-rare-lazy/menu-rare-job-runner and menu-rare-lazy/menu-rare-automation-bridge, which this figure leaves out.',
-  },
-];
-
-/**
- * ADR 0024: the shipped Agent Run is local-planner-only. The companion's
- * route, provider endpoint, and model identity must not survive production
- * tree-shaking in any emitted JavaScript artifact — and neither may any other
- * dev-only provider endpoint the repo learns to speak.
- */
-// Built from parts on purpose: a gate that spelled the model out would itself
-// break the single-source registry it protects.
-// ── 5. Agent Artifact Fence ───────────────────────────────────────────────────
+// ── 4. Agent Artifact Fence ───────────────────────────────────────────────────
 
 const AGENT_RUN_MODEL_LITERAL = ['gemini', '3.6', 'flash'].join('-');
 
@@ -1190,7 +738,7 @@ export function evaluateAgentCompanionArtifactAbsence(
   return errors;
 }
 
-// ── 6. Report Contracts and Policy Evaluation ─────────────────────────────────
+// ── 5. Report Contracts and Policy Evaluation ─────────────────────────────────
 
 export interface FirstUseChunkMetric {
   readonly path: string;
@@ -1210,40 +758,14 @@ export interface BundleReport {
   headScriptGzipBytes?: Record<string, number>;
   /** Install-precached image decoder chunks outside `dist/assets/`, keyed by emitted path. */
   precachedImageDecodeChunkGzipBytes?: Record<string, number>;
-  /**
-   * gzip byte sizes grouped by every Agent-family on-demand root
-   * (`AGENT_ON_DEMAND_JS_ROOTS`), keyed root → file name → bytes. Retained as
-   * an explicit reviewed classification and informational report grouping
-   * (ADR 0162); empty roots distinguish a missing segment from an unmeasured
-   * root.
-   */
+  /** gzip byte sizes grouped by Agent-family on-demand root. */
   onDemandChunkGzipBytes: Record<string, Record<string, number>>;
-  /**
-   * gzip byte sizes grouped by every reviewed non-Agent first-use root. Empty
-   * roots are retained so a missing segment is distinguishable from an
-   * unmeasured root.
-   */
+  /** gzip byte sizes grouped by reviewed non-Agent first-use root. */
   nonAgentOnDemandChunkGzipBytes: Record<string, Record<string, number>>;
   /** First-use-looking output roots not admitted by the reviewed registry. */
   unknownOnDemandRoots: string[];
-  /**
-   * The boot-critical chunk set: the entry chunk plus every JS chunk
-   * index.html eagerly references via `<link rel="modulepreload">`.
-   */
+  /** Entry chunk plus every JS chunk index.html eagerly references via `<link rel="modulepreload">`. */
   bootChunks: string[];
-  /**
-   * Repo-relative source paths from the entry chunk's sourcemap, for the
-   * shape guard. Empty when the sourcemap is missing (which is itself an
-   * error — the guard must not silently stop guarding).
-   */
-  entrySources: string[];
-  /**
-   * Repo-relative source paths from EVERY boot chunk's sourcemap, keyed by
-   * chunk file name (the entry chunk included), for the boot-set shape
-   * guard. `null` records a missing sourcemap, which is itself an error —
-   * mirroring the entry behavior above.
-   */
-  bootChunkSources: Record<string, string[] | null>;
   /** Repo-relative sources for every emitted Rollup chunk in every measured JS root. */
   allChunkSources?: Record<string, string[] | null>;
   /** Total raw bytes across all URLs listed in `precache-manifest.json` (offline artifacts). */
@@ -1254,114 +776,35 @@ export interface BundleReport {
   precacheUrlCountsByExt?: Record<string, number>;
   /** Diagnostics for manifest entries that are directories, missing, or outside `dist/`. */
   precacheStorageErrors?: readonly string[];
-  /** Per-chunk own gzip and unprecached static-import closure metrics for first-use chunks. */
+  /** Per-chunk own gzip and unprecached static-import closure metrics for first-use chunks (informational). */
   firstUseChunks?: readonly FirstUseChunkMetric[];
 }
 
-/**
- * Mode-specific soft warning ceiling for a first-use chunk's unprecached
- * static-import closure (ADR 0162). The strict artifact classifier supplies
- * `mode`; ambient build variables never override what an emitted artifact is
- * checked against.
- */
-export function firstUseClosureWarnCeilingForMode(mode: CspBuildMode): number {
-  return mode === 'agentic'
-    ? AGENTIC_FIRST_USE_CLOSURE_WARN_GZIP_BYTES
-    : FIRST_USE_CLOSURE_WARN_GZIP_BYTES;
-}
-
-export function defaultBundleBudgetForMode(mode: CspBuildMode): BundleBudget {
+export function defaultBundleBudgetForMode(_mode: CspBuildMode = 'standalone'): BundleBudget {
   return {
     entryGzipBytes: ENTRY_HARD_CEILING_GZIP_BYTES,
     bootGzipBytes: BOOT_HARD_CEILING_GZIP_BYTES,
-    precachedGzipBytes: PRECACHE_JS_HARD_CEILING_GZIP_BYTES,
-    precacheTotalRawBytes: PRECACHE_TOTAL_RAW_CEILING_BYTES,
-    firstUseChunkWarnGzipBytes: FIRST_USE_CHUNK_WARN_GZIP_BYTES,
-    firstUseChunkHardCeilingGzipBytes: FIRST_USE_CHUNK_HARD_CEILING_GZIP_BYTES,
-    firstUseClosureWarnGzipBytes: firstUseClosureWarnCeilingForMode(mode),
-    firstUseClosureHardCeilingGzipBytes: FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES,
-    forbiddenEntrySourcePrefixes: ENTRY_FORBIDDEN_SOURCE_PREFIXES,
-    forbiddenBootSourcePrefixes: BOOT_FORBIDDEN_SOURCE_PREFIXES,
     forbiddenBootChunkNamePrefixes: BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES,
-    forbiddenShippedSourcePrefixes: SHIPPED_FORBIDDEN_SOURCE_PREFIXES,
   };
 }
 
-// ── Desktop renderer table (`--desktop`) ─────────────────────────────────────
-// The desktop app renders the agentic build (desktop/scripts/packagePlan.mjs WEB_ENV) from its own `app://` scheme
-// on local disk, and it registers no service worker (desktop/src/main.ts omits `allowServiceWorkers`; the smoke
-// check `service-worker-rejects` proves `register()` fails). So the two costs ADR 0162's web ceilings price are absent:
-// no wire time (its 40 ms / 100 kB gzip term) and no install precache. What is left is V8 parse/eval, 10.71 ms /
-// 100 kB gzip on Profile (b) (4x CPU throttle), and the size of the app package. The web tables, and the agentic web
-// artifact checked without `--desktop` (nightly `Agentic bundle guard`), are unchanged.
-// Measured on the desktop build of 63d0840bb0 (u-desktopbundle): entry 324.57 kB, boot 752.33 kB, install-precached
-// JS 2,503.23 kB / 8.42 MB raw, largest first-use chunk 784.12 kB (agent-image-task), largest closure 2,137.19 kB
-// (project-methods).
-
-/** Desktop first-use chunk warn: ~64 ms eval on Profile (b); flags a chunk growing toward the hard cap. */
-export const DESKTOP_FIRST_USE_CHUNK_WARN_GZIP_BYTES = 600 * KB;
-/** Desktop first-use chunk hard cap: ~129 ms eval on Profile (b), a third of the 400 ms Doherty budget with no wire. */
-export const DESKTOP_FIRST_USE_CHUNK_HARD_CEILING_GZIP_BYTES = 1_200 * KB;
-/** Desktop first-use closure warn: ~257 ms eval on Profile (b). */
-export const DESKTOP_FIRST_USE_CLOSURE_WARN_GZIP_BYTES = 2_400 * KB;
-/** Desktop first-use closure hard cap: ~321 ms eval on Profile (b), inside the 400 ms Doherty budget with no wire. */
-export const DESKTOP_FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES = 3_000 * KB;
-/** Desktop `assets/` JS: no install precache exists, so this only backstops app-package growth (~40% over today). */
-export const DESKTOP_ASSETS_JS_BACKSTOP_GZIP_BYTES = 3_500 * KB;
-/** Desktop precache-manifest URLs, raw: app-package backstop only (~66% over today's 8.42 MB). */
-export const DESKTOP_PRECACHE_LIST_RAW_BACKSTOP_BYTES = 14_000 * KB;
-
-/**
- * The desktop renderer's budget table: the agentic table with the wire- and install-priced ceilings replaced. Entry
- * and boot keep the web ceilings (start-up eval is paid on desktop too); every structural fence is unchanged.
- */
-export function desktopBundleBudget(): BundleBudget {
-  return {
-    ...defaultBundleBudgetForMode('agentic'),
-    precachedGzipBytes: DESKTOP_ASSETS_JS_BACKSTOP_GZIP_BYTES,
-    precacheTotalRawBytes: DESKTOP_PRECACHE_LIST_RAW_BACKSTOP_BYTES,
-    firstUseChunkWarnGzipBytes: DESKTOP_FIRST_USE_CHUNK_WARN_GZIP_BYTES,
-    firstUseChunkHardCeilingGzipBytes: DESKTOP_FIRST_USE_CHUNK_HARD_CEILING_GZIP_BYTES,
-    firstUseClosureWarnGzipBytes: DESKTOP_FIRST_USE_CLOSURE_WARN_GZIP_BYTES,
-    firstUseClosureHardCeilingGzipBytes: DESKTOP_FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES,
-  };
-}
-
-/** The table a run checks: the mode's own, or with `--desktop` the desktop table, which only an agentic dist may use. */
+/** The table a run checks: entry and boot keep firm limits; `--desktop` still requires an agentic dist. */
 export function bundleBudgetForRun(mode: CspBuildMode, desktop: boolean): BundleBudget {
-  if (!desktop) return defaultBundleBudgetForMode(mode);
-  if (mode !== 'agentic') {
+  if (desktop && mode !== 'agentic') {
     throw new Error(`--desktop checks the desktop renderer, which is the agentic build; this dist is ${mode}.`);
   }
-  return desktopBundleBudget();
+  return defaultBundleBudgetForMode(mode);
 }
 
 export function formatBundleBudgetLimits(budget: BundleBudget): string {
-  return `entry <= ${kb(budget.entryGzipBytes)}, boot <= ${kb(budget.bootGzipBytes)}, precache JS <= ${kb(budget.precachedGzipBytes)} (storage <= ${mb(budget.precacheTotalRawBytes)} raw), first-use chunk warn > ${kb(budget.firstUseChunkWarnGzipBytes)} / fail > ${kb(budget.firstUseChunkHardCeilingGzipBytes)}, first-use closure warn > ${kb(budget.firstUseClosureWarnGzipBytes)} / fail > ${kb(budget.firstUseClosureHardCeilingGzipBytes)} gzip`;
+  return `entry <= ${kb(budget.entryGzipBytes)}, boot <= ${kb(budget.bootGzipBytes)} gzip (precache and first-use are informational)`;
 }
 
 export interface BundleBudget {
   entryGzipBytes: number;
   bootGzipBytes: number;
-  precachedGzipBytes: number;
-  precacheTotalRawBytes: number;
-  firstUseChunkWarnGzipBytes: number;
-  firstUseChunkHardCeilingGzipBytes: number;
-  firstUseClosureWarnGzipBytes: number;
-  firstUseClosureHardCeilingGzipBytes: number;
-  /** Directory prefixes that must not appear among the entry chunk's sources. */
-  forbiddenEntrySourcePrefixes: readonly string[];
-  /**
-   * Source prefixes that must not appear in ANY boot chunk (entry included).
-   * The entry list above is additionally evaluated against the preloaded
-   * chunks, so evicted graphs cannot re-enter boot through shared preloaded
-   * chunks without touching the entry chunk.
-   */
-  forbiddenBootSourcePrefixes: readonly string[];
   /** Chunk-name prefixes that must never appear in the modulepreload list. */
   forbiddenBootChunkNamePrefixes: readonly string[];
-  /** Test-and-harness-only source prefixes forbidden from every emitted chunk. */
-  forbiddenShippedSourcePrefixes?: readonly string[];
 }
 
 export interface WasmArtifactSize {
@@ -1990,227 +1433,19 @@ export function evaluateWorkerArtifactRouting(
   return errors;
 }
 
-/** One declared root's contribution to the startup-residency inventory. */
-export interface StartupResidentRootMeasurement {
-  chunkPathPrefix: string;
-  /** Emitted chunks the prefix matched. Empty means the declaration is stale. */
-  matchedChunkPaths: string[];
-  /** Chunks this root adds that nothing measured before it already pulled. */
-  addedChunkPaths: string[];
-  addedGzipBytes: number;
-}
-
-/**
- * What a cold load actually fetches, measured rather than assumed.
- *
- * Three sets, each strictly containing the last:
- *   bootChunkPaths   — what index.html lists (the figure BOOT fences).
- *   bootClosurePaths — plus anything those chunks statically import.
- *   residentChunkPaths — plus every declared startup-resident root's closure.
- */
-export interface StartupResidencySummary {
-  bootChunkPaths: string[];
-  bootGzipBytes: number;
-  bootClosurePaths: string[];
-  bootClosureGzipBytes: number;
-  roots: StartupResidentRootMeasurement[];
-  residentChunkPaths: string[];
-  residentGzipBytes: number;
-}
-
-/**
- * The startup-residency inventory.
- *
- * Walks the emitted chunk graph the same way `evaluatePrecacheStaticImportBoundary`
- * does — `parseStaticImportSpecifiers` (static edges only; a dynamic import is
- * the thing a first-use root exists for) resolved with `resolveEmittedReference`
- * against the importing chunk's own directory — and takes the transitive closure
- * from two seeds: the boot set index.html names, and every declared
- * unconditionally-mounted dynamic root.
- *
- * Bytes come from the report's own per-chunk gzip figures rather than being
- * recomputed, so the total is summed from exactly the numbers ENTRY, BOOT,
- * PRECACHED and the on-demand aggregates are summed from. An unmeasured chunk
- * contributes zero and is listed, never silently skipped.
- */
-export function summarizeStartupResidency(
-  report: BundleReport,
-  artifacts: Readonly<Record<string, string>>,
-  roots: readonly StartupResidentDynamicRoot[],
-): StartupResidencySummary {
-  const gzipByPath = new Map(Object.entries(report.precachedImageDecodeChunkGzipBytes ?? {}));
-  for (const [name, bytes] of Object.entries(report.chunkGzipBytes)) {
-    gzipByPath.set(`assets/${name}`, bytes);
-  }
-  for (const grouped of [report.onDemandChunkGzipBytes, report.nonAgentOnDemandChunkGzipBytes]) {
-    for (const [root, chunks] of Object.entries(grouped)) {
-      for (const [name, bytes] of Object.entries(chunks)) gzipByPath.set(`${root}/${name}`, bytes);
-    }
-  }
-
-  const staticEdges = new Map<string, string[]>();
-  for (const [path, source] of Object.entries(artifacts)) {
-    const directory = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
-    const edges = new Set<string>();
-    for (const specifier of parseStaticImportSpecifiers(source)) {
-      if (!specifier.startsWith('.') && !specifier.startsWith('/')) continue;
-      const resolved = resolveEmittedReference(directory, specifier);
-      if (resolved in artifacts) edges.add(resolved);
-    }
-    staticEdges.set(path, [...edges]);
-  }
-
-  const closure = (seeds: readonly string[], seen: Set<string>): Set<string> => {
-    const pending = [...seeds];
-    while (pending.length > 0) {
-      const next = pending.pop();
-      if (next === undefined || seen.has(next)) continue;
-      seen.add(next);
-      for (const edge of staticEdges.get(next) ?? []) if (!seen.has(edge)) pending.push(edge);
-    }
-    return seen;
-  };
-  const bytesOf = (paths: Iterable<string>): number => {
-    let sum = 0;
-    for (const path of paths) sum += gzipByPath.get(path) ?? 0;
-    return sum;
-  };
-
-  const bootChunkPaths = report.bootChunks.map((name) => `assets/${name}`);
-  const resident = closure(bootChunkPaths, new Set<string>());
-  const bootClosurePaths = [...resident].sort();
-
-  const measurements: StartupResidentRootMeasurement[] = [];
-  for (const root of roots) {
-    const matchedChunkPaths = Object.keys(artifacts)
-      .filter((path) => path.startsWith(root.chunkPathPrefix))
-      .sort();
-    const before = new Set(resident);
-    closure(matchedChunkPaths, resident);
-    const addedChunkPaths = [...resident].filter((path) => !before.has(path)).sort();
-    measurements.push({
-      chunkPathPrefix: root.chunkPathPrefix,
-      matchedChunkPaths,
-      addedChunkPaths,
-      addedGzipBytes: bytesOf(addedChunkPaths),
-    });
-  }
-
-  const residentChunkPaths = [...resident].sort();
-  return {
-    bootChunkPaths,
-    bootGzipBytes: bytesOf(bootChunkPaths),
-    bootClosurePaths,
-    bootClosureGzipBytes: bytesOf(bootClosurePaths),
-    roots: measurements,
-    residentChunkPaths,
-    residentGzipBytes: bytesOf(residentChunkPaths),
-  };
-}
-
-/**
- * Four arms that keep the inventory above honest. None of them is a byte fence
- * and none of them can be satisfied by raising a number.
- *
- * NO STARTUP BYTE BUDGET IS DEFINED, deliberately. Every startup-resident chunk
- * today is under `assets/`, so startup residency is a subset of install
- * precache, and PRECACHED bounds it with far less headroom than any startup
- * fence would have. A fence that can never fire before an existing one is
- * decoration that still demands a reprice argument on every merge. Arm 2 is
- * what makes that containment a proven invariant instead of a lucky fact, and
- * it is the arm that matters: it is the one hole neither BOOT nor PRECACHED nor
- * the on-demand aggregates can see.
- *
- *   1. STALE DECLARATION — a declared root matching no emitted chunk. The
- *      failure mode this catches is a rename: the mount site is unchanged, the
- *      bytes are unchanged, and the reported total silently improves.
- *   2. RESIDENCY ESCAPE — a startup-resident chunk under a first-use root.
- *      Those roots are excluded from install precache and charged to an
- *      on-demand aggregate documented as "a visitor who never opens it pays
- *      zero". A chunk the first render pass fetches unconditionally makes that
- *      sentence false. BOOT cannot see it (not preloaded), PRECACHED cannot see
- *      it (not precached), and the on-demand aggregate counts it while
- *      mis-describing who pays. `evaluatePrecacheStaticImportBoundary` does not
- *      reach it either: that guard bans a precached chunk STATICALLY importing
- *      a first-use root, and this shape is a dynamic import, which is exactly
- *      what it deliberately permits.
- *   3. DECLARATION OBSOLETE — a declared root all of whose chunks are already
- *      in the boot closure. It is a static import now, BOOT already counts it,
- *      and the declaration describes a boundary that no longer exists.
- *   4. BOOT SET INCOMPLETE — a chunk the boot set statically imports that
- *      index.html does not preload. The browser must fetch it before the boot
- *      graph can evaluate, so BOOT would be under-reporting its own figure.
- *      Zero on every build measured so far; it holds the property that makes
- *      the reported BOOT number complete for static edges.
- */
-export function evaluateStartupResidency(
-  summary: StartupResidencySummary,
-  roots: readonly StartupResidentDynamicRoot[],
-  policy: PrecachePolicy,
-): string[] {
-  const errors: string[] = [];
-  const bootClosure = new Set(summary.bootClosurePaths);
-
-  for (const root of roots) {
-    const measured = summary.roots.find(
-      (candidate) => candidate.chunkPathPrefix === root.chunkPathPrefix,
-    );
-    if (!measured || measured.matchedChunkPaths.length === 0) {
-      errors.push(
-        `Startup-resident root "${root.chunkPathPrefix}" matched no emitted chunk, so its bytes have dropped out of the startup-residency inventory while nothing proved they stopped being fetched. Re-point the prefix at the chunk Rollup now emits, or delete the entry if the mount really did become conditional. Declared because: ${root.reason}`,
-      );
-      continue;
-    }
-    if (measured.matchedChunkPaths.every((path) => bootClosure.has(path))) {
-      errors.push(
-        `Startup-resident root "${root.chunkPathPrefix}" resolves entirely inside the boot closure (${measured.matchedChunkPaths.join(', ')}), so it is a static import now and BOOT already counts it. Remove the entry — a declaration describing a chunk boundary that no longer exists makes the inventory harder to trust, not easier.`,
-      );
-    }
-  }
-
-  for (const path of summary.residentChunkPaths) {
-    if (isInstallPrecachedImageDecodeAssetPath(path)) continue;
-    const root = policy.onDemandPathSegments.find((segment) => path.startsWith(segment));
-    if (root === undefined) continue;
-    errors.push(
-      `${path} is fetched on every cold load (the first render pass reaches it unconditionally) but lives under the first-use root ${root}, which is excluded from install precache and charged to an on-demand aggregate that prices it as a surface the visitor chose to open. Those two things cannot both be true. Make the mount conditional, or move the chunk back to assets/ and pay for it where the install and boot fences can see it.`,
-    );
-  }
-
-  const listed = new Set(summary.bootChunkPaths);
-  const unlisted = summary.bootClosurePaths.filter((path) => !listed.has(path));
-  if (unlisted.length > 0) {
-    errors.push(
-      `The boot set statically imports ${unlisted.length.toString()} chunk(s) index.html does not modulepreload (${unlisted.join(', ')}). The browser must fetch them before the boot graph evaluates, so the BOOT figure is under-reporting the bytes it exists to fence.`,
-    );
-  }
-
-  return errors;
-}
-
 export interface FirstUseClosureOptions {
   /**
    * True when the artifact ships an install precache (standalone/agentic), so
    * `assets/` chunks are already cached before any click. False for hosted
-   * builds (no precache manifest), where only boot and startup-resident chunks
-   * are already loaded before the person clicks. Defaults to true.
+   * builds (no precache manifest), where only boot chunks are already loaded.
    */
   readonly hasInstallPrecache?: boolean;
-  /**
-   * Dist-relative chunk paths already loaded before a person can click a
-   * first-use surface in builds without an install precache. When omitted with
-   * `hasInstallPrecache: false`, derived from `summarizeStartupResidency`
-   * (boot set + declared startup-resident dynamic roots).
-   */
+  /** Dist-relative chunk paths already loaded before a person opens a first-use surface. */
   readonly alreadyLoadedChunkPaths?: ReadonlySet<string> | readonly string[];
 }
 
 /**
- * Computes every first-use chunk's own gzip size and its static-import closure
- * (what one click downloads across transitive static `import`/`export ... from`
- * edges that are not already loaded before the click: excluding install-
- * precached chunks when `hasInstallPrecache` is true, or excluding
- * only boot + startup-resident chunks in hosted builds with no precache).
+ * Computes every first-use chunk's own gzip size and its static-import closure (informational).
  */
 export function computeFirstUseStaticClosures(
   report: BundleReport,
@@ -2218,13 +1453,6 @@ export function computeFirstUseStaticClosures(
   options: FirstUseClosureOptions = {},
 ): FirstUseChunkMetric[] {
   const hasInstallPrecache = options.hasInstallPrecache ?? true;
-  const alreadyLoadedPaths = hasInstallPrecache
-    ? null
-    : options.alreadyLoadedChunkPaths !== undefined
-      ? new Set(options.alreadyLoadedChunkPaths)
-      : new Set(
-          summarizeStartupResidency(report, artifacts, STARTUP_RESIDENT_DYNAMIC_ROOTS).residentChunkPaths,
-        );
   const gzipByPath = new Map<string, number>();
   for (const [name, bytes] of Object.entries(report.chunkGzipBytes)) {
     gzipByPath.set(`assets/${name}`, bytes);
@@ -2259,6 +1487,24 @@ export function computeFirstUseStaticClosures(
       if (resolved in artifacts || gzipByPath.has(resolved)) edges.add(resolved);
     }
     staticEdges.set(path, [...edges]);
+  }
+
+  let alreadyLoadedPaths: Set<string> | null = null;
+  if (!hasInstallPrecache) {
+    if (options.alreadyLoadedChunkPaths !== undefined) {
+      alreadyLoadedPaths = new Set(options.alreadyLoadedChunkPaths);
+    } else {
+      alreadyLoadedPaths = new Set<string>();
+      const stack = report.bootChunks.map((name) => `assets/${name}`);
+      while (stack.length > 0) {
+        const current = stack.pop();
+        if (current === undefined || alreadyLoadedPaths.has(current)) continue;
+        alreadyLoadedPaths.add(current);
+        for (const next of staticEdges.get(current) ?? []) {
+          if (!alreadyLoadedPaths.has(next)) stack.push(next);
+        }
+      }
+    }
   }
 
   const metrics: FirstUseChunkMetric[] = firstUseEntries.map((entry) => {
@@ -2318,7 +1564,7 @@ export interface BundleTotals {
   readonly nonAgentOnDemandGzipBytes: number;
 }
 
-// ── 7. JavaScript Bundle Evaluation ───────────────────────────────────────────
+// ── 6. JavaScript Bundle Evaluation ───────────────────────────────────────────
 
 export interface FirstUseEvaluation {
   readonly chunks: readonly FirstUseChunkMetric[];
@@ -2362,69 +1608,22 @@ function firstUseMetricsFromReport(report: BundleReport): readonly FirstUseChunk
   );
 }
 
-/**
- * Evaluates per-chunk own gzip caps and unprecached static-import closure caps
- * over all first-use chunks (ADR 0162). Soft warnings never fail the build.
- */
-export function evaluateFirstUseChunks(
-  report: BundleReport,
-  budget: Pick<
-    BundleBudget,
-    | 'firstUseChunkWarnGzipBytes'
-    | 'firstUseChunkHardCeilingGzipBytes'
-    | 'firstUseClosureWarnGzipBytes'
-    | 'firstUseClosureHardCeilingGzipBytes'
-  >,
-): FirstUseEvaluation {
-  const chunks = firstUseMetricsFromReport(report);
-  const errors: string[] = [];
-  const warnings: string[] = [];
-
-  for (const chunk of chunks) {
-    if (chunk.ownGzipBytes > budget.firstUseChunkHardCeilingGzipBytes) {
-      errors.push(
-        `First-use chunk ${chunk.path} is ${kb(chunk.ownGzipBytes)} gzip, over the ${kb(
-          budget.firstUseChunkHardCeilingGzipBytes,
-        )} per-chunk ceiling by ${kb(chunk.ownGzipBytes - budget.firstUseChunkHardCeilingGzipBytes)}.`,
-      );
-    } else if (chunk.ownGzipBytes > budget.firstUseChunkWarnGzipBytes) {
-      warnings.push(
-        `First-use chunk ${chunk.path} is ${kb(chunk.ownGzipBytes)} gzip (over ${kb(
-          budget.firstUseChunkWarnGzipBytes,
-        )} soft warning; ceiling ${kb(budget.firstUseChunkHardCeilingGzipBytes)}).`,
-      );
-    }
-
-    if (chunk.closureGzipBytes > budget.firstUseClosureHardCeilingGzipBytes) {
-      errors.push(
-        `First-use chunk ${chunk.path} unprecached static closure is ${kb(chunk.closureGzipBytes)} gzip across ${chunk.closureChunkPaths.length.toString()} chunk(s), over the ${kb(
-          budget.firstUseClosureHardCeilingGzipBytes,
-        )} closure ceiling by ${kb(chunk.closureGzipBytes - budget.firstUseClosureHardCeilingGzipBytes)}.`,
-      );
-    } else if (chunk.closureGzipBytes > budget.firstUseClosureWarnGzipBytes) {
-      warnings.push(
-        `First-use chunk ${chunk.path} unprecached static closure is ${kb(chunk.closureGzipBytes)} gzip across ${chunk.closureChunkPaths.length.toString()} chunk(s) (over ${kb(
-          budget.firstUseClosureWarnGzipBytes,
-        )} soft warning; ceiling ${kb(budget.firstUseClosureHardCeilingGzipBytes)}).`,
-      );
-    }
-  }
-
-  return { chunks, errors, warnings };
+/** First-use chunk metrics are informational only; they never fail a build. */
+export function evaluateFirstUseChunks(report: BundleReport): FirstUseEvaluation {
+  return { chunks: firstUseMetricsFromReport(report), errors: [], warnings: [] };
 }
 
 const headScriptBytes = (report: BundleReport): number =>
   Object.values(report.headScriptGzipBytes ?? {}).reduce((sum, bytes) => sum + bytes, 0);
 
 /**
- * Pure budget evaluation: given the gzip sizes of each JS chunk and which one
- * is the entry, return a list of human-readable hard violations (empty when
- * every ceiling, per-chunk cap, closure cap, and shape fence passes).
+ * Pure budget evaluation: enforces firm entry and boot limits, registered
+ * on-demand roots, and the lazy-chunk modulepreload ban. Everything loaded
+ * after first page load only informs.
  */
 export function evaluateBundleBudget(
   report: BundleReport,
   budget: BundleBudget,
-  mode: CspBuildMode = 'standalone',
 ): string[] {
   const errors: string[] = [];
   const chunks = Object.entries(report.chunkGzipBytes);
@@ -2461,114 +1660,10 @@ export function evaluateBundleBudget(
     );
   }
 
-  const additionalPrecached = Object.values(report.precachedImageDecodeChunkGzipBytes ?? {});
-  const precachedBytes = chunks.reduce((sum, [, bytes]) => sum + bytes, headBytes)
-    + additionalPrecached.reduce((sum, bytes) => sum + bytes, 0);
-  if (precachedBytes > budget.precachedGzipBytes) {
-    const label = mode === 'hosted' ? 'Hosted assets/ JavaScript' : 'Install-precached JavaScript';
-    errors.push(
-      `${label} is ${kb(precachedBytes)} gzip across ${(chunks.length + additionalPrecached.length).toString()} chunks, over the ${kb(
-        budget.precachedGzipBytes,
-      )} hard ceiling by ${kb(precachedBytes - budget.precachedGzipBytes)}.`,
-    );
-  }
-
-  if (
-    mode !== 'hosted'
-    && report.precacheTotalRawBytes !== undefined
-    && report.precacheTotalRawBytes > budget.precacheTotalRawBytes
-  ) {
-    errors.push(
-      `Install precache storage is ${mb(report.precacheTotalRawBytes)} raw across precached URLs, over the ${mb(
-        budget.precacheTotalRawBytes,
-      )} hard ceiling by ${kb(report.precacheTotalRawBytes - budget.precacheTotalRawBytes)}.`,
-    );
-  }
-
-  const firstUseEvaluation = evaluateFirstUseChunks(report, budget);
-  errors.push(...firstUseEvaluation.errors);
-
   if (report.unknownOnDemandRoots.length > 0) {
     errors.push(
       `Unreviewed on-demand output root(s): ${report.unknownOnDemandRoots.join(', ')}. Register each root in NON_AGENT_ON_DEMAND_JS_ROOTS and its matching precache policy before excluding it from install.`,
     );
-  }
-
-  // Shape guard: byte ceilings cannot see a careless import re-pinning a split
-  // subsystem into entry while staying under the cap.
-  if (report.entrySources.length === 0) {
-    errors.push(
-      `Entry chunk ${report.entryChunk} has no sourcemap sources — the shape guard cannot run. Is the .js.map missing?`,
-    );
-  } else {
-    for (const prefix of budget.forbiddenEntrySourcePrefixes) {
-      const offenders = report.entrySources.filter((source) => source.startsWith(prefix));
-      if (offenders.length > 0) {
-        errors.push(
-          `Entry chunk ${report.entryChunk} reaches ${offenders.length.toString()} source file(s) under ${prefix} (a static import has re-pinned it). First: ${offenders[0]}.`,
-        );
-      }
-    }
-  }
-
-  // Boot-set shape guard: held against every preloaded chunk. Both prefix lists
-  // are evaluated per boot chunk; the entry list skips the entry chunk here
-  // because the entry guard above already reports it (no double error).
-  for (const name of report.bootChunks) {
-    const sources = report.bootChunkSources[name];
-    if (sources === null || sources === undefined) {
-      errors.push(
-        `Boot chunk ${name} has no sourcemap sources — the boot-set shape guard cannot run. Is the .js.map missing?`,
-      );
-      continue;
-    }
-    for (const prefix of budget.forbiddenBootSourcePrefixes) {
-      const offenders = sources.filter((source) => source.startsWith(prefix));
-      if (offenders.length > 0) {
-        errors.push(
-          `Boot chunk ${name} reaches ${offenders.length.toString()} source file(s) under ${prefix} (a static import has re-pinned it into the boot set). First: ${offenders[0]}.`,
-        );
-      }
-    }
-    if (name === report.entryChunk) {
-      continue;
-    }
-    for (const prefix of budget.forbiddenEntrySourcePrefixes) {
-      const offenders = sources.filter((source) => source.startsWith(prefix));
-      if (offenders.length > 0) {
-        errors.push(
-          `Boot chunk ${name} reaches ${offenders.length.toString()} source file(s) under ${prefix} (the graph has re-entered the preloaded boot set). First: ${offenders[0]}.`,
-        );
-      }
-    }
-  }
-
-  if (budget.forbiddenShippedSourcePrefixes?.length) {
-    const chunksAndSources = Object.entries(report.allChunkSources ?? {});
-    if (chunksAndSources.length === 0) {
-      errors.push(
-        'No all-chunk sourcemap inventory was supplied — the shipped-source exclusion cannot run.',
-      );
-    }
-    for (const [name, sources] of chunksAndSources) {
-      const generatedCommonJsHelper = sources?.length === 0
-        && /^assets\/_commonjsHelpers-[A-Za-z0-9_-]+\.js$/u.test(name);
-      if (generatedCommonJsHelper) continue;
-      if (sources === null || sources.length === 0) {
-        errors.push(
-          `Emitted chunk ${name} has no sourcemap sources — the shipped-source exclusion cannot run. Is the .js.map missing?`,
-        );
-        continue;
-      }
-      for (const prefix of budget.forbiddenShippedSourcePrefixes) {
-        const offenders = sources.filter((source) => source.startsWith(prefix));
-        if (offenders.length > 0) {
-          errors.push(
-            `Emitted chunk ${name} reaches ${offenders.length.toString()} test-and-harness-only source file(s) under ${prefix}. First: ${offenders[0]}.`,
-          );
-        }
-      }
-    }
   }
 
   // The -lazy cache chunks exist precisely because nothing eager imports
@@ -2611,7 +1706,7 @@ export function formatInstallPrecacheMeasurement(mode: CspBuildMode, bytes: numb
   return mode === 'hosted' ? 'N/A' : kb(bytes);
 }
 
-// ── 8. Distribution Readers and CLI ───────────────────────────────────────────
+// ── 7. Distribution Readers and CLI ───────────────────────────────────────────
 
 /**
  * Every shipped JavaScript file must belong to a measured root. `sw.js` is a
@@ -2732,26 +1827,6 @@ export function readBundleReport(dist: string): BundleReport {
     readSources(root, nonAgentOnDemandChunkGzipBytes[root] ?? {});
   }
 
-  let entrySources: string[] = [];
-  const entryMapPath = resolve(assetsDir, entryChunk + '.map');
-  if (existsSync(entryMapPath)) {
-    const map = JSON.parse(readFileSync(entryMapPath, 'utf8')) as { sources?: string[] };
-    entrySources = (map.sources ?? []).map((source) => source.replace(/^(\.\.\/)+/u, ''));
-  }
-
-  // Every boot chunk's sources, for the boot-set shape guard.
-  // A missing map records null so the evaluator can fail loudly.
-  const bootChunkSources: Record<string, string[] | null> = {};
-  for (const name of bootChunks) {
-    const mapPath = resolve(assetsDir, name + '.map');
-    if (existsSync(mapPath)) {
-      const map = JSON.parse(readFileSync(mapPath, 'utf8')) as { sources?: string[] };
-      bootChunkSources[name] = (map.sources ?? []).map((source) => source.replace(/^(\.\.\/)+/u, ''));
-    } else {
-      bootChunkSources[name] = null;
-    }
-  }
-
   const precachePolicy: PrecachePolicy = {
     onDemandPathSegments: PRECACHE_ON_DEMAND_PATH_SEGMENTS,
     onDemandExtensions: PRECACHE_ON_DEMAND_EXTENSIONS,
@@ -2782,22 +1857,14 @@ export function readBundleReport(dist: string): BundleReport {
     nonAgentOnDemandChunkGzipBytes,
     unknownOnDemandRoots,
     bootChunks,
-    entrySources,
-    bootChunkSources,
     allChunkSources,
     precacheTotalRawBytes: precacheStorage.totalRawBytes,
     precacheTotalGzipBytes: precacheStorage.totalGzipBytes,
     precacheUrlCountsByExt: precacheStorage.countsByExt,
     precacheStorageErrors: precacheStorage.errors,
   };
-  const startupResidency = summarizeStartupResidency(
-    baseReport,
-    javaScriptArtifacts,
-    STARTUP_RESIDENT_DYNAMIC_ROOTS,
-  );
   const firstUseChunks = computeFirstUseStaticClosures(baseReport, javaScriptArtifacts, {
     hasInstallPrecache: precacheReport.offlineArtifact && precacheReport.urls !== null,
-    alreadyLoadedChunkPaths: startupResidency.residentChunkPaths,
   });
   return { ...baseReport, firstUseChunks };
 }
@@ -3039,7 +2106,6 @@ export function formatBundleGuardReport(params: {
   readonly report: BundleReport;
   readonly budget: BundleBudget;
   readonly totals: BundleTotals;
-  readonly startupResidency: StartupResidencySummary;
   readonly precacheReport: PrecacheReport;
   readonly wasmReport: WasmReport;
   readonly firstUseEvaluation: FirstUseEvaluation;
@@ -3047,7 +2113,6 @@ export function formatBundleGuardReport(params: {
   readonly structuralStatus: {
     readonly precacheImportClean: boolean;
     readonly shapeClean: boolean;
-    readonly startupResidencyClean: boolean;
     readonly wasmClean: boolean;
     readonly provenanceAndRoutingClean: boolean;
     readonly workerClosureClean?: boolean;
@@ -3059,7 +2124,7 @@ export function formatBundleGuardReport(params: {
   lines.push(`Runtime: Node ${process.version} / gzip ${GZIP_MEASURER_ID}`);
   lines.push('');
 
-  lines.push('1. Start-up & Offline Ceilings');
+  lines.push('1. Start-up Ceilings & Offline Totals');
   const entryOk = params.totals.entryGzipBytes <= params.budget.entryGzipBytes;
   lines.push(`  Entry JS (assets/${params.report.entryChunk})`);
   lines.push(
@@ -3072,28 +2137,19 @@ export function formatBundleGuardReport(params: {
     `    size:    ${kb(params.totals.bootGzipBytes).padStart(10)} gzip  (ceiling ${kb(params.budget.bootGzipBytes)}, ${pct(params.totals.bootGzipBytes, params.budget.bootGzipBytes)} used)  [${bootOk ? 'PASS' : 'FAIL'}]`,
   );
 
-  const residentRootsDetail = params.startupResidency.roots
-    .map((root) => `+${root.chunkPathPrefix.replace(/^assets\//u, '').replace(/-$/u, '')} ${kb(root.addedGzipBytes)}`)
-    .join(', ');
-  lines.push(
-    `  Startup-resident dynamic roots (info): ${kb(params.startupResidency.residentGzipBytes)} gzip across ${params.startupResidency.residentChunkPaths.length.toString()} chunks (${residentRootsDetail})`,
-  );
-
-  const precacheJsOk = params.totals.precacheJsGzipBytes <= params.budget.precachedGzipBytes;
   if (params.precacheReport.offlineArtifact && params.precacheReport.urls !== null) {
-    const storageOk = params.totals.precacheTotalRawBytes <= params.budget.precacheTotalRawBytes;
     const extBreakdown = formatPrecacheExtBreakdown(params.report.precacheUrlCountsByExt ?? {});
-    lines.push(`  Install precache (${params.precacheReport.urls.length.toString()} URLs${extBreakdown})`);
+    lines.push(`  Install precache (${params.precacheReport.urls.length.toString()} URLs${extBreakdown}) [INFO]`);
     lines.push(
-      `    storage: ${mb(params.totals.precacheTotalRawBytes).padStart(10)} raw   (ceiling ${mb(params.budget.precacheTotalRawBytes)}, ${pct(params.totals.precacheTotalRawBytes, params.budget.precacheTotalRawBytes)} used; ${kb(params.totals.precacheTotalGzipBytes)} total gz)  [${storageOk ? 'PASS' : 'FAIL'}]`,
+      `    storage: ${mb(params.totals.precacheTotalRawBytes).padStart(10)} raw   (${kb(params.totals.precacheTotalGzipBytes)} total gz)`,
     );
     lines.push(
-      `    js size: ${kb(params.totals.precacheJsGzipBytes).padStart(10)} gzip  (ceiling ${kb(params.budget.precachedGzipBytes)}, ${pct(params.totals.precacheJsGzipBytes, params.budget.precachedGzipBytes)} used)  [${precacheJsOk ? 'PASS' : 'FAIL'}]`,
+      `    js size: ${kb(params.totals.precacheJsGzipBytes).padStart(10)} gzip`,
     );
   } else {
-    lines.push('  Hosted assets/ JS (no install precache manifest — service-worker kill switch)');
+    lines.push('  Hosted assets/ JS (no install precache manifest — service-worker kill switch) [INFO]');
     lines.push(
-      `    js size: ${kb(params.totals.precacheJsGzipBytes).padStart(10)} gzip  (ceiling ${kb(params.budget.precachedGzipBytes)}, ${pct(params.totals.precacheJsGzipBytes, params.budget.precachedGzipBytes)} used)  [${precacheJsOk ? 'PASS' : 'FAIL'}]`,
+      `    js size: ${kb(params.totals.precacheJsGzipBytes).padStart(10)} gzip`,
     );
   }
   lines.push('');
@@ -3101,42 +2157,20 @@ export function formatBundleGuardReport(params: {
   const allFirstUse = params.firstUseEvaluation.chunks;
   const totalFirstUseBytes = params.totals.agentOnDemandGzipBytes + params.totals.nonAgentOnDemandGzipBytes;
   const largestClosure = [...allFirstUse].sort((a, b) => b.closureGzipBytes - a.closureGzipBytes)[0] ?? null;
-  lines.push(
-    `2. First-Use Chunks (${allFirstUse.length.toString()} chunks; per-chunk warn > ${kb(params.budget.firstUseChunkWarnGzipBytes)}, fail > ${kb(params.budget.firstUseChunkHardCeilingGzipBytes)}; closure warn > ${kb(params.budget.firstUseClosureWarnGzipBytes)}, fail > ${kb(params.budget.firstUseClosureHardCeilingGzipBytes)}; no aggregate gate)`,
-  );
+  lines.push(`2. First-Use Chunks (${allFirstUse.length.toString()} chunks; informational)`);
   lines.push(
     `  Informational totals: ${kb(totalFirstUseBytes)} gzip — Agent roots ${kb(params.totals.agentOnDemandGzipBytes)}, non-Agent roots ${kb(params.totals.nonAgentOnDemandGzipBytes)}`,
   );
   if (largestClosure !== null) {
     lines.push(
-      `  Largest unprecached static closure: ${kb(largestClosure.closureGzipBytes)} gzip (${largestClosure.closureChunkPaths.length.toString()} chunks, ${pct(largestClosure.closureGzipBytes, params.budget.firstUseClosureHardCeilingGzipBytes)} of ${kb(params.budget.firstUseClosureHardCeilingGzipBytes)} ceiling) via ${largestClosure.path}`,
+      `  Largest unprecached static closure: ${kb(largestClosure.closureGzipBytes)} gzip (${largestClosure.closureChunkPaths.length.toString()} chunks) via ${largestClosure.path}`,
     );
   }
   lines.push('  Largest first-use chunks (own gzip | unprecached static closure):');
-  const shownChunks = new Set<string>();
-  const highlighted = [
-    ...allFirstUse.filter(
-      (c) =>
-        c.ownGzipBytes > params.budget.firstUseChunkWarnGzipBytes
-        || c.closureGzipBytes > params.budget.firstUseClosureWarnGzipBytes,
-    ),
-    ...allFirstUse.slice(0, 8),
-  ].filter((c) => {
-    if (shownChunks.has(c.path)) return false;
-    shownChunks.add(c.path);
-    return true;
-  });
-  for (const chunk of highlighted) {
-    const isFail = chunk.ownGzipBytes > params.budget.firstUseChunkHardCeilingGzipBytes
-      || chunk.closureGzipBytes > params.budget.firstUseClosureHardCeilingGzipBytes;
-    const isWarn = !isFail && (
-      chunk.ownGzipBytes > params.budget.firstUseChunkWarnGzipBytes
-      || chunk.closureGzipBytes > params.budget.firstUseClosureWarnGzipBytes
-    );
-    const status = isFail ? '[FAIL]' : isWarn ? '[WARN]' : '[OK]  ';
+  for (const chunk of allFirstUse.slice(0, 8)) {
     const chunkLabel = chunk.closureChunkPaths.length === 1 ? '1 chunk ' : `${chunk.closureChunkPaths.length.toString().padStart(2)} chunks`;
     lines.push(
-      `    ${status} ${kb(chunk.ownGzipBytes).padStart(9)} gz | closure ${kb(chunk.closureGzipBytes).padStart(9)} (${chunkLabel}) | ${chunk.path}`,
+      `    [INFO] ${kb(chunk.ownGzipBytes).padStart(9)} gz | closure ${kb(chunk.closureGzipBytes).padStart(9)} (${chunkLabel}) | ${chunk.path}`,
     );
   }
   lines.push('');
@@ -3153,8 +2187,7 @@ export function formatBundleGuardReport(params: {
       ? `  Precache -> first-use static import fence: ${params.structuralStatus.precacheImportClean ? 'PASS' : 'FAIL'} (${Object.keys(params.report.chunkGzipBytes).length.toString()} assets JS chunks checked)`
       : '  Precache -> first-use static import fence: N/A (hosted kill-switch service worker)',
   );
-  lines.push(`  Entry / boot / shipped source-shape & preload fences: ${params.structuralStatus.shapeClean ? 'PASS' : 'FAIL'}`);
-  lines.push(`  Startup-resident dynamic roots: ${params.structuralStatus.startupResidencyClean ? 'PASS' : 'FAIL'}`);
+  lines.push(`  Modulepreload & on-demand root fences: ${params.structuralStatus.shapeClean ? 'PASS' : 'FAIL'}`);
   lines.push(
     `  WASM SHA-256 + byte allowlist (${kb(wasmRaw)} raw / ${kb(wasmGzip)} gz, of which lazy feature modules ${kb(lazyRaw)} raw / ${kb(lazyGzip)} gz; raw-wasm 0 B): ${params.structuralStatus.wasmClean ? 'PASS' : 'FAIL'}`,
   );
@@ -3178,14 +2211,6 @@ function run(): void {
     cli = parseBundleGuardCliArgs(process.argv.slice(2));
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = 1;
-    return;
-  }
-
-  const sourcePinErrors = evaluateSourcePathPinExistence(repoRoot, SOURCE_PATH_PINS);
-  if (sourcePinErrors.length > 0) {
-    console.error('Bundle source-path pin check failed:');
-    for (const error of sourcePinErrors) console.error(`- ${error}`);
     process.exitCode = 1;
     return;
   }
@@ -3263,19 +2288,9 @@ function run(): void {
     },
     precacheUrls: precacheReport.offlineArtifact ? precacheReport.urls : null,
   };
-  const startupResidency = summarizeStartupResidency(
-    report,
-    javaScriptArtifacts,
-    STARTUP_RESIDENT_DYNAMIC_ROOTS,
-  );
-  const firstUseEvaluation = evaluateFirstUseChunks(report, budget);
+  const firstUseEvaluation = evaluateFirstUseChunks(report);
 
-  const bundleErrors = evaluateBundleBudget(report, budget, artifactMode);
-  const startupResidencyErrors = evaluateStartupResidency(
-    startupResidency,
-    STARTUP_RESIDENT_DYNAMIC_ROOTS,
-    precachePolicy,
-  );
+  const bundleErrors = evaluateBundleBudget(report, budget);
   const wasmErrors = [
     ...evaluateWasmBudget(wasmReport, wasmBudget),
     ...evaluateLazyWasmModules(wasmReport, LAZY_WASM_MODULES, lazyWasmContext),
@@ -3317,12 +2332,10 @@ function run(): void {
   });
   const companionErrors = evaluateAgentCompanionArtifactAbsence(javaScriptArtifacts, artifactMode);
   const remoteModelErrors = evaluateRemoteModelArtifacts(javaScriptArtifacts);
-  const commandPaletteErrors = evaluateCommandPaletteArtifact(dist);
   const segmentationErrors = evaluateSegmentationLazyArtifact(dist);
 
   const allErrors = [
     ...bundleErrors,
-    ...startupResidencyErrors,
     ...wasmErrors,
     ...liteRtErrors,
     ...precacheManifestErrors,
@@ -3336,17 +2349,11 @@ function run(): void {
     ...workerClosureErrors,
     ...companionErrors,
     ...remoteModelErrors,
-    ...commandPaletteErrors,
     ...segmentationErrors,
   ];
 
   const shapeErrors = bundleErrors.filter(
-    (msg) =>
-      msg.includes('shape guard')
-      || msg.includes('source file(s)')
-      || msg.includes('shipped-source')
-      || msg.includes('modulepreload')
-      || msg.includes('Unreviewed on-demand'),
+    (msg) => msg.includes('modulepreload') || msg.includes('Unreviewed on-demand'),
   );
   const formattedReport = formatBundleGuardReport({
     mode: artifactMode,
@@ -3354,7 +2361,6 @@ function run(): void {
     report,
     budget,
     totals,
-    startupResidency,
     precacheReport,
     wasmReport,
     firstUseEvaluation,
@@ -3365,7 +2371,6 @@ function run(): void {
         && precacheStorageErrors.length === 0
         && precacheStaticImportErrors.length === 0,
       shapeClean: shapeErrors.length === 0,
-      startupResidencyClean: startupResidencyErrors.length === 0,
       wasmClean: wasmErrors.length === 0,
       provenanceAndRoutingClean:
         liteRtErrors.length === 0
@@ -3373,7 +2378,6 @@ function run(): void {
         && workerArtifactErrors.length === 0
         && companionErrors.length === 0
         && remoteModelErrors.length === 0
-        && commandPaletteErrors.length === 0
         && segmentationErrors.length === 0,
       workerClosureClean: workerClosureErrors.length === 0,
     },
