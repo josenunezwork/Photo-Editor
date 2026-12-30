@@ -24,6 +24,7 @@ import type { WriterGear } from '@/lib/automation/program/writerGears';
 import { engineAsk } from '@/lib/automation/generalImage/chainClient';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { Document } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
 import { readForProgram } from '@/ui/canvas/program-box-lazy/programBoxResults';
 import { glanceAtFiles, glanceAtOpen, glanceAtOutcome, jpegOf, type Glance } from '@/ui/canvas/program-box-lazy/programGlance';
 import { unpacked } from '@/ui/canvas/program-box-lazy/packedPictures';
@@ -156,10 +157,15 @@ function planWords({ aboutUsd, mostUsd, pictures }: PassPlan): AskPlan {
 /** What is known from sentence to sentence of one wish: what was drawn and cut out, and what that cost. */
 export interface PhotoDesk { memory: Memory | null; readonly photo: (name: string) => Promise<Pixels | null> }
 /** `signal`: until the bar is closed. */
-export const photoDesk = (files: readonly File[] | null, document: Document | null, signal: AbortSignal): PhotoDesk => ({
+export const photoDesk = (files: readonly File[] | null, document: Document | null, signal: AbortSignal, /** Waits until the open photo is in front. */ inFront: () => Promise<void> = () => Promise.resolve()): PhotoDesk => ({
   memory: null,
   photo: held(async (name) => {
-    if (!files) return document ? readOpenPhoto(document, signal) : null;
+    if (!files) {
+      if (!document) return null;
+      await inFront();
+      // The person may turn away while it is read.
+      return await readOpenPhoto(document, signal) ?? (useEditorStore.getState().document === document ? null : inFront().then(() => readOpenPhoto(document, signal)));
+    }
     const file = files.find((one) => one.name === name), given = file && isPicture(name) ? await readForProgram(file) : null;
     return given && 'data' in given ? { width: given.width, height: given.height, data: new Uint8ClampedArray(given.data) } : null;
   }),
@@ -252,7 +258,7 @@ export async function takePhotoRoad({ agree, ask, checkStillOpen, desk, document
     wish, files: names, lists, page: photoPage(page, canPaint), photo: desk.photo, memory, cutOut, imagine, signal, look, pictures, task,
     jpeg: jpegFrom,
     // Money that is gone is told, also when its picture comes after Stop.
-    agree: (plan) => agree(planWords(plan)), onSpent: (usd) => { send({ kind: 'spent', usd }); },
+    agree: (plan) => agree(planWords(plan)), onSpent: (usd, guessUsd) => { send({ kind: 'spent', usd, guessUsd }); },
     onStep, onStage: (step) => { if (!signal.aborted) live.step(step); },
     ports: {
       ...ports, ask: (one, stop) => { leaves(); if (isLook(one)) send({ kind: 'checking', words: COPY.checks }); return ports.ask(one, stop); },

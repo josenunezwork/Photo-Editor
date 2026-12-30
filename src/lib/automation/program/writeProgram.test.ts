@@ -96,3 +96,17 @@ it('says so when our own look at a result did not work, instead of calling it so
   });
   expect(doubts).toEqual([expect.stringMatching(/could not be compared/u)]);
 });
+
+it('says that there is no internet: at once when the command knows it, and within 15 seconds when only this Mac does', async () => {
+  const knows = { run: () => Promise.resolve({ ok: false, code: 'offline' }), cancel: () => Promise.resolve({ ok: true, value: undefined }) } as unknown as PlatformAiSection;
+  await expect(askConnected(knows, consentToWrite(writer, 'photo'))('words', [], new AbortController().signal)).rejects.toMatchObject({ code: 'offline' });
+  vi.useFakeTimers();
+  try {
+    let end: (reply: object) => void = () => undefined;
+    const silent = { run: () => new Promise((done) => { end = done; }), cancel: () => { end({ ok: false, code: 'cancelled' }); return Promise.resolve({ ok: true, value: undefined }); } } as unknown as PlatformAiSection;
+    vi.stubGlobal('navigator', { userActivation: { isActive: true }, onLine: false });
+    const asked = askConnected(silent, consentToWrite({ ...writer, id: 'agy' }, 'photo'))('words', [], new AbortController().signal).catch((error: { code?: string }) => error.code);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(await Promise.race([asked, Promise.resolve('still waiting')])).toBe('offline');
+  } finally { vi.useRealTimers(); }
+});

@@ -9,7 +9,7 @@ import { loadProjectStrict } from '@/lib/library/libraryDb';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { clearProjectChanges, newestProjectChange, newestTakenBackChange, recordedWrite, takeBackProjectChange } from '@/state/projectUndoStack';
 import { readSavedProjectMethods, saveProvenProjectMethod } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
-import { redoProjectGridChange, undoProjectGridChange } from '@/ui/projects/projectGridUndo';
+import { undoProjectGridChange } from '@/ui/projects/projectGridUndo';
 import { stopCatalogueKeepAll } from './catalogueKeepAllState';
 import { retireUndoneKeeps } from './keepUndoStep';
 import { KEEP_UNDO_COPY } from './keepUndoStepCopy';
@@ -129,7 +129,8 @@ it('one Keep is one step of the project’s Undo, in its order with ratings, and
     expect(await undoProjectGridChange(second)).toBe(KEEP_UNDO_COPY.undone(2));
     expect(await states()).toEqual(['kept', 'undone', 'undone']);
     expect(newest()).toBe(first);
-    expect(await redoProjectGridChange(newestTakenBackChange(id, createdAt)!)).toBe(KEEP_UNDO_COPY.noRedo);
+    // Redo offers no Keep that it cannot make again; the rating taken back before it is still there.
+    expect(newestTakenBackChange(id, createdAt)).toBe(after);
     expect(await states()).toEqual(['kept', 'undone', 'undone']);
     expect(await undoProjectGridChange(first!)).toBe(KEEP_UNDO_COPY.undone(1));
     expect(newest()).toBe(before);

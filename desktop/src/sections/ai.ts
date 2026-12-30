@@ -143,6 +143,26 @@ export function claudePieces(): (chunk: string) => string {
   };
 }
 
+/** Tries without any answer before a run is ended: by then about nine seconds have gone, and the command would go on for two minutes. */
+const TRIES_WITHOUT_ANSWER = 5;
+/** True once claude has said that often in a row that nobody answered at all. A service that answers, if only "busy" (429, 529), has a status. */
+export function claudeIsOffline(): (chunk: string) => boolean {
+  let rest = '', tries = 0;
+  return (chunk) => {
+    const lines = (rest + chunk).split('\n');
+    rest = lines.pop()!;
+    for (const line of lines) {
+      if (line.includes('"stream_event"')) { tries = 0; continue; }
+      if (!line.includes('"api_retry"')) continue;
+      try {
+        const event = JSON.parse(line) as { type?: unknown; subtype?: unknown; error_status?: unknown };
+        if (event.type === 'system' && event.subtype === 'api_retry') tries = event.error_status === null ? tries + 1 : 0;
+      } catch { /* Not an event line. */ }
+    }
+    return tries >= TRIES_WITHOUT_ANSWER;
+  };
+}
+
 /** codex runs with these features off; defined beside the tools probe that proves them (aiCliCatalog.ts). */
 export { CODEX_TOOLS_OFF } from '../aiCliCatalog';
 
@@ -234,7 +254,7 @@ export function createSection(context: SectionContext, overrides: Partial<AiDeps
     if (extensions.some(extension => extension === null)) throw new DesktopSectionError('bad-request');
 
     // Reserve the run id before the first await so a second run or a cancel sees it.
-    let stopReason = null as 'cancelled' | 'shutdown' | 'timeout' | 'too-large' | null;
+    let stopReason = null as 'cancelled' | 'shutdown' | 'timeout' | 'too-large' | 'offline' | null;
     let stopChild = (): void => undefined;
     const handle: ActiveRun = { stop: (reason) => { stopReason ??= reason; stopChild(); } };
     active.set(request.runId, handle);
@@ -268,7 +288,7 @@ export function createSection(context: SectionContext, overrides: Partial<AiDeps
           reject(new DesktopSectionError('failed'));
           return;
         }
-        const chunks: Buffer[] = [], decoder = new StringDecoder('utf8'), piecesOf = request.pieces ? plan.pieces?.() : undefined;
+        const chunks: Buffer[] = [], decoder = new StringDecoder('utf8'), piecesOf = request.pieces ? plan.pieces?.() : undefined, isOffline = entry.kind === 'claude' ? claudeIsOffline() : null;
         let bytes = 0;
         let exited = false;
         let killTimer = null as ReturnType<typeof setTimeout> | null;
@@ -283,7 +303,8 @@ export function createSection(context: SectionContext, overrides: Partial<AiDeps
           bytes += chunk.byteLength;
           if (bytes > MAX_STDOUT_BYTES) { stopReason ??= 'too-large'; terminate(); return; }
           chunks.push(chunk);
-          const text = piecesOf?.(decoder.write(chunk)) ?? '';
+          const said = decoder.write(chunk), text = piecesOf?.(said) ?? '';
+          if (isOffline?.(said)) { stopReason ??= 'offline'; terminate(); return; }
           if (text !== '' && stopReason === null) context.emit('ai.wrote', { runId: request.runId, text });
         });
         child.stderr!.on('data', () => undefined);
@@ -307,7 +328,7 @@ export function createSection(context: SectionContext, overrides: Partial<AiDeps
       });
 
       if (stopReason === 'timeout') throw new DesktopSectionError('timeout');
-      if (stopReason === 'too-large') throw new DesktopSectionError('too-large');
+      if (stopReason === 'too-large' || stopReason === 'offline') throw new DesktopSectionError(stopReason);
       if (stopReason !== null) throw new DesktopSectionError('cancelled');
       if (outcome.code !== 0) throw new DesktopSectionError('failed');
       let lastMessage = null as string | null;

@@ -189,7 +189,7 @@ export function AskFace({ at, begun = null, firstFiles = null, firstWish, onAliv
       ) : null}
       {phase === 'plans' && plan?.files !== undefined ? field(COPY.still, COPY.send, () => still(reply)) : null}
       {phase === 'asks' ? <><p className={LINE} role="status">{live.line}</p>{field(COPY.answer, COPY.send, () => still(reply))}</> : null}
-      {phase === 'ended' ? <div className="flex items-center gap-2"><p className="min-w-0 flex-1 text-[13px] leading-[18px]" role="status">{live.line}{now.spentUsd > 0 ? <span className={`numeric ${SMALL} block text-secondary`}>{COPY.paid(now.spentUsd)}</span> : null}{trouble ? <span className="block" role="alert">{trouble}</span> : null}</p>{live.end === 'gave up' ? earlierButton : null}<button className={BUTTON_SECONDARY} data-ask-face-first="true" onClick={back} type="button">{COPY.again}</button></div> : null}
+      {phase === 'ended' ? <div className="flex items-center gap-2"><p className="min-w-0 flex-1 text-[13px] leading-[18px]" role="status">{live.line}{COPY.paid(now) ? <span className={`numeric ${SMALL} block text-secondary`}>{COPY.paid(now)}</span> : null}{trouble ? <span className="block" role="alert">{trouble}</span> : null}</p>{live.end === 'gave up' ? earlierButton : null}<button className={BUTTON_SECONDARY} data-ask-face-first="true" onClick={back} type="button">{COPY.again}</button></div> : null}
       {isDone && closes && went === null ? <div className="flex items-center gap-2"><p className={`${LINE} flex-1`} role="alert">{trouble ?? COPY.notKept}</p><button className={BUTTON_SECONDARY} onClick={throwAway} type="button">{COPY.throwAway}</button><button className={BUTTON_PRIMARY} data-ask-face-first="true" onClick={() => setCloses(false)} type="button">{COPY.back}</button></div> : null}
       {went !== null ? <div className="flex items-center gap-2"><p className={`${LINE} flex-1`} role="status">{went}</p><button className={BUTTON_PRIMARY} data-ask-face-first="true" onClick={() => onClose(true)} type="button">{COPY.okay}</button></div> : null}
       {isDone && !closes && went === null ? <>
@@ -202,8 +202,8 @@ export function AskFace({ at, begun = null, firstFiles = null, firstWish, onAliv
         </div>
         {field(COPY.still, COPY.send, () => still(reply))}
         {trouble ? <p className="text-[13px] leading-[18px]" role="alert">{trouble}</p> : null}
-        {now.spentUsd > 0 || reply.trim() !== '' || live.text !== '' ? <div className={`${SMALL} flex items-start gap-3 text-secondary`}>
-          <p className="numeric flex-1">{[now.spentUsd > 0 ? COPY.paid(now.spentUsd) : '', reply.trim() === '' ? '' : `${COPY.goesAlong} ${COPY.priceFirst}`].filter(Boolean).join(' ')}</p>
+        {COPY.paid(now) || reply.trim() !== '' || live.text !== '' ? <div className={`${SMALL} flex items-start gap-3 text-secondary`}>
+          <p className="numeric flex-1">{[COPY.paid(now), reply.trim() === '' ? '' : `${COPY.goesAlong} ${COPY.priceFirst}`].filter(Boolean).join(' ')}</p>
           {live.text === '' ? null : <details className="max-w-full open:w-full"><summary className="focus-ring cursor-pointer rounded text-right hover:text-primary">{COPY.program}</summary><pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-inset p-2 font-mono text-[11px] [overflow-wrap:anywhere]">{live.text}</pre></details>}
         </div> : null}
       </> : null}

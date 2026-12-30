@@ -2,6 +2,7 @@ import { beforeEach, expect, it } from 'vitest';
 import { readPsd, writePsdUint8Array, type Layer as PsdLayer } from 'ag-psd';
 
 import { packBoxFrame, readBoxFrame } from '@/lib/automation/programBox/programBox';
+import { sourceOf } from '@/lib/automation/programBox/manyNames';
 import { signForPerson, signsOf } from '@/lib/automation/programBox/seenWords';
 
 import { makeCommands } from './commands';
@@ -157,8 +158,15 @@ it('says when photos got no name and rows of the list went to none, and is silen
   expect(leftOverIn({ name: 'prices.csv', text: 'photo,price\n101,20\n102,30\n' }, [{ from: '101.jpg', name: 'cheap/101.jpg' }], ['102.jpg'])).toBeNull();
 });
 
+it('takes a picture saved under the name of a given photo as the result of that photo, beside it', () => {
+  const own: KitFolder = { ...folder, names: ['a.jpg', 'a-new.jpg', 'sub/b.jpg'], results: [] }, { names: { savePicture } } = makeCommands(own) as unknown as { names: Names }, save = (name: string): void => { savePicture(fill(2, 2, '#ffffff'), name); };
+  save('A.jpg'); save('sub/b.jpg');
+  expect(own.results.map((one) => one.name)).toEqual(['A-new-2.jpg', 'sub/b-new.jpg']);
+  expect(own.results.map(({ name }) => sourceOf(name, ['a.jpg', 'sub/b.jpg']))).toEqual(['a.jpg', 'sub/b.jpg']);
+  expect(() => { save('a.jpg'); }).toThrow('has made “a.jpg” before');
+});
+
 it('never saves over a file that was handed in', () => {
-  expect(() => { kit.savePicture(fill(2, 2, '#ffffff'), 'B.jpg'); }).toThrow('stays as it is');
   kit.rename('b.jpg', 'c.jpg');
   kit.savePicture(fill(2, 2, '#ffffff'), 'b.jpg');
   expect(() => { kit.savePicture(fill(2, 2, '#ffffff'), 'c.jpg'); }).toThrow('two files cannot share it');

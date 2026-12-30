@@ -15,8 +15,9 @@ import { keepSet, unsavedIn } from './setRunKeep';
 import { picturePixels } from './setRunPhotos';
 import { setRunStore } from './setRunStore';
 
-interface Desk { readonly job: SetRunJob | null; readonly canAsk: boolean }
-export const useSetRunDesk = create<Desk>(() => ({ job: null, canAsk: false }));
+/** `isComing`: the engine of this app is starting, or runs and has not answered yet. */
+interface Desk { readonly job: SetRunJob | null; readonly canAsk: boolean; readonly isComing: boolean }
+export const useSetRunDesk = create<Desk>(() => ({ job: null, canAsk: false, isComing: false }));
 
 const boxHere = async () => (await import('@/lib/automation/program/programBoxPort')).programBoxPort();
 /** Only where the Mac app has its box, and the engine a Claude to ask. */

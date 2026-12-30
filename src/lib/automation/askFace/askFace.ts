@@ -40,8 +40,8 @@ export type AskFaceEvent =
   | AskLiveEvent
   /** The road waits for `agree`. Also again, when it would cost more than was agreed. */
   | { readonly kind: 'plans'; readonly plan: AskPlan }
-  /** All that was paid for this wish so far. */
-  | { readonly kind: 'spent'; readonly usd: number }
+  /** All that was paid for this wish so far. `guessUsd`: what may have been paid besides, where no answer said it. */
+  | { readonly kind: 'spent'; readonly usd: number; readonly guessUsd?: number }
   /**
    * Right before `done`: what was done, one short sentence each, and what the person should look at. `keeps`: what Keep would keep, one entry for each
    * new file or layer: the chosen file it was made from, null when it comes from none or from several. Empty: there was only something to say.
@@ -85,6 +85,7 @@ export interface AskFaceNow {
   readonly live: AskLiveNow;
   readonly plan: AskPlan | null;
   readonly spentUsd: number;
+  readonly guessUsd: number;
   readonly did: readonly string[];
   readonly doubts: readonly AskFaceDoubt[];
   /** Null: the road did not say. */
@@ -94,18 +95,18 @@ export interface AskFaceNow {
   readonly fresh: readonly AskFaceNew[];
 }
 
-export const NOTHING_ASKED: AskFaceNow = { phase: 'say', live: NOTHING_LIVE, plan: null, spentUsd: 0, did: [], doubts: [], keeps: null, others: 0, fresh: [] };
+export const NOTHING_ASKED: AskFaceNow = { phase: 'say', live: NOTHING_LIVE, plan: null, spentUsd: 0, guessUsd: 0, did: [], doubts: [], keeps: null, others: 0, fresh: [] };
 
 /** One event more. `agreed` is the person's own press. After an end only a new start moves anything. */
 export function nextAskFace(now: AskFaceNow, event: AskFaceEvent | { readonly kind: 'agreed' }): AskFaceNow {
   // Money that is gone is gone, also when its answer comes after Stop.
-  if (event.kind === 'spent') return { ...now, spentUsd: Math.max(now.spentUsd, event.usd) };
+  if (event.kind === 'spent') return { ...now, spentUsd: Math.max(now.spentUsd, event.usd), guessUsd: event.guessUsd ?? 0 };
   if (event.kind !== 'started' && now.live.end !== null) return now;
   switch (event.kind) {
     case 'agreed': return now.phase === 'plans' ? { ...now, phase: 'works' } : now;
     case 'plans': return { ...now, phase: 'plans', plan: event.plan };
     case 'did': return { ...now, did: event.lines, doubts: event.doubts ?? [], keeps: event.keeps ?? null, others: event.others ?? 0, fresh: event.fresh ?? [] };
-    case 'started': return { ...NOTHING_ASKED, phase: 'works', live: nextAskLive(now.live, event), spentUsd: now.spentUsd };
+    case 'started': return { ...NOTHING_ASKED, phase: 'works', live: nextAskLive(now.live, event), spentUsd: now.spentUsd, guessUsd: now.guessUsd };
     default: {
       const live = nextAskLive(now.live, event);
       if (live.end === null) return { ...now, live };

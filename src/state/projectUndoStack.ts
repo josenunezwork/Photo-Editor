@@ -179,7 +179,8 @@ export function retireProjectChange(change: ProjectChange): void {
 export function takeBackProjectChange(change: ProjectChange, again = change): void {
   const held = useOrder.getState().includes(change);
   retireProjectChange(change);
-  if (held) useTakenBack.setState(order => [again, ...order], true); else again.takenOut?.letGo();
+  // What can never be made again is not offered: "Redo Keep" would only say no.
+  if (held && again.kept?.noRedo === undefined) useTakenBack.setState(order => [again, ...order], true); else again.takenOut?.letGo();
 }
 
 /** Forgets a taken-back change. With `again`, the change Redo made from it becomes the newest one; the rest of Redo stays. */

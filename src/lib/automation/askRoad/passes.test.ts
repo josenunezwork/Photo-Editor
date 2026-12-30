@@ -155,6 +155,20 @@ it('counts nothing for what never left, and a stopped picture once', async () =>
   expect([Math.round(next.paid.usd * 100), spent]).toEqual([7, [6]]);
 });
 
+it('asks no more once the image model draws nothing for anybody, and asks anew with the next sentence', async () => {
+  const memory = newMemory(), spent: number[][] = [], paint = vi.fn(() => Promise.reject(Object.assign(new NoAnswer('The monthly limit is reached.'), { usd: 0, isRefusal: true }))), mine = job({ memory, imagine: vi.fn(paying), ports: { paint } as never, onSpent: (...all) => { spent.push(all); } }), ONE = TWO.replace(/, done = .*?\}\)/u, ', done = one');
+  await expect(runInPasses(ONE, mine)).rejects.toMatchObject({ detail: expect.stringContaining('in any words') });
+  await expect(runInPasses(ONE.replace('the jar in green', 'the jar in navy'), mine)).rejects.toMatchObject({ detail: expect.stringContaining('monthly limit') });
+  expect([paint.mock.calls.length, memory.paid.refusal, memory.paid.usd, spent]).toEqual([1, 'The monthly limit is reached.', 0, [[0, 0]]]);
+  expect(goingOn(memory).paid.refusal).toBeNull();
+});
+
+it('tells what was paid apart from what is only guessed', async () => {
+  const spent: number[][] = [], paint = vi.fn(() => (paint.mock.calls.length > 1 ? Promise.reject(new NoAnswer('It never came back.')) : Promise.resolve({ usd: 0.06 })));
+  await expect(runInPasses(TWO, job({ imagine: vi.fn(paying), ports: { paint } as never, onSpent: (...all) => { spent.push(all.map((usd) => Math.round(usd * 100))); } }))).rejects.toThrow();
+  expect(spent.at(-1)).toEqual([6, 7]);
+});
+
 it('draws a picture again whose reply was lost, after a yes of its own', async () => {
   const attempts: number[] = [], plans: boolean[] = [], paint = vi.fn(({ attempt }: { attempt: number }) => { attempts.push(attempt); return attempt === 1 ? Promise.reject(Object.assign(new NoAnswer('The reply was lost.'), { usd: 0, isLost: true })) : Promise.resolve({ usd: 0.06 }); });
   await runInPasses(TWO.replace(/, done = .*?\}\)/u, ', done = one'), job({ imagine: vi.fn(paying), ports: { paint } as never, agree: ({ pictures }) => { plans.push(pictures[0]!.isAgain); return Promise.resolve(true); } }));

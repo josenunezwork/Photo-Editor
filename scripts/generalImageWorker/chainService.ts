@@ -72,7 +72,8 @@ const NOT_TWICE = 'It counts as paid, and only a new attempt is sent.';
 
 const refused = (status: number, say: string, more: object = {}): Reply => ({ status, body: { say, ...more } });
 const isText = (value: unknown, most: number): value is string => typeof value === 'string' && value.trim() !== '' && value.length <= most;
-const unsent = (say: string, usd = 0): Error => Object.assign(new Error(say), { notSent: true, usd });
+/** `isRefusal`: it is not about what was asked, so other words do not help. */
+const unsent = (say: string, usd = 0, isRefusal = true): Error => Object.assign(new Error(say), { notSent: true, usd, isRefusal });
 
 /**
  * From what the engine was started with. `door`: the way to Google, opened by the launcher, which has the key; null without
@@ -188,18 +189,20 @@ function pictureIn(payload: unknown): { readonly bytes: Uint8Array; readonly mim
 }
 
 type Size = '1K' | '2K';
-interface Cost { readonly micros: number; readonly evidence: AdapterSettlementEvidence }
-/** By the engine's rules for every Gemini picture: what was reported; else free where Google says so; else one picture; else the whole hold. */
+interface Cost { readonly micros: number; /** No answer said what it cost: it is what it can have been. */ readonly isGuess: boolean; readonly evidence: AdapterSettlementEvidence }
+/** Turned away for its key, its money or its number: nothing was drawn, so nothing is paid. */
+const REFUSALS: ReadonlySet<number> = new Set([401, 402, 403, 404, 429]);
+/** What was reported; else free where Google says so or turned it away; else one picture; else the whole hold. */
 function costOf(payload: unknown, size: Size, quoteMicros: number, hasPicture: boolean, status: number, failureOf: () => AdapterSettlementEvidence['upstreamFailure']): Cost {
   const { error, model, usage: plain } = isRecord(payload) ? payload : {}, isOk = status === 200, usage = plain ?? (isRecord(error) ? error.usage : undefined);
   const isOurs = isAnsweredAsModel(PAINTER, model) || !isOk && model === undefined;
   const actual = isOurs ? geminiImageActualCost(PAINTER, usage, size) ?? (hasPicture ? null : geminiNoImageActualCost(PAINTER, usage)) : null, totals = isOurs && !actual ? geminiTotalsOnlyCost(PAINTER, usage) : null;
   const reported = actual ?? (totals && { ...totals, chargedMicros: Math.max(totals.chargedMicros, quoteMicros) });
-  if (reported) return { micros: reported.chargedMicros, evidence: { quoteMicros, reportedUsage: { ...reported, costStatus: 'actual' } } };
-  if (usage !== undefined || hasPicture || isOk && !isOurs) return { micros: quoteMicros, evidence: { quoteMicros, invalidUsageFlag: usage !== undefined } };
+  if (reported) return { micros: reported.chargedMicros, isGuess: false, evidence: { quoteMicros, reportedUsage: { ...reported, costStatus: 'actual' } } };
+  if (usage !== undefined || hasPicture || isOk && !isOurs) return { micros: quoteMicros, isGuess: true, evidence: { quoteMicros, invalidUsageFlag: usage !== undefined } };
   const onePicture = geminiImagePublishedPrice(PAINTER, size)!, evidence = { quoteMicros, failedWithoutImage: true, failedNoImageEstimateMicros: onePicture, invalidUsageFlag: false };
-  if (status !== 400 && status < 500) return { micros: onePicture, evidence };
-  return { micros: 0, evidence: { ...evidence, notBilledPerProviderDocs: true, upstreamFailure: failureOf() } };
+  if (status !== 400 && status < 500 && !REFUSALS.has(status)) return { micros: onePicture, isGuess: true, evidence };
+  return { micros: 0, isGuess: false, evidence: { ...evidence, notBilledPerProviderDocs: true, upstreamFailure: failureOf() } };
 }
 
 async function bodyOf(response: Response): Promise<Uint8Array> {
@@ -208,10 +211,13 @@ async function bodyOf(response: Response): Promise<Uint8Array> {
   if (response.body) for await (const piece of response.body as unknown as AsyncIterable<Uint8Array>) { size += piece.length; if (size > MAX_RESPONSE_BYTES) throw new Error('The reply is too large.'); pieces.push(piece); }
   return Buffer.concat(pieces);
 }
+const SPEND_CAP = /spend(?:ing)?[ -](?:cap|limit)/iu;
 function sayOf(status: number, message: string | undefined): string {
-  if (status === 401 || status === 403) return 'Google does not accept the Gemini key of the engine.';
-  if (status === 402 || status === 429) return 'Google takes no more picture questions for now: the credit is used up, or there were too many.';
-  if (status >= 500) return 'The image model is out of order at the moment.';
+  if (status === 401 || status === 403) return 'Google does not accept the Gemini key of the engine. Put in one that works, then ask again.';
+  if (status === 402 || status === 429) return SPEND_CAP.test(message ?? '')
+    ? 'Google draws no more pictures for now: the monthly spending limit is reached. Whoever looks after your Google AI Studio account can raise it there.'
+    : 'Google draws no more pictures for now: there were too many, or the credit is used up. Wait a few minutes. If it stays so, whoever looks after your Google AI Studio account can see why there.';
+  if (status >= 500) return 'The image model is out of order at the moment. Try again later.';
   return `The image model did not take the question${message ? `: ${message.slice(0, 200)}` : '.'}`;
 }
 /** The connection was never made, so nothing can have been paid. */
@@ -289,7 +295,7 @@ export function createChainRoutes({ calls, ledger, ledgerPath, means, slot }: Ch
     });
     // Its own account: what an earlier sending of the same question cost must not block this one.
     const assignmentId = `chain-${key.slice(0, 24)}-${randomBytes(6).toString('hex')}`;
-    let isPosted = false, free: () => void;
+    let isPosted = false, /** Google turned down the question itself. */ isOfWords = false, free: () => void;
     try { free = await slot(NEVER_STOPS); } catch { throw unsent('Too many pictures are being made at once.'); }
     try {
       const reservationId = await ledger().ensureAssignment(assignmentId, quote) ? await calls.reserveSingle({ assignmentId, taskId: assignmentId, reservedMicros: quote }) : null;
@@ -312,11 +318,12 @@ export function createChainRoutes({ calls, ledger, ledgerPath, means, slot }: Ch
           if (response.ok) try { payload = JSON.parse(Buffer.from(raw).toString('utf8')) as unknown; } catch { /* Paid and no JSON: the painter keeps it as a refusal. */ }
           else ({ payload, rawText } = await boundedErrorBodyAllowNonOk(response, MAX_CATALOG_BYTES, upstream));
           const status = response.ok ? 200 : response.status, failed = google.failureOf, image = response.ok ? pictureIn(payload) : null;
-          const { evidence, micros } = costOf(payload, size, quote, image !== null, status, () => failed(status, payload, rawText)), usd = micros / 1e6;
+          const { evidence, isGuess, micros } = costOf(payload, size, quote, image !== null, status, () => failed(status, payload, rawText)), usd = micros / 1e6;
           if (isRecord(payload)) answered.record(PAINTER, payload.model);
           const error = isRecord(payload) && isRecord(payload.error) ? payload.error : null, isBlocked = typeof error?.code === 'string' && GEMINI_GENERATION_BLOCK_CODES.has(error.code);
-          if (!response.ok && !isBlocked) throw attachAdapterSettlementEvidence(new ImageServiceFailure(imageFailureForStatus(status).kind, 'sent', sayOf(status, status === 400 ? failed(status, payload, rawText).message : undefined)), evidence);
-          give({ raw: response.ok ? raw : Buffer.from(rawText ?? ''), image, usd });
+          isOfWords = status === 400;
+          if (!response.ok && !isBlocked) throw attachAdapterSettlementEvidence(new ImageServiceFailure(imageFailureForStatus(status).kind, 'sent', sayOf(status, status === 400 || status === 402 || status === 429 ? failed(status, payload, rawText).message : undefined)), evidence);
+          give({ raw: response.ok ? raw : Buffer.from(rawText ?? ''), image, usd, isGuess });
           await isKept;
           if (!image) throw attachAdapterSettlementEvidence(new ImageServiceFailure('content', 'sent', 'The model gave no picture.'), evidence);
           return attachAdapterSettlementEvidence({ pixels: { width: 1, height: 1, rgbaBase64: 'AAAAAA==' }, summary: 'A part was painted for a job in steps.', measurements: {}, chargedMicros: micros, costStatus: 'upper-bound' }, evidence);
@@ -325,7 +332,7 @@ export function createChainRoutes({ calls, ledger, ledgerPath, means, slot }: Ch
         const over = (outcome: PaidImageCallOutcome): void => {
           if (outcome.kind === 'ok') { fail(new Error('The reply was lost.')); return; }
           const { failure: { message } } = outcome, say = message === DEFAULT_IMAGE_FAILURE_MESSAGE ? 'The engine is about to stop.' : message;
-          fail(outcome.kind === 'unconfirmed' ? new Error(say) : unsent(say, outcome.kind === 'failed-settled' ? outcome.receipt.chargedMicros / 1e6 : 0));
+          fail(outcome.kind === 'unconfirmed' ? new Error(say) : unsent(say, outcome.kind === 'failed-settled' ? outcome.receipt.chargedMicros / 1e6 : 0, !isOfWords));
         };
         calls.dispatchReserved({ reservationId, assignmentId, reservedMicros: quote, signal: NEVER_STOPS, dispatch }).then(over, () => { fail(isPosted ? new Error('The spending record could not be written.') : unsent('The spending record could not be written.')); });
       });
@@ -336,13 +343,13 @@ export function createChainRoutes({ calls, ledger, ledgerPath, means, slot }: Ch
   function start(key: string, question: PaintAsk, home: string, maySend: boolean): void {
     const job: Job = { question, done: null, isTold: false, isUnsent: false };
     /** What it cost; null when nobody can know: it left, and no reply came. */
-    let usd: number | null = 0, over!: () => void;
+    let usd: number | null = 0, isGuess = false, over!: () => void;
     const isKept = new Promise<void>((done) => { over = done; });
     const send: SendPicture = async (one) => {
       try {
         if (!maySend) throw unsent('It was never sent.');
         const reply = await spend(one, isKept);
-        ({ usd } = reply);
+        ({ isGuess = false, usd } = reply);
         return reply;
       } catch (error) {
         const is = isRecord(error) ? error : {};
@@ -353,13 +360,13 @@ export function createChainRoutes({ calls, ledger, ledgerPath, means, slot }: Ch
     jobs.set(key, job);
     void chainPainter({ folder: home, send })(question, NEVER_STOPS).then(({ patch: { data, height, width }, ...rest }): Reply => {
       const png = encodeRgba8PngFastBytes({ width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.length) });
-      return { status: 200, body: { patch: Buffer.from(png).toString('base64'), ...rest } };
+      return { status: 200, body: { patch: Buffer.from(png).toString('base64'), ...rest, ...(isGuess ? { guess: true } : {}) } };
     }).catch((error: unknown): Reply => {
       // Paid earlier, and told to nobody yet.
       if (isRecord(error) && typeof error.usd === 'number') usd = error.usd;
       // An error of the file system names folders, which are nobody's business.
       const isDisk = isRecord(error) && 'syscall' in error, say = isDisk || !(error instanceof Error) ? `The engine could not keep its record of paid pictures.${usd === 0 ? '' : ` ${NOT_TWICE}`}` : error.message;
-      return refused(409, say, { ...(usd === null ? {} : { usd }), ...(isRecord(error) && error.isLost === true ? { lost: true } : {}), ...(error instanceof NoAnswer || isDisk ? {} : { unusable: true }) });
+      return refused(409, say, { ...(usd === null ? {} : { usd }), ...(isGuess ? { guess: true } : {}), ...(isRecord(error) && error.isRefusal === true ? { refusal: true } : {}), ...(isRecord(error) && error.isLost === true ? { lost: true } : {}), ...(error instanceof NoAnswer || isDisk ? {} : { unusable: true }) });
     }).then((reply) => {
       job.done = reply;
       over();

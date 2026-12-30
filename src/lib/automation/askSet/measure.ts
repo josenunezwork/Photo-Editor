@@ -30,6 +30,11 @@ function usual(all: readonly Rgb[]): Rgb {
   return [0, 1, 2].map((c) => middleOf(near.map((one) => one[c]!))) as unknown as Rgb;
 }
 
+/** A small copy of a cover, each place as its nearest pixel; `by`: how much smaller. */
+export const fewer = (cover: Uint8Array, width: number, wide: number, high: number, by: number): Uint8Array => Uint8Array.from({ length: wide * high }, (_, p) => cover[Math.min(cover.length / width - 1, Math.floor((Math.floor(p / wide) + 0.5) / by)) * width + Math.min(width - 1, Math.floor((p % wide + 0.5) / by))]!);
+/** The most that one channel of a pixel is off a color. */
+export const offBy = (data: Pixels['data'], p: number, [r, g, b]: ArrayLike<number> & Iterable<number>): number => Math.max(Math.abs(data[p * 4]! - r!), Math.abs(data[p * 4 + 1]! - g!), Math.abs(data[p * 4 + 2]! - b!));
+
 const smallCover = (cover: Uint8Array, from: Size, to: Size): Uint8Array => {
   const out = new Uint8Array(to.width * to.height), kx = from.width / to.width, ky = from.height / to.height;
   for (let y = 0; y < to.height; y += 1) for (let x = 0; x < to.width; x += 1) {
