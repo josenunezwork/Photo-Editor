@@ -20,6 +20,8 @@ const THIN = 0.06;
 const AROUND = 6;
 /** Difference in Lab over three pixels from which the photo has an edge of its own. */
 const CLEAR = 7;
+/** So near the old outline, in half pixels, a clear step of color says that the outline stood on an edge; and a color so far in Lab from the ground is no ground, and farther by so many times what the ground itself wavers: a rough cloth has specks of its own. */
+const STOOD = 3, NO_GROUND = 12, WAVERS = 2.5;
 /** A cut-out that fades over more than this many cells of its grid, and pixels more, is soft there by its own account and not because it was enlarged. */
 const FADES = 1.3, FADES_MORE = 1;
 /** A stretch the cut-out calls soft is drawn hard only where a hard line explains the photo's colors this much better than the cut-out does. */
@@ -131,12 +133,19 @@ function onEdge(photo: Photo, mask: Uint8Array, ring: Ring, reach: number, cell:
   }), 4));
   // The product's color from deeper in than a strip of contact shadow that the old outline took along, and from the middle of a thin part.
   const product = beside(i => -Math.min(deep, thick[i]! * 0.65), i => -Math.min(deep * 0.6, thick[i]! * 0.35)), ground = beside(() => Math.round((1 + cell / 2) / FINE), () => Math.round((3 + cell) / FINE));
+  // Where the outline already stands on a hard edge of the photo, what it gives up and is no ground is a border of the thing, however little it looks like the rest of it.
+  const held = smoothed(Float32Array.from(x, (_, i) => { for (let j = Math.max(0, was[i]! - STOOD); j <= Math.min(m - 1, was[i]! + STOOD); j++) if (step[i * m + j]! >= 2 * CLEAR) return 1; return 0; }), 4);
+  const wavers = smoothed(Float32Array.from(x, (_, i) => {
+    let sum = 0, count = 0;
+    for (let j = Math.round((1 + cell / 2) / FINE); j <= Math.round((3 + cell) / FINE); j++, count++) { const at = (i * wide + Math.max(0, Math.min(wide - 1, deep + was[i]! + j))) * 3; sum += Math.hypot(lab[at]! - ground[0]![i]!, lab[at + 1]! - ground[1]![i]!, lab[at + 2]! - ground[2]![i]!); }
+    return sum / Math.max(1, count);
+  }), 4);
   const against = new Float32Array(n * m), votes = new Float32Array(n * m);
   for (let i = 0; i < n; i++) {
     const bright = Math.max(product[0]![i]!, ground[0]![i]!) + 5, dark = Math.min(product[0]![i]!, ground[0]![i]!) - 5;
     const count = (to: number, from: number, way: 1 | -1) => {
       const at = (i * wide + deep + from) * 3, far = (side: Float32Array[]) => Math.hypot(lab[at]! - side[0]![i]!, lab[at + 1]! - side[1]![i]!, lab[at + 2]! - side[2]![i]!), a = far(product), b = far(ground);
-      const like = (a - b) / (a + b + 4);
+      const isBorder = way < 0 && b > NO_GROUND + WAVERS * wavers[i]! && held[i]! >= 0.5, like = isBorder ? Math.min(-0.5, (a - b) / (a + b + 4)) : (a - b) / (a + b + 4);
       votes[i * m + to] = votes[i * m + from]! + way * like;
       // Lighter than both is a rim that catches light, and what is darker than both beyond the old outline is shadow.
       against[i * m + to] = against[i * m + from]! + way * (lab[at]! > bright ? Math.min(-0.5, like) : way > 0 && lab[at]! < dark ? Math.max(0.5, like) : like);
