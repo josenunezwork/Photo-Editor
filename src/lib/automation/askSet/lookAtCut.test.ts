@@ -20,7 +20,7 @@ function plate({ hasDisc = false } = {}): { photo: Pixels; cover: Uint8Array } {
 const look = async ({ cover, photo }: ReturnType<typeof plate>, said: string[]): Promise<CutLook> => (await lookAtCuts([{ view: viewOf(photo, cover, WHITE)!, thing: 'a plate', inFull: () => Promise.resolve({ photo, cover }) }], eyeSaying(said), on()))[0]!;
 const on = (): AbortSignal => new AbortController().signal;
 /** Says of every place the next of `said`, and finds the whole all right. */
-const eyeSaying = (said: string[]): CutEye => ({ page }) => Promise.resolve(page.includes('"places"') ? JSON.stringify({ places: [{ see: 'x', is: said.shift() }] }) : '{"why": "nothing", "whole": "yes", "only": "yes"}');
+const eyeSaying = (said: string[]): CutEye => ({ page }) => Promise.resolve(page === 'places' ? JSON.stringify({ places: [{ see: 'x', is: said.shift() }] }) : '{"why": "nothing", "whole": "yes", "only": "yes"}');
 
 describe('the close look at a cut of a set', () => {
   it('opens a hole that still shows the old ground when it is seen so twice, and leaves the rest as it was', async () => {
@@ -39,13 +39,13 @@ describe('the close look at a cut of a set', () => {
   it('asks nothing about the places in a second look, and has words for a "no" without a reason', async () => {
     const { cover, photo } = plate(), pages: string[] = [], one = { view: viewOf(photo, cover, WHITE)!, thing: 'a plate', inFull: () => Promise.resolve({ photo, cover }) };
     expect(await lookAtCuts([one], ({ page }) => { pages.push(page); return Promise.resolve('{"why": "Nothing.", "whole": "no", "only": "yes"}'); }, on(), true)).toEqual([{ wrong: 'a look at its cut was not sure of it', opened: null }]);
-    expect(pages).toHaveLength(1); expect(pages[0]).not.toContain('"places"');
+    expect(pages).toHaveLength(1); expect(pages[0]).toBe('whole');
     const why = async (said: string): Promise<string | null> => (await lookAtCuts([one], () => Promise.resolve(JSON.stringify({ why: said, whole: 'no', only: 'yes' })), on(), true))[0]!.wrong;
     expect(await why('Nothing wrong: the rim and the lid are there.')).toBe('a look at its cut was not sure of it'); expect(await why('Nothing extra came along, but a leg is missing.')).toContain('a leg is missing');
   });
   it('gives each of several cuts its own answer, and asks for each alone when the common answer cannot be read', async () => {
     const { cover, photo } = plate(), three = [1, 2, 3].map(() => ({ view: viewOf(photo, cover, null)!, thing: 'a plate', inFull: () => Promise.resolve({ photo, cover }) })), asked: number[] = [], fine = '{"why": "nothing", "whole": "yes", "only": "yes"}';
-    const eye = (common: string): CutEye => ({ page, pictures }) => { if (page.includes('"places"')) return Promise.resolve(null); asked.push(pictures.length); return Promise.resolve(pictures.length > 3 ? common : fine); };
+    const eye = (common: string): CutEye => ({ page, pictures }) => { if (page === 'places') return Promise.resolve(null); asked.push(pictures.length); return Promise.resolve(pictures.length > 3 ? common : fine); };
     expect((await lookAtCuts(three, eye(`[${fine}, {"why": "a leg is missing", "whole": "no", "only": "yes"}, ${fine}]`), on())).map(({ wrong }) => wrong)).toEqual([null, 'a leg is missing', null]);
     expect((await lookAtCuts(three, eye('They all look fine.'), on())).map(({ wrong }) => wrong)).toEqual([null, null, null]); expect(asked).toEqual([9, 9, 3, 3, 3]);
   });

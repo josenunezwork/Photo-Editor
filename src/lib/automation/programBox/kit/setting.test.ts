@@ -151,10 +151,10 @@ it('leaves white print white in a new color, and turns the light of the thing on
 });
 
 it('turns until the lines of the thing itself stand level, and takes a place as seen gives it', () => {
-  const card = painted(300, 200, (x, y) => (x > 40 && x < 260 && y > 40 && y < 160 ? [180, 40, 40, 1] : [240, 240, 240, 1])), { cut, turn } = kit(), askew = turn(card, -17), level = turn(askew, 22, { level: true });
-  // The left edge of the card stands in one column, far up and far down.
-  const edge = (y: number): number => { for (let x = 0; x < level.width; x += 1) { const [r, g, , a] = pixel(level, x, y); if (a! > 200 && r! - g! > 70) return x; } return -1; }, middle = level.height >> 1;
-  expect(Math.abs(edge(middle - 45) - edge(middle + 45))).toBeLessThanOrEqual(1);
+  const card = painted(300, 200, (x, y) => (x > 40 && x < 260 && y > 40 && y < 160 ? [180, 40, 40, 1] : [240, 240, 240, 1])), { cut, turn } = kit(), askew = turn(card, -17);
+  // The left edge of the card stands in one column, far up and far down; also where the named angle was read more than ten degrees wrong.
+  const edge = (level: Picture, y: number): number => { for (let x = 0; x < level.width; x += 1) { const [r, g, , a] = pixel(level, x, y); if (a! > 200 && r! - g! > 70) return x; } return -1; };
+  for (const named of [22, 31]) { const level = turn(askew, named, { level: true }), middle = level.height >> 1; expect(Math.abs(edge(level, middle - 45) - edge(level, middle + 45)), named.toString()).toBeLessThanOrEqual(1); }
   expect(cut(card, [40, 40, 90, 100])).toMatchObject({ width: 50, height: 60 });
 });
 

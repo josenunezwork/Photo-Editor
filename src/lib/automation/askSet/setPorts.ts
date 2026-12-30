@@ -3,6 +3,7 @@ import { sized } from '@/lib/automation/askChain/picture';
 import { ProgramBoxError, type ProgramBoxGiven } from '@/lib/automation/programBox/programBox';
 import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
 import type { CutEye } from '@/lib/automation/cutTool/cutEye';
+import { EYE_PAGES } from '@/lib/automation/cutTool/eyePages';
 import { isRecord } from '@/lib/guards';
 
 import { BY_GROUND } from './byGround';
@@ -102,7 +103,7 @@ export function setPorts(hands: SetHands): SetPorts {
     ask: (ask, signal) => timed('asking', () => hands.ask(ask, signal)),
     async look(all, signal, isAgain = false) {
       // The very same question would be answered from what is kept.
-      const eye: CutEye = ({ page, pictures, words }, stop) => timed('asking', () => hands.ask({ for: 'cut', page, words: isAgain ? `${words}\n${AGAIN}${all[0]?.fault ? stillThere(all[0].fault) : ''}` : words, pictures }, stop));
+      const eye: CutEye = ({ page, pictures, words }, stop) => timed('asking', () => hands.ask({ for: 'cut', page: EYE_PAGES[page], words: isAgain ? `${words}\n${AGAIN}${all[0]?.fault ? stillThere(all[0].fault) : ''}` : words, pictures }, stop));
       const seen = await Promise.all(all.map((one) => opening(async () => {
         const { known: { cover, facts: { facts }, product }, photo } = await know(one.name, one.own ?? {}, signal);
         return { one, view: product && !bringsItsCut(photo) ? viewOf(photo, cover, facts?.isEven ? facts.ground : null) : null };

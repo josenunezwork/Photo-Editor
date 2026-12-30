@@ -1,6 +1,6 @@
 /** The close look that a single photo's cut gets (cutTool/cutEye.ts), at the cut a set works with, whichever way it was found. */
 import { boxOf, cut, cutCover, scaled, wider, within } from '@/lib/automation/askChain/picture';
-import { lookAtPlaces, lookAtWhole, placesOf, WHOLE_PAGE, type CutEye, type CutEyeAsk, type Place } from '@/lib/automation/cutTool/cutEye';
+import { lookAtPlaces, lookAtWhole, placesOf, type CutEye, type CutEyeAsk, type Place } from '@/lib/automation/cutTool/cutEye';
 import { mendCut } from '@/lib/automation/cutTool/mendCut';
 import { grown } from '@/lib/automation/cutTool/grown';
 import { spotsOf } from '@/lib/automation/cutTool/spots';
@@ -54,7 +54,6 @@ const inWords = (wrong: string | null): string | null => wrong && wrong.replace(
 export interface CutLook { readonly wrong: string | null; readonly opened: Uint8Array | null }
 export interface CutToLookAt { readonly view: CutView; /** The product in words. */ readonly thing: string; /** The photo and its cover in their own size, asked for only when an opening is to be cleared. */ readonly inFull: () => Promise<{ readonly photo: Pixels; readonly cover: Uint8Array }> }
 
-const TOGETHER = WHOLE_PAGE.replace('Answer with JSON alone: {', 'You are shown several things, each with its three pictures, one thing after the other. Do this for each of them by itself. Answer with JSON alone, a list with one entry for each, in their order: {');
 /** Of each whole cut what is wrong with it. One question for all of them: each has its own pictures as large as alone, and three found as much as one. A sheet with all in one picture did not. */
 async function lookAtWholes(all: readonly { readonly view: CutView; readonly on: Uint8Array; readonly thing: string }[], eye: CutEye, signal: AbortSignal): Promise<readonly (string | null)[]> {
   const alone = (): Promise<(string | null)[]> => Promise.all(all.map(({ on, thing, view: { small } }) => lookAtWhole(small, on, thing, eye, signal)));
@@ -62,7 +61,7 @@ async function lookAtWholes(all: readonly { readonly view: CutView; readonly on:
   const held: { readonly ask: CutEyeAsk; readonly tell: (text: string | null) => void }[] = [], said = all.map(({ on, thing, view: { small } }) => lookAtWhole(small, on, thing, (ask) => new Promise((tell) => { held.push({ ask, tell }); }), signal));
   let answers: unknown = null;
   try {
-    const text = await eye({ page: TOGETHER, words: held.map(({ ask: { pictures, words } }, n) => `${(n + 1).toString()}. ${words} It has ${countNoun(pictures.length, 'picture')}.`).join('\n'), pictures: held.flatMap(({ ask: { pictures } }) => pictures) }, signal);
+    const text = await eye({ page: 'together', words: held.map(({ ask: { pictures, words } }, n) => `${(n + 1).toString()}. ${words} It has ${countNoun(pictures.length, 'picture')}.`).join('\n'), pictures: held.flatMap(({ ask: { pictures } }) => pictures) }, signal);
     answers = text === null ? null : JSON.parse(text.slice(text.indexOf('['), text.lastIndexOf(']') + 1));
   } catch (error) { if (!(error instanceof SyntaxError)) throw error; }
   if (!Array.isArray(answers) || answers.length !== held.length) return alone();

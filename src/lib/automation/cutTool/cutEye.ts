@@ -11,7 +11,8 @@ import { grown } from './grown';
 import type { Spots } from './spots';
 
 export interface CutEyeAsk {
-  readonly page: string; readonly words: string; readonly pictures: readonly Pixels[];
+  /** Which question; the words are in eyePages.ts, that the worker need not carry them. `together`: `whole` for several things at once, as a set asks it. */
+  readonly page: 'places' | 'whole' | 'together'; readonly words: string; readonly pictures: readonly Pixels[];
   /** Asked once more about places where the first answer and the photo do not say the same. It is for a stronger model: a small one took gaps in a basket for wire. Who has none answers null. */
   readonly isAgain?: boolean;
 }
@@ -25,17 +26,6 @@ const NEAR = 0.02, LETTERS = 4, MOST = 8, EDGE = 768, CLOSE = 448;
 const WHOLE = 900, AROUND = 0.15, MAGENTA = [214, 0, 170];
 /** Around a place, as a share of its size, and at least so many pixels of the copy. */
 const ROOM = 0.8, ROOM_AGAIN = 2.5, LEAST = 24;
-
-export const PLACES_PAGE = `You check how a thing was cut out of a photo. The first picture is the photo there. The second is the same frame with only the thing that was cut out, on flat magenta: magenta is what was taken away. Each further picture shows one place of the photo close up, with a thin green line round the spot that is asked about.
-For each place answer "background" when the spot shows what lies behind the thing: a drilled hole, a slot, the inside of a handle or a ring, a gap between leaves, links or wires, or a piece of backdrop beside its edge. Answer "thing" when the spot is a part of the thing itself: its print, a label, white paint, a stone or an inlay, a gloss, a pale side of it.
-Answer with JSON alone, one entry for each close picture, in their order: {"places": [{"see": "what the spot is, in a few words", "is": "background" or "thing"}]}`;
-
-export const WHOLE_PAGE = `You check how a thing was cut out of a photo, for a shop. The first picture is the photo. The second is the same with a line along the cut. The third shows only what was cut out, on flat magenta: magenta is what was taken away.
-Go once round the line, clockwise from the top, and compare the pictures at each step. Then answer two questions.
-"whole": is every part of the thing in the third picture? "no" when a cord, strap, handle, foot, corner or label is missing or ends in the air, when a piece is bitten out of its edge, or when it is see-through where it should be solid. Where the photo itself ends the thing, that is no fault.
-"only": is there nothing but the thing? "no" when a second object, a piece of the table or wall, a shadow, or the old background in a hole came along.
-A slightly rough edge is no fault. Say "no" only when you can name the place.
-Answer with JSON alone: {"why": "what is wrong and where, or nothing", "whole": "yes" or "no", "only": "yes" or "no"}`;
 
 /** The filled holes and strips of a cut, those that lie together as one, the largest first. */
 export function placesOf({ all, height, width }: Spots): readonly Place[] {
@@ -71,24 +61,31 @@ export async function lookAtPlaces(photo: Pixels, cover: Uint8Array, thing: stri
     line.forEach((value, p) => { if (value && !spot[p]) large.data.set([0, 200, 80, 255], p * 4); });
     return scaled(large, CLOSE);
   });
-  const answer = await eye({ page: PLACES_PAGE, words: `The thing is “${thing}”. ${asked.length.toString()} place${asked.length > 1 ? 's' : ''} to answer about, from the third picture on.`, pictures: [scaled(cut(photo, seen.area), EDGE), scaled(cut(seen.only, seen.area), EDGE), ...close], ...(isAgain ? { isAgain } : {}) }, signal);
+  const answer = await eye({ page: 'places', words: `The thing is “${thing}”. ${asked.length.toString()} place${asked.length > 1 ? 's' : ''} to answer about, from the third picture on.`, pictures: [scaled(cut(photo, seen.area), EDGE), scaled(cut(seen.only, seen.area), EDGE), ...close], ...(isAgain ? { isAgain } : {}) }, signal);
   signal.throwIfAborted();
   const said = jsonOf(answer).places;
   return Array.from({ length: places.length }, (_, n) => { const one: unknown = Array.isArray(said) ? said[n] : null, { is, see } = typeof one === 'object' && one !== null ? one as { is?: unknown; see?: unknown } : { is: one, see: '' }; return is === 'background' ? true : is === 'thing' && !(typeof see === 'string' && HOLE.test(see)) ? false : null; });
 }
 
-/** What is plainly wrong with the cut, in a few words, or null. An answer that cannot be read says nothing. */
-export async function lookAtWhole(photo: Pixels, cover: Uint8Array, thing: string, eye: CutEye, signal: AbortSignal): Promise<string | null> {
+/** What a look at the whole cut says: what is plainly wrong, in a few words, or null; and whether nothing else came along. */
+export interface WholeLook { readonly wrong: string | null; readonly isAlone: boolean }
+/** Null when nobody can read the answer, twice. */
+export async function readWhole(photo: Pixels, cover: Uint8Array, thing: string, eye: CutEye, signal: AbortSignal, tries = 2): Promise<WholeLook | null> {
   const seen = sides(photo, cover);
   if (!seen) return null;
   const { area, only } = seen, part = scaled(cut(photo, area), WHOLE), gray: Pixels = { ...photo, data: new Uint8ClampedArray(photo.data.length) };
   cover.forEach((value, p) => { gray.data[p * 4 + 3] = value; });
-  const small = scaled(cut(gray, area), WHOLE).data, line = outlined(part, Uint8Array.from({ length: part.width * part.height }, (_, p) => small[p * 4 + 3]!));
-  const said = jsonOf(await eye({ page: WHOLE_PAGE, words: `The thing is “${thing}”.`, pictures: [part, line, scaled(cut(only, area), WHOLE)] }, signal));
-  signal.throwIfAborted();
-  if (said.whole !== 'no' && said.only !== 'no') return null;
-  return typeof said.why === 'string' && said.why.trim() ? said.why.trim().slice(0, 240) : said.whole === 'no' ? 'a part of it is missing.' : 'something that is not a part of it came along.';
+  const small = scaled(cut(gray, area), WHOLE).data, line = outlined(part, Uint8Array.from({ length: part.width * part.height }, (_, p) => small[p * 4 + 3]!)), pictures = [part, line, scaled(cut(only, area), WHOLE)];
+  for (let left = tries; left > 0; left -= 1) {
+    const said = jsonOf(await eye({ page: 'whole', words: `The thing is “${thing}”.`, pictures }, signal)), isAlone = said.only !== 'no';
+    signal.throwIfAborted();
+    if (said.whole === 'yes' && said.only === 'yes') return { wrong: null, isAlone };
+    if (said.whole === 'no' || said.only === 'no') return { isAlone, wrong: typeof said.why === 'string' && said.why.trim() ? said.why.trim().slice(0, 240) : said.whole === 'no' ? 'a part of it is missing.' : 'something that is not a part of it came along.' };
+  }
+  return null;
 }
+/** The same, for a cut that nothing else speaks against: an answer that cannot be read says nothing. */
+export const lookAtWhole = async (photo: Pixels, cover: Uint8Array, thing: string, eye: CutEye, signal: AbortSignal): Promise<string | null> => (await readWhole(photo, cover, thing, eye, signal, 1))?.wrong ?? null;
 
 function jsonOf(answer: string | null): Record<string, unknown> {
   if (answer === null) return {};
