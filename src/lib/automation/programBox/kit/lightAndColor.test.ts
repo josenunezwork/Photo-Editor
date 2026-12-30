@@ -152,3 +152,10 @@ it('says so when a place that was to be white is still gray', () => {
   lit(215); expect(said).toEqual([]);
   lit(140); expect(said).toHaveLength(1); expect(said[0]).toMatch(/still gray.*newGround/u);
 });
+
+it('gives both sides of a cream box the new color, though the shaded one has the blue of the window', () => {
+  const box = drawn((x) => (x < 36 ? [229, 218, 197] : [158, 162, 172])), made = recolor(box, '#1f2a52'), lit = at(made, 10, 20), shaded = at(made, 50, 20);
+  expect(lit[0]).toBeLessThan(60);
+  expect(shaded[0]).toBeLessThan(lit[0]!);
+  expect(shaded[2]! - shaded[0]!).toBeGreaterThan(30);
+});

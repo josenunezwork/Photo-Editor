@@ -6,7 +6,7 @@ const SAMPLES = 24_000, LIT = 0.98;
 /** The steps of light and of color in which they are counted. Two heaps are one color when at least so much of the smaller one, by its height, lies on the way between them: shading goes on little by little, print stops short. */
 const LIGHTS = 0.04, COLORS = 0.02, BRIDGED = 0.2;
 /** A color for its light, from which on it is a color and no gray; so far apart, as a share of it, it is still the same one in other light, as on the sides of a box; and so far apart in light two grays of one box may be. */
-const TINTED = 0.08, SAME_TINT = 0.35, SAME_GRAY = 0.05, SAME_LIGHT = 0.25;
+const TINTED = 0.08, SAME_TINT = 0.35, SAME_GRAY = 0.05, SAME_LIGHT = 0.25, /** The side of a cream box that the lamp does not reach has the blue of the window. */ BLUER = 0.12;
 
 export interface ThingTone { readonly mean: Lab; /** How light its lit side is. */ readonly lit: number; /** Whether a color of the thing belongs to that tone. */ readonly isIn: (lab: Lab) => boolean }
 
@@ -14,7 +14,10 @@ interface Heap { count: number; readonly sum: [number, number, number]; readonly
 const meanOf = ({ count, sum }: Heap): Lab => [sum[0] / count, sum[1] / count, sum[2] / count];
 function isSame(one: Heap, other: Heap): boolean {
   const [l, a, b] = meanOf(one), [m, c, d] = meanOf(other), tint = Math.hypot(a, b) / Math.max(l, LIGHTS), tint2 = Math.hypot(c, d) / Math.max(m, LIGHTS), off = Math.hypot(a / Math.max(l, LIGHTS) - c / Math.max(m, LIGHTS), b / Math.max(l, LIGHTS) - d / Math.max(m, LIGHTS));
-  if (tint < TINTED && tint2 < TINTED) return off < SAME_GRAY && Math.abs(l - m) < SAME_LIGHT;
+  if (tint < TINTED && tint2 < TINTED) {
+    const blue = l < m ? d / m - b / l : b / l - d / m, red = Math.abs(a / Math.max(l, LIGHTS) - c / Math.max(m, LIGHTS));
+    return Math.abs(l - m) < SAME_LIGHT && (off < SAME_GRAY || (Math.abs(l - m) > LIGHTS * 2 && blue > 0 && blue < BLUER && red < SAME_GRAY / 2));
+  }
   return tint >= TINTED && tint2 >= TINTED && off < Math.max(tint, tint2) * SAME_TINT;
 }
 
