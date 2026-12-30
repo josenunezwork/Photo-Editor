@@ -55,15 +55,16 @@ function eachKept(of: Picture, parts: readonly Named[], at: (index: number, cove
     if (cover > 0 && u >= 0 && v >= 0 && u < of.width && v < of.height) at((v * of.width + u) * 4, cover);
   }
 }
-/** The thing without them: their color does not count for its own. */
+/** The thing without them: their color does not count for its own. A part that partOf gave has left its share of an edge to them already. */
 function withoutParts(thing: Named, parts: readonly Named[]): Named {
   const data = thing.data.slice();
-  eachKept(thing, parts, (at, cover) => { data[at + 3] = data[at + 3]! * (1 - cover); });
+  eachKept(thing, parts, (at, cover) => { data[at + 3] = Math.min(data[at + 3]!, 255 * (1 - cover)); });
   return { ...thing, data };
 }
-/** They lie there again as they were in `before`. */
+/** They lie there again as they were in `before`. A pixel that such a part only shares got its share of the new color already, and none of the old one comes back. */
+const WHOLLY = 0.95;
 export function partsBack(made: Named, before: Picture, parts: readonly Named[]): Named {
   const data = made.data.slice();
-  eachKept(made, parts, (at, cover) => { for (let c = 0; c < 4; c += 1) data[at + c] = data[at + c]! + (before.data[at + c]! - data[at + c]!) * cover; });
+  eachKept(made, parts, (at, cover) => { if (cover > WHOLLY) for (let c = 0; c < 4; c += 1) data[at + c] = data[at + c]! + (before.data[at + c]! - data[at + c]!) * cover; });
   return { ...made, data };
 }

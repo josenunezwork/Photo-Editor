@@ -55,3 +55,17 @@ it('gets a white thing white and not only gray, and leaves what is pure white al
   // Said how light, that counts: only the tint goes then.
   expect(Math.max(...at(fixLight(wall, { by: 0, white: [2, 12, 30, 38] }), 10, 25))).toBeLessThan(205);
 });
+
+it('gives a black thing a new color without the blocks of its JPEG', () => {
+  // Black, one step of 256 off it, three steps off it: nobody sees a difference, and nobody shall in blue.
+  const lid = drawn((x) => (x < 20 ? [0, 0, 0] : x < 40 ? [1, 1, 1] : [3, 3, 3])), blue = recolor(lid, '#1E3A6E');
+  expect(at(blue, 50, 9)[2]! - at(blue, 10, 9)[2]!).toBeLessThan(6);
+  expect(Math.abs(at(blue, 30, 9)[2]! - 0x6e)).toBeLessThan(12);
+});
+
+it('leaves none of the old color where a kept thing ends softly', () => {
+  // A white towel on orange, its edge half and half; the orange turns blue.
+  const photo = drawn((x) => (x < 30 ? ORANGE : x === 30 ? [240, 183, 148] : [254, 254, 254])), towel = { ...photo, data: photo.data.map((value, n) => { const x = (n >> 2) % 60; return n % 4 < 3 ? value : x < 30 ? 0 : x === 30 ? 128 : 255; }) };
+  const [r, , b] = at(recolor(photo, partOf(photo, null, '#e2702a'), '#3060c0', { keep: [towel] }), 30, 20);
+  expect(b! - r!).toBeGreaterThan(40);
+});
