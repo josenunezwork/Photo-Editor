@@ -471,7 +471,9 @@ export async function variants(tools: VariantTools, pattern: string, list: strin
     const differs = patterns.length === 1 ? places : [{ left: 0, top: 0, right: drawn.width, bottom: drawn.height }], picture = rememberVariant({ ...drawn }, pattern, differs), shown = rememberVariant(doc.outside(picture), pattern, differs);
     // What is known to be wrong is named and not handed over as if it were done.
     if (faults.length) wrong.push({ name: own, why: faults.join('; ') });
-    else for (const kind of kinds) { if (kind === 'psd') for (const sentence of doc.saveCopy(`${where}${/\.psb$/iu.test(pattern) ? '.psb' : '.psd'}`, picture).notes) told.add(sentence); else tools.savePicture(shown, `${where}.${kind}`, kind === 'jpg' ? { quality: 92 } : undefined); }
+    else for (const kind of kinds) { if (kind === 'psd') doc.saveCopy(`${where}${/\.psb$/iu.test(pattern) ? '.psb' : '.psd'}`, picture); else tools.savePicture(shown, `${where}.${kind}`, kind === 'jpg' ? { quality: 92 } : undefined); }
+    // The app tells the notes of a layered file by itself, once for all that have them.
+    if (!kinds.includes('psd')) for (const sentence of doc.noted) told.add(sentence);
     await tools.makeRoom?.();
     if (!faults.length) { for (const caution of new Set(cautions.includes('cut') ? cautions.filter((other) => other !== 'busy') : cautions)) note(looks, caution, own); for (const layer of empty) note(left, layer, own); }
     const small = resize(shown, { width: 900, height: 900, fit: 'inside' }), by = small.width / picture.width;

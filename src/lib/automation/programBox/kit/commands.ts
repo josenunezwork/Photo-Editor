@@ -228,13 +228,13 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     for (const path of paths as readonly string[]) if (PICTURE.test(path)) all.push(smallCopyOf(path, await readPicture(path)));
     return groupDoubles(all);
   };
-  /** The files, and one sheet with all of them for the person. */
-  const manyFrom = async (pattern: string, list: string | readonly ListRow[], how: VariantsHow = {}): Promise<{ made: number; names: string[]; wrong: readonly { name: string; why: string }[]; put: string; said: string }> => {
+  /** The files, and one sheet with all of them for the person. `wrong` is empty text when nothing is: programs ask `if (made.wrong)`, and an empty list would say yes. */
+  const manyFrom = async (pattern: string, list: string | readonly ListRow[], how: VariantsHow = {}): Promise<{ made: number; names: string[]; wrong: string[] | ''; put: string; said: string }> => {
     const { put, said: toSay, variants: all, wrong } = await variants({ names: folder.names, openFile, readPicture, readText, savePicture, ...(folder.makeRoom ? { makeRoom: folder.makeRoom } : {}) }, pattern, list, how), good = all.filter(({ faults }) => !faults.length);
     if (good.length > 1) savePicture(rememberVariant(overview(letters, good), findName(folder.names, pattern) ?? pattern, null), `${how.folder === '' ? '' : `${how.folder ?? 'variants'}/`}overview.jpg`);
     print(`${put}\n${toSay}`);
     texts.push(toSay, put);
-    return { made: good.length, names: good.map(({ name }) => name), wrong, put, said: toSay };
+    return { made: good.length, names: good.map(({ name }) => name), wrong: wrong.length ? wrong.map((one) => `${one.name} (${one.why})`) : '', put, said: toSay };
   };
   return {
     said: () => { checkNames(folder); return said; }, unfinished,

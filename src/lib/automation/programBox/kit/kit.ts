@@ -18,6 +18,7 @@ import { storedPicture } from './finished';
 import { findName, giveResult, quoted, waitable, type KitFolder } from './folder';
 import { blankPicture, checkedPicture as checked, colorText, fill, inRange, readColor, resize, type Box, type Picture } from './pictures';
 import { sameTo, stretchMiddle } from './layout';
+import { boxIn } from './places';
 import * as records from './records';
 import { wordsDrawnAnew, type Styled, type WordStyle } from './redraw';
 import { noSlip } from './slips';
@@ -417,7 +418,10 @@ export class Layer {
   }
 
   /** `inside`: smaller letters, or two lines, until the words fit in there. */
-  setText(text: string, { inside, lines = 2 }: { inside?: Box; lines?: number } = {}): this {
+  setText(text: string, { inside: place, lines = 2 }: { inside?: Box | readonly number[]; lines?: number } = {}): this {
+    const sides = place === undefined ? null : boxIn(place);
+    if (place !== undefined && (!sides || sides[2]! <= sides[0]! || sides[3]! <= sides[1]!)) throw new Error('setText: inside is a box, { inside: { left, top, right, bottom } }.');
+    const inside = sides ? { left: sides[0]!, top: sides[1]!, right: sides[2]!, bottom: sides[3]! } : undefined;
     if (typeof text !== 'string' || !text) throw new Error('setText needs at least one letter. To take the words away use remove() or hidden = true.');
     noSlip(text, this.text ?? '', `the words of “${this.name}”`);
     if (!this.facts.text) throw new Error(`“${this.name}” is a ${this.kind}, not a text layer. Text layers here: ${this.doc.find({ kind: 'text' }).map(({ name }) => `“${name}”`).join(', ') || 'none'}.`);
