@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 
 import { baselineManifest, fingerprintText, FINGERPRINTS_FILE, settleImplementationDigest } from './methodLocalDigest/methodLocalDigest';
-import { changedText, checkReady, folderListingTests, longTests, mergeState, savedLookDeclaration, staticCheck, type Finished } from './ready.mjs';
+import { changedText, checkReady, folderListingTests, longTests, mergeState, runnerPackages, savedLookDeclaration, staticCheck, type Finished } from './ready.mjs';
 import { listsOnlyOwnTemporaryFolders } from './ready/ownTemporaryFolders.mjs';
 
 const LINKS = 'scripts/gate/contractLinks.json';
@@ -206,6 +206,15 @@ describe('what other commands report', () => {
       .toEqual(['docs:check: Add a row for: - ready.mjs']);
     expect(staticCheck('edges:check', { status: 3, output: '' }).stops).toEqual([expect.stringContaining('npm run edges:check')]);
     expect(staticCheck('edges:check', { status: 1, output: Array.from({ length: 20 }, (_, at) => `FAIL ${at}`).join('\n') }).stops).toHaveLength(13);
+  });
+
+  it('stops when the test runner was not qualified with the package list', () => {
+    const root = repository();
+    const RUNNER = 'tests/runner/dependency-qualification.json';
+    put(root, { 'package-lock.json': '{}\n', [RUNNER]: '{"packageLockSha256":"ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356"}\n' });
+    expect(runnerPackages(root).stops).toEqual([]);
+    put(root, { 'package-lock.json': '{"packages":{}}\n' });
+    expect(runnerPackages(root).stops).toEqual([expect.stringContaining(RUNNER)]);
   });
 
   it('lists the long tests with the command that runs them, and stops when the list fails', () => {
