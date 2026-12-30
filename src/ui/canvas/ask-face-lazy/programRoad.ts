@@ -72,7 +72,7 @@ const asFiles = (one: Result): ProgramBoxResult[] => [...unsavedIn(one), ...(one
 const unsavedIn = ({ results, saved }: Result): ProgramBoxResult[] => results.filter(one => one.kind !== 'layer' && !saved.has(one));
 
 /** With the photo tools only when the small pictures go along: places are read off them. */
-const waysOf = ({ photos }: Seen, { pictures }: AskWish): PhotoWay | null => (pictures ? photos : null);
+const waysOf = ({ photos }: Seen, { pictures }: AskWish): PhotoWay | null => (pictures || photos?.beside ? photos : null);
 const newestStep = (): object | undefined => useEditorStore.getState().history.undoStack.at(-1);
 const taskFor = (seen: Seen, wish: AskWish, answers: NonNullable<ProgramTask['answers']>): ProgramTask => {
   const { files } = seen, { pictures, words } = wish, { look } = waysOf(seen, wish) ?? seen;
@@ -97,7 +97,7 @@ const threeWords = (one: Result): string => (one.results.length === 0 ? COPY.thr
 export function programRoad(actions: CanvasActions): AskRoad {
   let seen: Seen | null = null;
   return {
-    async sends(files, signal): Promise<AskSends | null> {
+    async sends(files, signal, added = null): Promise<AskSends | null> {
       seen = null;
       const port = programBoxPort(), writers = await programWriters(getPlatformHost().ai), [writer] = writers, { document } = useEditorStore.getState(), over = files ? firstThree(files) ?? files : null;
       if (!port || !writer || signal.aborted) return null;
@@ -105,14 +105,15 @@ export function programRoad(actions: CanvasActions): AskRoad {
       const look: Glance = await (over ? glanceAtFiles(over, port, signal) : document ? glanceAtOpen(document) : Promise.resolve(null)).catch(() => null) ?? { words: 'Nothing could be read.', pictures: [], open: null };
       if (signal.aborted) return null;
       const can = await (await import('./photoPorts')).photoToolsCan(writers.some(({ id }) => id === 'claude'), signal).catch(() => null), road = can?.ask ? await import('./photoRoad') : null;
-      const photos = over === files ? await road?.photoWay(files, document, can!.paint && usePaidImageGenerationPreference.getState().choice !== false, port, signal, can!.by, can!.asks).catch(() => null) ?? null : null, hasEyes = photos !== null || (road !== null && files !== null && !can!.isEngineOff);
-      if (signal.aborted) return null;
+      const photos = over === files ? await road?.photoWay(files, document, can!.paint && usePaidImageGenerationPreference.getState().choice !== false, port, signal, can!.by, can!.asks, files ? null : added).catch(() => null) ?? null : null, hasEyes = photos !== null || (road !== null && files !== null && !can!.isEngineOff);
+      // Only with the photo tools a program is handed an image beside the open photo.
+      if (signal.aborted || (added && !files && !photos?.beside)) return null;
       const mine: Seen = { files, document: files ? null : document, look, writer, port, photos, hasEyes, isEngineOff: can?.isEngineOff === true }, shown = (photos ?? mine).look.pictures;
       seen = mine;
       const { leastEdge = null } = (photos ?? mine).look, isWhole = hasEyes ? leastEdge !== null && leastEdge <= road!.MOST_EDGE : look.isWhole === true;
       return {
-        short: `${COPY.short(writerName(writer), shown.length)}${hasEyes ? COPY.looksToo(road!.LOOKER) : ''}`, pictures: shown.map(({ jpeg }) => jpeg),
-        full: pictures => [sentWords(writer, over, pictures ? shown.length : 0, pictures && isWhole, photos && pictures ? 'always' : undefined, photos?.canPaint && pictures ? photos.by ?? true : false).replace('If the program has to look closer, has a mistake, or its result looks wrong to the app', 'If it has to look closer, makes a mistake, or its result looks wrong'), ...(look.isMarked ? [PROGRAM_BOX_COPY.marked] : []), ...(hasEyes && (pictures || shown.length === 0) ? [road!.photoSends(photos, files, shown.length > 0)] : [])].join('\n'),
+        short: `${COPY.short(writerName(writer), shown.length)}${hasEyes ? COPY.looksToo(road!.LOOKER) : ''}`, pictures: shown.map(({ jpeg }) => jpeg), ...(photos?.beside ? { needsPictures: true } : {}),
+        full: pictures => [sentWords(writer, over, pictures ? shown.length : 0, pictures && isWhole, photos && pictures ? 'always' : undefined, photos?.canPaint && pictures ? photos.by ?? true : false, photos?.beside !== undefined).replace('If the program has to look closer, has a mistake, or its result looks wrong to the app', 'If it has to look closer, makes a mistake, or its result looks wrong'), ...(look.isMarked ? [PROGRAM_BOX_COPY.marked] : []), ...(hasEyes && (pictures || shown.length === 0) ? [road!.photoSends(photos, files, shown.length > 0)] : [])].join('\n'),
         text: wish => `${writer.id === 'claude' ? `${WRITER_SYSTEM}\n\n` : ''}${promptFor(photos && wish.pictures ? road!.photoPage(page, photos.canPaint) : page, taskFor(mine, wish, []), [], PROGRAMS_FOR_A_WISH)}`,
       };
     },
@@ -243,7 +244,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
       if (!over && (!photos?.flat || document!.layers.length > 1)) await inFront();
       was.program = text;
       // With the photo tools a run may have been handed stand-ins: only what the road calls finished is.
-      try { const ran = await runProgramOver({ port, program: text, over, document, record: was.record, ...(over ? {} : { inFront }), finished: tools ? new FinishedFiles() : was.finished, live: () => (signal.aborted ? null : says), isWish, signal, photos: tools ? { tools, flat: photos?.flat ?? null, photo: desk!.photo } : null }); says.ran(ran); return ran; } catch (error) { says.ran(null); throw error; }
+      try { const ran = await runProgramOver({ port, program: text, over, document, record: was.record, ...(over ? {} : { inFront }), finished: tools ? new FinishedFiles() : was.finished, live: () => (signal.aborted ? null : says), isWish, signal, photos: tools ? { tools, flat: photos?.flat ?? null, ...(photos?.beside ? { beside: photos.beside.name } : {}), photo: desk!.photo } : null }); says.ran(ran); return ran; } catch (error) { says.ran(null); throw error; }
     };
     try {
       if (isWish && !ai) throw new WriterError('failed');
@@ -252,7 +253,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
       let made: PhotoEnd | null = null;
       if (photos && leaving) {
         const road = await import('./photoRoad');
-        desk ??= road.photoDesk(wish.files, document, closed.signal, () => (document ? untilInFront(document, closed.signal, () => { send({ kind: 'saying', words: COPY.aside(document.name) }); }) : Promise.resolve()));
+        desk ??= road.photoDesk(wish.files, document, closed.signal, photos.beside, () => (document ? untilInFront(document, closed.signal, () => { send({ kind: 'saying', words: COPY.aside(document.name) }); }) : Promise.resolve()));
         made = await road.takePhotoRoad({
           way: photos, desk, document: over ? null : document, wish: [task.words, ...answers.map(({ said }) => said)].join('\n'), task, page, files: over, look: gearOf(writer.id).look, port, ask: leaving.ask, run, checkStillOpen: isStillOpen, live: says, send, signal, ready, agree: async plan => await pressed(plan, signal) !== null,
           read: () => [...was.record.looked, ...[...was.record.layers].map(name => COPY.layer(name))], onStands: (end) => { was.stands = end; },
@@ -320,7 +321,8 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     goWithout() {
       if (!priced || !offered || !seen) return;
       declineLacks(offered);
-      if (!offered.model || offered.hasSpare || !now) { priced(null); return; }
+      // The way without the photo tools knows no added image: there this one refuses, and the work goes on.
+      if (!offered.model || offered.hasSpare || !now || seen.photos?.beside) { priced(null); return; }
       // In the click itself, for the words are sent once more, without the photo tools.
       const { isFirstThree, over } = now;
       isByHand = true; seen = { ...seen, photos: null, hasEyes: over !== null && !offered.engine };

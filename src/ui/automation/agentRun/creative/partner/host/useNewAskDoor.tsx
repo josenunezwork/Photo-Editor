@@ -26,7 +26,7 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { AskAhead } from '@/ui/canvas/ask-face-lazy/askAhead';
 import type { HomeProject } from '@/ui/canvas/ask-face-lazy/projectFiles';
 import { isExplicitImageEngineRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
-import { peekAskReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
+import { carryAskReference, stageAskReference, takeAskReference, useStagedAskReference, type AskReferenceAttachment } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
 import { hasNamedLayerAskOffer } from '@/ui/automation/agentRun/creative/partner/useAskToolOffer';
 
 import { askFrameGoesToCard } from './askCutoutRoute';
@@ -43,7 +43,7 @@ const COPY = {
 /** Of more photos the bar does three first: then it is opened, and says so before anything is sent. */
 const MOST_AHEAD = 40, LATER_MS = 400;
 /** What the box has looked at, and what that was. */
-interface Looked { readonly of: string | Document; readonly ahead: AskAhead | null }
+interface Looked { readonly of: string | Document; readonly ahead: AskAhead | null; /** The image that stood in the box beside the open photo. */ readonly added: AskReferenceAttachment | null }
 const printOf = (photos: readonly LibraryDocumentRef[]): string => JSON.stringify(photos.map(ref => [ref.id, projectPhotoHead(ref), ref.source.kind]));
 
 interface PanelNow {
@@ -108,7 +108,7 @@ export function useNewAskDoor(panel: PanelNow) {
       isOn, isBarBusy, wantsEarlier, isPicked,
       hasPhoto: open !== null || photo === null && photosOfProject().length > 0,
       isFollowUp: panel.hasOwnWork() || isAssignmentStageActiveV1(view?.execution ?? 'idle') || decision !== undefined && decision !== 'keep-review' && decision !== 'partial' || getAskAreaRawState().pendingRequest !== null,
-      hasMarkOrImage: open !== null && (isAskMarkedArea(resolveActiveAskArea(open)) || peekAskReference(open.id, text) !== null),
+      hasMark: open !== null && isAskMarkedArea(resolveActiveAskArea(open)),
       isServedHere: open !== null && isOneSimpleChange(text) && (panel.servesHere(text) || askFrameGoesToCard(text) || Boolean(resize && localResizeDimensions(resize, open))),
       namesItsOwnWay: isOwnEdit || !isTheirEdit && (isExplicitImageEngineRequest(text) || (open === null ? isForThePanel(text) : asksForNoChange(text)) || isUndressingWish(text)
         // On a project's page a tool of the editor (Canvas Size for "a frame around each photo") has no photo to work on.
@@ -121,7 +121,7 @@ export function useNewAskDoor(panel: PanelNow) {
   const takesWork = (text: string): boolean => isOn && photo === null && isWorkOnTheFiles(text) && which(text) !== 'earlier';
   const photosOfProject = (): readonly LibraryDocumentRef[] => { const { photos, project } = panel.photosMeant(), chosen = new Set(photos.map(({ id }) => id)); return project?.documents.filter(({ id }) => chosen.has(id)) ?? []; };
   const actions = useCanvasActions(), isNew = useProgramBoxWindow(state => state.isNew), /** The words now in the box go to the bar, and its line says so. */ [goes, setGoes] = useState(false), [looked, setLooked] = useState<Looked | null>(null), [visits, setVisits] = useState(0), lineIsAsked = useRef(false), /** What stands under the box right now, in words the person can read. */ named = useRef<Looked | null>(null), hasLooked = useRef(false);
-  const document = useEditorStore(state => (goes && photo !== null ? state.document : null)), of = !goes ? null : photo !== null ? document : printOf(photosOfProject()), isCurrent = looked !== null && looked.of === of;
+  const document = useEditorStore(state => (goes && photo !== null ? state.document : null)), of = !goes ? null : photo !== null ? document : printOf(photosOfProject()), added = useStagedAskReference(photo), isCurrent = looked !== null && looked.of === of && looked.added === added;
   lineIsAsked.current = false;
   // After each drawing: only then does anybody know what stands there.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- setting the same value again ends it
@@ -140,18 +140,22 @@ export function useNewAskDoor(panel: PanelNow) {
     if (of === null || isNew || !actions) { hasLooked.current = false; setLooked(null); return undefined; }
     const stop = new AbortController(), look = async (): Promise<void> => {
       const photos = photosNow.current(), isPage = typeof of === 'string';
-      if (isPage && photos.length > MOST_AHEAD) { setLooked({ of, ahead: null }); return; }
+      if (isPage && photos.length > MOST_AHEAD) { setLooked({ of, added, ahead: null }); return; }
       const [{ lookAhead }, given] = await Promise.all([import('@/ui/canvas/ask-face-lazy/askAhead'), isPage ? import('@/ui/canvas/ask-face-lazy/projectFiles').then(({ projectFiles }) => projectFiles(photos, homeNow.current())) : null]);
       if (stop.signal.aborted) return;
-      const ahead = isPage && !given ? null : await lookAhead(actions, given, stop.signal);
-      if (!stop.signal.aborted) setLooked({ of, ahead });
+      const ahead = isPage && !given ? null : await lookAhead(actions, given, stop.signal, isPage ? null : added?.file ?? null);
+      if (!stop.signal.aborted) setLooked({ of, added, ahead });
     };
-    const timer = setTimeout(() => { hasLooked.current = true; void look().catch(() => { if (!stop.signal.aborted) setLooked({ of, ahead: null }); }); }, hasLooked.current ? LATER_MS : 0);
+    const timer = setTimeout(() => { hasLooked.current = true; void look().catch(() => { if (!stop.signal.aborted) setLooked({ of, added, ahead: null }); }); }, hasLooked.current ? LATER_MS : 0);
     return () => { clearTimeout(timer); stop.abort(); };
-  }, [actions, isNew, of, visits]);
+  }, [actions, added, isNew, of, visits]);
   const files = async (): Promise<readonly File[] | null> => (await import('@/ui/canvas/ask-face-lazy/projectFiles')).projectFiles(photosOfProject(), home());
 
-  const open = (text: string, given: readonly File[] | null, begun: AskBegun | null = null): void => { named.current = null; openProgramForWish(text, given, begun); panel.emptyBox(text); };
+  /** The image that goes with these words leaves the box. By Look First they were not sent from it, so it is handed over here. */
+  const sent = (documentId: string, text: string): AskReferenceAttachment | null => { const image = takeAskReference(documentId, text); if (image || !added) return image; carryAskReference(documentId, text, box, false); return takeAskReference(documentId, text); };
+  const open = (text: string, given: readonly File[] | null, begun: AskBegun | null = null): void => {
+    const image = given === null && photo !== null ? sent(photo, text) : null;
+    named.current = null; openProgramForWish(text, given, begun, image && { file: image.file, back: () => stageAskReference(photo!, image) }); panel.emptyBox(text); };
 
   return {
     isOn, which, takesWork,
@@ -167,7 +171,7 @@ export function useNewAskDoor(panel: PanelNow) {
       if (how === 'wait') { panel.say(COPY.busy); return undefined; }
       panel.say(null);
       const said = named.current, now = photo !== null ? useEditorStore.getState().document : printOf(photosOfProject());
-      if (said?.ahead && said.of === now && text.trim() === box.trim() && !useProgramBoxWindow.getState().isNew) { open(text, said.ahead.files, said.ahead.begin(text.trim())); return { code: 'accepted' as const }; }
+      if (said?.ahead && said.of === now && said.added === added && text.trim() === box.trim() && !useProgramBoxWindow.getState().isNew) { open(text, said.ahead.files, said.ahead.begin(text.trim())); return { code: 'accepted' as const }; }
       if (photo !== null) open(text, null); else {
         const page = pageNow();
         // Gone to another page while they were read: the words stay in the box they were written in.

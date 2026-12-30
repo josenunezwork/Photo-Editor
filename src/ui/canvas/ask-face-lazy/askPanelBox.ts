@@ -9,12 +9,14 @@ import { ASK_FACE_COPY as COPY } from './askFaceCopy';
 
 /** Words nobody sent go back to where they can be sent. Other words that stand in the box meanwhile stay: then the menu's bar opens with these. */
 export function giveBackUnsaid(words: string): void {
+  useProgramBoxWindow.getState().added?.back();
   if (publishAskWorkspaceDraft(words) !== 'published') useProgramBoxWindow.setState({ unsaid: words });
 }
 
 /** Opens the panel with these words, which this time are its own to answer. In words: why not. */
 export function giveToEarlierAsk(words: string): string | null {
   if (publishAskWorkspaceDraft(words) !== 'published') return COPY.boxFull;
+  useProgramBoxWindow.getState().added?.back();
   useProgramBoxWindow.setState({ wantsEarlier: true });
   const projectId = useEditorStore.getState().hubOpen ? useLibraryStore.getState().hubProjectId : null;
   if (projectId !== null) openHubProjectAskEntry(true, projectId); else openAskEntry(true);

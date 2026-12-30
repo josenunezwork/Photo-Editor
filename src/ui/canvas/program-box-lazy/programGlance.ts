@@ -50,6 +50,13 @@ export async function glanceAtOpen(document: Document, flat: { readonly name: st
   return { words, isMarked: mark !== null, open: small && { picture: small, width: document.width }, leastEdge: Math.max(document.width, document.height), isWhole: small !== null && small.width >= document.width && small.height >= document.height, pictures: small ? [{ jpeg: await jpegOf({ ...small, bytes: small.data }), width: small.width, height: small.height }] : [] };
 }
 
+/** The open photo as a flat file, and an image that lies beside it: picture 2. Null when nobody can read that. */
+export async function glanceWithAdded(open: Glance, added: File, port: ProgramBoxPort, signal: AbortSignal): Promise<Glance | null> {
+  const beside = await glanceAtFiles([added], port, signal, true);
+  if (!open.pictures.length || beside.pictures.length !== 1) return null;
+  return { ...open, words: `${open.words}\nThey added an image to it, a file of its own, for what they ask. It is not the photo that is to be changed:\n${beside.words.replace(', picture 1 beside this text', ', picture 2 beside this text')}`, pictures: [...open.pictures, ...beside.pictures], isWhole: open.isWhole === true || beside.isWhole === true, leastEdge: Math.min(open.leastEdge ?? Infinity, beside.leastEdge ?? Infinity) };
+}
+
 /** `each`: every photo as a picture of its own, for a writer that reads places off them. */
 export async function glanceAtFiles(files: readonly File[], port: ProgramBoxPort, signal: AbortSignal, each = false): Promise<Glance> {
   const tools = toolsFor(port, files, signal);
