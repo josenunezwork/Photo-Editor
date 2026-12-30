@@ -180,6 +180,13 @@ it('leaves the shadow of a round thing on the floor, below where it curves up', 
   expect([alpha(70, 285) > 35, alpha(240, 285) > 35]).toEqual([true, true]);
 });
 
+it('leaves the leather on a navy bag brown and its black black, and lights a dark new color no more than the old one', () => {
+  const bag = painted(60, 60, (x, y) => (y < 10 ? [190, 120, 70, 1] : y < 14 ? [0, 0, 0, 1] : x < 30 ? [46, 56, 84, 1] : [52, 63, 94, 1])), green = kit().recolor(bag, '#2F5A3C');
+  expect([near(pixel(green, 10, 4), [190, 120, 70], 2), near(pixel(green, 10, 12), [0, 0, 0], 6), near(pixel(green, 10, 40), [47, 90, 60], 14)]).toEqual([true, true, true]);
+  const cream = painted(60, 60, (x) => (x < 40 ? [205, 198, 180, 1] : [230, 224, 208, 1])), red = kit().recolor(cream, '#7A2E2E');
+  expect(pixel(red, 50, 30)[0]! - pixel(red, 10, 30)[0]!).toBeLessThan(40);
+});
+
 it('levels a whole photo by its faint table edge, not by the leaning side of a lampshade', () => {
   const lamp = painted(600, 600, (x, y) => (Math.abs(y - 260) < 80 - ((x - 300) / 22) ** 2 && Math.abs(x - 300) < 70 + (y - 180) * 0.1 ? [120, 90, 70, 1] : y > 390 ? [186, 176, 166, 1] : [200, 190, 180, 1])), { cut, turn } = kit();
   const askew = turn(lamp, 5), from = (askew.width - 400) >> 1, crooked = cut(askew, [from, from, from + 400, from + 400]), level = turn(crooked, -4, { level: true }), middle = level.width >> 1;
