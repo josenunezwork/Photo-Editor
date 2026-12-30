@@ -10,7 +10,7 @@ import { shareOfThing } from './mostLost';
 import { threeThatDiffer } from './three';
 import type { PhotoFacts, RunOne, SetAsk, SetFacts, SetPorts } from './types';
 import { ownIn } from './words';
-import { BY_GROUND } from './byGround';
+import { BY_GROUND, PLAIN_DOUBT } from './byGround';
 
 /** A gray ground with a red box on it and, if wanted, a shadow beside it. */
 function photo({ box, ground = 230, shade = 0 }: { box: readonly [number, number, number, number]; ground?: number; shade?: number }): { picture: Pixels; cover: Uint8Array } {
@@ -63,10 +63,25 @@ const files = ['1.jpg', '2.jpg', '3.jpg', '4.jpg', '5.jpg'], job = { words: 'sam
 
 describe('one sentence for a whole set', () => {
   it('is written once and runs on each photo; what has no place in it is named and left alone', async () => {
-    const { asked, ports, ran } = desk({ ask: ({ for: what }) => (what === 'sort' ? '[{"n":1,"is":"product","what":"a"},{"n":2,"is":"person","what":"b"},{"n":3,"is":"product","what":"c"},{"n":4,"is":"product","what":"d"},{"n":5,"is":"print","what":"e"}]' : undefined) });
+    const { asked, ports, ran } = desk({ ask: ({ for: what, words }) => (what === 'sort' && words.includes('1 photo,') ? '[{"n":1,"is":"person","what":"b"}]' : what === 'sort' ? '[{"n":1,"is":"product","what":"a"},{"n":2,"is":"person","what":"b"},{"n":3,"is":"product","what":"c"},{"n":4,"is":"product","what":"d"},{"n":5,"is":"print","what":"e"}]' : undefined) });
     const { rows } = await runSet(job, 'page', ports, on());
     expect(asked.filter((one) => one === 'program')).toHaveLength(1); expect([...new Set(ran)].sort()).toEqual(['1.jpg', '3.jpg', '4.jpg']); expect(ran).toHaveLength(3);
     expect(rows.map(({ state }) => state)).toEqual(['good', 'alone', 'good', 'good', 'alone']); expect(rows[1]!.why).toContain('person');
+  });
+  it('shows a photo alone before it is left out, but only where the device cut a whole thing out of it', async () => {
+    const sheets: string[] = [], { ports } = desk({ know: { '2.jpg': { not: 'nothing', facts: null, product: null } }, ask: ({ for: what, words }) => { if (what !== 'sort') return undefined; sheets.push(words); return words.includes('1 photo,') ? undefined : '[{"n":1,"is":"person","what":"a shirt"},{"n":2,"is":"scene","what":"b"},{"n":3,"is":"product","what":"c"}]'; } });
+    const { rows } = await runSet({ ...job, files: files.slice(0, 3) }, 'page', ports, on());
+    expect(rows.map(({ state }) => state)).toEqual(['good', 'alone', 'good']); expect(sheets).toHaveLength(2);
+  });
+  it('tries a second cut along a plain ground before it asks where the product is, and takes it only when the looks do', async () => {
+    const drive = async (passes: boolean): Promise<{ asked: string[]; row: SetRow }> => {
+      const { asked, ports } = desk({ ask: ({ for: what }) => (what === 'own' ? '{"leave": "hopeless"}' : undefined) }), know: SetPorts['know'] = async (name, own, signal) => ({ ...await ports.know(name, own, signal), ...(own.even ? { doubt: PLAIN_DOUBT } : {}) });
+      const look: SetPorts['look'] = (all, _signal, isAgain) => Promise.resolve(all.map(({ name, own }) => ({ wrong: name === '1.jpg' && (!own?.even || (isAgain && !passes)) ? 'the leg is missing' : null, isMended: false })));
+      return { asked, row: (await runSet({ ...job, files: files.slice(0, 3) }, 'page', { ...ports, know, look }, on())).rows[0]! };
+    };
+    const good = await drive(true), bad = await drive(false);
+    expect(good.row).toMatchObject({ state: 'good', own: { even: true } }); expect(good.asked).not.toContain('own');
+    expect(bad.row).toMatchObject({ state: 'check', why: 'the leg is missing', own: null, kept: '1.jpg.jpg' });
   });
   it('goes on after a stop without making anything twice', async () => {
     const kept = new Map<string, RunOne>(), stop = new AbortController(), first = desk({ kept });

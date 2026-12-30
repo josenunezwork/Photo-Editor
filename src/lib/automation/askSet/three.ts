@@ -1,5 +1,5 @@
 /** Which three photos of a set its writer sees: the one furthest from the usual, and the two least like it and like each other. */
-import { WELL } from './kit';
+import { SOFT } from './kit';
 import { usualOf } from './measure';
 import type { PhotoFacts } from './types';
 
@@ -27,10 +27,12 @@ export function threeThatDiffer(all: readonly PhotoFacts[], most = 3): string[] 
   return chosen.map(({ name }) => name);
 }
 
-/** The largest place, in pixels, for which no product gets more than twice as large. One far smaller than the others does not hold them all down: it falls out as too small. */
+/** The product that is laid down is a few pixels smaller than the one that was measured. */
+const MARGIN = 0.98;
+/** The largest place, in pixels, for which no product gets so large that it looks softer than the others. One far smaller than the others does not hold them all down: it falls out as too small. */
 export function largestPlace(all: readonly PhotoFacts[]): number {
   const long = all.filter(isKnown).map(({ product }) => Math.max(product.width, product.height)).sort((a, b) => a - b), usual = long[long.length >> 1] ?? 0;
-  return Math.floor((long.find((one) => one >= usual / 2) ?? usual) * WELL / 20) * 20;
+  return Math.floor((long.find((one) => one >= usual / 2) ?? usual) * SOFT * MARGIN / 20) * 20;
 }
 
 /** The set in a few lines for its writer: how large the products are, and what the photos are like. Only of those that have a place in it. */
