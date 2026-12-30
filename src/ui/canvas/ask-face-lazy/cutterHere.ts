@@ -6,7 +6,7 @@ import { declineCutoutFinderPromptThisVisit, isCutoutFinderDeclinedThisVisit, ob
 import { lacksHands, type Lacks, type LacksClick } from '@/lib/shell/askLacks';
 import { isSubjectObjectModelOnDevice } from '@/ui/canvas/cutout-finder/subjectObjectFinder';
 
-export async function hasNativeCutter(): Promise<boolean> {
+async function hasNativeCutter(): Promise<boolean> {
   const status = await getPlatformHost().models?.status({}).catch(() => null);
   return status?.ok === true && status.value.available.includes('isnet');
 }
