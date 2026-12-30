@@ -1,6 +1,7 @@
 /** What the photo tools behind the bar may call in the Mac app: Claude and the image model through the engine, and the cut-out model of the shell. */
 import { NoAnswer, type Pixels } from '@/lib/automation/askChain/types';
 import type { ToolPorts } from '@/lib/automation/askRoad/contract';
+import { cutOutAside } from '@/lib/automation/cutTool/cutOutAside';
 import { chainCan, engineAsk, enginePaint, type ChainCan } from '@/lib/automation/generalImage/chainClient';
 import { resampleRgbaCatmullRom } from '@/lib/automation/generalImage/detailTransfer';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
@@ -10,6 +11,7 @@ import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import type { Document } from '@/model/Document';
 import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { nativeSegment, type NativeMask } from '@/ui/canvas/segmentation-lazy/desktopNativeSegmentation';
+import { samCutFinder } from '@/ui/canvas/segmentation-lazy/samCutFinder';
 
 const NOTHING: ChainCan = { ask: false, paint: false, say: '' };
 
@@ -31,8 +33,8 @@ function coverAt({ alpha, height: high, width: wide }: NativeMask, width: number
   return cover;
 }
 
-export const photoPorts = (canPaint: boolean): ToolPorts => ({
-  ask: engineAsk,
+export const photoPorts = async (canPaint: boolean): Promise<ToolPorts> => ({
+  ask: engineAsk, sam: await samCutFinder(), cut: cutOutAside(),
   ...(canPaint ? { paint: enginePaint } : {}),
   async cutout({ data, height, width }, signal) {
     const found = await nativeSegment('isnet', { width, height, rgba: new Uint8Array(data) }, { signal });

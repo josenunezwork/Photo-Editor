@@ -82,8 +82,12 @@ export const cutOut: CutOut = async ({ box, photo, words }, ports, signal) => {
     const own = sized(gray, here);
     return Uint8Array.from({ length: here.width * here.height }, (_, p) => own.data[p * 4 + 3]!);
   };
+  /** Where the photo itself ends the thing an image model cannot find more of it: that would be money for nothing. */
+  let isCutOff = false;
   for (const exact of ports.paint ? [false, true] : [false]) {
-    const ask = { photo, thing: words, box: asked }, one = exact ? await cutByMask(ask, cleared, signal) : await cutFree({ ...ask, eye, find: ports.cutout }, signal);
+    if (exact && isCutOff) break;
+    const ask = { photo, thing: words, box: asked }, one = exact ? await cutByMask(ask, cleared, signal) : await (ports.cut ?? cutFree)({ ...ask, eye, find: ports.cutout, sam: ports.sam ?? null }, signal);
+    isCutOff ||= one.ok && one.report.cutOff.length > 0;
     if (!one.ok || one.use === 'no') { why.push(one.ok ? one.say.join(' ') : one.say); continue; }
     let { pixels } = one;
     if (one.use === 'look') {

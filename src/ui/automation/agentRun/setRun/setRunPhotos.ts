@@ -1,6 +1,7 @@
 /** The photos of a set as they were when the person pressed Send, and what this Mac does with them: reading, cutting out, keeping the results. */
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { printOf } from '@/lib/automation/askChain/picture';
+import { cutOutAside } from '@/lib/automation/cutTool/cutOutAside';
 import { coverAt } from '@/lib/automation/askSet/coverAt';
 import type { SetHands } from '@/lib/automation/askSet/setPorts';
 import type { Pixels } from '@/lib/automation/askSet/types';
@@ -15,7 +16,7 @@ import type { SetRunStore } from './setRunStore';
 
 /** The file a linked photo was read from; Undo goes back to it only when it is still that one. */
 export interface FileFacts { readonly hash: string; readonly size: number }
-export interface SetPhotos extends Pick<SetHands, 'print' | 'load' | 'cover' | 'hash' | 'keep' | 'kept'> { readonly fileOf: (name: string) => FileFacts | null }
+export interface SetPhotos extends Pick<SetHands, 'print' | 'load' | 'cover' | 'cut' | 'hash' | 'keep' | 'kept'> { readonly fileOf: (name: string) => FileFacts | null }
 
 const pixelsOf = ({ data, height, width }: { readonly width: number; readonly height: number; readonly data: ArrayBufferView }): Pixels => ({ width, height, data: new Uint8ClampedArray(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength) });
 const pngOf = ({ data, height, width }: Pixels): Promise<Blob> => encodeInWorker({ width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }, { format: 'png' });
@@ -48,6 +49,7 @@ export function setPhotos(refs: ReadonlyMap<string, LibraryDocumentRef>, store: 
       const { pageObjectSegmentation } = await import('@/ui/canvas/segmentation-lazy/objectSegmentationClient'), found = await pageObjectSegmentation().model(signal).segmentObject({ width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
       return coverAt(found, { width, height });
     },
+    cut: cutOutAside(),
     hash: (words) => printOf(new TextEncoder().encode(words)),
     async keep(name, hash, picture, alone) {
       const kept = `${name} ${hash}`;

@@ -15,7 +15,7 @@ export const SET_RUN_COPY = {
   send: 'Send', dont: 'Don’t Send', stop: 'Stop', goOn: 'Go On', drop: 'Discard',
   tooMany: (most: number) => `One look works for up to ${countNoun(most, 'photo')} at a time. Select fewer on the grid, then say it again.`,
   tooFew: 'One look needs at least two photos.',
-  steps: { start: 'Cutting out the products', sorted: (fit: number) => `${countNoun(fit, 'photo')} ${fit === 1 ? 'fits' : 'fit'}. Claude is working out the look`, made: (done: number, of: number) => `Making ${done.toString()} of ${of.toString()}`, look: 'Claude is looking at every result', again: 'Mending what is not right yet' },
+  steps: { start: 'Cutting out the products', cut: (done: number, of: number) => `Cutting out the products: ${done.toString()} of ${of.toString()}`, sorted: (fit: number) => `${countNoun(fit, 'photo')} ${fit === 1 ? 'fits' : 'fit'}. Claude is working out the look`, made: (done: number, of: number) => `Making ${done.toString()} of ${of.toString()}`, look: 'Claude is looking at every result', again: 'Mending what is not right yet' },
   stopped: 'Stopped. What is done stays, and is neither asked nor paid again.',
   elsewhere: 'Another window is making this set. When it is done, go on here: what it asked is not asked again.',
   tooMuch: 'It took more of your Claude plan than was said here, so it was stopped.',

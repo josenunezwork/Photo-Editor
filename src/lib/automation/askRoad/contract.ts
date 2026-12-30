@@ -4,10 +4,15 @@
  */
 import type { ChainPorts, Box, ModelAsk, Pixels } from '@/lib/automation/askChain/types';
 import type { Side } from '@/lib/automation/askChain/wholeness';
+import type { CutAsk, cutOut } from '@/lib/automation/cutTool/cutOut';
 
 export interface ToolPorts {
   /** Soft cover of what stands out in a photo; free, on this Mac. */
   readonly cutout: ChainPorts['cutout'];
+  /** SAM, where this Mac has it: asked first. */
+  readonly sam?: CutAsk['sam'];
+  /** The same cutting tool away from the window, where there is a window to keep free. */
+  readonly cut?: typeof cutOut;
   /** Asks the image model: paid, and never twice for one question. Absent without a key. */
   readonly paint?: ChainPorts['paint'];
   /** Asks the small model to look at close pictures. */

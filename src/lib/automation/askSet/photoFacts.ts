@@ -3,6 +3,9 @@ import { lifted } from '@/lib/automation/askChain/lifted';
 import { boxOf, cutCover, scaled, sized } from '@/lib/automation/askChain/picture';
 import { stepsTo } from '@/lib/automation/askChain/stepsTo';
 import { cutOff } from '@/lib/automation/askChain/wholeness';
+import type { CutThing } from '@/lib/automation/cutTool/cutOut';
+
+import type { ProductCut } from './productCut';
 
 import { luma, measureSetPhoto, tintOf } from './measure';
 import type { Box, NotForSet, Own, PhotoFacts, Pixels, Rgb, SetFacts, Size } from './types';
@@ -177,13 +180,6 @@ export function roomAround(box: Box, { height, width }: Size, near = false): Box
   // Nearly at the edge of the photo is at the edge: or nobody would see that the product goes on beyond it.
   return { left: left < width * RIM ? 0 : left, top: top < height * RIM ? 0 : top, right: right > width * (1 - RIM) ? width : right, bottom: bottom > height * (1 - RIM) ? height : bottom };
 }
-/** `found`: the product in the `part` that a box led to. Where it runs on over a side of the part, the box was too small there: a wider one, or null when it was not. */
-export function widerBox(box: Box, { height, width }: Size, part: Box, found: Uint8Array): Box | null {
-  const wide = part.right - part.left, tall = part.bottom - part.top, more = Math.round(Math.max(wide, tall) * 0.15);
-  const runs = (length: number, at: (n: number) => number): boolean => { let count = 0; for (let n = 0; n < length; n += 1) if (found[at(n)]! >= SOLID) count += 1; return count > Math.max(2, length * 0.01); };
-  const left = part.left > 0 && runs(tall, (n) => n * wide), right = part.right < width && runs(tall, (n) => n * wide + wide - 1), top = part.top > 0 && runs(wide, (n) => n), bottom = part.bottom < height && runs(wide, (n) => (tall - 1) * wide + n);
-  return left || right || top || bottom ? { left: Math.max(0, box.left - (left ? more : 0)), top: Math.max(0, box.top - (top ? more : 0)), right: Math.min(width, box.right + (right ? more : 0)), bottom: Math.min(height, box.bottom + (bottom ? more : 0)) } : null;
-}
 const inBox = (cover: Uint8Array, size: Size, given: Pick<Own, 'box' | 'near'>): Uint8Array => { if (!given.box) return cover; const box = roomAround(given.box, size, given.near), { width } = size; return cover.map((v, p) => { const x = p % width, y = (p - x) / width; return x >= box.left && x < box.right && y >= box.top && y < box.bottom ? v : 0; }); };
 
 export interface KnownPhoto { readonly facts: PhotoFacts; readonly cover: Uint8Array; readonly product: (Pixels & { readonly left: number; readonly top: number }) | null; readonly light: Rgb; /** The tint that is left when `light` is applied; null when the photo does not show the color of its light. */ readonly left: SetFacts['tint'] }
@@ -194,6 +190,7 @@ function ownMask({ data }: Pixels): Uint8Array | null {
   for (let p = 3; p < data.length; p += 4) if (data[p]! < 10) clear += 1;
   return clear * 4 > data.length * 0.05 ? Uint8Array.from({ length: data.length / 4 }, (_, p) => data[p * 4 + 3]!) : null;
 }
+export const bringsItsCut = (photo: Pixels): boolean => ownMask(photo) !== null;
 /** As a page would show it. */
 function onWhite({ data, height, width }: Pixels): Pixels {
   const out = new Uint8ClampedArray(data.length).fill(255);
@@ -201,12 +198,19 @@ function onWhite({ data, height, width }: Pixels): Pixels {
   return { width, height, data: out };
 }
 
-/** `isExact`: the mask is taken as it is. */
-async function knowOne(name: string, print: string, photo: Pixels, raw: Uint8Array, looked: Pick<Own, 'box' | 'near' | 'solid'>, isExact = false): Promise<KnownPhoto> {
+/** The cut as it is, without what was taken out of its cover since. */
+function onlyCovered({ left, pixels: { data, height, width }, top }: CutThing, cover: Uint8Array, wide: number): Pixels & { readonly left: number; readonly top: number } {
+  const out = data.slice();
+  for (let p = 0; p < width * height; p += 1) out[p * 4 + 3] = Math.min(out[p * 4 + 3]!, cover[(Math.floor(p / width) + top) * wide + p % width + left]!);
+  return { width, height, data: out, left, top };
+}
+
+/** `isExact`: the mask is taken as it is. `from`: the cut that the mask is of; its holes are told from its print already, and its rim is clean. */
+async function knowOne(name: string, print: string, photo: Pixels, raw: Uint8Array, looked: Pick<Own, 'box' | 'near' | 'solid'>, isExact = false, from?: Pick<ProductCut, 'made' | 'doubt'>): Promise<KnownPhoto> {
   // Not above: each of these brings a large part of the app along, and nobody needs it before a set is made.
   const { isTextPhoto } = await import('@/lib/automation/agent/creativePartner/photoSet/consistencyMeasurement');
   const { height, width } = photo, bytes = ({ data, height: h, width: w }: Pixels): { width: number; height: number; data: Uint8Array } => ({ width: w, height: h, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
-  const small = scaled(photo, 640), { cover: clean, pieces } = withoutBits(inBox(raw, photo, looked), width), box = boxOf(clean, width, SOLID), facts = measureSetPhoto(photo, clean, null, small), cover = isExact ? clean : withoutFalseHoles(clean, photo, facts?.isEven ? facts.ground : null, looked.solid);
+  const small = scaled(photo, 640), { cover: clean, pieces } = withoutBits(inBox(raw, photo, looked), width), box = boxOf(clean, width, SOLID), facts = measureSetPhoto(photo, clean, null, small), asCut = looked.solid ? undefined : from?.made, cover = isExact || asCut ? clean : withoutFalseHoles(clean, photo, facts?.isEven ? facts.ground : null, looked.solid);
   const none = (not: NotForSet): KnownPhoto => ({ facts: { name, print, width, height, facts: null, product: null, not, sides: [] }, cover, product: null, light: [1, 1, 1], left: null });
   if (!box) return none('nothing');
   const wide = box.right - box.left, tall = box.bottom - box.top, part = cutCover(cover, width, box);
@@ -219,8 +223,8 @@ async function knowOne(name: string, print: string, photo: Pixels, raw: Uint8Arr
   const sides = cutOff(cover, photo), rim = Math.min(1, 6 * (wide + tall) / solid);
   const not: NotForSet | null = isTextPhoto(bytes(scaled(small, 320))) ? 'text' : solid > width * height * FILLS ? 'fills' : sides.length ? 'cut' : unsure / solid > UNSURE + rim * 0.5 ? 'unsure' : null;
   const lights = lightestOf(photo, cover), light = facts ? evenLightOf(facts.ground, facts.isEven || facts.tint !== null, lights) : [1, 1, 1] as const, own = facts?.tint && !isColoredPaper(facts.ground, lights) ? facts.tint : null, wider = { left: Math.max(0, box.left - 3), top: Math.max(0, box.top - 3), right: Math.min(width, box.right + 3), bottom: Math.min(height, box.bottom + 3) };
-  const product = lifted(photo, wider, cover);
-  return { cover, light, left: own && facts ? tintOf(facts.ground.map((v, c) => v * light[c]!) as unknown as Rgb) : null, product: { ...product, left: wider.left, top: wider.top }, facts: { name, print, width, height, sides, not, facts: facts && { ...facts, tint: own }, product: { width: wide, height: tall, brightness: sum / solid / 255, stands: solid / (wide * tall), pieces } } };
+  const product = asCut ? onlyCovered(asCut, cover, width) : { ...lifted(photo, wider, cover), left: wider.left, top: wider.top };
+  return { cover, light, left: own && facts ? tintOf(facts.ground.map((v, c) => v * light[c]!) as unknown as Rgb) : null, product, facts: { name, print, width, height, sides, not, ...(asCut && from?.doubt ? { doubt: from.doubt } : {}), facts: facts && { ...facts, tint: own }, product: { width: wide, height: tall, brightness: sum / solid / 255, stands: solid / (wide * tall), pieces } } };
 }
 
 /** What stands out from one plain ground, found by the color of the ground and not by a model: thin parts, light things and flat ones that a model misses. Null on any other ground. */
@@ -230,11 +234,11 @@ async function onEvenGround({ data, height, width }: Pixels): Promise<Uint8Array
   return busy ? null : evidence.alpha;
 }
 
-/** `raw`: the mask of the model. `box`: a box around the product; `even`: go by the color of the ground. The ground is also tried when the model is not sure, or when what lies around its cut is not even though the ground is: then it cut into the product. */
-export async function knowPhoto(name: string, print: string, photo: Pixels, raw: Uint8Array, { even, ...how }: Pick<Own, 'box' | 'near' | 'even' | 'solid'> = {}): Promise<KnownPhoto> {
+/** `raw`: the mask of the product, and `cut` where it comes from. `box`: a box around the product; `even`: go by the color of the ground. The ground is also tried when the model is not sure, or when what lies around its cut is not even though the ground is: then it cut into the product. */
+export async function knowPhoto(name: string, print: string, photo: Pixels, raw: Uint8Array, { even, ...how }: Pick<Own, 'box' | 'near' | 'even' | 'solid'> = {}, cut?: Pick<ProductCut, 'made' | 'doubt'>): Promise<KnownPhoto> {
   const own = ownMask(photo);
   if (own) return knowOne(name, print, onWhite(photo), own, how, true);
-  const byModel = even ? null : await knowOne(name, print, photo, raw, how), isSure = byModel !== null && byModel.facts.not !== 'unsure' && byModel.facts.not !== 'nothing';
+  const byModel = even ? null : await knowOne(name, print, photo, raw, how, false, cut), isSure = byModel !== null && byModel.facts.not !== 'unsure' && byModel.facts.not !== 'nothing';
   if (isSure && byModel.facts.facts?.isEven !== false) return byModel;
   const cover = await onEvenGround(photo), byGround = cover && await knowOne(name, print, photo, cover, how), isWhole = byGround !== null && byGround.facts.not === null;
   if (isSure) return isWhole && byGround.facts.facts?.isEven ? byGround : byModel;

@@ -1,23 +1,22 @@
 /** What `runSet` needs of a photo, done with a few hands of whoever runs it: the Mac app and the runner on the command line do the same with the same photo. */
-import { cut, sized } from '@/lib/automation/askChain/picture';
+import { sized } from '@/lib/automation/askChain/picture';
 import { ProgramBoxError, type ProgramBoxGiven } from '@/lib/automation/programBox/programBox';
 import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
 import { isRecord } from '@/lib/guards';
 
 import { CUT, isEnlargedTooMuch, LAID, LINES_BEFORE, PLACED, SOFT, TOLD, wrapped, type ToldProduct } from './kit';
 import { measureSetPhoto } from './measure';
-import { knowPhoto, roomAround, widerBox, type KnownPhoto } from './photoFacts';
+import { knowPhoto, type KnownPhoto } from './photoFacts';
+import { cutProduct, type CutHands } from './productCut';
 import type { Box, Own, PhotoFacts, Pixels, RunOne, SetPorts } from './types';
 import { SOFT_WORDS, whyNot } from './words';
 
 export type SetStep = 'reading' | 'cutting' | 'asking' | 'making' | 'saving';
-export interface SetHands {
+export interface SetHands extends CutHands {
   readonly box: ProgramBoxPort;
   /** Tells the bytes of this photo apart from those of any other. */
   readonly print: (name: string) => Promise<string>;
   readonly load: (name: string) => Promise<Pixels>;
-  /** The cut-out model's soft mask, as large as the picture. `key`: the same for the same picture. */
-  readonly cover: (picture: Pixels, key: string, signal: AbortSignal) => Promise<Uint8Array>;
   /** Of a few words, short enough for the name of a file. */
   readonly hash: (words: string) => string;
   /** Keeps a result, and small the product alone as it went into it. Gives the name it is kept under. */
@@ -31,8 +30,6 @@ export interface SetHands {
 }
 
 const ALONE = 640;
-/** How often a box that cuts into the product may grow. */
-const WIDER = 2;
 /** How often the same run is tried again when the box, not the program, gave up: on a busy Mac it stops after some silence. */
 const BOX_AGAIN = 2;
 const isOfMac = (error: unknown): boolean => error instanceof ProgramBoxError && ['crashed', 'reply', 'busy', 'unavailable'].includes(error.code);
@@ -61,18 +58,8 @@ export function setPorts(hands: SetHands): SetPorts {
     if (last?.key === id) return last;
     const photo = await timed('reading', () => hands.load(name));
     return timed('cutting', async () => {
-      let raw: Uint8Array, box: Box | undefined = looked;
-      if (!looked) raw = await hands.cover(photo, print, signal);
-      else for (let left = near ? 0 : WIDER, now: Box = looked; ; left -= 1) {
-        // Looked for in that part alone, with some ground around it for the model.
-        const part = roomAround(now, photo, near), wide = part.right - part.left, found = await hands.cover(cut(photo, part), at(now), signal), wider: Box | null = left > 0 ? widerBox(now, photo, part, found) : null;
-        if (wider) { now = wider; continue; }
-        box = now;
-        raw = new Uint8Array(photo.width * photo.height);
-        for (let y = 0; y < part.bottom - part.top; y += 1) raw.set(found.subarray(y * wide, (y + 1) * wide), (part.top + y) * photo.width + part.left);
-        break;
-      }
-      last = { key: id, photo, known: await knowPhoto(name, print, photo, raw, { ...how, ...(box ? { box } : {}) }) };
+      const cut = await cutProduct(photo, print, looked, hands, signal), known = await knowPhoto(name, print, photo, cut.cover, how, cut);
+      last = { key: id, photo, known: cut.isRefused && known.facts.not === null && !how.even ? { ...known, facts: { ...known.facts, not: 'unsure' } } : known };
       return last;
     });
   };

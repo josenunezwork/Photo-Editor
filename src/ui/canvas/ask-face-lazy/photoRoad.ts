@@ -152,7 +152,7 @@ export interface PhotoJob {
 export interface PhotoEnd { readonly program: string; readonly outcome: ProgramBoxOutcome; readonly doubts: readonly AskFaceDoubt[]; /** For the person, beside what the program says. */ readonly notes: readonly string[]; /** Another size for the canvas. */ readonly frame: { readonly width: number; readonly height: number } | null; /** The new layer holds all there is to be seen. */ readonly hidesPhoto: boolean }
 
 export async function takePhotoRoad({ agree, ask, desk, files, live, look, page, port, run, send, signal, task, way: { canPaint, flat, look: { pictures }, look: { open } }, wish }: PhotoJob): Promise<PhotoEnd> {
-  const names = flat === null ? files!.map(({ name }) => name) : [flat], own = flat === null ? null : await desk.photo(flat), ports = photoPorts(canPaint), memory = desk.memory ? goingOn(desk.memory) : newMemory();
+  const names = flat === null ? files!.map(({ name }) => name) : [flat], own = flat === null ? null : await desk.photo(flat), ports = await photoPorts(canPaint), memory = desk.memory ? goingOn(desk.memory) : newMemory();
   const lists = (await Promise.all((files ?? []).filter(({ name }) => /\.(?:csv|txt)$/iu.test(name)).map(async (file) => `${file.name}:\n${(await file.slice(0, 2000).text()).trim()}`))).join('\n');
   if (flat !== null && !own) throw new ProgramBoxError('input');
   /** The results an image model had a hand in. */

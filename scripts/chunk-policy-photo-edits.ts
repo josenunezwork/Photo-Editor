@@ -725,6 +725,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/crafts/providerBreaker.ts',
     'src/lib/automation/cutTool/cutEye.ts',
     'src/lib/automation/cutTool/cutOut.ts',
+    'src/lib/automation/cutTool/cutOutAside.ts',
     'src/lib/automation/cutTool/cutReport.ts',
     'src/lib/automation/cutTool/found.ts',
     'src/lib/automation/cutTool/grown.ts',

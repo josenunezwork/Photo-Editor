@@ -64,7 +64,7 @@ function lane<A extends unknown[], T>(most: number, work: (...all: A) => Promise
 }
 /** One that is busy is asked again a little later: nobody mends a program for that. One that stays away is let be for a while. */
 const breaker = (): ReturnType<typeof breakerFor> => breakerFor((error) => (error instanceof NotSent ? { kind: 'busy', afterMs: error.afterMs } : null));
-const inLanes = ({ ask, cutout, paint }: ToolPorts): ToolPorts => ({ cutout: lane(1, cutout), ask: lane(4, breaker()(ask)), ...(paint ? { paint: lane(4, breaker()(paint)) } : {}) });
+const inLanes = ({ ask, cutout, paint, ...more }: ToolPorts): ToolPorts => ({ ...more, cutout: lane(1, cutout), ask: lane(4, breaker()(ask)), ...(paint ? { paint: lane(4, breaker()(paint)) } : {}) });
 
 /** What its writer reads and sees of a result that would be sent back. `isWorse`: than one before it, whose close pictures are worth the room more. */
 async function sentBack(seen: readonly { readonly finished: Finished; readonly looked: Looked }[], memory: Memory, jpeg: RoadJob['jpeg'], isWorse: boolean): Promise<Look> {

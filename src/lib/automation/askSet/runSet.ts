@@ -15,7 +15,7 @@ import type { Box, Own, PhotoFacts, Pixels, RunOne, SetAsk, SetEvent, SetFacts, 
 import { LOOK_PAGE, NOT_A_PRODUCT, OWN_PAGE, ownIn, seenIn, SET_PAGE, setAbout, SORT_PAGE, sortedIn, whyNot, type Seen } from './words';
 
 /** Raised when the cut, the light or the helpers give another picture than before, so that no result of an older app is taken for one of this. */
-const MADE_BY = 1;
+const MADE_BY = 3;
 /** Programs a set may cost before one runs on the three. */
 const PROGRAMS = 3;
 const ON_SORT = 12, ON_LOOK = 3, OWN_EDGE = 640;
@@ -54,7 +54,8 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
     goesOn();
     return read(await ports.ask({ ...ask, words: `${ask.words}\n\nAnswer with the JSON alone: no other word before or after it.` }, signal));
   };
-  for (const one of await each(files, 1, async (name) => { goesOn(); return ports.know(name, {}, signal); })) known.set(one.name, one);
+  let cuts = 0;
+  for (const one of await each(files, 1, async (name) => { goesOn(); const now = await ports.know(name, {}, signal); cuts += 1; tell({ kind: 'cut', done: cuts, of: files.length }); return now; })) known.set(one.name, one);
   const readable = files.filter((name) => known.get(name)!.not !== 'unread');
   for (const name of files) if (known.get(name)!.not === 'unread') leave.set(name, whyNot('unread'));
 
@@ -137,12 +138,14 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
     if (one.made) { made.set(name, one); tell({ kind: 'made', name, done, of: ready.length }); } else if (one.isProgram) toMend.set(name, 'nothing came out'); else leave.set(name, one.why);
   }
 
+  /** What the cuts say against themselves goes to the eyes: they see whether it is so. */
+  const unsure = (some: readonly string[]): string => { const all = some.flatMap((name, n) => { const { doubt } = known.get(name)!; return doubt ? [`${(n + 1).toString()}: ${doubt}`] : []; }); return all.length ? ` A program is not sure of these cuts, so look there closely: ${all.join('; ')}.` : ''; };
   const look = async (names: readonly string[]): Promise<Map<string, Seen>> => {
     const out = new Map<string, Seen>();
     await each(inParts(names, ON_LOOK), AT_ONCE, async (some) => {
       goesOn();
       const shown = await Promise.all(some.map(async (name): Promise<readonly [Pixels, Pixels, Pixels]> => { const { kept } = made.get(name)!.made; return [await ports.small({ name }, OWN_EDGE), await ports.small({ aloneIn: kept }, OWN_EDGE), await ports.small({ kept }, OWN_EDGE)]; }));
-      const said = await asked({ for: 'look', page: LOOK_PAGE, words: `The sheet shows ${countNoun(some.length, 'row')}. The products: ${some.map((name, n) => `${(n + 1).toString()}: ${sorted.get(name)!.what}`).join('; ')}. Is each right one right?`, pictures: [looksSheet(shown)] }, seenIn, ({ size }) => size === 0);
+      const said = await asked({ for: 'look', page: LOOK_PAGE, words: `The sheet shows ${countNoun(some.length, 'row')}. The products: ${some.map((name, n) => `${(n + 1).toString()}: ${sorted.get(name)!.what}`).join('; ')}.${unsure(some)} Is each right one right?`, pictures: [looksSheet(shown)] }, seenIn, ({ size }) => size === 0);
       // Nobody has seen it, so nobody says that it is right.
       for (const [n, name] of some.entries()) out.set(name, said.get(n + 1) ?? { ok: false, see: 'nobody has looked at it', bad: 1 });
     });
@@ -172,7 +175,7 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
   const second = new Map<string, string>();
   for (const name of files.filter((one) => again.includes(one))) {
     const own = owns.get(name)!;
-    if (own.box || own.even || own.solid) { const now = await ports.know(name, own, signal); if (now.not !== null && now.not !== 'text') { second.set(name, whyNot(now.not, now.sides)); back(name); continue; } }
+    if (own.box || own.even || own.solid) { const now = await ports.know(name, own, signal); if (now.not !== null && now.not !== 'text') { second.set(name, whyNot(now.not, now.sides)); back(name); continue; } const { doubt: _before, ...rest } = known.get(name)!; known.set(name, { ...rest, ...(now.doubt ? { doubt: now.doubt } : {}) }); }
     const one = await run(program, name);
     if (one.made) made.set(name, one); else { second.set(name, one.why); back(name); }
   }

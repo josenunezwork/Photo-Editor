@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Pixels } from '@/lib/automation/askChain/types';
 
 import { howEven, measureSetPhoto, standsOut, usualOf } from './measure';
-import { evenLightOf, knowPhoto, roomAround, widerBox, withoutFalseHoles } from './photoFacts';
+import { evenLightOf, knowPhoto, roomAround, withoutFalseHoles } from './photoFacts';
 import { runSet } from './runSet';
 import { threeThatDiffer } from './three';
 import type { PhotoFacts, RunOne, SetAsk, SetFacts, SetPorts } from './types';
@@ -138,11 +138,7 @@ describe('the product alone', () => {
     const [r, , b] = evenLightOf([230, 218, 200], true, [240, 226, 205]);
     expect(b).toBeGreaterThan(r);
   });
-  it('is looked for further out when the box cuts it off, but not beyond the photo', () => {
-    const box = { left: 50, top: 40, right: 100, bottom: 90 }, size = { width: wide, height: tall }, found = new Uint8Array(50 * 50);
-    expect(widerBox(box, size, box, found)).toBeNull();
-    for (let y = 10; y < 40; y += 1) found[y * 50 + 49] = 255;
-    expect(widerBox(box, size, box, found)).toEqual({ ...box, right: 108 });
-    expect(roomAround({ left: 6, top: 40, right: 100, bottom: 90 }, size)).toEqual({ left: 0, top: 34, right: 106, bottom: 96 });
+  it('gets a little room, and goes to the end of the photo when it nearly lies there', () => {
+    expect(roomAround({ left: 6, top: 40, right: 100, bottom: 90 }, { width: wide, height: tall })).toEqual({ left: 0, top: 34, right: 106, bottom: 96 });
   });
 });

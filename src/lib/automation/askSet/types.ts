@@ -34,6 +34,8 @@ export interface PhotoFacts extends Size {
   /** Of the product alone. */
   readonly product: (Size & { readonly brightness: number; readonly stands: number; readonly pieces: number }) | null;
   readonly not: NotForSet | null;
+  /** What the cut says against itself, for whoever looks at the result. */
+  readonly doubt?: string;
   readonly sides: readonly Side[];
 }
 
@@ -80,5 +82,5 @@ export interface SetPorts {
   readonly run: (program: string, name: string, how: { readonly own: Own | null; readonly lies: boolean }, signal: AbortSignal) => Promise<RunOne>;
   readonly record: SetRecord;
 }
-export type SetEvent = { readonly kind: 'sorted'; readonly fit: number; readonly alone: number } | { readonly kind: 'wrote'; readonly three: readonly string[] } | { readonly kind: 'made'; readonly name: string; readonly done: number; readonly of: number } | { readonly kind: 'again'; readonly name: string; readonly why: string };
+export type SetEvent = { readonly kind: 'cut'; readonly done: number; readonly of: number } | { readonly kind: 'sorted'; readonly fit: number; readonly alone: number } | { readonly kind: 'wrote'; readonly three: readonly string[] } | { readonly kind: 'made'; readonly name: string; readonly done: number; readonly of: number } | { readonly kind: 'again'; readonly name: string; readonly why: string };
 export interface SetJob { readonly words: string; readonly files: readonly string[]; readonly lists: readonly string[] }

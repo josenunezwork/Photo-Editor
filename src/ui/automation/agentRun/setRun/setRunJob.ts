@@ -89,7 +89,8 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
   }
   const timed = async <T>(step: SetStep, work: () => Promise<T>): Promise<T> => { const from = performance.now(); try { return await work(); } finally { ms[step] = (ms[step] ?? 0) + performance.now() - from; } };
   function heard(event: SetEvent): void {
-    if (event.kind === 'sorted') set({ step: COPY.steps.sorted(event.fit) });
+    if (event.kind === 'cut') set({ step: COPY.steps.cut(event.done, event.of) });
+    else if (event.kind === 'sorted') set({ step: COPY.steps.sorted(event.fit) });
     else if (event.kind === 'made') set({ step: event.done === event.of ? COPY.steps.look : COPY.steps.made(event.done, event.of), done: event.done, made: new Set([...view().made, event.name]) });
     else if (event.kind === 'again') set({ step: COPY.steps.again });
   }
@@ -100,8 +101,8 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
     if (row && row.words !== what) await forgetSet(projectId).catch(() => undefined);
     if (row?.words === what) set({ usd: Math.max(view().usd, row.usd) });
     await remember();
-    const [tool, { setPorts }] = await Promise.all([tools(), import('@/lib/automation/askSet/setPorts')]), ports = setPorts({
-      ...files, box: tool.box, timed, ask: (ask, given) => asked(ask, given, tool),
+    const [tool, { setPorts }, { samCutFinder }] = await Promise.all([tools(), import('@/lib/automation/askSet/setPorts'), import('@/ui/canvas/segmentation-lazy/samCutFinder')]), sam = await samCutFinder(), ports = setPorts({
+      ...files, sam, box: tool.box, timed, ask: (ask, given) => asked(ask, given, tool),
       // Without the model no photo can be cut out: that is no fault of the photos, and nothing is asked for them.
       unread: (_name, error) => { if (error instanceof Error && error.message === OBJECT_MODEL_NOT_ALLOWED) { hasNoModel = true; stop.abort(error); } },
       record: {

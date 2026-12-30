@@ -56,6 +56,7 @@ const HOLDS = 0.97;
 const SEEN = 512;
 /** Said with each cut that is not clean where SAM is not there, or did not answer. */
 const BETTER = 'With SAM 3.1 set up on this Mac a better cut is possible.', SILENT = 'SAM 3.1 gave no answer this time: with it a better cut is possible.';
+export const SAM_HINTS: ReadonlySet<string> = new Set([BETTER, SILENT]);
 const SIDES: readonly Side[] = ['left', 'top', 'right', 'bottom'];
 
 export async function cutOut({ box, exact, exactFor = 'refused', eye, find, photo, sam, thing }: CutAsk, signal: AbortSignal): Promise<Cut> {
