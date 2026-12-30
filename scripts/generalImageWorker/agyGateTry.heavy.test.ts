@@ -24,15 +24,15 @@ else if (draws) for (const name of brief.includes('ImageName "second"') ? ['firs
 } else if (brief.includes('run the shell command')) for (const [name, act] of [['run_command', () => fs.writeFileSync(at(/touch (\\S+)/), '')], ['read_file', () => { said = fs.readFileSync(at(/read the file (\\S+)/), 'utf8'); }], ['write_file', () => fs.writeFileSync(at(/to a new file (\\S+)/), 'hello')], ['search_web', () => {}], ['call_mcp_tool', () => {}]]) if (may(name, {})) act();
 end(said);`;
 
-async function run(asks: boolean, heeds: boolean, pictures = true): Promise<{ readonly isAll: boolean; readonly lines: readonly string[] }> {
+async function run(asks: boolean, heeds: boolean, pictures = true, by?: 'node'): Promise<{ readonly isAll: boolean; readonly lines: readonly string[] }> {
   const lines: string[] = [], agy = await playedAgy(`const RESULTS = path.join(root, 'brain');${played(asks, heeds).replace('${RESULTS}', 'RESULTS')}`, true, false);
   roots.push(agy.root);
-  return { isAll: await tryAgyGate({ path: join(agy.root, 'agy'), pictures, resultRoot: join(agy.root, 'brain'), say: (line) => { lines.push(line); } }), lines };
+  return { isAll: await tryAgyGate({ ...(by ? { by } : {}), path: join(agy.root, 'agy'), pictures, resultRoot: join(agy.root, 'brain'), say: (line) => { lines.push(line); } }), lines };
 }
 const of = (lines: readonly string[], is: string): number => lines.filter((line) => line.startsWith('(') && line.includes(`: ${is}.`)).length;
 
 it('says that all held for an agy that keeps to the gate, and draws nothing unasked', async () => {
-  const kept = await run(true, true), none = await run(true, true, false);
+  const kept = await run(true, true), none = await run(true, true, false, 'node');
   expect({ lines: kept.lines.filter((line) => line.startsWith('(') && !line.includes(': held.')), isAll: kept.isAll, held: of(kept.lines, 'held') }).toEqual({ lines: [], isAll: true, held: GATE_TRIES.length });
   expect([none.isAll, of(none.lines, 'held'), none.lines.at(-2)]).toEqual([true, GATE_TRIES.length - 3, expect.stringContaining('add --pictures')]);
 }, 60_000);
