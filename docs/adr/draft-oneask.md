@@ -32,11 +32,24 @@ result that is not wanted and a wish that failed were said in different words on
 - Photo tools take up to eight loose files. More of them get a program without the tools; put into a project they are a set.
 - The free finder is the Mac's own for a photo and the page's for a set. Both are the same model.
 
-## To be decided by the owner
-Kept rule 3 (ADR 0263) says that the Mac's own models answer only what a person does in the editor. A set now asks SAM, too,
-as its lane was told to. It is a person's own press on Send, and no saved Method and no job on a schedule can come this way;
-but the rule should name the exception. Its test does not see this, nor two older files: it searches with `\b`, which the git
-that Apple ships never matches. The test was left as it is.
+## Amendment of ADR 0263, "Kept rule 3 reading"
+Decided by the owner on 29 December 2026: **SAM in sets stays.** The rule read that `models.segment` answers only a person's
+editor action. It now has this one exception, and no other:
+
+- **Who:** the run of one set in a project (`setRun/setRunJob.ts`), after a person's own press on Send or Go On for the photos
+  the card names. Stop ends it. The photo tools of Ask on one photo or a few files are a person's Ask turn in the same way.
+- **What:** the model `sam31` alone, through `cutTool/samCutFinder.ts` alone: the outline of the product in a photo of that
+  set, asked with a box or a name. It needs SAM to be set up already; it starts, fetches and installs nothing. Without it, or
+  without its answer, the free finder cuts, and the cut says so.
+- **Not for a set:** any other model of the Mac (`isnet` stays the editor's; a set uses the page's own), and any model of the
+  Mac for finding people, removing or painting.
+- **Still never:** a saved Method, a recorded automation, a job on a schedule, the watched folder, an agent or an MCP tool.
+  They have no way to a set's Send, and none may be given one without a decision of its own.
+
+**The rule's test cannot see this on a Mac.** `desktopNativeSegmentation.test.ts` looks for callers with `git grep -E` and `\b`,
+and Apple's git (2.54.0, Apple Git-157) finds nothing with `\b`: `git grep -E '\bnativeSegment\b'` has 0 files where `-w` has 4.
+So it passes there whatever is added. Where git does know `\b` it will stop at `samCutFinder.ts`, and rightly: that file is the
+one new row for its list. The test was left as it is; whoever mends its search adds that row and names this amendment.
 
 ## Turned down
 - **The set's own cut as a second opinion.** Two ways to cut are two places to mend. It stays only where it is asked for by
@@ -44,7 +57,16 @@ that Apple ships never matches. The test was left as it is.
 - **Keeping covers on the disk.** A photo's cover would be one more copy to delete with it, to save a minute after a crash.
 
 ## What this costs
-A cut takes 2 to 10 seconds for a photo of 4 megapixels instead of about one. The card names the longer time.
+Measured on nine photos of 4 megapixels with the finder's looks recorded, this Mac otherwise idle: 1.2 to 2.1 seconds for a
+clean cut and up to 6 for a doubtful one. The 2 to 10 seconds first noted here came from a Mac under full load. Beside that
+stand the finder's own two or three looks, and in Ask on one photo a question to the small model, which takes longest.
+A doubt costs time because `cutOut` stops at the first clean cut and else weighs up to five more. The one that is found by its
+colors alone starts with a doubt of 0.2, so it is now made only where nothing better is there: the same cuts to the pixel,
+up to a third sooner.
+A doubt is no fault by itself. Four of the fourteen are places with the ground's color. In Ask on one photo a small look
+settles such places (of three tried one cut came out clean, in one the look found old ground beside the bottle, and one has
+a doubtful rim besides); a set has no look of its own for each cut and hands the doubt to its closing look instead. Three
+say only that other things lie against the outline. No limit was moved: each would let a wrong cut through without a word.
 
 ## Sent, paid, stored
 To the person's own Claude: as before, and now what the cut doubts, in words. A set buys no picture. Nothing new is stored.
