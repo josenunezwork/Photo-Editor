@@ -7,7 +7,7 @@ Decided by the lane `finecolor`, 30 December 2026, on the owner's page of that d
 - White to dark: nearly everywhere the noise shrank to about a half. Only where a pixel counted as a gleam did it grow, two to five times, because the
   noise alone decided which pixel was one. On a white candle in dark red the step from pixel to pixel went from 1.1 to 2.8 on the lit
   side: the gray grain. Knitted and woven cloth glittered for the same cause.
-- Black to light: the dark side was stretched 2.6 times, noise and all, and the lit side pressed to a third: leather lost its pores.
+- Black to light: the dark side was stretched about 2.4 times, noise and all, and the lit side pressed to a quarter: leather lost its pores.
 
 **Now** (`kit/surface.ts`, called by `kit/recolor.ts`):
 
