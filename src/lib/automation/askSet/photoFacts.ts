@@ -8,6 +8,7 @@ import type { ProductCut } from './productCut';
 
 import { luma, measureSetPhoto, tintOf } from './measure';
 import type { Box, NotForSet, Own, PhotoFacts, Pixels, Rgb, SetFacts, Size } from './types';
+import { BY_GROUND } from './words';
 
 const SOLID = 128;
 /** Loose bits smaller than this share of the product, and further than this from its largest part, are none of it. */
@@ -241,7 +242,7 @@ export async function knowPhoto(name: string, print: string, photo: Pixels, raw:
   if (own) return knowOne(name, print, photo, own, how, true);
   const byModel = even ? null : await knowOne(name, print, photo, raw, how, false, cut), isSure = byModel !== null && byModel.facts.not !== 'unsure' && byModel.facts.not !== 'nothing';
   if (isSure && !cut?.isByColors && byModel.facts.facts?.isEven !== false) return byModel;
-  const cover = await onEvenGround(photo), byGround = cover && await knowOne(name, print, photo, cover, how), isWhole = byGround !== null && byGround.facts.not === null;
+  const cover = await onEvenGround(photo), found = cover && await knowOne(name, print, photo, cover, how), byGround = found && { ...found, facts: { ...found.facts, doubt: BY_GROUND } }, isWhole = byGround !== null && byGround.facts.not === null;
   if (isSure) return isWhole && byGround.facts.facts?.isEven ? byGround : byModel;
   return byGround && (isWhole || !byModel) ? byGround : byModel ?? knowOne(name, print, photo, raw, how);
 }

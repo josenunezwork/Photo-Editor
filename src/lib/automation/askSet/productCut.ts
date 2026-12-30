@@ -14,6 +14,8 @@ export interface ProductCut {
   readonly isRefused: boolean;
   /** The finder saw only a part of it, as the print on a cloth, and the tool is not sure of what the colors told it: on an even ground the ground itself tells more. */
   readonly isByColors?: true;
+  /** Somebody has seen old ground in its openings, and it was taken out there. */
+  readonly isMended?: true;
 }
 export interface CutHands {
   /** The free finder's soft mask, as large as the picture. `key`: the same for the same picture. */

@@ -74,10 +74,13 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
   const remember = (): Promise<void> => saveSet({ id: projectId, words: what, at: Date.now(), usd: view().usd }).catch(() => undefined);
   const paid = (usd: number): void => { set({ usd: view().usd + usd }); if (!isDropped) void remember(); };
 
+  const withinPrice = (): void => { if (view().usd * 100 > mostCentsFor(photos.length) - 5) throw new SetError('no-program', COPY.tooMuch); };
   async function send(ask: SetAsk, key: string, tool: SetTools): Promise<string> {
     if (going >= tool.asks) await new Promise<void>((next) => { free.push(next); }); else going += 1;
     try {
       gone.signal.throwIfAborted();
+      // Many looks wait here at once: what those before them cost counts for them too.
+      withinPrice();
       const { text, usd } = await tool.ask(ask, gone.signal);
       held.set(key, text);
       paid(usd);
@@ -90,7 +93,7 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
     const { page, pictures, words: said } = ask, key = await keyOf({ for: 'steer', model: 'small', page, pictures, words: said }), before = held.get(key) ?? await store.answer(key).catch(() => null);
     signal.throwIfAborted();
     if (before !== null) return before;
-    if (view().usd * 100 > mostCentsFor(photos.length) - 5) throw new SetError('no-program', COPY.tooMuch);
+    withinPrice();
     let mine = pending.get(key);
     if (!mine) { mine = send(ask, key, tool).finally(() => { pending.delete(key); }); pending.set(key, mine); mine.catch(() => undefined); }
     return orStopped(mine, signal);

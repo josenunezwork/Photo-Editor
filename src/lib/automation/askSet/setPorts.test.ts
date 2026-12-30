@@ -41,3 +41,15 @@ it('keeps a cut small and gives it back to the pixel', () => {
   const soft = Uint8Array.from(cover, (value, p) => (value && p % WIDE === box.left ? 90 : value)), one = { cover: soft, light: [1, 1, 1] as const, left: null, facts: { name: 'a.jpg' } as KnownPhoto['facts'], product: { left: box.left, top: box.top, ...pixels } }, kept = packCut(whole, one);
   expect(unpackCut(whole, kept)).toEqual(one); expect(kept.product!.at).toHaveLength(90);
 });
+it('clears an opening that still shows the old ground, and asks the very same when the set is begun again', async () => {
+  const isHole = (p: number): boolean => Math.hypot(p % WIDE - 60, Math.floor(p / WIDE) - 105) < 15, plate = photo(), cut = made('yes', []) as Cut & { pixels: Pixels };
+  for (let p = 0; p < WIDE * TALL; p += 1) if (isHole(p)) plate.data.set([228, 228, 228], p * 4);
+  for (let p = 0; p < 60 * 90; p += 1) cut.pixels.data.set(plate.data.subarray(((Math.floor(p / 60) + box.top) * WIDE + p % 60 + box.left) * 4).subarray(0, 4), p * 4);
+  const cuts = new Map(), round = async (): Promise<{ asked: string[]; looks: unknown; after: unknown; before: unknown }> => {
+    const asked: string[] = [], ports = setPorts({ cuts, box: {}, know: async (ask: KnowAsk, load: () => Promise<Pixels>) => knowCut(await load(), ask, { cover: () => Promise.resolve(cover), cut: () => Promise.resolve(cut) }, signal), print: () => Promise.resolve('p'), load: () => Promise.resolve(plate), timed: (_step: string, work: () => Promise<unknown>) => work(), ask: ({ page, pictures, words }: Parameters<SetHands['ask']>[0]) => { asked.push(JSON.stringify([words, pictures.map(({ data }) => data.reduce((sum, value) => sum + value, 0))])); return Promise.resolve(page.includes('"places"') ? '{"places": [{"see": "paper", "is": "background"}]}' : '{"why": "nothing", "whole": "yes", "only": "yes"}'); } } as unknown as SetHands);
+    const before = await ports.know('a.jpg', {}, signal), looks = await ports.look([{ name: 'a.jpg', own: null, thing: 'a plate' }], signal);
+    return { asked, before, looks, after: await ports.know('a.jpg', {}, signal) };
+  }, first = await round();
+  expect(first.looks).toEqual([{ wrong: null, isMended: true }]); expect(first.before).not.toHaveProperty('isMended'); expect(first.after).toMatchObject({ isMended: true, product: { width: 60, height: 90 } });
+  expect(first.asked).toHaveLength(3); expect(await round()).toEqual(first);
+});

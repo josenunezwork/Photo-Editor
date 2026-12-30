@@ -1,18 +1,19 @@
+import type { SideBySide } from '@/lib/automation/askSet/sideBySide';
 import { moneyText } from '@/lib/automation/askFace/moneyText';
 import { countNoun } from '@/lib/shell/copyFormat';
 
-/** By trial: 14 sets of 12 photos and one of 60. */
-export const centsFor = (photos: number): number => Math.max(1, Math.round(0.7 + photos * 0.06));
-/** Said on the card. No question is sent from five cents below it: up to four are answered at that moment. */
-export const mostCentsFor = (photos: number): number => centsFor(photos) * 4 + 5;
-/** `cuts`: photos this Mac cuts out at once; each of them makes about six photos a minute. */
-const minutes = (photos: number, cuts: number): string => (photos <= 20 ? 'one or two minutes' : `about ${Math.max(3, Math.round(photos / (6 * cuts))).toString()} minutes`);
+/** By trial: a set of 60 photos took 14 cents and two of 20 took 2 and 4, with a close look at each cut. */
+export const centsFor = (photos: number): number => Math.max(1, Math.round(0.7 + photos * 0.22));
+/** Said on the card. No question is sent from five cents below it: what is under way at that moment is still answered. */
+export const mostCentsFor = (photos: number): number => centsFor(photos) * 2 + 7;
+/** `cuts`: photos this Mac cuts out at once, each about six a minute; `asks`: questions at once, each photo has two of about nine seconds. The slower of the two counts, for they run side by side. */
+const minutes = (photos: number, { asks, cuts }: Pick<SideBySide, 'asks' | 'cuts'>): string => (photos <= 20 ? 'two to five minutes' : `about ${Math.max(5, Math.round(2 + Math.max(photos / (6 * cuts), photos * 0.3 / asks))).toString()} minutes`);
 
 export const SET_RUN_COPY = {
   region: 'One look for the set',
   title: (photos: number, project: string) => `One look for ${countNoun(photos, 'photo')} of ${project}`,
   goes: 'Your words and small pictures of these photos and of the results go to your own Claude account. The photos themselves stay on this Mac, and so do their names.',
-  price: (photos: number, cuts: number) => `About ${moneyText(centsFor(photos) / 100)} of your Claude plan, never more than ${moneyText(mostCentsFor(photos) / 100)}. It takes ${minutes(photos, cuts)}.`,
+  price: (photos: number, atOnce: Pick<SideBySide, 'asks' | 'cuts'>) => `About ${moneyText(centsFor(photos) / 100)} of your Claude plan, never more than ${moneyText(mostCentsFor(photos) / 100)}. It takes ${minutes(photos, atOnce)}.`,
   again: 'This set was begun before. It goes on where it was: what Claude has answered is not asked again.',
   replaces: (words: string) => `An earlier set of this project is not kept yet${words ? `: “${words}”` : ''}. Send discards it. To go on with it, say its words again.`,
   leftOut: (count: number) => `${countNoun(count, 'photo')} ${count === 1 ? 'has' : 'have'} changes that are not saved yet, and ${count === 1 ? 'is' : 'are'} left out.`,

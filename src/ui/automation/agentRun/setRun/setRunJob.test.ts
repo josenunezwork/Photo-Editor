@@ -59,6 +59,14 @@ describe('one look for a set', () => {
     expect(one.useView.getState()).toMatchObject({ show: 'ended', usd: 0.01 });
   });
 
+  it('stops at its price also for the many looks that wait for their turn', async () => {
+    const ask = vi.fn(async () => { await new Promise((done) => { setTimeout(done, 5); }); return { text: 'fine', usd: 0.05 }; }), one = job(ask);
+    held.runSet.mockImplementation(async (_job, _page, ports, signal) => { await Promise.all(Array.from({ length: 30 }, (_, n) => ports.ask(question(`look ${n.toString()}`), signal))); return end; });
+    await one.send();
+    await new Promise((done) => { setTimeout(done, 60); });
+    expect(one.useView.getState()).toMatchObject({ show: 'stopped', trouble: SET_RUN_COPY.tooMuch }); expect(ask).toHaveBeenCalledTimes(4);
+  });
+
   it('lets only one window make a set, and the other finds every answer', async () => {
     let answer!: (text: { text: string; usd: number }) => void;
     const ask = vi.fn(() => new Promise<{ text: string; usd: number }>((done) => { answer = done; })), here = job(ask, 'shared'), there = job(ask, 'shared');

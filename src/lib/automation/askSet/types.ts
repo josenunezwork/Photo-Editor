@@ -38,6 +38,8 @@ export interface PhotoFacts extends Size {
   readonly not: NotForSet | null;
   /** What the cut says against itself, for whoever looks at the result. */
   readonly doubt?: string;
+  /** The cut was mended after a look at it: what was made with the one before does not count. */
+  readonly isMended?: true;
   readonly sides: readonly Side[];
 }
 
@@ -72,7 +74,7 @@ export interface SetRecord {
   readonly put: (key: string, one: RunOne) => Promise<void>;
 }
 
-export interface SetAsk { readonly for: 'sort' | 'program' | 'look' | 'own'; readonly page: string; readonly words: string; readonly pictures: readonly Pixels[] }
+export interface SetAsk { readonly for: 'sort' | 'cut' | 'program' | 'look' | 'own'; readonly page: string; readonly words: string; readonly pictures: readonly Pixels[] }
 /** What somebody who sees the photos says of one. `lies`: seen from above. */
 export interface Sorted { /** `amid`: one product, with other things around it that are not sold. */ readonly is: 'product' | 'amid' | 'person' | 'print' | 'part' | 'scene'; readonly what: string; readonly lies: boolean; readonly box: Box | null }
 export interface SetPorts {
@@ -81,6 +83,8 @@ export interface SetPorts {
   /** A small picture of the photo, of what was kept of it (`kept`), or of the product alone as it went into that, clear around it (`aloneIn`). */
   readonly small: (from: { readonly name: string } | { readonly kept: string } | { readonly aloneIn: string }, edge: number) => Promise<Pixels>;
   readonly ask: (ask: SetAsk, signal: AbortSignal) => Promise<string>;
+  /** A close look at the cuts that `run` works with, as a single photo gets it, a few in one question. `wrong`: what is plainly wrong with one, in a few words. `isMended`: old ground in its openings was taken out, and `run` works with that from now on. `thing`: the product in words. */
+  readonly look: (all: readonly { readonly name: string; readonly own: Own | null; readonly thing: string }[], signal: AbortSignal) => Promise<readonly { readonly wrong: string | null; readonly isMended: boolean }[]>;
   readonly run: (program: string, name: string, how: { readonly own: Own | null; readonly lies: boolean }, signal: AbortSignal) => Promise<RunOne>;
   readonly record: SetRecord;
   readonly atOnce?: SideBySide;

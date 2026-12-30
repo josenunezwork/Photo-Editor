@@ -27,7 +27,7 @@ export function SetRunCard({ job }: { readonly job: SetRunJob }) {
     {show === 'card' ? <>
       <p data-set-run-title="true" className={`${LINE} font-medium`}>{COPY.title(job.photos.length, project)}</p>
       <p className={LINE}>{COPY.goes}</p>
-      <p data-set-run-price="true" className={LINE}>{isUnderWay ? COPY.again : COPY.price(job.photos.length, atOnceHere().cuts)}</p>
+      <p data-set-run-price="true" className={LINE}>{isUnderWay ? COPY.again : COPY.price(job.photos.length, atOnceHere())}</p>
       {replaces === null ? null : <p data-set-run-replaces="true" className={LINE}>{COPY.replaces(replaces)}</p>}
       {job.leftOut > 0 ? <p className={NOTE}>{COPY.leftOut(job.leftOut)}</p> : null}
       {said}
