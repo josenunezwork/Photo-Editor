@@ -13,6 +13,8 @@ const SEEN_CLEAR = 24, REACH = 4;
 const FADES = 1.5, FADES_LEAST = 2;
 /** With more haze than this for each pixel of its line a thing is soft by nature: fur, a fringe, a veil. */
 const SOFT = 2.5;
+/** Haze that touches nothing covered at least this much, of 255, belongs to no thing. */
+const ALONE = 96;
 /** A ground has a color when its channels lie this far apart; so near to it a pixel is ground, in levels. */
 const COLORED = 24, LIKE = 14;
 /** A dark ground has none, and a dark thing may be as dark: there only a place goes that is closed in all round, and that the finder itself was unsure of. Darker than this in all channels, and covered less than this. */
@@ -46,7 +48,10 @@ function withoutHaze(cover: Uint8Array, width: number, height: number, grid: num
   let haze = 0, line = 0;
   for (let p = 0; p < cover.length; p += 1) { if (cover[p]! > CLEAR && isHaze(p)) haze += 1; if (body[p] && (!body[p - 1] || !body[p + 1] || !body[p - width] || !body[p + width])) line += 1; }
   if (!haze || haze > line * SOFT) return cover;
-  return cover.map((value, p) => (!isHaze(p) ? value : wide[p] ? value >> 1 : 0));
+  const left = cover.map((value, p) => (!isHaze(p) ? value : wide[p] ? value >> 1 : 0)), rest = labelComponents(left.map((value) => Number(value > CLEAR)), width, height, 8), most = new Uint8Array(rest.components.length + 1);
+  // A thin line of it can stay where the drawn edge ended, with clear ground between it and the thing.
+  rest.labels.forEach((id, p) => { most[id] = Math.max(most[id]!, left[p]!); });
+  return left.map((value, p) => (most[rest.labels[p]!]! < ALONE ? 0 : value));
 }
 
 function withoutGround({ data, height, width }: Pixels, cover: Uint8Array, grid: number): Uint8Array {
