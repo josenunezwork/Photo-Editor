@@ -127,7 +127,7 @@ export function write(letters: Letters, photo: Picture, text: Entry | readonly E
     })];
   const titles = hasTitle ? breaksOf(wordsOf(entries[0], called)) : [[]], aligns: readonly Align[] = how.at?.includes('left') ? ['left'] : only ? ['left'] : ['left', 'center'];
   const blocks = titles.flatMap((title) => (entries.length > 1 && !only ? [1, 2] : [1]).flatMap((lines) => aligns.map((align) => desk.type.block(rowsOf(title, lines), align))));
-  const most = desk.size * (only ? 0.05 : big ? 0.16 : 0.09), found = find(desk, called, { blocks, most, wide: big ? 0.84 : 0.6, large: big ? 2 : 1, perLine: 0.07, calm: big ? 0.5 : 1, least: Math.max(12, desk.size * (only ? 0.024 : 0.032)), at: how.at });
+  const most = desk.size * (only ? 0.05 : big ? 0.16 : 0.09), found = find(desk, called, { blocks, most, wide: big ? 0.84 : 0.6, large: big ? 2.4 : 1, perLine: big ? 0.16 : 0.07, calm: big ? 0.85 : 1, least: Math.max(12, desk.size * (only ? 0.024 : 0.032)), at: how.at });
   setBlock(desk, found, found.left, found.top, inkFor(desk, found, found.unit, color ? readColor(color) : undefined));
   return done(desk, [found]);
 }
