@@ -51,7 +51,8 @@ const COPY = {
   looks: (who: string, more: readonly string[], how: string) => `Before you see the result, ${who} looks at it close up, ${how}: it gets your words, what was made or said, the photos you gave once more, small, close views of the things that are cut out and of the places that changed${more.map((one) => `, and ${one}`).join('')}.`,
   reads: (who: string, more: readonly string[], how: string) => `Before you see the result, ${who} checks it, ${how}: it gets ${LISTED.format(['your words', 'the names of your files', 'what was made or said', ...more])}.`,
   steps: (who: string, byKey: boolean) => ` What one program seldom gets right, such as a new color for one part or something taken away, and what the first one did not do well, ${who} does step by step: in up to ${String(DESK_STEPS)} steps and up to ${String(DESK_MINUTES)} minutes. With each it gets your words, its programs with what they printed and made, and up to 12 pictures: your photos, places in them at full size, and what is made of them. ${byKey ? 'This is paid with your key and can take all of the amount that is named here as the most, never more.' : 'This uses more of your plan and costs no other money.'} When you stop it, the best so far stays.`,
-  onStep: (count: number) => `Step ${String(count)}`,
+  /** `did`: what the step before ended with, which is what is being looked at now. */
+  onStep: (count: number, did: string | undefined) => `${did === 'run' ? 'Checking what came out' : did === 'look' ? 'Looking closer' : 'Working out how to do this'} · step ${String(count)}`,
   lists: 'your lists, up to 16,000 letters', layers: 'the words in your Photoshop files',
   draws: 'If a picture has to be drawn, or an edge cannot be found on this Mac, you see the price first. Only after your yes Google gets the photo that changes, or the part of it, other photos it has to look at, and the words for the change. All of them stand beside the price.',
   drawsByPlan: 'If a picture has to be drawn, or an edge cannot be found on this Mac, you are asked first. Only after your yes Google gets the photo that changes, or the part of it, other photos it has to look at, and the words for the change, through your Antigravity sign-in and with your Antigravity plan.',
@@ -328,14 +329,20 @@ export async function takePhotoRoad({ agree: agreed, ask, looks: eyes, leftUsd, 
   };
   /** All that was used at the desk: what lies in its result may come from any of its programs. */
   const used = new Set<Step>();
-  let steps = 0;
+  let steps = 0, did: string | undefined;
   const atDesk = async (handed: string, first: RoadEnd | null): Promise<Weighed> => {
     onDesk?.();
     const before = first && { ...first, used: first.used ?? madeWith.get(first.outcome) ?? [] }, joined = <T extends Omit<Weighed, 'memory'>>(one: T): T => { const all = besideFirst(one, before, names); madeWith.set(all.outcome, [...new Set([...used, ...(all === one ? [] : all.used ?? [])])]); return { ...all, used: madeWith.get(all.outcome)! }; };
     const { isStep, takeHardRoad } = await import('./hardRoad'), made = await takeHardRoad({
       ...(leftUsd ? { leftUsd: leftUsd() } : {}),
       ...job, about: task, memory, handed, canPaint, wish, waited: waits.ms,
-      ask: (one, stop) => { if (isStep(one)) send({ kind: 'saying', words: COPY.onStep(steps += 1) }); return job.ports.ask(one, stop); },
+      ask: async (one, stop) => {
+        if (!isStep(one)) return job.ports.ask(one, stop);
+        send({ kind: 'saying', words: COPY.onStep(steps += 1, did) });
+        const answer = await job.ports.ask(one, stop);
+        did = /"tool"\s*:\s*"(\w+)"/u.exec(answer.text)?.[1];
+        return answer;
+      },
       run: async (text, tools, kept) => run(text, { ...tools, answer: async (question, stop) => { const given = await tools.answer(question, stop), step = typeof given.header.step === 'string' ? memory.steps.get(given.header.step) : undefined; if (step) used.add(step); return given; } }, kept),
       // A finished picture of the short way stays what stands until the desk has one that somebody looked at.
       onStands: (one) => { if (first && one.isUnseen) return; job.onStands?.(joined(one)); },
