@@ -49,16 +49,16 @@ function apart(one: Pixels, other: Pixels): number {
   const [a, b] = [one, other].map((from) => sized(from, { width: 24, height: 24 }).data) as [Uint8ClampedArray, Uint8ClampedArray];
   return a.reduce((sum, value, at) => sum + (at % 4 === 3 ? 0 : Math.abs(value - b[at]!)), 0) / (24 * 24 * 3);
 }
-/** Of what a drawing was asked for: a place of a photo can be laid from a drawing of the whole one. */
-const sentFrom = new WeakMap<PaintAsk, { readonly photo: Pixels; readonly area: Box }>();
-const told: Imagine = (ask, ports, signal) => imagine(ask, { ...ports, ...(ports.paint ? { paint: (one, stop) => { sentFrom.set(one, { photo: ask.photo, area: sentOf(ask.at, ask.photo) }); return ports.paint!(one, stop); } } : {}) }, signal);
+/** Of what a drawing was asked for: a place of a photo can be laid from a drawing of the whole one. Known by the pixels sent: the gate that pays hands on a copy of the question. */
+const sentFrom = new WeakMap<Pixels, { readonly photo: Pixels; readonly area: Box }>();
+const told: Imagine = (ask, ports, signal) => imagine(ask, { ...ports, ...(ports.paint ? { paint: (one, stop) => { sentFrom.set(one.part, { photo: ask.photo, area: sentOf(ask.at, ask.photo) }); return ports.paint!(one, stop); } } : {}) }, signal);
 
 /** Pictures that were paid for before: for each question the one of the same photo whose words are nearest, and each only once. The edge of a cut-out was never among them. */
 function drawingsOf(id: string, note: (line: string) => void, halt: AbortController): ((ask: PaintAsk) => Promise<Painted>) | null {
   if (!cases) return null;
   const left = cases.filter(({ job }) => job === id);
   return (question) => {
-    const { words } = question, from = sentFrom.get(question);
+    const { words } = question, from = sentFrom.get(question.part);
     if (!from) return Promise.resolve({ patch: { width: 1, height: 1, data: new Uint8ClampedArray(4) }, placed: 'unknown', shift: 0, usd: 0, isNew: false });
     const [best] = left.filter(({ photo }) => apart(pixelsOf(photo), from.photo) < 9).sort((one, other) => likeness(words, other.words) - likeness(words, one.words));
     // Without its picture a job says nothing about the road, so it ends here and asks nobody for a way around.
