@@ -134,7 +134,7 @@ function ProgramBoxSheet() {
       // The first three of many are made again with all of them.
       const made = isFirstThree ? [] : tries.current.forPerson(over?.map(({ name }) => name) ?? []);
       if (made.length === 0) return false;
-      const left = tries.current.notReached((over ?? []).map(({ name }) => name).filter(name => !record.unread.has(name) && !record.stoppedAt.has(name))), others = canGoOn ? (over ?? []).filter(({ name }) => left.others.includes(name)) : [], { stoppedAt, unread } = leftOut();
+      const left = tries.current.notReached((over ?? []).map(({ name }) => name).filter(name => !record.unread.has(name) && !record.stoppedAt.has(name)), text), others = canGoOn ? (over ?? []).filter(({ name }) => left.others.includes(name)) : [], { stoppedAt, unread } = leftOut();
       const shown: Ended = { run: (runs.current += 1), over: all, program: text, results: joined(made).results, said: [COPY.stoppedEarly(before.length + made.length), ...(joined(made).isOneRun ? [] : [COPY.twoHalves]), ...(canGoOn && left.unsure.length > 0 ? [COPY.unsure(left.unsure)] : []), ...recordOf([], record.looked, unread, made, '', stoppedAt)], asks: null, isFirstThree: false, isRight: false, others, leftOut: { stoppedAt, unread }, wish, subject };
       setEnded(shown); together(); unsavedRef.current = [...unsavedRef.current, ...unsavedIn(shown)];
       return true;

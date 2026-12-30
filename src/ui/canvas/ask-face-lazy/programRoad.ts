@@ -238,7 +238,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     if (halves) return halves;
     const names = over?.map(({ name }) => name) ?? [], made = isFirstThree || (error instanceof ProgramBoxError && ['result', 'reply'].includes(error.code) && !isFull(error)) ? [] : finished.forPerson(names);
     if (made.length === 0) return null;
-    const { others, unsure } = finished.notReached(names.filter(name => !unread.has(name) && !stoppedAt.has(name))), leftOut = leftOutOf(turnNow), { isOneRun, results } = besideEachOther(goesOn?.results ?? [], made, (goesOn?.over ?? over ?? []).map(({ name }) => name)), left = over!.filter(({ name }) => others.includes(name));
+    const { others, unsure } = finished.notReached(names.filter(name => !unread.has(name) && !stoppedAt.has(name)), program), leftOut = leftOutOf(turnNow), { isOneRun, results } = besideEachOther(goesOn?.results ?? [], made, (goesOn?.over ?? over ?? []).map(({ name }) => name)), left = over!.filter(({ name }) => others.includes(name));
     return {
       program, over: goesOn?.over ?? over, results, outcome: { answer: null, printed: '', results }, doubts: [], draft: null, picture: null, isFirstThree: false, others: left, leftOut, saved: goesOn?.saved ?? new Set(),
       lines: [PROGRAM_BOX_COPY.stoppedEarly(results.length), ...(left.length > 0 ? [COPY.notDone(namesOf(others, 5))] : []), ...(unsure.length > 0 ? [PROGRAM_BOX_COPY.unsure(unsure)] : []), ...(!isOneRun ? [PROGRAM_BOX_COPY.twoHalves] : []), ...recordOf([], new Set(), leftOut.unread, made, '', leftOut.stoppedAt), ...unseenWords(results, goesOn?.over ?? over), COPY.originals],

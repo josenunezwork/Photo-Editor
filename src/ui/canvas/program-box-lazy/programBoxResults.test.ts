@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { encodeTiff } from '@/lib/export/tiff';
+import { helpersIn } from '@/lib/automation/programBox/manyNames';
 import { packBoxFrame, ProgramBoxError } from '@/lib/automation/programBox/programBox';
 import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
 
@@ -36,6 +37,13 @@ it('runs again without the files nobody can read, and gives up when none is left
   };
   expect(await leavingOutUnread(['a', 'bad1', 'b', 'bad2'], unread, run)).toEqual(['a', 'b']);
   await expect(leavingOutUnread(['bad3'], unread, run)).rejects.toThrow();
+});
+
+it('leaves out only the bad photo when the program needs a list or a logo beside each', async () => {
+  const given = ['prices.csv', 'logo.png', 'bad.jpg', '1.jpg', '2.jpg', '3.jpg'], program = "await readText('prices.csv'); await readPicture('logo.png');", stopped: string[] = [];
+  const run = (names: readonly string[]): Promise<readonly string[]> => (!names.includes('prices.csv') || !names.includes('logo.png') || names.includes('bad.jpg') ? Promise.reject(new ProgramBoxError('program', 'It stops.')) : Promise.resolve(names));
+  expect(await leavingOutUnread(given, new Set(), run, { helpers: helpersIn(program, given), suspect: () => 'bad.jpg', onStoppedAt: (name) => { stopped.push(name); } })).toEqual(given.filter(name => name !== 'bad.jpg'));
+  expect(stopped).toEqual(['bad.jpg']);
 });
 
 describe('a program on the open photo', () => {
