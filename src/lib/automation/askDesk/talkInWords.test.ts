@@ -28,3 +28,14 @@ it('tells the desk that an answer was too long, and lets every other failure thr
   expect(await talkInWords(() => Promise.reject(Object.assign(new Error('cut'), { isCut: true, usd: 0.2 })))(ask, signal)).toEqual({ blocks: [], usd: 0.2, ms: 0, isCut: true });
   await expect(talkInWords(() => Promise.reject(new Error('busy')))(ask, signal)).rejects.toThrow('busy');
 });
+it('stays under what the engine takes after forty long steps and with long lists, and keeps the wish and the newest step whole', () => {
+  const words = (text: string) => ({ is: 'words' as const, text }), program = 'const a = 1; // point by point\n'.repeat(120);
+  const turns: Turn[] = [{ by: 'desk', replies: [], said: [words(`${'a;b;c\n'.repeat(12_000)}The owner's words: Make it red`)] }];
+  for (let n = 0; n < 40; n += 1) turns.push({ by: 'model', blocks: [{ type: 'text', text: 'I look once more. '.repeat(90) }, { type: 'tool_use', id: n.toString(), name: 'run', input: { program: `${program}// ${n.toString()}` } }] }, { by: 'desk', said: [], replies: [{ id: n.toString(), isError: false, said: [words(`It printed ${n.toString()}: ${'p'.repeat(1200)}!`)] }] });
+  const told = inWords(turns).words;
+  expect(told.length).toBeLessThan(60_000);
+  for (const one of ["The owner's words: Make it red", '// 39', `It printed 39: ${'p'.repeat(1200)}!`]) expect(told).toContain(one);
+});
+it('runs the call that stands on a line of its own, not one that is spoken of, and one with a line break in its words', () => {
+  expect(blocksIn('I could use {"tool": "ask", "question": "x"} but no.\n{"tool": "finish", "say": "Done.\nRed."}', 'n').at(-1)).toMatchObject({ name: 'finish', input: { say: 'Done.\nRed.' } });
+});

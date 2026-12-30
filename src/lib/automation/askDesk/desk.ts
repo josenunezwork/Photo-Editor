@@ -51,10 +51,12 @@ export class Desk {
   readonly programs: string[] = [];
   /** Pictures that were shown since the last answer of whoever leads. */
   private shown = 0;
+  /** Views that were made, but that nobody has got yet. */
+  private readonly onTheWay = new Set<KeptPicture>();
   private readonly ways = new Ways();
   private readonly facts: Facts;
   constructor(private readonly job: DeskJob) { this.facts = { ...ALL_FACTS, ...job.facts }; }
-  newTurn(): void { this.shown = 0; }
+  newTurn(): void { this.shown = 0; for (const one of this.onTheWay) one.isSeen = true; this.onTheWay.clear(); }
 
   private files(onResult: DeskFiles['onResult']): DeskFiles {
     const said = new Map<string, KeptSaid>([...[...this.values].map(([name, value]) => [name, { is: 'value', value }] as const), ...[...this.pictures].map(([name, { facts }]) => [name, { is: 'picture', facts }] as const)]);
@@ -168,10 +170,16 @@ export class Desk {
     }
     return lines.filter(Boolean).slice(0, 3);
   }
+  /** What is kept under that name, with or without an ending; a dash, a space or a capital more or less is no other name while only one fits. */
+  keptName(name: string): string | null {
+    const held = [...this.pictures.keys()], like = (one: string): string => plain(one).toLowerCase().replace(/[-_\s]+/gu, ' ').trim(), close = held.filter((one) => like(one) === like(name));
+    return held.find((one) => one === name) ?? held.find((one) => one === plain(name)) ?? (close.length === 1 ? close[0]! : null);
+  }
   /** A given photo or a kept picture, by its name with or without an ending. */
   private async pictureOf(name: unknown): Promise<{ readonly name: string; readonly pixels: Pixels; readonly kept: KeptPicture | null }> {
-    const wanted = typeof name === 'string' ? name : '', own = this.pictures.get(wanted) ?? this.pictures.get(plain(wanted));
-    if (own) return { name: plain(wanted), pixels: own.pixels, kept: own };
+    // A given file in its full name is that file, also when something is kept under the same word: `readPicture` reads it so, too.
+    const wanted = typeof name === 'string' ? name : '', kept = this.job.files.includes(wanted) ? null : this.keptName(wanted), own = kept === null ? undefined : this.pictures.get(kept);
+    if (own) return { name: kept!, pixels: own.pixels, kept: own };
     const file = findName(this.job.files, wanted) ?? this.job.files.find((one) => plain(one).toLowerCase() === plain(wanted).toLowerCase()), pixels = file === undefined ? null : await this.job.photo(file);
     if (!pixels) throw new Error(`There is no picture “${wanted}”. Given: ${this.job.files.slice(0, 40).join(', ')}. Kept: ${this.list()}.`);
     return { name: file!, pixels, kept: null };
@@ -188,6 +196,7 @@ export class Desk {
   /** One or several views: `{of, at, against, line, strong}` each. */
   async look(input: unknown): Promise<DeskReply> {
     const wanted = Array.isArray(input) ? input as unknown[] : [input], all = wanted.slice(0, MOST_LOOKS), pictures: Shown[] = [], words: string[] = [], left: unknown[] = wanted.slice(MOST_LOOKS), most = this.job.mostShown ?? MOST_SHOWN;
+    if (!all.length) return { words: 'look needs `views`: a list such as [{"of": "result", "at": [left, top, right, bottom]}].', pictures: [], isError: true };
     for (const one of all) {
       const needs = isRecord(one) && one.against ? 3 : 1;
       if (this.shown + needs > most) { left.push(one); continue; }
@@ -209,7 +218,7 @@ export class Desk {
           }
         }
         if (place) words.push(...[this.facts.place ? `${where}: ${placeFacts(now.pixels, box)}` : '', this.facts.twice && now.kept ? this.ways.again(now.name, box, this.programs) : ''].filter((text) => text && !text.endsWith(': ')));
-        if (now.kept) now.kept.isSeen = true;
+        if (now.kept) this.onTheWay.add(now.kept);
       } catch (error) { if (this.job.signal.aborted) throw error; words.push(error instanceof Error ? error.message : String(error)); }
       this.shown += pictures.length - before;
     }

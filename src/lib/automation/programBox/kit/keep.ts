@@ -24,22 +24,28 @@ const oneOf = ({ data }: Picture): Uint8Array => { const out = new Uint8Array(da
 /** A mask as it is kept: 0 to 255. One that was reckoned from 0 to 1 would be black, so it is refused. */
 function bytesOf(name: string, data: Iterable<number> & ArrayLike<number>): Uint8Array {
   let most = 0;
-  for (const one of data) { if (!Number.isFinite(one) || one < 0 || one > 255) throw new Error(`“${name}” is no mask: it holds ${String(one)}, and a mask goes from 0 to 255.`); most = Math.max(most, one); }
+  // What stands a hair beside the range comes from rounding.
+  for (const one of data) { if (!Number.isFinite(one) || one < -0.5 || one > 255.5) throw new Error(`“${name}” is no mask: it holds ${String(one)}, and a mask goes from 0 to 255.`); most = Math.max(most, one); }
   if (most > 0 && most <= 1) throw new Error(`“${name}”: a mask goes from 0 to 255, this one from 0 to 1. Multiply it by 255.`);
-  return data instanceof Uint8Array ? data : Uint8Array.from(data, Math.round);
+  return data instanceof Uint8Array ? data : Uint8Array.from(data, (one) => Math.min(255, Math.max(0, Math.round(one))));
 }
 /** A value as it can be kept: a Map and a Set as lists, and no number that is none. */
-function plainValue(name: string, value: unknown): unknown {
-  if (value instanceof Map || value instanceof Set) return [...value].map((one) => plainValue(name, one));
+const DEEPEST = 40;
+function plainValue(name: string, value: unknown, deep = 0): unknown {
+  if (deep > DEEPEST) throw new Error(`“${name}” holds itself, or one in the other more than ${DEEPEST.toString()} times: keep the parts by themselves.`);
+  if (value instanceof Map || value instanceof Set) return [...value].map((one) => plainValue(name, one, deep + 1));
   if (typeof value === 'number' && !Number.isFinite(value)) throw new Error(`“${name}” holds ${String(value)}, which cannot be kept: see where it comes from.`);
+  if (['bigint', 'function', 'symbol'].includes(typeof value)) throw new Error(`“${name}” holds a ${typeof value}, and that cannot be kept: a number, a text, a list or an object of these can.`);
   if (isPicture(value)) throw new Error(`Keep each picture under a name of its own: “${name}” holds several things.`);
-  if (ArrayBuffer.isView(value) && !(value instanceof DataView)) return Array.from(value as unknown as ArrayLike<number>, (one) => plainValue(name, one));
-  if (Array.isArray(value)) return value.map((one) => plainValue(name, one));
-  if (typeof value === 'object' && value !== null && Object.getPrototypeOf(value) === Object.prototype) return Object.fromEntries(Object.entries(value).map(([key, one]) => [key, plainValue(name, one)]));
+  if (ArrayBuffer.isView(value) && !(value instanceof DataView)) return Array.from(value as unknown as ArrayLike<number>, (one) => plainValue(name, one, deep + 1));
+  if (Array.isArray(value)) return value.map((one) => plainValue(name, one, deep + 1));
+  if (typeof value === 'object' && value !== null && !('toJSON' in value) && !(value instanceof DataView)) return Object.fromEntries(Object.entries(value).map(([key, one]) => [key, plainValue(name, one, deep + 1)]));
   return value;
 }
+/** A box as `seen` gives it: a list of four, and `box.left` as well. */
+const asBox = (value: unknown): unknown => (Array.isArray(value) && value.length === 4 && value.every((one) => typeof one === 'number') ? Object.defineProperties(value, { left: { value: value[0] as number }, top: { value: value[1] as number }, right: { value: value[2] as number }, bottom: { value: value[3] as number } }) : value);
 /** Every so many numbers of it: enough to tell that a picture is another one by now. */
-const PRINT_STEP = 389;
+const PRINT_STEP = 97;
 const printOf = ({ data }: Picture): number => { let print = 2166136261; for (let at = 0; at < data.length; at += PRINT_STEP) print = Math.imul(print ^ data[at]!, 16777619) >>> 0; return print; };
 /** Numbers without the picture they were of. Its tools say how they come back. */
 function bare(name: string, { height, width }: Picture, data: Uint8Array): object {
@@ -55,10 +61,13 @@ export function keepFor(folder: KitFolder, mayStandIn: () => boolean = () => fal
   let count = 0;
   /** By their pixels: pictures that were kept in this program. */
   const keptAs = new WeakMap<object, string>();
+  /** Masks whose picture nobody has kept yet: when it is, they are kept again as masks of it. */
+  const alone = new Map<string, Mask>();
   const mark = (): { readonly mayStandIn?: true } => (mayStandIn() ? { mayStandIn: true } : {});
   const say = (name: string, said: KeptSaid): void => { const text = JSON.stringify(said); if (text.length > MOST_VALUE) throw new Error(`“${name}” is too long to be kept as a value. Pictures and masks are kept as pictures.`); folder.results.push({ kind: 'file', name: outName(name, count, 'json'), bytes: new TextEncoder().encode(text) }); };
-  return {
-    keep: (named, value) => {
+  /** What is written into it stays with whoever asked for it, as it does in the next program. */
+  const copyOf = (mask: Mask): object => { const photo = photoOf(mask); return photo ? new Mask(photo, mask.data.slice(), mask.wrong) : mask; };
+  const keepOne: ReturnType<typeof keepFor>['keep'] = (named, value) => {
       const name = plainName(named);
       count += 1;
       if (value === null || value === undefined) { now.set(name, null); say(name, { is: 'gone' }); return; }
@@ -71,6 +80,7 @@ export function keepFor(folder: KitFolder, mayStandIn: () => boolean = () => fal
       if (isMask(value)) {
         const { height, width } = value, data = bytesOf(name, value.data), photo = value instanceof Mask ? photoOf(value) : null, of = photo && (fileOf(photo) ?? keptAs.get(photo.data)), wrong = value instanceof Mask ? value.wrong : [];
         now.set(name, value instanceof Mask ? value : { width, height, data }); say(name, { is: 'picture', facts: { left: 0, top: 0, isMask: true, ...(of && photo ? { of, was: { width, height, print: printOf(photo) } } : {}), ...(wrong.length ? { wrong } : {}), ...mark() } });
+        if (value instanceof Mask && !of) alone.set(name, value); else alone.delete(name);
         folder.results.push({ kind: 'picture', name: outName(name, count, 'png'), width, height, quality: null, bytes: grayOf(data) });
         return;
       }
@@ -81,16 +91,19 @@ export function keepFor(folder: KitFolder, mayStandIn: () => boolean = () => fal
       say(name, { is: 'picture', facts: { left: Math.round(value.left || 0), top: Math.round(value.top || 0), ...(typeof foot === 'number' ? { foot } : {}), ...(Array.isArray(cutOff) ? { cutOff } : {}), ...(typeof called === 'string' ? { name: called } : {}), ...(step === null ? {} : { step }), ...mark() } });
       folder.results.push({ kind: 'picture', name: outName(name, count, 'png'), width, height, quality: null, ...laidOn(value), bytes: new Uint8Array(data) });
       for (const sign of standingSignsOf(value)) folder.print(`${CAREFUL}in ${name} ${sign}`);
-    },
+      for (const [its, mask] of [...alone]) if (photoOf(mask)?.data === value.data && now.get(its) === mask) keepOne(its, mask);
+  };
+  return {
+    keep: keepOne,
     kept: async (named) => {
       const name = plainName(named);
-      if (now.has(name)) { const own = now.get(name); if (isMask(own)) return own; if (isPicture(own)) { const copy = { ...own, data: own.data.slice() }, step = stepOf(own); return step === null ? copy : known(copy, { step }); } if (own !== null) return own; }
+      if (now.has(name)) { const own = now.get(name); if (own instanceof Mask) return copyOf(own); if (isMask(own)) return bare(name, own as unknown as Picture, Uint8Array.from((own as unknown as Picture).data)); if (isPicture(own)) { const copy = { ...own, data: own.data.slice() }, step = stepOf(own); return step === null ? copy : known(copy, { step }); } if (own !== null) return asBox(JSON.parse(JSON.stringify(own))); }
       const all = folder.names.filter((one) => one.startsWith(KEPT) && one.endsWith('.json') && !one.startsWith(`${KEPT}~`)).map((one) => one.slice(KEPT.length, -5)), found = now.has(name) ? undefined : all.find((one) => one === name) ?? all.find((one) => one.toLowerCase() === name.toLowerCase());
       if (found === undefined) throw new Error(`Nothing is kept as “${name}”. Kept are: ${quoted(all)}.`);
       const facts = await folder.read(`${KEPT}${found}.json`);
       if (!(facts instanceof Uint8Array)) throw new Error(`“${name}” cannot be read.`);
       const said = JSON.parse(new TextDecoder().decode(facts)) as KeptSaid;
-      if (said.is === 'value') return said.value;
+      if (said.is === 'value') return asBox(said.value);
       const file = `${KEPT}${found}.png`, picture = await folder.read(file);
       if (!picture || picture instanceof Uint8Array || said.is !== 'picture') throw new Error(`“${name}” cannot be read.`);
       const { isMask: isOne, mayStandIn: _, of, step, was, wrong, ...where } = said.facts;
@@ -101,7 +114,9 @@ export function keepFor(folder: KitFolder, mayStandIn: () => boolean = () => fal
         const called = of.startsWith(KEPT) ? of.slice(KEPT.length, -4) : of;
         if (photo.width !== picture.width || photo.height !== picture.height) { folder.print(`${CAREFUL}“${called}” has another size than when the mask “${name}” was made of it, so the mask comes without it.`); return bare(name, picture, numbers); }
         if (was && was.print !== printOf(photo)) folder.print(`“${called}” has changed since the mask “${name}” was made; the mask lies on what it is now. maskOf(photo, await kept('${name}')) lays it on another picture.`);
-        return new Mask(known(photo, { file: of }), numbers, (wrong ?? []) as Mask['wrong']);
+        // A kept one has a place in its own photo, and that stands beside it.
+        const its = of.startsWith(KEPT) ? await folder.read(`${of.slice(0, -4)}.json`) : null, own = its instanceof Uint8Array ? JSON.parse(new TextDecoder().decode(its)) as KeptSaid : null, at = own?.is === 'picture' ? { left: own.facts.left, top: own.facts.top } : {};
+        return new Mask(known({ ...photo, ...at }, { file: of }), numbers, (wrong ?? []) as Mask['wrong']);
       }
       return known({ ...picture, ...where }, step === undefined ? { file } : { step });
     },

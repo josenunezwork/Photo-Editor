@@ -88,6 +88,38 @@ describe('the desk', () => {
     const missed = await spoil(['{"faults":[{"piece":1,"at":[0,0,500,500],"why":"Not done","missed":true}]}']).end;
     expect((missed.outcome.results[0] as { readonly bytes: Uint8Array }).bytes[60]).toBe(110);
   });
+  const shot = (name: string, level: number, desk: DeskFiles, isMask = false): void => { for (const result of picture(name, 1, flat(level, 40))) desk.onResult(result.kind === 'file' && isMask ? { ...result, bytes: new TextEncoder().encode(JSON.stringify({ is: 'picture', facts: { left: 0, top: 0, isMask: true } })) } : result); };
+  const namesOf = (end: { readonly outcome: { readonly results: readonly { readonly name: string }[] } }): string[] => end.outcome.results.map(({ name }) => name);
+  const made = (...looks: string[]): Block[] => call('run', { program: 'x', look: looks.map((of) => ({ of })) });
+  const looksOf = (...says: string[]): NonNullable<DeskTask['freshEye']> => () => Promise.resolve({ text: says.shift() ?? '{"faults":[]}', usd: 0 }), aRim = '{"faults":[{"piece":1,"at":[0,0,500,500],"why":"A rim"}]}';
+  it('reads a plain name as the picture it is, and says it when the list cannot be read', async () => {
+    const { heard, task: one } = task([made('result'), call('finish', { pictures: [{ file: 'result' }], say: 'x' }), call('finish', { pictures: 'result', say: 'It is darker.' })], (_text, desk) => { shot('result', 120, desk); }), end = await takeDesk(one);
+    expect(wordsOf(heard[2]!.at(-1))).toContain('cannot be read');
+    expect(namesOf(end)).toEqual(['a-new.jpg']);
+  });
+  it('gives the finished one of two when the other is as it was, and keeps what was right when only the mended one comes again', async () => {
+    const both = [{ kept: 'result-a', as: 'a.jpg' }, { kept: 'result-b', as: 'b.jpg' }], two = (script: Block[][], level: number) => { const { task: one } = task(script, (_text, desk) => { shot('result-a', 120, desk); shot('result-b', level, desk); }); return { ...one, files: ['a.jpg', 'b.jpg'], eyes: { ...one.eyes!, compare: () => Promise.resolve([0, 1].map((before) => ({ before, given: null, known: '' }))) } }; };
+    const same = two([made('result-a', 'result-b'), ...Array.from({ length: 4 }, () => call('finish', { pictures: both, say: 'Done.' }))], 200);
+    expect(namesOf(await takeDesk({ ...same, photo: () => Promise.resolve(flat(200, 40)) }))).toEqual(['a-new.jpg']);
+    const mended = two([made('result-a', 'result-b'), call('finish', { pictures: both, say: 'Done.' }), made('result-a'), call('finish', { pictures: both.slice(0, 1), say: 'Mended.' })], 90);
+    expect(namesOf(await takeDesk({ ...mended, isCompared: false, freshEye: looksOf(aRim) })).sort()).toEqual(['a-new.jpg', 'b-new.jpg']);
+  });
+  it('never calls a mask or an older try the state that stands', async () => {
+    const ends = async (...names: readonly (readonly [string, number, boolean?])[]) => { const { task: one } = task(Array.from({ length: 9 }, () => call('run', { program: 'x' })), (_text, desk) => { for (const [name, level, isMask] of names) shot(name, level, desk, isMask); }, { usd: 0.05, ms: 60_000 }); return (await takeDesk(one)).outcome.results; };
+    expect(await ends(['result', 150], ['result-mask', 9, true], ['result-2', 100])).toMatchObject([{ name: 'a.png' }]);
+    expect((await ends(['result-1', 150], ['result-2', 100])).map((one) => (one as { readonly bytes: Uint8Array }).bytes[60])).toEqual([100]);
+  });
+  it('gives what was handed in when Stop comes while somebody looks at it, and when that look breaks', async () => {
+    const stop = new AbortController(), stood: string[][] = [], script = () => [made('dark'), call('finish', { pictures: [{ kept: 'dark', as: 'a.jpg' }], say: 'Done.' })], run = (_text: string, desk: DeskFiles): void => { shot('dark', 120, desk); };
+    await expect(takeDesk({ ...task(script(), run).task, signal: stop.signal, onStands: (one) => { stood.push(namesOf(one)); }, freshEye: () => { stop.abort(); return Promise.reject(new Error('stopped')); } })).rejects.toThrow();
+    expect(stood).toEqual([['a-new.jpg']]);
+    const end = await takeDesk({ ...task(script(), run).task, freshEye: () => Promise.reject(new TypeError('x is undefined')) });
+    expect([namesOf(end), end.looks[0]?.doubts]).toEqual([['a-new.jpg'], null]);
+  });
+  it('lets the last answer hear once that a name in it is wrong', async () => {
+    const { task: one } = task([made('dark mug'), call('run', { program: 'x' }), call('run', { program: 'x' }), call('finish', { pictures: [{ kept: 'mug', as: 'a.jpg' }], say: 'x' }), call('finish', { pictures: [{ kept: 'dark_mug', as: 'a.jpg' }], say: 'x' })], (_text, desk) => { shot('dark mug', 120, desk); }, { usd: 0.034, ms: 60_000 });
+    expect(namesOf(await takeDesk(one))).toEqual(['a-new.jpg']);
+  });
   it('runs a program that came between the marks of a code block', async () => {
     const ran: string[] = [], { task: one } = task([call('run', { program: '```js\nkeep(1)\n```' }), call('run', { program: 'const a = `x`;' }), call('ask', { question: 'Which?' })], (text) => { ran.push(text); });
     await takeDesk(one);
@@ -115,7 +147,7 @@ describe('the desk', () => {
   it('tells what stands only when there is something, also what was handed in and sent back', async () => {
     const stood: string[] = [], { task: one } = task([call('run', { program: 'mask' }), call('run', { program: 'result', look: [{ of: 'result' }] }), call('finish', done), call('finish', { ...done, say: 'That is a shadow.' })], (text, desk) => { kept(text, 120)(text, desk); });
     await takeDesk({ ...one, freshEye: eye(rim), onStands: ({ isUnseen, outcome }) => { stood.push(`${outcome.results.length.toString()}${isUnseen ? ' unseen' : ''}`); } });
-    expect(stood).toEqual(['1 unseen', '1']);
+    expect(stood).toEqual(['1 unseen', '1 unseen', '1']);
   });
   it('takes the same picture under another name or with other words as a new answer', async () => {
     const { task: one } = task([show, call('finish', done), call('finish', { ...done, say: 'That is a shadow, not a rim.', open: 'a faint shadow' })], kept('result', 120)), end = await takeDesk({ ...one, freshEye: eye(rim) });
