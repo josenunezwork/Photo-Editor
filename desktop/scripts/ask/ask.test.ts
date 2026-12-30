@@ -1,0 +1,88 @@
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+import type { ModelAsk } from '@/lib/automation/askChain/types';
+import { wishPrice } from '@/lib/automation/askWay/askWay';
+
+import { Lanes, type KeyDeps } from '../../../scripts/claudeKey/claudeByKey';
+import { keyAsker, planAsker, troubleText } from './askAskers';
+import { takeKey, withoutKeys } from './askKey';
+import { askedIn } from './askWords';
+
+const KEY = 'sk-ant-test-0000', TYPED = ['--in', 'a.jpg', '--out', 'b', '--say', 'brighter'], price = wishPrice(5, true);
+const question = (model: ModelAsk['model']): ModelAsk => ({ for: 'steer', model, page: '', words: 'x'.repeat(300), pictures: [] }), never = new AbortController().signal;
+let desk = '';
+beforeEach(() => { desk = mkdtempSync(join(tmpdir(), 'ask-test-')); vi.stubEnv('PATH', `${desk}:/usr/bin:/bin`); });
+afterEach(() => { vi.unstubAllEnvs(); rmSync(desk, { recursive: true, force: true }); });
+
+/** A made-up claude command: it writes down its environment and says this. */
+function fakeClaude(result: object): void {
+  writeFileSync(join(desk, 'said.json'), `${JSON.stringify({ type: 'result', subtype: 'success', ...result })}\n`);
+  writeFileSync(join(desk, 'claude'), `#!/bin/sh\ncat > /dev/null\n/usr/bin/env > "${desk}/env.txt"\ncat "${desk}/said.json"\n`);
+  chmodSync(join(desk, 'claude'), 0o755);
+}
+const answer = (usage: object, text = 'fine'): Response => new Response([
+  { type: 'message_start', message: { usage } }, { type: 'content_block_delta', delta: { type: 'text_delta', text } }, { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: {} }, { type: 'message_stop' },
+].map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''));
+const depsWith = (fetch: KeyDeps['fetch']): KeyDeps => ({ address: 'http://127.0.0.1:1', fetch, lanes: new Lanes(), wait: () => Promise.resolve() });
+
+it('gives the plan’s command no key, and no account that pays for each request', async () => {
+  for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_CUSTOM_HEADERS', 'OPENAI_API_KEY']) vi.stubEnv(name, KEY);
+  vi.stubEnv('CLAUDE_CODE_USE_BEDROCK', '1');
+  fakeClaude({ is_error: false, result: 'fine' });
+  expect(takeKey()).toBe(KEY);
+  expect(await planAsker(desk).ask(question('small'), never)).toMatchObject({ text: 'fine', usd: 0 });
+  const seen = readFileSync(join(desk, 'env.txt'), 'utf8');
+  expect(seen).toContain('PATH=');
+  expect(seen).not.toMatch(/sk-ant|API_KEY|ANTHROPIC|CLAUDE_CODE_USE/u);
+});
+
+it('stays with a plan that is used up or signed out: it asks once, sends nothing by key, and names the key with its price', async () => {
+  const send = vi.spyOn(globalThis, 'fetch');
+  for (const [result, trouble] of [['You’ve hit your limit · resets 3pm', 'plan-used-up'], ['Not logged in · Please run /login', 'not-signed-in']] as const) {
+    fakeClaude({ is_error: true, terminal_reason: 'api_error', result });
+    const plan = planAsker(desk);
+    await expect(plan.ask(question('large'), never)).rejects.toThrow();
+    rmSync(join(desk, 'env.txt'));
+    await expect(plan.ask(question('small'), never)).rejects.toThrow();
+    expect(() => readFileSync(join(desk, 'env.txt'))).toThrow();
+    expect(plan.trouble()).toBe(trouble);
+    expect(troubleText(trouble, price)).toMatch(/--with key.*never more than 45 cents/u);
+  }
+  expect(send).not.toHaveBeenCalled();
+});
+
+it('never costs more than was said, whoever asks: one purse for the writer and for the looks', async () => {
+  // Each answer costs all that was set aside for it.
+  const sent: number[] = [], send = vi.fn<KeyDeps['fetch']>((_to, init) => { const { max_tokens: out, model } = JSON.parse(init!.body as string) as { max_tokens: number; model: string }; sent.push(out * (model.includes('sonnet') ? 10 : 0.5) / 1e6); return Promise.resolve(answer({ output_tokens: out })); });
+  const byKey = keyAsker(KEY, 0.2, depsWith(send), desk);
+  const all = await Promise.allSettled(Array.from({ length: 40 }, (_, n) => byKey.ask(question(n % 4 ? 'small' : 'large'), never)));
+  expect(sent.reduce((sum, usd) => sum + usd, 0)).toBeLessThanOrEqual(0.2);
+  expect(sent.length).toBeGreaterThan(1);
+  expect(all.some(({ status }) => status === 'rejected')).toBe(true);
+  expect(byKey.trouble()).toBe('limit');
+});
+
+it('stops at a refused key, and nothing it says or throws holds the key', async () => {
+  const send = vi.fn<KeyDeps['fetch']>(() => Promise.resolve(new Response(`no: ${KEY}`, { status: 401 }))), byKey = keyAsker(KEY, 1, depsWith(send), desk);
+  const error = await byKey.ask(question('large'), never).catch((one: unknown) => one);
+  await expect(byKey.ask(question('small'), never)).rejects.toThrow();
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(byKey.trouble()).toBe('key-refused');
+  expect([String(error), JSON.stringify(error), byKey.cost(), troubleText('key-refused', price)].join(' ')).not.toContain(KEY);
+  expect(withoutKeys(`a ${KEY} b`)).toBe('a [key] b');
+});
+
+it('refuses a key in the command without repeating it', () => {
+  for (const more of [['--key', KEY], [`--key=${KEY}`], ['--key', 'another-secret'], ['another-secret'], ['--with', KEY], ['--with', 'another-secret']]) {
+    let said = '';
+    try { askedIn([...TYPED, ...more]); } catch (error) { said = String(error); }
+    expect(said).not.toBe('');
+    expect(said).not.toMatch(/sk-ant-test|another-secret/u);
+  }
+  expect(askedIn(TYPED)).toMatchObject({ is: 'run', way: null });
+  expect(askedIn([...TYPED, '--with', 'key'])).toMatchObject({ way: 'key' });
+});

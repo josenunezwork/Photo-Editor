@@ -1,0 +1,2 @@
+desktop/scripts/ask/askKey.ts | key | key-custody | Takes the key of the person out of the environment for one run of the command line and hands it to scripts/claudeKey/claudeByKey.ts alone; sends, writes and prints nothing itself.
+desktop/scripts/ask/start.mjs | key | key-custody | Takes every secret out of the environment before vite-node starts its helper, so that no other process gets one; sends, writes and prints nothing itself.

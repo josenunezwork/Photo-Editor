@@ -163,7 +163,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
           <button aria-label={COPY.close} className={BUTTON_ICON} onClick={() => onClose(false)} type="button"><X aria-hidden="true" className="h-3.5 w-3.5" /></button>
         </div>
         <div className="flex items-center gap-2">
-          <p className={`${SMALL} min-w-0 flex-1 text-secondary`} role="status">{sends === undefined ? COPY.looking : sends === null ? cannot ?? COPY.nobody : <>{sends.short} {COPY.priceFirst} <button aria-expanded={showsSent} className="focus-ring rounded underline underline-offset-2 hover:text-primary" onClick={() => setShowsSent(shows => !shows)} type="button">{COPY.showSent}</button></>}{onOlder ? <> <button className="focus-ring rounded underline underline-offset-2 hover:text-primary" onClick={() => onOlder(wish.trim())} type="button">{COPY.older}</button></> : null}</p>
+          <p className={`${SMALL} min-w-0 flex-1 text-secondary`} role="status">{sends === undefined ? COPY.looking : sends === null ? cannot ?? COPY.nobody : <>{sends.pays === undefined ? null : <span className="numeric block font-medium text-primary">{sends.pays}</span>}{sends.short} <button aria-expanded={showsSent} className="focus-ring rounded underline underline-offset-2 hover:text-primary" onClick={() => setShowsSent(shows => !shows)} type="button">{COPY.showSent}</button></>}{onOlder ? <> <button className="focus-ring rounded underline underline-offset-2 hover:text-primary" onClick={() => onOlder(wish.trim())} type="button">{COPY.older}</button></> : null}</p>
           {sends === null ? earlierButton : null}
           {added && !files ? <button aria-label={COPY.withoutImage(added.name)} className={`${BUTTON_SECONDARY} max-w-40`} onClick={() => setAdded(null)} title={COPY.withoutImage(added.name)} type="button"><span className="truncate">{added.name}</span><X aria-hidden="true" className="h-3 w-3 shrink-0" /></button> : null}
           <button className={BUTTON_SECONDARY} onClick={() => { if (files && !firstFiles) setFiles(null); else chooser.current?.click(); }} title={files && !firstFiles ? COPY.photo : undefined} type="button">{files ? <>{COPY.someFiles(files.length)}{firstFiles ? '…' : <X aria-hidden="true" className="h-3 w-3" />}</> : COPY.files}</button>
@@ -205,7 +205,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
         {field(COPY.still, COPY.send, () => still(reply))}
         {trouble ? <p className="text-[13px] leading-[18px]" role="alert">{trouble}</p> : null}
         {COPY.paid(now) || reply.trim() !== '' || live.text !== '' ? <div className={`${SMALL} flex items-start gap-3 text-secondary`}>
-          <p className="numeric flex-1">{[COPY.paid(now), reply.trim() === '' ? '' : `${COPY.goesAlong} ${COPY.priceFirst}`].filter(Boolean).join(' ')}</p>
+          <p className="numeric flex-1">{[COPY.paid(now), reply.trim() === '' ? '' : `${sends?.pays === undefined ? '' : `${sends.pays}. `}${COPY.goesAlong}`].filter(Boolean).join(' ')}</p>
           {live.text === '' ? null : <details className="max-w-full open:w-full"><summary className="focus-ring cursor-pointer rounded text-right hover:text-primary">{COPY.program}</summary><pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-inset p-2 font-mono text-[11px] [overflow-wrap:anywhere]">{live.text}</pre></details>}
         </div> : null}
       </> : null}

@@ -160,6 +160,18 @@ export interface PlatformAiSection {
   onWrote?(listener: (piece: DesktopEventTable['ai.wrote']) => void): Unsubscribe;
 }
 
+/** How Ask reaches Claude, by plan or by the person's own key, which stays in the shell; only in the Mac app. */
+export interface PlatformAskWaySection {
+  readonly state: Call<'askWay.state'>;
+  readonly choose: Call<'askWay.choose'>;
+  readonly saveKey: Call<'askWay.saveKey'>;
+  readonly forgetKey: Call<'askWay.forgetKey'>;
+  readonly testKey: Call<'askWay.testKey'>;
+  readonly ask: Call<'askWay.ask'>;
+  readonly cancel: Call<'askWay.cancel'>;
+  onWrote(listener: (piece: DesktopEventTable['askWay.wrote']) => void): Unsubscribe;
+}
+
 /** The system Photos picker; a person's click only. */
 export interface PlatformPhotosSection {
   readonly pick: Call<'photos.pick'>;
@@ -197,6 +209,7 @@ export interface PlatformHost {
   readonly login: PlatformLoginSection | null;
   readonly accounts: PlatformAccountsSection | null;
   readonly programBox: PlatformProgramBoxSection | null;
+  readonly askWay: PlatformAskWaySection | null;
 }
 
 export const webPlatformHost = Object.freeze({
@@ -217,6 +230,7 @@ export const webPlatformHost = Object.freeze({
   login: null,
   accounts: null,
   programBox: null,
+  askWay: null,
 }) satisfies PlatformHost;
 
 let current: PlatformHost = webPlatformHost;

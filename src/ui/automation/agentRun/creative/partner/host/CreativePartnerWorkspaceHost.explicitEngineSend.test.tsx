@@ -426,7 +426,7 @@ describe('the box of the panel with the new Ask on', () => {
   });
 
   it('sends with one press what the box has named, and nothing that it has not', async () => {
-    const { composer } = await renderWithAccount(), named = `${SHORT} If it costs money, you see the price first. Look First`;
+    const { composer } = await renderWithAccount(), named = `${SHORT} Look First`;
     let look!: () => void;
     road.wait = new Promise((done) => { look = done; });
     // Not looked at yet: the press only opens the bar.

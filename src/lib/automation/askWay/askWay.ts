@@ -1,0 +1,66 @@
+/**
+ * How Ask reaches Claude: by the person's own Claude plan (their signed-in `claude` command) or by their own API key, which is
+ * paid for each request. One choice for the app and the command line. Nothing goes from the plan to the key by itself: a way
+ * that is missing or used up says so.
+ */
+import { moneyText } from '@/lib/automation/askFace/moneyText';
+
+export const ASK_WAYS = ['plan', 'key'] as const;
+export type AskWay = (typeof ASK_WAYS)[number];
+export const isAskWay = (value: unknown): value is AskWay => value === 'plan' || value === 'key';
+
+/** Nobody has chosen: the plan. A key is only ever used once somebody chose it, or saved one where there was no plan. */
+export const wayOf = (chosen: AskWay | null): AskWay => chosen ?? 'plan';
+
+/** Dollars for a million tokens. A model that is not here is never asked with a key: nobody could say what it costs. */
+export const KEY_PRICES = {
+  'claude-haiku-5-5': { in: 0.1, out: 0.5 },
+  'claude-sonnet-5-6': { in: 2, out: 10 },
+} as const satisfies Readonly<Record<string, { readonly in: number; readonly out: number }>>;
+export type KeyModel = keyof typeof KEY_PRICES;
+export const isKeyModel = (value: unknown): value is KeyModel => typeof value === 'string' && Object.hasOwn(KEY_PRICES, value);
+/** What is kept from one question to the next costs this much of the price when it is written and when it is read again. */
+const KEPT_WRITE = 1.25, KEPT_READ = 0.1;
+
+export interface KeyTokens { readonly fresh: number; readonly written: number; readonly read: number; readonly out: number }
+export const usdFor = (model: KeyModel, { fresh, out, read, written }: KeyTokens): number => ((fresh + written * KEPT_WRITE + read * KEPT_READ) * KEY_PRICES[model].in + out * KEY_PRICES[model].out) / 1e6;
+
+/** Rather too many than too few: plain letters for each token, tokens for each letter of another script, and tokens of a picture as large as any that is sent. */
+const LETTERS = 3, OTHER_LETTER_TOKENS = 2, PICTURE_TOKENS = 3000;
+export function mostTokensIn(text: string, pictures: number): number {
+  let others = 0;
+  for (let at = 0; at < text.length; at += 1) if (text.charCodeAt(at) > 126) others += 1;
+  return Math.ceil((text.length - others) / LETTERS) + others * OTHER_LETTER_TOKENS + pictures * PICTURE_TOKENS;
+}
+
+/** Worked out from the length of the page, the pictures and a usual answer, not measured; what needs mending costs more. */
+const ABOUT_A_PROGRAM = 0.03, ABOUT_THE_LOOKS = 0.01, MOST_A_PROGRAM = 0.08, MOST_THE_LOOKS = 0.05;
+/** `programs`: answers the card allows. */
+export const wishPrice = (programs: number, hasEyes: boolean): { readonly aboutUsd: number; readonly mostUsd: number } => ({
+  aboutUsd: ABOUT_A_PROGRAM + (hasEyes ? ABOUT_THE_LOOKS : 0), mostUsd: programs * MOST_A_PROGRAM + (hasEyes ? MOST_THE_LOOKS : 0),
+});
+
+export const ASK_WAY_COPY = {
+  /** First on the card before Send: the way and its price, nothing else. */
+  planFirst: 'Claude plan',
+  keyFirst: ({ aboutUsd, mostUsd }: { readonly aboutUsd: number; readonly mostUsd: number }) => `API key · about ${moneyText(aboutUsd)}, ${moneyText(mostUsd).replace(/ cents?$/u, '')} at most`,
+  usesPlan: 'Uses your Claude plan.',
+  usesKey: ({ aboutUsd, mostUsd }: { readonly aboutUsd: number; readonly mostUsd: number }) => `About ${moneyText(aboutUsd)} on your API key, never more than ${moneyText(mostUsd)}.`,
+} as const;
+
+/** Why a question by key has no answer. */
+export const KEY_TROUBLES = ['no-key', 'not-chosen', 'key-refused', 'no-credit', 'busy', 'offline', 'timeout', 'limit', 'too-long', 'cancelled', 'failed'] as const;
+export type KeyTrouble = (typeof KEY_TROUBLES)[number];
+export const KEY_TROUBLE_COPY: Readonly<Record<KeyTrouble, string>> = {
+  'no-key': 'There is no API key. Add one under Power in Preferences, or choose your Claude plan there.',
+  'not-chosen': 'Ask is set to your Claude plan now, so nothing was sent with your API key. Ask again.',
+  'key-refused': 'Claude did not accept your API key. Add another one under Power in Preferences.',
+  'no-credit': 'Your API key has no credit left. Add credit in the Claude Console, or choose your Claude plan under Power in Preferences.',
+  busy: 'Claude is busy right now. Try again in a minute.',
+  offline: 'Claude cannot be reached. Look at your connection, then try again.',
+  timeout: 'No answer came in time.',
+  limit: 'This would have cost more than was said, so it was stopped.',
+  'too-long': 'The answer was too long and was cut off.',
+  cancelled: 'Stopped.',
+  failed: 'Claude gave no usable answer.',
+};
