@@ -62,10 +62,15 @@ export function fill(width: number, height: number, color: string): Picture {
 
 export function inkBox({ data, height, left, top, width }: Picture): Box | null {
   let first = width, last = -1, high = -1, low = -1;
-  for (let y = 0, at = 3; y < height; y += 1) for (let x = 0; x < width; x += 1, at += 4) if (data[at]! > 0) {
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width * 4 + 3;
+    let x = 0;
+    while (x < width && data[row + x * 4] === 0) x += 1;
+    if (x === width) continue;
     if (high < 0) high = y;
     low = y;
     if (x < first) first = x;
+    for (x = width - 1; x > last && data[row + x * 4] === 0; x -= 1);
     if (x > last) last = x;
   }
   return high < 0 ? null : { left: left + first, top: top + high, right: left + last + 1, bottom: top + low + 1 };

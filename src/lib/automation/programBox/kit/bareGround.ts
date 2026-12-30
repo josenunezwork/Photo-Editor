@@ -15,14 +15,15 @@ export interface Around {
   readonly rim: number;
   /** The tint of the bare ground, and how much it varies by itself. */
   readonly ground: readonly [number, number]; readonly rough: number;
-  readonly tintAt: (p: number) => readonly [number, number];
+  /** Writes the tint of a pixel into `into`. */
+  readonly tintAt: (p: number, into: Float64Array) => void;
 }
 
 /** For each pixel how much of it is ground that hangs together with the bare one, 0 to 1. */
 export function bareGround({ far, ground, high, reach, rim, room, rough, tintAt, wide }: Around): (p: number) => number {
-  const by = Math.max(2, Math.round(reach / CELLS)), long = Math.ceil(wide / by), many = long * Math.ceil(high / by), count = new Uint32Array(many), tint = new Float32Array(many * 2), away = new Float32Array(many), isGround = new Uint8Array(many);
+  const by = Math.max(2, Math.round(reach / CELLS)), long = Math.ceil(wide / by), many = long * Math.ceil(high / by), count = new Uint32Array(many), tint = new Float32Array(many * 2), away = new Float32Array(many), own = new Float64Array(2), isGround = new Uint8Array(many);
   const cellOf = (p: number): number => Math.floor(Math.floor(p / wide) / by) * long + Math.floor(p % wide / by);
-  for (let p = 0; p < far.length; p += 1) if (far[p]! > 0 && far[p]! <= room) { const cell = cellOf(p), [a, b] = tintAt(p); count[cell]! += 1; tint[cell * 2]! += a; tint[cell * 2 + 1]! += b; away[cell]! += far[p]!; }
+  for (let y = 0, p = 0; p < far.length; y += 1) for (let x = 0, row = Math.floor(y / by) * long; x < wide; x += 1, p += 1) if (far[p]! > 0 && far[p]! <= room) { const cell = row + Math.floor(x / by); tintAt(p, own); count[cell]! += 1; tint[cell * 2]! += own[0]!; tint[cell * 2 + 1]! += own[1]!; away[cell]! += far[p]!; }
   for (let cell = 0; cell < many; cell += 1) if (count[cell]) { tint[cell * 2]! /= count[cell]!; tint[cell * 2 + 1]! /= count[cell]!; away[cell]! /= count[cell]!; }
   const offOf = (cell: number, a: number, b: number): number => Math.hypot(tint[cell * 2]! - a, tint[cell * 2 + 1]! - b), step = STEP + rough;
   const besides = (cell: number): number[] => { const x = cell % long, all: number[] = []; for (let v = -long; v <= long; v += long) for (let u = -1; u <= 1; u += 1) if ((u || v) && x + u >= 0 && x + u < long && cell + v >= 0 && cell + v < many && count[cell + v + u]) all.push(cell + v + u); return all; };
@@ -41,7 +42,8 @@ export function bareGround({ far, ground, high, reach, rim, room, rough, tintAt,
   return (p) => {
     const cell = cellOf(p);
     if (far[p]! < rim) return isGround[cell]!;
-    const [a, b] = tintAt(p);
+    tintAt(p, own);
+    const a = own[0]!, b = own[1]!;
     let off = isGround[cell] ? offOf(cell, a, b) : Infinity;
     if (off > like) for (const to of besides(cell)) if (isGround[to]) off = Math.min(off, offOf(to, a, b));
     return Math.min(1, Math.max(0, 2 - off / like));
