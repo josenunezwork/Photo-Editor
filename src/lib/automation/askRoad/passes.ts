@@ -13,7 +13,7 @@ import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun'
 import { isRecord } from '@/lib/guards';
 
 import { boughtIn, mayBeOne, type BoughtOutline } from './boughtOutlines';
-import type { ClearAway, CutOut, Imagine, Thing, Tooled, ToolPorts } from './contract';
+import type { ClearAway, CutOut, Imagine, Nearly, Thing, Tooled, ToolPorts } from './contract';
 import { freeFirst } from './freeFirst';
 
 /** Runs of one program: cut-outs, a drawing, one on top of it, the result, and one more. */
@@ -46,6 +46,8 @@ export interface Step {
   made: Lifted | { readonly picture: Pixels } | null;
   /** What the person has to look at, whatever anybody says of the result. */
   doubt?: string;
+  /** Of a cut that was refused: what there was. */
+  nearly?: Nearly;
   said: string;
   usd: number;
   ms: number;
@@ -293,7 +295,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
         try {
           const { usd, ...did } = await run(withBought(print, gate.portsFor({ tool: step.tool, of: step.of, others, words: step.words, at: step.at, ...(job.ports.by === 'agy' && step.tool === 'imagine' ? { sharp: sharpOf(step.at, of) } : {}) }, step.key)));
           step.usd += usd;
-          if (did.ok) { step.made = 'box' in did.made ? { thing: did.made, on: { width: of.width, height: of.height } } : { picture: did.made }; step.said = did.said; step.state = 'done'; if (did.doubt) step.doubt = did.doubt; if (did.at) step.at = did.at; } else { step.said = did.say; step.state = 'refused'; }
+          if (did.ok) { step.made = 'box' in did.made ? { thing: did.made, on: { width: of.width, height: of.height } } : { picture: did.made }; step.said = did.said; step.state = 'done'; if (did.doubt) step.doubt = did.doubt; if (did.at) step.at = did.at; } else { step.said = did.say; step.state = 'refused'; if (did.nearly) step.nearly = did.nearly; }
         } catch (error) {
           step.state = 'noted';
           // The program can do without it, or say so: that is for its writer to decide.

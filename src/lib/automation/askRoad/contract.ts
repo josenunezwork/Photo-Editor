@@ -62,7 +62,9 @@ export interface ClearAsk {
 /** `said`: one line for the writer. A refusal says which step would mend it. */
 export type Tooled<T> =
   | { readonly ok: true; readonly made: T; readonly said: string; readonly usd: number; /** For the person, whoever looked: what our own code knows to be uncertain. */ readonly doubt?: string; /** The place that it filled. */ readonly at?: Box }
-  | { readonly ok: false; readonly say: string; readonly usd: number };
+  | { readonly ok: false; readonly say: string; readonly usd: number; /** What a cutter found all the same, and why it was not given. */ readonly nearly?: Nearly };
+/** A cut that was refused: `is` says whether it holds the thing that was asked for (`it`, with a flaw; `more` or `part` of it) or another one. Null when nobody could say. */
+export interface Nearly { readonly thing: Thing; readonly is: 'it' | 'more' | 'part' | 'other' | null; readonly why: string }
 export type CutOut = (ask: CutOutAsk, ports: ToolPorts, signal: AbortSignal) => Promise<Tooled<Thing>>;
 /** What it makes is as large as the photo; what nobody asked to change is the photo's own. */
 export type Imagine = (ask: ImagineAsk, ports: ToolPorts, signal: AbortSignal) => Promise<Tooled<Pixels>>;
