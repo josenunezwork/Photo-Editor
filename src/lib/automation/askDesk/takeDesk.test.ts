@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { Pixels } from '@/lib/automation/askChain/types';
+import { NoAnswer, type Pixels } from '@/lib/automation/askChain/types';
 import { newMemory } from '@/lib/automation/askRoad/passes';
 import { nameOfOut, outName } from '@/lib/automation/programBox/keptNames';
 import { ProgramBoxError, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
@@ -61,15 +61,55 @@ describe('the desk', () => {
     expect(asked).toEqual(['small', 'small', 'large', 'small', 'large']);
     expect(wordsOf(heard[2]!.at(-1))).toContain('A rim');
     expect(wordsOf(heard[4]!.at(-1))).toContain('The wick is red');
-    expect(end.looks).toEqual([]);
+    // Looked at and clean is another thing than not looked at.
+    expect(end.looks).toMatchObject([{ name: 'a-new.jpg', doubts: [] }]);
   });
   it('gives the best state, and says so, when the money is used up', async () => {
     const more = Array.from({ length: 9 }, () => call('run', { program: 'x' })), { task: one } = task(more, (_text, desk) => { for (const result of picture('result', 1, flat(120, 60))) desk.onResult(result); }, { usd: 0.05, ms: 60_000 });
     const end = await takeDesk(one);
     expect(end).toMatchObject({ isCutOff: true, turns: 6 });
     expect(end.outcome.results).toHaveLength(1);
-    expect(end.looks[0]?.doubts?.[0]?.why).toContain('before it was finished');
+    expect(end).toMatchObject({ isUnseen: true, looks: [{ doubts: null }] });
+    expect(end.doubts.join()).toContain('before it was finished');
   });
+  const kept = (name: string, level: number) => (_text: string, desk: DeskFiles): void => { for (const result of picture(name, 1, flat(level, 40))) desk.onResult(result); };
+  const show = call('run', { program: 'x', look: [{ of: 'result' }] }), clean = '{"faults":[]}', rim = '{"faults":[{"piece":1,"at":[0,0,500,500],"why":"A rim"}]}';
+  const eye = (...says: string[]): DeskTask['freshEye'] => () => Promise.resolve({ text: says.shift() ?? clean, usd: 0 });
+  it('asks once more after an answer that did not come, and gives the best state when none comes again', async () => {
+    const { heard, task: one } = task([show, call('finish', done)], kept('result', 120)), { talk } = one, fails = [2], broken = (): Error => Object.assign(new NoAnswer('The line broke.'), { isPassing: true });
+    let count = 0;
+    const end = await takeDesk({ ...one, freshEye: eye(), talk: (ask, signal) => (fails.includes(count += 1) ? Promise.reject(broken()) : talk(ask, signal)) });
+    expect([end.outcome.answer?.say, heard.length, end.isUnseen]).toEqual(['It is darker.', 2, undefined]);
+    const later = task([show, show, show], kept('result', 120)).task, again = later.talk;
+    count = 0;
+    expect(await takeDesk({ ...later, talk: (ask, signal) => ((count += 1) > 1 ? Promise.reject(new Error('This is no question.')) : again(ask, signal)) })).toMatchObject({ isUnseen: true, isCutOff: true });
+  });
+  it('tells what stands only when there is something, also what was handed in and sent back', async () => {
+    const stood: string[] = [], { task: one } = task([call('run', { program: 'mask' }), call('run', { program: 'result', look: [{ of: 'result' }] }), call('finish', done), call('finish', { ...done, say: 'That is a shadow.' })], (text, desk) => { kept(text, 120)(text, desk); });
+    await takeDesk({ ...one, freshEye: eye(rim), onStands: ({ isUnseen, outcome }) => { stood.push(`${outcome.results.length.toString()}${isUnseen ? ' unseen' : ''}`); } });
+    expect(stood).toEqual(['1 unseen', '1']);
+  });
+  it('takes the same picture under another name or with other words as a new answer', async () => {
+    const { task: one } = task([show, call('finish', done), call('finish', { ...done, say: 'That is a shadow, not a rim.', open: 'a faint shadow' })], kept('result', 120)), end = await takeDesk({ ...one, freshEye: eye(rim) });
+    expect([end.outcome.answer?.say, end.doubts, end.looks[0]?.doubts?.map(({ why }) => why)]).toEqual(['That is a shadow, not a rim.', ['a faint shadow'], ['A rim']]);
+    const { task: other } = task([show, call('finish', done), call('finish', { ...done, pictures: [{ kept: 'result', as: 'a.png' }] })], kept('result', 120));
+    expect((await takeDesk({ ...other, freshEye: eye(rim) })).outcome.results[0]!.name).toBe('a.png');
+  });
+  it('lets a stronger model go on at the same desk once the same was sent back twice', async () => {
+    const asked: string[] = [], finish = call('finish', done);
+    let level = 150;
+    const { task: one } = task([show, finish, show, finish, show, finish], (text, desk) => { kept('result', level -= 20)(text, desk); }), { talk } = one;
+    await takeDesk({ ...one, stronger: 'lead', freshEye: eye(rim, rim), talk: (ask, signal) => { asked.push(ask.model); return talk(ask, signal); } });
+    expect(asked).toEqual(['small', 'small', 'small', 'small', 'lead', 'lead']);
+  });
+});
+it('never takes out what nobody has seen yet, and names the views that do not fit', async () => {
+  const six = { views: Array.from({ length: 6 }, () => ({ of: 'result', against: 'a.jpg' })) }, { heard, task: one } = task([call('run', { program: 'x' }), call('look', six), call('finish', done)], (_text, desk) => { for (const result of picture('result', 1, flat(120, 60))) desk.onResult(result); });
+  await takeDesk({ ...one, freshEye: () => Promise.resolve({ text: '{"faults":[]}', usd: 0 }) });
+  const told = wordsOf(heard[2]!.at(-1));
+  expect(told.match(/\[picture\]/gu)).toHaveLength(12);
+  expect(told).toContain('Not shown, for so much does not fit');
+  expect(told).not.toContain('taken out');
 });
 it('takes old pictures out together, never the given photos', () => {
   const view = { is: 'picture', pixels: flat(1) } as const, turns: Turn[] = Array.from({ length: MOST_PICTURES + 2 }, () => ({ by: 'desk', said: [view], replies: [] }) as const), left = withoutOld(turns), count = (all: readonly Turn[]): number => all.filter((turn) => turn.by === 'desk' && turn.said[0]?.is === 'picture').length;

@@ -14,7 +14,8 @@ export type Said = { readonly is: 'words'; readonly text: string } | { readonly 
 export type Turn = { readonly by: 'model'; readonly blocks: readonly Block[] } | { readonly by: 'desk'; readonly said: readonly Said[]; readonly replies: readonly { readonly id: string; readonly isError: boolean; readonly said: readonly Said[] }[] };
 export interface TalkAsk { readonly page: string; readonly tools: readonly Tool[]; readonly turns: readonly Turn[]; readonly model: DeskModel }
 export interface TalkAnswer { readonly blocks: readonly Block[]; readonly usd: number; readonly ms: number; /** It stopped because it had no more room for words. */ readonly isCut: boolean }
-export type Talk = (ask: TalkAsk, signal: AbortSignal) => Promise<TalkAnswer>;
+/** `mostShown`: so many new pictures one question takes beside those that always go along. */
+export type Talk = ((ask: TalkAsk, signal: AbortSignal) => Promise<TalkAnswer>) & { readonly mostShown?: number };
 
 export const callsIn = (blocks: readonly Block[]): ToolCall[] => blocks.flatMap((one) => (one.type === 'tool_use' && typeof one.id === 'string' && typeof one.name === 'string' ? [{ id: one.id, name: one.name, input: one.input }] : []));
 export const textIn = (blocks: readonly Block[]): string => blocks.flatMap((one) => (one.type === 'text' && typeof one.text === 'string' ? [one.text] : [])).join('\n').trim();
@@ -28,7 +29,9 @@ const picturesIn = (said: readonly Said[]): number => said.filter(({ is }) => is
 export function withoutOld(turns: readonly Turn[], first = 1): readonly Turn[] {
   const count = turns.reduce((sum, turn, n) => sum + (n < first || turn.by === 'model' ? 0 : picturesIn(turn.said) + turn.replies.reduce((all, one) => all + picturesIn(one.said), 0)), 0);
   if (count <= MOST_PICTURES) return turns;
-  let over = count - LEFT_PICTURES;
+  // Nobody has seen those of the newest turn yet.
+  const last = turns.at(-1), newest = last?.by === 'desk' && turns.length > first ? picturesIn(last.said) + last.replies.reduce((all, one) => all + picturesIn(one.said), 0) : 0;
+  let over = count - Math.max(LEFT_PICTURES, newest);
   const thin = (said: readonly Said[]): readonly Said[] => said.map((one) => (one.is === 'picture' && over > 0 ? (over -= 1, GONE) : one));
   return turns.map((turn, n) => (turn.by === 'model' ? { ...turn, blocks: turn.blocks.filter(isLasting) } : n < first || over <= 0 ? turn : { ...turn, said: thin(turn.said), replies: turn.replies.map((one) => ({ ...one, said: thin(one.said) })) }));
 }

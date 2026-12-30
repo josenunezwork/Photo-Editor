@@ -33,5 +33,18 @@ describe('roadOrDesk', () => {
     expect((await go('The mug on white', () => Promise.resolve(end('road', { doubts: ['a halo'] })), () => Promise.resolve(end('desk', { doubts: ['a hole', 'a halo'] })))).outcome.answer?.say).toBe('road');
     expect((await go('The mug on white', () => Promise.resolve(end('road', { doubts: ['a halo'] })), () => Promise.resolve(end('desk', { did: 'refuse' })))).outcome.answer?.say).toBe('road');
   });
+  it('never loses what the short way made: not to a state nobody checked, and not to a desk that broke', async () => {
+    const road = () => Promise.resolve(end('road', { doubts: ['a small halo'] }));
+    expect((await go('The mug on white', road, () => Promise.resolve({ ...end('desk', { doubts: ['ended early'] }), against: 0, isUnseen: true as const }))).outcome.answer?.say).toBe('road');
+    expect((await go('The mug on white', road, () => Promise.reject(new Error('This is no question.')))).outcome.answer?.say).toBe('road');
+    expect((await go('The mug on white', road, () => Promise.resolve({ ...end('desk', { doubts: ['its own honest word'] }), against: 0 }))).outcome.answer?.say).toBe('desk');
+    await expect(go('Remove the tag', road, () => Promise.reject(Object.assign(new Error('changed'), { code: 'changed' })))).rejects.toThrow('changed');
+  });
+  it('tries nothing again that may not be done, and leaves marks of others to the short way', async () => {
+    const desk = vi.fn(() => Promise.resolve(end('desk')));
+    expect((await go('The tag on white', () => Promise.resolve(end("That is another shop's name.", { did: 'refuse' })), desk)).outcome.answer?.did).toBe('refuse');
+    expect(desk).not.toHaveBeenCalled();
+    expect(['Remove the watermark from this supplier photo', 'Take the © off this picture', "Take the maker's logo away"].map(hardKind)).toEqual([null, null, null]);
+  });
   it('takes a question to the owner as a good end', () => { expect(doubtsIn(end('Which one?', { did: 'ask' }))).toEqual([]); });
 });

@@ -25,9 +25,11 @@ export interface DeskFiles { readonly names: readonly string[]; readonly read: (
 export interface DeskJob extends Omit<PassJob, 'isLast' | 'run' | 'standsBy' | 'without'> {
   readonly files: readonly string[];
   readonly run: (program: string, tools: ProgramBoxTools, desk: DeskFiles) => Promise<ProgramBoxOutcome>;
+  /** So many pictures go with one answer of the desk: what is over it would be gone before anybody saw it. */
+  readonly mostShown?: number;
 }
 
-const MOST_HELD = 1_500_000_000, MOST_LOOKS = 6;
+const MOST_HELD = 1_500_000_000, MOST_LOOKS = 6, MOST_SHOWN = 12;
 const DIED: Readonly<Partial<Record<ProgramBoxError['code'], string>>> = {
   time: 'It ran longer than a minute and was ended. Do less in one program, or work on a part, or on a smaller copy.',
   memory: 'It needed too much memory. Work on a part, or on a smaller copy.',
@@ -44,7 +46,10 @@ export class Desk {
   /** Photoshop files, lists and the like, as a program saved them. */
   readonly others = new Map<string, Outside>();
   readonly programs: string[] = [];
+  /** Pictures that were shown since the last answer of whoever leads. */
+  private shown = 0;
   constructor(private readonly job: DeskJob) {}
+  newTurn(): void { this.shown = 0; }
 
   private files(onResult: DeskFiles['onResult']): DeskFiles {
     const said = new Map<string, KeptSaid>([...[...this.values].map(([name, value]) => [name, { is: 'value', value }] as const), ...[...this.pictures].map(([name, { facts }]) => [name, { is: 'picture', facts }] as const)]);
@@ -96,10 +101,12 @@ export class Desk {
     return names;
   }
   /** The oldest go when too much is held. */
-  private makeRoom(): string[] {
+  private makeRoom(fresh: readonly string[]): string[] {
     const gone: string[] = [];
-    let held = [...this.pictures.values()].reduce((sum, { pixels }) => sum + pixels.data.byteLength, 0);
-    for (const [name, { pixels }] of this.pictures) { if (held <= MOST_HELD) break; if (/^result/iu.test(name)) continue; held -= pixels.data.byteLength; this.pictures.delete(name); gone.push(name); }
+    // Results stay whatever they weigh, and so does what the last program made: only what may go is counted.
+    const old = [...this.pictures].filter(([name]) => !/^result/iu.test(name) && !fresh.includes(name));
+    let held = old.reduce((sum, [, { pixels }]) => sum + pixels.data.byteLength, 0);
+    for (const [name, { pixels }] of old) { if (held <= MOST_HELD) break; held -= pixels.data.byteLength; this.pictures.delete(name); gone.push(name); }
     return gone;
   }
   private saysOf(name: string): string {
@@ -113,7 +120,7 @@ export class Desk {
 
   async run(program: string): Promise<DeskReply> {
     const caught: ProgramBoxResult[] = [], from = Date.now(), since = (): string => `${((Date.now() - from) / 1000).toFixed(1)} s`;
-    let isStandIn = false, trouble = '', printed = '';
+    let isStandIn = false, isKilled = false, trouble = '', printed = '';
     this.programs.push(program);
     // The same name may hold another picture by now.
     for (const name of this.job.memory.prints.keys()) if (isKeptName(name)) this.job.memory.prints.delete(name);
@@ -127,14 +134,15 @@ export class Desk {
     } catch (error) {
       if (this.job.signal.aborted || !(error instanceof ProgramBoxError) || error.code === 'cancelled') throw error;
       printed = error.printed;
+      isKilled = error.code === 'time' || error.code === 'memory' || error.code === 'crashed';
       if (isStandIn || error instanceof NotDrawnYet) caught.splice(0, caught.length, ...Desk.sure(caught));
       trouble = error.code === 'program' ? `It stopped${error.line ? ` in line ${error.line.toString()}` : ''}: ${error.detail}` : DIED[error.code] ?? `The box could not run it (${error.code}${error.detail ? `: ${error.detail}` : ''}).`;
     }
-    const names = this.take(caught), gone = this.makeRoom();
+    const names = this.take(caught), gone = this.makeRoom(names);
     return {
       ...(trouble ? { isError: true as const } : {}), pictures: [],
       words: [
-        trouble ? `${trouble}\n${names.length ? `Kept before that: ${names.map((name) => this.saysOf(name)).join(' · ')}. ` : ''}What was kept earlier is still there.` : `It ran to its end in ${since()}.${names.length ? ` Kept: ${names.map((name) => this.saysOf(name)).join(' · ')}` : ''}`,
+        trouble ? `${trouble}\n${names.length ? `Kept before that: ${names.map((name) => this.saysOf(name)).join(' · ')}. ` : ''}What was kept earlier is still there.${isKilled ? ' What this program kept after it last read a photo or called a photo tool is lost.' : ''}` : `It ran to its end in ${since()}.${names.length ? ` Kept: ${names.map((name) => this.saysOf(name)).join(' · ')}` : ''}`,
         ...(printed ? [`It printed:\n${printed}`] : !trouble && !names.length ? ['It kept and printed nothing.'] : []), ...(gone.length ? [`Too much was kept, so the oldest is gone: ${gone.join(', ')}.`] : []),
       ].join('\n'),
     };
@@ -159,8 +167,11 @@ export class Desk {
   }
   /** One or several views: `{of, at, against, line}` each. */
   async look(input: unknown): Promise<DeskReply> {
-    const all = (Array.isArray(input) ? input : [input]).slice(0, MOST_LOOKS), pictures: Shown[] = [], words: string[] = [];
+    const wanted = Array.isArray(input) ? input as unknown[] : [input], all = wanted.slice(0, MOST_LOOKS), pictures: Shown[] = [], words: string[] = [], left: unknown[] = wanted.slice(MOST_LOOKS), most = this.job.mostShown ?? MOST_SHOWN;
     for (const one of all) {
+      const needs = isRecord(one) && one.against ? 3 : 1;
+      if (this.shown + needs > most) { left.push(one); continue; }
+      const before = pictures.length;
       try {
         const { against, at, line, of } = isRecord(one) ? one : { of: one, at: undefined, against: undefined, line: undefined }, now = await this.pictureOf(of), place = Array.isArray(at) && at.length === 4 && at.every((value) => typeof value === 'number' && Number.isFinite(value)) ? at as number[] : null, box = placeOf(place, now.pixels), where = `${now.name}, ${place ? `the place ${boxText(box)}` : `the whole, ${dimensionText(now.pixels.width, now.pixels.height)}`}`;
         const edge = all.length > 2 ? BESIDE_EDGE : VIEW_EDGE;
@@ -179,7 +190,9 @@ export class Desk {
         }
         if (now.kept) now.kept.isSeen = true;
       } catch (error) { if (this.job.signal.aborted) throw error; words.push(error instanceof Error ? error.message : String(error)); }
+      this.shown += pictures.length - before;
     }
+    if (left.length) words.push(`Not shown, for so much does not fit into one answer: ${left.map((one) => JSON.stringify(one)).join(', ').slice(0, 600)}. Ask for these next.`);
     return { words: words.join('\n'), pictures, ...(pictures.length ? {} : { isError: true as const }) };
   }
   /** The first sight of the given photos: two large, some smaller, and of very many only their names. */

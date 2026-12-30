@@ -9,13 +9,13 @@ import { isRecord } from '@/lib/guards';
 import { callsIn, textIn, type Block, type Said, type Talk, type Turn } from './talk';
 
 /**
- * Pictures that go with one question; those of the first turn, the given photos, always do. And how many of the last programs are told
- * whole. Old ones go several at once: the provider reads anew from the first place that is not as it was (askChain/inOrder.ts).
+ * Pictures that go with one question; those of the first turn, the given photos, always do. And how many of the last steps are told
+ * whole, programs and what they printed. Old ones go several at once: the provider reads anew from the first place that is not as it was (askChain/inOrder.ts).
  */
-const MOST = 12, FIRST = 4, PICTURES_GO = 4, WHOLE_PROGRAMS = 6, PROGRAMS_GO = 3, SHORT = 280;
+const MOST = 12, FIRST = 4, PICTURES_GO = 4, WHOLE_STEPS = 7, STEPS_GO = 4, SHORT = 280;
 /** So many of `count` are gone, always in lumps. */
 const gone = (count: number, most: number, lump: number): number => Math.min(count, Math.ceil(Math.max(0, count - most) / lump) * lump);
-const HOW = `**How you call a tool here.** What stands last is the newest: answer with your next step. Think briefly, then end your answer with exactly one call: one line of JSON, and after it, for \`run\`, the program in a js block. Nothing else calls a tool.
+const HOW = `**How you call a tool here.** What stands last is the newest: answer with your next step. Up to six views fit into one call. Think briefly, then end your answer with exactly one call: one line of JSON, and after it, for \`run\`, the program in a js block. Nothing else calls a tool.
 {"tool": "run", "look": [{"of": "result", "at": [0, 0, 400, 400]}]}
 \`\`\`js
 const photo = await readPicture('mug.jpg');
@@ -23,6 +23,9 @@ const photo = await readPicture('mug.jpg');
 or {"tool": "look", "views": [{"of": "mug.jpg", "at": [100, 80, 600, 500], "line": "mask"}, {"of": "result", "against": "mug.jpg"}]}
 or {"tool": "finish", "pictures": [{"kept": "result", "as": "mug.png"}], "say": "what was done", "open": "what is not right"}
 or {"tool": "ask", "question": "one question"}`;
+
+/** With these a talk begins; a question to somebody who only looks does not. */
+export const FIRST_WORDS = '## What is asked';
 
 /** The first call in an answer, as if it had come as one; what cannot be read stays words, and the desk asks again. */
 export function blocksIn(text: string, id: string): readonly Block[] {
@@ -41,28 +44,48 @@ export function blocksIn(text: string, id: string): readonly Block[] {
   } catch { return [{ type: 'text', text }]; }
 }
 
-/** All that was said so far, in one text with its pictures numbered. */
+/** The engine takes a question of 60,000 letters; what is told of old steps gets shorter before that. */
+const MOST_WORDS = 56_000, FEWER = [WHOLE_STEPS, 3, 1] as const;
+const shortened = (text: string, isNew: boolean, rest: string): string => (isNew || text.length <= SHORT ? text : `${text.slice(0, SHORT)}${rest.replace('#', (text.length - SHORT).toString())}`);
+
+/** All that was said so far, in one text with its pictures numbered. The first turn, with the wish, and the newest one are always told whole. */
 export function inWords(turns: readonly Turn[]): { readonly words: string; readonly pictures: readonly Pixels[] } {
-  const all: { readonly pixels: Pixels; readonly isFirst: boolean }[] = [];
-  const said = (parts: readonly Said[], n: number): (string | number)[] => parts.map((one) => (one.is === 'words' ? one.text : all.push({ pixels: one.pixels, isFirst: n === 0 }) - 1));
-  const programs = turns.flatMap((turn, n) => (turn.by === 'model' && callsIn(turn.blocks).some(({ name }) => name === 'run') ? [n] : [])), whole = programs.slice(gone(programs.length, WHOLE_PROGRAMS, PROGRAMS_GO)), lines: (string | number)[] = [];
-  for (const [n, turn] of turns.entries()) {
-    if (turn.by === 'model') {
-      lines.push(`\n## You\n${textIn(turn.blocks).slice(0, 1500)}`);
-      for (const { input, name } of callsIn(turn.blocks)) {
-        const { program, ...rest } = isRecord(input) ? input : {}, text = typeof program === 'string' ? program : '';
-        lines.push(JSON.stringify({ tool: name, ...rest }), ...(text ? [`\`\`\`js\n${whole.includes(n) || text.length <= SHORT ? text : `${text.slice(0, SHORT)}\n// … ${(text.length - SHORT).toString()} more characters`}\n\`\`\``] : []));
-      }
-    } else lines.push(n === 0 ? '## What is asked' : '\n## The desk', ...turn.replies.flatMap((one) => said(one.said, n)), ...said(turn.said, n));
-  }
-  const first = all.flatMap(({ isFirst }, k) => (isFirst ? [k] : [])).slice(0, FIRST), rest = all.map((_, k) => k).filter((k) => !first.includes(k)), kept = [...first, ...rest.slice(gone(rest.length, MOST - first.length, PICTURES_GO))];
+  const all: { readonly pixels: Pixels; readonly isFirst: boolean; readonly isNewest: boolean }[] = [];
+  const steps = turns.flatMap((turn, n) => (turn.by === 'model' ? [n] : []));
+  const linesWith = (most: number): (string | number)[] => {
+    all.length = 0;
+    const since = steps[gone(steps.length, most, STEPS_GO)] ?? 0, lines: (string | number)[] = [];
+    const said = (parts: readonly Said[], n: number): (string | number)[] => parts.map((one) => (one.is === 'words' ? shortened(one.text, n === 0 || n >= since, ' … # more letters were printed here.') : all.push({ pixels: one.pixels, isFirst: n === 0, isNewest: n === turns.length - 1 }) - 1));
+    for (const [n, turn] of turns.entries()) {
+      if (turn.by === 'model') {
+        lines.push(`\n## You\n${textIn(turn.blocks).slice(0, 1500)}`);
+        for (const { input, name } of callsIn(turn.blocks)) {
+          const { program, ...rest } = isRecord(input) ? input : {}, text = typeof program === 'string' ? program : '';
+          lines.push(JSON.stringify({ tool: name, ...rest }), ...(text ? [`\`\`\`js\n${shortened(text, n >= since, '\n// … # more letters')}\n\`\`\``] : []));
+        }
+      } else lines.push(n === 0 ? FIRST_WORDS : '\n## The desk', ...turn.replies.flatMap((one) => said(one.said, n)), ...said(turn.said, n));
+    }
+    return lines;
+  };
+  let lines: (string | number)[] = [];
+  for (const most of FEWER) { lines = linesWith(most); if (lines.reduce<number>((sum, one) => sum + (typeof one === 'string' ? one.length + 1 : 20), 0) <= MOST_WORDS) break; }
+  const first = all.flatMap(({ isFirst }, k) => (isFirst ? [k] : [])).slice(0, FIRST), rest = all.map((_, k) => k).filter((k) => !first.includes(k)), room = MOST - first.length, newest = Math.min(room, all.filter(({ isFirst, isNewest }) => isNewest && !isFirst).length);
+  // Nobody has seen the newest ones yet: they never go.
+  const kept = [...first, ...rest.slice(Math.max(rest.length - room, Math.min(gone(rest.length, room, PICTURES_GO), rest.length - newest)))];
   return { pictures: kept.map((k) => all[k]!.pixels), words: lines.map((one) => (typeof one === 'string' ? one : kept.includes(one) ? `[picture ${(kept.indexOf(one) + 1).toString()}]` : '(This view was taken out to make room. Look again if you need it.)')).join('\n').trim() };
 }
 
 export function talkInWords(ask: ChainPorts['ask']): Talk {
   let count = 0;
-  return async ({ model, page, tools, turns }, signal) => {
-    const { pictures, words } = inWords(turns), { ms, text, usd } = await ask({ for: 'desk', model, page: tools.length ? `${page.trim()}\n\n---\n\n${HOW}` : page, words, pictures }, signal);
-    return { blocks: tools.length ? blocksIn(text, `call-${(count += 1).toString()}`) : [{ type: 'text', text }], usd, ms, isCut: false };
-  };
+  return Object.assign(async ({ model, page, tools, turns }: Parameters<Talk>[0], signal: AbortSignal): ReturnType<Talk> => {
+    const { pictures, words: all } = inWords(turns), words = tools.length ? all : all.slice(FIRST_WORDS.length).trim();
+    try {
+      const { ms, text, usd } = await ask({ for: 'desk', model, page: tools.length ? `${page.trim()}\n\n---\n\n${HOW}` : page, words, pictures }, signal);
+      return { blocks: tools.length ? blocksIn(text, `call-${(count += 1).toString()}`) : [{ type: 'text', text }], usd, ms, isCut: false };
+    } catch (error) {
+      // Too long an answer is no failure of the line: who gave it hears that it was cut.
+      if (!isRecord(error) || error.isCut !== true) throw error;
+      return { blocks: [], usd: typeof error.usd === 'number' ? error.usd : 0, ms: 0, isCut: true };
+    }
+  }, { mostShown: MOST - FIRST });
 }

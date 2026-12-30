@@ -150,6 +150,8 @@ async function commandSays(command: VerifiedClaudeExecutable, args: readonly str
   } finally { await rm(desk, { recursive: true, force: true }); }
 }
 
+/** It came to the most letters of one answer before its end. */
+const wasCut = (out: Buffer): boolean => /"stop_reason":\s*"max_tokens"/u.test(out.toString('utf8'));
 /** Whole or not at all: every line is read, the last one is the one result, and the model came to its end. */
 function answerIn(out: Buffer): { readonly text: string; readonly usd: number } | null {
   let lines: unknown[];
@@ -301,13 +303,13 @@ export function createChainRoutes({ calls, ledger, ledgerPath, means, slot }: Ch
         return refused(409, 'The claude command could not be started.');
       }
       signal.throwIfAborted();
-      if (late.aborted) return refused(409, 'Claude did not answer in time.');
+      if (late.aborted) return refused(409, 'Claude did not answer in time.', { passing: true });
       const answer = said.code === 0 ? answerIn(said.out) : null;
       if (answer) { trouble = null; return { status: 200, body: { ...answer, ms: Date.now() - from } }; }
       const { cliCause, reportedCostUsd: usd, usageLimit } = diagnoseClaudeFailureStream(said.out, model);
       const say = usageLimit ? 'The Claude plan is used up for now. The claude command says when it starts again.' : cliCause === 'not-signed-in' ? 'The claude command is not signed in. Run it once, sign in, and try again.' : null;
       if (say) trouble = { say, until: Date.now() + TROUBLE_MS };
-      return refused(409, say ?? 'Claude gave no whole answer.', usd ? { usd } : {});
+      return refused(409, say ?? 'Claude gave no whole answer.', { ...(usd ? { usd } : {}), ...(say ? {} : wasCut(said.out) ? { cut: true } : { passing: true }) });
     } finally { asking -= 1; }
   }
 
