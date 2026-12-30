@@ -62,3 +62,9 @@ it('tells a cutter that breaks off from a photo that cannot be read, and tries i
   };
   expect([await know(1), await know(9), await know(0, () => Promise.reject(new Error('gone')))]).toEqual([{ not: null, cuts: 2 }, { not: 'busy', cuts: 2 }, { not: 'unread', cuts: 0 }]);
 });
+it('opens two whole photos at once for small pictures, however many are asked for, and each photo once', async () => {
+  let open = 0, most = 0, loads = 0;
+  const ports = setPorts({ load: async () => { open += 1; loads += 1; most = Math.max(most, open); await new Promise((done) => { setTimeout(done, 0); }); open -= 1; return photo(); }, timed: (_step: string, work: () => Promise<unknown>) => work() } as unknown as SetHands), names = Array.from({ length: 40 }, (_, n) => `${n.toString()}.jpg`);
+  const small = await Promise.all(names.map((name) => ports.small({ name }, 250))), large = await Promise.all(names.map((name) => ports.small({ name }, 640)));
+  expect([most, loads, small[0]!.width, large[0]!.width]).toEqual([2, 40, 250, WIDE]);
+});

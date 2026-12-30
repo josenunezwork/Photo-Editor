@@ -47,7 +47,7 @@ export interface SetHands {
   readonly timed: <T>(step: SetStep, work: () => Promise<T>) => Promise<T>;
 }
 
-const ALONE = 640, AGAIN = 'This is a second look: go over every part of it.', stillThere = (fault: string): string => ` An earlier cut had this fault: “${fault}” Answer "no" where it is still there, whatever the thing is called.`;
+const ALONE = 640, /** Small copies held at once: about a hundred megabytes. */ MOST_COPIES = 100, AGAIN = 'This is a second look: go over every part of it.', stillThere = (fault: string): string => ` An earlier cut had this fault: “${fault}” Answer "no" where it is still there, whatever the thing is called.`;
 /** How often the same run is tried again when the box, not the program, gave up: on a busy Mac it stops after some silence. */
 const BOX_AGAIN = 2;
 const isOfMac = (error: unknown): boolean => error instanceof ProgramBoxError && ['crashed', 'reply', 'busy', 'unavailable'].includes(error.code);
@@ -89,6 +89,16 @@ export function setPorts(hands: SetHands): SetPorts {
       if (isAgain) throw new CutBroke({ cause });
     }
   };
+  /** Whole photos opened for a small picture at once: beside those of a look, so that neither waits for the other. */
+  const shrinking = places(2), copies = new Map<string, Promise<Pixels>>();
+  const smallCopy = (name: string): Promise<Pixels> => {
+    const copy = copies.get(name) ?? shrinking(async () => smaller(await load(name), ALONE));
+    copies.delete(name);
+    copies.set(name, copy);
+    copy.catch(() => { if (copies.get(name) === copy) copies.delete(name); });
+    for (const oldest of copies.keys()) { if (copies.size <= MOST_COPIES) break; copies.delete(oldest); }
+    return copy;
+  };
   const kept = async (name: string, how: KnowAsk['how'], signal: AbortSignal): Promise<KeptCut> => {
     const print = await reading(name, () => hands.print(name)), id = cutId(print, how), before = mended.get(id) ?? cuts.get(id);
     // Two photos of the same bytes are one cut under two names.
@@ -112,7 +122,8 @@ export function setPorts(hands: SetHands): SetPorts {
         return { name, print: '', width: 0, height: 0, facts: null, product: null, not: error instanceof CutBroke ? 'busy' : 'unread', sides: [] };
       }
     },
-    small: async (from, edge) => smaller('name' in from ? await load(from.name) : await hands.kept('kept' in from ? from.kept : from.aloneIn, 'aloneIn' in from), edge),
+    // Every size comes from the same copy, so that whoever goes on asks with the very same pictures.
+    small: async (from, edge) => smaller('name' in from ? await smallCopy(from.name) : await hands.kept('kept' in from ? from.kept : from.aloneIn, 'aloneIn' in from), edge),
     ask: (ask, signal) => timed('asking', () => hands.ask(ask, signal)),
     async look(all, signal, isAgain = false) {
       // The very same question would be answered from what is kept.
