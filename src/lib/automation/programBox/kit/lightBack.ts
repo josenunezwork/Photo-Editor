@@ -23,13 +23,15 @@ const ENDS = [0.12, 0.18, 0.25, 0.33, 0.42, 0.53, 0.66, 0.8], STAYS = [-0.6, 0, 
 /** One that does not end that near was not seen to end: it is the ground that grows darker there, a fold or the shade of something else. Unless a nearer end explains it nearly as well: by less than such a share worse. */
 const LAST = 0.7, NEARER = 0.12;
 /** Missing light, as steps of a logarithm: less than that is not seen, and more is a thing or a fold. */
-const SEEN = 0.012, BLACK = 0.95;
+const SEEN = 0.004, BLACK = 0.95;
 /** It has to explain that much more than a slope of light does, beside its like so much; to stand out so far from the grain; and to lie along so much of the rim. */
 const CLEARLY = 12, BESIDE = 4, OUT = 3.5, ALONG = 0.08;
 /** One that ends sooner than that is the rim of the thing, that stands out of its mark: it goes with it. */
 const SLIVER = 0.2;
 /** So much lighter than the ground as a whole, or so many times what it varies, is something else. */
 const LIGHTER = 0.08, ABOVE = 4;
+/** What is darker than that light may be the shadow, and counts so many times less. */
+const DARKER = 2.5;
 /** Of the cells of the open ground beside it that share is no lighter than what a place may get. */
 const LIGHTEST = 0.8;
 /** The colors of a shadow are no farther from gray than that. */
@@ -179,7 +181,7 @@ function surfaceOf(calm: Plane, open: Uint8Array, wide: number, high: number): {
   const at = (one: readonly number[]): number => one.reduce((sum, value, i) => sum + value * (by?.[i] ?? 0), 0);
   for (let round = 0; round < 10; round += 1) {
     const all = Array.from({ length: 6 }, () => new Float64Array(7));
-    rows.forEach((one, n) => { const w = round ? 1 / (1 + (offs[n]! / spread / 1.5) ** 2) ** 2 : 1; for (let i = 0; i < 6; i += 1) { for (let j = 0; j < 6; j += 1) all[i]![j]! += w * one[i]! * one[j]!; all[i]![6]! += w * one[i]! * lightIn(calm, some[n]!); } });
+    rows.forEach((one, n) => { const w = round ? 1 / (1 + (offs[n]! * (offs[n]! < 0 ? DARKER : 1) / spread / 1.5) ** 2) ** 2 : 1; for (let i = 0; i < 6; i += 1) { for (let j = 0; j < 6; j += 1) all[i]![j]! += w * one[i]! * one[j]!; all[i]![6]! += w * one[i]! * lightIn(calm, some[n]!); } });
     for (let i = 1; i < 6; i += 1) all[i]![i]! += rows.length * 1e-3;
     by = solved(all);
     if (!by) return { over: () => 0, room: () => Infinity };
