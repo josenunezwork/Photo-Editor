@@ -2,8 +2,8 @@
 import { create } from 'zustand';
 
 import type { SetRow } from '@/lib/automation/askSet/types';
+import { FEWEST_ASKS, places } from '@/lib/automation/askSet/sideBySide';
 import { chainCan, engineAsk } from '@/lib/automation/generalImage/chainClient';
-import { decodeBlobToImageData } from '@/lib/export/exportFormats';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { askSetGridSnapshot, publishAskSetGridResults, subscribeAskSetGrid, type AskSetGridPublication, type AskSetGridResults, type AskSetGridTile } from '@/ui/projects/askSetGridBridge';
 
@@ -25,14 +25,15 @@ export async function lookWhatIsHere(): Promise<void> {
 }
 
 async function tools(): Promise<SetTools> {
-  const [box, { default: page }] = await Promise.all([boxHere(), import('@/lib/automation/programBox/kit/PAGE.md?raw')]);
+  const [box, { default: page }] = await Promise.all([boxHere(), import('@/lib/automation/programBox/kit/PAGE.md?raw')]), { asks = FEWEST_ASKS } = await chainCan();
   if (!box) throw new Error('This app has no box for programs.');
-  return { box, page, ask: ({ page: rules, pictures, words }, signal) => engineAsk({ for: 'steer', model: 'small', page: rules, words, pictures }, signal) };
+  return { box, page, asks, ask: ({ page: rules, pictures, words }, signal) => engineAsk({ for: 'steer', model: 'small', page: rules, words, pictures }, signal) };
 }
 
 const THUMB = 512;
 async function smallUrl(blob: Blob): Promise<string> {
-  const { height, width } = await decodeBlobToImageData(blob), by = Math.min(1, THUMB / Math.max(width, height)), bitmap = await createImageBitmap(blob, { resizeWidth: Math.max(1, Math.round(width * by)), resizeHeight: Math.max(1, Math.round(height * by)), resizeQuality: 'high' }), canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  const whole = await createImageBitmap(blob), { height, width } = whole, by = Math.min(1, THUMB / Math.max(width, height)), bitmap = await createImageBitmap(blob, { resizeWidth: Math.max(1, Math.round(width * by)), resizeHeight: Math.max(1, Math.round(height * by)), resizeQuality: 'high' }), canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  whole.close();
   canvas.getContext('2d')!.drawImage(bitmap, 0, 0);
   bitmap.close();
   return URL.createObjectURL(await canvas.convertToBlob({ type: 'image/webp', quality: 0.9 }));
@@ -84,11 +85,12 @@ function onGrid(job: SetRunJob): () => void {
     rows = new Map(end.rows.map((row) => [row.name, row]));
     isDrawing = true;
     publish();
-    for (const { kept: file, name } of end.rows) {
-      if (isClosed) return;
-      const one = file ? await store.picture(file).catch(() => null) : null;
-      if (one) { const url = await smallUrl(one.picture).catch(() => null); if (url) urls.set(name, url); }
-    }
+    const inTurn = places(4);
+    await Promise.all(end.rows.map(({ kept: file, name }) => inTurn(async () => {
+      const one = file && !isClosed ? await store.picture(file).catch(() => null) : null, url = one && await smallUrl(one.picture).catch(() => null);
+      if (url && isClosed) URL.revokeObjectURL(url); else if (url) urls.set(name, url);
+    })));
+    if (isClosed) return;
     isDrawing = false;
     publish();
   }

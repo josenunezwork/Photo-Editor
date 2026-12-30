@@ -1,8 +1,10 @@
 /** Keeps finished pictures of a set as new versions of their photos: the versions before stay, and the whole Keep is one step of the project's Undo. */
+import { keepsAtOnce, oneAfterAnother } from '@/lib/automation/askSet/sideBySide';
 import type { Pixels } from '@/lib/automation/askSet/types';
 import { findArchivedHeadVersion } from '@/lib/library/projectHeadRevert';
 import { matchesProjectPhotoHead, projectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
+import type { ProjectSnapshotHashScope } from '@/lib/library/projectDocuments';
 import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
 import { pixelsToLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -45,7 +47,9 @@ export function entryOf(before: LibraryDocumentRef, saved: LibraryDocumentRef, f
   };
 }
 
-async function keepOne(projectId: string, { file, picture, ref: sent }: ToKeep): Promise<{ readonly saved: LibraryDocumentRef; readonly entry: StoredAskSetKeepEntry | null } | string> {
+/** What the photos of one Keep share: the list of what is stored, and whose turn it is to enter the project. */
+interface KeepTogether { readonly stored: ProjectSnapshotHashScope; readonly turn: () => Promise<void> }
+async function keepOne(projectId: string, { file, picture, ref: sent }: ToKeep, { stored, turn }: KeepTogether): Promise<{ readonly saved: LibraryDocumentRef; readonly entry: StoredAskSetKeepEntry | null } | string> {
   if (unsavedIn(projectId).has(sent.id)) return COPY.unsaved;
   const at = projectPhotoHead(sent), ref = useLibraryStore.getState().projects.find((one) => one.id === projectId)?.documents.find((one) => one.id === sent.id);
   if (!ref || !at || !matchesProjectPhotoHead(ref, { tileDocumentId: at.tileDocumentId })) return COPY.changed;
@@ -55,7 +59,7 @@ async function keepOne(projectId: string, { file, picture, ref: sent }: ToKeep):
     expectedHead: projectPhotoHead(ref), bakedAskVisits: Promise.resolve(undefined),
     photo: {
       document, thumbnail: () => Promise.resolve(pixelsToLibraryThumbnail(composite)),
-      store: async () => (await loadProjectDocuments()).saveProjectDocumentSnapshotAtIdV1({ document, fidelity: 'editable', composite, readLayerPixels: ({ id }) => (id === layer.id ? composite : null), readMaskPixels: () => null }, createId('library-doc')),
+      store: async () => { const saved = await (await loadProjectDocuments()).saveProjectDocumentSnapshotAtIdV1({ document, fidelity: 'editable', composite, readLayerPixels: ({ id }) => (id === layer.id ? composite : null), readMaskPixels: () => null }, createId('library-doc'), stored); await turn(); return saved; },
     },
   }));
   return typeof saved === 'string' ? COPY.isOpen : { saved, entry: entryOf(ref, saved, file) };
@@ -68,10 +72,14 @@ export async function keepSet(projectId: string, all: readonly ToKeep[], words: 
   const { keepStep: { beginAskSetKeepStep }, keepUndo: { tellAskProject, undoStoredAskSetKeepBatch }, keptBatches: { recordAskSetKeepBatch } } = askParts();
   const actionId = createId('ask-set'), finish = beginAskSetKeepStep(projectId, actionId, undoStoredAskSetKeepBatch, words), release = useEditorStore.getState().hubOpen ? beginHubKeep() : null, kept: AskSetKeptPhoto[] = [];
   try {
-    for (const one of all) {
-      if (signal.aborted) break;
+    // Photos are read and stored side by side, but enter the project and its way back one at a time: a Keep that is cut off never leaves more than one photo without the other.
+    const stored: ProjectSnapshotHashScope = {}, turns = oneAfterAnother();
+    let next = 0, isFull = false;
+    const keepNext = async (): Promise<void> => { while (next < all.length && !signal.aborted && !isFull) {
+      const one = all[next]!, { end, turn } = turns();
+      next += 1;
       try {
-        const done = await keepOne(projectId, one);
+        const done = await keepOne(projectId, one, { stored, turn });
         if (typeof done === 'string') { tell({ tileId: one.tileId, refused: done }); continue; }
         kept.push({ refId: one.ref.id, title: one.ref.title, entry: done.entry });
         recordAskSetKeepBatch({ actionId, projectId, projectCreatedAt: project.createdAt, entries: kept.flatMap(({ entry }) => (entry ? [entry] : [])) });
@@ -80,9 +88,10 @@ export async function keepSet(projectId: string, all: readonly ToKeep[], words: 
         tell({ tileId: one.tileId, tile: done.saved.source.kind === 'snapshot' ? done.saved.source.tileDocumentId : '' });
       } catch (error) {
         tell({ tileId: one.tileId, refused: error instanceof StorageFullError ? error.message : COPY.failed });
-        if (error instanceof StorageFullError) break;
-      }
-    }
+        if (error instanceof StorageFullError) isFull = true;
+      } finally { end(); }
+    } };
+    await Promise.all(Array.from({ length: Math.min(all.length, keepsAtOnce(navigator.hardwareConcurrency || 1)) }, keepNext));
     if (kept.length) await followProjectPhotos(projectId, new Set(kept.map(({ refId }) => refId)));
     return kept.length ? actionId : null;
   } finally { release?.(); await finish(kept); }

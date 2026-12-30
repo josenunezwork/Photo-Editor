@@ -2,6 +2,8 @@
 import type { Side } from '@/lib/automation/askChain/wholeness';
 import type { Box, Pixels, Size } from '@/lib/automation/askChain/types';
 
+import type { SideBySide } from './sideBySide';
+
 export type { Box, Pixels, Side, Size };
 export type Rgb = readonly [number, number, number];
 
@@ -81,6 +83,7 @@ export interface SetPorts {
   readonly ask: (ask: SetAsk, signal: AbortSignal) => Promise<string>;
   readonly run: (program: string, name: string, how: { readonly own: Own | null; readonly lies: boolean }, signal: AbortSignal) => Promise<RunOne>;
   readonly record: SetRecord;
+  readonly atOnce?: SideBySide;
 }
 export type SetEvent = { readonly kind: 'cut'; readonly done: number; readonly of: number } | { readonly kind: 'sorted'; readonly fit: number; readonly alone: number } | { readonly kind: 'wrote'; readonly three: readonly string[] } | { readonly kind: 'made'; readonly name: string; readonly done: number; readonly of: number } | { readonly kind: 'again'; readonly name: string; readonly why: string };
 export interface SetJob { readonly words: string; readonly files: readonly string[]; readonly lists: readonly string[] }

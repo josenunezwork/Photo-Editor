@@ -1,17 +1,19 @@
-/** Sets under way, on this device: what Claude answered and what was made, so that a stop or a closed window costs nothing twice. Gone once the set is kept or discarded, or after seven days. */
+/** Sets under way, on this device: what Claude answered, how its photos were cut out and what was made, so that a stop or a closed window costs nothing twice. Gone once the set is kept or discarded, or after seven days. */
+import type { KeptCut } from '@/lib/automation/askSet/keptCuts';
 import type { RunOne } from '@/lib/automation/askSet/types';
 import { createIndexedDbEnvelope, idbRequestResult } from '@/lib/platform/indexedDb';
 
 /** Listed in `src/lib/platform/localStores.ts`, so erasing local workspace data deletes it too. */
 export const SET_RUN_DB_NAME = 'gimpshop-ask-set';
-const KEPT_MS = 7 * 24 * 60 * 60 * 1000, PARTS = ['answers', 'runs', 'pictures'] as const, ALL = ['sets', ...PARTS] as const;
+const KEPT_MS = 7 * 24 * 60 * 60 * 1000, PARTS = ['answers', 'runs', 'pictures', 'cuts'] as const, ALL = ['sets', ...PARTS] as const;
 
 export interface KeptPicture { readonly picture: Blob; readonly alone: Blob | null }
 export interface SetRow { readonly id: string; readonly words: string; readonly at: number; /** Paid for it so far. */ readonly usd: number }
 
 const db = createIndexedDbEnvelope({
-  databaseName: SET_RUN_DB_NAME, version: 1,
-  upgrade: (made) => { made.createObjectStore('sets', { keyPath: 'id' }); for (const part of PARTS) made.createObjectStore(part); },
+  databaseName: SET_RUN_DB_NAME, version: 2,
+  // What a set of version 1 holds stays: it only had no place for its cuts.
+  upgrade: (made) => { if (!made.objectStoreNames.contains('sets')) made.createObjectStore('sets', { keyPath: 'id' }); for (const part of PARTS) if (!made.objectStoreNames.contains(part)) made.createObjectStore(part); },
   messages: { unavailable: 'No device storage.', openFailed: 'Device storage did not open.', blocked: 'Device storage is blocked.', timeout: 'Device storage did not answer.', transactionAborted: 'Not stored.', transactionFailed: 'Not stored.' },
 });
 const read = <T>(part: (typeof PARTS)[number], key: IDBValidKey): Promise<T | null> => db.transact(part, 'readonly', async (tx) => (await idbRequestResult(tx.objectStore(part).get(key) as IDBRequest<T | undefined>, 'Not read.')) ?? null);
@@ -35,6 +37,7 @@ export const forgetSet = (id: string): Promise<void> => db.transact(ALL, 'readwr
 export const setRunStore = (id: string) => ({
   answer: (key: string) => read<string>('answers', [id, key]), putAnswer: (key: string, text: string) => write('answers', [id, key], text),
   run: (key: string) => read<RunOne>('runs', [id, key]), putRun: (key: string, one: RunOne) => write('runs', [id, key], one),
+  cut: (key: string) => read<KeptCut>('cuts', [id, key]), putCut: (key: string, one: KeptCut) => write('cuts', [id, key], one),
   picture: (kept: string) => read<KeptPicture>('pictures', [id, kept]), putPicture: (kept: string, one: KeptPicture) => write('pictures', [id, kept], one),
 });
 export type SetRunStore = ReturnType<typeof setRunStore>;

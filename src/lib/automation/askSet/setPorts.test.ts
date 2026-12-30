@@ -3,7 +3,9 @@ import { expect, it, vi } from 'vitest';
 import type { Pixels } from '@/lib/automation/askChain/types';
 import type { cutOut } from '@/lib/automation/cutTool/cutOut';
 
+import { knowCut, type KnowAsk } from './knowCut';
 import { packCut, unpackCut } from './keptCuts';
+import type { KnownPhoto } from './photoFacts';
 import { setPorts, type SetHands } from './setPorts';
 
 const WIDE = 320, TALL = 240, box = { left: 30, top: 60, right: 90, bottom: 150 };
@@ -14,7 +16,7 @@ type Cut = Awaited<ReturnType<typeof cutOut>>;
 const made = (use: 'yes' | 'look' | 'no', say: readonly string[]): Cut => { const width = box.right - box.left, height = box.bottom - box.top; return { ok: true, use, say, report: { by: 'finder' }, thing: 'the product', left: box.left, top: box.top, pixels: { width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) } } as unknown as Cut; };
 function desk(said: Cut, isClear = false) {
   const cut = vi.fn<typeof cutOut>(() => Promise.resolve(said));
-  return { cut, ports: setPorts({ box: {}, cover: () => Promise.resolve(cover), cut, print: () => Promise.resolve('p'), load: () => Promise.resolve(photo(isClear)), timed: (_step: string, work: () => Promise<unknown>) => work() } as unknown as SetHands) };
+  return { cut, ports: setPorts({ box: {}, know: async (ask: KnowAsk, load: () => Promise<Pixels>) => knowCut(await load(), ask, { cover: () => Promise.resolve(cover), cut }, signal), print: () => Promise.resolve('p'), load: () => Promise.resolve(photo(isClear)), timed: (_step: string, work: () => Promise<unknown>) => work() } as unknown as SetHands) };
 }
 
 it('looks for a small product where it stands, not in the whole photo, and tells what speaks against the cut', async () => {
@@ -36,6 +38,6 @@ it('cuts a photo once, and has the same product again after another photo came b
 });
 it('keeps a cut small and gives it back to the pixel', () => {
   const whole = photo(), pixels = { width: 60, height: 90, data: Uint8ClampedArray.from({ length: 60 * 90 * 4 }, (_, i) => (i % 4 === 3 ? (i >> 2) % 60 === 0 ? 90 : 255 : (i >> 2) % 60 === 0 ? 12 : [170, 40, 40][i % 4]!)) };
-  const soft = Uint8Array.from(cover, (value, p) => (value && p % WIDE === box.left ? 90 : value)), one = { cover: soft, doubt: 'look', isRefused: false, made: { left: box.left, top: box.top, pixels } }, kept = packCut(whole, one);
-  expect(unpackCut(whole, kept)).toEqual(one); expect(kept.place!.at).toHaveLength(90);
+  const soft = Uint8Array.from(cover, (value, p) => (value && p % WIDE === box.left ? 90 : value)), one = { cover: soft, light: [1, 1, 1] as const, left: null, facts: { name: 'a.jpg' } as KnownPhoto['facts'], product: { left: box.left, top: box.top, ...pixels } }, kept = packCut(whole, one);
+  expect(unpackCut(whole, kept)).toEqual(one); expect(kept.product!.at).toHaveLength(90);
 });

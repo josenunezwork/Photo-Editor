@@ -777,22 +777,26 @@ export const LATER_EDIT_SOURCE_PATHS = {
   // How a set's photos are cut out and measured: loaded once one is made.
   'menu-rare-ask-set-photo': [
     'src/lib/automation/askSet/keptCuts.ts',
-    'src/lib/automation/askSet/photoFacts.ts',
-    'src/lib/automation/askSet/productCut.ts',
+    'src/lib/automation/askSet/knowCutAside.ts',
     'src/lib/automation/askSet/setPorts.ts',
+    'src/ui/automation/agentRun/setRun/setCutters.ts',
+    'src/ui/canvas/segmentation-lazy/objectSegmentationFinders.ts',
   ],
   // One look over a set, from Ask on a project: loaded only in the Mac app started with `--program-box`.
   'menu-rare-ask-set-run': [
     'src/lib/automation/askSet/kit.ts',
+    'src/lib/automation/askSet/madeBy.ts',
     'src/lib/automation/askSet/measure.ts',
     'src/lib/automation/askSet/runSet.ts',
     'src/lib/automation/askSet/sheets.ts',
+    'src/lib/automation/askSet/sideBySide.ts',
     'src/lib/automation/askSet/three.ts',
     'src/lib/automation/askSet/types.ts',
     'src/lib/automation/askSet/words.ts',
     'src/lib/automation/programBox/kit/things.ts',
     'src/ui/automation/agentRun/setRun/SetRunCard.tsx',
     'src/ui/automation/agentRun/setRun/setRunAskParts.ts',
+    'src/ui/automation/agentRun/setRun/atOnceHere.ts',
     'src/ui/automation/agentRun/setRun/setRunCopy.ts',
     'src/ui/automation/agentRun/setRun/setRunDesk.ts',
     'src/ui/automation/agentRun/setRun/setRunHears.ts',

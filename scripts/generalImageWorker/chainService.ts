@@ -6,11 +6,12 @@
 import { spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { lstat, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { tmpdir, totalmem } from 'node:os';
 import { dirname, join } from 'node:path';
 import { PART_SHAPES } from '@/lib/automation/askChain/part';
 import { ASKED_FOR, NoAnswer, type PaintAsk, type Pixels } from '@/lib/automation/askChain/types';
 import { GENERAL_IMAGE_APPROVED_REFERENCE_LIMITS } from '@/lib/automation/generalImage/approvedReferences';
+import { asksAtOnce } from '@/lib/automation/askSet/sideBySide';
 import { paintKey, unpackedHole } from '@/lib/automation/generalImage/chainClient';
 import type { GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 import { isExactDataRecord } from '@/lib/automation/guards';
@@ -61,7 +62,7 @@ interface Job { /** What is to stay is no part of the key: the paid reply is the
 const MODELS: Readonly<Record<string, string>> = { small: 'claude-haiku-5-5', large: 'claude-sonnet-5-6' };
 const PAINTER = 'gemini-nano-banana-3';
 const MOST_PICTURES = 12, MOST_EDGE = 1000, MOST_PART_EDGE = 2048, LARGE_PART_EDGE = 1100, MOST_PAGE = 120_000, MOST_WORDS = 60_000, MOST_PAINT_WORDS = 8000, MOST_BODY = 40 * 1024 * 1024;
-const ASK_MS = 240_000, REPLY_MS = 240_000, CHECK_MS = 30_000, MOST_ASKS = 4, MOST_PAINTS = 4, MOST_KEPT = 6, MOST_SAID = 4 * 1024 * 1024;
+const ASK_MS = 240_000, REPLY_MS = 240_000, CHECK_MS = 30_000, MOST_ASKS = asksAtOnce(totalmem()), MOST_PAINTS = 4, MOST_KEPT = 6, MOST_SAID = 4 * 1024 * 1024;
 /** After a refused sign-in or a used-up plan `can` says no for so long; a question that is answered ends it at once. */
 const TROUBLE_MS = 60_000;
 const NEVER_STOPS = new AbortController().signal;
@@ -244,7 +245,7 @@ export function createChainRoutes({ calls, ledger, ledgerPath, means, slot }: Ch
   }
   async function can(signal: AbortSignal): Promise<Reply> {
     const claude = await command(signal), noAsk = typeof claude === 'string' ? claude : trouble && Date.now() < trouble.until ? trouble.say : null, no = await noPaint(signal);
-    return { status: 200, body: { ask: noAsk === null, paint: no === null, say: [noAsk, no].filter(Boolean).join(' ') || 'Claude and the image model can be asked.' } };
+    return { status: 200, body: { asks: MOST_ASKS, ask: noAsk === null, paint: no === null, say: [noAsk, no].filter(Boolean).join(' ') || 'Claude and the image model can be asked.' } };
   }
 
   async function ask(value: unknown, signal: AbortSignal): Promise<Reply> {

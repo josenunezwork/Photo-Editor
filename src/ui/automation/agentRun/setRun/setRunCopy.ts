@@ -5,13 +5,14 @@ import { countNoun } from '@/lib/shell/copyFormat';
 export const centsFor = (photos: number): number => Math.max(1, Math.round(0.7 + photos * 0.06));
 /** Said on the card. No question is sent from five cents below it: up to four are answered at that moment. */
 export const mostCentsFor = (photos: number): number => centsFor(photos) * 4 + 5;
-const minutes = (photos: number): string => (photos <= 20 ? 'one or two minutes' : `about ${Math.max(3, Math.round(photos / 12)).toString()} minutes`);
+/** `cuts`: photos this Mac cuts out at once; each of them makes about six photos a minute. */
+const minutes = (photos: number, cuts: number): string => (photos <= 20 ? 'one or two minutes' : `about ${Math.max(3, Math.round(photos / (6 * cuts))).toString()} minutes`);
 
 export const SET_RUN_COPY = {
   region: 'One look for the set',
   title: (photos: number, project: string) => `One look for ${countNoun(photos, 'photo')} of ${project}`,
   goes: 'Your words and small pictures of these photos and of the results go to your own Claude account. The photos themselves stay on this Mac, and so do their names.',
-  price: (photos: number) => `About ${moneyText(centsFor(photos) / 100)} of your Claude plan, never more than ${moneyText(mostCentsFor(photos) / 100)}. It takes ${minutes(photos)}.`,
+  price: (photos: number, cuts: number) => `About ${moneyText(centsFor(photos) / 100)} of your Claude plan, never more than ${moneyText(mostCentsFor(photos) / 100)}. It takes ${minutes(photos, cuts)}.`,
   again: 'This set was begun before. It goes on where it was: what Claude has answered is not asked again.',
   replaces: (words: string) => `An earlier set of this project is not kept yet${words ? `: “${words}”` : ''}. Send discards it. To go on with it, say its words again.`,
   leftOut: (count: number) => `${countNoun(count, 'photo')} ${count === 1 ? 'has' : 'have'} changes that are not saved yet, and ${count === 1 ? 'is' : 'are'} left out.`,

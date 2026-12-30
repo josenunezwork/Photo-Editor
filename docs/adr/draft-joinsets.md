@@ -8,7 +8,7 @@ cuts, centers and fills but cannot give a set one shadow or judge whether sixty 
 this one could, but only from the command line.
 
 ## What holds now
-- **Told before Send.** On a project, a sentence that asks for one look over 2 to 100 photos opens a card: how many photos,
+- **Told before Send.** On a project, a sentence that asks for one look over 2 to 300 photos opens a card: how many photos,
   what goes to Claude, about what it costs and how long it takes. Nothing is cut out, asked or paid before that press.
 - **What is sent:** the person's words, and small pictures of the photos and of the results, to their own Claude account
   through the engine on this Mac; only the small model. Photos go as `001.jpg`, never by their names. Nothing is painted.

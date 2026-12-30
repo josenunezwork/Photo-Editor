@@ -76,6 +76,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   // Only Ask and the refinement panel reach these three, so an installed copy would be code no offline start can run.
   'worker-lazy/areaMask.worker.js': background('marking an area in Ask'),
   'worker-lazy/cutOut.worker.js': background('cutting a thing out in Ask'),
+  'worker-lazy/knowCut.worker.js': background('cutting out the photos of a set in Ask'),
   'canvas-extension-lazy/*': background('Ask edits that reach past the canvas edge'),
   'worker-lazy/refinement.worker.js': background('the selection refinement panel'),
   'worker-lazy/quickSelect.worker.js': background('Quick Selection'),
