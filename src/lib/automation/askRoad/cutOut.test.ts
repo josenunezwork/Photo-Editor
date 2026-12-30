@@ -1,0 +1,20 @@
+import { expect, it, vi } from 'vitest';
+
+import { blank } from '@/lib/automation/askChain/picture';
+
+import type { ToolPorts } from './contract';
+import { cutOut } from './cutOut';
+
+/** A free cut that ends at the side of the photo, and what somebody says who looks at it. */
+async function asksForAnOutline(look: { whole: boolean; only: boolean }): Promise<boolean> {
+  const photo = blank(200, 200), pixels = blank(120, 100), paint = vi.fn(() => Promise.resolve({ patch: blank(1, 1), usd: 0.06 }));
+  photo.data.fill(255); pixels.data.fill(255);
+  const free = { ok: true, use: 'look', say: ['x'], thing: 'drum', left: 0, top: 50, pixels, report: { cutOff: ['left'], unsureInside: 0, foot: null, box: { left: 0, top: 50, right: 120, bottom: 150 } } };
+  const ports = { cutout: vi.fn(), cut: () => Promise.resolve(free), paint, ask: () => Promise.resolve({ usd: 0, text: JSON.stringify({ inside: 'a drum', is: true, see: 'y', solid: true, ...look }) }) } as unknown as ToolPorts;
+  await cutOut({ photo, words: 'the drum', box: { left: 0, top: 40, right: 140, bottom: 160 } }, ports, new AbortController().signal);
+  return paint.mock.calls.length > 0;
+}
+
+it('pays for no outline where the photo itself ends the thing, but does where something else came along to its end', async () => {
+  expect([await asksForAnOutline({ whole: false, only: true }), await asksForAnOutline({ whole: true, only: false })]).toEqual([false, true]);
+});

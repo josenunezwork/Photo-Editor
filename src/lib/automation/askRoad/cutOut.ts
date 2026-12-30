@@ -27,14 +27,14 @@ Answer with one JSON object and nothing else, in this order:
 {"inside": "what lies inside the pink outline, in a few words", "is": true or false: that is the thing that was asked for, "see": "in a few words: is anything of the thing outside of the outline, is anything else inside it, and where", "whole": true or false: all of the thing is inside the outline, "only": true or false: nothing else is inside it, "solid": true, or false when one can see through the thing}
 A pixel or two at the edge does not matter; a missing handle, a piece of the ground or a second thing does. When the thing that was asked for is not in the picture at all, "is" is false.`;
 
-interface OutlineLook { readonly isRight: boolean; readonly isSolid: boolean; readonly see: string }
+interface OutlineLook { readonly isRight: boolean; /** Nothing else is inside it. */ readonly isAlone: boolean; readonly isSolid: boolean; readonly see: string }
 /** Null when nobody can read the answer. */
 function readLook(answer: string): OutlineLook | null {
   let raw: unknown;
   try { raw = JSON.parse(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1)); } catch { return null; }
   if (!isRecord(raw) || [raw.is, raw.whole, raw.only].some((one) => typeof one !== 'boolean')) return null;
   const isIt = raw.is === true, see = isIt ? raw.see : `inside it lies ${String(raw.inside)}`;
-  return { isRight: isIt && raw.whole === true && raw.only === true, isSolid: raw.solid === true, see: String(see).slice(0, 300) };
+  return { isRight: isIt && raw.whole === true && raw.only === true, isAlone: isIt && raw.only === true, isSolid: raw.solid === true, see: String(see).slice(0, 300) };
 }
 
 const boxOf = ({ left, pixels: { height, width }, top }: CutThing): Box => ({ left, top, right: left + width, bottom: top + height });
@@ -82,18 +82,20 @@ export const cutOut: CutOut = async ({ box, photo, words }, ports, signal) => {
     const own = sized(gray, here);
     return Uint8Array.from({ length: here.width * here.height }, (_, p) => own.data[p * 4 + 3]!);
   };
-  /** Where the photo itself ends the thing an image model cannot find more of it: that would be money for nothing. */
+  /** Where the photo itself ends the thing an image model cannot find more of it: that would be money for nothing. A cut with something else in it does not say so: what the photo ends may be the other thing. */
   let isCutOff = false;
   for (const exact of ports.paint ? [false, true] : [false]) {
     if (exact && isCutOff) break;
     const ask = { photo, thing: words, box: asked }, one = exact ? await cutByMask(ask, cleared, signal) : await (ports.cut ?? cutFree)({ ...ask, eye, find: ports.cutout, sam: ports.sam ?? null }, signal);
-    isCutOff ||= one.ok && one.report.cutOff.length > 0;
+    const endsThere = one.ok && one.report.cutOff.length > 0;
+    isCutOff = endsThere;
     if (!one.ok || one.use === 'no') { why.push(one.ok ? one.say.join(' ') : one.say); continue; }
     let { pixels } = one;
     // An outline that an image model drew is always looked at. It is paid: when nobody can look now, it stays, and the finished picture is looked at.
     if (exact || one.use === 'look') {
       const look = await askTwice(ports, { for: 'mask', model: 'small', page: PAGE, words: `The thing: ${words}.`, pictures: shown(photo, asked, one) }, readLook, signal).catch((error: unknown) => { if (!exact || signal.aborted || !(error instanceof NoAnswer)) throw error; return { read: null, usd: 0 }; });
       usd += look.usd;
+      isCutOff = endsThere && look.read?.isAlone !== false;
       if (look.read ? !look.read.isRight : !exact) { why.push(look.read ? `A look at its outline says: ${look.read.see}.` : 'Nobody could say whether its outline is right.'); continue; }
       if (look.read?.isSolid && one.report.unsureInside > GHOST) pixels = solid(photo, one);
     }

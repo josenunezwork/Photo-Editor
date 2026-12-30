@@ -66,7 +66,9 @@ function drawingsOf(id: string, note: (line: string) => void, halt: AbortControl
     left.splice(left.indexOf(best), 1);
     note(`laid the picture ${best.id}, asked for with: “${best.words.slice(0, 160)}”`);
     const all = pixelsOf(best.drawn), { area, photo } = from, x = all.width / photo.width, y = all.height / photo.height;
-    return Promise.resolve({ patch: cut(all, { left: Math.round(area.left * x), top: Math.round(area.top * y), right: Math.round(area.right * x), bottom: Math.round(area.bottom * y) }), placed: 'unknown', shift: 0, usd: 0, isNew: false });
+    const laid = cut(all, { left: Math.round(area.left * x), top: Math.round(area.top * y), right: Math.round(area.right * x), bottom: Math.round(area.bottom * y) }), { part } = question;
+    // The model answers in the shape it was asked in, and that is not always the one of the place.
+    return Promise.resolve({ patch: sized(laid, { width: laid.width, height: Math.max(1, Math.round((laid.width * part.height) / part.width)) }), placed: 'unknown', shift: 0, usd: 0, isNew: false });
   };
 }
 
