@@ -99,4 +99,17 @@ describe('reword', () => {
     expect(() => reword(photoOf(LINES), [300, 20, 400, 45], 'BOLD', '', {}, letters, none)).toThrow('no lettering');
     expect(() => reword(photoOf(LINES), PLACE, 'BOLD', 'one\ntwo', {}, letters, none)).toThrow('one line at a time');
   });
+  it('changes a word that stands on clear ground, and what goes there leaves it clear', () => {
+    const logo: Picture = { ...photoOf([]), data: photoOf([]).data.map((_, n) => { const p = n >> 2; return n % 4 === 3 && isInkAt('BOLD', (p % 420 - 155) / CELL, (Math.floor(p / 420) - 130) / CELL) ? 255 : 0; }) };
+    const inked = ({ data }: Picture): number => data.reduce((sum, one, n) => sum + (n % 4 === 3 && one > 127 ? 1 : 0), 0);
+    expect(inked(reword(logo, PLACE, 'BOLD', '', {}, letters, none))).toBe(0);
+    const made = reword(logo, PLACE, 'BOLD', 'TEA', {}, letters, none), shape = letters('TEA', { font: 'Futura', size: 100 } as Lettering)!, old = letters('BOLD', { font: 'Futura', size: 100 } as Lettering)!;
+    // As much of the new word is to be seen as its letters have to those of the old one, in the old one's color.
+    expect(inked(made) / inked(logo) / (inked(shape) / inked(old))).toBeCloseTo(1, 0);
+    expect(made.data.every((one, n) => n % 4 === 3 || made.data[n - n % 4 + 3]! < 128 || one < 60)).toBe(true);
+  });
+  it('takes large light lettering, too', () => {
+    const big = change(fill(2400, 900, '#1e1e1e'), (r, g, b, a, x, y) => (isInkAt('HELLO', (x - 300) / 60, (y - 240) / 60) ? [240, 240, 240, a] : [r, g, b, a]));
+    expect(() => reword(big, [290, 230, 2090, 670], 'HELLO', '', {}, letters, none)).not.toThrow();
+  });
 });

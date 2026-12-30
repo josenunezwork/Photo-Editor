@@ -1,4 +1,5 @@
 /** What of a mask the photo's own colors decide: a color near a spot, an even place up to its edge, the edge next to a rough line, and a rim without its old ground. */
+import { CLEAR } from './clearGround';
 import { apartFrom, HALF, holesFilled, nearestSet, type Nearest, type Size } from './maskPixels';
 import type { Box, Picture } from './pictures';
 
@@ -187,14 +188,17 @@ export function withoutGround(photo: Picture, cover: Cover, size: Size, from: Bo
   const soft = new Uint8Array(cover.length), some = new Uint8Array(cover.length);
   for (let p = 0; p < cover.length; p += 1) { soft[p] = cover[p]! < 250 ? 1 : 0; some[p] = cover[p]! > 5 ? 1 : 0; }
   const inside = apartFrom(soft, size, DEEP), outside = apartFrom(some, size, DEEP), toInside = nearestSet(inside, size, FAR, outside), toOutside = nearestSet(outside, size, FAR, inside);
-  const mean = (of: Uint8Array, q: number): number[] => { const x = q % width, y = (q - x) / width, sum = [0, 0, 0, 0]; for (let v = Math.max(0, y - 1); v <= Math.min(height - 1, y + 1); v += 1) for (let u = Math.max(0, x - 1); u <= Math.min(width - 1, x + 1); u += 1) { const r = v * width + u; if (!of[r]) continue; const a = at(r); sum[0]! += data[a]!; sum[1]! += data[a + 1]!; sum[2]! += data[a + 2]!; sum[3]! += 1; } return sum; };
+  const mean = (of: Uint8Array, q: number): number[] => { const x = q % width, y = (q - x) / width, sum = [0, 0, 0, 0]; for (let v = Math.max(0, y - 1); v <= Math.min(height - 1, y + 1); v += 1) for (let u = Math.max(0, x - 1); u <= Math.min(width - 1, x + 1); u += 1) { const r = v * width + u; const a = at(r); if (!of[r] || data[a + 3]! < CLEAR) continue; sum[0]! += data[a]!; sum[1]! += data[a + 1]!; sum[2]! += data[a + 2]!; sum[3]! += 1; } return sum; };
   const step = ({ dx, dy }: Nearest, p: number): number => p + dy[p]! * width + dx[p]!;
   for (let p = 0; p < cover.length; p += 1) {
     if (!cover[p]) continue;
     const x = p % width, a = (((p - x) / width + from.top) * photo.width + x + from.left) * 4, to = p * 4;
     out[to] = data[a]!; out[to + 1] = data[a + 1]!; out[to + 2] = data[a + 2]!; out[to + 3] = cover[p]!;
     if (inside[p] || toOutside.far(p) > FAR * FAR) continue;
-    const ground = mean(outside, step(toOutside, p)), isNear = toInside.far(p) <= FAR * FAR, thing = isNear ? mean(inside, step(toInside, p)) : null, along = thing ? shareAlong(data, a, [thing, ground]) : cover[p]! / 255, share = within(along);
+    const ground = mean(outside, step(toOutside, p));
+    // On clear ground there is no old color in the rim.
+    if (!ground[3]) continue;
+    const isNear = toInside.far(p) <= FAR * FAR, thing = isNear ? mean(inside, step(toInside, p)) : null, along = thing ? shareAlong(data, a, [thing, ground]) : cover[p]! / 255, share = within(along);
     if (thing && along !== null && (along < BEYOND || Math.hypot(...[0, 1, 2].map((c) => { const b = ground[c]! / ground[3]!; return data[a + c]! - b - along * (thing[c]! / thing[3]! - b); })) > ASIDE)) {
       // It stays as it is; only where it is covered in part, that part of the ground goes.
       const own = Math.max(LEAST_COVER, cover[p]! / 255);

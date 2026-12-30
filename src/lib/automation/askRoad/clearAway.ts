@@ -25,6 +25,8 @@ const AROUND = 0.8, MOST_AROUND = 768, LEAST_AROUND = 64;
 const MOST = 0.4;
 /** What goes is marked on a copy of so many pixels at its long side; only the fill needs the whole photo. */
 const PLAN = 1400;
+/** Below this, of 255, nothing is to be seen. */
+const CLEAR = 8;
 /** A shadow begins at the foot; where that leaves one on a wall behind the thing, beside any part of it. */
 const ANYWHERE = 0;
 /** The shadow at the foot goes with the thing; or one anywhere beside it gets its light back first, for a wall has edges that no filling draws as well. */
@@ -73,7 +75,7 @@ function partOf({ data, height, width }: Pixels, labels: Int32Array, stays: Mark
   for (let row = 0; row < high; row += 1) {
     const from = ((row + top) * width + left) * 4, line = Math.min(down - 1, Math.floor((row + top + 0.5) * by)) * across;
     part.set(data.subarray(from, from + wide * 4), row * wide * 4);
-    for (let n = 0; n < wide; n += 1) { const at = line + Math.min(across - 1, Math.floor((n + left + 0.5) * by)), label = labels[at]!; roles[row * wide + n] = label === 0 ? stays[at] ? FILL_IGNORED : FILL_KNOWN : label === id ? FILL_HOLE : FILL_IGNORED; }
+    for (let n = 0; n < wide; n += 1) { const at = line + Math.min(across - 1, Math.floor((n + left + 0.5) * by)), label = labels[at]!; roles[row * wide + n] = label === id ? FILL_HOLE : label !== 0 || stays[at] || data[from + n * 4 + 3]! < CLEAR ? FILL_IGNORED : FILL_KNOWN; }
   }
   return { left, top, image: { width: wide, height: high, data: part }, roles };
 }
@@ -130,6 +132,8 @@ export const clearAway: ClearAway = async ({ keep, photo, places, things }, { cu
   if (!fill) return no(`the ground here is not even. ${THIN} ${NO_WAY}`);
   const small = scaled(photo, PLAN), by = small.width / photo.width, size = small.width * small.height, empty = (): Mark => new Uint8Array(size), draw = (mark: Mark, place: readonly number[]): Mark => { markPlace(mark, small, place.map((one) => one * by)); return mark; };
   const exact = empty(), lifted = empty(), named = empty(), cutKept = empty(), aside = empty(), outlines: Mark[] = [], traces: (Mark | null)[] = [];
+  // Clear ground is no ground to go on from, and nothing is painted there.
+  for (let p = 0; p < size; p += 1) if (small.data[p * 4 + 3]! < 128) cutKept[p] = 1;
   // A box round a thing has its own room; an outline and a cut-out may miss some of it.
   for (const place of places) if (place.length === 4) { const one = draw(empty(), place), over = acrossEdge(small, one); for (let p = 0; p < size; p += 1) { if (one[p] || over?.ends[p]) exact[p] = 1; if (over?.neighbors[p]) aside[p] = 1; } } else outlines.push(draw(empty(), place));
   for (const one of things) markThing(lifted, small, one, by);

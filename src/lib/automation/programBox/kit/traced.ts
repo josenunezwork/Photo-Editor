@@ -1,6 +1,7 @@
 /** The writer's own outline, when no finder could cut a thing out: rough points round it, and the photo's colors on both sides of the line say where its edge lies. */
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
+import { onPlain } from './clearGround';
 import { evened } from './maskEven';
 import type { CutThing } from './photoTools';
 import { checkedPicture, inRange, type Picture } from './pictures';
@@ -35,13 +36,13 @@ function sums(of: Float32Array, width: number, height: number): (x: number, y: n
 export const isByHand = (picture: Picture): boolean => (picture as { readonly byHand?: true }).byHand === true;
 
 export function traced(photo: Picture, name: string, points: unknown): CutThing & { readonly byHand: true } {
-  const place = '`traced(photo, \'the blouse\', seen(photo, [[x, y], [x, y], …]))`: ', { data, height: high, left: atX, top: atY, width: wide } = checkedPicture(photo);
+  const place = '`traced(photo, \'the blouse\', seen(photo, [[x, y], [x, y], …]))`: ', { data: own, height: high, left: atX, top: atY, width: wide } = checkedPicture(photo), { picture } = onPlain(photo), { data } = picture;
   if (typeof name !== 'string' || name.trim().length < 3) throw new Error(`${place}it needs a name for the thing.`);
   if (!Array.isArray(points) || points.length < 3 || points.length > MOST_POINTS || points.some((one: unknown) => !Array.isArray(one) || one.length !== 2 || one.some((value) => !Number.isFinite(value)))) throw new Error(`${place}it needs 3 to ${MOST_POINTS.toString()} points [x, y] round the thing, one after the other.`);
   const all = (points as readonly (readonly [number, number])[]).map(([x, y]) => [Math.round(Math.min(wide, Math.max(0, x))), Math.round(Math.min(high, Math.max(0, y)))] as const), xs = all.map(([x]) => x), ys = all.map(([, y]) => y);
   const size = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)), off = Math.max(LEAST_OFF, Math.round(inRange(size, 8, 30_000, `${place}the outline`, 'It is too small.') * OFF)), room = Math.max(off * 5, Math.round(size * 0.12));
   const left = Math.max(0, Math.min(...xs) - room), top = Math.max(0, Math.min(...ys) - room), width = Math.min(wide, Math.max(...xs) + room) - left, height = Math.min(high, Math.max(...ys) + room) - top;
-  const mask = inside(pulledLine(photo, all).map(([x, y]) => [x - left, y - top] as const), width, height), full = sums(Float32Array.from(mask), width, height), pixels = new Uint8ClampedArray(width * height * 4);
+  const mask = inside(pulledLine(picture, all).map(([x, y]) => [x - left, y - top] as const), width, height), full = sums(Float32Array.from(mask), width, height), pixels = new Uint8ClampedArray(width * height * 4);
   // Sure on one side of the line or the other; between them the colors decide.
   const side = new Int8Array(width * height), boxOf = (x: number, y: number, by: number): number => (Math.min(width, x + by + 1) - Math.max(0, x - by)) * (Math.min(height, y + by + 1) - Math.max(0, y - by)), box3 = (p: number): number => boxOf(p % width, Math.floor(p / width), off * 3);
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) { const has = full(x, y, off); side[y * width + x] = has >= boxOf(x, y, off) ? 1 : has === 0 ? -1 : 0; }
@@ -86,9 +87,9 @@ export function traced(photo: Picture, name: string, points: unknown): CutThing 
   }
   const covers = evened(cut, { width, height }, Math.min(EVEN, size * EVEN_SHARE));
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
-    const cover = covers[y * width + x]! / 255, from = ((y + top) * wide + x + left) * 4;
+    const from = ((y + top) * wide + x + left) * 4, cover = covers[y * width + x]! / 255 * own[from + 3]! / 255;
     if (cover <= 0.02) continue;
-    pixels.set([data[from]!, data[from + 1]!, data[from + 2]!, cover * 255], (y * width + x) * 4);
+    pixels.set([own[from]!, own[from + 1]!, own[from + 2]!, cover * 255], (y * width + x) * 4);
     if (cover >= 0.5) { if (x + left === 0) ends.add('left'); if (y + top === 0) ends.add('top'); if (x + left === wide - 1) ends.add('right'); if (y + top === high - 1) ends.add('bottom'); }
     left0 = Math.min(left0, x); right0 = Math.max(right0, x + 1); top0 = Math.min(top0, y); bottom0 = Math.max(bottom0, y + 1);
   }

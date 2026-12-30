@@ -2,6 +2,7 @@
 import { encodeLinear, median, SRGB8_TO_LINEAR as LINEAR } from '@/lib/marketplace/color';
 import type { Lettering } from './folder';
 import { checkedPicture, cut, inkBox, readColor, resize, type Box, type Picture } from './pictures';
+import { offPlain, onPlain } from './clearGround';
 import { bendOf, leanOf, slopeOf } from './leanOf';
 import { linesIn, type Run } from './lineNear';
 import type { Corner } from './straight';
@@ -120,6 +121,10 @@ const weightOf = (cover: Float32Array): number => Math.max(0.01, cover.reduce((s
 
 /** `warn` says what its writer has to look at. */
 export function reword(photo: Picture, where: readonly number[] | readonly (readonly number[])[], old: string, text: string, how: RewordOptions, letters: Letters, warn: (words: string) => void): Picture {
+  const { ground, picture } = onPlain(checkedPicture(photo)), made = rewordOpaque(picture, where, old, text, how, letters, warn);
+  return ground ? offPlain(photo, picture, made, ground) : made;
+}
+function rewordOpaque(photo: Picture, where: readonly number[] | readonly (readonly number[])[], old: string, text: string, how: RewordOptions, letters: Letters, warn: (words: string) => void): Picture {
   const photo0: Picture = { ...checkedPicture(photo), left: 0, top: 0 };
   const corners = Array.isArray(where) && Array.isArray(where[0]) ? where as readonly (readonly number[])[] : null, xs = corners?.map(([x]) => x!), ys = corners?.map(([, y]) => y!);
   const place = xs && ys ? [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] : where as readonly number[];
