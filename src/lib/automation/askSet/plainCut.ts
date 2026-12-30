@@ -30,6 +30,9 @@ const HOLE = 0.002;
 /** A thing that differs less from its ground than this at the rim keeps the finder's own line there. */
 const FAINT = 30;
 
+/** A cast shadow is the ground in less light: darker by at least the first and at most the second in every color alike, and as smooth. */
+const SHADE_LEAST = 0.03, SHADE_MOST = 0.55, SHADE_TINT = 0.06, SMOOTH = 10;
+
 type Field = (x: number, y: number, c: number) => number;
 /** The light of a plain ground falls off slowly: each channel as a slope and a bend over the photo. Null where the ground is not plain. */
 function groundField(photo: Pixels, seen: Uint8Array): { readonly field: Field; readonly isFrame: (p: number) => boolean } | null {
@@ -105,7 +108,18 @@ function lostParts(off: Uint8Array, seen: Uint8Array, width: number, height: num
   return out;
 }
 
-export interface PlainCut { readonly cover: Uint8Array; readonly made: { readonly left: number; readonly top: number; readonly pixels: Pixels }; /** The share of its line where the thing is as light as the ground: there nobody can tell them apart. */ readonly faint: number }
+function shadeOf({ data, width }: Pixels, on: Uint8Array, seen: Uint8Array, off: Uint8Array, ground: (p: number, c: number) => number): number {
+  let won = 0, shade = 0;
+  for (let p = width; p < on.length - width; p += 1) {
+    if (!on[p] || seen[p]! >= 128) continue;
+    won += 1;
+    const light = [0, 1, 2].map((c) => data[p * 4 + c]! / Math.max(1, ground(p, c))), most = Math.max(...light), least = Math.min(...light), beside = [p, p - 1, p + 1, p - width, p + width].map((q) => off[q]!);
+    if (most < 1 - SHADE_LEAST && least > 1 - SHADE_MOST && most - least < SHADE_TINT && Math.max(...beside) - Math.min(...beside) <= SMOOTH) shade += 1;
+  }
+  return won > on.reduce((sum, value) => sum + value, 0) * LEAST ? shade / won : 0;
+}
+
+export interface PlainCut { readonly cover: Uint8Array; readonly made: { readonly left: number; readonly top: number; readonly pixels: Pixels }; /** The share of its line where the thing is as light as the ground: there nobody can tell them apart. */ readonly faint: number; /** The share of what came back that may be nothing but a shadow. */ readonly shade: number }
 
 /** `seen`: the finder's cut, as large as the photo. Null where the ground is not plain, or nothing was seen. */
 export function cutOnPlainGround(photo: Pixels, seen: Uint8Array): PlainCut | null {
@@ -139,5 +153,5 @@ export function cutOnPlainGround(photo: Pixels, seen: Uint8Array): PlainCut | nu
     pixels.data[to + 3] = cover[p]!;
     if (cover[p]) for (let c = 0; c < 3; c += 1) { const g = ground(p, c); pixels.data[to + c] = a >= 1 ? data[p * 4 + c]! : g + (data[p * 4 + c]! - g) / a; }
   }
-  return { cover, made: { left, top, pixels }, faint: line ? faint / line : 1 };
+  return { cover, made: { left, top, pixels }, faint: line ? faint / line : 1, shade: shadeOf(photo, on, seen, off, ground) };
 }

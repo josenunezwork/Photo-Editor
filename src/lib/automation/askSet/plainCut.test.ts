@@ -15,9 +15,9 @@ for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
 const seen = Uint8Array.from(box, (_, p) => { const x = p % W, y = (p - x) / W; return x >= 57 && x < 123 && y >= 47 && y < 123 && !hole[p] ? 255 : 0; });
 
 describe('a cut on a plain ground', () => {
-  const { cover, faint, made } = cutOnPlainGround(photo, seen)!;
+  const { cover, faint, made, shade: old } = cutOnPlainGround(photo, seen)!;
   it('gives back a thin part that the finder lost, and leaves the shadow and the holes', () => {
-    expect(cover[140 * W + 101]).toBe(255); expect(cover[80 * W + 90]).toBe(0); expect(cover[150 * W + 140]).toBe(0); expect(cover[135 * W + 125]).toBe(0); expect(faint).toBe(0);
+    expect(cover[140 * W + 101]).toBe(255); expect(cover[80 * W + 90]).toBe(0); expect(cover[150 * W + 140]).toBe(0); expect(cover[135 * W + 125]).toBe(0); expect(faint).toBe(0); expect(old).toBeLessThan(0.05);
   });
   it('takes no old ground along, and laid on it gives the photo again', () => {
     expect(cover[80 * W + 58]).toBe(0); expect(cover[80 * W + 60]).toBe(255);
@@ -27,6 +27,11 @@ describe('a cut on a plain ground', () => {
       if (a > 0) for (let c = 0; c < 3; c += 1) off = Math.max(off, Math.abs(made.pixels.data[at + c]! * a + GROUND[c]! * (1 - a) - photo.data[p * 4 + c]!));
     }
     expect(off).toBeLessThan(4);
+  });
+  it('doubts a shadow with a hard edge that would come back as a part of the thing', () => {
+    const hard: Pixels = { ...photo, data: photo.data.slice() };
+    for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) { const p = y * W + x; if (!box[p] && !leg[p]) hard.data.set(GROUND.map((level) => (y >= 120 && y < 132 && x >= 64 && x < 124 ? level * 0.7 : level)), p * 4); }
+    expect(cutOnPlainGround(hard, seen)!.shade).toBeGreaterThan(0.5);
   });
   it('says nothing on a ground that is not plain', () => {
     const busy: Pixels = { ...photo, data: photo.data.map((value, at) => (at % 4 === 3 ? value : Math.floor((at % (W * 4)) / 40) % 2 ? value >> 1 : value)) };

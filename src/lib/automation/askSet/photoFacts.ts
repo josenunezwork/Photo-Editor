@@ -244,6 +244,8 @@ export async function knowPhoto(name: string, print: string, photo: Pixels, raw:
 
 /** From this share of its line on where the thing is as light as its ground, its cut is not surer than one by color. */
 const FAINT_LINE = 0.3;
+/** With more than this share of shadow in what came back, the old shadow may lie in the cut. */
+const MOST_SHADE = 0.2;
 /** With less than this share of it changed it is the same cut again: another look at that would be right by luck alone. */
 const CHANGED = 0.0005;
 /** `seen`: the cut to start from. Null where the ground is not plain, where nothing changes, or no whole thing comes of it. */
@@ -253,6 +255,6 @@ async function atPlainGround(name: string, print: string, photo: Pixels, seen: U
   let all = 0, other = 0;
   for (let p = 0; p < seen.length; p += 1) { const was = seen[p]! >= SOLID, is = one.cover[p]! >= SOLID; if (was) all += 1; if (was !== is) other += 1; }
   if (!all || other < all * CHANGED) return null;
-  const known = await knowOne(name, print, photo, one.cover, how, false, { made: one.made, doubt: one.faint > FAINT_LINE ? BY_GROUND : PLAIN_DOUBT });
+  const known = await knowOne(name, print, photo, one.cover, how, false, { made: one.made, doubt: one.faint > FAINT_LINE || one.shade > MOST_SHADE ? BY_GROUND : PLAIN_DOUBT });
   return known.facts.not === null ? known : null;
 }
