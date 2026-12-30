@@ -1,0 +1,81 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { scaled } from '@/lib/automation/askChain/picture';
+import { NoAnswer, type Pixels } from '@/lib/automation/askChain/types';
+import type { Talk } from '@/lib/automation/askDesk/talk';
+import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
+
+import { backIn, onceForAll, type OnceHands } from './onceForAll';
+import type { RunOne } from './types';
+import { oddOnesIn, unlikeOf } from './unlike';
+
+const plain = (color: readonly [number, number, number], size = 60): Pixels => { const data = new Uint8ClampedArray(size * size * 4); for (let p = 0; p < data.length; p += 4) { const x = (p / 4) % size, y = Math.floor(p / 4 / size), inside = [x, y].every((at) => at > size / 3 && at < size / 1.5); data.set(inside ? [200, 40, 40, 255] : [...color, 255], p); } return { width: size, height: size, data }; };
+const names = Array.from({ length: 10 }, (_, n) => `${n.toString()}.jpg`), GOOD = 'the program';
+/** A shop with ten photos; its program makes the ground gray, and who looks sends back what `back` says. */
+function shop({ back = () => '{"back": []}', fails = () => false }: { back?: (count: number) => string | null; fails?: (name: string) => boolean } = {}) {
+  const photos = new Map(names.map((name, n) => [name, plain([20 * n, 120, 240 - 20 * n])])), kept = new Map<string, Pixels>(), records = new Map<string, RunOne>(), programs = new Map<string, unknown>();
+  let looks = 0, writes = 0;
+  const run = vi.fn((_program: string, files: readonly string[]): Promise<ProgramBoxOutcome> => {
+    const [name] = files;
+    if (fails(name!)) return Promise.reject(new ProgramBoxError('program', 'nothing found', 3));
+    const { data, height, width } = plain([222, 222, 222]);
+    return Promise.resolve({ results: [{ kind: 'picture', name: 'out.png', width, height, quality: null, bytes: new Uint8Array(data.buffer) }], printed: '', answer: { did: 'done', say: 'done', value: { sure: true, why: '' } } });
+  });
+  const talk: Talk = ({ tools, turns }) => {
+    if (!tools.length) return Promise.resolve({ blocks: [{ type: 'text', text: '{"back": []}' }], usd: 0, ms: 1, isCut: false });
+    const isSet = tools.some(({ name }) => name === 'forAll');
+    writes += 1;
+    return Promise.resolve({ blocks: isSet && turns.length === 1 ? [{ type: 'tool_use', id: 'a', name: 'forAll', input: { program: GOOD, note: 'gray' } }] : isSet ? [{ type: 'tool_use', id: 'b', name: 'finish', input: { pictures: [], say: 'both', open: '' } }] : [{ type: 'tool_use', id: 'c', name: 'finish', input: { pictures: [], say: 'It cannot be done.', open: '' } }], usd: 0.1, ms: 1, isCut: false });
+  };
+  const ask = vi.fn(({ words }: { readonly words: string }) => { looks += 1; const said = back(Number(/(\d+) pairs? in all/u.exec(words)?.[1])); return said === null ? Promise.reject(new NoAnswer('no')) : Promise.resolve({ text: said, usd: 0.01, ms: 1 }); });
+  const hands: OnceHands = {
+    print: (name) => Promise.resolve(`print ${name}`), load: (name) => Promise.resolve(photos.get(name)!), kept: (name) => Promise.resolve(kept.get(name)!),
+    small: (one, edge) => Promise.resolve(scaled('name' in one ? photos.get(one.name)! : kept.get('kept' in one ? one.kept : one.aloneIn)!, edge)),
+    keep: (name, hash, picture) => { kept.set(`${name} ${hash}`, picture); return Promise.resolve(`${name} ${hash}`); },
+    record: { get: (key) => Promise.resolve(records.get(key) ?? null), put: (key, one) => { records.set(key, one); return Promise.resolve(); } },
+    program: { get: (key) => Promise.resolve((programs.get(key) ?? null) as never), put: (key, one) => { programs.set(key, one); return Promise.resolve(); } },
+    work: { page: 'page', model: 'large', talk, agree: () => Promise.resolve(false), cutOut: vi.fn(), imagine: vi.fn(), ports: { ask, cutout: vi.fn() } as never }, run, atOnce: { photos: 2, desks: 2 },
+  };
+  return { hands, run, counts: () => ({ looks, writes }) };
+}
+const job = { words: 'put them on gray', files: names, lists: [] }, go = (hands: OnceHands, signal = new AbortController().signal, tell?: Parameters<typeof onceForAll>[3]) => onceForAll(job, hands, signal, tell);
+
+describe('a wish worked out once for many photos', () => {
+  it('loses no photo, and after a stop makes and writes nothing twice', async () => {
+    const { counts, hands, run } = shop(), stop = new AbortController();
+    await expect(go(hands, stop.signal, (event) => { if (event.kind === 'made' && event.done === 5) stop.abort(); })).rejects.toThrow();
+    const { writes } = counts(), end = await go(hands);
+    expect(end.rows.map(({ name, state }) => `${name} ${state}`)).toEqual(names.map((name) => `${name} good`));
+    expect(counts().writes).toBe(writes);
+    // Two were tried by the writer, ten made for the set, and none of these again.
+    expect(run.mock.calls.length).toBeLessThanOrEqual(2 + names.length + 1);
+  });
+
+  it('calls nothing right that nobody has looked at', async () => {
+    const { hands } = shop({ back: () => null }), end = await go(hands);
+    expect(new Set(end.rows.map(({ state }) => state))).toEqual(new Set(['check']));
+  });
+
+  it('keeps the first result, to be looked at, where a photo that was sent back got no better', async () => {
+    const { hands } = shop({ back: (count) => `{"back": [{"n": ${count.toString()}, "why": "a rim"}]}` }), end = await go(hands), check = end.rows.filter(({ state }) => state === 'check');
+    expect(check.map(({ why }) => why)).toEqual(['a rim', 'a rim']);
+    expect(check.every(({ kept }) => kept !== null)).toBe(true);
+  });
+
+  it('leaves a photo alone that the program cannot do, and does the others', async () => {
+    const { hands } = shop(), { two } = unlikeOf(await Promise.all(names.map(async (name) => ({ name, small: await hands.small({ name }, 640) })))), bad = names.find((name) => !two.includes(name))!;
+    const { hands: harder } = shop({ fails: (name) => name === bad }), end = await go(harder);
+    expect(end.rows.filter(({ state }) => state !== 'good').map(({ kept, name, state }) => [name, state, kept])).toEqual([[bad, 'alone', null]]);
+  });
+
+  it('reads numbers that are there, and takes no words for a yes', () => {
+    expect(backIn('Here: {"back": [{"n": 2, "why": "a rim"}, {"n": 9}]}', 8)).toEqual(new Map([[2, 'a rim']]));
+    expect(backIn('All are fine.', 8)).toBeNull();
+  });
+
+  it('names the one whose ground is not the one of the others', () => {
+    const all = names.map((name, n) => ({ name, size: { width: 60, height: 60 }, small: plain(n === 4 ? [180, 170, 150] : [222, 222, 221]) }));
+    expect([...oddOnesIn(all).keys()]).toEqual(['4.jpg']);
+    expect(oddOnesIn(names.map((name, n) => ({ name, size: { width: 60, height: 60 }, small: plain([25 * n, 90, 90]) }))).size).toBe(0);
+  });
+});

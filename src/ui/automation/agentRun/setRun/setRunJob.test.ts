@@ -10,7 +10,8 @@ vi.mock('@/lib/automation/askSet/runSet', async (original) => ({ ...await origin
 import { SET_RUN_COPY } from './setRunCopy';
 import { createSetRun, type SetTools } from './setRunJob';
 import { findSet, forgetOldSets, saveSet, SET_RUN_DB_NAME, setRunStore } from './setRunStore';
-import { asksForOneLook } from './setRunWords';
+import { hardKind } from '@/lib/automation/askDesk/whoGoes';
+import { asksForOneLook, workFor } from './setRunWords';
 
 /** The browser's locks as one page after the other sees them. */
 function locks() {
@@ -27,7 +28,7 @@ const ref = (id: string): LibraryDocumentRef => ({ id, title: id, source: { kind
 const question = (words: string): SetAsk => ({ for: 'look', page: 'page', words, pictures: [] });
 let count = 0;
 function job(ask: SetTools['ask'], projectId = `project-${(count += 1).toString()}`, words = 'one look', second = 'b') {
-  return createSetRun({ projectId, leftOut: 0, words, photos: [{ name: '001.jpg', ref: ref('a') }, { name: '002.jpg', ref: ref(second) }] }, () => Promise.resolve({ asks: 4, box: {} as SetTools['box'], page: '', ask }));
+  return createSetRun({ work: 'look' as const, projectId, leftOut: 0, words, photos: [{ name: '001.jpg', ref: ref('a') }, { name: '002.jpg', ref: ref(second) }] }, () => Promise.resolve({ asks: 4, box: {} as SetTools['box'], page: '', ask, askOnce: ask }));
 }
 const end = { program: '', three: [], rows: [], say: 'Done.' };
 
@@ -132,4 +133,14 @@ describe('one look for a set', () => {
 describe('which sentence asks for one look', () => {
   it.each(['Make these one set: every product alone on the same light gray background', 'same white background for all, products as big as possible', 'They should all look like they were photographed together', 'Can you make all of them match?', 'All on the same white background in the same bright light'])('takes: %s', (words) => { expect(asksForOneLook(words)).toBe(true); });
   it.each(['Make them all warmer', 'Put all on a white background', 'Make all photos the same size', 'Same background as #3 for all', 'Match the light to the first one', 'Make them look like the first photo', 'Make them all a bit brighter in the same way, the backgrounds stay', 'The light should match each other in all of them, a little warmer', 'Same contrast and brightness for all so they look alike'])('leaves to the device: %s', (words) => { expect(asksForOneLook(words)).toBe(false); });
+});
+
+describe('which work on a set the words ask for', () => {
+  it('works out once what is hard on many photos, and leaves few of them and plain light to the usual way', () => {
+    const isHard = (words: string): boolean => hardKind(words) !== null, rope = 'The rope handle in deep red on all the bags, everything else stays as it is.';
+    expect(workFor(rope, 20, isHard)).toBe('once');
+    expect(workFor(rope, 8, isHard)).toBeNull();
+    expect(workFor('Make them all a little brighter', 20, isHard)).toBeNull();
+    expect(workFor('Put all products on the same light gray background', 20, isHard)).toBe('look');
+  });
 });

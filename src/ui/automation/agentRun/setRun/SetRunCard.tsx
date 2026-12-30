@@ -10,7 +10,7 @@ import { isEngineOff, keepSpare, lacksModel } from '@/ui/canvas/ask-face-lazy/cu
 import { atOnceHere } from './atOnceHere';
 import { LACKS_HANDS, setNeeds } from './fetchLacks';
 import { askParts } from './setRunAskParts';
-import { SET_RUN_COPY as COPY } from './setRunCopy';
+import { SET_RUN_COPY as COPY, titleOf } from './setRunCopy';
 import { closeSetRun } from './setRunDesk';
 import type { SetRunJob } from './setRunJob';
 
@@ -40,9 +40,9 @@ export function SetRunCard({ job }: { readonly job: SetRunJob }) {
   }, without = needs?.without ? <button type="button" data-set-run-without="true" className={`${looks.quiet} justify-self-center`} onClick={sendWithout}>{needs.without}</button> : null, said = trouble ? <p role="alert" className={LINE}>{trouble}</p> : null;
   return <section aria-label={COPY.region} aria-busy={show === 'working'} data-set-run-card={show} className="grid min-w-0 grid-cols-1 gap-3 rounded-panel bg-panel-raised p-3 animate-pop-in">
     {show === 'card' ? <>
-      <p data-set-run-title="true" className={`${LINE} font-medium`}>{COPY.title(job.photos.length, project)}</p>
+      <p data-set-run-title="true" className={`${LINE} font-medium`}>{titleOf(job.work)(job.photos.length, project)}</p>
       <p className={LINE}>{COPY.goes}</p>
-      <p data-set-run-price="true" className={LINE}>{isUnderWay ? COPY.again : COPY.price(job.photos.length, atOnceHere())}</p>
+      <p data-set-run-price="true" className={LINE}>{isUnderWay ? COPY.again : job.work === 'once' ? COPY.once.price(job.photos.length) : COPY.price(job.photos.length, atOnceHere())}</p>
       {replaces === null ? null : <p data-set-run-replaces="true" className={LINE}>{COPY.replaces(replaces)}</p>}
       {job.leftOut > 0 ? <p className={NOTE}>{COPY.leftOut(job.leftOut)}</p> : null}
       {needs ? <p data-set-run-needs="true" className={LINE}>{needs.words}</p> : null}

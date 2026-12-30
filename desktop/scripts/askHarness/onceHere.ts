@@ -1,6 +1,6 @@
 /** One wish for a folder of photos, worked out once (askSet/onceForAll.ts), with the hands of the runner on the command line. What was made, asked or written before is found again. */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { scaled } from '@/lib/automation/askChain/picture';

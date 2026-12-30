@@ -13,7 +13,7 @@ import { askSetGridSnapshot, publishAskSetGridResults, subscribeAskSetGrid, type
 
 import { askParts } from './setRunAskParts';
 import { SET_RUN_COPY as COPY } from './setRunCopy';
-import { createSetRun, type SetRunJob, type SetTools } from './setRunJob';
+import { createSetRun, type SetRunJob, type SetTools, type SetWork } from './setRunJob';
 import { keepSet, unsavedIn } from './setRunKeep';
 import { picturePixels } from './setRunPhotos';
 import { setRunStore } from './setRunStore';
@@ -34,8 +34,8 @@ export async function lookWhatIsHere(): Promise<void> {
 async function tools(): Promise<SetTools> {
   const [box, { default: page }] = await Promise.all([boxHere(), import('@/lib/automation/programBox/kit/PAGE.md?raw')]), { asks = FEWEST_ASKS } = await chainCan();
   if (!box) throw new Error('This app has no box for programs.');
-  return { box, page, asks, ask: async ({ page: rules, pictures, words }, signal) => {
-    try { return await engineAsk({ for: 'steer', model: 'small', page: rules, words, pictures }, signal); } catch (error) {
+  return { box, page, asks, askOnce: engineAsk, ask: async (one, signal) => {
+    try { return await engineAsk(one, signal); } catch (error) {
       signal.throwIfAborted();
       // An engine that is gone, a used-up plan or a missing sign-in answers no other question either: the engine tells that itself.
       if (!(error instanceof Error) || !(await chainCan(signal)).ask) throw error;
@@ -157,10 +157,10 @@ export function closeSetRun(job: SetRunJob): void {
   useProgramBoxWindow.setState({ set: null });
 }
 /** Opens the card; it sends nothing. */
-export function openSetRun(projectId: string, refs: readonly LibraryDocumentRef[], words: string): SetRunJob {
+export function openSetRun(projectId: string, refs: readonly LibraryDocumentRef[], words: string, work: SetWork = 'look'): SetRunJob {
   const { job: before } = useSetRunDesk.getState(), unsaved = unsavedIn(projectId), all = refs.filter(({ id, source }) => source.kind !== 'placeholder' && !unsaved.has(id));
   if (before) closeSetRun(before);
-  const job = createSetRun({ projectId, leftOut: refs.filter(({ id }) => unsaved.has(id)).length, words, photos: all.map((ref, at) => ({ name: `${(at + 1).toString().padStart(3, '0')}.jpg`, ref })) }, tools);
+  const job = createSetRun({ work, projectId, leftOut: refs.filter(({ id }) => unsaved.has(id)).length, words, photos: all.map((ref, at) => ({ name: `${(at + 1).toString().padStart(3, '0')}.jpg`, ref })) }, tools);
   closeGrid = onGrid(job);
   useSetRunDesk.setState({ job });
   useProgramBoxWindow.setState({ set: { isSent: () => job.useView.getState().show !== 'card', close: () => closeSetRun(job) } });
