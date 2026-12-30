@@ -1,0 +1,84 @@
+/** Which pixels go with a thing that is taken away. All is told in cells of some pixels each, so that grain counts for nothing. */
+import type { Pixels } from '@/lib/automation/askChain/types';
+
+/** Whoever draws an outline by eye is off by so much, in shares of the photo's long side; a cut-out by its soft rim. */
+const OFF_DRAWN = 0.018, OFF_CUT = 0.005;
+/** That way is so many cells long. */
+const STEPS = 8;
+/** What only differs from the ground goes within so many of them, and farther out only on ground this smooth; what has the thing's own colors, so many times nearer to those than to the ground's, goes in all. */
+const NEAR = 5, SMOOTH = 7, OWN = 0.6;
+/** Of 255: colors that near are one ground, however smooth it is; and a rough one varies by itself, so many times that. */
+const LEAST_OFF = 4, TIMES = 1.4;
+/** A shadow leaves so much of the light. */
+const DARKEST = 0.3;
+/** Past this no ground varies. */
+const MOST_OFF = 34;
+
+export interface Cells { readonly wide: number; readonly high: number; readonly by: number; readonly colors: Float32Array }
+export function cellsOf({ data, height, width }: Pixels, by: number): Cells {
+  const wide = Math.ceil(width / by), high = Math.ceil(height / by), colors = new Float32Array(wide * high * 3), count = new Uint32Array(wide * high);
+  for (let y = 0, p = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, p += 4) { const at = Math.floor(y / by) * wide + Math.floor(x / by); count[at]! += 1; for (let c = 0; c < 3; c += 1) colors[at * 3 + c]! += data[p + c]!; }
+  for (let at = 0; at < count.length; at += 1) for (let c = 0; c < 3; c += 1) colors[at * 3 + c]! /= count[at]!;
+  return { wide, high, by, colors };
+}
+const apart = (colors: Float32Array, a: number, b: number): number => Math.hypot(colors[a * 3]! - colors[b * 3]!, colors[a * 3 + 1]! - colors[b * 3 + 1]!, colors[a * 3 + 2]! - colors[b * 3 + 2]!);
+
+/** Steps from the nearest marked cell, up to `most`. */
+export function stepsFrom(marked: Uint8Array, wide: number, high: number, most: number): Uint8Array {
+  const far = new Uint8Array(marked.length).fill(255);
+  let front: number[] = [];
+  marked.forEach((is, at) => { if (is) { far[at] = 0; front.push(at); } });
+  for (let step = 1; step <= most && front.length; step += 1) {
+    const next: number[] = [];
+    for (const at of front) { const x = at % wide, y = (at - x) / wide; for (let v = Math.max(0, y - 1); v <= Math.min(high - 1, y + 1); v += 1) for (let u = Math.max(0, x - 1); u <= Math.min(wide - 1, x + 1); u += 1) { const to = v * wide + u; if (far[to] === 255) { far[to] = step; next.push(to); } } }
+    front = next;
+  }
+  return far;
+}
+
+/**
+ * The mark with what it left out: a sliver of the thing, the dark line under it, its narrow shadow. Beside the mark a cell goes
+ * too when nothing a little farther out looks like it; what goes on out there, like the plate the thing touches, stays. Of what is named as staying only the thing's own colors go.
+ */
+export function wholeMark(photo: Pixels, mark: Uint8Array, stays: Uint8Array, isDrawn: boolean): Uint8Array {
+  const { height, width } = photo, off = Math.max(STEPS, Math.max(width, height) * (isDrawn ? OFF_DRAWN : OFF_CUT)), cells = cellsOf(photo, Math.max(1, Math.round(off / STEPS))), { by, colors, high, wide } = cells;
+  const inside = new Uint8Array(wide * high), kept = new Uint8Array(wide * high);
+  stays.forEach((is, p) => { if (is) kept[Math.floor(Math.floor(p / width) / by) * wide + Math.floor((p % width) / by)] = 1; });
+  mark.forEach((is, p) => { if (is) inside[Math.floor(Math.floor(p / width) / by) * wide + Math.floor((p % width) / by)] = 1; });
+  const far = stepsFrom(inside, wide, high, STEPS * 2 + 1), reach = STEPS * 3;
+  const nearest = (at: number, least: number, isThing = false): number => {
+    const x = at % wide, y = (at - x) / wide;
+    let best = Infinity;
+    for (let v = Math.max(0, y - reach); v <= Math.min(high - 1, y + reach); v += 1) for (let u = Math.max(0, x - reach); u <= Math.min(wide - 1, x + reach); u += 1) { const to = v * wide + u; if ((isThing ? own[to] : far[to]! > STEPS && far[to]! !== 255) && Math.max(Math.abs(u - x), Math.abs(v - y)) >= least) best = Math.min(best, apart(colors, at, to)); }
+    return best;
+  };
+  /** What in the mark is the thing, and no ground drawn along with it. */
+  let own = inside;
+  const usual: number[] = [];
+  far.forEach((step, at) => { if (step > STEPS && step !== 255 && at % 3 === 0) usual.push(nearest(at, STEPS)); });
+  usual.sort((a, b) => a - b);
+  const limit = Math.min(MOST_OFF, Math.max(LEAST_OFF, TIMES * (usual[Math.floor(usual.length * 0.8)] ?? 0))), goes = inside.slice();
+  own = Uint8Array.from(inside, (is, at) => Number(is && nearest(at, 0) > limit));
+  const thin = (list: number[], most: number): number[] => list.filter((_, n) => n % Math.max(1, Math.ceil(list.length / most)) === 0), grounds = [...far.keys()].filter((at) => far[at]! > STEPS && far[at] !== 255), things = thin([...own.keys()].filter((at) => own[at]), 40);
+  /** An edge is both, the thing and the ground behind it, and a shadow is the ground with less light. Whatever else lies there stays. */
+  const isRest = (at: number): boolean => {
+    const x = at % wide, y = (at - x) / wide, c = [0, 1, 2].map((k) => colors[at * 3 + k]!), beside = thin(grounds.filter((to) => Math.abs(to % wide - x) <= reach && Math.abs(Math.floor(to / wide) - y) <= reach), 60);
+    const isBetween = (to: number, end: (k: number) => number): boolean => {
+      const way = [0, 1, 2].map((k) => end(k) - colors[to * 3 + k]!), long = way.reduce((sum, one) => sum + one * one, 0), t = long ? Math.min(1, Math.max(0, way.reduce((sum, one, k) => sum + one * (c[k]! - colors[to * 3 + k]!), 0) / long)) : 0;
+      return Math.hypot(...way.map((one, k) => c[k]! - colors[to * 3 + k]! - t * one)) <= Math.max(LEAST_OFF, limit / 2);
+    };
+    return beside.some((to) => isBetween(to, (k) => colors[to * 3 + k]! * DARKEST) || things.some((one) => isBetween(to, (k) => colors[one * 3 + k]!)));
+  };
+  // From the mark outward, so that what is added hangs together with it.
+  for (let step = 1; step <= STEPS; step += 1) far.forEach((away, at) => {
+    if (away !== step) return;
+    const x = at % wide, y = (at - x) / wide, off = nearest(at, 0);
+    let isBeside = false;
+    for (let v = Math.max(0, y - 1); v <= Math.min(high - 1, y + 1); v += 1) for (let u = Math.max(0, x - 1); u <= Math.min(wide - 1, x + 1); u += 1) if (goes[v * wide + u] && far[v * wide + u]! < step) isBeside = true;
+    if (isBeside && off > LEAST_OFF && ((off > limit && !kept[at] && (step <= NEAR || limit <= SMOOTH) && isRest(at)) || nearest(at, 0, true) < OWN * off)) goes[at] = 1;
+  });
+  // The cells beside what was added show a little of it, too.
+  const added = Uint8Array.from(goes, (is, at) => Number(is && !inside[at])), beside = stepsFrom(added, wide, high, 1), out = mark.slice();
+  for (let p = 0; p < out.length; p += 1) { const at = Math.floor(Math.floor(p / width) / by) * wide + Math.floor((p % width) / by); if (added[at] || (beside[at] === 1 && !kept[at] && (inside[at] || far[at]! <= STEPS + 1))) out[p] = 1; }
+  return out;
+}

@@ -19,6 +19,8 @@ export interface ToolQuestion {
   readonly keep: readonly PictureRef[];
   /** For `clear`: boxes as left, top, right, bottom, and outlines as x, y, x, y. */
   readonly places?: readonly (readonly number[])[];
+  /** For `clear`: what stays close by, in the same way; what cutOut gave of it is in `see`. */
+  readonly keepPlaces?: readonly (readonly number[])[];
 }
 export interface ToolGiven { readonly header: Readonly<Record<string, unknown>>; readonly payload: Uint8ClampedArray<ArrayBuffer> }
 export type AskTool = (question: ToolQuestion, own: Uint8ClampedArray<ArrayBuffer> | null) => Promise<ToolGiven>;
@@ -27,7 +29,7 @@ export interface CutThing extends Picture { readonly name: string; readonly foot
 
 /** The longest side of a photo as its writer sees it. */
 export const SEEN_EDGE = 640;
-const MOST_WORDS = 1500, MOST_SEE = 4, MOST_KEEP = 12, MOST_PLACES = 12;
+const MOST_WORDS = 1500, MOST_SEE = 4, MOST_KEEP = 12;
 
 const handed = new WeakMap<object, { readonly ref: PictureRef; readonly print: number }>();
 /** Quick, and only to see whether a program wrote into the pixels it was handed. */
@@ -93,19 +95,20 @@ export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: st
     const made = { width: of.width, height: of.height, left: of.left || 0, top: of.top || 0, data };
     return known(rememberKept(of, made, keep === undefined ? [] : [keep].flat() as CutThing[]), typeof header.step === 'string' ? { step: header.step } : { standIn: true });
   };
+  /** Boxes, outlines and cut things, one of them or a list. */
+  const marksOf = (value: unknown, called: string): { readonly boxes: number[][]; readonly outlines: number[][]; readonly things: unknown[] } => {
+    const all = numbers(value, 4) || isOutline(value) || !Array.isArray(value) ? [value] : value as unknown[], boxes = all.filter((one): one is number[] => numbers(one, 4)), outlines = all.filter(isOutline).map((one) => one.flat()), things = all.filter((one) => typeof one === 'object' && one !== null && 'data' in one);
+    if (!all.length || all.length > MOST_KEEP || boxes.length + outlines.length + things.length < all.length) throw new Error(`clear(photo, what, {keep}): ${called} is a box, seen(photo, [left, top, right, bottom]), an outline, seen(photo, [[x, y], [x, y], [x, y]]), what cutOut gave of this photo, or a list of at most ${MOST_KEEP.toString()} of these.`);
+    return { boxes, outlines, things };
+  };
   /** On an even ground the ground's own light goes on, in here. Elsewhere the app fills it from what lies around. */
-  const clear = (photo: Picture, what: unknown): Picture | Promise<Picture> => {
-    const of = checkedPicture(photo), all = numbers(what, 4) || isOutline(what) || !Array.isArray(what) ? [what] : what as unknown[], places: number[][] = [], things: unknown[] = [];
-    if (!all.length || all.length > MOST_PLACES) throw new Error(`clear(photo, what) takes 1 to ${MOST_PLACES.toString()} places.`);
+  const clear = (photo: Picture, what: unknown, { keep }: { keep?: unknown } = {}): Picture | Promise<Picture> => {
+    const of = checkedPicture(photo), goes = marksOf(what, 'what goes'), stays = keep === undefined || keep === null ? { boxes: [], outlines: [], things: [] } : marksOf(keep, '`keep`'), left: number[][] = [];
     let now = of;
-    for (const one of all) {
-      if (isOutline(one)) places.push(one.flat());
-      else if (numbers(one, 4)) { try { now = clearEven(now, one); } catch (error) { if (!(error as Error).message.includes(NO_WAY)) throw error; places.push([...one]); } }
-      else if (typeof one === 'object' && one !== null && 'data' in one) things.push(one);
-      else throw new Error('clear(photo, what): what goes is a box, seen(photo, [left, top, right, bottom]), an outline, seen(photo, [[x, y], [x, y], [x, y]]), what cutOut gave of this photo, or a list of these.');
-    }
-    if (!places.length && !things.length) return now;
-    const ref = refOf(now), filled = ask({ tool: 'clear', words: 'clear', of: ref ?? { own: { width: now.width, height: now.height } }, box: null, see: [], keep: listOf(things, 'keep', MOST_KEEP), places }, ref ? null : now.data);
+    for (const box of goes.boxes) { try { now = clearEven(now, box); } catch (error) { if (!(error as Error).message.includes(NO_WAY)) throw error; left.push(box); } }
+    const places = [...left, ...goes.outlines];
+    if (!places.length && !goes.things.length) return now;
+    const ref = refOf(now), filled = ask({ tool: 'clear', words: 'clear', of: ref ?? { own: { width: now.width, height: now.height } }, box: null, see: listOf(stays.things, 'keep', MOST_KEEP), keep: listOf(goes.things, 'keep', MOST_KEEP), places, keepPlaces: [...stays.boxes, ...stays.outlines] }, ref ? null : now.data);
     return awaited(filled.then(({ header, payload }): Picture => {
       failed(header);
       return known({ width: of.width, height: of.height, left: of.left || 0, top: of.top || 0, data: header.same === true ? now.data.slice() : payload }, typeof header.step === 'string' ? { step: header.step } : { standIn: true });

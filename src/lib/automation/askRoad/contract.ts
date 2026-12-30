@@ -54,6 +54,8 @@ export interface ClearAsk {
   readonly places: readonly (readonly number[])[];
   /** Things of this very photo that go. */
   readonly things: readonly Thing[];
+  /** What stands close by and stays: nothing is copied from it, and what goes does not take of it along. */
+  readonly keep: readonly (Thing | readonly number[])[];
 }
 /** `said`: one line for the writer. A refusal says which step would mend it. */
 export type Tooled<T> =

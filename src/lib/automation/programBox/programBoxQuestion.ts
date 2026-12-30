@@ -35,14 +35,14 @@ export class QuestionPieces {
   private at = 0;
 
   constructor(header: Rec, files: readonly string[]) {
-    const { box, keep, of, places, see, words } = header, tool = TOOLS.find((one) => one === header.tool) ?? refuse('tool');
+    const { box, keep, keepPlaces, of, places, see, words } = header, tool = TOOLS.find((one) => one === header.tool) ?? refuse('tool');
     const said = plainBoxWords(words, MOST_WORDS).trim(), size = isRecord(of) && isRecord(of.own) ? of.own : null;
     if (said === '') refuse('words');
     if (size && (!isSize(size.width) || !isSize(size.height) || size.width * size.height > PROGRAM_BOX_LIMITS.pixels)) refuse('size');
     this.bytes = new Uint8Array(size ? (size.width as number) * (size.height as number) * 4 : 0);
     if (size && header.length !== this.bytes.byteLength) refuse('bytes');
     this.question = {
-      tool, places: placesFrom(places), words: said, box: boxFrom(box), see: refsFrom(see, files), keep: refsFrom(keep, files),
+      tool, places: placesFrom(places), keepPlaces: placesFrom(keepPlaces), words: said, box: boxFrom(box), see: refsFrom(see, files), keep: refsFrom(keep, files),
       of: size ? { own: { width: size.width as number, height: size.height as number } } : refFrom(of, files),
       own: size ? { width: size.width as number, height: size.height as number, data: this.bytes } : null,
     };
