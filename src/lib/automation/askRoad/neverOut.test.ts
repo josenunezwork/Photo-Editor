@@ -43,3 +43,11 @@ it('ends with words that name the thing and a way on', () => {
   expect(endInWords(memory, false)).toMatch(/^The green tube.* could not be cut out cleanly.*Quick Selection/u);
   expect(endInWords(newMemory(), false)).toContain('nothing was made');
 });
+
+it('holds back a mended mask on a new ground while a look still faults its edge, and hands it out when none does', () => {
+  const mended = { ...cut, state: 'done', made: {}, nearly: { is: 'part', why: 'A piece is missing.' } } as unknown as Step, torn = end(['a.png'], [{ place: null, why: 'The edge is ragged, with scraps of the old ground.' } as Doubt]), clean = end(['a.png']);
+  const over = { used: [mended], program: 'newGround(photo, mask.cut("tube"), "#fff")' };
+  expect(withoutHeld(torn, judged({ ...over, looks: torn.looks })).outcome.answer?.did).toBe('refuse');
+  expect(withoutHeld(clean, judged({ ...over, looks: clean.looks })).outcome.results).toHaveLength(1);
+  expect(withoutHeld(torn, judged({ ...over, program: 'recolor(photo, mask.cut("tube"), "#fff")', looks: torn.looks })).outcome.results).toHaveLength(1);
+});

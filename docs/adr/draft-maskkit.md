@@ -9,6 +9,6 @@ Decided by the lane `maskkit` for the owner's line of work "the model works as a
 - The refusal itself names this way, and says the worst places in the pixels of the small picture that its writer reads places in. That small picture goes back to the writer once more with the outline of the refused cut on it.
 - `maskOf` and its tools (largest piece, without thin bits, holes, grow, shrink, soften, join, take away, only inside, by color, flood, stroke, pull to the edge) work on pixels in the box; `cut` makes a thing again, with the old ground's color taken out of its rim.
 
-**What stays as it was.** A plain `cutOut` still refuses. A mask that came from a refused cut leaves a doubt on its step, so the person is told beside the result, whatever the program's answer says. A mask is no picture: `savePicture` and the rest refuse it.
+**What stays as it was.** A plain `cutOut` still refuses. A mask that came from a refused cut leaves a doubt on its step, so the person is told beside the result, whatever the program's answer says. On a new ground such a cut is held back altogether while a look still faults its edge or misses a part, as an outline by eye is (`neverOut.ts`). A mask is no picture: `savePicture` and the rest refuse it.
 
 **What is sent.** To the model that writes the program goes one more small copy (640 pixels) of a photo it was given already, with a line drawn on it, and only after a refused cut. Nobody new receives anything, and nothing goes where the person keeps their pictures back.
