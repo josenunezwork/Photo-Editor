@@ -4,6 +4,7 @@ import type { Pixels } from '@/lib/automation/askChain/types';
 import type { cutOut } from '@/lib/automation/cutTool/cutOut';
 
 import { packCut, unpackCut } from './keptCuts';
+import type { KnownPhoto } from './photoFacts';
 import { setPorts, type SetHands } from './setPorts';
 
 const WIDE = 320, TALL = 240, box = { left: 30, top: 60, right: 90, bottom: 150 };
@@ -36,6 +37,6 @@ it('cuts a photo once, and has the same product again after another photo came b
 });
 it('keeps a cut small and gives it back to the pixel', () => {
   const whole = photo(), pixels = { width: 60, height: 90, data: Uint8ClampedArray.from({ length: 60 * 90 * 4 }, (_, i) => (i % 4 === 3 ? (i >> 2) % 60 === 0 ? 90 : 255 : (i >> 2) % 60 === 0 ? 12 : [170, 40, 40][i % 4]!)) };
-  const soft = Uint8Array.from(cover, (value, p) => (value && p % WIDE === box.left ? 90 : value)), one = { cover: soft, doubt: 'look', isRefused: false, made: { left: box.left, top: box.top, pixels } }, kept = packCut(whole, one);
-  expect(unpackCut(whole, kept)).toEqual(one); expect(kept.place!.at).toHaveLength(90);
+  const soft = Uint8Array.from(cover, (value, p) => (value && p % WIDE === box.left ? 90 : value)), one = { cover: soft, light: [1, 1, 1] as const, left: null, facts: { name: 'a.jpg' } as KnownPhoto['facts'], product: { left: box.left, top: box.top, ...pixels } }, kept = packCut(whole, one);
+  expect(unpackCut(whole, kept)).toEqual(one); expect(kept.product!.at).toHaveLength(90);
 });

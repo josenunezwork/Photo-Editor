@@ -9,6 +9,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 import { wrapped } from './kit';
 import { howEven, standsOut, usualOf, type Evenness, type Trait } from './measure';
+import { partsInOrder, places, type SideBySide } from './sideBySide';
 import { looksSheet, onStrong, photosSheet } from './sheets';
 import { threeThatDiffer } from './three';
 import type { Box, Own, PhotoFacts, Pixels, RunOne, SetAsk, SetEvent, SetFacts, SetJob, SetPorts, SetRow, Sorted } from './types';
@@ -19,10 +20,8 @@ const MADE_BY = 5;
 /** Programs a set may cost before one runs on the three. */
 const PROGRAMS = 3;
 const ON_SORT = 12, ON_LOOK = 3, OWN_EDGE = 640;
-/** Photos cut out side by side: each takes a few hundred megabytes. */
-const CUTS_AT_ONCE = 2;
-/** Questions side by side. */
-const AT_ONCE = 4;
+/** Where nobody says how much this computer does at once. */
+const AT_ONCE: Pick<SideBySide, 'cuts' | 'asks'> = { cuts: 2, asks: 4 };
 /** Traits that follow from the shape of a product and are no mistake: a pen is never as large as a jug. */
 const BY_SHAPE: ReadonlySet<Trait> = new Set(['size', 'foot', 'shadow', 'side', 'tint']);
 
@@ -39,6 +38,9 @@ async function each<T, R>(all: readonly T[], most: number, work: (one: T, at: nu
 const inParts = <T>(all: readonly T[], most: number): T[][] => Array.from({ length: Math.ceil(all.length / most) }, (_, n) => all.slice(n * most, (n + 1) * most));
 const bytesOf = (text: string): Uint8Array => new TextEncoder().encode(text);
 
+const isUncut = (not: PhotoFacts['not']): not is NonNullable<PhotoFacts['not']> => not !== null && not !== 'text';
+/** The rest of an own change is for the program, and the cut stays. */
+const isCutAnew = ({ box, even, solid }: Own): boolean => Boolean(box ?? even ?? solid);
 /** The device's own cut is whole and lies where the box is. */
 function isFoundAt({ facts, height, not, width }: PhotoFacts, box: Box): boolean {
   if (!facts || (not !== null && not !== 'text')) return false;
@@ -48,7 +50,12 @@ function isFoundAt({ facts, height, not, width }: PhotoFacts, box: Box): boolean
 }
 
 export async function runSet({ files, lists, words }: SetJob, page: string, ports: SetPorts, signal: AbortSignal, tell: (event: SetEvent) => void = () => undefined): Promise<SetEnd> {
-  const goesOn = (): void => { if (signal.aborted) throw new SetError('cancelled', 'Stopped.'); };
+  /** The first thing that went wrong ends all that is under way: nothing more is asked or paid. */
+  let broke: { readonly by: unknown } | null = null;
+  const goesOn = (): void => { if (broke) throw broke.by; if (signal.aborted) throw new SetError('cancelled', 'Stopped.'); };
+  const { asks, cuts: cutsAtOnce } = ports.atOnce ?? AT_ONCE, inTurn = places(asks);
+  const orAllEnd = async <T>(work: () => Promise<T>): Promise<T> => { goesOn(); try { return await work(); } catch (error) { broke ??= { by: error }; throw error; } };
+  const asking = <T>(work: () => Promise<T>): Promise<T> => inTurn(() => orAllEnd(work)), cutting = (names: readonly string[], work: (name: string) => Promise<void>): Promise<unknown> => each(names, cutsAtOnce, (name) => orAllEnd(() => work(name)));
   const known = new Map<string, PhotoFacts>(), sorted = new Map<string, Sorted>(), leave = new Map<string, string>(), owns = new Map<string, Own>();
   /** An answer that nobody can read is asked for once more; the words are kind and the form is not. */
   const asked = async <T>(ask: SetAsk, read: (text: string) => T, isNone: (said: T) => boolean): Promise<T> => {
@@ -57,46 +64,63 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
     goesOn();
     return read(await ports.ask({ ...ask, words: `${ask.words}\n\nAnswer with the JSON alone: no other word before or after it.` }, signal));
   };
-  let cuts = 0;
-  for (const one of await each(files, CUTS_AT_ONCE, async (name) => { goesOn(); const now = await ports.know(name, {}, signal); cuts += 1; tell({ kind: 'cut', done: cuts, of: files.length }); return now; })) known.set(one.name, one);
-  const readable = files.filter((name) => known.get(name)!.not !== 'unread');
-  for (const name of files) if (known.get(name)!.not === 'unread') leave.set(name, whyNot('unread'));
-
-  await each(inParts(readable, ON_SORT), AT_ONCE, async (names) => {
-    goesOn();
+  const made = new Map<string, Extract<RunOne, { made: object }>>();
+  /** What one photo needs for itself, said by somebody who sees it, and what came of it so far. */
+  const askOwn = async (name: string, why: string): Promise<ReturnType<typeof ownIn>> => {
+    const photo = known.get(name)!, was = made.get(name), small = await ports.small({ name }, OWN_EDGE);
+    return asked({ for: 'own', page: OWN_PAGE, words: `The product: ${sorted.get(name)!.what}. The first picture is the photo, ${small.width.toString()} by ${small.height.toString()} pixels${was ? '; the second is what was cut out of it, on a strong color that shows its holes; the third is what came out' : ''}. What is wrong: ${why}.`, pictures: [small, ...(was ? [onStrong(await ports.small({ aloneIn: was.made.kept }, OWN_EDGE)), await ports.small({ kept: was.made.kept }, OWN_EDGE)] : [])] }, (text) => ownIn(text, photo, photo.width / small.width), (one) => one === null);
+  };
+  /** One thing among others gets its box before anything else: its size counts for the size of all. */
+  const boxAmid = async (name: string): Promise<void> => {
+    const said = await asking(() => askOwn(name, 'other things are around it'));
+    if (!said || !('own' in said) || !said.own.box) { leave.set(name, said && 'leave' in said ? said.leave : whyNot('look')); return; }
+    // What the device found by itself is that very thing: then its cut is the better one, as it saw all around it.
+    if (isFoundAt(known.get(name)!, said.own.box)) return;
+    const own: Own = { box: said.own.box, near: true }, now = await orAllEnd(() => ports.know(name, own, signal));
+    owns.set(name, own);
+    if (now.not === null || now.not === 'text') known.set(name, now); else leave.set(name, whyNot(now.not, now.sides));
+  };
+  const boxes: Promise<void>[] = [];
+  /** What is asked about a photo that could not be cut out waits for nothing, and its new cut only for the first ones of the others. */
+  const early = new Map<string, ReturnType<typeof askOwn>>();
+  let endFirstCuts: () => void = () => undefined;
+  const firstCuts = new Promise<void>((resolve) => { endFirstCuts = resolve; });
+  const mendEarly = async (name: string, why: string): ReturnType<typeof askOwn> => {
+    const said = await asking(() => askOwn(name, why));
+    if (said && 'own' in said && isCutAnew(said.own)) void firstCuts.then(() => { goesOn(); return ports.know(name, said.own, signal); }).catch(() => undefined);
+    return said;
+  };
+  async function sort(names: readonly string[]): Promise<void> {
     const sheet = photosSheet(await Promise.all(names.map((name) => ports.small({ name }, 250))));
     const said = await asked({ for: 'sort', page: SORT_PAGE, words: `The sheet shows ${countNoun(names.length, 'photo')}, numbered 1 to ${names.length.toString()}. What is each?`, pictures: [sheet] }, sortedIn, ({ size }) => size === 0);
     // One that got no answer is taken for what the device says it is.
     for (const [n, name] of names.entries()) sorted.set(name, said.get(n + 1) ?? { is: 'product', what: 'the product', lies: false, box: null });
-  });
+    for (const name of names) {
+      const { not, sides } = known.get(name)!, { is } = sorted.get(name)!;
+      if (not === 'fills') continue;
+      if (is === 'amid') { const box = boxAmid(name); box.catch(() => undefined); boxes.push(box); }
+      if (is === 'product' && isUncut(not)) { const mend = mendEarly(name, whyNot(not, sides)); mend.catch(() => undefined); early.set(name, mend); }
+    }
+  }
+  // Sorted while the rest is still cut out: nobody waits for the last photo to ask about the first.
+  const sorting = partsInOrder(files, ON_SORT, (name) => known.get(name)!.not !== 'unread', (names) => asking(() => sort(names)));
+  let cuts = 0;
+  await cutting(files, async (name) => { known.set(name, await ports.know(name, {}, signal)); goesOn(); cuts += 1; tell({ kind: 'cut', done: cuts, of: files.length }); sorting.ready(name); });
+  endFirstCuts();
+  const readable = files.filter((name) => known.get(name)!.not !== 'unread');
+  for (const name of files) if (known.get(name)!.not === 'unread') leave.set(name, whyNot('unread'));
+
+  await sorting.all();
+  await Promise.all(boxes);
   goesOn();
 
-  const made = new Map<string, Extract<RunOne, { made: object }>>();
   /** Seen as a product, though the device could not cut it out whole: a box may help. */
   const toMend = new Map<string, string>();
   for (const name of readable) {
     const { not, sides } = known.get(name)!, { is } = sorted.get(name)!;
     if (is !== 'product' && is !== 'amid') leave.set(name, NOT_A_PRODUCT[is]);
     else if (not === 'fills') leave.set(name, whyNot('fills'));
-    else if (is === 'product' && not !== null && not !== 'text') toMend.set(name, whyNot(not, sides));
-  }
-  /** What one photo needs for itself, said by somebody who sees it, and what came of it so far. */
-  const askOwn = async (name: string, why: string): Promise<ReturnType<typeof ownIn>> => {
-    const photo = known.get(name)!, was = made.get(name), small = await ports.small({ name }, OWN_EDGE);
-    return asked({ for: 'own', page: OWN_PAGE, words: `The product: ${sorted.get(name)!.what}. The first picture is the photo, ${small.width.toString()} by ${small.height.toString()} pixels${was ? '; the second is what was cut out of it, on a strong color that shows its holes; the third is what came out' : ''}. What is wrong: ${why}.`, pictures: [small, ...(was ? [onStrong(await ports.small({ aloneIn: was.made.kept }, OWN_EDGE)), await ports.small({ kept: was.made.kept }, OWN_EDGE)] : [])] }, (text) => ownIn(text, photo, photo.width / small.width), (one) => one === null);
-  };
-  // One thing among others gets its box before anything else: its size counts for the size of all.
-  const amid = readable.filter((name) => sorted.get(name)!.is === 'amid' && !leave.has(name));
-  await each(amid, AT_ONCE, async (name) => {
-    goesOn();
-    const said = await askOwn(name, 'other things are around it');
-    // What the device found by itself is that very thing: then its cut is the better one, as it saw all around it.
-    if (said && 'own' in said && said.own.box) { if (!isFoundAt(known.get(name)!, said.own.box)) owns.set(name, { box: said.own.box, near: true }); } else leave.set(name, said && 'leave' in said ? said.leave : whyNot('look'));
-  });
-  for (const name of amid.filter((one) => owns.has(one))) {
-    goesOn();
-    const now = await ports.know(name, owns.get(name)!, signal);
-    if (now.not === null || now.not === 'text') known.set(name, now); else leave.set(name, whyNot(now.not, now.sides));
+    else if (is === 'product' && isUncut(not)) toMend.set(name, whyNot(not, sides));
   }
   const ready = readable.filter((name) => !leave.has(name) && !toMend.has(name));
   tell({ kind: 'sorted', fit: ready.length + toMend.size, alone: leave.size });
@@ -134,25 +158,13 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
   }
   tell({ kind: 'wrote', three });
 
-  let done = 0;
-  for (const name of ready) {
-    const one = await run(program, name);
-    done += 1;
-    if (one.made) { made.set(name, one); tell({ kind: 'made', name, done, of: ready.length }); } else if (one.isProgram) toMend.set(name, 'nothing came out'); else leave.set(name, one.why);
-  }
-
   /** What the cuts say against themselves goes to the eyes: they see whether it is so. */
   const unsure = (some: readonly string[]): string => { const all = some.flatMap((name, n) => { const { doubt } = known.get(name)!; return doubt ? [`${(n + 1).toString()}: ${doubt}`] : []; }); return all.length ? ` A program is not sure of these cuts, so look there closely: ${all.join('; ')}.` : ''; };
-  const look = async (names: readonly string[]): Promise<Map<string, Seen>> => {
-    const out = new Map<string, Seen>();
-    await each(inParts(names, ON_LOOK), AT_ONCE, async (some) => {
-      goesOn();
+  const look = async (some: readonly string[], out: Map<string, Seen>): Promise<void> => {
       const shown = await Promise.all(some.map(async (name): Promise<readonly [Pixels, Pixels, Pixels]> => { const { kept } = made.get(name)!.made; return [await ports.small({ name }, OWN_EDGE), await ports.small({ aloneIn: kept }, OWN_EDGE), await ports.small({ kept }, OWN_EDGE)]; }));
       const said = await asked({ for: 'look', page: LOOK_PAGE, words: `The sheet shows ${countNoun(some.length, 'row')}. The products: ${some.map((name, n) => `${(n + 1).toString()}: ${sorted.get(name)!.what}`).join('; ')}.${unsure(some)} Is each right one right?`, pictures: [looksSheet(shown)] }, seenIn, ({ size }) => size === 0);
       // Nobody has seen it, so nobody says that it is right.
       for (const [n, name] of some.entries()) out.set(name, said.get(n + 1) ?? { ok: false, see: 'nobody has looked at it', bad: 1 });
-    });
-    return out;
   };
   const oddOnes = (): Map<string, string> => {
     const all = [...made].flatMap(([name, { made: { facts } }]) => (facts ? [[name, facts] as const] : [])), usual = all.length ? usualOf(all.map(([, facts]) => facts)) : null, out = new Map<string, string>();
@@ -160,29 +172,38 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
     for (const [name, { made: { facts } }] of made) if (!facts) out.set(name, 'the product is not where it should be');
     return out;
   };
-  const seen = await look(ready.filter((name) => made.has(name))), odd = oddOnes();
+  const seen = new Map<string, Seen>(), looking = partsInOrder(ready, ON_LOOK, (name) => made.has(name), (some) => asking(() => look(some, seen)));
+  let done = 0;
+  await cutting(ready, async (name) => {
+    const one = await run(program, name);
+    done += 1;
+    if (one.made) { made.set(name, one); tell({ kind: 'made', name, done, of: ready.length }); } else if (one.isProgram) toMend.set(name, 'nothing came out'); else leave.set(name, one.why);
+    looking.ready(name);
+  });
+  await looking.all();
+  const odd = oddOnes();
   for (const [name, { bad, ok, see }] of seen) if (!ok && bad >= 2) toMend.set(name, see);
   for (const [name, why] of odd) if (!toMend.has(name)) toMend.set(name, why);
   goesOn();
 
   // One more try, each with its own small change. The program and its numbers stay, so nothing that comes out right here is off from the set.
   const again: string[] = [], first = new Map(made), firstOwns = new Map(owns), back = (name: string): void => { const was = firstOwns.get(name); if (was) owns.set(name, was); else owns.delete(name); };
-  await each([...toMend], AT_ONCE, async ([name, why]) => {
-    goesOn();
-    const said = await askOwn(name, why);
+  await Promise.all([...toMend].map(async ([name, why]) => {
+    const said = await (early.get(name) ?? asking(() => askOwn(name, why)));
     // A box for one thing among others stays until another one is given; that one gets room around it, or it would come to the same.
     if (said && 'own' in said) { owns.set(name, said.own.box ? said.own : { ...owns.get(name), ...said.own }); again.push(name); tell({ kind: 'again', name, why }); return; }
     if (!made.has(name)) leave.set(name, said?.leave ?? why);
-  });
-  // In the order of the photos, whichever answer came first.
+  }));
   const second = new Map<string, string>();
-  for (const name of files.filter((one) => again.includes(one))) {
+  await cutting(files.filter((one) => again.includes(one)), async (name) => {
     const own = owns.get(name)!;
-    if (own.box || own.even || own.solid) { const now = await ports.know(name, own, signal); if (now.not !== null && now.not !== 'text') { second.set(name, whyNot(now.not, now.sides)); back(name); continue; } const { doubt: _before, ...rest } = known.get(name)!; known.set(name, { ...rest, ...(now.doubt ? { doubt: now.doubt } : {}) }); }
+    if (isCutAnew(own)) { const now = await ports.know(name, own, signal); if (now.not !== null && now.not !== 'text') { second.set(name, whyNot(now.not, now.sides)); back(name); return; } const { doubt: _before, ...rest } = known.get(name)!; known.set(name, { ...rest, ...(now.doubt ? { doubt: now.doubt } : {}) }); }
     const one = await run(program, name);
     if (one.made) made.set(name, one); else { second.set(name, one.why); back(name); }
-  }
-  const redone = files.filter((name) => again.includes(name) && !second.has(name)), seenAgain = await look(redone), oddNow = oddOnes();
+  });
+  const redone = files.filter((name) => again.includes(name) && !second.has(name)), seenAgain = new Map<string, Seen>();
+  await Promise.all(inParts(redone, ON_LOOK).map((some) => asking(() => look(some, seenAgain))));
+  const oddNow = oddOnes();
   for (const name of redone) {
     const now = seenAgain.get(name)!, before = seen.get(name), was = first.get(name);
     // The one with less wrong counts, not the newer one.
