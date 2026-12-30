@@ -104,7 +104,7 @@ function onGrid(job: SetRunJob): () => void {
     const preparing = show === 'working' || (show === 'ended' && isDrawing), undoing = askSetKeepAllSnapshot().storedRunning, isMine = undoing !== null && batches.includes(undoing.actionId);
     const tiles = photos.map((one, at) => tileOf(one, at, show === 'ended' && !isDrawing));
     const next: AskSetGridPublication = {
-      projectId, label: COPY.label, tiles, preparing, preparedCount: preparing ? done : photos.length, keepingAll: keeping !== null, keepProgress: keeping, undoingAll: isMine, undoProgress: isMine ? { done: undoing.done, total: undoing.total } : null, undoAllCount: kept.size,
+      projectId, label: job.work === 'once' ? COPY.once.label : COPY.label, tiles, preparing, preparedCount: preparing ? done : photos.length, keepingAll: keeping !== null, keepProgress: keeping, undoingAll: isMine, undoProgress: isMine ? { done: undoing.done, total: undoing.total } : null, undoAllCount: kept.size,
       onToggle: (id, checked) => { ticks.set(id, checked); publish(); },
       onKeepAll: () => { void keep(); }, onUndoAll: () => { void undo(); }, onDiscard: () => { closeSetRun(job); },
       onStop: () => { if (stopKeep) stopKeep.abort(); else if (isMine) undoing.stop(); else job.stop(); },

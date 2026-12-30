@@ -31,7 +31,11 @@ that are sent back. The card says so before Send. Names and files stay.
 **Who does it.** Sonnet writes, looks and mends. Where the same fault comes back twice at the desk, the stronger model goes on there,
 as with a single photo.
 
-**What it costs and takes.** NUMBERS
+**What it costs and takes.** 20 photos of rings, finds and minerals, five of them on clear stands and one in a hand, went through the
+Mac app twice: $3.01 in 15 minutes and $6.83 in 23, at the prices of the provider. Writing took $0.66 and $1.58, the looks $0.10, the
+small questions $0.12 and $0.22, the second program $1.48 and $1.18, and each photo mended by itself $0.33 and $0.94. So the price
+hangs on how many photos are hard, not on how many there are. The aim of $3 for 50 photos holds only for a set where few come back.
+The card says about $4 for 20 photos and never more than $7; what is not mended when that is reached is marked to be looked at.
 
 **Not taken.** The eye that looks over the sheets does not see results at full size: a fault of a few pixels passes it. Only one
 second program is written for a set: a third for what is left would cost more than the few single mends it saves.
