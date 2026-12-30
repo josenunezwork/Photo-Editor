@@ -188,9 +188,18 @@ function filledBy(one: Found, colors: Found): Found {
   }
   return { ...one, cover: out, filled: all ? filled / all : 0 };
 }
+/** A spot inside of it is a fleck and no opening when nowhere more than so little is seen through it, and it is no larger than this share of the thing. */
+const FLECK = 100, FLECK_SHARE = 0.0005;
+/** The finder is unsure at single spots of a pattern: on another ground each of them would shine through. */
+function withoutFlecks(cover: Uint8Array, width: number, height: number): Uint8Array {
+  const { components, labels } = labelComponents(cover.map((value) => Number(value < SOLID)), width, height, 4), least = new Uint8Array(components.length + 1).fill(255), all = cover.reduce((sum, value) => sum + Number(value >= 128), 0);
+  labels.forEach((id, p) => { if (id) least[id] = Math.min(least[id]!, cover[p]!); });
+  const flecks = new Set(components.filter(({ id, pixels, touchesFrame }) => !touchesFrame && pixels <= all * FLECK_SHARE && least[id]! >= FLECK).map(({ id }) => id));
+  return flecks.size ? cover.map((value, p) => (flecks.has(labels[p]!) ? 255 : value)) : cover;
+}
 /** The outline on the photo's own edge, and the report. */
 export function finished({ agrees, asked, by, cover: known, one: { area, cover: rough, filled = 0, grid, isLeftOut = false, loose }, photo, thing, unclear }: Finish): Kept | null {
-  const part = cut(photo, area), size: Size = part, rgba = new Uint8Array(part.data.buffer), cover = known ?? outlineAtFullSize({ ...size, rgba }, rough, grid) ?? rough, box = boxOf(cover, size.width, 1);
+  const part = cut(photo, area), size: Size = part, rgba = new Uint8Array(part.data.buffer), cover = withoutFlecks(known ?? outlineAtFullSize({ ...size, rgba }, rough, grid) ?? rough, size.width, size.height), box = boxOf(cover, size.width, 1);
   if (!box) return null;
   const alpha = cutCover(cover, size.width, box), covered = (from: Pixels): Pixels => { const out = cut(from, box); for (let p = 0; p < alpha.length; p += 1) out.data[p * 4 + 3] = Math.round(out.data[p * 4 + 3]! * alpha[p]! / 255); return out; };
   const cleanRim = (): Pixels => {

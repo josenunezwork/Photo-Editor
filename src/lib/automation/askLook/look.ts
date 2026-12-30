@@ -38,6 +38,7 @@ Send back:
 - a shadow that ends in a hard line, or a thing that floats or is tipped where it should stand
 Fine:
 - everything they asked for, and what comes with it: other things around, another ground, other words and colors
+- what the edge of the close-up cuts through. It is a piece out of a larger picture: another thing, a word or a shadow that ends at the red frame goes on outside of it, and is no rest
 - what the left half already shows in the same way
 - grain, single specks, and differences that one has to search for
 

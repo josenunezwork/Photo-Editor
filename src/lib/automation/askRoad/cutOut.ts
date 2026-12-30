@@ -19,13 +19,15 @@ import { opaque } from './opaque';
 
 /** A box narrower than this holds nothing. */
 const LEAST_SIDE = 16;
+/** Light on the ground, and no thing: it has no edge that anybody could cut along, least of all for money. */
+const LIGHT = /^(?:(?:the|its|their|a|an|only|soft|pale|faint|whole)\s+)*(?:reflections?|mirror images?|mirroring|shadows?|shine|glow)\b/iu;
 /** A solid thing that is half there deeper than its edge is a ghost. */
 const GHOST = 0.02;
 
 const PAGE = `You look at one thing in a photo, for somebody who wants to cut it out. The first picture is the photo there, the second the same with a thin pink outline around what a program found.
 Answer with one JSON object and nothing else, in this order:
 {"inside": "what lies inside the pink outline, in a few words", "is": true or false: that is the thing that was asked for, "see": "in a few words: is anything of the thing outside of the outline, is anything else inside it, and where", "whole": true or false: all of the thing is inside the outline, "only": true or false: nothing else is inside it, "solid": true, or false when one can see through the thing}
-A pixel or two at the edge does not matter; a missing handle, a piece of the ground or a second thing does. When the thing that was asked for is not in the picture at all, "is" is false.`;
+What you see beside the thing in the first picture and what lies outside of the outline does not count against "only": it was left behind, as it should be. A pixel or two at the edge does not matter; a missing handle, a piece of the ground or a second thing does. When the thing that was asked for is not in the picture at all, "is" is false.`;
 
 interface OutlineLook { readonly isRight: boolean; /** Nothing else is inside it. */ readonly isAlone: boolean; readonly isSolid: boolean; readonly see: string }
 /** Null when nobody can read the answer. */
@@ -66,6 +68,7 @@ const saidOf = (words: string, { box, cutOff, exact, foot }: Thing): string => `
 export const cutOut: CutOut = async ({ box, photo, words }, ports, signal) => {
   const asked = within(box, photo), why: string[] = [];
   if (asked.right - asked.left < LEAST_SIDE || asked.bottom - asked.top < LEAST_SIDE) return { ok: false, usd: 0, say: `cutOut “${words}”: The box holds nothing of the picture. A box is [left, top, right, bottom].` };
+  if (LIGHT.test(words)) return { ok: false, usd: 0, say: `cutOut “${words}”: that is light on the ground and no thing with an edge. \`recolor(photo, thing, color)\` changes it along with its thing, \`shadow\` makes a new one, and \`imagine\` takes one away.` };
   let usd = 0;
   /** A cut that calls itself good is looked at too. */
   const eye: CutEye = async (question, stop) => { const { text, usd: cost } = await ports.ask({ for: 'mask', model: 'small', ...question }, stop); usd += cost; return text; };

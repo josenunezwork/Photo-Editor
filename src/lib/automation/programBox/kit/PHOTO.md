@@ -10,13 +10,14 @@ They work outside this program and are remembered: when you write it again, a st
 `stand(thing, {centerX, foot, height})` as tall as that, or `width`; its lowest point lies on y = foot
 `shadow(thing)` the soft shadow of a thing that stands or lies there; add it before the thing · `shadow(thing, {on: 'wall'})` of one that hangs
 `arrange(things, {left, top, right, bottom, columns, gap, same, heights})` in rows in that space, as large as it allows, each row on one line, none touching. `same: true` all equally tall; `heights: [24, 9]` as tall as they really are to each other
-`turn(thing, degrees)` clockwise by any angle: what lay or was held askew stands level
+`turn(thing, degrees, {level: true})` clockwise: what lay or was held askew stands level. Whenever they want it straight, level or upright, also a whole photo: you see an angle only roughly, `level` measures it
 `straight(photo, [top left, top right, bottom right, bottom left], {width, height})` a flat thing (card, book, frame, sheet) by its corners, seen from the front. What lies over it must go before, with imagine
-`recolor(thing, '#2f6b46')` a thing of one color in another, its light and shade stay · `recolor(photo, thing, '#2f6b46')` where it stands in the photo
+`recolor(thing, '#2f6b46')` a thing of one color in another; its light and shade stay, and so do print and metal on it · `recolor(photo, thing, '#2f6b46')` where it stands in the photo; its light and mirror image on the ground change along, so never cut those out
 
 **Which way**
 - Something in a photo goes, comes or changes, or what is behind or below it does: one `imagine`, with `keep` for the goods beside it, but not for a thing that a hand holds.
 - A hand holds the thing and goes: the thing leans just as it was held, and nothing is below it. Never `keep` it. `cutOut` the thing; one `imagine` takes the hand and the thing away and shows a level place to stand on there; read off the small picture how many degrees its foot rises to the right, and lay `turn(thing, degrees)` there with `shadow` and `stand`, as large as it was. A frame on a wall: `imagine` alone, and its words say that it hangs level.
+- A thing alone, also a round one: `cutOut`. `cut` with places read off the small picture is a few pixels off, and a rim of the old ground stays; what `things` gives is rough where a shadow is hard.
 - A thing on an even ground, put together with others, moved or made larger: `cutOut`, a `fill` of that color, `shadow`, `stand`. So it stays the real one.
 - One thing in place of another, or like the one in another photo: `imagine` with `see`.
 - One thing in several colors: `recolor` or one `imagine` for each color, then the whole pictures side by side.

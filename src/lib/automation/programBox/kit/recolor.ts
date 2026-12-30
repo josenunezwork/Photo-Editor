@@ -60,17 +60,25 @@ const carried = ({ cutOff, name }: Named): { readonly name?: string; readonly cu
   ...(cutOff === undefined ? {} : { cutOff }),
 });
 
+/** From this chroma on, in OKLab, a thing has a clear color; and a pixel is wholly the thing's from this share of it on. */
+const COLORED = 0.05, BLENDED = 0.3;
+
 function recolorAlone(thing: Named, color: string): Named {
   const source = checkedPicture(thing);
   const [tr, tg, tb] = readColor(color);
   const [targetL, targetA, targetB] = rgbToOklab(tr, tg, tb);
   const [meanL, meanA, meanB] = meanOklab(source.data);
+  // A thing of a clear color can carry print or metal that has none of it: that is not the thing's color, and stays.
+  const strong = Math.hypot(meanA, meanB), isColored = strong > COLORED;
   const painted = change(source, (r, g, b, alpha) => {
     const [x, y, z] = rgbToOklab(r, g, b);
+    const own = isColored ? Math.min(1, Math.max(0, (y * meanA + z * meanB) / strong / (strong * Math.min(1, x / Math.max(meanL, 0.01))) / BLENDED)) : 1;
+    if (own === 0) return [r, g, b, alpha];
     const light = meanL > 0 && x < meanL ? x * targetL / meanL : meanL < 1 ? targetL + (x - meanL) * (1 - targetL) / (1 - meanL) : targetL;
     const chroma = x > meanL && meanL < 1 ? 1 - (x - meanL) / (1 - meanL) * 0.8 : targetL > 0 ? light / targetL : 0;
     const full = Math.min(1.25, Math.max(0.25, chroma));
-    return [...oklabToRgb(light, targetA * full + (y - meanA) * 0.25, targetB * full + (z - meanB) * 0.25), alpha];
+    const made = oklabToRgb(light, targetA * full + (y - meanA) * 0.25, targetB * full + (z - meanB) * 0.25);
+    return [r + (made[0] - r) * own, g + (made[1] - g) * own, b + (made[2] - b) * own, alpha];
   });
   return { ...painted, left: source.left, top: source.top, ...carried(thing) };
 }
@@ -78,8 +86,8 @@ function recolorAlone(thing: Named, color: string): Named {
 /** How far the light of a thing shines on its ground, as a share of its shorter side, and how much of it is taken: a shadow is a little warm by itself. Stronger than FAINT it is no shine but another thing of that color, except right at the edge; and a ground less even than EVEN has colors of its own. */
 const SHINES = 0.7, FAINT = 0.05, EVEN = 0.012, TAKEN = 0.7, /** Of 255: a pixel of the edge that is covered less still has some of the old color. */ WHOLE = 235;
 const middleOf = (list: number[]): number => list.sort((a, b) => a - b)[list.length >> 1] ?? 0;
-/** A clay mug throws a reddish light on the table around it. Once the mug is green, that light is taken back to the color of the ground; its brightness, and so the shadow, stays. */
-function withoutShine({ data, height, width }: Named, own: Named, left: number, top: number): void {
+/** A clay mug throws a reddish light on the table around it. Once the mug is green, that light, and its mirror image on a table, are as much green as they were red; their brightness, and so the shadow, stays. */
+function shineAgain({ data, height, width }: Named, own: Named, fresh: Named, left: number, top: number): void {
   const reach = Math.max(4, Math.round(Math.min(own.width, own.height) * SHINES)), room = Math.ceil(reach * 1.5), x0 = Math.max(0, left - room), y0 = Math.max(0, top - room), wide = Math.min(width, left + own.width + room) - x0, high = Math.min(height, top + own.height + room) - y0;
   if (wide <= 0 || high <= 0) return;
   const far = new Float32Array(wide * high).fill(Infinity), near = (p: number, q: number, by: number): void => { if (far[q]! + by < far[p]!) far[p] = far[q]! + by; };
@@ -91,14 +99,14 @@ function withoutShine({ data, height, width }: Named, own: Named, left: number, 
   if (ring.length < 40) return;
   // The color of the ground for each part of its brightness: in a shadow both go down together.
   const groundA = middleOf(ring.map(([l, a]) => a / l)), groundB = middleOf(ring.map(([l, , b]) => b / l)), rough = middleOf(ring.map(([l, a, b]) => Math.hypot(a - groundA * l, b - groundB * l)));
-  const [meanL, meanA, meanB] = meanOklab(own.data), toA = meanA - groundA * meanL, toB = meanB - groundB * meanL, long = Math.hypot(toA, toB);
+  const [meanL, meanA, meanB] = meanOklab(own.data), toA = meanA - groundA * meanL, toB = meanB - groundB * meanL, [freshL, freshA, freshB] = meanOklab(fresh.data), byA = freshA - groundA * freshL - toA, byB = freshB - groundB * freshL - toB, long = Math.hypot(toA, toB);
   if (rough > EVEN || long < FAINT) return;
   for (let p = 0; p < far.length; p += 1) {
     if (far[p]! === 0 || far[p]! >= reach) continue;
     const [l, a, b] = labAt(p), much = ((a - groundA * l) * toA + (b - groundB * l) * toB) / long;
     if (much <= 0) continue;
     const rim = Math.max(0, 1 - far[p]! / (reach * 0.03 + 3)), most = FAINT * (1 + rim * 4), takes = much * Math.min(1, Math.max(0, 2 - much / most)) * (TAKEN + (1 - TAKEN) * rim) * Math.min(1, (1 - far[p]! / reach) / 0.6);
-    if (takes > 0.001) data.set(oklabToRgb(l, a - toA / long * takes, b - toB / long * takes), at(p));
+    if (takes > 0.001) data.set(oklabToRgb(l, a + byA / long * takes, b + byB / long * takes), at(p));
   }
 }
 
@@ -121,7 +129,7 @@ function recolorOnPhoto(photo: Named, thing: Named, color: string): Named {
     }
   }
   const made = { width: base.width, height: base.height, left: base.left, top: base.top, data: out };
-  withoutShine(made, own, offsetX, offsetY);
+  shineAgain(made, own, fresh, offsetX, offsetY);
   return { ...made, ...carried(photo) };
 }
 

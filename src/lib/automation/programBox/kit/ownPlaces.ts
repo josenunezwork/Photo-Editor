@@ -8,9 +8,15 @@ import { arrange as arrangeOnCanvas, evenThings, type Thing } from './things';
 
 const atZero = (picture: Picture): Picture => ({ ...checkedPicture(picture), left: 0, top: 0 });
 
-export function cut(picture: Picture, box?: Box, how?: { round?: 'inside' | 'around' }): Picture {
+/** `seen` gives a place as four numbers, `areas` and `measure` as a box: both are taken. */
+export type PlaceIn = Box | readonly [left: number, top: number, right: number, bottom: number];
+const isNumbers = (place: PlaceIn): place is Extract<PlaceIn, readonly unknown[]> => Array.isArray(place);
+const boxOf = (place: PlaceIn): Box => (isNumbers(place) ? { left: place[0], top: place[1], right: place[2], bottom: place[3] } : place);
+
+export function cut(picture: Picture, place?: PlaceIn, how?: { round?: 'inside' | 'around' }): Picture {
   const own = atZero(picture), { height, width } = own;
-  if (box === undefined || box === null) { const out = cutOnCanvas(own, undefined, how); return { ...out, left: out.left + picture.left, top: out.top + picture.top }; }
+  if (place === undefined || place === null) { const out = cutOnCanvas(own, undefined, how); return { ...out, left: out.left + picture.left, top: out.top + picture.top }; }
+  const box = boxOf(place);
   if (![box.left, box.top, box.right, box.bottom].every(Number.isFinite)) throw new Error('cut needs { left, top, right, bottom }, four numbers.');
   if (box.right <= 0 || box.bottom <= 0 || box.left >= width || box.top >= height) throw new Error(`This box lies outside the picture, so nothing would be in it. The picture is ${width.toString()} by ${height.toString()}, and places count from its own upper left corner.`);
   const out = cutOnCanvas(own, box, how);
@@ -29,4 +35,4 @@ export function things(picture: Picture): Thing[] {
   return picture.left || picture.top ? all.map((thing) => withPlace(thing, picture)) : all;
 }
 export const arrange = (picture: Picture, order: readonly Thing[]): Picture => ({ ...arrangeOnCanvas(atZero(picture), order), left: picture.left, top: picture.top });
-export const inset = (picture: Picture, box: Box, how?: Inset): Picture => ({ ...insetOnCanvas(atZero(picture), cut, box, how), left: picture.left, top: picture.top });
+export const inset = (picture: Picture, place: PlaceIn, how?: Inset): Picture => ({ ...insetOnCanvas(atZero(picture), cut, boxOf(place), how), left: picture.left, top: picture.top });
