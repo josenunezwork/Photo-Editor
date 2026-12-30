@@ -12,7 +12,7 @@ import { PROGRAM_BOX_COPY } from '@/ui/canvas/program-box-lazy/programBoxCopy';
 
 import type { PhotoEnd, PhotoJob } from './photoRoad';
 
-const fake = vi.hoisted(() => ({ ends: [] as (((job: { signal: AbortSignal; ready: (what: 'cut') => Promise<boolean> }) => Promise<unknown>))[], jobs: [] as { wish: string }[], shown: [] as string[], can: { ask: true } as object, usd: 0, isMarked: false, beside: null as object | null }));
+const fake = vi.hoisted(() => ({ /** While a result is being laid. */ slow: (): Promise<void> => Promise.resolve(), ends: [] as ((job: PhotoJob) => Promise<unknown>)[], jobs: [] as { wish: string }[], shown: [] as string[], can: { ask: true } as object, usd: 0, isMarked: false, beside: null as object | null }));
 vi.mock('./photoPorts', () => ({ photoToolsCan: () => Promise.resolve({ paint: true, ...fake.can }) }));
 vi.mock('./cutterHere', () => ({ declineLacks: () => undefined, isEngineOff: () => Promise.resolve(false), lacksModel: () => Promise.resolve({ model: true }), provide: async (_lacks: unknown, press: (plan: object) => Promise<unknown>) => await press({ words: 'offer', aboutUsd: 0, mostUsd: 0, gets: '' }) !== null }));
 vi.mock('./photoRoad', () => ({
@@ -28,7 +28,7 @@ vi.mock('@/ui/canvas/program-box-lazy/programBoxDraft', async original => ({ ...
   let over = false;
   const isHere = (): boolean => useEditorStore.getState().document === document, clear = (): void => { fake.shown = fake.shown.filter(one => one !== name); };
   const stop = useEditorStore.subscribe(() => { if (!over && !isHere() && fake.shown.includes(name)) { clear(); onTrouble(PROGRAM_BOX_COPY.changed); } });
-  return Promise.resolve({ document, after: document, show: (shows: boolean) => { clear(); if (over || !shows) return; if (isHere()) fake.shown.push(name); else onTrouble(PROGRAM_BOX_COPY.changed); }, keep: () => (over || !isHere() ? PROGRAM_BOX_COPY.changed : null), drop: () => { over = true; clear(); stop(); } });
+  return fake.slow().then(() => useEditorStore.getState().document !== document ? PROGRAM_BOX_COPY.failed : { document, after: document, show: (shows: boolean) => { clear(); if (over || !shows) return; if (isHere()) fake.shown.push(name); else onTrouble(PROGRAM_BOX_COPY.changed); }, keep: () => (over || !isHere() ? PROGRAM_BOX_COPY.changed : null), drop: () => { over = true; clear(); stop(); } });
 } }));
 
 import { programRoad } from './programRoad';
@@ -52,7 +52,7 @@ const aside = (): (() => void) => {
   return () => { useEditorStore.setState({ document }); };
 };
 beforeEach(() => {
-  Object.assign(fake, { ends: [], jobs: [], shown: [], can: { ask: true }, usd: 0, isMarked: false, beside: { canPaint: true, flat: 'a.png', look: { words: 'A photo.', pictures: [] } } });
+  Object.assign(fake, { slow: () => Promise.resolve(), ends: [], jobs: [], shown: [], can: { ask: true }, usd: 0, isMarked: false, beside: { canPaint: true, flat: 'a.png', look: { words: 'A photo.', pictures: [] } } });
   events.length = 0; resetCutoutFinderPromptForTests();
   useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
   useEditorStore.getState().setDocument({ ...createBlankDocument(8, 6), name: 'a.jpg' });
@@ -145,4 +145,51 @@ it('says of a mark only what is true, and why an added image cannot be used', as
   expect(await why()).toEqual({ cannot: 'This image cannot be used here right now. Leave it out to go on.' });
   fake.can = { ask: false };
   expect(await why()).toEqual({ cannot: 'With an added image this needs the image engine on this Mac, and that is off. Leave the image out to go on.' });
+  fake.can = { ask: false, isCutDeclined: true };
+  expect(await why()).toEqual({ cannot: 'With an added image this needs the cut-out model, and you said Not Now to it. Leave the image out to go on, or open the app again and get the model.' });
+});
+
+it('takes nothing for lost when they turn away while it is being laid', async () => {
+  let back = (): void => undefined;
+  fake.slow = () => { fake.slow = () => Promise.resolve(); back = aside(); return Promise.resolve(); };
+  await begun(says('Warm.', 'one'));
+  await until(() => lines().includes(READY));
+  // And once more in the moment in which it is laid again.
+  const first = back;
+  fake.slow = () => { fake.slow = () => Promise.resolve(); back = aside(); return Promise.resolve(); };
+  first();
+  await until(() => back !== first && lines().includes(READY));
+  back();
+  await until(() => fake.shown.length === 1);
+  expect([lines(), await keep()]).toEqual(['Warm.', null]);
+});
+
+const PICTURE = { kind: 'picture', name: 'a-new.png', width: 1, height: 1, bytes: new Uint8Array(4) }, drawn = says('Dog drawn.', 'dog', { picture: PICTURE, doubts: [{ why: 'Five legs.', box: { left: 0, top: 0, width: 1, height: 1 } }] });
+it('hands over a picture that was paid for when the work is stopped after an answer in words, or its photo is changed or closed', async () => {
+  const stands = async ({ agree, onStands, signal }: Parameters<(typeof fake.ends)[number]>[0]): Promise<unknown> => { fake.usd = 0.07; onStands(drawn); await agree({ words: 'A mend', aboutUsd: 1, mostUsd: 1, gets: '' }); return never({ signal }); }, plans = (): number => events.filter(({ kind }) => kind === 'plans').length, told = (): unknown => { const did = events.filter((one) => one.kind === 'did').at(-1); return did?.kind === 'did' && [did.keeps, did.doubts]; };
+  await begun(says('The lamp is brass.', null), stands);
+  await until(() => dones() === 1);
+  work!.still('Add a dog', 0);
+  await until(() => plans() === 1);
+  work!.stop();
+  await until(() => fake.shown.includes('dog'));
+  // Another state of the same photo while the next price stands there.
+  work!.drop(); events.length = 0;
+  await begun(stands);
+  await until(() => plans() === 1);
+  useEditorStore.setState({ document: { ...useEditorStore.getState().document!, revision: 99 } });
+  work!.agree(1);
+  await until(() => dones() > 0);
+  expect(told()).toEqual([['a-new.png'], [{ why: 'Five legs.' }]]);
+});
+
+it('goes on with a sentence that failed when the one after it is stopped', async () => {
+  await begun(says('Warm.', 'one'), () => Promise.reject(new Error('broken')), never, says('Large.', 'two'));
+  for (const [n, words] of ['Make the lamp larger', 'Try again', 'Now try again'].entries()) {
+    await until(() => dones() === n + 1);
+    work!.still(words, 0);
+    await until(() => fake.jobs.length === n + 2);
+    if (n === 1) work!.stop();
+  }
+  expect(fake.jobs.at(-1)!.wish).toBe('Warmer light\nMake the lamp larger\nNow try again');
 });

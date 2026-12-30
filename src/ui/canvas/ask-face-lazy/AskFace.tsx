@@ -110,7 +110,8 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
     if (words === '' || !sends || run.current) return;
     const said: AskWish = { words, files, pictures: (pictures || sends.needsPictures === true) && sends.pictures.length > 0, ...(added && !files ? { added } : {}) };
     again(); setShowsSent(false); setAbout(files ? null : openId);
-    run.current = road.begin(said, send);
+    // What Keep could not do is no longer so once the result is laid anew.
+    run.current = road.begin(said, (event) => { if (event.kind === 'started') setTrouble(null); send(event); });
   };
   const still = (words: string, agreedUsd = 0) => { if (words.trim() === '' || !run.current || saving !== null) return; const said = words.trim(); again(); run.current.still(said, agreedUsd); };
   const agree = (click: { readonly type: string }) => { if (!plan) return; send({ kind: 'agreed' }); if (plan.offer) run.current?.agree(0, click); else run.current?.agree(plan.mostUsd); };
