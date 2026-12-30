@@ -251,3 +251,14 @@ it('keeps a print by its color, about as somebody sees it, and refuses one that 
   expect([pixel(now, 24, 60), pixel(now, 29, 60)[1]! > pixel(now, 29, 60)[2]! + 20]).toEqual([[30, 58, 138, 255], true]);
   expect(() => kit().recolor(shirt, shirt, '#5B6B3A', { keep: ['#80709a'] })).toThrow(/cannot be told apart/u);
 });
+
+it('gives a pixel that print and cloth share only the share of the cloth in the new color, and takes no gleam away from the print for one', () => {
+  // Stripes of three pixels with half a pixel on both sides; far below them a gleam, which is as much a mixture by its color.
+  const cloth: Rgb = [240, 120, 70], print: Rgb = [250, 238, 226], mixed = (share: number): Rgb => [0, 1, 2].map((c) => Math.round(print[c]! * share + cloth[c]! * (1 - share))) as unknown as Rgb;
+  const scarf = (x: number, y: number): Rgb => (y >= 50 ? mixed(x > 40 && x < 80 && y > 70 && y < 90 ? 0.4 : 0) : mixed([1, 1, 1, 0.5][x % 12] ?? (x % 12 === 11 ? 0.5 : 0)));
+  const photo = painted(200, 160, (x, y) => (x >= 40 && x < 160 && y >= 30 && y < 130 ? [...scarf(x - 40, y - 30), 1] : [250, 250, 250, 1])), thing = painted(120, 100, (x, y) => [...scarf(x, y), 1], { left: 40, top: 30 });
+  const now = kit().recolor(photo, thing, '#2F7F83', { keep: ['#f8ecdf'] }), at = (x: number, y: number): readonly number[] => pixel(now, x + 40, y + 30), teal = at(7, 20);
+  expect([near(at(1, 20), print, 2), near(teal, [47, 127, 131], 14)]).toEqual([true, true]);
+  expect(near(at(3, 20), [0, 1, 2].map((c) => (print[c]! + teal[c]!) / 2), 14)).toBe(true);
+  expect(at(60, 80)[0]! < at(60, 80)[2]! + 10).toBe(true);
+});

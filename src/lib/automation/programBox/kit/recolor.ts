@@ -1,5 +1,5 @@
 /** Recolors a solid-colored thing in OKLab while keeping its shading, either alone or blended into its photo without an edge rim. */
-import { keptParts, partsBack, withoutParts, type RecolorOptions } from './keptParts';
+import { keptParts, partsBack, type RecolorOptions } from './keptParts';
 import { change, checkedPicture, readColor } from './pictures';
 import type { Named } from './setting';
 
@@ -92,12 +92,12 @@ function recolorAlone(thing: Named, color: string): Named {
 const SHINES = 0.7, FAINT = 0.05, EVEN = 0.012, TAKEN = 0.7, /** Of 255: a pixel of the edge that is covered less still has some of the old color. */ WHOLE = 235, /** So many times its own height a mirror image reaches down before nothing of it is left. */ MIRRORED = 1.6;
 const middleOf = (list: number[]): number => list.sort((a, b) => a - b)[list.length >> 1] ?? 0;
 /** A clay mug throws a reddish light on the table around it. Once the mug is green, that light, and its mirror image on a table, are as much green as they were red; their brightness, and so the shadow, stays. */
-function shineAgain({ data, height, width }: Named, own: Named, fresh: Named, left: number, top: number): void {
+function shineAgain({ data, height, width }: Named, own: Named, whole: Named, fresh: Named, left: number, top: number): void {
   // A mirror image on a table is as tall as its thing: so far down the way counts less.
   const reach = Math.max(4, Math.round(Math.min(own.width, own.height) * SHINES)), down = Math.min(1, reach / (own.height * MIRRORED)), room = Math.ceil(reach * 1.5), x0 = Math.max(0, left - room), y0 = Math.max(0, top - room), wide = Math.min(width, left + own.width + room) - x0, high = Math.min(height, top + own.height + Math.ceil(room / down)) - y0;
   if (wide <= 0 || high <= 0) return;
   const far = new Float32Array(wide * high).fill(Infinity), near = (p: number, q: number, by: number): void => { if (far[q]! + by < far[p]!) far[p] = far[q]! + by; };
-  for (let y = 0; y < own.height; y += 1) for (let x = 0; x < own.width; x += 1) { const u = x + left - x0, v = y + top - y0; if (own.data[(y * own.width + x) * 4 + 3]! > WHOLE && u >= 0 && v >= 0 && u < wide && v < high) far[v * wide + u] = 0; }
+  for (let y = 0; y < own.height; y += 1) for (let x = 0; x < own.width; x += 1) { const u = x + left - x0, v = y + top - y0; if (whole.data[(y * own.width + x) * 4 + 3]! > WHOLE && u >= 0 && v >= 0 && u < wide && v < high) far[v * wide + u] = 0; }
   for (let p = 0; p < far.length; p += 1) { if (p % wide) near(p, p - 1, 1); if (p >= wide) { near(p, p - wide, down); if (p % wide) near(p, p - wide - 1, 1.41); if (p % wide < wide - 1) near(p, p - wide + 1, 1.41); } }
   for (let p = far.length - 1; p >= 0; p -= 1) { if (p % wide < wide - 1) near(p, p + 1, 1); if (p < far.length - wide) { near(p, p + wide, 1); if (p % wide) near(p, p + wide - 1, 1.41); if (p % wide < wide - 1) near(p, p + wide + 1, 1.41); } }
   const at = (p: number): number => ((Math.floor(p / wide) + y0) * width + p % wide + x0) * 4, labAt = (p: number): Lab => { const i = at(p); return rgbToOklab(data[i]!, data[i + 1]!, data[i + 2]!); }, ring: Lab[] = [];
@@ -116,7 +116,8 @@ function shineAgain({ data, height, width }: Named, own: Named, fresh: Named, le
   }
 }
 
-function recolorOnPhoto(photo: Named, thing: Named, color: string): Named {
+/** `thing` can be what is left of the `whole` one without its print. */
+function recolorOnPhoto(photo: Named, thing: Named, color: string, whole?: Named): Named {
   const base = checkedPicture(photo), own = checkedPicture(thing);
   const fresh = recolorAlone(thing, color);
   const out = base.data.slice();
@@ -135,7 +136,7 @@ function recolorOnPhoto(photo: Named, thing: Named, color: string): Named {
     }
   }
   const made = { width: base.width, height: base.height, left: base.left, top: base.top, data: out };
-  shineAgain(made, own, fresh, offsetX, offsetY);
+  if (whole) shineAgain(made, own, whole, fresh, offsetX, offsetY);
   return { ...made, ...carried(photo) };
 }
 
@@ -143,7 +144,7 @@ function recolorOnPhoto(photo: Named, thing: Named, color: string): Named {
 export function recolor(thing: Named, color: string, how?: RecolorOptions): Named;
 export function recolor(photo: Named, thing: Named, color: string, how?: RecolorOptions): Named;
 export function recolor(first: Named, second: Named | string, third?: string | RecolorOptions, fourth?: RecolorOptions): Named {
-  if (typeof second === 'string' && typeof third !== 'string') { const parts = keptParts(third ?? {}, checkedPicture(first)); return parts.length ? partsBack(recolorAlone(withoutParts(checkedPicture(first), parts), second), first, parts) : recolorAlone(first, second); }
-  if (typeof third === 'string') { const thing = second as Named, parts = keptParts(fourth ?? {}, checkedPicture(thing)); return parts.length ? partsBack(recolorOnPhoto(first, withoutParts(checkedPicture(thing), parts), third), first, parts) : recolorOnPhoto(first, thing, third); }
+  if (typeof second === 'string' && typeof third !== 'string') { const thing = checkedPicture(first), { parts, rest } = keptParts(third ?? {}, thing); return rest === thing ? recolorAlone(first, second) : partsBack(recolorOnPhoto(first, rest, second), first, parts); }
+  if (typeof third === 'string') { const thing = checkedPicture(second as Named), { parts, rest } = keptParts(fourth ?? {}, thing); return partsBack(recolorOnPhoto(first, rest === thing ? second as Named : rest, third, thing), first, parts); }
   throw new Error("recolor takes (thing, '#rrggbb') or (photo, thing, '#rrggbb'), and then {keep: [what stays]}.");
 }
