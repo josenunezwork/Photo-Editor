@@ -8,6 +8,7 @@ import { NoAnswer, NotSent, type Box, type ModelAsk, type Pixels } from '@/lib/a
 import { lookAgain } from '@/lib/automation/askLook/again';
 import type { Doubt, Finished, Looked } from '@/lib/automation/askLook/look';
 import { pairOf } from '@/lib/automation/askLook/pairs';
+import { inPhoto } from '@/lib/automation/askLook/partOf';
 import { signsOf as measuredIn } from '@/lib/automation/askLook/signs';
 import { breakerFor } from '@/lib/automation/crafts/providerBreaker';
 import type { Look } from '@/lib/automation/program/programLook';
@@ -54,7 +55,9 @@ export interface RoadEnd extends WrittenProgram { /** Of each finished picture t
 
 /** Programs the small model writes before the large one is asked. */
 const BY_THE_SMALL = 2;
-const isIn = ({ at }: Step, { place }: Doubt): boolean => Boolean(at && place && at.left < place.box.right && place.box.left < at.right && at.top < place.box.bottom && place.box.top < at.bottom);
+const isIn = ({ at }: Step, { place }: Doubt): boolean => { const box = place?.was ?? place?.box; return Boolean(at && box && at.left < box.right && box.left < at.right && at.top < box.bottom && box.top < at.bottom); };
+/** After a crop a place of the picture is another one in the photo, and the steps know only that. */
+const withPlaces = (looked: Looked, { part }: Finished): Looked => (part ? { ...looked, doubts: looked.doubts && looked.doubts.map((doubt) => (doubt.place ? { ...doubt, place: { ...doubt.place, was: inPhoto(doubt.place.box, part) } } : doubt)) } : looked);
 /** What is not what they asked for weighs more than a bad place in it. */
 const WHOLE = 2;
 /** Close pictures of faults that go to the writer. */
@@ -184,7 +187,7 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
         if (glanced && !told.length && !judged.length && !finished.some(({ before, now }) => measuredIn(before, now).length)) { isPlain = gear === 'never'; return glanced; }
         const photos = await Promise.all(files.map(photo)), given = photos.filter((one) => one !== null), found = given.length === 1 && !namesAPlace(wish) ? thingsOf(memory, files[photos.findIndex((one) => one !== null)]!, given[0]!) : null, seen = await Promise.all(finished.map(async (one) => {
           // A layer lies on the photo, and only the picture of both was looked at: there is nothing to put back.
-          const own = outcome.results.find((result) => result.kind === 'picture' && !result.packed && !result.laid?.length && result.name === one.name), { looked, now } = await eyes.over({ wish, one, known: [one.known, ...told.filter((sign) => sign.includes(one.name))].filter(Boolean).join('\n'), pictures: finished.length, given, canMend: own !== undefined, ...(found?.things.length ? { found } : {}) }, look, decide, signal), small = tooSmall(one.now, given, wish), signs = [...(small ? [small] : []), ...standingIn(outcome.printed, one.name)].map((why) => ({ place: null, why }));
+          const own = outcome.results.find((result) => result.kind === 'picture' && !result.packed && !result.laid?.length && result.name === one.name), { looked, now } = await eyes.over({ wish, one, known: [one.known, ...told.filter((sign) => sign.includes(one.name))].filter(Boolean).join('\n'), pictures: finished.length, given, canMend: own !== undefined, ...(found?.things.length ? { found } : {}) }, look, decide, signal).then((over) => ({ ...over, looked: withPlaces(over.looked, one) })), small = tooSmall(one.now, given, wish), signs = [...(small ? [small] : []), ...standingIn(outcome.printed, one.name)].map((why) => ({ place: null, why }));
           return { finished: now ? { ...one, now } : one, own: now && own ? own : null, looked: signs.length ? { ...looked, doubts: [...signs, ...looked.doubts ?? []] } : looked };
         })), isMended = seen.some(({ own }) => own), result: ProgramBoxOutcome = isMended ? { ...outcome, results: outcome.results.map((one) => { const now = seen.find(({ own }) => own === one)?.finished.now.data; return now ? { ...one, bytes: new Uint8Array(now.buffer, now.byteOffset, now.byteLength) } : one; }) } : outcome, mine = { program, outcome: result, ran: outcome, number, filled, looks: seen.map(({ looked }) => looked) };
         if (isMended) onMended?.(outcome, result);

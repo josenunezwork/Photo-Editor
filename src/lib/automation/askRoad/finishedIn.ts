@@ -1,6 +1,7 @@
 /** The finished pictures of a program, each beside the given photo it still is: what the one who looks at them is handed. */
 import type { Pixels } from '@/lib/automation/askChain/types';
 import type { Finished } from '@/lib/automation/askLook/look';
+import { partAsGiven, partOf, type PartOf } from '@/lib/automation/askLook/partOf';
 import { turnedFrom } from '@/lib/automation/askLook/turned';
 import { sheetOf, smaller } from '@/lib/automation/programBox/kit/sheet';
 import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
@@ -15,6 +16,8 @@ export const MOST_LOOKED_AT = 6;
 const ON_SHEET = 12, EDGE = 320;
 /** Of a photo that was changed, so much is still as it was, within so many of 255. */
 const LEAST_LEFT = 0.15, SAME = 10, EACH = 7;
+/** A crop is held against the photo when light and dark lie so far alike in both: with a price on it and a cushion in another color they still do. */
+const SAME_PART = 0.88;
 /** From here on one sees that a whole photo got lighter or darker. */
 const MOVED = 5;
 
@@ -54,7 +57,7 @@ export const standingIn = (printed: string, name: string): string[] => signsOf(p
 
 type Shown = Extract<ProgramBoxOutcome['results'][number], { kind: 'picture' }>;
 /** What a finished picture is held against, for the eyes. `before`: which of the given photos it comes from. */
-export interface Compared { readonly before: number | null; readonly given: Pixels | null; readonly known: string; readonly turned?: string }
+export interface Compared { readonly before: number | null; readonly given: Pixels | null; readonly known: string; readonly turned?: string; /** Cropped from the only photo. */ readonly part?: PartOf }
 /** The arithmetic of it: seconds on large photos, so the app has it done away from the window (overLook.ts). */
 export function compared(pictures: readonly Pick<Shown, 'bytes' | 'height' | 'laid' | 'name' | 'width'>[], given: readonly Pixels[], lists: string): Compared[] {
   const sheet = given.length ? sheetOf(given.slice(0, ON_SHEET).map((one) => smaller({ ...one, left: 0, top: 0 }, EDGE)), EDGE) : null;
@@ -62,13 +65,15 @@ export function compared(pictures: readonly Pick<Shown, 'bytes' | 'height' | 'la
     const now: Pixels = { width, height, data: new Uint8ClampedArray(bytes.buffer as ArrayBuffer, bytes.byteOffset, bytes.byteLength) }, [best] = given.map((was) => ({ was, share: leftOf(was, now) })).sort((a, b) => b.share - a.share);
     // The only photo in its own size, and nothing laid on it: it is that photo, however much its light has moved.
     const isIt = best !== undefined && given.length === 1 && best.was.width === width && best.was.height === height && !laid?.length, turn = laid?.length ? undefined : given.flatMap((was) => { const words = turnedFrom(was, now); return words ? [{ was, words }] : []; })[0], before = turn?.was ?? (best && (isIt || best.share >= LEAST_LEFT) ? best.was : null);
-    const drift = before && !turn ? lightSaid(name, before, now) : '';
-    return { before: before && given.indexOf(before), given: before && given.length === 1 ? null : sheet, known: [lists && `Their lists:\n${lists}`, drift, shadowSaid(name, turn ? null : before, now)].filter(Boolean).join('\n\n'), ...(turn ? { turned: turn.words } : {}) };
+    // Cropped after it was changed: without the same part as it was given nobody sees what a step before the crop did there.
+    const found = before === null && given.length === 1 ? partOf(given[0]!, now) : null, part = found && found.alike >= SAME_PART ? found : null, was = part ? partAsGiven(given[0]!, part, now) : before;
+    const drift = was && !turn ? lightSaid(name, was, now) : '';
+    return { before: before && given.indexOf(before), given: before && given.length === 1 ? null : sheet, known: [lists && `Their lists:\n${lists}`, drift, shadowSaid(name, turn ? null : was, now)].filter(Boolean).join('\n\n'), ...(part ? { part } : {}), ...(turn ? { turned: turn.words } : {}) };
   });
 }
 export type Compare = (...all: Parameters<typeof compared>) => Promise<Compared[]>;
 export async function finishedIn({ results }: ProgramBoxOutcome, files: readonly string[], photo: (name: string) => Promise<Pixels | null>, lists: string, compare: Compare = (...all) => Promise.resolve(compared(...all))): Promise<Finished[]> {
   const given = (await Promise.all(files.map(photo))).filter((one) => one !== null), pictures = results.flatMap((one) => (one.kind === 'picture' && !one.packed ? [one] : [])).slice(0, MOST_LOOKED_AT);
   if (!pictures.length) return [];
-  return (await compare(pictures, given, lists)).map(({ before, ...more }, n) => { const { bytes, height, laid, name, width } = pictures[n]!; return { ...more, name, now: { width, height, data: new Uint8ClampedArray(bytes.buffer as ArrayBuffer, bytes.byteOffset, bytes.byteLength) }, before: before === null ? null : given[before]!, ...(laid ? { laid } : {}) }; });
+  return (await compare(pictures, given, lists)).map(({ before, ...more }, n) => { const { bytes, height, laid, name, width } = pictures[n]!; return { ...more, name, now: { width, height, data: new Uint8ClampedArray(bytes.buffer as ArrayBuffer, bytes.byteOffset, bytes.byteLength) }, before: before !== null ? given[before]! : more.part ? partAsGiven(given[0]!, more.part, pictures[n]!) : null, ...(laid ? { laid } : {}) }; });
 }
