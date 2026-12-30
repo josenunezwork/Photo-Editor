@@ -7,6 +7,8 @@ const view = (level: number) => ({ width: 1, height: 1, data: new Uint8ClampedAr
 it('reads a call with its program out of an answer, and leaves what is none as words', () => {
   expect(blocksIn('I take the lid.\n{"tool": "run", "look": [{"of": "a {b} \\" c"}]}\n```js\nconst a = {b: 1};\nkeep("x", a);\n```', 'n')).toEqual([{ type: 'text', text: 'I take the lid.' }, { type: 'tool_use', id: 'n', name: 'run', input: { look: [{ of: 'a {b} " c' }], program: 'const a = {b: 1};\nkeep("x", a);' } }]);
   expect(blocksIn('{"tool": "finish", "pictures": [', 'n')).toEqual([{ type: 'text', text: '{"tool": "finish", "pictures": [' }]);
+  expect(blocksIn('I trace it.\n```json\n{"tool": "run"}\n```\n```js\nkeep("x", a);\n```', 'n')).toEqual([{ type: 'text', text: 'I trace it.' }, { type: 'tool_use', id: 'n', name: 'run', input: { program: 'keep("x", a);' } }]);
+  expect(blocksIn('{"tool": "run"}\n```\nkeep("x", a);\n```', 'n')).toEqual([{ type: 'tool_use', id: 'n', name: 'run', input: { program: 'keep("x", a);' } }]);
   expect(blocksIn('Done.', 'n')).toEqual([{ type: 'text', text: 'Done.' }]);
 });
 it('always shows the given photo and the newest views, never more than the door takes', async () => {

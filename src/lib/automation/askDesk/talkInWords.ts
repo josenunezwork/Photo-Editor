@@ -28,6 +28,7 @@ or {"tool": "ask", "question": "one question"}`;
 export const FIRST_WORDS = '## What is asked';
 
 const CALL = /\{\s*"tool"\s*:/u, /** One that stands on a line of its own: in the middle of a sentence it is only spoken of. */ OWN_LINE = /^[ \t`]*(?=\{[^\n]*?"tool"\s*:)/mu;
+const OWN_BLOCK = /```(?:json)?\s*$/u;
 /** The first call in an answer, as if it had come as one; what cannot be read stays words, and the desk asks again. */
 export function blocksIn(text: string, id: string): readonly Block[] {
   const own = OWN_LINE.exec(text), from = own ? own.index + own[0].length : CALL.exec(text)?.index;
@@ -42,8 +43,9 @@ export function blocksIn(text: string, id: string): readonly Block[] {
   try {
     const said: unknown = JSON.parse(call);
     if (!isRecord(said) || typeof said.tool !== 'string') return [{ type: 'text', text }];
-    const { tool, ...input } = said, program = /```(?:js|javascript)?\s*\n([^]*?)(?:\n```|$)/u.exec(text.slice(end + 1))?.[1];
-    return [...(text.slice(0, from).trim() ? [{ type: 'text', text: text.slice(0, from).trim() }] : []), { type: 'tool_use', id, name: tool, input: tool === 'run' && program !== undefined ? { ...input, program } : input }];
+    // A call in a block of its own: the fence that closes it is not the beginning of the program.
+    const { tool, ...input } = said, before = text.slice(0, from), words = before.replace(OWN_BLOCK, '').trim(), after = text.slice(end + 1), rest = OWN_BLOCK.test(before) ? after.replace(/^\s*```/u, '') : after, program = /```(?:js|javascript)?\s*\n([^]*?)(?:\n```|$)/u.exec(rest)?.[1];
+    return [...(words ? [{ type: 'text' as const, text: words }] : []), { type: 'tool_use', id, name: tool, input: tool === 'run' && program !== undefined ? { ...input, program } : input }];
   } catch { return [{ type: 'text', text }]; }
 }
 
