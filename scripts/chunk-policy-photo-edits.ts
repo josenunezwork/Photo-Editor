@@ -808,6 +808,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/imagine/takeOver.ts',
     'src/lib/automation/imagine/tone.ts',
     'src/lib/automation/programBox/kit/clear.ts',
+    'src/lib/automation/programBox/kit/clearKept.ts',
     'src/lib/automation/programBox/kit/contact.ts',
     'src/lib/automation/programBox/kit/enlarge.ts',
     'src/lib/automation/programBox/kit/newGround.ts',
