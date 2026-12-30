@@ -58,7 +58,7 @@ async function begun(files: readonly File[] | null, pictures = true): Promise<st
   const road = programRoad({} as never), sends = await road.sends(files, new AbortController().signal) as AskSends, wish = { words: 'Take the hand away', files, pictures };
   work?.drop();
   work = road.begin(wish, send);
-  return `${sends.short}\n${sends.full(pictures)}\n${sends.text(wish)}`;
+  return `${sends.short(pictures)}\n${sends.full(pictures)}\n${sends.text(wish)}`;
 }
 
 beforeEach(() => {
@@ -469,7 +469,7 @@ it('shows nothing of a bad filling either when the person says no to the picture
 it('takes an image they added beside the open photo: the card names both, a program reads both, and the result lies on the photo', async () => {
   const print = "const photo = await readPicture('a.jpg'), logo = await readPicture('b.jpg'), doc = newFile({width: 80, height: 60}); doc.add(photo, {name: 'Photo'}); doc.add(resize(logo, {width: 20}), {name: 'Logo', left: 30, top: 20}); savePicture(doc.draw(), 'a-new.png'); answer({say: 'The logo is on the cup.'});", added = file('b.jpg');
   Object.assign(fake, { says: [print, 'KEEP', 'KEEP'] });
-  const road = programRoad({} as never), wish = { words: 'Put this logo on the cup', files: null, pictures: true, added }, sends = await road.sends(null, new AbortController().signal, added) as AskSends, card = `${sends.short}\n${sends.full(true)}`;
+  const road = programRoad({} as never), wish = { words: 'Put this logo on the cup', files: null, pictures: true, added }, sends = await road.sends(null, new AbortController().signal, added) as AskSends, card = `${sends.short(true)}\n${sends.full(true)}`;
   expect([sends.pictures.length, sends.needsPictures, /gets your words and small pictures/u.test(card), card.includes('the name and size of the image you added'), card.includes('One of the two is so small that its picture is all of it.')]).toEqual([2, true, true, true, true]);
   expect(sends.text(wish)).toMatch(/They added an image to it[\s\S]*b\.jpg: photo, picture 2 beside this text/u);
   work = road.begin(wish, send);
@@ -498,6 +498,8 @@ it('does what is hard step by step over the same door: the card names the most o
   const steps = asked.filter(({ words }) => words.startsWith('## What is asked'));
   expect([steps.length, steps[0]!.words.includes('Take the hand away'), steps[1]!.words.includes('result'), fake.sent.length, paint.mock.calls.length]).toEqual([2, true, true, 0, 0]);
   expect([of('did')[0]!.keeps, of('did')[0]!.lines.join(' ').includes('The hand is gone.')]).toEqual([['a.jpg'], true]);
+  // The text shown before is the one that goes.
+  expect(told).toContain(steps[0]!.page);
   // Nobody hears of what the desk keeps for itself as if it were a file of theirs.
   expect(JSON.stringify(events)).not.toContain('~kept');
 });

@@ -16,7 +16,7 @@ const fake = vi.hoisted(() => ({ /** While a result is being laid. */ slow: (): 
 vi.mock('./photoPorts', () => ({ photoToolsCan: () => Promise.resolve({ paint: true, ...fake.can }) }));
 vi.mock('./cutterHere', () => ({ declineLacks: () => undefined, isEngineOff: () => Promise.resolve(false), lacksModel: () => Promise.resolve({ model: true }), provide: async (_lacks: unknown, press: (plan: object) => Promise<unknown>) => await press({ words: 'offer', aboutUsd: 0, mostUsd: 0, gets: '' }) !== null }));
 vi.mock('./photoRoad', () => ({
-  LOOKER: 'Claude', MOST_EDGE: 1, photoSends: () => 'Claude looks at it close up.', photoPage: (page: string) => page, photoWay: () => Promise.resolve(fake.beside), photoDesk: () => ({ memory: { paid: { usd: fake.usd, refusal: null } }, photo: () => Promise.resolve(null) }),
+  LOOKER: 'Claude', MOST_EDGE: 1, deskTextOf: () => Promise.resolve(() => null), photoSends: () => 'Claude looks at it close up.', photoPage: (page: string) => page, photoWay: () => Promise.resolve(fake.beside), photoDesk: () => ({ memory: { paid: { usd: fake.usd, refusal: null } }, photo: () => Promise.resolve(null) }),
   takePhotoRoad: (job: PhotoJob) => { fake.jobs.push(job); return fake.ends.shift()!(job); },
 }));
 vi.mock('@/lib/automation/program/programBoxPort', () => ({ programBoxPort: () => ({}) }));

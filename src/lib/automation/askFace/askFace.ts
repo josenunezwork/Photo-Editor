@@ -10,7 +10,7 @@ export interface AskWish { readonly words: string; readonly files: readonly File
 /** What leaves with the first press, said before it. */
 export interface AskSends {
   /** One short sentence: who gets what. */
-  readonly short: string;
+  readonly short: (pictures: boolean) => string;
   /** Whether it goes by the person's plan or is paid by their key, and what it then costs. */
   readonly pays?: string;
   /** All of it, in words. */
@@ -68,7 +68,7 @@ export interface AskRoad {
 }
 
 /** Work that began with the press in the Ask panel's box, which had said beforehand who gets what. The bar takes it over as it is. */
-export interface AskBegun { readonly words: string; readonly files: readonly File[] | null; readonly run: AskRoadRun; /** Everything the work has said so far, then all that follows. */ readonly hears: (send: (event: AskFaceEvent) => void) => void }
+export interface AskBegun { readonly words: string; readonly files: readonly File[] | null; readonly run: AskRoadRun; /** As in `AskSends`. */ readonly pays?: string; /** Everything the work has said so far, then all that follows. */ readonly hears: (send: (event: AskFaceEvent) => void) => void }
 
 export interface AskRoadRun {
   /** In the click under a plan. */
