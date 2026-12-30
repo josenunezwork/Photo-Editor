@@ -4,7 +4,7 @@ import { deltaE2000Lab, encodeLinear, median, SRGB8_TO_LINEAR as LINEAR, srgb8To
 import { boxBlurExtrapolated } from '@/lib/pixelOps/scalarFieldFilter';
 import { freeLogo, type LogoGround } from './logoGround';
 import { checkedPicture, cut, inkBox, inRange, resize, type Picture } from './pictures';
-import { SEEN_EDGE } from './photoTools';
+import { SEEN_EDGE } from '@/lib/automation/programBox/seenWords';
 import { edgeLine, edgePair, type Edges } from './edgeLine';
 import { freeCloth } from './freeCloth';
 import { meet, type Corner, type Segment } from './straight';

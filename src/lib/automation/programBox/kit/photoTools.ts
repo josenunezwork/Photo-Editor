@@ -2,6 +2,7 @@
  * The commands that work outside of the box: `cutOut`, `imagine`, and `clear` where the ground is not even. A program asks, the app does it and remembers it
  * (askRoad/passes.ts). In a first pass the app may answer with a stand-in; a program cannot tell, and need not.
  */
+import { SEEN_EDGE } from '@/lib/automation/programBox/seenWords';
 import { clear as clearEven, clearDrawn, NO_WAY } from './clear';
 import { clearCover } from './clearMask';
 import { laidIn, Mask, type WrongPlace } from './maskOf';
@@ -33,8 +34,6 @@ export type AskTool = (question: ToolQuestion, own: Uint8ClampedArray<ArrayBuffe
 /** A picture of a thing, cut out along its own edge. */
 export interface CutThing extends Picture { readonly name: string; readonly foot: number; readonly cutOff: readonly string[] }
 
-/** The longest side of a photo as its writer sees it. */
-export const SEEN_EDGE = 640;
 const MOST_WORDS = 1500, MOST_SEE = 4, MOST_KEEP = 12, MOST_BOXES = 60;
 /** `clear` needs a little room; `areas` also finds specks. */
 const LEAST_ROOM = 10;
