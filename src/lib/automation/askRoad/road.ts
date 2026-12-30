@@ -4,8 +4,9 @@
  * (program/writeProgram.ts); here stands who is asked, and when nobody needs to be.
  */
 import { view } from '@/lib/automation/askChain/shown';
-import type { Box, Pixels } from '@/lib/automation/askChain/types';
+import { NoAnswer, type Box, type ModelAsk, type Pixels } from '@/lib/automation/askChain/types';
 import { lookAt, type Finished, type Looked } from '@/lib/automation/askLook/look';
+import { pairOf } from '@/lib/automation/askLook/pairs';
 import type { Look } from '@/lib/automation/program/programLook';
 import { keptIn, PROGRAMS_AFTER_A_LOOK, type ProgramTask, type SeenPicture } from '@/lib/automation/program/programTask';
 import { writeProgram, WriterError, type WishJob, type WrittenProgram } from '@/lib/automation/program/writeProgram';
@@ -43,15 +44,8 @@ const BY_THE_SMALL = 2;
 const WHOLE = 2;
 /** Close pictures of faults that go to the writer. */
 const MOST_SHOWN = 4;
-/** What a look asks besides, when things were moved, drawn or lettered. */
-const ALSO = [
-  '- a thing that floats, leans or sinks in where it should stand level on something, or whose shadow does not touch it',
-  '- things whose sizes cannot be true beside each other, or that are lost in the room they have',
-  '- lettering no shop would print: other words than they asked for, misspelled, cut off, too small to read, or lying on something',
-  '- a thing that should have stayed exactly as it is and was drawn anew: another form, other parts, other lettering',
-];
 
-const faultsOf = (looks: readonly Looked[]): number => looks.reduce((all, { doubts }) => all + (doubts ?? []).reduce((sum, { place }) => sum + (place ? 1 : WHOLE), 0), 0);
+const faultsOf = (looks: readonly Looked[]): number => looks.reduce((all, { doubts }) => all + (doubts ?? []).reduce((sum, { isMissed, place }) => sum + (place && !isMissed ? 1 : WHOLE), 0), 0);
 const said = ({ bottom, left, right, top }: Box): string => `[${[left, top, right, bottom].map(Math.round).join(', ')}]`;
 
 /** At most so many at once: the model on this Mac takes much memory, and a provider sends too many back. */
@@ -67,7 +61,7 @@ const inLanes = ({ ask, cutout, paint }: ToolPorts): ToolPorts => ({ cutout: lan
 
 /** What its writer reads and sees of a result that would be sent back. */
 async function sentBack(seen: readonly { readonly finished: Finished; readonly looked: Looked }[], memory: Memory, jpeg: RoadJob['jpeg']): Promise<Look> {
-  const bad = seen.filter(({ looked }) => looked.doubts?.length), close = bad.flatMap(({ looked: { doubts, name } }) => doubts!.flatMap(({ place, why }) => (place ? [{ pixels: place.picture, shows: `${name} close, inside ${said(place.box)}: ${why}` }] : []))).slice(0, MOST_SHOWN);
+  const bad = seen.filter(({ looked }) => looked.doubts?.length), close = bad.flatMap(({ looked: { doubts, name } }) => doubts!.flatMap(({ place, why }) => (place ? [{ pixels: pairOf(place), shows: `${name} close, inside ${said(place.box)}: ${why}` }] : []))).slice(0, MOST_SHOWN);
   const shown = [...bad.slice(0, 2).map(({ finished: { name, now } }) => ({ pixels: view(now, '').pixels, shows: `${name}, the whole of it` })), ...close];
   return {
     words: [
@@ -81,9 +75,11 @@ async function sentBack(seen: readonly { readonly finished: Finished; readonly l
 }
 
 export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
-  const { files, glance, jpeg, lists, look, memory = newMemory(), onStage, page, photo, pictures, signal, task, wish, write } = job, ports = inLanes(job.ports);
+  const { files, glance, jpeg, lists, look: gear, memory = newMemory(), onStage, page, photo, pictures, signal, task, wish, write } = job, ports = inLanes(job.ports);
   const judged: (Omit<RoadEnd, 'doubts' | 'memory'>)[] = [];
   let program = '', written = 0, mends = 0, usesTools = false, isPlain = false, last: (typeof judged)[number] | null = null, early: string | null = null, standsBy = false;
+  /** Without an answer nobody has looked: that is told, and the result is not lost with it. */
+  const look = async (question: Omit<ModelAsk, 'model'>): Promise<string> => { try { return (await ports.ask({ ...question, model: 'small' }, signal)).text; } catch (error) { if (error instanceof NoAnswer && !signal.aborted) return ''; throw error; } };
   const best = (): RoadEnd => ({ ...[...judged].reverse().sort((one, two) => faultsOf(one.looks) - faultsOf(two.looks))[0]!, doubts: [], memory });
   let end: WrittenProgram;
   try {
@@ -98,9 +94,9 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
       lookAt: async (outcome) => {
         // A picture is looked at close, whether or not a photo tool had a hand in it. Many of them are the work of one simple rule: a glance at a sheet.
         const count = outcome.results.filter(({ kind }) => kind === 'picture').length;
-        if (outcome.answer?.did !== 'done' || count === 0 || (!usesTools && count > MOST_LOOKED_AT)) { const seen = await glance(outcome); isPlain = outcome.answer !== null && look === 'never' && !signsOf(seen.words).length; return seen; }
+        if (outcome.answer?.did !== 'done' || count === 0 || (!usesTools && count > MOST_LOOKED_AT)) { const seen = await glance(outcome); isPlain = outcome.answer !== null && gear === 'never' && !signsOf(seen.words).length; return seen; }
         const finished = await finishedIn(outcome, files, photo, lists), given = (await Promise.all(files.map(photo))).filter((one) => one !== null), seen = await Promise.all(finished.map(async (one) => {
-          const looked = await lookAt(wish, one, async (question) => (await ports.ask({ ...question, model: 'small' }, signal)).text, ALSO), small = tooSmall(one.now, given, wish);
+          const looked = await lookAt(wish, one, look), small = tooSmall(one.now, given, wish);
           return { finished: one, looked: small ? { ...looked, doubts: [{ place: null, why: small }, ...looked.doubts ?? []] } : looked };
         }));
         last = { program, outcome, looks: seen.map(({ looked }) => looked) };
@@ -120,7 +116,7 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
     });
   } catch (error) {
     // What was good is not lost with a mend that failed.
-    if (!judged.length || signal.aborted || !(error instanceof ProgramBoxError || error instanceof WriterError)) throw error;
+    if (!judged.length || signal.aborted || !(error instanceof ProgramBoxError || error instanceof WriterError || error instanceof NoAnswer)) throw error;
     return best();
   }
   return judged.some(({ outcome }) => outcome === end.outcome) ? best() : { ...end, looks: [], memory };

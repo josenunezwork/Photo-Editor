@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import jpeg from 'jpeg-js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { PaintAsk, Pixels } from '@/lib/automation/askChain/types';
+import { ASKED_FOR, type PaintAsk, type Pixels } from '@/lib/automation/askChain/types';
 import { packedHole, paintKey } from '@/lib/automation/generalImage/chainClient';
 import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
@@ -82,6 +82,12 @@ it('asks the one command, with the pictures, without a key, and gives its answer
     expect(started).toContain('"--model","claude-sonnet-5-6"');
     expect(started).not.toContain(secret);
   } finally { vi.unstubAllEnvs(); }
+});
+
+it('takes every kind of question the app asks', async () => {
+  await start({ claude: await command(`console.log(${JSON.stringify(result())});`) });
+  for (const what of ASKED_FOR) expect([what, (await said(call('ask', question({ for: what })))).status]).toEqual([what, 200]);
+  expect((await said(call('ask', question({ for: 'anything' })))).status).toBe(400);
 });
 
 it('refuses another model, a large picture and too many, and starts nothing', async () => {

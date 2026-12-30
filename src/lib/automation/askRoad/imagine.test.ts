@@ -12,7 +12,7 @@ const GREEN: Rgb = [60, 140, 70], SKIN: Rgb = [220, 170, 140], JAR: Rgb = [40, 4
 function scene(width: number, height: number, things: readonly (readonly [Box, Rgb])[]): Pixels {
   const out = blank(width, height);
   for (let p = 0; p < width * height; p += 1) {
-    const x = p % width, y = (p - x) / width, on = things.findLast(([{ bottom, left, right, top }]) => x >= left && x < right && y >= top && y < bottom)?.[1], grain = Math.sin(x * 0.7) * 9 + Math.sin(y * 0.9 + x * 0.2) * 9;
+    const x = p % width, y = (p - x) / width, on = [...things].reverse().find(([{ bottom, left, right, top }]) => x >= left && x < right && y >= top && y < bottom)?.[1], grain = Math.sin(x * 0.7) * 9 + Math.sin(y * 0.9 + x * 0.2) * 9;
     out.data.set([...(on ?? GREEN).map((one) => one + grain), 255], p * 4);
   }
   return out;

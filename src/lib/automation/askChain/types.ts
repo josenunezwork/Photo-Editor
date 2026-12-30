@@ -96,7 +96,9 @@ export type Crossed<T> = { readonly ok: true; readonly value: T; readonly say?: 
 export const refused = (joint: string, say: string): Refused => ({ ok: false, joint, say });
 export const crossed = <T>(value: T, say?: string): Crossed<T> => ({ ok: true, value, ...(say ? { say } : {}) });
 
-export type AskFor = 'steer' | 'mask' | 'changes' | 'result' | 'hunt';
+/** What a question is about. The engine takes these and no others (chainService.ts). */
+export const ASKED_FOR = ['steer', 'mask', 'changes', 'result', 'hunt'] as const;
+export type AskFor = (typeof ASKED_FOR)[number];
 export interface ModelAsk { readonly for: AskFor; readonly model: 'small' | 'large'; readonly page: string; readonly words: string; readonly pictures: readonly Pixels[] }
 export interface ModelAnswer { readonly text: string; readonly usd: number; readonly ms: number }
 

@@ -9,7 +9,7 @@ import { lstat, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { PART_SHAPES } from '@/lib/automation/askChain/part';
-import { NoAnswer, type PaintAsk, type Pixels } from '@/lib/automation/askChain/types';
+import { ASKED_FOR, NoAnswer, type PaintAsk, type Pixels } from '@/lib/automation/askChain/types';
 import { GENERAL_IMAGE_APPROVED_REFERENCE_LIMITS } from '@/lib/automation/generalImage/approvedReferences';
 import { paintKey, unpackedHole } from '@/lib/automation/generalImage/chainClient';
 import type { GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
@@ -96,7 +96,7 @@ function questionIn(value: unknown): Question | string {
   if (!isExactDataRecord(value) || !Array.isArray(value.pictures)) return 'This is no question.';
   const { for: what, model, page, pictures, words } = value;
   if (typeof model !== 'string' || !Object.hasOwn(MODELS, model)) return 'Only the small and the large model can be asked.';
-  if (typeof what !== 'string' || !['steer', 'mask', 'result'].includes(what) || !isText(page, MOST_PAGE) || !isText(words, MOST_WORDS)) return 'This is no question.';
+  if (typeof what !== 'string' || !(ASKED_FOR as readonly string[]).includes(what) || !isText(page, MOST_PAGE) || !isText(words, MOST_WORDS)) return 'This is no question.';
   if (pictures.length > MOST_PICTURES) return `At most ${MOST_PICTURES.toString()} pictures go with a question.`;
   const jpegs: string[] = [];
   for (const one of pictures as unknown[]) {

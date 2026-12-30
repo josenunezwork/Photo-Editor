@@ -7,6 +7,7 @@ import { join } from 'node:path';
 
 import { doneNote, doubtsOf, type DoneNote, type MadeFile } from '@/lib/automation/askLook/done';
 import { lookAt, type Looked } from '@/lib/automation/askLook/look';
+import { pairOf } from '@/lib/automation/askLook/pairs';
 import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import { sourcesOf } from '@/lib/automation/programBox/manyNames';
 
@@ -48,7 +49,7 @@ export async function secondLook({ anew, asker, desk, env, first, given, opened,
   let best = await seeAll(first), madeAnew = false;
   // Where nobody could look there is nothing to tell its writer.
   if (best.looks.some(({ doubts }) => doubts?.length)) {
-    const place = best.looks.flatMap(({ doubts }) => doubts ?? []).find((one) => one.place)?.place, pair = place?.picture, second = await anew(sayAgain(best.looks), pair ? { width: pair.width, height: pair.height, left: 0, top: 0, data: new Uint8ClampedArray(pair.data) } : null);
+    const place = best.looks.flatMap(({ doubts }) => doubts ?? []).find((one) => one.place)?.place, pair = place && pairOf(place), second = await anew(sayAgain(best.looks), pair ? { width: pair.width, height: pair.height, left: 0, top: 0, data: new Uint8ClampedArray(pair.data) } : null);
     // Refused or asked instead: what it made first is more use to the person, with the doubt beside it.
     if (second?.answer?.did === 'done' && picturesIn(second) >= picturesIn(first)) { const now = await seeAll(second); if (now.inDoubt < best.inDoubt) { best = now; madeAnew = true; } }
   }

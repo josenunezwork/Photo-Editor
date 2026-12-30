@@ -1,34 +1,49 @@
-/** Somebody who did not make it looks at a finished picture before it reaches the person: small and whole, then close where it changed. */
-import { view } from '@/lib/automation/askChain/shown';
+/**
+ * Somebody who did not make it looks at a finished picture before it reaches the person. Two questions side by side: a walk over
+ * the whole of it in a fixed order, and close pairs of what was laid and changed. Measured on 57 results that two pairs of eyes had
+ * judged (docs/adr/draft-askroad.md): asked in one, half as many faults are seen, and the given picture is taken for the finished one.
+ */
+import { blank } from '@/lib/automation/askChain/picture';
+import { boxAt, MOST_EDGE, view } from '@/lib/automation/askChain/shown';
 import type { Box, ModelAsk, Pixels } from '@/lib/automation/askChain/types';
 import { quoted } from '@/lib/automation/programBox/seenWords';
 import { isRecord } from '@/lib/guards';
 import { dimensionText } from '@/lib/shell/copyFormat';
 
-import { closePlaces, type Close, type Place } from './pairs';
+import { beside, closePlaces, placeAt, type Close, type Place } from './pairs';
 
-export const LOOK_PAGE = `You check a finished picture for a person who runs a small shop, before it reaches them. A program made it from their files; you did not. They want to use it today, in their shop or in print.
-You see the whole of it, small, and then close-ups. In a pair the left half shows the place before, the right half the same place now. Judge the right half.
+export const WALK_PAGE = `You check a finished picture for a person who runs a small shop, before it reaches them. A program made it from what they gave; you did not. They want to use it today, in their shop or in print. You see what they gave, and last the finished picture: it is the one with the red frame, and the frame is not part of it. All of them may be scaled for you: never judge size, sharpness or framing by that.
 
-For each close-up, first say what you see in it along the edges of what changed. Then decide: would the person send the picture back for this place?
-Send back:
-- a rest of what should be gone: a stroke, a letter, a shadow, or a faint outline or ring where it was
-- a shadow that was soft and is cut off now, or ends in a hard line, a corner or a box
-- a thing that was damaged: nicks, holes, bites, missing parts, stray dots
-- a cut-out with a light or dark fringe, or steps like a staircase along its edge
-- a thin line or strip of another color along a side of the picture, left over from cutting
-- a patch, smear or seam that does not belong to the ground around it
-Fine:
-- everything they asked for, with the new edges, margins, words and colors that come with it
-- what the left half, or the given picture, already shows in the same way
-- grain, and tiny differences of color that one has to search for
-- what you cannot tell from what you are shown
+Go through the finished picture in this order. Write what you see there, not what you expect to see.
+"asked": every single thing the person asked for, one by one. Is it done, wholly? What should be gone is gone with its shadow, its mirror image and every piece of it that lay over something else. What should have another color has it everywhere, and nothing else took that color. Words are there, spelled as asked, whole, on nothing they cover, and easy to read.
+"stands": every thing that stands, lies or hangs in the finished picture. Follow its foot from its left end to its right end: does all of it touch the ground, or does a side hang in the air? Is it upright, and level with what it stands on, or tipped? Does its shadow begin at its foot?
+"whole": every thing that was cut out, moved or uncovered. Is all of it there, or is a part sliced off, missing or covered? Does something stick to it that does not belong to it?
+"first": somebody sees this picture for the first time and does not know that it was made. What looks wrong to them first? When nothing does, say so.
 
-Of a Photoshop file you are also told what a program read in it: the layers that differ, before (-) and now (+). That is certain. Where words were changed, the picture can still show the old ones until Photoshop opens the file: then go by the list, and never send it back because the picture shows the old words.
+"ok" is false when the person would send the picture back for it. Then "at" is the place, [left, top, right, bottom] in pixels of the picture with the red frame, just as you see it.
+Fine is what they gave already shows in the same way, other things of the room that were in it all along, single specks that one has to search for, and what you cannot tell.
 
 Answer with one JSON object and nothing else:
-{"places": [{"see": "what is there, in a few words", "back": true or false, "why": "when true: what is wrong, one short plain sentence for the person"}, … one for each close-up, in order], "whole": {"see": "…", "back": true or false, "why": "…"}}
-"whole" is about the picture as a whole: is what they asked for done to this one, and nothing else spoiled? Other files are looked at by themselves.`;
+{"asked": [{"what": "…", "see": "…", "ok": true or false, "at": […]}], "stands": [{"thing": "…", "see": "…", "ok": true or false, "at": […]}], "whole": [{"thing": "…", "see": "…", "ok": true or false, "at": […]}], "first": {"see": "…", "ok": true or false, "at": […]}}
+Each "see" is one short plain sentence for the person.`;
+
+export const PAIRS_PAGE = `A program changed a photo for a person who runs a small shop, and nobody has checked it yet. You see close-ups of places in the finished picture, each a pair: on the left the place as it was in what they gave, on the right, in a red frame, the same place now. The frame is not part of the picture. A single picture in a red frame shows only how it is now.
+
+For each close-up follow the edges of what changed, inside the red frame, once around. Then decide: would the person send the picture back for this place?
+Send back:
+- a rest of what should be gone: a piece of it, its shadow, or a faint outline or ring where it was
+- a piece of something else that sticks to a thing, or a fringe in another color along its edge
+- a thing that lost a part: a bite, a hole, a side sliced off
+- a patch, a smear, a doubled line or a seam that does not go on as the ground around it does
+- a shadow that ends in a hard line, or a thing that floats or is tipped where it should stand
+Fine:
+- everything they asked for, and what comes with it: other things around, another ground, other words and colors
+- what the left half already shows in the same way
+- grain, single specks, and differences that one has to search for
+
+Answer with one JSON object and nothing else:
+{"close": [{"see": "what is there, one short plain sentence for the person", "ok": true or false}, … one for each close-up, in order]}
+"ok" is false when they would send it back.`;
 
 /** One result of an Ask, with what it is compared with. */
 export interface Finished {
@@ -43,45 +58,72 @@ export interface Finished {
   /** Where things and words were laid on it. */
   readonly laid?: readonly Box[];
 }
-export interface Doubt { readonly place: Place | null; /** What is wrong, in a sentence for the person. */ readonly why: string }
+export interface Doubt { readonly place: Place | null; /** What is wrong, in a sentence for the person. */ readonly why: string; /** It is not what they asked for. */ readonly isMissed?: true }
 export interface Looked { readonly name: string; /** Null when nobody looked: the one asked gave no clear answer. */ readonly doubts: readonly Doubt[] | null; readonly close: Close }
+type Question = Omit<ModelAsk, 'model'>;
 
-/** What is sent for one look. */
-export function questionFor(wish: string, { before, given, known, name, now }: Finished, close: Close, also: readonly string[] = []): Omit<ModelAsk, 'model'> {
-  const lines = close.places.map(({ signs }, n) => `Close-up ${(n + 1).toString()}${signs.length ? `. A program measured here: ${[...new Set(signs.map(({ words }) => words))].join('; ')}. It cannot tell whether this was asked for; look at it.${signs.some(({ kind }) => kind === 'strip') ? ' The black band is not part of the picture: it shows where the picture ends.' : ''}` : ', a place that changed.'}`);
-  const seen = [...(given ? [{ pixels: given, words: 'the given pictures, small, on one sheet' }] : []), ...(before ? [{ pixels: before, words: 'the one this comes from, as it was given' }] : []), { pixels: now, words: 'the finished one' }];
+const RED = [230, 0, 40, 255], FRAME = 8;
+/** In a red frame, so that nobody takes it for the one beside it. */
+function framed({ data, height, width }: Pixels): Pixels {
+  const out = blank(width + FRAME * 2, height + FRAME * 2);
+  for (let at = 0; at < out.data.length; at += 4) out.data.set(RED, at);
+  for (let y = 0; y < height; y += 1) out.data.set(data.subarray(y * width * 4, (y + 1) * width * 4), ((y + FRAME) * out.width + FRAME) * 4);
+  return out;
+}
+
+/** What a picture cannot show, or shows wrongly. */
+const KNOWN = 'A program also read this of the files, and it is certain. Of a Photoshop file these are the layers that differ, before (-) and now (+); where words were changed the picture can still show the old ones until Photoshop opens it: then go by this.';
+const answered = (answer: string): Record<string, unknown> | null => { try { const raw: unknown = JSON.parse(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1)); return isRecord(raw) ? raw : null; } catch { return null; } };
+interface Said { readonly ok: boolean; readonly see: string; readonly at: unknown }
+/** Null when one of them does not say whether it is right. */
+function saidIn(of: unknown): Said[] | null {
+  const all = (Array.isArray(of) ? of : [of]) as unknown[];
+  return all.every((one) => isRecord(one) && typeof one.ok === 'boolean') ? (all as Record<string, unknown>[]).map(({ at, ok, see }) => ({ ok: ok === true, see: typeof see === 'string' && see.trim() ? see.trim().slice(0, 240) : 'Something looks wrong here.', at })) : null;
+}
+/** So much of a side, and it is the picture as a whole that is meant. */
+const ALL = 0.8;
+
+function walkOver(wish: string, { before, given, known, name, now }: Finished): { readonly question: Question; readonly read: (answer: string) => Doubt[] | null } {
+  const shown = view(now, '', undefined, MOST_EDGE - FRAME * 2), seen = [...(given ? [{ pixels: given, words: 'the given pictures, small, on one sheet' }] : []), ...(before ? [{ pixels: before, words: 'the one this comes from, as it was given' }] : [])];
+  const placeOf = (at: unknown): Place | null => {
+    if (!Array.isArray(at) || at.length !== 4 || !at.every((one) => typeof one === 'number' && Number.isFinite(one))) return null;
+    const [left, top, right, bottom] = (at as number[]).map((one) => one - FRAME) as [number, number, number, number], box = right > left && bottom > top ? boxAt(shown, { left, top, right, bottom }) : null;
+    return !box || (box.right - box.left > now.width * ALL && box.bottom - box.top > now.height * ALL) ? null : placeAt(before, now, box);
+  };
   return {
-    for: 'result', page: LOOK_PAGE.replace('\nFine:', () => [...also.map((line) => `\n${line}`), '\nFine:'].join('')),
-    words: [`The person said: ${quoted(wish)}`, `The finished picture is “${name}”, ${dimensionText(now.width, now.height)}. ${seen.map(({ words }, n) => `Picture ${(n + 1).toString()}: ${words}.`).join(' ')}`, known, close.ground ? `It is see-through where nothing is. In the close-ups it lies on a ${close.ground} ground, only so that its edge can be seen.` : '', lines.length ? `Then ${lines.length.toString()} ${lines.length === 1 ? 'close-up' : 'close-ups'}${close.isPair ? ', before on the left, now on the right' : ''}:\n${lines.join('\n')}` : 'There are no close-ups: answer with an empty list for "places".'].filter(Boolean).join('\n\n'),
-    pictures: [...seen.map(({ pixels }) => view(pixels, '').pixels), ...close.places.map(({ picture }) => picture)],
+    question: {
+      for: 'result', page: WALK_PAGE, pictures: [...seen.map(({ pixels }) => view(pixels, '', undefined, MOST_EDGE).pixels), framed(shown.pixels)],
+      words: [`The person said: ${quoted(wish)}`, `The finished picture is “${name}”, ${dimensionText(now.width, now.height)}. ${[...seen.map(({ words }) => words), 'the finished one, in the red frame'].map((words, n) => `Picture ${(n + 1).toString()}: ${words}.`).join(' ')}`, known && `${KNOWN}\n${known}`].filter(Boolean).join('\n\n'),
+    },
+    read: (answer) => {
+      const raw = answered(answer), [asked, stands, whole, first] = ['asked', 'stands', 'whole', 'first'].map((part) => (raw ? saidIn(raw[part]) : null));
+      if (!asked || !stands || !whole || !first) return null;
+      const wrong = [...asked.map((one) => ({ ...one, isMissed: true as const })), ...stands, ...whole].filter(({ ok }) => !ok);
+      // What strikes first is mostly one of those again.
+      return [...wrong, ...(wrong.length ? [] : first.filter(({ ok }) => !ok))].map(({ at, see, ...more }) => ({ place: placeOf(at), why: see, ...('isMissed' in more ? { isMissed: true } : {}) }));
+    },
   };
 }
 
-/** Null when the answer is not one: then nobody has looked, and that is said. */
-export function readLook(answer: string, places: readonly Place[]): Doubt[] | null {
-  let raw: unknown;
-  try { raw = JSON.parse(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1)); } catch { return null; }
-  if (!isRecord(raw) || !Array.isArray(raw.places) || raw.places.length !== places.length || !isRecord(raw.whole)) return null;
-  const said = [...(raw.places as unknown[]).map((one, n) => ({ one, place: places[n]! as Place | null })), { one: raw.whole as unknown, place: null }];
-  if (said.some(({ one }) => !isRecord(one) || typeof one.back !== 'boolean')) return null;
-  return said.flatMap(({ one, place }) => {
-    const { back, see, why } = one as Record<string, unknown>, words = [why, see].find((text): text is string => typeof text === 'string' && text.trim() !== '');
-    return back === true ? [{ place, why: (words ?? 'Something looks wrong here.').trim().slice(0, 240) }] : [];
-  });
+function pairsOf(wish: string, places: readonly Place[], { ground, isPair }: Close): { readonly question: Question; readonly read: (answer: string) => Doubt[] | null } {
+  const lines = places.map(({ signs }, n) => `Close-up ${(n + 1).toString()}${signs.length ? `. A program measured here: ${[...new Set(signs.map(({ words }) => words))].join('; ')}. It cannot tell whether this was asked for; look at it.${signs.some(({ kind }) => kind === 'strip') ? ' The black band is not part of the picture: it shows where the picture ends.' : ''}` : ''}`);
+  return {
+    question: {
+      for: 'result', page: PAIRS_PAGE, pictures: places.map(({ before, now }) => (before ? beside(before, framed(now)) : framed(now))),
+      words: [`The person said: ${quoted(wish)}`, `${places.length.toString()} ${places.length === 1 ? 'close-up' : 'close-ups'}${isPair ? ', before on the left, now on the right' : ', each only as it is now'}:\n${lines.join('\n')}`, ground ? `The picture is see-through where nothing is. Here it lies on a ${ground} ground, only so that its edge can be seen.` : ''].filter(Boolean).join('\n\n'),
+    },
+    read: (answer) => {
+      const said = saidIn(answered(answer)?.close);
+      return said?.length === places.length ? said.flatMap(({ ok, see }, n) => (ok ? [] : [{ place: places[n]!, why: see }])) : null;
+    },
+  };
 }
 
-/** Close pictures in one question. */
+/** Close pictures in one question: among more nobody finds the bad one. */
 const AT_ONCE = 6;
-/** Of the picture as a whole every question says something: once is enough. */
-const onceWhole = (doubts: readonly Doubt[]): Doubt[] => { const first = doubts.find(({ place }) => !place); return doubts.filter((one) => one.place !== null || one === first); };
 
-/** `also`: more that is sent back, one line for each. */
-export async function lookAt(wish: string, finished: Finished, ask: (question: Omit<ModelAsk, 'model'>) => Promise<string>, also: readonly string[] = []): Promise<Looked> {
-  const close = closePlaces(finished.before, finished.now, finished.laid), parts = close.places.length ? Array.from({ length: Math.ceil(close.places.length / AT_ONCE) }, (_, n) => close.places.slice(n * AT_ONCE, (n + 1) * AT_ONCE)) : [[]];
-  // Among too many close pictures nobody finds the bad one: they go in several questions, side by side.
-  const all = await Promise.all(parts.map(async (places) => {
-    const question = questionFor(wish, finished, { ...close, places }, also);
-    return readLook(await ask(question), places) ?? readLook(await ask({ ...question, words: `${question.words}\n\nAnswer with the JSON object only, ${places.length.toString()} in “places”.` }), places);
-  }));
-  return { name: finished.name, doubts: all.includes(null) ? null : onceWhole(all.flatMap((one) => one!)), close };
+export async function lookAt(wish: string, finished: Finished, ask: (question: Question) => Promise<string>): Promise<Looked> {
+  const close = closePlaces(finished.before, finished.now, finished.laid), parts = Array.from({ length: Math.ceil(close.places.length / AT_ONCE) }, (_, n) => close.places.slice(n * AT_ONCE, (n + 1) * AT_ONCE));
+  const all = await Promise.all([walkOver(wish, finished), ...parts.map((places) => pairsOf(wish, places, close))].map(async ({ question, read }) => read(await ask(question)) ?? read(await ask({ ...question, words: `${question.words}\n\nAnswer with the one JSON object and nothing else.` }))));
+  return { name: finished.name, doubts: all.includes(null) ? null : all.flatMap((one) => one!), close };
 }

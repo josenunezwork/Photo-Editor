@@ -4,7 +4,8 @@ import { blank } from '@/lib/automation/askChain/picture';
 import type { Pixels } from '@/lib/automation/askChain/types';
 
 import { doneNote } from './done';
-import { lookAt } from './look';
+import { lookAt, WALK_PAGE } from './look';
+import { pairOf } from './pairs';
 import { signsOf } from './signs';
 
 type Color = readonly [number, number, number, number?];
@@ -36,13 +37,25 @@ describe('where a finished picture may be bad', () => {
   });
 });
 
+const FINE = JSON.stringify({ asked: [{ what: 'a row', see: 'It is there.', ok: true }], stands: [], whole: [], first: { see: 'Nothing.', ok: true } });
+it('walks over the whole picture once, and shows the place that somebody names', async () => {
+  const now = drawn(2000, 1000, () => WALL), fine = { see: 'Fine.', ok: true }, finished = { name: 'a.png', now, before: now, given: null, known: '' }, pictures: number[] = [];
+  const look = async (walk: object): Promise<unknown[]> => ((await lookAt('Take the cup away.', finished, (question) => { pictures.push(question.pictures.length); return Promise.resolve(JSON.stringify(walk)); })).doubts ?? []).map(({ isMissed, place, why }) => [why, isMissed ?? false, place && Object.values(place.box).map((one) => Math.round(one / 10) * 10)]);
+  // The picture is seen 984 pixels wide, in a frame of 8: twice that is 2000.
+  expect(await look({ asked: [{ what: 'the cup', see: 'A piece of the cup is left.', ok: false, at: [508, 208, 608, 308] }], stands: [fine], whole: [], first: { see: 'The piece.', ok: false } })).toEqual([['A piece of the cup is left.', true, [970, 360, 1270, 660]]]);
+  // What strikes first is told only when nothing else was; a place as large as the picture is no place.
+  expect(await look({ asked: [fine], stands: [fine], whole: [], first: { see: 'It is all blue.', ok: false, at: [8, 8, 990, 498] } })).toEqual([['It is all blue.', false, null]]);
+  expect(pictures).toEqual([2, 2]);
+});
+
 it('looks at all that was laid on a picture, in more than one question, and is sure only when each is answered', async () => {
   const now = drawn(1600, 400, (x) => (x % 200 < 100 ? RED : WALL)), laid = Array.from({ length: 8 }, (_, n) => ({ left: n * 200, top: 100, right: n * 200 + 100, bottom: 300 })), asked: number[] = [];
-  const answer = (count: number, back: number): string => JSON.stringify({ places: Array.from({ length: count }, (_, n) => ({ see: 'a thing', back: n === back, why: 'It floats.' })), whole: { see: '', back: back >= 0, why: 'Not even.' } });
-  const look = (say: (count: number) => string): ReturnType<typeof lookAt> => lookAt('Set them in a row.', { name: 'row.png', now, before: null, given: null, known: '', laid }, ({ pictures }) => { asked.push(pictures.length - 1); return Promise.resolve(say(pictures.length - 1)); });
+  const answer = (count: number, back: number): string => JSON.stringify({ close: Array.from({ length: count }, (_, n) => ({ see: 'It floats.', ok: n !== back })) });
+  const look = (say: (count: number) => string, walk = FINE): ReturnType<typeof lookAt> => lookAt('Set them in a row.', { name: 'row.png', now, before: null, given: null, known: '', laid }, ({ page, pictures }) => { if (page === WALK_PAGE) return Promise.resolve(walk); asked.push(pictures.length); return Promise.resolve(say(pictures.length)); });
   const { doubts } = await look((count) => answer(count, 1));
-  expect([asked, doubts?.map(({ place, why }) => [place?.box.left ?? null, why])]).toEqual([[6, 2], [[160, 'It floats.'], [null, 'Not even.'], [1360, 'It floats.']]]);
+  expect([asked, doubts?.map(({ place, why }) => [place?.box.left ?? null, why])]).toEqual([[6, 2], [[160, 'It floats.'], [1360, 'It floats.']]]);
   expect((await look((count) => (count === 2 ? 'Fine.' : answer(count, -1)))).doubts).toBeNull();
+  expect((await look((count) => answer(count, -1), '{"asked": []}')).doubts).toBeNull();
 });
 
 describe('what a “Done” rests on', () => {
@@ -54,7 +67,8 @@ describe('what a “Done” rests on', () => {
     expect(note.words).toBe('Not checked closely: a-clean.png.\nRead and left as they were: b.jpg.\nNot opened: c.jpg.');
   });
   it('hands on a doubt with its close pair', async () => {
-    const looked = await lookAt('Take the shadow away.', finished, () => Promise.resolve('{"places":[{"see":"a ring","back":true,"why":"A ring is left."}],"whole":{"see":"","back":true,"why":"Not clean."}}'));
+    const looked = await lookAt('Take the shadow away.', finished, ({ page }) => Promise.resolve(page === WALK_PAGE ? JSON.stringify({ asked: [{ what: 'the shadow', see: 'Not clean.', ok: false }], stands: [], whole: [], first: { see: '', ok: true } }) : '{"close":[{"see":"A ring is left.","ok":false}]}'));
+    expect(pairOf(looked.close.places[0]!).width).toBeGreaterThan(300);
     const note = doneNote({ given: ['a.jpg'], made: [{ name: 'a-clean.png', from: 'a.jpg', change: '' }], opened: new Set(['a.jpg']), looks: [looked], pictures: ['a-clean.png'], madeAnew: false });
     expect(note.doubts).toHaveLength(1);
     expect(note.doubts[0]!.picture!.width).toBeGreaterThan(300);

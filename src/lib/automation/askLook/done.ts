@@ -2,6 +2,7 @@
 import type { Pixels } from '@/lib/automation/askChain/types';
 
 import type { Looked } from './look';
+import { pairOf } from './pairs';
 
 export interface MadeFile { readonly name: string; readonly from: string | null; /** What our program measured, not what the model says. */ readonly change: string }
 /** `looked`: a program opened it and made nothing of it. `unopened`: it was not opened at all. */
@@ -26,7 +27,7 @@ const named = (names: readonly string[]): string => (names.length <= MOST_NAMES 
 export function doubtsOf(looks: readonly Looked[]): StillInDoubt[] {
   return looks.flatMap(({ doubts, name }) => {
     const all = doubts ?? [], close = all.filter(({ place }) => place !== null);
-    return (close.length ? close : all).map(({ place, why }) => ({ name, why, picture: place?.picture ?? null }));
+    return (close.length ? close : all).map(({ place, why }) => ({ name, why, picture: place && pairOf(place) }));
   });
 }
 

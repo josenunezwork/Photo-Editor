@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 
-import type { ModelAsk } from '@/lib/automation/askChain/types';
+import { NoAnswer, type ModelAsk } from '@/lib/automation/askChain/types';
+import { WALK_PAGE } from '@/lib/automation/askLook/look';
 
 import type { CutOut, Imagine } from './contract';
 import { files, photos, run, thing } from './kitRun.harness';
@@ -14,12 +15,15 @@ const spot: Imagine = ({ photo }) => Promise.resolve({ ok: true, usd: 0.05, said
 
 /** `writes`: what the writer answers, one after the other. `finds`: what whoever looks would send back, for each result: true for the whole of it, then for each close part. */
 function job({ finds = [], writes, ...over }: Pick<RoadJob, 'agreed'> & Partial<Pick<RoadJob, 'look'>> & { finds?: readonly (readonly boolean[])[]; writes: string[] }) {
-  const looks = [...finds], asked: ModelAsk[] = [];
+  const asked: ModelAsk[] = [], fine = { see: 'x', ok: true };
+  let seen = -1;
   const write = vi.fn<RoadJob['write']>(() => { const text = writes.shift(); return text === undefined ? Promise.reject(new Error('The writer was asked once too often.')) : Promise.resolve(text); });
   const ask = vi.fn((question: ModelAsk) => {
     asked.push(question);
-    const [whole = false, ...parts] = looks.shift() ?? [], count = Number(/Then (\d+) close-up/u.exec(question.words)?.[1] ?? 0);
-    return Promise.resolve({ usd: 0.001, ms: 1, text: JSON.stringify({ places: Array.from({ length: count }, (_, n) => ({ see: 'x', back: parts[n] ?? false, why: `part ${n.toString()} is bad` })), whole: { see: 'x', back: whole, why: 'a finger is left' } }) });
+    // Each look begins with the walk over the whole.
+    if (question.page === WALK_PAGE) seen += 1;
+    const [whole = false, ...parts] = finds[seen] ?? [], count = Number(/(\d+) close-up/u.exec(question.words)?.[1] ?? 0);
+    return Promise.resolve({ usd: 0.001, ms: 1, text: JSON.stringify(question.page === WALK_PAGE ? { asked: [whole ? { what: 'the hand', see: 'a finger is left', ok: false } : fine], stands: [], whole: [fine], first: fine } : { close: Array.from({ length: count }, (_, n) => (parts[n] ? { see: `part ${n.toString()} is bad`, ok: false } : fine)) }) });
   });
   const mine = {
     wish: 'Take the hand away', files, lists: '', page: 'THE PAGE', task: { words: 'Take the hand away', about: 'a.jpg: photo', pictures: 1 }, pictures: [{ jpeg: new Uint8Array(1), width: 80, height: 60 }],
@@ -32,7 +36,7 @@ const promptOf = (mine: { write: { mock: { calls: readonly (readonly unknown[])[
 
 it('asks its writer once when whoever looks would send nothing back', async () => {
   const { asked, mine } = job({ writes: [js(HAND)] }), end = await takeRoad(mine);
-  expect([mine.write.mock.calls.length, mine.write.mock.calls[0]![2], asked.length, end.looks[0]!.doubts, end.outcome.answer?.say]).toEqual([1, 'small', 1, [], 'The hand is gone.']);
+  expect([mine.write.mock.calls.length, mine.write.mock.calls[0]![2], asked.length, end.looks[0]!.doubts, end.outcome.answer?.say]).toEqual([1, 'small', 2, [], 'The hand is gone.']);
   // The one who looks sees the photo it was made of, and is told the wish.
   expect([asked[0]!.words.includes('Take the hand away'), asked[0]!.pictures.length >= 2]).toEqual([true, true]);
 });
@@ -47,6 +51,13 @@ it('sends back what was found with its pictures, takes the large model for the t
   // The small picture of the photo, the whole result, and the close part.
   expect(mine.write.mock.calls[1]![1].length).toBe(3);
   expect([end.program.includes('all of it'), end.looks[0]!.doubts!.length]).toEqual([true, 1]);
+});
+
+it('hands the result over when nobody can look at it, and says so', async () => {
+  const { mine } = job({ writes: [js(HAND)] });
+  mine.ports = { ...mine.ports, ask: () => Promise.reject(new NoAnswer('The engine is busy.')) } as never;
+  const end = await takeRoad(mine);
+  expect([end.outcome.answer?.say, end.looks[0]!.doubts]).toEqual(['The hand is gone.', null]);
 });
 
 it('finds without eyes that a photo came back much smaller', async () => {
@@ -70,7 +81,7 @@ it('runs a program on when its writer says that the mistake only comes from the 
 it('looks close at a picture that needed no photo tool, too, and lets an answer without one go the way it has', async () => {
   const { asked, mine } = job({ writes: [js("savePicture(await readPicture('a.jpg'), 'new.png'); answer({say: 'x'});")] });
   await takeRoad(mine);
-  expect([mine.glance.mock.calls.length, asked.length, mine.write.mock.calls.length]).toEqual([0, 1, 1]);
+  expect([mine.glance.mock.calls.length, asked.map(({ page }) => page === WALK_PAGE), mine.write.mock.calls.length]).toEqual([0, [true], 1]);
   for (const [look, writes, count] of [['always', [js("answer({say: 'There are 3.'});"), 'KEEP'], 2], ['never', [js("answer({say: 'There are 3.'});")], 1]] as const) {
     const { asked: none, mine: words } = job({ look, writes: [...writes] });
     await takeRoad(words);

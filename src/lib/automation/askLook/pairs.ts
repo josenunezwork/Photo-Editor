@@ -5,7 +5,8 @@ import type { Box, Pixels } from '@/lib/automation/askChain/types';
 
 import { changedIn, closeEdge, groundOf, isPartlyClear, signsOf, type Sign } from './signs';
 
-export interface Place { readonly box: Box; /** What a program measured there; empty for a place that merely changed. */ readonly signs: readonly Sign[]; readonly picture: Pixels }
+/** `before`: the same place as it was given; null where there is nothing to compare with. */
+export interface Place { readonly box: Box; /** What a program measured there; empty for a place that merely changed. */ readonly signs: readonly Sign[]; readonly before: Pixels | null; readonly now: Pixels }
 export interface Close { readonly places: readonly Place[]; readonly isPair: boolean; /** Of the ground a clear picture was laid on, only to look at it. */ readonly ground: 'dark' | 'light' | null }
 
 /** Edge of one half of a pair, and how many of them there are at most. */
@@ -18,6 +19,9 @@ export function beside(one: Pixels, other: Pixels): Pixels {
   for (const [from, left] of [[one, 0], [other, one.width + gap]] as const) for (let y = 0; y < from.height; y += 1) out.data.set(from.data.subarray(y * from.width * 4, (y + 1) * from.width * 4), (y * out.width + left) * 4);
   return out;
 }
+
+/** A place in one picture, before on the left. */
+export const pairOf = ({ before, now }: Pick<Place, 'before' | 'now'>): Pixels => (before ? beside(before, now) : now);
 
 const BAND = 16;
 /** A black band outside of the sides where the picture itself ends: a white strip there would be lost on a white page. */
@@ -62,6 +66,11 @@ export function closePlaces(before: Pixels | null, after: Pixels, laid: readonly
   if (!found.length && !seen.length && isClear) add(whole(after), null);
   // A changed place inside of what is shown as a laid thing is seen there.
   const others = found.filter((one) => one.signs.length > 0 || !seen.some(({ box }) => holds(box, one.box)));
-  return { places: [...seen, ...others].map((one) => { const plain = view(now, '', one.box, HALF).pixels, half = one.signs.some(({ kind }) => kind === 'strip') ? banded(plain, one.box, after) : plain; return { ...one, picture: isPair ? beside(view(before, '', one.box, HALF).pixels, half) : half }; }), isPair, ground };
+  return { places: [...seen, ...others].map((one) => { const plain = view(now, '', one.box, HALF).pixels; return { ...one, before: isPair ? view(before, '', one.box, HALF).pixels : null, now: one.signs.some(({ kind }) => kind === 'strip') ? banded(plain, one.box, after) : plain }; }), isPair, ground };
+}
+/** A place that somebody named, with some ground around it. */
+export function placeAt(before: Pixels | null, after: Pixels, named: Box): Place {
+  const box = roomy(named, after, 0.25);
+  return { box, signs: [], before: before && before.width === after.width && before.height === after.height ? view(before, '', box, HALF).pixels : null, now: view(after, '', box, HALF).pixels };
 }
 export { onGround };
