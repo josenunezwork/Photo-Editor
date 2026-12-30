@@ -5,6 +5,7 @@
  */
 import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions/personRecolorWords';
 import type { AskFaceDoubt, AskFaceEvent, AskFaceNew, AskPlan, AskRoad, AskRoadRun, AskSends, AskWish } from '@/lib/automation/askFace/askFace';
+import { rememberKeptWish, withTheEditBefore } from '@/lib/automation/askFace/editBefore';
 import { programBoxPort } from '@/lib/automation/program/programBoxPort';
 import { firstThree, PROGRAMS_FOR_A_WISH, promptFor, WRITER_SYSTEM, type ProgramTask } from '@/lib/automation/program/programTask';
 import { askConnected, consentToWrite, programWriters, writeProgram, WriterError, type ProgramWriter, type WriterTrouble, type WrittenProgram } from '@/lib/automation/program/writeProgram';
@@ -70,10 +71,11 @@ const unsavedIn = ({ results, saved }: Result): ProgramBoxResult[] => results.fi
 
 /** With the photo tools only when the small pictures go along: places are read off them. */
 const waysOf = ({ photos }: Seen, { pictures }: AskWish): PhotoWay | null => (pictures ? photos : null);
+const newestStep = (): object | undefined => useEditorStore.getState().history.undoStack.at(-1);
 const taskFor = (seen: Seen, wish: AskWish, answers: NonNullable<ProgramTask['answers']>): ProgramTask => {
   const { files } = seen, { pictures, words } = wish, { look } = waysOf(seen, wish) ?? seen;
   const sent = pictures ? look.pictures.length : 0;
-  return { words, about: look.words, pictures: sent, answers, ...(sent === 0 && look.pictures.length > 0 ? { keepsPictures: true } : {}), ...(files && firstThree(files) ? { allFiles: files.length } : {}) };
+  return { words: files ? words : withTheEditBefore(words, newestStep()), about: look.words, pictures: sent, answers, ...(sent === 0 && look.pictures.length > 0 ? { keepsPictures: true } : {}), ...(files && firstThree(files) ? { allFiles: files.length } : {}) };
 };
 
 /** The chosen file each result was made from; null for a layer, a list, and a picture made of several. */
@@ -249,7 +251,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
         const road = await import('./photoRoad');
         desk ??= road.photoDesk(wish.files, document, closed.signal, () => (document ? untilInFront(document, closed.signal, () => { send({ kind: 'saying', words: COPY.aside(document.name) }); }) : Promise.resolve()));
         made = await road.takePhotoRoad({
-          way: photos, desk, document: over ? null : document, wish: [wish.words, ...answers.map(({ said }) => said)].join('\n'), task, page, files: over, look: gearOf(writer.id).look, port, ask: leaving.ask, run, checkStillOpen: isStillOpen, live: says, send, signal, agree: plan => pressed(plan, signal),
+          way: photos, desk, document: over ? null : document, wish: [task.words, ...answers.map(({ said }) => said)].join('\n'), task, page, files: over, look: gearOf(writer.id).look, port, ask: leaving.ask, run, checkStillOpen: isStillOpen, live: says, send, signal, agree: plan => pressed(plan, signal),
           read: () => [...was.record.looked, ...[...was.record.layers].map(name => COPY.layer(name))], onStands: (end) => { was.stands = end; },
         });
       }
@@ -322,6 +324,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
       if (one.draft && !one.isLaid) {
         const refusal = one.draft.keep();
         if (refusal) return draftWords(refusal);
+        rememberKeptWish(newestStep(), wish.words);
         one.isLaid = true;
       }
       // What lies in Downloads or on the photo already is not kept a second time.

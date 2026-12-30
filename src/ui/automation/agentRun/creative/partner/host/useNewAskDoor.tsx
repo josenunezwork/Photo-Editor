@@ -6,6 +6,7 @@ import { readInPlaceWish } from '@/lib/automation/agent/creativePartner/inPlaceW
 import { isOneSimpleChange } from '@/lib/automation/agent/creativePartner/oneSimpleChange';
 import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions/personRecolorWords';
 import type { AskBegun } from '@/lib/automation/askFace/askFace';
+import { isAboutTheEditBefore, wishKeptIn } from '@/lib/automation/askFace/editBefore';
 import { whichAsk, type WhichAsk } from '@/lib/automation/askFace/whichAsk';
 import { isForThePanel, isWorkOnTheFiles } from '@/lib/automation/generalImage/workOnTheFiles';
 import { localResizeDimensions, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
@@ -29,7 +30,7 @@ import { peekAskReference } from '@/ui/automation/agentRun/creative/partner/askR
 import { hasNamedLayerAskOffer } from '@/ui/automation/agentRun/creative/partner/useAskToolOffer';
 
 import { askFrameGoesToCard } from './askCutoutRoute';
-import { askPhotoReuseRequest } from './askDocumentConversations';
+import { askPhotoReuseRequest, isAskKeepCommand } from './askDocumentConversations';
 import { splitKeepUndoPrefix } from './askKeepUndoWords';
 import { isOnDeviceFollowUp } from './askTakeBackAction';
 
@@ -101,17 +102,19 @@ export function useNewAskDoor(panel: PanelNow) {
   const which = (text: string, isPicked = false): WhichAsk => {
     if (!isOn) return 'earlier';
     const open = photo === null ? null : useEditorStore.getState().document, resize = open && readLocalResizeRequest(text), decision = view?.decision?.kind;
+    // "A bit less" right after a Keep goes to the one that made that edit: only it knows how strong it was.
+    const before = open !== null && isAboutTheEditBefore(text) ? useEditorStore.getState().history.undoStack.at(-1) ?? null : null, isOwnEdit = isAskKeepCommand(before), isTheirEdit = before !== null && wishKeptIn(before) !== null;
     return whichAsk({
       isOn, isBarBusy, wantsEarlier, isPicked,
       hasPhoto: open !== null || photo === null && photosOfProject().length > 0,
       isFollowUp: panel.hasOwnWork() || isAssignmentStageActiveV1(view?.execution ?? 'idle') || decision !== undefined && decision !== 'keep-review' && decision !== 'partial' || getAskAreaRawState().pendingRequest !== null,
       hasMarkOrImage: open !== null && (isAskMarkedArea(resolveActiveAskArea(open)) || peekAskReference(open.id, text) !== null),
       isServedHere: open !== null && isOneSimpleChange(text) && (panel.servesHere(text) || askFrameGoesToCard(text) || Boolean(resize && localResizeDimensions(resize, open))),
-      namesItsOwnWay: isExplicitImageEngineRequest(text) || (open === null ? isForThePanel(text) : asksForNoChange(text)) || isUndressingWish(text)
+      namesItsOwnWay: isOwnEdit || !isTheirEdit && (isExplicitImageEngineRequest(text) || (open === null ? isForThePanel(text) : asksForNoChange(text)) || isUndressingWish(text)
         // On a project's page a tool of the editor (Canvas Size for "a frame around each photo") has no photo to work on.
         || sureCommands(panel.commands(), text).some(({ enabled }) => open !== null || enabled)
         || open !== null && (readInPlaceWish(text) !== null || hasNamedLayerAskOffer(open, panel.commands(), text)
-          || isOnDeviceFollowUp(text, false, []) || splitKeepUndoPrefix(text) !== null || askPhotoReuseRequest(text) !== null),
+          || isOnDeviceFollowUp(text, false, []) || splitKeepUndoPrefix(text) !== null || askPhotoReuseRequest(text) !== null)),
     });
   };
   /** On a project's page: work with its photos that the panel would call no photo edit, while the new Ask can take it. */

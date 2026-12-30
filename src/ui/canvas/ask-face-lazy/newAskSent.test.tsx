@@ -34,9 +34,11 @@ vi.mock('./photoPorts', async original => ({ ...await original<object>(), readOp
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => ({}) }));
 vi.mock('@/lib/export/encoderWorker', () => ({ encodeInWorker: () => Promise.resolve({ arrayBuffer: () => Promise.resolve(new ArrayBuffer(1)) }) }));
 
+import { rememberKeptWish } from '@/lib/automation/askFace/editBefore';
 import { lookAhead } from './askAhead';
 import { AskFaceWindow } from './AskFaceWindow';
 import { chooseNewAsk, whatIsNotKept } from './newAskSetting';
+import { programRoad } from './programRoad';
 
 /** These only look at what is on this Mac. */
 const LOOKS = ['ai.list', 'models.status', 'engine.can'], sent = (): string[] => fake.calls.filter(name => !LOOKS.includes(name));
@@ -154,4 +156,17 @@ it('offers the earlier Ask when it gives up: the words go there once, by a press
   await waitFor(() => { expect(useProgramBoxWindow.getState()).toMatchObject({ open: false, wantsEarlier: true }); });
   expect(inBox()).toBe('Paint the wall');
   expect(sent()).toHaveLength(before);
+});
+
+it('tells the maker which edit "a bit less" means while that edit is the newest one, and shows the same in what is sent', async () => {
+  const text = async (words: string) => (await programRoad({} as never).sends(null, new AbortController().signal))!.text({ words, files: null, pictures: false });
+  const step = { undo: () => undefined, redo: () => undefined }, { history } = useEditorStore.getState();
+  useEditorStore.setState({ history: { ...history, undoStack: [step] } as never });
+  expect(await text('a bit less')).not.toContain('Give the mug a soft glow');
+  rememberKeptWish(step, 'Give the mug a soft glow');
+  expect(await text('a bit less')).toContain('Give the mug a soft glow');
+  expect(await text('Make it blue')).not.toContain('Give the mug a soft glow');
+  useEditorStore.setState({ history: { ...history, undoStack: [step, {}] } as never });
+  expect(await text('a bit less')).not.toContain('Give the mug a soft glow');
+  useEditorStore.setState({ history });
 });
