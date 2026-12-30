@@ -13,7 +13,7 @@ export interface AskAhead { readonly sends: AskSends; readonly files: readonly F
 /** Sends nothing. Null when nobody is there to ask. */
 export async function lookAhead(actions: CanvasActions, files: readonly File[] | null, signal: AbortSignal, added: File | null = null): Promise<AskAhead | null> {
   const road = askRoads.make(actions), sends = await road.sends(files, signal, added);
-  return sends && !signal.aborted ? { sends, files, says: `${sends.short} ${COPY.costs(sends.pays)}`, begin: (words) => {
+  return sends && !signal.aborted ? { sends, files, says: COPY.line(sends), begin: (words) => {
     const said: AskFaceEvent[] = [];
     let hear: ((event: AskFaceEvent) => void) | null = null;
     const run = road.begin({ words, files, pictures: sends.pictures.length > 0, ...(added ? { added } : {}) }, (event) => { if (hear) hear(event); else said.push(event); });

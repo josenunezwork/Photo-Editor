@@ -98,7 +98,7 @@ export function troubleText(trouble: Trouble, price: ReturnType<typeof wishPrice
     case 'plan-used-up': return `Your Claude plan is used up for now. Wait until it starts again, or run this with your API key: ${toTheKey}`;
     case 'not-signed-in': return `The claude command is not signed in. Run claude and sign in, or run this with your API key: ${toTheKey}`;
     case 'no-command': return `The claude command is not on this Mac. Install Claude Code and sign in, or run this with your API key: ${toTheKey}`;
-    case 'no-key': return `There is no usable API key in ${KEY_PLACE}. Put one there: this command cannot read the key that the Mac app keeps, because only the app can unlock it. ${TO_THE_PLAN}`;
+    case 'no-key': return `Put your API key into ${KEY_PLACE}: the one in the Mac app never leaves the app. ${TO_THE_PLAN}`;
     case 'key-refused': return `Claude did not accept the key in ${KEY_PLACE}. Put another one there. ${TO_THE_PLAN}`;
     case 'no-credit': return `The key in ${KEY_PLACE} has no credit left. Add credit in the Claude Console. ${TO_THE_PLAN}`;
     case 'limit': return `${KEY_TROUBLE_COPY.limit} Ask for less at once, then run it again.`;

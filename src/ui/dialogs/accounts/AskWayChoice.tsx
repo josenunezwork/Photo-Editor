@@ -4,16 +4,18 @@
 // while the plan is known to be missing and nobody has chosen. A chosen way that is gone stays chosen and says what is missing.
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { clsx } from 'clsx';
-import { CircleAlert, CircleCheck, KeyRound, Terminal } from 'lucide-react';
+import { CircleAlert, CircleCheck, KeyRound, MoreHorizontal, Terminal } from 'lucide-react';
 import { wayOf, type AskWay } from '@/lib/automation/askWay/askWay';
 import type { DesktopAskWayState } from '@/lib/platform/host/desktopBridgeContract';
 import type { PlatformAskWaySection } from '@/lib/platform/host/platformHost';
-import { BUTTON_DANGER, BUTTON_GHOST, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
+import { BUTTON_DANGER, BUTTON_ICON_SMALL, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { choiceCard } from '@/ui/primitives/choiceCard';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
+import { MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_SURFACE_CLASS, ignoreInClosingMenu } from '@/ui/primitives/menuStyles';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { ACCOUNTS_COPY, CLI_WHERE, SOURCE_STATE_COPY, canChoose, cantTellNextStep, type KeyTestResult, type SourceState } from './accountsCopy';
@@ -25,7 +27,7 @@ const ICONS = { plan: Terminal, key: KeyRound } as const;
 const OWNS_ESCAPE = { [DRAFT_ACTIVE_ATTRIBUTE]: 'true' } as const;
 const isPersonEvent = (event: PersonClick): boolean => event.isTrusted === true;
 type Busy = 'choose' | 'save' | 'test' | 'forget';
-type FocusNext = 'field' | 'test' | 'forget' | 'keep';
+type FocusNext = 'field' | 'more' | 'keep';
 
 export interface AskWayChoiceProps {
   readonly askWay: PlatformAskWaySection;
@@ -48,7 +50,7 @@ export function AskWayChoice({ askWay, plan, planStep, isPerson = isPersonEvent 
   const [focusNext, setFocusNext] = useState<FocusNext | null>(null);
   const [roving, setRoving] = useState<AskWay | null>(null);
   const radios = { plan: useRef<HTMLButtonElement>(null), key: useRef<HTMLButtonElement>(null) };
-  const field = useRef<HTMLInputElement>(null), testButton = useRef<HTMLButtonElement>(null), forgetButton = useRef<HTMLButtonElement>(null), keepButton = useRef<HTMLButtonElement>(null);
+  const field = useRef<HTMLInputElement>(null), moreButton = useRef<HTMLButtonElement>(null), keepButton = useRef<HTMLButtonElement>(null);
   // A ref, not the state: a second click can arrive before React has drawn the first.
   const pending = useRef(false);
   // A read that was under way while something was saved is older than the reply to that save.
@@ -72,8 +74,8 @@ export function AskWayChoice({ askWay, plan, planStep, isPerson = isPersonEvent 
   }, [read]);
   useEffect(() => {
     if (focusNext === null || busy !== null) return;
-    const refs = { field: field.current, test: testButton.current, forget: forgetButton.current, keep: keepButton.current };
-    (refs[focusNext] ?? refs.test ?? refs.field)?.focus();
+    const refs = { field: field.current, more: moreButton.current, keep: keepButton.current };
+    (refs[focusNext] ?? refs.more ?? refs.field)?.focus();
     setFocusNext(null);
   }, [focusNext, busy]);
 
@@ -114,7 +116,7 @@ export function AskWayChoice({ askWay, plan, planStep, isPerson = isPersonEvent 
       if (!reply?.ok) { setNote({ text: ACCOUNTS_COPY.saveFailed, good: false }); setFocusNext('field'); return; }
       setTested(null);
       taken(reply.value);
-      setFocusNext('test');
+      setFocusNext('more');
       const now = reply.value.chosen;
       // Both what the person was told before the click and what is so after it, or the key waits to be picked.
       if (willUseKey && now === null && planMissingNow.current) {
@@ -132,19 +134,19 @@ export function AskWayChoice({ askWay, plan, planStep, isPerson = isPersonEvent 
   const forget = (event: PersonClick) => void act(event, 'forget', async () => {
     const reply = await askWay.forgetKey({}).catch(() => null);
     setConfirming(false);
-    if (!reply?.ok) { setNote({ text: ACCOUNTS_COPY.forgetFailed, good: false }); setFocusNext('forget'); return; }
+    if (!reply?.ok) { setNote({ text: ACCOUNTS_COPY.forgetFailed, good: false }); setFocusNext('more'); return; }
     setTested(null);
     taken(reply.value);
     setFocusNext('field');
   });
-  const keep = () => { setConfirming(false); setFocusNext('forget'); };
+  const keep = () => { setConfirming(false); setFocusNext('more'); };
 
   const missing = known === null ? null
     : chosen === 'key' ? (hasKey ? null : isPlanMissing ? COPY.keyGoneNoPlan : COPY.keyGone)
       : !isPlanMissing ? null
-        : chosen === null && !hasKey ? (plan === 'not-signed-in' ? COPY.neither : COPY.neitherNotHere)
+        : chosen === null && !hasKey ? `${plan === 'not-signed-in' ? COPY.neither : COPY.neitherNotHere} ${COPY.usedAtOnce}`
           : `${plan === 'not-signed-in' ? COPY.planGone : COPY.planNotHere}${isThere.key ? ` ${COPY.orPickKey}` : ''}`;
-  const said = note ?? (missing === null ? null : { text: missing, good: false });
+  const said = note ?? (tested === null ? missing === null ? null : { text: missing, good: false } : { text: COPY.tests[tested], good: tested === 'ok' });
 
   const onArrow = (event: ReactKeyboardEvent<HTMLButtonElement>, way: AskWay) => {
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
@@ -152,48 +154,51 @@ export function AskWayChoice({ askWay, plan, planStep, isPerson = isPersonEvent 
     // Moves only: with a key, picking is a yes to paying, so it takes Space, Enter or a click.
     radios[way === 'plan' ? 'key' : 'plan'].current?.focus();
   };
+  const says: Record<AskWay, string> = {
+    plan: plan === 'ready' ? ACCOUNTS_COPY.signedIn : `${SOURCE_STATE_COPY[plan]}${plan === 'not-installed' ? `. ${CLI_WHERE.claude}` : plan === 'unconfirmed' ? `. ${cantTellNextStep('claude')}` : ''}`,
+    key: known === null ? (state === null ? ACCOUNTS_COPY.checking : ACCOUNTS_COPY.keyUnreadable) : !hasKey ? ACCOUNTS_COPY.notSaved : known.hint === null ? ACCOUNTS_COPY.saved(null) : ACCOUNTS_COPY.endsIn(known.hint),
+  };
+  // A mark or the button beside it says these already; a screen reader still hears them.
+  const isPlain: Record<AskWay, boolean> = { plan: plan === 'ready' || plan === 'not-signed-in' || plan === 'checking', key: state !== 'unreadable' };
   const steps: Record<AskWay, ReactNode> = {
-    plan: <div className="grid justify-items-start gap-2">
-      <span id={`${id}-plan-state`}>{plan === 'ready' ? ACCOUNTS_COPY.signedIn : SOURCE_STATE_COPY[plan]}
-        {plan === 'not-installed' ? `. ${CLI_WHERE.claude}` : plan === 'unconfirmed' ? `. ${cantTellNextStep('claude')}` : null}</span>
-      {planStep}
-    </div>,
-    key: known === null ? <span id={`${id}-key-state`}>{state === null ? ACCOUNTS_COPY.checking : ACCOUNTS_COPY.keyUnreadable}</span>
-      : !hasKey ? <form className="grid gap-2" onSubmit={save}>
-        <span id={`${id}-key-state`}>{ACCOUNTS_COPY.notSaved}. {COPY.whereKey}{willUseKey ? ` ${COPY.usedAtOnce}` : ''}</span>
-        <span className="flex min-w-0 items-center gap-1.5">
-          <label htmlFor={`${id}-field`} className="sr-only">{COPY.keyField}</label>
-          <input ref={field} id={`${id}-field`} type="password" className={clsx(FIELD_CLASS.panel, 'w-0 flex-1')} placeholder={ACCOUNTS_COPY.keyPlaceholder} autoComplete="off" spellCheck={false}
-            readOnly={busy !== null} value={draft} onChange={event => setDraft(event.currentTarget.value)} />
-          <button type="submit" className={BUTTON_SECONDARY} aria-disabled={busy !== null || draft.trim() === '' || undefined}><SteadyLabel busy={busy === 'save'} rest={COPY.addKey} working={COPY.adding} /></button>
-        </span>
+    plan: plan === 'ready' || plan === 'checking' ? null : planStep,
+    key: known === null ? null
+      : !hasKey ? <form className="flex min-w-0 items-center gap-1.5" onSubmit={save}>
+        <label htmlFor={`${id}-field`} className="sr-only">{COPY.keyField}</label>
+        <input ref={field} id={`${id}-field`} type="password" className={clsx(FIELD_CLASS.panel, 'w-0 flex-1')} placeholder={COPY.keyPlaceholder} autoComplete="off" spellCheck={false}
+          readOnly={busy !== null} value={draft} onChange={event => setDraft(event.currentTarget.value)} />
+        <button type="submit" className={BUTTON_SECONDARY} aria-disabled={busy !== null || draft.trim() === '' || undefined}><SteadyLabel busy={busy === 'save'} rest={COPY.addKey} working={COPY.adding} /></button>
       </form>
-        : confirming ? <div role="group" aria-labelledby={`${id}-key-state`} className="grid gap-2" data-ask-way-forget
+        : confirming ? <div role="group" aria-labelledby={`${id}-forget`} className="grid gap-2" data-ask-way-forget
           onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); keep(); } }}>
-          <span id={`${id}-key-state`} className="text-primary">{chosen === 'key' ? COPY.forgetChosen : COPY.forget}</span>
+          <span id={`${id}-forget`} className="text-primary">{chosen === 'key' ? COPY.forgetChosen : COPY.forget}</span>
           <span className="flex flex-wrap gap-1.5">
             <button type="button" className={BUTTON_DANGER} {...OWNS_ESCAPE} {...busyRefusal(busy !== null, forget)}>{ACCOUNTS_COPY.forget}</button>
             <button ref={keepButton} type="button" className={BUTTON_SECONDARY} {...OWNS_ESCAPE} {...busyRefusal(busy !== null, keep)}>{ACCOUNTS_COPY.keep}</button>
           </span>
-        </div>
-          : <div className="grid gap-2">
-            <span id={`${id}-key-state`}>{known.hint === null ? ACCOUNTS_COPY.saved(null) : ACCOUNTS_COPY.endsIn(known.hint)}</span>
-            <span className="flex flex-wrap items-center gap-1.5">
-              <button ref={testButton} type="button" className={BUTTON_SECONDARY} {...busyRefusal(busy !== null, test)}><SteadyLabel busy={busy === 'test'} rest={ACCOUNTS_COPY.test} working={ACCOUNTS_COPY.testing} /></button>
-              <button ref={forgetButton} type="button" className={BUTTON_GHOST} {...busyRefusal(busy !== null, () => { setConfirming(true); setNote(null); setFocusNext('keep'); })}>{ACCOUNTS_COPY.forget}</button>
-            </span>
-            <span role="status" className="text-primary empty:hidden" data-ask-way-test={tested ?? undefined}>{tested === null ? null : COPY.tests[tested]}</span>
-          </div>,
+        </div> : null,
   };
+  const keyMenu = hasKey && !confirming ? <DropdownMenu.Root modal={false}>
+    <DropdownMenu.Trigger asChild><button ref={moreButton} type="button" className={clsx(BUTTON_ICON_SMALL, 'absolute bottom-1.5 right-1.5')} aria-label={COPY.more} aria-busy={busy === 'test' || undefined} disabled={busy !== null && busy !== 'test'}>
+      <MoreHorizontal aria-hidden="true" size={14} /></button></DropdownMenu.Trigger>
+    <DropdownMenu.Portal>
+      <DropdownMenu.Content align="end" sideOffset={4} {...MENU_PLACEMENT} aria-label={COPY.more} className={`min-w-32 ${MENU_SURFACE_CLASS}`}>
+        <DropdownMenu.Label className="px-2 py-1 text-[11px] text-muted">{says.key}</DropdownMenu.Label>
+        {/* The menu's own event is not a person's: the click or the key press under it is. */}
+        <DropdownMenu.Item className={MENU_ROW_CLASS} onPointerMove={ignoreInClosingMenu} onPointerLeave={ignoreInClosingMenu} onClick={test} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') test(event); }}>{ACCOUNTS_COPY.test}</DropdownMenu.Item>
+        <DropdownMenu.Item className={MENU_ROW_DANGER_CLASS} onPointerMove={ignoreInClosingMenu} onPointerLeave={ignoreInClosingMenu} onSelect={() => { setConfirming(true); setNote(null); setTested(current => (current === 'rejected' ? current : null)); setFocusNext('keep'); }}>{ACCOUNTS_COPY.forget}</DropdownMenu.Item>
+      </DropdownMenu.Content>
+    </DropdownMenu.Portal>
+  </DropdownMenu.Root> : null;
 
   return <section aria-labelledby={`${id}-heading`} className="grid gap-2" data-ask-way={chosen ?? 'nobody'}>
     <h3 id={`${id}-heading`} className={DIALOG_SECTION_LABEL_CLASS}>{COPY.heading}</h3>
-    <p id={`${id}-intro`}>{COPY.intro}</p>
     <div className="rounded-floating bg-control-fill p-1.5">
-      <div role="radiogroup" aria-labelledby={`${id}-heading`} aria-describedby={`${id}-intro`} className="grid grid-cols-2 gap-1.5">
+      <div role="radiogroup" aria-labelledby={`${id}-heading`} className="grid grid-cols-2 gap-1.5">
         {WAYS.map(way => {
           const Icon = ICONS[way], isCurrent = way === current;
-          return <div key={way} className="grid min-w-0 content-start gap-2 pb-2" data-ask-way-choice={way}>
+          return <div key={way} className="grid min-w-0 content-start gap-2" data-ask-way-choice={way}>
+            <div className="relative">
             <button ref={radios[way]} type="button" role="radio" aria-checked={isCurrent} aria-disabled={!isThere[way] || undefined} aria-label={COPY.names[way]} aria-describedby={`${id}-${way}-line ${id}-${way}-state`}
               tabIndex={known !== null && way === tabStop ? 0 : -1} onFocus={() => setRoving(way)} onBlur={() => setRoving(null)} onKeyDown={event => onArrow(event, way)} onClick={event => pick(event, way)}
               className={clsx('flex min-h-[70px] w-full min-w-0 items-start gap-3 rounded px-3 py-2.5 text-left', choiceCard(isCurrent), !isThere[way] && 'cursor-default', !isThere[way] && !isCurrent && 'bg-transparent hover:bg-transparent active:bg-transparent')}>
@@ -202,13 +207,17 @@ export function AskWayChoice({ askWay, plan, planStep, isPerson = isPersonEvent 
                 <span className="text-[13px] font-medium text-primary">{COPY.names[way]}</span>
                 <span id={`${id}-${way}-line`} className="text-balance text-[12px] text-secondary">{COPY.lines[way]}</span>
               </span>
-              {isCurrent ? <span className="inline-flex shrink-0 items-center gap-1.5 text-[12px] font-medium text-primary"><CircleCheck aria-hidden="true" size={14} strokeWidth={2} className="text-accent" />{isThere[way] ? ACCOUNTS_COPY.inUse : ACCOUNTS_COPY.chosen}</span> : null}
+              {isCurrent ? <span className="inline-flex shrink-0 items-center gap-1.5 text-[12px] font-medium text-primary"><CircleCheck aria-hidden="true" size={14} strokeWidth={2} className="text-accent" />{isThere[way] ? ACCOUNTS_COPY.inUse : ACCOUNTS_COPY.chosen}</span>
+                : isThere[way] ? <span aria-hidden="true" title={says[way]} className="mr-1 mt-[5px] h-2 w-2 shrink-0 rounded-full bg-success" data-ask-way-there /> : null}
             </button>
-            <div className="pl-[52px] pr-3 text-secondary">{steps[way]}</div>
+            {way === 'key' ? keyMenu : null}
+            </div>
+            <span id={`${id}-${way}-state`} className={isPlain[way] ? 'sr-only' : 'pl-[52px] pr-3 text-secondary'}>{says[way]}</span>
+            {steps[way] === null ? null : <div className="pb-2 pl-[52px] pr-3 text-secondary">{steps[way]}</div>}
           </div>;
         })}
       </div>
-      <p role="status" className="flex items-start gap-1.5 px-3 pb-2 pt-1 text-primary empty:hidden" data-ask-way-says>
+      <p role="status" className="flex items-start gap-1.5 px-3 pb-1.5 pt-2 text-primary empty:hidden" data-ask-way-says data-ask-way-test={note === null && tested !== null ? tested : undefined}>
         {said === null ? null : <>{said.good ? <CircleCheck aria-hidden="true" size={14} className="mt-0.5 shrink-0 text-accent" /> : <CircleAlert aria-hidden="true" size={14} className="mt-0.5 shrink-0 text-warn" />}<span>{said.text}</span></>}
       </p>
       {state === 'unreadable' ? <div className="flex items-center gap-3 px-3 pb-2"><span role="alert" className="flex-1 text-primary">{COPY.readFailed}</span>

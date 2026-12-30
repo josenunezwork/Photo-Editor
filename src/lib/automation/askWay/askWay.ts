@@ -41,6 +41,9 @@ export const wishPrice = (programs: number, hasEyes: boolean): { readonly aboutU
 });
 
 export const ASK_WAY_COPY = {
+  /** First on the card before Send: the way and its price, nothing else. */
+  planFirst: 'Claude plan',
+  keyFirst: ({ aboutUsd, mostUsd }: { readonly aboutUsd: number; readonly mostUsd: number }) => `API key · about ${moneyText(aboutUsd)}, ${moneyText(mostUsd).replace(/ cents?$/u, '')} at most`,
   usesPlan: 'Uses your Claude plan.',
   usesKey: ({ aboutUsd, mostUsd }: { readonly aboutUsd: number; readonly mostUsd: number }) => `About ${moneyText(aboutUsd)} on your API key, never more than ${moneyText(mostUsd)}.`,
 } as const;

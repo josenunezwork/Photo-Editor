@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DesktopAskWayState } from '@/lib/platform/host/desktopBridgeContract';
 import type { PlatformAskWaySection } from '@/lib/platform/host/platformHost';
@@ -42,6 +42,9 @@ async function addKey() {
   return atOnce;
 }
 const radio = (way: 'plan' | 'key') => screen.getByRole('radio', { name: COPY.names[way] });
+
+const openMenu = async () => { fireEvent.keyDown(screen.getByRole('button', { name: COPY.more }), { key: 'Enter' }); await flush(); };
+const askToForget = async () => { await openMenu(); fireEvent.click(screen.getByRole('menuitem', { name: 'Forget' })); await flush(); };
 
 afterEach(cleanup);
 
@@ -93,7 +96,7 @@ describe('how Ask runs', () => {
   it('forgetting the key asks first and leaves the choice where it was', async () => {
     const shell = fakeShell({ chosen: 'key', hasKey: true, hint: 'abcd' });
     await mount(shell, 'ready');
-    fireEvent.click(screen.getByRole('button', { name: 'Forget' }));
+    await askToForget();
     expect(shell.forgetKey).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Forget' }));
     await flush();
@@ -109,7 +112,7 @@ describe('how Ask runs', () => {
     const shell = fakeShell({ hasKey: true, hint: 'abcd' });
     await mount(shell, 'not-signed-in', null);
     fireEvent.click(radio('key'));
-    fireEvent.click(screen.getByRole('button', { name: 'Forget' }));
+    await askToForget();
     fireEvent.click(screen.getByRole('button', { name: 'Forget' }));
     await flush();
     cleanup();
@@ -117,5 +120,18 @@ describe('how Ask runs', () => {
     await mount(empty, 'not-signed-in', null);
     expect(await addKey()).toBe('');
     for (const call of [shell.choose, shell.forgetKey, empty.saveKey, empty.choose]) expect(call).not.toHaveBeenCalled();
+  });
+
+  it('tests the key from its menu, by a click and by the keyboard, once each', async () => {
+    const shell = fakeShell({ chosen: 'key', hasKey: true, hint: 'abcd' });
+    await mount(shell, 'ready');
+    for (const press of [(item: HTMLElement) => fireEvent.click(item), (item: HTMLElement) => fireEvent.keyDown(item, { key: 'Enter' })]) {
+      await openMenu();
+      expect(within(screen.getByRole('menu')).getByText('Ends in abcd')).toBeTruthy();
+      press(screen.getByRole('menuitem', { name: 'Test' }));
+      await flush();
+    }
+    expect(shell.testKey).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(COPY.tests.ok)).toBeTruthy();
   });
 });

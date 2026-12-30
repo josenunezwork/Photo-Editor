@@ -36,7 +36,7 @@ function tellWay(save: AskWay | null): void {
   const chosen = readAskWay(appFolder());
   say(`Ask runs through ${nameOf[wayOf(chosen)]}, here and in the Mac app${chosen ? '' : '. Nobody has chosen yet'}.`);
   say(hasCommand() ? 'Claude plan: the claude command is here. A run says so if it is not signed in.' : 'Claude plan: the claude command is not here. Install Claude Code and sign in.');
-  say(key ? `API key: there is one in ${KEY_PLACE}. ${ASK_WAY_COPY.usesKey(price)}` : `API key: there is no usable one in ${KEY_PLACE}. The one the Mac app keeps cannot be read here, because only the app can unlock it.`);
+  say(key ? `API key: there is one in ${KEY_PLACE}. ${ASK_WAY_COPY.usesKey(price)}` : `API key: put it into ${KEY_PLACE}. The one in the Mac app never leaves the app.`);
 }
 
 /** What was made, in words; whether the person has what they asked for. */
