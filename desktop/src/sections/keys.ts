@@ -37,6 +37,7 @@ import {
   type DesktopKeyHint,
   type DesktopKeyProvider,
 } from '../../../src/lib/platform/host/desktopBridgeContract';
+import { askWayHandlers, claudeTestUrl } from '../askWayByKey';
 import { writeFileAtomic } from '../folderGrants';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
 
@@ -81,6 +82,10 @@ function isStorableKey(value: unknown): value is string {
   return typeof value === 'string' && value.length >= DESKTOP_MIN_KEY_LENGTH && value.length <= DESKTOP_MAX_KEY_LENGTH
     && !FORBIDDEN_KEY_CHARACTER.test(value);
 }
+
+/** The Claude key is Ask's alone (askWayByKey.ts): `keys.*` neither lists nor hands it out, so the page never reads it. */
+export type StoredKey = DesktopKeyProvider | 'claude';
+const isStoredKey = (value: unknown): value is StoredKey => value === 'claude' || isProvider(value);
 
 type Ciphertexts = Partial<Record<DesktopKeyProvider, string>>;
 /** Every stored entry by provider name, including providers this build does not know. */
@@ -130,9 +135,9 @@ export interface KeyStore {
   list(): Promise<DesktopKeyProvider[]>;
   /** A hint per stored, decryptable key whose last four characters are plain; any other entry is left out. */
   describe(): Promise<DesktopKeyHint[]>;
-  get(provider: DesktopKeyProvider): Promise<string | null>;
-  set(provider: DesktopKeyProvider, value: string): Promise<void>;
-  forget(provider: DesktopKeyProvider): Promise<void>;
+  get(provider: StoredKey): Promise<string | null>;
+  set(provider: StoredKey, value: string): Promise<void>;
+  forget(provider: StoredKey): Promise<void>;
 }
 
 /** The encrypted store in `<directory>/provider-keys.json`. Every failure is a `DesktopSectionError`. */
@@ -221,7 +226,7 @@ export function createKeyStore(directory: string, safeStorage: SafeStorageLike):
     }),
     get: provider => serial(async () => {
       requireEncryption();
-      if (!isProvider(provider)) throw new DesktopSectionError('bad-request');
+      if (!isStoredKey(provider)) throw new DesktopSectionError('bad-request');
       const ciphertext = (await load()).get(provider);
       if (ciphertext === undefined) return null;
       const value = decrypt(ciphertext);
@@ -230,7 +235,7 @@ export function createKeyStore(directory: string, safeStorage: SafeStorageLike):
     }),
     set: (provider, value) => serial(async () => {
       requireEncryption();
-      if (!isProvider(provider) || !isStorableKey(value)) throw new DesktopSectionError('bad-request');
+      if (!isStoredKey(provider) || !isStorableKey(value)) throw new DesktopSectionError('bad-request');
       let ciphertext: string;
       try {
         ciphertext = safeStorage.encryptString(value).toString('base64');
@@ -244,7 +249,7 @@ export function createKeyStore(directory: string, safeStorage: SafeStorageLike):
       await save(entries);
     }),
     forget: provider => serial(async () => {
-      if (!isProvider(provider)) throw new DesktopSectionError('bad-request');
+      if (!isStoredKey(provider)) throw new DesktopSectionError('bad-request');
       const entries = await load();
       if (!entries.has(provider) && !corrupt) return;
       entries.delete(provider);
@@ -267,14 +272,15 @@ export const KEY_TEST_TIMEOUT_MS = 10_000;
 export const KEY_TEST_MIN_INTERVAL_MS = 5_000;
 
 /** The request each provider's test sends: a fixed URL and the one header that carries the key. */
-export function keyTestRequest(provider: DesktopKeyProvider, key: string): { readonly url: string; readonly headers: Readonly<Record<string, string>> } {
+export function keyTestRequest(provider: StoredKey, key: string): { readonly url: string; readonly headers: Readonly<Record<string, string>> } {
+  if (provider === 'claude') return { url: claudeTestUrl(), headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' } };
   return provider === 'openai'
     ? { url: 'https://api.openai.com/v1/models', headers: { Authorization: `Bearer ${key}` } }
     : { url: 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', headers: { 'x-goog-api-key': key } };
 }
 
 /** The result a status answers. Gemini answers 400 (`API_KEY_INVALID`) for a malformed key. */
-export function keyTestResult(provider: DesktopKeyProvider, status: number): KeyTestResult {
+export function keyTestResult(provider: StoredKey, status: number): KeyTestResult {
   if (status === 200) return 'ok';
   if (status === 401 || status === 403 || (provider === 'gemini' && status === 400)) return 'rejected';
   if (status === 429) return 'rate-limited';
@@ -282,14 +288,14 @@ export function keyTestResult(provider: DesktopKeyProvider, status: number): Key
 }
 
 export interface KeyTester {
-  test(provider: DesktopKeyProvider): Promise<{ readonly result: KeyTestResult }>;
+  test(provider: StoredKey): Promise<{ readonly result: KeyTestResult }>;
 }
 
 export function createKeyTester(store: Pick<KeyStore, 'get'>, fetchImpl: KeyTestFetch, now: () => number = Date.now): KeyTester {
-  const lastTest = new Map<DesktopKeyProvider, number>();
+  const lastTest = new Map<StoredKey, number>();
   return {
     async test(provider) {
-      if (!isProvider(provider)) throw new DesktopSectionError('bad-request');
+      if (!isStoredKey(provider)) throw new DesktopSectionError('bad-request');
       const at = now();
       const previous = lastTest.get(provider);
       if (previous !== undefined && at - previous < KEY_TEST_MIN_INTERVAL_MS) return { result: 'rate-limited' };
@@ -378,7 +384,7 @@ export async function keysSmoke(safeStorage: SafeStorageLike, smokeDirectory: st
 export function createSection(context: SectionContext, deps?: KeysDeps): DesktopSection {
   const { safeStorage, fetch: fetchImpl, now } = deps ?? electronDeps(context.isSmoke);
   const store = createKeyStore(context.userDataPath, safeStorage);
-  const tester = fetchImpl === undefined ? null : createKeyTester(store, fetchImpl, now);
+  const tester = fetchImpl === undefined ? null : createKeyTester(store, fetchImpl, now), askWay = askWayHandlers(context, store);
   return {
     handlers: {
       'keys.list': async () => ({ providers: await store.list() }),
@@ -390,7 +396,11 @@ export function createSection(context: SectionContext, deps?: KeysDeps): Desktop
         if (tester === null) throw new DesktopSectionError('unavailable');
         return tester.test(provider);
       },
+      ...askWay.handlers,
+      'askWay.testKey': () => { if (tester === null) throw new DesktopSectionError('unavailable'); return tester.test('claude'); },
     },
+    stop: askWay.stop,
+    pageGone: askWay.stop,
     // Only a smoke run, whose data folder is a throwaway (or a shared smoke folder), ever runs this.
     smoke: () => (context.isSmoke ? keysSmoke(safeStorage, nodePath.join(context.userDataPath, 'keys-smoke')) : {}),
   };

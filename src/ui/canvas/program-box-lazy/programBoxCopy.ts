@@ -2,7 +2,8 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import type { ProgramBoxError } from '@/lib/automation/programBox/programBox';
 import { isList, isPicture, MOST_SEEN, namesOf, photoAlone } from '@/lib/automation/programBox/manyNames';
 import { turnsFor } from '@/lib/automation/program/programTask';
-import type { ProgramWriter, WriterTrouble } from '@/lib/automation/program/writeProgram';
+import { ASK_WAY_COPY } from '@/lib/automation/askWay/askWay';
+import { priceOfPress, type ProgramWriter, type WriterTrouble } from '@/lib/automation/program/writeProgram';
 import { gearOf } from '@/lib/automation/program/writerGears';
 
 /** “a, b and c”; of many the first five. */
@@ -43,7 +44,8 @@ export function sentWords(writer: ProgramWriter, files: readonly { readonly name
   const name = writerName(writer), { next } = gearOf(writer.id);
   const why = look === 'never' ? 'If the program has to look closer, has a mistake, or its result looks wrong to the app' : `So that ${name} can check the result`;
   const back = ['what it printed (this can hold words, sizes and dates from your files)', 'the layers and words of what it made', ...(pictures > 0 ? ['small pictures of it, with the changed part close up'] : [])];
-  return `${name} gets ${what}, with your own sign-in. ${isWhole ? (files && files.length > 1 ? 'Some of these photos are so small that their pictures are the whole photos.' : hasAdded ? 'One of the two is so small that its picture is all of it.' : 'This photo is so small that the picture is the whole photo.') : `The ${files ? 'files themselves stay' : hasAdded ? 'photo and the image themselves stay' : 'photo itself stays'} on this Mac${asksFirst === 'agy' ? ', unless you say yes to a picture' : asksFirst ? ', unless you say yes to a price' : ''}.`}\n${why}, this goes back, too, at most ${String(turnsFor(look) - 1)} times: ${back.slice(0, -1).join(', ')} and ${back.at(-1)!}.${next ? ` When two programs did not get there, ${next.name} writes the last one. That uses more of your plan.` : ''}`;
+  const price = priceOfPress(writer, look, look !== 'never');
+  return `${name} gets ${what}, ${price ? `with your API key. ${ASK_WAY_COPY.usesKey(price)}` : 'with your own sign-in.'} ${isWhole ? (files && files.length > 1 ? 'Some of these photos are so small that their pictures are the whole photos.' : hasAdded ? 'One of the two is so small that its picture is all of it.' : 'This photo is so small that the picture is the whole photo.') : `The ${files ? 'files themselves stay' : hasAdded ? 'photo and the image themselves stay' : 'photo itself stays'} on this Mac${asksFirst === 'agy' ? ', unless you say yes to a picture' : asksFirst ? ', unless you say yes to a price' : ''}.`}\n${why}, this goes back, too, at most ${String(turnsFor(look) - 1)} times: ${back.slice(0, -1).join(', ')} and ${back.at(-1)!}.${next ? ` When two programs did not get there, ${next.name} writes the last one. That uses more of your plan.` : ''}`;
 }
 
 /** What a program says at its end, without a “done” in front: the window says that itself. */
@@ -54,6 +56,7 @@ export function plainSay(say: string): string {
 }
 
 const WRITER_TROUBLES: Readonly<Record<WriterTrouble, string>> = {
+  'plan-used-up': 'Your Claude plan is used up for now. It starts again by itself. With an API key Ask can go on: add one in Accounts.',
   consent: 'Nothing was sent. Press the button again.', 'too-long': 'This is too much to send at once. Choose fewer files or use fewer words.',
   timeout: 'No answer came in two minutes. Nothing has changed.', offline: 'The AI could not be reached. This Mac seems to have no internet connection right now. Nothing has changed. Connect it, then try again.',
   cancelled: 'Stopped.', 'no-program': 'No program came back. Say it in other words, then try again.', 'not-kept': PROGRAM_BOX_COPY.notMended, changed: PROGRAM_BOX_COPY.changed,

@@ -12,7 +12,9 @@ import {
   consumeDesktopCliProviderGrantV1, DESKTOP_CLI_PROVIDER_GRANT_V1, DESKTOP_CLI_PROVIDER_MAX_PROMPT_LENGTH_V1, DESKTOP_CLI_PROVIDER_TIMEOUT_MS_V1,
   desktopCliProviderSourcesV1, mintDesktopCliProviderGrantV1, settlingDesktopCliAiV1, type DesktopCliSourceV1,
 } from '@/lib/automation/provider/desktopCliProviderTurn';
-import type { PlatformAiSection } from '@/lib/platform/host/platformHost';
+import { isByKey, KEY_WRITER, KEY_WRITER_ONCE, keyInsteadOfCommand, type KeyPurse } from '@/lib/automation/askWay/askByKey';
+import { KEY_TROUBLE_COPY, wayOf, wishPrice, type KeyTrouble } from '@/lib/automation/askWay/askWay';
+import { getPlatformHost, type PlatformAiSection, type PlatformAskWaySection } from '@/lib/platform/host/platformHost';
 
 import { isLookWorth } from './lookWorth';
 import type { Look } from './programLook';
@@ -20,11 +22,19 @@ import { doneIn, happenedIn, keptIn, pageAndTask, picturesFor, programIn, PROGRA
 import { signForPerson, signsOf } from '@/lib/automation/programBox/seenWords';
 import { gearOf, type WriterGear } from './writerGears';
 
-export { desktopCliProviderSourcesV1 as programWriters, type DesktopCliSourceV1 as ProgramWriter };
+export type { DesktopCliSourceV1 as ProgramWriter };
+/** Who can write: with the key chosen, the key and nobody else; else the person's own commands. Nobody: what was chosen is not there. */
+export async function programWriters(ai: PlatformAiSection | null, askWay: PlatformAskWaySection | null = getPlatformHost().askWay): Promise<readonly DesktopCliSourceV1[]> {
+  const state = await askWay?.state({}).catch(() => null);
+  if (state?.ok && wayOf(state.value.chosen) === 'key') return state.value.hasKey ? [KEY_WRITER] : [];
+  return desktopCliProviderSourcesV1(ai);
+}
+/** What a press with this writer costs with the key; null on a plan or a model of this Mac. */
+export const priceOfPress = (writer: DesktopCliSourceV1, look: WriterGear['look'], hasEyes: boolean): ReturnType<typeof wishPrice> | null => (isByKey(writer) ? wishPrice(turnsFor(look), hasEyes) : null);
 
-export type WriterTrouble = 'consent' | 'too-long' | 'timeout' | 'offline' | 'cancelled' | 'no-program' | 'not-kept' | 'changed' | 'failed';
+export type WriterTrouble = 'consent' | 'too-long' | 'timeout' | 'offline' | 'cancelled' | 'no-program' | 'not-kept' | 'changed' | 'plan-used-up' | 'failed';
 export class WriterError extends Error {
-  constructor(readonly code: WriterTrouble) { super(`program-writer:${code}`); this.name = 'WriterError'; }
+  constructor(readonly code: WriterTrouble, /** For the person, where the code alone does not say it. */ readonly says?: string) { super(`program-writer:${code}`); this.name = 'WriterError'; }
 }
 
 const newId = (): string => Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
@@ -36,17 +46,19 @@ export type AskWriter = (prompt: string, pictures: readonly SeenPicture[], signa
 /** Programs the first model writes before the next one is asked. */
 export const BY_THE_SMALL = 2;
 
-export interface WriterConsent { readonly grant: object | null; readonly runId: string; readonly documentId: string; readonly writer: DesktopCliSourceV1 }
+export interface WriterConsent { readonly grant: object | null; readonly runId: string; readonly documentId: string; readonly writer: DesktopCliSourceV1; /** With the key: what this press may cost. */ readonly mostUsd: number }
 /** Call it in the click itself: without one the grant is null and nothing is sent. */
-export function consentToWrite(writer: DesktopCliSourceV1, documentId: string, look: WriterGear['look'] = gearOf(writer.id).look): WriterConsent {
+export function consentToWrite(writer: DesktopCliSourceV1, documentId: string, look: WriterGear['look'] = gearOf(writer.id).look, hasEyes = false): WriterConsent {
   const runId = newId();
-  return { runId, documentId, writer, grant: mintDesktopCliProviderGrantV1({ descriptor: { version: DESKTOP_CLI_PROVIDER_GRANT_V1, runId, documentId, sourceId: writer.id, billing: writer.billing, maxTurns: turnsFor(look) } }) };
+  return { runId, documentId, writer, mostUsd: priceOfPress(writer, look, hasEyes)?.mostUsd ?? 0, grant: mintDesktopCliProviderGrantV1({ descriptor: { version: DESKTOP_CLI_PROVIDER_GRANT_V1, runId, documentId, sourceId: writer.id, billing: writer.billing, maxTurns: turnsFor(look) } }) };
 }
+
+export const purseOf = ({ mostUsd, runId, writer }: WriterConsent, onSpent: KeyPurse['onSpent']): KeyPurse => ({ wish: runId, mostUsd, once: writer === KEY_WRITER_ONCE, onSpent });
 
 /** What the bridge to the person's own model is given, besides the text and the pictures. */
 export function howToAsk(writerId: string, prompt: string, who: Who = 'small'): { readonly model?: string; readonly effort?: 'low' | 'medium' | 'high'; readonly system?: string; readonly prompt: string } {
   const { effort, model: first, next } = gearOf(writerId), model = who === 'large' ? next?.model ?? first : first, how = { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
-  if (writerId !== 'claude') return { ...how, prompt };
+  if (writerId !== 'claude' && !isByKey({ id: writerId })) return { ...how, prompt };
   const { page, task } = pageAndTask(prompt);
   return { ...how, system: [WRITER_SYSTEM, page].filter(Boolean).join('\n\n'), prompt: task };
 }
@@ -55,7 +67,11 @@ export function howToAsk(writerId: string, prompt: string, who: Who = 'small'): 
 const OFFLINE_MS = 12_000;
 
 /** `onPiece` hears the answer while it is written, where the person's model gives it in pieces. */
-export const askConnected = (ai: PlatformAiSection, { documentId, grant, runId, writer }: WriterConsent, onPiece?: (piece: string) => void): AskWriter => async (prompt, pictures, signal, who) => {
+export const askConnected = (own: PlatformAiSection | null, consent: WriterConsent, onPiece?: (piece: string) => void, onSpent: KeyPurse['onSpent'] = () => undefined): AskWriter => async (prompt, pictures, signal, who) => {
+  const { documentId, grant, runId, writer } = consent, { askWay } = getPlatformHost();
+  let why: KeyTrouble | null = null;
+  const ai = !isByKey(writer) ? own : askWay && keyInsteadOfCommand(askWay, purseOf(consent, onSpent), gearOf(writer.id).model!, (one) => { why = one; });
+  if (!ai) throw new WriterError('failed');
   if (prompt.length > DESKTOP_CLI_PROVIDER_MAX_PROMPT_LENGTH_V1) throw new WriterError('too-long');
   if (signal.aborted) throw new WriterError('cancelled');
   if (!consumeDesktopCliProviderGrantV1(grant, { runId, documentId, source: writer }).ok) throw new WriterError('consent');
@@ -68,7 +84,10 @@ export const askConnected = (ai: PlatformAiSection, { documentId, grant, runId, 
     const reply = await settling.run({ runId: turn, id: writer.id, timeoutMs: DESKTOP_CLI_PROVIDER_TIMEOUT_MS_V1, ...howToAsk(writer.id, prompt, who), ...(onPiece ? { pieces: true as const } : {}), ...(pictures.length > 0 ? { images: pictures.map(({ jpeg }) => jpeg) } : {}) });
     if (signal.aborted) throw new WriterError('cancelled');
     if (isAway && !reply.ok) throw new WriterError('offline');
-    if (!reply.ok) throw new WriterError(reply.code === 'timeout' || reply.code === 'cancelled' || reply.code === 'offline' ? reply.code : 'failed');
+    if (!reply.ok) {
+      const trouble = why as KeyTrouble | null, code = trouble ?? reply.code;
+      throw new WriterError(code === 'timeout' || code === 'cancelled' || code === 'offline' || code === 'plan-used-up' ? code : 'failed', trouble ? KEY_TROUBLE_COPY[trouble] : undefined);
+    }
     return reply.value.text;
   } finally { clearTimeout(away); signal.removeEventListener('abort', cancel); deafen?.(); }
 };

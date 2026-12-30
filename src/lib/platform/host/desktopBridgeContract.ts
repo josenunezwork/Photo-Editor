@@ -10,6 +10,7 @@
 // Wave 3 sections (keys, notify, models, files, memory, ai, photos, login) and which of their
 // channels answer a person's click only: docs/adr/0263-draft-adr-desktop-bridge-sections-for-wave-3-keys-notify.md.
 
+import { isAskWay, isKeyModel, KEY_TROUBLES, type AskWay, type KeyModel, type KeyTrouble } from '@/lib/automation/askWay/askWay';
 import { PROGRAM_BOX_FAILURES, type ProgramBoxFailureCode } from './programBoxFailures';
 
 export const DESKTOP_APP_ORIGIN = 'gimpshop://app' as const;
@@ -65,6 +66,8 @@ export const DESKTOP_ERROR_CODES = Object.freeze([
   'gone',
   // The saved list of linked folders is damaged and could not be read.
   'damaged',
+  // The person's Claude plan has nothing left for now.
+  'plan-used-up',
   // An `ai.run` or `models.segment` that ran out of time.
   'timeout',
 ] as const);
@@ -142,6 +145,16 @@ export const DESKTOP_AI_EFFORTS = Object.freeze(['low', 'medium', 'high'] as con
 export const DESKTOP_MAX_AI_TOLD_LENGTH = DESKTOP_MAX_AI_PROMPT_LENGTH + 500;
 export const DESKTOP_AI_MIN_TIMEOUT_MS = 1000;
 export const DESKTOP_AI_MAX_TIMEOUT_MS = 600_000;
+/** One wish with the person's own key never costs more, whatever the page says. */
+export const DESKTOP_MOST_WISH_USD = 2;
+const MOST_ASK_WAY_IMAGES = 12, MOST_ASK_WAY_TEXT = 180_000;
+export interface DesktopAskWayState { readonly chosen: AskWay | null; readonly hasKey: boolean; /** The last four characters, when they are plain. */ readonly hint: string | null }
+/** `wish`: all questions of one wish have it, and share `mostUsd`. `once`: the key was offered on the card of this wish and taken there. */
+export interface DesktopAskWayRequest {
+  readonly runId: string; readonly wish: string; readonly mostUsd: number; readonly once?: true; readonly model: KeyModel; readonly effort?: (typeof DESKTOP_AI_EFFORTS)[number];
+  readonly system: string; readonly prompt: string; readonly images?: readonly Uint8Array[]; readonly pieces?: true; readonly timeoutMs: number;
+}
+export type DesktopAskWayAnswer = { readonly text: string; readonly usd: number } | { readonly why: KeyTrouble; readonly usd: number };
 /** Most items one `photos.pick` may ask for or answer. */
 export const DESKTOP_MAX_PHOTOS = 100;
 
@@ -784,6 +797,25 @@ const providerOnly: Parse<{ readonly provider: DesktopKeyProvider }> = input => 
   hasExactKeys(input, ['provider']) && isKeyProvider(input.provider) ? { provider: input.provider } : undefined
 );
 /** `isForced`: started with `--program-box`. `isKnown`: the person has read the card about the new Ask. */
+const isUsd = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+const askWayState: Parse<DesktopAskWayState> = input => (
+  hasExactKeys(input, ['chosen', 'hasKey', 'hint']) && (input.chosen === null || isAskWay(input.chosen)) && typeof input.hasKey === 'boolean' && (input.hint === null || (typeof input.hint === 'string' && /^[A-Za-z0-9_-]{4}$/u.test(input.hint)))
+    ? { chosen: input.chosen, hasKey: input.hasKey, hint: input.hint } : undefined
+);
+const isAskWayText = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= MOST_ASK_WAY_TEXT;
+function askWayRequest(input: unknown): DesktopAskWayRequest | undefined {
+  if (!hasExactKeys(input, ['runId', 'wish', 'mostUsd', 'model', 'system', 'prompt', 'timeoutMs'], ['effort', 'images', 'once', 'pieces'])) return undefined;
+  const { effort, images, model, mostUsd, once, pieces, prompt, runId, system, timeoutMs, wish } = input;
+  if (!isGrantId(runId) || !isGrantId(wish) || !isUsd(mostUsd) || mostUsd <= 0 || !isKeyModel(model) || !isAskWayText(prompt) || !(system === '' || isAskWayText(system))) return undefined;
+  if (!isCount(timeoutMs, DESKTOP_AI_MAX_TIMEOUT_MS) || timeoutMs < DESKTOP_AI_MIN_TIMEOUT_MS || (once !== undefined && once !== true) || (pieces !== undefined && pieces !== true) || (effort !== undefined && !isOneOf(DESKTOP_AI_EFFORTS, effort))) return undefined;
+  if (images !== undefined && !(arrayOf(images, MOST_ASK_WAY_IMAGES, isNonEmptyBytes) && withinTransferCap(images.map(bytes => ({ bytes }))))) return undefined;
+  return { runId, wish, mostUsd, model, system, prompt, timeoutMs, ...(effort === undefined ? {} : { effort }), ...(images === undefined ? {} : { images: [...images] }), ...(once ? { once } : {}), ...(pieces ? { pieces } : {}) };
+}
+const askWayAnswer: Parse<DesktopAskWayAnswer> = input => (
+  hasExactKeys(input, ['text', 'usd']) && isUsd(input.usd) && typeof input.text === 'string' && input.text.length <= DESKTOP_MAX_AI_REPLY_LENGTH ? { text: input.text, usd: input.usd }
+    : hasExactKeys(input, ['why', 'usd']) && isUsd(input.usd) && isOneOf(KEY_TROUBLES, input.why) ? { why: input.why, usd: input.usd } : undefined
+);
+
 const newAskState: Parse<{ readonly on: boolean; readonly isForced: boolean; readonly isKnown: boolean }> = input => (
   hasExactKeys(input, ['on', 'isForced', 'isKnown']) && typeof input.on === 'boolean' && typeof input.isForced === 'boolean' && typeof input.isKnown === 'boolean'
     ? { on: input.on, isForced: input.isForced, isKnown: input.isKnown } : undefined
@@ -1201,6 +1233,17 @@ export const DESKTOP_CHANNELS = Object.freeze({
     ),
     response: nothing,
   },
+  // How Ask reaches Claude, and its questions by the person's own key (desktop/src/askWayByKey.ts). No channel gives the key back; `choose`, `saveKey` and `forgetKey` answer a person's click only.
+  'askWay.state': { section: 'keys', request: empty, response: askWayState },
+  'askWay.choose': { section: 'keys', request: (input: unknown): { readonly way: AskWay } | undefined => (hasExactKeys(input, ['way']) && isAskWay(input.way) ? { way: input.way } : undefined), response: askWayState },
+  'askWay.saveKey': { section: 'keys', request: (input: unknown): { readonly value: string } | undefined => (hasExactKeys(input, ['value']) && isProviderKey(input.value) ? { value: input.value } : undefined), response: askWayState },
+  'askWay.forgetKey': { section: 'keys', request: empty, response: askWayState },
+  'askWay.testKey': {
+    section: 'keys', request: empty,
+    response: (input: unknown): { readonly result: (typeof DESKTOP_KEY_TEST_RESULTS)[number] } | undefined => (hasExactKeys(input, ['result']) && isOneOf(DESKTOP_KEY_TEST_RESULTS, input.result) ? { result: input.result } : undefined),
+  },
+  'askWay.ask': { section: 'keys', request: askWayRequest, response: askWayAnswer },
+  'askWay.cancel': { section: 'keys', request: (input: unknown): { readonly runId: string } | undefined => (hasExactKeys(input, ['runId']) && isGrantId(input.runId) ? { runId: input.runId } : undefined), response: nothing },
   'photos.pick': {
     section: 'photos',
     request: (input: unknown): { readonly max: number } | undefined => (
@@ -1329,6 +1372,8 @@ export interface DesktopEventTable {
   readonly 'accounts.changed': DesktopAccountList;
   /** A piece of an answer, as it arrives; only for an `ai.run` that asked for `pieces`. The whole answer still comes at the end, and only that one counts. */
   readonly 'ai.wrote': { readonly runId: string; readonly text: string };
+  /** The same for `askWay.ask`. */
+  readonly 'askWay.wrote': { readonly runId: string; readonly text: string };
 }
 export type DesktopEvent = keyof DesktopEventTable;
 
@@ -1359,6 +1404,14 @@ export const DESKTOP_EVENTS = Object.freeze({
   'ai.wrote': {
     section: 'ai',
     parse: (input: unknown): DesktopEventTable['ai.wrote'] | undefined => (
+      hasExactKeys(input, ['runId', 'text']) && isGrantId(input.runId) && typeof input.text === 'string' && input.text.length > 0 && input.text.length <= DESKTOP_MAX_AI_REPLY_LENGTH
+        ? { runId: input.runId, text: input.text }
+        : undefined
+    ),
+  },
+  'askWay.wrote': {
+    section: 'keys',
+    parse: (input: unknown): DesktopEventTable['askWay.wrote'] | undefined => (
       hasExactKeys(input, ['runId', 'text']) && isGrantId(input.runId) && typeof input.text === 'string' && input.text.length > 0 && input.text.length <= DESKTOP_MAX_AI_REPLY_LENGTH
         ? { runId: input.runId, text: input.text }
         : undefined

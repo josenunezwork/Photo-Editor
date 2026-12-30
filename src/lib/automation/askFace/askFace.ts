@@ -11,6 +11,8 @@ export interface AskWish { readonly words: string; readonly files: readonly File
 export interface AskSends {
   /** One short sentence: who gets what. */
   readonly short: string;
+  /** Whether it goes by the person's plan or is paid by their key, and what it then costs. */
+  readonly pays?: string;
   /** All of it, in words. */
   readonly full: (pictures: boolean) => string;
   readonly pictures: readonly Uint8Array<ArrayBuffer>[];
@@ -31,6 +33,8 @@ export interface AskPlan {
   readonly gets: string;
   /** The things it is about, each with its name: a person can leave one out before paying. */
   readonly places?: readonly AskLivePlace[];
+  /** The price in words of its own, where it is not one of pictures. */
+  readonly price?: string;
   /** How many files are still to come. */
   readonly files?: number;
   /** Something this Mac lacks for the work, to be had with one press. The words on its two buttons; no goes on without it. */

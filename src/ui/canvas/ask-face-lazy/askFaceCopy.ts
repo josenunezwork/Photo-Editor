@@ -4,7 +4,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 export const ASK_FACE_COPY = {
   name: 'Ask', wish: 'What should happen?', ask: 'Ask', close: 'Close', files: 'Files…', someFiles: (count: number) => countNoun(count, 'File'), photo: 'This Photo',
-  priceFirst: 'If it costs money, you see the price first.', looking: 'Looking at what you have', nobody: 'Nobody is connected who could do this. Connect one in Accounts.', showSent: 'See What Is Sent', withoutImage: (name: string) => `Leave ${name} out`, older: 'Your Buttons and Programs', pictures: 'Send the small pictures, too',
+  priceFirst: 'If it costs money, you see the price first.', /** `pays`: how the questions themselves are paid. */ costs: (pays: string | undefined) => (pays === undefined ? 'If it costs money, you see the price first.' : `${pays} A picture by an image model shows its own price first.`), looking: 'Looking at what you have', nobody: 'Nobody is connected who could do this. Connect one in Accounts.', showSent: 'See What Is Sent', withoutImage: (name: string) => `Leave ${name} out`, older: 'Your Buttons and Programs', pictures: 'Send the small pictures, too',
   back: 'Back', send: 'Send', stop: 'Stop', keep: 'Keep', keepAnyway: 'Keep Anyway', before: 'Before', now: 'Now', still: 'Still wrong? Say what', answer: 'Your answer',
   /** Goes with “Fix This” to the writer. */
   at: ({ height, left, top, width }: { readonly left: number; readonly top: number; readonly width: number; readonly height: number }) => `It lies at [${[left, top, left + width, top + height].map(Math.round).join(', ')}] of the photo's own pixels.`,
@@ -20,7 +20,7 @@ export const ASK_FACE_COPY = {
 } as const;
 
 /** “About 12 cents. Ask begins no picture that takes this past 50 cents. Google gets the photo.” No image model takes a limit for a single picture, so none is promised. */
-export function priceLine({ aboutUsd, gets, mostUsd }: AskPlan): string {
-  const price = mostUsd <= 0 ? '' : `About ${moneyText(aboutUsd)}. Ask begins no picture that takes this past ${moneyText(mostUsd)}.`;
+export function priceLine({ aboutUsd, gets, mostUsd, price: said }: AskPlan): string {
+  const price = said ?? (mostUsd <= 0 ? '' : `About ${moneyText(aboutUsd)}. Ask begins no picture that takes this past ${moneyText(mostUsd)}.`);
   return [price, gets].filter(Boolean).join(' ');
 }

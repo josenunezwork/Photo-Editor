@@ -4,9 +4,11 @@ import { create } from 'zustand';
 import type { SetRow } from '@/lib/automation/askSet/types';
 import { FEWEST_ASKS } from '@/lib/automation/askRoad/contract';
 import { places } from '@/lib/automation/askSet/sideBySide';
+import { KEY_ASKS, looksByKey } from '@/lib/automation/askWay/askByKey';
+import { wayOf } from '@/lib/automation/askWay/askWay';
 import { chainCan, engineAsk } from '@/lib/automation/generalImage/chainClient';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { getPlatformHost } from '@/lib/platform/host/platformHost';
+import { getPlatformHost, type PlatformAskWaySection } from '@/lib/platform/host/platformHost';
 import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import { isEngineOff } from '@/ui/canvas/ask-face-lazy/cutterHere';
 import { askSetGridSnapshot, publishAskSetGridResults, subscribeAskSetGrid, type AskSetGridPublication, type AskSetGridResults, type AskSetGridTile } from '@/ui/projects/askSetGridBridge';
@@ -25,15 +27,27 @@ export const useSetRunDesk = create<Desk>(() => ({ job: null, canAsk: false, isC
 const boxHere = async () => (await import('@/lib/automation/program/programBoxPort')).programBoxPort();
 /** Claude is connected, and only the engine is off: the card says so, and its Send turns it on. */
 const canTurnOn = async (): Promise<boolean> => await isEngineOff() && (await (await import('@/lib/automation/program/writeProgram')).programWriters(getPlatformHost().ai)).some(({ id }) => id === 'claude');
+const MOST_SET_USD = 2;
+const hasKeySaved = async (shell: PlatformAskWaySection): Promise<boolean> => { const state = await shell.state({}).catch(() => null); return state?.ok === true && state.value.hasKey; };
 /** Only where the Mac app has its box, and the engine a Claude to ask. */
 export async function lookWhatIsHere(): Promise<void> {
-  const can = await boxHere() !== null && ((await chainCan()).ask || await canTurnOn());
+  const byKey = await setByKey(), can = await boxHere() !== null && (byKey ? await hasKeySaved(byKey) : (await chainCan()).ask || await canTurnOn());
   if (useSetRunDesk.getState().canAsk !== can) useSetRunDesk.setState({ canAsk: can });
 }
 
+/** Null while Ask goes by the plan. A set has its own limit (`mostCentsFor`), which stops it long before the shell's. */
+export async function setByKey(): Promise<PlatformAskWaySection | null> {
+  const { askWay } = getPlatformHost(), state = await askWay?.state({}).catch(() => null);
+  return askWay && state?.ok && wayOf(state.value.chosen) === 'key' ? askWay : null;
+}
 async function tools(): Promise<SetTools> {
+  const byKey = await setByKey();
   const [box, { default: page }] = await Promise.all([boxHere(), import('@/lib/automation/programBox/kit/PAGE.md?raw')]), { asks = FEWEST_ASKS } = await chainCan();
   if (!box) throw new Error('This app has no box for programs.');
+  if (byKey) {
+    const ask = looksByKey(byKey, { wish: Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join(''), mostUsd: MOST_SET_USD, once: false, onSpent: () => undefined });
+    return { box, page, asks: KEY_ASKS, ask: ({ page: rules, pictures, words }, signal) => ask({ for: 'steer', model: 'small', page: rules, words, pictures }, signal) };
+  }
   return { box, page, asks, ask: ({ page: rules, pictures, words }, signal) => engineAsk({ for: 'steer', model: 'small', page: rules, words, pictures }, signal) };
 }
 

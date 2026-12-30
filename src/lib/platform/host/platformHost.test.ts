@@ -72,7 +72,7 @@ describe('web host', () => {
     expect(webPlatformHost.engine).toBeNull();
     expect(webPlatformHost.image).toBeNull();
     for (const section of WAVE3_SECTIONS) expect(webPlatformHost[section], section).toBeNull();
-    expect(Object.keys(webPlatformHost).sort()).toEqual(['accounts', 'ai', 'background', 'engine', 'files', 'folders', 'image', 'keys', 'login', 'memory', 'models', 'notify', 'photos', 'programBox', 'window']);
+    expect(Object.keys(webPlatformHost).sort()).toEqual(['accounts', 'ai', 'askWay', 'background', 'engine', 'files', 'folders', 'image', 'keys', 'login', 'memory', 'models', 'notify', 'photos', 'programBox', 'window']);
     expect(getPlatformHost()).toBe(webPlatformHost);
   });
 

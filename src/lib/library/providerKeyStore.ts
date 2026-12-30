@@ -370,6 +370,8 @@ export async function clearProviderKeys(): Promise<boolean> {
   if (keys === null) return idbClearProviderKeys();
 
   const replies = await Promise.all(BROWSER_PROVIDER_IDS.map((provider) => keys.forget({ provider }).catch(() => null)));
+  // Ask's own Claude key lies in the same store.
+  const { askWay } = (await import('@/lib/platform/host/platformHost')).getPlatformHost(), claude = askWay ? await askWay.forgetKey({}).catch(() => null) : { ok: true };
   const page = await idbClearProviderKeys();
-  return replies.every((reply) => reply !== null && reply.ok) && page;
+  return [...replies, claude].every((reply) => reply !== null && reply.ok) && page;
 }
