@@ -22,7 +22,7 @@ import type { ProgramTask } from '@/lib/automation/program/programTask';
 import { WriterError, type AskWriter, type WrittenProgram } from '@/lib/automation/program/writeProgram';
 import type { WriterGear } from '@/lib/automation/program/writerGears';
 import { engineAsk } from '@/lib/automation/generalImage/chainClient';
-import { AGY_OWN_RULES, AGY_TERMS } from '@/lib/shell/agyPlan';
+import { AGY_PLAN_CARD } from '@/lib/shell/agyPlan';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -38,7 +38,7 @@ const COPY = {
   looks: (who: string, hasLists: boolean) => `Before you see the result, ${who} looks at it close up, through the engine on this Mac and with your own sign-in: it gets your words, what was made or said, the photos you gave once more, small, close views of the things that are cut out and of the places that changed${hasLists ? ', and the beginning of your lists' : ''}.`,
   draws: 'If a picture has to be drawn, or an edge cannot be found on this Mac, you see the price first. Only after your yes Google gets the photo that changes, or the part of it, other photos it has to look at, and the words for the change. All of them stand beside the price.',
   drawsByPlan: 'If a picture has to be drawn, or an edge cannot be found on this Mac, you are asked first. Only after your yes Google gets the photo that changes, or the part of it, other photos it has to look at, and the words for the change, through your Antigravity sign-in and with your Antigravity plan.',
-  softer: (sharp: number) => (sharp >= 0.95 ? '' : ` What is new in it comes back ${sharp < 0.5 ? 'much ' : ''}softer than your photo: Antigravity draws about one megapixel.`),
+  softer: (sharp: number) => (sharp >= 0.95 ? '' : ` What is new comes back ${sharp < 0.5 ? 'much ' : ''}softer than your photo.`),
   plan: (count: number) => (count === 1 ? 'The image model draws one picture for this.' : `The image model draws ${countNoun(count, 'picture')} for this.`), planEdge: (count: number) => (count === 1 ? 'The image model has to find an edge that this Mac cannot find.' : `The image model has to find ${String(count)} edges that this Mac cannot find.`), planBoth: (count: number) => `The image model draws ${countNoun(count, 'picture')} for this, some only to find an edge that this Mac cannot find.`,
   gets: ({ at, isAgain, of, others, sharp = 1, tool, words }: Paying, isPlan: boolean) => `Google gets ${tool === 'cutOut' ? `the part of ${of} around ${words}` : `${at ? `a part of ${of}` : of}${others.length > 0 ? `, together with ${LISTED.format(others)}` : ''}`}${isPlan ? ', through your Antigravity sign-in' : ''}, with these words: “${words}”${isAgain ? (isPlan ? ' It was sent before, and no picture came back.' : ' It was paid before, and its picture was lost on the way.') : ''}${COPY.softer(sharp)}`,
   cuts: (words: string) => `Cutting out ${words}`, draws1: 'Drawing the change', checks: 'Looking at it close up', drew: 'An image model drew what is new in it.',
@@ -155,7 +155,8 @@ function doubtsOf(looks: readonly Looked[], given: readonly string[], pictures: 
 
 function planWords({ aboutUsd, mostUsd, pictures }: PassPlan, isPlan: boolean): AskPlan {
   const edges = pictures.filter(({ tool }) => tool === 'cutOut').length;
-  return { aboutUsd, mostUsd, words: edges === 0 ? COPY.plan(pictures.length) : edges === pictures.length ? COPY.planEdge(edges) : COPY.planBoth(pictures.length), gets: [...pictures.map((one) => COPY.gets(one, isPlan)), ...(isPlan ? [`${AGY_TERMS} ${AGY_OWN_RULES}`] : [])].join('\n') };
+  const words = edges === 0 ? COPY.plan(pictures.length) : edges === pictures.length ? COPY.planEdge(edges) : COPY.planBoth(pictures.length);
+  return { aboutUsd, mostUsd, words: isPlan ? words.replace(/\.$/u, ', with your Antigravity plan.') : words, gets: [...pictures.map((one) => COPY.gets(one, isPlan)), ...(isPlan ? [AGY_PLAN_CARD] : [])].join('\n') };
 }
 
 /** What is known from sentence to sentence of one wish: what was drawn and cut out, and what that cost. */

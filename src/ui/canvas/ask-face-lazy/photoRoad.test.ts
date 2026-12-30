@@ -90,7 +90,8 @@ it('through the person\'s own Antigravity: says so before and on the card, names
   expect(before).not.toMatch(/say yes to a price|see the price first/u);
   await until('plans');
   const { plan } = of('plans')[0]!, card = `${plan.words} ${priceLine(plan)}`;
-  expect(card).toMatch(/Google gets a\.jpg, through your Antigravity sign-in, with these words: .*Take the hand away.*Uses your Antigravity plan.*rules and hooks/su);
+  expect(card).toMatch(/Google gets a\.jpg, through your Antigravity sign-in, with these words: .*Take the hand away.*rules and hooks.*doesn’t charge/su);
+  expect(plan.words).toContain('with your Antigravity plan');
   expect(card).not.toMatch(/\$|cents?\b|About/u);
   expect(drawn).not.toHaveBeenCalled();
   work!.agree(plan.mostUsd);

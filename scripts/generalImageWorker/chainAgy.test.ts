@@ -109,7 +109,7 @@ it('sends nothing where agy is not chosen, signed out, of another version, or th
     expect(await one.paint()).toMatchObject({ status: 409, body: { say: expect.stringContaining(say) as string } });
     expect(await agy.calls()).toHaveLength(0);
   }
-  const agy = await played(DONE), words = 'Lay /Users/me/secret.png over it.', one = engine({ agy: agy.service });
+  const agy = await played(DONE), words = 'Lay /etc/secret.png over it.', one = engine({ agy: agy.service });
   await one.call('POST', 'paint', body({ by: 'agy', words }));
   const key = await paintKey({ ...asked, words });
   await vi.waitFor(async () => { expect((await one.call('GET', `paint/${key}`)).body.say).toContain('names a file'); });
