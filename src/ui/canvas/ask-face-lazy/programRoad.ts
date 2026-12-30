@@ -4,11 +4,10 @@
  * All else costs nothing beside the person's own plan; of many files it does three first.
  */
 import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions/personRecolorWords';
-import type { AskFaceDoubt, AskFaceEvent, AskPlan, AskRoad, AskRoadRun, AskSends, AskWish } from '@/lib/automation/askFace/askFace';
+import type { AskFaceDoubt, AskFaceEvent, AskFaceNew, AskPlan, AskRoad, AskRoadRun, AskSends, AskWish } from '@/lib/automation/askFace/askFace';
 import { programBoxPort } from '@/lib/automation/program/programBoxPort';
 import { firstThree, PROGRAMS_FOR_A_WISH, promptFor, WRITER_SYSTEM, type ProgramTask } from '@/lib/automation/program/programTask';
 import { askConnected, consentToWrite, programWriters, writeProgram, WriterError, type ProgramWriter, type WriterTrouble, type WrittenProgram } from '@/lib/automation/program/writeProgram';
-import { MOST_EDGE } from '@/lib/automation/askChain/shown';
 import { gearOf } from '@/lib/automation/program/writerGears';
 import { namesOf, sourcesOf } from '@/lib/automation/programBox/manyNames';
 import { isFull, ProgramBoxError, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
@@ -20,6 +19,7 @@ import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { filesLeftBehind, FinishedFiles, leaveBehind, leaveBehindToo, type UnsavedFile } from '@/ui/canvas/program-box-lazy/finishedFiles';
+import { bitmapOf } from '@/ui/canvas/program-box-lazy/packedPictures';
 import { plainSay, PROGRAM_BOX_COPY, sentWords, writerName, writerTrouble } from '@/ui/canvas/program-box-lazy/programBoxCopy';
 import { openProgramBoxDraft, type ProgramBoxDraft } from '@/ui/canvas/program-box-lazy/programBoxDraft';
 import { notesOf, recordOf, saveResults } from '@/ui/canvas/program-box-lazy/programBoxResults';
@@ -74,6 +74,11 @@ const fromWhich = ({ over, results }: Pick<Result, 'over' | 'results'>): (string
   return results.map(one => (one.kind === 'layer' ? null : one.kind === 'move' ? one.from : from(one.name) ?? null));
 };
 
+/** What the place of a chosen file does not show. */
+const freshOf = (one: Result): AskFaceNew[] => {
+  const from = fromWhich(one);
+  return one.results.flatMap((made, at) => (made.kind === 'layer' || made.kind === 'move' || (from[at] !== null && from.lastIndexOf(from[at]!) === at) ? [] : [{ name: made.name, ...(made.kind === 'picture' ? { picture: () => bitmapOf(made) } : {}) }]));
+};
 /** What the first three came to: something to look at on them, only a list or the like beside them, or nothing. */
 const threeWords = (one: Result): string => (one.results.length === 0 ? COPY.threeNothing : fromWhich(one).every(from => from === null) ? COPY.threeBeside(one.results.length) : COPY.three);
 
@@ -92,7 +97,7 @@ export function programRoad(actions: CanvasActions): AskRoad {
       if (signal.aborted) return null;
       const mine: Seen = { files, document: files ? null : document, look, writer, port, photos }, shown = (photos ?? mine).look.pictures;
       seen = mine;
-      const { leastEdge = null } = photos?.look ?? {}, isWhole = photos ? leastEdge !== null && leastEdge <= MOST_EDGE : look.isWhole === true;
+      const { leastEdge = null } = photos?.look ?? {}, isWhole = photos ? leastEdge !== null && leastEdge <= road!.MOST_EDGE : look.isWhole === true;
       return {
         short: `${COPY.short(writerName(writer), shown.length)}${photos && writer.id !== 'claude' ? COPY.looksToo(road!.LOOKER) : ''}`, pictures: shown.map(({ jpeg }) => jpeg),
         full: pictures => [sentWords(writer, over, pictures ? shown.length : 0, pictures && isWhole, photos && pictures ? 'always' : undefined, photos?.canPaint && pictures).replace('If the program has to look closer, has a mistake, or its result looks wrong to the app', 'If it has to look closer, makes a mistake, or its result looks wrong'), ...(look.isMarked ? [PROGRAM_BOX_COPY.marked] : []), ...(photos && pictures ? [road!.photoSends(photos, files)] : [])].join('\n'),
@@ -132,7 +137,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     if (isChanged()) { lose(); return; }
     says?.made({ ...one.outcome, results: one.results });
     if (one.isFirstThree && wish.files) { send({ kind: 'plans', plan: { words: note ?? threeWords(one), aboutUsd: 0, mostUsd: 0, gets: COPY.rest(wish.files.length - (one.over?.length ?? 0)), files: wish.files.length - (one.over?.length ?? 0) } }); return; }
-    send({ kind: 'did', lines: [...(note ? [note] : []), ...one.lines, ...(hindered ? [hindered] : [])], doubts: one.doubts, keeps: fromWhich(one).map((from, at) => from ?? (one.results[at]!.kind === 'layer' ? null : one.results[at]!.name)), ...(one.others?.length ? { others: one.others.length } : {}) });
+    send({ kind: 'did', lines: [...(note ? [note] : []), ...one.lines, ...(hindered ? [hindered] : [])], doubts: one.doubts, keeps: fromWhich(one).map((from, at) => from ?? (one.results[at]!.kind === 'layer' ? null : one.results[at]!.name)), ...(one.others?.length ? { others: one.others.length } : {}), ...(one.draft ? {} : { fresh: freshOf(one) }) });
     send({ kind: 'done', how: 'finished' });
     stands = true; stood = one;
   };

@@ -61,7 +61,7 @@ it('makes the pair in doubt before the rest of three hundred, and never reads a 
   const read: string[] = [], waits: (() => void)[] = [];
   const load = (name: string) => () => new Promise<ImageBitmap>((_, reject) => { read.push(name); waits.push(() => reject(new Error('no picture here'))); });
   const names = Array.from({ length: 300 }, (_, at) => `${String(at)}.jpg`), sources = new Map(names.map(name => [name, load(name)])), tiles = names.map(name => ({ name, is: 'waiting' as const }));
-  const table = (now: typeof tiles, doubts: { name: string; why: string }[]) => <AskFaceTable bottom={0} doubts={doubts.map(doubt => ({ ...doubt, at: 1 }))} isOver={false} left={new Set()} onAnswer={() => undefined} onTakeBack={() => undefined} sources={sources} tiles={now} />;
+  const table = (now: typeof tiles, doubts: { name: string; why: string }[]) => <AskFaceTable fresh={[]} bottom={0} doubts={doubts.map(doubt => ({ ...doubt, at: 1 }))} isOver={false} left={new Set()} onAnswer={() => undefined} onTakeBack={() => undefined} sources={sources} tiles={now} />;
   const next = () => act(async () => { waits.shift()!(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
   const { rerender } = render(table(tiles, []));
   expect(read).toEqual(['0.jpg']);
@@ -124,4 +124,14 @@ it('Back at a price goes to what is in hand, and to the words only when nothing 
   expect([run.drop.mock.calls.length, onClose.mock.calls]).toEqual([2, [[false]]]);
   await act(async () => { isSaved(null); await Promise.resolve(); });
   expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it('shows a new picture that belongs to none of the files, before it is saved', async () => {
+  render(<AskFace firstWish="Both in one" onClose={vi.fn()} road={road} />);
+  await act(async () => { fireEvent.change(document.querySelector('[data-ask-face-files]')!, { target: { files: [file('a.png'), file('b.png')] } }); await Promise.resolve(); });
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
+  act(() => { send({ kind: 'started', who: 'Claude', files: ['a.png', 'b.png'] }); send({ kind: 'did', lines: ['Both stand in one picture.'], keeps: ['both.png'], fresh: [{ name: 'both.png' }] }); send({ kind: 'done', how: 'finished' }); });
+  const tiles = [...document.querySelectorAll('[data-ask-live-tile]')].map((one) => one.textContent);
+  // It stands first, and only the two that were given are said to be as they were.
+  expect(tiles).toEqual([expect.stringMatching(/^(?:both\.png)+$/u), expect.stringMatching(/a\.png.*Not changed/u), expect.stringMatching(/b\.png.*Not changed/u)]);
 });

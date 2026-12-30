@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
 
-import type { AskFaceDoubt } from '@/lib/automation/askFace/askFace';
+import type { AskFaceDoubt, AskFaceNew } from '@/lib/automation/askFace/askFace';
 import type { AskLivePicture, AskLiveTile } from '@/lib/automation/askLive/askLiveEvents';
 import { AskLivePictureView } from '@/ui/canvas/ask-live-lazy/AskLivePictureView';
 import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
@@ -47,11 +47,11 @@ export function AskFaceCaption({ children }: { readonly children: string }) {
 }
 
 /** The files as a light table over the canvas: what waits is dim, what is in hand is lit, what is done has a tick. In doubt stands first, large, before and now; then the smaller lot of what was changed and what was not. */
-export function AskFaceTable({ bottom, doubts, isOver, left, onAnswer, onTakeBack, sources, tiles }: {
-  readonly tiles: readonly AskLiveTile[]; readonly sources: ReadonlyMap<string, AskLivePicture>; /** Only those still to be answered. */ readonly doubts: readonly AskFaceDoubt[];
+export function AskFaceTable({ bottom, doubts, fresh, isOver, left, onAnswer, onTakeBack, sources, tiles: given }: {
+  /** The chosen files. */ readonly tiles: readonly AskLiveTile[]; /** New ones that stand in no chosen file's place: they come first. */ readonly fresh: readonly AskFaceNew[]; readonly sources: ReadonlyMap<string, AskLivePicture>; /** Only those still to be answered. */ readonly doubts: readonly AskFaceDoubt[];
   /** Files the person leaves out. */ readonly left: ReadonlySet<string>; readonly onAnswer: (index: number, isFine: boolean) => void; /** A file that was left out comes along again. */ readonly onTakeBack: (name: string) => void; /** Room for the bar. */ readonly bottom: number; /** Nothing is in hand: it is done, or waits for the person. */ readonly isOver: boolean;
 }) {
-  const inHand = useRef<HTMLLIElement>(null), /** The last one read: a program may read all of them before it gives anything back. */ hand = isOver ? undefined : tiles.filter(({ is }) => is === 'read').at(-1)?.name, few = tiles.length <= 3, asked = new Set(doubts.map(({ name }) => name));
+  const tiles: readonly AskLiveTile[] = [...fresh.map((one) => ({ ...one, is: 'made' as const })), ...given], inHand = useRef<HTMLLIElement>(null), /** The last one read: a program may read all of them before it gives anything back. */ hand = isOver ? undefined : tiles.filter(({ is }) => is === 'read').at(-1)?.name, few = tiles.length <= 3, asked = new Set(doubts.map(({ name }) => name));
   const scroll = useRef<HTMLDivElement>(null), hasDoubts = doubts.length > 0;
   useEffect(() => { inHand.current?.scrollIntoView?.({ block: 'nearest' }); }, [hand]);
   // What a person has to look at now stands at the top.

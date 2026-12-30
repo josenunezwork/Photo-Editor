@@ -58,6 +58,8 @@ export async function photoWay(files: readonly File[] | null, document: Document
 const isList = ({ name }: File): boolean => /\.(?:csv|txt)$/iu.test(name);
 /** Who looks close: the engine on this Mac asks nobody else (chainService.ts), whoever writes the program. */
 export const LOOKER = 'Claude';
+/** For the bar, which may not import it itself: the photo tools would be loaded with it, and the two would wait for each other. */
+export { MOST_EDGE } from '@/lib/automation/askChain/shown';
 /** What leaves beside the program's own turns, in words. */
 export const photoSends = ({ canPaint }: PhotoWay, files: readonly File[] | null): string => [COPY.looks(LOOKER, files?.some(isList) ?? false), ...(canPaint ? [COPY.draws] : [])].join('\n');
 

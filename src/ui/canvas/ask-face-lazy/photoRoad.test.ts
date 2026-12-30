@@ -200,3 +200,11 @@ it('changes only what is marked on the open photo, and says so before and after'
   expect([columns.size > 0, Math.max(...columns) < 40]).toEqual([true, true]);
   expect(of('did')[0]!.lines.join(' ')).toContain('Outside the part you marked nothing has changed.');
 });
+
+it('hands over what belongs to no single photo, so that it is seen before it is saved', async () => {
+  fake.says = ["const a = await readPicture('a.jpg'); savePicture(row([a, await readPicture('b.jpg')], {gap: 4}), 'both.png'); savePicture(resize(a, {width: 20}), 'a-small.png'); savePicture(resize(a, {width: 40}), 'a-large.png'); answer({say: 'Done.'});"];
+  await begun([file('a.jpg'), file('b.jpg')]);
+  await until('done');
+  // Of several made from one photo its own place shows the last.
+  expect(of('did')[0]!.fresh?.map(({ name }) => name)).toEqual(['both.png', 'a-small.png']);
+});

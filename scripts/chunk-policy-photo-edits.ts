@@ -720,6 +720,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askRoad/opaque.ts',
     'src/lib/automation/askRoad/passes.ts',
     'src/lib/automation/askRoad/road.ts',
+    'src/lib/automation/askSet/coverAt.ts',
     'src/lib/automation/cutTool/cutOut.ts',
     'src/lib/automation/cutTool/cutReport.ts',
     'src/lib/automation/cutTool/grown.ts',
