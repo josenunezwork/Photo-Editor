@@ -99,7 +99,7 @@ describe('the desk', () => {
     const watching: DeskTask['freshEye'] = (page, said) => { if (page === LATER_PAGE) { later.push(said.map((one) => (one.is === 'words' ? one.text : '')).join(' ')); return Promise.resolve({ text: '{"A":"dull","B":"dull","better":"A"}', usd: 0 }); } return Promise.resolve({ text: faults.shift() ?? '{"faults":[]}', usd: 0 }); };
     let faults = ['{"faults":[]}', '{"faults":[]}', '{"faults":[{"piece":1,"at":[0,0,500,500],"why":"A rim"}]}'];
     const show = ({ pictures }: typeof all): Block[] => call('run', { program: 'x', look: pictures.map(({ kept: of }) => ({ of })) }), { heard, task: one } = task([show(all), call('finish', all), call('run', { program: 'y', look: [{ of: 'c' }] }), call('finish', all), call('finish', { ...all, say: 'It stays so.' })], (text, desk) => { for (const name of text === 'x' ? ['a', 'b', 'c'] : ['c']) for (const result of picture(name, 1, flat(text === 'x' ? 130 : 110, 40))) desk.onResult(result); });
-    const eyes = { ...one.eyes!, compare: ([made]: readonly unknown[][]) => Promise.resolve(made!.map(() => ({ before: 0, given: null, known: '' }))) } as DeskTask['eyes'];
+    const eyes = { ...one.eyes!, compare: ([made]: readonly unknown[][]) => Promise.resolve(made!.map(() => ({ before: 0, given: null, known: '' }))) } as unknown as DeskTask['eyes'];
     await takeDesk({ ...one, files: names, eyes, freshEye: watching });
     expect(later.length).toBeGreaterThan(0);
     expect(wordsOf(heard[4]?.at(-1))).toContain('would keep that one');
