@@ -17,7 +17,7 @@ const file = (): string => nodePath.join(folder, 'new-ask.json');
 function start(isForced = false) {
   let ran = 0, opened = 0;
   const answer = () => { ran += 1; return Promise.resolve({ frame: null, failed: null }); };
-  const section = createSection({ userDataPath: folder } as SectionContext, { isForced: () => isForced, box: () => { opened += 1; return { start: answer, step: answer, end: () => undefined } as never; } });
+  const section = createSection({ userDataPath: folder } as SectionContext, { isForced: () => isForced, most: () => 2, box: () => { opened += 1; return { start: answer, step: answer, end: () => undefined } as never; } });
   const call = (channel: string, request: unknown = {}): unknown => (section.handlers as Record<string, (request: unknown) => unknown>)[channel]!(request);
   return { call, on: () => (call('programBox.status') as { on: boolean }).on, pageGone: () => section.pageGone?.(), ran: () => ran, opened: () => opened, run: () => call('programBox.start', { frame: new Uint8Array(1) }) };
 }
@@ -67,4 +67,21 @@ it('is on without the first card when it was started so, whatever was chosen', (
   start().call('programBox.choose', { on: false });
   expect(start(true).call('programBox.status')).toEqual({ on: true, isForced: true, isKnown: true });
   expect(start().on()).toBe(false);
+});
+
+it('gives each program a box of its own, no more boxes than this Mac may have, and ends one without the others', () => {
+  const ended: number[] = [], at: number[] = [];
+  let count = 0;
+  const section = createSection({ userDataPath: folder } as SectionContext, { isForced: () => true, most: () => 2, box: () => { const mine = count; count += 1; const run = () => { at.push(mine); return Promise.resolve({ frame: null, failed: 'time' as const }); }; return { start: run, step: run, end: () => { ended.push(mine); } }; } });
+  const { 'programBox.end': end, 'programBox.start': begin, 'programBox.step': step } = section.handlers as Record<string, (request: unknown) => unknown>, frame = new Uint8Array(1);
+  void begin!({ frame }); void begin!({ frame, box: 1 }); void step!({ frame, box: 1 }); void step!({ frame });
+  expect(at).toEqual([0, 1, 1, 0]);
+  expect(() => begin!({ frame, box: 2 })).toThrow('unavailable');
+  expect(count).toBe(2);
+  end!({ box: 1 });
+  expect(ended).toEqual([1]);
+  end!({});
+  expect(ended).toEqual([1, 0]);
+  section.pageGone?.();
+  expect(ended).toEqual([1, 0, 0, 1]);
 });

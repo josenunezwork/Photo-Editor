@@ -31,7 +31,7 @@ const ref = (id: string): LibraryDocumentRef => ({ id, title: id, source: { kind
 const question = (words: string): SetAsk => ({ for: 'look', page: 'page', words, pictures: [] });
 let count = 0;
 function job(ask: SetTools['ask'], projectId = `project-${(count += 1).toString()}`, words = 'one look', second = 'b', work: SetWork = 'look') {
-  return createSetRun({ work, projectId, leftOut: 0, words, photos: [{ name: '001.jpg', ref: ref('a') }, { name: '002.jpg', ref: ref(second) }] }, () => Promise.resolve({ asks: 4, box: {} as SetTools['box'], page: '', ask }));
+  return createSetRun({ work, projectId, leftOut: 0, words, photos: [{ name: '001.jpg', ref: ref('a') }, { name: '002.jpg', ref: ref(second) }] }, () => Promise.resolve({ asks: 4, boxes: [] as SetTools['boxes'], page: '', ask }));
 }
 const end = { program: '', three: [], rows: [], say: 'Done.' };
 

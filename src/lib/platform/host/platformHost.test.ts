@@ -710,14 +710,14 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
   'programBox.choose': { good: { on: true }, badRequests: [{}, { on: 'yes' }, { on: true, isForced: true }, { on: true, path: '/a' }], goodReply: { on: true, isForced: false, isKnown: false }, badReplies: [null, { on: true }] },
   'programBox.known': { good: {}, badRequests: [{ on: true }], goodReply: { on: true, isForced: false, isKnown: true }, badReplies: [{ isKnown: true }] },
   'programBox.start': {
-    good: { frame: BYTES }, badRequests: [{}, { frame: 'text' }, { frame: new Uint8Array(0) }, { frame: BYTES, seconds: 900 }],
+    good: { frame: BYTES }, badRequests: [{}, { frame: 'text' }, { frame: new Uint8Array(0) }, { frame: BYTES, seconds: 900 }, { frame: BYTES, box: 4 }, { frame: BYTES, box: -1 }, { frame: BYTES, box: 0.5 }, { frame: BYTES, box: '1' }],
     goodReply: { frame: BYTES, failed: null }, badReplies: [null, { frame: null, failed: null }, { frame: null, failed: 'other' }, { frame: BYTES, failed: 'time' }],
   },
   'programBox.step': {
-    good: { frame: BYTES }, badRequests: [{}, { frame: null }],
+    good: { frame: BYTES, box: 3 }, badRequests: [{}, { frame: null }, { frame: BYTES, box: 4 }],
     goodReply: { frame: null, failed: 'memory' }, badReplies: [{ frame: BYTES }],
   },
-  'programBox.end': { good: {}, badRequests: [{ frame: BYTES }], goodReply: null, badReplies: [{}] },
+  'programBox.end': { good: { box: 1 }, badRequests: [{ frame: BYTES }, { box: 4 }, { box: null }], goodReply: null, badReplies: [{}] },
 };
 
 describe('channel parsers', () => {

@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { totalmem } from 'node:os';
 import * as nodePath from 'node:path';
 
-import { PROGRAM_BOX_LIMITS } from '../../../src/lib/automation/programBox/programBox';
+import { boxesAtOnce, PROGRAM_BOX_LIMITS } from '../../../src/lib/automation/programBox/programBox';
 import { openBoxPage } from '../codeBox/electron';
 import { ProgramBox } from '../codeBox/host';
 import { NEW_ASK_BY_DEFAULT, readNewAskChoice, writeNewAskChoice, type NewAskChoice } from '../newAskChoice';
@@ -18,6 +18,8 @@ export interface ProgramBoxSectionDeps {
   /** Started with `--program-box`: on whatever the person chose, and without the card about it. */
   readonly isForced: () => boolean;
   readonly box: () => Pick<ProgramBox, 'start' | 'step' | 'end'>;
+  /** Boxes this Mac may have side by side. */
+  readonly most: () => number;
 }
 
 /** A quarter of the Mac's memory at most, so that a program at its limit never pushes the app itself out. */
@@ -30,6 +32,7 @@ function electronDeps(): ProgramBoxSectionDeps {
   let source: string | null = null;
   return {
     isForced: () => app.commandLine.hasSwitch(PROGRAM_BOX_SWITCH),
+    most: () => boxesAtOnce(totalmem()),
     box: () => new ProgramBox({
       openPage: (hear, gone) => openBoxPage(folder, hear, gone),
       workerSource: () => (source ??= readFileSync(nodePath.join(folder, 'worker.js'), 'utf8')),
@@ -39,7 +42,7 @@ function electronDeps(): ProgramBoxSectionDeps {
 }
 
 export function createSection({ userDataPath }: SectionContext, deps?: ProgramBoxSectionDeps): DesktopSection {
-  const { isForced, box: open } = deps ?? electronDeps(), path = nodePath.join(userDataPath, 'new-ask.json');
+  const { isForced, box: open, most } = deps ?? electronDeps(), path = nodePath.join(userDataPath, 'new-ask.json');
   let choice: NewAskChoice | null = null, /** It was on since the page was loaded: what was begun then may end, though it is off now. */ mayEnd = false;
   const chosen = (): NewAskChoice => (choice ??= readNewAskChoice(path)), isOn = (): boolean => isForced() || (chosen().on ?? NEW_ASK_BY_DEFAULT);
   const status = () => ({ on: isOn(), isForced: isForced(), isKnown: isForced() || chosen().isKnown });
@@ -50,22 +53,25 @@ export function createSection({ userDataPath }: SectionContext, deps?: ProgramBo
     choice = next;
     return status();
   };
-  let box: ReturnType<ProgramBoxSectionDeps['box']> | null = null;
-  const opened = () => {
-    if (!isOn() && !mayEnd) throw new DesktopSectionError('unavailable');
-    return (box ??= open());
+  const boxes = new Map<number, ReturnType<ProgramBoxSectionDeps['box']>>();
+  const opened = (at = 0) => {
+    // The page counts, too, but how much memory all programs together may take is not the page's to say.
+    if ((!isOn() && !mayEnd) || at >= most()) throw new DesktopSectionError('unavailable');
+    const one = boxes.get(at) ?? open();
+    boxes.set(at, one);
+    return one;
   };
-  const end = (): null => { box?.end(); return null; };
+  const endAll = (): void => { for (const one of boxes.values()) one.end(); };
   return {
     handlers: {
       'programBox.status': status,
       'programBox.choose': ({ on }) => change({ on }),
       'programBox.known': () => change({ isKnown: true }),
-      'programBox.start': ({ frame }) => opened().start(frame),
-      'programBox.step': ({ frame }) => opened().step(frame),
-      'programBox.end': end,
+      'programBox.start': ({ box, frame }) => opened(box).start(frame),
+      'programBox.step': ({ box, frame }) => opened(box).step(frame),
+      'programBox.end': ({ box = 0 }) => { boxes.get(box)?.end(); return null; },
     },
-    stop: () => { end(); },
-    pageGone: () => { mayEnd = false; end(); },
+    stop: endAll,
+    pageGone: () => { mayEnd = false; endAll(); },
   };
 }

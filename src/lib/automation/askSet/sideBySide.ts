@@ -42,6 +42,12 @@ export function places(most: number): <T>(work: () => Promise<T>) => Promise<T> 
   };
 }
 
+/** Each piece of work takes a free one of these for itself, the last first: the first box is also that of a single wish. The others wait in the order they came. */
+export function oneOf<One>(all: readonly One[]): <T>(work: (one: One) => Promise<T>) => Promise<T> {
+  const free = [...all], inTurn = places(all.length);
+  return (work) => inTurn(async () => { const one = free.pop()!; try { return await work(one); } finally { free.push(one); } });
+}
+
 /** Puts names that become ready in any order into parts of `most` in their own order, and gives each part away as soon as it is whole: the same parts as if all had been waited for. */
 export function partsInOrder(names: readonly string[], most: number, belongs: (name: string) => boolean, give: (part: readonly string[]) => Promise<void>): { readonly ready: (name: string) => void; readonly all: () => Promise<void> } {
   const done = new Set<string>(), given: Promise<void>[] = [];

@@ -24,7 +24,7 @@ import { findSet, forgetSet, saveSet, setRunStore, type SetRow } from './setRunS
 export const MOST_PHOTOS = 300;
 
 export interface SetTools {
-  readonly box: ProgramBoxPort;
+  readonly boxes: readonly ProgramBoxPort[];
   readonly page: string;
   /** The one way out of the Mac. */
   readonly ask: (ask: ModelAsk, signal: AbortSignal) => Promise<Pick<ModelAnswer, 'text' | 'usd'>>;
@@ -132,7 +132,7 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
     if (row?.words === what) set({ usd: Math.max(view().usd, row.usd) });
     await remember();
     const [tool, { setPorts }, { setCutters }, { samCutFinder }] = await Promise.all([tools(), import('@/lib/automation/askSet/setPorts'), import('./setCutters'), import('@/lib/automation/cutTool/samCutFinder')]), { atOnce, close, know, mark } = await setCutters(await samCutFinder()), ports = setPorts({
-      ...files, print: async (name) => `${await files.print(name)}${mark}`, cuts, know, atOnce: { ...atOnce, asks: tool.asks }, box: tool.box, timed, ask: ({ page, pictures, words: said }, given) => asked({ for: 'steer', model: 'small', page, pictures, words: said }, given, tool),
+      ...files, print: async (name) => `${await files.print(name)}${mark}`, cuts, know, atOnce: { ...atOnce, asks: tool.asks }, boxes: tool.boxes, timed, ask: ({ page, pictures, words: said }, given) => asked({ for: 'steer', model: 'small', page, pictures, words: said }, given, tool),
       // Without the model no photo can be cut out: that is no fault of the photos, and nothing is asked for them.
       cutFailed: (_name, error) => { if (error instanceof Error && error.message === OBJECT_MODEL_NOT_ALLOWED) { hasNoModel = true; stop.abort(error); } },
       // Only a help: without room for it the photo is cut out again after a stop.
@@ -145,7 +145,7 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
     const job = { words, files: photos.map(({ name }) => name), lists: [] }, tellOf = (event: SetEvent): void => { if (!signal.aborted) heard(event); };
     const making = work === 'look' ? runSet(job, tool.page, ports, signal, tellOf) : (async () => {
       const [{ onceForAll }, { onceHands }] = await Promise.all([import('@/lib/automation/askSet/onceForAll'), import('./onceHands')]);
-      return onceForAll(job, await onceHands({ words, page: tool.page, asks: tool.asks, box: tool.box, store, ports, files: { ...files, load: orGone(files.load), print: orGone(files.print) }, ask: async (one, given) => ({ text: await asked(one, given, tool).catch((error: unknown) => {
+      return onceForAll(job, await onceHands({ words, page: tool.page, asks: tool.asks, boxes: tool.boxes, store, ports, files: { ...files, load: orGone(files.load), print: orGone(files.print) }, ask: async (one, given) => ({ text: await asked(one, given, tool).catch((error: unknown) => {
         // One question without an answer: whoever asked there knows what to do. No answer to any question, as with a used-up plan: the set waits for the person, and what is done stays.
         if (error instanceof Unanswered) throw error.cause;
         if (!given.aborted && error instanceof Error && !(error instanceof SetError)) { noAnswers = isForAPerson(error) ? error.message : COPY.broke; stop.abort(error); }

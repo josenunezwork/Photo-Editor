@@ -8,7 +8,7 @@
  */
 
 import { isRecord } from '@/lib/guards';
-import type { ProgramBoxFailureCode } from '@/lib/platform/host/programBoxFailures';
+import { MOST_PROGRAM_BOXES, type ProgramBoxFailureCode } from '@/lib/platform/host/programBoxFailures';
 
 import { nameKey, resultName } from './fileNames';
 
@@ -44,6 +44,12 @@ export const PROGRAM_BOX_LIMITS = Object.freeze({
   secondsPerStep: 5,
   memoryBytes: 6 * 1024 * 1024 * 1024,
 });
+
+/**
+ * Boxes side by side: each program has a process of its own and may take the whole limit, and all of them together no more than the quarter of
+ * the Mac's memory that one box may take at most. So a small Mac has one.
+ */
+export const boxesAtOnce = (memoryBytes: number): number => Math.max(1, Math.min(MOST_PROGRAM_BOXES, Math.floor(memoryBytes / 4 / PROGRAM_BOX_LIMITS.memoryBytes)));
 
 export interface ProgramBoxLayer {
   readonly id: number;
