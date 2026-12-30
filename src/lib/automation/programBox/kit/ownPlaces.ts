@@ -4,6 +4,7 @@
  */
 import { colorsIn } from './colorsIn';
 import { fixLight as fixLightOf } from './fixLight';
+import { gridOf as gridIn, type Cell, type Grid } from './gridOf';
 import { inset as insetOnCanvas, type Inset } from './layout';
 import { areas as areasOnCanvas, change as changeOnCanvas, checkedPicture, cut as cutOnCanvas, measure as measureOnCanvas, type Area, type Box, type Measured, type Picture } from './pictures';
 import { partOf as partIn, type Part } from './partOf';
@@ -52,6 +53,23 @@ export function partOf(photo: Picture, place: PlaceIn | Picture | null | undefin
   const { bottom, left, right, top } = boxOf(place);
   if (![left, top, right, bottom].every(Number.isFinite)) throw new Error('partOf(photo, place, color): the place is a box, seen(photo, [left, top, right, bottom]), or what cutOut or traced gave of this photo.');
   return partIn(photo, { left: left + photo.left, top: top + photo.top, right: right + photo.left, bottom: bottom + photo.top }, color);
+}
+const GRID = 'gridOf(photo, seen(photo, [upper left, upper right, lower right, lower left]), {columns, rows})';
+/** The four corners, from the upper left with the clock, however they were given. */
+function cornersOf(place: PlaceIn): Outline {
+  const all: Outline = isList(place) && isOutline(place) ? place : (({ bottom, left, right, top }) => [[left, top], [right, top], [right, bottom], [left, bottom]] as const)(boxOf(place));
+  if (all.length !== 4 || !all.flat().every(Number.isFinite)) return all;
+  const x = all.reduce((sum, one) => sum + one[0] / 4, 0), y = all.reduce((sum, one) => sum + one[1] / 4, 0), round = [...all].sort((one, other) => Math.atan2(one[1] - y, one[0] - x) - Math.atan2(other[1] - y, other[0] - x)), first = round.reduce((best, one, n) => (one[0] + one[1] < round[best]![0] + round[best]![1] ? n : best), 0);
+  return [...round.slice(first), ...round.slice(0, first)];
+}
+const MOST_CELLS = 400;
+/** Cells and spots are places in the count of this picture. */
+export function gridOf(photo: Picture, place: PlaceIn, { columns, rows }: { readonly columns?: number; readonly rows?: number } = {}): Omit<Grid, 'same'> & { same(spot: PlaceIn): Cell[] } {
+  const corners = place === undefined || place === null ? [] : cornersOf(place), isCount = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 1;
+  if (corners.length !== 4 || !corners.flat().every(Number.isFinite)) throw new Error(`${GRID} takes the four outer corners of all of them together, read off the small picture.`);
+  if (!isCount(columns) || !isCount(rows) || columns * rows < 2 || columns * rows > MOST_CELLS) throw new Error(`${GRID}: count how many there are across and down, 2 to ${MOST_CELLS.toString()} in all.`);
+  const grid = gridIn(atZero(photo), corners, columns, rows);
+  return { cells: grid.cells, same: (spot) => grid.same(cornersOf(spot)), cut: (cells, how) => { const thing = grid.cut(cells, how); return { ...thing, left: thing.left + photo.left, top: thing.top + photo.top, foot: thing.foot + photo.top }; } };
 }
 /** The things of a part that was cut out know where they lie on the canvas, too, once each is a picture alone. */
 function withPlace(thing: Thing, { left, top }: Picture): Thing {
