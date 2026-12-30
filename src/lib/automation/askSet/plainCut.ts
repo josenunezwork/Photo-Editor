@@ -119,6 +119,18 @@ function shadeOf({ data, width }: Pixels, on: Uint8Array, seen: Uint8Array, off:
   return won > on.reduce((sum, value) => sum + value, 0) * LEAST ? shade / won : 0;
 }
 
+/** Steps from the open ground, up to `most`: the ground outside, and every opening that is no pale spot. A large photo's maps go as soon as they are read. */
+function stepsFromOpen(on: Uint8Array, width: number, height: number, most: number): Uint16Array {
+  const { components, labels } = labelComponents(on.map((value) => 1 - value), width, height, 4), size = on.reduce((sum, value) => sum + value, 0), open = new Set(components.filter(({ pixels, touchesFrame }) => touchesFrame || pixels > size * HOLE).map(({ id }) => id));
+  return stepsTo((p) => open.has(labels[p]!), width, height, most);
+}
+/** Old ground in the cut lies thinly along its line; where it goes in deeper the thing itself is as light. */
+function peel(on: Uint8Array, isLike: (p: number) => boolean, width: number, height: number, reach: number): void {
+  const deep = stepsFromOpen(on, width, height, reach + 1), { components, labels } = labelComponents(on.map((value, p) => Number(value && isLike(p))), width, height, 4), most = new Uint16Array(components.length + 1), least = new Uint16Array(components.length + 1).fill(65535);
+  labels.forEach((id, p) => { if (id) { most[id] = Math.max(most[id]!, deep[p]!); least[id] = Math.min(least[id]!, deep[p]!); } });
+  labels.forEach((id, p) => { if (id && least[id]! <= 1 && most[id]! <= reach) on[p] = 0; });
+}
+
 export interface PlainCut { readonly cover: Uint8Array; readonly made: { readonly left: number; readonly top: number; readonly pixels: Pixels }; /** The share of its line where the thing is as light as the ground: there nobody can tell them apart. */ readonly faint: number; /** The share of what came back that may be nothing but a shadow. */ readonly shade: number }
 
 /** `seen`: the finder's cut, as large as the photo. Null where the ground is not plain, or nothing was seen. */
@@ -131,10 +143,7 @@ export function cutOnPlainGround(photo: Pixels, seen: Uint8Array): PlainCut | nu
   for (let p = 0; p < off.length; p += 1) { const q = cell(p); if (off[p]! > small[q]!) small[q] = off[p]!; }
   const parts = grown(lostParts(small, Uint8Array.from(fewer(seen, width, wide, high, by), (value) => Number(value >= 128)), wide, high), wide, high, 1), on = new Uint8Array(off.length), reach = Math.ceil(DEEP * step);
   for (let p = 0; p < on.length; p += 1) on[p] = Number(seen[p]! >= 128 || (parts[cell(p)]! > 0 && off[p]! > like));
-  // Old ground in the cut lies thinly along its line; where it goes in deeper the thing itself is as light.
-  const bare = labelComponents(on.map((value) => 1 - value), width, height, 4), size = on.reduce((sum, value) => sum + value, 0), open = new Set(bare.components.filter(({ pixels, touchesFrame }) => touchesFrame || pixels > size * HOLE).map(({ id }) => id)), deep = stepsTo((p) => open.has(bare.labels[p]!), width, height, reach + 1), same = labelComponents(on.map((value, p) => Number(value && off[p]! <= like)), width, height, 4), most = new Uint16Array(same.components.length + 1), least = new Uint16Array(same.components.length + 1).fill(65535);
-  same.labels.forEach((id, p) => { if (id) { most[id] = Math.max(most[id]!, deep[p]!); least[id] = Math.min(least[id]!, deep[p]!); } });
-  same.labels.forEach((id, p) => { if (id && least[id]! <= 1 && most[id]! <= reach) on[p] = 0; });
+  peel(on, (p) => off[p]! <= like, width, height, reach);
   const box = boxOf(on, width, 1);
   if (!box) return null;
   const left = Math.max(0, box.left - 2), top = Math.max(0, box.top - 2), w = Math.min(width, box.right + 2) - left, h = Math.min(height, box.bottom + 2) - top, pixels: Pixels = { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }, cover = new Uint8Array(off.length), rim = Math.max(1, Math.round(RIM * step)), inside = stepsTo((p) => !on[p], width, height, rim + 1);
