@@ -63,6 +63,9 @@ export const ENGINE_FAILURE_COPY = Object.freeze({
   /** Check Again found the same engine still running. */
   notRestarted: 'The image engine hasn’t restarted yet.',
   notAccepted: 'The image engine isn’t set to accept the installed version of its model tool.',
+  notSigned: 'The Claude Code on this Mac isn’t from Anthropic, so nothing was sent to it.',
+  notSignedSteps: 'Install Claude Code from Anthropic, then choose Check Again.',
+  answerUnknown: 'Claude was updated and answers in a way this version doesn’t know yet.',
   key: 'The image engine’s model key is missing or wasn’t accepted.',
   sandbox: 'The image engine’s cut-out helper isn’t running.',
   pageAddress: 'The image engine isn’t at the address this page knows.',

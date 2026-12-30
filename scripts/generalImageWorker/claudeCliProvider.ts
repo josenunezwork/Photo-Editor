@@ -14,14 +14,18 @@ import { refusedBeforeSending, UnsentModelTurnError } from './unsentModelTurnErr
 import { createPlannerRoutingPolicy, matchesProviderRoutingPolicy } from './policyIdentity';
 import { admitClaudeStream, CLAUDE_CLI_DEFAULT_MODEL, claudeCliModelUsage, projectClaudeRequest, type ClaudeCliFailureDiagnostic, type ClaudeCliStreamDiagnostic, type ClaudeCliUsageLimit } from './claudeCliProtocol';
 import {
-  CLAUDE_CLI_EFFORTS, CLAUDE_CLI_PROFILE, currentPlannerState, PlannerExecutableProfileError, plannerUsageLimit, runClaudeCliProcess, verifyClaudeExecutable,
+  CLAUDE_CLI_EFFORTS, CLAUDE_CLI_PROFILE, currentPlannerState, PlannerExecutableChangedError, PlannerExecutableProfileError, plannerUsageLimit, recheckClaudeExecutable, runClaudeCliProcess, verifyClaudeExecutable,
   type ClaudeCliEffort, type ClaudeCliExecutableProfile, type ClaudeProcessReceipt, type VerifiedClaudeExecutable,
 } from './claudeCliProcess';
+import { ClaudeExecutableRefusedError, isClaudeVersionBelow, MACOS_CLAUDE_SIGNATURE, verifySignedClaude, type ClaudeSignaturePort } from './claudeSignature';
 
 export const CLAUDE_CLI_PLANNER_PROVIDER = 'claude-cli' as const;
 export const CLAUDE_CLI_NOT_SIGNED_IN = 'The Claude CLI is not signed in, so every planner and critic turn is refused. Run the claude command once, sign in, then start the task again.';
 export const CLAUDE_CLI_USAGE_LIMIT = 'The Claude plan has reached its usage limit, so every planner and critic turn is refused. Run the claude command to see when it resets, or choose another --planner-provider.';
 export const CLAUDE_CLI_TOO_OLD = 'The Claude CLI is too old for this engine: it does not know an option every planner and critic turn uses, so each one is refused. Update it (claude update), then start the engine again.';
+export const CLAUDE_CLI_UNKNOWN_ANSWER = 'The Claude CLI was updated and answers in a way this engine does not know yet, so its answer was not used.';
+/** The newest version a real question was asked through this adapter; an unreadable answer from a later one is its new form, not a slip to repair. */
+const CLAUDE_CLI_ANSWERS_KNOWN_TO = '2.1.358';
 export const CLAUDE_CLI_PLANNER_ADAPTER_REVISION = 'claude-cli-stream-json-v1' as const;
 export const CLAUDE_CLI_PLANNER_MAX_INPUT = 64_000;
 export const CLAUDE_CLI_PLANNER_MAX_OUTPUT = 8192;
@@ -54,7 +58,7 @@ export interface ClaudeCliTurnDiagnostic {
   readonly delivery: 'refused' | 'pending';
 }
 export interface ClaudeCliGeneralImageProviderOptions {
-  /** Absolute path to the CLI; its realpath must match executableProfile (default: the 2.1.314 pin). */
+  /** Absolute path to the CLI; its realpath must be signed by Anthropic (macOS) or match executableProfile. */
   readonly executablePath: string;
   readonly workerId: string;
   readonly routes?: ClaudeCliRouteConfiguration;
@@ -66,7 +70,12 @@ export interface ClaudeCliGeneralImageProviderOptions {
   readonly turnTimeoutMs?: number;
   /** The CLI's own --max-budget-usd guard per turn (default 2). */
   readonly maxBudgetUsdPerTurn?: number;
+  /** A build approved at launch; then no signature is asked for, unless `profileFollowsInstall`. */
   readonly executableProfile?: ClaudeCliExecutableProfile;
+  /** The profile is only what was installed at launch, so a signed update is taken too. */
+  readonly profileFollowsInstall?: boolean;
+  /** Null where the system checks no signatures (default: macOS only). */
+  readonly signature?: ClaudeSignaturePort | null;
   readonly onDiagnostic?: (value: ClaudeCliTurnDiagnostic) => unknown;
   readonly onProcessStart?: (pid: number) => unknown;
   readonly beforeDispatch?: () => void;
@@ -112,7 +121,7 @@ export function createClaudeCliGeneralImageProviderBackend(options: ClaudeCliGen
   let inFlight = 0, halted = false;
   let reported = '';
   const tell = (reason: string) => { if (reason !== reported) { reported = reason; options.onUnavailable?.(reason); } };
-  const reportUnavailable = (error: unknown) => { if (error instanceof PlannerExecutableProfileError) tell(error.message); };
+  const reportUnavailable = (error: unknown) => { if (error instanceof PlannerExecutableProfileError || error instanceof ClaudeExecutableRefusedError) tell(error.message); };
   // Advisory: a sign-out or used-up plan a turn met, kept until a turn goes through or the plan's own reset, so the status can say it before the next Send.
   let providerState: GeneralImageProviderState | null = null;
   const usedUp = (limit: ClaudeCliUsageLimit): GeneralImageEngineProblem => {
@@ -121,13 +130,34 @@ export function createClaudeCliGeneralImageProviderBackend(options: ClaudeCliGen
     return problem;
   };
   let verified: VerifiedClaudeExecutable | null = null;
-  // The full digest runs once; every dispatch still rechecks pathname and inode identity immediately before spawn.
-  const executable = async (signal: AbortSignal, deadline: number) => verified ??= await verifyClaudeExecutable(path, signal, deadline, profile);
+  const signature = options.signature === undefined ? process.platform === 'darwin' ? MACOS_CLAUDE_SIGNATURE : null : options.signature;
+  const approve = async (signal: AbortSignal, deadline: number): Promise<VerifiedClaudeExecutable> => {
+    if (!signature || options.executableProfile && !options.profileFollowsInstall) return await verifyClaudeExecutable(path, signal, deadline, profile);
+    try { return await verifySignedClaude(path, signal, deadline, signature); }
+    catch (refused) {
+      if (!options.executableProfile || !(refused instanceof ClaudeExecutableRefusedError)) throw refused;
+      // An npm or older copy that was installed at launch stays approved, as its own bytes only.
+      return await verifyClaudeExecutable(path, signal, deadline, profile).catch((error: unknown) => { throw error instanceof PlannerExecutableProfileError ? refused : error; });
+    }
+  };
+  // One full check for one unchanged file; the process owner rechecks its identity again immediately before spawn.
+  const executable = async (signal: AbortSignal, deadline: number): Promise<VerifiedClaudeExecutable> => {
+    if (verified) {
+      const known = verified;
+      try { await recheckClaudeExecutable(known, signal, deadline); return known; }
+      catch (error) { if (!(error instanceof PlannerExecutableChangedError)) throw error; }
+    }
+    return verified = await approve(signal, deadline);
+  };
+  const executableProblem = (error: unknown): GeneralImageEngineProblem | null => {
+    if (!(error instanceof ClaudeExecutableRefusedError)) return generalImageMissingCommandProblem(error, CLAUDE_CLI_PLANNER_PROVIDER);
+    return { kind: error.refusal === 'not-signed' ? 'cli-not-signed' : error.refusal === 'too-old' ? 'cli-not-accepted' : 'cli-answer-unknown', tool: CLAUDE_CLI_PLANNER_PROVIDER };
+  };
   return {
     async status(signal) {
       if (signal.aborted) throw aborted();
       let providerReady = false, missing: GeneralImageEngineProblem | null = null;
-      if (!halted) try { await executable(signal, performance.now() + 15_000); providerReady = !halted; } catch (error) { verified = null; missing = generalImageMissingCommandProblem(error, CLAUDE_CLI_PLANNER_PROVIDER); reportUnavailable(error); /* Readiness does not probe subscription or authentication. */ }
+      if (!halted) try { await executable(signal, performance.now() + 15_000); providerReady = !halted; } catch (error) { verified = null; missing = executableProblem(error); reportUnavailable(error); /* Readiness does not probe subscription or authentication. */ }
       if (signal.aborted) throw aborted();
       const state = providerReady ? currentPlannerState(providerState, Date.now()) : null;
       return { version: GENERAL_IMAGE_PROTOCOL, workerId: options.workerId, runtime: 'ready', provider: CLAUDE_CLI_PLANNER_PROVIDER, model: policy.routine.model, modelRouting: policy, providerReady, imageService: null, ...(missing ? { engineProblem: missing } : {}), ...(state ? { providerState: state } : {}) };
@@ -154,11 +184,12 @@ export function createClaudeCliGeneralImageProviderBackend(options: ClaudeCliGen
         const projected = await refusedBeforeSending(() => runWorkerRaster(signal, () => projectClaudeRequest(request)));
         let admitted: VerifiedClaudeExecutable;
         try { admitted = await executable(signal, deadline - 5000); }
-        catch {
+        catch (error) {
           if (signal.aborted) throw aborted();
           // A turn whose deadline left no room for the digest is this turn's refusal, not a backend outage; keep any cached identity.
           if (performance.now() >= deadline - 5000) throw new UnsentModelTurnError('provider-refused', null, 'claude-cli:verify-deadline');
-          verified = null; throw new UnsentModelTurnError('model-provider-unavailable');
+          verified = null; reportUnavailable(error);
+          throw new UnsentModelTurnError('model-provider-unavailable', null, undefined, null, undefined, executableProblem(error));
         }
         stage = 'process';
         let result: Awaited<ReturnType<typeof runClaudeCliProcess>>;
@@ -173,12 +204,15 @@ export function createClaudeCliGeneralImageProviderBackend(options: ClaudeCliGen
         if (signal.aborted) throw aborted();
         if (process.failure !== null || process.exitCode !== 0) {
           reportedCostUsd = failure?.reportedCostUsd ?? null;
-          const cause = failure?.cliCause;
+          // A signed build is never below the lowest version, so an option it refuses is one a newer version dropped.
+          const unknownForm = failure?.cliCause === 'too-old' && admitted.signedVersion !== undefined;
+          const cause = unknownForm ? undefined : failure?.cliCause;
+          if (unknownForm) tell(CLAUDE_CLI_UNKNOWN_ANSWER);
           if (cause === 'not-signed-in') { providerState = { kind: 'signed-out', since: Date.now() }; tell(CLAUDE_CLI_NOT_SIGNED_IN); }
           // Not kept for the status: a problem there blocks Send, and nothing would check this one again.
           if (cause === 'too-old') tell(CLAUDE_CLI_TOO_OLD);
           if (process.pid === null && process.failure === 'spawn-error') throw new UnsentModelTurnError('provider-refused', null, 'claude-cli:process:spawn-error');
-          const problem: GeneralImageEngineProblem | null = failure?.usageLimit ? usedUp(failure.usageLimit) : cause === 'too-old' ? { kind: 'cli-not-accepted', tool: CLAUDE_CLI_PLANNER_PROVIDER } : null;
+          const problem: GeneralImageEngineProblem | null = failure?.usageLimit ? usedUp(failure.usageLimit) : cause === 'too-old' ? { kind: 'cli-not-accepted', tool: CLAUDE_CLI_PLANNER_PROVIDER } : unknownForm ? { kind: 'cli-answer-unknown', tool: CLAUDE_CLI_PLANNER_PROVIDER } : null;
           throw new GeneralImageModelTurnError('provider-refused', process.pid === null ? null : hold, `claude-cli:process:${process.failure ?? 'exit'}`,
             problem?.kind === 'usage-limit' ? 'provider-quota' : cause === 'not-signed-in' ? 'provider-auth' : process.failure === 'deadline' ? 'turn-deadline' : null, undefined, problem);
         }
@@ -188,6 +222,12 @@ export function createClaudeCliGeneralImageProviderBackend(options: ClaudeCliGen
         usage = admission.terminal === null ? null : claudeCliModelUsage(admission.terminal, model, policy.maxInputTokens, policy.maxOutputTokens, Math.max(1, admission.diagnostic.structuredOutputAttempts));
         const receipt: GeneralImageModelReceipt = { ...hold, usage };
         if (admission.error || admission.proposal === null) {
+          // Refused, not malformed: a malformed answer is asked for again, and that would be a second question.
+          if (admitted.signedVersion !== undefined && isClaudeVersionBelow(CLAUDE_CLI_ANSWERS_KNOWN_TO, admitted.signedVersion) && !admission.usageLimit
+            && admission.diagnostic.admission !== 'proposal-refused' && admission.terminal?.is_error !== true) {
+            tell(CLAUDE_CLI_UNKNOWN_ANSWER);
+            throw new GeneralImageModelTurnError('provider-refused', receipt, 'claude-cli:unknown-answer', null, undefined, { kind: 'cli-answer-unknown', tool: CLAUDE_CLI_PLANNER_PROVIDER });
+          }
           const error = admission.error ?? new GeneralImageModelTurnError('invalid-proposal');
           throw new GeneralImageModelTurnError(error.reason, receipt, error.detail, error.refusalCause, undefined, admission.usageLimit ? usedUp(admission.usageLimit) : error.problem);
         }
