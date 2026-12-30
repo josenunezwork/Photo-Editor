@@ -234,7 +234,8 @@ export async function takeLoop(job: LoopJob): Promise<LoopEnd> {
 
 /**
  * In one first, and step by step only when nothing came of that. On 43 new wishes a loop from the start made as many right as one
- * program did, for up to three times the price; but where one program had come to nothing it made some right. So this loses nothing.
+ * program did, for up to three times the price; but where one program had come to nothing it made some right (3 of 8 in all). Not without loss:
+ * once an honest “nothing” became a wrong picture.
  */
 export async function takeOneFirst(job: LoopJob): Promise<LoopEnd> {
   const { files, memory = newMemory(), run, signal } = job;
