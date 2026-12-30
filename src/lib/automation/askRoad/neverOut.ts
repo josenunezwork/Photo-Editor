@@ -5,6 +5,7 @@
  */
 import type { Pixels } from '@/lib/automation/askChain/types';
 import type { Doubt, Looked } from '@/lib/automation/askLook/look';
+import { isPicture, sourceOf } from '@/lib/automation/programBox/manyNames';
 import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 
 import type { Memory, Step } from './passes';
@@ -58,6 +59,8 @@ const NOTHING_DONE = (why: string): string => `It was not done, and your photo i
 /** A new ground, or a new picture that the thing is laid into: there every fault of its outline is seen. A color or a light in the photo itself hides more. */
 const LAID = /\b(?:newGround|newFile|arrange|stand)\s*\(/u;
 export interface Judged { readonly wish: string; readonly program: string; readonly used: readonly Step[]; readonly memory: Memory; readonly looks: readonly Looked[]; /** The names of the pictures in which nothing is left. */ readonly emptied: ReadonlySet<string>; /** The names of those that are a given photo as it was. */ readonly untouched: ReadonlySet<string>; readonly canPaint: boolean }
+/** Of many photos an outline tells only of the one it was drawn on. */
+const isMadeOf = (name: string, photo: string, { steps }: Memory): boolean => { const photos = [...new Set([...steps.values()].map((step) => step.of).filter(isPicture))], from = sourceOf(name, photos); return from === null || from === photo || !photos.includes(photo); };
 /** Why a finished picture is not handed out, for the person; null when it is. */
 function heldFor(name: string, { canPaint, emptied, looks, memory, program, untouched, used, wish }: Judged): string | null {
   if (emptied.has(name)) return NOTHING_LEFT;
@@ -65,7 +68,7 @@ function heldFor(name: string, { canPaint, emptied, looks, memory, program, unto
   if (gone) return THING_GONE(gone.why);
   const missed = untouched.has(name) ? doubts.find(({ isMissed }) => isMissed) : undefined;
   if (missed) return NOTHING_DONE(missed.why);
-  const hand = doubts.length ? tracedByHand(wish, program, used, memory) : null, worst = hand && (doubts.find(({ isMissed }) => isMissed) ?? (LAID.test(program) ? doubts[0] : undefined));
+  const drawn = doubts.length ? tracedByHand(wish, program, used, memory) : null, hand = drawn && isMadeOf(name, drawn.step.of, memory) ? drawn : null, worst = hand && (doubts.find(({ isMissed }) => isMissed) ?? (LAID.test(program) ? doubts[0] : undefined));
   return hand && worst ? noCleanCut(hand.step.words, worst.why, canPaint) : null;
 }
 

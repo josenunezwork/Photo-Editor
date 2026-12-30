@@ -155,6 +155,7 @@ async function sentBack(seen: readonly { readonly finished: Finished; readonly l
   };
 }
 
+const ALL_LOST = 'What it had saved before that is lost with it: the next program makes the pictures of all photos, not only this one.';
 export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
   const { eyes = lookHere, files, glance, jpeg, lists, look: gear, memory = newMemory(), onMended, onStage, onStands, page, photo, pictures, signal, task, together = (one) => one, wish, write } = job, ports = inLanes(job.ports);
   const judged: (Omit<RoadEnd, 'doubts' | 'memory'> & { /** Of its program, as the writer knows it. */ readonly number: number; /** As it came, before anything was mended in it. */ readonly ran: ProgramBoxOutcome; /** What `clear` filled for it. */ readonly filled: readonly Step[]; /** The steps it was made with. */ readonly used: readonly Step[]; /** Its pictures with nothing left on them. */ readonly emptied: ReadonlySet<string>; /** And those on which nothing was done. */ readonly untouched: ReadonlySet<string> })[] = [];
@@ -186,7 +187,9 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
         try { return await runInPasses(text, passes); }
         catch (error) {
           if (error instanceof NotDrawnYet) early = text;
-          if (!isLast || judged.length || !isMany(files) || !(error instanceof ProgramBoxError) || error.code !== 'program' || !isRefusedIn(memory)) throw error;
+          if (!isMany(files) || !(error instanceof ProgramBoxError) || error.code !== 'program') throw error;
+          // Its writer took what stood before the mistake for saved, and made only the one photo again.
+          if (!isLast || judged.length || !isRefusedIn(memory)) throw text.includes('savePicture') ? new ProgramBoxError(error.code, `${error.detail} ${ALL_LOST}`, error.line, error.printed) : error;
           // No program is left, and one photo stood in the way: the others are not lost with it. Nothing new is paid for that.
           const without: Without = new Map(), { paint: _paint, ...free } = ports, rest = await runInPasses(text, { ...passes, ports: free, without }).catch((again: unknown) => { if (signal.aborted || !(again instanceof ProgramBoxError)) throw again; return null; }), left = rest && withoutThem(rest, files, without);
           if (!left) throw error;
@@ -207,7 +210,7 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
           // A layer lies on the photo, and only the picture of both was looked at: there is nothing to put back.
           const own = outcome.results.find((result) => result.kind === 'picture' && !result.packed && !result.laid?.length && result.name === one.name), { looked, now } = await eyes.over({ wish, one, known: [one.known, ...told.filter((sign) => sign.includes(one.name))].filter(Boolean).join('\n'), pictures: finished.length, given, canMend: own !== undefined, ...(found?.things.length ? { found } : {}) }, look, decide, signal), small = tooSmall(one.now, given, wish), cut = cuts.get(one.name), signs: Doubt[] = [...(emptied.has(one.name) ? [{ place: null, why: 'Nothing but an empty ground is left in this picture.', isMissed: true as const }] : []), ...(cut ? [{ place: null, ...cut }] : []), ...[...(small ? [small] : []), ...standingIn(outcome.printed, one.name)].map((why) => ({ place: null, why }))];
           return { finished: now ? { ...one, now } : one, own: now && own ? own : null, looked: signs.length ? { ...looked, doubts: [...signs, ...looked.doubts ?? []] } : looked };
-        })), unmade = unmadeIn(wish, files, outcome), isMended = seen.some(({ own }) => own), result: ProgramBoxOutcome = isMended ? { ...outcome, results: outcome.results.map((one) => { const now = seen.find(({ own }) => own === one)?.finished.now.data; return now ? { ...one, bytes: new Uint8Array(now.buffer, now.byteOffset, now.byteLength) } : one; }) } : outcome, mine = { program, outcome: result, ran: outcome, number, filled, used, emptied, untouched, looks: [...seen.map(({ looked }) => looked), ...unmade] };
+        })), unmade = unmadeIn(wish, files, outcome, number > 1), isMended = seen.some(({ own }) => own), result: ProgramBoxOutcome = isMended ? { ...outcome, results: outcome.results.map((one) => { const now = seen.find(({ own }) => own === one)?.finished.now.data; return now ? { ...one, bytes: new Uint8Array(now.buffer, now.byteOffset, now.byteLength) } : one; }) } : outcome, mine = { program, outcome: result, ran: outcome, number, filled, used, emptied, untouched, looks: [...seen.map(({ looked }) => looked), ...unmade] };
         if (isMended) onMended?.(outcome, result);
         judged.push(mine);
         // The same filling is not handed out again: its place needs another outline, or a drawing.

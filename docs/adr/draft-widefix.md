@@ -21,6 +21,11 @@ Status: proposed, lane widefix, 30 December 2026. It works only in the new Ask, 
   which hangs together with the rest of it (`clearMark.ts`).
 - **On an even ground the light runs through from edge to edge** (`programBox/kit/clear.ts`): a curve fitted right around the place, and what it leaves over at the edges
   run out over it. Grain is taken only from pieces without an edge. That ended the smudges on mugs.
+- **Around a box the ground is looked at twice** (`programBox/kit/clear.ts`), first wide, and where that shows more than one ground, close. Words on a mug
+  were refused only because the mug ends not far from them.
+- **The photo as it was is never handed out as done.** If no pixel changed and a look misses what was asked, the person reads that it was not done.
+  One reason for it is mended too: a place read off the small picture is a list, programs asked it for `box.left`, and with that nothing changed, without
+  a word (6 of 235 programs). Now it has its four sides by name as well (`programBox/kit/photoTools.ts`).
 - **A rest is cleared on top.** "A small m is still there" used to refuse the whole filling; now its writer clears the rest on the picture that was made.
 - **Every end has words**: what happened, that the photo is as it was, and what to do.
 
@@ -29,6 +34,9 @@ PROOF
 
 ## What was tried and dropped
 - Filling an even ground from the app's side as well: the box takes those places first, so it was a second copy of the same thing.
+- Other words for the last look's “plain”, which reads like “plain towel”: 69 saved questions, three wordings, no difference. The small model says yes to nearly all
+  that is suspected; in the app the large one decides there.
+- Counting all boxes of one removal as one place, so that a line of words is no neighbor of the next: no better on the picture.
 - Running the light through without the fitted curve: right on the mug, but it flattened a round highlight by 11 steps of 255.
 
 ## What stays weak

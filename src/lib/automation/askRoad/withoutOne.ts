@@ -25,13 +25,13 @@ export function withoutThem(outcome: ProgramBoxOutcome, files: readonly string[]
 
 const ALL = /\b(?:all|every\w*|each|these|those|them|both|whole)\b/iu;
 const stem = (name: string): string => name.split('/').at(-1)!.replace(/\.[^.]*$/u, '');
-/** Photos of which nothing was made though the wish is about all of them, and the answer does not name them. */
-export function unmadeIn(wish: string, files: readonly string[], { answer, results }: ProgramBoxOutcome): Looked[] {
+/** Photos of which nothing was made though the wish is about all of them, and the answer does not name them. `isAgain`: it is not the first program, and may have mended only one photo. */
+export function unmadeIn(wish: string, files: readonly string[], { answer, results }: ProgramBoxOutcome, isAgain = false): Looked[] {
   const photos = files.filter(isPicture), pictures = results.filter(({ kind }) => kind === 'picture');
   if (photos.length < 3 || !ALL.test(wish) || answer?.did !== 'done') return [];
   const from = sourcesOf(pictures.map(({ name }) => name), photos), made = new Set(pictures.map(({ name }) => from(name)));
   // One sheet of them all, or a few that were picked: then it was not one for each.
-  if (made.size * 2 <= photos.length || made.has(null)) return [];
+  if ((made.size * 2 <= photos.length && !isAgain) || made.has(null)) return [];
   return photos.filter((name) => !made.has(name) && !answer.say.includes(stem(name))).map((name) => ({ name, doubts: [{ place: null, why: 'Nothing was made of this photo.', isMissed: true }], close: { places: [], isPair: false, ground: null } }));
 }
 export const unmadeSaid = (unmade: readonly Looked[]): string => (unmade.length ? `- Nothing was made of ${namesOf(unmade.map(({ name }) => name))}, though they asked for all: make it, or let \`answer\` name each of them and say why not.` : '');
