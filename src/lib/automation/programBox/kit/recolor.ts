@@ -2,7 +2,7 @@
 import { bareGround } from './bareGround';
 import { keptParts, partsBack, type RecolorOptions } from './keptParts';
 import { ofMainColor, pictureIn } from './mainColor';
-import { mainTone } from './mainTone';
+import { thingTone } from './thingTone';
 import { isPart } from './partOf';
 import { change, checkedPicture, readColor } from './pictures';
 import type { Named } from './setting';
@@ -66,7 +66,7 @@ function recolorAlone(thing: Named, color: string): Named {
   const source = checkedPicture(thing);
   const [tr, tg, tb] = readColor(color);
   const [targetL, targetA, targetB] = rgbToOklab(tr, tg, tb);
-  const { lit: litSide, mean: [mean, meanA, meanB] } = mainTone(source.data, rgbToOklab), black = Math.min(1, Math.max(0, DIM - mean) * 10), meanL = evenly(mean, black), end = Math.max(meanL, evenly(litSide, black)), lit = meanL + (end - meanL) * Math.min(1, Math.max(0, (mean - PALE) / WHOLLY));
+  const { lit: litSide, mean: [mean, meanA, meanB] } = thingTone(source.data, rgbToOklab), black = Math.min(1, Math.max(0, DIM - mean) * 10), meanL = evenly(mean, black), end = Math.max(meanL, evenly(litSide, black)), lit = meanL + (end - meanL) * Math.min(1, Math.max(0, (mean - PALE) / WHOLLY));
   // A thing of a clear color can carry print or metal that has none of it: that is not the thing's color, and stays.
   const strong = Math.hypot(meanA, meanB), isColored = strong > COLORED, isTinged = strong > TINGED, dim = Math.max(0, DIM - meanL);
   // How much lighter than its middle the lit side would be in the new color, and the room there is up to white.
@@ -113,7 +113,7 @@ function shineAgain({ data, height, width }: Named, own: Named, whole: Named, fr
   if (ring.length < 40) return;
   // The color of the ground for each part of its brightness: in a shadow both go down together.
   const groundA = middleOf(ring.map(([l, a]) => a / l)), groundB = middleOf(ring.map(([l, , b]) => b / l)), rough = middleOf(ring.map(([l, a, b]) => Math.hypot(a - groundA * l, b - groundB * l)));
-  const { isIn, mean: [meanL, meanA, meanB] } = mainTone(own.data, rgbToOklab), toA = meanA - groundA * meanL, toB = meanB - groundB * meanL, [freshL, freshA, freshB] = meanWhere(fresh.data, own.data, isIn), byA = freshA - groundA * freshL - toA, byB = freshB - groundB * freshL - toB, long = Math.hypot(toA, toB);
+  const { isIn, mean: [meanL, meanA, meanB] } = thingTone(own.data, rgbToOklab), toA = meanA - groundA * meanL, toB = meanB - groundB * meanL, [freshL, freshA, freshB] = meanWhere(fresh.data, own.data, isIn), byA = freshA - groundA * freshL - toA, byB = freshB - groundB * freshL - toB, long = Math.hypot(toA, toB);
   if (rough > EVEN || long < FAINT) return;
   const rimOf = reach * 0.03 + 3, isGround = bareGround({ wide, high, far, reach, room, rim: rimOf, ground: [groundA, groundB], rough, tintAt: (p) => { const [l, a, b] = labAt(p), light = Math.max(l, 0.05); return [a / light, b / light]; } });
   for (let p = 0; p < far.length; p += 1) {

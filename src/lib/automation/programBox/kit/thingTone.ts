@@ -8,7 +8,7 @@ const LIGHTS = 0.04, COLORS = 0.02, BRIDGED = 0.2;
 /** A color for its light, from which on it is a color and no gray; so far apart, as a share of it, it is still the same one in other light, as on the sides of a box; and so far apart in light two grays of one box may be. */
 const TINTED = 0.08, SAME_TINT = 0.35, SAME_GRAY = 0.05, SAME_LIGHT = 0.25;
 
-export interface MainTone { readonly mean: Lab; /** How light its lit side is. */ readonly lit: number; /** Whether a color of the thing belongs to that tone. */ readonly isIn: (lab: Lab) => boolean }
+export interface ThingTone { readonly mean: Lab; /** How light its lit side is. */ readonly lit: number; /** Whether a color of the thing belongs to that tone. */ readonly isIn: (lab: Lab) => boolean }
 
 interface Heap { count: number; readonly sum: [number, number, number]; readonly peak: number }
 const meanOf = ({ count, sum }: Heap): Lab => [sum[0] / count, sum[1] / count, sum[2] / count];
@@ -18,7 +18,7 @@ function isSame(one: Heap, other: Heap): boolean {
   return tint >= TINTED && tint2 >= TINTED && off < Math.max(tint, tint2) * SAME_TINT;
 }
 
-export function mainTone(data: Uint8ClampedArray, labOf: (r: number, g: number, b: number) => Lab): MainTone {
+export function thingTone(data: Uint8ClampedArray, labOf: (r: number, g: number, b: number) => Lab): ThingTone {
   const labs: Lab[] = [], stride = Math.max(1, Math.floor(data.length / 4 / SAMPLES)) * 4;
   // A thing so small or so soft that few of its pixels are whole is told by all of them.
   for (const [by, least] of [[stride, 200], [4, 1]] as const) { if (labs.length) break; for (let at = 0; at < data.length; at += by) if (data[at + 3]! >= least) labs.push(labOf(data[at]!, data[at + 1]!, data[at + 2]!)); }

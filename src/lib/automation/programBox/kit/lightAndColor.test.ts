@@ -140,3 +140,9 @@ it('keeps the light on a thing that turns white, and no glaring patches on a whi
   expect(at(now, 58, 5)[1]! - at(now, 32, 5)[1]!).toBeGreaterThan(5); expect(Math.max(...at(now, 3, 5)) - Math.min(...at(now, 3, 5))).toBeLessThan(5);
   expect(at(dark, 59, 5)[0]!).toBeLessThan(60);
 });
+
+it('takes a white part with the shade in its folds, and not the gray stripe beside it', () => {
+  const light = (x: number): number => 0.7 + 0.3 * Math.cos(x / 40), striped = drawn((x, y) => (y < 50 ? [238, 238, 235] : y < 100 ? [200, 40, 40] : [120, 120, 120]).map((one) => one * (y < 100 ? light(x) : 1)) as unknown as Rgb, 4), made = recolor(striped, partOf(striped, null, '#eeeeeb'), '#2040a0');
+  for (const x of [5, 90, 126]) { const [r, , b] = at(made, x, 20); expect(b! - r!, `at ${x}`).toBeGreaterThan(50); }
+  expect(at(made, 60, 140)).toEqual([120, 120, 120]);
+});
