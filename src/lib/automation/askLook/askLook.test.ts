@@ -9,6 +9,7 @@ import { oldAlong } from './faint';
 import { lookAt, WALK_PAGE } from './look';
 import { mendedAt } from './mended';
 import { pairOf } from './pairs';
+import { isLightOnly } from './lightOnly';
 import { signsOf } from './signs';
 import { lookAtTold, toldOf } from './told';
 import { turnedFrom } from './turned';
@@ -150,4 +151,9 @@ it('takes a mend only when the look likes it better in both orders, changes noth
     return [end.now.data[(150 * 400 + 150) * 4 + 1] !== RED[1], end.now.data.every((one, at) => one === now.data[at] || isIn(at >> 2)), end.looked.doubts!.length];
   };
   expect([await mended(['B', 'A'], 'gone'), await mended(['B', 'A'], 'left'), await mended(['B', 'B', 'B', 'B'], 'gone'), await mended(['same'], 'left')]).toEqual([[true, true, 0], [true, true, 1], [false, true, 1], [false, true, 1]]);
+});
+
+it('a program is taken for light and color alone only when it does nothing else to the picture', () => {
+  const light = "const p = await readPicture('a (1).jpg');\nconst out = await fixLight(p, {by: 0.3, white: seen(p, [1, 2, 3, 4])});\nawait savePicture(out, 'a.jpg');\nanswer({say: 'Lighter, change(d) nothing else.', did: 'done'});";
+  expect([light, light.replace('fixLight(p,', 'recolor(p,'), `${light}\nsavePicture(change(p, (r, g, b, a) => [r, g, b, a]), 'b.jpg');`, light.replace('answer(', 'out.data[0] = 1;\nanswer('), `${light}\ncut(out, [0, 0, 9, 9]);`, light.replace('out, \'a.jpg\'', '`${cut(p)}`')].map(isLightOnly)).toEqual([true, false, false, false, false, false]);
 });

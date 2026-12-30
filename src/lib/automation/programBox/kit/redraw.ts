@@ -162,7 +162,7 @@ const likeTo = (made: Picture, shown: Picture): number => {
 /** The smallest share of its size that a line of words may shrink to; below 0.86 two lines are better, where they may be. */
 export const SMALLEST = 0.6;
 
-export function wordsDrawnAnew(folder: Pick<KitFolder, 'letters' | 'advance' | 'lacking'>, stored: Picture, { align, boxBottom = Infinity, boxWidth, mostLines = 2, now, old, room, styles }: Wording): Drawn | { readonly why: string } {
+export function wordsDrawnAnew(folder: Pick<KitFolder, 'letters' | 'advance' | 'lacking'>, stored: Picture, { align, boxBottom = Infinity, boxWidth, mostLines = 2, now, old, room, styles }: Wording): Drawn | { readonly why: string; /** Not even Photoshop could set them there. */ readonly noRoom?: true } {
   const was = inkBox(stored), tries = [false, true].map((unkerned) => { const own = new Setter(folder, styles, align, boxWidth, unkerned), made = own.draw(own.lines(old, 1), 1); return { setter: own, before: made, like: made && was ? likeTo(made, cut(stored, was)) : 0 }; });
   // Files made elsewhere set pairs of letters without the font's own distances: the way that looks like the file is taken.
   const { before, like, setter } = tries[1]!.like > tries[0]!.like ? tries[1]! : tries[0]!;
@@ -178,7 +178,7 @@ export function wordsDrawnAnew(folder: Pick<KitFolder, 'letters' | 'advance' | '
   // A box that is smaller than its old words says nothing of the room for new ones.
   const deepest = Math.max(boxBottom - y + 1, setter.lines(old, 1).at(-1)!.down), widest = boxWidth === null ? Infinity : Math.max(boxWidth, wide(old)) + 2;
   const fitsBox = (by: number): boolean => { const lines = setter.lines(now, by); return lines.at(-1)!.down <= deepest && lines.every(({ width }) => width <= widest); };
-  if (boxWidth !== null && !room && !fitsBox(1)) return { why: 'its new words do not fit into its text box, where Photoshop would cut them off' };
+  if (boxWidth !== null && !room && !fitsBox(1)) return { why: 'its new words do not fit into its text box, where Photoshop would cut them off', noRoom: true };
   if (picture && room) {
     const roomWide = align === 'left' ? room.right - x : align === 'right' ? x - room.left : 2 * Math.min(room.right - x, x - room.left), roomHigh = room.bottom - room.top;
     if (boxWidth === null) {
@@ -187,7 +187,7 @@ export function wordsDrawnAnew(folder: Pick<KitFolder, 'letters' | 'advance' | '
       scale = one;
       if (two && byTwo > one * 1.25) { scale = byTwo; said = two; }
     } else for (; scale > SMALLEST && (picture === null || picture.height > roomHigh || !fitsBox(scale)); scale -= 0.04) picture = setter.draw(setter.lines(now, scale - 0.04), scale - 0.04);
-    if (scale < SMALLEST) return { why: `“${now.text}” is too long for its place, even at ${Math.round(SMALLEST * 100).toString()} % of the size` };
+    if (scale < SMALLEST) return { why: `“${now.text}” is too long for its place, even at ${Math.round(SMALLEST * 100).toString()} % of the size`, noRoom: true };
     // Bounds of letters are a little wider than their steps: a hair smaller is on the safe side.
     if (scale < 1) scale = Math.floor(scale * 0.99 * 1000) / 1000;
     picture = setter.draw(setter.lines(said, scale), scale);

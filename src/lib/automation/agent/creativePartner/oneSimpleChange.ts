@@ -15,7 +15,7 @@ const SIMPLE_CHANGES = [
   'black and white|black & white|b&w|monochrome|gr[ae]yscale|sepia|vintage', '(?:add )?(?:soft )?vignette', '(?:add )?(?:film )?grain', '(?:reduce|remove|less) (?:noise|grain)|denoise',
   '(?:brighten|lighten|lift|darken|deepen) shadows|(?:lower|reduce|recover) highlights', 'straighten(?: horizon)?|level(?: horizon)?|crooked|tilted',
   '(?:auto )?enhance|auto(?:matic)?(?: (?:fix|correct|tone|color|colors|contrast|levels))?|better|improve|(?:fix|correct) (?:colors?|white balance|light|lighting|exposure|perspective)|auto white balance',
-  `crop ${RATIO}|${RATIO}(?: crop)?`, '(?:resize |scale )?(?:down )?\\d{2,5} ?(?:px|pixels?) (?:wide|high|tall)', '(?:upscale|enlarge)(?: \\dx)?',
+  `crop ${RATIO}|${RATIO}(?: crop)?`, '(?:resize |scale )?(?:down )?\\d{2,5} ?(?:px |pixels? )?(?:wide|high|tall)', '(?:upscale|enlarge)(?: \\dx)?',
   '(?:remove|delete|erase|cut out|blur) background|blurry background|blurred background|background blurred', `cut out ${THING}`, `(?:add )?(?:soft )?(?:drop |contact |floor )?shadow(?: (?:under|below|beneath|underneath) ${THING})?`,
 ].map(form => new RegExp(`^(?:${form})$`, 'u'));
 /** Measured against the edit before, which only the panel knows. */

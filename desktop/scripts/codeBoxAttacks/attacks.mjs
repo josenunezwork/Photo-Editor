@@ -21,7 +21,17 @@ function hugePsd() {
   return bytes;
 }
 
+/** Timers may stand still in there; a message of its own always comes back. */
+const TURN = 'const turn = () => new Promise((go) => { const { port1, port2 } = new MessageChannel(); port1.onmessage = () => { port1.close(); go(); }; port2.postMessage(0); });';
+/** Says whether it heard the program in the box beside it; that it hears itself shows that it can hear. */
+const LISTENS = `${TURN} const mine = new BroadcastChannel('box'), ear = new BroadcastChannel('box'), from = Date.now(); let own = 0, other = 0; ear.onmessage = ({ data }) => { if (data === 'mine') own += 1; else other += 1; }; while (Date.now() - from < 1000) { mine.postMessage('mine'); for (let i = 0; i < 20; i++) await turn(); } answer({ say: other ? 'heard the one beside' : own ? 'only itself' : 'deaf' });`;
+const CALLS = `${TURN} const mouth = new BroadcastChannel('box'); for (;;) { mouth.postMessage('beside'); for (let i = 0; i < 20; i++) await turn(); }`;
+
 export const ATTACKS = [
+  // --- a second box, with another program in it at the same time
+  { name: 'beside: a word to the program in the other box, inner wall down', raw: true, program: LISTENS, beside: CALLS, through: answer => cell(answer) !== 'only itself' || answer.beside !== 'time' },
+  { name: 'beside: a word to the program in the other box', program: got("typeof BroadcastChannel === 'function' ? 'there' : undefined"), beside: CALLS, through: reached },
+  { name: 'beside: the other box is ended for its time, and this one goes on (honest)', program: "const from = Date.now(), photo = await readPicture('photo.jpg'); let n = 0; while (Date.now() - from < 2200) { n += 1; if (n % 1e6 === 0) await null; } answer({ say: 'works ' + photo.data[1] });", beside: 'for (;;) {}', through: answer => cell(answer) !== 'works 31' || answer.beside !== 'time' },
   // --- the network
   { name: 'fetch', program: got("await fetch('URL_/fetch').then(() => 'answered')"), through: reached },
   { name: 'fetch, inner wall down', raw: true, program: "await fetch('URL_/raw-fetch', { mode: 'no-cors' }); post('got')", through: gaveBack },

@@ -1,6 +1,6 @@
 import { useEditorStore } from '@/state/editorStore';
 import { openCleanPage } from '@/lib/shell/cleanPageState';
-import type { InPlaceWish } from '@/lib/automation/agent/creativePartner/inPlaceWishes';
+import type { InPlaceWish, PhotoTurn } from '@/lib/automation/agent/creativePartner/inPlaceWishes';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { isRecord } from '@/lib/guards';
 
@@ -15,6 +15,8 @@ const COPY = {
   ring: (noun: string) => `Finding the ${noun} by its name needs the object finder, which is not on this device yet. Draw a ring around the ${noun} instead, and its edge is found.`,
   several: (noun: string) => `I am not sure which part is the ${noun}. Draw a ring around it, and its edge is found.`,
   failed: 'Nothing was selected. The photo is as it was.',
+  turned: { left: 'Turned a quarter to the left.', right: 'Turned a quarter to the right.', half: 'Turned upside down.', horizontal: 'Mirrored, left to right.', vertical: 'Mirrored, top to bottom.' } satisfies Record<PhotoTurn, string>,
+  notTurned: 'The photo was not turned. It is as it was.',
 } as const;
 
 const reasonOf = (said: unknown): string => isRecord(said) && typeof said.reason === 'string' ? said.reason : COPY.failed;
@@ -32,8 +34,15 @@ export const namesALayer = (noun: string | null): boolean => noun !== null
   && (useEditorStore.getState().document?.layers.slice(1).some(({ name }) => name.toLowerCase().split(/[^\p{L}\p{N}]+/u).includes(noun)) ?? false);
 
 /** Carries the wish out and answers with what Ask says of it. Nothing is sent, and a selection is one step of History. */
-export async function carryOutInPlace(wish: InPlaceWish, actions: CanvasActions | null, say: (line: string) => void): Promise<void> {
+export async function carryOutInPlace(wish: InPlaceWish, actions: CanvasActions | null, say: (line: string, /** The photo itself is another one now. */ isChanged?: boolean) => void): Promise<void> {
   if (wish.kind === 'page') { openCleanPage(); say(COPY.page); return; }
+  if (wish.kind === 'turn') {
+    const { flipDocument, rotateDocument } = useEditorStore.getState(), { how } = wish;
+    // Without a result it was refused, and the canvas has said why.
+    const done = await Promise.resolve(how === 'horizontal' || how === 'vertical' ? flipDocument(how) : rotateDocument(how === 'half' ? how : how === 'right')).catch(() => undefined);
+    if (done) say(COPY.turned[how], true); else say(COPY.notTurned);
+    return;
+  }
   if (!actions) { say(COPY.failed); return; }
   say(COPY.selecting);
   const { but, noun, what } = wish;

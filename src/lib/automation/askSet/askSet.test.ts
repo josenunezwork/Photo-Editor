@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Pixels } from '@/lib/automation/askChain/types';
+import { boxesAtOnce } from '@/lib/automation/programBox/programBox';
 
 import { howEven, isOddSize, measureSetPhoto, standsOut, usualOf } from './measure';
 import { evenLightOf, knowPhoto, roomAround, withoutFalseHoles } from './photoFacts';
-import { oneAfterAnother, partsInOrder, sideBySide } from './sideBySide';
+import { desksAtOnce, oneAfterAnother, oneOf, partsInOrder, sideBySide } from './sideBySide';
 import { runSet, SetError, withEdges } from './runSet';
 import { shareOfThing } from './mostLost';
 import { threeThatDiffer } from './three';
@@ -321,12 +322,22 @@ describe('a set side by side', () => {
     await waits;
     expect(seen).toEqual(['second']);
   });
+  it('gives each program a box that no other one has, and a small Mac only one', async () => {
+    const GB = 1024 ** 3, busy = new Set<string>(), inBox = oneOf(['first', 'second', 'third']);
+    let most = 0;
+    const work = (fails: boolean) => async (box: string): Promise<void> => { expect(busy.has(box)).toBe(false); busy.add(box); most = Math.max(most, busy.size); await new Promise((done) => { setTimeout(done, 1); }); busy.delete(box); if (fails) throw new Error('no'); };
+    await Promise.allSettled(Array.from({ length: 20 }, (_, n) => inBox(work(n % 3 === 0))));
+    expect(most).toBe(3);
+    expect(busy.size).toBe(0);
+    expect([8, 16, 32, 48, 64, 96, 192].map((memory) => boxesAtOnce(memory * GB))).toEqual([1, 1, 1, 2, 2, 4, 4]);
+  });
   it('cuts out two photos at once on a small Mac, and never so many that a set fills a large one', () => {
     const GB = 1024 ** 3;
     expect(sideBySide(4, 8 * GB)).toEqual({ cuts: 2, asks: 4 });
     expect(sideBySide(10, 16 * GB)).toEqual({ cuts: 2, asks: 4 });
     expect(sideBySide(18, 48 * GB)).toEqual({ cuts: 3, asks: 6 });
     expect(sideBySide(30, 96 * GB)).toEqual({ cuts: 3, asks: 12 });
+    expect([8, 16, 18, 24, 96].map((memory) => desksAtOnce(memory * GB))).toEqual([2, 2, 3, 4, 4]);
   });
 });
 

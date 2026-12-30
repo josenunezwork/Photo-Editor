@@ -8,7 +8,7 @@ vi.mock('@/lib/platform/host/platformHost', async original => ({
   ...await original<object>(),
   getPlatformHost: () => ({ engine: { status: () => Promise.resolve({ ok: true, value: { state: app.state } }), onChanged: (hear: typeof app.hear) => { app.hear = hear; return () => { app.hear = null; }; } } }),
 }));
-vi.mock('./setRunAskParts', () => ({ takeAskParts: () => Promise.resolve() }));
+vi.mock('./setRunAskParts', async () => { const { hardKind } = await import('@/lib/automation/askDesk/whoGoes'); return { takeAskParts: () => Promise.resolve(), askParts: () => ({ hardKind }) }; });
 vi.mock('./setRunDesk', async () => {
   const { create } = await import('zustand'), useSetRunDesk = create(() => ({ job: null, canAsk: false, isComing: false }));
   return { useSetRunDesk, closeSetRun: () => undefined, lookWhatIsHere: () => { if (useSetRunDesk.getState().canAsk !== app.can) useSetRunDesk.setState({ canAsk: app.can }); return Promise.resolve(); },

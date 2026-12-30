@@ -440,3 +440,16 @@ it('gives the photos alone, too, without the lists and the Photoshop files', () 
   const { files } = makeCommands({ ...folder, names: ['a.psd', 'b.jpg', 'list.csv', 'c/d.PNG'] }).names as unknown as { files: readonly string[] & { photos: readonly string[] } };
   expect([[...files], [...files.photos], JSON.stringify(files)]).toEqual([['a.psd', 'b.jpg', 'list.csv', 'c/d.PNG'], ['b.jpg', 'c/d.PNG'], '["a.psd","b.jpg","list.csv","c/d.PNG"]']);
 });
+
+it('keeps the pixels of a layer apart from those of the program, and saves them as they were laid', () => {
+  const file = kit.newFile({ width: 30, height: 20 }), mine = fill(12, 8, '#3060a0');
+  const laid = file.add(mine, { name: 'mine', left: 3, top: 2 }), before = file.draw();
+  mine.data.fill(9);
+  laid.picture().data.fill(9);
+  expect(file.draw()).toEqual(before);
+  file.saveCopy('laid.psd');
+  const saved = readPsd(savedAs('laid.psd'), { useImageData: true, skipCompositeImageData: true, skipThumbnail: true }).children![0]!;
+  expect([saved.left, saved.top, saved.right, saved.bottom, [...saved.imageData!.data.slice(0, 4)]]).toEqual([3, 2, 15, 10, [48, 96, 160, 255]]);
+  // Packed by then, it is still the same layer.
+  expect(file.draw()).toEqual(before);
+});

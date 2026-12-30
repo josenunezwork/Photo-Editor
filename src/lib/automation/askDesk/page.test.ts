@@ -12,6 +12,8 @@ it('offers the desk no command that only stops there', () => {
   const page = deskPage(at('askDesk/DESK.md'), KIT, true), without = deskPage(at('askDesk/DESK.md'), KIT, false);
   expect(page).not.toMatch(/`(?:await )?(?:variants|rename|answer|savePicture|doubles)\(/u);
   expect([page, without].map((one) => /`await imagine\(/u.test(one))).toEqual([true, false]);
+  // One program that does the whole job is the short road's way; here the work goes on in steps.
+  expect(KIT).toContain('in this one program'); expect(page).not.toContain('in this one program');
 });
 
 it('tells the desk a place in the photo\'s own pixels, and names the tools it has', () => {

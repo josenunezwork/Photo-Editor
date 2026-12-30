@@ -14,6 +14,7 @@ export const ASK_FACE_COPY = {
   goesAlong: 'These words are sent like the first ones, with small pictures of the result.', answerGoes: 'Your answer is sent like the first words, with the same pictures.',
   keepIn: (count: number) => (count === 1 ? 'Keep' : `Keep All ${String(count)}`),
   save: (count: number) => (count === 1 ? 'Save 1 File' : `Save ${String(count)} Files`), saved: (count: number) => `${countNoun(count, 'file')} saved in Downloads.`, look: (count: number) => (count === 1 ? 'Please look at this one before you save' : `Please look at these ${String(count)} before you save`),
+  stillChecked: 'Still being checked.', stopCheck: 'Stops the check. What you see stays.',
   notKept: 'Nothing is kept yet.', throwAway: 'Discard', doAll: (count: number) => `Do All ${String(count)}`, again: 'Try Again', goOn: 'Go On', goOnWords: 'Go on from there until all that I asked for is done.', earlier: 'Use Earlier Ask', earlierSays: 'Puts your words into Ask beside the photo. Nothing is sent before you send them there.', boxFull: 'Ask beside the photo has other words in its box. Send or clear them first.', program: 'Show the Program', kept: 'done', tile: { waiting: 'waiting', read: 'in hand', made: 'done' }, yourFiles: 'Your files',
   notChanged: 'Not changed', untouched: (count: number) => (count === 1 ? 'Nothing was done with this one' : `Nothing was done with these ${String(count)}`), changed: (count: number) => `Done: ${String(count)}`, okay: 'Done',
   didNothing: 'Nothing had to be changed.',

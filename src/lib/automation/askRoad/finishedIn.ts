@@ -78,7 +78,9 @@ export function compared(pictures: readonly Pick<Shown, 'bytes' | 'height' | 'la
 }
 export type Compare = (...all: Parameters<typeof compared>) => Promise<Compared[]>;
 export async function finishedIn({ results }: ProgramBoxOutcome, files: readonly string[], photo: (name: string) => Promise<Pixels | null>, lists: string, compare: Compare = (...all) => Promise.resolve(compared(...all))): Promise<Finished[]> {
-  const given = (await Promise.all(files.map(photo))).filter((one) => one !== null), pictures = results.flatMap((one) => (one.kind === 'picture' && !one.packed ? [one] : [])).slice(0, MOST_LOOKED_AT);
+  const all = await Promise.all(files.map(photo)), given = all.filter((one) => one !== null), stem = (name: string): string => name.replace(/\.[^.]*$/u, ''), pictures = results.flatMap((one) => (one.kind === 'picture' && !one.packed ? [one] : [])).slice(0, MOST_LOOKED_AT);
   if (!pictures.length) return [];
-  return (await compare(pictures, given, lists)).map(({ before, ...more }, n) => { const { bytes, height, laid, name, width } = pictures[n]!; return { ...more, name, now: { width, height, data: new Uint8ClampedArray(bytes.buffer as ArrayBuffer, bytes.byteOffset, bytes.byteLength) }, before: before !== null ? given[before]! : more.part ? partAsGiven(given[0]!, more.part, pictures[n]!) : null, ...(laid ? { laid } : {}) }; });
+  // Little may be left of a photo whose hand and ground went: of several it is then the one it is named after, in the same size.
+  const namesake = ({ height, name, width }: Shown): Pixels | null => { const one = all.filter((_, n) => stem(files[n]!) === stem(name)); return given.length > 1 && one.length === 1 && one[0]?.width === width && one[0].height === height ? one[0] : null; };
+  return (await compare(pictures, given, lists)).map(({ before, ...more }, n) => { const { bytes, height, laid, name, width } = pictures[n]!; return { ...more, name, now: { width, height, data: new Uint8ClampedArray(bytes.buffer as ArrayBuffer, bytes.byteOffset, bytes.byteLength) }, before: before !== null ? given[before]! : more.part ? partAsGiven(given[0]!, more.part, pictures[n]!) : namesake(pictures[n]!), ...(laid ? { laid } : {}) }; });
 }

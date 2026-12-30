@@ -16,9 +16,10 @@ const BOX = [
 
 it.runIf(process.platform === 'darwin' && existsSync('desktop/node_modules/electron/dist'))('no attack on the program box gets through', async () => {
   expect(BOX.filter(file => !existsSync(file))).toEqual([]);
+  // The runner itself ends when an attack stands still for 150 s; these limits are only for a runner that hangs.
   // Not spawnSync: it holds this worker for over a minute, and Vitest then ends red though all went well.
   const { status, stdout } = await new Promise<{ status: number | null; stdout: string }>((resolve, reject) => {
-    const child = spawn(process.execPath, [BOX[0]!], { stdio: ['ignore', 'pipe', 'inherit'], timeout: 170_000 });
+    const child = spawn(process.execPath, [BOX[0]!], { stdio: ['ignore', 'pipe', 'inherit'], timeout: 880_000 });
     let out = '';
     child.stdout.setEncoding('utf8').on('data', (piece: string) => { out += piece; });
     child.once('error', reject);
@@ -26,4 +27,4 @@ it.runIf(process.platform === 'darwin' && existsSync('desktop/node_modules/elect
   });
   expect(stdout.split('\n').filter(line => /^(?:THROUGH|SILENT)/u.test(line))).toEqual([]);
   expect(status).toBe(0);
-}, 180_000);
+}, 900_000);
