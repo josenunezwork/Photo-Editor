@@ -172,7 +172,7 @@ Words behind a mountain, one curves layer for the dusk, and the photo underneath
 
 ## In the works
 
-Not in the app yet: Ask writes a small program for wishes no command covers, and you watch it work.
+Not in the app yet: Ask writes a program for wishes no command covers, and you watch it work.
 The part of the photo it has in hand lights up, the steps are told in plain words, and new layers
 land where they belong. Stop gives back exactly what was there, and nothing changes until you press
 Keep. It is being built for the Mac app, with your own connected model.

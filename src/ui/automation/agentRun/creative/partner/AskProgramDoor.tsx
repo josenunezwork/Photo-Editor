@@ -22,7 +22,7 @@ export function AskProgramDoor({ words }: { readonly words: string }) {
   }, []);
   return writer ? (
     <div className="grid gap-2" data-ask-program-door="true">
-      <p className="text-[13px] leading-5 text-primary">{isDone ? 'A program did this. Undo takes it back.' : `${writerName(writer)} can write a small program for this. You see what is sent before it goes.`}</p>
+      <p className="text-[13px] leading-5 text-primary">{isDone ? 'A program did this. Undo takes it back.' : `${writerName(writer)} can write a program for this. You see what is sent before it goes.`}</p>
       <button className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => openProgramForWish(words)} type="button">{isDone ? 'Try Again…' : 'Try a Program…'}</button>
     </div>
   ) : null;

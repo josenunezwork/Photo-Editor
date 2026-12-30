@@ -8,7 +8,7 @@ import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 
-const fake = vi.hoisted(() => ({ calls: [] as string[], choice: { on: true, isForced: false, isKnown: false }, isStored: true, fails: false }));
+const fake = vi.hoisted(() => ({ calls: [] as string[], choice: { on: true, isForced: false, isKnown: false }, isStored: true, fails: false, asks: false }));
 vi.mock('@/lib/platform/host/platformHost', async (original) => {
   const own = await original<{ getPlatformHost: () => object }>(), ok = (value: unknown) => Promise.resolve({ ok: true, value });
   const noted = (name: string, value: unknown) => () => { fake.calls.push(name); return ok(value); };
@@ -26,9 +26,10 @@ vi.mock('@/lib/automation/program/writeProgram', async original => ({
   askConnected: () => () => { fake.calls.push('writer'); return fake.fails ? Promise.reject(new Error('no answer')) : new Promise(() => undefined); },
 }));
 vi.mock('@/lib/automation/generalImage/chainClient', () => ({
-  chainCan: () => { fake.calls.push('engine.can'); return Promise.resolve({ ask: false, paint: false, say: '' }); },
+  chainCan: () => { fake.calls.push('engine.can'); return Promise.resolve({ ask: fake.asks, paint: false, say: '' }); },
   engineAsk: () => { fake.calls.push('engine.ask'); return new Promise(() => undefined); }, enginePaint: () => { fake.calls.push('engine.paint'); return new Promise(() => undefined); },
 }));
+vi.mock('./photoPorts', async original => ({ ...await original<object>(), readOpenPhoto: () => Promise.resolve({ width: 1, height: 1, data: new Uint8ClampedArray(4).fill(255) }) }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => ({}) }));
 vi.mock('@/lib/export/encoderWorker', () => ({ encodeInWorker: () => Promise.resolve({ arrayBuffer: () => Promise.resolve(new ArrayBuffer(1)) }) }));
 
@@ -40,7 +41,7 @@ const LOOKS = ['ai.list', 'models.status', 'engine.can'], sent = (): string[] =>
 const press = async (name: string): Promise<void> => { const button = await screen.findByRole('button', { name }); await waitFor(() => { expect(button.hasAttribute('disabled')).toBe(false); }); await act(async () => { fireEvent.click(button); await Promise.resolve(); }); };
 
 beforeEach(() => {
-  Object.assign(fake, { calls: [], choice: { on: true, isForced: false, isKnown: false }, isStored: true, fails: false });
+  Object.assign(fake, { calls: [], choice: { on: true, isForced: false, isKnown: false }, isStored: true, fails: false, asks: false });
   HTMLElement.prototype.checkVisibility = () => true;
   URL.createObjectURL = () => 'blob:none'; URL.revokeObjectURL = () => undefined;
   vi.stubGlobal('fetch', () => { fake.calls.push('fetch'); return Promise.reject(new Error('no net')); });
@@ -61,6 +62,18 @@ it('sends nothing until the person has read the first card and then pressed Ask'
   await screen.findByRole('button', { name: 'See What Is Sent' });
   expect(sent()).toEqual([]);
   await press('Ask');
+  await waitFor(() => { expect(sent()).toEqual(['writer']); });
+});
+
+it('says before Ask that Claude looks at the result with the photos once more, and none of that goes out before', async () => {
+  useProgramBoxWindow.setState({ isNew: false });
+  fake.asks = true;
+  render(<AskFaceWindow />);
+  await press('See What Is Sent');
+  await screen.findByText(/Before you see the result, Claude looks at it close up.*the photos you gave once more, small/su);
+  expect(sent()).toEqual([]);
+  await press('Ask');
+  // The look waits for a result: until there is one, only the writer has been asked.
   await waitFor(() => { expect(sent()).toEqual(['writer']); });
 });
 
