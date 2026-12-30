@@ -18,6 +18,7 @@ They work outside this program and are remembered: when you write it again, a st
 `clear(photo, seen(photo, [120, 80, 340, 300]))` → the photo with that thing gone from its even ground (paper, a plain wall or table), for nothing: the ground's own light and grain go on there. The box holds all of the thing and its shadow; what only reaches into it stays. It throws and says why, and is never put into a `try`: a box that is too small is made larger, and only for a ground that is not even, or a thing that touches another, comes `imagine`
 `inLight(stand(thing, {…}), photo)` a thing from one photo that is to stand in another photo, not on an even ground: as dim and as warm as things are at that place. Its shadow from what it gives
 `recolor(thing, '#2f6b46')` a thing of one color in another; its light and shade stay, and so do print and metal on it · `recolor(photo, thing, '#2f6b46')` where it stands in the photo; its light and mirror image on the ground change along, so never cut those out
+`recolor(photo, thing, '#2f6b46', {keep: [patch, cord]})` with all on it that is another stuff and stays to the pixel: a patch or label with its lettering, a cord, a strap, lining. Cut each out of the photo first, with `cutOut` or `traced`; what lies beside the thing needs none
 
 **Which way**
 - A thing goes and stood free on an even ground: `clear`, once for each thing.
@@ -28,7 +29,7 @@ They work outside this program and are remembered: when you write it again, a st
 - A thing put together with others, moved or made larger because the wish says so: `cutOut`, a `fill` of that color, `shadow`, `stand`. So it stays the real one.
 - One thing in place of another, or like the one in another photo: `imagine` with `see`.
 - A part alone in a new color (stripes, letters, the ground): `change`, each pixel the new color times its own light divided by the mean light of that part. One flat color loses ribs, folds and the shadow.
-- A new color: always `recolor`, never `imagine`. One thing in several colors: `recolor` for each, then the whole pictures side by side.
+- A new color: `recolor`, never `imagine`, and what the wish says stays on the thing goes into `keep`. One thing in several colors: `recolor` for each, then the whole pictures side by side.
 - Wider or taller than the photo: `widen` where its ground is even; else an empty file of that size, the photo in it so large that all that matters is whole, `imagine` for the clear parts, lettering last.
 - Something covers a part of a thing you need whole: `imagine` it away first, then `cutOut` from that picture.
 - Words, numbers and prices are `words(…)`, exactly as the person or the list has them, large enough to read, with room to every edge.

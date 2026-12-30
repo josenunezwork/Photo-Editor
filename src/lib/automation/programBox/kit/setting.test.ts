@@ -18,7 +18,7 @@ interface Names {
   arrange(things: readonly Picture[], how: Record<string, unknown>): Picture[];
   straight(photo: Picture, corners: readonly (readonly [number, number])[], size: { width: number; height: number }): Picture;
   recolor(thing: Picture, color: string): Picture;
-  recolor(photo: Picture, thing: Picture, color: string): Picture;
+  recolor(photo: Picture, thing: Picture, color: string, how?: { keep: readonly Picture[] }): Picture;
 }
 const kit = (): Names => makeCommands({ names: [], open: null, results: [], letters: () => null, print: () => undefined, read: () => Promise.resolve(null), readLayer: () => Promise.reject(new Error('none')) } as KitFolder).names as unknown as Names;
 /** A picture painted by a rule: a color with its cover, 0 to 1. */
@@ -236,4 +236,12 @@ it('finds the edge of a thing near an outline that is a few pixels off', () => {
   const photo = painted(300, 300, (x, y) => (Math.hypot(x - 150, y - 150) < 80 ? [190 + (x + y) % 5, 150, 60, 1] : [120, 80, 70 + x % 4, 1])), points = Array.from({ length: 24 }, (_, n): readonly [number, number] => { const by = n / 24 * Math.PI * 2, far = 80 + (n % 2 ? 2 : -2); return [150 + Math.cos(by) * far, 150 + Math.sin(by) * far]; });
   const one = kit().traced(photo, 'the disk', points), wrong = one.data.filter((_, at) => at % 4 === 3).reduce((sum, cover, p) => { const x = p % one.width + one.left, y = Math.floor(p / one.width) + one.top, far = Math.hypot(x - 150, y - 150); return sum + Number(far < 78.5 ? cover < 200 : far > 81.5 && cover > 55); }, 0);
   expect([Math.abs(one.width - 160) <= 4, wrong < 40]).toEqual([true, true]);
+});
+
+it('gives a thing a new color and leaves what is to stay on it to the pixel', () => {
+  const isPatch = (x: number, y: number): boolean => x >= 90 && x < 130 && y >= 80 && y < 110, cap = (x: number, y: number): Rgb => (isPatch(x, y) ? (x + y) % 9 < 3 ? [60, 58, 55] : [240, 238, 232] : [96 + x % 5, 90, 70]);
+  const photo = painted(220, 180, (x, y) => (x >= 50 && x < 170 && y >= 40 && y < 150 ? [...cap(x, y), 1] : [250, 250, 250, 1])), thing = painted(120, 110, (x, y) => [...cap(x + 50, y + 40), 1], { left: 50, top: 40 }), patch = painted(40, 30, (x, y) => [...cap(x + 90, y + 80), 1], { left: 90, top: 80 });
+  const now = kit().recolor(photo, thing, '#27375A', { keep: [patch] });
+  for (const [x, y] of [[90, 80], [100, 95], [129, 109]] as const) expect(pixel(now, x, y)).toEqual(pixel(photo, x, y));
+  expect(near(pixel(now, 60, 60), [39, 55, 90], 14)).toBe(true);
 });

@@ -1,4 +1,5 @@
 /** Recolors a solid-colored thing in OKLab while keeping its shading, either alone or blended into its photo without an edge rim. */
+import { keptParts, partsBack, withoutParts, type RecolorOptions } from './keptParts';
 import { change, checkedPicture, readColor } from './pictures';
 import type { Named } from './setting';
 
@@ -139,10 +140,10 @@ function recolorOnPhoto(photo: Named, thing: Named, color: string): Named {
 }
 
 /** Gives a thing alone in a new color, or the whole photo with that thing recolored cleanly along its edge. */
-export function recolor(thing: Named, color: string): Named;
-export function recolor(photo: Named, thing: Named, color: string): Named;
-export function recolor(first: Named, second: Named | string, third?: string): Named {
-  if (typeof second === 'string' && third === undefined) return recolorAlone(first, second);
-  if (typeof third === 'string') return recolorOnPhoto(first, second as Named, third);
-  throw new Error("recolor takes (thing, '#rrggbb') or (photo, thing, '#rrggbb').");
+export function recolor(thing: Named, color: string, how?: RecolorOptions): Named;
+export function recolor(photo: Named, thing: Named, color: string, how?: RecolorOptions): Named;
+export function recolor(first: Named, second: Named | string, third?: string | RecolorOptions, fourth?: RecolorOptions): Named {
+  if (typeof second === 'string' && typeof third !== 'string') { const parts = keptParts(third ?? {}); return parts.length ? partsBack(recolorAlone(withoutParts(checkedPicture(first), parts), second), first, parts) : recolorAlone(first, second); }
+  if (typeof third === 'string') { const parts = keptParts(fourth ?? {}), thing = second as Named; return parts.length ? partsBack(recolorOnPhoto(first, withoutParts(checkedPicture(thing), parts), third), first, parts) : recolorOnPhoto(first, thing, third); }
+  throw new Error("recolor takes (thing, '#rrggbb') or (photo, thing, '#rrggbb'), and then {keep: [what stays]}.");
 }
