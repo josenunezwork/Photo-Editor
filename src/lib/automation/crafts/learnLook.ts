@@ -3,7 +3,7 @@
  * Only light and color that go by a pixel's own color, and a vignette; what they do not explain is told as places.
  */
 import { within } from '@/lib/automation/askChain/picture';
-import { places } from '@/lib/automation/askChain/shown';
+import { places } from '@/lib/automation/askChain/places';
 import type { Box, Pixels, Size } from '@/lib/automation/askChain/types';
 import { lieOf } from '@/lib/automation/imagine/lay';
 import { between, lightOf, made, planesOf, soft, type Plane, type Planes } from '@/lib/automation/imagine/plane';

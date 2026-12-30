@@ -7,6 +7,7 @@ import { view } from '@/lib/automation/askChain/shown';
 import { NoAnswer, NotSent, type Box, type ModelAsk, type Pixels } from '@/lib/automation/askChain/types';
 import { lookAt, type Finished, type Looked } from '@/lib/automation/askLook/look';
 import { pairOf } from '@/lib/automation/askLook/pairs';
+import { breakerFor } from '@/lib/automation/crafts/providerBreaker';
 import type { Look } from '@/lib/automation/program/programLook';
 import { keptIn, PROGRAMS_AFTER_A_LOOK, type ProgramTask, type SeenPicture } from '@/lib/automation/program/programTask';
 import { writeProgram, WriterError, type WishJob, type WrittenProgram } from '@/lib/automation/program/writeProgram';
@@ -46,8 +47,6 @@ const BY_THE_SMALL = 2;
 const WHOLE = 2;
 /** Close pictures of faults that go to the writer. */
 const MOST_SHOWN = 4;
-/** A busy one is asked so often. */
-const MOST_TRIES = 3;
 
 const faultsOf = (looks: readonly Looked[]): number => looks.reduce((all, { doubts }) => all + (doubts ?? []).reduce((sum, { isMissed, place }) => sum + (place && !isMissed ? 1 : WHOLE), 0), 0);
 const said = ({ bottom, left, right, top }: Box): string => `[${[left, top, right, bottom].map(Math.round).join(', ')}]`;
@@ -61,12 +60,9 @@ function lane<A extends unknown[], T>(most: number, work: (...all: A) => Promise
     try { return await work(...all); } finally { const next = waiting.shift(); if (next) next(); else free += 1; }
   };
 }
-const pause = (ms: number, signal: AbortSignal): Promise<void> => new Promise((done, fail) => { const stop = (): void => { clearTimeout(timer); fail(signal.reason as Error); }, timer = setTimeout(() => { signal.removeEventListener('abort', stop); done(); }, ms); signal.addEventListener('abort', stop, { once: true }); });
-/** One that is busy is asked again a little later: nobody mends a program for that. */
-const patient = <A, T>(work: (ask: A, signal: AbortSignal) => Promise<T>) => async (ask: A, signal: AbortSignal): Promise<T> => {
-  for (let n = 1; ; n += 1) try { return await work(ask, signal); } catch (error) { if (!(error instanceof NotSent) || n >= MOST_TRIES) throw error; await pause(error.afterMs * n, signal); }
-};
-const inLanes = ({ ask, cutout, paint }: ToolPorts): ToolPorts => ({ cutout: lane(1, cutout), ask: lane(4, patient(ask)), ...(paint ? { paint: lane(4, patient(paint)) } : {}) });
+/** One that is busy is asked again a little later: nobody mends a program for that. One that stays away is let be for a while. */
+const breaker = (): ReturnType<typeof breakerFor> => breakerFor((error) => (error instanceof NotSent ? { kind: 'busy', afterMs: error.afterMs } : null));
+const inLanes = ({ ask, cutout, paint }: ToolPorts): ToolPorts => ({ cutout: lane(1, cutout), ask: lane(4, breaker()(ask)), ...(paint ? { paint: lane(4, breaker()(paint)) } : {}) });
 
 /** What its writer reads and sees of a result that would be sent back. */
 async function sentBack(seen: readonly { readonly finished: Finished; readonly looked: Looked }[], memory: Memory, jpeg: RoadJob['jpeg']): Promise<Look> {

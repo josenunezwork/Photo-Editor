@@ -115,6 +115,7 @@ src/
         trust/        # authority profiles, external consent, trust policy, graduation, and persistence
       askRoad/        # Ask's one road for photos: one program with photo tools, run in passes, looked at, and mended
       askSet/         # one sentence for a whole set of photos: one program, measured, what falls out named
+      crafts/         # small building blocks for Ask that won their trial: the look of an edited example, a pause for an engine that is away
       askLook/        # a close look at a finished Ask picture, and what "Done" rests on
       programBox/     # the program box's contract and kit, the only part of src/ that desktop/ reads besides the bridge contract; reaches nothing impure
       askFace/        # Ask as one place: what a person says, sees, pays and answers, and what the work behind it owes them

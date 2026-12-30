@@ -72,6 +72,13 @@ it('asks a busy engine again, for a look and for a picture, and pays once', asyn
   expect([end.looks[0]!.doubts, busy, memory.paid.pictures, memory.paid.usd]).toEqual([[], { ask: 3, paint: 2 }, 1, 0.06]);
 });
 
+it('lets an engine be that stays away, and still hands the result over', async () => {
+  const { mine } = job({ writes: [js(HAND.replace("savePicture(done, 'new.png')", "for (const n of [1, 2, 3, 4]) savePicture(done, `new-${n}.png`)"))] }), ask = vi.fn(() => Promise.reject(new NotSent('busy', 1)));
+  mine.ports = { ask, cutout: vi.fn(), paint: vi.fn() } as never;
+  const end = await takeRoad(mine), asked = ask.mock.calls.length;
+  expect([end.outcome.answer?.say, end.looks[0]!.doubts, asked <= 16]).toEqual(['The hand is gone.', null, true]);
+});
+
 it('finds without eyes that a photo came back much smaller', async () => {
   const { mine } = job({ writes: [js(HAND.replace('savePicture(done,', 'savePicture(resize(done, {width: 40}),')), js(HAND)] }), end = await takeRoad(mine);
   expect(promptOf(mine, 1)).toContain("the photo's own size");
