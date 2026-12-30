@@ -236,6 +236,12 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
   };
   const withBought = (print: string, ports: ToolPorts): ToolPorts => { const all = outlines.get(print) ?? []; outlines.set(print, all); return { ...ports, bought: boughtIn(all) }; };
 
+  const mine = new Set<Step>();
+  /** A program stops at the first step that is refused. Its writer hears of the others at once: each would cost one more program. */
+  const withOthers = (error: ProgramBoxError): ProgramBoxError => {
+    const others = [...mine].filter(({ said, state }) => state === 'refused' && said !== '' && !error.detail.includes(said.slice(0, 60)));
+    return others.length ? new ProgramBoxError(error.code, `${error.detail}\nIt would have stopped here, too, so go another way for all of them at once:\n${others.map(({ said }) => `- ${said}`).join('\n')}`, error.line, error.printed) : error;
+  };
   for (let pass = 1; ; pass += 1) {
     const noted = new Map<string, Real>();
     let gave: 'nothing' | 'drawing' | 'cut-out' = 'nothing', isOpen = false;
@@ -264,10 +270,11 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
         const { box: { left, top }, cutOff, foot, pixels } = before.made.thing;
         return { header: { left, top, width: pixels.width, height: pixels.height, foot, cutOff, step: key }, data: bytesOf(pixels) };
       }
+      if (before) mine.add(before);
       const free = tool === 'imagine' && !before && !job.isLast && 'file' in of ? freeFirst(wish, program, job.memory, of.file) : null;
       if (free !== null) return { header: { refused: free } };
       const step: Step = before ?? { key, tool, words, ...(tool === 'clear' ? { takes: kept.map((one) => one!.print) } : {}), of: main.said, from: [...new Set([main, ...others, ...kept].flatMap((one) => one!.from))], at: box, state: 'noted', made: null, said: '', usd: 0, ms: 0 };
-      steps.set(key, step);
+      steps.set(key, step); mine.add(step);
       if (!before) onStep?.(step);
       noted.set(key, { step, photo: main.pixels, print: main.print, others: others.map((one) => one!.said), run: (ports) => (tool === 'cutOut'
         ? job.cutOut({ photo: main.pixels, words, box: box! }, ports, signal)
@@ -279,7 +286,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
     let outcome: ProgramBoxOutcome | null = null, failure: ProgramBoxError | null = null;
     try { outcome = await job.run(program, { now, seed: 1, answer }); } catch (error) { if (!(error instanceof ProgramBoxError) || error.code !== 'program') throw error; failure = error; }
     signal.throwIfAborted();
-    if (gave === 'nothing') { if (failure) throw failure; return outcome!; }
+    if (gave === 'nothing') { if (failure) throw withOthers(failure); return outcome!; }
     // What is free comes first: what a program does with a real outline may be something else.
     const free = [...noted.values()].filter(({ step }) => step.tool !== 'imagine'), todo = free.length ? free : [...noted.values()];
     if (failure && !free.length && !standsBy) throw new NotDrawnYet(failure);
