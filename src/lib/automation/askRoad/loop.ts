@@ -152,6 +152,8 @@ export async function takeLoop(job: LoopJob): Promise<LoopEnd> {
     const failed = (said: string, text: string): Promise<void> => save(withKept(withStep(work, { kind: 'work', text, went: 'failed', said, goals: now, spent: spent() }), keptOf(memory)));
     /** What was taken away or cut out in an earlier step is not worked on a second time: that would take what stays. */
     const guarded = (tools: ProgramBoxTools): ProgramBoxTools => (isLaying ? { ...tools, answer: (asked, ...more) => (asked.tool === 'clear' || (asked.tool === 'cutOut' && 'file' in asked.of && things.some(({ name }) => 'file' in asked.of && asked.of.file === name)) ? Promise.resolve({ header: { refused: ALREADY } }) : tools.answer(asked, ...more)) } : tools);
+    // What could not be taken away stays, and the rest is made on the photo. Without a clean cut there is no rest.
+    const canGoOn = saved.length > 0 || ends.length > 0 || (!isLast && now.every((n) => goals[n]!.work === 'away'));
     let end: RoadEnd;
     try {
       end = await takeRoad({
@@ -161,15 +163,15 @@ export async function takeLoop(job: LoopJob): Promise<LoopEnd> {
         ...(isLast ? {} : { onStands: undefined }),
       });
     } catch (error) {
-      if (signal.aborted || !(error instanceof ProgramBoxError || error instanceof WriterError || error instanceof NoAnswer) || !(saved.length || ends.length)) throw error;
+      if (signal.aborted || !(error instanceof ProgramBoxError || error instanceof WriterError || error instanceof NoAnswer) || !canGoOn) throw error;
       await failed('No program for it came to its end.', '');
       continue;
     }
     const { answer, results } = end.outcome, shown = results.filter(isShown);
     if (answer?.did !== 'done' || (!isLast && !shown.length)) {
       await failed(answer?.say.trim() || 'It gave nothing to go on from.', end.program);
-      // Nothing is saved yet, so there is nothing to go on from: what it asks or says is the answer.
-      if (!ends.length && (answer?.did === 'ask' || !saved.length)) return { ...end, record: work };
+      // What it asks, or says when there is nothing to go on from, is the answer.
+      if (!ends.length && (answer?.did === 'ask' || !canGoOn)) return { ...end, record: work };
       continue;
     }
     const doubts = end.looks.flatMap((one) => one.doubts ?? []), isUnseen = end.looks.length === 0 || end.looks.some((one) => one.doubts === null), marks: Mark[] = [...missed(end.outcome), ...doubts.filter((one) => one.isMissed).map(({ why }): Mark => ({ goal: goalFor(why, goals, isLast ? sofar : now), why, by: 'look' }))];

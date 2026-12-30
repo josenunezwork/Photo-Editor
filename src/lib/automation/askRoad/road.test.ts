@@ -140,6 +140,13 @@ it('keeps what it had when the last program only fails', async () => {
   expect([end.outcome.answer?.say, end.looks[0]!.doubts!.length]).toEqual(['The hand is gone.', 1]);
 });
 
+it('does not lose a result with a small fault to a writer who cannot cure it, but takes the refusal when something asked for is missing', async () => {
+  const no = js("answer({did: 'refuse', say: 'The notch cannot be smoothed.'});"), { mine } = job({ finds: [[false, true]], writes: [js(HAND), no, 'KEEP'] }), end = await takeRoad(mine);
+  expect([end.outcome.answer?.did, end.outcome.results.length, end.looks[0]!.doubts!.length]).toEqual(['done', 1, 1]);
+  const { mine: missing } = job({ finds: [[true, false]], writes: [js(HAND), no, 'KEEP'] });
+  expect((await takeRoad(missing)).outcome.answer?.did).toBe('refuse');
+});
+
 it('runs a program on when its writer says that the mistake only comes from the picture that is not drawn yet', async () => {
   const program = HAND.replace("savePicture(done, 'new.png');", "if (done.data[(30 * 80 + 35) * 4] === 200) throw new Error('nothing changed'); savePicture(done, 'new.png');");
   const { mine } = job({ writes: [js(program), 'KEEP'] }), end = await takeRoad(mine);

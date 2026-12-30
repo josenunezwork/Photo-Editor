@@ -225,6 +225,8 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
     return bestOf();
   }
   if (judged.some(({ ran }) => ran === end.outcome)) return bestOf();
+  // Its writer cannot cure a small fault and gives up: the result is not lost with that, and the fault is told. When something they asked for is missing the refusal counts; in a step of several the goals say what is missing (loop.ts).
+  if (standing && end.outcome.answer?.did === 'refuse' && (task.stage !== undefined || !(standing as { one: (typeof judged)[number] }).one.looks.some(({ doubts }) => doubts?.some(({ isMissed }) => isMissed)))) return bestOf();
   const plain: RoadEnd = { ...end, looks: [], memory };
   if (end.outcome.answer?.did !== 'done') return plain;
   onStands?.(plain);

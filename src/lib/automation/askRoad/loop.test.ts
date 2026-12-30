@@ -20,12 +20,12 @@ const CLEAR = [0, 0, 0, 0], WHITE = [255, 255, 255, 255], PHOTO = block(90, [150
 const shown = (name: string, { data, height, width }: Pixels): ProgramBoxOutcome => ({ printed: '', answer: { did: 'done', say: `${name} is there.`, value: null }, results: [{ kind: 'picture', name, width, height, quality: null, bytes: new Uint8Array(data) }] });
 
 /** Programs are only names here: `gives` says what each of them makes. `faults`: what whoever looks at the whole sees missing, look by look. */
-function job(gives: Record<string, ProgramBoxOutcome>, writes: string[], faults: readonly (string | null)[] = [], over: Partial<LoopJob> = {}) {
+function job(gives: Record<string, ProgramBoxOutcome>, writes: string[], faults: readonly (string | null)[] = [], over: Partial<LoopJob> = {}, goals = GOALS) {
   const pictures = new Map<string, Pixels>(), records: AskRecord[] = [], made = new Map<string, Pixels>(), ran: { readonly program: string; readonly files: readonly string[] }[] = [];
   let looks = -1;
   const write = vi.fn<LoopJob['write']>(() => { const text = writes.shift(); return text === undefined ? Promise.reject(new Error('The writer was asked once too often.')) : Promise.resolve(text === 'KEEP' ? text : `\`\`\`js\n${text}\n\`\`\``); });
   const ask = vi.fn((question: ModelAsk) => {
-    if (question.page === GOALS_PAGE) return Promise.resolve({ usd: 0, ms: 1, text: GOALS });
+    if (question.page === GOALS_PAGE) return Promise.resolve({ usd: 0, ms: 1, text: goals });
     if (question.page === WALK_PAGE) looks += 1;
     const fine = { see: 'x', ok: true }, fault = question.page === WALK_PAGE ? faults[looks] ?? null : null;
     return Promise.resolve({ usd: 0, ms: 1, text: JSON.stringify({ asked: [fault === null ? fine : { what: fault, see: fault, ok: false }], stands: [], whole: [fine], first: fine, close: Array.from({ length: Number(/(\d+) close-up/u.exec(question.words)?.[1] ?? 0) }, () => fine) }) });
@@ -69,6 +69,16 @@ describe('the loop of a wish with several steps', () => {
     const small = shown('jar.png', block(50, WHITE)), { mine } = job({ cut: CUT, lay: small }, ['cut', 'lay', 'KEEP', 'KEEP', 'KEEP']), { outcome, record } = await takeLoop(mine);
     expect(record!.end!.is).toBe('part');
     expect(outcome.answer!.say).toContain('2 of 3 steps are done. Not done: It is on plain white, 60 by 60, called jar.png. But in the finished files');
+  });
+
+  it('does the rest on the photo when something cannot be taken away, and ends there when a cut-out fails', async () => {
+    const no: ProgramBoxOutcome = { printed: '', results: [], answer: { did: 'refuse', say: 'The spoon left a crack behind.', value: null } }, goals = (work: string): string => GOALS.replace('"thing"', `"${work}"`).replace('"thing"', `"${work}"`);
+    const away = job({ no, lay: LAID }, ['no', 'KEEP', 'lay'], [], {}, goals('away')), end = await takeLoop(away.mine);
+    expect(away.ran.map(({ files }) => files)).toEqual([['a.jpg'], ['a.jpg']]);
+    expect(promptOf(away.write, 2)).toContain('This could not be done. Leave it as it is');
+    expect([end.record!.end!.is, end.outcome.answer!.say]).toEqual(['part', 'jar.png is there. 1 of 3 steps are done. Not done: The spoon left a crack behind.']);
+    const thing = job({ no }, ['no', 'KEEP']), { outcome } = await takeLoop(thing.mine);
+    expect([thing.ran.length, outcome.answer!.did]).toEqual([1, 'refuse']);
   });
 
   it('goes on after a stop without making a step twice, and begins anew when the photo is another one', async () => {

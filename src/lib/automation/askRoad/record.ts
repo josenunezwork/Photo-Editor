@@ -130,7 +130,7 @@ export const whyNot = (record: AskRecord, goal: number, id = record.now): string
 /** An end that is not whole, given as that; empty when all is true. */
 export function howFar(record: AskRecord, id = record.now): string {
   const { goals } = record, not = openGoals(record, id).flat();
-  return not.length ? `${(goals.length - not.length).toString()} of ${goals.length.toString()} steps are done. Not done: ${not.map((n) => whyNot(record, n, id).trim().replace(/[^.!?]$/u, '$&.')).join(' ')}` : '';
+  return not.length ? `${(goals.length - not.length).toString()} of ${goals.length.toString()} steps are done. Not done: ${[...new Set(not.map((n) => whyNot(record, n, id).trim().replace(/[^.!?]$/u, '$&.')))].join(' ')}` : '';
 }
 const count = ({ holds }: State, is: Holds['is']): number => holds.filter((one) => one.is === is).length;
 /** Above 0 when more holds in the first one, or as much and less is known to be wrong. */
