@@ -42,9 +42,11 @@ const asRead = (all: readonly Layer[]): Layer[] => [...all].sort((a, b) => (Math
 function layersFor(doc: Doc, wanted: string): Layer[] {
   const exact = doc.find(wanted);
   if (exact.length === 1 || !wanted.includes('*')) return [doc.one(wanted)];
-  const like = new RegExp(`^${wanted.trim().split('*').map((part) => part.replaceAll(/[.+?^${}()|[\]\\]/gu, '\\$&')).join('.*')}$`, 'iu'), found = doc.all().filter(({ name, path }) => like.test(name.trim()) || like.test(path));
+  // A star stands for a part of a name, and in a path for a part between two strokes.
+  const isPath = wanted.includes('/'), like = new RegExp(`^${wanted.trim().split('*').map((part) => part.replaceAll(/[.+?^${}()|[\]\\]/gu, '\\$&')).join(isPath ? '[^/]*' : '.*')}$`, 'iu');
+  const all = doc.all().filter(({ name, path }) => like.test(isPath ? path : name.trim())), found = all.filter(({ path }) => !all.some((one) => one.inside && path.startsWith(`${one.path}/`)));
   if (!found.length) throw new Error(`No layer fits “${wanted}”. There are: ${quoted(doc.all().map(({ path }) => path))}.`);
-  // Of a group and what is in it only the inner ones take words.
+  // A group takes it for all that is in it: hidden, it hides them, and they stay as they are.
   return asRead(found);
 }
 
@@ -117,7 +119,7 @@ export class LayerSet implements PromiseLike<LayerSetMade> {
       return { ok: !faults.length, names: [], faults, said };
     }
     const wishes = this.wishes(given, values), open = given.again(), all = pathed(open), shown: Layer[] = [];
-    const { depth, mode } = given.file, needs = wishes.find(({ kind }) => kind !== 'hide' && kind !== 'show');
+    const { depth, mode } = given.file, needs = wishes.some(({ kind, value }) => value !== '' && kind !== 'hide' && kind !== 'show');
     if ((depth !== 8 || mode !== 3) && (needs || sizes.length || names.some((name) => !LAYERED.test(name)))) throw new Error(`Nothing was saved: “${this.file}” keeps its colors as ${mode === 3 ? '' : `${MODES[mode] ?? 'something else than RGB'}, `}${depth.toString()} bits each. In such a file layers can only be hidden and shown here. Save a copy from Photoshop with Image > Mode > RGB Color and 8 Bits/Channel, and use that.`);
     // Who gives a hidden layer something wants to see it.
     for (const { kind, layer } of wishes) if (kind !== 'hide' && !layer.shown) for (let up = all.get(keyOf(given, layer)) ?? null; up; up = up.parent) if (up.hidden) { up.hidden = false; shown.push(up); }

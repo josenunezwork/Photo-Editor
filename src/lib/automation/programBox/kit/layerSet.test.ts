@@ -72,6 +72,13 @@ it('names a file that was cut short, and one whose colors cannot be changed here
   await short.layers('menu.psd').set({ Badge: true });
   expect(short.folder.results[0]!.notes?.join(' ')).toContain('“menu.psd” was cut short');
   await expect(inks.layers('menu.psd').set({ Photo: 'soup.jpg' })).rejects.toThrow('“menu.psd” keeps its colors as CMYK, 8 bits each');
-  await inks.layers('menu.psd').set({ Photo: null });
+  await inks.layers('menu.psd').set({ Photo: null, Title: null });
   expect(inks.folder.results.map(({ name }) => name)).toEqual(['menu-new.psd']);
+});
+
+it('takes a star for whole groups, and leaves alone what is in them', async () => {
+  const { folder, given, layers } = box([{ name: 'Item 1', id: 8, children: [word('Item name', 9, 10, 160, 'Rice')] }, { name: 'Item 2', id: 10, children: [word('Dish', 11, 90, 160, 'Bread')] }]);
+  expect((await layers('menu.psd').set({ 'Item *': null, '*/Dish': 'Rolls' })).said).toContain('“Item 1” is hidden, “Item 2” is hidden, “Dish” says “Rolls”');
+  const hidden = splitPsd(folder.results[0]!.bytes).records.filter(({ flags }, at) => (flags & 2) !== (splitPsd(given).records[at]!.flags & 2));
+  expect(hidden).toHaveLength(2);
 });
