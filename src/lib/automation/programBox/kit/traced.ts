@@ -1,4 +1,6 @@
 /** The writer's own outline, when no finder could cut a thing out: rough points round it, and the photo's colors on both sides of the line say where its edge lies. */
+import { labelComponents } from '@/lib/pixelOps/connectedComponents';
+
 import type { CutThing } from './photoTools';
 import { checkedPicture, inRange, type Picture } from './pictures';
 
@@ -59,9 +61,17 @@ export function traced(photo: Picture, name: string, points: unknown): CutThing 
     const own = ins[nearest(tone, ins)]!, other = outs[nearest(tone, outs)]!, sure = Math.min(1, far(own, other) / APART - 0.5), byColor = Math.min(1, Math.max(0, (far(tone, other) / Math.max(1e-6, far(tone, own) + far(tone, other)) - 0.35) / 0.3));
     rough[p] = sure <= 0 ? line : byColor * sure + line * (1 - sure);
   }
+  // What hangs together with neither side of the line is a crumb of the other.
+  for (const [is, from] of [[1, 0.1], [1, 0.5], [0, 0.5]] as const) {
+    const { labels } = labelComponents(Uint8Array.from(rough, (one) => Number(Number(one >= from) === is)), width, height, 4), holds = new Set<number>();
+    for (let p = 0; p < side.length; p += 1) if (side[p] === (is ? 1 : -1)) holds.add(labels[p]!);
+    for (let p = 0; p < side.length; p += 1) if (Number(rough[p]! >= from) === is && !holds.has(labels[p]!)) rough[p] = 1 - is;
+  }
   // A single pixel is not trusted against those around it.
   const soft = sums(rough, width, height), around = (x: number, y: number, by: number): number => soft(x, y, by) / boxOf(x, y, by);
   let left0 = width, top0 = height, right0 = 0, bottom0 = 0;
+  /** Where something solid reaches the edge of the photo. */
+  const ends = new Set<string>();
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
     const p = y * width + x, from = ((y + top) * wide + x + left) * 4, own = [data[from]!, data[from + 1]!, data[from + 2]!];
     let cover = side[p]! > 0 ? 1 : 0;
@@ -71,11 +81,12 @@ export function traced(photo: Picture, name: string, points: unknown): CutThing 
     }
     if (cover <= 0.02) continue;
     pixels.set([own[0]!, own[1]!, own[2]!, cover * 255], p * 4);
+    if (cover >= 0.5) { if (x + left === 0) ends.add('left'); if (y + top === 0) ends.add('top'); if (x + left === wide - 1) ends.add('right'); if (y + top === high - 1) ends.add('bottom'); }
     left0 = Math.min(left0, x); right0 = Math.max(right0, x + 1); top0 = Math.min(top0, y); bottom0 = Math.max(bottom0, y + 1);
   }
   if (right0 <= left0) throw new Error(`${place}nothing lies inside that outline.`);
   const out = new Uint8ClampedArray((right0 - left0) * (bottom0 - top0) * 4);
   for (let y = top0; y < bottom0; y += 1) out.set(pixels.subarray((y * width + left0) * 4, (y * width + right0) * 4), (y - top0) * (right0 - left0) * 4);
-  const cutOff = [...(left + left0 <= 0 ? ['left'] : []), ...(top + top0 <= 0 ? ['top'] : []), ...(left + right0 >= wide ? ['right'] : []), ...(top + bottom0 >= high ? ['bottom'] : [])];
+  const cutOff = ['left', 'top', 'right', 'bottom'].filter((one) => ends.has(one));
   return { width: right0 - left0, height: bottom0 - top0, left: left + left0 + (atX || 0), top: top + top0 + (atY || 0), data: out, name: name.trim().slice(0, 60), foot: top + bottom0 + (atY || 0), cutOff };
 }
