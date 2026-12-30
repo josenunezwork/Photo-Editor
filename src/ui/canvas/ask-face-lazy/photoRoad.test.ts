@@ -418,6 +418,17 @@ it('of many files, too, what is said of photos is looked at again: the card says
   } finally { for (const name of nine) delete photos[name]; }
 });
 
+it('looks at many files side by side, as many at once as whoever looks takes', async () => {
+  const many = Array.from({ length: 20 }, (_, at) => `${at.toString()}.jpg`), at = async (asks: number): Promise<number> => {
+    let now = 0, most = 0;
+    Object.assign(fake, { can: { ask: true, paint: true, say: '', asks }, says: ["answer({say: 'A flame burns in 1.jpg.', value: ['1.jpg']});"], eyes: async ({ words }: ModelAsk) => { now += 1; most = Math.max(most, now); await new Promise((go) => { setTimeout(go, 20); }); now -= 1; return { usd: 0, ms: 1, text: JSON.stringify({ photos: Array.from({ length: (words.match(/^\d+\. /gmu) ?? []).length }, () => ({ see: 'No flame.', right: 'not named', ok: true })) }) }; } });
+    events.length = 0; await begun(many.map(file)); await until('done');
+    return most;
+  };
+  for (const name of many) photos[name] = photos['a.jpg']!;
+  try { expect([await at(2), await at(3)]).toEqual([2, 3]); } finally { for (const name of many) delete photos[name]; }
+});
+
 it('of very many files says before and after Do All that only the first three were looked at', async () => {
   const many = Array.from({ length: 403 }, (_, at) => `${at.toString()}.jpg`);
   for (const name of many) photos[name] = photos['b.jpg']!;
