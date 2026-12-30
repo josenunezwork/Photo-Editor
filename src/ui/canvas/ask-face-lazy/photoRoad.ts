@@ -265,7 +265,13 @@ export async function takePhotoRoad({ agree, ask, checkStillOpen, desk, document
     wish, files: names, lists, page: photoPage(page, canPaint), photo: desk.photo, memory, cutOut, imagine, signal, look, pictures, task,
     jpeg: jpegFrom,
     // Money that is gone is told, also when its picture comes after Stop.
-    agree: async (plan) => await ready('draw') && agree(planWords(plan, isPlan)), onSpent: (usd, guessUsd) => { send({ kind: 'spent', usd, guessUsd }); },
+    agree: async (plan) => {
+      if (!await ready('draw') || !await agree(planWords(plan, isPlan))) return false;
+      // The last thing said may be about the engine.
+      const [{ tool, words } = { tool: 'imagine', words: '' }] = plan.pictures;
+      send({ kind: 'saying', words: tool === 'cutOut' ? COPY.cuts(words) : COPY.draws1 });
+      return true;
+    }, onSpent: (usd, guessUsd) => { send({ kind: 'spent', usd, guessUsd }); },
     onStep, onStage: (step) => { if (!signal.aborted) live.step(step); },
     ports: {
       ...ports, cutout: async (part, stop) => { if (!await ready('cut')) throw new NoAnswer('The cut-out model is not on this Mac.'); return ports.cutout(part, stop); },

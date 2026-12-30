@@ -101,7 +101,7 @@ it('through the person\'s own Antigravity: says so before and on the card, names
 
 it('offers to turn the engine on before a picture where Antigravity is chosen, and only then asks for the picture; without the engine none is drawn', async () => {
   const drawn = vi.fn((_: PaintAsk) => Promise.resolve({ usd: 0 })), off = { can: { ask: false, paint: false, say: '' }, engine: 'stopped', chosen: 'agy', paint: drawn };
-  setLacksHands(() => Promise.resolve({ offer: ({ draws }) => ({ words: draws ? 'draws' : 'looks', aboutUsd: 0, mostUsd: 0, gets: '', offer: { yes: 'Yes', no: 'No' } }), bring: () => { fake.engine = 'ready'; return Promise.resolve(null); } }));
+  setLacksHands(() => Promise.resolve({ offer: ({ draws }) => ({ words: draws ? 'draws' : 'looks', aboutUsd: 0, mostUsd: 0, gets: '', offer: { yes: 'Yes', no: 'No' } }), bring: (_lacks, _click, onStep) => { onStep('Turning it on'); fake.engine = 'ready'; return Promise.resolve(null); } }));
   Object.assign(fake, off);
   expect(await begun([file('a.jpg')])).toContain('through your Antigravity sign-in');
   await until('plans');
@@ -112,6 +112,8 @@ it('offers to turn the engine on before a picture where Antigravity is chosen, a
   work!.agree(0);
   await until('done');
   expect(drawn.mock.calls.map(([{ by }]) => by)).toEqual(['agy']);
+  const said = of('saying').map((one) => ('words' in one ? one.words : ''));
+  expect(said.lastIndexOf('Drawing the change')).toBeGreaterThan(said.lastIndexOf('Turning it on'));
   // Not Now: no engine and no picture, asked once.
   events.length = 0; drawn.mockClear();
   Object.assign(fake, off, { says: [HAND, 'answer({say: "It cannot be done."});', 'FINE'] });
