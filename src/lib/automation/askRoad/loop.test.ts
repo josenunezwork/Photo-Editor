@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { ModelAsk, Pixels } from '@/lib/automation/askChain/types';
 import { WALK_PAGE } from '@/lib/automation/askLook/look';
+import { WriterError } from '@/lib/automation/program/writeProgram';
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 
 import { GOALS_PAGE } from './goals';
@@ -79,6 +80,13 @@ describe('the loop of a wish with several steps', () => {
     expect(ran).toEqual(['try', 'try again', 'traced(photo, 3)', 'lay']);
     expect([0, 1, 2, 3, 4, 5].map((n) => promptOf(write, n).includes('Not `traced` yet'))).toEqual([false, false, true, false, true, false]);
     expect(record!.end!.is).toBe('whole');
+  });
+
+  it('gives what is saved when the person allowed no more questions', async () => {
+    let asked = 0;
+    const { mine } = job({ cut: CUT }, [], [], { write: () => ((asked += 1) === 1 ? Promise.resolve('```js\ncut\n```') : Promise.reject(new WriterError('consent'))) }), { outcome, record } = await takeLoop(mine);
+    expect([outcome.results.map(({ name }) => name), record!.end!.is, asked]).toEqual([['jar.png'], 'part', 2]);
+    expect(outcome.answer!.say).toContain('It is on plain white, 60 by 60');
   });
 
   it('says what is missing when the end is not whole', async () => {
