@@ -9,7 +9,7 @@ import { lstat, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:
 import { tmpdir, totalmem } from 'node:os';
 import { dirname, join } from 'node:path';
 import { PART_SHAPES } from '@/lib/automation/askChain/part';
-import { ASKED_FOR, NoAnswer, PAGE_WORTH_KEEPING, type PaintAsk, type Pixels } from '@/lib/automation/askChain/types';
+import { ASKED_FOR, CHANGES_EDGE, NoAnswer, PAGE_WORTH_KEEPING, type PaintAsk, type Pixels } from '@/lib/automation/askChain/types';
 import { GENERAL_IMAGE_APPROVED_REFERENCE_LIMITS } from '@/lib/automation/generalImage/approvedReferences';
 import { asksAtOnce } from '@/lib/automation/askSet/sideBySide';
 import { paintKey, unpackedHole } from '@/lib/automation/generalImage/chainClient';
@@ -112,11 +112,11 @@ function questionIn(value: unknown): Question | string {
   if (typeof model !== 'string' || !Object.hasOwn(MODELS, model)) return 'Only the small and the large model can be asked.';
   if (typeof what !== 'string' || !(ASKED_FOR as readonly string[]).includes(what) || !isText(page, MOST_PAGE) || !isText(words, MOST_WORDS)) return 'This is no question.';
   if (pictures.length > MOST_PICTURES) return `At most ${MOST_PICTURES.toString()} pictures go with a question.`;
-  const jpegs: string[] = [];
+  const jpegs: string[] = [], edge = what === 'changes' ? CHANGES_EDGE : MOST_EDGE;
   for (const one of pictures as unknown[]) {
     const bytes = isRecord(one) && typeof one.jpeg === 'string' ? Buffer.from(one.jpeg, 'base64') : null, size = bytes && readGeminiJpegGeometry(bytes);
     if (!bytes || !size) return 'A picture cannot be read.';
-    if (Math.max(size.width, size.height) > MOST_EDGE) return `A picture of ${size.width.toString()}x${size.height.toString()} is too large: at most ${MOST_EDGE.toString()} on the long edge.`;
+    if (Math.max(size.width, size.height) > edge) return `A picture of ${size.width.toString()}x${size.height.toString()} is too large: at most ${edge.toString()} on the long edge.`;
     jpegs.push(bytes.toString('base64'));
   }
   return { model: MODELS[model]!, page, words, jpegs };
