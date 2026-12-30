@@ -60,6 +60,16 @@ it('colors a thing in its photo without a rim of the old color, and leaves the g
   expect([near(pixel(alone, 60, 60), [125, 140, 90], 14), pixel(alone, 2, 2)[3]]).toEqual([true, 0]);
 });
 
+it('takes the old color out of the light around a thing on an even ground, and leaves a grained ground and other things alone', () => {
+  const clay: Rgb = [190, 90, 60], wall: Rgb = [230, 226, 218], isThing = (x: number, y: number): boolean => Math.hypot(x - 150, y - 150) < 40, thing = painted(80, 80, (x, y) => [...clay, isThing(x + 110, y + 110) ? 1 : 0], { left: 110, top: 110 });
+  // The clay shines faintly on the wall close to it, and another clay thing stands farther right.
+  const scene = (grain: number): Picture => painted(300, 300, (x, y) => { const glow = Math.max(0, 1 - (Math.hypot(x - 150, y - 150) - 40) / 14) * 0.12, g = x % 6 < 3 ? grain : -grain; return isThing(x, y) || x > 200 && y > 170 ? [...clay, 1] : [...wall.map((one, n) => one * (1 - glow) + clay[n]! * glow + (n === 0 ? g : n === 2 ? -g : 0)) as unknown as Rgb, 1]; });
+  const even = scene(0), wood = scene(14), shine = ([r, , b]: number[]): number => r! - b! - 12, green = kit().recolor(even, thing, '#6b7f4e'), onWood = kit().recolor(wood, thing, '#6b7f4e');
+  expect(shine(pixel(even, 150, 193))).toBeGreaterThan(8);
+  expect(shine(pixel(green, 150, 193))).toBeLessThan(shine(pixel(even, 150, 193)) / 2);
+  expect([pixel(green, 220, 200), pixel(green, 5, 5), pixel(onWood, 150, 193)]).toEqual([pixel(even, 220, 200), pixel(even, 5, 5), pixel(wood, 150, 193)]);
+});
+
 it('turns by any angle about the middle, and by quarters to the pixel', () => {
   const bar = { ...box(100, 20), left: 10, top: 50 }, turned = kit().turn(bar, 45), quarter = kit().turn(bar, 90);
   expect([quarter.width, quarter.height]).toEqual([20, 100]);

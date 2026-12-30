@@ -75,6 +75,33 @@ function recolorAlone(thing: Named, color: string): Named {
   return { ...painted, left: source.left, top: source.top, ...carried(thing) };
 }
 
+/** How far the light of a thing shines on its ground, as a share of its shorter side, and how much of it is taken: a shadow is a little warm by itself. Stronger than FAINT it is no shine but another thing of that color, except right at the edge; and a ground less even than EVEN has colors of its own. */
+const SHINES = 0.7, FAINT = 0.05, EVEN = 0.012, TAKEN = 0.7, /** Of 255: a pixel of the edge that is covered less still has some of the old color. */ WHOLE = 235;
+const middleOf = (list: number[]): number => list.sort((a, b) => a - b)[list.length >> 1] ?? 0;
+/** A clay mug throws a reddish light on the table around it. Once the mug is green, that light is taken back to the color of the ground; its brightness, and so the shadow, stays. */
+function withoutShine({ data, height, width }: Named, own: Named, left: number, top: number): void {
+  const reach = Math.max(4, Math.round(Math.min(own.width, own.height) * SHINES)), room = Math.ceil(reach * 1.5), x0 = Math.max(0, left - room), y0 = Math.max(0, top - room), wide = Math.min(width, left + own.width + room) - x0, high = Math.min(height, top + own.height + room) - y0;
+  if (wide <= 0 || high <= 0) return;
+  const far = new Float32Array(wide * high).fill(Infinity), near = (p: number, q: number, by: number): void => { if (far[q]! + by < far[p]!) far[p] = far[q]! + by; };
+  for (let y = 0; y < own.height; y += 1) for (let x = 0; x < own.width; x += 1) { const u = x + left - x0, v = y + top - y0; if (own.data[(y * own.width + x) * 4 + 3]! > WHOLE && u >= 0 && v >= 0 && u < wide && v < high) far[v * wide + u] = 0; }
+  for (let p = 0; p < far.length; p += 1) { if (p % wide) near(p, p - 1, 1); if (p >= wide) { near(p, p - wide, 1); if (p % wide) near(p, p - wide - 1, 1.41); if (p % wide < wide - 1) near(p, p - wide + 1, 1.41); } }
+  for (let p = far.length - 1; p >= 0; p -= 1) { if (p % wide < wide - 1) near(p, p + 1, 1); if (p < far.length - wide) { near(p, p + wide, 1); if (p % wide) near(p, p + wide - 1, 1.41); if (p % wide < wide - 1) near(p, p + wide + 1, 1.41); } }
+  const at = (p: number): number => ((Math.floor(p / wide) + y0) * width + p % wide + x0) * 4, labAt = (p: number): Lab => { const i = at(p); return rgbToOklab(data[i]!, data[i + 1]!, data[i + 2]!); }, ring: Lab[] = [];
+  for (let p = 0; p < far.length; p += 7) if (far[p]! > reach && far[p]! <= room) { const lab = labAt(p); if (lab[0] > 0.2) ring.push(lab); }
+  if (ring.length < 40) return;
+  // The color of the ground for each part of its brightness: in a shadow both go down together.
+  const groundA = middleOf(ring.map(([l, a]) => a / l)), groundB = middleOf(ring.map(([l, , b]) => b / l)), rough = middleOf(ring.map(([l, a, b]) => Math.hypot(a - groundA * l, b - groundB * l)));
+  const [meanL, meanA, meanB] = meanOklab(own.data), toA = meanA - groundA * meanL, toB = meanB - groundB * meanL, long = Math.hypot(toA, toB);
+  if (rough > EVEN || long < FAINT) return;
+  for (let p = 0; p < far.length; p += 1) {
+    if (far[p]! === 0 || far[p]! >= reach) continue;
+    const [l, a, b] = labAt(p), much = ((a - groundA * l) * toA + (b - groundB * l) * toB) / long;
+    if (much <= 0) continue;
+    const rim = Math.max(0, 1 - far[p]! / (reach * 0.03 + 3)), most = FAINT * (1 + rim * 4), takes = much * Math.min(1, Math.max(0, 2 - much / most)) * (TAKEN + (1 - TAKEN) * rim) * Math.min(1, (1 - far[p]! / reach) / 0.6);
+    if (takes > 0.001) data.set(oklabToRgb(l, a - toA / long * takes, b - toB / long * takes), at(p));
+  }
+}
+
 function recolorOnPhoto(photo: Named, thing: Named, color: string): Named {
   const base = checkedPicture(photo), own = checkedPicture(thing);
   const fresh = recolorAlone(thing, color);
@@ -93,7 +120,9 @@ function recolorOnPhoto(photo: Named, thing: Named, color: string): Named {
       for (let c = 0; c < 3; c += 1) out[to + c] = base.data[to + c]! + cover * (fresh.data[from + c]! - own.data[from + c]!);
     }
   }
-  return { width: base.width, height: base.height, left: base.left, top: base.top, data: out, ...carried(photo) };
+  const made = { width: base.width, height: base.height, left: base.left, top: base.top, data: out };
+  withoutShine(made, own, offsetX, offsetY);
+  return { ...made, ...carried(photo) };
 }
 
 /** Gives a thing alone in a new color, or the whole photo with that thing recolored cleanly along its edge. */
