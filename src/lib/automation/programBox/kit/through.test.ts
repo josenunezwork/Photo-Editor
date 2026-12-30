@@ -31,6 +31,15 @@ describe('through', () => {
     expect(off / count).toBeLessThan(1);
   });
 
+  it('gives ground made anew in the form the grain of the photo', () => {
+    let seed = 3;
+    const next = (): number => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }, grain = (): number => (next() + next() + next() - 1.5) * 6;
+    const photo = change(fill(400, 320, '#ffffff'), (_r, _g, _b, _a, x, y) => { const by = x >= 160 && x < 240 && y >= 130 && y < 200 ? 60 : 180, n = grain(); return [by + n, by + n, by + n, 255]; }), { at, back, picture } = openForm(photo, { flat: FLAT });
+    const [l, t] = at([150, 120]) as [number, number], [r, b] = at([250, 210]) as [number, number], made = back(change(picture, (one, g, c, a, x, y) => { const n = grain(); return x > l && x < r && y > t && y < b ? [180 + n, 180 + n, 180 + n, a] : [one, g, c, a]; }));
+    const spread = (of: Picture, x0: number, y0: number): number => { let sum = 0, squares = 0; for (let y = y0; y < y0 + 50; y += 1) for (let x = x0; x < x0 + 50; x += 1) { const one = of.data[(y * 400 + x) * 4]!; sum += one; squares += one * one; } return Math.sqrt(squares / 2500 - (sum / 2500) ** 2); };
+    expect(spread(made, 175, 140) / spread(photo, 5, 5)).toBeGreaterThan(0.85);
+  });
+
   it('gives places in the form as places in the photo, and says what went wrong', async () => {
     const photo = photoOf(400, 320), form: Form = { flat: FLAT };
     const place = await through(photo, form, (_front, at) => at([200, 170])) as number[];

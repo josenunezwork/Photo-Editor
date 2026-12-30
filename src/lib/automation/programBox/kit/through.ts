@@ -34,8 +34,8 @@ function sampler({ height, width }: { readonly width: number; readonly height: n
   };
 }
 
-/** How much of the fine detail of `before` is still in `after`, 1 for all of it: a new color or light leaves it, lettering that was taken off does not. */
-function detailKept(before: Picture, after: Picture): Float32Array {
+/** How much of the fine detail of `before` is still in `after`, 1 for all of it: a new color or light leaves it, lettering that was taken off does not. `fresh`: how much of the detail in `after` is its own, and `own` how strong that detail is. */
+function detailKept(before: Picture, after: Picture): { readonly kept: Float32Array; readonly fresh: Float32Array; readonly own: Float32Array } {
   const { height, width } = before, count = width * height, light = ({ data }: Picture): Float32Array => Float32Array.from({ length: count }, (_, p) => 0.3 * data[p * 4]! + 0.59 * data[p * 4 + 1]! + 0.11 * data[p * 4 + 2]!);
   const mean = (field: Float32Array, radius: number): Float32Array => {
     let now = field;
@@ -46,8 +46,51 @@ function detailKept(before: Picture, after: Picture): Float32Array {
     }
     return now;
   };
-  const a = light(before), b = light(after), meanA = mean(a, 3), meanB = mean(b, 3), fineA = a.map((one, p) => one - meanA[p]!), fineB = b.map((one, p) => one - meanB[p]!), both = mean(fineA.map((one, p) => one * fineB[p]!), 3), own = mean(fineA.map((one) => one * one), 3);
-  return both.map((one, p) => held((one + 0.5) / (own[p]! + 0.5), 0, 1.3));
+  const a = light(before), b = light(after), meanA = mean(a, 3), meanB = mean(b, 3), fineA = a.map((one, p) => one - meanA[p]!), fineB = b.map((one, p) => one - meanB[p]!), both = mean(fineA.map((one, p) => one * fineB[p]!), 3), own = mean(fineA.map((one) => one * one), 3), made = mean(fineB.map((one) => one * one), 3);
+  return { kept: both.map((one, p) => held((one + 0.5) / (own[p]! + 0.5), 0, 1.3)), fresh: both.map((one, p) => Math.sqrt(Math.max(0, 1 - Math.max(0, one) ** 2 / (own[p]! * made[p]! + 0.01)))), own: made };
+}
+
+/** Pieces of grain, half over each other, so long; at most so many are taken, from so many places looked at. */
+const PIECE = 16, PIECES = 48, LOOKED_AT = 1500;
+/** The finest grain is made this much stronger at the most: more would be made of next to nothing. */
+const STRONGEST = 4;
+/** Ground is of the same light and color as a piece up to so many of 255, and past twice that it is something else: a letter, a print. */
+const ALIKE = 12;
+/** An edit with less than this share of the ground's own grain is meant to be smooth, and stays so; from twice that on it is ground. */
+const SMOOTH = 0.25;
+interface Grain { readonly fine: Float32Array; readonly color: readonly number[]; readonly own: number }
+/** The color in a spot after the way back, and how strong the detail is in it. */
+type Back = readonly [number, number, number, number];
+const apartIn = (one: readonly number[], other: readonly number[]): number => Math.max(Math.abs(one[0]! - other[0]!), Math.abs(one[1]! - other[1]!), Math.abs(one[2]! - other[2]!));
+
+/** What the way there and back takes from the grain, in pieces of bare and even photo around a place, as strong as it was taken, where the photo is like one of `tones`. `wayBack` gives a pixel after that way, or null where the form ends or the edit begins. */
+function lostGrain({ data, height, width }: Picture, [l, t, r, b]: readonly [number, number, number, number], tones: readonly (readonly number[])[], wayBack: (x: number, y: number) => Back | null): Grain[] {
+  const around = Math.max(PIECE * 4, r - l, b - t), x0 = Math.max(0, l - around), y0 = Math.max(0, t - around), x1 = Math.min(width, r + around) - PIECE, y1 = Math.min(height, b + around) - PIECE, step = Math.max(PIECE / 2, Math.ceil(Math.sqrt(Math.max(1, x1 - x0) * Math.max(1, y1 - y0) / LOOKED_AT)));
+  const places: { readonly x: number; readonly y: number; readonly unrest: number }[] = [];
+  for (let y = y0; y <= y1; y += step) for (let x = x0; x <= x1; x += step) {
+    let isBare = true;
+    const color = [0, 0, 0];
+    for (let v = 0; isBare && v <= PIECE; v += 4) for (let u = 0; isBare && u <= PIECE; u += 4) { const back = wayBack(x + Math.min(u, PIECE - 1), y + Math.min(v, PIECE - 1)); if (!back) isBare = false; else for (let c = 0; c < 3; c += 1) color[c]! += back[c]! / 25; }
+    if (!isBare || !tones.some((tone) => apartIn(tone, color) < ALIKE)) continue;
+    let sum = 0, squares = 0;
+    for (let v = 0; v < PIECE; v += 1) for (let u = 0; u < PIECE; u += 1) { const at = ((y + v) * width + x + u) * 4, light = 0.3 * data[at]! + 0.59 * data[at + 1]! + 0.11 * data[at + 2]!; sum += light; squares += light * light; }
+    places.push({ x, y, unrest: squares / PIECE ** 2 - (sum / PIECE ** 2) ** 2 });
+  }
+  // The calm ones count, without the very calmest, which a gloss has wiped clean: the busy ones hold print and edges.
+  places.sort((one, other) => one.unrest - other.unrest);
+  const from = Math.floor(places.length * 0.1), calm = places.slice(from, Math.max(from + 1, Math.ceil(places.length * 0.5))).filter(({ unrest }) => unrest < 3 * places[from]!.unrest + 1), found: Grain[] = [];
+  let photo = 0, there = 0, lost = 0;
+  for (const { x, y } of calm.filter((_, n) => n % Math.max(1, Math.ceil(calm.length / PIECES)) === 0)) {
+    const fine = new Float32Array(PIECE * PIECE * 3), was = new Float32Array(fine.length), now = new Float32Array(fine.length);
+    let isWhole = true, own = 0;
+    for (let p = 0; isWhole && p < PIECE * PIECE; p += 1) { const u = x + p % PIECE, v = y + Math.floor(p / PIECE), back = wayBack(u, v); if (!back) { isWhole = false; break; } own += back[3] / PIECE ** 2; for (let c = 0; c < 3; c += 1) { was[p * 3 + c] = data[(v * width + u) * 4 + c]!; now[p * 3 + c] = back[c]!; fine[p * 3 + c] = was[p * 3 + c]! - back[c]!; } }
+    if (!isWhole) continue;
+    const spread = (of: Float32Array): number => { const mean = [0, 1, 2].map((c) => of.reduce((sum, one, n) => (n % 3 === c ? sum + one : sum), 0) / PIECE ** 2); return of.reduce((sum, one, n) => sum + (one - mean[n % 3]!) ** 2, 0) / of.length; };
+    photo += spread(was); there += spread(now); lost += spread(fine);
+    found.push({ fine, own, color: [0, 1, 2].map((c) => now.reduce((sum, one, n) => (n % 3 === c ? sum + one : sum), 0) / PIECE ** 2) });
+  }
+  const stronger = lost > 0 ? Math.min(STRONGEST, Math.sqrt(Math.max(0, photo - there) / lost)) : 0;
+  return stronger > 0 ? found.map((one) => ({ ...one, fine: one.fine.map((each) => each * stronger) })) : [];
 }
 
 const isPoints = (place: Place): place is readonly (readonly number[])[] => Array.isArray(place[0]), isNothing = (place: Place | null | undefined): place is null | undefined => place === null || typeof place !== 'object' || !('length' in place);
@@ -87,9 +130,42 @@ export function openForm(photo: Picture, form: Form): Opened {
       if (is) { const x = p % width, y = (p - x) / width; isChanged[p] = 1; l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); b = Math.max(b, y); }
     }
     if (r < 0) throw new Error(`${CALL}: nothing is different in the picture that the work gave back.`);
-    const was = { ...picture, data: given }, kept = detailKept(was, { ...picture, data: now }), before = sampler(picture, given, 4), after = sampler(picture, now, 4);
+    const was = { ...picture, data: given }, { fresh, kept, own } = detailKept(was, { ...picture, data: now }), before = sampler(picture, given, 4), after = sampler(picture, now, 4);
     const rim = [...steps, 0.125, 0.375, 0.625, 0.875].flatMap((n) => [point((l + (r + 1 - l) * n) / width, t / height), point((l + (r + 1 - l) * n) / width, (b + 1) / height), point(l / width, (t + (b + 1 - t) * n) / height), point((r + 1) / width, (t + (b + 1 - t) * n) / height)]), pad = 4;
     const x0 = Math.max(0, Math.floor(Math.min(...rim.map(([x]) => x))) - pad), x1 = Math.min(of.width, Math.ceil(Math.max(...rim.map(([x]) => x))) + pad), y0 = Math.max(0, Math.floor(Math.min(...rim.map(([, y]) => y))) - pad), y1 = Math.min(of.height, Math.ceil(Math.max(...rim.map(([, y]) => y))) + pad);
+    const inForm = (x: number, y: number): number => held(Math.floor(y), 0, height - 1) * width + held(Math.floor(x), 0, width - 1);
+    // The color of a spot, over so much that its grain is no matter.
+    const toneAt = (fx: number, fy: number): number[] => { const sum = [0, 0, 0]; for (let j = -2; j <= 2; j += 2) for (let i = -2; i <= 2; i += 2) { const p = inForm(fx + i, fy + j) * 4; for (let c = 0; c < 3; c += 1) sum[c]! += now[p + c]! / 9; } return sum; };
+    const tones: number[][] = [], every = Math.max(1, Math.ceil(Math.sqrt((r + 1 - l) * (b + 1 - t) / 400)));
+    for (let y = t; y <= b; y += every) for (let x = l; x <= r; x += every) if (isChanged[y * width + x] && fresh[y * width + x]! > 0.5) { const tone = toneAt(x + 0.5, y + 0.5); if (!tones.some((one) => apartIn(one, tone) < ALIKE / 3)) tones.push(tone); }
+    const pieces = tones.length ? lostGrain(of, [x0, y0, x1, y1], tones, (x, y) => {
+      const share = shareAt(x + 0.5, y + 0.5);
+      if (!share || share[0] < 0 || share[1] < 0 || share[0] >= 1 || share[1] >= 1) return null;
+      const fx = share[0] * width, fy = share[1] * height, p = inForm(fx, fy);
+      return isChanged[p] ? null : [before(fx, fy, 0), before(fx, fy, 1), before(fx, fy, 2), own[p]!];
+    }) : [];
+    const half = PIECE / 2, columns = Math.ceil((x1 - x0) / half) + 1, laid = new Map<number, Grain>();
+    let seed = 7;
+    const next = (): number => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    /** The piece in a place of the grid: of a few drawn the one most like the ground there. */
+    const pieceIn = (column: number, row: number, tone: readonly number[]): Grain => {
+      const known = laid.get(row * columns + column);
+      if (known) return known;
+      let best = pieces[Math.floor(next() * pieces.length)]!;
+      for (let n = 0; n < 8 && apartIn(best.color, tone) > ALIKE / 2; n += 1) { const other = pieces[Math.floor(next() * pieces.length)]!; if (apartIn(other.color, tone) < apartIn(best.color, tone)) best = other; }
+      laid.set(row * columns + column, best);
+      return best;
+    };
+    /** The fine grain that ground made anew has lost on the way, for one pixel. Where it is another color than the pieces, or has no grain in the form either, there is none. */
+    const added = [0, 0, 0], addGrain = (x: number, y: number, fx: number, fy: number, share: number): void => {
+      const u = x - x0, v = y - y0, tone = toneAt(fx, fy), here = own[inForm(fx, fy)]!;
+      for (let j = 0; j < 2; j += 1) for (let i = 0; i < 2; i += 1) {
+        // Pieces half over each other, under windows whose squares sum to one, keep the strength.
+        const grain = pieceIn(Math.floor(u / half) + i, Math.floor(v / half) + j, tone), px = u % half + (i ? 0 : half), py = v % half + (j ? 0 : half);
+        const by = share * held(2 - apartIn(grain.color, tone) / ALIKE, 0, 1) * held(here / (SMOOTH * grain.own + 0.01) - 1, 0, 1) * Math.sin(Math.PI * (px + 0.5) / PIECE) * Math.sin(Math.PI * (py + 0.5) / PIECE);
+        if (by > 0) for (let c = 0; c < 3; c += 1) added[c]! += by * grain.fine[(py * PIECE + px) * 3 + c]!;
+      }
+    };
     for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) {
       const share = shareAt(x + 0.5, y + 0.5);
       if (!share || share[0] < 0 || share[1] < 0 || share[0] >= 1 || share[1] >= 1) continue;
@@ -98,8 +174,10 @@ export function openForm(photo: Picture, form: Form): Opened {
       for (let j = -1; j < 3; j += 1) for (let i = -1; i < 3; i += 1) is |= isChanged[held(iy + j, 0, height - 1) * width + held(ix + i, 0, width - 1)]!;
       if (!is) continue;
       // The detail the way there and back would lose is laid on again, as far as the edit left it in.
-      const much = kept[held(Math.floor(fy), 0, height - 1) * width + held(Math.floor(fx), 0, width - 1)]!, to = (y * of.width + x) * 4;
-      for (let c = 0; c < 3; c += 1) out.data[to + c] = after(fx, fy, c) + much * (of.data[to + c]! - before(fx, fy, c));
+      const p = inForm(fx, fy), much = kept[p]!, to = (y * of.width + x) * 4;
+      added.fill(0);
+      if (pieces.length && isChanged[p]) addGrain(x, y, fx, fy, fresh[p]!);
+      for (let c = 0; c < 3; c += 1) out.data[to + c] = after(fx, fy, c) + much * (of.data[to + c]! - before(fx, fy, c)) + added[c]!;
     }
     keptInFront(of, out, keep);
     return out;
