@@ -45,8 +45,9 @@ it('tells of a tool that only one kind of work has, and takes its program out of
   const talk = talkInWords((one) => { page = one.page; return Promise.resolve({ text: '{"tool": "forAll", "note": "gray"}\n```js\nconst a = 1;\n```', usd: 0, ms: 1 }); }), tools = [{ name: 'run', description: 'Runs.', input_schema: {} }, { name: 'forAll', description: 'Runs it over each.', input_schema: { type: 'object', properties: { program: { type: 'string' }, mends: { type: 'array' }, note: { type: 'string' } } } }];
   const { blocks } = await talk({ page: 'The desk', tools, turns: [{ by: 'desk', said: [{ is: 'words', text: 'red' }], replies: [] }], model: 'large' }, new AbortController().signal);
   expect(blocks.at(-1)).toMatchObject({ name: 'forAll', input: { note: 'gray', program: 'const a = 1;' } });
-  expect(page).toContain('{"tool": "forAll", "mends": …, "note": …} and after it `program` in a js block');
+  expect(page).toContain('{"tool": "forAll", "mends": …, "note": …} and after it, for `program`, the program in a js block');
   expect(page).not.toContain('one tool more, `run`');
+  expect(blocksIn('{"tool": "forAll", "note": "gray"}\n```program\nconst a = 1;\n```', 'n').at(-1)).toMatchObject({ input: { program: 'const a = 1;' } });
   expect(blocksIn('{"tool": "forAll", "mends": [{"old": "a = 1;\nb", "new": "{a} = 2;"}]}\n```js\nold\n```', 'n').at(-1)).toMatchObject({ input: { mends: [{ old: 'a = 1;\nb', new: '{a} = 2;' }] } });
   expect(blocksIn('{"tool": "forAll", "mends": [{"old": "a", "new": "b"}]}\n```js\nold\n```', 'n').at(-1)).not.toMatchObject({ input: { program: 'old' } });
 });
