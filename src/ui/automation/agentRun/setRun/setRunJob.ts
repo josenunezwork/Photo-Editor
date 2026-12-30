@@ -42,6 +42,8 @@ export interface SetRunView {
   readonly made: ReadonlySet<string>;
   readonly usd: number;
   readonly trouble: string | null;
+  /** All that it may cost is spent before there was anything to show: going on would ask nothing. */
+  readonly isAtLimit: boolean;
   readonly end: SetEnd | null;
 }
 export interface SetRunStart { readonly projectId: string; readonly photos: readonly SetPhoto[]; readonly leftOut: number; readonly words: string }
@@ -62,7 +64,7 @@ const orStopped = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> => new 
 
 export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>) {
   const { photos, projectId, words } = start, store = setRunStore(projectId), refs = new Map(photos.map(({ name, ref }) => [name, ref])), files = setPhotos(refs, store);
-  const useView = create<SetRunView>(() => ({ show: 'card', isUnderWay: false, replaces: null, step: '', done: 0, made: new Set(), usd: 0, trouble: null, end: null })), set = useView.setState, view = useView.getState;
+  const useView = create<SetRunView>(() => ({ show: 'card', isUnderWay: false, replaces: null, step: '', done: 0, made: new Set(), usd: 0, trouble: null, isAtLimit: false, end: null })), set = useView.setState, view = useView.getState;
   /** The same words for the same photos in the same versions. */
   const what = JSON.stringify([words, photos.map(({ name, ref: { id, revisionAtAdd, source } }) => [name, id, source.kind === 'snapshot' ? source.tileDocumentId : null, revisionAtAdd ?? null])]);
   const cuts = new Map<string, KeptCut>(), held = new Map<string, string>(), pending = new Map<string, Promise<string>>(), ms: Partial<Record<SetStep, number>> = {}, gone = new AbortController();
@@ -74,7 +76,7 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
   const remember = (): Promise<void> => saveSet({ id: projectId, words: what, at: Date.now(), usd: view().usd }).catch(() => undefined);
   const paid = (usd: number): void => { set({ usd: view().usd + usd }); if (!isDropped) void remember(); };
 
-  const withinPrice = (): void => { if (view().usd * 100 > mostCentsFor(photos.length) - 5) throw new SetError('no-program', COPY.tooMuch); };
+  const withinPrice = (): void => { if (view().usd * 100 > mostCentsFor(photos.length) - 5) throw new SetError('limit', COPY.tooMuch); };
   async function send(ask: SetAsk, key: string, tool: SetTools): Promise<string> {
     if (going >= tool.asks) await new Promise<void>((next) => { free.push(next); }); else going += 1;
     try {
@@ -136,7 +138,7 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
       if (isDropped || (view().show !== 'card' && view().show !== 'stopped')) return;
       const { signal } = stop = new AbortController(), was = view().show;
       hasNoModel = false;
-      set({ show: 'working', step: COPY.steps.start, done: 0, made: new Set(), trouble: null });
+      set({ show: 'working', step: COPY.steps.start, done: 0, made: new Set(), trouble: null, isAtLimit: false });
       try {
         const lacking = await getReady?.((step) => { if (!signal.aborted) set({ step }); }, signal).catch(() => (signal.aborted ? '' : COPY.broke)) ?? null;
         if (isDropped) return;
@@ -148,7 +150,7 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
           if (!lock) { set({ show: was, step: '', trouble: COPY.elsewhere, isUnderWay: true }); return; }
           try { await run(signal); } catch (error) {
             const trouble = hasNoModel ? COPY.noModel : signal.aborted ? null : isNoRoom(error) ? COPY.noRoom : isForAPerson(error) ? error.message : COPY.broke;
-            set({ show: 'stopped', step: '', trouble });
+            set({ show: 'stopped', step: '', trouble, isAtLimit: error instanceof SetError && error.code === 'limit' });
           }
           // Whoever makes this set next finds these answers.
           await Promise.allSettled([...pending.values()]);

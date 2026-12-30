@@ -27,7 +27,7 @@ export const SET_RUN_COPY = {
   steps: { start: 'Cutting out the products', cut: (done: number, of: number) => `Cutting out the products: ${done.toString()} of ${of.toString()}`, sorted: (fit: number) => `${countNoun(fit, 'photo')} ${fit === 1 ? 'fits' : 'fit'}. Claude is working out the look`, made: (done: number, of: number) => `Making ${done.toString()} of ${of.toString()}`, look: 'Claude is looking at every result', again: 'Mending what is not right yet' },
   stopped: 'Stopped. What is done stays, and is neither asked nor paid again.',
   elsewhere: 'Another window is making this set. When it is done, go on here: what it asked is not asked again.',
-  tooMuch: 'It took more of your Claude plan than was said here, so it was stopped.',
+  tooMuch: 'It took as much of your Claude plan as was said here before a look was found, so it was stopped. Going on will not help. Discard it, then try fewer photos.',
   noRoom: 'There is no room left on this Mac for the results. Free some space, then go on: nothing is asked twice.',
   noModel: 'The model that cuts products out is not on this Mac yet. Nothing was sent. Go on to fetch it.',
   broke: 'It could not go on.',

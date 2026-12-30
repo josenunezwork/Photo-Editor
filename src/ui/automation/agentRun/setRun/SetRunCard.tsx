@@ -19,7 +19,7 @@ const WORKING = energyView('working'), LINE = 'break-words text-[13px] leading-5
 /** Under the person's sentence: how many photos, what goes to Claude and what it costs; then how far it is. The results are on the grid. */
 export function SetRunCard({ job }: { readonly job: SetRunJob }) {
   const { looks } = askParts();
-  const { end, isUnderWay, replaces, show, step, trouble, usd } = job.useView(), project = useLibraryStore(({ projects }) => projects.find(({ id }) => id === job.projectId)?.name ?? ''), [seconds, setSeconds] = useState(0), /** Null while it is looked up: Send waits for it. */ [lacks, setLacks] = useState<Lacks | null>(null), needs = lacks && setNeeds(lacks), waits = show === 'card' || show === 'stopped';
+  const { end, isAtLimit, isUnderWay, replaces, show, step, trouble, usd } = job.useView(), project = useLibraryStore(({ projects }) => projects.find(({ id }) => id === job.projectId)?.name ?? ''), [seconds, setSeconds] = useState(0), /** Null while it is looked up: Send waits for it. */ [lacks, setLacks] = useState<Lacks | null>(null), needs = lacks && setNeeds(lacks), waits = show === 'card' || show === 'stopped';
   useEffect(() => {
     if (show !== 'working') return undefined;
     const from = Date.now(), timer = window.setInterval(() => setSeconds(Math.floor((Date.now() - from) / 1000)), 1000);
@@ -64,10 +64,10 @@ export function SetRunCard({ job }: { readonly job: SetRunJob }) {
       {show === 'ended' && end?.rows.some(({ state }) => state !== 'good') ? <p className={NOTE}>{COPY.onGrid}</p> : null}
       {said}
       <p className={NOTE}>{COPY.spent(usd)}</p>
-      {show === 'stopped' && needs ? <p data-set-run-needs="true" className={LINE}>{needs.words}</p> : null}
+      {show === 'stopped' && needs && !isAtLimit ? <p data-set-run-needs="true" className={LINE}>{needs.words}</p> : null}
       {show === 'stopped' ? <div data-ask-pill-avoid="true" className="flex flex-wrap items-center gap-2">
-        <button type="button" data-set-run-send="true" className={looks.primary} disabled={!lacks} onClick={send}>{needs?.send ?? COPY.goOn}</button>
-        {without}
+        {isAtLimit ? null : <button type="button" data-set-run-send="true" className={looks.primary} disabled={!lacks} onClick={send}>{needs?.send ?? COPY.goOn}</button>}
+        {isAtLimit ? null : without}
         <button type="button" className={looks.control} onClick={drop}>{COPY.drop}</button>
       </div> : null}
     </>}

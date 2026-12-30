@@ -25,9 +25,10 @@ const AT_ONCE: Pick<SideBySide, 'cuts' | 'asks'> = { cuts: 2, asks: 4 };
 /** Traits that follow from the shape of a product and are no mistake: a pen is never as large as a jug. */
 const BY_SHAPE: ReadonlySet<Trait> = new Set(['size', 'foot', 'shadow', 'side', 'tint']);
 
-export class SetError extends Error { constructor(readonly code: 'cancelled' | 'none-fit' | 'no-program' | 'too-busy', message: string, options?: ErrorOptions) { super(message, options); this.name = 'SetError'; } }
+export class SetError extends Error { constructor(/** `limit`: nothing more may be asked for this set; `runSet` ends with what it has as soon as it has a program. */ readonly code: 'cancelled' | 'limit' | 'none-fit' | 'no-program' | 'too-busy', message: string, options?: ErrorOptions) { super(message, options); this.name = 'SetError'; } }
 export interface SetEnd { readonly program: string; readonly three: readonly string[]; readonly rows: readonly SetRow[]; readonly before: Evenness; readonly after: Evenness; /** One sentence for the person. */ readonly say: string }
 
+const isLimit = (error: unknown): boolean => error instanceof SetError && error.code === 'limit';
 async function each<T, R>(all: readonly T[], most: number, work: (one: T, at: number) => Promise<R>): Promise<R[]> {
   const out = new Array<R>(all.length);
   let next = 0;
@@ -70,7 +71,7 @@ export async function runSet(job: SetJob, page: string, ports: SetPorts, signal:
 async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPorts, signal: AbortSignal, tell: (event: SetEvent) => void, all: UnderWay): Promise<SetEnd> {
   const goesOn = (): void => { if (all.broke) throw all.broke.by; if (signal.aborted) throw new SetError('cancelled', 'Stopped.'); };
   const { asks, cuts: cutsAtOnce } = ports.atOnce ?? AT_ONCE, inTurn = places(asks), lookTurn = places(asks);
-  const orAllEnd = async <T>(work: () => Promise<T>): Promise<T> => { goesOn(); try { return await work(); } catch (error) { if (!(error instanceof PhotoGone || error instanceof Unanswered)) all.broke ??= { by: error }; throw error; } };
+  const orAllEnd = async <T>(work: () => Promise<T>): Promise<T> => { goesOn(); try { return await work(); } catch (error) { if (!(error instanceof PhotoGone || error instanceof Unanswered || isLimit(error))) all.broke ??= { by: error }; throw error; } };
   const asking = <T>(work: () => Promise<T>): Promise<T> => inTurn(() => orAllEnd(work)), cutting = (names: readonly string[], work: (name: string) => Promise<void>): Promise<unknown> => each(names, cutsAtOnce, (name) => orAllEnd(() => work(name)));
   const known = new Map<string, PhotoFacts>(), sorted = new Map<string, Sorted>(), leave = new Map<string, string>(), owns = new Map<string, Own>();
   /** Photos that could be read at first and cannot any more: each is left alone, whatever was made of it, and the others go on. */
@@ -81,7 +82,8 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
     const all = (await Promise.all(names.filter((name) => !lost.has(name)).map(async (name) => ({ name, one: await orLost(async () => ({ got: await work(name) })) })))).flatMap(({ name, one }) => (one ? [{ name, got: one.got }] : []));
     return { there: all.map(({ name }) => name), got: all.map(({ got }) => got) };
   };
-  const orNoAnswer = async <T>(work: () => Promise<T>): Promise<T | null> => { try { return await work(); } catch (error) { if (error instanceof Unanswered) return null; throw error; } };
+  let isSpent = false;
+  const orNoAnswer = async <T>(work: () => Promise<T>): Promise<T | null> => { try { return await work(); } catch (error) { if (isLimit(error)) isSpent = true; else if (!(error instanceof Unanswered)) throw error; return null; } };
   /** An answer that nobody can read is asked for once more; the words are kind and the form is not. None at all is told as one that says nothing. */
   const asked = async <T>(ask: SetAsk, read: (text: string) => T, isNone: (said: T) => boolean): Promise<T> => {
     const text = await orNoAnswer(() => ports.ask(ask, signal)), said = read(text ?? '');
@@ -381,7 +383,7 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
     return { ...row, state: why ? 'check' : 'good', why, kept: one.kept, after: one.facts };
   });
   const inSet = rows.filter(({ state }) => state !== 'alone'), facts = (of: 'before' | 'after'): (SetFacts | null)[] => inSet.map((one) => one[of]);
-  return { program, three, rows, before: howEven(facts('before')), after: howEven(facts('after')), say: sayFor(rows) };
+  return { program, three, rows, before: howEven(facts('before')), after: howEven(facts('after')), say: `${sayFor(rows)}${isSpent ? ' The most this set may cost was reached, so not all of it was looked at.' : ''}` };
 }
 
 function sayFor(rows: readonly SetRow[]): string {

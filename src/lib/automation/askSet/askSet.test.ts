@@ -5,7 +5,7 @@ import type { Pixels } from '@/lib/automation/askChain/types';
 import { howEven, isOddSize, measureSetPhoto, standsOut, usualOf } from './measure';
 import { evenLightOf, knowPhoto, roomAround, withoutFalseHoles } from './photoFacts';
 import { oneAfterAnother, partsInOrder, sideBySide } from './sideBySide';
-import { runSet, withEdges } from './runSet';
+import { runSet, SetError, withEdges } from './runSet';
 import { shareOfThing } from './mostLost';
 import { threeThatDiffer } from './three';
 import { PhotoGone, Unanswered, type PhotoFacts, type RunOne, type SetAsk, type SetFacts, type SetPorts, type SetRow } from './types';
@@ -124,6 +124,16 @@ describe('one sentence for a whole set', () => {
     const unsure = Object.fromEntries(files.map((name) => [name, { not: 'unsure' as const, product: null }])), box = ({ for: what }: SetAsk): string | undefined => (what === 'own' ? '{"box": [1, 1, 7, 7]}' : undefined), { asked, ports } = desk({ know: unsure, ask: box });
     expect((await runSet(job, 'page', ports, on())).rows.map(({ state }) => state)).toEqual(files.map(() => 'good')); expect(asked.filter((one) => one === 'own')).toHaveLength(5);
     await expect(runSet(job, 'page', desk({ know: unsure }).ports, on())).rejects.toMatchObject({ code: 'none-fit' });
+  });
+  it('hands over what is made when nothing more may be asked, and begins nothing without a program', async () => {
+    const within = (most: number): { ports: SetPorts; count: () => number } => { let asks = 0; const { ports } = desk(), pay = (): void => { if (asks >= most) throw new SetError('limit', 'enough'); asks += 1; }; return { count: () => asks, ports: { ...ports, ask: async (...all) => { await Promise.resolve(); pay(); return ports.ask(...all); }, look: async (...all) => { await Promise.resolve(); pay(); return ports.look(...all); } } }; };
+    for (let most = 0; most < 9; most += 1) {
+      const { count, ports } = within(most), end = await runSet(job, 'page', ports, on()).catch((error: unknown) => error);
+      expect(count()).toBeLessThanOrEqual(most);
+      if (end instanceof Error) { expect(end).toMatchObject({ code: 'limit' }); expect(most).toBeLessThan(4); continue; }
+      const { rows, say } = end as Awaited<ReturnType<typeof runSet>>, isAll = rows.every(({ state }) => state === 'good');
+      expect(rows.every(({ kept, state }) => kept !== null && state !== 'alone')).toBe(true); expect(say.includes('may cost')).toBe(!isAll);
+    }
   });
   it('asks nothing more for a set once one question has failed', async () => {
     let asks = 0;
