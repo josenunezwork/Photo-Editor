@@ -56,14 +56,11 @@ export interface EvalTaskDefinition {
   readonly measures?: readonly EvalMeasure[];
   readonly followup?: EvalFollowupFixture;
   readonly photoPaths: readonly string[];
-  /** Optional local reference photos attached and disclosed to the image service (ADR 0164). */
   readonly referencePhotoPaths?: readonly string[];
   readonly prompt: string;
   readonly approvedArea: EvalApprovedArea;
-  /** Target area used to measure outside-target pixel deltas when approvedArea is "engine-finds-it". */
   readonly evaluationTargetBoxes?: readonly EvalBox[];
   readonly cropBoxes: readonly EvalCropBox[];
-  /** Native source rectangles for close inspection by the bench judge. */
   readonly preservationCrops?: readonly EvalCropBox[];
   readonly paidCallCap: number;
   readonly rubric: readonly EvalRubricCheck[];
@@ -285,7 +282,6 @@ export interface JudgeCheckVerdict {
 export interface JudgeResult {
   readonly provider?: 'codex-cli';
   readonly usageStatus?: 'subscription';
-  /** Native rectangles passed to the judge transport, in attachment-pair order. */
   readonly sentPreservationCrops?: readonly PreservationCropLocation[];
   readonly model: string;
   readonly overallPass: boolean;
@@ -362,27 +358,14 @@ export interface RecordedLayerProgramVerdict {
 export interface RecordedLayerProgramTurnCapture {
   readonly turnIndex: number;
   readonly mode: 'plan' | 'repair' | 'diff' | 'final';
-  /** The program the host applied for this turn (after any repair-ladder rewrite). */
   readonly file: string;
-  /**
-   * Plan turns only: the planner's own parsed reply, before the host rebound the turn to what it applied
-   * (`programs/<turn>.reply.json`). Absent on older captures and when the reply could not be written.
-   */
   readonly replyFile?: string;
-  /**
-   * Plan turns only: the image-service facts of the request the planner was sent, stamped when the turn was asked.
-   * Absent on older captures (the replay then infers them; see `plannerReplay.ts`).
-   */
   readonly planRequest?: RecordedPlanRequestStamp;
 }
 
-/** What a plan turn's request said about the image service: what the planner was offered, not what the task spent. */
 export interface RecordedPlanRequestStamp {
-  /** The request's `imageServicesAllowed`. */
   readonly imageServicesAllowed: boolean;
-  /** Whether the plan scene carried `generativeEditAvailable` (a worker image service was ready). */
   readonly generativeEditAvailable: boolean;
-  /** The plan context's `refusedRungs` (live refuses `source:generative` when the first plan may not generate). */
   readonly refusedRungs: readonly string[];
 }
 
@@ -444,7 +427,6 @@ export interface EvalTaskRunRecord {
   readonly modelRefusal?: Readonly<{ role: 'planner' | 'critic' | 'judge'; kind: 'transient' | 'refused' }>;
   readonly taskId: string;
   readonly runTag: string | null;
-  /** Archived pre-no-glass receipts may carry the retired "glass" category until dropped on load. */
   readonly category: EvalTaskDefinition['category'] | 'glass';
   readonly set?: EvalTaskSet;
   readonly difficulty?: EvalTaskDefinition['difficulty'];

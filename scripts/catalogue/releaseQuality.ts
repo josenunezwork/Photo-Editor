@@ -11,12 +11,10 @@ import type { PaidOutlineOutcome, PaidOutlinePhoto, PaidOutlineSummary } from '.
 
 type Asked = Readonly<{ input: string; recursive?: boolean; paidOutlineCapMicros?: number; qualityFlag?: 'ask' | 'mac' }>;
 
-/** The quality choice for one catalogue release (`quality/choose.ts`). */
 export const chooseReleaseQuality = ({ input, recursive, paidOutlineCapMicros, qualityFlag }: Asked, world?: ChoosePorts): Promise<RunQuality> =>
   chooseQuality({ input, use: PAID_CUTOUT, ...(recursive ? { recursive } : {}), ...(qualityFlag ? { qualityFlag } : {}),
     ...(paidOutlineCapMicros === undefined ? {} : { typed: { flag: '--paid-outline', limitMicros: paidOutlineCapMicros } }) }, world);
 
-/** What a dry run says: the saved answer, and that a run a person starts may send although this plan sends nothing. */
 export async function plannedReleaseQuality(options: Asked, directory: string | null = choosePorts.directory): Promise<{ readonly saved: QualityStanding['standing']; readonly limitMicros?: number; readonly mayBeSent: boolean }> {
   const saved = await readQualityStanding(directory, await folderPlace(options.input), PAID_CUTOUT);
   const mayBeSent = !options.recursive && options.qualityFlag !== 'mac' && (saved.standing === 'best' || options.paidOutlineCapMicros !== undefined && saved.standing === 'none');
@@ -24,11 +22,6 @@ export async function plannedReleaseQuality(options: Asked, directory: string | 
 }
 
 interface FinishedRow { readonly source: string; readonly status: string; readonly draft?: { readonly stage: string }; readonly prepareReasons: readonly string[]; readonly methodReasons: readonly string[] }
-/**
- * Photos of a release that nothing new is sent for. `finished`: this computer made a picture; one Prepare could not cut out
- * does not count, unless a person accepted it (`accepted`). `people`: a stage named a person, an animal or a lived-in scene,
- * or could not check for people.
- */
 export function photosThatStay(rows: readonly FinishedRow[], accepted: Iterable<string> = []): { readonly finished: ReadonlySet<string>; readonly people: ReadonlySet<string> } {
   const cutOut = (row: FinishedRow) => row.draft && (row.draft.stage !== 'prepare' || !row.prepareReasons.some(reason => reasonCodeOf(reason) === 'outline-uncertain' || reasonCodeOf(reason) === 'not-cut-out'));
   const seen = (reason: string) => /person|people|animal|lifestyle/iu.test(reason) || ['person-in-photo', 'scene-photo'].includes(reasonCodeOf(reason) ?? '');
@@ -39,10 +32,8 @@ export function photosThatStay(rows: readonly FinishedRow[], accepted: Iterable<
 const said = (photo: PaidOutlinePhoto) => photo.status === 'admitted' ? QUALITY_PROGRESS.picture : photo.status === 'outcome-unknown' && !photo.earlier ? QUALITY_PROGRESS.unanswered
   : photo.left ? QUALITY_PROGRESS.unusable : QUALITY_PROGRESS.stayed;
 
-/** The release's paid cut-outs, or with no cap only the answers already paid for. */
 export async function runReleaseOutlines(options: {
   readonly input: string; readonly out: string; readonly rows: readonly MethodRunRow[]; readonly capMicros?: number; readonly maxPhotos?: number;
-  /** The choice was read for this run, also when nothing may be sent: its own lines say what happens. */
   readonly chosen?: boolean; readonly quality?: RunQuality['sending']; readonly stay?: ReturnType<typeof photosThatStay>;
 }, stand: { readonly people?: PeopleBeforeSending; readonly send?: PaidDoorOptions['send']; readonly shared?: string | null; readonly sentPhotos?: string } = {}): Promise<PaidOutlineOutcome> {
   const { chosen, quality, stay, ...rest } = options;
@@ -63,7 +54,6 @@ export async function runReleaseOutlines(options: {
 
 type LineRow = FinishedRow & { readonly paidOutline?: true };
 
-/** Held photos that were never offered to Google, by why. The rest are in the outline's own list. */
 function notOffered(paid: PaidOutlineSummary, rows: readonly LineRow[]): Partial<Record<NotOffered, readonly string[]>> {
   const offered = new Set(paid.photos.map(photo => photo.source)), { finished, people } = photosThatStay(rows);
   const left: Record<NotOffered, string[]> = { 'has-picture': [], person: [], 'other-reason': [] };
@@ -73,7 +63,6 @@ function notOffered(paid: PaidOutlineSummary, rows: readonly LineRow[]): Partial
   return left;
 }
 
-/** The lines after a run that was allowed to send. */
 export function releaseQualityLines(paid: PaidOutlineSummary, rows: readonly LineRow[], record?: FinishedQuality): string[] {
   const because = (...reasons: string[]) => paid.photos.filter(photo => photo.reason !== undefined && reasons.includes(photo.reason) && !photo.earlier).length;
   const unanswered = paid.photos.filter(photo => photo.status === 'outcome-unknown').length;

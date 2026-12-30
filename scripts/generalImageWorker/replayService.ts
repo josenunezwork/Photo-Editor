@@ -31,9 +31,7 @@ import { type GeneralImageModelRequest } from '@/lib/automation/generalImage/typ
 export const REPLAY_ENGINE_ID = 'replay-engine';
 export const REPLAY_ENGINE_LABEL = 'Replay engine — no real generation';
 
-/** A separate, credential-free HTTP peer reuses the recorded e2e scenario; it has no provider or sandbox dispatch. */
 export function createGeneralImageReplayService(options: Readonly<{ port: number; origin: string; criticVerdict?: 'accept' | 'revise'; criticSummary?: string }>) {
-  // This fixture-only peer cannot dispatch a provider or run the sandbox.
   const pairing = createEnginePairing(() => true, Date.now, false);
   const imageCache = new ImagePacketCache();
   const tasks = new Map<string, { planner: GeneralImageModelRequest; expires: number; cancelled: boolean; wholePhotoGrant?: Readonly<{ turnId: number; expiresAt: number }> }>();
@@ -162,8 +160,6 @@ export function createGeneralImageReplayService(options: Readonly<{ port: number
         reply(200, generalImageTestTurn(turn, { kind: 'image-edit', sourceAssetId: 'source', maskAssetId: null, prompt: 'Make the photo warmer', explanation: REPLAY_ENGINE_LABEL })); return;
       }
       if (path === '/v1/edit-scope/whole-photo') {
-        // Security boundary mirrors the real worker: same-origin paired app code is the app itself; boundary is one
-        // production click-handler caller and zero planner/body/restore/retry/effect reachability. Bound to exact current turn.
         const parsed = parseGeneralImageWholePhotoGrantRequest(body);
         const task = parsed ? tasks.get(parsed.taskId) : undefined;
         if (!parsed) { reply(400, { code: 'invalid-request' }); return; }

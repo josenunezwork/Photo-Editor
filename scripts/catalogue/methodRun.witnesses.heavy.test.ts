@@ -13,7 +13,6 @@ import { type DecodedSource, decodeSource as decodeSource2 } from '../marketplac
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map(path => rm(path, { recursive: true, force: true }))); });
 
-/** One synthetic product on white with the same bottom-right shop badge on every photo. */
 function badgePhoto(x: number, rgb: readonly [number, number, number]) {
   const w = 600, h = 600, rgba = new Uint8Array(w * h * 4).fill(255);
   for (let y = 60; y < 500; y++) for (let px = x; px < x + 260; px++) rgba.set([...rgb, 255], (y * w + px) * 4);

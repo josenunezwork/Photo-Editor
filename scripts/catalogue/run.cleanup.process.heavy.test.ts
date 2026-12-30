@@ -5,12 +5,10 @@ import { promisify } from 'node:util';
 import { afterAll, expect, it } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 
-// CATALOGUE_TEST_LOAD_SCALE stretches every timeout when the machine is busy (default 1).
 const loadScale = Number(process.env.CATALOGUE_TEST_LOAD_SCALE ?? 1);
 const roots: string[] = [];
 afterAll(async () => { await Promise.all(roots.map(root => rm(root, { recursive: true, force: true }))); });
 
-/** A one-photo CPU Prepare batch (no editor child) on synthetic pixels. */
 async function batch() {
   await mkdir('.tmp', { recursive: true });
   const root = resolve(await mkdtemp('.tmp/catalogue-cleanup-'));
@@ -30,7 +28,6 @@ async function batch() {
   return root;
 }
 
-/** Runs the real Prepare CLI; `config` swaps modules through a vite alias. */
 async function prepare(root: string, config?: string) {
   const args = ['node_modules/vite-node/vite-node.mjs', ...(config ? ['--config', config] : []), 'scripts/catalogue/cli.ts',
     '--listings', join(root, 'listings.json'), '--assets', join(root, 'assets'), '--spec', join(root, 'spec.json'),
@@ -43,8 +40,6 @@ const locks = async (root: string) => readdir(join(root, 'out', '.batch-locks'))
 
 it.concurrent('names a cleanup close that never settles, exits nonzero and still releases the batch lock', async () => {
   const root = await batch();
-  // The guard's close() waits on a promise nothing resolves, as the hung release did: without a deadline the loop
-  // drains, Node exits 0 mid-cleanup and the lock stays behind.
   const stub = join(root, 'prepareMarkGuard.stub.ts'), real = resolve('scripts/catalogue/prepareMarkGuard.ts');
   await writeFile(stub, `
 import { createPrepareMarkGuard as createReal } from ${JSON.stringify(real)};
@@ -73,6 +68,5 @@ it.concurrent('a normal run closes without a deadline message and releases the l
   expect(result.code, result.stderr).toBe(0);
   expect(result.stdout).not.toContain('did not settle');
   expect(await locks(root)).toEqual([]);
-  // No deadline timer outlives its stage: a leaked 20 s timer would hold the exit past this.
   expect(performance.now() - started).toBeLessThan(18_000 * loadScale);
 }, 180_000);

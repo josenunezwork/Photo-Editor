@@ -105,7 +105,6 @@ export async function readComparableViews(
   const { schema, labels } = await readComparableViewLabels(path, new Set(sources.map(source => source.path)));
   const views = new Map<string, Label | null>(labels);
   const mixed = new Set(sources.filter(source => labels.has(source.path)).map(source => source.productGroup));
-  // An unknown view in a declared cohort cannot inherit the old SKU-wide subject target.
   for (const { path, productGroup } of sources) {
     if (productGroup && mixed.has(productGroup) && !views.has(path)) views.set(path, null);
   }

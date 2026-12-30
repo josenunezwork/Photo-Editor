@@ -357,7 +357,6 @@ describe('consistency.process.views', () => {
     const { root, input } = await fixture();
     const front = 'product-a/1.png', peer = 'product-a/2.png', side = 'product-b/1.png';
     const mapping = join(root, 'views.json'), out = join(root, 'report');
-    // Run the real measure/fix worker locally so the approval invariant does not depend on child startup time.
     const dispatch = vi.spyOn(PersistentPhotoWorker.prototype, 'request')
       .mockImplementation(work => worker(work as Parameters<typeof worker>[0]));
     try {

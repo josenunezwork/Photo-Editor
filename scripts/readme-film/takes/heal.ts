@@ -1,11 +1,9 @@
-// An old print is healed: scratches, a corner crease and dust, then its colours.
 import type { Stage } from '../stage';
 import { ASIDE, menu } from './hand';
 import type { Clip, Still, Take } from './types';
 
 type Spot = readonly [number, number];
 
-// Where the damage lies on the demo print `old-print`, in parts of its width and height. We scratched it ourselves.
 const SCRATCHES = {
   sky: [[0.086, 0.043], [0.111, 0.083], [0.134, 0.121], [0.157, 0.159], [0.179, 0.203], [0.201, 0.244], [0.222, 0.285], [0.241, 0.328], [0.262, 0.374]],
   sky2: [[0.655, 0.054], [0.68, 0.087], [0.706, 0.122], [0.733, 0.152], [0.764, 0.178], [0.794, 0.201], [0.823, 0.225], [0.853, 0.248], [0.884, 0.266]],
@@ -15,14 +13,12 @@ const SCRATCHES = {
   walk2: [[0.046, 0.9], [0.074, 0.889], [0.102, 0.884], [0.129, 0.885], [0.158, 0.89], [0.187, 0.902], [0.214, 0.913], [0.241, 0.93], [0.267, 0.958]],
   crease: [[0.868, 0.004], [0.9, 0.045], [0.935, 0.095], [0.97, 0.147], [0.997, 0.188]],
 } as const satisfies Record<string, readonly Spot[]>;
-/** What the strokes leave behind, clicked away like the dust. */
 const CRUMBS: readonly Spot[] = [[0.894, 0.85], [0.341, 0.461], [0.114, 0.072]];
 const DUST: readonly Spot[] = [[0.911, 0.055], [0.841, 0.213], [0.799, 0.158], [0.674, 0.076], [0.651, 0.219], [0.413, 0.265], [0.378, 0.205], [0.286, 0.215], [0.148, 0.175], [0.13, 0.253], [0.057, 0.302], [0.085, 0.105], [0.202, 0.456], [0.308, 0.478], [0.157, 0.84], [0.087, 0.862], [0.081, 0.938], [0.391, 0.048], [0.905, 0.344], [0.863, 0.671], [0.805, 0.729], [0.784, 0.798], [0.834, 0.918], [0.889, 0.789]];
 
 const STEPS = 24;
 const brushSize = (s: Stage) => s.role('slider', /size/i);
 
-/** One steady stroke along a scratch. */
 async function stroke(s: Stage, name: keyof typeof SCRATCHES, ms: number): Promise<void> {
   const points = await Promise.all(SCRATCHES[name].map(([x, y]) => s.photo(x, y)));
   await s.hover(points[0]!, 450);
@@ -49,7 +45,6 @@ export const takes: Record<string, Take> = {
       await s.openPhoto('old-print');
       await s.key('j');
       await s.click(s.role('button', 'Close this hint'), 0);
-      // At 48 px a stroke leaves crumbs of the scratch behind; from 64 px it heals whole.
       for (let press = 0; press < 40 && Number(await brushSize(s).getAttribute('aria-valuenow')) < 64; press += 1) await s.key(']');
       await s.idle();
       await s.hover(await s.photo(...SCRATCHES.sky[0]), 0);
@@ -63,7 +58,6 @@ export const takes: Record<string, Take> = {
       await stroke(s, 'sky2', 1000);
       await s.pause(500);
       await s.mark('sky2');
-      // The fold is wider than one stroke heals at the photo's edge.
       await stroke(s, 'crease', 800);
       await stroke(s, 'crease', 800);
       await s.pause(700);

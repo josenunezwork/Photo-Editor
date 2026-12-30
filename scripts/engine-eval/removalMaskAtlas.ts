@@ -9,7 +9,6 @@ export function maskCrop(data: Uint8Array, width: number, roi: PixelRect): Uint8
   return result;
 }
 
-/** A native binary footprint supplies the grounded mask and independently caps native writes. */
 export function removalMaskAtlas(
   atlas: PartAtlas, mark: string, native: Pick<Raster, 'width' | 'height'>,
   working: Pick<Raster, 'width' | 'height'>, support: Uint8Array, protectedPixels?: Uint8Array,
@@ -29,7 +28,6 @@ export function removalMaskAtlas(
         const j = workY * working.width + Math.floor(x * working.width / native.width);
         if (limit[i]) work[j] = 255;
         if (workProtected && protectedPixels![i]) {
-          // Area downsampling mixes a native edge pixel into both neighbouring working cells.
           const right = Math.ceil((x + 1) * working.width / native.width);
           const bottom = Math.ceil((y + 1) * working.height / native.height);
           for (let row = workY; row < bottom; row++) {

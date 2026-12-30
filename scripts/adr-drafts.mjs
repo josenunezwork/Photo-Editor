@@ -1,10 +1,3 @@
-/**
- * Numbers ADR drafts at landing. Lanes write `docs/adr/draft-<lane>.md`; two lanes that each
- * picked "the next free number" used to collide on the number and on the index row. The lander
- * runs this on the merged tree: every draft gets the next number after the highest one in the
- * directory or the index, is renamed and retitled, links to it are rewritten, and the index gains
- * a row for every numbered record that lacks one. Usage: node scripts/adr-drafts.mjs
- */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -16,7 +9,6 @@ const NUMBERED = /^(\d{4})-.+\.md$/u;
 const DRAFT = /^draft-.+\.md$/u;
 const ROW = /^\| (\d{4}) \|/u;
 
-/** The record's title without its "ADR 0188 —", "ADR draft —" or "1." numbering prefix. */
 export function adrTitle(text) {
   const heading = text.split('\n').find(line => line.startsWith('# '));
   if (!heading) return null;
@@ -36,7 +28,6 @@ export function adrSlug(title, max = 60) {
 
 const isIndexed = (index, file) => index.includes(`](${file})`) || index.includes('`' + file + '`');
 
-/** Adds a row for each numbered record the index does not name, in number order. */
 function withRows(index, rows) {
   const lines = index.split('\n');
   for (const { number, row } of rows) {
@@ -67,7 +58,6 @@ function plan(root) {
   return { index, duplicates, missing };
 }
 
-/** Regenerates the index rows: every numbered record gets a row; existing rows are kept as written. */
 export function syncAdrIndex(root) {
   const { index, duplicates, missing } = plan(root);
   if (missing.length) writeFileSync(resolve(root, INDEX), withRows(index, missing));
@@ -92,7 +82,6 @@ export function promoteAdrDrafts(root) {
     ...index.split('\n').map(line => ROW.exec(line)?.[1]),
   ].filter(Boolean).map(Number);
   let next = Math.max(0, ...used) + 1;
-  // Validate every draft before writing anything, so a refusal leaves the tree as it was.
   const promoted = drafts.map(draft => {
     const text = readFileSync(join(dir, draft), 'utf8');
     const title = adrTitle(text);

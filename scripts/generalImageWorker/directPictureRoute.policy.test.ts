@@ -1,6 +1,3 @@
-// One press of Send pays for one call. These hold it to that: nothing leaves without the person's yes for this photo and
-// these words, the most the call may cost is held back before it, and a call that failed is not made again. The provider
-// is a stand-in that records the request, so nothing is sent.
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import jpeg from 'jpeg-js';
@@ -35,7 +32,6 @@ const photo = asset('source', paint((x, y) => (inBall(x, y) ? [230, 40, 30, 255]
 const sha256 = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex');
 const digestPhoto = (value: GeneralImageAsset) => sha256(decodeGeneralImagePixels(value)!);
 
-/** What the measured call of 25 December reported, 5.45 cents. */
 const usage = { total_input_tokens: 1126, total_output_tokens: 1680, total_thought_tokens: 321, total_tokens: 3127,
   input_tokens_by_modality: [{ modality: 'image', tokens: 1120 }, { modality: 'text', tokens: 6 }], output_tokens_by_modality: [{ modality: 'image', tokens: 1680 }] };
 const picture = (shows: (x: number, y: number) => readonly number[] = room) => {
@@ -65,7 +61,6 @@ function engine(reply: () => Response | Promise<Response> = broken, wholePhoto?:
   return { agree, call, fetcher, freeSlot, heldWhenSent, ledger, request, routes };
 }
 
-/** How much of the picture shows at a place of the photo, 0 to 255. */
 function shownIn(reply: Awaited<ReturnType<ReturnType<typeof engine>['call']>>, source = photo): (x: number, y: number) => number {
   if (!('result' in reply)) throw new Error(JSON.stringify(reply));
   const { width, height } = reply.result.pixels, { left, top } = directPicturePlace(reply.result, source)!, laid = decodeGeneralImagePixels(reply.result.pixels)!;
@@ -78,7 +73,6 @@ describe('a direct picture leaves only on the person’s yes', () => {
     expect((await call()).status).toBe(409);
     expect(fetcher).not.toHaveBeenCalled();
     expect(agree()).toBe(200);
-    // It failed at the provider: that is told, and neither it nor a second request goes out on the same press.
     expect(await call()).toMatchObject({ status: 422, body: { dispatch: 'sent' } });
     expect((await call()).status).toBe(409);
     expect(fetcher).toHaveBeenCalledOnce();
@@ -109,7 +103,6 @@ describe('a direct picture leaves only on the person’s yes', () => {
 
 describe('what becomes of the reply', () => {
   const RED = [230, 40, 30, 255], WHITE = [255, 255, 255, 255];
-  /** One press for these words on this photo, answered with a picture that shows this. */
   const asked = async (said: string, shows: (x: number, y: number) => readonly number[], source = photo, mark: GeneralImageAsset | null = null) => {
     const { agree, call } = engine(() => picture(shows));
     agree({ photoSha256: digestPhoto(source), wordsSha256: sha256(said) });
@@ -142,7 +135,6 @@ describe('what becomes of the reply', () => {
     const inBlue = await asked('make the ball blue', (x, y) => (inBall(x, y) ? [30, 60, 220, 255] : room(x, y)), cutOut), blue = shownIn(inBlue, cutOut);
     expect([blue(150, 110), blue(60, 110), blue(2, 2)]).toEqual([255, 0, 0]);
     expect(inBlue).toMatchObject({ result: { measurements: { laidInBehind: 0 } } });
-    // A photo with rounded corners is no cut-out: the window may be in it already, and the corners stay as they are.
     const rounded = asset('source', paint((x, y) => (x + y < 14 ? [0, 0, 0, 0] : inBall(x, y) ? RED : room(x, y))));
     const byAWindow = await asked('put the ball by a window', (x, y) => (inBall(x + 90, y) ? RED : room(x, y)), rounded), moved = shownIn(byAWindow, rounded);
     expect([moved(150, 110), moved(60, 110), moved(2, 2)]).toEqual([255, 255, 0]);
@@ -207,7 +199,6 @@ describe('what a direct picture may cost', () => {
       const bounds = canvasTable(MODEL).twoK.flatMap(({ width, height }) => places.flatMap(place => (['whole-photo', 'marked-part'] as const).map(share =>
         geminiDirectPictureCostBound(MODEL, width, height, Buffer.byteLength(directPictureWords(said, place, share), 'utf8'))!)));
       expect(hold).toBeGreaterThanOrEqual(Math.max(...bounds));
-      // Nor much more, or the card would ask for a limit nobody needs.
       expect(hold - Math.max(...bounds)).toBeLessThan(15_000);
     }
   });

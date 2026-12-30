@@ -16,7 +16,6 @@ const loaderModule = resolve(root, 'src/lib/image/libheifWasm.ts');
 const glueModule = resolve(root, 'node_modules/libheif-js/libheif-wasm/libheif.js');
 const keepWorker = resolve(root, 'src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts');
 
-/** Value (non-type) static import and re-export specifiers, plus literal `import()` targets when `dynamic` is set. */
 function importSpecifiers(source: string, dynamic: boolean): string[] {
   const found: string[] = [];
   for (const match of source.matchAll(/^\s*(?:import|export)\s+(?!type\b)[^;'"]*?\bfrom\s*['"]([^'"]+)['"]/gm)) found.push(match[1]!);
@@ -35,10 +34,6 @@ function resolveSource(specifier: string, importer: string): string | null {
   return null;
 }
 
-/**
- * Every source file the entry reaches, and each package import with the file that makes it. With `dynamic`, literal
- * `import()` edges are followed too: that is the graph an IIFE worker build inlines into one file.
- */
 function importGraph(entry: string, dynamic: boolean): { files: Set<string>; packages: Set<string> } {
   const files = new Set<string>();
   const packages = new Set<string>();
@@ -75,7 +70,6 @@ describe('HEIC decoder worker boundary', () => {
 
   it('reaches libheif in the keep worker\'s inlined graph only through the import the worker build rewrites', () => {
     const graph = importGraph(keepWorker, true);
-    // The keep worker does decode HEIC sources (open path -> toBrowserDecodableImageFile -> import('./foreignImageDecode')).
     expect(graph.files.has(decodeModule)).toBe(true);
     expect([...graph.packages].filter(name => name.includes('libheif')))
       .toEqual(['libheif-js/libheif-wasm/libheif.js <- src/lib/image/libheifWasm.ts']);
@@ -88,7 +82,6 @@ describe('HEIC decoder worker boundary', () => {
     const iccBinary = pageAssetFileName({ names: ['icc_transform.wasm'] });
     expect(iccBinary).toBe('heic-lazy/[name]-[hash][extname]');
     expect(pageAssetFileName({ names: ['filters.wasm'] })).toBe('assets/[name]-[hash][extname]');
-    // About 2 MB of sample photos, fetched on the first press; Start's own two tiles are small and always there.
     expect(pageAssetFileName({ names: ['sample-photo-dog.jpg'] })).toBe('menu-rare-lazy/[name]-[hash][extname]');
     expect(pageAssetFileName({ names: ['sample-tile-photo.webp'] })).toBe('assets/[name]-[hash][extname]');
     const emitted = [

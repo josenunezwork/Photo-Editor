@@ -1,4 +1,3 @@
-/** Invisible provider RGB has no scene meaning; resolve straight alpha against the exact uploaded carrier before registration. */
 export function flattenProviderAlpha(candidate: Uint8Array, carrier: Uint8Array): number {
   if (candidate.length !== carrier.length || candidate.length % 4 !== 0) throw new Error('Provider carrier dimensions differ.');
   let nonOpaquePixels = 0;

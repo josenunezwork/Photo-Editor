@@ -15,18 +15,10 @@ import { GEMINI_OUTLINE_MODEL, GEMINI_OUTLINE_REVISION } from '../generalImageWo
 export interface SentMark { readonly state: 'unclear' | 'answered'; readonly at: string }
 
 export interface SentPhotos {
-  /** The last time this photo left as this kind of thing. A file that cannot be read counts as a call without a clear answer. */
   read(sha256: string): Promise<SentMark | null>;
-  /** The last time it left in any way, whole or as a crop: the last call without a clear answer, if there was one. */
   readAny(sha256: string): Promise<SentMark | null>;
-  /**
-   * Marks the photo as leaving now. `once`: only when it never left before in any way, so of two runs at the same moment at most one gets it.
-   * Returns null when it may not leave, or what takes the mark back if nothing left after all.
-   */
   leaving(sha256: string, root: string, once: boolean): Promise<(() => Promise<void>) | null>;
-  /** A clear answer came back, paid or not, and what was kept of it is in `root`. */
   answered(sha256: string, root: string): Promise<void>;
-  /** Copies a paid outline of another output folder into `root` when that has no clear answer of its own. The copy cost nothing here and says so. */
   bring(sha256: string, root: string): Promise<void>;
 }
 
@@ -63,13 +55,13 @@ export function sentPhotos(directory: string, sends: QualityUse['sends']): SentP
       const path = entry(sha256), before = await load(sha256);
       if (once) {
         try { await writeFile(path, line('unclear', root), { mode: 0o600, flag: 'wx' }); } catch (error) { if (code(error) === 'EEXIST') return null; throw error; }
-        // Looked at after the own note is written: of a whole photo and a crop at the same moment, each then sees the other.
+        // Check other kinds after writing this note so concurrent whole-photo and crop runs each see the other.
         if ((await Promise.all(others.map(kind => load(sha256, kind)))).some(Boolean)) { await unlink(path); return null; }
       } else await replace(path, line('unclear', root));
       return async () => { if (before?.text) await replace(path, before.text); else await unlink(path); };
     },
     async answered(sha256, root) {
-      // Failing to write it must not fail the photo that was just paid for: it then stays `unclear`, and is not sent again.
+      // Do not fail an already-paid-for photo if writing the answered mark fails; leaving it unclear keeps it from being sent again.
       await replace(entry(sha256), line('answered', root)).catch(() => undefined);
     },
     async bring(sha256, root) {

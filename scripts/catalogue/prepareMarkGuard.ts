@@ -23,9 +23,7 @@ import { hash } from './identity';
 import { runOrderedMethodBatch } from './methodBatch';
 import { assetPath, environmentError, message } from './storage';
 
-// Bound into the render fingerprint of every row prepared from a cleaned source.
 export const PREPARE_MARK_CLEAN_REVISION = 'prepare-mark-clean-v3';
-// The mark boxes are the ink bounds; the padding takes in the antialiased edge.
 const MARK_MASK_PADDING_PX = 2;
 
 export interface PrepareMarkFinding {
@@ -36,29 +34,20 @@ export interface PrepareMarkFinding {
 }
 
 export interface CleanSourceResult {
-  /** The cleaned PNG, or null when the source is used as it is. */
   readonly bytes: Uint8Array | null;
   readonly cleanedSha256: string | null;
   readonly toneInput?: 'original';
-  /** The finding that decides the row: the removal record, or the blocking reason the row stays held. */
   readonly finding: PrepareMarkFinding | null;
   readonly findings: readonly PrepareMarkFinding[];
-  /** Pixels the clean may have written, kept in memory for proof and never written to a receipt. */
   readonly grownMask?: Uint8Array;
 }
 
 const NOTHING_TO_CLEAN: CleanSourceResult = { bytes: null, cleanedSha256: null, finding: null, findings: [] };
 
-/**
- * A resume reuses the learned set and each "nothing to clean" answer only under the same revision, set of source
- * hashes and source hash. The code digest moves whenever mark learning or detection is declared to behave
- * differently (both are covered files); bump the prefix for a change to this file's own decisions.
- */
 export const PREPARE_MARK_GUARD_CACHE_REVISION = `prepare-mark-guard-cache-v1:${PREPARE_MARK_CLEAN_REVISION}:${LOOK_RUN_ALL_FORMATS_CODE_DIGEST}`;
 
 const NOTHING_TO_CLEAN_RECORD = '{"finding":null,"findings":[]}\n';
 
-/** Resume storage for the guard; a missing or unreadable entry is a miss, never an error. */
 export interface PrepareMarkGuardCache {
   read(name: string): Promise<string | null>;
   write(name: string, text: string): Promise<void>;
@@ -88,7 +77,6 @@ function boxInsidePadded(inner: BrandMarkBox, outer: BrandMarkBox): boolean {
 type TemplatePixelCheck = { readonly ok: true; readonly changedPixels: number }
   | { readonly ok: false; readonly detail: string };
 
-// Template validation proves the ink; this independent check protects nearby product detail at native resolution.
 function verifyTemplateFallbackPixels(photo: BrandMarkRaster, mark: ValidatedLocalMethodMark, mask: Uint8Array): TemplatePixelCheck {
   const { width, height, rgba } = photo;
   const { cleanedRgba, box, ink, fillRgb } = mark;
@@ -123,25 +111,21 @@ function verifyTemplateFallbackPixels(photo: BrandMarkRaster, mark: ValidatedLoc
   return { ok: true, changedPixels: indices.length };
 }
 
-/** Counts of the template fallback, summed by the guard across in-process and worker cleans. */
 export interface PrepareMarkFallbackTally {
   reached: number;
   applied: number;
   readonly refusals: Record<string, number>;
 }
 
-/** One clean handed to a worker process: the source bytes and the set's learned marks (null below three photos). */
 export interface CleanSourceJob {
   readonly bytes: Uint8Array;
   readonly marks: BrandMarkSet | null;
 }
 
-/** A worker's answer: the result and its fallback counts, or a request that the coordinator clean it (browser decode). */
 export type CleanSourceOutcome =
   | { readonly result: CleanSourceResult; readonly tally: PrepareMarkFallbackTally }
   | { readonly needsBrowserDecode: true };
 
-/** Runs a clean somewhere else; null means it could not (the guard then cleans in-process). */
 export type CleanSourceOffload = (job: CleanSourceJob) => Promise<CleanSourceOutcome | null>;
 
 function emptyTally(): PrepareMarkFallbackTally { return { reached: 0, applied: 0, refusals: {} }; }
@@ -158,7 +142,6 @@ function detect(photo: BrandMarkRaster, marks: BrandMarkSet | null) {
   const overlay = analysis ? analysis.overlayText : detectOverlayText(photo);
   const learned = analysis?.mark ?? null;
   const detached = marks ? proposeDetachedCornerMarks(photo) : [];
-  // A badge the product's shadow reaches is neither detached nor always a learned match; it is still a badge.
   const attached = !marks || learned || detached.length ? [] : proposeCornerGraphics(photo);
   const markEvidence = {
     ...(learned ? { learned: { box: learned.box, corner: learned.corner, templateId: learned.template } } : {}),
@@ -166,7 +149,6 @@ function detect(photo: BrandMarkRaster, marks: BrandMarkSet | null) {
     ...(attached.length ? { attached } : {}),
   };
   const boxes = [...(learned ? [learned.box] : []), ...detached.map(item => item.box), ...attached.map(item => item.box)];
-  // Kept with its raster and set so the template-fallback evidence can reuse it on the same buffer.
   const precomputed = analysis && marks ? { image: photo, markSet: marks, analysis } : null;
   return { overlay, learned, detached, boxes, markEvidence, precomputed };
 }
@@ -178,15 +160,6 @@ function findings({ overlay, boxes, markEvidence }: ReturnType<typeof detect>, e
   return found;
 }
 
-/**
- * Erases corner vendor marks only where the exclusion guard or a template with an independent neighbourhood
- * check proves they sit on plain backdrop away from the product. The cleaned raster must show no learned, detached
- * or overlay mark at all. Anything else returns the blocking findings the photo is held for.
- * Pure given the decoded photo and the learned marks, so it runs the same in the coordinator or a worker process.
- * Detection, evidence and validation all search the same photo, so they share one brand-mark photo scope (memoised
- * patches and frame labellings; nothing here writes `photo.rgba`). The cleaned copy is a different buffer and is
- * searched in its own scope.
- */
 function cleanDecodedSource(photo: BrandMarkRaster, marks: BrandMarkSet | null, tally: PrepareMarkFallbackTally): Promise<CleanSourceResult> {
   return withBrandMarkPhotoScope(photo, () => cleanDecodedSourceInScope(photo, marks, tally));
 }
@@ -194,7 +167,6 @@ function cleanDecodedSource(photo: BrandMarkRaster, marks: BrandMarkSet | null, 
 async function cleanDecodedSourceInScope(photo: BrandMarkRaster, marks: BrandMarkSet | null, tally: PrepareMarkFallbackTally): Promise<CleanSourceResult> {
   const found = detect(photo, marks);
   if (!found.boxes.length && !found.overlay) return NOTHING_TO_CLEAN;
-  // Overlay text is not a corner mark; a photo carrying it is never cleaned here.
   if (found.overlay) {
     const held = findings(found);
     return { bytes: null, cleanedSha256: null, finding: held[held.length - 1]!, findings: held };
@@ -215,7 +187,6 @@ async function cleanDecodedSourceInScope(photo: BrandMarkRaster, marks: BrandMar
       return { bytes: null, cleanedSha256: null, finding: held[0]!, findings: held };
     };
     const digest = hash(photo.rgba);
-    // Same photo buffer and set as detect's analysis (nothing here writes `photo.rgba`), so it is reused, not rerun.
     const raw = await buildLocalMethodMarkEvidence(photo, marks, digest, found.precomputed);
     if (!raw?.mark) return refuse('no-mark-evidence');
     const validated = validateLocalMethodMarkEvidence(photo, digest, raw);
@@ -284,20 +255,13 @@ export interface PrepareMarkLearnStats {
   readonly workerFallbackReason?: string;
 }
 
-/** Path-based source set for `markGuard.learn`: hashes once with bounded async I/O and decodes in worker threads. */
 export interface PrepareMarkLearnPathSources {
   readonly paths: readonly string[];
-  /** When set, each path is resolved and fenced inside `assetsRoot` via `assetPath`. */
   readonly assetsRoot?: string;
-  /** Per-file byte limit (defaults to 128 MiB, matching `sourceFor`). */
   readonly maxSourceBytes?: number;
-  /** Optional explicit worker-thread count (clamped to `[1, paths.length]`). */
   readonly workerCount?: number;
-  /** Bounded async I/O concurrency for the single hash/validation pass (defaults to 16). */
   readonly ioConcurrency?: number;
-  /** Forces in-process decode/downscale (reference path for parity checks and fallback testing). */
   readonly inline?: boolean;
-  /** Optional diagnostics callback reporting cache/worker execution counts. */
   readonly onLearnStats?: (stats: PrepareMarkLearnStats) => void;
 }
 
@@ -393,8 +357,6 @@ const BRAND_MARKS_MODULE_PATH = resolve(SRC_ROOT, 'lib/marketplace/brandMarks.ts
 
 let compiledLearnWorkerModules = null as Promise<ReadonlyMap<string, string>> | null;
 
-// Pre-transforms the decode + downscale TS closure once on the main thread so every worker_threads slot loads from
-// memory via registerHooks in ~100 ms while preserving exact file:// module URLs (for colour.wasm and turbo_decode.node).
 function getLearnWorkerModules(): Promise<ReadonlyMap<string, string>> {
   if (!compiledLearnWorkerModules) {
     compiledLearnWorkerModules = (async () => {
@@ -554,10 +516,8 @@ interface MarkLearnWorkerSlot {
   close(): Promise<void>;
 }
 
-/** Test hook: overrides how mark-learn worker slots are created (null restores real worker_threads). */
 let learnWorkerFactoryOverride = null as ((count: number) => Promise<MarkLearnWorkerSlot[] | null>) | null;
 
-/** For unit tests: inject a custom worker-slot factory (or null to restore the real worker_threads pool). */
 export function setMarkLearnWorkerFactoryForTests(
   factory: ((count: number) => Promise<MarkLearnWorkerSlot[] | null>) | null,
 ): void {
@@ -678,7 +638,6 @@ export function createPrepareMarkGuard(photoCount: number, cache?: PrepareMarkGu
   const learner = photoCount >= 3 ? createBrandMarkLearner({ maxEdge: null }) : null;
   let decoder: ReturnType<typeof startBrowserColorDecoder> | undefined;
   let marks: BrandMarkSet | null = null;
-  // Set when the learned set is keyed by its sources, so per-photo answers can be cached against it.
   let setKey: string | null = null;
   const tally = emptyTally();
   const addTally = (delta: PrepareMarkFallbackTally) => {
@@ -686,7 +645,6 @@ export function createPrepareMarkGuard(photoCount: number, cache?: PrepareMarkGu
     tally.applied += delta.applied;
     for (const [reason, count] of Object.entries(delta.refusals)) tally.refusals[reason] = (tally.refusals[reason] ?? 0) + count;
   };
-  // In-process cleans share one fallback decoder; no two photos may use it simultaneously.
   let local: Promise<unknown> = Promise.resolve();
   async function decode(bytes: Uint8Array) {
     const direct = decodeSource(bytes);
@@ -715,11 +673,6 @@ export function createPrepareMarkGuard(photoCount: number, cache?: PrepareMarkGu
   };
   return {
     stats() { return { reached: tally.reached, applied: tally.applied, refusals: { ...tally.refusals } }; },
-    /**
-     * Learns the set's corner marks. Accepts either a streaming `AsyncIterable<Uint8Array>` or a path-based
-     * `PrepareMarkLearnPathSources` descriptor (which checks the set cache first, hashes once with bounded async I/O,
-     * and decodes + downscales across a `worker_threads` pool while delivering rasters to `learner.add` in planned order).
-     */
     async learn(loadSources: PrepareMarkLearnInput, sourceSha256s?: readonly string[]) {
       if (!learner) return;
       if (!isPathSources(loadSources)) {
@@ -740,7 +693,6 @@ export function createPrepareMarkGuard(photoCount: number, cache?: PrepareMarkGu
       const ioConcurrency = Math.max(1, loadSources.ioConcurrency ?? DEFAULT_MARK_LEARN_IO_CONCURRENCY);
       for (const rawPath of loadSources.paths) refuseHeldOutPath(rawPath);
 
-      // When the caller already supplied source hashes, check the set cache before touching disk at all.
       let key = cache && sourceSha256s
         ? hash(PREPARE_MARK_GUARD_CACHE_REVISION + '\n' + [...sourceSha256s].sort().join('\n'))
         : null;
@@ -757,7 +709,6 @@ export function createPrepareMarkGuard(photoCount: number, cache?: PrepareMarkGu
         }
       }
 
-      // Single bounded async I/O pass: resolve/fence paths and, when caching without precomputed hashes, stream-hash once.
       const canonicalAssetsRoot = loadSources.assetsRoot
         ? refuseHeldOutPath(await realpath(refuseHeldOutPath(loadSources.assetsRoot)))
         : undefined;
@@ -864,16 +815,10 @@ export function createPrepareMarkGuard(photoCount: number, cache?: PrepareMarkGu
       if (!result.ok) return [{ stage: 'qc', reason: 'source-mark-check-unavailable', blocking: true, evidence: result.reason }];
       return findings(detect(result.source, marks));
     },
-    /**
-     * See cleanDecodedSource. With `offload`, the clean runs there (a slot's worker process) and only falls back to
-     * this process, serialized behind the shared decoder, when the worker cannot answer or needs the browser decoder.
-     */
     async cleanSource(bytes: Uint8Array, offload?: CleanSourceOffload): Promise<CleanSourceResult> {
       const name = setKey && cache ? `source-${hash(setKey + '\n' + hash(bytes))}.json` : null;
       if (name && await cache!.read(name).catch(() => null) === NOTHING_TO_CLEAN_RECORD) return NOTHING_TO_CLEAN;
       const answer = await cleanSourceUncached(bytes, offload);
-      // Only "nothing to clean" is kept. A held or cleaned source is checked again from the restored set, so a resume
-      // after a fix can still clean it, and a cleaned source never needs its pixels stored.
       if (name && answer.bytes === null && !answer.finding && !answer.findings.length) await cache!.write(name, NOTHING_TO_CLEAN_RECORD);
       return answer;
     },

@@ -5,7 +5,6 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/aut
 import { parseGeneralImageModelTurnResult, parseGeneralImageServiceResult, parseGeneralImageWorkerStatus } from '@/lib/automation/generalImage/protocol';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 
-/** Exercises the replay HTTP peer on its own port; saved settings and real providers are never loaded. */
 export async function runEngineSmoke(): Promise<void> {
   const origin = 'http://127.0.0.1:5173';
   const service = createGeneralImageReplayService({ port: 0, origin });

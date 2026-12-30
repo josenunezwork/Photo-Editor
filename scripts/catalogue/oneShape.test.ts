@@ -1,4 +1,3 @@
-// The promise of catalogue:one-shape: nothing invented and nothing cut is reported as fine.
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -31,7 +30,6 @@ describe('catalogue one shape', () => {
     expect(result).toMatchObject({ verdict: 'pass', reason: null });
     const { rgba } = result.image!, at = (x: number, y: number) => rgba.slice((y * 140 + x) * 4, (y * 140 + x) * 4 + 3);
     expect([...at(70, 70)]).toEqual([150, 60, 40]);
-    // Down through the join and to the edge of the canvas, away from the product.
     for (const x of [8, 70, 132]) for (let y = 118; y < 139; y++) for (let c = 0; c < 3; c++) {
       expect(Math.abs(at(x, y)[c]! - at(x, y + 1)[c]!)).toBeLessThanOrEqual(2);
       expect(Math.abs(at(x, y)[c]! - at(x, 118)[c]!)).toBeLessThanOrEqual(5);
@@ -82,7 +80,6 @@ describe('catalogue one shape', () => {
     expect(Math.abs(subjectBox!.x + subjectBox!.width / 2 - 255)).toBeLessThanOrEqual(6);
     expect(Math.abs(subjectBox!.y + subjectBox!.height / 2 - 290)).toBeLessThanOrEqual(12);
     expect(Math.abs((transform!.placedBox.left + transform!.placedBox.right) / 2 - 300)).toBeLessThanOrEqual(1);
-    // The far end of the shadow or the caption.
     const dark = Array.from({ length: 600 * 600 }, (_, i) => i).filter(i => image!.rgba[i * 4]! < 200 && i % 600 > transform!.placedBox.right + 5);
     expect(dark.length).toBeGreaterThan(20);
   });
@@ -104,7 +101,6 @@ describe('catalogue one shape', () => {
       await expect(readFile(join(out, 'images/000000.png'))).rejects.toThrow('ENOENT');
       expect((await readFile(join(out, 'images/000001.png'))).length).toBeGreaterThan(0);
       expect(await readFile(join(out, 'held/000000.png'))).toEqual(first);
-      // Other settings: the photo is made again, and the picture it had is kept.
       const before = await readFile(join(out, 'images/000001.png'));
       expect(await oneShapeCatalogue(input, out, { policy: { ...policy, margin: 0.2 }, format: 'png', concurrency: 1, continuing: { resume: true } })).toMatchObject({ pass: 1 });
       expect(await readFile(join(out, 'images/000001.png'))).not.toEqual(before);

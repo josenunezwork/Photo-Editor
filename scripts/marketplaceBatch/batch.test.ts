@@ -1,5 +1,3 @@
-// End-to-end batch tests over three generated images (white JPEG, cluttered JPEG, PNG with alpha)
-// with `--sam none`, using the real host `python3 -I` cutout child.
 import { spawn } from 'node:child_process';
 import { unlinkSync } from 'node:fs';
 import { copyFile, cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
@@ -23,7 +21,6 @@ import { runMarketplaceBatch, type BatchResult } from './pipeline';
 import { encodeMaskPng } from './segmentation';
 import { chooseMasks } from './suppliedMask';
 
-/** The fixture product's rounded box, one pixel inside its edge. */
 function productMask(width: number, height: number): Uint8Array {
   const scale = width / 320, mask = new Uint8Array(width * height);
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
@@ -39,8 +36,6 @@ let inDir = '';
 let stems: string[] = [];
 let png: BatchResult;
 let jpegRun: BatchResult;
-// Independent runs (own output dir, read-only input) start together in beforeAll and are awaited by
-// the test that reads them, so the file's wall time is the slowest chain, not the sum of the runs.
 let again: Promise<BatchResult>;
 let codec: Promise<{ triage: { rows: unknown[] }; original: BatchResult; resumed: BatchResult; out: string; first: string; inode: number }>;
 let exitCodes: Promise<number[]>;
@@ -58,8 +53,7 @@ beforeAll(async () => {
   inDir = join(root, 'in');
   await (await import('node:fs/promises')).mkdir(inDir);
   stems = await writeFixtureFolder(inDir);
-  // At most three pipeline runs at once: each spawns python cutout children with a 60 s timeout, and
-  // an unbounded fan-out starves them on a loaded machine (observed: "cutout child timed out").
+  // Cap at 3 concurrent runs: unbounded fan-out starves the 60 s Python cutout children on loaded machines.
   let active = 0; const waiting: (() => void)[] = [];
   const q = async (args: string[], deps?: Parameters<typeof runMarketplaceBatch>[1]) => {
     while (active >= 3) await new Promise<void>(resolve => waiting.push(resolve));
@@ -106,7 +100,6 @@ beforeAll(async () => {
     });
   })();
   texture = (async () => {
-    // A blocky texture with no product: the border flood and the border-difference mask both keep the frame.
     const dir = join(root, 'texture-in');
     await mkdir(dir);
     const width = 480; const height = 360; const rgba = new Uint8Array(width * height * 4);
@@ -120,7 +113,6 @@ beforeAll(async () => {
     const mask = new PNG({ width, height });
     for (let i = 0; i < width * height; i++) mask.data.fill(i % width > 100 && i % width < 380 && i > 60 * width && i < 300 * width ? 255 : 0, i * 4, i * 4 + 3).fill(255, i * 4 + 3, i * 4 + 4);
     await writeFile(join(masks, 'texture.png'), PNG.sync.write(mask));
-    // Delivered with a supplied mask first, then made again without one, into the same folder.
     const args = ['--in', dir, '--out', join(root, 'texture-out'), '--profile', 'amazon-main', '--sam', 'none'];
     const delivered = await q([...args, '--mask-dir', masks]);
     if (!delivered.report.images[0]!.outputs[0]?.path.startsWith('images/')) throw new Error('the masked run delivered no picture');
@@ -167,7 +159,6 @@ beforeAll(async () => {
       out.mockRestore(); err.mockRestore();
     }
   });
-  // The Python child is the only cutout that can be tampered with from outside, and a model's mask is what reaches it.
   const cluttered = join(root, 'cluttered');
   await mkdir(cluttered);
   await copyFile(join(inDir, 'b-cluttered.jpg'), join(cluttered, 'b-cluttered.jpg'));
@@ -181,7 +172,6 @@ beforeAll(async () => {
   const maskDir = join(root, 'supplied-mask');
   await mkdir(maskDir);
   await writeFile(join(maskDir, 'b-cluttered.png'), encodeMaskPng(productMask(960, 720), 960, 720));
-  // A picture saved under the mask's name must not be read as a mask.
   await writeFile(join(maskDir, 'c-alpha.png'), encodeRgba8Png({ width: 960, height: 720, data: clutteredProductRgba() }));
   supplied = q(['--in', inDir, '--out', join(root, 'supplied'), '--profile', 'shopify', '--format', 'png', '--mask-dir', maskDir]);
   [png, jpegRun] = await Promise.all([pngRun, jpegPromise]);
@@ -192,7 +182,6 @@ afterAll(async () => { if (root) await rm(root, { recursive: true, force: true }
 
 describe('marketplace batch over generated images (--sam none)', () => {
   it('writes every output image, report.json, report.csv and a contact sheet', async () => {
-    // The product on clutter cannot be cut out, so it is held without a picture.
     const cutStems = stems.filter(stem => stem !== 'b-cluttered');
     for (const stem of cutStems) for (const profile of ['amazon-main', 'ebay']) expect((await stat(join(root, 'png', 'images', profile, stem + '.png'))).size).toBeGreaterThan(0);
     for (const stem of cutStems) expect((await stat(join(root, 'jpeg', 'images', 'amazon-main', stem + '.jpg'))).size).toBeGreaterThan(0);
@@ -225,8 +214,6 @@ describe('marketplace batch over generated images (--sam none)', () => {
       const ranks = run.sheetOrder.map(cell => RANK[cell.verdict]);
       expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
     }
-    // Since the canvas adapts to the source size, each of these runs is uniform (PNG warns on the
-    // reduced canvas size, JPEG fails drift), so mixed ordering is pinned by the orderCells unit test.
     expect(new Set([...png.sheetOrder, ...jpegRun.sheetOrder].map(cell => cell.verdict)).size).toBeGreaterThan(1);
     expect(jpegRun.sheetOrder[0]!.verdict).toBe('held');
   });
@@ -239,7 +226,6 @@ describe('marketplace batch over generated images (--sam none)', () => {
     const rgba = new Uint8Array(picture.data), { width, height } = picture;
     const decoded = redecode(encodeOutput(rgba, width, height, 'jpeg', 90)).rgba;
     expect(() => assertEncodedFaithfully(rgba, decoded, width)).not.toThrow();
-    // A 40 px patch in the middle of the product: far too small to move the whole picture's mean.
     const spoiled = decoded.slice();
     for (let y = 0; y < 40; y++) for (let x = 0; x < 40; x++) {
       const p = ((height / 2 + y | 0) * width + (width / 2 + x | 0)) * 4;
@@ -310,10 +296,6 @@ describe('marketplace batch exit codes', () => {
   });
 });
 
-/**
- * A cutout child that changes one core (alpha = 1) foreground pixel on the way out: the product
- * pixel the checker must catch. It proxies the real python child line by line.
- */
 const CORE_EDIT_PROXY = `
 const { spawn } = require('node:child_process');
 const readline = require('node:readline');
@@ -352,7 +334,6 @@ describe('marketplace batch with supplied masks', () => {
     expect(masked.verdict, masked.reason).not.toBe('held');
     const picture = PNG.sync.read(await readFile(join(root, 'supplied', output.path)));
     const source = jpeg.decode(await readFile(join(inDir, 'b-cluttered.jpg')), { useTArray: true });
-    // The product sits in the middle of the canvas at its own size, so a whole-pixel shift lines the two up.
     const mask = productMask(960, 720), inside = [...mask.keys()].filter(i => mask[i]), columns = inside.map(i => i % 960);
     const left = columns.reduce((a, b) => Math.min(a, b)), right = columns.reduce((a, b) => Math.max(a, b)) + 1;
     const top = Math.floor(inside[0]! / 960), bottom = Math.floor(inside.at(-1)! / 960) + 1;
@@ -364,7 +345,6 @@ describe('marketplace batch with supplied masks', () => {
       }
       return most;
     };
-    // An odd remainder may fall on either side; jpeg-js and the batch decoder may round a step or two apart.
     expect(Math.min(...[0, 1].flatMap(dx => [0, 1].map(dy => worst(shiftX + dx, shiftY + dy))))).toBeLessThanOrEqual(3);
     for (const stem of ['a-white', 'c-alpha']) expect(images.find(image => image.stem === stem)!.verdict).not.toBe('pass');
     expect(verdicts!.pass + verdicts!.look + verdicts!.held).toBe(3);
@@ -415,14 +395,12 @@ describe('marketplace batch subject evidence', () => {
     for (const output of white.outputs) {
       expect(output.metrics.source).toMatchObject({ borderContact: 0, segmentation: { status: 'ok' } });
       expect(output.metrics.source!.enlargement).toBeGreaterThan(1);
-      // The ~480 px product would need ~3.6x on the full canvas; the adaptive canvas keeps it at <= 2x.
       expect(output.canvasChoice).toMatchObject({ reason: 'reduced', width: output.metrics.width, height: output.metrics.height });
       expect(output.canvasChoice!.fullScale).toBeGreaterThan(2);
       expect(output.metrics.source!.enlargement).toBeLessThanOrEqual(2);
       expect(output.verdict.rules.find(rule => rule.rule === 'enlargement')!.verdict).toBe('pass');
       expect(output.verdict.rules.find(rule => rule.rule === 'segmentation')!.verdict).toBe('pass');
     }
-    // An alpha input's frame is not a photograph edge: border contact is not applicable.
     for (const output of png.report.images.find(image => image.stem === 'c-alpha')!.outputs) expect(output.metrics.source!.borderContact).toBeNull();
   });
 });
@@ -437,7 +415,6 @@ describe('marketplace batch damage under a drawn shadow', () => {
 
 describe('marketplace batch Walmart with a shadow', () => {
   it('shadows a 2200 px Walmart canvas on the reduced grid instead of refusing it', async () => {
-    // --walmart-min 2200: the marketplace minimum binds the adaptive canvas at 2200 px.
     const run = await walmart;
     const output = run.report.images[0]!.outputs[0]!;
     expect(run.report.images[0]!.error).toBeNull();

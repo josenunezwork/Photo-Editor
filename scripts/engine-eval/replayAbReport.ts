@@ -1,16 +1,5 @@
-/**
- * Paired frozen-replay verdict: pure classification, photo clustering, sign test and report text.
- * No model call and no pixel access here; replayAb.ts supplies digests and deterministic measures.
- * Arm A is the baseline and arm B the candidate, so "improved" always means B is better than A.
- */
-
 export type ReplayAbArmName = 'A' | 'B';
 export type ReplayAbSplit = 'tune' | 'check';
-/**
- * `source` replays each recorded source as it stands (the default, comparable with older reports). `compete` runs the
- * frozen solver's proposal and layer competition with deterministic ranking, so a change to a competitor the program
- * did not name can show.
- */
 export type ReplayAbRanking = 'source' | 'compete';
 
 export interface ReplayAbRunOutcome {
@@ -18,7 +7,6 @@ export interface ReplayAbRunOutcome {
   readonly sha256: string;
   readonly width: number;
   readonly height: number;
-  /** Native result PNG inside the private output directory. */
   readonly file: string | null;
 }
 
@@ -40,9 +28,7 @@ export interface ReplayAbLayerMeasure {
 }
 
 export interface ReplayAbArmMeasures {
-  /** Mean absolute error to the planted truth inside the edit zone and its ring, in 8-bit levels; null when no truth exists. */
   readonly truthLoss: number | null;
-  /** Native pixels outside every captured matte and ring that differ from the source by more than 2 levels. */
   readonly outsideScopeChangedPx: number;
   readonly layers: readonly ReplayAbLayerMeasure[];
 }
@@ -50,26 +36,19 @@ export interface ReplayAbArmMeasures {
 export interface ReplayAbMeasures {
   readonly A: ReplayAbArmMeasures;
   readonly B: ReplayAbArmMeasures;
-  /** Removal layers on which the production draft comparator decisively prefers that arm's draft. */
   readonly signalVotes: Readonly<Record<ReplayAbArmName, number>>;
-  /** Native pixels that differ between the two arms. */
   readonly changedPixels: number;
-  /** Order-balanced 1:1 crops (A|B and B|A) in the private output directory. */
   readonly cropFiles: readonly string[];
 }
 
 export interface ReplayAbStaleness {
-  /** Landings between the capture's engine revision and arm A; null when the revision is unknown. */
   readonly ageLandings: number | null;
-  /** Captured rank picks older than the replayed program turn. */
   readonly stalePicks: number;
-  /** Fresh captured picks whose winner differs from the source the program names. */
   readonly rankDisagreements: number;
 }
 
 export interface ReplayAbItemInput {
   readonly id: string;
-  /** Source photo identity (sha256); items of one photo form one cluster. */
   readonly photo: string;
   readonly family: string;
   readonly split: ReplayAbSplit;
@@ -88,23 +67,14 @@ export interface ReplayAbClassification {
   readonly decidedBy: ReplayAbDecidedBy;
 }
 
-/** Truth loss differences below this many levels are rounding, not a result. */
 export const REPLAY_AB_TRUTH_EPSILON = 0.25;
-/** Outside-scope pixel counts closer than this are treated as equal (resampling at the ring edge). */
 export const REPLAY_AB_OUTSIDE_SLACK_PX = 16;
 
 const defects = (measures: ReplayAbArmMeasures) => measures.layers.filter(layer => layer.witnessDefect).length;
 
-/**
- * Deterministic order of the two arms on one capture. First rule that separates them wins:
- * a failed arm loses; then pixels written outside the captured scope; then planted truth loss;
- * then removal-witness defect count; then the production draft comparator. Anything else is
- * "changed, undecided": it counts as reached but as neither a win nor a loss.
- */
 export function classifyReplayAbItem(item: Pick<ReplayAbItemInput, 'arms' | 'measures'>): ReplayAbClassification {
   const { A, B } = item.arms;
   if (A.status !== 'ok' && B.status !== 'ok') return { changed: false, verdict: 'both-failed', decidedBy: 'none' };
-  // One arm delivering nothing is a loss for that arm. It stays in the denominator.
   if (B.status !== 'ok') return { changed: true, verdict: 'worse', decidedBy: B.status === 'refused' ? 'refusal' : 'error' };
   if (A.status !== 'ok') return { changed: true, verdict: 'improved', decidedBy: A.status === 'refused' ? 'refusal' : 'error' };
   if (A.digest === B.digest) return { changed: false, verdict: 'tie', decidedBy: 'byte-identical' };
@@ -127,7 +97,6 @@ export function classifyReplayAbItem(item: Pick<ReplayAbItemInput, 'arms' | 'mea
   return { changed: true, verdict: 'undecided', decidedBy: 'none' };
 }
 
-/** Exact one-sided sign test: P(X >= successes) for X ~ Binomial(trials, 1/2). */
 export function signTestOneSided(successes: number, trials: number): number {
   if (!Number.isInteger(successes) || !Number.isInteger(trials) || successes < 0 || trials < 0 || successes > trials) {
     throw new Error('Sign test needs 0 <= successes <= trials.');
@@ -146,14 +115,9 @@ export interface ReplayAbPhotoCounts {
   readonly changed: number;
   readonly improved: number;
   readonly worse: number;
-  /** Photos holding both an improved and a worse item: excluded from the sign test. */
   readonly mixed: number;
 }
 
-/**
- * One vote per source photo. Several captures of one photo are not independent evidence, so a
- * photo is improved only when it has an improved item and no worse one (and the reverse).
- */
 export function clusterReplayAbByPhoto(
   items: readonly Readonly<{ photo: string; classification: ReplayAbClassification }>[],
 ): ReplayAbPhotoCounts {
@@ -184,9 +148,7 @@ export interface ReplayAbTotals {
   readonly bothFailed: number;
   readonly stale: number;
   readonly photos: ReplayAbPhotoCounts;
-  /** One-sided p that B is better, over changed photos with a single direction. */
   readonly signTestP: number;
-  /** One-sided p that B is worse, same photos. */
   readonly signTestPWorse: number;
 }
 
@@ -212,9 +174,7 @@ export interface ReplayAbReport {
   readonly headline: string;
   readonly reach: 'reached' | 'no-evidence';
   readonly ranking: ReplayAbRanking;
-  /** Layer competitions each arm ran over all captures; present in `compete` ranking only. */
   readonly competitionsRun?: Readonly<Record<ReplayAbArmName, number>>;
-  /** Captures (both splits) whose verdict came from the draft comparator; compete ranking only, present when there are any. */
   readonly signalDecided?: number;
   readonly arms: ReplayAbReportInput['arms'];
   readonly sameRevision: boolean;
@@ -227,7 +187,6 @@ export interface ReplayAbReport {
   readonly totals: ReplayAbTotals;
   readonly splits: Readonly<Record<ReplayAbSplit, ReplayAbTotals>>;
   readonly staleDetail: Readonly<{ olderThanThreshold: number; unknownAge: number; withStalePicks: number; rankDisagreements: number }>;
-  /** Per-item rows for the tune split only. The check split is reported as totals. */
   readonly items: readonly ReplayAbItemRow[];
   readonly judgeCalls: 0;
   readonly modelCalls: 0;
@@ -285,10 +244,7 @@ export function buildReplayAbReport(input: ReplayAbReportInput): ReplayAbReport 
   };
   const competitions = (arm: ReplayAbArmName) => rows.reduce((sum, row) => sum + competitionsOf(row, arm), 0);
   const competitionsRun = ranking === 'compete' ? { A: competitions('A'), B: competitions('B') } : null;
-  // Source ranking keeps the report it had before compete ranking existed, key for key.
   const signalDecided = ranking === 'compete' ? rows.filter(row => row.classification.decidedBy === 'signals').length : 0;
-  // In compete ranking a change that no competition produced did not exercise the ranking this mode exists to test,
-  // so reach needs a changed capture that ran a competition in at least one arm; another capture's competitions do not count.
   const reached = competitionsRun
     ? rows.some(row => row.classification.changed && competitionsOf(row, 'A') + competitionsOf(row, 'B') > 0)
     : totals.changed > 0;
@@ -325,7 +281,6 @@ export function buildReplayAbReport(input: ReplayAbReportInput): ReplayAbReport 
   };
 }
 
-/** 0 = report written; 2 = `--require-reach` and no capture ran the change. */
 export function replayAbExitCode(report: ReplayAbReport, options: Readonly<{ requireReach: boolean }>): 0 | 2 {
   return options.requireReach && report.reach === 'no-evidence' ? 2 : 0;
 }

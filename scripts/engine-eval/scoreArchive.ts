@@ -36,7 +36,6 @@ export function matchesScoreTrialIdentity({ item, record }: EvalReportTrial, dry
   if (followup && record.followup?.firstResultSha256 !== followup.sha256) return false;
   const expected = normalize(followup?.resultPath ?? item.task.photoPaths[item.photoIndex]!);
   const observed = normalize(record.sourcePhoto);
-  // Historical receipts used an absolute path in the scoring checkout. The fixture digest checks its bytes.
   return observed === expected || (!isAbsolute(expected) && isAbsolute(observed) && observed.endsWith(sep + expected));
 }
 
@@ -64,10 +63,6 @@ function archivedGlassObservation(record: EvalTaskRunRecord): RubricObservation 
   };
 }
 
-/**
- * Reads archived retired-glass trial receipts solely to verify legacy `score.json` SHA-256 digests
- * before dropping those trials from every comparison and aggregate.
- */
 export async function readRetiredGlassReceipts(
   root: string, split: EvalTaskSplit, devOnly: boolean,
 ): Promise<{ readonly rubric: ReadonlyMap<string, RubricObservation>; readonly dispatchEntries: readonly DispatchEntry[] }> {

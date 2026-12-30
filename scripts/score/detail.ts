@@ -1,18 +1,4 @@
-/**
- * How well the app mends what is soft, grainy, small or saved too often. A good photo is damaged by arithmetic, opened in the
- * running app, mended the way a person would find first (words to Ask, or Image Size), kept, and compared at full size with
- * the photo as it was. No model judges, nothing leaves this computer.
- *   npx vite-node scripts/score/detail.ts -- --url http://127.0.0.1:5173/      every case, first the table, last one line of JSON
- *   … --half work | count       one half; look at the pictures of the work half only
- *   … --only <text>             cases whose photo and damage match this pattern
- *   … --say "<words>"           these words for every case instead of its first way
- *   … --out <folder>            writes a part of each case (was, damaged, now) and `cases.json`
- *   … --read <folder>           the table of an earlier run, without a browser
- *   … --patience 5              waits five times as long before a case counts as stopped, for a machine that is busy
- *   … --pages 4                 windows side by side; with 1 the times are those of a person who does one thing
- * Needs a development server (`detailPage.ts` runs in the page) and the demo photos (`GIMPSHOP_FILM_PHOTOS`).
- * Large cases are 24 megapixels: the photo is laid out again and again, mirrored, so each pixel stays as sharp as a camera's.
- */
+// npx vite-node scripts/score/detail.ts -- --url http://127.0.0.1:5173/
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -27,14 +13,12 @@ declare global { interface Window { detailScore: typeof InPage } }
 
 const option = (name: string): string | undefined => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1]; };
 const url = option('--url') ?? 'http://127.0.0.1:5173/', only = option('--only'), half = option('--half'), out = option('--out'), say = option('--say');
-/** How many times longer than usual every wait may take, for a machine that is busy with other work. */
 const patience = Number(option('--patience') ?? 1);
 const photos = process.env.GIMPSHOP_FILM_PHOTOS ?? join(homedir(), '.gimpshop-tools/film-photos');
 const began = Date.now();
 
 const idle = (page: Page, quietMs = 150) => page.evaluate(([quiet, limit]) => window.__gimpshopDriver!.idle!({ quietMs: quiet, timeoutMs: limit }).catch(() => null), [quietMs, 20_000 * patience] as const);
 
-/** Says the words and keeps what Ask drafts. Null when it was kept; otherwise what Ask said instead. */
 async function askFor(page: Page, words: string): Promise<string | null> {
   await page.locator('textarea[data-ask-composer="true"]').fill(words);
   await page.locator('[data-testid="drive-ask-send"]').click();
@@ -111,7 +95,6 @@ async function main(): Promise<void> {
       for (let next = waiting.shift(); next; next = waiting.shift()) {
         try { results.push(await runCase(page, next.one, next.index)); }
         catch (error) {
-          // A case the app did not finish counts as stopped, not as a case less.
           const answer = `not finished: ${error instanceof Error ? error.message.split('\n')[0]! : String(error)}`;
           console.error(`${String(next.index)} ${next.one.photo}, ${next.one.kind}: ${answer}`);
           results.push({ index: next.index, case: next.one, road: say ? { say } : FIRST_ROAD[next.one.kind], answer, before: NOT_READ, after: null, seconds: 0, still: 0 });

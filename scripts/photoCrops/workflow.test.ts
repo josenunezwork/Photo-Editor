@@ -6,8 +6,6 @@ import { unzipSync } from 'fflate';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { prepare, render, publish, verify, stop, type Job, type Render } from './workflow';
 import { framing, selection, hash, json, type Framing, type Selection } from './contract';
-// The tool's own source digest and page script cannot change while this file runs. Each step reads hundreds of files for
-// them again, which took most of the time here and passed the hook's limit on a busy machine: read them once.
 vi.mock('./io', async original => { const io = await original<typeof import('./io')>(); let once: Promise<string> | undefined;
   return { ...io, implementation: () => once ??= io.implementation() }; });
 vi.mock('./presentation', async original => { const page = await original<typeof import('./presentation')>(); let once: Promise<string> | undefined;
@@ -81,7 +79,6 @@ describe.sequential('checked ordinary workflow', () => {
     for (const folder of ['shop', 'masks']) await mkdir(join(root, folder));
     for (const name of ['left+mug@2x.png', 'other.png', 'unmarked.png']) await writeFile(join(root, 'shop', name), paint(300, 200, () => true));
     await writeFile(join(root, 'masks/left_mug_2x.png'), paint(300, 200, (x, y) => x >= 20 && x < 90 && y >= 60 && y < 140));
-    // Another photo's mask, although a Mac opens it as unmarked.png.
     await writeFile(join(root, 'masks/Unmarked.png'), paint(300, 200, x => x < 50));
     await writeFile(join(root, 'masks/other.png'), paint(200, 200, x => x < 50));
     const prepared = await prepare(join(root, 'shop'), [{ name: 'square', width: 100, height: 100 }], join(root, 'masked'), undefined, { maskDir: join(root, 'masks'), boxesPath: null });
@@ -89,7 +86,6 @@ describe.sequential('checked ordinary workflow', () => {
     expect(prepared.results[1]!.reason).toContain('mask-size-mismatch');
     expect(await render(join(root, 'masked'), null, join(root, 'masked-render'))).toMatchObject({ planned: 3, ready: 1 });
     const rows = (await read<Render>('masked-render/plan.json')).rows; expect(rows[0]!.crop).toEqual({ left: 0, top: 0, right: 200, bottom: 200 });
-    // The mask misses an item that the crop's new right edge slices at x = 200.
     const verdict = async () => (await read<{ photos: { verdict: string; reason: string | null }[] }>('masked-render/report.json')).photos[0]!;
     expect(await verdict()).toMatchObject({ verdict: 'pass', reason: null });
     await writeFile(join(root, 'shop/left+mug@2x.png'), paint(300, 200, (x, y) => x < 180 || x > 220 || y < 80 || y > 120));

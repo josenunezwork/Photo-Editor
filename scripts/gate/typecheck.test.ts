@@ -90,8 +90,6 @@ describe('typecheck compiler choice', () => {
   });
 });
 
-/** Run the side-by-side runner with fake compilers: each project finishes after `ms[project]` (default 10) with
- * output `out:<project>` and status 2 when it is in `fail`. Records start/finish events and what was printed. */
 async function parallelHarness(options: { fail?: string[]; ms?: Record<string, number>; env?: NodeJS.ProcessEnv } = {}) {
   const events: string[] = [];
   const printed: string[] = [];
@@ -124,9 +122,8 @@ describe('typecheck side by side', () => {
     expect(at('start tests.automation')).toBeGreaterThan(at('end app'));
     expect(at('start tests.app')).toBeGreaterThan(at('end app'));
     expect(at('start scripts')).toBeGreaterThan(at('end app'));
-    expect(at('start tests.app')).toBeLessThan(at('end tests.automation'));   // the test and script projects overlap
+    expect(at('start tests.app')).toBeLessThan(at('end tests.automation'));
     expect(at('start scripts')).toBeLessThan(at('end tests.automation'));
-    // Reported in the old order with the old log lines, whatever order they finished in.
     expect(printed.filter(line => line.startsWith('out:'))).toEqual(
       ['out:app', 'out:tests.automation', 'out:tests.app', 'out:scripts', 'out:desktop']);
     expect(printed[0]).toBe('typecheck app: tsgo -b tsconfig.app.json');

@@ -138,7 +138,6 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     expect(overageLedger.snapshot().overCapStopped).toBe(true);
     expect(overageLedger.reserve(10_000)).toEqual({ ok: false, reason: 'single-call-overage-stop' });
 
-    // Consecutive guard/alignment rejections must NOT stop the run; only spend cap or single-call overage stops it.
     const isolationLedger = new PilotSpendLedger(2_000_000);
     for (let i = 0; i < 8; i += 1) {
       isolationLedger.recordEscalationOutcome({
@@ -281,7 +280,6 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     expect(plan!.cropWidth).toBeLessThan(width);
     expect(plan!.cropHeight).toBeLessThan(height);
 
-    // Build a clean carrier matching the truth crop and verify zero exterior changes.
     const smokeCases = buildOfflineSmokeCases();
     const smokePlan = preparePilotCarrier(smokeCases[0]!, smokeCases[0]!.defectMask, 'gemini', 'gemini-nano-banana-2.1')!;
     const carrier = new Uint8Array(smokePlan.carrierWidth * smokePlan.carrierHeight * 4);
@@ -322,7 +320,6 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     const png = (width: number, height: number) => Buffer.from(encodePngBytes({ width, height, data: new Uint8Array(width * height * 4).fill(255) })).toString('base64');
     const sized = { ...base, model: 'gemini-nano-banana-3', hardMask: true as const, sourcePngBase64: png(640, 512), maskPngBase64: png(640, 512) };
     const hard = JSON.parse(buildGeminiInteractionsRequestBody(sized)) as Body;
-    // The builder does not trust its caller: both pictures are the carrier's size, at most one megapixel, priced as 1K.
     expect(() => buildGeminiInteractionsRequestBody({ ...base, model: 'gemini-nano-banana-3', hardMask: true })).toThrow('not admitted');
     expect(() => buildGeminiInteractionsRequestBody({ ...sized, maskPngBase64: png(512, 512) })).toThrow('not admitted');
     expect(() => buildGeminiInteractionsRequestBody({ ...sized, imageSize: '2K' })).toThrow('not admitted');
@@ -445,8 +442,6 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     });
     expect(JSON.stringify(nonImageReply)).not.toContain('Private text reply');
 
-    // Saved 0534 HTTP 200 no-image replies settle at reported usage (12,140 with text breakdown; 32,547 without)
-    // and keep the upper-bound quote on malformed/missing usage or when an image part was present.
     const cleanPlatePayload: SingleCallPayload = {
       provider: 'gemini',
       model: 'gemini-nano-banana-2.1',
@@ -528,7 +523,6 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     tempDirs.push(dir);
     const outDir = join(dir, 'run');
 
-    // Build deterministic textured cases with a protected touching rivet so both registration and pixel-lock are exercised.
     const makeLandmarkCase = (id: string, taskKind: 'remove' | 'replace' | 'add' | 'repair', isCleanSham = false): PilotCase => {
       const w = 256;
       const h = 256;
@@ -553,7 +547,6 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
       for (let y = 96; y < 160; y += 1) {
         for (let x = 96; x < 160; x += 1) {
           const idx = y * w + x;
-          // Protected red rivet touching the editable mask edge.
           if ((x - 156) ** 2 + (y - 128) ** 2 <= 25) {
             protectedMask[idx] = 255;
             const p = idx * 4;
@@ -652,7 +645,6 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
 
     const invokeProvider = async (_provider: 'gemini' | 'openai', _payload: SingleCallPayload): Promise<SingleCallReply> => {
       callNum += 1;
-      // Verify the 'call-reserved' line was ALREADY flushed to disk BEFORE this provider call executed!
       const rawLedger = await readFile(ledgerPath, 'utf8');
       const entries = rawLedger.trim().split('\n').map(line => JSON.parse(line) as PilotSpendLedgerEntry);
       const last = entries.at(-1)!;
@@ -662,7 +654,6 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
       reservedSeenOnDiskBeforeCall.push(last.caseId);
 
       if (callNum === 1) {
-        // Case 1: unrelated checkerboard image -> misaligned-candidate.
         const bad = new Uint8Array(512 * 512 * 4);
         for (let y = 0; y < 512; y += 1) {
           for (let x = 0; x < 512; x += 1) {
@@ -681,11 +672,9 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
         };
       }
       if (callNum === 2 || callNum === 3) {
-        // Case 2: subprocess/transport exception on initial call and its single bounded retry -> settle both and continue.
         throw new Error('simulated-subprocess-crash');
       }
       if (callNum === 4) {
-        // Case 3: corrupt JPEG bytes -> decode failure isolated to this case!
         return {
           ok: true,
           mimeType: 'image/jpeg',
@@ -696,7 +685,6 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
         };
       }
       if (callNum === 5) {
-        // Case 4: shifted (+18, -14 px) real JPEG at carrier size 1024x1024.
         return {
           ok: true,
           mimeType: 'image/jpeg',
@@ -707,7 +695,6 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
         };
       }
       if (callNum === 6) {
-        // Case 5: rescaled to unexpected 640x640 size (different from 1024x1024 carrier).
         return {
           ok: true,
           mimeType: 'image/jpeg',
@@ -717,7 +704,6 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
           reportedUsage: { input_tokens: 1180, output_tokens: 1120 },
         };
       }
-      // Case 6: cropped 12% zoom + off-center shift at 512x512.
       const cropScale = 256 / 228;
       const shiftX = (128 - 16) * cropScale - 128;
       const shiftY = (128 - 12) * cropScale - 128;
@@ -744,7 +730,6 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     ]);
     const receipt = await runPilot(options, simCases, { invokeProvider, retryBackoffMs: 0 });
 
-    // All 6 escalated cases executed despite 3 consecutive failures on cases 1-3 (with 1 bounded retry on case-2 transport error).
     expect(reservedSeenOnDiskBeforeCall).toEqual([
       'case-1-misaligned',
       'case-2-provider-throw',
@@ -800,7 +785,6 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     expect(receipt.cases[6]!.status).toBe('skipped-clean');
     expect(receipt.cases[6]!.callsMade).toBe(0);
 
-    // Verify flushed spend-ledger.jsonl on disk has reserved + settled per attempt (7 attempts with 1 retry) + 6 case outcomes = 20 lines.
     const diskLedger = (await readFile(ledgerPath, 'utf8')).trim().split('\n').map(l => JSON.parse(l) as PilotSpendLedgerEntry);
     expect(diskLedger).toHaveLength(20);
     expect(diskLedger.filter(e => e.event === 'call-reserved')).toHaveLength(7);
@@ -808,7 +792,6 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     expect(diskLedger.filter(e => e.event === 'case-outcome')).toHaveLength(6);
     expect(diskLedger.at(-1)!.cumulativeSettledMicros).toBe(receipt.spend.settledMicros);
 
-    // Verify pilot-receipt.json was also flushed to disk.
     const diskReceipt = JSON.parse(await readFile(join(outDir, PILOT_RECEIPT_FILENAME), 'utf8')) as { spend: { settledMicros: number } };
     expect(diskReceipt.spend.settledMicros).toBe(receipt.spend.settledMicros);
   });
@@ -848,7 +831,6 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
       .map(l => JSON.parse(l) as PilotSpendLedgerEntry);
     expect(overageLedger.some(e => e.event === 'call-settled' && e.settledMicros === SINGLE_CALL_ABORT_MICROS + 10)).toBe(true);
 
-    // Spend cap stop: cap $0.16 allows only 1 Gemini 1K regional reservation (~$0.146), then refuses remaining.
     const capOut = join(dir, 'cap');
     let capCalls = 0;
     const capReceipt = await runPilot(
@@ -881,7 +863,6 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     const w = 320;
     const h = 256;
 
-    // 1. Studio-white cutout-composite-blend case (subject + floor cover >90%, backdrop is flat white).
     const compTruth = new Uint8Array(w * h * 4);
     const compSource = new Uint8Array(w * h * 4);
     const compAuthorized = new Uint8Array(w * h);
@@ -906,7 +887,6 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
           compTruth[p + 1] = tg;
           compTruth[p + 2] = tb;
           compTruth[p + 3] = 255;
-          // Source has un-relit warm/bright EV shift (+0.35 EV).
           compSource[p] = Math.min(255, Math.round(tr * 1.24));
           compSource[p + 1] = Math.min(255, Math.round(tg * 1.16));
           compSource[p + 2] = Math.min(255, Math.round(tb * 1.05));
@@ -953,7 +933,6 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
       landmarks: [],
     };
 
-    // 2. surface-graphic-add case with a touching protected corner and textured metal surround.
     const sgaSource = new Uint8Array(w * h * 4);
     const sgaTruth = new Uint8Array(w * h * 4);
     const sgaAuthorized = new Uint8Array(w * h);
@@ -1012,7 +991,6 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
       landmarks: [],
     };
 
-    // 3. broken-rail-and-junction case: must be kept local (0 paid calls, incumbent untouched).
     const brokenRailCase: PilotCase = {
       ...buildOfflineSmokeCases()[3]!,
       id: 'test-vendor-04-broken-rail-and-junction',
@@ -1078,7 +1056,6 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
       { invokeProvider },
     );
 
-    // broken-rail made 0 calls; only composite + surface-graphic-add escalated.
     expect(callIdx).toBe(2);
     expect(receipt.executionCounters.escalatedCases).toBe(2);
     expect(receipt.executionCounters.localPreferredSkipped).toBe(1);
@@ -1107,7 +1084,6 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     expect(sgaRec.metrics!.paidFinalMae!).toBeLessThan(sgaRec.metrics!.localMae!);
     expect(sgaRec.rawResponseFile).toBe(join(RAW_RESPONSES_DIRNAME, `${sgaCase.id}.jpg`));
 
-    // Verify raw provider bytes were persisted verbatim on disk with matching SHA-256 digests.
     for (const item of [compRec, sgaRec]) {
       const diskBytes = await readFile(join(outDir, item.rawResponseFile!));
       expect(diskBytes.equals(sentBuffers.get(item.id)!)).toBe(true);
@@ -1148,7 +1124,6 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
       return data;
     };
 
-    // Build a simple transparent RGBA replacement graphic asset.
     const assetW = 64;
     const assetH = 32;
     const assetData = new Uint8Array(assetW * assetH * 4);
@@ -1184,7 +1159,6 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
       }
     }
 
-    // 1. Explicit-asset surface-graphic-add -> routed local via G06 at $0 (0 paid calls).
     const cleanSurface = makeStripedPlate(false, [0, 0, 0]);
     const sgaExplicit: PilotCase = {
       id: 'explicit-surface-graphic-add-0',
@@ -1208,8 +1182,6 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     expect(hasExplicitSurfaceAsset(sgaExplicit)).toBe(true);
     expect(isG07CompositeFamily(sgaExplicit)).toBe(false);
 
-    // 2. Explicit-asset mark-replace on striped substrate -> escalates ONLY clean-plate prompt,
-    //    rejects a live repainted blue plaque via truth-free selection, and pastes exact asset onto local plate.
     const pinkPlaqueSource = makeStripedPlate(true, [216, 158, 186]);
     const repaintedBluePlaque = makeStripedPlate(true, [74, 98, 128]);
     const markReplaceBadPlate: PilotCase = {
@@ -1231,7 +1203,6 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
       landmarks: [],
     };
 
-    // 3. Repair case returning a genuine clean substrate -> accepted by truth-free selection.
     const repairCase = buildOfflineSmokeCases()[3]!;
 
     const encodeCarrier = (rgba: Uint8Array, outW: number, outH: number): string => {
@@ -1261,7 +1232,6 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
       { invokeProvider, retryBackoffMs: 0 },
     );
 
-    // Explicit surface-graphic-add made 0 paid calls; mark-replace requested clean-plate only.
     expect(promptsSeen).toHaveLength(2);
     expect(promptsSeen[0]).toContain('leaving the reconstructed surface blank');
     expect(receipt.executionCounters.g06LocalProjected).toBe(2);
@@ -1288,7 +1258,6 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     tempDirs.push(dir);
     const smoke = buildOfflineSmokeCases();
 
-    // Verify error-class classification and Gemini safety envelope parsing.
     expect(classifyProviderFailure('gemini-invalid-envelope')).toEqual({ errorClass: 'invalid-envelope', retryable: true });
     expect(classifyProviderFailure('gemini-http-503')).toEqual({ errorClass: 'server-error', retryable: true });
     expect(classifyProviderFailure('gemini-http-429', false)).toEqual({ errorClass: 'rate-limit', retryable: true });
@@ -1327,8 +1296,6 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
       return Buffer.from(jpeg.encode({ width: outW, height: outH, data: Buffer.from(scaled) }, 90).data).toString('base64');
     };
 
-    // Case 1: invalid-envelope on attempt 1 -> retries once after backoff -> recovers on attempt 2.
-    // Case 2: auth error (401) -> non-retryable -> 1 call only, errorClass='auth'.
     const sleepCalls: number[] = [];
     let callCount = 0;
     const receipt = await runPilot(
@@ -1382,7 +1349,6 @@ describe('imggenCoreFlowPilot safety, budget, privacy and offline dry-run', () =
     expect(receipt.cases[1]!.retriesAttempted).toBe(0);
     expect(receipt.cases[1]!.errorClass).toBe('auth');
 
-    // Tight spend cap ($0.16 -> fits 1 quote of ~$0.146, NOT a retry after $0.045 settled): retry MUST be blocked inside cap!
     let tightCalls = 0;
     const tightReceipt = await runPilot(
       parsePilotCliArgs(['--live', '--spend-cap', '0.16', '--provider', 'gemini', '--insertion-bank', dir, '--out', join(dir, 'out2')]),

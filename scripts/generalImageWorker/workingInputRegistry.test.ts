@@ -607,7 +607,6 @@ const image = (width: number, height: number, pixel: (x: number, y: number) => r
 const alphaOnly = (width: number, height: number, inside: (x: number, y: number) => number) => image(width, height, (x, y) => [0, 0, 0, inside(x, y)]);
 const bytes = (pixels: GeneralImagePixels) => decodeGeneralImagePixels(pixels)!;
 const digest = async (pixels: GeneralImagePixels) => sha256Bytes(bytes(pixels));
-/** Paints `paint` into every pixel the mask admits; alpha always stays the original's. */
 const paste = (parent: GeneralImagePixels, mask: GeneralImagePixels, original: GeneralImagePixels, paint: (x: number, y: number) => readonly number[]) => {
   const p = bytes(parent), m = bytes(mask), o = bytes(original);
   return image(parent.width, parent.height, (x, y) => { const i = (y * parent.width + x) * 4; return m[i + 3]! > 0 ? [...paint(x, y).slice(0, 3), o[i + 3]!] : [p[i]!, p[i + 1]!, p[i + 2]!, p[i + 3]!]; });
@@ -667,7 +666,7 @@ describe('finding-scoped REPAIR through the working-input registry', () => {
     expect(consumed.effectiveMask).toEqual({ width: derived.width, height: derived.height, rgbaBase64: derived.rgbaBase64 });
     const m = bytes(consumed.effectiveMask!), p = bytes(f.mask!);
     for (let i = 3; i < m.length; i += 4) expect(m[i]!).toBeLessThanOrEqual(p[i]!);
-    expect([m[(13 * 48 + 26) * 4 + 3], m[(12 * 48 + 26) * 4 + 3]]).toEqual([255, 128]); // the box, just outside the parent's footprint, is now editable at permission alpha
+    expect([m[(13 * 48 + 26) * 4 + 3], m[(12 * 48 + 26) * 4 + 3]]).toEqual([255, 128]);
     const child = paste(f.parent, consumed.effectiveMask!, f.source, () => [10, 20, 30]);
     const output = (await r.registry.registerOutput({ kind: 'image-service', pixels: child, input: consumed.pixels, inputToken: consumed.token, effectiveMask: consumed.effectiveMask }, signal))!;
     expect(output).not.toBeNull();
@@ -707,7 +706,6 @@ describe('finding-scoped REPAIR through the working-input registry', () => {
       }
       const output = await r.registry.registerOutput({ kind: 'image-service', pixels: child, input: consumed!.pixels, inputToken: consumed!.token, effectiveMask: consumed!.effectiveMask }, signal);
       expect(output?.effectiveMaskSha256).toBe(await digest(derived));
-      // One byte changed outside the derived mask is refused.
       const outside = Array.from({ length: W * H }, (_, index) => index).find(index => mask[index * 4 + 3] === 0 && (!permission || permission[index * 4 + 3]! > 0));
       if (outside !== undefined) { const tampered = bytes(child); tampered[outside * 4] = (tampered[outside * 4]! + 1) % 256; expect(verifyWorkingImagePreservation(f.source, f.parent, encodeGeneralImagePixels(W, H, tampered)!, f.mask, derived)).toBe(false); }
     }
@@ -721,7 +719,6 @@ describe('finding-scoped REPAIR through the working-input registry', () => {
     const consumed = (await r.registry.consumeRepair(r.request(first, f.parent, scoped([near], { kind: 'retained-mask', pixels: f.footprint! })), signal))!;
     const childPixels = paste(f.parent, consumed.effectiveMask!, f.source, () => [1, 2, 3]);
     const child = (await r.registry.registerOutput({ kind: 'image-service', pixels: childPixels, input: consumed.pixels, inputToken: consumed.token, effectiveMask: consumed.effectiveMask }, signal))!;
-    // A later finding inside the original base but far outside the narrowed mask.
     const far = { x: 34, y: 28, width: 4, height: 4 };
     const narrowed = bytes(consumed.effectiveMask!); expect(narrowed[(29 * 64 + 35) * 4 + 3]).toBe(0);
     const second = await r.revise(child, childPixels);
@@ -732,7 +729,6 @@ describe('finding-scoped REPAIR through the working-input registry', () => {
     expect(bytes(chained.effectiveMask!)[(29 * 64 + 35) * 4 + 3]).toBe(255);
     const grandPixels = paste(childPixels, chained.effectiveMask!, f.source, () => [4, 5, 6]);
     const grand = (await r.registry.registerOutput({ kind: 'image-service', pixels: grandPixels, input: chained.pixels, inputToken: chained.token, effectiveMask: chained.effectiveMask }, signal))!;
-    // A plain retained-mask repair of a scoped output stays on its own narrowed mask, and keeps the base for later.
     const fourth = await r.revise(grand, grandPixels);
     expect(await r.registry.consumeRepair(r.request(fourth, grandPixels, { kind: 'retained-mask', pixels: f.footprint! }), signal)).toBeNull();
     const fifth = await r.revise(grand, grandPixels);
@@ -772,7 +768,6 @@ describe('finding-scoped REPAIR through the working-input registry', () => {
     const again = await r.revise(r.parent, f.parent);
     const consumed = (await r.registry.consumeRepair(r.request(again, f.parent, scoped([box], { kind: 'retained-mask', pixels: f.footprint! })), signal))!;
     const child = paste(f.parent, f.footprint!, f.source, () => [50, 60, 70]);
-    // Edits across the whole retained footprint fall outside the recomputed mask, under either mask claim.
     expect(await r.registry.registerOutput({ kind: 'image-service', pixels: child, input: consumed.pixels, inputToken: consumed.token, effectiveMask: consumed.effectiveMask }, signal)).toBeNull();
     expect(await r.registry.registerOutput({ kind: 'image-service', pixels: child, input: consumed.pixels, inputToken: consumed.token, effectiveMask: f.footprint }, signal)).toBeNull();
     const inside = paste(f.parent, consumed.effectiveMask!, f.source, () => [50, 60, 70]);
@@ -791,17 +786,14 @@ describe('finding-scoped REPAIR through the working-input registry', () => {
     expect(consumed.findingScoped).toBe(true);
     const derived = deriveGeneralImageFindingScopedMask({ base: f.footprint, permission: f.mask, citedBoxes: [box], outwardPx: 6, width: 64, height: 40 })!;
     expect(consumed.effectiveMask).toEqual({ width: 64, height: 40, rgbaBase64: derived.rgbaBase64 });
-    // An edit that modifies pixels inside finding_mask while preserving REPAIR outside finding_mask registers cleanly.
     const refined = paste(generated, consumed.effectiveMask!, f.source, () => [120, 40, 200]);
     const registered = await local.registry.registerOutput({ kind: 'python', pixels: refined, input: consumed.pixels, inputToken: consumed.token, effectiveMask: consumed.effectiveMask, localRepairBaseline: consumed.proposal }, signal);
     expect(registered).not.toBeNull();
     expect(registered!.effectiveMaskSha256).toBe(await digest(derived));
-    // Tampering with pixels outside finding_mask (e.g. x=45 inside wider footprint) is refused.
     const escapedActivation = await local.revise(output, generated, true);
     const escapedConsumed = (await local.registry.consumeLocalRepair(request(escapedActivation, scoped([box], { kind: 'retained-mask', pixels: f.footprint! })), signal))!;
     const wideEdit = paste(generated, f.footprint!, f.source, () => [250, 250, 250]);
     expect(await local.registry.registerOutput({ kind: 'python', pixels: wideEdit, input: escapedConsumed.pixels, inputToken: escapedConsumed.token, effectiveMask: escapedConsumed.effectiveMask, localRepairBaseline: escapedConsumed.proposal }, signal)).toBeNull();
-    // Plain retained-mask local repair still works when full-mask scope is requested.
     const plain = await local.revise(output, generated, true);
     expect(await local.registry.consumeLocalRepair(request(plain, { kind: 'retained-mask', pixels: f.footprint! }), signal)).not.toBeNull();
   });
@@ -864,13 +856,11 @@ describe('finding-scoped REPAIR through the working-input registry', () => {
     ))!;
     expect(consumed).not.toBeNull();
     const m = bytes(consumed.effectiveMask!);
-    // Nothing inside person (x=26..37, y=10..21) or within 4 px of it (x=22..41, y=6..25) may remain editable.
     for (let y = 6; y < 26; y += 1) {
       for (let x = 22; x < 42; x += 1) {
         expect(m[(y * W + x) * 4 + 3], `pixel (${x},${y}) within 4 px of person`).toBe(0);
       }
     }
-    // Editable pixels clear of the 4 px person margin (e.g. x=18, y=14) remain active.
     expect(m[(14 * W + 18) * 4 + 3]).toBe(255);
     const child = paste(f.parent, consumed.effectiveMask!, f.source, () => [12, 34, 56]);
     const output = await r.registry.registerOutput({ kind: 'image-service', pixels: child, input: consumed.pixels, inputToken: consumed.token, effectiveMask: consumed.effectiveMask }, signal);

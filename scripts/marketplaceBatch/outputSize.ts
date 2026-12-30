@@ -1,12 +1,9 @@
-// The caller's own output size for `marketplace:batch` (--size, --no-upscale, --upscale). The profile handed to the
-// checker carries the same size, so a photo is judged at the size it was made, not at the marketplace's.
 import type { LayoutTransform, MarketplaceProfile } from '@/lib/marketplace';
 
 import type { BatchArgs } from './args';
 
 interface Size { readonly width: number; readonly height: number }
 
-/** Enlarging is off with a supplied mask unless the caller names a size or asks for it. */
 export function upscaleAllowed(args: Pick<BatchArgs, 'maskDir' | 'size' | 'upscale'>): boolean {
   return args.upscale ?? (args.maskDir === null || Boolean(args.size));
 }
@@ -21,12 +18,10 @@ export function sizedProfile(profile: MarketplaceProfile, args: Pick<BatchArgs, 
     adaptiveCanvas: !enlarge,
     size: { minLongest: null, recommendedLongest: null, exact: enlarge ? canvas : null },
     square: canvas.width === canvas.height ? profile.square : 'none',
-    // chooseExportCanvas shrinks the canvas until the product is enlarged by no more than this.
     ...(enlarge ? {} : { subject: { ...profile.subject, enlargementWarn: 1 } }),
   };
 }
 
-/** Whole-pixel placement at scale 1, so every product pixel is copied rather than resampled. */
 export function nativeTransform(transform: LayoutTransform): LayoutTransform {
   if (transform.scale < 1 - 4 / Math.max(transform.canvas.width, transform.canvas.height)) return transform;
   const { canvas, placedBox, scale } = transform;
@@ -37,13 +32,8 @@ export function nativeTransform(transform: LayoutTransform): LayoutTransform {
     right: box.x + box.width + translateX, bottom: box.y + box.height + translateY } };
 }
 
-/**
- * Mean channel difference between the picture and its JPEG above which the file is not that picture: over the whole
- * canvas, and over any one 16 px block, so that a spoiled patch of the product is not averaged away.
- */
 const ENCODE_DIFFERENCE_MAX = 3, ENCODE_BLOCK_DIFFERENCE_MAX = 24, BLOCK = 16;
 
-/** The checker reads the finished picture before JPEG rounding, so the file is compared with it here, before it is written. */
 export function assertEncodedFaithfully(rgba: Uint8Array, decoded: Uint8Array, width: number): void {
   let total = 0, worst = rgba.length === decoded.length ? 0 : Infinity;
   const columns = Math.ceil(width / BLOCK), height = rgba.length / 4 / width;

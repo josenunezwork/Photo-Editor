@@ -31,11 +31,11 @@ describe('Sam31Runner verified source cache', () => {
     internals.verifySourceDigest(a.source, 'x'); expect(internals.verifiedSource).toBe(a.source);
     const b = req('b', Buffer.from([9, 9, 9, 255])); const badSha = req('c', Buffer.from([9, 9, 9, 255]), 'a'.repeat(64));
     const before = hashCalls.count;
-    internals.verifySourceDigest({ ...a.source }, 'x'); // equal bytes: no hash
+    internals.verifySourceDigest({ ...a.source }, 'x');
     expect(hashCalls.count).toBe(before);
     internals.verifySourceDigest(b.source, 'x'); expect(hashCalls.count).toBe(before + 1); expect(internals.verifiedSource).toBe(b.source);
     expect(() => internals.verifySourceDigest(badSha.source, 'bad')).toThrow('bad');
-    expect(internals.verifiedSource).toBe(b.source); // a failed check never replaces the cache
+    expect(internals.verifiedSource).toBe(b.source);
     await internals.stop(new Error('x')).catch(() => undefined);
     expect(internals.verifiedSource).toBeNull();
     expect(spy).toHaveBeenCalled(); void child;

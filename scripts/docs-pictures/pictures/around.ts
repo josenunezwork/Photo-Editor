@@ -1,4 +1,3 @@
-// Pictures of what stands around the photo: color, history, export, projects, automations.
 import type { CanonicalScreenshotName } from '../../docs-screenshot-manifest';
 import { STILLS } from '../../readme-film/takes';
 import { menu } from '../../readme-film/takes/hand';
@@ -11,7 +10,6 @@ export const around = {
       await openWith(s, 'brunch', 'b');
       await s.click(s.role('button', /^Foreground color/), 0);
       await s.pause(900);
-      // Of the colors found in the photo the one with the most red over green: its berries.
       const found = s.page.getByRole('button', { name: /^Use #/ });
       const redness = (await found.evaluateAll((all) => all.map((one) => Number(`0x${one.getAttribute('aria-label')!.slice(5, 9)}`)))).map((pair) => (pair >> 8) - (pair & 255));
       await s.click(found.nth(redness.indexOf(Math.max(...redness))), 0);
@@ -63,7 +61,6 @@ export const around = {
     view: { x: 170, y: 96, width: 1110 },
     prepare: async (s) => {
       await STILLS.project!.prepare(s);
-      // Stars, a pick and a reject on four of the photos.
       const photos = s.page.getByRole('gridcell').locator('img');
       for (const [index, keys] of [[0, '5'], [1, '4'], [2, '5p'], [6, 'x']] as const) {
         await s.click(photos.nth(index), 0);

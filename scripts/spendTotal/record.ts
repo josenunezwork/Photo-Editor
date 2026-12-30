@@ -8,7 +8,6 @@ import { failedSpendLog, openSharedCalls, readToolSpendFile, spendCallKey, spend
 export interface SpendRecordInput {
   readonly event: SpendEvent;
   readonly tool: string;
-  /** From `spendRunKey` and `spendCallKey`: hashes, so no folder or photo name reaches the file. */
   readonly run: string;
   readonly call: string;
   readonly micros: number;
@@ -56,18 +55,14 @@ export async function recordSpend(logPath: string | null, input: SpendRecordInpu
     await append(logPath, exceeds === null ? entry : { ...entry, wouldExceedDailyLimit: exceeds });
   } catch (error) {
     const kept = await append(failedSpendLog(logPath), entry).then(() => true, () => false);
-    // A closed terminal can make this throw, and callers sit between a hold and its call: nothing may escape to them.
+    // process.stderr.write can throw on a closed terminal; swallow errors because callers sit between a budget hold and its paid call.
     try { process.stderr.write(`SPEND RECORDING FAILED (${error instanceof Error && 'code' in error ? String(error.code) : 'unknown error'}): ${entry.tool} ${entry.event} $${(entry.micros / 1_000_000).toFixed(6)}. `
-      + (kept ? 'The line was kept in the fallback record.\n' : 'The spend total will be short by this amount.\n')); } catch { /* Nowhere left to say it. */ }
+      + (kept ? 'The line was kept in the fallback record.\n' : 'The spend total will be short by this amount.\n')); } catch {}
   } finally {
     if (held) await releaseLoopbackLock(held).catch(() => undefined);
   }
 }
 
-/**
- * A run that was stopped after it wrote a charge to its own file and before it wrote it here left a hold open that nothing
- * else would ever close. This writes the charge its own file has.
- */
 export async function closeSharedHolds(logPath: string, toolFile: string): Promise<void> {
   const own = await readToolSpendFile(toolFile).catch((error: unknown) => { if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return []; throw error; });
   const settled = own.filter(call => call.call !== null && call.chargedMicros !== null);
@@ -80,7 +75,6 @@ export async function closeSharedHolds(logPath: string, toolFile: string): Promi
 
 interface AuthoringCall { readonly ordinal: number; readonly status: 'reserved' | 'actual' | 'uncertain'; readonly reservedMicros: number; readonly chargedMicros: number; readonly model: string }
 
-/** `sent` is how many calls were dispatched; a call past it closed without leaving the machine. */
 export async function recordAuthoringCall(logPath: string | null, tool: 'method-authoring' | 'capability-authoring', runId: string, call: AuthoringCall | undefined, sent: number): Promise<void> {
   if (!call) return;
   const event = call.status === 'reserved' ? 'reserved' : call.status === 'uncertain' ? 'unconfirmed' : call.ordinal > sent ? 'released' : 'settled';
@@ -88,7 +82,6 @@ export async function recordAuthoringCall(logPath: string | null, tool: 'method-
     micros: event === 'reserved' || event === 'unconfirmed' ? call.reservedMicros : call.chargedMicros, reservedMicros: call.reservedMicros });
 }
 
-/** For an engine whose ledger lives in memory: each change of a call is also added to the shared record. */
 export function spendLedgerMirror(logPath: string, tool: string) {
   const run = spendRunKey(`${tool}:${String(process.pid)}:${String(Date.now())}`);
   return async (record: ImageReservationRecord, previous: ImageReservationRecord | undefined): Promise<void> => {

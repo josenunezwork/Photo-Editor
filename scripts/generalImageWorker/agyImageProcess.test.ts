@@ -15,7 +15,6 @@ async function temporary(): Promise<string> {
   return root;
 }
 
-/** A stand-in for agy: `body` runs with the arguments, the result root and a call counter. */
 async function fakeAgy(body: string, hooksRun = true) {
   const root = await temporary(), path = join(root, 'agy'), results = join(root, 'brain');
   await mkdir(results);
@@ -64,7 +63,6 @@ describe('agy image call', () => {
     expect(seen.args).toEqual(expect.arrayContaining(['--sandbox', '--no-server', '--input-format', 'stream-json', '--output-format']));
     expect(JSON.parse(seen.args[seen.args.indexOf('--settings') + 1]!)).toEqual({ permissions: { allow: [], deny: ['command(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)', 'mcp(*)'] } });
     const brief = seen.input.message.content;
-    // Other programs can read the arguments of a running program.
     expect(seen.args.join(' ')).not.toMatch(/ball|wall/);
     expect(brief).toContain(JSON.stringify([join(seen.directory, 'image-1.jpg'), join(seen.directory, 'image-2.png')]));
     expect(brief).toContain(JSON.stringify('Remove the "red" ball.\nKeep the wall.'));
@@ -72,13 +70,11 @@ describe('agy image call', () => {
   });
 
   const refused = (status: string, code: number) => `process.stderr.write('AGY_ERROR: {"status":"${status}","error_code":${String(code)}}\\n'); reply('', { status: 'ERROR' });`;
-  /** What agy 1.6.4 writes when its image tool has no room: exit 0, status SUCCESS, the error only in the reply. */
   const NO_ROOM = `reply('Waiting for the subagent.\\nimage failed to generate: transport error (Unavailable, HTTP 503): No capacity available for model gemini-nano-banana-3');`;
   it('asks again after a 503 that agy only writes in its reply, and returns the picture', async () => {
     const agy = await fakeAgy(`edits(); if (call === 1) { ${NO_ROOM} } else if (call === 2) reply('Waiting for the subagent.\\n{"message": "No capacity available",\\n"code": 503}'); else reply(make());`);
     expect(Buffer.from(await agy.run()).toString()).toBe('picture');
     expect(await agy.calls()).toBe(3);
-    // Four of them: what the app knows is that no picture came, not why.
     const never = await fakeAgy(`edits(); ${NO_ROOM}`);
     await expect(never.run()).rejects.toMatchObject({ reason: 'no-picture', sent: true });
     expect(await never.calls()).toBe(4);
@@ -119,11 +115,9 @@ describe('agy image call', () => {
     });
 
     it('skips a second try with under 45 seconds left and keeps sent across quota failures', async () => {
-      // Under 45 seconds left: no second try.
       const late = await fakeAgy(refused('UNAVAILABLE', 503));
       await expect(late.run(undefined, { wallMs: 44_000 })).rejects.toMatchObject({ reason: 'capacity' });
       expect(await late.calls()).toBe(1);
-      // The first try may have sent a picture; the second was refused before it did, or never started.
       const usedUp = await fakeAgy(`if (call === 1) { edits(); ${NO_ROOM} } else { ${refused('RESOURCE_EXHAUSTED', 429)} }`);
       await expect(usedUp.run()).rejects.toMatchObject({ reason: 'quota', sent: true });
       expect(await usedUp.calls()).toBe(2);
@@ -137,7 +131,6 @@ describe('agy image call', () => {
     it('remembers that a picture was sent when stopped during the retry pause', async () => {
       const stop = new AbortController(), paused = await fakeAgy(`edits(); fs.writeFileSync(path.join(root, 'replied.tmp'), process.cwd()); fs.renameSync(path.join(root, 'replied.tmp'), path.join(root, 'replied')); ${NO_ROOM}`);
       const running = paused.run(stop.signal, { retryWaitMs: 60_000 }).catch((error: unknown) => error);
-      // Wait for attempt 1 to finish edits() and clean up its temp folder, meaning runAgyImageCall is now inside pause().
       const attemptDir = await waitForUnderLoad(async () => {
         const dir = await readFile(join(paused.root, 'replied'), 'utf8');
         expect(dir.length).toBeGreaterThan(0);
@@ -170,7 +163,6 @@ describe('agy image call', () => {
     for (const pid of [up.child, up.own]) expect(() => process.kill(pid, 0)).toThrow();
     expect(await gone(up.directory)).toBe(true);
     const slow = await fakeAgy(`fs.writeFileSync('.agents/gate.jsonl', '"ready"\\n'); setInterval(() => {}, 1000);`, false);
-    // 6 s so node always starts and writes gate.jsonl before timing out under heavy load.
     await expect(slow.run(undefined, { wallMs: 6_000 })).rejects.toMatchObject({ reason: 'timeout', sent: false });
   });
 
@@ -202,7 +194,6 @@ describe('agy image call', () => {
   describe('throws the picture away when the gate did not see which one agy used', () => {
     const unchecked = { reason: 'unconfirmed', sent: true, message: expect.stringContaining('A picture may have been sent without the usual check') as string };
 
-    // No record at all: one picture, several, none, a refusal, a time-out.
     it.each([
       ['one picture', 'reply(make());'],
       ['several pictures', `make('a.jpg'); make('b.jpg'); reply('');`],
@@ -211,12 +202,10 @@ describe('agy image call', () => {
       ['a time-out', 'setInterval(() => {}, 1000);'],
     ] as const)('with no gate record (%s)', async (_label, body) => {
       const agy = await fakeAgy(body, false);
-      // 6 s so node always starts before timing out even under heavy load.
       await expect(agy.run(undefined, body.startsWith('set') ? { wallMs: 6_000 } : {})).rejects.toMatchObject(unchecked);
       expect(await agy.calls()).toBe(1);
     });
 
-    // The gate ran, but agy made a picture, or finished an image call, that the gate never let through; or two got through.
     it.each([
       ['unapproved picture', 'reply(make());'],
       ['unapproved PostToolUse', `hook('PostToolUse', { toolCall: { name: 'generate_image' } }); reply('');`],
@@ -226,10 +215,8 @@ describe('agy image call', () => {
     });
 
     it('treats a refused call as unsent and a broken gate as a refusal', async () => {
-      // A call the gate refused never opened a picture.
       const other = await fakeAgy(`gate('generate_image', given({ ImagePaths: [path.join(root, 'other.jpg')] })); reply('denied');`);
       await expect(other.run()).rejects.toMatchObject({ reason: 'no-image', sent: false });
-      // A gate that cannot start is a refusal, not a yes.
       const broken = await fakeAgy(`fs.writeFileSync('.agents/gate.cjs', 'syntax error here'); fs.writeFileSync(path.join(root, 'asked.json'), JSON.stringify(gate('invoke_subagent', agent()))); reply(make());`);
       await expect(broken.run()).rejects.toMatchObject({ reason: 'unconfirmed' });
       expect(JSON.parse(await readFile(join(broken.root, 'asked.json'), 'utf8'))).toBe(false);

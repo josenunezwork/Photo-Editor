@@ -1,29 +1,3 @@
-/**
- * Offline command-line entrypoint for authoring and proving `project-capability-v1` programs over
- * a folder of photos using a scripted author read from a JSON file of candidate programs.
- *
- * Performs zero external network calls and reads zero provider keys. Directly decodable sRGB PNGs
- * and JPEGs decode in process. Profiled CMYK JPEGs use local Pillow/LittleCMS over pipes. RGB
- * LUT profiles lazily start a local headless Chromium decoder over a `127.0.0.1` loopback
- * HTTP listener (all non-loopback requests aborted) using a transient Chromium profile under the OS
- * temp directory that is closed and removed in `finally`, including when `--work` is supplied. Files
- * named explicitly on the command line (`--candidates`, `--task`) are the caller's own choice and
- * may live anywhere. Every file referenced from inside those files (photos and `referenceMaskPng`)
- * must resolve, after following links, strictly inside `--photos`. Photos are clustered
- * deterministically by exact content digest and 96 x 96 grayscale similarity (`>= 0.90`) so whole
- * families stay together on one side of the `samples`/`heldOut` split, then compiled with
- * `capabilityCompiler` and executed inside the Node `--permission` child-process sandbox
- * (`openNodeCapabilitySandbox`). This script creates no output directories at all: the parent folder
- * of `--out` must already exist as a real directory (not a symbolic link) outside `--photos`, and
- * the proof is written with atomic exclusive create (`O_CREAT | O_EXCL | O_NOFOLLOW`).
- *
- * Fail direction: missing/malformed CLI flags, symlinked inputs, reference masks outside `--photos`,
- * missing or symlinked output folders, output folders inside `--photos`, existing files or symlinks
- * at `--out`, undecodable photos, or unproven/refused authoring runs return exit code 1.
- *
- * Pointer: `src/lib/automation/generalImage/capability/capabilityAuthoring.ts` implements the
- * authoring loop; `scripts/catalogue/capabilityNodeSandbox.ts` supplies the OS-isolated sandbox.
- */
 import { isPlainRecord } from '@/lib/automation/guards';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -228,11 +202,6 @@ const ANCHORED_WRITER_SCRIPT = [
   '});',
 ].join('\n');
 
-/**
- * Opens `outDirPath` once without following symlinks (`O_RDONLY | O_DIRECTORY | O_NOFOLLOW`),
- * verifies via `fstat` and `realpath` that it is an existing real directory outside `photosRoot`,
- * and keeps the descriptor open so its `(dev, ino)` identity remains pinned until `close()`.
- */
 export async function openValidatedOutputDir(
   outDirPath: string,
   photosRoot: string,
@@ -303,12 +272,7 @@ async function assertPathDoesNotExist(targetPath: string): Promise<void> {
   }
 }
 
-/**
- * Creates `fileName` exclusively inside the validated output directory anchored by `(anchor.dev, anchor.ino)`.
- * Spawns a small child process pinned to `anchor.realOutDir` that checks `statSync('.').dev/ino`
- * AFTER `chdir` and opens ONLY the bare relative basename with `O_CREAT | O_EXCL | O_NOFOLLOW`, so
- * renaming or symlink-swapping the parent directory after validation can never redirect the write.
- */
+// Spawns a child pinned to anchor.realOutDir, rechecks stat('.').dev/ino after chdir, and opens the bare basename with O_CREAT|O_EXCL|O_NOFOLLOW to block a parent symlink-swap race.
 export async function writeExclusiveAnchoredProof(
   anchor: ValidatedOutputDirAnchor,
   fileName: string,
@@ -357,10 +321,6 @@ export async function writeExclusiveAnchoredProof(
   });
 }
 
-/**
- * Validates a caller-supplied `--work` directory: must already exist as a real empty directory
- * (not a symlink), outside `photosRoot`, and distinct from the output proof directory.
- */
 async function validateExistingEmptyWorkDir(
   workDirPath: string,
   photosRoot: string,
@@ -393,10 +353,6 @@ async function validateExistingEmptyWorkDir(
   return realWorkDir;
 }
 
-/**
- * Resolves a reference mask PNG path strictly inside `photosRoot` (following links before checking
- * containment). Rejects absolute paths, parent traversals, and symlinks pointing outside `photosRoot`.
- */
 async function resolveAuthorizedReferenceMaskPath(
   rawSpecPath: string,
   photosRoot: string,
@@ -527,7 +483,6 @@ export function parseCapabilityAuthorArgs(argv: readonly string[]): ParsedCliArg
   };
 }
 
-/** Loads all PNG/JPEG photos under `photosDir` in deterministic sorted relative path order. */
 export async function loadSortedPhotosFromDirectory(
   photosDir: string,
   excludedRealPaths?: ReadonlySet<string>,
@@ -599,15 +554,12 @@ export async function loadSortedPhotosFromDirectory(
       try {
         const decoder = await browserDecoderPromise;
         await decoder.close();
-      } catch {
-        // Best-effort close if browser decoder startup failed or already closed.
-      }
+      } catch {}
     }
   }
   return Object.freeze(photos);
 }
 
-/** Reads scripted candidate programs from the CLI-named JSON file (`{ candidates: [...] }` or `[...]`). */
 export async function loadScriptedCandidates(candidatesPath: string): Promise<readonly ScriptedCandidateProgram[]> {
   const resolved = await realpath(candidatesPath);
   const st = await stat(resolved);
@@ -788,7 +740,6 @@ export async function runCapabilityAuthorCli(
       throw new Error(`Invalid output proof filename: ${args.outPath}`);
     }
     const outDirPath = dirname(absoluteOut);
-    // Open the output directory once, pin its device+inode, and verify it is a real directory outside --photos.
     outAnchor = await openValidatedOutputDir(outDirPath, photosRoot);
     await assertPathDoesNotExist(join(outAnchor.realOutDir, outFileName));
 
@@ -796,7 +747,6 @@ export async function runCapabilityAuthorCli(
       ? await validateExistingEmptyWorkDir(args.workDir, photosRoot, outAnchor)
       : undefined;
 
-    // --task and --candidates are named explicitly on the command line and may live anywhere.
     const taskPath = await realpath(args.taskPath);
     const taskStat = await stat(taskPath);
     if (!taskStat.isFile()) {
@@ -840,7 +790,6 @@ export async function runCapabilityAuthorCli(
       }));
     }
 
-    // Split deterministically by similarity family so whole families stay on one side of the split.
     const split = splitItemsByFamily(allEntries, {
       targetSampleCount,
       minHeldOut: CAPABILITY_MIN_HELD_OUT_PHOTOS,
@@ -1018,14 +967,11 @@ export async function runCapabilityAuthorCli(
         io.stdout(formatAttemptLine(rec, maxAttempts));
       },
     });
-    // Assigned inside the author callback, which control-flow narrowing cannot see.
     const settledSpend = lastSpend as ProjectCapabilityAuthoringSpend | null;
     if (settledSpend) {
       io.stdout(`spend: calls=${settledSpend.calls} actualMicros=${settledSpend.actualMicros} unsettledMicros=${settledSpend.unsettledMicros}`);
     }
 
-    // Reject if the output parent was replaced by a symlink, then perform the device+inode-anchored
-    // exclusive basename write inside the validated directory.
     const currentOutDirLstat = await lstat(outDirPath, { bigint: true });
     if (
       currentOutDirLstat.isSymbolicLink()
@@ -1064,9 +1010,7 @@ export async function runCapabilityAuthorCli(
     if (outAnchor) {
       try {
         await outAnchor.close();
-      } catch {
-        // Best-effort close on teardown.
-      }
+      } catch {}
     }
   }
 }

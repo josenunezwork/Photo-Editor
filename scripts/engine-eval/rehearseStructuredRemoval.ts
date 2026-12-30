@@ -1,4 +1,3 @@
-/** Run the local removal sources without a planner, image service or judge. */
 import { createHash } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -104,7 +103,7 @@ export function startOfflineRunner(image: string, dockerContext: string, memory 
     '--entrypoint', 'python', image, '-u', '-c', observation?.driver ?? DRIVER,
   ], { stdio: ['pipe', 'pipe', 'inherit'] });
   const completed = once(process, 'close');
-  // An early container death can reject before the caller reaches close().
+  // Attach a catch handler immediately: an early container exit can reject before the caller reaches close().
   void completed.catch(() => {});
   let stdinFailure: Error | null = null;
   process.stdin.on('error', error => { stdinFailure = error; });
@@ -171,7 +170,6 @@ type ScopeTools = {
   removalScope(matte: ResolvedMatte, layer: Layer, atlas: PartAtlas, intent: string): MatteWriteScope | undefined;
   applyRemovalScope(matte: ResolvedMatte, grid: MatteGrid, scope: MatteWriteScope | undefined): ResolvedMatte;
 };
-// Main predates scoped matte writes. Load that API only on revisions which implement it.
 const scopeTools = Object.values(import.meta.glob<ScopeTools>(
   '/src/lib/automation/generalImage/removalScope.ts', { eager: true },
 ))[0];
@@ -204,7 +202,6 @@ function samplingGrid(mask: Raster, working: Raster): Raster {
     ? mask : resizeRgbaBilinear(mask, working.width, working.height);
 }
 
-/** The binary ink (0/1) on the working grid. */
 export function rehearsalInkLabels(ink: Raster, working: Raster): Uint8Array {
   const sampled = samplingGrid(ink, working);
   return Uint8Array.from({ length: working.width * working.height }, (_, i) => Number(sampled.data[i * 4]! > 128));
@@ -273,8 +270,6 @@ export function replayRehearsalCandidate(
     ...(writeScope ? { nativeWriteLimit: (roi: PixelRect) => writeScope('native-roi', roi, native) } : {}),
     featherPx: 0,
   });
-  // The replay does not say which pixels it admitted. Audit its exterior against the possible
-  // write footprint, and keep that upper bound out of the exact coverage metrics.
   const edge = candidate.nativeReplay?.kind === 'edge' ? candidate.nativeReplay.matte : undefined;
   const possibleWrites = edge
     ? edge.alpha.map((value, i) => Math.max(value, edge.edge === 'open' ? edge.band[i]! : 0))
@@ -296,14 +291,8 @@ export function rehearsalWorkingRaster(native: Raster, nativeReplay: boolean): R
   return { width, height, data: downsampleWholePhotoRgba(native.data, native.width, native.height, width, height) };
 }
 
-/** Builds the simulated SAM mask (0/255) from the binary working-grid ink; absent, the ink is eroded by 2 px. */
 export type SimulatedSamMask = (ink: Uint8Array, width: number, height: number) => Uint8Array;
 
-/**
- * How the planted mark is grounded. `legacyNoRemovalContext` grounds it with no request context, as the harness did
- * before 2026-12-09 (q4-groundctx); the default passes the context a live removal turn passes, so removal-only
- * grounding paths run offline too.
- */
 export type RemovalGroundingMode = (
   | { readonly kind: 'classical' }
   | { readonly kind: 'simulation'; readonly mask?: SimulatedSamMask }
@@ -320,7 +309,6 @@ function rehearsalRemovalLayer(near: SceneNormalizedBox, detail: Extract<Layer, 
   };
 }
 
-/** A native read over the in-memory source, standing in for the editor's canvas read a live removal turn passes. */
 export function rehearsalNativeMarkRead(native: Raster, onRead?: () => void): NativeMarkRead {
   return {
     size: { width: native.width, height: native.height },
@@ -331,11 +319,6 @@ export function rehearsalNativeMarkRead(native: Raster, onRead?: () => void): Na
   };
 }
 
-/**
- * Grounds the planted mark. By default the request context comes from the live builder (`groundLayerProgramQueries`
- * over the one-layer removal program the rehearsal runs), and a native read is attached on a native-mark removal as
- * `createSceneModelQueryResolver` does live.
- */
 export async function groundRehearsalMark(scene: SceneModel, query: PartQuery, near: SceneNormalizedBox,
   options: { readonly legacyNoRemovalContext?: true; readonly nativeMarkRead?: NativeMarkRead } = {},
 ): Promise<PartGroundingResult> {
@@ -419,7 +402,6 @@ export async function groundCase(item: RehearsalCase, path: string, mode: Remova
     ? { legacyNoRemovalContext: true } : { nativeMarkRead: rehearsalNativeMarkRead(native, () => nativeReads++) });
   const probe = queries.length === 0;
   if (mode.kind === 'fixture' && mode.measure && probe) {
-    // Classical grounding does not call SAM. Probe the same near box without changing its edit route.
     await tools!.segmentBox!(near, undefined, AbortSignal.timeout(90_000));
   }
   await fixture?.finish();
@@ -504,15 +486,9 @@ export interface RehearsalObservation {
   readonly substitute?: (atlas: PartAtlas) => PartAtlas;
   readonly competition?: (result: NonNullable<Awaited<ReturnType<typeof runLayerCompetition>>>, matte: ResolvedMatte,
     scope: MatteWriteScope | undefined) => void;
-  /** Compete on the ranker-configured production route (previews shared, ranking deferred); see `rehearsalRankingOptions`. */
   readonly finalistPath?: true;
 }
 
-/**
- * The competition's ranking settings. The rehearsal default (`false`) shares no previews, so a contested removal keeps
- * its physical leader. `true` is what production passes when a ranker is configured (layerProgramFlow `canDeferRanking`):
- * the $0 signal rule may pick the challenger, and a signal tie comes back as pending `finalists` without calling a ranker.
- */
 export function rehearsalRankingOptions(finalistPath: boolean): { sharePreviews: boolean; deferRanking?: true } {
   return finalistPath ? { sharePreviews: true, deferRanking: true } : { sharePreviews: false };
 }
@@ -526,7 +502,6 @@ export interface RehearsalCompetitionFrame {
   readonly draft: (candidate: RenderedLayerCandidate) => Raster;
 }
 
-// Bound working-grid solver work while keeping coverage of broad masks through the local fallback.
 const LANDING_WORKER_MATTE_PIXELS = 128 * 128;
 
 export function landingUsesRemovalWorker(size: Pick<PixelRect, 'width' | 'height'>, nativeKeep: boolean) {
@@ -603,7 +578,6 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
     layerSources: !landing ? ['remove-mark', 'donor', 'lama'] : landingWorker ? ['remove-mark'] : [],
     sceneModel: scene,
     taskId: item.id,
-    // The shared local sandbox can take longer on large, fragmented mattes under load.
     signal: observation?.signal ?? AbortSignal.timeout(competitionTimeoutMs),
     dispatchGenerativeSource: async () => { throw new Error('Generative sources are disabled in rehearsal.'); },
   });

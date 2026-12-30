@@ -47,7 +47,6 @@ function makeSmokePreview() {
   return renderGeneralImagePreviewFromBytes(w, h, rgba, 'source', 'source', 64);
 }
 
-/** Builds a minimal LayerProgram plan turn that exercises the full strict schema on the default Ask route. */
 export function buildDefaultRouteSmokeRequest(policyId: string, maxModelCostMicros: number): GeneralImageModelRequest {
   return {
     version: GENERAL_IMAGE_PROTOCOL,

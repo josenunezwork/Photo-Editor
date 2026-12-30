@@ -22,7 +22,7 @@ export async function captureAppearance(bytes: Buffer, assumeSrgb: boolean, expe
     const child = fork(worker, [], { detached: true, serialization: 'advanced', stdio: ['ignore', 'ignore', 'pipe', 'ipc'], env, execArgv: ['--max-old-space-size=768'] });
     let result: Capture | null = null, finished = false, browserPid: number | null = null, confirmedPid: number | null = null, registered = false, logBytes = 0, logLine = '';
     const kill = (): void => {
-      for (const pid of [browserPid, child.pid]) if (pid) try { process.kill(-pid, 'SIGKILL'); } catch { /* The owned group may already have exited. */ }
+      for (const pid of [browserPid, child.pid]) if (pid) try { process.kill(-pid, 'SIGKILL'); } catch {}
     };
     const finish = (ok: boolean): void => {
       if (finished) return; finished = true; clearTimeout(timer); kill();

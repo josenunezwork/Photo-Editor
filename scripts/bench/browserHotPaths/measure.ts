@@ -1,14 +1,4 @@
-// Hand-run: npx vite-node scripts/bench/browserHotPaths/measure.ts [--label run] [--only id,id] [--budget-ms 30000] [--fast]
-// Every plain-JS CPU path a person waits on in the browser editor, timed in Node on synthetic images only: each
-// `WHOLE_LAYER_FILTERS` entry through `applyWholeLayerFilter` (so a capped filter pays its own workingEdge bound and
-// resample, as in the worker) at 1 / 4 / 12 MP plus `process` alone at its cap, the export encoders, the selection
-// ops (magic wand, select by colour, Select > Modify), the heal/spot-heal dab kernels, the project review-measure and
-// photo-measurement kernels, and the composite histogram. Median of 3 (one run when a size is slow); a size whose
-// first run exceeds --budget-ms ends that path (larger sizes are recorded as over budget, not run).
-// Each row says where it runs, whether Node took a WASM path (filters.wasm call count), and an ESTIMATED WASM-SIMD
-// ratio from its inner-loop shape (not measured; no prototype here). GPU paths are listed, not timed.
-// Inputs: `productImage` from the jpegEncode bench plus seeded noise and alpha holes. No file is read.
-// Writes numbers only under .tmp/bench/browserHotPaths/.
+// npx vite-node scripts/bench/browserHotPaths/measure.ts [--label run] [--only id,id] [--budget-ms 30000] [--fast]
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 
 import { productImage } from '../jpegEncode/measure';
@@ -35,25 +25,17 @@ import { applyWholeLayerFilter } from '@/ui/canvas/pixelOps/wholeLayerFilterRun'
 import { measureResult } from '@/ui/projects/project-methods-lazy/projectMethodResultDifference';
 import jpegEncode from 'jpeg-js/lib/encoder.js';
 
-/** Inner-loop shape, which sets the estimated WASM-SIMD ratio. */
 export type LoopShape = 'float-simd' | 'int-simd' | 'branchy' | 'memory-bound' | 'serial-dependency' | 'already-wasm';
 
 export interface PathMeta {
-  /** Where a person waits on it in the browser. */
   readonly runsOn: string;
   readonly shape: LoopShape;
-  /** Estimated WASM-SIMD / JS speed-up from the loop shape (1 = no gain). An estimate, not a measurement. */
   readonly estRatio: number;
   readonly note: string;
-  /** Set to skip the path; the reason is printed and written. */
   readonly skip?: string;
 }
 
 const W = 'wholeLayerFilter.worker';
-/**
- * One row per registry key. Typed against the registry so a new filter without a row fails typecheck, and
- * `measure.test.ts` fails if a key is neither measured nor skipped with a reason.
- */
 export const REGISTRY_META: Record<keyof typeof WHOLE_LAYER_FILTERS, PathMeta> = {
   adaptiveEqualize: { runsOn: W, shape: 'memory-bound', estRatio: 1.6, note: 'CLAHE: per-tile histograms, then a bilinear blend of 4 tile LUTs per pixel (gathers)' },
   dehazeImage: { runsOn: W, shape: 'float-simd', estRatio: 2.5, note: 'dark-channel min filter + guided-filter box sums over float planes' },
@@ -79,7 +61,6 @@ export const REGISTRY_META: Record<keyof typeof WHOLE_LAYER_FILTERS, PathMeta> =
   equalizeImage: { runsOn: W, shape: 'memory-bound', estRatio: 1.2, note: 'one histogram pass + one LUT pass' },
 };
 
-/** GPU (or browser-native) paths a person waits on: listed so the table is complete, never timed here. */
 export const NOT_TIMED: readonly { id: string; reason: string }[] = [
   { id: 'adjustments (levels, curves, hue/sat, ...)', reason: 'GPU: adjustment layers apply in the compositor shaders' },
   { id: 'brush / clone stamp painting', reason: 'GPU: dabs composite on the GPU; only heal dabs solve on the CPU (timed below)' },
@@ -97,9 +78,7 @@ export interface HotPath extends PathMeta {
   readonly id: string;
   readonly group: 'filter' | 'export' | 'selection' | 'heal' | 'measure';
   readonly sizes: SizeKind;
-  /** Builds the input outside the timed region; returns the timed call. */
   readonly prepare: (size: BenchSize) => () => unknown;
-  /** For capped registry filters: the cap, timed once with `process` alone at a 3:2 frame of that edge. */
   readonly workingEdge?: number;
 }
 
@@ -117,10 +96,7 @@ const FIXED_SIZES: readonly BenchSize[] = [{ label: 'fixed768', width: 768, heig
 const FAST_SIZE: BenchSize = { label: 'fast', width: 48, height: 32 };
 const FAST_DAB: BenchSize = { label: 'fast', width: 33, height: 33 };
 
-// ── synthetic inputs ───────────────────────────────────────────────────────────
-
 const imageCache = new Map<string, Uint8ClampedArray>();
-/** productImage + seeded +/-10 noise + three alpha holes (one hard, two soft-edged). Cached per size and seed. */
 export function syntheticRgba(width: number, height: number, seed = 7): Uint8ClampedArray {
   const key = `${width}x${height}:${seed}`;
   const hit = imageCache.get(key);
@@ -152,7 +128,6 @@ export function syntheticRgba(width: number, height: number, seed = 7): Uint8Cla
 const carve = (size: BenchSize, seed = 7): CarveImage => ({ width: size.width, height: size.height, data: syntheticRgba(size.width, size.height, seed).slice() });
 const bytes = (size: BenchSize, seed = 7) => ({ width: size.width, height: size.height, data: new Uint8Array(syntheticRgba(size.width, size.height, seed)) });
 
-/** The object region of the synthetic frame as a selection (non-white, visible pixels). */
 function objectSelection(size: BenchSize): Selection {
   const rgba = syntheticRgba(size.width, size.height);
   const mask = new Float32Array(size.width * size.height);
@@ -160,9 +135,6 @@ function objectSelection(size: BenchSize): Selection {
   return createSelectionFromNormalizedMask(size.width, size.height, mask);
 }
 
-// ── the path list ──────────────────────────────────────────────────────────────
-
-/** Registry ids whose `process` the bench reached; the test reads it. */
 export const reachedRegistryIds = new Set<string>();
 
 function registryPaths(): HotPath[] {
@@ -236,8 +208,6 @@ export function allPaths(): HotPath[] {
   return [...registryPaths(), ...otherPaths];
 }
 
-// ── timing ─────────────────────────────────────────────────────────────────────
-
 export interface SizeResult { readonly size: string; readonly ms: number | null; readonly runs: number; readonly overBudget?: boolean; readonly wasmCalls: number }
 export interface PathResult extends PathMeta {
   readonly id: string;
@@ -270,7 +240,6 @@ async function timeOnce(run: () => unknown): Promise<number> {
   return performance.now() - t;
 }
 
-/** Median of 3 after the first run; one run only when the first exceeds a third of the budget. */
 async function timeSize(path: HotPath, size: BenchSize, budgetMs: number, runsWanted: number): Promise<SizeResult> {
   const run = path.prepare(size);
   const before = filtersWasmCallCount();
@@ -321,7 +290,6 @@ export async function runHotPathBench(options: BenchOptions = {}): Promise<Bench
   return { fast, rows, skipped, notTimed: NOT_TIMED };
 }
 
-/** The 4 MP time a row is ranked by (dab and fixed rows rank by their largest measured size). */
 export function rankMs(row: PathResult): number {
   const at4 = row.results.find(r => r.size === '4MP');
   if (at4) return at4.ms ?? Number.POSITIVE_INFINITY;
@@ -339,8 +307,6 @@ export function rankedTable(result: BenchResult): string {
   });
   return lines.join('\n');
 }
-
-// ── CLI ────────────────────────────────────────────────────────────────────────
 
 // vite-node does not put the script path in argv, so the guard is "not under vitest" (the test imports this module).
 if (!process.env.VITEST) void main().then(code => { process.exitCode = code; });

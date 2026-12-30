@@ -1,9 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { configureHostedRuntime, runtimeConfigurationSql } from './configure-hosted-runtime';
 
-// Exercises only the env resolution of `supabase/tests/concurrent_capacity.mjs`.
-// Importing the module is side-effect free: the harness body runs only when the
-// file is the process entry point, so no Supabase stack is contacted here.
 async function loadHarness() {
   return await import('../supabase/tests/concurrent_capacity.mjs');
 }
@@ -86,8 +83,6 @@ describe('concurrent capacity harness env resolution', () => {
       ANON_KEY: 'a',
       SERVICE_ROLE_KEY: 'b',
     })).toThrow(/non-local host project\.supabase\.co/u);
-    // `new URL()` reports the IPv6 loopback as the bracketed `[::1]`; the
-    // allowlist carries that spelling so an IPv6-only local stack is local too.
     for (const hostname of ['127.0.0.1', 'localhost', '[::1]']) {
       expect(resolveCapacityEnv({
         SUPABASE_URL: `http://${hostname}:54321`,

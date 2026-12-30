@@ -70,7 +70,6 @@ export function detectConsistencyMarks(source: BrandMarkRaster, set?: BrandMarkS
   return marks;
 }
 
-/** Flood only exterior fill; enclosed pale logo details remain original source bytes. */
 export function extractNativeMarkLayer(source: BrandMarkRaster, mark: ConsistencyMark): Uint8Array {
   const { x, y, width, height } = mark.box, n = width * height;
   const exterior = new Uint8Array(n), queue = new Int32Array(n);
@@ -118,7 +117,6 @@ export function prepareConsistencyMarks(source: BrandMarkRaster, alpha: Uint8Arr
     support[i] = (protectTranslucent ? alpha[i]! > 0 : alpha[i]! >= 128) || (closedSubject?.[i] ?? 0) >= 128 ? 255 : 0;
     uncleaned[i] = support[i] || (rawSubject?.[i] ?? 0);
   }
-  // Label unmodified support: erasing a bridge before this check would turn attached product detail into a detached mark.
   const labelled = labelComponents(uncleaned, source.width, source.height);
   const layers: Uint8Array[] = [];
   let diagnostic: string | null = null;
@@ -203,8 +201,6 @@ export function pasteConsistencyMarks(rgba: Uint8Array, width: number, prepared:
   }
 }
 
-
-/** Compare visible pixel footprints before component cleanup can discard detached captions or parts. */
 export function checkConsistencyFrame(source: BrandMarkRaster,
   matte: { alpha: Uint8Array; usable: boolean; sweep?: { rawSubject?: Uint8Array } | null },
   prepared: PreparedConsistencyMarks, baseline: LayoutTransform, candidate: LayoutTransform, backgroundRgb: readonly number[],
@@ -222,7 +218,6 @@ export function checkConsistencyFrame(source: BrandMarkRaster,
     const i = y * source.width + x;
     if (!source.rgba[i * 4 + 3]) continue;
     const p = i * 4;
-    // Sweep analysis alpha also includes uncertain field/shadow pixels; rawSubject retains detached foreground before cleanup.
     const retained = raw ? raw[i] : matte.alpha[i]
       || (!matte.usable && Math.max(Math.abs(source.rgba[p]! - backgroundRgb[0]!),
         Math.abs(source.rgba[p + 1]! - backgroundRgb[1]!), Math.abs(source.rgba[p + 2]! - backgroundRgb[2]!)) > 3);

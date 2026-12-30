@@ -12,6 +12,7 @@ export async function visitHistoryStep<Result>(index: number, look: (there: Edit
   const start = useEditorStore.getState();
   if (start.history !== history || start.effectDraft || start.opacityDraft || hasActiveMaskPropertiesDraft() || !wanted()) return null;
   if (!loaded.every(Boolean)) throw new Error('A step on the way could not be loaded.');
+  if (index === currentHistoryIndex(history)) return look(start);
   try {
     start.jumpToHistory(index);
     const there = useEditorStore.getState();

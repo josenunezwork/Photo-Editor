@@ -60,7 +60,6 @@ describe('General Image launcher credential source', () => {
     expect(installed).toHaveBeenCalledTimes(1);
     expect(await resolveGeneralImageLauncherCredentialSource([], {}, async () => false)).toBe('environment');
     expect(await resolveGeneralImageLauncherCredentialSource([], {}, async () => { throw new Error('fixture-private-detail'); })).toBe('environment');
-    // The session refuses Node diagnostics, so the default never selects it while one is set; an explicit choice still fails closed.
     for (const name of ['NODE_DEBUG', 'NODE_DEBUG_NATIVE', 'NODE_OPTIONS']) expect(await resolveGeneralImageLauncherCredentialSource([], { [name]: '' }, installed)).toBe('environment');
     await expect(resolveGeneralImageLauncherCredentialSource(['--credential-source', 'shared'], {}, installed)).rejects.toThrow(launcherCredentialErrors.source);
   });

@@ -1,6 +1,5 @@
 import { PNG } from 'pngjs';
 import type { PixelImage } from './metrics';
-/** Report thumbnails only; the editor's WebGL renderer supplies the photo pixels. */
 export function thumbnail(bytes: Buffer, edge = 512, aspect?: { width: number; height: number }): PixelImage & { png: Buffer } {
   const source = PNG.sync.read(bytes), scale = Math.min(1, edge / Math.max(source.width, source.height));
   const targetScale = aspect ? edge / Math.max(aspect.width, aspect.height) : scale;

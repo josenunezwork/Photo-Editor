@@ -36,47 +36,33 @@ import {
   STANDIN_PICTURE_LIMIT, decodeStandInIndex, drawStandInPicture, encodeStandInJpeg, type StandInPicture,
 } from './pictures';
 
-/** The look frames each product into a square this many pixels on a side. */
 export const SEED_LOOK_EDGE = 160;
-/** A look's proof needs three sample trials. */
 export const SEED_MIN_READY = 3;
-/** The repeat offer needs at least one other photo held for the same reason. */
 export const SEED_MIN_HELD = 2;
 const RUN_TIMEOUT_MS = 180_000;
 const POLL_MS = 250;
 
 export interface SeedHeldRunOptions {
-  /** Photos the run holds as too small. At least 2. */
   readonly held: number;
-  /** Photos the run finishes; the look is proved on them. At least 3. */
   readonly ready: number;
-  /** Project name; defaults to "Stand-in held run". */
   readonly name?: string;
 }
 
 export interface SeedHeldRunResult {
-  /** Always `real-run`: the run was executed, never written by hand. Reports print it. */
   readonly mode: 'real-run';
   readonly projectId: string;
   readonly jobId: string;
   readonly lookId: string;
-  /** Held photos, in run order. */
   readonly heldRefIds: readonly string[];
-  /** Finished photos, in run order. */
   readonly readyRefIds: readonly string[];
-  /** The one hold reason every held photo's note records. */
   readonly reason: ContextHoldReason;
-  /** Stand-in index of each photo, by ref id; the stand-in engine reads the same index from the pixels it is sent. */
   readonly pictureIndex: Readonly<Record<string, number>>;
 }
 
-/** Where the seed reads and writes. The page's own stores in `seedHeldRun`; fake IndexedDB in the test. */
 export interface SeedHeldRunPorts {
   readonly encode: (picture: StandInPicture) => Promise<Uint8Array>;
-  /** Makes the project from these JPEG files and resolves once every photo is in it. */
   readonly createProject: (name: string, files: readonly { readonly name: string; readonly bytes: Uint8Array }[]) => Promise<LibraryProject>;
   readonly readSource: (project: LibraryProject, refId: string) => Promise<LocalMethodSource>;
-  /** Submits the run and resolves with its job id once the run has finished. */
   readonly runLook: (submission: AutomationJobSubmission) => Promise<string>;
   readonly database: Pick<AutomationJobsDatabase, 'listItems'>;
   readonly readNotes: (projectId: string, jobId: string) => readonly ContextNoteV1[];
@@ -88,10 +74,6 @@ function checkOptions({ held, ready }: SeedHeldRunOptions): void {
   if (held + ready > STANDIN_PICTURE_LIMIT) throw new RangeError(`seedHeldRun draws at most ${STANDIN_PICTURE_LIMIT.toString()} pictures.`);
 }
 
-/**
- * Proves the look on the ready photos exactly as the Looks dialog's Try on Samples does: a witness per photo, one
- * runner trial each, every trial accepted, then the proof. Throws when a ready picture does not pass.
- */
 async function proveLook(version: GeneralImageMethodVersion, sources: readonly { readonly refId: string; readonly source: LocalMethodSource }[]) {
   const samples: MethodSampleWitness[] = [];
   for (const { refId, source } of sources) {
@@ -113,7 +95,6 @@ async function proveLook(version: GeneralImageMethodVersion, sources: readonly {
   return { context, proof };
 }
 
-/** Saves the proved look and reads it back as Apply reads a saved look. */
 async function saveLook(projectId: string, context: MethodProofContext, proof: MethodSampleProof) {
   const before = await listProjectMethods(projectId);
   if (before.status !== 'ready') throw new Error(`seedHeldRun: the project's looks are ${before.status}.`);
@@ -127,10 +108,6 @@ async function saveLook(projectId: string, context: MethodProofContext, proof: M
   return { version, proof: stored.summary.sampleProof };
 }
 
-/**
- * A project of `count` pictures the seed look finishes, and the submission Apply would send for that look over all of
- * them: the drive seed's stored look runs (scripts/drive/page/storedRuns.ts) start here.
- */
 export async function provenLookSubmission(name: string, count: number, given?: SeedHeldRunPorts): Promise<{ readonly project: LibraryProject; readonly submission: AutomationJobSubmission }> {
   const ports = given ?? await pagePorts();
   const pictures = Array.from({ length: count }, (_, index) => drawStandInPicture(index, 'fits'));
@@ -144,16 +121,13 @@ export async function provenLookSubmission(name: string, count: number, given?: 
   return { project, submission };
 }
 
-/** The seed against any stores; `seedHeldRun` binds the page's. Exported for the test. */
 export async function seedHeldRunWith(ports: SeedHeldRunPorts, options: SeedHeldRunOptions): Promise<SeedHeldRunResult> {
   checkOptions(options);
   const { held, ready } = options;
-  // Ready pictures first, then the held ones: run order is file order, and the offer is read from the run's order.
   const pictures = Array.from({ length: ready + held }, (_, index) => drawStandInPicture(index, index < ready ? 'fits' : 'too-small'));
   const files = await Promise.all(pictures.map(async picture => ({ name: picture.name, bytes: await ports.encode(picture) })));
   const project = await ports.createProject(options.name ?? 'Stand-in held run', files);
 
-  // Which photo is which, read from the stored pixels rather than from titles: the same decode the stand-in engine runs.
   const pictureIndex: Record<string, number> = {};
   const sources = new Map<string, LocalMethodSource>();
   for (const ref of project.documents) {
@@ -194,7 +168,6 @@ export async function seedHeldRunWith(ports: SeedHeldRunPorts, options: SeedHeld
   return { mode: 'real-run', projectId: project.id, jobId, lookId: version.methodId, heldRefIds, readyRefIds, reason: [...reasons][0]!, pictureIndex };
 }
 
-/** Resolves once `read` returns a value, polling; throws with `what` after `timeoutMs`. */
 async function until<T>(read: () => T | null | undefined | Promise<T | null | undefined>, what: string, timeoutMs = RUN_TIMEOUT_MS): Promise<T> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
@@ -228,11 +201,9 @@ async function pagePorts(): Promise<SeedHeldRunPorts> {
     encode: picture => encodeStandInJpeg(picture),
     async createProject(name, files) {
       const { projectId } = await driver.seed.project({ name, files: files.map(file => ({ name: file.name, type: 'image/jpeg', bytes: file.bytes })) });
-      // The drop names the project first and imports its photos after; wait for all of them.
       return until(() => useLibraryStore.getState().projects.find(project => project.id === projectId && project.documents.length === files.length),
         `the ${files.length.toString()} photos of project ${projectId}`);
     },
-    // Stored snapshots need no file permission; a prompt here would mean the drop kept a file link instead.
     readSource: (project, refId) => readProjectMethodSource(project, refId, { ensureReadPermission: async () => false }),
     async runLook(submission) {
       const coordinator = await until(() => publishedAutomationJobCoordinator(), 'the job coordinator (the automation root loads after boot)');
@@ -250,7 +221,6 @@ async function pagePorts(): Promise<SeedHeldRunPorts> {
   };
 }
 
-/** Seeds the held run in this page. See the file comment for what is real and what differs from a person's Apply. */
 export async function seedHeldRun(options: SeedHeldRunOptions): Promise<SeedHeldRunResult> {
   checkOptions(options);
   return seedHeldRunWith(await pagePorts(), options);

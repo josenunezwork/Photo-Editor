@@ -1,7 +1,3 @@
-/**
- * npm run spend:total -- [--days N] [--state <engine state folder>]... [output folder or spend file]...
- * Prints what the paid tools on this machine reserved and spent, per day, tool and run. Read only.
- */
 import { readdir } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -47,13 +43,12 @@ export async function runSpendTotal(args: readonly string[]): Promise<string> {
     options: { days: { type: 'string' }, state: { type: 'string', multiple: true } } });
   const days = values.days === undefined ? undefined : Number(values.days);
   if (days !== undefined && (!Number.isSafeInteger(days) || days < 1)) throw new Error('--days needs a whole number above zero.');
-  // An engine on another port keeps its state under the checkout it was started from, with a daily cap of its own.
   const local = join(process.cwd(), '.artifacts', 'image-engine');
   const others = values.state ?? (await readdir(local).catch(() => [] as string[])).filter(name => /^\d+$/u.test(name)).map(name => join(local, name));
   const main = await readSpendRecords(machineSpendDirectory(), { toolFiles: positionals.map(path => resolve(path)) });
   const rest = await Promise.all(others.map(path => readSpendRecords(resolve(path))));
   const names = new Map(positionals.flatMap(path => [path, join(path, 'outline')].map(folder => [spendRunKey(resolve(folder)), basename(resolve(path))] as const)));
-  // The Method author command names its run by a hash of its folder, which the record hashes again as a run id.
+  // Deliberate double-hash: Method author names its run by a hash of its folder, which the spend log hashes again as a run id.
   for (const path of positionals) names.set(spendRunKey(authorRunId(resolve(path))), basename(resolve(path)));
   const all = [main, ...rest];
   return renderSpendTotal({ calls: all.flatMap(item => item.calls), dailyCapMicros: main.dailyCapMicros,

@@ -32,7 +32,6 @@ interface CompositeInspectionOptions {
   readonly expectAddedContactShadow?: boolean;
 }
 
-/** A lighting match can legitimately keep an existing shadow. Measure an added shadow only when requested. */
 export function requestsAddedContactShadow(goal: string, directions: readonly string[]): boolean {
   const phrases = [goal, ...directions].flatMap(text => text.split(/[.!?;\n]/u));
   for (let index = phrases.length - 1; index >= 0; index--) {
@@ -79,7 +78,6 @@ interface FloorSample {
   readonly relativePeak: number;
 }
 
-/** Follow the source transition below the mask, allowing a few pixels of mask error at the plinth. */
 function floorSamples(frame: CompositeFrame, mask: Uint8Array, box: GeneralImageInspectionRect, people: readonly Uint8Array[]): FloorSample[] {
   const { width, height, source } = frame;
   const samples: FloorSample[] = [];
@@ -95,8 +93,6 @@ function floorSamples(frame: CompositeFrame, mask: Uint8Array, box: GeneralImage
       floor++;
     }
     if (luma(source, floor * width + x) <= cabinet + 32) {
-      // A smooth low-contrast floor can share the subject's tone. Confirm a
-      // sustained transition immediately outside the mask before using it.
       floor = y + 1;
       const near = luma(source, floor * width + x);
       const next = luma(source, (floor + 1) * width + x);
@@ -112,15 +108,12 @@ function floorSamples(frame: CompositeFrame, mask: Uint8Array, box: GeneralImage
       const pos = pi + i * width;
       if (!mask[pos] && source[pos * 4 + 3] && !people.some(person => person[pos])) attenuation -= delta(frame, pos) / 4;
     }
-    // Check 0..6 px below the floor start (strictly outside subject mask) so tight 1 px creases
-    // on clipped sweeps and slightly offset cast shadows are both observed.
     for (let i = 0; i <= 6 && floor + i < height; i++) {
       const pos = pi + i * width;
       if (mask[pos] || !source[pos * 4 + 3] || people.some(person => person[pos])) continue;
       const drop = -delta(frame, pos);
       if (drop > peakAttenuation) peakAttenuation = drop;
     }
-    // Probe 4-6 px onto the open floor (past any 1-3 px antialiased plinth fringe) for high-key white sweeps.
     let clippedCount = 0;
     for (let i = 4; i <= 6 && floor + i < height; i++) {
       const off = (pi + i * width) * 4;
@@ -149,7 +142,6 @@ function floorSamples(frame: CompositeFrame, mask: Uint8Array, box: GeneralImage
   return samples;
 }
 
-/** A union that covers the floor can hide all seam evidence even when the subject mask is available. */
 export function compositeContactSubject(
   sourcePixels: GeneralImagePixels,
   candidates: readonly Readonly<{ id: string; mask: Uint8Array }>[],
@@ -184,8 +176,6 @@ function seamFinding(frame: CompositeFrame, mask: Uint8Array, box: GeneralImageI
   let weakRun = 0, longestWeakRun = 0, peakRun = 0, longestPeakRun = 0;
   for (let i = 0; i < samples.length; i++) {
     const sample = samples[i]!, previous = samples[i - 1];
-    // On a smooth unclipped sweep, a small but spatially coherent dip can
-    // carry the same physical evidence as a deeper shadow on a textured floor.
     const floor = Math.max(0.5, 0.2 * sample.localRange);
     if (previous && (sample.x - previous.x !== 2 || Math.abs(sample.y - previous.y) > 2)) {
       weakRun = 0;
@@ -196,8 +186,6 @@ function seamFinding(frame: CompositeFrame, mask: Uint8Array, box: GeneralImageI
     peakRun = sample.peakAttenuation >= 0.75 ? peakRun + 1 : 0;
     longestPeakRun = Math.max(longestPeakRun, peakRun);
   }
-  // On bright high-key sweeps (>= 250), a tight 1-2 px photographed contact crease dips softly below the sweep
-  // without filling all 4 rows, whereas unshadowed pastes leave 0 darkened floor columns.
   const hasVisibleShadow = clippedFraction >= 0.55
     ? peakDarkCount >= 3 || p95 >= 0.5
     : p85 >= 1.5 || reference >= 1.0 || (longestPeakRun >= 3 && peakDarkCount >= Math.max(6, Math.ceil(samples.length * 0.15)))
@@ -210,8 +198,6 @@ function seamFinding(frame: CompositeFrame, mask: Uint8Array, box: GeneralImageI
     const left = group[0]!, right = group[5]!;
     if (right.x - left.x > 14 || Math.abs(right.y - left.y) > 19) continue;
     const near = group.reduce((sum, sample) => sum + sample.attenuation, 0) / group.length;
-    // Require shadowed shoulders on both sides so a natural side-lit directional shadow tapering off
-    // one end of the base is not mistaken for an interior missing-shadow gap.
     let leftShoulder = 0, rightShoulder = 0;
     for (let k = Math.max(0, i - 16); k < i; k++) leftShoulder = Math.max(leftShoulder, samples[k]!.attenuation);
     for (let k = i + 6; k < Math.min(samples.length, i + 22); k++) rightShoulder = Math.max(rightShoulder, samples[k]!.attenuation);
@@ -303,7 +289,6 @@ function nearMask(mask: Uint8Array, width: number, height: number, x: number, y:
   return false;
 }
 
-/** Measures k_dark_sharpness (mean added vertical Sobel |dL*| where L* fell > 10) on the shadow zone below the subject. */
 export function measureDarkShadowSharpness(
   frame: CompositeFrame,
   mask: Uint8Array,
@@ -327,7 +312,6 @@ export function measureDarkShadowSharpness(
       const gx = roi.x + x;
       const gi = gy * width + gx;
       if (mask[gi] || people.some(person => person[gi])) continue;
-      // Ignore single-pixel subject-edge fringe where the floor was not darkened on the candidate.
       const idx = y * roi.width + x;
       if (ls[idx]! - lc[idx]! <= 10) continue;
       const gain = Math.abs(verticalSobelAt(lc, roi.width, roi.height, x, y))
@@ -345,7 +329,6 @@ export function measureDarkShadowSharpness(
   return { sharpness: Math.round((gainSum / darkCount) * 100) / 100, box: hitBox };
 }
 
-/** Measures median CIEDE2000 chromatic cast on shadowed floor pixels relative to luminance-matched source. */
 export function measureShadowColorCastDeltaE00(
   frame: CompositeFrame,
   mask: Uint8Array,
@@ -385,8 +368,6 @@ export function measureShadowColorCastDeltaE00(
   }
   if (diffs.length < 32) return { deltaE00: 0, box: roi };
   diffs.sort((a, b) => a - b);
-  // Use the 85th percentile so a strong colour cast inside the contact band is not diluted by a faint far tail,
-  // while natural room shadows (p95 <= 2.8 ΔE00 on photographed truth) remain well below 4.5 ΔE00.
   const castLevel = diffs[Math.floor(diffs.length * 0.85)]!;
   const hitBox = cropBounds(width, height, roi.x + minX - 4, roi.y + minY - 4, roi.x + maxX + 4, roi.y + maxY + 4);
   return { deltaE00: Math.round(castLevel * 100) / 100, box: hitBox };
@@ -409,8 +390,6 @@ function samePanelTone(sample: ReturnType<typeof localTone>, value: number): boo
 }
 
 function edgePatchDeficit(frame: CompositeFrame, mask: Uint8Array, x: number, y: number, direction: number, step: number): number {
-  // At a side edge, both references must be toward the interior of the panel.
-  // Two distances let a smooth lighting ramp continue to the edge without triggering.
   const nearX = x + direction * 3 * step, farX = x + direction * 6 * step;
   if (farX < 2 || farX >= frame.width - 2 || y - step < 2 || y + step >= frame.height - 2) return 0;
   const deficits: number[] = [];
@@ -447,8 +426,6 @@ function panelFinding(frame: CompositeFrame, mask: Uint8Array, box: GeneralImage
       if (y + 2 * step >= base[referenceX]!) continue;
       const center = localTone(frame, x, y);
       if (center.contrast > 10) continue;
-      // Find smooth source patches of the same tone on opposite sides of the sample.
-      // Subtracting the original tone and averaging both neighbors cancels a gentle lighting gradient.
       let pairs = 0, difference = 0;
       for (const [dx, dy] of [[reach, 0], [0, reach], [reach, reach], [reach, -reach]] as const) {
         if (x - dx < 2 || x + dx >= width - 2 || y - Math.abs(dy) < 2 || y + Math.abs(dy) >= height - 2) continue;
@@ -520,7 +497,6 @@ function personHaloFinding(frame: CompositeFrame, mask: Uint8Array): CompositeQu
   return found;
 }
 
-/** Local evidence for the visual critic with explicit detector execution counters. */
 export function inspectCompositeQualityWithMetrics(
   frame: CompositeFrame,
   subject: Uint8Array | null,
@@ -573,7 +549,6 @@ export function inspectCompositeQualityWithMetrics(
   };
 }
 
-/** Local evidence for the visual critic. The source supplies the material and edge reference for every comparison. */
 export function inspectCompositeQuality(frame: CompositeFrame, subject: Uint8Array | null, personMasks: readonly Uint8Array[], options: CompositeInspectionOptions = {}): CompositeQualityFinding[] {
   return inspectCompositeQualityWithMetrics(frame, subject, personMasks, options).findings;
 }
@@ -591,7 +566,6 @@ export function compositeQualitySummary(summary: string, sourcePixels: GeneralIm
 
 const LINEAR = Float64Array.from({ length: 256 }, (_, byte) => srgbToLinearChannel(byte / 255));
 
-/** Fade the paid repair into its parent outside the protected silhouette, inside the existing edit mask. */
 export function blendCompositeRepairNearPeople(parent: GeneralImagePixels, repaired: GeneralImagePixels, permission: GeneralImagePixels, people: readonly Uint8Array[]): GeneralImagePixels {
   const { width, height } = parent;
   if (people.length === 0 || repaired.width !== width || repaired.height !== height || permission.width !== width || permission.height !== height) return repaired;

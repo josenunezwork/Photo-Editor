@@ -34,7 +34,6 @@ const capturedUsage = {
   total_tool_use_tokens: 0, total_thought_tokens: 0,
 };
 
-// Tiny or protected-only masks leave no calibration ring (2); full-frame permission has no outside at all (1).
 const driftSkipped = (code: number) => ({ driftDeltaEOutsideBefore: 0, driftDeltaEOutsideAfter: 0, driftCalibrationPixels: 0, driftSkipCode: code });
 function service(fetcher: typeof fetch) { return createGeminiImageService({ model, apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher }); }
 
@@ -78,13 +77,11 @@ describe('Gemini scope-specific pricing', () => {
         quote = evidence.quotedMicros;
         return true;
       }, () => adapter.imageEdit(req, signal()))).rejects.toMatchObject({ dispatch: 'sent' });
-      // Nano Banana 3 rejects max_output_tokens; its thinking levels match 2.1's per patch kind.
       expect(sentBody?.generation_config).toEqual({
         ...(editModel === model ? { max_output_tokens: item.expectedMaxOut } : {}),
         thinking_level: item.expectedThinking,
         tool_choice: 'none',
       });
-      // Single-target removal, clean-plate and harmonise crops drop the mask image (igwire); the brief names the area instead.
       const maskFree = item.cropOnly && (item.patchKind === 'remove' || item.patchKind === 'clean-plate' || item.patchKind === 'paste-harmonize');
       if (item.expectedOrder === 'text-first') {
         expect(sentBody!.input.map(p => p.type)).toEqual(maskFree ? ['text', 'text', 'image'] : ['text', 'text', 'image', 'text', 'image']);
@@ -102,7 +99,6 @@ describe('Gemini scope-specific pricing', () => {
         const dimensions = /\((\d+)x(\d+) px\)/u.exec(sourceHeader)!;
         const textBytes = sentBody!.input.reduce((total, part) => total + Buffer.byteLength(part.text ?? ''), 0);
         const sentBound = geminiRegionalLowCostBound(editModel, Number(dimensions[1]), Number(dimensions[2]), textBytes, item.expectedThinking)!;
-        // The quote is fixed before the wire is built; a mask-free call sends one image fewer, so it stays covered.
         if (maskFree) expect(quote).toBeGreaterThanOrEqual(sentBound); else expect(quote).toBe(sentBound);
         expect(quote).toBeLessThanOrEqual(GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS);
         quotes.set(item.patchKind, quote);
@@ -143,11 +139,9 @@ it('uses the isolated 2K identity, centered carrier and exact protected source c
   const result = await adapter.imageEdit({ ...request, source: largeSource, mask: largeMask }, signal());
   expect([result.pixels.width, result.pixels.height]).toEqual([width, height]);
   const actual = decodeGeneralImagePixels(result.pixels)!;
-  // A one-pixel mask gets a quarter-strength linear-light blend from the cosine feather.
   expect(Array.from(actual.slice(0, 12))).toEqual([33, 33, 33, 33, 99, 99, 99, 33, 33, 33, 33, 33]);
   const expected = Uint8Array.from(rgba); expected.set([99, 99, 99, 33], 4);
   expect(Buffer.from(actual).equals(Buffer.from(expected))).toBe(true);
-  // 1,120 image tokens cannot be a 2K image, so the breakdown is refused; the parseable totals settle at the quote as actual.
   expect(result).toMatchObject({ chargedMicros: 615_648, costStatus: 'actual', reservedMicros: cap, usage: { imageOutputTokens: 1340 } });
   expect(result.measurements).toEqual({ sourceWidth: width, sourceHeight: height, carrierWidth: 2528, carrierHeight: 1696, carrierSourceX: 64, carrierSourceY: 48, carrierSourceAreaFraction: width * height / (2528 * 1696), providerOutputWidth: 2528, providerOutputHeight: 1696, transportResampled: 0, ...driftSkipped(2), carrierRegistrationChecked: 1, boundarySpillChecked: 1, outsideFeatherMaxDelta: 0, detailRestorationVersion: 3, detailSourceFraction: 0, detailCandidateFraction: 1 });
   expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
@@ -182,7 +176,6 @@ it.each([
   const adapter = service(fetcher);
   const result = await adapter.imageEdit({ ...request, source: logicalSource, mask: logicalMask }, signal());
   expect([result.pixels.width, result.pixels.height]).toEqual([width, height]);
-  // A one-pixel mask gets a quarter-strength linear-light blend from the cosine feather.
   const expected = Uint8Array.from(rgba); expected.set([99, 99, 99, 99], 4);
   expect(Buffer.from(decodeGeneralImagePixels(result.pixels)!).equals(Buffer.from(expected))).toBe(true);
   expect(result.measurements).toEqual({ sourceWidth: width, sourceHeight: height, carrierWidth, carrierHeight, carrierSourceX: x, carrierSourceY: y, carrierSourceAreaFraction: width * height / (carrierWidth * carrierHeight), providerOutputWidth: carrierWidth, providerOutputHeight: carrierHeight, transportResampled: 0, ...driftSkipped(2), carrierRegistrationChecked: 1, boundarySpillChecked: 1, outsideFeatherMaxDelta: 0, detailRestorationVersion: 3, detailSourceFraction: 0, detailCandidateFraction: 1 });
@@ -198,7 +191,6 @@ describe('Gemini drift correction on the paste-back', () => {
   const size = 240, inside = (x: number, y: number) => x >= 80 && x < 160 && y >= 80 && y < 160;
   const toLinear = (value: number) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
   const toByte = (value: number) => { const v = Math.max(0, Math.min(1, value)); return Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055)); };
-  // Mild drift stays below detail restoration's tone threshold.
   const mild = [1.07, 0.96, 1.03];
   const drift = (bytes: Uint8Array, gains: readonly number[]) => bytes.map((value, index) => index % 4 === 3 ? 255 : toByte(gains[index % 4]! * toLinear(value / 255)));
   const rgba = new Uint8Array(size * size * 4), maskBytes = new Uint8Array(rgba.length);
@@ -216,7 +208,6 @@ describe('Gemini drift correction on the paste-back', () => {
     const adapter = carrier === 'padded' ? createGeminiImageService(options) : createExperimentalGeminiFullFrameImageService(options);
     const identity = carrier === 'padded' ? undefined : await adapter.status(signal());
     const result = await adapter.imageEdit({ ...request, source: driftSource, mask: driftMask, imageService: identity }, signal());
-    // The pre-drift pipeline: inward 2 px feathered paste of the decoded carrier, detail restoration, detail guard.
     const decoded = await jpegDecode.decodeGeminiJpeg(reply, canvasWidth, canvasHeight, signal(), '1K');
     const mapped = carrier === 'padded' ? Uint8Array.from({ length: size * size * 4 }, (_, index) => decoded[((Math.floor(index / 4 / size) + 392) * canvasWidth + Math.floor(index / 4) % size + 392) * 4 + index % 4]!) : mapGeminiFullFrame(decoded, createGeminiFrameMapping(size, size, canvasWidth, canvasHeight)!);
     const unmodified = guardGenerativeDetail(rgba, restoreGenerativeDetail(rgba, pasteGeminiFullFrame(mapped, rgba, maskBytes, size, size), maskBytes, size, size).pixels, size, size).pixels;
@@ -228,18 +219,15 @@ describe('Gemini drift correction on the paste-back', () => {
     expect(result.measurements.driftDeltaEOutsideBefore).toBeGreaterThan(1.5);
     expect(result.measurements.driftDeltaEOutsideAfter).toBeLessThan(result.measurements.driftDeltaEOutsideBefore! - 0.5);
     expect(result.measurements.driftCalibrationPixels).toBeGreaterThanOrEqual(5000);
-    // Pixels outside the mask stay verbatim source.
     for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
       if (!inside(x, y)) {
         const o = (y * size + x) * 4;
         expect(Array.from(pixels.subarray(o, o + 4))).toEqual(Array.from(rgba.subarray(o, o + 4)));
       }
     }
-    // Best-of ranking appends four keys only while the record stays within 32.
     expect(Object.keys(result.measurements).length).toBeLessThanOrEqual(28);
     expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
 
-    // Explicit measure mode leaves the paste-back byte-identical to pre-drift.
     const measured = await edit(carrier, mild, 'measure');
     expect(measured.result.measurements).toMatchObject({ driftSkipCode: 4 });
     expect(Buffer.from(measured.pixels).equals(Buffer.from(unmodified))).toBe(true);

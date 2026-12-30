@@ -1,4 +1,3 @@
-/** Verify the paired worker's /v1/status source stamp before dispatching an eval task. */
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 
 export function assertEvalHostPythonIdentity(

@@ -1,9 +1,4 @@
-// Hand-run CPU bench for `deriveClassicalSubject` on seeded synthetic scenes (no photographs; in no gate).
-// Usage: npx vite-node scripts/bench/classicalSubject/measure.ts [--width 4000 --height 3000] [--runs 5]
-//   [--kinds studio,alpha,busy,glass] [--out .tmp/a-classicalfast]
-// Each kind gets a fresh source buffer per run (the working-grid memo is keyed on the buffer, as for a new photo).
-// Prints, per kind, the route, the median and spread in ms, and a sha256 over every returned plane, so the same
-// command run on two trees is an A/B of both time and bytes. Numbers go to <out>/classicalSubject-<w>x<h>.json.
+// Usage: npx vite-node scripts/bench/classicalSubject/measure.ts [--width 4000 --height 3000] [--runs 5] [--kinds studio,alpha,busy,glass] [--out <dir>]
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -37,14 +32,12 @@ export function parseClassicalBenchArgs(argv: readonly string[]): ClassicalBench
 
 function rng(seed: number) { let s = seed >>> 0; return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; }
 
-/** A seeded synthetic scene of the given kind: a product on a studio sweep, its vendor cut-out, clutter, or a glass bottle. */
 export function classicalBenchScene(kind: ClassicalBenchKind, w: number, h: number): { width: number; height: number; rgba: Uint8Array } {
   const r = rng(kind.length * 977 + w), rgba = new Uint8Array(w * h * 4);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = (y * w + x) * 4, n = (r() * 6) | 0;
     if (kind === 'busy') { rgba[i] = (r() * 255) | 0; rgba[i + 1] = (r() * 255) | 0; rgba[i + 2] = (r() * 255) | 0; rgba[i + 3] = 255; continue; }
     if (kind === 'glass') {
-      // A tall faint-rimmed bottle with a label, on a sweep (subjectCutoutQuality.test.ts's bottle, resized).
       const u = x / w * 192, v = y / h * 256, half = v < 78 ? 18 : Math.min(43, 18 + Math.floor((v - 78) / 2));
       const on = v >= 25 && v < 220 && u >= 96 - half && u < 96 + half, rim = u < 99 - half || u > 92 + half || v < 28 || v > 216;
       const g = 234 + Math.round(12 * v / 256) + (Math.floor(u) + 2 * Math.floor(v)) % 3 - 1 - (on ? (rim ? 12 : 4) : 0);
@@ -71,7 +64,7 @@ export function runClassicalBench(args: ClassicalBenchArgs) {
   return args.kinds.map(kind => {
     const scene = classicalBenchScene(kind, args.width, args.height), ms: number[] = [];
     let digest = '', route = '';
-    deriveClassicalSubject({ ...scene, rgba: scene.rgba.slice() }); // warm-up
+    deriveClassicalSubject({ ...scene, rgba: scene.rgba.slice() });
     for (let run = 0; run < args.runs; run++) {
       const source = { ...scene, rgba: scene.rgba.slice() };
       const at = performance.now();

@@ -141,7 +141,7 @@ export function readClaudeCalibrationAnswer(stdout: Uint8Array, model: string): 
   return JSON.stringify(item.structured_output);
 }
 
-// rejudge.ts and judgeAgreement.ts halt at once on "subscription limit"; a used-up quota must keep tripping them.
+// Keep the exact phrase "subscription limit" on exhausted quota: rejudge.ts and judgeAgreement.ts match it to halt immediately.
 export function codexCalibrationFailure(result: CodexProcessResult): string {
   const cause = codexProcessRefusalCause(result);
   return `Codex judge failed (${result.receipt.failure ?? (cause === 'provider-quota' ? 'subscription limit' : cause) ?? 'exit'}).`;
@@ -154,7 +154,6 @@ export interface CalibrationJudge {
   readonly dispatch: (evidence: Evidence, signal: AbortSignal, observeUsage?: (usage: RecordedModelUsage | null) => void) => Promise<string>;
 }
 
-/** Opens only subscription transports and pins each executable for the life of this run. */
 export async function openCalibrationJudge(
   family: JudgeFamily, signal: AbortSignal, agyEffort: 'low' | 'medium' = 'medium',
 ): Promise<CalibrationJudge> {
@@ -201,7 +200,6 @@ export async function openCalibrationJudge(
     } };
   }
 
-  // Check the auth class in the same stripped environment used for Claude turns.
   const auth = await promisify(execFile)(path, ['auth', 'status', '--json'], {
     cwd: tmpdir(), env: { HOME: process.env.HOME, PATH: process.env.PATH, USER: process.env.USER, TMPDIR: process.env.TMPDIR },
     timeout: 15_000, maxBuffer: 16_384, signal,

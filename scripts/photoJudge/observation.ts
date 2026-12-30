@@ -2,7 +2,6 @@ import { CREATIVE_PARTNER_HOST_COPY as COPY } from '@/ui/automation/agentRun/cre
 
 const pending = new Set<string>([COPY.loading, COPY.sourceChecking, COPY.pendingRequestCancelledChecking]);
 
-/** Ask's source-admission refusals use its visible status region before a conversation exists. */
 export function readAskResponse(root: ParentNode): string | null {
   const host = root.querySelector('[data-creative-partner-host="true"]');
   if (!host || host.querySelector('[data-ask-draft-label="true"]')) return null;

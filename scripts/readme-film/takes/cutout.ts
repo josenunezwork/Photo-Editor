@@ -1,11 +1,9 @@
-// Curly hair on a new background: Select Subject, the Hair Brush, Mend Cut-Out and a backdrop colour picked live.
 import type { Stage } from '../stage';
 import { ASIDE, menu } from './hand';
 import type { Clip, Still, Take } from './types';
 
 type Points = readonly (readonly [number, number])[];
 
-/** One brush stroke through points given as fractions of the photo. */
 async function stroke(s: Stage, points: Points, ms: number): Promise<void> {
   const path: { x: number; y: number }[] = [];
   for (const [fx, fy] of points) path.push(await s.photo(fx, fy));
@@ -13,7 +11,6 @@ async function stroke(s: Stage, points: Points, ms: number): Promise<void> {
   await s.drag(path, ms);
 }
 
-/** Until the strands under the last stroke are worked out. */
 async function strandsReady(s: Stage): Promise<void> {
   await s.pause(150);
   await s.page.getByText('Updating preview').waitFor({ state: 'hidden' });
@@ -31,7 +28,6 @@ export const takes: Record<string, Take> = {
     prepare: async (s) => {
       await s.openPhoto('portrait-curls');
       await s.idle();
-      // Close to the Select menu, so the first second already has something happening; and off the photo.
       await s.hover({ x: 420, y: 98 }, 0);
       await s.tidy();
     },
@@ -47,7 +43,6 @@ export const takes: Record<string, Take> = {
       await smallerBrush(s, 6);
       await s.pause(200);
       await s.mark('brush');
-      // Along the outer strands only: over the dense curls or the shoulders the brush pulls in wall colour.
       await stroke(s, [[0.408, 0.585], [0.411, 0.5], [0.422, 0.395], [0.455, 0.265], [0.519, 0.15], [0.616, 0.095]], 1200);
       await strandsReady(s);
       await s.mark('left');
@@ -67,7 +62,6 @@ export const takes: Record<string, Take> = {
       await stroke(s, [[0.862, 0.79], [0.88, 0.89], [0.886, 0.985], [0.85, 0.985], [0.848, 0.88]], 1000);
       await s.pause(250);
       await s.mark('sleeve');
-      // The bits of wall between the curls and the shoulders.
       await s.click(s.role('radio', 'Take Away'), 500);
       await smallerBrush(s, 6);
       await stroke(s, [[0.412, 0.665], [0.43, 0.65]], 350);
@@ -99,7 +93,6 @@ export const takes: Record<string, Take> = {
 
 export const stills: Record<string, Still> = {};
 
-/** Between the Refine Selection panel and the photo's right edge. */
 const HAIR = { x: 386, y: 194, width: 545 } as const;
 
 export const clips: Record<string, Clip> = {
@@ -111,7 +104,6 @@ export const clips: Record<string, Clip> = {
       { take: 'cutout', from: 'brush+0.4', to: 'right', seconds: 2.2, view: HAIR },
       { take: 'cutout', from: 'white-0.3', to: 'mended', seconds: 2.6 },
       { take: 'cutout', from: 'picker+0.7', to: 'blue', seconds: 0.9 },
-      // Past the hue drag in one cut: a .webp leaves patches of the old colour behind when a flat ground changes slowly.
       { take: 'cutout', from: 'teal-0.3', to: 'teal+0.45' },
       { take: 'cutout', from: 'kept-0.1', to: 'kept+1.4' },
       { take: 'cutout', from: 'kept+1.3', to: 'kept+3.3', view: HAIR },

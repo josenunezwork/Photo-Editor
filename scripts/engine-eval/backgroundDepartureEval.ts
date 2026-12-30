@@ -1,15 +1,4 @@
-/**
- * Scores every draft of a draft-choice bank dump (the format draftChoiceEval.ts reads, through its own
- * loadDraftChoiceDump) by background departure E, using the warm embedding child, and prints AUROC and recall at a
- * false-positive rate (bad = truth loss > 5, the draft-choice studies' label). Writes, to a private folder outside the
- * repository, rows for selectiveAcceptCli.ts ({group: photo, score: -E so higher means more likely good, bad,
- * family: case group, case, draft}) and a summary with timings.
- *
- *   vite-node scripts/engine-eval/backgroundDepartureEval.ts --bank <dump dir> --out <private dir> \
- *     --embed-python <abs python> --embed-weights <abs model.safetensors> [--fpr 29/70] [--allow-incomplete]
- *
- * Measurement only: nothing in the engine reads E, and no draft, verdict or default changes.
- */
+// vite-node scripts/engine-eval/backgroundDepartureEval.ts --bank <dump dir> --out <private dir> --embed-python <abs python> --embed-weights <abs model.safetensors> [--fpr 29/70] [--allow-incomplete]
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -29,7 +18,6 @@ export interface DepartureRow {
   readonly case: string; readonly draft: string;
 }
 
-/** A rate given as a decimal (0.414) or a fraction (29/70). */
 export function parseRate(text: string): number {
   const match = /^(\d+(?:\.\d+)?)(?:\/(\d+(?:\.\d+)?))?$/.exec(text.trim());
   const value = match ? Number(match[1]) / (match[2] ? Number(match[2]) : 1) : Number.NaN;
@@ -37,7 +25,6 @@ export function parseRate(text: string): number {
   return value;
 }
 
-/** The output folder: absolute, not held-out (by name or through a link), and outside the repository. */
 export async function checkedOutputDirectory(out: string): Promise<string> {
   if (FORBIDDEN.test(out)) throw new Error(`Refusing held-out path ${out}.`);
   return privateDumpDirectory(out, REPOSITORY);

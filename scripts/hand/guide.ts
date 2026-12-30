@@ -1,6 +1,5 @@
 import { HAND_LIMITS } from '@/lib/hand/contract';
 
-/** Complete guide printed by `npm --silent run hand -- guide` (under 800 words). */
 export const CLI_HAND_GUIDE = `You retouch a photo through strokes: say what, where and how much; the app finds the exact edge near your points.
 
 Coordinates

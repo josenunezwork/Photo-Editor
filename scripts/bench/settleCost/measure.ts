@@ -1,19 +1,4 @@
-/**
- * Per-photo settle cost of a Saved-Look (project-method) job as its plan grows.
- * Hand-run, in no gate. Synthetic sources only; never opens a photo.
- *
- *   npx vite-node scripts/bench/settleCost/measure.ts [-- --sizes 50,300,600,1200 --settles 40 --json <out.json>]
- *
- * For each plan size it submits one method job to a fresh fake-indexeddb, claims it, then times
- * `skipNextMethodItem` for `--settles` consecutive photos (the per-photo settle every run takes; fake-indexeddb clones
- * in JS and rescans index entries on every put, which a browser does natively, so this column stays O(plan) here).
- * It then splits one settle on the stored record:
- *   idb        a bare fake-indexeddb get+put of the job row and one item row in one readwrite transaction
- *   main plan  the settle's own plan work before this change: two full record decodes (read, validate-before-write)
- *              plus the plan byte count
- *   new plan   the settle's own plan work after its first photo: one strict equality walk against the proven plan
- *              plus two record decodes that skip the plan decoder
- */
+// Usage: npx vite-node scripts/bench/settleCost/measure.ts [-- --sizes 50,300,600,1200 --settles 40 --json <out.json>]
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';

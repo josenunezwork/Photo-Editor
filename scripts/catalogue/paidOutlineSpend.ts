@@ -4,12 +4,6 @@ import { geminiImageActualCost, geminiRegionalLowCostBound, geminiTotalsOnlyCost
 import { machineSpendLogPath, spendCallKey, spendRunKey, type SpendEvent } from '../spendTotal/read';
 import { recordSpend } from '../spendTotal/record';
 
-/**
- * Money for the release command's paid outline: the cap the person typed, the price of one call, and an append-only
- * ledger that reserves before a call starts and settles from the reply's own usage block. Amounts are micro-dollars.
- */
-
-/** `--spend-cap` in USD. There is no default: a release that may send photos needs the person's own number. */
 export function paidOutlineSpendCap(raw: string | undefined): number {
   if (!raw || !/^\d{1,4}(?:\.\d{1,6})?$/u.test(raw)) throw new Error('--paid-outline needs --spend-cap USD (for example --spend-cap 2.50).');
   const micros = Math.round(Number(raw) * 1_000_000);
@@ -18,17 +12,10 @@ export function paidOutlineSpendCap(raw: string | undefined): number {
 }
 
 export interface PaidOutlinePricing {
-  /** The most one call can cost; reserved before the call starts. Null when the model has no price: nothing is sent. */
   reserve(model: string): number | null;
-  /** What a reply cost, from its usage block. Null when the block cannot be priced: the reservation is charged in full. */
   actual(model: string, usage: unknown): number | null;
 }
 
-/**
- * Nano Banana 3 from the reviewed price row in `imagePrices.ts`. The reservation is that file's bound for a 1K regional
- * call at `thinking_level: medium` (two 1K images in, one out, the thinking allowance); the real cost is its
- * usage arithmetic, falling back to the totals-only price when the reply does not classify its tokens.
- */
 export const NANO_BANANA_3_OUTLINE_PRICING: PaidOutlinePricing = Object.freeze({
   reserve: (model: string) => geminiRegionalLowCostBound(model, 1024, 1024, 512, 'medium', 0),
   actual: (model: string, usage: unknown) => (geminiImageActualCost(model, usage, '1K') ?? geminiTotalsOnlyCost(model, usage))?.chargedMicros ?? null,
@@ -41,16 +28,11 @@ interface LedgerEntry {
 }
 
 export interface PaidOutlineLedger {
-  /** Settled spend plus every reservation still open (a call whose outcome was never recorded counts in full). */
   committedMicros(): number;
-  /** Records the reservation and returns true, or returns false, writing nothing, when it would pass the cap. */
   reserve(id: string, micros: number): Promise<boolean>;
   settle(id: string, micros: number, status: PaidOutlineSettlement, usage?: unknown): Promise<void>;
-  /** What an earlier run left on record for this photo: a call it never finished recording, or a charge above zero. */
   earlierCall(id: string): 'open' | 'charged' | null;
-  /** Charges in full a reservation an earlier run left open, so a repeat has its own beside it. Both count. */
   chargeEarlier(id: string): Promise<void>;
-  /** The cap the last recorded hold or charge was made under; null for a new ledger. */
   lastCapMicros(): number | null;
   close(): Promise<void>;
 }

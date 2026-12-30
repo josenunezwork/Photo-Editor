@@ -25,7 +25,6 @@ async function prepared() {
   const template = decisionTemplate(report);
   return { root, input, out, approval, report, template, publish: { prepared: out, approval, out: join(root, 'published') } };
 }
-// Adversarial fixtures rewrite unsigned seals to prove canonical regeneration, not a stale digest, rejects them.
 async function replaceReview(out: string, html: string, script: Buffer): Promise<void> {
   await writeFile(join(out, 'review.html'), html); await writeFile(join(out, 'review.js'), script);
   const receipt = JSON.parse(await readFile(join(out, 'receipt.json'), 'utf8')) as { schemaVersion: number; files: { file: string; bytes: number; sha256: string }[] };

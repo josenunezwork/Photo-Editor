@@ -78,7 +78,6 @@ describe('quality.jpegopt', () => {
   const roots: string[] = [];
   afterEach(async () => { vi.restoreAllMocks(); for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
 
-  /** Deterministic synthetic pixels only: gradient + shapes + noise, or a flat product-like backdrop with one object. */
   function synthetic(kind: 'scene' | 'product', size: number): Uint8Array {
     const data = new Uint8Array(size * size * 4);
     let seed = 12345;
@@ -103,7 +102,6 @@ describe('quality.jpegopt', () => {
     for (let i = 0; i < a.length; i++) if (i % 4 !== 3) { const d = a[i]! - b[i]!; sum += d * d; n++; }
     return sum === 0 ? Infinity : 10 * Math.log10(255 * 255 / (sum / n));
   };
-  /** Walk the JPEG segments: frame markers and, per SOS, its component ids, spectral selection and file offset. */
   function scanLayout(bytes: Uint8Array) {
     const buf = Buffer.from(bytes), frame: number[] = [], scans: { offset: number; ids: number[] }[] = [];
     for (let p = 2; p + 4 <= buf.length;) {
@@ -112,7 +110,6 @@ describe('quality.jpegopt', () => {
       if (marker === 0xda) {
         const n = buf[p + 4]!;
         scans.push({ offset: p, ids: Array.from({ length: n }, (_, i) => buf[p + 5 + i * 2]!) });
-        // Skip entropy-coded data to the next real marker.
         p += length + 2;
         while (p + 1 < buf.length && !(buf[p] === 0xff && buf[p + 1] !== 0 && !(buf[p + 1]! >= 0xd0 && buf[p + 1]! <= 0xd7))) p++;
       } else p += length + 2;
@@ -170,7 +167,6 @@ describe('quality.jpegopt', () => {
           expect(v1.files[quality]!.equals(before)).toBe(true);
           expect(inspectSource(after).format).toBe('jpeg');
           expect(sampling444(after)).toBe('4:4:4');
-          // Sequential baseline frame (never SOF2), three non-interleaved scans of one component each.
           expect(scanLayout(after).frame).toEqual([0xc0]);
           expect(scanLayout(after).scans.map(scan => scan.ids)).toEqual([[1], [2], [3]]);
           const a = decode(before), b = decode(after), identical = Buffer.from(a).equals(Buffer.from(b));
@@ -194,7 +190,6 @@ describe('quality.jpegopt', () => {
         expect(Buffer.from(decode(std)).equals(Buffer.from(decode(opt)))).toBe(true);
         expect(opt.length).toBeLessThan(std.length);
       }
-      // The jpeg-js fallback has fixed tables: the option is ignored there and the bytes are the same.
       const a = exportImage.encodeOutput(pixels, 128, 128, 'jpeg', 92, null, { optimizeHuffman: true }).bytes;
       const b = exportImage.encodeOutput(pixels, 128, 128, 'jpeg', 92, null).bytes;
       expect(Buffer.from(a).equals(Buffer.from(b))).toBe(true);

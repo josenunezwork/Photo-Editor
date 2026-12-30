@@ -1,4 +1,3 @@
-/** A model family: every listed id this matches, with the version as its first two groups (minor optional). */
 export type ModelFamily = RegExp;
 
 function familyVersion(id: string, family: ModelFamily): readonly [number, number] | null {
@@ -6,7 +5,6 @@ function familyVersion(id: string, family: ModelFamily): readonly [number, numbe
   return match ? [Number(match[1]), Number(match[2] ?? 0)] : null;
 }
 
-/** The highest-versioned listed model of one family, or null when the list has none. */
 export function newestListedModel(ids: readonly string[], family: ModelFamily): string | null {
   const matches = ids.flatMap(id => {
     const version = familyVersion(id, family);

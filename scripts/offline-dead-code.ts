@@ -8,19 +8,14 @@ import { decodeVlqSegment } from './source-map-segments';
 
 type Node = { type: string; start: number; end: number; [key: string]: unknown };
 
-/** What one top-level declaration or statement names. */
 interface TopLevelCode {
   readonly start: number;
   readonly end: number;
-  /** Where its name is written, which is what the source map names. */
   readonly namedAt: number;
   readonly names: readonly string[];
-  /** Runs whenever the chunk is loaded; a declaration counts as live only when something names it. */
   readonly runsOnLoad: boolean;
   readonly refs: readonly string[];
-  /** Imports by `import()`, with the exports the caller reads, or `*`. */
   readonly dynamicImports: readonly { readonly specifier: string; readonly names: readonly string[] | '*' }[];
-  /** Emitted files named in a string, such as a worker URL. */
   readonly files: readonly string[];
 }
 
@@ -46,7 +41,6 @@ function patternNames(pattern: Node | null, out: string[]): void {
   else if (pattern.type === 'RestElement') patternNames(pattern.argument as Node, out);
 }
 
-/** `let`, `const`, `class` and `function` names a block declares itself. */
 function blockNames(statements: readonly Node[]): string[] {
   const out: string[] = [];
   for (const statement of statements) {
@@ -56,7 +50,6 @@ function blockNames(statements: readonly Node[]): string[] {
   return out;
 }
 
-/** `var` names anywhere in a function body, stopping at nested functions. */
 function varNames(node: Node, out: string[]): void {
   if (node.type === 'VariableDeclaration' && node.kind === 'var') for (const declarator of node.declarations as Node[]) patternNames(declarator.id as Node, out);
   for (const child of childrenOf(node)) if (!isFunction(child)) varNames(child, out);
@@ -64,7 +57,6 @@ function varNames(node: Node, out: string[]): void {
 
 const EMITTED_JS_BASENAME = /[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8}\.js/gu;
 
-/** The exports a caller of `import()` reads: `.then(e => e.a)`, `.then(({ a }) => ...)` or `const { a } = await ...`. */
 function dynamicImportNames(node: Node, parents: readonly Node[]): readonly string[] | '*' {
   const parent = parents.at(-1);
   const pattern = (target: Node): readonly string[] | '*' => {
@@ -182,10 +174,9 @@ function parseChunk(source: string): ParsedChunk {
   const topNames = new Set([...imports.keys(), ...declarations.flatMap((entry) => entry.names)]);
   const code = declarations.map(({ node, names, runsOnLoad }) => {
     const text = source.slice(node.start, Math.min(node.end, node.start + 120));
-    // `Name.displayName = "..."` belongs to Name: it alone does not keep Name in use.
     const target = /^([\w$]+)\.displayName=/u.exec(text)?.[1];
     if (runsOnLoad && target !== undefined && declarations.some((entry) => entry.names.includes(target))) return readTopLevelCode(node, [target], false, topNames);
-    // Vite's preload list names every chunk a dynamic import will need; the import itself is followed instead.
+    // Vite's __vite__mapDeps preload list names every chunk a dynamic import needs; ignore its refs because dynamic imports are followed directly.
     if (names.includes('__vite__mapDeps')) return { start: node.start, end: node.end, namedAt: node.start, names, runsOnLoad: true, refs: [], dynamicImports: [], files: [] };
     return readTopLevelCode(node, names, runsOnLoad, topNames);
   });
@@ -194,7 +185,6 @@ function parseChunk(source: string): ParsedChunk {
   return { code, byName, imports, exports, staticSpecifiers };
 }
 
-/** The source file and original name at a position of an emitted chunk, read from its hidden source map. */
 function sourceLookup(source: string, mapJson: string): (position: number) => { source: string; name: string | null } | null {
   const map = JSON.parse(mapJson) as { sources?: string[]; names?: string[]; mappings?: string };
   const sources = (map.sources ?? []).map((entry) => entry.replace(/^(?:\.\.\/)+/u, ''));
@@ -235,29 +225,22 @@ function sourceLookup(source: string, mapJson: string): (position: number) => { 
 
 interface UnreachedCode {
   readonly chunk: string;
-  /** Original name from the source map, or the emitted one. */
   readonly name: string;
   readonly bytes: number;
-  /** Repository path from the source map, or null without one. */
   readonly source: string | null;
-  /** Start of the emitted text, to find the declaration by. */
   readonly text: string;
 }
 
 interface UnreachedCodeInput {
-  /** Every emitted JS file by dist path. */
   readonly artifacts: Readonly<Record<string, string>>;
-  /** The chunks that are present: install-precached files, or the start-up set. */
   readonly present: ReadonlySet<string>;
   readonly entries: readonly string[];
-  /** Follow `import()` and worker URLs into other present chunks. Off for the start-up set, which asks what runs without them. */
   readonly followFirstUse?: boolean;
   readonly sourceMap?: (path: string) => string | null;
 }
 
 const WORKER_STARTER = /^function \w+\(\w+\)\{return new Worker\(/u;
 
-/** Every declaration in the present chunks that nothing starting from the entries names, largest first. */
 export function findUnreachedCode({ artifacts, present, entries, followFirstUse = true, sourceMap }: UnreachedCodeInput): UnreachedCode[] {
   const chunks = new Map<string, ParsedChunk>();
   for (const path of present) if (path in artifacts) chunks.set(path, parseChunk(artifacts[path]!));
@@ -323,7 +306,7 @@ export function findUnreachedCode({ artifacts, present, entries, followFirstUse 
     chunk.code.forEach((entry, index) => {
       if (live.get(path)!.has(index)) return;
       const text = artifacts[path]!.slice(entry.start, entry.end);
-      // Vite writes a worker's starter without a mapping, so the one before it names whatever source stands there.
+      // Vite emits a worker starter without a source mapping, so a source-map lookup falls back to whatever preceding source stands there.
       const origin = WORKER_STARTER.test(text) ? null : lookup?.(entry.namedAt) ?? null;
       unreached.push({ chunk: path, name: origin?.name ?? entry.names.join(','), bytes: new TextEncoder().encode(text).length, source: origin?.source ?? null, text: text.slice(0, 160) });
     });
@@ -331,9 +314,6 @@ export function findUnreachedCode({ artifacts, present, entries, followFirstUse 
   return unreached.sort((left, right) => right.bytes - left.bytes);
 }
 
-// ── The guard ────────────────────────────────────────────────────────────────
-
-/** Installed bytes of one source file that no offline code reaches. */
 export interface OfflineDeadCode {
   readonly source: string;
   readonly bytes: number;
@@ -343,7 +323,6 @@ export interface OfflineDeadCode {
 
 export interface OfflineDeadCodeAllowance {
   readonly source: string;
-  /** Minified bytes this source may hold. Lower it when the number falls; never raise it to pass. */
   readonly bytes: number;
   readonly reason: string;
 }
@@ -352,7 +331,6 @@ const LOOK_IDENTITY = 'The saved-Look digest covers this file, so splitting it n
 
 const BRIDGE_HALF = 'Installed code reads one half; the other serves the automation bridge and Ask, whose chunks are stored in the background and run offline from then on. A split would free it.';
 
-/** Reviewed sources whose unreached half stays installed. */
 export const OFFLINE_DEAD_CODE_ALLOWANCES: readonly OfflineDeadCodeAllowance[] = Object.freeze([
   { source: 'src/lib/library/creativeCompanionActions.ts', bytes: 5_100, reason: 'Deletes saved companion data. It stays installed so clearing never waits for the network.' },
   { source: 'src/lib/pixelOps/filtersWasm.ts', bytes: 4_300, reason: LOOK_IDENTITY },
@@ -370,7 +348,6 @@ export const OFFLINE_DEAD_CODE_ALLOWANCES: readonly OfflineDeadCodeAllowance[] =
   { source: 'src/lib/automation/recipe/recipeValidation.ts', bytes: 1_100, reason: BRIDGE_HALF },
 ]);
 
-/** One source file above this fails: split it, and pin the unreached part beside the on-demand code that calls it. */
 export const OFFLINE_DEAD_CODE_SOURCE_BYTES = 1_000;
 /** All smaller remains together, so waste cannot build up in pieces too small to name. */
 export const OFFLINE_DEAD_CODE_SMALL_TOTAL_BYTES = 50_000;
@@ -379,7 +356,6 @@ export function findOfflineDeadCode({ artifacts, precached, indexHtml, startedBy
   readonly artifacts: Readonly<Record<string, string>>;
   readonly precached: readonly string[];
   readonly indexHtml: string;
-  /** Hash-free paths of installed chunks that start through a file name no emitted reference spells out. */
   readonly startedByWorkerCode: readonly string[];
   readonly sourceMap: (path: string) => string | null;
 }): OfflineDeadCode[] {

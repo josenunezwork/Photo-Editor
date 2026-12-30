@@ -1,9 +1,4 @@
-// SYNTHETIC paid-carrier cassettes, generated at run time into a temp dir; only manifest.json (verdicts) is committed.
-// The `pipeline-*` cassettes are the live-shaped paidPipelineDryRun scenarios filed through the real Gemini adapter.
-// Every pixel is computed from the formulas below: no photograph, crop or receipt is involved, so the bank is safe in the
-// public repository. Each cassette is filed by the real archive writer around a fake paid service that composes exactly as
-// the Gemini adapter does (same planes, same check record), then its recorded verdict is listed in manifest.json.
-// Re-record the manifest deliberately with: PAID_CARRIER_BANK_RECORD=1 npx vite-node scripts/engine-eval/generatePaidCarrierCassetteBank.ts
+// Usage: PAID_CARRIER_BANK_RECORD=1 npx vite-node scripts/engine-eval/generatePaidCarrierCassetteBank.ts
 import { copyFile, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -25,7 +20,6 @@ type Pixel = (x: number, y: number) => number;
 const inMark = (x: number, y: number) => x >= 84 && x < 108 && y >= 68 && y < 92;
 const inMask = (x: number, y: number) => x >= 80 && x < 112 && y >= 64 && y < 96;
 const inBowl = (x: number, y: number) => (x - 140) ** 2 + (y - 80) ** 2 < 14 ** 2;
-/** A soft shadow tail trailing right of the mark, outside the mask. */
 const inTail = (x: number, y: number) => x >= 112 && x < 124 && y >= 70 && y < 90;
 const hash = (x: number, y: number, seed: number) => { const n = Math.sin(x * 12.9898 + y * 78.233 + seed * 37.719) * 43758.5453; return n - Math.floor(n); };
 const surface = (x: number, y: number) => 120 + Math.round(10 * Math.sin(x / 5) + 8 * Math.cos(y / 4) + 6 * (hash(x, y, 1) - 0.5));
@@ -46,7 +40,6 @@ const zonePlane = (zone: (x: number, y: number) => boolean) => {
 };
 const focus: GeminiFocusWindow = { sourceWidth: W, sourceHeight: H, ...FOCUS, mapping: createGeminiFrameMapping(FOCUS.width, FOCUS.height, FOCUS.width * 2, FOCUS.height * 2)! };
 const jitter = (x: number, y: number) => Math.round(2 * (hash(x, y, 7) - 0.5));
-/** A small ring of high-contrast specks inside the mask: invented detail where a clean fill belongs. */
 const specks = (x: number, y: number) => {
   for (const [cx, cy] of [[90, 72], [100, 72], [90, 88], [100, 88], [95, 80]]) if ((x - cx) ** 2 + (y - cy) ** 2 <= 5) return true;
   return false;
@@ -79,7 +72,6 @@ export const BANK_SCENARIOS: readonly BankScenario[] = [
 
 const pixels = (data: Uint8Array): GeneralImagePixels => encodeGeneralImagePixels(W, H, data)!;
 
-/** The Gemini adapter's composition step, in shape: planes, compose with a check trace, then the record. */
 function fakeGemini(carrierFull: Uint8Array) {
   const carrier = cropGeminiFocusWindow(carrierFull, focus);
   return {
@@ -125,7 +117,6 @@ export interface BankManifestEntry {
   readonly rejectedCheck: string | null;
 }
 
-/** Files one scenario as a cassette directory at `<outDir>/<name>` (without the archive's receipt, which carries a task hash). */
 export async function recordBankScenario(scenario: BankScenario, outDir: string): Promise<BankManifestEntry> {
   const root = await mkdtemp(join(tmpdir(), 'paid-bank-'));
   try {
@@ -149,10 +140,6 @@ export async function recordBankScenario(scenario: BankScenario, outDir: string)
   }
 }
 
-/**
- * Files one live-shaped dry-run scenario (paidPipelineDryRun: the real brief, request, Gemini adapter and composition, with a
- * scripted reply behind a stubbed fetcher) as a cassette at `<outDir>/pipeline-<name>`, through the real archive writer.
- */
 export async function recordPipelineScenario(scenario: DryRunScenario, outDir: string): Promise<BankManifestEntry> {
   const root = await mkdtemp(join(tmpdir(), 'paid-bank-pipeline-'));
   try {
@@ -171,7 +158,6 @@ export async function recordPipelineScenario(scenario: DryRunScenario, outDir: s
   }
 }
 
-/** Generates every scenario's cassette under `outDir` (a temp dir: no image is ever committed) and returns the recorded verdicts. */
 export async function generateBank(outDir: string): Promise<BankManifestEntry[]> {
   await mkdir(outDir, { recursive: true });
   const entries: BankManifestEntry[] = [];
@@ -180,7 +166,6 @@ export async function generateBank(outDir: string): Promise<BankManifestEntry[]>
   return entries;
 }
 
-/** The committed expectation: verdicts only. Re-record it deliberately with PAID_CARRIER_BANK_RECORD=1. */
 export async function writeBankManifest(entries: readonly BankManifestEntry[]): Promise<void> {
   await writeFile(join(PAID_CARRIER_BANK_DIR, PAID_CARRIER_BANK_MANIFEST), JSON.stringify({ schema: 1, synthetic: true, cassettes: entries }, null, 2) + '\n');
 }

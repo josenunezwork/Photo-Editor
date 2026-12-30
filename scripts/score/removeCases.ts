@@ -8,10 +8,6 @@ const garage = on('work', 'floor-backpack'), desk = on('work', 'desk-lamp'), por
 const beach = on('count', 'beach-dog'), box = on('count', 'box-sneakers'), city = on('count', 'city-rain'), candle = on('count', 'cat-candle'), cloth = on('count', 'dark-headphones'), green = on('count', 'green-mug');
 const spoon = on('count', 'mug-spoon'), room = on('count', 'green-sofa'), flask = on('count', 'steel-bottle'), watch = on('count', 'watch-desk'), sea = on('count', 'seaside-1960s'), lamp = on('count', 'cat-lamp');
 
-/**
- * Half of them to work with, half only to be counted: other photos, other things. Photos that show the same place are in
- * one half. There is no lawn and no brick wall among the free photos; fur, carpet, scrub and tiles stand in for them.
- */
 export const CASES: readonly RemoveCase[] = [
   lake('sky', 'shoe', 0.25, 0.2, { share: 0.01 }),
   lake('water', 'mug', 0.6, 0.62, { share: 0.02 }),
@@ -111,7 +107,6 @@ export const CASES: readonly RemoveCase[] = [
   sea('pavement', 'words', 0.85, 0.94, { words: '9 6 68', share: 0.035, ask: 'remove the text' }),
   green('wood', 'words', 0.84, 0.93, { words: '26 12 98', share: 0.035 }),
 
-  // Marked carelessly. Right is a clean place where it was marked: what was left out may stay, but not grow into it.
   ...[
     brunch('wood', 'mug', 0.2, 0.45, { share: 0.03, shadow: true, leaves: 'shadow' }),
     garage('concrete', 'shoe', 0.72, 0.75, { share: 0.03, shadow: true, large: true, leaves: 'shadow' }),
@@ -128,7 +123,6 @@ export const CASES: readonly RemoveCase[] = [
     watch('dark wood', 'vase', 0.18, 0.75, { share: 0.03, shadow: true, leaves: 'rim' }),
     spoon('wood', 'cup', 0.2, 0.7, { share: 0.05, shadow: true, large: true, leaves: 'side' }),
   ].map((one): RemoveCase => ({ ...one, half: 'careless-count' })),
-  // Counted once for the choice between two fills, and looked at since.
   ...[
     on('count', 'blue-candle')('paper', 'cup', 0.2, 0.62, { share: 0.03, shadow: true, leaves: 'shadow' }),
     on('count', 'candle-amber')('fur', 'bag', 0.25, 0.75, { share: 0.03, shadow: true, leaves: 'rim' }),
@@ -143,7 +137,6 @@ export const CASES: readonly RemoveCase[] = [
     beach('sand', 'cup', 0.4, 0.87, { share: 0.03, shadow: true, leaves: 'shadow' }),
     on('count', 'ribbed-vase')('paper', 'flask', 0.18, 0.8, { share: 0.03, shadow: true, leaves: 'side' }),
   ].map((one): RemoveCase => ({ ...one, half: 'careless-work' })),
-  // Written down before the choice was counted for the last time.
   ...[
     on('count', 'linen-lamp')('wall', 'vase', 0.15, 0.3, { share: 0.04, leaves: 'rim' }),
     on('count', 'cat-vase')('wall', 'bag', 0.2, 0.35, { share: 0.04, leaves: 'side' }),
@@ -158,7 +151,6 @@ export const CASES: readonly RemoveCase[] = [
     sea('pavement', 'bag', 0.82, 0.85, { share: 0.03, shadow: true, large: true, leaves: 'rim' }),
     on('count', 'cat-mug')('paper', 'bag', 0.85, 0.3, { share: 0.03, shadow: true, leaves: 'side' }),
   ].map((one): RemoveCase => ({ ...one, half: 'careless-new' })),
-  // Written down before the look at the own result was begun, and counted once at its end.
   ...[
     on('count', 'desk-lamp2')('table edge', 'shoe', 0.15, 0.78, { share: 0.02, shadow: true }),
     on('count', 'desk-lamp2')('wall', 'sign', 0.85, 0.3, { share: 0.03, large: true }),
@@ -187,7 +179,6 @@ export const CASES: readonly RemoveCase[] = [
     watch('dark wood', 'shoe', 0.75, 0.85, { share: 0.03, shadow: true, leaves: 'shadow' }),
     on('count', 'candle-fur')('fur', 'vase', 0.8, 0.8, { share: 0.03, shadow: true, large: true, leaves: 'rim' }),
   ].map((one): RemoveCase => ({ ...one, half: 'careless-sealed' })),
-  // Written down before the fill took anything along by itself, and judged strictly: against the photo as it was, all of the thing and its shadow gone, a neighbor untouched.
   ...[
     on('count', 'cat-mug')('paper', 'shoe', 0.15, 0.85, { share: 0.03, shadow: true, leaves: 'shadow' }),
     on('count', 'ribbed-vase')('paper', 'mug', 0.15, 0.35, { share: 0.03, shadow: true, warm: true, leaves: 'shadow' }),

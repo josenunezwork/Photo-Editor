@@ -24,7 +24,6 @@ function makeScenePhoto(width: number, height: number): GeneralImageAsset {
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const o = (y * width + x) * 4;
-      // Non-plain checkered room scene so Tier-0 has NO `product` part (backdrop: 'uncertain').
       const checker = ((Math.floor(x / 16) + Math.floor(y / 16)) % 2) ? 170 : 115;
       const inCabinet = x >= 24 && x < 76 && y >= 20 && y < 104;
       const inPerson = x >= 88 && x < 118 && y >= 28 && y < 116;
@@ -141,7 +140,6 @@ describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> scen
       markEntered();
       if (people === 'stopped') await providerGate;
       const out = decodeGeneralImagePixels(req.source)!;
-      // A provider may paint beyond the supplied matte. The worker and runner clamp its reply.
       const mask = decodeGeneralImagePixels(req.mask!)!;
       for (let i = 0; i < 128 * 128; i += 1) {
         if (mask[i * 4 + 3] || people === 'overlap' && personAlpha[i]) {
@@ -257,7 +255,6 @@ describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> scen
     expect(imageEdit.mock.calls[0]?.[0].mask).not.toBeNull();
     const out = decodeGeneralImagePixels(snap.candidates[0]!.pixels)!;
     const orig = decodeGeneralImagePixels(photo)!;
-    // Inside cabinet changed to slate blue (85, 105, 135).
     const cabOff = (60 * 128 + 48) * 4;
     expect(Array.from(out.slice(cabOff, cabOff + 3))).toEqual([85, 105, 135]);
     const sentAlpha = decodeGeneralImagePixels(imageEdit.mock.calls[0]![0].mask!)!;

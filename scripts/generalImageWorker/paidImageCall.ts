@@ -12,7 +12,6 @@ import type { ImageReservationLedger, ImageReservationRecord } from './imageRese
 export const DEFAULT_PAID_IMAGE_PROVIDER_TIMEOUT_MS = 300_000;
 export { MAX_SANE_IMAGE_CHARGE_MICROS };
 
-/** Splits a total request quote across `count` images, placing any remainder micros on the earliest images. */
 export function splitQuoteMicros(totalQuoteMicros: number, count: number): readonly number[] {
   const n = Math.max(1, Math.floor(count));
   const base = Math.floor(totalQuoteMicros / n);
@@ -20,32 +19,13 @@ export function splitQuoteMicros(totalQuoteMicros: number, count: number): reado
   return Object.freeze(Array.from({ length: n }, (_, ordinal) => base + (ordinal < rem ? 1 : 0)));
 }
 
-/**
- * Adapter-reported settlement facts attached out-of-band so wire objects stay schema-clean.
- * Adapters report only what they saw (valid reported usage or none, plus whether raw usage was invalid)
- * along with the request's trusted pricing quote; the single runner settle function decides the ledger figure.
- */
 export interface AdapterSettlementEvidence {
   readonly quoteMicros: number;
   readonly pricingBasis?: string;
-  /**
-   * Published single-image price at the requested size (micro-dollars), used only when the call failed
-   * before producing an image with no usage reported and provider documentation does not state non-billing.
-   */
   readonly failedNoImageEstimateMicros?: number;
-  /**
-   * True only when the adapter proved the call failed with no image returned and no usage reported.
-   * Calls that produced an image (or returned an unparseable 200 body) leave this false so settlement keeps the full quote.
-   */
   readonly failedWithoutImage?: boolean;
-  /**
-   * True only when `failedWithoutImage` is true and the provider's official documentation states that
-   * this error status is not billed (e.g. Google Gemini API billing docs for HTTP 400/500 errors).
-   */
   readonly notBilledPerProviderDocs?: boolean;
-  /** A reply failed before yielding a usable provider image or valid usage. */
   readonly noChargeReported?: boolean;
-  /** The call went through the person's own subscription, which bills no call: success and failure both settle at $0. */
   readonly subscriptionNotBilled?: boolean;
   /** Bounded, sanitized upstream failure reason captured on a not-billed error; never carries credentials or image bytes. */
   readonly upstreamFailure?: GeneralImageUpstreamFailureReason;
@@ -82,7 +62,6 @@ export function getAdapterBatchSettlementEvidence(target: unknown): readonly Ada
   return target !== null && typeof target === 'object' ? batchSettlementEvidence.get(target) ?? null : null;
 }
 
-/** Copies out-of-band adapter settlement evidence across pixel-clamping/copy transforms before ledger settlement. */
 export function carryAdapterSettlementEvidence<T extends object>(from: unknown, to: T): T {
   if (from === to) return to;
   const single = getAdapterSettlementEvidence(from);
@@ -344,7 +323,6 @@ export function resolvePaidImageSettlement(input: Readonly<{
     };
   }
 
-  // costStatus === 'upper-bound': prefer the trusted request quote over any hold-sized receipt figure.
   if (rawCharged > reservedMicros) {
     return {
       chargedMicros: fallbackMicros,
@@ -392,7 +370,6 @@ function buildSettlementInput(
         invalidUsageFlag: evidence.invalidUsageFlag,
         usageStatus: evidence.usageStatus,
         noChargeReported: evidence.subscriptionNotBilled === true || fromFailure && evidence.noChargeReported === true,
-        // Only failure paths can settle below the full quote; a call that returned an image never under-counts.
         ...(fromFailure && evidence.failedWithoutImage === true
           ? {
               failedWithoutImage: true,
@@ -551,8 +528,6 @@ export function createPaidImageCallRunner(
         ...(validated.invalidUsageFlag ? { invalidUsageFlag: true } : {}),
       });
     }
-    // Upstream call never returned a reply (connection lost or provider request timeout):
-    // mark unconfirmed and keep the held amount counted against the allowance.
     await ledger.markUnconfirmed(reservationId);
     const record = ledger.get(reservationId);
     await callbacks?.onUnconfirmed?.(reservedMicros);
@@ -664,7 +639,6 @@ export function createPaidImageCallRunner(
               resolvedByUpstream = true;
               clearTimeout(timer);
               const failure = error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', 'unknown');
-              // Only skip after timeout when the error is an unconfirmed network/abort outcome with no definite reply.
               if (settledByTimeout && failure.dispatch === 'unknown' && !failure.receipt && !getAdapterSettlementEvidence(failure)) return;
               const outcome = await settleFromFailure(reservationId, assignmentId, reservedMicros, pricingMicros, failure, undefined, callbacks);
               if (!settledByTimeout) resolve(outcome);

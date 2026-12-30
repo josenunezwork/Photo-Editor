@@ -79,7 +79,6 @@ describe('worker delivery identity gate', () => {
     expect(p.instances).toEqual([{ id: 'product-0', kind: 'product', areaFraction: 576 / 4096, score: 0.9 }, { id: 'person-0', kind: 'person', areaFraction: 576 / 4096, score: 0.9 }]);
   });
   it('reads every one of twelve text masks and refuses a thirteenth', async () => {
-    // Twelve separate 8 x 8 products: under the old four-mask read, the answer itself was refused.
     const twelve = Array.from({ length: 12 }, (_, index) => mask(square(8, (index % 4) * 16, Math.floor(index / 4) * 16)));
     const p = await fixture(text => text === 'mailbox' ? twelve : []).cache.prepare(request(), signal);
     expect(p.instances.filter(instance => instance.kind === 'product')).toHaveLength(12);
@@ -105,7 +104,6 @@ describe('worker delivery identity gate', () => {
     const f = fixture(text => text === 'person' ? [mask()] : []), p = await f.cache.prepare(request(), signal);
     const v1Fail = measured(f.evaluate(p));
     expect(v1Fail).toMatchObject({ version, pass: false, failures: ['person-identity'] });
-    // Strict older v1 readers reject unknown keys, so v1 responses omit failureReasons.
     expect(v1Fail).not.toHaveProperty('failureReasons');
     expect(readExactDataRecord(v1Fail, { required: ['version', 'gateVersion', 'pass', 'failures', 'measured', 'unmeasured', 'targetInstanceIds', 'products', 'people'] })).not.toBeNull();
     const fullTarget = Buffer.from(square()).toString('base64');
@@ -178,7 +176,7 @@ describe('worker delivery identity gate', () => {
       const i = y * w + x;
       let r = 170, g = 175, b = 180;
       if (x >= 400 && x < 406 && y >= 200 && y < 240) {
-        personBytes[i] = 255; // 240 px (below 5e-4 * 500,000 = 250 px)
+        personBytes[i] = 255;
         r = 215; g = 170; b = 140;
       }
       srcBytes.set([r, g, b, 255], i * 4);
@@ -209,7 +207,7 @@ describe('worker delivery identity gate', () => {
   });
 
   it('admits close-up portrait person masks above the product maxArea limit and catches local person damage even when covered by target alpha', async () => {
-    const portraitMask = square(56, 4, 4); // 3136 / 4096 = 76.6% > product maxArea 0.6
+    const portraitMask = square(56, 4, 4);
     const f = fixture(text => text === 'person' ? [mask(portraitMask)] : []);
     const p = await f.cache.prepare(request(), signal);
     expect(p.instances).toHaveLength(1);
@@ -271,7 +269,6 @@ describe('worker delivery identity gate', () => {
 
   it('protects people the detector finds while leaving a targeted product-only mask unchecked when the detector finds no person', async () => {
     const fullTarget = Buffer.from(square()).toString('base64');
-    // Product-only detection (detector misses a person): targeted product is exempted and person-identity is unmeasured.
     const productOnly = fixture(text => text === 'mailbox' ? [mask(square())] : []);
     const pOnly = await productOnly.cache.prepare(request(), signal);
     const rOnly = measured(productOnly.evaluate(pOnly, pixels([20, 180, 40], square()), fullTarget));
@@ -279,7 +276,6 @@ describe('worker delivery identity gate', () => {
     expect(rOnly.measured).not.toContain('person-identity');
     expect(rOnly.targetInstanceIds).toEqual(['product-0']);
 
-    // Adding an independent person detection over the same pixels catches the change and refuses product exemption.
     const withPerson = fixture(text => text === 'mailbox' || text === 'person' ? [mask(square())] : []);
     const pBoth = await withPerson.cache.prepare(request(), signal);
     const rBoth = measured(withPerson.evaluate(pBoth, pixels([20, 180, 40], square()), fullTarget));
@@ -291,7 +287,6 @@ describe('worker delivery identity gate', () => {
 
   it('measures sub-target product telemetry without vetoing intentional LayerProgram edits', async () => {
     const f = fixture(), p = await f.cache.prepare(request(), signal);
-    // Product is 24x24 at (16..39, 16..39) = 576 px; target is an 8x8 patch (~11% < 50%) inside it.
     const subTarget = square(8, 20, 20);
     const subTargetB64 = Buffer.from(subTarget).toString('base64');
 
@@ -310,27 +305,23 @@ describe('worker delivery identity gate', () => {
   });
 
   it('passes product-hue when editing non-person pixels of a product that overlaps a person, while still failing if the person changes', async () => {
-    // Product covers (8..48, 16..48) = 40x32; person overlaps its right 40% at (32..48, 16..48) = 16x32.
     const productMask = new Uint8Array(width * height);
     const personMask = new Uint8Array(width * height);
     const lockerTarget = new Uint8Array(width * height);
     for (let y = 16; y < 48; y++) {
       for (let x = 8; x < 48; x++) productMask[y * width + x] = 255;
       for (let x = 32; x < 48; x++) personMask[y * width + x] = 255;
-      // Target covers the left locker portion only, with person subtracted (ADR 0163).
       for (let x = 8; x < 28; x++) lockerTarget[y * width + x] = 255;
     }
     const f = fixture(text => text === 'locker' ? [mask(productMask)] : text === 'person' ? [mask(personMask)] : []);
     const p = await f.cache.prepare(request(), signal);
     const targetB64 = Buffer.from(lockerTarget).toString('base64');
 
-    // Changing only inside lockerTarget leaves the person and untargeted locker untouched -> passes.
     const clean = measured(f.evaluate(p, pixels([20, 180, 40], lockerTarget), targetB64));
     expect(clean.pass).toBe(true);
     expect(clean.failures).toEqual([]);
     expect(clean.targetInstanceIds).toEqual([]);
 
-    // Damaging the person still fails person-identity even with targetB64 set.
     const personDamaged = new Uint8Array(lockerTarget);
     for (let y = 20; y < 44; y++) for (let x = 34; x < 46; x++) personDamaged[y * width + x] = 255;
     const damaged = measured(f.evaluate(p, pixels([20, 180, 40], personDamaged), targetB64));
@@ -466,7 +457,6 @@ describe('deliveryGate.faceHand', () => {
     version: SAM31_VERSION, requestId: input.requestId, sourceSha256: input.source.sha256, width, height, modelId: SAM31_MODEL_ID,
     checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: input.mode, masks, detectedCount: masks.length, hasMore: false, elapsedMs: { encode: 1, decode: 1 },
   });
-  /** SAM answers keyed by the prompt text; a 'face'/'hand' key answers both the bare and the "human ..." prompt. */
   async function run(answers: Record<string, readonly Sam31Mask[]>, edit: Uint8Array) {
     const segmentTextBatch = vi.fn(async (inputs: readonly Sam31TextRequest[]) => inputs.map(input =>
       response(input, answers[input.text.replace(/^human /, '')] ?? [])));
@@ -524,7 +514,6 @@ describe('personOverlapLock', () => {
 const WIDTH = 1380;
 const HEIGHT = 698;
 
-/** Recorded 47 closed locker panes from `warehouse-lockers-composite.webp` (1380 x 698). */
 const RECORDED_CLOSED_PANES: readonly Readonly<{ x: number; y: number; width: number; height: number }>[] = [
   { x: 0, y: 142, width: 43, height: 107 }, { x: 0, y: 286, width: 43, height: 108 },
   { x: 0, y: 429, width: 43, height: 112 }, { x: 0, y: 573, width: 43, height: 115 },
@@ -538,7 +527,6 @@ const RECORDED_CLOSED_PANES: readonly Readonly<{ x: number; y: number; width: nu
   { x: 320, y: 392, width: 44, height: 100 }, { x: 320, y: 518, width: 44, height: 103 },
   { x: 395, y: 140, width: 43, height: 91 }, { x: 395, y: 261, width: 43, height: 94 },
   { x: 395, y: 383, width: 43, height: 97 }, { x: 395, y: 505, width: 43, height: 100 },
-  // Col 6 (Row 0 open cubby omitted)
   { x: 469, y: 257, width: 41, height: 91 }, { x: 469, y: 375, width: 41, height: 94 },
   { x: 469, y: 493, width: 41, height: 96 },
   { x: 534, y: 132, width: 40, height: 93 }, { x: 537, y: 253, width: 40, height: 88 },
@@ -549,12 +537,10 @@ const RECORDED_CLOSED_PANES: readonly Readonly<{ x: number; y: number; width: nu
   { x: 668, y: 352, width: 37, height: 86 }, { x: 668, y: 460, width: 37, height: 87 },
   { x: 731, y: 138, width: 36, height: 79 }, { x: 731, y: 241, width: 36, height: 81 },
   { x: 731, y: 345, width: 36, height: 83 }, { x: 731, y: 449, width: 36, height: 85 },
-  // Col 11 (Rows 1-2 touch the left worker's khaki sleeve)
   { x: 791, y: 138, width: 35, height: 76 }, { x: 791, y: 237, width: 35, height: 79 },
   { x: 791, y: 338, width: 35, height: 81 }, { x: 791, y: 439, width: 35, height: 82 },
 ];
 
-/** Recorded left worker's sleeve + torso silhouette overlapping Col 11 Rows 1-2 (`x = 793..844, y = 216..388`). */
 const WORKER_SLEEVE_RECT = { x: 793, y: 216, width: 120, height: 172 };
 
 function fillAlpha(mask: Uint8Array, rect: Readonly<{ x: number; y: number; width: number; height: number }>): void {
@@ -577,14 +563,12 @@ describe('person overlap exclusion on recorded locker-bank geometry', () => {
     const personMask = new Uint8Array(WIDTH * HEIGHT);
     fillAlpha(personMask, WORKER_SLEEVE_RECT);
 
-    // Before person subtraction, Col 11 Rows 1-2 directly overlap the worker's khaki sleeve.
     let rawOverlap = 0;
     for (let i = 0; i < unionAlpha.length; i += 1) {
       if (unionAlpha[i]! > 0 && personMask[i]! > 0) rawOverlap += 1;
     }
     expect(rawOverlap).toBeGreaterThan(2_000);
 
-    // Build source photo with steel doors, dark panes, open doorless cubby at Col 6 Row 0, and light khaki sleeve.
     const sourceRgba = new Uint8Array(WIDTH * HEIGHT * 4);
     for (let y = 0; y < HEIGHT; y += 1) {
       for (let x = 0; x < WIDTH; x += 1) {
@@ -616,14 +600,12 @@ describe('person overlap exclusion on recorded locker-bank geometry', () => {
     expect(filtered.applied).toBe(true);
     expect(filtered.keptPanes).toHaveLength(47);
 
-    // Zero overlap with the person mask by construction.
     let postOverlap = 0;
     for (let i = 0; i < filtered.alpha.length; i += 1) {
       if (filtered.alpha[i]! > 0 && personMask[i]! > 0) postOverlap += 1;
     }
     expect(postOverlap).toBe(0);
 
-    // Simulate a model candidate that edits every pane AND darkens the worker's sleeve by 29/255.
     const rawCandidate = new Uint8Array(sourceRgba);
     for (let i = 0; i < WIDTH * HEIGHT; i += 1) {
       const off = i * 4;
@@ -638,7 +620,6 @@ describe('person overlap exclusion on recorded locker-bank geometry', () => {
       }
     }
 
-    // Without person exclusion, compositing through raw unionAlpha WOULD alter sleeve pixels!
     const withoutPersonExclusion = compositeWithInwardMaskLock(sourceRgba, rawCandidate, unionAlpha, WIDTH, HEIGHT);
     let sleeveChangedWithoutExclusion = 0;
     for (let i = 0; i < personMask.length; i += 1) {
@@ -654,7 +635,6 @@ describe('person overlap exclusion on recorded locker-bank geometry', () => {
     }
     expect(sleeveChangedWithoutExclusion).toBeGreaterThan(2_000);
 
-    // With person exclusion by construction, every pixel of the person mask is bit-identical (0/255).
     const locked = compositeWithInwardMaskLock(sourceRgba, rawCandidate, filtered.alpha, WIDTH, HEIGHT);
     expect(locked.outsideFeatherMaxDelta).toBe(0);
     expect(() => verifyCandidatePixelLock(sourceRgba, locked.pixels, locked.featherWeights)).not.toThrow();

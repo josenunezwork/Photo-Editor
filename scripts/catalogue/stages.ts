@@ -42,7 +42,6 @@ export interface StageContext {
   spec: PresentationSpec;
   markFile: string | null;
   sourceSha256?: string | null;
-  /** Digest of the in-memory source with corner vendor marks removed; the editor analyses and frames it under this key. */
   cleanedSourceSha256?: string | null;
   editorSession?: CatalogueEditorSession | null;
   toneAdjustment?: ImageToneAdjustment | null;
@@ -63,7 +62,6 @@ export interface SeparationResult {
   output: MarketplaceReportOutput;
 }
 
-// Registrations are trusted repository code. A spec selects a name, never an import, program or provider.
 export interface CatalogueStage<Input, Output> {
   name: string;
   localOnly: true;
@@ -166,7 +164,6 @@ export const builtinStages: StageRegistry = {
               ...(context.baseline !== undefined ? { baseline: context.baseline } : {}),
               toneAdjustment: context.toneAdjustment ?? null,
               markBinding: context.markBinding ?? null,
-              // Crop approvals name the file a person approved, not the cleaned copy.
               approvedCropAnchor: spec.framing.approvedCropAnchors?.[sourceSha256],
               markSize: context.markSize ?? null,
             });
@@ -249,7 +246,6 @@ export const builtinStages: StageRegistry = {
         }
 
         const rawBytes = await readFile(source);
-        // Declared through `as` so the closure's assignment is not narrowed away to `null`.
         let browserDecoder = null as Awaited<ReturnType<typeof startBrowserColorDecoder>> | null;
         try {
           const decoded = await decodeSourceSrgb(rawBytes, async () => {
@@ -349,7 +345,6 @@ export async function markOutput(item: SizedOutput, context: StageContext, check
       }
     },
   }).catch(error => {
-    // Studio Assets saves its per-file reason before refusing a zero-delivery run.
     if (relative && hold && error instanceof Error && error.message.startsWith('delivery-refused:')) {
       throw new RelativeMarkHold('mark', hold.code, { receipt: `mark-${item.size}/receipt.json` });
     }

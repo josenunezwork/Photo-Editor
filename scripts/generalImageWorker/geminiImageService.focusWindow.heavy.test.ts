@@ -19,7 +19,6 @@ const signal = () => new AbortController().signal;
 const catalog = () => new Response(JSON.stringify({ models: [{ name: `models/${model}` }] }), { status: 200 });
 const output = (data: Buffer) => new Response(JSON.stringify({ status: 'completed', model, steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/jpeg', data: data.toString('base64') }] }] }), { status: 200 });
 const width = 600, height = 600, carrier = 1024;
-// A smooth opaque scene with a transparent column and partial alpha; a thin 40 x 3 strip is the edit (the truck lamp case).
 const rgba = new Uint8Array(width * height * 4);
 for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) rgba.set([50 + Math.round(x / 8), 70 + Math.round(y / 8), 110, x === 300 ? 0 : y % 50 === 0 ? 180 : 255], (y * width + x) * 4);
 const inStrip = (x: number, y: number) => x >= 280 && x < 320 && y >= 300 && y < 303;
@@ -31,7 +30,6 @@ for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
 const asset = (role: 'source' | 'mask', bytes: Uint8Array): GeneralImageAsset => ({ ...encodeGeneralImagePixels(width, height, bytes)!, id: role, name: role, role });
 const base: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'focus', intentEpoch: 0, prompt: 'Recolor the lamp strip red.', source: asset('source', rgba), mask: asset('mask', stripMask), maxCostMicros: cap };
 
-/** The model's ideal reply: the sent carrier with the masked region painted red, so registration errors show as missing red. */
 function reply(windowed: boolean, mask: Uint8Array): Buffer {
   const window = windowed ? planGeminiFocusWindow(mask, width, height, carrier, carrier)! : null;
   const edited = new Uint8Array(rgba);
@@ -94,7 +92,6 @@ describe('Gemini focus window edits', () => {
       expect(pixels.some((value, i) => value !== source[i] && (i % 4 === 3 || !mask[(i & ~3) + 3]))).toBe(false);
     }
     expect(sent).toHaveLength(1);
-    // Nano Banana 3 rejects max_output_tokens, so its crop-only body carries only the thinking level and tool choice.
     expect(JSON.parse(sent[0]!)).toMatchObject({ model: editModel, response_format: { image_size: '1K' } });
     expect(JSON.parse(sent[0]!).generation_config).toEqual(editModel === model
       ? { max_output_tokens: 3072, thinking_level: 'minimal', tool_choice: 'none' }
@@ -118,7 +115,6 @@ describe('Gemini focus window edits', () => {
         if ([0, 1, 2].every(channel => Math.abs(pixels[offset + channel]! - expected[offset + channel]!) <= 12)) red++;
       }
     }
-    // The strip is narrower than two opposing feather ramps, so every visible pixel uses the inward blend.
     expect(red).toBe(strip);
     expect(result.measurements).toMatchObject({ frameMappingVersion: 2, carrierSourceX: window.x, carrierSourceY: window.y, carrierSourceAreaFraction: window.width * window.height / (width * height), sourceToCarrierScaleX: carrier / window.width, carrierWidth: carrier, sourceWidth: width });
     expect(Object.keys(result.measurements).length).toBeLessThanOrEqual(32);
@@ -190,7 +186,6 @@ describe('Gemini dynamic 2K full-frame service and approved reference gate', () 
     expect(result.measurements.outsideFeatherMaxDelta).toBe(0);
     expect(sent).toHaveLength(1);
     const body = JSON.parse(sent[0]!) as { input: Array<{ type: string; text?: string }> };
-    // A single-target clean plate drops the mask image and names the area in the brief (igwire).
     expect(body.input.map(item => item.type)).toEqual(['text', 'text', 'image']);
     const brief = body.input[0]!.text!;
     expect(brief).toMatch(/On the single defect in the [a-z-]+(?: part)? of Image 1, leaving every neighbouring object exactly as it is, /u);
@@ -213,7 +208,6 @@ type Part = { type: string; text?: string; mime_type?: string; data?: string; an
 type Body = { model: string; input: Part[]; generation_config: Record<string, unknown>; response_format: Record<string, unknown> };
 type Box = Readonly<{ x: number; y: number; w: number; h: number }>;
 
-/** A lit, grained surface: every pixel differs from its neighbours, so a one-pixel mapping error shows. */
 function photo(width: number, height: number): Uint8Array {
   const rgba = new Uint8Array(width * height * 4);
   let seed = 4242;
@@ -224,7 +218,6 @@ function photo(width: number, height: number): Uint8Array {
   }
   return rgba;
 }
-/** Ink = two bars inside `box`; the outline = ink grown by `margin`. Returned on the photo grid. */
 function outline(width: number, height: number, box: Box, margin = 6): { mask: Uint8Array; zone: Uint8Array; ink: Uint8Array } {
   const mask = new Uint8Array(width * height * 4), zone = new Uint8Array(width * height * 4), ink = new Uint8Array(width * height);
   for (let i = 3; i < zone.length; i += 4) zone[i] = 255;
@@ -237,7 +230,6 @@ function outline(width: number, height: number, box: Box, margin = 6): { mask: U
 }
 const asset = (role: 'source' | 'mask' | 'reference', id: string, width: number, height: number, bytes: Uint8Array) =>
   ({ ...encodeGeneralImagePixels(width, height, bytes)!, id, name: id, role }) as GeneralImageAsset;
-/** A transparent two-colour graphic. */
 function graphic(): GeneralImageAsset {
   const width = 200, height = 80, rgba = new Uint8Array(width * height * 4);
   for (let y = 20; y < 60; y++) for (let x = 20; x < 180; x++) rgba.set(x < 100 ? [27, 42, 74, 255] : [242, 140, 40, 255], (y * width + x) * 4);
@@ -253,7 +245,6 @@ const images = (body: Body) => body.input.filter(part => part.type === 'image');
 interface Run { readonly body: Body | null; readonly posts: number; readonly result: Awaited<ReturnType<ReturnType<typeof createGeminiFullFrameImageService>['imageEdit']>> | null; readonly error: unknown; readonly source: Uint8Array; readonly mask: Uint8Array }
 async function run(options: {
   size?: { width: number; height: number }; box?: Box; model?: GeminiImageModel;
-  /** Paints the model's answer from the base it was sent and the mask it was sent. */
   paint?: (base: { width: number; height: number; data: Uint8Array }, mask: Uint8Array) => void;
   extra?: Partial<GeneralImageServiceRequest>; drop?: readonly (keyof GeneralImageServiceRequest)[];
 } = {}): Promise<Run> {
@@ -296,7 +287,6 @@ describe('graphic print request on the tagged mask', () => {
   ])('maps the reply back exactly on %s: outline pixels are the reply, every other byte is the photo', async (_name, size, box) => {
     const vandalise = (base: { width: number; height: number; data: Uint8Array }, mask: Uint8Array) => {
       fillOutline(base, mask);
-      // The model also repaints a far corner of what it was sent.
       for (let y = 0; y < 40; y++) for (let x = 0; x < 40; x++) base.data.set([255, 0, 255], (y * base.width + x) * 4);
     };
     const { result, error, source, mask } = await run({ size, box, paint: vandalise });
@@ -331,7 +321,6 @@ const box: GeneralImageInspectionRect = { x: 200, y: 200, width: 60, height: 60 
 const asset = (role: 'source' | 'mask', bytes: Uint8Array): GeneralImageAsset => ({ ...encodeGeneralImagePixels(width, height, bytes)!, id: role, name: role, role });
 const base: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'selective', intentEpoch: 0, prompt: 'Fix the defect at x 200-260, y 200-260.', source: asset('source', rgba), mask: asset('mask', largeMask), maxCostMicros: cap };
 
-/** The model repaints its whole permitted area red: collateral everywhere inside an oversized mask. */
 function reply(mask: Uint8Array, windowed: boolean): Buffer {
   const edited = new Uint8Array(rgba);
   for (let offset = 0; offset < edited.length; offset += 4) { edited[offset + 3] = 255; if (mask[offset + 3]) edited.set([230, 20, 20], offset); }
@@ -359,10 +348,8 @@ describe('Gemini collateral gate report', () => {
   }, 30000);
 });
 
-/** One byte per pixel: a 'product' occupying x 120-220, y 320-460 (outside the cited box, inside the large mask). */
 const productMask = (() => { const m = new Uint8Array(width * height); for (let y = 320; y < 460; y++) for (let x = 120; x < 220; x++) m[y * width + x] = 1; return m; })();
 const regionsOf = (overrides: Partial<GeminiTaskRegions> = {}): GeminiTaskRegions => ({ width, height, products: [productMask], people: [], props: [], recolor: false, oracle: true, ...overrides });
-/** The model fixes nothing but re-grades the product: a warm tint (b* up about 8) over the whole product mask. */
 function tintReply(): Buffer {
   const edited = new Uint8Array(rgba);
   for (let pixel = 0; pixel < width * height; pixel++) { edited[pixel * 4 + 3] = 255; if (productMask[pixel]) { edited[pixel * 4] = Math.min(255, edited[pixel * 4]! + 8); edited[pixel * 4 + 1] = Math.min(255, edited[pixel * 4 + 1]! + 4); edited[pixel * 4 + 2] = Math.max(0, edited[pixel * 4 + 2]! - 16); } }
@@ -385,7 +372,6 @@ describe('Gemini task regions (research-only full-region gate)', () => {
     expect(report.result.summary).toContain("the whole product's mean colour shifted");
     expect(Object.keys(report.result.measurements).length).toBeLessThanOrEqual(32);
     expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(report.result)))).toEqual(report.result);
-    // Regions without any cited or prompt box: the allowed area is the regions' own, never the paste mask.
     const regionsOnly = await run({ collateralGate: 'report', taskRegions: regionsOf() }, largeMask, undefined, tintReply(), 'Clean the edges.');
     expect(regionsOnly.result.measurements).toMatchObject({ collateralAllowedRegionsOnly: 1, collateralFlagged: 1 });
   }, 30000);
@@ -395,7 +381,6 @@ describe('Gemini task regions (research-only full-region gate)', () => {
     expect(skipped.result.measurements.collateralGateSkipped).toBe(1);
     expect(Object.keys(skipped.result.measurements).some(key => key.startsWith('collateral_'))).toBe(false);
     expect(skipped.result.summary).not.toContain('collateral');
-    // The same reply with the box only in the prompt: parsed, used as the allowed region, and the collateral is flagged.
     const prompted = await run({ collateralGate: 'report' }, largeMask, undefined, replyBytes);
     expect(prompted.result.measurements).toMatchObject({ promptTargetBoxes: 1, collateralFlagged: 1 });
     expect(prompted.result.measurements.collateral_a_task_comparea).toBeGreaterThan(0.02);

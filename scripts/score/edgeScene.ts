@@ -1,4 +1,3 @@
-/** The made scenes of `edges.ts`, with their true cover, and how far a cut-out lies from it. */
 import { FOUND_ON } from '@/lib/marketplace/outlineAtFullSize';
 
 export const EDGE_SEED = 20261229;
@@ -33,7 +32,6 @@ export interface EdgeScene {
 export function edgeScene(kind: Kind, ground: Ground, turn: number): EdgeScene {
   const rnd = random(EDGE_SEED + KINDS.indexOf(kind) * 100 + GROUNDS.indexOf(ground) * 10 + turn), n = W * H;
   const cx = W / 2 + (rnd() - 0.5) * 120, wide = 330 + rnd() * 90, top = 470 + rnd() * 60, foot = 1180, tilt = (rnd() - 0.5) * 0.16, round = turn ? 90 : 0;
-  // The body: a box with corners, or with round ones; `past` is how far outside of it a place lies.
   const past = (x: number, y: number) => {
     const u = Math.abs(x - cx - (y - 800) * tilt) - (wide - round), v = Math.abs(y - (top + foot) / 2) - ((foot - top) / 2 - round);
     return Math.hypot(Math.max(0, u), Math.max(0, v)) + Math.min(0, Math.max(u, v)) - round;
@@ -42,8 +40,6 @@ export function edgeScene(kind: Kind, ground: Ground, turn: number): EdgeScene {
   const soft = new Uint8Array(n);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) truth[y * W + x] = clamp(0.5 - past(x + 0.5, y + 0.5));
   if (kind === 'hair') {
-    // Over the upper side a head of long hair, or short dense fur: strands that start inside, bend and thin out.
-    // Between the hairs of fur lie finer ones than a pixel, which cover less and less.
     if (turn) for (let x = 0; x < W; x++) {
       const tall = 16 + 8 * Math.sin(x / 23) + rnd() * 10;
       for (let y = 0; y < top + 50; y++) { const i = y * W + x; truth[i] = Math.max(truth[i]!, clamp(1 + past(x + 0.5, y + 0.5) / -tall)); }
@@ -59,15 +55,12 @@ export function edgeScene(kind: Kind, ground: Ground, turn: number): EdgeScene {
     }
     for (let y = 0; y < top + 60; y++) soft.fill(1, y * W, (y + 1) * W);
   } else if (kind === 'blur') {
-    // The far side lies out of focus: from sharp in the middle to wide on the right.
     const near = blurred(truth, 4), far = blurred(truth, 11), farther = blurred(truth, 18), sharp = truth;
     truth = sharp.map((v, i) => { const t = clamp((i % W - cx) / wide) * 3, k = Math.floor(Math.min(2.999, t)), f = t - k, all = [v, near[i]!, far[i]!, farther[i]!]; return all[k]! * (1 - f) + all[k + 1]! * f; });
     for (let y = 0; y < H; y++) for (let x = Math.round(cx + wide * 0.25); x < W; x++) soft[y * W + x] = 1;
   } else if (kind === 'glass') {
-    // The upper half lets the ground through, less so toward its rim, which fades.
     for (let y = 0; y < top + 330; y++) for (let x = 0; x < W; x++) { const i = y * W + x, d = -past(x + 0.5, y + 0.5); truth[i] = truth[i]! * clamp(d / 14) * (0.35 + 0.65 * clamp((y - top - 250) / 80)); soft[i] = 1; }
   }
-  // The photo: thing over ground in linear light, a lens a little soft, and grain.
   const thing = [[0.05, 0.06, 0.09], [0.3, 0.09, 0.05], [0.62, 0.55, 0.45]][Math.floor(rnd() * 3)]!, back = [[0.42, 0.4, 0.36], [0.2, 0.27, 0.24], [0.33, 0.24, 0.2]][Math.floor(rnd() * 3)]!, rough = ground === 'textured' ? blurred(Float32Array.from({ length: n }, () => rnd() - 0.5), 2.2) : null;
   const rgba = new Uint8Array(n * 4).fill(255), waves = rnd() * 6;
   for (let c = 0; c < 3; c++) {
@@ -79,7 +72,6 @@ export function edgeScene(kind: Kind, ground: Ground, turn: number): EdgeScene {
     const seen = blurred(plane, 0.7);
     for (let i = 0; i < n; i++) { const v = clamp(seen[i]!); rgba[i * 4 + c] = Math.round(clamp((v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055) + (rnd() - 0.5) * 0.016) * 255); }
   }
-  // What a finder hands over: read a little beside the place, on its own small grid.
   const gw = Math.ceil(W / CELL), gh = Math.ceil(H / CELL), small = new Float32Array(gw * gh), count = new Float32Array(gw * gh), a = rnd() * 6, b = rnd() * 6;
   const moved = (x: number, y: number) => truth[clamp(Math.round(y + 1.5 * Math.sin(x / 47 + a)), 0, H - 1) * W + clamp(Math.round(x + 1.5 * Math.sin(y / 53 + b)), 0, W - 1)]!;
   const aside = new Float32Array(n);
@@ -91,13 +83,11 @@ export function edgeScene(kind: Kind, ground: Ground, turn: number): EdgeScene {
   };
 }
 
-/** Wrong cover along the hard and along the soft part of the edge, in pixels. */
 export function edgeError({ truth, soft }: EdgeScene, mask: Uint8Array): { hard: number; soft: number } {
   const wrong = [0, 0], long = [0, 0];
   for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
     const i = y * W + x, k = soft[i]!;
     wrong[k] = wrong[k]! + Math.abs(mask[i]! / 255 - truth[i]!);
-    // The slope of the cover, summed over a straight edge, is its length.
     long[k] = long[k]! + Math.hypot(truth[i + 1]! - truth[i - 1]!, truth[i + W]! - truth[i - W]!) / 2;
   }
   return { hard: wrong[0]! / Math.max(1, long[0]!), soft: long[1]! ? wrong[1]! / long[1]! : 0 };

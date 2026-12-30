@@ -36,7 +36,6 @@ afterEach(() => vi.restoreAllMocks());
 const source = { ...encodeGeneralImagePixels(1, 1, new Uint8Array([20, 30, 40, 255]))!, id: 'source', name: 'Photo', role: 'source' as const };
 const request: GeneralImageServiceRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, prompt: 'Warm the photo', source, mask: null, maxCostMicros: 250_000 };
 function fixture(cap = 250_000, inputTokens = 1000, model?: string, usage?: unknown) {
-  // Fix the pre-check input estimate so guard boundaries are independent of geometry.
   vi.spyOn(imagePrices, 'openAIImageInputTokenBound').mockReturnValue(inputTokens < 0 ? null : inputTokens);
   const paid = vi.fn(async () => {
     const data = new Uint8Array(1024 * 1024 * 4); for (let i = 3; i < data.length; i += 4) data[i] = 255;
@@ -276,7 +275,6 @@ describe('bounded collection sample selection transport', () => {
 });
 
 describe('provider.engineProblem', () => {
-  // Stub transports only: nothing leaves the machine and no key is real.
   const timeout = () => { throw new DOMException('The operation was aborted due to timeout', 'TimeoutError'); };
   const unreachable = () => { throw new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } }); };
   const signal = new AbortController().signal;
@@ -340,7 +338,6 @@ describe('provider.engineProblem', () => {
 
 describe('providerRouting', () => {
   const ids = [{ id: 'gpt-6-luna' }, { id: 'gpt-6.1-terra' }, { id: 'gpt-6.1-sol' }, { id: 'gpt-6.2-sol' }];
-  // Without a configured model, every route resolves to the newest Sol in the catalog.
   const policy = createRoutingPolicy('gpt-6.2-sol', 'gpt-6.2-sol');
   const request: GeneralImageModelRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'planner', routingPolicyId: policy.policyId, routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 5_000_000, planAllowed: true, goal: 'Repair the image', assets: [{ id: 'source', name: 'source', role: 'source', width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: false, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Repair', status: 'open' }], step: 1 };
   const completed = (model: string) => new Response(JSON.stringify({ model, service_tier: 'default', status: 'completed', output_text: JSON.stringify({ proposal: { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] } }), usage: { input_tokens: 100, output_tokens: 20, input_tokens_details: { cached_tokens: 10, cache_write_tokens: 80 } } }));

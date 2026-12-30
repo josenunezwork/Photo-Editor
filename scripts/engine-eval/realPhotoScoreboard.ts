@@ -1,16 +1,3 @@
-// What is a "Ready" from the command line worth on real shop photos? One command reruns a private photo set on any
-// checkout with catalogue:release and with a saved Look, has a vision model grade each new picture against its
-// original, and prints the shares with 90% intervals, beside an earlier run when --against names one.
-//
-//   npx vite-node scripts/engine-eval/realPhotoScoreboard.ts -- --bank DIR --run NAME
-//     [--checkout DIR] [--against NAME] [--judge COMMAND]
-//
-// Hand-run, in no gate. The bank lies outside the repository and keeps everything that comes from a photo: set.json,
-// photos/, runs/<name>/, every reply (verdicts/) and the answers given by eye (eye.json), which beat the model's. This
-// file sends nothing: it writes the questions that have no reply yet to questions.json. COMMAND, which is not in the
-// repository, is called with the bank and saves each reply as verdicts/<key>.json; it holds the key and the spending
-// limit, and it does send the pictures out. A key covers the exact bytes of the original and the picture, so a rerun
-// asks only about pictures that changed.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -22,7 +9,6 @@ const REPEATS = 3;
 const ROUTES = ['release', 'look'] as const;
 
 interface Photo { readonly id: string; readonly folder: string; readonly file: string; readonly sha256: string; readonly cluster: string }
-/** `looks` holds, for each folder, the `method create` arguments of its saved Look. Photos of one product share a cluster. */
 interface PhotoSet { readonly photos: readonly Photo[]; readonly looks: Readonly<Record<string, readonly string[]>> }
 interface Picture { readonly path: string; readonly sha256: string }
 interface Row { readonly photo: Photo; readonly route: typeof ROUTES[number]; readonly ready: boolean; readonly reason: string; readonly picture?: Picture }
@@ -40,11 +26,8 @@ export function refuseHeldOut(path: string): string {
 
 const readJson = <T>(path: string): T => JSON.parse(readFileSync(refuseHeldOut(path), 'utf8')) as T;
 
-// ---- Intervals ----
-
 const Z90 = 1.644853627, POWER80 = 0.841621234;
 
-/** Mean and standard error; photos of one product are not separate evidence, so their errors add up before squaring. */
 function clustered(rows: readonly { cluster: string; value: number }[]): { mean: number; error: number; clusters: number } {
   const n = rows.length, mean = rows.reduce((total, row) => total + row.value, 0) / n, sums = new Map<string, number>();
   for (const row of rows) sums.set(row.cluster, (sums.get(row.cluster) ?? 0) + row.value - mean);
@@ -52,28 +35,21 @@ function clustered(rows: readonly { cluster: string; value: number }[]): { mean:
   return { mean, error: k > 1 ? Math.sqrt(squares * k / (k - 1)) / n : Number.POSITIVE_INFINITY, clusters: k };
 }
 
-/** Wilson 90% interval of a share of 0/1 values. */
 export function shareInterval(rows: readonly { cluster: string; value: number }[]): { share: number; low: number; high: number } | null {
   if (!rows.length) return null;
   const { mean: p, error, clusters } = clustered(rows), spread = p * (1 - p);
-  // All hits or all misses have no spread to measure: count each product once.
   const n = spread > 0 && error > 0 && Number.isFinite(error) ? Math.min(rows.length, spread / error ** 2) : clusters;
   const z2 = Z90 ** 2 / n, centre = (p + z2 / 2) / (1 + z2), half = Z90 * Math.sqrt(spread / n + z2 / (4 * n)) / (1 + z2);
   return { share: p, low: Math.max(0, centre - half), high: Math.min(1, centre + half) };
 }
 
-/** After minus before on the same photos, its 90% interval, and the smallest difference such a set would find 4 times in 5. */
 export function pairedInterval(rows: readonly { cluster: string; before: number; after: number }[]): { difference: number; low: number; high: number; detectable: number } | null {
   if (!rows.length) return null;
   const { mean, error: measured, clusters } = clustered(rows.map(row => ({ cluster: row.cluster, value: row.after - row.before })));
-  // When no photo, or only one, comes out differently there is almost no spread to measure: a change in 1 product of 100 could still have been missed.
   const error = Math.max(measured, (1 - 0.05 ** (1 / clusters)) / Z90);
   return { difference: mean, low: mean - Z90 * error, high: mean + Z90 * error, detectable: (Z90 + POWER80) * error };
 }
 
-// ---- Device runs ----
-
-/** Runs what this run still lacks. One run holds one revision, so a run that stopped half way is not finished by other code. */
 function runDevice(bank: string, run: string, set: PhotoSet, checkout: string): void {
   const git = (...args: string[]) => spawnSync('git', args, { cwd: checkout, encoding: 'utf8' }).stdout.trim(), noted = join(run, 'revision.txt');
   const revision = git('rev-parse', 'HEAD') + (git('status', '--porcelain', '--untracked-files=no') && ' with uncommitted changes');
@@ -82,7 +58,6 @@ function runDevice(bank: string, run: string, set: PhotoSet, checkout: string): 
     if (readFileSync(noted, 'utf8') !== revision) throw new Error(`This run was started at ${readFileSync(noted, 'utf8')}; give another --run name.`);
     const started = Date.now(), result = spawnSync('npm', ['--silent', 'run', ...args], { cwd: checkout, encoding: 'utf8', maxBuffer: 2 ** 30 });
     writeFileSync(join(run, `${label}.log`), `${result.stdout}\n${result.stderr}`);
-    // Exit 2 means finished, with some photos held.
     if (result.status !== 0 && result.status !== 2) throw new Error(`${label} failed (exit ${result.status}); see its log in the run folder.`);
     console.log(`${label}: ${Math.round((Date.now() - started) / 1000)} s`);
   };
@@ -96,7 +71,6 @@ function runDevice(bank: string, run: string, set: PhotoSet, checkout: string): 
   }
 }
 
-/** The check that stopped a held photo last, without its measurements. The person check runs after both stages and is named only in `reasons`. */
 export function holdReason(row: Omit<ReportRow, 'source' | 'sourceSha256' | 'status'>): string {
   const last = (row.personCheck ? row.reasons?.[0] : undefined) ?? row.methodReasons?.[0] ?? row.prepareReasons?.at(-1) ?? row.reason ?? row.failures?.[0] ?? 'unnamed';
   return last.split(/[(;:]/u)[0]!.trim();
@@ -108,15 +82,12 @@ function readRun(run: string, set: PhotoSet): Row[] {
     return set.photos.filter(photo => photo.folder === folder).map((photo): Row => {
       const row = report.rows.find(item => item.source === basename(photo.file));
       if (row?.sourceSha256 !== photo.sha256) throw new Error(`${route}-${folder} has no row for ${photo.id}, or that photo changed.`);
-      // Released with a note to check its size is not Ready: the person still has to look.
       const forReview = Boolean(row.smaller?.review || row.overEnlarged), ready = !forReview && ['released', 'pass'].includes(row.verdict ?? row.status.replace('written', 'pass'));
       const output = (row.outputs?.length ? row.outputs : row.draft?.outputs ?? []).find(file => /\.(?:png|jpe?g|webp)$/iu.test(file.path));
       return { photo, route, ready, reason: ready ? '' : forReview ? 'review-for-size' : holdReason(row), ...(output ? { picture: { path: join(root, output.path), sha256: output.sha256 } } : {}) };
     });
   }));
 }
-
-// ---- Questions for the judge ----
 
 const SYSTEM = 'You check product pictures for an online shop before they go live. You look closely at every picture you are given and answer a fixed list. '
   + 'You are strict about damage to the product and about things left behind. You do not invent faults: name a fault only when you can point to where it is.';
@@ -164,7 +135,6 @@ const KINDS = {
 };
 type Answer = Record<string, string | number>;
 
-/** One bank's questions; `ask` returns the saved answer, and notes the question when there is none. */
 class Judge {
   readonly open = new Map<string, unknown>();
   constructor(private readonly bank: string) {}
@@ -174,7 +144,6 @@ class Judge {
     const key = createHash('sha256').update(JSON.stringify([JUDGE, SYSTEM, prompt, schema, repeat, pictures.map(({ name, sha256 }) => [name, sha256])])).digest('hex');
     const file = join(this.bank, 'verdicts', `${key}.json`);
     if (!existsSync(file)) { this.open.set(key, { key, kind, repeat, ...JUDGE, system: SYSTEM, prompt, schema, pictures }); return null; }
-    // A reply that stopped early, was refused or does not parse is no answer; it never counts as a fault.
     const reply = readJson<{ stop_reason?: string; content?: { type: string; text?: string }[] }>(file);
     if (reply.stop_reason !== 'end_turn') return null;
     try { return JSON.parse(reply.content?.filter(block => block.type === 'text').at(-1)?.text ?? '') as Answer; } catch { return null; }
@@ -182,7 +151,6 @@ class Judge {
 
   private original(photo: Photo) { return { name: 'Original photo', path: join(this.bank, 'photos', refuseHeldOut(photo.file)), sha256: photo.sha256 }; }
 
-  /** The two pictures change places with each repeat, so a habit of preferring one place shows up as disagreement. */
   grades(row: Row): (Answer | null)[] {
     if (!row.picture) return [];
     const pictures = [this.original(row.photo), { name: 'Edited picture', ...row.picture }];
@@ -191,7 +159,6 @@ class Judge {
 
   facts(photo: Photo): (Answer | null)[] { return Array.from({ length: REPEATS }, (_, repeat) => this.ask('facts', repeat, [this.original(photo)])); }
 
-  /** Which of two pictures of one photo is better, asked in both orders; only the same answer twice counts. */
   better(then: Row, now: Row): 'then' | 'now' | 'same' | 'undecided' | 'not asked' {
     if (!then.picture || !now.picture) return 'not asked';
     const pair = [{ who: 'then', ...then.picture }, { who: 'now', ...now.picture }] as const;
@@ -203,9 +170,6 @@ class Judge {
   }
 }
 
-// ---- Scoreboard ----
-
-/** What the original must show for a hold reason to be true. A reason that is not here names the tool's own limit, which a photo cannot prove. */
 const CLAIMS: Readonly<Record<string, (facts: Answer) => boolean>> = {
   'overlay-text': facts => facts.laid_over === 'yes',
   'possible-overlay-text': facts => facts.laid_over === 'yes',
@@ -229,7 +193,6 @@ function majority(votes: readonly boolean[]): boolean | null {
   return yes * 2 === votes.length ? null : yes * 2 > votes.length;
 }
 
-/** `eye` maps "<original sha256> <picture sha256>" to an answer given by eye. A photo held without a picture borrows the other route's verdict. */
 function gradeRows(judge: Judge, rows: readonly Row[], eye: Readonly<Record<string, { fine: boolean; worst: string } | undefined>>): Judged[] {
   const judged = rows.map((row): Judged => {
     const replies = judge.grades(row).filter(reply => reply !== null), fine = majority(replies.map(reply => reply.publish === 'yes'));
@@ -320,7 +283,6 @@ function main(args: readonly string[]): void {
     if (then) printComparison(judge, gradeRows(judge, then, eye), rows, against!);
   };
   if (command) {
-    // A dry pass collects the questions that have no reply.
     const judge = new Judge(bank), log = console.log;
     console.log = () => {};
     try { print(judge, {}); } finally { console.log = log; }

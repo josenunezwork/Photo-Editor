@@ -124,8 +124,8 @@ function readChangesSinceBase(repositoryRoot = ROOT, base = process.env.GATE_BAS
     .filter((n) => n !== SELF && SCANNED_EXT.test(n) && !TEST_FILE.test(n))
     .map((file) => {
       let before = '', after = '';
-      try { before = git(['show', `${mergeBase}:${file}`]); } catch { /* added */ }
-      try { after = readFileSync(join(repositoryRoot, file), 'utf8'); } catch { /* deleted */ }
+      try { before = git(['show', `${mergeBase}:${file}`]); } catch {}
+      try { after = readFileSync(join(repositoryRoot, file), 'utf8'); } catch {}
       return { file, before, after };
     });
 }

@@ -1,4 +1,3 @@
-/** Replay independent rows of one prepared catalogue and verify the partition before validation. */
 import { createHash } from 'node:crypto';
 import { readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';

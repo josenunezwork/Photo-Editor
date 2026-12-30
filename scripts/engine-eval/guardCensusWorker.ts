@@ -1,4 +1,3 @@
-/** Run the local measured-removal and donor census on resolved real replay crops. */
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';

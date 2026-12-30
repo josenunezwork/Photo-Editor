@@ -27,7 +27,6 @@ export interface PresentationSpec {
   ));
   filename: string;
   blockingQc: string[];
-  /** The most a product may be enlarged to fill its frame; a photo needing more is held. Editor separation only. */
   maxEnlargement?: number;
   stages: { separation: string; tone: string };
 }

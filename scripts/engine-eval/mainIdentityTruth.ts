@@ -123,7 +123,6 @@ export async function observeRemovalTruth(
     witnesses: competition?.boundaryFluxWitnesses,
     flux: traceCompetition(frame),
   };
-  // Only the planted retained examples have a matching clean reference.
   const files = retained ? (/^R(0[1-4]|12)-/.test(item.id) ? {
     directory: join(physics, `v2-${item.id.toLowerCase()}`), clean: 'clean-original.png', ink: 'ink.png',
   } : null) : {

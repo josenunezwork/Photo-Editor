@@ -25,7 +25,6 @@ afterEach(async () => {
   if (existsSync(directory)) await rm(directory, { recursive: true });
 });
 
-/** Docker answers every command at once, but `rm` never removes the one container. */
 const spawn: GeneralImageSpawn = (_command, args) => {
   const child = new EventEmitter() as ReturnType<GeneralImageSpawn>;
   child.stdin = new PassThrough(); child.stdout = new PassThrough(); child.stderr = new PassThrough();
@@ -67,7 +66,6 @@ it('keeps answering while the sandbox recovers, refuses sandbox work, and never 
   expect(status.headers.get(GENERAL_IMAGE_ENGINE_PROBLEM_HEADER)).toBe('sandbox-recovering;checked');
   expect((await call('cancel', { taskId: 'another' })).status).toBe(200);
   await expect(runner.available()).resolves.toBe(false);
-  // Shutdown still reports what was never proved.
   await expect(service.close()).rejects.toThrow('reconciliation');
   service = null;
 });
@@ -112,7 +110,6 @@ it.each([['recovering', 'sandbox-recovering;checked'], ['blocked', 'sandbox-down
     const planner = await turn('new');
     expect(planner.status).toBe(503);
     expect(planner.headers.get(GENERAL_IMAGE_ENGINE_PROBLEM_HEADER) ?? '').not.toContain('sandbox');
-    // A changed or missing tool is named, on the refusal and on the status alike.
     for (const kind of ['cli-missing', 'cli-updated', 'cli-not-accepted'] as const) {
       engineProblem = { kind, tool: 'agy-cli' };
       const status = await fetch(`http://127.0.0.1:${port}/v1/status`, { headers: { Origin: origin, Authorization: `Bearer ${'a'.repeat(64)}` } });
@@ -121,7 +118,6 @@ it.each([['recovering', 'sandbox-recovering;checked'], ['blocked', 'sandbox-down
     engineProblem = undefined;
     expect(calls).toBe(1);
     providerReady = true;
-    // The refusal left nothing behind: the same request is admitted once the sandbox works again.
     state = null;
     await turn('new');
     expect(calls).toBe(2);
@@ -137,7 +133,6 @@ it('holds its port until its last run has drained, so a replacement cannot sweep
   await old.listen();
   const closing = old.close();
   await expect.poll(() => draining).toBe(true);
-  // The launcher sweeps only after `listen` succeeds (general-image-worker.ts).
   await expect(engine(async () => {}).listen()).rejects.toMatchObject({ code: 'EADDRINUSE' });
   drained();
   await closing;

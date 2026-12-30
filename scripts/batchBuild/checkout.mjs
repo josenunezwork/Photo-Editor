@@ -1,15 +1,11 @@
 // @ts-check
-// Track or refuse: built batch files are made and used only for a commit that is checked out unchanged, from files that
-// commit (or the lockfile) names. Whatever does not fit is refused, so there is no list here of ways the code could change.
 import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, join, relative, sep } from 'node:path';
 
-/** The folders git answers for. A module from anywhere else in the checkout stops the build. */
 const CODE_FOLDERS = ['src', 'scripts', 'desktop', 'native'];
 /** Asked for by name because a deleted one is not in the listing of the checkout's own files. */
 const ROOT_CONFIG = ['package.json', 'package-lock.json', 'vite.config.ts', 'tsconfig.json', 'postcss.config.js', 'tailwind.config.js'];
-/** Ignored files Finder, Python and tsc leave everywhere, and no import can mean. Any other ignored file counts as a change. */
 const LEFTOVER = /(?:^|\/)(?:\.DS_Store|__pycache__\/|[^/]+\.tsbuildinfo)$/;
 
 /** The files directly in the checkout. `.env` files are not here: the manifest holds their contents. @param {string} root */
@@ -21,7 +17,7 @@ const rootFiles = root => readdirSync(root, { withFileTypes: true })
  * @param {string} root @returns {{ commit: string, reason?: undefined } | { commit?: undefined, reason: string }}
  */
 export function checkedOutCommit(root) {
-  // A git hook sets GIT_DIR and GIT_INDEX_FILE, which may name another checkout.
+  // Strip GIT_* env vars because git hooks set GIT_DIR and GIT_INDEX_FILE, which may point to another checkout.
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
   const asked = spawnSync('git', ['--no-optional-locks', '--literal-pathspecs', '-c', 'core.fsmonitor=false', '-c', 'core.trustctime=true', '-c', 'core.checkStat=default',
     'status', '--porcelain=v2', '--branch', '-z', '--no-renames', '--ignore-submodules=none', '--untracked-files=all', '--ignored=matching',
@@ -32,7 +28,6 @@ export function checkedOutCommit(root) {
   const changed = records.filter(record => !record.startsWith('# ') && !(record.startsWith('! ') && LEFTOVER.test(record.slice(2))));
   if (!changed.length) return { commit };
   const [first = ''] = changed;
-  // `1 .M N... 100644 100644 100644 <hash> <hash> path`, `? path`, `! path`; an unmerged path has two fields more.
   const path = first.split(' ').slice({ 1: 8, u: 10 }[first[0] ?? ''] ?? 1).join(' ');
   return { reason: `${path} ${first.startsWith('!') ? 'is ignored by git' : 'is not committed'}${changed.length > 1 ? `, nor are ${changed.length - 1} more` : ''}` };
 }
@@ -69,7 +64,7 @@ export async function refuseUntracked(root, files, tsconfigs) {
     if (top === '..' || (existsSync(path) && realpathSync(path) !== path)) throw new Error(`${path} is outside the checkout`);
     if (below.length && top !== 'node_modules' && !CODE_FOLDERS.includes(top)) throw new Error(`${relative(root, path)} is in a folder the batch build does not follow`);
   }
-  // Without one here, Vite takes one from a folder above the checkout.
+  // Require tsconfig.json in root; without it, Vite inherits one from a parent directory outside the checkout.
   if (!existsSync(join(root, 'tsconfig.json'))) throw new Error('there is no tsconfig.json');
   const { default: ts } = await import('typescript');
   for (const path of tsconfigs) {

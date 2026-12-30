@@ -7,12 +7,10 @@ import { geminiFrameLocation } from './geminiEditInput';
 const MARKED = 128;
 
 export interface DirectPictureMark {
-  /** How strongly each pixel is marked, 0 to 255. What a stroke encircles is marked too. */
   readonly area: Uint8Array;
   readonly place: DirectPictureMarkPlace;
 }
 
-/** Marks what a closed stroke goes around: whoever circles a thing means the thing, not the line. */
 function withEncircled(area: Uint8Array, width: number, height: number): void {
   const outside = new Uint8Array(area.length), queue = new Int32Array(area.length);
   let last = 0;
@@ -34,17 +32,12 @@ function withEncircled(area: Uint8Array, width: number, height: number): void {
   for (let at = 0; at < area.length; at += 1) if (!outside[at] && area[at]! < MARKED) area[at] = 255;
 }
 
-/**
- * How a mark limits the picture when it is laid in. In a part of a larger photo the thing is marked fully and, more
- * faintly, the place around it where its change may run (`markInPart`).
- */
 export function laidInMark({ area }: DirectPictureMark, { share, markPoints }: Pick<DirectPictureRequest, 'share' | 'markPoints'>): LaidInMark {
   if (share === 'whole-photo' || !markPoints) return { area, points: markPoints };
   const strongest = area.reduce((most, value) => Math.max(most, value), 0);
   return { area: area.map(value => (value * 2 < strongest ? 0 : value)), points: true, within: area };
 }
 
-/** Reads a mark (its alpha on the photo's grid): what it covers, and where that lies in words Google reads. Null for an empty one. */
 export function readDirectPictureMark(rgba: Uint8Array, width: number, height: number): DirectPictureMark | null {
   const box = geminiMaskBox(rgba, width, height);
   if (!box) return null;
@@ -56,7 +49,6 @@ export function readDirectPictureMark(rgba: Uint8Array, width: number, height: n
     const share = area[y * width + x]!;
     strongest = Math.max(strongest, share); sum += share; sumX += share * x; sumY += share * y;
   }
-  // The middle of a curved stroke can lie beside it, so the marked pixel nearest to that middle is named.
   const middleX = sumX / sum, middleY = sumY / sum;
   let pointX = box.x, pointY = box.y, nearest = Infinity;
   for (let y = box.y; y < bottom; y += 1) for (let x = box.x; x < right; x += 1) {

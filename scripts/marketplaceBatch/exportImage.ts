@@ -211,7 +211,7 @@ export function redecodeForCheck(image: ExportedImage): { width: number; height:
     try {
       const fast = decodeJpegRgbaFast(image.bytes);
       if (fast.backend !== 'js' && fast.width === frame.width && fast.height === frame.height) return { width: fast.width, height: fast.height, rgba: fast.data };
-    } catch { /* redecode below decides */ }
+    } catch {}
   }
   return redecode(image);
 }

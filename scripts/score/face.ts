@@ -1,20 +1,4 @@
-/**
- * How cleanly the app touches up a face: Touch Up Portrait, Find Specks, Smooth Skin and the "level" stroke.
- * Draws realistic faults onto clean synthetic portraits with soft edges and the skin's own grain, runs the real app
- * tools/commands, and compares with the clean photo. Offline, free, no model judges.
- *
- *   npx vite-node scripts/score/face.ts -- --url http://127.0.0.1:8277/
- *   … --half work | count          one half (look at pictures of the work half only)
- *   … --half fresh | sealed        the 24 newer cases of the second or the third round instead of the forty
- *   … --only <regex|idx,idx>       filter by regex (id, kind, tool, photo) or 0-based indices
- *   … --pictures <folder>          save side-by-side contact sheets (damaged | result | truth) + cases.json
- *   … --read <folder>              re-score an earlier run's cases.json without running the browser
- *   … --pages 2                    parallel browser contexts (default 2)
- *   … --patience 3                 waits this many times longer, for a Mac that is busy with other work
- *   … --sheet 1100                 longest side of each picture on the contact sheets (default 520)
- *
- * Ends with one line of JSON: {"area":"touching up a face","of":...,"right":...,"wrong":...,"stopped":...}
- */
+// npx vite-node scripts/score/face.ts -- --url http://127.0.0.1:8277/
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, type Page } from '@playwright/test';
@@ -66,7 +50,6 @@ function encodeJpegFast(photo: HandPhoto, quality = 97): Uint8Array {
     ?? new Uint8Array(jpeg.encode({ width: photo.width, height: photo.height, data: Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength) }, quality).data);
 }
 
-/** Saves a side-by-side contact sheet: left damaged, middle result, right truth, zoomed around the fault/face. */
 async function saveContactSheet(file: string, one: FaceCase, scene: FaceScene, result: HandPhoto): Promise<void> {
   assertAllowedPath(file);
   const { truth, damaged, faultBox, faceBox, faceWidthPx } = scene;
@@ -102,7 +85,6 @@ async function saveContactSheet(file: string, one: FaceCase, scene: FaceScene, r
   await saveHandImage(file, outW, ph, out, { quality: 90 });
 }
 
-/** Runs the "level" stroke directly via the app's own `playHand` (identical to Ask / hand CLI). */
 async function runLevelCase(one: FaceCase, index: number): Promise<FaceOutcome> {
   const started = Date.now();
   const scene = faceSceneOf(one, index + 1);
@@ -153,7 +135,6 @@ const undoCount = (page: Page) => withTimeout(page.evaluate(() => window.__gimps
 
 /** Closes the open document cleanly without saving, with a hard deadline so a modal never deadlocks a worker. */
 async function closeDoc(page: Page): Promise<void> {
-  // Dismiss any tool sheet still open before closing the document.
   if (await page.locator('[data-touch-up-canvas]').isVisible().catch(() => false)) {
     await page.keyboard.press('Escape').catch(() => undefined);
     await page.waitForTimeout(150);
@@ -176,7 +157,6 @@ async function closeDoc(page: Page): Promise<void> {
   await idle(page, 100).catch(() => undefined);
 }
 
-/** Sets a PhotoSheet slider (by accessible label) to 0% if it is currently enabled. */
 async function zeroSlider(page: Page, label: string): Promise<void> {
   const slider = page.getByRole('slider', { name: label, exact: true });
   if (!(await slider.isVisible().catch(() => false))) return;
@@ -190,7 +170,6 @@ async function zeroSlider(page: Page, label: string): Promise<void> {
   }, label, { timeout: 5_000 }).catch(() => undefined);
 }
 
-/** Runs Touch Up Portrait, Touch Up Portrait (dialog + under-eye drag), Find Specks, or Smooth Skin in the real running app. */
 async function runBrowserCase(page: Page, one: FaceCase, index: number): Promise<FaceOutcome> {
   const started = Date.now();
   const scene = faceSceneOf(one, index + 1);
@@ -234,7 +213,6 @@ async function runBrowserCase(page: Page, one: FaceCase, index: number): Promise
         note = 'dialog did not find skin';
         await page.keyboard.press('Escape').catch(() => undefined);
       } else {
-        // Turn off Spots and Shine so touch-up-eyes measures only Under the Eyes (and Keep stays disabled until eyes finish laying).
         await page.waitForFunction(() => !document.querySelector('[role="dialog"] [aria-busy="true"]'), undefined, { timeout: 20_000 * PATIENCE }).catch(() => undefined);
         await zeroSlider(page, 'Spots');
         await zeroSlider(page, 'Shine');
@@ -279,7 +257,6 @@ async function runBrowserCase(page: Page, one: FaceCase, index: number): Promise
       await page.evaluate(() =>
         window.gimpshopAutomation!.runEditorCommand({ id: 'editor.filter.smooth-skin' }).catch(() => null),
       );
-      // Smooth Skin runs skin detection asynchronously in a worker; wait for undo step or refusal toast.
       const done = await page.waitForFunction((prev) => {
         const doc = window.__gimpshopDriver?.openDocument?.();
         if (doc && doc.undo.length > prev) return 'applied';
@@ -298,7 +275,6 @@ async function runBrowserCase(page: Page, one: FaceCase, index: number): Promise
       return { index, case: one, megapixels, verdict, why: verdict === 'stopped' ? note : null, note, metrics: null, seconds: (Date.now() - started) / 1000 };
     }
 
-    // Read composited pixels back from the running app at the exact same readEdge as beforeRead.
     const read = await page.evaluate((maxEdge) => window.__gimpshopDriver!.photoPixels!(maxEdge), readEdge);
     if (!read) throw new Error('photoPixels returned null');
     const rgba = new Uint8ClampedArray(Buffer.from(read.rgba, 'base64'));
@@ -370,7 +346,6 @@ async function main(): Promise<void> {
   const levelCases = chosen.filter(({ one }) => one.tool === 'level');
   const browserCases = chosen.filter(({ one }) => one.tool !== 'level');
 
-  // Run CPU "level" cases directly via playHand first.
   for (const { one, index } of levelCases) {
     const out = await runLevelCase(one, index);
     outcomes.push(out);
@@ -382,7 +357,6 @@ async function main(): Promise<void> {
     const browser = await chromium.launch(headlessLaunchOptions({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] }));
     try {
       const origin = new URL(url).origin;
-      // Each worker gets its own BrowserContext so navigator.locks (web-locks) and IndexedDB never contend across tabs.
       const openWorker = async (n: number) => {
         for (let attempt = 0; attempt < 2; attempt += 1) {
           const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', serviceWorkers: 'block' });

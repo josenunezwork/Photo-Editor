@@ -1,16 +1,4 @@
-/**
- * How well the app makes many photos look like one set. Six photos that are alike are harmed by known amounts, brought into
- * a project of the running app, mended the way a person would, kept, and compared with each other and with what they were.
- * No model judges, nothing leaves this computer.
- *   npx vite-node scripts/score/match.ts -- --url http://127.0.0.1:5173/      every set, first the table, last one line of JSON
- *   … --half work | count | pale | new | opened | sealed   one part; never look at the pictures of the sealed sets
- *   … --only <text>            sets whose kind matches this pattern; --sets 3,14 names them by number
- *   … --road "<words to Ask>" | check | shop       another road than "make them all look the same"; several with / between them
- *   … --out <folder>           writes each set as pictures (was, harmed, now) and `sets.json`; --read <folder> prints that table again
- *   … --pages 4                windows side by side; --browser <address> uses a browser that already runs, and the
- *                              windows of the app that are open in it
- * Needs a development server and the demo photos (`GIMPSHOP_FILM_PHOTOS`, see scripts/readme-film/photos.ts).
- */
+// npx vite-node scripts/score/match.ts -- --url http://127.0.0.1:5173/
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -26,7 +14,6 @@ const roads = (option('--road') ?? 'make them all look the same').split('/').map
 const photos = process.env.GIMPSHOP_FILM_PHOTOS ?? join(homedir(), '.gimpshop-tools/film-photos');
 const EDGE = 400;
 
-/** What the page needs beside its driver: the builder, the library and a saved photo's pixels. */
 const IN_PAGE = `import { buildSet } from '/scripts/score/matchScene.ts';
 import { useLibraryStore } from '/src/state/libraryStore.ts';
 import { loadProjectDocumentFittedComposite } from '/src/lib/library/projectDocuments.ts';
@@ -58,18 +45,15 @@ const settled = (page: Page, id: string, before: string) => page.waitForFunction
   if (now === before || /Keeping \d/u.test(document.body.innerText)) { delete mark.__last; return false; }
   if (mark.__last?.[0] !== now) mark.__last = [now, Date.now()];
   return Date.now() - mark.__last[1] > 700;
-  // Large photos on a busy computer take minutes to keep, and a set given up on is a set not measured.
 }, { id, before }, { timeout: 420_000, polling: 100 });
 
 interface Went { readonly presses: number; readonly said: string }
 
-/** Waits for the drafts on the grid and keeps them; null once kept, otherwise what the page says instead. */
 async function keepDrafts(page: Page, id: string, heard: string[] = []): Promise<string | null> {
   const keep = page.getByRole('button', { name: /^Keep (?:All|\d+ Selected)$/u }).first();
   let said = '';
   for (let quiet = Date.now(), start = Date.now(); Date.now() - start < 120_000; await page.waitForTimeout(100)) {
     const text = (await page.locator('body').innerText()).replace(/\s+/gu, ' ');
-    // While the page says it is at work the wait goes on: on a busy computer measuring alone can take half a minute.
     if (/Making drafts|Preparing|Checking these photos/u.test(text)) { quiet = Date.now(); continue; }
     if (await keep.isVisible() && await keep.isEnabled()) {
       if (Date.now() - quiet < 400) continue;
@@ -87,7 +71,6 @@ async function keepDrafts(page: Page, id: string, heard: string[] = []): Promise
 }
 const reply = async (page: Page) => (await page.locator('[data-ask-reply="true"], [data-ask-question="true"]').allInnerTexts()).join(' / ').replace(/\s+/gu, ' ');
 
-/** The ways a person can take. Each ends with the photos kept, or says why not. */
 async function mend(page: Page, id: string, road: string): Promise<Went> {
   const menu = async (name: RegExp) => { await page.getByRole('button', { name: 'Project options' }).click(); await page.getByRole('menuitem', { name }).click(); };
   if (road === 'shop') {
@@ -191,12 +174,10 @@ async function main(): Promise<void> {
   const earlier = option('--read');
   if (earlier) { report(earlier.split(',').flatMap(folder => JSON.parse(readFileSync(join(folder, 'sets.json'), 'utf8')) as Result[]).sort((a, b) => a.index - b.index)); return; }
   const waiting = matchCases().flatMap((one, index) => roads.map(road => ({ one, index, road }))).filter(({ one, index }) => (!half || one.half === half) && (!only || new RegExp(only, 'u').test(one.kind)) && (!numbers || numbers.includes(index)));
-  // The large sets first, so that none of them runs alone at the end.
   waiting.sort((a, b) => b.one.scene.width - a.one.scene.width);
   if (out) mkdirSync(out, { recursive: true });
   const running = option('--browser'), origin = new URL(url).origin, results: Result[] = [];
   const browser = running ? await chromium.connectOverCDP(running) : await chromium.launch(headlessLaunchOptions({ args: ['--enable-webgl', '--ignore-gpu-blocklist'] }));
-  // Every window has a library of its own: in a shared one, adding photos in one window holds up the others.
   const fence = async (context: BrowserContext) => {
     await context.route(address => address.protocol.startsWith('http') && address.origin !== origin, route => route.abort());
     await context.route('**/__photos/*', route => route.fulfill({ contentType: 'image/jpeg', body: readFileSync(join(photos, basename(new URL(route.request().url()).pathname))) }));
@@ -221,7 +202,6 @@ async function main(): Promise<void> {
       for (let next = waiting.shift(); next; next = waiting.shift()) {
         try {
           results.push(await runCase(page, next.one, next.index, next.road));
-          // Each set is saved as it is measured, so that a run cut short keeps what it has.
           if (out) writeFileSync(join(out, 'sets.json'), JSON.stringify(results));
         }
         catch (error) {

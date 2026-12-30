@@ -28,11 +28,7 @@ import { resolveConfig } from 'vite';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const CONFIG_FILE = join(ROOT, 'vite.config.ts');
-// The CLI the repo's own scripts run through (`npx vite-node <script>`), driven
-// directly so the guard measures the config, not npm's resolution.
 const VITE_NODE_CLI = join(ROOT, 'node_modules', 'vite-node', 'vite-node.mjs');
-// An inert, side-effect-free module: loading it is the whole job, so the only
-// thing the run can do to the output directory is what shutdown does.
 const INERT_MODULE = 'scripts/chunk-policy.ts';
 
 const STANDALONE_HEADERS = readFileSync(join(ROOT, 'public', '_headers'), 'utf8');
@@ -47,7 +43,6 @@ afterEach(() => {
   }
 });
 
-/** A directory shaped like an already-emitted standalone artifact. */
 function seedArtifact(): string {
   // realpath: macOS `/tmp` is a symlink to `/private/tmp`, and Vite resolves
   // module ids through the real path.
@@ -99,8 +94,6 @@ describe('the artifact boundary only writes after a real build', () => {
   });
 
   it('leaves an emitted artifact byte-identical when a hosted dev server shuts down', () => {
-    // The hosted mode of the same hook is the destructive one: it deletes the
-    // web manifest and overwrites the offline worker with the kill switch.
     const artifact = seedArtifact();
 
     const run = runViteNode(artifact, { VITE_HOSTED_ACCESS_ENABLED: 'true' });
@@ -115,17 +108,12 @@ describe('the artifact boundary only writes after a real build', () => {
   });
 
   it('registers the writing plugin for a build and withholds it from serve', async () => {
-    // Vite's own plugin filter is what enforces this, so ask Vite rather than
-    // reading the source: `apply: 'build'` means the plugin is not in the
-    // container at all during `serve`, so no hook of it can fire on shutdown.
     const build = await resolveConfig({ configFile: CONFIG_FILE, logLevel: 'silent' }, 'build');
     const serve = await resolveConfig({ configFile: CONFIG_FILE, logLevel: 'silent' }, 'serve');
     const names = (plugins: readonly { name: string }[]) => plugins.map((plugin) => plugin.name);
 
     expect(names(build.plugins)).toContain('gimpshop-hosted-artifact-post-build');
     expect(names(serve.plugins)).not.toContain('gimpshop-hosted-artifact-post-build');
-    // The read-only half stays in dev: the hosted dev server has to keep
-    // serving the hosted document, and a transform writes nothing to disk.
     expect(names(serve.plugins)).toContain('gimpshop-hosted-artifact-boundary');
   });
 
@@ -153,8 +141,6 @@ describe('the artifact boundary only writes after a real build', () => {
   });
 
   it('leaves no gimpshop plugin able to write from a dev shutdown', async () => {
-    // Generalised so the next post-build hook cannot repeat the mistake under a
-    // different plugin name.
     const serve = await resolveConfig({ configFile: CONFIG_FILE, logLevel: 'silent' }, 'serve');
 
     const writers = serve.plugins

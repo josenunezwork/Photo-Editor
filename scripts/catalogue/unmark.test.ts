@@ -1,5 +1,3 @@
-// Verifies catalogue:unmark: shared corner logos (>= 3 distinct photos) are removed only on plain corners,
-// unmarked photos stay byte-for-byte identical, and non-plain or touching corners are held.
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -36,7 +34,6 @@ function buildProductPhoto(opts: {
       }
     }
   }
-  // Distinct product shape and color per seed so each counts as a different product.
   const cx = Math.round(width * (opts.touchLogo ? 0.68 : 0.45 + (opts.seed % 3) * 0.05));
   const cy = Math.round(height * (opts.touchLogo ? 0.72 : 0.45 + (opts.seed % 2) * 0.06));
   const rx = Math.round(width * (opts.touchLogo ? 0.28 : 0.16 + (opts.seed % 4) * 0.03));
@@ -123,14 +120,11 @@ describe('catalogue:unmark', () => {
       expect(summary.hadLogo).toEqual(['p1.jpg', 'p3.png', 'p4.jpg', 'p5-busy.jpg', 'p6-touch.png']);
       expect(lines.join('\n')).toContain('p1.jpg');
 
-      // Unmarked photo is copied byte for byte.
       expect(await readFile(join(out, 'p2.jpg'))).toEqual(Buffer.from(files[1]![1]));
 
-      // Held photos have no output written.
       expect(existsSync(join(out, 'p5-busy.jpg'))).toBe(false);
       expect(existsSync(join(out, 'p6-touch.png'))).toBe(false);
 
-      // Cleaned PNG preserves exact size, format, pixels outside the corner, and replaces the logo with beige ground.
       const cleanedPng = await readFile(join(out, 'p3.png'));
       const decClean = decodeSource(cleanedPng);
       const decOrig = decodeSource(files[2]![1]);
@@ -138,13 +132,11 @@ describe('catalogue:unmark', () => {
       if (decClean.ok && decOrig.ok) {
         expect(decClean.source.format).toBe('png');
         expect([decClean.source.width, decClean.source.height]).toEqual([180, 180]);
-        // Center of former badge is now plain beige [236, 231, 223].
         const cx = Math.round(180 - 180 * 0.13), cy = Math.round(180 - 180 * 0.075);
         const p = (cy * 180 + cx) * 4;
         expect(Math.abs(decClean.source.rgba[p]! - 236)).toBeLessThanOrEqual(2);
         expect(Math.abs(decClean.source.rgba[p + 1]! - 231)).toBeLessThanOrEqual(2);
         expect(Math.abs(decClean.source.rgba[p + 2]! - 223)).toBeLessThanOrEqual(2);
-        // Pixels outside the bottom-right corner are untouched.
         let outsideDiff = 0;
         for (let y = 0; y < 180; y++) for (let x = 0; x < 180; x++) {
           if (x >= 125 && y >= 150) continue;
@@ -154,7 +146,6 @@ describe('catalogue:unmark', () => {
         expect(outsideDiff).toBe(0);
       }
 
-      // Cleaned JPEG preserves format and size.
       const decJpg = decodeSource(await readFile(join(out, 'p1.jpg')));
       expect(decJpg.ok && decJpg.source.format === 'jpeg' && decJpg.source.width === 180 && decJpg.source.height === 180).toBe(true);
     } finally {
@@ -176,15 +167,12 @@ describe('catalogue:unmark', () => {
       ];
       for (const [name, bytes] of twoMarked) await writeFile(join(input, name), bytes);
 
-      // Only 2 photos carry the logo -> nothing removed, all copied byte for byte.
       const minSummary = await unmarkCatalogue({ input, out: outMin });
       expect(minSummary.removed).toBe(0);
       expect(minSummary.unchanged).toBe(3);
       expect(await readFile(join(outMin, 'a.png'))).toEqual(Buffer.from(twoMarked[0]![1]));
 
-      // Add a 3rd photo with the logo, but filter to top-left -> still untouched.
       await writeFile(join(input, 'd.png'), buildProductPhoto({ seed: 4, logo: 'red-white' }));
-      // A phone photo it cannot read is not called done.
       await writeFile(join(input, 'phone.HEIC'), 'x');
       const lines: string[] = [];
       const cornerSummary = await unmarkCatalogue({ input, out: outCorner, corner: 'top-left' }, line => lines.push(line));
@@ -267,7 +255,6 @@ describe('catalogue:unmark', () => {
         expect(dec.source.rgba[(cy * 180 + cx) * 4 + 3]).toBe(0);
       }
 
-      // All-transparent cutout folder: cleans detached logos, copies clean byte-for-byte, holds touching cutout.
       for (const seed of [1, 2, 3]) {
         await writeFile(join(inAlpha, `a${String(seed)}.png`), buildProductPhoto({ seed, bg: null, logo: 'red-white', format: 'png' }));
       }
@@ -319,7 +306,6 @@ describe('catalogue:unmark', () => {
           const p = (y * w + x) * 4; r += rgba[p]!; g += rgba[p + 1]!; b += rgba[p + 2]!; n++;
         }
         const mr = r / n, mg = g / n, mb = b / n;
-        // Mean inside former red logo must match cool gray-blue [178, 194, 202] with no cyan ringing tint.
         expect(Math.abs(mr - 178)).toBeLessThanOrEqual(2);
         expect(Math.abs(mg - 194)).toBeLessThanOrEqual(2);
         expect(Math.abs(mb - 202)).toBeLessThanOrEqual(2);
@@ -328,7 +314,6 @@ describe('catalogue:unmark', () => {
           const p = (y * w + x) * 4;
           sq += (rgba[p]! - mr) ** 2 + (rgba[p + 1]! - mg) ** 2 + (rgba[p + 2]! - mb) ** 2;
         }
-        // Grain must be synthesized rather than flattened to a noiseless rectangle.
         expect(Math.sqrt(sq / (n * 3))).toBeGreaterThan(1.0);
       }
     } finally {

@@ -1,4 +1,3 @@
-/** Replay the catalogue rail stage against the retained native controls, and census every frozen matte. */
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
@@ -88,7 +87,6 @@ for (const row of frozen) {
     const draftPath = await developmentPath(join(archive, `${id}-before.png`));
     if (digest(await readFile(draftPath)) !== fixedRow.beforeSha256) throw new Error(`Fixed control differs for ${id}.`);
     const draft = await readImageRgba(draftPath);
-    // The old review shows the original when no worker candidate was delivered.
     const repaired = before.route
       ? extrudeCatalogueCrossings({ working, draft, matte, permission: work, protectedPixels: workProtected })
       : { result: draft, metrics: { ...findCatalogueRailCrossings(working, matte, work, workProtected).counts,

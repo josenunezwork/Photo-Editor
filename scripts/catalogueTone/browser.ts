@@ -15,16 +15,11 @@ export interface ToneRenderer {
   close(): Promise<void>;
 }
 
-/** Loopback routes on the renderer's own Vite origin: the page GETs source pixels and masks and POSTs the result. */
 const TONE_IN_PATH = '/__tone/in/';
 const TONE_OUT_PATH = '/__tone/out/';
 
 const transferStats = { blobUploads: 0 };
 
-/**
- * Rendered results received as one Blob body in this process (tests read this). Chromium uploads a Blob to the
- * loopback origin several times faster than an ArrayBuffer body, and both beat base64 through page.evaluate.
- */
 export function toneTransferStats(): { readonly blobUploads: number } {
   return { blobUploads: transferStats.blobUploads };
 }
@@ -33,11 +28,10 @@ export async function startRenderer(): Promise<ToneRenderer> {
   const cacheRoot = resolve('node_modules/.cache/catalogue-tone');
   await mkdir(cacheRoot, { recursive: true });
   const cacheDir = await mkdtemp(resolve(cacheRoot, 'run-'));
-  // Per render: input buffers by token, and the one expected result (token -> byte length, then the bytes).
   const inputs = new Map<string, Uint8Array>();
   const outputs = new Map<string, { readonly length: number; bytes: Uint8Array | null }>();
   const server = await createServer({ configFile: false, root: process.cwd(), cacheDir, logLevel: 'silent', resolve: { alias: { '@': resolve('src') } },
-    // No file watcher: Vite reloads the page when any tsconfig.json below the project changes, and the photo in hand is lost.
+    // Disable the file watcher: Vite reloads the page whenever any tsconfig.json below the project changes, losing the in-flight photo.
     server: { host: '127.0.0.1', port: 0, watch: null }, plugins: [{ name: 'tone-document', configureServer(vite) {
       vite.middlewares.use((req, res, next) => { if (req.url !== '/tone.html') return next(); res.setHeader('Content-Type', 'text/html'); res.end('<!doctype html><title>Catalogue tone</title>'); });
       vite.middlewares.use((req, res, next) => {
@@ -72,8 +66,6 @@ export async function startRenderer(): Promise<ToneRenderer> {
   try {
     await server.listen();
     const origin = server.resolvedUrls?.local[0]; if (!origin) throw new Error('Local renderer unavailable');
-    // Only the Vite origin is reachable; everything else goes to a proxy that drops it, with no request interception
-    // pausing each module load over CDP (scripts/cli/loopbackEgress.ts).
     egressSink = await startEgressSink();
     browser = await chromium.launch({ ...headlessLaunchOptions({ channel: 'chromium', args: ['--enable-webgl', '--ignore-gpu-blocklist'] }), proxy: loopbackOnlyProxy(origin, egressSink.port) });
     page = await browser.newPage();
@@ -98,7 +90,7 @@ export async function startRenderer(): Promise<ToneRenderer> {
           const masked = await Promise.all(args.masked.map(async item => ({ ...item, mask: await bytes(args.inUrl + item.maskToken) })));
           const rendered = module.render({ width: args.width, height: args.height, rgba, operations: args.operations, output: args.output, region: args.region, masked: args.masked.length ? masked : undefined });
           if (rendered.rgba) {
-            // One Blob body: the Blob takes its own copy, and Chromium sends it far faster than an ArrayBuffer body.
+            // Wrap in a Blob on purpose: Chromium uploads a Blob body to loopback far faster than an ArrayBuffer body.
             const post = await fetch(args.outUrl + args.token, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: new Blob([rendered.rgba as Uint8Array<ArrayBuffer>]) });
             if (!post.ok) throw new Error(`Tone result upload failed (${post.status.toString()})`);
           }

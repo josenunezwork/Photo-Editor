@@ -1,6 +1,3 @@
-// What a walk does, as a list drawn from a seed. Pure: the same seed gives the same steps, whatever the app answers.
-// A step says what a person means to do ("the third layer row, hide it") with fractions for the choices; performing it
-// writes back what the fraction chose (`on`, `row`), so a shortened list still does the same things.
 import { TOOL_DEFINITIONS } from '@/model/toolRegistry';
 
 import type { WalkArea } from '../page/walkProbe';
@@ -9,11 +6,8 @@ export type Spot = readonly [number, number];
 export type Hold = 'Shift' | 'Alt';
 
 interface StepExtras {
-  /** Follows the step before within 100 ms, without waiting for the app. */
   readonly hurry?: true;
-  /** 0 to 1: how a dialog that is in the way gets settled first. */
   readonly settle: number;
-  /** The name of the control or command `pick` chose, once performed. */
   readonly on?: string;
 }
 
@@ -42,7 +36,6 @@ export type WalkStepKind = WalkStep['do'];
 export const CHECK_UNDO_EVERY = 30;
 export const CHECK_SAVED_EVERY = 60;
 
-/** Random numbers from a seed (mulberry32). */
 export class Dice {
   constructor(private state: number) {}
 
@@ -95,9 +88,7 @@ const MOODS: Readonly<Record<string, Partial<Record<Turn, number>>>> = {
 const FAMILY = (family: string): string[] => TOOL_DEFINITIONS.filter((tool) => tool.railFamily === family).map((tool) => tool.id);
 const RETOUCH = [...FAMILY('retouch'), ...FAMILY('paint'), ...FAMILY('fill')];
 const SELECT = [...FAMILY('select'), ...FAMILY('crop')];
-/** The tools everybody uses come up three times as often as the others. */
 const ALL_TOOLS = TOOL_DEFINITIONS.flatMap((tool) => (tool.toolbarGroup === 'essentials' ? [tool.id, tool.id, tool.id] : [tool.id]));
-/** What a hand holds while it does this; the other moods start with whatever was last. */
 const HELD: Readonly<Record<string, readonly string[]>> = { retouching: RETOUCH, layers: ['move'], tabs: ['move', 'move', 'brush'], saving: ['brush', 'move'], selecting: SELECT, text: ['text'] };
 const KEYS = ['Escape', 'Enter', '[', ']', 'x', 'd', 'Delete', 'Tab', 'ArrowLeft', 'Shift+ArrowDown', '5', '0', 'Meta+a', 'Meta+d', 'Meta+j', 'Meta+t', 'Meta+i', 'Meta+0', 'Meta+1', 'Meta+=', 'Meta+-', 'Shift+q'] as const;
 const WINDOWS: readonly Spot[] = [[1440, 900], [1280, 720], [1100, 700], [1680, 1050], [1024, 768], [1920, 1080]];
@@ -118,7 +109,6 @@ function strokeOf(dice: Dice): Pick<Extract<WalkStep, { do: 'stroke' }>, 'points
 
 type StepWish = WalkStep extends infer S ? S extends WalkStep ? Omit<S, 'hurry' | 'settle'> : never : never;
 
-/** The steps of one turn; some take two or three, the way a hand does them. */
 function turnSteps(turn: Turn, dice: Dice): StepWish[] {
   const pick = dice.next();
   const by = dice.chance(0.5) ? 'key' as const : 'rail' as const;
@@ -161,7 +151,6 @@ function turnSteps(turn: Turn, dice: Dice): StepWish[] {
 /** Steps the app goes on working after: another photo, a save, a command. The next one is hurried twice as often, because only then do two things overlap. */
 const goesOn = (step: StepWish): boolean => step.do === 'tab' || step.do === 'openPhoto' || step.do === 'projectAndBack' || step.do === 'command' || step.do === 'key' && step.key === 'Meta+s';
 
-/** The endless walk of one seed. */
 export function* walkSteps(seed: number): Generator<WalkStep> {
   const dice = new Dice(seed);
   let count = 0;
@@ -188,7 +177,6 @@ const place = ([x, y]: Spot): string => `${Math.round(x * 100).toString()}% acro
 const holding = (hold: Hold | undefined): string => (hold ? `, holding ${hold === 'Alt' ? 'Option' : hold}` : '');
 const keyWords = (key: string): string => key.replace('Meta', 'Cmd').replace('Alt', 'Option');
 
-/** The step in plain words, for the report. */
 export function sayStep(step: WalkStep): string {
   const words = ((): string => {
     const where = 'part' in step && step.part ? ` in ${step.part}` : 'area' in step ? { rail: ' in the tool rail', options: ' in the tool options', view: ' over the photo', tabs: ' in the tab strip', dock: ' in the panels', menu: '', dialog: ' in the dialog' }[step.area] : '';

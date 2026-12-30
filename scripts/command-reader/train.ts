@@ -1,11 +1,4 @@
-/**
- * Teaches the command reader of Ask from the sentences beside this file, and writes the weights the app loads.
- *   npx vite-node scripts/command-reader/train.ts            the same sentences give the same file, byte for byte
- *   … --check 3                                              holds back one sentence in five of every command (0 to 4: which one),
- *                                                            writes nothing, and prints how it reads those; the limits come from all five turns
- * Beside the sentences it learns from the way real people talk (`realFrames.txt`).
- * The two parts learn apart from each other, each in a process of its own.
- */
+// Usage: npx vite-node scripts/command-reader/train.ts [--check <0-4>]
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -27,7 +20,6 @@ const option = (name: string): string | undefined => { const at = process.argv.i
 const part = option('--part'), fold = option('--check');
 
 let seed = 20_261_226 + Number(part ?? 0) * 7_919;
-/** Always the same row of numbers between 0 and 1. */
 function chance(): number {
   seed = (seed + 0x6d2b79f5) | 0;
   let mixed = Math.imul(seed ^ seed >>> 15, 1 | seed);
@@ -40,10 +32,6 @@ const { taught, heldBack } = readSentences(fold === undefined ? undefined : Numb
 const names: Said[] = PINNED_EDITOR_COMMANDS.flatMap(({ id, title, group }) => [title, ...(COMMAND_PHRASES[commandAliasTitle(title)] ?? []),
   ...searchPhraseTargets(searchPhraseKey(group, title)).filter(({ place }) => place === 0).map(({ phrase }) => phrase)].map(text => ({ text, id: sameAction(id) })));
 
-/**
- * What people say instead of a word: `word = another, a third`. A pair is not in the list when it turned the name of one command into
- * that of another ("color" and "tint"), or made more than one clear sentence in five read as another command.
- */
 const otherWords = new Map(readFileSync(new URL('./otherWords.txt', import.meta.url), 'utf8').split('\n').filter(Boolean).map(line => {
   const [word, others] = line.split(' = ') as [string, string];
   return [word, others.split(', ')] as const;
@@ -75,20 +63,17 @@ function slip(text: string): string {
   if (kind === 3) return text.slice(0, at) + (KEYS[letter] ? pick([...KEYS[letter]]) : letter) + text.slice(at + 1);
   return text.replace(/ (?=\S+$)/u, '');
 }
-/** What is in people's photos: another one says the same wish, so the reader learns to look past them. */
 const THINGS = new Set(('dog|cat|horse|bird|owl|kitten|puppy|cow|sheep|flower|rose|tulip|tree|leaf|grass|garden|lawn|forest|mountain|hill|river|lake|sea|ocean|beach|waterfall|snow|sand|rock|cloud|clouds|sunset|moon|street|road|bridge|house|church|roof|tower|castle|window|door|wall|fence|bench|chair|table|sofa|lamp|'
   + 'bed|kitchen|room|car|bike|bicycle|bus|train|boat|ship|plane|motorcycle|cake|cookie|bread|coffee|cup|mug|plate|soup|pizza|apple|lemon|cupcake|bottle|vase|bag|handbag|backpack|shoe|shoes|boots|hat|scarf|dress|shirt|jacket|sweater|ring|necklace|watch|bracelet|earrings|guitar|piano|book|candle|toy|teddy|ball|'
   + 'baby|bride|groom|boy|girl|man|woman|child|kid|kids|son|daughter|mom|mum|dad|grandma|grandpa|grandmother|grandfather|sister|brother|friend|wife|husband|aunt|uncle|cousin|teacher|family|wedding|birthday|party|concert|holiday|vacation|menu|flyer|poster|banner|postcard|invitation|brochure').split('|'));
 const THING_LIST = [...THINGS];
 
-/** The sentence as another person would have typed it. */
 function changed(text: string): string {
   let said = chance() < OTHER_WORD ? withOtherWord(text) : text;
   if (chance() < 0.25) said = `${pick(BEFORE)} ${said}`; else if (chance() < WRAP) said = `${pick(OPENINGS)} ${said}`;
   if (chance() < WRAP) said = chance() < 0.7 ? `${said}, ${pick(REASONS)}` : `${pick(REASONS)}, ${said}`;
   if (chance() < 0.12) said = `${said} ${pick(AFTER)}`;
   if (chance() < SWAP) said = said.replace(/[a-z]+/gu, word => THINGS.has(word) && chance() < 0.7 ? pick(THING_LIST) : word);
-  // Any amount will do; the few that name a command of their own ("90 degrees", "3:2", "75%") stay.
   if (chance() < SWAP) said = said.replace(/(?<![\d.:#])\d+(?![\d.:]| ?(?:by|x|×|to|\/) ?\d)/gu, number => /^(?:1|2|3|4|5|9|13|16|18|25|50|75|90|100|180|270)$/u.test(number) ? number : String(Math.max(6, Math.round(Number(number) * (0.5 + chance())))));
   const words = said.split(' ');
   if (words.length > 3 && chance() < 0.5) said = words.filter(() => chance() > 0.15).join(' ') || said;
@@ -102,13 +87,10 @@ const numberOf = new Map(ids.map((id, at) => [id, at]));
 
 function train(salt: number): ReaderPart {
   const examples: Said[] = [...taught, ...names, ...frames], own = new Set(names), seen = new Map<Said, number>(frames.map(frame => [frame, frame.times]));
-  // How often each sentence is seen in one round; what is no command counts more, since a wrong offer is worse than none.
   const times = examples.map(one => seen.get(one) ?? (own.has(one) || one.or ? 1 : one.id.startsWith('none.') ? QUIET : timesAsked(one.id)));
   const vectors = Float32Array.from({ length: PLACES * WIDTH }, () => (chance() - 0.5) * 0.6), pull = new Float32Array(PLACES);
   const answers = new Float32Array(ids.length * WIDTH), bias = new Float32Array(ids.length);
-  // Adagrad: every number has its own step, which shrinks as it learns.
   const vectorsMoved = new Float32Array(vectors.length).fill(0.01), pullMoved = new Float32Array(PLACES).fill(0.01), answersMoved = new Float32Array(answers.length).fill(0.01), biasMoved = new Float32Array(ids.length).fill(0.01);
-  // The middle of the last rounds is kept: where a single round ends is partly chance.
   const learned = [pull, vectors, answers, bias], middle = learned.map(table => new Float32Array(table.length));
   const mean = new Float32Array(WIDTH), back = new Float32Array(WIDTH), scores = new Float32Array(ids.length);
   for (let round = 0; round < ROUNDS; round += 1) {
@@ -129,7 +111,7 @@ function train(salt: number): ReaderPart {
       for (let i = 0; i < WIDTH; i += 1) mean[i]! /= all;
       let top = -Infinity;
       for (let c = 0; c < ids.length; c += 1) {
-        // Four sums side by side: half of the whole time goes here, and one sum would wait for itself at every step.
+        // Four accumulators side by side: half of total runtime goes here, and one sum would stall on a loop-carried dependency.
         let a = bias[c]!, b = 0, d = 0, e = 0;
         for (let i = 0, at = c * WIDTH; i < WIDTH; i += 4, at += 4) { a += answers[at]! * mean[i]!; b += answers[at + 1]! * mean[i + 1]!; d += answers[at + 2]! * mean[i + 2]!; e += answers[at + 3]! * mean[i + 3]!; }
         const score = a + b + d + e;
@@ -141,8 +123,8 @@ function train(salt: number): ReaderPart {
       loss -= Math.log((scores[want]! + (other < 0 ? 0 : scores[other]!)) / sum + 1e-9);
       for (let c = 0; c < ids.length; c += 1) {
         const error = scores[c]! / sum - (c === want ? other < 0 ? 1 : 0.5 : c === other ? 0.5 : 0);
-        // Too small to matter, and most of the work. This holds only while the whole certainty goes to the right answer: when a part of
-        // it was spread over all answers, far-off commands were never pushed down, and more sentences made the reader worse.
+        // Skip threshold holds only while full target certainty goes to the right answer.
+        // With smoothed targets, distant commands never get pushed down and more data makes the reader worse.
         if (Math.abs(error) < 2e-4) continue;
         const start = c * WIDTH;
         biasMoved[c]! += error * error; bias[c]! -= rate * error / Math.sqrt(biasMoved[c]!);

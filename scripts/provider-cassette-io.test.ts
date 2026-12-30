@@ -61,7 +61,6 @@ describe('cassette corpus I/O', () => {
   it('orders multi-round cassettes by their ordinal, not by readdir', async () => {
     const bodies = ['{"turn":1}', '{"turn":2}', '{"turn":3}'];
     const recorded = await Promise.all(bodies.map((body) => recordProviderCassetteV1(exchange(body))));
-    // Write out of order on purpose; the ordinal prefix is what must decide.
     await writeCassetteToCorpus(root, REF, 2, recorded[2]!);
     await writeCassetteToCorpus(root, REF, 0, recorded[0]!);
     await writeCassetteToCorpus(root, REF, 1, recorded[1]!);
@@ -87,8 +86,6 @@ describe('cassette corpus I/O', () => {
   });
 
   it('refuses a non-string segment as a coded refusal, not a coerced match', async () => {
-    // A bare regex test would read `undefined` as the string "undefined" and
-    // pass, deferring the failure to an opaque ERR_INVALID_ARG_TYPE in join().
     const cassette = await recordProviderCassetteV1(exchange('{"turn":1}'));
     for (const scenario of [undefined, null, 7]) {
       await expect(writeCassetteToCorpus(
@@ -129,7 +126,6 @@ describe('cassette transport', () => {
     const spy = spyFetcher();
     const transport = await createCassetteTransport({ baseFetcher: spy.fetcher, mode: 'record', ref: REF, root });
     const response = await transport.transport(ENDPOINT, { body: '{"turn":1}', method: 'POST' });
-    // The caller's body must still be unconsumed after the recorder cloned it.
     expect(await response.text()).toBe(RESPONSE);
     expect(await transport.flush()).toHaveLength(1);
     expect((await readCassetteCorpus(root)).cassettes).toHaveLength(1);

@@ -71,20 +71,13 @@ export const PLANNER_MODEL = 'gemini-4-hydrogen-low';
 export const MAX_CONCURRENCY = 3;
 const HELD_OUT = /hold[-_]?out|held[-_]?out/iu;
 const SAFE_ID = /^[a-zA-Z0-9._-]+$/u;
-/**
- * Refusal causes (errors.ts) that mean the provider turned the call away instead of running a model turn: a used-up
- * quota, a rate limit, or a sign-in problem. They stop the run (never retried), and when the refusal reports no usage
- * its hold is released.
- */
 const REFUSED_BEFORE_RUN: ReadonlySet<GeneralImageModelRefusalCause> = new Set(['provider-quota', 'provider-rate-limited', 'provider-auth']);
 
 export type RequestVariant = (request: GeneralImageModelRequest) => GeneralImageModelRequest | Promise<GeneralImageModelRequest>;
 export type PlannerBackend = Pick<GeneralImageProviderBackend, 'status' | 'propose' | 'close'>;
-/** Rewrites the agy prompt projected from an arm-B request (wording or order the request itself cannot carry). */
 export type ProjectionVariant = (projected: AgyCliProjectedRequest) => AgyCliProjectedRequest;
 export interface LoadedVariant { readonly request: RequestVariant; readonly projection: ProjectionVariant | null }
 
-/** Requests sent on arm B: the backend's projection hook rewrites only these. */
 const armBRequests = new WeakSet<GeneralImageModelRequest>();
 export const isArmBRequest = (request: GeneralImageModelRequest): boolean => armBRequests.has(request);
 
@@ -96,11 +89,6 @@ export async function assertDevelopmentPath(path: string): Promise<string> {
 
 const MAX_SYMLINK_HOPS = 40;
 
-/**
- * `path` with its deepest existing ancestor resolved through symlinks (the missing tail appended as written). A
- * dangling symlink is followed to its target (readlink, at most 40 hops), so a link to a not-yet-created folder
- * resolves to where that folder would be, not to the link's own parent.
- */
 async function resolvedPath(path: string): Promise<string> {
   const tail: string[] = [];
   let hops = 0;
@@ -121,14 +109,8 @@ async function resolvedPath(path: string): Promise<string> {
   }
 }
 
-/** The two files the replay writes to its out dir. */
 const OUT_FILES = ['summary.json', 'private-replies.jsonl'] as const;
 
-/**
- * The out dir holds query nouns and reply text, so nothing in it may become committable: once resolved through
- * symlinks (every existing ancestor), it must sit outside any git work tree, or where every repository around it
- * git-ignores both files it writes (captureBank's rule: a tracked path is never ignored).
- */
 export async function assertPrivateOutDir(out: string): Promise<string> {
   const absolute = await assertDevelopmentPath(out);
   const real = await resolvedPath(absolute);
@@ -136,7 +118,6 @@ export async function assertPrivateOutDir(out: string): Promise<string> {
   return absolute;
 }
 
-/** A plain bank-relative file path (no `..`, no absolute path, only safe segments), resolved under the bank. */
 async function bankFile(bank: string, relative: string): Promise<string> {
   const clean = normalize(relative);
   if (isAbsolute(clean) || clean.split(sep).some(segment => segment === '..' || !SAFE_ID.test(segment))) {
@@ -160,26 +141,20 @@ export interface RebuiltTurn {
   readonly request: Omit<GeneralImageModelRequest, 'routingPolicyId' | 'maxModelCostMicros'>;
   readonly context: GeneralImageLayerProgramContext;
   readonly reference: ReplySignature | null;
-  /** Which program `reference` came from: the recorded planner reply, or (older captures) the host's applied program. */
   readonly referenceSource: ReferenceSource;
-  /** Whether the rebuilt request offers the image service, and where that came from. */
   readonly imageServices: Readonly<{ allowed: boolean; from: ImageServicesFrom; generativeEditAvailable: boolean; refusedRungs: readonly string[] }>;
   readonly sceneParts: Readonly<{ rebuilt: number; matchedCaptured: number; captured: number }>;
 }
 
 export type ReferenceSource = 'reply' | 'applied';
 
-/** `capture`: the capture's own stamp, else on; `on` / `off`: every capture. */
 export type ImageServicesMode = 'capture' | 'on' | 'off';
 export const IMAGE_SERVICES_MODES: readonly ImageServicesMode[] = ['capture', 'on', 'off'];
-/** Where a rebuilt turn's image-service flag came from: the plan request stamp, the capture's stamp, an override, or on. */
 export type ImageServicesFrom = 'plan' | 'capture' | 'override' | 'default';
-/** As the live task builds the plan turn: refused when the first plan may not generate (`layerProgramFlow.ts`). */
 const GENERATIVE_RUNG = 'source:generative';
 
 export type RebuildResult = Readonly<{ ok: true; turn: RebuiltTurn }> | Readonly<{ ok: false; captureId: string; reason: string }>;
 
-/** A capture's plan request stamp (`RecordedPlanRequestStamp`), or null when absent or malformed. */
 function readPlanRequestStamp(value: unknown): RecordedPlanRequestStamp | null {
   if (!isRec(value) || typeof value.imageServicesAllowed !== 'boolean' || typeof value.generativeEditAvailable !== 'boolean'
     || !Array.isArray(value.refusedRungs) || value.refusedRungs.length > GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxRefusedRungs
@@ -190,14 +165,12 @@ function readPlanRequestStamp(value: unknown): RecordedPlanRequestStamp | null {
 const turn0Routing = Object.freeze({ route: 'routine', reason: 'routine' } as const);
 const isRec = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
-/** Rebuilds one capture's first planner turn with today's scene builder and contract inputs. */
 export async function rebuildFirstTurn(
   bank: string, captureId: string, signal: AbortSignal, imageServicesMode: ImageServicesMode = 'capture',
 ): Promise<RebuildResult> {
   const fail = (reason: string): RebuildResult => ({ ok: false, captureId, reason });
   await assertDevelopmentPath(bank);
   if (!SAFE_ID.test(captureId) || HELD_OUT.test(captureId)) throw new Error(`Not a development capture id: ${captureId}`);
-  // Path refusals throw before any read; only a missing or unreadable file counts as "cannot rebuild".
   const readJson = async (relative: string): Promise<unknown> => {
     const path = await bankFile(bank, relative);
     try { return JSON.parse(await readFile(path, 'utf8')) as unknown; } catch { return undefined; }
@@ -242,7 +215,6 @@ export async function rebuildFirstTurn(
   const sourceSha256 = createHash('sha256').update(source.data).digest('hex');
   const sceneModel = buildTier0SceneModel({ pixels, nativeSize: working, documentRevision: `replay:${captureId}`, sourceSha256 });
   if (!sceneModel) return fail('scene-unbuildable');
-  // The paired worker's capability flags (SAM, remover, local skills, LaMa, image service), as the live capture had them.
   const opScene = sceneModel.toOperationScene({ markRemoval: true, localSkills: 'qualified', localSkillSegmentation: true });
   const parts = [...buildWirePartsFromSceneModel(sceneModel)];
   if (!parts.some(part => part.id === 'whole-photo')) {
@@ -258,7 +230,6 @@ export async function rebuildFirstTurn(
     ...(compressionArtefacts ? { compressionArtefacts: true as const } : {}),
     parts,
   };
-  // A banked capture is one source photo with no area ('engine-finds-it'); it carries no mask or selected methods.
   const perspective = replayPerspectiveScene(goal, { assetCount: 1, scoped: false, masked: false, selectedMethodCount: 0 });
   if (perspective) scene = { ...scene, ...perspective };
   const context: GeneralImageLayerProgramContext = { mode: 'plan', scene, refusedRungs: [...imageServices.refusedRungs] };
@@ -305,22 +276,13 @@ export async function rebuildFirstTurn(
   };
 }
 
-/** The capture facts the task's perspective rules read (generalImageProgramTask.ts, `scene.perspective`). */
 export interface ReplayPerspectiveScope {
-  /** Non-mask assets (the task's scoped rule counts these; its unscoped rule also needs no mask, so the counts agree). */
   readonly assetCount: number;
-  /** An area edit, canonical region or canonical region key; the task treats the three alike. */
   readonly scoped: boolean;
-  /** A user mask asset. */
   readonly masked: boolean;
   readonly selectedMethodCount: number;
 }
 
-/**
- * Mirrors the task: one unscoped photo with a perspective reading ('crop', 'unsupported-scope' or a compound) offers the
- * reframe; over a marked area only a face-geometry 'unsupported-scope' row does. Never under a user mask (the contract
- * hides the reframe when scene.hasUserMask is set) or with selected methods.
- */
 export function replayPerspectiveScene(goal: string, scope: ReplayPerspectiveScope): Pick<LayerProgramWireScene, 'perspective' | 'perspectiveCompound'> | null {
   if (scope.assetCount !== 1 || scope.masked || scope.selectedMethodCount > 0) return null;
   const reading = readPerspectiveStraightenRequest(goal);
@@ -346,7 +308,6 @@ export interface CaptureReport {
   readonly schemaValid: number;
   readonly selfAgreement: ReturnType<typeof selfAgreement>;
   readonly referenceAgreement: number | null;
-  /** The agreement reference: the live planner reply, or the host's applied program when no reply was recorded. */
   readonly reference: ReferenceSource;
   readonly layerCounts: readonly number[];
   readonly opKinds: Readonly<Record<string, number>>;
@@ -359,7 +320,6 @@ export interface CaptureReport {
 export interface ArmSummary {
   readonly attempts: number;
   readonly outcomes: Readonly<Record<string, number>>;
-  /** Admitted / attempts that reached the planner and returned or were refused (provider errors left out). */
   readonly admissionRate: number | null;
   readonly selfAgreementOps: Readonly<{ median: number | null; worst: number | null }>;
   readonly selfAgreementNouns: Readonly<{ median: number | null; worst: number | null }>;
@@ -376,18 +336,14 @@ export interface ReplaySummary {
   readonly variant: boolean;
   readonly captures: Readonly<{
     selected: number; rebuilt: number; unrebuildable: Readonly<Record<string, number>>;
-    /** Rebuilt captures by agreement reference. */
     references: Readonly<Record<ReferenceSource, number>>;
-    /** Rebuilt captures by image service offered (`on`/`off`) and by where that came from. */
     imageServices: Readonly<{ mode: ImageServicesMode; on: number; off: number } & Record<ImageServicesFrom, number>>;
   }>;
   readonly stoppedEarly: string | null;
-  /** Settled spend across every call, from the receipts' reported usage (agy reports 0). */
   readonly spentMicros: number;
   readonly maxSpendMicros: number;
   readonly arms: Readonly<Record<string, ArmSummary>>;
   readonly perCapture: readonly CaptureReport[];
-  /** Paired A vs B on per-capture agreement with the live plan (present with --variant). */
   readonly paired: SignTest | null;
   readonly fields: Readonly<{ fromCapture: readonly string[]; rebuilt: readonly string[]; defaulted: readonly string[] }>;
 }
@@ -410,7 +366,6 @@ export interface ReplayOptions {
   readonly concurrency: number;
   readonly backend: PlannerBackend;
   readonly variant?: RequestVariant | null;
-  /** Default `capture`. */
   readonly imageServices?: ImageServicesMode;
   readonly signal?: AbortSignal;
   readonly now?: () => number;
@@ -424,7 +379,6 @@ export interface ReplayOptions {
   readonly maxSpendMicros?: number;
 }
 
-/** Runs the replay. Jobs are interleaved (repeat, capture, arm) so a quota stop leaves every capture partly measured. */
 export async function runPlannerReplay(options: ReplayOptions): Promise<{ summary: ReplaySummary; attempts: readonly AttemptRecord[] }> {
   if (!Number.isSafeInteger(options.repeats) || options.repeats < 1 || options.repeats > 20) throw new Error('--repeats must be 1..20.');
   if (!Number.isSafeInteger(options.concurrency) || options.concurrency < 1 || options.concurrency > MAX_CONCURRENCY) {
@@ -449,9 +403,6 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
   let status: Awaited<ReturnType<PlannerBackend['status']>>;
   try {
     status = await options.backend.status(signal);
-    // Only the engine planner: agy-cli serving Hydrogen low (a subscription CLI that reports 0 spend). A metered
-    // backend is refused here, before any call, whatever the caller passes.
-    // The routine route (the only one replayed) may name its own provider and adapter: both must be agy's.
     const routing = status.modelRouting as Partial<typeof status.modelRouting> & Pick<typeof status.modelRouting, 'policyId' | 'routine'>;
     const routeProvider = routing.routine.provider ?? routing.plannerProvider ?? status.provider;
     const routeAdapter = routing.routine.adapterRevision ?? routing.plannerAdapterRevision ?? AGY_CLI_PLANNER_ADAPTER_REVISION;
@@ -467,10 +418,9 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
     if (!Number.isSafeInteger(reservation) || reservation < 0 || reservation > 100_000_000) {
       throw new Error('The planner route has no whole per-call max between 0 and 100,000,000 micro-dollars.');
     }
-    // A route max of 0 cannot hold anything: every call holds at least one micro-dollar, so a $0 cap dispatches nothing.
+    // Every call holds at least 1 micro-dollar so a $0 spend cap dispatches nothing.
     const hold = Math.max(1, reservation);
     maxSpendMicros = options.maxSpendMicros ?? options.concurrency * hold;
-    // Budget and routing fields the variant may not change: re-applied after it runs.
     const pinned = {
       routingPolicyId: policyId, maxModelCostMicros: reservation, maxImageCostMicros: 0, role: 'planner',
       routing: turn0Routing,
@@ -485,12 +435,6 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
     for (let repeat = 1; repeat <= options.repeats; repeat += 1) {
       for (const turn of turns) for (const arm of arms) jobs.push({ turn, arm, repeat });
     }
-    /**
-     * Settles one dispatched call: reported usage when it is a whole number >= 0, otherwise (error, timeout, cancel,
-     * missing or malformed usage) the full reservation stays spent. Only a call the provider itself says did not run
-     * releases its hold: a turn error with no receipt, or a quota, rate-limit or sign-in refusal with no usage that the
-     * provider marks as met before any model turn ran (`AGY_REFUSED_BEFORE_ANY_TURN`).
-     */
     let heldMicros = 0;
     let released = null as (() => void) | null;
     let releasedAt = new Promise<void>((resolve) => { released = resolve; });
@@ -500,7 +444,6 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
       const held = receipt?.reservedMicros;
       const kept = typeof held === 'number' && Number.isSafeInteger(held) && held > hold ? held : hold;
       spentMicros += !sent ? 0 : typeof reported === 'number' && Number.isSafeInteger(reported) && reported >= 0 ? reported : kept;
-      // Wake workers waiting for a sibling's hold to clear.
       const wake = released;
       releasedAt = new Promise<void>((resolve) => { released = resolve; });
       wake?.();
@@ -508,9 +451,8 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
     let next = 0;
     const worker = async () => {
       while (next < jobs.length && stoppedEarly === null && !signal.aborted) {
-        // Reserve before any await, so the check and the hold are one step across workers.
+        // Reserve synchronously before any await so the spend-cap check and hold are atomic across workers.
         if (spentMicros + hold > maxSpendMicros) { stoppedEarly ??= 'spend-cap'; break; }
-        // Room exists once siblings settle: wait for one instead of stopping the run.
         if (spentMicros + heldMicros + hold > maxSpendMicros) { await releasedAt; continue; }
         heldMicros += hold;
         const { turn, arm, repeat } = jobs[next++]!;
@@ -535,10 +477,7 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
         } catch (thrown) {
           if (thrown instanceof GeneralImageModelTurnError) {
             const refused = thrown.refusalCause !== null && REFUSED_BEFORE_RUN.has(thrown.refusalCause);
-            // Never retry on a quota, rate limit or sign-in refusal: stop launching (named by its cause) and keep what is measured.
             if (refused) stoppedEarly ??= thrown.refusalCause;
-            // Released only when the provider itself says no model turn ran in this call (its first and only dispatch
-            // met agy's refusal); a retry after a turn that ran, a deadline or an inactivity stop keeps the full hold.
             const noTurnRan = refused && thrown.receipt?.usage == null && (thrown.detail?.endsWith(AGY_REFUSED_BEFORE_ANY_TURN) ?? false);
             settle(thrown.receipt, thrown.receipt !== null && !noTurnRan);
             settled = true;
@@ -551,7 +490,6 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
           if (!settled) settle(null, true);
         }
         const seconds = (now() - started) / 1000;
-        // Each arm is scored in its own request's context: a variant may change the scene, refused rungs or parts.
         const context = request.layerProgram ?? turn.context;
         const score = scoreAttempt({ reply, error, context, imageServicesAllowed: request.imageServicesAllowed });
         attempts.push({ ...score, captureId: turn.captureId, arm, repeat, seconds, reply });
@@ -670,14 +608,12 @@ export async function loadVariant(path: string, root: string = process.cwd()): P
   return { request: typeof fn === 'function' ? fn as RequestVariant : request => request, projection };
 }
 
-/** Whether `path` (resolved through symlinks where it exists) lies under `root`. */
 async function isInsideRoot(path: string, root: string): Promise<boolean> {
   const [real, realRoot] = await Promise.all([resolvedPath(path), resolvedPath(resolve(root))]);
   const rel = relative(realRoot, real);
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
 }
 
-/** The backend hook for a loaded variant: rewrites arm-B projections only; null when the variant has no projection. */
 export function armBProjection(variant: LoadedVariant | null): ((projected: AgyCliProjectedRequest, request: GeneralImageModelRequest) => AgyCliProjectedRequest) | null {
   const projection = variant?.projection;
   return projection ? (projected, request) => isArmBRequest(request) ? projection(projected) : projected : null;
@@ -739,7 +675,7 @@ async function main(): Promise<void> {
   const { summary, attempts } = await runPlannerReplay({
     bank, captureIds, repeats: Number(values.repeats ?? 3), concurrency, backend, variant: variant?.request ?? null, turnTimeoutMs, imageServices,
   });
-  // Re-checked just before writing: a symlink target may have changed during the long replay.
+  // Re-check just before writing: a symlink target may have changed during the replay.
   await assertPrivateOutDir(values.out);
   await mkdir(out, { recursive: true, mode: 0o700 });
   await writeFile(join(out, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`, { mode: 0o600 });

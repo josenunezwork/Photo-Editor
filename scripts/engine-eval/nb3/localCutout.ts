@@ -1,10 +1,4 @@
-/**
- * Probe 1 comparison arm: runs the app's on-device classical subject finder (`deriveClassicalSubject`,
- * the plain-backdrop / studio-sweep / contrast routes used by Method and the catalogue CLI) on each
- * synthetic cutout input and writes its alpha (or its refusal reason). The local SAM route is not run here.
- *
- *   npx vite-node scripts/engine-eval/nb3/localCutout.ts -- <root>/cutout
- */
+// Usage: npx vite-node scripts/engine-eval/nb3/localCutout.ts -- <root>/cutout
 import { readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { PNG } from 'pngjs';

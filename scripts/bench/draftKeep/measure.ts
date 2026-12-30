@@ -1,8 +1,4 @@
-// Hand-run, in no gate: `npx vite-node scripts/bench/draftKeep/measure.ts --label <name>`.
-// Measures E1 (how often a 640 px review draft is refused at full-size Keep, plus `wouldNotValidate`)
-// and E12A (how every held case maps through `normalizeHoldReason` and `classifyNeedCheckRow`)
-// on synthetic scenes made in code only (`scripts/laneCheck/photoScenes.mjs`). Never loads an
-// on-device model, never opens a photo folder, and writes numbers only to `.tmp/bench/draftKeep/<label>.json`.
+// npx vite-node scripts/bench/draftKeep/measure.ts --label <name>
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -213,7 +209,6 @@ export async function runDraftKeepExperiment(options: {
             const ordinal = totalCases++;
             const caseId = `${photoId}/${frameName}`;
             const look = await getLook(frameName, im.w, im.h);
-            // Never load an on-device object model; scenes needing one remain classical-refused and count as not shown.
             evidence ??= (await resolveMethodSubject(look.artifact, { ...source, markEvidence })).evidence;
             const input: LocalMethodSource = { ...source, markEvidence, evidence };
             const review = await runLocalMethod(look, input, {}, undefined, undefined, 'review');

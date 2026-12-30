@@ -1,13 +1,4 @@
-/**
- * How near a cut-out's edge lies to the true one, before and after it is drawn at full size. 24 made scenes whose truth is
- * known: hard, hair, blurred by depth and see-through things, each on plain, fading and textured ground, two of each. Every
- * thing has a hard part too, so the place where hard meets soft is in it.
- *   npx vite-node scripts/score/edges.ts            the table, last one line of JSON
- *   … --only <pattern>    only these scenes, as `--only 'hard|hair'` beside `--only 'blur|glass'`
- *   … --out <folder>        also each scene as gray pictures (.pgm): the truth, before and after
- * Each scene comes twice: `steps`, as a small finder hands an outline over, and `soft`, as a cut-out with its own softness.
- * The number is the wrong cover in pixels for each pixel of edge length: 1 means the edge lies one pixel off. Smaller is better.
- */
+// npx vite-node scripts/score/edges.ts
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { outlineAtFullSize } from '@/lib/marketplace/outlineAtFullSize';

@@ -56,7 +56,6 @@ it('writes one JSONL line per request keyed by case id and refuses a repeated ke
 it('settles at the full-rate cost of the reported usage and records the 50% figure for information only', () => {
   expect(GEMINI_BATCH_DISCOUNT).toBe(0.5);
   expect(GEMINI_BATCH_WINDOW_MS).toBeGreaterThanOrEqual(48 * 3_600_000);
-  // standard: ceil(1165*1.5 + 1372*30) = 42_908 micros
   expect(batchSettlement('gemini-nano-banana-2.1', usage, '1K')).toEqual({ micros: 42_908, status: BATCH_RATE_UNCONFIRMED, batchRateMicros: 21_454 });
   expect(BATCH_RATE_UNCONFIRMED).toBe('estimated-batch-rate-unconfirmed');
 });
@@ -221,7 +220,6 @@ it('submits one job per model, each its own round and files, and sends nothing o
     const rows = await ledgerOf(dir);
     expect(rows.filter(row => row.event === 'reserved').map(row => [row.id, row.round])).toEqual([[a, 1], [c, 1], [b, 2]]);
     expect(batch.snapshot()).toMatchObject({ openReservedMicros: 0, attempted: 3, stopped: false });
-    // The run record names every job, not only the last.
     expect(batch.job).toMatchObject({ jobName: 'batches/2', jobs: [{ jobName: 'batches/1', model: 'gemini-nano-banana-3', round: 1, state: 'succeeded' },
       { jobName: 'batches/2', model: 'gemini-nano-banana-2.1', round: 2, state: 'succeeded' }] });
 
@@ -282,7 +280,7 @@ it('runs a second round (the empty-reply retry) inside the same cap with its own
     const batch = new PaidBatch({ capMicros: 100_000, directory: dir, runner });
     expect(batch.enqueue(ids(1)[0]!, payload(), 60_000)).toBe(true);
     await batch.dispatch();
-    expect(batch.enqueue(ids(1)[0]!, payload(), 60_000)).toBe(false); // 42_908 settled + 60_000 > cap
+    expect(batch.enqueue(ids(1)[0]!, payload(), 60_000)).toBe(false);
     const roomy = new PaidBatch({ capMicros: 200_000, directory: await folder(), runner });
     expect(roomy.enqueue(ids(1)[0]!, payload(), 60_000)).toBe(true);
     await roomy.dispatch();
@@ -513,7 +511,6 @@ it('collects a finished pending job like the normal path and leaves an unfinishe
           results: [{ key: ids(2)[0]!, response: imageResponse() }] } as BatchJobOutcome;
       }) } });
     expect(finished.outcomes.get(ids(2)[0]!)).toMatchObject({ micros: 42_908, status: BATCH_RATE_UNCONFIRMED });
-    // A missing result is held at its reservation, never a free pass.
     expect(finished.outcomes.get(ids(2)[1]!)).toMatchObject({ micros: 75_000, fallback: 'clean-plate-batch-missing-result' });
     expect(await pendingBatchJobs(dir)).toEqual([]);
     expect((await ledgerOf(dir)).filter(row => row.event === 'settled')).toHaveLength(2);
@@ -557,12 +554,10 @@ it('records the uploaded file beside the job, never deletes it while running, an
     const pending = await pendingBatchJobs(dir);
     expect(pending).toEqual([{ jobName: 'batches/job1', inputFileName: 'files/in1', round: 1, items: [{ id: ids(1)[0]!, quote: 75_000 }] }]);
 
-    // Unfinished collect poll: still running, zero deletes.
     const stillRunning = await collectBatchJob({ directory: dir, job: pending[0]!, runner, payloadOf: async () => payload() });
     expect(stillRunning.state).toBe('timeout');
     expect(calls.filter(call => call.method === 'DELETE')).toHaveLength(0);
 
-    // Finished collect poll: downloads results, deletes the uploaded input once, and settles.
     state = 'done';
     const finished = await collectBatchJob({ directory: dir, job: pending[0]!, runner, payloadOf: async () => payload() });
     expect(finished.state).toBe('succeeded');
@@ -573,7 +568,6 @@ it('records the uploaded file beside the job, never deletes it while running, an
     expect(calls.findIndex(call => call.method === 'DELETE')).toBeGreaterThan(calls.findIndex(call => call.url.includes(':download')));
     expect(await pendingBatchJobs(dir)).toEqual([]);
 
-    // Also deletes once on a collected terminal failure and rejects unsafe file names.
     const failedCalls: Call[] = [];
     const failed = await runGeminiBatchJob({ ...base, jsonl: '', existingJob: 'batches/job1', existingInputFile: 'files/in1', maxWaitMs: 0 },
       { fetch: jobFetch(failedCalls, () => running('JOB_STATE_FAILED')) as never, sleep: async () => {}, now: clock() });

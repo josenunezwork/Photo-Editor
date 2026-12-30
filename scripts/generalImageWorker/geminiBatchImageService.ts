@@ -12,22 +12,11 @@ import { machineSpendLogPath, spendCallKey, spendRunKey } from '../spendTotal/re
 import { recordSpend } from '../spendTotal/record';
 import { geminiImageActualCost, geminiNoImageActualCost } from './imagePrices';
 
-/**
- * Gemini Batch API (batchGenerateContent) for opt-in catalogue clean plates. Requests are collected per run, submitted as
- * one job, polled, and settled from reported usage. The batch endpoint speaks generateContent, not Interactions, so the
- * request is derived from the synchronous Interactions body: the parts, their order, the same-photo reference admission,
- * the thinking level, the aspect ratio and max_output_tokens are the synchronous path's own (a Nano Banana 3 hard-mask
- * body has no aspect ratio and no output cap, and its tagged parts become imageMetadata), so the quote bounds billing.
- * Shapes read from https://aistudio.google.com/docs/batch-api on 2026-12-06.
- *
- * Billing: Google documents batch at 50% of the interactive price but reports nothing that confirms the discount on a
- * given job. Every reservation therefore holds the FULL synchronous quote, and a result settles at the full-rate cost of
- * its reported usage; the 50% figure is recorded beside it for information only.
- */
+// Google does not confirm the 50% batch discount on job responses; reserve and settle at the full synchronous rate.
+// GEMINI_BATCH_DISCOUNT is recorded for information only.
 export const GEMINI_BATCH_DISCOUNT = 0.5;
-/** Google: jobs target 24 h and expire after 48 h. A wait shorter than the expiry leaves a job pending that may still bill. */
+// Google batch jobs expire after 48 h; a shorter window can leave a pending job that still bills.
 export const GEMINI_BATCH_WINDOW_MS = 48 * 3_600_000;
-/** How long one CLI run waits before it leaves the job pending (reservation held) and exits; --collect-batch finishes it later. */
 export const GEMINI_BATCH_DEFAULT_WAIT_MS = 20 * 60_000;
 const API = 'https://generativelanguage.googleapis.com';
 
@@ -37,25 +26,16 @@ export interface BatchGenerateContentRequest {
   readonly contents: readonly { readonly role: 'user'; readonly parts: readonly RequestPart[] }[];
   readonly generationConfig: {
     readonly responseModalities: readonly ['IMAGE'];
-    /** Absent for Nano Banana 3, which rejects an output cap. */
     readonly maxOutputTokens?: number;
-    /** A hard-mask body has no aspect ratio (the reply keeps the base's size) and asks for an opaque background. */
     readonly imageConfig: { readonly aspectRatio?: string; readonly imageSize: '1K' | '2K'; readonly background?: 'OPAQUE' };
     readonly thinkingConfig: { readonly thinkingLevel: 'minimal' | 'medium' };
   };
 }
 
 export function buildBatchGenerateContentRequest(payload: SingleCallPayload): BatchGenerateContentRequest {
-  // The synchronous builder owns content, ordering and reference admission; it throws on an unadmitted reference.
   return batchRequestFromInteractionsBody(buildGeminiInteractionsRequestBody(payload));
 }
 
-/**
- * Maps one Interactions body onto generateContent. The Nano Banana 3 hard-mask tags map to `imageMetadata.referenceType`
- * BASE_IMAGE / MASK and `background: 'opaque'` to `imageConfig.background: 'OPAQUE'` (generateContent variant of
- * https://aistudio.google.com/docs/image-generation, read 2026-12-08). That variant names no output MIME field, so a batch
- * reply may come back as JPEG; parseBatchResponse admits both.
- */
 export function batchRequestFromInteractionsBody(body: string): BatchGenerateContentRequest {
   const sync = JSON.parse(body) as {
     input: { type: string; text?: string; mime_type?: string; data?: string; annotations?: { type: string; reference_type?: string }[] }[];
@@ -103,7 +83,6 @@ function modalityList(details: unknown): { modality: 'text' | 'image'; tokens: n
   return out;
 }
 
-/** Maps generateContent usageMetadata onto the Interactions usage shape the shared price functions validate. */
 function standardUsage(meta: unknown): Record<string, unknown> | null {
   if (!isRecord(meta)) return null;
   const input = meta.promptTokenCount, output = meta.candidatesTokenCount ?? 0, thought = meta.thoughtsTokenCount ?? 0;
@@ -121,10 +100,6 @@ export const BATCH_RATE_UNCONFIRMED = 'estimated-batch-rate-unconfirmed';
 export type BatchSettlement = { readonly micros: number; readonly status: typeof BATCH_RATE_UNCONFIRMED | 'upper-bound';
   readonly batchRateMicros?: number };
 
-/**
- * The full-rate cost of the reported usage (never the unconfirmed discount); unreadable usage is held at the reservation.
- * `batchRateMicros` is half that cost, recorded for information only.
- */
 export function batchSettlement(model: string, usageMetadata: unknown, size: '1K' | '2K', reservation = 0, hasImage = true): BatchSettlement {
   const usage = standardUsage(usageMetadata);
   const standard = usage === null ? null : hasImage ? geminiImageActualCost(model, usage, size) : geminiNoImageActualCost(model, usage);
@@ -143,14 +118,13 @@ function reportedNumbers(meta: unknown): Readonly<Record<string, number>> | null
 export interface BatchResultEntry { readonly key: string; readonly response?: unknown; readonly error?: unknown }
 export type ParsedBatchResult = { readonly reply: SingleCallReply; readonly micros: number; readonly status: string; readonly batchRateMicros?: number };
 
-/** A confirmed 4xx request error is the only per-request error known to be unbilled; anything else holds the reservation. */
+// Only a confirmed 4xx per-request batch error is known to be unbilled; any other error holds the reservation.
 function confirmedClientError(error: unknown): boolean {
   if (!isRecord(error)) return false;
   const code = error.code;
   return typeof code === 'number' && code >= 400 && code < 500;
 }
 
-/** Turns one batch result into the reply shape the synchronous clean-plate composition path reads. */
 export function parseBatchResponse(payload: SingleCallPayload, entry: Pick<BatchResultEntry, 'response' | 'error'>, reservation: number): ParsedBatchResult {
   if (!isRecord(entry.response)) {
     if (confirmedClientError(entry.error)) {
@@ -168,7 +142,6 @@ export function parseBatchResponse(payload: SingleCallPayload, entry: Pick<Batch
   const reportedUsage = reportedNumbers(response.usageMetadata);
   const finishReason = candidate && typeof candidate.finishReason === 'string' ? candidate.finishReason : undefined;
   const settled = batchSettlement(payload.model, response.usageMetadata, payload.imageSize, reservation, image !== undefined);
-  // The reply's costStatus uses the synchronous vocabulary: a usage-priced result is 'actual' to the retry rule.
   const costStatus = settled.status === 'upper-bound' ? 'upper-bound' as const : 'actual' as const;
   const extra = settled.batchRateMicros === undefined ? {} : { batchRateMicros: settled.batchRateMicros };
   if (image && isRecord(image) && isRecord(image.inlineData)) {
@@ -179,14 +152,12 @@ export function parseBatchResponse(payload: SingleCallPayload, entry: Pick<Batch
   }
   const blocked = isRecord(response.promptFeedback) && typeof response.promptFeedback.blockReason === 'string';
   const safety = blocked || (finishReason !== undefined && /SAFETY|PROHIBITED|BLOCK/u.test(finishReason));
-  // A billed reply with no image and an allowed finish reason is the synchronous path's "empty reply" (retryable once).
   const empty = !safety && isAllowedEmptyImageFinishReason(finishReason);
   return { micros: settled.micros, status: settled.status, ...extra, reply: { ok: false, chargedMicros: settled.micros, costStatus,
     reportedUsage, errorReason: 'gemini-missing-image', errorClass: safety ? 'content-policy' : empty ? 'invalid-envelope' : 'missing-image',
     ...(finishReason ? { finishReason } : {}) } };
 }
 
-// ── Job transport ──────────────────────────────────────────────────────────────
 export type BatchJobState = 'succeeded' | 'failed' | 'expired' | 'cancelled' | 'timeout' | 'aborted';
 export interface BatchJobOutcome {
   readonly state: BatchJobState;
@@ -201,9 +172,7 @@ export interface BatchJobSpec {
   readonly displayName: string;
   readonly pollIntervalMs: number;
   readonly maxWaitMs: number;
-  /** Poll this already-created job instead of uploading and creating one (collect mode). */
   readonly existingJobName?: string;
-  /** Uploaded input file to delete once the collected job reaches a terminal state. */
   readonly existingInputFile?: string;
 }
 export interface BatchJobHooks { onJob(jobName: string, inputFileName?: string): void | Promise<void>; readonly signal?: AbortSignal }
@@ -242,12 +211,6 @@ function inputFilePath(name: string): string {
   return 'files/' + encodeURIComponent(name.slice('files/'.length));
 }
 
-/**
- * A provider-reported terminal state is returned, not thrown. A thrown error means the outcome is unknown (the job may exist
- * and bill). The job name and uploaded input file name are reported through `onCreated` the moment the job exists. Transient
- * poll errors back off and retry; an abort cancels the job best-effort. A wait timeout does NOT cancel: the job keeps
- * running and may still bill.
- */
 export async function runGeminiBatchJob(input: { apiKey: string; model: string; jsonl: string; displayName: string;
   pollIntervalMs: number; maxWaitMs: number; existingJob?: string; existingInputFile?: string;
   onCreated?: (jobName: string, inputFileName?: string) => void | Promise<void>; signal?: AbortSignal },
@@ -257,8 +220,6 @@ deps: JobDeps = realDeps): Promise<BatchJobOutcome> {
   let jobPath = '';
   let dropInput = async (): Promise<void> => undefined;
   if (input.existingJob !== undefined) {
-    // Collect mode: the name came from our own ledger. Accept what the provider returned even if it is odd, but never let
-    // it add path segments or a query.
     if (!BATCH_JOB_NAME.test(input.existingJob)) throw new Error('Invalid batch job name.');
     jobPath = 'batches/' + encodeURIComponent(input.existingJob.slice('batches/'.length));
     if (input.existingInputFile !== undefined) {
@@ -287,10 +248,9 @@ deps: JobDeps = realDeps): Promise<BatchJobOutcome> {
     const rawName = isRecord(job) && typeof job.name === 'string' ? job.name : '';
     const valid = /^batches\/[\w-]+$/u.test(rawName);
     if (created.ok && rawName && !valid) {
-      // The job exists and may bill. Record the raw name so --collect-batch can find it, then stop: it is never polled here.
       await input.onCreated?.(rawName.slice(0, 200), fileName);
     }
-    // A refusal made no job, so nothing will read the uploaded photos. After a server error one may exist.
+    // Delete the uploaded input only on 4xx refusal; after a 5xx server error a job may still exist and read it.
     if (created.status >= 400 && created.status < 500) await dropInput();
     if (!created.ok || !valid) throw new Error('Batch job was not created: HTTP ' + String(created.status));
     jobPath = rawName;
@@ -354,26 +314,12 @@ deps: JobDeps = realDeps): Promise<BatchJobOutcome> {
   }
 }
 
-// ── Reservation and settlement ─────────────────────────────────────────────────
 type LedgerEvent = { event: 'reserved' | 'job' | 'settled' | 'pending' | 'interrupted'; id?: string; micros?: number; status?: string; jobName?: string;
   inputFileName?: string; round?: number; batchRateMicros?: number; timestamp: string };
 type Queued = { readonly id: string; readonly payload: SingleCallPayload; readonly quote: number };
 export type PaidBatchOutcome = { readonly reply?: SingleCallReply; readonly micros: number; readonly status: string;
   readonly batchRateMicros?: number; readonly fallback?: string; readonly jobName?: string; readonly latencyMs?: number };
 
-/**
- * One run's batches. Every queued image holds the FULL synchronous quote inside the run cap, so a batch the remaining cap
- * cannot hold is trimmed at enqueue. For a model that takes an output cap (2.1) the quote is a ceiling and the cap holds
- * even at the standard rate. Nano Banana 3 takes none, so its quote is not a ceiling: a job is sent whole, every reply is
- * settled at its reported cost, and replies above their quotes can end the run above the cap by that excess (the first
- * one stops all further paid work). A job that does not succeed holds every
- * reservation and halts further paid work; it never falls back to synchronous paid calls (the caller keeps the on-device
- * result). Several rounds (the empty-reply retry) share one cap.
- *
- * A batch job names one model, so a dispatch whose queue holds two (Nano Banana 3 hard-mask plates beside plates that
- * kept the 2.1 envelope) submits one job per model, each its own round with its own request and result files. Once a
- * job has not succeeded, the models still waiting are not submitted and hold nothing.
- */
 export class PaidBatch {
   readonly #cap: number;
   readonly #dir: string;
@@ -405,7 +351,6 @@ export class PaidBatch {
     return { capMicros: this.#cap, settledMicros: this.#settled, openReservedMicros: this.#open, attempted: this.#attempted, stopped: this.#stopped };
   }
 
-  /** The last job, and under `jobs` every job of the run when there was more than one (one per model and round). */
   get job() { return this.#jobs.length > 1 ? { ...this.#info, jobs: this.#jobs } : this.#info; }
   get stopped() { return this.#stopped; }
 
@@ -427,13 +372,11 @@ export class PaidBatch {
     const out = new Map<string, PaidBatchOutcome>();
     if (!this.#queue.length) return out;
     const all = this.#queue.splice(0);
-    // Last check before anything leaves the machine: the reservations must fit the cap at the standard rate.
     if (this.#settled + all.reduce((sum, item) => sum + item.quote, 0) > this.#cap) throw new Error('Batch reservations exceed the run cap.');
     const models = [...new Set(all.map(item => item.payload.model))];
     for (const model of models) {
       const queue = all.filter(item => item.payload.model === model);
       if (this.#stopped) {
-        // An earlier job in this dispatch did not succeed: nothing of this model is sent, so nothing is held.
         for (const item of queue) {
           this.#open -= item.quote;
           out.set(item.id, { micros: 0, status: 'not-submitted', fallback: 'clean-plate-batch-not-submitted' });
@@ -462,7 +405,6 @@ export class PaidBatch {
     let job: BatchJobOutcome | undefined;
     let named: string | undefined;
     if (this.#signal?.aborted) {
-      // Interrupted before anything was sent: nothing can bill, so nothing is held.
       this.#stopped = true;
       for (const item of queue) await settle(item, { micros: 0, status: 'not-submitted', fallback: 'clean-plate-batch-aborted' }, 'interrupted');
       return;
@@ -482,12 +424,9 @@ export class PaidBatch {
     this.#info = job ? { jobName, state: job.state, latencyMs: job.latencyMs } : { jobName, state: 'unknown' };
     this.#jobs.push({ ...this.#info, model, round });
     if (!job || job.state !== 'succeeded') {
-      // Unsuccessful, unfinished or unknown: the job may still exist and bill, so every reservation is held and the run
-      // stops paid work. Never a synchronous fallback.
+      // An unsuccessful, unfinished, or unknown batch job may still bill; hold every reservation and never fall back to synchronous paid calls.
       this.#stopped = true;
       const fallback = !job ? 'clean-plate-batch-unknown' : job.state === 'timeout' ? 'clean-plate-batch-pending' : `clean-plate-batch-${job.state}`;
-      // Not final: a timeout, an unknown outcome with a named job, or an interruption stays collectable (pending/interrupted
-      // row); only a provider-reported terminal state, or no job at all, is a settled hold.
       const event = job?.state === 'aborted' || this.#signal?.aborted ? 'interrupted' as const
         : jobName && (!job || job.state === 'timeout') ? 'pending' as const : 'settled' as const;
       for (const item of queue) await settle(item, { micros: item.quote, status: 'upper-bound', fallback, ...(jobName ? { jobName } : {}),
@@ -508,7 +447,6 @@ export class PaidBatch {
   }
 }
 
-// ── Ledger replay and collection ───────────────────────────────────────────────
 export async function appendBatchLedger(directory: string, entry: Omit<LedgerEvent, 'timestamp'>, spendLog: string | null = machineSpendLogPath()) {
   const at = new Date().toISOString();
   let written = false;
@@ -516,7 +454,6 @@ export async function appendBatchLedger(directory: string, entry: Omit<LedgerEve
     await appendFile(join(directory, 'batch-ledger.jsonl'), JSON.stringify({ ...entry, timestamp: at }) + '\n', { mode: 0o600 });
     written = true;
   } finally {
-    // Also counted, not capped, in the shared record. A hold that could not be written stops the batch, so it is not shared.
     if (entry.id !== undefined && entry.event !== 'job' && (written || entry.event !== 'reserved')) {
       const run = spendRunKey(directory), micros = entry.micros ?? 0;
       await recordSpend(spendLog, { event: entry.event === 'reserved' || entry.event === 'settled' ? entry.event : entry.status === 'not-submitted' ? 'released' : 'unconfirmed',
@@ -532,7 +469,6 @@ async function readBatchLedger(directory: string): Promise<LedgerEvent[]> {
   return text.split('\n').filter(Boolean).flatMap(line => { try { return [JSON.parse(line) as LedgerEvent]; } catch { return []; } });
 }
 
-/** Jobs that have a name and reserved items with no final settled row: timed out, interrupted or of unknown outcome. */
 export async function pendingBatchJobs(directory: string): Promise<PendingBatchJob[]> {
   const rows = await readBatchLedger(directory);
   const jobs = new Map<number, { jobName: string; inputFileName?: string }>();
@@ -551,7 +487,6 @@ export async function pendingBatchJobs(directory: string): Promise<PendingBatchJ
   });
 }
 
-/** Spend as the ledger stands: settled rows count their cost, unresolved reservations count their full quote. */
 export async function batchLedgerSpend(directory: string): Promise<{ settledMicros: number; openReservedMicros: number }> {
   const rows = await readBatchLedger(directory);
   const settled = new Set<string>();
@@ -565,10 +500,6 @@ export async function batchLedgerSpend(directory: string): Promise<{ settledMicr
   return { settledMicros, openReservedMicros: open };
 }
 
-/**
- * Polls one pending job once. A finished job settles every item exactly as dispatch does; an unfinished or unreadable one
- * writes nothing and stays pending. Returns only the items it settled.
- */
 export async function collectBatchJob(input: { directory: string; job: PendingBatchJob; runner: BatchJobRunner;
   payloadOf: (id: string) => Promise<SingleCallPayload | undefined> }): Promise<{ state: BatchJobState | 'unknown'; outcomes: Map<string, PaidBatchOutcome> }> {
   const outcomes = new Map<string, PaidBatchOutcome>();
@@ -604,8 +535,6 @@ export async function collectBatchJob(input: { directory: string; job: PendingBa
   return { state: job.state, outcomes };
 }
 
-// ── Key-wrapped runner (the key lives only in the child) ───────────────────────
-/** One stdout line from the batch worker; anything that is not a JSON object is ignored, never thrown. */
 export function parseWorkerLine(line: string): ({ job?: string; inputFile?: string } & Partial<BatchJobOutcome>) | undefined {
   if (!line.startsWith('{')) return undefined;
   try {

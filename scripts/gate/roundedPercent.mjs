@@ -1,9 +1,4 @@
 // @ts-check
-/**
- * The eslint rule `display/rounded-percent`: `0.57 * 100` prints `56.99999999999999`, so a product with 100 may not
- * go straight into text or a number field. A browser rounds CSS lengths itself, so `style` and layout properties pass.
- * It reads syntax only: a product kept in a variable first is not seen.
- */
 const MESSAGE = '`0.57 * 100` prints `56.99999999999999`. Use `percentText`/`numberText`/`roundForDisplay` from `@/lib/shell/copyFormat`.';
 
 const CSS_PROPERTIES = new Set([

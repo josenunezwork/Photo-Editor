@@ -6,7 +6,6 @@ import { ImageServiceFailure, isImageNoRoomRefusal, isImageQuotaRefusal } from '
 import type { GeneralImageImageService } from './mixedBackend';
 
 export const IMAGE_PROVIDER_COOLDOWN_MS = 15 * 60_000;
-/** A service that is only full for the moment is asked again soon. */
 export const IMAGE_NO_ROOM_COOLDOWN_MS = 90_000;
 
 const dispatchRefusals = new WeakMap<ImageServiceFailure, GeneralImageProviderRefusal>();
@@ -15,7 +14,6 @@ export function imageProviderDispatchRefusal(failure: ImageServiceFailure): Gene
 }
 
 function refusalReason(error: ImageServiceFailure): GeneralImageProviderRefusal['reason'] | null {
-  // A subscription can be full or used up before anything leaves; its marked refusal rests the provider either way.
   if (isImageNoRoomRefusal(error)) return error.dispatch === 'unknown' ? null : 'no-room';
   if (error.dispatch === 'notSent' && isImageQuotaRefusal(error)) return 'quota';
   if (error.dispatch !== 'sent' || error.kind === 'content' || isGeneralImageUpstreamSafetyOrPolicyBlock(error.receipt?.upstreamFailure)) return null;
@@ -46,7 +44,6 @@ export function createImageProviderFallback(
     if (!reason) return;
     const refusal = { provider, reason };
     cooling.set(provider, { refusal, until: now() + (reason === 'no-room' ? IMAGE_NO_ROOM_COOLDOWN_MS : IMAGE_PROVIDER_COOLDOWN_MS) });
-    // A failure that sent nothing carries no refusal: the wire refuses that pair.
     if (error.dispatch === 'sent') dispatchRefusals.set(error, refusal);
   };
   const routes: readonly ImageRoute[] = providers.map(provider => ({
@@ -54,11 +51,6 @@ export function createImageProviderFallback(
     service: createService(provider, error => observe(provider, error)),
   }));
 
-  /**
-   * The first service in order that is not resting. In an order with agy, a running task names the service it was
-   * approved for and keeps it, on an exact match only, when an earlier one is back from its rest; if that service cannot
-   * take it, the answer is the usual one.
-   */
   async function resolve(signal: AbortSignal, approvedService?: unknown) {
     const approved = approvedService && providers.includes('agy') ? parseGeneralImageImageServiceDescriptor(approvedService) : null;
     const own = approved && await available(routes.filter(route => route.provider === approved.provider), signal);
@@ -82,7 +74,6 @@ export function createImageProviderFallback(
   async function dispatch<T>(request: Pick<GeneralImageServiceRequest, 'imageService' | 'maxCostMicros' | 'cropOnly'>, signal: AbortSignal, run: (service: GeneralImageImageService) => Promise<T>): Promise<T> {
     const route = await resolve(signal, request.imageService).catch(() => { throw new ImageServiceFailure('unknown', 'notSent'); });
     if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
-    // Status can change after the worker admitted this task and reserved its spend. Only the exact consent may dispatch.
     const disclosed = parseGeneralImageImageServiceDescriptor(request.imageService);
     if (!route || cooldown(route.provider) || JSON.stringify(disclosed) !== JSON.stringify(route.descriptor)) {
       throw new ImageServiceFailure('model-unavailable', 'notSent');
@@ -113,7 +104,6 @@ export function createImageProviderFallback(
         return adapter.imageEditMany(request, count, signal, onPartial);
       }),
     } : {}),
-    // A direct picture is priced for its own call, below the service's ceiling, as a crop is.
     ...(routes.some(route => route.service.directPicture) ? {
       directPicture: (request, signal) => dispatch({ imageService: request.imageService, maxCostMicros: request.maxCostMicros, cropOnly: true }, signal, adapter => {
         if (!adapter.directPicture) throw new ImageServiceFailure('model-unavailable', 'notSent');

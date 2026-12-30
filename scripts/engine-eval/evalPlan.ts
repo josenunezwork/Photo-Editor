@@ -22,7 +22,6 @@ export interface EvalDispatch {
   readonly photos: EvalQueueItem[];
 }
 
-/** Score keeps each photo receipt while execution assigns the whole catalogue repeat to one slot. */
 export function groupEvalDispatch(items: readonly EvalQueueItem[]): readonly EvalDispatch[] {
   const dispatches: EvalDispatch[] = [];
   const sets = new Map<string, EvalDispatch>();
@@ -43,7 +42,6 @@ export function groupEvalDispatch(items: readonly EvalQueueItem[]): readonly Eva
   return dispatches;
 }
 
-/** Builds the ordered list of eval runs from task selection and repeat/run-tag options, preserving round-by-round ordering. */
 export function planEvalQueueItems(
   allTasks: readonly EvalTaskDefinition[],
   options: EvalQueuePlanOptions,

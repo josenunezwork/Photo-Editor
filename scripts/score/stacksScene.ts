@@ -1,7 +1,3 @@
-/**
- * Builds multi-shot input stacks and exact ground truth for `stacks.ts`, in linear light.
- * Uses only `~/.gimpshop-tools/film-photos` and `scripts/score/pickLines.json`.
- */
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -28,15 +24,10 @@ const toByte = (lin: number): number => ENCODED[Math.round(Math.min(1, Math.max(
 export interface BuiltStack {
   readonly truth: RgbaImage;
   readonly frames: readonly RgbaImage[];
-  /** Index of the reference frame whose coordinate system `truth` matches (0 for focus/night, 0 EV for exposure). */
   readonly refIndex: number;
-  /** Exact forward camera poses `(truth -> frame k)` for every frame, so choosing another sharp reference can be aligned fairly. */
   readonly poses: readonly Homography[];
-  /** Inset margin (px) around the border where warped shots may have transparent edges. */
   readonly margin: number;
-  /** Optional mask (`1` where a moving object sat in non-reference shots and must not ghost). */
   readonly moveMask: Uint8Array | null;
-  /** Optional mask (`1` within 2..14 px of depth occlusion boundaries in focus stacks). */
   readonly depthEdgeMask: Uint8Array | null;
 }
 
@@ -66,7 +57,6 @@ function makeNormals(seed: number): () => number {
   };
 }
 
-/** Precomputed 4096-entry unit Gaussian table so 24 MP sensor-noise synthesis needs zero per-pixel transcendentals. */
 const NORMAL_LUT_MASK = 4095;
 const NORMAL_LUT = (() => {
   const next = makeNormals(20261227);
@@ -81,7 +71,6 @@ const NORMAL_LUT = (() => {
   return lut;
 })();
 
-/** Fast JPEG header dimensions so preflight checks can run before synthesizing 24 MP stacks. */
 export function stackDimensions(one: StackCase): { readonly width: number; readonly height: number; readonly shots: number } {
   const fullPath = join(PHOTOS_DIR, `${one.photo}.jpg`);
   assertAllowedPath(fullPath);
@@ -105,7 +94,6 @@ export function stackDimensions(one: StackCase): { readonly width: number; reado
   return { width, height, shots };
 }
 
-/** Catmull-Rom resize to 24 MP with gentle natural micro-grain so detail stays realistic. */
 function enlargeTo24Mp(src: RgbaImage, seed: number): RgbaImage {
   const by = Math.sqrt(LARGE_PIXELS / (src.width * src.height));
   const width = Math.round(src.width * by);
@@ -177,7 +165,7 @@ function loadPhoto(name: string, large: boolean, seed: number): RgbaImage {
 }
 
 interface OutlineEntry { readonly photo: string; readonly size: readonly [number, number]; readonly loops: readonly string[] }
-interface Cutout { readonly width: number; readonly height: number; /** Premultiplied linear RGB + straight alpha. */ readonly data: Float32Array; readonly solid: number }
+interface Cutout { readonly width: number; readonly height: number; readonly data: Float32Array; readonly solid: number }
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 let outlinesCache: Record<string, OutlineEntry> | null = null;
@@ -224,7 +212,6 @@ function loadCutout(thing: string): Cutout {
       mask.fill(1, y * ow + a, y * ow + b);
     }
   }
-  // Soft 1px feather + half-pixel inset removes background rim cleanly.
   const softMask = gaussianBlurPlane({ width: ow, height: oh, data: mask }, 0.9).data;
   const fullPath = join(PHOTOS_DIR, `${entry.photo}.jpg`);
   assertAllowedPath(fullPath);
@@ -264,7 +251,6 @@ function loadCutout(thing: string): Cutout {
   return made;
 }
 
-/** Places a cutout into premultiplied linear RGBA planes `(r, g, b, a)` matching ambient brightness. */
 function rasterizeCutout(
   cutout: Cutout,
   width: number,
@@ -342,7 +328,6 @@ function encodeLinearPlanes(planes: readonly [Float32Array, Float32Array, Float3
   return { width, height, data };
 }
 
-/** Rigid similarity homography around the frame center `(truth -> frame)`. */
 function makePose(width: number, height: number, dx: number, dy: number, deg: number, scale = 1): Homography {
   const rad = (deg * Math.PI) / 180;
   const c = Math.cos(rad) * scale, s = Math.sin(rad) * scale;
@@ -356,7 +341,6 @@ function invertRigid(H: Homography): Homography {
   return [a, b, -(a * H[2] + b * H[5]), d, e, -(d * H[2] + e * H[5]), 0, 0, 1];
 }
 
-/** Warps 3 linear planes with bilinear sampling and clamped edges (simulating a camera panning slightly over a larger world). */
 function warpLinearPlanes(
   planes: readonly [Float32Array, Float32Array, Float32Array],
   width: number,
@@ -387,7 +371,6 @@ function warpLinearPlanes(
   return out;
 }
 
-/** Realistic Bayer-demosaiced Poisson shot + read noise in linear light (same camera model as `detailDamage.ts`). */
 function addCameraNoise(
   planes: readonly [Float32Array, Float32Array, Float32Array],
   width: number,
@@ -441,7 +424,6 @@ function addCameraNoise(
   }
 }
 
-/** Linear-light motion smear for a shaken handheld shot. */
 function applyMotionSmear(
   planes: readonly [Float32Array, Float32Array, Float32Array],
   width: number,
@@ -496,13 +478,11 @@ function compositeOver(
   }
 }
 
-/** Builds a 3-exposure bracket (-2, 0, +2 EV) with realistic highlight clipping, shadow noise, camera motion, and optional mover. */
 function buildExposureStack(baseImg: RgbaImage, spec: ExposureSpec, seed: number): BuiltStack {
   const { width, height } = baseImg;
   const baseLin = toLinearPlanes(baseImg);
   let moveMask: Uint8Array | null = null;
 
-  // Build scene truth (with moving object at its reference 0 EV position if present).
   const truthLin: [Float32Array, Float32Array, Float32Array] = [baseLin[0].slice(), baseLin[1].slice(), baseLin[2].slice()];
   const moverCutout = spec.moving ? loadCutout(spec.moving.thing) : null;
   if (spec.moving && moverCutout) {
@@ -512,9 +492,6 @@ function buildExposureStack(baseImg: RgbaImage, spec: ExposureSpec, seed: number
   }
   const truth = encodeLinearPlanes(truthLin, width, height);
 
-  // Expand linear dynamic range at the ends only: midtones stay near 1.0x (matching truth),
-  // bright highlights (> 0.42 linear) expand above 1.0 so 0 EV clips cleanly while -2 EV holds them,
-  // and deep shadows (< 0.12 linear) drop ~1 stop so 0 EV shadows are noisy while +2 EV holds them.
   const expandHdr = (planes: readonly [Float32Array, Float32Array, Float32Array]): [Float32Array, Float32Array, Float32Array] => {
     const n = width * height;
     const out: [Float32Array, Float32Array, Float32Array] = [new Float32Array(n), new Float32Array(n), new Float32Array(n)];
@@ -533,7 +510,7 @@ function buildExposureStack(baseImg: RgbaImage, spec: ExposureSpec, seed: number
     return out;
   };
 
-  const evMultipliers = [0.25, 1.0, 4.0] as const; // -2 EV, 0 EV, +2 EV
+  const evMultipliers = [0.25, 1.0, 4.0] as const;
   const rawPoses: readonly Homography[] = [
     makePose(width, height, spec.moves[0][0], spec.moves[0][1], spec.moves[0][2]),
     makePose(width, height, 0, 0, 0),
@@ -575,25 +552,21 @@ function buildExposureStack(baseImg: RgbaImage, spec: ExposureSpec, seed: number
   const frames = spec.order.map((evIdx) => evFrames[evIdx]!);
   const poses = spec.order.map((evIdx) => rawPoses[evIdx]!);
   const refIndex = spec.order.indexOf(1);
-  // Margin covers the maximum shift (20 px) + 1 deg corner rotation (~0.0175 * half-diag).
   const maxTurnPx = Math.ceil(Math.hypot(width, height) * 0.5 * ((1.1 * Math.PI) / 180));
   const margin = Math.min(Math.floor(Math.min(width, height) * 0.12), 28 + maxTurnPx);
   return { truth, frames, refIndex, poses, margin, moveMask, depthEdgeMask: null };
 }
 
-/** Builds a 3..5 step layered focus stack from real cut-out objects on a ground photo. */
 function buildFocusStack(baseImg: RgbaImage, spec: FocusSpec, seed: number): BuiltStack {
   const { width, height } = baseImg;
   const bgLin = toLinearPlanes(baseImg);
   const layers = spec.objects.map((obj) => rasterizeCutout(loadCutout(obj.thing), width, height, obj.at, obj.share, bgLin));
   const steps = layers.length + 1;
 
-  // All-in-focus ground truth.
   const truthLin: [Float32Array, Float32Array, Float32Array] = [bgLin[0].slice(), bgLin[1].slice(), bgLin[2].slice()];
   for (const layer of layers) compositeOver(truthLin, layer);
   const truth = encodeLinearPlanes(truthLin, width, height);
 
-  // Build depth-boundary mask: pixels within 2..14 px (scaled) of any cutout silhouette edge.
   const boundary = new Float32Array(width * height);
   for (const layer of layers) {
     const a = layer.a;
@@ -637,7 +610,6 @@ function buildFocusStack(baseImg: RgbaImage, spec: FocusSpec, seed: number): Bui
       const lDepth = li + 1;
       const sigma = Math.abs(lDepth - fDepth) * stepSigma;
       if (sigma > 0.2) {
-        // Real optics: blur premultiplied RGB and alpha together so out-of-focus foreground bleeds naturally over background.
         compositeOver(cur, {
           r: gaussianBlurPlane({ width, height, data: layer.r }, sigma).data,
           g: gaussianBlurPlane({ width, height, data: layer.g }, sigma).data,
@@ -662,7 +634,6 @@ function buildFocusStack(baseImg: RgbaImage, spec: FocusSpec, seed: number): Bui
   return { truth, frames, refIndex: 0, poses, margin, moveMask: null, depthEdgeMask };
 }
 
-/** Builds a 6..12 shot dark night burst with strong low-light noise, small moves, and one shaken frame. */
 function buildNightStack(baseImg: RgbaImage, spec: NightSpec, seed: number): BuiltStack {
   const { width, height } = baseImg;
   const lin = toLinearPlanes(baseImg);

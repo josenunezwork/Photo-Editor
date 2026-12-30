@@ -3,13 +3,8 @@ import type { GeneralImageServiceRequest } from '@/lib/automation/generalImage/t
 import type { GenerativeSoftZone } from './composePaidCarrierResult';
 import { geminiHardMaskPlane } from './geminiHardMask';
 
-/** Pixels per 1024 of the window's long side over which a followed shadow fades out where the allowance ends. */
 const FOLLOW_FADE_PER_1024 = 32;
 
-/**
- * The app's paste zone as the planes the composition reads, on the window the reply covers. Call it only once the reply
- * is here; `tightPasteZone` is the one part a request is built with.
- */
 export function pasteZonePlanes(
   zone: GeneralImagePasteZone, focus: Readonly<{ x: number; y: number; width: number; height: number }> | null,
 ): GenerativeSoftZone & { readonly paste: Uint8Array; readonly follow: Uint8Array } {
@@ -24,17 +19,11 @@ export function pasteZonePlanes(
   };
 }
 
-/** The request's paste zone as planes; null when it has none (an older app) or one too complex to send. */
 export function sentPasteZone(zone: GeneralImageServiceRequest['pasteZone'], focus: Parameters<typeof pasteZonePlanes>[1]): ReturnType<typeof pasteZonePlanes> | null {
   return zone && zone !== PASTE_ZONE_TOO_COMPLEX ? pasteZonePlanes(zone, focus) : null;
 }
 
 type Window = Readonly<{ x: number; y: number; width: number; height: number }>;
-/**
- * What must go (the target and the cast shadow the app measured for it) and the protected parts, for the tagged mask of a
- * request that has no soft-zone picture. Null unless the zone names both in this window: a shadow nobody measured may
- * still be there, and only the wider sent mask is sure to cover it.
- */
 export function pasteZoneTargetPlanes(zone: GeneralImageServiceRequest['pasteZone'], focus: Parameters<typeof pasteZonePlanes>[1]): GenerativeSoftZone | null {
   if (!zone || zone === PASTE_ZONE_TOO_COMPLEX) return null;
   const labels = pasteZoneLabels(zone, focus ?? undefined), protectedPixels = Uint8Array.from(labels, label => label & PASTE_ZONE.protected ? 255 : 0);
@@ -49,20 +38,9 @@ export function pasteZoneTargetPlanes(zone: GeneralImageServiceRequest['pasteZon
   return target && shadow ? { core, protectedPixels } : null;
 }
 
-/**
- * Tone steps, in levels, against the surface around the write area. A surface whose own 5 x 5 means stray further than
- * the first from a plane (a pattern, grain, uneven light) cannot show a faint step, so nothing is judged on it. What strays
- * past the last is an object standing there, not the surface; at least half must be surface.
- */
 const EVEN_LEVELS = 5 / 3, STEP_LEVELS = 5, OBJECT_LEVELS = 25;
 const MIN_SURROUND_SAMPLES = 64, MIN_EDGE_PIXELS = 4, MIN_DARK_PIXELS = 64;
 
-/**
- * Whether `tight` may be sent in place of `sent` as far as the photo shows: the surface around the write area is even, the
- * edge of `tight` runs through nothing, and nothing darker than the surface lies in what `tight` leaves out. The last
- * also refuses a dark neighbour, which looks the same as a shadow. This only ever refuses: the measured shadow decides
- * whether there is a tight mask at all.
- */
 function leavesOnlySurface(source: Uint8Array, mask: Uint8Array, sent: Uint8Array, tight: Uint8Array, protectedPixels: Uint8Array | null | undefined, width: number, height: number): boolean {
   const mean = (x: number, y: number, c: number) => {
     let sum = 0, n = 0;
@@ -99,7 +77,6 @@ function leavesOnlySurface(source: Uint8Array, mask: Uint8Array, sent: Uint8Arra
   return true;
 }
 
-/** Least squares tone = a + b x + c y over the samples, one channel. */
 function fitPlane(samples: readonly Readonly<{ x: number; y: number; tone: readonly number[] }>[], channel: number): readonly number[] {
   const n = samples.length, mx = samples.reduce((t, s) => t + s.x, 0) / n, my = samples.reduce((t, s) => t + s.y, 0) / n, mt = samples.reduce((t, s) => t + s.tone[channel]!, 0) / n;
   let xx = 0, xy = 0, yy = 0, xt = 0, yt = 0;
@@ -110,11 +87,6 @@ function fitPlane(samples: readonly Readonly<{ x: number; y: number; tone: reado
   return [mt - b * mx - c * my, b, c];
 }
 
-/**
- * The planes that draw a tight tagged mask on this window, or null when the sent mask is used as before. Null is the
- * default: the tight mask needs a measured shadow, all of it and of the target under the mask, no neighbour touching them,
- * and a photo that shows nothing else being left out.
- */
 export function tightPasteZone(zone: GeneralImageServiceRequest['pasteZone'], source: Uint8Array, mask: Uint8Array, window: Window): GenerativeSoftZone | null {
   const planes = pasteZoneTargetPlanes(zone, window), { width, height } = window;
   if (!planes) return null;
@@ -124,17 +96,9 @@ export function tightPasteZone(zone: GeneralImageServiceRequest['pasteZone'], so
   return leavesOnlySurface(source, mask, sent.rgba, tight.rgba, planes.protectedPixels, width, height) ? planes : null;
 }
 
-/**
- * For the paid receipt of a call whose app sent a paste zone. `hardMaskTight` is 0 here, and 1 only where the Gemini
- * service drew its mask from the zone; `pasteZoneTooComplex` says why a reply was pasted without one.
- */
 export const pasteZoneFacts = (zone: GeneralImageServiceRequest['pasteZone'], tight = false): Record<string, number> => zone
   ? { hardMaskTight: tight ? 1 : 0, ...(zone === PASTE_ZONE_TOO_COMPLEX ? { pasteZoneTooComplex: 1 } : {}) } : {};
 
-/**
- * How much of the reply a followed pixel may take: 255, falling to 1 where the allowance ends in open photo. A shadow
- * longer than the allowance must fade out there, not end in a line. It does not fade toward the zone or a protected part.
- */
 function followShare(labels: Uint8Array, window: Readonly<{ x: number; y: number; width: number; height: number }>, photo: Readonly<{ width: number; height: number }>): Uint8Array {
   const { width, height } = window, share = new Uint8Array(labels.length);
   const allowed = (i: number) => (labels[i]! & PASTE_ZONE.follow) !== 0 && !(labels[i]! & (PASTE_ZONE.protected | PASTE_ZONE.write));
@@ -150,11 +114,9 @@ function followShare(labels: Uint8Array, window: Readonly<{ x: number; y: number
   return share;
 }
 
-/** Distance to the nearest side of the window that lies inside the photo; `far` when all are the photo's own. */
 const windowEdge = (x: number, y: number, window: Window, photo: Readonly<{ width: number; height: number }>, far: number) => Math.min(far,
   window.x > 0 ? x + 1 : far, window.y > 0 ? y + 1 : far, window.x + window.width < photo.width ? window.width - x : far, window.y + window.height < photo.height ? window.height - y : far);
 
-/** Lowers every value to its distance from the smaller ones around it (steps of 1 and the diagonal), in place. */
 function spreadDistance(distance: Float32Array, width: number, height: number): void {
   const take = (i: number, other: number, step: number) => { if (distance[other]! + step < distance[i]!) distance[i] = distance[other]! + step; };
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {

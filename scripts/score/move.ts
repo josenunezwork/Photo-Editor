@@ -1,15 +1,4 @@
-/**
- * How well Move a Thing moves an object (and its shade) from Place A to Place B within the same photo, offline and free.
- *   npx vite-node scripts/score/move.ts -- --url http://127.0.0.1:8279/     all 68 cases, table + final JSON line
- *   … --half 'work' | 'count' | 'count 2' | 'count 3'   one part (only inspect pictures of `work`)
- *   … --only <regex>           cases matching `<photo> <surface> <ground> <light> <mount> <thing> [24mp] [overlap]`
- *   … --cases 0,1,3            specific case indices
- *   … --out <folder>           writes side-by-side pictures and `cases.json`
- *   … --read <folder>          reprints the table and JSON from an earlier `cases.json` without a browser
- *   … --pages 3                windows side by side
- *   … --patience 4             waits so many times as long, for a loaded machine
- * Needs a running dev server (`movePage.ts` runs in the page) and demo photos (`GIMPSHOP_FILM_PHOTOS`).
- */
+// npx vite-node scripts/score/move.ts -- --url http://127.0.0.1:8279/
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -29,7 +18,6 @@ const out = option('--out');
 const readDir = option('--read');
 const caseIndices = option('--cases')?.split(',').map(Number);
 const photos = process.env.GIMPSHOP_FILM_PHOTOS ?? join(homedir(), '.gimpshop-tools/film-photos');
-/** On a loaded machine everything takes longer; that must not count as a miss. */
 const patience = Number(option('--patience') ?? 1);
 /** What was there a moment ago may close with the lift; without this the page waits its whole time for it. */
 const GONE_SOON = 2_000;
@@ -48,7 +36,6 @@ interface MoveResult {
 const caseTag = (one: MoveCase): string =>
   `${one.photo} ${one.surface} ${one.ground} ${one.light} ${one.mount} ${one.thing}${one.large ? ' 24mp' : ''}${one.overlap ? ' overlap' : ''}${one.long ? ' long' : ''}${one.scale && one.scale !== 1 ? ` scale${one.scale}` : ''}`;
 
-/** What the app says while it waits for a press; the notice has a seat of its own, away from the photo. */
 const hint = (page: Page) => page.evaluate(() => [...document.querySelectorAll('[role="status"], [role="alert"]')].map((one) => (one as HTMLElement).innerText.replace(/\s+/gu, ' ').trim()).filter(Boolean).join(' / '));
 
 async function runCase(page: Page, one: MoveCase, index: number): Promise<MoveResult> {
@@ -56,11 +43,9 @@ async function runCase(page: Page, one: MoveCase, index: number): Promise<MoveRe
   const opened = await page.evaluate((arg) => window.__moveScore!.openCase(arg), { folder: '/__photos', one });
   await idle(page, 80);
 
-  // Start Move a Thing the same way Edit ▸ Move a Thing… opens it for a person.
   await page.evaluate(() => window.__moveScore!.startMoveThing());
   const surface = page.locator('[aria-label="Move a thing"]');
   await surface.waitFor({ state: 'visible', timeout: 30_000 * patience });
-  // Let openPhotoHere start before clicking.
   await page.waitForTimeout(80);
 
   const pt = await page.evaluate(([fx, fy]) => window.__gimpshopDriver!.photoPoint!(fx, fy), [...opened.clickA] as [number, number]);
@@ -79,7 +64,6 @@ async function runCase(page: Page, one: MoveCase, index: number): Promise<MoveRe
     });
     if (done) break;
 
-    // Offline first-day mode: decline optional download prompts so on-device fallback completes.
     const finderCard = page.locator('[aria-label="Object finder"]');
     if (await finderCard.isVisible().catch(() => false)) {
       askedFinder = true;
@@ -95,13 +79,10 @@ async function runCase(page: Page, one: MoveCase, index: number): Promise<MoveRe
       continue;
     }
 
-    // Check if MoveThing finished with a refusal hint while no download card is asking.
     const surfaceVisible = await surface.isVisible().catch(() => false);
     if (surfaceVisible) {
       const text = await hint(page);
-      // Every sentence of THING_REFUSAL_COPY ends in "try again".
       if (/Nothing stands out there|try again\./iu.test(text)) {
-        // Double-check a model card didn't just mount on the same frame.
         await page.waitForTimeout(200);
         const cardNow = (await finderCard.isVisible().catch(() => false)) || (await fillCard.isVisible().catch(() => false));
         if (!cardNow) {
@@ -158,7 +139,6 @@ function report(results: readonly MoveResult[], asked: number): void {
     console.log(`${String(r.index).padStart(2)} ${r.mark.padEnd(7)} ${r.case.half.padEnd(7)} ${r.case.surface.padEnd(5)} ${r.case.ground.padEnd(9)} ${r.case.light.padEnd(5)} ${r.case.thing.padEnd(5)} ${tags} | ${metrics} | ${r.over.join(', ')}${flags ? ` [${flags}]` : ''} (${r.seconds.toFixed(1)}s)`);
   }
 
-  // Breakdown by surface, ground, light, mount, size, overlap.
   const count = (some: typeof marked, mark: Mark) => some.filter((r) => r.mark === mark).length;
   console.log('\nBreakdown by slice:');
   const slices: readonly [string, (one: MoveCase) => boolean][] = [
@@ -197,7 +177,6 @@ async function main(): Promise<void> {
     && (!caseIndices || caseIndices.includes(index)),
   );
   if (out) mkdirSync(out, { recursive: true });
-  // Interleave 24 MP cases with regular cases and cap concurrent 24 MP pages at 2 to avoid WebGL/CPU thrashing.
   const large = chosen.filter(({ one }) => one.large);
   const regular = chosen.filter(({ one }) => !one.large);
   const waiting: typeof chosen = [];
@@ -232,7 +211,6 @@ async function main(): Promise<void> {
       await page.evaluate(`import('/scripts/score/movePage.ts').then((mod) => { window.__moveScore = mod; })`);
       return { context, page };
     };
-    // Warm Vite's module graph on the first page before starting parallel pages.
     const first = await openWorker();
     await Promise.all(Array.from({ length: pages }, async (_, slot) => {
       let worker = slot === 0 ? first : await openWorker();

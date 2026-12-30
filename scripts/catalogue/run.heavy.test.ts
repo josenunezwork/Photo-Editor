@@ -28,11 +28,6 @@ vi.mock('node:os', async importOriginal => {
   return { ...os, availableParallelism: vi.fn(os.availableParallelism) };
 });
 
-// One real headless editor session (Vite loopback server + Chromium) for the whole file. The editor separation stage
-// starts one per image when no session is passed in, and several cases here run it over four to ten images, so each
-// start is a browser launch. Cases share the one session through a wrapper whose close() is a no-op; afterAll closes
-// the real one. Its caches are keyed by the source sha, and every case that counts analysis or render calls does it on
-// its own wrapper around this session, so what a case asserts does not depend on what an earlier case warmed.
 const realStartEditorSession = editorSession.startCatalogueEditorSession;
 let sharedEditorSession = null as Promise<editorSession.CatalogueEditorSession> | null;
 beforeEach(() => {
@@ -74,7 +69,6 @@ it('reuses CPU separation across a branding revision and reruns placement and en
   await mkdir('.tmp', { recursive: true });
   const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-separation-'));
   const decode = vi.spyOn(marketplaceDecode, 'decodeSourceSrgb');
-  // The review page reads its thumbnails through this wrapper, which calls decodeSourceSrgb once per PNG or JPEG.
   const thumbnailDecode = vi.spyOn(rawSource, 'decodeSourceSrgbOrRaw');
   const segment = vi.spyOn(marketplaceSegmentation, 'segmentSource');
   const frame = vi.spyOn(framing, 'runPresentationFrame');
@@ -101,13 +95,10 @@ it('reuses CPU separation across a branding revision and reruns placement and en
     };
     await writeFile(options.spec, JSON.stringify(spec));
     const before = (await runCatalogue(options, () => {}))!;
-    // Triage thumbnails use their own cache, decode wrapper and quality setting. Count the marketplace decodes and the
-    // marketplace and final image encodes.
     const counts = () => [decode.mock.calls.length - thumbnailDecode.mock.calls.length, segment.mock.calls.length, frame.mock.calls.length,
       encode.mock.calls.filter(([, , , , quality]) => quality !== 74).length];
     const clear = () => [decode, thumbnailDecode, segment, frame, encode].forEach(spy => spy.mockClear());
     expect(counts()).toEqual([2, 2, 2, 6]);
-    // One before and one after thumbnail for each of the two photos; an unchanged resume reads them from the cache.
     expect(thumbnailDecode).toHaveBeenCalledTimes(4);
     const same = (await runCatalogue({ ...options, resume: true }, () => {}))!;
     expect(same.rows).toEqual(before.rows);
@@ -145,7 +136,6 @@ it('reuses CPU separation across a branding revision and reruns placement and en
     expect(files).toHaveLength(2);
     const [first, second] = files.map(file => join(checkpointDirectory, file)) as [string, string];
     const bytes = await readFile(first);
-    // A valid payload under the wrong key and an intact payload with a bad digest both require cold work.
     await writeFile(second, bytes);
     bytes[0] = bytes[0]! ^ 1;
     await writeFile(first, bytes);
@@ -165,7 +155,6 @@ it('reuses CPU separation across a branding revision and reruns placement and en
     expect(changed.rows[0]!.sourceSha256).not.toBe(repaired.rows[0]!.sourceSha256);
     expect(changed.rows[1]).toEqual(repaired.rows[1]);
 
-    // A tone stage can change the consumed raster without changing the original file identity.
     const tone = vi.spyOn(builtinStages.tone.get('none')!, 'run').mockImplementationOnce(async (path, context) => {
       const toned = await decodeSource(await readFile(path));
       toned.data.set([230, 230, 230, 255]);
@@ -242,7 +231,6 @@ it('updates price snapshots and only reruns stages for a changed dependency, dam
     const afterReceipts = await journalRows();
     expect(afterReceipts.map(row => row.renderFingerprint)).toEqual(beforeReceipts.map(row => row.renderFingerprint));
     expect(afterReceipts.map(({ renderFingerprint: _renderFingerprint, ...row }) => row)).toEqual(after.rows);
-    // The journal and snapshot sidecars must recover a price revision before manifest publication.
     await writeFile(join(options.out, 'manifest.json'), JSON.stringify(before));
     expect((await resume([], 'interrupted manifest publication')).rows).toEqual(after.rows);
     for (const listing of revised) listing.price = 130;
@@ -289,7 +277,6 @@ it('updates price snapshots and only reruns stages for a changed dependency, dam
     const legacy = { ...current, rows: current.rows.map(({ renderOrigin: _origin, ...row }) => row) };
     await writeFile(join(options.out, 'manifest.json'), JSON.stringify(legacy));
     await rm(join(options.out, 'rows.ndjson'));
-    // These rows cannot show which render revision made them, so revision 2 makes them again once.
     await resume([heldId, preparedId], 'legacy snapshot without a render fingerprint');
     await resume([], 'legacy snapshot made again');
     revised[1]!.price = 155;
@@ -371,7 +358,6 @@ function markGuardPhotos() {
     };
     paint(88 - variant * 16, 35 + variant * 12, 80 + variant * 32, 186 - variant * 24, [36, 70, 115, 255]);
     if (options.leg) {
-      // A pale grey leg joined to the product that reaches 3 px into the badge.
       paint(160, 200, 56, 8, [210, 212, 215, 255]);
       paint(205, 200, 11, 28, [210, 212, 215, 255]);
     }
@@ -436,20 +422,17 @@ it('cleans isolated vendor badges, holds a touching badge and a diagonal overlay
     expect(markExceptions(touching, 'vendor-mark-present')).toEqual([expect.objectContaining({
       stage: 'mark', blocking: true, evidence: expect.objectContaining({ guardOutcome: 'capability-mask-touched-product' }),
     })]);
-    // The held photo is rendered from its original bytes, so the leg cannot have been touched.
     expect(await readFile(join(options.out, touching.evidenceDirectory!, 'source.png'))).toEqual(Buffer.from(photos.get('touching.png')!));
     const summaryText = await readFile(join(options.out, 'summary.md'), 'utf8');
     expect(summaryText).toContain('npm run method run --method <look>');
     expect(summaryText).toContain('3 vendor marks removed');
     expect(JSON.parse(await readFile(join(options.out, 'summary.json'), 'utf8'))).toMatchObject({ released: 4, held: 1, vendorMarksRemoved: 3 });
 
-    // A partial resume keeps a release made from the cleaned source and does not record the removal twice.
     const cleanId = setListings.find(listing => listing.images[0]!.path === 'clean.png')!.id;
     const kept = (await runCatalogue({ ...options, resume: true, only: [cleanId] }, () => {}))!;
     const keptBadge = byName(kept.rows, 'badge-a.png');
     expect(keptBadge).toMatchObject({ status: 'prepared', approvedForRelease: true, outputs: byName(shared.rows, 'badge-a.png').outputs });
     expect(markExceptions(keptBadge, 'vendor-mark-removed')).toHaveLength(1);
-    // A changed source holds the retained release again.
     const changedSource = await decodeSource(Buffer.from(photos.get('badge-a.png')!));
     changedSource.data[(128 * 256 + 100) * 4] = 40;
     await writeFile(join(options.assets, 'badge-a.png'), encodeRgba8Png(changedSource));
@@ -460,7 +443,6 @@ it('cleans isolated vendor badges, holds a touching badge and a diagonal overlay
     })]);
     await writeFile(join(options.assets, 'badge-a.png'), photos.get('badge-a.png')!);
 
-    // A release made before the set could learn the badge was rendered with it, so a later partial resume holds it.
     const legacyOptions = { ...options, out: join(root, 'partial') };
     await writeListings(setListings.slice(0, 1));
     const small = (await runCatalogue(legacyOptions, () => {}))!;
@@ -698,11 +680,6 @@ async function parallelFixture(root: string) {
   return fixture.options;
 }
 
-// Concurrent Prepare starts one child process per slot to qualify outputs. Spawning and warming those children
-// dominates these tests under load; the pool's fallback is the in-process qualifier, which yields identical bytes,
-// so only the test that asserts the off-thread path starts real children.
-// `together` holds the first calls until that many sessions work at once. How far the photos overlap otherwise depends on
-// the machine's I/O, so a peak of 4 cannot be expected without it; when fewer can ever overlap, the test times out.
 function parallelSessions(reverse: boolean, failName?: string, inProcessQualify = true, together = 0) {
   if (inProcessQualify) {
     vi.spyOn(qualifyPool, 'startQualifyWorker').mockImplementation(() => ({ ...qualifyPool.inProcessQualifier, warm: async () => {} }));
@@ -783,7 +760,6 @@ it('holds a product past the spec enlargement limit, whatever its marketplace ve
       await writeFile(options.spec, JSON.stringify(value));
       return (await runCatalogue({ ...options, out: join(root, out) }, () => {}))!.rows;
     };
-    // Without a limit nothing changes: every size is released, as before.
     expect((await released(base, 'before')).map(row => row.approvedForRelease)).toEqual([true, true, true, true, true]);
     const rows = await released({ ...base, maxEnlargement: 1.5 }, 'limited');
     expect(rows.map(row => row.approvedForRelease)).toEqual([true, false, false, false, false]);
@@ -815,7 +791,6 @@ it.each([false, true])('parallel prepare preserves artifacts and affinity under 
       .toEqual(serialManifest.rows.map(row => row.imageId));
     vi.restoreAllMocks(); clock();
     const parallel = parallelSessions(true, undefined, hardware);
-    // Each parallel slot qualifies its outputs in its own child process; the bytes must match the serial in-process run.
     const startWorker = qualifyPool.startQualifyWorker;
     const offThread = { workers: 0, qualified: 0, fallbacks: [] as string[] };
     vi.spyOn(qualifyPool, 'startQualifyWorker').mockImplementation(onFallback => {
@@ -858,7 +833,6 @@ it('parallel prepare continues after a row-scoped failure and resumes a durable 
     expect((await readFile(join(out, 'rows.ndjson'), 'utf8')).trim().split('\n')).toHaveLength(2);
     journal.mockRestore();
     const resumed = (await runCatalogue({ ...options, out, concurrency: 1, resume: true }, () => {}))!;
-    // A failed row is retried; complete attempts retain their original relative evidence paths.
     expect(resumed.rows.map(row => [row.imageId, row.status, row.approvedForRelease, row.outputs.map(output => output.sha256)]))
       .toEqual(baseline.rows.map(row => [row.imageId, row.status, row.approvedForRelease, row.outputs.map(output => output.sha256)]));
   } finally { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
@@ -885,7 +859,6 @@ it('prepare without a concurrency flag sizes its sessions from the machine and k
     expect(sessions.closed.sort()).toEqual([0, 1, 2, 3]);
     expect(logs.some(line => line.startsWith('Editor sessions: 4; requested auto;'))).toBe(true);
     expect(automatic?.rows).toEqual(serial?.rows);
-    // The env pin keeps a caller that runs inside one browser slot serial on the same big machine.
     vi.stubEnv(PREPARE_CONCURRENCY_ENV, '1');
     const pinned = parallelSessions(false);
     await runCatalogue({ ...options, out: join(root, 'pinned') }, () => {});
@@ -914,7 +887,6 @@ it('parallel prepare closes late successful startups and preserves the primary f
     expect(starts).toBe(3);
     expect(closed.sort()).toEqual([0, 2]);
     expect(logs).toContain('Catalogue cleanup failed: close failure');
-    // A new invocation can acquire the released output lock.
     await expect(runCatalogue({ ...options, concurrency: 3, resume: true }, () => {})).resolves.toMatchObject({ rows: expect.any(Array) });
   } finally { vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }); }
 });
@@ -923,7 +895,6 @@ it('parallel prepare preserves affinity on a non-prefix selection and cleans sou
   const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-parallel-selection-'));
   try {
     const options = await parallelFixture(root);
-    // Real slot children: this test asserts the off-thread clean path.
     const sessions = parallelSessions(false, undefined, false);
     const createGuard = prepareMarkGuard.createPrepareMarkGuard;
     let cleans = 0, offThread = 0, learned = 0;
@@ -933,7 +904,6 @@ it('parallel prepare preserves affinity on a non-prefix selection and cleans sou
         learn: async sources => { learned++; await guard.learn(sources); },
         cleanSource: async (bytes, offload) => {
           cleans++;
-          // In-process cleans stay serialized inside the guard (prepareMarkGuard.test.ts); here every clean has a child.
           return guard.cleanSource(bytes, offload && (async job => {
             const outcome = await offload(job);
             if (outcome && 'result' in outcome) offThread++;

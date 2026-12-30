@@ -225,7 +225,6 @@ describe('Codex app-server lifecycle', () => {
   });
 
   describe('the reset of the limit that stopped the turn', () => {
-    // Field names and sentences from Codex's own program text: it names any limit but the plan's own in its sentence.
     const used = (resetsAt: number, usedPercent = 100) => ({ usedPercent, windowDurationMins: 10080, resetsAt });
     const plan = { limitId: 'codex', limitName: null, primary: { ...used(1_794_380_400), windowDurationMins: 300 }, secondary: used(1_794_900_000, 41) };
     const other = { limitId: 'codex_other', limitName: 'GPT-6.2-Mini', primary: used(1_794_900_000), secondary: null };

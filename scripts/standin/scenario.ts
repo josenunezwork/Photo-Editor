@@ -1,35 +1,19 @@
-/**
- * Scenario files for the stand-in engine: which scripted answer each photo gets, by the order photos reach it.
- *
- * A photo "reaches" the stand-in when the first planner turn for a new task id arrives; that is the point at which a
- * real engine would call a model provider. Send 1 is the first photo the engine ever sees (in the group flow, the
- * single Ask fix that is kept before the group offer appears), send 2 the next, and so on. Photos past the end of
- * `sends` get `otherwise`.
- */
 import { readFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 
 export type StandinBehaviour =
-  /** A whole-photo warm tint that every review passes: keepable on arrival. */
   | Readonly<{ kind: 'fine' }>
-  /** The same tint, but every review or critic turn reports a problem, so the draft arrives as one that needs a look. */
   | Readonly<{ kind: 'needs-look' }>
-  /** The first planner turn is refused (HTTP 422 `model-turn-refused`), with its cost reported. */
   | Readonly<{ kind: 'refuse' }>
-  /** The first planner turn asks a question; once the page answers, the task continues as `fine`. */
   | Readonly<{ kind: 'question' }>
-  /** The first planner turn throws a plain error (HTTP 502 `worker-failed`); nothing is reported, so the ledger holds the call as unconfirmed. */
   | Readonly<{ kind: 'fail' }>
-  /** The first planner turn waits `ms` (ending early if the engine aborts it), then answers as `fine`. */
   | Readonly<{ kind: 'slow'; ms: number }>;
 
 export interface StandinScenario {
   readonly name: string;
   readonly about: string;
-  /** What each model turn reports as its cost, in micro-dollars; capped at the route's per-call ceiling. */
   readonly turnCostMicros: number;
-  /** What a scripted image edit reports as its charge, in micro-dollars; capped at the request's own ceiling. */
   readonly imageCostMicros: number;
   readonly sends: readonly StandinBehaviour[];
   readonly otherwise: StandinBehaviour;
@@ -50,7 +34,6 @@ function parseBehaviour(value: unknown): StandinBehaviour | null {
 
 const isCost = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= MAX_COST_MICROS;
 
-/** Parses a scenario; throws with the field that is wrong so a hand-edited file fails loudly at start, not mid-run. */
 export function parseStandinScenario(value: unknown): StandinScenario {
   const record = readExactDataRecord(value, { required: ['name', 'about', 'turnCostMicros', 'imageCostMicros', 'sends', 'otherwise'] });
   if (!record) throw new Error('A scenario needs exactly: name, about, turnCostMicros, imageCostMicros, sends, otherwise.');
@@ -68,12 +51,10 @@ export function parseStandinScenario(value: unknown): StandinScenario {
   return { name: record.name, about: record.about, turnCostMicros: record.turnCostMicros, imageCostMicros: record.imageCostMicros, sends, otherwise };
 }
 
-/** The behaviour for the photo that reached the stand-in at `sendIndex` (1-based). */
 export function standinBehaviourFor(scenario: StandinScenario, sendIndex: number): StandinBehaviour {
   return scenario.sends[sendIndex - 1] ?? scenario.otherwise;
 }
 
-/** A bundled scenario by name (`scenarios/<name>.json`), or a `.json` file by path. */
 export function loadStandinScenario(nameOrPath: string): StandinScenario {
   if (/holdout|heldout/i.test(nameOrPath)) throw new Error('Scenario paths may not name a held-out folder.');
   const path = nameOrPath.endsWith('.json')

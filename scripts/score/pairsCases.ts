@@ -1,7 +1,3 @@
-/**
- * The cases of `pairs.ts`: which photo, by which known steps it is edited, how the after is cropped, and what in it is
- * another thing. The steps are drawn by a counter from fixed ranges, never picked by hand, so nobody can choose easy ones.
- */
 import { createNewAdjustmentNode, defaultCurveMap, defaultLevelsMap } from '@/engine/ops/registry';
 import type { AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 
@@ -10,13 +6,10 @@ export interface TrueStep { readonly type: AdjustmentOpType; readonly params: Re
 export interface Case {
   readonly photo: string; readonly half: Half; readonly large: boolean;
   readonly steps: readonly TrueStep[];
-  /** Shares cut off on each side, and degrees turned. */
   readonly crop: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number; readonly turn: number } | null;
-  /** By its name in `pickLines.json`: the thing is taken away, or everything round it is replaced by a color or another photo. */
   readonly replaced: { readonly thing: string; readonly how: 'gone' | 'ground'; readonly by: string } | null;
 }
 
-/** Near twins stay in one half. */
 const PHOTOS: Readonly<Record<'work' | 'count', readonly string[]>> = {
   work: ['alpine-lake', 'coral-shoe', 'watch-desk', 'portrait-curls', 'mug-spoon', 'cat-cushion', 'navy-backpack', 'candle-fur', 'desk-lamp', 'brunch',
     'cat-vase', 'cream-headphones', 'beach-dog', 'clay-mug', 'blue-candle', 'sneaker', 'desk-lamp3', 'cat-basket', 'bath-bottle', 'desk-lamp2'],
@@ -29,7 +22,6 @@ const REPLACED: Readonly<Record<string, Case['replaced']>> = {
   'green-mug': { thing: 'green-spoon', how: 'gone', by: '' }, 'cat-bowl': { thing: 'cat-bowl', how: 'gone', by: '' },
   'knit-sneaker': { thing: 'knit-sneaker', how: 'ground', by: '#ffffff' }, 'cat-lamp': { thing: 'cat-lamp', how: 'ground', by: 'alpine-lake' }, 'steel-bottle': { thing: 'steel-bottle', how: 'ground', by: '#d8cfc4' },
 };
-/** Pale things on replaced light grounds, drawn with their own seed to test the white-on-white bend. */
 const PALE: readonly (readonly [photo: string, thing: string, by: string])[] = [
   ['cream-headphones', 'cream-headphones', '#ffffff'],
   ['ribbed-vase', 'ribbed-vase', '#ffffff'],
@@ -40,7 +32,6 @@ const PALE: readonly (readonly [photo: string, thing: string, by: string])[] = [
   ['bath-bottle', 'bath-bottle', '#f8f8f8'],
   ['desk-lamp2', 'lamp2', '#eceae6'],
 ];
-/** Fresh closed half drawn from the closed photos alone (keeping near twins out of `work`) with a new seed after `count` had been inspected. */
 const FRESH_REPLACED: Readonly<Record<string, Case['replaced']>> = {
   'ribbed-vase': { thing: 'ribbed-vase', how: 'ground', by: '#ffffff' },
   'linen-lamp': { thing: 'linen-lamp', how: 'ground', by: '#f7f7f5' },
@@ -50,7 +41,6 @@ const FRESH_REPLACED: Readonly<Record<string, Case['replaced']>> = {
   'green-mug': { thing: 'green-spoon', how: 'gone', by: '' },
   'green-sofa': { thing: 'sofa-vase', how: 'gone', by: '' },
 };
-/** By place in the half. */
 const CROPPED = new Set([1, 6, 11, 16]);
 const FRESH_CROPPED = new Set([3, 8, 13, 18]);
 
@@ -67,8 +57,7 @@ function counter(seed: number): () => number {
 type Draw = (next: () => number) => Record<string, AdjustmentParamValue>;
 const between = (next: () => number, low: number, high: number) => Math.round((low + next() * (high - low)) * 100) / 100;
 const either = (next: () => number, low: number, high: number) => (next() < 0.5 ? -1 : 1) * between(next, low, high);
-/** Every range runs from just visible to as strong as a person goes. */
-const KINDS: readonly (readonly [AdjustmentOpType, /** how often */ number, Draw])[] = [
+const KINDS: readonly (readonly [AdjustmentOpType, number, Draw])[] = [
   ['exposure', 3, next => ({ exposure: either(next, 0.25, 1.1) })],
   ['color-temperature', 3, next => ({ temperature: either(next, 0.1, 0.45), tint: next() < 0.5 ? 0 : either(next, 0.05, 0.25) })],
   ['curves', 3, (next) => {
@@ -86,7 +75,6 @@ const KINDS: readonly (readonly [AdjustmentOpType, /** how often */ number, Draw
     return { hue, saturation, lightness };
   }],
   ['vignette', 3, next => ({ amount: -between(next, 0.2, 0.7), midpoint: between(next, 0.25, 0.6), feather: between(next, 0.4, 0.8) })],
-  // Tools the search does not try by name, as another person or program would use them.
   ['brightness-contrast', 1, next => ({ brightness: either(next, 0.05, 0.25), contrast: either(next, 0.08, 0.3) })],
   ['levels', 1, (next) => {
     const levels = defaultLevelsMap();
@@ -104,7 +92,6 @@ function drawSteps(next: () => number, count: number): TrueStep[] {
     const index = left.findIndex(([, often]) => (at -= often) < 0), [type, , draw] = left.splice(index, 1)[0]!;
     drawn.push({ order: KINDS.findIndex(([kind]) => kind === type), step: { type, params: { ...createNewAdjustmentNode(type).params, ...draw(next) } } });
   }
-  // One in three is edited in another order than the app would.
   return (next() < 0.33 ? drawn : drawn.sort((a, b) => a.order - b.order)).map(({ step }) => step);
 }
 

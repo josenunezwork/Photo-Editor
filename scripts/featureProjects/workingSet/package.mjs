@@ -1,9 +1,7 @@
-// Scoped package identity follows campaign core/installation.mjs; conditional-map order is binding.
 export const command = 'node scripts/featureProjects/workingSet/cli.mjs';
 export const script = 'studio:working-files';
 const objectText = entries => `{${[...entries].map(([key, value]) => `${JSON.stringify(key)}:${value.text}`).join(',')}}`;
 
-/** Preserve number lexemes and all data; reject ambiguous keys before projecting the fixed npm dispatch. */
 function strictJson(bytes) {
   if (bytes.length > 4 * 1024 ** 2) throw new Error('working-set-package-cap');
   const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
@@ -42,8 +40,6 @@ function strictJson(bytes) {
   const result = value(); space(); if (offset !== text.length) return fail(); return result;
 }
 
-
-/** Keep every non-script value and its order; scripts never grant renderer authority. */
 export function rendererPackage(bytes) {
   const metadata = strictJson(bytes), scripts = metadata.entries?.get('scripts')?.entries;
   if (!scripts || [...scripts.values()].some(value => typeof value.scalar !== 'string')) throw new Error('working-set-scripts-refused');

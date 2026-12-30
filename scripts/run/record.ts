@@ -1,4 +1,3 @@
-/** How a batch command writes `<out>/run-v1/` beside its own reports. What each command's words mean is in answers.ts. */
 import { createHash, randomUUID } from 'node:crypto';
 import { sep } from 'node:path';
 
@@ -12,21 +11,15 @@ import { saveRequest } from './request';
 import { openRunFolder } from './runFolder';
 
 export interface ToolRun {
-  /** The npm script. */
   readonly tool: string;
-  /** Raise it, or let it follow the tool's own revision, when the same photo and settings can come out different. */
   readonly version: string;
   readonly kind: 'make' | 'check';
-  /** Everything the person chose that decides a result, without paths of this computer. */
   readonly settings: unknown;
   readonly photos: readonly { readonly key: string; readonly sha256: string | null }[];
-  /** The tool's own reports. */
   readonly details: readonly string[];
-  /** The full path of the folder of originals, for a command that is not given it. Only request.json holds it. */
   readonly input?: string;
   readonly leftOut?: RunRecord['leftOut'];
   readonly answers?: RunRecord['answers'];
-  /** Money that no single photo carries, asked for when the run ends. */
   readonly otherCost?: () => RunCost | undefined;
 }
 
@@ -46,7 +39,6 @@ export interface RunRecorder { photo(photo: ToolPhoto): Promise<void> }
 const slashed = (path: string) => path.split(sep).join('/');
 const sentence = (error: unknown) => (error instanceof Error ? error.message : String(error)).split('\n', 1)[0]!.trim().slice(0, 500) || 'The tool stopped.';
 
-/** The part of a box that is on the photo. The record refuses any other box, and one rounded past the edge must not end the record. */
 function onPhoto(box: RunBox, size: RunSize = { width: Infinity, height: Infinity }): RunBox | undefined {
   const x = Math.max(0, box.x), y = Math.max(0, box.y);
   const width = Math.min(box.x + box.width, size.width) - x, height = Math.min(box.y + box.height, size.height) - y;
@@ -61,7 +53,6 @@ function boxesOnPhoto({ at, cleared, ...answer }: PhotoAnswer): PhotoAnswer {
   return { ...answer, ...(places?.length ? { at: places } : {}), ...(areas?.length ? { cleared: areas } : {}) };
 }
 
-/** What the contract asks of an answer, whatever the tool said: without the photo's bytes nothing was judged. */
 function settled({ key, sha256, answer, outputs, ms = null, cost, earlier = [] }: ToolPhoto, aside: NonNullable<RunPhoto['replaced']>): Omit<RunPhoto, 'settings'> {
   const judged = sha256 === null && answer.verdict !== 'failed' ? runAnswer('batchJournal', 'failed', ['source-unreadable', ...(answer.detail ? [answer.detail] : [])])! : boxesOnPhoto(answer);
   const replaced = [...earlier.map(file => ({ ...file, path: slashed(file.path) })), ...aside];
@@ -72,10 +63,8 @@ function settled({ key, sha256, answer, outputs, ms = null, cost, earlier = [] }
   };
 }
 
-/** The digest of every photo a run sets out to do, or null for one that cannot be read. */
 export async function photoDigests(photos: readonly { readonly key: string; readonly path: string }[]): Promise<ToolRun['photos']> {
   const digests: { key: string; sha256: string | null }[] = [];
-  // One at a time: a folder of large originals must not be in memory at once.
   for (const { key, path } of photos) {
     digests.push({ key, sha256: await batchRead(path).then(bytes => createHash('sha256').update(bytes).digest('hex'), () => null) });
   }
@@ -84,15 +73,9 @@ export async function photoDigests(photos: readonly { readonly key: string; read
 
 export interface OpenRunRecord extends RunRecorder {
   finish(): Promise<void>;
-  /** The run did not get to its end. */
   stop(problem: unknown): Promise<void>;
 }
 
-/**
- * Starts the record. Call it inside the tool's lock, after the tool's first file. The tool's own reports and result never
- * depend on it: when it cannot be written, that is said on standard error, and only `--exit-codes run-v1` counts it as a
- * run that did not finish.
- */
 export async function openRunRecord(out: string, run: ToolRun): Promise<OpenRunRecord> {
   let writer = null as RunWriter | null;
   const attempt = async (step: () => Promise<unknown>): Promise<void> => {
@@ -123,7 +106,6 @@ export async function openRunRecord(out: string, run: ToolRun): Promise<OpenRunR
   };
 }
 
-/** `openRunRecord` around a tool's `work`, which answers every photo or throws. */
 export async function withRunRecord<R>(out: string, run: ToolRun, work: (recorder: RunRecorder) => Promise<R>): Promise<R> {
   if (!run.photos.length) return work({ photo: async () => undefined });
   const record = await openRunRecord(out, run);

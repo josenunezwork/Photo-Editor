@@ -85,7 +85,6 @@ export function continueCatalogueEdges(source: Raster, draft: Raster, mask: Uint
         if (!near) continue;
         const far = observeFlank(base, end, 1, length, step, cross, gap);
         if (!far || distance(near.low, far.low) > 18 || distance(near.high, far.high) > 18) continue;
-        // Separate fits must predict the same straight edge across the gap, including its direction.
         const left = near.at(start);
         const right = far.at(end - 1);
         if (Math.abs(left - far.at(start)) > 0.75 || Math.abs(right - near.at(end - 1)) > 0.75) {

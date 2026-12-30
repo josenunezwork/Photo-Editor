@@ -63,7 +63,6 @@ function pidAlive(pid: number): boolean {
   catch (error) {
     const { code } = error as NodeJS.ErrnoException;
     if (code === 'ESRCH') return false;
-    // EPERM: the process is there but belongs to somebody else.
     if (code === 'EPERM') return true;
     throw error;
   }
@@ -71,11 +70,8 @@ function pidAlive(pid: number): boolean {
 
 const PROCESS_START_SLACK_MS = 60_000;
 
-/**
- * A process that started after the lock was written cannot have written it: the run was killed and its number given to
- * another program. Not a heartbeat, which would stop while the computer sleeps and let a second run in beside a live one.
- * Anything unknown counts as held.
- */
+// Uses process start time rather than a heartbeat because system sleep stalls heartbeats and would admit a second live writer.
+// Anything unknown counts as held.
 async function numberReused(pid: number, lock: string): Promise<boolean> {
   const info = await lstat(lock).catch(error => { if (!missing(error)) throw error; });
   if (!info) return true;
@@ -88,14 +84,12 @@ async function numberReused(pid: number, lock: string): Promise<boolean> {
 }
 
 const LOCKS = '.batch-locks';
-/** The process that claimed the folder with this file, or undefined for a file that is no claim. */
 const claimant = (name: string): number | undefined => {
   const match = /^([1-9]\d*)-[\da-f-]{36}$/u.exec(name);
   return match ? Number(match[1]) : undefined;
 };
 const stillHeld = async (pid: number, claim: string): Promise<boolean> => pidAlive(pid) && !await numberReused(pid, claim);
 
-/** The processes that work in this output folder now. It changes nothing: what a killed run left behind stays for the next run to remove. */
 export async function whoHolds(root: string): Promise<number[]> {
   const lockDir = join(root, LOCKS), holders: number[] = [];
   for (const name of await readdir(lockDir).catch(error => { if (!missing(error)) throw error; return []; })) {
@@ -119,8 +113,7 @@ export async function batchLock(root: string): Promise<() => Promise<void>> {
         throw new Error('Output is locked by a legacy catalogue process');
       }
     }
-    // Every contender claims its own file before listing the directory. A contender can
-    // remove a dead owner's claim without racing to unlink a new owner's lock.
+    // Claim this contender's lock file before listing the directory so removing a dead claim cannot race to unlink a new owner's lock.
     for (const other of await readdir(lockDir)) {
       if (other === name) continue;
       const pid = claimant(other);
@@ -137,7 +130,6 @@ export async function batchLock(root: string): Promise<() => Promise<void>> {
   return () => unlink(path);
 }
 
-/** `beforeReplace` runs once the new bytes are on disk; when it throws, the file at `name` stays as it was. */
 export async function batchWrite(root: string, name: string, bytes: string | Uint8Array, beforeReplace?: () => Promise<void>): Promise<void> {
   const path = resolve(root, refuseHeldOutPath(name));
   if (!inside(root, path) || path === root || await realpath(dirname(path)) !== dirname(path)) {
@@ -172,7 +164,6 @@ const MAX_CHECKPOINT_PAYLOAD = 192 * 1024 ** 2;
 const CAMPAIGN_CHECKPOINT_BYTES = 256 * 1024 ** 2;
 const DIGEST_BYTES = 32;
 
-/** Owned by the output-root lock. Cache loss is recoverable, so an unavailable entry is a miss. */
 export class SeparationCheckpoints {
   private usedBytes: number | undefined;
 
@@ -214,7 +205,6 @@ export class SeparationCheckpoints {
       if (raw.length > MAX_CHECKPOINT_PAYLOAD) return;
       const payload = deflateRawSync(raw, { level: 1 });
       const size = DIGEST_BYTES + payload.length;
-      // Reserve the whole pending write, including when replacing a damaged entry.
       if (size > MAX_CHECKPOINT_BYTES || this.usedBytes + size > CAMPAIGN_CHECKPOINT_BYTES) return;
       const previous = await lstat(join(cache, name)).catch(error => { if (!missing(error)) throw error; });
       if (previous && !previous.isFile()) return;
@@ -256,7 +246,6 @@ export class BatchJournal<T> {
   private readonly latest = new Map<string, BatchRow<T>>();
   private readonly makers = new Map<string, string>();
   private tail: Promise<void> = Promise.resolve();
-  /** How a person's stop reaches the photos: either one throws, and the photo is left for the next run. */
   stopping: { beforePhoto(): void; afterPhoto(failed: boolean): void } = { beforePhoto: () => {}, afterPhoto: () => {} };
 
   private constructor(private readonly root: string) {}
@@ -277,7 +266,6 @@ export class BatchJournal<T> {
       }
       journal.keep(row);
     }
-    // An interrupted append has no newline and therefore commits no row.
     if (repair && end !== bytes.length) {
       const handle = await open(path, 'r+');
       try { await handle.truncate(end); await handle.sync(); }
@@ -293,7 +281,6 @@ export class BatchJournal<T> {
 
   rows(): IterableIterator<BatchRow<T>> { return this.latest.values(); }
 
-  /** The photo that a file with these bytes was made for, in any run: a name can pass from one photo to another. */
   maker(path: string, sha256: string): string | undefined { return this.makers.get(path + '\n' + sha256); }
 
   async reuse(key: string, inputSha256: string | null, configSha256: string): Promise<BatchRow<T> | undefined> {
@@ -332,10 +319,6 @@ export class BatchJournal<T> {
   }
 }
 
-/**
- * The record is the first file a run writes, so files in a folder without it are not from an interrupted run and may
- * be somebody's own.
- */
 async function refuseForeignFiles(root: string): Promise<void> {
   const own = new Set(['batch-run.json', LOCKS, '.batch-pending', '.DS_Store']);
   const names = await readdir(root);
@@ -356,7 +339,7 @@ export async function withBatchJournal<T, R>(
     if (!(await lstat(root)).isDirectory()) throw new CatalogueUsageError('--out is a file, not a folder: ' + root);
     if (!resume) throw new CatalogueUsageError('--out already exists: ' + root + '. Add --resume to continue it, or use another --out.');
   }
-  // Before the lock too, so that a refused folder is left exactly as it was.
+  // Run before acquiring the lock so a refused foreign folder is left untouched.
   await refuseForeignFiles(root);
   const release = await batchLock(root);
   try {

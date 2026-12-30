@@ -237,7 +237,6 @@ it.each([
 async function localProposal() {
   const { definition } = await handBuiltMethodVersion({ ...HAND_BUILT_DEFAULTS, name: 'Sample proposal', request: 'Centre products' });
   if (definition.schema !== 'general-image-method-v6') throw new Error('Fixture must be v6.');
-  // Browser proof uses a stricter residual threshold than the hand-built method.
   const checks = definition.artifact.checks.map(check => check.metric === 'background-residual'
     ? { ...check, maximum: 4 }
     : check);
@@ -307,7 +306,6 @@ it.each([
     expect(await (await post(sent)).json()).toEqual({ status: 'unavailable', spend: { calls: 0, actualMicros: 0, unsettledMicros: 0 } });
     expect(dispatch).not.toHaveBeenCalled();
     expect((await receipt(sent.runId)).status).toBe(404);
-    // The refused confirmation left no claim: the same run ID confirmed for the configured recipient still runs.
     expect((await stream(await post({ ...sent, recipient: configured }))).at(-1)).toMatchObject({ result: { status: 'authored' } });
     expect(dispatch).toHaveBeenCalledOnce();
   });

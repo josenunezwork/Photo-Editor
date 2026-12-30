@@ -198,7 +198,6 @@ export async function loadVerifierReference(archives: readonly string[], directo
   assertDevPath(replay);
   const corpus: unknown = JSON.parse(await readDevFile(join(replay, 'corpus.json')));
   const current = calibrationCorpusReceipt(outputs, coverage);
-  // The original receipt predates manifest quarantine metadata. Its task hash still binds the request and rubric.
   const legacy = { ...current, outputs: current.outputs.map((row, index) => {
     const { status: _status, quarantineReason: _quarantine, ...previous } = outputs[index]!.task;
     return { ...row, task: digest(JSON.stringify(previous)) };

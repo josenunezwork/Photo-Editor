@@ -14,7 +14,6 @@ import { loadEvalTasks } from './tasks';
 import type { EvalTaskDefinition, EvalTaskRunRecord } from './types';
 import { isEntryModule } from '../lib/isEntryModule';
 
-// Minimal 5x7 uppercase/ASCII bitmap font for self-contained PNG labels without external font dependencies.
 const FONT_5X7: Readonly<Record<string, readonly number[]>> = {
   ' ': [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00],
   '0': [0x0e, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0e],
@@ -262,7 +261,6 @@ export async function buildContactSheet(input: {
     });
   }
 
-  // Layout crops in pairs (2 crop pairs per row if <= 2 per row fits canvasW).
   const cropTileW = Math.floor((canvasW - pad * 3) / 2);
   const cropSubW = Math.floor((cropTileW - cropPairGap - 16) / 2);
   const cropTileH = 300;
@@ -324,7 +322,6 @@ export async function buildContactSheet(input: {
     fillRect(canvas, leftX, innerY, cropSubW, innerH, [24, 26, 30]);
     fillRect(canvas, rightX, innerY, cropSubW, innerH, [24, 26, 30]);
 
-    // Keep 1:1 pixels whenever the crop fits; only scale down if larger than the tile box.
     const srcRender = item.srcCrop.width <= cropSubW && item.srcCrop.height <= innerH
       ? item.srcCrop
       : fitImage(item.srcCrop, cropSubW, innerH);

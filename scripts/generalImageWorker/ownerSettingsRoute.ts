@@ -6,12 +6,10 @@ import type { ImageReservationLedger } from './imageReservationLedger';
 
 type Reply = { readonly status: number; readonly body: unknown };
 
-/** The paired routes for what the person decided: the engine's spending limits, and how a project's photos are finished. */
 export function isOwnerSettingsRoute(method: string | undefined, path: string): boolean {
   return path === '/v1/spend/caps' ? method === 'GET' || method === 'POST' : QUALITY_CHOICE_ON && method === 'POST' && path === `/v1/${QUALITY_CHOICE_PATH}`;
 }
 
-/** Null: the caller went away while its question was read, and nothing changed. */
 export async function answerOwnerSettings(method: string | undefined, path: string, ledger: ImageReservationLedger, read: (mostBytes: number) => Promise<unknown>, live: () => boolean): Promise<Reply | null> {
   if (path !== '/v1/spend/caps') {
     const asked = await read(1024);

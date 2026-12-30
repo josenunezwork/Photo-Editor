@@ -39,17 +39,11 @@ export const GROUPS = {
   scripts: ['scripts'],
 };
 
-// Projects whose tsgo diagnostics do not match tsc's; they stay on tsc. Empty since 2026-12-11 (tsgo
-// 7.0.0-dev.20260707.2): `baseUrl` is gone from tsconfig.json and the tsgo-only diagnostics were fixed at their source;
-// every project then agreed with tsc on the clean tree and on an injected type error.
-// Add a project back here if a tsgo update makes its diagnostics differ from tsc's again.
 /** @type {ReadonlySet<string>} */
 export const TSC_ONLY_PROJECTS = new Set();
 
 export const TSC_ENV = 'GIMPSHOP_TYPECHECK_TSC';
-/** `GATE_TSGO=0` routes every project to tsc (the gate-wide fallback switch). */
 export const TSGO_ENV = 'GATE_TSGO';
-/** `GIMPSHOP_TYPECHECK_SERIAL=1` runs the projects one at a time (the fallback for the side-by-side run). */
 export const SERIAL_ENV = 'GIMPSHOP_TYPECHECK_SERIAL';
 
 /** @param {readonly string[]} names */
@@ -159,12 +153,12 @@ export async function runTypecheckParallel({ root, projects, env = process.env, 
   const runs = [];
   for (const { project, compiler, reason, args } of plans) {
     const result = await pending.get(project);
-    if (!result) break;                  // unreachable: a skipped project's failed dependency was reported first
+    if (!result) break;
     log(`typecheck ${project}: ${compiler} ${args.join(' ')}${reason === 'default' ? '' : ` (${reason})`}`);
     if (result.output) write(result.output);
     runs.push({ project, compiler, reason, status: result.status });
     if (result.status !== 0) {
-      await Promise.allSettled(pending.values());  // let the other compilers finish so none outlives the run
+      await Promise.allSettled(pending.values());
       return { status: result.status, runs };
     }
   }
@@ -173,7 +167,6 @@ export async function runTypecheckParallel({ root, projects, env = process.env, 
 
 /** @param {string} binary @param {readonly string[]} args @param {string} cwd */
 function defaultStart(binary, args, cwd) {
-  // The compiler formats like the serial run's inherited stdio: --pretty when our stdout is a terminal.
   const argv = process.stdout.isTTY ? [...args, '--pretty'] : [...args];
   return new Promise(done => {
     /** @type {Buffer[]} */

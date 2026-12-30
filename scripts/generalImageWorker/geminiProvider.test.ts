@@ -49,7 +49,6 @@ describe('Gemini planner transport', () => {
     expect(body.store).toBe(false); expect(body.serviceTier).toBe('standard');
     expect(body.tools).toBeUndefined(); expect(body.cachedContent).toBeUndefined(); expect(body.continuationToken).toBeUndefined();
     expect(body.generationConfig.maxOutputTokens).toBe(8192);
-    // No previews: task-stable metadata, per-turn metadata, then per-turn guidance (the shared cache-prefix order).
     expect(body.contents[0].parts).toHaveLength(3);
     expect(body.contents[0].parts.at(-1).text.startsWith('Additional guidance for this turn:')).toBe(true);
     expect(call?.[1]?.redirect).toBe('error');
@@ -93,7 +92,6 @@ describe('Gemini planner transport', () => {
     const { provider, fetcher } = backend(payload({ modelVersion: 'gemini-5-carbon' }));
     await provider.status(signal);
     const answer = fetcher.getMockImplementation()!;
-    // Both turns are counting tokens before either may go on, and the second goes on only after the first has its reply.
     const gates: (() => void)[] = [];
     fetcher.mockImplementation(async (url, init) => { if (String(url).endsWith(':countTokens')) await new Promise<void>(resolve => { gates.push(resolve); }); return answer(url, init); });
     const turns = [request, request].map(turn => provider.propose(turn, signal).catch((error: unknown) => error));
@@ -145,7 +143,6 @@ describe('Gemini planner transport', () => {
     expect(String(generation?.[0])).toBe('https://generativelanguage.googleapis.com/v1/models/gemini-4-carbon:generateContent');
     const schema = JSON.parse(String(generation?.[1]?.body)).generationConfig.responseFormat.text.schema;
     expect(JSON.parse(String(countCall?.[1]?.body)).generateContentRequest.generationConfig.responseFormat.text.schema).toEqual(schema);
-    // The live provider refused the bounded schema even though countTokens accepted it.
     expect(JSON.stringify(schema)).not.toMatch(/"minItems"|"maxItems"|"minimum"|"maximum"|"exclusiveMinimum"|"exclusiveMaximum"/);
     expect(result.proposal.kind).toBe('image-edit');
     expect(result.receipt).toMatchObject({ reservedMicros: 484_000, usage: { inputTokens: 10835, outputTokens: 189, estimatedCostMicros: 47120 } });
@@ -365,7 +362,6 @@ describe('closed Gemini representative selection', () => {
 
 describe('geminiProviderRouting', () => {
 const signal = new AbortController().signal;
-// Argon had a price until 2026-12-15; the usage shapes below were read while it ran.
 const NOVEMBER = Date.parse('2026-11-20T00:00:00Z');
 const models = ['gemini-3.8-flash', 'gemini-4-argon', 'gemini-4-carbon'].map(id => ({ name: `models/${id}`, inputTokenLimit: 1_048_576, outputTokenLimit: 32_768, supportedGenerationMethods: ['generateContent', 'countTokens'] }));
 

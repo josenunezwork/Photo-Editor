@@ -6,21 +6,13 @@ import { missing, verifyBatchArtifacts, type BatchArtifact, type BatchJournal, t
 import { nameOnDisk } from './nameOnDisk';
 import { directory } from './storage';
 
-/** Only these folders hold pictures for the person; previews belong to the reports. */
 const holdsPictures = (path: string) => path.startsWith(join('images', sep)) || path.startsWith(join('held', sep));
 
 const names = (folder: string) => readdir(folder).catch((error: unknown) => {
-  // A file can have taken the place of a folder of photos.
   if (!missing(error) && (error as NodeJS.ErrnoException).code !== 'ENOTDIR') throw error;
   return null;
 });
 
-/**
- * Sets aside the pictures of photos that are no longer in the photo folder (removed or renamed), which would else lie
- * among the finished ones without a word. The folder is asked, not the run: a run with --limit leaves photos out that are
- * still there. A file changed since the run made it is not ours to move and stays. Call it before the run answers its
- * first photo: the reports name what comes after. Returns how many.
- */
 export async function withdrawRemovedPhotos<T>(outDir: string, input: string, journal: BatchJournal<T>): Promise<number> {
   const photos = await names(input);
   if (!photos) return 0;
@@ -49,11 +41,6 @@ export async function withdrawRemovedPhotos<T>(outDir: string, input: string, jo
   return moved;
 }
 
-/**
- * Settles the pictures an earlier run in this folder made for a photo that was made again. A photo held now loses the one
- * in images/ (it moves to held/), and one that is no longer held loses its copy in held/ (it is set aside). Returns what stays in held/, for
- * the photo's journal row. Runs before that row is written: a run killed in between then makes the photo again.
- */
 export async function withdrawPictures(outDir: string, madeFor: MadeFor, earlier: readonly BatchArtifact[], current: readonly string[], held: boolean): Promise<BatchArtifact[]> {
   const stays: BatchArtifact[] = [];
   for (const picture of earlier) {

@@ -6,9 +6,6 @@ import { isEntryModule } from '../lib/isEntryModule';
 import { authorRunId, machineSpendLogPath } from '../spendTotal/read';
 import { recordAuthoringCall } from '../spendTotal/record';
 
-/** Run with vite-node --script; --admission, --out, --share-samples and --cap-micros name the reviewed grant.
- * CLI callers present the exact sample-only sharing file; whole-set folders and original paths are never accepted.
- * The default transport is OpenAI. Another recipient needs an injected transport for exactly that recipient. */
 export async function runMethodAuthoringCli(args: readonly string[], environment: { OPENAI_API_KEY?: string }, author?: MethodAuthorTransport, spendLog: string | null = machineSpendLogPath()): Promise<void> {
   const value = (flag: string) => { const at = args.indexOf(flag); if (at < 0 || !args[at + 1]) throw new Error(`Required: ${flag}`); return args[at + 1]!; };
   const allowed = new Set(['--admission', '--out', '--cap-micros', '--share-samples', '--resume']);

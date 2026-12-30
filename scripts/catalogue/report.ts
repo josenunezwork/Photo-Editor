@@ -70,7 +70,6 @@ function methodFailureReasons(failures: readonly string[]): string[] {
   return failures.flatMap(failure => {
     const [head, ...detail] = failure.split(': ');
     if (head === 'supplied-matte') return detail.join(': ').split('; ');
-    // Capability diagnostics and decoder errors may include arbitrary human-readable text.
     if (failure.startsWith('capability-')) return [failure.split(':')[0]!];
     return head!.split('; ').map(token => token.split(':')[0]!);
   });
@@ -114,7 +113,6 @@ export function methodExceptionReport(methodDigest: string, rows: readonly Metho
       const reason = refusal === 'logo-kept-not-native' ? METHOD_LOGO_NOT_NATIVE_REASON
         : row.holdReason === LIFESTYLE_SOURCE_HOLD && STEPS_BY_REASON.get(refusal) !== 'engine-overlay-text'
           ? row.holdReason : refusal;
-      // Early refusals leave every required check unavailable. Show the refusal as the check in that case.
       exception = { ...failed, check: failed.value === null ? reason : failed.check, reason,
         failures: row.failures, recommendedNextStep: reason === LIFESTYLE_SOURCE_HOLD ? 'keep-lifestyle-source'
           : methodExceptionNextStep(reason, row.execution, target, adviceVersion) };
@@ -322,7 +320,6 @@ export function imageSummary(rows: ImageRow[], selected: number, reused: number)
 }
 
 export function summary(rows: ImageRow[], selected: number, skipped: number): string {
-  // Removed marks are a record of a clean, not a reason for review, so they are counted on their own.
   const removedMarks = rows.filter(row => row.exceptions.some(removedVendorMark)).length;
   const exceptions = rows.flatMap(row => row.exceptions.filter(entry => !removedVendorMark(entry)));
   const grouped = new Map<string, number>(), times = new Map<string, number>();

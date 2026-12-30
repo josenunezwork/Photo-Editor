@@ -1,4 +1,3 @@
-// One browser that walks: opens the app on a fresh project of three photos, plays steps, and looks after each one.
 import { execFile } from 'node:child_process';
 import { rm } from 'node:fs/promises';
 
@@ -17,7 +16,6 @@ export interface WalkSetting {
   readonly width: number;
   readonly height: number;
   readonly scheme: 'dark' | 'light';
-  /** Two photos of 24 MP and one small one, in place of three of 1.6 to 3 MP. */
   readonly big: boolean;
 }
 
@@ -31,20 +29,16 @@ export interface PlayedStep {
 
 export interface Broken {
   readonly fault: Fault;
-  /** How many of the played steps lead up to it. */
   readonly after: number;
 }
 
-/** A page that answers nothing at all is given up after this long. */
 const GIVE_UP_MS = 30_000;
 const UNDO_CHECK_MS = 40_000;
 const CHANGE_WITHIN_MS = 20_000;
-/** A check or a start does many things, each with a limit of its own; this one keeps a night from hanging on a page that answers none. */
 const GIVE_UP_CHECK_MS = 240_000;
 const SMALL = [[1600, 1200], [1200, 1600], [2400, 1350]] as const;
 const BIG = [[6000, 4000], [4000, 6000], [1600, 1200]] as const;
 
-/** Keeps the real clipboard out of it: the page gets one of its own. */
 function standInClipboard(): void {
   let items: unknown[] = [];
   let text = '';
@@ -60,15 +54,12 @@ function standInClipboard(): void {
   Document.prototype.execCommand = () => false;
 }
 
-/** Ends what is left of the browser on this profile; the folder's own random name is in no other program's command line. */
 async function endBrowserOn(profile: string): Promise<void> {
   const list = await new Promise<string>((resolve) => { execFile('pgrep', ['-f', `user-data-dir=${profile}`], (_, out) => resolve(out)); });
   for (const pid of list.split('\n').map(Number).filter((entry) => entry > 1 && entry !== process.pid)) {
     try {
       process.kill(pid, 'SIGKILL');
-    } catch {
-      // Gone by itself.
-    }
+    } catch {}
   }
 }
 
@@ -84,14 +75,11 @@ async function within<T>(work: Promise<T>, what: string, atMostMs = GIVE_UP_MS):
 export class Walker {
   readonly events: RunEvents = emptyRunEvents();
   readonly played: PlayedStep[] = [];
-  /** The last few looks at the window, oldest first. */
   readonly pictures: { readonly after: number; readonly jpeg: Buffer }[] = [];
-  /** The profile folder of the browser that is open: what a run that dies leaves behind. */
   get profileDir(): string | null {
     return this.browser?.profileDir ?? null;
   }
 
-  /** What a check could not do; not a fault. */
   readonly notes: string[] = [];
   private browser: DriveBrowser | null = null;
   private hand: Hand | null = null;
@@ -100,7 +88,6 @@ export class Walker {
   private photos: readonly { name: string; type: string; bytes: string }[] = [];
   private projectId = '';
   private gone = false;
-  /** Plays without the pictures that only a walk needs. */
   private quick = false;
 
   constructor(readonly setting: WalkSetting, private readonly log: (line: string) => void = () => undefined) {}
@@ -117,13 +104,12 @@ export class Walker {
     page.setDefaultTimeout(8000);
     page.on('crash', () => { this.gone = true; });
     page.on('close', () => { this.gone = true; });
-    // A link that opens a page of its own leaves the walk; the network guard has already kept it from loading.
     context.on('page', (other) => { if (other !== page) void other.close().catch(() => undefined); });
     await context.addInitScript(standInClipboard);
   }
 
   async close(): Promise<void> {
-    // A photo with unsaved work holds a closing page for ten seconds; leaving it first does not.
+    // Navigate to about:blank before closing: a photo with unsaved work holds a closing page for ten seconds otherwise.
     if (!this.gone) await this.hand?.page.goto('about:blank', { timeout: 5000 }).catch(() => undefined);
     if (this.browser) {
       const { profileDir } = this.browser;
@@ -135,12 +121,10 @@ export class Walker {
     this.hand = null;
   }
 
-  /** The app as a new person finds it, with a project of three photos open in three tabs. */
   async start(): Promise<void> {
     try {
       await within(this.arrange(), 'starting the app', GIVE_UP_CHECK_MS);
     } catch (error) {
-      // The next start takes a new browser.
       if (String(error).includes('no answer')) this.gone = true;
       throw error;
     }
@@ -170,7 +154,6 @@ export class Walker {
     this.last = await this.read();
   }
 
-  /** Waits for the app after a load and reads in the walk's own page module. */
   private async arrive(): Promise<void> {
     await this.page.waitForFunction(() => window.__gimpshopDriver !== undefined, null, { timeout: 90_000 });
     await this.page.evaluate(() => window.__gimpshopDriver!.ready!({ timeoutMs: 60_000 }));
@@ -178,7 +161,6 @@ export class Walker {
     await this.page.evaluate(`import('/scripts/drive/page/walkProbe.ts').then(() => undefined)`);
   }
 
-  /** Every photo of the project in a tab, `front` last so that it is the one on screen. */
   private async openPhotos(front: string | null): Promise<void> {
     await this.page.evaluate(async ({ projectId, front: last }) => {
       const all = window.__gimpshopWalk!.projectPhotos(projectId);
@@ -196,16 +178,11 @@ export class Walker {
     await within(this.page.evaluate((timeoutMs) => window.__gimpshopDriver!.idle!({ quietMs: 120, timeoutMs }).then(() => undefined, () => undefined), atMostMs), 'waiting for the page to settle');
   }
 
-  /**
-   * Plays one step and looks, unless `next` follows at once. Returns what broke; an empty list is a good step.
-   * It never throws for the app's own failures: a page that went away is one of the faults.
-   */
   async play(step: WalkStep, next: WalkStep | null): Promise<Broken[]> {
     const start = Date.now();
     let done: Performed = { step, skipped: null, first: null };
     let found: Fault[] = [];
     try {
-      // The last photo was closed, or a double click on a tile did not open it: a person opens a photo and goes on.
       const last = this.last!;
       if ((last.hub || last.photo === null) && step.hurry !== true) {
         await settleDialog(this.hand!, 0);
@@ -218,11 +195,9 @@ export class Walker {
       else if (step.do === 'checkSaved') found = await within(this.checkSaved(), 'comparing the saved photo', GIVE_UP_CHECK_MS);
       else done = await within(perform(this.hand!, step), `the step ${step.do}`);
       if (done.ignored !== undefined) found.push({ kind: 'ignored', message: done.ignored, place: step.do });
-      // What a check or an ignored click shows is gone once the walk looks and goes on.
       if (found.length > 0) await this.keepPicture();
       if (next?.hurry !== true) found.push(...await within(this.look(done.step), 'looking at the photo', 90_000));
     } catch (error) {
-      // The walk's own mistake, never a finding.
       if (/__gimpshopWalk[.\w]* is not|SyntaxError|ReferenceError/u.test(String(error))) throw error;
       const words = error instanceof Error ? error.message.split('\n')[0]! : String(error);
       if (this.gone || /crashed|has been closed|Target closed/iu.test(words)) found.push({ kind: 'crashed', message: 'The page went away', place: step.do });
@@ -260,7 +235,6 @@ export class Walker {
     if (this.pictures.length > 4) this.pictures.shift();
   }
 
-  /** An empty picture is a fault only when the document says that nothing changed. */
   private async lookAtPhoto(now: WalkReading): Promise<Fault[]> {
     const { state } = now.photo!;
     const draw = () => this.page.evaluate(() => window.__gimpshopWalk!.picture('now'));
@@ -278,7 +252,6 @@ export class Walker {
     return [];
   }
 
-  /** The photo's place in the window is one flat colour or a plain pattern: such a picture packs to almost nothing. */
   private async windowIsFlat(): Promise<boolean> {
     const stage = await this.page.evaluate(() => window.__gimpshopWalk!.stage());
     if (!stage?.whole || stage.width * stage.height < 20_000) return false;
@@ -287,7 +260,6 @@ export class Walker {
     return png !== null && png.length < width * height / 100;
   }
 
-  /** Nothing open, nothing half done, the keyboard on the photo; otherwise what is in the way. */
   private async calm(): Promise<string | null> {
     await settleDialog(this.hand!, 0);
     if (!await returnToPhoto(this.hand!)) return 'no photo was on screen';
@@ -299,7 +271,6 @@ export class Walker {
     return open === null ? null : `“${open}” stayed open`;
   }
 
-  /** A change of photo or a save still under way is waited for, as a person does; one that never ends is a fault. */
   private async stillChanging(): Promise<Fault[] | null> {
     const deadline = Date.now() + CHANGE_WITHIN_MS;
     while ((await this.read()).busy) {
@@ -309,7 +280,6 @@ export class Walker {
     return null;
   }
 
-  /** Presses Undo or Redo and waits for History to move; the new number of steps to undo, or null when a second press did nothing either. */
   private async travel(way: 'undo' | 'redo', from: number): Promise<number | null> {
     for (let press = 1; press <= 2; press += 1) {
       await this.page.keyboard.press(way === 'undo' ? 'Meta+z' : 'Shift+Meta+z');
@@ -324,7 +294,6 @@ export class Walker {
     return null;
   }
 
-  /** What differs at this step of History, in words, once a slow redraw is ruled out; null when nothing does. */
   private async confirmDifference(at: number, top: number): Promise<string | null> {
     const { page } = this;
     const undone = `undo-${at.toString()}`;
@@ -341,7 +310,6 @@ export class Walker {
     if (await compare() === null) return null;
     await again('redo');
     if (await compare() === null) return null;
-    // The picture taken on the way back may be the early one: go one step on, come back by Undo and take it again.
     if (at < top && await this.travel('redo', at) !== null && await this.travel('undo', at + 1) !== null) await again(undone);
     return compare();
   }
@@ -354,7 +322,6 @@ export class Walker {
     const photo = (await this.read()).photo!;
     const found = await this.compareUndo();
     const now = (await this.read()).photo;
-    // A switch asked for just before can arrive late: two photos were compared, which says nothing about Undo.
     if (found.length > 0 && now?.id !== photo.id) return this.note('Undo was not checked: another photo came to the front meanwhile');
     return found;
   }
@@ -430,7 +397,6 @@ export class Walker {
       return await window.__gimpshopWalk!.steadyPicture('back') ? { found: window.__gimpshopWalk!.difference('saved', 'back', 12) } : null;
     }, kept);
     if (difference === null) return this.note('The saved picture was not compared: the opened photo could not be drawn');
-    // A project keeps 8 bits a channel, so a strong adjustment may turn a few pixels; a changed picture is more than that.
     if (difference.found !== null && difference.found.share < 0.002) return [];
     return [{ kind: 'saved', message: difference.found === null ? 'The photo came back in another shape' : `${(difference.found.share * 100).toFixed(1)}% of the picture came back different, by up to ${difference.found.largest.toString()} of 255`, place: 'picture' }];
   }
@@ -456,7 +422,6 @@ export class Walker {
     }
   }
 
-  /** No use going on: the editor stopped or the page is gone. */
   get isOver(): boolean {
     return this.gone || this.last === null || this.last.stopped !== null;
   }

@@ -20,9 +20,7 @@ const raster = (tone: Tone, seed: number) => {
 };
 const plane = (test: (x: number, y: number) => boolean) => Uint8Array.from({ length: N }, (_, i) => test(i % W, Math.floor(i / W)) ? 255 : 0);
 const plain = () => 170;
-/** Board texture: sharp lines a shadow runs across. */
 const boards = (x: number, y: number) => 150 + (Math.floor(y / 9) % 2 ? 14 : 0) + (x % 37 < 2 ? -26 : 0);
-/** Shadow light kept (1 = none) falling from the target to the right, fading out 45 px past the zone. */
 const shadow = (x: number, y: number) => y < 85 || y > 135 || x < CORE.x + CORE.w ? 1
   : 1 - 0.35 * Math.max(0, 1 - (x - 170) / 65) * Math.min(1, (y - 84) / 12, (136 - y) / 12);
 
@@ -33,7 +31,6 @@ function run(options: { surface?: (x: number, y: number) => number; source?: Ton
   const protectedPixels = plane(options.protect ?? (() => false));
   const zone = plane((x, y) => inside(ZONE, x, y) && !options.protect?.(x, y)), core = plane((x, y) => inside(CORE, x, y));
   const roi = { x: 0, y: 0, width: W, height: H };
-  // The app's allowance at four times its reach, so this small scene measures the rule and not the limit.
   const follow = removalFollowPlane(zone, protectedPixels, roi).map((value, i) => value || (!zone[i] && !protectedPixels[i] ? 255 : 0));
   const followed = followLiftedShadow({ source, generated, zone, follow, protectedPixels, width: W, height: H });
   const mask = new Uint8Array(N * 4);
@@ -50,7 +47,6 @@ function run(options: { surface?: (x: number, y: number) => number; source?: Ton
   };
   return { source, generated, zone, follow, followed, count, compose, changed };
 }
-/** Mean remaining shadow just outside and just inside the zone's old edge at x = 190. */
 const meanTone = (pixels: Uint8Array, x0: number, x1: number) => {
   let sum = 0, n = 0;
   for (let y = 100; y < 120; y++) for (let x = x0; x < x1; x++) { sum += pixels[(y * W + x) * 4]!; n++; }
@@ -63,7 +59,6 @@ describe('a removal zone follows the shadow the reply lifted', () => {
     expect(scene.count((x, y) => shadow(x, y) < 0.93)).toBeGreaterThan(700);
     expect(scene.count((x, y) => shadow(x, y) === 1 && (y < 78 || y > 142 || x > 248)), 'clean surface is not followed').toBe(0);
     const clean = raster(surface, 2), cut = scene.compose(false), whole = scene.compose(true);
-    // Without following, the source's shadow survives outside the zone and the membrane drags it inward.
     expect(meanTone(clean, 190, 200) - meanTone(cut.pixels, 190, 200)).toBeGreaterThan(20);
     expect(meanTone(clean, 180, 190) - meanTone(cut.pixels, 180, 190)).toBeGreaterThan(8);
     expect(Math.abs(meanTone(clean, 190, 200) - meanTone(whole.pixels, 190, 200))).toBeLessThan(4);
@@ -78,7 +73,6 @@ describe('a removal zone follows the shadow the reply lifted', () => {
     expect(scene.count((x, y) => x < 205 && shadow(x, y) < 0.9)).toBeGreaterThan(300);
     expect(scene.count(product)).toBe(0);
     expect(scene.changed(scene.compose(true).pixels, product)).toBe(0);
-    // An allowance that covers the product by mistake changes nothing: protection wins.
     const wide = followLiftedShadow({ source: scene.source, generated: scene.generated, zone: scene.zone,
       follow: new Uint8Array(N).fill(255), protectedPixels: plane(product), width: W, height: H });
     expect(wide.followed!.some((value, i) => value && product(i % W, Math.floor(i / W)))).toBe(false);
@@ -86,7 +80,6 @@ describe('a removal zone follows the shadow the reply lifted', () => {
 });
 
 describe('a reply whose colours drifted', () => {
-  // A reply comes back a few levels off, unevenly and by channel. The decision must not depend on it, either way.
   const DRIFTS = [[0, 0, 0], [-0.5, -1.5, -3], [3, 1, -2], [-3, -3, -3], [2.5, 3, 3]] as const;
   const wood = (x: number, y: number) => 150 + 12 * Math.sin(y / 1.6 + Math.sin(x / 19)) + (y % 23 < 2 ? -20 : 0);
   const blade = (x: number, y: number) => x >= 170 && x < 236 && Math.abs(y - 110) < 26;
@@ -127,7 +120,6 @@ describe('no small thing is lost to following', () => {
 });
 
 describe('a composed reply whose colours drifted', () => {
-  // The composition takes the drift out inside its checked area before the follower runs, and nowhere else.
   it.each([-7, -5, 5, 7])('follows no clean ground at %d', by => {
     const clean = run({ source: (x, y) => inside(CORE, x, y) ? 235 : 170, reply: () => 170 + by });
     expect((clean.compose(true).measurements as Record<string, number>).followedShadowPixels).toBe(0);
@@ -145,7 +137,6 @@ describe('a composed reply whose colours drifted', () => {
     expect(followed(0)).toBeGreaterThan(700);
   }, 180_000);
 
-  // The composition leaves the drift in on a person, also inside its checked area: that drift is not a lifted shadow.
   it.each([5, 6, 7, -6].flatMap(by => [[by, 1], [by, 4]] as const))('writes nothing on a person beside the shadow at %d, %d bytes a pixel', (by, stride) => {
     const on = (x: number, y: number) => x >= 190 && x < 198 && y >= 75 && y < 145, person = plane(on);
     const scene = run({ source: (x, y) => inside(CORE, x, y) ? 235 : 170 * (x < 190 ? shadow(x, y) : 1), reply: () => 170 + by });

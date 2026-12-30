@@ -1,12 +1,4 @@
 // @ts-check
-// The dependency audit CI gates on. Every installed package counts, dev tooling included: the deploy job
-// installs the whole tree and builds the shipped bundle with it while holding production credentials.
-// A high or critical advisory fails the gate unless its GHSA id is in EXCUSED with the reason it cannot be fixed
-// yet. The list only shrinks: an excused advisory the audit no longer reports also fails, so the excuse is removed
-// the day the fix lands.
-//
-// Usage: node scripts/ci-audit-gate.mjs            (runs `npm audit --json`)
-//        node scripts/ci-audit-gate.mjs report.json (reads a saved report)
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -17,8 +9,6 @@ import { fileURLToPath } from 'node:url';
  * @type {Readonly<Record<string, string>>}
  */
 export const EXCUSED = Object.freeze({
-  // tinypool runs only inside the test runner (never in the build or the shipped bundle); both fixes need vitest 5,
-  // a breaking major. vitest itself is flagged only through tinypool.
   'GHSA-5gmw-xhrv-c9v3': 'tinypool prototype pollution via worker options; fixed only by the vitest 5 major',
   'GHSA-85c8-ppgw-ccpr': 'tinypool prototype pollution via run() options; fixed only by the vitest 5 major',
 });

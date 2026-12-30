@@ -1,5 +1,3 @@
-// The plain answer marketplace:batch gives for each photo, and the two cases it holds: a photo it could not cut out
-// (which used to come back whole, as a picture in a white border) and a cutout that damaged the product.
 import type { MarketplaceReportImage, SegmentationRoute } from '@/lib/marketplace';
 
 import type { DamageRaster, PhotoDamage, PhotoVerdict } from '../catalogue/photoDamage';
@@ -10,10 +8,8 @@ export const HOLD_CHECK_REVISION = 'marketplace-holds-v2';
 export interface PhotoHold { readonly reason: string; readonly damage: readonly (PhotoDamage & { readonly profileId: string })[] }
 export type AnsweredImage = MarketplaceReportImage & { readonly verdict?: PhotoVerdict; readonly reason?: string | null; readonly note?: string; readonly damage?: PhotoHold['damage'] };
 
-/** A picture with this much of its border off white, or two whole sides, shows as a frame on a white canvas. */
 const FRAME_LIMITS = { borderShare: 0.5, wholeSides: 2 };
 
-/** The product was not separated and the photo's own backdrop is not white: placing it would frame the whole picture. */
 export function wouldFramePhoto(route: SegmentationRoute, { width, height, rgba }: DamageRaster): boolean {
   if (route !== 'source-retained') return false;
   const band = Math.max(1, Math.round(Math.min(width, height) * 0.01));
@@ -31,11 +27,6 @@ export function wouldFramePhoto(route: SegmentationRoute, { width, height, rgba 
     || colored.filter((count, at) => count > side[at]! / 2).length >= FRAME_LIMITS.wholeSides;
 }
 
-/**
- * The checker's rules decide between pass and look; only an error, a missing picture or a hold keeps the photo back. A small
- * photo made larger, within what the checker warns about, is what the caller asked for with that canvas: it is noted, and does
- * not by itself send a clean cutout to a person. `--no-upscale` keeps its size.
- */
 export function answerPhoto(image: MarketplaceReportImage, hold: PhotoHold | undefined): { verdict: PhotoVerdict; reason: string | null; note?: string; damage?: PhotoHold['damage'] } {
   if (image.error !== null) return { verdict: 'held', reason: image.error };
   if (hold) return { verdict: 'held', reason: hold.reason, ...(hold.damage.length ? { damage: hold.damage } : {}) };

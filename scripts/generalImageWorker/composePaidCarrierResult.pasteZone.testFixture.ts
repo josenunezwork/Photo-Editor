@@ -11,19 +11,12 @@ import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { createGeminiFullFrameImageService } from './geminiImageService';
 import { createOpenAIImageService } from './openAIImageService';
 
-// A removal may be written over a wider area than the mask it was sent with (ADR 0228). That area is for the worker
-// alone: were it to reach the crop, the mask, the image size or the quote, more of the photo would leave the device and
-// more money would be held than the person agreed to.
 const CAP = 500_000;
 export interface Box { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
 export const inside = (box: Box, x: number, y: number) => x >= box.x && x < box.x + box.w && y >= box.y && y < box.y + box.h;
-/** A red mark and the green-tinted shadow on its right; the sent mask stops inside the shadow, as a search box does. */
 export const MARK: Box = { x: 640, y: 460, w: 90, h: 50 }, SHADOW_FROM = 680, SENT: Box = { x: 630, y: 450, w: 84, h: 70 }, WIDE: Box = { x: 630, y: 450, w: 112, h: 70 };
-/** A strip of the sent mask the paste-back must leave alone (a part the target leaves out). */
 export const HELD: Box = { x: 640, y: 460, w: 10, h: 50 };
-/** A grey cast shadow below the mark, past every zone, and how far the worker may follow it. */
 export const CAST: Box = { x: 655, y: 505, w: 36, h: 30 }, SHADE = 0.42, REACH: Box = { x: 560, y: 380, w: 250, h: 210 };
-/** The reply: what was sent, with every mark and shadow pixel filled from a clean one on its left, past the edge the resize mixed, and the cast shadow lit again. */
 async function answer(png: Buffer): Promise<string> {
   const base = await decodePngPixels(png);
   const EDGE = 8;
@@ -38,7 +31,6 @@ async function answer(png: Buffer): Promise<string> {
   return Buffer.from(encodeRgba8Png(base)).toString('base64');
 }
 interface Call { readonly sent: string; readonly result: GeneralImageServiceResult }
-/** A photo of this size; the mark, its boxes and the crop are the same at every size. */
 export function scene(width: number, height: number) {
   const plane = (paint: (x: number, y: number) => readonly [number, number, number, number]) => {
     const rgba = new Uint8Array(width * height * 4);

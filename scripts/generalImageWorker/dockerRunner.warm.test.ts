@@ -41,7 +41,6 @@ describe('layer-source CPU share', () => {
           : command.startsWith('image inspect ') ? 'sha256:' + 'a'.repeat(64) : '';
         if (command.startsWith('create ')) creates.push([...args]);
         child.stdout.emit('data', Buffer.from(reply));
-        // Creation fails with an explicit CLI error, so the arguments are recorded and nothing runs.
         child.emit('close', command.startsWith('create ') ? 1 : 0);
       });
       return child;
@@ -63,7 +62,6 @@ describe('layer-source CPU share', () => {
   });
 });
 
-// Real Docker: the warm pool's isolation claims only mean something against the real bootstrap.
 const socket = process.env.GIMPSHOP_DOCKER_SOCKET ?? join(homedir(), '.colima/gimpshop-image-agent/docker.sock');
 const image = process.env.GIMPSHOP_WARM_TEST_IMAGE ?? 'gimpshop/general-image-worker:experimental-toolkit-v4-lama';
 const docker = (args: readonly string[]) => new Promise<string>((resolve, reject) => {

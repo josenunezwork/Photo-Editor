@@ -1,8 +1,6 @@
-// Ask, on this device: one click marks the shoe, one sentence gives it a new colour.
 import type { Clip, Still, Take } from './types';
 
 const SHOE = [0.5, 0.5] as const;
-/** On the empty canvas under the photo, where the pointer outlines nothing. */
 const REST = { x: 640, y: 700 };
 
 export const takes: Record<string, Take> = {
@@ -12,7 +10,6 @@ export const takes: Record<string, Take> = {
     prepare: async (s) => {
       await s.openPhoto('coral-shoe', { ask: 'open', workspace: 'simple' });
       await s.idle();
-      // Ask has looked for the things in the photo: from now on a click marks the shoe at once.
       await s.page.locator('[data-ask-area-things="true"]').waitFor({ timeout: 60_000 });
       await s.pause(1500);
       await s.hover(REST, 0);
@@ -59,7 +56,6 @@ export const takes: Record<string, Take> = {
 
 export const stills: Record<string, Still> = {};
 
-/** The photo with a thin margin, and the words beside the shoe. */
 const PHOTO = { x: 56, y: 192, width: 800 };
 const WORDS = { x: 380, y: 234, width: 860 };
 

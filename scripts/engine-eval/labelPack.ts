@@ -105,7 +105,6 @@ export function selectLabelPack(
       count--;
     }
   };
-  // Reserve each group a share before filling space left by scarce disagreements.
   for (const stratum of STRATA) take(stratum, Math.floor(size / STRATA.length));
   while (chosen.length < size) {
     const before = chosen.length;

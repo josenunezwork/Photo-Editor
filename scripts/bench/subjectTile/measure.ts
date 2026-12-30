@@ -1,14 +1,4 @@
-// Hand-run subject-stage memory at full source size, whole-frame against a banded prototype (in no gate).
-// Usage: npx vite-node scripts/bench/subjectTile/measure.ts [--width 4000 --height 3000] [--runs 3] [--band 64]
-//   [--out .tmp/w-memsharespike]
-// The subject stage works on two grids. The classical routes and the object model's assessment run on the working
-// grid (`localMethodWorkingSource`, longest edge 768) and IS-Net on its fixed 1024x1024 input, so no plane there grows
-// with the photo. Only the full-size planes do: the classical matte upsampled to the source (deriveClassicalSubject's
-// `full`) and, on the object-model route, `keep`, `soft` and their minimum `alpha` (localObjectSubject.ts). The matte
-// itself is the stage's output, so banding can only remove the two transient full-size planes (`keep`, `soft`).
-// Each arm runs on a seeded synthetic scene (no photographs) after a full collection; arrayBuffers is read right
-// after the arm with its garbage still uncollected (the arm's high-water mark), and the banded output is compared
-// byte for byte with the whole-frame one. Numbers go to <out>/subjectTile.json.
+// Usage: npx vite-node scripts/bench/subjectTile/measure.ts [--width 4000 --height 3000] [--runs 3] [--band 64] [--out <dir>]
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -40,17 +30,11 @@ export function parseSubjectTileArgs(argv: readonly string[]): SubjectTileArgs {
   };
 }
 
-/** Bytes of the full-size planes each arm holds at once: whole-frame keep + soft + alpha, banded alpha + two band rows. */
 export function fullSizePlaneBytes(width: number, height: number, band: number): { readonly wholeFrame: number; readonly banded: number; readonly saved: number } {
   const plane = width * height, rows = 2 * Math.min(band, height) * width;
   return { wholeFrame: 3 * plane, banded: plane + rows, saved: 3 * plane - (plane + rows) };
 }
 
-/**
- * The object-model route's full-size matte, `min(upsample(mask), upsample(probability))`, computed band by band
- * into one output plane. Each band upsamples only its own rows (bilinear rows are independent), so the result is
- * byte-identical to the whole-frame computation. Prototype only: product code never imports this file.
- */
 export function bandedMinUpsample(mask: Uint8Array, mw: number, mh: number, probability: Uint8Array, pw: number, ph: number,
   width: number, height: number, band: number): Uint8Array {
   const out = new Uint8Array(width * height);
@@ -89,7 +73,6 @@ export function bandedMinUpsample(mask: Uint8Array, mw: number, mh: number, prob
   return out;
 }
 
-/** The whole-frame computation exactly as `resolveLocalObjectSubject` does it. */
 export function wholeFrameMinUpsample(mask: Uint8Array, mw: number, mh: number, probability: Uint8Array, pw: number, ph: number, width: number, height: number): Uint8Array {
   const keep = upsampleAlpha8Bilinear(mask, mw, mh, width, height);
   const soft = upsampleAlpha8Bilinear(probability, pw, ph, width, height);
@@ -98,7 +81,6 @@ export function wholeFrameMinUpsample(mask: Uint8Array, mw: number, mh: number, 
   return alpha;
 }
 
-/** A soft disc (the model's probability) and a hard, slightly smaller disc (the consolidated mask), seeded noise on both. */
 export function syntheticMattes(seed: number, mw: number, mh: number, pw: number, ph: number): { mask: Uint8Array; probability: Uint8Array } {
   let s = seed >>> 0 || 1;
   const rnd = () => (s = (Math.imul(s, 1103515245) + 12345) >>> 0) / 2 ** 32;
@@ -113,7 +95,6 @@ export function syntheticMattes(seed: number, mw: number, mh: number, pw: number
   return { mask: disc(mw, mh, false), probability: disc(pw, ph, true) };
 }
 
-/** `localMethodWorkingGeometry` (methodLocalSubject.ts, not exported): longest edge 768. */
 export function workingGeometry(width: number, height: number, maxEdge = 768): { width: number; height: number } {
   const scale = Math.min(1, maxEdge / Math.max(width, height));
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
@@ -131,7 +112,6 @@ async function arms(args: SubjectTileArgs): Promise<unknown> {
   const { width, height } = args;
   const working = workingGeometry(width, height);
   const { mask, probability } = syntheticMattes(11, working.width, working.height, 1024, 1024);
-  // A plain-backdrop product scene so the classical route answers and upsamples its matte to full size.
   const rgba = new Uint8Array(width * height * 4).fill(255);
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     if (Math.hypot(x - width / 2, y - height * 0.52) < Math.min(width, height) * 0.3) { const i = (y * width + x) * 4; rgba[i] = 160; rgba[i + 1] = 90; rgba[i + 2] = 40; }

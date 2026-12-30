@@ -28,25 +28,18 @@ import { atomic, directory, message } from './storage';
  */
 interface Outline { readonly width: number; readonly height: number; readonly alpha: Uint8Array; readonly places: readonly ShownBox[] }
 
-/** Air round the place in the piece that is searched for a person, as a share of its longer side. */
 const AIR = 0.08;
 
-/** Held for its outline, or as a room, and nothing else. */
 export const firstOutlineAnswers = (row: MethodRunRow): boolean => row.status === 'needs-check' && row.sourceSha256 !== null && !row.outputs.length
   && isMethodOutlineFailure(row.failures.filter(failure => !failure.startsWith('room-scene:')));
 
-/** The photo cuts it off, so no picture of it can show the whole product: in a room it is a strip of what fills the wall. */
 const runsOutOfPhoto = (alpha: Uint8Array, { width, height }: { readonly width: number; readonly height: number }): boolean =>
   alpha.some((v, i) => v >= 128 && (i < width || i >= width * (height - 1) || i % width === 0 || i % width === width - 1));
 
-/** Tries every photo once. Never throws: what goes wrong is told in the summary, and each photo keeps what it had. */
 export async function runFirstOutlines(options: {
   readonly input: string; readonly out: string; readonly look: unknown; readonly rows: readonly ReleaseMethodRow[];
-  /** Every photo of the folder: what shared logos and captions are learned from. */
   readonly everySource: readonly string[];
-  /** Everything that decides a picture. Without the version of the code in it nothing of an earlier run is used again. */
   readonly engine: string | undefined; readonly binding: unknown;
-  /** Photos the device is sure show no person, in the photo or in the piece of it (a file) that is about to be cut out. */
   readonly withoutPerson: (photos: readonly { readonly source: string; readonly piece: string }[]) => Promise<ReadonlySet<string>>;
   readonly method: (part: Pick<MethodRunOptions, 'out' | 'draftsOnly' | 'execute' | 'witnessSources' | 'keepCaptions' | 'brandMarks'> & { sources: string[] }) => Promise<readonly MethodRunRow[]>;
   readonly find?: FindObject; readonly log?: (line: string) => void;
@@ -66,7 +59,6 @@ export async function runFirstOutlines(options: {
     for (const path of [join(out, FIRST_OUTLINE_FOLDER), join(out, place), pieces, saved]) await directory(path);
     const background = lookBackground(options.look), boxes = new Map<string, ShownBox>();
     let failures = 0;
-    /** One photo after the other; two failures in a row are the finder's and not the photos'. */
     const each = async (photos: readonly ReleaseMethodRow[], work: (sha: string, copy: () => Promise<Copy | null>) => Promise<void>) => {
       for (const [i, row] of photos.entries()) {
         try { await work(row.sourceSha256!, async () => openCopy(await batchRead(join(input, row.source)), row.sourceSha256!, getDecoder)); failures = 0; }
@@ -90,7 +82,6 @@ export async function runFirstOutlines(options: {
       await atomic(pieces, sha + '.json', { box: box ?? null });
     });
     const placed = rows.filter(row => boxes.has(row.sourceSha256!));
-    // Somebody small in a wide scene escapes the check of the whole photo and fills this piece of it.
     const clear = placed.length ? await options.withoutPerson(placed.map(row => ({ source: row.source, piece: join(pieces, row.sourceSha256! + '.png') }))) : new Set<string>();
     const trying = placed.filter(({ source }) => clear.has(source));
     asked = trying.length;
@@ -133,7 +124,6 @@ async function openCopy(bytes: Uint8Array, sha256: string, getDecoder: () => Ret
   return { full: decoded.source, small: { width, height, rgba } };
 }
 
-/** Undefined where this photo was not looked at before, null where nothing was found in it. */
 async function readPlace(folder: string, sha: string): Promise<ShownBox | null | undefined> {
   try {
     const { box } = JSON.parse(await readFile(join(folder, sha + '.json'), 'utf8')) as { box: ShownBox | null };
@@ -142,7 +132,6 @@ async function readPlace(folder: string, sha: string): Promise<ShownBox | null |
   } catch { return undefined; }
 }
 
-/** Undefined where this photo was not tried before, null where nothing was found in it. */
 async function readOutline(folder: string, sha: string): Promise<Outline | null | undefined> {
   try {
     const value = JSON.parse(await readFile(join(folder, sha + '.json'), 'utf8')) as unknown;

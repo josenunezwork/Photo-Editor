@@ -1,12 +1,5 @@
 #!/usr/bin/env node
 // @ts-check
-// Says, without a build, which import pulls later code into start-up or makes two chunks load each other.
-//   node scripts/gate/boundary.mjs [base] [commit]     base defaults to origin/main; commit to the files on disk
-//
-// The build puts each pinned file (`manualChunkForPinnedSource` in vite.config.ts) in its chunk and places the rest by
-// who can reach them. This repeats that placement from the static imports alone, for the branch and for the commit it
-// left the base at, and reports only what the branch added: two harmless loops the real build does not have are on every
-// tree. It models the standalone build and only our own files, and it counts no compressed bytes: the bundle budget does.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -24,12 +17,9 @@ import { transform, build } from 'esbuild';
  * @typedef {{ tree: Tree, entry: string, modules: Map<string, Module>, chunkOf: Map<string, string>, pinned: Set<string>, onDemand: Set<string>, links: Map<string, Map<string, Import[]>>, start: Set<string> }} Layout
  */
 
-/** `import * as x`, or every name at once. */
 const ALL = '*';
-/** An import for its side effects. */
 const NOTHING = '!';
 const ENDINGS = ['', '.ts', '.tsx', '.mts', '.js', '.mjs', '.jsx', '.json', '/index.ts', '/index.tsx'];
-/** The product's build constants, so code the build drops brings no imports. */
 const DEFINE = {
   'import.meta.env.DEV': 'false',
   'import.meta.env.VITE_HOSTED_ACCESS_ENABLED': 'undefined',
@@ -105,7 +95,6 @@ async function parseText(file, text) {
   /** @type {Parsed} */
   const out = { named: [], stars: [], passes: new Map(), own: new Set(), later: [], bytes: text.length };
   if (!/\.[cm]?[jt]sx?$/.test(file)) return out;
-  // Drops types and dead branches, and prints every import and export in one shape.
   const { code } = await transform(text, { loader: file.endsWith('x') ? 'tsx' : 'ts', jsx: 'automatic', target: 'esnext', minify: true, define: DEFINE, logLevel: 'silent' });
   out.bytes = code.length;
   let rest = '', from = 0;
@@ -187,7 +176,6 @@ async function readModules(tree, entry) {
     }
     modules.set(file, { now, later: module.later.map(one => target(tree, file, one)).filter(to => to !== null && parsed.has(to)).map(String), bytes: module.bytes });
   }
-  // A file read only to pass a name on is not in the product.
   const used = new Set([entry]);
   for (const file of used) for (const to of [...modules.get(file)?.now.keys() ?? [], ...modules.get(file)?.later ?? []]) used.add(to);
   return new Map([...modules].filter(([file]) => used.has(file)));
@@ -266,7 +254,6 @@ function placeFiles(modules, entry, pin) {
     atom.files.push(file);
     atoms.set(by.join(), atom);
   }
-  // A bit per atom: what a root loads, and what is surely loaded before a lazy root is asked for.
   /** @type {bigint[]} */
   const loads = roots.map(() => 0n);
   /** @type {bigint[]} */
@@ -376,13 +363,11 @@ function loops({ links }) {
 
 /** @param {Layout} head @param {Layout} base @returns {string[]} */
 function loopProblems(head, base) {
-  // An unpinned chunk has no name of its own, so a loop is known by its pinned ones and how many chunks it has.
   const key = (/** @type {Layout} */ of, /** @type {string[]} */ loop) => `${loop.length} ${loop.filter(chunk => of.pinned.has(chunk)).sort().join()}`;
   const old = new Set(loops(base).map(loop => key(base, loop)));
   return loops(head).filter(loop => !old.has(key(head, loop))).map(loop => {
     const inside = new Set(loop);
     const edges = loop.flatMap(from => [...head.links.get(from) ?? []].filter(([to]) => inside.has(to)).map(([to, imports]) => ({ from, to, edge: blamed(base, imports) })));
-    // The shortest way round, through an import the branch added if there is one.
     const rounds = edges.map(first => {
       const steps = new Map([[first.to, [first]]]);
       for (const [at, way] of steps) for (const step of edges) if (step.from === at && !steps.has(step.to)) steps.set(step.to, [...way, step]);

@@ -1,4 +1,3 @@
-/** Offline pixel audit. Implement a NeighbourRung and run it with auditNeighbourRung. */
 import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 
 export type Grid = 'preview' | 'keep-2x' | 'keep-odd';
@@ -28,7 +27,6 @@ type PixelClass = 'protected' | 'excluded' | 'exterior' | 'alpha' | 'edited';
 
 export interface PixelAudit {
   readonly counts: Record<PixelClass, number>;
-  /** Half-open horizontal runs [y, startX, endX] in the observed output grid. */
   readonly pixels: Record<Exclude<PixelClass, 'edited'>, [number, number, number][]>;
 }
 

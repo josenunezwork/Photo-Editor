@@ -8,16 +8,6 @@ import { PNG } from 'pngjs';
 
 import { annotateVisionContext, installRunnerPageTrustGuard, launchRunnerBrowser, runAiTreatmentRunner, startViteOnPort } from './ai-treatment-run';
 
-/**
- * Pairs a runner exit code with the reason the runner itself recorded.
- *
- * `runCanary`/`runApprovedRollout` catch every failure, record it in the run's
- * `report.json` as `failure.message`, and return 1. Asserting the bare exit code
- * therefore reduces a browser timeout, a dead dev server and a genuine
- * regression to the same opaque "expected 1 to be 0". This carries the recorded
- * reason into the assertion so contention names itself, while the exit code
- * stays an asserted property in its own right.
- */
 function runnerOutcome(outputRoot: string, code: number): { code: number; failureMessage: string | null } {
   try {
     const runDirectory = join(outputRoot, readdirSync(outputRoot)[0]!);
@@ -25,8 +15,6 @@ function runnerOutcome(outputRoot: string, code: number): { code: number; failur
     const message = report.failure?.message;
     return { code, failureMessage: typeof message === 'string' ? message : null };
   } catch (error) {
-    // No report at all is itself the diagnosis: the runner failed before it
-    // could create a run directory.
     return { code, failureMessage: 'no report.json was written: ' + (error instanceof Error ? error.message : 'unknown') };
   }
 }
@@ -36,7 +24,6 @@ afterEach(() => {
   for (const directory of temporaryDirectories.splice(0)) rmSync(directory, { force: true, recursive: true });
 });
 
-/** Expands `#rgb` or `#rrggbb` into the three 8-bit channels a fixture needs. */
 function fixtureChannels(color: string): [number, number, number] {
   const hex = color.startsWith('#') ? color.slice(1) : color;
   const full = hex.length === 3 ? hex.replace(/./g, (digit) => digit + digit) : hex;
@@ -197,7 +184,6 @@ describe('AI treatment external runner guards', () => {
     const launched = await launchRunnerBrowser(appUrl, true);
     const newPage = vi.spyOn(launched.browser, 'newPage');
     try {
-      // The pinned page loads and stays trusted; nothing is intercepted.
       const page = await launched.browser.newPage();
       const route = vi.spyOn(page, 'route');
       const guard = await installRunnerPageTrustGuard(page, appUrl);
@@ -206,15 +192,12 @@ describe('AI treatment external runner guards', () => {
       expect(route).not.toHaveBeenCalled();
       expect(await page.title()).toBe('GIMPshop');
 
-      // An outside request (another loopback port, a non-loopback host, the same port under another
-      // host name) is refused by the egress sink.
       const outside = await page.evaluate(async (urls) => Promise.all(urls.map(async (url) => {
         try { await fetch(url); return 'reached'; } catch { return 'blocked'; }
       })), [otherUrl, 'http://192.0.2.1/', 'http://localhost:' + app.port.toString() + '/']);
       expect(outside).toEqual(['blocked', 'blocked', 'blocked']);
       guard.assertTrusted();
 
-      // A main-frame navigation away is dropped and recorded; the page is poisoned for good.
       const blocked = page.waitForEvent('requestfailed', (request) => request.isNavigationRequest() && request.url() === otherUrl);
       await page.evaluate((url) => { location.href = url; }, otherUrl);
       await blocked;
@@ -229,7 +212,6 @@ describe('AI treatment external runner guards', () => {
       await guard.dispose();
       await page.close();
 
-      // A same-origin navigation to another path is not dropped (it is the trusted app), but it still poisons.
       const samePage = await launched.browser.newPage();
       const sameGuard = await installRunnerPageTrustGuard(samePage, appUrl);
       await samePage.goto(appUrl);
@@ -244,7 +226,6 @@ describe('AI treatment external runner guards', () => {
       await launched.close();
     }
 
-    // The localhost app URL form is accepted: it loads, and the 127.0.0.1 spelling of the same port is refused.
     const localhostUrl = 'http://localhost:' + app.port.toString() + '/';
     const viaLocalhost = await launchRunnerBrowser(localhostUrl, true);
     try {

@@ -1,7 +1,3 @@
-/**
- * Orchestrator only. Run in the private qualification checkout against its single canonical pack.
- * The process emits only family aggregates. Git worktrees share one use ledger.
- */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, open, readFile, realpath } from 'node:fs/promises';
@@ -116,7 +112,6 @@ export async function qualifySealedFolder(folder: string, revision: string, base
   await mkdir(state, { recursive: true, mode: 0o700 });
   if (await realpath(state) !== state) throw new Error('Invalid qualification ledger.');
 
-  // Claim before opening the pack. Failure or interruption consumes the attempt.
   const log = await open(join(state, candidate + '.jsonl'), 'wx', 0o600);
   const record = async (status: string) => {
     await log.writeFile(JSON.stringify({ revision: candidate, main: base, time: new Date().toISOString(), status }) + '\n');

@@ -210,7 +210,6 @@ export async function trialEvidenceDigest(root: string, record: EvalTaskRunRecor
   return evalDigest(digests);
 }
 
-/** Preserve unfinished evidence before retrying, without disturbing the catalogue method or judge cache. */
 export async function archiveEvalTrial(root: string, key: string): Promise<void> {
   const runs = join(root, 'runs');
   const names = [key, `${key}.json`];

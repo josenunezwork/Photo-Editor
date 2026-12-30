@@ -43,8 +43,6 @@ describe('disk publication and independent receipts', () => {
       return JSON.stringify(manifest);
     };
     manifest.targets = [manifest.targets[0]!];
-    // Fill the compact input to within one byte per asset of the limit, so the saved (indented, absolute-path)
-    // form is over it whatever the temp folder's length is (short on Linux /tmp, long on macOS /private/var).
     const slack = LIMITS.manifestBytes - Buffer.byteLength(fill(3000));
     const input = fill(3000 + Math.floor(slack / 200));
     expect(Buffer.byteLength(input)).toBeLessThanOrEqual(LIMITS.manifestBytes);
