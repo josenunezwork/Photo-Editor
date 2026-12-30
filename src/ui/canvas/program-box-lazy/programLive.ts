@@ -31,7 +31,7 @@ export interface ProgramLive {
   /** The program came to its end; null when it broke off. */ ran(outcome: ProgramBoxOutcome | null): void;
   /** The box asked for this file, or this layer. */ reads(place: { readonly file: string } | { readonly layer: string }): void;
   /** The work begins again without files nobody can read. */ leavesOut(names: readonly string[]): void;
-  made(outcome: ProgramBoxOutcome): void;
+  /** `isElsewhere`: the canvas has another size now. The places count from its corner, not from the photo's: none is lit. */ made(outcome: ProgramBoxOutcome, isElsewhere?: boolean): void;
 }
 
 export function programLive(send: (event: AskLiveEvent) => void, { allFiles, files, who }: Readonly<{ /** Null: no model is asked. */ who: string | null; /** Null: the open photo. */ files: readonly string[] | null; /** Set when these are only the first three. */ allFiles: number | null }>): ProgramLive {
@@ -69,10 +69,10 @@ export function programLive(send: (event: AskLiveEvent) => void, { allFiles, fil
     ran(outcome) { last = outcome === null ? 'broke' : outcome.answer ? 'worked' : 'looked'; },
     reads(place) { send({ kind: 'touching', places: [place] }); },
     leavesOut(names) { send({ kind: 'went back', why: COPY.leavesOut(names.length) }); },
-    made({ results }) {
+    made({ results }, isElsewhere = false) {
       const comesFrom = sourcesOf(results.map(({ name }) => name), files ?? [], { anyKind: true });
       for (const one of results) {
-        if (one.kind === 'layer') { const box = paintedBox(one); send({ kind: 'made', name: one.name, ...(box ? { box } : {}) }); continue; }
+        if (one.kind === 'layer') { const box = isElsewhere ? null : paintedBox(one); send({ kind: 'made', name: one.name, ...(box ? { box } : {}) }); continue; }
         // A list, or a picture made of several, belongs to no single file: it stands under Results.
         const from = one.kind === 'move' ? one.from : one.kind === 'file' ? null : comesFrom(one.name);
         if (from) send({ kind: 'made', name: one.name, from, ...(one.kind === 'picture' ? { picture: () => bitmapOf(one) } : {}) });

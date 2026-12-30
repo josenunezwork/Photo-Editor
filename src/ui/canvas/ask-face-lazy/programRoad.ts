@@ -111,7 +111,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     last = one; hindered = null;
     one.draft?.show(true);
     if (isChanged()) { lose(); return; }
-    says?.made({ ...one.outcome, results: one.results });
+    says?.made({ ...one.outcome, results: one.results }, one.draft !== null && (one.draft.after.width !== one.draft.document.width || one.draft.after.height !== one.draft.document.height));
     if (one.isFirstThree && wish.files) { send({ kind: 'plans', plan: { words: note ?? threeWords(one), aboutUsd: 0, mostUsd: 0, gets: COPY.rest(wish.files.length - (one.over?.length ?? 0)), files: wish.files.length - (one.over?.length ?? 0) } }); return; }
     send({ kind: 'did', lines: [...(note ? [note] : []), ...one.lines, ...(hindered ? [hindered] : [])], doubts: one.doubts, keeps: fromWhich(one) });
     send({ kind: 'done', how: 'finished' });

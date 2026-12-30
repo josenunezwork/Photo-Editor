@@ -8,7 +8,7 @@ import type { Imagine } from '@/lib/automation/askRoad/contract';
 import { photos, run as runInKit } from '@/lib/automation/askRoad/kitRun.harness';
 import type { ProgramBoxJob } from '@/lib/automation/programBox/programBoxRun';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
-import { createBlankDocument } from '@/model/Document';
+import { createBlankDocument, type Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 
 const fake = vi.hoisted(() => ({ can: { ask: true, paint: true, say: '' }, says: [] as string[], sent: [] as string[], eyes: null as unknown, paint: null as unknown, open: null as unknown, drafts: [] as unknown[][], turns: [] as unknown[] }));
@@ -28,7 +28,7 @@ vi.mock('@/lib/automation/askRoad/imagine', () => ({ imagine: (async ({ photo, w
 }) satisfies Imagine }));
 vi.mock('@/lib/export/encoderWorker', () => ({ encodeInWorker: () => Promise.resolve({ arrayBuffer: () => Promise.resolve(new ArrayBuffer(4)) }) }));
 vi.mock('@/ui/canvas/program-box-lazy/programBoxResults', async original => ({ ...await original<object>(), readForProgram: ({ name }: File) => Promise.resolve(photos[name] ? { ...photos[name], data: new Uint8Array(photos[name].data) } : null) }));
-vi.mock('@/ui/canvas/program-box-lazy/programBoxDraft', async original => ({ ...await original<object>(), openProgramBoxDraft: (...all: unknown[]) => { fake.drafts.push(all); return Promise.resolve({ show: () => undefined, keep: () => null, drop: () => undefined }); } }));
+vi.mock('@/ui/canvas/program-box-lazy/programBoxDraft', async original => ({ ...await original<object>(), openProgramBoxDraft: (...all: unknown[]) => { fake.drafts.push(all); const document = all[1] as Document; return Promise.resolve({ document, after: { ...document, ...(all.at(-1) as { frame: { width: number; height: number } | null }).frame }, show: () => undefined, keep: () => null, drop: () => undefined }); } }));
 vi.mock('./photoPorts', async original => ({ ...await original<object>(), readOpenPhoto: () => Promise.resolve(fake.open) }));
 
 import { photoPage } from './photoRoad';
@@ -108,13 +108,14 @@ it('lays one picture made of the open photo over it, and sends nothing of anothe
   expect([fake.sent.length - asked, of('done').at(-1)!.words]).toEqual([0, 'The photo has changed. Ask again.']);
 });
 
-it.each([['its own size', HAND, null, false], ['another size', HAND.replace('savePicture(done', 'savePicture(resize(done, {width: 160, height: 120})'), { width: 160, height: 120 }, true]] as const)('a result in %s: the lit place is taken back only when the canvas is another one', async (_name, says, frame, isTakenBack) => {
+it.each([['its own size', HAND, null, false], ['another size', HAND.replace('savePicture(done', 'savePicture(resize(done, {width: 160, height: 120})'), { width: 160, height: 120 }, true]] as const)('a result in %s: a place is lit at the end only while the canvas is the same one', async (_name, says, frame, isTakenBack) => {
   fake.says = [says, says, says];
   await begun(null);
   await until('plans');
   work!.agree(0.5);
   await until('done');
-  expect([fake.drafts[0]!.at(-1), of('touching').some(({ places }) => places.length === 0)]).toEqual([expect.objectContaining({ frame }), isTakenBack]);
+  // What was made counts from the corner of the new canvas, and the light from the corner of the old one.
+  expect([fake.drafts[0]!.at(-1), of('touching').some(({ places }) => places.length === 0), of('made').some(({ box }) => box)]).toEqual([expect.objectContaining({ frame }), isTakenBack, !isTakenBack]);
 });
 
 it('goes the plain way without an engine, without the pictures, and with too many photos', async () => {
