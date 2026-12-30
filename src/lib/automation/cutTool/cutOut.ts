@@ -30,7 +30,7 @@ export interface CutAsk {
   readonly find: FindThing;
   /** SAM, where this computer has it: it is asked first. Without it all goes on as it did. */
   readonly sam?: SamFinder | null;
-  /** A small model that sees pictures, asked once at most, and only about a cut that is good but for places whose color is the ground's. Without it such a cut says `look`. */
+  /** A small model that sees pictures, asked only about a cut that nothing else speaks against: whether places that have the ground's color are holes, and whether it is whole and alone. It sees a small copy of the part of the photo. Without it a cut with such places says `look`. */
   readonly eye?: CutEye | null;
   /** A mask as large as the part it gets, or null when it cannot be had. Paid: only asked when each free cut is a `no`. Whoever looked at a `look` and saw that it is wrong gives this one as `find`. */
   readonly exact?: (part: Pixels, thing: string, signal: AbortSignal) => Promise<Uint8Array | null>;
@@ -93,7 +93,7 @@ export async function cutOut({ box, exact, eye, find, photo, sam, thing }: CutAs
 }
 export type Kept = Cut & { readonly ok: true };
 /** All that a cut is finished from; with `cover` the outline is known already, in the part `one` was found in. */
-export interface Finish { readonly photo: Pixels; readonly thing: string; readonly asked: Box; readonly one: Found; readonly agrees: number | null; readonly by: CutReport['by']; readonly cover?: Uint8Array; readonly unclear?: number; readonly seen?: string }
+export interface Finish { readonly photo: Pixels; readonly thing: string; readonly asked: Box; readonly one: Found; readonly agrees: number | null; readonly by: CutReport['by']; readonly cover?: Uint8Array; readonly unclear?: number }
 export type Finisher = (how: Finish) => Kept | null;
 /** Whether a cut has all of what another one has. */
 function holds(one: Kept, other: Kept): boolean {
@@ -168,7 +168,7 @@ function filledBy(one: Found, colors: Found): Found {
   return { ...one, cover: out, filled: all ? filled / all : 0 };
 }
 /** The outline on the photo's own edge, the old ground out of the rim, and the report. */
-export function finished({ agrees, asked, by, cover: known, one: { area, cover: rough, filled = 0, grid, isLeftOut = false, loose }, photo, seen: wrong, thing, unclear }: Finish): Kept | null {
+export function finished({ agrees, asked, by, cover: known, one: { area, cover: rough, filled = 0, grid, isLeftOut = false, loose }, photo, thing, unclear }: Finish): Kept | null {
   const part = cut(photo, area), size: Size = part, rgba = new Uint8Array(part.data.buffer), cover = known ?? outlineAtFullSize({ ...size, rgba }, rough, grid) ?? rough, box = boxOf(cover, size.width, 1);
   if (!box) return null;
   const clean: Pixels = { ...size, data: part.data.slice() };
@@ -177,7 +177,7 @@ export function finished({ agrees, asked, by, cover: known, one: { area, cover: 
   for (let p = 0; p < alpha.length; p += 1) pixels.data[p * 4 + 3] = Math.round(pixels.data[p * 4 + 3]! * alpha[p]! / 255);
   const full = new Uint8Array(photo.width * photo.height);
   for (let y = 0; y < size.height; y += 1) full.set(cover.subarray(y * size.width, (y + 1) * size.width), (y + area.top) * photo.width + area.left);
-  const { report, say, use } = readCut({ by, photo: part, cover, area, asked, thing, agrees, filled, isLeftOut, loose, unclear, wrong, ends: cutOff(full, photo), touches: SIDES.filter((side) => (side === 'left' ? area.left > 0 && box.left <= 1 : side === 'top' ? area.top > 0 && box.top <= 1 : side === 'right' ? area.right < photo.width && box.right >= size.width - 1 : area.bottom < photo.height && box.bottom >= size.height - 1)) });
+  const { report, say, use } = readCut({ by, photo: part, cover, area, asked, thing, agrees, filled, isLeftOut, loose, unclear, ends: cutOff(full, photo), touches: SIDES.filter((side) => (side === 'left' ? area.left > 0 && box.left <= 1 : side === 'top' ? area.top > 0 && box.top <= 1 : side === 'right' ? area.right < photo.width && box.right >= size.width - 1 : area.bottom < photo.height && box.bottom >= size.height - 1)) });
   const seen = partOf({ ...size, data: rgba }, { x: 0, y: 0, w: size.width, h: size.height }, Math.min(1, SEEN / Math.max(size.width, size.height)), Float32Array.from(cover, (value) => value / 255));
   return { ok: true, seen, thing, left: area.left + box.left, top: area.top + box.top, pixels, report, use, say };
 }
