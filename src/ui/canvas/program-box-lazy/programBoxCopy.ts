@@ -3,6 +3,7 @@ import type { ProgramBoxError } from '@/lib/automation/programBox/programBox';
 import { isList, isPicture, MOST_SEEN, namesOf, photoAlone } from '@/lib/automation/programBox/manyNames';
 import { turnsFor } from '@/lib/automation/program/programTask';
 import { isByKey } from '@/lib/automation/askWay/askByKey';
+import { KEY_GOES_ON, usedUpWords } from '@/lib/automation/askWay/usedUp';
 import type { ProgramWriter, WriterTrouble } from '@/lib/automation/program/writeProgram';
 import { gearOf } from '@/lib/automation/program/writerGears';
 
@@ -56,7 +57,7 @@ export function plainSay(say: string): string {
 }
 
 const WRITER_TROUBLES: Readonly<Record<WriterTrouble, string>> = {
-  'plan-used-up': 'Your Claude plan is used up for now. It starts again by itself. With an API key Ask can go on: add one under Power in Preferences.',
+  'plan-used-up': `${usedUpWords(null)} ${KEY_GOES_ON}`,
   consent: 'Nothing was sent. Press the button again.', 'too-long': 'This is too much to send at once. Choose fewer files or use fewer words.',
   timeout: 'No answer came in two minutes. Nothing has changed.', offline: 'The AI could not be reached. This Mac seems to have no internet connection right now. Nothing has changed. Connect it, then try again.',
   cancelled: 'Stopped.', 'no-program': 'No program came back. Say it in other words, then try again.', 'not-kept': PROGRAM_BOX_COPY.notMended, changed: PROGRAM_BOX_COPY.changed,

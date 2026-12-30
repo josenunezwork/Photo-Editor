@@ -11,6 +11,7 @@ import { programBoxPort } from '@/lib/automation/program/programBoxPort';
 import { firstThree, PROGRAMS_FOR_A_WISH, promptFor, WRITER_SYSTEM, type ProgramTask } from '@/lib/automation/program/programTask';
 import { isByKey, KEY_WRITER_ONCE, looksByKey } from '@/lib/automation/askWay/askByKey';
 import { ASK_WAY_COPY } from '@/lib/automation/askWay/askWay';
+import { usedUpWords } from '@/lib/automation/askWay/usedUp';
 import { askConnected, consentToWrite, priceOfPress, programWriters, purseOf, writeProgram, WriterError, type ProgramWriter, type WriterTrouble, type WrittenProgram } from '@/lib/automation/program/writeProgram';
 import { gearOf } from '@/lib/automation/program/writerGears';
 import { isList, namesOf, sourcesOf } from '@/lib/automation/programBox/manyNames';
@@ -40,7 +41,7 @@ import { picturesFor, projectOf, WentWhere } from './keepInProject';
 import type { PhotoDesk, PhotoEnd, PhotoWay } from './photoRoad';
 
 const COPY = {
-  onKey: 'Your Claude plan is used up for now. Use your API key this once?', onKeyGets: 'Claude gets the same as before.',
+  onKey: 'Use your API key this once?', onKeyGets: 'Claude gets the same as before.',
   layer: (name: string) => `the layer “${name}”`, /** `looks`: who looks at the result. */ short: (who: string, pictures: number, lists: number, looks: string | null, isOpen: boolean) => { const close = pictures > 0 ? `close views of your ${isOpen || pictures === 1 ? 'photo' : 'photos'} and of the result` : 'what was made of them'; return `${who} gets your words${lists > 1 ? ', your lists' : lists === 1 ? ', your list' : ''} and ${pictures > 1 ? 'small pictures' : pictures === 1 ? 'a small picture' : 'the names'}${looks === who ? `, then ${close}` : ''}.${looks === null || looks === who ? '' : ` ${looks} gets them, too, then ${close}.`}`; },
   originals: 'Your originals have not changed.', three: 'These three first. Do they look right?', threeNothing: 'Nothing had to be done with the first three. Go on with the others?', threeBeside: (count: number) => `The first three are not changed. ${count === 1 ? 'One new file was' : `${String(count)} new files were`} made beside them. Go on with the others?`, rest: (count: number, looker: string | null) => `The other ${countNoun(count, 'file')} ${count === 1 ? 'is' : 'are'} done the same way, on this Mac. No extra cost.${looker ? ` ${looker} does not look at ${count === 1 ? 'it' : 'them'} close up.` : ''}`,
   onlyThree: (looker: string, others: number) => `${looker} looked at the first three only. Nobody has looked at the other ${others === 1 ? 'one' : String(others)}. Please look before you save.`, unseen: 'Nobody has looked at these close up. Please look before you save.', someSeen: 'Most of these nobody has looked at close up. Please look before you save.', threeSeen: 'Of so many files that is done with the first three only. Please look at the others yourself before you save.',
@@ -367,17 +368,17 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
       show(one, null, false);
     } catch (error) {
       if (signal.aborted) return;
-      if (isWish && error instanceof WriterError && error.code === 'plan-used-up' && await takesTheKey(photos !== null, signal)) { if (!signal.aborted) { takesKey = true; void turn(over, isFirstThree, true, goesOn); } return; }
+      if (isWish && error instanceof WriterError && error.code === 'plan-used-up' && await takesTheKey(photos !== null, error.until, signal)) { if (!signal.aborted) { takesKey = true; void turn(over, isFirstThree, true, goesOn); } return; }
       if (signal.aborted) return;
       const code = error instanceof WriterError || error instanceof ProgramBoxError ? error.code : 'crashed';
       fail(over && was.record.unread.size === over.length ? PROGRAM_BOX_COPY.unreadable(over.length) : (OF_ITS_OWN.has(code) ? null : refusal()) ?? (code === 'changed' ? goneWords() : (error instanceof WriterError ? error.says : undefined) ?? TROUBLE[code]), mine, error);
     }
   };
   /** At the plan's limit, and only with a saved key: its price stands there, and nothing is paid without the press on it. */
-  const takesTheKey = async (hasTools: boolean, signal: AbortSignal): Promise<boolean> => {
+  const takesTheKey = async (hasTools: boolean, until: number | undefined, signal: AbortSignal): Promise<boolean> => {
     const state = await getPlatformHost().askWay?.state({}).catch(() => null), price = priceOfPress(KEY_WRITER_ONCE, hasTools ? 'always' : gearOf(KEY_WRITER_ONCE.id).look, seen?.hasEyes === true);
     if (!state?.ok || !state.value.hasKey || !price) return false;
-    return await pressed({ words: COPY.onKey, ...price, price: `${ASK_WAY_COPY.keyFirst(price)}.`, gets: COPY.onKeyGets }, signal) !== null;
+    return await pressed({ words: `${usedUpWords(until)} ${COPY.onKey}`, ...price, price: `${ASK_WAY_COPY.keyFirst(price)}.`, gets: COPY.onKeyGets }, signal) !== null;
   };
   /** Asked once in a turn. A look alone needs the engine, a cut the model; both are offered together. */
   const getReady = async (what: 'cut' | 'draw' | 'look', signal: AbortSignal): Promise<boolean> => {
