@@ -122,7 +122,6 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/programBox/fileNames.ts',
     'src/lib/automation/programBox/filesInHand.ts',
     'src/lib/automation/programBox/keptNames.ts',
-    'src/lib/automation/programBox/filesInHand.ts',
     'src/lib/automation/programBox/kit/folder.ts',
     'src/lib/automation/programBox/kit/outline.ts',
     'src/lib/automation/programBox/manyNames.ts',
