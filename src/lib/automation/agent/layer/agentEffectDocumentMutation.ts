@@ -5,17 +5,6 @@ import { createAdjustmentLayer, findLayerById } from '@/model/Layer';
 import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from '@/lib/automation/agent/agentDocumentGraph';
 import { agentEffectParamsForNodeV1, type AgentEffectDocumentBindingV1, type AgentManageEffectV1 } from '@/lib/automation/agent/agentEffect';
 
-/**
- * The store-free `manage-effect` after-shape, extracted verbatim from
- * `agentEffectExecution.ts` so the checked executor and the review-time canvas
- * preview derive the same `Document` from the same parsed proposal.
- *
- * This module owns no authority: it reads no store, mints no history, holds no
- * lock, and imports no executor. Its callers decide what to do with the shape
- * it returns — one publishes it under the exact command, the other renders it
- * as an uncommitted frame.
- */
-
 /** The closed rejection subset these mutation helpers can return. */
 export const AGENT_EFFECT_MUTATION_REJECTION_CODES = [
   'document-missing',

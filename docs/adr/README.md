@@ -548,3 +548,7 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2230 | [Ask: a wish of one step comes out right more often, by better tools](2230-ask-a-wish-of-one-step-comes-out-right-more-often-by-better.md) |
 | 2231 | [SAM goes first and gives way where it doubts itself most, and the measuring runners have it too](2231-sam-goes-first-and-gives-way-where-it-doubts-itself-most-and.md) |
 | 2232 | [Ask's pictures may go through the person's own Antigravity](2232-ask-s-pictures-may-go-through-the-person-s-own-antigravity.md) |
+| 2233 | [A chewed edge that every look passed is named by a measure](2233-a-chewed-edge-that-every-look-passed-is-named-by-a-measure.md) |
+| 2234 | [Ask takes a thing off its ground with the app's own fill, protects what stands beside it, and gives out no filling that shows](2234-ask-takes-a-thing-off-its-ground-with-the-app-s-own-fill.md) |
+| 2235 | [An outline that had to be drawn by hand is always named; the object finder behind Point is no second cutter](2235-an-outline-that-had-to-be-drawn-by-hand-is-always-named-the.md) |
+| 2236 | [Draft: A set finishes more photos by itself, in less memory](2236-draft-a-set-finishes-more-photos-by-itself-in-less-memory.md) |

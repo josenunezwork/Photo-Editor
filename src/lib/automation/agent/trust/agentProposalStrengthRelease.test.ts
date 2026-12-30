@@ -7,26 +7,11 @@ import {
 import { statedProposalFingerprint } from './agentProposalStrengthRelease.testFixtures';
 import { AGENT_RUN_PLAN_VERSION, type AgentRunPlanStateV1 } from '@/lib/automation/agent/run/agentRunPlan';
 import type { AgentPlanStepV1 } from '@/lib/automation/agent/agentRunProtocol';
-import type { AgentOutcomeExpectationV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import type { Document } from '@/model/Document';
 
-import {
-  AGENT_PROPOSAL_STRENGTH_DIRECTION_RANGE_BP_V1,
-  AGENT_PROPOSAL_STRENGTH_RELEASE_AUTHORITY_KINDS_V1,
-  AGENT_PROPOSAL_STRENGTH_RELEASE_FAMILIES_V1,
-  AGENT_PROPOSAL_STRENGTH_RELEASE_KIND_V1,
-  agentProposalStrengthReleaseAdmitsCallV1,
-  consumeAgentProposalStrengthReleaseV1,
-  isAgentProposalStrengthReleaseV1,
-  mintAgentProposalStrengthReleaseV1,
-  narrowAgentProposalStrengthExpectationV1,
-  revokeAgentProposalStrengthReleaseV1,
-  type AgentProposalStrengthReleaseConsumeRequestV1,
-  type AgentProposalStrengthReleaseMintRequestV1,
-  type AgentProposalStrengthReleaseV1,
-} from './agentProposalStrengthRelease';
+import { AGENT_PROPOSAL_STRENGTH_RELEASE_AUTHORITY_KINDS_V1, AGENT_PROPOSAL_STRENGTH_RELEASE_FAMILIES_V1, agentProposalStrengthReleaseAdmitsCallV1, consumeAgentProposalStrengthReleaseV1, mintAgentProposalStrengthReleaseV1, type AgentProposalStrengthReleaseConsumeRequestV1, type AgentProposalStrengthReleaseMintRequestV1, type AgentProposalStrengthReleaseV1 } from './agentProposalStrengthRelease';
 
 const RUN_ID = 'run-1';
 const ACTION_ID = 'action-1';
@@ -216,20 +201,6 @@ describe('agent proposal strength release — shape and Cut 1 boundary', () => {
       .resolves.toEqual({ ok: false, code: 'release-authority-invalid' });
   });
 
-  it('mints one opaque token that a copied literal can never impersonate', async () => {
-    const subject = await fixture();
-    const release = await mintOk(subject);
-    expect(release.kind).toBe(AGENT_PROPOSAL_STRENGTH_RELEASE_KIND_V1);
-    expect(release.strengthPermille).toBe(1_700);
-    expect(Object.isFrozen(release)).toBe(true);
-    expect(isAgentProposalStrengthReleaseV1(release)).toBe(true);
-    expect(isAgentProposalStrengthReleaseV1({ ...release })).toBe(false);
-    expect(isAgentProposalStrengthReleaseV1(null)).toBe(false);
-    // It is never serialized as authority: JSON of a token is inert data, and
-    // parsing that data back does not produce a token.
-    expect(isAgentProposalStrengthReleaseV1(JSON.parse(JSON.stringify(release)) as unknown)).toBe(false);
-  });
-
   it('refuses every malformed admission term with a closed code and mints nothing', async () => {
     const cases: ReadonlyArray<readonly [Partial<AgentProposalStrengthReleaseMintRequestV1>, string]> = [
       [{ source: 'gemini' }, 'release-source-not-keyless'],
@@ -321,15 +292,6 @@ describe('agent proposal strength release — shape and Cut 1 boundary', () => {
         cursorAfter: 1,
       },
     })).resolves.toEqual({ ok: false, code: 'release-plan-transition-invalid' });
-  });
-
-  it('revokes a live token without consuming it against an expectation', async () => {
-    const subject = await fixture();
-    const release = await mintOk(subject);
-    expect(revokeAgentProposalStrengthReleaseV1(release)).toBe(true);
-    expect(revokeAgentProposalStrengthReleaseV1(release)).toBe(false);
-    expect(consumeAgentProposalStrengthReleaseV1(consumeRequest(subject, release)))
-      .toEqual({ ok: false, code: 'release-already-consumed' });
   });
 });
 
@@ -550,44 +512,6 @@ describe('the goal proof is never widened by a variant choice', () => {
   });
 });
 
-describe('agent proposal strength expectation narrowing', () => {
-  const expectation: AgentOutcomeExpectationV1 = Object.freeze({
-    version: 'agent-outcome-expectation-v1',
-    scope: 'whole-image',
-    assertions: Object.freeze([
-      Object.freeze({ metric: 'luminance-p50', comparator: 'increase', rangeBp: [100, 300] as const }),
-      Object.freeze({ metric: 'contrast-p01-to-p99', comparator: 'decrease', rangeBp: [50, 80] as const }),
-      Object.freeze({ metric: 'channel-mean-red', comparator: 'unchanged', rangeBp: [0, 10] as const }),
-      Object.freeze({ metric: 'diff-changed-pixel-coverage', comparator: 'within', rangeBp: [0, 500] as const }),
-    ]),
-  }) as AgentOutcomeExpectationV1;
-
-  it('keeps only inspection increase/decrease directions, widened to the direction-only band', () => {
-    const narrowed = narrowAgentProposalStrengthExpectationV1(expectation, 1_700);
-    expect(narrowed?.assertions).toEqual([
-      { metric: 'luminance-p50', comparator: 'increase', rangeBp: [1, 10_000] },
-      { metric: 'contrast-p01-to-p99', comparator: 'decrease', rangeBp: [1, 10_000] },
-    ]);
-    expect(AGENT_PROPOSAL_STRENGTH_DIRECTION_RANGE_BP_V1).toEqual([1, 10_000]);
-  });
-
-  it('drops every assertion at the registry-neutral endpoint and for an absent expectation', () => {
-    // Registry-neutral may move the current document in either direction, so
-    // no direction survives.
-    expect(narrowAgentProposalStrengthExpectationV1(expectation, 0)).toBeNull();
-    expect(narrowAgentProposalStrengthExpectationV1(null, 1_700)).toBeNull();
-    expect(narrowAgentProposalStrengthExpectationV1(undefined, 1_700)).toBeNull();
-    const onlyWithin: AgentOutcomeExpectationV1 = Object.freeze({
-      version: 'agent-outcome-expectation-v1',
-      scope: 'whole-image',
-      assertions: Object.freeze([
-        Object.freeze({ metric: 'diff-changed-pixel-coverage', comparator: 'within', rangeBp: [0, 500] as const }),
-      ]),
-    }) as AgentOutcomeExpectationV1;
-    expect(narrowAgentProposalStrengthExpectationV1(onlyWithin, 1_700)).toBeNull();
-  });
-});
-
 /* ------------------------------------------------------------------ *
  * CR3c — the plan card seat
  * ------------------------------------------------------------------ */
@@ -768,14 +692,5 @@ describe('agent proposal strength release — the plan card seat (proposed-plan-
     expect(consumeAgentProposalStrengthReleaseV1(
       planSeatConsume(subject, release, proposed, { approvedProposal: neighbour.proposal }),
     )).toEqual({ ok: false, code: 'release-proposal-mismatch' });
-  });
-
-  it('dies on revoke, exactly as a proposal-seat token does', async () => {
-    const proposed = proposedPlan();
-    const subject = await planSeatFixture(proposed);
-    const release = await mintOk(subject);
-    expect(revokeAgentProposalStrengthReleaseV1(release)).toBe(true);
-    expect(consumeAgentProposalStrengthReleaseV1(planSeatConsume(subject, release, proposed)))
-      .toEqual({ ok: false, code: 'release-already-consumed' });
   });
 });

@@ -1,4 +1,4 @@
-# Ask takes a thing off its ground with the app's own fill, protects what stands beside it, and gives out no filling that shows
+# ADR 2234 — Ask takes a thing off its ground with the app's own fill, protects what stands beside it, and gives out no filling that shows
 
 Status: proposed, lane fillsure, 30 December 2026. It works only in the new Ask, which is off unless a person turns it on.
 

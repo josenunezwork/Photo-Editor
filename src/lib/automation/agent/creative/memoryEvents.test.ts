@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseCreativeMemoryEventV1, parseCreativeProjectExampleV1, transitionCreativeMemoryEventV1 } from './memoryEvents';
+import { parseCreativeMemoryEventV1, parseCreativeProjectExampleV1 } from './memoryEvents';
 import type { CreativeMemoryEventV1, CreativeProjectExampleV1 } from './creativeSessionTypes';
 
 const example: CreativeProjectExampleV1 = { version: 'creative-project-example-v1', id: 'example', projectId: 'project', assignmentId: 'assignment', sourceDigest: 'a'.repeat(64), sourceGeneration: 1, candidateId: 'candidate', treatment: { templateId: 'temperature-v1', temperaturePermille: 180 }, previewDigest: 'b'.repeat(64), createdAt: 1 };
@@ -21,13 +21,5 @@ describe('strict creative memory records', () => {
     const accessor = { ...event };
     Object.defineProperty(accessor, 'verdict', { enumerable: true, get: () => { throw new Error('must not execute'); } });
     expect(parseCreativeMemoryEventV1(accessor)).toBeNull();
-  });
-  it('makes repeated settlement idempotent and revocation terminal', () => {
-    expect(transitionCreativeMemoryEventV1(event, { ...event })).toEqual(event);
-    const revoked = { ...event, verdict: 'revoked' as const };
-    expect(transitionCreativeMemoryEventV1(event, revoked)).toEqual(revoked);
-    expect(transitionCreativeMemoryEventV1(revoked, event)).toBeNull();
-    expect(transitionCreativeMemoryEventV1(event, { ...event, verdict: 'contradiction' })).toBeNull();
-    expect(transitionCreativeMemoryEventV1(event, { ...event, exampleId: 'other', verdict: 'revoked' })).toBeNull();
   });
 });

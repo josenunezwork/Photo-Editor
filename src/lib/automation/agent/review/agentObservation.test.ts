@@ -7,7 +7,7 @@ import { installPrototypePoison } from '@/test/prototypePoison';
 import { buildAgentDocumentGraphV1 } from '@/lib/automation/agent/agentDocumentGraph';
 import { fingerprintAgentObservationV1, parseAgentObservationV1 } from '@/lib/automation/agent/agentRunProtocol';
 import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
-import { agentObservationFenceStaleness, buildAgentObservationV1 } from './agentObservation';
+import { buildAgentObservationV1 } from './agentObservation';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL0NwAAAABJRU5ErkJggg==';
 
@@ -164,13 +164,6 @@ describe('agent observation', () => {
     const proxy = new Proxy({ ...good }, { get(target, key, receiver) { proxyValueReads += 1; return Reflect.get(target, key, receiver); } });
     await expect(buildAgentObservationV1(status(), commands, proxy)).rejects.toThrow('proxy');
     expect(proxyValueReads).toBe(0);
-  });
-
-  it('reports fixed fence reasons', async () => {
-    const observation = await buildAgentObservationV1(status(), commands);
-    await expect(agentObservationFenceStaleness(observation, status(), commands)).resolves.toBeNull();
-    await expect(agentObservationFenceStaleness(observation, status(8), commands)).resolves.toBe('document-revision-changed');
-    await expect(agentObservationFenceStaleness(observation, status(), [commands[0], { ...commands[1], enabled: true }])).resolves.toBeNull();
   });
 
   it('ignores hostile inherited properties and does not become thenable or JSON-mutable', async () => {

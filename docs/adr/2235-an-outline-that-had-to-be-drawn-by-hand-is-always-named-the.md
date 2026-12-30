@@ -1,4 +1,4 @@
-# An outline that had to be drawn by hand is always named; the object finder behind Point is no second cutter
+# ADR 2235 — An outline that had to be drawn by hand is always named; the object finder behind Point is no second cutter
 
 Decided by the lane `secondcutter`, 30 December 2026, on the owner's page of that night.
 

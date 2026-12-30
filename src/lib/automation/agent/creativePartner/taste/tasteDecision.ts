@@ -67,21 +67,3 @@ export function widenTasteActivityV1(state: TasteActivityV1): TasteActivityV1 | 
 export function finishTasteActivityV1(state: TasteActivityV1, stopped = false): TasteActivityV1 {
   return Object.freeze({ ...state, question: null, status: stopped ? 'stopped' : 'finished' });
 }
-
-/** A fresh probe starts from the earlier parent. Recorded answers and spent questions remain intact. */
-export function revisitTasteDecisionV1(state: TasteActivityV1, decisionId: string):
-  Readonly<{ activity: TasteActivityV1; baseBranchId: string; invalidatedBranchIds: readonly string[] }> | null {
-  if (state.status === 'stopped' || state.status === 'finished' || state.answered.length >= 3
-    || state.supersededDecisionIds.includes(decisionId)) return null;
-  const index = state.answered.findIndex(record => record.question.decision.decisionId === decisionId);
-  if (index < 0) return null;
-  const baseBranchId = state.answered[index]!.question.context.parentBranchId;
-  if (baseBranchId === null) return null;
-  const dependents = state.answered.slice(index);
-  const invalidatedBranchIds = [...new Set([...dependents.flatMap(record => record.question.decision.branchIds),
-    ...(state.question?.decision.branchIds ?? [])])].filter(id => id !== baseBranchId);
-  return Object.freeze({ baseBranchId, invalidatedBranchIds: Object.freeze(invalidatedBranchIds),
-    activity: Object.freeze({ ...state, favoriteBranchId: baseBranchId, question: null, status: 'ready',
-      supersededDecisionIds: Object.freeze([...new Set([...state.supersededDecisionIds,
-        ...dependents.map(record => record.question.decision.decisionId)])]) }) });
-}

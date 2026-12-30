@@ -1,4 +1,4 @@
-# Draft: A set finishes more photos by itself, in less memory
+# ADR 2236 — Draft: A set finishes more photos by itself, in less memory
 
 Status: draft, lane setsure, 30 December 2026. Decided by the lane, for the item "a set in the new Ask finishes more photos by itself, just as safely, in less memory". Only in One look for a set of the new Ask, which is off by default.
 

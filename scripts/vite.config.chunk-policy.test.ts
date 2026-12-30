@@ -592,7 +592,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
 
   it('stores the approved-mask authority graph in the background, under a name that is not local segmentation', () => {
     for (const path of [
-      'src/lib/automation/spatial/approvedMaskAuthority.ts',
       'src/lib/automation/spatial/spatialMaskLimits.ts',
       'src/lib/automation/spatial/localSegmentationAcceptedStore.ts',
     ]) {

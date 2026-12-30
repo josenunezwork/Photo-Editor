@@ -1,7 +1,7 @@
 /**
  * What an eye would hold against a filled place, told by itself and not beside another filling: a long straight edge that breaks
  * in it, a thing beside it that was touched, hard edges that go on from nothing outside of it, and a patch that is far stranger than any on the bare ground of the same photo.
- * The numbers were set on 47 fillings of 25 practice wishes, seen by eye (docs/adr/draft-fillsure.md).
+ * The numbers were set on 47 fillings of 25 practice wishes, seen by eye (docs/adr/2234-ask-takes-a-thing-off-its-ground-with-the-app-s-own-fill.md).
  */
 import type { Pixels } from '@/lib/automation/askChain/types';
 

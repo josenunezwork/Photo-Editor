@@ -1228,7 +1228,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'ui-motion', match: 'exact', path: 'src/ui/primitives/compareSplit.tsx' },
   // The approved-mask authority graph. Only Ask and the subject finder make an approved mask, and both are stored in the
   // background, so this is too. `check-segmentation-lazy-boundary.ts` refuses an `assets/` chunk named after segmentation.
-  { chunk: 'menu-rare-approved-mask', match: 'exact', path: 'src/lib/automation/spatial/approvedMaskAuthority.ts' },
   // The recipe runner loads on demand from AutomationWorkspaceHost. Its exact
   // pins precede broader automation pins so shared directory names cannot move
   // the runner into the install precache.
@@ -1914,7 +1913,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-learn', match: 'exact', path: 'src/lib/automation/agent/review/agentCriticProjectionV1.ts' },
   { chunk: 'agent-learn', match: 'exact', path: 'src/lib/automation/agent/review/agentCriticCalibrationV1.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/run/agentMutationCheckpoint.ts' },
-  { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/local/agentLocalPlannerPresetRouting.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/core/agentPositiveGoalGrammar.ts' },
   { chunk: 'agent-review', match: 'exact', path: 'src/ui/canvas/agent/agentDisplayedTransientFrameInspection.ts' },
   // CR6: the Look feature behind the reserved `agent-look` root.
