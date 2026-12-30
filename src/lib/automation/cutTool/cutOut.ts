@@ -90,8 +90,11 @@ export async function cutOut({ box, exact, exactFor = 'refused', eye, find, phot
       }
     }
     // Beside a cut by SAM with little doubt only a clean one counts that has all of what SAM saw: the old way's own doubt weighs less than it should.
-    const first = bySam && tried[0]?.report.by === 'sam' && tried[0].use === 'look' && tried[0].report.doubt < SAM_DOUBTS ? tried.find((one) => one.use === 'yes' && holds(one, tried[0]!)) ?? tried[0] : null, best = first ?? (tried.length ? tried.reduce((least, one) => (one.report.doubt < least.report.doubt ? one : least)) : null);
-    return best && last(best);
+    const first = bySam && tried[0]?.report.by === 'sam' && tried[0].use === 'look' && tried[0].report.doubt < SAM_DOUBTS ? tried.find((one) => one.use === 'yes' && holds(one, tried[0]!)) ?? tried[0] : null, least = (all: readonly Kept[]): Kept | null => (all.length ? all.reduce((most, one) => (one.report.doubt < most.report.doubt ? one : most)) : null), best = first ?? least(tried), made = best && await last(best);
+    if (made?.report.by !== 'sam' || made.report.doubt < SAM_DOUBTS) return made;
+    // The last look at it can raise its doubt past the line.
+    const other = least(tried.filter(({ report }) => report.by !== 'sam')), again = other && await last(other);
+    return again && again.report.doubt < made.report.doubt ? again : made;
   };
   let made = await free();
   // Where the photo itself ends the thing no paid outline is let in: it would be money for nothing. That it only reaches the end says less: a wrong cut does.
