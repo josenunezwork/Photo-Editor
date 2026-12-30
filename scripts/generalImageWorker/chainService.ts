@@ -66,7 +66,7 @@ export interface ChainExchange {
 interface Reply { readonly status: number; readonly body: Readonly<Record<string, unknown>> }
 interface Job { /** What is to stay is no part of the key: the paid reply is the same, how it is laid over is not. */ readonly question: PaintAsk; done: Reply | null; /** The page has had the answer, with its cost. */ isTold: boolean; /** Nothing left, so the same question may be sent. */ isUnsent: boolean }
 
-const MODELS: Readonly<Record<string, string>> = { small: 'claude-haiku-5-5', large: 'claude-sonnet-5-6' };
+const MODELS: Readonly<Record<string, string>> = { small: 'claude-haiku-5-5', large: 'claude-sonnet-5-6', /** Only the desk, which works in many steps. */ lead: 'claude-opus-5-6' };
 const PAINTER = 'gemini-nano-banana-3';
 const MOST_PICTURES = 12, MOST_EDGE = 1000, MOST_PART_EDGE = 2048, LARGE_PART_EDGE = 1100, MOST_PAGE = 120_000, MOST_WORDS = 60_000, MOST_PAINT_WORDS = 8000, MOST_BODY = 40 * 1024 * 1024;
 const ASK_MS = 240_000, REPLY_MS = 240_000, CHECK_MS = 30_000, MOST_ASKS = asksAtOnce(totalmem()), MOST_PAINTS = 4, MOST_KEPT = 6, MOST_SAID = 4 * 1024 * 1024;
@@ -112,6 +112,7 @@ function questionIn(value: unknown): Question | string {
   if (!isExactDataRecord(value) || !Array.isArray(value.pictures)) return 'This is no question.';
   const { for: what, model, page, pictures, words } = value;
   if (typeof model !== 'string' || !Object.hasOwn(MODELS, model)) return 'Only the small and the large model can be asked.';
+  if (model === 'lead' && what !== 'desk') return 'Only the small and the large model can be asked.';
   if (typeof what !== 'string' || !(ASKED_FOR as readonly string[]).includes(what) || !isText(page, MOST_PAGE) || !isText(words, MOST_WORDS)) return 'This is no question.';
   if (pictures.length > MOST_PICTURES) return `At most ${MOST_PICTURES.toString()} pictures go with a question.`;
   const jpegs: string[] = [], edge = what === 'changes' || what === 'desk' ? CHANGES_EDGE : MOST_EDGE;

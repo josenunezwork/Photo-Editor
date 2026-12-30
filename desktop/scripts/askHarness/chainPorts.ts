@@ -15,7 +15,7 @@ import { openLocalObjectModel } from '../../../scripts/marketplaceBatch/localObj
 import type { Purse } from './purse';
 
 /** Haiku and Sonnet only: dollars for a million tokens in and out, list prices of 29 December 2026. A cached token costs a tenth to read, a quarter more to write. */
-const MODELS = { small: { name: 'claude-haiku-5-5', in: 0.1, out: 0.5, most: 0.01 }, large: { name: 'claude-sonnet-5-6', in: 2, out: 10, most: 0.15 } } as const;
+const MODELS = { small: { name: 'claude-haiku-5-5', in: 0.1, out: 0.5, most: 0.01 }, large: { name: 'claude-sonnet-5-6', in: 2, out: 10, most: 0.15 }, /** Only over the signed-in command, never for API money. */ lead: { name: 'claude-opus-5-6', in: 0, out: 0, most: 0 } } as const;
 interface Usage { readonly input_tokens: number; readonly output_tokens: number; readonly cache_read_input_tokens?: number; readonly cache_creation_input_tokens?: number }
 
 /** Everything secret leaves the environment at once and goes only to the one command that asks; what is started later (the program box, Python) cannot see it. */
@@ -43,7 +43,8 @@ export function askClaude({ asker, desk, effort, env, purse }: AskOptions): Chai
     const from = Date.now(), n = (count += 1), { in: inPrice, most, name, out: outPrice } = MODELS[model];
     const content = [...await Promise.all(pictures.map(async (one, k) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await jpeg(one, join(desk, `${mine}-${n.toString().padStart(2, '0')}-${what}-${(k + 1).toString()}.jpg`)) } }))), { type: 'text', text: words }];
     writeFileSync(join(desk, `${mine}-${n.toString().padStart(2, '0')}-${what}.txt`), words);
-    if (asker === null) return byCommand(name, page, content, effort, from, signal);
+    if (asker === null) return byCommand(name, page, content, effort, from, signal, plainEnv());
+    if (model === 'lead') throw new NoAnswer('This model is only asked over the signed-in command.');
     // Killed or broken off, or answered without its count, the hold stays: it may have been paid.
     const hold = purse.hold('claude', most), said = JSON.parse(await commandSays('node', [asker], JSON.stringify({ model: name, effort, page, content }), signal, env)) as { text?: string; stop?: string; usage?: Usage; none?: string; maybe?: boolean };
     if (said.text === undefined || !said.usage) { if (said.text === undefined && !said.maybe) hold.settle(0, { none: said.none }); throw new NoAnswer(said.none ?? 'Claude gave no answer.'); }
@@ -62,6 +63,7 @@ export function talkClaude({ asker, desk, effort, env, purse }: Omit<AskOptions,
   const parts = (said: readonly Said[]): Promise<unknown[]> => Promise.all(said.map((one) => (one.is === 'words' ? { type: 'text', text: one.text } : shown(one.pixels))));
   const messageOf = async (turn: Turn): Promise<{ role: string; content: unknown[] }> => (turn.by === 'model' ? { role: 'assistant', content: [...turn.blocks] } : { role: 'user', content: [...await Promise.all(turn.replies.map(async ({ id, isError, said }) => ({ type: 'tool_result', tool_use_id: id, ...(isError && said.every((one) => one.is === 'words') ? { is_error: true } : {}), content: await parts(said) }))), ...await parts(turn.said)] });
   return async ({ model, page, tools, turns }, signal) => {
+    if (model === 'lead') throw new NoAnswer('This model is only asked over the signed-in command.');
     const from = Date.now(), { in: inPrice, most, name, out: outPrice } = MODELS[model], messages = await Promise.all(turns.map(messageOf)), mark = { cache_control: { type: 'ephemeral' } };
     for (const { content } of messages.filter(({ role }) => role === 'user').slice(-2)) Object.assign(content, { [content.length - 1]: { ...content.at(-1) as object, ...mark } });
     const hold = purse.hold('claude', most), said = JSON.parse(await commandSays('node', [asker], JSON.stringify({ model: name, max_tokens: 16_000, system: [{ type: 'text', text: page, ...mark }], ...(tools.length ? { tools } : {}), output_config: { effort }, messages }), signal, env)) as { content?: { type: string }[]; stop?: string; usage?: Usage; none?: string; maybe?: boolean };
@@ -72,13 +74,15 @@ export function talkClaude({ asker, desk, effort, env, purse }: Omit<AskOptions,
   };
 }
 
+/** Without a key and without another sign-in. */
+const plainEnv = (): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'CLAUDE_CONFIG_DIR' && !/ANTHROPIC|KEY|TOKEN|SECRET/u.test(name)));
 /** One question over the signed-in `claude` command, words and pictures in the order they are said. No key and no other sign-in goes along. */
 export function eyeByCommand(desk: string, signal: AbortSignal, model: 'small' | 'large' = 'large', effort = 'low') {
   let count = 0;
   mkdirSync(desk, { recursive: true });
   return async (page: string, said: readonly Said[]): Promise<{ readonly text: string; readonly usd: number }> => {
     const n = (count += 1).toString(), content = await Promise.all(said.map(async (one, k) => (one.is === 'words' ? { type: 'text', text: one.text } : { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await jpeg(one.pixels, join(desk, `${process.pid.toString()}-eye-${n}-${k.toString()}.jpg`)) } })));
-    return byCommand(MODELS[model].name, page, content, effort, Date.now(), signal, Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'CLAUDE_CONFIG_DIR' && !/ANTHROPIC|KEY|TOKEN|SECRET/u.test(name))));
+    return byCommand(MODELS[model].name, page, content, effort, Date.now(), signal, plainEnv());
   };
 }
 
