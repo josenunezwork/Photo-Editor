@@ -34,6 +34,11 @@ it('takes the light of a place, and none from paper', async () => {
   expect(mean(await stand(table, cup(), at))).toBeLessThan(own - 10);
 });
 
+it('stands darker on a table than on paper, where the soft shadow would look thin', async () => {
+  const darkest = async (ground: Pixels): Promise<number> => { const made = await stand(ground, cup(), { centerX: 300, foot: 330 }); if (!made.ok) throw new Error(made.say); return made.layers[0]!.pixels.data.reduce((most, value, p) => (p % 4 === 3 ? Math.max(most, value) : most), 0); };
+  expect(await darkest(table)).toBeGreaterThan(await darkest(paper) * 1.2);
+});
+
 it('throws the shadow away from a light whose side is known, and none when none is wanted', async () => {
   const made = await stand(paper, cup(), { centerX: 300, foot: 330, lightFrom: 'left' });
   if (!made.ok) throw new Error(made.say);
@@ -41,6 +46,7 @@ it('throws the shadow away from a light whose side is known, and none when none 
   let right = 0, sum = 0;
   for (let p = 0; p < pixels.width * pixels.height; p += 1) { const a = pixels.data[p * 4 + 3]!; sum += a; if (left + p % pixels.width > 300) right += a; }
   expect(right / sum).toBeGreaterThan(0.6);
+  expect(made.layers.map(({ name }) => name), 'and the one where it touches').toEqual(['Shadow of cup', 'Contact shadow of cup', 'cup']);
   expect(await stand(paper, cup(), { centerX: 300, foot: 330, shadow: 0 })).toMatchObject({ layers: [{ name: 'cup' }] });
 });
 
