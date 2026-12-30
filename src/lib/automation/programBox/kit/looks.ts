@@ -6,12 +6,11 @@
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { PROGRAM_BOX_LIMITS } from '@/lib/automation/programBox/programBox';
 import { oneLine } from '@/lib/automation/programBox/fileNames';
-import { asData, beginningOf } from '@/lib/automation/programBox/seenWords';
+import { asData, beginningOf, SEEN_EDGE } from '@/lib/automation/programBox/seenWords';
 import { groupsOf, isList, isPicture, MANY, MOST_SEEN, namesOf, numbersFor, ON_A_SHEET, photoAlone } from '@/lib/automation/programBox/manyNames';
 import { OLD_WORDS, type Doc } from './kit';
 import { numberedSheets, oddInTable, smallOf, spread, type Numbered } from './many';
 import { signsInFile, signsInWords, type Signs } from './signs';
-import { SEEN_EDGE } from './photoTools';
 import { isScene, numbered, things, thingsInWords } from './things';
 import { blankPicture, cut, resize, type Box, type Picture } from './pictures';
 import { onGround, over, sheetOf, smaller } from './sheet';
