@@ -40,25 +40,9 @@ const { evaluateSegmentationLazyArtifact } = await import('./check-segmentation-
 
 // ── 2. Budget Rationale and Limits ─────────────────────────────────────────────
 
-// Experience-tied bundle guards over production builds (ADR 0162).
-//
-// Rather than five tight constant aggregate byte caps that tripped on single-digit
-// kB changes without reflecting user-visible latency, this script guards what a
-// person actually feels on a mid-range laptop (Profile (b): 4x CPU, 20 Mbps down /
-// 5 Mbps up / 40 ms RTT, gzip level 6 with decimal kB = 1,000 B):
-//   • Start-up (`entry` and `boot`): generous hard ceilings derived from sub-second
-//     cold usable Project Hub, paired with per-change growth alarms against the
-//     git merge base unless justified in `scripts/bundle-growth-allowances.json`.
-//   • First-use chunks (`*-lazy/`): no aggregate cap. Each chunk is checked on its
-//     own gzip size (soft warning and hard fail) and its unprecached static-import
-//     closure (soft warning and hard fail backstop against chains of chunks).
-//   • Install precache: generous storage (raw MB across all precached URLs) and
-//     offline-ready JS transfer ceilings, paired with a per-change growth alarm.
-//   • Structural, provenance, WASM, offline static-import, and source-shape fences:
-//     unchanged and fail-closed; no growth allowance can ever waive them.
-//
-// Full measurement method, derivation, and baseline workflow:
-// docs/adr/0162-experience-tied-bundle-guards.md.
+// Production bundle guards: firm ceilings on web first-load (`entry` and `boot`),
+// informational reporting for precache and first-use chunks, and fail-closed
+// WASM, LiteRT, remote-model, companion, worker, and service-worker fences.
 const KB = 1000;
 const MB = 1_000_000;
 

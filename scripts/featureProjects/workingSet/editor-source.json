@@ -146,7 +146,6 @@
     "scripts/check-docs.ts",
     "scripts/check-hosted-readiness.ts",
     "scripts/check-isolation-headers.ts",
-    "scripts/check-section-maps.ts",
     "scripts/check-segmentation-lazy-boundary.ts",
     "scripts/check-ui-contract.ts",
     "scripts/check-vendor-bundle-digest.ts",
