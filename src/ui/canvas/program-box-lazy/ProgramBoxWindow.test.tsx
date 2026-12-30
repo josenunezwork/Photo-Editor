@@ -188,6 +188,18 @@ it('keeps what was finished when the box ends in the middle, and goes on with th
   expect(saving.names).toEqual(['a-new.csv', 'b-new.csv']);
 });
 
+it('still names the file it left out when it has gone on with the others, and counts all files', async () => {
+  keepButtons('works()');
+  const box = new Box({ 'works()': files => [...files.flatMap(name => [{ say: 'want', file: name }, name === 'bad.csv' ? mistake : name === 'd.csv' && files.length === 3 && files[0] === 'a.csv' ? { say: 'nonsense' } : made(`${name}-new.csv`)]), say('done', 'Done.')] }), step = box.step;
+  box.step = () => step().then(answer => (answer.frame && (readBoxFrame(answer.frame).header as { say: string }).say === 'nonsense' ? { frame: null, failed: 'unavailable' as const } : answer));
+  open(box, ['a.csv', 'bad.csv', 'c.csv', 'd.csv'].map(file));
+  await press('works()');
+  await screen.findByText(/2 files were finished and are here/u);
+  await press('Do the Other One');
+  await screen.findByText(/^3 new files\./u);
+  screen.getByText('Left out, because the program stops at it: bad.csv.');
+});
+
 it('names a file the program stops at, and does all the others', async () => {
   keepButtons('works()');
   open(new Box({ 'works()': files => [...files.flatMap(name => (name === 'bad.csv' ? [] : [{ say: 'want', file: name }, made(`new-${name}`)])), ...(files.includes('bad.csv') ? [{ say: 'want', file: 'bad.csv' }, mistake] : [say('done', 'All done.')])] }), ['a.csv', 'bad.csv', 'c.csv'].map(file));
