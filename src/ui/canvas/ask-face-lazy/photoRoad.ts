@@ -329,7 +329,8 @@ export async function takePhotoRoad({ agree: agreed, ask, checkStillOpen, desk, 
     madeWith.set(made.outcome, [...used]);
     return made;
   };
-  const short = (): Promise<RoadEnd> => takeRoad(job);
+  // Before the desk has looked, the short way shows nobody a price: whether a picture is needed is not for its small writer to say.
+  const short = (agree: RoadJob['agree'] = job.agree): Promise<RoadEnd> => takeRoad({ ...job, agree });
   // Beside a mark nothing may change, and at the desk nobody is told where it lies. And an engine that is off is first offered for what the short way needs it for.
   const end = await (isMarked || asks === undefined ? short() : roadOrDesk({ wish, signal, road: short, desk: atDesk })).catch((error: unknown) => {
     // The photo is gone before the program could go on with what was drawn: what is paid goes to the person as it came.

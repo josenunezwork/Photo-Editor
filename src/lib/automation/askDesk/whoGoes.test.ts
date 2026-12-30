@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { NoAnswer } from '@/lib/automation/askChain/types';
-import type { RoadEnd } from '@/lib/automation/askRoad/road';
+import { files, photos, run, thing } from '@/lib/automation/askRoad/kitRun.harness';
+import { WALK_PAGE } from '@/lib/automation/askLook/look';
+import { newMemory, type PassJob, type Step } from '@/lib/automation/askRoad/passes';
+import { takeRoad, type RoadEnd } from '@/lib/automation/askRoad/road';
 import { doubtsIn, hardKind, roadOrDesk } from './whoGoes';
 
-const end = (say: string, more: { did?: 'done' | 'refuse' | 'ask'; doubts?: string[] } = {}): RoadEnd => ({ program: `// ${say}`, outcome: { results: more.did && more.did !== 'done' ? [] : [{ kind: 'picture', name: `${say}.png`, width: 1, height: 1, quality: null, bytes: new Uint8Array(4) }], printed: '', answer: { did: more.did ?? 'done', say, value: null } }, doubts: more.doubts ?? [], looks: [], memory: {} as RoadEnd['memory'] });
-const go = (wish: string, road: () => Promise<RoadEnd>, desk: (handed: string) => Promise<RoadEnd>): Promise<RoadEnd> => roadOrDesk({ wish, road, desk, signal: new AbortController().signal });
+const end = (say: string, more: { did?: 'done' | 'refuse' | 'ask'; doubts?: string[] } = {}): RoadEnd => ({ program: `// ${say}`, outcome: { results: more.did && more.did !== 'done' ? [] : [{ kind: 'picture', name: `${say}.png`, width: 1, height: 1, quality: null, bytes: new Uint8Array(4) }], printed: '', answer: { did: more.did ?? 'done', say, value: null } }, doubts: more.doubts ?? [], looks: [], memory: newMemory() });
+const go = (wish: string, road: (agree: PassJob['agree']) => Promise<RoadEnd>, desk: (handed: string) => Promise<RoadEnd>): Promise<RoadEnd> => roadOrDesk({ wish, road, desk, signal: new AbortController().signal });
 
 describe('hardKind', () => {
   it.each([
@@ -46,5 +49,41 @@ describe('roadOrDesk', () => {
     expect(desk).not.toHaveBeenCalled();
     expect(['Remove the watermark from this supplier photo', 'Take the © off this picture', "Take the maker's logo away"].map(hardKind)).toEqual([null, null, null]);
   });
+  it('hears the larger model when neither made anything, and takes no failure for a ban by its words', async () => {
+    const refused = (say: string) => () => Promise.resolve(end(say, { did: 'refuse' }));
+    expect((await go('The mug on white', refused('An image model would find its edge'), refused('The mug lies half in the dark'))).outcome.answer?.say).toBe('The mug lies half in the dark');
+    expect((await go('The mug on white', refused('No edge was found'), () => Promise.resolve({ ...end('No time was left', { did: 'refuse' }), isCutOff: true }))).outcome.answer?.say).toBe('No edge was found');
+    const tried = end('The ribbon belongs to the box and could not be cut out', { did: 'refuse' });
+    tried.memory.steps.set('one', { tool: 'cutOut', state: 'refused' } as Step);
+    expect((await go('The box on white', () => Promise.resolve(tried), () => Promise.resolve(end('desk')))).outcome.answer?.say).toBe('desk');
+  });
   it('takes a question to the owner as a good end', () => { expect(doubtsIn(end('Which one?', { did: 'ask' }))).toEqual([]); });
+});
+
+describe('a picture that has to be paid', () => {
+  /** The road itself, whose writer answers with these programs, and whoever looks finds no kitchen. */
+  const roadWith = (programs: string[], memory = newMemory()) => (agree: PassJob['agree']): Promise<RoadEnd> => takeRoad({
+    wish: 'The mug in a kitchen', files, lists: '', page: 'THE PAGE', task: { words: 'The mug in a kitchen', about: 'a.jpg: photo', pictures: 1 }, pictures: [], memory, run, agree,
+    photo: (name) => Promise.resolve(photos[name] ?? null), cutOut: thing, ports: { ask: ({ page }) => Promise.resolve({ usd: 0, ms: 1, text: JSON.stringify(page === WALK_PAGE ? { asked: [{ what: 'the kitchen', see: 'it is only darker', ok: false }], stands: [], whole: [{ see: 'x', ok: true }], first: { see: 'x', ok: true } } : { close: [] }) }), cutout: vi.fn(), paint: () => Promise.reject(new Error('This was paid.')) },
+    imagine: async (_, ports, signal) => { await ports.paint!({} as never, signal); return { ok: false, usd: 0, say: '' }; },
+    signal: new AbortController().signal, glance: () => Promise.resolve({ words: 'It answered.', pictures: [] }), look: 'always', jpeg: () => Promise.resolve(new Uint8Array(2)), onStage: () => undefined,
+    write: () => Promise.resolve(`\`\`\`js\n${programs.shift()!}\n\`\`\``),
+  });
+  const DRAWS = "savePicture(await imagine(await readPicture('a.jpg'), 'A kitchen behind the mug'), 'new.png'); answer({say: 'Done.'});";
+
+  it('is asked for by nobody before the desk has looked, which may still ask for the very same one', async () => {
+    const memory = newMemory(), desk = vi.fn((handed: string) => { expect(handed).toContain('A kitchen behind the mug'); return Promise.resolve(end('desk')); });
+    expect((await go('Die Tasse in einer Küche', roadWith([DRAWS], memory), desk)).outcome.answer?.say).toBe('desk');
+    expect([desk.mock.calls.length, memory.paid.pictures, memory.paid.isRefused, [...memory.steps.values()].map(({ state }) => state)]).toEqual([1, 0, false, ['noted']]);
+  });
+  it('takes nothing away that the short way had made without it', async () => {
+    const darker = "const photo = await readPicture('a.jpg'); for (let at = 0; at < 6000; at += 4) photo.data[at] = 60; savePicture(photo, 'new.png'); answer({say: 'Darker.'});", given: (RoadEnd | null)[] = [];
+    const desk = (handed: string, first: RoadEnd | null): Promise<RoadEnd> => { given.push(first); expect(handed).toContain('it is only darker'); expect(handed).toContain('A kitchen behind the mug'); return Promise.reject(new NoAnswer('off')); };
+    const kept = await roadOrDesk({ wish: 'The mug in a kitchen', road: roadWith([darker, DRAWS]), desk, signal: new AbortController().signal });
+    expect([given.length, given[0]?.outcome.results.length, kept.outcome.answer?.say]).toEqual([1, 1, 'Darker.']);
+  });
+  it('is not offered either when nobody can lead at the desk: that is what is said', async () => {
+    await expect(go('The mug in a kitchen', roadWith([DRAWS]), () => Promise.reject(new NoAnswer('off')))).rejects.toThrow('off');
+    await expect(go('Remove the tag', roadWith([DRAWS]), () => Promise.reject(new NoAnswer('off')))).rejects.toThrow('off');
+  });
 });
