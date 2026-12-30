@@ -6,6 +6,7 @@ import { stepsTo } from '@/lib/automation/askChain/stepsTo';
 import { cutOff } from '@/lib/automation/askChain/wholeness';
 
 import { BY_GROUND, PLAIN_DOUBT } from './byGround';
+import { plainAside, type PlainCutter } from './plainAside';
 import type { ProductCut } from './productCut';
 
 import { isMostLost } from './mostLost';
@@ -226,12 +227,12 @@ async function onEvenGround({ data, height, width }: Pixels): Promise<Uint8Array
 }
 
 /** `raw`: the mask of the product, and `cut` where it comes from. `box`: a box around the product; `even`: go by the color of the ground. The ground is also tried when the model is not sure, when the cut was found by its colors alone, when most of the thing is missing in it, or when what lies around its cut is not even though the ground is: then it cut into the product. */
-export async function knowPhoto(name: string, print: string, photo: Pixels, raw: Uint8Array, { even, ...how }: Pick<Own, 'box' | 'near' | 'even' | 'solid'> = {}, cut?: Pick<ProductCut, 'made' | 'doubt' | 'isByColors'>): Promise<KnownPhoto> {
+export async function knowPhoto(name: string, print: string, photo: Pixels, raw: Uint8Array, { even, ...how }: Pick<Own, 'box' | 'near' | 'even' | 'solid'> = {}, cut?: Pick<ProductCut, 'made' | 'doubt' | 'isByColors'>, plain: PlainCutter = plainAside): Promise<KnownPhoto> {
   const own = ownMask(photo);
   if (own) return knowOne(name, print, photo, own, how, true);
   if (even) {
     // The finder knows what is open; only where it saw next to nothing the ground alone has to do.
-    const first = await knowOne(name, print, photo, raw, how, false, cut), one = first.facts.not === 'nothing' || first.facts.isMostLost ? null : await atPlainGround(name, print, photo, first.cover, how);
+    const first = await knowOne(name, print, photo, raw, how, false, cut), one = first.facts.not === 'nothing' || first.facts.isMostLost ? null : await atPlainGround(name, print, photo, first.cover, how, plain);
     if (one) return one;
   }
   const byModel = even ? null : await knowOne(name, print, photo, raw, how, false, cut), isSure = byModel !== null && byModel.facts.not !== 'unsure' && byModel.facts.not !== 'nothing' && !byModel.facts.isMostLost;
@@ -239,7 +240,7 @@ export async function knowPhoto(name: string, print: string, photo: Pixels, raw:
   const cover = await onEvenGround(photo), found = cover && await knowOne(name, print, photo, cover, how), byGround = found && { ...found, facts: { ...found.facts, doubt: BY_GROUND } }, isWhole = byGround !== null && byGround.facts.not === null;
   const mine = isSure ? (isWhole && byGround.facts.facts?.isEven ? byGround : byModel) : byGround && (isWhole || !byModel) ? byGround : byModel ?? await knowOne(name, print, photo, raw, how);
   // What was found along the color of its ground gets a rim that is worked out from that ground: nothing of it stays there.
-  return mine === byGround && isWhole ? await atPlainGround(name, print, photo, mine.cover, how) ?? mine : mine;
+  return mine === byGround && isWhole ? await atPlainGround(name, print, photo, mine.cover, how, plain) ?? mine : mine;
 }
 
 /** From this share of its line on where the thing is as light as its ground, its cut is not surer than one by color. */
@@ -249,8 +250,8 @@ const MOST_SHADE = 0.2;
 /** With less than this share of it changed it is the same cut again: another look at that would be right by luck alone. */
 const CHANGED = 0.0005;
 /** `seen`: the cut to start from. Null where the ground is not plain, where nothing changes, or no whole thing comes of it. */
-async function atPlainGround(name: string, print: string, photo: Pixels, seen: Uint8Array, how: Pick<Own, 'box' | 'near'>): Promise<KnownPhoto | null> {
-  const { cutOnPlainGround } = await import('./plainCut'), one = cutOnPlainGround(photo, seen);
+async function atPlainGround(name: string, print: string, photo: Pixels, seen: Uint8Array, how: Pick<Own, 'box' | 'near'>, plain: PlainCutter): Promise<KnownPhoto | null> {
+  const one = await plain(photo, seen);
   if (!one) return null;
   let all = 0, other = 0;
   for (let p = 0; p < seen.length; p += 1) { const was = seen[p]! >= SOLID, is = one.cover[p]! >= SOLID; if (was) all += 1; if (was !== is) other += 1; }

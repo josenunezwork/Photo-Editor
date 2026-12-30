@@ -39,6 +39,8 @@ Three at once from 32 GB and 13 cores on, two below that. **A Mac with 16 GB** h
 
 The Mac app also checked the model against the processor at every start, because the place that remembers the check refused the app's own address. It is remembered there now for seven days, as in the browser. So in the Mac app the first photo after a start now gets the graphics chip's answer, as every later one always did; before, it got the processor's. The cuts were the same to the byte.
 
+The cut along a plain ground has a small worker of its own (4 kB), which starts only for a photo that needs it: the worker that cuts out stays under its size limit.
+
 **What is sent, paid and kept.** The same kinds of pictures to the same provider with the same sign-in, after the same Send. At most one more small question for each photo that would be left out. Kept cuts of older versions are not used again (`MADE_BY`).
 
 **Turned down.**

@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { BY_GROUND, PLAIN_DOUBT } from './byGround';
+import { knowPhoto } from './photoFacts';
+import { plainAside } from './plainAside';
 import { cutOnPlainGround } from './plainCut';
 import type { Pixels } from './types';
 
@@ -36,5 +39,21 @@ describe('a cut on a plain ground', () => {
   it('says nothing on a ground that is not plain', () => {
     const busy: Pixels = { ...photo, data: photo.data.map((value, at) => (at % 4 === 3 ? value : Math.floor((at % (W * 4)) / 40) % 2 ? value >> 1 : value)) };
     expect(cutOnPlainGround(busy, seen)).toBeNull();
+  });
+  it('is what a second try of a set takes, and without it the cut stays doubted', async () => {
+    const again = (plain?: typeof plainAside) => knowPhoto('a.png', 'a', photo, seen, { even: true }, undefined, plain);
+    expect((await again((...all) => Promise.resolve(cutOnPlainGround(...all)))).facts).toMatchObject({ not: null, doubt: PLAIN_DOUBT });
+    // Here no worker can start.
+    expect((await again()).facts.doubt).toBe(BY_GROUND);
+  });
+});
+
+describe('the worker of its own', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+  it('is ended when it breaks, and there is no second cut then', async () => {
+    const terminate = vi.fn();
+    vi.stubGlobal('Worker', class { onerror: ((event: Event) => void) | null = null; terminate = terminate; postMessage(): void { this.onerror?.(new Event('error', { cancelable: true })); } });
+    expect(await plainAside(photo, seen)).toBeNull();
+    expect(terminate).toHaveBeenCalledTimes(1);
   });
 });
