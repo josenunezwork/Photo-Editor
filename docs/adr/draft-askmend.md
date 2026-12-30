@@ -16,11 +16,15 @@ owner's page, after lane askattack had found 17 kinds of holes.
   finished. The person sees it named as unfinished, saves it, or lets the program go on with the other files.
 - A finished result stands when the model does not answer the next question; the person is told that no answer came.
 - Files that lie nowhere but in the window are asked about before it closes. Stop comes first while a program works.
-- The results of a program that lies about one of them are believed in none, as before.
+- The results of a program that lies about one of them are believed in none, however it ended.
+- Which files are left to do is told by the app's own record: the file a program had in hand when a result came. Names tell it only when a
+  program read all files first. The first three of many take the place of no finished file.
+- What is on its way to Downloads when the window goes away is not offered again; what does not arrive there is.
 - Not covered: the app itself ends (a crash, a power cut). Nothing of a run is stored on the disk before a press on Save.
 
 ## Time and bad files
-- Time counts for each file: 60 s, 5 s more for each new file, and always 60 s again after a new one. There is no limit for the whole any
+- Time counts for each file: 60 s, 5 s more for each new file, and always 60 s again after a new one, but at most four minutes
+  without a new file, whatever many files have saved up. There is no limit for the whole any
   more, so a program over 1,000 files that uses all of it could run for 16 hours. The person sees each file and can stop it.
 - A file that cannot be read, is cut off, or at which the program stops is left out and named; the program begins again without
   it. A file is to blame only when the same program can do another one. While a model writes, a mistake still goes back to the model.
