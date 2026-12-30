@@ -4,7 +4,7 @@
  *
  *   npx vite-node desktop/scripts/askHarness/runRoad.ts -- --jobs <folder> --out <folder> [--only J01,J02] [--programs <folder of ID.js>] [--cases <cases.json>] [--asker <file.mjs>] [--painter <file.mjs>] [--cap 1] [--picture-cap 0] [--minutes 8] [--writer app] [--shell <folder of a desktop.json>] [--no-sam] [--stages]
  *
- * `--stages` makes a wish with several steps in stages (askRoad/stages.ts); what each saved and its record lie in ID/saved, and a run that finds them there goes on from them.
+ * `--stages` makes a wish with several steps step by step (askRoad/loop.ts); what each step saved and the record lie in ID/saved, and a run that finds them there goes on from them.
  * Every program is written by the model of the app, and looked at when the app looks (writerGears.ts). `--writer turns` lets the small model
  * write the first two and always looks: answers that were saved that way are only found again with it. `--first-only` stops when the first program is written. With `--programs` the first program of each job is the given one, and ID-2.js to ID-6.js the next; the asked model writes the rest. For nothing: `--cases` lays pictures that were paid for before; answers of eyes come from <out>/../answers when they were given before. Without `--asker` nobody is asked
  * anew, without `--painter` nothing is drawn anew. `--stop-at-price` ends a job where the person would see the price of its first
@@ -26,10 +26,10 @@ import { cutOut as cutFree } from '@/lib/automation/cutTool/cutOut';
 import type { Imagine } from '@/lib/automation/askRoad/contract';
 import { pairOf } from '@/lib/automation/askLook/pairs';
 import { imagine } from '@/lib/automation/askRoad/imagine';
-import { cardOf, newMemory } from '@/lib/automation/askRoad/passes';
+import { takeLoop } from '@/lib/automation/askRoad/loop';
+import { cardOf, newMemory, printOf } from '@/lib/automation/askRoad/passes';
+import { recordIn } from '@/lib/automation/askRoad/record';
 import { takeRoad } from '@/lib/automation/askRoad/road';
-import { takeStages } from '@/lib/automation/askRoad/stages';
-import { recordIn } from '@/lib/automation/askRoad/wishRecord';
 import { lookAtFiles, lookAtOutcome, type LookTools } from '@/lib/automation/program/programLook';
 import { programIn } from '@/lib/automation/program/programTask';
 import { gearOf } from '@/lib/automation/program/writerGears';
@@ -125,16 +125,19 @@ await Promise.all(list.map(async (id) => {
   };
   try {
     const about = await inTurn(() => lookAtFiles(looking, files, true)), lists = files.filter((name) => /\.(?:csv|txt)$/iu.test(name)).map((name) => `${name}:\n${readFileSync(join(home, 'in', name), 'utf8').slice(0, 2000)}`).join('\n');
-    const text = args.stages && existsSync(join(kept, 'record.json')) ? readFileSync(join(kept, 'record.json'), 'utf8') : null, record = text === null ? null : recordIn(text, wish, files);
-    for (const { name } of record?.photos.flatMap(({ saved }) => saved) ?? []) made.set(name, pixelsOf(join(kept, name)));
-    const road: Parameters<typeof takeStages>[0] = {
+    const record = args.stages && existsSync(join(kept, 'record.json')) ? recordIn(readFileSync(join(kept, 'record.json'), 'utf8')) : null, inKept = (print: string): string => join(kept, `${print}.png`);
+    const road: Parameters<typeof takeLoop>[0] = {
       made, record, seen: (names) => inTurn(() => lookAtFiles(looking, names, true)),
-      onSaved: async (now) => {
-        mkdirSync(kept, { recursive: true });
-        for (const { name } of now.photos.flatMap(({ saved }) => saved)) if (!existsSync(join(kept, name))) { const { data, height, width } = made.get(name)!; await saveHandImage(join(kept, name), width, height, data); }
-        writeFileSync(join(kept, 'record.json.new'), JSON.stringify(now, null, 1)); renameSync(join(kept, 'record.json.new'), join(kept, 'record.json'));
-        const [one] = now.photos, last = one?.stages.at(-1);
-        note(last ? `stage ${one!.stages.length.toString()} of ${now.plan.length.toString()} is ${last.state}: ${one!.ticks.map(({ state, why }, n) => `${(n + 1).toString()} ${state}${why ? ` (${why})` : ''}`).join('; ')}` : `the points: ${now.points.map(({ check, what, work }) => `[${work}] ${what} ${JSON.stringify(check)}`).join(' | ')}; stages ${JSON.stringify(now.plan)}`);
+      desk: {
+        put: async (picture) => { const print = await printOf(picture); mkdirSync(kept, { recursive: true }); if (!existsSync(inKept(print))) await saveHandImage(inKept(print), picture.width, picture.height, picture.data); return print; },
+        get: (print) => Promise.resolve(existsSync(inKept(print)) ? pixelsOf(inKept(print)) : null),
+        save: (now) => {
+          mkdirSync(kept, { recursive: true });
+          writeFileSync(join(kept, 'record.json.new'), JSON.stringify(now, null, 1)); renameSync(join(kept, 'record.json.new'), join(kept, 'record.json'));
+          const step = now.steps.at(-1), { holds } = now.states.find(({ id }) => id === now.now)!;
+          note(step ? `step ${now.steps.length.toString()} (${step.kind}, ${step.went}) stands at state ${now.now.toString()}: ${holds.map(({ is, why }, n) => `${(n + 1).toString()} ${is}${why ? ` (${why})` : ''}`).join('; ')}${step.said ? `; ${step.said}` : ''}` : `the goals: ${now.goals.map(({ check, turn, what, work }) => `${turn.toString()} [${work}] ${what} ${JSON.stringify(check)}`).join(' | ')}`);
+          return Promise.resolve();
+        },
       },
       // The one who started this run said yes to its pictures; a reply that was lost is not paid a second time.
       agree: (plan) => {
@@ -169,7 +172,7 @@ await Promise.all(list.map(async (id) => {
         return outcome;
       }); },
     };
-    const end = args.stages ? await takeStages(road) : await takeRoad({ ...road, run: (program, still) => road.run(program, still, files) });
+    const end = args.stages ? await takeLoop(road) : await takeRoad({ ...road, run: (program, still) => road.run(program, still, files) });
     await keep(end.outcome, desk);
     answered = end.outcome.answer?.say ?? '';
     const doubts = end.looks.flatMap(({ doubts: found, name }) => (found === null ? [`${name}: nobody could say`] : found.map(({ place, why }) => `${name}${place ? ` at ${[place.box.left, place.box.top, place.box.right, place.box.bottom].join(', ')}` : ''}: ${why}`)));

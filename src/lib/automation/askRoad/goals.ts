@@ -1,27 +1,17 @@
 /**
  * What must be true at the end of a wish with several steps, written down before any program: the points, how each is checked, and
- * in which stage it is made (stages.ts). A wish of one step has no list, and nobody is asked for one.
+ * in which turn it is made (loop.ts). A wish of one step has no list, and nobody is asked for one.
  */
 import type { ModelAsk } from '@/lib/automation/askChain/types';
 import { quoted } from '@/lib/automation/programBox/seenWords';
 import { isRecord } from '@/lib/guards';
 
-/** What a script can read off a finished file. Of several in one check one file has all. */
-export interface PointCheck {
-  readonly size?: readonly [number, number];
-  /** Width to height, where no size was named. */
-  readonly shape?: readonly [number, number];
-  readonly name?: string;
-  /** '#rrggbb', or 'clear'. */
-  readonly ground?: string;
-  /** A flat thing lies or stands level. */
-  readonly isLevel?: true;
-}
-/** `away`: something in a photo goes; `thing`: the goods themselves, cut out, recolored, set straight, repaired; `picture`: all that is laid out around them; `file`: only its name and kind. */
-export const WORKS = ['away', 'thing', 'picture', 'file'] as const;
-export interface Point { readonly what: string; readonly work: (typeof WORKS)[number]; readonly check: PointCheck }
+import { WORKS, type Goal, type GoalCheck } from './record';
 
-export const POINTS_PAGE = `A person who runs a small shop says what is to be made of their photos. Before anybody starts you write down what must be true of the finished pictures, one point for each thing that can be ticked off. You make nothing and you judge nothing: what they say about their goods is right.
+/** A goal before its turn is known. */
+export type Draft = Omit<Goal, 'turn'>;
+
+export const GOALS_PAGE = `A person who runs a small shop says what is to be made of their photos. Before anybody starts you write down what must be true of the finished pictures, one point for each thing that can be ticked off. You make nothing and you judge nothing: what they say about their goods is right.
 
 Each point:
 "what": one full sentence that can be understood alone, with their own words, numbers, colors and names, exactly as they wrote them. It names the thing it is about.
@@ -37,7 +27,7 @@ Rules:
 - A ground and its shadow are one point. All words of one picture are one point, each with its place. A size and the name of the same file are one point.
 - Two finished files are two points, each with its own size and name.
 - What must stay as it is (a label, a lettering, a cord) belongs to the point that could spoil it.
-- Nothing they did not say, no taste, no advice. At most 7 points, in the order in which they are best made.
+- Nothing they did not say, no taste, no advice, and no name for a file where they gave none. At most 7 points, in the order in which they are best made.
 
 Answer with one JSON object and nothing else:
 {"points": [{"what": "…", "work": "thing", "check": {}}, …]}`;
@@ -47,10 +37,10 @@ const LEAST_PIECES = 3;
 /** Whether a wish may have several steps. Only marks and the shortest words are looked at, so it holds in more than one language. */
 export const mayHaveSteps = (wish: string): boolean => wish.replace(/[“"„][^”"“]*[”"“]/gu, 'x').split(/[,;:\n]+|[.!?](?:\s|$)|\s(?:and|then|und|dann|y|luego|et|puis|e|poi)\s/iu).filter((piece) => /\p{L}{2,}/u.test(piece)).length >= LEAST_PIECES;
 
-export const pointsQuestion = (wish: string, files: readonly string[]): Omit<ModelAsk, 'model'> => ({ for: 'steer', page: POINTS_PAGE, pictures: [], words: `The person says: ${quoted(wish)}\n\nTheir files: ${files.map((name) => `“${name}”`).join(', ')}.` });
+export const goalsQuestion = (wish: string, files: readonly string[]): Omit<ModelAsk, 'model'> => ({ for: 'steer', page: GOALS_PAGE, pictures: [], words: `The person says: ${quoted(wish)}\n\nTheir files: ${files.map((name) => `“${name}”`).join(', ')}.` });
 
 const pair = (value: unknown): readonly [number, number] | undefined => (Array.isArray(value) && value.length === 2 && value.every((one) => typeof one === 'number' && one > 0 && one <= 30_000) ? [value[0] as number, value[1] as number] : undefined);
-function checkIn(raw: unknown, wish: string): PointCheck {
+function checkIn(raw: unknown, wish: string): GoalCheck {
   if (!isRecord(raw)) return {};
   // A number, a name or a color that they never wrote is no reason to send a good picture back.
   const said = wish.toLowerCase(), size = pair(raw.size), shape = pair(raw.shape), name = typeof raw.name === 'string' && said.includes(raw.name.toLowerCase()) ? raw.name : undefined, ground = typeof raw.ground === 'string' ? raw.ground.toLowerCase() : undefined;
@@ -60,21 +50,22 @@ function checkIn(raw: unknown, wish: string): PointCheck {
   };
 }
 /** Null when the answer holds no list. */
-export function pointsIn(answer: string, wish: string): Point[] | null {
+export function goalsIn(answer: string, wish: string): Draft[] | null {
   let raw: unknown;
   try { raw = JSON.parse(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1)); } catch { return null; }
   const all = isRecord(raw) && Array.isArray(raw.points) ? raw.points as unknown[] : [];
-  const points = all.flatMap((one): Point[] => { const work = isRecord(one) ? WORKS.find((name) => name === one.work) : undefined; return isRecord(one) && work && typeof one.what === 'string' && one.what.trim() ? [{ what: one.what.trim().slice(0, 400), work, check: checkIn(one.check, wish) }] : []; });
+  const points = all.flatMap((one): Draft[] => { const work = isRecord(one) ? WORKS.find((name) => name === one.work) : undefined; return isRecord(one) && work && typeof one.what === 'string' && one.what.trim() ? [{ what: one.what.trim().slice(0, 400), work, check: checkIn(one.check, wish) }] : []; });
   return points.length ? points.slice(0, 7) : null;
 }
 
-/** So many points of real work make stages worth their price. */
-const LEAST_POINTS = 3;
-/** One stage makes so many points of the photo and its things; with more, what goes away goes first. */
+/** So many goals of real work make turns worth their price. */
+const LEAST_GOALS = 3;
+/** One turn makes so many goals of the photo and its things; with more, what goes away goes first. */
 const MOST_AT_ONCE = 2;
-/** The numbers of the points of each stage, in order; null when one program does it as well. */
-export function stagesFor(points: readonly Point[]): number[][] | null {
-  const of = (...works: readonly Point['work'][]): number[] => points.flatMap(({ work }, n) => (works.includes(work) ? [n] : [])), hard = of('away', 'thing'), away = of('away'), last = of('picture', 'file');
-  if (!hard.length || !of('picture').length || hard.length + of('picture').length < LEAST_POINTS) return null;
-  return [...(hard.length > MOST_AT_ONCE && away.length && away.length < hard.length ? [away, of('thing')] : [hard]), last];
+/** The goals, each with its turn; null when one program does it as well. */
+export function planOf(drafts: readonly Draft[]): Goal[] | null {
+  const of = (...works: readonly Goal['work'][]): Draft[] => drafts.filter(({ work }) => works.includes(work)), hard = of('away', 'thing'), away = of('away'), last = of('picture');
+  if (!hard.length || !last.length || hard.length + last.length < LEAST_GOALS) return null;
+  const isAwayFirst = hard.length > MOST_AT_ONCE && away.length > 0 && away.length < hard.length;
+  return drafts.map((one) => ({ ...one, turn: one.work === 'away' ? 1 : one.work === 'thing' ? (isAwayFirst ? 2 : 1) : 3 }));
 }

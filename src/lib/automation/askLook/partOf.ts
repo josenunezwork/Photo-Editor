@@ -10,9 +10,9 @@ const SMALL = 72, LEAST = 0.2;
 const ALIKE = 0.86;
 const lights = ({ data, height, width }: Pixels): Float32Array => Float32Array.from({ length: width * height }, (_, p) => data[p * 4]! * 0.3 + data[p * 4 + 1]! * 0.59 + data[p * 4 + 2]! * 0.11);
 
-/** Null when it is no part of it, or has things from elsewhere in it. */
+/** Null when it is no part of it, has things from elsewhere in it, or is as large as all of it: that is no crop. */
 export function partOf(photo: Pixels, now: Pixels): PartOf | null {
-  if (photo.width === now.width && photo.height === now.height) return { left: 0, top: 0, by: 1, alike: 1 };
+  if (photo.width === now.width && photo.height === now.height) return null;
   const small = scaled(photo, SMALL), whole = lights(small), long = Math.max(photo.width, photo.height), to = SMALL / long;
   let best = { alike: 0, left: 0, top: 0, wide: 0 };
   const most = Math.min(small.width, small.height * now.width / now.height), least = SMALL * LEAST * Math.min(1, now.width / now.height);

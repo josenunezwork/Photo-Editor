@@ -1,10 +1,11 @@
-/** Ticks points off by script, on finished files as well as on what a stage saved: what a script can say for certain, nobody is asked. */
+/** Ticks goals off by script, on finished files as well as on what a turn saved: what a script can say for certain, nobody is asked. */
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
 import { outlineAngle } from '@/lib/automation/programBox/kit/outlineAngle';
 import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import { dimensionText } from '@/lib/shell/copyFormat';
 
-import type { Point, PointCheck } from './wishPoints';
+import type { Draft } from './goals';
+import type { GoalCheck } from './record';
 
 /** Of the rim of a picture, so much shows its ground, within so many of 255. A thing or a label may reach the edge. */
 const RIM = 0.55, SAME = 4;
@@ -27,7 +28,7 @@ function hasGround({ bytes: data, height, width }: Pick<Shown, 'bytes' | 'height
 }
 
 /** What is wrong with it, or null. */
-function wrongIn(one: ProgramBoxOutcome['results'][number], { ground, name, shape, size }: PointCheck): string | null {
+function wrongIn(one: ProgramBoxOutcome['results'][number], { ground, name, shape, size }: GoalCheck): string | null {
   if (name !== undefined && baseName(one.name) !== name.toLowerCase()) return `there is no file called “${name}”`;
   if (one.kind !== 'picture') return null;
   const { height, width } = one;
@@ -37,23 +38,23 @@ function wrongIn(one: ProgramBoxOutcome['results'][number], { ground, name, shap
   return null;
 }
 
-/** For each point that a script finds not true: its number, and why, in words for the person. One finished file must have all that a point asks for. */
-export function missedByScript(points: readonly Point[], numbers: readonly number[], results: ProgramBoxOutcome['results']): { readonly point: number; readonly why: string }[] {
-  return numbers.flatMap((point) => {
-    const { check, what } = points[point]!, { ground, name, shape, size } = check;
+/** For each goal that a script finds not true: its number, and why, in words for the person. One finished file must have all that a goal asks for. */
+export function missedByScript(goals: readonly Draft[], numbers: readonly number[], results: ProgramBoxOutcome['results']): { readonly goal: number; readonly why: string }[] {
+  return numbers.flatMap((goal) => {
+    const { check, what } = goals[goal]!, { ground, name, shape, size } = check;
     if (!(size ?? shape ?? name ?? ground) || !results.length) return [];
     const wrong = results.map((one) => wrongIn(one, check));
     if (wrong.includes(null)) return [];
     // Of several files the one that comes nearest is told: it has the name, or is at least a picture.
-    return [{ point, why: `Not done: ${what} In the finished files ${wrong.find((one) => one && !one.startsWith('there is no file')) ?? wrong[0]!}.` }];
+    return [{ goal, why: `Not done: ${what} In the finished files ${wrong.find((one) => one && !one.startsWith('there is no file')) ?? wrong[0]!}.` }];
   });
 }
 
-/** A thing that was to be set straight and still leans, in what a stage saved. */
-export function stillLeans(points: readonly Point[], numbers: readonly number[], results: ProgramBoxOutcome['results']): { readonly point: number; readonly why: string }[] {
-  return numbers.flatMap((point) => (points[point]!.check.isLevel ? results.flatMap((one) => {
+/** A thing that was to be set straight and still leans, in what a turn saved. */
+export function stillLeans(goals: readonly Draft[], numbers: readonly number[], results: ProgramBoxOutcome['results']): { readonly goal: number; readonly why: string }[] {
+  return numbers.flatMap((goal) => (goals[goal]!.check.isLevel ? results.flatMap((one) => {
     const angle = one.kind === 'picture' && !one.packed ? outlineAngle({ width: one.width, height: one.height, data: one.bytes }) : null;
-    return angle !== null && Math.abs(angle) >= LEANS ? [{ point, why: `“${one.name}” still leans: by its outline it is to be turned by ${Math.round(angle).toString()} degrees more, clockwise, to lie level.` }] : [];
+    return angle !== null && Math.abs(angle) >= LEANS ? [{ goal, why: `“${one.name}” still leans: by its outline it is to be turned by ${Math.round(angle).toString()} degrees more, clockwise, to lie level.` }] : [];
   }) : []));
 }
 

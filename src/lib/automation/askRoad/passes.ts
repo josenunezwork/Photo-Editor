@@ -67,7 +67,8 @@ export const goingOn = ({ outlines, paid, prints, steps }: Memory): Memory => ({
  * image model takes no limit for a single picture: `HOLD` is what it reaches at most with six thousand tokens of thought, three
  * times more than was ever seen (scripts/generalImageWorker/imagePrices.ts).
  */
-const AGREED = { pictures: 6, usd: 0.5 }, PICTURE = 0.07, HOLD = 0.1;
+export const AGREED = { pictures: 6, usd: 0.5 };
+const PICTURE = 0.07, HOLD = 0.1;
 /** Antigravity draws in about one megapixel, whatever it is sent. */
 const PLAN_DRAWS = 1024 * 1024;
 const sharpOf = (at: Box | null, photo: Pixels): number => { const { bottom, left, right, top } = sentOf(at, photo); return Math.min(1, Math.sqrt(PLAN_DRAWS / ((right - left) * (bottom - top)))); };
@@ -117,11 +118,13 @@ export interface PassJob {
 
 interface Real { readonly step: Step; readonly photo: Pixels; readonly print: string; /** Names of the other photos it shows. */ readonly others: readonly string[]; readonly run: (ports: ToolPorts) => Promise<Tooled<Thing | Pixels>> }
 
-const hex = async (...parts: readonly (string | Uint8Array | Uint8ClampedArray)[]): Promise<string> => {
+export const hashOf = async (...parts: readonly (string | Uint8Array | Uint8ClampedArray)[]): Promise<string> => {
   const each = await Promise.all(parts.map((one) => crypto.subtle.digest('SHA-256', (typeof one === 'string' ? new TextEncoder().encode(one) : new Uint8Array(one.buffer, one.byteOffset, one.byteLength)) as Uint8Array<ArrayBuffer>)));
   const all = await crypto.subtle.digest('SHA-256', new Uint8Array(each.flatMap((one) => [...new Uint8Array(one)])));
   return Array.from(new Uint8Array(all), (byte) => byte.toString(16).padStart(2, '0')).join('');
 };
+/** The print of a picture: the same for the same pixels, whatever it is called. */
+export const printOf = ({ data, height, width }: Pixels): Promise<string> => hashOf(`${width.toString()} ${height.toString()}`, data);
 const wordsOf = (text: string): string[] => text.match(/[\p{L}\p{N}]+/gu) ?? [];
 /** Short pieces side by side as one word: a number or a name can be taken apart, “4 1 1 1”. */
 const runsOf = (words: readonly string[]): string[] => words.map((one) => (one.length < 3 ? one : ' ')).join('').split(' ').filter((one) => one.length > 2);
@@ -227,7 +230,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
       const pixels = await photo(ref.file);
       if (!pixels) return null;
       let print = prints.get(ref.file);
-      if (print === undefined) { print = await hex(`${pixels.width.toString()} ${pixels.height.toString()}`, pixels.data); prints.set(ref.file, print); }
+      if (print === undefined) { print = await printOf(pixels); prints.set(ref.file, print); }
       return { pixels, print, said: ref.file, from: [ref.file], lifted: null };
     }
     const step = steps.get(ref.step);
@@ -244,7 +247,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
       const refused = wordsRefused(words, program, wish);
       if (refused) return { header: { refused } };
       // Pixels a program put together may hold a stand-in, once it was handed one.
-      const standsIn = gave !== 'nothing', main = own ? { pixels: { width: own.width, height: own.height, data: new Uint8ClampedArray(own.data.buffer, own.data.byteOffset, own.data.byteLength) as Uint8ClampedArray<ArrayBuffer> }, print: await hex(`${own.width.toString()} ${own.height.toString()}`, own.data), said: madeOf(job.read?.() ?? []), from: job.read?.() ?? [], lifted: null } : await really(of as PictureRef);
+      const standsIn = gave !== 'nothing', main = own ? { pixels: { width: own.width, height: own.height, data: new Uint8ClampedArray(own.data.buffer, own.data.byteOffset, own.data.byteLength) as Uint8ClampedArray<ArrayBuffer> }, print: await hashOf(`${own.width.toString()} ${own.height.toString()}`, own.data), said: madeOf(job.read?.() ?? []), from: job.read?.() ?? [], lifted: null } : await really(of as PictureRef);
       const others = await Promise.all(see.map(really)), kept = await Promise.all(keep.map(really)), isReal = main !== null && !(own && standsIn) && others.every((one) => one !== null) && kept.every((one) => one?.lifted);
       const standIn = async (): Promise<Awaited<ReturnType<ProgramBoxTools['answer']>>> => {
         if (tool !== 'cutOut') { if (gave === 'nothing') gave = 'drawing'; return { header: { same: true } }; }
@@ -257,7 +260,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
       if (!isReal) { isOpen = true; return standIn(); }
       if (kept.some((one) => one!.lifted!.on.width !== main.pixels.width || one!.lifted!.on.height !== main.pixels.height)) return { header: { refused: tool === 'clear' ? 'clear takes things away from the very photo they were cut out of, and this picture has another size.' : '`keep` holds things of the very photo that imagine changes. Let imagine change that photo first, and lay it into another picture afterwards.' } };
       // What decides the answer decides the key: the place counts for a drawing, too.
-      const key = await hex(JSON.stringify([tool, words, box, ...(tool === 'clear' ? [places, keepPlaces] : [])]), main.print, ...others.map((one) => one!.print), '|', ...kept.map((one) => one!.print)), before = steps.get(key);
+      const key = await hashOf(JSON.stringify([tool, words, box, ...(tool === 'clear' ? [places, keepPlaces] : [])]), main.print, ...others.map((one) => one!.print), '|', ...kept.map((one) => one!.print)), before = steps.get(key);
       if (before?.state === 'refused') return { header: { refused: before.said } };
       if (before?.state === 'done' && before.made) {
         if ('picture' in before.made) return { header: { step: key }, data: bytesOf(before.made.picture) };
@@ -306,5 +309,5 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
   }
 }
 
-/** One line for each step, for whoever mends the program. */
-export const cardOf = ({ steps }: Memory, most = 12): string => [...steps.values()].filter(({ state }) => state === 'done' || state === 'refused').slice(-most).map(({ of, said, state }) => `- ${of}: ${said}${state === 'refused' ? ' (refused)' : ''}`).join('\n');
+/** One line for each step, for whoever mends the program. `before`: steps of an earlier turn, which this program knows nothing of. */
+export const cardOf = ({ steps }: Memory, most = 12, before: ReadonlySet<Step> = new Set()): string => [...steps.values()].filter((step) => !before.has(step) && (step.state === 'done' || step.state === 'refused')).slice(-most).map(({ of, said, state }) => `- ${of}: ${said}${state === 'refused' ? ' (refused)' : ''}`).join('\n');

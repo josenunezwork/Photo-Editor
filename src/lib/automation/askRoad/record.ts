@@ -24,7 +24,7 @@ export interface GoalCheck {
 export const WORKS = ['away', 'thing', 'picture', 'file'] as const;
 /** One thing that must be true at the end. Whether it is stands with each state, for a later step may spoil it. */
 export interface Goal { readonly what: string; readonly work: (typeof WORKS)[number]; readonly check: GoalCheck; /** Goals of one turn are made in one step, low numbers first. The plan may change: then these do. */ readonly turn: number }
-/** `no`: tried or looked at, and not true; `why` is for the person. */
+/** `no`: tried or looked at, and not true; `why` is for the person. `yes` without `by`: it was made, and nobody could check it. */
 export interface Holds { readonly is: 'open' | 'yes' | 'no'; readonly by?: 'script' | 'look' | 'person'; readonly why?: string }
 
 /** `print`: of its pixels, or of its bytes when it is no picture; `width` and `height` are 0 then. */
@@ -72,7 +72,7 @@ export interface StepDone {
   readonly spent: Spent;
 }
 /** `guessUsd`: what may have been paid besides, where no answer said it. */
-export interface Spent { readonly usd: number; readonly guessUsd: number; readonly pictures: number; readonly tokens: number; readonly ms: number }
+export interface Spent { /** For pictures: what the person agreed to is counted in this. */ readonly usd: number; readonly guessUsd: number; readonly pictures: number; /** Of models asked in words; 0 where nobody counts them. */ readonly tokens: number; readonly ms: number }
 /** What may still be used: the money that was agreed to, steps, and time. */
 export interface Left { readonly usd: number; readonly steps: number; readonly ms: number }
 
@@ -124,9 +124,17 @@ export function spoiledBy(record: AskRecord, id = record.now): number[] {
   const { from, holds } = stateOf(record, id);
   return from === null ? [] : stateOf(record, from).holds.flatMap((was, n) => (was.is === 'yes' && holds[n]!.is === 'no' ? [n] : []));
 }
+export const lastOf = <T>(all: readonly T[], is: (one: T) => boolean): T | undefined => all.filter(is).at(-1);
+/** Why a goal does not hold, in words for the person: by whoever checked it, else by the last step that failed at it. */
+export const whyNot = (record: AskRecord, goal: number, id = record.now): string => stateOf(record, id).holds[goal]!.why ?? (lastOf(record.steps, ({ goals, went }) => went === 'failed' && goals.includes(goal))?.said || record.goals[goal]!.what);
+/** An end that is not whole, given as that; empty when all is true. */
+export function howFar(record: AskRecord, id = record.now): string {
+  const { goals } = record, not = openGoals(record, id).flat();
+  return not.length ? `${(goals.length - not.length).toString()} of ${goals.length.toString()} steps are done. Not done: ${not.map((n) => whyNot(record, n, id).trim().replace(/[^.!?]$/u, '$&.')).join(' ')}` : '';
+}
 const count = ({ holds }: State, is: Holds['is']): number => holds.filter((one) => one.is === is).length;
-/** More that holds; of two alike less that is known to be wrong, and then the newer one. */
-export const isAhead = (one: State, than: State): boolean => (count(one, 'yes') - count(than, 'yes') || count(than, 'no') - count(one, 'no') || one.id - than.id) > 0;
+/** Above 0 when more holds in the first one, or as much and less is known to be wrong. */
+export const aheadBy = (one: State, than: State): number => count(one, 'yes') - count(than, 'yes') || count(than, 'no') - count(one, 'no');
 
 /** A step was taken. What it made becomes the state to go on from; whoever finds it worse goes back with `goneBack`. */
 export function withStep(record: AskRecord, { made, ...step }: Omit<StepDone, 'made'> & { readonly made?: Pick<State, 'files' | 'holds'> }): AskRecord {
@@ -134,7 +142,7 @@ export function withStep(record: AskRecord, { made, ...step }: Omit<StepDone, 'm
   return {
     ...record, steps: [...record.steps, { ...step, made: state?.id ?? null }], spent: plus(spent, step.spent),
     left: { usd: Math.max(0, left.usd - step.spent.usd), steps: Math.max(0, left.steps - 1), ms: Math.max(0, left.ms - step.spent.ms) },
-    ...(state ? { states: [...record.states, state], now: state.id, best: isAhead(state, stateOf(record, record.best)) ? state.id : record.best } : {}),
+    ...(state ? { states: [...record.states, state], now: state.id, best: aheadBy(state, stateOf(record, record.best)) >= 0 ? state.id : record.best } : {}),
   };
 }
 /** On from an earlier state. The later ones stay, and so does all that was found; a form is of the state that was left. */

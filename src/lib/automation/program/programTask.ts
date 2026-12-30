@@ -33,7 +33,7 @@ export interface EarlierTry { readonly program: string; readonly happened: strin
 
 export interface ProgramTask {
   readonly words: string;
-  /** When it is made in stages: what this program is to make of it, and what is there already (askRoad/stages.ts). */
+  /** When it is made in several steps: what this program is to make of it, and what is there already (askRoad/loop.ts). */
   readonly stage?: string;
   /** The form of a bare answer, when somebody waits for one. */
   readonly reply?: string;
