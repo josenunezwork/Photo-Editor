@@ -1,8 +1,8 @@
 /** Turns a picture until its own long straight lines stand upright and level. An angle that was read off a small picture is a few degrees wrong; the lines are not. */
 import { checkedPicture, resize, turn, type Picture } from './pictures';
 
-/** Degrees to each side of the named angle that are tried, first and then finer; the longer side it is measured on; and the most edge points. */
-const REACH = 10, STEP = 0.25, FINE = 0.05, EDGE = 700, POINTS = 24_000;
+/** Degrees to each side of the named angle that are tried, first and then finer; the longer side it is measured on; and the most edge points. Where the lines still come together better at the end of that, it goes on, up to so far from the named angle. */
+const REACH = 10, FARTHEST = 20, STEP = 0.25, FINE = 0.05, EDGE = 700, POINTS = 24_000;
 /** A line counts for an angle when it runs within so many degrees of upright or level there. */
 const ALONG = 4;
 /** The best angle is taken only when its lines come together so many times better than usual among those tried. */
@@ -36,9 +36,16 @@ function together(points: readonly EdgePoint[], degrees: number): number {
 
 /** The angle near `degrees` at which its straight lines stand upright and level; `degrees` itself where it has none. */
 export function levelAngle(picture: Picture, degrees: number): number {
-  const points = edgePoints(checkedPicture(picture)), tried = Array.from({ length: Math.round(REACH * 2 / STEP) + 1 }, (_, n) => { const angle = degrees - REACH + n * STEP; return { angle, much: together(points, angle) }; });
-  const usual = tried.map(({ much }) => much).sort((a, b) => a - b)[tried.length >> 1]!, best = tried.reduce((most, one) => (one.much > most.much ? one : most));
-  if (!points.length || best.much <= usual * PLAIN) return degrees;
+  const points = edgePoints(checkedPicture(picture));
+  let best = { angle: degrees, much: 0 };
+  for (let middle = degrees; ; middle = best.angle) {
+    const tried = Array.from({ length: Math.round(REACH * 2 / STEP) + 1 }, (_, n) => { const angle = middle - REACH + n * STEP; return { angle, much: together(points, angle) }; }).filter(({ angle }) => Math.abs(angle - degrees) <= FARTHEST);
+    const usual = tried.map(({ much }) => much).sort((a, b) => a - b)[tried.length >> 1]!, now = tried.reduce((most, one) => (one.much > most.much ? one : most));
+    if (!points.length || now.much <= usual * PLAIN) return degrees;
+    const isEnd = now.angle !== best.angle && Math.abs(now.angle - middle) > REACH - ALONG && Math.abs(now.angle - degrees) < FARTHEST;
+    best = now;
+    if (!isEnd) break;
+  }
   const finer = Array.from({ length: Math.round(STEP * 2 / FINE) + 1 }, (_, n) => { const angle = best.angle - STEP + n * FINE; return { angle, much: together(points, angle) }; }).reduce((most, one) => (one.much > most.much ? one : most));
   return Math.round(finer.angle * 100) / 100;
 }
