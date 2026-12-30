@@ -16,7 +16,11 @@ export interface TruthScore {
   /** Steps at the border of the place that the truth does not have, in steps of 255. */
   readonly join: number;
 }
-/** From these on it is no longer taken as right. Set on results that an eye had judged. */
+/**
+ * From these on it is no longer taken as right. Against one eye on 59 results of 60 cases it agreed on 27 of 30 where a picture was drawn anew, and on
+ * 24 of 29 where our free fill did it all: a clean fill that made up other wood or cloth than the truth has counts as wrong here. So for a free fill, and
+ * for a thing that was added elsewhere, it sorts what to look at first and does not judge.
+ */
 export const TRUTH_LIMITS: TruthScore = { place: 9, worst: 20, rest: 0.06, detail: 0.45, outside: 0.012, join: 9 };
 export const isNearTruth = (one: TruthScore): boolean => one.place <= TRUTH_LIMITS.place && one.worst <= TRUTH_LIMITS.worst && one.rest <= TRUTH_LIMITS.rest && one.detail >= TRUTH_LIMITS.detail && one.outside <= TRUTH_LIMITS.outside && one.join <= TRUTH_LIMITS.join;
 

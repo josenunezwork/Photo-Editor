@@ -12,6 +12,7 @@
  *
  * `--paint played[:google|:agy][:good|:usual|:bad]` `[--paint-seed 1]`: nothing is sent and nothing paid; an image model is played from the truth of a
  * made case (playedPainter.ts). Each result says that it was played, and how far it is from the truth. A job without a truth has no image model.
+ * `--replies <folder>[,<folder>]`: a real reply that lies there for the same photo, place and words comes first. The folders are only read.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -41,16 +42,18 @@ import { loadHandImage, saveHandImage } from '../../../scripts/hand/io';
 import { openBox } from './boxPort';
 import { fillHere } from './fillHere';
 import { answersIn, askClaude, localTools, paintBy, takeSecrets } from './chainPorts';
-import { openMadeTruth, PLAYED_SORTS, playedPainter, type PlayedReply } from './playedPainter';
+import { openMadeTruth, PLAYED_SORTS, playedPainter, savedFirst, type PlayedReply } from './playedPainter';
 import { Purse } from './purse';
 import { openShellModels } from './shellModels';
 import { isNearTruth, scoreAgainstTruth } from './truthScore';
 
-const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { jobs: { type: 'string' }, programs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, cases: { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, cap: { type: 'string', default: '1' }, 'picture-cap': { type: 'string', default: '0' }, 'first-only': { type: 'boolean', default: false }, minutes: { type: 'string', default: '8' }, 'stop-at-price': { type: 'boolean', default: false }, writer: { type: 'string', default: 'app' }, shell: { type: 'string' }, 'no-sam': { type: 'boolean', default: false }, paint: { type: 'string' }, 'paint-seed': { type: 'string', default: '1' } } });
+const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { jobs: { type: 'string' }, programs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, cases: { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, cap: { type: 'string', default: '1' }, 'picture-cap': { type: 'string', default: '0' }, 'first-only': { type: 'boolean', default: false }, minutes: { type: 'string', default: '8' }, 'stop-at-price': { type: 'boolean', default: false }, writer: { type: 'string', default: 'app' }, shell: { type: 'string' }, 'no-sam': { type: 'boolean', default: false }, paint: { type: 'string' }, 'paint-seed': { type: 'string', default: '1' }, replies: { type: 'string' } } });
 if (args.writer !== 'app' && args.writer !== 'turns') throw new Error('--writer is app or turns.');
 const isApp = args.writer === 'app', gear = gearOf('claude');
 const [paintWay, whosePaint = 'google', paintSort = 'mixed'] = (args.paint ?? '').split(':');
 if (args.paint !== undefined && (paintWay !== 'played' || !['google', 'agy'].includes(whosePaint) || !['mixed', ...PLAYED_SORTS].includes(paintSort) || args.painter || args.cases)) throw new Error('--paint is played, played:google or played:agy, and may end in :good, :usual or :bad. It goes with neither --painter nor --cases.');
+if (args.replies !== undefined && !args.paint) throw new Error('--replies goes with --paint played.');
+const replies = (args.replies ?? '').split(',').filter(Boolean).map((folder) => resolve(folder));
 if (!args.jobs || !args.out) throw new Error('Usage: runRoad.ts -- --jobs <folder> --out <folder>');
 const KIT = join(import.meta.dirname, '../../../src/lib/automation/programBox/kit'), page = ['PAGE.md', 'PHOTO.md'].map((name) => readFileSync(join(KIT, name), 'utf8').trim()).join('\n\n');
 const env = takeSecrets(), jobs = resolve(args.jobs), programs = args.programs ? resolve(args.programs) : null, out = resolve(args.out), beside = dirname(out);
@@ -114,8 +117,9 @@ await Promise.all(list.map(async (id) => {
   const home = join(jobs, id), { files, words: wish } = JSON.parse(readFileSync(join(home, 'job.json'), 'utf8')) as { files: string[]; words: string }, desk = join(out, id), from = Date.now(), memory = newMemory(), seen = new Map<string, Pixels>(), halt = new AbortController(), signal = AbortSignal.any([halt.signal, AbortSignal.timeout(Number(args.minutes) * 60_000)]);
   mkdirSync(desk, { recursive: true });
   const photo = (name: string): Promise<Pixels | null> => { if (!isPhoto(name)) return Promise.resolve(null); const known = seen.get(name) ?? pixelsOf(join(home, 'in', name)); seen.set(name, known); return Promise.resolve(known); };
-  const drawn = drawingsOf(id, (line) => { note(line); }, halt), made = openMadeTruth(home), played: PlayedReply[] = [];
-  const playing = args.paint && made ? chainPainter({ folder: join(desk, 'played'), send: playedPainter({ truth: made, by: whosePaint as 'google' | 'agy', sort: paintSort as 'mixed', seed: `${args['paint-seed']} ${id}`, whence: (part) => cutFrom.get(printOf(part.data)) ?? null, onNone: (why) => { note(`nothing was played: ${why}`); }, onPlayed: (one) => { played.push(one); note(`PLAYED, no real picture: ${one.by}, ${one.sort}${one.miss ? `, ${one.miss}` : ''}, for “${one.words.slice(0, 240).replace(/\s+/gu, ' ')}”`); } }) }) : null;
+  const drawn = drawingsOf(id, (line) => { note(line); }, halt), made = openMadeTruth(home), played: PlayedReply[] = [], saved: string[] = [];
+  const player = args.paint && made ? playedPainter({ truth: made, by: whosePaint as 'google' | 'agy', sort: paintSort as 'mixed', seed: `${args['paint-seed']} ${id}`, whence: (part) => cutFrom.get(printOf(part.data)) ?? null, onNone: (why) => { note(`nothing was played: ${why}`); }, onPlayed: (one) => { played.push(one); note(`PLAYED, no real picture: ${one.by}, ${one.sort}${one.miss ? `, ${one.miss}` : ''}, for “${one.words.slice(0, 240).replace(/\s+/gu, ' ')}”`); } }) : null;
+  const playing = player || replies.length ? chainPainter({ folder: join(desk, 'played'), send: savedFirst(replies, (key, words) => { saved.push(key); note(`A SAVED REAL REPLY, paid for before: ${key.slice(0, 12)}, for “${words.slice(0, 240).replace(/\s+/gu, ' ')}”`); }, player) }) : null;
   const timed = async <T,>(work: () => Promise<T>): Promise<T> => { const start = Date.now(); try { return await work(); } finally { note(`the box worked for ${((Date.now() - start) / 1000).toFixed(1)} s`); } };
   const readFile = async (name: string): Promise<ProgramBoxGiven> => { const own = await photo(name); return own ? { width: own.width, height: own.height, data: new Uint8Array(own.data.buffer, own.data.byteOffset, own.data.byteLength) } : { bytes: new Uint8Array(readFileSync(join(home, 'in', name))) }; };
   const log: string[] = [], since = (): string => `${((Date.now() - from) / 1000).toFixed(1)} s`, note = (line: string): void => { log.push(`${since()} ${line}`); writeFileSync(join(desk, 'log.txt'), `${log.join('\n')}\n\n${cardOf(memory)}\n`); };
@@ -174,7 +178,7 @@ await Promise.all(list.map(async (id) => {
   } catch (error) {
     note(`${id} stopped after ${passes.toString()} passes: ${error instanceof ProgramBoxError ? `${error.code}${error.line ? ` in line ${error.line.toString()}` : ''}: ${error.detail}` : error instanceof Error ? error.message : String(error)}`);
   }
-  writeFileSync(join(desk, 'result.json'), JSON.stringify({ say: answered, states: memory.steps.size + passes, programs: written, passes, seconds: Math.round((Date.now() - from) / 1000), usd: memory.paid.usd, ...(args.paint ? { paint: 'played', played } : {}), ...(truth ? { truth } : {}) }, null, 1));
+  writeFileSync(join(desk, 'result.json'), JSON.stringify({ say: answered, states: memory.steps.size + passes, programs: written, passes, seconds: Math.round((Date.now() - from) / 1000), usd: memory.paid.usd, ...(args.paint ? { paint: 'played', played, ...(replies.length ? { saved } : {}) } : {}), ...(truth ? { truth } : {}) }, null, 1));
   console.log(log.at(-1));
 }));
 tools.close();

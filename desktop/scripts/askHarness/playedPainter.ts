@@ -281,6 +281,33 @@ export function unfit(truth: MadeTruth, words: string): string | null {
   if (KEYED.test(words)) return outlined(truth, words) ? null : 'no outline of it is known';
   return new RegExp(truth.made.thing, 'iu').test(about(words)) ? null : `the made truth is about “${truth.made.thing}”`;
 }
+/** Of a photo made wider so much may lie past the truth: more would be made up here, and a fault of ours be taken for one of the road. */
+const MOST_PAST = 0.02;
+/** How much of the part lies past the sides of the truth, 0 to 1. Only a wider photo is asked for what lies there. */
+function pastTruth({ made, truth }: MadeTruth, part: Size, { sx, sy, tx, ty }: Lie): number {
+  if (made.kind !== 'wider') return 0;
+  const inside = (size: number, by: number, to: number, at: number, all: number): number => Math.max(0, Math.min(all, (size - to) / by + at) - Math.max(0, -to / by + at)) / (size / by);
+  return 1 - inside(part.width, sx, tx, made.at[0], truth.width) * inside(part.height, sy, ty, made.at[1], truth.height);
+}
+/** Replies that were paid for before, as `chainPaint.ts` keeps them (`<key>.reply`): the key is the photo, the place and the words, so what is found is the real answer to the same question. Read only. */
+export function savedReply(folders: readonly string[], key: string): Awaited<ReturnType<SendPicture>> | null {
+  for (const folder of folders) {
+    const path = join(folder, `${key}.reply`);
+    if (!existsSync(path)) continue;
+    const bytes = readFileSync(path), end = bytes.indexOf(10), head = JSON.parse(bytes.toString('utf8', 0, end)) as { sha256: string; picture: number; mimeType: string | null }, body = bytes.subarray(end + 1);
+    if (createHash('sha256').update(body).digest('hex') !== head.sha256) throw new Error(`${path} is not whole.`);
+    return { usd: 0, raw: body.subarray(head.picture), image: head.mimeType ? { bytes: body.subarray(0, head.picture), mimeType: head.mimeType } : null };
+  }
+  return null;
+}
+/** A saved real reply first, else what `otherwise` plays, else there is no image model. */
+export function savedFirst(folders: readonly string[], onSaved: (key: string, words: string) => void, otherwise: SendPicture | null): SendPicture {
+  return (one, stop) => {
+    const saved = savedReply(folders, one.key);
+    if (saved) { onSaved(one.key, one.words); return Promise.resolve(saved); }
+    return otherwise ? otherwise(one, stop) : Promise.reject(none());
+  };
+}
 /** Sends nothing anywhere. */
 export function playedPainter({ by, onNone, onPlayed, seed, sort, truth, whence }: PlayedOptions): SendPicture {
   return async ({ height, key, png, shape, width, words }) => {
@@ -290,6 +317,8 @@ export function playedPainter({ by, onNone, onPlayed, seed, sort, truth, whence 
     const known = cutFrom && placeOf(truth.photo, cutFrom.photo), sx = cutFrom ? part.width / (cutFrom.area.right - cutFrom.area.left) : 1, sy = cutFrom ? part.height / (cutFrom.area.bottom - cutFrom.area.top) : 1;
     const lie = cutFrom ? known && then(known, { sx, sy, tx: -cutFrom.area.left * sx, ty: -cutFrom.area.top * sy }) : placeOf(truth.photo, part);
     if (!lie) { onNone('the made photo was not found in the picture that was sent'); throw none(); }
+    const past = pastTruth(truth, part, lie);
+    if (past > MOST_PAST) { onNone(`the made truth ends before the sides of this picture do: ${Math.round(past * 100).toString()} % of it lies past them`); throw none(); }
     const plan = playedPlan(`${seed} ${key}`, sort), { miss } = plan;
     onPlayed({ key, by, sort: plan.sort, miss, words, lie });
     if (miss === 'busy') throw none('The image model refused: 503 The model is overloaded. Try again later. (played)');

@@ -1,4 +1,7 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 
@@ -7,7 +10,7 @@ import type { Pixels } from '@/lib/automation/askChain/types';
 import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
 
 import { decodeGeminiJpeg, readGeminiJpegGeometry } from '../../../scripts/generalImageWorker/geminiJpegDecode';
-import { grown, placeOf, playedPainter, playedPlan, seeded, type MadeTruth, type PlayedReply } from './playedPainter';
+import { grown, placeOf, playedPainter, playedPlan, savedFirst, seeded, type MadeTruth, type PlayedReply } from './playedPainter';
 import { isNearTruth, scoreAgainstTruth } from './truthScore';
 
 const WIDE = 320, HIGH = 240, THING = { left: 60, top: 90, right: 120, bottom: 150 };
@@ -41,6 +44,26 @@ it('has no picture where no truth is known: other things, and other photos', asy
   for (let at = 0; at < other.data.length; at += 1) other.data[at] = at % 4 === 3 ? 255 : next() * 255;
   await expect(send(ask(other, 'Take the box away.'), stop)).rejects.toMatchObject({ notSent: true });
   expect(why).toHaveLength(2);
+});
+
+it('makes nothing up past the sides of the truth', async () => {
+  const { photo, truth } = made(), wider: MadeTruth = { made: { kind: 'wider', at: [0, 0], thing: 'photo|ground' }, photo: cut(photo, { left: 0, top: 0, right: 220, bottom: HIGH }), truth, thing: null, other: null, differs: new Uint8Array(WIDE * HIGH).fill(255) }, why: string[] = [];
+  const frame = (left: number): Pixels => { const out = blank(WIDE, HIGH); out.data.fill(255); for (let y = 0; y < HIGH; y += 1) out.data.set(wider.photo.data.subarray(y * 220 * 4, (y + 1) * 220 * 4), (y * WIDE + left) * 4); return out; };
+  const send = playedPainter({ truth: wider, by: 'google', sort: 'good', seed: '1', onPlayed: () => undefined, onNone: (one) => { why.push(one); } });
+  expect((await send(ask(frame(0), 'Let the ground go on.'), stop)).image).not.toBeNull();
+  await expect(send(ask(frame(50), 'Let the ground go on.'), stop)).rejects.toMatchObject({ notSent: true });
+  expect(why[0]).toContain('% of it lies past');
+});
+
+it('gives a saved real reply first, and only for the same question', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'saved-reply-')), told: string[] = [], body = Buffer.from('pictureraw'), part = made().photo;
+  try {
+    writeFileSync(join(folder, 'k.reply'), Buffer.concat([Buffer.from(`${JSON.stringify({ usd: 0.1, mimeType: 'image/jpeg', picture: 7, sha256: createHash('sha256').update(body).digest('hex') })}\n`), body]));
+    const send = savedFirst([folder], (key) => { told.push(key); }, null), got = await send(ask(part, 'Take the box away.'), stop);
+    expect([Buffer.from(got.image!.bytes).toString(), Buffer.from(got.raw).toString(), got.usd]).toEqual(['picture', 'raw', 0]);
+    await expect(send({ ...ask(part, 'Take the box away.'), key: 'other' }, stop)).rejects.toMatchObject({ notSent: true });
+    expect(told).toEqual(['k']);
+  } finally { rmSync(folder, { recursive: true }); }
 });
 
 it('finds the photo in a part of it and in a larger frame', () => {
