@@ -11,6 +11,7 @@ interface Names {
   turn(picture: Picture, degrees: number, how?: { level?: boolean }): Picture;
   cut(picture: Picture, place: readonly number[]): Picture;
   stand(thing: Picture, how: { centerX: number; foot: number; height?: number }): Picture;
+  tallest(thing: Picture): number;
   shadow(thing: Picture, how?: { on?: 'wall' }): Picture;
   arrange(things: readonly Picture[], how: Record<string, unknown>): Picture[];
   straight(photo: Picture, corners: readonly (readonly [number, number])[], size: { width: number; height: number }): Picture;
@@ -161,4 +162,20 @@ it('takes the side of a thing that widens upward for no foot: its shadow stays d
 it('leaves the shadow of a round thing on the floor, below where it curves up', () => {
   const ball = painted(300, 300, (x, y) => [200, 90, 60, Number(Math.hypot(x - 150, y - 150) < 149)]), shade = kit().shadow(ball), alpha = (x: number, y: number): number => pixel(shade, x - shade.left, y - shade.top)[3]!;
   expect([alpha(70, 285) > 35, alpha(240, 285) > 35]).toEqual([true, true]);
+});
+
+it('says how tall a thing may be and stay sharp, sets it just so tall, and names that when more is asked', () => {
+  const { stand, tallest } = kit(), pot = { ...painted(140, 200, (x, y) => (x >= 20 && x < 120 && y >= 10 && y < 190 ? [180, 90, 60, 1] : [0, 0, 0, 0])), name: 'the pot' }, most = tallest(pot);
+  const at = stand(pot, { centerX: 500, foot: 900, height: most });
+  expect([most, at.height, at.top + at.height]).toEqual([288, 288, 900]);
+  expect(() => stand(pot, { centerX: 500, foot: 900, height: 800 })).toThrow(new RegExp(`is height: ${most.toString()} \\(width: 160\\)`, 'u'));
+});
+
+it('enlarges past 1.3 times with edges as sharp as the plain way has at 1.3, upright, and clear where it was clear', () => {
+  const { stand } = kit(), step = painted(200, 200, (x, y) => (y >= 20 && y < 180 && x >= 20 && x < 180 ? (x < 100 ? [40, 40, 40, 1] : y < 100 ? [220, 220, 220, 1] : [220, 160, 160, 1]) : [0, 0, 0, 0]));
+  /** So many pixels the edge from dark to light takes. */
+  const soft = (one: Picture): number => { const y = Math.round(one.height / 4); let n = 0; for (let x = Math.round(one.width * 0.4); x < one.width * 0.6; x += 1) { const v = pixel(one, x, y)[0]!; if (v > 60 && v < 200) n += 1; } return n; };
+  const plain = stand(step, { centerX: 300, foot: 400, height: 208 }), large = stand(step, { centerX: 300, foot: 400, height: 256 });
+  expect([large.width, large.height, soft(large) <= soft(plain)]).toEqual([256, 256, true]);
+  expect([near(pixel(large, 200, 60), [220, 220, 220], 6), near(pixel(large, 200, 200), [220, 160, 160], 6), pixel(large, 128, 128)[3]]).toEqual([true, true, 255]);
 });

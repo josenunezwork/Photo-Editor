@@ -1,4 +1,5 @@
 /** Setting things that were cut out: on a line, as large as they are to be, with the shadow of a thing that stands or hangs. */
+import { enlargeWithDetail } from './enlarge';
 import { checkedPicture, cut, inkBox, inRange, resize, type Box, type Picture } from './pictures';
 import { markShadow } from './whole';
 
@@ -16,9 +17,9 @@ export interface ArrangeOptions {
   readonly same?: boolean;
 }
 
-/** Past this a thing gets soft. */
-const MOST_ENLARGED = 1.3;
-/** Stay just under MOST_ENLARGED so rounding in `stand` never trips the enlargement guard. */
+/** Past the first a thing gets soft the plain way, and past the second also the way that keeps its edges. */
+const PLAIN_ENLARGED = 1.3, MOST_ENLARGED = 1.6;
+/** Just under what the plain way allows: things in a row are all enlarged by one way. */
 const ARRANGE_MOST_ENLARGED = 1.29;
 
 /** The line on which the lowest solid pixels lie, from the picture's own top. */
@@ -39,14 +40,20 @@ function seenBox({ data, height, width }: Picture): Box {
 }
 
 export interface Place { readonly centerX: number; readonly foot: number; readonly width?: number; readonly height?: number }
+/** How tall it may stand and be sharp still. */
+export function tallest(thing: Named): number {
+  const all = cut(checkedPicture(thing), inkBox(thing)), { bottom, top } = seenBox(all);
+  return Math.max(1, Math.floor((bottom - top) * MOST_ENLARGED));
+}
+
 /** As tall (or as wide) as you say, its lowest point on y = foot. */
 export function stand(thing: Named, { centerX, foot, height, width }: Place): Named {
   const place = '`stand(thing, {centerX, foot, height})`: ', all = cut(checkedPicture(thing), inkBox(thing)), seen = seenBox(all), wide = seen.right - seen.left, called = `“${thing.name ?? 'It'}”`;
   inRange(centerX, -30_000, 30_000, `${place}centerX`); inRange(foot, -30_000, 30_000, `${place}foot`);
   if (height !== undefined) inRange(height, 1, 30_000, `${place}height`); else if (width !== undefined) inRange(width, 1, 30_000, `${place}width`);
   const by = height !== undefined ? height / (seen.bottom - seen.top) : width !== undefined ? width / wide : 1;
-  if (by > MOST_ENLARGED) throw new Error(`${called} is ${all.width.toString()} × ${all.height.toString()} in the photo and would be enlarged ${by.toFixed(1)} times: it gets soft. Make it, and all that stands beside it, smaller.`);
-  const now = by === 1 ? all : resize(all, { width: Math.max(1, Math.round(all.width * by)), height: Math.max(1, Math.round(all.height * by)), fit: 'stretch' });
+  if (by > MOST_ENLARGED + 1e-9) throw new Error(`${called} is ${all.width.toString()} × ${all.height.toString()} in the photo and would be enlarged ${by.toFixed(1)} times: it gets soft. The largest that stays sharp is height: ${Math.floor((seen.bottom - seen.top) * MOST_ENLARGED).toString()} (width: ${Math.floor(wide * MOST_ENLARGED).toString()}). Take just that, not less, with \`foot\` to match; what stands beside it gets smaller by as much. Let \`answer\` say that it is no larger so that it stays sharp.`);
+  const size = { width: Math.max(1, Math.round(all.width * by)), height: Math.max(1, Math.round(all.height * by)) }, now = by === 1 ? all : by > PLAIN_ENLARGED ? enlargeWithDetail(all, size) : resize(all, { ...size, fit: 'stretch' });
   return { ...now, left: Math.round(centerX - (seen.left + wide / 2) * now.width / all.width), top: Math.round(foot - lowest(now)), ...(thing.name === undefined ? {} : { name: thing.name }), ...(thing.cutOff === undefined ? {} : { cutOff: thing.cutOff }) };
 }
 
