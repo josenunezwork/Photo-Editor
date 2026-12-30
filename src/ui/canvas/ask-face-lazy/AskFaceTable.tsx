@@ -51,7 +51,7 @@ export function AskFaceTable({ bottom, doubts, isOver, left, onAnswer, sources, 
   readonly tiles: readonly AskLiveTile[]; readonly sources: ReadonlyMap<string, AskLivePicture>; /** Only those still to be answered. */ readonly doubts: readonly AskFaceDoubt[];
   /** Files the person leaves out. */ readonly left: ReadonlySet<string>; readonly onAnswer: (index: number, isFine: boolean) => void; /** Room for the bar. */ readonly bottom: number; /** Nothing is in hand: it is done, or waits for the person. */ readonly isOver: boolean;
 }) {
-  const inHand = useRef<HTMLLIElement>(null), hand = isOver ? undefined : tiles.find(({ is }) => is === 'read')?.name, few = tiles.length <= 3, asked = new Set(doubts.map(({ name }) => name));
+  const inHand = useRef<HTMLLIElement>(null), /** The last one read: a program may read all of them before it gives anything back. */ hand = isOver ? undefined : tiles.filter(({ is }) => is === 'read').at(-1)?.name, few = tiles.length <= 3, asked = new Set(doubts.map(({ name }) => name));
   const scroll = useRef<HTMLDivElement>(null), hasDoubts = doubts.length > 0;
   useEffect(() => { inHand.current?.scrollIntoView?.({ block: 'nearest' }); }, [hand]);
   // What a person has to look at now stands at the top.
@@ -87,8 +87,8 @@ export function AskFaceTable({ bottom, doubts, isOver, left, onAnswer, sources, 
             {lot.of.map(({ is, name, picture }) => {
               const load = picture ?? sources.get(name), isOut = left.has(name);
               return (
-                <li aria-label={isOver && is !== 'made' ? name : `${name}, ${isOut ? COPY.leaveOut : COPY.tile[is]}`} className={few ? 'flex min-w-0 flex-col gap-2' : 'min-w-0'} data-ask-live-tile={is} key={name} ref={name === hand ? inHand : undefined} title={name}>
-                  <span className="relative block aspect-square overflow-hidden rounded" style={is === 'read' && !isOver ? { boxShadow: '0 0 0 2px var(--door)' } : undefined}>
+                <li aria-label={(isOver && is !== 'made') || (is === 'read' && name !== hand) ? name : `${name}, ${isOut ? COPY.leaveOut : COPY.tile[is]}`} className={few ? 'flex min-w-0 flex-col gap-2' : 'min-w-0'} data-ask-live-tile={is} key={name} ref={name === hand ? inHand : undefined} title={name}>
+                  <span className="relative block aspect-square overflow-hidden rounded" style={name === hand ? { boxShadow: '0 0 0 2px var(--door)' } : undefined}>
                     {load ? <WhenNear box="absolute inset-0" className={`h-full w-full object-contain transition-opacity duration-150 motion-reduce:transition-none ${(is === 'waiting' && !isOver) || isOut ? 'opacity-35' : ''}`} isAsked={false} label="" load={load} name={name} picture={picture ? 'made' : 'given'} /> : <FileName name={name} />}
                     {is === 'made' && !few && !isOut && !asked.has(name) ? <span className="mo-light absolute bottom-1 right-1 grid h-4 w-4 place-items-center rounded-full bg-black text-white"><Check aria-hidden="true" className="h-2.5 w-2.5" strokeWidth={3} /></span> : null}
                   </span>
