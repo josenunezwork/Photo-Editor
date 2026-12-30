@@ -129,7 +129,7 @@ interface Hard { readonly x: number; readonly y: number; readonly u: number; rea
 /** `faults`: why it cannot be taken. `rough`: between sound fillings of one place the one with less of it is the better one. */
 export interface Judged { readonly faults: readonly FillFault[]; readonly rough: number }
 type Four = [number, number, number, number];
-const boxOf = (place: Uint8Array, { height, width }: Pixels): Four => { const box: Four = [width, height, 0, 0]; place.forEach((is, p) => { if (is) { const x = p % width, y = Math.floor(p / width); box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x + 1); box[3] = Math.max(box[3], y + 1); } }); return box; };
+export const boxOf = (place: Uint8Array, { height, width }: Pixels): Four => { const box: Four = [width, height, 0, 0]; place.forEach((is, p) => { if (is) { const x = p % width, y = Math.floor(p / width); box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x + 1); box[3] = Math.max(box[3], y + 1); } }); return box; };
 
 /** Where a thing that stays is not as in the photo. Its outermost pixels are half ground. */
 function touchedThing(photo: Pixels, view: Pixels, stays: Uint8Array): FillFault['at'] | null {

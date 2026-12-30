@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { clear } from './clear';
+import { clear, clearDrawn } from './clear';
 import type { Picture } from './pictures';
 
 const WIDE = 300, HIGH = 240, BOX = [90, 60, 170, 180];
@@ -46,4 +46,16 @@ it('finds the thing in a piece that was cut out of a larger photo', () => {
   const photo = ground(bottle), now = clear({ ...photo, left: 400, top: 250 }, BOX);
   expect([now.left, now.top]).toEqual([400, 250]);
   expect(now.data).toEqual(clear(photo, BOX).data);
+});
+
+const OUTLINE = [103, 73, 152, 73, 152, 148, 164, 148, 164, 164, 103, 164];
+it('takes what was drawn off an even ground', () => {
+  const now = clearDrawn(ground(bottle), [OUTLINE]), at = (x: number, y: number): number => now.data[(y * WIDE + x) * 4]!;
+  expect([at(120, 120) > 180, at(156, 156) > 180]).toEqual([true, true]);
+});
+it('takes no small thing along that stands beside the outline', () => {
+  expect(() => clearDrawn(ground((x, y) => (isIn(x, y, [158, 76, 164, 84]) ? [180, 90, 60] : bottle(x, y))), [OUTLINE])).toThrow(/imagine/u);
+});
+it('leaves it to the app where another thing hangs together with what was drawn', () => {
+  expect(() => clearDrawn(ground((x, y) => (isIn(x, y, [150, 90, 190, 130]) ? [180, 90, 60] : bottle(x, y))), [OUTLINE])).toThrow(/imagine/u);
 });

@@ -22,7 +22,7 @@ import { signForPerson, signsOf } from '@/lib/automation/programBox/seenWords';
 
 import type { ToolPorts } from './contract';
 import { finishedIn, MOST_LOOKED_AT, standingIn, tooSmall } from './finishedIn';
-import { cardOf, newMemory, NotDrawnYet, runInPasses, type Memory, type PassJob } from './passes';
+import { cardOf, newMemory, NotDrawnYet, runInPasses, type Memory, type PassJob, type Step } from './passes';
 
 export interface RoadJob extends Omit<PassJob, 'memory' | 'standsBy'> {
   /** Of an earlier sentence about the same files: what was done then is not done again. */
@@ -82,6 +82,7 @@ const inLanes = ({ ask, cutout, paint, ...more }: ToolPorts): ToolPorts => ({ ..
 /** Without an answer nobody has looked: that is told, and the result is not lost with it. */
 export const eyesOf = (ask: ToolPorts['ask'], signal: AbortSignal, model: ModelAsk['model'] = 'small') => async (question: Omit<ModelAsk, 'model'>): Promise<string | null> => { try { return (await ask({ ...question, model }, signal)).text; } catch (error) { if (error instanceof NoAnswer && !signal.aborted) return null; throw error; } };
 
+const NOT_CLEAN = (why: string): string => `It could not be taken away cleanly, so your photo is as it was. ${why.replace(/[.\s]*$/u, '.')} What lies behind it has to be drawn there by an image model.`;
 const NOT_AGAIN = (names: readonly string[]): string => `Not looked at a second time: ${namesOf(names, 5)}.`;
 export interface AgainOver extends Pick<RoadJob, 'glance' | 'jpeg' | 'lists' | 'onStage' | 'page' | 'pictures' | 'signal' | 'task' | 'wish'> {
   readonly first: WrittenProgram; readonly files: readonly string[]; readonly photo: RoadJob['photo'];
@@ -112,6 +113,14 @@ export async function seenAgain({ ask, files, finished, first, glance, jpeg, lis
   }
 }
 
+/** Whether somebody who looked close found a fault in a place that `clear` filled. */
+const faultIn = ({ at }: Step, looks: readonly Looked[]): string | null => looks.flatMap(({ doubts }) => doubts ?? []).find(({ place }) => at && place && at.left < place.box.right && place.box.left < at.right && at.top < place.box.bottom && place.box.top < at.bottom)?.why ?? null;
+/** A filling is free, so it is never kept with a fault in it: the photo stays as it is, and the person hears what a clean one needs. What was paid for, and the good ones of many, stay with their doubts. */
+function withoutBadFill(end: RoadEnd, filled: readonly Step[]): RoadEnd {
+  const { outcome } = end, why = outcome.results.length === 1 && ![...end.memory.steps.values()].some(({ usd }) => usd > 0) ? filled.map((step) => faultIn(step, end.looks)).find((one) => one !== null) : undefined;
+  return why ? { ...end, looks: [], outcome: { ...outcome, results: [], answer: { did: 'refuse', value: null, say: NOT_CLEAN(why) } } } : end;
+}
+
 /** What its writer reads and sees of a result that would be sent back. `isWorse`: than one before it, whose close pictures are worth the room more. */
 async function sentBack(seen: readonly { readonly finished: Finished; readonly looked: Looked }[], memory: Memory, jpeg: RoadJob['jpeg'], isWorse: boolean): Promise<Look> {
   const bad = seen.filter(({ looked }) => looked.doubts?.length), close = bad.flatMap(({ looked: { doubts, name } }) => doubts!.flatMap(({ place, why }) => (place ? [{ pixels: pairOf(place), shows: `${name} close, inside ${said(place.box)}: ${why}` }] : []))).slice(0, MOST_SHOWN);
@@ -129,8 +138,8 @@ async function sentBack(seen: readonly { readonly finished: Finished; readonly l
 
 export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
   const { files, glance, jpeg, lists, look: gear, memory = newMemory(), onMended, onStage, onStands, page, photo, pictures, signal, task, together = (one) => one, wish, write } = job, ports = inLanes(job.ports);
-  const judged: (Omit<RoadEnd, 'doubts' | 'memory'> & { /** Of its program, as the writer knows it. */ readonly number: number; /** As it came, before anything was mended in it. */ readonly ran: ProgramBoxOutcome })[] = [];
-  let program = '', written = 0, mends = 0, usesTools = false, isPlain = false, last: (typeof judged)[number] | null = null, early: string | null = null, standsBy = false;
+  const judged: (Omit<RoadEnd, 'doubts' | 'memory'> & { /** Of its program, as the writer knows it. */ readonly number: number; /** As it came, before anything was mended in it. */ readonly ran: ProgramBoxOutcome; /** What `clear` filled for it. */ readonly filled: readonly Step[] })[] = [];
+  let program = '', written = 0, mends = 0, usesTools = false, isPlain = false, last: (typeof judged)[number] | null = null, early: string | null = null, standsBy = false, filled: Step[] = [];
   const look = eyesOf(ports.ask, signal), decide = eyesOf(ports.ask, signal, 'large');
   /** The best so far, with its pictures. */
   let standing: { readonly one: (typeof judged)[number]; readonly finished: readonly Finished[] } | null = null;
@@ -143,6 +152,7 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
     return gains.reduce((sum, gain) => sum + gain, 0) >= 0;
   };
   const best = (): RoadEnd => { const { looks, outcome, program: text } = standing!.one; return { looks, outcome, program: text, doubts: [], memory }; };
+  const bestOf = (): RoadEnd => withoutBadFill(best(), standing!.one.filled);
   let end: WrittenProgram;
   try {
     end = await writeProgram({
@@ -151,8 +161,8 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
       startFrom: () => (standing && standing.one !== last ? standing.one.number : null),
       run: async (text) => {
         const stands = standsBy;
-        program = text; usesTools = false; isPlain = false; last = null; early = null; standsBy = false;
-        try { return await runInPasses(text, { ...job, ports, memory, standsBy: stands, run: (one, tools) => job.run(one, { ...tools, answer: (...asked) => { usesTools = true; return tools.answer(...asked); } }) }); }
+        program = text; usesTools = false; isPlain = false; last = null; early = null; standsBy = false; filled = [];
+        try { return await runInPasses(text, { ...job, ports, memory, standsBy: stands, run: (one, tools) => job.run(one, { ...tools, answer: async (...asked) => { usesTools = true; const given = await tools.answer(...asked), step = typeof given.header.step === 'string' ? memory.steps.get(given.header.step) : undefined; if (step?.tool === 'clear' && !filled.includes(step)) filled.push(step); return given; } }) }); }
         catch (error) { if (error instanceof NotDrawnYet) early = text; throw error; }
       },
       lookAt: async (outcome, number) => {
@@ -168,9 +178,11 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
           // A layer lies on the photo, and only the picture of both was looked at: there is nothing to put back.
           const own = outcome.results.find((result) => result.kind === 'picture' && !result.packed && !result.laid?.length && result.name === one.name), after = own ? await mendedAt(wish, one, looked, given, decide) : { looked, now: one.now }, { doubts } = after.looked;
           return { finished: { ...one, now: after.now }, own: after.now === one.now ? null : own, looked: signs.length ? { ...after.looked, doubts: [...signs, ...doubts ?? []] } : after.looked };
-        })), isMended = seen.some(({ own }) => own), result: ProgramBoxOutcome = isMended ? { ...outcome, results: outcome.results.map((one) => { const now = seen.find(({ own }) => own === one)?.finished.now.data; return now ? { ...one, bytes: new Uint8Array(now.buffer, now.byteOffset, now.byteLength) } : one; }) } : outcome, mine = { program, outcome: result, ran: outcome, number, looks: seen.map(({ looked }) => looked) };
+        })), isMended = seen.some(({ own }) => own), result: ProgramBoxOutcome = isMended ? { ...outcome, results: outcome.results.map((one) => { const now = seen.find(({ own }) => own === one)?.finished.now.data; return now ? { ...one, bytes: new Uint8Array(now.buffer, now.byteOffset, now.byteLength) } : one; }) } : outcome, mine = { program, outcome: result, ran: outcome, number, filled, looks: seen.map(({ looked }) => looked) };
         if (isMended) onMended?.(outcome, result);
         judged.push(mine);
+        // The same filling is not handed out again: its place needs another outline, or a drawing.
+        for (const step of filled) { const why = faultIn(step, mine.looks); if (why) { step.state = 'refused'; step.said = `clear: it was filled, and somebody who looked at it says: ${why} So it was not used. \`imagine\` is the way here.`; } }
         const after = seen.map((one) => one.finished);
         if (await isBetter(mine, after)) standing = { one: mine, finished: after };
         onStands?.(best());
@@ -193,9 +205,9 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
   } catch (error) {
     // What was good is not lost with a mend that failed.
     if (!judged.length || signal.aborted || !(error instanceof ProgramBoxError || error instanceof WriterError || error instanceof NoAnswer)) throw error;
-    return best();
+    return bestOf();
   }
-  if (judged.some(({ ran }) => ran === end.outcome)) return best();
+  if (judged.some(({ ran }) => ran === end.outcome)) return bestOf();
   const plain: RoadEnd = { ...end, looks: [], memory };
   if (end.outcome.answer?.did !== 'done') return plain;
   onStands?.(plain);

@@ -59,7 +59,7 @@ export interface ClearAsk {
 }
 /** `said`: one line for the writer. A refusal says which step would mend it. */
 export type Tooled<T> =
-  | { readonly ok: true; readonly made: T; readonly said: string; readonly usd: number; /** For the person, whoever looked: what our own code knows to be uncertain. */ readonly doubt?: string }
+  | { readonly ok: true; readonly made: T; readonly said: string; readonly usd: number; /** For the person, whoever looked: what our own code knows to be uncertain. */ readonly doubt?: string; /** The place that it filled. */ readonly at?: Box }
   | { readonly ok: false; readonly say: string; readonly usd: number };
 export type CutOut = (ask: CutOutAsk, ports: ToolPorts, signal: AbortSignal) => Promise<Tooled<Thing>>;
 /** What it makes is as large as the photo; what nobody asked to change is the photo's own. */

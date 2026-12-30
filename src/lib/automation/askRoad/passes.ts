@@ -35,7 +35,7 @@ export interface Step {
   /** Every file that something of it may come from. */
   readonly from: readonly string[];
   /** The place it names there. */
-  readonly at: Box | null;
+  at: Box | null;
   state: 'noted' | 'doing' | 'done' | 'refused';
   /** Refused for want of money or of an answer, and not for what was asked. */
   isOnlyNow?: boolean;
@@ -274,7 +274,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
         try {
           const { usd, ...did } = await run(withBought(print, gate.portsFor({ tool: step.tool, of: step.of, others, words: step.words, at: step.at }, step.key)));
           step.usd += usd;
-          if (did.ok) { step.made = 'box' in did.made ? { thing: did.made, on: { width: of.width, height: of.height } } : { picture: did.made }; step.said = did.said; step.state = 'done'; if (did.doubt) step.doubt = did.doubt; } else { step.said = did.say; step.state = 'refused'; }
+          if (did.ok) { step.made = 'box' in did.made ? { thing: did.made, on: { width: of.width, height: of.height } } : { picture: did.made }; step.said = did.said; step.state = 'done'; if (did.doubt) step.doubt = did.doubt; if (did.at) step.at = did.at; } else { step.said = did.say; step.state = 'refused'; }
         } catch (error) {
           step.state = 'noted';
           // The program can do without it, or say so: that is for its writer to decide.

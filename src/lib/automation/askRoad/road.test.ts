@@ -7,7 +7,7 @@ import { WALK_PAGE } from '@/lib/automation/askLook/look';
 import { MENDED_PAGE } from '@/lib/automation/askLook/mended';
 import { TOLD_PAGE, WHO_PAGE } from '@/lib/automation/askLook/told';
 
-import type { CutOut, Imagine } from './contract';
+import type { ClearAway, CutOut, Imagine } from './contract';
 import { files, photos, run, thing } from './kitRun.harness';
 import { newMemory } from './passes';
 import { takeRoad, type RoadJob } from './road';
@@ -214,4 +214,16 @@ it('gives a fault at an edge to the tool that owns it and not to the writer, and
     return [mine.write.mock.calls.length, end.looks[0]!.doubts!.length, onMended.mock.calls.length, end.outcome === onMended.mock.calls[0]?.[1]];
   };
   expect([await mended(false), await mended(true)]).toEqual([[1, 1, 0, false], [1, 0, 1, true]]);
+});
+
+it('gives out no filling that somebody who looked close found a fault in: its writer goes another way, and without one the photo stays', async () => {
+  const filled: ClearAway = async (ask, ports, signal) => ({ ...await spot({ ...ask, words: '', see: [], at: null, keep: [] }, ports, signal), usd: 0, at: { left: 20, top: 15, right: 50, bottom: 45 } }) as never;
+  const FILL = js("const photo = await readPicture('a.jpg'); const done = await clear(photo, seen(photo, [[20, 15], [50, 15], [50, 45], [20, 45]])); savePicture(done, 'new.png'); answer({say: 'The hand is gone.'});");
+  const { mine } = job({ clear: filled, finds: [[false, true]], writes: [FILL, 'KEEP'] } as never), end = await takeRoad(mine);
+  expect(promptOf(mine, 1)).toContain('`imagine` is the way here. (refused)');
+  expect([end.outcome.answer?.did, end.outcome.answer?.say.includes('part 0 is bad'), end.outcome.results]).toEqual(['refuse', true, []]);
+  const { mine: drawn } = job({ clear: filled, finds: [[false, true], [false, false]], writes: [FILL, js(HAND)] } as never), good = await takeRoad(drawn);
+  expect([good.outcome.answer?.did, good.outcome.results.length]).toEqual(['done', 1]);
+  const { mine: sound } = job({ clear: filled, finds: [[false, false]], writes: [FILL] } as never), kept = await takeRoad(sound);
+  expect([kept.outcome.answer?.did, kept.outcome.results.length]).toEqual(['done', 1]);
 });

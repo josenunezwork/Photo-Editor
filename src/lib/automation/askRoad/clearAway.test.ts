@@ -46,3 +46,10 @@ it('says that a picture is needed where the ground cannot go on', async () => {
   const nothing = await clear({ places: [SHORT] }, { fill: undefined }), all = await clear({ places: [[0, 0, WIDE, HIGH - 20]] }), little = await clear({ places: [SHORT] }, { fill: () => Promise.resolve(null) });
   expect([nothing, all, little].map((one) => !one.ok && one.say.includes('`imagine` is the way here'))).toEqual([true, true, true]);
 });
+
+it('holds the edge of a thing that stays where it was drawn too small, also inside of what goes', async () => {
+  // The red block is drawn from 146 on and really begins at 140; the outline of the blue one runs over it up to there.
+  const done = await clear({ places: [[98, 58, 145, 58, 145, 102, 98, 102, 98, 80]], keep: [[146, 58, 182, 102]] });
+  if (!done.ok) throw new Error(done.say);
+  expect([at(done.made, 120, 80), at(done.made, 142, 80), at(done.made, 144, 70)]).toEqual([GROUND, [190, 30, 30], [190, 30, 30]]);
+});

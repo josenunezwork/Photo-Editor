@@ -2,7 +2,7 @@
  * The commands that work outside of the box: `cutOut`, `imagine`, and `clear` where the ground is not even. A program asks, the app does it and remembers it
  * (askRoad/passes.ts). In a first pass the app may answer with a stand-in; a program cannot tell, and need not.
  */
-import { clear as clearEven, NO_WAY } from './clear';
+import { clear as clearEven, clearDrawn, NO_WAY } from './clear';
 import { checkedPicture, type Box, type Picture } from './pictures';
 import { rememberKept } from './standing';
 
@@ -106,7 +106,10 @@ export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: st
     const of = checkedPicture(photo), goes = marksOf(what, 'what goes'), stays = keep === undefined || keep === null ? { boxes: [], outlines: [], things: [] } : marksOf(keep, '`keep`'), left: number[][] = [];
     let now = of;
     for (const box of goes.boxes) { try { now = clearEven(now, box); } catch (error) { if (!(error as Error).message.includes(NO_WAY)) throw error; left.push(box); } }
-    const places = [...left, ...goes.outlines];
+    let outlines = goes.outlines;
+    // Drawn, on an even ground: all of it in one go, for a shadow is often drawn by itself. Where the ground's own light does not do, the app tries.
+    if (outlines.length && !stays.things.length) { try { now = clearDrawn(now, outlines, [...stays.boxes.map(([l, t, r, b]) => [l!, t!, r!, t!, r!, b!, l!, b!]), ...stays.outlines]); outlines = []; } catch { /* The app says why, if it cannot either. */ } }
+    const places = [...left, ...outlines];
     if (!places.length && !goes.things.length) return now;
     const ref = refOf(now), filled = ask({ tool: 'clear', words: 'clear', of: ref ?? { own: { width: now.width, height: now.height } }, box: null, see: listOf(stays.things, 'keep', MOST_KEEP), keep: listOf(goes.things, 'keep', MOST_KEEP), places, keepPlaces: [...stays.boxes, ...stays.outlines] }, ref ? null : now.data);
     return awaited(filled.then(({ header, payload }): Picture => {

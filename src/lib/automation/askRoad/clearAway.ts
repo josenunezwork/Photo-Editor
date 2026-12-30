@@ -11,7 +11,7 @@ import type { Pixels } from '@/lib/automation/askChain/types';
 
 import { keptThings, ownIn, wholeMark } from './clearMark';
 import type { ClearAway, Thing, ToolPorts } from './contract';
-import { judged, type FillFault } from './fillFaults';
+import { boxOf, judged, type FillFault } from './fillFaults';
 import { softSeam } from './softSeam';
 import { strangenessOf } from './strange';
 import { tracedMark } from './tracedMark';
@@ -109,14 +109,16 @@ export const clearAway: ClearAway = async ({ keep, photo, places, things }, { cu
   const no = (say: string) => ({ ok: false, say: `clear: ${say}`, usd: 0 }) as const;
   if (!fill) return no(`the ground here is not even. ${NO_WAY}`);
   const small = scaled(photo, PLAN), by = small.width / photo.width, size = small.width * small.height, empty = (): Mark => new Uint8Array(size), draw = (mark: Mark, place: readonly number[]): Mark => { markPlace(mark, small, place.map((one) => one * by)); return mark; };
-  const exact = empty(), lifted = empty(), named = empty(), outlines: Mark[] = [], traces: (Mark | null)[] = [];
-  for (const one of keep) if ('pixels' in one) markThing(named, small, one, by); else draw(named, one);
+  const exact = empty(), lifted = empty(), named = empty(), cutKept = empty(), outlines: Mark[] = [], traces: (Mark | null)[] = [];
+  for (const one of keep) if ('pixels' in one) markThing(cutKept, small, one, by); else draw(named, one);
   // A box round a thing has its own room; an outline and a cut-out may miss some of it.
   for (const place of places) if (place.length === 4) draw(exact, place); else outlines.push(draw(empty(), place));
   for (const one of things) markThing(lifted, small, one, by);
   const asked = join(size, exact, lifted, ...outlines);
-  let stays = keptThings(small, named, asked);
-  for (const one of outlines) { const seen = await tracedMark(small, one, { cutout }, signal); traces.push(seen && join(size, seen.thing, ownIn(small, one))); if (seen) stays = join(size, stays, seen.beside.map((is, p) => Number(is && !asked[p]))); }
+  const beside = empty();
+  for (const one of outlines) { const seen = await tracedMark(small, one, { cutout }, signal); traces.push(seen && join(size, seen.thing, ownIn(small, one))); seen?.beside.forEach((is, p) => { if (is && !asked[p]) beside[p] = 1; }); }
+  // Drawn by eye or only seen, a neighbor's own colors say where it ends; what was cut out ends where it was cut.
+  const stays = join(size, cutKept, keptThings(small, join(size, named, beside), asked));
   signal.throwIfAborted();
   const whole = (mark: Mark, isDrawn: boolean): Mark => (mark.includes(1) ? wholeMark(small, mark, stays, isDrawn) : mark), cuts = whole(lifted, false), seen = traces.filter((one) => one !== null);
   // As it was drawn, and as the free finder sees it: which of the two gives the better ground shows only when it is there.
@@ -132,5 +134,6 @@ export const clearAway: ClearAway = async ({ keep, photo, places, things }, { cu
   const sound = made.filter(({ says }) => !says.faults.length);
   if (!sound.length) return no(`${SAYS[made[0]!.says.faults[0]!.what]} ${whereIn(small, made[0]!.says.faults[0]!)}, so it was not used. ${NO_WAY}`);
   const views = sound.map(({ view }) => view), strange = sound.length > 1 ? strangenessOf(views, all) : [0], best = sound.reduce((least, { says }, n) => { const by = says.rough - sound[least]!.says.rough; return by < -ROUGHER || (by <= ROUGHER && (strange[n] ?? Infinity) < (strange[least] ?? Infinity)) ? n : least; }, 0);
-  return { ok: true, made: sound[best]!.picture, said: `clear: ${countNoun(holesIn(marks[0]!, small.width, small.height).components.length, 'place')} filled from the ground around`, usd: 0 };
+  const [left, top, right, bottom] = boxOf(sound[best]!.place, small).map((one) => one / by) as [number, number, number, number];
+  return { ok: true, at: { left, top, right, bottom }, made: sound[best]!.picture, said: `clear: ${countNoun(holesIn(marks[0]!, small.width, small.height).components.length, 'place')} filled from the ground around`, usd: 0 };
 };
