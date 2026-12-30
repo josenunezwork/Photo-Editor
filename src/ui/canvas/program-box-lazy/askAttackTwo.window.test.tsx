@@ -159,7 +159,7 @@ it('6b does not bring back what the person threw away', async () => {
   await press('makes()');
   await screen.findByText('Not saved yet.');
   await press('Cancel');
-  await press('Throw Away');
+  await press('Discard');
   expect(filesLeftBehind().map(({ result }) => result.name)).toEqual([]);
 });
 it('6c holds a finished file once, not twice, when only the photo was closed', async () => {

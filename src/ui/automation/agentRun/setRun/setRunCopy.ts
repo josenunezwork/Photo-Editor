@@ -5,7 +5,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 export const centsFor = (photos: number): number => Math.max(1, Math.round(0.7 + photos * 0.06));
 /** Said on the card. No question is sent from five cents below it: up to four are answered at that moment. */
 export const mostCentsFor = (photos: number): number => centsFor(photos) * 4 + 5;
-const minutes = (photos: number): string => (photos <= 20 ? 'one or two minutes' : `about ${Math.max(3, Math.round(photos / 18)).toString()} minutes`);
+const minutes = (photos: number): string => (photos <= 20 ? 'one or two minutes' : `about ${Math.max(3, Math.round(photos / 12)).toString()} minutes`);
 
 export const SET_RUN_COPY = {
   region: 'One look for the set',
