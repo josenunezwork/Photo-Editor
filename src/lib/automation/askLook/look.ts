@@ -84,17 +84,24 @@ function saidIn(of: unknown): Said[] | null {
 /** So much of a side, and it is the picture as a whole that is meant. */
 const ALL = 0.8;
 
-function walkOver(wish: string, { before, given, known, name, now }: Finished): { readonly question: Question; readonly read: (answer: string) => Doubt[] | null } {
+/** Where something laid on later reaches over an edge of what was laid before it: a label over the corner of a thing. What lies wholly on it, or beside it, is none. */
+function reachesOver(laid: readonly Box[]): Box[] {
+  const both = (one: Box, other: Box): Box => ({ left: Math.max(one.left, other.left), top: Math.max(one.top, other.top), right: Math.min(one.right, other.right), bottom: Math.min(one.bottom, other.bottom) }), size = ({ bottom, left, right, top }: Box): number => Math.max(0, right - left) * Math.max(0, bottom - top);
+  return laid.flatMap((over, n) => laid.slice(0, n).flatMap((under) => { const part = both(over, under), share = size(part) / size(over); return size(over) < size(under) && share > 0.02 && share < 0.98 ? [part] : []; }));
+}
+
+function walkOver(wish: string, { before, given, known, laid = [], name, now }: Finished): { readonly question: Question; readonly read: (answer: string) => Doubt[] | null } {
   const shown = view(now, '', undefined, MOST_EDGE - FRAME * 2), seen = [...(given ? [{ pixels: given, words: 'the given pictures, small, on one sheet' }] : []), ...(before ? [{ pixels: before, words: 'the one this comes from, as it was given' }] : [])];
   const placeOf = (at: unknown): Place | null => {
     if (!Array.isArray(at) || at.length !== 4 || !at.every((one) => typeof one === 'number' && Number.isFinite(one))) return null;
     const [left, top, right, bottom] = (at as number[]).map((one) => one - FRAME) as [number, number, number, number], box = right > left && bottom > top ? boxAt(shown, { left, top, right, bottom }) : null;
     return !box || (box.right - box.left > now.width * ALL && box.bottom - box.top > now.height * ALL) ? null : placeAt(before, now, box);
   };
+  const by = shown.pixels.width / now.width, over = reachesOver(laid).slice(0, 4).map(({ bottom, left, right, top }) => `At [${[left, top, right, bottom].map((one) => Math.round(one * by) + FRAME).join(', ')}] of the picture with the red frame something that was added reaches over the edge of a thing laid there before. A program knows only their boxes. Look there: when any of the thing for sale is hidden under it and they did not ask for that, it is not ok.`).join('\n');
   return {
     question: {
       for: 'result', page: WALK_PAGE, pictures: [...seen.map(({ pixels }) => view(pixels, '', undefined, MOST_EDGE).pixels), framed(shown.pixels)],
-      words: [`The person said: ${quoted(wish)}`, `The finished picture is “${name}”, ${dimensionText(now.width, now.height)}. ${[...seen.map(({ words }) => words), 'the finished one, in the red frame'].map((words, n) => `Picture ${(n + 1).toString()}: ${words}.`).join(' ')}`, known && `${KNOWN}\n${known}`].filter(Boolean).join('\n\n'),
+      words: [`The person said: ${quoted(wish)}`, `The finished picture is “${name}”, ${dimensionText(now.width, now.height)}. ${[...seen.map(({ words }) => words), 'the finished one, in the red frame'].map((words, n) => `Picture ${(n + 1).toString()}: ${words}.`).join(' ')}`, over, known && `${KNOWN}\n${known}`].filter(Boolean).join('\n\n'),
     },
     read: (answer) => {
       const raw = answered(answer), [asked, stands, whole, first] = ['asked', 'stands', 'whole', 'first'].map((part) => (raw ? saidIn(raw[part]) : null));

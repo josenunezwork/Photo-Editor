@@ -75,3 +75,14 @@ describe('what a “Done” rests on', () => {
     expect(note.words).toBe('Please look at a-clean.png: A ring is left.');
   });
 });
+
+it('tells the walk where something added reaches over the edge of a thing, and says nothing of a word that lies on it or beside it', async () => {
+  const now = drawn(984, 984, () => WALL), pouch = { left: 200, top: 100, right: 600, bottom: 900 }, told: string[] = [];
+  const look = (label: typeof pouch): Promise<unknown> => lookAt('Add a label.', { name: 'a.png', now, before: null, given: null, known: '', laid: [pouch, label] }, ({ page, words }) => { if (page === WALK_PAGE) told.push(words); return Promise.resolve(FINE); });
+  await look({ left: 550, top: 50, right: 700, bottom: 200 });
+  await look({ left: 300, top: 300, right: 500, bottom: 350 });
+  await look({ left: 620, top: 100, right: 720, bottom: 200 });
+  // The picture is seen in its own size, in a frame of 8.
+  expect(told.map((words) => words.includes('At [558, 108, 608, 208] of the picture'))).toEqual([true, false, false]);
+  expect(told.map((words) => words.includes('reaches over'))).toEqual([true, false, false]);
+});

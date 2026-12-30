@@ -21,10 +21,12 @@ shadow; and a cut that had lost half a rim was used because one look at its outl
 5. **Two looks at a doubtful cut.** One tells which thing it is and whether it is alone; the other compares the cut with the
    photo part by part. Both must be content. The second costs about a fifth of a cent.
 6. **Each foot touches its own shadow.** The floor runs from foot to foot, and the shadow of each column starts on it. Before,
-   all of it lay at the foremost foot, and a heel or a hind leg hung in the air.
+   all of it lay at the foremost foot, and a heel or a hind leg hung in the air. A side that rises faster than one to one is no
+   foot, and neither is a belly with something lower on both sides of it.
 7. **What leaned in the given photo may lean.** The look at the finished picture called a boot that leans on its fellow a fault,
    and the next program wanted to buy a picture that bends it. A real float is still named (5 of 5 looks). An added
-   label or panel may no longer cover a part of a thing: that was asked of words alone.
+   label or panel may no longer cover a part of a thing: that was asked of words alone. Where the
+   program's own places say that something reaches over an edge, the look is told where (4 of 6 looks see it, before 1 of 6).
 8. **A bought outline takes in all that the free look saw,** also where the program's box ended inside of the thing. A corner
    was cut off before, and paid for.
 
