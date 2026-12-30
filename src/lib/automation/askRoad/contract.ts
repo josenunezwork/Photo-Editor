@@ -5,7 +5,7 @@
 import type { ChainPorts, Box, ModelAsk, Pixels } from '@/lib/automation/askChain/types';
 import type { Side } from '@/lib/automation/askChain/wholeness';
 import type { CutAsk, cutOut } from '@/lib/automation/cutTool/cutOut';
-
+import type { HasSmallFind } from '@/lib/automation/cutTool/smallFind';
 import type { WrongPlace } from '@/lib/automation/programBox/kit/maskOf';
 
 import type { BoughtOutlines } from './boughtOutlines';
@@ -15,7 +15,7 @@ export const FEWEST_ASKS = 4;
 
 export interface ToolPorts {
   /** Soft cover of what stands out in a photo; free, on this Mac. */
-  readonly cutout: ChainPorts['cutout'];
+  readonly cutout: ChainPorts['cutout'] & HasSmallFind;
   /** Another finder, free too: asked only where the cut of the first one is refused, before an image model is paid or an edge is traced by hand. */
   readonly cutoutElse?: ChainPorts['cutout'];
   /** SAM, where this Mac has it: asked first. */
