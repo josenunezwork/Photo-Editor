@@ -3,9 +3,8 @@
  * as the rim does beside it, and what came along goes only where it looks like the ground beside it: a real notch shows the ground, a real tab does not.
  */
 import type { Pixels, Size } from '@/lib/automation/askChain/types';
+import { ringsOf, SHORTEST } from '@/lib/pixelOps/maskRings';
 
-/** Points of an outline lie this many pixels apart; one shorter than so many points is not read. */
-const APART = 2, SHORTEST = 60;
 /** The shares of an outline that are tried as one curve, and how far the next try lies on, as a share of its length. */
 const LONG = [1, 0.5, 0.3, 0.18], ON = 0.2;
 /** So near to the curve, in steps of the finder's grid and pixels at least, the outline runs on it; a nick goes this much farther, and at most so far. */
@@ -168,25 +167,4 @@ function conic(points: readonly Point[]): readonly [number, number, number, numb
     for (let k = 0; k < 5; k += 1) if (k !== i) { const by = rows[k]![i]! / best[i]!; for (let j = i; j < 6; j += 1) rows[k]![j]! -= by * best[j]!; }
   }
   return rows.map((row, i) => row[5]! / row[i]!) as unknown as readonly [number, number, number, number, number];
-}
-
-/** Each outline of the cover, the inside on the right hand, evened by a few points. */
-export function ringsOf(cover: Uint8Array, { height, width }: Size): Point[][] {
-  const inside = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < width && y < height && cover[y * width + x]! >= 128, seen = new Uint8Array(cover.length), out: Point[][] = [];
-  for (let p = 0; p < cover.length; p += 1) {
-    const sx = p % width, sy = (p - sx) / width;
-    if (cover[p]! < 128 || seen[p] || inside(sx, sy - 1)) continue;
-    const xs: number[] = [], ys: number[] = [];
-    let x = sx, y = sy, d = 0;
-    do {
-      if (d === 0) seen[y * width + x] = 1;
-      xs.push(x); ys.push(y);
-      x += d === 0 ? 1 : d === 2 ? -1 : 0; y += d === 1 ? 1 : d === 3 ? -1 : 0;
-      const [left, right] = d === 0 ? [inside(x, y - 1), inside(x, y)] : d === 1 ? [inside(x, y), inside(x - 1, y)] : d === 2 ? [inside(x - 1, y), inside(x - 1, y - 1)] : [inside(x - 1, y - 1), inside(x, y - 1)];
-      if (!right) d = (d + 1) % 4; else if (left) d = (d + 3) % 4;
-    } while (x !== sx || y !== sy || d !== 0);
-    const n = xs.length, mean = (of: readonly number[], i: number): number => { let sum = 0; for (let k = -2; k <= 2; k += 1) sum += of[(i + k + n) % n]!; return sum / 5; };
-    if (n >= SHORTEST * APART) out.push(Array.from({ length: Math.floor(n / APART) }, (_, i) => [mean(xs, i * APART), mean(ys, i * APART)] as const));
-  }
-  return out;
 }

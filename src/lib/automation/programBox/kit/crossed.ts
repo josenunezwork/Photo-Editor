@@ -11,6 +11,8 @@ type Strip = readonly (readonly number[])[];
 
 /** It steps up or down on both sides of the place at nearly the same height: by so much of 255 at least, by so many times what the light changes there otherwise, no farther off its place than such a share. */
 const LINE = 3, STANDS_OUT = 5, ASKEW = 0.12;
+/** A band that is wider than such a share of the place's side is a strap or a pole that runs on past the place: nobody can say whether it is to go. It steps back by at least that share of its first step. */
+const BAND = 0.15, BACK = 0.75;
 /** The ground beside the place is read in strips so many cells wide. */
 const STRIP = 8;
 /** Away from the line the strip is evened over so many cells to both sides, or its grain would run through as streaks. */
@@ -39,7 +41,8 @@ export function crossingOf({ data, height, width }: Cells, gone: Uint8Array, kep
     if (known.length < long / 2) return null;
     const usual = known[known.length >> 1]!, off = known.map((one) => Math.abs(one - usual)).sort((a, b) => a - b)[known.length >> 1]!;
     const best = steps.reduce((most, one, n) => (Math.abs(one - usual) > Math.abs(most.by) ? { at: n, by: one - usual } : most), { at: 0, by: 0 });
-    return Math.abs(best.by) >= Math.max(LINE, STANDS_OUT * off) ? best : null;
+    const isBand = steps.some((one, n) => Math.abs(n - best.at) > BAND * long && Math.sign(one - usual) !== Math.sign(best.by) && Math.abs(one - usual) > Math.max(BACK * Math.abs(best.by), STANDS_OUT * off));
+    return Math.abs(best.by) >= Math.max(LINE, STANDS_OUT * off) && !isBand ? best : null;
   };
   for (const isAcross of [true, false]) {
     const [from, to, start, end, most] = isAcross ? [left, right, top, bottom, width] : [top, bottom, left, right, height];

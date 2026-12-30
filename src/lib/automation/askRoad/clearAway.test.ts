@@ -7,6 +7,8 @@ import { clearAway } from './clearAway';
 import type { ClearAsk, ToolPorts } from './contract';
 
 const WIDE = 240, HIGH = 160, GROUND = [150, 120, 90], THING = [30, 60, 170];
+/** What the ground is on the whole, with its grain: a filling gets that light. */
+const FILLED = GROUND.map((one) => one + 2);
 /** A blue block from 100, 60 to 140, 100 on a brown ground with a little grain, and a red one that touches it on the right. */
 const photo = (): Pixels => {
   const data = new Uint8ClampedArray(WIDE * HIGH * 4);
@@ -23,7 +25,7 @@ const SHORT = [103, 63, 139, 63, 139, 99, 103, 99, 103, 80];
 it('takes the rim that an outline left out, and lets the thing beside it stand', async () => {
   const done = await clear({ places: [SHORT], keep: [[140, 58, 182, 102]] });
   if (!done.ok) throw new Error(done.say);
-  expect([at(done.made, 101, 80), at(done.made, 120, 61), at(done.made, 150, 80), at(done.made, 20, 20)]).toEqual([GROUND, GROUND, [190, 30, 30], at(photo(), 20, 20)]);
+  expect([at(done.made, 101, 80), at(done.made, 120, 61), at(done.made, 150, 80), at(done.made, 20, 20)]).toEqual([FILLED, FILLED, [190, 30, 30], at(photo(), 20, 20)]);
 });
 
 it('goes on from no thing that is named as staying', async () => {
@@ -39,7 +41,7 @@ it('keeps the filling that is most like the ground around it', async () => {
   const bad: typeof fill = async (part, roles, signal) => { times += 1; const out = (await fill(part, roles, signal))!; if (times === 1) roles.forEach((role, p) => { if (role === FILL_HOLE) out.set([40, 200, 40, 255], p * 4); }); return out; };
   const done = await clear({ places: [SHORT], keep: [[140, 58, 182, 102]] }, { fill: bad, cutout: sees((r, b) => b > r) });
   if (!done.ok) throw new Error(done.say);
-  expect([times > 1, at(done.made, 120, 80)]).toEqual([true, GROUND]);
+  expect([times > 1, at(done.made, 120, 80)]).toEqual([true, FILLED]);
 });
 
 it('says that a picture is needed where the ground cannot go on', async () => {
@@ -51,14 +53,14 @@ it('holds the edge of a thing that stays where it was drawn too small, also insi
   // The red block is drawn from 146 on and really begins at 140; the outline of the blue one runs over it up to there.
   const done = await clear({ places: [[98, 58, 145, 58, 145, 102, 98, 102, 98, 80]], keep: [[146, 58, 182, 102]] });
   if (!done.ok) throw new Error(done.say);
-  expect([at(done.made, 120, 80), at(done.made, 142, 80), at(done.made, 144, 70)]).toEqual([GROUND, [190, 30, 30], [190, 30, 30]]);
+  expect([at(done.made, 120, 80), at(done.made, 142, 80), at(done.made, 144, 70)]).toEqual([FILLED, [190, 30, 30], [190, 30, 30]]);
 });
 
 it('keeps of a box round what stays only the thing in it, and no ground', async () => {
   // The box of the red block holds a strip of the blue one and ground on every side; the finder sees both.
   const seen = vi.fn(fill), done = await clear({ places: [[92, 52, 140, 108]], keep: [[132, 50, 190, 110]] }, { fill: seen, cutout: sees((r, b) => b > r || r > 185) });
   if (!done.ok) throw new Error(done.say);
-  expect([at(done.made, 120, 80), at(done.made, 136, 56), at(done.made, 150, 80)]).toEqual([GROUND, GROUND, [190, 30, 30]]);
+  expect([at(done.made, 120, 80), at(done.made, 136, 56), at(done.made, 150, 80)]).toEqual([FILLED, FILLED, [190, 30, 30]]);
 });
 
 /** A yellow bar comes down from far outside into the box around the blue block, whose own end sticks out at the left. */
@@ -76,5 +78,5 @@ it('leaves the corner of a neighbor in the box, takes the end that sticks out of
 it('lets a thing stand that lies wholly inside of what goes, and is named as staying', async () => {
   const done = await clear({ places: [[92, 52, 188, 108]], keep: [[145, 58, 186, 102]] });
   if (!done.ok) throw new Error(done.say);
-  expect([at(done.made, 120, 80), at(done.made, 160, 80)]).toEqual([GROUND, [190, 30, 30]]);
+  expect([at(done.made, 120, 80), at(done.made, 160, 80)]).toEqual([FILLED, [190, 30, 30]]);
 });

@@ -1,6 +1,6 @@
 /** The outlines of a mask that holds whole things; null where it holds letters, lines or many small marks, that go to the pixel. */
-import { stepsTo } from '@/lib/automation/askChain/stepsTo';
-import { ringsOf } from '@/lib/automation/cutTool/evenRim';
+import { ringsOf } from '@/lib/pixelOps/maskRings';
+import { stepsTo } from '@/lib/pixelOps/stepsTo';
 import type { Mask } from './maskOf';
 import { HALF } from './maskPixels';
 

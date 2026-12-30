@@ -6,6 +6,7 @@ import { SEEN_EDGE } from '@/lib/automation/programBox/seenWords';
 import { clear as clearEven, clearDrawn, NO_WAY } from './clear';
 import { offClear } from './clearGround';
 import { clearCover } from './clearMask';
+import { patchesTold } from './clearTold';
 import { laidIn, Mask, maskOf, type WrongPlace } from './maskOf';
 import { partsBack } from './keptParts';
 import { outlinesOf } from './maskLines';
@@ -91,8 +92,8 @@ function seenAt(photo: Picture, at: readonly number[]): number[] {
   return at.map((one, n) => Math.round(Math.min(n % 2 ? height : width, Math.max(0, one * (isReal ? 1 : by)))));
 }
 
-/** `awaited` tells who forgot to wait. */
-export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: string) => Promise<T>): Record<string, unknown> {
+/** `awaited` tells who forgot to wait; `tell` prints a line that the program did not ask for. */
+export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: string) => Promise<T>, tell: (line: string) => void = () => undefined): Record<string, unknown> {
   const failed = ({ refused }: ToolGiven['header']): void => { if (typeof refused === 'string') throw new Error(refused); };
   async function cutOut(photo: Picture, words: string, box: unknown, how: { rough: true }): Promise<Mask>;
   async function cutOut(photo: Picture, words: string, box: unknown, how?: { rough?: boolean }): Promise<CutThing | Mask>;
@@ -161,5 +162,10 @@ export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: st
     };
     return awaited(fill(0), 'clear');
   };
-  return { seen, clear, cutOut: (photo: Picture, words: string, box: unknown, how?: { rough?: boolean }) => awaited(cutOut(photo, words, box, how), 'cutOut'), imagine: (photo: Picture, words: string, how?: { at?: unknown; keep?: unknown; see?: unknown }) => awaited(imagine(photo, words, how), 'imagine') };
+  /** With a word on what an eye still sees of the place: on the small picture nobody notices a faint patch. */
+  const clearTelling = (photo: Picture, what: unknown, how?: { keep?: unknown }): Picture | Promise<Picture> => {
+    const telling = (made: Picture): Picture => { for (const line of patchesTold(photo, made)) tell(`clear: ${line}. Look there at full size; marked once more in the photo as it was, wider and with its whole shadow, it comes out cleaner.`); return made; }, made = clear(photo, what, how);
+    return made instanceof Promise ? awaited(made.then(telling), 'clear') : telling(made);
+  };
+  return { seen, clear: clearTelling, cutOut: (photo: Picture, words: string, box: unknown, how?: { rough?: boolean }) => awaited(cutOut(photo, words, box, how), 'cutOut'), imagine: (photo: Picture, words: string, how?: { at?: unknown; keep?: unknown; see?: unknown }) => awaited(imagine(photo, words, how), 'imagine') };
 }

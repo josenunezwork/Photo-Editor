@@ -3,9 +3,9 @@
  * shape, and every filling takes its light from there. Its ground is still in the photo, only with less light on it. So it gets that light back
  * and keeps its own grain, boards and threads, and what is filled goes on from clean ground.
  */
-import { stepsTo } from '@/lib/automation/askChain/stepsTo';
 import type { Pixels } from '@/lib/automation/askChain/types';
 import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN } from '@/lib/fill/fillRoles';
+import { stepsTo } from '@/lib/pixelOps/stepsTo';
 import { CLEAR } from './clearGround';
 import { nearestSet } from './maskPixels';
 import type { Picture } from './pictures';
@@ -39,7 +39,7 @@ const LIGHTEST = 0.8;
 /** The colors of a shadow are no farther from gray than that. */
 const GRAY = 0.2;
 /** A step across two cells that is the edge of something else, and a color so far from the ground's own. */
-const HARD = 0.3, OTHER = 0.18;
+const HARD = 0.12, OTHER = 0.18;
 
 export interface Round { /** The light that is missing right beside the mark, as a share of the light there. */ readonly missing: number; /** How far the ground varies by itself. */ readonly varies: number }
 
