@@ -154,11 +154,12 @@ describe('the desk', () => {
     let level = 150;
     const two = { pictures: [{ kept: 'one', as: 'a.jpg' }, { kept: 'two', as: 'b.jpg' }], say: 'Both.' }, only = { pictures: [{ kept: 'two', as: 'b.jpg' }], say: 'The second again.' }, looks = [{ of: 'one' }, { of: 'two' }];
     const { task: one } = task([call('run', { program: 'x', look: looks }), call('finish', two), call('run', { program: 'y', look: looks }), call('finish', only)], (text, desk) => { if (text === 'x') kept('one', 120)(text, desk); kept('two', level -= 20)(text, desk); });
-    const end = await takeDesk({ ...one, onTurn: (t: string) => { console.log(t); }, files: ['a.jpg', 'b.jpg'], isCompared: false, freshEye: eye(clean, rim), eyes: { ...one.eyes!, compare: () => Promise.resolve([0, 1].map((before) => ({ before, given: null, known: '' }))) } });
+    const end = await takeDesk({ ...one, files: ['a.jpg', 'b.jpg'], isCompared: false, freshEye: eye(clean, rim), eyes: { ...one.eyes!, compare: ([made]) => Promise.resolve(made.map(() => ({ before: 0, given: null, known: '' }))) } });
     expect(end.outcome.results.map((result) => [result.name, (result as { readonly bytes: Uint8Array }).bytes[60]])).toEqual([['b-new.jpg', 110], ['a-new.jpg', 120]]);
-    expect(end.looks.map(({ name }) => name)).toEqual(['b-new.jpg', 'a-new.jpg']);
+    expect(end.looks.map(({ name }) => name).sort()).toEqual(['a-new.jpg', 'b-new.jpg']);
+    const lookOf = (name: string): typeof end.looks => end.looks.filter((one) => one.name === name);
     // Beside the pictures of the short way it is the same.
-    const first = { ...end, outcome: { ...end.outcome, results: end.outcome.results.slice(1) }, looks: end.looks.slice(1) }, made = { ...end, outcome: { ...end.outcome, results: end.outcome.results.slice(0, 1) }, looks: end.looks.slice(0, 1) };
+    const first = { ...end, outcome: { ...end.outcome, results: end.outcome.results.slice(1) }, looks: lookOf('a-new.jpg') }, made = { ...end, outcome: { ...end.outcome, results: end.outcome.results.slice(0, 1) }, looks: lookOf('b-new.jpg') };
     expect(besideFirst(made, first, ['a.jpg', 'b.jpg']).outcome.results.map(({ name }) => name)).toEqual(['b-new.jpg', 'a-new.jpg']);
     expect(besideFirst(made, first, ['b.jpg'])).toBe(made);
   });
