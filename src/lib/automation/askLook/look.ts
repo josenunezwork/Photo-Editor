@@ -97,7 +97,7 @@ function walkOver(wish: string, { before, given, known, laid = [], name, now }: 
     const [left, top, right, bottom] = (at as number[]).map((one) => one - FRAME) as [number, number, number, number], box = right > left && bottom > top ? boxAt(shown, { left, top, right, bottom }) : null;
     return !box || (box.right - box.left > now.width * ALL && box.bottom - box.top > now.height * ALL) ? null : placeAt(before, now, box);
   };
-  const by = shown.pixels.width / now.width, over = reachesOver(laid).slice(0, 4).map(({ bottom, left, right, top }) => `At [${[left, top, right, bottom].map((one) => Math.round(one * by) + FRAME).join(', ')}] of the picture with the red frame something that was added reaches over the edge of a thing laid there before. A program knows only their boxes. Look there: when any of the thing for sale is hidden under it and they did not ask for that, it is not ok.`).join('\n');
+  const by = shown.pixels.width / now.width, over = reachesOver(laid).slice(0, 4).map(({ bottom, left, right, top }) => `At [${[left, top, right, bottom].map((one) => Math.round(one * by) + FRAME).join(', ')}] of the picture with the red frame something that was added reaches over the edge of a thing laid there before. A program knows only their boxes. Look there and answer it in "asked", as a line of its own: is any of the thing for sale hidden under it? Then "ok" is false, however small the hidden part and whatever is on it, unless the person asked for it to lie over the thing.`).join('\n');
   return {
     question: {
       for: 'result', page: WALK_PAGE, pictures: [...seen.map(({ pixels }) => view(pixels, '', undefined, MOST_EDGE).pixels), framed(shown.pixels)],
