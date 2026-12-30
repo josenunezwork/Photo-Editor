@@ -227,3 +227,10 @@ it('gives out no filling that somebody who looked close found a fault in: its wr
   const { mine: sound } = job({ clear: filled, finds: [[false, false]], writes: [FILL] } as never), kept = await takeRoad(sound);
   expect([kept.outcome.answer?.did, kept.outcome.results.length]).toEqual(['done', 1]);
 });
+
+it('says where no filling passed when no other way worked either', async () => {
+  const none: ClearAway = () => Promise.resolve({ ok: false, usd: 0, say: 'clear: filled from around it, a straight edge breaks in the middle, so it was not used. `imagine` is the way here.' });
+  const FILL = "const photo = await readPicture('a.jpg'); const done = await clear(photo, seen(photo, [[20, 15], [50, 15], [50, 45], [20, 45]])); savePicture(done, 'new.png'); answer({say: 'The hand is gone.'});";
+  const { mine } = job({ clear: none, writes: [js(FILL), js(`${FILL} `), js(`${FILL}  `)] } as never), end = await takeRoad(mine);
+  expect([end.outcome.answer?.did, end.outcome.answer?.say]).toEqual(['refuse', 'It could not be taken away cleanly, so your photo is as it was. Filled from around it, a straight edge breaks in the middle, so it was not used. What lies behind it has to be drawn there by an image model.']);
+});

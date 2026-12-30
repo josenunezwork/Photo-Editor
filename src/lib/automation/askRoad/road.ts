@@ -121,6 +121,12 @@ function withoutBadFill(end: RoadEnd, filled: readonly Step[]): RoadEnd {
   return why ? { ...end, looks: [], outcome: { ...outcome, results: [], answer: { did: 'refuse', value: null, say: NOT_CLEAN(why) } } } : end;
 }
 
+/** No filling passed and no other way worked: the person hears where it failed, and not only that it did. */
+function cannotClear({ steps }: Memory): string | null {
+  const why = [...steps.values()].filter(({ state, tool }) => tool === 'clear' && state === 'refused').at(-1)?.said.replace(/^clear: /u, '').replace(/\s*`imagine`[^`]*$/u, '');
+  return why ? NOT_CLEAN(why[0]!.toUpperCase() + why.slice(1)) : null;
+}
+
 /** What its writer reads and sees of a result that would be sent back. `isWorse`: than one before it, whose close pictures are worth the room more. */
 async function sentBack(seen: readonly { readonly finished: Finished; readonly looked: Looked }[], memory: Memory, jpeg: RoadJob['jpeg'], isWorse: boolean): Promise<Look> {
   const bad = seen.filter(({ looked }) => looked.doubts?.length), close = bad.flatMap(({ looked: { doubts, name } }) => doubts!.flatMap(({ place, why }) => (place ? [{ pixels: pairOf(place), shows: `${name} close, inside ${said(place.box)}: ${why}` }] : []))).slice(0, MOST_SHOWN);
@@ -203,6 +209,8 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
       },
     });
   } catch (error) {
+    const why = !judged.length && !signal.aborted && error instanceof ProgramBoxError && error.code === 'program' ? cannotClear(memory) : null;
+    if (why) return { program, outcome: { answer: { did: 'refuse', say: why, value: null }, printed: '', results: [] }, doubts: [], looks: [], memory };
     // What was good is not lost with a mend that failed.
     if (!judged.length || signal.aborted || !(error instanceof ProgramBoxError || error instanceof WriterError || error instanceof NoAnswer)) throw error;
     return bestOf();
