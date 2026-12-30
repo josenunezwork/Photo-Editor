@@ -5,7 +5,7 @@
 import type { Lettering } from '../folder';
 import { blankPicture, checkedPicture, inRange, readColor, type Box, type Picture, type Rgb } from '../pictures';
 import { clamp, disc, letter, line, paint, rounded, shape, sided, softShadow, wider, without, type Shape } from './paint';
-import { around, Calm, findPlace, marginOf, type Found, type Wanted } from './place';
+import { around, Calm, findPlace, marginOf, meet, type Found, type Wanted } from './place';
 import { between, fromHsl, lightOf, mean, readable, reads, samples, toHsl, tonesOf, type Tones } from './tones';
 import { breaksOf, Type, typeset, type Align, type Block, type Cell, type Look, type Row } from './type';
 
@@ -68,18 +68,19 @@ function inkOn({ out, tones: { dark, light } }: Desk, boxes: readonly Box[], own
 }
 /** For words that lie on the photo. A ground they would not read on goes evenly darker or lighter toward the nearest edge of the photo, as light falls off, and never over what stays free. */
 function inkFor(desk: Desk, box: Box, unit: number, own?: Rgb): Rgb {
-  const { calm, keep, out } = desk, { ink, isDark, worst } = inkOn(desk, [box], own), rough = calm.at(box).rough, need = unit > desk.size * 0.05 ? 0.5 : 0.6, isRough = rough > 0.09;
+  const { calm, keep, out } = desk, { ink, isDark, worst } = inkOn(desk, [box], own), rough = calm.at(box).rough, need = unit > desk.size * 0.05 ? 0.48 : 0.52, isRough = rough > 0.09;
   if (worst >= need && !isRough) return ink;
   const [h, s] = toHsl(mean(samples(out, box))), veil = fromHsl(h, Math.min(s, 0.5), isDark ? 0.95 : 0.07), over = lightOf(veil), { high, low } = groundsOf(out, box), ground = isDark ? low : high;
   let share = isRough ? 0.35 : 0.1;
-  while (share < 0.72 && reads(lightOf(ink), ground + (over - ground) * share) < need + 0.04) share += 0.04;
+  while (share < 0.65 && reads(lightOf(ink), ground + (over - ground) * share) < need + 0.04) share += 0.04;
   const soft = Math.max((box.bottom - box.top) * 0.9, marginOf(out) * 3);
   // How far a place lies past the words, seen from each edge of the photo.
   const ways: readonly { readonly past: Shape; readonly zone: Box }[] = [
     { past: (_, y) => y - box.bottom, zone: { left: 0, right: out.width, top: 0, bottom: box.bottom + soft } }, { past: (_, y) => box.top - y, zone: { left: 0, right: out.width, top: box.top - soft, bottom: out.height } },
     { past: (x) => x - box.right, zone: { left: 0, right: box.right + soft, top: 0, bottom: out.height } }, { past: (x) => box.left - x, zone: { left: box.left - soft, right: out.width, top: 0, bottom: out.height } }];
   const area = ({ bottom, left, right, top }: Box): number => Math.max(0, right - left) * Math.max(0, bottom - top), cost = (zone: Box): number => area(zone) + 3 * keep.reduce((sum, one) => sum + area({ left: Math.max(one.left, zone.left), right: Math.min(one.right, zone.right), top: Math.max(one.top, zone.top), bottom: Math.min(one.bottom, zone.bottom) }), 0);
-  const { past, zone } = ways.reduce((one, other) => (cost(other.zone) < cost(one.zone) ? other : one)), edge = marginOf(out) * 2.5;
+  // From the side only beside a tall block: behind one line it would look like a curtain.
+  const { past, zone } = ways.slice(0, box.bottom - box.top > out.height * 0.3 ? 4 : 2).reduce((one, other) => (cost(other.zone) < cost(one.zone) ? other : one)), edge = marginOf(out) * 2.5;
   paint(out, zone, veil, (x, y) => {
     const off = 1 - clamp(past(x, y) / soft);
     let most = off * off * (3 - 2 * off);
@@ -90,8 +91,8 @@ function inkFor(desk: Desk, box: Box, unit: number, own?: Rgb): Rgb {
 }
 /** For small names and sizes: the color of their lines, and small paper labels below the words where the ground is too restless for them. */
 function smallInk(desk: Desk, labels: readonly Box[], strips: readonly Box[], unit: number, own?: Rgb): { readonly ink: Rgb; readonly words: Rgb } {
-  const { ink, worst } = inkOn(desk, [...labels, ...strips], own, 0.04), { dark, light } = desk.tones;
-  if (worst >= 0.5 && !labels.some((box) => desk.calm.at(box).rough > 0.09)) return { ink, words: ink };
+  const { ink, worst } = inkOn(desk, labels, own), { dark, light } = desk.tones;
+  if (worst >= 0.45 && !labels.some((box) => desk.calm.at(box).rough > 0.12)) return { ink, words: ink };
   for (const label of labels) { const box = wider(label, unit * 0.42, unit * 0.3); shape(desk.out, box, light, rounded(box, Math.min(unit * 0.42, (box.bottom - box.top) / 2)), 0.95); }
   return { ink: own ?? (strips.length ? inkOn(desk, strips).ink : light), words: own && reads(lightOf(own), lightOf(light)) > 0.5 ? own : dark };
 }
@@ -110,13 +111,13 @@ function find(desk: Desk, called: string, wanted: Wanted): Found {
   return found;
 }
 
-export interface Write extends Free { /** As a poster has it: as large as there is room. */ readonly big?: boolean }
+export interface Write extends Free { /** As a poster has it: as large as there is room. */ readonly big?: boolean; /** As a caption has it: one small line. */ readonly small?: boolean }
 type Entry = string | readonly string[];
 /** A title with what belongs below it, or a list whose second words stand in a column. */
 export function write(letters: Letters, photo: Picture, text: Entry | readonly Entry[], how: Write = {}): Picture {
   const called = 'write(photo, [title, line], {keep})', desk = deskOf(letters, photo, how, called), entries = (Array.isArray(text) ? text : [text]) as readonly Entry[];
   if (!entries.length) throw new Error(`${called} needs its words.`);
-  const isList = (entry: Entry): entry is readonly string[] => Array.isArray(entry), hasTitle = !isList(entries[0]!), only = entries.every(isList), { big = false, color } = how;
+  const isList = (entry: Entry): entry is readonly string[] => Array.isArray(entry), hasTitle = !isList(entries[0]!), only = entries.every(isList), { big = false, color, small = false } = how;
   const rowsOf = (title: readonly string[], lines: number): Row[] => [
     ...title.map((one): Row => ({ cells: [{ text: one, size: 1, weight: big || how.look === 'classic' ? 600 : 500 }] })),
     ...entries.slice(hasTitle ? 1 : 0).flatMap((entry, n): Row[] => {
@@ -127,7 +128,9 @@ export function write(letters: Letters, photo: Picture, text: Entry | readonly E
     })];
   const titles = hasTitle ? breaksOf(wordsOf(entries[0], called)) : [[]], aligns: readonly Align[] = how.at?.includes('left') ? ['left'] : only ? ['left'] : ['left', 'center'];
   const blocks = titles.flatMap((title) => (entries.length > 1 && !only ? [1, 2] : [1]).flatMap((lines) => aligns.map((align) => desk.type.block(rowsOf(title, lines), align))));
-  const most = desk.size * (only ? 0.05 : big ? 0.16 : 0.09), found = find(desk, called, { blocks, most, wide: big ? 0.84 : 0.6, large: big ? 2.4 : 1, perLine: big ? 0.16 : 0.07, calm: big ? 0.85 : 1, least: Math.max(12, desk.size * (only ? 0.024 : 0.032)), at: how.at });
+  const most = desk.size * (only ? 0.05 : small ? 0.036 : big ? 0.15 : 0.09), least = Math.max(12, desk.size * (only || small ? 0.024 : 0.032)), wanted: Wanted = { blocks, most, least, wide: big || small ? 0.88 : 0.6, large: big ? 2 : 1, perLine: small ? 0.5 : big ? 0.16 : 0.07, calm: big ? 1.2 : 1, at: how.at };
+  // Large is large, also where no part of the photo is calm; smaller only when there is no room.
+  const found = (big && findPlace(desk.out, desk.calm, desk.keep, { ...wanted, least: desk.size * 0.08 })) || find(desk, called, wanted);
   setBlock(desk, found, found.left, found.top, inkFor(desk, found, found.unit, color ? readColor(color) : undefined));
   return done(desk, [found]);
 }
@@ -254,6 +257,60 @@ export function measured(letters: Letters, photo: Picture, thing: Kept, { height
   return done(desk, strips);
 }
 
+interface Point { readonly x: number; readonly y: number; readonly say: string }
+/** The fine line from a name to its part, and the dot at its end. */
+function lead({ out, size }: Desk, corners: readonly (readonly [number, number])[], unit: number, ink: Rgb): void {
+  const thick = Math.max(1.5, size * 0.0026), r = unit * 0.2, [x, y] = corners.at(-1)!, parts = corners.slice(1).map(([bx, by], n) => line(corners[n]![0], corners[n]![1], bx, by, thick)), edge: Rgb = lightOf(ink) > 0.4 ? [0, 0, 0] : [255, 255, 255];
+  const all: Shape = (px, py) => parts.reduce((least, part) => Math.min(least, part(px, py)), Math.hypot(px - x, py - y) - r), box = wider(around(corners.map(([left, top]) => ({ left, right: left, top, bottom: top }))), r + thick * 2);
+  // On a part as dark or as light as the line, a hair of the other tone keeps it visible.
+  shape(out, box, edge, (px, py) => all(px, py) - thick * 0.6, 0.28);
+  shape(out, box, ink, all);
+}
+/** A point read off a small picture can lie just beside a thin thing, on its ground: then it goes to the nearest place that is not ground. */
+function onThing(photo: Picture, keep: readonly Box[], point: Point, reach: number): Point {
+  const box = keep.find((one) => point.x >= one.left && point.x <= one.right && point.y >= one.top && point.y <= one.bottom);
+  if (!box) return point;
+  const at = (x: number, y: number): Rgb => mean(samples(photo, { left: x - 2, right: x + 3, top: y - 2, bottom: y + 3 })), apart = (one: Rgb, other: Rgb): number => Math.abs(one[0] - other[0]) + Math.abs(one[1] - other[1]) + Math.abs(one[2] - other[2]);
+  const here = at(point.x, point.y), rim = [[box.left, box.top], [box.right, box.top], [(box.left + box.right) / 2, box.top], [box.left, (box.top + box.bottom) / 2], [box.right, (box.top + box.bottom) / 2]].map(([x, y]) => at(x!, y!));
+  if (rim.filter((one) => apart(one, here) < 60).length < 2) return point;
+  for (let r = 3; r <= reach; r += 2) for (let n = 0; n < 32; n += 1) {
+    const x = point.x + Math.cos(n * Math.PI / 16) * r, y = point.y + Math.sin(n * Math.PI / 16) * r;
+    if (x > box.left && x < box.right && y > box.top && y < box.bottom && apart(at(x, y), here) > 150) return { ...point, x: x + Math.cos(n * Math.PI / 16) * 3, y: y + Math.sin(n * Math.PI / 16) * 3 };
+  }
+  return point;
+}
+/** Things that stand apart get their names close by, each on the calmest free ground around it. Null when one finds none. */
+function besideEach(desk: Desk, given: readonly Point[], own?: Rgb): Box[] | null {
+  const { calm, keep, out, size, type } = desk, margin = marginOf(out), points = given.map((point) => onThing(out, keep, point, size * 0.05));
+  for (let unit = size * 0.036; unit >= size * 0.02; unit *= 0.9) {
+    const placed: { readonly block: Block; readonly box: Box; readonly point: Point; readonly from: readonly [number, number]; readonly to: readonly [number, number] }[] = [];
+    for (const point of points) {
+      const own = keep.filter((one) => point.x >= one.left && point.x <= one.right && point.y >= one.top && point.y <= one.bottom), others = keep.filter((one) => !own.includes(one));
+      let best: (typeof placed)[number] | null = null, least = 0.75;
+      for (const lines of breaksOf(point.say, 2)) {
+        const block = type.block(lines.map((text) => ({ cells: [{ text, size: 1, weight: 600 }] })), 'left'), w = block.width * unit, h = block.height * unit;
+        const xs = [point.x - w / 2, ...[...Array(41).keys()].map((n) => margin + (out.width - margin * 2 - w) * n / 40)], ys = [point.y - h / 2, ...[...Array(41).keys()].map((n) => margin + (out.height - margin * 2 - h) * n / 40)];
+        for (const left of xs) for (const top of ys) {
+          const box = { left, top, right: left + w, bottom: top + h }, dx = Math.max(left - point.x, point.x - box.right, 0), dy = Math.max(top - point.y, point.y - box.bottom, 0), off = Math.hypot(dx, dy) / size, near = off * 2.2 + Math.min(dx, dy) / size * 1.2 + (lines.length - 1) * 0.03;
+          if (near >= least || left < margin || top < margin || box.right > out.width - margin || box.bottom > out.height - margin) continue;
+          const wide = wider(box, unit * 0.55), isDown = dy > dx, from: readonly [number, number] = isDown ? [clamp(point.x, left + unit * 0.4, box.right - unit * 0.4), point.y > top ? box.bottom + unit * 0.45 : top - unit * 0.45] : [point.x > left ? box.right + unit * 0.5 : left - unit * 0.5, top + h / 2];
+          if (keep.some((one) => meet(one, wide)) || placed.some((one) => meet(one.box, wide))) continue;
+          // The line ends well inside the thing, not always in its middle: the shorter it is, the calmer the picture.
+          const steps = [...Array(24).keys()].map((n) => [point.x + (from[0] - point.x) * n / 24, point.y + (from[1] - point.y) * n / 24] as const), inside = steps.filter(([x, y]) => own.some((one) => x >= one.left && x <= one.right && y >= one.top && y <= one.bottom)), to = own.some((one) => Math.min(one.right - one.left, one.bottom - one.top) < size * 0.16) ? steps[0]! : inside[Math.floor(inside.length * 0.5)] ?? steps[0]!, way = steps.map(([x, y]): Box => ({ left: x - 1, right: x + 1, top: y - 1, bottom: y + 1 }));
+          const cost = near + calm.at(wider(box, unit)).rough * 7 + way.filter((step) => others.some((one) => meet(one, step)) || placed.some((one) => meet(one.box, step))).length * 0.05;
+          if (cost < least) { least = cost; best = { block, box, point, from, to }; }
+        }
+      }
+      if (best) placed.push(best);
+    }
+    if (placed.length < points.length) continue;
+    const { ink, words } = smallInk(desk, placed.map(({ box }) => box), [], unit, own);
+    for (const { block, box, from, to } of placed) { lead(desk, [from, to], unit, ink); setBlock(desk, { block, unit }, box.left, box.top, words); }
+    return placed.map(({ box }) => box);
+  }
+  return null;
+}
+
 export interface Pointer { readonly to: readonly number[]; readonly say: string }
 /** Names with a fine line to the part they name, in columns beside the thing; bare numbers lie on the parts themselves. */
 export function pointed(letters: Letters, photo: Picture, list: readonly Pointer[], how: Omit<Free, 'at'> = {}): Picture {
@@ -273,6 +330,8 @@ export function pointed(letters: Letters, photo: Picture, list: readonly Pointer
     }
     return done(desk, boxes);
   }
+  const isApart = desk.keep.length > 1 && !desk.keep.some((box) => points.every(({ x, y }) => x > box.left && x < box.right && y > box.top && y < box.bottom)) && points.every(({ x, y }) => desk.keep.some((box) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom));
+  if (isApart) { const boxes = besideEach(desk, points, own); if (boxes) return done(desk, boxes); }
   const thing = around([...desk.keep, ...points.map(({ x, y }) => ({ left: x, right: x, top: y, bottom: y }))]), room = { left: thing.left - margin * 1.6, right: out.width - thing.right - margin * 1.6 }, cell = (lines: readonly string[], align: Align): Block => type.block(lines.map((text) => ({ cells: [{ text, size: 1, weight: 600 }] })), align);
   type Side = 'left' | 'right';
   const blockAt = (say: string, side: Side, unit: number): Block | undefined => breaksOf(say).map((lines) => cell(lines, side === 'left' ? 'left' : 'right')).map((block) => ({ ...block, align: side === 'left' ? 'left' as const : 'right' as const })).find((block) => block.width * unit <= room[side]);
@@ -293,13 +352,10 @@ export function pointed(letters: Letters, photo: Picture, list: readonly Pointer
       const wide = Math.max(0, ...some.map(({ block }) => block.width)) * unit, off = Math.min(room[side] - wide, margin * 1.2), from = side === 'left' ? thing.left - margin * 0.6 - off - wide : thing.right + margin * 0.6 + off;
       return some.map(({ block, point }, n) => ({ block, point, side, box: { left: side === 'left' ? from : from + wide - block.width * unit, top: tops[n]!, right: (side === 'left' ? from : from + wide - block.width * unit) + block.width * unit, bottom: tops[n]! + block.height * unit } }));
     });
-    const { ink, words } = smallInk(desk, set.map(({ box }) => box), [], unit, own), thick = Math.max(1.5, desk.size * 0.0026), edge: Rgb = lightOf(ink) > 0.4 ? [0, 0, 0] : [255, 255, 255];
+    const { ink, words } = smallInk(desk, set.map(({ box }) => box), [], unit, own);
     for (const { block, box, point, side } of set) {
-      const y = (box.top + box.bottom) / 2, x = side === 'left' ? box.right + unit * 0.5 : box.left - unit * 0.5, knee = side === 'left' ? Math.max(x + unit * 0.5, Math.min(point.x - Math.abs(point.y - y) * 0.6, thing.left - margin * 0.2)) : Math.min(x - unit * 0.5, Math.max(point.x + Math.abs(point.y - y) * 0.6, thing.right + margin * 0.2)), r = unit * 0.2;
-      const bent = Math.abs(point.y - y) < unit * 0.12 ? point.x : knee, parts = [line(x, y, bent, y, thick), line(bent, y, point.x, point.y, thick)], both: Shape = (px, py) => Math.min(parts[0]!(px, py), parts[1]!(px, py), Math.hypot(px - point.x, py - point.y) - r), all = wider(around([{ left: x, right: x, top: y, bottom: y }, { left: bent, right: bent, top: y, bottom: y }, { left: point.x, right: point.x, top: point.y, bottom: point.y }]), r + thick * 2);
-      // On a part as dark or as light as the line, a hair of the other tone keeps it visible.
-      shape(out, all, edge, (px, py) => both(px, py) - thick * 0.6, 0.28);
-      shape(out, all, ink, both);
+      const y = (box.top + box.bottom) / 2, x = side === 'left' ? box.right + unit * 0.5 : box.left - unit * 0.5, knee = side === 'left' ? Math.max(x + unit * 0.5, Math.min(point.x - Math.abs(point.y - y) * 0.6, thing.left - margin * 0.2)) : Math.min(x - unit * 0.5, Math.max(point.x + Math.abs(point.y - y) * 0.6, thing.right + margin * 0.2)), bent = Math.abs(point.y - y) < unit * 0.12 ? point.x : knee;
+      lead(desk, [[x, y], [bent, y], [point.x, point.y]], unit, ink);
       setBlock(desk, { block, unit }, box.left, box.top, words);
     }
     return done(desk, set.map(({ box }) => box));
