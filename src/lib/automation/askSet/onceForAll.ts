@@ -1,0 +1,205 @@
+/**
+ * Any wish for many photos, worked out once: the desk writes one program from the two photos that are least alike, it runs on each by
+ * itself with the photo tools, code measures what came out, and one look over sheets of pairs says which are not right. Only those go
+ * to the desk, one by one. What is known is kept at every photo, so that a run that was stopped goes on where it was.
+ */
+import { NoAnswer, type ModelAsk, type Pixels } from '@/lib/automation/askChain/types';
+import { FOR_ALL_PAGE, forAllTool, type ForAll, type OneMade } from '@/lib/automation/askDesk/forAll';
+import { faultsIn } from '@/lib/automation/askDesk/handOver';
+import { takeDesk, type DeskTask } from '@/lib/automation/askDesk/takeDesk';
+import { hashOf, newMemory, runInPasses, type Memory } from '@/lib/automation/askRoad/passes';
+import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
+import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
+import { isRecord } from '@/lib/guards';
+import { countNoun } from '@/lib/shell/copyFormat';
+
+import { howEven } from './measure';
+import { SetError, type SetEnd } from './runSet';
+import { pairsSheet, photosSheet } from './sheets';
+import { places } from './sideBySide';
+import { PhotoGone, type RunOne, type SetEvent, type SetJob, type SetPorts, type SetRow } from './types';
+import { oddOnesIn, unlikeOf } from './unlike';
+import { NOBODY_LOOKED, whyNot } from './words';
+
+/** Goes up when a program would come out otherwise for the same photo: then nothing that was kept counts. */
+const MADE_BY = 1;
+const SMALL = 640, ON_SHEET = 4, ON_GLANCE = 8;
+/** What one piece of the work may take: the writing, and one photo that was sent back. */
+export const ONCE_LIMITS = { write: { usd: 6, ms: 25 * 60_000, steps: 60 }, mend: { usd: 1.5, ms: 8 * 60_000, steps: 30 } } as const;
+
+type DeskWork = Pick<DeskTask, 'agree' | 'clear' | 'cutOut' | 'eyes' | 'imagine' | 'model' | 'page' | 'ports' | 'stronger' | 'talk'>;
+export interface OnceHands extends Pick<SetPorts, 'record'> {
+  /** Tells the bytes of this photo apart from those of any other. */
+  readonly print: (name: string) => Promise<string>;
+  /** A whole photo, and what was kept of it. Both throw `PhotoGone` where it cannot be read. */
+  readonly load: (name: string) => Promise<Pixels>;
+  readonly kept: (kept: string) => Promise<Pixels>;
+  readonly small: SetPorts['small'];
+  readonly keep: (name: string, hash: string, picture: Pixels) => Promise<string>;
+  /** The program of the set, kept as soon as it does both of its photos; `isDone` once it was handed over. */
+  readonly program: { readonly get: (key: string) => Promise<(ForAll & { readonly isDone: boolean }) | null>; readonly put: (key: string, one: ForAll & { readonly isDone: boolean }) => Promise<void> };
+  readonly work: DeskWork;
+  /** Runs a program over these files alone; `desk` where it runs at the desk. */
+  readonly run: (program: string, names: readonly string[], tools: ProgramBoxTools, desk: Parameters<DeskTask['run']>[2] | null) => Promise<ProgramBoxOutcome>;
+  /** Photos worked on at once, and desks. */
+  readonly atOnce: { readonly photos: number; readonly desks: number };
+  readonly onTurn?: (line: string) => void;
+}
+
+const GLANCE_PAGE = `You are the last pair of eyes before a small shop puts its photos up. One program did the same work on every photo of a set. Each sheet shows pairs with their number: left the shop's photo, right the finished picture.
+Go through ALL pairs one by one. Along the whole outline of the thing, its foot, each opening, the part that was to change: is anything of the old ground or the old color left on, anything missing, bitten off or spilled over, anything changed that the shop did not name? Does it look like the others of its set?
+Send back what a strict owner would send back when they see it as large as here. What the photo itself shows is no fault, and neither is a taste. A program may be unsure of some and say why: see for yourself whether it is so.
+Answer with one JSON object alone: {"back": [{"n": 3, "why": "in at most 15 words what is wrong and where"}]}, with an empty list when all are right.`;
+
+const madeBy = async (print: string, program: string): Promise<string> => hashOf(`once ${MADE_BY.toString()}`, print, program);
+const inParts = <T>(all: readonly T[], most: number): T[][] => Array.from({ length: Math.ceil(all.length / most) }, (_, n) => all.slice(n * most, (n + 1) * most));
+/** The numbers that are sent back; null when it is no answer. */
+export function backIn(text: string, count: number): Map<number, string> | null {
+  const from = text.indexOf('{'), to = text.lastIndexOf('}');
+  if (from < 0 || to < from) return null;
+  try {
+    const said: unknown = JSON.parse(text.slice(from, to + 1));
+    if (!isRecord(said) || !Array.isArray(said.back)) return null;
+    return new Map(said.back.flatMap((one: unknown): [number, string][] => { const n = isRecord(one) ? Number(one.n) : Number(one); return Number.isInteger(n) && n >= 1 && n <= count ? [[n, isRecord(one) && typeof one.why === 'string' ? one.why.trim().slice(0, 160) : 'it is not right']] : []; }));
+  } catch { return null; }
+}
+
+type MadeOne = Extract<RunOne, { made: object }>;
+/** What stands for one photo: its picture, and what its program or a script says against it. */
+interface Stands { readonly one: MadeOne; readonly doubt: string }
+
+export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHands, signal: AbortSignal, tell: (event: SetEvent) => void = () => undefined): Promise<SetEnd> {
+  const goesOn = (): void => { if (signal.aborted) throw new SetError('cancelled', 'Stopped.'); };
+  const { atOnce, record, work } = hands, listed = lists.join('\n'), left = new Map<string, string>(), stands = new Map<string, Stands>(), again = new Map<string, string>();
+  let isSpent = false;
+  const isOverPrice = (error: unknown): boolean => error instanceof SetError && error.code === 'limit' && (isSpent = true);
+  const orGone = async <T>(work: () => Promise<T>): Promise<T | null> => { try { return await work(); } catch (error) { if (!(error instanceof PhotoGone)) throw error; left.set(error.photo, whyNot('unread')); stands.delete(error.photo); return null; } };
+
+  /** One program, alone with one photo. */
+  const runAlone = async (program: string, name: string, memory: Memory): Promise<{ readonly made: OneMade; readonly faults: readonly string[]; readonly isMac?: true }> => {
+    goesOn();
+    const own = await hands.load(name), photo = (one: string): Promise<Pixels | null> => Promise.resolve(one === name ? own : null);
+    try {
+      const outcome = await runInPasses(program, { ...work, wish: words, photo, memory, signal, run: (text, tools) => hands.run(text, [name], tools, null) }), { answer, printed, results } = outcome;
+      goesOn();
+      const pictures = results.flatMap((one) => (one.kind === 'picture' ? [one] : [])), [one] = pictures;
+      if (answer?.did === 'refuse' || answer?.did === 'ask') return { made: { picture: null, why: answer.say || 'It refused this photo.', isProgram: true }, faults: [] };
+      if (!one || pictures.length > 1) return { made: { picture: null, why: one ? 'It saved more than one picture: one photo gives one.' : `It saved no picture.${printed ? ` It printed: ${printed.slice(0, 600)}` : ''}`, isProgram: true }, faults: [] };
+      const { faults } = await faultsIn({ ...outcome, results: [one] }, { wish: words, files: [name], photo, lists: listed, memory, compare: work.eyes ? (...all) => work.eyes!.compare(all, signal) : undefined }), never = faults.find((fault) => fault.never);
+      if (never) return { made: { picture: null, why: never.why, isProgram: true }, faults: [] };
+      const says = answer && isRecord(answer.value) ? answer.value : {};
+      return {
+        made: { picture: { width: one.width, height: one.height, data: new Uint8ClampedArray(one.bytes.buffer, one.bytes.byteOffset, one.bytes.byteLength) as Uint8ClampedArray<ArrayBuffer> }, isSure: typeof says.sure === 'boolean' ? says.sure : null, why: typeof says.why === 'string' ? says.why.slice(0, 300) : '', printed },
+        faults: faults.map(({ why }) => why),
+      };
+    } catch (error) {
+      if (signal.aborted || !(error instanceof ProgramBoxError) || error.code === 'cancelled') { goesOn(); throw error; }
+      return { made: { picture: null, why: `It stopped${error.line ? ` in line ${error.line.toString()}` : ''}: ${error.detail || error.code}`, isProgram: true }, faults: [], ...(['crashed', 'reply', 'busy', 'unavailable'].includes(error.code) ? { isMac: true as const } : {}) };
+    }
+  };
+
+  // Free, from small copies: which photos are alike, and which two its writer sees.
+  let looked = 0;
+  const inTurn = places(4), smalls = (await Promise.all(files.map((name) => inTurn(async () => { goesOn(); const small = await orGone(() => hands.small({ name }, SMALL)); tell({ kind: 'cut', done: looked += 1, of: files.length }); return small ? [{ name, small }] : []; })))).flat();
+  if (!smalls.length) throw new SetError('none-fit', `None of ${countNoun(files.length, 'photo')} could be read.`);
+  const smallOf = new Map(smalls.map(({ name, small }) => [name, small])), prints = new Map((await Promise.all(smalls.map(async ({ name }) => [name, await orGone(() => hands.print(name))] as const))).flatMap(([name, print]) => (print === null ? [] : [[name, print] as const])));
+  const there = smalls.filter(({ name }) => prints.has(name)), { groups, two } = unlikeOf(there), number = new Map(there.map(({ name }, n) => [name, n + 1]));
+  tell({ kind: 'sorted', fit: there.length, alone: left.size });
+  goesOn();
+
+  const programKey = await hashOf(`once ${MADE_BY.toString()}`, words, listed, ...[...prints.values()].sort());
+  const begun = await hands.program.get(programKey);
+  const write = async (): Promise<ForAll> => {
+    const about = `The sheet shows ${countNoun(there.length, 'photo')}, each with its number. Yours are ${two.map((name) => `${number.get(name)!.toString()} (${name})`).join(' and ')}.${groups.length > 1 ? ` By their looks they fall into ${groups.length.toString()} groups: ${groups.map((all) => all.map((name) => number.get(name)!.toString()).join(', ')).join(' | ')}.` : ' They are all much alike.'}`, memories = new Map(two.map((name) => [name, newMemory()]));
+    const { beside, last } = forAllTool(two, async (program, name) => (await runAlone(program, name, memories.get(name)!)).made, { pixels: photosSheet(there.map(({ small }) => small)), shows: about }, (one) => { void hands.program.put(programKey, { ...one, isDone: false }); });
+    // The two are open all the while: every program reads them.
+    const open = new Map<string, Promise<Pixels>>(), photo = (name: string): Promise<Pixels | null> => { if (!two.includes(name)) return Promise.resolve(null); const one = open.get(name) ?? hands.load(name); open.set(name, one); return one; };
+    try {
+      const end = await takeDesk({
+        ...work, wish: words, files: two, lists: listed, photo, memory: newMemory(), signal, limits: ONCE_LIMITS.write, page: `${work.page}${FOR_ALL_PAGE}`, run: (program, tools, desk) => hands.run(program, two, tools, desk), onTurn: hands.onTurn, beside,
+        ...(begun ? { handed: `This set was begun before and broken off. This program did both photos already. Give it to \`forAll\` first, look, and only mend it.\n\`\`\`js\n${begun.program}\n\`\`\`\nIts note: ${begun.note}` } : {}),
+      }), one = last();
+      if (one) return one;
+      throw new SetError('no-program', end.outcome.answer?.say || 'It did not come to a program that does these photos. Nothing has changed. Say it in other words, then try again.');
+    } catch (error) {
+      const one = last();
+      // The writing was paid: what did both photos is used, whatever ended the talk.
+      if (one && !signal.aborted && (isOverPrice(error) || error instanceof NoAnswer)) return one;
+      goesOn();
+      throw error;
+    }
+  };
+  const set = begun?.isDone ? begun : await write();
+  if (!begun?.isDone) await hands.program.put(programKey, { ...set, isDone: true });
+  tell({ kind: 'wrote', three: two });
+
+  let done = 0, busy = 0;
+  const inHand = places(atOnce.photos), names = there.map(({ name }) => name);
+  await Promise.all(names.map((name) => inHand(async () => {
+    goesOn();
+    const key = await madeBy(prints.get(name)!, set.program), before = await record.get(key);
+    if (before?.made) stands.set(name, { one: before, doubt: before.say });
+    else await orGone(async () => {
+      let run = await runAlone(set.program, name, newMemory());
+      if (run.isMac) run = await runAlone(set.program, name, newMemory());
+      const { faults, made } = run;
+      if (run.isMac) { busy += 1; left.set(name, whyNot('busy')); if (busy * 2 > names.length) throw new SetError('too-busy', 'This Mac is too busy right now. Start it again later: nothing is asked or made twice.'); return; }
+      if (!made.picture) { again.set(name, made.why); return; }
+      const say = [made.isSure === false ? made.why || 'its program is not sure of it' : '', ...faults].filter(Boolean).join('; '), one: MadeOne = { made: { name, facts: null, kept: await hands.keep(name, key.slice(0, 8), made.picture) }, say };
+      stands.set(name, { one, doubt: say });
+      await record.put(key, one);
+    });
+    tell({ kind: 'made', name, done: done += 1, of: names.length });
+  })));
+  goesOn();
+
+  /** Who has seen a result: what it says against it, '' for nothing. */
+  const verdicts = new Map<string, string>();
+  const glance = async (some: readonly string[], odd: ReadonlyMap<string, string>): Promise<void> => {
+    const pairs = (await Promise.all(some.map(async (name) => ({ name, pair: await orGone(async () => [smallOf.get(name)!, await hands.small({ kept: stands.get(name)!.one.made.kept }, SMALL)] as const) })))).flatMap(({ name, pair }) => (pair ? [{ name, pair }] : []));
+    if (!pairs.length) return;
+    const unsure = pairs.flatMap(({ name }, n) => { const why = [stands.get(name)!.doubt, odd.get(name)].filter(Boolean).join('; '); return why ? [`${(n + 1).toString()}: ${why.slice(0, 240)}`] : []; });
+    const ask: ModelAsk = { for: 'steer', model: 'large', page: GLANCE_PAGE, words: `The shop had asked: “${words}”\n${pairs.length > ON_SHEET ? `Two sheets: pairs 1 to ${ON_SHEET.toString()} on the first, the numbers on the second go on from ${(ON_SHEET + 1).toString()}` : 'One sheet'}, ${countNoun(pairs.length, 'pair')} in all.${unsure.length ? `\nNot sure of itself, or odd by measure:\n${unsure.join('\n')}` : ''}`, pictures: inParts(pairs, ON_SHEET).map((all, n) => pairsSheet(all.map(({ pair }) => pair), n * ON_SHEET)) };
+    let back: Map<number, string> | null = null;
+    for (let tries = 0; tries < 2 && !back; tries += 1) try { goesOn(); back = backIn((await work.ports.ask(tries ? { ...ask, words: `${ask.words}\nThe JSON alone, no word before or after it.` } : ask, signal)).text, pairs.length); } catch (error) { goesOn(); if (isOverPrice(error)) break; if (!(error instanceof NoAnswer)) throw error; }
+    if (back) for (const [n, { name }] of pairs.entries()) verdicts.set(name, back.get(n + 1) ?? '');
+  };
+  const oddNow = async (): Promise<Map<string, string>> => oddOnesIn((await Promise.all([...stands].map(async ([name, { one }]) => { const small = await orGone(() => hands.small({ kept: one.made.kept }, SMALL)); return small ? [{ name, size: small, small }] : []; }))).flat());
+  // Photos that are alike stand on one sheet: there one that is not like the others shows.
+  const odd = await oddNow();
+  await Promise.all(inParts(groups.flat().filter((name) => stands.has(name)), ON_GLANCE).map((some) => glance(some, odd)));
+  for (const [name, why] of verdicts) if (why) again.set(name, why);
+
+  const mend = async (name: string, why: string): Promise<void> => {
+    goesOn();
+    tell({ kind: 'again', name, why });
+    const key = await madeBy(prints.get(name)!, `${set.program}\n${why}`), before = await record.get(key);
+    if (before?.made) { stands.set(name, { one: before, doubt: before.say }); verdicts.set(name, before.say); return; }
+    if (isSpent) return;
+    await orGone(async () => {
+      const own = await hands.load(name), first = stands.get(name), was = first ? await hands.kept(first.one.made.kept) : null;
+      const end = await takeDesk({
+        ...work, wish: words, files: [name], lists: listed, photo: (one) => Promise.resolve(one === name ? own : null), memory: newMemory(), signal, limits: ONCE_LIMITS.mend, run: (program, tools, desk) => hands.run(program, [name], tools, desk), onTurn: hands.onTurn && ((line) => { hands.onTurn!(`${name} ${line}`); }),
+        ...(was ? { beside: { lies: [{ name: 'result', pixels: was }] } } : {}),
+        handed: `This photo is one of a set of ${files.length.toString()}, and one program did them all. ${was ? `What it made of this one lies here as \`result\`. Whoever looked over the set sent it back: ${why}. Look there first, enlarged; mend that and keep all that is right.` : `It made nothing of this one: ${why}`} It must look like the others of its set: the same colors, ground, shadow, margins and size as the program gives them at its top. A \`run\` here may use its parts, with \`keep\` for \`savePicture\` and without \`answer\`.\nIts note: ${set.note}\n\`\`\`js\n${set.program}\n\`\`\``,
+      }).catch((error: unknown) => { goesOn(); if (isOverPrice(error) || error instanceof NoAnswer) return null; throw error; }), one = end?.outcome.results.find((made) => made.kind === 'picture');
+      if (!end || one?.kind !== 'picture') return;
+      const doubts = [...end.looks.flatMap(({ doubts: all }) => (all === null ? [NOBODY_LOOKED] : all.map(({ why: seen }) => seen))), ...end.doubts], say = doubts.join('; ').slice(0, 300), kept: MadeOne = { made: { name, facts: null, kept: await hands.keep(name, key.slice(0, 8), { width: one.width, height: one.height, data: new Uint8ClampedArray(one.bytes.buffer, one.bytes.byteOffset, one.bytes.byteLength) as Uint8ClampedArray<ArrayBuffer> }) }, say };
+      stands.set(name, { one: kept, doubt: say });
+      verdicts.set(name, say);
+      await record.put(key, kept);
+    });
+  };
+  const desks = places(atOnce.desks);
+  await Promise.all([...again].map(([name, why]) => desks(() => mend(name, why))));
+  goesOn();
+
+  const oddAtEnd = await oddNow(), rows = files.map((name): SetRow => {
+    const now = stands.get(name), row = { name, before: null, after: null, own: null };
+    if (!now) return { ...row, state: 'alone', why: left.get(name) ?? again.get(name) ?? whyNot('look'), kept: null };
+    const why = verdicts.has(name) ? verdicts.get(name)! || (oddAtEnd.get(name) ?? '') : NOBODY_LOOKED;
+    return { ...row, state: why ? 'check' : 'good', why, kept: now.one.made.kept };
+  });
+  const none = howEven([]), count = (state: SetRow['state']): number => rows.filter((one) => one.state === state).length, good = count('good'), check = count('check'), alone = count('alone');
+  return { program: set.program, three: two, rows, before: none, after: none, say: [`${good.toString()} of ${countNoun(rows.length, 'photo')} ${good === 1 ? 'is' : 'are'} done.`, check ? `Please look at ${countNoun(check, 'photo')}.` : '', alone ? `${countNoun(alone, 'photo')} ${alone === 1 ? 'was' : 'were'} left as ${alone === 1 ? 'it was' : 'they were'}.` : '', isSpent ? 'The most this set may cost was reached, so not all of it was looked at or mended.' : ''].filter(Boolean).join(' ') };
+}

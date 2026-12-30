@@ -31,6 +31,8 @@ export interface DeskTask extends DeskJob {
   readonly freshEye?: (page: string, said: readonly Said[], size: 'small' | 'large') => Promise<{ readonly text: string; readonly usd: number }>;
   /** Whether a later state is held against the one that stands before it takes its place; false turns it off. */
   readonly isCompared?: boolean;
+  /** One more kind of work at the same desk (forAll.ts): its tools, what lies there from the start, and who takes a call first. Another call that comes back is done in place of the one that was made. */
+  readonly beside?: { readonly tools?: readonly Tool[]; readonly first?: readonly Shown[]; readonly lies?: readonly { readonly name: string; readonly pixels: Pixels }[]; readonly call?: (call: ToolCall, desk: Desk) => Promise<DeskReply | ToolCall> };
   /** What the road before found and why it did not end well, in words. */
   readonly handed?: string;
   /** Each turn in a line, for a record. */
@@ -213,7 +215,10 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     return endOf(bestOf(tried)!);
   };
 
-  const doCall = async ({ input, name }: ToolCall): Promise<DeskReply | DeskEnd> => {
+  const doCall = async (asked: ToolCall): Promise<DeskReply | DeskEnd> => {
+    const own = isLast && asked.name !== 'finish' ? asked : await task.beside?.call?.(asked, desk) ?? asked;
+    if ('words' in own) { tell(); return own; }
+    const { input, name } = own;
     if (isLast && name !== 'finish') return { words: 'Nothing is left for that. Call finish now with the best you have, and say in `open` what is not right.', pictures: [], isError: true };
     const given = isRecord(input) ? input : {};
     if (name === 'run') {
@@ -228,9 +233,11 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     return { words: `There is no tool “${name}”.`, pictures: [], isError: true };
   };
 
+  for (const { name, pixels } of task.beside?.lies ?? []) desk.lay(name, pixels);
   const first = await desk.first();
   return {
     first: [
+      ...(task.beside?.first ?? []).flatMap(({ pixels, shows }): Said[] => [{ is: 'words', text: shows }, { is: 'picture', pixels }]),
       ...first.flatMap(({ pixels, shows }): Said[] => [{ is: 'words', text: shows }, { is: 'picture', pixels }]),
       { is: 'words', text: [`Given: ${files.join(', ')}.${photos.length > first.length ? ` Only ${first.length.toString()} are shown here.` : ''}`, lists ? `The lists among them:\n${lists}` : '', handed ? `Somebody tried it with one program before you, and it did not end well. What they found:\n${handed}` : '', `You have about ${Math.max(1, Math.round(limits.ms / 60_000)).toString()} minutes.`, `The owner's words: ${wish}`].filter(Boolean).join('\n\n') },
     ],
@@ -271,7 +278,7 @@ export async function takeDesk(task: DeskTask): Promise<DeskEnd> {
     turns = withoutOld(turns);
     const isHelped = stronger !== undefined && desk.isStuck();
     let answer;
-    try { answer = await talk({ page, tools: DESK_TOOLS, turns, model: isHelped ? stronger! : model }, signal); }
+    try { answer = await talk({ page, tools: [...DESK_TOOLS, ...(task.beside?.tools ?? [])], turns, model: isHelped ? stronger! : model }, signal); }
     catch (error) {
       if (signal.aborted || isOver(error)) throw error;
       const { usd } = desk.pay(paidIn(error));

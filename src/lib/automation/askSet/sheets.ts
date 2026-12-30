@@ -30,3 +30,5 @@ export function onStrong({ data, height, width }: Pixels): Pixels {
 }
 /** In each row the photo, what was cut out of it on a strong color, and what came out; the number stands on all three. */
 export const looksSheet = (rows: readonly (readonly [photo: Pixels, alone: Pixels, result: Pixels])[]): Pixels => sheet(rows.flatMap(([photo, alone, result], n) => [photo, onStrong(alone), result].map((picture) => ({ picture, number: n + 1 }))), 3, 330);
+/** In each row two pairs: the photo and what came out of it, with one number for both. */
+export const pairsSheet = (pairs: readonly (readonly [photo: Pixels, result: Pixels])[], /** Numbers that stand on the sheets before it. */ before = 0): Pixels => sheet(pairs.flatMap(([photo, result], n) => [photo, result].map((picture) => ({ picture, number: before + n + 1 }))), 4, 390);
