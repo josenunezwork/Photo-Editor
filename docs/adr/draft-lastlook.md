@@ -25,7 +25,9 @@ A doubt goes the way a doubt went before: the writer gets it with its place and 
 | New photos (25 faulty, 20 right), once, code frozen | 10, 2 | 19, 6 |
 | The same, after point 4 got its sentence about steps | 10, 2 | 18, 1 |
 
-The bar was 16 of 20 found and 2 of 20 doubted on pictures kept apart. **It was not reached:** the two honest runs, each the first on its set, gave 15 of 20 with 10 doubted, and 19 of 25 with 6 doubted. The last row has no fresh set behind it. Added per picture: 0.9 cents and 7 to 14 seconds in the middle, more when the provider is slow.
+The bar was 16 of 20 found and 2 of 20 doubted on pictures kept apart. **It was not reached:** the two honest runs, each the first on its set, gave 15 of 20 with 10 doubted, and 19 of 25 with 6 doubted. The last row has no fresh set behind it. Added for each look at a picture: 0.9 cents on the new photos, 1.1 to 1.2 on the older ones, and 7 to 14 seconds in the middle, more when the provider is slow. A mended picture is looked at again and costs that again.
+
+Mends ran live on two wishes only. In both the fault was found, the writer tried once or twice, and what stayed was told with its place. Neither mend made the place visibly better, and one flattened the texture of a recolored sock. So this change names faults; that it mends them is not shown.
 
 **What it still misses.** Old white ground in small gaps between wires or fringe; a rest that looks like a part of the thing, such as a clear stand; a pale smear; a single slight flaw.
 
