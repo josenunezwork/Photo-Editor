@@ -158,9 +158,7 @@ export const cutOut: CutOut = async ({ box, photo, words: given }, ports, signal
     if (exact && isCutOff) break;
     if (exact) before = ports.bought?.of(asked, reaches, words) ?? null;
     if (before && !before.cover) { why.push(`The image model was paid for its outline before (“${before.words}”), and nothing could be read from what it drew.`); break; }
-    const ask = { photo, thing: words, box: asked }, found = exact ? await cutByMask({ ...ask, reaches }, cleared, signal) : await (ports.cut ?? cutFree)({ ...ask, eye, find: ports.cutout, sam: ports.sam ?? null }, signal);
-    // Colors tell more than a look does whether the edge is right: they are asked first, and what they find is mended before anybody looks.
-    const sure = !exact && found.ok && found.use !== 'no' ? await (ports.sure ?? sureCut)({ photo, one: found, eye }, signal) : null, one = sure && found.ok ? { ...found, left: sure.left, top: sure.top, pixels: sure.pixels } : found;
+    const ask = { photo, thing: words, box: asked }, one = exact ? await cutByMask({ ...ask, reaches }, cleared, signal) : await (ports.cut ?? cutFree)({ ...ask, eye, find: ports.cutout, sam: ports.sam ?? null }, signal);
     const endsThere = one.ok && one.report.cutOff.length > 0;
     isCutOff = endsThere;
     if (one.ok) reaches = boxOf(one);
@@ -186,7 +184,9 @@ export const cutOut: CutOut = async ({ box, photo, words: given }, ports, signal
     }
     const made: Thing = { box: boxOf(one), pixels, foot: one.report.foot?.y ?? one.report.box.bottom, cutOff: one.report.cutOff, exact };
     const said = `${saidOf(words, made)}${before ? `. That outline was bought for “${before.words}” and is not paid again` : ''}`;
-    if (sure?.fault) return { ok: true, usd, made, said: `${said}. It was measured: ${sure.fault}. Look at it there, and let \`answer\` say it when one sees it in the result`, doubt: `Please look close: ${sure.fault}.` };
+    // The finders share their mistakes and a look is small: last, the photo itself says whether the edge can be right.
+    const fault = exact ? '' : await (ports.sure ?? sureCut)({ photo, one, eye }, signal);
+    if (fault) return { ok: true, usd, made, said: `${said}. It was measured: ${fault}. Look at it there, and let \`answer\` say it when one sees it in the result`, doubt: `Please look close: ${fault}.` };
     return doubt ? { ok: true, usd, made, said: `${said}. A look at it says: ${doubt}. Look yourself: if that is so, go another way than cutOut; if not, use it. Either way let \`answer\` say it`, doubt: `The outline of ${words} was bought once and not again. A look at it found: ${doubt}.` } : { ok: true, usd, made, said };
   }
   return { ok: false, usd, say: `cutOut could not get “${words}” whole and alone. ${why.join(' Then: ')} ${ports.bought?.of(asked, reaches, words) ? 'Its outline is paid for and is not bought again: other words or another box give the same one back. If the look was wrong, ask once more with words for just what lies inside; if it was right, let `imagine` change the photo first, and `answer` say what is missing.' : 'Give a box with all of it and a little ground on every side, name what belongs to it, or let `imagine` change the photo where it stands.'}` };
