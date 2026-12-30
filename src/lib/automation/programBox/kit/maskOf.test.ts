@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+
+import { Mask, maskOf } from './maskOf';
+import type { Picture } from './pictures';
+
+const W = 240, H = 200, MIDDLE = [110, 100] as const;
+/** A round red thing with a handle of 6 pixels, its rim one pixel soft, on gray ground with some grain. */
+const truth = (x: number, y: number): number => { const at = Math.hypot(x + 0.5 - MIDDLE[0], y + 0.5 - MIDDLE[1]), ring = 3 - Math.abs(Math.hypot(x + 0.5 - 180, y + 0.5 - 100) - 24); return Math.min(1, Math.max(0, Math.max(50.5 - at, ring + 0.5))); };
+function scene(): { readonly photo: Picture; readonly cover: Uint8Array } {
+  const data = new Uint8ClampedArray(W * H * 4), cover = new Uint8Array(W * H);
+  for (let p = 0; p < cover.length; p += 1) { const share = truth(p % W, Math.floor(p / W)), grain = (p * 7919) % 5 - 2; cover[p] = Math.round(share * 255); [170, 50, 40].forEach((c, n) => { data[p * 4 + n] = c * share + 190 * (1 - share) + grain; }); data[p * 4 + 3] = 255; }
+  return { photo: { width: W, height: H, left: 0, top: 0, data }, cover };
+}
+const { cover, photo } = scene(), good = new Mask(photo, cover);
+const off = (one: Mask): number => one.data.reduce((sum, value, p) => sum + Math.abs(value - cover[p]!), 0) / 255;
+
+describe('a mask is mended with small tools', () => {
+  it('takes off crumbs and thin bits, fills a flaw, and leaves the opening of the handle and the soft rim as they were', () => {
+    const bad = good.join([[5, 5, 15, 15], [60, 20, 63, 60]]).without([100, 90, 108, 98]);
+    expect(off(bad)).toBeGreaterThan(200);
+    expect(off(bad.biggest().withoutThin(4).fillHoles())).toBeLessThan(3);
+    expect(good.withoutThin(4).data).toEqual(cover);
+  });
+  it('moves a soft rim without making it hard, and back', () => {
+    const wide = good.grow(4), soft = wide.data.filter((value) => value > 20 && value < 235).length;
+    expect(wide.size - good.size).toBeGreaterThan(1200);
+    expect(soft).toBeGreaterThan(200);
+    expect(off(wide.shrink(4))).toBeLessThan(200);
+  });
+  it('pulls a line that runs up to five pixels off back to the edge, with the handle', () => {
+    for (const rough of [good.grow(4), good.shrink(2), good.join(good.line([[62, 78], [80, 58]], 8))]) { const before = off(rough); expect(before).toBeGreaterThan(60); expect(off(rough.toEdge(6))).toBeLessThan(before / 5); }
+    expect(off(good.toEdge(6))).toBeLessThan(30);
+  });
+  it('finds an even ground from a spot up to the thing, and a color', () => {
+    const box = maskOf(photo, [0, 0, W, H]);
+    expect(off(box.without(box.flood([5, 100])).without(box.flood([180, 100])))).toBeLessThan(200);
+    expect(off(maskOf(photo).color([110, 100], { apart: 30 }))).toBeLessThan(150);
+    // The ground inside of the handle has the same color, and hangs together with none of the rest.
+    expect(box.color([5, 100], { all: true }).size - box.color([5, 100]).size).toBeGreaterThan(1000);
+  });
+  it('takes the old ground out of the rim, and says where the thing lies', () => {
+    const thing = good.grow(1).cut('the mug');
+    expect(thing).toMatchObject({ left: 59, top: 49, foot: 151, cutOff: [], name: 'the mug' });
+    let green = 0;
+    for (let at = 0; at < thing.data.length; at += 4) if (thing.data[at + 3]! > 20) green = Math.max(green, thing.data[at + 1]!);
+    // The ground has 190 there, the thing 50.
+    expect(green).toBeLessThan(75);
+  });
+  it('takes a cut thing, an outline and a list, and says what it cannot take', () => {
+    expect(off(maskOf(photo, good.cut('the mug')))).toBe(0);
+    expect(maskOf(photo, [[[10, 10], [20, 10], [20, 20], [10, 20]], [30, 30, 40, 40]]).size).toBe(200);
+    expect(() => maskOf(photo, 'the mug')).toThrow('outline');
+    expect(() => good.withoutThin(300)).toThrow('smaller');
+  });
+});

@@ -250,3 +250,17 @@ it('tells of every step that was refused when a program stops at the first', asy
   expect(error).toMatchObject({ code: 'program', detail: expect.stringMatching(/the jar[\s\S]*all in one go:\n- No edge round “the cup”\./u) });
   expect((error as ProgramBoxError).detail.split('the jar')).toHaveLength(2);
 });
+
+it('hands a refused cut over as a mask that keeps its doubt, pays nothing for it, and still refuses the plain cut', async () => {
+  const wrong = [{ what: 'missing', left: 6, top: 7, right: 12, bottom: 14, say: 'here' }] as const, paint = vi.fn();
+  const refusing: CutOut = async (ask, ports, signal) => { if (ports.paint) await ports.paint({ words: ask.words, attempt: 1 } as never, signal); const did = await thing(ask, ports, signal); return did.ok ? { ok: false, usd: 0, say: 'cutOut could not get it whole', nearly: { thing: did.made, is: 'part', why: 'A piece is missing.', wrong } } : did; };
+  const mine = job({ cutOut: vi.fn(refusing), ports: { paint } as never }), rough = CUT.replace(/\)$/u, ', {rough: true})');
+  await runInPasses(`const photo = await readPicture('a.jpg'), mask = ${rough}; if (mask.wrong[0]?.left !== 6 || !mask.size) throw new Error('it says nothing of what is wrong'); const done = mask.shrink(1).cut('the jar'); ${END}`, mine);
+  expect(paint).not.toHaveBeenCalled();
+  expect([...mine.memory.steps.values()].filter(({ doubt }) => doubt)).toHaveLength(1);
+  const plain = job({ cutOut: vi.fn(refusing), memory: mine.memory });
+  await expect(runInPasses(`const photo = await readPicture('a.jpg'), done = ${CUT}; ${END}`, plain)).rejects.toMatchObject({ detail: expect.stringContaining('could not get it whole') as string });
+  // The same refusal again, now known: its mask comes without another cut.
+  await runInPasses(`const photo = await readPicture('a.jpg'), done = (${rough}).cut('the jar'); ${END}`, plain);
+  expect(plain.cutOut).toHaveBeenCalledTimes(1);
+});
