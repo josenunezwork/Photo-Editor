@@ -62,6 +62,8 @@ const TOE = 0.12, evenly = (light: number, much: number): number => (light < TOE
 const NO_GLEAM = 0.05;
 /** On a white thing the side in the light is nearly as bright as a gleam, but it is wide: from PALE on, wholly from so much more, a gleam is only what is brighter than that side, or the lit side of a white candle would be milky in dark red. */
 const PALE = 0.7, WHOLLY = 0.15, /** White holds its light and shade in few steps: that side gets up to so much lighter in a dark color, or the ribs of a vase are gone; wholly so where it is LIT_BY so much lighter than the middle. */ SHOWS = 0.09, LIT_BY = 0.06;
+/** Glaze, wax and metal change by less than 0.015 from pixel to pixel, knitted and woven stuff by more than 0.025. On cloth the way from PALE on is shorter by this part. */
+const CLOTH = [0.015, 0.025] as const, SOONER = 0.8;
 /** Next to white there is no room for the light on a thing: its lit side then ends at white, and the middle gives way by this part of what is wanting, no more than MOST_GIVEN; a thing lit by less than EVENLY gets just the color that was asked for. */
 const GIVES = 0.5, MOST_GIVEN = 0.03, EVENLY = 0.02;
 /** On a white, gray or black thing, or a pale one, print has a color of its own: so far from that of the thing it begins to be none of it, and from the second on it stays as it is. Colored light on white cloth is weaker. */
@@ -78,25 +80,27 @@ function recolorAlone(thing: Named, color: string): Named {
   const source = checkedPicture(thing);
   const [tr, tg, tb] = readColor(color);
   const [targetL, targetA, targetB] = rgbToOklab(tr, tg, tb);
-  const { lit: litSide, mean: [mean, meanA, meanB] } = thingTone(source.data, rgbToOklab), black = Math.min(1, Math.max(0, DIM - mean) * 10), meanL = evenly(mean, black), end = Math.max(meanL, evenly(litSide, black)), lit = meanL + (end - meanL) * Math.min(1, Math.max(0, (mean - PALE) / WHOLLY));
+  const { lit: litSide, mean: [mean, meanA, meanB] } = thingTone(source.data, rgbToOklab), black = Math.min(1, Math.max(0, DIM - mean) * 10), meanL = evenly(mean, black), end = Math.max(meanL, evenly(litSide, black));
   // A thing of a clear color can carry print or metal that has none of it: that is not the thing's color, and stays.
   const strong = Math.hypot(meanA, meanB), isColored = strong > COLORED, isTinged = strong > TINGED, dim = Math.max(0, DIM - meanL);
+  const { values, at: colorAt } = colorTable(source.data.length >> 2, rgbToOklab), read: ReadPixel = (r, g, b, into, at) => {
+    const from = colorAt(r, g, b), x = evenly(values[from]!, black), y = values[from + 1]!, z = values[from + 2]!, of = x / Math.max(meanL, 0.01);
+    const share = isTinged ? (y * meanA + z * meanB) / strong / (strong * Math.min(1, Math.max(0.05, of))) : 1, aside = isColored ? 0 : Math.sqrt((y - meanA * of) ** 2 + (z - meanB * of) ** 2);
+    into[at] = x; into[at + 1] = Math.min(1, Math.max(0, isColored ? share / BLENDED : Math.min((share - OTHER) / (SAME - OTHER), (PRINT[1] - aside) / (PRINT[1] - PRINT[0])))); into[at + 2] = y; into[at + 3] = z;
+  };
+  // Cloth has no gleam, only a lit side: it is told by its threads.
+  const { noise, rough: threads } = noiseOf(source, read, stepAt), pale = Math.min(1, Math.max(0, mean - PALE) / (WHOLLY * (1 - Math.min(1, Math.max(0, (threads - CLOTH[0]) / (CLOTH[1] - CLOTH[0]))) * SOONER))), lit = meanL + (end - meanL) * pale;
   // How much lighter than its middle the lit side would be in the new color, and the room there is up to white.
   const rise = meanL > 0 ? targetL * ((end + dim) / (meanL + dim) - 1) * LESS : 0, middle = targetL - Math.min(MOST_GIVEN, Math.max(0, rise - EVENLY - (1 - targetL)) * GIVES), squeezed = rise > 1 - middle ? (1 - middle) / rise : 1;
-  const shows = lit > meanL ? SHOWS * (1 - targetL) * Math.min(1, (mean - PALE) / WHOLLY) * Math.min(1, (lit - meanL) / LIT_BY) ** 2 / (lit - meanL) : 0;
+  const shows = lit > meanL ? SHOWS * (1 - targetL) * pale * Math.min(1, (lit - meanL) / LIT_BY) ** 2 / (lit - meanL) : 0;
   /** The light that this light gives in the new color, and how much of a gleam it is. */
   const gleamOf = (x: number): number => (x > lit ? Math.min(1, (x - lit) / Math.max(NO_GLEAM, 1 - lit)) : 0), lightOf = (x: number): number => {
     // A lit side is a little less lighter in the new color than it was in the old one, or the eye takes it for another color; only a gleam goes on to white.
     const gleam = gleamOf(x), more = meanL > 0 ? (x + dim) / (meanL + dim) - 1 : 0, even = Math.min(1, more > 0 ? middle + targetL * more * LESS * squeezed + Math.min(x - meanL, Math.max(0, lit - meanL)) * shows : middle * (1 + more));
     return even + (1 - (1 - targetL) * (1 - gleam) - even) * gleam ** 2;
   };
-  const { values, at: colorAt } = colorTable(source.data.length >> 2, rgbToOklab), read: ReadPixel = (r, g, b, into, at) => {
-    const from = colorAt(r, g, b), x = evenly(values[from]!, black), y = values[from + 1]!, z = values[from + 2]!, of = x / Math.max(meanL, 0.01);
-    const share = isTinged ? (y * meanA + z * meanB) / strong / (strong * Math.min(1, Math.max(0.05, of))) : 1, aside = isColored ? 0 : Math.sqrt((y - meanA * of) ** 2 + (z - meanB * of) ** 2);
-    into[at] = x; into[at + 1] = Math.min(1, Math.max(0, isColored ? share / BLENDED : Math.min((share - OTHER) / (SAME - OTHER), (PRINT[1] - aside) / (PRINT[1] - PRINT[0])))); into[at + 2] = y; into[at + 3] = z;
-  };
   // What depends on the light around a pixel alone, reckoned once for each light.
-  const noise = noiseOf(source, read, stepAt), lights = new Float64Array(LIGHTS + 2), strengths = new Float64Array(LIGHTS + 2), noises = new Float64Array(LIGHTS + 2), grains = new Float64Array(LIGHTS + 2);
+  const lights = new Float64Array(LIGHTS + 2), strengths = new Float64Array(LIGHTS + 2), noises = new Float64Array(LIGHTS + 2), grains = new Float64Array(LIGHTS + 2);
   for (let n = 0; n < LIGHTS + 2; n += 1) {
     const x = n / LIGHTS, now = lightOf(x), rate = now / Math.max(0.05, x + dim), most = rate ** (rate > 1 ? LIGHTER : DARKER);
     lights[n] = now; strengths[n] = Math.min(most, Math.max(most * KEPT, (lightOf(x + 0.005) - lightOf(Math.max(0, x - 0.005))) / Math.min(0.01, x + 0.005)));

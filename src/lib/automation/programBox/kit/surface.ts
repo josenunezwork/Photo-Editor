@@ -61,9 +61,9 @@ export function eachWithLight({ data, height, width }: { readonly data: Uint8Cla
 
 /** So many places tell the noise; so much of them, the most even ones, have no texture in them; a camera and its JPEG make no more of it than MOST_NOISE steps of 256, the rest is fine cloth. */
 const PLACES = 1600, EVEN_ONES = 0.1, MOST_NOISE = 1.5, SIDE = 8;
-/** The noise of a picture in steps of 256, told by its evenest places. 0: something drawn, that has none. `step`: how much light one step is there. */
-export function noiseOf({ data, height, width }: { readonly data: Uint8ClampedArray; readonly width: number; readonly height: number }, read: ReadPixel, step: (light: number) => number): number {
-  const every = Math.max(SIDE, Math.floor(Math.sqrt(width * height / PLACES))), found: number[] = [], one = new Float32Array(EACH);
+/** `noise`: that of a picture in steps of 256, told by its evenest places; 0 for something drawn, that has none. `rough`: how much the light changes from pixel to pixel in the middle one of all its places. `step`: how much light one step is at a light. */
+export function noiseOf({ data, height, width }: { readonly data: Uint8ClampedArray; readonly width: number; readonly height: number }, read: ReadPixel, step: (light: number) => number): { readonly noise: number; readonly rough: number } {
+  const every = Math.max(SIDE, Math.floor(Math.sqrt(width * height / PLACES))), found: number[] = [], all: number[] = [], one = new Float32Array(EACH);
   for (let top = 0; top + SIDE <= height; top += every) for (let left = 0; left + SIDE <= width; left += every) {
     // What is left of the light in this place once an even slope is taken out of it.
     let sum = 0, squares = 0, across = 0, down = 0, isWhole = true;
@@ -74,7 +74,10 @@ export function noiseOf({ data, height, width }: { readonly data: Uint8ClampedAr
       if (one[1]! < 1) { isWhole = false; break; }
       const light = one[0]!; sum += light; squares += light * light; across += light * (x - 3.5); down += light * (y - 3.5);
     }
-    if (isWhole) found.push(Math.sqrt(Math.max(0, squares - sum * sum / 64 - (across * across + down * down) / 336) / 61) / step(sum / 64));
+    if (!isWhole) continue;
+    const by = Math.sqrt(Math.max(0, squares - sum * sum / 64 - (across * across + down * down) / 336) / 61);
+    all.push(by); found.push(by / step(sum / 64));
   }
-  return Math.min(MOST_NOISE, found.sort((a, b) => a - b)[Math.floor(found.length * EVEN_ONES)] ?? 0);
+  const at = (list: number[], share: number): number => list.sort((a, b) => a - b)[Math.floor(list.length * share)] ?? 0;
+  return { noise: Math.min(MOST_NOISE, at(found, EVEN_ONES)), rough: at(all, 0.5) };
 }
