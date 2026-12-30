@@ -42,7 +42,7 @@ export interface SetHands {
   readonly timed: <T>(step: SetStep, work: () => Promise<T>) => Promise<T>;
 }
 
-const ALONE = 640;
+const ALONE = 640, ANEW = 'It was cut out anew. Look at every part of it.';
 /** How often the same run is tried again when the box, not the program, gave up: on a busy Mac it stops after some silence. */
 const BOX_AGAIN = 2;
 const isOfMac = (error: unknown): boolean => error instanceof ProgramBoxError && ['crashed', 'reply', 'busy', 'unavailable'].includes(error.code);
@@ -100,8 +100,9 @@ export function setPorts(hands: SetHands): SetPorts {
     },
     small: async (from, edge) => smaller('name' in from ? await hands.load(from.name) : await hands.kept('kept' in from ? from.kept : from.aloneIn, 'aloneIn' in from), edge),
     ask: (ask, signal) => timed('asking', () => hands.ask(ask, signal)),
-    async look(all, signal) {
-      const eye: CutEye = ({ page, pictures, words }, stop) => timed('asking', () => hands.ask({ for: 'cut', page, words, pictures }, stop));
+    async look(all, signal, isAgain = false) {
+      // The very same question would be answered from what is kept.
+      const eye: CutEye = ({ page, pictures, words }, stop) => timed('asking', () => hands.ask({ for: 'cut', page, words: isAgain ? `${words}\n${ANEW}` : words, pictures }, stop));
       const seen = await Promise.all(all.map((one) => opening(async () => {
         const { known: { cover, facts: { facts }, product }, photo } = await know(one.name, one.own ?? {}, signal);
         return { one, view: product && !bringsItsCut(photo) ? viewOf(photo, cover, facts?.isEven ? facts.ground : null) : null };
