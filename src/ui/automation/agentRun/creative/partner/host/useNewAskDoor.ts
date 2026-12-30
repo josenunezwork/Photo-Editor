@@ -17,10 +17,10 @@ import { peekAskReference } from '@/ui/automation/agentRun/creative/partner/askR
 
 import { askFrameGoesToCard } from './askCutoutRoute';
 
-export const NEW_ASK_DOOR_COPY = {
+const COPY = {
   busy: 'Ask still has work open. Keep it or close it, then send this.',
   unread: 'These photos could not be read. Your words are still here.',
-  goes: 'Opens under your photo · nothing is sent yet', goesProject: 'Opens on this page · nothing is sent yet',
+  goes: 'Opens under your photo · nothing is sent yet',
 } as const;
 
 interface PanelNow {
@@ -78,13 +78,13 @@ export function useNewAskDoor(panel: PanelNow) {
   return {
     isOn, which,
     /** What the line under the box says while such words stand in it. */
-    line: isBarBusy ? null : photo === null ? NEW_ASK_DOOR_COPY.goesProject : NEW_ASK_DOOR_COPY.goes,
+    line: isBarBusy ? null : COPY.goes,
     /** Puts the words into the bar, where its own Ask button sends them. While the bar has work they stay in the box. */
     take: (text: string, how: 'new' | 'wait') => {
-      if (how === 'wait') { panel.say(NEW_ASK_DOOR_COPY.busy); return undefined; }
+      if (how === 'wait') { panel.say(COPY.busy); return undefined; }
       panel.say(null);
       if (photo !== null) { openProgramForWish(text); panel.emptyBox(text); } else {
-        void files().catch(() => null).then((found) => { if (found) { openProgramForWish(text, found); panel.emptyBox(text); } else panel.say(NEW_ASK_DOOR_COPY.unread); });
+        void files().catch(() => null).then((found) => { if (found) { openProgramForWish(text, found); panel.emptyBox(text); } else panel.say(COPY.unread); });
       }
       return { code: 'accepted' as const };
     },

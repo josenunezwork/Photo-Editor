@@ -2439,9 +2439,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       })) return { code: 'accepted' as const };
       if (!ownEarlierKeep && effectiveSetCount > 0) {
         const rawCompiled = readAskSetRequest(input.text, { hasOpenDocument: currentDocumentId !== null, availableSetCount: effectiveSetCount });
-        const compiled = usableSetRequest(rawCompiled, input.text);
-        if (compiled) { void askSet.startSetDraft(compiled, recordSetSubmission(input.text, compiled.engineStepWords === null)); return { code: 'accepted' as const }; }
-        if (rawCompiled && newAskDoor.which(input.text, pickedInput.current !== null) === 'earlier') return replyWithoutEdit(input, ASK_UNREADABLE_REPLY);
+        const compiled = usableSetRequest(rawCompiled, input.text), which = compiled?.engineStepWords === null || currentDocumentId !== null ? 'earlier' : newAskDoor.which(input.text, pickedInput.current !== null);
+        if (compiled && which === 'earlier') { void askSet.startSetDraft(compiled, recordSetSubmission(input.text, compiled.engineStepWords === null)); return { code: 'accepted' as const }; }
+        if (rawCompiled && which === 'earlier') return replyWithoutEdit(input, ASK_UNREADABLE_REPLY);
       }
       // "Download the photos" on a project page: the turn is recorded, and its button opens the project's own Export.
       if (projectWorkspace && currentDocumentId === null && sureCommands(commandCatalog.getCommands(), input.text).some(isSwitchedProjectCommandTwin)) return replyWithoutEdit(input, ASK_UNREADABLE_REPLY);
