@@ -2,6 +2,7 @@
 
 import type { ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
 import { lookAtFiles, lookAtOutcome, wordsInFiles, type Look, type LookTools } from '@/lib/automation/program/programLook';
+import { SEEN_EDGE } from '@/lib/automation/programBox/kit/photoTools';
 import { oneLine } from '@/lib/automation/programBox/fileNames';
 import { asData } from '@/lib/automation/programBox/seenWords';
 import { encodeInWorker } from '@/lib/export/encoderWorker';
@@ -15,7 +16,7 @@ import { describeForProgram } from './programBoxDraft';
 import { readForProgram } from './programBoxResults';
 import type { OpenSample } from './whatMayLeave';
 
-const EDGE = 448;
+const EDGE = SEEN_EDGE;
 export const jpegOf: LookTools['jpeg'] = async ({ bytes, height, width }) => new Uint8Array(await (await encodeInWorker({ width, height, data: bytes }, { format: 'jpeg', quality: 0.88 })).arrayBuffer());
 
 /** The open photo as one flat file, for a program that may take it as one. */
