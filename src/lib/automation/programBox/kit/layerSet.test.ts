@@ -26,8 +26,8 @@ function menu(more: readonly PsdLayer[] = []): Uint8Array {
   parts.blocks = [...parts.blocks, { sig: '8BIM', key: 'qzZ9', data: odd(20), pad: 0 }];
   return joinPsd(parts);
 }
-function box(more: readonly PsdLayer[] = []) {
-  const printed: string[] = [], given = menu(more), folder: KitFolder = { names: ['menu.psd', 'soup.jpg'], open: null, results: [], print: (line) => { printed.push(line); }, letters, read: (name) => Promise.resolve(name === 'menu.psd' ? new Uint8Array(given) : fill(240, 160, '#aa5500')), readLayer: () => Promise.reject(new Error('none')) };
+function box(more: readonly PsdLayer[] = [], as = (whole: Uint8Array): Uint8Array => whole) {
+  const printed: string[] = [], given = as(menu(more)), folder: KitFolder = { names: ['menu.psd', 'soup.jpg'], open: null, results: [], print: (line) => { printed.push(line); }, letters, read: (name) => Promise.resolve(name === 'menu.psd' ? new Uint8Array(given) : fill(240, 160, '#aa5500')), readLayer: () => Promise.reject(new Error('none')) };
   const { names, said, unfinished } = makeCommands(folder);
   return { given, folder, said, unfinished, layers: names.layers as (name: string) => LayerSet };
 }
@@ -65,4 +65,13 @@ it('refuses another format for a design with several pictures side by side, wher
   const { folder, layers } = box([block('Second photo', 7, 135, 10, 55, 80, '#00aa00')]);
   await expect(layers('menu.psd').set({ Title: 'Tomato' }).sizes('4:5')).rejects.toThrow('it shows several pictures side by side (“Photo”, “Second photo”)');
   expect(folder.results).toEqual([]);
+});
+
+it('names a file that was cut short, and one whose colors cannot be changed here', async () => {
+  const short = box([], (whole) => whole.subarray(0, whole.length - 40)), inks = box([], (whole) => { new DataView(whole.buffer, whole.byteOffset).setUint16(24, 4); return whole; });
+  await short.layers('menu.psd').set({ Badge: true });
+  expect(short.folder.results[0]!.notes?.join(' ')).toContain('“menu.psd” was cut short');
+  await expect(inks.layers('menu.psd').set({ Photo: 'soup.jpg' })).rejects.toThrow('“menu.psd” keeps its colors as CMYK, 8 bits each');
+  await inks.layers('menu.psd').set({ Photo: null });
+  expect(inks.folder.results.map(({ name }) => name)).toEqual(['menu-new.psd']);
 });

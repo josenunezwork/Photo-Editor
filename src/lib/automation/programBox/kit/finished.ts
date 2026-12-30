@@ -9,9 +9,21 @@ import { drawLayers, type Drawable } from './draw';
 import { effectsOn, reachOf } from './effects';
 import { blankPicture, type Box, type Picture } from './pictures';
 
-/** The finished picture as the file holds it; null when there is none, or only an empty one. */
+/** The finished picture stands last in a file, so a copy or download that broke off lacks a part of it. */
+export function isCutShort({ channels, depth, height, picture, version, width }: PsdParts): boolean {
+  if (picture.length < 2) return true;
+  const view = new DataView(picture.buffer, picture.byteOffset, picture.length), packing = view.getUint16(0), rows = channels * height, wide = version === 2 ? 4 : 2;
+  if (packing === 0) return picture.length - 2 < rows * Math.ceil((width * depth) / 8);
+  if (packing !== 1) return false;
+  let needed = 2 + rows * wide;
+  if (picture.length < needed) return true;
+  for (let row = 0; row < rows; row += 1) needed += wide === 4 ? view.getUint32(2 + row * 4) : view.getUint16(2 + row * 2);
+  return picture.length < needed;
+}
+
+/** The finished picture as the file holds it; null when there is none, only an empty one, or a part of one. */
 export function storedPicture(file: PsdParts): Picture | null {
-  if (file.depth !== 8 || file.mode !== 3 || file.channels < 3) return null;
+  if (file.depth !== 8 || file.mode !== 3 || file.channels < 3 || isCutShort(file)) return null;
   try {
     const { imageData } = readPhotoshopFile(joinPsd({ ...file, records: [], resources: [] }), { useImageData: true, skipThumbnail: true });
     if (imageData?.width !== file.width || imageData.height !== file.height) return null;

@@ -33,6 +33,8 @@ const LOOK: Readonly<Record<Caution, (doubt: Doubt) => string>> = {
   pale: (one) => `“${one.layer}” can hardly be told from what lies under it.`, restless: (one) => `“${one.layer}” lies on a restless part of the photo now: look whether it can be read.`, loose: (one) => `${inPhoto(one)}: the thing was cut out of its photo here, so look at its edge.`,
 };
 const LAYERED = /\.ps[db]$/iu;
+/** As Photoshop names them, by their number in the file. */
+const MODES: Readonly<Record<number, string>> = { 0: 'black and white', 1: 'grayscale', 2: 'indexed colors', 4: 'CMYK', 7: 'separate inks', 8: 'duotone', 9: 'Lab' };
 
 /** As a person reads: line by line, from left to right. */
 const asRead = (all: readonly Layer[]): Layer[] => [...all].sort((a, b) => (Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2) > Math.min(a.height, b.height) / 2 ? a.top - b.top : a.left - b.left));
@@ -115,6 +117,8 @@ export class LayerSet implements PromiseLike<LayerSetMade> {
       return { ok: !faults.length, names: [], faults, said };
     }
     const wishes = this.wishes(given, values), open = given.again(), all = pathed(open), shown: Layer[] = [];
+    const { depth, mode } = given.file, needs = wishes.find(({ kind }) => kind !== 'hide' && kind !== 'show');
+    if ((depth !== 8 || mode !== 3) && (needs || sizes.length || names.some((name) => !LAYERED.test(name)))) throw new Error(`Nothing was saved: “${this.file}” keeps its colors as ${mode === 3 ? '' : `${MODES[mode] ?? 'something else than RGB'}, `}${depth.toString()} bits each. In such a file layers can only be hidden and shown here. Save a copy from Photoshop with Image > Mode > RGB Color and 8 Bits/Channel, and use that.`);
     // Who gives a hidden layer something wants to see it.
     for (const { kind, layer } of wishes) if (kind !== 'hide' && !layer.shown) for (let up = all.get(keyOf(given, layer)) ?? null; up; up = up.parent) if (up.hidden) { up.hidden = false; shown.push(up); }
     const pairs = wishes.map(({ kind, layer, value }): Pair => { const key = keyOf(given, layer); return { layer: all.get(key)!, key, take: () => value, kind }; }), own = { width: given.width, height: given.height };
@@ -124,7 +128,7 @@ export class LayerSet implements PromiseLike<LayerSetMade> {
     const AS_PICTURE = '.jpg', wanted = names.length ? names : [this.file, AS_PICTURE], isLayered = (name: string): boolean => LAYERED.test(name) || name === AS_PICTURE, isOldFine = !sizes.length && wanted.every(isLayered), photos = new Map<string, Promise<Picture>>(), photoNamed = (name: string): Promise<Picture> => photos.get(name) ?? photos.set(name, tools.readPicture(name)).get(name)!;
     const pattern = patternOf(open, 'own', false, pairs, { isOldFine, lookedLike: given }), { doc, doubts, faults: wrong, picture, touched } = await makeOne(tools.names, pattern, pairs, {}, photoNamed, { isOldFine });
     if (wrong.length) throw new Error(`Nothing was saved: ${wrong.join('; ')}.`);
-    const made: string[] = [], faults: Fault[] = [], told = [...pattern.notes], now = pathed(doc), changed = new Set([...touched, ...shown.map((layer) => keyOf(open, layer))]);
+    const made: string[] = [], faults: Fault[] = [], told = [...pattern.notes, ...(wanted.some((name) => LAYERED.test(name)) ? [] : doc.noted)], now = pathed(doc), changed = new Set([...touched, ...shown.map((layer) => keyOf(open, layer))]);
     // Another format is laid out with the new words and photos in it: a wide shoe takes another place than the tall bag before it.
     const laid = formats.map(({ height, width }) => ({ size: `${width.toString()}x${height.toString()}`, ...(width === given.width && height === given.height ? { isSame: true, made: doc } : { isSame: false, made: this.inSize(doc, width, height, told) }) }));
     for (const { isSame, made: one, size } of laid) {

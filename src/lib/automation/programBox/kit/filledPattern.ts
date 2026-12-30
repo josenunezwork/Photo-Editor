@@ -80,8 +80,9 @@ function freeAround(placed: readonly Placed[], layer: Layer, { height, width }: 
 function withWholeShadows(doc: Doc, places: readonly Box[]): Box[] {
   return placedIn(doc.all()).filter((one) => !isGround(one, doc.width, doc.height)).flatMap(({ box, layer }) => { const all = drawnBox(layer); return holds(box, all, 0) || !places.some((place) => meets(place, all) && !holds(place, all, 0)) ? [] : [all]; });
 }
+const undrawable = (doc: Doc): string[] => (doc.file.depth === 8 && doc.file.mode === 3 ? whatCannotBeDrawn(doc.drawables()) : ['its colors are not 8-bit RGB']);
 export function patternOf(doc: Doc, size: string, isLaidAnew: boolean, pairs: readonly Pair[], { isOldFine = false, lookedLike = doc }: PatternHow = {}): Pattern {
-  const notes: string[] = [], stored = isLaidAnew ? null : lookedLike.stored(), cannot = whatCannotBeDrawn(lookedLike.drawables());
+  const notes: string[] = [], stored = isLaidAnew ? null : lookedLike.stored(), cannot = undrawable(lookedLike);
   if (cannot.length && !stored && !isOldFine) throw new Error(`The pattern${isLaidAnew ? ` in ${size}` : ''} cannot be drawn here: ${cannot.slice(0, 4).join('; ')}.`);
   let base = stored;
   if (!cannot.length) {

@@ -32,7 +32,7 @@ export function faultsIn(doc: Doc, picture: Picture | null, how: CheckHow = {}, 
       const over = Math.max(-left, -top, right - doc.width, bottom - doc.height), size = layer.fontSize ?? smallest, lacks = layer.fonts.filter((font) => !isOnMac(doc, font)), others = fonts ? layer.fonts.filter((font) => !fonts.some((one) => plain(font).includes(plain(one)))) : [];
       if (over > 1) say('cut off', `runs ${Math.round(over).toString()} pixels over the edge.`);
       if (size < smallest) say('too small', `has letters of ${size.toFixed(0)} pixels, and ${smallest.toString()} are the least.`);
-      if (lacks.length) say('font', `needs the font ${lacks.join(', ')}, which is not on this Mac.`);
+      if (lacks.length) say('font', `needs the font ${lacks.join(', ')}, which is not on this Mac${layer.whyOld ? ': the new words are in the file, but it still looks as before until they are clicked into in Photoshop, where that font is' : ''}.`);
       if (others.length) say('font', `is set in ${others.join(', ')}, which is none of the given fonts.`);
       const now = picture && !layer.whyOld ? standsOut(picture, layer) : 21;
       if (now < contrast) say('contrast', `can hardly be told from what lies under it: a contrast of ${now.toFixed(1)}, and ${contrast.toString()} is the least.`);

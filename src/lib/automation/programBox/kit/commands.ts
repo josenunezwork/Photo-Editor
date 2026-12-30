@@ -6,6 +6,7 @@ import { CAREFUL } from '@/lib/automation/programBox/seenWords';
 
 import { Doc } from './kit';
 import { groupDoubles, smallCopyOf, type SmallCopy } from './doubles';
+import { isCutShort } from './finished';
 import { checkNames, findName, giveResult, movesOf, quoted, waitable, type KitFolder } from './folder';
 import { blankPicture, checkedPicture, cut, fill, inRange, readColor, resize, type Picture } from './pictures';
 import { inLight } from './placeLight';
@@ -134,6 +135,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     if (!PHOTOSHOP.test(path)) throw new Error(`“${path}” is no picture. Read words with await readText(path).`);
     if (!startsAsPhotoshopFile(given)) throw new Error(`“${path}” is no Photoshop file, whatever its name says.`);
     const doc = new Doc(splitPsd(given), path, folder).knowOld();
+    if (isCutShort(doc.file)) doc.note(`“${path}” was cut short: it ends in the middle of its finished picture. Its layers could still be read. If something is missing, get the file again.`);
     const flat = !doc.layers.length && doc.file.depth === 8 && doc.file.mode === 3 ? readPhotoshopFile(given, { useImageData: true, skipThumbnail: true }).imageData : undefined;
     // A file without layers is its finished picture, which Photoshop calls Background too.
     if (flat) doc.lay({ width: flat.width, height: flat.height, left: 0, top: 0, data: new Uint8ClampedArray(flat.data) }, 'Background');
