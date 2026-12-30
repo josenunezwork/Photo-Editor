@@ -116,7 +116,9 @@ export const LATER_EDIT_SOURCE_PATHS = {
   ],
   // Runs a program in the box and checks what comes back, without the box's window: a set uses it too.
   'menu-rare-program-run': [
+    'src/lib/automation/askChain/picturePrice.ts',
     'src/lib/automation/askFace/moneyText.ts',
+    'src/lib/automation/askWay/askWay.ts',
     'src/lib/automation/program/programTask.ts',
     'src/lib/automation/program/writerPage.ts',
     'src/lib/automation/programBox/fileNames.ts',
@@ -873,6 +875,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askChain/wholeness.ts',
     'src/lib/automation/askSet/coverAside.ts',
     'src/lib/automation/askSet/coverAt.ts',
+    'src/lib/automation/askWay/askByKey.ts',
     'src/lib/automation/generalImage/chainClient.ts',
     'src/lib/automation/programBox/kit/pictures.ts',
     'src/lib/automation/programBox/kit/resample.ts',
