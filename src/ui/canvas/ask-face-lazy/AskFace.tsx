@@ -5,6 +5,7 @@ import { X } from 'lucide-react';
 import { nextAskFace, NOTHING_ASKED, type AskBegun, type AskFaceEvent, type AskFaceNow, type AskRoad, type AskRoadRun, type AskSends, type AskWish } from '@/lib/automation/askFace/askFace';
 import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions/personRecolorWords';
 import { PROGRAM_BOX_LIMITS } from '@/lib/automation/programBox/programBox';
+import { keepUnsentWords } from '@/lib/shell/unsentAskWords';
 import { useEditorStore } from '@/state/editorStore';
 import { AskLivePlaces } from '@/ui/canvas/ask-live-lazy/AskLivePlaces';
 import { useSteadyLine } from '@/ui/canvas/ask-live-lazy/useAskLive';
@@ -64,6 +65,9 @@ export function AskFace({ at, begun = null, firstFiles = null, firstWish, onAliv
     queueMicrotask(() => { if (!isHere || run.current) return; run.current = begun.run; setWish(begun.words); setFiles(begun.files); setShowsSent(false); setAbout(begun.files ? null : useEditorStore.getState().document?.id ?? null); begun.hears(send); onBegun?.(); });
     return () => { isHere = false; };
   }, [begun, onBegun, send]);
+  const standsUnsaid = unsaid.current.wish;
+  useEffect(() => { const timer = setTimeout(() => keepUnsentWords('bar', standsUnsaid), standsUnsaid === '' ? 0 : 250); return () => clearTimeout(timer); }, [standsUnsaid]);
+  useEffect(() => () => keepUnsentWords('bar', ''), []);
   // A moment later: a bar that is only put up again at once has not gone.
   useEffect(() => () => queueMicrotask(() => { const { onUnsaid: hear, wish: words } = unsaid.current; if (isGone.current && !wasGiven.current && words !== '') hear?.(words); }), []);
   useEffect(() => hearOfLeftBehind(more => setEarlier(all => [...all, ...more])), []);

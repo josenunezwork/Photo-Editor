@@ -12,7 +12,9 @@ import { sureCommands } from '@/lib/command/askEditorCommands';
 import { projectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
+import { publishAskWorkspaceDraft } from '@/lib/shell/askWorkspaceDraft';
 import { openProgramForWish, useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
+import { keepUnsentWords, unsentWordsOfLastTime } from '@/lib/shell/unsentAskWords';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -70,6 +72,20 @@ export function useNewAskDoor(panel: PanelNow) {
     window.addEventListener('focus', look);
     return () => { here = false; window.removeEventListener('focus', look); };
   }, [isSwitchedOn]);
+  useEffect(() => {
+    if (!isSwitchedOn) return;
+    const [first, ...others] = unsentWordsOfLastTime();
+    if (first === undefined) return;
+    // Other words may stand in the box by now: then the menu's bar opens with these.
+    const left = publishAskWorkspaceDraft(first) === 'published' ? others[0] : first;
+    if (left !== undefined) useProgramBoxWindow.setState({ unsaid: left });
+  }, [isSwitchedOn]);
+  const wasKept = useRef(false);
+  useEffect(() => {
+    if (!isSwitchedOn || box.trim() === '' && !wasKept.current) return undefined;
+    const timer = setTimeout(() => { wasKept.current = box.trim() !== ''; keepUnsentWords('box', box); }, box.trim() === '' ? 0 : 250);
+    return () => clearTimeout(timer);
+  }, [box, isSwitchedOn]);
   useEffect(() => {
     if (box.trim() !== '') hadWords.current = true;
     else if (hadWords.current) { hadWords.current = false; useProgramBoxWindow.setState({ wantsEarlier: false }); }

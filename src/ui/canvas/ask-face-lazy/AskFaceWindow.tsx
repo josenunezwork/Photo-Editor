@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useState } from 'r
 import { createPortal } from 'react-dom';
 
 import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
+import { keepUnsentWords } from '@/lib/shell/unsentAskWords';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { usePhotoSheetPreviewHold } from '@/ui/dialogs/usePhotoSheetPreviewHold';
@@ -33,6 +34,7 @@ function useProjectPage(isAsked: boolean): HTMLElement | null {
 }
 
 function FirstTime({ at, wish }: { readonly at: HTMLElement | null; readonly wish: string }) {
+  useEffect(() => { keepUnsentWords('bar', wish); return () => keepUnsentWords('bar', ''); }, [wish]);
   useEffect(() => () => queueMicrotask(() => { if (wish.trim() !== '' && !useProgramBoxWindow.getState().on) giveBackUnsaid(wish); }), [wish]);
   return at ? createPortal(<section aria-label="Ask" className="absolute z-[9] max-w-[560px] -translate-x-1/2 rounded-dialog bg-panel p-4 text-primary shadow-xl" data-ask-draft-bar="true" data-automation-workspace-host="true"
     style={{ bottom: 'var(--canvas-draft-bottom, 12px)', left: 'var(--canvas-draft-x, 50%)', width: 'var(--canvas-draft-width, calc(100% - 24px))' }}><NewAskCard /></section>, at) : null;
