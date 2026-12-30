@@ -42,11 +42,15 @@ export interface AlignedLayerOutcome {
 }
 
 export interface MultiLayerMergeWorkerRequest {
-  readonly kind: MultiLayerMergeKind | 'align' | 'realign';
+  readonly kind: MultiLayerMergeKind | 'align' | 'realign' | 'exposure-preview-align';
   readonly identity: MultiLayerMergeJobIdentity;
   readonly width: number;
   readonly height: number;
   readonly align?: boolean;
+  /** Optional tone-recovery strength (`0..1`) for Exposure Fusion. */
+  readonly strength?: number;
+  /** Optional display names matching `inputs` so left-out shots can be named in notices. */
+  readonly layerNames?: readonly string[];
   readonly referenceIndex?: number;
   readonly skipIndices?: readonly number[];
   /** `N` fresh isolated-layer RGBA readback buffers (`width * height * 4` bytes each), transferred. */
@@ -66,6 +70,18 @@ export interface MultiLayerMergeWorkerAlignSuccess {
   readonly alignments: readonly AlignedLayerOutcome[];
 }
 
+export interface MultiLayerMergeWorkerExposurePreviewAligned {
+  readonly kind: 'exposure-preview-aligned';
+  readonly identity: MultiLayerMergeJobIdentity;
+  readonly width: number;
+  readonly height: number;
+  readonly referenceIndex: number;
+  readonly keptCount: number;
+  /** Aligned preview RGBA buffers (`width * height * 4` bytes each), transferred zero-copy. */
+  readonly frames: readonly ArrayBuffer[];
+  readonly notice?: string;
+}
+
 export interface MultiLayerMergeWorkerSuccess {
   readonly kind: 'ok';
   readonly identity: MultiLayerMergeJobIdentity;
@@ -75,6 +91,8 @@ export interface MultiLayerMergeWorkerSuccess {
   readonly pixels: ArrayBuffer;
   /** Optional plain-language note (e.g., where all shots differed in Take People Away). */
   readonly notice?: string;
+  /** Number of source shots actually combined when stray shots were excluded. */
+  readonly keptCount?: number;
 }
 
 export type MultiLayerMergeWorkerFailureReason =
@@ -93,5 +111,6 @@ export interface MultiLayerMergeWorkerFailure {
 export type MultiLayerMergeWorkerResponse =
   | MultiLayerMergeWorkerProgress
   | MultiLayerMergeWorkerAlignSuccess
+  | MultiLayerMergeWorkerExposurePreviewAligned
   | MultiLayerMergeWorkerSuccess
   | MultiLayerMergeWorkerFailure;
