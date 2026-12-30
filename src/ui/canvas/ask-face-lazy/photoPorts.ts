@@ -11,6 +11,8 @@ import type { Lacks } from '@/lib/shell/askLacks';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import type { Document } from '@/model/Document';
 import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
+import { createSelectionFillWorker } from '@/ui/canvas/pixelOps/selectionFillWorkerFactory';
+import { runSelectionFillWorker } from '@/ui/canvas/pixelOps/selectionFillWorkerHost';
 import { nativeSegment } from '@/ui/canvas/segmentation-lazy/desktopNativeSegmentation';
 import { pageObjectSegmentation } from '@/ui/canvas/segmentation-lazy/objectSegmentationClient';
 
@@ -27,6 +29,11 @@ export async function photoToolsCan(hasClaude: boolean, signal: AbortSignal): Pr
 export const photoPorts = async (canPaint: boolean): Promise<ToolPorts> => ({
   ask: engineAsk, sam: await samCutFinder(), cut: cutOutAside(),
   ...(canPaint ? { paint: enginePaint } : {}),
+  async fill({ data, height: h, width: w }, state, signal) {
+    const made = await runSelectionFillWorker(createSelectionFillWorker, { kind: 'texture', region: { x: 0, y: 0, w, h }, pixels: data.slice(), state }, { signal, idea: 'if-here' });
+    signal.throwIfAborted();
+    return made.kind === 'ok' ? made.pixels : null;
+  },
   async cutout({ data, height, width }, signal) {
     const found = await nativeSegment('isnet', { width, height, rgba: new Uint8Array(data) }, { signal })
       ?? await pageObjectSegmentation().model(signal).segmentObject({ width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }).catch(() => { signal.throwIfAborted(); return null; });

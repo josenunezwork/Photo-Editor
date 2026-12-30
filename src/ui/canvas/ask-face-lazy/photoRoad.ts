@@ -7,6 +7,7 @@ import { WALK_PAGE, type Finished, type Looked } from '@/lib/automation/askLook/
 import type { AskFaceDoubt, AskFaceEvent, AskPlan } from '@/lib/automation/askFace/askFace';
 import { TOLD_PAGE } from '@/lib/automation/askLook/told';
 import { NoAnswer, type Box, type ModelAsk, type PaintAsk, type Pixels } from '@/lib/automation/askChain/types';
+import { clearAway } from '@/lib/automation/askRoad/clearAway';
 import { cutOut } from '@/lib/automation/askRoad/cutOut';
 import { imagine } from '@/lib/automation/askRoad/imagine';
 import { goingOn, newMemory, type Memory, type PassPlan, type Paying, type Step } from '@/lib/automation/askRoad/passes';
@@ -38,7 +39,7 @@ const COPY = {
   draws: 'If a picture has to be drawn, or an edge cannot be found on this Mac, you see the price first. Only after your yes Google gets the photo that changes, or the part of it, other photos it has to look at, and the words for the change. All of them stand beside the price.',
   plan: (count: number) => (count === 1 ? 'The image model draws one picture for this.' : `The image model draws ${countNoun(count, 'picture')} for this.`), planEdge: (count: number) => (count === 1 ? 'The image model has to find an edge that this Mac cannot find.' : `The image model has to find ${String(count)} edges that this Mac cannot find.`), planBoth: (count: number) => `The image model draws ${countNoun(count, 'picture')} for this, some only to find an edge that this Mac cannot find.`,
   gets: ({ at, isAgain, of, others, tool, words }: Paying) => `Google gets ${tool === 'cutOut' ? `the part of ${of} around ${words}` : `${at ? `a part of ${of}` : of}${others.length > 0 ? `, together with ${LISTED.format(others)}` : ''}`}, with these words: “${words}”${isAgain ? ' It was paid before, and its picture was lost on the way.' : ''}`,
-  cuts: (words: string) => `Cutting out ${words}`, draws1: 'Drawing the change', checks: 'Looking at it close up', drew: 'An image model drew what is new in it.',
+  cuts: (words: string) => `Cutting out ${words}`, draws1: 'Drawing the change', clears: 'Filling the place from what is around it', checks: 'Looking at it close up', drew: 'An image model drew what is new in it.',
   hidden: 'Your own layers are still there, hidden under the new one.', asFile: 'It has another size than your photo, and a mask in your photo is made for the old one. So it is a new file, and your photo stays as it is.', same: 'Nothing is changed in this picture: it is the same as the one you gave.', sameKind: 'Only the kind of file is new. The picture itself is the same as the one you gave.',
   nobody: 'Nobody could look at this one close up. Please look yourself.', rest: (count: number) => `Nobody has looked at the other ${countNoun(count, 'picture')} close up. Please look yourself.`, layer: 'Ask',
 } as const;
@@ -253,11 +254,11 @@ export async function takePhotoRoad({ agree, ask, checkStillOpen, desk, document
     const { at, state, tool, words } = step;
     if (state === 'done') fresh.push(step);
     if (state !== 'doing') return;
-    send({ kind: 'saying', words: tool === 'cutOut' ? COPY.cuts(words) : COPY.draws1 });
+    send({ kind: 'saying', words: tool === 'cutOut' ? COPY.cuts(words) : tool === 'clear' ? COPY.clears : COPY.draws1 });
     if (at && flat !== null) send({ kind: 'touching', places: [{ name: words, box: { left: at.left, top: at.top, width: at.right - at.left, height: at.bottom - at.top } }] });
   };
   const end = await takeRoad({
-    wish, files: names, lists, page: photoPage(page, canPaint), photo: desk.photo, memory, cutOut, imagine, signal, look, pictures, task,
+    wish, files: names, lists, page: photoPage(page, canPaint), photo: desk.photo, memory, cutOut, clear: clearAway, imagine, signal, look, pictures, task,
     jpeg: jpegFrom,
     // Money that is gone is told, also when its picture comes after Stop.
     agree: (plan) => agree(planWords(plan)), onSpent: (usd, guessUsd) => { send({ kind: 'spent', usd, guessUsd }); },

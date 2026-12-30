@@ -6,13 +6,13 @@
 import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions/personRecolorWords';
 import { cut } from '@/lib/automation/askChain/picture';
 import { NoAnswer, NotSent, type Box, type Pixels, type Size } from '@/lib/automation/askChain/types';
-import type { PictureRef } from '@/lib/automation/programBox/kit/photoTools';
+import type { PhotoTool, PictureRef } from '@/lib/automation/programBox/kit/photoTools';
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 import { isRecord } from '@/lib/guards';
 
 import { boughtIn, mayBeOne, type BoughtOutline } from './boughtOutlines';
-import type { CutOut, Imagine, Thing, Tooled, ToolPorts } from './contract';
+import type { ClearAway, CutOut, Imagine, Thing, Tooled, ToolPorts } from './contract';
 
 /** Runs of one program: cut-outs, a drawing, one on top of it, the result, and one more. */
 export const MOST_PASSES = 5;
@@ -28,7 +28,7 @@ export class NotDrawnYet extends ProgramBoxError {
 interface Lifted { readonly thing: Thing; readonly on: Size }
 export interface Step {
   readonly key: string;
-  readonly tool: 'cutOut' | 'imagine';
+  readonly tool: PhotoTool;
   readonly words: string;
   /** The file it is of, or what made the picture. */
   readonly of: string;
@@ -89,6 +89,7 @@ export interface PassJob {
   readonly ports: ToolPorts;
   readonly cutOut: CutOut;
   readonly imagine: Imagine;
+  readonly clear?: ClearAway;
   readonly signal: AbortSignal;
   readonly agreed?: { readonly pictures: number; readonly usd: number };
   /** Asked before pictures are paid, with all that goes for them. A yes is for these and for nothing else; after a no nothing more is asked. There is always somebody to ask: nothing is paid by itself. */
@@ -222,14 +223,14 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
     const noted = new Map<string, Real>();
     let gave: 'nothing' | 'drawing' | 'cut-out' = 'nothing', isOpen = false;
     const answer: ProgramBoxTools['answer'] = async (question) => {
-      const { box, keep, of, own, see, tool, words } = question;
+      const { box, keep, of, own, places = [], see, tool, words } = question;
       const refused = wordsRefused(words, program, wish);
       if (refused) return { header: { refused } };
       // Pixels a program put together may hold a stand-in, once it was handed one.
       const standsIn = gave !== 'nothing', main = own ? { pixels: { width: own.width, height: own.height, data: new Uint8ClampedArray(own.data.buffer, own.data.byteOffset, own.data.byteLength) as Uint8ClampedArray<ArrayBuffer> }, print: await hex(`${own.width.toString()} ${own.height.toString()}`, own.data), said: madeOf(job.read?.() ?? []), from: job.read?.() ?? [], lifted: null } : await really(of as PictureRef);
       const others = await Promise.all(see.map(really)), kept = await Promise.all(keep.map(really)), isReal = main !== null && !(own && standsIn) && others.every((one) => one !== null) && kept.every((one) => one?.lifted);
       const standIn = async (): Promise<Awaited<ReturnType<ProgramBoxTools['answer']>>> => {
-        if (tool === 'imagine') { if (gave === 'nothing') gave = 'drawing'; return { header: { same: true } }; }
+        if (tool !== 'cutOut') { if (gave === 'nothing') gave = 'drawing'; return { header: { same: true } }; }
         gave = 'cut-out';
         const from = main?.pixels ?? ('file' in of ? await photo(of.file) : null), area = box ?? { left: 0, top: 0, right: 1, bottom: 1 };
         const left = Math.max(0, Math.round(area.left)), top = Math.max(0, Math.round(area.top)), width = Math.max(1, Math.min(from?.width ?? Infinity, Math.round(area.right)) - left), height = Math.max(1, Math.min(from?.height ?? Infinity, Math.round(area.bottom)) - top);
@@ -237,9 +238,9 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
         return { header: { left, top, width: part.width, height: part.height, foot: top + part.height, cutOff: [] }, data: bytesOf(part) };
       };
       if (!isReal) { isOpen = true; return standIn(); }
-      if (kept.some((one) => one!.lifted!.on.width !== main.pixels.width || one!.lifted!.on.height !== main.pixels.height)) return { header: { refused: '`keep` holds things of the very photo that imagine changes. Let imagine change that photo first, and lay it into another picture afterwards.' } };
+      if (kept.some((one) => one!.lifted!.on.width !== main.pixels.width || one!.lifted!.on.height !== main.pixels.height)) return { header: { refused: tool === 'clear' ? 'clear takes things away from the very photo they were cut out of, and this picture has another size.' : '`keep` holds things of the very photo that imagine changes. Let imagine change that photo first, and lay it into another picture afterwards.' } };
       // What decides the answer decides the key: the place counts for a drawing, too.
-      const key = await hex(JSON.stringify([tool, words, box]), main.print, ...others.map((one) => one!.print), '|', ...kept.map((one) => one!.print)), before = steps.get(key);
+      const key = await hex(JSON.stringify([tool, words, box, ...(places.length ? [places] : [])]), main.print, ...others.map((one) => one!.print), '|', ...kept.map((one) => one!.print)), before = steps.get(key);
       if (before?.state === 'refused') return { header: { refused: before.said } };
       if (before?.state === 'done' && before.made) {
         if ('picture' in before.made) return { header: { step: key }, data: bytesOf(before.made.picture) };
@@ -251,6 +252,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
       if (!before) onStep?.(step);
       noted.set(key, { step, photo: main.pixels, print: main.print, others: others.map((one) => one!.said), run: (ports) => (tool === 'cutOut'
         ? job.cutOut({ photo: main.pixels, words, box: box! }, ports, signal)
+        : tool === 'clear' ? (job.clear?.({ photo: main.pixels, places, things: kept.map((one) => one!.lifted!.thing) }, ports, signal) ?? Promise.resolve({ ok: false, say: 'clear: the ground here is not even. `imagine` is the way here.', usd: 0 }))
         : job.imagine({ photo: main.pixels, words, see: others.map((one) => one!.pixels), keep: kept.map((one) => one!.lifted!.thing), at: box }, ports, signal)) });
       return standIn();
     };
@@ -259,11 +261,11 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
     try { outcome = await job.run(program, { now, seed: 1, answer }); } catch (error) { if (!(error instanceof ProgramBoxError) || error.code !== 'program') throw error; failure = error; }
     signal.throwIfAborted();
     if (gave === 'nothing') { if (failure) throw failure; return outcome!; }
-    // Cut-outs are free and come first: what a program does with a real outline may be something else.
-    const cuts = [...noted.values()].filter(({ step }) => step.tool === 'cutOut'), todo = cuts.length ? cuts : [...noted.values()];
-    if (failure && !cuts.length && !standsBy) throw new NotDrawnYet(failure);
+    // What is free comes first: what a program does with a real outline may be something else.
+    const free = [...noted.values()].filter(({ step }) => step.tool !== 'imagine'), todo = free.length ? free : [...noted.values()];
+    if (failure && !free.length && !standsBy) throw new NotDrawnYet(failure);
     // Nothing is paid that no run is left to use.
-    if (!todo.length || pass >= MOST_PASSES) throw failure ?? new ProgramBoxError('program', isOpen && !todo.length ? 'Its steps wait for each other without end' : `It needs more than ${MOST_PASSES.toString()} rounds of cutOut and imagine. Ask for what does not depend on another picture at once, one after the other in the program.`);
+    if (!todo.length || pass >= MOST_PASSES) throw failure ?? new ProgramBoxError('program', isOpen && !todo.length ? 'Its steps wait for each other without end' : `It needs more than ${MOST_PASSES.toString()} rounds of cutOut, clear and imagine. Ask for what does not depend on another picture at once, one after the other in the program.`);
     for (const round of oneByOne(todo)) {
       const gate = gateFor(job, round.length);
       await Promise.all(round.map(async ({ others, photo: of, print, run, step }) => {

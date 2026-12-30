@@ -8,7 +8,8 @@ const EDGE = 600;
 const OFF = 4, UNEVEN = 10;
 /** Of a thing that goes this much lies in the box; of one that stays no more than that, and no more than that beside what goes. */
 const GOES = 0.7, STAYS = 0.25;
-const NO_WAY = '`imagine` is the way here.';
+/** Ends what is said where the ground is not even. */
+export const NO_WAY = '`imagine` is the way here.';
 
 interface Small { readonly width: number; readonly height: number; readonly by: number; readonly data: Float32Array }
 

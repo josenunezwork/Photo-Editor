@@ -18,6 +18,7 @@ import { parseArgs } from 'node:util';
 import { remembered } from '@/lib/automation/askChain/memory';
 import { cut, sized } from '@/lib/automation/askChain/picture';
 import { NoAnswer, type Box, type PaintAsk, type Painted, type Pixels } from '@/lib/automation/askChain/types';
+import { clearAway } from '@/lib/automation/askRoad/clearAway';
 import { cutOut } from '@/lib/automation/askRoad/cutOut';
 import { cutOut as cutFree } from '@/lib/automation/cutTool/cutOut';
 import type { Imagine } from '@/lib/automation/askRoad/contract';
@@ -33,6 +34,7 @@ import { runProgramInBox } from '@/lib/automation/programBox/programBoxRun';
 
 import { loadHandImage, saveHandImage } from '../../../scripts/hand/io';
 import { openBox } from './boxPort';
+import { fillHere } from './fillHere';
 import { answersIn, askClaude, localTools, paintBy, takeSecrets } from './chainPorts';
 import { Purse } from './purse';
 import { openShellModels } from './shellModels';
@@ -127,10 +129,10 @@ await Promise.all(list.map(async (id) => {
         halt.abort(new Error('It needs a picture that is paid.'));
         return Promise.reject(halt.signal.reason as Error);
       },
-      wish, files, lists, page, photo, memory, cutOut, imagine: told, signal, look: isApp ? gear.look : 'always', jpeg, pictures: about.pictures, task: { words: wish, about: about.words, pictures: about.pictures.length },
+      wish, files, lists, page, photo, memory, cutOut, clear: clearAway, imagine: told, signal, look: isApp ? gear.look : 'always', jpeg, pictures: about.pictures, task: { words: wish, about: about.words, pictures: about.pictures.length },
       onStage: (stage) => { note(stage); },
       onStep: ({ ms, of, said, state, tool, words }) => { note(`${state} ${tool} “${words.slice(0, 60)}” of ${of}${state === 'doing' || state === 'noted' ? '' : ` in ${(ms / 1000).toFixed(1)} s: ${said}`}`); },
-      ports: { cutout, sam, cut: async (how, stop) => {
+      ports: { cutout, sam, fill: fillHere, cut: async (how, stop) => {
         const start = Date.now(), one = await cutFree(how, stop);
         note(`cut “${how.thing.slice(0, 60)}” ${sam ? 'with' : 'without'} SAM in ${((Date.now() - start) / 1000).toFixed(1)} s: ${one.ok ? `${one.use}, found by ${one.report.by}` : 'nothing found'}`);
         return one;
