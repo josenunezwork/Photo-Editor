@@ -80,16 +80,20 @@ export interface WrittenProgram { readonly program: string; readonly outcome: Pr
 const NO_PROGRAM = 'Nothing ran: your answer held no whole ```js block. Answer with the program alone; to refuse or ask, let the program say it with `answer`.';
 
 const NOT_KEPT_IN_WORDS = 'The AI saw this result and did not say whether it is right.';
+const NO_ANSWER = 'The app asked the AI once more about this result, and no answer came.';
 const NOT_COMPARED = 'The result could not be compared with what you gave, so nobody has looked for mistakes in it.';
 
 /** The program that counts, with what it gave. Throws the last program's `ProgramBoxError` when none came to an answer, or a `WriterError`. */
 export async function writeProgram({ ask, look, lookAt, onStep, page, pictures, run, signal, task }: WishJob): Promise<WrittenProgram> {
   const doubtsIn = (signs: readonly string[]): string[] => signs.map(signForPerson), earlier: EarlierTry[] = [], answered = new Map<number, WrittenProgram>();
+  /** A finished result is never lost because its writer is silent, or the box does not open again: it goes to the person, with what is open about it. */
+  const asItIs = (error: unknown): WrittenProgram => { const last = [...answered.values()].at(-1); if (!last || signal.aborted) throw error; return { ...last, doubts: [...unsettled, NO_ANSWER] }; };
   let isLookedAt = look === 'always', unsettled: readonly string[] = [], failure: ProgramBoxError | WriterError = new WriterError('no-program');
   for (let left = PROGRAMS_FOR_A_WISH; ;) {
     const isCheck = answered.size > 0;
     onStep(answered.has(earlier.length) ? 'looking' : earlier.length > 0 ? 'mending' : 'writing');
-    const text = await ask(promptFor(page, task, earlier, left, [...answered.keys()]), picturesFor(pictures, earlier), signal);
+    let text: string;
+    try { text = await ask(promptFor(page, task, earlier, left, [...answered.keys()]), picturesFor(pictures, earlier), signal); } catch (error) { return asItIs(error); }
     const kept = isCheck ? keptIn(text) : null;
     // A number nobody gave means the last one that came to an answer.
     if (kept !== null) return answered.get(kept) ?? [...answered.values()].at(-1)!;
@@ -119,7 +123,7 @@ export async function writeProgram({ ask, look, lookAt, onStep, page, pictures, 
         } else failure = new WriterError('not-kept');
         ({ pictures: seen, words: happened } = await lookAt(outcome));
       } catch (error) {
-        if (!(error instanceof ProgramBoxError) || signal.aborted || ['cancelled', 'busy', 'unavailable'].includes(error.code)) throw error;
+        if (!(error instanceof ProgramBoxError) || signal.aborted || ['cancelled', 'busy', 'unavailable'].includes(error.code)) return asItIs(error);
         failure = error;
         happened = happenedIn(error, error.printed);
       }

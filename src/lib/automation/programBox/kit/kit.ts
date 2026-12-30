@@ -2,6 +2,7 @@
  * The few commands an agent needs to work on a Photoshop file or a picture in code; `PAGE.md` is all it is told.
  * A command does what its name says or refuses with what to do instead. Layers nobody touched keep their bytes.
  */
+import { oneLine } from '@/lib/automation/programBox/fileNames';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import jpeg from 'jpeg-js';
 import type { BlendMode, Layer as PsdLayer, LayerColor, LayerEffectsInfo } from 'ag-psd';
@@ -512,7 +513,7 @@ export class Doc {
     const wanted = where === undefined ? null : new Set(this.find(where).map(({ record }) => record)), has = (item: (typeof SHOWN)[number]): boolean => show.includes(item);
     const line = (layer: Layer, depth: number): string[] => {
       const { kind, name, opacity } = layer, effects = has('effects') && layer.effects ? Object.keys(layer.effects).filter((key) => key !== 'scale') : [];
-      const parts = [`${wanted ? '' : '  '.repeat(depth)}${kind} "${wanted ? layer.path : name}"`];
+      const parts = [`${wanted ? '' : '  '.repeat(depth)}${kind} "${oneLine(wanted ? layer.path : name)}"`];
       if (layer.hidden) parts.push('hidden');
       if (has('place')) parts.push(`${layer.left.toString()},${layer.top.toString()} ${dimensionText(layer.width, layer.height, '')}`);
       if (has('text') && layer.text !== null) parts.push(JSON.stringify(layer.text));

@@ -55,7 +55,7 @@ it('sends back what was found with its pictures, takes the large model for the t
 
 it('hands the result over when nobody can look at it, and says so', async () => {
   const { mine } = job({ writes: [js(HAND)] });
-  mine.ports = { ...mine.ports, ask: () => Promise.reject(new NoAnswer('The engine is busy.')) } as never;
+  mine.ports = { ask: () => Promise.reject(new NoAnswer('The engine is busy.')), cutout: vi.fn(), paint: vi.fn() } as never;
   const end = await takeRoad(mine);
   expect([end.outcome.answer?.say, end.looks[0]!.doubts]).toEqual(['The hand is gone.', null]);
 });

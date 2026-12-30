@@ -31,6 +31,9 @@ export interface ProgramBoxTools {
   answer(question: ProgramBoxQuestion, signal?: AbortSignal): Promise<{ readonly header: Readonly<Record<string, unknown>>; readonly data?: Uint8Array }>;
 }
 
+/** One bad file is that file's trouble: whatever its reader stumbles over, the program is told that it cannot be read. */
+const orUnread = <T>(reading: Promise<T | null> | undefined): Promise<T | null> => Promise.resolve(reading ?? null).catch((error: unknown) => { if (error instanceof ProgramBoxError) throw error; return null; });
+
 const isFull = ({ width, height, data }: { readonly width: number; readonly height: number; readonly data: Uint8Array }): boolean => data.byteLength === width * height * 4;
 
 export async function runProgramInBox(port: ProgramBoxPort, { folder, pack, program, readFacts, readFile, readLayer, tools }: ProgramBoxJob, signal?: AbortSignal): Promise<ProgramBoxOutcome> {
@@ -38,7 +41,7 @@ export async function runProgramInBox(port: ProgramBoxPort, { folder, pack, prog
   if (signal?.aborted) throw new ProgramBoxError('cancelled');
   const cancel = (): void => port.end();
   signal?.addEventListener('abort', cancel, { once: true });
-  const results = new ProgramBoxResults(folder.files), lines = program.split('\n').length, most = PROGRAM_BOX_LIMITS.reads(folder.files.length + (folder.open?.layers.length ?? 0));
+  const results = new ProgramBoxResults(folder.files, folder.open !== null), lines = program.split('\n').length, most = PROGRAM_BOX_LIMITS.reads(folder.files.length + (folder.open?.layers.length ?? 0));
   let reads = 0, isOurs = true, asked: QuestionPieces | null = null;
   /** `more`: the clock goes on a little longer. Only for what is new to the program: asking again and again would be a way to more time. */
   const handed = new Set<string>(), isNew = (what: string): { readonly more?: true } => { if (handed.has(what)) return {}; handed.add(what); return { more: true }; };
@@ -52,13 +55,13 @@ export async function runProgramInBox(port: ProgramBoxPort, { folder, pack, prog
     const name = folder.files.find(one => one === (header.facts ?? header.file));
     if (name === undefined) throw new ProgramBoxError('reply', 'file');
     if (header.facts !== undefined) {
-      const known = await readFacts?.(name);
+      const known = await orUnread(readFacts?.(name));
       if (!known) return packBoxFrame({ op: 'give', unread: true });
       // Named one by one: nothing else that a reader may know of the photo goes into the box.
       const { bytes, height, kind, taken, width } = known;
       return packBoxFrame({ op: 'give', facts: { bytes, taken, width, height, kind } });
     }
-    const given = await readFile(name);
+    const given = await orUnread(readFile(name));
     // A file that cannot be read is the program's to deal with: the others may still be fine.
     if (!given || ('data' in given && !isFull(given)) || ('data' in given ? given.data : given.bytes).byteLength > PROGRAM_BOX_LIMITS.itemBytes) return packBoxFrame({ op: 'give', unread: true });
     return 'data' in given ? packBoxFrame({ op: 'give', ...isNew(name), width: given.width, height: given.height }, given.data) : packBoxFrame({ op: 'give', ...isNew(name) }, given.bytes);

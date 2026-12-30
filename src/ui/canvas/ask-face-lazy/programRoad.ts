@@ -6,7 +6,6 @@ import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions
 import type { AskFaceEvent, AskRoad, AskRoadRun, AskSends, AskWish } from '@/lib/automation/askFace/askFace';
 import { readProgramBoxFacts } from '@/lib/automation/generalImage/capability/programBoxFacts';
 import { programBoxPort } from '@/lib/automation/program/programBoxPort';
-import type { Look } from '@/lib/automation/program/programLook';
 import { firstThree, PROGRAMS_FOR_A_WISH, promptFor, WRITER_SYSTEM, type ProgramTask } from '@/lib/automation/program/programTask';
 import { askConnected, consentToWrite, programWriters, writeProgram, WriterError, type ProgramWriter, type WriterTrouble } from '@/lib/automation/program/writeProgram';
 import { gearOf } from '@/lib/automation/program/writerGears';
@@ -23,8 +22,9 @@ import { picturePacker } from '@/ui/canvas/program-box-lazy/packedPictures';
 import { plainSay, PROGRAM_BOX_COPY, sentWords, writerName, writerTrouble } from '@/ui/canvas/program-box-lazy/programBoxCopy';
 import { describeForProgram, openProgramBoxDraft, type ProgramBoxDraft } from '@/ui/canvas/program-box-lazy/programBoxDraft';
 import { leavingOutUnread, notesOf, readForProgram, recordOf, saveResults } from '@/ui/canvas/program-box-lazy/programBoxResults';
-import { glanceAtFiles, glanceAtOpen, glanceAtOutcome } from '@/ui/canvas/program-box-lazy/programGlance';
+import { glanceAtFiles, glanceAtOpen, glanceAtOutcome, type Glance } from '@/ui/canvas/program-box-lazy/programGlance';
 import { programLive, type ProgramLive } from '@/ui/canvas/program-box-lazy/programLive';
+import { checkStillOpen, fixWhatMayLeave } from '@/ui/canvas/program-box-lazy/whatMayLeave';
 
 const COPY = {
   short: (who: string, pictures: number) => `${who} gets your words and ${pictures > 1 ? 'small pictures' : pictures === 1 ? 'a small picture' : 'the names'}, with your own sign-in.`,
@@ -43,7 +43,7 @@ const draftWords = (words: string): string => (words === PROGRAM_BOX_COPY.change
 
 const page = Object.values(import.meta.glob<string>('/src/lib/automation/programBox/kit/PAGE.md', { eager: true, query: '?raw', import: 'default' }))[0] ?? '';
 type LayerResult = Extract<ProgramBoxResult, { readonly kind: 'layer' }>;
-interface Seen { readonly files: readonly File[] | null; readonly document: Document | null; readonly look: Look; readonly writer: ProgramWriter; readonly port: ProgramBoxPort }
+interface Seen { readonly files: readonly File[] | null; readonly document: Document | null; readonly look: Glance; readonly writer: ProgramWriter; readonly port: ProgramBoxPort }
 /** A result as it stands: what the face shows, and what Keep keeps. */
 interface Result { readonly program: string; readonly over: readonly File[] | null; readonly results: readonly ProgramBoxResult[]; readonly outcome: ProgramBoxOutcome; readonly lines: readonly string[]; readonly doubts: readonly string[]; readonly draft: ProgramBoxDraft | null; readonly isFirstThree: boolean }
 
@@ -59,7 +59,7 @@ export function programRoad(actions: CanvasActions): AskRoad {
       seen = null;
       const port = programBoxPort(), [writer] = await programWriters(getPlatformHost().ai), { document } = useEditorStore.getState(), over = files ? firstThree(files) ?? files : null;
       if (!port || !writer || signal.aborted) return null;
-      const look = over ? await glanceAtFiles(over, port, signal) : document ? await glanceAtOpen(document) : { words: '', pictures: [] };
+      const look = over ? await glanceAtFiles(over, port, signal) : document ? await glanceAtOpen(document) : { words: '', pictures: [], open: null };
       if (signal.aborted) return null;
       const mine: Seen = { files, document: files ? null : document, look, writer, port };
       seen = mine;
@@ -111,13 +111,14 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     const consent = isWish ? consentToWrite(writer, document?.id ?? 'files') : null, says = programLive(send, { who: isWish ? writerName(writer) : null, files: over?.map(({ name }) => name) ?? null, allFiles: isFirstThree ? wish.files!.length : null });
     live = says;
     const run = async (text: string): Promise<ProgramBoxOutcome> => {
-      if (!over && useEditorStore.getState().document !== document) throw new WriterError('changed');
-      try { const ran = await runOver(port, text, over, document, signal, looked, unread, says); says.ran(ran); return ran; } catch (error) { says.ran(null); throw error; }
+      if (!over) checkStillOpen(document);
+      try { const ran = await runOver(port, text, over, document, signal, looked, unread, says, isWish); says.ran(ran); return ran; } catch (error) { says.ran(null); throw error; }
     };
     try {
       if (isWish && !ai) throw new WriterError('failed');
-      const pictures = wish.pictures ? look.pictures : [], written = isWish
-        ? await writeProgram({ ask: askConnected(ai!, consent!, piece => { if (!signal.aborted) says.piece(piece); }), look: gearOf(writer.id).look, lookAt: outcome => glanceAtOutcome(outcome, over ? null : document, over ?? [], port, signal), page, pictures, signal, task: taskFor(seen, wish, answers), run, onStep: (step) => { if (!signal.aborted) says.step(step); } })
+      const pictures = wish.pictures ? look.pictures : [], leaving = isWish ? fixWhatMayLeave(over ? null : document, look.open, wish.pictures, askConnected(ai!, consent!, (piece) => { if (!signal.aborted) says.piece(piece); })) : null;
+      const written = leaving
+        ? await writeProgram({ ask: leaving.ask, look: gearOf(writer.id).look, lookAt: outcome => glanceAtOutcome(outcome, leaving.open, over ?? [], port, signal), page, pictures, signal, task: taskFor(seen, wish, answers), run, onStep: (step) => { if (!signal.aborted) says.step(step); } })
         : { program: before!.program, outcome: await run(before!.program), doubts: [] };
       if (signal.aborted) return;
       const { answer, printed } = written.outcome;
@@ -167,7 +168,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
 }
 
 /** One program over the open photo (`over` null) or over files; what it looked at is written down by the app. */
-async function runOver(port: ProgramBoxPort, text: string, over: readonly File[] | null, document: Document | null, signal: AbortSignal, looked: Set<string>, unread: Set<string>, says: ProgramLive): Promise<ProgramBoxOutcome> {
+async function runOver(port: ProgramBoxPort, text: string, over: readonly File[] | null, document: Document | null, signal: AbortSignal, looked: Set<string>, unread: Set<string>, says: ProgramLive, isWish: boolean): Promise<ProgramBoxOutcome> {
   const chosen = new Map((over ?? []).map(file => [file.name, file])), { open, at } = !over && document ? describeForProgram(document) : { open: null, at: new Map<number, never>() };
   let reads = 0;
   looked.clear(); unread.clear();
@@ -186,9 +187,11 @@ async function runOver(port: ProgramBoxPort, text: string, over: readonly File[]
       readLayer: async (id) => {
         const layer = at.get(id);
         if (layer) says.reads({ layer: layer.name });
+        checkStillOpen(document);
         const read = document && layer ? await readLayerPixels(document, { ...layer, visible: true, opacity: 1 }, (reads += 1), signal) : null;
+        checkStillOpen(document);
         return read ? new Uint8Array(read.data.buffer, read.data.byteOffset, read.data.byteLength) : null;
       },
     }, signal);
-  }, names => says.leavesOut(names));
+  }, { searches: !isWish, onLeaveOut: names => says.leavesOut(names) });
 }

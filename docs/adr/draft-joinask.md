@@ -36,9 +36,8 @@ gone on growing unseen.
   stands is shown before “Done”. Before, the app passed on “moved” while the photo looked as it did.
 
 ## Decided after another model had read the joined code
-- **Finished pictures leave the box in lots**, as soon as more than 256 MB of them wait and before the program gets its next
-  file. The app holds the first 512 MB as pixels and the others as the files they will be saved as. The limit of 2 GB counts
-  what is held at one time, so it is no longer a limit for a folder of photos.
+- **Finished files leave the box before the program gets its next one** (draft-askmend.md). The app holds the first 512 MB as they are and
+  the others as the files they will be saved as, 8 GB in all. The limit of 2 GB counts what waits in the box at one time.
 - **More than a thousand files are refused when they are chosen**, not after three of them were tried and paid for.
 - **Files of one name get names apart** (“photo (2).jpg”), and the window says so.
 - **On the open photo new layers can only be laid on top.** They keep their opacity, mask and blend mode. If the photo with them
