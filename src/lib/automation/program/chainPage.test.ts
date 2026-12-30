@@ -68,6 +68,12 @@ it('a thing keeps the color it was given when it comes on a new ground', async (
   expect(green - red).toBeGreaterThan(25);
 });
 
+it('a turned photo keeps its shape and has no empty corners', async () => {
+  const { data, width } = await made('photo.turn(5)'), height = data.length / 4 / width;
+  expect(Math.abs(width / height - 80 / 60)).toBeLessThan(0.04);
+  expect([width > 60, data.every((value, at) => at % 4 < 3 || value === 255)]).toEqual([true, true]);
+});
+
 it('`photo` is the photo for a command, too, where the program has read none', async () => {
   const { width } = await made("savePicture(cut(photo, {left: 0, top: 0, right: 30, bottom: 30}), 'b.png'); answer({say: 'x'})");
   expect(width).toBe(30);
@@ -86,6 +92,12 @@ it('a line that does nothing, or names a photo among several by `photo`, stops a
   await expect(runLine("photo.find('the jar', [10, 10, 90, 90])")).rejects.toThrow('does nothing with it');
   await expect(runLine('photo.light(0.4)', ['a.jpg', 'b.jpg'])).rejects.toThrow("open('a.jpg')");
   await expect(runLine('photo.color("#2f6b46")')).rejects.toThrow('needs to know of what');
+});
+
+it('a color is looked for on the thing that was found, else in its own place, else everywhere', async () => {
+  const where: unknown[] = [], partOf = (of: Picture, place: unknown): Picture => { where.push(place); return { ...of, width: 1280 }; };
+  for (const line of ["find('the shoe', [10, 10, 90, 90]).part('#3d6fa8')", "find('the shoe', [10, 10, 90, 90]).part('#3d6fa8', [10, 20, 30, 40])", "part('#3d6fa8')"]) await runLine(`photo.${line}.color('#b3272d')`, ['a.jpg'], { partOf });
+  expect(where).toMatchObject([{ width: 200, left: 300 }, [20, 40, 60, 80], null]);
 });
 
 it('says what it changed, not what the words for the cut named besides', async () => {

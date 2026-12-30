@@ -11,6 +11,7 @@ export const CHAIN_EXAMPLES: readonly (readonly [wish: string, line: string])[] 
   ['The jar in rust, its label stays', "photo.find('the jar with its lid', [130, 90, 480, 420]).color('#a4502f', {keep: [[180, 210], [400, 214], [398, 330], [182, 326]]})"],
   ['The tablecloth in burgundy, things stand on it', "photo.only([0, 260, 640, 480]).color('#5c1a1f')"],
   ['The orange stripes of the towel in teal', "photo.part('#e2702a', [90, 60, 560, 430]).color('#1f7a78')"],
+  ['The blue heel of the shoe in red, the same blue is on the wall', "photo.find('the shoe', [90, 60, 560, 430]).part('#3d6fa8').color('#b3272d')"],
   ['The gold pattern in silver gray', "photo.part('#c9a24b').color('#c4c6c8')"],
   ['White background', "photo.find('the lamp with its cord', [100, 40, 500, 440]).ground('#ffffff')"],
   ['The framed print on a plain warm gray wall', "photo.find('the framed print', [100, 40, 500, 440]).ground('#d8d2ca', {on: 'wall'})"],
@@ -40,7 +41,7 @@ const CALLS = [
   "`photo` the one given photo, open already · `open('b.jpg')` one of several by its name · `photos` all of them",
   '**Where.** Every place is read off the small picture beside this text, just as you see it there: a box `[left, top, right, bottom]`, an outline `[[x, y], [x, y], …]` or a circle `{cx, cy, r}`. Never `seen(…)` in such a line',
   "`.find('the jar with its lid', box)` a thing, cut out whole: the box holds all of it with some ground on every side, the words say which thing and what belongs to it, never its ground. When it stopped because the thing cannot be cut out: an outline of your own in place of the box, 8 to 60 points close round it, a corner each",
-  "`.part('#e2702a', place)` all that has this color there, about as you see it: letters, stripes, a pattern, one figure of several. Without a place in all of the photo",
+  "`.part('#e2702a', place)` all that has this color there, about as you see it: letters, stripes, a pattern, one figure of several. Without a place on the thing that `find` found, or in all of the photo",
   '`.only(place, {soft: 20})` the next steps change nothing outside of it; `soft` lets them fade out over so many pixels',
   '**What.** Each step works on what stands before it, and a line may have several',
   "`.color('#2f6b46', {keep})` light, folds and shine stay, and so does by itself what has another color: print, leather, metal, a zipper. After `find` a thing, after `part` that color, after `only` a cloth, wall or table with things on it. `keep` only for what would go along: a label or a window by an outline close round it, fine white print by its color, or a list",
@@ -49,7 +50,7 @@ const CALLS = [
   '`.away(place, {keep})` the ground goes on in its place, free: an outline of 8 to 40 points close around the thing and its shadow, a box or a circle for something small, or one list of all that goes. `keep`: places of what stands near. Not for what hides a part of something else: there `await imagine(…)`, below',
   "`.print('logo.png', corners, {on, size, at, keep})` a logo or label from a file, along the face and in its light. `on: 'flat'` (box, card, book) with the 4 corners of that whole face, `'cloth'` (bag, shirt, cushion) with 4 corners of the free cloth as it leans: top left, top right, bottom right, bottom left. `'round'` (mug, bottle, candle) with 6 points on its straight body: top left, top middle, top right, bottom right, bottom middle, bottom left. `size`: 'small', 'medium', 'large'; `at: 'spot'` when they name a spot. No logo file: ask for it",
   "`.write(lines, {as, at, keep, was, width, height})` their words exactly as they gave them, a title and lines below it. `keep`: what nothing may lie on, goods, faces and print, or a list, `[]` when there is none; not needed after `find`, whose thing stays free. `as`: 'badge', 'price' with `was`, 'tag', 'caption', 'strip'; `at: 'top right'`, `color: '#c62828'` and for a badge `shape: 'round'` only when they name them",
-  "`.reword(place, 'old words', 'new words')` one printed line on a thing, the old words as they are printed, the box close around that line; '' takes it off · `.turn(degrees, {level: true})` clockwise, about what it leans; its own lines then stand upright and level",
+  "`.reword(place, 'old words', 'new words')` one printed line on a thing, the old words as they are printed, the box close around that line; '' takes it off · `.turn(degrees, {level: true})` clockwise, about what it leans; its own lines then stand upright and level, and no empty corners are left",
   "`.save('name.jpg')` only when they name a file or want several: else it is saved beside the photo. What was done is said by itself, in English. `.say('…')` in its place, one short sentence, when they write another language, and when something could not be done as they asked",
 ];
 const FIRST = [

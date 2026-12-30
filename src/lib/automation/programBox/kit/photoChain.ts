@@ -40,6 +40,14 @@ const shortly = (what: string): string => what.replace(/\s*(?:,|\bwith\b|\binclu
 const sentence = (words: string): string => `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
 const call = <T>(command: Call<T>, ...given: unknown[]): T => (command as unknown as (...all: unknown[]) => T)(...given);
 
+/** The largest place of the photo's own shape in the middle of the turned one that holds no empty corner. */
+function filledPart({ data, height, width }: Picture, was: Picture): { left: number; top: number; right: number; bottom: number } {
+  const place = (share: number): { left: number; top: number; right: number; bottom: number } => { const w = Math.floor(was.width * share), h = Math.floor(was.height * share), left = Math.floor((width - w) / 2), top = Math.floor((height - h) / 2); return { left, top, right: left + w, bottom: top + h }; };
+  const isFull = ({ bottom, left, right, top }: ReturnType<typeof place>): boolean => left >= 0 && top >= 0 && [[left, top], [right - 1, top], [right - 1, bottom - 1], [left, bottom - 1]].every(([x, y]) => data[(y! * width + x!) * 4 + 3] === 255);
+  let share = 1;
+  while (share > 0.3 && !isFull(place(share))) share -= 0.002;
+  return place(share);
+}
 /** `made` where the cover is, the photo elsewhere. */
 function laidOver(photo: Picture, made: Picture, cover: Uint8Array): Picture {
   if (made.width !== photo.width || made.height !== photo.height) throw new Error('only: this step makes another size, so it cannot be for one place alone.');
@@ -86,8 +94,13 @@ export class Work {
   find(what: string, place: Place): this {
     return this.next(async (state) => { const { photo } = state, at = this.inPhoto(photo, place, `find('${what}', place)`); return { ...state, soft: 0, called: shortly(what), isOld: false, on: isOutline(at) ? call(this.kit.traced, photo, what, at) : await call(this.kit.cutOut, photo, what, at) }; });
   }
-  /** What has this color, in one place or, without one, everywhere. */
-  part(color: string, place?: Place): this { return this.next((state) => ({ ...state, soft: 0, isOld: false, called: `what was ${color}`, on: call(this.kit.partOf, state.photo, place === undefined ? null : this.inPhoto(state.photo, place, 'part'), color) })); }
+  /** What has this color: in a place, else in what the line is for already, else everywhere. */
+  part(color: string, place?: Place): this {
+    return this.next((state) => {
+      const { photo } = state, where = place === undefined ? isThing(state.on) ? this.cutThing(state, 'part') : state.on : this.inPhoto(photo, place, 'part');
+      try { return { ...state, soft: 0, isOld: false, called: `what was ${color}`, on: call(this.kit.partOf, photo, where, color) }; } catch (error) { throw isThing(where) ? error : new Error(`${(error as Error).message} In a line: .find('the shoe', [left, top, right, bottom]).part('${color}') looks only on that thing.`, { cause: error }); }
+    });
+  }
   /** The next steps change nothing outside of this place. */
   only(place: Place, { soft = 0 }: { readonly soft?: number } = {}): this { return this.next((state) => ({ ...state, soft, called: null, on: this.inPhoto(state.photo, place, 'only') })); }
 
@@ -160,7 +173,7 @@ export class Work {
     });
   }
   reword(place: Place, old: string, now: string): this { return this.makes(now ? `“${old}” is “${now}” now` : `“${old}” is gone`, ({ photo }) => call(this.kit.reword, photo, this.inPhoto(photo, place, 'reword'), old, now)); }
-  turn(degrees: number, how: { readonly level?: boolean } = {}): this { return this.makes('it is turned', ({ photo }) => call(this.kit.turn, photo, degrees, how)); }
+  turn(degrees: number, how: { readonly level?: boolean } = {}): this { return this.makes('it is turned, and its edges are trimmed so that no corner is empty', ({ photo }) => { const turned = call(this.kit.turn, photo, degrees, how); return hasClear(photo) ? turned : call(this.kit.cut, turned, filledPart(turned, photo)); }); }
 
   /** The photo itself with these steps on it, for a program that hands `photo` to the commands. */
   async opened(): Promise<Picture> {
