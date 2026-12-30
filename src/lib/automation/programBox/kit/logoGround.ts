@@ -1,6 +1,6 @@
 /** Takes the even ground away on which a logo was saved, so that only the logo itself is printed. */
 import { encodeLinear, SRGB8_TO_LINEAR as LINEAR } from '@/lib/marketplace/color';
-import type { Picture } from './pictures';
+import { cut, inkBox, type Picture } from './pictures';
 
 /** `gone`: all of that color. `outside`: only what lies round the logo. `stays`: a label with its ground. */
 export type LogoGround = 'gone' | 'outside' | 'stays';
@@ -27,9 +27,19 @@ function patchesOf(inside: Uint8Array, width: number, height: number): { readonl
   return { labels, count };
 }
 
-export function freeLogo(logo: Picture, ground?: LogoGround): Picture {
-  const { data, height, width } = logo, border: number[] = [];
-  if (ground === 'stays') return logo;
+/** A layer comes with clear room round it, and one that was made smaller with a soft rim one or two pixels wide: what lies inside of both. */
+function withoutRim(given: Picture): Picture {
+  const logo = cut(given, inkBox(given) ?? undefined);
+  const { data, height, width } = logo;
+  let left = width, top = height, right = 0, bottom = 0;
+  for (let y = 0, p = 3; y < height; y += 1) for (let x = 0; x < width; x += 1, p += 4) if (data[p]! > 250) { left = Math.min(left, x); right = Math.max(right, x + 1); top = Math.min(top, y); bottom = Math.max(bottom, y + 1); }
+  const isRim = right > left && (left > 0 || top > 0 || right < width || bottom < height) && Math.max(left, width - right) <= 3 && Math.max(top, height - bottom) <= 3;
+  return isRim ? cut(logo, { left: logo.left + left, top: logo.top + top, right: logo.left + right, bottom: logo.top + bottom }) : logo;
+}
+
+export function freeLogo(given: Picture, ground?: LogoGround): Picture {
+  if (ground === 'stays' || !inkBox(given)) return given;
+  const logo = withoutRim(given), { data, height, width } = logo, border: number[] = [];
   for (let x = 0; x < width; x += 1) border.push(x, (height - 1) * width + x);
   for (let y = 0; y < height; y += 1) border.push(y * width, y * width + width - 1);
   if (border.filter((p) => data[p * 4 + 3]! > 250).length < border.length * EVEN) return logo;

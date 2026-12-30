@@ -149,11 +149,13 @@ function onRound(photo: Picture, given: readonly Corner[], logo: Picture, how: P
 const blurred = (field: Float32Array, width: number, height: number, sigma: number): Float32Array => { const radius = Math.max(1, Math.round(sigma)); return boxBlurExtrapolated(boxBlurExtrapolated(field, width, height, radius), width, height, radius); };
 const lightOf = (r: number, g: number, b: number): number => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
+/** Corners that are a little off lay a logo askew, and then an edge crosses it at a slant. */
+const LEANS = [0, 0.08, -0.08, 0.16, -0.16, 0.24, -0.24, 0.32, -0.32, 0.4, -0.4];
 /** A straight step of light that runs all across the logo, from where to where: the lip of a lid, the corner of a box. */
 function creaseOf({ point }: Laid, lightAt: (x: number, y: number) => number): Segment | null {
   const step = (one: Corner, other: Corner): number => Math.log((lightAt(...other) + 0.01) / (lightAt(...one) + 0.01)), all = shares(30), GAP = 0.06, STEP = 0.14;
   let most = 0, where: Segment | null = null;
-  for (const t of all.filter((one) => one > 0.1 && one < 0.9)) for (const place of [(u: number, off: number): Corner => point(u, t + off), (v: number, off: number): Corner => point(t + off, v)]) {
+  for (const t of all.filter((one) => one > 0.1 && one < 0.9)) for (const lean of LEANS) for (const place of [(u: number, off: number): Corner => point(u, t + lean * (u - 0.5) + off), (v: number, off: number): Corner => point(t + lean * (v - 0.5) + off, v)]) {
     const found = all.map((one) => step(place(one, -GAP), place(one, GAP))).sort((a, b) => a - b), usual = Math.abs(found[15]!), isSteady = Math.min(Math.abs(found[3]!), Math.abs(found[27]!)) > STEP * 0.6 && found[3]! * found[27]! > 0;
     if (isSteady && usual > STEP && usual > most) { most = usual; where = [place(0, 0), place(1, 0)]; }
   }
@@ -222,7 +224,7 @@ export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[
     const much = Math.min(1, cover[p]!);
     if (much < 0.002) continue;
     const q = lightAt(p % w, Math.floor(p / w)), to = ((y0 + Math.floor(p / w)) * of.width + x0 + p % w) * 4, wide = held((soft[q]! + floor) / (usual + floor), 0.2, 1.12), grain = held((light[q]! + floor) / (soft[q]! + floor), 0.6, 1.4);
-    const shade = wide * (1 + (grain - 1) * (on === 'cloth' ? 0.9 : 0.5)), shine = on === 'round' ? Math.max(0, light[q]! - usual * 1.7 - 0.06) * 0.8 : 0;
+    const shade = wide * (1 + (grain - 1) * (on === 'cloth' ? 0.9 : 0.5)), shine = on === 'round' ? Math.max(0, light[q]! - usual * 1.7 - 0.06) * 0.4 : 0;
     for (let c = 0; c < 3; c += 1) {
       const base = LINEAR[of.data[to + c]!]!, print = Math.min(1, color[p * 3 + c]! / cover[p]! * shade * level + shine * base / Math.max(0.01, light[q]!));
       out.data[to + c] = encodeLinear(base + (print - base) * much);
@@ -239,9 +241,11 @@ export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[
   // What was under it, and whether it can be seen on it.
   const sample = under.filter((_, n) => n % Math.ceil(under.length / 4000) === 0), at = (p: number): number => ((y0 + Math.floor(p / w)) * of.width + x0 + p % w) * 4, lab = (from: Uint8ClampedArray, p: number): ReturnType<typeof srgb8ToLab> => srgb8ToLab(from[at(p)]!, from[at(p) + 1]!, from[at(p) + 2]!);
   const before = sample.map((p) => lab(of.data, p)), usualA = median(before.map(({ a }) => a)), usualB = median(before.map(({ b }) => b)), other = before.filter(({ a, b, l }) => Math.hypot(a - usualA, b - usualB) > 14 + l * 0.08).length / before.length;
-  const steps = sample.map((p, n) => deltaE2000Lab(before[n]!, lab(out.data, p)));
-  // Lettering carries a sign that is itself near the color of the thing, and more so a label whose ground was asked to stay.
-  if (steps.filter((one) => one < 14).length > steps.length * 0.5 && steps.filter((one) => one > 25).length < steps.length * (how.ground === 'stays' ? 0.02 : 0.1)) doubt('the logo has nearly the color of what it lies on and can hardly be seen. Never recolor it by yourself: answer with did: \'ask\' for another color of it, or whether a label may go under it');
+  // Its color as it is where it covers fully: a stroke thinner than a pixel is faint, but its color is not the reason.
+  const full = (p: number, c: number): number => { const base = LINEAR[of.data[at(p) + c]!]!; return encodeLinear(held(base + (LINEAR[out.data[at(p) + c]!]! - base) / Math.min(1, cover[p]!), 0, 1)); }, steps = sample.map((p, n) => deltaE2000Lab(before[n]!, srgb8ToLab(full(p, 0), full(p, 1), full(p, 2))));
+  const rim = Array.from({ length: own.width }, (_, x) => [own.data[x * 4 + 3]!, own.data[((own.height - 1) * own.width + x) * 4 + 3]!]).flat(), isLabel = rim.filter((one) => one > 250).length > rim.length * 0.85;
+  // Lettering carries a sign that is itself near the color of the thing, and more so a label with its paper.
+  if (steps.filter((one) => one < 14).length > steps.length * 0.5 && steps.filter((one) => one > 25).length < steps.length * (isLabel ? 0.02 : 0.1)) doubt('the logo has nearly the color of what it lies on and can hardly be seen. Never recolor it by yourself: answer with did: \'ask\' for another color of it, or whether a label may go under it');
   if (other > 0.03) doubt('something else lies where the logo was laid: lettering, a strap, a handle, another thing. Take a free place on the same thing, or `keep` what lies in front');
   if (bend) {
     // Folds are broad and mild. A narrow, deep line is a zip, a seam or a strap.
@@ -252,7 +256,9 @@ export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[
   if (crease) {
     const by = Math.max(1, Math.max(of.width, of.height) / SEEN_EDGE), face = (all: readonly Corner[]): string => `[${all.map(([x, y]) => `[${Math.round(x / by).toString()}, ${Math.round(y / by).toString()}]`).join(', ')}]`, [tl, tr, br, bl] = laid.corners as [Corner, Corner, Corner, Corner], isLevel = Math.abs(crease[1][0] - crease[0][0]) > Math.abs(crease[1][1] - crease[0][1]);
     const [one, other] = isLevel ? [meet(crease, [tl, bl]), meet(crease, [tr, br])] : [meet(crease, [tl, tr]), meet(crease, [bl, br])];
-    doubt(`an edge runs across the logo, so it lies on two faces, like a box and its lid. On the small picture they are ${isLevel ? `the upper one ${face([tl, tr, other, one])} and the lower one ${face([one, other, br, bl])}` : `the left one ${face([tl, one, other, bl])} and the right one ${face([one, tr, br, other])}`}. Take the one that is meant`);
+    // Beside the face the edge says nothing about where the two faces meet.
+    const isWithin = (at: Corner, a: Corner, b: Corner): boolean => Math.abs(far(at, a) + far(at, b) - far(a, b)) < far(a, b) * 0.05, cutsIt = isLevel ? isWithin(one, tl, bl) && isWithin(other, tr, br) : isWithin(one, tl, tr) && isWithin(other, bl, br);
+    doubt(`an edge runs across the logo, so it lies on two faces, like a box and its lid. ${!cutsIt ? 'Give the corners of the one that is meant' : `On the small picture they are ${isLevel ? `the upper one ${face([tl, tr, other, one])} and the lower one ${face([one, other, br, bl])}` : `the left one ${face([tl, one, other, bl])} and the right one ${face([one, tr, br, other])}`}. Take the one that is meant`}`);
   }
   if (laid.share < (how.width ?? 0.5) * 0.8) warn(`there is only room for ${laid.share.toFixed(2)} of the width, not ${(how.width ?? 0.5).toFixed(2)}.`);
   if (doubts.length && !how.anyway) throw new Error(`${CALL}: ${doubts.join('. Also, ')}. If all is right as it is, say anyway: true.`);
