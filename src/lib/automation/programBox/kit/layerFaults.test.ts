@@ -1,10 +1,10 @@
 import { expect, it } from 'vitest';
 import { writePsdUint8Array, type Layer as PsdLayer } from 'ag-psd';
 
-import { makeCommands } from './commands';
+import { makeCommands, type Unfinished } from './commands';
 import { joinPsd, splitPsd } from './container';
 import type { KitFolder } from './folder';
-import type { Doc } from './kit';
+import type { Doc, Layer } from './kit';
 import { colorText, fill, type Picture } from './pictures';
 
 const block = (width: number, height: number, color: string) => { const { data } = fill(width, height, color); return { width, height, data }; };
@@ -22,12 +22,13 @@ function adobeRgb(): Uint8Array {
   return out;
 }
 
-async function opened(children: PsdLayer[], { dpi, letters = () => null, profile }: { dpi?: number; letters?: KitFolder['letters']; profile?: Uint8Array } = {}): Promise<{ doc: Doc; folder: KitFolder; save: (picture: Picture, name: string) => void }> {
+interface Commands { openFile(name: string): Promise<Doc>; readText(name: string): Promise<string>; savePicture(picture: Picture, name: string): unknown }
+async function opened(children: PsdLayer[], { dpi, letters = () => null, profile, ...more }: { dpi?: number; letters?: KitFolder['letters']; lacking?: KitFolder['lacking']; makeRoom?: () => Promise<void>; profile?: Uint8Array } = {}): Promise<{ doc: Doc; folder: KitFolder; names: Commands; save: (picture: Picture, name: string) => unknown; unfinished: Unfinished }> {
   const parts = splitPsd(writePsdUint8Array({ width: 100, height: 20, children, imageData: block(100, 20, '#ffffff'), ...(dpi ? { imageResources: { resolutionInfo: { horizontalResolution: dpi, horizontalResolutionUnit: 'PPI', widthUnit: 'Inches', verticalResolution: dpi, verticalResolutionUnit: 'PPI', heightUnit: 'Inches' } } } : {}) }, { noBackground: true }));
   if (profile) parts.resources = [...parts.resources, { ...parts.resources[0]!, id: 1039, data: profile }];
-  const bytes = joinPsd(parts), folder: KitFolder = { names: ['a.psd'], open: null, results: [], print: () => undefined, letters, read: () => Promise.resolve(new Uint8Array(bytes)), readLayer: () => Promise.reject(new Error('no')) };
-  const names = makeCommands(folder).names as unknown as { openFile(name: string): Promise<Doc>; savePicture(picture: Picture, name: string): void };
-  return { doc: await names.openFile('a.psd'), folder, save: names.savePicture };
+  const bytes = joinPsd(parts), folder: KitFolder = { names: ['a.psd'], open: null, results: [], print: () => undefined, letters, read: () => Promise.resolve(new Uint8Array(bytes)), readLayer: () => Promise.reject(new Error('no')), ...more };
+  const { names: all, unfinished } = makeCommands(folder), names = all as unknown as Commands;
+  return { doc: await names.openFile('a.psd'), folder, names, save: names.savePicture, unfinished };
 }
 const at = ({ data, width }: Picture, x: number, y = 9): string => colorText([...data.subarray((y * width + x) * 4, (y * width + x) * 4 + 3)]);
 
@@ -92,4 +93,75 @@ it('gives pictures of an Adobe RGB file in sRGB, takes them back as they were, a
   expect(at(back.picture(), 5)).toBe(seen);
   save(doc.draw(), 'b.jpg');
   expect(folder.results.at(-1)).toMatchObject({ dpi: 300 });
+});
+
+const tree = (layers: readonly Layer[]): string => layers.map(({ layers: own, name }) => (own.length ? `${name}[${tree(own)}]` : name)).join(' ');
+it('puts no frame into what is clipped to it, and groups what is clipped once and with its frame', async () => {
+  const inSet = (): PsdLayer[] => [layer('Badge', 1, 80, '#ff0000'), layer('Frame', 2, 0, '#0000ff'), { name: 'Set', id: 3, opened: true, clipping: true, children: [layer('Photo', 4, 0, '#00aa00')] }];
+  const { doc } = await opened(inSet()), before = tree(doc.layers);
+  expect(() => doc.one('Frame').put('inside', doc.one('Set'))).toThrow('“Set” is clipped to “Frame”');
+  expect(() => doc.one('Frame').put('above', doc.one('Photo'))).toThrow('“Set” is clipped to “Frame”');
+  expect(tree(doc.layers)).toBe(before);
+  doc.group([doc.one('Frame'), doc.one('Photo')], 'All');
+  expect([tree(doc.layers), at(doc.draw(), 5)]).toEqual(['All[Set[Photo] Frame] Badge', '#00aa00']);
+  const two = (await opened([layer('Frame', 1, 0, '#0000ff'), layer('One', 2, 0, '#00aa00', { clipping: true }), layer('Two', 3, 0, '#ffff00', { clipping: true })])).doc;
+  expect(() => two.group([two.one('One')], 'Alone')).toThrow('Take “Frame” into the list');
+  two.group([two.one('Frame'), two.one('One')], 'All');
+  expect(tree(two.layers)).toBe('All[Two One Frame]');
+  const lowest = (await opened([layer('Photo', 1, 0, '#00aa00', { clipping: true }), layer('Badge', 2, 80, '#ff0000')])).doc;
+  expect(() => lowest.one('Badge').put('bottom')).toThrow('clipped to nothing');
+  expect(at(lowest.draw(), 5)).toBe('#00aa00');
+});
+
+it('knows what a program forgot to wait for, and what failed there; and whoever waits for a result lets it out', async () => {
+  let left = 0;
+  const { doc, names, save, unfinished } = await opened([layer('Thing', 1, 0, '#b43c3c')], { makeRoom: () => { left += 1; return Promise.resolve(); } });
+  void names.openFile('a.psd');
+  expect(unfinished.atWork.size).toBe(1);
+  await Promise.allSettled([...unfinished.atWork]);
+  await expect(names.readText('none.csv')).rejects.toThrow('none.csv');
+  expect([unfinished.atWork.size, unfinished.mistake()]).toEqual([0, undefined]);
+  void names.readText('lost.csv');
+  await Promise.allSettled([...unfinished.atWork]);
+  expect(String(unfinished.mistake()?.error)).toContain('lost.csv');
+  save(doc.draw(), 'one.png');
+  expect(left).toBe(0);
+  await save(doc.draw(), 'two.png');
+  expect([await doc.saveCopy('b.psd'), left]).toEqual([{ notes: [] }, 2]);
+});
+
+it('begins with the first picture of a button for each color, and takes an even gray area for no soft edge', async () => {
+  const vector = (r: number, g: number, b: number): Partial<PsdLayer> => ({ vectorFill: { type: 'color', color: { r, g, b } } }), button = block(20, 20, '#0000ff'), area = block(20, 20, '#ffffff');
+  for (let n = 0; n < 40; n += 1) { button.data.set([255, 255, 255, 255], n * 4); area.data.set([0, 0, 0, 255], n * 4); }
+  for (let y = 8; y < 14; y += 1) for (let x = 8; x < 14; x += 1) area.data.set([128, 128, 128, 255], (y * 20 + x) * 4);
+  const { doc } = await opened([{ ...layer('Button', 1, 0, '#0000ff', vector(0, 0, 255)), imageData: button }, { ...layer('Area', 2, 40, '#ffffff', vector(255, 255, 255)), imageData: area }]), one = doc.one('Button');
+  one.setColor('#ffffff').move({ byX: 3 }).setColor('#00ff00');
+  expect([at(one.picture(), 5), at(one.picture(), 5, 0), one.left, one.whyOld]).toEqual(['#00ff00', '#ffffff', 3, null]);
+  const gray = doc.one('Area');
+  expect(gray.setColor('#ff0000').whyOld).toContain('several colors');
+  expect(gray.setColor('#ffffff').whyOld).toBeNull();
+});
+
+it('marks words as old only while their picture shows others, also in a copy and a file opened again, and tells of borrowed letters', async () => {
+  const { doc, names } = await opened([word('SALE', '#000000')], { letters: (text, how) => (/[?S]/u.test(text) ? null : blocks(text, how)), lacking: (text) => text.replaceAll(/[A-Z]/gu, '') }), one = doc.one('Word');
+  one.setText('NEW').setColor('#ff0000');
+  expect([one.whyOld === null, at(one.picture(), 1, 1)]).toEqual([false, '#ff0000']);
+  const { notes } = doc.saveCopy('b.psd'), again = await names.openFile('b.psd');
+  expect(again.one('Word').whyOld).toBe(one.whyOld);
+  expect(again.saveCopy('c.psd').notes[0]).toBe(notes[0]);
+  expect(one.setText('SALE').whyOld).toBeNull();
+  expect(one.setColor('#000000', { on: 'SALE' }).whyOld).toBeNull();
+  expect([at(one.picture(), 1, 1), one.setColor('#00ff00', { on: 'SA' }).whyOld === null]).toEqual(['#000000', false]);
+  const drawn = (await opened([word('NOW', '#000000')], { letters: blocks, lacking: (text) => text.replaceAll(/[A-Z]/gu, '') })).doc, now = drawn.one('Word');
+  now.setText('日本');
+  expect(drawn.again().saveCopy('b.psd').notes).toEqual([expect.stringContaining('has no letters for “日本”')]);
+  now.setText('WON').setColor('#ff0000', { on: 'W' });
+  expect([drawn.noted, now.setColor('#00aa00', { from: 'all' }).whyOld, at(now.picture(), 1, 1), at(now.picture(), 13, 1)]).toEqual([[], null, '#00aa00', '#00aa00']);
+  expect(now.setText('GO 🎉').whyOld).toContain('🎉');
+});
+
+it('copies a layer into a file of another color profile in the color it shows', async () => {
+  const adobe = (await opened([layer('Thing', 1, 0, '#b43c3c', { effects: { solidFill: [{ enabled: true, present: true, opacity: 1, blendMode: 'normal', color: { r: 180, g: 60, b: 60 } }] } })], { profile: adobeRgb() })).doc, plain = (await opened([layer('Ground', 1, 0, '#ffffff')])).doc;
+  const seen = at(adobe.draw(), 5), copy = adobe.one('Thing').copy(plain);
+  expect([at(plain.draw(), 5), at(copy.picture(), 5)]).toEqual([seen, seen]);
 });

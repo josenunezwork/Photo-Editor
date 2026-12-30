@@ -62,7 +62,7 @@ export function laidAnew(doc: Doc, width: number, height: number, { filling, isF
     const tall = isWhole ? height : Math.round(high(box) * height / from.height), color = plainColor(picture), top = isWhole ? 0 : from.height - box.bottom < box.top ? height - tall : 0;
     // A fade has no shape that could be spoiled; a photo fills the canvas in its own.
     const made = color ? fill(width, tall, color) : isWhole && layer.kind !== 'fill' && !isFade(picture) ? filling(picture, width, tall) : resize(picture, { width, height: tall, fit: 'stretch' });
-    if (layer.kind !== 'picture') doc.note(`“${layer.name}” is a plain picture in ${width.toString()} x ${height.toString()}.`);
+    if (layer.kind !== 'picture') doc.note(`“${layer.name}” is a plain picture in the other sizes.`);
     layer.setPicture({ ...made, left: 0, top }, { turnIntoPicture: true });
   }
   const pictures = front.filter(({ box, layer }) => ['picture', 'smart object'].includes(layer.kind) && area(box) > from.width * from.height * 0.08).sort((a, b) => area(b.box) - area(a.box)), product = pictures[0] ?? null;

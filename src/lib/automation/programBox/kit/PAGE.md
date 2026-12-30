@@ -9,21 +9,22 @@ Write the body of an async JavaScript function with these names; import nothing.
 **To put a picture together:** `newFile({width, height})` → an empty doc · `doc.add(picture, {name, left, top})` → layer on top · `doc.draw()` → the finished picture · `fill(width, height, color)`, or 'transparent' · `resize(picture, {width, height, fit})` fit 'inside', 'cover', 'stretch'; one side is enough · `cut(picture, {left, top, right, bottom})`; no box: trims clear edges
 
 **More commands.** What your task needs is explained below; these work just as they stand here:
-- Files and lists: `await variants(pattern, list, {put, name, sizes, as})` `await openFile(name)` `await readText(name)` `await fileFacts(name)` `await doubles(files)` `doc.saveCopy(name)` `saveFile(text, name)` `rename(name, newName)`
+- Files and lists: `await variants(pattern, list, {put, name, sizes, as})` `await layered(photo, {words})` `await openFile(name)` `await readText(name)` `await fileFacts(name)` `await doubles(files)` `doc.saveCopy(name)` `saveFile(text, name)` `rename(name, newName)`
 - Layers: `doc.find(what)` `doc.one(what)` `doc.all()` `doc.list({show, where})` `doc.group(layers, name)` `doc.crop(box)`, and what a layer can do
 - Look and measure: `measure(picture, place)` `areas(picture, isPart, {min})` `things(photo)`
 - Cut and place: `cut(picture, box, {round})` `arrange(photo, things)`
 - Light and color: `fixLight(photo, {by, white})` `partOf(photo, place, color)` `change(picture, (r, g, b, a, x, y) => [r, g, b, a])` `learnLook(before, after)` `withLook(photo, look)`
 - Text and layout: `words(text, {size, color, font, bold})` `turn(picture, degrees, {level})` `row(pictures, {gap, down, align, color})` `inset(photo, box, {times, round, at})`
 - Take away and add: `widen(picture, {left, top, right, bottom})`
-Not possible: new text or adjustment layers (copy one), `Buffer`, `require`. Sentences with an apostrophe go into "…".
+Not possible: new text (copy one, or `layered`) or adjustment layers, `Buffer`, `require`. Sentences with an apostrophe go into "…".
 
 ## Files and lists
 `await fileFacts(name)` → `{bytes, taken, width, height, kind}` as shown; `taken` '2026-03-09 14:05:33' by the camera, or null
 `await openFile(name)` .psd .psb, or a photo as one layer → doc · `await readText(name)`
 `await variants('card.psd', 'list.csv', {name: 'sku'})` many of one layered file: products, prices, languages, colors, sizes. A .psd and .jpg for each row, an overview → `{made, wrong, said}`. It finds each column's layer (else `put: {'Layer': 'column'}` or `(row) => '…'`), fits long words, photos and colors, checks all: tell `said`; `sizes: ['1080x1350', '1920x1080']` lays it out anew
+`await layered(photo, {words: [{text: 'Terra Mug', box: [60, 1125, 432, 1205], name: 'name'}]})` a flat finished picture, .jpg or .png → doc with ground, product, plates and words as layers. Name every text on it, as printed, its box close around it in pixels of the photo. For many like it: `doc.saveCopy('pattern.psd')`, then `await variants('pattern.psd', list)`
 `await doubles(files)` → groups of names, the largest photo first: one and the same photo, smaller or saved again. Only for a person who wants to be rid of doubles
-`doc.saveCopy(name)` · `saveFile(text, name)` .csv .txt .json
+`doc.saveCopy(name)` · `saveFile(text, name)` .csv .txt .json. Many large results: `await` each `savePicture` and `saveCopy`, so that finished files leave and there is always room
 `rename(name, newName)` 'folder/name' puts it in a folder. All renames count together at the end: names may swap
 
 ## Layers
@@ -38,7 +39,7 @@ Set: `name hidden opacity fillOpacity blendMode clipping maskOff layerColor` (la
 Read: `kind` ('group' 'picture' 'text' 'shape' 'fill' 'smart object' 'adjustment') `path parent layers shown` (it and its groups) `left top right bottom width height` (0 by 0: nothing painted) `text fonts` (their names) `fontSize color colors effects adjustment hasMask embedded` ({name, data}); null when it has none, `color` also when there are several `colors`
 `move({left | right | centerX | byX, top | bottom | centerY | byY})`
 `resize({width | height | fontSize})` one of them; keeps shape and center; words stay words
-`put('above' | 'below' | 'inside', other)` `put('top' | 'bottom')` order · `copy()` right above, without what is clipped to it; `copy(otherDoc)` · `remove()`
+`put('above' | 'below' | 'inside', other)` `put('top' | 'bottom')` order; what is clipped to it comes along · `copy()` right above, without what is clipped to it; `copy(otherDoc)` · `remove()`
 `copyFor(other, {as: first})` → a copy that lies to `other` as this one to `first`
 `picture()` stored pixels · `setPicture(picture)` · `draw()` as it shows alone, also a group
 `maskPicture()` · `setMask(picture)` light shows, dark or clear hides; null for none

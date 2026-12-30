@@ -9,10 +9,10 @@ export interface WordStyle { readonly font: string; /** In pixels on the canvas.
 export interface Styled { readonly text: string; /** For each letter the number of its style. */ readonly of: readonly number[] }
 export interface Wording {
   readonly styles: readonly WordStyle[]; readonly old: Styled; readonly now: Styled; readonly align: 'left' | 'center' | 'right';
-  /** Lines break by themselves at this width. */ readonly boxWidth: number | null;
+  /** Lines break by themselves at this width, and Photoshop shows only those that stand over the lower edge of the box, a place on the canvas. */ readonly boxWidth: number | null; readonly boxBottom?: number;
   /** Where the new words may stand. Without it they take the room they need. */ readonly room?: Box; readonly mostLines?: number;
 }
-export interface Drawn { readonly picture: Picture; /** The size of the letters, as a share of what it was. */ readonly scale: number; /** The words, with the breaks that were put in. */ readonly text: string }
+export interface Drawn { readonly picture: Picture; /** The size of the letters, as a share of what it was. */ readonly scale: number; /** The words, with the breaks that were put in. */ readonly text: string; /** What the fonts have no letters for: another font drew it. */ readonly lacking: readonly { readonly font: string; readonly letters: string }[] }
 
 const WEIGHTS: Readonly<Record<string, number>> = { thin: 100, hairline: 100, extralight: 200, ultralight: 200, light: 300, regular: 400, roman: 400, book: 400, normal: 400, medium: 500, semibold: 600, demibold: 600, demi: 600, bold: 700, extrabold: 800, ultrabold: 800, heavy: 800, black: 900 };
 /** 'TimesNewRomanPS-BoldItalicMT' → Times New Roman, 700, slanted. Null for cuts that a family and a weight do not name. */
@@ -137,6 +137,15 @@ function broken({ of, text }: Styled, wide: (one: Styled) => number): Styled | n
   return best;
 }
 
+/** A picture with colors of its own. Signs like © and ✓ are letters. */
+const EMOJI = /\p{Regional_Indicator}{2}|\p{Emoji_Presentation}|\p{Emoji}\ufe0f\u20e3?/u;
+/** Letters of the words that their own font does not have, for each font. */
+function lackingIn(folder: Pick<KitFolder, 'lacking'>, styles: readonly WordStyle[], { of, text }: Styled): Drawn['lacking'] {
+  const said = new Map<string, string>();
+  for (let at = 0; at < text.length; at += 1) { const { font, isCaps } = styles[of[at]!]!; said.set(font, (said.get(font) ?? '') + (isCaps ? text[at]!.toUpperCase() : text[at]!)); }
+  return [...said].flatMap(([name, own]) => { const font = familyOf(name)?.family, letters = font && folder.lacking?.(own, font); return font && letters ? [{ font, letters }] : []; });
+}
+
 /** `likeness`, or 0 for two of clearly different sizes. */
 const likeTo = (made: Picture, shown: Picture): number => {
   const slack = 2 + Math.max(made.height, shown.height) * 0.05;
@@ -146,7 +155,7 @@ const likeTo = (made: Picture, shown: Picture): number => {
 /** The smallest share of its size that a line of words may shrink to; below 0.86 two lines are better, where they may be. */
 export const SMALLEST = 0.6;
 
-export function wordsDrawnAnew(folder: Pick<KitFolder, 'letters' | 'advance'>, stored: Picture, { align, boxWidth, mostLines = 2, now, old, room, styles }: Wording): Drawn | { readonly why: string } {
+export function wordsDrawnAnew(folder: Pick<KitFolder, 'letters' | 'advance' | 'lacking'>, stored: Picture, { align, boxBottom = Infinity, boxWidth, mostLines = 2, now, old, room, styles }: Wording): Drawn | { readonly why: string } {
   const was = inkBox(stored), tries = [false, true].map((unkerned) => { const own = new Setter(folder, styles, align, boxWidth, unkerned), made = own.draw(own.lines(old, 1), 1); return { setter: own, before: made, like: made && was ? likeTo(made, cut(stored, was)) : 0 }; });
   // Files made elsewhere set pairs of letters without the font's own distances: the way that looks like the file is taken.
   const { before, like, setter } = tries[1]!.like > tries[0]!.like ? tries[1]! : tries[0]!;
@@ -154,9 +163,15 @@ export function wordsDrawnAnew(folder: Pick<KitFolder, 'letters' | 'advance'>, s
   if (!before || !was) return { why: 'the file holds no picture of its old words' };
   const biggest = Math.max(...styles.map(({ size }) => size));
   if (like < (biggest < 32 ? 0.62 : biggest < 48 ? 0.7 : 0.75)) return { why: `this Mac draws its old words in ${styles[0]!.font} unlike the file shows them` };
+  const emoji = EMOJI.exec(now.text);
+  if (emoji) return { why: `“${emoji[0]}” in its words is a picture in colors of its own, which cannot be drawn here` };
   // The point all lines are set from, on the canvas.
   const x = was.left - before.left, y = was.top - before.top, wide = (one: Styled): number => Math.max(...setter.lines(one, 1).map(({ width }) => width));
   let scale = 1, said = now, picture = setter.draw(setter.lines(now, 1), 1);
+  // A box that is smaller than its old words says nothing of the room for new ones.
+  const deepest = Math.max(boxBottom - y + 1, setter.lines(old, 1).at(-1)!.down), widest = boxWidth === null ? Infinity : Math.max(boxWidth, wide(old)) + 2;
+  const fitsBox = (by: number): boolean => { const lines = setter.lines(now, by); return lines.at(-1)!.down <= deepest && lines.every(({ width }) => width <= widest); };
+  if (boxWidth !== null && !room && !fitsBox(1)) return { why: 'its new words do not fit into its text box, where Photoshop would cut them off' };
   if (picture && room) {
     const roomWide = align === 'left' ? room.right - x : align === 'right' ? x - room.left : 2 * Math.min(room.right - x, x - room.left), roomHigh = room.bottom - room.top;
     if (boxWidth === null) {
@@ -164,12 +179,12 @@ export function wordsDrawnAnew(folder: Pick<KitFolder, 'letters' | 'advance'>, s
       const twoHigh = two && setter.draw(setter.lines(two, 1), 1)?.height, byTwo = two && twoHigh ? fitsBy(two, twoHigh) : 0;
       scale = one;
       if (two && byTwo > one * 1.25) { scale = byTwo; said = two; }
-    } else for (; scale > SMALLEST && (picture === null || picture.height > roomHigh || picture.width > boxWidth + 2); scale -= 0.04) picture = setter.draw(setter.lines(now, scale - 0.04), scale - 0.04);
+    } else for (; scale > SMALLEST && (picture === null || picture.height > roomHigh || !fitsBox(scale)); scale -= 0.04) picture = setter.draw(setter.lines(now, scale - 0.04), scale - 0.04);
     if (scale < SMALLEST) return { why: `“${now.text}” is too long for its place, even at ${Math.round(SMALLEST * 100).toString()} % of the size` };
     // Bounds of letters are a little wider than their steps: a hair smaller is on the safe side.
     if (scale < 1) scale = Math.floor(scale * 0.99 * 1000) / 1000;
     picture = setter.draw(setter.lines(said, scale), scale);
   }
   if (setter.missing) return { why: `its font ${setter.missing} is not on this Mac` };
-  return picture ? { picture: { ...picture, left: picture.left + x, top: picture.top + y }, scale, text: said.text } : { why: 'there is nothing to draw in its new words' };
+  return picture ? { picture: { ...picture, left: picture.left + x, top: picture.top + y }, scale, text: said.text, lacking: lackingIn(folder, styles, now) } : { why: 'there is nothing to draw in its new words' };
 }

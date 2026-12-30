@@ -80,7 +80,7 @@ const ask = (what: Record<string, unknown>, own?: Uint8Array): Promise<Given> =>
 /** Without a question: a program that makes many files out of one reads none on its way. */
 const leave = (): Promise<void> => {
   const left = asking.then(() => new Promise<void>((resolve) => { if (!answers) { resolve(); return; } whenSent = resolve; sendNext(); }));
-  asking = left;
+  asking = left.catch(() => undefined);
   return left;
 };
 
@@ -122,6 +122,25 @@ function advance(text: string, how: Lettering): number | null {
   at.letterSpacing = `${String(how.spacing ?? 0)}px`;
   if (how.unkerned) at.fontKerning = 'none';
   return at.measureText(text).width;
+}
+
+const isLacking = new Map<string, boolean>();
+/** Letters the font does not have: they change with the font that is named after it. */
+function lacking(text: string, font: string): string {
+  const plain = plainName(font), at = new Sheet(1, 1).getContext('2d')!;
+  if (!isOnThisMac(plain)) return '';
+  const shape = (family: string, letter: string): string => { at.font = `100px ${family}`; const { actualBoundingBoxAscent: up, actualBoundingBoxDescent: down, actualBoundingBoxLeft: left, actualBoundingBoxRight: right, width } = at.measureText(letter); return [width, up, down, left, right].join(); };
+  let out = '', isLast = false;
+  for (const letter of text) {
+    // Spaces, marks over a letter and joiners go with the letter before them.
+    if (!/^[\s\p{M}\p{C}]$/u.test(letter)) {
+      const key = `${plain}\n${letter}`;
+      isLast = isLacking.get(key) ?? new Set(['serif', 'monospace', '"Arial Unicode MS"'].map(other => shape(`"${plain}", ${other}`, letter))).size > 1;
+      isLacking.set(key, isLast);
+    }
+    if (isLast) out += letter;
+  }
+  return out.trim();
 }
 
 /** Words set by the browser, black on nothing and then colored, so that soft edges keep their color. Null when the font is not on this Mac. */
@@ -169,7 +188,7 @@ function holdStill({ now, seed }: { readonly now: number; readonly seed: number 
 function openFolder({ files, open }: ProgramBoxFolder, printed: string[], hasTools: boolean): KitFolder {
   let left = PROGRAM_BOX_LIMITS.printedLength - CUT_SHORT.length - 1, isCut = false;
   return {
-    names: files, open, results: outgoing, letters, advance, ...(hasTools ? { ask: askTool } : {}),
+    names: files, open, results: outgoing, letters, advance, lacking, ...(hasTools ? { ask: askTool } : {}),
     read: async (name) => {
       const { header, payload } = await ask({ file: name });
       if (header.unread === true) return null;
@@ -199,13 +218,21 @@ function closeInnerWall(): void {
   Object.defineProperty(globalThis, 'console', { value: quiet });
 }
 
+/** Mistakes in what a program did not wait for. */
+const unheard = new Map<Promise<unknown>, unknown>();
+self.addEventListener('unhandledrejection', (event) => { event.preventDefault(); if (event.reason instanceof LastOne) event.reason.told(); else unheard.set(event.promise, event.reason); });
+self.addEventListener('rejectionhandled', (event) => { unheard.delete(event.promise); });
+/** The browser tells of such mistakes a while later, in the order they were made: when it tells of this one, it has told of all before it. */
+class LastOne { constructor(readonly told: () => void) {} }
+const allTold = (): Promise<void> => new Promise((resolve) => { void Promise.reject(new LastOne(resolve)); });
+
 async function start(header: Record<string, unknown>): Promise<void> {
   const printed: string[] = [];
   try {
     outgoing = [];
     const still = header.still as { readonly now: number; readonly seed: number } | undefined;
     if (still) holdStill(still);
-    const { names, said } = makeCommands(openFolder(header.folder as ProgramBoxFolder, printed, still !== undefined));
+    const { names, said, unfinished } = makeCommands(openFolder(header.folder as ProgramBoxFolder, printed, still !== undefined));
     if (PROGRAM_BOX_INNER_WALL) closeInnerWall();
     else Object.assign(globalThis, { post: (word: string) => (names.answer as (what: unknown) => void)({ say: word }), sendResult: (result: KitResult) => outgoing.push(result) });
     // As globals, the commands give way to a program's own names: as parameters, `const row = …` would not even start.
@@ -213,6 +240,9 @@ async function start(header: Record<string, unknown>): Promise<void> {
     for (const [name, value] of Object.entries(commands)) Object.defineProperty(globalThis, name, { value, writable: false, configurable: false });
     // The engine reads the text as the body of one function, so a program cannot close the function around it.
     await new makeFunction('console', `"use strict";${String(header.program)}\n`)(printer);
+    // Commands nobody waited for go on to their end, with all a program does after them, and what fails there is the program's mistake.
+    for (let last: unknown = null; last !== asking || unfinished.atWork.size > 0;) { last = asking; await Promise.allSettled([last, ...unfinished.atWork]); await allTold(); }
+    for (const error of [...unheard.values(), ...[unfinished.mistake() ?? []].flat().map((one) => one.error)]) throw error;
     // Questions nobody waited for still get their answer before the results go; later ones are refused.
     answers = false;
     await asking;

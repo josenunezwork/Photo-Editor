@@ -24,10 +24,24 @@ function backTo({ curves, toLinearSrgb: m }: ParsedIccProfile): (rgb: readonly n
   return ([red, green, blue]) => { const r = linear[red!]!, l = linear[green!]!, u = linear[blue!]!; return levels.map((table, at) => table[Math.round(Math.sqrt(Math.min(1, Math.max(0, back[at * 3]! * r + back[at * 3 + 1]! * l + back[at * 3 + 2]! * u))) * STEPS)]!); };
 }
 
+const profileOf = (resources: readonly Resource[]): Uint8Array | undefined => resources.find(({ id }) => id === 1039)?.data;
+/** The numbers of both files mean the same colors. */
+export function haveSameNumbers(one: readonly Resource[], other: readonly Resource[]): boolean {
+  const a = profileOf(one), b = profileOf(other);
+  return (colorsOf(one) === SAME && colorsOf(other) === SAME) || (a !== undefined && a.length === b?.length && a.every((byte, at) => byte === b[at]));
+}
+/** Every red, green and blue in the settings of effects, in their gradients, too, through `change`. */
+export function withEffectColors<T>(value: T, change: (color: string) => string): T {
+  if (Array.isArray(value)) return value.map((one: unknown) => withEffectColors(one, change)) as T;
+  if (typeof value !== 'object' || value === null || ArrayBuffer.isView(value)) return value;
+  if ('r' in value && 'g' in value && 'b' in value) { const [r, g, b] = readColor(change(colorText([value.r, value.g, value.b] as number[]))); return { ...value, r, g, b }; }
+  return Object.fromEntries(Object.entries(value).map(([key, own]) => [key, withEffectColors(own as unknown, change)])) as T;
+}
+
 const known = new WeakMap<Uint8Array, FileColors | null>();
 /** Null: it has colors of its own that cannot be read here, and its numbers are taken as they are. */
 export function colorsOf(resources: readonly Resource[]): FileColors | null {
-  const profile = resources.find(({ id }) => id === 1039)?.data;
+  const profile = profileOf(resources);
   if (!profile) return SAME;
   const before = known.get(profile);
   if (before !== undefined) return before;

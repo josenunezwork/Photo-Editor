@@ -22,6 +22,8 @@ export interface KitFolder {
   letters(text: string, how: Lettering): Picture | null;
   /** How far words reach until the next letter would begin, in pixels; null when this font is not on the Mac. */
   advance?(text: string, how: Lettering): number | null;
+  /** Those of these letters that the font does not have; the browser takes them from another one without a word. */
+  lacking?(text: string, font: string): string;
   print(line: string): void;
   /** What is finished leaves the box, so that there is room again. */
   makeRoom?(): Promise<void>;
@@ -75,6 +77,11 @@ export function giveResult(folder: KitFolder, given: KitResult, endings: RegExp,
     if (findName(folder.results.flatMap((one) => (one.kind === 'layer' ? [] : [one.name])), name)) throw new Error(`This program has made “${name}” before. Give each file a name of its own.`);
   }
   const held = folder.results.reduce((sum, { bytes }) => sum + bytes.byteLength, result.bytes.byteLength);
-  if (held > PROGRAM_BOX_LIMITS.resultBytes) throw new Error(`Results that wait in the box may hold 2 GB together, and a picture counts as it lies in memory, four bytes a pixel: there is room for ${folder.results.filter(({ bytes }) => bytes.length > 0).length.toString()} like these at once. What is finished is kept: make only the rest. In a loop, \`await fileFacts(files[0])\` after each result, or reading a file, lets the finished ones out.`);
+  if (held > PROGRAM_BOX_LIMITS.resultBytes) throw new Error(`Results that wait in the box may hold 2 GB together, and a picture counts as it lies in memory, four bytes a pixel: there was room for the first ${folder.results.filter(({ bytes }) => bytes.length > 0).length.toString()} at once. In a loop write \`await savePicture(…)\` and \`await doc.saveCopy(…)\`: waiting lets each finished one out of the box.`);
   folder.results.push(result);
+}
+/** What a saving command gives back can be waited for, and nobody has to: whoever waits lets what is finished out of the box, so that a loop over one open file never fills it. */
+export function waitable<T extends object | undefined>(folder: KitFolder, value: T): T & object {
+  const wait = (done: (value: T) => unknown, failed: (error: unknown) => unknown): Promise<unknown> => (folder.makeRoom?.() ?? Promise.resolve()).then(() => done(value), failed);
+  return Object.defineProperty({ ...value } as T & object, 'then', { enumerable: false, value: wait });
 }

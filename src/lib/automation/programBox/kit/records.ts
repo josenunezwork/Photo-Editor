@@ -246,15 +246,18 @@ export function withWords(record: LayerRecord, text: string): { record: LayerRec
   return { record: withEngine(record, found, now.replace(/\r$/u, '')), losesStyle: [...hadShown].some((run) => !shown.has(run)) };
 }
 
-/** Fill colors of the words, one per style: of every style, or only of those that have the color `from`. */
-export function withTextColor(record: LayerRecord, color: string, from: string | null): LayerRecord {
+/** Fill colors of the words, one per style, through `change`. */
+export function withTextColors(record: LayerRecord, change: (color: string) => string): LayerRecord {
   interface Run { StyleSheet?: { StyleSheetData?: { FillColor?: { Values?: number[] } } } }
   const found = textBlock(record), colorOf = (run: Run): string => colorText((run.StyleSheet?.StyleSheetData?.FillColor?.Values ?? [1, 0, 0, 0]).slice(1).map((value) => value * 255));
-  found.engine.EngineDict.StyleRun.RunArray = (found.engine.EngineDict.StyleRun.RunArray as Run[]).map((run) => (from !== null && colorOf(run) !== from ? run : {
-    ...run, StyleSheet: { ...run.StyleSheet, StyleSheetData: { ...run.StyleSheet?.StyleSheetData, FillColor: { Type: 1, Values: [1, ...readColor(color).map((value) => value / 255)] } } },
-  }));
+  found.engine.EngineDict.StyleRun.RunArray = (found.engine.EngineDict.StyleRun.RunArray as Run[]).map((run) => {
+    const was = colorOf(run), color = change(was);
+    return color === was ? run : { ...run, StyleSheet: { ...run.StyleSheet, StyleSheetData: { ...run.StyleSheet?.StyleSheetData, FillColor: { Type: 1, Values: [1, ...readColor(color).map((value) => value / 255)] } } } };
+  });
   return withEngine(record, found);
 }
+/** Of every style, or only of those that have the color `from`. */
+export const withTextColor = (record: LayerRecord, color: string, from: string | null): LayerRecord => withTextColors(record, (own) => (from === null || own === from ? color : own));
 /** Another size of the letters: of every style its share, and its lines with it. `sizes`: what each style has now. */
 export function withLetterSize(record: LayerRecord, by: number, sizes: readonly { fontSize: number; leading: number | null }[]): LayerRecord {
   interface Run { StyleSheet?: { StyleSheetData?: Record<string, unknown> } }
@@ -296,21 +299,25 @@ export function onlyColor(picture: Picture): string | null {
   for (let at = 0; at < data.length; at += 4) if (data[at + 3]! > 32 && [0, 1, 2].some((channel) => Math.abs(data[at + channel]! - data[first + channel]!) > 3 + 160 / data[at + 3]!)) return null;
   return colorText([data[first]!, data[first + 1]!, data[first + 2]!]);
 }
-/** Exactly two flat colors with soft edges between them, one of them `from`: that one gets the new color. False, and nothing is changed, when the picture is anything else. */
-export function oneOfTwo({ data }: Picture, from: string, to: string): boolean {
+/** Exactly two flat colors with soft edges between them, one of them `from`: that one gets the new color. False, and nothing is changed, when the picture is anything else, also when an even area has a color between the two. */
+export function oneOfTwo({ data, width }: Picture, from: string, to: string): boolean {
   const a = readColor(from), c = readColor(to), far = (at: number, one: readonly number[]): number => Math.max(...[0, 1, 2].map((channel) => Math.abs(data[at + channel]! - one[channel]!))), counts = new Map<number, number>();
   for (let at = 0; at < data.length; at += 4) if (data[at + 3]! > 250 && far(at, a) > 6) { const own = data[at]! << 16 | data[at + 1]! << 8 | data[at + 2]!; counts.set(own, (counts.get(own) ?? 0) + 1); }
   const [other] = [...counts].sort((x, y) => y[1] - x[1])[0] ?? [];
   if (other === undefined) return false;
-  const b = [other >>> 16, other >>> 8 & 255, other & 255], way = [0, 1, 2].map((channel) => b[channel]! - a[channel]!), long = way.reduce((sum, one) => sum + one * one, 0), next = new Uint8ClampedArray(data);
+  const b = [other >>> 16, other >>> 8 & 255, other & 255], way = [0, 1, 2].map((channel) => b[channel]! - a[channel]!), long = way.reduce((sum, one) => sum + one * one, 0), next = new Uint8ClampedArray(data), between = new Float32Array(data.length / 4);
   let isThere = false;
   for (let at = 0; at < data.length; at += 4) {
     if (data[at + 3]! < 9) continue;
     const share = Math.min(1, Math.max(0, way.reduce((sum, one, channel) => sum + one * (data[at + channel]! - a[channel]!), 0) / long));
     if (far(at, a.map((one, channel) => one + way[channel]! * share)) > 4 + 160 / data[at + 3]!) return false;
     if (share < 0.02) isThere = true;
+    else if (share < 0.98) between[at / 4] = share;
     for (let channel = 0; channel < 3; channel += 1) next[at + channel] = c[channel]! * (1 - share) + b[channel]! * share;
   }
+  // Three by three pixels of one tone in between: no edge is so wide and so even.
+  const isArea = (at: number): boolean => [0, 1, 2, width, width + 1, width + 2, width * 2, width * 2 + 1, width * 2 + 2].every((step) => between[at + step]! > 0 && Math.abs(between[at + step]! - between[at]!) < 0.02);
+  for (let at = 0; at + width * 2 + 2 < between.length; at += 1) if (between[at]! > 0 && at % width < width - 2 && isArea(at)) return false;
   if (isThere) data.set(next);
   return isThere;
 }
