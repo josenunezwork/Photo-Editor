@@ -3,7 +3,8 @@ import { expect, it } from 'vitest';
 import type { Pixels } from '@/lib/automation/askChain/types';
 import type { Doubt } from '@/lib/automation/askLook/look';
 
-import { endInWords, isEmptied, isUntouched, withoutHeld, type Judged } from './neverOut';
+import { isEmptied } from './emptied';
+import { endInWords, isUntouched, withoutHeld, type Judged } from './neverOut';
 import { newMemory, type Step } from './passes';
 
 const plain = (paint: (x: number) => readonly number[]): Pixels => { const data = new Uint8ClampedArray(100 * 100 * 4); for (let p = 0; p < 10000; p += 1) data.set([...paint(p % 100), 255], p * 4); return { width: 100, height: 100, data }; };
@@ -21,6 +22,8 @@ it('never hands out an empty picture, or one that a look calls blank, and says s
 it('never hands out the photo as it was with words that something was done, but lets one stand that was right already', () => {
   const saved = plain((x) => (x > 20 && x < 80 ? [x * 2 + 3, 42, 90] : [240, 240, 240])), left = end(['a.png'], [{ place: null, why: 'The writing is still on the mug.', isMissed: true } as Doubt]), untouched = new Set(['a.png']);
   expect([isUntouched(saved, [photo]), isUntouched(white, [photo])]).toEqual([true, false]);
+  // Warmer by a little everywhere: no pixel is far from what it was, and yet something was done.
+  expect(isUntouched({ ...photo, data: photo.data.map((one, n) => (n % 4 === 0 ? one + 9 : n % 4 === 2 ? one - 9 : one)) }, [photo])).toBe(false);
   expect(withoutHeld(left, judged({ looks: left.looks, untouched })).outcome.answer?.say).toMatch(/^It was not done, and your photo is as it was: the writing/u);
   expect(withoutHeld(end(['a.png']), judged({ untouched })).outcome.results.length).toBe(1);
 });
@@ -53,4 +56,11 @@ it('holds back a mended mask on a new ground while a look still faults its edge,
   // In the photo itself only a part that kept its old color holds it back.
   const half = end(['a.png'], [{ place: null, why: 'The left end stayed beige.', isMissed: true } as Doubt]);
   expect(withoutHeld(half, judged({ ...over, program: 'recolor(photo, mask.cut("tube"), "#fff")', looks: half.looks })).outcome.answer?.did).toBe('refuse');
+});
+
+it('holds no picture back for a cut that failed in another photo of the set', () => {
+  const memory = newMemory(); memory.steps.set('k', cut);
+  const doubt = [{ place: null, why: 'A bit is bitten off.', isMissed: true } as Doubt], program = "newFile({width: 9, height: 9}); traced(photo, 'the green tube', [[1, 1]])", files = ['a.jpg', 'b.jpg'];
+  const held = (name: string): number => { const one = end([name], doubt); return withoutHeld(one, judged({ program, memory, looks: one.looks, files })).outcome.results.length; };
+  expect([held('a-white.png'), held('b-white.png')]).toEqual([0, 1]);
 });

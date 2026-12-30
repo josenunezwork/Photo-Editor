@@ -11,8 +11,8 @@ export interface AskSentenceFacts {
   readonly isPicked: boolean;
   /** The panel works on something, or a draft, a set or a picture of its own waits for an answer. */
   readonly isFollowUp: boolean;
-  /** The person painted a mark in the panel, or added an image there. */
-  readonly hasMarkOrImage: boolean;
+  /** The person painted a mark in the panel. */
+  readonly hasMark: boolean;
   /** The panel does the whole sentence on this Mac at once, and nothing of it is left over (`isOneSimpleChange`): nothing is sent, nothing is paid. */
   readonly isServedHere: boolean;
   /** The words name the image engine, a layer, a selection, an earlier edit or a command of the app, or ask, report or order something that is no change of the photo. */
@@ -27,5 +27,5 @@ export function whichAsk(facts: AskSentenceFacts): WhichAsk {
   if (!facts.isOn || !facts.hasPhoto || facts.isFollowUp) return 'earlier';
   // Two results on one photo would each hide the other.
   if (facts.isBarBusy) return 'wait';
-  return facts.wantsEarlier || facts.isPicked || facts.hasMarkOrImage || facts.isServedHere || facts.namesItsOwnWay ? 'earlier' : 'new';
+  return facts.wantsEarlier || facts.isPicked || facts.hasMark || facts.isServedHere || facts.namesItsOwnWay ? 'earlier' : 'new';
 }

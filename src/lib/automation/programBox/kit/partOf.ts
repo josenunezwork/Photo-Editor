@@ -1,0 +1,153 @@
+/** A part of a photo by its color: the stripes, the letters, the orange of a scarf; with a soft edge, as a thing that was cut out. */
+import { besideOf } from './beside';
+import { samplesOf, tonesIn } from './colorsIn';
+import { checkedPicture, colorText, cut, readColor, type Box, type Picture } from './pictures';
+import type { Named } from './setting';
+import { apart, MIXED, toSame, type Tone } from './tones';
+
+/** What partOf gave: only a color on a thing, so it throws no light on what is around it. */
+export interface Part extends Named { readonly isPart: true; readonly foot: number }
+export const isPart = (picture: Picture): boolean => (picture as Partial<Part>).isPart === true;
+
+/** A pixel belongs to the nearer color; between FROM and FROM + OVER it is shared. Further off than FAR it is neither. */
+const FROM = 0.42, OVER = 0.2, FAR = [26, 44] as const;
+/** An edge is as wide as this part of the longer side, 2 pixels at least. */
+const EDGE = 700;
+/** The color a writer reads off a small picture may lie so far from the real one. */
+const SAID = 60, NEAR = 40, LEAST = 20, LARGER = 4, AS_NEAR = 1.75, NEAR_HUE = 0.4;
+/** A box is read off a small picture and seldom fits. The part is followed out of it, so far as this part of its longer side; and what is larger outside than in the box is no part but a ground. */
+const FOLLOWS = 1, SOFT = 2, /** From pixel to pixel its light changes no more than this; to a paler color of its own it does. */ STEP = 8;
+/** A color with a hue: its pixels keep that hue in shade and gleam. So much of its strength they have at least; so far off the hue they lie at most, and so much more the stronger or the brighter they are. */
+const HUED = 26, STRENGTH = [0.12, 0.35] as const, OFF = 10, OFF_MORE = 0.3, BURNT = 250;
+/** Another shade of the asked color, and not a paler neighbor: at least so strong. */
+const /** A color so far round from it, as blue is from purple, is another one, however near; but less of it than this share of the place is an edge or a thread, and no color of its own. */ OTHER_HUE = 0.25, SHADE_HUE = 0.32, FADES = 1.25, A_COLOR = 0.02, SHADE_OF = 0.5, /** With so much white in it a shade is a gleam, or a color of its own as pink is beside red. */ PALED = 40, GLEAMS = 0.3;
+const CALL = "partOf(photo, place, '#e2702a')";
+
+const between = (value: number, low: number, high: number): number => Math.min(1, Math.max(0, (value - low) / (high - low)));
+const lightOf = (r: number, g: number, b: number): number => r * 0.3 + g * 0.59 + b * 0.11;
+
+/** How well a pixel fits a color in shade and gleam: how sure it is that color, and how far it lies from it. */
+type Fit = (r: number, g: number, b: number) => { readonly sure: number; readonly off: number; /** The same without the white in it, which is no sign against it on a thing that gleams. */ readonly side: number; /** Its strength against the color itself, and the white in it. */ readonly strength: number; readonly white: number };
+function fitOf(own: Tone): Fit {
+  const u = own[0] - own[1], v = own[2] - own[1], long = u * u + v * v, strong = Math.sqrt(long), light = lightOf(...own);
+  if (Math.max(...own) - Math.min(...own) < HUED) return (r, g, b) => { const off = toSame([r, g, b], own); return { off, side: off, sure: 1 - between(off, ...FAR), strength: 1, white: 0 }; };
+  return (r, g, b) => {
+    const x = r - g, y = b - g, strength = (x * u + y * v) / long, side = Math.hypot(x - strength * u, y - strength * v), white = Math.max(0, lightOf(r, g, b) - strength * light);
+    const most = (OFF + OFF_MORE * Math.max(0, strength) * strong) * (Math.max(r, g, b) >= BURNT ? 2 : 1);
+    return { strength, white, side, off: Math.hypot(side, white * 0.3), sure: (1 - between(side / most, 1, 2)) * between(strength, ...STRENGTH) };
+  };
+}
+
+/** How many pixels lie at a color, halfway to another one, and at that. */
+function stepsTo(some: readonly Tone[], own: Tone, tone: Tone): readonly [number, number, number] {
+  const way = tone.map((value, c) => value - own[c]!), long = way.reduce((sum, value) => sum + value * value, 0) || 1, steps: [number, number, number] = [0, 0, 0];
+  for (const one of some) { const at = one.reduce((sum, value, c) => sum + (value - own[c]!) * way[c]!, 0) / long, step = Math.round(at * 2); if (step in steps && Math.abs(at * 2 - step) < 0.35) steps[step]! += 1; }
+  return steps;
+}
+/** Gleam pales a color little by little, so all steps between are there; a pattern in two colors has next to none of them. */
+const runsInto = ([here, between, there]: readonly number[]): boolean => between! > Math.min(here!, there!) * GLEAMS;
+/** The shade of a fur or a fold only fades out that way; a color of its own is there more often than what lies between. */
+const fadesOut = ([, between, there]: readonly number[]): boolean => between! > there! * FADES;
+
+/** A few dark threads of an orange fur can lie nearer to the color that was read off it than the fur itself does: a far larger share of the same hue is what is meant. */
+function meantOf(found: readonly { readonly tone: Tone; readonly share: number }[], nearest: Tone, said: Tone): Tone {
+  const fit = fitOf(nearest), strong = Math.hypot(nearest[0] - nearest[1], nearest[2] - nearest[1]), least = LARGER * (found.find(({ tone }) => tone === nearest)?.share ?? 1);
+  return found.find(({ share, tone }) => { const { side, strength, sure, white } = fit(...tone); return share > least && apart(tone, said) < Math.min(NEAR, apart(nearest, said) * AS_NEAR) && sure >= 0.5 && white <= PALED && side <= strength * strong * NEAR_HUE; })?.tone ?? nearest;
+}
+
+/** What of the part lies in the box, and what goes on from there, from pixel to pixel. Null when it goes on and on. */
+function followed(shares: Float32Array, toneAt: (p: number) => Tone, isOwn: (one: Tone) => boolean, { height, left, top, width }: Picture, box: Box, photo: Picture): Uint8Array | null {
+  const is = new Uint8Array(shares.length), isReached = new Uint8Array(shares.length), all: number[] = [];
+  let edge: number[] = [], inside = 0;
+  for (let y = Math.max(0, box.top - top); y < Math.min(height, box.bottom - top); y += 1) for (let x = Math.max(0, box.left - left); x < Math.min(width, box.right - left); x += 1) {
+    const p = y * width + x;
+    is[p] = 1;
+    if (shares[p]! > 0.5) { inside += 1; if (isOwn(toneAt(p))) { isReached[p] = 1; edge.push(p); } }
+  }
+  while (edge.length) {
+    const next: number[] = [];
+    for (const p of edge) {
+      const x = p % width, y = (p - x) / width;
+      for (const [u, v] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]] as const) {
+        if (u < 0 || v < 0 || u >= width || v >= height) { if (u + left >= photo.left && v + top >= photo.top && u + left < photo.left + photo.width && v + top < photo.top + photo.height) return null; continue; }
+        const q = v * width + u;
+        if (isReached[q] || shares[q]! <= 0.5 || (apart(toneAt(q), toneAt(p)) >= STEP && !isOwn(toneAt(q)))) continue;
+        isReached[q] = 1; next.push(q);
+        if (!is[q]) { is[q] = 1; all.push(q); }
+      }
+    }
+    if (all.length > inside) return null;
+    edge = next;
+  }
+  // The soft edge of what was followed.
+  let rim = all;
+  for (let step = 0; step < SOFT; step += 1) { const next: number[] = []; for (const p of rim) { const x = p % width; for (const q of [x > 0 ? p - 1 : -1, x < width - 1 ? p + 1 : -1, p - width, p + width]) if (q >= 0 && q < is.length && !is[q]) { is[q] = 1; next.push(q); } } rim = next; }
+  return is;
+}
+
+export function partOf(photo: Picture, place: Box | Picture | null, color: string): Part {
+  const of = checkedPicture(photo), isThing = place !== null && 'data' in place, box = place && !isThing ? cut(of, place) : null, reach = box ? Math.ceil(Math.max(box.width, box.height) * FOLLOWS) : 0,
+    from = isThing ? checkedPicture(place) : box ? cut(of, { left: box.left - reach, top: box.top - reach, right: box.left + box.width + reach, bottom: box.top + box.height + reach }) : of, said = readColor(color) as Tone, { data, height, width } = from;
+  const some = samplesOf(box ?? from), found = tonesIn(some), tones = found.map(({ tone }) => tone);
+  if (!tones.length) throw new Error(`${CALL}: nothing is painted there.`);
+  const notThere = (): Error => new Error(`${CALL}: nothing there has the color '${color}'. The colors there are ${tones.map((tone) => `'${colorText(tone)}'`).join(', ')}: take one of these, or another place.`);
+  // The color was read off a small picture: the pixels near it say what it really is.
+  const nearestTo = (one: Tone): Tone => tones.reduce((best, tone) => (apart(tone, one) < apart(best, one) ? tone : best)), nearest = meantOf(found, nearestTo(said), said);
+  // Black writing on brass is as dark as the brass in its shade, but it is gray.
+  const isGray = (one: Tone): boolean => Math.max(...one) - Math.min(...one) < HUED, isOwnGray = isGray(said) && !isGray(nearest), near = some.filter((one) => apart(one, said) < NEAR && nearestTo(one) === nearest && (!isOwnGray || isGray(one)));
+  if (near.length < LEAST && (isOwnGray ? apart(nearest, said) > NEAR / 2 : apart(nearest, said) > SAID && toSame(nearest, said) > SAID / 2)) throw notThere();
+  const own = near.length < LEAST ? nearest : ([0, 1, 2].map((c) => near.map((one) => one[c]!).sort((a, b) => a - b)[near.length >> 1]!) as unknown as Tone), fit = fitOf(own);
+  const fits = (one: Tone): boolean => fit(...one).sure >= 0.5;
+  const strong = Math.max(...own) - Math.min(...own) < HUED ? Infinity : Math.hypot(own[0] - own[1], own[2] - own[1]);
+  let gleams = false;
+  const others = found.filter(({ share, tone }) => {
+    const { off, side, strength, white } = fit(...tone);
+    if (!fits(tone)) return true;
+    const steps = stepsTo(some.filter(fits), own, tone);
+    if (share >= A_COLOR && side > strength * strong * (fadesOut(steps) ? SHADE_HUE : OTHER_HUE)) return true;
+    if (strength >= SHADE_OF && white <= PALED && off <= FAR[1] * 1.5) return false;
+    const isGleam = runsInto(steps);
+    gleams ||= isGleam;
+    return !isGleam;
+  }).map(({ tone }) => tone);
+  // First what is plainly of that color; then the pixels beside it, which at an edge hold some of both.
+  const shares = new Float32Array(width * height), isSure = new Uint8Array(width * height), pixels = new Uint8ClampedArray(data.length);
+  for (let p = 0; p < shares.length; p += 1) {
+    if (data[p * 4 + 3]! === 0) continue;
+    const r = data[p * 4]!, g = data[p * 4 + 1]!, b = data[p * 4 + 2]!, { side, sure, ...told } = fit(r, g, b), off = gleams ? side : told.off;
+    if (sure === 0) continue;
+    let toOther = Infinity;
+    for (const other of others) toOther = Math.min(toOther, toSame([r, g, b], other));
+    shares[p] = others.length ? sure * between(toOther / Math.max(1e-6, off + toOther), FROM, FROM + OVER) : sure;
+    if (shares[p]! > 0.9) isSure[p] = 1;
+  }
+  const isIn = box && followed(shares, (p) => [data[p * 4]!, data[p * 4 + 1]!, data[p * 4 + 2]!], (one) => nearestTo(one) === nearest && (!isOwnGray || isGray(one)), from, { left: box.left, top: box.top, right: box.left + box.width, bottom: box.top + box.height }, of);
+  if (box && !isIn) throw new Error(`${CALL}: this color goes on far beyond the box, so the part would end in a straight line. Take a box with all of the part in it, or null for all of the photo, or, where there is cutOut, the thing it gives as the place.`);
+  const beside = others.length ? besideOf(isSure, width, height, EDGE) : null;
+  let painted = 0;
+  for (let p = 0; p < shares.length; p += 1) {
+    const at = p * 4, alpha = data[at + 3]!;
+    if (alpha === 0 || isIn?.[p] === 0) continue;
+    const one = [data[at]!, data[at + 1]!, data[at + 2]!];
+    let share = shares[p]!;
+    if (share < 0.98 && beside && beside[p]! > 0) {
+      let best = Infinity, held = 0;
+      for (const other of others) {
+        let along = 0, long = 0, off = 0;
+        for (let c = 0; c < 3; c += 1) { const way = other[c]! - own[c]!; along += (one[c]! - own[c]!) * way; long += way * way; }
+        const at01 = Math.min(1, Math.max(0, along / long));
+        for (let c = 0; c < 3; c += 1) off += (one[c]! - own[c]! - (other[c]! - own[c]!) * at01) ** 2;
+        if (off < best) { best = off; held = 1 - at01; }
+      }
+      // Its part of this color goes along as that color, not as the mixture.
+      const much = (1 - between(Math.sqrt(best), ...MIXED)) * beside[p]!;
+      if (held > share && much > 0) { const now = share + (held - share) * much; for (let c = 0; c < 3; c += 1) one[c]! += (own[c]! - one[c]!) * much * (1 - share); share = now; }
+    }
+    if (share < 0.02) continue;
+    painted += share;
+    pixels[at] = one[0]!; pixels[at + 1] = one[1]!; pixels[at + 2] = one[2]!; pixels[at + 3] = alpha * share;
+  }
+  if (painted < 4) throw notThere();
+  const part = cut({ width, height, left: from.left, top: from.top, data: pixels });
+  return { ...part, name: `the part in ${color}`, foot: part.top + part.height, isPart: true };
+}

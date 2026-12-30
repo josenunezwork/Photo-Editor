@@ -16,14 +16,14 @@ const ProgramBoxWindow = lazy(async () => ({ default: (await import('@/ui/canvas
 
 /** Ask in the Mac app (lazyPhotoControls.tsx, behind its setting). What only the older window has is one press away in it. */
 export function AskFaceWindow() {
-  const open = useProgramBoxWindow(state => state.open), wish = useProgramBoxWindow(state => state.wish), files = useProgramBoxWindow(state => state.files), page = useProjectPage(files !== null && open), [layer, setLayer] = useState<HTMLElement | null>(null);
+  const open = useProgramBoxWindow(state => state.open), wish = useProgramBoxWindow(state => state.wish), files = useProgramBoxWindow(state => state.files), added = useProgramBoxWindow(state => state.added?.file ?? null), page = useProjectPage(files !== null && open), [layer, setLayer] = useState<HTMLElement | null>(null);
   const older = useProgramBoxWindow(state => state.older), /** Never in the place of work that is there. */ isNew = useProgramBoxWindow(state => state.isNew && !state.isAlive);
   if (older) return <Suspense fallback={null}><ProgramBoxWindow /></Suspense>;
   const at = page ? layer : document.getElementById('canvas-workspace');
   // Above the page's own head, which stays in sight while the page is scrolled.
   const place = page ? createPortal(<div className="pointer-events-none absolute inset-0 z-30 [&>*]:pointer-events-auto" ref={setLayer} />, page) : null;
   if (open && isNew) return <>{place}<FirstTime at={at} wish={wish} /></>;
-  return open ? <>{place}<Opened at={at} files={files} key={[wish, ...files?.map(({ name }) => name) ?? []].join('\n')} wish={wish} /></> : null;
+  return open ? <>{place}<Opened added={added} at={at} files={files} key={[wish, ...files?.map(({ name }) => name) ?? [], ...(added ? [`${added.name} ${String(added.size)} ${String(added.lastModified)}`] : [])].join('\n')} wish={wish} /></> : null;
 }
 
 /** The page of the project whose photos the bar holds, as long as that is what is open. */
@@ -43,8 +43,8 @@ function FirstTime({ at, wish }: { readonly at: HTMLElement | null; readonly wis
 /** Turned off meanwhile: what was in the bar could be finished, and then it goes. */
 const setAlive = (isAlive: boolean): void => useProgramBoxWindow.setState(({ on, open }) => ({ isAlive, open: open && (on || isAlive) }));
 const taken = (): void => useProgramBoxWindow.setState({ begun: null });
-function Opened({ at, files, wish }: { readonly at: HTMLElement | null; readonly files: readonly File[] | null; readonly wish: string }) {
+function Opened({ added, at, files, wish }: { readonly added: File | null; readonly at: HTMLElement | null; readonly files: readonly File[] | null; readonly wish: string }) {
   usePhotoSheetPreviewHold();
   const actions = useCanvasActions(), begun = useProgramBoxWindow(state => state.begun), road = useMemo(() => (actions ? askRoads.make(actions) : null), [actions]);
-  return road ? <AskFace at={at} begun={begun} onBegun={taken} firstFiles={files} firstWish={wish} onEarlier={giveToEarlierAsk} onUnsaid={giveBackUnsaid} onAlive={setAlive} onOlder={said => useProgramBoxWindow.setState({ older: true, wish: said })} onClose={(isKept) => { const documentId = useEditorStore.getState().document?.id; useProgramBoxWindow.setState({ open: false, kept: isKept && wish !== '' && documentId ? { wish, documentId } : null }); }} road={road} /> : null;
+  return road ? <AskFace added={added} at={at} begun={begun} onBegun={taken} firstFiles={files} firstWish={wish} onEarlier={giveToEarlierAsk} onUnsaid={giveBackUnsaid} onAlive={setAlive} onOlder={said => useProgramBoxWindow.setState({ older: true, wish: said })} onClose={(isKept) => { const documentId = useEditorStore.getState().document?.id; useProgramBoxWindow.setState({ open: false, kept: isKept && wish !== '' && documentId ? { wish, documentId } : null }); }} road={road} /> : null;
 }

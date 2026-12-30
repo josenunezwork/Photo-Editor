@@ -16,10 +16,10 @@ import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 
-const fake = vi.hoisted(() => ({ can: { ask: true, paint: true, say: '' }, says: [] as string[], sent: [] as string[], eyes: null as unknown, paint: null as unknown, open: null as unknown, drafts: [] as unknown[][], turns: [] as unknown[], /** The program lays its picture as a layer, in this way. */ mixes: null as string | null, /** The cut-out model is on this Mac. */ isHere: true, /** The app's engine, and what the person chose to draw with. */ engine: 'ready', chosen: 'none', fetched: 0, cut: null as unknown }));
+const fake = vi.hoisted(() => ({ can: { ask: true, paint: true, say: '' }, says: [] as string[], sent: [] as string[], folders: [] as (readonly string[])[], eyes: null as unknown, paint: null as unknown, open: null as unknown, drafts: [] as unknown[][], turns: [] as unknown[], /** The program lays its picture as a layer, in this way. */ mixes: null as string | null, /** The cut-out model is on this Mac. */ isHere: true, /** The app's engine, and what the person chose to draw with. */ engine: 'ready', chosen: 'none', fetched: 0, cut: null as unknown }));
 vi.mock('@/ui/canvas/cutout-finder/subjectObjectFinder', () => ({ isSubjectObjectModelOnDevice: () => Promise.resolve(fake.isHere) }));
 vi.mock('@/lib/automation/program/programBoxPort', () => ({ programBoxPort: () => ({}) }));
-vi.mock('@/lib/automation/programBox/programBoxRun', () => ({ runProgramInBox: async (_port: unknown, { folder, pack, program, tools }: ProgramBoxJob) => { const ran = await runInKit(program, tools!); if (program.startsWith('await showGiven') && folder?.files.every((name) => name.endsWith('.csv'))) return { ...ran, results: [] }; return { ...ran, results: await Promise.all(ran.results.map((one) => (fake.mixes && one.kind === 'picture' ? { kind: 'layer', name: 'Clean', left: 0, top: 0, width: one.width, height: one.height, opacity: 1, blendMode: fake.mixes, bytes: one.bytes } as unknown as typeof one : one)).map((one) => pack?.(one) ?? one)) }; } }));
+vi.mock('@/lib/automation/programBox/programBoxRun', () => ({ runProgramInBox: async (_port: unknown, { folder, pack, program, tools }: ProgramBoxJob) => { if (tools) fake.folders.push(folder.files); const ran = await runInKit(program, tools!, folder.files); if (program.startsWith('await showGiven') && folder.files.every((name) => name.endsWith('.csv'))) return { ...ran, results: [] }; return { ...ran, results: await Promise.all(ran.results.map((one) => (fake.mixes && one.kind === 'picture' ? { kind: 'layer', name: 'Clean', left: 0, top: 0, width: one.width, height: one.height, opacity: 1, blendMode: fake.mixes, bytes: one.bytes } as unknown as typeof one : one)).map((one) => pack?.(one) ?? one)) }; } }));
 vi.mock('@/lib/platform/host/platformHost', async (original) => { const own = await original<{ getPlatformHost: () => object }>(); return { ...own, getPlatformHost: () => ({ ...own.getPlatformHost(), ai: {}, engine: { status: () => Promise.resolve({ ok: true, value: { state: fake.engine } }), setup: () => Promise.resolve({ ok: true, value: { pictures: { chosen: fake.chosen } } }) }, models: { status: () => Promise.resolve({ ok: true, value: { available: [] } }) } }) }; });
 vi.mock('@/lib/automation/generalImage/chainClient', () => ({ chainCan: () => Promise.resolve(fake.can), engineAsk: (one: unknown) => (fake.eyes as (one: unknown) => unknown)(one), enginePaint: (one: unknown) => (fake.paint as (one: unknown) => unknown)(one) }));
 vi.mock('@/lib/automation/program/writeProgram', async original => ({
@@ -62,7 +62,7 @@ async function begun(files: readonly File[] | null, pictures = true): Promise<st
 }
 
 beforeEach(() => {
-  Object.assign(fake, { can: { ask: true, paint: true, say: '' }, says: [HAND, HAND, HAND], sent: [], eyes: eyes(false), paint, open: photos['a.jpg'], drafts: [], turns: [], mixes: null, isHere: true, engine: 'ready', chosen: 'none', fetched: 0, cut: vi.fn(() => Promise.resolve(new Uint8Array(80 * 60))) });
+  Object.assign(fake, { can: { ask: true, paint: true, say: '' }, says: [HAND, HAND, HAND], sent: [], folders: [], eyes: eyes(false), paint, open: photos['a.jpg'], drafts: [], turns: [], mixes: null, isHere: true, engine: 'ready', chosen: 'none', fetched: 0, cut: vi.fn(() => Promise.resolve(new Uint8Array(80 * 60))) });
   resetCutoutFinderPromptForTests();
   setLacksHands(() => Promise.resolve({ offer: () => ({ words: 'offer', aboutUsd: 0, mostUsd: 0, gets: '', offer: { yes: 'Yes', no: 'No' } }), bring: () => { fake.fetched += 1; fake.isHere = true; return Promise.resolve(null); } }));
   events.length = 0;
@@ -423,4 +423,24 @@ it('shows nothing of a bad filling either when the person says no to the picture
   work!.stop();
   await until('done');
   expect([paint.mock.calls.length, of('did').length, of('done')[0]!.words]).toEqual([0, 0, expect.stringContaining('It could not be taken away cleanly, so your photo is as it was.')]);
+});
+
+it('takes an image they added beside the open photo: the card names both, a program reads both, and the result lies on the photo', async () => {
+  const print = "const photo = await readPicture('a.jpg'), logo = await readPicture('b.jpg'), doc = newFile({width: 80, height: 60}); doc.add(photo, {name: 'Photo'}); doc.add(resize(logo, {width: 20}), {name: 'Logo', left: 30, top: 20}); savePicture(doc.draw(), 'a-new.png'); answer({say: 'The logo is on the cup.'});", added = file('b.jpg');
+  Object.assign(fake, { says: [print, 'KEEP', 'KEEP'] });
+  const road = programRoad({} as never), wish = { words: 'Put this logo on the cup', files: null, pictures: true, added }, sends = await road.sends(null, new AbortController().signal, added), card = `${sends!.short}\n${sends!.full(true)}`;
+  expect([sends!.pictures.length, sends!.needsPictures, /gets your words and small pictures/u.test(card), card.includes('the name and size of the image you added'), card.includes('One of the two is so small that its picture is all of it.')]).toEqual([2, true, true, true, true]);
+  expect(sends!.text(wish)).toMatch(/They added an image to it[\s\S]*b\.jpg: photo, picture 2 beside this text/u);
+  work = road.begin(wish, send);
+  await until('done');
+  expect([fake.folders[0], of('done')[0]!.how, fake.drafts.length, fake.drafts[0]!.at(-1)]).toEqual([['a.jpg', 'b.jpg'], 'finished', 1, expect.objectContaining({ frame: null, hidesPhoto: false })]);
+});
+
+it('takes no added image where a program could not be handed it, and one of the same name as the photo under its own', async () => {
+  photos['added-a.jpg'] = photos['b.jpg']!;
+  const road = programRoad({} as never), sends = await road.sends(null, new AbortController().signal, file('a.jpg'));
+  delete photos['added-a.jpg'];
+  expect(sends!.text({ words: 'Put this logo on the cup', files: null, pictures: true })).toContain('added-a.jpg');
+  fake.can = { ask: false, paint: false, say: '' };
+  expect(await road.sends(null, new AbortController().signal, file('b.jpg'))).toBeNull();
 });

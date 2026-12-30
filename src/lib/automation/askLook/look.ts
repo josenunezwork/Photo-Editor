@@ -61,6 +61,8 @@ export interface Finished {
   readonly turned?: string;
   /** It is cropped from the only photo, and `before` is that part as it was given. */
   readonly part?: PartOf;
+  /** It is a crop: the shares of its photo that are gone at each side. */
+  readonly lost?: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number };
   /** Where things and words were laid on it. */
   readonly laid?: readonly Box[];
 }

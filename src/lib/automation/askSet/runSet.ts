@@ -8,14 +8,14 @@ import { programIn } from '@/lib/automation/program/programTask';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 import { BY_GROUND, PLAIN_DOUBT } from './byGround';
-import { wrapped } from './kit';
+import { MOST_LARGER, wrapped } from './kit';
 import { howEven, isOddSize, standsOut, usualOf, type Evenness, type Trait } from './measure';
 import { MADE_BY } from './madeBy';
 import { partsInOrder, places, type SideBySide } from './sideBySide';
 import { looksSheet, onStrong, photosSheet } from './sheets';
 import { threeThatDiffer } from './three';
 import type { Box, Own, PhotoFacts, Pixels, RunOne, SetAsk, SetEvent, SetFacts, SetJob, SetPorts, SetRow, Sorted } from './types';
-import { BY_GROUND_WORDS, LOOK_PAGE, MOST_LOST_WORDS, NOT_A_PRODUCT, OWN_PAGE, ownIn, seenIn, SET_PAGE, setAbout, SORT_PAGE, sortedIn, whyNot, type Seen } from './words';
+import { BY_GROUND_WORDS, LOOK_PAGE, MOST_LOST_WORDS, NOT_A_PRODUCT, OWN_PAGE, ownIn, seenIn, SET_PAGE, setAbout, SORT_PAGE, sortedIn, VERY_SOFT_WORDS, whyNot, type Seen } from './words';
 
 /** Programs a set may cost before one runs on the three. */
 const PROGRAMS = 3;
@@ -202,8 +202,9 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
       // Another program would not run either, so none is asked for.
       if (faults.filter(({ isMac }) => isMac).length * 2 > three.length) throw new SetError('too-busy', 'This Mac is too busy right now. Start it again later: nothing is asked or made twice.');
       // One photo that is too small is the photo's fault; two of three are the size's.
-      if (!ofProgram && faults.length * 2 <= three.length) break;
-      wrong = (ofProgram ?? faults[0]!).why;
+      const tooLarge = tried.filter(({ made: one, ...rest }) => one !== null && 'say' in rest && rest.say === VERY_SOFT_WORDS).length;
+      if (!ofProgram && (faults.length + tooLarge) * 2 <= three.length) break;
+      wrong = (ofProgram ?? faults[0])?.why ?? `The size is too large for these photos: most of the three are enlarged more than ${MOST_LARGER.toString()} times. Give \`fit\` a smaller width and height, and take a smaller picture where the person named no size.`;
     }
     earlier = `\n\n## The program you wrote before\n\`\`\`js\n${program}\n\`\`\`\nIt stopped: ${wrong}\nWrite the whole program anew.`;
   }

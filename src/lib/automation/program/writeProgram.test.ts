@@ -127,12 +127,12 @@ it('lets a writer whose program only lacked its answer say one sentence, and wri
 
 it('gives the claude command the page before all else, the same one after a mistake', async () => {
   const systems: string[] = [], run = vi.fn((_: { system?: string; prompt: string }) => Promise.resolve({ ok: true, value: { text: 'KEEP' } })), ask = askConnected({ run, cancel: vi.fn() } as unknown as PlatformAiSection, consentToWrite(writer, 'photo'));
-  const page = '`savePicture(`\n\n**A layer**\n`copy()`', task = { words: 'Say # Your task', about: 'a.jpg: photo', pictures: 0 };
+  const page = '`savePicture(`\n\n## Layers\n`copy()`', task = { words: 'Say # Your task', about: 'a.jpg: photo', pictures: 0 };
   for (const earlier of [[], [{ program: 'one()', happened: 'It stopped: No.', pictures: [] }]]) await ask(promptFor(page, task, earlier, 2), [], new AbortController().signal);
   for (const [{ prompt, system }] of run.mock.calls) { systems.push(system!); expect(prompt.startsWith('# Your task')).toBe(true); }
   expect(systems[0]).toMatch(/shop\.\n\n`savePicture\(`$/u);
   expect(systems[1]).toBe(systems[0]);
-  expect(run.mock.calls[1]![0].prompt).toContain('There are these commands, too:\n**A layer**\n`copy()`');
+  expect(run.mock.calls[1]![0].prompt).toContain('There are these commands, too:\n## Layers\n`copy()`');
 });
 
 it('runs a program once more when the box broke down, before its writer is asked', async () => {

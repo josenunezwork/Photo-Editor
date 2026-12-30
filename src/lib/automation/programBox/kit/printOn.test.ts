@@ -57,6 +57,16 @@ describe('printOn', () => {
     expect(run(fill(300, 300, '#c81e28'), corners, { on: 'cloth', anyway: true }).said).toEqual([]);
     expect(() => run(painted(300, 300, (x) => (x < 140 ? [128, 128, 128, 255] : [40, 80, 200, 255])), corners, { on: 'cloth' })).toThrow('something else');
   });
+
+  it('counts a word of size, and keeps a print on cloth on one side of a seam', () => {
+    // A seam runs down the cloth at 260; the corners were read off across it.
+    const cloth = painted(640, 480, (x, y) => (x < 60 || y < 60 || x > 580 || y > 420 ? GROUND : x > 257 && x < 263 ? [60, 60, 66, 255] : [150, 160, 175, 255])), corners: Corner[] = [[230, 120], [530, 120], [530, 360], [230, 360]];
+    const spread = (size: 'small' | 'medium' | 'large'): readonly [number, number] => { const { made } = run(cloth, corners, { on: 'cloth', size }), red = Array.from({ length: 640 }, (_, x) => x).filter((x) => Array.from({ length: 480 }, (_, y) => at(made, x, y)).some(isRed)); return [red[0]!, red.at(-1)!]; };
+    const small = spread('small'), medium = spread('medium'), large = spread('large');
+    for (const [left, right] of [small, medium, large]) { expect(left).toBeGreaterThan(263); expect(right).toBeLessThan(580); }
+    expect(medium[1] - medium[0]).toBeGreaterThan((small[1] - small[0]) * 1.4);
+    expect(large[1] - large[0]).toBeGreaterThan((medium[1] - medium[0]) * 1.1);
+  });
 });
 
 describe('freeLogo', () => {

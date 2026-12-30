@@ -6,12 +6,11 @@
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { PROGRAM_BOX_LIMITS } from '@/lib/automation/programBox/programBox';
 import { oneLine } from '@/lib/automation/programBox/fileNames';
-import { asData, beginningOf } from '@/lib/automation/programBox/seenWords';
+import { asData, beginningOf, SEEN_EDGE } from '@/lib/automation/programBox/seenWords';
 import { groupsOf, isList, isPicture, MANY, MOST_SEEN, namesOf, numbersFor, ON_A_SHEET, photoAlone } from '@/lib/automation/programBox/manyNames';
 import { OLD_WORDS, type Doc } from './kit';
 import { numberedSheets, oddInTable, smallOf, spread, type Numbered } from './many';
 import { signsInFile, signsInWords, type Signs } from './signs';
-import { SEEN_EDGE } from './photoTools';
 import { isScene, numbered, things, thingsInWords } from './things';
 import { blankPicture, cut, resize, type Box, type Picture } from './pictures';
 import { onGround, over, sheetOf, smaller } from './sheet';
@@ -35,7 +34,7 @@ export interface LookTools {
 /** A sheet of a look, by its place and what it shows; `programLook.ts` reads both out of the name. */
 const sheetName = (at: number, shows = ''): string => `${at.toString()} ${shows.replace(/[\\/:<>|?*".]+/gu, ' ').slice(0, 80)}.jpg`;
 const PHOTO = /\.(?:png|jpe?g|webp|tiff?)$/iu, PHOTOSHOP = /\.ps[db]$/iu;
-const ONE_PHOTO = 448, MOST_ALONE = 8, OF_MANY = 224, ONE_RESULT = 400, OF_SOME = 256, MOST_SHOWN = 6, MOST_LINES = 24, UNSEEN = 2;
+const ONE_PHOTO = SEEN_EDGE, MOST_ALONE = 8, OF_MANY = 448, ONE_RESULT = 400, OF_SOME = 256, MOST_SHOWN = 6, MOST_LINES = 24, UNSEEN = 2;
 /** Of many results so many are told and shown one by one; a sheet that a program made to look at is shown as large as `LOOK`. */
 const ONE_BY_ONE = 3, LOOK = 1000;
 /** Letters of a look at many files, their names and all the rest: a whole question has 24,000. */
@@ -71,7 +70,7 @@ const LAYERS = { show: ['place', 'text', 'color', 'look', 'effects'] } as const;
 /** All that is told of a file whose kind the card over the button does not name (`sentWords`). */
 const NO_LIST = 'no picture and no list, so nothing of it is shown here; if it holds words, readText gives them';
 
-/** One picture at 448 pixels, or up to twelve on one sheet, Photoshop files as they show; of these the short list of layers, too; of other files their first lines. Of more than twelve: `showMany`. `each`: a picture of its own for each of a few, larger, so that places can be read off it (`seen`). */
+/** One picture at 640 pixels, or up to twelve on one sheet, Photoshop files as they show; of these the short list of layers, too; of other files their first lines. Of more than twelve: `showMany`. `each`: a picture of its own for each of a few, larger, so that places can be read off it (`seen`). */
 export async function showGiven(tools: LookTools, { each = false } = {}): Promise<void> {
   const { names, openFile, print, readPicture, readText, savePicture } = tools, pictures = names.filter(isPicture).length, isAlone = pictures === 1, isEach = each && pictures <= MOST_ALONE, small: Picture[] = [];
   if (pictures > MANY) return showMany(tools);
@@ -97,7 +96,7 @@ export async function showGiven(tools: LookTools, { each = false } = {}): Promis
     } catch (error) { tell(`${oneLine(name)}: ${why(error)}`); }
   }
   if (isEach) small.forEach((one, n) => { savePicture(over(one, () => 255), sheetName(n + 1), { quality: 90 }); });
-  else if (small.length) savePicture(small.length > 1 ? sheetOf(small) : onGround(small[0]!), sheetName(1), { quality: 88 });
+  else if (small.length) savePicture(small.length > 1 ? sheetOf(small, OF_MANY) : onGround(small[0]!), sheetName(1), { quality: 88 });
 }
 
 /** `say`: while there is room its words, then a beginning of them, then only that it is there and how to read it. */

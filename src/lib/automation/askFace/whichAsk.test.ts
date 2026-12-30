@@ -2,11 +2,11 @@ import { expect, it } from 'vitest';
 
 import { whichAsk, type AskSentenceFacts } from './whichAsk';
 
-const plain: AskSentenceFacts = { isOn: true, wantsEarlier: false, isPicked: false, isFollowUp: false, hasMarkOrImage: false, isServedHere: false, namesItsOwnWay: false, hasPhoto: true, isBarBusy: false };
+const plain: AskSentenceFacts = { isOn: true, wantsEarlier: false, isPicked: false, isFollowUp: false, hasMark: false, isServedHere: false, namesItsOwnWay: false, hasPhoto: true, isBarBusy: false };
 
 it('gives a plain sentence to the new Ask, and to the panel for each one reason alone', () => {
   expect(whichAsk(plain)).toBe('new');
-  for (const one of ['wantsEarlier', 'isPicked', 'isFollowUp', 'hasMarkOrImage', 'isServedHere', 'namesItsOwnWay'] as const) expect(whichAsk({ ...plain, [one]: true }), one).toBe('earlier');
+  for (const one of ['wantsEarlier', 'isPicked', 'isFollowUp', 'hasMark', 'isServedHere', 'namesItsOwnWay'] as const) expect(whichAsk({ ...plain, [one]: true }), one).toBe('earlier');
   expect(whichAsk({ ...plain, hasPhoto: false })).toBe('earlier');
 });
 

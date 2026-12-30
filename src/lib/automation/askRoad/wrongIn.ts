@@ -4,7 +4,7 @@ import { outlined } from '@/lib/automation/askChain/shown';
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
 import { RIM_DOUBT, rimStretches } from '@/lib/automation/cutTool/rimCheck';
 import type { WrongPlace } from '@/lib/automation/programBox/kit/maskOf';
-import { SEEN_EDGE } from '@/lib/automation/programBox/kit/photoTools';
+import { SEEN_EDGE } from '@/lib/automation/programBox/seenWords';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
 import type { Thing } from './contract';

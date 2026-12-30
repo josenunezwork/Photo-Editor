@@ -130,6 +130,6 @@ describe('one look for a set', () => {
 });
 
 describe('which sentence asks for one look', () => {
-  it.each(['Make these one set: every product alone on the same light gray background', 'same white background for all, products as big as possible', 'They should all look like they were photographed together', 'Can you make all of them match?'])('takes: %s', (words) => { expect(asksForOneLook(words)).toBe(true); });
-  it.each(['Make them all warmer', 'Put all on a white background', 'Make all photos the same size', 'Same background as #3 for all', 'Match the light to the first one', 'Make them look like the first photo'])('leaves to the device: %s', (words) => { expect(asksForOneLook(words)).toBe(false); });
+  it.each(['Make these one set: every product alone on the same light gray background', 'same white background for all, products as big as possible', 'They should all look like they were photographed together', 'Can you make all of them match?', 'All on the same white background in the same bright light'])('takes: %s', (words) => { expect(asksForOneLook(words)).toBe(true); });
+  it.each(['Make them all warmer', 'Put all on a white background', 'Make all photos the same size', 'Same background as #3 for all', 'Match the light to the first one', 'Make them look like the first photo', 'Make them all a bit brighter in the same way, the backgrounds stay', 'The light should match each other in all of them, a little warmer', 'Same contrast and brightness for all so they look alike'])('leaves to the device: %s', (words) => { expect(asksForOneLook(words)).toBe(false); });
 });
