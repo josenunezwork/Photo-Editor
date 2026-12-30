@@ -21,8 +21,18 @@ WebAssembly file at one version on jsDelivr. Both are checked by length and SHA-
 new. The 18 MB file is not in the build (`scripts/onnx-runtime-file.ts`).
 
 **Also tried, on the same 80 photos.** The new one alone: 51 right, 12 wrong, 17 refused. IS-Net first and the new one where it
-refused: 51, 17, 12. The measure of each cut choosing: 54, 14, 12, with every photo cut twice. The new one alone was taken: the
-measure buys three right with two more wrong.
+refused: 51, 17, 12. The measure of each cut choosing: 54, 14, 12, with every photo cut twice. The new one first and IS-Net where it refused: 54, 14, 12
+as well, with a second cut only where it is needed. That is what was built.
+
+**Fresh wishes, from start to end, marked blind.** The new one alone, 24 wishes: 15 right before, 17 after, but three were lost, all
+where it refused and the edge was traced by hand. With IS-Net behind it, 24 other wishes: 13 right before, 18 after, none lost;
+wrong ones called done 9 before, 5 after. Two of those five were refused before.
+
+**Memory.** As the runtime comes, a run holds 5 GB of graphics memory, and the next one can come on top while the card lags behind.
+So its buffers are given back as soon as they are free (`storageBufferCacheMode: 'lazyRelease'`), only 4 steps wait on the card at
+a time instead of 16 (`maxNumPendingDispatches`), and a set cuts at most five photos at once. The cuts stay the same.
+A set of 20 photos then holds 6.0 GB at the most in the Mac app, all its processes together; before these it held 8.1 GB.
 
 **Weak.** Things of one kind that lie against each other are still cut as one. White on white can lose a border. The backbone of
-the model is under Meta's DINOv3 licence.
+the model is under Meta's DINOv3 licence. A set does not ask IS-Net again for a photo the new one refused. Two windows hold the
+model twice.
