@@ -149,3 +149,11 @@ it('lets each foot touch its own shadow, the one farther back too, with no gray 
   // It fades out inside of its own picture and is cut off nowhere.
   expect(Math.max(...Array.from({ length: shade.width }, (_, x) => Math.max(pixel(shade, x, 0)[3]!, pixel(shade, x, shade.height - 1)[3]!)))).toBeLessThan(3);
 });
+
+it('takes the side of a thing that widens upward for no foot: its shadow stays down at the floor', () => {
+  // A pouch, 100 wide at its foot and 200 at its top.
+  const pouch = painted(200, 400, (x, y) => [240, 200, 90, Number(Math.abs(x - 100) < 100 - y / 8)]), shade = kit().shadow(pouch), alpha = (x: number, y: number): number => pixel(shade, x - shade.left, y - shade.top)[3]!;
+  // Beside its right corner the shadow lies on the floor, and none rises along its side.
+  expect(alpha(158, 392)).toBeGreaterThan(25);
+  expect(Math.max(...Array.from({ length: 60 }, (_, n) => alpha(200 + n, 300)))).toBeLessThan(5);
+});
