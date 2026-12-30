@@ -9,6 +9,8 @@ export interface LayerPhotographicMergeBinding {
 export interface LayerPhotographicMergeRequest {
   readonly binding: LayerPhotographicMergeBinding;
   readonly kind: MultiLayerMergeKind;
+  /** Optional tone-recovery strength (`0` = natural .. `1` = strong) for Exposure Fusion. */
+  readonly strength?: number;
   /** Exact foreground visit admission, rechecked at every native execution boundary. */
   readonly isCurrent: () => boolean;
   /** Marks the first synchronous pixel work; it does not offer mid-kernel cancellation. */
@@ -23,7 +25,7 @@ export interface LayerPhotographicMergeRequest {
 
 export type LayerPhotographicMergeOutcome =
   | { readonly kind: 'confirmed'; readonly resultId: string; readonly resultName: string; readonly inputCount: number; readonly notice?: string; readonly isCurrent: () => boolean }
-  | { readonly kind: 'refused'; readonly reason: 'unavailable' | 'selection' | 'memory' | 'load' }
+  | { readonly kind: 'refused'; readonly reason: 'unavailable' | 'selection' | 'memory' | 'load' | 'no-match'; readonly notice?: string }
   | { readonly kind: 'retired' }
   | { readonly kind: 'unconfirmed' };
 

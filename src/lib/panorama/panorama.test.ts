@@ -15,11 +15,22 @@ import { extractPanoramaFeatures, matchFeaturePair, matchPairDenseFallback, rgba
 import {
   classifyExcludedPhoto,
   computePanoramaBounds,
+  panoramaPointToSource,
   placeManualPanoramaShot,
   rodrigues,
   solvePanoramaGeometry,
+  sourcePointToPanorama,
   type SolvedPanoramaGeometry,
 } from './panoramaGeometry';
+import {
+  choosePanoramaProjection,
+  measureProjectionStretch,
+  preservePanoramaProjectionIfSafe,
+  projectionKindForParams,
+  projectWorldRayToPanorama,
+  unprojectPanoramaToWorldRay,
+  type PanoramaProjectionParams,
+} from './panoramaProjection';
 
 /** A wide scene with roofs, windows and pillars, for any direction one looks in. */
 function sceneAt(theta: number, ySlope: number): [number, number, number] {
@@ -888,5 +899,217 @@ describe('joining photos into a panorama', () => {
     const { geometry: vGeom } = joinPhotos(vShots, vw, vh, 240);
     expect(vGeom.isVertical).toBe(true);
     expect(vGeom.orderedIndices).toEqual([1, 2, 0]);
+  });
+
+  it('round-trips Panini and multi-row vertical Panini, keeps horizon and verticals straight, matches tiled rendering, and chooses Panini for wide straight walls', () => {
+    const cases: readonly { readonly proj: 'planar' | 'cylindrical' | 'panini'; readonly params: PanoramaProjectionParams }[] = [
+      { proj: 'planar', params: { d: 0, sy: 0, dv: 0 } },
+      { proj: 'cylindrical', params: { d: Infinity, sy: 0, dv: 0 } },
+      { proj: 'panini', params: { d: 0, sy: 0, dv: 1.0 } },
+      { proj: 'panini', params: { d: 1.0, sy: 0, dv: 0 } },
+      { proj: 'panini', params: { d: 0.75, sy: 0.7, dv: 0 } },
+      { proj: 'panini', params: { d: 1.3, sy: 0, dv: 1.4 } },
+    ];
+    expect(projectionKindForParams({ d: 0, sy: 0, dv: 0 })).toBe('planar');
+    expect(projectionKindForParams({ d: 0, sy: 0, dv: 1.0 })).toBe('panini');
+    expect(projectionKindForParams({ d: Infinity, sy: 0, dv: 0 })).toBe('cylindrical');
+    // 2D corner vertical stretch catches S_y(cos thM) * v'(phM) on wide tall frames (pan(1,0.08,0) at 120x51.5 deg).
+    const cornerSt = measureProjectionStretch(-60 * Math.PI / 180, 60 * Math.PI / 180, -25.75 * Math.PI / 180, 25.75 * Math.PI / 180, { d: 1.0, sy: 0.08, dv: 0 });
+    expect(cornerSt.maxAny).toBeGreaterThan(1.55);
+    for (const { proj, params } of cases) {
+      // Horizon stays at Y = 0 and upright lines stay at constant X across all elevations.
+      for (const th of [-0.7, -0.3, 0, 0.3, 0.7]) {
+        const horiz = projectWorldRayToPanorama(Math.sin(th), 0, Math.cos(th), proj, 1000, params)!;
+        expect(Math.abs(horiz.Y)).toBeLessThan(1e-9);
+        for (const ph of [-0.35, 0.25]) {
+          const ray: [number, number, number] = [Math.cos(ph) * Math.sin(th), Math.sin(ph), Math.cos(ph) * Math.cos(th)];
+          const pt = projectWorldRayToPanorama(ray[0], ray[1], ray[2], proj, 1000, params)!;
+          expect(Math.abs(pt.X - horiz.X)).toBeLessThan(1e-6);
+          const back = unprojectPanoramaToWorldRay(pt.X, pt.Y, proj, 1000, params)!;
+          const bLen = Math.hypot(back[0], back[1], back[2]);
+          expect(Math.hypot(back[0] / bLen - ray[0], back[1] / bLen - ray[1], back[2] / bLen - ray[2])).toBeLessThan(1e-6);
+        }
+      }
+    }
+
+    // Wide 80-deg flat architectural wall with crisp horizontal bars -> chooser picks stretch-safe Panini (bow << cylindrical).
+    const w = 320;
+    const h = 220;
+    const f = 320;
+    const rad = Math.PI / 180;
+    const renderWallShot = (yawDeg: number) => {
+      const R = rodrigues(0, yawDeg * rad, 0);
+      const out = new Uint8Array(w * h * 4);
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          const dx = (x + 0.5 - w * 0.5) / f;
+          const dy = (y + 0.5 - h * 0.5) / f;
+          const wx = R[0] * dx + R[1] * dy + R[2];
+          const wy = R[3] * dx + R[4] * dy + R[5];
+          const wz = R[6] * dx + R[7] * dy + R[8];
+          const px = wx / wz;
+          const py = wy / wz;
+          const bar = Math.abs(py + 0.24) < 0.035 || Math.abs(py - 0.24) < 0.035 ? 235 : 55;
+          const col = Math.abs(((px * 6) % 1 + 1) % 1 - 0.5) < 0.08 ? 30 : 0;
+          const v = Math.max(15, Math.min(245, bar + col));
+          const p = (y * w + x) * 4;
+          out[p] = v; out[p + 1] = v; out[p + 2] = v; out[p + 3] = 255;
+        }
+      }
+      return out;
+    };
+    const yaws = [-26, 0, 26];
+    const shots = yaws.map(renderWallShot);
+    const grays = shots.map((s) => rgbaToLuminance(s, w, h));
+    const cams = yaws.map((yaw, i) => {
+      const R = rodrigues(0, yaw * rad, 0);
+      return {
+        shotIndex: i, fullWidth: w, fullHeight: h, R,
+        Rt: [R[0], R[3], R[6], R[1], R[4], R[7], R[2], R[5], R[8]] as const,
+        focalFullPx: f, k1: 0, planarBackH: null,
+      };
+    });
+    const baseGeom: SolvedPanoramaGeometry = {
+      ok: true, orderedIndices: [0, 1, 2], excludedIndices: [], projection: 'cylindrical',
+      cameras: cams, outputFocalFullPx: f,
+    };
+    const chosen = choosePanoramaProjection(baseGeom, grays);
+    expect(chosen.projection).toBe('panini');
+    expect(chosen.projectionParams).toBeDefined();
+    const st = measureProjectionStretch(-45 * rad, 45 * rad, -18 * rad, 18 * rad, chosen.projectionParams!);
+    expect(st.maxAny).toBeLessThanOrEqual(4 / 3 + 1e-6);
+
+    // Small 300px wide flat-wall photos still pick Panini despite coarser pixel quantization (while cylindrical stays cylindrical).
+    const sw = 200;
+    const sh = 300;
+    const sf = 200;
+    const smallWall = yaws.map((yaw) => {
+      const R = rodrigues(0, yaw * rad, 0);
+      const out = new Uint8Array(sw * sh * 4);
+      for (let y = 0; y < sh; y += 1) {
+        for (let x = 0; x < sw; x += 1) {
+          const dx = (x + 0.5 - sw * 0.5) / sf;
+          const dy = (y + 0.5 - sh * 0.5) / sf;
+          const wz = R[6] * dx + R[8];
+          const py = dy / wz;
+          const bar = Math.abs(py + 0.28) < 0.035 || Math.abs(py - 0.28) < 0.035 ? 235 : 55;
+          const p = (y * sw + x) * 4;
+          out[p] = bar; out[p + 1] = bar; out[p + 2] = bar; out[p + 3] = 255;
+        }
+      }
+      return out;
+    });
+    const smallCams = yaws.map((yaw, i) => {
+      const R = rodrigues(0, yaw * rad, 0);
+      return { shotIndex: i, fullWidth: sw, fullHeight: sh, R, Rt: [R[0], R[3], R[6], R[1], R[4], R[7], R[2], R[5], R[8]] as const, focalFullPx: sf, k1: 0, planarBackH: null };
+    });
+    const smallBase: SolvedPanoramaGeometry = { ok: true, orderedIndices: [0, 1, 2], excludedIndices: [], projection: 'cylindrical', cameras: smallCams, outputFocalFullPx: sf };
+    expect(choosePanoramaProjection(smallBase, smallWall.map((s) => rgbaToLuminance(s, sw, sh))).projection).toBe('panini');
+    const smallCyl = yaws.map((yaw) => {
+      const R = rodrigues(0, yaw * rad, 0);
+      const out = new Uint8Array(sw * sh * 4);
+      for (let y = 0; y < sh; y += 1) {
+        for (let x = 0; x < sw; x += 1) {
+          const dx = (x + 0.5 - sw * 0.5) / sf;
+          const dy = (y + 0.5 - sh * 0.5) / sf;
+          const wx = R[0] * dx + R[2];
+          const wz = R[6] * dx + R[8];
+          const ys = dy / Math.hypot(wx, wz);
+          const bar = Math.abs(ys + 0.28) < 0.035 || Math.abs(ys - 0.28) < 0.035 ? 235 : 55;
+          const p = (y * sw + x) * 4;
+          out[p] = bar; out[p + 1] = bar; out[p + 2] = bar; out[p + 3] = 255;
+        }
+      }
+      return out;
+    });
+    expect(choosePanoramaProjection(smallBase, smallCyl.map((s) => rgbaToLuminance(s, sw, sh))).projection).toBe('cylindrical');
+
+    // Cylindrical-world scenes (single-row and 2x2 multi-row) must stay cylindrical and never false-switch to Panini.
+    const renderCylShot = (yawDeg: number, pitchDeg: number) => {
+      const R = rodrigues(0, yawDeg * rad, 0);
+      const Rp = rodrigues(pitchDeg * rad, 0, 0);
+      const M: readonly [number, number, number, number, number, number, number, number, number] = [
+        R[0] * Rp[0] + R[1] * Rp[3] + R[2] * Rp[6], R[0] * Rp[1] + R[1] * Rp[4] + R[2] * Rp[7], R[0] * Rp[2] + R[1] * Rp[5] + R[2] * Rp[8],
+        R[3] * Rp[0] + R[4] * Rp[3] + R[5] * Rp[6], R[3] * Rp[1] + R[4] * Rp[4] + R[5] * Rp[7], R[3] * Rp[2] + R[4] * Rp[5] + R[5] * Rp[8],
+        R[6] * Rp[0] + R[7] * Rp[3] + R[8] * Rp[6], R[6] * Rp[1] + R[7] * Rp[4] + R[8] * Rp[7], R[6] * Rp[2] + R[7] * Rp[5] + R[8] * Rp[8],
+      ];
+      const out = new Uint8Array(w * h * 4);
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          const dx = (x + 0.5 - w * 0.5) / f;
+          const dy = (y + 0.5 - h * 0.5) / f;
+          const wx = M[0] * dx + M[1] * dy + M[2];
+          const wy = M[3] * dx + M[4] * dy + M[5];
+          const wz = M[6] * dx + M[7] * dy + M[8];
+          const ys = wy / Math.hypot(wx, wz);
+          const bar = Math.abs(ys + 0.24) < 0.035 || Math.abs(ys - 0.24) < 0.035 ? 235 : 55;
+          const p = (y * w + x) * 4;
+          out[p] = bar; out[p + 1] = bar; out[p + 2] = bar; out[p + 3] = 255;
+        }
+      }
+      return { rgba: out, R: M };
+    };
+    const cylShots = yaws.map((yaw) => renderCylShot(yaw, 0));
+    const cylGeom = choosePanoramaProjection(baseGeom, cylShots.map((s) => rgbaToLuminance(s.rgba, w, h)));
+    expect(cylGeom.projection).toBe('cylindrical');
+    const gridPos: readonly (readonly [number, number])[] = [[-22, -16], [22, -16], [-22, 16], [22, 16]];
+    const mrShots = gridPos.map(([yaw, pitch]) => renderCylShot(yaw, pitch));
+    const mrCams = mrShots.map((s, i) => ({
+      shotIndex: i, fullWidth: w, fullHeight: h, R: s.R,
+      Rt: [s.R[0], s.R[3], s.R[6], s.R[1], s.R[4], s.R[7], s.R[2], s.R[5], s.R[8]] as const,
+      focalFullPx: f, k1: 0, planarBackH: null,
+    }));
+    const mrGeom = choosePanoramaProjection(
+      { ok: true, orderedIndices: [0, 1, 2, 3], excludedIndices: [], projection: 'cylindrical', cameras: mrCams, outputFocalFullPx: f },
+      mrShots.map((s) => rgbaToLuminance(s.rgba, w, h)),
+    );
+    expect(mrGeom.projection).toBe('cylindrical');
+
+    // Manual placement preserves stretch-safe Panini and reverts to cylindrical if widened past the stretch cap.
+    const comfyPanini: SolvedPanoramaGeometry = { ...chosen, projection: 'panini', projectionParams: { d: 2.35, sy: 0, dv: 1.4 } };
+    const manualSmall = placeManualPanoramaShot(comfyPanini, 3, { fullWidth: w, fullHeight: h, workWidth: w, workHeight: h, exifFocalFullPx: f }, 'right', 0.85, 0);
+    expect(preservePanoramaProjectionIfSafe(comfyPanini, manualSmall).projection).toBe('panini');
+    const tightPanini: SolvedPanoramaGeometry = { ...chosen, projection: 'panini', projectionParams: { d: 0.5, sy: 1, dv: 0 } };
+    const manualWide = placeManualPanoramaShot(tightPanini, 3, { fullWidth: w, fullHeight: h, workWidth: w, workHeight: h, exifFocalFullPx: f }, 'right', 0.05, 0);
+    expect(preservePanoramaProjectionIfSafe(tightPanini, manualWide).projection).toBe('cylindrical');
+
+    // `{ d: 0, sy: 0, dv: 1.0 }` renders through `sourcePointToPanorama`, `panoramaPointToSource`, and `renderPanoramaRegion` without discarding `dv`.
+    const dvOnlyParams: PanoramaProjectionParams = { d: 0, sy: 0, dv: 1.0 };
+    const dvPt = sourcePointToPanorama(cams[1]!, 'panini', f, w * 0.5, h * 0.1, 1, 0, dvOnlyParams)!;
+    const purePlanarPt = sourcePointToPanorama(cams[1]!, 'planar', f, w * 0.5, h * 0.1, 1, 0, { d: 0, sy: 0, dv: 0 })!;
+    expect(Math.abs(dvPt.Y)).toBeLessThan(Math.abs(purePlanarPt.Y) - 1);
+    const dvBack = panoramaPointToSource(cams[1]!, 'panini', f, dvPt.X, dvPt.Y, 1, 0, dvOnlyParams)!;
+    expect(Math.hypot(dvBack.u - w * 0.5, dvBack.v - h * 0.1)).toBeLessThan(1e-4);
+
+    // Tiled vs whole render parity under tilted vertical-Panini (`d = 0, dv = 1` and `d = 1, sy = 0.4, dv = 1`).
+    for (const pCase of [dvOnlyParams, { d: 1.0, sy: 0.4, dv: 1.0 } as const]) {
+      const panGeom: SolvedPanoramaGeometry = { ...baseGeom, projection: projectionKindForParams(pCase), projectionParams: pCase };
+      const bounds = computePanoramaBounds(panGeom, 2.2);
+      const sources = cams.map((c): RgbaSourceImage => ({ data: shots[c.shotIndex]!, width: w, height: h, originX: 0, originY: 0, scaleX: 1, scaleY: 1 }));
+      const gains = cams.map(() => ({ r: 1, g: 1, b: 1 }));
+      const seams = computePanoramaSeamMap(panGeom, computePanoramaBounds(panGeom, 0), sources, gains);
+      const whole = new Uint8Array(bounds.cropW * bounds.cropH * 4);
+      const spec = {
+        outWidth: bounds.cropW, outHeight: bounds.cropH, panOriginX: bounds.minX + bounds.cropX, panOriginY: bounds.minY + bounds.cropY,
+        fullUnitsPerOutPx: 1, horizonTiltDeg: 2.2, pyramidLevels: 4, bicubic: true,
+      };
+      renderPanoramaRegion(whole, panGeom, seams, gains, sources, { ...spec, tileX: 0, tileY: 0, tileW: bounds.cropW, tileH: bounds.cropH });
+      const tiled = new Uint8Array(bounds.cropW * bounds.cropH * 4);
+      const tileStep = 96;
+      for (let tx = 0; tx < bounds.cropW; tx += tileStep) {
+        for (let ty = 0; ty < bounds.cropH; ty += tileStep) {
+          const tw = Math.min(tileStep, bounds.cropW - tx);
+          const th = Math.min(tileStep, bounds.cropH - ty);
+          const tile = new Uint8Array(tw * th * 4);
+          renderPanoramaRegion(tile, panGeom, seams, gains, sources, { ...spec, tileX: tx, tileY: ty, tileW: tw, tileH: th, dstIsTileLocal: true });
+          for (let y = 0; y < th; y += 1) tiled.set(tile.subarray(y * tw * 4, (y + 1) * tw * 4), ((ty + y) * bounds.cropW + tx) * 4);
+        }
+      }
+      let maxDiff = 0;
+      for (let i = 0; i < whole.length; i += 4) {
+        for (let c = 0; c < 3; c += 1) maxDiff = Math.max(maxDiff, Math.abs(whole[i + c]! - tiled[i + c]!));
+      }
+      expect(maxDiff).toBeLessThanOrEqual(3);
+    }
   });
 });
