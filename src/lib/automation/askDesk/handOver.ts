@@ -26,7 +26,7 @@ export interface Fault { readonly name: string; readonly why: string; readonly n
 
 export async function faultsIn(outcome: ProgramBoxOutcome, { compare, files, lists, made = 0, memory, photo, wish }: HandOver): Promise<{ readonly faults: Fault[]; readonly finished: readonly Finished[]; readonly given: readonly Pixels[] }> {
   const pictures = outcome.results.flatMap((one) => (one.kind === 'picture' ? [one] : [])), unlike = notAsNamed(namedIn(wish), outcome.results), faults: Fault[] = [], given = (await Promise.all(files.filter(isPicture).slice(0, 12).map(photo))).filter((one) => one !== null);
-  if (unlike) faults.push({ name: pictures[0]?.name ?? '', why: `${wish[0]!.toUpperCase()}${wish.slice(1)} But in the finished files ${unlike}.` });
+  if (unlike) faults.push({ name: pictures[0]?.name ?? '', why: `${unlike[0]!.toUpperCase()}${unlike.slice(1)}.` });
   const finished = await finishedIn(outcome, files, photo, lists, compare);
   for (const one of finished) {
     if (isEmptied(wish, one.now, given)) { faults.push({ name: one.name, why: 'Nothing but an empty ground is left in it.', never: true }); continue; }
