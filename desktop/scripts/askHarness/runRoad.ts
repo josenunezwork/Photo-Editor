@@ -166,7 +166,9 @@ await Promise.all(list.map(async (id) => {
         return text;
       },
       run: (text, still, names) => { passes += 1; if (!existsSync(join(desk, `program-${written.toString()}.js`)) || readFileSync(join(desk, `program-${written.toString()}.js`), 'utf8') !== text) { written += 1; writeFileSync(join(desk, `program-${written.toString()}.js`), text); } return inTurn(async () => {
-        const outcome = await timed(() => runProgramInBox(box.port, { folder: { files: names, open: null }, program: text, tools: still, readFile }, signal)).catch((error: unknown) => { if (error instanceof ProgramBoxError) note(`program ${written.toString()} was sent back: ${error.code}${error.line ? ` in line ${error.line.toString()}` : ''}: ${error.detail}`); throw error; });
+        const once = (): Promise<ProgramBoxOutcome> => timed(() => runProgramInBox(box.port, { folder: { files: names, open: null }, program: text, tools: still, readFile }, signal));
+        // As in the app (programOver.ts): a full Mac ends the box or does not open it, and that says nothing of the program.
+        const outcome = await once().catch((error: unknown) => { if (!(error instanceof ProgramBoxError) || !['crashed', 'unavailable'].includes(error.code) || signal.aborted) throw error; note('the box ended or did not open; the program runs once more'); return once(); }).catch((error: unknown) => { if (error instanceof ProgramBoxError) note(`program ${written.toString()} was sent back: ${error.code}${error.line ? ` in line ${error.line.toString()}` : ''}: ${error.detail}`); throw error; });
         // What each program made, so that who chose between them can be judged, too.
         if (outcome.answer?.did === 'done') await keep(outcome, join(desk, `program-${written.toString()}`));
         return outcome;

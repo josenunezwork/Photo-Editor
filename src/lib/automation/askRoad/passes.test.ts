@@ -229,12 +229,3 @@ it('clears a place for nothing before a picture is drawn, on the pixels it is ha
   await runInPasses(PROGRAM.replace("say: 'x'", "say: 'y'"), mine);
   expect([order, clear.mock.calls[0]![0].places]).toEqual([['clear', 'draw on 9'], [[5, 5, 40, 6, 22, 40]]]);
 });
-
-it('runs a program once more when its box went silent, without asking or paying again, and no third time', async () => {
-  const program = `const photo = await readPicture('a.jpg'); const done = await imagine(photo, 'Take the hand away'); ${END}`, runs = vi.fn<PassJob['run']>(run), silent = (): Promise<never> => Promise.reject(new ProgramBoxError('crashed')), mine = job({ run: runs });
-  runs.mockImplementationOnce(run).mockImplementationOnce(silent);
-  expect([middle(await runInPasses(program, mine)), runs.mock.calls.length, mine.imagine.mock.calls.length]).toEqual([150, 3, 1]);
-  const dead = vi.fn<PassJob['run']>(silent);
-  await expect(runInPasses(program, job({ run: dead }))).rejects.toThrow('crashed');
-  expect(dead.mock.calls.length).toBe(2);
-});

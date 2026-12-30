@@ -239,7 +239,6 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
   };
   const withBought = (print: string, ports: ToolPorts): ToolPorts => { const all = outlines.get(print) ?? []; outlines.set(print, all); return { ...ports, bought: boughtIn(all) }; };
 
-  let hasCrashed = false;
   for (let pass = 1; ; pass += 1) {
     const noted = new Map<string, Real>();
     let gave: 'nothing' | 'drawing' | 'cut-out' = 'nothing', isOpen = false;
@@ -281,10 +280,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
     };
 
     let outcome: ProgramBoxOutcome | null = null, failure: ProgramBoxError | null = null;
-    const once = (): Promise<ProgramBoxOutcome> => job.run(program, { now, seed: 1, answer });
-    // A box that went silent on a full Mac says nothing of its program: that runs once more, and nothing is asked or paid a second time.
-    try { outcome = await once().catch((error: unknown) => { if (!(error instanceof ProgramBoxError) || error.code !== 'crashed' || signal.aborted || hasCrashed) throw error; hasCrashed = true; return once(); }); }
-    catch (error) { if (!(error instanceof ProgramBoxError) || error.code !== 'program') throw error; failure = error; }
+    try { outcome = await job.run(program, { now, seed: 1, answer }); } catch (error) { if (!(error instanceof ProgramBoxError) || error.code !== 'program') throw error; failure = error; }
     signal.throwIfAborted();
     if (gave === 'nothing') { if (failure) throw failure; return outcome!; }
     // What is free comes first: what a program does with a real outline may be something else.
