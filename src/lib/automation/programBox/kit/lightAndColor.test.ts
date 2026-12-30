@@ -85,3 +85,12 @@ it('knows what is meant when `keep` names the thing with the color on it, and sa
   expect(recolor(lid, lid, '#1E3A6E', { keep: [[lid, '#ffffff']] }).data).toEqual(plain.data);
   expect(() => recolor(lid, lid, '#1E3A6E', { keep: [lid] })).toThrow(/holds the thing itself/u);
 });
+
+it('takes light that a red badge throws on white along, and leaves a yellow sun beside it yellow', () => {
+  // The badge from x 20 to 40; left of it a faint red light on white, right of it the sun.
+  const SUN: Rgb = [252, 186, 32], RED: Rgb = [194, 57, 47], isBadge = (x: number, y: number): boolean => x >= 20 && x < 40 && y >= 10 && y < 30;
+  const photo = drawn((x, y) => (isBadge(x, y) ? RED : x >= 40 && y < 20 ? SUN : x > 14 && x < 20 && y >= 10 && y < 30 ? [250, 238, 236] : [250, 250, 250]));
+  const badge = { width: 20, height: 20, left: 20, top: 10, data: new Uint8ClampedArray(1600).map((_, n) => [...RED, 255][n % 4]!) }, made = recolor(photo, badge, '#1F4D37');
+  expect(at(made, 41, 15)).toEqual([...SUN]); expect(at(made, 44, 12)).toEqual([...SUN]);
+  const [r, g] = at(made, 19, 20); expect(r! - g!).toBeLessThan(6);
+});

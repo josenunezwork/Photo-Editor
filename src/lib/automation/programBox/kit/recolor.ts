@@ -92,7 +92,7 @@ function recolorAlone(thing: Named, color: string): Named {
 }
 
 /** How far the light of a thing shines on its ground, as a share of its shorter side, and how much of it is taken: a shadow is a little warm by itself. Stronger than FAINT it is no shine but another thing of that color, except right at the edge; and a ground less even than EVEN has colors of its own. */
-const SHINES = 0.7, FAINT = 0.05, EVEN = 0.012, TAKEN = 0.7, /** Of 255: a pixel of the edge that is covered less still has some of the old color. */ WHOLE = 235, /** So many times its own height a mirror image reaches down before nothing of it is left. */ MIRRORED = 1.6;
+const SHINES = 0.7, FAINT = 0.05, EVEN = 0.012, TAKEN = 0.7, /** A shine lies straight between the ground and the color of the thing. So far aside of that, as a share of its strength, it is another color: a yellow sun beside a red badge has red in it and is none. */ ASIDE = 0.5, /** Of 255: a pixel of the edge that is covered less still has some of the old color. */ WHOLE = 235, /** So many times its own height a mirror image reaches down before nothing of it is left. */ MIRRORED = 1.6;
 const middleOf = (list: number[]): number => list.sort((a, b) => a - b)[list.length >> 1] ?? 0;
 /** A clay mug throws a reddish light on the table around it. Once the mug is green, that light, and its mirror image on a table, are as much green as they were red; their brightness, and so the shadow, stays. */
 function shineAgain({ data, height, width }: Named, own: Named, whole: Named, fresh: Named, left: number, top: number): void {
@@ -112,9 +112,9 @@ function shineAgain({ data, height, width }: Named, own: Named, whole: Named, fr
   if (rough > EVEN || long < FAINT) return;
   for (let p = 0; p < far.length; p += 1) {
     if (far[p]! === 0 || far[p]! >= reach) continue;
-    const [l, a, b] = labAt(p), much = ((a - groundA * l) * toA + (b - groundB * l) * toB) / long;
-    if (much <= 0) continue;
-    const u = p % wide + x0 - left, isBelow = u >= 0 && u < own.width && (p - p % wide) / wide + y0 - top > own.height * 0.95, rim = Math.max(0, 1 - far[p]! / (reach * 0.03 + 3)), most = FAINT * (1 + rim * 4), takes = much * Math.min(1, Math.max(0, 2 - much / most)) * (isBelow ? 1 : TAKEN + (1 - TAKEN) * rim) * Math.min(1, (1 - far[p]! / reach) / 0.6);
+    const [l, a, b] = labAt(p), byRed = a - groundA * l, byYellow = b - groundB * l, much = (byRed * toA + byYellow * toB) / long, aside = Math.max(0, Math.abs(byRed * toB - byYellow * toA) / long - rough * 2);
+    if (much <= 0 || aside >= much * ASIDE * 2) continue;
+    const u = p % wide + x0 - left, isBelow = u >= 0 && u < own.width && (p - p % wide) / wide + y0 - top > own.height * 0.95, rim = Math.max(0, 1 - far[p]! / (reach * 0.03 + 3)), most = FAINT * (1 + rim * 4), takes = much * Math.min(1, 2 - aside / (much * ASIDE)) * Math.min(1, Math.max(0, 2 - much / most)) * (isBelow ? 1 : TAKEN + (1 - TAKEN) * rim) * Math.min(1, (1 - far[p]! / reach) / 0.6);
     if (takes > 0.001) data.set(oklabToRgb(l, a + byA / long * takes, b + byB / long * takes), at(p));
   }
 }

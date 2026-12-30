@@ -62,3 +62,11 @@ it('has nothing to say of a thing that was cut out to be taken away', async () =
   expect(await saidOf(gone)).not.toContain('softer');
   expect(freeFirst('The mug on white, please.', '', { ...gone, steps: new Map([...gone.steps, ...memoryWith('refused').steps]) }, 'a.jpg')).toBeNull();
 });
+
+it('does not call a black thing softer when it gets a light color, and does so when it was drawn softly', () => {
+  // Fine ridges and wide folds in the black: in light blue all of its light and shade is fainter, the fine and the coarse alike.
+  const at = (x: number, y: number): number => (x >= AT.left && x < AT.right && y >= AT.top && y < AT.bottom ? 30 + (x % 3) * 7 + Math.sin(x / 4) * 14 : -1), over = (tone: (light: number, x: number, y: number) => readonly [number, number, number]): Pixels => picture(WIDE, HIGH, (x, y) => (at(x, y) < 0 ? [250, 250, 250] : tone(at(x, y), x, y)));
+  const black = over((light) => [light, light, light]), blue = over((light) => [130 + light * 0.6, 160 + light * 0.6, 190 + light * 0.6]), soft = over((_, x, y) => { const light = [-1, 0, 1].reduce((sum, by) => sum + Math.max(14, at(Math.min(AT.right - 1, Math.max(AT.left, x + by)), y)), 0) / 3; return [130 + light * 0.6, 160 + light * 0.6, 190 + light * 0.6]; });
+  const cap = [{ words: 'the black cap', thing: { ...things[0]!.thing, pixels: picture(50, 60, (x, y) => { const light = at(x + AT.left, y + AT.top); return [light, light, light]; }) } }], said = (now: Pixels): string => unaskedIn('The cap in light blue.', black, now, { things: cap, isDrawn: false, laid: undefined }).map(({ why }) => why).join(' ');
+  expect(said(blue)).not.toContain('softer'); expect(said(soft)).toContain('softer');
+});
