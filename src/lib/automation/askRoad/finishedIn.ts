@@ -10,12 +10,18 @@ export const MOST_LOOKED_AT = 6;
 const ON_SHEET = 12, EDGE = 320;
 /** Of a photo that was changed, so much is still as it was, within so many of 255. */
 const LEAST_LEFT = 0.15, SAME = 10, EACH = 7;
+/** From here on one sees that a whole photo got lighter or darker. */
+const MOVED = 5;
 
-function shareLeft(was: Pixels, now: Pixels): number {
-  if (was.width !== now.width || was.height !== now.height) return 0;
+/** `shift`: by how much the whole of it got lighter, in the middle of all its places: a part that was changed does not move it. */
+function leftOf(was: Pixels, now: Pixels): { readonly share: number; readonly shift: number } {
+  if (was.width !== now.width || was.height !== now.height) return { share: 0, shift: 0 };
+  const by = new Uint32Array(511);
   let same = 0, all = 0;
-  for (let at = 0; at < was.data.length; at += EACH * 4) { all += 1; if (Math.abs(was.data[at]! - now.data[at]!) <= SAME && Math.abs(was.data[at + 1]! - now.data[at + 1]!) <= SAME && Math.abs(was.data[at + 2]! - now.data[at + 2]!) <= SAME && now.data[at + 3]! > 250) same += 1; }
-  return same / all;
+  for (let at = 0; at < was.data.length; at += EACH * 4) { all += 1; by[now.data[at + 1]! - was.data[at + 1]! + 255]! += 1; if (Math.abs(was.data[at]! - now.data[at]!) <= SAME && Math.abs(was.data[at + 1]! - now.data[at + 1]!) <= SAME && Math.abs(was.data[at + 2]! - now.data[at + 2]!) <= SAME && now.data[at + 3]! > 250) same += 1; }
+  let middle = 0;
+  for (let seen = by[0]!; seen * 2 < all; seen += by[middle]!) middle += 1;
+  return { share: same / all, shift: middle - 255 };
 }
 
 /** Somebody who names a size, or wants it small, gets it. */
@@ -29,7 +35,10 @@ export function tooSmall({ height, width }: Pixels, given: readonly Pixels[], wi
 export async function finishedIn({ results }: ProgramBoxOutcome, files: readonly string[], photo: (name: string) => Promise<Pixels | null>, lists: string): Promise<Finished[]> {
   const given = (await Promise.all(files.map(photo))).filter((one) => one !== null), sheet = given.length ? sheetOf(given.slice(0, ON_SHEET).map((one) => smaller({ ...one, left: 0, top: 0 }, EDGE)), EDGE) : null;
   return results.flatMap((one) => (one.kind === 'picture' && !one.packed ? [one] : [])).slice(0, MOST_LOOKED_AT).map(({ bytes, height, laid, name, width }) => {
-    const now: Pixels = { width, height, data: new Uint8ClampedArray(bytes.buffer as ArrayBuffer, bytes.byteOffset, bytes.byteLength) }, [best] = given.map((was) => ({ was, share: shareLeft(was, now) })).sort((a, b) => b.share - a.share), before = best && best.share >= LEAST_LEFT ? best.was : null;
-    return { name, now, before, given: before && given.length === 1 ? null : sheet, known: lists && `Their lists:\n${lists}`, ...(laid ? { laid } : {}) };
+    const now: Pixels = { width, height, data: new Uint8ClampedArray(bytes.buffer as ArrayBuffer, bytes.byteOffset, bytes.byteLength) }, [best] = given.map((was) => ({ was, ...leftOf(was, now) })).sort((a, b) => b.share - a.share);
+    // The only photo in its own size, and nothing laid on it: it is that photo, however much its light has moved.
+    const isIt = best !== undefined && given.length === 1 && best.was.width === width && best.was.height === height && !laid?.length, before = best && (isIt || best.share >= LEAST_LEFT) ? best.was : null;
+    const drift = before && Math.abs(best!.shift) >= MOVED ? `A program measured: the whole of “${name}” is about ${Math.abs(best!.shift).toString()} of 255 ${best!.shift < 0 ? 'darker' : 'lighter'} than the photo, not only the place that was changed. Unless they asked for another light, that is wrong.` : '';
+    return { name, now, before, given: before && given.length === 1 ? null : sheet, known: [lists && `Their lists:\n${lists}`, drift].filter(Boolean).join('\n\n'), ...(laid ? { laid } : {}) };
   });
 }

@@ -31,3 +31,7 @@ it('asks again for an answer that was cut off on the disk, and writes none in ha
   await memory.put('k', { text: 'yes', usd: 0.1, ms: 1 }, { for: 'steer', model: 'small', page: '', words: '', pictures: [] });
   expect([(await memory.get('k'))!.text, JSON.parse(readFileSync(join(home, 'k.json'), 'utf8'))]).toMatchObject(['yes', { for: 'steer' }]);
 });
+
+it('is no purse without a limit: a word that is no number lets nothing through', () => {
+  expect(() => new Purse(join(folder(), 'spent.jsonl'), { claude: Number('1,5'), pictures: 1 })).toThrow('limit');
+});
