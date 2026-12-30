@@ -19,7 +19,8 @@ export function sortQuestion(words: string, was: Pixels, now: Pixels, places: re
   out.data.fill(255);
   places.forEach(({ box, n }, k) => {
     const left = k % across * (cell * 2 + GAP * 3), top = Math.floor(k / across) * (cell + GAP), area = squared(box, was);
-    [was, now].forEach((from, side) => { const one = fitted(cut(from, area), cell); outlined(one, n, at, was.width, area); put(out, one, left + side * (cell + GAP), top); });
+    const lift = lifted([was, now], n, at);
+    [was, now].forEach((from, side) => { const one = fitted(cut(from, area), cell); for (let p = 0; p < one.data.length; p += 1) if (p % 4 < 3) one.data[p] = Math.min(255, one.data[p]! * lift); outlined(one, n, at, was.width, area); put(out, one, left + side * (cell + GAP), top); });
     number(out, n, left + 4, top + 4);
   });
   return { words: `The person said: “${words}”\n${places.length.toString()} places: ${places.map(({ n }) => n.toString()).join(', ')}.`, picture: out };
@@ -33,6 +34,17 @@ export function readSorted(answer: string, asked: readonly number[]): ReadonlyMa
   const out = new Map<number, { wanted: boolean; see: string }>();
   for (const one of raw.places as unknown[]) if (isRecord(one) && typeof one.wanted === 'boolean') out.set(Number(one.n), { wanted: one.wanted, see: typeof one.see === 'string' ? one.see.slice(0, 160) : '' });
   return asked.every((n) => out.has(n)) ? out : null;
+}
+
+/** A dark thing in a dark shadow cannot be told in a small picture: so many times brighter are both sides shown. */
+const BRIGHT = 170, MOST_LIFT = 3;
+function lifted(both: readonly Pixels[], n: number, at: Uint8Array): number {
+  const many = new Uint32Array(256);
+  let count = 0;
+  at.forEach((one, p) => { if (one === n) for (const { data } of both) { many[Math.max(data[p * 4]!, data[p * 4 + 1]!, data[p * 4 + 2]!)]! += 1; count += 1; } });
+  let top = 255;
+  for (let over = 0; top > 0 && (over += many[top]!) < count * 0.05; top -= 1);
+  return Math.min(MOST_LIFT, Math.max(1, BRIGHT / Math.max(1, top)));
 }
 
 const GAP = 8, RED = [255, 0, 60, 255];

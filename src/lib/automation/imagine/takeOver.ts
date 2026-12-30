@@ -37,7 +37,7 @@ export type Taken =
 
 /** Everything is compared at this long edge; the layer itself has the photo's own size. */
 const EDGE = 1400, COARSE = 320;
-const MOST_OFF_SHAPE = 0.05, MOST_CHANGED = 0.985, MOST_PLACES = 12;
+const MOST_OFF_SHAPE = 0.05, MOST_PLACES = 12;
 
 const OTHER = { ok: false, why: 'other', say: 'The image model drew another picture: hardly anything lies where it lay in the photo.' } as const;
 /** So many pixels past its edge the edge of the drawing goes on. */
@@ -58,7 +58,6 @@ export async function takeOver({ at, drawn, keep, photo, sort, words }: TakeAsk)
   if (bare > width * height * 0.002) return { ok: false, why: 'other', say: 'The drawing does not reach over the whole picture: some of the clear parts would stay empty.' };
   // The tone is told by what did not change, and what changed is found once the tone is right: so twice.
   const first = changeOf(was, evened(laid, toneOf(laid, was).slow)), share = first.much.of.reduce((sum, one) => sum + (one > 1 ? 1 : 0), 0) / first.much.of.length;
-  if (share > MOST_CHANGED) return OTHER;
   const { flat: tone, slow } = share > 0.9 ? { flat: SAME_TONE, slow: SAME_TONE } : toneOf(laid, was, (p) => first.much.of[p]! > 1), now = evened(laid, tone), change = changeOf(was, evened(laid, slow)), a = pixelsOf(was), b = pixelsOf(now);
   const places = placesIn(change, a, b, MOST_PLACES);
   if (!places.all.length && !clear) return { ok: false, why: 'same', say: 'Nothing was done: the drawing is the same as the photo.' };
@@ -71,7 +70,7 @@ export async function takeOver({ at, drawn, keep, photo, sort, words }: TakeAsk)
   });
   // A place where only light and shadow are others now goes with the one it lies against: the shadow of what was taken away.
   const real = realIn(was, now, (p) => !clear?.[p]), goesWith = besides(places.at, places.all.map(({ isRedrawn, n, size: of }) => (isRedrawn ? 'none' : n > 1 && of < width * height * 0.05 ? 'goes' : 'leads')), real, width);
-  if (share > 0.9 && real.weight.of.reduce((sum, one) => sum + one, 0) < width * height * 0.01 && !movedIn(was, now, (p) => real.fits.of[p]! < 0.5)) return OTHER;
+  if (share > 0.9 && real.weight.of.reduce((sum, one) => sum + one, 0) < width * height * 0.01 && !fitTogether(real) && !movedIn(was, now, (p) => real.fits.of[p]! < 0.5)) return OTHER;
   // Asked twice at most; when nobody can say, all of it counts: a person sees too much sooner than something missing.
   const open = verdict.filter(({ n, taken }) => taken && !goesWith[n]);
   if (sort && open.length > 1) {
@@ -101,6 +100,13 @@ export async function takeOver({ at, drawn, keep, photo, sort, words }: TakeAsk)
     ...(enlarged > 1.3 ? [`The photo is larger than what the model draws: what is new is ${Math.round(100 / enlarged).toString()} % as sharp. Naming a place ("at") sends only that part, as sharp as the photo.`] : []),
   ];
   return { ok: true, left: box.left, top: box.top, layer, places: verdict, letters, covers: covered / (photo.width * photo.height), enlarged, say };
+}
+
+/** Whether most of the lines that both have lie on each other: a thin chain on a new ground is hardly anything of the picture and yet lies where it lay. */
+function fitTogether({ fits, lined }: Real): boolean {
+  let all = 0, good = 0;
+  for (let p = 0; p < lined.length; p += 1) if (lined[p]) { all += 1; if (fits.of[p]! > 0.6) good += 1; }
+  return good > lined.length * 0.004 && good > all * 0.5;
 }
 
 /** For each place its number in `at`, which others it lies against when hardly more than the light on it is another; 0 for all others. A place `goes` or `leads`; what was only drawn anew does neither. */

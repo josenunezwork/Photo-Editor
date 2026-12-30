@@ -52,13 +52,25 @@ export function realIn(was: Planes, now: Planes, isThere: (p: number) => boolean
     if (n === 0) light = lightsOf(asked, weight, by);
   }
   settled(was, now, weight, lights, raw, light, isThere);
-  light = lightsOf(asked, weight, by);
+  light = unspilled(was, now, weight, lightsOf(asked, weight, by));
   const calm = made(weight, (p) => (Math.abs(a.of[p]!) + Math.abs(b.of[p]!) < CALM ? weight.of[p]! : 0)), lit = [0, 1, 2].map(() => made(a, () => 0)), full = shrunk(made(calm, (p) => calm.of[p]! + 0.0005));
   for (let p = 0; p < calm.of.length; p += 1) if (calm.of[p]! > 0) { relit(OUT, was[0].of[p]!, was[1].of[p]!, was[2].of[p]!, light.was[0].of[p]!, light.was[1].of[p]!, light.was[2].of[p]!, light.now[0].of[p]!, light.now[1].of[p]!, light.now[2].of[p]!); for (let c = 0; c < 3; c += 1) lit[c]!.of[p] = (now[c]!.of[p]! - OUT[c]!) * calm.of[p]!; }
   const near = Math.max(2, Math.round(by / 4)), all = softer(full, near), rest = lit.map((one) => { const sum = softer(shrunk(one), near); return grown(made(sum, (p) => held(sum.of[p]! / all.of[p]!, -MOST_REST, MOST_REST)), weight); }) as unknown as Planes;
   // A soft rim to the inside: one step further out lies what was refused.
   const rim = Math.max(2, Math.round(by * 0.7)), eased = softer(made(weight, (p) => (weight.of[p]! > 0.5 ? 1 : 0)), rim);
   return { weight: made(weight, (p) => Math.min(weight.of[p]!, Math.max(0, eased.of[p]! * 2 - 1))), was: light.was, now: light.now, rest, fits, lined };
+}
+/** The light of a changed ground reaches a little over the edge of the thing before it. Where the photo's pixels come nearer to the drawing as they are than lit anew, they stay as they are. */
+const SPILL = 3;
+function unspilled(was: Planes, now: Planes, weight: Plane, light: { was: Planes; now: Planes }): { was: Planes; now: Planes } {
+  const more = soft(made(weight, (p) => {
+    if (weight.of[p]! <= 0) return 0;
+    relit(OUT, was[0].of[p]!, was[1].of[p]!, was[2].of[p]!, light.was[0].of[p]!, light.was[1].of[p]!, light.was[2].of[p]!, light.now[0].of[p]!, light.now[1].of[p]!, light.now[2].of[p]!);
+    let lit = 0, plain = 0;
+    for (let c = 0; c < 3; c += 1) { lit = Math.max(lit, Math.abs(OUT[c]! - now[c]!.of[p]!)); plain = Math.max(plain, Math.abs(was[c]!.of[p]! - now[c]!.of[p]!)); }
+    return lit - plain;
+  }), 2);
+  return { was: light.was, now: light.now.map((one, c) => made(one, (p) => { const stays = held(more.of[p]! / SPILL, 0, 1); return one.of[p]! * (1 - stays) + light.was[c]!.of[p]! * stays; })) as unknown as Planes };
 }
 /** How far a color is from the one drawn there, or right beside it: a line drawn a pixel beside its place is the same line. */
 function nearest(now: Planes, p: number, color: readonly number[]): number {
@@ -81,17 +93,24 @@ const askedOf = (was: Planes, now: Planes, calm: Plane): Asked => { const old = 
 /** How far the color itself went to another one, of 255 and apart from brighter and darker: a yellow ground that is gray now is another ground, whatever lines run over it. */
 function recolored(was: Planes, now: Planes): Plane {
   const old = was.map(shrunk), to = now.map(shrunk);
-  return made(old[0]!, (p) => { const more = brightness(to[0]!.of[p]!, to[1]!.of[p]!, to[2]!.of[p]!) / brightness(old[0]!.of[p]!, old[1]!.of[p]!, old[2]!.of[p]!); return Math.max(...old.map((one, c) => Math.abs(to[c]!.of[p]! - one.of[p]! * more))); });
+  return made(old[0]!, (p) => {
+    const bright = brightness(to[0]!.of[p]!, to[1]!.of[p]!, to[2]!.of[p]!), more = bright / brightness(old[0]!.of[p]!, old[1]!.of[p]!, old[2]!.of[p]!), far = held((Math.abs(Math.log(more)) - TWICE) / TWICE_MORE, 0, 1) * OTHER_COLOR;
+    return Math.max(far, held(TINT_AT / bright, 1, 2) * Math.max(...old.map((one, c) => Math.abs(to[c]!.of[p]! - one.of[p]! * more))));
+  });
 }
 const SAME_COLOR = 16, OTHER_COLOR = 30;
+/** On something dark the same few steps are a stronger color. And past twice as bright or dark (as logarithms) it is another ground, too: white cloth that became dark green. */
+const TINT_AT = 90, TWICE = 0.7, TWICE_MORE = 0.3;
 /** Under a light so much stronger a dark bean would look like the wood that is there now. Fainter than this what the drawing has there is no new thing but something invented; a photo with stronger lines than that is no blank sheet; and of what lies around it so much must have stayed. */
 const MORE = 1.35, INVENTED = 26, BLANK = 4, AROUND = 0.6, MOST_BLANK = 0.05;
 /** The strokes of a letter drawn a hair beside their place differ much, but they lie in the middle of what fits. */
 const INSIDE = 0.85, MOST_STROKE = 0.004;
+/** But both must have a stroke there: the rim of a thing that is gone has nothing against it. */
+const DRAWN = 0.2;
 /** Blank places in the middle of a thing that stayed count as the thing: an image model likes to print something on an empty sheet. And a few pixels that fit by chance, alone in what is new, are no thing. */
 function settled(was: Planes, now: Planes, weight: Plane, lights: readonly [Plane, Plane], fits: Plane, slow: { was: Planes; now: Planes }, isThere: (p: number) => boolean): void {
-  const { height, width } = weight, count = width * height, seen = new Uint8Array(count), change = made(weight, (p) => { const more = brightness(slow.now[0].of[p]!, slow.now[1].of[p]!, slow.now[2].of[p]!) / brightness(slow.was[0].of[p]!, slow.was[1].of[p]!, slow.was[2].of[p]!); if (more > MORE || more < 1 / MORE) return 255; relit(OUT, was[0].of[p]!, was[1].of[p]!, was[2].of[p]!, slow.was[0].of[p]!, slow.was[1].of[p]!, slow.was[2].of[p]!, slow.now[0].of[p]!, slow.now[1].of[p]!, slow.now[2].of[p]!); return Math.max(Math.abs(OUT[0]! - now[0].of[p]!), Math.abs(OUT[1]! - now[1].of[p]!), Math.abs(OUT[2]! - now[2].of[p]!)); }), alike = soft(change, 3), [own, drew] = lights.map((of) => { const lines = linesOf(of, 5); return made(of, (p) => lines.of[p]! ** 2); }) as [Plane, Plane];
-  const isThing = (p: number): boolean => weight.of[p]! >= 0.5, isBlank = (p: number): boolean => !isThing(p) && isThere(p) && alike.of[p]! < INVENTED, isStroke = (p: number): boolean => !isThing(p) && fits.of[p]! > 0;
+  const { height, width } = weight, count = width * height, seen = new Uint8Array(count), change = made(weight, (p) => { const more = brightness(slow.now[0].of[p]!, slow.now[1].of[p]!, slow.now[2].of[p]!) / brightness(slow.was[0].of[p]!, slow.was[1].of[p]!, slow.was[2].of[p]!); if (more > MORE || more < 1 / MORE) return 255; relit(OUT, was[0].of[p]!, was[1].of[p]!, was[2].of[p]!, slow.was[0].of[p]!, slow.was[1].of[p]!, slow.was[2].of[p]!, slow.now[0].of[p]!, slow.now[1].of[p]!, slow.now[2].of[p]!); return Math.max(Math.abs(OUT[0]! - now[0].of[p]!), Math.abs(OUT[1]! - now[1].of[p]!), Math.abs(OUT[2]! - now[2].of[p]!)); }), alike = soft(change, 3), [own, drew] = lights.map((of) => { const lines = linesOf(of, 5); return made(of, (p) => lines.of[p]! ** 2); }) as [Plane, Plane], local = soft(own, 2);
+  const isThing = (p: number): boolean => weight.of[p]! >= 0.5, isBlank = (p: number): boolean => !isThing(p) && isThere(p) && alike.of[p]! < INVENTED && local.of[p]! < BLANK * BLANK * 2, isStroke = (p: number): boolean => !isThing(p) && fits.of[p]! > 0;
   for (const is of [isThing, isStroke, isBlank]) { seen.fill(0); for (let start = 0; start < count; start += 1) {
     if (seen[start] || !is(start)) continue;
     const place = [start];
@@ -102,7 +121,7 @@ function settled(was: Planes, now: Planes, weight: Plane, lights: readonly [Plan
       mine += own.of[p]!; theirs += drew.of[p]!;
       for (const q of [x ? p - 1 : -1, x < width - 1 ? p + 1 : -1, p - width, p + width]) { if (q < 0 || q >= count) continue; if (is(q)) { if (!seen[q]) { seen[q] = 1; place.push(q); } } else { edge += 1; if (isThing(q)) thing += 1; } }
     }
-    if (is === isThing) { if (place.length < count * 0.0004) for (const p of place) weight.of[p] = 0; } else if (is === isStroke) { if (place.length < count * MOST_STROKE && thing > edge * INSIDE) for (const p of place) weight.of[p] = 1; } else if (place.length < count * MOST_BLANK && thing > edge * AROUND && mine < place.length * BLANK * BLANK && mine < theirs * 1.5) for (const p of place) weight.of[p] = 1;
+    if (is === isThing) { if (place.length < count * 0.0004) for (const p of place) weight.of[p] = 0; } else if (is === isStroke) { if (place.length < count * MOST_STROKE && thing > edge * INSIDE && theirs > mine * DRAWN && mine > theirs * DRAWN) for (const p of place) weight.of[p] = 1; } else if (place.length < count * MOST_BLANK && thing > edge * AROUND && mine < place.length * BLANK * BLANK && mine < theirs * 1.5) for (const p of place) weight.of[p] = 1;
   } }
 }
 
