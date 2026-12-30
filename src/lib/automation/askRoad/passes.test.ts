@@ -247,6 +247,6 @@ it('clears a place for nothing before a picture is drawn, on the pixels it is ha
 it('tells of every step that was refused when a program stops at the first', async () => {
   const mine = job({ cutOut: vi.fn<CutOut>(({ words }) => Promise.resolve({ ok: false, usd: 0, say: `No edge round “${words}”.` })) });
   const error: unknown = await runInPasses(`const photo = await readPicture('a.jpg'); const jar = ${CUT}, cup = await cutOut(photo, 'the cup', [50, 5, 90, 40]); const done = jar; ${END}`, mine).catch((one: unknown) => one);
-  expect(error).toMatchObject({ code: 'program', detail: expect.stringMatching(/the jar[\s\S]*for all of them at once:\n- No edge round “the cup”\./u) });
+  expect(error).toMatchObject({ code: 'program', detail: expect.stringMatching(/the jar[\s\S]*all in one go:\n- No edge round “the cup”\./u) });
   expect((error as ProgramBoxError).detail.split('the jar')).toHaveLength(2);
 });
