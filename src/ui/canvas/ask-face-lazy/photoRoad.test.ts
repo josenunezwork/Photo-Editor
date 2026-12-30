@@ -97,6 +97,9 @@ it('lays one picture made of the open photo over it, and sends nothing of anothe
   await until('done');
   const [, , layers, , , options] = fake.drafts[0]!;
   expect([(layers as { kind: string; width: number }[]).map(({ kind, width }) => [kind, width]), options]).toEqual([[['layer', 80]], expect.objectContaining({ frame: null, hidesPhoto: false })]);
+  // Only what is new lies there; the rest of the photo shows from below.
+  const { bytes } = (layers as { bytes: Uint8Array }[])[0]!, full = bytes.filter((_, at) => at % 4 === 3);
+  expect([full.some((one) => one === 255), full.some((one) => one === 0), full.every((one) => one === 0 || one === 255)]).toEqual([true, true, true]);
   fake.says = [HAND];
   const asked = fake.sent.length;
   useEditorStore.getState().setDocument({ ...createBlankDocument(80, 60), name: 'other.jpg' });

@@ -145,7 +145,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
       if (photos && leaving) {
         const road = await import('./photoRoad');
         desk ??= road.photoDesk(wish.files, document, closed.signal);
-        made = await road.takePhotoRoad({ way: photos, desk, wish: [wish.words, ...answers.map(({ said }) => said)].join('\n'), task, page, files: over, document: over ? null : document, look: gearOf(writer.id).look, port, ask: leaving.ask, run, live: says, send, signal, agree: plan => pressed(plan, signal) });
+        made = await road.takePhotoRoad({ way: photos, desk, wish: [wish.words, ...answers.map(({ said }) => said)].join('\n'), task, page, files: over, look: gearOf(writer.id).look, port, ask: leaving.ask, run, live: says, send, signal, agree: plan => pressed(plan, signal) });
       }
       const written = made ?? (leaving
         ? await writeProgram({ ask: leaving.ask, look: gearOf(writer.id).look, lookAt: outcome => glanceAtOutcome(outcome, leaving.open, over ?? [], port, signal), page, pictures, signal, task, run: text => run(text), onStep: (step) => { if (!signal.aborted) says.step(step); } })
@@ -154,7 +154,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
       const { answer, printed } = written.outcome;
       if (answer?.did === 'ask') { question = { asked: answer.say, program: written.program }; send({ kind: 'asks', question: answer.say }); return; }
       if (answer?.did === 'refuse') { fail(plainSay(answer.say), mine); return; }
-      const { results } = written.outcome, layers = results.filter((one): one is LayerResult => one.kind === 'layer'), draft = document && layers.length > 0 ? await openProgramBoxDraft(actions, document, layers, signal, hinder, { frame: made?.frame ?? null, hidesPhoto: !!made?.frame }) : null;
+      const { results } = written.outcome, layers = results.filter((one): one is LayerResult => one.kind === 'layer'), draft = document && layers.length > 0 ? await openProgramBoxDraft(actions, document, layers, signal, hinder, { frame: made?.frame ?? null, hidesPhoto: made?.hidesPhoto ?? false }) : null;
       if (signal.aborted) { if (draft && typeof draft !== 'string') draft.drop(); return; }
       if (typeof draft === 'string') { fail(draftWords(draft), mine); return; }
       const lines = [answer ? plainSay(answer.say) : printed, ...(made?.notes ?? []), ...notesOf(results), ...(over ? recordOf(over, new Set([...looked, ...results.flatMap(one => (one.kind === 'move' ? [one.from] : []))]), unread, [], answer?.say) : []), ...(over && results.length > 0 ? [COPY.originals] : [])].filter(Boolean);

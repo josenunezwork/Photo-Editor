@@ -71,13 +71,20 @@ function held(read: (name: string) => Promise<Pixels | null>): (name: string) =>
 
 type Layer = Extract<ProgramBoxResult, { readonly kind: 'layer' }>;
 type Picture = Extract<ProgramBoxResult, { readonly kind: 'picture' }>;
+/** Only what is not as it was, on clear ground: the rest is the photo itself, still there below. Null when the picture is clearer somewhere than the photo, or the same: then it cannot lie on it like that. */
+function onlyNew(bytes: Uint8Array, { data }: Pixels): Uint8Array | null {
+  const out = bytes.slice(), now = new Uint32Array(out.buffer), was = new Uint32Array(data.buffer, data.byteOffset, now.length);
+  let changed = 0;
+  for (let p = 0; p < now.length; p += 1) { if (now[p] === was[p]) now[p] = 0; else if (out[p * 4 + 3] === 255) changed += 1; else return null; }
+  return changed > 0 ? out : null;
+}
 /** The one finished picture of the open photo lies on it as a layer, and in another size the canvas takes that size. Several are new files. */
-function overOpen(results: readonly ProgramBoxResult[], flat: string, { height, width }: Pick<Document, 'height' | 'width'>): { readonly results: readonly ProgramBoxResult[]; readonly frame: { readonly width: number; readonly height: number } | null; /** The picture that lies there in the photo's own size. */ readonly lies: string | null } {
+function overOpen(results: readonly ProgramBoxResult[], flat: string, own: Pixels): { readonly results: readonly ProgramBoxResult[]; readonly frame: PhotoEnd['frame']; readonly hidesPhoto: boolean; /** The picture that lies there in the photo's own size. */ readonly lies: string | null } {
   const hasLayers = results.some(({ kind }) => kind === 'layer'), pictures = results.filter((one): one is Picture => one.kind === 'picture'), [one] = pictures;
-  if (hasLayers || pictures.length !== 1 || !one || one.packed) return { results, frame: null, lies: hasLayers ? flat : null };
-  const isSame = one.width === width && one.height === height;
-  const layer: Layer = { kind: 'layer', name: COPY.layer, left: 0, top: 0, width: one.width, height: one.height, opacity: 1, blendMode: 'normal', bytes: one.bytes };
-  return { results: results.map((other) => (other === one ? layer : other)), frame: isSame ? null : { width: one.width, height: one.height }, lies: isSame ? one.name : null };
+  if (hasLayers || pictures.length !== 1 || !one || one.packed) return { results, frame: null, hidesPhoto: false, lies: hasLayers ? flat : null };
+  const isSame = one.width === own.width && one.height === own.height, over = isSame ? onlyNew(one.bytes, own) : null;
+  const layer: Layer = { kind: 'layer', name: COPY.layer, left: 0, top: 0, width: one.width, height: one.height, opacity: 1, blendMode: 'normal', bytes: over ?? one.bytes };
+  return { results: results.map((other) => (other === one ? layer : other)), frame: isSame ? null : { width: one.width, height: one.height }, hidesPhoto: !over, lies: isSame ? one.name : null };
 }
 
 /** New layers as the picture they make on the open photo. One that mixes in another way than plainly is left to the small look, which knows how. */
@@ -132,7 +139,6 @@ export interface PhotoJob {
   readonly task: ProgramTask;
   readonly page: string;
   readonly files: readonly File[] | null;
-  readonly document: Document | null;
   readonly look: WriterGear['look'];
   readonly port: ProgramBoxPort;
   readonly ask: AskWriter;
@@ -143,9 +149,9 @@ export interface PhotoJob {
   readonly agree: (plan: AskPlan) => Promise<boolean>;
   readonly signal: AbortSignal;
 }
-export interface PhotoEnd { readonly program: string; readonly outcome: ProgramBoxOutcome; readonly doubts: readonly AskFaceDoubt[]; /** For the person, beside what the program says. */ readonly notes: readonly string[]; readonly frame: { readonly width: number; readonly height: number } | null }
+export interface PhotoEnd { readonly program: string; readonly outcome: ProgramBoxOutcome; readonly doubts: readonly AskFaceDoubt[]; /** For the person, beside what the program says. */ readonly notes: readonly string[]; /** Another size for the canvas. */ readonly frame: { readonly width: number; readonly height: number } | null; /** The new layer holds all there is to be seen. */ readonly hidesPhoto: boolean }
 
-export async function takePhotoRoad({ agree, ask, desk, document, files, live, look, page, port, run, send, signal, task, way: { canPaint, flat, look: { pictures }, look: { open } }, wish }: PhotoJob): Promise<PhotoEnd> {
+export async function takePhotoRoad({ agree, ask, desk, files, live, look, page, port, run, send, signal, task, way: { canPaint, flat, look: { pictures }, look: { open } }, wish }: PhotoJob): Promise<PhotoEnd> {
   const names = flat === null ? files!.map(({ name }) => name) : [flat], own = flat === null ? null : await desk.photo(flat), ports = photoPorts(canPaint), memory = desk.memory ? goingOn(desk.memory) : newMemory();
   const lists = (await Promise.all((files ?? []).filter(({ name }) => /\.(?:csv|txt)$/iu.test(name)).map(async (file) => `${file.name}:\n${(await file.slice(0, 2000).text()).trim()}`))).join('\n');
   if (flat !== null && !own) throw new ProgramBoxError('input');
@@ -176,7 +182,7 @@ export async function takePhotoRoad({ agree, ask, desk, document, files, live, l
     ...(own && flat !== null ? { together: (outcome: ProgramBoxOutcome) => together(outcome, flat, own) } : {}),
   });
   signal.throwIfAborted();
-  const { answer, printed, results } = end.outcome, laid = flat !== null && document ? overOpen(results, flat, document) : { results, frame: null, lies: null };
+  const { answer, printed, results } = end.outcome, laid = flat !== null && own ? overOpen(results, flat, own) : { results, frame: null, hidesPhoto: false, lies: null };
   const seen = results.filter(({ kind }) => kind === 'picture').length + (flat !== null && results.some(({ kind }) => kind === 'layer') ? 1 : 0);
-  return { program: end.program, outcome: { answer, printed, results: laid.results }, frame: laid.frame, notes: drawn.has(end.outcome) ? [COPY.drew] : [], doubts: [...doubtsOf(end.looks, names, seen, laid.lies), ...end.doubts.map((why) => ({ why }))] };
+  return { program: end.program, outcome: { answer, printed, results: laid.results }, frame: laid.frame, hidesPhoto: laid.hidesPhoto, notes: drawn.has(end.outcome) ? [COPY.drew] : [], doubts: [...doubtsOf(end.looks, names, seen, laid.lies), ...end.doubts.map((why) => ({ why }))] };
 }
