@@ -30,7 +30,7 @@ import { parseArgs, promisify } from 'node:util';
 
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import { runProgramInBox } from '@/lib/automation/programBox/programBoxRun';
-import { lookAtFiles, lookAtOutcome, wordsInFiles, type LookTools } from '@/lib/automation/program/programLook';
+import { lookAtFiles, lookAtOutcome, lookLarge, wordsInFiles, type LookTools } from '@/lib/automation/program/programLook';
 import { firstThree, picturesFor, programIn, promptFor, type ProgramTask } from '@/lib/automation/program/programTask';
 import { writeProgram, WriterError, type AskWriter } from '@/lib/automation/program/writeProgram';
 import { gearOf, type WriterGear } from '@/lib/automation/program/writerGears';
@@ -136,7 +136,7 @@ async function runWish(id: string, number: number, desk: string): Promise<Row> {
         try { const ran = await runNamed(names, program); if (ran.answer) { first ??= ran; answers += 1; } else row.wentBack.push('looked'); return ran; }
         catch (error) { if (error instanceof ProgramBoxError) row.wentBack.push(`${error.code} ${error.detail}`.slice(0, 300)); throw error; }
       }),
-      lookAt: (made) => inBox(() => steadily(() => lookAtOutcome(tools, names, made))),
+      lookAt: (made) => inBox(() => steadily(() => lookAtOutcome(tools, names, made))), lookLarge: (made, numbers) => inBox(() => lookLarge(tools, made, numbers)),
     });
     // More than ten pictures: the person sees three, and then lets the same program do all.
     outcome = !written.outcome.answer ? null : three && written.outcome.answer.did === 'done' ? await inBox(() => runOver(all.map(({ name }) => name), written.program)) : written.outcome;

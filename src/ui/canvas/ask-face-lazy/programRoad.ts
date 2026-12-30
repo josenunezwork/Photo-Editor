@@ -28,7 +28,7 @@ import { plainSay, PROGRAM_BOX_COPY, sentWords, writerName, writerTrouble } from
 import { openProgramBoxDraft, type ProgramBoxDraft } from '@/ui/canvas/program-box-lazy/programBoxDraft';
 import { areOneRun, besideEachOther } from '@/ui/canvas/program-box-lazy/joinedRuns';
 import { notesOf, recordOf, saveResults } from '@/ui/canvas/program-box-lazy/programBoxResults';
-import { glanceAtFiles, glanceAtOpen, glanceAtOutcome, type Glance } from '@/ui/canvas/program-box-lazy/programGlance';
+import { glanceAtFiles, glanceAtOpen, glanceAtOutcome, glanceLarge, type Glance } from '@/ui/canvas/program-box-lazy/programGlance';
 import { programLive, type ProgramLive } from '@/ui/canvas/program-box-lazy/programLive';
 import { newRecord, runProgramOver, type RunRecord } from '@/ui/canvas/program-box-lazy/programOver';
 import { checkStillThere, fixWhatMayLeave, untilInFront } from '@/ui/canvas/program-box-lazy/whatMayLeave';
@@ -69,7 +69,7 @@ type LeftOut = Pick<RunRecord, 'unread' | 'stoppedAt'>;
 /** What a turn came to. `notes`: for the person, beside what the program says. */
 type Ended = PhotoEnd | (WrittenProgram & { readonly notes?: readonly string[] }) | Awaited<ReturnType<typeof import('./photoRoad').lookOverFiles>>;
 /** One turn while it runs: what is finished in it outlives its end. */
-interface Turn { readonly over: readonly File[] | null; readonly isFirstThree: boolean; readonly finished: FinishedFiles; readonly record: RunRecord; readonly goesOn: Result | null; /** All files once more, because two halves do not make one whole. This is what stands when that does not come to its end. */ readonly halves: Result | null; readonly before: Result | null; program: string; stands: (() => Promise<Ended>) | null }
+interface Turn { readonly over: readonly File[] | null; readonly isFirstThree: boolean; readonly finished: FinishedFiles; readonly record: RunRecord; readonly goesOn: Result | null; /** All files once more, because two halves do not make one whole. This is what stands when that does not come to its end. */ readonly halves: Result | null; readonly before: Result | null; program: string; stands: (() => Promise<Ended>) | null; /** The desk works on it, and what it has kept so far lies there. */ isAtDesk?: true }
 
 const leftOutOf = ({ goesOn, halves, record: { stoppedAt, unread } }: Pick<Turn, 'goesOn' | 'halves' | 'record'>): LeftOut => { const was = (goesOn ?? halves)?.leftOut; return { unread: new Set([...was?.unread ?? [], ...unread]), stoppedAt: new Set([...was?.stoppedAt ?? [], ...stoppedAt]) }; };
 const isStillThere = (document: Document): boolean => { try { checkStillThere(document); return true; } catch { return false; } };
@@ -81,6 +81,8 @@ const asFiles = (one: Result): ProgramBoxResult[] => [...unsavedIn(one), ...(one
 const unsavedIn = ({ results, saved }: Result): ProgramBoxResult[] => results.filter(one => one.kind !== 'layer' && !saved.has(one));
 
 /** With the photo tools only when the small pictures go along: places are read off them. */
+/** Not Now to the finder at the desk holds there until the app is closed. The other ways ask for themselves. */
+let hasNoFinderAtDesk = false;
 const waysOf = ({ photos }: Seen, { pictures }: AskWish): PhotoWay | null => (pictures || photos?.beside ? photos : null);
 const newestStep = (): object | undefined => useEditorStore.getState().history.undoStack.at(-1);
 const taskFor = (seen: Seen, wish: AskWish, answers: NonNullable<ProgramTask['answers']>): ProgramTask => {
@@ -295,11 +297,11 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
         desk ??= road.photoDesk(wish.files, document, closed.signal, photos.beside, () => (document ? untilInFront(document, closed.signal, () => { send({ kind: 'saying', words: COPY.aside(document.name) }); }) : Promise.resolve()));
         made = await road.takePhotoRoad({
           way: photos, desk, document: over ? null : document, wish: [task.words, ...answers.map(({ said }) => said)].join('\n'), task, page, files: over, look: gearOf(writer.id).look, port, ask: leaving.ask, run, checkStillOpen: isStillOpen, live: says, send, signal, ready, agree: async plan => await pressed(plan, signal) !== null,
-          read: () => [...was.record.looked, ...[...was.record.layers].map(name => COPY.layer(name))], onStands: (end) => { was.stands = end; },
+          read: () => [...was.record.looked, ...[...was.record.layers].map(name => COPY.layer(name))], onStands: (end) => { was.stands = end; }, onDesk: () => { was.isAtDesk = true; },
         });
       }
       let written: Ended = made ?? (leaving
-        ? await writeProgram({ ask: leaving.ask, look: gearOf(writer.id).look, lookAt: outcome => glanceAtOutcome(outcome, leaving.open, over ?? [], port, signal), page, pictures, signal, task, run: text => run(text), onStep: (step) => { if (!signal.aborted) says.step(step); } })
+        ? await writeProgram({ ask: leaving.ask, look: gearOf(writer.id).look, lookAt: outcome => glanceAtOutcome(outcome, leaving.open, over ?? [], port, signal), lookLarge: (outcome, numbers) => glanceLarge(outcome, numbers, over ?? [], port, signal), page, pictures, signal, task, run: text => run(text), onStep: (step) => { if (!signal.aborted) says.step(step); } })
         : { program: before!.program, outcome: await run(before!.program), doubts: [] });
       if (signal.aborted) return;
       const { answer } = written.outcome;
@@ -344,6 +346,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     const isCut = what === 'cut', cutter = isCut ? await lacksModel() : { model: false }, lacks: Lacks = { ...cutter, engine: !cutter.hasSpare && seen?.isEngineOff === true && await isEngineOff(), ...(what === 'draw' ? { draws: true } : {}) };
     if (!lacks.model && (isCut || !lacks.engine)) return true;
     if (isCut && isCutDeclined) return false;
+    if (isCut && hasNoFinderAtDesk && now?.isAtDesk && !lacks.hasSpare) { isByHand = true; return false; }
     const isHere = await provide(lacks, (plan) => { offered = lacks; return pressed(plan, signal).finally(() => { offered = null; }); }, (words) => { if (!signal.aborted) send({ kind: 'saying', words }); }, signal);
     if (isHere && lacks.engine && seen) seen = { ...seen, isEngineOff: false };
     return isHere;
@@ -373,6 +376,8 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     },
     goWithout() {
       if (!priced || !offered || !seen) return;
+      // At the desk a new start would throw away what is kept there: it hears that there is no finder, and draws the outline itself.
+      if (now?.isAtDesk && offered.model && !offered.hasSpare) { hasNoFinderAtDesk = isByHand = true; priced(null); return; }
       declineLacks(offered);
       isCutDeclined ||= offered.model && !offered.hasSpare;
       // The way without the photo tools knows no added image and none that was drawn and paid: there this one cut refuses, and the work goes on.

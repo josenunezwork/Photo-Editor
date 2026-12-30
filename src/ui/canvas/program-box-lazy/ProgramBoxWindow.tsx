@@ -28,7 +28,7 @@ import { besideEachOther } from './joinedRuns';
 import { openProgramBoxDraft, type ProgramBoxDraft } from './programBoxDraft';
 import { inFolder, isPhotoFile, namedApart, nameOfResult, notesOf, PROGRAM_BOX_FILES, recordOf, saveResults, smallPhoto } from './programBoxResults';
 import { changeProgramButtons, programButtons, type ProgramButton } from './programButtons';
-import { glanceAtFiles, glanceAtOpen, glanceAtOutcome, type Glance } from './programGlance';
+import { glanceAtFiles, glanceAtOpen, glanceAtOutcome, glanceLarge, type Glance } from './programGlance';
 import { programLive, type ProgramLive } from './programLive';
 import { newRecord, runProgramOver, type RunRecord } from './programOver';
 import { ResultPictures } from './ResultPictures';
@@ -197,7 +197,7 @@ function ProgramBoxSheet() {
     const leaving = fixWhatMayLeave(photo, glance.open, pictures.length > 0, askConnected(ai, consent, piece => liveRef.current?.piece(piece)));
     setAnswered({ subject, all: said });
     void begin(three ?? files, three !== null, true, null, (port, signal, runIt) => writeProgram({
-      ask: leaving.ask, look: gearOf(writer.id).look, lookAt: outcome => glanceAtOutcome(outcome, leaving.open, given, port, signal), page, pictures, signal, task: task(pictures.length), run: (text) => {
+      ask: leaving.ask, look: gearOf(writer.id).look, lookAt: outcome => glanceAtOutcome(outcome, leaving.open, given, port, signal), lookLarge: (outcome, numbers) => glanceLarge(outcome, numbers, given, port, signal), page, pictures, signal, task: task(pictures.length), run: (text) => {
         setProgram(text);
         // Another photo is open now: no mend can help, and the same program may run on this one without a model.
         if (photo) checkStillOpen(photo);
