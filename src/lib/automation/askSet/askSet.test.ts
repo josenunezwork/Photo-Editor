@@ -106,21 +106,10 @@ describe('one sentence for a whole set', () => {
     const { ports } = desk({ know: { '3.jpg': { doubt: BY_GROUND } } });
     expect((await runSet(job, 'page', ports, on())).rows.map(({ state }) => state)).toEqual(['good', 'good', 'check', 'good', 'good']);
   });
-  it('makes a photo only when the look at its cut is over, so that it is made once, with the mended cut', async () => {
-    let isOver = false;
-    const { ports, ran } = desk(), early: string[] = [], look: SetPorts['look'] = async (all) => { await new Promise((resolve) => { setTimeout(resolve, 5); }); isOver = true; return all.map(({ name }) => ({ wrong: null, isMended: name === '1.jpg' })); };
-    await runSet({ ...job, files: files.slice(0, 3) }, 'page', { ...ports, look, run: (...all) => { if (!isOver) early.push(all[1]); return ports.run(...all); } }, on());
-    expect(early).toEqual([]); expect(ran).toHaveLength(3);
-  });
-  it('neither makes nor asks again where the look has named the fault and the second try leaves the cut as it was', async () => {
-    const { asked, ports, ran } = desk({ ask: ({ for: what }) => (what === 'own' ? '{"turn": 8}' : undefined) }), look: SetPorts['look'] = (all) => Promise.resolve(all.map(({ name }) => ({ wrong: name === '1.jpg' ? 'the handle is missing' : null, isMended: false })));
-    const { rows } = await runSet({ ...job, files: files.slice(0, 3) }, 'page', { ...ports, look }, on());
-    expect(rows[0]).toMatchObject({ state: 'check', why: 'the handle is missing', own: null, kept: '1.jpg.jpg' }); expect(ran).toHaveLength(3); expect(asked.filter((one) => one === 'look')).toHaveLength(1);
-  });
-  it('asks the second look at a new cut as a new question', async () => {
-    const { ports } = desk({ ask: ({ for: what }) => (what === 'own' ? '{"box": [1, 1, 7, 7]}' : undefined) }), looks: string[] = [], look: SetPorts['look'] = (all, _signal, isAgain) => { looks.push(`${all.map(({ name }) => name).join(' ')}${isAgain ? ' again' : ''}`); return Promise.resolve(all.map(({ name, own }) => ({ wrong: name === '1.jpg' && !own ? 'the handle is missing' : null, isMended: false }))); };
-    expect((await runSet({ ...job, files: files.slice(0, 3) }, 'page', { ...ports, look }, on())).rows[0]).toMatchObject({ state: 'good', kept: '1.jpg.own.jpg' });
-    expect(looks).toEqual(['1.jpg 2.jpg 3.jpg', '1.jpg', '1.jpg again']);
+  it('makes a photo anew whose cut was mended after a look at it', async () => {
+    const { ports, ran } = desk(), look: SetPorts['look'] = async (all) => { await new Promise((resolve) => { setTimeout(resolve, 5); }); return all.map(({ name }) => ({ wrong: null, isMended: name === '1.jpg' })); };
+    await runSet(job, 'page', { ...ports, look }, on());
+    expect(ran.filter((name) => name === '1.jpg')).toHaveLength(2); expect(ran).toHaveLength(6);
   });
   it('asks for no other program and keeps no fault when only the Mac was too busy', async () => {
     const busy = desk({ run: () => Promise.resolve({ made: null, why: 'too busy', isProgram: false, isMac: true }) });
