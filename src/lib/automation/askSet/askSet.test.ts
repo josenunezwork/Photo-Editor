@@ -8,7 +8,7 @@ import { oneAfterAnother, partsInOrder, sideBySide } from './sideBySide';
 import { runSet } from './runSet';
 import { shareOfThing } from './mostLost';
 import { threeThatDiffer } from './three';
-import type { PhotoFacts, RunOne, SetAsk, SetFacts, SetPorts } from './types';
+import type { PhotoFacts, RunOne, SetAsk, SetFacts, SetPorts, SetRow } from './types';
 import { ownIn } from './words';
 import { BY_GROUND, PLAIN_DOUBT } from './byGround';
 
