@@ -72,7 +72,6 @@
     "import-case:check": "vite-node scripts/check-import-case.ts",
     "docs:check": "vite-node scripts/check-docs.ts",
     "docs:source-pins": "vite-node --script scripts/list-source-pins.ts",
-    "docs:check:architecture": "vite-node --script scripts/check-architecture-map.ts",
     "docs:pictures": "vite-node scripts/docs-pictures/take.ts",
     "edges:check": "node scripts/gate/edges/edges.mjs",
     "design:eval": "vite-node scripts/design-eval.ts",
