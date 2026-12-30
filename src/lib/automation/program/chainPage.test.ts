@@ -47,13 +47,15 @@ it('a logo that lies beside the photo is no photo of the wish', async () => {
 });
 
 it('a thing that the photo ends at the bottom stands on that edge of a new picture', async () => {
-  const stood = async (cutOff: readonly string[]): Promise<[Record<string, number>, string[]]> => {
+  const stood = async (cutOff: readonly string[], then = ''): Promise<[Record<string, number>, string[]]> => {
     let where = {};
-    const { calls } = await runLine("photo.find('the pouch', [10, 10, 90, 90]).ground('#f6c445', {width: 1600, height: 1600})", ['a.jpg'], { cutOut: () => Promise.resolve({ ...fill(200, 300, '#404040'), cutOff }), stand: (of: Picture, how: object) => { where = how; return of; } });
+    const { calls } = await runLine("photo.find('the pouch', [10, 10, 90, 90]).ground('#f6c445', {width: 1600, height: 1600})" + then, ['a.jpg'], { cutOut: () => Promise.resolve({ ...fill(200, 300, '#404040'), cutOff }), stand: (of: Picture, how: object) => { where = how; return of; } });
     return [where, calls];
   };
   expect(await stood([])).toEqual([{ centerX: 800, foot: 1424, height: 1248 }, ['Ground', 'Shadow', 'Thing']]);
   expect((await stood(['bottom']))[0]).toEqual({ centerX: 800, foot: 1600, height: 1248 });
+  // Room for words above it.
+  expect((await stood([], ".write('New', {as: 'badge'})"))[0]).toEqual({ centerX: 800, foot: 1488, height: 1056 });
 });
 
 const noTools = { answer: () => Promise.reject(new Error('nobody is asked')) } as unknown as ProgramBoxTools;

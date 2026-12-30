@@ -31,6 +31,7 @@ export const CHAIN_EXAMPLES: readonly (readonly [wish: string, line: string])[] 
   ['On the label it should say Honey Oat, not Amber Vanilla', "photo.reword([190, 220, 420, 260], 'Amber Vanilla', 'Honey Oat').say('The label says Honey Oat now. Please make sure that the picture matches what you sell.')"],
   ['It leans, make it straight', 'photo.turn(-3, {level: true})'],
   ['All of them a little brighter', 'photos.forEach((one) => one.light(0.3))'],
+  ['The two upper drawers in sage, their labels stay', "for (const [at, label] of [[[[90, 60], [310, 64], [308, 150], [92, 146]], [180, 90, 220, 110]], [[[330, 64], [550, 60], [548, 146], [332, 150]], [420, 90, 460, 110]]]) photo.find('the drawer', at).color('#9caf88', {keep: label})"],
   ['Brighter, and the background white', "photo.light(0.4).find('the vase', [100, 40, 500, 440]).ground('#ffffff')"],
   ['The mug in blue and in green, two pictures', "for (const [name, color] of [['blue', '#2f5d9b'], ['green', '#3b6b4a']]) open('a.jpg').find('the mug with its handle', [130, 90, 480, 420]).color(color).save('mug-' + name + '.jpg')"],
 ];

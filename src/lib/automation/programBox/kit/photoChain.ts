@@ -31,7 +31,7 @@ const isCircle = (value: unknown): value is Circle => typeof value === 'object' 
 const isPlace = (value: unknown): value is Place => numbers(value, 4) || isOutline(value) || isCircle(value);
 const isThing = (value: State['on']): value is Thing => value !== null && 'data' in value;
 /** Points of a circle: enough that no corner shows. */
-const ROUND = 48, FILLS = 0.78, HOW_SOFT = 200;
+const ROUND = 48, FILLS = 0.78, FILLS_BELOW_WORDS = 0.66, FOOT_BELOW_WORDS = 0.93, HOW_SOFT = 200;
 const flatOutline = (place: Place): readonly number[] | Outline => (isCircle(place) ? Array.from({ length: ROUND }, (_, n) => [place.cx + place.r * Math.cos(n / ROUND * 2 * Math.PI), place.cy + place.r * Math.sin(n / ROUND * 2 * Math.PI)]) : place);
 const newName = (name: string, isClear: boolean): string => { const [, stem = name, ending = '.jpg'] = /^(.*?)(\.[^./]+)?$/u.exec(name) ?? []; return `${stem}-new${isClear ? '.png' : /^\.(?:png|jpe?g|webp|tiff?)$/iu.test(ending) ? ending : '.jpg'}`; };
 const hasClear = ({ data }: Picture): boolean => { for (let at = 3; at < data.length; at += 4) if (data[at]! < 255) return true; return false; };
@@ -54,6 +54,8 @@ export class Work {
   private name: string | null = null;
   private words: string | null = null;
   private isTaken = false;
+  /** Words are written on it somewhere in the line: a new ground of another size leaves them room above the thing. */
+  private hasWords = false;
   /** `printed`: files that some line prints on a photo, a logo mostly. They are no photos of the wish. */
   constructor(private readonly kit: ChainCommands, private readonly from: () => string, private readonly printed: Set<string>) {}
 
@@ -129,9 +131,9 @@ export class Work {
   }
   /** Large in the middle. A side where the photo ended it lies on that edge of the picture, or one would see the cut. */
   private stood(thing: Thing, { height, width }: { readonly width: number; readonly height: number }): Thing {
-    const ends = (side: string): boolean => thing.cutOff?.includes(side) === true, shape = thing.width / thing.height;
-    const tall = Math.round(ends('top') && ends('bottom') ? height : ends('left') && ends('right') ? width / shape : Math.min(FILLS * height, call(this.kit.tallest, thing), FILLS * width / shape)), wide = tall * shape;
-    return call(this.kit.stand, thing, { centerX: Math.round(ends('left') ? wide / 2 : ends('right') ? width - wide / 2 : width / 2), foot: ends('bottom') ? height : ends('top') ? tall : Math.round((height + tall) / 2), height: tall });
+    const ends = (side: string): boolean => thing.cutOff?.includes(side) === true, shape = thing.width / thing.height, fills = this.hasWords ? FILLS_BELOW_WORDS : FILLS;
+    const tall = Math.round(ends('top') && ends('bottom') ? height : ends('left') && ends('right') ? width / shape : Math.min(fills * height, call(this.kit.tallest, thing), FILLS * width / shape)), wide = tall * shape;
+    return call(this.kit.stand, thing, { centerX: Math.round(ends('left') ? wide / 2 : ends('right') ? width - wide / 2 : width / 2), foot: ends('bottom') ? height : ends('top') ? tall : Math.round(this.hasWords ? Math.max(tall, FOOT_BELOW_WORDS * height) : (height + tall) / 2), height: tall });
   }
   /** `where`: a place or a list of places; without one, what the line is for. */
   away(where?: Many<Place>, how: { readonly keep?: Many<Stays> } = {}): this {
@@ -150,6 +152,7 @@ export class Work {
   }
   write(lines: unknown, how: { readonly keep?: Many<Stays>; readonly [name: string]: unknown } = {}): this {
     this.held(how);
+    this.hasWords = true;
     return this.makes(`“${[lines].flat(2).join(' ')}” is on it now`, async ({ on, photo }) => {
       // The thing the line is for stays free by itself, also where it stands now on a ground of another size.
       if (how.keep === undefined && !isThing(on)) throw new Error("write needs `keep`, what the words may not lie on, as you see it: photo.write('Sale', {keep: [left, top, right, bottom]}), a list of places, or [] when the photo is only ground.");
