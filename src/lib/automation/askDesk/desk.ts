@@ -16,7 +16,7 @@ import { isRecord } from '@/lib/guards';
 
 import { ALL_FACTS, isFrom, outsideFacts, placeFacts, rimFacts, signFacts, Told, Ways, type Facts } from './facts';
 import { piecesOf } from './freshEye';
-import { BESIDE_EDGE, difference, placeOf, RESULT_TIMES, ruled, timesOf, VIEW_EDGE } from './ruled';
+import { BESIDE_EDGE, difference, LINE_TIMES, placeOf, RESULT_TIMES, ruled, timesOf, VIEW_EDGE } from './ruled';
 import { saidAtDesk } from './page';
 
 type Outside = Exclude<ProgramBoxResult, { kind: 'layer' | 'move' | 'picture' }>;
@@ -236,7 +236,7 @@ export class Desk {
       try {
         const { against, at, line, of } = isRecord(one) ? one : { of: one, at: undefined, against: undefined, line: undefined }, now = await this.pictureOf(of), place = Array.isArray(at) && at.length === 4 && at.every((value) => typeof value === 'number' && Number.isFinite(value)) ? at as number[] : null, box = placeOf(place, now.pixels), where = `${now.name}, ${place ? `the place ${boxText(box)}` : `the whole, ${dimensionText(now.pixels.width, now.pixels.height)}`}`;
         const edge = all.length > 2 ? BESIDE_EDGE : VIEW_EDGE;
-        if (typeof line === 'string' && line) pictures.push({ pixels: ruled(now.pixels, box, edge, await this.lineOf(line, now.pixels)), shows: `${where}, with the rim of ${line} as a line in magenta${NOT_SHARP}` });
+        if (typeof line === 'string' && line) pictures.push({ pixels: ruled(now.pixels, box, edge, await this.lineOf(line, now.pixels), false, LINE_TIMES), shows: `${where}, with the rim of ${line} as a line in magenta${NOT_SHARP}` });
         else if (against === undefined || against === null || against === '') pictures.push(isRecord(one) && one.strong === true ? { pixels: ruled(now.pixels, box, edge, undefined, true), shows: `${where}, its contrast raised` } : now.kept && isResult(now.name, now.kept) ? { pixels: ruled(now.pixels, box, edge, undefined, false, RESULT_TIMES), shows: `${where}${percent(box, edge)}` } : { pixels: ruled(now.pixels, box, edge), shows: where });
         else {
           const was = await this.pictureOf(against);
