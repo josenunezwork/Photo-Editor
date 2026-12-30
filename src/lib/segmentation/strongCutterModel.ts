@@ -5,19 +5,19 @@
  * Both are fetched once, from a fixed revision, checked against SHA-256 and length, and kept on the device.
  * Nothing about a photo is sent anywhere.
  */
-import { STRONG_MODEL_FILE_BYTES, STRONG_RUNTIME_FILE_BYTES } from './strongCutterFacts';
 import { SALIENT_OBJECT_SIZE as SIZE, type SalientObjectProbability } from './salientObjectModel';
 
+/** The two lengths stand in strongCutterFacts.ts too: its chunk belongs to the page, and a worker that reads this file must not load it. */
 export interface PinnedFile { readonly url: string; readonly byteLength: number; readonly sha256: string }
 
 export const STRONG_MODEL_FILE: PinnedFile = {
   url: 'https://huggingface.co/ZhengPeng7/BiRefNet-V2_lite-DIS5K/resolve/d7cd1a5619e74af544957590039dcc3268f68eab/onnx/model.onnx',
-  byteLength: STRONG_MODEL_FILE_BYTES,
+  byteLength: 143_916_968,
   sha256: '76ab71c2558d9cc77f53b63724edcd2bf7a42da8eeda48abc41b3332d42e8a52',
 };
 export const STRONG_RUNTIME_FILE: PinnedFile = {
   url: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort-wasm-simd-threaded.jspi.wasm',
-  byteLength: STRONG_RUNTIME_FILE_BYTES,
+  byteLength: 17_920_659,
   sha256: 'b89a3efceeb6df2ba29a66fef59f48fd7b7c22a62af54c3cfe05e63863a07fd5',
 };
 

@@ -63,8 +63,8 @@ change.
 On busy backgrounds, Ask may offer a one-time 176 MB download, so that background removal cuts cleanly on your computer
 without sending your photo.
 
-In the new Ask of the Mac app the finder is a better one and takes 162 MB. If you have the finder from before, Ask offers the
-better one once; after **Not Now** it goes on with yours. The download is offered when a wish first needs a clean cut, and the
+In the new Ask of the Mac app a better finder comes along, and the one from before helps where the better one is not sure: 338 MB
+together. If you have the finder from before, Ask offers the better one once (162 MB); after **Not Now** it goes on with yours. The download is offered when a wish first needs a clean cut, and the
 same press turns on the image engine of the app, so that Claude can look at the result. If you have no finder, Ask traces the
 edges by hand after **Not Now** and says so.
 

@@ -1,6 +1,6 @@
 /**
  * The stronger cut-out model on this device (strongCutterModel.ts), in a worker of its own: one for the whole page, one photo
- * after the other, for it needs about 5 GB while it works. It speaks the protocol of the finder of before
+ * after the other, for it needs about 4 GB while it works. It speaks the protocol of the finder of before
  * (objectSegmentationPort.ts), so whoever asks need not know which of the two answers.
  */
 import * as ort from 'onnxruntime-web/jspi';
@@ -38,7 +38,8 @@ async function open(): Promise<ort.InferenceSession> {
   // Given by hand, it looks for no file of its own.
   ort.env.wasm.wasmBinary = runtime.buffer as ArrayBuffer;
   ort.env.wasm.numThreads = 1;
-  const session = await ort.InferenceSession.create(model, { executionProviders: ['webgpu'] });
+  // Its buffers go at the end of each run: 3.9 GB at the most instead of 5.3, and next to nothing between two photos, for 30 ms more.
+  const session = await ort.InferenceSession.create(model, { executionProviders: [{ name: 'webgpu', storageBufferCacheMode: 'lazyRelease' }] });
   // A graphics card can take every step and still answer nonsense: a disc on a pale ground tells at each start.
   if (!isDisc(await look(session, disc()))) { await session.release(); throw new Error('This device does not run the stronger cut-out model correctly.'); }
   return session;

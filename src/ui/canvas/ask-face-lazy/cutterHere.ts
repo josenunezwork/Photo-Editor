@@ -11,6 +11,8 @@ async function hasNativeCutter(): Promise<boolean> {
   const status = await getPlatformHost().models?.status({}).catch(() => null);
   return status?.ok === true && status.value.available.includes('isnet');
 }
+/** The cut-out model of before, in the shell of the Mac app or kept by the page. Asks for nothing. */
+export const isSpareHere = async (isSet = false): Promise<boolean> => (!isSet && await hasNativeCutter()) || await isSubjectObjectModelOnDevice();
 /** Whether the stronger cut-out model can be had here, and is. Its client names the model's address, so it loads by itself. */
 async function strongCutter(): Promise<'here' | 'lacking' | 'not-for-here'> {
   try {
@@ -23,7 +25,7 @@ let isSpareKept = false;
 export async function lacksModel(isSet = false): Promise<Pick<Lacks, 'hasSpare' | 'isStrong' | 'model'>> {
   const strong = await strongCutter();
   if (strong === 'here') return { model: false };
-  const hasSpare = (!isSet && await hasNativeCutter()) || await isSubjectObjectModelOnDevice();
+  const hasSpare = await isSpareHere(isSet);
   if (strong === 'not-for-here') return { model: !hasSpare };
   return hasSpare ? isSpareKept || strongCutterNo.allowed() || navigator.onLine === false ? { model: false } : { model: true, isStrong: true, hasSpare } : { model: true, isStrong: true };
 }

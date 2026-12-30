@@ -39,13 +39,19 @@ it('fetches nothing when the engine did not start', async () => {
   expect(fake.calls).toEqual(['engine']);
 });
 
-it('fetches the stronger model by itself, says its own size, and says when there is no room to keep it', async () => {
-  const strong = { model: true, isStrong: true, engine: false }, bring = () => LACKS_HANDS.bring(strong, click, () => undefined, new AbortController().signal);
-  expect(LACKS_HANDS.offer(strong, null).words).toMatch(/162 MB/u);
-  expect(LACKS_HANDS.offer({ ...strong, hasSpare: true }, null)).toMatchObject({ gets: expect.stringMatching(/finder you have/u) });
+it('brings the stronger model along with the one of before to a new person, alone to who has that one, and says the size of what it brings', async () => {
+  const strong = { model: true, isStrong: true, engine: false }, bring = (lacks: Parameters<typeof LACKS_HANDS.bring>[0]) => LACKS_HANDS.bring(lacks, click, () => undefined, new AbortController().signal);
+  expect(LACKS_HANDS.offer(strong, null).words).toMatch(/338 MB/u);
+  expect(LACKS_HANDS.offer({ ...strong, hasSpare: true }, null)).toMatchObject({ words: expect.stringMatching(/162 MB/u), gets: expect.stringMatching(/finder you have/u) });
   expect([setNeeds(strong)?.without, setNeeds({ ...strong, hasSpare: true })?.without]).toEqual([undefined, 'Send Without It']);
-  expect(await bring()).toBeNull();
+  expect(await bring({ ...strong, hasSpare: true })).toBeNull();
+  expect(fake.calls).toEqual(['strong']);
+  // The better one is here: that the other did not come stops nobody.
+  const both = bring(strong);
+  await vi.waitFor(() => { expect(fake.calls).toEqual(['strong', 'strong', 'download']); });
+  reportObjectModelDownload(null, 'failed');
+  expect(await both).toBeNull();
   fake.came = 'no-room';
-  expect(await bring()).toMatch(/free space/u);
-  expect(fake.calls).toEqual(['strong', 'strong']);
+  expect(await bring(strong)).toMatch(/free space/u);
+  expect(fake.calls).toEqual(['strong', 'strong', 'download', 'strong']);
 });

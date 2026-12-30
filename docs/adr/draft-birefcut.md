@@ -6,8 +6,9 @@ Decided by the lane `birefcut`, 30 December 2026, on the owner's page of that da
 and refused 28.
 
 **Now.** Where the page has WebGPU and a WebAssembly that can wait (JSPI), and the computer has 8 GB of memory or more, the same
-offer brings BiRefNet V2 lite: 162 MB, once, in the person's press. Who has IS-Net already is asked once, by a wish that needs a
-cut; Not Now is kept (`gimpshop.strongCutterDeclined.v1`) and IS-Net goes on. Nothing is fetched on a yes from before. Everywhere
+offer brings BiRefNet V2 lite, once, in the person's press. In one photo IS-Net is asked again where the new one is refused, before
+an edge is traced by hand or a picture is paid; so a new person gets both (338 MB), and who has IS-Net already is asked once, by a
+wish that needs a cut, for the new one alone (162 MB); Not Now is kept (`gimpshop.strongCutterDeclined.v1`) and IS-Net goes on. Nothing is fetched on a yes from before. Everywhere
 else, and when the new one fails here, IS-Net does the work as before. The older on-device tools keep IS-Net.
 
 **Why not LiteRT.** The two published conversions do not run: one gives nonsense on the graphics card and does not start on the

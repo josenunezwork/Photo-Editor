@@ -141,3 +141,15 @@ it('uses a cut with a gnawed edge that every look passed, and tells the person w
   };
   expect([await told(true), await told(false)]).toEqual([expect.stringMatching(/ragged at the bottom/u), undefined]);
 });
+
+it('asks the other finder only where the cut of the first one is refused, and before anything is paid', async () => {
+  const photo = blank(200, 200), pixels = blank(120, 100), first = vi.fn(), other = vi.fn(), paint = vi.fn();
+  photo.data.fill(255); pixels.data.fill(255);
+  const made = { ok: true, use: 'yes', say: [], thing: 'drum', left: 40, top: 50, pixels, report: { cutOff: [], unsureInside: 0, foot: null, box: { left: 40, top: 50, right: 160, bottom: 150 } } };
+  const asked = async (good: unknown) => {
+    const by: unknown[] = [], cut = ({ find }: { find: unknown }) => { by.push(find); return Promise.resolve(find === good ? made : { ok: false, say: 'x' }); };
+    const got = await cutOut({ photo, words: 'the drum', box: { left: 30, top: 40, right: 170, bottom: 160 } }, { cutout: first, cutoutElse: other, cut, paint, ask: vi.fn() } as unknown as ToolPorts, new AbortController().signal);
+    return [got.ok, by.length];
+  };
+  expect([await asked(first), await asked(other), paint.mock.calls.length]).toEqual([[true, 1], [true, 2], 0]);
+});

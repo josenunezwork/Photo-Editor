@@ -14,7 +14,7 @@ const FINDER_SHARE = 2;
 export async function setCutters(sam: SamFinder | null): Promise<{ readonly atOnce: SideBySide; readonly know: SetHands['know']; readonly mark: string; readonly close: () => void }> {
   const [{ objectFinders }, strong] = await Promise.all([import('@/ui/canvas/segmentation-lazy/objectSegmentationFinders'), import('@/ui/canvas/segmentation-lazy/strongCutterClient').then(async (one) => (await one.isStrongHere() ? one : null)).catch(() => null), primeDeviceMemoryFromHost()]);
   const atOnce = atOnceHere(), finders = objectFinders(Math.ceil(atOnce.cuts / FINDER_SHARE));
-  // The stronger model is one for all of them: it holds about 5 GB while it works, and a photo is with it for a third of a second.
+  // The stronger model is one for all of them: it holds about 4 GB while it works, and a photo is with it for a third of a second.
   const know = knowCutAside({ most: atOnce.cuts, connect: (onFailure) => (strong && !strong.isStrongBroken() ? strong.connectStrong(onFailure) : finders.connect(onFailure)), sam });
   return {
     atOnce, close: finders.close, mark: strong ? ' strong' : '',

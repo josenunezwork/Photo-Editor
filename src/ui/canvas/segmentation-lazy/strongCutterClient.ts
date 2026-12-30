@@ -26,7 +26,7 @@ export async function isStrongHere(): Promise<boolean> {
   return all.every(Boolean);
 }
 const LEAST_GB = 8;
-/** Whether it may be offered: this device can run it, has the memory for it (it takes 1.5 GB more than the finder of before), and it did not fail here. */
+/** Whether it may be offered: this device can run it, has the memory for it (about 4 GB while it works, as the finder of before), and it did not fail here. */
 export async function mayOfferStrong(): Promise<boolean> {
   if (isBroken || !await canRunStrong()) return false;
   await primeDeviceMemoryFromHost();

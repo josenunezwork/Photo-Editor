@@ -16,7 +16,7 @@ import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { nativeSegment } from '@/ui/canvas/segmentation-lazy/desktopNativeSegmentation';
 import { pageObjectSegmentation } from '@/ui/canvas/segmentation-lazy/objectSegmentationClient';
 
-import { isDeclined, isEngineOff, lacksModel } from './cutterHere';
+import { isDeclined, isEngineOff, isSpareHere, lacksModel } from './cutterHere';
 
 export interface PhotoToolsCan extends ChainCan { /** The engine is off: the first question to it offers to turn it on. */ readonly isEngineOff: boolean }
 
@@ -39,16 +39,26 @@ async function strongFound(source: { readonly width: number; readonly height: nu
     return await isStrongHere() ? await strongSegment(source, signal) : null;
   } catch { signal.throwIfAborted(); return null; }
 }
+const isStrongHere = (): Promise<boolean> => import('@/ui/canvas/segmentation-lazy/strongCutterClient').then((one) => one.isStrongHere()).catch(() => false);
+/** By the one of before. */
+async function spareFound({ data, height, width }: Pixels, signal: AbortSignal): Promise<SalientObjectProbability | null> {
+  return await nativeSegment('isnet', { width, height, rgba: new Uint8Array(data) }, { signal })
+    ?? await pageObjectSegmentation().model(signal).segmentObject({ width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }).catch(() => { signal.throwIfAborted(); return null; });
+}
+const coverOr = (found: SalientObjectProbability | null, size: Pick<Pixels, 'height' | 'width'>): ReturnType<typeof coverAside> => {
+  if (!found) throw new NoAnswer('The cut-out model on this Mac did not answer.');
+  return coverAside(found, size);
+};
 
 export const photoPorts = async (canPaint: boolean, by?: PhotoToolsCan['by']): Promise<ToolPorts> => ({
   ask: engineAsk, sam: await samCutFinder(), cut: cutOutAside(),
   ...(canPaint ? by ? { by, paint: (one, signal) => enginePaint({ ...one, by }, signal) } : { paint: enginePaint } : {}),
-  async cutout({ data, height, width }, signal) {
-    const found = await strongFound({ width, height, rgba: new Uint8Array(data) }, signal) ?? await nativeSegment('isnet', { width, height, rgba: new Uint8Array(data) }, { signal })
-      ?? await pageObjectSegmentation().model(signal).segmentObject({ width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }).catch(() => { signal.throwIfAborted(); return null; });
-    if (!found) throw new NoAnswer('The cut-out model on this Mac did not answer.');
-    return coverAside(found, { width, height });
+  async cutout(photo, signal) {
+    const { data, height, width } = photo;
+    return coverOr(await strongFound({ width, height, rgba: new Uint8Array(data) }, signal) ?? await spareFound(photo, signal), { width, height });
   },
+  // The two do not fail at the same things: where the stronger one is refused, the one of before often has it whole.
+  ...(await isStrongHere() && await isSpareHere() ? { cutoutElse: async ({ data, height, width }, signal) => coverOr(await spareFound({ data, height, width }, signal), { width, height }) } satisfies Pick<ToolPorts, 'cutoutElse'> : {}),
 });
 
 /** The open photo as it looks now, in full size; null when it is not the one in front any more, changed while it was read, or the canvas cannot say. */

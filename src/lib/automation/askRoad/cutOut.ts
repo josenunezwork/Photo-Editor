@@ -154,11 +154,12 @@ export const cutOut: CutOut = async ({ box, photo, words: given }, ports, signal
   };
   /** Where the photo itself ends the thing an image model cannot find more of it: that would be money for nothing. A cut with something else in it does not say so: what the photo ends may be the other thing. */
   let isCutOff = false, reaches: Box | null = null, before: BoughtOutline | null = null;
-  for (const exact of ports.paint ? [false, true] : [false]) {
+  for (const by of [ports.cutout, ...(ports.cutoutElse ? [ports.cutoutElse] : []), ...(ports.paint ? ['paint' as const] : [])]) {
+    const exact = by === 'paint';
     if (exact && isCutOff) break;
     if (exact) before = ports.bought?.of(asked, reaches, words) ?? null;
     if (before && !before.cover) { why.push(`The image model was paid for its outline before (“${before.words}”), and nothing could be read from what it drew.`); break; }
-    const ask = { photo, thing: words, box: asked }, one = exact ? await cutByMask({ ...ask, reaches }, cleared, signal) : await (ports.cut ?? cutFree)({ ...ask, eye, find: ports.cutout, sam: ports.sam ?? null }, signal);
+    const ask = { photo, thing: words, box: asked }, one = exact ? await cutByMask({ ...ask, reaches }, cleared, signal) : await (ports.cut ?? cutFree)({ ...ask, eye, find: by, sam: ports.sam ?? null }, signal);
     const endsThere = one.ok && one.report.cutOff.length > 0;
     isCutOff = endsThere;
     if (one.ok) reaches = boxOf(one);
