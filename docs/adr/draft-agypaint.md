@@ -24,6 +24,8 @@ Goes with [2084](2084-draft-adr-image-edits-through-the-person-s-own-agy-sign-in
   closed. When Google turns the key away, new wishes are offered Antigravity for 15 minutes, on a card of their own.
 - **After a picture may have left, that question is over** for both services. Only a new attempt with its own yes is sent. After one
   that left without its check, or a refusal at 429 or 503, the wish asks for no more pictures.
+- agy's small model copies the words into the call, and now and then changes one. The gate refuses that call, so nothing has left; the
+  service then asks agy once more under the same yes, and no third time.
 - agy rests 15 minutes after 429 and 90 seconds after 503. Ask counts its rests apart from the engine's other pictures.
 - Stop ends the waiting, not a picture that has left: it is kept for the next time, as with Google.
 

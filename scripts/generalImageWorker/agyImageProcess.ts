@@ -287,7 +287,12 @@ async function attempt(call: AgyImageCall, deadline: number): Promise<Uint8Array
       signal: call.signal, deadline, killGraceMs: call.killGraceMs ?? KILL_GRACE_MS,
     });
     if (outcome.ended === 'spawn-error') throw new AgyImageFailure('failed', false, 'agy could not be started.');
-    return await readOutcome(outcome, await readGate(record), startedAt, call.resultRoot ?? AGY_IMAGE_RESULT_ROOT);
+    try { return await readOutcome(outcome, await readGate(record), startedAt, call.resultRoot ?? AGY_IMAGE_RESULT_ROOT); }
+    catch (error) {
+      // agy's small model now and then miscopies a word of the Prompt; the gate refused that call, so nothing has left.
+      const isMiscopied = error instanceof AgyImageFailure && error.reason === 'no-image' && !error.sent && (await readFile(record, 'utf8')).includes(JSON.stringify(`refused ${IMAGE_TOOL}`));
+      throw isMiscopied ? new AgyImageFailure('no-image', false, error.message, true) : error;
+    }
   } finally {
     await rm(directory, { recursive: true, force: true });
     (unguard as (() => void) | null)?.();
@@ -327,8 +332,8 @@ export async function runAgyImageCall(call: AgyImageCall): Promise<Uint8Array> {
     catch (error) {
       if (!(error instanceof AgyImageFailure)) throw error;
       sent ||= error.sent;
-      if (!error.again || tries === MAX_TRIES || deadline - performance.now() - wait < MIN_TRY_MS) {
-        if (error.again && error.reason === 'no-image' && tries > 1) throw new AgyImageFailure('no-picture', sent, `agy made no image in ${String(tries)} tries.`);
+      if (!error.again || tries === (error.reason === 'no-image' && !error.sent ? 2 : MAX_TRIES) || deadline - performance.now() - wait < MIN_TRY_MS) {
+        if (error.again && error.sent && error.reason === 'no-image' && tries > 1) throw new AgyImageFailure('no-picture', sent, `agy made no image in ${String(tries)} tries.`);
         throw new AgyImageFailure(error.reason, sent, error.message);
       }
     }

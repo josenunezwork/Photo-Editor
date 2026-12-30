@@ -83,6 +83,14 @@ describe('agy image call', () => {
     expect(await never.calls()).toBe(4);
   });
 
+  it('asks once more when the gate refused a call with a miscopied word, and no third time', async () => {
+    const slip = `gate('invoke_subagent', agent()); const isRight = gate('generate_image', given(call < RIGHT ? { Prompt: 'Remove the "red" bell.\\nKeep the wall.' } : {})); reply(isRight ? make() : 'denied');`;
+    const mended = await fakeAgy(slip.replace('RIGHT', '2')), never = await fakeAgy(slip.replace('RIGHT', '9'));
+    expect(Buffer.from(await mended.run()).toString()).toBe('picture');
+    await expect(never.run()).rejects.toMatchObject({ reason: 'no-image', sent: false });
+    expect([await mended.calls(), await never.calls()]).toEqual([2, 2]);
+  });
+
   it('takes a reply for a reason to ask again only when one image call was let through and left no picture', async () => {
     for (const [body, failure] of [
       [`gate('invoke_subagent', agent()); ${NO_ROOM}`, { reason: 'no-image', sent: false }],
