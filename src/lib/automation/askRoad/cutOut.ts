@@ -19,10 +19,10 @@ import { opaque } from './opaque';
 
 /** A box narrower than this holds nothing. */
 const LEAST_SIDE = 16;
-/** Light on the ground, and no thing: it has no edge that anybody could cut along, least of all for money. */
-const LIGHT = /^(?:(?:the|its|their|a|an|only|soft|pale|faint|whole)\s+)*(?:reflections?|mirror images?|mirroring|shadows?|shine|glow)\b/iu;
-/** The same named along with a thing: the thing alone is cut out. */
-const WITH_LIGHT = /,?\s+(?:and|with|plus|including|(?:together|along) with)\s+(?:(?:the|its|their|a|an|all|soft|pale|faint|whole)\s+)*(?:reflections?|mirror images?|shadows?|shine|glow)(?=$|[,.]|\s+(?:on|in|under|below|beneath|beside|behind|from|and)\b).*$/iu;
+/** Light on the ground, and no thing: it has no edge that anybody could cut along, least of all for money. A shadow box is a thing. */
+const GLEAM = String.raw`(?:(?:the|its|their|a|an|all|only|soft|pale|faint|whole)\s+)*(?:reflections?|mirror images?|shadows?|shine|glow)(?=$|[,.]|\s+(?:on|in|under|below|beneath|beside|behind|from|of|and)\b)`;
+/** It alone; and it named along with a thing, which is then cut out without it. */
+const LIGHT = new RegExp(`^${GLEAM}`, 'iu'), WITH_LIGHT = new RegExp(String.raw`,?\s+(?:and|with|plus|including|(?:together|along) with)\s+${GLEAM}.*$`, 'iu');
 const MAGENTA = [214, 0, 170];
 /** The long side of the copy that is compared part by part. */
 const COPY = 1000;

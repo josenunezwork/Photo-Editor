@@ -23,7 +23,7 @@ it('looks for no outline of a reflection, and pays for none, but cuts out a thin
   const photo = blank(200, 200), paint = vi.fn(), cutout = vi.fn(), cut = vi.fn(() => Promise.resolve({ ok: false, say: 'x' })), ask = (words: string) => cutOut({ photo, words, box: { left: 0, top: 40, right: 140, bottom: 160 } }, { cutout, cut, ask: vi.fn(), paint } as unknown as ToolPorts, new AbortController().signal).catch(() => null);
   expect(await ask('the soft reflection of the bar on the table')).toMatchObject({ ok: false, usd: 0 });
   expect([cut.mock.calls.length, paint.mock.calls.length]).toEqual([0, 0]);
-  await ask('the shadowbox with its frame');
+  await ask('the shadow box with its frame');
   expect(cut).toHaveBeenCalled();
 });
 
