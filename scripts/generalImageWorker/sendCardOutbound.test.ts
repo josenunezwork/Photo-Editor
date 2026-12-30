@@ -440,6 +440,7 @@ const builderPlaces: Readonly<Record<string, readonly [number, number, number, n
   'geminiImageService.ts': [2, 2, 0, 0, 'lists models with no body; every image-gemini kind but the tagged crop'],
   'geminiHardMask.ts': [0, 1, 0, 0, 'image-gemini-tagged-crop'],
   'geminiDirectPicture.ts': [0, 1, 0, 0, 'every image-gemini-one-picture kind'],
+  'chainService.ts': [0, 1, 0, 0, 'one picture for a program of the new Ask, after a yes to its price; the whole body is held in chainService.test.ts'],
   'openAIImageService.ts': [1, 0, 1, 0, 'every image-openai kind'],
   'modelContract.ts': [0, 0, 0, 1, 'the contract itself'],
   'workingInputRegistry.ts': [0, 0, 0, 1, 'measures a request; sends nothing'],
