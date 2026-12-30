@@ -139,8 +139,8 @@ function wallShadow(thing: Named, strength: number, toRight: number): Shadow {
 
 /** Behind a shadow lying on the ground, seen from a little above: this much of its height. */
 const FLAT = 0.16;
-/** What of its underside lies higher than its foot by less than this share of its height stands on the floor too, farther back: the heel of a shoe. The higher, the less. */
-const BACK = 0.16;
+/** Below what ends higher than the foot by less than this share of the height the floor is dark too, as under the heel of a shoe; it fades over the last third. */
+const BACK = 0.2;
 /** The soft shadow of a thing that stands on a floor (default) or hangs on a wall (`on: 'wall'`). Add it before the thing. */
 export function shadow(thing: Named, { on, strength = 0.5, toRight = 0.3 }: { readonly on?: 'floor' | 'wall'; readonly strength?: number; readonly toRight?: number } = {}): Shadow {
   const { data, height, left, top, width } = checkedPicture(thing);
@@ -157,11 +157,12 @@ export function shadow(thing: Named, { on, strength = 0.5, toRight = 0.3 }: { re
     wide[y * across + x] = solid * (1 - 0.75 * back / height);
     if (back < height * 0.05) near[y * across + x] = solid;
   }
-  for (let column = 0, strip = Math.max(1, Math.round(height * 0.05 * FLAT)); column < width; column += 1) {
+  // Without this the floor stays bright between a heel and the shadow, and the heel floats.
+  for (let column = 0; column < width; column += 1) {
     let under = foot;
     while (under > foot - height * BACK && data[((under - 1) * width + column) * 4 + 3]! < 128) under -= 1;
-    const above = (foot - under) / (height * BACK);
-    if (above < 1) for (let y = Math.max(0, up - (foot - under) - strip); y < up - (foot - under); y += 1) near[y * across + column + from] = Math.max(near[y * across + column + from]!, 1 - above ** 2);
+    const dark = Math.min(0.6, 2 * (1 - (foot - under) / (height * BACK)));
+    if (dark > 0) for (let y = up - (foot - under); y < up; y += 1) wide[y * across + column + from] = Math.max(wide[y * across + column + from]!, dark);
   }
   blurred(wide, across, down, soft); blurred(near, across, down, Math.max(1, Math.round(soft / 3)));
   const out = new Uint8ClampedArray(across * down * 4);
