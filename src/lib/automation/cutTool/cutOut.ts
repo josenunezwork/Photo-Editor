@@ -32,6 +32,8 @@ export interface CutAsk {
   readonly find: FindThing;
   /** SAM, where this computer has it: it is asked first. Without it all goes on as it did. */
   readonly sam?: SamFinder | null;
+  /** The first try was refused: only `sam` is asked, whoever stands in for it, and the free finder draws the rim where both see the same one. */
+  readonly isAgain?: boolean;
   /** A small model that sees pictures, asked only about a cut that nothing else speaks against: whether places that have the ground's color are holes, and whether it is whole and alone. It sees a small copy of the part of the photo. Without it a cut with such places says `look`. */
   readonly eye?: CutEye | null;
   /** A mask as large as the part it gets, or null when it cannot be had. Paid, and asked at most once: never pass it as `find`, which is asked several times. */
@@ -63,11 +65,13 @@ const BETTER = 'With SAM 3.1 set up on this Mac a better cut is possible.', SILE
 export const SAM_HINTS: ReadonlySet<string> = new Set([BETTER, SILENT]);
 const SIDES: readonly Side[] = ['left', 'top', 'right', 'bottom'];
 
-export async function cutOut({ box, exact, exactFor = 'refused', eye, find, photo, sam, thing }: CutAsk, signal: AbortSignal): Promise<Cut> {
+export async function cutOut(ask: CutAsk, signal: AbortSignal): Promise<Cut> {
+  const { box, exact, exactFor = 'refused', eye, find, isAgain, photo, sam, thing } = ask;
   const places = sam && !box ? await placesNamed(photo, thing, sam, signal) : [];
   if (places.length > 1) return { ok: false, say: `${places.length} things in the photo can be “${thing}”: ${places.map(({ bottom, left, right, top }) => `[${[left, top, right, bottom].join(', ')}]`).join(', ')} (left, top, right, bottom). Give the box of the one that is meant.` };
   const asked = within(box ?? places[0] ?? whole(photo), photo);
   if (isEmpty(asked) || Math.min(asked.right - asked.left, asked.bottom - asked.top) < 8) return { ok: false, say: `The box for “${thing}” lies outside the photo, which is ${dimensionText(photo.width, photo.height)}.` };
+  if (isAgain) return byOther(ask, asked, signal);
   const tried: Kept[] = [], from = new Map<Kept, Finish>(), isClean = (one: Found, agrees: number | null, by: CutReport['by'] = one.grid === GRID ? 'finder' : 'colors'): boolean => { const how: Finish = { photo, thing, asked, one, agrees, by }, made = finished(how); if (made) { tried.push(made); from.set(made, how); } return made?.use === 'yes'; };
   /** The chosen one, once more: its bites filled, its holes opened, and what stays unclear said. */
   const last = (made: Kept): Promise<Kept> => settled(made, from.get(made)!, made.report.by === 'sam' ? tried.filter(({ report }) => report.by === 'finder') : [], eye ?? null, finished, signal);
@@ -137,6 +141,12 @@ async function byMask(photo: Pixels, asked: Box, exact: (part: Pixels, area: Box
 export async function cutByMask({ box, eye, photo, reaches, thing }: Pick<CutAsk, 'box' | 'eye' | 'photo' | 'thing'> & { readonly reaches?: Box | null }, exact: (part: Pixels, area: Box) => Promise<Uint8Array | null>, signal: AbortSignal): Promise<Cut> {
   const asked = within(box ?? whole(photo), photo), one = await byMask(photo, asked, exact, signal, reaches), how: Finish | null = one && { photo, thing, asked, one, agrees: null, by: 'exact' }, made = how && finished(how);
   return made ? chosen(await settled(made, how, [], eye ?? null, finished, signal)) : { ok: false, say: `The image model did not show “${thing}” where it lies in the photo.` };
+}
+
+/** Once more, by a finder that is told where the thing lies: what `samLooks` makes of its outlines, and nothing of the first try. */
+async function byOther({ eye, find, photo, sam, thing }: CutAsk, asked: Box, signal: AbortSignal): Promise<Cut> {
+  const one = sam ? await samLooks(photo, asked, thing, sam, find, signal) : null, how: Finish | null = one && { photo, thing, asked, one, agrees: one.agrees, by: 'sam' }, made = how && finished(how);
+  return made ? chosen(await settled(made, how, [], eye ?? null, finished, signal)) : { ok: false, say: `A second finder did not see “${thing}” there either.` };
 }
 
 /** The finder's looks at it, near and with more room; print on a thing is ground to the one and not to the other. */

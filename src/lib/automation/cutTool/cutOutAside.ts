@@ -10,7 +10,7 @@ export const cutOutAside = (open: () => CutWorker | null = start): typeof cutOut
   signal.throwIfAborted();
   const worker = open();
   if (!worker) return cutOut(ask, signal);
-  const { box, exact, exactFor, eye, find, photo, sam, thing } = ask, hands: Partial<Record<AskedBack, (...given: never[]) => Promise<unknown>>> = { find, ...(sam ? { byName: sam.byName, inBox: sam.inBox } : {}), ...(eye ? { eye } : {}), ...(exact ? { exact } : {}) };
+  const { box, exact, exactFor, eye, find, isAgain, photo, sam, thing } = ask, hands: Partial<Record<AskedBack, (...given: never[]) => Promise<unknown>>> = { find, ...(sam ? { byName: sam.byName, inBox: sam.inBox } : {}), ...(eye ? { eye } : {}), ...(exact ? { exact } : {}) };
   const errors = new Map<number, unknown>(), send = (said: ToWorker): void => { worker.postMessage(said); };
   let stop = (): void => undefined;
   try {
@@ -27,7 +27,7 @@ export const cutOutAside = (open: () => CutWorker | null = start): typeof cutOut
           (hands[what] as (...all: unknown[]) => Promise<unknown>)(...given, signal).then((value) => { if (!signal.aborted) send({ answers: call, value }); }, (error: unknown) => { errors.set(call, error); send({ answers: call, isFailed: true }); });
         }
       };
-      send({ start: { ask: { photo, thing, ...(box === undefined ? {} : { box }), ...(exactFor === undefined ? {} : { exactFor }) }, has: Object.keys(hands) as AskedBack[] } });
+      send({ start: { ask: { photo, thing, ...(box === undefined ? {} : { box }), ...(exactFor === undefined ? {} : { exactFor }), ...(isAgain ? { isAgain } : {}) }, has: Object.keys(hands) as AskedBack[] } });
     });
   } finally { signal.removeEventListener('abort', stop); worker.terminate(); }
 };

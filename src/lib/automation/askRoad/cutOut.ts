@@ -154,11 +154,13 @@ export const cutOut: CutOut = async ({ box, photo, words: given }, ports, signal
   };
   /** Where the photo itself ends the thing an image model cannot find more of it: that would be money for nothing. A cut with something else in it does not say so: what the photo ends may be the other thing. */
   let isCutOff = false, reaches: Box | null = null, before: BoughtOutline | null = null;
-  for (const exact of ports.paint ? [false, true] : [false]) {
+  const { sam = null, second } = ports, ways = ['free', ...(!sam && second ? ['second'] : []), ...(ports.paint ? ['exact'] : [])];
+  for (const way of ways) {
+    const exact = way === 'exact', isSecond = way === 'second';
     if (exact && isCutOff) break;
     if (exact) before = ports.bought?.of(asked, reaches, words) ?? null;
     if (before && !before.cover) { why.push(`The image model was paid for its outline before (“${before.words}”), and nothing could be read from what it drew.`); break; }
-    const ask = { photo, thing: words, box: asked }, one = exact ? await cutByMask({ ...ask, reaches }, cleared, signal) : await (ports.cut ?? cutFree)({ ...ask, eye, find: ports.cutout, sam: ports.sam ?? null }, signal);
+    const ask = { photo, thing: words, box: asked }, one = exact ? await cutByMask({ ...ask, reaches }, cleared, signal) : await (ports.cut ?? cutFree)({ ...ask, eye, find: ports.cutout, ...(isSecond ? { sam: second!, isAgain: true } : { sam }) }, signal);
     const endsThere = one.ok && one.report.cutOff.length > 0;
     isCutOff = endsThere;
     if (one.ok) reaches = boxOf(one);
@@ -172,7 +174,7 @@ export const cutOut: CutOut = async ({ box, photo, words: given }, ports, signal
       if (before && look.read && !look.read.isRight && (look.read.isIt || names(look.read.inside, words))) doubt = look.read.faults;
       else if (look.read && !look.read.isRight) { why.push(`A look at its outline says: ${look.read.see}.`); continue; }
       if (look.read?.isSolid) pixels = solid(photo, one);
-    } else if (one.use === 'look') {
+    } else if (one.use === 'look' || isSecond) {
       const which = await askTwice(ports, { for: 'mask', model: 'small', page: WHICH, words: `The thing: ${words}.`, pictures: shown(photo, asked, one) }, readWhich, signal);
       usd += which.usd;
       if (!which.read?.isIt) { isCutOff = endsThere && !which.read; why.push(which.read ? `A look at its outline says: inside it lies ${which.read.inside}.` : NOBODY); continue; }
