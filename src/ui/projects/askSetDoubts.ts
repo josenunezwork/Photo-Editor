@@ -1,6 +1,5 @@
 import { countNoun, countText } from '@/lib/shell/copyFormat';
-import { resolveNeedYouReason } from './catalogue-flow/needYouGroups';
-import { NEED_YOU_COPY, NEED_YOU_REASON_COPY, type NeedYouReasonKind } from './catalogue-flow/needYouCopy';
+import type { NeedYouReasonKind } from './catalogue-flow/needYouCopy';
 import type { AskSetGridResult, AskSetGridResults } from './askSetGridBridge';
 import type { ResultGridOrder } from './catalogue-flow/resultGridOrder';
 
@@ -9,19 +8,7 @@ import type { ResultGridOrder } from './catalogue-flow/resultGridOrder';
  * first, the bar counts them once, and a chip shows only those with one reason. A photo the person ticks is their own yes.
  */
 
-/** What the cutout check calls a doubt, where the shared list of reasons has no word of its own for it. */
-const CHECKED: Readonly<Record<string, NeedYouReasonKind>> = {
-  'person-or-pet': 'person-or-animal', 'busy-scene': 'busy-background', 'cluttered-surroundings': 'busy-background',
-  'incomplete-subject': 'ragged-edge', failed: 'source-unreadable',
-};
-
-export function askSetDoubtKind(reason: string): NeedYouReasonKind {
-  return CHECKED[reason] ?? resolveNeedYouReason(reason);
-}
-
-export const askSetDoubtWord = (kind: NeedYouReasonKind): string => NEED_YOU_REASON_COPY[kind].label;
-
-type Doubted = Pick<AskSetGridResult, 'refId' | 'doubt' | 'included' | 'setAside'>;
+type Doubted = Pick<AskSetGridResult, 'refId' | 'doubt' | 'why' | 'included' | 'setAside'>;
 /** A reason, the rare reasons together, or the good drafts the person took out of Keep themselves. */
 export type AskSetDoubtKind = NeedYouReasonKind | 'others' | 'set-aside';
 
@@ -32,14 +19,18 @@ export interface AskSetDoubtGroup { readonly kind: AskSetDoubtKind; readonly lab
 
 /** The photos to look at by reason, the largest group first, and last those the person took out. A ticked photo is settled. */
 export function askSetDoubtGroups(results: Iterable<Doubted>): readonly AskSetDoubtGroup[] {
-  const groups = new Map<NeedYouReasonKind, string[]>(), out: string[] = [];
-  for (const { refId, doubt, included, setAside } of results) {
-    if (setAside) out.push(refId);
-    else if (doubt && !included) groups.set(doubt, [...groups.get(doubt) ?? [], refId]);
+  const groups = new Map<AskSetDoubtKind, { label: string; refIds: string[] }>();
+  for (const { refId, doubt, why = '', included, setAside } of results) {
+    const kind = setAside ? 'set-aside' : included ? null : doubt;
+    if (!kind) continue;
+    const group = groups.get(kind);
+    if (group) group.refIds.push(refId); else groups.set(kind, { label: why, refIds: [refId] });
   }
-  const sorted: AskSetDoubtGroup[] = [...groups].map(([kind, refIds]) => ({ kind, label: askSetDoubtWord(kind), refIds })).sort((a, b) => b.refIds.length - a.refIds.length);
+  const out = groups.get('set-aside');
+  groups.delete('set-aside');
+  const sorted: AskSetDoubtGroup[] = [...groups].map(([kind, group]) => ({ kind, ...group })).sort((a, b) => b.refIds.length - a.refIds.length);
   if (sorted.length > MOST_REASONS) sorted.push({ kind: 'others', label: ASK_SET_DOUBT_COPY.others, refIds: sorted.splice(MOST_REASONS - 1).flatMap(({ refIds }) => refIds) });
-  return out.length ? [...sorted, { kind: 'set-aside', label: NEED_YOU_COPY.setAsideLabel, refIds: out }] : sorted;
+  return out ? [...sorted, { kind: 'set-aside', ...out }] : sorted;
 }
 
 /** What the grid shows of a set: everything, or the photos with one reason. */

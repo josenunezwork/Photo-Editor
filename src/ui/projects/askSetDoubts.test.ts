@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AskSetGridResult } from './askSetGridBridge';
 import { askSetDoubtGroups, askSetOnly, askSetSays } from './askSetDoubts';
 
-const photo = (refId: string, doubt: AskSetGridResult['doubt'], more: Partial<AskSetGridResult> = {}) => ({ refId, doubt, included: false, setAside: false, ...more }) as AskSetGridResult;
+const photo = (refId: string, doubt: AskSetGridResult['doubt'], more: Partial<AskSetGridResult> = {}) => ({ refId, doubt, why: doubt ?? undefined, included: false, setAside: false, ...more }) as AskSetGridResult;
 const many = (doubt: AskSetGridResult['doubt'], count: number) => Array.from({ length: count }, (_, i) => photo(`${doubt}-${i}`, doubt));
 
 describe('the photos of a set to look at', () => {

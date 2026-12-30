@@ -4,8 +4,8 @@ import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { ASK_SET_COPY } from './askSetCopy';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { ASK_PROJECT_COPY } from './host/askProjectCopy';
-import { askSetDoubtKind } from '@/ui/projects/askSetDoubts';
-import type { NeedYouReasonKind } from '@/ui/projects/catalogue-flow/needYouCopy';
+import { resolveNeedYouReason } from '@/ui/projects/catalogue-flow/needYouGroups';
+import { NEED_YOU_COPY, NEED_YOU_REASON_COPY, type NeedYouReasonKind } from '@/ui/projects/catalogue-flow/needYouCopy';
 import { canKeepSetTile, canKeepSetTileInBatch, isReadySetDraft } from './askSetProgress';
 import { isPhotoWriteRefusalNote } from './askSetTilePure';
 import type { AskSetSessionView } from './useAskSetController';
@@ -57,11 +57,16 @@ function tileState(tile: GridTile): ProjectPhotoResolvedLookState {
   return isReadySetDraft(tile) && !tile.noChange ? 'ready' : 'none';
 }
 
+/** What the cutout check calls a doubt, where the shared list of reasons has no word of its own for it. */
+const CHECKED: Readonly<Record<string, NeedYouReasonKind>> = {
+  'person-or-pet': 'person-or-animal', 'busy-scene': 'busy-background', 'cluttered-surroundings': 'busy-background', 'incomplete-subject': 'ragged-edge',
+};
+
 /** Why the person should look at this photo, or null: the cutout check's own reason, or that this device could not draft it. */
 function tileDoubt(tile: GridTile): NeedYouReasonKind | null {
   if (tile.skipped || tile.isReferenceSource || tile.status === 'kept' || tile.status === 'undone' || tile.status === 'preparing') return null;
-  if (tile.status === 'error') return askSetDoubtKind('failed');
-  return tile.subjectReview || tile.matteConfidence === 'low' ? askSetDoubtKind(tile.doubtReason ?? '') : null;
+  if (tile.status === 'error') return 'source-unreadable';
+  return tile.subjectReview || tile.matteConfidence === 'low' ? CHECKED[tile.doubtReason ?? ''] ?? resolveNeedYouReason(tile.doubtReason) : null;
 }
 
 /** Maps a set's drafts to the grid's result inputs. Photos outside the project (open tabs) have no tile and are left out. */
@@ -96,8 +101,8 @@ export function askSetGridResults(tiles: readonly GridTile[], preparing = true):
         // One photo being tried again; while the whole set is drafted the bar's count says it.
         : tile.status === 'preparing' && !preparing ? 'making' : tile.noLine ? 'no-line' : tile.noChange ? 'unchanged' : null,
       ...(keepNote ? { keepNote } : {}),
-      ...(setAside ? { setAside } : {}),
-      ...(doubt ? { doubt, canPoint: tile.pointRepairable === true && !included } : {}),
+      ...(setAside ? { setAside, why: NEED_YOU_COPY.setAsideLabel } : {}),
+      ...(doubt ? { doubt, why: NEED_YOU_REASON_COPY[doubt].label, canPoint: tile.pointRepairable === true && !included } : {}),
       crop: state === 'ready' ? tile.cropPlacement ?? null : null,
     });
     if (state !== 'none') states.set(tile.projectRefId, state);

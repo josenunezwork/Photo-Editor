@@ -2,7 +2,6 @@ import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/job
 import type { AskSetTileView } from '@/ui/automation/agentRun/creative/partner/useAskSetController';
 import { resultGridOrder, type ResultGridOrder } from './catalogue-flow/resultGridOrder';
 import { ASK_SET_GRID_COPY } from './askSetGridCopy';
-import { askSetDoubtWord } from './askSetDoubts';
 import type { NeedYouReasonKind } from './catalogue-flow/needYouCopy';
 
 /**
@@ -30,6 +29,8 @@ export interface AskSetGridResult {
   readonly note: 'unchanged' | 'no-line' | 'skipped' | 'reference' | 'failed' | 'making' | null;
   /** Why the person should look at this photo, whether it has a draft or not; absent when nothing is in doubt. */
   readonly doubt?: NeedYouReasonKind | null;
+  /** That reason in a few words, or that the person set the draft aside. The page takes the word from here: the list of words loads with Ask's set. */
+  readonly why?: string;
   /** A good draft the person took out of Keep. */
   readonly setAside?: boolean;
   /** A click on the product, in Ask's 100% view, can settle that doubt. */
@@ -116,10 +117,10 @@ export function askSetHiddenDrafts(results: Pick<AskSetGridResults, 'byRef'>, sh
  * of one has no number, and says only what its plain state word would not. A frame that cuts the product says so in
  * place of the state, because a narrow tile shows only the caption's start.
  */
-export function askSetTileWord(result: Pick<AskSetGridResult, 'number' | 'note' | 'crop' | 'keepNote' | 'doubt'>, stateWord: string | null): string | undefined {
+export function askSetTileWord(result: Pick<AskSetGridResult, 'number' | 'note' | 'crop' | 'keepNote' | 'doubt' | 'why'>, stateWord: string | null): string | undefined {
   if (result.keepNote) return [result.keepNote.short, result.number === null ? null : `#${result.number}`].filter(Boolean).join(' · ');
   const number = result.number === null ? null : `#${result.number}`;
-  if (result.doubt) return [askSetDoubtWord(result.doubt), number].filter(Boolean).join(' · ');
+  if (result.doubt) return [result.why, number].filter(Boolean).join(' · ');
   if (stateWord && result.crop === 'product-cut') return [ASK_SET_GRID_COPY.cropNote['product-cut'], number].filter(Boolean).join(' · ');
   const crop = result.crop ? ASK_SET_GRID_COPY.cropNote[result.crop] : null;
   const word = stateWord ?? (result.note && ASK_SET_GRID_COPY.tileNote[result.note]);

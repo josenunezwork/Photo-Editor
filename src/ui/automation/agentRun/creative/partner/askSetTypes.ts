@@ -112,7 +112,7 @@ export interface AskSetTileView {
   readonly isBlurry: boolean;
   readonly matteConfidence: 'high' | 'low' | 'none';
   readonly subjectReview?: AskSetSubjectReview | null;
-  /** Why the cutout check doubts this photo, in its own word (`askSetDoubtKind` puts it plainly); null or absent when it does not. */
+  /** Why the cutout check doubts this photo, in its own word (`askSetGridResults` puts it plainly); null or absent when it does not. */
   readonly doubtReason?: string | null;
   readonly productChosen?: boolean;
   readonly noChange?: boolean;

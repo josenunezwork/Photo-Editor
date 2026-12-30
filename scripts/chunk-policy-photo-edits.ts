@@ -550,6 +550,11 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-photo-triage': [
     'src/lib/library/projectPhotoTriageRun.ts',
   ],
+  // Why a photo needs a look, in a few words: a Look's results and Ask's set say the same ones, and neither loads the other for them.
+  'menu-rare-need-you-words': [
+    'src/ui/projects/catalogue-flow/needYouCopy.ts',
+    'src/ui/projects/catalogue-flow/needYouGroups.ts',
+  ],
   // File ▸ Convert Photos: its window, and the host of its workers. What reads and writes the photos is in the workers.
   'menu-rare-convert-photos': [
     'src/lib/export/convertPhotos/convertDelivery.ts',
