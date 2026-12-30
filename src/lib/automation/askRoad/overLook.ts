@@ -7,21 +7,25 @@ import { gainOf } from '@/lib/automation/askLook/better';
 import { lastLook } from '@/lib/automation/askLook/edges';
 import { lookAt, type Finished, type Looked } from '@/lib/automation/askLook/look';
 import { mendedAt } from '@/lib/automation/askLook/mended';
+import { placeAt } from '@/lib/automation/askLook/pairs';
 
 import { compared, type Compared } from './finishedIn';
+import { unaskedIn, type FoundThing } from './unasked';
 
 export type Asks = (question: Omit<ModelAsk, 'model'>) => Promise<string | null>;
 /** `known`: what the look is told besides; `canMend`: whether a mend can go back to where the picture came from. */
-export interface LookStart { readonly wish: string; readonly one: Finished; readonly known: string; readonly pictures: number; readonly given: readonly Pixels[]; readonly canMend: boolean }
+export interface LookStart { readonly wish: string; readonly one: Finished; readonly known: string; readonly pictures: number; readonly given: readonly Pixels[]; readonly canMend: boolean; /** What was cut out of the only photo: measured for what changed in it though nobody asked. */ readonly found?: { readonly things: readonly FoundThing[]; readonly isDrawn: boolean } }
 /** `now`: the picture with its faults mended; null when it is as it was. */
 export interface LookedOver { readonly looked: Looked; readonly now: Pixels | null }
 export interface GainStart { readonly wish: string; readonly before: Finished; readonly now: Finished }
 
-export async function lookOver({ canMend, given, known, one, pictures, wish }: LookStart, small: Asks, large: Asks): Promise<LookedOver> {
+export async function lookOver({ canMend, found, given, known, one, pictures, wish }: LookStart, small: Asks, large: Asks): Promise<LookedOver> {
+  const [photo] = given, unasked = found && photo ? unaskedIn(wish, photo, one.now, { ...found, laid: one.laid }).map(({ box, why }) => ({ place: box && placeAt(photo, one.now, box), why })) : [];
+  const withUnasked = (looked: Looked): Looked => (unasked.length ? { ...looked, doubts: [...unasked, ...looked.doubts ?? []] } : looked);
   const looked = await lastLook(wish, one, lookAt(wish, { ...one, known }, small), pictures, small, large);
-  if (!canMend) return { looked, now: null };
+  if (!canMend) return { looked: withUnasked(looked), now: null };
   const after = await mendedAt(wish, one, looked, given, large);
-  return { looked: after.looked, now: after.now === one.now ? null : after.now };
+  return { looked: withUnasked(after.looked), now: after.now === one.now ? null : after.now };
 }
 export const gain = ({ before, now, wish }: GainStart, small: Asks): Promise<number> => gainOf(wish, before, now, async (question) => await small(question) ?? '');
 

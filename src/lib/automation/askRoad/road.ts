@@ -21,6 +21,7 @@ import type { ToolPorts } from './contract';
 import { finishedIn, type Compare, MOST_LOOKED_AT, standingIn, tooSmall } from './finishedIn';
 import { lookHere, type LookPort } from './overLook';
 import { cardOf, newMemory, NotDrawnYet, runInPasses, type Memory, type PassJob, type Step } from './passes';
+import { namesAPlace, thingsOf } from './unasked';
 
 export interface RoadJob extends Omit<PassJob, 'memory' | 'standsBy'> {
   /** Of an earlier sentence about the same files: what was done then is not done again. */
@@ -136,7 +137,7 @@ async function sentBack(seen: readonly { readonly finished: Finished; readonly l
       'It ran to its end, but it does not reach the person yet. Somebody who did not make it looked at the result, whole and close, and says that the person would send it back:',
       ...bad.flatMap(({ looked: { doubts, name } }) => doubts!.map(({ place, why }) => `- ${name}${place ? `, inside ${said(place.box)} of its own pixels` : ''}: ${why}`)),
       `What the photo tools did:\n${cardOf(memory)}`,
-      'Look yourself, find what caused it and cure the cause. What imagine drew wrong: change its words, for the same words give the same picture again; or mend that one place of its picture with a second imagine and `at`. An edge: the words or the box of cutOut. A place, a size, a shadow, lettering: your own numbers. Leave the words and boxes of what was right as they are.',
+      'Look yourself, find what caused it and cure the cause. What imagine drew wrong: change its words, for the same words give the same picture again; or mend that one place of its picture with a second imagine and `at`. An edge: the words or the box of cutOut. A place, a size, a shadow, lettering: your own numbers. What nobody asked for goes back to how the photo has it: `newGround`, or `stand(thing)` without numbers. Leave the words and boxes of what was right as they are.',
     ].join('\n'),
     pictures: await Promise.all(shown.map(async ({ pixels, shows }) => ({ jpeg: await jpeg(pixels), width: pixels.width, height: pixels.height, shows }))),
   };
@@ -180,9 +181,9 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
         if (glanced && !isMade) { isPlain = outcome.answer !== null && gear === 'never' && !told.length; return glanced; }
         const finished = await finishedIn({ ...shown, results: [...shown.results.filter(isTold), ...shown.results.filter((one) => !isTold(one))] }, files, photo, lists, compare);
         if (glanced && !told.length && !judged.length && !finished.some(({ before, now }) => measuredIn(before, now).length)) { isPlain = gear === 'never'; return glanced; }
-        const given = (await Promise.all(files.map(photo))).filter((one) => one !== null), seen = await Promise.all(finished.map(async (one) => {
+        const photos = await Promise.all(files.map(photo)), given = photos.filter((one) => one !== null), found = given.length === 1 && !namesAPlace(wish) ? thingsOf(memory, files[photos.findIndex((one) => one !== null)]!, given[0]!) : null, seen = await Promise.all(finished.map(async (one) => {
           // A layer lies on the photo, and only the picture of both was looked at: there is nothing to put back.
-          const own = outcome.results.find((result) => result.kind === 'picture' && !result.packed && !result.laid?.length && result.name === one.name), { looked, now } = await eyes.over({ wish, one, known: [one.known, ...told.filter((sign) => sign.includes(one.name))].filter(Boolean).join('\n'), pictures: finished.length, given, canMend: own !== undefined }, look, decide, signal), small = tooSmall(one.now, given, wish), signs = [...(small ? [small] : []), ...standingIn(outcome.printed, one.name)].map((why) => ({ place: null, why }));
+          const own = outcome.results.find((result) => result.kind === 'picture' && !result.packed && !result.laid?.length && result.name === one.name), { looked, now } = await eyes.over({ wish, one, known: [one.known, ...told.filter((sign) => sign.includes(one.name))].filter(Boolean).join('\n'), pictures: finished.length, given, canMend: own !== undefined, ...(found?.things.length ? { found } : {}) }, look, decide, signal), small = tooSmall(one.now, given, wish), signs = [...(small ? [small] : []), ...standingIn(outcome.printed, one.name)].map((why) => ({ place: null, why }));
           return { finished: now ? { ...one, now } : one, own: now && own ? own : null, looked: signs.length ? { ...looked, doubts: [...signs, ...looked.doubts ?? []] } : looked };
         })), isMended = seen.some(({ own }) => own), result: ProgramBoxOutcome = isMended ? { ...outcome, results: outcome.results.map((one) => { const now = seen.find(({ own }) => own === one)?.finished.now.data; return now ? { ...one, bytes: new Uint8Array(now.buffer, now.byteOffset, now.byteLength) } : one; }) } : outcome, mine = { program, outcome: result, ran: outcome, number, filled, looks: seen.map(({ looked }) => looked) };
         if (isMended) onMended?.(outcome, result);

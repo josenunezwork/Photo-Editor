@@ -14,6 +14,7 @@ import { isRecord } from '@/lib/guards';
 
 import { boughtIn, mayBeOne, type BoughtOutline } from './boughtOutlines';
 import type { ClearAway, CutOut, Imagine, Thing, Tooled, ToolPorts } from './contract';
+import { freeFirst } from './freeFirst';
 
 /** Runs of one program: cut-outs, a drawing, one on top of it, the result, and one more. */
 export const MOST_PASSES = 5;
@@ -37,6 +38,8 @@ export interface Step {
   readonly from: readonly string[];
   /** The place it names there. */
   at: Box | null;
+  /** Of `clear`: the steps whose things it was to take away. */
+  readonly takes?: readonly string[];
   state: 'noted' | 'doing' | 'done' | 'refused';
   /** Refused for want of money or of an answer, and not for what was asked. */
   isOnlyNow?: boolean;
@@ -259,7 +262,9 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
         const { box: { left, top }, cutOff, foot, pixels } = before.made.thing;
         return { header: { left, top, width: pixels.width, height: pixels.height, foot, cutOff, step: key }, data: bytesOf(pixels) };
       }
-      const step: Step = before ?? { key, tool, words, of: main.said, from: [...new Set([main, ...others, ...kept].flatMap((one) => one!.from))], at: box, state: 'noted', made: null, said: '', usd: 0, ms: 0 };
+      const free = tool === 'imagine' && !before && 'file' in of ? freeFirst(wish, program, job.memory, of.file) : null;
+      if (free !== null) return { header: { refused: free } };
+      const step: Step = before ?? { key, tool, words, ...(tool === 'clear' ? { takes: kept.map((one) => one!.print) } : {}), of: main.said, from: [...new Set([main, ...others, ...kept].flatMap((one) => one!.from))], at: box, state: 'noted', made: null, said: '', usd: 0, ms: 0 };
       steps.set(key, step);
       if (!before) onStep?.(step);
       noted.set(key, { step, photo: main.pixels, print: main.print, others: others.map((one) => one!.said), run: (ports) => (tool === 'cutOut'
