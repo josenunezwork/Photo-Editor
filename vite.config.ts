@@ -657,6 +657,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/homography.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/automation/core/digest.ts' },
   { chunk: 'menu-rare-request-words', match: 'exact', path: 'src/lib/command/requestNormalizer.ts' },
+  // The check of a wish for what is not made here: every road to a model asks it, and none needs the rest of Ask's rules for that.
+  { chunk: 'menu-rare-wish-check', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/personRecolorWords.ts' },
+  // One turn of the person's own AI program: recorded automations and Ask's programs both take it.
+  { chunk: 'menu-rare-own-ai-turn', match: 'exact', path: 'src/lib/automation/provider/desktopCliProviderTurn.ts' },
   { chunk: 'menu-rare-request-words', match: 'exact', path: 'src/lib/command/spokenNumbers.ts' },
   // Ask's set and the consistency check both load this chunk already.
   { chunk: 'menu-rare-request-words', match: 'exact', path: 'src/ui/projects/photoNameList.ts' },
@@ -1019,7 +1023,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/recorded/recordedContextPacket.ts',
     'src/lib/automation/recorded/recordedModelCompile.ts',
     'src/lib/automation/provider/recordedBrowserProviderTurn.ts',
-    'src/lib/automation/provider/desktopCliProviderTurn.ts',
     'src/ui/panels/history-recorder-lazy/useApplySavedSteps.ts',
   ] as const).map(path => ({ chunk: 'history-recipe-recorder' as const, match: 'exact' as const, path })),
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/colorProfile.ts' },
@@ -2148,6 +2151,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/generalImage/candidateOptions.ts',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-run', match: 'exact', path })),
   ...IMAGE_ENGINE_CORE_SOURCE_PATHS.map((path): ManualChunkSourcePin => ({ chunk: 'agent-image-core', match: 'exact', path })),
+  // Ask's photo tools measure a cut-out's shadow with it, too, and need none of the programs around it.
+  { chunk: 'menu-rare-shadow-grounding', match: 'exact', path: 'src/lib/automation/generalImage/objectShadowGrounding.ts' },
   ...IMAGE_ENGINE_PROGRAM_SOURCE_PATHS.map((path): ManualChunkSourcePin => ({ chunk: 'agent-image-program', match: 'exact', path })),
   ...IMAGE_ENGINE_COLLECTION_SOURCE_PATHS.map((path): ManualChunkSourcePin => ({ chunk: 'agent-image-collection', match: 'exact', path })),
   { chunk: 'agent-image-collection', match: 'prefix', path: 'src/ui/automation/agentRun/generalImage/collection/' },
@@ -2954,6 +2959,7 @@ export default defineConfig(({ command }) => {
           // they join a file of the offline install, 80 kB that nothing there can open.
           if (id.includes('/docs/manual/')) return 'menu-rare-manual';
           if (id.includes('/src/lib/automation/programBox/kit/PAGE.md')) return 'menu-rare-program-box';
+          if (id.includes('/src/lib/automation/programBox/kit/PHOTO.md')) return 'menu-rare-ask-steps';
           // LiteRT's JS runtime is reachable only through the exact reviewed
           // local segmentation runtime above; model and WASM retain their
           // separately reviewed first-use paths.

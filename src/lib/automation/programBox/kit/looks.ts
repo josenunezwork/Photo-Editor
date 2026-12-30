@@ -13,7 +13,8 @@ import { numberedSheets, oddInTable, smallOf, spread, type Numbered } from './ma
 import { signsInFile, signsInWords, type Signs } from './signs';
 import { SEEN_EDGE } from './photoTools';
 import { isScene, numbered, things, thingsInWords } from './things';
-import { blankPicture, cut, fill, resize, type Box, type Picture } from './pictures';
+import { blankPicture, cut, resize, type Box, type Picture } from './pictures';
+import { over, sheetOf, smaller } from './sheet';
 
 /** What came out of a program, by the names it is handed over with: the result, and what it was made of. */
 export interface CameOutRow { readonly name: string; readonly now: string; readonly before: string | null; readonly from: string | null; /** The given Photoshop file it is, byte for byte. */ readonly same?: string | null; /** New layers of the open picture, whose size `of` is: all of them lie on `before`. */ readonly layers?: readonly { readonly now: string; readonly left: number; readonly top: number; readonly width: number; readonly opacity: number; readonly blendMode: string }[]; readonly of?: number; /** What the kit says of this copy, for the person. */ readonly notes?: readonly string[]; /** A program saved it only to look at it. */ readonly isLook?: boolean }
@@ -34,7 +35,7 @@ export interface LookTools {
 /** A sheet of a look, by its place and what it shows; `programLook.ts` reads both out of the name. */
 const sheetName = (at: number, shows = ''): string => `${at.toString()} ${shows.replace(/[\\/:<>|?*".]+/gu, ' ').slice(0, 80)}.jpg`;
 const PHOTO = /\.(?:png|jpe?g|webp|tiff?)$/iu, PHOTOSHOP = /\.ps[db]$/iu;
-const ONE_PHOTO = 448, MOST_ALONE = 8, OF_MANY = 224, ONE_RESULT = 400, OF_SOME = 256, ACROSS = 4, MOST_SHOWN = 6, MOST_LINES = 24, UNSEEN = 2;
+const ONE_PHOTO = 448, MOST_ALONE = 8, OF_MANY = 224, ONE_RESULT = 400, OF_SOME = 256, MOST_SHOWN = 6, MOST_LINES = 24, UNSEEN = 2;
 /** Of many results so many are told and shown one by one; a sheet that a program made to look at is shown as large as `LOOK`. */
 const ONE_BY_ONE = 3, LOOK = 1000;
 /** Letters of a look at many files, their names and all the rest: a whole question has 24,000. */
@@ -44,32 +45,12 @@ const MOST_WORDS = PROGRAM_BOX_LIMITS.printedLength - 300;
 const SHOW = { show: ['place', 'text', 'fonts', 'color', 'look', 'effects'] } as const;
 
 const sizeOf = ({ height, width }: Picture): string => dimensionText(width, height, '');
-export const smaller = (picture: Picture, edge: number): Picture => resize(picture, { width: Math.min(edge, picture.width), height: Math.min(edge, picture.height) });
 /** The finished picture, or null when the kit cannot draw it. */
 export function drawn(doc: Doc): Picture | null { try { return doc.draw(); } catch { return null; } }
 
-/** `ground` where a picture is clear. */
-function over(picture: Picture, ground: (x: number, y: number) => number): Picture {
-  const out = blankPicture(picture.width, picture.height);
-  for (let at = 0; at < out.data.length; at += 4) {
-    const light = ground(at / 4 % picture.width, Math.floor(at / 4 / picture.width)), a = picture.data[at + 3]! / 255;
-    for (let channel = 0; channel < 3; channel += 1) out.data[at + channel] = picture.data[at + channel]! * a + light * (1 - a);
-    out.data[at + 3] = 255;
-  }
-  return out;
-}
 /** Light squares where a picture is clear, as everywhere in the app. */
 const onSquares = (picture: Picture): Picture => over(picture, (x, y) => ((Math.floor(x / 10) + Math.floor(y / 10)) % 2 ? 214 : 240));
 
-/** On white, `most` side by side. */
-export function sheetOf(pictures: readonly Picture[], edge = OF_MANY, most = ACROSS): Picture {
-  const across = Math.min(most, pictures.length), cell = edge + 8, sheet = fill(across * cell, Math.ceil(pictures.length / across) * cell, '#ffffff');
-  pictures.forEach((picture, index) => {
-    const { data, height, width } = over(picture, () => 255), x = index % across * cell + 4, y = Math.floor(index / across) * cell + 4;
-    for (let row = 0; row < height; row += 1) sheet.data.set(data.subarray(row * width * 4, (row + 1) * width * 4), ((y + row) * sheet.width + x) * 4);
-  });
-  return sheet;
-}
 const endingOf = (name: string): string => /\.[^./]+$/u.exec(name)?.[0].toLowerCase() ?? '';
 const why = (error: unknown): string => (error instanceof Error ? error.message : 'cannot be read');
 

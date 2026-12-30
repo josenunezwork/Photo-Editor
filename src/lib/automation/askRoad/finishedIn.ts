@@ -1,7 +1,7 @@
 /** The finished pictures of a program, each beside the given photo it still is: what the one who looks at them is handed. */
 import type { Pixels } from '@/lib/automation/askChain/types';
 import type { Finished } from '@/lib/automation/askLook/look';
-import { sheetOf, smaller } from '@/lib/automation/programBox/kit/looks';
+import { sheetOf, smaller } from '@/lib/automation/programBox/kit/sheet';
 import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import { dimensionText } from '@/lib/shell/copyFormat';
 
