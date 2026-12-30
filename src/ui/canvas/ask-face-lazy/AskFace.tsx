@@ -97,7 +97,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
     isOpened.current = false;
     if (!bar || (!isNew && at !== null && at !== document.body && !bar.contains(at) && at.checkVisibility?.() !== false)) return;
     ((phase === 'plans' ? null : host?.querySelector<HTMLElement>('[data-ask-face-first]')) ?? bar).focus({ preventScroll: true });
-  }, [closes, host, phase]);
+  }, [closes, host, now.isEarly, phase]);
 
   const again = () => { setReply(''); setAnswered(new Set()); setLeft(NONE); setTrouble(null); setCloses(false); };
   const back = () => { run.current?.drop(); run.current = null; setBegunPays(undefined); again(); send(null); };
@@ -151,14 +151,14 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
   const escape = (event: KeyboardEvent) => { if (event.key !== 'Escape') return; event.stopPropagation(); event.preventDefault(); if (closes) setCloses(false); else close(); };
   return <div className="contents" onKeyDown={escape}>{createPortal(<>
     {hasTable ? <AskFaceTable bottom={height} doubts={isDone ? open : []} isOver={isDone || phase === 'plans'} left={left} onAnswer={(index, isFine) => { const one = open[index]; if (!one) return; setAnswered(all => new Set([...all, one.at])); if (!isFine && one.name !== undefined) setLeft(all => new Set([...all, one.name!])); }} onTakeBack={name => setLeft(all => new Set([...all].filter(one => one !== name)))} sources={sources} fresh={isDone ? now.fresh : NO_NEW} tiles={live.tiles} />
-      : phase === 'say' || isDone || phase === 'ended' ? null : <AskFaceLights documentId={about} named={phase === 'plans'} onLeave={phase === 'plans' && places.length > 1 ? name => still(COPY.stays(name)) : undefined} places={places} />}
+      : phase === 'say' || isDone || phase === 'ended' || (now.isEarly && phase === 'works') ? null : <AskFaceLights documentId={about} named={phase === 'plans'} onLeave={phase === 'plans' && places.length > 1 ? name => still(COPY.stays(name)) : undefined} places={places} />}
     {isDone && !hasTable && !open[0] ? <AskLivePlaces documentId={about} isOver places={live.places} /> : null}
     {isDone && !closes && !hasTable && open[0] ? <>
       {open[0].box ? <AskFaceLights documentId={about} named={false} places={[{ box: open[0].box, name: '' }]} /> : null}
       <AskFaceLens bottom={height} documentId={about} doubt={open[0]} onFine={() => setAnswered(all => new Set([...all, open[0]!.at]))} onMend={() => still(`${COPY.mend}: ${open[0]!.why}${open[0]!.box ? ` ${COPY.at(open[0]!.box)}` : ''}`, open[0]!.mendUsd)} />
     </> : null}
     <section aria-label={COPY.name} className="absolute z-[9] flex -translate-x-1/2 flex-col gap-2 rounded-dialog bg-panel p-3 text-primary shadow-xl outline-none" data-ask-draft-bar="true" data-ask-face={phase} data-automation-workspace-host="true" ref={root} tabIndex={-1}
-      style={{ bottom: 'var(--canvas-draft-bottom, 12px)', left: 'var(--canvas-draft-x, 50%)', width: 'var(--canvas-draft-width, calc(100% - 24px))', maxWidth: phase === 'works' ? 480 : 640 } as CSSProperties}>
+      style={{ bottom: 'var(--canvas-draft-bottom, 12px)', left: 'var(--canvas-draft-x, 50%)', width: 'var(--canvas-draft-width, calc(100% - 24px))', maxWidth: phase === 'works' && !now.isEarly ? 480 : 640 } as CSSProperties}>
       {phase === 'say' ? <>
         <div className="flex items-start gap-2.5">
           <span className="mt-[3px] shrink-0"><AskMark size={16} /></span>
@@ -177,7 +177,16 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
         {earlier.length > 0 ? <EarlierFiles count={earlier.length} onSave={() => void saveEarlier()} /> : null}
         {showsSent && sends ? <Sent onPictures={setPictures} pictures={pictures || sends.needsPictures === true} sends={sends} wish={{ words: wish.trim(), files, pictures }} /> : null}
       </> : null}
-      {phase === 'works' ? (
+      {phase === 'works' && now.isEarly ? <>
+        <div className="flex items-center gap-2">
+          <p className={`${LINE} flex-1`} role="status">{did}</p>
+          {isFiles ? null : <HoldBefore onHold={shows => run.current?.before(shows)} />}
+          <button aria-disabled={saving !== null || undefined} className={BUTTON_SECONDARY} onClick={() => void keep()} type="button">{saving ? saving : isFiles ? (run.current?.intoProject ? COPY.keepIn(count) : COPY.save(count)) : COPY.keep}</button>
+          <button className={BUTTON_SECONDARY} data-ask-face-first="true" onClick={() => run.current?.stop()} title={COPY.stopCheck} type="button">{COPY.stop}</button>
+        </div>
+        <div className={`${SMALL} flex items-center gap-2 text-secondary`}><EnergyMark view={energyView('working')} /><p className="min-w-0 flex-1" role="status">{COPY.stillChecked} <span className="[overflow-wrap:anywhere]">{line.line}</span></p></div>
+        {trouble ? <p className="text-[13px] leading-[18px]" role="alert">{trouble}</p> : null}
+      </> : phase === 'works' ? (
         <div className="flex items-center gap-2.5">
           <EnergyMark view={energyView('working')} />
           <p className="min-w-0 flex-1 text-[13px] leading-[18px]" role="status"><span className="mo-light block [overflow-wrap:anywhere]" key={line.line}>{line.line}</span></p>

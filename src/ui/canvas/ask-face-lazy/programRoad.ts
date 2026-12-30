@@ -49,7 +49,7 @@ const COPY = {
   noEngine: 'With an added image this needs the image engine on this Mac, and that is off. Leave the image out to go on.', noCutter: 'With an added image this needs the cut-out model, and you said Not Now to it. Leave the image out to go on, or open the app again and get the model.', noImage: 'This image cannot be used here right now. Leave it out to go on.',
   aside: (name: string) => `It goes on as soon as you turn back to “${name}”.`, ready: (name: string) => `It is ready. Turn back to “${name}” to see and keep it.`, laying: 'It is just being laid on your photo. Press Keep again in a moment.', closed: 'The photo this was for is closed, so nothing was laid on it.', notInFront: (name: string) => `This was for “${name}”, and another photo is in front, so nothing was laid on it.`,
   anew: 'All of it was made once more in one go. What you kept before is still where it was.',
-  lastAgain: 'That did not work. This is the result from before.', soFar: 'It ended early. This is what it had made so far.', noChange: 'Nothing has changed: what came out is the same as your photo. Say it in other words, then try again.', filesStay: 'What was made is still here, as a file.', notDone: (names: string) => `Not done yet: ${names}.`, byHand: 'Edges were traced by hand, without the cut-out model.', notThis: 'Ask does not do this to a picture of a person.', wrong: 'Your program ran, and the person looked at its result. What is still wrong with it? Your program was:',
+  unchecked: 'You stopped the check. Please look yourself.', lastAgain: 'That did not work. This is the result from before.', soFar: 'It ended early. This is what it had made so far.', noChange: 'Nothing has changed: what came out is the same as your photo. Say it in other words, then try again.', filesStay: 'What was made is still here, as a file.', notDone: (names: string) => `Not done yet: ${names}.`, byHand: 'Edges were traced by hand, without the cut-out model.', notThis: 'Ask does not do this to a picture of a person.', wrong: 'Your program ran, and the person looked at its result. What is still wrong with it? Your program was:',
 } as const;
 
 /** What went wrong, for the person. They asked for a result; that a program made it is nobody's news here. */
@@ -73,7 +73,7 @@ type LeftOut = Pick<RunRecord, 'unread' | 'stoppedAt'>;
 /** What a turn came to. `notes`: for the person, beside what the program says. */
 type Ended = PhotoEnd | (WrittenProgram & { readonly notes?: readonly string[] }) | Awaited<ReturnType<typeof import('./photoRoad').lookOverFiles>>;
 /** One turn while it runs: what is finished in it outlives its end. */
-interface Turn { readonly over: readonly File[] | null; /** What the sentences before this one paid. */ readonly paidBefore: number; readonly isFirstThree: boolean; readonly finished: FinishedFiles; readonly record: RunRecord; readonly goesOn: Result | null; /** All files once more, because two halves do not make one whole. This is what stands when that does not come to its end. */ readonly halves: Result | null; readonly before: Result | null; program: string; stands: (() => Promise<Ended>) | null; /** The desk works on it, and what it has kept so far lies there. */ isAtDesk?: true }
+interface Turn { readonly over: readonly File[] | null; /** What the sentences before this one paid. */ readonly paidBefore: number; readonly isFirstThree: boolean; readonly finished: FinishedFiles; readonly record: RunRecord; readonly goesOn: Result | null; /** All files once more, because two halves do not make one whole. This is what stands when that does not come to its end. */ readonly halves: Result | null; readonly before: Result | null; program: string; stands: (() => Promise<Ended>) | null; /** The desk works on it, and what it has kept so far lies there. */ isAtDesk?: true; /** What stood first, seen by the person while somebody still looks at it. */ early?: { readonly from: () => Promise<Ended>; readonly one: Result; readonly ran: ProgramBoxOutcome }; /** The last one is being laid. */ isLaying?: true }
 
 const leftOutOf = ({ goesOn, halves, record: { stoppedAt, unread } }: Pick<Turn, 'goesOn' | 'halves' | 'record'>): LeftOut => { const was = (goesOn ?? halves)?.leftOut; return { unread: new Set([...was?.unread ?? [], ...unread]), stoppedAt: new Set([...was?.stoppedAt ?? [], ...stoppedAt]) }; };
 const isStillThere = (document: Document): boolean => { try { checkStillThere(document); return true; } catch { return false; } };
@@ -177,7 +177,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
   /** Somebody changed the photo under a result: it fits no more and cannot be kept, and the person hears that now and not at Keep. */
   const hinder = (words: string): void => {
     hindered = draftWords(words);
-    if (stands && isChanged()) gone(last);
+    if (now?.early) takeBack(now); else if (stands && isChanged()) gone(last);
   };
   /** Its photo does not show it: the person turned to another one, or the photo is not as it was. */
   const gone = (one: Result | null, note: string | null = null): void => { if (one?.lay && isAside()) void layAgain(one, note); else lose(); };
@@ -211,9 +211,31 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     last = null; stood = null;
     send({ kind: 'started', who: null }); send({ kind: 'done', how: 'gave up', words });
   };
+  /** What was seen early goes again: a fault was found in it, or its photo is another now. */
+  const takeBack = (was: Turn): void => {
+    const { before, early } = was;
+    if (!early) return;
+    was.early = undefined; early.one.draft?.drop();
+    if (last === early.one) last = before;
+    send({ kind: 'did', lines: [] });
+  };
+  /** The result as soon as it stands, while somebody still looks at it. Nothing waits for this, and only a seen fault changes it. */
+  const showEarly = async (was: Turn, from: () => Promise<Ended>, says: ProgramLive, signal: AbortSignal): Promise<void> => {
+    if (was.early || was.isFirstThree || was.goesOn || was.halves) return;
+    const made = await from().catch(() => null), one = made?.outcome.answer?.did === 'done' ? await resultOf(was, made, 'isSame' in made ? made : null, signal).catch(() => null) : null;
+    if (!made || !one || typeof one === 'string') return;
+    if (signal.aborted || now !== was || was.early || was.isLaying || one.results.length === 0 || isAway(one)) { one.draft?.drop(); return; }
+    was.before?.draft?.show(false);
+    was.early = { from, one, ran: 'ran' in made ? made.ran : made.outcome }; last = one; hindered = null;
+    one.draft?.show(true);
+    if (!was.early) return;
+    says.made({ ...one.outcome, results: one.results }, one.draft !== null && (one.draft.after.width !== one.draft.document.width || one.draft.after.height !== one.draft.document.height));
+    send({ ...didOf(one, []), isEarly: true });
+  };
   /** What was done, and what Keep would keep. */
+  const didOf = (one: Result, first: readonly string[]): Extract<AskFaceEvent, { readonly kind: 'did' }> => ({ kind: 'did', lines: [...first, ...one.lines, ...(hindered ? [hindered] : [])], doubts: one.doubts, keeps: fromWhich(one).map((from, at) => from ?? (one.results[at]!.kind === 'layer' ? null : one.results[at]!.name)), ...(one.others?.length ? { others: one.others.length } : {}), ...(one.isUnfinished ? { isUnfinished: true } : {}), ...(one.lay ? {} : { fresh: freshOf(one) }) });
   const tell = (one: Result, first: readonly string[]): void => {
-    send({ kind: 'did', lines: [...first, ...one.lines, ...(hindered ? [hindered] : [])], doubts: one.doubts, keeps: fromWhich(one).map((from, at) => from ?? (one.results[at]!.kind === 'layer' ? null : one.results[at]!.name)), ...(one.others?.length ? { others: one.others.length } : {}), ...(one.isUnfinished ? { isUnfinished: true } : {}), ...(one.lay ? {} : { fresh: freshOf(one) }) });
+    send(didOf(one, first));
     send({ kind: 'done', how: 'finished' });
   };
   /** Shows a finished result: the new one, or the one from before when a try after it was stopped or failed. */
@@ -251,6 +273,10 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
   };
   /** A turn ended before its end. What it finished stands; else the result from before; `words` say why, and are all there is when there is nothing. */
   const endEarly = (was: Turn | null, words: string | null, error: unknown = null): void => {
+    const early = was?.early;
+    if (words === null && early && was.stands === early.from) { was.before?.draft?.drop(); show(early.one, COPY.unchecked, true); return; }
+    if (was?.stands && early) { void standing(was, was.stands); return; }
+    if (was) takeBack(was);
     const some = was && (!was.stands || stood) && finishedOf(was, error);
     if (some) { was.before?.draft?.drop(); show(some, words, true); return; }
     // What was paid in a turn that is stopped is remembered; it takes the place of nothing the person had.
@@ -269,7 +295,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     const one = await end().then(made => (made.outcome.answer?.did === 'refuse' ? plainSay(made.outcome.answer.say) : resultOf(was, made, 'isSame' in made ? made : null, mine.signal))).catch(() => null);
     if (mine !== stop) { if (one && typeof one !== 'string') one.draft?.drop(); return; }
     was.stands = null;
-    if (one && typeof one !== 'string') { was.before?.draft?.drop(); show(one, COPY.soFar, true); } else endEarly(was, one);
+    if (one && typeof one !== 'string') { was.before?.draft?.drop(); was.early?.one.draft?.drop(); was.early = undefined; show(one, COPY.soFar, true); } else endEarly(was, one);
   };
   const fail = (words: string, mine: AbortController, error: unknown = null): void => {
     if (mine !== stop) return;
@@ -279,13 +305,13 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
   };
 
   /** A finished run as the person sees it, its layers lying on the photo as a draft. In words: why it cannot be shown. */
-  const resultOf = async (turnNow: Turn, { doubts, notes = [], outcome, program }: Ended, made: PhotoEnd | null, signal: AbortSignal, /** Of a wish; else its program ran once more, and nobody looked. */ isWish = true): Promise<Result | string> => {
+  const resultOf = async (turnNow: Turn, { doubts, notes = [], outcome, program }: Ended, made: PhotoEnd | null, signal: AbortSignal, /** Of a wish; else its program ran once more, and nobody looked. */ isWish = true, /** Lies there already. */ lies: ProgramBoxDraft | null = null): Promise<Result | string> => {
     const { goesOn, halves, isFirstThree, over, record: { looked } } = turnNow, leftOut = leftOutOf(turnNow), whole = (goesOn ?? halves)?.over ?? over, own = seen?.document;
     const { answer, printed } = outcome, { isOneRun, results } = besideEachOther(goesOn?.results ?? [], outcome.results, goesOn ? whole!.map(({ name }) => name) : []), layers = outcome.results.filter((one): one is LayerResult => one.kind === 'layer');
     if (made?.isSame) return refusal() ?? COPY.noChange;
     const lay = own && layers.length > 0 ? (stopped: AbortSignal) => openProgramBoxDraft(actions, own, layers, stopped, hinder, { frame: made?.frame ?? null, hidesPhoto: made?.hidesPhoto ?? false }) : null;
     // While another photo is in front it lies nowhere yet: whoever shows it waits for its own (layAgain).
-    const laid = lay ? useEditorStore.getState().document === own ? await lay(signal) : null : layers.length > 0 ? goneWords() : null, draft = lay && typeof laid === 'string' && isAside() ? null : laid;
+    const laid = lies ? lies : lay ? useEditorStore.getState().document === own ? await lay(signal) : null : layers.length > 0 ? goneWords() : null, draft = lay && typeof laid === 'string' && isAside() ? null : laid;
     if (typeof draft === 'string') {
       // It cannot lie on the photo, but it is made, and perhaps paid: it can be saved.
       const files = [...results.filter(({ kind }) => kind !== 'layer'), ...(made?.picture ? [made.picture] : [])];
@@ -328,7 +354,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
         desk ??= road.photoDesk(wish.files, document, closed.signal, photos.beside, () => (document ? untilInFront(document, closed.signal, () => { send({ kind: 'saying', words: COPY.aside(document.name) }); }) : Promise.resolve()));
         made = await road.takePhotoRoad({
           way: photos, looks, ...(byKey ? { leftUsd: () => consent!.mostUsd - byKeyUsd } : {}), desk, document: over ? null : document, wish: wishSoFar(task.words, answers), task, page, files: over, look: gearOf(writer.id).look, port, ask: leaving.ask, run, checkStillOpen: isStillOpen, live: says, send, signal, ready, agree: async plan => await pressed(plan, signal) !== null,
-          read: () => [...was.record.looked, ...[...was.record.layers].map(name => COPY.layer(name))], onStands: (end) => { was.stands = end; }, onDesk: () => { was.isAtDesk = true; },
+          read: () => [...was.record.looked, ...[...was.record.layers].map(name => COPY.layer(name))], onStands: (end) => { was.stands = end; if (!was.isAtDesk) void showEarly(was, end, says, signal); }, onDesk: () => { was.isAtDesk = true; },
         });
       }
       let written: Ended = made ?? (leaving
@@ -338,25 +364,27 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
       const { answer } = written.outcome;
       // The same program asks or refuses nothing new now: the two halves stand.
       if (halves && answer && answer.did !== 'done') { fail(plainSay(answer.say), mine); return; }
-      if (answer?.did === 'ask') { now = null; question = { asked: answer.say, program: written.program }; send({ kind: 'asks', question: [refusal(), answer.say].filter(Boolean).join(' ') }); return; }
+      if (answer?.did === 'ask') { takeBack(was); now = null; question = { asked: answer.say, program: written.program }; send({ kind: 'asks', question: [refusal(), answer.say].filter(Boolean).join(' ') }); return; }
       // It ran to its end and stands by none of what it made on the way.
       if (answer?.did === 'refuse') { was.stands = null; fail(refusal() ?? plainSay(answer.say), mine); return; }
       if (!made && leaving && over && seen.hasEyes && (wish.pictures || look.pictures.length === 0)) {
         const road = await import('./photoRoad'), first = written as WrittenProgram;
         desk ??= road.photoDesk(wish.files, null, closed.signal);
         was.stands = () => Promise.resolve({ ...first, notes: unseenWords(first.outcome.results, over) });
+        void showEarly(was, was.stands, says, signal);
         const looked = await road.lookOverFiles({ ask: leaving.ask, looks, desk, files: over, first, live: says, page, pictures: look.pictures, port, run: text => run(text), send, signal, task, wish: wishSoFar(wish.words, answers) });
         written = looked;
         if (isFirstThree) threeSeen = looked.seen;
         was.stands = null;
         if (signal.aborted) return;
       }
-      const one = await resultOf(was, written, made, signal, isWish);
-      if (signal.aborted) { if (typeof one !== 'string') one.draft?.drop(); return; }
+      was.isLaying = true;
+      const seenAs = was.early?.ran === ('ran' in written ? written.ran : written.outcome) && useEditorStore.getState().document === own ? was.early.one.draft : null, one = await resultOf(was, written, made, signal, isWish, seenAs);
+      if (signal.aborted) { if (typeof one !== 'string' && one.draft !== seenAs) one.draft?.drop(); return; }
       if (typeof one === 'string') { was.stands = null; fail(one, mine); return; }
       // An answer in words takes the place of nothing that waits for Keep: it is said beside it.
       const had = stood ?? before;
-      if (isWish && one.results.length === 0 && had && had.results.length > 0) { now = null; was.stands = null; show(had, [...one.lines, ...one.doubts.map(({ why }) => why)].join(' '), true); return; }
+      if (isWish && one.results.length === 0 && had && had.results.length > 0) { takeBack(was); now = null; was.stands = null; show(had, [...one.lines, ...one.doubts.map(({ why }) => why)].join(' '), true); return; }
       now = null;
       if (goesOn && !areOneRun(goesOn.results, written.outcome.results, goesOn.over!.map(({ name }) => name))) {
         // It counted from 1 again, or its list knows only the second half. Once over all files costs no question.
@@ -365,6 +393,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
         return;
       }
       before?.draft?.drop();
+      if (!seenAs) was.early?.one.draft?.drop();
       show(one, null, false);
     } catch (error) {
       if (signal.aborted) return;
@@ -443,6 +472,8 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     async keep(leaveOut, onStep) {
       if (!last) return NOTHING_CAME;
       if (isAway(last)) return !isStillThere(seen!.document!) ? goneWords() : isAside() ? COPY.ready(seen!.document!.name) : COPY.laying;
+      // They take it as it is: nobody has to look any more.
+      if (now?.early && last === now.early.one) { const { before, early } = halt()!; before?.draft?.drop(); show(early!.one, null, true); }
       const one = last, given = new Map((one.over ?? []).map(file => [file.name, file])), names = fromWhich(one);
       if (one.draft && !one.isLaid) {
         const refusal = one.draft.keep();
