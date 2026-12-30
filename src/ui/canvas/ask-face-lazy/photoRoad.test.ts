@@ -14,7 +14,7 @@ import { useEditorStore } from '@/state/editorStore';
 
 const fake = vi.hoisted(() => ({ can: { ask: true, paint: true, say: '' }, says: [] as string[], sent: [] as string[], eyes: null as unknown, paint: null as unknown, open: null as unknown, drafts: [] as unknown[][], turns: [] as unknown[] }));
 vi.mock('@/lib/automation/program/programBoxPort', () => ({ programBoxPort: () => ({}) }));
-vi.mock('@/lib/automation/programBox/programBoxRun', () => ({ runProgramInBox: async (_port: unknown, { pack, program, tools }: ProgramBoxJob) => { const ran = await runInKit(program, tools!); return { ...ran, results: await Promise.all(ran.results.map((one) => pack!(one))) }; } }));
+vi.mock('@/lib/automation/programBox/programBoxRun', () => ({ runProgramInBox: async (_port: unknown, { pack, program, tools }: ProgramBoxJob) => { const ran = await runInKit(program, tools!); return { ...ran, results: await Promise.all(ran.results.map((one) => pack?.(one) ?? one)) }; } }));
 vi.mock('@/lib/platform/host/platformHost', async (original) => { const own = await original<{ getPlatformHost: () => object }>(); return { ...own, getPlatformHost: () => ({ ...own.getPlatformHost(), ai: {}, models: { status: () => Promise.resolve({ ok: true, value: { available: ['isnet'] } }) } }) }; });
 vi.mock('@/lib/automation/generalImage/chainClient', () => ({ chainCan: () => Promise.resolve(fake.can), engineAsk: (one: unknown) => (fake.eyes as (one: unknown) => unknown)(one), enginePaint: (one: unknown) => (fake.paint as (one: unknown) => unknown)(one) }));
 vi.mock('@/lib/automation/program/writeProgram', async original => ({
