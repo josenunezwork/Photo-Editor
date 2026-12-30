@@ -49,6 +49,8 @@ export function viewOf(photo: Pixels, cover: Uint8Array, ground: Rgb | null): Cu
 }
 
 /** `wrong`: what is plainly wrong with the cut, in a few words; null when nothing is, or nobody could say. `opened`: the cover without the old ground that still showed in its openings, when there was some. */
+/** For a "no" that comes with "nothing" as its reason. */
+const inWords = (wrong: string | null): string | null => wrong && wrong.replace(/^nothing\W*$/iu, 'a look at its cut was not sure of it');
 export interface CutLook { readonly wrong: string | null; readonly opened: Uint8Array | null }
 export interface CutToLookAt { readonly view: CutView; /** The product in words. */ readonly thing: string; /** The photo and its cover in their own size, asked for only when an opening is to be cleared. */ readonly inFull: () => Promise<{ readonly photo: Pixels; readonly cover: Uint8Array }> }
 
@@ -68,8 +70,9 @@ async function lookAtWholes(all: readonly { readonly view: CutView; readonly on:
   return Promise.all(said);
 }
 
-/** A few cuts together, each judged by itself. */
-export async function lookAtCuts(all: readonly CutToLookAt[], eye: CutEye, signal: AbortSignal): Promise<readonly CutLook[]> {
+/** A few cuts together, each judged by itself. `isAgain`: their places were asked about before, and only the whole is looked at once more. */
+export async function lookAtCuts(all: readonly CutToLookAt[], eye: CutEye, signal: AbortSignal, isAgain = false): Promise<readonly CutLook[]> {
+  if (isAgain) return (await lookAtWholes(all.map(({ thing, view }) => ({ view, thing, on: view.on })), eye, signal)).map((wrong) => ({ wrong: inWords(wrong), opened: null }));
   /** Those of which it says so twice, near and with more around: once is often a gloss, a pale print or a shadow. */
   const twice = async ({ small }: CutView, on: Uint8Array, thing: string, places: readonly Place[], isGround: boolean): Promise<readonly Place[]> => {
     const lots = Array.from({ length: Math.min(LOTS, Math.ceil(places.length / MOST)) }, (_, n) => places.slice(n * MOST, (n + 1) * MOST));
@@ -88,5 +91,5 @@ export async function lookAtCuts(all: readonly CutToLookAt[], eye: CutEye, signa
   }));
   const wrong = await lookAtWholes(cuts, eye, signal);
   // It misses what is small in the whole, or far from the cut: where the colors show such pieces, they are asked about by themselves.
-  return Promise.all(cuts.map(async ({ on, opened, thing, view }, n) => ({ opened, wrong: wrong[n] ?? (view.ground && (await twice(view, on, thing, leftOut(view.small, on, view.ground), false)).length ? 'a part of it is missing' : null) })));
+  return Promise.all(cuts.map(async ({ on, opened, thing, view }, n) => ({ opened, wrong: inWords(wrong[n]!) ?? (view.ground && (await twice(view, on, thing, leftOut(view.small, on, view.ground), false)).length ? 'a part of it is missing' : null) })));
 }

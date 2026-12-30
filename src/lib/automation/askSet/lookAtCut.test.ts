@@ -36,6 +36,11 @@ describe('the close look at a cut of a set', () => {
     expect(leftOut(photo, cover, WHITE)).toHaveLength(1); expect(leftOut(plate().photo, cover, WHITE)).toHaveLength(0);
     expect((await look({ cover, photo }, ['thing', 'thing', 'thing', 'thing'])).wrong).toBe('a part of it is missing');
   });
+  it('asks nothing about the places in a second look, and has words for a "no" without a reason', async () => {
+    const { cover, photo } = plate(), pages: string[] = [], one = { view: viewOf(photo, cover, WHITE)!, thing: 'a plate', inFull: () => Promise.resolve({ photo, cover }) };
+    expect(await lookAtCuts([one], ({ page }) => { pages.push(page); return Promise.resolve('{"why": "Nothing.", "whole": "no", "only": "yes"}'); }, on(), true)).toEqual([{ wrong: 'a look at its cut was not sure of it', opened: null }]);
+    expect(pages).toHaveLength(1); expect(pages[0]).not.toContain('"places"');
+  });
   it('gives each of several cuts its own answer, and asks for each alone when the common answer cannot be read', async () => {
     const { cover, photo } = plate(), three = [1, 2, 3].map(() => ({ view: viewOf(photo, cover, null)!, thing: 'a plate', inFull: () => Promise.resolve({ photo, cover }) })), asked: number[] = [], fine = '{"why": "nothing", "whole": "yes", "only": "yes"}';
     const eye = (common: string): CutEye => ({ page, pictures }) => { if (page.includes('"places"')) return Promise.resolve(null); asked.push(pictures.length); return Promise.resolve(pictures.length > 3 ? common : fine); };

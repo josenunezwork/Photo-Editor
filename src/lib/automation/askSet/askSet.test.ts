@@ -100,9 +100,14 @@ describe('one sentence for a whole set', () => {
     const { rows } = await runSet(job, 'page', { ...ports, look }, on());
     expect(rows[0]).toMatchObject({ state: 'check', why: 'only the print on its cover was cut out' }); expect(looks).toBe(2);
   });
+  it('looks again only at the cuts that passed and that the cutter doubts, and believes the second look', async () => {
+    const { ports } = desk({ know: { '1.jpg': { doubt: 'One place in it has the color of the ground.' }, '2.jpg': { doubt: BY_GROUND }, '4.jpg': { doubt: 'It may be ragged.' } } }), again: string[] = [], look: SetPorts['look'] = (all, _signal, isAgain) => Promise.resolve(all.map(({ name }) => { if (isAgain) again.push(name); return { wrong: name === '4.jpg' || (isAgain && name === '1.jpg') ? 'old ground is left in its gap' : null, isMended: false }; }));
+    const { rows } = await runSet(job, 'page', { ...ports, look }, on());
+    expect(again).toEqual(['1.jpg']); expect(rows.map(({ state }) => state)).toEqual(['check', 'check', 'good', 'check', 'good']);
+  });
   it('looks twice at a new cut before it is called good, and makes nothing of one with a fault', async () => {
     const own = ({ for: what }: SetAsk): string | undefined => (what === 'own' ? '{"box": [1, 1, 7, 7]}' : undefined), few = { ...job, files: files.slice(0, 3) }, run = async (says: (looks: readonly boolean[]) => boolean): Promise<{ looks: boolean[]; ran: string[]; state: string }> => {
-      const { ports, ran } = desk({ ask: own }), looks: boolean[] = [], look: SetPorts['look'] = (all, _signal, isAgain = false) => Promise.resolve(all.map(({ name, own: how }) => { if (how) looks.push(isAgain); return { wrong: name === '1.jpg' && (!how || says(looks)) ? 'the handle is missing' : null, isMended: false }; }));
+      const { ports, ran } = desk({ ask: own }), looks: boolean[] = [], look: SetPorts['look'] = (all, _signal, isAgain = false) => Promise.resolve(all.map(({ fault, name, own: how }) => { expect(fault).toBe(isAgain ? 'the handle is missing' : undefined); if (how) looks.push(isAgain); return { wrong: name === '1.jpg' && (!how || says(looks)) ? 'the handle is missing' : null, isMended: false }; }));
       const { rows } = await runSet(few, 'page', { ...ports, look }, on());
       return { looks, ran, state: rows[0]!.state };
     };
