@@ -1,0 +1,58 @@
+import { readFileSync } from 'node:fs';
+
+import { expect, it } from 'vitest';
+
+import { photoChains, type ChainCommands } from '@/lib/automation/programBox/kit/photoChain';
+import { cut, fill, type Picture } from '@/lib/automation/programBox/kit/pictures';
+import { fixLight } from '@/lib/automation/programBox/kit/fixLight';
+import { seen } from '@/lib/automation/programBox/kit/photoTools';
+
+import { CHAIN_EXAMPLES, chainPage } from './chainPage';
+
+const KIT = 'src/lib/automation/programBox/kit/', page = ['PAGE.md', 'PHOTO.md'].map((name) => readFileSync(KIT + name, 'utf8').trim()).join('\n\n');
+const makeFunction = (async () => undefined).constructor as new (...text: string[]) => (...values: unknown[]) => Promise<unknown>;
+
+/** The real light and places; each other command leaves a photo as it is and notes that it was called. */
+async function runLine(line: string, photos: readonly string[] = ['a.jpg']): Promise<{ calls: string[]; saved: [string, Picture][]; said: string[] }> {
+  const photo = fill(1280, 960, '#808080'), calls: string[] = [], saved: [string, Picture][] = [], said: string[] = [];
+  const same = (name: string) => (of: Picture): Picture => { calls.push(name); return of; }, thing = (name: string) => (): Picture => { calls.push(name); return { ...fill(200, 300, '#404040'), left: 300, top: 200 }; };
+  const kit = {
+    files: { photos }, readPicture: (name: string) => Promise.resolve(name ? photo : null), savePicture: (picture: Picture, name: string) => { saved.push([name, picture]); }, answer: ({ say }: { say: string }) => { said.push(say); }, seen,
+    cutOut: () => Promise.resolve(thing('cutOut')()), traced: thing('traced'), partOf: thing('partOf'), recolor: same('recolor'), newGround: same('newGround'), clear: (of: Picture) => Promise.resolve(same('clear')(of)), printOn: same('printOn'), write: same('write'), reword: same('reword'), turn: same('turn'), fixLight, cut,
+    newFile: ({ height, width }: { width: number; height: number }) => ({ add: (_: Picture, { name }: { name: string }) => { calls.push(name); }, draw: () => fill(width, height, '#ffffff') }), fill, stand: (of: Picture) => of, shadow: (of: Picture) => of, tallest: () => 2000,
+  } as unknown as ChainCommands, { end, names } = photoChains(kit);
+  await new makeFunction(...Object.keys(names), `"use strict";${line}`)(...Object.values(names));
+  await end(() => false);
+  return { calls, saved, said };
+}
+
+it('every example of the page is a whole program: it saves what it made and says one answer', async () => {
+  for (const [wish, line] of CHAIN_EXAMPLES) {
+    const { saved, said } = await runLine(line, wish.startsWith('All') ? ['a.jpg', 'b.jpg'] : ['a.jpg']);
+    expect([wish, saved.length > 0, said.length]).toEqual([wish, true, 1]);
+  }
+});
+
+it('a line changes nothing outside of the place it is for', async () => {
+  const { saved: [[, { data }]] } = await runLine('photo.only([100, 100, 200, 200]).light(-0.8)') as unknown as { saved: [[string, Picture]] };
+  const at = (x: number, y: number): number => data[(y * 1280 + x) * 4]!;
+  expect([at(199, 300), at(401, 300), at(300, 199), at(300, 401)]).toEqual([128, 128, 128, 128]);
+  expect(at(300, 300)).toBeLessThan(110);
+});
+
+it('a line that does nothing, or names a photo among several by `photo`, stops and says what to write', async () => {
+  await expect(runLine("photo.find('the jar', [10, 10, 90, 90])")).rejects.toThrow('does nothing with it');
+  await expect(runLine('photo.light(0.4)', ['a.jpg', 'b.jpg'])).rejects.toThrow("open('a.jpg')");
+  await expect(runLine('photo.color("#2f6b46")')).rejects.toThrow('needs to know of what');
+});
+
+it('what one line holds for another is not saved by itself, and an answer of the program stands', async () => {
+  const { calls, saved, said } = await runLine("const cup = open('a.jpg').find('the cup', [10, 10, 90, 90]); photo.only([200, 200, 300, 300]).away({keep: cup})");
+  expect([calls, saved.map(([name]) => name), said]).toEqual([['cutOut', 'clear'], ['a-new.jpg'], ['It is gone, and the ground goes on there.']]);
+});
+
+it('the page keeps what the person may count on, word for word, and is the same for every wish', () => {
+  const made = chainPage(page), rights = /^`answer\(\{say.*$/mu.exec(page)![0];
+  expect(made).toContain(rights);
+  expect(made.length).toBeLessThan(16_000);
+});
