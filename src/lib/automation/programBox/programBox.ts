@@ -122,6 +122,8 @@ export interface ProgramBoxOutcome { readonly results: readonly ProgramBoxResult
 
 /** `detail` and `printed` may repeat words out of the files. Who may read them: docs/adr/2202-what-a-model-may-read-when-it-writes-a-program-for-the.md. */
 export class ProgramBoxError extends Error {
+  /** For whoever writes the next program: what to look at beside the words. */
+  pictures?: readonly { readonly jpeg: Uint8Array<ArrayBuffer>; readonly width: number; readonly height: number; readonly shows?: string }[];
   constructor(readonly code: ProgramBoxFailureCode, readonly detail = '', readonly line: number | null = null, readonly printed = '') {
     super(`program-box:${code}`);
     this.name = 'ProgramBoxError';

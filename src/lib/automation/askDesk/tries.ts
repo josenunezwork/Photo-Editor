@@ -1,6 +1,7 @@
 /** What was handed in to be finished, what speaks against each, and which of them goes out. */
 import type { Doubt, Looked } from '@/lib/automation/askLook/look';
 import type { RoadEnd } from '@/lib/automation/askRoad/road';
+import { besideOthers, type Bare } from '@/lib/automation/askRoad/whatStands';
 import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 
 export interface Tried {
@@ -28,4 +29,9 @@ export const isClose = (later: Tried, standing: Tried): boolean => isBetter(late
 
 /** `against`: its weight. `isUnseen`: nobody checked this state, it only stood there when the work was ended. */
 export interface Weighed extends RoadEnd { readonly against?: number; readonly isUnseen?: true }
+/** What the desk hands in, with the good pictures of the short way whose photos it made nothing of. */
+export function besideFirst<T extends Omit<Weighed, 'memory'>>(made: T, first: Bare | null, files: readonly string[]): T {
+  const all = made.outcome.results.length ? besideOthers(made, first, files) : made;
+  return all === made ? made : { ...all, against: againstOf(made) + weightOf({ looks: all.looks.slice(made.looks.length), told: [] }) };
+}
 export const againstOf = ({ against, doubts, looks }: Pick<Weighed, 'against' | 'doubts' | 'looks'>): number => against ?? weightOf({ looks, told: doubts });

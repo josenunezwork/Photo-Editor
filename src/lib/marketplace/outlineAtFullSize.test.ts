@@ -68,3 +68,17 @@ describe('outlineAtFullSize', () => {
     expect(wrong(plain, disc)).toBeLessThanOrEqual(wrong(steppedOutline(disc, 0), disc));
   });
 });
+
+it('keeps a thin dark border of a pale thing, and takes no specks of a rough ground along', () => {
+  const w = 1000, h = 700, r = 220, far = (x: number, y: number): number => Math.hypot(x + 0.5 - w / 2, y + 0.5 - h / 2) - r;
+  const radius = (border: number, rough: number): number => {
+    const rgba = new Uint8Array(w * h * 4), mask = new Uint8Array(w * h);
+    for (let p = 0; p < mask.length; p += 1) {
+      const x = p % w, y = (p - x) / w, d = far(x, y), speck = ((x * 7919 + y * 104_729) % 13) / 12 - 0.5, c = d < -border ? [245, 245, 242] : d < 0 ? [30, 40, 90] : [205, 205, 208].map((v) => v - 40 * rough + rough * 80 * speck);
+      rgba.set([...c, 255], p * 4); mask[p] = Math.min(1, Math.max(0, 0.5 - d + (rough ? 3 : 0))) * 255;
+    }
+    return Math.sqrt(outlineAtFullSize({ width: w, height: h, rgba }, mask)!.reduce((sum, v) => sum + v / 255, 0) / Math.PI);
+  };
+  for (const border of [2, 3, 4]) expect(Math.abs(radius(border, 0) - r)).toBeLessThan(0.5);
+  expect(Math.abs(radius(0, 1) - r)).toBeLessThan(1);
+});

@@ -49,7 +49,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
   const [now, send] = useAskFace(), run = useRef<AskRoadRun | null>(null), root = useRef<HTMLElement>(null), isOpened = useRef(true), isGone = useRef(false), lookedAt = useRef<string | null>(null), chooser = useRef<HTMLInputElement>(null);
   const [wish, setWish] = useState(firstWish), [files, setFiles] = useState(firstFiles), [added, setAdded] = useState(firstAdded), [pictures, setPictures] = useState(true), [showsSent, setShowsSent] = useState(false);
   /** Undefined while it is still looking. */
-  const [sends, setSends] = useState<AskSends | null | undefined>(undefined), [about, setAbout] = useState<string | null>(null);
+  const [sends, setSends] = useState<AskSends | null | undefined>(undefined), [cannot, setCannot] = useState<string | null>(null), [about, setAbout] = useState<string | null>(null);
   const [reply, setReply] = useState(''), [answered, setAnswered] = useState<ReadonlySet<number>>(new Set()), [left, setLeft] = useState(NONE), [trouble, setTrouble] = useState<string | null>(null), [saving, setSaving] = useState<string | null>(null), [closes, setCloses] = useState(false), /** Kept, and where it all went. */ [went, setWent] = useState<string | null>(null), [height, setHeight] = useState(0), [earlier, setEarlier] = useState(filesLeftBehind);
   const { phase, live, plan } = now, /** The open photo as it is right now, while nothing is asked yet. */ looksAt = useEditorStore(state => (phase === 'say' && !files ? state.document : null)), line = useSteadyLine(live), sources = useMemo(() => new Map((files ?? []).filter(isPhotoFile).map(file => [file.name, () => smallPhoto(file)])), [files]);
   const open = now.doubts.map((doubt, at) => ({ ...doubt, at })).filter(({ at }) => !answered.has(at)), places = phase === 'plans' ? plan?.places ?? live.places : live.places, isDone = phase === 'done', hasTable = went === null && (live.tiles.length > 0 || (isDone && now.fresh.length > 0));
@@ -79,7 +79,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
     const stop = new AbortController();
     setSends(undefined);
     // Looked at again after every change: what is shown here is what leaves. A stroke of the brush is many changes, so the first look is at once and a later one waits a little.
-    const look = (): void => { void road.sends(files, stop.signal, added).catch(() => null).then((found) => { if (!stop.signal.aborted) setSends(found); }); }, timer = looksAt !== null && lookedAt.current === looksAt.id ? setTimeout(look, 300) : null;
+    const look = (): void => { void road.sends(files, stop.signal, added).catch(() => null).then((found) => { if (stop.signal.aborted) return; const why = found && 'cannot' in found ? found.cannot : null; setCannot(why); setSends(found && 'cannot' in found ? null : found); }); }, timer = looksAt !== null && lookedAt.current === looksAt.id ? setTimeout(look, 300) : null;
     lookedAt.current = looksAt?.id ?? null;
     if (timer === null) look();
     return () => { if (timer !== null) clearTimeout(timer); stop.abort(); };
@@ -110,7 +110,8 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
     if (words === '' || !sends || run.current) return;
     const said: AskWish = { words, files, pictures: (pictures || sends.needsPictures === true) && sends.pictures.length > 0, ...(added && !files ? { added } : {}) };
     again(); setShowsSent(false); setAbout(files ? null : openId);
-    run.current = road.begin(said, send);
+    // What Keep could not do is no longer so once the result is laid anew.
+    run.current = road.begin(said, (event) => { if (event.kind === 'started') setTrouble(null); send(event); });
   };
   const still = (words: string, agreedUsd = 0) => { if (words.trim() === '' || !run.current || saving !== null) return; const said = words.trim(); again(); run.current.still(said, agreedUsd); };
   const agree = (click: { readonly type: string }) => { if (!plan) return; send({ kind: 'agreed' }); if (plan.offer) run.current?.agree(0, click); else run.current?.agree(plan.mostUsd); };
@@ -162,7 +163,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
           <button aria-label={COPY.close} className={BUTTON_ICON} onClick={() => onClose(false)} type="button"><X aria-hidden="true" className="h-3.5 w-3.5" /></button>
         </div>
         <div className="flex items-center gap-2">
-          <p className={`${SMALL} min-w-0 flex-1 text-secondary`} role="status">{sends === undefined ? COPY.looking : sends === null ? COPY.nobody : <>{sends.short} {COPY.priceFirst} <button aria-expanded={showsSent} className="focus-ring rounded underline underline-offset-2 hover:text-primary" onClick={() => setShowsSent(shows => !shows)} type="button">{COPY.showSent}</button></>}{onOlder ? <> <button className="focus-ring rounded underline underline-offset-2 hover:text-primary" onClick={() => onOlder(wish.trim())} type="button">{COPY.older}</button></> : null}</p>
+          <p className={`${SMALL} min-w-0 flex-1 text-secondary`} role="status">{sends === undefined ? COPY.looking : sends === null ? cannot ?? COPY.nobody : <>{sends.short} {COPY.priceFirst} <button aria-expanded={showsSent} className="focus-ring rounded underline underline-offset-2 hover:text-primary" onClick={() => setShowsSent(shows => !shows)} type="button">{COPY.showSent}</button></>}{onOlder ? <> <button className="focus-ring rounded underline underline-offset-2 hover:text-primary" onClick={() => onOlder(wish.trim())} type="button">{COPY.older}</button></> : null}</p>
           {sends === null ? earlierButton : null}
           {added && !files ? <button aria-label={COPY.withoutImage(added.name)} className={`${BUTTON_SECONDARY} max-w-40`} onClick={() => setAdded(null)} title={COPY.withoutImage(added.name)} type="button"><span className="truncate">{added.name}</span><X aria-hidden="true" className="h-3 w-3 shrink-0" /></button> : null}
           <button className={BUTTON_SECONDARY} onClick={() => { if (files && !firstFiles) setFiles(null); else chooser.current?.click(); }} title={files && !firstFiles ? COPY.photo : undefined} type="button">{files ? <>{COPY.someFiles(files.length)}{firstFiles ? '…' : <X aria-hidden="true" className="h-3 w-3" />}</> : COPY.files}</button>

@@ -63,6 +63,7 @@ export interface Kept { readonly stays: Uint8Array; readonly bare: Uint8Array }
 /**
  * `keep`: 1 in what was drawn around things that stay, `goes`: around what goes. Where both lie over each other, and right beside
  * what was drawn, a cell belongs to the one whose colors it has: a lamp's pole between the leaves of a plant, the rim of a bucket. All else in `keep` stays.
+ * A place in `keep` that lies wholly in what goes shows no color of its own outside of it: there all that stands out from the ground stays.
  */
 export function keptThings(photo: Pixels, keep: Uint8Array, goes: Uint8Array): Kept {
   const none = new Uint8Array(keep.length);
@@ -99,6 +100,13 @@ export function keptThings(photo: Pixels, keep: Uint8Array, goes: Uint8Array): K
   const isAlike = (at: number): boolean => { if (isShade(at)) return false; const all = around(at).flatMap((to) => (times[to]! >= 0 ? [times[to]!] : isStaying[to] ? [0] : [])); return times[at]! < 1 && all.reduce((sum, one) => sum + Math.min(1.5, one), 0) < PAST * all.length; };
   let front = [...isStaying.keys()].filter((at) => isStaying[at]);
   while (front.length) { const next: number[] = []; for (const at of front) for (const to of around(at)) if (!isStaying[to] && !kept[to] && times[to]! >= 0 && isAlike(to)) { isStaying[to] = 1; next.push(to); } front = next; }
+  const seen = new Set<number>();
+  for (const from of kept.keys()) if (kept[from] && !seen.has(from)) {
+    const piece = new Set([from]);
+    for (const at of piece) for (const to of around(at)) if (kept[to]) piece.add(to);
+    const isInside = [...piece].every((at) => going[at]);
+    for (const at of piece) { seen.add(at); if (isInside) isStaying[at] = Number(isThing(at)); }
+  }
   const out = new Uint8Array(keep.length);
   for (let p = 0; p < out.length; p += 1) { const at = cellOf(p); out[p] = Number(isStaying[at] && (keep[p] || !kept[at] || going[at])); }
   const isBare = Uint8Array.from(kept, (is, at) => Number(is && isStaying[at] && !around(at).some(isThing)));

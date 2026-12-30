@@ -1,8 +1,10 @@
 /** Where a refused cut is wrong, in the photo's own pixels, as far as it can be measured: whoever mends it need not look for the place. */
 import { scaled } from '@/lib/automation/askChain/picture';
+import { outlined } from '@/lib/automation/askChain/shown';
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
 import { RIM_DOUBT, rimStretches } from '@/lib/automation/cutTool/rimCheck';
 import type { WrongPlace } from '@/lib/automation/programBox/kit/maskOf';
+import { SEEN_EDGE } from '@/lib/automation/programBox/seenWords';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
 import type { Thing } from './contract';
@@ -47,5 +49,13 @@ export function wrongIn(photo: Pixels, thing: Pick<Thing, 'box' | 'pixels'>, oth
   return found.sort((a, b) => b.weight - a.weight).slice(0, MOST).map(({ place }) => place);
 }
 const NAMES = { missing: 'something missing', ground: 'too much', hole: 'a hole' };
-/** The worst of them, short: a refusal has room for 1000 letters. */
-export const toldWrong = (all: readonly WrongPlace[]): string => all.slice(0, 3).map(({ bottom, left, right, top, what }) => `${NAMES[what]} at [${[left, top, right, bottom].join(', ')}]`).join(', ');
+/** The worst of them, short: a refusal has room for 1000 letters. In pixels of the small picture, as its writer reads places. */
+export const toldWrong = (all: readonly WrongPlace[], { height, width }: Pick<Pixels, 'height' | 'width'>): string => { const by = Math.max(1, Math.max(width, height) / SEEN_EDGE); return all.slice(0, 3).map(({ bottom, left, right, top, what }) => `${NAMES[what]} at seen(photo, [${[left, top, right, bottom].map((at) => Math.round(at / by)).join(', ')}])`).join(', '); };
+
+/** The photo as its writer has it before them, just as large, with the outline of a refused cut on it. */
+export function refusedOn(photo: Pixels, { box: { left, top }, pixels }: Pick<Thing, 'box' | 'pixels'>): Pixels {
+  const gray: Pixels = { width: photo.width, height: photo.height, data: new Uint8ClampedArray(photo.data.length) };
+  for (let y = 0; y < pixels.height; y += 1) for (let x = 0; x < pixels.width; x += 1) gray.data[((y + top) * photo.width + x + left) * 4 + 3] = pixels.data[(y * pixels.width + x) * 4 + 3]!;
+  const small = scaled(photo, SEEN_EDGE), { data } = scaled(gray, SEEN_EDGE);
+  return outlined(small, Uint8Array.from({ length: small.width * small.height }, (_, p) => data[p * 4 + 3]!));
+}
