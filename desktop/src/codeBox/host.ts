@@ -65,7 +65,9 @@ export class ProgramBox {
     try {
       // Whoever started the last program ends the box after it; what is left all the same is not for this one.
       if (this.page) this.stop('cancelled');
-      const page = await this.deps.openPage(message => { if (this.run === run || this.page === page) this.hear(message); }, () => { if (this.page === page) this.stop('crashed'); });
+      const open = async (): Promise<BoxPage> => { const mine = await this.deps.openPage(message => { if (this.run === run || this.page === mine) this.hear(message); }, () => { if (this.page === mine) this.stop('crashed'); }); return mine; };
+      // On a very busy Mac a page may not open in its ten seconds. Nothing has run yet, so one more is opened, new from the ground up and with all its walls.
+      const page = await open().catch((error: unknown) => { if (this.run !== run) throw error; return open(); });
       if (this.run !== run) { page.kill(); return { frame: null, failed: 'cancelled' }; }
       this.page = page;
       this.startWatch(page);

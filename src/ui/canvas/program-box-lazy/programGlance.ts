@@ -2,6 +2,7 @@
 
 import type { ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
 import { lookAtFiles, lookAtOutcome, wordsInFiles, type Look, type LookTools } from '@/lib/automation/program/programLook';
+import { SEEN_EDGE } from '@/lib/automation/programBox/kit/photoTools';
 import { oneLine } from '@/lib/automation/programBox/fileNames';
 import { asData } from '@/lib/automation/programBox/seenWords';
 import { encodeInWorker } from '@/lib/export/encoderWorker';
@@ -15,7 +16,7 @@ import { describeForProgram } from './programBoxDraft';
 import { readForProgram } from './programBoxResults';
 import type { OpenSample } from './whatMayLeave';
 
-const EDGE = 448;
+const EDGE = SEEN_EDGE;
 export const jpegOf: LookTools['jpeg'] = async ({ bytes, height, width }) => new Uint8Array(await (await encodeInWorker({ width, height, data: bytes }, { format: 'jpeg', quality: 0.88 })).arrayBuffer());
 
 /** The open photo as one flat file, for a program that may take it as one. */
@@ -48,6 +49,13 @@ export async function glanceAtOpen(document: Document, flat: { readonly name: st
     ...[...layers].reverse().map(({ blendMode, groups, id, name, opacity, visible }) => asData(`${oneLine([...groups, name].join('/'))}${visible ? '' : ', hidden'}${opacity < 1 ? `, opacity ${opacity.toFixed(2)}` : ''}${blendMode && blendMode !== 'normal' ? `, blend mode ${blendMode}` : ''}${at.get(id)?.type === 'adjustment' ? ', an adjustment of what lies below: not in doc.draw()' : ''}`)),
   ].join('\n');
   return { words, isMarked: mark !== null, open: small && { picture: small, width: document.width }, leastEdge: Math.max(document.width, document.height), isWhole: small !== null && small.width >= document.width && small.height >= document.height, pictures: small ? [{ jpeg: await jpegOf({ ...small, bytes: small.data }), width: small.width, height: small.height }] : [] };
+}
+
+/** The open photo as a flat file, and an image that lies beside it: picture 2. Null when nobody can read that. */
+export async function glanceWithAdded(open: Glance, added: File, port: ProgramBoxPort, signal: AbortSignal): Promise<Glance | null> {
+  const beside = await glanceAtFiles([added], port, signal, true);
+  if (!open.pictures.length || beside.pictures.length !== 1) return null;
+  return { ...open, words: `${open.words}\nThey added an image to it, a file of its own, for what they ask. It is not the photo that is to be changed:\n${beside.words.replace(', picture 1 beside this text', ', picture 2 beside this text')}`, pictures: [...open.pictures, ...beside.pictures], isWhole: open.isWhole === true || beside.isWhole === true, leastEdge: Math.min(open.leastEdge ?? Infinity, beside.leastEdge ?? Infinity) };
 }
 
 /** `each`: every photo as a picture of its own, for a writer that reads places off them. */

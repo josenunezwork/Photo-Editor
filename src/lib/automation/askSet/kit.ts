@@ -18,8 +18,8 @@ export interface ToldProduct extends Pick<Box, 'left' | 'top'> {
   readonly own: Omit<Own, 'box' | 'near' | 'even' | 'solid'> | null;
 }
 
-/** Enlarged more than this it is softer than the others, which one sees; the person is told and decides. The size of a set is chosen a little below it, so that no usual photo gets there; past `MOST_LARGER` it is not made at all. */
-export const SOFT = 1.8, MOST_LARGER = 3;
+/** Enlarged more than this it is softer than the others, which one sees; the person is told and decides. The size of a set is chosen a little below it, so that no usual photo gets there; past `MOST_LARGER` the size is too large for the set, and a single photo is told to be very soft; past `NEVER_LARGER` nothing of it can be seen any more, and it is not made. */
+export const SOFT = 1.8, MOST_LARGER = 3, NEVER_LARGER = 5;
 
 export const SET_KIT = `const told__ = JSON.parse(await readText('${TOLD}')), own__ = told__.own || {}, placed__ = {}, laid__ = {}, answer__ = answer, newFile__ = newFile;
 const blank__ = (width, height, left, top) => ({width, height, left, top, data: new Uint8ClampedArray(width * height * 4)});
@@ -43,7 +43,7 @@ const tilt__ = (p, degrees) => {
 const foot__ = (p) => { const least = Math.max(2, p.width * 0.03); for (let y = p.height - 1; y >= 0; y -= 1) { let on = 0; for (let x = 0; x < p.width; x += 1) if (p.data[(y * p.width + x) * 4 + 3] >= 128) on += 1; if (on >= least) return y + 1; } return p.height; };
 const fit = (p, {centerX, foot, centerY, width, height}) => {
   if (!(width > 0) || !(height > 0) || !Number.isFinite(centerX) || (foot === undefined) === (centerY === undefined)) throw new Error('fit() needs centerX, width and height, and either foot or centerY.');
-  const all = cut(p), by = Math.min(width / all.width, height / all.height) * (own__.size || 1), most = Math.max(${MOST_LARGER.toString()}, 1);
+  const all = cut(p), by = Math.min(width / all.width, height / all.height) * (own__.size || 1), most = ${NEVER_LARGER.toString()};
   if (by > most) throw new Error('SMALL: the product has only ' + all.width + ' × ' + all.height + ' pixels and would be enlarged ' + by.toFixed(1) + ' times.');
   const now = resize(all, {width: Math.max(1, Math.round(all.width * by)), height: Math.max(1, Math.round(all.height * by)), fit: 'stretch'});
   const down = foot === undefined ? Math.round(centerY - now.height / 2) : Math.round(foot - foot__(now)), at = {...now, left: Math.round(centerX - now.width / 2), top: down, set__: true};

@@ -39,7 +39,7 @@ export interface ProgramOver {
   /** A model writes the program: a mistake goes back to it, and is not blamed on a file. */
   readonly isWish: boolean;
   /** With the photo tools: `photo` gives the photos they work on, `flat` is the open one as a file. */
-  readonly photos?: { readonly tools: ProgramBoxTools; readonly flat: string | null; readonly photo: (name: string) => Promise<Pixels | null> } | null;
+  readonly photos?: { readonly tools: ProgramBoxTools; readonly flat: string | null; /** An image that lies beside the open one, by name. */ readonly beside?: string; readonly photo: (name: string) => Promise<Pixels | null> } | null;
   /** Before a layer of the open photo is read: waits until that photo is in front. Without it another photo in front ends the run. */
   readonly inFront?: () => Promise<void>;
   readonly signal: AbortSignal;
@@ -80,7 +80,7 @@ export function runProgramOver({ document, finished, inFront, isWish, live, over
       }
     },
   }, signal);
-  return leavingOutUnread(photos?.flat ? [photos.flat] : [...chosen.keys()], bad, async (names) => {
+  return leavingOutUnread(photos?.flat ? [photos.flat, ...(photos.beside === undefined ? [] : [photos.beside])] : [...chosen.keys()], bad, async (names) => {
     finished.startTry();
     try { const outcome = await once(names); if (!outcome.answer) finished.onlyLooked(); return outcome; }
     catch (error) {

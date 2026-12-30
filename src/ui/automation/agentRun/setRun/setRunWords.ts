@@ -9,4 +9,8 @@ const LIKE_ONE = /#\s?\d|\b(?:photo|picture|image|number|no\.?) ?\d|\b(?:like|as
 /** The ground stays, so nothing is cut out and set anew: a light, a color or a crop for all is a program's work on each photo, and a look at cut-outs would doubt each for nothing. */
 const GROUND_STAYS = /\b(?:back ?grounds?|backdrops?|grounds?|shadows?|rest|everything else)\b[^.,;]{0,24}\b(?:stays?|remains?|unchanged|untouched|as (?:it|they) (?:is|are|was|were))\b|\b(?:leave|without (?:touching|changing))\b[^.,;]{0,24}\b(?:back ?grounds?|backdrops?|grounds?)\b/iu;
 
-export const asksForOneLook = (words: string): boolean => !LIKE_ONE.test(words) && !GROUND_STAYS.test(words) && (TOGETHER.test(words) || (SAME.test(words) && GROUND.test(words) && SET.test(words)));
+/** Only the light, the color or the frame of the whole photo is spoken of, and nothing of a ground, a shadow or a thing alone. */
+const LIGHT = /\b(?:light(?:er|ing)?|bright\w*|dark\w*|warm\w*|cool\w*|tones?|tint\w*|contrast|exposure|saturat\w*|vivid|colou?rs?|sharp\w*|crop\w*|black and white)\b/iu, ALONE = /\b(?:alone|isolat\w*|cut ?outs?|white|gr[ae]y|beige|transparent|centered)\b/iu;
+const isOfLight = (words: string): boolean => LIGHT.test(words) && !GROUND.test(words) && !ALONE.test(words.replace(/\bblack and white\b/giu, ''));
+
+export const asksForOneLook = (words: string): boolean => !LIKE_ONE.test(words) && !GROUND_STAYS.test(words) && !isOfLight(words) && (TOGETHER.test(words) || (SAME.test(words) && GROUND.test(words) && SET.test(words)));

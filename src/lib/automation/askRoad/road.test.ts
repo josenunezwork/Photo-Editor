@@ -266,3 +266,8 @@ it('names the free way after a refused cut before a picture is offered, but not 
   expect([promptOf(mine, 1).includes('could not get the mug'), promptOf(mine, 2).includes('traced(photo')]).toEqual([true, true]);
   expect([mine, away, late].map(({ imagine, write }) => [write.mock.calls.length, imagine.mock.calls.length])).toEqual([[3, 1], [2, 1], [3, 1]]);
 });
+
+it('keeps a result with a flaw in one place when its writer then says that it cannot be done', async () => {
+  const no = js("answer({did: 'ask', say: 'Could you send another photo?'});"), { mine } = job({ finds: [[false, true]], writes: [js(HAND), no, 'KEEP'] }), end = await takeRoad(mine);
+  expect([end.outcome.answer?.did, end.outcome.results.length, end.looks[0]!.doubts!.length]).toEqual(['done', 1, 1]);
+});

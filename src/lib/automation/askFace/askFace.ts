@@ -5,7 +5,7 @@
 import { nextAskLive, NOTHING_LIVE, type AskLiveBox, type AskLiveDoubt, type AskLiveEvent, type AskLiveNow, type AskLivePicture, type AskLivePlace } from '@/lib/automation/askLive/askLiveEvents';
 
 /** `files`: null for the open photo. `pictures`: false when the person keeps the small pictures back. */
-export interface AskWish { readonly words: string; readonly files: readonly File[] | null; readonly pictures: boolean }
+export interface AskWish { readonly words: string; readonly files: readonly File[] | null; readonly pictures: boolean; /** An image they added beside the open photo. */ readonly added?: File | null }
 
 /** What leaves with the first press, said before it. */
 export interface AskSends {
@@ -14,6 +14,8 @@ export interface AskSends {
   /** All of it, in words. */
   readonly full: (pictures: boolean) => string;
   readonly pictures: readonly Uint8Array<ArrayBuffer>[];
+  /** Without the small pictures this cannot be done, so they are not kept back. */
+  readonly needsPictures?: boolean;
   /** The very text. */
   readonly text: (wish: AskWish) => string;
 }
@@ -53,7 +55,7 @@ export interface AskFaceNew { readonly name: string; readonly picture?: AskLiveP
 
 export interface AskRoad {
   /** Reads what would be sent; sends nothing. Null when nobody is there to ask. */
-  sends(files: readonly File[] | null, signal: AbortSignal): Promise<AskSends | null>;
+  sends(files: readonly File[] | null, signal: AbortSignal, added?: File | null): Promise<AskSends | null>;
   /** In the click itself. Nothing that is paid for leaves before `agree`. */
   begin(wish: AskWish, send: (event: AskFaceEvent) => void): AskRoadRun;
 }

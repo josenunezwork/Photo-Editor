@@ -57,7 +57,9 @@ import { Purse } from './purse';
 import { openShellModels } from './shellModels';
 import { isNearTruth, scoreAgainstTruth } from './truthScore';
 
-const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { jobs: { type: 'string' }, programs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, cases: { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, cap: { type: 'string', default: '1' }, 'picture-cap': { type: 'string', default: '0' }, 'first-only': { type: 'boolean', default: false }, minutes: { type: 'string', default: '8' }, 'stop-at-price': { type: 'boolean', default: false }, writer: { type: 'string', default: 'app' }, shell: { type: 'string' }, 'no-sam': { type: 'boolean', default: false }, stages: { type: 'boolean', default: false }, 'stages-after': { type: 'boolean', default: false }, desk: { type: 'string' }, 'desk-usd': { type: 'string', default: '0.06' }, effort: { type: 'string', default: 'medium' }, paint: { type: 'string' }, 'paint-seed': { type: 'string', default: '1' }, replies: { type: 'string' } } });
+const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { jobs: { type: 'string' }, programs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, cases: { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, cap: { type: 'string', default: '1' }, 'picture-cap': { type: 'string', default: '0' }, 'first-only': { type: 'boolean', default: false }, minutes: { type: 'string', default: '8' }, 'stop-at-price': { type: 'boolean', default: false }, writer: { type: 'string', default: 'app' }, shell: { type: 'string' }, 'no-sam': { type: 'boolean', default: false }, stages: { type: 'boolean', default: false }, 'stages-after': { type: 'boolean', default: false }, desk: { type: 'string' }, 'desk-usd': { type: 'string', default: '0.06' }, effort: { type: 'string', default: 'medium' }, paint: { type: 'string' }, 'paint-seed': { type: 'string', default: '1' }, replies: { type: 'string' }, without: { type: 'string', default: '' } } });
+/** Parts of the road that are left out, to see what each is worth: `large`, the next larger model; else the name of a command, whose lines then are not in the guide. */
+const without = new Set(args.without.split(',').filter(Boolean)), isLeftOut = (line: string): boolean => { const name = /^(?:- )?`(?:await )?(\w+)\(/u.exec(line)?.[1]; return name !== undefined && without.has(name); };
 if (args.writer !== 'app' && args.writer !== 'turns') throw new Error('--writer is app or turns.');
 const isApp = args.writer === 'app', gear = gearOf('claude'), [talker, talks = 'small'] = (args.desk ?? '').split(':');
 if (args.desk !== undefined && talker !== 'command' && talks !== 'small' && talks !== 'large') throw new Error('--desk is a file, and may end in :small or :large.');
@@ -66,7 +68,7 @@ if (args.paint !== undefined && (paintWay !== 'played' || !['google', 'agy'].inc
 if (args.replies !== undefined && !args.paint) throw new Error('--replies goes with --paint played.');
 const replies = (args.replies ?? '').split(',').filter(Boolean).map((folder) => resolve(folder));
 if (!args.jobs || !args.out) throw new Error('Usage: runRoad.ts -- --jobs <folder> --out <folder>');
-const KIT = join(import.meta.dirname, '../../../src/lib/automation/programBox/kit'), page = ['PAGE.md', 'PHOTO.md'].map((name) => readFileSync(join(KIT, name), 'utf8').trim()).join('\n\n');
+const KIT = join(import.meta.dirname, '../../../src/lib/automation/programBox/kit'), page = ['PAGE.md', 'PHOTO.md'].map((name) => readFileSync(join(KIT, name), 'utf8').trim()).join('\n\n').split('\n').filter((line) => !isLeftOut(line)).join('\n');
 const env = takeSecrets(), jobs = resolve(args.jobs), programs = args.programs ? resolve(args.programs) : null, out = resolve(args.out), beside = dirname(out);
 mkdirSync(out, { recursive: true });
 const purse = new Purse(join(beside, 'spent.jsonl'), { claude: Number(args.cap), pictures: Number(args['picture-cap']) }, { run: basename(out), only: args.only });
@@ -177,7 +179,8 @@ await Promise.all(list.map(async (id) => {
         return one;
       }, ask: async (one, stop) => { const got = await ask(one, stop); note(`eyes (${one.for}): ${got.text.replace(/\s+/gu, ' ').slice(0, 700)}`); return got; }, ...(drawn ? { paint: drawn } : playing ? { paint: playing } : painter ? { paint: painter } : {}) },
       glance: (outcome) => inTurn(() => lookAtOutcome(looking, files, outcome)),
-      write: async (prompt, pictures, who, stop) => {
+      write: async (prompt, pictures, asked, stop) => {
+        const who = without.has('large') ? 'small' : asked;
         const first = given.shift();
         if (first !== undefined) return `\`\`\`js\n${first}\n\`\`\``;
         if (!asker) throw new NoAnswer(NO_WRITER);

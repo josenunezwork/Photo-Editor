@@ -1,5 +1,7 @@
 /** Recolors a solid-colored thing in OKLab while keeping its shading, either alone or blended into its photo without an edge rim. */
 import { keptParts, partsBack, type RecolorOptions } from './keptParts';
+import { ofMainColor, pictureIn } from './mainColor';
+import { isPart } from './partOf';
 import { change, checkedPicture, readColor } from './pictures';
 import type { Named } from './setting';
 
@@ -65,20 +67,25 @@ const carried = ({ cutOff, name }: Named): { readonly name?: string; readonly cu
 const COLORED = 0.05, BLENDED = 0.3, LIT = 0.1;
 /** A thing of a pale or a dark color, still from this chroma on, has a color, too: only what lies on the other side of gray is no part of it, like the leather on a navy bag or the wax in a pale blue jar. */
 const /** Below this lightness a small difference is noise in the black, and no light that a new color should show as much. */ DIM = 0.35, LESS = 0.6, TINGED = 0.02, OTHER = -0.7, SAME = -0.2;
+/** Next to black one step of the 256 in a file is a large step in this lightness, and a black thing has only the blocks of its JPEG there: below TOE it goes on straight, so they stay as faint in the new color. `much`: 1 for a black thing, 0 for one on which black is another stuff. */
+const TOE = 0.12, evenly = (light: number, much: number): number => (light < TOE ? light + ((light ** 3 / TOE ** 2 + 2 * TOE) / 3 - light) * much : light);
+
+/** White letters are all as bright as a gleam. Lighter than the thing by less than this, in its lightness, nothing on it gleams. */
+const NO_GLEAM = 0.05;
 
 function recolorAlone(thing: Named, color: string): Named {
   const source = checkedPicture(thing);
   const [tr, tg, tb] = readColor(color);
   const [targetL, targetA, targetB] = rgbToOklab(tr, tg, tb);
-  const [meanL, meanA, meanB] = meanOklab(source.data);
+  const [mean, meanA, meanB] = meanOklab(source.data), black = Math.min(1, Math.max(0, DIM - mean) * 10), meanL = evenly(mean, black);
   // A thing of a clear color can carry print or metal that has none of it: that is not the thing's color, and stays.
   const strong = Math.hypot(meanA, meanB), isColored = strong > COLORED, isTinged = strong > TINGED, dim = Math.max(0, DIM - meanL);
   const painted = change(source, (r, g, b, alpha) => {
-    const [x, y, z] = rgbToOklab(r, g, b);
+    const [bare, y, z] = rgbToOklab(r, g, b), x = evenly(bare, black);
     const share = isTinged ? (y * meanA + z * meanB) / strong / (strong * Math.min(1, Math.max(0.05, x / Math.max(meanL, 0.01)))) : 1, own = Math.min(1, Math.max(0, isColored ? share / BLENDED : (share - OTHER) / (SAME - OTHER)));
     if (own === 0) return [r, g, b, alpha];
     // A lit side is a little less lighter in the new color than it was in the old one, or the eye takes it for another color; only a gleam goes on to white.
-    const gleam = x > meanL && meanL < 1 ? (x - meanL) / (1 - meanL) : 0, even = meanL > 0 ? Math.min(1, targetL * (1 + ((x + dim) / (meanL + dim) - 1) * (gleam ? LESS : 1))) : targetL, light = even + (1 - (1 - targetL) * (1 - gleam) - even) * gleam ** 2;
+    const gleam = x > meanL ? (x - meanL) / Math.max(NO_GLEAM, 1 - meanL) : 0, even = meanL > 0 ? Math.min(1, targetL * (1 + ((x + dim) / (meanL + dim) - 1) * (gleam ? LESS : 1))) : targetL, light = even + (1 - (1 - targetL) * (1 - gleam) - even) * gleam ** 2;
     // Its lit side is as strong in the new color as it was in the old one: clay stays clay there, and only a real gleam is white. A gray thing cannot tell, so its light pales the color.
     const chroma = x > meanL && meanL < 1 ? isColored ? 1 - Math.max(0, 1 - (y * meanA + z * meanB) / strong / strong) * Math.min(1, (x - meanL) / LIT) : 1 - gleam ** 2 * 0.8 : targetL > 0 ? light / targetL : 0;
     const full = Math.min(1.25, Math.max(0.25, chroma));
@@ -89,7 +96,7 @@ function recolorAlone(thing: Named, color: string): Named {
 }
 
 /** How far the light of a thing shines on its ground, as a share of its shorter side, and how much of it is taken: a shadow is a little warm by itself. Stronger than FAINT it is no shine but another thing of that color, except right at the edge; and a ground less even than EVEN has colors of its own. */
-const SHINES = 0.7, FAINT = 0.05, EVEN = 0.012, TAKEN = 0.7, /** Of 255: a pixel of the edge that is covered less still has some of the old color. */ WHOLE = 235, /** So many times its own height a mirror image reaches down before nothing of it is left. */ MIRRORED = 1.6;
+const SHINES = 0.7, FAINT = 0.05, EVEN = 0.012, TAKEN = 0.7, /** A shine lies straight between the ground and the color of the thing. So far aside of that, as a share of its strength, it is another color: a yellow sun beside a red badge has red in it and is none. */ ASIDE = 0.5, /** Of 255: a pixel of the edge that is covered less still has some of the old color. */ WHOLE = 235, /** So many times its own height a mirror image reaches down before nothing of it is left. */ MIRRORED = 1.6;
 const middleOf = (list: number[]): number => list.sort((a, b) => a - b)[list.length >> 1] ?? 0;
 /** A clay mug throws a reddish light on the table around it. Once the mug is green, that light, and its mirror image on a table, are as much green as they were red; their brightness, and so the shadow, stays. */
 function shineAgain({ data, height, width }: Named, own: Named, whole: Named, fresh: Named, left: number, top: number): void {
@@ -109,9 +116,9 @@ function shineAgain({ data, height, width }: Named, own: Named, whole: Named, fr
   if (rough > EVEN || long < FAINT) return;
   for (let p = 0; p < far.length; p += 1) {
     if (far[p]! === 0 || far[p]! >= reach) continue;
-    const [l, a, b] = labAt(p), much = ((a - groundA * l) * toA + (b - groundB * l) * toB) / long;
-    if (much <= 0) continue;
-    const u = p % wide + x0 - left, isBelow = u >= 0 && u < own.width && (p - p % wide) / wide + y0 - top > own.height * 0.95, rim = Math.max(0, 1 - far[p]! / (reach * 0.03 + 3)), most = FAINT * (1 + rim * 4), takes = much * Math.min(1, Math.max(0, 2 - much / most)) * (isBelow ? 1 : TAKEN + (1 - TAKEN) * rim) * Math.min(1, (1 - far[p]! / reach) / 0.6);
+    const [l, a, b] = labAt(p), byRed = a - groundA * l, byYellow = b - groundB * l, much = (byRed * toA + byYellow * toB) / long, aside = Math.max(0, Math.abs(byRed * toB - byYellow * toA) / long - rough * 2);
+    if (much <= 0 || aside >= much * ASIDE * 2) continue;
+    const u = p % wide + x0 - left, isBelow = u >= 0 && u < own.width && (p - p % wide) / wide + y0 - top > own.height * 0.95, rim = Math.max(0, 1 - far[p]! / (reach * 0.03 + 3)), most = FAINT * (1 + rim * 4), takes = much * Math.min(1, 2 - aside / (much * ASIDE)) * Math.min(1, Math.max(0, 2 - much / most)) * (isBelow ? 1 : TAKEN + (1 - TAKEN) * rim) * Math.min(1, (1 - far[p]! / reach) / 0.6);
     if (takes > 0.001) data.set(oklabToRgb(l, a + byA / long * takes, b + byB / long * takes), at(p));
   }
 }
@@ -143,8 +150,11 @@ function recolorOnPhoto(photo: Named, thing: Named, color: string, whole?: Named
 /** Gives a thing alone in a new color, or the whole photo with that thing recolored cleanly along its edge. */
 export function recolor(thing: Named, color: string, how?: RecolorOptions): Named;
 export function recolor(photo: Named, thing: Named, color: string, how?: RecolorOptions): Named;
-export function recolor(first: Named, second: Named | string, third?: string | RecolorOptions, fourth?: RecolorOptions): Named {
+export function recolor(photo: Named, place: readonly number[] | readonly (readonly number[])[], color: string, how?: RecolorOptions): Named;
+export function recolor(first: Named, second: Named | string | readonly number[] | readonly (readonly number[])[], third?: string | RecolorOptions, fourth?: RecolorOptions): Named {
   if (typeof second === 'string' && typeof third !== 'string') { const thing = checkedPicture(first), { parts, rest } = keptParts(third ?? {}, thing); return rest === thing ? recolorAlone(first, second) : partsBack(recolorOnPhoto(first, rest, second), first, parts); }
-  if (typeof third === 'string') { const thing = checkedPicture(second as Named), { parts, rest } = keptParts(fourth ?? {}, thing); return partsBack(recolorOnPhoto(first, rest === thing ? second as Named : rest, third, thing), first, parts); }
+  const place = typeof third === 'string' ? pictureIn(first, second) : null;
+  if (typeof third === 'string' && place) { const { parts, rest } = keptParts(fourth ?? {}, place); return partsBack(recolorOnPhoto(first, ofMainColor(rest, first, fourth?.gaps, rgbToOklab), third), first, parts); }
+  if (typeof third === 'string') { const thing = checkedPicture(second as Named), isColor = isPart(second as Named), { parts, rest } = keptParts(fourth ?? {}, thing, isColor); return partsBack(recolorOnPhoto(first, rest === thing ? second as Named : rest, third, isColor ? undefined : thing), first, parts); }
   throw new Error("recolor takes (thing, '#rrggbb') or (photo, thing, '#rrggbb'), and then {keep: [what stays]}.");
 }

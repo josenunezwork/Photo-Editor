@@ -20,7 +20,7 @@ export function inRange(value: unknown, least: number, most: number, name: strin
 /** What was handed over instead of a picture, and how to come to one. */
 function whatItIs(value: unknown): string {
   if (value instanceof Promise) return 'a promise: put `await` before it';
-  if (Array.isArray(value)) return 'a list: take one of it, like list[0]';
+  if (Array.isArray(value)) return value.length === 4 && value.every((one) => typeof one === 'number') ? 'a place: cut(photo, {left, top, right, bottom}) gives the picture in it' : 'a list: take one of it, like list[0]';
   if (typeof value !== 'object' || value === null) return typeof value === 'string' ? `the text “${value.slice(0, 60)}”: read a file with await readPicture(name)` : String(value);
   const { data, height, picture, width, ...rest } = value as Record<string, unknown>;
   if ((value as { toEdge?: unknown }).toEdge instanceof Function) return 'a mask: mask.cut(\'the jar\') makes a thing of it';
@@ -49,7 +49,7 @@ export function readColor(color: string): Rgb {
 export const colorText = (rgb: readonly number[]): string => `#${rgb.map((value) => Math.round(value).toString(16).padStart(2, '0')).join('')}`;
 
 /** The color in a word, as a person would say it: 'dark blue'. */
-const colorName = ([r, g, b]: readonly number[]): string => nearestBackgroundColourLabel(r!, g!, b!, false).toLowerCase();
+export const colorName = ([r, g, b]: readonly number[]): string => nearestBackgroundColourLabel(r!, g!, b!, false).toLowerCase();
 
 /** A picture of one color, or a clear one to paint on. */
 export function fill(width: number, height: number, color: string): Picture {

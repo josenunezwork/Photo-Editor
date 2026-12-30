@@ -96,7 +96,7 @@ export function promptFor(page: string, task: ProgramTask, earlier: readonly Ear
   const { about, allFiles, answers = [], keepsPictures = false, pictures: given, reply, stage, words } = task, shown = shownOf(given, earlier);
   const isCheck = earlier.length > 0 && answered.at(-1) === earlier.length, several = answered.length > 1;
   const needs = needsOf(task), known = writerPage(page, needs), isUnsaid = !isCheck && triesLeft > 0 && earlier.at(-1)?.isUnsaid === true;
-  // What stopped may have missed a command that this wish's page does not name.
+  // What stopped may have missed a command that this wish's page does not explain.
   const rest = earlier.some(({ happened }) => happened.startsWith(STOPPED)) ? leftOut(page, needs) : '';
   const sheetOf = (index: number): string => {
     const some = shown[index]!, first = given + shown.slice(0, index).flat().length + 1, missing = earlier[index]!.pictures.length - some.length, names = some.flatMap(({ shows }) => shows ?? []);
