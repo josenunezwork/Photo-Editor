@@ -26,7 +26,7 @@ export interface TakeAsk {
   readonly at?: Box;
   /** 1 where nothing may change, in the photo's size. */
   readonly keep?: Uint8Array;
-  /** One small question to a small model, and its answer as it came. Without it all that changed is taken but what was only drawn anew. */
+  /** One small question to a small model, and its answer as it came; asked once more when it refuses something. Without it all that changed is taken but what was only drawn anew. */
   readonly sort?: SortPlaces;
 }
 export type SortPlaces = (ask: { readonly page: string; readonly words: string; readonly picture: Pixels }) => Promise<string>;
@@ -71,15 +71,18 @@ export async function takeOver({ at, drawn, keep, photo, sort, words }: TakeAsk)
   // A place where only light and shadow are others now goes with the one it lies against: the shadow of what was taken away.
   const real = realIn(was, now, (p) => !clear?.[p]), goesWith = besides(places.at, places.all.map(({ isRedrawn, n, size: of }) => (isRedrawn ? 'none' : n > 1 && of < width * height * 0.05 ? 'goes' : 'leads')), real, width);
   if (share > 0.9 && real.weight.of.reduce((sum, one) => sum + one, 0) < width * height * 0.01 && !fitTogether(real) && !movedIn(was, now, (p) => real.fits.of[p]! < 0.5)) return OTHER;
-  // Asked twice at most; when nobody can say, all of it counts: a person sees too much sooner than something missing.
-  const open = verdict.filter(({ n, taken }) => taken && !goesWith[n]);
+  // A person sees too much sooner than something missing: a no counts when it is said twice, the second time with the places the other way round; and when nobody can say, all of it counts.
+  const open = verdict.filter(({ n, taken }) => taken && !goesWith[n]).map(({ n }) => n);
   if (sort && open.length > 1) {
-    const question = sortQuestion(words, a, b, open.map(({ n }) => places.all[n - 1]!), places.at);
-    let sorted: ReturnType<typeof readSorted> = null;
-    for (let n = 0; n < 2 && !sorted; n += 1) sorted = readSorted(await sort({ page: SORT_PAGE, ...question }), open.map(({ n: one }) => one));
-    const said = sorted;
-    if (said) verdict = verdict.map((one) => { const here = said.get(one.n); return one.taken && here ? { ...one, taken: here.wanted, why: here.see } : one; });
-    if (said) verdict = verdict.map((one) => { const by = verdict[(goesWith[one.n] ?? 0) - 1]; return one.taken && by ? { ...one, taken: by.taken, why: by.taken ? 'the light and shadow of the place beside it' : by.why } : one; });
+    const said: Exclude<ReturnType<typeof readSorted>, null>[] = [];
+    for (const order of [open, [...open].reverse()]) {
+      const answer = readSorted(await sort({ page: SORT_PAGE, ...sortQuestion(words, a, b, order.map((n) => places.all[n - 1]!), places.at) }), open);
+      if (answer) said.push(answer);
+      if (answer && [...answer.values()].every(({ wanted }) => wanted)) break;
+    }
+    const heard = (n: number): { wanted: boolean; see: string } | undefined => said.map((one) => one.get(n)!).sort((one, other) => Number(other.wanted) - Number(one.wanted))[0];
+    verdict = verdict.map((one) => { const here = open.includes(one.n) ? heard(one.n) : undefined; return here ? { ...one, taken: here.wanted, why: here.see } : one; });
+    if (said.length) verdict = verdict.map((one) => { const by = verdict[(goesWith[one.n] ?? 0) - 1]; return one.taken && by ? { ...one, taken: by.taken, why: by.taken ? 'the light and shadow of the place beside it' : by.why } : one; });
   }
   if (!clear && !verdict.some(({ taken }) => taken)) return { ok: false, why: 'same', say: `Nothing that was wanted was done: ${verdict.map(({ box, why }) => `${told(box)} ${why}`).join('; ')}.` };
   const isTaken = [false, ...verdict.map(({ taken }) => taken)];
@@ -89,7 +92,7 @@ export async function takeOver({ at, drawn, keep, photo, sort, words }: TakeAsk)
   // Where a thing moved, white on white is a chance and not the same: nothing of the old place stays inside.
   if (from) { const near = away((p) => wanted[p] === 1, width, height, SLIT + 1), round = closed(wanted.map((_, p) => (near[p]! <= SLIT ? 1 : 0)), width, area * 0.3, (place) => place.length > area * 0.0015 && fitting(place)), inside = away((p) => round[p] === 0, width, height, SLIT + 2); wanted = wanted.map((is, p) => (is || inside[p]! > SLIT + 1 ? 1 : 0)); wanted = closed(wanted, width, area * 0.2, (place) => place.length > area * 0.0015 && fitting(place)); const seen = was.map((of) => made(of, (p) => { const x = p % width, to = from(x, (p - x) / width); return to ? sharply(of.of, width, height, 1, 0, to[0], to[1]) : 0; })) as unknown as Planes; reals.push({ from, real: realIn(seen, now, (p) => { const x = p % width; return wanted[p] === 1 && from(x, (p - x) / width) !== null; }) }); }
   const cover = coverOf(wanted, was, now, change, isKept);
-  const { box, layer } = laidOn({ photo, drawn, size, cover, reals, tone: (c, v, x, y) => tone(c, v, x, y), at: lie.at });
+  const { box, layer } = laidOn({ keep, photo, drawn, size, cover, reals, tone: (c, v, x, y) => tone(c, v, x, y), at: lie.at });
   let covered = 0;
   for (let p = 3; p < layer.data.length; p += 4) if (layer.data[p]) covered += 1;
   const large = (one: Box): Box => within({ left: one.left * kx, top: one.top * ky, right: one.right * kx, bottom: one.bottom * ky }, photo), letters = drawnLetters(now, wanted, reals.map((one) => one.real.weight)).map(large), enlarged = Math.max(1, photo.width / drawn.width);
@@ -133,7 +136,7 @@ function clearIn({ data, height, width }: Pixels, size: Size): Uint8Array | null
 /** Real pixels at their place, or, with `from`, of a thing that stands elsewhere now. */
 interface Laid { readonly real: Real; readonly from?: From }
 /** The layer in the photo's own size: the drawing where it was wanted, with the photo's pixels in it where a thing stayed. */
-function laidOn({ at, cover, drawn, photo, reals, size, tone }: { photo: Pixels; drawn: Pixels; size: Size; cover: Plane; reals: readonly Laid[]; tone: (c: number, v: number, x: number, y: number) => number; at: (x: number, y: number) => readonly [number, number] }): { box: Box; layer: Pixels } {
+function laidOn({ at, cover, drawn, keep, photo, reals, size, tone }: { keep: Uint8Array | undefined; photo: Pixels; drawn: Pixels; size: Size; cover: Plane; reals: readonly Laid[]; tone: (c: number, v: number, x: number, y: number) => number; at: (x: number, y: number) => readonly [number, number] }): { box: Box; layer: Pixels } {
   const { height, width } = size, kx = photo.width / width, ky = photo.height / height;
   let left = width, right = 0, top = height, bottom = 0;
   cover.of.forEach((much, p) => { if (much > 0) { const x = p % width, y = (p - x) / width; left = Math.min(left, x); right = Math.max(right, x + 1); top = Math.min(top, y); bottom = Math.max(bottom, y + 1); } });
@@ -142,7 +145,7 @@ function laidOn({ at, cover, drawn, photo, reals, size, tone }: { photo: Pixels;
   const from = drawn.width > photo.width * 1.05 ? planesOf(drawn, photo) : planesOf(drawn, drawn), here = [0, 0, 0], drew = [0, 0, 0], own = [0, 0, 0], sum = [0, 0, 0], fw = from[0].width, fh = from[0].height, gx = fw / width, gy = fh / height;
   for (let y = 0; y < layer.height; y += 1) for (let x = 0; x < layer.width; x += 1) {
     const u = (x + box.left + 0.5) / kx - 0.5, v = (y + box.top + 0.5) / ky - 0.5, much = Math.round(between(cover.of, width, height, 1, 0, u, v) * 255);
-    if (!much) continue;
+    if (!much || keep?.[(y + box.top) * photo.width + x + box.left]) continue;
     const [s, t] = at(u, v), p = (y * layer.width + x) * 4, xs = u / width, ys = v / height;
     for (let c = 0; c < 3; c += 1) drew[c] = tone(c, sharply(from[c]!.of, fw, fh, 1, 0, (s + 0.5) * gx - 0.5, (t + 0.5) * gy - 0.5), xs, ys);
     let left = 1;
