@@ -349,6 +349,7 @@ Everything under `src/`. A new folder needs its place here and in [DIRECTORY_LAY
 | `src/lib/automation/programBox/` | The program box's contract and kit: the one part of `src/` that `desktop/` reads besides the bridge contract; it reaches no window, page, store or platform |
 | `src/lib/automation/project/` | Plans for projects, saved looks, long runs |
 | `src/lib/automation/generalImage/`, `sources/` | The app's half of the image engine, and where its new pixels come from |
+| `src/lib/automation/askChain/`, `src/lib/automation/askLive/`, `src/lib/automation/cutTool/` | One wish as one program, what a person sees while it works, and the tool that cuts a thing out and stands it somewhere else |
 | `spatial/`, `studio/` | Drafts of areas; the formats of Creative Studio |
 | `src/lib/automation/agent/` | What a model may do and how it is checked, in the folders below |
 | `brief/`, `plan/`, `creativePlanner/`, `ghost/` | The task, the plan, a model's proposals, previews of a plan |

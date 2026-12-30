@@ -121,6 +121,9 @@ src/
       generalImage/   # explicit task assets, sandbox protocol, and candidate admission
         sources/      # closed LayerProgram Source plugins and matte-clamped execution seam
       core/           # shared parsers, canonical data/digests, budgets, witnesses
+      askChain/       # one wish as one program: pictures in pieces, their reports, and the job's journal
+      askLive/        # what a person sees while Ask works, as one stream of events
+      cutTool/        # a thing cut out of a photo with a report, and laid down to stand somewhere else
       procedure/      # reviewed V1/V2/V3 procedure parsing and local execution policy
       program/        # a wish turned into a small program: the task a writer reads, its consent, and the mends
       project/        # project planning and durable jobs/
