@@ -20,7 +20,7 @@ const RUNS_ON = 0.2;
 /** A color with a hue: its pixels keep that hue in shade and gleam. So much of its strength they have at least; so far off the hue they lie at most, and so much more the stronger or the brighter they are. */
 const HUED = 26, STRENGTH = [0.12, 0.35] as const, OFF = 10, OFF_MORE = 0.3, BURNT = 250;
 /** Another shade of the asked color, and not a paler neighbor: at least so strong, and with so little white in it. */
-const SHADE_OF = 0.5, WHITE_IN = 76, /** With so much white in one of its shades it gleams. */ PALED = 40, GLEAMS = 0.3;
+const /** A color so far round from it, as blue is from purple, is another one, however near; but less of it than this share of the place is an edge or a thread, and no color of its own. */ OTHER_HUE = 0.25, A_COLOR = 0.02, SHADE_OF = 0.5, WHITE_IN = 76, /** With so much white in one of its shades it gleams. */ PALED = 40, GLEAMS = 0.3;
 const CALL = "partOf(photo, place, '#e2702a')";
 
 const between = (value: number, low: number, high: number): number => Math.min(1, Math.max(0, (value - low) / (high - low)));
@@ -47,7 +47,7 @@ function runsInto(some: readonly Tone[], own: Tone, tone: Tone): boolean {
 
 export function partOf(photo: Picture, place: Box | Picture | null, color: string): Part {
   const of = checkedPicture(photo), isThing = place !== null && 'data' in place, from = isThing ? checkedPicture(place) : place ? cut(of, place) : of, said = readColor(color) as Tone, { data, height, width } = from;
-  const some = samplesOf(from), tones = tonesIn(some).map(({ tone }) => tone);
+  const some = samplesOf(from), found = tonesIn(some), tones = found.map(({ tone }) => tone);
   if (!tones.length) throw new Error(`${CALL}: nothing is painted there.`);
   const notThere = (): Error => new Error(`${CALL}: nothing there has the color '${color}'. The colors there are ${tones.map((tone) => `'${colorText(tone)}'`).join(', ')}: take one of these, or another place.`);
   // The color was read off a small picture: the pixels near it say what it really is.
@@ -55,15 +55,16 @@ export function partOf(photo: Picture, place: Box | Picture | null, color: strin
   if (near.length < LEAST && apart(nearest, said) > SAID && toSame(nearest, said) > SAID / 2) throw notThere();
   const own = near.length < LEAST ? nearest : ([0, 1, 2].map((c) => near.map((one) => one[c]!).sort((a, b) => a - b)[near.length >> 1]!) as unknown as Tone), fit = fitOf(own);
   const fits = (one: Tone): boolean => fit(...one).sure >= 0.5;
+  const strong = Math.max(...own) - Math.min(...own) < HUED ? Infinity : Math.hypot(own[0] - own[1], own[2] - own[1]);
   let gleams = false;
-  const others = tones.filter((tone) => {
-    const { off, strength, white } = fit(...tone);
-    if (!fits(tone)) return true;
+  const others = found.filter(({ share, tone }) => {
+    const { off, side, strength, white } = fit(...tone);
+    if (!fits(tone) || (share >= A_COLOR && side > strength * strong * OTHER_HUE)) return true;
     if (strength >= SHADE_OF && white <= WHITE_IN && off <= FAR[1] * 1.5) { gleams ||= white > PALED; return false; }
     const isGleam = runsInto(some.filter(fits), own, tone);
     gleams ||= isGleam;
     return !isGleam;
-  });
+  }).map(({ tone }) => tone);
   // First what is plainly of that color; then the pixels beside it, which at an edge hold some of both.
   const shares = new Float32Array(width * height), isSure = new Uint8Array(width * height), pixels = new Uint8ClampedArray(data.length);
   for (let p = 0; p < shares.length; p += 1) {
