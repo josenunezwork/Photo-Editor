@@ -748,6 +748,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askRoad/passes.ts',
     'src/lib/automation/askRoad/road.ts',
     'src/lib/automation/askRoad/shadowThere.ts',
+    'src/lib/automation/askRoad/tracedByHand.ts',
     'src/lib/automation/crafts/providerBreaker.ts',
     'src/lib/automation/cutTool/cleanEdge.ts',
     'src/lib/automation/cutTool/evenRim.ts',
@@ -789,6 +790,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/programBox/kit/whole.ts',
     'src/ui/canvas/ask-face-lazy/photoPorts.ts',
     'src/ui/canvas/ask-face-lazy/photoRoad.ts',
+    'src/ui/canvas/segmentation-lazy/boxCutFinder.ts',
   ],
   // What Ask's photo tools and a set both use: pictures, masks and the way to the engine.
   'menu-rare-ask-pictures': [
