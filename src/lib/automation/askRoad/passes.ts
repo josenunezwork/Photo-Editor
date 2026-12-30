@@ -109,6 +109,8 @@ export interface PassJob {
   readonly onSpent?: (usd: number, guessUsd: number) => void;
   /** Its writer has seen the mistake, and says that it only comes from the pictures that are not drawn yet. */
   readonly standsBy?: boolean;
+  /** No program can follow this one: it is not sent another way any more. */
+  readonly isLast?: boolean;
   /** Told whenever a step changes. */
   readonly onStep?: (step: Step) => void;
 }
@@ -262,7 +264,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
         const { box: { left, top }, cutOff, foot, pixels } = before.made.thing;
         return { header: { left, top, width: pixels.width, height: pixels.height, foot, cutOff, step: key }, data: bytesOf(pixels) };
       }
-      const free = tool === 'imagine' && !before && 'file' in of ? freeFirst(wish, program, job.memory, of.file) : null;
+      const free = tool === 'imagine' && !before && !job.isLast && 'file' in of ? freeFirst(wish, program, job.memory, of.file) : null;
       if (free !== null) return { header: { refused: free } };
       const step: Step = before ?? { key, tool, words, ...(tool === 'clear' ? { takes: kept.map((one) => one!.print) } : {}), of: main.said, from: [...new Set([main, ...others, ...kept].flatMap((one) => one!.from))], at: box, state: 'noted', made: null, said: '', usd: 0, ms: 0 };
       steps.set(key, step);

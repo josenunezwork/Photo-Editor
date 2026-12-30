@@ -9,7 +9,7 @@ const NEEDS_DRAWING = /\b(?:remov\w+|tak(?:e|es|ing)\b[^.!?]{0,40}\b(?:away|out|
 const told = new WeakSet<Memory['steps']>();
 /** What the writer reads instead of a paid picture; null when it may ask for one. */
 export function freeFirst(wish: string, program: string, { steps }: Memory, file: string): string | null {
-  if (told.has(steps) || /\btraced\(/u.test(program) || NEEDS_DRAWING.test(wish) || !KIT_CAN.test(wish)) return null;
+  if (told.has(steps) || /\b(?:traced|clear)\s*\(/u.test(program) || NEEDS_DRAWING.test(wish) || !KIT_CAN.test(wish)) return null;
   // Something was to be taken away already: what lies behind it is in no kit.
   if ([...steps.values()].some(({ tool }) => tool === 'clear')) return null;
   const cuts = [...steps.values()].filter(({ of, tool }) => tool === 'cutOut' && of === file), failed = cuts.filter(({ isOnlyNow, state }) => state === 'refused' && !isOnlyNow);

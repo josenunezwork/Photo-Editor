@@ -234,3 +234,12 @@ it('says where no filling passed when no other way worked either', async () => {
   const { mine } = job({ clear: none, writes: [js(FILL), js(`${FILL} `), js(`${FILL}  `)] } as never), end = await takeRoad(mine);
   expect([end.outcome.answer?.did, end.outcome.answer?.say]).toEqual(['refuse', 'It could not be taken away cleanly, so your photo is as it was. Filled from around it, a straight edge breaks in the middle, so it was not used. What lies behind it has to be drawn there by an image model.']);
 });
+
+it('names the free way after a refused cut before a picture is offered, but not when a thing goes or no other program can follow', async () => {
+  const no: CutOut = () => Promise.resolve({ ok: false, usd: 0, say: 'cutOut could not get the mug.' }), start = "const photo = await readPicture('a.jpg'); ", white = 'The mug on plain white';
+  const cut = (words: string): string => js(`${start}savePicture(await cutOut(photo, '${words}', [10, 10, 60, 50]), 'new.png'); answer({say: 'Done.'});`), drawn = js(`${start}savePicture(await imagine(photo, 'the mug on white'), 'new.png'); answer({say: 'Done.'});`);
+  const { mine } = job({ writes: [cut('the mug'), drawn, drawn] }), { mine: away } = job({ writes: [cut('the mug'), drawn] }), { mine: late } = job({ writes: [cut('the mug'), cut('the blue mug'), drawn] });
+  await takeRoad({ ...mine, wish: white, cutOut: no }); await takeRoad({ ...away, wish: 'Take the mug off the white ground', cutOut: no }); await takeRoad({ ...late, wish: white, cutOut: no });
+  expect([promptOf(mine, 1).includes('could not get the mug'), promptOf(mine, 2).includes('traced(photo')]).toEqual([true, true]);
+  expect([mine, away, late].map(({ imagine, write }) => [write.mock.calls.length, imagine.mock.calls.length])).toEqual([[3, 1], [2, 1], [3, 1]]);
+});
