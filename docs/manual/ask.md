@@ -63,6 +63,9 @@ change.
 On busy backgrounds, Ask may offer a one-time 176 MB download, so that background removal cuts cleanly on your computer
 without sending your photo.
 
+In the Mac app the new Ask offers this download when a wish first needs a clean cut, and turns on the image engine of the app with
+the same press, so that Claude can look at the result. After **Not Now** it traces the edges by hand and says so.
+
 ## Change one thing in the photo
 
 1. **Click it** on the photo. An outline shows what Ask has found, and the box says **This Area**. If too much is

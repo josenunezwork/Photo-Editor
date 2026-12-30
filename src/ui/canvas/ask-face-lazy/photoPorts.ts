@@ -1,7 +1,7 @@
 /** What the photo tools behind the bar may call in the Mac app: Claude and the image model through the engine, and the cut-out model of the shell. */
 import { NoAnswer, type Pixels } from '@/lib/automation/askChain/types';
 import type { ToolPorts } from '@/lib/automation/askRoad/contract';
-import { coverAt } from '@/lib/automation/askSet/coverAt';
+import { coverAside } from '@/lib/automation/askSet/coverAside';
 import { cutOutAside } from '@/lib/automation/cutTool/cutOutAside';
 import { samCutFinder } from '@/lib/automation/cutTool/samCutFinder';
 import { chainCan, engineAsk, enginePaint, type ChainCan } from '@/lib/automation/generalImage/chainClient';
@@ -31,7 +31,7 @@ export const photoPorts = async (canPaint: boolean): Promise<ToolPorts> => ({
     const found = await nativeSegment('isnet', { width, height, rgba: new Uint8Array(data) }, { signal })
       ?? await pageObjectSegmentation().model(signal).segmentObject({ width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }).catch(() => { signal.throwIfAborted(); return null; });
     if (!found) throw new NoAnswer('The cut-out model on this Mac did not answer.');
-    return coverAt(found, { width, height });
+    return coverAside(found, { width, height });
   },
 });
 

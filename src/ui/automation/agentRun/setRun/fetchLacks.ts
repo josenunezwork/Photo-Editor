@@ -14,13 +14,13 @@ import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/ge
 const MODEL = OBJECT_MODEL_ASK_COPY, MEGABYTES = Math.round(SALIENT_OBJECT_MODEL_BYTES / 1_000_000), ENGINE_MS = 60_000, ENGINE_EVERY_MS = 500;
 const COPY = {
   engine: 'The image engine of this app is off. Claude looks at the result through it.', engineToo: 'The image engine of this app is turned on, too: Claude looks at the result through it.', starting: 'Turning on the image engine', failed: 'The image engine couldn’t start. Try again.',
-  byHand: 'Without it, edges are traced by hand.', unseen: 'Without it, nobody checks the result before you see it.', on: 'Turn On', both: 'Download and Turn On',
+  byHand: 'Without it, edges are traced by hand.', unseen: 'Without it, nobody checks the result before you see it.', neither: 'Without them, edges are traced by hand and nobody checks the result.', on: 'Turn On', both: 'Download and Turn On',
   setModel: `A finder cuts the products out on your device (${String(MEGABYTES)} MB, once).`, setEngine: 'The image engine of this app is turned on: Claude looks at the results through it.', setDownload: 'Download and Send', setOn: 'Turn On and Send',
 } as const;
 
 function offerOf({ engine, model }: Lacks, trouble: string | null): AskPlan {
   const words = trouble ?? (model ? MODEL.cutoutFinderQuestion(MEGABYTES) : COPY.engine);
-  return { words, aboutUsd: 0, mostUsd: 0, gets: [...(model && engine ? [COPY.engineToo] : []), model ? COPY.byHand : COPY.unseen].join(' '), offer: { yes: trouble ? MODEL.tryAgain : model ? (engine ? COPY.both : MODEL.download) : COPY.on, no: MODEL.notNow } };
+  return { words, aboutUsd: 0, mostUsd: 0, gets: model && engine ? `${COPY.engineToo} ${COPY.neither}` : model ? COPY.byHand : COPY.unseen, offer: { yes: trouble ? MODEL.tryAgain : model ? (engine ? COPY.both : MODEL.download) : COPY.on, no: MODEL.notNow } };
 }
 
 /** For the card of a set, whose Send is the yes. Null: nothing is lacking. */
