@@ -9,6 +9,7 @@ import { TOLD_PAGE, WHO_PAGE } from '@/lib/automation/askLook/told';
 
 import type { ClearAway, CutOut, Imagine } from './contract';
 import { files, photos, run, thing } from './kitRun.harness';
+import { lookHere } from './overLook';
 import { newMemory } from './passes';
 import { takeRoad, type RoadJob } from './road';
 
@@ -224,6 +225,11 @@ it('gives out no filling that somebody who looked close found a fault in: its wr
   expect([end.outcome.answer?.did, end.outcome.answer?.say.includes('part 0 is bad'), end.outcome.results]).toEqual(['refuse', true, []]);
   const { mine: drawn } = job({ clear: filled, finds: [[false, true], [false, false]], writes: [FILL, js(HAND)] } as never), good = await takeRoad(drawn);
   expect([good.outcome.answer?.did, good.outcome.results.length]).toEqual(['done', 1]);
+  // A fault at the edge of the filling, which no tool could mend, sends its writer another way, too.
+  let looks = 0;
+  const eyes: RoadJob['eyes'] = { ...lookHere, over: ({ one: { name } }) => { looks += 1; return Promise.resolve({ now: null, looked: { name, close: { places: [], isPair: false, ground: null }, doubts: looks > 1 ? [] : [{ kind: 'rest' as const, why: 'A smear is left.', place: { box: { left: 22, top: 18, right: 40, bottom: 40 }, signs: [], before: null, now: photos['a.jpg']! } }] } }); } };
+  const { mine: smeared } = job({ clear: filled, eyes, writes: [FILL, js(HAND)] } as never), drew = await takeRoad(smeared);
+  expect([promptOf(smeared, 1).includes('A smear is left.'), drew.outcome.answer?.did, smeared.imagine.mock.calls.length]).toEqual([true, 'done', 1]);
   const { mine: sound } = job({ clear: filled, finds: [[false, false]], writes: [FILL] } as never), kept = await takeRoad(sound);
   expect([kept.outcome.answer?.did, kept.outcome.results.length]).toEqual(['done', 1]);
 });
