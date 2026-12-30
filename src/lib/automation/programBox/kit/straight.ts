@@ -5,7 +5,7 @@ import type { Named } from './setting';
 export type Corner = readonly [number, number];
 export interface StraightSize { readonly width: number; readonly height: number }
 
-type Segment = readonly [Corner, Corner];
+export type Segment = readonly [Corner, Corner];
 
 /** Samples RGB at the nearest in-bounds pixel. */
 function sampleRgb(photo: Picture, x: number, y: number): readonly [number, number, number] {
@@ -16,9 +16,9 @@ function sampleRgb(photo: Picture, x: number, y: number): readonly [number, numb
 }
 
 /** Finds where the straight edge from `a` to `b` really runs by fitting a line through the strongest color steps within `reach`. */
-function findEdge(photo: Picture, a: Corner, b: Corner, reach: number): Segment {
+export function findEdge(photo: Picture, a: Corner, b: Corner, reach: number): Segment | null {
   const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  if (long < 1) return [a, b];
+  if (long < 1) return null;
   const dx = (b[0] - a[0]) / long, dy = (b[1] - a[1]) / long, nx = -dy, ny = dx;
   const sideMean = (x: number, y: number, sign: number, from: number): readonly [number, number, number] => {
     let r = 0, g = 0, bl = 0;
@@ -50,7 +50,7 @@ function findEdge(photo: Picture, a: Corner, b: Corner, reach: number): Segment 
       if (near > most) { most = near; slope = k; intercept = m; }
     }
   }
-  if (most < 20) { slope = 0; intercept = 0; }
+  if (most < 20) return null;
   const point = (t: number): Corner => {
     const off = slope * t + intercept;
     return [a[0] + dx * t + nx * off, a[1] + dy * t + ny * off];
@@ -59,7 +59,7 @@ function findEdge(photo: Picture, a: Corner, b: Corner, reach: number): Segment 
 }
 
 /** Intersection of two infinite lines defined by segments. */
-function meet([a, b]: Segment, [c, d]: Segment): Corner {
+export function meet([a, b]: Segment, [c, d]: Segment): Corner {
   const den = (a[0] - b[0]) * (c[1] - d[1]) - (a[1] - b[1]) * (c[0] - d[0]);
   const one = a[0] * b[1] - a[1] * b[0], other = c[0] * d[1] - c[1] * d[0];
   return [(one * (c[0] - d[0]) - (a[0] - b[0]) * other) / den, (one * (c[1] - d[1]) - (a[1] - b[1]) * other) / den];
@@ -76,7 +76,7 @@ export function straight(photo: Named, corners: readonly Corner[], size: Straigh
   const height = inRange(size?.height, 1, 30_000, `${place}height`, 'It is in pixels.');
 
   const reach = Math.max(6, Math.round(Math.max(source.width, source.height) * 0.018));
-  const sides = checked.map((one, n) => findEdge(source, one, checked[(n + 1) % 4]!, reach));
+  const sides = checked.map((one, n): Segment => findEdge(source, one, checked[(n + 1) % 4]!, reach) ?? [one, checked[(n + 1) % 4]!]);
   const refined = checked.map((one, n): Corner => {
     const found = meet(sides[(n + 3) % 4]!, sides[n]!);
     return Number.isFinite(found[0]) && Number.isFinite(found[1]) && Math.hypot(found[0] - one[0], found[1] - one[1]) < reach * 2.5 ? found : one;
