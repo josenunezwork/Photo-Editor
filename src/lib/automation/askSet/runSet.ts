@@ -39,6 +39,8 @@ const inParts = <T>(all: readonly T[], most: number): T[][] => Array.from({ leng
 const bytesOf = (text: string): Uint8Array => new TextEncoder().encode(text);
 
 const isUncut = (not: PhotoFacts['not']): not is NonNullable<PhotoFacts['not']> => not !== null && not !== 'text';
+/** Nothing is known of it. */
+const isOut = (not: PhotoFacts['not']): not is 'unread' | 'busy' => not === 'unread' || not === 'busy';
 /** The rest of an own change is for the program, and the cut stays. */
 const isCutAnew = ({ box, even, solid }: Own): boolean => Boolean(box ?? even ?? solid);
 /** The device's own cut is whole and lies where the box is. */
@@ -170,12 +172,17 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
     void lookAtCuts(names.filter((name) => sorted.get(name)!.is === 'product' && !isUncut(known.get(name)!.not))).catch(() => undefined);
   }
   // Sorted while the rest is still cut out: nobody waits for the last photo to ask about the first.
-  const sorting = partsInOrder(files, ON_SORT, (name) => known.get(name)!.not !== 'unread', (names) => asking(() => sort(names)));
+  const sorting = partsInOrder(files, ON_SORT, (name) => !isOut(known.get(name)!.not), (names) => asking(() => sort(names)));
   let cuts = 0;
-  await cutting(files, async (name) => { known.set(name, await ports.know(name, {}, signal)); goesOn(); cuts += 1; tell({ kind: 'cut', done: cuts, of: files.length }); sorting.ready(name); });
+  await cutting(files, async (name) => {
+    known.set(name, await ports.know(name, {}, signal));
+    goesOn();
+    // The cutter fails, not the photos: what is cut and answered stays, and Go On takes it up.
+    if ([...known.values()].filter(({ not }) => not === 'busy').length * 2 > files.length) throw new SetError('too-busy', 'Cutting the photos out broke off on this Mac. Close what you do not need, then go on: nothing is asked or made twice.');
+    cuts += 1; tell({ kind: 'cut', done: cuts, of: files.length }); sorting.ready(name); });
   endFirstCuts();
-  const readable = files.filter((name) => known.get(name)!.not !== 'unread' && !lost.has(name));
-  for (const name of files) if (known.get(name)!.not === 'unread') leave.set(name, whyNot('unread'));
+  const readable = files.filter((name) => !isOut(known.get(name)!.not) && !lost.has(name));
+  for (const name of files) { const { not } = known.get(name)!; if (isOut(not)) leave.set(name, whyNot(not)); }
 
   await sorting.all();
   await Promise.all(boxes);

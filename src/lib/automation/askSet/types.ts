@@ -25,7 +25,7 @@ export interface SetFacts {
 }
 
 /** Why a photo has no place in the set as it is. `cut`: the photo itself ends in the middle of the product. */
-export type NotForSet = 'nothing' | 'cut' | 'person' | 'fills' | 'text' | 'unsure' | 'small' | 'unread' | 'look';
+export type NotForSet = 'nothing' | 'cut' | 'person' | 'fills' | 'text' | 'unsure' | 'small' | 'unread' | 'busy' | 'look';
 
 /** One photo, looked at on the device before anything is asked. */
 export interface PhotoFacts extends Size {

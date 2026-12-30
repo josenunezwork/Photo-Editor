@@ -53,3 +53,12 @@ it('clears an opening that still shows the old ground, and asks the very same wh
   expect(first.looks).toEqual([{ wrong: null, isMended: true }]); expect(first.before).not.toHaveProperty('isMended'); expect(first.after).toMatchObject({ isMended: true, product: { width: 60, height: 90 } });
   expect(first.asked).toHaveLength(3); expect(await round()).toEqual(first);
 });
+it('tells a cutter that breaks off from a photo that cannot be read, and tries it once more', async () => {
+  const kept = await knowCut(photo(), { name: 'a.jpg', print: 'p', how: {} }, { cover: () => Promise.resolve(cover), cut: () => Promise.resolve(made('yes', [])) }, signal);
+  const know = async (fails: number, load = (): Promise<Pixels> => Promise.resolve(photo())): Promise<{ not: unknown; cuts: number }> => {
+    let cuts = 0;
+    const ports = setPorts({ box: {}, know: async (_ask: KnowAsk, read: () => Promise<Pixels>) => { await read(); cuts += 1; if (cuts <= fails) throw new Error('Cutting it out broke off.'); return kept; }, print: () => Promise.resolve('p'), load, timed: (_step: string, work: () => Promise<unknown>) => work() } as unknown as SetHands);
+    return { not: (await ports.know('a.jpg', {}, signal)).not, cuts };
+  };
+  expect([await know(1), await know(9), await know(0, () => Promise.reject(new Error('gone')))]).toEqual([{ not: null, cuts: 2 }, { not: 'busy', cuts: 2 }, { not: 'unread', cuts: 0 }]);
+});

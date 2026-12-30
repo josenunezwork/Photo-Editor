@@ -109,6 +109,11 @@ describe('one sentence for a whole set', () => {
       if (one.state !== 'good') expect(one).toMatchObject({ state: 'alone', why: 'it could not be read', kept: null });
     }
   });
+  it('does not blame the photos when the cutter fails for most of them', async () => {
+    const busy = { not: 'busy' as const, facts: null, product: null }, most = desk({ know: { '1.jpg': busy, '2.jpg': busy, '3.jpg': busy } }), one = desk({ know: { '1.jpg': busy } });
+    await expect(runSet(job, 'page', most.ports, on())).rejects.toMatchObject({ code: 'too-busy' });
+    expect((await runSet(job, 'page', one.ports, on())).rows.map(({ state }) => state)).toEqual(['alone', 'good', 'good', 'good', 'good']);
+  });
   it('asks nothing more for a set once one question has failed', async () => {
     let asks = 0;
     const many = Array.from({ length: 120 }, (_, n) => `${n.toString()}.jpg`), { ports } = desk(), ask: SetPorts['ask'] = async (...all) => { asks += 1; if (asks === 1) throw new Error('It took too long.'); await new Promise((done) => { setTimeout(done, 1); }); return ports.ask(...all); };

@@ -20,6 +20,8 @@ import { PhotoGone, type PhotoFacts, type Pixels, type RunOne, type SetPorts } f
 import { SOFT_WORDS, VERY_SOFT_WORDS, whyNot } from './words';
 
 export type SetStep = 'reading' | 'cutting' | 'asking' | 'making' | 'saving';
+/** The cutter broke off, twice: that says nothing about the photo. */
+class CutBroke extends Error { constructor(options?: ErrorOptions) { super('Cutting it out broke off.', options); this.name = 'CutBroke'; } }
 export interface SetHands {
   readonly box: ProgramBoxPort;
   /** Tells the bytes of this photo apart from those of any other. */
@@ -32,7 +34,8 @@ export interface SetHands {
   readonly kept: (kept: string, isAlone: boolean) => Promise<Pixels>;
   readonly ask: SetPorts['ask'];
   readonly record: SetPorts['record'];
-  readonly unread?: (name: string, error: unknown) => void;
+  /** Hears why a cut failed, before it is tried once more. */
+  readonly cutFailed?: (name: string, error: unknown) => void;
   /** Cuts a photo out and measures it (`knowCut`), several at once: in workers, or in processes of their own. */
   readonly know: (ask: KnowAsk, photo: () => Promise<Pixels>, signal: AbortSignal) => Promise<KeptCut>;
   readonly atOnce?: SideBySide;
@@ -77,6 +80,15 @@ export function setPorts(hands: SetHands): SetPorts {
   const opening = places(2);
   const reading = async <T>(name: string, work: () => Promise<T>): Promise<T> => { try { return await work(); } catch (cause) { throw new PhotoGone(name, { cause }); } };
   const load = (name: string): Promise<Pixels> => reading(name, () => timed('reading', () => hands.load(name)));
+  const cutting = async (ask: KnowAsk, photo: () => Promise<Pixels>, signal: AbortSignal): Promise<KeptCut> => {
+    for (let isAgain = false; ; isAgain = true) try { return await timed('cutting', () => hands.know(ask, photo, signal)); } catch (cause) {
+      signal.throwIfAborted();
+      if (cause instanceof PhotoGone) throw cause;
+      hands.cutFailed?.(ask.name, cause);
+      signal.throwIfAborted();
+      if (isAgain) throw new CutBroke({ cause });
+    }
+  };
   const kept = async (name: string, how: KnowAsk['how'], signal: AbortSignal): Promise<KeptCut> => {
     const print = await reading(name, () => hands.print(name)), id = cutId(print, how), before = mended.get(id) ?? cuts.get(id);
     // Two photos of the same bytes are one cut under two names.
@@ -84,7 +96,7 @@ export function setPorts(hands: SetHands): SetPorts {
     const under = pending.get(id);
     if (under) return under.then((one) => ({ ...one, facts: { ...one.facts, name } }));
     const ask = { name, print, how }, photo = (): Promise<Pixels> => load(name), key = `${MADE_BY.toString()} ${id}`, making = (async (): Promise<KeptCut> => {
-      const made = await hands.keptCuts?.get(key) ?? await timed('cutting', () => hands.know(ask, photo, signal));
+      const made = await hands.keptCuts?.get(key) ?? await cutting(ask, photo, signal);
       cuts.set(id, made);
       await hands.keptCuts?.put(key, made);
       return { ...made, facts: { ...made.facts, name } };
@@ -97,8 +109,7 @@ export function setPorts(hands: SetHands): SetPorts {
     know: async (name, how, signal): Promise<PhotoFacts> => {
       try { return (await kept(name, how, signal)).facts; } catch (error) {
         signal.throwIfAborted();
-        hands.unread?.(name, error);
-        return { name, print: '', width: 0, height: 0, facts: null, product: null, not: 'unread', sides: [] };
+        return { name, print: '', width: 0, height: 0, facts: null, product: null, not: error instanceof CutBroke ? 'busy' : 'unread', sides: [] };
       }
     },
     small: async (from, edge) => smaller('name' in from ? await load(from.name) : await hands.kept('kept' in from ? from.kept : from.aloneIn, 'aloneIn' in from), edge),
@@ -125,7 +136,9 @@ export function setPorts(hands: SetHands): SetPorts {
       }));
     },
     async run(program, name, { lies, own }, signal): Promise<RunOne> {
-      const { known, photo } = await know(name, own ?? {}, signal), { box: _box, near: _near, even: _even, solid: _solid, ...rest } = own ?? {}, told: ToldProduct = { left: known.product?.left ?? 0, top: known.product?.top ?? 0, light: known.light, none: known.product ? null : whyNot('nothing'), lies, own: own ? rest : null };
+      const cut = await know(name, own ?? {}, signal).catch((error: unknown) => { if (error instanceof CutBroke) return null; throw error; });
+      if (!cut) return { made: null, why: whyNot('busy'), isProgram: false, isMac: true };
+      const { known, photo } = cut, { box: _box, near: _near, even: _even, solid: _solid, ...rest } = own ?? {}, told: ToldProduct = { left: known.product?.left ?? 0, top: known.product?.top ?? 0, light: known.light, none: known.product ? null : whyNot('nothing'), lies, own: own ? rest : null };
       const all = new Map<string, () => ProgramBoxGiven>([[`photo/${name}`, () => given(photo)], [CUT, () => given(known.product!)], [TOLD, () => ({ bytes: new TextEncoder().encode(JSON.stringify(told)) })]]);
       try {
         const once = (): ReturnType<typeof runProgramInBox> => runProgramInBox(hands.box, { folder: { files: [...all.keys()], open: null }, program: wrapped(program), readFile: (file) => Promise.resolve(all.get(file)?.() ?? null) }, signal);

@@ -115,7 +115,7 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
     const [tool, { setPorts }, { setCutters }, { samCutFinder }] = await Promise.all([tools(), import('@/lib/automation/askSet/setPorts'), import('./setCutters'), import('@/lib/automation/cutTool/samCutFinder')]), { atOnce, close, know, mark } = await setCutters(await samCutFinder()), ports = setPorts({
       ...files, print: async (name) => `${await files.print(name)}${mark}`, cuts, know, atOnce: { ...atOnce, asks: tool.asks }, box: tool.box, timed, ask: (ask, given) => asked(ask, given, tool),
       // Without the model no photo can be cut out: that is no fault of the photos, and nothing is asked for them.
-      unread: (_name, error) => { if (error instanceof Error && error.message === OBJECT_MODEL_NOT_ALLOWED) { hasNoModel = true; stop.abort(error); } },
+      cutFailed: (_name, error) => { if (error instanceof Error && error.message === OBJECT_MODEL_NOT_ALLOWED) { hasNoModel = true; stop.abort(error); } },
       // Only a help: without room for it the photo is cut out again after a stop.
       keptCuts: { get: (key) => store.cut(key).catch(() => null), put: (key, one) => store.putCut(key, one).catch(() => undefined) },
       record: {
