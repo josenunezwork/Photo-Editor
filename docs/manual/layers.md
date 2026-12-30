@@ -172,9 +172,10 @@ change sits together, with a sliding line to compare them, an optional crop to w
 matching, and manual point pairs when too little matches on its own. One product in up to eight colors lines up too, and each keeps its
 own color when you match the light.
 
-**Photographic Merge…**, under **Layer tools** (or the individual commands under **Layer ▸ Groups & Merge**), lines up photos of the
+**Photographic Merge…**, under **Layer tools** (or the one-click commands under **Layer ▸ Groups & Merge** and **Search Commands**), lines up photos of the
 same view automatically—from a tripod or by hand—and joins them into one layer: **Exposure Fusion** (two to eight shots)
-for a dark, a middle and a bright shot, **Focus Stack** (two to eight shots) for shots sharp in different places,
+for dark, normal and bright shots—with a live preview, a Natural-to-Strong tone balance slider in **Photographic Merge…**, and any shot that does
+not match named and left out—**Focus Stack** (two to eight shots) for shots sharp in different places,
 **Take People Away** (three to eight shots) to remove what moved, and **Less Noise** (four to twelve shots) to average
 grain away into one clean photo.
 

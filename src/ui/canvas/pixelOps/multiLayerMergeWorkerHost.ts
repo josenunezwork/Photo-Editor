@@ -33,6 +33,10 @@ export interface MultiLayerMergeWorkerRunInput {
   readonly height: number;
   /** When true, line up shots before merging (default false for direct pre-aligned calls). */
   readonly align?: boolean;
+  /** Optional tone-recovery strength (`0..1`) for Exposure Fusion. */
+  readonly strength?: number;
+  /** Optional layer display names so left-out shots can be named in notices. */
+  readonly layerNames?: readonly string[];
   /** Optional progress observer for long 24 MP multi-shot runs. */
   readonly onProgress?: (fraction: number, step: string) => void;
   /** `N` fresh isolated-layer readbacks. Full unique backing buffers are transferred zero-copy. */
@@ -50,9 +54,26 @@ export interface MultiLayerMergeAlignInput {
   readonly onProgress?: (fraction: number, step: string) => void;
 }
 
+export interface MultiLayerMergeExposurePreviewAlignInput {
+  readonly identity: MultiLayerMergeJobIdentity;
+  readonly width: number;
+  readonly height: number;
+  readonly layerNames?: readonly string[];
+  readonly inputs: readonly Uint8ClampedArray[];
+}
+
 export type MultiLayerMergeWorkerOutcome =
-  | { readonly kind: 'ok'; readonly width: number; readonly height: number; readonly data: Uint8ClampedArray; readonly notice?: string }
+  | { readonly kind: 'ok'; readonly width: number; readonly height: number; readonly data: Uint8ClampedArray; readonly notice?: string; readonly keptCount?: number }
   | { readonly kind: 'aligned'; readonly alignments: readonly AlignedLayerOutcome[] }
+  | {
+    readonly kind: 'exposure-preview-aligned';
+    readonly width: number;
+    readonly height: number;
+    readonly referenceIndex: number;
+    readonly keptCount: number;
+    readonly frames: readonly Uint8ClampedArray[];
+    readonly notice?: string;
+  }
   | { readonly kind: 'cancelled'; readonly reason: string }
   | { readonly kind: 'failed'; readonly reason: string };
 
@@ -92,10 +113,21 @@ function isWorkerResponse(value: unknown): value is MultiLayerMergeWorkerRespons
     const al = candidate as Partial<Extract<MultiLayerMergeWorkerResponse, { kind: 'aligned' }>>;
     return Array.isArray(al.alignments);
   }
+  if (candidate.kind === 'exposure-preview-aligned') {
+    const prev = candidate as Partial<Extract<MultiLayerMergeWorkerResponse, { kind: 'exposure-preview-aligned' }>>;
+    return Number.isInteger(prev.width)
+      && Number.isInteger(prev.height)
+      && Number.isInteger(prev.referenceIndex)
+      && Number.isInteger(prev.keptCount)
+      && Array.isArray(prev.frames)
+      && prev.frames.every((f) => f instanceof ArrayBuffer)
+      && (prev.notice === undefined || typeof prev.notice === 'string');
+  }
   if (candidate.kind !== 'ok') return false;
   const ok = candidate as Partial<Extract<MultiLayerMergeWorkerResponse, { kind: 'ok' }>>;
   return Number.isInteger(ok.width) && Number.isInteger(ok.height) && ok.pixels instanceof ArrayBuffer
-    && (ok.notice === undefined || typeof ok.notice === 'string');
+    && (ok.notice === undefined || typeof ok.notice === 'string')
+    && (ok.keptCount === undefined || Number.isInteger(ok.keptCount));
 }
 
 interface PendingMergeJob {
@@ -217,6 +249,8 @@ export class MultiLayerMergeWorkerHost {
       width: input.width,
       height: input.height,
       ...(input.align ? { align: true } : {}),
+      ...(input.strength !== undefined ? { strength: input.strength } : {}),
+      ...(input.layerNames?.length ? { layerNames: input.layerNames } : {}),
       inputs: inputBuffers,
     };
 
@@ -242,6 +276,48 @@ export class MultiLayerMergeWorkerHost {
       referenceIndex: input.referenceIndex, ...(input.skipIndices?.length ? { skipIndices: input.skipIndices } : {}), inputs: buffers,
     };
     return this.#dispatch(worker, input.identity, input.width, input.height, payload, buffers, input.onProgress, signal);
+  }
+
+  /** Aligns downsampled Exposure Fusion preview frames off the main thread. */
+  runExposurePreviewAlign(
+    input: MultiLayerMergeExposurePreviewAlignInput,
+    signal?: AbortSignal,
+  ): Promise<MultiLayerMergeWorkerOutcome> {
+    if (this.#pending || input.identity.generation !== this.#generation || signal?.aborted) {
+      return Promise.resolve({ kind: signal?.aborted ? 'cancelled' : 'failed', reason: 'Preview alignment could not run.' });
+    }
+    const maxInputs = multiLayerMergeMaxInputs('exposure-fusion');
+    if (
+      !Number.isInteger(input.width) || input.width <= 0
+      || !Number.isInteger(input.height) || input.height <= 0
+      || input.inputs.length < 2
+      || input.inputs.length > maxInputs
+    ) {
+      return Promise.resolve({ kind: 'failed', reason: 'Could not prepare preview inputs.' });
+    }
+    const expectedBytes = input.width * input.height * 4;
+    const seen = new Set<ArrayBuffer>();
+    const buffers: ArrayBuffer[] = [];
+    for (const layer of input.inputs) {
+      if (layer.byteLength !== expectedBytes) {
+        return Promise.resolve({ kind: 'failed', reason: 'Could not prepare preview inputs.' });
+      }
+      const own = layer.buffer instanceof ArrayBuffer && layer.byteOffset === 0 && layer.byteLength === layer.buffer.byteLength && !seen.has(layer.buffer);
+      const buf = own ? layer.buffer : layer.slice().buffer;
+      seen.add(buf);
+      buffers.push(buf);
+    }
+    const worker = this.#ensureWorker();
+    if (!worker) return Promise.resolve({ kind: 'failed', reason: 'This browser could not start the background worker.' });
+    const payload: MultiLayerMergeWorkerRequest = {
+      kind: 'exposure-preview-align',
+      identity: input.identity,
+      width: input.width,
+      height: input.height,
+      ...(input.layerNames?.length ? { layerNames: input.layerNames } : {}),
+      inputs: buffers,
+    };
+    return this.#dispatch(worker, input.identity, input.width, input.height, payload, buffers, undefined, signal);
   }
 
   #dispatch(
@@ -365,6 +441,29 @@ export class MultiLayerMergeWorkerHost {
       return;
     }
 
+    if (response.kind === 'exposure-preview-aligned') {
+      const expectedBytes = pending.width * pending.height * 4;
+      if (
+        response.width !== pending.width
+        || response.height !== pending.height
+        || response.frames.length < 1
+        || !response.frames.every((f) => f.byteLength === expectedBytes)
+      ) {
+        pending.settle({ kind: 'failed', reason: 'Could not verify the preview alignment output.' });
+        return;
+      }
+      pending.settle({
+        kind: 'exposure-preview-aligned',
+        width: response.width,
+        height: response.height,
+        referenceIndex: response.referenceIndex,
+        keptCount: response.keptCount,
+        frames: response.frames.map((buf) => new Uint8ClampedArray(buf)),
+        ...(response.notice ? { notice: response.notice } : {}),
+      });
+      return;
+    }
+
     if (response.kind === 'failed') {
       pending.settle({
         kind: 'failed',
@@ -389,6 +488,7 @@ export class MultiLayerMergeWorkerHost {
       height: response.height,
       data: new Uint8ClampedArray(response.pixels),
       ...(response.notice ? { notice: response.notice } : {}),
+      ...(response.keptCount !== undefined ? { keptCount: response.keptCount } : {}),
     });
   }
 }

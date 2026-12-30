@@ -13,6 +13,7 @@ They work outside this program and are remembered: when you write it again, a st
 `turn(thing, degrees)` clockwise by any angle: what lay or was held askew stands level
 `straight(photo, [top left, top right, bottom right, bottom left], {width, height})` a flat thing (card, book, frame, sheet) by its corners, seen from the front. What lies over it must go before, with imagine
 `clear(photo, seen(photo, [120, 80, 340, 300]))` → the photo with that thing gone from its even ground (paper, a plain wall or table), for nothing: the ground's own light and grain go on there. The box holds all of the thing and its shadow; what only reaches into it stays. It throws and says why, and is never put into a `try`: a box that is too small is made larger, and only for a ground that is not even, or a thing that touches another, comes `imagine`
+`inLight(stand(thing, {…}), photo)` a thing from one photo that is to stand in another photo, not on an even ground: as dim and as warm as things are at that place. Its shadow from what it gives
 `recolor(thing, '#2f6b46')` a thing of one color in another, its light and shade stay · `recolor(photo, thing, '#2f6b46')` where it stands in the photo
 
 **Which way**

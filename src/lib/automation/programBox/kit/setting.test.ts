@@ -121,3 +121,12 @@ it('sets a thing by what one sees of it: a faint haze round its cut makes it nei
   const [a, b] = kit().arrange([jar, box(60, 100)], { left: 0, top: 0, right: 400, bottom: 100, gap: 20 }).map(seen) as [number[], number[]];
   expect([a[3]! - a[1]!, b[3]! - b[1]!, a[2]! - a[0]!]).toEqual([100, 100, 60]);
 });
+
+it('sets a white thing into the light of a dim warm photo, leaves it alone in its own light, and says when it lies nowhere on it', () => {
+  const { inLight, stand } = makeCommands({ names: [], open: null, results: [], letters: () => null, print: () => undefined, read: () => Promise.resolve(null), readLayer: () => Promise.reject(new Error('none')) } as unknown as KitFolder).names as unknown as Names & { inLight(thing: Picture, photo: Picture): Picture };
+  const table = (r: number, g: number, b: number): Picture => painted(400, 300, (x, y) => { const by = ((x >> 3) + (y >> 3)) % 2 ? 1 : 0.7; return [r * by, g * by, b * by, 1]; }), white = stand(box(80, 100, [235, 235, 235]), { centerX: 200, foot: 220 });
+  const [r, g, b] = pixel(inLight(white, table(110, 80, 50)), 40, 50) as [number, number, number];
+  expect(r).toBeLessThan(225); expect(r).toBeGreaterThan(170); expect(r).toBeGreaterThan(b); expect(g).toBeGreaterThan(b);
+  expect(inLight(white, table(235, 235, 235))).toBe(white);
+  expect(() => inLight({ ...white, left: 900 }, table(110, 80, 50))).toThrow('Set it first');
+});
