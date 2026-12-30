@@ -162,7 +162,8 @@ export async function takeLoop(job: LoopJob): Promise<LoopEnd> {
       ? [...missedByScript(goals, sofar, results), ...things.flatMap(({ name, pixels }) => results.flatMap((one) => { const how = isShown(one) && one.laid ? spoiledIn(pixels, pixelsOf(one), one.laid) : null; return how ? [{ goal: now[0]!, why: SPOILED[how](name, one.name) }] : []; }))]
       : stillLeans(goals, now, results)).map((one) => ({ ...one, by: 'script' }));
     const spent = (): Spent => ({ usd: paid.usd - before.usd, guessUsd: Math.max(0, guessed(memory) - before.guessUsd), pictures: paid.pictures - before.pictures, tokens: 0, ms: Date.now() - from });
-    const failed = (said: string, text: string): Promise<void> => save(withKept(withStep(work, { kind: 'work', text, went: 'failed', said, goals: now, spent: spent() }), keptOf(memory)));
+    // The road speaks of a wish that ends there. Here the rest is made, and only this stays.
+    const failed = (told: string, text: string, said = told.replace(', so your photo is as it was.', ', so it stays.')): Promise<void> => save(withKept(withStep(work, { kind: 'work', text, went: 'failed', said, goals: now, spent: spent() }), keptOf(memory)));
     /** What was taken away or cut out in an earlier step is not worked on a second time: that would take what stays. */
     const guarded = (tools: ProgramBoxTools): ProgramBoxTools => (isLaying ? { ...tools, answer: (asked, ...more) => (asked.tool === 'clear' || (asked.tool === 'cutOut' && 'file' in asked.of && things.some(({ name }) => 'file' in asked.of && asked.of.file === name)) ? Promise.resolve({ header: { refused: ALREADY } }) : tools.answer(asked, ...more)) } : tools);
     const earlier = new Set(memory.steps.values()), isDrawnEarly = (text: string): boolean => !isLaying && DRAWN.test(text) && !/\b(?:cutOut|clear)\s*\(/u.test(text) && [...memory.steps.values()].filter((step) => step.tool === 'cutOut' && step.state === 'refused' && !earlier.has(step)).length <= 2;

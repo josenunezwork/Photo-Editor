@@ -96,11 +96,11 @@ describe('the loop of a wish with several steps', () => {
   });
 
   it('does the rest on the photo when something cannot be taken away, and ends there when a cut-out fails', async () => {
-    const no: ProgramBoxOutcome = { printed: '', results: [], answer: { did: 'refuse', say: 'The spoon left a crack behind.', value: null } }, goals = (work: string): string => GOALS.replace('"thing"', `"${work}"`).replace('"thing"', `"${work}"`);
+    const no: ProgramBoxOutcome = { printed: '', results: [], answer: { did: 'refuse', say: 'It could not be taken away cleanly, so your photo is as it was. The spoon left a crack behind.', value: null } }, goals = (work: string): string => GOALS.replace('"thing"', `"${work}"`).replace('"thing"', `"${work}"`);
     const away = job({ no, lay: LAID }, ['no', 'KEEP', 'lay'], [], {}, goals('away')), end = await takeLoop(away.mine);
     expect(away.ran.map(({ files }) => files)).toEqual([['a.jpg'], ['a.jpg']]);
     expect(promptOf(away.write, 2)).toContain('This could not be done. Leave it as it is');
-    expect([end.record!.end!.is, end.outcome.answer!.say]).toEqual(['part', 'jar.png is there. 1 of 3 steps are done. Not done: The jar with its lid is cut out whole. The jar stands straight. The spoon left a crack behind.']);
+    expect([end.record!.end!.is, end.outcome.answer!.say]).toEqual(['part', 'jar.png is there. 1 of 3 steps are done. Not done: The jar with its lid is cut out whole. The jar stands straight. It could not be taken away cleanly, so it stays. The spoon left a crack behind.']);
     const thing = job({ no }, ['no', 'KEEP']), { outcome } = await takeLoop(thing.mine);
     expect([thing.ran.length, outcome.answer!.did]).toEqual([1, 'refuse']);
   });
