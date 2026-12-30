@@ -55,6 +55,16 @@ it('gives white letters the whole new color, and not the white of a gleam', () =
   expect(r! - b!).toBeGreaterThan(120);
 });
 
+it('keeps the lit side of a white candle dark red, and still lets a small gleam on it shine', () => {
+  // Light falls from the left: 250 there, 200 on the right, and one small spot is pure white.
+  const candle = { width: 100, height: 40, left: 0, top: 0, data: new Uint8ClampedArray(100 * 40 * 4) };
+  for (let y = 0; y < 40; y += 1) for (let x = 0; x < 100; x += 1) { const v = x >= 48 && x < 52 && y < 5 ? 255 : 248 - x * 0.5; candle.data.set([v, v, v, 255], (y * 100 + x) * 4); }
+  const made = recolor(candle, '#7c1f2b'), at = (x: number, y: number) => [...made.data.slice((y * 100 + x) * 4, (y * 100 + x) * 4 + 3)];
+  const [r, g] = at(6, 20);
+  expect(r! - g!).toBeGreaterThan(80);
+  expect(at(6, 20)[0]).toBeGreaterThan(at(94, 20)[0]!);
+  expect(at(50, 2)[1]).toBeGreaterThan(g! + 30);
+});
 it('makes a photo lighter without burning out, and white by a white place', () => {
   const dark = change(cloth, (r, g, b) => [r * 0.3, g * 0.3, b * 0.3]), lit = fixLight(dark), before = measure(dark).light!, now = measure(lit).light!;
   expect(now.middle).toBeGreaterThan(before.middle * 1.6);

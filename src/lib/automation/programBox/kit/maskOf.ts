@@ -1,5 +1,6 @@
 /** A mask as a thing of its own: what of a photo belongs to something, 0 to 255 for each pixel, with small exact tools. Each gives a new mask; the photo is never written. */
 import { flooded, ofColor, toEdge, withoutGround } from './maskColors';
+import { evened } from './maskEven';
 import { biggest, grown, HALF, hangingTogether, holesFilled, shrunk, softened, stroke, withoutThin } from './maskPixels';
 import type { CutThing } from './photoTools';
 import { checkedPicture, inRange, type Box, type Picture } from './pictures';
@@ -58,6 +59,7 @@ export class Mask {
   grow(px: number): Mask { return this.on(Math.ceil(inRange(px, 0.1, 500, 'grow(px)')) + 2, (cover, size) => grown(cover, size, px)); }
   shrink(px: number): Mask { return this.on(1, (cover, size) => shrunk(cover, size, inRange(px, 0.1, 500, 'shrink(px)'))); }
   soften(px: number): Mask { return this.on(Math.ceil(inRange(px, 1, 200, 'soften(px)')) + 2, (cover, size) => softened(cover, size, px)); }
+  smooth(px = 4): Mask { return this.on(Math.ceil(inRange(px, 1, 60, 'smooth(px)') * 1.5) + 3, (cover, size) => evened(cover, size, px)); }
   join(what: unknown): Mask { return new Mask(this.photo, join(this.data, maskOf(this.photo, what).data)); }
   without(what: unknown): Mask { const off = maskOf(this.photo, what).data, out = new Uint8Array(off.length); for (let p = 0; p < out.length; p += 1) out[p] = Math.min(this.data[p]!, 255 - off[p]!); return new Mask(this.photo, out); }
   only(what: unknown): Mask { const on = maskOf(this.photo, what).data, out = new Uint8Array(on.length); for (let p = 0; p < out.length; p += 1) out[p] = Math.min(this.data[p]!, on[p]!); return new Mask(this.photo, out); }
