@@ -25,7 +25,10 @@ Judged by an independent eye that did not know which cut was which.
 | 30 earlier ones, with SAM | 18 | 20 | 3 | 0 |
 | 30 from photos never used, free finder only, judged once | 11 | 11 | 0 | 0 |
 
-- The rules were made on the first two rows, so these are not proof for new photos. They were measured on SAM's saved cuts; only the changed ones were judged again.
+- The rules were made on the first two rows, so these are not proof for new photos. They were measured on SAM's saved cuts; only the changed ones were judged again. Three
+  cuts became usable and none became worse: too few to call it a gain in usable cuts. The gain is in the silent ones.
+- The record of asksam names 42 usable and 8 silent of the 56. The new eye found three of the same cuts usable that the one before had not, and one more had been mended there.
+- Of 16 of the 56 only a small picture was at hand; steel, plant and lamp now say `look` on that one.
 - The third row had no SAM. It shows that nothing got worse and nothing was silent, not what SAM with this step reaches. The old way had no silent fault there either.
 - Of 46 usable cuts of the known sets that said `yes`, 14 now say `look`.
 - The eye costs about 0.1 cent for the whole cut and 0.05 cent for its places at list price (Haiku 5.5), 3 to 8 seconds each. The step without it takes about a second.
