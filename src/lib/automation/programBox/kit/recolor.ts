@@ -4,9 +4,10 @@ import { keptParts, partsBack, type RecolorOptions } from './keptParts';
 import { ofMainColor, pictureIn } from './mainColor';
 import { thingTone } from './thingTone';
 import { isPart } from './partOf';
-import { byteOf, changedColors, colorTable, middleOf } from './byColor';
+import { byteOf, colorTable, middleOf } from './byColor';
 import { checkedPicture, readColor } from './pictures';
 import type { Named } from './setting';
+import { eachWithLight, noiseOf, type ReadPixel } from './surface';
 
 type Lab = readonly [number, number, number];
 
@@ -17,6 +18,8 @@ const srgb = (channel: number): number =>
   255 * (channel <= 0.0031308 ? 12.92 * Math.max(0, channel) : 1.055 * channel ** (1 / 2.4) - 0.055);
 
 const byteShown = byteOf(srgb);
+/** The same with its fractions, read off a table: along the square root this curve is nearly straight. */
+const FINE = 2048, fine = Float64Array.from({ length: FINE + 2 }, (_, n) => srgb((n / FINE) ** 2)), shownFinely = (value: number): number => { if (!(value > 0)) return 0; if (value >= 1) return 255; const place = Math.sqrt(value) * FINE, n = Math.floor(place); return fine[n]! + (fine[n + 1]! - fine[n]!) * (place - n); };
 
 /** Converts sRGB 0..255 into OKLab so hue and chroma shift without losing shading. */
 function rgbToOklab(r: number, g: number, b: number): Lab {
@@ -64,6 +67,13 @@ const GIVES = 0.5, MOST_GIVEN = 0.03, EVENLY = 0.02;
 /** On a white, gray or black thing, or a pale one, print has a color of its own: so far from that of the thing it begins to be none of it, and from the second on it stays as it is. Colored light on white cloth is weaker. */
 const PRINT = [0.045, 0.09] as const;
 
+/** Texture grows with the light of a thing, and shrinks with it, but not as much: what gleams on black leather is only shade on white, and dark cloth has a sheen that white cloth has not. These are the powers of that light, and KEPT is the least of it that stays where the curve is flat. */
+const LIGHTER = 0.4, DARKER = 0.35, KEPT = 0.7;
+/** Lights for which the curve is reckoned; and with less noise than this, in steps of 256, a thing is drawn and no photo. */
+const LIGHTS = 2048, DRAWN = 0.2;
+/** How much lighter a gray gets by one step of 256. */
+const stepAt = (light: number): number => { const value = Math.max(0.03, light) ** 3; return 1 / ((value <= 0.0031308 ? 255 * 12.92 : 255 * 1.055 / 2.4 * value ** (1 / 2.4 - 1)) * 3 * Math.max(0.03, light) ** 2); };
+
 function recolorAlone(thing: Named, color: string): Named {
   const source = checkedPicture(thing);
   const [tr, tg, tb] = readColor(color);
@@ -74,18 +84,40 @@ function recolorAlone(thing: Named, color: string): Named {
   // How much lighter than its middle the lit side would be in the new color, and the room there is up to white.
   const rise = meanL > 0 ? targetL * ((end + dim) / (meanL + dim) - 1) * LESS : 0, middle = targetL - Math.min(MOST_GIVEN, Math.max(0, rise - EVENLY - (1 - targetL)) * GIVES), squeezed = rise > 1 - middle ? (1 - middle) / rise : 1;
   const shows = lit > meanL ? SHOWS * (1 - targetL) * Math.min(1, (mean - PALE) / WHOLLY) * Math.min(1, (lit - meanL) / LIT_BY) ** 2 / (lit - meanL) : 0;
-  const data = changedColors(source.data, (r, g, b, into) => {
-    const [bare, y, z] = rgbToOklab(r, g, b), x = evenly(bare, black);
-    const share = isTinged ? (y * meanA + z * meanB) / strong / (strong * Math.min(1, Math.max(0.05, x / Math.max(meanL, 0.01)))) : 1, of = x / Math.max(meanL, 0.01), aside = isColored ? 0 : Math.hypot(y - meanA * of, z - meanB * of), own = Math.min(1, Math.max(0, isColored ? share / BLENDED : Math.min((share - OTHER) / (SAME - OTHER), (PRINT[1] - aside) / (PRINT[1] - PRINT[0]))));
-    if (own === 0) { into[0] = r; into[1] = g; into[2] = b; return; }
+  /** The light that this light gives in the new color, and how much of a gleam it is. */
+  const gleamOf = (x: number): number => (x > lit ? Math.min(1, (x - lit) / Math.max(NO_GLEAM, 1 - lit)) : 0), lightOf = (x: number): number => {
     // A lit side is a little less lighter in the new color than it was in the old one, or the eye takes it for another color; only a gleam goes on to white.
-    const gleam = x > lit ? (x - lit) / Math.max(NO_GLEAM, 1 - lit) : 0, more = meanL > 0 ? (x + dim) / (meanL + dim) - 1 : 0, even = Math.min(1, more > 0 ? middle + targetL * more * LESS * squeezed + Math.min(x - meanL, Math.max(0, lit - meanL)) * shows : middle * (1 + more)), light = even + (1 - (1 - targetL) * (1 - gleam) - even) * gleam ** 2;
+    const gleam = gleamOf(x), more = meanL > 0 ? (x + dim) / (meanL + dim) - 1 : 0, even = Math.min(1, more > 0 ? middle + targetL * more * LESS * squeezed + Math.min(x - meanL, Math.max(0, lit - meanL)) * shows : middle * (1 + more));
+    return even + (1 - (1 - targetL) * (1 - gleam) - even) * gleam ** 2;
+  };
+  const { values, at: colorAt } = colorTable(source.data.length >> 2, rgbToOklab), read: ReadPixel = (r, g, b, into, at) => {
+    const from = colorAt(r, g, b), x = evenly(values[from]!, black), y = values[from + 1]!, z = values[from + 2]!, of = x / Math.max(meanL, 0.01);
+    const share = isTinged ? (y * meanA + z * meanB) / strong / (strong * Math.min(1, Math.max(0.05, of))) : 1, aside = isColored ? 0 : Math.sqrt((y - meanA * of) ** 2 + (z - meanB * of) ** 2);
+    into[at] = x; into[at + 1] = Math.min(1, Math.max(0, isColored ? share / BLENDED : Math.min((share - OTHER) / (SAME - OTHER), (PRINT[1] - aside) / (PRINT[1] - PRINT[0])))); into[at + 2] = y; into[at + 3] = z;
+  };
+  // What depends on the light around a pixel alone, reckoned once for each light.
+  const noise = noiseOf(source, read, stepAt), lights = new Float64Array(LIGHTS + 2), strengths = new Float64Array(LIGHTS + 2), noises = new Float64Array(LIGHTS + 2), grains = new Float64Array(LIGHTS + 2);
+  for (let n = 0; n < LIGHTS + 2; n += 1) {
+    const x = n / LIGHTS, now = lightOf(x), rate = now / Math.max(0.05, x + dim), most = rate ** (rate > 1 ? LIGHTER : DARKER);
+    lights[n] = now; strengths[n] = Math.min(most, Math.max(most * KEPT, (lightOf(x + 0.005) - lightOf(Math.max(0, x - 0.005))) / Math.min(0.01, x + 0.005)));
+    noises[n] = 2 * (noise * stepAt(x)) ** 2; grains[n] = Math.min(1, stepAt(now) / Math.max(1e-6, strengths[n]! * stepAt(x)));
+  }
+  const data = new Uint8ClampedArray(source.data.length), { data: old } = source;
+  eachWithLight(source, read, Math.max(lit, end), (pixel, numbers, from, around, spread) => {
+    const at = pixel * 4, own = numbers[from + 1]!, r = old[at]!, g = old[at + 1]!, b = old[at + 2]!;
+    data[at + 3] = old[at + 3]!;
+    if (own === 0) { data[at] = r; data[at + 1] = g; data[at + 2] = b; return; }
+    const x = numbers[from]!, y = numbers[from + 2]!, z = numbers[from + 3]!, place = Math.min(1, Math.max(0, around)) * LIGHTS, n = Math.floor(place), base = lights[n]! + (lights[n + 1]! - lights[n]!) * (place - n);
+    // Texture goes along at its strength; noise only as far as this photo has it at that light. Next to white, both give way.
+    const rough = (x - around) * strengths[n]! * (spread > 0 ? 1 - (1 - grains[n]!) * Math.min(1, noises[n]! / spread) : 1), room = Math.max(1e-6, 1 - base), light = Math.max(0, base + (rough > 0 ? rough * room / (room + rough) : rough));
     // Its lit side is as strong in the new color as it was in the old one: clay stays clay there, and only a real gleam is white. A gray thing cannot tell, so its light pales the color.
-    const chroma = x > meanL && meanL < 1 ? isColored ? 1 - Math.max(0, 1 - (y * meanA + z * meanB) / strong / strong) * Math.min(1, (x - meanL) / LIT) : 1 - gleam ** 2 * 0.8 : targetL > 0 ? light / targetL : 0;
+    const gleam = gleamOf(around), chroma = around > meanL && meanL < 1 ? (isColored ? 1 - Math.max(0, 1 - (y * meanA + z * meanB) / strong / strong) * Math.min(1, Math.max(0, x - meanL) / LIT) : 1 - gleam ** 2 * 0.8) * Math.min(1, light / Math.max(1e-6, base)) : targetL > 0 ? light / targetL : 0;
     const full = Math.min(1.25, Math.max(0.25, chroma));
     // A little of a light of another color stays. The thing's own color is taken out along its hue, for in shade there is less of it, and the rest would be the opposite one.
-    const along = isColored ? (y * meanA + z * meanB) / strong ** 2 : 1, made = oklabToRgb(light, targetA * full + (y - meanA * along) * 0.25, targetB * full + (z - meanB * along) * 0.25);
-    into[0] = r + (made[0] - r) * own; into[1] = g + (made[1] - g) * own; into[2] = b + (made[2] - b) * own;
+    const along = isColored ? (y * meanA + z * meanB) / strong ** 2 : 1, made = oklabToRgb(light, targetA * full + (y - meanA * along) * 0.25, targetB * full + (z - meanB * along) * 0.25, shownFinely);
+    // Between two steps of 256 a photo has both, mixed: rounded all one way, a soft light would show its steps.
+    const mixed = noise > DRAWN ? ((Math.imul(pixel ^ (pixel >>> 13), 0x9e3779b1) ^ (pixel * 0x85ebca6b)) >>> 8) / 16_777_216 - 0.5 : 0;
+    data[at] = r + (made[0] - r) * own + mixed; data[at + 1] = g + (made[1] - g) * own + mixed; data[at + 2] = b + (made[2] - b) * own + mixed;
   });
   return { width: source.width, height: source.height, left: source.left, top: source.top, data, ...carried(thing) };
 }
