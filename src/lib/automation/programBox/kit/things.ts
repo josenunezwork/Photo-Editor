@@ -29,7 +29,7 @@ export interface Ground { at(x: number, y: number, channel: number): number; /**
 interface Found { readonly small: Picture; readonly scale: number; /** 0 ground, else the thing's number. */ readonly map: Uint8Array; readonly ground: Ground; readonly things: readonly Thing[] }
 
 /** Patches of `open` that hang together, as numbers from 1; corners join only when `corners` says so. */
-function patches(open: Uint8Array, width: number, height: number, corners: boolean): { map: Int32Array; sizes: number[] } {
+export function patches(open: Uint8Array, width: number, height: number, corners: boolean): { map: Int32Array; sizes: number[] } {
   const map = new Int32Array(open.length), queue = new Int32Array(open.length), sizes = [0];
   for (let start = 0; start < open.length; start += 1) {
     if (!open[start] || map[start]) continue;
@@ -50,9 +50,9 @@ function patches(open: Uint8Array, width: number, height: number, corners: boole
   return { map, sizes };
 }
 
-const termsAt = (x: number, y: number): number[] => [1, x, y, x * x, x * y, y * y];
+export const termsAt = (x: number, y: number): number[] => [1, x, y, x * x, x * y, y * y];
 /** Least squares over six terms, by elimination. */
-function solve(rows: readonly (readonly number[])[], values: readonly number[]): Float64Array {
+export function solve(rows: readonly (readonly number[])[], values: readonly number[]): Float64Array {
   const size = 6, m = Array.from({ length: size }, (_, i) => Float64Array.from({ length: size + 1 }, (__, j) => rows.reduce((sum, row, at) => sum + row[i]! * (j < size ? row[j]! : values[at]!), i === j ? 1e-6 : 0)));
   for (let i = 0; i < size; i += 1) {
     const best = m.slice(i).reduce((most, row, at) => (Math.abs(row[i]!) > Math.abs(m[most]![i]!) ? i + at : most), i);

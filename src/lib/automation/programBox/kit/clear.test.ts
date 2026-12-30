@@ -1,0 +1,43 @@
+import { expect, it } from 'vitest';
+
+import { clear } from './clear';
+import type { Picture } from './pictures';
+
+const WIDE = 300, HIGH = 240, BOX = [90, 60, 170, 180];
+/** Light that falls off to the right, with grain; `paint` lays things on it. */
+function ground(paint: (x: number, y: number) => readonly number[] | null, grain = 3): Picture {
+  const data = new Uint8ClampedArray(WIDE * HIGH * 4);
+  let seed = 5;
+  for (let y = 0; y < HIGH; y += 1) for (let x = 0; x < WIDE; x += 1) {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    const at = (y * WIDE + x) * 4, by = ((seed >> 8) % 1000 / 500 - 1) * grain, own = paint(x, y);
+    for (let c = 0; c < 3; c += 1) data[at + c] = own ? own[c]! : 210 - x * 0.12 + by - c * 6;
+    data[at + 3] = 255;
+  }
+  return { width: WIDE, height: HIGH, left: 0, top: 0, data };
+}
+const isIn = (x: number, y: number, [left, top, right, bottom]: readonly number[]): boolean => x >= left! && x < right! && y >= top! && y < bottom!;
+const bottle = (x: number, y: number): readonly number[] | null => (isIn(x, y, [105, 75, 150, 160]) ? [40, 60, 80] : isIn(x, y, [150, 150, 162, 162]) ? [150, 146, 140] : null);
+
+it('lets the light and the grain go on where the thing and its shadow were', () => {
+  const bare = ground(() => null), now = clear(ground(bottle), BOX);
+  let off = 0, grain = 0, count = 0;
+  for (let y = 80; y < 155; y += 1) for (let x = 110; x < 145; x += 1) { const at = (y * WIDE + x) * 4; off += now.data[at]! - bare.data[at]!; grain += (now.data[at]! - (210 - x * 0.12)) ** 2; count += 1; }
+  expect(Math.abs(off / count)).toBeLessThan(1);
+  expect(Math.sqrt(grain / count)).toBeGreaterThan(1.2);
+  expect(Math.sqrt(grain / count)).toBeLessThan(2.4);
+});
+
+it('changes nothing of a neighbor that only reaches into the box, nor anything far from it', () => {
+  const hook = (x: number, y: number): boolean => isIn(x, y, [20, 100, 96, 112]), photo = ground((x, y) => (hook(x, y) ? [180, 90, 60] : bottle(x, y))), now = clear(photo, BOX);
+  for (let y = 0; y < HIGH; y += 1) for (let x = 0; x < WIDE; x += 1) if (hook(x, y) || !isIn(x, y, [80, 50, 180, 190])) { const at = (y * WIDE + x) * 4; if (now.data[at] !== photo.data[at]) throw new Error(`changed at ${x.toString()}, ${y.toString()}`); }
+  expect(now.data[(120 * WIDE + 120) * 4]).toBeGreaterThan(180);
+});
+
+it.each([
+  ['a thing that goes on past the box', (x: number, y: number) => (isIn(x, y, [105, 75, 280, 160]) ? [40, 60, 80] : null)],
+  ['a thing that touches one that stays', (x: number, y: number) => (isIn(x, y, [150, 90, 290, 110]) ? [180, 90, 60] : bottle(x, y))],
+  ['two surfaces', (x: number, y: number) => bottle(x, y) ?? (y > 120 ? [120, 90, 60] : null)],
+  ['a pattern', (x: number, y: number) => bottle(x, y) ?? ((x >> 3) % 2 ? [150, 120, 90] : null)],
+  ['nothing in the box', () => null],
+] as const)('refuses %s', (_, paint) => { expect(() => clear(ground(paint), BOX)).toThrow(/^clear: /u); });
