@@ -7,6 +7,8 @@ import { grown } from './grown';
 
 /** Of 255: what is covered less is nothing to the eye. */
 const CLEAR = 6;
+/** Below this mean, of 255, the finder saw an opening clearly; and so far from clear ground the line on white may lie, in steps of the grid. */
+const SEEN_CLEAR = 24, REACH = 4;
 /** So many steps of the finder's grid beyond the line, and pixels at least, a hard rim may fade; twice as far out nothing is left of it. */
 const FADES = 1.5, FADES_LEAST = 2;
 /** With more haze than this for each pixel of its line a thing is soft by nature: fur, a fringe, a veil. */
@@ -22,9 +24,17 @@ const BESIDE = 24, RIM = 2;
 /** From this share of the plainest color near it on a pixel is all thing. */
 const MOSTLY = 0.8;
 
-/** `outlineAtFullSize` leaves a white ground to finders by color, and there is none here: one shade darker it draws its line there as well. */
+/**
+ * `outlineAtFullSize` leaves a white ground to finders by color, and there is none here: one shade darker it draws its line there as well.
+ * Only beside ground that the finder saw clearly: a gloss or white print inside of the thing is as pale, and a line round it would make it a hole.
+ */
 export function lineOnWhite(photo: Pixels, cover: Uint8Array, grid: number): Uint8Array | null {
-  return outlineAtFullSize({ width: photo.width, height: photo.height, rgba: photo.data.map((value, at) => (at % 4 === 3 ? value : Math.max(0, value - 14))) }, cover, grid);
+  const { height, width } = photo, line = outlineAtFullSize({ width, height, rgba: photo.data.map((value, at) => (at % 4 === 3 ? value : Math.max(0, value - 14))) }, cover, grid);
+  if (!line) return null;
+  const { components, labels } = labelComponents(cover.map((value) => Number(value < 128)), width, height, 4), covered = new Float64Array(components.length + 1);
+  labels.forEach((id, p) => { covered[id]! += cover[p]!; });
+  const clear = new Set(components.filter(({ id, pixels, touchesFrame }) => touchesFrame || covered[id]! < pixels * SEEN_CLEAR).map(({ id }) => id)), beside = grown(Uint8Array.from(labels, (id) => Number(clear.has(id))), width, height, Math.ceil(REACH * Math.max(1, Math.max(width, height) / grid)));
+  return line.map((value, p) => (beside[p] ? value : cover[p]!));
 }
 
 /** Without the haze beside its rim, and open where a gap shows the ground. */
