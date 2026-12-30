@@ -192,10 +192,12 @@ async function parityKey(module: LiteRtModule): Promise<ParityKey | null> {
   } catch { return null; }
 }
 
+/** A cache takes only web addresses for its keys, and the Mac app's page has none; the cache is its own, so any will do. Nothing is ever asked of it. */
+const PARITY_PATH = '/__gimpshop-local-model-parity/salient-object', NO_WEB_ORIGIN = 'https://this-app.invalid';
 function parityRecordUrl(): string | null {
   try {
     const origin = typeof location === 'undefined' ? undefined : location.origin;
-    return origin && /^https?:/.test(origin) ? new URL('/__gimpshop-local-model-parity/salient-object', origin).href : null;
+    return origin ? new URL(PARITY_PATH, /^https?:/.test(origin) ? origin : NO_WEB_ORIGIN).href : null;
   } catch { return null; }
 }
 

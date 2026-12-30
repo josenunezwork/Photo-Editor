@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FILL_HOLE } from './textureFill';
-import { isRectangle, takeShadow } from './widerHole';
+import { isRectangle, lightShadow, takeShadow } from './widerHole';
 
 const W = 320, H = 260, foot = { x: 172, y: 166 };
 /** A wall that gets darker to the right, with grain, and on it what `share` leaves of the light, and a green thing before it. */
@@ -35,4 +35,12 @@ describe('takeShadow', () => {
 it('knows a rectangle, which is meant as it is', () => {
   expect(isRectangle(Uint8Array.from({ length: 100 }, (_, p) => Number(p % 10 > 2 && p > 30 && p < 80)), 10)).toBe(true);
   expect(isRectangle(mark(), W)).toBe(false);
+});
+
+it('gives a shadow beside the hole its light back, and leaves the ground elsewhere as it is', () => {
+  const state = mark(), image = photo(shadow), before = image.data.slice();
+  expect(lightShadow(image, state)).toBe(true);
+  let up = 0, down = 0;
+  for (let at = 0; at < before.length; at += 4) { if (image.data[at]! > before[at]! + 4) up += 1; if (image.data[at]! < before[at]!) down += 1; }
+  expect([up > 20, down, [...image.data.subarray(0, 4)]]).toEqual([true, 0, [...before.subarray(0, 4)]]);
 });

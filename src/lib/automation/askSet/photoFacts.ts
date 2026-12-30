@@ -6,6 +6,7 @@ import { stepsTo } from '@/lib/automation/askChain/stepsTo';
 import { cutOff } from '@/lib/automation/askChain/wholeness';
 
 import { BY_GROUND } from './byGround';
+import { plainAside, type PlainCutter } from './plainAside';
 import type { ProductCut } from './productCut';
 
 import { isMostLost } from './mostLost';
@@ -226,12 +227,20 @@ async function onEvenGround({ data, height, width }: Pixels): Promise<Uint8Array
 }
 
 /** `raw`: the mask of the product, and `cut` where it comes from. `box`: a box around the product; `even`: go by the color of the ground. The ground is also tried when the model is not sure, when the cut was found by its colors alone, when most of the thing is missing in it, or when what lies around its cut is not even though the ground is: then it cut into the product. */
-export async function knowPhoto(name: string, print: string, photo: Pixels, raw: Uint8Array, { even, ...how }: Pick<Own, 'box' | 'near' | 'even' | 'solid'> = {}, cut?: Pick<ProductCut, 'made' | 'doubt' | 'isByColors'>): Promise<KnownPhoto> {
+export async function knowPhoto(name: string, print: string, photo: Pixels, raw: Uint8Array, { even, ...how }: Pick<Own, 'box' | 'near' | 'even' | 'solid'> = {}, cut?: Pick<ProductCut, 'made' | 'doubt' | 'isByColors'>, plain: PlainCutter = plainAside): Promise<KnownPhoto> {
   const own = ownMask(photo);
   if (own) return knowOne(name, print, photo, own, how, true);
+  /** From the cut `seen`. Null where the ground is not plain, where nothing changes, or no whole thing comes of it. */
+  const alongPlain = async (seen: Uint8Array): Promise<KnownPhoto | null> => { const one = await plain(photo, seen), known = one && await knowOne(name, print, photo, one.cover, how, false, one); return known?.facts.not === null ? known : null; };
+  if (even) {
+    // The finder knows what is open; only where it saw next to nothing the ground alone has to do.
+    const first = await knowOne(name, print, photo, raw, how, false, cut), one = first.facts.not === 'nothing' || first.facts.isMostLost ? null : await alongPlain(first.cover);
+    if (one) return one;
+  }
   const byModel = even ? null : await knowOne(name, print, photo, raw, how, false, cut), isSure = byModel !== null && byModel.facts.not !== 'unsure' && byModel.facts.not !== 'nothing' && !byModel.facts.isMostLost;
   if (isSure && !cut?.isByColors && byModel.facts.facts?.isEven !== false) return byModel;
   const cover = await onEvenGround(photo), found = cover && await knowOne(name, print, photo, cover, how), byGround = found && { ...found, facts: { ...found.facts, doubt: BY_GROUND } }, isWhole = byGround !== null && byGround.facts.not === null;
-  if (isSure) return isWhole && byGround.facts.facts?.isEven ? byGround : byModel;
-  return byGround && (isWhole || !byModel) ? byGround : byModel ?? knowOne(name, print, photo, raw, how);
+  const mine = isSure ? (isWhole && byGround.facts.facts?.isEven ? byGround : byModel) : byGround && (isWhole || !byModel) ? byGround : byModel ?? await knowOne(name, print, photo, raw, how);
+  // What was found along the color of its ground gets a rim that is worked out from that ground: nothing of it stays there.
+  return mine === byGround && isWhole ? await alongPlain(mine.cover) ?? mine : mine;
 }

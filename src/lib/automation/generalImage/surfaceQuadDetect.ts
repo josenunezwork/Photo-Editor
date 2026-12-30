@@ -20,8 +20,8 @@ interface FittedLine {
 const RELAXED_STRONG_FLOOR = 5;
 const CHROMA_EDGE_WEIGHT = 0.7;
 const ANGLE_BINS = 180;
-const COS_TABLE = Float64Array.from({ length: ANGLE_BINS }, (_, i) => Math.cos(i * Math.PI / ANGLE_BINS));
-const SIN_TABLE = Float64Array.from({ length: ANGLE_BINS }, (_, i) => Math.sin(i * Math.PI / ANGLE_BINS));
+const COS_TABLE = /* @__PURE__ */ Float64Array.from({ length: ANGLE_BINS }, (_, i) => Math.cos(i * Math.PI / ANGLE_BINS));
+const SIN_TABLE = /* @__PURE__ */ Float64Array.from({ length: ANGLE_BINS }, (_, i) => Math.sin(i * Math.PI / ANGLE_BINS));
 
 function srgbLuma(data: Uint8Array, offset: number): number {
   return 0.2126 * data[offset]! + 0.7152 * data[offset + 1]! + 0.0722 * data[offset + 2]!;

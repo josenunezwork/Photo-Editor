@@ -8,7 +8,12 @@ const EDGE = 600;
 const OFF = 4, UNEVEN = 10;
 /** Of a thing that goes this much lies in the box; of one that stays no more than that, and no more than that beside what goes. */
 const GOES = 0.7, STAYS = 0.25;
-const NO_WAY = '`imagine` is the way here.';
+/** An outline drawn by eye is off by so much of the photo's long side. What stands out farther from it, and is no shadow, is another thing: no more of it than this share goes along. */
+const DRAWN = 0.018, OTHERS = 0.02, THING = 5;
+/** A shadow leaves at least so much of the light, and of each color alike, within so much of 255. */
+const SHADE = 0.45, ALIKE = 12;
+/** Ends what is said where the ground is not even. */
+export const NO_WAY = '`imagine` is the way here.';
 
 interface Small { readonly width: number; readonly height: number; readonly by: number; readonly data: Float32Array }
 
@@ -51,8 +56,21 @@ function lightOf({ data, height, width }: Small, isBeside: (x: number, y: number
   return { at, usual };
 }
 
-/** The photo with the thing in the box gone, its shadow too. */
-export function clear(photo: Picture, box: readonly number[]): Picture {
+/** Whether a point lies in one of these outlines, each a list of x, y, x, y. */
+const isWithin = (outlines: readonly (readonly number[])[], x: number, y: number): boolean => outlines.some((one) => {
+  let isIn = false;
+  for (let i = 0, j = one.length - 2; i < one.length; j = i, i += 2) { const ay = one[i + 1]!, by = one[j + 1]!; if ((ay > y) !== (by > y) && x < one[i]! + (y - ay) / (by - ay) * (one[j]! - one[i]!)) isIn = !isIn; }
+  return isIn;
+});
+
+/** The photo with the thing in the outlines gone, and its shadow, where they stand on an even ground; what else stands there has to stay whole, so it refuses where that hangs together with them. */
+export function clearDrawn(photo: Picture, outlines: readonly (readonly number[])[], stays: readonly (readonly number[])[] = []): Picture {
+  const { height, width } = checkedPicture(photo), off = Math.max(width, height) * DRAWN, xs = outlines.flatMap((one) => one.filter((_, n) => n % 2 === 0)), ys = outlines.flatMap((one) => one.filter((_, n) => n % 2 === 1));
+  return clear(photo, [Math.max(0, Math.min(...xs) - off), Math.max(0, Math.min(...ys) - off), Math.min(width, Math.max(...xs) + off), Math.min(height, Math.max(...ys) + off)], outlines, stays);
+}
+
+/** The photo with the thing in the box gone, its shadow too; of what was drawn, only what stands in the outlines. */
+export function clear(photo: Picture, box: readonly number[], drawn: readonly (readonly number[])[] = [], stays: readonly (readonly number[])[] = []): Picture {
   const { data, height, left: atX = 0, top: atY = 0, width } = checkedPicture(photo);
   if (!Array.isArray(box) || box.length !== 4 || !box.every(Number.isFinite)) throw new Error('clear(photo, box) needs a place: clear(photo, seen(photo, [left, top, right, bottom])).');
   // Like `seen` and `cutOut`, in the photo's own pixels, wherever a piece of a photo lay before.
@@ -82,6 +100,25 @@ export function clear(photo: Picture, box: readonly number[]): Picture {
     ? `clear: what is in the box goes on past it, or its shadow does, or it touches something else. Make the box so large that all of the thing and its shadow are inside. If it touches something that stays, or the ground is not even there, ${NO_WAY}`
     : 'clear: there is nothing in this box that stands out from its ground. Read the place again off the small picture.');
   const { isGoing, map } = found;
+  if (drawn.length) {
+    const within = (outlines: readonly (readonly number[])[]): Uint8Array => Uint8Array.from(map, (_, at) => Number(isWithin(outlines, place.left + (at % wide + 0.5) * by, place.top + (Math.floor(at / wide) + 0.5) * by))), marked = within(drawn), kept = within(stays), near = wider(marked, wide, high, Math.ceil(Math.max(width, height) * DRAWN / by));
+    // By itself and outside of the outlines a few cells of color are a thing; at the rim of what goes they are the eye that drew it.
+    const alone = isGoing.map(() => 0), touched = isGoing.map(() => false);
+    let all = 0, others = 0;
+    marked.forEach((is, at) => { if (is) touched[map[at]!] = true; });
+    for (let at = 0; at < map.length; at += 1) if (isGoing[map[at]!] && offs[at]! > UNEVEN) {
+      all += 1;
+      const isBeside = !touched[map[at]!];
+      if (!isBeside && near[at] && (marked[at] || !kept[at])) continue;
+      const x = at % wide, y = Math.floor(at / wide), left = [0, 1, 2].map((c) => small.data[at * 3 + c]! / Math.max(1, light(x, y, c))), share = (left[0]! + left[1]! + left[2]!) / 3;
+      if (share < SHADE || share > 1 || left.some((one, c) => Math.abs(one - share) * light(x, y, c) > ALIKE)) { others += 1; if (isBeside && offs[at]! > UNEVEN * 2) alone[map[at]!]! += 1; }
+    }
+    // What runs from one side of the place to the other, where nothing was drawn, is a line of the ground, like the back edge of a table; soft light that falls off to both sides is less.
+    const ends = [0, 1, 2, 3].map(() => new Set<number>());
+    map.forEach((label, at) => { const x = at % wide, y = Math.floor(at / wide); if (isGoing[label] && !near[at] && offs[at]! > UNEVEN * 2) [x === 0, x === wide - 1, y === 0, y === high - 1].forEach((is, side) => { if (is) ends[side]!.add(label); }); });
+    if ([0, 2].some((side) => [...ends[side]!].some((label) => ends[side + 1]!.has(label)))) throw new Error(`clear: a line of the ground runs behind it. ${NO_WAY}`);
+    if (others > Math.max(least, all * OTHERS) || alone.some((one) => one > THING)) throw new Error(`clear: something else stands beside what was drawn. ${NO_WAY}`);
+  }
 
   // What goes, and the rest of the box with it, for a shadow fades out slowly; but not what stays, nor the ground right beside it.
   const going = wider(Uint8Array.from(map, (label) => (isGoing[label] ? 1 : 0)), wide, high, 3), staying = wider(Uint8Array.from(map, (label) => (label && !isGoing[label] ? 1 : 0)), wide, high, 2);

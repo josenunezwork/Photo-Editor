@@ -2,6 +2,7 @@
 import { boxOf, printOf } from '@/lib/automation/askChain/picture';
 import { cutOut, SAM_HINTS, type CutAsk, type CutThing } from '@/lib/automation/cutTool/cutOut';
 
+import type { PlainCutter } from './plainAside';
 import { bringsItsCut, withoutBits } from './photoFacts';
 import type { Box, Pixels } from './types';
 
@@ -23,6 +24,8 @@ export interface CutHands {
   readonly sam?: CutAsk['sam'];
   /** The same tool away from the window, where there is a window to keep free. */
   readonly cut?: typeof cutOut;
+  /** The cut along a plain ground, where no worker of its own does it. */
+  readonly plain?: PlainCutter;
 }
 
 const SOLID = 128;
