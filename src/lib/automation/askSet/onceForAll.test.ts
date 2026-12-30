@@ -12,12 +12,12 @@ import type { RunOne } from './types';
 import { oddOnesIn, unlikeOf } from './unlike';
 
 const plain = (color: readonly [number, number, number], size = 60): Pixels => { const data = new Uint8ClampedArray(size * size * 4); for (let p = 0; p < data.length; p += 4) { const x = (p / 4) % size, y = Math.floor(p / 4 / size), inside = [x, y].every((at) => at > size / 3 && at < size / 1.5); data.set(inside ? [200, 40, 40, 255] : [...color, 255], p); } return { width: size, height: size, data }; };
-const names = Array.from({ length: 10 }, (_, n) => `${n.toString()}.jpg`), GOOD = 'the program';
+const names = Array.from({ length: 10 }, (_, n) => `${n.toString()}.jpg`), GOOD = 'the program', MENDED = 'the mended program';
 /** A shop with ten photos; its program makes the ground gray, and who looks sends back what `back` says. */
 function shop({ back = () => '{"back": []}', fails = () => false }: { back?: (count: number) => string | null; fails?: (name: string) => boolean } = {}) {
   const photos = new Map(names.map((name, n) => [name, plain([20 * n, 120, 240 - 20 * n])])), kept = new Map<string, Pixels>(), records = new Map<string, RunOne>(), programs = new Map<string, unknown>();
   const edges: number[] = [];
-  let looks = 0, writes = 0;
+  let looks = 0, writes = 0, sets = 0;
   const run = vi.fn((_program: string, files: readonly string[]): Promise<ProgramBoxOutcome> => {
     const [name] = files;
     if (fails(name!)) return Promise.reject(new ProgramBoxError('program', 'nothing found', 3));
@@ -28,7 +28,8 @@ function shop({ back = () => '{"back": []}', fails = () => false }: { back?: (co
     if (!tools.length) return Promise.resolve({ blocks: [{ type: 'text', text: '{"back": []}' }], usd: 0, ms: 1, isCut: false });
     const isSet = tools.some(({ name }) => name === 'forAll');
     writes += 1;
-    return Promise.resolve({ blocks: isSet && turns.length === 1 ? [{ type: 'tool_use', id: 'a', name: 'forAll', input: { program: GOOD, note: 'gray' } }] : isSet ? [{ type: 'tool_use', id: 'b', name: 'finish', input: { pictures: [], say: 'both', open: '' } }] : [{ type: 'tool_use', id: 'c', name: 'finish', input: { pictures: [], say: 'It cannot be done.', open: '' } }], usd: 0.1, ms: 1, isCut: false });
+    if (isSet && turns.length === 1) sets += 1;
+    return Promise.resolve({ blocks: isSet && turns.length === 1 ? [{ type: 'tool_use', id: 'a', name: 'forAll', input: { program: sets > 1 ? MENDED : GOOD, note: 'gray' } }] : isSet ? [{ type: 'tool_use', id: 'b', name: 'finish', input: { pictures: [], say: 'both', open: '' } }] : [{ type: 'tool_use', id: 'c', name: 'finish', input: { pictures: [], say: 'It cannot be done.', open: '' } }], usd: 0.1, ms: 1, isCut: false });
   };
   const ask = vi.fn(({ pictures, words }: { readonly pictures: readonly Pixels[]; readonly words: string }) => { edges.push(...pictures.flatMap(({ height, width }) => [width, height])); looks += 1; const said = back(Number(/(\d+) pairs? in all/u.exec(words)?.[1])); return said === null ? Promise.reject(new NoAnswer('no')) : Promise.resolve({ text: said, usd: 0.01, ms: 1 }); });
   const hands: OnceHands = {
@@ -71,6 +72,19 @@ describe('a wish worked out once for many photos', () => {
     const { hands } = shop({ back: (count) => `{"back": [{"n": ${count.toString()}, "why": "a rim"}]}` }), end = await go(hands), check = end.rows.filter(({ state }) => state === 'check');
     expect(check.map(({ why }) => why)).toEqual(['a rim', 'a rim']);
     expect(check.every(({ kept }) => kept !== null)).toBe(true);
+  });
+
+  it('mends the program once for many that were sent back, runs it over these alone, and goes on after a stop without writing it again', async () => {
+    let asked = 0;
+    const { counts, hands, run } = shop({ back: (count) => (count === 8 && (asked += 1) === 1 ? '{"back": [{"n": 1, "why": "a rim"}, {"n": 2, "why": "a rim"}, {"n": 3, "why": "a rim"}, {"n": 5, "why": "a rim"}]}' : '{"back": []}') }), again: string[] = [], end = await go(hands, undefined, (event) => { if (event.kind === 'again') again.push(event.name); });
+    expect(end.rows.every(({ state }) => state === 'good')).toBe(true);
+    expect(again).toHaveLength(4);
+    const over = run.mock.calls.filter(([program]) => program === MENDED).map(([, [name]]) => name!);
+    expect([...new Set(over)].sort()).toEqual([...again].sort());
+    const { writes } = counts(), runs = run.mock.calls.length;
+    asked = 0;
+    expect((await go(hands)).rows.every(({ state }) => state === 'good')).toBe(true);
+    expect([counts().writes, run.mock.calls.length]).toEqual([writes, runs]);
   });
 
   it('leaves a photo alone that the program cannot do, and does the others', async () => {
