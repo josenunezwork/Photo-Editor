@@ -4,7 +4,7 @@
  */
 import type { Doc } from './kit';
 import { colorText, fill, resize, type Box, type Picture } from './pictures';
-import { holds, isGround, marginOf, meets, placedIn, type Placed } from './room';
+import { holds, isBand, isGround, marginOf, meets, placedIn, type Placed } from './room';
 
 const wide = ({ left, right }: Box): number => right - left, high = ({ bottom, top }: Box): number => bottom - top, area = (box: Box): number => wide(box) * high(box);
 const union = (boxes: readonly Box[]): Box => ({ left: Math.min(...boxes.map(({ left }) => left)), top: Math.min(...boxes.map(({ top }) => top)), right: Math.max(...boxes.map(({ right }) => right)), bottom: Math.max(...boxes.map(({ bottom }) => bottom)) });
@@ -52,7 +52,7 @@ function carry(doc: Doc, unit: Unit, by: number, left: number, top: number): voi
 interface Way { readonly words: number; readonly product: number; readonly wordsAt: Box; readonly productAt: Box; readonly isBeside: boolean }
 
 export function laidAnew(doc: Doc, width: number, height: number, { filling, isFrame, more }: Relay): Doc {
-  const from = { width: doc.width, height: doc.height }, placed = placedIn(doc.all()), grounds = placed.filter((one) => isGround(one, from.width, from.height)), front = placed.filter((one) => !grounds.includes(one));
+  const from = { width: doc.width, height: doc.height }, placed = placedIn(doc.all()), grounds = placed.filter((one) => isGround(one, from.width, from.height) || isBand(one, from.width, from.height)), front = placed.filter((one) => !grounds.includes(one));
   const margin = marginOf(placed, from.width, from.height) / Math.min(from.width, from.height) * Math.min(width, height), usual = Math.sqrt(width * height / (from.width * from.height)), tight = Math.min(width / from.width, height / from.height);
   doc.crop({ left: 0, top: 0, right: width, bottom: height });
   for (const { box, layer } of grounds) {
@@ -126,6 +126,8 @@ function isFade({ data, height, width }: Picture): boolean {
   return differ < width * height / 49 * 1.2;
 }
 
+/** From this many groups on they are a table, a menu, a list of hours: their rows and columns mean something and stay together. */
+const A_TABLE = 7;
 /** Words on a photo that fills the canvas: each group stays at its side, as large as all of them can be without meeting. */
 function spread(doc: Doc, units: readonly Unit[], from: { width: number; height: number }, to: { width: number; height: number }, margin: number, small: number, room: Box): void {
   const placeOf = ({ box }: Unit, by: number): Box => {
@@ -134,10 +136,15 @@ function spread(doc: Doc, units: readonly Unit[], from: { width: number; height:
     const top = Math.abs(middleY - 0.5) < 0.08 ? (to.height - h) / 2 : middleY < 0.5 ? Math.max(room.top, box.top * by) : Math.min(room.bottom, to.height - (from.height - box.bottom) * by) - h;
     return { left, top, right: left + w, bottom: top + h };
   };
-  let by = small * 1.25;
-  for (; by > small * 0.4; by *= 0.96) {
+  let by = small * 1.25, isFound = false;
+  for (; units.length < A_TABLE && by > small * 0.4; by *= 0.96) {
     const all = units.map((unit) => placeOf(unit, by));
-    if (all.every((box) => box.right <= room.right + 1 && box.left >= room.left - 1 && box.bottom <= room.bottom + 1 && box.top >= room.top - 1) && all.every((box, n) => all.every((other, m) => n === m || !meets({ left: box.left - margin / 3, top: box.top - margin / 3, right: box.right + margin / 3, bottom: box.bottom + margin / 3 }, other)))) break;
+    if (all.every((box) => box.right <= room.right + 1 && box.left >= room.left - 1 && box.bottom <= room.bottom + 1 && box.top >= room.top - 1) && all.every((box, n) => all.every((other, m) => n === m || !meets({ left: box.left - margin / 3, top: box.top - margin / 3, right: box.right + margin / 3, bottom: box.bottom + margin / 3 }, other)))) { isFound = true; break; }
+  }
+  if (!isFound && units.length) {
+    const block = unitOf(units.flatMap(({ layers }) => layers)), own = Math.min(small * 1.5, wide(room) / wide(block.box), high(room) / high(block.box)), middle = (block.box.left + block.box.right) / 2 / from.width;
+    carry(doc, block, own, Math.abs(middle - 0.5) < 0.1 ? (to.width - wide(block.box) * own) / 2 : middle < 0.5 ? room.left : room.right - wide(block.box) * own, room.top + (high(room) - high(block.box) * own) / 2);
+    return;
   }
   for (const unit of units) { const { left, top } = placeOf(unit, by); carry(doc, unit, by, left, top); }
 }

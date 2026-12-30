@@ -11,7 +11,7 @@ export interface ForEyes { readonly name: string; readonly picture: Picture; /**
 export interface EyeSheets { readonly sheets: Picture[]; /** Number n is `names[n - 1]`. */ readonly names: string[]; readonly tokens: number }
 
 /** Gray, so that the edge of a white picture is seen, and a white stripe at its side. */
-const PAPER = '#a8a8a8', MARK = '#e0311f', GAP = 8, TAG = 22, FRAME = 4;
+const PAPER = '#a8a8a8', MARK = '#e0311f', GAP = 8, BETWEEN = 12, TAG = 22, FRAME = 4;
 /** One cell takes the room of an upright 3 to 4 picture; a wide one is lower for it, and up to so much longer. */
 const SHARE = 0.75, WIDER = 1.5;
 /** More than that is only blur. */
@@ -89,7 +89,7 @@ function cropsFor(picture: Picture, places: readonly Box[], room: Room): Crops {
   let best: Crops | null = null;
   for (; boxes.length; ) {
     if (boxes.length <= 3) for (const isDown of [true, false]) {
-      const between = (GAP / 2) * (boxes.length - 1), widths = boxes.map(wide), heights = boxes.map(high), sum = (all: readonly number[]): number => all.reduce((total, one) => total + one, 0), less = { ...room, ...(isDown ? { height: room.height - between } : { width: room.width - between }) };
+      const between = BETWEEN * (boxes.length - 1), widths = boxes.map(wide), heights = boxes.map(high), sum = (all: readonly number[]): number => all.reduce((total, one) => total + one, 0), less = { ...room, ...(isDown ? { height: room.height - between } : { width: room.width - between }) };
       const scale = scaleIn(less, isDown ? Math.max(...widths) : sum(widths), isDown ? sum(heights) : Math.max(...heights));
       // One piece shows how things lie to each other: more of them have to be worth it.
       if (!best || scale > best.scale * 0.85 ** (best.boxes.length - boxes.length)) best = { boxes: [...boxes].sort((a, b) => (isDown ? a.top - b.top : a.left - b.left)), isDown, scale };
@@ -104,7 +104,7 @@ function cropsFor(picture: Picture, places: readonly Box[], room: Room): Crops {
 }
 function shown(picture: Picture, { boxes, isDown, scale }: Crops): Picture {
   const ground = onGround({ ...picture, left: 0, top: 0 }), pieces = boxes.map((box) => { const part = cut(ground, box); return resize(part, { width: Math.max(1, Math.round(part.width * scale)), height: Math.max(1, Math.round(part.height * scale)), fit: 'stretch' }); });
-  return pieces.length === 1 ? pieces[0]! : row(pieces, { down: isDown, gap: GAP / 2, align: 'start', color: PAPER });
+  return pieces.length === 1 ? pieces[0]! : row(pieces, { down: isDown, gap: BETWEEN, align: 'start', color: PAPER });
 }
 
 /** Cells in rows, each row as high as its highest; beside the first one, the pattern, there may be several rows. */

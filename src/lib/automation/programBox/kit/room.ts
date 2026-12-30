@@ -13,8 +13,12 @@ const boxOf = ({ bottom, left, right, top }: Layer): Box => ({ left, top, right,
 /** Every layer that shows something, top first, without groups. */
 export const placedIn = (all: readonly Layer[]): Placed[] => all.filter((layer) => !layer.inside && layer.shown && layer.width > 0 && layer.kind !== 'adjustment').map((layer) => ({ layer, box: boxOf(layer) }));
 
-/** What fills the canvas, or nearly. */
-export const isGround = ({ box }: Placed, width: number, height: number): boolean => (wide(box) >= width * 0.95 && high(box) >= height * 0.95) || (wide(box) >= width * 0.98 && high(box) >= height * 0.2);
+/** What fills the canvas, or nearly. A photo over its upper half is a neighbor like any other: words must not run onto it. */
+export const isGround = ({ box }: Placed, width: number, height: number): boolean => wide(box) >= width * 0.95 && high(box) >= height * 0.95;
+/** From one side of the canvas to the other: in another format it does so again. */
+export const isBand = (one: Placed, width: number, height: number): boolean => !isGround(one, width, height) && wide(one.box) >= width * 0.98 && high(one.box) >= height * 0.2;
+/** How restless a photo is under some words; 0 is even. */
+export const roughUnder = (photo: Placed, { bottom, left, right, top }: Box): number => calmOf(photo, photo.layer.picture()).at({ left: left - photo.box.left, right: right - photo.box.left, top: top - photo.box.top, bottom: bottom - photo.box.top }).rough;
 
 const calms = new WeakMap<object, Calm>();
 /** The calm of a photo is reckoned once, however many words lie on it. */
