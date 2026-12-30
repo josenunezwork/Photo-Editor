@@ -12,7 +12,7 @@ export const SORT_PAGE = `You look at the photos of a small shop, many on one sh
 - "amid": one thing that the shop sells, whole in the photo and with nothing in front of it, but among other things that are not sold (flowers, a towel, cups, fruit) or with a headline over the photo. Nobody holds it
 - "part": the edge of the photo clearly cuts through the product itself, or only its material is seen close up. When only a table, a stand or a cloth under it is cut, or the product just reaches the edge, it is a product
 - "person": somebody wears it, holds it or stands beside it, or a hand is in it
-- "scene": several things of which one cannot tell which is sold, a room, food on a set table, or something else stands in front of the product
+- "scene": you could not say what is sold there: a room, a landscape, an animal, a set table; or something else stands in front of the product. A box with its bottles, a cup in a café or a candle on a table is none: one can say what is sold
 - "print": a poster, a page or a screen with text, a logo, a label, a photo with large lettering laid over it. A real book, magazine, box, card, record or bag with print on it is a product
 "what": the product in two to six words, as you would tell somebody which thing to cut out ("the brown leather bag with its strap").
 "lies": true when it lies flat and is seen from above, or hangs; false when it stands.
