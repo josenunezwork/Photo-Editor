@@ -14,7 +14,7 @@ const shownOf = (value: number): number => (value < FAINT ? FAINTLY[Math.round(M
 const lumaOf = (r: number, g: number, b: number): number => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
 /** Of `by` 1 the deep tones get so many times the light. */
-const MOST = 5;
+const MOST = 8;
 /** Below this, in linear light, is noise in the black, which is not lifted as much. */
 const BLACK = 0.0012;
 /** A photo in good light has its middle here, 0 to 1 as it is shown; by itself it is not made more than so much lighter. */
