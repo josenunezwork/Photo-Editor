@@ -210,7 +210,7 @@ describe('shared assignment model spend', () => {
   }
  });
 
- async function photoThenSibling(provider: 'agy-cli' | 'claude-cli', end: 'not-installed' | 'refused-before-prompt' | 'no-process' | 'refused-after-prompt' | 'timed-out' | 'no-usage') {
+ async function photoThenSibling(provider: 'agy-cli' | 'claude-cli', end: 'not-installed' | 'refused-before-prompt' | 'no-process' | 'refused-after-prompt' | 'timed-out' | 'no-usage' | 'unknown-answer' | 'unknown-answer-with-usage') {
   const executable = { path: '/fixture/cli', requestedPath: '/fixture/cli', identity: 'fixture' };
   const receipt = { pid: 7, exitCode: null, seconds: 1, stdoutBytes: 0, stderrBytes: 0, signalFailures: 0, groupAbsent: true, workspaceRemoved: true, retainedWorkspace: null, permissionDenials: 0 } as const;
   const failure = end === 'no-process' ? 'spawn-error' as const : end === 'timed-out' ? 'deadline' as const : 'protocol-error' as const;
@@ -226,9 +226,18 @@ describe('shared assignment model spend', () => {
   vi.mocked(createAgyAcpWarmRunner).mockReturnValue({ runTurn: async () => result, close: async () => undefined });
   vi.mocked(runClaudeCliProcess).mockResolvedValue({ stdout: new Uint8Array(), receipt: { ...receipt, pid: end === 'no-process' ? null : 7, failure: failure === 'protocol-error' ? 'stdin-error' : failure } });
   const routing = provider === 'agy-cli' ? createAgyCliRoutingPolicy() : createClaudeCliRoutingPolicy();
+  const unknownAnswer = end === 'unknown-answer' || end === 'unknown-answer-with-usage';
+  if (unknownAnswer) {
+   const answer = end === 'unknown-answer' ? 'Here is your answer'
+    : JSON.stringify({ type: 'result', subtype: 'success', modelUsage: { [routing.routine.model]: { inputTokens: 10, outputTokens: 5 } } });
+   vi.mocked(runClaudeCliProcess).mockResolvedValue({ stdout: Buffer.from(answer), receipt: { ...receipt, exitCode: 0, failure: null } });
+  }
+  vi.mocked(runClaudeCliProcess).mockClear();
   const cli = provider === 'agy-cli'
    ? createAgyCliGeneralImageProviderBackend({ executablePath: '/fixture/cli', workerId: 'fixture' })
-   : createClaudeCliGeneralImageProviderBackend({ executablePath: '/fixture/cli', workerId: 'fixture' });
+   : createClaudeCliGeneralImageProviderBackend(unknownAnswer
+    ? { executablePath: process.execPath, workerId: 'fixture', signature: { signedByAnthropic: async () => true, versionLine: async () => '9.0.0 (Claude Code)' } }
+    : { executablePath: '/fixture/cli', workerId: 'fixture', signature: null });
   const cap = routing.routine.maxCostMicrosPerCall;
   const { call, service: worker } = await fixture(routing, async (request, signal, deadline) => {
    if (request.taskId === 'first') return cli.propose(request, signal, deadline);
@@ -241,6 +250,7 @@ describe('shared assignment model spend', () => {
   expect(first.status).toBe(422);
   await first.json();
   const second = await call({ ...shared, taskId: 'second' });
+  expect(runClaudeCliProcess).toHaveBeenCalledTimes(provider === 'claude-cli' && end !== 'not-installed' ? 1 : 0);
   return { status: second.status, body: await second.json(), spend: worker.spendLedgerSnapshot!('photos') };
  }
 
@@ -257,11 +267,18 @@ describe('shared assignment model spend', () => {
 
  it.each([
   ['agy-cli', 'timed-out'], ['agy-cli', 'refused-after-prompt'], ['claude-cli', 'timed-out'], ['claude-cli', 'no-usage'],
+  ['claude-cli', 'unknown-answer'],
  ] as const)('%s: a call that may have been sent (%s) stays uncertain, and the next photo is told that and not that the money ran out', async (provider, end) => {
   const { status, body, spend } = await photoThenSibling(provider, end);
   expect(status).toBe(409);
   expect(body).toEqual({ code: 'model-allowance-unconfirmed' });
   expect(spend).toMatchObject({ blocked: true, unconfirmedMicros: 1000, remainingMicros: 3000 });
+ });
+
+ it('books an answer in an unknown form at the usage it reports, never as unsent', async () => {
+  const { status, spend } = await photoThenSibling('claude-cli', 'unknown-answer-with-usage');
+  expect(status).toBe(200);
+  expect(spend.calls).toContainEqual(expect.objectContaining({ taskId: 'first', status: 'settled', costStatus: 'reported' }));
  });
 
  it.each(['cleared', 'settled late'] as const)('still names the unclear answer, not the money, once the charge that stopped the allowance is %s', async end => {
