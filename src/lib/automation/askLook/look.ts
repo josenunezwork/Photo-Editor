@@ -58,6 +58,8 @@ export interface Finished {
   readonly known: string;
   /** It is a given photo that was turned or mirrored (turned.ts), in words. */
   readonly turned?: string;
+  /** It is a crop: the shares of its photo that are gone at each side. */
+  readonly lost?: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number };
   /** Where things and words were laid on it. */
   readonly laid?: readonly Box[];
 }

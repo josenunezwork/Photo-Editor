@@ -3,7 +3,8 @@ import { expect, it } from 'vitest';
 import type { Pixels } from '@/lib/automation/askChain/types';
 import type { Doubt } from '@/lib/automation/askLook/look';
 
-import { endInWords, isEmptied, withoutHeld, type Judged } from './neverOut';
+import { isEmptied } from './emptied';
+import { endInWords, withoutHeld, type Judged } from './neverOut';
 import { newMemory, type Step } from './passes';
 
 const plain = (paint: (x: number) => readonly number[]): Pixels => { const data = new Uint8ClampedArray(100 * 100 * 4); for (let p = 0; p < 10000; p += 1) data.set([...paint(p % 100), 255], p * 4); return { width: 100, height: 100, data }; };

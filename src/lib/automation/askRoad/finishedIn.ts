@@ -7,6 +7,7 @@ import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import { CAREFUL, signsOf } from '@/lib/automation/programBox/seenWords';
 import { dimensionText } from '@/lib/shell/copyFormat';
 
+import { cropSaid, lostIn, type Lost } from './cropTold';
 import { lightMoved } from './lightMoved';
 import { shadowThere } from './shadowThere';
 
@@ -54,7 +55,7 @@ export const standingIn = (printed: string, name: string): string[] => signsOf(p
 
 type Shown = Extract<ProgramBoxOutcome['results'][number], { kind: 'picture' }>;
 /** What a finished picture is held against, for the eyes. `before`: which of the given photos it comes from. */
-export interface Compared { readonly before: number | null; readonly given: Pixels | null; readonly known: string; readonly turned?: string }
+export interface Compared { readonly before: number | null; readonly given: Pixels | null; readonly known: string; readonly turned?: string; /** What of its photo a crop does not show. */ readonly lost?: Lost }
 /** The arithmetic of it: seconds on large photos, so the app has it done away from the window (overLook.ts). */
 export function compared(pictures: readonly Pick<Shown, 'bytes' | 'height' | 'laid' | 'name' | 'width'>[], given: readonly Pixels[], lists: string): Compared[] {
   const sheet = given.length ? sheetOf(given.slice(0, ON_SHEET).map((one) => smaller({ ...one, left: 0, top: 0 }, EDGE)), EDGE) : null;
@@ -62,8 +63,8 @@ export function compared(pictures: readonly Pick<Shown, 'bytes' | 'height' | 'la
     const now: Pixels = { width, height, data: new Uint8ClampedArray(bytes.buffer as ArrayBuffer, bytes.byteOffset, bytes.byteLength) }, [best] = given.map((was) => ({ was, share: leftOf(was, now) })).sort((a, b) => b.share - a.share);
     // The only photo in its own size, and nothing laid on it: it is that photo, however much its light has moved.
     const isIt = best !== undefined && given.length === 1 && best.was.width === width && best.was.height === height && !laid?.length, turn = laid?.length ? undefined : given.flatMap((was) => { const words = turnedFrom(was, now); return words ? [{ was, words }] : []; })[0], before = turn?.was ?? (best && (isIt || best.share >= LEAST_LEFT) ? best.was : null);
-    const drift = before && !turn ? lightSaid(name, before, now) : '';
-    return { before: before && given.indexOf(before), given: before && given.length === 1 ? null : sheet, known: [lists && `Their lists:\n${lists}`, drift, shadowSaid(name, turn ? null : before, now)].filter(Boolean).join('\n\n'), ...(turn ? { turned: turn.words } : {}) };
+    const drift = before && !turn ? lightSaid(name, before, now) : '', lost = before ? null : given.reduce<Lost | null>((found, was) => found ?? lostIn(was, now), null);
+    return { before: before && given.indexOf(before), given: before && given.length === 1 ? null : sheet, known: [lists && `Their lists:\n${lists}`, drift, cropSaid(name, lost), shadowSaid(name, turn ? null : before, now)].filter(Boolean).join('\n\n'), ...(turn ? { turned: turn.words } : {}), ...(lost ? { lost } : {}) };
   });
 }
 export type Compare = (...all: Parameters<typeof compared>) => Promise<Compared[]>;
