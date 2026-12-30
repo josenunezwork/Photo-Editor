@@ -156,16 +156,20 @@ function levelled(of: Picture, middle: Corner, length: number, tall: number, tur
   return { form: { ...form, wide: half * 2 }, picture: form.picture, box: boxOf((half - length / 2) * scale, (high - tall / 2) * scale, (half + length / 2) * scale, (high + tall / 2) * scale) };
 }
 
-function rewordLevel(of: Picture, { beside, letters: pieces, line: { bottom: b, left: l, right: r, top: t } }: Found, old: string, text: string, how: RewordOptions, letters: Letters, warn: (words: string) => void): Picture {
+function rewordLevel(of: Picture, { beside, letters: pieces, line: { bottom: b, left: l, right: r, top: t }, off }: Found, old: string, text: string, how: RewordOptions, letters: Letters, warn: (words: string) => void, mayBeGrown = true): Picture {
   const { height: H, width: W } = of, high = b - t;
   // What only goes need not be a type: all that stands in the box goes, a script too.
   if (!pieces && text.trim()) throw new Error(`${CALL}: “${old}” is not found near that place. Look again and give the words exactly as printed, large and small letters too, and 4 corners close around that one line.${/\s/u.test(old) ? ' Or they stand on two lines: then one call for each line, with only the words of that line.' : ''} Hand lettering, script and very small print cannot be set by a type: then did: 'ask'.`);
   if (high < 6) throw new Error(`${CALL}: these letters are too small in this photo to be set anew.`);
 
-  const longer = Math.max(0, (r - l) * (text.length / Math.max(1, old.length) - 1)), x0 = Math.max(0, Math.round(l - high * 0.4 - longer)), y0 = Math.max(0, Math.round(t - high * 0.5)), w = Math.min(W, Math.round(r + high * 0.4 + longer)) - x0, h = Math.min(H, Math.round(b + high * 0.5)) - y0;
-  const { ground, offOf, usual, value } = groundIn(of, { left: x0, top: y0, right: x0 + w, bottom: y0 + h }, (x, y) => x > l - high * 0.4 && x < r + high * 0.4 && y > t - high * 0.2 && y < b + high * 0.2);
+  // Fewer pieces than letters: the first or last ones may have grown together with something beside them.
+  const isShort = mayBeGrown && pieces !== null && pieces.filter((one) => one.bottom - one.top > high * 0.4).length < [...old].filter((one) => one.trim()).length, longer = Math.max(isShort ? high * 1.6 : 0, (r - l) * (text.length / Math.max(1, old.length) - 1)), x0 = Math.max(0, Math.round(l - high * 0.4 - longer)), y0 = Math.max(0, Math.round(t - high * 0.5)), w = Math.min(W, Math.round(r + high * 0.4 + longer)) - x0, h = Math.min(H, Math.round(b + high * 0.5)) - y0;
+  let isGrown = false;
+  const { ground: measured, offOf, usual, value } = groundIn(of, { left: x0, top: y0, right: x0 + w, bottom: y0 + h }, (x, y) => x > l - high * 0.4 && x < r + high * 0.4 && y > t - high * 0.2 && y < b + high * 0.2);
   if (usual > UNEVEN) throw new Error(`${CALL}: the ground under this lettering is a picture or a pattern, not one even color, so it cannot be put back. Say so with did: 'ask', or take the lettering off with imagine first.`);
 
+  // Beside a letter that touches something else the ground is not to be seen: it goes on as it was at the last free one.
+  const free = (p: number): number => { const x = p % w; return isGrown ? p - x + Math.round(held(x, l - x0, r - x0 - 1)) : p; }, ground = (p: number, c: number): number => measured(free(p), c);
   const offs = Float32Array.from({ length: w * h }, (_, p) => offOf(p)), least = strong(offs.filter((_, p) => { const x = p % w + x0, y = Math.floor(p / w) + y0; return x >= l && x < r && y >= t && y < b; }), Math.max(OFF, usual * GRAINS), FAINT), isOff = Uint8Array.from(offs, (off) => (off > least ? 1 : 0));
   const { map, sizes } = patches(isOff, w, h, true), inside = new Int32Array(sizes.length), room = high * 0.12;
   for (let p = 0; p < map.length; p += 1) if (map[p]) { const x = p % w + x0, y = Math.floor(p / w) + y0; if (x >= l - room && x < r + room && y >= t - room && y < b + room) inside[map[p]!]! += 1; }
@@ -173,6 +177,12 @@ function rewordLevel(of: Picture, { beside, letters: pieces, line: { bottom: b, 
   const crosses = new Uint8Array(sizes.length), whole = new Int32Array(sizes.length);
   for (let p = 0; p < map.length; p += 1) if (map[p]) { const x = p % w + x0, y = Math.floor(p / w) + y0; if (x >= l - room && x < r + room && y >= t + high * 0.35 && y < b - high * 0.35) crosses[map[p]!] = 1; if (x >= l && x < r && y >= t && y < b) whole[map[p]!]! += 1; }
   const isInk = Uint8Array.from(map, (one) => (one && sizes[one]! >= Math.max(3, high * high * 0.002) && (!pieces ? inside[one]! > sizes[one]! * 0.45 : crosses[one] ? inside[one]! > sizes[one]! * 0.7 : whole[one]! > sizes[one]! * 0.97) ? 1 : 0));
+  if (isShort) {
+    const more = grownOn({ isInk, isOff, map, sizes, w, h }, { left: l - x0, right: r - x0, top: t - y0, bottom: b - y0 }, value, ground);
+    if (!more.length) return rewordLevel(of, { beside, letters: pieces, line: { bottom: b, left: l, right: r, top: t }, off }, old, text, how, letters, warn, false);
+    isGrown = true;
+    for (const p of more) isInk[p] = 1;
+  }
   let il = w, ir = 0, it = h, ib = 0;
   // Specks do not say how tall the letters are.
   for (let p = 0; p < isInk.length; p += 1) if (isInk[p] && sizes[map[p]!]! > high * high * 0.006) { const x = p % w, y = Math.floor(p / w); il = Math.min(il, x); ir = Math.max(ir, x + 1); it = Math.min(it, y); ib = Math.max(ib, y + 1); }
@@ -187,7 +197,7 @@ function rewordLevel(of: Picture, { beside, letters: pieces, line: { bottom: b, 
   const out = { ...of, data: of.data.slice() }, wideBy = Math.max(2, Math.round((ib - it) * 0.07)), goes = new Uint8Array(w * h);
   for (let p = 0; p < isInk.length; p += 1) if (isInk[p]) { const x = p % w, y = Math.floor(p / w); for (let dy = -wideBy; dy <= wideBy; dy += 1) for (let dx = -wideBy; dx <= wideBy; dx += 1) if (x + dx >= 0 && y + dy >= 0 && x + dx < w && y + dy < h && !(isOff[p + dy * w + dx] && !isInk[p + dy * w + dx])) goes[p + dy * w + dx] = 1; }
   const steps = [0.2, 0.35, 0.5, 0.7, 1, 1.4, 2, 3].flatMap((one) => [[0, -one], [0, one], [-one, 0], [one, 0]]).map(([dx, dy]) => [Math.round(dx! * high), Math.round(dy! * high)] as const);
-  const now = new Float32Array(w * h * 3), rest = leftIn(w, h, Math.max(2, Math.round(high * 0.1)), (p) => !goes[p] && !isOff[p], (p, c) => value(p, c) - ground(p, c)), under = (p: number, c: number): number => ground(p, c) + rest(p, c);
+  const now = new Float32Array(w * h * 3), rest = leftIn(w, h, Math.max(2, Math.round(high * 0.1)), (p) => !goes[p] && !isOff[p], (p, c) => value(p, c) - ground(p, c)), under = (p: number, c: number): number => ground(p, c) + rest(free(p), c);
   for (let p = 0; p < goes.length; p += 1) {
     const x = p % w, y = Math.floor(p / w), from = goes[p] ? steps.map(([dx, dy]) => (x + dx >= 0 && y + dy >= 0 && x + dx < w && y + dy < h ? p + dy * w + dx : -1)).find((one) => one >= 0 && !goes[one] && !isOff[one]) : undefined;
     for (let c = 0; c < 3; c += 1) now[p * 3 + c] = goes[p] ? under(p, c) + (from === undefined ? 0 : held(value(from, c) - under(from, c), -usual * 3 - 3, usual * 3 + 3)) : value(p, c);
@@ -258,6 +268,24 @@ function rewordLevel(of: Picture, { beside, letters: pieces, line: { bottom: b, 
       out.data[to + c] = laid[p]! < 0.004 ? Math.round(held(now[p * 3 + c]!, 0, 255)) : encodeLinear(held(bare + (print * (1 + (grain - 1) * 0.6) - bare) * laid[p]!, 0, 1));
     }
   }
+  return out;
+}
+
+/** The pixels of letters at either end of a line that touch something else, as hair or an edge, and so were taken for a part of it: as tall as the line, in its ink, and close by. */
+function grownOn({ h, isInk, isOff, map, sizes, w }: { readonly isInk: Uint8Array; readonly isOff: Uint8Array; readonly map: ArrayLike<number>; readonly sizes: ArrayLike<number>; readonly w: number; readonly h: number }, line: Box, value: (p: number, c: number) => number, ground: (p: number, c: number) => number): number[] {
+  const all = Array.from(isInk.keys()).filter((p) => isInk[p]);
+  if (!all.length) return [];
+  const high = line.bottom - line.top, ink = [0, 1, 2].map((c) => median(all.map((p) => value(p, c)))), far = Math.max(...ink.map((one, c) => Math.abs(one - median(all.map((p) => ground(p, c)))))), isLike = (p: number): boolean => ink.every((one, c) => Math.abs(value(p, c) - one) < far * 0.35);
+  const own = patches(Uint8Array.from(isOff, (off, p) => (off && !isInk[p] && isLike(p) ? 1 : 0)), w, h, true), boxes = Array.from(own.sizes, () => ({ left: w, top: h, right: 0, bottom: 0, of: 0 })), out: number[] = [];
+  for (let p = 0; p < own.map.length; p += 1) if (own.map[p]) { const box = boxes[own.map[p]!]!, x = p % w, y = (p - x) / w; box.left = Math.min(box.left, x); box.right = Math.max(box.right, x + 1); box.top = Math.min(box.top, y); box.bottom = Math.max(box.bottom, y + 1); box.of = map[p]!; }
+  let { left, right } = line;
+  // The nearest first, so that a second one may follow it.
+  const isLetter = boxes.map((box, n) => ({ box, n })).filter(({ box, n }) => n && box.bottom - box.top > high * 0.65 && box.bottom - box.top < high * 1.2 && box.right - box.left < high * 1.5 && Math.min(box.bottom, line.bottom) - Math.max(box.top, line.top) > (box.bottom - box.top) * 0.85 && sizes[box.of]! > own.sizes[n]! * 1.3)
+    .sort((one, other) => Math.max(left - one.box.right, one.box.left - right) - Math.max(left - other.box.right, other.box.left - right)).filter(({ box }) => { if (Math.max(left - box.right, box.left - right) > high * 0.3) return false; left = Math.min(left, box.left); right = Math.max(right, box.right); return true; }).map(({ n }) => n);
+  if (!isLetter.length) return [];
+  // Its soft rim, half letter and half what it touches, goes with it.
+  const rim = Math.max(2, Math.round(high * 0.06)), isTaken = new Uint8Array(w * h);
+  for (let p = 0; p < own.map.length; p += 1) if (isLetter.includes(own.map[p]!)) for (let dy = -rim; dy <= rim; dy += 1) for (let dx = -rim; dx <= rim; dx += 1) { const x = p % w + dx, y = Math.floor(p / w) + dy, q = y * w + x; if (x >= 0 && y >= 0 && x < w && y < h && isOff[q] && !isInk[q] && !isTaken[q]) { isTaken[q] = 1; out.push(q); } }
   return out;
 }
 

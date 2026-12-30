@@ -64,6 +64,13 @@ describe('reword', () => {
     for (const [x, y] of [[185, 132], [215, 162]] as const) expect(Math.abs(made.data[(y * 420 + x) * 4]! - 230)).toBeLessThan(14);
   });
 
+  it('takes the first letter along where it touches something dark beside it', () => {
+    const isHair = (x: number, y: number): boolean => x < 155 && y > 90 && y < 210, photo = change(photoOf([]), (r, g, b, a, x, y) => (isInkAt('BOLD', (x - 155) / CELL, (y - 130) / CELL) ? [250, 248, 246, a] : isHair(x, y) ? [30, 24, 22, a] : [r * 0.9, g * 0.45, b * 0.25, a])), made = reword(photo, PLACE, 'BOLD', 'TEA', {}, letters, none);
+    // Where the B stood is ground again, and the dark thing is as it was.
+    for (const [x, y] of [[161, 134], [161, 160], [166, 148]] as const) expect(made.data[(y * 420 + x) * 4 + 2]).toBeLessThan(80);
+    expect(isSame(photo, made, (x, y) => x < 150 || y < 110 || y > 185)).toBe(true);
+  });
+
   it('takes off what it cannot recognize, but says so', () => {
     const said: string[] = [], made = reword(photoOf(LINES), PLACE, 'HASTE', '', {}, letters, (words) => { said.push(words); });
     expect(darkIn(made, 155, 128, 272, 167)).toBe(0);
