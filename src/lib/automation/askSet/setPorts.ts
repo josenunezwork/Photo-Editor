@@ -49,7 +49,7 @@ export interface SetHands {
 }
 
 /** So many questions in a row without an answer: then it is not the question. */
-const MOST_SILENT = 3;
+const MOST_SILENT = 5;
 const ALONE = 640, /** Small copies held at once: about a hundred megabytes. */ MOST_COPIES = 100, AGAIN = 'This is a second look: go over every part of it.', stillThere = (fault: string): string => ` An earlier cut had this fault: “${fault}” Answer "no" where it is still there, whatever the thing is called.`;
 /** How often the same run is tried again when the box, not the program, gave up: on a busy Mac it stops after some silence. */
 const BOX_AGAIN = 2;
@@ -92,12 +92,12 @@ export function setPorts(hands: SetHands): SetPorts {
       if (isAgain) throw new CutBroke({ cause });
     }
   };
-  let silent = 0;
+  let silent = 0, /** Something ended the set: no question gets a second try. */ isOver = false;
   const ask = (one: SetAsk, signal: AbortSignal): Promise<string> => timed('asking', async () => {
     for (let isAgain = false; ; isAgain = true) try { const said = await hands.ask(one, signal); silent = 0; return said; } catch (error) {
       signal.throwIfAborted();
-      if (!(error instanceof Unanswered)) throw error;
-      if (!isAgain) continue;
+      if (!(error instanceof Unanswered)) { isOver = true; throw error; }
+      if (!isAgain && !isOver) continue;
       silent += 1;
       throw silent > MOST_SILENT ? new Error(error.message, { cause: error }) : error;
     }
@@ -117,7 +117,8 @@ export function setPorts(hands: SetHands): SetPorts {
     // Two photos of the same bytes are one cut under two names.
     if (before) return { ...before, facts: { ...before.facts, name } };
     const under = pending.get(id);
-    if (under) return under.then((one) => ({ ...one, facts: { ...one.facts, name } }));
+    // The other one is gone, and this one may be there.
+    if (under) return under.then((one) => ({ ...one, facts: { ...one.facts, name } }), (error: unknown) => { if (error instanceof PhotoGone && error.photo !== name) return kept(name, how, signal); throw error; });
     const ask = { name, print, how }, photo = (): Promise<Pixels> => load(name), key = `${MADE_BY.toString()} ${id}`, making = (async (): Promise<KeptCut> => {
       const made = await hands.keptCuts?.get(key) ?? await cutting(ask, photo, signal);
       cuts.set(id, made);

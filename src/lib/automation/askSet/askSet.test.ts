@@ -135,6 +135,24 @@ describe('one sentence for a whole set', () => {
       expect(rows.every(({ kept, state }) => kept !== null && state !== 'alone')).toBe(true); expect(say.includes('may cost')).toBe(!isAll);
     }
   });
+  it('leaves a photo alone that is gone while the last sheet is made', async () => {
+    const { ports } = desk(), small: SetPorts['small'] = async (one, edge) => { await new Promise((done) => { setTimeout(done, 3); }); if ('name' in one && one.name === '2.jpg') throw new PhotoGone('2.jpg'); return ports.small(one, edge); };
+    expect((await runSet({ ...job, files: files.slice(0, 3) }, 'page', { ...ports, small }, on())).rows.map(({ state }) => state)).toEqual(['good', 'alone', 'good']);
+  });
+  it('keeps the fault that was named for the first cut when a second one is taken back', async () => {
+    const { ports } = desk({ ask: ({ for: what, words }) => (what === 'own' ? '{"turn": 3}' : what === 'look' && words.includes('1 row') && isEven ? '[{"n":1,"ok":false,"see":"it is torn","bad":2}]' : undefined) });
+    let isEven = false;
+    const know: SetPorts['know'] = async (name, own, signal) => ({ ...await ports.know(name, own, signal), ...(own.even ? { doubt: PLAIN_DOUBT } : {}) }), look: SetPorts['look'] = (all) => Promise.resolve(all.map(({ name, own }) => ({ wrong: name === '1.jpg' && !own?.even ? 'the handle is missing' : null, isMended: false })));
+    const { rows } = await runSet({ ...job, files: files.slice(0, 3) }, 'page', { ...ports, know, look, run: (program, name, how, signal) => { isEven = Boolean(how.own?.even); return ports.run(program, name, how, signal); } }, on());
+    expect(rows[0]).toMatchObject({ state: 'check' });
+  });
+  it('keeps a fault that was named, and a picture that was made, when the next question gets no answer', async () => {
+    const none = (): never => { throw new Unanswered('late'); }, bad = '[{"n":1,"ok":false,"see":"the lid is gone","bad":3},{"n":2,"ok":true},{"n":3,"ok":true}]', few = { ...job, files: files.slice(0, 3) };
+    const named = desk({ ask: ({ for: what, words }) => (what === 'own' || (what === 'look' && words.includes('1 row')) ? none() : what === 'look' ? bad : undefined) }).ports;
+    expect((await runSet(few, 'page', { ...named, ask: async (...all) => named.ask(...all) }, on())).rows[0]).toMatchObject({ state: 'check', why: 'the lid is gone', kept: '1.jpg.jpg' });
+    const { ports } = desk({ ask: ({ for: what, words }) => (what === 'own' ? none() : what === 'look' && words.includes('1 row') ? '[{"n":1,"ok":false,"see":"its rim is ragged","bad":2}]' : undefined) }), know: SetPorts['know'] = async (name, own, signal) => ({ ...await ports.know(name, own, signal), ...(name !== '1.jpg' ? {} : own.even ? { doubt: PLAIN_DOUBT } : { not: 'unsure' as const, product: null }) });
+    expect((await runSet({ ...few, files }, 'page', { ...ports, know, ask: async (...all) => ports.ask(...all) }, on())).rows[0]).toMatchObject({ state: 'check', kept: '1.jpg.own.jpg' });
+  });
   it('asks nothing more for a set once one question has failed', async () => {
     let asks = 0;
     const many = Array.from({ length: 120 }, (_, n) => `${n.toString()}.jpg`), { ports } = desk(), ask: SetPorts['ask'] = async (...all) => { asks += 1; if (asks === 1) throw new Error('It took too long.'); await new Promise((done) => { setTimeout(done, 1); }); return ports.ask(...all); };

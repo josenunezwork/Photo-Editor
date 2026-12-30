@@ -74,8 +74,8 @@ it('asks a question that got no answer once more, and ends when nothing is answe
   let asks = 0;
   expect(await says(() => ((asks += 1) === 1 ? Promise.reject(none) : Promise.resolve('fine'))).ask(one, signal)).toBe('fine');
   const silent = says(() => Promise.reject(none)), said: unknown[] = [];
-  for (let n = 0; n < 4; n += 1) said.push(await silent.ask(one, signal).catch((error: unknown) => error instanceof Unanswered));
-  expect(said).toEqual([true, true, true, false]);
+  for (let n = 0; n < 6; n += 1) said.push(await silent.ask(one, signal).catch((error: unknown) => error instanceof Unanswered));
+  expect(said).toEqual([true, true, true, true, true, false]);
   asks = 0;
   await expect(says(() => { asks += 1; return Promise.reject(new Error('The Claude plan is used up for now.')); }).ask(one, signal)).rejects.toThrow('used up'); expect(asks).toBe(1);
 });

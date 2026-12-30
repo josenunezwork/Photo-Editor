@@ -102,7 +102,7 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
   /** One thing among others gets its box before anything else: its size counts for the size of all. */
   const boxAmid = async (name: string): Promise<void> => {
     const said = await asking(() => askOwn(name, 'other things are around it'));
-    if (!said || !('own' in said) || !said.own.box) { leave.set(name, said && 'leave' in said ? said.leave : whyNot('look')); return; }
+    if (!said || !('own' in said) || !said.own.box) { leave.set(name, said && 'leave' in said ? said.leave : NOBODY_LOOKED); return; }
     // What the device found by itself is that very thing: then its cut is the better one, as it saw all around it.
     if (isFoundAt(known.get(name)!, said.own.box)) return;
     const own: Own = { box: said.own.box, near: true }, now = await orAllEnd(() => ports.know(name, own, signal));
@@ -140,6 +140,7 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
         if (seenCuts === 'none') { for (const name of few) unseen.add(name); return; }
         for (const [n, name] of few.entries()) {
           const { isMended, wrong } = seenCuts[n]!;
+          unseen.delete(name);
           flaws.set(name, wrong ?? (isMostLost(name) ? MOST_LOST_WORDS : null));
           if (isMended) { const { doubt, ...rest } = known.get(name)!; known.set(name, { ...rest, ...(doubt === BY_GROUND ? { doubt } : {}), isMended }); }
         }
@@ -195,6 +196,8 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
   /** Seen as a product, though the device could not cut it out whole: a box may help. */
   const toMend = new Map<string, string>();
   for (const name of readable) {
+    // Gone while the sheets were made: nobody has sorted it.
+    if (lost.has(name)) continue;
     const { not, sides } = known.get(name)!, { is } = sorted.get(name)!;
     if (is !== 'product' && is !== 'amid') leave.set(name, NOT_A_PRODUCT[is]);
     else if (not === 'fills') leave.set(name, whyNot('fills'));
@@ -208,17 +211,21 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
     const now = await orAllEnd(() => ports.know(name, said.own, signal));
     if (isUncut(now.not)) return;
     owns.set(name, said.own); known.set(name, now); toMend.delete(name);
+    // Should it still be wrong, its next question is about what came of this one.
+    early.delete(name);
   }));
   goesOn();
   void lookAtCuts(helped.filter((name) => !toMend.has(name)), true).catch(() => undefined);
   const ready = readable.filter((name) => !leave.has(name) && !toMend.has(name));
   tell({ kind: 'sorted', fit: ready.length + toMend.size, alone: leave.size });
+  // Those with a box of their own are looked at now, beside the writing of the program.
+  void lookAtCuts(ready.filter((name) => sorted.get(name)!.is === 'amid')).catch(() => undefined);
   /** The ones that differ most of those that are there. */
   let three: readonly string[] = [], pictures: readonly Pixels[] = [];
   const choose = async (): Promise<void> => {
     for (;;) {
       const before = lost.size, here = ready.filter((name) => !lost.has(name));
-      if (here.length === 0) throw new SetError('none-fit', `None of ${countNoun(files.length, 'photo')} shows a product that can be cut out whole.`);
+      if (here.length === 0) throw new SetError('none-fit', files.every((name) => lost.has(name) || known.get(name)!.not === 'unread') ? `None of ${countNoun(files.length, 'photo')} could be read.` : `None of ${countNoun(files.length, 'photo')} shows a product that can be cut out whole.`);
       const { got, there } = await withEach(threeThatDiffer(here.map((name) => ({ ...known.get(name)!, not: null }))), (name) => ports.small({ name }, OWN_EDGE));
       three = there; pictures = got;
       if (lost.size === before) return;
@@ -236,9 +243,6 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
     if (one.made || !(one.isProgram || one.isMac)) await ports.record.put(key, one);
     return one;
   };
-
-  // Those with a box of their own are looked at now, beside the writing of the program.
-  void lookAtCuts(ready.filter((name) => sorted.get(name)!.is === 'amid')).catch(() => undefined);
 
   const about = (): string => setAbout(words, files.map((name) => ({ ...known.get(name)!, not: ready.includes(name) ? null : 'look' as const })), ready.filter((name) => sorted.get(name)!.lies).length, three, lists);
   let program = '', wrong = 'You gave no whole ```js block.', earlier = '';
@@ -285,8 +289,10 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
     // Nobody calls it right on one word against another: a small fault goes when a second look that is told of it sees none either, and a photo that cannot be used is not made good by looks.
     if (some.length > 1) await Promise.all(some.filter((name) => !lost.has(name) && !out.get(name)!.ok && flaws.get(name) === null).map(async (name) => {
       const { bad, see } = out.get(name)!;
-      await asking(() => look([name], out, from));
-      if (out.get(name)!.ok && bad < 3 && see !== NOBODY_LOOKED) await asking(() => look([name], out, from, see));
+      // Without an answer the fault that was named stays; it may be the neighbor's, so the picture is shown all the same.
+      const alone = async (told?: string): Promise<void> => { await asking(() => look([name], out, from, told)); if (out.get(name)!.see === NOBODY_LOOKED) out.set(name, { ok: false, see, bad: Math.min(bad, 2) }); };
+      await alone();
+      if (out.get(name)!.ok && bad < 3 && see !== NOBODY_LOOKED) await alone(see);
       if (bad >= 3) ruined.add(name);
       if (out.get(name)!.ok && bad >= 3) out.set(name, { ok: false, see, bad: 2 });
     }));
@@ -301,18 +307,25 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
   };
   // One more try, each with its own small change. The program and its numbers stay, so nothing that comes out right here is off from the set.
   // Each goes its own way as soon as it is known to be wrong, while others are still made; what comes of it counts only when all are made.
-  const seen = new Map<string, Seen>(), seenAgain = new Map<string, Seen>(), remade = new Map<string, Extract<RunOne, { made: object }> & { readonly own: Own; readonly known: PhotoFacts }>(), firstOwns = new Map(owns), firstKnown = new Map<string, PhotoFacts>(), second = new Map<string, string>(), mends: Promise<void>[] = [], inHand = places(cutsAtOnce);
+  const seen = new Map<string, Seen>(), seenAgain = new Map<string, Seen>(), remade = new Map<string, Extract<RunOne, { made: object }> & { readonly own: Own; readonly known: PhotoFacts; readonly isUnseen: boolean }>(), firstOwns = new Map(owns), firstKnown = new Map<string, { readonly facts: PhotoFacts; readonly flaw: string | null | undefined; readonly isUnseen: boolean }>(), second = new Map<string, string>(), mends: Promise<void>[] = [], inHand = places(cutsAtOnce);
   const making = <T>(work: () => Promise<T>): Promise<T> => inHand(() => orAllEnd(work));
   /** The first try stands again, with what its own cut says against itself. */
-  const back = (name: string): void => { const was = firstOwns.get(name), first = firstKnown.get(name); if (was) owns.set(name, was); else owns.delete(name); if (first) known.set(name, first); };
+  const setUnseen = (name: string, isUnseen: boolean): void => { if (isUnseen) unseen.add(name); else unseen.delete(name); };
+  const back = (name: string): void => {
+    const was = firstOwns.get(name), first = firstKnown.get(name);
+    if (was) owns.set(name, was); else owns.delete(name);
+    if (!first) return;
+    known.set(name, first.facts); setUnseen(name, first.isUnseen);
+    if (first.flaw === undefined) flaws.delete(name); else flaws.set(name, first.flaw);
+  };
   /** One more try with a change of its own; true when nothing is wrong with it any more. `isPlain`: only a cut that the plain ground really made another one is worth a look. */
   const attempt = async (name: string, own: Own, why: string, isPlain = false): Promise<boolean> => {
     const was = firstOwns.get(name), isNewCut = Boolean((own.box && own.box !== was?.box) || (own.even && !was?.even) || (own.solid && !was?.solid)), before = remade.get(name);
     // Where the look at the cut names a fault, nothing that is made of it can come out better than what is there: it is neither made nor asked about.
-    const isInVain = (): boolean => Boolean(flaws.get(name)) && made.has(name) && (seen.get(name)?.bad ?? 3) < 3, flaw = flaws.get(name), wasSeen = !unseen.has(name);
+    const isInVain = (): boolean => Boolean(flaws.get(name)) && made.has(name) && (seen.get(name)?.bad ?? 3) < 3, flaw = flaws.get(name);
     if (!isNewCut && isInVain()) return false;
-    const first = known.get(name)!, undo = (): void => { back(name); if (flaw) flaws.set(name, flaw); if (wasSeen) unseen.delete(name); };
-    if (!firstKnown.has(name)) firstKnown.set(name, first);
+    const first = known.get(name)!, undo = (): void => back(name);
+    if (!firstKnown.has(name)) firstKnown.set(name, { facts: first, flaw, isUnseen: unseen.has(name) });
     owns.set(name, own);
     if (isCutAnew(own)) {
       const now = await making(() => ports.know(name, own, signal));
@@ -331,7 +344,7 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
     const view = views.get(name)!, now: Seen = !isNewCut && ruined.has(name) && view.ok ? { ok: false, see: why, bad: 2 } : view, last = seenAgain.get(name);
     // Of two tries the one with less wrong stays.
     if (before && last && !now.ok && now.bad >= last.bad) { undo(); return false; }
-    remade.set(name, { ...one, own, known: known.get(name)! });
+    remade.set(name, { ...one, own, known: known.get(name)!, isUnseen: unseen.has(name) });
     seenAgain.set(name, now);
     return now.ok;
   };
@@ -342,7 +355,7 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
     if (isOfCut && not !== 'cut' && facts?.isEven && !was?.even && await attempt(name, { ...was, even: true }, why, true)) return;
     back(name);
     const said = await (early.get(name) ?? asking(() => askOwn(name, why)));
-    if (!said || !('own' in said)) { if (!made.has(name)) leave.set(name, said?.leave ?? why); return; }
+    if (!said || !('own' in said)) { if (!made.has(name) && !remade.has(name)) leave.set(name, said?.leave ?? why); return; }
     // A box for one thing among others stays until another one is given; that one gets room around it, or it would come to the same.
     await attempt(name, said.own.box ? said.own : { ...firstOwns.get(name), ...said.own }, why);
   };
@@ -370,7 +383,7 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
   for (const [name, one] of remade) {
     const now = seenAgain.get(name)!, before = seen.get(name);
     // The one with less wrong counts, not the newer one.
-    if (made.has(name) && before && now.bad >= before.bad && !now.ok) back(name); else { made.set(name, one); seen.set(name, now); owns.set(name, one.own); known.set(name, one.known); }
+    if (made.has(name) && before && now.bad >= before.bad && !now.ok) back(name); else { made.set(name, one); seen.set(name, now); owns.set(name, one.own); known.set(name, one.known); setUnseen(name, one.isUnseen); }
   }
   const oddNow = oddOnes();
 
@@ -383,7 +396,7 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
     return { ...row, state: why ? 'check' : 'good', why, kept: one.kept, after: one.facts };
   });
   const inSet = rows.filter(({ state }) => state !== 'alone'), facts = (of: 'before' | 'after'): (SetFacts | null)[] => inSet.map((one) => one[of]);
-  return { program, three, rows, before: howEven(facts('before')), after: howEven(facts('after')), say: `${sayFor(rows)}${isSpent ? ' The most this set may cost was reached, so not all of it was looked at.' : ''}` };
+  return { program, three, rows, before: howEven(facts('before')), after: howEven(facts('after')), say: `${sayFor(rows)}${isSpent ? ' The most this set may cost was reached, so not all of it was looked at or mended.' : ''}` };
 }
 
 function sayFor(rows: readonly SetRow[]): string {
