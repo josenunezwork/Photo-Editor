@@ -1,0 +1,108 @@
+/** Guards against placing a cut-off thing free in the open where the flat edge of its source photo would show. */
+import type { ProgramBoxPlace } from '@/lib/automation/programBox/programBox';
+
+import type { Picture } from './pictures';
+import { rememberStood } from './standing';
+
+export interface PlacedLayer {
+  readonly name: string;
+  readonly shown: boolean;
+  readonly inside: readonly PlacedLayer[] | null;
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+  picture(): Picture;
+}
+
+const SIDES = ['left', 'top', 'right', 'bottom'] as const;
+const EDGE_TOLERANCE = 2;
+
+const shadows = new WeakSet<Picture>();
+const cutOffByLayer = new WeakMap<object, readonly string[]>();
+const shadowLayers = new WeakSet<object>();
+const added = new WeakSet<object>();
+const laid = new WeakMap<Picture, readonly ProgramBoxPlace[]>();
+
+/** Marks a generated shadow picture so it never counts as a backing photo that hides a cut-off edge. */
+export function markShadow<T extends Picture>(picture: T): T {
+  shadows.add(picture);
+  return picture;
+}
+
+/** Records a picture's cut-off sides and shadow role on the layer that holds it. */
+export function rememberLayer<T extends object>(layer: T, picture: Picture & { readonly cutOff?: readonly string[] }): T {
+  added.add(layer);
+  if (picture.cutOff?.length) cutOffByLayer.set(layer, [...picture.cutOff]);
+  else cutOffByLayer.delete(layer);
+  if (shadows.has(picture)) shadowLayers.add(layer);
+  else shadowLayers.delete(layer);
+  return rememberStood(layer, picture);
+}
+
+/** What covers so much of both sides is the ground, and nothing that was laid on it. */
+const GROUND = 0.9;
+/** Remembers with a finished picture where things and words were laid on it, for whoever looks at it close. */
+export function rememberLaid(picture: Picture, layers: readonly PlacedLayer[]): Picture {
+  const { height, width } = picture, places = layers.flatMap((layer) => {
+    if (layer.inside || !layer.shown || !added.has(layer) || shadowLayers.has(layer)) return [];
+    const left = Math.max(0, layer.left), top = Math.max(0, layer.top), right = Math.min(width, layer.left + layer.width), bottom = Math.min(height, layer.top + layer.height);
+    return right <= left || bottom <= top || (right - left > width * GROUND && bottom - top > height * GROUND) ? [] : [{ left, top, right, bottom }];
+  });
+  if (places.length) laid.set(picture, places);
+  return picture;
+}
+export const laidOn = (picture: Picture): { readonly laid?: readonly ProgramBoxPlace[] } => { const places = laid.get(picture); return places ? { laid: places } : {}; };
+
+/** Tight [left, top, right, bottom] bounds of solid pixels in canvas coordinates, or null when nothing is solid. */
+function solidEnds(picture: Picture): readonly [number, number, number, number] | null {
+  const { data, height, left, top, width } = picture;
+  let minX = width, minY = height, maxX = 0, maxY = 0;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (data[(y * width + x) * 4 + 3]! >= 128) {
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x + 1 > maxX) maxX = x + 1;
+        if (y + 1 > maxY) maxY = y + 1;
+      }
+    }
+  }
+  return maxX > minX && maxY > minY ? [minX + left, minY + top, maxX + left, maxY + top] : null;
+}
+
+/** Throws if any visible layer with `cutOff` sides leaves one of those flat cuts exposed inside the document. */
+export function checkWhole(width: number, height: number, layers: readonly PlacedLayer[]): void {
+  const visible = layers.filter((layer) => !layer.inside && layer.shown);
+  if (!visible.some((layer) => cutOffByLayer.has(layer))) return;
+  visible.forEach((layer, index) => {
+    const cutOff = cutOffByLayer.get(layer);
+    if (!cutOff?.length) return;
+    const at = solidEnds(layer.picture());
+    if (!at) return;
+    const frames: readonly (readonly [number, number, number, number])[] = [
+      [0, 0, width, height],
+      ...visible
+        .slice(0, index)
+        .filter((below) => !shadowLayers.has(below) && below.width > layer.width * 0.9 && below.height > layer.height * 0.9)
+        .map((below): readonly [number, number, number, number] => [below.left, below.top, below.left + below.width, below.top + below.height]),
+    ];
+    const open = cutOff.filter((side) => {
+      const k = SIDES.indexOf(side as (typeof SIDES)[number]);
+      if (k < 0) return false;
+      return !frames.some((frame, frameIndex) =>
+        frameIndex > 0
+          ? Math.abs(at[k]! - frame[k]!) <= EDGE_TOLERANCE
+          : k < 2
+            ? at[k]! <= frame[k]! + EDGE_TOLERANCE
+            : at[k]! >= frame[k]! - EDGE_TOLERANCE,
+      );
+    });
+    if (open.length) {
+      const sides = open.join(' and ');
+      throw new Error(
+        `“${layer.name || 'A thing'}” is cut off flat at the ${sides}: the given photo ends there, and here one would see the cut. Lay it so that this side is on that edge of the picture, or have the missing rest drawn first with \`imagine\`.`,
+      );
+    }
+  });
+}

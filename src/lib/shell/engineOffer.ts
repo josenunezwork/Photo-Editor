@@ -33,6 +33,13 @@ let takeLink: ((token: string) => void) | null = null;
 /** The engine connection takes later links itself once it has loaded, so one that no longer works cannot replace one that does. */
 export function setEngineLinkTaker(taker: ((token: string) => void) | null): void { takeLink = taker; }
 
+let giveLink: (() => Promise<string | null>) | null = null;
+
+/** Told at the start (main.tsx): where the link of a connected engine is held. That part of the app lies above those that ask the engine. */
+export function setEngineLinkGiver(giver: (() => Promise<string | null>) | null): void { giveLink = giver; }
+/** The engine's address with its one-run token; null without a connection. Asked for the first time it looks once for an engine this browser was connected to before, as the Ask panel does when it opens. */
+export const engineLink = (): Promise<string | null> => giveLink?.() ?? Promise.resolve(null);
+
 /**
  * The same link opened in a tab that already runs the editor changes only the fragment: nothing reloads, so the boot
  * read above never sees it. This takes it then. `arrived` hears that a link came, never the token.

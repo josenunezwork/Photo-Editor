@@ -115,6 +115,10 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/combineGroupPhotos.worker': 19 * KB,
   'worker-lazy/convertPhotos.worker': 62 * KB,
   'worker-lazy/photoMosaic.worker': 18 * KB,
+  // 2026-12-29: new; Ask cuts a thing out of a photo or of every photo of a set here, away from the window (38.85 kB measured).
+  'worker-lazy/cutOut.worker': 42 * KB,
+  // 2026-12-29: new; Ask cuts out and measures the photos of a set here, several at once (83.67 kB measured). It loads with the first set, never at the start.
+  'worker-lazy/knowCut.worker': 87 * KB,
   'worker-lazy/detailUpscale.worker': 8 * KB,
   // 2026-12-25: raised from 21 kB; telling scan dust from stars, lamps and freckles, and following hairs, adds 3.4 kB.
   'worker-lazy/findSpecks.worker': 25 * KB,

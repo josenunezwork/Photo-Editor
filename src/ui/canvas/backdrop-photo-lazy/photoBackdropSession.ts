@@ -22,7 +22,7 @@ import type { ShadowPixels } from '@/state/slices/addFromAnotherPhoto';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { BackdropReview } from '@/ui/canvas/hooks/useBackgroundReplacement';
 import { runCutoutEdgeWorker } from '@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient';
-import { partOf, type Grain, type Picture, type Rect } from '@/ui/dialogs/add-from-photo-lazy/fitToPlace';
+import { partOf, type Grain, type Picture, type Rect } from '@/lib/layer/fitToPlace';
 import { openPhotoFile, openPhotoTab, type OtherPhoto } from '@/ui/dialogs/add-from-photo-lazy/otherPhoto';
 
 import {

@@ -420,7 +420,7 @@ describe('cells fixed by the place rule', () => {
     expect(effects.clients).toBe(sentBefore);
   });
 
-  it('W2 row 12: a hub set on P closes when the hub moves to Q\'s page with a P photo behind it (before: it stayed live, hidden, with Ask\'s header still naming it)', { timeout: 30_000 }, async () => {
+  it('W2 row 12: a hub set on P waits, unseen and unnamed, when the hub moves to Q\'s page with a P photo behind it, and is there again on P\'s page (before: it closed and its drafts were lost)', { timeout: 30_000 }, async () => {
     askApp.openPhoto('Jar 1', P_PHOTO);
     askApp.openAsk();
     askApp.showProjectPage(P.id);
@@ -435,9 +435,13 @@ describe('cells fixed by the place rule', () => {
     expect([scope().projectScopeId, scope().hubAskProjectId]).toEqual([null, null]);
     await waitFor(() => expect(askSetReview()).toBeNull());
     for (let i = 0; i < 5; i += 1) await act(async () => { await Promise.resolve(); });
-    // The set is gone, not hidden: Ask's header no longer names it, and the controller holds no set.
+    // Beside Q nothing names the set, though the controller still holds it for P.
     expect(screen.queryAllByText(setLabel)).toEqual([]);
-    expect(effects.sets.at(-1)).toEqual({ open: false, started: false, projectId: null });
+    expect(effects.sets.at(-1)).toEqual({ open: true, started: true, projectId: P.id });
+    askApp.showProjectPage(P.id);
+    askApp.openHubAsk(P.id);
+    await expectSetReviewStays();
+    expect(askSetReview()!.textContent).toContain('Jar 5');
     expect(effects.clients).toBe(sentBefore);
   });
 
@@ -457,7 +461,7 @@ describe('cells fixed by the place rule', () => {
     expect(effects.clients).toBe(sentBefore);
   });
 
-  it('W8: a hub set on P closes at once when the hub shows Start over a Q photo (closing the hub would show the Q photo; the set does not wait for it)', { timeout: 30_000 }, async () => {
+  it('W8: a hub set on P waits, unseen, while the hub shows Start over a Q photo, and is there again on P\'s page (before: it closed at once and its drafts were lost)', { timeout: 30_000 }, async () => {
     askApp.openPhoto('Bottle 1', Q_PHOTO);
     askApp.openAsk();
     askApp.showProjectPage(P.id);
@@ -467,8 +471,11 @@ describe('cells fixed by the place rule', () => {
     await expectSetReviewStays();
     const sentBefore = effects.clients;
     askApp.showStart();
-    await waitFor(() => expect(effects.sets.at(-1)).toEqual({ open: false, started: false, projectId: null }));
-    expect(askSetReview()).toBeNull();
+    await waitFor(() => expect(askSetReview()).toBeNull());
+    expect(effects.sets.at(-1)).toEqual({ open: true, started: true, projectId: P.id });
+    askApp.showProjectPage(P.id);
+    askApp.openHubAsk(P.id);
+    await expectSetReviewStays();
     expect(effects.clients).toBe(sentBefore);
   });
 

@@ -41,7 +41,7 @@ import { onlySoManyPhotosHere } from '@/ui/projects/photoNameList';
 import { resolveAskSetTargets, type AskSetExactPhotos, type AskSetRememberedScope } from './askSetTargets';
 import { ASK_SET_COPY, ASK_SET_GRID_COPY, ASK_SET_SCOPE_COPY } from './askSetCopy';
 import { ASK_SET_REVIEW_COPY as COPY, wayWithoutEngine } from './askSetReviewCopy';
-import { askSetGridHosted, askSetNeedsPanel } from './askSetGridResults';
+import { askSetGridHosted, askSetGridResults, askSetNeedsPanel } from './askSetGridResults';
 import { FIRST_THREE_COPY, pickFirstThree, type CarriedSetWords, type PhotoToChoose } from './pickFirstThree';
 import type { FirstThreePhoto } from '@/lib/automation/agent/creativePartner/chooseFirstThree';
 import type {
@@ -56,7 +56,9 @@ import type {
   AskSetPrepOutcome,
   AskSetReplanTileData,
 } from './askSetTypes';
+import { SHOW_THREE_FROM } from '@/lib/automation/agent/creativePartner/chooseFirstThree';
 import {
+  SET_LANES,
   isBlurryAgainstSet,
   setSharpnessMedian,
   sameWords,
@@ -529,6 +531,7 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
             beforeUrl,
             afterUrl: rejectedForProduct ? null : beforeUrl,
             subjectReview: rejectedForProduct ? 'scene-photo' : null,
+            doubtReason: rejectedForProduct ? 'person-or-pet' : null,
             productChosen: false,
             checked: false,
             skipped: !isRefSource,
@@ -552,6 +555,7 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
           patchTile(entry.id, prev => ({
             ...prev, status: 'ready', beforeUrl, afterUrl: null, checked: false, hasFace, productChosen: false,
             matteConfidence: 'low', subjectReview: pointable ? 'choose-product' : 'scene-photo',
+            doubtReason: hasFace ? 'person-or-pet' : analyzed.matteReason ?? 'no-subject',
             pointRepairable: pointable,
             warmthScore: analyzed.warmthScore, brightnessScore: analyzed.brightnessScore,
             colorRangeFractions: analyzed.statistics?.colorRangeFractions,
@@ -675,6 +679,7 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
           matteConfidence: framingConfidence,
           productChosen,
           subjectReview: framingConfidence === 'low' ? 'check-edges' : null,
+          doubtReason: framingConfidence !== 'low' ? null : analyzed.matteReason ?? 'framing',
           pointRepairable: isProductCutout && analyzed.plainBackdrop && !hasFace && !cutoutSeed?.sourceAlphaCutout,
           warmthScore: rendered.warmthScore,
           brightnessScore: rendered.brightnessScore,
@@ -1243,26 +1248,30 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       if (!inputs || abort.signal.aborted) return;
       const { toneMatchMod, referenceProfile } = inputs;
 
-      for (let idx = 0; idx < rawTargets.length; idx += 1) {
-        if (abort.signal.aborted) return;
-        const entry = rawTargets[idx]!;
-        const internal = internalMapRef.current.get(entry.id);
-        if (!internal) continue;
-        if (isTileFrozen(entry.id)) {
-          if (internal.toneSample) collectedToneSamples.set(entry.id, internal.toneSample);
+      // Side by side only where no photo's draft reads another's: a tone match plans on the photos before it, and an open
+      // photo is read in the one editor.
+      const lanes = rawTargets.length >= SHOW_THREE_FROM && !toneMatchMod && !referenceProfile && rawTargets.every(entry => entry.projectRefId) ? SET_LANES : 1;
+      let next = 0, prepared = 0;
+      const lane = async (): Promise<void> => {
+        for (let entry = rawTargets[next++]; entry && !abort.signal.aborted; entry = rawTargets[next++]) {
+          const internal = internalMapRef.current.get(entry.id);
+          if (!internal) continue;
+          if (isTileFrozen(entry.id)) {
+            if (internal.toneSample) collectedToneSamples.set(entry.id, internal.toneSample);
+            ctx.reached.add(entry.id);
+            setPreparedCount(prepared += 1);
+            continue;
+          }
+          const outcome = await prepareSetTile(entry, ctx, inputs, abort.signal, 'set');
+          if (outcome === 'aborted') return;
           ctx.reached.add(entry.id);
-          setPreparedCount(idx + 1);
-          continue;
+          if (outcome === 'dropped') continue;
+          setPreparedCount(prepared += 1);
+          if (outcome === 'choose') continue;
+          await new Promise<void>(resolve => setTimeout(resolve, 0));
         }
-
-        const outcome = await prepareSetTile(entry, ctx, inputs, abort.signal, 'set');
-        if (outcome === 'aborted') return;
-        ctx.reached.add(entry.id);
-        if (outcome === 'dropped') continue;
-        setPreparedCount(idx + 1);
-        if (outcome === 'choose') continue;
-        await new Promise<void>(resolve => setTimeout(resolve, 0));
-      }
+      };
+      await Promise.all(Array.from({ length: lanes }, lane));
 
       if (abort.signal.aborted) return;
 
@@ -1342,7 +1351,9 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
         setSample({ ...sample, saidTotal: sample.refIds.length });
         return;
       }
-      reply?.(withInstructions(onGrid ? ASK_SET_GRID_COPY.leftOut(ASK_SET_GRID_COPY.panelLine(outcomes.drafts, outcomes.total - outcomes.kept, activeCompiled.summaryLabel, {
+      // "Tell me which are doubtful" is always answered: how many are good, how many are not, and where they stand.
+      const { good, toCheck } = askSetGridResults(settledTiles, false);
+      reply?.(withInstructions(onGrid && toCheck > 0 ? ASK_SET_GRID_COPY.leftOut(ASK_SET_GRID_COPY.panelCheckLine(good, toCheck), activeCompiled.engineStepWords) : onGrid ? ASK_SET_GRID_COPY.leftOut(ASK_SET_GRID_COPY.panelLine(outcomes.drafts, outcomes.total - outcomes.kept, activeCompiled.summaryLabel, {
           reference: activeCompiled.referenceLook ? settledTiles.find(tile => tile.isReferenceSource)?.name ?? null : null,
           unchanged: unchanged.map(tile => tile.name),
           unmatched: unchanged.length > 0 && unchanged.every(tile => tile.toneOutcome?.noPeers === true),

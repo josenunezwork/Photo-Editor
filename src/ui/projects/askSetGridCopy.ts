@@ -41,12 +41,18 @@ function draftedLine(drafts: number, total: number, label: string, rest: { reado
 
 /** A project Ask result painted on the grid: the bar across the top of the grid and the panel's one line. */
 export const ASK_SET_GRID_COPY = {
+  /** A new wish in one project while Ask's drafts wait in another. */
+  waitsIn: (project: string, making: { readonly done: number; readonly total: number } | null, drafts: number) =>
+    `Ask ${making ? `is still working in ${project}: ${countText(making.done)} of ${countText(making.total)}` : `still has ${countNoun(drafts, 'draft')} in ${project}`}. Keep or discard them there first.`,
   region: 'Ask drafts',
   /** The bar's line: count first, then what was asked. */
   barLine: (drafts: number, label: string) => {
     const word = titleWord(label);
     return word ? `${countNoun(drafts, 'draft')} · ${word}` : countNoun(drafts, 'draft');
   },
+  /** With photos in doubt: what is good and what is not. What was asked stands in Ask beside it. */
+  checkLine: (good: number, toCheck: number, kept: number) => [kept > 0 ? `${countText(kept)} kept` : null, good > 0 || kept === 0 ? `${countText(good)} ready` : null,
+    `${countText(toCheck)} to check`].filter(Boolean).join(' · '),
   /** Drafts on photos a filter hides. */
   hiddenDrafts: (count: number) => `${count} not shown`,
   keptLine: (kept: number, label: string) => {
@@ -55,12 +61,15 @@ export const ASK_SET_GRID_COPY = {
   },
   /** Said by the grid's bar, the set review and Ask's thread alike, over one count (`askSetPreparedCount`). */
   preparing: (done: number, total: number) => `Making drafts: ${done} of ${total}…`,
+  preparingCheck: (line: string, toCheck: number) => toCheck > 0 ? `${line} · ${countText(toCheck)} to check` : line,
   /** The line a request is answered with as its set starts; the thread shows the live count in its place. */
   isPreparingStart: (line: string) => /^Making drafts: 0 of \d+…$/u.test(line),
   /** A set photo with no draft to show says why, so 5 drafts of 6 never leave one tile unexplained. */
   tileNote: { unchanged: 'No change', 'no-line': 'Not sure it is crooked', skipped: 'Skipped', reference: 'Reference', failed: 'Not drafted', making: 'Making draft' },
   /** Where a cropped draft sits, beside its state; a crop or turn that cuts the product says so first. */
   cropNote: { product: 'on product', 'product-cut': 'Cuts product', center: 'centered' },
+  showProduct: 'Show the Product…',
+  showProductOn: (name: string) => `Show the product in ${name}`,
   tryAgain: 'Try Again',
   tryAgainOn: (name: string) => `Try Again on ${name}`,
   /** Said in Ask when Stop leaves some of a set undrafted. */
@@ -91,6 +100,8 @@ export const ASK_SET_GRID_COPY = {
     const trouble = `${countNoun(failed, 'photo')} couldn’t be drafted. Try Again is on ${failed === 1 ? 'its tile' : 'their tiles'}.`;
     return drafts === 0 && !rest.unchanged?.length ? `No drafts were made. ${trouble}` : `${draftedLine(drafts, total, label, rest)} ${trouble}`;
   },
+  /** The panel's answer where some photos are in doubt; the grid shows them first. */
+  panelCheckLine: (good: number, toCheck: number) => `${good === 0 ? 'None is' : `${countText(good)} ${good === 1 ? 'is' : 'are'}`} ready to keep. ${countText(toCheck)} ${toCheck === 1 ? 'needs' : 'need'} a look and ${toCheck === 1 ? 'stands' : 'stand'} first on the grid, with the reason under ${toCheck === 1 ? 'it' : 'each'}.`,
   /** Ends the panel's line when a part of the request was not drafted, so a set never reads as finished without it. */
   leftOut: (line: string, words: string | null) => words ? `${line} Not done: ${words}.` : line,
   /** The look proposal folded to its title row once a person asks for something. */

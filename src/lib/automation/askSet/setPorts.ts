@@ -1,0 +1,149 @@
+/** What `runSet` needs of a photo, done with a few hands of whoever runs it: the Mac app and the runner on the command line do the same with the same photo. */
+import { sized } from '@/lib/automation/askChain/picture';
+import { ProgramBoxError, type ProgramBoxGiven } from '@/lib/automation/programBox/programBox';
+import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
+import type { CutEye } from '@/lib/automation/cutTool/cutEye';
+import { EYE_PAGES } from '@/lib/automation/cutTool/eyePages';
+import { isRecord } from '@/lib/guards';
+
+import { BY_GROUND } from './byGround';
+import { CUT, isEnlargedTooMuch, LAID, LINES_BEFORE, PLACED, SOFT, TOLD, wrapped, type ToldProduct } from './kit';
+import { MADE_BY } from './madeBy';
+import { measureSetPhoto } from './measure';
+import type { KnowAsk } from './knowCut';
+import { packCut, unpackCut, type KeptCut } from './keptCuts';
+import { lookAtCuts, viewOf, type CutView } from './lookAtCut';
+import { bringsItsCut, knowPhoto, type KnownPhoto } from './photoFacts';
+import { places, type SideBySide } from './sideBySide';
+import type { PhotoFacts, Pixels, RunOne, SetPorts } from './types';
+import { SOFT_WORDS, whyNot } from './words';
+
+export type SetStep = 'reading' | 'cutting' | 'asking' | 'making' | 'saving';
+export interface SetHands {
+  readonly box: ProgramBoxPort;
+  /** Tells the bytes of this photo apart from those of any other. */
+  readonly print: (name: string) => Promise<string>;
+  readonly load: (name: string) => Promise<Pixels>;
+  /** Of a few words, short enough for the name of a file. */
+  readonly hash: (words: string) => string;
+  /** Keeps a result, and small the product alone as it went into it. Gives the name it is kept under. */
+  readonly keep: (name: string, hash: string, picture: Pixels, alone: Pixels | null) => Promise<string>;
+  readonly kept: (kept: string, isAlone: boolean) => Promise<Pixels>;
+  readonly ask: SetPorts['ask'];
+  readonly record: SetPorts['record'];
+  readonly unread?: (name: string, error: unknown) => void;
+  /** Cuts a photo out and measures it (`knowCut`), several at once: in workers, or in processes of their own. */
+  readonly know: (ask: KnowAsk, photo: () => Promise<Pixels>, signal: AbortSignal) => Promise<KeptCut>;
+  readonly atOnce?: SideBySide;
+  /** Cuts that outlive this window: a set that was broken off does not cut out its photos again. The keys change with `MADE_BY`. */
+  readonly keptCuts?: { readonly get: (key: string) => Promise<KeptCut | null>; readonly put: (key: string, one: KeptCut) => Promise<void> };
+  /** Cuts made before in this window: after a stop none is made twice. */
+  readonly cuts?: Map<string, KeptCut>;
+  /** Where the time goes. */
+  readonly timed: <T>(step: SetStep, work: () => Promise<T>) => Promise<T>;
+}
+
+const ALONE = 640, AGAIN = 'This is a second look: go over every part of it.', stillThere = (fault: string): string => ` An earlier cut had this fault: “${fault}” Answer "no" where it is still there, whatever the thing is called.`;
+/** How often the same run is tried again when the box, not the program, gave up: on a busy Mac it stops after some silence. */
+const BOX_AGAIN = 2;
+const isOfMac = (error: unknown): boolean => error instanceof ProgramBoxError && ['crashed', 'reply', 'busy', 'unavailable'].includes(error.code);
+const given = ({ data, height, width }: Pixels): ProgramBoxGiven => ({ width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
+const smaller = (one: Pixels, edge: number): Pixels => { const by = Math.min(1, edge / Math.max(one.width, one.height)); return sized(one, { width: Math.max(1, Math.round(one.width * by)), height: Math.max(1, Math.round(one.height * by)) }); };
+
+/** The product as it lies in the finished picture; null when the pixels there are not its own: something lies over it, or it was moved. */
+function laidOver(picture: Pixels, laid: { readonly width: number; readonly height: number; readonly bytes: Uint8Array }, left: number, top: number): Uint8Array | null {
+  const cover = new Uint8Array(picture.width * picture.height);
+  let count = 0, off = 0;
+  for (let y = 0; y < laid.height; y += 1) for (let x = 0; x < laid.width; x += 1) {
+    const u = x + left, v = y + top, a = laid.bytes[(y * laid.width + x) * 4 + 3]!;
+    if (u < 0 || v < 0 || u >= picture.width || v >= picture.height) { if (a >= 128) return null; continue; }
+    cover[v * picture.width + u] = a;
+    if (a === 255) { count += 1; for (let c = 0; c < 3; c += 1) if (Math.abs(picture.data[(v * picture.width + u) * 4 + c]! - laid.bytes[(y * laid.width + x) * 4 + c]!) > 6) { off += 1; break; } }
+  }
+  return count > 0 && off < count * 0.05 ? cover : null;
+}
+
+/** Under which a cut is kept. */
+const cutId = (print: string, { box, even, near, solid }: KnowAsk['how']): string => `${print}${box ? `-${[box.left, box.top, box.right, box.bottom].join('-')}${near ? '-near' : ''}` : ''}${even ? ' even' : ''}${solid ? ' solid' : ''}`;
+
+export function setPorts(hands: SetHands): SetPorts {
+  const { timed } = hands, cuts = hands.cuts ?? new Map<string, KeptCut>(), pending = new Map<string, Promise<KeptCut>>();
+  /** The program box takes one program at a time. */
+  const inBox = places(1);
+  /** Cuts mended after a look, for this run alone: one that is begun again looks at the same cuts as before, and so asks the same. */
+  const mended = new Map<string, KeptCut>();
+  /** Whole photos opened for a look at once. */
+  const opening = places(2);
+  const load = (name: string): Promise<Pixels> => timed('reading', () => hands.load(name));
+  const kept = async (name: string, how: KnowAsk['how'], signal: AbortSignal): Promise<KeptCut> => {
+    const print = await hands.print(name), id = cutId(print, how), before = mended.get(id) ?? cuts.get(id);
+    // Two photos of the same bytes are one cut under two names.
+    if (before) return { ...before, facts: { ...before.facts, name } };
+    const under = pending.get(id);
+    if (under) return under.then((one) => ({ ...one, facts: { ...one.facts, name } }));
+    const ask = { name, print, how }, photo = (): Promise<Pixels> => load(name), key = `${MADE_BY.toString()} ${id}`, making = (async (): Promise<KeptCut> => {
+      const made = await hands.keptCuts?.get(key) ?? await timed('cutting', () => hands.know(ask, photo, signal));
+      cuts.set(id, made);
+      await hands.keptCuts?.put(key, made);
+      return { ...made, facts: { ...made.facts, name } };
+    })().finally(() => { pending.delete(id); });
+    pending.set(id, making);
+    return making;
+  };
+  const know = async (name: string, how: KnowAsk['how'], signal: AbortSignal): Promise<{ photo: Pixels; known: KnownPhoto }> => { const one = await kept(name, how, signal), photo = await load(name); return { photo, known: unpackCut(photo, one) }; };
+  return {
+    know: async (name, how, signal): Promise<PhotoFacts> => {
+      try { return (await kept(name, how, signal)).facts; } catch (error) {
+        signal.throwIfAborted();
+        hands.unread?.(name, error);
+        return { name, print: '', width: 0, height: 0, facts: null, product: null, not: 'unread', sides: [] };
+      }
+    },
+    small: async (from, edge) => smaller('name' in from ? await hands.load(from.name) : await hands.kept('kept' in from ? from.kept : from.aloneIn, 'aloneIn' in from), edge),
+    ask: (ask, signal) => timed('asking', () => hands.ask(ask, signal)),
+    async look(all, signal, isAgain = false) {
+      // The very same question would be answered from what is kept.
+      const eye: CutEye = ({ page, pictures, words }, stop) => timed('asking', () => hands.ask({ for: 'cut', page: EYE_PAGES[page], words: isAgain ? `${words}\n${AGAIN}${all[0]?.fault ? stillThere(all[0].fault) : ''}` : words, pictures }, stop));
+      const seen = await Promise.all(all.map((one) => opening(async () => {
+        const { known: { cover, facts: { facts }, product }, photo } = await know(one.name, one.own ?? {}, signal);
+        return { one, view: product && !bringsItsCut(photo) ? viewOf(photo, cover, facts?.isEven ? facts.ground : null) : null };
+      }))), some = seen.flatMap(({ one, view }): { one: (typeof all)[number]; view: CutView }[] => (view ? [{ one, view }] : []));
+      const looks = await lookAtCuts(some.map(({ one, view }) => ({ view, thing: one.thing, inFull: async () => { const { known, photo } = await know(one.name, one.own ?? {}, signal); return { photo, cover: known.cover }; } })), eye, signal, isAgain), found = new Map(some.map(({ one }, n) => [one, looks[n]!]));
+      return Promise.all(all.map(async (one) => {
+        const { opened = null, wrong = null } = found.get(one) ?? {};
+        if (!opened) return { wrong, isMended: false };
+        // From here on the set works with the mended one.
+        await opening(async () => {
+          const { box, near } = one.own ?? {}, { known: { facts: { doubt, print }, product }, photo } = await know(one.name, one.own ?? {}, signal);
+          if (!product) return;
+          const now = await knowPhoto(one.name, print, photo, opened, { ...(box ? { box } : {}), ...(near ? { near } : {}) }, { made: { left: product.left, top: product.top, pixels: product }, doubt: doubt === BY_GROUND ? BY_GROUND : '' });
+          mended.set(cutId(print, one.own ?? {}), packCut(photo, { ...now, facts: { ...now.facts, isMended: true } }));
+        });
+        return { wrong, isMended: true };
+      }));
+    },
+    async run(program, name, { lies, own }, signal): Promise<RunOne> {
+      const { known, photo } = await know(name, own ?? {}, signal), { box: _box, near: _near, even: _even, solid: _solid, ...rest } = own ?? {}, told: ToldProduct = { left: known.product?.left ?? 0, top: known.product?.top ?? 0, light: known.light, none: known.product ? null : whyNot('nothing'), lies, own: own ? rest : null };
+      const all = new Map<string, () => ProgramBoxGiven>([[`photo/${name}`, () => given(photo)], [CUT, () => given(known.product!)], [TOLD, () => ({ bytes: new TextEncoder().encode(JSON.stringify(told)) })]]);
+      try {
+        const once = (): ReturnType<typeof runProgramInBox> => runProgramInBox(hands.box, { folder: { files: [...all.keys()], open: null }, program: wrapped(program), readFile: (file) => Promise.resolve(all.get(file)?.() ?? null) }, signal);
+        const { results } = await inBox(() => timed('making', async () => { for (let left = BOX_AGAIN; ; left -= 1) try { return await once(); } catch (error) { if (left === 0 || !isOfMac(error)) throw error; } }));
+        const made = results.find((one) => one.kind === 'picture' && one.name !== LAID), laid = results.find((one) => one.kind === 'picture' && one.name === LAID), placed: unknown = JSON.parse(new TextDecoder().decode(results.find((one) => one.kind === 'file' && one.name === PLACED)?.bytes) || '{}');
+        if (made?.kind !== 'picture') return { made: null, why: 'It saved no picture.', isProgram: true };
+        const picture: Pixels = { width: made.width, height: made.height, data: new Uint8ClampedArray(made.bytes) }, alone = laid?.kind === 'picture' ? { width: laid.width, height: laid.height, data: new Uint8ClampedArray(laid.bytes) } : null;
+        const cover = laid?.kind === 'picture' && isRecord(placed) ? laidOver(picture, laid, Number(placed.left), Number(placed.top)) : null, place = isRecord(placed) && typeof placed.width === 'number' && typeof placed.height === 'number' ? { width: placed.width, height: placed.height } : null;
+        const kept = await timed('saving', () => hands.keep(name, hands.hash(JSON.stringify([known.facts.print, program, own, lies, ...(known.facts.isMended ? ['mended'] : [])])), picture, alone && smaller(alone, ALONE)));
+        // The new ground says nothing of the light on the product: that is what the photo's own ground leaves over.
+        const facts = cover && measureSetPhoto(picture, cover, place), tint = isRecord(placed) && placed.lit === true ? known.left : known.facts.facts?.tint ?? null;
+        return { made: { name, kept, facts: facts && { ...facts, tint } }, say: isRecord(placed) && Number(placed.by) > SOFT ? SOFT_WORDS : '' };
+      } catch (error) {
+        if (!(error instanceof ProgramBoxError) || error.code === 'cancelled') throw error;
+        if (isOfMac(error)) return { made: null, why: 'this Mac was too busy for it', isProgram: false, isMac: true };
+        const isPhotos = isEnlargedTooMuch(error.detail) || error.detail.includes(whyNot('nothing'));
+        return { made: null, why: isPhotos && isEnlargedTooMuch(error.detail) ? `${whyNot('small')} (${error.detail.replace(/^.*SMALL: /u, '')})` : `${error.line ? `in line ${Math.max(1, error.line - LINES_BEFORE).toString()}: ` : ''}${error.detail || error.code}`, isProgram: !isPhotos };
+      }
+    },
+    record: hands.record,
+    ...(hands.atOnce ? { atOnce: hands.atOnce } : {}),
+  };
+}

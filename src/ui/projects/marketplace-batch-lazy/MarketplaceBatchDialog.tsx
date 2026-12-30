@@ -7,6 +7,7 @@ import { openDocumentItem, openDocumentResult, type MarketplaceCanvasActions } f
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { downloadBlob } from '@/lib/export/exportFormats';
+import { saveToDownloads } from '@/lib/export/saveToDownloads';
 import { MARKETPLACE_PROFILES, resolveProfile } from '@/lib/marketplace/profiles';
 import { SHADOW_PRESETS, type ShadowPresetId } from '@/lib/marketplace/shadowPresets';
 import { DIRECTORY_SCAN_MAX_DEPTH, DIRECTORY_SCAN_MAX_FILES, listOpenableFilesInDirectory, pickDirectory, supportsDirectoryPicker } from '@/lib/platform/fsAccess';
@@ -63,7 +64,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
   const [items, setItems] = useState<Listed[]>(() => sourceDocument && readPixels ? [{ item: openDocumentItem(sourceDocument, () => useEditorStore.getState().document, readPixels), route: { route: 'local' }, size: dimensionText(sourceDocument.width, sourceDocument.height) }] : []), [profiles, setProfiles] = useState<string[]>(['amazon-main']);
   const [walmart, setWalmart] = useState(''), [shadow, setShadow] = useState<ShadowPresetId>('none'), [includeWarnings, setIncludeWarnings] = useState(false);
   const [state, setState] = useState<'idle' | 'running' | 'done' | 'stopped'>('idle');
-  const [pending, setPending] = useState(false);
+  const [pending, setPending] = useState(false), [saving, setSaving] = useState(false);
   const [opening, setOpening] = useState(false);
   const [cutting, setCutting] = useState(false), [cutoutFailed, setCutoutFailed] = useState(false);
   const [sourceUrls, setSourceUrls] = useState<Record<string, string>>({});
@@ -256,6 +257,13 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
   const keptOutputs = result?.report.images.filter(image => items.some(entry => entry.item.keepBackground && entry.item.path === image.source.path)).flatMap(image => image.outputs.map(output => ({ name: `${image.stem}-${output.profileId}.png`, blob: result.files.get(output.path) }))).filter(entry => entry.blob) ?? [];
   const downloads = result ? exportPlan(result, includeWarnings) : [];
   const canDownload = downloads.length > 0;
+  // Never all at once: `saveToDownloads` keeps the pace at which the browser drops none, and says when one did not arrive.
+  async function saveDownloads() {
+    setSaving(true); setError('');
+    try { for (const { blob, fileName } of downloads) await saveToDownloads(blob, fileName); }
+    catch (e) { if (mounted.current && e instanceof Error) setError(e.message); }
+    finally { if (mounted.current) setSaving(false); }
+  }
   const readyCount = batch.filter(entry => entry.route.route !== 'skip').length;
   // Run's reason sits beside it, in the footer's one status line.
   const refused = invalid || (readyCount === 0 ? (cutoutItems.length > 0 ? COPY.cutoutFirst(cutoutItems.length) : COPY.noReadyPhotos) : '');
@@ -275,7 +283,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
       {running && <div role="progressbar" aria-label={COPY.running} aria-valuemin={0} aria-valuemax={batchSize} aria-valuenow={doneCount} className="w-full max-w-80"><PhotoArches done={doneCount} total={batchSize} /></div>}</div>
     {running || cutting ? null : <>
       <button className={canDownload ? secondary : DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled={(opening && !refused) || undefined} disabled={!!refused} aria-describedby={refused ? 'marketplace-run-status' : undefined} onClick={() => { if (!opening) void run(); }}>{goesOn ? COPY.runRest(readyCount) : COPY.run(readyCount)}</button>
-      {canDownload && <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={() => downloads.forEach(({ blob, fileName }) => downloadBlob(blob, fileName))}>{COPY.download(downloads.length, includeWarnings)}</button>}
+      {canDownload && <button className={DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled={saving || undefined} aria-busy={saving} onClick={() => { if (!saving) void saveDownloads(); }}>{COPY.download(downloads.length, includeWarnings)}</button>}
     </>}
   </>}>
     <div className="space-y-4 text-[13px] text-primary" data-marketplace-run-state={state}>

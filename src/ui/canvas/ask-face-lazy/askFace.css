@@ -1,0 +1,4 @@
+/* While Ask's bar stands under the photo, the strip with next steps gives way: both have the same seat. */
+.app-chrome:has([data-ask-face]) [data-contextual-action-seat] {
+  display: none;
+}

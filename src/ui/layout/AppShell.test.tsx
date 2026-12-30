@@ -809,7 +809,7 @@ describe('AppShell narrow inspector drawer', () => {
     expect(tabTraversal.defaultPrevented).toBe(false);
   });
 
-  it('leaves the project page lit and in reach while a Keep saves photos behind it, with the menus closed to use', async () => {
+  it('leaves the project page and the list of projects lit and in reach while a Keep saves photos behind them, with the menus closed to use', async () => {
     setViewportWidth(1440);
     useEditorStore.setState({ hubOpen: true, zenMode: false, automationDocumentIsolationActive: true });
     const library = useLibraryStore.getState();
@@ -822,11 +822,16 @@ describe('AppShell narrow inspector drawer', () => {
       await waitFor(() => expect(document.querySelector('[data-menu-bar]')!.closest('[inert]')).not.toBeNull());
       expect(chrome.hasAttribute('inert')).toBe(false);
       expect(dim()).toBeNull();
-      // Any other hub screen has no Stop and refuses nothing itself, so it waits as it did before.
+      // The list of projects is the way to another project: `hubKeepLetsThrough` takes a press on a card there, nothing else.
       act(() => useLibraryStore.setState({ hubProjectId: null }));
+      await act(async () => { await Promise.resolve(); });
+      expect(chrome.hasAttribute('inert')).toBe(false);
+      expect(dim()).toBeNull();
+      // Any other hub screen has no Stop and refuses nothing itself, so it waits as it did before.
+      act(() => useLibraryStore.setState({ hubSection: 'recents' }));
       await waitFor(() => expect(chrome.hasAttribute('inert')).toBe(true));
       expect(dim()).not.toBeNull();
-      act(() => useLibraryStore.setState({ hubProjectId: 'kept-project' }));
+      act(() => useLibraryStore.setState({ hubSection: 'projects', hubProjectId: 'kept-project' }));
       await waitFor(() => expect(chrome.hasAttribute('inert')).toBe(false));
       act(end);
       await waitFor(() => expect(chrome.hasAttribute('inert')).toBe(true));

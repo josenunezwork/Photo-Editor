@@ -168,6 +168,8 @@ export interface AskSlots {
   readonly engineStatus?: ReactNode;
   readonly engineSetup?: ReactNode;
   readonly engineEstimate?: ReactNode;
+  /** Also without an open photo. */
+  readonly estimateOnProject?: boolean;
   /** Directly above the box: which photos a set request covers. */
   readonly setScope?: ReactNode;
   /** The box's quiet line when `setScope` already names the photos. */

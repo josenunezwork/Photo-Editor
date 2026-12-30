@@ -1,0 +1,1 @@
+desktop/scripts/codeBoxAttacks/main.ts | package:http fetch | loopback | The attacks on the program box: listens on 127.0.0.1 only, asks itself once, and counts what reaches it; run by hand, never in the app.

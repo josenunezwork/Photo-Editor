@@ -113,10 +113,22 @@ src/
         run/          # conversations, checkpoints, history, receipts, replay, retries, and continuation
         selection/    # color-range and saved-selection proposals and brief bindings
         trust/        # authority profiles, external consent, trust policy, graduation, and persistence
+      askRoad/        # Ask's one road for photos: one program with photo tools, run in passes, looked at, and mended
+      askSet/         # one sentence for a whole set of photos: one program, measured, what falls out named
+      crafts/         # small building blocks for Ask that won their trial: the look of an edited example, a pause for an engine that is away
+      askLook/        # a close look at a finished Ask picture, and what "Done" rests on
+      programBox/     # the program box's contract and kit, the only part of src/ that desktop/ reads besides the bridge contract; reaches nothing impure
+      askFace/        # Ask as one place: what a person says, sees, pays and answers, and what the work behind it owes them
+      askLive/        # what a person sees while Ask works: one stream of events, and the plan read out of a program
       generalImage/   # explicit task assets, sandbox protocol, and candidate admission
         sources/      # closed LayerProgram Source plugins and matte-clamped execution seam
+      imagine/        # takes over from a picture an image model drew only what was wanted; the rest stays the photo's
       core/           # shared parsers, canonical data/digests, budgets, witnesses
+      askChain/       # picture code Ask's photo tools share: cuts, parts for an image model, close views
+      askLive/        # what a person sees while Ask works, as one stream of events
+      cutTool/        # a thing cut out of a photo with a report, and laid down to stand somewhere else
       procedure/      # reviewed V1/V2/V3 procedure parsing and local execution policy
+      program/        # a wish turned into a small program: the task a writer reads, its consent, and the mends
       project/        # project planning and durable jobs/
       provider/       # browser-safe protocol types and Node/loopback provider transports
                       #   (+ the ADR 0046 agentic-only browser responder, BYO key)

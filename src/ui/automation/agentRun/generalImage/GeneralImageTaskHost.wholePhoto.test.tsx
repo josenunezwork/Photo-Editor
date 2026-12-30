@@ -32,6 +32,7 @@ const ASK_SET_SOURCE_FILES = [
   'askSetTypes.ts', 'askSetTilePure.ts',
   'useAskSetSession.ts',
   'useAskSetFollowUps.ts',
+  'useAskSetOwnWish.ts',
   'useAskSetInspection.ts',
   'useAskSetKeepUndo.ts',
   'useAskSetPreparation.ts',

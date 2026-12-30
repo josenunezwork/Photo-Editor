@@ -1,0 +1,157 @@
+// @vitest-environment jsdom
+/** What leaves the page before a press, with everything that can send or pay behind one counter. */
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+import { useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
+import { openProgramForWish, useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+
+const fake = vi.hoisted(() => ({ calls: [] as string[], choice: { on: true, isForced: false, isKnown: false }, isStored: true, fails: false, asks: false }));
+vi.mock('@/lib/platform/host/platformHost', async (original) => {
+  const own = await original<{ getPlatformHost: () => object }>(), ok = (value: unknown) => Promise.resolve({ ok: true, value });
+  const noted = (name: string, value: unknown) => () => { fake.calls.push(name); return ok(value); };
+  const choose = (part: object) => { if (!fake.isStored) return Promise.resolve({ ok: false, code: 'failed' }); fake.choice = { ...fake.choice, ...part }; return ok(fake.choice); };
+  return { ...own, getPlatformHost: () => ({
+    ...own.getPlatformHost(),
+    ai: { list: noted('ai.list', { providers: [] }), run: noted('ai.run', null), cancel: noted('ai.cancel', null) },
+    models: { status: noted('models.status', { available: ['isnet'] }), segment: noted('models.segment', null) },
+    programBox: { status: () => ok(fake.choice), choose, known: () => choose({ isKnown: true }), start: noted('box.start', null), step: noted('box.step', null), end: () => ok(null) },
+  }) };
+});
+vi.mock('@/lib/automation/program/writeProgram', async original => ({
+  ...await original<object>(), consentToWrite: () => ({}),
+  programWriters: () => { fake.calls.push('ai.list'); return Promise.resolve([{ id: 'claude', label: 'Claude Code', kind: 'cli', billing: 'own-account', availability: 'offered' }]); },
+  askConnected: () => () => { fake.calls.push('writer'); return fake.fails ? Promise.reject(new Error('no answer')) : new Promise(() => undefined); },
+}));
+vi.mock('@/lib/automation/generalImage/chainClient', () => ({
+  chainCan: () => { fake.calls.push('engine.can'); return Promise.resolve({ ask: fake.asks, paint: false, say: '' }); },
+  engineAsk: () => { fake.calls.push('engine.ask'); return new Promise(() => undefined); }, enginePaint: () => { fake.calls.push('engine.paint'); return new Promise(() => undefined); },
+}));
+vi.mock('./photoPorts', async original => ({ ...await original<object>(), readOpenPhoto: () => Promise.resolve({ width: 1, height: 1, data: new Uint8ClampedArray(4).fill(255) }) }));
+vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => ({}) }));
+vi.mock('@/lib/export/encoderWorker', () => ({ encodeInWorker: () => Promise.resolve({ arrayBuffer: () => Promise.resolve(new ArrayBuffer(1)) }) }));
+
+import { lookAhead } from './askAhead';
+import { AskFaceWindow } from './AskFaceWindow';
+import { chooseNewAsk, whatIsNotKept } from './newAskSetting';
+
+/** These only look at what is on this Mac. */
+const LOOKS = ['ai.list', 'models.status', 'engine.can'], sent = (): string[] => fake.calls.filter(name => !LOOKS.includes(name));
+const press = async (name: string): Promise<void> => { const button = await screen.findByRole('button', { name }); await waitFor(() => { expect(button.hasAttribute('disabled')).toBe(false); }); await act(async () => { fireEvent.click(button); await Promise.resolve(); }); };
+
+beforeEach(() => {
+  Object.assign(fake, { calls: [], choice: { on: true, isForced: false, isKnown: false }, isStored: true, fails: false, asks: false });
+  HTMLElement.prototype.checkVisibility = () => true;
+  URL.createObjectURL = () => 'blob:none'; URL.revokeObjectURL = () => undefined;
+  vi.stubGlobal('fetch', () => { fake.calls.push('fetch'); return Promise.reject(new Error('no net')); });
+  document.body.innerHTML = '<div id="canvas-workspace"></div>';
+  useEditorStore.setState({ resourceBridge: { captureCompositeSample: () => ({ width: 1, height: 1, data: new Uint8Array(4) }) } as never });
+  useEditorStore.getState().setDocument(createBlankDocument(20, 20));
+  useProgramBoxWindow.setState({ on: true, isNew: true, isAlive: false, older: false, open: true, wish: 'Paint the wall', files: null, begun: null, wantsEarlier: false, unsaid: '' });
+  useAskWorkspaceDraftStore.setState({ pending: null, composerOccupied: false });
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); useEditorStore.setState({ resourceBridge: null }); });
+
+it('sends nothing until the person has read the first card and then pressed Ask', async () => {
+  render(<AskFaceWindow />);
+  await screen.findByRole('button', { name: 'Go On' });
+  expect(fake.calls).toEqual([]);
+  await press('Go On');
+  expect(fake.choice.isKnown).toBe(true);
+  await screen.findByRole('button', { name: 'See What Is Sent' });
+  expect(sent()).toEqual([]);
+  await press('Ask');
+  await waitFor(() => { expect(sent()).toEqual(['writer']); });
+});
+
+it('says before Ask that Claude looks at the result with the photos once more, and none of that goes out before', async () => {
+  useProgramBoxWindow.setState({ isNew: false });
+  fake.asks = true;
+  render(<AskFaceWindow />);
+  // The line that one press in Ask's box sends by says it, too.
+  expect((await lookAhead({} as never, null, new AbortController().signal))?.says).toMatch(/^Claude \S+ gets your words and a small picture.*Claude looks at the result, too\./u);
+  await press('See What Is Sent');
+  await screen.findByText(/Before you see the result, Claude looks at it close up.*the photos you gave once more, small/su);
+  expect(sent()).toEqual([]);
+  await press('Ask');
+  // The look waits for a result: until there is one, only the writer has been asked.
+  await waitFor(() => { expect(sent()).toEqual(['writer']); });
+});
+
+it('goes off from the first card without having looked at anything', async () => {
+  render(<AskFaceWindow />);
+  await press('Turn Off');
+  await waitFor(() => { expect(useProgramBoxWindow.getState()).toMatchObject({ on: false, open: false }); });
+  expect(fake.choice.on).toBe(false);
+  expect(fake.calls).toEqual([]);
+});
+
+it('leaves work in the bar where it is when it goes off in the middle, and goes with the end of it', async () => {
+  useProgramBoxWindow.setState({ isNew: false });
+  render(<AskFaceWindow />);
+  await press('Ask');
+  expect(await whatIsNotKept()).toEqual({ is: 'bar' });
+  fake.isStored = false;
+  expect(await chooseNewAsk(false)).toBe(false);
+  expect(useProgramBoxWindow.getState().on).toBe(true);
+  fake.isStored = true;
+  await act(async () => { await chooseNewAsk(false); });
+  expect(useProgramBoxWindow.getState()).toMatchObject({ on: false, open: true, isAlive: true });
+  await press('Stop');
+  await press('Try Again');
+  await waitFor(() => { expect(useProgramBoxWindow.getState().open).toBe(false); });
+});
+
+const inBox = (): string | undefined => useAskWorkspaceDraftStore.getState().pending?.text;
+it('gives unsent words back to the panel, whether it is closed or turned off, and drops none for want of room', async () => {
+  useProgramBoxWindow.setState({ isNew: false });
+  render(<AskFaceWindow />);
+  await press('Close');
+  await waitFor(() => { expect(inBox()).toBe('Paint the wall'); });
+  expect(useProgramBoxWindow.getState()).toMatchObject({ open: false, wantsEarlier: false });
+  useAskWorkspaceDraftStore.setState({ pending: null, composerOccupied: true });
+  act(() => { useProgramBoxWindow.setState({ open: true }); });
+  await screen.findByRole('button', { name: 'Ask' });
+  await act(async () => { await chooseNewAsk(false); });
+  await waitFor(() => { expect(useProgramBoxWindow.getState().unsaid).toBe('Paint the wall'); });
+  expect(sent()).toEqual([]);
+});
+
+it('goes on with what a press in the box has begun: it is sent once, and never again by a bar put up anew', async () => {
+  useProgramBoxWindow.setState({ isNew: false, open: false });
+  const ahead = await lookAhead({} as never, null, new AbortController().signal);
+  expect(ahead?.says).toMatch(/^Claude \S+ gets your words/u);
+  expect(sent()).toEqual([]);
+  act(() => { openProgramForWish('Paint the wall', null, ahead!.begin('Paint the wall')); });
+  expect(useProgramBoxWindow.getState().isAlive).toBe(true);
+  render(<StrictMode><AskFaceWindow /></StrictMode>);
+  await screen.findByRole('button', { name: 'Stop' });
+  await waitFor(() => { expect(sent()).toEqual(['writer']); });
+  expect(useProgramBoxWindow.getState()).toMatchObject({ begun: null, isAlive: true });
+  cleanup();
+  useProgramBoxWindow.setState({ open: true });
+  render(<AskFaceWindow />);
+  await screen.findByRole('button', { name: 'Ask' });
+  expect(sent()).toEqual(['writer']);
+});
+
+it('offers the earlier Ask when it gives up: the words go there once, by a press, and nothing is sent by it', async () => {
+  useProgramBoxWindow.setState({ isNew: false });
+  fake.fails = true;
+  render(<AskFaceWindow />);
+  await press('Ask');
+  await screen.findByRole('button', { name: 'Use Earlier Ask' });
+  const before = sent().length;
+  useAskWorkspaceDraftStore.setState({ composerOccupied: true });
+  await press('Use Earlier Ask');
+  await screen.findByText(/has other words in its box/u);
+  expect(useProgramBoxWindow.getState()).toMatchObject({ open: true, wantsEarlier: false });
+  useAskWorkspaceDraftStore.setState({ composerOccupied: false });
+  await press('Use Earlier Ask');
+  await waitFor(() => { expect(useProgramBoxWindow.getState()).toMatchObject({ open: false, wantsEarlier: true }); });
+  expect(inBox()).toBe('Paint the wall');
+  expect(sent()).toHaveLength(before);
+});

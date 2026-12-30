@@ -547,6 +547,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/agent/creativePartner/setFramingCopy.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/ui/canvas/agent/partner/askSetFraming.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/ui/canvas/agent/partner/askSetFrame.ts' },
+  { chunk: 'agent-set-pixels', match: 'exact', path: 'src/ui/canvas/agent/partner/askSetFullSizeFill.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/ui/canvas/agent/partner/carryBackdropOn.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/ui/canvas/agent/partner/redrawForSet.ts' },
   // The set-pixels worker reads the crop math too, so it cannot sit in agent-run (UI); in look-photo-analysis every install carried it.
@@ -619,6 +620,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/photoThings.ts' },
   // Shared by three on-demand features; in `look-photo-analysis` every install carried it for the hash compare alone.
   { chunk: 'menu-rare-photo-measurements', match: 'exact', path: 'src/lib/library/photoMeasurements.ts' },
+  // Two short keys that Ask's set asks for too: in `project-photo-review` they brought that whole review along.
+  { chunk: 'menu-rare-photo-measurements', match: 'exact', path: 'src/lib/library/photoMeasurementCache.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/library/photoHashDistance.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/library/photoMeasurementWorker.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/toneMatch.ts' },
@@ -657,6 +660,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/homography.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/automation/core/digest.ts' },
   { chunk: 'menu-rare-request-words', match: 'exact', path: 'src/lib/command/requestNormalizer.ts' },
+  // The check of a wish for what is not made here: every road to a model asks it, and none needs the rest of Ask's rules for that.
+  { chunk: 'menu-rare-wish-check', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/personRecolorWords.ts' },
+  // One turn of the person's own AI program: recorded automations and Ask's programs both take it.
+  { chunk: 'menu-rare-own-ai-turn', match: 'exact', path: 'src/lib/automation/provider/desktopCliProviderTurn.ts' },
   { chunk: 'menu-rare-request-words', match: 'exact', path: 'src/lib/command/spokenNumbers.ts' },
   // Ask's set and the consistency check both load this chunk already.
   { chunk: 'menu-rare-request-words', match: 'exact', path: 'src/ui/projects/photoNameList.ts' },
@@ -782,6 +789,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetKeepStepCopy.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/useAskSetInspection.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/useAskSetFollowUps.ts' },
+  { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/useAskSetOwnWish.ts' },
+  { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetOwnWish.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/useAskSetSession.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetTypes.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetTilePure.ts' },
@@ -805,6 +814,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetReviewCopy.ts' },
   // Ask's side of the set on the grid: read only by the set controller, and it reads the set's keep rules.
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetGridResults.ts' },
+  { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/projects/ask-set-lazy/AskSetDoubtRow.tsx' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetStorage.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/askSetSourceRevision.ts' },
   // The set controller imports these only when it sends a set to the engine or checks a set's areas.
@@ -1019,7 +1029,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/recorded/recordedContextPacket.ts',
     'src/lib/automation/recorded/recordedModelCompile.ts',
     'src/lib/automation/provider/recordedBrowserProviderTurn.ts',
-    'src/lib/automation/provider/desktopCliProviderTurn.ts',
     'src/ui/panels/history-recorder-lazy/useApplySavedSteps.ts',
   ] as const).map(path => ({ chunk: 'history-recipe-recorder' as const, match: 'exact' as const, path })),
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/colorProfile.ts' },
@@ -1551,7 +1560,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'CatalogueLookProposal.tsx', 'useCatalogueLookProposal.ts', 'useCatalogueLookChips.ts', 'catalogueLookChips.ts',
     'catalogueLookProposalSteps.ts', 'useProjectLookApply.ts', 'useProjectLookAuthoring.ts', 'findPassingSamples.ts', 'catalogueKeepAllReady.ts',
     'keepUndoStep.ts', 'keepUndoStepCopy.ts', 'takeBackKeep.ts',
-    'lookProposalLayout.ts', 'catalogueLookPreviewCopy.ts', 'NeedYouRow.tsx', 'needYouGroups.ts', 'needYouCopy.ts', 'lookRequestRoute.ts',
+    'lookProposalLayout.ts', 'catalogueLookPreviewCopy.ts', 'NeedYouRow.tsx', 'lookRequestRoute.ts',
     // Details' run sections and the left-alone line: reached through `import()` or from files already in this chunk.
     'RunDetails.tsx', 'runDetailsModel.ts', 'runDetailsCopy.ts', 'LeftAloneLine.tsx', 'leftAloneCopy.ts',
     'CatalogueNeedYouRuns.tsx', 'FoundOutlinesLine.tsx', 'useSampleOutlines.tsx', 'keepableLookSize.ts',
@@ -1781,7 +1790,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-photo-review', match: 'exact', path: 'src/ui/projects/projectTriageReview.ts' },
   { chunk: 'project-photo-review', match: 'exact', path: 'src/ui/projects/projectPhotoSubjectEvidence.ts' },
   { chunk: 'project-photo-review', match: 'exact', path: 'src/lib/library/projectPhotoMeasurements.ts' },
-  { chunk: 'project-photo-review', match: 'exact', path: 'src/lib/library/photoMeasurementCache.ts' },
   { chunk: 'project-photo-review', match: 'exact', path: 'src/lib/library/projectTriageFlags.ts' },
   // Creative Studio remains exact-path first-use work; similarly named future
   // modules stay install-cached until their source and authority are reviewed.
@@ -1832,6 +1840,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'editor-coach', match: 'exact', path: 'src/ui/canvas/editor-coach-lazy/editorGuardTypes.ts' },
   // Local segmentation uses exact reviewed entry modules. A filename or path
   // substring would let unrelated canvas code escape install caching unchecked.
+  // No model and no code of one: it asks the Mac app, for Ask's photo tools alone.
+  { chunk: 'menu-rare-ask-steps', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/desktopNativeSegmentation.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/subjectSelectionCanvas.ts' }, { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/subjectOneLayer.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/layerSubject.ts' },
@@ -2148,6 +2158,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/generalImage/candidateOptions.ts',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-run', match: 'exact', path })),
   ...IMAGE_ENGINE_CORE_SOURCE_PATHS.map((path): ManualChunkSourcePin => ({ chunk: 'agent-image-core', match: 'exact', path })),
+  // Ask's photo tools measure a cut-out's shadow with it, too, and need none of the programs around it.
+  { chunk: 'menu-rare-shadow-grounding', match: 'exact', path: 'src/lib/automation/generalImage/objectShadowGrounding.ts' },
   ...IMAGE_ENGINE_PROGRAM_SOURCE_PATHS.map((path): ManualChunkSourcePin => ({ chunk: 'agent-image-program', match: 'exact', path })),
   ...IMAGE_ENGINE_COLLECTION_SOURCE_PATHS.map((path): ManualChunkSourcePin => ({ chunk: 'agent-image-collection', match: 'exact', path })),
   { chunk: 'agent-image-collection', match: 'prefix', path: 'src/ui/automation/agentRun/generalImage/collection/' },
@@ -2953,6 +2965,8 @@ export default defineConfig(({ command }) => {
           // The manual's pages, read as text by `manualPages.ts`. Not a source pin, those name files below src/; on their own
           // they join a file of the offline install, 80 kB that nothing there can open.
           if (id.includes('/docs/manual/')) return 'menu-rare-manual';
+          if (id.includes('/src/lib/automation/programBox/kit/PAGE.md')) return 'menu-rare-program-box';
+          if (id.includes('/src/lib/automation/programBox/kit/PHOTO.md')) return 'menu-rare-ask-steps';
           // LiteRT's JS runtime is reachable only through the exact reviewed
           // local segmentation runtime above; model and WASM retain their
           // separately reviewed first-use paths.

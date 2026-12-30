@@ -14,6 +14,7 @@ import { setGeometryAsOnePhoto } from './setPhotoGeometry';
 import { SET_FRAMING_COPY } from './setFramingCopy';
 import { readBackgroundReplacementRequestV1 } from './regions/backgroundReplacement';
 import { repairAskSpellingV1 } from './spellingRepair';
+import { wishWithVerb, withoutTellDoubtful } from './spokenSetWish';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import type { ToneScope } from '@/lib/marketplace/toneMatch';
 
@@ -62,6 +63,8 @@ export interface AskSetCompiledIntent {
   readonly photoOperations?: Readonly<Record<string, MeasuredPhotoCorrection>>;
   /** A background or framing of its own for each photo that needs one, by the same id; `backgroundFill` is then null. Read through `intentForPhoto`. */
   readonly photoFills?: Readonly<Record<string, AskSetBackgroundFillIntent>>;
+  /** Another wish for single photos, said after the set was drafted ("just crop these square"), by the same id. Read through `intentForPhoto`. */
+  readonly photoWishes?: Readonly<Record<string, AskSetCompiledIntent>>;
 }
 
 export interface ReadAskSetRequestOptions {
@@ -418,11 +421,18 @@ export function readAskSetRequest(
   rawText: string,
   options: ReadAskSetRequestOptions = {},
 ): AskSetCompiledIntent | null {
+  const asked = withoutTellDoubtful(rawText);
+  if (asked !== rawText) {
+    const wish = readAskSetRequest(asked, options);
+    return wish && Object.freeze({ ...wish, originalText: rawText });
+  }
   const compiled = compileAskSetRequest(rawText, options);
   const typed = stripConversationalEdgesV1(repairAskSpellingV1(rawText).text);
   const measured = compiled && readMeasuredSetCorrection(typed, compiled);
   if (measured) return measured;
   if (!compiled?.engineStepWords) return compiled;
+  const withVerb = wishWithVerb(typed, options.availableSetCount), whole = withVerb ? compileAskSetRequest(withVerb, options) : null;
+  if (whole && whole.engineStepWords === null) return Object.freeze({ ...whole, originalText: compiled.originalText });
   const plain = plainSetWords(typed);
   const taken = (again: AskSetCompiledIntent) => Object.freeze({ ...again, originalText: compiled.originalText, scope: plain?.selection ? 'selection' as const : compiled.scope });
   const again = plain ? compileAskSetRequest(plain.words, options) : null;

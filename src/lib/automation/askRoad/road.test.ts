@@ -1,0 +1,195 @@
+import { expect, it, vi } from 'vitest';
+
+import { NoAnswer, NotSent, type ModelAsk } from '@/lib/automation/askChain/types';
+import { BETTER_PAGE } from '@/lib/automation/askLook/better';
+import { WALK_PAGE } from '@/lib/automation/askLook/look';
+import { TOLD_PAGE, WHO_PAGE } from '@/lib/automation/askLook/told';
+
+import type { CutOut, Imagine } from './contract';
+import { files, photos, run, thing } from './kitRun.harness';
+import { newMemory } from './passes';
+import { takeRoad, type RoadJob } from './road';
+
+const HAND = "const photo = await readPicture('a.jpg'); const done = await imagine(photo, 'Take the hand away'); savePicture(done, 'new.png'); answer({say: 'The hand is gone.'});";
+const js = (program: string): string => `\`\`\`js\n${program}\n\`\`\``, other = (words: string): string => js(HAND.replace('Take the hand away', `Take the hand away, ${words}`));
+
+/** Draws a dark spot and leaves the rest, as an image model should. */
+const spot: Imagine = ({ photo }) => Promise.resolve({ ok: true, usd: 0.05, said: 'drawn', made: { ...photo, data: photo.data.map((one, n) => { const x = Math.floor(n / 4) % photo.width, y = Math.floor(n / 4 / photo.width); return n % 4 !== 3 && x >= 20 && x < 50 && y >= 15 && y < 45 ? one - 90 : one; }) } });
+
+/** `writes`: what the writer answers, one after the other. `finds`: what whoever looks would send back, for each result: true for the whole of it, then for each close part. */
+function job({ finds = [], writes, ...over }: Pick<RoadJob, 'agreed'> & Partial<Pick<RoadJob, 'look'>> & { finds?: readonly (readonly boolean[])[]; writes: string[] }) {
+  const asked: ModelAsk[] = [], fine = { see: 'x', ok: true };
+  let seen = -1;
+  const write = vi.fn<RoadJob['write']>(() => { const text = writes.shift(); return text === undefined ? Promise.reject(new Error('The writer was asked once too often.')) : Promise.resolve(text); });
+  const ask = vi.fn((question: ModelAsk) => {
+    asked.push(question);
+    // Each look begins with the walk over the whole.
+    if (question.page === WALK_PAGE) seen += 1;
+    const [whole = false, ...parts] = finds[seen] ?? [], count = Number(/(\d+) close-up/u.exec(question.words)?.[1] ?? 0);
+    return Promise.resolve({ usd: 0.001, ms: 1, text: JSON.stringify(question.page === WALK_PAGE ? { asked: [whole ? { what: 'the hand', see: 'a finger is left', ok: false } : fine], stands: [], whole: [fine], first: fine } : { close: Array.from({ length: count }, (_, n) => (parts[n] ? { see: `part ${n.toString()} is bad`, ok: false } : fine)) }) });
+  });
+  const mine = {
+    wish: 'Take the hand away', files, lists: '', page: 'THE PAGE', task: { words: 'Take the hand away', about: 'a.jpg: photo', pictures: 1 }, pictures: [{ jpeg: new Uint8Array(1), width: 80, height: 60 }],
+    run, photo: (name: string) => Promise.resolve(photos[name] ?? null), ports: { ask, cutout: vi.fn(), paint: vi.fn() } as never, cutOut: vi.fn<CutOut>(thing), imagine: vi.fn<Imagine>(spot), signal: new AbortController().signal,
+    write, glance: vi.fn<RoadJob['glance']>(() => Promise.resolve({ words: 'It answered.', pictures: [] })), look: 'always' as RoadJob['look'], jpeg: () => Promise.resolve(new Uint8Array(2)), onStage: () => undefined, agree: ({ pictures }) => Promise.resolve(pictures.every(({ isAgain }) => !isAgain)), ...over,
+  } satisfies RoadJob;
+  return { mine, asked };
+}
+const promptOf = (mine: { write: { mock: { calls: readonly (readonly unknown[])[] } } }, n: number): string => String(mine.write.mock.calls[n]![0]);
+
+it('asks its writer once when whoever looks would send nothing back', async () => {
+  const { asked, mine } = job({ writes: [js(HAND)] }), end = await takeRoad(mine);
+  expect([mine.write.mock.calls.length, mine.write.mock.calls[0]![2], asked.length, end.looks[0]!.doubts, end.outcome.answer?.say]).toEqual([1, 'small', 2, [], 'The hand is gone.']);
+  // The one who looks sees the photo it was made of, and is told the wish.
+  expect([asked[0]!.words.includes('Take the hand away'), asked[0]!.pictures.length >= 2]).toEqual([true, true]);
+});
+
+it('sends back what was found with its pictures, takes the large model for the third, and counts the result with the fewest faults', async () => {
+  const { mine } = job({ finds: [[true, true], [false, true], [true, true]], writes: [js(HAND), other('all of it'), other('and the ring')] }), end = await takeRoad(mine);
+  expect(mine.write.mock.calls.map(([, , who]) => who)).toEqual(['small', 'small', 'large']);
+  const told = promptOf(mine, 1);
+  expect(told).toContain('a finger is left');
+  expect(told).toContain('part 0 is bad');
+  expect(told).toContain('- a.jpg: drawn');
+  // The small picture of the photo, the whole result, and the close part.
+  expect(mine.write.mock.calls[1]![1].length).toBe(3);
+  expect([end.program.includes('all of it'), end.looks[0]!.doubts!.length]).toEqual([true, 1]);
+});
+
+it('mends the best result again and not the newest, when a mend made it worse or did not run', async () => {
+  const { mine } = job({ finds: [[false, true], [true, true]], writes: [js(HAND), other('all of it'), other('and the ring')] }), end = await takeRoad(mine);
+  expect(promptOf(mine, 1)).not.toContain('start from program');
+  expect(promptOf(mine, 2)).toContain('start from program 1');
+  // The program it starts from is there in full, with what was found in it.
+  expect(promptOf(mine, 2)).toContain(HAND);
+  expect(end.looks[0]!.doubts).toEqual([]);
+  const { mine: broken } = job({ finds: [[false, true]], writes: [js(HAND), js("throw new Error('one')"), other('all of it')] });
+  await takeRoad(broken);
+  expect(promptOf(broken, 2)).toContain('start from program 1');
+  const { mine: better } = job({ finds: [[true, true], [false, true]], writes: [js(HAND), other('all of it'), other('and the ring')] });
+  await takeRoad(better);
+  expect(promptOf(better, 2)).not.toContain('start from program');
+});
+
+it('keeps a good result whose doubt was wrong: a mend takes its place only with fewer faults, and when its judge does not like the older one better', async () => {
+  const mended = async (better: readonly string[], left: readonly boolean[] = []): Promise<boolean> => {
+    const { mine } = job({ finds: [[true], left, left], writes: [js(HAND), other('all of it'), 'KEEP'] }), { ask } = mine.ports as unknown as { ask: (question: ModelAsk) => Promise<unknown> }, answers = [...better];
+    mine.ports = { ...(mine.ports as object), ask: (question: ModelAsk) => (question.page === BETTER_PAGE ? Promise.resolve({ usd: 0.001, ms: 1, text: JSON.stringify({ better: answers.shift() }) }) : ask(question)) } as never;
+    return (await takeRoad(mine)).program.includes('all of it');
+  };
+  // Asked twice, the second time with the two in the other order: whoever only likes what comes first says nothing.
+  expect([await mended(['A', 'B']), await mended(['B', 'A']), await mended(['A', 'A']), await mended(['A', 'same']), await mended(['B', 'A'], [true])]).toEqual([false, true, true, false, false]);
+});
+
+it('hands the result over when nobody can look at it, and says so', async () => {
+  const { mine } = job({ writes: [js(HAND)] });
+  mine.ports = { ask: () => Promise.reject(new NoAnswer('The engine is busy.')), cutout: vi.fn(), paint: vi.fn() } as never;
+  const end = await takeRoad(mine);
+  expect([end.outcome.answer?.say, end.looks[0]!.doubts]).toEqual(['The hand is gone.', null]);
+});
+
+it('asks no question twice that got no answer, and keeps what another look found', async () => {
+  const { mine } = job({ finds: [[true]], writes: [js(HAND), other('all of it')] }), { ask } = mine.ports as unknown as { ask: RoadJob['ports']['ask'] };
+  let close = 0;
+  mine.ports = { cutout: vi.fn(), paint: vi.fn(), ask: (...all: Parameters<typeof ask>) => { if (all[0].page === WALK_PAGE) return ask(...all); close += 1; return Promise.reject(new NoAnswer('It took too long.')); } } as never;
+  await takeRoad(mine);
+  // One question about the close pictures for each of the two results; the leftover that the walk saw went back to the writer.
+  expect(close).toBe(2);
+  expect(promptOf(mine, 1)).toContain('a finger is left');
+});
+
+it('does not take a result that nobody saw for better than one with a small doubt', async () => {
+  const { mine } = job({ finds: [[false, true]], writes: [js(HAND), other('all of it')] }), { ask } = mine.ports as unknown as { ask: RoadJob['ports']['ask'] };
+  let walks = 0;
+  mine.ports = { cutout: vi.fn(), paint: vi.fn(), ask: (...all: Parameters<typeof ask>) => { if (all[0].page === WALK_PAGE) walks += 1; return walks > 1 ? Promise.reject(new NoAnswer('It took too long.')) : ask(...all); } } as never;
+  const end = await takeRoad(mine);
+  expect([end.program.includes('all of it'), end.looks[0]!.doubts!.length]).toEqual([false, 1]);
+});
+
+it('asks a busy engine again, for a look and for a picture, and pays once', async () => {
+  const { mine } = job({ writes: [js(HAND)] }), { ask } = mine.ports as unknown as { ask: RoadJob['ports']['ask'] }, busy = { ask: 0, paint: 0 }, memory = newMemory();
+  mine.ports = {
+    cutout: vi.fn(), ask: (...all: Parameters<typeof ask>) => { busy.ask += 1; return busy.ask === 1 ? Promise.reject(new NotSent('busy', 1)) : ask(...all); },
+    paint: () => { busy.paint += 1; return busy.paint === 1 ? Promise.reject(new NotSent('busy', 1)) : Promise.resolve({ usd: 0.06 }); },
+  } as never;
+  mine.imagine.mockImplementation(async (one, ports, signal) => { await ports.paint!({} as never, signal); return spot(one, ports, signal); });
+  const end = await takeRoad({ ...mine, memory });
+  expect([end.looks[0]!.doubts, busy, memory.paid.pictures, memory.paid.usd]).toEqual([[], { ask: 3, paint: 2 }, 1, 0.06]);
+});
+
+it('lets an engine be that stays away, and still hands the result over', async () => {
+  const { mine } = job({ writes: [js(HAND.replace("savePicture(done, 'new.png')", 'for (const n of [1, 2, 3, 4]) savePicture(done, `new-${n}.png`)'))] }), ask = vi.fn(() => Promise.reject(new NotSent('busy', 1)));
+  mine.ports = { ask, cutout: vi.fn(), paint: vi.fn() } as never;
+  const end = await takeRoad(mine), asked = ask.mock.calls.length;
+  expect([end.outcome.answer?.say, end.looks[0]!.doubts, asked <= 16]).toEqual(['The hand is gone.', null, true]);
+});
+
+it('finds without eyes that a photo came back much smaller', async () => {
+  const { mine } = job({ writes: [js(HAND.replace('savePicture(done,', 'savePicture(resize(done, {width: 40}),')), js(HAND)] }), end = await takeRoad(mine);
+  expect(promptOf(mine, 1)).toContain("the photo's own size");
+  expect(end.outcome.results[0]).toMatchObject({ width: 80 });
+});
+
+it('keeps what it had when the last program only fails', async () => {
+  const { mine } = job({ finds: [[true]], writes: [js(HAND), js("throw new Error('one')"), js("throw new Error('two')")] }), end = await takeRoad(mine);
+  expect([end.outcome.answer?.say, end.looks[0]!.doubts!.length]).toEqual(['The hand is gone.', 1]);
+});
+
+it('runs a program on when its writer says that the mistake only comes from the picture that is not drawn yet', async () => {
+  const program = HAND.replace("savePicture(done, 'new.png');", "if (done.data[(30 * 80 + 35) * 4] === 200) throw new Error('nothing changed'); savePicture(done, 'new.png');");
+  const { mine } = job({ writes: [js(program), 'KEEP'] }), end = await takeRoad(mine);
+  expect(promptOf(mine, 1)).toContain('KEEP');
+  expect([mine.imagine.mock.calls.length, end.program, end.outcome.results.length]).toEqual([1, program, 1]);
+});
+
+it('looks close at a picture that needed no photo tool, too, and lets an answer without one go the way it has', async () => {
+  const { asked, mine } = job({ writes: [js("savePicture(await readPicture('a.jpg'), 'new.png'); answer({say: 'x'});")] });
+  await takeRoad(mine);
+  expect([mine.glance.mock.calls.length, asked.map(({ page }) => page === WALK_PAGE), mine.write.mock.calls.length]).toEqual([0, [true], 1]);
+  // Of a strong writer only its drawings go back to it; what nobody has seen yet is looked at once before the person gets it.
+  const { asked: plain, mine: strong } = job({ look: 'never', writes: [js("savePicture(await readPicture('a.jpg'), 'new.png'); answer({say: 'x'});")] }), { asked: drawn, mine: paints } = job({ look: 'never', writes: [js(HAND)] });
+  await takeRoad(strong); await takeRoad(paints);
+  expect([strong.glance.mock.calls.length, plain.length, paints.glance.mock.calls.length, drawn.length]).toEqual([1, 1, 0, 2]);
+  for (const [look, writes, count] of [['always', [js("answer({say: 'There are 3.'});"), 'KEEP'], 2], ['never', [js("answer({say: 'There are 3.'});")], 1]] as const) {
+    const { asked: none, mine: words } = job({ look, writes: [...writes] });
+    await takeRoad(words);
+    expect([words.glance.mock.calls.length, none.length, words.write.mock.calls.length]).toEqual([1, 0, count]);
+  }
+});
+
+it('has a plain picture looked at by somebody else, too, where our own code finds a sign in it', async () => {
+  // A dark block whose hard edge was not in the photo; no photo tool made it, and its writer is strong.
+  const BLOCK = "const photo = await readPicture('a.jpg'); for (let y = 15; y < 45; y += 1) for (let x = 20; x < 50; x += 1) for (let c = 0; c < 3; c += 1) photo.data[(y * photo.width + x) * 4 + c] -= 90; savePicture(photo, 'new.png'); answer({say: 'x'});";
+  const { asked: fine, mine: right } = job({ look: 'never', writes: [js(BLOCK)] }), end = await takeRoad(right);
+  expect([fine.some(({ page }) => page === WALK_PAGE), right.write.mock.calls.length, end.looks[0]!.doubts]).toEqual([true, 1, []]);
+  const { mine: wrong } = job({ look: 'never', finds: [[true]], writes: [js(BLOCK), js(HAND)] }), mended = await takeRoad(wrong);
+  expect(promptOf(wrong, 1)).toContain('a finger is left');
+  expect([mended.outcome.answer?.say, mended.looks[0]!.doubts]).toEqual(['The hand is gone.', []]);
+});
+
+it('draws no more pictures than were agreed, and says so to the writer', async () => {
+  const words = ['green', 'navy', 'red', 'gold'].map((color) => `await imagine(photo, 'the jar in ${color}')`).join(', ');
+  const { mine } = job({ agreed: { pictures: 3, usd: 1 }, writes: [js(`const photo = await readPicture('a.jpg'); const all = [${words}]; savePicture(all[0], 'new.png'); answer({say: 'x'});`), js(HAND)] });
+  mine.imagine.mockImplementation(async (ask, ports, signal) => { await ports.paint!({} as never, signal); return spot(ask, ports, signal); });
+  (mine.ports as unknown as { paint: ReturnType<typeof vi.fn> }).paint.mockResolvedValue({ usd: 0.06 });
+  await takeRoad(mine).catch(() => undefined);
+  expect((mine.ports as unknown as { paint: ReturnType<typeof vi.fn> }).paint.mock.calls.length).toBe(3);
+  expect(promptOf(mine, 1)).toContain('3 pictures');
+});
+
+it('has what is said of photos looked at once more: a doubt goes back once, the better answer counts, and silence is no doubt', async () => {
+  const says = (name: string): string => js(`answer({say: 'A flame burns in ${name}.', value: ['${name}']});`), read = async (writes: string[], walks: (string | null)[]) => {
+    const { mine } = job({ look: 'never', writes }), pages: string[] = [];
+    mine.ports = { cutout: vi.fn(), paint: vi.fn(), ask: ({ page }: ModelAsk) => { pages.push(page); const text = walks.shift(); return text === null || text === undefined ? Promise.reject(new NoAnswer('It took too long.')) : Promise.resolve({ usd: 0, ms: 1, text }); } } as never;
+    const end = await takeRoad(mine);
+    return { mine, pages, end, doubts: end.looks.map(({ doubts, name }) => [name, doubts![0]!.why]) };
+  };
+  const wrong = JSON.stringify({ photos: [{ see: 'No flame.', right: 'not named', ok: false }, { see: 'A flame.', right: 'named', ok: true }] }), right = JSON.stringify({ photos: [{ see: 'No flame.', right: 'x', ok: true }, { see: 'A flame.', right: 'x', ok: true }] }), holds = JSON.stringify({ see: 'The wick is not lit.', right: 'A' });
+  const mended = await read([says('a.jpg'), says('b.jpg')], [wrong, holds, right]);
+  expect([mended.pages, promptOf(mended.mine, 1).includes('The wick is not lit.'), mended.end.outcome.answer?.value, mended.doubts, mended.end.notes]).toEqual([[TOLD_PAGE, WHO_PAGE, TOLD_PAGE], true, ['b.jpg'], [], []]);
+  // The second program is no better, or none came: the first stands, with its doubt.
+  const kept = await read([says('a.jpg'), says('a.jpg')], [wrong, holds, wrong, holds]);
+  expect([kept.end.outcome.answer?.value, kept.doubts, kept.mine.write.mock.calls.length]).toEqual([['a.jpg'], [['a.jpg', 'The wick is not lit.']], 2]);
+  const silent = await read([says('a.jpg')], [null]);
+  expect([silent.doubts, silent.end.notes, silent.mine.write.mock.calls.length]).toEqual([[], ['Not looked at a second time: a.jpg, b.jpg.'], 1]);
+});

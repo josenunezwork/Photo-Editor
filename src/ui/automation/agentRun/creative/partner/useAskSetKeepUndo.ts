@@ -225,6 +225,11 @@ function newestKeepAllActionId(
 
 let activeStoredUndoAbort: AbortController | null = null;
 
+/** One line of the project's conversation, also while its set is not open. Said again with the same id, it takes the place of the words before. */
+export function tellAskProject({ projectCreatedAt, projectId }: Pick<StoredAskSetKeepBatch, 'projectId' | 'projectCreatedAt'>, words: string, id = createId('ask-set')): void {
+  const key = askProjectConversationKey(projectId, projectCreatedAt);
+  writeAskProjectConversation(key, retainAskSetActionReply(readAskProjectConversation(key), id, words));
+}
 /**
  * Undoes a persisted Keep All batch after the live set (or project) was closed and reopened.
  * Uses the exact same project revert path (`planAskSetProjectRevert`) as live Undo; any photo edited since
@@ -262,12 +267,11 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
       alreadyChanged.push({ entry, name });
     }
   }
-  const convKey = askProjectConversationKey(batch.projectId, batch.projectCreatedAt);
   if (matchingEntries.length === 0) {
     removeAskSetKeepBatch(batch.actionId);
     if (alreadyChanged.length > 0) {
       const replyText = UNDO_ALL_COPY.replyUndoneSome(0, alreadyChanged.map(item => ({ name: item.name, reason: 'changed' as const })));
-      writeAskProjectConversation(convKey, retainAskSetActionReply(readAskProjectConversation(convKey), createId('ask-set'), replyText));
+      tellAskProject(batch, replyText);
     }
     return { undone: 0, stopped: false, storageFull: false, leftAlone: alreadyChanged.map(({ name }) => ({ name, reason: 'changed' })) };
   }
@@ -438,7 +442,7 @@ export async function undoStoredAskSetKeepBatch(batch: StoredAskSetKeepBatch): P
         ? UNDO_ALL_COPY.replyUndoneSome(undoneCount, leftAlone)
         : UNDO_ALL_COPY.replyUndoneAll(undoneCount);
     }
-    writeAskProjectConversation(convKey, retainAskSetActionReply(readAskProjectConversation(convKey), createId('ask-set'), replyText));
+    tellAskProject(batch, replyText);
     return { undone: undoneCount, stopped: controller.signal.aborted, storageFull: stoppedByStorage, leftAlone };
   } finally {
     endHubKeep?.();

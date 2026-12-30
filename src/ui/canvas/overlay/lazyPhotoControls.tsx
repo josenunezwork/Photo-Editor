@@ -9,6 +9,7 @@ import { registerEditorEntryWarmup } from '@/lib/shell/hubOpenTransition';
 import { useAddLightDialog } from '@/lib/shell/addLightState';
 import { usePaintByNumbersDialog } from '@/lib/shell/paintByNumbersState';
 import { useLineUpPhotosDialog } from '@/lib/shell/lineUpPhotosState';
+import { askProgramBoxSwitch, useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import { useAnotherSizeDialog, useSizeQuestions } from '@/lib/shell/anotherSizeState';
 import { useBackgroundBlurRequests } from '@/lib/shell/backgroundBlurState';
 import { useChooseByEyeDialog } from '@/lib/shell/chooseByEyeState';
@@ -48,6 +49,7 @@ const CleanPage = retryableSurface(async () => ({ default: (await import('@/ui/c
 const AddLight = retryableSurface(async () => ({ default: (await import('@/ui/canvas/light-lazy/AddLightDialog')).AddLightDialog }), 'Add Light', 'dialog', { rows: 4 });
 const PaintByNumbers = retryableSurface(async () => ({ default: (await import('@/ui/canvas/paint-by-numbers-lazy/PaintByNumbersDialog')).PaintByNumbersDialog }), 'Paint by Numbers', 'dialog', { rows: 5 });
 const Screenshot = retryableSurface(async () => ({ default: (await import('@/ui/canvas/screenshot-lazy/ScreenshotDialog')).ScreenshotDialog }), 'Screenshot', 'dialog', { rows: 5 });
+const ProgramBox = retryableSurface(async () => ({ default: (await import('@/ui/canvas/ask-face-lazy/AskFaceWindow')).AskFaceWindow }), 'Ask', 'dialog', { rows: 4 });
 const LineUpPhotos = retryableSurface(async () => ({ default: (await import('@/ui/canvas/line-up-lazy/LineUpPhotosDialog')).LineUpPhotosDialog }), 'Line Up Photos', 'dialog', { rows: 4 });
 const RestoreOldPhoto = retryableSurface(async () => ({ default: (await import('@/ui/canvas/restore-old-photo-lazy/RestoreOldPhotoDialog')).RestoreOldPhotoDialog }), 'Restore Old Photo', 'dialog', { rows: 5 });
 const ColorOldPhoto = retryableSurface(async () => ({ default: (await import('@/ui/canvas/color-old-photo-lazy/ColorOldPhotoDialog')).ColorOldPhotoDialog }), 'Color an Old Photo', 'dialog', { rows: 5 });
@@ -108,6 +110,7 @@ const WINDOWS = [
   [usePaintByNumbersDialog, PaintByNumbers],
   [useScreenshotStudio, Screenshot],
   [useLineUpPhotosDialog, LineUpPhotos],
+  [useProgramBoxWindow, ProgramBox],
   [useRestoreOldPhotoDialog, RestoreOldPhoto],
   [useColorOldPhotoDialog, ColorOldPhoto],
   [useSkyMoodDialog, SkyMood],
@@ -130,6 +133,7 @@ export function NextStepsStripMount(props: ComponentProps<typeof NextSteps>) {
   const recoverDetail = useRecoverDetailRequests((state) => state.requests > 0 || state.repeating !== null);
   const answer = useSizeQuestions((state) => state.answer), asksWhich = useOnceNeeded(answer !== null);
   useSizeWatch();
+  useEffect(askProgramBoxSwitch, []);
   useEffect(() => registerSmoothSkin((settings) => { void countAsWork(import('@/ui/canvas/smooth-skin-lazy/smoothSkinRun').then((module) => module.addSmoothSkin(settings),
     () => shopReadyPort()?.notify('Smooth Skin did not load. Check your connection, then try again.', 'error'))); }), []);
   useEffect(() => registerRecoverDetailRepeat((step) => { void countAsWork(import('@/ui/canvas/recover-detail-lazy/recoverDetailRun').then((module) => module.repeatRecoverDetail(step),

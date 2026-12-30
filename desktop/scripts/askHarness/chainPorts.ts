@@ -1,0 +1,103 @@
+/** What a chain may call, outside the app: the cut-out model of this tree, Claude through a command, and the image model. */
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import type { AnswerMemory } from '@/lib/automation/askChain/memory';
+import { NoAnswer, PAGE_WORTH_KEEPING, type ChainPorts, type ModelAsk, type ModelAnswer, type Pixels } from '@/lib/automation/askChain/types';
+import { coverAt } from '@/lib/automation/askSet/coverAt';
+
+import { saveHandImage } from '../../../scripts/hand/io';
+import { chainPainter, type SendPicture } from '../../../scripts/generalImageWorker/chainPaint';
+import { openLocalObjectModel } from '../../../scripts/marketplaceBatch/localObjectModel';
+import type { Purse } from './purse';
+
+/** Haiku and Sonnet only: dollars for a million tokens in and out, list prices of 29 December 2026. A cached token costs a tenth to read, a quarter more to write. */
+const MODELS = { small: { name: 'claude-haiku-5-5', in: 0.1, out: 0.5, most: 0.01 }, large: { name: 'claude-sonnet-5-6', in: 2, out: 10, most: 0.15 } } as const;
+interface Usage { readonly input_tokens: number; readonly output_tokens: number; readonly cache_read_input_tokens?: number; readonly cache_creation_input_tokens?: number }
+
+/** Everything secret leaves the environment at once and goes only to the one command that asks; what is started later (the program box, Python) cannot see it. */
+export function takeSecrets(): NodeJS.ProcessEnv {
+  const all = { ...process.env };
+  for (const name of Object.keys(process.env)) if (/KEY|TOKEN|SECRET/u.test(name)) Reflect.deleteProperty(process.env, name);
+  return all;
+}
+
+async function jpeg({ data, height, width }: Pixels, path: string): Promise<string> {
+  await saveHandImage(path, width, height, data, { quality: 90 });
+  return readFileSync(path).toString('base64');
+}
+
+/** `asker`: a command that takes the request on stdin and gives {text, usage} or {none, maybe}, `maybe` when it may have been paid all the same; null for the signed-in `claude` command, which costs no API money and touches no purse. */
+export interface AskOptions { readonly asker: string | null; readonly env: NodeJS.ProcessEnv; readonly desk: string; readonly effort: string; readonly purse: Purse }
+export function askClaude({ asker, desk, effort, env, purse }: AskOptions): ChainPorts['ask'] {
+  let count = 0;
+  mkdirSync(desk, { recursive: true });
+  // Several processes ask from one folder: without its own name one sends the picture that another has just written.
+  const mine = process.pid.toString();
+  return async ({ for: what, model, page, pictures, words }: ModelAsk, signal): Promise<ModelAnswer> => {
+    const from = Date.now(), n = (count += 1), { in: inPrice, most, name, out: outPrice } = MODELS[model];
+    const content = [...await Promise.all(pictures.map(async (one, k) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await jpeg(one, join(desk, `${mine}-${n.toString().padStart(2, '0')}-${what}-${(k + 1).toString()}.jpg`)) } }))), { type: 'text', text: words }];
+    writeFileSync(join(desk, `${mine}-${n.toString().padStart(2, '0')}-${what}.txt`), words);
+    if (asker === null) return byCommand(name, page, content, effort, from, signal);
+    // Killed or broken off, or answered without its count, the hold stays: it may have been paid.
+    const hold = purse.hold('claude', most), said = JSON.parse(await commandSays('node', [asker], JSON.stringify({ model: name, effort, page, content }), signal, env)) as { text?: string; stop?: string; usage?: Usage; none?: string; maybe?: boolean };
+    if (said.text === undefined || !said.usage) { if (said.text === undefined && !said.maybe) hold.settle(0, { none: said.none }); throw new NoAnswer(said.none ?? 'Claude gave no answer.'); }
+    const { cache_creation_input_tokens: written = 0, cache_read_input_tokens: read = 0, input_tokens: fresh, output_tokens: out } = said.usage, usd = ((fresh + written * 1.25 + read * 0.1) * inPrice + out * outPrice) / 1e6;
+    hold.settle(usd, { for: what, model: name, ...said.usage });
+    return { text: said.text, usd, ms: Date.now() - from };
+  };
+}
+
+function commandSays(command: string, args: readonly string[], given: string, signal: AbortSignal, env = process.env): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'inherit'], signal, env });
+    let out = '';
+    child.stdout.setEncoding('utf8').on('data', (piece: string) => { out += piece; });
+    child.once('error', reject);
+    child.once('close', () => { resolve(out); });
+    child.stdin.on('error', () => undefined).end(given);
+  });
+}
+
+async function byCommand(model: string, page: string, content: unknown, effort: string, from: number, signal: AbortSignal): Promise<ModelAnswer> {
+  const out = await commandSays('claude', ['-p', '--model', model, '--effort', effort, '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--system-prompt', page, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], `${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`, signal, page.length < PAGE_WORTH_KEEPING ? { ...process.env, DISABLE_PROMPT_CACHING: '1' } : process.env);
+  const last = out.split('\n').filter((line) => line.includes('"type":"result"')).map((line) => JSON.parse(line) as { is_error?: boolean; result?: string; total_cost_usd?: number }).at(-1);
+  if (!last || last.is_error || typeof last.result !== 'string') throw new NoAnswer(`claude gave no answer${last?.result ? `: ${last.result.slice(0, 200)}` : ''}.`);
+  return { text: last.result, usd: last.total_cost_usd ?? 0, ms: Date.now() - from };
+}
+
+/** Answers in a folder, one file each under the print of what was asked. Shared by all runs, so that a change of the code is tried on what was answered before. */
+export function answersIn(folder: string): AnswerMemory {
+  mkdirSync(folder, { recursive: true });
+  return {
+    // One that cannot be read was never whole: it is asked again.
+    get: (key) => { const path = join(folder, `${key}.json`); try { return Promise.resolve(existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as { answer?: ModelAnswer }).answer ?? null : null); } catch { return Promise.resolve(null); } },
+    put: (key, answer, { for: what, model, words }) => { const path = join(folder, `${key}.json`), scratch = `${path}.${process.pid.toString()}.tmp`; writeFileSync(scratch, JSON.stringify({ for: what, model, answer, words })); renameSync(scratch, path); return Promise.resolve(); },
+  };
+}
+
+const MOST_PICTURE = 0.16;
+/** The image model through a command: {png, words, ratio, size} on stdin, {raw, picture, mime, usd} or {none, notSent} back. Everything paid lies in `folder`. */
+export function paintBy(painter: string, folder: string, env: NodeJS.ProcessEnv, purse: Purse): NonNullable<ChainPorts['paint']> {
+  const send: SendPicture = async ({ height, others, png, shape, width, words }, signal) => {
+    const hold = purse.hold('pictures', MOST_PICTURE), said = JSON.parse(await commandSays('node', [painter], JSON.stringify({ pictures: [png, ...others].map((one) => ({ mime: 'image/png', data: Buffer.from(one).toString('base64') })), words, ratio: shape, size: Math.max(width, height) > 1100 ? '2K' : '1K' }), signal, env)) as { raw?: string; picture?: string; mime?: string; usd?: number; none?: string; notSent?: boolean };
+    if (said.raw !== undefined || said.notSent) hold.settle(said.usd ?? 0, { shape });
+    if (said.raw === undefined) throw Object.assign(new NoAnswer(said.none ?? 'The image model gave no answer.'), { notSent: said.notSent === true });
+    return { raw: Buffer.from(said.raw), image: said.picture ? { bytes: Buffer.from(said.picture, 'base64'), mimeType: said.mime ?? 'image/jpeg' } : null, usd: said.usd ?? 0 };
+  };
+  mkdirSync(folder, { recursive: true });
+  return chainPainter({ folder, send });
+}
+
+/** No model is fetched: what is not on this Mac is not there. */
+export function localTools(): Pick<ChainPorts, 'cutout'> & { close(): void } {
+  const model = openLocalObjectModel({ fetch: () => Promise.reject(new Error('The cut-out model is not on this Mac.')) });
+  return {
+    async cutout({ data, height, width }) {
+      return coverAt(await model.segmentObject({ width, height, rgba: new Uint8Array(data) }), { width, height });
+    },
+    close: () => { model.close(); },
+  };
+}
+

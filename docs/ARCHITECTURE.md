@@ -61,6 +61,7 @@ pixels, strict TypeScript for all of it. The standard version has no server of i
 | What opens and what is saved | `src/lib/image/`, `src/lib/project/`, `src/lib/export/` |
 | Projects | `src/ui/projects/`, `src/lib/library/` |
 | What Ask understands | `src/lib/automation/agent/creativePartner/intentCompiler.ts` |
+| Ask's one road for photos (`takeRoad`: one program with photo tools, run in passes), and the close look at a finished picture | `src/lib/automation/askRoad/`, `src/lib/automation/askLook/` |
 | The image engine | `scripts/generalImageWorker/`, `src/lib/automation/generalImage/` |
 | A command for many photos | `scripts/`; what exists is in [BATCH_TOOLS.md](BATCH_TOOLS.md) |
 | Colors, spacing, buttons | [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md), `src/theme/tokens.css` |
@@ -342,9 +343,17 @@ Everything under `src/`. A new folder needs its place here and in [DIRECTORY_LAY
 | --- | --- |
 | `core/`, `src/lib/automation/provider/` | Strict parsing, digests, limits; talking to model providers |
 | `src/lib/automation/recipe/`, `recorded/`, `procedure/` | Recipes and the list of commands, recorded steps, reviewed procedures |
+| `src/lib/automation/askFace/` | Ask as one place: what a person says, sees, pays and answers, and what the work behind it owes them |
+| `src/lib/automation/askLive/` | What a person sees while Ask works: one stream of events for a program, a job in steps and a batch |
+| `src/lib/automation/askSet/` | One sentence for a whole set of photos: one program for all, code that measures how even the set is, and what falls out by name |
+| `src/lib/automation/crafts/` | Small building blocks for Ask that won their trial: the light and color of an edited example for other photos, and a pause for an engine that stays away |
+| `src/lib/automation/program/` | A wish turned into a small program for the Mac app's closed box: the task, the consent, the mends |
+| `src/lib/automation/programBox/` | The program box's contract and kit: the one part of `src/` that `desktop/` reads besides the bridge contract; it reaches no window, page, store or platform |
 | `src/lib/automation/project/` | Plans for projects, saved looks, long runs |
 | `src/lib/automation/generalImage/`, `sources/` | The app's half of the image engine, and where its new pixels come from |
+| `src/lib/automation/askChain/`, `src/lib/automation/askLive/`, `src/lib/automation/cutTool/` | The picture code Ask's photo tools share (cuts, parts for an image model, close views), what a person sees while it works, and the tool that cuts a thing out and stands it somewhere else |
 | `spatial/`, `studio/` | Drafts of areas; the formats of Creative Studio |
+| `src/lib/automation/imagine/` | Takes over from a picture an image model drew only what was wanted; the rest stays the photo's |
 | `src/lib/automation/agent/` | What a model may do and how it is checked, in the folders below |
 | `brief/`, `plan/`, `creativePlanner/`, `ghost/` | The task, the plan, a model's proposals, previews of a plan |
 | `capability/`, `operation/`, `trust/`, `delegation/` | What exists, what is allowed, what the person permitted, longer assignments |

@@ -36,6 +36,8 @@ export function countAskSetOutcomes(tiles: readonly CountedTile[]) {
     total: tiles.length,
     drafts: active.filter(isReadySetDraft).length,
     edgeChecks: active.filter(tile => tile.matteConfidence === 'low' && !needsSetProductChoice(tile)).length,
+    /** The edge checks that have a draft; the others were never among `drafts`. */
+    edgeDrafts: active.filter(tile => tile.matteConfidence === 'low' && isReadySetDraft(tile)).length,
     subjectChoices: active.filter(tile => tile.subjectReview === 'choose-product').length,
     scenes: active.filter(tile => tile.subjectReview === 'scene-photo').length,
     eligible: active.filter(canKeepSetTileInBatch).length,
@@ -122,7 +124,8 @@ export function askSetTileRuns<T extends RunTile>(tiles: readonly T[], stoppedWi
 }
 
 /** `withEngine` and `waitingOnAnswer` are optional so callers that build counts by hand (and read no engine part) keep compiling. */
-export type AskSetReviewCounts = Omit<ReturnType<typeof countAskSetOutcomes>, 'withEngine' | 'waitingOnAnswer'> & {
+export type AskSetReviewCounts = Omit<ReturnType<typeof countAskSetOutcomes>, 'withEngine' | 'waitingOnAnswer' | 'edgeDrafts'> & {
+  readonly edgeDrafts?: number;
   readonly withEngine?: number;
   readonly waitingOnAnswer?: number;
 };

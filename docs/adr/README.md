@@ -511,3 +511,34 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2193 | [Draft ADR: on macOS every Claude that Anthropic signed is approved](2193-draft-adr-on-macos-every-claude-that-anthropic-signed-is.md) |
 | 2194 | [Fast exposure-bracket alignment, named stray-shot exclusion, and a Natural-to-Strong Exposure Fusion preview](2194-fast-exposure-bracket-alignment-and-a-live-hdr-preview.md) |
 | 2195 | [Exposure Fusion lines up shots of a turning camera and carries highlights past a shot's border](2195-exposure-fusion-follows-a-turning-camera.md) |
+| 2196 | [Ask: a new ground is no dark picture, a thing as large as it stays sharp, and one paid outline for one thing](2196-ask-a-new-ground-is-no-dark-picture-a-thing-as-large-as-it.md) |
+| 2197 | [A thing is cut out by three looks, and the cut says itself whether it can be used](2197-a-thing-is-cut-out-by-three-looks-and-the-cut-says-itself.md) |
+| 2198 | [A model the person has connected may write a program for a wish](2198-a-model-the-person-has-connected-may-write-a-program-for-a.md) |
+| 2199 | [Ask is one bar under the photo](2199-ask-is-one-bar-under-the-photo.md) |
+| 2200 | [Ask looks for a named thing itself before it asks for a tap](2200-ask-looks-for-a-named-thing-itself-before-it-asks-for-a-tap.md) |
+| 2201 | [One wish over a folder of hundreds](2201-one-wish-over-a-folder-of-hundreds.md) |
+| 2202 | [What a model may read when it writes a program for the program box](2202-what-a-model-may-read-when-it-writes-a-program-for-the.md) |
+| 2203 | [What is taken over from a picture an image model drew](2203-what-is-taken-over-from-a-picture-an-image-model-drew.md) |
+| 2204 | [Draft: a finished picture is looked at close before "Done"](2204-draft-a-finished-picture-is-looked-at-close-before-done.md) |
+| 2205 | [What Ask may send is fixed in the press, and what a program finished is never lost](2205-what-ask-may-send-is-fixed-in-the-press-and-what-a-program.md) |
+| 2206 | [A wish is told only what it needs](2206-a-wish-is-told-only-what-it-needs.md) |
+| 2207 | [Draft: a mend starts from the best result, and a plain picture with a sign is looked at, too](2207-draft-a-mend-starts-from-the-best-result-and-a-plain-picture.md) |
+| 2208 | [One wish, one program, and the program calls the photo tools](2208-one-wish-one-program-and-the-program-calls-the-photo-tools.md) |
+| 2209 | [SAM says which thing is cut out, the free finder says where its rim is](2209-sam-says-which-thing-is-cut-out-the-free-finder-says-where.md) |
+| 2210 | [One sentence for a whole set of photos](2210-one-sentence-for-a-whole-set-of-photos.md) |
+| 2211 | [A person sees Ask work while it works](2211-a-person-sees-ask-work-while-it-works.md) |
+| 2212 | [What a writer of programs is told without being asked, and what was tried and left out](2212-what-a-writer-of-programs-is-told-without-being-asked-and.md) |
+| 2213 | [The new Ask has a setting in the Mac app](2213-the-new-ask-has-a-setting-in-the-mac-app.md) |
+| 2214 | [A set works side by side, as far as the Mac allows](2214-a-set-works-side-by-side-as-far-as-the-mac-allows.md) |
+| 2215 | [A program that Ask wrote may run in a closed box in the Mac app](2215-a-program-that-ask-wrote-may-run-in-a-closed-box-in-the-mac.md) |
+| 2216 | [A cut is held against the colors of its ground before it calls itself good](2216-a-cut-is-held-against-the-colors-of-its-ground-before-it.md) |
+| 2217 | [A cut leaves the old ground behind](2217-a-cut-leaves-the-old-ground-behind.md) |
+| 2218 | [One shared place for the program box](2218-one-shared-place-for-the-program-box.md) |
+| 2219 | [One look for a whole project, made with the person's own Claude](2219-one-look-for-a-whole-project-made-with-the-person-s-own.md) |
+| 2220 | [A thing goes from an even ground without a model, and a thing that does not stand is named](2220-a-thing-goes-from-an-even-ground-without-a-model-and-a-thing.md) |
+| 2221 | [One Ask: a photo, a set and a project take the same road](2221-one-ask-a-photo-a-set-and-a-project-take-the-same-road.md) |
+| 2222 | [What fifteen jobs that Ask had never seen changed in it](2222-what-fifteen-jobs-that-ask-had-never-seen-changed-in-it.md) |
+| 2223 | [One sentence for a whole project: the doubtful photos stand first on the grid](2223-one-sentence-for-a-whole-project-the-doubtful-photos-stand.md) |
+| 2224 | [Ask keeps its word: one yes for what the card names, and nothing made is lost](2224-ask-keeps-its-word-one-yes-for-what-the-card-names-and.md) |
+| 2225 | [Draft: a finished job that went wrong says so](2225-draft-a-finished-job-that-went-wrong-says-so.md) |
+| 2226 | [No photo of a set is called good while something in it is plainly wrong](2226-no-photo-of-a-set-is-called-good-while-something-in-it-is.md) |

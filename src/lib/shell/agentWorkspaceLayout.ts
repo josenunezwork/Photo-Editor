@@ -564,11 +564,14 @@ export function hubKeepRunning(): boolean {
 
 /**
  * Input the busy fences let through while a Keep runs behind the project page: presses and plain keys on the page
- * itself, which refuses its own writes meanwhile. Drops, pastes and the app's chords still wait.
+ * itself, which refuses its own writes meanwhile, and a press on a project's card, which leads to such a page. Drops,
+ * pastes and the app's chords still wait.
  */
 export function hubKeepLetsThrough(event: Event): boolean {
   if (!hubKeepRunning()) return false;
-  if (!(event.target instanceof Element) || !event.target.closest('[data-project-detail]')) return false;
+  if (!(event.target instanceof Element)) return false;
+  if (event.target.closest('button[data-project-card]')) return event.type === 'click' || event.type === 'pointerdown';
+  if (!event.target.closest('[data-project-detail]')) return false;
   if (event.type !== 'keydown') return event.type === 'click' || event.type === 'pointerdown' || event.type === 'contextmenu';
   const key = event as KeyboardEvent;
   return !key.ctrlKey && !key.metaKey && !key.altKey;

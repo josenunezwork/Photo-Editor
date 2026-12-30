@@ -33,6 +33,7 @@ import { ACCOUNTS_PREFERENCE_COPY, PAID_IMAGE_GENERATION_PREFERENCE_COPY, PREFER
 
 // Desktop only: loads when a person opens it, never in the web build's path.
 const DesktopAccountsDialog = lazy(() => import('./accounts/DesktopAccountsDialog'));
+const NewAskPreference = lazy(() => import('./accounts/NewAskPreference'));
 
 const THEME_ICONS = {
   dark: <Moon aria-hidden="true" size={13} />, light: <Sun aria-hidden="true" size={13} />, system: <Monitor aria-hidden="true" size={13} />,
@@ -266,6 +267,7 @@ export function PreferencesDialog({
               label={PAID_IMAGE_GENERATION_PREFERENCE_COPY.label}
               onChange={() => usePaidImageGenerationPreference.getState().setChoice(!paidImageGeneration)}
             /> : null}
+            {host.programBox ? <Suspense fallback={null}><NewAskPreference /></Suspense> : null}
             {desktopAccounts ? (
               <PreferenceRow
                 description={ACCOUNTS_PREFERENCE_COPY.description}

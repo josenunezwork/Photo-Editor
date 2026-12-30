@@ -72,7 +72,7 @@ describe('web host', () => {
     expect(webPlatformHost.engine).toBeNull();
     expect(webPlatformHost.image).toBeNull();
     for (const section of WAVE3_SECTIONS) expect(webPlatformHost[section], section).toBeNull();
-    expect(Object.keys(webPlatformHost).sort()).toEqual(['accounts', 'ai', 'background', 'engine', 'files', 'folders', 'image', 'keys', 'login', 'memory', 'models', 'notify', 'photos', 'window']);
+    expect(Object.keys(webPlatformHost).sort()).toEqual(['accounts', 'ai', 'background', 'engine', 'files', 'folders', 'image', 'keys', 'login', 'memory', 'models', 'notify', 'photos', 'programBox', 'window']);
     expect(getPlatformHost()).toBe(webPlatformHost);
   });
 
@@ -573,9 +573,11 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
       { model: 'isnet', width: 2, height: 1, rgba: new Uint8Array(8), points: new Array(65).fill({ x: 0, y: 0, positive: true }) },
       { model: 'isnet', width: 2, height: 1, rgba: new Uint8Array(8), points: null },
       { model: 'isnet', width: 2, height: 1, rgba: new Uint8Array(8), path: '/tmp/a.png' },
+      ...['', ' spoon', 'a\nb', 'gpj\u202eexe', 'x'.repeat(121), 7].map(text => ({ model: 'sam31', width: 2, height: 1, rgba: new Uint8Array(8), text })),
+      { model: 'sam31', width: 2, height: 1, rgba: new Uint8Array(8), text: 'spoon', points: [{ x: 1, y: 0, positive: true }] },
     ],
     goodReply: { width: 2, height: 1, alpha: new Uint8Array(2) },
-    badReplies: [{ width: 2, height: 1, alpha: new Uint8Array(3) }, { width: 2, height: 1, alpha: [0, 0] }, { width: 2, height: 1, alpha: new Uint8Array(2), score: 1 }],
+    badReplies: [{ width: 2, height: 1, alpha: new Uint8Array(2), named: [{ alpha: new Uint8Array(3), score: 1 }] }, { width: 2, height: 1, alpha: new Uint8Array(2), named: [], masks: [] }, { width: 2, height: 1, alpha: new Uint8Array(3) }, { width: 2, height: 1, alpha: [0, 0] }, { width: 2, height: 1, alpha: new Uint8Array(2), score: 1 }],
   },
   'files.dragOut': {
     good: { name: 'cut out.png', bytes: BYTES },
@@ -690,6 +692,18 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
     goodReply: { openAtLogin: true },
     badReplies: [null, { openAtLogin: null }],
   },
+  'programBox.status': { good: {}, badRequests: [{ on: true }], goodReply: { on: false, isForced: false, isKnown: false }, badReplies: [null, {}, { on: true }, { on: 1, isForced: false, isKnown: false }, { on: true, isForced: false, isKnown: true, path: '/a' }] },
+  'programBox.choose': { good: { on: true }, badRequests: [{}, { on: 'yes' }, { on: true, isForced: true }, { on: true, path: '/a' }], goodReply: { on: true, isForced: false, isKnown: false }, badReplies: [null, { on: true }] },
+  'programBox.known': { good: {}, badRequests: [{ on: true }], goodReply: { on: true, isForced: false, isKnown: true }, badReplies: [{ isKnown: true }] },
+  'programBox.start': {
+    good: { frame: BYTES }, badRequests: [{}, { frame: 'text' }, { frame: new Uint8Array(0) }, { frame: BYTES, seconds: 900 }],
+    goodReply: { frame: BYTES, failed: null }, badReplies: [null, { frame: null, failed: null }, { frame: null, failed: 'other' }, { frame: BYTES, failed: 'time' }],
+  },
+  'programBox.step': {
+    good: { frame: BYTES }, badRequests: [{}, { frame: null }],
+    goodReply: { frame: null, failed: 'memory' }, badReplies: [{ frame: BYTES }],
+  },
+  'programBox.end': { good: {}, badRequests: [{ frame: BYTES }], goodReply: null, badReplies: [{}] },
 };
 
 describe('channel parsers', () => {
@@ -814,6 +828,8 @@ describe('channel parsers', () => {
     const half = Object.setPrototypeOf({ byteLength: DESKTOP_MAX_TRANSFER_BYTES / 2 + 1 }, Uint8Array.prototype) as Uint8Array;
     expect(parseResponse('photos.pick', { ok: true, value: { items: [{ name: 'a.jpg', bytes: half }, { name: 'b.jpg', bytes: half }] } }).ok).toBe(false);
     expect(parseRequest('ai.run', { runId: GRANT, id: 'codex', prompt: 'p', timeoutMs: 1000, images: [half, half] }).ok).toBe(false);
+    // Only claude takes them: another tool must not drop them without a word.
+    expect(['claude', 'codex'].map(id => parseRequest('ai.run', { runId: GRANT, id, prompt: 'p', timeoutMs: 1000, effort: 'low', system: 'Ours.' }).ok)).toEqual([true, false]);
   });
 
   it.each([

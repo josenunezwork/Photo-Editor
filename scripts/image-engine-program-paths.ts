@@ -38,7 +38,6 @@ export const IMAGE_ENGINE_PROGRAM_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/generalImage/markGroundingConfirmation.ts',
   'src/lib/automation/generalImage/markResidue.ts',
   'src/lib/automation/generalImage/markSegmentGrounding.ts',
-  'src/lib/automation/generalImage/objectShadowGrounding.ts',
   'src/lib/automation/generalImage/operationPlanRunner.ts',
   'src/lib/automation/generalImage/operationSceneFacts.ts',
   'src/lib/automation/generalImage/overlayHalo.ts',

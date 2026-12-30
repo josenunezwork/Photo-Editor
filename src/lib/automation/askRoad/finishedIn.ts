@@ -1,0 +1,57 @@
+/** The finished pictures of a program, each beside the given photo it still is: what the one who looks at them is handed. */
+import type { Pixels } from '@/lib/automation/askChain/types';
+import type { Finished } from '@/lib/automation/askLook/look';
+import { turnedFrom } from '@/lib/automation/askLook/turned';
+import { sheetOf, smaller } from '@/lib/automation/programBox/kit/sheet';
+import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
+import { CAREFUL, signsOf } from '@/lib/automation/programBox/seenWords';
+import { dimensionText } from '@/lib/shell/copyFormat';
+
+import { lightMoved } from './lightMoved';
+
+/** More than these are not looked at one by one; that is told, never passed over. */
+export const MOST_LOOKED_AT = 6;
+const ON_SHEET = 12, EDGE = 320;
+/** Of a photo that was changed, so much is still as it was, within so many of 255. */
+const LEAST_LEFT = 0.15, SAME = 10, EACH = 7;
+/** From here on one sees that a whole photo got lighter or darker. */
+const MOVED = 5;
+
+/** How much of it is as it was. */
+function leftOf(was: Pixels, now: Pixels): number {
+  if (was.width !== now.width || was.height !== now.height) return 0;
+  let same = 0, all = 0;
+  for (let at = 0; at < was.data.length; at += EACH * 4) { all += 1; if (Math.abs(was.data[at]! - now.data[at]!) <= SAME && Math.abs(was.data[at + 1]! - now.data[at + 1]!) <= SAME && Math.abs(was.data[at + 2]! - now.data[at + 2]!) <= SAME && now.data[at + 3]! > 250) same += 1; }
+  return same / all;
+}
+
+/** What a program measured of the light, for whoever looks. A ground in a new color is what they asked for, or it is not: that is told apart from a picture that got darker as a whole. */
+function lightSaid(name: string, was: Pixels, now: Pixels): string {
+  const { against, by, isGround, isInPart } = lightMoved(was, now), much = `about ${Math.abs(by).toString()} of 255 ${by < 0 ? 'darker' : 'lighter'}`;
+  if (Math.abs(by) < MOVED) return '';
+  if (!isInPart && by > 0 && against) return `A program measured: ${isGround ? 'the ground' : 'the larger part'} of “${name}” is ${much} than in the photo, but ${isGround ? 'what stands on it' : 'the rest'} got about ${Math.abs(against).toString()} of 255 darker. Unless they asked for that, too, it is wrong.`;
+  if (!isInPart) return `A program measured: the whole of “${name}” is ${much} than the photo, not only the place that was changed. Unless they asked for another light, that is wrong.`;
+  return `A program measured: ${isGround ? 'the ground' : 'the larger part'} of “${name}” is ${much} than in the photo, and ${isGround ? 'what stands on it' : 'the rest'} has the light it had: the picture as a whole did not get ${by < 0 ? 'darker' : 'lighter'}. Where they asked for another color there, that is right; where they did not, it is wrong.`;
+}
+
+/** Somebody who names a size, or wants it small, gets it. */
+const NAMES_A_SIZE = /\d{3}|\b(?:small|half|quarter|shrink|reduce|resize|thumb|icon|web|e?-?mail)/iu;
+/** A program that worked on a small copy hands back a small photo, and nobody asked for that. */
+export function tooSmall({ height, width }: Pixels, given: readonly Pixels[], wish: string): string | null {
+  const from = NAMES_A_SIZE.test(wish) ? undefined : given.find((one) => width < one.width * 0.7 && Math.abs(width / height - one.width / one.height) < 0.02);
+  return from ? `It is only ${dimensionText(width, height)}, and the photo it is made of is ${dimensionText(from.width, from.height)}: work in the photo's own size.` : null;
+}
+
+/** What the kit said of a thing that leans or hangs in this picture (programBox/kit/standing.ts). */
+export const standingIn = (printed: string, name: string): string[] => signsOf(printed).flatMap((sign) => { const start = `${CAREFUL}in ${name} `; return sign.startsWith(start) ? [sign.slice(start.length)] : []; });
+
+export async function finishedIn({ results }: ProgramBoxOutcome, files: readonly string[], photo: (name: string) => Promise<Pixels | null>, lists: string): Promise<Finished[]> {
+  const given = (await Promise.all(files.map(photo))).filter((one) => one !== null), sheet = given.length ? sheetOf(given.slice(0, ON_SHEET).map((one) => smaller({ ...one, left: 0, top: 0 }, EDGE)), EDGE) : null;
+  return results.flatMap((one) => (one.kind === 'picture' && !one.packed ? [one] : [])).slice(0, MOST_LOOKED_AT).map(({ bytes, height, laid, name, width }) => {
+    const now: Pixels = { width, height, data: new Uint8ClampedArray(bytes.buffer as ArrayBuffer, bytes.byteOffset, bytes.byteLength) }, [best] = given.map((was) => ({ was, share: leftOf(was, now) })).sort((a, b) => b.share - a.share);
+    // The only photo in its own size, and nothing laid on it: it is that photo, however much its light has moved.
+    const isIt = best !== undefined && given.length === 1 && best.was.width === width && best.was.height === height && !laid?.length, turn = laid?.length ? undefined : given.flatMap((was) => { const words = turnedFrom(was, now); return words ? [{ was, words }] : []; })[0], before = turn?.was ?? (best && (isIt || best.share >= LEAST_LEFT) ? best.was : null);
+    const drift = before && !turn ? lightSaid(name, before, now) : '';
+    return { name, now, before, given: before && given.length === 1 ? null : sheet, known: [lists && `Their lists:\n${lists}`, drift].filter(Boolean).join('\n\n'), ...(turn ? { turned: turn.words } : {}), ...(laid ? { laid } : {}) };
+  });
+}

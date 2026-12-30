@@ -196,9 +196,9 @@ describe('desktop CLI provider turn', () => {
     ]);
     const importers = execFileSync('git', ['grep', '--untracked', '-l', 'desktopCliProviderTurn', '--', 'src'], { encoding: 'utf8' })
       .split('\n').filter(line => line.length > 0 && !/\.test\.tsx?$/u.test(line));
-    // Draft ADR rec-automate-consent: the recording compile is the one other caller of this turn's grant. A third
-    // importer is a new recipient path and needs its own consent decision.
-    expect(importers.sort()).toEqual(['src/lib/automation/recorded/recordedModelCompile.ts']);
+    // The recording compile (ADR 0275) and the writer of a program for a wish (docs/adr/2198-a-model-the-person-has-connected-may-write-a-program-for-a.md) are the other
+    // callers of this turn's grant. One more importer is a new recipient path and needs its own consent decision.
+    expect(importers.sort()).toEqual(['src/lib/automation/program/writeProgram.ts', 'src/lib/automation/recorded/recordedModelCompile.ts']);
     for (const importer of importers) expect(importer).not.toMatch(/mcp|tool/iu);
   });
 

@@ -1,0 +1,27 @@
+/** Pictures made small and laid side by side. In a file of its own: the app needs this much of the kit, and not the rest of a look. */
+import { blankPicture, fill, resize, type Picture } from './pictures';
+
+const OF_MANY = 224, ACROSS = 4;
+
+export const smaller = (picture: Picture, edge: number): Picture => resize(picture, { width: Math.min(edge, picture.width), height: Math.min(edge, picture.height) });
+
+/** `ground` where a picture is clear. */
+export function over(picture: Picture, ground: (x: number, y: number) => number): Picture {
+  const out = blankPicture(picture.width, picture.height);
+  for (let at = 0; at < out.data.length; at += 4) {
+    const light = ground(at / 4 % picture.width, Math.floor(at / 4 / picture.width)), a = picture.data[at + 3]! / 255;
+    for (let channel = 0; channel < 3; channel += 1) out.data[at + channel] = picture.data[at + channel]! * a + light * (1 - a);
+    out.data[at + 3] = 255;
+  }
+  return out;
+}
+
+/** On white, `most` side by side. */
+export function sheetOf(pictures: readonly Picture[], edge = OF_MANY, most = ACROSS): Picture {
+  const across = Math.min(most, pictures.length), cell = edge + 8, sheet = fill(across * cell, Math.ceil(pictures.length / across) * cell, '#ffffff');
+  pictures.forEach((picture, index) => {
+    const { data, height, width } = over(picture, () => 255), x = index % across * cell + 4, y = Math.floor(index / across) * cell + 4;
+    for (let row = 0; row < height; row += 1) sheet.data.set(data.subarray(row * width * 4, (row + 1) * width * 4), ((y + row) * sheet.width + x) * 4);
+  });
+  return sheet;
+}

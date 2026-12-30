@@ -17,7 +17,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi, beforeEach } 
 import { parseRequest, parseResponse, type DesktopPhotosReply } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { CODEX_CONFIG_OVERRIDES, CODEX_TOOLS_PROBE_ARGS, codexToolsProbeArgs, type AiCatalog, type CatalogEntry } from '../aiCliCatalog';
 import type { SectionContext } from '../ipcRouter';
-import { claudeStreamResult, CODEX_TOOLS_OFF, createSection, imageExtension, KILL_GRACE_MS, MAX_IN_FLIGHT, MAX_STDOUT_BYTES, planRun, type AiDeps, type SpawnLike } from './ai';
+import { claudePieces, claudeStreamResult, CODEX_TOOLS_OFF, createSection, imageExtension, KILL_GRACE_MS, MAX_IN_FLIGHT, MAX_STDOUT_BYTES, planRun, type AiDeps, type SpawnLike } from './ai';
 import { parseHelperLine, PHOTOS_TEMP_PREFIX, type PhotosDeps, createSection as createSection2 } from './photos';
 
 // Every CLI here is a tiny /bin/sh stub in its own temp folder: no live CLI and no paid call is ever made.
@@ -69,6 +69,15 @@ function setup(entry: CatalogEntry, extra: Partial<AiDeps> = {}) {
 }
 
 const codeOf = async (promise: Promise<unknown>) => promise.then(() => 'ok', (error: { desktopCode?: string }) => error.desktopCode ?? 'thrown');
+
+it('hands on what claude writes piece by piece, whole lines only, and nothing it thinks', () => {
+  const said = (delta: object) => JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta } }), read = claudePieces();
+  const [first, second] = [said({ type: 'text_delta', text: 'const a = “1”;' }), said({ type: 'text_delta', text: '\nnext' })];
+  expect(read(`${said({ type: 'thinking_delta', thinking: 'a text_delta' })}\n${first.slice(0, 40)}`)).toBe('');
+  expect(read(`${first.slice(40)}\n${second}\n${JSON.stringify({ type: 'result', result: 'const a = “1”;\nnext' })}\n`)).toBe('const a = “1”;\nnext');
+  const entry: CatalogEntry = { id: 'claude', kind: 'claude', path: '/none' } as CatalogEntry;
+  expect(planRun(entry, { prompt: 'x' }, []).args).not.toContain('--include-partial-messages');
+});
 
 describe('ai.run', () => {
   it('spawns with an argument array and no shell, in its own group, and gives the prompt on stdin only', async () => {
@@ -241,6 +250,11 @@ describe('fix round 1: a planner turn gets no agent tools', () => {
   it('claude keeps its tools-off flags', () => {
     const args = planRun({ kind: 'claude', id: 'claude', path: '/x/claude' }, { prompt: 'p' }, []).args;
     expect(args).toEqual(expect.arrayContaining(['--tools', '', '--strict-mcp-config', '--max-turns', '1']));
+  });
+
+  it('claude with a sentence of ours gets none of the person’s settings, notes or hooks', () => {
+    const args = planRun({ kind: 'claude', id: 'claude', path: '/x/claude' }, { prompt: 'p', effort: 'low', system: 'Ours.' }, []).args, after = (name: string) => args[args.indexOf(name) + 1];
+    expect([after('--system-prompt'), after('--setting-sources'), after('--effort')]).toEqual(['Ours.', '', 'low']);
   });
 });
 

@@ -76,6 +76,26 @@ export function readCameraData(photo: Uint8Array): Uint8Array | 'left-out' | nul
   }
 }
 
+/**
+ * When the photo was taken, by the camera's own clock, like `2026-03-09 14:05:33`; null when it does not say. Only the
+ * moment of the shutter counts: the dates of saving (0x0132) and of scanning (0x9004) are no such thing.
+ */
+export function readDateTaken(photo: Uint8Array): string | null {
+  try {
+    const tiff = isTiffSignature(photo) ? photo : readCameraData(photo);
+    if (!tiff || tiff === 'left-out') return null;
+    const entry = directories(tiff).details?.entries.get(TAG.taken);
+    if (entry === undefined) return null;
+    const at = viewOf(tiff).getUint32(entry + 8, tiff[0] === 0x49);
+    const [, year, month, day, time] = /^(\d{4}):(\d\d):(\d\d) (\d\d:\d\d:\d\d)$/u.exec(String.fromCharCode(...tiff.subarray(at, at + 19))) ?? [];
+    const taken = `${year}-${month}-${day} ${time}`;
+    // A day that no calendar has is no date: February 31 would come back as March 3.
+    return new Date(`${taken.replace(' ', 'T')}Z`).toISOString().startsWith(taken.replace(' ', 'T')) ? taken : null;
+  } catch {
+    return null;
+  }
+}
+
 function jpegExif(bytes: Uint8Array): Uint8Array | null {
   if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
   for (let at = 2; at + 4 <= bytes.length && bytes[at] === 0xff;) {

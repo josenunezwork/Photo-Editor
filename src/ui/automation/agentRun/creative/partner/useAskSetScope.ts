@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type MutableRefObject } from 'react';
 import { readAskScopeFacts, useAskScopeFacts } from './scope/askScopeFacts';
-import { askActiveScope, judgeAskSet, type AskActiveScope, type AskScopeFacts, type AskSetBinding, type AskSetCloseReason, type AskSetReader, type AskSetSettledPlace } from './scope/askSetScope';
+import { askActiveScope, askSetLeftBehind, judgeAskSet, type AskActiveScope, type AskScopeFacts, type AskSetBinding, type AskSetCloseReason, type AskSetReader, type AskSetSettledPlace } from './scope/askSetScope';
 
 type AskSettledPlace = NonNullable<AskScopeFacts['settled']>;
 
@@ -62,6 +62,10 @@ export interface AskSetScopeBinding {
   readonly boundProjectId: () => string | null;
   /** Whether the bound set stays where the person is now, asked by `reader`. False with nothing bound. */
   readonly boundSetStays: (reader: Exclude<AskSetReader, 'live'>) => boolean;
+  /** Written by the watcher: the live set may wait while the person looks at another project or photo. */
+  readonly mayWaitRef: MutableRefObject<boolean>;
+  /** The set waits: it goes on by itself, is drawn nowhere and hears no words until the person is back in its project. */
+  readonly waitsElsewhere: () => boolean;
   /** Records the place a set was bound in, as the facts its first read starts from. */
   readonly settleAt: (facts: AskScopeFacts) => void;
 }
@@ -92,22 +96,33 @@ export function useAskSetBinding(ownWorkDepthRef: { readonly current: number }):
     const binding = bindingRef.current;
     return binding?.kind === 'project' ? binding.projectId : null;
   }, []);
-  const boundSetStays = useCallback((reader: Exclude<AskSetReader, 'live'>) => {
+  const mayWaitRef = useRef(false);
+  const judgeNow = useCallback((reader: Exclude<AskSetReader, 'live'>) => {
     const binding = bindingRef.current;
-    if (binding === null) return false;
+    if (binding === null) return null;
     const facts = withSetWork(readAskScopeFacts(), ownWorkDepthRef.current > 0, settledRef.current);
     if (!facts.transient) settledRef.current = placeOf(facts);
-    return judgeAskSet(binding, facts, reader).action === 'keep';
+    return judgeAskSet(binding, facts, reader);
   }, [ownWorkDepthRef]);
+  // A Keep under way goes on while another project's page shows, as it does on Start: it needs the editor, not the page.
+  const boundSetStays = useCallback((reader: Exclude<AskSetReader, 'live'>) => {
+    const verdict = judgeNow(reader);
+    return verdict?.action === 'keep' || verdict?.action === 'close' && verdict.reason === 'other-project-page' && mayWaitRef.current;
+  }, [judgeNow]);
+  const waitsElsewhere = useCallback(() => {
+    if (!mayWaitRef.current) return false;
+    const verdict = judgeNow('action');
+    return verdict !== null && askSetLeftBehind(verdict);
+  }, [judgeNow]);
   const settleAt = useCallback((facts: AskScopeFacts) => { settledRef.current = placeOf(facts); }, []);
-  return useMemo(() => ({ bindingRef, settledRef, ownWorkDepthRef, ownWorkEndedRef, boundProjectId, boundSetStays, settleAt }),
-    [boundProjectId, boundSetStays, ownWorkDepthRef, settleAt]);
+  return useMemo(() => ({ bindingRef, settledRef, ownWorkDepthRef, ownWorkEndedRef, mayWaitRef, boundProjectId, boundSetStays, waitsElsewhere, settleAt }),
+    [boundProjectId, boundSetStays, ownWorkDepthRef, settleAt, waitsElsewhere]);
 }
 
 /**
  * The one scope watcher. A bound project set is judged on every change of the facts, of its review's busy work, of
  * whether its review has shown, and when Ask's own work lets go of the editor; a tabs set once its review has shown.
- * A set that does not stay is retired. With no set live, it relabels what Ask is about. `outOfScope` is the same verdict in render, so the review is never
+ * A set that does not stay is retired, or waits for the person when it may. With no set live, it relabels what Ask is about. `outOfScope` is the same verdict in render, so the review is never
  * drawn for a set the watcher is about to retire.
  */
 export function useAskSetScopeWatcher(scope: AskSetScopeBinding, options: {
@@ -117,12 +132,14 @@ export function useAskSetScopeWatcher(scope: AskSetScopeBinding, options: {
   readonly viewWork: boolean;
   /** Every draft was kept and nothing unresolved remains; leaving the project page or photo for another photo retires the set. */
   readonly settled?: boolean;
+  /** Nothing in the set needs the person's eye while it works (no image engine), so it may wait for them. */
+  readonly mayWait: boolean;
   readonly retire: (reason?: AskSetCloseReason) => void;
   readonly scopeRef: MutableRefObject<AskActiveScope>;
   readonly setScope: (scope: AskActiveScope) => void;
 }): { readonly outOfScope: boolean } {
-  const { bindingRef, settledRef, ownWorkDepthRef, ownWorkEndedRef } = scope;
-  const { open, intent, viewWork, settled, retire, scopeRef, setScope } = options;
+  const { bindingRef, settledRef, ownWorkDepthRef, ownWorkEndedRef, mayWaitRef } = scope;
+  const { open, intent, viewWork, settled, mayWait, retire, scopeRef, setScope } = options;
   const settledAtRef = useRef<AskSetSettledPlace | null>(null);
   const storeFacts = useAskScopeFacts();
   const reviewShown = open || intent !== null;
@@ -133,6 +150,7 @@ export function useAskSetScopeWatcher(scope: AskSetScopeBinding, options: {
   const renderFacts = withSetWork(storeFacts, ownWorkDepthRef.current > 0, settledRef.current, viewWork, renderSettledAt);
   const outOfScope = renderBinding === null || judgeAskSet(renderBinding, renderFacts, readerFor(renderBinding)).action === 'close';
   useLayoutEffect(() => {
+    mayWaitRef.current = mayWait && !settled;
     const judge = (store: AskScopeFacts) => {
       let facts = withSetWork(store, ownWorkDepthRef.current > 0, settledRef.current, viewWork);
       if (!facts.transient) {
@@ -146,7 +164,7 @@ export function useAskSetScopeWatcher(scope: AskSetScopeBinding, options: {
         settledAtRef.current = nextPlace;
         facts = { ...facts, setSettledAt: nextPlace };
         const verdict = judgeAskSet(binding, facts, binding.kind === 'project' && !shown ? 'unshown' : 'live');
-        if (verdict.action === 'close') {
+        if (verdict.action === 'close' && !(mayWaitRef.current && askSetLeftBehind(verdict))) {
           settledAtRef.current = null;
           retire(verdict.reason);
         }
@@ -165,6 +183,6 @@ export function useAskSetScopeWatcher(scope: AskSetScopeBinding, options: {
     // Ask's own work letting go of the editor changes no store fact: judge again then, on the stores as they are.
     ownWorkEndedRef.current = () => { judge(readAskScopeFacts()); };
     return () => { ownWorkEndedRef.current = null; };
-  }, [bindingRef, intent, open, ownWorkDepthRef, ownWorkEndedRef, retire, scopeRef, setScope, settled, settledRef, storeFacts, viewWork]);
+  }, [bindingRef, intent, open, ownWorkDepthRef, ownWorkEndedRef, mayWait, mayWaitRef, retire, scopeRef, setScope, settled, settledRef, storeFacts, viewWork]);
   return { outOfScope };
 }

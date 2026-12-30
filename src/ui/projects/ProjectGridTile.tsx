@@ -69,6 +69,8 @@ export interface ProjectGridTileHost {
   setAside?: (photo: LibraryDocumentRef) => void;
   /** Drafts an Ask set's photo again. */
   retryDraft?: (photo: LibraryDocumentRef) => void;
+  /** Opens the photo large in Ask, where a click shows the product. */
+  showProduct?: (photo: LibraryDocumentRef) => void;
 }
 
 /**
@@ -117,6 +119,8 @@ export interface ProjectGridTileProps {
   offerSetAside?: boolean;
   /** Ask could not draft this photo, or was stopped before it: Try Again sits on the photo, always in view. */
   offerRetry?: boolean;
+  /** Ask is in doubt which thing is the product, and a click can say it: the button sits on the photo. */
+  offerProduct?: boolean;
   /**
    * A small tile outside the windowed grid (the first row): its caption is one line, the insets are 2 px, and the
    * details button sits over the end of the name until the tile is pointed at or holds focus.
@@ -396,7 +400,7 @@ function ProjectTileWorkingEdge({ photoId, square, thumbnailHeight }: { photoId:
 function ProjectGridTileView({
   host, photo: ref, nameNumber, projectId, pane, selected, searchHit, tabStop, working, selectionMode, square, thumbnailHeight,
   triageReason, preview, edited, edits, lookState = 'none', detailsOpen, showProductSlot = false, details, showOriginal = false,
-  measuring = false, corner, offerSetAside = false, offerRetry = false, compact = false, lookStateWord, lookStateDetail, fixKind, usualChoice = false,
+  measuring = false, corner, offerSetAside = false, offerRetry = false, offerProduct = false, compact = false, lookStateWord, lookStateDetail, fixKind, usualChoice = false,
 }: ProjectGridTileProps) {
   // Only the roving tabStop tile (or one with its details panel open) participates in Tab order, so Tab enters the
   // grid directly on tabStop without walking earlier rows' footer controls or scrolling into overscan.
@@ -408,7 +412,7 @@ function ProjectGridTileView({
   const runState: ProjectTileProgressState = measuring && liveRunState === 'none' ? 'measuring' : liveRunState;
   // An unsaved editor session is newer than any run result, so its preview wins and no draft is read.
   const draft = useProjectReadyDraft(projectId, ref.id, (lookState === 'ready' || lookState === 'held') && !preview);
-  const holdReason = useProjectPhotoHoldReason(projectId, ref.id, lookState === 'needs-check');
+  const holdReason = useProjectPhotoHoldReason(projectId, ref.id, lookState === 'needs-check' && lookStateWord === undefined);
   // Only a tile that watched the run make its photo wipes to the draft; one scrolled into view later just shows it.
   const sawRun = useRef(false);
   if (runState === 'waiting' || runState === 'working') sawRun.current = true;
@@ -533,7 +537,10 @@ function ProjectGridTileView({
       </div> : null}
       {offerRetry ? <button type="button" className="btn focus-ring mo-press absolute left-1/2 top-2 z-10 flex h-6 -translate-x-1/2 items-center whitespace-nowrap rounded-full border border-hairline bg-elevated px-2.5 text-[11px] font-medium text-primary shadow-floating hover:bg-panel-raised"
         aria-label={ASK_SET_GRID_COPY.tryAgainOn(ref.title)} data-ask-set-tile-retry={ref.id} tabIndex={accessoryTabIndex}
-        onClick={() => call(actions => actions.retryDraft?.(ref))}>{ASK_SET_GRID_COPY.tryAgain}</button> : null}
+        onClick={() => call(actions => actions.retryDraft?.(ref))}>{ASK_SET_GRID_COPY.tryAgain}</button>
+        : offerProduct ? <button type="button" className="btn focus-ring mo-press absolute left-1/2 top-2 z-10 flex h-6 -translate-x-1/2 items-center whitespace-nowrap rounded-full border border-hairline bg-elevated px-2.5 text-[11px] font-medium text-primary opacity-0 shadow-floating transition-opacity duration-150 ease-pro hover:bg-panel-raised focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
+        aria-label={ASK_SET_GRID_COPY.showProductOn(ref.title)} data-ask-set-tile-product={ref.id} tabIndex={accessoryTabIndex}
+        onClick={() => call(actions => actions.showProduct?.(ref))}>{ASK_SET_GRID_COPY.showProduct}</button> : null}
       {finished ? <ProjectTileFinishFlash square={square} thumbnailHeight={thumbnailHeight} /> : null}
       {runState === 'working' || landing ? <ProjectTileWorkingEdge photoId={ref.id} square={square} thumbnailHeight={thumbnailHeight} /> : null}
       {/* A fixed two-line box keeps every reasoned row the same height, which the grid's row windowing relies on;

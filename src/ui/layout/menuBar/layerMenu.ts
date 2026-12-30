@@ -16,6 +16,7 @@ import { SHORTCUTS } from '@/lib/shell/keymap';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { openNewAdjustmentLayer } from '@/lib/shell/toneAdjustmentEntry';
 import { openTurnIntoShapes } from '@/lib/shell/turnIntoShapesState';
+import { openProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import type { StampVisibleActionMeta } from '@/lib/stampVisible';
 import type { TextLayerClipboardFormat } from '@/lib/text/textCss';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
@@ -183,6 +184,7 @@ export interface LayerMenuContext extends Pick<EditorState,
   lineUpPhotosMeta: LineUpPhotosActionMeta;
   hasActiveLayer: boolean;
   hasDocument: boolean;
+  hasNewAsk: boolean;
   hasPhotoLayout: boolean;
   hasSelection: boolean;
   layerBlocks: Record<'cropCanvas' | 'cropSelection' | 'moveDown' | 'moveUp', LayerCommandBlock | null>;
@@ -225,7 +227,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
     convertToSmartObject, copyActiveLayerHandoff, copyActiveTextLayer, copyLayerStackSummary, cropLayerToBounds,
     deleteLayer, deleteSelectedLayers, document, editingSmartObjectContents,
     expandAllGroupsMeta, exposureFusionMeta, fillLayerToBounds, fitLayerToBounds, fitTextLayerToBounds,
-    fitTextLayerToWidth, focusStackMeta, goToPanel, groupActiveLayer, hasActiveLayer, hasDocument, hasPhotoLayout, hasSelection,
+    fitTextLayerToWidth, focusStackMeta, goToPanel, groupActiveLayer, hasActiveLayer, hasDocument, hasNewAsk, hasPhotoLayout, hasSelection,
     isolateLayerVisibility, layerBlocks, layerBoundsToSelection, lessNoiseMeta, lineUpPhotosMeta, maskClipboard, mergeDownMeta, mergeDownOrSelection,
     mergeKeyMergesSelection, mergeLayersMeta, mergeVisibleMeta, moveActiveLayer, moveActiveLayerToBoundary,
     openAddFromAnotherPhoto, openApplyLayerMaskDialog, openDeleteLayerMaskDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog,
@@ -891,6 +893,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
       { label: 'Delete Layer', sideEffect: 'destructive', tone: 'danger', disabled: !hasActiveLayer, onSelect: deleteLayer },
       { label: '-' },
       putOnSurfaceItem,
+      ...(hasNewAsk ? [{ label: 'Ask About Files…', opensDialog: true, disabled: !hasDocument, onSelect: openProgramBoxWindow }] : []),
       {
         label: 'Masks',
         children: [

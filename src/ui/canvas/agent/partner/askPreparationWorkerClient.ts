@@ -1,4 +1,5 @@
 import type { AskSetFrame, cutAskSetFrame } from './askSetFrame';
+import type { AskSetFullSizeFill, AskSetFullSizeFillJob } from './askSetFullSizeFill';
 import type { PeoplePhoto, PersonPieces, PersonView, PersonWish } from '@/lib/automation/agent/creativePartner/regions/personPieces';
 import { shouldYieldAskSlice, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import type { LightBackgroundMask, LightBackgroundReference } from '@/lib/automation/agent/creativePartner/lightBackground';
@@ -557,6 +558,13 @@ export function createAskPreparationWorkerClient(customFactory?: AskPreparationW
       const response = await callWorker(id => ({ request: { id, kind: 'set-frame', rgba, size, frame }, transfer: whole ? [whole] : undefined }));
       if (response && !response.ok) throw new Error(response.error);
       return response?.ok && response.kind === 'set-frame' ? response.cut : null;
+    },
+
+    /** A new background at the photo's own size, or null without a worker. The job is copied, so the caller can still draw it itself. */
+    async fillSetFullSize(job: AskSetFullSizeFillJob): Promise<AskSetFullSizeFill | null> {
+      const response = await callWorker(id => ({ request: { id, kind: 'set-full-size', job } }));
+      if (response && !response.ok) throw new Error(response.error);
+      return response?.ok && response.kind === 'set-full-size' ? response.fill : null;
     },
 
     dispose(): void {

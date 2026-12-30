@@ -14,6 +14,7 @@ How to set the app up the way you like it, arrange the panels, and find a messag
 | **Prepare photos while idle** | Finds the subject while you look at a photo so the first cut-out is faster; uses more power |
 | **Panels and view** | **Reset Workspace** puts panels, rulers and guides back as they were at the start. Your photos are not touched |
 | **Show Ask when a photo opens** | Opens [Ask](ask.md) beside each photo. Closing Ask turns this off; opening it turns this back on |
+| **New Ask** | Only in the Mac app: Ask writes programs for what the tools cannot do and runs them closed off on your Mac. What your Mac cannot do by itself goes there from Ask's box: the line under the box says who gets what, and Enter sends it. **Look First** opens it without sending. You see a price before anything is paid. For photos of a project, **Keep** gives each photo its new version there, with one Undo; lists go to Downloads. If it gives up, **Use Earlier Ask** takes your words back to Ask beside the photo. You also find it under **Layer ▸ Ask About Files…**. If you turn it off, work you have not kept stays until you keep or close it |
 | **Allow paid images** | Only in versions with the [image engine](general-image-editing.md): lets Ask use an image service that costs money, within the limit you set. Off means never |
 | **Storage used** | How much room your projects and safety copies take on this computer |
 | **Safety copies** | Copies changed projects into a folder you choose |

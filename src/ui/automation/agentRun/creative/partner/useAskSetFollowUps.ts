@@ -188,9 +188,10 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
    * overwritten or read back by it. `signal` is Stop: a draft it has not landed yet never lands.
    */
   const runFollowUp = useCallback(
-    async (text: string, reply: AskSetReplyHandler | undefined, seq: number, signal: AbortSignal): Promise<void> => {
+    /** `only`: the words are an adjustment for exactly these photo numbers, chosen on the grid. */
+    async (text: string, reply: AskSetReplyHandler | undefined, seq: number, signal: AbortSignal, only?: readonly number[]): Promise<void> => {
       if (!open || !intent || tilesRef.current.length === 0) return;
-      if (isSetKeepConfirmation(text)) {
+      if (!only && isSetKeepConfirmation(text)) {
         if (preparingRef.current || engineStarted || tilesRef.current.some(tile => tile.engineDraft) || !tilesRef.current.some(canKeepSetTileInBatch)) {
           reply?.(COPY.replyKeepUnavailable, false);
         } else await keepAllNow();
@@ -228,7 +229,8 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
       const undoTargets = newestKeepSeq !== null && (!newestWords || newestKeepSeq > newestWords.seq)
         ? keptNow.filter(item => item.keptSeq === newestKeepSeq).map(item => item.ordinal)
         : newestWords?.ordinals;
-      const resolved = resolveSetFollowUp(text, descriptors, { ...followUpStateRef.current, lastChangedOrdinals: undoTargets }) ?? wholeSetChange(text, intent);
+      const resolved: SetFollowUpResolution | null = only ? { kind: 'resolved', ordinals: only, action: { type: 'adjust', words: text }, focusOrdinals: only, targetedBy: 'ordinal' }
+        : resolveSetFollowUp(text, descriptors, { ...followUpStateRef.current, lastChangedOrdinals: undoTargets }) ?? wholeSetChange(text, intent);
       // Accepted when it was sent; if the set moved so far that it no longer reads as a set message, it does nothing.
       if (!resolved) return;
 
@@ -603,7 +605,13 @@ export function useAskSetFollowUps(needs: AskSetFollowUpsNeeds) {
     },
     [answerFirstThree, captureReply, refuseWhileBusy, setBusy, followUpSeqRef, followUpTurnRef],
   );
+  /** Words for exactly these photo numbers, as one change like any other: "undo that" takes them back. */
+  const adjustOnly = useCallback((ordinals: readonly number[], words: string, reply: AskSetReplyHandler): Promise<void> => {
+    const turn = new AbortController();
+    followUpTurnRef.current = turn;
+    return runFollowUpRef.current(words, reply, ++followUpSeqRef.current, turn.signal, ordinals).finally(() => { if (followUpTurnRef.current === turn) followUpTurnRef.current = null; });
+  }, [followUpSeqRef, followUpTurnRef]);
   /** Whether words change this set's drafts; false for words the host would start a new set from. */
   const takesWords = useCallback((text: string, singlePhotoOpen = false) => classifyFollowUpRef.current(text, singlePhotoOpen) !== 'unhandled', []);
-  return { handleFollowUp, takesWords };
+  return { handleFollowUp, takesWords, adjustOnly };
 }

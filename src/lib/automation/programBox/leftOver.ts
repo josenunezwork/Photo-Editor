@@ -1,0 +1,23 @@
+/** Photos named by a list: rows no photo got, beside photos that got no name, are often the same ones. */
+import { countNoun } from '@/lib/shell/copyFormat';
+
+import { oneLine } from './fileNames';
+import { isPicture, namesOf } from './manyNames';
+
+const plain = (words: string): string => ` ${words.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+
+/** What the program called a file, and the given one it is. */
+export interface Named { readonly name: string; readonly from: string | null }
+/** A name that a file had before says nothing of the list. Null unless the names stand in one column of the list and both sides have something left, and when the answer (`say`) names all of both itself. */
+export function leftOverIn(list: { readonly name: string; readonly text: string }, names: readonly Named[], untouched: readonly string[], say = ''): string | null {
+  const photos = untouched.filter(isPicture), lines = list.text.split(/\r?\n/u).filter((line) => line.trim()), by = ['\t', ';', ','].find((mark) => lines[0]?.includes(mark));
+  if (!by || photos.length === 0 || names.length === 0) return null;
+  const rows = lines.slice(1).map((line) => line.split(by).map(plain)), bare = (name: string): string => plain(name.replace(/\.[^./]+$/u, '')), called = names.map(({ from, name }) => ({ now: bare(name), was: bare(from ?? '') }));
+  const isGiven = (cell: string): boolean => /[\p{L}\p{N}]{2}/u.test(cell) && called.some(({ now, was }) => now.includes(cell) && !was.includes(cell));
+  const most = Math.max(...rows.map((row) => row.length), 0), hits = Array.from({ length: most }, (_, at) => rows.filter((row) => isGiven(row[at] ?? '')).length), best = hits.indexOf(Math.max(...hits));
+  if (best < 0 || hits[best]! * 2 < names.length) return null;
+  const left = rows.flatMap((row, at) => (isGiven(row[best] ?? '') ? [] : [oneLine(lines[at + 1]!).slice(0, 60)]));
+  const told = plain(say), isTold = (row: string): boolean => row.split(by).map(plain).some((cell) => /\p{L}{3}/u.test(cell) && told.includes(cell));
+  if (left.every(isTold) && photos.every((name) => say.includes(name.split('/').at(-1)!))) return null;
+  return left.length === 0 ? null : `${countNoun(photos.length, 'photo')} got no name from ${oneLine(list.name)} (${namesOf(photos, 12)}), and ${countNoun(left.length, 'row')} of it went to no photo (${left.slice(0, 12).join(' | ')}${left.length > 12 ? ` and ${(left.length - 12).toString()} more` : ''}). Does one belong to the other? The list may write a number or a thing in another way, and what is left on both sides often fits.`;
+}

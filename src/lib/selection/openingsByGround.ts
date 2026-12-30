@@ -79,8 +79,8 @@ function ofRectangle(cells: readonly number[], w: number): number {
   return cells.length / least;
 }
 
-/** The holes of the thing in `on` (1 inside), those that it has already among them. */
-export function openingsByGround(on: Uint8Array, photo: Photo): SubjectOpening[] {
+/** The holes of the thing in `on` (1 inside), those that it has already among them. With `unsure` also the places that may as well be a print or a blank label: a round hole far inside, a slot; they are `doubtful`, and nothing is opened by them alone. */
+export function openingsByGround(on: Uint8Array, photo: Photo, unsure = false): SubjectOpening[] {
   const by = Math.max(1, Math.round(Math.max(photo.width, photo.height) / LOOK)), w = Math.floor(photo.width / by), h = Math.floor(photo.height / by);
   const n = w * h, sides = [-1, 1, -w, w];
   let left = w, right = -1, top = h, foot = -1;
@@ -98,7 +98,7 @@ export function openingsByGround(on: Uint8Array, photo: Photo): SubjectOpening[]
   const outline: number[] = [];
   let deep: Float32Array | null = null;
   for (let i = w; i < n - w; i += 1) if (inside[i] && sides.some(side => !inside[i + side])) outline.push(step(i));
-  const own = middle(Float32Array.from(outline)), least = Math.max(w, h) ** 2 * LEAST, reach = Math.max(w, h) * BEHIND, found: { readonly cells: number[]; readonly box: Box; readonly sharp: number }[] = [];
+  const own = middle(Float32Array.from(outline)), least = Math.max(w, h) ** 2 * LEAST, reach = Math.max(w, h) * BEHIND, found: { readonly cells: number[]; readonly box: Box; readonly sharp: number; readonly doubtful: boolean }[] = [];
   const among: number[] = [];
   for (let i = 0; i < n; i += 1) if (off[i]! < DIFFERENCES.at(-1)!) among.push(i);
   for (const most of DIFFERENCES) {
@@ -116,15 +116,17 @@ export function openingsByGround(on: Uint8Array, photo: Photo): SubjectOpening[]
       const box = { x0, y0, x1, y1 }, { enclosed, filled, rim, round } = rimOf(cells, look, box), sharp = middle(Float32Array.from(rim, step));
       if (enclosed < ENCLOSED || cells.length < filled * UNBROKEN || sharp <= Math.max(PLAIN, own * STEP) || middle(Float32Array.from(cells, i => off[i]!)) >= Math.max(SAME, Math.min(SHADED, sharp * BY_RIM))) continue;
       const half = round(), near = deep ??= depthOf(inside, w, h);
-      if (half >= Math.max(NARROW, ROUND * Math.sqrt(cells.length / Math.PI)) && (cells.filter(i => !held[i]).length >= cells.length * BEGUN || rim.filter(i => near[i]! <= half + reach).length >= rim.length * BESIDE) && ofRectangle(cells, w) < PANEL) found.push({ cells, box, sharp });
+      if (half < NARROW) continue;
+      const isHole = half >= ROUND * Math.sqrt(cells.length / Math.PI) && (cells.filter(i => !held[i]).length >= cells.length * BEGUN || rim.filter(i => near[i]! <= half + reach).length >= rim.length * BESIDE) && ofRectangle(cells, w) < PANEL;
+      if (isHole || unsure) found.push({ cells, box, sharp, doubtful: !isHole });
     }
   }
   // Of places within each other the one with the sharpest rim.
   const taken = new Uint8Array(n);
-  return found.sort((a, b) => b.sharp - a.sharp).filter(({ cells }) => { const isNew = !cells.some(i => taken[i]); if (isNew) for (const i of cells) taken[i] = 1; return isNew; }).map(({ box, cells }) => {
+  return found.sort((a, b) => b.sharp - a.sharp).filter(({ cells }) => { const isNew = !cells.some(i => taken[i]); if (isNew) for (const i of cells) taken[i] = 1; return isNew; }).map(({ box, cells, doubtful }) => {
     const all: number[] = [];
     for (const i of cells) { const u = i % w, from = (i - u) / w * by * photo.width + u * by; for (let y = 0; y < by; y += 1) for (let x = 0; x < by; x += 1) all.push(from + y * photo.width + x); }
-    return { cells: all, box: { x0: box.x0 * by, y0: box.y0 * by, x1: (box.x1 + 1) * by - 1, y1: (box.y1 + 1) * by - 1 }, doubtful: false };
+    return { cells: all, box: { x0: box.x0 * by, y0: box.y0 * by, x1: (box.x1 + 1) * by - 1, y1: (box.y1 + 1) * by - 1 }, doubtful };
   });
 }
 
