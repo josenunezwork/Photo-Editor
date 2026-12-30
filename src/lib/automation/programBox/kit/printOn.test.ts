@@ -39,16 +39,23 @@ describe('printOn', () => {
     expect(Math.abs(top(140) - top(259))).toBeLessThanOrEqual(1);
   });
 
+  it('does not lay a logo across a box and its lid', () => {
+    const photo = painted(400, 320, (x, y) => (x < 60 || x >= 340 || y < 40 || y >= 280 ? GROUND : y < 150 ? BOX : [140, 104, 74, 255]));
+    expect(() => run(photo, [[60, 40], [340, 40], [340, 280], [60, 280]], { on: 'flat' })).toThrow('runs across the logo');
+    expect(run(photo, [[60, 150], [340, 150], [340, 280], [60, 280]], { on: 'flat', width: 0.3 }).said).toEqual([]);
+  });
+
   it('lets a shadow fall over the logo', () => {
-    const photo = painted(300, 300, (x) => (x < 150 ? [180, 180, 180, 255] : [90, 90, 90, 255])), { made } = run(photo, [[20, 20], [280, 20], [280, 280], [20, 280]], { on: 'cloth', width: 0.6 });
+    const photo = painted(300, 300, (x) => { const light = 180 - 90 * Math.min(1, Math.max(0, (x - 110) / 80)); return [light, light, light, 255]; }), { made } = run(photo, [[20, 20], [280, 20], [280, 280], [20, 280]], { on: 'cloth', width: 0.6 });
     expect(at(made, 110, 150)[0]! - at(made, 190, 150)[0]!).toBeGreaterThan(60);
   });
 
   it('says when a face is not there, when a logo cannot be seen, and when something lies in the place', () => {
     const plain = fill(300, 300, '#808080'), corners: Corner[] = [[20, 20], [280, 20], [280, 280], [20, 280]];
     expect(() => run(plain, corners, { on: 'flat' })).toThrow('are not where you say');
-    expect(run(fill(300, 300, '#c81e28'), corners, { on: 'cloth' }).said.join()).toContain('hardly be seen');
-    expect(run(painted(300, 300, (x) => (x < 140 ? [128, 128, 128, 255] : [40, 80, 200, 255])), corners, { on: 'cloth' }).said.join()).toContain('something else');
+    expect(() => run(fill(300, 300, '#c81e28'), corners, { on: 'cloth' })).toThrow('hardly be seen');
+    expect(run(fill(300, 300, '#c81e28'), corners, { on: 'cloth', anyway: true }).said).toEqual([]);
+    expect(() => run(painted(300, 300, (x) => (x < 140 ? [128, 128, 128, 255] : [40, 80, 200, 255])), corners, { on: 'cloth' })).toThrow('something else');
   });
 });
 
@@ -56,9 +63,9 @@ describe('freeLogo', () => {
   it('keeps white lettering in a solid sign and opens the hole of a ring', () => {
     const sign = painted(100, 100, (x, y) => (x < 10 || y < 10 || x >= 90 || y >= 90 || (x > 40 && x < 60 && y > 45 && y < 55) ? [255, 255, 255, 255] : RED));
     const ring = painted(100, 100, (x, y) => { const far = Math.hypot(x - 50, y - 50); return far < 40 && far > 30 ? RED : [255, 255, 255, 255]; });
-    expect(at(freeLogo(sign).logo, 50, 50)).toEqual([255, 255, 255, 255]);
-    expect(at(freeLogo(sign).logo, 2, 2)[3]).toBe(0);
-    expect(at(freeLogo(ring).logo, 50, 50)[3]).toBe(0);
-    expect(at(freeLogo(ring, 'stays').logo, 50, 50)[3]).toBe(255);
+    expect(at(freeLogo(sign), 50, 50)).toEqual([255, 255, 255, 255]);
+    expect(at(freeLogo(sign), 2, 2)[3]).toBe(0);
+    expect(at(freeLogo(ring), 50, 50)[3]).toBe(0);
+    expect(at(freeLogo(ring, 'stays'), 50, 50)[3]).toBe(255);
   });
 });

@@ -4,7 +4,6 @@ import type { Picture } from './pictures';
 
 /** `gone`: all of that color. `outside`: only what lies round the logo. `stays`: a label with its ground. */
 export type LogoGround = 'gone' | 'outside' | 'stays';
-export interface FreedLogo { readonly logo: Picture; readonly was: 'none' | 'gone' | 'outside' }
 
 const NEAR = 12, EVEN = 0.85;
 
@@ -27,23 +26,21 @@ function patchesOf(inside: Uint8Array, width: number, height: number): { readonl
   return { labels, count };
 }
 
-export function freeLogo(logo: Picture, ground?: LogoGround): FreedLogo {
+export function freeLogo(logo: Picture, ground?: LogoGround): Picture {
   const { data, height, width } = logo, border: number[] = [];
-  if (ground === 'stays') return { logo, was: 'none' };
+  if (ground === 'stays') return logo;
   for (let x = 0; x < width; x += 1) border.push(x, (height - 1) * width + x);
   for (let y = 0; y < height; y += 1) border.push(y * width, y * width + width - 1);
-  if (border.filter((p) => data[p * 4 + 3]! > 250).length < border.length * EVEN) return { logo, was: 'none' };
+  if (border.filter((p) => data[p * 4 + 3]! > 250).length < border.length * EVEN) return logo;
   const matte = [0, 1, 2].map((c) => border.map((p) => data[p * 4 + c]!).sort((a, b) => a - b)[border.length >> 1]!);
   const isNear = (p: number): boolean => data[p * 4 + 3]! > 250 && matte.every((one, c) => Math.abs(data[p * 4 + c]! - one) <= NEAR);
-  if (border.filter(isNear).length < border.length * EVEN) return { logo, was: 'none' };
+  if (border.filter(isNear).length < border.length * EVEN) return logo;
 
   const flat = Uint8Array.from({ length: width * height }, (_, p) => (isNear(p) ? 1 : 0)), { count, labels } = patchesOf(flat, width, height), goes = new Uint8Array(count + 1);
   for (const p of border) goes[labels[p]!] = 1;
   goes[0] = 0;
-  let was: FreedLogo['was'] = 'gone';
   if (ground === 'gone') goes.fill(1, 1);
-  else if (ground === 'outside') was = 'outside';
-  else {
+  else if (ground !== 'outside') {
     // The hole of a letter lets the ground through; white lettering in a solid sign is part of the sign.
     const whole = patchesOf(flat.map((_, p) => (goes[labels[p]!] ? 0 : 1)), width, height), about = Array.from({ length: whole.count + 1 }, () => ({ left: width, top: height, right: 0, bottom: 0, ink: 0, pixels: 0 })), all = { left: width, top: height, right: 0, bottom: 0 };
     whole.labels.forEach((label, p) => {
@@ -53,9 +50,7 @@ export function freeLogo(logo: Picture, ground?: LogoGround): FreedLogo {
       for (const box of [one, all]) { box.left = Math.min(box.left, x); box.right = Math.max(box.right, x + 1); box.top = Math.min(box.top, y); box.bottom = Math.max(box.bottom, y + 1); }
     });
     const isSign = about.map(({ bottom, ink, left, pixels, right, top }) => right - left >= (all.right - all.left) * 0.2 && bottom - top >= (all.bottom - all.top) * 0.5 && ink >= pixels * 0.6 && pixels >= (right - left) * (bottom - top) * 0.45);
-    let stays = 0, ink = 0;
-    labels.forEach((label, p) => { const one = whole.labels[p]!; if (!one) return; ink += 1; if (!label) return; if (isSign[one]) stays += 1; else goes[label] = 1; });
-    if (stays > ink * 0.02) was = 'outside';
+    labels.forEach((label, p) => { if (label && !isSign[whole.labels[p]!]) goes[label] = 1; });
   }
 
   const out = data.slice(), base = matte.map((one) => LINEAR[one]!), isGone = (p: number): boolean => goes[labels[p]!] === 1;
@@ -76,5 +71,5 @@ export function freeLogo(logo: Picture, ground?: LogoGround): FreedLogo {
     out.set([0, 1, 2].map((c) => encodeLinear(LINEAR[data[ink * 4 + c]!]!)), p * 4);
     out[p * 4 + 3] = Math.round(255 * Math.max(0, share));
   }
-  return { logo: { ...logo, data: out }, was };
+  return { ...logo, data: out };
 }

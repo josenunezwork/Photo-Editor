@@ -4,6 +4,7 @@ import { deltaE2000Lab, encodeLinear, median, SRGB8_TO_LINEAR as LINEAR, srgb8To
 import { boxBlurExtrapolated } from '@/lib/pixelOps/scalarFieldFilter';
 import { freeLogo, type LogoGround } from './logoGround';
 import { checkedPicture, cut, inkBox, inRange, resize, type Picture } from './pictures';
+import { SEEN_EDGE } from './photoTools';
 import { findEdge, meet, type Corner, type Segment } from './straight';
 
 export interface PrintOptions {
@@ -15,6 +16,8 @@ export interface PrintOptions {
   readonly ground?: LogoGround;
   /** What lies in front of the place, as cutOut gave it. */
   readonly keep?: Picture | readonly Picture[];
+  /** The writer has looked, and what the kit doubts is right as it is. */
+  readonly anyway?: boolean;
 }
 /** Where a pixel of the photo lies on the logo, 0 to 1 each way; null beside the face. */
 type OnLogo = (x: number, y: number) => readonly [number, number] | null;
@@ -32,8 +35,8 @@ const EDGES: readonly Corner[] = steps(24).flatMap((n): Corner[] => [[n, 0], [n,
 /** An edge near the line that was read off; farther away only when there is none. */
 const NEAR = 0.018, WIDE = 0.06;
 const reachOf = (photo: Picture, share: number): number => Math.max(6, Math.round(Math.max(photo.width, photo.height) * share));
-const edgeNear = (photo: Picture, a: Corner, b: Corner): Segment | null => findEdge(photo, a, b, reachOf(photo, NEAR)) ?? findEdge(photo, a, b, reachOf(photo, WIDE));
-const missed = (sides: readonly string[]): string => `the ${sides.join(' and the ')} of the face ${sides.length > 1 ? 'were' : 'was'} not found where it was looked for, so the logo may lie askew or run over the edge. Look closely at the picture that came out; if it does, read the corners off again. If something hides that edge and the logo lies well, all is good.`;
+const edgeNear = (photo: Picture, a: Corner, b: Corner, isSure = false): Segment | null => findEdge(photo, a, b, reachOf(photo, NEAR)) ?? (isSure ? null : findEdge(photo, a, b, reachOf(photo, WIDE)));
+const missed = (sides: readonly string[]): string => `no ${sides.join(' and no ')} of the face was found where you say. Look at the small picture again and give the whole face with its real corners; if something hides that edge, give its corners where they must be`;
 
 /** How wide a flat face is for its height, seen from the front: its perspective tells, together with the middle of the photo. */
 function shapeOf(corners: QuadCorners, photo: Picture): number {
@@ -55,7 +58,7 @@ function fitted(share: number, tall: (share: number) => number, [x, y]: readonly
 function onFlat(photo: Picture, given: readonly Corner[], logo: Picture, how: PrintOptions, warn: (words: string) => void): Laid {
   let corners = given;
   if (how.on === 'flat') {
-    const sides = given.map((one, n) => edgeNear(photo, one, given[(n + 1) % 4]!)), gone = ['upper edge', 'right edge', 'lower edge', 'left edge'].filter((_, n) => !sides[n]);
+    const sides = given.map((one, n) => edgeNear(photo, one, given[(n + 1) % 4]!, how.anyway)), gone = ['upper edge', 'right edge', 'lower edge', 'left edge'].filter((_, n) => !sides[n]);
     if (gone.length > 2) throw new Error(`${CALL}: the edges of this face are not where you say. Look at the small picture again and give ${FLAT} of the face itself, not of the place for the logo. If they cannot be seen, answer with did: 'ask'. Cloth, or a bag without straight edges, is on: 'cloth'.`);
     if (gone.length) warn(missed(gone));
     const lines = sides.map((side, n): Segment => side ?? [given[n]!, given[(n + 1) % 4]!]);
@@ -63,7 +66,8 @@ function onFlat(photo: Picture, given: readonly Corner[], logo: Picture, how: Pr
   }
   const quad = corners.map(([x, y]) => ({ x, y })) as unknown as QuadCorners, to = homographyFromUnitSquare(quad), back = to && invertHomography(to);
   if (!to || !back) throw new Error(`${CALL} needs ${FLAT}, in this order, around an open area.`);
-  const shape = shapeOf(quad, photo), tall = (share: number): number => share * shape * logo.height / logo.width, { at, share } = fitted(how.width ?? 0.5, tall, how.at ?? [0.5, 0.5], false), down = tall(share);
+  // The corners of cloth are only read off, and a slight slip of them would pass for a strong perspective.
+  const shape = how.on === 'flat' ? shapeOf(quad, photo) : (far(corners[0]!, corners[1]!) + far(corners[3]!, corners[2]!)) / (far(corners[0]!, corners[3]!) + far(corners[1]!, corners[2]!)), tall = (share: number): number => share * shape * logo.height / logo.width, { at, share } = fitted(how.width ?? 0.5, tall, how.at ?? [0.5, 0.5], false), down = tall(share);
   const point = (u: number, v: number): Corner => { const { x, y } = applyHomography(to, { x: at[0] + (u - 0.5) * share, y: at[1] + (v - 0.5) * down })!; return [x, y]; };
   return {
     share, point, outline: EDGES.map(([u, v]) => point(u, v)), span: Math.min(far(corners[0]!, corners[1]!), far(corners[0]!, corners[3]!)),
@@ -98,7 +102,7 @@ function bowOf(photo: Picture, from: Corner, to: Corner, middle: Corner, reach: 
 function onRound(photo: Picture, given: readonly Corner[], logo: Picture, how: PrintOptions, warn: (words: string) => void): Laid {
   const [topLeft, topMiddle, topRight, footRight, footMiddle, footLeft] = given as [Corner, Corner, Corner, Corner, Corner, Corner], reach = reachOf(photo, NEAR);
   const wide = (far(topLeft, topRight) + far(footLeft, footRight)) / 2;
-  const left = edgeNear(photo, topLeft, footLeft), right = edgeNear(photo, topRight, footRight);
+  const left = edgeNear(photo, topLeft, footLeft, how.anyway), right = edgeNear(photo, topRight, footRight, how.anyway);
   if (!left && !right) throw new Error(`${CALL}: the sides of this body are not where you say. Look at the small picture again and give ${ROUND}. If they cannot be seen, answer with did: 'ask'.`);
   if (!left || !right) warn(missed([left ? 'right side' : 'left side']));
   const [a, d] = left ?? [topLeft, footLeft], [b, c] = right ?? [topRight, footRight], top = bowOf(photo, a, b, topMiddle, reach), foot = bowOf(photo, d, c, footMiddle, reach);
@@ -106,8 +110,9 @@ function onRound(photo: Picture, given: readonly Corner[], logo: Picture, how: P
   if (wide < 8 || long < 8 || Math.max(Math.abs(top), Math.abs(foot)) > wide * 0.45) throw new Error(`${CALL} on: 'round' needs ${ROUND}.`);
   const radiusAt = (v: number): number => far(between(a, d, v), between(b, c, v)) / 2, bowAt = (v: number): number => top + (foot - top) * v;
   const middle = how.at ?? [0.5, 0.5], turned = Math.asin(held(2 * middle[0] - 1, -0.7, 0.7)), radius = radiusAt(middle[1]);
-  // Seen from above, a body looks shorter by as much as its rim looks round.
-  const seen = Math.sqrt(1 - Math.min(0.75, (bowAt(middle[1]) / radius) ** 2)), tall = (share: number): number => 2 * Math.asin(share) * radius * logo.height / logo.width * seen / long;
+  // Seen from above, a body looks shorter by as much as its rim looks round; and its front is as long as its sides and what the foot bows out more than the rim.
+  const front = Math.max(long * 0.5, long + foot - top);
+  const seen = Math.sqrt(1 - Math.min(0.75, (bowAt(middle[1]) / radius) ** 2)), tall = (share: number): number => 2 * Math.asin(share) * radius * logo.height / logo.width * seen / front;
   const { at, share } = fitted(how.width ?? 0.5, tall, middle, true), arc = 2 * Math.asin(share), down = tall(share);
   const point = (u: number, v: number): Corner => {
     const t = at[1] + (v - 0.5) * down, turn = turned + (u - 0.5) * arc, one = between(a, d, t), other = between(b, c, t), half: Corner = [(other[0] - one[0]) / 2, (other[1] - one[1]) / 2], r = Math.hypot(...half), bow = bowAt(t) * Math.cos(turn);
@@ -134,13 +139,15 @@ function onRound(photo: Picture, given: readonly Corner[], logo: Picture, how: P
 const blurred = (field: Float32Array, width: number, height: number, sigma: number): Float32Array => { const radius = Math.max(1, Math.round(sigma)); return boxBlurExtrapolated(boxBlurExtrapolated(field, width, height, radius), width, height, radius); };
 const lightOf = (r: number, g: number, b: number): number => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
-/** A straight step of light that runs all across the logo: the lip of a lid, the corner of a box. */
-function hasCrease({ point }: Laid, lightAt: (x: number, y: number) => number): boolean {
+/** A straight step of light that runs all across the logo, from where to where: the lip of a lid, the corner of a box. */
+function creaseOf({ point }: Laid, lightAt: (x: number, y: number) => number): Segment | null {
   const step = (one: Corner, other: Corner): number => Math.log((lightAt(...other) + 0.01) / (lightAt(...one) + 0.01)), all = steps(30), GAP = 0.06, STEP = 0.1;
-  return all.filter((t) => t > 0.1 && t < 0.9).some((t) => [(u: number) => step(point(u, t - GAP), point(u, t + GAP)), (v: number) => step(point(t - GAP, v), point(t + GAP, v))].some((across) => {
-    const found = all.map(across).sort((a, b) => a - b);
-    return found[3]! > STEP * 0.6 && found[15]! > STEP || found[27]! < -STEP * 0.6 && found[15]! < -STEP;
-  }));
+  let most = 0, where: Segment | null = null;
+  for (const t of all.filter((one) => one > 0.1 && one < 0.9)) for (const place of [(u: number, off: number): Corner => point(u, t + off), (v: number, off: number): Corner => point(t + off, v)]) {
+    const found = all.map((one) => step(place(one, -GAP), place(one, GAP))).sort((a, b) => a - b), usual = Math.abs(found[15]!), isSteady = Math.min(Math.abs(found[3]!), Math.abs(found[27]!)) > STEP * 0.6 && found[3]! * found[27]! > 0;
+    if (isSteady && usual > STEP && usual > most) { most = usual; where = [place(0, 0), place(1, 0)]; }
+  }
+  return where;
 }
 
 /** `warn` says what its writer has to look at. */
@@ -153,11 +160,12 @@ export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[
   if (how.at !== undefined && (!Array.isArray(how.at) || how.at.length !== 2)) throw new Error(`${CALL}: at is the middle of the logo in shares of the face, like [0.5, 0.4].`);
   how.at?.forEach((one) => inRange(one, 0, 1, `${place}at`, 'It is a share of the face, from its top left.'));
   if (how.ground !== undefined && !['gone', 'outside', 'stays'].includes(how.ground)) throw new Error(`${CALL}: ground is 'stays' (a label with its ground), 'outside' (white inside the logo stays) or 'gone'.`);
+  const doubts: string[] = [], doubt = (words: string): void => { doubts.push(words); };
   const given = corners.map(([x, y]): Corner => [inRange(x, -30_000, 30_000, `${place}x`) - (of.left || 0), inRange(y, -30_000, 30_000, `${place}y`) - (of.top || 0)]);
 
-  const { logo: free, was } = freeLogo(checkedPicture(logo), how.ground), box = inkBox(free);
+  const free = freeLogo(checkedPicture(logo), how.ground), box = inkBox(free);
   if (!box) throw new Error(`${CALL}: this logo is empty.`);
-  const own = cut(free, box), laid = on === 'round' ? onRound(of, given, own, how, warn) : onFlat(of, given, own, how, warn);
+  const own = cut(free, box), laid = on === 'round' ? onRound(of, given, own, how, doubt) : onFlat(of, given, own, how, doubt);
   const x0 = Math.max(0, Math.floor(Math.min(...laid.outline.map(([x]) => x))) - 2), y0 = Math.max(0, Math.floor(Math.min(...laid.outline.map(([, y]) => y))) - 2);
   const w = Math.min(of.width, Math.ceil(Math.max(...laid.outline.map(([x]) => x))) + 3) - x0, h = Math.min(of.height, Math.ceil(Math.max(...laid.outline.map(([, y]) => y))) + 3) - y0;
   if (w < 4 || h < 4) throw new Error(`${CALL}: that place lies outside of the photo.`);
@@ -166,7 +174,7 @@ export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[
   // Light is read with some room around, so that a fold at the edge of the logo is known.
   const room = Math.ceil(laid.span * 0.12), left = Math.max(0, x0 - room), top = Math.max(0, y0 - room), across = Math.min(of.width, x0 + w + room) - left, down = Math.min(of.height, y0 + h + room) - top, light = new Float32Array(across * down);
   for (let y = 0; y < down; y += 1) for (let x = 0; x < across; x += 1) { const p = ((y + top) * of.width + x + left) * 4; light[y * across + x] = lightOf(LINEAR[of.data[p]!]!, LINEAR[of.data[p + 1]!]!, LINEAR[of.data[p + 2]!]!); }
-  const soft = blurred(light, across, down, laid.span * (on === 'cloth' ? 0.008 : 0.02)), bend = on === 'cloth' ? blurred(light, across, down, laid.span * 0.015) : null;
+  const soft = blurred(light, across, down, laid.span * (on === 'cloth' ? 0.008 : 0.02)), bend = on === 'cloth' ? blurred(light, across, down, laid.span * 0.03) : null;
 
   // As large as it will lie, so that nothing is sampled out of four pixels of many.
   const ink = resize(own, { width: Math.max(1, Math.round(laid.width * 1.5)), height: Math.max(1, Math.round(laid.height * 1.5)), fit: 'stretch' }), cover = new Float32Array(w * h), color = new Float32Array(w * h * 3), under: number[] = [];
@@ -183,7 +191,7 @@ export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[
   };
   const lightAt = (x: number, y: number): number => (y0 + y - top) * across + x0 + x - left;
   const typical = Math.max(0.01, median(Array.from({ length: 4000 }, (_, n) => soft[lightAt(Math.floor(w * (n % 63 + 0.5) / 63), Math.floor(h * (Math.floor(n / 63) + 0.5) / 64))]!)));
-  const pull = laid.span * 0.03;
+  const pull = laid.span * 0.015;
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
     let bentX = 0, bentY = 0;
     if (bend) {
@@ -220,10 +228,16 @@ export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[
   // What was under it, and whether it can be seen on it.
   const sample = under.filter((_, n) => n % Math.ceil(under.length / 4000) === 0), at = (p: number): number => ((y0 + Math.floor(p / w)) * of.width + x0 + p % w) * 4, lab = (from: Uint8ClampedArray, p: number): ReturnType<typeof srgb8ToLab> => srgb8ToLab(from[at(p)]!, from[at(p) + 1]!, from[at(p) + 2]!);
   const before = sample.map((p) => lab(of.data, p)), usualA = median(before.map(({ a }) => a)), usualB = median(before.map(({ b }) => b)), other = before.filter(({ a, b, l }) => Math.hypot(a - usualA, b - usualB) > 14 + l * 0.08).length / before.length;
-  if (sample.filter((p, n) => deltaE2000Lab(before[n]!, lab(out.data, p)) < 9).length > sample.length * 0.5) warn('the logo has nearly the color of what it lies on: it can hardly be seen. Never recolor a logo by yourself: ask whether another color of it may be used, or a label under it.');
-  if (other > 0.012) warn('something else lies where the logo was laid: lettering, a strap, a handle, another thing. Take a free place on the same thing, or `keep` what lies in front.');
-  if (on === 'flat' && hasCrease(laid, (x, y) => soft[held(Math.round(y) - top, 0, down - 1) * across + held(Math.round(x) - left, 0, across - 1)]!)) warn('an edge or a shadow runs across the logo: it may lie on two faces, like a box and its lid. Look closely at the picture that came out; if it does, give the corners of one face alone.');
+  if (sample.filter((p, n) => deltaE2000Lab(before[n]!, lab(out.data, p)) < 9).length > sample.length * 0.5) doubt('the logo has nearly the color of what it lies on and can hardly be seen. Never recolor it by yourself: answer with did: \'ask\' for another color of it, or whether a label may go under it');
+  if (other > 0.012) doubt('something else lies where the logo was laid: lettering, a strap, a handle, another thing. Take a free place on the same thing, or `keep` what lies in front');
+  if (bend) {
+    // Folds are broad and mild. A narrow, deep line is a zip, a seam or a strap.
+    const rough = under.filter((p) => { const q = lightAt(p % w, Math.floor(p / w)); return Math.abs(Math.log((soft[q]! + 0.01) / (bend[q]! + 0.01))) > 0.35; }).length / under.length;
+    if (rough > 0.03) doubt('a zip, a seam, a strap or a deep fold runs under the logo. Give a free piece of the cloth beside it, or a smaller width');
+  }
+  const crease = on === 'flat' ? creaseOf(laid, (x, y) => soft[held(Math.round(y) - top, 0, down - 1) * across + held(Math.round(x) - left, 0, across - 1)]!) : null, small = Math.max(1, Math.max(of.width, of.height) / SEEN_EDGE);
+  if (crease) doubt(`an edge runs across the logo, from [${crease[0].map((one) => Math.round(one / small)).join(', ')}] to [${crease[1].map((one) => Math.round(one / small)).join(', ')}] of the small picture. A box and its lid are two faces: give the corners of the one that is meant, up to that edge`);
   if (laid.share < (how.width ?? 0.5) * 0.8) warn(`there is only room for ${laid.share.toFixed(2)} of the width, not ${(how.width ?? 0.5).toFixed(2)}.`);
-  if (was === 'outside' && how.ground === undefined) warn('the even ground round the logo is gone, and that color inside of it stays. If the holes in it are to show the thing, say ground: \'gone\'.');
+  if (doubts.length && !how.anyway) throw new Error(`${CALL}: ${doubts.join('. Also, ')}. If all is right as it is, say anyway: true.`);
   return out;
 }
