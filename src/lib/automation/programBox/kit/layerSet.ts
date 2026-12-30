@@ -118,24 +118,25 @@ export class LayerSet implements PromiseLike<LayerSetMade> {
     // Who gives a hidden layer something wants to see it.
     for (const { kind, layer } of wishes) if (kind !== 'hide' && !layer.shown) for (let up = all.get(keyOf(given, layer)) ?? null; up; up = up.parent) if (up.hidden) { up.hidden = false; shown.push(up); }
     const pairs = wishes.map(({ kind, layer, value }): Pair => { const key = keyOf(given, layer); return { layer: all.get(key)!, key, take: () => value, kind }; }), formats = sizes.length ? sizes.map((size) => sizeFor(given, size)) : [{ width: given.width, height: given.height }];
-    const wanted = names.length ? names : [this.file], photos = new Map<string, Promise<Picture>>(), photoNamed = (name: string): Promise<Picture> => photos.get(name) ?? photos.set(name, tools.readPicture(name)).get(name)!;
-    const made: string[] = [], faults: Fault[] = [], told: string[] = [];
-    for (const { height, width } of formats) {
-      const isSame = width === given.width && height === given.height, isOldFine = isSame && wanted.every((name) => LAYERED.test(name)), size = `${width.toString()}x${height.toString()}`, pattern = isSame ? patternOf(open, size, false, pairs, { isOldFine, lookedLike: given }) : this.inSize(open, width, height, pairs, told);
-      const { doc, doubts, faults: wrong, picture, touched } = await makeOne(tools.names, pattern, pairs, {}, photoNamed, { isOldFine });
-      if (wrong.length) throw new Error(`Nothing was saved${isSame ? '' : ` in ${size}`}: ${wrong.join('; ')}.`);
-      const now = pathed(doc), changed = new Set([...touched, ...shown.map((layer) => keyOf(open, layer))]), look = faultsIn(doc, picture, how ?? {}, how ? undefined : (layer) => changed.has(keyOf(doc, layer)));
+    const wanted = names.length ? names : [this.file], isOldFine = !sizes.length && wanted.every((name) => LAYERED.test(name)), photos = new Map<string, Promise<Picture>>(), photoNamed = (name: string): Promise<Picture> => photos.get(name) ?? photos.set(name, tools.readPicture(name)).get(name)!;
+    const pattern = patternOf(open, 'own', false, pairs, { isOldFine, lookedLike: given }), { doc, doubts, faults: wrong, picture, touched } = await makeOne(tools.names, pattern, pairs, {}, photoNamed, { isOldFine });
+    if (wrong.length) throw new Error(`Nothing was saved: ${wrong.join('; ')}.`);
+    const made: string[] = [], faults: Fault[] = [], told = [...pattern.notes], now = pathed(doc), changed = new Set([...touched, ...shown.map((layer) => keyOf(open, layer))]);
+    // Another format is laid out with the new words and photos in it: a wide shoe takes another place than the tall bag before it.
+    const laid = formats.map(({ height, width }) => ({ size: `${width.toString()}x${height.toString()}`, ...(width === given.width && height === given.height ? { isSame: true, made: doc } : { isSame: false, made: this.inSize(doc, width, height, told) }) }));
+    for (const { isSame, made: one, size } of laid) {
+      const whole = isSame && picture ? doc.outside(picture) : wanted.every((name) => LAYERED.test(name)) && isSame ? null : one.draw(), look = faultsIn(one, whole, how ?? {}, how ? undefined : (layer) => changed.has(keyOf(one, layer)));
       for (const name of wanted) {
-        const dot = name.lastIndexOf('.'), own = formats.length > 1 || !isSame ? `${name.slice(0, dot)}-${size}${name.slice(dot)}` : name;
+        const dot = name.lastIndexOf('.'), own = sizes.length ? `${name.slice(0, dot)}-${size}${name.slice(dot)}` : name;
         if (LAYERED.test(name)) {
-          doc.saveCopy(own, picture ?? undefined);
+          one.saveCopy(own, isSame ? picture ?? undefined : undefined);
           if (isSame) this.readBack(given, doc, new Set([...changed].map((key) => now.get(key)!)));
-        } else tools.savePicture(doc.outside(picture ?? doc.draw()), own, /\.jpe?g$/iu.test(name) ? { quality: 92 } : undefined);
+        } else tools.savePicture(whole!, own, /\.jpe?g$/iu.test(name) ? { quality: 92 } : undefined);
         made.push(tools.saved.last().name);
       }
-      faults.push(...look.filter((one) => !faults.some((other) => other.say === one.say)));
-      told.push(...pattern.notes, ...doubts.filter(({ caution, layer }) => !(caution === 'busy' && doubts.some((one) => one.caution === 'cut' && one.layer === layer)) && !(caution === 'pale' && look.some(({ what }) => what === 'contrast'))).map((one) => LOOK[one.caution](one)));
+      faults.push(...look.filter((fault) => !faults.some((other) => other.say === fault.say)));
     }
+    told.push(...doubts.filter(({ caution, layer }) => !(caution === 'busy' && doubts.some((one) => one.caution === 'cut' && one.layer === layer)) && !(caution === 'pale' && faults.some(({ what }) => what === 'contrast'))).map((one) => LOOK[one.caution](one)));
     const what = wishes.map(({ kind, layer, value }) => `“${given.find(layer.name).length > 1 ? layer.path : layer.name}” ${kind === 'words' && value ? `says “${inLine(value)}”` : kind === 'photo' ? `shows ${value}` : kind === 'color' ? `is ${value}` : kind === 'show' ? 'is shown' : 'is hidden'}`);
     const said = [`${made.join(', ')}: ${what.length ? `${what.slice(0, 12).join(', ')}${what.length > 12 ? ` and ${(what.length - 12).toString()} more` : ''}` : 'the same design'}.`, ...new Set([...told, ...faults.map((one) => one.say)])].join(' ');
     tools.print(said); tools.say(said);
@@ -153,11 +154,14 @@ export class LayerSet implements PromiseLike<LayerSetMade> {
     }
     return [...by.values()];
   }
-  private inSize(open: Doc, width: number, height: number, pairs: readonly Pair[], told: string[]): ReturnType<typeof patternOf> {
-    const size = `${width.toString()}x${height.toString()}`, doc = laidAnew(open.again(), width, height, { filling, isFrame, more: new Map() }), { notes, why } = lookOver(open, doc);
-    if (why) throw new Error(`Nothing was saved in ${size}: ${why}. Leave this size out, or lay it out by hand.`);
+  private inSize(doc: Doc, width: number, height: number, told: string[]): Doc {
+    const cannot = (why: string): Error => new Error(`Nothing was saved, for ${width.toString()}x${height.toString()} cannot be made: ${why}. Leave this size out, or lay it out by hand.`);
+    let laid: Doc;
+    try { laid = laidAnew(doc.again(), width, height, { filling, isFrame, more: new Map() }); } catch (error) { throw cannot(error instanceof Error ? error.message : String(error)); }
+    const { notes, why } = lookOver(doc, laid);
+    if (why) throw cannot(why);
     told.push(...notes);
-    return patternOf(doc, size, true, pairs);
+    return laid;
   }
   /** The file as Photoshop will find it, against the one that was given. */
   private readBack(given: Doc, doc: Doc, changed: ReadonlySet<Layer>): void {

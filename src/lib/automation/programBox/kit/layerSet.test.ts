@@ -20,14 +20,14 @@ function word(name: string, id: number, left: number, top: number, text: string)
   return { name, id, left, top, imageData: { width, height: 8, data }, text: { text, transform: [1, 0, 0, 1, left, top + 8], style: { font: { name: 'Block' }, fontSize: 12, fillColor: { r: 0, g: 0, b: 0 } } } };
 }
 /** With parts in it that nobody here understands. */
-function menu(): Uint8Array {
-  const parts = splitPsd(writePsdUint8Array({ width: 200, height: 200, children: [block('Paper', 1, 0, 0, 200, 200, '#ffffff'), block('Photo', 2, 10, 10, 120, 80, '#0000ff'), word('Title', 3, 10, 100, 'Soup'), word('Price 1', 4, 10, 130, '$9'), word('Price 2', 5, 80, 130, '$4'), block('Badge', 6, 150, 20, 30, 30, '#ff0000', { hidden: true })] }, { noBackground: true })), odd = (n: number) => Uint8Array.from({ length: n }, (_, at) => at * 7 & 255);
+function menu(more: readonly PsdLayer[] = []): Uint8Array {
+  const parts = splitPsd(writePsdUint8Array({ width: 200, height: 200, children: [block('Paper', 1, 0, 0, 200, 200, '#ffffff'), block('Photo', 2, 10, 10, 120, 80, '#0000ff'), word('Title', 3, 10, 100, 'Soup'), word('Price 1', 4, 10, 130, '$9'), word('Price 2', 5, 80, 130, '$4'), block('Badge', 6, 150, 20, 30, 30, '#ff0000', { hidden: true }), ...more] }, { noBackground: true })), odd = (n: number) => Uint8Array.from({ length: n }, (_, at) => at * 7 & 255);
   parts.records = parts.records.map((one) => ({ ...one, blocks: [...one.blocks, { sig: '8BIM', key: 'zzQq', data: odd(12), pad: 0 }] }));
   parts.blocks = [...parts.blocks, { sig: '8BIM', key: 'qzZ9', data: odd(20), pad: 0 }];
   return joinPsd(parts);
 }
-function box() {
-  const printed: string[] = [], given = menu(), folder: KitFolder = { names: ['menu.psd', 'soup.jpg'], open: null, results: [], print: (line) => { printed.push(line); }, letters, read: (name) => Promise.resolve(name === 'menu.psd' ? new Uint8Array(given) : fill(240, 160, '#aa5500')), readLayer: () => Promise.reject(new Error('none')) };
+function box(more: readonly PsdLayer[] = []) {
+  const printed: string[] = [], given = menu(more), folder: KitFolder = { names: ['menu.psd', 'soup.jpg'], open: null, results: [], print: (line) => { printed.push(line); }, letters, read: (name) => Promise.resolve(name === 'menu.psd' ? new Uint8Array(given) : fill(240, 160, '#aa5500')), readLayer: () => Promise.reject(new Error('none')) };
   const { names, said, unfinished } = makeCommands(folder);
   return { given, folder, said, unfinished, layers: names.layers as (name: string) => LayerSet };
 }
@@ -59,4 +59,10 @@ it('looks at a file without saving it, and lays a square out anew', async () => 
   expect(faults.filter(({ layer }) => layer === 'Title').map(({ what }) => what)).toEqual(['too small', 'color']);
   expect(folder.results).toEqual([]);
   expect((await layers('menu.psd').set({ Photo: 'soup.jpg' }).sizes('400x400', '1:1').save('large.psd')).names).toEqual(['large-400x400.psd', 'large-200x200.psd']);
+});
+
+it('refuses another format for a design with several pictures side by side, where it would come apart', async () => {
+  const { folder, layers } = box([block('Second photo', 7, 135, 10, 55, 80, '#00aa00')]);
+  await expect(layers('menu.psd').set({ Title: 'Tomato' }).sizes('4:5')).rejects.toThrow('it shows several pictures side by side (“Photo”, “Second photo”)');
+  expect(folder.results).toEqual([]);
 });
