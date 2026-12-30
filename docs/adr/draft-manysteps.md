@@ -1,4 +1,4 @@
-# A wish with several steps is made step by step on one record, and each step starts from a saved state
+# A wish is made in one first; when nothing came of it, step by step on one record, each step from a saved state
 
 Status: proposed, lane manysteps, 30 December 2026. It works only in the new Ask, which is off unless a person turns it on.
 
@@ -24,3 +24,31 @@ one step went wrong, all of it was written anew, from the photo; and a step that
   words that leave out the part that failed (a cord, a reflection), before a crude outline of its own is taken.
 - **An end that is not whole is given as that**: how many steps are done, which one is not and why, with the best state kept. The same wish
   again goes on from there. A record of another wish, or of a photo that was replaced under its name, is not used.
+- **A step that speaks of pictures it did not save is sent back**, and of several saved pictures only what each of them lacks is missing.
+- **What a look doubted in a saved picture is looked for again at the end**: it may have been a mistake, or be cured on the way.
+
+## In one first
+A loop from the start was tried on 43 new wishes of several steps against one program of round 3, both written by the small model and judged
+before the maker was known (a few gave themselves away by names or words).
+
+| | right | nearly | wrong, and the sentence says done | wrong or nothing, and says so | cents |
+|---|---|---|---|---|---|
+| one program | 22 | 5 | 10 (beside 6 of them the app shows a doubt) | 6 | 0.7 |
+| the loop from the start | 22 | 6 | 2 (a doubt beside both) | 13 | 1.3 to 2.0 |
+
+The loop is more honest, but not more often right, and it costs two to three times as much. A bad first cut-out is no better for being saved: where one
+program gave out a bad cut, the loop made none of six right. Where one program came to **nothing** (six wishes), the loop made three right. So:
+- **`takeOneFirst` tries every wish in one, and goes step by step only after nothing came of that**: a refusal, or programs that died of their own
+  mistakes. A question back to the person is an answer and stays. Whatever was cut out or drawn on the first try is used again.
+- While one program makes it, no list is asked for and no step is made: the result is the same one, at the same price. So nothing that was right is lost.
+- When the steps come to nothing, too, the person reads the first answer: it was about the whole wish.
+
+## Two rules for all wishes
+- **A fill that a look had refused never comes out**, unless something that was paid for *and came* is in the same work. Before, an outline that was
+  paid for and never came was enough to keep a chewed fill.
+- **A second drawing that finds nothing to do gives the picture back as it got it and says so.** Before, it ended the program and the good first
+  drawing was lost with it. On a photo itself this stays a mistake.
+
+## Not decided here
+The app still calls the plain road. The change for it is written and tested, but not in: it lets the writer be asked more often, and the card that a
+person agrees to would have to say so.
