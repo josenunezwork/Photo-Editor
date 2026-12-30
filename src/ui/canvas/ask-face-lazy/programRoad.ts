@@ -54,7 +54,7 @@ interface Result { readonly program: string; readonly over: readonly File[] | nu
 /** One turn while it runs: what is finished in it outlives its end. */
 interface Turn { readonly over: readonly File[] | null; readonly isFirstThree: boolean; readonly finished: FinishedFiles; readonly record: RunRecord; readonly goesOn: Result | null; readonly before: Result | null; program: string; stands: (() => Promise<PhotoEnd>) | null }
 
-const unsavedFile = ({ over }: Result, result: ProgramBoxResult): UnsavedFile => ({ result, from: result.kind === 'move' ? over?.find(({ name }) => name === result.from) ?? null : null, subject: over });
+const unsavedFile = ({ over }: Pick<Result, 'over'>, result: ProgramBoxResult): UnsavedFile => ({ result, from: result.kind === 'move' ? over?.find(({ name }) => name === result.from) ?? null : null, subject: over });
 /** What a result is without its layers. */
 const asFiles = (one: Result): ProgramBoxResult[] => [...unsavedIn(one), ...(one.picture && !one.isLaid && !one.saved.has(one.picture) ? [one.picture] : [])];
 /** What lies nowhere but here. */
@@ -298,6 +298,8 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     leave() {
       const was = halt(), some = was && finishedOf(was, null), files = [some, stood].flatMap(one => (one ? asFiles(one).map(result => unsavedFile(one, result)) : []));
       if (files.length > 0) leaveBehind([...filesLeftBehind(), ...files.filter(({ result }) => result !== onTheWay?.result)]);
+      // Made, perhaps paid, and not looked at yet: its photo may be gone, so it goes on as a file.
+      if (was?.stands) void was.stands().then(({ isSame, outcome: { results }, picture }) => { if (!isSame) leaveBehindToo([...results.filter(({ kind }) => kind !== 'layer'), ...(picture ? [picture] : [])].map(result => unsavedFile(was, result))); }, () => undefined);
       this.drop();
     },
   };

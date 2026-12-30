@@ -107,6 +107,8 @@ await Promise.all(list.map(async (id) => {
   try {
     const about = await inTurn(() => lookAtFiles(looking, files, true)), lists = files.filter((name) => /\.(?:csv|txt)$/iu.test(name)).map((name) => `${name}:\n${readFileSync(join(home, 'in', name), 'utf8').slice(0, 2000)}`).join('\n');
     const end = await takeRoad({
+      // The one who started this run said yes to its pictures; a reply that was lost is not paid a second time.
+      agree: ({ pictures }) => Promise.resolve(pictures.every(({ isAgain }) => !isAgain)),
       wish, files, lists, page, photo, memory, cutOut, imagine: told, signal, look: 'always', jpeg, pictures: about.pictures, task: { words: wish, about: about.words, pictures: about.pictures.length },
       onStage: (stage) => { note(stage); },
       onStep: ({ ms, of, said, state, tool, words }) => { note(`${state} ${tool} “${words.slice(0, 60)}” of ${of}${state === 'doing' || state === 'noted' ? '' : ` in ${(ms / 1000).toFixed(1)} s: ${said}`}`); },

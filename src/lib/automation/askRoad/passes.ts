@@ -31,6 +31,8 @@ export interface Step {
   readonly words: string;
   /** The file it is of, or what made the picture. */
   readonly of: string;
+  /** Every file that something of it may come from. */
+  readonly from: readonly string[];
   /** The place it names there. */
   readonly at: Box | null;
   state: 'noted' | 'doing' | 'done' | 'refused';
@@ -86,8 +88,8 @@ export interface PassJob {
   readonly imagine: Imagine;
   readonly signal: AbortSignal;
   readonly agreed?: { readonly pictures: number; readonly usd: number };
-  /** Asked before pictures are paid, with all that goes for them. A yes is for these and for nothing else; after a no nothing more is asked. */
-  readonly agree?: (plan: PassPlan) => Promise<boolean>;
+  /** Asked before pictures are paid, with all that goes for them. A yes is for these and for nothing else; after a no nothing more is asked. There is always somebody to ask: nothing is paid by itself. */
+  readonly agree: (plan: PassPlan) => Promise<boolean>;
   /** The files this run has read so far: a picture that the program put together may hold something of each. */
   readonly read?: () => readonly string[];
   /** All that was paid so far, after each picture. */
@@ -105,11 +107,14 @@ const hex = async (...parts: readonly (string | Uint8Array | Uint8ClampedArray)[
   const all = await crypto.subtle.digest('SHA-256', new Uint8Array(each.flatMap((one) => [...new Uint8Array(one)])));
   return Array.from(new Uint8Array(all), (byte) => byte.toString(16).padStart(2, '0')).join('');
 };
-const wordsOf = (text: string): string[] => text.match(/[\p{L}\p{N}]{3,}/gu) ?? [];
+const wordsOf = (text: string): string[] => text.match(/[\p{L}\p{N}]+/gu) ?? [];
+/** Short pieces side by side as one word: a number or a name can be taken apart, “4 1 1 1”. */
+const runsOf = (words: readonly string[]): string[] => words.map((one) => (one.length < 3 ? one : ' ')).join('').split(' ').filter((one) => one.length > 2);
 
 /** Words go to Google only when the writer or the person wrote them; a word out of a file never does. */
 function wordsRefused(words: string, program: string, wish: string): string | null {
-  const known = new Set([...wordsOf(program), ...wordsOf(wish)].map((one) => one.toLowerCase())), other = wordsOf(words).find((one) => !known.has(one.toLowerCase()));
+  const own = [program, wish].map((one) => wordsOf(one.toLowerCase())), known = new Set(own.flat()), all = wordsOf(words);
+  const other = all.find((one) => one.length > 2 && !known.has(one.toLowerCase())) ?? runsOf(all).find((one) => !own.some((some) => some.join('').includes(one.toLowerCase())));
   if (other !== undefined) return `“${other}” stands neither in this program nor in what the person said, so it came out of a file, and words out of files do not leave this Mac. Write what is to be drawn in words of your own; lettering is laid on with \`words\`.`;
   return isUndressingWish(words) || isUndressingWish(wish) ? 'Pictures of people without their clothes are not made here. Let `answer` refuse it.' : null;
 }
@@ -137,7 +142,7 @@ function gateFor({ agree, agreed = AGREED, memory: { paid }, onSpent, ports, sig
     let no: Error | null = null;
     try {
       signal.throwIfAborted();
-      if (fits.length && !paid.isRefused && agree) paid.isRefused = !await agree({ pictures: fits.map(({ what }) => what), aboutUsd: fits.length * PICTURE, mostUsd: agreed.usd });
+      if (fits.length && !paid.isRefused) paid.isRefused = !await agree({ pictures: fits.map(({ what }) => what), aboutUsd: fits.length * PICTURE, mostUsd: agreed.usd });
       signal.throwIfAborted();
       if (paid.isRefused) no = new NotPaid(NO_MONEY);
     } catch (error) { no = error as Error; }
@@ -166,8 +171,8 @@ function gateFor({ agree, agreed = AGREED, memory: { paid }, onSpent, ports, sig
           paid.usd += usd;
           if (usd === 0) paid.pictures -= 1;
           if (costOf(error) === null) paid.guessed.set(key, usd);
-          // It is asked anew only by somebody who can say no.
-          if (isLost(error) && agree && !stop.aborted) continue;
+          // Asked anew, and that needs a yes of its own.
+          if (isLost(error) && !stop.aborted) continue;
           // A reply that cannot be used is no end of the job: its writer hears of it, like of one that never came.
           throw stop.aborted || error instanceof NoAnswer ? error : Object.assign(new NoAnswer(error instanceof Error ? error.message : String(error)), { usd });
         } finally { paid.held -= 1; onSpent?.(paid.usd); for (const go of forRoom.splice(0)) go(); }
@@ -179,18 +184,18 @@ function gateFor({ agree, agreed = AGREED, memory: { paid }, onSpent, ports, sig
 export async function runInPasses(program: string, job: PassJob): Promise<ProgramBoxOutcome> {
   const { memory: { prints, steps }, onStep, photo, signal, standsBy = false, wish } = job, now = Date.now();
   /** The picture itself, and its print; null when it is a stand-in, or a step that is not done. */
-  const really = async (ref: PictureRef): Promise<{ readonly pixels: Pixels; readonly print: string; readonly said: string; readonly lifted: Lifted | null } | null> => {
+  const really = async (ref: PictureRef): Promise<{ readonly pixels: Pixels; readonly print: string; readonly said: string; readonly from: readonly string[]; readonly lifted: Lifted | null } | null> => {
     if ('standIn' in ref) return null;
     if ('file' in ref) {
       const pixels = await photo(ref.file);
       if (!pixels) return null;
       let print = prints.get(ref.file);
       if (print === undefined) { print = await hex(`${pixels.width.toString()} ${pixels.height.toString()}`, pixels.data); prints.set(ref.file, print); }
-      return { pixels, print, said: ref.file, lifted: null };
+      return { pixels, print, said: ref.file, from: [ref.file], lifted: null };
     }
     const step = steps.get(ref.step);
     if (step?.state !== 'done' || !step.made) return null;
-    return { print: step.key, said: `what ${step.tool} made of ${step.of}`, ...('picture' in step.made ? { pixels: step.made.picture, lifted: null } : { pixels: step.made.thing.pixels, lifted: step.made }) };
+    return { print: step.key, said: `what ${step.tool} made of ${step.from.length > 0 ? listed.format(step.from) : step.of}`, from: step.from, ...('picture' in step.made ? { pixels: step.made.picture, lifted: null } : { pixels: step.made.thing.pixels, lifted: step.made }) };
   };
 
   for (let pass = 1; ; pass += 1) {
@@ -201,7 +206,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
       const refused = wordsRefused(words, program, wish);
       if (refused) return { header: { refused } };
       // Pixels a program put together may hold a stand-in, once it was handed one.
-      const standsIn = gave !== 'nothing', main = own ? { pixels: { width: own.width, height: own.height, data: new Uint8ClampedArray(own.data.buffer, own.data.byteOffset, own.data.byteLength) as Uint8ClampedArray<ArrayBuffer> }, print: await hex(`${own.width.toString()} ${own.height.toString()}`, own.data), said: madeOf(job.read?.() ?? []), lifted: null } : await really(of as PictureRef);
+      const standsIn = gave !== 'nothing', main = own ? { pixels: { width: own.width, height: own.height, data: new Uint8ClampedArray(own.data.buffer, own.data.byteOffset, own.data.byteLength) as Uint8ClampedArray<ArrayBuffer> }, print: await hex(`${own.width.toString()} ${own.height.toString()}`, own.data), said: madeOf(job.read?.() ?? []), from: job.read?.() ?? [], lifted: null } : await really(of as PictureRef);
       const others = await Promise.all(see.map(really)), kept = await Promise.all(keep.map(really)), isReal = main !== null && !(own && standsIn) && others.every((one) => one !== null) && kept.every((one) => one?.lifted);
       const standIn = async (): Promise<Awaited<ReturnType<ProgramBoxTools['answer']>>> => {
         if (tool === 'imagine') { if (gave === 'nothing') gave = 'drawing'; return { header: { same: true } }; }
@@ -221,7 +226,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
         const { box: { left, top }, cutOff, foot, pixels } = before.made.thing;
         return { header: { left, top, width: pixels.width, height: pixels.height, foot, cutOff, step: key }, data: bytesOf(pixels) };
       }
-      const step: Step = before ?? { key, tool, words, of: main.said, at: box, state: 'noted', made: null, said: '', usd: 0, ms: 0 };
+      const step: Step = before ?? { key, tool, words, of: main.said, from: [...new Set([main, ...others, ...kept].flatMap((one) => one!.from))], at: box, state: 'noted', made: null, said: '', usd: 0, ms: 0 };
       steps.set(key, step);
       if (!before) onStep?.(step);
       noted.set(key, { step, photo: main.pixels, others: others.map((one) => one!.said), run: (ports) => (tool === 'cutOut'

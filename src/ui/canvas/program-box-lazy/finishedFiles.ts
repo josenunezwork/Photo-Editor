@@ -65,10 +65,15 @@ export interface UnsavedFile { readonly result: ProgramBoxResult; readonly from:
 
 /** Files of a window that went away without a question, because its photo was closed or the app left the place. The next window offers them. */
 let leftBehind: readonly UnsavedFile[] = [];
+const askFirst = (event: Event): void => { event.preventDefault(); };
 let hears: ((files: readonly UnsavedFile[]) => void) | null = null;
 export const filesLeftBehind = (): readonly UnsavedFile[] => leftBehind;
 /** They belong to no photo or files of the next window, so nothing there takes their place. */
-export const leaveBehind = (files: readonly UnsavedFile[]): void => { leftBehind = [...new Map(files.map(one => [one.result, { ...one, subject: 'a window before' }])).values()]; };
+export const leaveBehind = (files: readonly UnsavedFile[]): void => {
+  leftBehind = [...new Map(files.map(one => [one.result, { ...one, subject: 'a window before' }])).values()];
+  // No window may be open that would ask for them before the app is closed.
+  if (leftBehind.length > 0) globalThis.window?.addEventListener('beforeunload', askFirst); else globalThis.window?.removeEventListener('beforeunload', askFirst);
+};
 /** A window that is gone could not save these to the end. The next one may be open already. */
 export function leaveBehindToo(files: readonly UnsavedFile[]): void {
   const before = leftBehind.length;
