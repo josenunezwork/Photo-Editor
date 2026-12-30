@@ -139,7 +139,7 @@ export const cutOut: CutOut = async ({ box, photo, words: given }, ports, signal
   /** What is the thing where an image model has made all else one flat color. */
   const cleared = async (here: Pixels, area: Box): Promise<Uint8Array | null> => {
     if (before) return coverOf(before, area);
-    const from = opaque(here), fits = wholePart(from);
+    const from = opaque(here), fits = wholePart(from, ports.by);
     if (!fits) return null;
     const part = sized(from, fits.size), key = keyFor(part), made = await ports.paint!({ part, hole: new Uint8Array(part.width * part.height).fill(1), whole: true, words: keyWords(words, key), attempt: 1, shape: fits.shape }, signal);
     usd += made.usd;

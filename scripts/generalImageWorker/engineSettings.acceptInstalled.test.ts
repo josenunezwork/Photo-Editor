@@ -194,7 +194,7 @@ describe('the start command copied for an engine set to one fixed version', () =
     };
     const good = await start(tool('agy'));
     expect(good.setup).toMatchObject({ plannerProvider: 'claude-cli', imageProvider: 'agy', imageCost: 1, agyImageChoiceFile: '/nonexistent/engine-preferences.json', agyImageExecutable: tool('agy'), agyImageExecutableProfile: { versionLine: '1.0.0', followsInstall: true } });
-    expect(good.notes.at(-1)).toBe('Antigravity 1.0.0 hasn’t been checked with this app, so it can’t make pictures here. Checked versions: 1.6.4.');
+    expect(good.notes.at(-1)).toBe('Antigravity 1.0.0 hasn’t been checked with this app, so it can’t make pictures here. Checked versions: 1.6.4 and 1.6.6.');
     expect(good.detail).toMatch(/your own Antigravity plan\. This app charges nothing for it and cannot see whether Google counts it/u);
     expect(good.detail).not.toMatch(/not billed|free/iu);
     const bad = await start(tool('no-such-agy'));

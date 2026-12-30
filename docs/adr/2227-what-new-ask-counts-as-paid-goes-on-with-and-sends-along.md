@@ -1,4 +1,4 @@
-# What New Ask counts as paid, goes on with, and sends along after a Keep
+# ADR 2227 — What New Ask counts as paid, goes on with, and sends along after a Keep
 
 Status: draft, behind the New Ask setting, which is off. Decided by lane appmend on 30 December 2026, after the run of the
 built Mac app found nine faults. Adds to draft-askdoor.md, draft-askface.md and draft-askset.md.

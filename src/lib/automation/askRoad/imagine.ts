@@ -4,8 +4,8 @@
  * wanted; all else stays the photo's own pixels, and what is clear is drawn.
  */
 import { wholePart } from '@/lib/automation/askChain/part';
-import { cut, scaled, sized, whole } from '@/lib/automation/askChain/picture';
-import { MOST_EDGE, roomy, told } from '@/lib/automation/askChain/shown';
+import { cut, scaled, sized } from '@/lib/automation/askChain/picture';
+import { MOST_EDGE, sentOf, told } from '@/lib/automation/askChain/shown';
 import { NoAnswer, type Box, type Pixels, type Size } from '@/lib/automation/askChain/types';
 import { drawWords } from '@/lib/automation/askChain/words';
 import { away } from '@/lib/automation/imagine/plane';
@@ -40,16 +40,13 @@ function lay({ data, height, width }: Pixels, over: Pixels, left: number, top: n
   }
 }
 
-/** What is sent of a photo: one place goes with ground around it, as sharp as it is. */
-export const sentOf = (at: Box | null, photo: Pixels): Box => (at ? roomy(at, photo, 0.5) : whole(photo));
-
 const DRAWN_LETTERS = 'The image model drew lettering in it, and that can be wrong. Read it before you use the picture.';
 
 export const imagine: Imagine = async ({ at, keep, photo, see, words }, ports, signal) => {
   let usd = 0;
   const no = (say: string): Tooled<Pixels> => ({ ok: false, usd, say: `imagine “${words}”: ${say}` });
   if (!ports.paint) return no('there is no image model here. Do it with the kit, or let `answer` say that it cannot be done.');
-  const area = sentOf(at, photo), here = cut(photo, area), full = opaque(here), fits = wholePart(here);
+  const area = sentOf(at, photo), here = cut(photo, area), full = opaque(here), fits = wholePart(here, ports.by);
   if (!fits) return no('the picture is too long and narrow for the image model. Name one place of it with `at`.');
   const part = sized(full, fits.size), { patch: drawn, usd: cost } = await ports.paint({ part, hole: new Uint8Array(part.width * part.height).fill(1), whole: true, asDrawn: true, others: see.map((one) => scaled(opaque(one), MOST_EDGE)), words: drawWords('', words, see.length > 0), attempt: 1, shape: fits.shape }, signal);
   usd += cost;

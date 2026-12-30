@@ -153,7 +153,8 @@ Ask tells you when it cannot do something, and does not do something else instea
 - **Turn On Image Engine…** for what is not in the photo yet: a thing you want added, what is behind something large that
   you take away, or your mug in a kitchen. It uses an online service and can cost money. A card shows what is sent, to
   whom and the most it may cost before anything goes out. With a key from Google most of this is
-  [one picture, in about 15 seconds](general-image-editing.md#one-picture-by-google).
+  [one picture, in about 15 seconds](general-image-editing.md#one-picture-by-google). If you chose Antigravity for pictures in Accounts,
+  they go to Google through your own sign-in and use your plan: the card says so and names no price.
 
 One thing does not work yet, also not with the image engine: **more picture around the photo.** "Extend the photo to a
 square" makes the room, and Ask fills it with the colors of the photo's edge.

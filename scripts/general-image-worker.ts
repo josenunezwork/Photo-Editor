@@ -15,6 +15,7 @@ import { logImageWorkerPhases } from './generalImageWorker/phaseTiming';
 import { createGeneralImageWorkerService } from './generalImageWorker/service';
 import { chainMeans } from './generalImageWorker/chainService';
 import { createGeminiInteractions } from './generalImageWorker/geminiImageService';
+import { agyOfEngine } from './generalImageWorker/launcherAgy';
 import { isSpendRecordDiskError } from './generalImageWorker/imageReservationLedger';
 import { SPEND_RECORD_BLOCKED } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import { Sam31Runner } from './generalImageWorker/sam31Runner';
@@ -120,7 +121,7 @@ const imageProviderTimeoutMs = backendConfiguration.plannerTurnTimeoutSec !== un
   : undefined;
 // Jobs in steps: the approved `claude`, and Google by the key and the limits this engine was started with.
 const googleKey = backendEnvironment.GEMINI_API_KEY?.trim() || backendEnvironment.GOOGLE_API_KEY?.trim() || '';
-const service = createGeneralImageWorkerService({ chain: chainMeans(backendConfiguration, googleKey ? createGeminiInteractions(googleKey) : null), backend, runner, sam31, ...(lamaNative ? { lamaNative } : {}), port, origin, workerId, collectionJournalState, methodAuthor, capabilityAuthor, computePool, maxActiveTasks, restart: generalImageLauncherRestart(process.argv),
+const service = createGeneralImageWorkerService({ chain: chainMeans(backendConfiguration, googleKey ? createGeminiInteractions(googleKey) : null, agyOfEngine(backendConfiguration)), backend, runner, sam31, ...(lamaNative ? { lamaNative } : {}), port, origin, workerId, collectionJournalState, methodAuthor, capabilityAuthor, computePool, maxActiveTasks, restart: generalImageLauncherRestart(process.argv),
   ...(taskTimeoutMs === undefined ? {} : { taskTimeoutMs }),
   ...(imageProviderTimeoutMs === undefined ? {} : { imageProviderTimeoutMs }),
   methodAuthoringDirectory: join(stateDirectory, 'method-authoring'),

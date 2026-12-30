@@ -5,7 +5,10 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Worker } from 'node:worker_threads';
 
+import { build } from 'esbuild';
+import { encode } from 'jpeg-js';
 import { load } from 'js-yaml';
 import { describe, expect, it, afterEach, beforeEach } from 'vitest';
 
@@ -298,6 +301,21 @@ describe('buildEngine', () => {
       ]);
       // The bundle and the helpers it reads with import.meta.dirname share one folder.
       expect(nodePath.dirname(layout.copies[0].to)).toBe(nodePath.dirname(layout.bundle));
+    });
+
+    it('ships the picture reader so that it reads a JPEG with no node_modules beside it', async () => {
+      const home = mkdtempSync(nodePath.join(tmpdir(), 'engine-worker-')), name = 'scripts/generalImageWorker/geminiJpegDecodeWorker.mjs';
+      try {
+        const layout = api.engineLayout(root, [name]);
+        expect([layout.copies, layout.workers.map(({ from }: { from: string }) => from)]).toEqual([[], [nodePath.join(root, name)]]);
+        const to = nodePath.join(home, 'worker.mjs');
+        await build(api.engineBuildOptions(root, { from: nodePath.join(root, name), to }));
+        const jpeg = encode({ width: 16, height: 8, data: Buffer.alloc(16 * 8 * 4, 128) }, 90).data, bytes = Uint8Array.from(jpeg).buffer;
+        const said = await new Promise<{ pixels?: ArrayBuffer }>((resolve, reject) => {
+          new Worker(to, { workerData: { bytes, width: 16, height: 8, imageSize: '1K' } }).once('message', resolve).once('error', reject);
+        });
+        expect(said.pixels?.byteLength).toBe(16 * 8 * 4);
+      } finally { rmSync(home, { recursive: true, force: true }); }
     });
 
     it('bundles ESM for node 24 with the @ alias, the require banner, no minify and no sourcemap', () => {

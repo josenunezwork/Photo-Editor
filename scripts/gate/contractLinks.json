@@ -352,10 +352,6 @@
       "reason": "Lists only the temporary folder its own case makes."
     },
     {
-      "test": "scripts/generalImageWorker/agyImageService.test.ts",
-      "reason": "Its stand-in agy lists the temporary folder the case gave it."
-    },
-    {
       "test": "scripts/generalImageWorker/agyImageProcess.test.ts",
       "reason": "Its stand-in agy lists the temporary folder the case gave it."
     },

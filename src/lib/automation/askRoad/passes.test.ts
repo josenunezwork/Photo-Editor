@@ -91,6 +91,16 @@ it('asks the person once before the first picture is paid, for all of them, and 
   expect(spent).toEqual([6, 12]);
 });
 
+it('tells the program after a no to one more picture that the drawn one is still there, and gives it again for nothing', async () => {
+  const paint = vi.fn(() => Promise.resolve({ usd: 0.06 })), agree = vi.fn(() => Promise.resolve(true)), mine = job({ imagine: vi.fn(paying), ports: { paint } as never, agree });
+  const one = `const photo = await readPicture('a.jpg'); const done = await imagine(photo, 'the jar in green'); ${END}`;
+  await runInPasses(one, mine);
+  agree.mockResolvedValue(false);
+  await expect(runInPasses(one.replace(END, `const more = await imagine(done, 'the jar in navy'); ${END}`), mine)).rejects.toMatchObject({ detail: expect.stringContaining('no more pictures than are drawn') });
+  expect((await runInPasses(one, mine)).results).toHaveLength(1);
+  expect([agree.mock.calls.length, paint.mock.calls.length]).toEqual([2, 1]);
+});
+
 it('pays nothing after a no, says so to the program, and may ask again with the next sentence', async () => {
   const paint = vi.fn(() => Promise.resolve({ usd: 0.06 })), agree = vi.fn(() => Promise.resolve(false)), mine = job({ imagine: vi.fn(paying), ports: { paint } as never, agree });
   await expect(runInPasses(TWO, mine)).rejects.toMatchObject({ detail: expect.stringContaining('does not want to pay') });
@@ -114,7 +124,7 @@ const paid = (): ReturnType<typeof vi.fn> => vi.fn(() => Promise.resolve({ usd: 
 it('a yes to one edge lets no other photo and no other words go: each card names all that leaves', async () => {
   const plans: PassPlan[] = [], paint = paid();
   const mine = job({ cutOut: vi.fn(edging), imagine: vi.fn(paying), ports: { paint } as never, agree: (plan) => { plans.push(plan); return Promise.resolve(plans.length === 1); } });
-  await expect(runInPasses(`const photo = await readPicture('a.jpg'), other = await readPicture('b.jpg'); const jar = ${CUT}, cup = await cutOut(other, 'the cup', [0, 0, 30, 30]); const done = await imagine(photo, 'Take the hand away', {see: [other]}); ${END}`, mine)).rejects.toMatchObject({ detail: expect.stringContaining('does not want to pay') });
+  await expect(runInPasses(`const photo = await readPicture('a.jpg'), other = await readPicture('b.jpg'); const jar = ${CUT}, cup = await cutOut(other, 'the cup', [0, 0, 30, 30]); const done = await imagine(photo, 'Take the hand away', {see: [other]}); ${END}`, mine)).rejects.toMatchObject({ detail: expect.stringContaining('wants no more pictures than are drawn') });
   expect(plans.map(({ pictures }) => pictures.map(({ of, others, tool, words }) => [tool, of, others, words]))).toEqual([
     [['cutOut', 'a.jpg', [], 'the jar'], ['cutOut', 'b.jpg', [], 'the cup']], [['imagine', 'a.jpg', ['b.jpg'], 'Take the hand away']],
   ]);
@@ -161,6 +171,14 @@ it('asks no more once the image model draws nothing for anybody, and asks anew w
   await expect(runInPasses(ONE.replace('the jar in green', 'the jar in navy'), mine)).rejects.toMatchObject({ detail: expect.stringContaining('monthly limit') });
   expect([paint.mock.calls.length, memory.paid.refusal, memory.paid.usd, spent]).toEqual([1, 'The monthly limit is reached.', 0, [[0, 0]]]);
   expect(goingOn(memory).paid.refusal).toBeNull();
+});
+
+it('asks before pictures on the person\'s own plan, too, names no price, says how soft they come back, and counts what was sent', async () => {
+  const plans: PassPlan[] = [], spent: number[][] = [], paint = vi.fn(() => (paint.mock.calls.length > 1 ? Promise.reject(new NoAnswer('The engine cannot be reached any more.')) : Promise.resolve({ usd: 0 }))), memory = newMemory();
+  const mine = job({ memory, imagine: vi.fn(paying), ports: { paint, by: 'agy' } as never, photo: () => Promise.resolve({ width: 4096, height: 1024, data: new Uint8ClampedArray(4096 * 1024 * 4).fill(255) }), agree: (plan) => { plans.push(plan); expect(paint).not.toHaveBeenCalled(); return Promise.resolve(true); }, onSpent: (...all) => { spent.push(all); } });
+  await expect(runInPasses(TWO, mine)).rejects.toThrow();
+  expect(plans.map(({ aboutUsd, mostUsd, pictures }) => [aboutUsd, mostUsd, pictures.map(({ sharp }) => sharp)])).toEqual([[0, 0, [0.5, 1]]]);
+  expect([spent.at(-1), memory.paid.pictures]).toEqual([[0, 0], 2]);
 });
 
 it('tells what was paid apart from what is only guessed', async () => {

@@ -17,6 +17,8 @@ export interface ToolPorts {
   readonly cut?: typeof cutOut;
   /** Asks the image model: paid, and never twice for one question. Absent without a key. */
   readonly paint?: ChainPorts['paint'];
+  /** Those pictures use the person's own Antigravity plan: no money, but a yes all the same. */
+  readonly by?: 'agy';
   /** Outlines of this photo that are paid for already in this wish. */
   readonly bought?: BoughtOutlines;
   /** Asks the small model to look at close pictures. */

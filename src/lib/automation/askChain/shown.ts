@@ -48,3 +48,5 @@ export function outlined(from: Pixels, cover: Uint8Array): Pixels {
 
 /** With room around it, so that one sees whether it goes on. */
 export const roomy = (box: Box, size: { readonly width: number; readonly height: number }, share = 0.35): Box => { const room = within(wider(box, Math.max(40, Math.round(Math.max(box.right - box.left, box.bottom - box.top) * share))), size); return isEmpty(room) ? whole(size) : room; };
+/** What is sent of a photo: one place goes with ground around it, as sharp as it is. */
+export const sentOf = (at: Box | null, photo: Pixels): Box => (at ? roomy(at, photo, 0.5) : whole(photo));

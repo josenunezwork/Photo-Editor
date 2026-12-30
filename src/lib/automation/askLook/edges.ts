@@ -1,7 +1,7 @@
 /**
  * A last look along every edge that a change made. Near misses lie there: a line of the old ground, a chewed edge, a rest, a color that
  * ran over, a shadow cut off; whoever sees the whole passes them over. The small model looks at pieces of all edges, close, and is
- * wrong about half of what it suspects; the large one sees only those few pieces and decides. Measured in docs/adr/draft-lastlook.md.
+ * wrong about half of what it suspects; the large one sees only those few pieces and decides. Measured in docs/adr/2229-draft-ask-follows-every-edge-before-it-says-done.md.
  */
 import { blank, cut, scaled } from '@/lib/automation/askChain/picture';
 import { view } from '@/lib/automation/askChain/shown';

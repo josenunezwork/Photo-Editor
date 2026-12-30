@@ -1,7 +1,7 @@
 /** What Ask may lack on this Mac: the cut-out model, which is fetched once, and the app's engine, which is off until a person turns it on. */
 import type { AskPlan } from '@/lib/automation/askFace/askFace';
 
-export interface Lacks { readonly model: boolean; readonly engine: boolean }
+export interface Lacks { readonly model: boolean; readonly engine: boolean; /** The engine is wanted to draw a picture. */ readonly draws?: boolean }
 /** The person's own click: without one no engine starts. */
 export interface LacksClick { readonly type: string }
 export interface LacksHands {

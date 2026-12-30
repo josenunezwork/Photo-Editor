@@ -1,6 +1,0 @@
-{
-  "lane": "joinday",
-  "files": ["src/lib/export/pngWriter.ts", "src/lib/image/plainPng.ts", "src/lib/image/pngDecoder.ts"],
-  "kind": "equivalent",
-  "reason": "Only the comment /* @__PURE__ */ was added before five constant tables (checksums, the base64 alphabet, the PNG signature), so that a bundle which never reads them leaves them out. The compiled code without that comment is the same to the byte for all three files; where a table is read it is built as before."
-}
