@@ -23,6 +23,7 @@ You see what the person gave, then the finished picture, then for some remarks t
 - the step is done as the person would take it, or the remark asks for something they never spoke of
 - it is a matter of taste: how much room there is, where exactly a thing or a word stands, how strong a shadow or a light is
 - it is about what no picture shows: the name or kind of a file, a size in pixels
+- it is about squares of gray and white: so a clear ground is shown to you, and the file itself has none
 - the photo as given shows it in the same way, and they did not speak of it.
 
 Answer with one JSON object and nothing else:
@@ -45,6 +46,7 @@ export async function missedSteps(wish: string, { before, given, name, now }: Fi
   let said: unknown = null;
   try { const raw: unknown = JSON.parse(answer!.slice(answer!.indexOf('{'), answer!.lastIndexOf('}') + 1)); said = isRecord(raw) ? raw.steps : null; } catch { /* No clear answer. */ }
   if (!Array.isArray(said) || said.length !== missed.length || !said.every((one): one is Record<string, unknown> => isRecord(one) && typeof one.done === 'boolean')) return missed;
-  const all = said;
-  return missed.flatMap((doubt, n) => { const { done, see } = all[n]!; return done ? [] : [{ ...doubt, why: typeof see === 'string' && see.trim() ? see.trim().slice(0, 240) : doubt.why }]; });
+  // Who sees our squares takes them for a ground now and then; the file has none.
+  const all = said, isSquares = (see: unknown): boolean => typeof see === 'string' && /\bgr[ae]y(?: and |[ -])white check|\bchecker(?:board|ed) (?:back)?ground/iu.test(see) && now.data.some((one, n) => n % 4 === 3 && one < 8);
+  return missed.flatMap((doubt, n) => { const { done, see } = all[n]!; return done || isSquares(see) ? [] : [{ ...doubt, why: typeof see === 'string' && see.trim() ? see.trim().slice(0, 240) : doubt.why }]; });
 }
