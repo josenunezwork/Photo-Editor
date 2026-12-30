@@ -90,10 +90,13 @@ export async function cutOut({ box, exact, exactFor = 'refused', eye, find, phot
       }
     }
     // Beside a cut by SAM with little doubt only a clean one counts that has all of what SAM saw: the old way's own doubt weighs less than it should.
-    const first = bySam && tried[0]?.report.by === 'sam' && tried[0].use === 'look' && tried[0].report.doubt < SAM_DOUBTS ? tried.find((one) => one.use === 'yes' && holds(one, tried[0]!)) ?? tried[0] : null, least = (all: readonly Kept[]): Kept | null => (all.length ? all.reduce((most, one) => (one.report.doubt < most.report.doubt ? one : most)) : null), best = first ?? least(tried), made = best && await last(best);
-    if (made?.report.by !== 'sam' || made.report.doubt < SAM_DOUBTS) return made;
+    const isSam = ({ report }: Kept): boolean => report.by === 'sam', isSure = (one: Kept): boolean => isSam(one) && one.report.doubt < SAM_DOUBTS, least = (all: readonly Kept[]): Kept | undefined => [...all].sort((one, other) => one.report.doubt - other.report.doubt)[0];
+    const [first] = tried, best = first?.use === 'look' && isSure(first) ? tried.find((one) => one.use === 'yes' && holds(one, first)) ?? first : least(tried);
+    if (!best) return null;
+    const made = await last(best);
+    if (!isSam(made) || isSure(made)) return made;
     // The last look at it can raise its doubt past the line.
-    const other = least(tried.filter(({ report }) => report.by !== 'sam')), again = other && await last(other);
+    const other = least(tried.filter((one) => !isSam(one))), again = other && await last(other);
     return again && again.report.doubt < made.report.doubt ? again : made;
   };
   let made = await free();
