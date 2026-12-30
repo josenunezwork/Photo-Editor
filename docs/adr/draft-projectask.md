@@ -21,6 +21,10 @@ count and the thread's count disagreed. "Tell me which are doubtful" was read as
   A set whose work goes to the image engine still stops at once, as before. A new wish elsewhere is answered with where Ask
   is still working, never by dropping the drafts.
 - **During a Keep the list of projects stays in reach.** A press on a project's card goes through, nothing else there does.
+- **During a Keep the project stays in view.** Ask borrows the editor for each photo; the "Opening…" cover and the note about a
+  photo's colors, which are for a photo a person opens, stay away. A smaller copy is still told.
+- **The words for a doubt come with the set** (`why` on each result). The page and the bridge do not import the list of words,
+  which would bring a Look's whole code into every Ask.
 - **Two drafts at a time** in a large set, where no photo leans on another (`SET_LANES`). The drafts are the same as one at a time.
 - **One of the first three is an easy one** when the wish is a new background, so the person sees the usual result too.
 - **Closing the window asks first** from ten unkept drafts on. Unkept drafts are held in memory only and do not survive it.
