@@ -10,9 +10,10 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { wrapped } from './kit';
 import { howEven, standsOut, usualOf, type Evenness, type Trait } from './measure';
 import { looksSheet, onStrong, photosSheet } from './sheets';
+import { BY_GROUND } from './photoFacts';
 import { threeThatDiffer } from './three';
 import type { Box, Own, PhotoFacts, Pixels, RunOne, SetAsk, SetEvent, SetFacts, SetJob, SetPorts, SetRow, Sorted } from './types';
-import { LOOK_PAGE, NOT_A_PRODUCT, OWN_PAGE, ownIn, seenIn, SET_PAGE, setAbout, SORT_PAGE, sortedIn, whyNot, type Seen } from './words';
+import { BY_GROUND_WORDS, LOOK_PAGE, NOT_A_PRODUCT, OWN_PAGE, ownIn, seenIn, SET_PAGE, setAbout, SORT_PAGE, sortedIn, whyNot, type Seen } from './words';
 
 /** Raised when the cut, the light or the helpers give another picture than before, so that no result of an older app is taken for one of this. */
 const MADE_BY = 5;
@@ -76,7 +77,7 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
     for (const [n, name] of some.entries()) {
       const { isMended, wrong } = all[n]!;
       flaws.set(name, wrong);
-      if (isMended) { const { doubt: _settled, ...rest } = known.get(name)!; known.set(name, { ...rest, isMended }); }
+      if (isMended) { const { doubt, ...rest } = known.get(name)!; known.set(name, { ...rest, ...(doubt === BY_GROUND ? { doubt } : {}), isMended }); }
     }
   })));
   const fits = (name: string): boolean => { const { not } = known.get(name)!; return not === null || not === 'text'; };
@@ -243,7 +244,8 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
     const run = made.get(name), one = run?.made ?? null, row = { name, before: known.get(name)!.facts, own: owns.get(name) ?? null }, view = seen.get(name);
     if (!one || leave.has(name)) return { ...row, own: null, state: 'alone', why: leave.get(name) ?? second.get(name) ?? toMend.get(name) ?? whyNot('look'), kept: null, after: null };
     if (view && !view.ok && view.bad >= 3) return { ...row, state: 'alone', why: view.see || whyNot('look'), kept: null, after: null };
-    const why = view?.ok === false ? view.see : oddNow.get(name) ?? run?.say ?? '';
+    // Rests along such a cut are thin, and both looks have let them through.
+    const why = view?.ok === false ? view.see : oddNow.get(name) ?? (run?.say || (known.get(name)!.doubt === BY_GROUND ? BY_GROUND_WORDS : ''));
     return { ...row, state: why ? 'check' : 'good', why, kept: one.kept, after: one.facts };
   });
   const inSet = rows.filter(({ state }) => state !== 'alone'), facts = (of: 'before' | 'after'): (SetFacts | null)[] => inSet.map((one) => one[of]);

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Pixels } from '@/lib/automation/askChain/types';
 
 import { howEven, measureSetPhoto, standsOut, usualOf } from './measure';
-import { evenLightOf, knowPhoto, roomAround, withoutFalseHoles } from './photoFacts';
+import { BY_GROUND, evenLightOf, knowPhoto, roomAround, withoutFalseHoles } from './photoFacts';
 import { runSet } from './runSet';
 import { threeThatDiffer } from './three';
 import type { PhotoFacts, RunOne, SetAsk, SetFacts, SetPorts } from './types';
@@ -93,6 +93,10 @@ describe('one sentence for a whole set', () => {
     const { ports } = desk(), look: SetPorts['look'] = (all) => Promise.resolve(all.map(({ name }) => ({ wrong: name === '2.jpg' ? 'the right drum is missing' : null, isMended: false })));
     const { rows } = await runSet(job, 'page', { ...ports, look }, on());
     expect(rows.map(({ state }) => state)).toEqual(['good', 'check', 'good', 'good', 'good']); expect(rows[1]!.why).toBe('the right drum is missing');
+  });
+  it('shows the person a cut made along the color of its ground, though both looks like it', async () => {
+    const { ports } = desk({ know: { '3.jpg': { doubt: BY_GROUND } } });
+    expect((await runSet(job, 'page', ports, on())).rows.map(({ state }) => state)).toEqual(['good', 'good', 'check', 'good', 'good']);
   });
   it('makes a photo anew whose cut was mended after a look at it', async () => {
     const { ports, ran } = desk(), look: SetPorts['look'] = async (all) => { await new Promise((resolve) => { setTimeout(resolve, 5); }); return all.map(({ name }) => ({ wrong: null, isMended: name === '1.jpg' })); };

@@ -7,7 +7,7 @@ import { isRecord } from '@/lib/guards';
 import { CUT, isEnlargedTooMuch, LAID, LINES_BEFORE, PLACED, SOFT, TOLD, wrapped, type ToldProduct } from './kit';
 import { measureSetPhoto } from './measure';
 import type { CutEye } from '@/lib/automation/cutTool/cutEye';
-import { bringsItsCut, knowPhoto, type KnownPhoto } from './photoFacts';
+import { BY_GROUND, bringsItsCut, knowPhoto, type KnownPhoto } from './photoFacts';
 import { lookAtCuts, viewOf, type CutView } from './lookAtCut';
 import { packCut, unpackCut, type KeptCut } from './keptCuts';
 import { cutProduct, type CutHands } from './productCut';
@@ -107,9 +107,9 @@ export function setPorts(hands: SetHands): SetPorts {
       for (const { id, one } of seen) {
         const { opened = null, wrong = null } = found.get(one) ?? {};
         if (opened) {
-          const { known: { product }, photo } = await again(one);
+          const { known: { facts, product }, photo } = await again(one);
           // From here on the set works with the mended one.
-          if (product) cuts.set(id, packCut(photo, { cover: opened, made: { left: product.left, top: product.top, pixels: product }, doubt: '', isRefused: false, isMended: true }));
+          if (product) cuts.set(id, packCut(photo, { cover: opened, made: { left: product.left, top: product.top, pixels: product }, doubt: facts.doubt === BY_GROUND ? BY_GROUND : '', isRefused: false, isMended: true }));
           if (last?.key === id) last = null;
         }
         out.push({ wrong, isMended: opened !== null });

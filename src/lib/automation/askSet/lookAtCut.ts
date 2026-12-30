@@ -15,8 +15,8 @@ const COPY = 1000, ROOM = 0.2;
 const OTHER = 70, RIM = 0.008, STEPS = 4;
 /** The least piece that is asked about, as a share of the product. */
 const LEAST = 0.001;
-/** So many places are asked about. Only a hole whose rim has a step of at least this, in Lab, is one, as in one photo's cut (cutTool/settleCut.ts): below it the eye takes a gloss, or black on black, for the ground. */
-const MOST = 8, HOLE = 22;
+/** So many places are asked about in one question, and so many questions are asked: a basket or a drum kit has many gaps. Only a hole whose rim has a step of at least this, in Lab, is one, as in one photo's cut (cutTool/settleCut.ts): below it the eye takes a gloss, or black on black, for the ground. */
+const MOST = 8, LOTS = 3, HOLE = 22;
 
 /** Pieces beside the cut that are no ground, the largest first: a part the finder did not see, or something that does not belong to the product. */
 export function leftOut({ data, height, width }: Pixels, cover: Uint8Array, ground: Rgb): readonly Place[] {
@@ -72,9 +72,12 @@ async function lookAtWholes(all: readonly { readonly view: CutView; readonly on:
 export async function lookAtCuts(all: readonly CutToLookAt[], eye: CutEye, signal: AbortSignal): Promise<readonly CutLook[]> {
   /** Those of which it says so twice, near and with more around: once is often a gloss, a pale print or a shadow. */
   const twice = async ({ small }: CutView, on: Uint8Array, thing: string, places: readonly Place[], isGround: boolean): Promise<readonly Place[]> => {
-    let left = places.slice(0, MOST);
-    for (const isAgain of [false, true]) if (left.length) { const said = await lookAtPlaces(small, on, thing, left, eye, signal, isAgain); left = left.filter((_, n) => said[n] === isGround); }
-    return left;
+    const lots = Array.from({ length: Math.min(LOTS, Math.ceil(places.length / MOST)) }, (_, n) => places.slice(n * MOST, (n + 1) * MOST));
+    return (await Promise.all(lots.map(async (lot) => {
+      let left = lot;
+      for (const isAgain of [false, true]) if (left.length) { const said = await lookAtPlaces(small, on, thing, left, eye, signal, isAgain); left = left.filter((_, n) => said[n] === isGround); }
+      return left;
+    }))).flat();
   };
   const cuts = await Promise.all(all.map(async ({ inFull, thing, view }) => {
     const { area, on, small } = view, open = await twice(view, on, thing, placesOf(spotsOf(small, on)).filter(({ step }) => step >= HOLE), true);
