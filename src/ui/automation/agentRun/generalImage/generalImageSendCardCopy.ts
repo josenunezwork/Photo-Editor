@@ -1,5 +1,5 @@
 import type { WholePhotoRoute } from '@/automationRuntime/generalImage/imageRouteAvailability';
-import { AGY_PLAN_USE } from '@/lib/shell/agyPlan';
+import { AGY_OWN_RULES, AGY_PLAN_USE, AGY_TERMS } from '@/lib/shell/agyPlan';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { GeneralImageExtraData, GeneralImageExtraKind } from './generalImageSendDisclosure';
 import type { KeptMarkReason, MarkScope } from './useKeptMark';
@@ -79,9 +79,9 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   imageServiceCropRecipient: (approvedReferenceCount = 0, wholePhotoAsksFirst = true) =>
     `Crops around the marked area, ${serviceInstruction(approvedReferenceCount)}${wholePhotoAsksFirst ? ' The whole photo needs a separate click.' : ''}`,
   /** The person's own agy setup cannot be left out of a call that goes through their sign-in. */
-  agyOwnRules: 'Your own Antigravity rules and hooks apply to these calls.',
+  agyOwnRules: AGY_OWN_RULES,
   /** Google's terms and plans page as read on 2026-12-24 (docs/adr/2110-draft-adr-the-mac-app-offers-the-person-s-own-antigravity.md); the Power screen says the same before the choice. */
-  agyTerms: 'Google may review what is sent and use it to improve its products unless you opt out in Antigravity’s settings. ' + AGY_PLAN_USE,
+  agyTerms: AGY_TERMS,
   /** The disclosure that holds raw identifiers, hold terms and the full setup sharing notes. */
   whatLeavesDevice: 'What leaves this device',
   /**

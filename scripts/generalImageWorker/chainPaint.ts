@@ -31,6 +31,8 @@ const MOST_OFF_SHAPE = 0.05;
 const MOST_REPLY_PIXELS = 2400 * 1792;
 const LOST = 'This picture question was asked before and no reply to it is on disk. It counts as paid and is not sent again; only a new attempt is.';
 
+const LOST_PLAN = 'This picture question was sent through your Antigravity before and no picture of it is on disk. It is not sent again; only a new attempt is.';
+
 type Reply = Awaited<ReturnType<SendPicture>>;
 interface Going { readonly reply: Reply; /** Its cost was told to nobody yet. */ isUntold: boolean }
 /** `waiting`: how many still want it. With none left before it is sent, it is not sent. */
@@ -101,11 +103,15 @@ async function isTold(folder: string, key: string): Promise<boolean> {
   try { const record: unknown = JSON.parse(await readFile(join(folder, `${key}.json`), 'utf8')); return isRecord(record) && record.state === 'answered' && record.isTold !== false; } catch { return false; }
 }
 
+async function wasByPlan(folder: string, key: string): Promise<boolean> {
+  try { const record: unknown = JSON.parse(await readFile(join(folder, `${key}.json`), 'utf8')); return isRecord(record) && record.by === 'agy'; } catch { return false; }
+}
+
 async function replyTo(ask: PaintAsk, key: string, folder: string, send: SendPicture, isWanted: () => boolean): Promise<Going> {
-  const { attempt, part: { height, width }, words } = ask, facts = { width, height, words, attempt };
+  const { attempt, by, part: { height, width }, words } = ask, facts = { width, height, words, attempt, ...(by ? { by } : {}) };
   const fromDisk = async (): Promise<Going | null> => {
     const kept = await keptReply(folder, key);
-    if (kept === 'asked') throw lost(LOST);
+    if (kept === 'asked') throw lost(await wasByPlan(folder, key) ? LOST_PLAN : LOST);
     return kept && { reply: kept, isUntold: !await isTold(folder, key) };
   };
   const before = await fromDisk();
@@ -127,6 +133,7 @@ async function replyTo(ask: PaintAsk, key: string, folder: string, send: SendPic
   // Never the signal of who asks: what has left is paid, so its reply is waited for and kept.
   try { reply = await send({ png, width, height, words, shape: ask.shape, key, whole: ask.whole === true, others: (ask.others ?? []).map((one) => encodeRgba8PngFastBytes({ width: one.width, height: one.height, data: bytesOf(one) })) }, new AbortController().signal); } catch (error) {
     const say = error instanceof Error ? error.message : String(error);
+    if (isRecord(error) && error.isPlan === true) throw Object.assign(lost(`${say} The picture question was sent through your Antigravity, so it may count in your plan; only a new attempt is sent.`, error), error.isRefusal === true ? { isRefusal: true } : {});
     if (!isRecord(error) || error.notSent !== true) throw lost(`The picture question may have reached the model, but no reply came: ${say} It counts as paid; only a new attempt is sent.`, error);
     await rm(join(folder, `${key}.json`), { force: true });
     await syncFolder(folder);

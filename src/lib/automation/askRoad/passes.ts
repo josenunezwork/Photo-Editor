@@ -5,6 +5,7 @@
  */
 import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions/personRecolorWords';
 import { cut } from '@/lib/automation/askChain/picture';
+import { sentOf } from '@/lib/automation/askChain/shown';
 import { NoAnswer, NotSent, type Box, type Pixels, type Size } from '@/lib/automation/askChain/types';
 import type { PictureRef } from '@/lib/automation/programBox/kit/photoTools';
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
@@ -64,6 +65,9 @@ export const goingOn = ({ outlines, paid, prints, steps }: Memory): Memory => ({
  * times more than was ever seen (scripts/generalImageWorker/imagePrices.ts).
  */
 const AGREED = { pictures: 6, usd: 0.5 }, PICTURE = 0.07, HOLD = 0.1;
+/** Antigravity draws in about one megapixel, whatever it is sent. */
+const PLAN_DRAWS = 1024 * 1024;
+const sharpOf = (at: Box | null, photo: Pixels): number => { const { bottom, left, right, top } = sentOf(at, photo); return Math.min(1, Math.sqrt(PLAN_DRAWS / ((right - left) * (bottom - top)))); };
 /** One picture question, named before it leaves. */
 export interface Paying {
   /** A cut-out pays for an edge that this Mac cannot find. */
@@ -77,6 +81,8 @@ export interface Paying {
   readonly at: Box | null;
   /** It was paid before and its reply was lost. */
   readonly isAgain: boolean;
+  /** So sharp comes back what is new, against the photo; below 1 it is softer. Only told of Antigravity, which draws no larger. */
+  readonly sharp?: number;
 }
 /** `mostUsd`: of the whole wish; no picture is begun that could take it past that. */
 export interface PassPlan { readonly pictures: readonly Paying[]; readonly aboutUsd: number; readonly mostUsd: number }
@@ -127,7 +133,8 @@ const madeOf = (names: readonly string[]): string => (names.length ? `a picture 
 const bytesOf = ({ data }: Pixels): Uint8Array => new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
 
 const NO_MONEY = 'The person does not want to pay for pictures. Do it with the kit, or let `answer` say what is missing.';
-const usedUp = ({ pictures, usd }: typeof AGREED): string => `This wish may cost ${pictures.toString()} pictures and $${usd.toFixed(2)} at most, and that is used up. Use the pictures that are drawn, by the same words; do the rest with the kit, or let \`answer\` say what is missing.`;
+const NO_PLAN = 'The person does not want pictures to be drawn for this. Do it with the kit, or let `answer` say what is missing.';
+const usedUp = ({ pictures, usd }: typeof AGREED, isPlan: boolean): string => `This wish may cost ${pictures.toString()} pictures${isPlan ? '' : ` and $${usd.toFixed(2)}`} at most, and that is used up. Use the pictures that are drawn, by the same words; do the rest with the kit, or let \`answer\` say what is missing.`;
 /** What an answer that cannot be used has cost; null when nobody knows, and then it counts as paid. */
 const costOf = (error: unknown): number | null => (error instanceof NotSent ? 0 : isRecord(error) && typeof error.usd === 'number' ? error.usd : null);
 const isLost = (error: unknown): boolean => isRecord(error) && error.isLost === true;
@@ -137,26 +144,28 @@ const isLost = (error: unknown): boolean => isRecord(error) && error.isLost === 
  * each of them has come to the gate or to its end: then one card names all that is about to leave, and its yes is for that alone.
  */
 function gateFor({ agree, agreed = AGREED, memory: { paid }, onSpent, ports, signal }: PassJob, steps: number): { readonly portsFor: (what: Omit<Paying, 'isAgain'>, key: string) => ToolPorts; readonly isOver: () => void } {
+  /** A plan has no price: only the number of pictures is held to. */
+  const isPlan = ports.by === 'agy', price = isPlan ? 0 : PICTURE;
   const waiting: { readonly what: Paying; readonly go: (no: Error | null) => void }[] = [], forRoom: (() => void)[] = [], { paint } = ports;
   let busy = steps;
   const ask = async (): Promise<void> => {
-    const all = waiting.splice(0), fits = all.slice(0, Math.max(0, Math.min(agreed.pictures - paid.pictures, Math.floor((agreed.usd - paid.usd) / PICTURE + 1e-6))));
+    const all = waiting.splice(0), fits = all.slice(0, Math.max(0, Math.min(agreed.pictures - paid.pictures, isPlan ? Infinity : Math.floor((agreed.usd - paid.usd) / PICTURE + 1e-6))));
     busy += all.length;
     let no: Error | null = null;
     try {
       signal.throwIfAborted();
-      if (fits.length && !paid.isRefused) paid.isRefused = !await agree({ pictures: fits.map(({ what }) => what), aboutUsd: fits.length * PICTURE, mostUsd: agreed.usd });
+      if (fits.length && !paid.isRefused) paid.isRefused = !await agree({ pictures: fits.map(({ what }) => what), aboutUsd: fits.length * price, mostUsd: isPlan ? 0 : agreed.usd });
       signal.throwIfAborted();
-      if (paid.isRefused) no = new NotPaid(NO_MONEY);
+      if (paid.isRefused) no = new NotPaid(isPlan ? NO_PLAN : NO_MONEY);
     } catch (error) { no = error as Error; }
-    for (const [n, { go }] of all.entries()) go(no ?? (n < fits.length ? null : new NotPaid(usedUp(agreed))));
+    for (const [n, { go }] of all.entries()) go(no ?? (n < fits.length ? null : new NotPaid(usedUp(agreed, isPlan))));
   };
   const next = (): void => { if (busy === 0 && waiting.length) void ask(); };
   const yes = (what: Paying): Promise<void> => new Promise((done, fail) => { waiting.push({ what, go: (no) => { if (no) fail(no); else done(); } }); busy -= 1; next(); });
   const tell = (): void => { const guess = [...paid.guessed.values()].reduce((sum, one) => sum + one, 0); onSpent?.(paid.usd - guess, guess); };
   /** Nobody is asked for a yes to a picture that nobody draws. */
   const stopRefused = (): void => { if (paid.refusal !== null) throw Object.assign(new NoAnswer(paid.refusal), { usd: 0, isRefusal: true }); };
-  const isTooMuch = (): boolean => paid.usd + (paid.held + 1) * HOLD > agreed.usd + 1e-9;
+  const isTooMuch = (): boolean => !isPlan && paid.usd + (paid.held + 1) * HOLD > agreed.usd + 1e-9;
   return {
     isOver: () => { busy -= 1; next(); },
     portsFor: (what, key) => (!paint ? ports : { ...ports, paint: async (question, stop) => {
@@ -165,7 +174,7 @@ function gateFor({ agree, agreed = AGREED, memory: { paid }, onSpent, ports, sig
         await yes({ ...what, isAgain: attempt > question.attempt });
         while (paid.held > 0 && isTooMuch()) await new Promise<void>((go) => { forRoom.push(go); });
         stop.throwIfAborted(); stopRefused();
-        if (isTooMuch()) throw new NotPaid(usedUp(agreed));
+        if (isTooMuch()) throw new NotPaid(usedUp(agreed, isPlan));
         paid.pictures += 1; paid.held += 1;
         try {
           const made = await paint({ ...question, attempt }, stop);
@@ -175,13 +184,14 @@ function gateFor({ agree, agreed = AGREED, memory: { paid }, onSpent, ports, sig
           if (made.isGuess) paid.guessed.set(`${key} ${paid.pictures.toString()}`, made.usd);
           return made;
         } catch (error) {
-          const usd = costOf(error) ?? PICTURE;
+          const usd = costOf(error) ?? price;
           paid.usd += usd;
-          if (usd === 0) paid.pictures -= 1;
+          // One that went out on the plan counts, though it cost no money.
+          if (isPlan ? costOf(error) === 0 && error instanceof NoAnswer && !isLost(error) : usd === 0) paid.pictures -= 1;
           if (costOf(error) === null) paid.guessed.set(key, usd); else if (isRecord(error) && error.isGuess === true) paid.guessed.set(`${key} ${paid.pictures.toString()}`, usd);
           if (error instanceof Error && 'isRefusal' in error) paid.refusal = error.message;
           // Asked anew, and that needs a yes of its own.
-          if (isLost(error) && !stop.aborted) continue;
+          if (isLost(error) && paid.refusal === null && !stop.aborted) continue;
           // A reply that cannot be used is no end of the job: its writer hears of it, like of one that never came.
           throw stop.aborted || error instanceof NoAnswer ? error : Object.assign(new NoAnswer(error instanceof Error ? error.message : String(error)), { usd, ...(error instanceof Error && 'isRefusal' in error ? { isRefusal: true } : {}) });
         } finally { paid.held -= 1; tell(); for (const go of forRoom.splice(0)) go(); }
@@ -270,14 +280,14 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
         const from = Date.now();
         step.state = 'doing'; onStep?.(step);
         try {
-          const { usd, ...did } = await run(withBought(print, gate.portsFor({ tool: step.tool, of: step.of, others, words: step.words, at: step.at }, step.key)));
+          const { usd, ...did } = await run(withBought(print, gate.portsFor({ tool: step.tool, of: step.of, others, words: step.words, at: step.at, ...(job.ports.by === 'agy' && step.tool === 'imagine' ? { sharp: sharpOf(step.at, of) } : {}) }, step.key)));
           step.usd += usd;
           if (did.ok) { step.made = 'box' in did.made ? { thing: did.made, on: { width: of.width, height: of.height } } : { picture: did.made }; step.said = did.said; step.state = 'done'; if (did.doubt) step.doubt = did.doubt; } else { step.said = did.say; step.state = 'refused'; }
         } catch (error) {
           step.state = 'noted';
           // The program can do without it, or say so: that is for its writer to decide.
           if (!(error instanceof NotPaid || error instanceof NoAnswer)) throw error;
-          step.state = 'refused'; step.isOnlyNow = true; step.usd += error instanceof NoAnswer ? costOf(error) ?? PICTURE : 0;
+          step.state = 'refused'; step.isOnlyNow = true; step.usd += error instanceof NoAnswer ? costOf(error) ?? (job.ports.by === 'agy' ? 0 : PICTURE) : 0;
           step.said = error instanceof NotPaid ? error.message : 'isRefusal' in error ? `${step.tool} “${step.words}”: no picture can be had for this wish, in any words. ${error.message} The app tells the person that by itself, so do not repeat it. Do it with the kit where that truly gives what they asked for, or refuse with \`answer\`.` : `${step.tool} “${step.words}”: no picture came. ${error.message} Say it in other words, do it with the kit, or let \`answer\` say what is missing.`;
         } finally { gate.isOver(); step.ms += Date.now() - from; onStep?.(step); }
       }));

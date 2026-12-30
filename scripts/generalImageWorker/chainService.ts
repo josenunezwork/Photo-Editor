@@ -19,13 +19,16 @@ import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { createAnsweredModelGuard, isAnsweredAsModel } from './answeredModel';
+import { agyOfEngine, agyPainter } from './chainAgy';
 import { chainPainter, type SendPicture } from './chainPaint';
 import { PlannerExecutableChangedError, PlannerExecutableProfileError, recheckClaudeExecutable, verifyClaudeExecutable, type ClaudeCliExecutableProfile, type VerifiedClaudeExecutable } from './claudeCliProcess';
 import { diagnoseClaudeFailureStream } from './claudeCliProtocol';
 import { codexCliEnvironment } from './codexCliProcess';
 import { ensureDurableJournalDirectory } from './durableJournalDirectory';
 import { boundedErrorBodyAllowNonOk, GEMINI_GENERATION_BLOCK_CODES, MAX_CATALOG_BYTES, MAX_RESPONSE_BYTES } from './chainReply';
+import type { AgyImageService } from './agyImageService';
 import type { GeminiInteractions } from './geminiImageService';
+import { IMAGE_PROVIDER_COOLDOWN_MS } from './imageProviderFallback';
 import { readGeminiJpegGeometry } from './geminiJpegDecode';
 import { IMAGE_ESCALATION_RECIPIENTS } from './imageEscalationReceipt';
 import { geminiDirectPictureCostBound, geminiImageActualCost, geminiImagePublishedPrice, geminiNoImageActualCost, geminiTotalsOnlyCost } from './imagePrices';
@@ -38,6 +41,9 @@ import { attachAdapterSettlementEvidence, type AdapterSettlementEvidence, type P
 export interface ChainMeans {
   readonly claude: { readonly path: string; readonly profile?: ClaudeCliExecutableProfile } | null;
   readonly google: GeminiInteractions | 'no key' | 'off';
+  /** The person's own Antigravity, where it is chosen for pictures. `isAgyFirst`: before Google's key, where both are. */
+  readonly agy?: Pick<AgyImageService, 'draw' | 'status'>;
+  readonly isAgyFirst?: boolean;
   readonly maxCostMicros: number;
 }
 export interface ChainHost {
@@ -66,6 +72,8 @@ const MOST_PICTURES = 12, MOST_EDGE = 1000, MOST_PART_EDGE = 2048, LARGE_PART_ED
 const ASK_MS = 240_000, REPLY_MS = 240_000, CHECK_MS = 30_000, MOST_ASKS = asksAtOnce(totalmem()), MOST_PAINTS = 4, MOST_KEPT = 6, MOST_SAID = 4 * 1024 * 1024;
 /** After a refused sign-in or a used-up plan `can` says no for so long; a question that is answered ends it at once. */
 const TROUBLE_MS = 60_000;
+/** Whose way to the image model: the engine's key for Google, or the person's own Antigravity. */
+type Painter = 'gemini' | 'agy';
 const NEVER_STOPS = new AbortController().signal;
 const NO_ROOM = 'The spending limit of the engine leaves no room for this picture.';
 const NOT_TWICE = 'It counts as paid, and only a new attempt is sent.';
@@ -80,14 +88,16 @@ const unsent = (say: string, usd = 0, isRefusal = true): Error => Object.assign(
  * one. An engine whose planner and critic are other tools has no approved `claude`.
  */
 export function chainMeans(
-  { criticExecutable, criticExecutableProfile, criticProvider, imageCost, imageProvider, imageProviders, plannerExecutable, plannerExecutableProfile, plannerProvider }: GeneralImageLauncherBackendConfiguration,
+  configuration: GeneralImageLauncherBackendConfiguration,
   door: GeminiInteractions | null,
 ): ChainMeans {
+  const { criticExecutable, criticExecutableProfile, criticProvider, imageCost, imageProvider, imageProviders, plannerExecutable, plannerExecutableProfile, plannerProvider } = configuration;
   const [path, approved] = plannerProvider === 'claude-cli' ? [plannerExecutable, plannerExecutableProfile] : criticProvider === 'claude-cli' ? [criticExecutable, criticExecutableProfile] : [];
-  const isOn = imageCost !== null && (imageProviders ?? [imageProvider]).includes('gemini');
+  const order = imageProviders ?? [imageProvider], isOn = imageCost !== null && order.includes('gemini'), agy = agyOfEngine(configuration);
   return {
     claude: path === undefined ? null : { path, ...(approved ? { profile: { version: 'approved at launch', bytes: approved.bytes, sha256: approved.sha256 } } : {}) },
     google: isOn ? door ?? 'no key' : 'off',
+    ...(agy ? { agy, isAgyFirst: !isOn || order.indexOf('agy') < order.indexOf('gemini') } : {}),
     maxCostMicros: imageCost ?? 0,
   };
 }
@@ -159,8 +169,9 @@ async function pictureFrom(png: string, most: number): Promise<Pixels | string> 
 }
 async function paintIn(value: unknown): Promise<PaintAsk | string> {
   if (!isExactDataRecord(value)) return 'This is no picture question.';
-  const { asDrawn = false, attempt, hole: packed, keep: stays, others: beside = [], part: png, shape, whole = false, words } = value;
+  const { asDrawn = false, attempt, by, hole: packed, keep: stays, others: beside = [], part: png, shape, whole = false, words } = value;
   if (typeof png !== 'string' || typeof packed !== 'string' || !isText(words, MOST_PAINT_WORDS) || typeof attempt !== 'number' || !Number.isSafeInteger(attempt) || attempt < 0) return 'This is no picture question.';
+  if (by !== undefined && by !== 'agy') return 'This is no picture question.';
   if (typeof shape !== 'string' || !(PART_SHAPES as readonly string[]).includes(shape)) return 'The image model has no such shape.';
   if (typeof whole !== 'boolean' || typeof asDrawn !== 'boolean' || !Array.isArray(beside) || beside.length > (whole ? MOST_BESIDE : 0) || !beside.every((one) => typeof one === 'string')) return 'This is no picture question.';
   const part = await pictureFrom(png, MOST_PART_EDGE), others: Pixels[] = [];
@@ -171,7 +182,7 @@ async function paintIn(value: unknown): Promise<PaintAsk | string> {
   if (!hole?.some(Boolean)) return 'The hole is empty or of another size than the part.';
   const keep = typeof stays === 'string' ? unpackedHole(Buffer.from(stays, 'base64'), width * height) : null;
   if (stays !== undefined && !keep) return 'What is to stay is of another size than the part.';
-  return { part, hole, ...(keep ? { keep } : {}), ...(whole ? { whole, others } : {}), ...(asDrawn ? { asDrawn } : {}), words, shape, attempt };
+  return { part, hole, ...(keep ? { keep } : {}), ...(whole ? { whole, others } : {}), ...(asDrawn ? { asDrawn } : {}), ...(by ? { by } : {}), words, shape, attempt };
 }
 
 /** The last picture anywhere in the steps of a reply: one before it may be a thought. */
@@ -224,6 +235,9 @@ function sayOf(status: number, message: string | undefined): string {
 const isUnconnected = (error: unknown): boolean => { const cause = isRecord(error) ? error.cause : null; return isRecord(cause) && ['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'ENETDOWN'].includes(String(cause.code)); };
 
 export function createChainRoutes({ calls, ledger, ledgerPath, means, slot }: ChainHost) {
+  const agy = means?.agy ? agyPainter(means.agy, { calls, ledger, slot }) : null;
+  /** Google turned the key away, and another way is there: new wishes are offered that one meanwhile. */
+  let googleRest: { readonly say: string; readonly until: number } | null = null;
   const folder = ledgerPath === undefined ? null : join(dirname(ledgerPath), 'chain-paint');
   const jobs = new Map<string, Job>(), answered = createAnsweredModelGuard(), google = means?.google ?? 'off';
   let found: VerifiedClaudeExecutable | null = null, asking = 0, trouble: { readonly say: string; readonly until: number } | null = null;
@@ -241,18 +255,26 @@ export function createChainRoutes({ calls, ledger, ledgerPath, means, slot }: Ch
         : isRecord(error) && error.code === 'ENOENT' ? 'The claude command is not where the engine looks for it.' : 'The claude command cannot be used.';
     }
   }
-  /** Why nothing can be painted, or null. */
-  async function noPaint(signal: AbortSignal): Promise<string | null> {
+  /** Why nothing can be painted that way, or null. */
+  async function noPaint(by: Painter, signal: AbortSignal): Promise<string | null> {
+    if (by === 'agy') { if (!agy) return 'Pictures through Antigravity are switched off in this engine.'; const no = await noBooks(signal); return no ?? agy.why(signal); }
     if (google === 'off') return 'Paid pictures are switched off in this engine.';
     if (google === 'no key') return 'The engine has no Gemini key, so nothing can be painted.';
-    if (folder === null) return 'The engine has no folder to keep paid pictures in, so it asks for none.';
+    if (agy && googleRest && Date.now() < googleRest.until) return googleRest.say;
     if (answered.replaced(PAINTER)) return 'Google answered with another image model than the one the engine has a price for, so the engine asks for no more pictures.';
+    return noBooks(signal);
+  }
+  /** Why the engine cannot write down what it sends and keep what comes, or null. */
+  async function noBooks(signal: AbortSignal): Promise<string | null> {
+    if (folder === null) return 'The engine has no folder to keep paid pictures in, so it asks for none.';
     if (ledger().health() === 'locked') await ledger().retryLock(signal);
     return ledger().health() === 'ready' ? null : ledger().healthMessage() ?? 'The spending record of the engine cannot be used.';
   }
   async function can(signal: AbortSignal): Promise<Reply> {
-    const claude = await command(signal), noAsk = typeof claude === 'string' ? claude : trouble && Date.now() < trouble.until ? trouble.say : null, no = await noPaint(signal);
-    return { status: 200, body: { asks: MOST_ASKS, ask: noAsk === null, paint: no === null, say: [noAsk, no].filter(Boolean).join(' ') || 'Claude and the image model can be asked.' } };
+    const claude = await command(signal), noAsk = typeof claude === 'string' ? claude : trouble && Date.now() < trouble.until ? trouble.say : null, ways: readonly Painter[] = !agy ? ['gemini'] : google === 'off' ? ['agy'] : means?.isAgyFirst ? ['agy', 'gemini'] : ['gemini', 'agy'];
+    let no: string | null = null, by: Painter | null = null;
+    for (const way of ways) { const why = await noPaint(way, signal); if (why === null) { by = way; no = null; break; } no ??= why; }
+    return { status: 200, body: { asks: MOST_ASKS, ask: noAsk === null, paint: by !== null, ...(by === 'agy' ? { by } : {}), say: [noAsk, no].filter(Boolean).join(' ') || 'Claude and the image model can be asked.' } };
   }
 
   async function ask(value: unknown, signal: AbortSignal): Promise<Reply> {
@@ -285,7 +307,7 @@ export function createChainRoutes({ calls, ledger, ledgerPath, means, slot }: Ch
 
   /** Hold, disclose, post, settle, by the engine's own books. The reply goes to the painter first and is settled once that has it on disk. */
   async function spend({ height, key, others, png, shape, whole, width, words }: Parameters<SendPicture>[0], isKept: Promise<void>): Promise<Awaited<ReturnType<SendPicture>>> {
-    const missing = await noPaint(NEVER_STOPS);
+    const missing = await noPaint('gemini', NEVER_STOPS);
     if (missing !== null || typeof google === 'string') throw unsent(missing ?? NO_ROOM);
     const size: Size = Math.max(width, height) > LARGE_PART_EDGE ? '2K' : '1K', bound = geminiDirectPictureCostBound(PAINTER, width, height, Buffer.byteLength(words)), quote = bound === null ? null : bound + others.length * BESIDE_MICROS;
     if (quote === null || quote > (means?.maxCostMicros ?? 0)) throw unsent('One picture could cost more than the engine may spend on one.');
@@ -322,6 +344,7 @@ export function createChainRoutes({ calls, ledger, ledgerPath, means, slot }: Ch
           if (isRecord(payload)) answered.record(PAINTER, payload.model);
           const error = isRecord(payload) && isRecord(payload.error) ? payload.error : null, isBlocked = typeof error?.code === 'string' && GEMINI_GENERATION_BLOCK_CODES.has(error.code);
           isOfWords = status === 400;
+          if (agy && REFUSALS.has(status) && status !== 404) googleRest = { say: sayOf(status, failed(status, payload, rawText).message), until: Date.now() + IMAGE_PROVIDER_COOLDOWN_MS };
           if (!response.ok && !isBlocked) throw attachAdapterSettlementEvidence(new ImageServiceFailure(imageFailureForStatus(status).kind, 'sent', sayOf(status, status === 400 || status === 402 || status === 429 ? failed(status, payload, rawText).message : undefined)), evidence);
           give({ raw: response.ok ? raw : Buffer.from(rawText ?? ''), image, usd, isGuess });
           await isKept;
@@ -348,7 +371,7 @@ export function createChainRoutes({ calls, ledger, ledgerPath, means, slot }: Ch
     const send: SendPicture = async (one) => {
       try {
         if (!maySend) throw unsent('It was never sent.');
-        const reply = await spend(one, isKept);
+        const reply = await (question.by === 'agy' && agy ? agy.paint(one, isKept) : spend(one, isKept));
         ({ isGuess = false, usd } = reply);
         return reply;
       } catch (error) {
@@ -388,7 +411,7 @@ export function createChainRoutes({ calls, ledger, ledgerPath, means, slot }: Ch
     const key = await paintKey(question), there: Reply = { status: 202, body: { key } };
     if (!isHere(key, question)) {
       // What was paid before is given without a key or room for more.
-      const missing = folder !== null && await wasAsked(folder, key) ? null : await noPaint(signal);
+      const missing = folder !== null && await wasAsked(folder, key) ? null : await noPaint(question.by ?? 'gemini', signal);
       if (missing !== null || folder === null) return refused(409, missing ?? NO_ROOM);
       // The question is kept beside its reply, so that it can be laid over its part after a restart too.
       const path = join(folder, `${key}.ask`), scratch = `${path}.${randomUUID()}.tmp`;

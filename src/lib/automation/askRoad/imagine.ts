@@ -4,8 +4,8 @@
  * wanted; all else stays the photo's own pixels, and what is clear is drawn.
  */
 import { wholePart } from '@/lib/automation/askChain/part';
-import { cut, scaled, sized, whole } from '@/lib/automation/askChain/picture';
-import { MOST_EDGE, roomy, told } from '@/lib/automation/askChain/shown';
+import { cut, scaled, sized } from '@/lib/automation/askChain/picture';
+import { MOST_EDGE, sentOf, told } from '@/lib/automation/askChain/shown';
 import { NoAnswer, type Box, type Pixels, type Size } from '@/lib/automation/askChain/types';
 import { drawWords } from '@/lib/automation/askChain/words';
 import { away } from '@/lib/automation/imagine/plane';
@@ -39,9 +39,6 @@ function lay({ data, height, width }: Pixels, over: Pixels, left: number, top: n
     if (a > 0) { for (let c = 0; c < 3; c += 1) data[to + c] = data[to + c]! * (1 - a) + over.data[from + c]! * a; data[to + 3] = 255; }
   }
 }
-
-/** What is sent of a photo: one place goes with ground around it, as sharp as it is. */
-export const sentOf = (at: Box | null, photo: Pixels): Box => (at ? roomy(at, photo, 0.5) : whole(photo));
 
 const DRAWN_LETTERS = 'The image model drew lettering in it, and that can be wrong. Read it before you use the picture.';
 

@@ -6,6 +6,9 @@
 const UNSEEN = 'This app doesn’t charge for it and can’t see whether Google counts it as plan usage or AI credits.';
 /** Before a picture: on the Power screen, the Send card and beside a hold. */
 export const AGY_PLAN_USE = `Uses your Antigravity plan. ${UNSEEN}`;
+/** On every card before a picture leaves. */
+export const AGY_OWN_RULES = 'Your own Antigravity rules and hooks apply to these calls.';
+export const AGY_TERMS = `Google may review what is sent and use it to improve its products unless you opt out in Antigravity’s settings. ${AGY_PLAN_USE}`;
 /** Added to a finished picture's summary. */
 export const AGY_PLAN_RESULT = `Made by Google with your Antigravity plan. ${UNSEEN}`;
 /** After one or more calls, whether or not each gave a picture. */

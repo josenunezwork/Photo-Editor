@@ -139,8 +139,11 @@ function areaTooLarge({ source: photo, mask, prompt, patchKind }: GeneralImageSe
   }).envelope?.focus;
 }
 
+/** Pictures and words for a picture as agy draws it. Whoever asks lays it over the photo and keeps every other pixel. */
+export interface AgyDrawing { readonly images: readonly AgyImageInput[]; readonly words: string; readonly shape: string }
 export type AgyImageService = GeneralImageImageService & {
   usable(): Promise<boolean>;
+  draw(drawing: AgyDrawing, signal: AbortSignal): Promise<{ readonly bytes: Uint8Array; readonly mimeType: string }>;
 };
 
 export function createAgyImageService(options: AgyImageServiceOptions = {}): AgyImageService {
@@ -204,12 +207,32 @@ export function createAgyImageService(options: AgyImageServiceOptions = {}): Agy
     return executable.path;
   }
 
+  const run = (executable: VerifiedClaudeExecutable, { aspectRatio, images, prompt }: Pick<RequestBody, 'aspectRatio' | 'images' | 'prompt'>, signal: AbortSignal): Promise<Uint8Array> =>
+    runAgyImageCall({ ...options.process, program: () => program(executable, signal), images, prompt, ...(aspectRatio ? { aspectRatio } : {}), signal });
+
+  /** Which file and which sign-in, checked for each picture. */
+  async function readyFor(prompt: string, signal: AbortSignal): Promise<VerifiedClaudeExecutable> {
+    if (agyImagePromptNamesFile(prompt)) throw new ImageServiceFailure('input', 'notSent', GENERAL_IMAGE_SERVICE_FAILURE_COPY['names-local-file'], undefined, 'names-local-file');
+    try { return await ready(signal, true); }
+    catch (error) { throw error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', 'notSent'); }
+  }
+
+  async function draw({ images, shape, words }: AgyDrawing, signal: AbortSignal): Promise<{ readonly bytes: Uint8Array; readonly mimeType: string }> {
+    const executable = await readyFor(words, signal);
+    try {
+      const bytes = await run(executable, { images, prompt: words, aspectRatio: shape }, signal), png = readGeminiPngGeometry(bytes), size = png ?? readGeminiJpegGeometry(bytes);
+      if (!size) throw new AgyImageFailure('no-image', true, 'agy’s image could not be read.');
+      if (size.width * size.height > MAX_REPLY_PIXELS) throw new AgyImageFailure('no-image', true, 'agy’s image is larger than expected.');
+      return { bytes, mimeType: png ? 'image/png' : 'image/jpeg' };
+    } catch (error) {
+      // What cannot be told counts as sent.
+      throw error instanceof AgyImageFailure ? processFailure(error) : notBilled(new ImageServiceFailure('unknown', 'sent', undefined, undefined, undefined, receiptOf(undefined)));
+    }
+  }
+
   async function imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult> {
     if (JSON.stringify(request.imageService) !== JSON.stringify(descriptor)) throw new ImageServiceFailure('input', 'notSent', 'The agy image request names another service.');
-    if (agyImagePromptNamesFile(request.prompt)) throw new ImageServiceFailure('input', 'notSent', GENERAL_IMAGE_SERVICE_FAILURE_COPY['names-local-file'], undefined, 'names-local-file');
-    let executable: VerifiedClaudeExecutable;
-    try { executable = await ready(signal, true); }
-    catch (error) { throw error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', 'notSent'); }
+    const executable = await readyFor(request.prompt, signal);
     // Capture the outer context so the worker's audit log and repeat check see agy, not the borrowed Gemini endpoint.
     const outside = AsyncLocalStorage.snapshot();
     let ended = null as unknown, sent = false, canvas = null as Size | null;
@@ -220,7 +243,7 @@ export function createAgyImageService(options: AgyImageServiceOptions = {}): Agy
         const markPosted = await outside(admitImageRequest, IMAGE_ESCALATION_RECIPIENTS.agy, raw);
         markPosted();
         sent = true;
-        const reply = await runAgyImageCall({ ...options.process, program: () => program(executable, signal), images: body.images, prompt: body.prompt, ...(body.aspectRatio ? { aspectRatio: body.aspectRatio } : {}), signal });
+        const reply = await run(executable, body, signal);
         const image = await onCanvas(reply, body.canvas, signal);
         return Response.json({ status: 'completed', model: body.model, steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/jpeg', data: image.toString('base64') }] }] });
       } catch (error) { ended = error; throw error; }
@@ -255,5 +278,6 @@ export function createAgyImageService(options: AgyImageServiceOptions = {}): Agy
     async status(signal: AbortSignal) { await ready(signal, false); return descriptor; },
     usable: () => allowed(new AbortController().signal).then(() => true, () => false),
     imageEdit: (request: GeneralImageServiceRequest, signal: AbortSignal) => imageEdit(request, signal),
+    draw,
   });
 }

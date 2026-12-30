@@ -24,9 +24,9 @@ export async function photoToolsCan(hasClaude: boolean, signal: AbortSignal): Pr
   return { ...can, ask: (can.ask || canStart) && !isDeclined(lacks), isEngineOff: canStart };
 }
 
-export const photoPorts = async (canPaint: boolean): Promise<ToolPorts> => ({
+export const photoPorts = async (canPaint: boolean, by?: PhotoToolsCan['by']): Promise<ToolPorts> => ({
   ask: engineAsk, sam: await samCutFinder(), cut: cutOutAside(),
-  ...(canPaint ? { paint: enginePaint } : {}),
+  ...(canPaint ? by ? { by, paint: (one, signal) => enginePaint({ ...one, by }, signal) } : { paint: enginePaint } : {}),
   async cutout({ data, height, width }, signal) {
     const found = await nativeSegment('isnet', { width, height, rgba: new Uint8Array(data) }, { signal })
       ?? await pageObjectSegmentation().model(signal).segmentObject({ width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }).catch(() => { signal.throwIfAborted(); return null; });
