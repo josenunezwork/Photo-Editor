@@ -8,6 +8,7 @@ import { lightShadow, takeShadow } from '@/lib/fill/widerHole';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { scaled } from '@/lib/automation/askChain/picture';
+import { lightRound } from '@/lib/automation/programBox/kit/lightBack';
 import type { Pixels } from '@/lib/automation/askChain/types';
 
 import { acrossEdge } from './acrossEdge';
@@ -87,6 +88,8 @@ async function filledIn(photo: Pixels, small: Pixels, mark: Mark, stays: Mark, w
     signal.throwIfAborted();
     const { image, left, roles: asked, top } = partOf(now, labels, stays, id, box, by, small.width);
     let roles = asked;
+    // The soft shadow round it gets its light back; what is left of a hard one goes with the thing.
+    const lit = lightRound(image, roles);
     if (way === 'lit') lightShadow(image, roles, ANYWHERE);
     takeShadow(image, roles);
     const even = evenHole(image, roles), light = even && fillSmooth(image, even), filled = light ?? await fill(image, roles.slice(), signal);
@@ -95,7 +98,7 @@ async function filledIn(photo: Pixels, small: Pixels, mark: Mark, stays: Mark, w
     if (!filled) return null;
     const seamless = softSeam(image, filled, roles, Math.max(3, Math.round(SEAM * Math.max(photo.width, photo.height))));
     for (let p = roles.indexOf(FILL_HOLE); p >= 0; p = roles.indexOf(FILL_HOLE, p + 1)) { const to = ((Math.floor(p / image.width) + top) * photo.width + (p % image.width) + left) * 4; for (let c = 0; c < 3; c += 1) now.data[to + c] = seamless[p * 4 + c]!; }
-    if (way === 'lit') for (let row = 0; row < image.height; row += 1) for (let n = 0; n < image.width; n += 1) if (roles[row * image.width + n] === FILL_KNOWN) { const from = (row * image.width + n) * 4; now.data.set(image.data.subarray(from, from + 3), ((row + top) * photo.width + n + left) * 4); }
+    if (way === 'lit' || lit?.missing) for (let row = 0; row < image.height; row += 1) for (let n = 0; n < image.width; n += 1) if (roles[row * image.width + n] === FILL_KNOWN) { const from = (row * image.width + n) * 4; now.data.set(image.data.subarray(from, from + 3), ((row + top) * photo.width + n + left) * 4); }
     labels.forEach((label, at) => { if (label === id) labels[at] = 0; });
   }
   return now;

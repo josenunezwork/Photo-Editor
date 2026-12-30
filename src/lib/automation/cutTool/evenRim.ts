@@ -171,7 +171,7 @@ function conic(points: readonly Point[]): readonly [number, number, number, numb
 }
 
 /** Each outline of the cover, the inside on the right hand, evened by a few points. */
-function ringsOf(cover: Uint8Array, { height, width }: Size): Point[][] {
+export function ringsOf(cover: Uint8Array, { height, width }: Size): Point[][] {
   const inside = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < width && y < height && cover[y * width + x]! >= 128, seen = new Uint8Array(cover.length), out: Point[][] = [];
   for (let p = 0; p < cover.length; p += 1) {
     const sx = p % width, sy = (p - sx) / width;

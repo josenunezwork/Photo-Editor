@@ -1,6 +1,7 @@
 /** Takes a thing off an even ground: the light and the grain of the ground beside it go on where it was. It draws nothing, so where the ground is not even, or the thing hangs together with something outside of the box, it refuses. */
 import { clearPart, hasClear, offClear } from './clearGround';
 import { cellsOf, edgesIn, hardPatches, type Stay } from './clearKept';
+import { withoutShade } from './lightBack';
 import { checkedPicture, type Box, type Picture } from './pictures';
 import { patches, solve, termsAt } from './things';
 
@@ -188,8 +189,32 @@ function clearSeen(photo: Picture, box: readonly number[], around: number, drawn
   return runInto(photo, place, small, (at) => !map[at] && !gone[at], gone, kept);
 }
 
+/** A line of the ground, like the back edge of a table, steps up or down on both sides of the place at nearly the same height: by so much of 255 at least, by so many times what the light changes there otherwise, no farther off its place than such a share. */
+const LINE = 3, STANDS_OUT = 5, ASKEW = 0.12;
+/** Whether one runs behind the place: smooth light would wipe it out. */
+function isCrossed({ data, height, width }: Small, gone: Uint8Array, kept: Uint8Array): boolean {
+  let left = width, top = height, right = 0, bottom = 0;
+  gone.forEach((is, at) => { if (is) { const x = at % width, y = Math.floor(at / width); left = Math.min(left, x); right = Math.max(right, x + 1); top = Math.min(top, y); bottom = Math.max(bottom, y + 1); } });
+  const stepIn = (from: number, to: number, across: boolean): { readonly at: number; readonly by: number } | null => {
+    const start = across ? top : left, end = across ? bottom : right, long = end - start, lag = Math.max(2, Math.round(long / 24));
+    if (to - from < 2 || long < 24) return null;
+    const line = Array.from({ length: long }, (_, n) => { let sum = 0, count = 0; for (let i = from; i < to; i += 1) { const at = across ? (n + start) * width + i : i * width + n + start; if (!gone[at] && !kept[at]) { count += 1; sum += data[at * 3]! + data[at * 3 + 1]! + data[at * 3 + 2]!; } } return count ? sum / count / 3 : Number.NaN; });
+    const steps = line.map((_, n) => { let by = 0; for (let k = 0; k < lag; k += 1) by += (line[n + k + 1] ?? Number.NaN) - (line[n - k] ?? Number.NaN); return by / lag; }), known = steps.filter((one) => !Number.isNaN(one)).sort((a, b) => a - b);
+    if (known.length < long / 2) return null;
+    const usual = known[known.length >> 1]!, off = known.map((one) => Math.abs(one - usual)).sort((a, b) => a - b)[known.length >> 1]!;
+    const best = steps.reduce((most, one, n) => (Math.abs(one - usual) > Math.abs(most.by) ? { at: n / long, by: one - usual } : most), { at: 0, by: 0 });
+    return Math.abs(best.by) >= Math.max(LINE, STANDS_OUT * off) ? best : null;
+  };
+  const isOne = (a: ReturnType<typeof stepIn>, b: ReturnType<typeof stepIn>): boolean => a !== null && b !== null && Math.sign(a.by) === Math.sign(b.by) && Math.abs(a.at - b.at) < ASKEW;
+  return isOne(stepIn(Math.max(0, left - 8), left, true), stepIn(right, Math.min(width, right + 8), true)) || isOne(stepIn(Math.max(0, top - 8), top, false), stepIn(bottom, Math.min(height, bottom + 8), false));
+}
+
 /** The photo with new ground in `gone`: the light of what is bare around it, and its grain, but no grain of what is kept: that may be a thing as pale as the ground. */
-function runInto(photo: Picture, place: Box, small: Small, isBare: (at: number) => boolean, gone: Uint8Array, kept: Uint8Array): Picture {
+function runInto(given: Picture, place: Box, dim: Small, isBare: (at: number) => boolean, gone: Uint8Array, kept: Uint8Array): Picture {
+  if (isCrossed(dim, gone, kept)) throw new Error(`clear: a line of the ground runs behind it. ${NO_WAY}`);
+  // What is left of the shadow around it is too faint to be told from the ground cell by cell; along the whole rim it is not.
+  const cellOf = (p: number): number => { const x = Math.floor((p % given.width - place.left) / dim.by), y = Math.floor((Math.floor(p / given.width) - place.top) / dim.by); return x < 0 || y < 0 || x >= dim.width || y >= dim.height ? -1 : y * dim.width + x; };
+  const photo = withoutShade(given, (p) => gone[cellOf(p)] === 1, (p) => kept[cellOf(p)] === 1), small = photo === given ? dim : smaller(photo, place, dim.by);
   const { data, height, left: atX = 0, top: atY = 0, width } = photo, { by, height: high, width: wide } = small;
   // The light right around it has its own curve, on a mug or a ball: that one goes through, and what it leaves over at the edges runs out from edge to edge.
   const round = wider(gone, wide, high, Math.max(4, Math.round(Math.max(wide, high) * NEAR))), near = [...round.keys()].filter((at) => round[at] && isBare(at)), few = near.filter((_, n) => n % Math.max(1, Math.ceil(near.length / 3000)) === 0), rows = few.map((at) => termsAt(at % wide / wide, Math.floor(at / wide) / high)), curves = [0, 1, 2].map((c) => solve(rows, few.map((at) => small.data[at * 3 + c]!)));

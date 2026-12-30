@@ -8,6 +8,7 @@ import { offClear } from './clearGround';
 import { clearCover } from './clearMask';
 import { laidIn, Mask, maskOf, type WrongPlace } from './maskOf';
 import { partsBack } from './keptParts';
+import { outlinesOf } from './maskLines';
 import { MOST_OUTLINE } from './outline';
 import { checkedPicture, type Box, type Picture } from './pictures';
 import { boxIn, isOutline, lineOf, numbers } from './places';
@@ -128,10 +129,18 @@ export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: st
     if (long) throw new Error(`clear(photo, what, {keep}): an outline of ${(long.length / 2).toString()} points. Give at most ${MOST_OUTLINE.toString()}: every second or third one does.`);
     return { boxes, outlines, things };
   };
+  /** A mask says itself to the pixel what goes. Of letters, lines and small marks nothing is left but the light of the ground; a whole thing needs the ground's own boards and threads, so it goes as if it were drawn. */
+  const clearMasked = (photo: Picture, what: Mask, keep: unknown): Picture | Promise<Picture> => {
+    const { box, data } = what;
+    if (!box.right) throw new Error('clear(photo, mask): that mask is empty.');
+    if (what.width !== photo.width || what.height !== photo.height) throw new Error('clear(photo, mask): that mask is of a photo of another size.');
+    const covered = (): Picture => clearCover(checkedPicture(photo), data, box, keep === undefined || keep === null ? null : maskOf(photo, keep).data), lines = outlinesOf(what), stays = keep instanceof Mask ? outlinesOf(keep) : keep;
+    if (!lines || stays === null && keep instanceof Mask) return covered();
+    try { const made = clear(photo, lines, { keep: stays }); return made instanceof Promise ? made.catch(covered) : made; } catch { return covered(); }
+  };
   /** On an even ground the ground's own light goes on, in here. Elsewhere the app fills it from what lies around. */
   const clear = (photo: Picture, what: unknown, { keep }: { keep?: unknown } = {}): Picture | Promise<Picture> => {
-    // A mask says itself to the pixel what goes.
-    if (what instanceof Mask) { const { box, data } = what; if (!box.right) throw new Error('clear(photo, mask): that mask is empty.'); if (what.width !== photo.width || what.height !== photo.height) throw new Error('clear(photo, mask): that mask is of a photo of another size.'); return clearCover(checkedPicture(photo), data, box, keep === undefined || keep === null ? null : maskOf(photo, keep).data); }
+    if (what instanceof Mask) return clearMasked(photo, what, keep);
     const of = checkedPicture(photo), goes = marksOf(of, what, 'what goes'), stays = marksOf(of, keep ?? [], '`keep`'), left: number[][] = [];
     if (!goes.boxes.length && !goes.outlines.length && !goes.things.length) throw new Error('clear(photo, what): the list of what goes is empty. If that comes from a search, it found nothing: search in another way, or leave this step out.');
     const held = [...stays.boxes.map(([l, t, r, b]) => [l!, t!, r!, t!, r!, b!, l!, b!]), ...stays.outlines, ...stays.things as Picture[]];
