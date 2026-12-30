@@ -9,10 +9,12 @@ Status: draft, lane askproof, 29 December 2026. Goes with [the one road of Ask](
 2. A picture from a photo tool is looked at close, always. A plain one is looked at close when our own code finds a sign, or when a result of the same wish was in doubt before.
 3. A thing that a hand held is cut out, the hand is drawn away, and the thing is set down level. The writer's page says so.
 4. `recolor` takes the light of the old color off the ground around the thing.
-5. When a result brings a canvas of another size, or hides the photo, the outline of the place that was worked on goes out.
+5. The look before Done may send a good result back, so a mend never takes its place by itself. The same judge sees both side by side, twice, the second time in the other order, because it leans to the one shown first. The newer one is kept when it is better; when the judge cannot tell, only when less was found against it. On 15 pairs of a good and a bad result that two others had judged, the good one won 10 times, 4 were a tie, and the bad one won once.
+6. A cut that calls itself good is looked at once more by the small model (from cx/mb-u5-cutedge), so that a missing piece does not pass in silence.
+7. When a result brings a canvas of another size, or hides the photo, the outline of the place that was worked on goes out.
 
 **Why not by signs alone.** On 57 results that were judged before, the look found 28 of 33 bad ones and sent back 8 of 24 good ones. The signs alone found 13 of 33 and named 11 of 24 good ones.
 
-**What is sent.** Nothing of a new kind. For a plain picture with a sign there is one look more: the same small pictures and close views, to the same provider, as the text before the press says.
+**What is sent.** Nothing of a new kind, always to the same provider, as the text before the press says: for a plain picture with a sign one look more; for each cut that calls itself good up to two small questions with the part of the photo around it; after a mend two questions with both results, small.
 
 **Open.** Six of the 15 open jobs (J06, J07, J09, J10, J12, J15) stop because no recorded drawing fits, and rule 3 has not been proved. Both need new pictures.

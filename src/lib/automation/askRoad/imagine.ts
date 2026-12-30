@@ -16,16 +16,18 @@ import { opaque } from './opaque';
 
 /** So far inside of its outline, as a share of its short side, a thing that stays is itself for sure: nearer to it a piece of what held it may have come along. */
 const RIM = 0.1;
+/** From its rim to so many times as far inside new light runs out: at one line it would show as an edge. */
+const RUNS_OUT = 4;
 /** A cover below this is outside of the thing. Frosted glass is not fully covered everywhere, and stays all the same. */
 const OUTSIDE = 128;
-/** 1 where nothing may change. */
+/** 255 where nothing may change, and less towards the rim. */
 function staying(keep: readonly Thing[], { left, top }: Box, { height, width }: Size): Uint8Array {
   const out = new Uint8Array(width * height);
   for (const { box, pixels: { data, height: high, width: wide } } of keep) {
-    const rim = Math.max(3, Math.round(Math.min(wide, high) * RIM)), far = away((p) => data[p * 4 + 3]! < OUTSIDE, wide, high, rim + 1);
+    const rim = Math.max(3, Math.round(Math.min(wide, high) * RIM)), deep = rim * RUNS_OUT, far = away((p) => data[p * 4 + 3]! < OUTSIDE, wide, high, deep + 1);
     for (let y = rim; y < high - rim; y += 1) for (let x = rim; x < wide - rim; x += 1) {
-      const u = x + box.left - left, v = y + box.top - top;
-      if (far[y * wide + x]! > rim && u >= 0 && v >= 0 && u < width && v < height) out[v * width + u] = 1;
+      const u = x + box.left - left, v = y + box.top - top, to = v * width + u, share = Math.min(1, (Math.min(far[y * wide + x]!, x + 1, y + 1, wide - x, high - y) - rim) / (deep - rim));
+      if (share > 0 && u >= 0 && v >= 0 && u < width && v < height) out[to] = Math.max(out[to]!, Math.ceil(share * share * (3 - 2 * share) * 255));
     }
   }
   return out;
@@ -51,7 +53,7 @@ export const imagine: Imagine = async ({ at, keep, photo, see, words }, ports, s
   usd += cost;
   const inside: Box | null = at && { left: at.left - area.left, top: at.top - area.top, right: at.right - area.left, bottom: at.bottom - area.top };
   const tell = (box: Box): string => told({ left: box.left + area.left, top: box.top + area.top, right: box.right + area.left, bottom: box.bottom + area.top }, photo);
-  const taken = await takeOver({ photo: here, drawn, words, tell, keep: staying(keep, area, here), ...(inside ? { at: inside } : {}), sort: async ({ page, picture, words: question }) => {
+  const taken = await takeOver({ photo: here, drawn, sent: part, words, tell, keep: staying(keep, area, here), ...(inside ? { at: inside } : {}), sort: async ({ page, picture, words: question }) => {
     const { text, usd: asked } = await ports.ask({ for: 'changes', model: 'small', page, words: question, pictures: [picture] }, signal);
     usd += asked;
     return text;

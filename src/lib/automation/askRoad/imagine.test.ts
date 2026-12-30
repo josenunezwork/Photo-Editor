@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 
-import { blank, cut } from '@/lib/automation/askChain/picture';
+import { blank, cut, sized } from '@/lib/automation/askChain/picture';
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
 
 import type { Thing, ToolPorts } from './contract';
@@ -65,4 +65,25 @@ it('names what changed and what was left as it was in the same small pixels that
   const [, left] = /Left as it was[^[]*\[(\d+),/u.exec(made.said) ?? [], [, changed] = /changed \[(\d+),/u.exec(made.said) ?? [], by = 640 / 1600;
   expect(Math.abs(Number(left) - other.left * 4 * by)).toBeLessThan(12);
   expect(Math.abs(Number(changed) - finger.left * 4 * by)).toBeLessThan(12);
+});
+
+it('lays a drawing of a picture that has none of the shapes the model draws, and was squeezed for it', async () => {
+  // 8:3 goes out as 21:9; what comes back is that shape, and larger.
+  const wide = (things: Parameters<typeof scene>[2]): Pixels => scene(800, 300, things), given = wide([[jar, JAR], [finger, SKIN]]), paint = vi.fn(({ part }: { part: Pixels }) => Promise.resolve({ patch: sized(wide([[jar, JAR]]), { width: part.width * 2, height: part.height * 2 }), usd: 0.06 }));
+  const made = await imagine({ photo: given, words: 'Take the finger away.', see: [], keep: [], at: null }, { ...ports(given), paint } as never, new AbortController().signal);
+  if (!made.ok) throw new Error(made.say);
+  expect([made.made.width, made.made.height]).toEqual([800, 300]);
+  expect(near(at(made.made, 130, 145), at(wide([[jar, JAR]]), 130, 145))).toBeLessThan(20);
+  expect(at(made.made, 700, 40)).toEqual(at(given, 700, 40));
+});
+
+it('lets new light run out over a kept thing without a line, and holds its middle to the pixel', async () => {
+  const lit = { ...alone, data: alone.data.map((value, n) => (n % 4 === 3 ? value : value * (Math.floor(n / 4) % 400 < 150 ? 0.75 : 1))) }, box: Box = { left: 40, top: 40, right: 290, bottom: 260 }, thing: Thing = { box, pixels: cut(alone, box), foot: box.bottom, cutOff: [], exact: false };
+  const made = await imagine({ photo: alone, words: 'Less light on the left.', see: [], keep: [thing], at: null }, ports(lit), new AbortController().signal);
+  if (!made.ok) throw new Error(made.say);
+  // How much of the photo's light is left, from the thing's left side to its middle.
+  const share = Array.from({ length: 125 }, (_, n) => { const x = 40 + n, sum = (of: Pixels): number => Array.from({ length: 40 }, (_row, y) => at(of, x, 100 + y)[1]!).reduce((all, one) => all + one, 0); return sum(made.made) / sum(alone); });
+  expect(share[0]!).toBeLessThan(0.9);
+  expect(Math.max(...share.slice(1).map((one, n) => Math.abs(one - share[n]!)))).toBeLessThan(0.02);
+  expect(at(made.made, 165, 150)).toEqual(at(alone, 165, 150));
 });

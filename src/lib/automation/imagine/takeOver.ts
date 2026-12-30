@@ -21,10 +21,12 @@ export interface TakeAsk {
   readonly photo: Pixels;
   /** The reply, of any size and the same shape. */
   readonly drawn: Pixels;
+  /** The shape the photo was sent in, when it was squeezed into one that the model draws. */
+  readonly sent?: Size;
   readonly words: string;
   /** Only here something was wanted. */
   readonly at?: Box;
-  /** 1 where nothing may change, in the photo's size. */
+  /** In the photo's size: 255 where nothing may change; less where the light of what changed may still run out over the photo's own pixels. */
   readonly keep?: Uint8Array;
   /** One small question to a small model, and its answer as it came; asked once more when it refuses something. Without it all that changed is taken but what was only drawn anew. */
   readonly sort?: SortPlaces;
@@ -40,6 +42,8 @@ export type Taken =
 /** Everything is compared at this long edge; the layer itself has the photo's own size. */
 const EDGE = 1400, COARSE = 320;
 const MOST_OFF_SHAPE = 0.05, MOST_PLACES = 12;
+/** Held this much of 255, nothing drawn anew is laid there any more. */
+const HELD = 32;
 
 const OTHER = { ok: false, why: 'other', say: 'The image model drew another picture: hardly anything lies where it lay in the photo.' } as const;
 /** So many pixels past its edge the edge of the drawing goes on. */
@@ -50,8 +54,8 @@ const inPixels = ({ bottom, left, right, top }: Box): string => `[${[left, top, 
 const smaller = ({ height, width }: Size, edge: number): Size => { const by = Math.min(1, edge / Math.max(width, height)); return { width: Math.max(1, Math.round(width * by)), height: Math.max(1, Math.round(height * by)) }; };
 const pixelsOf = (of: Planes): Pixels => { const out = blank(of[0].width, of[0].height); for (let p = 0; p < of[0].of.length; p += 1) { for (let c = 0; c < 3; c += 1) out.data[p * 4 + c] = of[c]!.of[p]!; out.data[p * 4 + 3] = 255; } return out; };
 
-export async function takeOver({ at, drawn, keep, photo, sort, tell = inPixels, words }: TakeAsk): Promise<Taken> {
-  if (Math.abs(drawn.width / drawn.height / (photo.width / photo.height) - 1) > MOST_OFF_SHAPE) return { ok: false, why: 'shape', say: `The drawing has another shape: ${drawn.width.toString()} × ${drawn.height.toString()} for a photo of ${photo.width.toString()} × ${photo.height.toString()}.` };
+export async function takeOver({ at, drawn, keep, photo, sent = photo, sort, tell = inPixels, words }: TakeAsk): Promise<Taken> {
+  if (Math.abs(drawn.width / drawn.height / (sent.width / sent.height) - 1) > MOST_OFF_SHAPE) return { ok: false, why: 'shape', say: `The drawing has another shape: ${drawn.width.toString()} × ${drawn.height.toString()} for a photo of ${sent.width.toString()} × ${sent.height.toString()}.` };
   const size = smaller(photo, EDGE), small = smaller(photo, COARSE), { height, width } = size, clear = clearIn(photo, size), was = planesOf(photo, size), loose = planesOf(drawn, size);
   const lie = lieOf([planesOf(photo, small), planesOf(drawn, small)], [was, loose]), laid = loose.map((of) => made(of, (p) => { const x = p % width, [u, v] = lie.at(x, (p - x) / width); return sharply(of.of, width, height, 1, 0, u, v); })) as unknown as Planes, isOut = Uint8Array.from(laid[0].of, (_, p) => { const x = p % width, [u, v] = lie.at(x, (p - x) / width); return u < -OUTSIDE || v < -OUTSIDE || u > width - 1 + OUTSIDE || v > height - 1 + OUTSIDE ? 1 : 0; });
   // Where the drawing does not reach, the photo stays; where there is no photo either, it is of no use.
@@ -65,7 +69,7 @@ export async function takeOver({ at, drawn, keep, photo, sort, tell = inPixels, 
   if (!places.all.length && !clear) return { ok: false, why: 'same', say: 'Nothing was done: the drawing is the same as the photo.' };
 
   const kx = photo.width / width, ky = photo.height / height, inAt = at && within({ left: at.left / kx, top: at.top / ky, right: at.right / kx, bottom: at.bottom / ky }, size);
-  const isKept = (p: number): boolean => { if (isOut[p] && !clear?.[p]) return true; const x = p % width, y = (p - x) / width; return keep !== undefined && keep[Math.min(photo.height - 1, Math.floor((y + 0.5) * ky)) * photo.width + Math.min(photo.width - 1, Math.floor((x + 0.5) * kx))]! > 0; };
+  const isKept = (p: number): boolean => { if (isOut[p] && !clear?.[p]) return true; const x = p % width, y = (p - x) / width; return keep !== undefined && keep[Math.min(photo.height - 1, Math.floor((y + 0.5) * ky)) * photo.width + Math.min(photo.width - 1, Math.floor((x + 0.5) * kx))]! === 255; };
   let verdict = places.all.map((one): TakenPlace => {
     const box = within({ left: one.box.left * kx, top: one.box.top * ky, right: one.box.right * kx, bottom: one.box.bottom * ky }, photo), isBeside = inAt !== undefined && isEmpty({ left: Math.max(inAt.left, one.box.left), top: Math.max(inAt.top, one.box.top), right: Math.min(inAt.right, one.box.right), bottom: Math.min(inAt.bottom, one.box.bottom) });
     return { n: one.n, box, taken: !one.isRedrawn && !isBeside, why: one.isRedrawn ? 'the same thing, only drawn anew' : isBeside ? 'outside of the named place' : 'changed' };
@@ -146,8 +150,8 @@ function laidOn({ at, cover, drawn, keep, photo, reals, size, tone }: { keep: Ui
   // A drawing larger than the photo is made smaller first, or its finest lines would flicker.
   const from = drawn.width > photo.width * 1.05 ? planesOf(drawn, photo) : planesOf(drawn, drawn), here = [0, 0, 0], drew = [0, 0, 0], own = [0, 0, 0], sum = [0, 0, 0], fw = from[0].width, fh = from[0].height, gx = fw / width, gy = fh / height;
   for (let y = 0; y < layer.height; y += 1) for (let x = 0; x < layer.width; x += 1) {
-    const u = (x + box.left + 0.5) / kx - 0.5, v = (y + box.top + 0.5) / ky - 0.5, much = Math.round(between(cover.of, width, height, 1, 0, u, v) * 255);
-    if (!much || keep?.[(y + box.top) * photo.width + x + box.left]) continue;
+    const u = (x + box.left + 0.5) / kx - 0.5, v = (y + box.top + 0.5) / ky - 0.5, much = Math.round(between(cover.of, width, height, 1, 0, u, v) * 255), held = keep?.[(y + box.top) * photo.width + x + box.left] ?? 0;
+    if (!much || held === 255) continue;
     const [s, t] = at(u, v), p = (y * layer.width + x) * 4, xs = u / width, ys = v / height;
     for (let c = 0; c < 3; c += 1) drew[c] = tone(c, sharply(from[c]!.of, fw, fh, 1, 0, (s + 0.5) * gx - 0.5, (t + 0.5) * gy - 0.5), xs, ys);
     let left = 1;
@@ -162,7 +166,8 @@ function laidOn({ at, cover, drawn, keep, photo, reals, size, tone }: { keep: Ui
       left -= keeps;
     }
     for (let c = 0; c < 3; c += 1) { layer.data[p + c] = Math.round(drew[c]! * left + sum[c]!); sum[c] = 0; }
-    layer.data[p + 3] = much;
+    // Of what is held only the light may change: what was drawn anew there is left out.
+    layer.data[p + 3] = Math.round(much * (1 - held / 255) * (1 - left * Math.min(1, held / HELD)));
   }
   return { box, layer };
 }
