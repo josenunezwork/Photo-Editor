@@ -3,6 +3,7 @@ import { primeDeviceMemoryFromHost, readDeviceMemoryGb } from '@/lib/platform/de
 import { ObjectSegmentationPort, type ObjectSegmentationConnection, type ObjectSegmentationControl } from '@/lib/segmentation/objectSegmentationPort';
 import { STRONG_MODEL_FILE, STRONG_RUNTIME_FILE } from '@/lib/segmentation/strongCutterModel';
 
+import { retireIdleWorker } from './objectSegmentationClient';
 import { LOCAL_MODEL_CACHE } from './objectSegmentationRuntime';
 
 export type ToStrongWorker = { readonly kind: 'fetch'; /** The finder of before comes along. */ readonly withSpare?: boolean } | { readonly kind: 'stop' };
@@ -55,6 +56,8 @@ function start(): Running {
 }
 
 export function connectStrong(onFailure: () => void): ObjectSegmentationConnection {
+  // The finder of before may lie idle in memory after other work, with about 4 GB. Whoever needs it next has it again in a second.
+  retireIdleWorker();
   const one = start(), id = last += 1, { port1, port2 } = new MessageChannel();
   one.failures.set(id, onFailure);
   one.worker.postMessage({ kind: 'attach', id, port: port1, wasmUrl: '' } satisfies ObjectSegmentationControl, [port1]);

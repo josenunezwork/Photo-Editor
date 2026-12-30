@@ -30,7 +30,7 @@ wrong ones called done 9 before, 5 after. Two of those five were refused before.
 
 **Memory.** As the runtime comes, a run holds 5 GB of graphics memory, and the next one can come on top while the card lags behind.
 So its buffers are given back as soon as they are free (`storageBufferCacheMode: 'lazyRelease'`), only 4 steps wait on the card at
-a time instead of 16 (`maxNumPendingDispatches`), and a set cuts at most five photos at once. The cuts stay the same.
+a time instead of 16 (`maxNumPendingDispatches`), and a set cuts three photos at once, as with IS-Net. The cuts stay the same.
 A set of 20 photos then holds 6.0 GB at the most in the Mac app, all its processes together; before these it held 8.1 GB.
 
 **Weak.** Things of one kind that lie against each other are still cut as one. White on white can lose a border. The backbone of
