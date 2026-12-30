@@ -48,12 +48,14 @@ function wordsFrom(value: unknown, called: string): string {
   return value.trim();
 }
 
+/** In all recorded programs places on the small picture reached at most 8 % past its edge, and real pixels at least 19 %. */
+const PAST = 1.12;
 /** A place or a point read off the small picture of a photo, in the photo's own pixels. */
 export function seen(photo: Picture, at: readonly number[]): number[] {
   const { height, width } = checkedPicture(photo), by = Math.max(1, Math.max(width, height) / SEEN_EDGE);
   if (!numbers(at, 4) && !numbers(at, 2)) throw new Error('seen(photo, [left, top, right, bottom]) or seen(photo, [x, y]): numbers read off the small picture.');
-  // What lies outside of the small picture can only be real pixels already.
-  const isReal = at.some((one, n) => one > (n % 2 ? height : width) / by * 1.03);
+  // What lies far outside of the small picture can only be real pixels already. A little past its edge is where a thing goes on that the photo cut off.
+  const isReal = at.some((one, n) => one > (n % 2 ? height : width) / by * PAST);
   return at.map((one, n) => Math.round(Math.min(n % 2 ? height : width, Math.max(0, one * (isReal ? 1 : by)))));
 }
 

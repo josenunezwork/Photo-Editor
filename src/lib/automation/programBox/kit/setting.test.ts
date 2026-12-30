@@ -76,7 +76,7 @@ it('gives a thing on a wall a shadow of its own shape, and not one on the floor'
 
 it('reckons a place on the small picture into the photo, and leaves real pixels as they are', () => {
   const { seen } = makeCommands({ names: [], ask: () => Promise.reject(new Error('none')) } as unknown as KitFolder).names as unknown as { seen(photo: Picture, at: number[]): number[] }, photo = box(1280, 960);
-  expect([seen(photo, [100, 50, 300, 200]), seen(photo, [320, 240]), seen(photo, [900, 100, 1200, 800])]).toEqual([[200, 100, 600, 400], [640, 480], [900, 100, 1200, 800]]);
+  expect([seen(photo, [100, 50, 300, 200]), seen(photo, [320, 240]), seen(photo, [900, 100, 1200, 800]), seen(photo, [20, 10, 460, 520])]).toEqual([[200, 100, 600, 400], [640, 480], [900, 100, 1200, 800], [40, 20, 920, 960]]);
 });
 
 it('knows after a quarter turn on which side the photo cut a thing off', () => {
