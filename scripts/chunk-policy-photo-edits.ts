@@ -792,6 +792,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/programBox/kit/things.ts',
     'src/ui/automation/agentRun/setRun/SetRunCard.tsx',
     'src/ui/automation/agentRun/setRun/setRunAskParts.ts',
+    'src/ui/automation/agentRun/setRun/atOnceHere.ts',
     'src/ui/automation/agentRun/setRun/setRunCopy.ts',
     'src/ui/automation/agentRun/setRun/setRunDesk.ts',
     'src/ui/automation/agentRun/setRun/setRunHears.ts',

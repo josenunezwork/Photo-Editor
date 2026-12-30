@@ -4,6 +4,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { energyView } from '@/ui/primitives/energy';
 import { EnergyMark } from '@/ui/primitives/energyMark';
 
+import { atOnceHere } from './atOnceHere';
 import { askParts } from './setRunAskParts';
 import { SET_RUN_COPY as COPY } from './setRunCopy';
 import { closeSetRun } from './setRunDesk';
@@ -26,7 +27,7 @@ export function SetRunCard({ job }: { readonly job: SetRunJob }) {
     {show === 'card' ? <>
       <p data-set-run-title="true" className={`${LINE} font-medium`}>{COPY.title(job.photos.length, project)}</p>
       <p className={LINE}>{COPY.goes}</p>
-      <p data-set-run-price="true" className={LINE}>{isUnderWay ? COPY.again : COPY.price(job.photos.length)}</p>
+      <p data-set-run-price="true" className={LINE}>{isUnderWay ? COPY.again : COPY.price(job.photos.length, atOnceHere().cuts)}</p>
       {replaces === null ? null : <p data-set-run-replaces="true" className={LINE}>{COPY.replaces(replaces)}</p>}
       {job.leftOut > 0 ? <p className={NOTE}>{COPY.leftOut(job.leftOut)}</p> : null}
       {said}

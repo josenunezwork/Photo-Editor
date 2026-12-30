@@ -19,7 +19,8 @@ import { mostCentsFor, SET_RUN_COPY as COPY } from './setRunCopy';
 import { setPhotos } from './setRunPhotos';
 import { findSet, forgetSet, saveSet, setRunStore, type SetRow } from './setRunStore';
 
-export const MOST_PHOTOS = 100;
+/** So many were made in one go; nothing but the time grows with more. */
+export const MOST_PHOTOS = 300;
 
 export interface SetTools {
   readonly box: ProgramBoxPort;
