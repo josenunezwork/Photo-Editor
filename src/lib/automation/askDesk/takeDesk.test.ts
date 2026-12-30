@@ -5,6 +5,7 @@ import { newMemory } from '@/lib/automation/askRoad/passes';
 import { nameOfOut, outName } from '@/lib/automation/programBox/keptNames';
 import { ProgramBoxError, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 
+import { LATER_PAGE } from './better';
 import type { DeskFiles } from './desk';
 import { namedIn } from './handOver';
 import { takeDesk, type DeskTask } from './takeDesk';
@@ -57,7 +58,7 @@ describe('the desk', () => {
     const asked: string[] = [], wick = '{"faults":[{"piece":1,"at":[0,0,500,500],"why":"The wick is red"}]}', says = ['{"faults":[{"piece":1,"at":[0,0,500,500],"why":"A rim"}]}', '{"faults":[]}', wick, '{"faults":[]}', '{"faults":[]}'];
     let level = 150;
     const again = [call('run', { program: 'x', look: [{ of: 'result' }] }), call('finish', done)], { heard, task: one } = task([...again, ...again, ...again], (_text, desk) => { for (const result of picture('result', 1, flat(level -= 20, 40))) desk.onResult(result); });
-    const end = await takeDesk({ ...one, freshEye: (_page, _said, size) => { asked.push(size); return Promise.resolve({ text: says.shift()!, usd: 0 }); } });
+    const end = await takeDesk({ ...one, isCompared: false, freshEye: (_page, _said, size) => { asked.push(size); return Promise.resolve({ text: says.shift()!, usd: 0 }); } });
     expect(asked).toEqual(['small', 'small', 'large', 'small', 'large']);
     expect(wordsOf(heard[2]!.at(-1))).toContain('A rim');
     expect(wordsOf(heard[4]!.at(-1))).toContain('The wick is red');
@@ -73,6 +74,20 @@ describe('the desk', () => {
     expect(end.doubts.join()).toContain('before it was finished');
   });
   const kept = (name: string, level: number) => (_text: string, desk: DeskFiles): void => { for (const result of picture(name, 1, flat(level, 40))) desk.onResult(result); };
+  it('keeps the state that stands when a later one is not called better, says so, and lets one that did what was missing pass', async () => {
+    let level = 150;
+    const again = [call('run', { program: 'x', look: [{ of: 'result' }] }), call('finish', done)], spoil = (faults: string[]) => {
+      const { heard, task: one } = task([...again, ...again, call('finish', { ...done, say: 'It stays so.' })], (_text, desk) => { for (const result of picture('result', 1, flat(level -= 20, 40))) desk.onResult(result); });
+      return { heard, end: takeDesk({ ...one, freshEye: (page) => Promise.resolve({ text: page === LATER_PAGE ? '{"A":"dull","B":"dull","better":"A"}' : faults.shift() ?? '{"faults":[]}', usd: 0 }) }) };
+    };
+    const small = spoil(['{"faults":[{"piece":1,"at":[0,0,500,500],"why":"A rim"}]}']), end = await small.end;
+    expect(wordsOf(small.heard[4]!.at(-1))).toContain('would keep that one');
+    // The first one, 130 dark, and not the later one.
+    expect((end.outcome.results[0] as { readonly bytes: Uint8Array }).bytes[60]).toBe(130);
+    level = 150;
+    const missed = await spoil(['{"faults":[{"piece":1,"at":[0,0,500,500],"why":"Not done","missed":true}]}']).end;
+    expect((missed.outcome.results[0] as { readonly bytes: Uint8Array }).bytes[60]).toBe(110);
+  });
   it('runs a program that came between the marks of a code block', async () => {
     const ran: string[] = [], { task: one } = task([call('run', { program: '```js\nkeep(1)\n```' }), call('run', { program: 'const a = `x`;' }), call('ask', { question: 'Which?' })], (text) => { ran.push(text); });
     await takeDesk(one);

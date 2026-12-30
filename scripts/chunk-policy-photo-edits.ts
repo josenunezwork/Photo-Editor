@@ -727,6 +727,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askChain/places.ts',
     'src/lib/automation/askChain/shown.ts',
     'src/lib/automation/askChain/words.ts',
+    'src/lib/automation/askDesk/better.ts',
     'src/lib/automation/askDesk/desk.ts',
     'src/lib/automation/askDesk/facts.ts',
     'src/lib/automation/askDesk/freshEye.ts',

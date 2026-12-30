@@ -1,5 +1,5 @@
 /** A hard wish, done freely: the model leads one conversation with the tools of the desk until it hands something over, or the money or the time that was agreed to is used up. */
-import { NoAnswer, NotSent } from '@/lib/automation/askChain/types';
+import { NoAnswer, NotSent, type Pixels } from '@/lib/automation/askChain/types';
 import type { Doubt, Finished, Looked } from '@/lib/automation/askLook/look';
 import { pairOf } from '@/lib/automation/askLook/pairs';
 import { lookHere, type LookPort } from '@/lib/automation/askRoad/overLook';
@@ -14,7 +14,8 @@ import { Desk, type DeskJob, type DeskReply, type Shown } from './desk';
 import { EYE_PAGE, eyeAsk } from './freshEye';
 import { faultsIn } from './handOver';
 import { isOver } from './isOver';
-import { bestOf, weightOf, type Tried, type Weighed } from './tries';
+import { isLaterBetter } from './better';
+import { bestOf, isClose, weightOf, type Tried, type Weighed } from './tries';
 import { callsIn, textIn, withoutOld, type DeskModel, type Said, type Block, type Talk, type Tool, type ToolCall, type Turn } from './talk';
 
 export interface DeskLimits { /** Of the model, in dollars; pictures have a limit of their own (passes.ts). */ readonly usd: number; readonly ms: number; /** Answers of the model, where that is what was named to the person. */ readonly steps?: number }
@@ -28,6 +29,8 @@ export interface DeskTask extends DeskJob {
   readonly eyes?: LookPort;
   /** One question to somebody who did not make it (freshEye.ts). The small model is asked each time; what it lets pass the large one sees, too, which finds twice as much for seventeen times the price. Without this the closer look of the road is taken. */
   readonly freshEye?: (page: string, said: readonly Said[], size: 'small' | 'large') => Promise<{ readonly text: string; readonly usd: number }>;
+  /** Whether a later state is held against the one that stands before it takes its place; false turns it off. */
+  readonly isCompared?: boolean;
   /** What the road before found and why it did not end well, in words. */
   readonly handed?: string;
   /** Each turn in a line, for a record. */
@@ -123,6 +126,21 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     const text = await eye(EYE_PAGE, said, size).then((got) => { usd += got.usd; return got.text; }, (error: unknown) => { if (signal.aborted || !(error instanceof NoAnswer)) throw error; return ''; });
     return { looked: { name: one.name, doubts: read(text), close: NO_CLOSE } };
   };
+  /** What speaks against it beside the one that stands: a mend can spoil what was good, and nobody names a fault. */
+  const worseThan = async (later: Tried, finished: readonly Finished[]): Promise<string | null> => {
+    const standing = bestOf(tried);
+    if (!freshEye || task.isCompared === false || !standing || !isClose(later, standing)) return null;
+    const pixelsOf = (name: string, { outcome }: Tried): Pixels | null => { const got = outcome.results.find((one) => one.kind === 'picture' && one.name === name); return got?.kind === 'picture' ? { width: got.width, height: got.height, data: new Uint8ClampedArray(got.bytes.buffer as ArrayBuffer, got.bytes.byteOffset, got.bytes.byteLength) } : null; };
+    for (const { name } of later.looks.slice(0, MOST_STRICT)) {
+      const is = pixelsOf(name, later), was = pixelsOf(name, standing), whole = finished.find((one) => one.name === name);
+      if (!is || !was) continue;
+      const got = await isLaterBetter({ wish, before: whole?.before ?? whole?.given ?? null, standing: was, later: is, eye: freshEye, signal });
+      usd += got.usd;
+      onTurn?.(`  held against the one before: ${got.better === null ? 'not compared' : got.better ? 'better' : 'not better'}. ${got.why}`);
+      if (got.better === false) return `Somebody held it against the one you handed in before and would keep that one: ${got.why} That one stands for now. Mend what is worse, or begin from that one again.`;
+    }
+    return null;
+  };
   /** Hands over, or says once what a script found. */
   const finish = async (input: unknown): Promise<DeskReply | DeskEnd> => {
     const { open = '', pictures = [], say = '' } = isRecord(input) ? input : {}, wanted = (Array.isArray(pictures) ? pictures as unknown[] : []).flatMap((one) => (isRecord(one) && typeof one.kept === 'string' ? [{ kept: one.kept, as: typeof one.as === 'string' ? one.as : one.kept }] : [])), words = typeof say === 'string' ? say.trim() : '', left = typeof open === 'string' && !/^(?:none|nothing|no)?\.?$/iu.test(open.trim()) ? open.trim() : '';
@@ -153,7 +171,9 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     const seen = looked.flatMap(({ looked: { doubts, name } }) => (doubts ?? []).map((one) => ({ name, one }))), told: Doubt[] = [...faults.map(({ why }) => ({ place: null, why })), ...seen.map(({ one }) => one), ...(left ? [{ place: null, why: left }] : [])];
     onTurn?.(`  handed in: ${told.map(({ place, why }) => `${place ? `${boxText(place.box)} ` : ''}${why}`).join(' | ').slice(0, 900) || 'nothing found'}`);
     const isOwnWord = !faults.length && !seen.length;
-    if (!never) tried.push({ outcome, looks, told: ofNone, open: left });
+    const one: Tried = { outcome, looks, told: ofNone, open: left }, worse = never ? null : await worseThan(one, finished);
+    if (worse) { told.push({ place: null, why: worse }); seen.push({ name: finished[0]?.name ?? '', one: { place: null, why: worse } }); }
+    if (!never) tried.push(worse ? { ...one, isWorse: true } : one);
     if (told.length && canGoBack && !(isOwnWord && wasOwnWord)) {
       backs += 1; sent = now; sentWords = `${words}\n${left}`; wasOwnWord ||= isOwnWord;
       if (!isOwnWord) seenBacks += 1;
