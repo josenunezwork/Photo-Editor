@@ -36,6 +36,8 @@ import {
   THINKING_SOURCES, accountState, agyPicturesRefusal, canChoose, cantTellNextStep, engineInputs, keysStopped, picturesHeld, picturesFoundLine, picturesHeldLine, picturesReport, picturesHeldText, picturesRequest, plannerReadiness, plannerReadinessLine, powerSuggestion,
   thinkingRequest, type AccountFacts, type KeyTestResult, type PicturesHeld, type PlannerReadiness, type PowerSource, type PowerSuggestion, type SourceAccount, type SourceState,
 } from './accountsCopy';
+import { AskWayChoice } from './AskWayChoice';
+import { ASK_WAY_CHOICE_COPY, enginePlannerLine } from './askWayChoiceCopy';
 import { REFUSED, desktopAccountsActionsFor, type DesktopAccountsActions, type RestartOutcome } from './desktopAccountsActions';
 import { hasDesktopAccounts, providerKeyStoreForAccounts, useDesktopAccounts, type AccountsKeyStore } from './useDesktopAccounts';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
@@ -87,7 +89,7 @@ function StateWords({ state, extra }: Readonly<{ state: SourceState; extra?: str
 
 const WARN_LINE = 'flex items-start gap-1.5';
 // What the dialog focuses once its rows are in place: the first control that is there and enabled, in reading order.
-const USEFUL_CONTROL = 'button:not([disabled]):not([aria-disabled="true"]), input:not([disabled]), summary';
+const USEFUL_CONTROL = 'button:not([disabled]):not([aria-disabled="true"]):not([tabindex="-1"]), input:not([disabled]), summary';
 
 export interface DesktopAccountsDialogProps {
   readonly open: boolean;
@@ -260,15 +262,19 @@ export function DesktopAccountsDialog({
     </>
   );
 
+  const askWay = host.askWay ?? null, claude = accountState({ cli: 'claude' }, facts);
   const phase = (job: Job) => apply.applying?.jobs.includes(job) ? apply.applying.phase : null;
   const thinking = setup === null ? undefined : THINKING_SOURCES.find(source => source.id === setup.planner.chosen);
   const pictures = setup?.pictures;
   const toggle = (job: Job) => setChoosing(current => (current === job ? null : job));
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} footer={footer} title={COPY.title} description={COPY.description} icon={UserCog} tone="ask"
+    <Dialog open={open} onOpenChange={onOpenChange} footer={footer} title={COPY.title} description={askWay === null ? COPY.description : ASK_WAY_CHOICE_COPY.description} icon={UserCog} tone="ask"
       surfaceWidthClass="w-[min(720px,calc(100vw-24px))]" initialFocusRef={bodyRef as RefObject<HTMLElement>}>
       <div ref={bodyRef} tabIndex={-1} className="flex flex-col gap-5 pt-4 text-[12px] text-secondary outline-none" data-desktop-accounts="true">
+        {askWay !== null ? <AskWayChoice askWay={askWay} plan={claude}
+          planStep={<NextStep key={claude} account={{ cli: 'claude' }} state={claude} checking={state.checkingClis} actions={actions} onCheck={checkClis} />} /> : null}
         {setup !== null ? <div className="grid gap-3" data-power-cards>
+          {askWay !== null ? <h3 className={clsx(DIALOG_SECTION_LABEL_CLASS, '-mb-1')}>{ASK_WAY_CHOICE_COPY.engineHeading}</h3> : null}
           <div className={clsx('grid gap-3', pictures !== undefined && 'grid-cols-2')}>
             <PowerCard job="thinking" cardRef={cards.thinking} open={choosing === 'thinking'} phase={phase('thinking')} onToggle={() => toggle('thinking')}
               source={thinking ?? null} {...thinkingLine(thinking, readiness)} />
@@ -292,7 +298,7 @@ export function DesktopAccountsDialog({
           cards[suggestion.request.planner !== undefined ? 'thinking' : 'pictures'].current?.focus();
           void apply.save(click, suggestion.request);
         }} /> : null}
-        {readiness !== null && suggestion?.request.planner === undefined ? <PlannerNotice readiness={readiness} clis={clis ?? undefined} canCheck={host.accounts !== null}
+        {readiness !== null && suggestion?.request.planner === undefined ? <PlannerNotice readiness={readiness} line={askWay === null ? plannerReadinessLine(readiness) : enginePlannerLine(readiness)} clis={clis ?? undefined} canCheck={host.accounts !== null}
           checking={state.checkingClis} actions={actions} onCheck={checkClis} /> : null}
         <Section heading={COPY.accountsHeading} id="accounts-tiles">
           {state.clis === 'unreadable' ? <p role="status">{COPY.clisUnreadable}</p> : null}
@@ -815,10 +821,9 @@ function MacRow({ setup, actions, onSetup, onRecheck }: Readonly<{
 }
 
 /** Says plainly when Ask has no planner confirmed working, with the one thing to do about it. It never picks one. */
-function PlannerNotice({ readiness, clis, canCheck, checking, actions, onCheck }: Readonly<{
-  readiness: PlannerReadiness; clis?: readonly DesktopAccountCli[]; canCheck: boolean; checking: boolean; actions: DesktopAccountsActions; onCheck: () => Promise<void>;
+function PlannerNotice({ readiness, line, clis, canCheck, checking, actions, onCheck }: Readonly<{
+  readiness: PlannerReadiness; line: string | null; clis?: readonly DesktopAccountCli[]; canCheck: boolean; checking: boolean; actions: DesktopAccountsActions; onCheck: () => Promise<void>;
 }>) {
-  const line = plannerReadinessLine(readiness);
   if (line === null || readiness.kind === 'ready' || readiness.kind === 'checking') return null;
   const reason = readiness.kind === 'unconfirmed' ? readiness.reason : 'none';
   const cli = readiness.kind === 'unconfirmed' ? clis?.find(entry => entry.id === readiness.cli) : undefined;

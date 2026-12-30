@@ -38,7 +38,7 @@ import { picturesFor, projectOf, WentWhere } from './keepInProject';
 import type { PhotoDesk, PhotoEnd, PhotoWay } from './photoRoad';
 
 const COPY = {
-  onKey: 'Your Claude plan is used up for now. Do this one with your API key?', onKeyGets: 'The same goes to Claude as before. Your choice in Accounts stays your plan.',
+  onKey: 'Your Claude plan is used up for now. Do this one with your API key?', onKeyGets: 'The same goes to Claude as before. Only this time: your choice stays your plan.',
   layer: (name: string) => `the layer “${name}”`, short: (who: string, pictures: number, byKey: boolean) => `${who} gets your words and ${pictures > 1 ? 'small pictures' : pictures === 1 ? 'a small picture' : 'the names'}, ${byKey ? 'with your API key' : 'with your own sign-in'}.`,
   originals: 'Your originals have not changed.', three: 'These three first. Do they look right?', threeNothing: 'Nothing had to be done with the first three. Go on with the others?', threeBeside: (count: number) => `The first three are not changed. ${count === 1 ? 'One new file was' : `${String(count)} new files were`} made beside them. Go on with the others?`, rest: (count: number) => `The other ${countNoun(count, 'file')} ${count === 1 ? 'is' : 'are'} done the same way, on this Mac. No extra cost.`,
   aside: (name: string) => `It goes on as soon as you turn back to “${name}”.`, ready: (name: string) => `It is ready. Turn back to “${name}” to see it.`, closed: 'The photo this was for is closed, so nothing was laid on it.', notInFront: (name: string) => `This was for “${name}”, and another photo is in front, so nothing was laid on it.`,

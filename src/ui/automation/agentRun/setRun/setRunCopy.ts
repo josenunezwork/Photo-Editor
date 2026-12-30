@@ -21,7 +21,7 @@ export const SET_RUN_COPY = {
   tooMany: (most: number) => `One look works for up to ${countNoun(most, 'photo')} at a time. Select fewer on the grid, then say it again.`,
   tooFew: 'One look needs at least two photos.',
   engineComes: 'Image Engine is starting. This set opens as soon as it is ready. Nothing is sent yet.',
-  engineLate: 'Image Engine did not get ready. Nothing was sent. Look at it under Accounts, then say this again.',
+  engineLate: 'Image Engine did not get ready. Nothing was sent. Look at it under Power in Preferences, then say this again.',
   newer: 'You asked for another set before Image Engine was ready. That one opens instead.',
   otherPage: 'You went to another project before Image Engine was ready. Nothing was sent. Say this again here.',
   steps: { start: 'Cutting out the products', cut: (done: number, of: number) => `Cutting out the products: ${done.toString()} of ${of.toString()}`, sorted: (fit: number) => `${countNoun(fit, 'photo')} ${fit === 1 ? 'fits' : 'fit'}. Claude is working out the look`, made: (done: number, of: number) => `Making ${done.toString()} of ${of.toString()}`, look: 'Claude is looking at every result', again: 'Mending what is not right yet' },

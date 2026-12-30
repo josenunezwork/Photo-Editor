@@ -4,7 +4,7 @@ import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/progra
 import type { PlatformAiSection } from '@/lib/platform/host/platformHost';
 
 import { promptFor } from './programTask';
-import { askConnected, consentToWrite, writeProgram, type ProgramWriter } from './writeProgram';
+import { askConnected, consentToWrite, programWriters, writeProgram, type ProgramWriter } from './writeProgram';
 
 const writer: ProgramWriter = { id: 'claude', label: 'Claude Code', kind: 'cli', billing: 'own-account', availability: 'offered' };
 const sent: string[] = [];
@@ -150,4 +150,10 @@ it('has the next model write the last program, and the first again where the pla
   const [first, next] = ['claude-sonnet-5-6', 'claude-opus-5-6'];
   expect(await written(true)).toEqual(['3()', [first, first, next]]);
   expect(await written(false)).toEqual(['4()', [first, first, next, first]]);
+});
+
+it('lets only the chosen way write: nobody else steps in, and least of all the paid key', async () => {
+  const ai = { list: () => Promise.resolve({ ok: true, value: { clis: [{ id: 'codex', version: '1' }, { id: 'claude', version: '1' }], local: [] } }) } as never;
+  const who = async (chosen: 'plan' | 'key' | null, hasKey: boolean) => (await programWriters(ai, { state: () => Promise.resolve({ ok: true, value: { chosen, hasKey, hint: null } }) } as never)).map(({ id }) => id);
+  expect([await who(null, true), await who('plan', true), await who('key', true), await who('key', false)]).toEqual([['codex', 'claude'], ['claude'], ['claude-key'], []]);
 });

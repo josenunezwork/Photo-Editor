@@ -186,6 +186,9 @@ The sliders button at the top of Ask has what you need less often:
 
 ## Using a model
 
+In the new Ask of the Mac app you choose under **How Ask runs** in **Preferences > Power…** whether it uses your Claude plan or
+your own API key; with the key you pay for each request, and Ask never changes from the plan to the key by itself.
+
 Some versions of the app also have **Use a Model** there. It sends your words and a reduced picture to OpenAI or Google
 with a key of your own, and only after you have read a card with exactly what is sent. The provider may charge you for
 it. What comes back is a draft like any other, and only **Keep** changes the photo.

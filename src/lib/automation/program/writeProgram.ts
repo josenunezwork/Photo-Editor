@@ -23,11 +23,12 @@ import { signForPerson, signsOf } from '@/lib/automation/programBox/seenWords';
 import { gearOf, type WriterGear } from './writerGears';
 
 export type { DesktopCliSourceV1 as ProgramWriter };
-/** Who can write: with the key chosen, the key and nobody else; else the person's own commands. Nobody: what was chosen is not there. */
+/** Who can write: with a way chosen, that one and nobody else; before that, any command of the person's own. Nobody: what was chosen is not there. */
 export async function programWriters(ai: PlatformAiSection | null, askWay: PlatformAskWaySection | null = getPlatformHost().askWay): Promise<readonly DesktopCliSourceV1[]> {
   const state = await askWay?.state({}).catch(() => null);
   if (state?.ok && wayOf(state.value.chosen) === 'key') return state.value.hasKey ? [KEY_WRITER] : [];
-  return desktopCliProviderSourcesV1(ai);
+  const own = await desktopCliProviderSourcesV1(ai);
+  return state?.ok && state.value.chosen === 'plan' ? own.filter(({ id }) => id === 'claude') : own;
 }
 /** What a press with this writer costs with the key; null on a plan or a model of this Mac. */
 export const priceOfPress = (writer: DesktopCliSourceV1, look: WriterGear['look'], hasEyes: boolean): ReturnType<typeof wishPrice> | null => (isByKey(writer) ? wishPrice(turnsFor(look), hasEyes) : null);

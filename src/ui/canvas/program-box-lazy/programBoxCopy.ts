@@ -55,11 +55,11 @@ export function plainSay(say: string): string {
 }
 
 const WRITER_TROUBLES: Readonly<Record<WriterTrouble, string>> = {
-  'plan-used-up': 'Your Claude plan is used up for now. It starts again by itself. With an API key Ask can go on: add one in Accounts.',
+  'plan-used-up': 'Your Claude plan is used up for now. It starts again by itself. With an API key Ask can go on: add one under Power in Preferences.',
   consent: 'Nothing was sent. Press the button again.', 'too-long': 'This is too much to send at once. Choose fewer files or use fewer words.',
   timeout: 'No answer came in two minutes. Nothing has changed.', offline: 'The AI could not be reached. This Mac seems to have no internet connection right now. Nothing has changed. Connect it, then try again.',
   cancelled: 'Stopped.', 'no-program': 'No program came back. Say it in other words, then try again.', 'not-kept': PROGRAM_BOX_COPY.notMended, changed: PROGRAM_BOX_COPY.changed,
-  failed: 'There was no answer. You may be signed out, or your plan may have no room left right now. Look in Accounts, then try again.',
+  failed: 'There was no answer. You may be signed out, or your plan may have no room left right now. Look under Power in Preferences, then try again.',
 };
 export const writerTrouble = (code: WriterTrouble): string => WRITER_TROUBLES[code];
 

@@ -49,10 +49,10 @@ export const ASK_WAY_COPY = {
 export const KEY_TROUBLES = ['no-key', 'not-chosen', 'key-refused', 'no-credit', 'busy', 'offline', 'timeout', 'limit', 'too-long', 'cancelled', 'failed'] as const;
 export type KeyTrouble = (typeof KEY_TROUBLES)[number];
 export const KEY_TROUBLE_COPY: Readonly<Record<KeyTrouble, string>> = {
-  'no-key': 'There is no API key. Add one in Accounts, or choose your Claude plan there.',
+  'no-key': 'There is no API key. Add one under Power in Preferences, or choose your Claude plan there.',
   'not-chosen': 'Ask is set to your Claude plan now, so nothing was sent with your API key. Ask again.',
-  'key-refused': 'Claude did not accept your API key. Add another one in Accounts.',
-  'no-credit': 'Your API key has no credit left. Add credit in the Claude Console, or choose your Claude plan in Accounts.',
+  'key-refused': 'Claude did not accept your API key. Add another one under Power in Preferences.',
+  'no-credit': 'Your API key has no credit left. Add credit in the Claude Console, or choose your Claude plan under Power in Preferences.',
   busy: 'Claude is busy right now. Try again in a minute.',
   offline: 'Claude cannot be reached. Look at your connection, then try again.',
   timeout: 'No answer came in time.',
