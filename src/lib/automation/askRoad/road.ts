@@ -108,7 +108,7 @@ export interface AgainOver extends Pick<RoadJob, 'glance' | 'jpeg' | 'lists' | '
   readonly finished: (outcome: ProgramBoxOutcome) => Promise<readonly Finished[]>;
 }
 /** The second look at a result that nobody has looked at close yet (askLook/again.ts), and one more program when it finds something. A finished result is never lost by it. */
-export async function seenAgain({ ask, decide, files, finished, first, glance, jpeg, lists, onStage, page, photo, pictures, run, signal, task, wish, wordsIn, write }: AgainOver): Promise<Pick<RoadEnd, 'doubts' | 'looks' | 'notes' | 'outcome' | 'program'>> {
+export async function seenAgain({ ask, decide, files, finished, first, glance, jpeg, lists, onStage, page, photo, pictures, run, signal, task, wish, wordsIn, write }: AgainOver): Promise<Pick<RoadEnd, 'doubts' | 'looks' | 'notes' | 'outcome' | 'program'> & { /** What nobody looked at, as the notes say. */ readonly unseen: readonly string[] }> {
   try {
     const { checked, looks, one, signs, told, unseen } = await lookAgain({
       wish, files, lists, first, kept: first.doubts, finished, photo, ask, decide,
@@ -125,10 +125,11 @@ export async function seenAgain({ ask, decide, files, finished, first, glance, j
       },
     });
     const outcome = await withoutEmpty(wish, [first.outcome, one.outcome], files, photo);
-    return { program: outcome === first.outcome ? first.program : one.program, outcome, doubts: signs, looks: [...looks.filter(({ doubts }) => doubts?.length), ...[...told.doubts, ...checked].map(({ name, why }): Looked => ({ name, doubts: [{ place: null, why }], close: { places: [], isPair: false, ground: null } }))], notes: unseen.length ? [NOT_AGAIN(unseen)] : [] };
+    return { program: outcome === first.outcome ? first.program : one.program, outcome, doubts: signs, looks: [...looks.filter(({ doubts }) => doubts?.length), ...[...told.doubts, ...checked].map(({ name, why }): Looked => ({ name, doubts: [{ place: null, why }], close: { places: [], isPair: false, ground: null } }))], notes: unseen.length ? [NOT_AGAIN(unseen)] : [], unseen };
   } catch (error) {
     if (signal.aborted) throw error;
-    return { ...first, outcome: await withoutEmpty(wish, [first.outcome], files, photo), looks: [], notes: [NOT_AGAIN(first.outcome.results.length ? first.outcome.results.map(({ name }) => name) : files)] };
+    const unseen = first.outcome.results.length ? first.outcome.results.map(({ name }) => name) : files;
+    return { ...first, outcome: await withoutEmpty(wish, [first.outcome], files, photo), looks: [], notes: [NOT_AGAIN(unseen)], unseen };
   }
 }
 

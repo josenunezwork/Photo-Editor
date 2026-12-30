@@ -387,6 +387,13 @@ it('of very many files says before and after Do All that only the first three we
     work!.agree(0);
     await until('done');
     expect([of('did')[0]!.keeps!.length, of('did')[0]!.lines.join(' ')]).toEqual([403, expect.stringContaining('Claude looked at the first three only. Nobody has looked at the other 400.')]);
+    // When that look got no answer, the end does not say that Claude looked.
+    const { eyes } = fake;
+    fake.eyes = () => Promise.reject(new NoAnswer('The line broke.'));
+    events.length = 0; fake.says = ["for (const name of files) { const one = await readPicture(name); one.data[0] = 0; savePicture(one, name); } answer({say: 'Made it.'});"];
+    try { await begun(many.map(file)); await until('plans'); work!.agree(0); await until('done'); } finally { fake.eyes = eyes; }
+    expect(of('did')[0]!.lines.join(' ')).toContain('Nobody has looked at these close up.');
+    expect(of('did')[0]!.lines.join(' ')).not.toContain('Claude looked');
   } finally { for (const name of many) delete photos[name]; }
 });
 

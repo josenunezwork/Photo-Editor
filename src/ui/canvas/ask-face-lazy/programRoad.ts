@@ -40,7 +40,7 @@ import type { PhotoDesk, PhotoEnd, PhotoWay } from './photoRoad';
 const COPY = {
   layer: (name: string) => `the layer “${name}”`, short: (who: string, pictures: number) => `${who} gets your words and ${pictures > 1 ? 'small pictures' : pictures === 1 ? 'a small picture' : 'the names'}, with your own sign-in.`,
   originals: 'Your originals have not changed.', three: 'These three first. Do they look right?', threeNothing: 'Nothing had to be done with the first three. Go on with the others?', threeBeside: (count: number) => `The first three are not changed. ${count === 1 ? 'One new file was' : `${String(count)} new files were`} made beside them. Go on with the others?`, rest: (count: number, looker: string | null) => `The other ${countNoun(count, 'file')} ${count === 1 ? 'is' : 'are'} done the same way, on this Mac. No extra cost.${looker ? ` ${looker} does not look at ${count === 1 ? 'it' : 'them'} close up.` : ''}`,
-  onlyThree: (looker: string, others: number) => `${looker} looked at the first three only. Nobody has looked at the other ${others === 1 ? 'one' : String(others)}. Please look before you save.`, unseen: 'Nobody has looked at these close up. Please look before you save.', threeSeen: 'Of so many files that is done with the first three only. Please look at the others yourself before you save.',
+  onlyThree: (looker: string, others: number) => `${looker} looked at the first three only. Nobody has looked at the other ${others === 1 ? 'one' : String(others)}. Please look before you save.`, unseen: 'Nobody has looked at these close up. Please look before you save.', someSeen: 'Most of these nobody has looked at close up. Please look before you save.', threeSeen: 'Of so many files that is done with the first three only. Please look at the others yourself before you save.',
   marked: PROGRAM_BOX_COPY.marked.replace(/\.$/u, ', unless the photo gets another size.'), newSize: 'The whole photo has a new size, so the part you marked did not limit this.',
   noEngine: 'With an added image this needs the image engine on this Mac, and that is off. Leave the image out to go on.', noCutter: 'With an added image this needs the cut-out model, and you said Not Now to it. Leave the image out to go on, or open the app again and get the model.', noImage: 'This image cannot be used here right now. Leave it out to go on.',
   aside: (name: string) => `It goes on as soon as you turn back to “${name}”.`, ready: (name: string) => `It is ready. Turn back to “${name}” to see and keep it.`, laying: 'It is just being laid on your photo. Press Keep again in a moment.', closed: 'The photo this was for is closed, so nothing was laid on it.', notInFront: (name: string) => `This was for “${name}”, and another photo is in front, so nothing was laid on it.`,
@@ -138,6 +138,8 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
   /** Until the bar is closed. */
   const closed = new AbortController(), went = new WentWhere();
   const three = wish.files ? firstThree(wish.files) : null;
+  /** What came of the look at those. */
+  let threeSeen: 'all' | 'some' | 'none' = 'none';
 
   /** Whether another photo is in front. */
   const isAside = (): boolean => Boolean(seen?.document) && useEditorStore.getState().document?.id !== seen?.document?.id;
@@ -202,7 +204,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
   /** Whether somebody else looks at what a wish makes of files, as the text before sending says. */
   const eyesOnFiles = (): boolean => seen?.hasEyes === true && (wish.pictures || (seen.photos ?? seen).look.pictures.length === 0);
   /** Files that were done without that look: all but the first three of many, or all when it ended before. */
-  const unseenWords = (results: readonly ProgramBoxResult[], over: readonly File[] | null): string[] => { const count = eyesOnFiles() && wish.files ? madeBeside(results, over, three) : 0; return count === 0 ? [] : [three ? COPY.onlyThree(seen!.looker, count) : COPY.unseen]; };
+  const unseenWords = (results: readonly ProgramBoxResult[], over: readonly File[] | null): string[] => { const count = eyesOnFiles() && wish.files ? madeBeside(results, over, three) : 0; return count === 0 ? [] : [!three || threeSeen === 'none' ? COPY.unseen : threeSeen === 'some' ? COPY.someSeen : COPY.onlyThree(seen!.looker, count)]; };
 
   /** What a turn over files had finished when it ended early. The first three of many are made again with all of them, and a program that lied about one result is believed in none. */
   const finishedOf = (turnNow: Turn, error: unknown): Result | null => {
@@ -310,7 +312,9 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
         const road = await import('./photoRoad'), first = written as WrittenProgram;
         desk ??= road.photoDesk(wish.files, null, closed.signal);
         was.stands = () => Promise.resolve({ ...first, notes: unseenWords(first.outcome.results, over) });
-        written = await road.lookOverFiles({ ask: leaving.ask, desk, files: over, first, live: says, page, pictures: look.pictures, port, run: text => run(text), send, signal, task, wish: [wish.words, ...answers.map(({ said }) => said)].join('\n') });
+        const looked = await road.lookOverFiles({ ask: leaving.ask, desk, files: over, first, live: says, page, pictures: look.pictures, port, run: text => run(text), send, signal, task, wish: [wish.words, ...answers.map(({ said }) => said)].join('\n') });
+        written = looked;
+        if (isFirstThree) threeSeen = looked.seen;
         was.stands = null;
         if (signal.aborted) return;
       }
