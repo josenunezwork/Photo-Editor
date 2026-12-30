@@ -5,7 +5,8 @@ import type { Picture } from './pictures';
 /** `gone`: all of that color. `outside`: only what lies round the logo. `stays`: a label with its ground. */
 export type LogoGround = 'gone' | 'outside' | 'stays';
 
-const NEAR = 12, EVEN = 0.85;
+/** A ground of a color belongs to a label, and so does one inside a frame that leaves less than this round it. Only plain white is no ground. */
+const NEAR = 12, EVEN = 0.85, WHITE = 240, FRAMED = 0.12;
 
 /** Numbers the connected patches of `inside` from 1. */
 function patchesOf(inside: Uint8Array, width: number, height: number): { readonly labels: Int32Array; readonly count: number } {
@@ -34,11 +35,12 @@ export function freeLogo(logo: Picture, ground?: LogoGround): Picture {
   if (border.filter((p) => data[p * 4 + 3]! > 250).length < border.length * EVEN) return logo;
   const matte = [0, 1, 2].map((c) => border.map((p) => data[p * 4 + c]!).sort((a, b) => a - b)[border.length >> 1]!);
   const isNear = (p: number): boolean => data[p * 4 + 3]! > 250 && matte.every((one, c) => Math.abs(data[p * 4 + c]! - one) <= NEAR);
-  if (border.filter(isNear).length < border.length * EVEN) return logo;
+  if (border.filter(isNear).length < border.length * EVEN || (ground === undefined && Math.min(...matte) < WHITE)) return logo;
 
   const flat = Uint8Array.from({ length: width * height }, (_, p) => (isNear(p) ? 1 : 0)), { count, labels } = patchesOf(flat, width, height), goes = new Uint8Array(count + 1);
   for (const p of border) goes[labels[p]!] = 1;
   goes[0] = 0;
+  if (ground === undefined && labels.reduce((sum, label) => sum + goes[label]!, 0) < labels.length * FRAMED) return logo;
   if (ground === 'gone') goes.fill(1, 1);
   else if (ground !== 'outside') {
     // The hole of a letter lets the ground through; white lettering in a solid sign is part of the sign.

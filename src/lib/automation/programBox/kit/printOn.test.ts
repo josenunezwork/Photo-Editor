@@ -67,5 +67,8 @@ describe('freeLogo', () => {
     expect(at(freeLogo(sign), 2, 2)[3]).toBe(0);
     expect(at(freeLogo(ring), 50, 50)[3]).toBe(0);
     expect(at(freeLogo(ring, 'stays'), 50, 50)[3]).toBe(255);
+    // A label keeps its paper: of a color, or white inside a frame.
+    expect(at(freeLogo(painted(100, 100, (x) => (x > 40 && x < 60 ? RED : [243, 234, 215, 255]))), 2, 2)[3]).toBe(255);
+    expect(at(freeLogo(painted(100, 100, (x, y) => (Math.max(Math.abs(x - 50), Math.abs(y - 50)) === 47 ? RED : [255, 255, 255, 255]))), 50, 50)[3]).toBe(255);
   });
 });

@@ -82,6 +82,3 @@ export function edgePair(edges: Edges, one: Segment, other: Segment, reach: numb
   }
   return [pair[0] ? sharpened(edges, pair[0]) : null, pair[1] ? sharpened(edges, pair[1]) : null];
 }
-
-/** The plainest edges near a line, in places of the small picture, for a writer that has to choose. */
-export const edgesNear = (edges: Edges, a: Corner, b: Corner, reach: number): readonly Segment[] => near(edges, a, b, reach, 4).map(({ line }) => line);
