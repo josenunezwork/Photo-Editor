@@ -9,6 +9,9 @@
  * anew, without `--painter` nothing is drawn anew. `--stop-at-price` ends a job where the person would see the price of its first
  * picture, and keeps what that card says in ID/price.json. With `--shell` things are cut out as in the Mac app: its own models section, set up by that
  * `desktop.json`, gives the free finder and SAM (`--no-sam`: as on a Mac without it). Without it the free finder is the web's and there is no SAM.
+ *
+ * `--paint played[:google|:agy][:good|:usual|:bad]` `[--paint-seed 1]`: nothing is sent and nothing paid; an image model is played from the truth of a
+ * made case (playedPainter.ts). Each result says that it was played, and how far it is from the truth. A job without a truth has no image model.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -33,16 +36,21 @@ import { gearOf } from '@/lib/automation/program/writerGears';
 import { ProgramBoxError, type ProgramBoxGiven, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import { runProgramInBox } from '@/lib/automation/programBox/programBoxRun';
 
+import { chainPainter } from '../../../scripts/generalImageWorker/chainPaint';
 import { loadHandImage, saveHandImage } from '../../../scripts/hand/io';
 import { openBox } from './boxPort';
 import { fillHere } from './fillHere';
 import { answersIn, askClaude, localTools, paintBy, takeSecrets } from './chainPorts';
+import { openMadeTruth, PLAYED_SORTS, playedPainter, type PlayedReply } from './playedPainter';
 import { Purse } from './purse';
 import { openShellModels } from './shellModels';
+import { isNearTruth, scoreAgainstTruth } from './truthScore';
 
-const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { jobs: { type: 'string' }, programs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, cases: { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, cap: { type: 'string', default: '1' }, 'picture-cap': { type: 'string', default: '0' }, 'first-only': { type: 'boolean', default: false }, minutes: { type: 'string', default: '8' }, 'stop-at-price': { type: 'boolean', default: false }, writer: { type: 'string', default: 'app' }, shell: { type: 'string' }, 'no-sam': { type: 'boolean', default: false } } });
+const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { jobs: { type: 'string' }, programs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, cases: { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, cap: { type: 'string', default: '1' }, 'picture-cap': { type: 'string', default: '0' }, 'first-only': { type: 'boolean', default: false }, minutes: { type: 'string', default: '8' }, 'stop-at-price': { type: 'boolean', default: false }, writer: { type: 'string', default: 'app' }, shell: { type: 'string' }, 'no-sam': { type: 'boolean', default: false }, paint: { type: 'string' }, 'paint-seed': { type: 'string', default: '1' } } });
 if (args.writer !== 'app' && args.writer !== 'turns') throw new Error('--writer is app or turns.');
 const isApp = args.writer === 'app', gear = gearOf('claude');
+const [paintWay, whosePaint = 'google', paintSort = 'mixed'] = (args.paint ?? '').split(':');
+if (args.paint !== undefined && (paintWay !== 'played' || !['google', 'agy'].includes(whosePaint) || !['mixed', ...PLAYED_SORTS].includes(paintSort) || args.painter || args.cases)) throw new Error('--paint is played, played:google or played:agy, and may end in :good, :usual or :bad. It goes with neither --painter nor --cases.');
 if (!args.jobs || !args.out) throw new Error('Usage: runRoad.ts -- --jobs <folder> --out <folder>');
 const KIT = join(import.meta.dirname, '../../../src/lib/automation/programBox/kit'), page = ['PAGE.md', 'PHOTO.md'].map((name) => readFileSync(join(KIT, name), 'utf8').trim()).join('\n\n');
 const env = takeSecrets(), jobs = resolve(args.jobs), programs = args.programs ? resolve(args.programs) : null, out = resolve(args.out), beside = dirname(out);
@@ -106,7 +114,8 @@ await Promise.all(list.map(async (id) => {
   const home = join(jobs, id), { files, words: wish } = JSON.parse(readFileSync(join(home, 'job.json'), 'utf8')) as { files: string[]; words: string }, desk = join(out, id), from = Date.now(), memory = newMemory(), seen = new Map<string, Pixels>(), halt = new AbortController(), signal = AbortSignal.any([halt.signal, AbortSignal.timeout(Number(args.minutes) * 60_000)]);
   mkdirSync(desk, { recursive: true });
   const photo = (name: string): Promise<Pixels | null> => { if (!isPhoto(name)) return Promise.resolve(null); const known = seen.get(name) ?? pixelsOf(join(home, 'in', name)); seen.set(name, known); return Promise.resolve(known); };
-  const drawn = drawingsOf(id, (line) => { note(line); }, halt);
+  const drawn = drawingsOf(id, (line) => { note(line); }, halt), made = openMadeTruth(home), played: PlayedReply[] = [];
+  const playing = args.paint && made ? chainPainter({ folder: join(desk, 'played'), send: playedPainter({ truth: made, by: whosePaint as 'google' | 'agy', sort: paintSort as 'mixed', seed: `${args['paint-seed']} ${id}`, onNone: (why) => { note(`nothing was played: ${why}`); }, onPlayed: (one) => { played.push(one); note(`PLAYED, no real picture: ${one.by}, ${one.sort}${one.miss ? `, ${one.miss}` : ''}, for “${one.words.slice(0, 240).replace(/\s+/gu, ' ')}”`); } }) }) : null;
   const timed = async <T,>(work: () => Promise<T>): Promise<T> => { const start = Date.now(); try { return await work(); } finally { note(`the box worked for ${((Date.now() - start) / 1000).toFixed(1)} s`); } };
   const readFile = async (name: string): Promise<ProgramBoxGiven> => { const own = await photo(name); return own ? { width: own.width, height: own.height, data: new Uint8Array(own.data.buffer, own.data.byteOffset, own.data.byteLength) } : { bytes: new Uint8Array(readFileSync(join(home, 'in', name))) }; };
   const log: string[] = [], since = (): string => `${((Date.now() - from) / 1000).toFixed(1)} s`, note = (line: string): void => { log.push(`${since()} ${line}`); writeFileSync(join(desk, 'log.txt'), `${log.join('\n')}\n\n${cardOf(memory)}\n`); };
@@ -114,7 +123,7 @@ await Promise.all(list.map(async (id) => {
   const pixelsBehind = new WeakMap<Uint8Array, Pixels>(), jpeg = (picture: Pixels): Promise<Uint8Array<ArrayBuffer>> => { const token = new Uint8Array(1); pixelsBehind.set(token, picture); return Promise.resolve(token); };
   const looking: LookTools = { port: box.port, readFile, signal, jpeg: ({ bytes, height, width }) => jpeg({ width, height, data: new Uint8ClampedArray(bytes) }) };
   const ask = remembered(asker, answersIn(join(beside, 'answers'))), given = programs ? ['', '-2', '-3', '-4', '-5', '-6'].map((n) => `${id}${n}.js`).map((name) => join(programs, name)).filter((path) => existsSync(path)).map((path) => readFileSync(path, 'utf8')) : [];
-  let passes = 0, written = 0, answered = '';
+  let passes = 0, written = 0, answered = '', truth: object | null = null;
   const keep = async (outcome: ProgramBoxOutcome, folder: string): Promise<void> => {
     mkdirSync(folder, { recursive: true });
     for (const one of outcome.results) if (one.kind === 'picture') await saveHandImage(join(folder, one.name.replaceAll('/', '_').replace(/\.\w+$/u, '.png')), one.width, one.height, new Uint8ClampedArray(one.bytes.buffer as ArrayBuffer, one.bytes.byteOffset, one.bytes.byteLength)); else if (one.kind !== 'move') writeFileSync(join(folder, one.name.replaceAll('/', '_')), one.bytes);
@@ -137,7 +146,7 @@ await Promise.all(list.map(async (id) => {
         const start = Date.now(), one = await cutFree(how, stop);
         note(`cut “${how.thing.slice(0, 60)}” ${sam ? 'with' : 'without'} SAM in ${((Date.now() - start) / 1000).toFixed(1)} s: ${one.ok ? `${one.use}, found by ${one.report.by}` : 'nothing found'}`);
         return one;
-      }, ask: async (one, stop) => { const got = await ask(one, stop); note(`eyes (${one.for}): ${got.text.replace(/\s+/gu, ' ').slice(0, 700)}`); return got; }, ...(drawn ? { paint: drawn } : painter ? { paint: painter } : {}) },
+      }, ask: async (one, stop) => { const got = await ask(one, stop); note(`eyes (${one.for}): ${got.text.replace(/\s+/gu, ' ').slice(0, 700)}`); return got; }, ...(drawn ? { paint: drawn } : playing ? { paint: playing } : painter ? { paint: painter } : {}) },
       glance: (outcome) => inTurn(() => lookAtOutcome(looking, files, outcome)),
       write: async (prompt, pictures, who, stop) => {
         const first = given.shift();
@@ -157,13 +166,15 @@ await Promise.all(list.map(async (id) => {
     });
     await keep(end.outcome, desk);
     answered = end.outcome.answer?.say ?? '';
+    const shown = end.outcome.results.flatMap((one) => (one.kind === 'picture' ? [{ width: one.width, height: one.height, data: new Uint8ClampedArray(one.bytes) }] : []))[0], score = made && shown ? scoreAgainstTruth(shown, made) : null;
+    truth = made && { score, isNear: score && isNearTruth(score), doubts: end.looks.flatMap(({ doubts: found }) => (found ?? []).map(({ why }) => why)) };
     const doubts = end.looks.flatMap(({ doubts: found, name }) => (found === null ? [`${name}: nobody could say`] : found.map(({ place, why }) => `${name}${place ? ` at ${[place.box.left, place.box.top, place.box.right, place.box.bottom].join(', ')}` : ''}: ${why}`)));
     for (const [n, picture] of end.looks.flatMap(({ close, doubts: found }) => [...new Set([...(found ?? []).flatMap(({ place }) => place ?? []), ...close.places])].map(pairOf)).entries()) await saveHandImage(join(desk, `close-${(n + 1).toString()}.png`), picture.width, picture.height, picture.data);
     note(`${id} came to its end with program ${written.toString()}, ${passes.toString()} passes, ${memory.paid.pictures.toString()} pictures: ${end.outcome.results.map((one) => `${one.name} ${'width' in one ? `${one.width.toString()} × ${one.height.toString()}` : one.kind}`).join(', ')}. It says: ${end.outcome.answer?.say ?? 'nothing'}${doubts.length ? `\nStill in doubt:\n${doubts.join('\n')}` : ''}`);
   } catch (error) {
     note(`${id} stopped after ${passes.toString()} passes: ${error instanceof ProgramBoxError ? `${error.code}${error.line ? ` in line ${error.line.toString()}` : ''}: ${error.detail}` : error instanceof Error ? error.message : String(error)}`);
   }
-  writeFileSync(join(desk, 'result.json'), JSON.stringify({ say: answered, states: memory.steps.size + passes, programs: written, passes, seconds: Math.round((Date.now() - from) / 1000), usd: memory.paid.usd }, null, 1));
+  writeFileSync(join(desk, 'result.json'), JSON.stringify({ say: answered, states: memory.steps.size + passes, programs: written, passes, seconds: Math.round((Date.now() - from) / 1000), usd: memory.paid.usd, ...(args.paint ? { paint: 'played', played } : {}), ...(truth ? { truth } : {}) }, null, 1));
   console.log(log.at(-1));
 }));
 tools.close();
