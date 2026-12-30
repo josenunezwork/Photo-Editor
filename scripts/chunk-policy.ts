@@ -1237,10 +1237,6 @@ export const DESKTOP_HOST_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/lib/platform/host/desktopPlatformHost.ts',
   // The desktop Accounts dialog: loaded only from a desktop host's Preferences or engine panel.
   'src/ui/dialogs/accounts/DesktopAccountsDialog.tsx',
-  // The new Ask's setting and first card: only the Mac app has them.
-  'src/ui/canvas/ask-face-lazy/NewAskCard.tsx',
-  'src/ui/canvas/ask-face-lazy/newAskSetting.ts',
-  'src/ui/dialogs/accounts/NewAskPreference.tsx',
   'src/ui/dialogs/accounts/useDesktopAccounts.ts',
   'src/ui/dialogs/accounts/desktopAccountsActions.ts',
   'src/ui/dialogs/accounts/accountsCopy.ts',

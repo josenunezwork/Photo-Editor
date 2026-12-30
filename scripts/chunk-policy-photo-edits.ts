@@ -124,7 +124,13 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/programBox/programBoxRun.ts',
     'src/lib/automation/programBox/seenWords.ts',
   ],
-  // Layer ▸ Ask About Files… and Ask's door to it: only in the Mac app, and off unless it was started with `--program-box`.
+  // The new Ask's setting and its first card, only in the Mac app: Preferences, the bar and a set's card share them.
+  'menu-rare-new-ask': [
+    'src/ui/canvas/ask-face-lazy/NewAskCard.tsx',
+    'src/ui/canvas/ask-face-lazy/newAskSetting.ts',
+    'src/ui/dialogs/accounts/NewAskPreference.tsx',
+  ],
+  // Layer ▸ Ask About Files… and Ask's door to it: only in the Mac app, behind that setting.
   'menu-rare-program-box': [
     'src/lib/automation/askFace/askFace.ts',
     'src/lib/automation/askLive/askLiveEvents.ts',
