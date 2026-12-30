@@ -13,6 +13,7 @@ import { evenGround, oldAlong, strengthened } from './faint';
 import type { Doubt, FaultKind, Finished, Looked } from './look';
 import { madeIn, piecesAlong, piecesOver } from './outline';
 import { beside, placeAt } from './pairs';
+import { missedSteps } from './steps';
 
 export const EDGES_PAGE = `A program cut, moved, recolored or removed something in a photo for a small shop, and laid the result out. You check the edges of its work under a magnifying glass, before the picture goes to print. You see first what the person gave, small, then the finished picture, small, then pieces of the finished picture, enlarged, each with its number on a white band above it. Where a piece is a pair, the left half is the same place as it was given, and the right half is how it is now.
 
@@ -145,7 +146,7 @@ async function decided(wish: string, finished: Finished, suspects: readonly Susp
   const flaws = suspects.flatMap((one, n) => { const { flaw, see } = said[n]!; return flaw === 'plain' || flaw === 'slight' ? [{ one, isPlain: flaw === 'plain', see: textOf(see) || one.where }] : []; });
   // One or two that are hard to see are in right pictures, too, and nobody is bothered for them.
   if (flaws.length < MANY && !flaws.some(({ isPlain, one }) => isPlain || one.sure > 100)) return [];
-  return flaws.map(({ one, see }) => ({ place: one.doubt ? one.doubt.place : placeAt(before, now, one.box), why: see, ...(one.kind === 'said' ? {} : { kind: one.kind }), ...(one.doubt?.isMissed ? { isMissed: true as const } : {}) }));
+  return flaws.map(({ one, see }) => ({ place: one.doubt ? one.doubt.place : placeAt(before, now, one.box), why: see, ...(one.kind === 'said' ? {} : { kind: one.kind }) }));
 }
 
 /** What the first look found and what lies along the edges, decided by the large model. `pictures`: finished ones of this wish. Without its answer the first look stands. */
@@ -155,12 +156,12 @@ export async function lastLook(wish: string, finished: Finished, first: Promise<
   if (before && isPair(finished) && before.data.every((one, at) => one === now.data[at])) return first;
   const [looked, edges, faint] = await Promise.all([first, alongEdges(wish, finished, small), onPrint(wish, finished, small)]);
   const most = pictures === 1 ? MOST_ASKED : pictures <= 3 ? 2 : 1;
-  const said = (looked.doubts ?? []).map((doubt): Suspect => ({ box: doubt.place?.box ?? { left: 0, top: 0, right: now.width, bottom: now.height }, kind: 'said', where: doubt.why, sure: SAID, doubt }));
+  // Whether a step was done is no matter of edges: it is asked on a page of its own, side by side with them.
+  const missed = (looked.doubts ?? []).filter(({ isMissed }) => isMissed), said = (looked.doubts ?? []).filter(({ isMissed }) => !isMissed).map((doubt): Suspect => ({ box: doubt.place?.box ?? { left: 0, top: 0, right: now.width, bottom: now.height }, kind: 'said', where: doubt.why, sure: SAID, doubt }));
   const certain = (edges ?? []).filter(({ sure }) => sure >= 100), ahead = [...certain, ...surest(faint, 1)].slice(0, most), asked = [...ahead, ...surest([...(edges ?? []).filter(({ sure }) => sure < 100), ...said], most - ahead.length)];
-  const doubts = await decided(wish, finished, asked, large);
-  if (doubts === null) return looked;
-  // What was asked for and is missing is not dropped only because there was no room to ask about it.
-  const left = said.filter((one) => one.doubt!.isMissed && !asked.includes(one)).map(({ doubt }) => doubt!), line = certain.find(({ sure }) => sure > 100);
-  const all = [...(line && !doubts.length ? [{ place: placeAt(before, now, line.box), kind: 'rim' as const, why: 'A thin line in the old color is left along the edge of what was recolored.' }] : []), ...doubts, ...left];
+  const [doubts, left] = await Promise.all([decided(wish, finished, asked, large), missedSteps(wish, finished, missed, large)]);
+  if (doubts === null) return { ...looked, doubts: looked.doubts && [...left, ...looked.doubts.filter(({ isMissed }) => !isMissed)] };
+  const line = certain.find(({ sure }) => sure > 100);
+  const all = [...(line && !doubts.length ? [{ place: placeAt(before, now, line.box), kind: 'rim' as const, why: 'A thin line in the old color is left along the edge of what was recolored.' }] : []), ...left, ...doubts];
   return { ...looked, doubts: all.length === 0 && looked.doubts === null && edges === null ? null : all };
 }
