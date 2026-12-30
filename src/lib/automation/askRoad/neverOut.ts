@@ -5,7 +5,7 @@
  */
 import type { Pixels } from '@/lib/automation/askChain/types';
 import type { Doubt, Looked } from '@/lib/automation/askLook/look';
-import { sourceOf } from '@/lib/automation/programBox/manyNames';
+import { isPicture, sourceOf } from '@/lib/automation/programBox/manyNames';
 import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 
 import type { Memory, Step } from './passes';
@@ -38,15 +38,17 @@ const NOTHING_DONE = (why: string): string => `It was not done, and your photo i
 
 /** A new ground, or a new picture that the thing is laid into: there every fault of its outline is seen. A color or a light in the photo itself hides more. */
 const LAID = /\b(?:newGround|newFile|arrange|stand)\s*\(/u;
+/** The photos that a tool was asked about. */
+const photosIn = ({ steps }: Memory): readonly string[] => [...new Set([...steps.values()].map(({ of }) => of).filter(isPicture))];
 export interface Judged { readonly wish: string; readonly program: string; readonly used: readonly Step[]; readonly memory: Memory; readonly looks: readonly Looked[]; /** The names of the pictures in which nothing is left. */ readonly emptied: ReadonlySet<string>; /** The names of those that are a given photo as it was. */ readonly untouched: ReadonlySet<string>; readonly canPaint: boolean; /** The given ones, where there are several: a cut that failed in one photo says nothing of a picture made of another. */ readonly files?: readonly string[] }
 /** Why a finished picture is not handed out, for the person; null when it is. */
-function heldFor(name: string, { canPaint, emptied, files = [], looks, memory, program, untouched, used, wish }: Judged): string | null {
+function heldFor(name: string, { canPaint, emptied, looks, memory, files = photosIn(memory), program, untouched, used, wish }: Judged): string | null {
   if (emptied.has(name)) return NOTHING_LEFT;
   const doubts = looks.find((one) => one.name === name)?.doubts ?? [], gone = doubts.find(isGone);
   if (gone) return THING_GONE(gone.why);
   const missed = untouched.has(name) ? doubts.find(({ isMissed }) => isMissed) : undefined;
   if (missed) return NOTHING_DONE(missed.why);
-  const source = files.length > 1 ? sourceOf(name, files) : null, isOf = ({ from }: Step): boolean => source === null || from.includes(source), own = { steps: new Map([...memory.steps].filter(([, step]) => isOf(step))) };
+  const source = files.length > 1 ? sourceOf(name, files) : null, isOf = ({ from, of }: Step): boolean => source === null || of === source || (!isPicture(of) && from.includes(source)), own = { steps: new Map([...memory.steps].filter(([, step]) => isOf(step))) };
   const hand = doubts.length ? tracedByHand(wish, program, used.filter(isOf), own) : null, worst = hand && (doubts.find(({ isMissed }) => isMissed) ?? (LAID.test(program) ? doubts[0] : undefined));
   return hand && worst ? noCleanCut(hand.step.words, worst.why, canPaint) : null;
 }
@@ -60,7 +62,8 @@ export function withoutHeld<T extends { readonly outcome: ProgramBoxOutcome; rea
   const left = results.filter(({ name }) => !held.has(name)), [[, why]] = [...held] as [[string, string]];
   // What is no picture tells of pictures that are not there any more.
   if (!left.some(({ kind }) => kind === 'picture')) return { ...end, looks: [], outcome: { ...end.outcome, results: [], answer: { did: 'refuse', value: null, say: why } } };
-  return { ...end, looks: end.looks.filter(({ name }) => !held.has(name)), outcome: { ...end.outcome, results: left, answer: { ...answer, say: `${ended(answer.say)} Left out: ${[...held].map(([name, said]) => `${name}. ${said}`).join(' ')}` } } };
+  // The program's own words are of all of them, and not true any more.
+  return { ...end, looks: end.looks.filter(({ name }) => !held.has(name)), outcome: { ...end.outcome, results: left, answer: { ...answer, say: `${left.filter(({ kind }) => kind === 'picture').length.toString()} of ${results.filter(({ kind }) => kind === 'picture').length.toString()} pictures came out well. Left out: ${[...held].map(([name, said]) => `${name}. ${said}`).join(' ')}` } } };
 }
 
 /** Nothing came of any program: what stood in the way, and what to do, never silence. */

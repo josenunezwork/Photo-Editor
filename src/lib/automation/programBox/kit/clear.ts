@@ -18,6 +18,8 @@ const COARSE = 75;
 const NEAR = 0.05;
 /** Of the pieces with grain so many are asked, and those that vary more than this many times the usual have an edge in them. */
 const PIECES = 160, EDGED = 1.5;
+/** The rim around a box that has to be without any edge: so wide, in shares of the box; from a cell to one so many farther on the light may change by no more of 255, but for so few that are grain. */
+const RIM = 0.015, STEP = 3, SOFT = 9, STRAY = 0.004, LOOSE = 80;
 /** Ends what is said where the ground is not even. */
 export const NO_WAY = '`imagine` is the way here.';
 
@@ -82,11 +84,40 @@ export function clear(photo: Picture, box: readonly number[], drawn: readonly (r
   try { return clearSeen(photo, box, AROUND[0]!, drawn, stays); } catch (fault) {
     // Words on a mug: farther out the mug ends, but right around them lies one even ground.
     if (drawn.length || !(fault instanceof Error) || !fault.message.includes(NO_WAY)) throw fault;
-    try { return clearSeen(photo, box, AROUND[1]!, drawn, stays); } catch { throw fault; }
+    // At the photo's own edge there is no ground on that side to go by.
+    const rim = rimOf(photo, box);
+    if (box[0]! < rim || box[1]! < rim || box[2]! > photo.width - rim || box[3]! > photo.height - rim) throw fault;
+    try { return clearSeen(photo, box, AROUND[1]!, drawn, stays); } catch { /* The last way is below. */ }
+    const through = clearThrough(photo, box);
+    if (!through) throw fault;
+    return through;
   }
 }
+const rimOf = ({ height, width }: Picture, [l, t, r, b]: readonly number[]): number => Math.max(r! - l!, b! - t!) * RIM + Math.max(width, height) * RIM / 4;
+/** The light on a wall may change in ways that no smooth curve follows. Where nothing runs over the edge of the box, or of one a little larger, all in it goes, and the light runs through. Null where something does. */
+function clearThrough(photo: Picture, [l, t, r, b]: readonly number[]): Picture | null {
+  const { height, width } = photo, long = Math.max(width, height), most = long * DRAWN, rim = rimOf(photo, [l!, t!, r!, b!]), more = most + rim;
+  const place: Box = { left: Math.max(0, Math.round(l! - more)), top: Math.max(0, Math.round(t! - more)), right: Math.min(width, Math.round(r! + more)), bottom: Math.min(height, Math.round(b! + more)) };
+  const by = Math.max(1, Math.ceil(Math.max(place.right - place.left, place.bottom - place.top) / EDGE)), small = smaller(photo, place, by), { data, height: high, width: wide } = small;
+  // So far out of the box, in pixels, and whether the light jumps there.
+  const out = Float32Array.from({ length: wide * high }, (_, at) => { const x = place.left + (at % wide + 0.5) * by, y = place.top + (Math.floor(at / wide) + 0.5) * by; return Math.max(l! - x, x - r!, t! - y, y - b!); });
+  const jumps = Uint8Array.from(out, (_, at) => Number([at % wide < wide - STEP ? at + STEP : -1, at + STEP * wide].some((to) => to >= 0 && to < out.length && [0, 1, 2].some((c) => Math.abs(data[at * 3 + c]! - data[to * 3 + c]!) > SOFT))));
+  let best: Uint8Array | null = null;
+  for (const grown of [0, 1 / 3, 2 / 3, 1].map((share) => share * most)) {
+    let all = 0, hard = 0;
+    out.forEach((far, at) => { if (far > grown + STEP * by && far <= grown + rim) { all += 1; hard += jumps[at]!; } });
+    if (all < 200 || hard > all * STRAY) { if (best) break; continue; }
+    // What lies in the strip by itself is another thing: only what hangs on the box goes along.
+    const held = wider(Uint8Array.from(out, (far) => Number(far <= 0)), wide, high, STEP), own = patches(wider(Uint8Array.from(jumps, (is, at) => Number((is && out[at]! <= grown + STEP * by) || held[at])), wide, high, 2), wide, high, true), ofBox = own.map[Math.min(high - 1, Math.max(0, Math.floor(((t! + b!) / 2 - place.top) / by))) * wide + Math.min(wide - 1, Math.max(0, Math.floor(((l! + r!) / 2 - place.left) / by)))]!;
+    if (own.sizes.some((size, label) => label > 0 && label !== ofBox && size > LOOSE)) break;
+    // A shadow fades out farther on: as far as nothing else begins, the larger one is taken.
+    best = Uint8Array.from(out, (far) => Number(far <= grown + STEP * by));
+  }
+  const gone = best;
+  return gone && runInto(photo, place, small, (at) => !gone[at], gone);
+}
 function clearSeen(photo: Picture, box: readonly number[], around: number, drawn: readonly (readonly number[])[], stays: readonly (readonly number[])[]): Picture {
-  const { data, height, left: atX = 0, top: atY = 0, width } = checkedPicture(photo);
+  const { height, width } = checkedPicture(photo);
   if (!Array.isArray(box) || box.length !== 4 || !box.every(Number.isFinite)) throw new Error('clear(photo, box) needs a place: clear(photo, seen(photo, [left, top, right, bottom])).');
   // Like `seen` and `cutOut`, in the photo's own pixels, wherever a piece of a photo lay before.
   const left = Math.max(0, Math.round(box[0]!)), top = Math.max(0, Math.round(box[1]!)), right = Math.min(width, Math.round(box[2]!)), bottom = Math.min(height, Math.round(box[3]!));
@@ -143,14 +174,20 @@ function clearSeen(photo: Picture, box: readonly number[], around: number, drawn
   for (let at = 0; at < gone.length; at += 1) if (rim[at] && !gone[at]) { whole += 1; if (!map[at]) samples.push(at); }
   if (samples.length < Math.max(24, whole * 0.5)) throw new Error(`clear: too little bare ground lies around this box. ${NO_WAY}`);
 
+  return runInto(photo, place, small, (at) => !map[at] && !gone[at], gone);
+}
+
+/** The photo with new ground in `gone`: the light of what is bare around it, and its grain. */
+function runInto(photo: Picture, place: Box, small: Small, isBare: (at: number) => boolean, gone: Uint8Array): Picture {
+  const { data, height, left: atX = 0, top: atY = 0, width } = photo, { by, height: high, width: wide } = small;
   // The light right around it has its own curve, on a mug or a ball: that one goes through, and what it leaves over at the edges runs out from edge to edge.
-  const isBare = (at: number): boolean => !map[at] && !gone[at], round = wider(gone, wide, high, Math.max(4, Math.round(Math.max(wide, high) * NEAR))), near = [...round.keys()].filter((at) => round[at] && isBare(at)), few = near.filter((_, n) => n % Math.max(1, Math.ceil(near.length / 3000)) === 0), rows = few.map((at) => termsAt(at % wide / wide, Math.floor(at / wide) / high)), curves = [0, 1, 2].map((c) => solve(rows, few.map((at) => small.data[at * 3 + c]!)));
+  const round = wider(gone, wide, high, Math.max(4, Math.round(Math.max(wide, high) * NEAR))), near = [...round.keys()].filter((at) => round[at] && isBare(at)), few = near.filter((_, n) => n % Math.max(1, Math.ceil(near.length / 3000)) === 0), rows = few.map((at) => termsAt(at % wide / wide, Math.floor(at / wide) / high)), curves = [0, 1, 2].map((c) => solve(rows, few.map((at) => small.data[at * 3 + c]!)));
   const curve = Float32Array.from({ length: wide * high * 3 }, (_, n) => { const at = Math.floor(n / 3), terms = termsAt(at % wide / wide, Math.floor(at / wide) / high), by = curves[n % 3]!; return terms.reduce((sum, one, i) => sum + one * by[i]!, 0); }), run = runThrough({ ...small, data: small.data.map((one, n) => one - curve[n]!) }, isBare, (at) => Boolean(gone[at])).map((one, n) => one + curve[n]!);
   const mixed = (of: ArrayLike<number>, long: number, many: number, stride: number, offset: number, u: number, v: number): number => {
     const i = Math.min(long - 1, Math.max(0, Math.floor(u))), j = Math.min(many - 1, Math.max(0, Math.floor(v))), i2 = Math.min(long - 1, i + 1), j2 = Math.min(many - 1, j + 1), a = Math.min(1, Math.max(0, u - i)), b = Math.min(1, Math.max(0, v - j)), get = (x: number, y: number): number => of[(y * long + x) * stride + offset]!;
     return (get(i, j) * (1 - a) + get(i2, j) * a) * (1 - b) + (get(i, j2) * (1 - a) + get(i2, j2) * a) * b;
   };
-  const out = new Uint8ClampedArray(data), grain = grainFrom(photo, place, by, (x, y) => { const at = Math.min(high - 1, Math.floor(y / by)) * wide + Math.min(wide - 1, Math.floor(x / by)); return !map[at] && !gone[at]; }), across1 = place.right - place.left;
+  const out = new Uint8ClampedArray(data), grain = grainFrom(photo, place, by, (x, y) => { const at = Math.min(high - 1, Math.floor(y / by)) * wide + Math.min(wide - 1, Math.floor(x / by)); return isBare(at); }), across1 = place.right - place.left;
   for (let y = place.top; y < place.bottom; y += 1) for (let x = place.left; x < place.right; x += 1) {
     const u = (x - place.left + 0.5) / by - 0.5, v = (y - place.top + 0.5) / by - 0.5, share1 = mixed(gone, wide, high, 1, 0, u, v);
     if (share1 <= 0) continue;

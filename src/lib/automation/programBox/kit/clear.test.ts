@@ -79,6 +79,12 @@ it('takes words off a mug though the mug ends not far from them, but no thing th
   expect([at(108, 115), at(132, 115)].every((one) => Math.abs(one - 195) < 8)).toBe(true);
   expect(() => clear(ground(mug((x, y) => isIn(x, y, [120, 74, 140, 156]))), box)).toThrow(/imagine/u);
 });
+it('runs the light through where it changes as no curve does, and refuses where a thing runs over the edge or the photo ends', () => {
+  const wall = (more: (x: number, y: number) => boolean): Picture => { const one = ground((x, y) => (more(x, y) || isIn(x, y, [105, 75, 160, 165]) ? [150, 70, 40] : null), 1); one.data.forEach((was, at) => { if (at % 4 < 3) { const x = Math.floor(at / 4) % WIDE, y = Math.floor(at / 4 / WIDE); one.data[at] = was + 38 / (1 + Math.exp((Math.hypot(x - 130, y - 215) - 45) / 7)) - 30 / (1 + Math.exp((Math.hypot(x - 230, y - 40) - 50) / 9)); } }); return one; };
+  const now = clear(wall(() => false), [104, 74, 161, 166]), at = (x: number, y: number): number => now.data[(y * WIDE + x) * 4]!;
+  expect([at(110, 80), at(130, 120), at(155, 100)].every((one) => one > 170)).toBe(true);
+  expect(() => clear(wall((x, y) => isIn(x, y, [120, 100, 200, 110])), [104, 74, 161, 166])).toThrow(/imagine/u);
+});
 it('tells a place by its sides as well as by its four numbers', () => {
   const place = seen(ground(() => null), [10, 20, 30, 40]) as number[] & { left?: number; bottom?: number };
   expect([[...place], place.left, place.bottom]).toEqual([[10, 20, 30, 40], 10, 40]);

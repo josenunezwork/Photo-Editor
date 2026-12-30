@@ -16,4 +16,6 @@ it('gives the good photos of a set and names the one that failed, with what stoo
 it('hears that one of all was left out without a word', () => {
   expect(unmadeIn('Put them all on white', files, outcome('white/a.png', 'white/b.png')).map(({ name }) => name)).toEqual(['c.jpg']);
   expect(unmadeIn('Put the first on white', files, outcome('white/a.png', 'white/b.png'))).toEqual([]);
+  // A few that were picked are no fault; a later program that mended only one of them is.
+  expect([unmadeIn('Put them all on white', files, outcome('white/c.png')).length, unmadeIn('Put them all on white', files, outcome('white/c.png'), true).length]).toEqual([0, 2]);
 });
