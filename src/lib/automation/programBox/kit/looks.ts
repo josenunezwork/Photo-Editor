@@ -14,7 +14,7 @@ import { signsInFile, signsInWords, type Signs } from './signs';
 import { SEEN_EDGE } from './photoTools';
 import { isScene, numbered, things, thingsInWords } from './things';
 import { blankPicture, cut, resize, type Box, type Picture } from './pictures';
-import { groundUnder, over, sheetOf, smaller } from './sheet';
+import { onGround, over, sheetOf, smaller } from './sheet';
 
 /** What came out of a program, by the names it is handed over with: the result, and what it was made of. */
 export interface CameOutRow { readonly name: string; readonly now: string; readonly before: string | null; readonly from: string | null; /** The given Photoshop file it is, byte for byte. */ readonly same?: string | null; /** New layers of the open picture, whose size `of` is: all of them lie on `before`. */ readonly layers?: readonly { readonly now: string; readonly left: number; readonly top: number; readonly width: number; readonly opacity: number; readonly blendMode: string }[]; readonly of?: number; /** What the kit says of this copy, for the person. */ readonly notes?: readonly string[]; /** A program saved it only to look at it. */ readonly isLook?: boolean }
@@ -97,7 +97,7 @@ export async function showGiven(tools: LookTools, { each = false } = {}): Promis
     } catch (error) { tell(`${oneLine(name)}: ${why(error)}`); }
   }
   if (isEach) small.forEach((one, n) => { savePicture(over(one, () => 255), sheetName(n + 1), { quality: 90 }); });
-  else if (small.length) savePicture(small.length > 1 ? sheetOf(small) : over(small[0]!, () => groundUnder(small[0]!)), sheetName(1), { quality: 88 });
+  else if (small.length) savePicture(small.length > 1 ? sheetOf(small) : onGround(small[0]!), sheetName(1), { quality: 88 });
 }
 
 /** `say`: while there is room its words, then a beginning of them, then only that it is there and how to read it. */

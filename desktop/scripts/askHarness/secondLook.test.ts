@@ -17,8 +17,8 @@ import { secondLook } from './secondLook';
 const answer = (ok: boolean, see: string): string => JSON.stringify({ asked: [{ what: 'the logo is gone', see, ok }], stands: [], whole: [], first: { see: 'Nothing looks wrong.', ok: true } });
 const bad = answer(false, 'A rest of the logo is left.'), good = answer(true, 'It is gone.');
 const holds = (does: boolean): string => JSON.stringify({ remarks: [{ see: 'A rest of the logo is left.', holds: does }] });
-const made = (...names: string[]): ProgramBoxOutcome => ({ printed: '', answer: { did: 'done', say: 'Done.', value: null }, results: names.map(name => ({ kind: 'picture', name, width: 8, height: 8, quality: null, bytes: new Uint8Array(256) })) });
-const look = (first: ProgramBoxOutcome, second: ProgramBoxOutcome, { kept = [], left = [] }: { kept?: string[]; left?: string[] } = {}) => secondLook({ wish: 'Take the logo off', given: '', first, opened: new Set(), asker: '', env: {}, purse: new Purse(join(tmpdir(), 'look-test.jsonl'), { claude: 0, pictures: 0 }), signsIn: () => Promise.resolve(left), kept, desk: mkdtempSync(join(tmpdir(), 'look-')), anew: () => Promise.resolve(second) });
+const made = (...names: string[]): ProgramBoxOutcome => ({ printed: '', answer: { did: 'done', say: 'Done.', value: null }, results: names.map(name => ({ kind: 'picture', name, width: 8, height: 8, quality: null, bytes: new Uint8Array(256).fill(name.charCodeAt(0)) })) });
+const look = (first: ProgramBoxOutcome, second: ProgramBoxOutcome, { kept = [], left = [] }: { kept?: string[]; left?: string[] } = {}) => secondLook({ wish: 'Take the logo off', given: '', first: { program: 'one()', outcome: first }, opened: new Set(), asker: '', env: {}, purse: new Purse(join(tmpdir(), 'look-test.jsonl'), { claude: 0, pictures: 0 }), cameOut: () => Promise.resolve(left.join('\n')), about: () => Promise.resolve(''), kept, desk: mkdtempSync(join(tmpdir(), 'look-')), anew: () => Promise.resolve({ program: 'two()', outcome: second }) });
 beforeEach(() => { fake.says = []; });
 
 it('takes the second result only when it was looked at and nothing is missing', async () => {
