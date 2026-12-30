@@ -12,6 +12,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { openProgramForWish, useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
 import { getAskAreaRawState, isAskMarkedArea, resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { isExplicitImageEngineRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { peekAskReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
@@ -40,6 +41,8 @@ interface PanelNow {
   /** Unless other words stand in it by now. */
   readonly emptyBox: (sent: string) => void;
 }
+
+const pageNow = (): string | null => (useEditorStore.getState().hubOpen ? useLibraryStore.getState().hubProjectId : null);
 
 /** The way from the Ask panel's box to the new Ask. With the setting off it reads nothing, loads nothing and takes no sentence. */
 export function useNewAskDoor(panel: PanelNow) {
@@ -85,7 +88,9 @@ export function useNewAskDoor(panel: PanelNow) {
       if (how === 'wait') { panel.say(COPY.busy); return undefined; }
       panel.say(null);
       if (photo !== null) { openProgramForWish(text); panel.emptyBox(text); } else {
-        void files().catch(() => null).then((found) => { if (found) { openProgramForWish(text, found); panel.emptyBox(text); } else panel.say(COPY.unread); });
+        const page = pageNow();
+        // Gone to another page while they were read: the words stay in the box they were written in.
+        void files().catch(() => null).then((found) => { if (page !== pageNow()) return; if (found) { openProgramForWish(text, found); panel.emptyBox(text); } else panel.say(COPY.unread); });
       }
       return { code: 'accepted' as const };
     },
