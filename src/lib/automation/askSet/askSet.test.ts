@@ -120,6 +120,11 @@ describe('one sentence for a whole set', () => {
     const { rows } = await runSet({ ...job, files: files.slice(0, 3) }, 'page', which === 'cut' ? { ...ports, look: () => Promise.reject(new Unanswered('late')) } : { ...ports, ask: async (...all) => ports.ask(...all) }, on());
     expect(rows[0]).toMatchObject({ state, why });
   });
+  it('makes a set of photos of which none could be cut out by itself, once they have a box', async () => {
+    const unsure = Object.fromEntries(files.map((name) => [name, { not: 'unsure' as const, product: null }])), box = ({ for: what }: SetAsk): string | undefined => (what === 'own' ? '{"box": [1, 1, 7, 7]}' : undefined), { asked, ports } = desk({ know: unsure, ask: box });
+    expect((await runSet(job, 'page', ports, on())).rows.map(({ state }) => state)).toEqual(files.map(() => 'good')); expect(asked.filter((one) => one === 'own')).toHaveLength(5);
+    await expect(runSet(job, 'page', desk({ know: unsure }).ports, on())).rejects.toMatchObject({ code: 'none-fit' });
+  });
   it('asks nothing more for a set once one question has failed', async () => {
     let asks = 0;
     const many = Array.from({ length: 120 }, (_, n) => `${n.toString()}.jpg`), { ports } = desk(), ask: SetPorts['ask'] = async (...all) => { asks += 1; if (asks === 1) throw new Error('It took too long.'); await new Promise((done) => { setTimeout(done, 1); }); return ports.ask(...all); };

@@ -198,6 +198,17 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
     else if (not === 'fills') leave.set(name, whyNot('fills'));
     else if (is === 'product' && isUncut(not)) toMend.set(name, whyNot(not, sides));
   }
+  // None could be cut out by itself: those that somebody who sees them can help begin the set.
+  const helped = readable.every((name) => leave.has(name) || toMend.has(name)) ? [...toMend.keys()] : [];
+  await Promise.all(helped.map(async (name) => {
+    const said = await early.get(name);
+    if (!said || !('own' in said) || !isCutAnew(said.own)) return;
+    const now = await orAllEnd(() => ports.know(name, said.own, signal));
+    if (isUncut(now.not)) return;
+    owns.set(name, said.own); known.set(name, now); toMend.delete(name);
+  }));
+  goesOn();
+  void lookAtCuts(helped.filter((name) => !toMend.has(name)), true).catch(() => undefined);
   const ready = readable.filter((name) => !leave.has(name) && !toMend.has(name));
   tell({ kind: 'sorted', fit: ready.length + toMend.size, alone: leave.size });
   /** The ones that differ most of those that are there. */
