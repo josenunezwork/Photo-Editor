@@ -68,7 +68,6 @@ export const PIN_GROUPS = {
     'automation-agent-kit/',
   ],
   heavy: [
-    'scripts/vite.config.chunk-policy.test.ts',
     'scripts/featureProjects/workingSet/editor-source.json',
   ],
 };
@@ -124,24 +123,7 @@ function main() {
     if (result.status !== 0) throw new Error(`${command} ${args.join(' ')} failed:\n${result.stderr || result.stdout}`);
     return result.stdout;
   }
-  function update(path, text, name = path) {
-    const old = existsSync(resolve(root, path)) ? read(path).toString() : '';
-    showDiff(name, old, text);
-    if (!check && old !== text) writeFileSync(resolve(root, path), text);
-  }
   try {
-    if (heavy) {
-    const chunkPath = 'scripts/vite.config.chunk-policy.test.ts';
-    const helperPath = resolve(scratch, 'collisions.ts');
-    writeFileSync(helperPath, `import { MANUAL_CHUNK_SOURCE_PINS } from ${JSON.stringify(resolve(root, 'vite.config.ts'))};\nimport { readdirSync } from 'node:fs';\nimport { relative, resolve } from 'node:path';\nfunction files(dir: string): string[] { return readdirSync(dir, {withFileTypes:true}).flatMap(e => { const p=resolve(dir,e.name); return e.isDirectory()?files(p):e.isFile() && /\\.[cm]?[jt]sx?$/.test(e.name) && !e.name.includes('.test.')?[relative(process.cwd(),p)]:[]; }); }\nconst entries = files(resolve('src')).sort().flatMap(path => { const id='/repo/'+path; const chunks=[...new Set(MANUAL_CHUNK_SOURCE_PINS.filter(pin => pin.match === 'exact' ? id.endsWith('/'+pin.path) : id.includes('/'+pin.path)).map(pin=>pin.chunk))]; return chunks.length>1?[[path,chunks]]:[]; });\nconsole.log(JSON.stringify(Object.fromEntries(entries)));\n`);
-    const collisions = JSON.parse(run(process.execPath, [resolve(root, 'node_modules/vite-node/vite-node.mjs'), helperPath]));
-    const source = read(chunkPath).toString();
-    const replacement = 'const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {\n' + Object.entries(collisions).map(([path, chunks]) => `  '${path}': [${chunks.map(chunk => `'${chunk}'`).join(', ')}],`).join('\n') + '\n} as const;';
-    const pattern = /const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = \{[\s\S]*?\n\} as const;/u;
-    if (!pattern.test(source)) throw new Error('Chunk collision table not found');
-    update(chunkPath, source.replace(pattern, replacement), 'chunk collision table');
-
-    }
     if (generated) {
     const recipeSurfacePath = 'src/lib/automation/recipe/recipes.surfacePin.json';
     if (check) {

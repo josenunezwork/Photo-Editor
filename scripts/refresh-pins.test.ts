@@ -95,7 +95,6 @@ describe('mechanical source pin planning', () => {
       'automation-agent-kit/',
     ]);
     expect(PIN_GROUPS.heavy).toEqual([
-      'scripts/vite.config.chunk-policy.test.ts',
       'scripts/featureProjects/workingSet/editor-source.json',
     ]);
   });
